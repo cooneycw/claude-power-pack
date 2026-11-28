@@ -63,6 +63,9 @@ def _traced_git(tmp_path, monkeypatch, forced):
         "args = sys.argv[1:]\n"
         "if 'commit' in args:\n"
         "    prefix = args[:args.index('commit')]\n"
+        # Commit creates these tree objects before checking auto-GC. Materialize
+        # the same index tree now so the threshold precondition includes them.
+        "    subprocess.run([real, *prefix, 'write-tree'], check=True, stdout=subprocess.DEVNULL)\n"
         "    gitdir = subprocess.check_output([real, *prefix, 'rev-parse', '--absolute-git-dir'], "
         "text=True).strip()\n"
         "    shard = pathlib.Path(gitdir) / 'objects/17'\n"
