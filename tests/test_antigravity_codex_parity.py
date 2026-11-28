@@ -252,7 +252,14 @@ def _assert_self_bundled_input_variation(tmp_path, mask):
     finally:
         os.umask(previous)
     before, after, frozen_after = [inventory(output) for output in outputs]
-    assert len(before) == len(after) == len(frozen_after) == len(data["members"]) == 404
+    assert len(data["members"]) == 404, "the historical population stays immutable"
+    expected_members = set(data["members"])
+    for name, row in data["attributed_input_delta"].items():
+        if row["candidate"] is None:
+            expected_members.discard(name)
+        else:
+            expected_members.add(name)
+    assert set(before) == set(after) == set(frozen_after) == expected_members
     assert after == frozen_after, "transforms must agree on identical new inputs"
     assert set(modules[1]._LINK_PARSER_CACHE).isdisjoint(modules[2]._LINK_PARSER_CACHE)
     # Equal transforms alone cannot prove the input was varied: the old input
@@ -261,7 +268,10 @@ def _assert_self_bundled_input_variation(tmp_path, mask):
     for consumer in ("flow-auto", "flow-finish"):
         name = f"{consumer}/scripts/codex-skill-sync.py"
         assert (outputs[0] / name).read_bytes() == frozen_bytes
-        assert (outputs[1] / name).read_bytes() == current_bytes, "bundled generator input was held old"
+        # The deliberate mismatch must not ask pytest to diff whole generator
+        # sources: CI=true enables an expensive full iterable diff for bytes.
+        is_current = (outputs[1] / name).read_bytes() == current_bytes
+        assert is_current, "bundled generator input was held old"
         expected.update((name, f"{consumer}/scripts/SHA256SUMS"))
     changed = {name for name in before.keys() | after.keys() if before.get(name) != after.get(name)}
     assert changed == expected, "only two self-bundled source copies and their checksums may change"
@@ -290,8 +300,9 @@ def test_bundled_input_variation_rejects_held_old_input(tmp_path, monkeypatch, m
         return source
 
     monkeypatch.setitem(_assert_self_bundled_input_variation.__globals__, "canonical_source", hold_old)
-    with pytest.raises(AssertionError, match="bundled generator input was held old"):
+    with pytest.raises(AssertionError, match="bundled generator input was held old") as rejected:
         _assert_self_bundled_input_variation(tmp_path, mask)
+    assert len(str(rejected.value)) < 256, "held-old rejection must have a bounded diagnostic"
     print(f"held-old-input {mask:03o}: RED bundled-member assertion despite equal transforms")
 
 def test_changed_transform_is_detected(tmp_path, monkeypatch):

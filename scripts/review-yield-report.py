@@ -7,13 +7,16 @@ Canonical answer spellings are loaded from the closing-report contract.
 from __future__ import annotations
 
 import argparse
-import base64
+import hashlib
+import io
 import json
 import re
+import runpy
 import subprocess
+import tarfile
 from collections import Counter, defaultdict
 from datetime import date, datetime, timezone
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from urllib.parse import quote
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -22,6 +25,11 @@ REPOS = ("cooneycw/kyle", "cooneycw/skillc", "cooneycw/claude-power-pack")
 
 class ReadError(Exception):
     """A source is unavailable or incomplete, never an empty observation."""
+
+
+def is_fix_title(title):
+    """Match case-sensitive conventional fix prefixes, with an optional scope."""
+    return re.match(r"^fix(?:\([^)]+\))?!?:", title) is not None
 
 
 def gh_api(args):
@@ -44,6 +52,55 @@ def pages(api, endpoint):
         if len(value) < 100:
             return rows
     raise ReadError(f"pagination bound reached: {endpoint}")
+
+
+def gh_archive(repo, commit):
+    """Fetch one immutable archive, never one request per receipt."""
+    try:
+        done = subprocess.run(["gh", "api", f"repos/{repo}/tarball/{commit}"],
+                              capture_output=True, timeout=120, check=False)
+        if done.returncode:
+            raise ReadError(f"pinned archive unavailable: {commit}")
+        return done.stdout
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise ReadError(f"pinned archive unreadable: {commit}") from exc
+
+
+def archive_receipts(content, entries):
+    """Read regular receipt members in memory; never extract archive paths."""
+    try:
+        with tarfile.open(fileobj=io.BytesIO(content), mode="r:gz") as archive:
+            members = {}
+            prefix = None
+            for member in archive:
+                path = PurePosixPath(member.name)
+                if path.is_absolute() or ".." in path.parts or not path.parts:
+                    raise ReadError("unsafe pinned archive member name")
+                if prefix is None:
+                    prefix = path.parts[0]
+                if path.parts[0] != prefix:
+                    raise ReadError("pinned archive has multiple roots")
+                relative = "/".join(path.parts[1:])
+                if relative in members:
+                    raise ReadError("duplicate pinned archive member")
+                members[relative] = member
+            blobs = []
+            for entry in entries:
+                member = members.get(entry["path"])
+                if member is None or not member.isfile():
+                    raise ReadError(f"pinned receipt missing or not regular: {entry['path']}")
+                stream = archive.extractfile(member)
+                if stream is None:
+                    raise ReadError(f"pinned receipt unreadable: {entry['path']}")
+                blob = stream.read()
+                oid = hashlib.sha1(b"blob " + str(len(blob)).encode() + b"\0" + blob,
+                                   usedforsecurity=False).hexdigest()
+                if oid != entry["sha"]:
+                    raise ReadError(f"pinned receipt blob mismatch: {entry['path']}")
+                blobs.append(blob)
+            return blobs
+    except (OSError, EOFError, tarfile.TarError, ValueError, TypeError) as exc:
+        raise ReadError("pinned archive unreadable") from exc
 
 
 def closed_issues(api, repo, number):
@@ -76,7 +133,7 @@ def closed_issues(api, repo, number):
     raise ReadError("closing issue pagination bound reached")
 
 
-def collect_repo(api, repo, since, until):
+def collect_repo(api, repo, since, until, *, archive_reader=None):
     result = {"prs": None, "receipts": None, "errors": []}
     try:
         query = quote(f"repo:{repo} is:pr is:merged merged:{since}..{until}", safe="")
@@ -99,7 +156,7 @@ def collect_repo(api, repo, since, until):
                 result["prs"].append(None)  # Retain the unclassifiable candidate in the denominator.
                 result["errors"].append("merged PR candidate unreadable; fix classification incomplete")
                 continue
-            if not re.match(r"^fix\([^)]+\)(?:!)?:", candidate["title"]):
+            if not is_fix_title(candidate["title"]):
                 continue
             pr = {"number": candidate["number"], "title": candidate["title"], "issues": None}
             result["prs"].append(pr)
@@ -130,19 +187,18 @@ def collect_repo(api, repo, since, until):
                    and row["path"].endswith(".json") and row["type"] == "blob"]
         if not entries:
             raise ReadError("no committed counter-model receipt files")
+        blobs = archive_receipts((archive_reader or gh_archive)(repo, commit['sha']), entries)
         result["receipts"] = []
-        for entry in entries:
+        for entry, blob in zip(entries, blobs):
             try:
-                blob = api([f"repos/{repo}/git/blobs/{entry['sha']}"])
-                if blob.get("encoding") != "base64":
-                    raise ReadError("unsupported blob encoding")
-                receipt = json.loads(base64.b64decode(blob["content"]).decode("utf-8"))
+                receipt = json.loads(blob.decode("utf-8"))
                 result["receipts"].append(receipt)
             except (ReadError, ValueError, KeyError, UnicodeError) as exc:
                 result["receipts"].append(None)
                 result["errors"].append(f"receipt {entry['path']}: {exc}")
         result["receipt_head"] = commit["sha"]
     except (ReadError, KeyError, TypeError) as exc:
+        result["receipt_source_failed"] = True
         result["errors"].append(f"Receipt listing: {exc}")
     return result
 
@@ -240,6 +296,31 @@ def select_runs(receipts):
     return selected, omitted, ambiguous
 
 
+def selected_kind_rows(receipts):
+    """Read the canonical optional field without interpreting it as cumulative."""
+    try:
+        reader = runpy.run_path(str(Path(__file__).with_name("counter-model-receipt.py")))[
+            "selected_report_kind_counts"]
+    except (OSError, ImportError, KeyError):
+        reader = None
+    measured, carried, rows = 0, 0, []
+    for receipt in receipts:
+        carried += "counts_by_kind" in receipt
+        kinds = reader(receipt) if reader is not None else None
+        label = (f"- Receipt {receipt['recorded_at']} issue #{receipt['issue']} "
+                 f"({receipt.get('branch', 'unknown branch')})")
+        if kinds is None:
+            rows.append(f"{label}: selected-report kinds: UNKNOWN")
+        else:
+            measured += 1
+            values = "; ".join(f"{kind}: {count}" for kind, count in kinds.items())
+            record = receipt["counts_by_kind"]["report_record"]
+            rows.append(f"{label}, report_record {record}: selected-report kinds: {values}")
+    return [f"Selected-report kinds coverage: {measured}/{len(receipts)} measured; "
+            f"{carried}/{len(receipts)} carry counts_by_kind",
+            *rows, "Cumulative kinds: UNKNOWN (selected reports do not measure all passes)"]
+
+
 def render(data, since, until, contract):
     lines = [f"# Review yield and fix provenance: {since}..{until}", "",
              "Observation only; missing provenance is not proof of an escaped defect.",
@@ -270,7 +351,7 @@ def render(data, since, until, contract):
                         continue
                     if not isinstance(pr.get("title"), str):
                         raise ReadError("PR title unreadable")
-                    if not re.match(r"^fix\([^)]+\)(?:!)?:", pr["title"]):
+                    if not is_fix_title(pr["title"]):
                         continue
                     number = pr["number"]
                     if "merged_at" not in pr:
@@ -336,6 +417,7 @@ def render(data, since, until, contract):
             for receipt in selected:
                 sums.update(receipt["counts"])
                 pass_counts[str(receipt["issue"])] += receipt["passes"]
+            lines.extend(selected_kind_rows(selected))
             for issue, passes in sorted(pass_counts.items()):
                 lines.append(f"- Issue #{issue}: {passes} passes")
             yield_line = "; ".join(f"{key}: {sums[key]}" for key in ("accepted", "rejected", "deferred"))
@@ -371,9 +453,12 @@ def main(argv=None):
         else:
             data = {"repos": {repo: collect_repo(gh_api, repo, since, until) for repo in (args.repo or REPOS)}}
         print(render(data, since, until, contract))
+        if any(repo.get("receipt_source_failed") for repo in data.get("repos", {}).values()
+               if isinstance(repo, dict)):
+            return 1
     except (OSError, ValueError) as exc:
         print(f"UNKNOWN: report input unreadable ({type(exc).__name__})")
-    return 0  # Observation, not a gate; UNKNOWN never prevents monthly creation.
+    return 0  # Other partial observations remain informational.
 
 
 if __name__ == "__main__":

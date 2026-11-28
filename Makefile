@@ -164,9 +164,24 @@ test:
 	@set -e; workers="$$(sh scripts/pytest-workers.sh)"; \
 		uv run --extra dev pytest -n "$$workers"
 
+## verify-coverage: utility test-cicd-timeouts - manifest timeout regression and budget parsing; full suite owns the gate
+.PHONY: test-cicd-timeouts
+CICD_TIMEOUT_TESTS ?= tests/test_manifest.py tests/test_runner.py::TestTestStepBudgetIsConfigurable
+test-cicd-timeouts:
+	uv run --extra dev pytest -q $(CICD_TIMEOUT_TESTS) $(PYTEST_ARGS)
+
 ## verify-coverage: utility test-host-update-core - focused tests of the fixture-only host update core; full suite owns the gate
 .PHONY: test-host-update-core test-host-update-lock-repeat host-update-controls host-update-verify host-update-refresh
 HOST_UPDATE_TESTS ?= tests/test_host_update_core.py tests/test_host_update_transactions.py tests/test_host_update_cli.py
+
+.PHONY: flow-provenance-test flow-provenance-controls
+## verify-coverage: excluded flow-provenance-test - focused optional provenance and finish-wrapper tests; full test includes them
+flow-provenance-test:
+	uv run --extra dev pytest -q tests/test_flow_plan_record_provenance.py tests/test_flow_plan_record_wrappers.py $(PYTEST_ARGS)
+
+## verify-coverage: excluded flow-provenance-controls - focused subset of the registered negative-control battery
+flow-provenance-controls:
+	python3 scripts/check-negative-controls.py --control controls/flow-plan-provenance --strict --verify-provenance
 ## verify-coverage: utility test-antigravity-skills - topic builder and same-inputs historical Codex parity tests; full suite owns gate
 .PHONY: test-antigravity-skills antigravity-skills antigravity-skills-check
 ## verify-coverage: excluded antigravity-skills-controls - focused subset already run by negative-controls in verify; ci: excluded duplicate-subset
@@ -187,6 +202,24 @@ antigravity-skills-check:
 
 test-host-update-core:
 	uv run --extra dev pytest -q $(HOST_UPDATE_TESTS)
+
+## verify-coverage: utility test-pi-rules-probe - isolated B2 handoff guards and blind-anchor controls; full suite owns gate
+.PHONY: test-pi-rules-probe
+PI_RULE_PROBE_TESTS ?= tests/test_pi_rules_probe.py tests/test_pi_model_pin.py
+test-pi-rules-probe:
+	uv run --extra dev pytest -q $(PI_RULE_PROBE_TESTS)
+
+## verify-coverage: utility test-pi-mcp-probe - disposable B3 transports, config guards and health controls; full suite owns gate
+.PHONY: test-pi-mcp-probe
+PI_MCP_PROBE_TESTS ?= tests/test_pi_mcp_probe.py
+test-pi-mcp-probe:
+	uv run --extra dev pytest -q $(PI_MCP_PROBE_TESTS)
+
+## verify-coverage: utility test-pi-capture-driver - frozen B3 detector and actual wrapper-cap controls; full suite owns gate
+.PHONY: test-pi-capture-driver
+PI_CAPTURE_TESTS ?= tests/test_pi_capture_driver.py
+test-pi-capture-driver:
+	uv run --extra dev pytest -q $(PI_CAPTURE_TESTS)
 
 HOST_ADAPTER_TESTS ?= tests/test_host_update_command.py tests/test_host_update_links.py tests/test_host_update_adapters.py tests/test_host_update_integration.py tests/test_host_update_permissions.py tests/test_host_update_adapter_transactions.py tests/test_host_update_ci_shape.py
 ## verify-coverage: utility test-host-update-adapters - real production adapters and report readers; full suite owns gate
@@ -1286,3 +1319,54 @@ clean:
 .PHONY: review-yield-test
 review-yield-test:
 	uv run --extra dev pytest -q tests/test_review_yield_report.py $(PYTEST_ARGS)
+
+# #1917/#1958: explicit tiers, required review and pinned-image CI consumers.
+CI_SHAPE_RECEIPT ?= .ci-shape/local.json
+CI_SHAPE_TIER ?= local
+CI_SHAPE_PROFILE ?= ci-shape
+.PHONY: test-ci-shape-review-entry
+CI_SHAPE_REVIEW_TESTS ?= tests/test_ci_shape_review_entry.py tests/test_codex_review_run.py tests/test_ci_shape_ci_entry.py tests/test_ci_shape_history_skips.py tests/test_ci_shape_cancel.py tests/test_host_update_source_gc.py
+## verify-coverage: utility test-ci-shape-review-entry - public required-review consumer cases; full suite owns verdict
+test-ci-shape-review-entry:
+	uv run --extra dev --frozen pytest -q $(CI_SHAPE_REVIEW_TESTS) $(PYTEST_ARGS)
+.PHONY: ci-shape-review-canary
+## verify-coverage: excluded ci-shape-review-canary - subset of negative-controls; ci: excluded duplicate-subset
+ci-shape-review-canary:
+	python3 scripts/check-negative-controls.py --control controls/ci-shape-review-entry --strict --verify-provenance
+
+.PHONY: ci-shape-check ci-shape-canary test-ci-shape ci-shape-acceptance
+## verify-coverage: excluded ci-shape-check - opt-in isolated focused shape run; ci: excluded opt-in
+ci-shape-check:
+	uv run python scripts/ci-shape-check.py run --tier "$(CI_SHAPE_TIER)" --receipt "$(CI_SHAPE_RECEIPT)"
+.PHONY: ci-shape-ci
+## verify-coverage: excluded ci-shape-ci - pinned-image required consumer; ci: runs ci-shape
+ci-shape-ci:
+	python3 scripts/ci-shape-check.py ci --profile "$(CI_SHAPE_PROFILE)" --receipt "$(CI_SHAPE_RECEIPT)"
+	python3 scripts/ci-shape-check.py verify "$(CI_SHAPE_RECEIPT)" --profile "$(CI_SHAPE_PROFILE)" --tier image --commit "$$(git rev-parse HEAD)"
+.PHONY: runner-replay-check
+## verify-coverage: excluded runner-replay-check - opt-in private serial replay; ci: runs runner-replay through ci-shape-ci
+runner-replay-check:
+	uv run python scripts/ci-shape-check.py run --profile runner-replay --tier "$(CI_SHAPE_TIER)" --receipt "$(CI_SHAPE_RECEIPT)"
+.PHONY: runner-replay-canary
+## verify-coverage: excluded runner-replay-canary - subset of negative-controls; ci: excluded duplicate-subset
+runner-replay-canary:
+	python3 scripts/check-negative-controls.py --control controls/ci-shape-runner-replay --strict --verify-provenance
+.PHONY: ci-shape-ci-canary
+## verify-coverage: excluded ci-shape-ci-canary - subset of negative-controls; ci: excluded duplicate-subset
+ci-shape-ci-canary:
+	python3 scripts/check-negative-controls.py --control controls/ci-shape-ci-entry --strict
+## verify-coverage: excluded ci-shape-canary - subset of negative-controls; ci: excluded duplicate-subset
+ci-shape-canary:
+	python3 scripts/check-negative-controls.py --control controls/ci-shape-check --strict --verify-provenance
+## verify-coverage: utility test-ci-shape - focused shape probes/collector; full suite owns verdict
+test-ci-shape:
+	uv run --extra dev --frozen python scripts/ci-shape-check.py tests
+
+## verify-coverage: utility ci-shape-acceptance - committed historical RED/GREEN witnesses; full suite owns verdict
+ci-shape-acceptance:
+	uv run --extra dev --frozen python scripts/ci-shape-check.py tests --historical-only
+
+.PHONY: ci-shape-bootstrap-check
+## verify-coverage: excluded ci-shape-bootstrap-check - one-time PR-A profile/docs carry qualification; ci: excluded opt-in
+ci-shape-bootstrap-check:
+	uv run python scripts/ci-shape-check.py bootstrap --base "$(CI_SHAPE_ROOT_CHECKPOINT)"
