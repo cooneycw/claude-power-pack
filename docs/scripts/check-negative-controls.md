@@ -62,3 +62,29 @@ Committed side-branch and missing-main cases prove refusal, with a detached
 checkout carrying origin/main as the repair. The original #1797 record and a
 frozen no-flag stdout baseline are described in
 [the compatibility evidence](../../controls/check-negative-controls-provenance/no-flag-baseline.md).
+
+
+## Fixture cleanup boundary (#1991)
+
+Each case and anchor child inherits a harness-owned `TMPDIR`. After the child
+exits, the harness restores directory permissions, inspects that directory, and
+withholds all verdict-bearing output if an entry remains or stderr contains a
+Python traceback. The internal UNRUNNABLE sentinel maps to the existing
+UNRESOLVED control verdict; no verdict is added. The diagnostic distinguishes
+leftover entry names from traceback evidence. A legitimate nonzero BAD result
+with completed fixture cleanup retains BAD.
+
+The boundary covers the inherited temporary directory and child stderr. It
+does not inspect arbitrary paths outside that directory. The root refresh
+fixture now honours TMPDIR instead of forcing `/tmp`. Root-owned sandboxes
+start with sticky mode 1733 for deliberate fixture UID demotion; non-root
+sandboxes remain 0700. The root owner restores 0700 before inspecting and
+removing entries. Permission restoration never follows fixture symlinks.
+
+`controls/check-negative-controls-cleanup` commits a Python cleanup exception,
+a shell missing-cleanup case and a legitimate BAD partner. Its blind artifact
+claims PASS without examining cleanup. External pytest checks exercise the
+real execution and aggregation paths, all declared-signal classes, permission
+restoration, symlink isolation and real-root UID-demotion behavior. Root-only
+tests are included in the full `validate` CI suite and explicitly skipped on
+non-root hosts; that skip is not root execution evidence.

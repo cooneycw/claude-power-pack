@@ -1,8 +1,8 @@
 """Committed cleanup failures must not authenticate an emitted finding (#1991)."""
-import re
 import os
-import stat
+import re
 import shutil
+import stat
 import sys
 from pathlib import Path
 
