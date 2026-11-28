@@ -113,7 +113,8 @@ BOOTSTRAP_PATHS = frozenset({
 _WITNESS_MODULE = "tests/test_ci_shape_check.py::"
 REQUIRED_WITNESSES = {
     "1996-control-gc-gate": "tests/test_host_update_control_gc.py::test_copy_adapter_control_joins_automatic_gc[gate]",
-    "1996-control-gc-anchor": "tests/test_host_update_control_gc.py::test_copy_adapter_control_joins_automatic_gc[anchor]",
+    "1996-control-gc-anchor": ("tests/test_host_update_control_gc.py::"
+                               "test_copy_adapter_control_joins_automatic_gc[anchor]"),
     "1958-source-gc": "tests/test_host_update_source_gc.py::test_source_publication_joins_automatic_gc",
     "1961-cancel": ("tests/test_ci_shape_cancel.py::"
                     "test_cancel_reaps_pytest_group_before_outer_completion[15-term-ignoring-grandchild]"),

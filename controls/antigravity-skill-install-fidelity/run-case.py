@@ -71,6 +71,7 @@ def main():
         # Finish automatic maintenance before publishing this owned source or
         # letting TemporaryDirectory remove it; detached GC still writes here.
         git(source, "config", "gc.autoDetach", "false")
+        git(source, "config", "gc.auto", "0")
         git(source, "add", ".")
         git(source, "commit", "-qm", "source A")
         revision = Revision(git(source, "rev-parse", "HEAD"), source)
