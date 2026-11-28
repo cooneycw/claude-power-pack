@@ -360,8 +360,10 @@ import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
+import tempfile
 from dataclasses import dataclass, field
 from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
@@ -370,6 +372,7 @@ from pathlib import Path
 #: the census DOCUMENT is read from `--root`. See `_census_rule` below.
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
+#: NEGATIVE-CONTROL: controls/check-negative-controls-cleanup
 #: NEGATIVE-CONTROL: controls/check-negative-controls
 #:     Registered per issue #964. ADR 0008 hands the living list of instruments
 #:     to this register, so the tool that MAINTAINS the register being absent
@@ -1153,10 +1156,45 @@ DISCOVERY_UNREAD: list[str] = []
 #: as "the gate stopped discriminating", which is exactly the UNRESOLVED-versus-
 #: BLIND collapse this file's verdict vocabulary exists to prevent.
 UNRUNNABLE = None
+TRACEBACK = "Traceback (most recent call last)"
+
+
+def _restore_cleanup_permissions(root: Path) -> None:
+    """Restore owned directories for inspection/removal; never follow fixture links."""
+    root.chmod(0o700)
+    for parent, directories, _files in os.walk(root, followlinks=False):
+        for name in directories:
+            path = Path(parent) / name
+            if not path.is_symlink():
+                path.chmod(0o700)
+
+
+def _execution_environment() -> dict[str, str]:
+    env = dict(os.environ)
+    if "UV_CACHE_DIR" not in env:
+        # Preserve runner.py's warm default and its ownership/mode protections.
+        cache = Path(tempfile.gettempdir()) / f"uv-cache-{os.getuid()}"
+        cache.mkdir(mode=0o700, parents=True, exist_ok=True)
+        info = cache.lstat()
+        if (not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid()
+                or info.st_mode & (stat.S_IWGRP | stat.S_IWOTH)):
+            raise OSError(f"uv cache {cache} is not an owned directory protected from other writers")
+        env["UV_CACHE_DIR"] = str(cache)
+    return env
+
+
+def _uv_lock_artifact(path: Path) -> bool:
+    # uv 0.9.7, crates/uv/src/commands/project/mod.rs:1047 retains these locks.
+    # The caller considers only top-level entries; links and populated files fail.
+    if not re.fullmatch(r"uv-[0-9a-f]{16}\.lock", path.name):
+        return False
+    info = path.lstat()
+    return stat.S_ISREG(info.st_mode) and info.st_size == 0
 
 
 def _run(argv: list[str], cwd: Path) -> tuple[int | None, str, str]:
-    """`(exit code, output, diagnostic)`, or `(UNRUNNABLE, "", why)` when it never ran.
+    """`(exit code, output, diagnostic)`, or `(UNRUNNABLE, "", why)` when
+    execution or fixture cleanup could not be verified.
 
     `output` is stdout and stderr TOGETHER, newline-joined, because that is what
     `detect_signal` is matched against: a gate is free to report its findings on
@@ -1169,14 +1207,32 @@ def _run(argv: list[str], cwd: Path) -> tuple[int | None, str, str]:
     rather than leaving them with a bare exit code.
     """
     try:
-        proc = subprocess.run(argv, cwd=cwd, capture_output=True, text=True, timeout=120, check=False)
+        env = _execution_environment()
+        with tempfile.TemporaryDirectory(prefix="negative-control-") as owned:
+            sandbox = Path(owned)
+            if os.geteuid() == 0:
+                # Root fixtures deliberately drop UID. Sticky write/execute
+                # permits their private entries without exposing a directory listing.
+                sandbox.chmod(0o1733)
+            try:
+                proc = subprocess.run(argv, cwd=cwd, env=dict(env, TMPDIR=owned),
+                                      capture_output=True, text=True, timeout=120, check=False)
+            finally:
+                _restore_cleanup_permissions(sandbox)
+            leftovers = sorted(path.name for path in sandbox.iterdir() if not _uv_lock_artifact(path))
+            if leftovers:
+                return UNRUNNABLE, "", "fixture cleanup incomplete: leftover entries " + repr(leftovers)
+
     except subprocess.TimeoutExpired:
         return UNRUNNABLE, "", f"timed out after 120s: {' '.join(argv)}"
     except (OSError, subprocess.SubprocessError) as exc:
         return UNRUNNABLE, "", f"{type(exc).__name__}: {exc}"
     output = "\n".join(part for part in (proc.stdout, proc.stderr) if part)
     stderr = (proc.stderr or "").strip()
-    return proc.returncode, output, stderr.splitlines()[-1] if stderr else ""
+    diagnostic = stderr.splitlines()[-1] if stderr else ""
+    if TRACEBACK in stderr:
+        diagnostic = TRACEBACK + ": " + diagnostic
+    return proc.returncode, output, diagnostic
 
 
 def _observe(
@@ -1187,6 +1243,8 @@ def _observe(
     unavailable: re.Pattern[str] | None = None,
     unknown: re.Pattern[str] | None = None,
     good_signal: re.Pattern[str] | None = None,
+    *,
+    diagnostic: str = "",
 ) -> str:
     """What the run SAYS happened - five answers, not two (issues #946, #1117, #1129).
 
@@ -1229,6 +1287,10 @@ def _observe(
         return GOOD
     if unavailable is not None and unavailable.search(output):
         return UNAVAILABLE
+    if diagnostic.startswith(TRACEBACK + ":") and (
+        signal.search(output) or (unknown is not None and unknown.search(output))
+    ):
+        return UNSIGNALLED
     if unknown is not None and unknown.search(output):
         return UNKNOWN
     return BAD if signal.search(output) else UNSIGNALLED
@@ -2206,7 +2268,8 @@ def _evaluate_control(directive_file: Path, control_rel: str, root: Path, verify
         # A case's OWN good_signal (issue #1395), when it declared one, takes
         # precedence over the control-level pattern above for this case only.
         effective_good_sig = case_good_signal.get(case["name"], good_sig)
-        observed = _observe(code, good_exit, output, signal, unavailable, unknown_sig, effective_good_sig)
+        observed = _observe(code, good_exit, output, signal, unavailable, unknown_sig, effective_good_sig,
+                            diagnostic=diag)
         res.details.append(
             f"case {case['name']}: expected={expected} observed={observed} (exit {code})"
             + (f" [stderr: {diag}]" if diag else "")
@@ -2510,7 +2573,8 @@ def _evaluate_control(directive_file: Path, control_rel: str, root: Path, verify
                 res.verdict = UNRESOLVED
                 res.details.append(f"anchor {_anchor_label(anchor, case_path)} could not be executed - {diag}")
                 return res
-            observed = _observe(code, good_exit, output, signal, unavailable, unknown_sig, good_sig)
+            observed = _observe(code, good_exit, output, signal, unavailable, unknown_sig, good_sig,
+                                diagnostic=diag)
             # The anchor is a DIFFERENT PROGRAM, so the gate-side rules about the
             # refusal marker say nothing about its output (issue #1129,
             # counter-model review).
@@ -2588,7 +2652,8 @@ def _evaluate_control(directive_file: Path, control_rel: str, root: Path, verify
             # than the one this case is actually pinned to.
             effective_good_sig_for_case = case_good_signal.get(case_name, good_sig)
             observed = _observe(
-                code, good_exit, output, signal, unavailable, unknown_sig, effective_good_sig_for_case
+                code, good_exit, output, signal, unavailable, unknown_sig, effective_good_sig_for_case,
+                diagnostic=diag,
             )
             # As in the known-bad loop above, and needed separately: an anchor can
             # miss the known-bad input correctly and still be incoherent on the
