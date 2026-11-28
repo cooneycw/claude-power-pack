@@ -354,14 +354,20 @@ def test_make_verify_passes_the_flag_strictly() -> None:
     assert any("--verify-provenance" in ln and "--strict" in ln for ln in recipes), recipes
 
 
-def _ci_step_script() -> tuple[str, str]:
+def _ci_step_script(ci: str | None = None) -> tuple[str, str]:
     """(the shell block that decides the flag, the harness command) of the CI
     step, read from the pipeline file as text - no YAML library needed."""
-    ci = (ROOT / ".woodpecker.yml").read_text()
+    if ci is None:
+        ci = (ROOT / ".woodpecker.yml").read_text()
     step = ci.split("\n  negative-controls:\n", 1)[1].split("\n  mutation-probe", 1)[0]
     block = step.split("      - |\n", 1)[1].split("\n      - ", 1)
     script = "\n".join(line[8:] if line.startswith("        ") else line for line in block[0].splitlines())
-    return script, block[1].splitlines()[0]
+    commands = [line.removeprefix("      - ") for line in step.splitlines()
+                if line.startswith("      - ")]
+    harness = [command for command in commands if re.search(
+        r"(?:^|\s)python3 scripts/check-negative-controls\.py(?:\s|$)", command)]
+    assert len(harness) == 1, f"expected exactly one negative-control harness command: {commands}"
+    return script, harness[0]
 
 
 def _run_ci_block(tmp_path: Path, event: str | None, *, shallow: str, fetch_rc: int = 0, main_fetch_rc: int = 0):
@@ -391,6 +397,13 @@ esac
     flag = work / ".ci-bin" / "provenance-flag"
     log = (work / "git.log").read_text() if (work / "git.log").exists() else ""
     return done, (flag.read_text() if flag.exists() else None), log
+
+
+def test_ci_step_selector_rejects_missing_harness() -> None:
+    ci = "\n  negative-controls:\n      - |\n        echo deciding\n" + (
+        "      - python3 scripts/check-control-cleanup-relay.py\n\n  mutation-probe:\n")
+    with pytest.raises(AssertionError, match="expected exactly one negative-control harness command"):
+        _ci_step_script(ci)
 
 
 def test_the_ci_step_runs_the_harness_with_whatever_the_block_decided() -> None:
