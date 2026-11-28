@@ -56,7 +56,7 @@ def _traced_git(tmp_path, monkeypatch, forced):
     # Forced mode does NOT override detachment: that is its regression verdict.
     options = ["-c", "gc.auto=1"] if forced else ["-c", "gc.autoDetach=false"]
     wrapper.write_text(
-        f"#!{sys.executable}\nimport json, os, pathlib, subprocess, sys\n"
+        f"#!{sys.executable}\nimport hashlib, json, os, pathlib, subprocess, sys\n"
         f"real = {real!r}\noptions = {options!r}\n"
         f"os.environ.update(GIT_TRACE2_EVENT={str(trace)!r}, GIT_CONFIG_NOSYSTEM='1', "
         "GIT_CONFIG_GLOBAL=os.devnull, GIT_DEFAULT_HASH='sha1')\n"
@@ -70,6 +70,18 @@ def _traced_git(tmp_path, monkeypatch, forced):
         "text=True).strip()\n"
         "    shard = pathlib.Path(gitdir) / 'objects/17'\n"
         "    count = len(list(shard.glob('?' * 38)))\n"
+        # Keep the known-bad population independent of future source/tree OIDs.
+        # Only pad full-source commits, using real Git objects in this owned repo.
+        "    tracked = subprocess.check_output([real, *prefix, 'ls-files', '-z']).count(b'\\0')\n"
+        "    candidate = 0\n"
+        "    while tracked > 1000 and count < 32:\n"
+        "        payload = f'owned GC threshold object {candidate}\\n'.encode()\n"
+        "        candidate += 1\n"
+        "        oid = hashlib.sha1(b'blob ' + str(len(payload)).encode() + b'\\0' + payload).hexdigest()\n"
+        "        if oid.startswith('17') and not (shard / oid[2:]).exists():\n"
+        "            subprocess.run([real, *prefix, 'hash-object', '-w', '--stdin'], input=payload, "
+        "check=True, stdout=subprocess.DEVNULL)\n"
+        "            count += 1\n"
         f"    with open({str(populations)!r}, 'a') as stream:\n"
         "        stream.write(json.dumps({'shard17': count}) + '\\n')\n"
         "os.execv(real, [real, *options, *args])\n")
