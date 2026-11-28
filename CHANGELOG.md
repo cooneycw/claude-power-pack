@@ -2,6 +2,139 @@
 
 ## [Unreleased]
 
+## [14.0.0] - 2026-11-28
+
+Thirty-three merged PRs on main since the v13.0.1 tag, through #1990.
+Under #1278's consumer-action rule: 1 major, 9 minor and 23 patch/documentation/CI
+rows. One patch row is the helper-preservation fix already shipped in v13.0.1;
+it is retained in the inventory and historical patch notes, not counted as a
+new fix. This major release changes acceptance for CPP-target reviews.
+
+### Breaking
+
+- **CPP-target reviews require CI-shape qualification** (#1958, PR #1980).
+  The maintained review helper requires a single GOOD result for a clean,
+  unchanged committed checkpoint before starting a CPP reviewer. BAD, UNKNOWN,
+  missing/duplicate results and a failing command with a GOOD line block review.
+  Alternate reviewer workflows must call `codex-review-run.sh --qualify-only`
+  first. This changes acceptance for work on CPP itself. Ordinary consumer
+  repositories, including Kyle and skillc targets, perform no CPP qualification,
+  environment sync, staging or image launch merely because they use flow-auto
+  or code_review. CPP's Woodpecker also requires the pinned-image shape step.
+
+### Upgrading
+
+- Refresh installed command documents and their maintained helpers together.
+  For CPP contributions, commit the implementation before review and use the
+  maintained qualification entry. Local qualification requires non-root Linux,
+  uv and a working bootstrap Python; requesting image/root qualification needs
+  a supported container backend. Local GOOD does not establish root success.
+  See `docs/scripts/ci-shape-check.md` for exact scope and prerequisites.
+- `/cpp:update` now refreshes existing Claude links/topics, Codex copies and
+  AGY topic copies at one pinned revision, even when the source pull changes
+  nothing. Keep its report reader and updater together. Review any explicitly
+  named legacy Codex adoption request: approval retains recoverable originals;
+  declining preserves them and leaves the affected component non-current.
+  Foreign or edited content is preserved. This does not enroll Pi, Qwen or
+  Gemma/OpenCode into the shared updater or claim native runtime effectiveness.
+- Custom receipt readers should preserve UNKNOWN for historical or malformed
+  finding-kind observations. New `counts_by_kind` values measure one selected
+  report; they must not be multiplied by review passes or combined with
+  cumulative disposition totals.
+- Numeric CICD manifest timeouts retain their existing behavior. Opt in to the
+  override only with literal `timeout: CPP_GATE_TEST_TIMEOUT`; this is not
+  general environment-variable interpolation.
+
+### Added
+
+- A harness-neutral managed-copy core with explicit ownership, installed
+  byte/mode verification, bounded locks, preservation/adoption backups and
+  per-adapter results; its initial CLI is fixture-only (PR #1908).
+- Shared Claude topic, Codex and AGY copy adapters, plus a separate typed backend
+  for existing Claude command/helper links tied to a persistent pinned checkout.
+  Mixed reports identify each component as copies or links (PRs #1912/#1919).
+- Portable deterministic Pi topic packages, read-only snapshot checks, and
+  core-backed install/adopt/verify operations. Safe Pi topics can refresh beside
+  preserved foreign collisions while the overall row remains non-current
+  (PRs #1907/#1910/#1914).
+- Portable AGY topic packages and build/check commands over the shared core.
+  This is topic delivery; command-derived AGY skills, rules/MCP installation and
+  live cpp-update invocation remain separate work (PR #1909).
+- CI-shape qualification using real shallow and filtered clones, private HOME,
+  symlink TMPDIR, external cwd and staged tools, with separate local and actual
+  image/root evidence. Complete selected outcomes and named omissions are
+  required; zero execution and INTERNALERROR are refused (PR #1954).
+- Selected-report finding-kind counts in new schema-5 receipts and monthly
+  review-yield output. Measured clean reports carry zeros; absent historical or
+  unparseable observations remain UNKNOWN (PR #1962).
+- Optional `flow-plan-record finish --provenance-file FILE` validation of the
+  exact captured closing/PR text. Calls without that flag retain their previous
+  behavior; required consumer adoption remains separate (PR #1976).
+
+### Fixed
+
+- Refresh installed managed copies when the checkout is already current, retain
+  the actual component result across tool calls, and refuse currency when the
+  pinned source moves. Legacy migration preserves backups and personal content
+  rather than treating a successful pull as a successful update (PR #1922).
+- Collect monthly review receipts from one immutable archive instead of making
+  a blob request per receipt. Verify tree/blob identity and refuse incomplete,
+  unsafe, linked or mismatched receipt data (PR #1968).
+- Honor the explicit verify timeout override in CPP's manifest; unset or invalid
+  values keep the documented 1800-second fallback, and fixed numeric manifests
+  remain unchanged (PR #1971).
+- Include conventional `fix:` and `fix!:` titles alongside scoped forms in the
+  monthly review-yield report. Capitalized `Fix ...` titles and production
+  PR-body provenance recovery remain outside this change (PR #1978).
+
+### CI and contributor reliability
+
+- Reap owned pytest process groups when the CI-shape producer is cancelled,
+  retain the interrupted status, and refuse to start another lane after an
+  unconfirmed cleanup (PR #1975).
+- Route CPP Woodpecker jobs only to agents labelled `host: kyleci` and
+  `pool: cpp`; generated consumer pipeline templates are unchanged (PRs #1979/#1989).
+- Avoid parity-fixture races with transient untracked probes and support the
+  control's owned symlinked TMPDIR (PRs #1921/#1928).
+- Make the rich-assertion regression witness deterministic and bound caught
+  large-byte diagnostics while preserving exact comparisons, both masks and
+  the full independent-transform population (PRs #1966/#1969).
+- Wait for automatic Git GC before publishing or cleaning the control's owned
+  Git source; no retry or disabled maintenance is substituted (PR #1982).
+- Relay control verdicts only after owned temporary-fixture cleanup finishes;
+  a cleanup crash cannot masquerade as a passing verdict (PR #1985).
+- Run the exact required 41-test runner replay alongside validate, with a
+  private depth-1 checkout and commit/image-bound evidence. Validate retains
+  its full pytest coverage; this moves its separate serial tail (PR #1990).
+
+### Documentation and bounded evidence
+
+- Correct security and secrets capability claims: deterministic scans do not
+  establish semantic security, local dotenv values are plaintext with guarded
+  permissions, and provider support follows the implemented paths. This is a
+  documentation correction; the command-runtime follow-up remains open
+  (PR #1986).
+- Record the staged managed-copy design, shared updater contract, Pi plan and
+  bounded exception for existing Claude links (PRs #1895/#1898/#1906/#1911).
+- Publish owner-reviewed Pi topic install/discovery/undo observations and
+  partial B0/B2/B3 research. These are bounded observations, not completed
+  rules/MCP integration: B3 remains incomplete and B4 remains separately
+  owner-authorized work (PRs #1916/#1974).
+
+## [13.0.1] - 2026-11-26
+
+Fix-only patch from v13.0.0: one user-visible fix (#1913, PR #1915),
+backported from c47b5b2b. No other rolling-main changes are included.
+
+### Fixed
+
+- **Preserve personal helper paths during install/update.** Existing regular
+  files, directories and other non-symlinks are retained and return a conflict
+  instead of being overwritten or receiving nested links. Exclusive creation
+  also preserves entries that appear during installation. Init/update use the
+  trusted checkout helper, and local bootstrap stops before configuration if
+  its installed seam is personal or unverified.
+
 ## [13.0.0] - 2026-11-22
 
 Twenty-six merged PRs since v12.0.0 (`3ed25469`), through #1885. Counts by
