@@ -107,6 +107,8 @@ results. Read the live source and control manifests for current contracts.
 Repeated paragraphs already present in this reference are indexed rather
 than copied again. Source line ranges refer to that pre-trim revision.
 
+<a id="prose-1999-001"></a>
+
 ### scripts/check-negative-controls.py:371-372 comments
 
 Historical excerpt (not a current procedure):
@@ -115,6 +117,8 @@ Historical excerpt (not a current procedure):
 This checkout, so the census EXTRACTION RULE is loaded from the program while
 the census DOCUMENT is read from `--root`. See `_census_rule` below.
 ````
+
+<a id="prose-1999-002"></a>
 
 ### scripts/check-negative-controls.py:375-443 comments
 
@@ -192,6 +196,8 @@ UNRESOLVED verdict rather than a skip, because a registration that silently
 resolves to nothing is the rot this issue exists to stop.
 ````
 
+<a id="prose-1999-003"></a>
+
 ### scripts/check-negative-controls.py:449-451 comments
 
 Historical excerpt (not a current procedure):
@@ -201,6 +207,8 @@ A third OBSERVATION, not a fourth expectation: `cases[].expect` still takes
 only GOOD or BAD. A manifest cannot ask for UNSIGNALLED, because "I expect
 this gate to fall over" is not a property anyone should be able to register.
 ````
+
+<a id="prose-1999-004"></a>
 
 ### scripts/check-negative-controls.py:454-458 comments
 
@@ -213,6 +221,8 @@ this machine not to have gitleaks" is not a property of the control, and a
 manifest that could register it would be asserting the environment rather
 than the gate.
 ````
+
+<a id="prose-1999-005"></a>
 
 ### scripts/check-negative-controls.py:461-468 comments
 
@@ -229,6 +239,8 @@ committed case, so a case may demand it and is scored against it. It is NOT a
 control verdict - see the docstring section that carries the argument.
 ````
 
+<a id="prose-1999-006"></a>
+
 ### scripts/check-negative-controls.py:471-474 comments
 
 Historical excerpt (not a current procedure):
@@ -239,6 +251,8 @@ validation site, because a reader asking "what may a case register?" should
 find one answer and not have to trust that the validation and the docstring
 agree.
 ````
+
+<a id="prose-1999-007"></a>
 
 ### scripts/check-negative-controls.py:477-493 comments
 
@@ -264,6 +278,8 @@ anchors (constructed, historical, synthetic, vendored). One file, one word,
 two unrelated taxonomies is a tax on every future reader.
 ````
 
+<a id="prose-1999-008"></a>
+
 ### scripts/check-negative-controls.py:510-512 comments
 
 Historical excerpt (not a current procedure):
@@ -273,6 +289,8 @@ Which blindness requirement this control was held to (issue #1085).
 Defaults to `gate`, which is what every control meant before the field
 existed, so a Result built anywhere else reads as a gate.
 ````
+
+<a id="prose-1999-009"></a>
 
 ### scripts/check-negative-controls.py:515-525 comments
 
@@ -292,6 +310,8 @@ hook. `UNTRACKED` IS a failure - it is a green that does not survive a
 clone, which is the defect itself.
 ````
 
+<a id="prose-1999-010"></a>
+
 ### scripts/check-negative-controls.py:528-529 comments
 
 Historical excerpt (not a current procedure):
@@ -300,6 +320,8 @@ Historical excerpt (not a current procedure):
 Historical anchors byte-compared against the commit they name, and ones
 that could not be (issue #1732). Counted only under `--verify-provenance`.
 ````
+
+<a id="prose-1999-011"></a>
 
 ### scripts/check-negative-controls.py:533-534 comments
 
@@ -310,6 +332,8 @@ Registered, and never reached the comparison: its bytes already disagree
 with the recorded digest (MISMATCH, which fails by itself).
 ````
 
+<a id="prose-1999-012"></a>
+
 ### scripts/check-negative-controls.py:536-536 comments
 
 Historical excerpt (not a current procedure):
@@ -317,6 +341,8 @@ Historical excerpt (not a current procedure):
 ````text
 Separate from byte comparison: the commit must be retained by main.
 ````
+
+<a id="prose-1999-013"></a>
 
 ### scripts/check-negative-controls.py:567-579 comments
 
@@ -338,6 +364,8 @@ when the shared rule (and so its `resolve_adr`) cannot be loaded: the data
 file first, then the record, in the order that resolver uses.
 ````
 
+<a id="prose-1999-014"></a>
+
 ### scripts/check-negative-controls.py:584-596 comments
 
 Historical excerpt (not a current procedure):
@@ -358,6 +386,8 @@ removed AFTER fences, so a fenced `<!--` cannot pair with a real one further
 down and delete the rows between them.
 ````
 
+<a id="prose-1999-015"></a>
+
 ### scripts/check-negative-controls.py:623-628 comments
 
 Historical excerpt (not a current procedure):
@@ -371,6 +401,8 @@ apart silently, and the drift is invisible precisely because both keep
 printing numbers. `verify-coverage-check.py` imports it the same way (#1028).
 ````
 
+<a id="prose-1999-016"></a>
+
 ### scripts/check-negative-controls.py:691-693 comments
 
 Historical excerpt (not a current procedure):
@@ -380,6 +412,8 @@ Subjects the EXCLUSIONS table names (issue #1268, ruling R1). A registered
 gate here is EXCLUDED_CONTROLLED - a real, legitimate state - not "outside
 the census". None when the exclusions could not be read.
 ````
+
+<a id="prose-1999-017"></a>
 
 ### scripts/check-negative-controls.py:696-699 comments
 
@@ -392,6 +426,8 @@ subject set that is provably not the row set - the drift #1060 warned of,
 arriving as a wrong answer instead of a missing one.
 ````
 
+<a id="prose-1999-018"></a>
+
 ### scripts/check-negative-controls.py:725-727 comments
 
 Historical excerpt (not a current procedure):
@@ -401,6 +437,8 @@ THE CENSUS TABLE'S rows, through the shared rule (issue #1268): counting
 every numbered row in the document let any other numbered table join the
 denominator. The local pattern is only the fallback when the rule is gone.
 ````
+
+<a id="prose-1999-019"></a>
 
 ### scripts/check-negative-controls.py:744-747 comments
 
@@ -412,6 +450,8 @@ backticked token in column 2) means the two readers are looking at
 different documents. Reporting membership against the smaller set would
 name real rows as non-members, so the honest answer is `unknown`.
 ````
+
+<a id="prose-1999-020"></a>
 
 ### scripts/check-negative-controls.py:783-809 comments
 
@@ -447,6 +487,8 @@ than assuming a red means a regression) and the `lib-module` discovery
 tests alongside it.
 ````
 
+<a id="prose-1999-021"></a>
+
 ### scripts/check-negative-controls.py:832-832 comments
 
 Historical excerpt (not a current procedure):
@@ -454,6 +496,8 @@ Historical excerpt (not a current procedure):
 ````text
 Kept as a name for readers of this module; the live value is `discovery_scope()`.
 ````
+
+<a id="prose-1999-022"></a>
 
 ### scripts/check-negative-controls.py:836-838 comments
 
@@ -465,6 +509,8 @@ taking a REQUIRED argument (attached or the next token), short options taking
 an OPTIONAL attached argument, and short options taking none.
 ````
 
+<a id="prose-1999-023"></a>
+
 ### scripts/check-negative-controls.py:853-855 comments
 
 Historical excerpt (not a current procedure):
@@ -474,6 +520,8 @@ Options a make-target control may not use at all: each changes WHICH makefile
 is read (`-C`) or adds rules to it (`--eval`), so the declared target could
 mean something other than the rule the marker sits above.
 ````
+
+<a id="prose-1999-024"></a>
 
 ### scripts/check-negative-controls.py:1090-1099 comments
 
@@ -492,6 +540,8 @@ held the OLD behaviour; it is now
 `test_a_marker_in_a_scripts_subdirectory_IS_discovered`.
 ````
 
+<a id="prose-1999-025"></a>
+
 ### scripts/check-negative-controls.py:1109-1112 comments
 
 Historical excerpt (not a current procedure):
@@ -503,6 +553,8 @@ when the shared rule module loads, because that module is what makes a
 would put it in the numerator with no denominator to belong to.
 ````
 
+<a id="prose-1999-026"></a>
+
 ### scripts/check-negative-controls.py:1119-1122 comments
 
 Historical excerpt (not a current procedure):
@@ -513,6 +565,8 @@ would otherwise drop every make-target registration while the
 scope line still claimed Makefile targets were searched. `main`
 reports it and fails a --strict run.
 ````
+
+<a id="prose-1999-027"></a>
 
 ### scripts/check-negative-controls.py:1127-1133 comments
 
@@ -528,6 +582,8 @@ makes a `lib.<pkg>` subject resolvable, so this file cannot discover one
 the census-side rule cannot also resolve.
 ````
 
+<a id="prose-1999-028"></a>
+
 ### scripts/check-negative-controls.py:1147-1147 comments
 
 Historical excerpt (not a current procedure):
@@ -535,6 +591,8 @@ Historical excerpt (not a current procedure):
 ````text
 Sources `discover` could not read on its last run (#1276). Reset by it.
 ````
+
+<a id="prose-1999-029"></a>
 
 ### scripts/check-negative-controls.py:1151-1157 comments
 
@@ -549,6 +607,8 @@ and raise a GATE ALARM on the known-good one - an environment failure reported
 as "the gate stopped discriminating", which is exactly the UNRESOLVED-versus-
 BLIND collapse this file's verdict vocabulary exists to prevent.
 ````
+
+<a id="prose-1999-030"></a>
 
 ### scripts/check-negative-controls.py:1309-1316 comments
 
@@ -565,6 +625,8 @@ whichever of the two it was not, which is a confident sentence about the
 wrong branch.
 ````
 
+<a id="prose-1999-031"></a>
+
 ### scripts/check-negative-controls.py:1322-1323 comments
 
 Historical excerpt (not a current procedure):
@@ -574,6 +636,8 @@ The false-clean the refusal branch exists to prevent, and the reason
 #1129 called this half the one most worth controlling.
 ````
 
+<a id="prose-1999-032"></a>
+
 ### scripts/check-negative-controls.py:1380-1381 comments
 
 Historical excerpt (not a current procedure):
@@ -582,6 +646,8 @@ Historical excerpt (not a current procedure):
 Not a verdict at all: it cannot have examined the input and also have been
 unable to look at it. Reading it as agreement certifies incoherent evidence.
 ````
+
+<a id="prose-1999-033"></a>
 
 ### scripts/check-negative-controls.py:1401-1406 comments
 
@@ -596,6 +662,8 @@ none: `limits` is the canonical prose key and `_comment` an accepted alias;
 what a control can say.
 ````
 
+<a id="prose-1999-034"></a>
+
 ### scripts/check-negative-controls.py:1412-1416 comments
 
 Historical excerpt (not a current procedure):
@@ -608,6 +676,8 @@ against the wrapper's own text - see `_verify_provided` there - never
 taken as free text.
 ````
 
+<a id="prose-1999-035"></a>
+
 ### scripts/check-negative-controls.py:1420-1421 comments
 
 Historical excerpt (not a current procedure):
@@ -617,6 +687,8 @@ The anchor kinds a control may declare (issue #1268). `vendored` is real
 pre-fix code carried under a label rather than a sha (controls/cpp-host-write).
 ````
 
+<a id="prose-1999-036"></a>
+
 ### scripts/check-negative-controls.py:1460-1460 comments
 
 Historical excerpt (not a current procedure):
@@ -624,6 +696,8 @@ Historical excerpt (not a current procedure):
 ````text
 Written by the interpreter, never authored - see `_tracking()` (issue #1239).
 ````
+
+<a id="prose-1999-037"></a>
 
 ### scripts/check-negative-controls.py:1502-1507 comments
 
@@ -638,6 +712,8 @@ instead would blind this check to the #964/#953 shape it exists for - a
 load-bearing `case.json` swallowed by the blanket `*.json`.
 ````
 
+<a id="prose-1999-038"></a>
+
 ### scripts/check-negative-controls.py:1581-1582 comments
 
 Historical excerpt (not a current procedure):
@@ -646,6 +722,8 @@ Historical excerpt (not a current procedure):
 No readable manifest: scoring has already refused this control
 (UNRESOLVED, which nothing excuses), and there is no population to read.
 ````
+
+<a id="prose-1999-039"></a>
 
 ### scripts/check-negative-controls.py:1595-1599 comments
 
@@ -659,6 +737,8 @@ historical anchor nobody can recognise: scoring refuses it, but
 scoring returns early for a control excused as unavailable.
 ````
 
+<a id="prose-1999-040"></a>
+
 ### scripts/check-negative-controls.py:1618-1619 comments
 
 Historical excerpt (not a current procedure):
@@ -668,6 +748,8 @@ Scoring also refuses a missing anchor, but scoring may never reach
 it (a control whose tool is absent returns first and is excused).
 ````
 
+<a id="prose-1999-041"></a>
+
 ### scripts/check-negative-controls.py:1643-1644 comments
 
 Historical excerpt (not a current procedure):
@@ -676,6 +758,8 @@ Historical excerpt (not a current procedure):
 Anything else from a well-formed historical anchor is could-not-look,
 whatever word came back: it was asked to be compared and was not.
 ````
+
+<a id="prose-1999-042"></a>
 
 ### scripts/check-negative-controls.py:1664-1667 comments
 
@@ -688,6 +772,8 @@ the results that failed for another reason - which are the ones most likely
 to be under-built.
 ````
 
+<a id="prose-1999-043"></a>
+
 ### scripts/check-negative-controls.py:1681-1683 comments
 
 Historical excerpt (not a current procedure):
@@ -697,6 +783,8 @@ A CLOSED SCHEMA (issue #1268, ruling R4). A key this harness does not read
 is a claim nothing checks - a misspelt `detect_signl` silently leaves the
 control scoring on exit code alone - so it is refused, not ignored.
 ````
+
+<a id="prose-1999-044"></a>
 
 ### scripts/check-negative-controls.py:1697-1702 comments
 
@@ -710,6 +798,8 @@ a sentence about cases, for a file that has none. Both refuse, so this
 was never a false clean, but it named the wrong defect and sent a reader
 looking for a case list that does not exist.
 ````
+
+<a id="prose-1999-045"></a>
 
 ### scripts/check-negative-controls.py:1707-1717 comments
 
@@ -729,6 +819,8 @@ gate with a CLOSED schema. The shared census rule module owns it so every
 reader of control.json agrees on what a manifest's gate is.
 ````
 
+<a id="prose-1999-046"></a>
+
 ### scripts/check-negative-controls.py:1732-1734 comments
 
 Historical excerpt (not a current procedure):
@@ -739,6 +831,8 @@ declaring a control for another is the separate-document rot this design is
 meant to avoid, so it is refused rather than followed.
 ````
 
+<a id="prose-1999-047"></a>
+
 ### scripts/check-negative-controls.py:1741-1743 comments
 
 Historical excerpt (not a current procedure):
@@ -748,6 +842,8 @@ The file itself is not the gate when it is the Makefile: its RULES are.
 A string gate here would score whichever target the invocation names,
 with nothing tying it to the rule the marker sits above.
 ````
+
+<a id="prose-1999-048"></a>
 
 ### scripts/check-negative-controls.py:1760-1767 comments
 
@@ -764,6 +860,8 @@ as make parses it, whose goals are exactly `{target}` and whose
 makefile is `{gate}` or the default.
 ````
 
+<a id="prose-1999-049"></a>
+
 ### scripts/check-negative-controls.py:1773-1779 comments
 
 Historical excerpt (not a current procedure):
@@ -777,6 +875,8 @@ empty list, and the reader is then sent looking for a case list that does
 not exist. Neither was ever a false clean - all three refuse - but a
 refusal that names the wrong defect costs the same time as no refusal.
 ````
+
+<a id="prose-1999-050"></a>
 
 ### scripts/check-negative-controls.py:1798-1808 comments
 
@@ -795,6 +895,8 @@ restores exit-code-only scoring while looking like a fix.
 PARSED BEFORE THE SIGNAL REQUIREMENTS, because WHICH marker is required
 depends on what kind of instrument this is (issue #1085 follow-up).
 ````
+
+<a id="prose-1999-051"></a>
 
 ### scripts/check-negative-controls.py:1820-1832 comments
 
@@ -815,6 +917,8 @@ of any shape falls through to the usable-pattern check below and is
 refused there. This is the absent-versus-empty distinction that this very
 change's rationale is built on, written into the change itself.
 ````
+
+<a id="prose-1999-052"></a>
 
 ### scripts/check-negative-controls.py:1837-1859 comments
 
@@ -846,6 +950,8 @@ its guards would be the same defect one boundary further out; these were
 checked rather than assumed.
 ````
 
+<a id="prose-1999-053"></a>
+
 ### scripts/check-negative-controls.py:1870-1874 comments
 
 Historical excerpt (not a current procedure):
@@ -857,6 +963,8 @@ UNSIGNALLED for any non-zero exit that carries no refusal marker -
 which is the correct verdict for a reporter that exited oddly, and
 is why omitting the field does not open a hole.
 ````
+
+<a id="prose-1999-054"></a>
 
 ### scripts/check-negative-controls.py:1891-1897 comments
 
@@ -871,6 +979,8 @@ scoring restored wholesale, wearing this field's own name. Measured: `.*`
 and `toy-gate: [0-9]+ finding|` each produced PASS for a gate that crashed
 on the known-bad input (found by the Codex review of this change).
 ````
+
+<a id="prose-1999-055"></a>
 
 ### scripts/check-negative-controls.py:1905-1914 comments
 
@@ -889,6 +999,8 @@ surviving a run that proves the tool was there - are enforced below, where
 that output exists.
 ````
 
+<a id="prose-1999-056"></a>
+
 ### scripts/check-negative-controls.py:1933-1940 comments
 
 Historical excerpt (not a current procedure):
@@ -904,6 +1016,8 @@ enforced below, where that output exists. These two are structural and are
 checked before any case runs.
 ````
 
+<a id="prose-1999-057"></a>
+
 ### scripts/check-negative-controls.py:1959-1965 comments
 
 Historical excerpt (not a current procedure):
@@ -917,6 +1031,8 @@ exit-only scoring under a field claiming to have removed it. For the same
 reason a pattern matching EMPTY output is refused - it is satisfied by
 silence, so it would accept any warn.
 ````
+
+<a id="prose-1999-058"></a>
 
 ### scripts/check-negative-controls.py:1984-2001 comments
 
@@ -943,6 +1059,8 @@ not extended here; that is a separate property from the two defects this
 issue closes, both of which are in how the gate's OWN output is scored.
 ````
 
+<a id="prose-1999-059"></a>
+
 ### scripts/check-negative-controls.py:2029-2037 comments
 
 Historical excerpt (not a current procedure):
@@ -959,6 +1077,8 @@ case: `_observe` reads `good_signal` only at `exit_code == good_exit`, which
 a non-GOOD case never reaches by definition.
 ````
 
+<a id="prose-1999-060"></a>
+
 ### scripts/check-negative-controls.py:2075-2079 comments
 
 Historical excerpt (not a current procedure):
@@ -971,6 +1091,8 @@ passed against a gate wedged at "fail". Both printed the summary line "N
 control(s) discriminate", which is a claim neither population supported.
 ````
 
+<a id="prose-1999-061"></a>
+
 ### scripts/check-negative-controls.py:2087-2091 comments
 
 Historical excerpt (not a current procedure):
@@ -982,6 +1104,8 @@ gate alarm, sending a reader into the gate's detection logic for what is a
 missing line in this manifest. Refused here, with the sentence that names
 the actual defect (issue #1129).
 ````
+
+<a id="prose-1999-062"></a>
 
 ### scripts/check-negative-controls.py:2098-2109 comments
 
@@ -1002,6 +1126,8 @@ eventually see it. `resolve()` is deliberate: a case that reaches outside
 THROUGH A SYMLINK is the same escape wearing a different spelling.
 ````
 
+<a id="prose-1999-063"></a>
+
 ### scripts/check-negative-controls.py:2116-2121 comments
 
 Historical excerpt (not a current procedure):
@@ -1014,6 +1140,8 @@ whole harness with a traceback - so ONE malformed control would
 stop every other control being reported at all. A control that
 cannot be resolved is UNRESOLVED, which is what it means.
 ````
+
+<a id="prose-1999-064"></a>
 
 ### scripts/check-negative-controls.py:2131-2147 comments
 
@@ -1039,6 +1167,8 @@ THREE REFUSALS, and the third is the one that would otherwise rot quietly:
     the manifest for what is an anchor's own false positive.
 ````
 
+<a id="prose-1999-065"></a>
+
 ### scripts/check-negative-controls.py:2159-2173 comments
 
 Historical excerpt (not a current procedure):
@@ -1061,6 +1191,8 @@ because an anchor able to refuse an empty population must derive it
 and would then stop being blind. A GOOD case has no such bind.
 ````
 
+<a id="prose-1999-066"></a>
+
 ### scripts/check-negative-controls.py:2182-2187 comments
 
 Historical excerpt (not a current procedure):
@@ -1074,6 +1206,8 @@ counterfeit. The point of the reason is that a human wrote down why;
 a type that cannot carry that is refused rather than coerced.
 ````
 
+<a id="prose-1999-067"></a>
+
 ### scripts/check-negative-controls.py:2197-2202 comments
 
 Historical excerpt (not a current procedure):
@@ -1086,6 +1220,8 @@ is REFUSED rather than defaulted: defaulting on a typo is how a narrow
 exception becomes a wide one, and `"Reporter"` must not silently buy the
 relaxation that `"reporter"` buys.
 ````
+
+<a id="prose-1999-068"></a>
 
 ### scripts/check-negative-controls.py:2214-2224 comments
 
@@ -1105,6 +1241,8 @@ its qualification automatically. Nothing new watches it, because
 something already does.
 ````
 
+<a id="prose-1999-069"></a>
+
 ### scripts/check-negative-controls.py:2239-2239 comments
 
 Historical excerpt (not a current procedure):
@@ -1112,6 +1250,8 @@ Historical excerpt (not a current procedure):
 ````text
 -- DISCRIMINATION ---------------------------------------------------- #
 ````
+
+<a id="prose-1999-070"></a>
 
 ### scripts/check-negative-controls.py:2241-2254 comments
 
@@ -1134,6 +1274,8 @@ made the guard blind to the half where the gate had already shown it could
 work.
 ````
 
+<a id="prose-1999-071"></a>
+
 ### scripts/check-negative-controls.py:2268-2269 comments
 
 Historical excerpt (not a current procedure):
@@ -1142,6 +1284,8 @@ Historical excerpt (not a current procedure):
 A case's OWN good_signal (issue #1395), when it declared one, takes
 precedence over the control-level pattern above for this case only.
 ````
+
+<a id="prose-1999-072"></a>
 
 ### scripts/check-negative-controls.py:2277-2295 comments
 
@@ -1169,6 +1313,8 @@ UNAVAILABLE lands UNAVAILABLE, which already says nothing about the
 gate, and a real overlap still fires on any case that actually ran.
 ````
 
+<a id="prose-1999-073"></a>
+
 ### scripts/check-negative-controls.py:2304-2314 comments
 
 Historical excerpt (not a current procedure):
@@ -1187,6 +1333,8 @@ than only the known-good one: a gate wedged clean would otherwise hide
 it on the known-bad side.
 ````
 
+<a id="prose-1999-074"></a>
+
 ### scripts/check-negative-controls.py:2323-2326 comments
 
 Historical excerpt (not a current procedure):
@@ -1198,6 +1346,8 @@ everything and found nothing as a gate that could not look - and it
 would do so on the very cases that prove the gate works.
 ````
 
+<a id="prose-1999-075"></a>
+
 ### scripts/check-negative-controls.py:2334-2336 comments
 
 Historical excerpt (not a current procedure):
@@ -1207,6 +1357,8 @@ Recorded and skipped, NOT compared against `expect`. A missing tool
 makes the gate say nothing about this input, so scoring it against an
 expectation is how "your machine lacks gitleaks" became BLIND.
 ````
+
+<a id="prose-1999-076"></a>
 
 ### scripts/check-negative-controls.py:2340-2345 comments
 
@@ -1220,6 +1372,8 @@ the reassurance ("this is not a pass.") rather than the fact
 that identified the unavailability, so it is the one a reader
 needs; falling back to `diag` keeps a reason present either way.
 ````
+
+<a id="prose-1999-077"></a>
 
 ### scripts/check-negative-controls.py:2353-2373 comments
 
@@ -1249,6 +1403,8 @@ requires the gate to have reached the work. A refusal may come from
 anywhere, including before the tool was ever looked for.
 ````
 
+<a id="prose-1999-078"></a>
+
 ### scripts/check-negative-controls.py:2379-2382 comments
 
 Historical excerpt (not a current procedure):
@@ -1259,6 +1415,8 @@ is otherwise GOOD by construction. Shows the EFFECTIVE pattern
 (issue #1395) - this case's own good_signal when it declared
 one, never the control-level text for a case that overrode it.
 ````
+
+<a id="prose-1999-079"></a>
 
 ### scripts/check-negative-controls.py:2394-2407 comments
 
@@ -1281,6 +1439,8 @@ still matches: the gate said "nothing here" and the pattern matched
 anyway. A wedged gate exits non-zero and stays BLIND, where it belongs.
 ````
 
+<a id="prose-1999-080"></a>
+
 ### scripts/check-negative-controls.py:2419-2427 comments
 
 Historical excerpt (not a current procedure):
@@ -1296,6 +1456,8 @@ line would see it - the pattern match already passed. Only fires when
 the case actually declared expected_exit; a control that never did is
 scored exactly as before.
 ````
+
+<a id="prose-1999-081"></a>
 
 ### scripts/check-negative-controls.py:2440-2452 comments
 
@@ -1317,6 +1479,8 @@ detections gets a red on any machine that can actually run the gate - which
 is every CI run, where the tools are pinned into the image on purpose.
 ````
 
+<a id="prose-1999-082"></a>
+
 ### scripts/check-negative-controls.py:2473-2473 comments
 
 Historical excerpt (not a current procedure):
@@ -1324,6 +1488,8 @@ Historical excerpt (not a current procedure):
 ````text
 -- ANCHOR + ANCHOR SANITY -------------------------------------------- #
 ````
+
+<a id="prose-1999-083"></a>
 
 ### scripts/check-negative-controls.py:2479-2528 comments
 
@@ -1382,6 +1548,8 @@ agree", and a declaration that stops being true reds as UNRESOLVED rather
 than decaying into silence.
 ````
 
+<a id="prose-1999-084"></a>
+
 ### scripts/check-negative-controls.py:2542-2547 comments
 
 Historical excerpt (not a current procedure):
@@ -1395,6 +1563,8 @@ provenance are separate axes: a failing verdict must not quietly soften
 what provenance had already established.
 ````
 
+<a id="prose-1999-085"></a>
+
 ### scripts/check-negative-controls.py:2551-2556 comments
 
 Historical excerpt (not a current procedure):
@@ -1407,6 +1577,8 @@ refused; a HISTORICAL anchor must carry a commit sha and an origin. It
 is checked AFTER provenance is recorded, for the reason given above: an
 early return must not discard a MISMATCH already measured.
 ````
+
+<a id="prose-1999-086"></a>
 
 ### scripts/check-negative-controls.py:2563-2569 comments
 
@@ -1422,6 +1594,8 @@ instead: the required property could not be CONFIRMED, which is a
 narrower and honest claim.
 ````
 
+<a id="prose-1999-087"></a>
+
 ### scripts/check-negative-controls.py:2578-2580 comments
 
 Historical excerpt (not a current procedure):
@@ -1431,6 +1605,8 @@ The anchor is a DIFFERENT PROGRAM, so the gate-side rules about the
 refusal marker say nothing about its output (issue #1129,
 counter-model review).
 ````
+
+<a id="prose-1999-088"></a>
 
 ### scripts/check-negative-controls.py:2589-2592 comments
 
@@ -1442,6 +1618,8 @@ ago; an anchor reporting it absent is therefore about the anchor,
 not the environment. UNRESOLVED either way - the required property
 was not established - but the sentence a reader gets differs.
 ````
+
+<a id="prose-1999-089"></a>
 
 ### scripts/check-negative-controls.py:2600-2607 comments
 
@@ -1458,6 +1636,8 @@ property is simply not established. Same narrowing #946 made for a
 crashing anchor, for the same reason.
 ````
 
+<a id="prose-1999-090"></a>
+
 ### scripts/check-negative-controls.py:2637-2640 comments
 
 Historical excerpt (not a current procedure):
@@ -1468,6 +1648,8 @@ one. The property is identical - the anchor must AGREE - but a
 message naming the wrong kind of input sends a reader looking for
 a clean-run disagreement that is not there.
 ````
+
+<a id="prose-1999-091"></a>
 
 ### scripts/check-negative-controls.py:2647-2652 comments
 
@@ -1482,6 +1664,8 @@ anchor-sanity property would be checked against a weaker pattern
 than the one this case is actually pinned to.
 ````
 
+<a id="prose-1999-092"></a>
+
 ### scripts/check-negative-controls.py:2658-2660 comments
 
 Historical excerpt (not a current procedure):
@@ -1491,6 +1675,8 @@ As in the known-bad loop above, and needed separately: an anchor can
 miss the known-bad input correctly and still be incoherent on the
 inputs meant to establish it differs in nothing else.
 ````
+
+<a id="prose-1999-093"></a>
 
 ### scripts/check-negative-controls.py:2685-2690 comments
 
@@ -1504,6 +1690,8 @@ asserts the opposite: this anchor cannot derive the population at
 all, so it returns a confident GOOD where the gate refuses, and
 THAT is the blindness the case exists to show.
 ````
+
+<a id="prose-1999-094"></a>
 
 ### scripts/check-negative-controls.py:2694-2701 comments
 
@@ -1519,6 +1707,8 @@ the anchor or the gate; the REGISTRATION is stale, which
 is UNRESOLVED's own definition ("the manifest is
 incomplete... NOT a failure of the gate").
 ````
+
+<a id="prose-1999-095"></a>
 
 ### scripts/check-negative-controls.py:2818-2827 comments
 
@@ -1537,6 +1727,8 @@ own word, and under `--strict` it fails.
 NEGATIVE-CONTROL: controls/check-negative-controls-provenance
 ````
 
+<a id="prose-1999-096"></a>
+
 ### scripts/check-negative-controls.py:2831-2833 comments
 
 Historical excerpt (not a current procedure):
@@ -1547,6 +1739,8 @@ in this run. `_provenance` returns one word; this carries the one extra fact
 the count line needs without changing what that function returns.
 ````
 
+<a id="prose-1999-097"></a>
+
 ### scripts/check-negative-controls.py:2870-2871 comments
 
 Historical excerpt (not a current procedure):
@@ -1556,6 +1750,8 @@ Enumerating complete main history also answers for an absent
 side-branch object. Requiring that object would defeat a main-only clone.
 ````
 
+<a id="prose-1999-098"></a>
+
 ### scripts/check-negative-controls.py:2923-2924 comments
 
 Historical excerpt (not a current procedure):
@@ -1564,6 +1760,8 @@ Historical excerpt (not a current procedure):
 A historical anchor that names a real commit. The `0000000` placeholder
 names none and is handled below as having nothing to compare with.
 ````
+
+<a id="prose-1999-099"></a>
 
 ### scripts/check-negative-controls.py:2930-2955 comments
 
@@ -1598,6 +1796,8 @@ a command reporting success while establishing nothing, its emptiness
 read as content, inside the file written for that defect.
 ````
 
+<a id="prose-1999-100"></a>
+
 ### scripts/check-negative-controls.py:2958-2965 comments
 
 Historical excerpt (not a current procedure):
@@ -1612,6 +1812,8 @@ the key - thirteen registered controls do, where forty-seven write `n/a`
 (#1732). There is no commit to compare with; the digest check above is
 the whole of what provenance can establish, which is what `unverified` says.
 ````
+
+<a id="prose-1999-101"></a>
 
 ### scripts/check-negative-controls.py:2968-2982 comments
 
@@ -1635,6 +1837,8 @@ comparison include empty content, which is the only shape that is right
 in both directions.
 ````
 
+<a id="prose-1999-102"></a>
+
 ### scripts/check-negative-controls.py:3016-3026 comments
 
 Historical excerpt (not a current procedure):
@@ -1652,6 +1856,8 @@ gate on a developer box that may legitimately lack any of the three, and
 before this flag the battery could not be consumed locally at all. What it
 tolerates it must also SAY, so the summary names every unexamined control.
 ````
+
+<a id="prose-1999-103"></a>
 
 ### scripts/check-negative-controls.py:3036-3046 comments
 
@@ -1671,6 +1877,8 @@ an unchecked run, which is the same rule the no-registrations branch below
 already applies to the whole register.
 ````
 
+<a id="prose-1999-104"></a>
+
 ### scripts/check-negative-controls.py:3066-3068 comments
 
 Historical excerpt (not a current procedure):
@@ -1680,6 +1888,8 @@ The universe is a property of the TREE, not of the results, so it is stated
 on every exit including the ones that found nothing (#979). A run that
 reports no denominator is the defect whatever its verdict.
 ````
+
+<a id="prose-1999-105"></a>
 
 ### scripts/check-negative-controls.py:3073-3076 comments
 
@@ -1692,6 +1902,8 @@ the count as a statement about the repository; it is a statement about
 `scripts/`.
 ````
 
+<a id="prose-1999-106"></a>
+
 ### scripts/check-negative-controls.py:3078-3079 comments
 
 Historical excerpt (not a current procedure):
@@ -1700,6 +1912,8 @@ Historical excerpt (not a current procedure):
 A source that could not be read is stated beside the scope it belongs to,
 and fails a --strict run: its registrations are UNREAD, not absent (#1276).
 ````
+
+<a id="prose-1999-107"></a>
 
 ### scripts/check-negative-controls.py:3095-3097 comments
 
@@ -1711,6 +1925,8 @@ denominator too. `REGISTERED` keeps the meaning it already had - how many
 registrations were discovered - and is not re-purposed.
 ````
 
+<a id="prose-1999-108"></a>
+
 ### scripts/check-negative-controls.py:3101-3104 comments
 
 Historical excerpt (not a current procedure):
@@ -1721,6 +1937,8 @@ only when something is unexamined cannot be told from a line nobody
 emitted, so a consumer reading it would learn "unexamined: absent" and have
 no way to know whether that means none or means an older harness.
 ````
+
+<a id="prose-1999-109"></a>
 
 ### scripts/check-negative-controls.py:3108-3117 comments
 
@@ -1739,6 +1957,8 @@ says so in terms), and printing the fact does not pre-empt it. What is
 closed here is that the two states used to produce identical output.
 ````
 
+<a id="prose-1999-110"></a>
+
 ### scripts/check-negative-controls.py:3124-3131 comments
 
 Historical excerpt (not a current procedure):
@@ -1754,6 +1974,8 @@ gate EXCLUDED and controlled is named as its own state; a gate in NEITHER
 table fails, whatever its kind.
 ````
 
+<a id="prose-1999-111"></a>
+
 ### scripts/check-negative-controls.py:3151-3157 comments
 
 Historical excerpt (not a current procedure):
@@ -1767,6 +1989,8 @@ failure, and any consumer scoping an assertion to one control, would
 have silently addressed whichever came first. The Result has carried
 `control_dir` since the beginning; it was simply never printed.
 ````
+
+<a id="prose-1999-112"></a>
 
 ### scripts/check-negative-controls.py:3166-3173 comments
 
@@ -1782,6 +2006,8 @@ control does not exist in a clean clone" are independent facts, and
 tolerating the first must not swallow the second. The axes stay separate
 here exactly as they do in the Result.
 ````
+
+<a id="prose-1999-113"></a>
 
 ### scripts/check-negative-controls.py:3179-3204 comments
 
@@ -1816,6 +2042,8 @@ Whether its anchor is the artifact the manifest names is a different
 question with a different answer, and it is asked of every control.
 ````
 
+<a id="prose-1999-114"></a>
+
 ### scripts/check-negative-controls.py:3206-3207 comments
 
 Historical excerpt (not a current procedure):
@@ -1825,6 +2053,8 @@ Non-strict remains advisory (exit 0), but must not print an `ok`
 summary for a provenance request that could not be established.
 ````
 
+<a id="prose-1999-115"></a>
+
 ### scripts/check-negative-controls.py:3216-3217 comments
 
 Historical excerpt (not a current procedure):
@@ -1833,6 +2063,8 @@ Historical excerpt (not a current procedure):
 State what the flag established, as two populations: a reader must be
 able to tell "compared every one" from "compared none" on one line.
 ````
+
+<a id="prose-1999-116"></a>
 
 ### scripts/check-negative-controls.py:3240-3244 comments
 
@@ -1845,6 +2077,8 @@ control that had just failed on tracking or provenance - a
 failure announcing a pass, which cost a reader real time
 (#1061) before it cost this line.
 ````
+
+<a id="prose-1999-117"></a>
 
 ### scripts/check-negative-controls.py:3258-3275 comments
 
@@ -1871,6 +2105,8 @@ they answer ("is this control's gate in the census at all?") is
 about registration, not about how the run went.
 ````
 
+<a id="prose-1999-118"></a>
+
 ### scripts/check-negative-controls.py:3285-3292 comments
 
 Historical excerpt (not a current procedure):
@@ -1885,6 +2121,8 @@ arriving in this repository changes a number on a line everyone
 already reads. Same doctrine as printing members rather than
 totals, pointed at the taxonomy itself.
 ````
+
+<a id="prose-1999-119"></a>
 
 ### scripts/check-negative-controls.py:3296-3306 comments
 
@@ -1904,6 +2142,8 @@ than its input population supports - the exact question this file
 makes every other gate answer.
 ````
 
+<a id="prose-1999-120"></a>
+
 ### scripts/check-negative-controls.py:3325-3329 comments
 
 Historical excerpt (not a current procedure):
@@ -1915,6 +2155,8 @@ incomplete. A tolerated verdict that is not said out loud is the silence
 this whole file exists to refuse: a developer whose box lacks gitleaks
 would otherwise read a green `make verify` as the same evidence CI has.
 ````
+
+<a id="prose-1999-121"></a>
 
 ### scripts/check-negative-controls.py:2-353 MODULE docstring
 
@@ -2274,6 +2516,8 @@ Usage:
                                [--verify-provenance] [--quiet]
 ````
 
+<a id="prose-1999-122"></a>
+
 ### scripts/check-negative-controls.py:543-549 _source_stamp docstring
 
 Historical excerpt (not a current procedure):
@@ -2286,6 +2530,8 @@ an installed helper and a checkout can be different programs. git is absent
 in CI, so the sha comes from git when git exists, else from the CI
 environment, else it is honestly `unknown` - never guessed.
 ````
+
+<a id="prose-1999-123"></a>
 
 ### scripts/check-negative-controls.py:633-644 _census_rule docstring
 
@@ -2304,6 +2550,8 @@ None means the rule is UNREADABLE, never "there are no subjects". Every
 caller reports `unknown` on it; an absent rule must not read as an empty
 census, which would make membership vacuously perfect.
 ````
+
+<a id="prose-1999-124"></a>
 
 ### scripts/check-negative-controls.py:663-686 Census docstring
 
@@ -2335,6 +2583,8 @@ external    how many of those rows name a subject the document itself
             a ceiling on what can be controlled.
 ````
 
+<a id="prose-1999-125"></a>
+
 ### scripts/check-negative-controls.py:704-711 instrument_census docstring
 
 Historical excerpt (not a current procedure):
@@ -2348,6 +2598,8 @@ WHICH DOCUMENT is the census is asked of the census rule's `resolve_adr`
 With the rule unloadable only the default path is tried, which is what this
 function did before, and the membership half reports the rule's absence.
 ````
+
+<a id="prose-1999-126"></a>
 
 ### scripts/check-negative-controls.py:766-777 split_nonmembers docstring
 
@@ -2367,6 +2619,8 @@ non-member counts as in neither - the reading that fails, not the one that
 passes.
 ````
 
+<a id="prose-1999-127"></a>
+
 ### scripts/check-negative-controls.py:814-821 discovery_scope docstring
 
 Historical excerpt (not a current procedure):
@@ -2380,6 +2634,8 @@ move with. When that module cannot be loaded, only the (recursive)
 were not, rather than printing the old sentence as though nothing else
 existed to read.
 ````
+
+<a id="prose-1999-128"></a>
 
 ### scripts/check-negative-controls.py:861-874 make_invocation_problem docstring
 
@@ -2401,6 +2657,8 @@ scoring that target; what is enforced is that the COMMAND asks for no other
 goal and loads no other makefile.
 ````
 
+<a id="prose-1999-129"></a>
+
 ### scripts/check-negative-controls.py:957-965 adjacent_targets docstring
 
 Historical excerpt (not a current procedure):
@@ -2415,6 +2673,8 @@ A blank line ends the block - a directive separated from its rule by a gap is
 a comment about something else, and reading through it would let a marker
 float to whatever rule happens to come next.
 ````
+
+<a id="prose-1999-130"></a>
 
 ### scripts/check-negative-controls.py:998-1016 registration_subject docstring
 
@@ -2441,6 +2701,8 @@ under `root` (should not happen - `discover` only ever yields paths under
 it) reads as the plain-file case rather than guessing a subject.
 ````
 
+<a id="prose-1999-131"></a>
+
 ### scripts/check-negative-controls.py:1046-1057 census_membership docstring
 
 Historical excerpt (not a current procedure):
@@ -2458,6 +2720,8 @@ membership list must not report every control as a non-member, and must not
 report every control as a member either: both are confident answers to a
 question nothing answered.
 ````
+
+<a id="prose-1999-132"></a>
 
 ### scripts/check-negative-controls.py:1066-1086 discover docstring
 
@@ -2486,6 +2750,8 @@ because a count over an incomplete population is an undercount wearing an
 authoritative number.
 ````
 
+<a id="prose-1999-133"></a>
+
 ### scripts/check-negative-controls.py:1196-1208 _run docstring
 
 Historical excerpt (not a current procedure):
@@ -2504,6 +2770,8 @@ The diagnostic (the LAST stderr line) is kept as well, and printed on every
 case line: it is what puts `FileNotFoundError: ...` in front of a reader
 rather than leaving them with a bare exit code.
 ````
+
+<a id="prose-1999-134"></a>
 
 ### scripts/check-negative-controls.py:1249-1283 _observe docstring
 
@@ -2546,6 +2814,8 @@ like a clean run without saying what a clean run says. Unset, this branch is
 never taken and every control scores exactly as before.
 ````
 
+<a id="prose-1999-135"></a>
+
 ### scripts/check-negative-controls.py:1300-1305 _missing_signal docstring
 
 Historical excerpt (not a current procedure):
@@ -2557,6 +2827,8 @@ UNSIGNALLED at the good exit code can only come from `good_signal`; at any
 other code it is the detection signal. Naming the wrong one sends a reader to
 the wrong regex.
 ````
+
+<a id="prose-1999-136"></a>
 
 ### scripts/check-negative-controls.py:1332-1349 _ambiguous docstring
 
@@ -2582,6 +2854,8 @@ Callers must skip it for an observation already identified as UNAVAILABLE,
 for the reason argued at the call site.
 ````
 
+<a id="prose-1999-137"></a>
+
 ### scripts/check-negative-controls.py:1362-1374 _anchor_output_fault docstring
 
 Historical excerpt (not a current procedure):
@@ -2601,6 +2875,8 @@ say which fault and where, and a third and fourth copy of these two
 conditions is how they drifted apart the first time.
 ````
 
+<a id="prose-1999-138"></a>
+
 ### scripts/check-negative-controls.py:1391-1397 _mismatch docstring
 
 Historical excerpt (not a current procedure):
@@ -2614,6 +2890,8 @@ from a default would be worse than printing a plain one - it is the same
 "confident verdict it is not entitled to" the whole file exists to refuse.
 ````
 
+<a id="prose-1999-139"></a>
+
 ### scripts/check-negative-controls.py:1444-1449 _anchor_label docstring
 
 Historical excerpt (not a current procedure):
@@ -2625,6 +2903,8 @@ Diagnostics printed `anchor n/a` for every constructed anchor - the sha
 field - with no case, so a control with two anchors and three cases produced
 lines nobody could attribute.
 ````
+
+<a id="prose-1999-140"></a>
 
 ### scripts/check-negative-controls.py:1465-1483 _tracking docstring
 
@@ -2651,6 +2931,8 @@ failure; `UNTRACKED` is a failure, because it names a green that will not
 survive a clone.
 ````
 
+<a id="prose-1999-141"></a>
+
 ### scripts/check-negative-controls.py:1528-1537 evaluate docstring
 
 Historical excerpt (not a current procedure):
@@ -2668,6 +2950,8 @@ unexamined and the run passed. Whether an anchor is the artifact its
 manifest names does not depend on whether the gate's tool is installed.
 ````
 
+<a id="prose-1999-142"></a>
+
 ### scripts/check-negative-controls.py:1545-1549 _historical_defect docstring
 
 Historical excerpt (not a current procedure):
@@ -2679,6 +2963,8 @@ A declaration that says "this is the code at a commit" and then names no
 usable commit, no origin file or no anchor file is still a registered
 historical anchor. It is counted, and it is could-not-compare.
 ````
+
+<a id="prose-1999-143"></a>
 
 ### scripts/check-negative-controls.py:1561-1577 _verify_historical_anchors docstring
 
@@ -2703,6 +2989,8 @@ Provenance is only ever STRENGTHENED towards a failure here - a MISMATCH or
 UNCOMPARED found by this pass replaces a weaker word from scoring, never
 the reverse.
 ````
+
+<a id="prose-1999-144"></a>
 
 ### scripts/check-negative-controls.py:2731-2757 _headline docstring
 
@@ -2737,6 +3025,8 @@ control that discriminates" is a fact about this run, and collapsing them
 would let an unexamined control read as a covered instrument.
 ````
 
+<a id="prose-1999-145"></a>
+
 ### scripts/check-negative-controls.py:2799-2806 _aggregate_provenance docstring
 
 Historical excerpt (not a current procedure):
@@ -2751,6 +3041,8 @@ only by verification, never by position - the same rule that keeps
 `unverified` from printing as `ok`.
 ````
 
+<a id="prose-1999-146"></a>
+
 ### scripts/check-negative-controls.py:2840-2844 _main_ancestry docstring
 
 Historical excerpt (not a current procedure):
@@ -2761,6 +3053,8 @@ Prove retention by an explicit main ref; never infer it from HEAD.
 The verdict describes the available main snapshot, not an unseen remote.
 A shallow boundary or missing reference cannot establish this policy.
 ````
+
+<a id="prose-1999-147"></a>
 
 ### scripts/check-negative-controls.py:2911-2916 _provenance docstring
 

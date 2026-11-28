@@ -598,6 +598,8 @@ results. Read the live source and control manifests for current contracts.
 Repeated paragraphs already present in this reference are indexed rather
 than copied again. Source line ranges refer to that pre-trim revision.
 
+<a id="prose-1999-148"></a>
+
 ### .woodpecker.yml:1042-1050
 
 Historical excerpt (not a current procedure):
@@ -613,6 +615,8 @@ NOTHING DEPENDS ON THIS STEP since #1086 - the staging moved to
 `shellcheck-stage` above - so its 30s is off the critical path. It is
 still a HARD gate: a finding here reddens the pipeline on its own line.
 ````
+
+<a id="prose-1999-149"></a>
 
 ### .woodpecker.yml:1000-1029
 
@@ -651,6 +655,8 @@ refusal as a committed case, because "the tool was there on every run so far"
 is not evidence about what happens when it is not.
 ````
 
+<a id="prose-1999-150"></a>
+
 ### .woodpecker.yml:973-993
 
 Historical excerpt (not a current procedure):
@@ -678,6 +684,8 @@ ONLY, so a battery that resolves its runner by walking parents for a .venv
 finds none. Under a bare interpreter such a battery reports every case UNKNOWN
 and the step would redden on an environment fact.
 ````
+
+<a id="prose-1999-151"></a>
 
 ### .woodpecker.yml:898-937
 
@@ -725,6 +733,8 @@ IN THE SAME STEP, NOT A SECOND ONE: scripts/control-ci-deps-check.py
 derives the environment the controls must satisfy from the ONE step that
 runs this harness, and a second would also run the whole battery twice.
 ````
+
+<a id="prose-1999-152"></a>
 
 ### .woodpecker.yml:816-872
 
@@ -790,6 +800,8 @@ ancestry alone decides and a receipt recorded for ANOTHER branch would satisfy
 this PR - the anchor of controls/counter-model-enrolment-ci is exactly that.
 ````
 
+<a id="prose-1999-153"></a>
+
 ### .woodpecker.yml:797-809
 
 Historical excerpt (not a current procedure):
@@ -809,6 +821,8 @@ wired into nothing at all - no step, no target, no test - the same
 dormant-capability shape #591 fixed for the eli5 vendor link. Stdlib-only
 and git-free, so it runs directly under the slim image (the #451/#489 trap).
 ````
+
+<a id="prose-1999-154"></a>
 
 ### .woodpecker.yml:767-783
 
@@ -833,6 +847,8 @@ a live fetch can. `failure: ignore` plus the script's
 own fail-open behavior means neither drift nor an
 offline runner can redden the pipeline - it reports.
 ````
+
+<a id="prose-1999-155"></a>
 
 ### .woodpecker.yml:741-759
 
@@ -859,6 +875,8 @@ clean verdict is issued here.
 HARD, with no `failure: ignore`: a finding or a stale ledger line exits 1, and
 UNKNOWN exits 2. Unknown is not a pass.
 ````
+
+<a id="prose-1999-156"></a>
 
 ### .woodpecker.yml:701-732
 
@@ -899,6 +917,8 @@ not a pass (the shellcheck gate's rule for a missing binary), and "no
 finding" and "could not look" never print the same sentence.
 ````
 
+<a id="prose-1999-157"></a>
+
 ### .woodpecker.yml:666-693
 
 Historical excerpt (not a current procedure):
@@ -934,6 +954,8 @@ found" and "could not reach the feed" never print the same sentence, which
 is what issue #961 asks to be decided explicitly.
 ````
 
+<a id="prose-1999-158"></a>
+
 ### .woodpecker.yml:642-659
 
 Historical excerpt (not a current procedure):
@@ -959,6 +981,8 @@ offline and git-free. Its ability to FAIL is proven separately by
 controls/control-ci-deps, which the `negative-controls` step drives.
 ````
 
+<a id="prose-1999-159"></a>
+
 ### .woodpecker.yml:630-635
 
 Historical excerpt (not a current procedure):
@@ -972,6 +996,8 @@ under this digest with one engine file tampered with, not merely shown to run: a
 cannot fail in the image is green by absence (#1036).
 ````
 
+<a id="prose-1999-160"></a>
+
 ### .woodpecker.yml:613-617
 
 Historical excerpt (not a current procedure):
@@ -984,6 +1010,8 @@ mirror tree rather than the source tree, since a link relative-correct at
 its source location can still be dead once copied to a different depth.
 ````
 
+<a id="prose-1999-161"></a>
+
 ### .woodpecker.yml:602-605
 
 Historical excerpt (not a current procedure):
@@ -994,6 +1022,8 @@ repository is public and its tools record where they ran. The check
 matches the path's shape, not the running account, so this step sees what
 the producing host sees. Needs git for its population: `git-stage`.
 ````
+
+<a id="prose-1999-162"></a>
 
 ### .woodpecker.yml:582-594
 
@@ -1015,6 +1045,8 @@ caught here, which no local run can see. Shown RED on its own PR's branch
 with a deliberately dead link, not merely shown to run (#1460).
 ````
 
+<a id="prose-1999-163"></a>
+
 ### .woodpecker.yml:570-575
 
 Historical excerpt (not a current procedure):
@@ -1027,6 +1059,8 @@ found it among ten gates a merge relied on without ever running. Shown RED
 under this digest with 3,000 words of padding appended, not merely shown to run: a step that
 cannot fail in the image is green by absence (#1036).
 ````
+
+<a id="prose-1999-164"></a>
 
 ### .woodpecker.yml:549-563
 
@@ -1050,6 +1084,8 @@ in-$HOME helpers, with the six that reach outside $HOME (sudo, systemctl, docker
 npm -g) never run and permanently certified=authored.
 ````
 
+<a id="prose-1999-165"></a>
+
 ### .woodpecker.yml:537-542
 
 Historical excerpt (not a current procedure):
@@ -1063,6 +1099,8 @@ under this digest with a fixture emptying PATH without asserting the binary is g
 cannot fail in the image is green by absence (#1036).
 ````
 
+<a id="prose-1999-166"></a>
+
 ### .woodpecker.yml:525-530
 
 Historical excerpt (not a current procedure):
@@ -1075,6 +1113,8 @@ found it among ten gates a merge relied on without ever running. Shown RED
 under this digest with a test file shelling out with no `shutil.which` guard, not merely shown to run: a step that
 cannot fail in the image is green by absence (#1036).
 ````
+
+<a id="prose-1999-167"></a>
 
 ### .woodpecker.yml:505-518
 
@@ -1097,6 +1137,8 @@ prerequisite whose `ci:` clause was stripped, not merely shown to run: a
 step that cannot fail in the image is green by absence (#1036).
 ````
 
+<a id="prose-1999-168"></a>
+
 ### .woodpecker.yml:485-498
 
 Historical excerpt (not a current procedure):
@@ -1118,6 +1160,8 @@ a tree with an undeclared helper, not merely shown to run: a step that
 cannot fail in the image is green by absence (#1036).
 ````
 
+<a id="prose-1999-169"></a>
+
 ### .woodpecker.yml:468-478
 
 Historical excerpt (not a current procedure):
@@ -1136,6 +1180,8 @@ box. Shown red under this digest on the pre-fix tree, not merely shown to
 run: a step that cannot FAIL in the image is green by absence (#1036).
 ````
 
+<a id="prose-1999-170"></a>
+
 ### .woodpecker.yml:461-461
 
 Historical excerpt (not a current procedure):
@@ -1143,6 +1189,8 @@ Historical excerpt (not a current procedure):
 ````text
 #1596: use the real argparse factory without dispatching commands.
 ````
+
+<a id="prose-1999-171"></a>
 
 ### .woodpecker.yml:452-454
 
@@ -1153,6 +1201,8 @@ Historical excerpt (not a current procedure):
 offline and git-free. Committed controls exercise missing, unknown and
 empty populations against a deliberately blind substitute.
 ````
+
+<a id="prose-1999-172"></a>
 
 ### .woodpecker.yml:442-445
 
@@ -1165,6 +1215,8 @@ locally on the untrimmed flow/auto.md (20924 words against 10183) before the
 trim landed, and its committed red case is controls/command-docs-budget.
 ````
 
+<a id="prose-1999-173"></a>
+
 ### .woodpecker.yml:434-435
 
 Historical excerpt (not a current procedure):
@@ -1173,6 +1225,8 @@ Historical excerpt (not a current procedure):
 The Codex agent-context file stays inside its word budget (#1071). Reads
 AGENTS.md only - no git, no network - so it runs in this image unchanged.
 ````
+
+<a id="prose-1999-174"></a>
 
 ### .woodpecker.yml:417-425
 
@@ -1190,6 +1244,8 @@ dependency-audit. The second command is the negative control: with the bug
 removed the demo must report the buggy arm red, or this step fails BLIND.
 ````
 
+<a id="prose-1999-175"></a>
+
 ### .woodpecker.yml:412-412
 
 Historical excerpt (not a current procedure):
@@ -1197,6 +1253,8 @@ Historical excerpt (not a current procedure):
 ````text
 Reads the BUILT codex/skills/ tree (#1670); see skill-coverage-map-check.
 ````
+
+<a id="prose-1999-176"></a>
 
 ### .woodpecker.yml:404-409
 
@@ -1211,6 +1269,8 @@ JSON and the codex/skills tree only - no git, no network - so it runs in
 this image.
 ````
 
+<a id="prose-1999-177"></a>
+
 ### .woodpecker.yml:398-399
 
 Historical excerpt (not a current procedure):
@@ -1219,6 +1279,8 @@ Historical excerpt (not a current procedure):
 Reads the BUILT codex/skills/ tree (#1670): without the generate step it
 would hash an empty tree and print a different, equally green, advisory.
 ````
+
+<a id="prose-1999-178"></a>
 
 ### .woodpecker.yml:385-395
 
@@ -1237,6 +1299,8 @@ description change), and this gate exists to SURFACE that finding, not to
 block unrelated work on it. `--advisory` maps a printed verdict to 0; a
 crash still fails.
 ````
+
+<a id="prose-1999-179"></a>
 
 ### .woodpecker.yml:352-378
 
@@ -1272,6 +1336,8 @@ tests/test_behavioral_eval.py, not left to a later judgement (ADR 0009).
 Reads a directory of JSON only - no git, no network - so it runs in this image.
 ````
 
+<a id="prose-1999-180"></a>
+
 ### .woodpecker.yml:327-345
 
 Historical excerpt (not a current procedure):
@@ -1297,6 +1363,8 @@ Demonstrated rather than assumed, under this exact digest: exit 0 on the
 fixed tree, exit 1 on the pre-fix fixture. A step that could not fail in
 the image would be green by absence, which is #1036.
 ````
+
+<a id="prose-1999-181"></a>
 
 ### .woodpecker.yml:302-320
 
@@ -1324,6 +1392,8 @@ controls/verify-coverage, which the `negative-controls` step and the
 `validate` pytest run both drive.
 ````
 
+<a id="prose-1999-182"></a>
+
 ### .woodpecker.yml:281-295
 
 Historical excerpt (not a current procedure):
@@ -1346,6 +1416,8 @@ separately by controls/ledger-completeness, which the `negative-controls`
 step and the `validate` pytest run both drive.
 ````
 
+<a id="prose-1999-183"></a>
+
 ### .woodpecker.yml:265-274
 
 Historical excerpt (not a current procedure):
@@ -1362,6 +1434,8 @@ Same command `make instrument-census-check` wraps. Its ability to FAIL is
 proven separately by controls/instrument-census, which the `negative-controls`
 step and the `validate` pytest run both drive.
 ````
+
+<a id="prose-1999-184"></a>
 
 ### .woodpecker.yml:249-258
 
@@ -1380,6 +1454,8 @@ wraps. Its ability to FAIL is proven separately by controls/scripts-inventory,
 which the `validate` pytest run drives.
 ````
 
+<a id="prose-1999-185"></a>
+
 ### .woodpecker.yml:242-242
 
 Historical excerpt (not a current procedure):
@@ -1387,6 +1463,8 @@ Historical excerpt (not a current procedure):
 ````text
 Static cross-driver parity; generated flow-auto is the only packaged mirror.
 ````
+
+<a id="prose-1999-186"></a>
 
 ### .woodpecker.yml:234-235
 
@@ -1396,6 +1474,8 @@ Historical excerpt (not a current procedure):
 Flags a command document passes a helper must exist in it (#1835).
 Stdlib-only and git-free. Same command `make doc-helper-flags-check` wraps.
 ````
+
+<a id="prose-1999-187"></a>
 
 ### .woodpecker.yml:221-227
 
@@ -1411,6 +1491,8 @@ Stdlib-only and git-free, like codex-skills-check above, so it runs directly
 under the slim image. Same command `make delegated-core-check` wraps.
 ````
 
+<a id="prose-1999-188"></a>
+
 ### .woodpecker.yml:208-214
 
 Historical excerpt (not a current procedure):
@@ -1424,6 +1506,8 @@ refusal of a mirror that differs from its source is at `--install`
 (controls/codex-skill-install-fidelity); installed copies are
 install-drift.sh's question. Same command `make codex-skills-check` wraps.
 ````
+
+<a id="prose-1999-189"></a>
 
 ### .woodpecker.yml:191-201
 
@@ -1443,6 +1527,8 @@ as "a stager that fetches a tool", where exit 75 means a fetch failure
 The generator is stdlib-only and git-free, so it runs under the slim image.
 ````
 
+<a id="prose-1999-190"></a>
+
 ### .woodpecker.yml:187-188
 
 Historical excerpt (not a current procedure):
@@ -1451,6 +1537,8 @@ Historical excerpt (not a current procedure):
 The required runner-replay sibling now proves every committed node PASS
 in its own private serial checkout; counts alone never establish this.
 ````
+
+<a id="prose-1999-191"></a>
 
 ### .woodpecker.yml:172-185
 
@@ -1473,6 +1561,8 @@ so it relies on the run finishing: pyproject's per-test `timeout = 120`
 complete. A run killed by the STEP timeout first prints no durations.
 ````
 
+<a id="prose-1999-192"></a>
+
 ### .woodpecker.yml:158-166
 
 Historical excerpt (not a current procedure):
@@ -1489,6 +1579,8 @@ the agent to two pipelines, so this step can claim at most 16 of 24 cores.
 in this step's log rather than inferred from the yaml by a reader.
 ````
 
+<a id="prose-1999-193"></a>
+
 ### .woodpecker.yml:154-156
 
 Historical excerpt (not a current procedure):
@@ -1499,6 +1591,8 @@ suite's conftest builds the tree itself, but it must not be the FIRST
 writer while sibling steps read the same workspace (#1670).
 ````
 
+<a id="prose-1999-194"></a>
+
 ### .woodpecker.yml:145-145
 
 Historical excerpt (not a current procedure):
@@ -1506,6 +1600,8 @@ Historical excerpt (not a current procedure):
 ````text
 #1973: exact named serial replay, with private mutable state, alongside validate.
 ````
+
+<a id="prose-1999-195"></a>
 
 ### .woodpecker.yml:136-138
 
@@ -1516,6 +1612,8 @@ Historical excerpt (not a current procedure):
 private environments/clones let this overlap validate without shared uv sync.
 Actual PR timing must confirm it finishes before validate without >120s drift.
 ````
+
+<a id="prose-1999-196"></a>
 
 ### .woodpecker.yml:107-129
 
@@ -1547,6 +1645,8 @@ all 42 controls would run under an altered loader environment to satisfy one.
 remains the entire interface, exactly as it is for jq and make.
 ````
 
+<a id="prose-1999-197"></a>
+
 ### .woodpecker.yml:84-100
 
 Historical excerpt (not a current procedure):
@@ -1571,6 +1671,8 @@ version and not the other. Python does the fetch because this image is
 guaranteed to have python3 and is not guaranteed to have curl or wget.
 ````
 
+<a id="prose-1999-198"></a>
+
 ### .woodpecker.yml:70-78
 
 Historical excerpt (not a current procedure):
@@ -1586,6 +1688,8 @@ subject, and TestSubsumedGates SKIPS in validate - the issue's own red case
 untested where a reviewer can re-derive it. Same shape and same reason as
 jq-stage below (#1017).
 ````
+
+<a id="prose-1999-199"></a>
 
 ### .woodpecker.yml:59-67
 
@@ -1603,6 +1707,8 @@ Note this step scans WITHOUT `--no-git` (git history) while
 populations; the control covers the second and says so.
 ````
 
+<a id="prose-1999-200"></a>
+
 ### .woodpecker.yml:55-57
 
 Historical excerpt (not a current procedure):
@@ -1612,6 +1718,8 @@ Findings print as rule/file/line only (#1288): `--verbose` prints each
 matched value, and `--redact` cannot mask a secret inside ANOTHER rule's
 match. .gitleaks-findings.tmpl says why.
 ````
+
+<a id="prose-1999-201"></a>
 
 ### .woodpecker.yml:34-41
 
@@ -1627,6 +1735,8 @@ the branch-push twin gated nothing. The main push stays: it is the post-merge
 verification. tests/test_ci_trigger.py fails if either half drifts.
 CPP runs only on the dedicated kyleci hosts (issue #1977).
 ````
+
+<a id="prose-1999-202"></a>
 
 ### .woodpecker.yml:1-32
 
