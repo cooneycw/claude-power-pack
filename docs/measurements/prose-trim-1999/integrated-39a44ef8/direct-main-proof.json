@@ -1,0 +1,25 @@
+{
+  "merge_head": "39a44ef88f5f84999c8a7b3e8dc1203fa3f7e11f",
+  "main": "7ec4f06f",
+  "direct_main_to_candidate": {
+    "word-cut": true,
+    "yaml-payload": true,
+    "yaml-executable-lines": true,
+    "python-ast": true,
+    "python-executable-lines": true,
+    "python-inline-directives": true,
+    "python-registrations": true,
+    "python-description": true,
+    "census-identity": true
+  },
+  "main_source_same_as_preservation_base": {
+    ".woodpecker.yml": true,
+    "scripts/check-negative-controls.py": true,
+    "controls/census.md": true
+  },
+  "candidate_sha256": {
+    ".woodpecker.yml": "691221c43a02a2bfc825ee4688ee2480268f48d9cf547026728d155234deec61",
+    "scripts/check-negative-controls.py": "072af7b32ce5f055d721e7f54fd75d18b1715bcba98690b6a0c59368306bc727",
+    "controls/census.md": "e8fdd27c05fca7be78e231ee36f5e381c835f827494779f9773d8a9d5512446c"
+  }
+}

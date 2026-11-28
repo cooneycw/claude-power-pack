@@ -1,0 +1,36 @@
+--- integrated-before-controls.stdout
++++ integrated-after-controls.stdout
+@@ -50,2 +50,2 @@
+-NEGATIVE_CONTROL_DETAIL: case bad-blocking-unmet: expected=BAD observed=BAD (exit 1) [stderr: Installed 6 packages in 4ms]
+-NEGATIVE_CONTROL_DETAIL: case good-blocking-satisfied: expected=GOOD observed=GOOD (exit 0) [stderr: Installed 6 packages in 5ms]
++NEGATIVE_CONTROL_DETAIL: case bad-blocking-unmet: expected=BAD observed=BAD (exit 1) [stderr: Installed 6 packages in 5ms]
++NEGATIVE_CONTROL_DETAIL: case good-blocking-satisfied: expected=GOOD observed=GOOD (exit 0) [stderr: Installed 6 packages in 4ms]
+@@ -55 +55 @@
+-NEGATIVE_CONTROL_DETAIL: case good-caller-regular-lib: expected=GOOD observed=GOOD (exit 0) [stderr: Installed 6 packages in 4ms]
++NEGATIVE_CONTROL_DETAIL: case good-caller-regular-lib: expected=GOOD observed=GOOD (exit 0) [stderr: Installed 6 packages in 6ms]
+@@ -58,3 +58,3 @@
+-NEGATIVE_CONTROL_DETAIL: case bad-caller-pythonpath-lib: expected=BAD observed=BAD (exit 1) [stderr: Installed 6 packages in 4ms]
+-NEGATIVE_CONTROL_DETAIL: case good-caller-pythonpath-lib: expected=GOOD observed=GOOD (exit 0) [stderr: Installed 6 packages in 5ms]
+-NEGATIVE_CONTROL_DETAIL: case bad-installed-lib: expected=BAD observed=BAD (exit 1) [stderr: Installed 6 packages in 4ms]
++NEGATIVE_CONTROL_DETAIL: case bad-caller-pythonpath-lib: expected=BAD observed=BAD (exit 1) [stderr: Installed 6 packages in 6ms]
++NEGATIVE_CONTROL_DETAIL: case good-caller-pythonpath-lib: expected=GOOD observed=GOOD (exit 0) [stderr: Installed 6 packages in 4ms]
++NEGATIVE_CONTROL_DETAIL: case bad-installed-lib: expected=BAD observed=BAD (exit 1) [stderr: Installed 6 packages in 5ms]
+@@ -2431,3 +2431,3 @@
+-NEGATIVE_CONTROL_DETAIL: case bad-private-key: expected=BAD observed=BAD (exit 1) [stderr: 11:06PM WRN leaks found: 1]
+-NEGATIVE_CONTROL_DETAIL: case good-short-body: expected=GOOD observed=GOOD (exit 0) [stderr: 11:06PM INF no leaks found]
+-NEGATIVE_CONTROL_DETAIL: case good-clean: expected=GOOD observed=GOOD (exit 0) [stderr: 11:06PM INF no leaks found]
++NEGATIVE_CONTROL_DETAIL: case bad-private-key: expected=BAD observed=BAD (exit 1) [stderr: 11:14PM WRN leaks found: 1]
++NEGATIVE_CONTROL_DETAIL: case good-short-body: expected=GOOD observed=GOOD (exit 0) [stderr: 11:14PM INF no leaks found]
++NEGATIVE_CONTROL_DETAIL: case good-clean: expected=GOOD observed=GOOD (exit 0) [stderr: 11:14PM INF no leaks found]
+@@ -2459,4 +2459,4 @@
+-NEGATIVE_CONTROL_DETAIL: case missing: expected=BAD observed=BAD (exit 1) [stderr:   MANAGED_DRIFT: /tmp/negative-control-fqz2fzcn/pi-control-0_gikia3/build/skills: topic: missing SKILL.md: /tmp/negative-control-fqz2fzcn/pi-control-0_gikia3/build/skills/topic]
+-NEGATIVE_CONTROL_DETAIL: case marker: expected=BAD observed=BAD (exit 1) [stderr:   MANAGED_DRIFT: /tmp/negative-control-rxi06yv4/pi-control-1kwg505k/build/skills: topic: membership/bytes differ]
+-NEGATIVE_CONTROL_DETAIL: case byte: expected=BAD observed=BAD (exit 1) [stderr:   MANAGED_DRIFT: /tmp/negative-control-zqzp_aa8/pi-control-qo4zseq6/build/skills: topic: membership/bytes differ]
+-NEGATIVE_CONTROL_DETAIL: case manifest: expected=BAD observed=BAD (exit 1) [stderr:   BUNDLED_REFUSED: /tmp/negative-control-on7vacua/pi-control-ntm8r62a/fresh/skills: unsupported package member: package.json]
++NEGATIVE_CONTROL_DETAIL: case missing: expected=BAD observed=BAD (exit 1) [stderr:   MANAGED_DRIFT: /tmp/negative-control-_xpylgyg/pi-control-0gy57fi1/build/skills: topic: missing SKILL.md: /tmp/negative-control-_xpylgyg/pi-control-0gy57fi1/build/skills/topic]
++NEGATIVE_CONTROL_DETAIL: case marker: expected=BAD observed=BAD (exit 1) [stderr:   MANAGED_DRIFT: /tmp/negative-control-ua6jvdfu/pi-control-ufac_gmf/build/skills: topic: membership/bytes differ]
++NEGATIVE_CONTROL_DETAIL: case byte: expected=BAD observed=BAD (exit 1) [stderr:   MANAGED_DRIFT: /tmp/negative-control-1ea74h_x/pi-control-_17qkwxa/build/skills: topic: membership/bytes differ]
++NEGATIVE_CONTROL_DETAIL: case manifest: expected=BAD observed=BAD (exit 1) [stderr:   BUNDLED_REFUSED: /tmp/negative-control-9t9f_vwr/pi-control-hk9sbkf_/fresh/skills: unsupported package member: package.json]
+@@ -2464 +2464 @@
+-NEGATIVE_CONTROL_DETAIL: case installed-0664: expected=BAD observed=BAD (exit 1) [stderr:   MANAGED_DRIFT: /tmp/negative-control-3ix06q_0/pi-control-jbr4zbj4/build/skills: topic: requires regular 0644 Markdown: /tmp/negative-control-3ix06q_0/pi-control-jbr4zbj4/build/skills/topic/SKILL.md]
++NEGATIVE_CONTROL_DETAIL: case installed-0664: expected=BAD observed=BAD (exit 1) [stderr:   MANAGED_DRIFT: /tmp/negative-control-eztqg0j1/pi-control-11wkn4xx/build/skills: topic: requires regular 0644 Markdown: /tmp/negative-control-eztqg0j1/pi-control-11wkn4xx/build/skills/topic/SKILL.md]

@@ -2,6 +2,12 @@
 
 Baseline: `ca8f2d78697518f84675987c375f4e16e7ebac8a`.
 
+[Post-integration verification](integrated-39a44ef8/summary.json) records the
+fresh proofs after merging main `7ec4f06f`: 342 passed / 2 root-only skips,
+155 PASS before and after, and 14 enumerated volatile-only stdout differences.
+The canonicalizer and eight diagnostic mutations retain the same contracts;
+only their captured volatile fixture values are rebound for that run.
+
 The reference-migration commit precedes the live-file trim. The
 [preservation map](preservation-map.json) records every removed block's source
 range, text hash, and anchored destination. Its source ranges refer to this
