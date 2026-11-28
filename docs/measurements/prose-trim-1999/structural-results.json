@@ -22,7 +22,8 @@
     "deleted-preserved-paragraph": "preservation-paragraph: rejected",
     "changed-generated-byte": "bundle-identity: rejected",
     "untrimmed-harness": "word-cut: rejected",
-    "changed-external-subject-marker": "census-identity: rejected"
+    "changed-external-subject-marker": "census-identity: rejected",
+    "decoded-regex-word-boundary": "preservation-paragraph: rejected"
   },
   "preserved_blocks": 298,
   "bundle_members_bytes_modes_identical": 406,

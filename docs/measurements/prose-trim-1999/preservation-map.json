@@ -1444,13 +1444,21 @@
     {
       "source": "scripts/check-negative-controls.py:2-353 MODULE docstring",
       "home": "docs/scripts/check-negative-controls.md",
-      "sha256": "5f9ad1e976414c47dfc4fb4d43388583b8b521993d73197fd42fae862ed25e64",
+      "sha256": "eade29e5aabcd7e61162655b804a290cc467d03c23895d0df350b2f83a676137",
       "paragraphs": 45,
       "migrated": 45,
       "destination": "docs/scripts/check-negative-controls.md#prose-1999-121",
       "source_lines": [
         2,
         353
+      ],
+      "source_value_sha256": "5f9ad1e976414c47dfc4fb4d43388583b8b521993d73197fd42fae862ed25e64",
+      "escape_repairs": [
+        {
+          "decoded": "\b",
+          "literal": "\\b",
+          "occurrences": 1
+        }
       ]
     },
     {

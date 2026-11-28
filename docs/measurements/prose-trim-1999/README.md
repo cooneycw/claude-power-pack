@@ -17,6 +17,21 @@ The cleanup/warm-cache/root-demotion invariants added by #1991 remain intact.
 Census row numbers, complete subject fields, classes, table shapes, parser
 headings, exclusions and external markers remain unchanged.
 
+## Pass-1 escape fidelity correction
+
+Pass 1 found that evaluating the original non-raw module docstring decoded
+its regex word boundary into a backspace in the migrated text. The reference
+now preserves the literal `\b` from source. The map retains the original
+source-value hash, records the one explicit escape repair, and hashes the
+rendered literal text separately. The reproduction program verifies both.
+The committed decoded-boundary negative case catches a recurrence.
+
+The [escape audit](escape-audit.json) checks all original docstrings and all
+three migrated reference sections: exactly one source `\b` at line 179;
+no source `\t`, `\a`, `\f`, `\v` or `\0`; no decoded C0 characters
+except newlines remain after repair. The known-bad original module value
+and the committed backspace fixture prove the scanner can detect U+0008.
+
 ## Census route and bound spot checks
 
 | Row | Decision consuming the route | Bound retained locally |
@@ -152,6 +167,8 @@ for case in json.loads((EVIDENCE / 'negative-cases.json').read_text()):
         assert case['old'] in destination, case['name']
         planted = destination.replace(case['old'], case['new'], 1)
         assert ' '.join(case['old'].split()) not in ' '.join(planted.split()), case['name']
+        if any(ord(c) < 32 and c != '\n' for c in case['new']):
+            assert any(ord(c) < 32 and c != '\n' for c in planted), case['name']
         negative_results[case['name']] = 'preservation-paragraph: rejected'
         continue
     planted = dict(before)
@@ -183,11 +200,20 @@ for record in mapping['records']:
         else:
             prefix = r'^\s*#\s*' if file == FILES[0] else r'^\s*#:? ?'
             text = '\n'.join(re.sub(prefix, '', l) for l in before[file].splitlines()[start-1:end])
+    if 'source_value_sha256' in record:
+        assert hashlib.sha256(text.encode()).hexdigest() == record['source_value_sha256'], label
+    for repair in record.get('escape_repairs', []):
+        assert text.count(repair['decoded']) == repair['occurrences'], label
+        text = text.replace(repair['decoded'], repair['literal'])
     assert hashlib.sha256(text.encode()).hexdigest() == record['sha256'], label
     destination = (ROOT / record['home']).read_text()
     assert 'id="' + record['destination'].split('#')[1] + '"' in destination, label
     for paragraph in re.split(r'\n\s*\n', text):
         assert ' '.join(paragraph.split()) in ' '.join(destination.split()), label
+
+for home in {r['home'] for r in mapping['records']}:
+    migrated = (ROOT / home).read_text().split('## Prose preservation (#1999)', 1)[1]
+    assert not any(ord(c) < 32 and c != '\n' for c in migrated), home
 
 # Refuse an unaccounted removed Python prose block, independently of map length.
 mapped_ranges = {tuple(r['source_lines']) for r in mapping['records']
@@ -371,7 +397,7 @@ assert result['canonicalized_identical'] and 'anything else' not in result['chan
 | `controls/census.md` | 17,216 | 8,313 | 51.7% |
 
 [Structural results](structural-results.json): all nine equality/size checks
-pass; all 12 committed negative inputs reject; every one of 298 mapped blocks
+pass; all 13 committed negative inputs reject; every one of 298 mapped blocks
 is accounted for by its hash and destination. Generated Codex membership,
 bytes and modes match the baseline across 406 files. The appended-byte case
 changes a member digest and is rejected.

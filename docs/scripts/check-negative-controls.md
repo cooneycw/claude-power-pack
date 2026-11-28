@@ -2340,7 +2340,7 @@ a tool - appears in neither.
 The jq case is worth stating separately because it is the one the ticket for
 this work predicted as UNSIGNALLED and it is not. That gate reports
 `RETIREMENT: unknown - jq is not installed`, and its control declares
-`^RETIREMENT: (blocked|unknown)` as `detect_signal` - deliberately, since for
+`^RETIREMENT: (blocked|unknown)\b` as `detect_signal` - deliberately, since for
 that gate an `unknown` verdict IS the finding a caller must not delete on. So
 the unavailability message MATCHES the detection pattern, the known-GOOD case
 scores BAD, and the control lands on BLIND.

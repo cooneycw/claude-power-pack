@@ -81,5 +81,12 @@
     "old": "external-subjects: ruff, mypy",
     "new": "external-subjects: mypy",
     "must_fail": "census-identity"
+  },
+  {
+    "name": "decoded-regex-word-boundary",
+    "file": "docs/scripts/check-negative-controls.md",
+    "old": "`^RETIREMENT: (blocked|unknown)\\b`",
+    "new": "`^RETIREMENT: (blocked|unknown)\b`",
+    "must_fail": "preservation-paragraph"
   }
 ]
