@@ -119,3 +119,53 @@ def test_traceback_qualification_preserves_other_existing_verdicts(tmp_path, mar
                                 re.compile("^TOY: clean$", re.M), diagnostic=diagnostic)
     assert observed == expected
 
+
+
+@pytest.mark.parametrize("explicit", [False, True])
+def test_uv_cache_retains_original_warm_location_and_explicit_override(tmp_path, monkeypatch, explicit):
+    import tempfile
+
+    harness = _load_harness_module()
+    original = tmp_path / "original-temp"
+    original.mkdir()
+    monkeypatch.setenv("TMPDIR", str(original))
+    monkeypatch.setattr(tempfile, "tempdir", None)
+    if explicit:
+        monkeypatch.setenv("UV_CACHE_DIR", str(tmp_path / "caller-cache"))
+    else:
+        monkeypatch.delenv("UV_CACHE_DIR", raising=False)
+    source = (f"import sys; sys.path.insert(0, {str(Path.cwd())!r}); "
+              "from lib.cicd.runner import _build_step_env; print(_build_step_env()['UV_CACHE_DIR'])")
+    code, output, _ = harness._run([sys.executable, "-c", source], tmp_path)
+    expected = tmp_path / "caller-cache" if explicit else original / f"uv-cache-{os.getuid()}"
+    assert code == 0 and output.strip() == str(expected)
+
+
+@pytest.mark.parametrize("fault", ["symlink", "file", "writable", "foreign-owner"])
+def test_derived_uv_cache_keeps_the_existing_ownership_guard(tmp_path, monkeypatch, fault):
+    import tempfile
+
+    harness = _load_harness_module()
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    monkeypatch.delenv("UV_CACHE_DIR", raising=False)
+    uid = os.getuid()
+    if fault == "foreign-owner":
+        monkeypatch.setattr(os, "getuid", lambda: uid + 1)
+    cache = tmp_path / f"uv-cache-{os.getuid()}"
+    if fault == "symlink":
+        target = tmp_path / "neighbor"
+        target.mkdir(mode=0o700)
+        cache.symlink_to(target, target_is_directory=True)
+        assert cache.is_symlink()
+    elif fault == "file":
+        cache.touch()
+        assert cache.is_file()
+    else:
+        cache.mkdir(mode=0o700)
+        if fault == "writable":
+            cache.chmod(0o777)
+            assert stat.S_IMODE(cache.stat().st_mode) == 0o777
+        else:
+            assert cache.stat().st_uid != os.getuid()
+    code, output, diagnostic = harness._run([sys.executable, "-c", "print('must not run')"], tmp_path)
+    assert code is harness.UNRUNNABLE and output == "", diagnostic

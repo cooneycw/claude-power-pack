@@ -360,6 +360,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -1168,6 +1169,20 @@ def _restore_cleanup_permissions(root: Path) -> None:
                 path.chmod(0o700)
 
 
+def _execution_environment() -> dict[str, str]:
+    env = dict(os.environ)
+    if "UV_CACHE_DIR" not in env:
+        # Preserve runner.py's warm default and its ownership/mode protections.
+        cache = Path(tempfile.gettempdir()) / f"uv-cache-{os.getuid()}"
+        cache.mkdir(mode=0o700, parents=True, exist_ok=True)
+        info = cache.lstat()
+        if (not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid()
+                or info.st_mode & (stat.S_IWGRP | stat.S_IWOTH)):
+            raise OSError(f"uv cache {cache} is not an owned directory protected from other writers")
+        env["UV_CACHE_DIR"] = str(cache)
+    return env
+
+
 def _run(argv: list[str], cwd: Path) -> tuple[int | None, str, str]:
     """`(exit code, output, diagnostic)`, or `(UNRUNNABLE, "", why)` when
     execution or fixture cleanup could not be verified.
@@ -1183,6 +1198,7 @@ def _run(argv: list[str], cwd: Path) -> tuple[int | None, str, str]:
     rather than leaving them with a bare exit code.
     """
     try:
+        env = _execution_environment()
         with tempfile.TemporaryDirectory(prefix="negative-control-") as owned:
             sandbox = Path(owned)
             if os.geteuid() == 0:
@@ -1190,7 +1206,7 @@ def _run(argv: list[str], cwd: Path) -> tuple[int | None, str, str]:
                 # permits their private entries without exposing a directory listing.
                 sandbox.chmod(0o1733)
             try:
-                proc = subprocess.run(argv, cwd=cwd, env=dict(os.environ, TMPDIR=owned),
+                proc = subprocess.run(argv, cwd=cwd, env=dict(env, TMPDIR=owned),
                                       capture_output=True, text=True, timeout=120, check=False)
             finally:
                 _restore_cleanup_permissions(sandbox)
