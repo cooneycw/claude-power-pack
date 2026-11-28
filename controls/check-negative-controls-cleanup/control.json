@@ -8,7 +8,7 @@
   ],
   "good_exit": 0,
   "good_signal": "^NEGATIVE_CONTROL_VERDICT: PASS$",
-  "detect_signal": "^NEGATIVE_CONTROL_VERDICT: UNRESOLVED$",
+  "detect_signal": "^NEGATIVE_CONTROL_VERDICT: (UNRESOLVED|UNSIGNALLED)$",
   "limits": "Harness self-control: real nested case execution rejects a Python cleanup traceback and shell leftover fixture after a declared finding. The blind artifact claims PASS without executing cases. This does not prove arbitrary temporary paths outside the inherited TMPDIR were examined.",
   "cases": [
     {

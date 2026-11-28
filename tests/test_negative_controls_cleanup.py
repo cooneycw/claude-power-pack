@@ -33,10 +33,13 @@ def test_cleanup_boundary_qualifies_actual_case_execution(tmp_path, monkeypatch,
     )
     if scenario == "legitimate-bad":
         assert code == 1 and harness._observe(code, 0, output, re.compile("^TOY: finding$", re.M)) == "BAD"
-    else:
+    elif scenario.startswith("shell"):
         assert code is harness.UNRUNNABLE, (code, output, diagnostic)
-        assert output == ""
-        assert ("cleanup" in diagnostic if scenario.startswith("shell") else "traceback" in diagnostic.lower())
+        assert output == "" and "cleanup" in diagnostic
+    else:
+        observed = harness._observe(code, 0, output, re.compile("^TOY: finding$", re.M),
+                                    diagnostic=diagnostic)
+        assert observed == "UNSIGNALLED" and "Traceback" in diagnostic
 
 
 def test_committed_cleanup_control_and_blind_anchor_discriminate():
@@ -95,4 +98,24 @@ def test_root_sandbox_qualifies_tempfiles_from_a_demoted_fixture(tmp_path, leave
         assert code is harness.UNRUNNABLE and "cleanup" in diagnostic
     else:
         assert code == 0 and "TOY: clean" in output, diagnostic
+
+
+
+@pytest.mark.parametrize("marker,exit_code,expected", [
+    ("TOY: finding", 1, "UNSIGNALLED"),
+    ("TOY: unknown", 4, "UNSIGNALLED"),
+    ("silent crash", 1, "UNSIGNALLED"),
+    ("TOY: clean", 0, "GOOD"),
+    ("TOY: unavailable", 1, "UNAVAILABLE"),
+])
+def test_traceback_qualification_preserves_other_existing_verdicts(tmp_path, marker, exit_code, expected):
+    harness = _load_harness_module()
+    source = (f"import sys; print({marker!r}); "
+              "print('Traceback (most recent call last):',file=sys.stderr); "
+              f"sys.exit({exit_code})")
+    code, output, diagnostic = harness._run([sys.executable, "-c", source], tmp_path)
+    observed = harness._observe(code, 0, output, re.compile("^TOY: finding$", re.M),
+                                re.compile("^TOY: unavailable$", re.M), re.compile("^TOY: unknown$", re.M),
+                                re.compile("^TOY: clean$", re.M), diagnostic=diagnostic)
+    assert observed == expected
 

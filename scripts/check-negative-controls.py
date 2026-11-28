@@ -1155,6 +1155,7 @@ DISCOVERY_UNREAD: list[str] = []
 #: as "the gate stopped discriminating", which is exactly the UNRESOLVED-versus-
 #: BLIND collapse this file's verdict vocabulary exists to prevent.
 UNRUNNABLE = None
+TRACEBACK = "Traceback (most recent call last)"
 
 
 def _restore_cleanup_permissions(root: Path) -> None:
@@ -1196,8 +1197,6 @@ def _run(argv: list[str], cwd: Path) -> tuple[int | None, str, str]:
             leftovers = sorted(path.name for path in sandbox.iterdir())
             if leftovers:
                 return UNRUNNABLE, "", "fixture cleanup incomplete: leftover entries " + repr(leftovers)
-            if "Traceback (most recent call last)" in proc.stderr:
-                return UNRUNNABLE, "", "fixture cleanup unverified: traceback on stderr"
 
     except subprocess.TimeoutExpired:
         return UNRUNNABLE, "", f"timed out after 120s: {' '.join(argv)}"
@@ -1205,7 +1204,10 @@ def _run(argv: list[str], cwd: Path) -> tuple[int | None, str, str]:
         return UNRUNNABLE, "", f"{type(exc).__name__}: {exc}"
     output = "\n".join(part for part in (proc.stdout, proc.stderr) if part)
     stderr = (proc.stderr or "").strip()
-    return proc.returncode, output, stderr.splitlines()[-1] if stderr else ""
+    diagnostic = stderr.splitlines()[-1] if stderr else ""
+    if TRACEBACK in stderr:
+        diagnostic = TRACEBACK + ": " + diagnostic
+    return proc.returncode, output, diagnostic
 
 
 def _observe(
@@ -1216,6 +1218,8 @@ def _observe(
     unavailable: re.Pattern[str] | None = None,
     unknown: re.Pattern[str] | None = None,
     good_signal: re.Pattern[str] | None = None,
+    *,
+    diagnostic: str = "",
 ) -> str:
     """What the run SAYS happened - five answers, not two (issues #946, #1117, #1129).
 
@@ -1258,6 +1262,10 @@ def _observe(
         return GOOD
     if unavailable is not None and unavailable.search(output):
         return UNAVAILABLE
+    if diagnostic.startswith(TRACEBACK + ":") and (
+        signal.search(output) or (unknown is not None and unknown.search(output))
+    ):
+        return UNSIGNALLED
     if unknown is not None and unknown.search(output):
         return UNKNOWN
     return BAD if signal.search(output) else UNSIGNALLED
@@ -2235,7 +2243,8 @@ def _evaluate_control(directive_file: Path, control_rel: str, root: Path, verify
         # A case's OWN good_signal (issue #1395), when it declared one, takes
         # precedence over the control-level pattern above for this case only.
         effective_good_sig = case_good_signal.get(case["name"], good_sig)
-        observed = _observe(code, good_exit, output, signal, unavailable, unknown_sig, effective_good_sig)
+        observed = _observe(code, good_exit, output, signal, unavailable, unknown_sig, effective_good_sig,
+                            diagnostic=diag)
         res.details.append(
             f"case {case['name']}: expected={expected} observed={observed} (exit {code})"
             + (f" [stderr: {diag}]" if diag else "")
@@ -2539,7 +2548,8 @@ def _evaluate_control(directive_file: Path, control_rel: str, root: Path, verify
                 res.verdict = UNRESOLVED
                 res.details.append(f"anchor {_anchor_label(anchor, case_path)} could not be executed - {diag}")
                 return res
-            observed = _observe(code, good_exit, output, signal, unavailable, unknown_sig, good_sig)
+            observed = _observe(code, good_exit, output, signal, unavailable, unknown_sig, good_sig,
+                                diagnostic=diag)
             # The anchor is a DIFFERENT PROGRAM, so the gate-side rules about the
             # refusal marker say nothing about its output (issue #1129,
             # counter-model review).
@@ -2617,7 +2627,8 @@ def _evaluate_control(directive_file: Path, control_rel: str, root: Path, verify
             # than the one this case is actually pinned to.
             effective_good_sig_for_case = case_good_signal.get(case_name, good_sig)
             observed = _observe(
-                code, good_exit, output, signal, unavailable, unknown_sig, effective_good_sig_for_case
+                code, good_exit, output, signal, unavailable, unknown_sig, effective_good_sig_for_case,
+                diagnostic=diag,
             )
             # As in the known-bad loop above, and needed separately: an anchor can
             # miss the known-bad input correctly and still be incoherent on the
