@@ -1,0 +1,64 @@
+{
+  "branch": "issue-1984-control-relay-guard",
+  "counts": {
+    "accepted": 1,
+    "deferred": 1,
+    "rejected": 0
+  },
+  "extra_passes_reason": "Orchestrator-authorised third pass for a tests-only correction: the direct finish gate at aca0dfbf failed 3 integration expectations that the guard legitimately moves (https://github.com/cooneycw/claude-power-pack/issues/1984#issuecomment-7240820125)",
+  "head": "fd7658956fbe5ad26858975556d189136558691e",
+  "implementer": "codex/gpt-6.1-sol",
+  "implementer_evidence": {
+    "kind": "thread_id",
+    "models": [
+      "codex/gpt-6.1-sol"
+    ],
+    "rollout": "2026/11/27/rollout-2026-11-27T11-25-03-01a21cc0-71f5-74b3-9b86-8393176ccaf8.jsonl",
+    "runtime": "codex",
+    "sources": [
+      {
+        "bytes": 25103299,
+        "path": "2026/11/27/rollout-2026-11-27T11-25-03-01a21cc0-71f5-74b3-9b86-8393176ccaf8.jsonl",
+        "sha256": "fa4968d49aa577a008256b0d4c7f12d2973c6cefe2a2b800f33f9ee4509b178f"
+      }
+    ],
+    "thread_id": "01a21cc0-71f5-74b3-9b86-8393176ccaf8"
+  },
+  "issue": "1984",
+  "local_credentials": "unknown",
+  "network": "unverified",
+  "passes": 3,
+  "recorded_at": "2026-11-28T15:11:48Z",
+  "red_cases": {
+    "already_covered": 0,
+    "proposed": 0
+  },
+  "reviewed_artifact": {
+    "base_sha": "db63a7ec4e659b083230ca7327248f6ca983f1bb",
+    "merge_base": "db63a7ec4e659b083230ca7327248f6ca983f1bb",
+    "method": "runtime-head",
+    "patch_sha256": "a976e85d98881a5b3eed34889c324705fd065e83eafd5d81bdfec0a303bf69af",
+    "report_record": 15101,
+    "target_head": "fd7658956fbe5ad26858975556d189136558691e"
+  },
+  "reviewer": "claude/claude-opus-5-5",
+  "reviewer_evidence": {
+    "kind": "session_id",
+    "models": [
+      "claude/claude-opus-5-5"
+    ],
+    "runtime": "claude",
+    "session_id": "5efb6097-dadf-4f2e-ba4d-9aa1c1c264d2",
+    "sources": [
+      {
+        "bytes": 26888630,
+        "path": "-workspace/5efb6097-dadf-4f2e-ba4d-9aa1c1c264d2.jsonl",
+        "sha256": "bf9fdaefade3f138a07d35757f974fb2752d7673d1fdba50dfa105fea38d9e94"
+      }
+    ],
+    "transcript": "-workspace/5efb6097-dadf-4f2e-ba4d-9aa1c1c264d2.jsonl"
+  },
+  "schema": 5,
+  "scope": "full",
+  "status": "ran"
+}
