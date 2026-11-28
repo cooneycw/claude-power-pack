@@ -364,6 +364,37 @@ def _ci_step_script() -> tuple[str, str]:
     return script, block[1].splitlines()[0]
 
 
+def test_ci_command_selection_survives_step_and_command_reordering(tmp_path, monkeypatch):
+    import yaml
+
+    expected = _ci_step_script()
+    pipeline = yaml.safe_load((ROOT / ".woodpecker.yml").read_text())
+    steps = pipeline["steps"]
+    # A new sibling breaks the old neighbour delimiter; extra commands break
+    # its assumption that the harness immediately follows the shell block.
+    pipeline["steps"] = dict(reversed(list(steps.items())))
+    commands = steps["negative-controls"]["commands"]
+    commands.insert(0, "python3 scripts/another-check.py")
+    commands.insert(-1, "python3 scripts/check-control-cleanup-relay.py")
+    commands.append("echo finished")
+    (tmp_path / ".woodpecker.yml").write_text(yaml.safe_dump(pipeline, sort_keys=False))
+    monkeypatch.setitem(globals(), "ROOT", tmp_path)
+    assert _ci_step_script() == expected
+
+
+def test_ci_command_selection_does_not_hide_a_dropped_strict_flag(tmp_path, monkeypatch):
+    import yaml
+
+    pipeline = yaml.safe_load((ROOT / ".woodpecker.yml").read_text())
+    commands = pipeline["steps"]["negative-controls"]["commands"]
+    commands[:] = [command.replace("--strict", "") if "check-negative-controls.py" in command
+                   else command for command in commands]
+    (tmp_path / ".woodpecker.yml").write_text(yaml.safe_dump(pipeline))
+    monkeypatch.setitem(globals(), "ROOT", tmp_path)
+    with pytest.raises(AssertionError):
+        test_the_ci_step_runs_the_harness_with_whatever_the_block_decided()
+
+
 def _run_ci_block(tmp_path: Path, event: str | None, *, shallow: str, fetch_rc: int = 0, main_fetch_rc: int = 0):
     """Run the CI step's own shell block against a stub git."""
     script, _command = _ci_step_script()

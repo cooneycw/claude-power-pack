@@ -29,6 +29,58 @@ def _write(root: Path, text: str) -> Path:
     return root
 
 
+@pytest.fixture
+def verify_fixture(tmp_path, monkeypatch):
+    """Run the live agreement check on an owned Makefile, not a new checker."""
+    monkeypatch.setitem(globals(), "__file__", str(tmp_path / "tests" / "test_cicd_makefile.py"))
+    names = ["lint", "test", "typecheck", "driver-parity-check", "eval-enrollment-check"]
+
+    def write(extra=()):
+        selected = [*names[:-1], *extra, names[-1]]
+        _write(tmp_path, "verify: " + " \\\n\t".join(selected) + "\n"
+               + "".join(f"{name}:\n\t@true\n" for name in selected))
+        return tmp_path
+
+    return write
+
+
+@pytest.mark.skipif(shutil.which("make") is None, reason="requires make")
+class TestVerifyAgreementCases:
+    @pytest.mark.parametrize("extra", [(), ("new-check",), ("first-check", "second-check")])
+    def test_legitimate_verify_membership_changes_are_allowed(self, verify_fixture, extra):
+        verify_fixture(extra)
+        TestContinuationLines().test_THIS_repository_verify_rule_is_read_whole()
+
+    def test_a_truncated_continuation_is_rejected(self, verify_fixture, monkeypatch):
+        root = verify_fixture()
+        TestContinuationLines().test_THIS_repository_verify_rule_is_read_whole()
+        original = parse_makefile
+
+        def truncated(path):
+            targets = original(path)
+            for target in targets:
+                if target.name == "verify":
+                    target.dependencies = target.dependencies[:-1]
+            return targets
+
+        monkeypatch.setitem(globals(), "parse_makefile", truncated)
+        with pytest.raises(AssertionError, match="verify prerequisite sequences disagree"):
+            TestContinuationLines().test_THIS_repository_verify_rule_is_read_whole()
+        assert root.joinpath("Makefile").read_text().count("\\\n") > 1
+
+    def test_an_ifeq_resolution_divergence_is_rejected(self, verify_fixture):
+        root = verify_fixture()
+        TestContinuationLines().test_THIS_repository_verify_rule_is_read_whole()
+        text = (root / "Makefile").read_text()
+        (root / "Makefile").write_text("ifeq (enabled,disabled)\nverify: inactive-check\nendif\n"
+                                       + text + "inactive-check:\n\t@true\n")
+        from lib.cicd.steps import make_prerequisites
+
+        assert "inactive-check" not in make_prerequisites(str(root), "verify")
+        with pytest.raises(AssertionError, match="verify prerequisite sequences disagree"):
+            TestContinuationLines().test_THIS_repository_verify_rule_is_read_whole()
+
+
 class TestContinuationLines:
     """A rule's prerequisites do not end at its first physical line."""
 
