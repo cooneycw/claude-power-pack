@@ -1,0 +1,4 @@
+{
+  "name": "appended-cli-output",
+  "append": "\nNEGATIVE_CONTROL_VERDICT: BLIND\n"
+}
