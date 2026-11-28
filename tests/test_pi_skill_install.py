@@ -13,6 +13,8 @@ from pathlib import Path
 
 import pytest
 
+from lib.disposable_git import init_disposable_repository, isolated_git_environment
+
 ROOT = Path(__file__).resolve().parents[1]
 CLI = ROOT / "scripts/pi-skill-sync.py"
 pytestmark = pytest.mark.skipif(shutil.which("git") is None, reason="requires git for source binding")
@@ -72,11 +74,7 @@ class Case:
         self.guide = self.source / "docs/skills/guide.md"
         self.guide.parent.mkdir(parents=True)
         self.guide.write_text("Fixture guide v1\n")
-        self.git("init", "-q", "-b", "main")
-        self.git("config", "user.email", "fixture@example.invalid")
-        self.git("config", "user.name", "fixture")
-        self.git("config", "commit.gpgsign", "false")
-        self.git("config", "core.hooksPath", "/dev/null")
+        init_disposable_repository(self.source, initial_branch="main", name="fixture")
         self.commit()
 
     @property
@@ -88,8 +86,7 @@ class Case:
         return self.skills / ".cpp-managed/ownership.json"
 
     def git(self, *args):
-        env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
-        env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull)
+        env = isolated_git_environment()
         return subprocess.run(["git", "-C", str(self.source), *args], env=env,
                               capture_output=True, text=True, check=True, timeout=10).stdout.strip()
 

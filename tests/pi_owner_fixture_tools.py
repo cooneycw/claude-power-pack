@@ -4,24 +4,26 @@ import shutil
 import subprocess
 import tarfile
 
+from lib.disposable_git import init_disposable_repository, isolated_git_environment
+
 
 def fixture_source(root, path):
     """A real CLI source repo made from HEAD, with no historical-object need."""
     path.mkdir()
     archive = path.parent / "source.tar"
+    env = isolated_git_environment()
     with archive.open("wb") as stream:
-        subprocess.run(["git", "-C", str(root), "archive", "HEAD"], stdout=stream, check=True)
+        subprocess.run(["git", "-C", str(root), "archive", "HEAD"], stdout=stream, check=True, env=env)
     with tarfile.open(archive) as tree:
         # Control fixtures include deliberately absolute dangling symlinks.
         # They are not part of the topic builder's source/reference closure.
         members = (row for row in tree if row.name != "controls" and not row.name.startswith("controls/"))
         tree.extractall(path, members=members, filter="data")
     archive.unlink()
-    subprocess.run(["git", "init", "--quiet", str(path)], check=True)
-    subprocess.run(["git", "-C", str(path), "add", "--force", "."], check=True)
-    subprocess.run(["git", "-C", str(path), "-c", "user.name=Owner fixture",
-                    "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false",
-                    "commit", "--quiet", "-m", "Synthetic owner fixture source"], check=True)
+    env = init_disposable_repository(path, name="Owner fixture", environment=env)
+    subprocess.run(["git", "-C", str(path), "add", "--force", "."], check=True, env=env)
+    subprocess.run(["git", "-C", str(path), "commit", "--quiet", "-m", "Synthetic owner fixture source"],
+                   check=True, env=env)
     return path
 
 

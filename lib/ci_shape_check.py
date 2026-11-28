@@ -50,6 +50,7 @@ SELECTORS = (
     "tests/test_ci_shape_review_entry.py",
     "tests/test_ci_shape_ci_entry.py",
     "tests/test_host_update_source_gc.py",
+    "tests/test_disposable_git.py",
     "tests/test_ci_shape_history_skips.py",
 )
 # #1973: exact main-dbcc728a replay population, discovered independently by

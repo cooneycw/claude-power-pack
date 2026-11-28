@@ -8,13 +8,16 @@ from pathlib import Path
 
 import pytest
 
+from lib.disposable_git import init_disposable_repository, isolated_git_environment
+
 ROOT = Path(__file__).resolve().parents[1]
 CLI = ROOT / "scripts/antigravity-skill-sync.py"
 pytestmark = pytest.mark.skipif(not shutil.which("git"), reason="git required for immutable source")
 
 
 def command(*args, cwd=None):
-    result = subprocess.run(list(map(str, args)), cwd=cwd, capture_output=True, text=True)
+    env = isolated_git_environment() if str(args[0]) == "git" else None
+    result = subprocess.run(list(map(str, args)), cwd=cwd, capture_output=True, text=True, env=env)
     assert result.returncode == 0, (args, result.returncode, result.stdout, result.stderr)
     return result.stdout.strip()
 
@@ -43,10 +46,9 @@ def test_actual_cli_build_then_verify_complete_output(tmp_path, shape, location)
                 assert content is not None
                 target.write_bytes(content.read())
                 target.chmod(0o755 if member.mode & 0o111 else 0o644)
-    command("git", "-C", seed, "init", "-q")
+    init_disposable_repository(seed)
     command("git", "-C", seed, "add", ".")
-    command("git", "-C", seed, "-c", "user.name=Fixture",
-            "-c", "user.email=fixture@example.invalid", "commit", "-qm", "source")
+    command("git", "-C", seed, "commit", "-qm", "source")
     if shape == "worktree":
         command("git", "-C", seed, "worktree", "add", "--detach", source, "HEAD")
     elif shape == "shallow":
