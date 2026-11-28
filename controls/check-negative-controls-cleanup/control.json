@@ -1,0 +1,38 @@
+{
+  "gate": "scripts/check-negative-controls.py",
+  "invocation": [
+    "python3",
+    "controls/check-negative-controls-cleanup/run-case.py",
+    "{gate}",
+    "{case}"
+  ],
+  "good_exit": 0,
+  "good_signal": "^NEGATIVE_CONTROL_VERDICT: PASS$",
+  "detect_signal": "^NEGATIVE_CONTROL_VERDICT: UNRESOLVED$",
+  "limits": "Harness self-control: real nested case execution rejects a Python cleanup traceback and shell leftover fixture after a declared finding. The blind artifact claims PASS without executing cases. This does not prove arbitrary temporary paths outside the inherited TMPDIR were examined.",
+  "cases": [
+    {
+      "name": "python-cleanup-crash",
+      "input": "cases/python-cleanup-crash",
+      "expect": "BAD"
+    },
+    {
+      "name": "shell-missing-cleanup",
+      "input": "cases/shell-missing-cleanup",
+      "expect": "BAD"
+    },
+    {
+      "name": "legitimate-bad",
+      "input": "cases/legitimate-bad",
+      "expect": "GOOD"
+    }
+  ],
+  "anchors": [
+    {
+      "kind": "constructed",
+      "path": "anchors/constructed-ignores-cleanup.py",
+      "sha256": "1774e6ebb8cdf195356bc537bb4b14a1573958af8b8ffdbd3c28babb3cf7c474",
+      "why": "Claims PASS without executing or examining fixture cleanup."
+    }
+  ]
+}

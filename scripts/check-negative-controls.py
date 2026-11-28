@@ -370,6 +370,7 @@ from pathlib import Path
 #: the census DOCUMENT is read from `--root`. See `_census_rule` below.
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
+#: NEGATIVE-CONTROL: controls/check-negative-controls-cleanup
 #: NEGATIVE-CONTROL: controls/check-negative-controls
 #:     Registered per issue #964. ADR 0008 hands the living list of instruments
 #:     to this register, so the tool that MAINTAINS the register being absent
