@@ -3772,6 +3772,7 @@ class TestSubsumedGates:
         (tmp_path / "Makefile").write_text(makefile)
         return tmp_path
 
+    @requires_make
     def test_the_subsumed_set_on_this_repository_is_exactly_the_three(self):
         """THE PARSER PIN, from the consumer side (#1152).
 
@@ -3782,12 +3783,9 @@ class TestSubsumedGates:
         drops prerequisites fails as a CHANGE IN WHAT IS DEDUPLICATED, which is
         the consequence anyone would care about.
 
-        The count is asserted too. `lib/cicd/makefile.py::parse_makefile` returns
-        9 of these 29 - it stops at the first physical line and takes the
-        trailing backslash as a dependency (#1162) - and it would have been
-        RIGHT BY LUCK for the subsumed set, because lint, test and typecheck all
-        sit on that first line. A set assertion alone would not have caught the
-        wrong parser being used; the count does.
+        Exact agreement with both declaration readers also catches truncation
+        after the first line, where lint, test and typecheck already appear.
+        A correct subsumed set alone would miss that parser regression.
         """
 
         from lib.cicd.steps import get_plan_steps, subsumed_gate_ids
@@ -3803,20 +3801,21 @@ class TestSubsumedGates:
         # repository's `verify:` rule with the canonical TEXTUAL parser, and a
         # textual reader cannot evaluate `ifeq` - so it names prerequisites make
         # will never run, which is precisely how a broken lint passed as a
-        # `subsumed` gate. The count is still the tripwire; the authority is now
-        # the thing that will actually run them.
+        # `subsumed` gate. Compare the complete sequences; a legitimate new
+        # prerequisite must not require updating a magic count.
+        from lib.cicd.makefile import parse_makefile
+        from lib.cicd.makefile_declaration import Makefile as Declaration
         from lib.cicd.steps import make_prerequisites
 
         prereqs = make_prerequisites(str(root), "verify")
         assert prereqs is not None, "make could not be asked what `verify` runs"
-        assert len(prereqs) == 43, (
-            f"make reports {len(prereqs)} prerequisites for this repository's "
-            f"`verify` rule, not 43. If the Makefile genuinely changed, update "
-            f"the number; if it did not, something changed what make RESOLVES - "
-            f"a conditional, an include, or a variable - and the subsumed set "
-            f"moved with it (#1165)"
+        parsed = {target.name: target.dependencies for target in parse_makefile(root)}["verify"]
+        declared = Declaration((root / "Makefile").read_text()).prereqs["verify"]
+        assert parsed == declared == prereqs, (
+            f"verify prerequisite sequences disagree: parser={parsed}, declaration={declared}, make={prereqs}"
         )
-        assert "driver-parity-check" in prereqs, "the added prerequisite must survive make resolution"
+        for required in ("lint", "test", "typecheck", "driver-parity-check", "eval-enrollment-check"):
+            assert required in prereqs, "anchor prerequisites must survive make resolution"
         assert "\\" not in prereqs, "make never yields a line continuation as a prerequisite"
 
     @requires_make

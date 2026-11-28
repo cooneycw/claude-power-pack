@@ -2,7 +2,7 @@
 
 The parser that stood in `parse_makefile` stopped at the first PHYSICAL line of
 a rule and took a trailing backslash as a dependency name. These pin the two
-things that fixed: the count, and the consumer whose advice it inverted.
+things that fixed: the exact prerequisites, and the consumer whose advice it inverted.
 """
 
 from __future__ import annotations
@@ -14,7 +14,9 @@ from pathlib import Path
 import pytest
 
 from lib.cicd.makefile import _generate_inline, check_makefile, parse_makefile
+from lib.cicd.makefile_declaration import Makefile as Declaration
 from lib.cicd.models import Framework, FrameworkInfo, PackageManager
+from lib.cicd.steps import make_prerequisites
 
 # `unsupported_targets` is imported INSIDE the tests that use it, not here.
 # A module-level import of a name the pre-fix code lacks makes the whole file
@@ -27,6 +29,78 @@ from lib.cicd.models import Framework, FrameworkInfo, PackageManager
 def _write(root: Path, text: str) -> Path:
     (root / "Makefile").write_text(text)
     return root
+
+
+@pytest.fixture
+def verify_fixture(tmp_path, monkeypatch):
+    """Run the live agreement check on an owned Makefile, not a new checker."""
+    monkeypatch.setitem(globals(), "__file__", str(tmp_path / "tests" / "test_cicd_makefile.py"))
+    names = ["lint", "test", "typecheck", "driver-parity-check", "eval-enrollment-check"]
+
+    def write(extra=()):
+        selected = [*names[:-1], *extra, names[-1]]
+        _write(tmp_path, "verify: " + " \\\n\t".join(selected) + "\n"
+               + "".join(f"{name}:\n\t@true\n" for name in selected))
+        return tmp_path
+
+    return write
+
+
+@pytest.mark.skipif(shutil.which("make") is None, reason="requires make")
+class TestVerifyAgreementCases:
+    @pytest.mark.parametrize("extra", [(), ("new-check",), ("first-check", "second-check")])
+    def test_legitimate_verify_membership_changes_are_allowed(self, verify_fixture, extra):
+        verify_fixture(extra)
+        TestContinuationLines().test_THIS_repository_verify_rule_is_read_whole()
+
+    def test_a_truncated_continuation_is_rejected(self, verify_fixture, monkeypatch):
+        root = verify_fixture()
+        TestContinuationLines().test_THIS_repository_verify_rule_is_read_whole()
+        original = parse_makefile
+
+        def truncated(path):
+            targets = original(path)
+            for target in targets:
+                if target.name == "verify":
+                    target.dependencies = target.dependencies[:-1]
+            return targets
+
+        monkeypatch.setitem(globals(), "parse_makefile", truncated)
+        with pytest.raises(AssertionError, match="verify prerequisite sequences disagree"):
+            TestContinuationLines().test_THIS_repository_verify_rule_is_read_whole()
+        assert root.joinpath("Makefile").read_text().count("\\\n") > 1
+
+    @pytest.mark.parametrize("fault", ["substitution", "order"])
+    def test_same_count_parser_corruption_is_rejected(self, verify_fixture, monkeypatch, fault):
+        verify_fixture()
+        TestContinuationLines().test_THIS_repository_verify_rule_is_read_whole()
+        original = parse_makefile
+
+        def corrupted(path):
+            targets = original(path)
+            for target in targets:
+                if target.name == "verify":
+                    if fault == "substitution":
+                        target.dependencies[0] = "different-check"
+                    else:
+                        target.dependencies.reverse()
+            return targets
+
+        monkeypatch.setitem(globals(), "parse_makefile", corrupted)
+        with pytest.raises(AssertionError, match="verify prerequisite sequences disagree"):
+            TestContinuationLines().test_THIS_repository_verify_rule_is_read_whole()
+
+    def test_an_ifeq_resolution_divergence_is_rejected(self, verify_fixture):
+        root = verify_fixture()
+        TestContinuationLines().test_THIS_repository_verify_rule_is_read_whole()
+        text = (root / "Makefile").read_text()
+        (root / "Makefile").write_text("ifeq (enabled,disabled)\nverify: inactive-check\nendif\n"
+                                       + text + "inactive-check:\n\t@true\n")
+        from lib.cicd.steps import make_prerequisites
+
+        assert "inactive-check" not in make_prerequisites(str(root), "verify")
+        with pytest.raises(AssertionError, match="verify prerequisite sequences disagree"):
+            TestContinuationLines().test_THIS_repository_verify_rule_is_read_whole()
 
 
 class TestContinuationLines:
@@ -67,11 +141,8 @@ class TestContinuationLines:
     def test_a_long_continued_rule_is_read_in_order_and_whole(self, tmp_path):
         """Parser correctness, on a fixture this test OWNS.
 
-        The repository pin below is a tripwire, not this: a legitimate 30th
-        gate reds it with a perfectly correct parser, so it cannot tell "the
-        parser regressed" from "a neighbour edited the Makefile" (counter-model
-        review). This can - the expected sequence is written here, so its red
-        means exactly one thing.
+        The expected sequence is written here, so a parser regression cannot
+        hide behind agreement between two consumers of the same reader.
         """
         names = [f"check-{i:02d}" for i in range(12)]
         rule = "verify: " + " \\\n\t".join(names) + "\n\t@true\n"
@@ -80,31 +151,24 @@ class TestContinuationLines:
         deps = {t.name: t for t in parse_makefile(tmp_path)}["verify"].dependencies
         assert deps == names, deps
 
+    @pytest.mark.skipif(shutil.which("make") is None, reason="requires make")
     def test_THIS_repository_verify_rule_is_read_whole(self):
-        """A TRIPWIRE on the live Makefile, and it is labelled as one.
+        """Both declaration readers must agree with make's resolved sequence.
 
-        It cannot discriminate, and that is inherent: a legitimate 30th gate
-        reds it with an unchanged parser. It is kept anyway because the number
-        is load-bearing elsewhere - `verify-coverage-check` and
-        `check-ci-coverage` derive their whole population from this reader, and
-        9-of-29 is the shape this issue is about. The sibling test above owns
-        parser correctness on a fixture nobody else edits.
-
-        IF THIS REDS: check whether the Makefile gained or lost a `verify`
-        prerequisite. If it did, update the number - that is not a defect. If
-        it did not, the reader changed, and the sibling test should be red too.
+        Fixture cases above prove this rejects truncation and conditional
+        divergence while allowing legitimate changes to verify membership.
         """
         root = Path(__file__).resolve().parent.parent
         targets = {t.name: t for t in parse_makefile(root)}
         deps = targets["verify"].dependencies
-        assert len(deps) == 43, (
-            f"expected 43 prerequisites, got {len(deps)}: {deps}. If the "
-            f"Makefile changed, update the number; if it did not, the "
-            f"declaration reader changed and two registered gates derive "
-            f"their population from it"
+        declared = Declaration((root / "Makefile").read_text()).prereqs["verify"]
+        resolved = make_prerequisites(str(root), "verify")
+        assert resolved is not None, "make could not resolve verify prerequisites"
+        assert deps == declared == resolved, (
+            f"verify prerequisite sequences disagree: parser={deps}, declaration={declared}, make={resolved}"
         )
         assert all("\\" not in d for d in deps), deps
-        for required in ("lint", "test", "typecheck", "driver-parity-check"):
+        for required in ("lint", "test", "typecheck", "driver-parity-check", "eval-enrollment-check"):
             assert required in deps
 
 
