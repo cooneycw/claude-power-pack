@@ -1,0 +1,63 @@
+{
+  "branch": "issue-1997-centralize-disposable-git-repository-gc-policy-acr",
+  "counts": {
+    "accepted": 0,
+    "deferred": 0,
+    "rejected": 0
+  },
+  "head": "a50bbb7ee29ebf7fe17306c7aae8a268da650fce",
+  "implementer": "codex/gpt-6.1-sol",
+  "implementer_evidence": {
+    "kind": "thread_id",
+    "models": [
+      "codex/gpt-6.1-sol"
+    ],
+    "rollout": "2026/11/27/rollout-2026-11-27T13-27-30-01a21d30-8a0a-74b0-9dc6-8a59cca79951.jsonl",
+    "runtime": "codex",
+    "sources": [
+      {
+        "bytes": 43409421,
+        "path": "2026/11/27/rollout-2026-11-27T13-27-30-01a21d30-8a0a-74b0-9dc6-8a59cca79951.jsonl",
+        "sha256": "6ded03074515da4aa22e6e545cbd308fc29e688a36c4029df639b807ea64f7c3"
+      }
+    ],
+    "thread_id": "01a21d30-8a0a-74b0-9dc6-8a59cca79951"
+  },
+  "issue": "1997",
+  "local_credentials": "unknown",
+  "network": "unverified",
+  "passes": 1,
+  "recorded_at": "2026-11-28T20:37:17Z",
+  "red_cases": {
+    "already_covered": 0,
+    "proposed": 0
+  },
+  "reviewed_artifact": {
+    "base_sha": "ca8f2d78697518f84675987c375f4e16e7ebac8a",
+    "merge_base": "ca8f2d78697518f84675987c375f4e16e7ebac8a",
+    "method": "runtime-head",
+    "patch_sha256": "4a9bc60f882514311a87b2880869ec77615bde1381b883dbbeb08b60382c057e",
+    "report_record": 16029,
+    "target_head": "a50bbb7ee29ebf7fe17306c7aae8a268da650fce"
+  },
+  "reviewer": "claude/claude-opus-5-5",
+  "reviewer_evidence": {
+    "kind": "session_id",
+    "models": [
+      "claude/claude-opus-5-5"
+    ],
+    "runtime": "claude",
+    "session_id": "5efb6097-dadf-4f2e-ba4d-9aa1c1c264d2",
+    "sources": [
+      {
+        "bytes": 28331934,
+        "path": "-workspace/5efb6097-dadf-4f2e-ba4d-9aa1c1c264d2.jsonl",
+        "sha256": "c124be69124f9129dc9fb5956f8dffef5d6527f960d21f85b614b5fb306a6e26"
+      }
+    ],
+    "transcript": "-workspace/5efb6097-dadf-4f2e-ba4d-9aa1c1c264d2.jsonl"
+  },
+  "schema": 5,
+  "scope": "full",
+  "status": "ran"
+}
