@@ -176,6 +176,9 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from lib.disposable_git import init_disposable_repository, isolated_git_environment  # noqa: E402
+
 #: NEGATIVE-CONTROL: controls/mutation-probe
 #:     The committed pair is `covered` (a toy gate whose battery exercises both
 #:     of its protections - this probe must report ok) and `decorative` (the same
@@ -267,7 +270,8 @@ class Probe:
     details: list[str] = field(default_factory=list)
 
 
-def _run(argv: list[str], cwd: Path, timeout: int = 60) -> tuple[int | None, str]:
+def _run(argv: list[str], cwd: Path, timeout: int = 60,
+         env: dict[str, str] | None = None) -> tuple[int | None, str]:
     """`(exit code, stdout+stderr)`, or `(None, why)` when it never ran at all.
 
     `None` is not an exit code and must never be compared against one: a battery
@@ -276,7 +280,7 @@ def _run(argv: list[str], cwd: Path, timeout: int = 60) -> tuple[int | None, str
     """
     try:
         proc = subprocess.run(argv, cwd=cwd, capture_output=True, text=True,
-                              timeout=timeout, check=False)
+                              timeout=timeout, check=False, env=env)
     except subprocess.TimeoutExpired:
         return None, f"timed out after {timeout}s: {' '.join(argv)}"
     except (OSError, subprocess.SubprocessError) as exc:
@@ -311,7 +315,8 @@ def build_sandbox(root: Path, dest: Path) -> tuple[bool, str]:
     would make every battery red for a reason that has nothing to do with the
     mutation under test, which is the UNRESOLVED-scored-as-CAUGHT collapse.
     """
-    code, out = _run(["git", "-C", str(root), "ls-files", "-z"], root)
+    env = isolated_git_environment()
+    code, out = _run(["git", "-C", str(root), "ls-files", "-z"], root, env=env)
     try:
         if code == 0 and out:
             names = [n for n in out.split("\0") if n]
@@ -372,16 +377,16 @@ def build_sandbox(root: Path, dest: Path) -> tuple[bool, str]:
     #: would redden this step in the one place it most needs to run, for an
     #: environment fact rather than a repository one - and the step's message would
     #: say "the sandbox could not be built" about a sandbox that is perfectly usable.
-    init, why = _run(["git", "-C", str(dest), "init", "-q"], dest)
-    if init != 0:
+    try:
+        env = init_disposable_repository(dest, name="mutation-probe", email="mutation-probe@localhost",
+                                         environment=env)
+    except (OSError, subprocess.SubprocessError, ValueError) as error:
+        why = str(error)
         return True, f"{source}; NOT git-initialised ({why}) - driven batteries see no git"
-    _run(["git", "-C", str(dest), "add", "-A"], dest)
+    _run(["git", "-C", str(dest), "add", "-A"], dest, env=env)
     commit, why = _run([
-        "git", "-C", str(dest),
-        "-c", "user.email=mutation-probe@localhost",
-        "-c", "user.name=mutation-probe",
-        "commit", "-q", "-m", "sandbox",
-    ], dest)
+        "git", "-C", str(dest), "commit", "-q", "-m", "sandbox",
+    ], dest, env=env)
     if commit != 0:
         return True, f"{source}; git-initialised but not committed ({why})"
     return True, source
