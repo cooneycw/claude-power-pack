@@ -4,8 +4,8 @@
 
 ## [14.0.0] - 2026-11-28
 
-Thirty-three merged PRs on main since the v13.0.1 tag, through #1990.
-Under #1278's consumer-action rule: 1 major, 9 minor and 23 patch/documentation/CI
+Thirty-four merged PRs on main since the v13.0.1 tag, through #1994.
+Under #1278's consumer-action rule: 1 major, 9 minor and 24 patch/documentation/CI
 rows. One patch row is the helper-preservation fix already shipped in v13.0.1;
 it is retained in the inventory and historical patch notes, not counted as a
 new fix. This major release changes acceptance for CPP-target reviews.
@@ -101,13 +101,19 @@ new fix. This major release changes acceptance for CPP-target reviews.
   the full independent-transform population (PRs #1966/#1969).
 - Wait for automatic Git GC before publishing or cleaning the control's owned
   Git source; no retry or disabled maintenance is substituted (PR #1982).
-- Relay control verdicts only after owned temporary-fixture cleanup finishes;
-  a cleanup crash cannot masquerade as a passing verdict (PR #1985).
+- Relay verdicts after temporary-fixture cleanup for the AGY install-fidelity
+  and host-update-core control wrappers (PR #1985). Remaining wrapper work
+  is tracked in #1984 (PR #1995, not included), and derived-signal prints in
+  #1991; this release does not claim those are fixed.
 - Run the exact required 41-test runner replay alongside validate, with a
   private depth-1 checkout and commit/image-bound evidence. Validate retains
   its full pytest coverage; this moves its separate serial tail (PR #1990).
 
 ### Documentation and bounded evidence
+
+- Publish the owner-approved historical disposition audit of Nit Store #1725,
+  retaining all 202 disposition rows and original links. This dated audit does
+  not claim its successor store is currently open (PR #1994).
 
 - Correct security and secrets capability claims: deterministic scans do not
   establish semantic security, local dotenv values are plaintext with guarded

@@ -188,7 +188,7 @@ Woodpecker runs pull-request pipelines and main pushes on agents labelled
 `host: kyleci` and `pool: cpp`. CPP's own workflow includes the required CI-shape
 step below; generated consumer repositories keep their own step graph.
 
-- **Secret scan:** gitleaks scans Git history before dependent checks run; working-tree checks and deep security scans have their separately documented scope.
+- **Secret scan:** gitleaks scans the checked-out commit in the depth-1 CI clone before dependent checks run. This does not establish full-history coverage; `/security:deep` provides the separate history-scanning path.
 - **CI-shape qualification:** the selected suite runs in real depth-1 and tree-filtered clones. CPP review requires GOOD for a clean, unchanged committed checkpoint; alternate reviewers first use the maintained helper's `--qualify-only` entry. Woodpecker runs the image tier in the pinned validate image with staged Git/Make. Local GOOD leaves root UNKNOWN; missing prerequisites or incomplete outcomes block the requested qualification.
 - **Runner replay:** the exact required 41-test replay runs alongside validate in a private depth-1 checkout with bound evidence; validate keeps its full pytest coverage.
 - **Tool staging:** `shellcheck-stage` and `jq-stage` copy their content-pinned binaries into `.ci-bin` for the steps that need them. Staging is deliberately SEPARATE from the gates that use those tools (#1086): `validate` needed one second of copying from a step that also spent thirty seconds linting, and `pytest` sat behind all of it
