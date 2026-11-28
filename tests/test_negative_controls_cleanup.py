@@ -169,3 +169,25 @@ def test_derived_uv_cache_keeps_the_existing_ownership_guard(tmp_path, monkeypat
             assert cache.stat().st_uid != os.getuid()
     code, output, diagnostic = harness._run([sys.executable, "-c", "print('must not run')"], tmp_path)
     assert code is harness.UNRUNNABLE and output == "", diagnostic
+
+
+@pytest.mark.parametrize("entry", ["uv-lock", "wrong-name", "directory", "nonempty", "symlink", "nested"])
+def test_uv_lock_artifact_exception_is_exact(tmp_path, entry):
+    harness = _load_harness_module()
+    neighbor = tmp_path / "neighbor"
+    neighbor.write_text("outside fixture namespace")
+    source = (
+        "import os; from pathlib import Path; root=Path(os.environ['TMPDIR']); "
+        f"entry={entry!r}; target=root/('uv-xyz.lock' if entry=='wrong-name' "
+        "else 'uv-0123456789abcdef.lock'); "
+        "target.mkdir() if entry=='directory' else "
+        f"target.symlink_to({str(neighbor)!r}) if entry=='symlink' else "
+        "((root/'owned').mkdir(), (root/'owned'/target.name).touch()) if entry=='nested' else "
+        "target.write_text('fixture data' if entry=='nonempty' else ''); print('TOY: clean')"
+    )
+    code, output, diagnostic = harness._run([sys.executable, "-c", source], tmp_path)
+    if entry == "uv-lock":
+        assert code == 0 and "TOY: clean" in output, diagnostic
+    else:
+        assert code is harness.UNRUNNABLE and output == "" and "cleanup" in diagnostic
+    assert neighbor.read_text() == "outside fixture namespace"

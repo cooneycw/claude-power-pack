@@ -1183,6 +1183,15 @@ def _execution_environment() -> dict[str, str]:
     return env
 
 
+def _uv_lock_artifact(path: Path) -> bool:
+    # uv 0.9.7, crates/uv/src/commands/project/mod.rs:1047 retains these locks.
+    # The caller considers only top-level entries; links and populated files fail.
+    if not re.fullmatch(r"uv-[0-9a-f]{16}\.lock", path.name):
+        return False
+    info = path.lstat()
+    return stat.S_ISREG(info.st_mode) and info.st_size == 0
+
+
 def _run(argv: list[str], cwd: Path) -> tuple[int | None, str, str]:
     """`(exit code, output, diagnostic)`, or `(UNRUNNABLE, "", why)` when
     execution or fixture cleanup could not be verified.
@@ -1210,7 +1219,7 @@ def _run(argv: list[str], cwd: Path) -> tuple[int | None, str, str]:
                                       capture_output=True, text=True, timeout=120, check=False)
             finally:
                 _restore_cleanup_permissions(sandbox)
-            leftovers = sorted(path.name for path in sandbox.iterdir())
+            leftovers = sorted(path.name for path in sandbox.iterdir() if not _uv_lock_artifact(path))
             if leftovers:
                 return UNRUNNABLE, "", "fixture cleanup incomplete: leftover entries " + repr(leftovers)
 
