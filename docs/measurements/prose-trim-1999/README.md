@@ -394,6 +394,17 @@ print(json.dumps({k:v for k,v in result.items() if k != 'differences'}, indent=2
 assert result['canonicalized_identical'] and 'anything else' not in result['changed_line_classes']
 ```
 
+## Pre-CI lint correction
+
+The [wrap-only correction](lint-fix.json) records the two E501 comments found
+by host pre-CI, the local red run, and passing `make lint` / `make typecheck`
+after wrapping them without changing wording. Normalized AST, non-prose lines,
+registration/inline directives and argparse description still match main.
+The preservation map is unchanged. The final harness count is 9,292 words
+(the two extra comment prefixes add two whitespace-delimited tokens), a 62.5% cut.
+Lint and typecheck belong in the validation checklist after any final prose edit.
+Qualification at the superseded parent was cancelled and claims no result.
+
 ## Preliminary results
 
 | Surface | Before words | After words | Reduction |

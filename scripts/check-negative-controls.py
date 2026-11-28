@@ -1617,7 +1617,8 @@ def _provenance(anchor: dict[str, str], anchor_path: Path, root: Path, verify: b
     could_not_look = UNCOMPARED if historical else "unverified"
     if not shutil.which("git"):
         return could_not_look
-    # Synthetic anchors have no historical artifact; validate their recipe rather than claiming a git comparison. (#1157)
+    # Synthetic anchors have no historical artifact; validate their recipe rather than
+    # claiming a git comparison. (#1157)
     if anchor.get("kind") == "synthetic" or anchor.get("sha") in ("0000000", "n/a", ""):
         return "unverified"
     # Missing historical sha/origin is a named refusal, not a crash; constructed anchors need neither. (#1719)
@@ -1818,7 +1819,8 @@ def main(argv: list[str] | None = None) -> int:
                 discriminating, census, disc_members, disc_nonmembers, whence,
                 registered=len(registrations),
             )
-            # Name gate/reporter counts; subject kind is an author declaration, not independently inferred assurance. (#1085)
+            # Name gate/reporter counts; subject kind is an author declaration,
+            # not independently inferred assurance. (#1085)
             gate_rs = [r for r in discriminating if r.subject_kind == GATE_SUBJECT]
             reps = [r for r in discriminating if r.subject_kind == REPORTER_SUBJECT]
 
