@@ -22,12 +22,14 @@ from __future__ import annotations
 
 import json
 import re
+import shlex
 import shutil
 import subprocess
 import sys
 from pathlib import Path
 
 import pytest
+import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 HARNESS = ROOT / "scripts" / "check-negative-controls.py"
@@ -355,13 +357,43 @@ def test_make_verify_passes_the_flag_strictly() -> None:
 
 
 def _ci_step_script() -> tuple[str, str]:
-    """(the shell block that decides the flag, the harness command) of the CI
-    step, read from the pipeline file as text - no YAML library needed."""
-    ci = (ROOT / ".woodpecker.yml").read_text()
-    step = ci.split("\n  negative-controls:\n", 1)[1].split("\n  mutation-probe", 1)[0]
-    block = step.split("      - |\n", 1)[1].split("\n      - ", 1)
-    script = "\n".join(line[8:] if line.startswith("        ") else line for line in block[0].splitlines())
-    return script, block[1].splitlines()[0]
+    """Select the flag producer and harness by content, independent of order."""
+    pipeline = yaml.safe_load((ROOT / ".woodpecker.yml").read_text())
+    commands = pipeline["steps"]["negative-controls"]["commands"]
+    scripts = [command for command in commands
+               if "CI_PIPELINE_EVENT" in command and ".ci-bin/provenance-flag" in command]
+    harnesses = [command for command in commands
+                 if any(Path(word).name == "check-negative-controls.py" for word in shlex.split(command))]
+    assert len(scripts) == 1, f"expected one provenance flag producer, found {len(scripts)}"
+    assert len(harnesses) == 1, f"expected one check-negative-controls.py command, found {len(harnesses)}"
+    return scripts[0].rstrip("\n"), harnesses[0]
+
+
+def test_ci_command_selection_survives_step_and_command_reordering(tmp_path, monkeypatch):
+    expected = _ci_step_script()
+    pipeline = yaml.safe_load((ROOT / ".woodpecker.yml").read_text())
+    steps = pipeline["steps"]
+    # A new sibling breaks the old neighbour delimiter; extra commands break
+    # its assumption that the harness immediately follows the shell block.
+    pipeline["steps"] = dict(reversed(list(steps.items())))
+    commands = steps["negative-controls"]["commands"]
+    commands.insert(0, "python3 scripts/another-check.py")
+    commands.insert(-1, "python3 scripts/check-control-cleanup-relay.py")
+    commands.append("echo finished")
+    (tmp_path / ".woodpecker.yml").write_text(yaml.safe_dump(pipeline, sort_keys=False))
+    monkeypatch.setitem(globals(), "ROOT", tmp_path)
+    assert _ci_step_script() == expected
+
+
+def test_ci_command_selection_does_not_hide_a_dropped_strict_flag(tmp_path, monkeypatch):
+    pipeline = yaml.safe_load((ROOT / ".woodpecker.yml").read_text())
+    commands = pipeline["steps"]["negative-controls"]["commands"]
+    commands[:] = [command.replace("--strict", "") if "check-negative-controls.py" in command
+                   else command for command in commands]
+    (tmp_path / ".woodpecker.yml").write_text(yaml.safe_dump(pipeline))
+    monkeypatch.setitem(globals(), "ROOT", tmp_path)
+    with pytest.raises(AssertionError):
+        test_the_ci_step_runs_the_harness_with_whatever_the_block_decided()
 
 
 def _run_ci_block(tmp_path: Path, event: str | None, *, shallow: str, fetch_rc: int = 0, main_fetch_rc: int = 0):
