@@ -1,6 +1,6 @@
 # Nit Store #1725 historical rollover dispositions
 
-Historical audit of the completed Nit Store rollover: #1725 is closed and #1957 is its open successor. This record preserves the owner-approved decisions at the dated snapshot; later issue outcomes do not revise those decisions. The procedural ownership statements below describe the rollover as recorded at that time.
+Historical audit of the completed Nit Store rollover: #1725 was closed on 2026-11-27 and #1957 opened as its successor. This record preserves the owner-approved decisions at the dated snapshot; later issue outcomes do not revise those decisions. The procedural ownership statements below describe the rollover as recorded at that time.
 
 Archive: all 202 comments read in full (15 bounded batches), original IDs unique, GitHub metadata count matched at capture. Source decisions use main f966fbf5052dca7c5eb6c005b1b7dd24ff8d42e9. The capture recorded its raw archive and SHA inventory in the external evidence store at nit-1725-rollover/archive-manifest.json. The table covers that 202-comment snapshot; post-snapshot arrivals and carries were managed separately during rollover.
 
