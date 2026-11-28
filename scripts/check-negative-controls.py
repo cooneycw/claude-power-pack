@@ -362,6 +362,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 from dataclasses import dataclass, field
 from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
@@ -1156,8 +1157,19 @@ DISCOVERY_UNREAD: list[str] = []
 UNRUNNABLE = None
 
 
+def _restore_cleanup_permissions(root: Path) -> None:
+    """Restore owned directories for inspection/removal; never follow fixture links."""
+    root.chmod(0o700)
+    for parent, directories, _files in os.walk(root, followlinks=False):
+        for name in directories:
+            path = Path(parent) / name
+            if not path.is_symlink():
+                path.chmod(0o700)
+
+
 def _run(argv: list[str], cwd: Path) -> tuple[int | None, str, str]:
-    """`(exit code, output, diagnostic)`, or `(UNRUNNABLE, "", why)` when it never ran.
+    """`(exit code, output, diagnostic)`, or `(UNRUNNABLE, "", why)` when
+    execution or fixture cleanup could not be verified.
 
     `output` is stdout and stderr TOGETHER, newline-joined, because that is what
     `detect_signal` is matched against: a gate is free to report its findings on
@@ -1170,7 +1182,23 @@ def _run(argv: list[str], cwd: Path) -> tuple[int | None, str, str]:
     rather than leaving them with a bare exit code.
     """
     try:
-        proc = subprocess.run(argv, cwd=cwd, capture_output=True, text=True, timeout=120, check=False)
+        with tempfile.TemporaryDirectory(prefix="negative-control-") as owned:
+            sandbox = Path(owned)
+            if os.geteuid() == 0:
+                # Root fixtures deliberately drop UID. Sticky write/execute
+                # permits their private entries without exposing a directory listing.
+                sandbox.chmod(0o1733)
+            try:
+                proc = subprocess.run(argv, cwd=cwd, env=dict(os.environ, TMPDIR=owned),
+                                      capture_output=True, text=True, timeout=120, check=False)
+            finally:
+                _restore_cleanup_permissions(sandbox)
+            leftovers = sorted(path.name for path in sandbox.iterdir())
+            if leftovers:
+                return UNRUNNABLE, "", "fixture cleanup incomplete: leftover entries " + repr(leftovers)
+            if "Traceback (most recent call last)" in proc.stderr:
+                return UNRUNNABLE, "", "fixture cleanup unverified: traceback on stderr"
+
     except subprocess.TimeoutExpired:
         return UNRUNNABLE, "", f"timed out after 120s: {' '.join(argv)}"
     except (OSError, subprocess.SubprocessError) as exc:
