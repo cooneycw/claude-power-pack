@@ -13,6 +13,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
+from lib.disposable_git import init_disposable_repository, isolated_git_environment  # noqa: E402
 from lib.host_update.host import INCLUDED, registry, run_host  # noqa: E402
 from lib.host_update.models import Request, Revision  # noqa: E402
 from lib.host_update.scope import Scope  # noqa: E402
@@ -39,7 +40,7 @@ def main():
         home.mkdir()
 
         def git(root, *args):
-            env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+            env = isolated_git_environment()
             result = subprocess.run(["git", "-c", "core.hooksPath=/dev/null", "-c", "commit.gpgsign=false",
                                      "-C", str(root), *args], capture_output=True, env=env)
             assert result.returncode == 0, result.stderr
@@ -65,13 +66,9 @@ def main():
                                                         "models", "driver", "store")),
                      "scripts/cpp-host-update.py"]:
             (source / name).write_bytes((ROOT / name).read_bytes())
-        git(source, "init", "-q")
-        git(source, "config", "user.name", "Fixture")
-        git(source, "config", "user.email", "fixture@example.invalid")
         # Finish automatic maintenance before publishing this owned source or
         # letting TemporaryDirectory remove it; detached GC still writes here.
-        git(source, "config", "gc.autoDetach", "false")
-        git(source, "config", "gc.auto", "0")
+        init_disposable_repository(source)
         git(source, "add", ".")
         git(source, "commit", "-qm", "source A")
         revision = Revision(git(source, "rev-parse", "HEAD"), source)
