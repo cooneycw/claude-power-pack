@@ -243,7 +243,7 @@ had no GitHub Release; later releases include the published
 Further release/tag decisions remain the operator checkpoint
 tracked at [#1278](https://github.com/cooneycw/claude-power-pack/issues/1278).
 
-### v14.0.0 (2026-11-28)
+### v14.0.0 (2026-11-29)
 
 A major release for CPP review and control-verdict acceptance, with managed host updates and
 portable topic packages. Ordinary Kyle/skillc targets keep the generic review

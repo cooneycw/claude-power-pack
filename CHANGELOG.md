@@ -2,7 +2,7 @@
 
 ## [Unreleased]
 
-## [14.0.0] - 2026-11-28
+## [14.0.0] - 2026-11-29
 
 Thirty-nine merged PRs on main since the v13.0.1 tag, through #2009.
 Under #1278's consumer-action rule: 2 major, 9 minor and 28 patch/documentation/CI
