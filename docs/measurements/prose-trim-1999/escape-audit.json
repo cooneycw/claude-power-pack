@@ -1,0 +1,34 @@
+{
+  "base": "ca8f2d78697518f84675987c375f4e16e7ebac8a",
+  "source_nonraw_docstring_escape_matches": [
+    {
+      "symbol": "MODULE",
+      "source_line": 179,
+      "escape": "\\b"
+    }
+  ],
+  "requested_other_source_escapes": {
+    "\\t": 0,
+    "\\a": 0,
+    "\\f": 0,
+    "\\v": 0,
+    "\\0": 0
+  },
+  "migrated_text": {
+    "docs/commands-reference.md": {
+      "literal_escape_counts": {},
+      "decoded_C0_except_LF": {}
+    },
+    "docs/scripts/check-negative-controls.md": {
+      "literal_escape_counts": {
+        "\\b": 1
+      },
+      "decoded_C0_except_LF": {}
+    },
+    "docs/scripts/instrument-census-check.md": {
+      "literal_escape_counts": {},
+      "decoded_C0_except_LF": {}
+    }
+  },
+  "negative_control": "Pre-fix module docstring decodes one U+0008; committed decoded-regex-word-boundary fixture is rejected by preservation and C0 checks."
+}

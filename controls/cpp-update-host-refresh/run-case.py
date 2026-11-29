@@ -40,8 +40,10 @@ def main():
     migration = [b for b in blocks if "# CPP_CODEX_MIGRATION" in b]
     assert len(refresh) == len(finish) == len(migration) == 1, "maintained reader missing or duplicated"
     # Root must test a genuinely unwritable executing identity too. Its owned
-    # temporary root is directly under /tmp, so no private ancestor blocks it.
-    with tempfile.TemporaryDirectory(prefix="cmd.", dir="/tmp" if os.geteuid() == 0 else None) as temporary:
+    # temporary root honours the harness sandbox, which permits deliberate UID
+    # demotion; standalone root runs retain the traversable /tmp parent.
+    parent = os.environ.get("TMPDIR", "/tmp") if os.geteuid() == 0 else None
+    with tempfile.TemporaryDirectory(prefix="cmd.", dir=parent) as temporary:
         base = Path(temporary).resolve()
         source, home = base / "source", base / "home"
         source.mkdir()

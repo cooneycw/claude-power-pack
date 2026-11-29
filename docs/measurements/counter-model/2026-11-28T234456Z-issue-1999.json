@@ -1,0 +1,63 @@
+{
+  "branch": "issue-1999-prose-trim",
+  "counts": {
+    "accepted": 1,
+    "deferred": 0,
+    "rejected": 0
+  },
+  "head": "73438c0fb7da887a89deee1a94c3040d76aada20",
+  "implementer": "codex/gpt-6.1-sol",
+  "implementer_evidence": {
+    "kind": "thread_id",
+    "models": [
+      "codex/gpt-6.1-sol"
+    ],
+    "rollout": "2026/11/27/rollout-2026-11-27T11-25-03-01a21cc0-71f5-74b3-9b86-8393176ccaf8.jsonl",
+    "runtime": "codex",
+    "sources": [
+      {
+        "bytes": 36796555,
+        "path": "2026/11/27/rollout-2026-11-27T11-25-03-01a21cc0-71f5-74b3-9b86-8393176ccaf8.jsonl",
+        "sha256": "54cca7bac7adf57c2f8206aa812add2e224268f0ccd0bb173f85ccaea09c4e9e"
+      }
+    ],
+    "thread_id": "01a21cc0-71f5-74b3-9b86-8393176ccaf8"
+  },
+  "issue": "1999",
+  "local_credentials": "unknown",
+  "network": "unverified",
+  "passes": 2,
+  "recorded_at": "2026-11-28T23:44:56Z",
+  "red_cases": {
+    "already_covered": 0,
+    "proposed": 0
+  },
+  "reviewed_artifact": {
+    "base_sha": "7ec4f06fb377de7acf3d632ce4e7c86d16a371de",
+    "merge_base": "7ec4f06fb377de7acf3d632ce4e7c86d16a371de",
+    "method": "runtime-head",
+    "patch_sha256": "86e8cb21fa206485bdafe96fe5db97db48822d7ad0d29c7eedd294490cc3e1b3",
+    "report_record": 16585,
+    "target_head": "73438c0fb7da887a89deee1a94c3040d76aada20"
+  },
+  "reviewer": "claude/claude-opus-5-5",
+  "reviewer_evidence": {
+    "kind": "session_id",
+    "models": [
+      "claude/claude-opus-5-5"
+    ],
+    "runtime": "claude",
+    "session_id": "5efb6097-dadf-4f2e-ba4d-9aa1c1c264d2",
+    "sources": [
+      {
+        "bytes": 29123066,
+        "path": "-workspace/5efb6097-dadf-4f2e-ba4d-9aa1c1c264d2.jsonl",
+        "sha256": "bdb10a052291a265af54d7b95b3dd9fae0971b207252e61304f7fe195726229a"
+      }
+    ],
+    "transcript": "-workspace/5efb6097-dadf-4f2e-ba4d-9aa1c1c264d2.jsonl"
+  },
+  "schema": 5,
+  "scope": "full",
+  "status": "ran"
+}

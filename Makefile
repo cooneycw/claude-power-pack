@@ -221,7 +221,7 @@ PI_CAPTURE_TESTS ?= tests/test_pi_capture_driver.py
 test-pi-capture-driver:
 	uv run --extra dev pytest -q $(PI_CAPTURE_TESTS)
 
-HOST_ADAPTER_TESTS ?= tests/test_host_update_command.py tests/test_host_update_links.py tests/test_host_update_adapters.py tests/test_host_update_integration.py tests/test_host_update_permissions.py tests/test_host_update_adapter_transactions.py tests/test_host_update_ci_shape.py
+HOST_ADAPTER_TESTS ?= tests/test_host_update_command.py tests/test_host_update_links.py tests/test_host_update_adapters.py tests/test_host_update_integration.py tests/test_host_update_permissions.py tests/test_host_update_adapter_transactions.py tests/test_host_update_ci_shape.py tests/test_host_update_source_gc.py tests/test_host_update_control_gc.py
 ## verify-coverage: utility test-host-update-adapters - real production adapters and report readers; full suite owns gate
 .PHONY: test-host-update-adapters test-host-update-ci-shape host-update-adapter-controls
 test-host-update-adapters:
@@ -1325,7 +1325,7 @@ CI_SHAPE_RECEIPT ?= .ci-shape/local.json
 CI_SHAPE_TIER ?= local
 CI_SHAPE_PROFILE ?= ci-shape
 .PHONY: test-ci-shape-review-entry
-CI_SHAPE_REVIEW_TESTS ?= tests/test_ci_shape_review_entry.py tests/test_codex_review_run.py tests/test_ci_shape_ci_entry.py tests/test_ci_shape_history_skips.py tests/test_ci_shape_cancel.py tests/test_host_update_source_gc.py
+CI_SHAPE_REVIEW_TESTS ?= tests/test_ci_shape_review_entry.py tests/test_codex_review_run.py tests/test_ci_shape_ci_entry.py tests/test_ci_shape_history_skips.py tests/test_ci_shape_cancel.py tests/test_host_update_source_gc.py tests/test_disposable_git.py tests/test_host_update_control_gc.py
 ## verify-coverage: utility test-ci-shape-review-entry - public required-review consumer cases; full suite owns verdict
 test-ci-shape-review-entry:
 	uv run --extra dev --frozen pytest -q $(CI_SHAPE_REVIEW_TESTS) $(PYTEST_ARGS)

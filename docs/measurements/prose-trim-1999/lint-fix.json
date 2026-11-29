@@ -1,0 +1,41 @@
+{
+  "parent": "42b99add44fcec7687f341477626f3504c98a7f4",
+  "fix": "Wrap exactly two invariant comments, wording unchanged.",
+  "python_ast_nonprose_inline_directives_registrations_description_equal_to_main": true,
+  "original_words": 24762,
+  "parent_words": 9290,
+  "fixed_words": 9292,
+  "word_cut_percent": 62.475,
+  "migration_map_byte_identical_to_parent": true,
+  "migration_map_impact": "Map hashes original ca8f2d78 source blocks, not the trimmed invariant comment lines; no mapped paragraph or hash changed.",
+  "wording_negative_input": {
+    "replace": "claiming",
+    "with": "discarding",
+    "verdict": "rejected"
+  },
+  "lint_before": {
+    "exit": 2,
+    "errors": [
+      "E501 line 1620: 121 > 120",
+      "E501 line 1821: 125 > 120"
+    ]
+  },
+  "lint_after": {
+    "exit": 0,
+    "state": "All checks passed"
+  },
+  "typecheck_after": {
+    "exit": 0,
+    "source_files": 595,
+    "state": "Success"
+  },
+  "source_sha256": "6ac1f7b001948d576871bb6f1bc029adc0645293a2f9945b789f14221102928e",
+  "superseded_qualification": {
+    "head": "42b99add",
+    "cancelled_driver": 2307566,
+    "driver_exit": 143,
+    "lease": 2174,
+    "lease_released": true,
+    "qualification_claimed": false
+  }
+}

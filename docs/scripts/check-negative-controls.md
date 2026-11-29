@@ -62,3 +62,3008 @@ Committed side-branch and missing-main cases prove refusal, with a detached
 checkout carrying origin/main as the repair. The original #1797 record and a
 frozen no-flag stdout baseline are described in
 [the compatibility evidence](../../controls/check-negative-controls-provenance/no-flag-baseline.md).
+
+
+## Fixture cleanup boundary (#1991)
+
+Each case and anchor child inherits a harness-owned `TMPDIR`. After the child
+exits, the harness restores directory permissions, inspects that directory, and
+withholds all verdict-bearing output if a fixture entry remains. The internal
+UNRUNNABLE sentinel maps to the existing UNRESOLVED control verdict. A stderr
+traceback also prevents an otherwise credited BAD or UNKNOWN answer, yielding
+UNSIGNALLED; uncredited crashes keep their existing classification. A legitimate
+nonzero BAD result with completed cleanup retains BAD. No verdict is added.
+
+The boundary covers the inherited temporary directory and child stderr. It
+does not inspect arbitrary paths outside that directory. The root refresh
+fixture now honours TMPDIR instead of forcing `/tmp`. Root-owned sandboxes
+start with sticky mode 1733 for deliberate fixture UID demotion; non-root
+sandboxes remain 0700. The root owner restores 0700 before inspecting and
+removing entries. Permission restoration never follows fixture symlinks.
+
+The original warm UV cache is pinned before replacing TMPDIR, with explicit
+caller choices preserved and default ownership/mode checks retained. UV 0.9.7
+intentionally retains advisory locks: only top-level regular zero-byte files
+matching `uv-[0-9a-f]{16}.lock` are excluded. A fixture deliberately forging that
+reserved artifact is indistinguishable; that accepted limitation is not process
+attribution. Wrong names, directories, symlinks, nonempty files and nested
+entries remain failures.
+
+`controls/check-negative-controls-cleanup` commits a Python cleanup exception,
+a shell missing-cleanup case and a legitimate BAD partner. Its blind artifact
+claims PASS without examining cleanup. External pytest checks exercise the
+real execution and aggregation paths, all declared-signal classes, permission
+restoration, symlink isolation and real-root UID-demotion behavior. Root-only
+tests are included in the full `validate` CI suite and explicitly skipped on
+non-root hosts; that skip is not root execution evidence.
+
+
+## Prose preservation (#1999)
+
+These source-indexed excerpts preserve rationale removed from the live files
+at `ca8f2d78697518f84675987c375f4e16e7ebac8a`. They describe the decisions and
+measurements at the time of each original comment, not current acceptance
+results. Read the live source and control manifests for current contracts.
+Repeated paragraphs already present in this reference are indexed rather
+than copied again. Source line ranges refer to that pre-trim revision.
+
+<a id="prose-1999-001"></a>
+
+### scripts/check-negative-controls.py:371-372 comments
+
+Historical excerpt (not a current procedure):
+
+````text
+This checkout, so the census EXTRACTION RULE is loaded from the program while
+the census DOCUMENT is read from `--root`. See `_census_rule` below.
+````
+
+<a id="prose-1999-002"></a>
+
+### scripts/check-negative-controls.py:375-443 comments
+
+Historical excerpt (not a current procedure):
+
+````text
+NEGATIVE-CONTROL: controls/check-negative-controls-cleanup
+NEGATIVE-CONTROL: controls/check-negative-controls
+    Registered per issue #964. ADR 0008 hands the living list of instruments
+    to this register, so the tool that MAINTAINS the register being absent
+    from it made the register unreadable as a coverage map: "which
+    instruments have controls?" returned an answer that silently excluded the
+    thing computing it, and the exclusion looked exactly like completeness.
+
+    WHAT THIS ROW DOES AND DOES NOT ESTABLISH. It is a weaker member of this
+    register than the others and the row says so in `limits` too. The
+    discrimination is carried by the ANCHOR - a frozen, sha256-pinned copy of
+    the pre-#946 harness, which is a different program - so a regression in
+    THIS harness's detection logic would make it agree with the anchor and
+    fail the control. That part is not circular.
+
+    It is structurally blind to a breakage in this harness's own VERDICT
+    ASSIGNMENT: a harness mutated to emit PASS unconditionally reports PASS
+    about itself, and the coverage claim becomes self-certifying - a stronger
+    false statement than the accounting gap it replaced. What detects that is
+    `tests/test_negative_controls.py`, invoked by PYTEST in the `validate` CI
+    step: a different process, a different entry point, asserting on exit
+    codes and stdout rather than on this harness's judgement of itself. A
+    second opinion from the same program is not one.
+
+    If that pytest control ever stops failing under the verdict-assignment
+    mutation, the external control has become decoration and this
+    self-registration is all that remains, which is the state this design
+    exists to prevent.
+NEGATIVE-CONTROL: controls/check-negative-controls-unavailable
+    A SECOND registration on this gate (issue #1117), covering a property the
+    row above does not: that a gate reporting its own tool absent is still
+    told apart from a gate that went silent. Separate rather than two more
+    cases on the existing control because the property is only observable
+    under `--allow-unavailable`, and adding that flag to the other control's
+    invocation would make its frozen pre-#946 anchor exit 2 on an
+    unrecognised argument - turning a working control UNRESOLVED to test an
+    unrelated one. Several registrations per gate have been supported since
+    #986; this is the first gate to use it, which is worth knowing if that
+    path ever looks untested.
+
+    It inherits the self-registration caveat stated in full above and does
+    not repeat it: this harness judging itself is the weaker half, and
+    `tests/test_negative_controls.py` under pytest is the external opinion.
+NEGATIVE-CONTROL: controls/check-negative-controls-unknown
+    A THIRD registration on this gate (issue #1129), covering the property
+    the other two do not: that a gate which REFUSED a verdict is still told
+    apart from one that FELL OVER, now that `cases[].expect` can register the
+    refusal. The three sit in a row on purpose - #946 asks whether a crashing
+    gate is told from a detecting one, #1117 whether a silent gate is told
+    from one whose own TOOL is absent, and this one whether a silent gate is
+    told from one the INPUT defeated. Each new way for a non-zero exit to be
+    excused needs its own committed demonstration, because each is a fresh
+    route back to scoring on the exit code alone.
+
+    SEPARATE RATHER THAN TWO MORE CASES ON THE FIRST CONTROL, and this was
+    MEASURED rather than assumed: run against this control's known-bad tree,
+    that control's frozen pre-#946 anchor reports UNRESOLVED and exits 1
+    ("control.json has case(s) with an unknown expect value: ['UNKNOWN']").
+    An anchor exiting non-zero on the known-bad input reads as having CAUGHT
+    it, so those cases would report a working control INERT and send someone
+    to replace a sound artifact.
+
+    It inherits the self-registration caveat stated in full above and does
+    not repeat it.
+The registration directive, read out of the GATE file itself so the control
+cannot outlive the instrument it covers. Deleting the gate deletes the
+registration with it; a directive naming a directory that is not there is an
+UNRESOLVED verdict rather than a skip, because a registration that silently
+resolves to nothing is the rot this issue exists to stop.
+````
+
+<a id="prose-1999-003"></a>
+
+### scripts/check-negative-controls.py:449-451 comments
+
+Historical excerpt (not a current procedure):
+
+````text
+A third OBSERVATION, not a fourth expectation: `cases[].expect` still takes
+only GOOD or BAD. A manifest cannot ask for UNSIGNALLED, because "I expect
+this gate to fall over" is not a property anyone should be able to register.
+````
+
+<a id="prose-1999-004"></a>
+
+### scripts/check-negative-controls.py:454-458 comments
+
+Historical excerpt (not a current procedure):
+
+````text
+A FOURTH observation and, unlike UNSIGNALLED, also a verdict (issue #1117).
+`cases[].expect` still takes only GOOD or BAD for the same reason: "I expect
+this machine not to have gitleaks" is not a property of the control, and a
+manifest that could register it would be asserting the environment rather
+than the gate.
+````
+
+<a id="prose-1999-005"></a>
+
+### scripts/check-negative-controls.py:461-468 comments
+
+Historical excerpt (not a current procedure):
+
+````text
+A FIFTH observation and - alone among the three that are not GOOD or BAD - a
+REGISTRABLE EXPECTATION (issue #1129). `cases[].expect` takes it, because
+unlike UNSIGNALLED ("I expect this gate to fall over") and UNAVAILABLE ("I
+expect this host to lack a binary") it names something the CASE INPUT
+produces: the gate refused to report a verdict about a population this tree
+defeated it on. That is a property of the gate, deterministic given the
+committed case, so a case may demand it and is scored against it. It is NOT a
+control verdict - see the docstring section that carries the argument.
+````
+
+<a id="prose-1999-006"></a>
+
+### scripts/check-negative-controls.py:471-474 comments
+
+Historical excerpt (not a current procedure):
+
+````text
+What `cases[].expect` accepts. Named rather than spelled inline at the one
+validation site, because a reader asking "what may a case register?" should
+find one answer and not have to trust that the validation and the docstring
+agree.
+````
+
+<a id="prose-1999-007"></a>
+
+### scripts/check-negative-controls.py:477-493 comments
+
+Historical excerpt (not a current procedure):
+
+````text
+WHAT KIND OF INSTRUMENT THIS CONTROL IS ABOUT (issue #1085). Every control
+until now was a GATE - something that lets work through or stops it - and the
+blindness requirement was written for exactly that: a BAD case, which the
+harness scores by EXIT CODE (`if exit_code == good_exit: return GOOD`), so a
+detection must be non-zero.
+
+A REPORTER has no non-zero verdict to give. Its job is to produce a number a
+person reads; its legitimate answers are a measurement, an observed zero, and
+"I could not look". Requiring it to fail on some input means inventing a
+threshold - a BAND - which is precisely what the issue that needed this
+forbids. So a reporter demonstrates blindness on the REFUSAL AXIS instead: an
+UNKNOWN case where the ANCHOR reports CLEAN. The fixed instrument refuses the
+input, the blind one answers it confidently. That is a discrimination.
+
+NOT NAMED `kind`, deliberately: `kind` already exists one level down on
+anchors (constructed, historical, synthetic, vendored). One file, one word,
+two unrelated taxonomies is a tax on every future reader.
+````
+
+<a id="prose-1999-008"></a>
+
+### scripts/check-negative-controls.py:510-512 comments
+
+Historical excerpt (not a current procedure):
+
+````text
+Which blindness requirement this control was held to (issue #1085).
+Defaults to `gate`, which is what every control meant before the field
+existed, so a Result built anywhere else reads as a gate.
+````
+
+<a id="prose-1999-009"></a>
+
+### scripts/check-negative-controls.py:515-525 comments
+
+Historical excerpt (not a current procedure):
+
+````text
+Whether this control's files are IN THE REPOSITORY (issue #978).
+`tracked` / `UNTRACKED` / `unverified` when git is absent - the same
+three-state shape as `provenance`, and a separate axis from `verdict` for
+the same reason: a control exercised from the working tree behaves
+correctly and reports PASS, while the same commit in a CLEAN CLONE has no
+cases at all. Observed twice on 2026-09-15 (#964, #953), both times from
+a `.gitignore` blanket that a one-level negation did not reach.
+`unverified` is NOT a pass and NOT a failure: git is absent from the CI
+image by design, so this axis is checked on a dev box and in the pre-push
+hook. `UNTRACKED` IS a failure - it is a green that does not survive a
+clone, which is the defect itself.
+````
+
+<a id="prose-1999-010"></a>
+
+### scripts/check-negative-controls.py:528-529 comments
+
+Historical excerpt (not a current procedure):
+
+````text
+Historical anchors byte-compared against the commit they name, and ones
+that could not be (issue #1732). Counted only under `--verify-provenance`.
+````
+
+<a id="prose-1999-011"></a>
+
+### scripts/check-negative-controls.py:533-534 comments
+
+Historical excerpt (not a current procedure):
+
+````text
+Registered, and never reached the comparison: its bytes already disagree
+with the recorded digest (MISMATCH, which fails by itself).
+````
+
+<a id="prose-1999-012"></a>
+
+### scripts/check-negative-controls.py:536-536 comments
+
+Historical excerpt (not a current procedure):
+
+````text
+Separate from byte comparison: the commit must be retained by main.
+````
+
+<a id="prose-1999-013"></a>
+
+### scripts/check-negative-controls.py:567-579 comments
+
+Historical excerpt (not a current procedure):
+
+````text
+The universe a control count is a fraction OF (issue #979).
+ADR 0008 enumerates the instruments whose verdicts are consumed without
+re-derivation - the ones its bound says need a committed control. That table
+is the honest denominator, and it is DERIVED here rather than hardcoded: a
+literal would be wrong within a day (it moved 61 -> 62 -> 63 in one morning)
+and would be "fixed" by whoever adds the next gate, who is the person least
+motivated to check it. Unreadable or unparseable reports UNKNOWN, never a
+bare numerator: "2 of 61" and "61 of 61" printing the identical string is the
+defect, and so is a denominator invented to fill the slot.
+SINCE #1671 THE TABLE IS DATA, `controls/census.md`, and the decision record
+keeps the rule. Both paths are named here only for the fallback below, used
+when the shared rule (and so its `resolve_adr`) cannot be loaded: the data
+file first, then the record, in the order that resolver uses.
+````
+
+<a id="prose-1999-014"></a>
+
+### scripts/check-negative-controls.py:584-596 comments
+
+Historical excerpt (not a current procedure):
+
+````text
+A fenced example and a commented-out row are not the census speaking, and
+counting them INFLATES this denominator (issue #1060). The raw regex counted
+both: add one illustrative `| 1 | ... |` to the ADR's prose and the coverage
+line silently reads `14 of 74` over a 73-row census. That is the same class as
+#979 - a denominator that does not describe what it claims to - arriving by a
+different route, and it also split this parser from the one
+`instrument-census-check.py` uses to check the table's membership, so the two
+readers of one table would have been counting different documents.
+
+Found by the counter-model review (codex, gpt-6-astra) on the #1060 branch,
+second pass. Matched by character and length per CommonMark; comments are
+removed AFTER fences, so a fenced `<!--` cannot pair with a real one further
+down and delete the rows between them.
+````
+
+<a id="prose-1999-015"></a>
+
+### scripts/check-negative-controls.py:623-628 comments
+
+Historical excerpt (not a current procedure):
+
+````text
+The sibling gate that owns "what subject is this census row about" - the
+first backticked token of column 2, head word only (issue #1060). The rule is
+IMPORTED rather than re-implemented, for the reason #1060 recorded when it
+split this file's row parser from that one: two readers of one table drift
+apart silently, and the drift is invisible precisely because both keep
+printing numbers. `verify-coverage-check.py` imports it the same way (#1028).
+````
+
+<a id="prose-1999-016"></a>
+
+### scripts/check-negative-controls.py:691-693 comments
+
+Historical excerpt (not a current procedure):
+
+````text
+Subjects the EXCLUSIONS table names (issue #1268, ruling R1). A registered
+gate here is EXCLUDED_CONTROLLED - a real, legitimate state - not "outside
+the census". None when the exclusions could not be read.
+````
+
+<a id="prose-1999-017"></a>
+
+### scripts/check-negative-controls.py:696-699 comments
+
+Historical excerpt (not a current procedure):
+
+````text
+Set when the two readers of this one table disagree about how many rows
+it has. Membership is then reported `unknown` rather than computed from a
+subject set that is provably not the row set - the drift #1060 warned of,
+arriving as a wrong answer instead of a missing one.
+````
+
+<a id="prose-1999-018"></a>
+
+### scripts/check-negative-controls.py:725-727 comments
+
+Historical excerpt (not a current procedure):
+
+````text
+THE CENSUS TABLE'S rows, through the shared rule (issue #1268): counting
+every numbered row in the document let any other numbered table join the
+denominator. The local pattern is only the fallback when the rule is gone.
+````
+
+<a id="prose-1999-019"></a>
+
+### scripts/check-negative-controls.py:744-747 comments
+
+Historical excerpt (not a current procedure):
+
+````text
+A row this file counts but the sibling extracts no subject from (no
+backticked token in column 2) means the two readers are looking at
+different documents. Reporting membership against the smaller set would
+name real rows as non-members, so the honest answer is `unknown`.
+````
+
+<a id="prose-1999-020"></a>
+
+### scripts/check-negative-controls.py:783-809 comments
+
+Historical excerpt (not a current procedure):
+
+````text
+WHERE A MARKER CAN BE SEEN AT ALL, stated because "no control found" and "I
+did not look there" are otherwise the same silence (issue #1036).
+
+ORIGINALLY `iterdir()`, not `rglob()`: a registration was invisible in
+`controls/`, in `lib/`, in a config file such as `.gitleaks.toml`, and in any
+`scripts/` SUBDIRECTORY - and that was a deliberate scope limit, held by a
+committed claim test, not an oversight: widening ONE reader without the
+other (`instrument-census-check.py`'s population rule) would split the
+numerator's population from the denominator's, the defect this whole line
+of work is about.
+
+#1276 made that call for ONE new kind, and for BOTH readers at once: a
+marker directly above a Makefile rule, with a typed
+`{kind: make-target, file, target}` gate, resolved to the census subject
+`make:<target>`. #1394 makes it for scripts/ subdirectories AND for `lib/`
+modules, the same way - `discover` below now reads `scripts/` recursively
+and `lib/**/*.py` for the marker, and `lib_module_subject` in the shared
+census rule module is what makes a `lib.<pkg>` subject resolvable. The list
+of kinds lives in that module (`DISCOVERY_SOURCES`) and `discovery_scope()`
+prints it, so this file cannot claim a scope the census does not count.
+
+`tests/test_negative_controls.py` holds the committed claim for each
+widening as it lands: `test_a_marker_in_a_scripts_subdirectory_IS_discovered`
+(the #1394 scripts/ half; it used to be named `..._is_not_discovered`, and
+its own history is the reason to read before renaming a pinned test rather
+than assuming a red means a regression) and the `lib-module` discovery
+tests alongside it.
+````
+
+<a id="prose-1999-021"></a>
+
+### scripts/check-negative-controls.py:832-832 comments
+
+Historical excerpt (not a current procedure):
+
+````text
+Kept as a name for readers of this module; the live value is `discovery_scope()`.
+````
+
+<a id="prose-1999-022"></a>
+
+### scripts/check-negative-controls.py:836-838 comments
+
+Historical excerpt (not a current procedure):
+
+````text
+GNU make options, as make's own getopt reads them (#1276). Short options
+taking a REQUIRED argument (attached or the next token), short options taking
+an OPTIONAL attached argument, and short options taking none.
+````
+
+<a id="prose-1999-023"></a>
+
+### scripts/check-negative-controls.py:853-855 comments
+
+Historical excerpt (not a current procedure):
+
+````text
+Options a make-target control may not use at all: each changes WHICH makefile
+is read (`-C`) or adds rules to it (`--eval`), so the declared target could
+mean something other than the rule the marker sits above.
+````
+
+<a id="prose-1999-024"></a>
+
+### scripts/check-negative-controls.py:1090-1099 comments
+
+Historical excerpt (not a current procedure):
+
+````text
+No early return: a tree with a Makefile and no scripts/ still has a source
+to read (counter-model review, #1276).
+
+RECURSIVE SINCE #1394: `rglob`, not `iterdir`. Widened together with the
+census population rule's own `lib-module` kind below, for the reason
+#1276 gave for Makefile targets - a kind this file can see and the census
+cannot account for splits the numerator's population from the
+denominator's. `test_a_marker_in_a_scripts_subdirectory_is_not_discovered`
+held the OLD behaviour; it is now
+`test_a_marker_in_a_scripts_subdirectory_IS_discovered`.
+````
+
+<a id="prose-1999-025"></a>
+
+### scripts/check-negative-controls.py:1109-1112 comments
+
+Historical excerpt (not a current procedure):
+
+````text
+THE SECOND KIND (#1276): registrations beside Makefile targets. Read only
+when the shared rule module loads, because that module is what makes a
+`make:` subject countable - discovering a kind the census cannot resolve
+would put it in the numerator with no denominator to belong to.
+````
+
+<a id="prose-1999-026"></a>
+
+### scripts/check-negative-controls.py:1119-1122 comments
+
+Historical excerpt (not a current procedure):
+
+````text
+UNREAD, NOT EMPTY (counter-model review): an unreadable Makefile
+would otherwise drop every make-target registration while the
+scope line still claimed Makefile targets were searched. `main`
+reports it and fails a --strict run.
+````
+
+<a id="prose-1999-027"></a>
+
+### scripts/check-negative-controls.py:1127-1133 comments
+
+Historical excerpt (not a current procedure):
+
+````text
+THE THIRD KIND (#1394): registrations inside `lib/` module files - the
+population gap cpp-w2's comment on #1394 named concretely (row 61,
+`lib.security gate`, implemented entirely under `lib/security/`, with
+no `scripts/` entry point of its own). Same rule-gated discipline as the
+Makefile kind above, and the same reason: `lib_module_subject` is what
+makes a `lib.<pkg>` subject resolvable, so this file cannot discover one
+the census-side rule cannot also resolve.
+````
+
+<a id="prose-1999-028"></a>
+
+### scripts/check-negative-controls.py:1147-1147 comments
+
+Historical excerpt (not a current procedure):
+
+````text
+Sources `discover` could not read on its last run (#1276). Reset by it.
+````
+
+<a id="prose-1999-029"></a>
+
+### scripts/check-negative-controls.py:1151-1157 comments
+
+Historical excerpt (not a current procedure):
+
+````text
+Stands in for an exit code when the invocation could not be executed AT ALL -
+a missing interpreter, a permissions error, a timeout. It is not a verdict.
+Collapsing it into an exit code (it was -1, and every code but `good_exit`
+means BAD) made an unrunnable control score as DETECTION on the known-bad case
+and raise a GATE ALARM on the known-good one - an environment failure reported
+as "the gate stopped discriminating", which is exactly the UNRESOLVED-versus-
+BLIND collapse this file's verdict vocabulary exists to prevent.
+````
+
+<a id="prose-1999-030"></a>
+
+### scripts/check-negative-controls.py:1309-1316 comments
+
+Historical excerpt (not a current procedure):
+
+````text
+What a discrimination failure ACTUALLY WAS, keyed by (expected, observed).
+A BLIND verdict sends someone into a gate's source, and the sentence is what
+decides WHERE they look, so the six directions are spelled out rather than
+collapsed into "missed a known-bad input" / "flagged a known-good input"
+(issue #1129). Those two were exhaustive when GOOD and BAD were the only
+registrable expectations; with a third they would attribute a refusal to
+whichever of the two it was not, which is a confident sentence about the
+wrong branch.
+````
+
+<a id="prose-1999-031"></a>
+
+### scripts/check-negative-controls.py:1322-1323 comments
+
+Historical excerpt (not a current procedure):
+
+````text
+The false-clean the refusal branch exists to prevent, and the reason
+#1129 called this half the one most worth controlling.
+````
+
+<a id="prose-1999-032"></a>
+
+### scripts/check-negative-controls.py:1380-1381 comments
+
+Historical excerpt (not a current procedure):
+
+````text
+Not a verdict at all: it cannot have examined the input and also have been
+unable to look at it. Reading it as agreement certifies incoherent evidence.
+````
+
+<a id="prose-1999-033"></a>
+
+### scripts/check-negative-controls.py:1401-1406 comments
+
+Historical excerpt (not a current procedure):
+
+````text
+EVERY top-level key a control.json may carry (issue #1268, ruling R4). Taken
+from a scan of all 61 controls at 5fd91de, so enabling the refusal reddened
+none: `limits` is the canonical prose key and `_comment` an accepted alias;
+`mutations`, `battery` and `battery_cwd` are read by mutation-probe.py and
+`subject_kind` by the reporter path. Adding a key here is a decision about
+what a control can say.
+````
+
+<a id="prose-1999-034"></a>
+
+### scripts/check-negative-controls.py:1412-1416 comments
+
+Historical excerpt (not a current procedure):
+
+````text
+`check-control-ci-deps.py` only (issue #1407 fallout, orchestrator
+ruling): binaries this control's OWN wrapper demonstrably stages on PATH
+itself, so the battery's CI step need not stage them too. Verified
+against the wrapper's own text - see `_verify_provided` there - never
+taken as free text.
+````
+
+<a id="prose-1999-035"></a>
+
+### scripts/check-negative-controls.py:1420-1421 comments
+
+Historical excerpt (not a current procedure):
+
+````text
+The anchor kinds a control may declare (issue #1268). `vendored` is real
+pre-fix code carried under a label rather than a sha (controls/cpp-host-write).
+````
+
+<a id="prose-1999-036"></a>
+
+### scripts/check-negative-controls.py:1460-1460 comments
+
+Historical excerpt (not a current procedure):
+
+````text
+Written by the interpreter, never authored - see `_tracking()` (issue #1239).
+````
+
+<a id="prose-1999-037"></a>
+
+### scripts/check-negative-controls.py:1502-1507 comments
+
+Historical excerpt (not a current procedure):
+
+````text
+DERIVED BYTECODE IS NOT A CONTROL FILE (issue #1239). A case that runs
+Python writes `__pycache__/*.pyc` beside itself, so every run after the
+first in a checkout reported UNTRACKED on files no clean clone needs. The
+exclusion is by NAME and exactly this wide: excluding every IGNORED path
+instead would blind this check to the #964/#953 shape it exists for - a
+load-bearing `case.json` swallowed by the blanket `*.json`.
+````
+
+<a id="prose-1999-038"></a>
+
+### scripts/check-negative-controls.py:1581-1582 comments
+
+Historical excerpt (not a current procedure):
+
+````text
+No readable manifest: scoring has already refused this control
+(UNRESOLVED, which nothing excuses), and there is no population to read.
+````
+
+<a id="prose-1999-039"></a>
+
+### scripts/check-negative-controls.py:1595-1599 comments
+
+Historical excerpt (not a current procedure):
+
+````text
+Skipping an entry is itself a judgement, so only a DECLARED other kind
+is skipped. An entry that is not an object, or whose kind is none of
+the known ones ("Historical", a typo, no kind at all), may be a
+historical anchor nobody can recognise: scoring refuses it, but
+scoring returns early for a control excused as unavailable.
+````
+
+<a id="prose-1999-040"></a>
+
+### scripts/check-negative-controls.py:1618-1619 comments
+
+Historical excerpt (not a current procedure):
+
+````text
+Scoring also refuses a missing anchor, but scoring may never reach
+it (a control whose tool is absent returns first and is excused).
+````
+
+<a id="prose-1999-041"></a>
+
+### scripts/check-negative-controls.py:1643-1644 comments
+
+Historical excerpt (not a current procedure):
+
+````text
+Anything else from a well-formed historical anchor is could-not-look,
+whatever word came back: it was asked to be compared and was not.
+````
+
+<a id="prose-1999-042"></a>
+
+### scripts/check-negative-controls.py:1664-1667 comments
+
+Historical excerpt (not a current procedure):
+
+````text
+Computed FIRST so it survives every early return below. evaluate() exits at
+~20 points, and a tracking axis recorded late would be absent from exactly
+the results that failed for another reason - which are the ones most likely
+to be under-built.
+````
+
+<a id="prose-1999-043"></a>
+
+### scripts/check-negative-controls.py:1681-1683 comments
+
+Historical excerpt (not a current procedure):
+
+````text
+A CLOSED SCHEMA (issue #1268, ruling R4). A key this harness does not read
+is a claim nothing checks - a misspelt `detect_signl` silently leaves the
+control scoring on exit code alone - so it is refused, not ignored.
+````
+
+<a id="prose-1999-044"></a>
+
+### scripts/check-negative-controls.py:1697-1702 comments
+
+Historical excerpt (not a current procedure):
+
+````text
+ABSENT IS NOT EMPTY. `spec.get("cases", [])` turned a manifest that
+declares no `cases` key at all into one declaring an empty list, and the
+requirement checks below then reported it as "registers no BAD case" -
+a sentence about cases, for a file that has none. Both refuse, so this
+was never a false clean, but it named the wrong defect and sent a reader
+looking for a case list that does not exist.
+````
+
+<a id="prose-1999-045"></a>
+
+### scripts/check-negative-controls.py:1707-1717 comments
+
+Historical excerpt (not a current procedure):
+
+````text
+The manifest's `gate` is authoritative for WHAT IS INVOKED; the directive's
+location is only how the control was DISCOVERED. Reading the discovered file
+instead was a real defect in the first cut of this script, and this file's
+own negative control is what caught it: with the declared gate absent, the
+harness ran the file carrying the directive, which exited 0, and reported
+BLIND. That is the exact collapse this verdict vocabulary exists to prevent -
+"the control points at code that is not here" reported as "the gate stopped
+discriminating". They present identically and need opposite responses.
+ONE PARSER FOR `gate` (#1276): a string is a file; an object is a typed
+gate with a CLOSED schema. The shared census rule module owns it so every
+reader of control.json agrees on what a manifest's gate is.
+````
+
+<a id="prose-1999-046"></a>
+
+### scripts/check-negative-controls.py:1732-1734 comments
+
+Historical excerpt (not a current procedure):
+
+````text
+A registration must live NEXT TO the gate it covers. A directive in one file
+declaring a control for another is the separate-document rot this design is
+meant to avoid, so it is refused rather than followed.
+````
+
+<a id="prose-1999-047"></a>
+
+### scripts/check-negative-controls.py:1741-1743 comments
+
+Historical excerpt (not a current procedure):
+
+````text
+The file itself is not the gate when it is the Makefile: its RULES are.
+A string gate here would score whichever target the invocation names,
+with nothing tying it to the rule the marker sits above.
+````
+
+<a id="prose-1999-048"></a>
+
+### scripts/check-negative-controls.py:1760-1767 comments
+
+Historical excerpt (not a current procedure):
+
+````text
+THE INVOCATION MUST RUN THE DECLARED TARGET, STRUCTURALLY (counter-model
+review, #1276; orchestrator review of #1334). Adjacency binds the MARKER
+to the rule; this binds the COMMAND. A substring-and-whole-token test
+was not enough: `sh -c "make -f {gate} {target} seer"` hid a
+discriminating neighbour inside one token and was credited to the
+declared target. So the invocation must be a plain `make` argv, parsed
+as make parses it, whose goals are exactly `{target}` and whose
+makefile is `{gate}` or the default.
+````
+
+<a id="prose-1999-049"></a>
+
+### scripts/check-negative-controls.py:1773-1779 comments
+
+Historical excerpt (not a current procedure):
+
+````text
+THREE STATES, THREE SENTENCES (issue #1085). This was one message for
+"no invocation", "no `cases` key at all" and "an empty `cases` list",
+which are three different repairs. ABSENT is not EMPTY: `spec.get("cases",
+[])` renders a manifest that never declares the key as one declaring an
+empty list, and the reader is then sent looking for a case list that does
+not exist. Neither was ever a false clean - all three refuse - but a
+refusal that names the wrong defect costs the same time as no refusal.
+````
+
+<a id="prose-1999-050"></a>
+
+### scripts/check-negative-controls.py:1798-1808 comments
+
+Historical excerpt (not a current procedure):
+
+````text
+A REQUIRED field, refused on absence rather than defaulted (issue #946).
+Defaulting it - to a pattern that matches everything, or to "no signal
+declared means score on the exit code" - would leave every control that
+omits it exactly as blind to a crashing gate as before the fix, and the
+omission would be invisible. An UNUSABLE pattern is refused for the
+mirror-image reason: an uncompilable regex silently treated as "never
+matches" turns every genuine detection into an UNSIGNALLED red with an
+unrelated diagnosis, and an EMPTY pattern matches every output, which
+restores exit-code-only scoring while looking like a fix.
+PARSED BEFORE THE SIGNAL REQUIREMENTS, because WHICH marker is required
+depends on what kind of instrument this is (issue #1085 follow-up).
+````
+
+<a id="prose-1999-051"></a>
+
+### scripts/check-negative-controls.py:1820-1832 comments
+
+Historical excerpt (not a current procedure):
+
+````text
+OMITTED IS NOT INVALID (counter-model finding, 2026-09-22). The first cut
+keyed the exemption on `has_signal` - "is there a usable pattern" - which
+is true of an ABSENT field and equally true of `"detect_signal": ""`,
+`null`, `0` or `[]`. A control that DECLARED a broken signal therefore
+took the reporter branch, had the sentinel substituted, and passed with
+its validations disabled: the author said something and the harness
+silently heard nothing.
+
+The exemption is for a control that makes NO detection claim. Making a
+bad one is a different act and keeps the old answer, so an explicit value
+of any shape falls through to the usable-pattern check below and is
+refused there. This is the absent-versus-empty distinction that this very
+change's rationale is built on, written into the change itself.
+````
+
+<a id="prose-1999-052"></a>
+
+### scripts/check-negative-controls.py:1837-1859 comments
+
+Historical excerpt (not a current procedure):
+
+````text
+THE MARKER REQUIREMENT RELOCATES FOR A REPORTER, IT IS NOT REMOVED.
+
+`detect_signal` is required because a non-zero exit must be tellable from
+a CRASH (#946). For a GATE that is the detection marker, because a gate's
+non-zero exit IS its finding. A REPORTER has no finding: its only non-zero
+exit is a refusal, and `unknown_signal` is what separates that from a
+crash. So a reporter may omit `detect_signal` and must then declare
+`unknown_signal` - the same guarantee, carried by the marker that can
+actually carry it.
+
+THE TEST FOR WHETHER A FIELD MAY BE OPTIONAL IS ALREADY IN THIS FILE, at
+the `unavailable_signal` asymmetry: "`detect_signal` had to be required
+because defaulting it left every control exactly as blind as before the
+fix. Omitting `unavailable_signal` has the opposite effect ... Absence
+fails CLOSED here, so it costs nothing to allow." This meets that test -
+absence of `detect_signal` on a reporter fails closed, because the
+requirement moves rather than lapsing, and nothing is left unmarked.
+
+AND THE GUARDS MOVE WITH IT. `unknown_signal` carries the same two
+protections `detect_signal` has: it may not match EMPTY output, and it
+may not match the gate's CLEAN output. Relocating a requirement without
+its guards would be the same defect one boundary further out; these were
+checked rather than assumed.
+````
+
+<a id="prose-1999-053"></a>
+
+### scripts/check-negative-controls.py:1870-1874 comments
+
+Historical excerpt (not a current procedure):
+
+````text
+A pattern that cannot match anything, standing in for "this subject
+makes no detection claim". Downstream, `_observe` then returns
+UNSIGNALLED for any non-zero exit that carries no refusal marker -
+which is the correct verdict for a reporter that exited oddly, and
+is why omitting the field does not open a hole.
+````
+
+<a id="prose-1999-054"></a>
+
+### scripts/check-negative-controls.py:1891-1897 comments
+
+Historical excerpt (not a current procedure):
+
+````text
+Refusing the empty STRING is not enough: `.*`, a trailing `|`, `(?:)` and
+`^` all compile fine and match ANY output, silence included. A signal that
+matches nothing-at-all cannot separate a finding from a crash by
+construction, so every non-zero exit becomes BAD again - the pre-#946
+scoring restored wholesale, wearing this field's own name. Measured: `.*`
+and `toy-gate: [0-9]+ finding|` each produced PASS for a gate that crashed
+on the known-bad input (found by the Codex review of this change).
+````
+
+<a id="prose-1999-055"></a>
+
+### scripts/check-negative-controls.py:1905-1914 comments
+
+Historical excerpt (not a current procedure):
+
+````text
+OPTIONAL, unlike detect_signal, and the asymmetry is argued in the
+docstring: omitting this excuses nothing, so absence fails CLOSED. What is
+NOT optional is usability once declared. An uncompilable pattern would
+silently never match and leave the conflation in place under a field that
+claims to have fixed it; a pattern matching EMPTY output would excuse every
+silent non-zero exit, which is the pre-#946 fail-open restored by a new
+route. Both are refused here, structurally, before any case runs. The two
+refusals that need real output - a pattern matching a clean run, and one
+surviving a run that proves the tool was there - are enforced below, where
+that output exists.
+````
+
+<a id="prose-1999-056"></a>
+
+### scripts/check-negative-controls.py:1933-1940 comments
+
+Historical excerpt (not a current procedure):
+
+````text
+THE GATE'S REFUSAL MARKER (issue #1129). Optional like `unavailable_signal`
+and for the same reason: omitting it excuses nothing, so absence fails
+CLOSED - a manifest that declares no refusal marker cannot register an
+UNKNOWN case, and every control that has one today scores exactly as it
+does now. The two refusals that need REAL OUTPUT - a pattern matching a
+clean run, and one matching output `detect_signal` also matches - are
+enforced below, where that output exists. These two are structural and are
+checked before any case runs.
+````
+
+<a id="prose-1999-057"></a>
+
+### scripts/check-negative-controls.py:1959-1965 comments
+
+Historical excerpt (not a current procedure):
+
+````text
+WHAT A KNOWN-GOOD RUN MUST SAY (issue #1350). Optional, and absence changes
+nothing: GOOD stays `exit == good_exit`. Keyed on PRESENCE rather than
+truthiness, unlike the two above, because the failure it prevents is a
+declared-but-empty pattern: `""` would read as "no signal" and restore the
+exit-only scoring under a field claiming to have removed it. For the same
+reason a pattern matching EMPTY output is refused - it is satisfied by
+silence, so it would accept any warn.
+````
+
+<a id="prose-1999-058"></a>
+
+### scripts/check-negative-controls.py:1984-2001 comments
+
+Historical excerpt (not a current procedure):
+
+````text
+PER-CASE expected_exit (issue #1395). `detect_signal`/`good_signal` are
+REGEXES, and a gate with more than two real verdicts (several have had
+exactly that shape since #1027 gave each its own exit code) can legitimately
+match more than one of them with ONE pattern - `^ATTRIBUTION-(FINDING|
+UNKNOWN):` matches both. So a case can drift from one specific verdict to
+a DIFFERENT one that shares the same BAD bucket, and the harness-wide
+`expect: BAD` comparison alone cannot see it: `observed == expected` stays
+true on both sides of the drift. `expected_exit` was already a convention
+several controls recorded for their OWN bespoke pytest to check
+(counter-model-reviewer-attribution among them) - the harness itself never
+read it. This makes it load-bearing here too. Optional, and absence changes
+nothing - every control that never declared it scores exactly as before.
+
+SCOPE: this checks the GATE's own exit code only (the main loop below). It
+does not extend to the anchor-vs-gate agreement loops further down, which
+ask a different question (does the anchor AGREE with the gate's reading) -
+not extended here; that is a separate property from the two defects this
+issue closes, both of which are in how the gate's OWN output is scored.
+````
+
+<a id="prose-1999-059"></a>
+
+### scripts/check-negative-controls.py:2029-2037 comments
+
+Historical excerpt (not a current procedure):
+
+````text
+PER-CASE good_signal (issue #1395), overriding the control-level good_signal
+above for THIS case only. #1350's good_signal is ONE pattern for every GOOD
+case in a control; a control whose good cases each answer a genuinely
+DIFFERENT clean line (one case "accepted", another "not-enrolled", another
+"undecidable" - controls/counter-model-enrolment's actual shape) cannot be
+given a single pattern narrow enough to tell them apart without the pattern
+also rejecting some of its own real good cases. Only meaningful on a GOOD
+case: `_observe` reads `good_signal` only at `exit_code == good_exit`, which
+a non-GOOD case never reaches by definition.
+````
+
+<a id="prose-1999-060"></a>
+
+### scripts/check-negative-controls.py:2075-2079 comments
+
+Historical excerpt (not a current procedure):
+
+````text
+A one-sided control tests nothing, so it may not reach PASS. This was only
+DOCUMENTED before, and the code required a non-empty list: a GOOD-only
+control passed against a gate that was genuinely blind, and a BAD-only one
+passed against a gate wedged at "fail". Both printed the summary line "N
+control(s) discriminate", which is a claim neither population supported.
+````
+
+<a id="prose-1999-061"></a>
+
+### scripts/check-negative-controls.py:2087-2091 comments
+
+Historical excerpt (not a current procedure):
+
+````text
+An UNKNOWN case with no marker to recognise a refusal by can NEVER observe
+UNKNOWN: it would fall through to UNSIGNALLED or BAD and be reported as a
+gate alarm, sending a reader into the gate's detection logic for what is a
+missing line in this manifest. Refused here, with the sentence that names
+the actual defect (issue #1129).
+````
+
+<a id="prose-1999-062"></a>
+
+### scripts/check-negative-controls.py:2098-2109 comments
+
+Historical excerpt (not a current procedure):
+
+````text
+A CASE MUST LIVE UNDER ITS OWN CONTROL (issue #1157). What makes a control
+a readable unit is that everything it needs is beneath it: the register can
+be understood one directory at a time, and moving a control moves its
+cases with it. One `input` reaching out with `../../` ends that - the
+registration still looks valid after a directory move that silently broke
+it, and a reader can no longer tell what a control covers by looking at it.
+
+REFUSED RATHER THAN DISCOURAGED. It was raised as a way to register #1146's
+two trees without relocating them, rejected on the property above, and a
+schema that permits a path it never intends to see is a schema that will
+eventually see it. `resolve()` is deliberate: a case that reaches outside
+THROUGH A SYMLINK is the same escape wearing a different spelling.
+````
+
+<a id="prose-1999-063"></a>
+
+### scripts/check-negative-controls.py:2116-2121 comments
+
+Historical excerpt (not a current procedure):
+
+````text
+RuntimeError, not just OSError (#1157 counter-model review, LOW).
+`Path.resolve()` raises RuntimeError on a symlink LOOP under the
+supported 3.11/3.12, and an uncaught one here would abort the
+whole harness with a traceback - so ONE malformed control would
+stop every other control being reported at all. A control that
+cannot be resolved is UNRESOLVED, which is what it means.
+````
+
+<a id="prose-1999-064"></a>
+
+### scripts/check-negative-controls.py:2131-2147 comments
+
+Historical excerpt (not a current procedure):
+
+````text
+`anchor_expect` DECLARES WHAT THE ANCHOR MUST DO ON THIS CASE (issue
+#1157), and it is FAIL-CLOSED: absent means "must agree with the current
+gate", which is what every case meant before this field existed, so no
+existing registration changes meaning.
+
+THREE REFUSALS, and the third is the one that would otherwise rot quietly:
+  - an unknown value is a typo that would silently read as "must agree";
+  - `clean` without a recorded REASON is the escape hatch this field would
+    become if the cost were optional - a bypass wearing a schema field;
+  - `anchor_expect` on ANYTHING THAT IS NOT AN UNKNOWN CASE. Two separate
+    reasons, and the block below states the second where it is enforced:
+    on a BAD case the declaration is never read at all, because only GOOD
+    and UNKNOWN cases reach the anchor-sanity loop - a declaration nobody
+    reads is the defect this file exists to catch, one level in, sitting
+    in the manifest looking load-bearing and governing nothing. On a GOOD
+    case it IS read, and that is worse: the diagnosis it triggers blames
+    the manifest for what is an anchor's own false positive.
+````
+
+<a id="prose-1999-065"></a>
+
+### scripts/check-negative-controls.py:2159-2173 comments
+
+Historical excerpt (not a current procedure):
+
+````text
+UNKNOWN ONLY, and the narrowing is a CORRECTNESS fix rather than
+caution (#1157 counter-model review, MEDIUM). The first cut allowed
+it on GOOD cases too, on the reasoning that both kinds reach the
+sanity loop. They do - but the DIAGNOSIS below does not fit a GOOD
+case: an anchor that misses the known-bad input and reports a finding
+on the known-GOOD one is producing a FALSE POSITIVE, which is an
+anchor defect that INERT names correctly and that removing a
+declaration cannot repair. Sending that reader to "correct the
+registration" would attribute an anchor's defect to the manifest -
+the ownership question, failed by the check written to ask it.
+
+The structural impossibility this field exists for is specific to a
+refusal: only there can agreement be unobtainable BY CONSTRUCTION,
+because an anchor able to refuse an empty population must derive it
+and would then stop being blind. A GOOD case has no such bind.
+````
+
+<a id="prose-1999-066"></a>
+
+### scripts/check-negative-controls.py:2182-2187 comments
+
+Historical excerpt (not a current procedure):
+
+````text
+A STRING WITH TEXT IN IT, not merely something that survives str()
+(#1157 counter-model review, MEDIUM). `str(x or "")` accepted `true`,
+`1`, `[""]` and `{"": ""}` - each renders non-empty and each records
+no reason whatever, so the cost the field charges could be paid in
+counterfeit. The point of the reason is that a human wrote down why;
+a type that cannot carry that is refused rather than coerced.
+````
+
+<a id="prose-1999-067"></a>
+
+### scripts/check-negative-controls.py:2197-2202 comments
+
+Historical excerpt (not a current procedure):
+
+````text
+WHICH BLINDNESS REQUIREMENT APPLIES DEPENDS ON THE SUBJECT (issue #1085).
+Absent means `gate`, which is what every control meant before this field
+existed, so all of them take the unchanged branch. An UNRECOGNISED value
+is REFUSED rather than defaulted: defaulting on a typo is how a narrow
+exception becomes a wide one, and `"Reporter"` must not silently buy the
+relaxation that `"reporter"` buys.
+````
+
+<a id="prose-1999-068"></a>
+
+### scripts/check-negative-controls.py:2214-2224 comments
+
+Historical excerpt (not a current procedure):
+
+````text
+A REPORTER PAYS DIFFERENTLY, IT DOES NOT PAY LESS. It must still put
+up a case where the anchor and the fixed instrument DISAGREE - an
+UNKNOWN case carrying `anchor_expect: clean`, meaning the anchor
+answers confidently where this instrument refuses.
+
+The manifest check is only half of it, and deliberately so: the other
+half is DEMONSTRATED, not declared. #1196 already runs the anchor on
+every UNKNOWN case and reds as UNRESOLVED when a declaration stops
+being true, so a reporter whose anchor quietly learns to refuse loses
+its qualification automatically. Nothing new watches it, because
+something already does.
+````
+
+<a id="prose-1999-069"></a>
+
+### scripts/check-negative-controls.py:2239-2239 comments
+
+Historical excerpt (not a current procedure):
+
+````text
+-- DISCRIMINATION ---------------------------------------------------- #
+````
+
+<a id="prose-1999-070"></a>
+
+### scripts/check-negative-controls.py:2241-2254 comments
+
+Historical excerpt (not a current procedure):
+
+````text
+Names of the cases whose gate reported its own tool absent, and of the
+cases where the gate DEMONSTRABLY RAN. Collected across the whole loop
+rather than acted on in it, because the contradiction that catches a loose
+`unavailable_signal` is a relationship BETWEEN cases and cannot be seen
+from inside one (issue #1117).
+
+"RAN" IS BOTH VERDICTS, NOT JUST THE CLEAN ONE (counter-model review,
+MEDIUM). The first cut recorded only `observed == GOOD`, so a gate that
+genuinely DETECTED its known-bad input and then reported its tool absent
+on the known-good one produced no contradiction at all and was excused as
+UNAVAILABLE - exit 0 under the local posture. A successful detection is
+proof the tool was there every bit as much as a clean run is; excluding it
+made the guard blind to the half where the gate had already shown it could
+work.
+````
+
+<a id="prose-1999-071"></a>
+
+### scripts/check-negative-controls.py:2268-2269 comments
+
+Historical excerpt (not a current procedure):
+
+````text
+A case's OWN good_signal (issue #1395), when it declared one, takes
+precedence over the control-level pattern above for this case only.
+````
+
+<a id="prose-1999-072"></a>
+
+### scripts/check-negative-controls.py:2277-2295 comments
+
+Historical excerpt (not a current procedure):
+
+````text
+A REFUSAL AND A FINDING MAY NOT BE THE SAME EVIDENCE (issue #1129).
+Checked on EVERY case's real output and BEFORE anything is scored,
+because the failure is in the MANIFEST and every downstream verdict
+built on these two patterns would otherwise blame the gate.
+
+EXCEPT ON A RUN ALREADY IDENTIFIED AS UNAVAILABLE, which the
+counter-model review of this change caught (codex/gpt-6-astra,
+MEDIUM). This check asks "can a refusal be told from a finding"; on a
+run where the most specific declared pattern already said "my tool is
+absent", that question is moot - the case is skipped and never scored
+against an expectation - so firing here turns an ENVIRONMENT FACT into
+an accusation about the manifest. The shape that exposed it is not
+contrived: a detection pattern and a refusal pattern may each
+legitimately carry the tool-absent message as one alternative, which
+is the relationship `flow-driver-retirement-check.sh` already has
+between its unavailability line and its own detection pattern. Nothing
+is certified by the exemption: a control whose cases all report
+UNAVAILABLE lands UNAVAILABLE, which already says nothing about the
+gate, and a real overlap still fires on any case that actually ran.
+````
+
+<a id="prose-1999-073"></a>
+
+### scripts/check-negative-controls.py:2304-2314 comments
+
+Historical excerpt (not a current procedure):
+
+````text
+Checked BEFORE the expected/observed comparison, on EVERY case rather
+than only the known-bad one. A gate that falls over on the known-GOOD
+input would otherwise be reported as having "flagged a known-good
+input" - a false-alarm diagnosis that sends a reader into detection
+logic for a gate that is simply throwing.
+BEFORE the UNSIGNALLED check below, because a clean run that also
+matches the unavailability pattern is a defect in the PATTERN and must
+not be reported as anything about the gate. Mirror of the
+detect_signal refusal further down, and it fires on every case rather
+than only the known-good one: a gate wedged clean would otherwise hide
+it on the known-bad side.
+````
+
+<a id="prose-1999-074"></a>
+
+### scripts/check-negative-controls.py:2323-2326 comments
+
+Historical excerpt (not a current procedure):
+
+````text
+The same refusal, one field along (issue #1129). A refusal marker
+anchored on the gate's ok line would report a gate that examined
+everything and found nothing as a gate that could not look - and it
+would do so on the very cases that prove the gate works.
+````
+
+<a id="prose-1999-075"></a>
+
+### scripts/check-negative-controls.py:2334-2336 comments
+
+Historical excerpt (not a current procedure):
+
+````text
+Recorded and skipped, NOT compared against `expect`. A missing tool
+makes the gate say nothing about this input, so scoring it against an
+expectation is how "your machine lacks gitleaks" became BLIND.
+````
+
+<a id="prose-1999-076"></a>
+
+### scripts/check-negative-controls.py:2340-2345 comments
+
+Historical excerpt (not a current procedure):
+
+````text
+THE LINE THAT MATCHED, not the last line of stderr. `_run`
+hands back the trailing stderr line, which for these gates is
+the reassurance ("this is not a pass.") rather than the fact
+("shellcheck is not installed"). The matching line is the one
+that identified the unavailability, so it is the one a reader
+needs; falling back to `diag` keeps a reason present either way.
+````
+
+<a id="prose-1999-077"></a>
+
+### scripts/check-negative-controls.py:2353-2373 comments
+
+Historical excerpt (not a current procedure):
+
+````text
+A REFUSAL IS **NOT** PROOF THE GATE'S TOOL WAS PRESENT, and the first
+cut of #1129 had this wrong. It admitted UNKNOWN here, reasoning that
+precedence puts `unavailable_signal` first, so a refusal must mean the
+gate got PAST its own availability check.
+
+That reasoning assumes every gate checks its tool before it validates
+its input, and the counter-model review of this change disproved it
+(codex/gpt-6-astra, MEDIUM) against the very gate #1129 registers:
+`scripts/shellcheck-gate.sh` refuses a non-directory `--root` on line
+52 and only reaches `command -v shellcheck` on line 53. So on a host
+WITHOUT the tool, such a case refuses for an input reason while every
+other case reports the tool absent - and counting the refusal as
+"it ran" produced the #1117 contradiction verdict, whose sentence
+asserts "the tool was present". That is a confident false statement
+about the machine, made by the file whose entire subject is verdicts
+nothing entitles you to, and it would defeat `--allow-unavailable` for
+a plain environment failure.
+
+Only a CLEAN RUN or a GENUINE DETECTION proves the gate ran: each
+requires the gate to have reached the work. A refusal may come from
+anywhere, including before the tool was ever looked for.
+````
+
+<a id="prose-1999-078"></a>
+
+### scripts/check-negative-controls.py:2379-2382 comments
+
+Historical excerpt (not a current procedure):
+
+````text
+Reachable only through `good_signal` (issue #1350): a good exit
+is otherwise GOOD by construction. Shows the EFFECTIVE pattern
+(issue #1395) - this case's own good_signal when it declared
+one, never the control-level text for a case that overrode it.
+````
+
+<a id="prose-1999-079"></a>
+
+### scripts/check-negative-controls.py:2394-2407 comments
+
+Historical excerpt (not a current procedure):
+
+````text
+The structural check above is a floor, not the discriminator. A pattern
+can miss the empty string and still identify nothing - `^binary-guards`
+against a gate that prints `binary-guards: ok - ...` on a clean tree.
+The known-GOOD run is already executed here, so the signal is checked
+against REAL output rather than against the manifest author's
+intention. This is the same two-sided property the control's own test
+asserts for its regex, enforced for every control instead of one.
+`observed == GOOD` is load-bearing, not redundant: a gate WEDGED at
+"fail" prints its finding line on the known-good input too, so without
+it this refusal fires on a perfectly good regex and blames the manifest
+for a broken gate - a non-zero that cannot tell our thing from a
+neighbour's. The distinguishing condition is a CLEAN EXIT whose output
+still matches: the gate said "nothing here" and the pattern matched
+anyway. A wedged gate exits non-zero and stays BLIND, where it belongs.
+````
+
+<a id="prose-1999-080"></a>
+
+### scripts/check-negative-controls.py:2419-2427 comments
+
+Historical excerpt (not a current procedure):
+
+````text
+THE BUCKET MATCHING IS A FLOOR, NOT THE DISCRIMINATOR (issue #1395).
+`observed == expected` only says the two sides agree on GOOD/BAD/
+UNAVAILABLE/UNKNOWN; a case pinned to a SPECIFIC exit code can still
+drift to a different exit code inside that same bucket (a BAD case
+moving from exit 2 to exit 1, as #864 comment 5749164411 measured on
+controls/counter-model-reviewer-attribution), and nothing above this
+line would see it - the pattern match already passed. Only fires when
+the case actually declared expected_exit; a control that never did is
+scored exactly as before.
+````
+
+<a id="prose-1999-081"></a>
+
+### scripts/check-negative-controls.py:2440-2452 comments
+
+Historical excerpt (not a current procedure):
+
+````text
+-- UNAVAILABILITY, ADJUDICATED ACROSS THE CASES ---------------------- #
+THE CONTRADICTION THAT CATCHES A LOOSE PATTERN (issue #1117). A binary that
+is not installed is not installed for every case, so "unavailable here,
+clean there" is not something a missing tool produces - it is what a
+pattern loose enough to match a genuine finding produces on a host where
+the tool IS present, which is the fail-open this field could otherwise
+introduce. Refused as UNRESOLVED, naming both sides, rather than excused.
+
+This is the constraint that makes consulting `unavailable_signal` before
+`detect_signal` safe. Without it the ordering would be a silent precedence
+rule; with it, an author who writes a pattern broad enough to swallow
+detections gets a red on any machine that can actually run the gate - which
+is every CI run, where the tools are pinned into the image on purpose.
+````
+
+<a id="prose-1999-082"></a>
+
+### scripts/check-negative-controls.py:2473-2473 comments
+
+Historical excerpt (not a current procedure):
+
+````text
+-- ANCHOR + ANCHOR SANITY -------------------------------------------- #
+````
+
+<a id="prose-1999-083"></a>
+
+### scripts/check-negative-controls.py:2479-2528 comments
+
+Historical excerpt (not a current procedure):
+
+````text
+Cases the anchor must AGREE with the current gate on. GOOD cases carry
+the original anchor-sanity property: an anchor that disagrees there
+differs for reasons beyond the blindness under test, so the demonstration
+is not isolated.
+
+AN UNKNOWN CASE IS HELD TO THAT SAME STANDARD BY DEFAULT, not a new
+one (issue #1129). The anchor must refuse where the gate refuses. That is
+the conservative direction - it refuses MORE, never less - and the
+alternative was considered and rejected: accepting either agreement OR
+blindness would admit two outcomes, discriminate less, and invent a third
+anchor semantics for no gain.
+
+THAT REJECTION STILL STANDS AS WRITTEN, AND IT IS WHY `anchor_expect` IS
+A PER-CASE DECLARATION RATHER THAN A RELAXED RULE (issue #1157). Taking
+its three objections one at a time, because only one of them reaches the
+field below and it would be easy - and wrong - to claim none do:
+
+  "admit two outcomes"  does NOT reach it. A declared expectation admits
+      exactly ONE outcome per case and reds on anything else.
+  "discriminate less"   does NOT reach it; it follows from the first.
+  "invent a third anchor semantics"  DOES REACH IT. There were exactly
+      two - GOOD/UNKNOWN must AGREE, BAD must MISS - and `anchor_expect:
+      clean` is a third. The field does not avoid inventing one; it IS
+      the third semantics.
+
+What defeats the third objection is its own final clause - FOR NO GAIN -
+and the gain is measurable rather than argued. MEASURED on the register
+at e9a58b6: 45 controls, 190 cases, and UNKNOWN = 1. One refusal case in
+the whole register, because the rule below forbade the rest.
+
+THE COST IT WAS PAYING, which is a property of the PAIR rather than of
+either file: an anchor frozen from before a gate's refusal branch existed
+reports CLEAN where the gate refuses, lands INERT, and thereby forbade
+any UNKNOWN case on that control while it stood. Same shape as the
+`sh-extension` entry in controls/shellcheck-gate, and found the same way.
+MEASURED on controls/ci-coverage, which is why #1146 could not register
+the two trees it had already committed:
+
+    gate    exit 2  "UNKNOWN - derived 0 prerequisites ... the population
+                     is empty, so a clean verdict would rest on nothing"
+    anchor  exit 0  "ok - 2 declaration(s) found: 1 run in CI, 1 excluded"
+
+The anchor answers with a CONFIDENT COUNT over a population the gate
+refuses to judge. That is the blindness the case exists to demonstrate,
+so a case may now DECLARE it - and pay for the declaration with a
+recorded reason - instead of being refused registration for it.
+
+The default is unchanged and fail-closed: no `anchor_expect` means "must
+agree", and a declaration that stops being true reds as UNRESOLVED rather
+than decaying into silence.
+````
+
+<a id="prose-1999-084"></a>
+
+### scripts/check-negative-controls.py:2542-2547 comments
+
+Historical excerpt (not a current procedure):
+
+````text
+Record provenance BEFORE the behavioural checks below, and re-aggregate
+on every anchor. All of those checks can return early, and aggregating
+only on the success path discarded a MISMATCH already measured on an
+EARLIER anchor - printing the default `unverified` instead. Verdict and
+provenance are separate axes: a failing verdict must not quietly soften
+what provenance had already established.
+````
+
+<a id="prose-1999-085"></a>
+
+### scripts/check-negative-controls.py:2551-2556 comments
+
+Historical excerpt (not a current procedure):
+
+````text
+`anchors[].kind` IS READ, NOT DECORATION (issue #1268). Only `synthetic`
+was ever consulted, so "the real pre-fix code at a commit" versus
+"written to be blind" was a label nothing checked. An unknown kind is
+refused; a HISTORICAL anchor must carry a commit sha and an origin. It
+is checked AFTER provenance is recorded, for the reason given above: an
+early return must not discard a MISMATCH already measured.
+````
+
+<a id="prose-1999-086"></a>
+
+### scripts/check-negative-controls.py:2563-2569 comments
+
+Historical excerpt (not a current procedure):
+
+````text
+The SAME misscore lives on this side of the loop (issue #946). An
+anchor is required to MISS the known-bad input; one that CRASHES on it
+also exits non-zero, and was therefore reported as having CAUGHT it -
+INERT, which accuses a healthy anchor of not being blind and sends
+someone to replace a perfectly good artifact. It is UNRESOLVED
+instead: the required property could not be CONFIRMED, which is a
+narrower and honest claim.
+````
+
+<a id="prose-1999-087"></a>
+
+### scripts/check-negative-controls.py:2578-2580 comments
+
+Historical excerpt (not a current procedure):
+
+````text
+The anchor is a DIFFERENT PROGRAM, so the gate-side rules about the
+refusal marker say nothing about its output (issue #1129,
+counter-model review).
+````
+
+<a id="prose-1999-088"></a>
+
+### scripts/check-negative-controls.py:2589-2592 comments
+
+Historical excerpt (not a current procedure):
+
+````text
+Reached only when every CASE ran, so the tool was present a moment
+ago; an anchor reporting it absent is therefore about the anchor,
+not the environment. UNRESOLVED either way - the required property
+was not established - but the sentence a reader gets differs.
+````
+
+<a id="prose-1999-089"></a>
+
+### scripts/check-negative-controls.py:2600-2607 comments
+
+Historical excerpt (not a current procedure):
+
+````text
+REFUSING IS NOT CATCHING (issue #1129). Without this branch an
+anchor that declined to examine the known-bad input falls into the
+`observed != GOOD` arm below and is reported INERT - "it CAUGHT the
+known-bad input" - which accuses a perfectly blind artifact of
+being load-bearing and sends someone to replace it. The anchor did
+not catch anything; it said it could not look, and the required
+property is simply not established. Same narrowing #946 made for a
+crashing anchor, for the same reason.
+````
+
+<a id="prose-1999-090"></a>
+
+### scripts/check-negative-controls.py:2637-2640 comments
+
+Historical excerpt (not a current procedure):
+
+````text
+"known-GOOD" for a GOOD case, "known-UNEXAMINABLE" for an UNKNOWN
+one. The property is identical - the anchor must AGREE - but a
+message naming the wrong kind of input sends a reader looking for
+a clean-run disagreement that is not there.
+````
+
+<a id="prose-1999-091"></a>
+
+### scripts/check-negative-controls.py:2647-2652 comments
+
+Historical excerpt (not a current procedure):
+
+````text
+The SAME per-case override as the gate-side loop (issue #1395,
+counter-model review). Without it, an anchor whose clean answer
+disagrees with THIS case's own good_signal - but still matches the
+control-level one, or there is none - would read as agreeing: the
+anchor-sanity property would be checked against a weaker pattern
+than the one this case is actually pinned to.
+````
+
+<a id="prose-1999-092"></a>
+
+### scripts/check-negative-controls.py:2658-2660 comments
+
+Historical excerpt (not a current procedure):
+
+````text
+As in the known-bad loop above, and needed separately: an anchor can
+miss the known-bad input correctly and still be incoherent on the
+inputs meant to establish it differs in nothing else.
+````
+
+<a id="prose-1999-093"></a>
+
+### scripts/check-negative-controls.py:2685-2690 comments
+
+Historical excerpt (not a current procedure):
+
+````text
+WHAT THE ANCHOR IS HELD TO. Absent `anchor_expect`, it is the
+gate's own verdict - the original property, unchanged for every
+case that does not declare otherwise. A case declaring `clean`
+asserts the opposite: this anchor cannot derive the population at
+all, so it returns a confident GOOD where the gate refuses, and
+THAT is the blindness the case exists to show.
+````
+
+<a id="prose-1999-094"></a>
+
+### scripts/check-negative-controls.py:2694-2701 comments
+
+Historical excerpt (not a current procedure):
+
+````text
+NOT INERT, AND THE DIFFERENCE IS THE WHOLE POINT OF
+HAVING SEVEN VERDICTS. INERT means "the anchor is not
+blind enough, replace it" - which here would send someone
+to discard an anchor that has just been shown to be MORE
+capable than the manifest records. Nothing is wrong with
+the anchor or the gate; the REGISTRATION is stale, which
+is UNRESOLVED's own definition ("the manifest is
+incomplete... NOT a failure of the gate").
+````
+
+<a id="prose-1999-095"></a>
+
+### scripts/check-negative-controls.py:2818-2827 comments
+
+Historical excerpt (not a current procedure):
+
+````text
+A HISTORICAL anchor that `--verify-provenance` was asked to compare and could
+not (issue #1732): git is absent, or the commit it names is not in this
+clone. It is NOT `unverified`. That word is the ordinary state of a
+constructed or synthetic anchor, which has no commit to be compared with -
+"there is nothing to compare" - and a historical anchor in a depth-1 clone
+shared it, so the flag wired into CI as it stood would have printed
+`unverified` for every control and stayed green. "Could not look" needs its
+own word, and under `--strict` it fails.
+
+NEGATIVE-CONTROL: controls/check-negative-controls-provenance
+````
+
+<a id="prose-1999-096"></a>
+
+### scripts/check-negative-controls.py:2831-2833 comments
+
+Historical excerpt (not a current procedure):
+
+````text
+id(anchor) -> True for an anchor whose bytes were actually compared with git
+in this run. `_provenance` returns one word; this carries the one extra fact
+the count line needs without changing what that function returns.
+````
+
+<a id="prose-1999-097"></a>
+
+### scripts/check-negative-controls.py:2870-2871 comments
+
+Historical excerpt (not a current procedure):
+
+````text
+Enumerating complete main history also answers for an absent
+side-branch object. Requiring that object would defeat a main-only clone.
+````
+
+<a id="prose-1999-098"></a>
+
+### scripts/check-negative-controls.py:2923-2924 comments
+
+Historical excerpt (not a current procedure):
+
+````text
+A historical anchor that names a real commit. The `0000000` placeholder
+names none and is handled below as having nothing to compare with.
+````
+
+<a id="prose-1999-099"></a>
+
+### scripts/check-negative-controls.py:2930-2955 comments
+
+Historical excerpt (not a current procedure):
+
+````text
+A SYNTHETIC ANCHOR HAS NO HISTORICAL ARTIFACT TO BE COMPARED WITH, so the
+git step below cannot say anything about it (issue #1157). Its `sha` is
+`0000000` by construction and its `origin` is a SENTENCE describing the
+design it embodies, not a path - so the lookup is meaningless, and the
+digest check above is the whole of what provenance can establish here.
+
+THIS WAS NOT THEORETICAL, AND THE MECHANISM IS EXACT. When the string
+after the colon contains PATHSPEC GLOB METACHARACTERS, git stops reading
+the argument as `<rev>:<path>` and reads it as a PATHSPEC - and a
+pathspec that matches nothing exits 0 with no output and no stderr.
+Reproduced in a fresh repository, one variable at a time:
+
+    git show '0000000:plain'         -> 128, "invalid object name"
+    git show '0000000:has[^-]glob'   -> 0, zero bytes, empty stderr
+    git show '0000000:star*'         -> 0, zero bytes, empty stderr
+    git cat-file -e '0000000:...'    -> 128 for BOTH
+
+So it is conditional on the ORIGIN TEXT, not on the sha: an origin
+sentence containing a regex or a wildcard takes the silent path and a
+plain one takes the loud path. That is why exactly one of this
+repository's five synthetic anchors was affected -
+controls/deletion-accounting, whose origin quotes the pattern `^-[^-]`.
+Its `returncode != 0` guard never fired, the empty output was hashed, and
+the control was accused of disagreeing with a commit that does not exist:
+a command reporting success while establishing nothing, its emptiness
+read as content, inside the file written for that defect.
+````
+
+<a id="prose-1999-100"></a>
+
+### scripts/check-negative-controls.py:2958-2965 comments
+
+Historical excerpt (not a current procedure):
+
+````text
+A MISSING `sha` OR `origin` IS THE SAME ANSWER, NOT A CRASH (issue #1719).
+Only a HISTORICAL anchor must name a commit, and one that does not is
+refused by name in `_anchor_kind_problem`. A constructed anchor may omit
+the key - thirteen registered controls do, where forty-seven write `n/a`
+- and this function then indexed `anchor['sha']` and raised KeyError, so
+`--verify-provenance` could not complete over the real tree at all
+(#1732). There is no commit to compare with; the digest check above is
+the whole of what provenance can establish, which is what `unverified` says.
+````
+
+<a id="prose-1999-101"></a>
+
+### scripts/check-negative-controls.py:2968-2982 comments
+
+Historical excerpt (not a current procedure):
+
+````text
+EXISTENCE FIRST, WITH A PROBE THAT ACTUALLY REFUSES (#1157 counter-model
+re-review, MEDIUM). `git show` is not an existence test: on a reference it
+cannot resolve it can exit 0 and print NOTHING, so a caller hashing its
+stdout compares sha256("") against a real file and calls that MISMATCH.
+`git cat-file -e` answers the question actually being asked - measured on
+the reference that caused this: cat-file -e exits 128 where show exits 0.
+
+THE FIRST FIX FOR THIS WAS "empty stdout means unverified", AND IT WAS
+WRONG IN THE OTHER DIRECTION: a zero-byte file is a legitimate committed
+artifact (this repository tracks several), so that rule excused a real
+historical anchor from verification entirely - replace the file with
+content, update the manifest digest, and it verified as `unverified`
+instead of MISMATCH. Establishing existence separately lets the byte
+comparison include empty content, which is the only shape that is right
+in both directions.
+````
+
+<a id="prose-1999-102"></a>
+
+### scripts/check-negative-controls.py:3016-3026 comments
+
+Historical excerpt (not a current procedure):
+
+````text
+THE LOCAL POSTURE, AND DELIBERATELY NOT THE CI ONE (issue #1117). `--strict`
+keeps its meaning exactly: UNAVAILABLE fails it like everything that is not
+PASS. CI pins gitleaks, shellcheck and jq into the image on purpose, and
+`.woodpecker.yml` rests on this harness reddening rather than reporting a
+shorter battery if a staging step stops delivering one - so tolerating
+unavailability THERE would retire that guarantee silently.
+
+`make verify` is the caller that needs the other posture: it is a local
+gate on a developer box that may legitimately lack any of the three, and
+before this flag the battery could not be consumed locally at all. What it
+tolerates it must also SAY, so the summary names every unexamined control.
+````
+
+<a id="prose-1999-103"></a>
+
+### scripts/check-negative-controls.py:3036-3046 comments
+
+Historical excerpt (not a current procedure):
+
+````text
+A NARROWING SELECTOR, added for issue #970's mutation probe, which needs to
+ask "did THIS control notice" rather than "did the register notice". Running
+the whole register to answer that dilutes the signal in both directions: an
+unrelated control already red makes every mutation read as caught, and 22
+healthy controls do not make the 23rd's silence any quieter.
+
+A selector that silently selects NOTHING is the hazard, not the feature - it
+turns an empty run into an exit-0 "clean". So a `--control` that matches no
+registration refuses, non-zero, WITHOUT `--strict`: an unmatched selector is
+an unchecked run, which is the same rule the no-registrations branch below
+already applies to the whole register.
+````
+
+<a id="prose-1999-104"></a>
+
+### scripts/check-negative-controls.py:3066-3068 comments
+
+Historical excerpt (not a current procedure):
+
+````text
+The universe is a property of the TREE, not of the results, so it is stated
+on every exit including the ones that found nothing (#979). A run that
+reports no denominator is the defect whatever its verdict.
+````
+
+<a id="prose-1999-105"></a>
+
+### scripts/check-negative-controls.py:3073-3076 comments
+
+Historical excerpt (not a current procedure):
+
+````text
+WHERE THE MARKERS WERE LOOKED FOR, on every exit (issue #1036). A register
+that reports its count without its search scope invites the reader to take
+the count as a statement about the repository; it is a statement about
+`scripts/`.
+````
+
+<a id="prose-1999-106"></a>
+
+### scripts/check-negative-controls.py:3078-3079 comments
+
+Historical excerpt (not a current procedure):
+
+````text
+A source that could not be read is stated beside the scope it belongs to,
+and fails a --strict run: its registrations are UNREAD, not absent (#1276).
+````
+
+<a id="prose-1999-107"></a>
+
+### scripts/check-negative-controls.py:3095-3097 comments
+
+Historical excerpt (not a current procedure):
+
+````text
+Emitted HERE rather than in the success branch, so a FAILING run states its
+denominator too. `REGISTERED` keeps the meaning it already had - how many
+registrations were discovered - and is not re-purposed.
+````
+
+<a id="prose-1999-108"></a>
+
+### scripts/check-negative-controls.py:3101-3104 comments
+
+Historical excerpt (not a current procedure):
+
+````text
+A COUNT ON EVERY RUN, INCLUDING ZERO (issue #1117). A line that appears
+only when something is unexamined cannot be told from a line nobody
+emitted, so a consumer reading it would learn "unexamined: absent" and have
+no way to know whether that means none or means an older harness.
+````
+
+<a id="prose-1999-109"></a>
+
+### scripts/check-negative-controls.py:3108-3117 comments
+
+Historical excerpt (not a current procedure):
+
+````text
+THE RELATIONSHIP BETWEEN THE TWO NUMBERS, not two numbers side by side
+(issue #1036). Every discovered registration's gate is resolved against
+the census's own subjects, and a gate that is not among them is NAMED.
+Without this, `21 of 89` reads as "21 of the 89 are controlled" while
+meaning "21 controls exist, an unknown number of which are among the 89".
+
+A NON-MEMBER IS REPORTED, NOT FAILED, and that is a decision rather than
+an oversight: whether it should fail is a separate question (the issue
+says so in terms), and printing the fact does not pre-empt it. What is
+closed here is that the two states used to produce identical output.
+````
+
+<a id="prose-1999-110"></a>
+
+### scripts/check-negative-controls.py:3124-3131 comments
+
+Historical excerpt (not a current procedure):
+
+````text
+A NON-MEMBER OF THE NEW KIND FAILS (#1276 ruling, item 4). Widening
+discovery to Makefile targets without this would count a control whose gate
+the denominator never enumerated. The `scripts/` kind keeps today's
+named-not-failed behaviour: changing that is #1268's decision, and this
+change must not silently make it.
+RULING R1 (#1268), which supersedes #1276's make-target-only refusal: a
+gate EXCLUDED and controlled is named as its own state; a gate in NEITHER
+table fails, whatever its kind.
+````
+
+<a id="prose-1999-111"></a>
+
+### scripts/check-negative-controls.py:3151-3157 comments
+
+Historical excerpt (not a current procedure):
+
+````text
+WHICH CONTROL, not just which gate (issue #1117). A gate may carry
+several registrations - #986 made discovery see them all - and until
+this line existed the blocks for two controls on ONE gate were
+byte-identical in their only identifying field. A reader chasing a
+failure, and any consumer scoping an assertion to one control, would
+have silently addressed whichever came first. The Result has carried
+`control_dir` since the beginning; it was simply never printed.
+````
+
+<a id="prose-1999-112"></a>
+
+### scripts/check-negative-controls.py:3166-3173 comments
+
+Historical excerpt (not a current procedure):
+
+````text
+UNTRACKED fails alongside a bad verdict (#978). A control can discriminate
+perfectly and still not exist downstream, so PASS alone is not sufficient.
+
+UNAVAILABLE is EXCUSED ONLY WHEN ASKED FOR, and never when the control is
+also UNTRACKED (issue #1117): "this machine lacks gitleaks" and "this
+control does not exist in a clean clone" are independent facts, and
+tolerating the first must not swallow the second. The axes stay separate
+here exactly as they do in the Result.
+````
+
+<a id="prose-1999-113"></a>
+
+### scripts/check-negative-controls.py:3179-3204 comments
+
+Historical excerpt (not a current procedure):
+
+````text
+PROVENANCE IS A THIRD AXIS AND IT IS NOW READ (issue #1157). It was
+computed on every run, printed on every run, and consumed by nothing: a
+control could report `NEGATIVE_CONTROL_PROVENANCE: MISMATCH` beside
+`NEGATIVE_CONTROL_VERDICT: PASS` and the gate stayed green. Observed on a
+real branch, where a manifest sat on a digest two edits old through a full
+green `make verify` - the disagreement was on screen the whole time.
+
+A reader seeing both lines reasonably assumes the verdict accounted for
+the one above it. It did not, and that is worse than not printing it: the
+parser defects this file guards against lose evidence BEFORE the verdict,
+while this had the evidence, correct, and did not look at it.
+
+`unverified` MUST NOT FAIL, and keeping that distinction is the whole
+reason this is safe to switch on: it is the ordinary state of a synthetic
+anchor, of a run without `--verify-provenance`, and of the CI image, which
+has no git. MISMATCH identifies disagreement with committed bytes;
+OFF_MAIN identifies an artifact not retained by complete named main history.
+
+UNCOMPARED FAILS UNDER `--strict` (issue #1732): the caller asked for
+historical anchors to be compared and one could not be. Without `--strict`
+it is named and counted and the run's exit is as before.
+
+AN EXCUSED VERDICT DOES NOT EXCUSE PROVENANCE (same issue, counter-model
+review). `--allow-unavailable` excuses a control that could not RUN here.
+Whether its anchor is the artifact the manifest names is a different
+question with a different answer, and it is asked of every control.
+````
+
+<a id="prose-1999-114"></a>
+
+### scripts/check-negative-controls.py:3206-3207 comments
+
+Historical excerpt (not a current procedure):
+
+````text
+Non-strict remains advisory (exit 0), but must not print an `ok`
+summary for a provenance request that could not be established.
+````
+
+<a id="prose-1999-115"></a>
+
+### scripts/check-negative-controls.py:3216-3217 comments
+
+Historical excerpt (not a current procedure):
+
+````text
+State what the flag established, as two populations: a reader must be
+able to tell "compared every one" from "compared none" on one line.
+````
+
+<a id="prose-1999-116"></a>
+
+### scripts/check-negative-controls.py:3240-3244 comments
+
+Historical excerpt (not a current procedure):
+
+````text
+NAME THE AXIS THAT FAILED. Printing the VERDICT alone produced
+lines reading `negative-controls: scripts/x.sh -> PASS` for a
+control that had just failed on tracking or provenance - a
+failure announcing a pass, which cost a reader real time
+(#1061) before it cost this line.
+````
+
+<a id="prose-1999-117"></a>
+
+### scripts/check-negative-controls.py:3258-3275 comments
+
+Historical excerpt (not a current procedure):
+
+````text
+The message states what this run actually established, including the
+#946 half: every claim here has an input population behind it -
+and, since #1036, the RELATION between the two populations rather
+than the two numbers pressed together.
+
+THE POPULATION IS THE CONTROLS THAT DISCRIMINATED, not every
+registration (issue #1117). Those were the same set until
+UNAVAILABLE existed, because anything short of PASS made the run
+fail and never reached this branch. Under `--allow-unavailable` an
+unexamined control DOES reach it, and counting it among the ones
+that "carry a control that discriminates" would be a fresh
+overclaim introduced by the change that exists to stop one.
+
+Membership is therefore re-derived over the discriminating
+registrations alone. The CONTRACT lines above keep #1036's own
+population - every discovered registration - because the question
+they answer ("is this control's gate in the census at all?") is
+about registration, not about how the run went.
+````
+
+<a id="prose-1999-118"></a>
+
+### scripts/check-negative-controls.py:3285-3292 comments
+
+Historical excerpt (not a current procedure):
+
+````text
+THE KIND BREAKDOWN IS NAMED, NOT IMPLIED (issue #1085). The
+residual risk this design cannot close is a GATE author declaring
+`reporter` to escape needing a BAD case - a mis-declaration, not
+a mechanism failure, and the only defence against it is that
+somebody SEES it. A count in the summary is how: a reporter
+arriving in this repository changes a number on a line everyone
+already reads. Same doctrine as printing members rather than
+totals, pointed at the taxonomy itself.
+````
+
+<a id="prose-1999-119"></a>
+
+### scripts/check-negative-controls.py:3296-3306 comments
+
+Historical excerpt (not a current procedure):
+
+````text
+THE CLAIM IS BUILT FROM THE POPULATION, NOT ASSERTED OVER IT
+(counter-model finding, 2026-09-22). This line used to end "each
+reporting its declared detection signal on the known-bad input"
+UNIVERSALLY, and then append the kind breakdown after it. Over a
+battery of reporters that certified a detection that cannot
+happen: a reporter has no known-bad input and emits no detection
+signal, by the same structural fact that made this whole change
+necessary. The appended explanation EXPLAINED the contradiction
+instead of removing it, which is a success message claiming more
+than its input population supports - the exact question this file
+makes every other gate answer.
+````
+
+<a id="prose-1999-120"></a>
+
+### scripts/check-negative-controls.py:3325-3329 comments
+
+Historical excerpt (not a current procedure):
+
+````text
+NAMED, NOT COUNTED, AND PRINTED ON EVERY RUN THAT HAS ANY - including a
+failing one, where an unexamined control is part of why the picture is
+incomplete. A tolerated verdict that is not said out loud is the silence
+this whole file exists to refuse: a developer whose box lacks gitleaks
+would otherwise read a green `make verify` as the same evidence CI has.
+````
+
+<a id="prose-1999-121"></a>
+
+### scripts/check-negative-controls.py:2-353 MODULE docstring
+
+Historical excerpt (not a current procedure):
+
+````text
+Run every gate's registered NEGATIVE CONTROL, and prove the control can fail (issue #924).
+
+Seven of CPP's open issues are one defect in different gates: an instrument that
+returns a confident verdict it is not entitled to. A green from a blind gate and
+a green from a working gate are the same bytes, so the blindness is found by the
+next person to rely on the gate rather than by the gate's author.
+
+The practice that catches this already exists - a hand-run mutation at review
+time - and it worked on every merge of 2026-09-13. What it leaves behind is
+nothing: no registered control, no CI step, nothing that fails the build when a
+control stops discriminating. In the reviewer's own words, "if I stop doing it,
+nothing notices".
+
+THE ONE IDEA HERE: the proof that a control CAN FAIL is a by-product of RUNNING
+the control, never a separate ritual someone remembers. A control with no anchor
+is UNPROVEN, `--strict` refuses it, and forgetting therefore produces a red
+rather than a silence.
+
+---------------------------------------------------------------------------
+What a control asserts - three checks, and why each exists
+---------------------------------------------------------------------------
+DISCRIMINATION   gate(known-bad) == BAD *and* gate(known-good) == GOOD.
+                 Both directions. A gate wedged at "fail" passes the known-bad
+                 half on its own, so the good case is what separates a working
+                 gate from a stuck one.
+
+                 A verdict is read from the gate's OUTPUT as well as its exit
+                 code - see the next section, which is the whole of issue #946.
+
+ANCHOR           the same control, run against a VENDORED BLIND ARTIFACT, must
+                 FAIL - the artifact must MISS the known-bad input. This is
+                 acceptance step 4 ("show the control still failing if the fix
+                 is reverted"), executed on every run instead of once by hand.
+                 An anchor that catches the bad input proves the control is not
+                 load-bearing: INERT.
+
+ANCHOR SANITY    the anchor must agree with the current gate on the known-GOOD
+                 input. If it disagrees there too, it differs for reasons beyond
+                 the blindness under test and the demonstration is not isolated.
+
+---------------------------------------------------------------------------
+A CRASH IS NOT A DETECTION - why `detect_signal` is required (issue #946)
+---------------------------------------------------------------------------
+The first cut decided a case from the exit code alone: `good_exit` meant GOOD
+and anything else meant BAD. A gate that FELL OVER on the known-bad input
+therefore scored exactly like one that REPORTED it, because an uncaught Python
+exception also exits 1. `check-test-binary-guards.py` - this framework's first
+consumer - exits 1 when it finds something and 1 when it raises, so for the one
+control that existed the two were not separable at all, and no reordering of
+this file made them so.
+
+What that produced is this issue's own defect class occurring inside the tool
+built for it: `PASS`, exit 0, and the summary "1 control(s) discriminate" for a
+gate that discriminated nothing and died. The CI step was green while it
+happened.
+
+So the manifest DECLARES the signal: `detect_signal`, a regex the gate's own
+output (stdout and stderr together) must carry when it genuinely reports a
+finding. A BAD verdict now needs the gate to have SAID something, not merely to
+have exited non-zero. Three observations replace two:
+
+    GOOD         exit == good_exit                    - reported nothing
+    BAD          exit != good_exit AND signal present - reported a finding
+    UNAVAILABLE  exit != good_exit AND the DECLARED   - could not look: its own
+                 unavailability signal present          tool is not installed
+    UNKNOWN      exit != good_exit AND the DECLARED   - could not look HERE, or
+                 refusal signal present                 not completely: this
+                                                        INPUT defeated it
+    UNSIGNALLED  exit != good_exit AND none of them   - exited like a finding
+                 present                                and said nothing that
+                                                        identifies one
+
+A declared signal is not automatically a usable one, and two ways of getting it
+wrong put the old blindness straight back. A pattern that matches EMPTY output
+(`.*`, a trailing `|`, a bare `^`) makes every non-zero exit a detection again;
+one that matches the gate's CLEAN-run message (`^binary-guards` against a gate
+that prints `binary-guards: ok - ...`) identifies a clean run as readily as a
+finding. Both are refused - the first structurally, the second against the
+known-GOOD run's actual output, which this harness already has in hand. Anchor
+the pattern on something only a finding prints; the count in
+`^binary-guards: [0-9]+ unguarded test` is there for exactly that reason.
+
+The field is REQUIRED, and that is the load-bearing half. An OPTIONAL signal
+would leave every control that omits it scored exactly as it was before this
+fix, which is the fail-open being closed here - the same reason a control with
+no anchor is UNPROVEN rather than quietly PASS. What would move this back is a
+consumer whose detection has no stable textual marker at all; the answer there
+is to give that gate a marker, not to make the field optional again.
+
+Note the narrowing this accepts deliberately: an anchor that legitimately
+CAUGHT the known-bad input while printing a message the CURRENT signal does not
+match is reported UNRESOLVED ("cannot be confirmed to have missed it") rather
+than INERT. That is still a red and it is a narrower claim than the old one,
+which is the right direction - but it IS a change of diagnosis, and a reader
+chasing an UNRESOLVED anchor should check the historical artifact's wording
+before assuming it crashed.
+
+---------------------------------------------------------------------------
+Why the anchor is VENDORED and not fetched with `git show`
+---------------------------------------------------------------------------
+`git` IS NOT IN THE CI IMAGE. `scripts/check-test-binary-guards.py` carries the
+machine-checked list (`CI_IMAGE_BINARIES`, pinned to `.woodpecker.yml`) and git
+is not on it; that file's own docstring notes the rule "has now been forgotten
+three times (#451, #489, #577)" and that it is structurally invisible locally,
+because the dev box HAS git and `make verify` can never reproduce the failure.
+
+A `git show <sha>^:<gate>` anchor would therefore have worked on the machine it
+was written on and been INERT in the place it is meant to gate - which is this
+issue's own defect class, inside the tool built for that defect class. So the
+blind artifact is checked in, and git is used only to VERIFY its provenance,
+where git happens to exist.
+
+---------------------------------------------------------------------------
+Seven verdicts, because collapsing any of them loses a distinction that has
+already cost someone work
+---------------------------------------------------------------------------
+PASS        discrimination holds and the anchor demonstrates the blindness.
+BLIND       the gate did not discriminate. A real alarm about the GATE.
+INERT       the anchor did not miss the known-bad input, so the control is not
+            load-bearing - it would not notice the gate regressing.
+UNRESOLVED  a path named by the registration is missing or unreadable, the
+            manifest is incomplete, or an anchor cannot be confirmed to have
+            missed the known-bad input. NOT a failure of the gate: it is the
+            control pointed at something that is not here or not usable, which
+            presents identically to BLIND and needs the opposite response.
+UNPROVEN    registered, discriminating, but carrying NO anchor - so nothing has
+            demonstrated it can fail. Not PASS. `--strict` exits non-zero.
+UNSIGNALLED the gate exited like a finding and said nothing that identifies
+            one (issue #924's Codex review, tracked and closed as #946). Also
+            an alarm about the GATE, but a DIFFERENT one from BLIND: "it missed
+            the input" sends a reader into the detection logic, and this gate is
+            throwing. Keeping them apart is the same rule as UNRESOLVED-vs-BLIND.
+UNAVAILABLE the gate reported that ITS OWN TOOL is not installed, so it could
+            not look here (issue #1117). An ENVIRONMENT fact, and the only
+            verdict in this list that is not a statement about the control or
+            the gate at all - which is exactly why it may not share a word with
+            any of them. See the next section.
+
+Still seven. UNKNOWN (issue #1129) is deliberately NOT an eighth: it is an
+OBSERVATION and a registrable EXPECTATION, so a gate whose refusal branch
+behaves as registered is part of PASS, and one whose refusal branch has stopped
+working is BLIND - an alarm the vocabulary above already carries. Adding a
+verdict for it would say that a working control is somehow unresolved.
+
+PROVENANCE is a SEPARATE AXIS, never folded into the verdict and never a verdict
+of its own: `ok` when the vendored anchor was byte-compared against its recorded sha,
+`unverified` when git was unavailable to check. `unverified` must never print as
+`ok` - the same rule as "unknown is not 0".
+
+---------------------------------------------------------------------------
+"ITS TOOL IS MISSING" IS NOT "IT STOPPED DISCRIMINATING" (issue #1117)
+---------------------------------------------------------------------------
+Three registered gates drive an external binary: `secret-scan-check.sh` needs
+gitleaks, `shellcheck-gate.sh` needs shellcheck, `flow-driver-retirement-check.sh`
+needs jq. Each correctly REFUSES to report a clean verdict when its tool is
+absent - the refusal is the honest behaviour and none of it is changing here.
+What was wrong is how this harness then filed that refusal.
+
+MEASURED on 2026-09-20 by removing one binary at a time from a PATH otherwise
+identical to the real one (every other executable symlinked through, so the
+absence is one tool rather than a bare `PATH=`):
+
+    gitleaks absent    -> controls/secret-scan                  UNSIGNALLED
+    shellcheck absent  -> controls/shellcheck-gate              UNSIGNALLED
+    jq absent          -> controls/flow-driver-retirement-check BLIND
+    git absent         -> no control changes verdict
+
+Two different wrong answers, and the second is the louder one. UNSIGNALLED says
+"the gate exited like a finding and said nothing that identifies one", which
+sends a reader into that gate's detection logic. BLIND says "the gate did not
+discriminate", the strongest alarm in this vocabulary. Both are accusations
+about OUR CODE for a fact about THIS MACHINE, and the correct response - install
+a tool - appears in neither.
+
+The jq case is worth stating separately because it is the one the ticket for
+this work predicted as UNSIGNALLED and it is not. That gate reports
+`RETIREMENT: unknown - jq is not installed`, and its control declares
+`^RETIREMENT: (blocked|unknown)\b` as `detect_signal` - deliberately, since for
+that gate an `unknown` verdict IS the finding a caller must not delete on. So
+the unavailability message MATCHES the detection pattern, the known-GOOD case
+scores BAD, and the control lands on BLIND.
+
+WHY UNAVAILABILITY IS CHECKED BEFORE DETECTION, which is the whole design.
+An ordering rule that put `detect_signal` first reads naturally - a reported
+finding is a finding - and leaves the jq case exactly as broken as it is today,
+because that gate's two messages are not separable in that direction. The
+specific pattern has to win over the general one, so `unavailable_signal` is
+consulted first and `detect_signal` second.
+
+That ordering is a FAIL-OPEN unless the pattern is constrained, because a loose
+`unavailable_signal` would now excuse real findings. Three constraints, and each
+is checked against output this harness already has in hand rather than against
+the manifest author's intention:
+
+  1. IT MAY NOT MATCH EMPTY OUTPUT. `.*`, a bare `^`, a trailing `|` - each
+     turns every silent non-zero exit into "the tool must have been missing",
+     which is the pre-#946 fail-open restored wearing a new field's name. This
+     is the blindness `controls/check-negative-controls-unavailable` pins as a
+     committed artifact.
+  2. IT MAY NOT MATCH A CLEAN RUN. A pattern anchored on the gate's ok line
+     would report a working gate as unexaminable. Checked against the known-GOOD
+     case's REAL output.
+  3. IT MAY NOT SURVIVE A RUN THAT PROVES THE TOOL WAS THERE. If any case
+     reports unavailability while another case through the SAME gate produced a
+     REAL VERDICT - a clean run OR a genuine detection - the tool was present
+     enough to run one and not the other, which is not what a missing binary
+     does. That contradiction is UNRESOLVED, and it is what catches a pattern
+     loose enough to swallow a genuine finding on a host where the tool IS
+     installed. Both verdicts count as proof the gate ran: counting only the
+     clean one left a gate that DETECTED its known-bad input and then claimed
+     unavailability on the known-good one entirely unguarded (counter-model
+     review of this change).
+
+THE FIELD IS OPTIONAL, and the asymmetry with `detect_signal` is deliberate
+rather than an oversight. `detect_signal` had to be required because defaulting
+it left every control exactly as blind as before the fix. Omitting
+`unavailable_signal` has the opposite effect: nothing can be excused, every
+verdict stays what it is today, and a gate with no external tool has nothing
+truthful to declare. Absence fails CLOSED here, so it costs nothing to allow.
+
+WHAT MOVES THIS BACK (the reversal trigger, ADR 0009). If a control ever needs
+an `unavailable_signal` for a message its gate emits for a reason OTHER than its
+own tool being absent, the declared-signal design is the wrong guard for that
+case and this comes out rather than widening to accommodate it. The check to run
+is reading the three manifests' patterns against their gates' message sets, not
+waiting for a report.
+
+---------------------------------------------------------------------------
+"I COULD NOT LOOK HERE" IS A PROPERTY OF THE GATE, SO A CASE MAY DEMAND IT
+(issue #1129)
+---------------------------------------------------------------------------
+Every gate in this tree answers in THREE branches, not two: clean, a finding,
+and "I could not look, or could not look COMPLETELY". The third exists because
+a gate that examined nothing prints the same confident zero as one that examined
+everything - "0 examined is not 0 findings", the house rule from #952 - and it
+is reported as its own exit with its own message for exactly that reason.
+
+That branch could not be REGISTERED. A case exercising it exits non-zero with a
+refusal message that does not match `detect_signal`, so it observed UNSIGNALLED,
+and UNSIGNALLED takes the WHOLE control down rather than exercising the branch.
+The only way to keep a control green was therefore to never write a case for its
+gate's refusal half - which is the half whose failure is hardest to notice from
+outside, and so the half most worth controlling.
+
+MEASURED, and this is why it is one issue and not a hunch: mutation-probing
+`controls/shellcheck-gate` (#970/PR #1128) enumerated 12 protections of
+`scripts/shellcheck-gate.sh` and found 7 of the 8 unexercised ones sitting in
+exactly this position, every one a refusal-reporting branch.
+
+So `cases[].expect` now takes a THIRD value, `UNKNOWN`, and the manifest declares
+the marker that identifies a refusal: `unknown_signal`.
+
+WHY THIS IS REGISTRABLE WHEN `UNAVAILABLE` IS NOT, which is the whole of the
+design and the thing to read twice. They look like the same widening and are
+not. UNAVAILABLE says the gate's own TOOL is not installed - a fact about THIS
+MACHINE. A manifest that could register it would be asserting the environment,
+and "I expect this host not to have gitleaks" is not a property of the control,
+so it stays an OBSERVATION the harness makes and is never compared against an
+expectation. UNKNOWN says the gate refused BECAUSE OF THIS INPUT - the case tree
+handed to it is what produced the refusal, the same way a known-bad tree is what
+produces a finding. That IS a property of the gate, it is deterministic given
+the committed case, and so a case may demand it and IS scored against it.
+
+TWO CONSEQUENCES OF THAT ASYMMETRY, both deliberate:
+
+  - AN UNKNOWN OBSERVATION IS COMPARED AGAINST `expect`; an UNAVAILABLE one is
+    recorded and skipped. A mismatch in EITHER direction is a gate alarm and
+    lands BLIND: a gate that reports CLEAN where the case must defeat it is the
+    false-clean this branch exists to prevent, and a gate that refuses where it
+    must give a verdict has stopped answering the question. The sentence in the
+    result says which happened, because they send a reader to different code.
+  - THE #1117 CROSS-CASE CONTRADICTION GUARD DOES NOT APPLY HERE, and its
+    absence is a decision rather than an omission. That guard exists because a
+    binary that is not installed is not installed for EVERY case, so "unavailable
+    here, clean there" cannot be what a missing tool produces. Refusal is the
+    opposite: it is per-input BY CONSTRUCTION, so "refused here, clean there" is
+    precisely what a correct pair looks like. Importing the guard would refuse
+    every well-formed UNKNOWN registration.
+
+THERE IS NO EIGHTH VERDICT. UNKNOWN is an observation and an expectation; a
+control whose UNKNOWN case behaves as registered is simply part of PASS. Nothing
+about "this gate has a refusal branch and it works" is a statement about the
+control or the environment, which is what the verdict vocabulary is for.
+
+WHAT KEEPS THE NEW FIELD FROM BEING A FAIL-OPEN. A third expectation is a third
+way to excuse a non-zero exit, so `unknown_signal` carries the same shape of
+constraint `unavailable_signal` does, checked against output this harness already
+has in hand rather than against the author's intention:
+
+  1. IT MAY NOT MATCH EMPTY OUTPUT. `.*`, a bare `^`, a trailing `|` - each turns
+     every silent non-zero exit into "it must have refused", which is the
+     pre-#946 fail-open restored wearing a third field's name.
+  2. IT MAY NOT MATCH A CLEAN RUN. A pattern anchored on the gate's ok line would
+     report a working gate as having refused. Checked against the known-GOOD
+     case's REAL output - and, like constraint 3, against the ANCHOR's output in
+     both anchor loops: exiting like a clean run while announcing a refusal is
+     not a verdict at all, since the run cannot have examined the input and also
+     have been unable to look at it.
+  3. IT MAY NOT MATCH OUTPUT THAT `detect_signal` ALSO MATCHES. This is the one
+     the issue names in terms: a marker that also identified a finding would make
+     a refusal and a detection the same evidence, "which is #946 undone". Checked
+     on every case's real output, in both directions, so a gate whose two
+     messages are genuinely inseparable is refused rather than silently ordered.
+     ALSO ON THE ANCHOR'S OUTPUT, because an anchor is a different program and a
+     check over the cases is no evidence about it - the first cut covered only
+     the cases, so ambiguous output was refused from the gate and accepted as
+     anchor agreement. NOT on a run already identified as UNAVAILABLE: there the
+     question is moot (the case is skipped, never scored), and firing would turn
+     an environment fact into an accusation about the manifest. Both corrections
+     come from the counter-model review of this change.
+
+WHAT A REFUSAL IS NOT EVIDENCE OF. It does not establish that the gate's own
+tool was installed, and the first cut of this expectation assumed it did -
+reasoning that since `unavailable_signal` is consulted first, a refusal must mean
+the gate got PAST its availability check. That holds only for a gate that checks
+its tool before validating its input, and `shellcheck-gate.sh` does the opposite:
+it refuses a non-directory `--root` one line BEFORE it looks for shellcheck. So a
+refusal stays out of the evidence that satisfies the #1117 contradiction check;
+only a clean run or a genuine detection proves the gate reached the work.
+
+PRECEDENCE: `unavailable_signal`, then `unknown_signal`, then `detect_signal` -
+most specific first, for the reason the #1117 section argues at length. It is
+load-bearing here rather than tidy: `shellcheck-gate.sh` reports BOTH its absent
+linter and its other refusals through one `shellcheck-gate: UNKNOWN - ` marker,
+so the tool-absent line is a strict SUBSET of the refusal marker. Consulted in
+the other order, a box that simply lacks shellcheck would score UNKNOWN, be
+compared against an expectation, and become a gate alarm again - #1117 undone by
+the change that cites it. `tests/test_negative_controls.py` pins the order.
+
+WHAT MOVES THIS BACK (the reversal trigger, ADR 0009). If a gate's refusal and
+its detection cannot be told apart by their messages - constraint 3 firing on a
+manifest whose patterns are both honest - then the declared-signal design is the
+wrong guard for that gate, and the answer is to give that gate a distinguishable
+refusal marker, not to relax the constraint. Should that prove impossible for a
+real gate, this expectation comes out rather than widening to accommodate it.
+
+---------------------------------------------------------------------------
+Never read the installed copy
+---------------------------------------------------------------------------
+This runs against the CHECKOUT, never `~/.claude/scripts`. Measured 2026-09-13:
+of 54 installed helpers 51 were byte-identical to main, 3 were not, and 0 were
+dead mounts - so `st_nlink == 0` corpse-checking reports a clean bill while
+stale helpers serve. `check-test-binary-guards.py` was among the three, and it
+was byte-identical to `c6df826` - the very pre-fix artifact this file uses as an
+anchor. A control pointed at the installed copy would have produced a REAL RED
+that looked like a successful demonstration: right about the file it read, and
+silent about main.
+
+Usage:
+    check-negative-controls.py [--root DIR] [--strict] [--allow-unavailable]
+                               [--verify-provenance] [--quiet]
+````
+
+<a id="prose-1999-122"></a>
+
+### scripts/check-negative-controls.py:543-549 _source_stamp docstring
+
+Historical excerpt (not a current procedure):
+
+````text
+Name the copy under test: `worktree-at-<sha>`, never a bare "the helper".
+
+Any measurement of helper behaviour has to state WHICH COPY it ran, because
+an installed helper and a checkout can be different programs. git is absent
+in CI, so the sha comes from git when git exists, else from the CI
+environment, else it is honestly `unknown` - never guessed.
+````
+
+<a id="prose-1999-123"></a>
+
+### scripts/check-negative-controls.py:633-644 _census_rule docstring
+
+Historical excerpt (not a current procedure):
+
+````text
+The census extraction rule, loaded from THIS CHECKOUT, or None.
+
+THE RULE COMES FROM THE PROGRAM, THE DOCUMENT FROM `--root`. Loading the
+rule from `root` would execute the target tree's own Python - and `--root`
+is pointed at fixture trees on every run of this file's own control. It is
+also wrong on the merits: "what counts as a census subject" is this
+repository's rule, not something each tree redefines.
+
+None means the rule is UNREADABLE, never "there are no subjects". Every
+caller reports `unknown` on it; an absent rule must not read as an empty
+census, which would make membership vacuously perfect.
+````
+
+<a id="prose-1999-124"></a>
+
+### scripts/check-negative-controls.py:663-686 Census docstring
+
+Historical excerpt (not a current procedure):
+
+````text
+What ADR 0008's table says, as three separate facts (issue #1036).
+
+`rows` alone was the whole denominator, and printing it beside a count of
+REGISTERED CONTROLS produced `21 of 89` - a sentence whose two numbers come
+from populations nothing relates. This carries the relationship instead:
+
+rows        how many instruments the census enumerates. The denominator.
+subjects    WHICH instruments, so a registered control's gate can be
+            resolved against them. None when the rule or the document
+            could not be read - never an empty set, which would report
+            every registered control as a non-member.
+external    how many of those rows name a subject the document itself
+            declares has no file under `scripts/` (`ruff`, `pytest`,
+            `gitleaks`, `make`, the `lib.*` entry points). The denominator
+            is not homogeneous and said nothing about it.
+
+            THESE ARE NOT "UNREGISTRABLE", and the issue that asked for
+            this count corrected itself on exactly that word. They cannot
+            carry a marker THEMSELVES, but `controls/secret-scan` already
+            covers `gitleaks` by wrapping it in
+            `scripts/secret-scan-check.sh`. Wrapping is the route for the
+            rest, so this number describes the CURRENT DISCOVERY RULE, not
+            a ceiling on what can be controlled.
+````
+
+<a id="prose-1999-125"></a>
+
+### scripts/check-negative-controls.py:704-711 instrument_census docstring
+
+Historical excerpt (not a current procedure):
+
+````text
+The instrument census (`controls/census.md`): how many rows, which subjects, how many external.
+
+WHICH DOCUMENT is the census is asked of the census rule's `resolve_adr`
+(issue #1264), so a repository that files the decision elsewhere - kyle's
+`docs/adr/0005-...` - gets a universe instead of `unknown` by construction.
+With the rule unloadable only the default path is tried, which is what this
+function did before, and the membership half reports the rule's absence.
+````
+
+<a id="prose-1999-126"></a>
+
+### scripts/check-negative-controls.py:766-777 split_nonmembers docstring
+
+Historical excerpt (not a current procedure):
+
+````text
+`(excluded_controlled, neither)` (issue #1268, ruling R1).
+
+`instrument-census-check.py` already forces every `scripts/` file into a
+census row or an exclusion, so a registered gate that is not a census member
+is normally EXCLUDED AND CONTROLLED - someone decided it is out of the bound
+and someone else controlled it anyway. That is legitimate and is NAMED, not
+failed. A registration in NEITHER table is what fails: unreachable while the
+census gate is green, and exactly what a bypassed census gate would let in.
+With the exclusions unread, nothing can be called excluded, so every
+non-member counts as in neither - the reading that fails, not the one that
+passes.
+````
+
+<a id="prose-1999-127"></a>
+
+### scripts/check-negative-controls.py:814-821 discovery_scope docstring
+
+Historical excerpt (not a current procedure):
+
+````text
+Where registrations are looked for, DERIVED from the shared rule (#1276).
+
+The census rule module's `DISCOVERY_SOURCES` is the one list both readers
+move with. When that module cannot be loaded, only the (recursive)
+`scripts/` kind is read - and the line SAYS the Makefile and `lib/` kinds
+were not, rather than printing the old sentence as though nothing else
+existed to read.
+````
+
+<a id="prose-1999-128"></a>
+
+### scripts/check-negative-controls.py:861-874 make_invocation_problem docstring
+
+Historical excerpt (not a current procedure):
+
+````text
+Why a make-target control's invocation does not run exactly its target.
+
+Returns None when `invocation` is a plain `make` argv - argv[0]'s basename is
+`make`, with no `sh -c`, `env` or other wrapper - whose GOALS are exactly
+`["{target}"]` and whose makefile is `{gate}` (named at most once) or the
+default. Goals are the tokens that are not options, not an option's
+argument and not `VAR=value` assignments. Anything this cannot parse is a
+refusal, never a guess (#1276, orchestrator review of #1334).
+
+WHAT THIS DOES NOT BIND: the declared target's own recipe. A rule whose
+recipe runs `$(MAKE) other` is the target's own behaviour, and scoring it is
+scoring that target; what is enforced is that the COMMAND asks for no other
+goal and loads no other makefile.
+````
+
+<a id="prose-1999-129"></a>
+
+### scripts/check-negative-controls.py:957-965 adjacent_targets docstring
+
+Historical excerpt (not a current procedure):
+
+````text
+The target(s) of the rule a Makefile registration sits directly above.
+
+ADJACENCY IS WHAT A REGISTRATION ASSERTS (#1276 keeps the rule `evaluate`
+enforces for files). In a Makefile the gate is one rule among many, so "next
+to" is literal: the directive line, then only comment lines, then the rule.
+A blank line ends the block - a directive separated from its rule by a gap is
+a comment about something else, and reading through it would let a marker
+float to whatever rule happens to come next.
+````
+
+<a id="prose-1999-130"></a>
+
+### scripts/check-negative-controls.py:998-1016 registration_subject docstring
+
+Historical excerpt (not a current procedure):
+
+````text
+The census subject a registration is about: a file name, `make:<target>`,
+or - for a `lib/` module (issue #1394) - its package, dotted.
+
+For a Makefile registration the target comes from the MANIFEST, checked
+against the rule the marker sits above - not from the rule alone, because a
+rule may define several targets (`alpha beta:`) and adding a neighbour to it
+must not change which gate is registered (counter-model review, #1276). A
+manifest that cannot be read, or names a target the rule does not define,
+reads `make:?`: never a member, so it FAILS rather than guessing.
+
+A `lib/` module's subject is a PURE FUNCTION of the registering file's own
+path (`lib_module_subject`, in the shared census rule module) - there is no
+separate manifest field to cross-check it against, unlike a Makefile
+target: the marker and the subject live in the same one file, so there is
+no neighbour for an edit to silently re-point at. `root` is needed only to
+recover that file's path relative to it; a path this function cannot place
+under `root` (should not happen - `discover` only ever yields paths under
+it) reads as the plain-file case rather than guessing a subject.
+````
+
+<a id="prose-1999-131"></a>
+
+### scripts/check-negative-controls.py:1046-1057 census_membership docstring
+
+Historical excerpt (not a current procedure):
+
+````text
+`(members, nonmembers)` for the discovered registrations (issue #1036).
+
+The gate a registration covers is the FILE THE DIRECTIVE LIVES IN -
+`evaluate` refuses any manifest that declares otherwise - so the census
+subject to resolve against is that file's basename (or, since #1394, its
+`lib/` package), which is the form the census table uses.
+
+`(None, None)` when the census subjects could not be read. An unreadable
+membership list must not report every control as a non-member, and must not
+report every control as a member either: both are confident answers to a
+question nothing answered.
+````
+
+<a id="prose-1999-132"></a>
+
+### scripts/check-negative-controls.py:1066-1086 discover docstring
+
+Historical excerpt (not a current procedure):
+
+````text
+Every REGISTRATION in `scripts/`, not every gate (issue #986).
+
+This used to call `REGISTRATION_RE.search`, which returns the FIRST match
+and stops. The pattern carries `re.MULTILINE` and so anticipates several
+registrations in one file, but the call could only ever yield one, and the
+docstring said "every gate carrying a registration directive" - accurate
+about gates and silent about the thing a reader wants, which is controls.
+
+A gate declaring three controls contributed one pair; the other two were
+never executed, never scored, and never reported as unregistered. The
+register's whole purpose is answering "is this instrument controlled", so a
+gate with one weak control and two strong ones scored as its weak one, and
+an author adding a second control to close a known blind spot got no credit
+and no warning.
+
+LATENT when this was fixed - three gates registered, each declaring exactly
+one, so `.search` and `.finditer` agreed. That is the reason to fix it now
+rather than after: it must land WITH or BEFORE the denominator (#979),
+because a count over an incomplete population is an undercount wearing an
+authoritative number.
+````
+
+<a id="prose-1999-133"></a>
+
+### scripts/check-negative-controls.py:1196-1208 _run docstring
+
+Historical excerpt (not a current procedure):
+
+````text
+`(exit code, output, diagnostic)`, or `(UNRUNNABLE, "", why)` when
+execution or fixture cleanup could not be verified.
+
+`output` is stdout and stderr TOGETHER, newline-joined, because that is what
+`detect_signal` is matched against: a gate is free to report its findings on
+either stream, and which one it picked is not a property a control should
+have to know. The joining newline matters - a `^`-anchored pattern would
+otherwise miss the first stderr line whenever stdout ended without one.
+
+The diagnostic (the LAST stderr line) is kept as well, and printed on every
+case line: it is what puts `FileNotFoundError: ...` in front of a reader
+rather than leaving them with a bare exit code.
+````
+
+<a id="prose-1999-134"></a>
+
+### scripts/check-negative-controls.py:1249-1283 _observe docstring
+
+Historical excerpt (not a current procedure):
+
+````text
+What the run SAYS happened - five answers, not two (issues #946, #1117, #1129).
+
+The exit code alone cannot separate "I found the planted problem" from "I
+fell over", because a crash exits non-zero too. So a non-zero exit is only
+read as detection when the gate also emitted its declared signal; without it
+the honest answer is UNSIGNALLED, which is neither verdict.
+
+PRECEDENCE IS MOST-SPECIFIC-FIRST and every step of it is load-bearing:
+`unavailable`, then `unknown`, then `signal`.
+
+`unavailable` before `signal` is argued in the docstring section "ITS TOOL
+IS MISSING IS NOT IT STOPPED DISCRIMINATING": the two messages are not
+separable in the other direction for `flow-driver-retirement-check.sh`,
+whose unavailability line is a legitimate member of its own detection
+pattern.
+
+`unavailable` before `unknown` is the same rule one level down, and it is
+why the order is not merely tidy. `shellcheck-gate.sh` reports its absent
+linter AND its other refusals through one `shellcheck-gate: UNKNOWN - `
+marker, so the tool-absent line is a strict SUBSET of the refusal marker.
+Reversed, a host that simply lacks shellcheck would observe UNKNOWN, be
+scored against an expectation, and turn an environment fact back into a gate
+alarm - the #1117 defect restored by the change that cites it.
+
+The constraints that keep any of these from being a fail-open are enforced
+by the caller, against real output.
+
+A GOOD EXIT IS NOT A GOOD ANSWER WHEN THE ANSWER IS A WARNING (issue #1350).
+The mirror of #946 on the other side: a gate whose correct answer on the
+known-good input is a warn exits non-zero there, and EVERY warn shares that
+code, so `good_exit` alone accepts any warning at all. When a control
+declares `good_signal`, a good exit without it is UNSIGNALLED - it exited
+like a clean run without saying what a clean run says. Unset, this branch is
+never taken and every control scores exactly as before.
+````
+
+<a id="prose-1999-135"></a>
+
+### scripts/check-negative-controls.py:1300-1305 _missing_signal docstring
+
+Historical excerpt (not a current procedure):
+
+````text
+Which declared signal an UNSIGNALLED run lacked (issue #1350).
+
+UNSIGNALLED at the good exit code can only come from `good_signal`; at any
+other code it is the detection signal. Naming the wrong one sends a reader to
+the wrong regex.
+````
+
+<a id="prose-1999-136"></a>
+
+### scripts/check-negative-controls.py:1332-1349 _ambiguous docstring
+
+Historical excerpt (not a current procedure):
+
+````text
+Can a REFUSAL and a FINDING be told apart in this output? (issue #1129)
+
+Consulting `unknown_signal` before `detect_signal` is a precedence rule, not
+a licence for the two to overlap: where both match one output, the ordering
+silently decides which of two honest-looking patterns wins, and a gate that
+started REPORTING what it used to REFUSE keeps scoring UNKNOWN and passes.
+
+A FUNCTION RATHER THAN AN INLINE TEST because it has THREE call sites, and
+the counter-model review of this change (codex/gpt-6-astra, MEDIUM) found
+the first cut had only one. It ran over the CASE loop alone, so ambiguous
+output was refused when the current gate produced it and ACCEPTED as
+anchor agreement when the ANCHOR produced it - and an anchor is a different
+program, so a check on the gate is no evidence about it. The control then
+reported PASS on exactly the evidence this function exists to reject.
+
+Callers must skip it for an observation already identified as UNAVAILABLE,
+for the reason argued at the call site.
+````
+
+<a id="prose-1999-137"></a>
+
+### scripts/check-negative-controls.py:1362-1374 _anchor_output_fault docstring
+
+Historical excerpt (not a current procedure):
+
+````text
+The reason this anchor's output cannot be read at all, or "" (issue #1129).
+
+The current gate's output is held to two rules about the refusal marker: it
+may not be ambiguous with the detection signal, and it may not accompany a
+CLEAN exit. Both were enforced over the cases only, and the counter-model
+review of this change found each gap in turn - an anchor is a DIFFERENT
+PROGRAM, so a check on the gate is no evidence about it, and both anchor
+loops were accepting output the gate-side rules reject one function earlier.
+
+Returned as a SENTENCE rather than a bool because both call sites need to
+say which fault and where, and a third and fourth copy of these two
+conditions is how they drifted apart the first time.
+````
+
+<a id="prose-1999-138"></a>
+
+### scripts/check-negative-controls.py:1391-1397 _mismatch docstring
+
+Historical excerpt (not a current procedure):
+
+````text
+The sentence for this direction, or an honest fallback naming both.
+
+The fallback is not decoration: a pair absent from the table means this
+function has fallen behind the vocabulary, and printing a WRONG sentence
+from a default would be worse than printing a plain one - it is the same
+"confident verdict it is not entitled to" the whole file exists to refuse.
+````
+
+<a id="prose-1999-139"></a>
+
+### scripts/check-negative-controls.py:1444-1449 _anchor_label docstring
+
+Historical excerpt (not a current procedure):
+
+````text
+Which anchor, of which kind, on which case (issue #1268).
+
+Diagnostics printed `anchor n/a` for every constructed anchor - the sha
+field - with no case, so a control with two anchors and three cases produced
+lines nobody could attribute.
+````
+
+<a id="prose-1999-140"></a>
+
+### scripts/check-negative-controls.py:1465-1483 _tracking docstring
+
+Historical excerpt (not a current procedure):
+
+````text
+Are this control's files IN THE REPOSITORY? (issue #978)
+
+A control is exercised from the WORKING TREE. So a control whose case files
+are untracked behaves correctly, discriminates, and reports PASS - while the
+same commit in a clean clone has no cases at all. A green from a control that
+does not exist downstream is indistinguishable from a green from one that
+does, and that is the whole defect.
+
+Observed twice on 2026-09-15 from one root cause: `.gitignore` carries a
+blanket `*.json` negated only by `!controls/*/control.json`, one level deep,
+so nested manifests under `controls/*/cases/**` were silently skipped by
+`git add -A`. #964 shipped that way; #953's selftest reported 14/14 against
+files that were not in the repository.
+
+Returns `unverified` when git is absent - which is the CI image, by design
+(see the vendored-anchor note above). `unverified` is neither a pass nor a
+failure; `UNTRACKED` is a failure, because it names a green that will not
+survive a clone.
+````
+
+<a id="prose-1999-141"></a>
+
+### scripts/check-negative-controls.py:1528-1537 evaluate docstring
+
+Historical excerpt (not a current procedure):
+
+````text
+Score one control, then - under `--verify-provenance` - compare its
+historical anchors with their commits WHATEVER the scoring concluded.
+
+The comparison is a separate pass on purpose (issue #1732, counter-model
+review). Scoring returns early in some sixty places: a control whose tool is
+absent (UNAVAILABLE, excused by `make verify`), a malformed manifest, a
+failing case. Provenance computed inside that path was skipped by every one
+of them, so a tampered anchor on a control that could not RUN here went
+unexamined and the run passed. Whether an anchor is the artifact its
+manifest names does not depend on whether the gate's tool is installed.
+````
+
+<a id="prose-1999-142"></a>
+
+### scripts/check-negative-controls.py:1545-1549 _historical_defect docstring
+
+Historical excerpt (not a current procedure):
+
+````text
+Why a `kind: historical` anchor cannot be compared at all, or None.
+
+A declaration that says "this is the code at a commit" and then names no
+usable commit, no origin file or no anchor file is still a registered
+historical anchor. It is counted, and it is could-not-compare.
+````
+
+<a id="prose-1999-143"></a>
+
+### scripts/check-negative-controls.py:1561-1577 _verify_historical_anchors docstring
+
+Historical excerpt (not a current procedure):
+
+````text
+Compare every registered historical anchor of one control with its commit.
+
+THE POPULATION IS A DECLARATION, NOT A JUDGEMENT: every entry of the
+manifest's `anchors` whose `kind` is `historical`, however badly formed.
+Three review passes each found a registration this pass had quietly decided
+was not historical "enough" to count - a placeholder sha, a missing origin, a
+missing path - and which then left the run uncounted and green. So nothing
+is filtered: `historical_registered` counts them all, and each lands in
+exactly one of compared, uncompared (could not look: the declaration is
+unusable, no git, no such commit here, no anchor file) or unexamined (its
+bytes already disagree with the recorded digest, which is MISMATCH and
+fails by itself). A manifest whose `anchors` cannot be read as a list is
+could-not-look for the whole control.
+
+Provenance is only ever STRENGTHENED towards a failure here - a MISMATCH or
+UNCOMPARED found by this pass replaces a weaker word from scoring, never
+the reverse.
+````
+
+<a id="prose-1999-144"></a>
+
+### scripts/check-negative-controls.py:2731-2757 _headline docstring
+
+Historical excerpt (not a current procedure):
+
+````text
+The sentence everyone quotes - as a relationship, not a fraction (#1036).
+
+`21 of 89 enumerated instruments carry a control that discriminates` was
+two independently-derived counts printed as one ratio. The numerator was
+REGISTERED CONTROLS, the denominator ADR 0008 CENSUS ROWS, and nothing
+asserted a registered control's gate appeared in the census at all - so the
+line read "21 of the 89 are controlled" and meant "21 controls exist, some
+unknown number of which are among the 89". A registered control whose gate
+was absent from the census produced exactly the same output as one present.
+
+Three facts now, each with its own population:
+
+  how many controls were REGISTERED AND DISCRIMINATE          (the numerator)
+  how many of those are CENSUS MEMBERS, and which are not     (the relation)
+  what the DENOMINATOR is made of                             (the composition)
+
+A non-member is NAMED. That is the whole remedy asked for, and it is derived
+- there is no list to maintain and no exception to remember.
+
+`results` IS THE DISCRIMINATING POPULATION AND `registered` IS EVERY
+REGISTRATION (issue #1117). They were the same number until UNAVAILABLE
+existed, because anything short of PASS failed the run and never reached
+this sentence. They can differ now, and the sentence keeps them apart on
+purpose: "23 registered" is a fact about the register, "21 of 90 carry a
+control that discriminates" is a fact about this run, and collapsing them
+would let an unexamined control read as a covered instrument.
+````
+
+<a id="prose-1999-145"></a>
+
+### scripts/check-negative-controls.py:2799-2806 _aggregate_provenance docstring
+
+Historical excerpt (not a current procedure):
+
+````text
+Conservative: a `MISMATCH` anywhere survives, and `ok` needs EVERY anchor.
+
+Assigning per anchor into the single result field let the LAST anchor win, so
+a `MISMATCH` on an earlier one disappeared and the reported provenance
+depended on list order rather than on evidence. Provenance may be strengthened
+only by verification, never by position - the same rule that keeps
+`unverified` from printing as `ok`.
+````
+
+<a id="prose-1999-146"></a>
+
+### scripts/check-negative-controls.py:2840-2844 _main_ancestry docstring
+
+Historical excerpt (not a current procedure):
+
+````text
+Prove retention by an explicit main ref; never infer it from HEAD.
+
+The verdict describes the available main snapshot, not an unseen remote.
+A shallow boundary or missing reference cannot establish this policy.
+````
+
+<a id="prose-1999-147"></a>
+
+### scripts/check-negative-controls.py:2911-2916 _provenance docstring
+
+Historical excerpt (not a current procedure):
+
+````text
+`ok` after byte comparison and historical main retention; else a named state.
+
+Never `ok` on a digest the manifest supplies about itself alone - that would
+only prove the file has not changed since someone wrote the digest down, not
+that it is the historical artifact it claims to be.
+````

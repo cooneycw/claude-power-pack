@@ -587,3 +587,1192 @@ qualifiers such as `/qa:test` being single-session) are not lost.
 - `/cpp:dockers` - Docker container status, health, project linkages
 - `/self-improvement:deployment` - Retrospective analysis after failed deploys
 - `/cpp:happy-check` - Check happy-cli version (optional)
+
+
+## Prose preservation (#1999)
+
+These source-indexed excerpts preserve rationale removed from the live files
+at `ca8f2d78697518f84675987c375f4e16e7ebac8a`. They describe the decisions and
+measurements at the time of each original comment, not current acceptance
+results. Read the live source and control manifests for current contracts.
+Repeated paragraphs already present in this reference are indexed rather
+than copied again. Source line ranges refer to that pre-trim revision.
+
+<a id="prose-1999-148"></a>
+
+### .woodpecker.yml:1042-1050
+
+Historical excerpt (not a current procedure):
+
+````text
+The gate derives its own file list and prints the denominator it
+examined. This image has no git, so it falls back to a pruned find and
+says `source=find` - which is also the blind spot worth naming: a CI
+clone has no untracked files, so untracked scripts are visible ONLY to
+`make shellcheck` locally. Neither surface sees the whole universe.
+
+NOTHING DEPENDS ON THIS STEP since #1086 - the staging moved to
+`shellcheck-stage` above - so its 30s is off the critical path. It is
+still a HARD gate: a finding here reddens the pipeline on its own line.
+````
+
+<a id="prose-1999-149"></a>
+
+### .woodpecker.yml:1000-1029
+
+Historical excerpt (not a current procedure):
+
+````text
+STAGING ONLY, SPLIT OUT OF THE GATE (issue #1086). `validate` depends on the
+shellcheck side of the pipeline for exactly one thing - the PINNED binary in
+`.ci-bin` - and the copy takes about a second. The gate that produced it in
+the same step takes THIRTY, measured directly rather than inferred from the
+step time:
+
+$ time sh scripts/shellcheck-gate.sh
+shellcheck-gate: ok - 103 file(s) scanned at severity=error, 0 findings.
+real  0m30.381s
+
+So `pytest` - 84% of this pipeline's wall clock - sat behind a lint whose
+OUTPUT it never reads. `jq-stage` above already had the right shape; this is
+the same split applied to the tool that predates it. The gate itself keeps
+running, unchanged, in the fan-out below where nothing waits on it.
+
+PINNING IS THE WHOLE POINT OF STAGING, not a detail of it: apt in that image
+supplies shellcheck 0.9.0 while this pins 0.10.0, and running the gate under
+two different linters would make `controls/shellcheck-gate`'s verdict depend
+on which container reached it.
+
+WHAT HAPPENS IF THIS STEP SILENTLY STOPS STAGING: the consumers do NOT go
+quietly green. `scripts/shellcheck-gate.sh` reports UNKNOWN and exits 2 when
+the binary is absent - never 0 - and `check-negative-controls.py` refuses to
+SKIP a control it cannot run, so `negative-controls` reddens rather than
+reporting a shorter battery. Unchanged by #1117: that issue renamed the
+verdict here from UNSIGNALLED to UNAVAILABLE, which is a different DIAGNOSIS
+and not a softer one - the step above passes bare `--strict`, which fails on
+it exactly as before. `tests/test_shellcheck_stage.py` holds that
+refusal as a committed case, because "the tool was there on every run so far"
+is not evidence about what happens when it is not.
+````
+
+<a id="prose-1999-150"></a>
+
+### .woodpecker.yml:973-993
+
+Historical excerpt (not a current procedure):
+
+````text
+THE SECOND HALF OF THE SAME QUESTION (issue #970). `negative-controls` above
+asks "does this control discriminate". It cannot ask "does this BATTERY cover
+the gate", and no reading can: an instrument is a stack of protections, one
+end-to-end case travels only its own path, and every other protection can be
+deleted with the battery still green. On 2026-09-15 a second model disabled
+four protections of a freshly-merged tool one at a time and all nine of its
+committed controls kept passing, exit 0 every time.
+
+So this step breaks each DECLARED protection in turn and requires a control to
+fail. Its own step for the same reason the one above has one, and AFTER it in
+the dependency order deliberately: every mutation is scored against a battery
+that must be green first, so a register already red would make every mutation
+read CAUGHT for free. Running the two in parallel would let that happen
+without anything saying so.
+
+It needs the same PINNED tools - it drives the same batteries - and uv here is
+not decoration: `{python}` in a manifest's declared battery resolves to the
+interpreter running the probe, and the sandbox it builds holds TRACKED FILES
+ONLY, so a battery that resolves its runner by walking parents for a .venv
+finds none. Under a bare interpreter such a battery reports every case UNKNOWN
+and the step would redden on an environment fact.
+````
+
+<a id="prose-1999-151"></a>
+
+### .woodpecker.yml:898-937
+
+Historical excerpt (not a current procedure):
+
+````text
+`.ci-bin` carries the PINNED shellcheck staged by shellcheck-stage
+and the PINNED jq staged by jq-stage.
+The harness refuses to SKIP a control it cannot run - so a registered
+control's tool must be present HERE, not merely somewhere in the
+pipeline. Since #1117 it reports that refusal as UNAVAILABLE rather than
+UNSIGNALLED or BLIND, which is a better DIAGNOSIS and deliberately not a
+softer verdict: BARE `--strict` still fails on it.
+
+DO NOT ADD `--allow-unavailable` HERE. That flag exists for `make verify`
+on a developer box, which may legitimately lack gitleaks, shellcheck or
+jq. This step stages all three on purpose, so an absent one means a
+staging step stopped delivering - and the note under `shellcheck-stage`
+below, plus tests/test_shellcheck_stage.py, both rest on this step
+REDDENING in exactly that case rather than reporting a shorter battery.
+
+ARE THE ANCHORS WHAT THEIR MANIFESTS SAY THEY ARE? (issue #1732)
+On a PULL REQUEST the battery also runs `--verify-provenance`, which
+byte-compares every HISTORICAL anchor with the commit it claims to come
+from. Until #1732 nothing passed that flag anywhere.
+
+PULL REQUESTS ONLY: a push to main is a tree a pull-request pipeline
+already verified, so main pushes do not run it and do not pay for the
+history it needs.
+
+IT NEEDS HISTORY. The clone is `--depth=1`, where a historical anchor's
+commit does not exist. `counter-model-enrolment` deepens the same shared
+workspace on pull requests and may be doing so at this moment, so the
+loop re-reads the clone's state on every attempt: whichever step gets
+there first deepens it, and the other finds it already done.
+
+IT CANNOT PASS BLIND, in either of two ways. In a shallow clone the
+harness answers UNCOMPARED for a historical anchor, not `unverified`,
+and `--strict` fails on it - so a run that lost its history reds, where
+before #1732 it would have printed `unverified` for every control and
+stayed green. And an event this step cannot name is a failure, not a
+quiet run without the flag.
+
+IN THE SAME STEP, NOT A SECOND ONE: scripts/control-ci-deps-check.py
+derives the environment the controls must satisfy from the ONE step that
+runs this harness, and a second would also run the whole battery twice.
+````
+
+<a id="prose-1999-152"></a>
+
+### .woodpecker.yml:816-872
+
+Historical excerpt (not a current procedure):
+
+````text
+Negative controls (issue #924). Every registered gate must still DISCRIMINATE -
+report BAD on a known-bad input and GOOD on a known-good one - and each control
+must be demonstrated against an anchor that MISSES the known-bad input, which is
+what proves the control would notice the gate regressing. A control carrying no
+anchor is UNPROVEN and fails here: forgetting to prove a control can fail
+produces a red rather than a silence, which is the whole point.
+
+A non-zero exit is NOT by itself a detection (issue #946). A gate that crashes
+exits non-zero too, so this step reads the gate's OUTPUT as well: the manifest's
+`detect_signal` must appear, or the verdict is UNSIGNALLED and the step reddens.
+Before that, this step was green for a gate that fell over and reported nothing.
+
+Its own step, not folded into `validate`, so a gate that stops discriminating
+fails on its own line - the same reason #556 and #591 each got one. Stdlib-only
+and GIT-FREE: the anchor is vendored precisely because git is absent from this
+image (the #451/#489/#577 trap), so provenance reports `unverified` here and is
+byte-verified against git history on a dev box and in the pre-push hook.
+DO NOT ADD `depends_on: [validate]` HERE (issue #1163). It looks like the
+cheap way to give this step a virtualenv, and it would make the battery
+SILENT exactly when it matters: Woodpecker SKIPS a step whose dependency
+failed, so a red `validate` would suppress every control's verdict rather
+than reporting it. The battery exists to catch blind instruments; making it
+downstream of the step most likely to fail means nobody hears from it on a
+red tree. It would also make one step's verdict depend on another step's
+side effect, which is the ambient-state coupling this repository keeps
+recording against itself.
+
+Syncing here instead (`uv sync --extra dev --frozen`, measured 0.887s cold)
+was the other candidate, and it adds a NETWORK dependency to a step that has
+none - where a registry outage and a blind instrument look alike in the log.
+
+Neither was needed: #1163 removed the need instead, by deferring the
+re-exports in `lib/cicd/__init__.py` and the module-scope imports in
+`lib/cicd/cli.py` that reached pydantic. A control can now exercise a gate
+whose path runs `python3 -m lib.cicd` with no venv, no network and no
+pydantic - verified as a whole control under this exact image digest with
+--network none and a read-only workspace.
+COUNTER-MODEL ENROLMENT AT THE MERGE BOUNDARY (issue #1452). The finish gate
+asks "is a counter-model review recorded for this branch?" only when someone
+runs it, and 7 of the 40 merged PRs before #1452 never did - they merged with
+no receipt and nothing noticed. This step asks on every pull request, through
+the SAME evaluation (`flow-finish-gate.sh --enrolment-only`), not a copy.
+
+PR EVENTS ONLY. On a main push the PR's branch commits are gone (CPP squash-
+merges), so ancestry answers no for every receipt; the gate documents why a
+main-side copy of this check would red every merged PR.
+
+THE HISTORY FETCH IS LOAD-BEARING. The clone is `--depth=1`, where "no receipt
+reachable from HEAD" may be truncation rather than absence; the gate answers
+`undecidable` there, and in this mode undecidable exits 5, never 0. So the step
+deepens the clone first (the repository is public; no credential is needed).
+A fetch that fails reds the step with its own message: retry it, it is not a
+finding about the change.
+
+`--branch` IS LOAD-BEARING TOO. The checkout is a detached SHA, so without it
+ancestry alone decides and a receipt recorded for ANOTHER branch would satisfy
+this PR - the anchor of controls/counter-model-enrolment-ci is exactly that.
+````
+
+<a id="prose-1999-153"></a>
+
+### .woodpecker.yml:797-809
+
+Historical excerpt (not a current procedure):
+
+````text
+Shared permission-risk taxonomy gate (issue #576). CPP classifies command
+risk in TWO places that must agree on what is dangerous: the canonical
+scripts/classify-tool-risk.py (used by /security:permissions) and the
+inline copy vendored into scripts/hook-permission-census.sh (kept
+self-contained so the census hook stays fail-open). If DESTRUCTIVE_TOKENS
+or CODE_EXEC drift apart, a command one classifier calls dangerous can be
+proposed as an allow rule by the other - the taxonomy is safety-critical,
+so this is a HARD gate (--strict, exit 1), not an advisory.
+
+The guard shipped with #495 documenting --strict "(for CI)" and was then
+wired into nothing at all - no step, no target, no test - the same
+dormant-capability shape #591 fixed for the eli5 vendor link. Stdlib-only
+and git-free, so it runs directly under the slim image (the #451/#489 trap).
+````
+
+<a id="prose-1999-154"></a>
+
+### .woodpecker.yml:767-783
+
+Historical excerpt (not a current procedure):
+
+````text
+Vendored eli5-gate core gates (issue #591). The canonical home of the
+/flow:eli5 necessity gate is cooneycw/eli5-gate; CPP vendors its core
+between the eli5-core markers. The drift script for that link existed and
+worked but was invoked by NOTHING - no step, no target, no test - so a stale
+core was invisible. Two steps, because they catch different failures:
+
+eli5-vendor-check   HARD gate, offline. Verifies the checked-in core still
+matches the hash pinned in .claude/eli5-vendor.json,
+i.e. nobody edited the vendored copy instead of the
+canonical repo. Stdlib-only and network-free, so it
+runs directly under the slim image (no curl, no git -
+the #451/#489 trap).
+eli5-upstream-drift ADVISORY, network. The manifest pins what WAS vendored
+and therefore cannot notice that upstream MOVED; only
+a live fetch can. `failure: ignore` plus the script's
+own fail-open behavior means neither drift nor an
+offline runner can redden the pipeline - it reports.
+````
+
+<a id="prose-1999-155"></a>
+
+### .woodpecker.yml:741-759
+
+Historical excerpt (not a current procedure):
+
+````text
+Undeclared-import gate (issue #1041). `dependency-audit` above asks OSV about
+what uv.lock PINS; a package imported directly and declared nowhere is never
+queried, so it cannot appear in any advisory row however vulnerable it is.
+That blind spot was stated in docs/security/dependency-advisory-dispositions.md
+and had three live instances, unseen since the initial commit.
+
+NO `uv sync`, unlike its neighbour: this gate is stdlib-only (`ast` +
+`tomllib`) and reads COMMITTED METADATA ONLY - pyproject.toml and the tree. It
+deliberately never consults importlib.metadata, because that reads what is
+INSTALLED and the verdict would then depend on which container reached it,
+which is the ambient-scan failure #1044 closed one gate over.
+
+The selftest runs FIRST and is not decoration: a scan that cannot see prints
+the same clean line as a clean tree, so the real code path is pointed at a
+committed tree holding a planted `import requests` it must report before any
+clean verdict is issued here.
+
+HARD, with no `failure: ignore`: a finding or a stale ledger line exits 1, and
+UNKNOWN exits 2. Unknown is not a pass.
+````
+
+<a id="prose-1999-156"></a>
+
+### .woodpecker.yml:701-732
+
+Historical excerpt (not a current procedure):
+
+````text
+Python static security analysis (issue #962). CPP ran no SAST at all, over
+113 tracked files under lib/ and scripts/ - while lib/security/ is this
+repository's own secret scanner and lib/creds/ handles credential
+retrieval. A repository shipping security tooling that runs no static
+analysis over that tooling is the gap this step closes.
+
+ITS OWN STEP, not folded into `validate`, for the reason #556, #591 and
+#961 each got one: a security finding lands on its own line rather than
+inside a lint failure.
+
+`uv sync --frozen` because bandit is PINNED IN THE DEV EXTRA rather than
+fetched with `uvx`. A linter's ruleset moves between releases, and the
+shellcheck steps below already record what that costs - "running the gate
+under two different linters would make the control's verdict depend on
+which container reached it". The lock buys the same parity for a Python
+tool, which cannot be pinned by image digest the way a static binary can.
+
+`--selftest` RUNS FIRST, AND THAT ORDER IS THE POINT. A broken scan's zeros
+look exactly like real ones, so before any clean verdict is issued the same
+live path is pointed at a committed fixture holding a B307 `eval` it must
+report and a clean fixture it must not. Its ability to ADJUDICATE on
+replayed input is proven separately by controls/bandit-audit, which the
+`validate` pytest run and the negative-controls step both drive - and which
+replays captures precisely because THIS binary is absent from the bare
+`python3` those steps run.
+
+HARD, with no `failure: ignore`: an unaccounted MEDIUM+ finding exits 1, a
+stale allowlist line exits 1, an inline `# nosec` or any `--skip` reaching
+the tool exits 1, and UNKNOWN - bandit unavailable, a file it could not
+parse, a zero-file population, an unreadable ledger - exits 2. Unknown is
+not a pass (the shellcheck gate's rule for a missing binary), and "no
+finding" and "could not look" never print the same sentence.
+````
+
+<a id="prose-1999-157"></a>
+
+### .woodpecker.yml:666-693
+
+Historical excerpt (not a current procedure):
+
+````text
+Dependency vulnerability audit (issue #961). CPP ran none: both sets of
+advisories it carried were found by a person looking - #922 on the root lock,
+#943 on mcp-evaluate - and the only variable was whether anyone was looking
+that week. Both are now resolved (#922 by upgrading, #943 by retiring the
+subproject), which is why this step's ledger is empty; the step remains
+because "nothing to report today" and "nobody is looking" are the two states
+it exists to keep apart.
+
+Its own step, not folded into `validate`, for the reason #556 and #591 each
+got one: an advisory lands on its own line rather than inside a lint
+failure. Unlike the three steps above it this one is NOT stdlib-only and NOT
+offline - it needs `uv` (present in this image) and the OSV advisory feed -
+which is exactly why `make verify` does not carry it and why its negative
+control replays committed captures instead of auditing live.
+
+`--selftest` RUNS FIRST, AND THAT ORDER IS THE POINT. A broken scan's zeros
+look exactly like real ones, so before any clean verdict is issued the same
+live path is pointed at a 2019 PyYAML pin it must report and a clean pin it
+must not. Its ability to DISCRIMINATE on replayed input is proven separately
+by controls/dependency-audit, which the `validate` pytest run and the
+negative-controls step both drive.
+
+HARD, with no `failure: ignore`: a finding exits 1, a suppression that
+suppresses nothing exits 1, and UNKNOWN - pip-audit unreachable, `uv`
+missing, the feed down, or a zero-file population - exits 2. Unknown is not
+a pass (the shellcheck gate's rule for a missing binary), and "no advisories
+found" and "could not reach the feed" never print the same sentence, which
+is what issue #961 asks to be decided explicitly.
+````
+
+<a id="prose-1999-158"></a>
+
+### .woodpecker.yml:642-659
+
+Historical excerpt (not a current procedure):
+
+````text
+Would a registered control RUN in the image `negative-controls` uses? (#1036)
+
+ITS OWN STEP, AND DELIBERATELY NOT FOLDED INTO `negative-controls`. This gate
+exists because one control's unmet dependency takes the whole battery down -
+the harness refuses to skip a control it cannot run, so the register becomes
+the thing that cannot report. A tripwire for that failure has to be able to
+answer WHILE the battery is red, which it cannot do from inside it.
+
+It also runs in `make verify`, which is where it earns its keep: the battery
+itself is excluded from `verify` for an environment reason, so this is the
+only local instrument that asks the question at all. Here it is the half
+nobody can skip.
+
+It reads `.woodpecker.yml` and the manifests and RUNS NOTHING, so it needs no
+staged binary and cannot itself become the dependency failure it reports -
+which would be this issue's own defect, one level further in. Stdlib-only,
+offline and git-free. Its ability to FAIL is proven separately by
+controls/control-ci-deps, which the `negative-controls` step drives.
+````
+
+<a id="prose-1999-159"></a>
+
+### .woodpecker.yml:630-635
+
+Historical excerpt (not a current procedure):
+
+````text
+Does the project-next engine still match its ownership pins? (#1146)
+
+In `make verify` since before this change and in CI since #1146, which
+found it among ten gates a merge relied on without ever running. Shown RED
+under this digest with one engine file tampered with, not merely shown to run: a step that
+cannot fail in the image is green by absence (#1036).
+````
+
+<a id="prose-1999-160"></a>
+
+### .woodpecker.yml:613-617
+
+Historical excerpt (not a current procedure):
+
+````text
+Does every relative markdown link in the GENERATED codex/skills/ mirrors
+resolve from the mirror's own location? (#1494.) The check above excludes
+codex/skills/ by design - its links are checked here instead, against the
+mirror tree rather than the source tree, since a link relative-correct at
+its source location can still be dead once copied to a different depth.
+````
+
+<a id="prose-1999-161"></a>
+
+### .woodpecker.yml:602-605
+
+Historical excerpt (not a current procedure):
+
+````text
+Does any tracked file name a host account in a home path? (#1689.) The
+repository is public and its tools record where they ran. The check
+matches the path's shape, not the running account, so this step sees what
+the producing host sees. Needs git for its population: `git-stage`.
+````
+
+<a id="prose-1999-162"></a>
+
+### .woodpecker.yml:582-594
+
+Historical excerpt (not a current procedure):
+
+````text
+Does every repository-local pointer in CLAUDE.md resolve? (#1146)
+
+In `make verify` since before this change and in CI since #1146, which
+found it among ten gates a merge relied on without ever running. Shown RED
+under this digest with a link to a file that does not exist, not merely shown to run: a step that
+cannot fail in the image is green by absence (#1036).
+Does every relative markdown link in tracked docs resolve? (#1413, in CI
+since #1460.) `make verify` ran it from #1413 on, but CI excluded it as
+needs-git, so a PR adding a dead link merged green. `git-stage` puts a
+pinned git in `.ci-bin`. Running on a CLEAN checkout also means a link to a
+gitignored file - present on a developer's disk, absent on GitHub - is
+caught here, which no local run can see. Shown RED on its own PR's branch
+with a deliberately dead link, not merely shown to run (#1460).
+````
+
+<a id="prose-1999-163"></a>
+
+### .woodpecker.yml:570-575
+
+Historical excerpt (not a current procedure):
+
+````text
+Is CLAUDE.md still inside its 2,000-word ceiling? (#1146)
+
+In `make verify` since before this change and in CI since #1146, which
+found it among ten gates a merge relied on without ever running. Shown RED
+under this digest with 3,000 words of padding appended, not merely shown to run: a step that
+cannot fail in the image is green by absence (#1036).
+````
+
+<a id="prose-1999-164"></a>
+
+### .woodpecker.yml:549-563
+
+Historical excerpt (not a current procedure):
+
+````text
+Do the host-surface declarations match what the helpers actually write? (#1150)
+
+`host-surface-check` catches a script with NO declaration; it cannot catch one that
+UNDERSTATES, and prints that bound in its own verdict. This runs each in-$HOME helper
+twice against a sandboxed $HOME and diffs what APPEARED against what was DECLARED.
+
+DEMONSTRATED TO FAIL under this digest with `--root controls/host-surface-observe/cases/
+bad-understated` - a fixture that writes a directory it did not declare - exiting 1 and
+printing UNDERSTATED, not merely shown to run: a step that cannot fail in the image is
+green by absence (#1036). The clean run was measured under the same digest with
+`--network none` and a read-only workspace.
+
+It needs no git, no network and no third-party package - it executes only the repo's own
+in-$HOME helpers, with the six that reach outside $HOME (sudo, systemctl, docker, apt,
+npm -g) never run and permanently certified=authored.
+````
+
+<a id="prose-1999-165"></a>
+
+### .woodpecker.yml:537-542
+
+Historical excerpt (not a current procedure):
+
+````text
+Does every fixture that constructs an ABSENCE assert that precondition? (#1146)
+
+In `make verify` since before this change and in CI since #1146, which
+found it among ten gates a merge relied on without ever running. Shown RED
+under this digest with a fixture emptying PATH without asserting the binary is gone, not merely shown to run: a step that
+cannot fail in the image is green by absence (#1036).
+````
+
+<a id="prose-1999-166"></a>
+
+### .woodpecker.yml:525-530
+
+Historical excerpt (not a current procedure):
+
+````text
+Does every test that shells out to a real binary carry its skip guard? (#1146)
+
+In `make verify` since before this change and in CI since #1146, which
+found it among ten gates a merge relied on without ever running. Shown RED
+under this digest with a test file shelling out with no `shutil.which` guard, not merely shown to run: a step that
+cannot fail in the image is green by absence (#1036).
+````
+
+<a id="prose-1999-167"></a>
+
+### .woodpecker.yml:505-518
+
+Historical excerpt (not a current procedure):
+
+````text
+Does the pipeline run what `make verify` runs? (#1146)
+
+THE GATE THAT AUDITS THIS QUESTION IS A MEMBER OF ITS OWN POPULATION, so its
+absence here would be the class it audits. It reads the `verify:` rule, the
+step names in this file, and the `ci:` clause each gate declares beside
+itself, and reds when a prerequisite is undispositioned, when a declaration
+does not parse, or when `ci: runs <step>` names a step this file has not
+got - a claim is checked against both sides, not counted.
+
+Stdlib-only, offline and git-free - argparse, importlib.util, re, sys,
+pathlib, opening two repo-relative files - so it gives the same verdict here
+as on a dev box. Shown RED under this digest against a tree with a
+prerequisite whose `ci:` clause was stripped, not merely shown to run: a
+step that cannot fail in the image is green by absence (#1036).
+````
+
+<a id="prose-1999-168"></a>
+
+### .woodpecker.yml:485-498
+
+Historical excerpt (not a current procedure):
+
+````text
+Does every install-path helper still declare its host surfaces? (#1139)
+
+THIS STEP IS A GAP I MADE. #1139 registered host-surface-check in four
+places - the `verify:` chain, ADR 0008's census, docs/scripts.md, a
+committed control - and not here. #1132 then added its sibling WITH a CI
+step and a commit message citing #1146's lesson, and did not come back for
+this one. Applied forward, not backward, which is the weaker half.
+
+Until now its verdict was consumed by `make verify` on a developer's box
+and by nothing that decides a merge - which is the whole of #1146.
+
+Stdlib-only, offline and git-free, and shown RED under this digest against
+a tree with an undeclared helper, not merely shown to run: a step that
+cannot fail in the image is green by absence (#1036).
+````
+
+<a id="prose-1999-169"></a>
+
+### .woodpecker.yml:468-478
+
+Historical excerpt (not a current procedure):
+
+````text
+Is every host write in /cpp:init and /cpp:update still through the seam? (#1132)
+
+IN CI ON ARRIVAL, not filed for later: #1146 recorded ten `make verify`
+gates with no CI invocation, and #1144 merged green over one of them. A
+gate a developer runs and the pipeline does not is a gate that fails after
+the merge rather than at PR time.
+
+Stdlib-only, offline and git-free - argparse, re, sys, pathlib - reading
+two files in the checkout, so it gives the same verdict here as on a dev
+box. Shown red under this digest on the pre-fix tree, not merely shown to
+run: a step that cannot FAIL in the image is green by absence (#1036).
+````
+
+<a id="prose-1999-170"></a>
+
+### .woodpecker.yml:461-461
+
+Historical excerpt (not a current procedure):
+
+````text
+#1596: use the real argparse factory without dispatching commands.
+````
+
+<a id="prose-1999-171"></a>
+
+### .woodpecker.yml:452-454
+
+Historical excerpt (not a current procedure):
+
+````text
+#1587: resolve checkout-supplied installation promises; stdlib-only,
+offline and git-free. Committed controls exercise missing, unknown and
+empty populations against a deliberately blind substitute.
+````
+
+<a id="prose-1999-172"></a>
+
+### .woodpecker.yml:442-445
+
+Historical excerpt (not a current procedure):
+
+````text
+Every command document stays inside its declared word budget (#1669). Reads
+.claude/commands and the budget table only - no git, no network. Shown RED
+locally on the untrimmed flow/auto.md (20924 words against 10183) before the
+trim landed, and its committed red case is controls/command-docs-budget.
+````
+
+<a id="prose-1999-173"></a>
+
+### .woodpecker.yml:434-435
+
+Historical excerpt (not a current procedure):
+
+````text
+The Codex agent-context file stays inside its word budget (#1071). Reads
+AGENTS.md only - no git, no network - so it runs in this image unchanged.
+````
+
+<a id="prose-1999-174"></a>
+
+### .woodpecker.yml:417-425
+
+Historical excerpt (not a current procedure):
+
+````text
+The QA regression export, demonstrated end to end (issue #1291). This is the
+load-bearing run: `validate` has no node and no browsers, so there the Python
+tests can check what the export WRITES but never whether the written test
+fails on the bug. The image is Playwright's own, pinned by digest to the SAME
+version as the fixture's lockfile (1.63.0 / Chromium 1243) - a mismatch would
+make every arm fail for an environmental reason, which the demo reports as
+`error`, never as a pass. `npm ci` and apt need the network, like
+dependency-audit. The second command is the negative control: with the bug
+removed the demo must report the buggy arm red, or this step fails BLIND.
+````
+
+<a id="prose-1999-175"></a>
+
+### .woodpecker.yml:412-412
+
+Historical excerpt (not a current procedure):
+
+````text
+Reads the BUILT codex/skills/ tree (#1670); see skill-coverage-map-check.
+````
+
+<a id="prose-1999-176"></a>
+
+### .woodpecker.yml:404-409
+
+Historical excerpt (not a current procedure):
+
+````text
+Reads the flow-check evaluation-enrollment decision record (#1371, ADR 0011).
+ADVISORY by ADR 0011's own decision - every state it prints says advisory or
+names why the record cannot be read, and none is behavioural assurance.
+--advisory maps only a PRINTED verdict to 0, so a crash still fails. Reads
+JSON and the codex/skills tree only - no git, no network - so it runs in
+this image.
+````
+
+<a id="prose-1999-177"></a>
+
+### .woodpecker.yml:398-399
+
+Historical excerpt (not a current procedure):
+
+````text
+Reads the BUILT codex/skills/ tree (#1670): without the generate step it
+would hash an empty tree and print a different, equally green, advisory.
+````
+
+<a id="prose-1999-178"></a>
+
+### .woodpecker.yml:385-395
+
+Historical excerpt (not a current procedure):
+
+````text
+Maps changed CPP skills to their vendored evaluation coverage (#1370).
+Reads the current checkout plus a committed snapshot under
+docs/measurements/skill-coverage/ only - no git, no network, and no skillc
+invocation (that happens only in the separate, never-CI, operator-run
+skill-coverage-snapshot.py), so it runs in this image.
+
+ADVISORY for the same reason as behavioral-eval-check above: the real first
+snapshot already reports genuine staleness against current main (#1380's
+description change), and this gate exists to SURFACE that finding, not to
+block unrelated work on it. `--advisory` maps a printed verdict to 0; a
+crash still fails.
+````
+
+<a id="prose-1999-179"></a>
+
+### .woodpecker.yml:352-378
+
+Historical excerpt (not a current procedure):
+
+````text
+Does this repository render a behavioural-eval verdict correctly? (#1084 half A)
+
+IT RUNS HERE BECAUSE THE ACCEPTANCE IS ABOUT A PATH, not about a checker
+existing. #1084 asks that "a change to CLAUDE.md or to a skill causes it to
+run", and CI does NOT run `make verify` - it runs the named steps in this
+file. A gate added only to the verify list would run on a developer's box and
+nowhere else, which is the defect the verify-coverage-check comment below
+records: a checker that "ran ONLY inside `make verify` and appeared nowhere"
+here, so main was red while CI was green.
+
+The pipeline runs on every pull request and on every push to main (#1308), and
+carries no path filters at all, so this fires on every change including one to
+CLAUDE.md or a skill. That is the whole of link four and it needed no arranging.
+
+ADVISORY here as in `make verify`: nothing produces its input yet, so it
+reports `absent` and must not fail the pipeline for that. The condition that
+makes it blocking is pre-committed in the Makefile beside its directive.
+The behavioural-eval CONSUMER reports on a verified-result artifact (#1084
+half A). ADVISORY on purpose - `--advisory` - because nothing produces its input
+yet, so a blocking step would red every build for the honest reason that the
+producer is half B, in skillc, waiting on skillc #8/#9/#10. `--advisory` maps
+only a PRINTED verdict to 0; `|| true` also passed a crashed gate, and a Python
+traceback exits 1 - the gate's own `failure` code - so no shell-side filter on
+the exit status could tell the two apart. The condition that ends the advisory
+posture is pre-committed at the Makefile target and pinned by
+tests/test_behavioral_eval.py, not left to a later judgement (ADR 0009).
+Reads a directory of JSON only - no git, no network - so it runs in this image.
+````
+
+<a id="prose-1999-180"></a>
+
+### .woodpecker.yml:327-345
+
+Historical excerpt (not a current procedure):
+
+````text
+Do CLAUDE.md's recorded obligations still appear in CLAUDE.md? (#1145)
+
+THIS STEP EXISTS BECAUSE ITS ABSENCE LET A RED GATE MERGE. #1144 removed the
+sentence an obligation required and left the obligation in place, so
+`make verify` failed on main from the moment it landed - and CI was green,
+because this checker ran ONLY inside `make verify` and appeared nowhere
+here. A gate a developer runs and the pipeline does not is a gate that
+fails after the merge, in front of whoever pulls next, rather than at PR
+time in front of its author.
+
+A needle will go stale again; that is not the defect being fixed. What
+changes is WHEN it goes stale visibly.
+
+Stdlib-only, offline and git-free - argparse, importlib.util, json, re,
+sys, dataclasses, pathlib, and it opens only repo-relative paths - so it
+runs directly under the slim image and gives the same verdict as a dev box.
+Demonstrated rather than assumed, under this exact digest: exit 0 on the
+fixed tree, exit 1 on the pre-fix fixture. A step that could not fail in
+the image would be green by absence, which is #1036.
+````
+
+<a id="prose-1999-181"></a>
+
+### .woodpecker.yml:302-320
+
+Historical excerpt (not a current procedure):
+
+````text
+Every checker accounted for, and `make verify` saying what it skipped
+(issue #1028). Its own line because the diagnosis is unlike any gate above
+it: not "a check failed" but "a check exists that no gate consumes, and
+nothing says so". Four were in that state at once when this landed, and a
+reader who found any of them in the tree reasonably inferred the surface it
+covers was being watched.
+
+IT RUNS HERE AS WELL AS IN `make verify` ON PURPOSE, and the two answer
+different questions. Locally it also prints the closing "what this run did
+NOT examine" report, which is the half a developer reads. Here it is the
+half nobody can skip: the accounting is a property of the committed tree,
+so a branch that adds a checker and wires it nowhere reddens whether or not
+its author ran `make verify`.
+
+Stdlib-only, offline and git-free, so it runs directly under the slim image
+and gives the same verdict as a dev box. Same command `make
+verify-coverage-check` wraps. Its ability to FAIL is proven separately by
+controls/verify-coverage, which the `negative-controls` step and the
+`validate` pytest run both drive.
+````
+
+<a id="prose-1999-182"></a>
+
+### .woodpecker.yml:281-295
+
+Historical excerpt (not a current procedure):
+
+````text
+The Codex-consolidation ledger's completeness (issue #1068). Its own line
+because the diagnosis is unlike any gate above it: not "a check failed" but
+"an obligation of the retiring repository is accounted for nowhere". The
+children that read the ledger do not re-derive it, so an omission here is
+not caught later - it is caught never, and the capability is simply gone at
+archive time.
+
+Compares against a COMMITTED snapshot rather than querying GitHub, so it is
+stdlib-only, offline and git-free and runs directly under the slim image.
+That also means it is deliberately blind to issues opened after the
+baseline; `--refresh` on a networked host is what moves the baseline, and a
+refresh that adds a number is expected to turn this red. Same command
+`make consolidation-ledger-check` wraps. Its ability to FAIL is proven
+separately by controls/ledger-completeness, which the `negative-controls`
+step and the `validate` pytest run both drive.
+````
+
+<a id="prose-1999-183"></a>
+
+### .woodpecker.yml:265-274
+
+Historical excerpt (not a current procedure):
+
+````text
+The instrument census's MEMBERSHIP (controls/census.md), derived from scripts/ (issue #1060). Its own
+line for the reason every gate above got one: "an instrument was added and
+nobody enumerated it" is a different diagnosis from a lint failure, and this
+one is upstream of every coverage number the repository quotes - the
+denominator `negative-controls` prints is this table's row count.
+
+Stdlib-only, offline and git-free, so it runs directly under the slim image.
+Same command `make instrument-census-check` wraps. Its ability to FAIL is
+proven separately by controls/instrument-census, which the `negative-controls`
+step and the `validate` pytest run both drive.
+````
+
+<a id="prose-1999-184"></a>
+
+### .woodpecker.yml:249-258
+
+Historical excerpt (not a current procedure):
+
+````text
+docs/scripts.md population gate (issue #1013). The inventory of `scripts/`
+was hand-maintained and derived from nothing, so a script could be added and
+its entry never written - 17 of 68 were in that state - while six test
+modules quoted sentences out of the file as if it were complete. This step
+fails loudly on its own line when the population stops matching the tree,
+in either direction: a script with no entry, or an entry for a script that
+no longer exists. Stdlib-only and git-free, like the two steps above, so it
+runs directly under the slim image. Same command `make scripts-inventory-check`
+wraps. Its ability to FAIL is proven separately by controls/scripts-inventory,
+which the `validate` pytest run drives.
+````
+
+<a id="prose-1999-185"></a>
+
+### .woodpecker.yml:242-242
+
+Historical excerpt (not a current procedure):
+
+````text
+Static cross-driver parity; generated flow-auto is the only packaged mirror.
+````
+
+<a id="prose-1999-186"></a>
+
+### .woodpecker.yml:234-235
+
+Historical excerpt (not a current procedure):
+
+````text
+Flags a command document passes a helper must exist in it (#1835).
+Stdlib-only and git-free. Same command `make doc-helper-flags-check` wraps.
+````
+
+<a id="prose-1999-187"></a>
+
+### .woodpecker.yml:221-227
+
+Historical excerpt (not a current procedure):
+
+````text
+Vendored delegated-driver core (issue #1011). `/codex:auto`, `/qwen:auto` and
+`/gemma:auto` render one shared lifecycle from
+templates/delegated-driver-core.md; this step fails loudly on its own line
+when a rendered region stops matching, rather than leaving the drift to be
+noticed the next time someone fixes the same bug three times (#774).
+Stdlib-only and git-free, like codex-skills-check above, so it runs directly
+under the slim image. Same command `make delegated-core-check` wraps.
+````
+
+<a id="prose-1999-188"></a>
+
+### .woodpecker.yml:208-214
+
+Historical excerpt (not a current procedure):
+
+````text
+Does the BUILT tree match what the generator produces (issue #556)? Since
+#1670 nothing is committed to drift, so on the tree the step above just
+built this proves the generator is complete (no UNPACKAGED source) and
+deterministic - NOT that any mirror a host has installed is current. The
+refusal of a mirror that differs from its source is at `--install`
+(controls/codex-skill-install-fidelity); installed copies are
+install-drift.sh's question. Same command `make codex-skills-check` wraps.
+````
+
+<a id="prose-1999-189"></a>
+
+### .woodpecker.yml:191-201
+
+Historical excerpt (not a current procedure):
+
+````text
+BUILD THE CODEX SKILL MIRRORS (issue #1670, ADR 0013). `codex/skills/` is
+ignored build output, so a fresh checkout holds only its README. Every step
+that READS the tree depends on this one, and it is one step rather than a
+`--write` in each reader because steps run concurrently in one workspace:
+several writers would be rewriting files the others are reading.
+
+NOT named `*-stage`: that suffix is the convention `flow-ci-status.sh` reads
+as "a stager that fetches a tool", where exit 75 means a fetch failure
+(#1411). This step fetches nothing; a failure here is the generator's.
+
+The generator is stdlib-only and git-free, so it runs under the slim image.
+````
+
+<a id="prose-1999-190"></a>
+
+### .woodpecker.yml:187-188
+
+Historical excerpt (not a current procedure):
+
+````text
+The required runner-replay sibling now proves every committed node PASS
+in its own private serial checkout; counts alone never establish this.
+````
+
+<a id="prose-1999-191"></a>
+
+### .woodpecker.yml:172-185
+
+Historical excerpt (not a current procedure):
+
+````text
+`.ci-bin` carries the pinned shellcheck staged by shellcheck-stage
+and the pinned jq staged by jq-stage.
+test_the_real_control_discriminates_and_its_anchor_is_blind drives the
+WHOLE control register, so this image needs every registered control's
+tool - not just the ones whose own step happens to run here (#960).
+`--durations=25` (issue #1411): a CI timeout used to answer "slow or
+hung?" by reproducing quietly, hours later, on a different host - #1311
+found genuinely slow ~33s tests sitting next to ones that ran 0.2-2s
+quiet and 10-120s in CI (a 50-60x stall under load). With this flag the
+slowest 25 tests' actual times are in the very log that failed, so the
+call can be made from it alone. pytest prints this summary at the END,
+so it relies on the run finishing: pyproject's per-test `timeout = 120`
+(pytest-timeout) fails a hung test with its stack and lets the run
+complete. A run killed by the STEP timeout first prints no durations.
+````
+
+<a id="prose-1999-192"></a>
+
+### .woodpecker.yml:158-166
+
+Historical excerpt (not a current procedure):
+
+````text
+THE CAP IS DECLARED, NEVER `auto` (issues #640, #1086). `-n auto` means one
+worker per core, and `nproc` is 24 on the agent host while flow sessions run
+full suites beside the pipeline; multiplied by the invocations actually in
+flight, the first symptom is intermittent reds that read as regressions.
+8 is where the 5.34x was measured, and `WOODPECKER_MAX_WORKFLOWS=2` bounds
+the agent to two pipelines, so this step can claim at most 16 of 24 cores.
+`scripts/pytest-workers.sh` resolves it through the SAME precedence
+`lib/cicd/steps.py` implements and prints the number it chose, so the cap is
+in this step's log rather than inferred from the yaml by a reader.
+````
+
+<a id="prose-1999-193"></a>
+
+### .woodpecker.yml:154-156
+
+Historical excerpt (not a current procedure):
+
+````text
+codex-skills-generate: some forty test files read codex/skills/. The
+suite's conftest builds the tree itself, but it must not be the FIRST
+writer while sibling steps read the same workspace (#1670).
+````
+
+<a id="prose-1999-194"></a>
+
+### .woodpecker.yml:145-145
+
+Historical excerpt (not a current procedure):
+
+````text
+#1973: exact named serial replay, with private mutable state, alongside validate.
+````
+
+<a id="prose-1999-195"></a>
+
+### .woodpecker.yml:136-138
+
+Historical excerpt (not a current procedure):
+
+````text
+#1958: required physical shape qualification. Measured ~476s, one core;
+private environments/clones let this overlap validate without shared uv sync.
+Actual PR timing must confirm it finishes before validate without >120s drift.
+````
+
+<a id="prose-1999-196"></a>
+
+### .woodpecker.yml:107-129
+
+Historical excerpt (not a current procedure):
+
+````text
+`git`, CONTENT-PINNED, staged into `.ci-bin` for the steps below (issue #1171).
+WHY GIT IS HERE. `flow-finish-gate.sh` derives counter-model enrolment - whether a
+review is recorded for this branch at a commit reachable from HEAD - and that needs
+`rev-parse` and `merge-base --is-ancestor`. This image has no git, measured.
+`check-control-ci-deps.py` reports SEVEN registered controls as needing it:
+`counter-model-enrolment` and the six `flow-finish-gate*` registrations, which all
+invoke that one script. The harness REFUSES to skip a control it cannot run, so
+without this the battery is a red, not a silence - the same sentence the secret-scan
+step makes about gitleaks.
+
+ONLY ONE OF THE SEVEN NEEDS IT AT RUNTIME, and that is recorded so nobody deletes
+this after measuring the other six. With jq and make staged and no git:
+counter-model-enrolment UNSIGNALLED; flow-finish-gate, -resume and -derivation all
+PASS - their cases carry no receipts directory, so the gate takes the not-enrolled
+path where its one git call is already `|| true`. The six are staged for anyway
+because `check-control-ci-deps` derives REQUIRED from what a script can REACH, not
+from what a control's cases execute; a static reader cannot know which path is taken.
+
+NO ENVIRONMENT IS EXPORTED INTO ANY STEP. An extracted git needs LD_LIBRARY_PATH and
+GIT_EXEC_PATH; setting those here would apply them to every process in the step, so
+all 42 controls would run under an altered loader environment to satisfy one.
+`.ci-bin/git` is a WRAPPER that sets both on its own exec line, so `.ci-bin` on PATH
+remains the entire interface, exactly as it is for jq and make.
+````
+
+<a id="prose-1999-197"></a>
+
+### .woodpecker.yml:84-100
+
+Historical excerpt (not a current procedure):
+
+````text
+`jq`, CONTENT-PINNED, staged into `.ci-bin` for the steps below (issue #1017).
+`controls/flow-driver-retirement-check` is the first registered control whose
+gate needs jq, and this image has none - so the gate reported `unknown` on
+every case, the register reported BLIND, and CI went red. It did exactly what
+it should: the harness REFUSES to skip a control it cannot run.
+
+The pytest module was the worse half. Its `skipif(which("jq") is None)` made
+all 26 of its tests SKIP here while `validate` stayed green - load-bearing on
+a dev box, inert in the one environment a reviewer can re-derive.
+
+Pinned by SHA256 rather than by tag, for the reason the shellcheck step
+states about itself: running a gate under two different tool versions makes
+the control's verdict depend on which container reached it. Not hypothetical
+here - `scripts/flow-wave-registry.sh` carries a "#699 jq-1.6 update trap"
+comment about an expression that DELETES the key it was told to update on one
+version and not the other. Python does the fetch because this image is
+guaranteed to have python3 and is not guaranteed to have curl or wget.
+````
+
+<a id="prose-1999-198"></a>
+
+### .woodpecker.yml:70-78
+
+Historical excerpt (not a current procedure):
+
+````text
+`make`, CONTENT-PINNED, staged into `.ci-bin` for the steps below (#1165).
+Subsumption asks MAKE which prerequisites an aggregate actually runs, because
+a textual reader cannot evaluate `ifeq` and so names prerequisites make will
+never run - which let a broken lint pass as a `subsumed` gate. This image has
+no make, measured, so without this step the derivation answers "cannot ask",
+`controls/flow-finish-gate-derivation` measures make's ABSENCE instead of its
+subject, and TestSubsumedGates SKIPS in validate - the issue's own red case
+untested where a reviewer can re-derive it. Same shape and same reason as
+jq-stage below (#1017).
+````
+
+<a id="prose-1999-199"></a>
+
+### .woodpecker.yml:59-67
+
+Historical excerpt (not a current procedure):
+
+````text
+Stage the PINNED binary for the negative-controls step, exactly as the
+shellcheck step does (#935). `scripts/secret-scan-check.sh` is a
+registered control, and the harness REFUSES to skip a control it cannot
+run - it reports UNSIGNALLED and fails - so gitleaks must be present in
+`validate`, not merely somewhere in the pipeline.
+
+Note this step scans WITHOUT `--no-git` (git history) while
+`make secret-scan` and the control pass it (working tree). Two
+populations; the control covers the second and says so.
+````
+
+<a id="prose-1999-200"></a>
+
+### .woodpecker.yml:55-57
+
+Historical excerpt (not a current procedure):
+
+````text
+Findings print as rule/file/line only (#1288): `--verbose` prints each
+matched value, and `--redact` cannot mask a secret inside ANOTHER rule's
+match. .gitleaks-findings.tmpl says why.
+````
+
+<a id="prose-1999-201"></a>
+
+### .woodpecker.yml:34-41
+
+Historical excerpt (not a current procedure):
+
+````text
+TRIGGER (issue #1308). Pull requests always; pushes ONLY to main. The entries
+are OR'ed. It was `event: [push, pull_request]` with no branch filter, so every
+push to a PR branch ran the whole pipeline TWICE on one commit - measured as
+pairs 2800+2801 .. 2806+2807, 25 CPP pipelines in 3h on a Woodpecker shared by
+two groups. Only `ci/woodpecker/pr/woodpecker` is a required status context, so
+the branch-push twin gated nothing. The main push stays: it is the post-merge
+verification. tests/test_ci_trigger.py fails if either half drifts.
+CPP runs only on the dedicated kyleci hosts (issue #1977).
+````
+
+<a id="prose-1999-202"></a>
+
+### .woodpecker.yml:1-32
+
+Historical excerpt (not a current procedure):
+
+````text
+Claude Power Pack - Woodpecker CI Pipeline
+Runs quality gates.
+
+Pipeline:
+PR/push -> secret-scan -> codex-skills-generate -> validate (lint+test+typecheck) + codex-skills-check
++ delegated-core-check + dependency-audit + bandit-audit
++ undeclared-import-audit
++ eli5-vendor-check
++ eli5-upstream-drift (advisory)
++ tool-risk-drift
++ counter-model-enrolment (pull requests only, #1452)
+
+The Docker MCP runtime (second-opinion + aws-secrets-agent images, compose
+policy checks, image CVE/SBOM scans, and the runtime smoke stage) was retired
+in issue #469 when mcp-second-opinion moved to its own external repo. CPP no
+longer builds or ships container images.
+
+THE `dockerfile-lint` STEP WAS RETIRED WITH IT (issue #943), one repository
+state later. #469 stopped BUILDING images but left one Dockerfile in the tree -
+`mcp-evaluate/deploy/Dockerfile` - so the hadolint step still had a population
+of one. #943 retired `mcp-evaluate/` entirely, and that was the last Dockerfile
+CPP carried.
+
+The step was DELETED rather than left in place, and the reason is the reason
+this pipeline has negative controls at all. Its command was
+`find . -name Dockerfile -print0 | xargs -0 -r hadolint`, and `xargs -r` does
+not run the command on empty input: over a tree with no Dockerfile it exits 0,
+having linted nothing, printing the same green as a tree whose Dockerfiles all
+passed. That is a blind instrument in ADR 0008's exact sense - a zero-file
+population is UNKNOWN, never clean - and an absent step is strictly more honest
+than a green one that cannot fail. Anyone adding a Dockerfile to CPP must
+restore this step with it; nothing here will notice its absence for them.
+````
