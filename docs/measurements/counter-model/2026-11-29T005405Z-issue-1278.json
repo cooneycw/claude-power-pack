@@ -1,0 +1,63 @@
+{
+  "branch": "issue-1278-evergreen-cut-a-cpp-release-version-changelog-read-2",
+  "counts": {
+    "accepted": 2,
+    "deferred": 0,
+    "rejected": 0
+  },
+  "head": "ce8ded8466f31e4ace0886b80f9dbfb1b99b30fa",
+  "implementer": "codex/gpt-6.1-sol",
+  "implementer_evidence": {
+    "kind": "thread_id",
+    "models": [
+      "codex/gpt-6.1-sol"
+    ],
+    "rollout": "2026/11/27/rollout-2026-11-27T13-27-30-01a21d30-8a0a-74b0-9dc6-8a59cca79951.jsonl",
+    "runtime": "codex",
+    "sources": [
+      {
+        "bytes": 47093967,
+        "path": "2026/11/27/rollout-2026-11-27T13-27-30-01a21d30-8a0a-74b0-9dc6-8a59cca79951.jsonl",
+        "sha256": "36f50071a8b9ba7e01ccb19c7a10d7e7bde794969ba2af4ed81a638bbb615766"
+      }
+    ],
+    "thread_id": "01a21d30-8a0a-74b0-9dc6-8a59cca79951"
+  },
+  "issue": "1278",
+  "local_credentials": "unknown",
+  "network": "unverified",
+  "passes": 2,
+  "recorded_at": "2026-11-29T00:54:05Z",
+  "red_cases": {
+    "already_covered": 0,
+    "proposed": 0
+  },
+  "reviewed_artifact": {
+    "base_sha": "f1639dbefc8ecfe0a3e9dc7dd7f1eeb9bb2caee7",
+    "merge_base": "f1639dbefc8ecfe0a3e9dc7dd7f1eeb9bb2caee7",
+    "method": "runtime-head",
+    "patch_sha256": "c0081e96a88c11d5d1aa7f5b2e569d06aac2fe6cc2431daac31734fb5bcb09a7",
+    "report_record": 16814,
+    "target_head": "ce8ded8466f31e4ace0886b80f9dbfb1b99b30fa"
+  },
+  "reviewer": "claude/claude-opus-5-5",
+  "reviewer_evidence": {
+    "kind": "session_id",
+    "models": [
+      "claude/claude-opus-5-5"
+    ],
+    "runtime": "claude",
+    "session_id": "5efb6097-dadf-4f2e-ba4d-9aa1c1c264d2",
+    "sources": [
+      {
+        "bytes": 29414412,
+        "path": "-workspace/5efb6097-dadf-4f2e-ba4d-9aa1c1c264d2.jsonl",
+        "sha256": "740fda6a0fba3a2dc76a1652ab2723885b42bca71c8d41dce62b708933026c53"
+      }
+    ],
+    "transcript": "-workspace/5efb6097-dadf-4f2e-ba4d-9aa1c1c264d2.jsonl"
+  },
+  "schema": 5,
+  "scope": "full",
+  "status": "ran"
+}
