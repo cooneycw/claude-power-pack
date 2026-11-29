@@ -1,12 +1,13 @@
 # Claude Power Pack
 
-**v13.0.0** - Seven-step workflows, matched review helpers, and delegated lifecycle gates for [Claude Code](https://docs.anthropic.com/en/docs/claude-code) and Codex.
+**v14.0.0** - Managed host updates, portable topic skills, CPP review qualification, and control-fixture cleanup for [Claude Code](https://docs.anthropic.com/en/docs/claude-code) and Codex.
 
 ## What It Does
 
 - **Workflow commands** (`/flow:auto`, `/flow:start`, `/flow:eli5`, `/flow:finish`) - Issue-driven development with worktrees, a pre-implementation ELI5 plan/necessity approval gate that cannot be bypassed (#775), quality gates, automated PR lifecycle, and CI verification. The necessity gate also ships standalone as [eli5-gate](https://github.com/cooneycw/eli5-gate) - installable without CPP via `/plugin marketplace add cooneycw/eli5-gate` or `npx skills add cooneycw/eli5-gate`; CPP vendors its canonical core (file gate improvements there)
 - **Lanes and monthly review** (`/lane:create`, `/lane:update`, `/monthly:create`, `/monthly:review`) - a project lists the ways its work runs (checkout, harness, driver, coordination, CI provider, project state); a plan says which it will test and the closing record says which were demonstrated. `/project:next` carries a monthly review line.
 - **Wave orchestration** (`/flow:wave`, `/flow:register`, `/flow:sync`) - dependency-ordered issue waves with per-driver capability declarations and durable mailbox delivery. Assignment-bound receipts and finite deadlines make completion recoverable when a message is lost, including rework and merge. The coordinator must arrange deadline checks and establish a shared receipt store; the helper does not install a scheduler. See the [receipt-store and deadline contract](docs/agents/flow-wave-completion.md).
+- **Managed host skills** - Refresh existing Claude links/topic copies, Codex skills and Antigravity topic copies at one CPP revision, preserving foreign or edited content and reporting components that remain non-current. Pi has separate topic build/install/verify support. Command-derived Antigravity skills and broader rules/MCP integration remain follow-ups.
 - **MCP servers** extending Claude Code's capabilities:
   - **Second Opinion** - Multi-model code review via external LLMs (Gemini, OpenAI, Anthropic), served by the external `cooneycw/mcp-second-opinion` repo and registered at user scope by `/cpp:init` (streamable-http)
   - **Browser automation** - upstream `@playwright/mcp` server (npx/stdio, no container), registered by `/cpp:init`
@@ -26,7 +27,8 @@
 - Bash 4.4+ first on PATH (on macOS: `brew install bash`)
 - Git for repository workflows; Git 2.36+ is required specifically for `worktree-remove.sh --finish-partial-removal` verification
 - [uv](https://docs.astral.sh/uv/) package manager
-- Docker (optional - only to run the external second-opinion server locally, or as the gitleaks fallback for `make secret-scan`)
+- Docker is optional for ordinary consumer workflows; it supports a local external second-opinion server, the gitleaks fallback, or explicitly requested CPP image/root qualification.
+- CPP contributors: local pre-review CI-shape qualification requires non-root Linux, uv and a working bootstrap Python. Other repository targets do not run CPP qualification. See [CI-shape prerequisites and scope](docs/scripts/ci-shape-check.md).
 - [Claude Code](https://docs.anthropic.com/en/docs/claude-code) CLI for Claude Code workflows, or Codex CLI for Codex workflows
 - GitHub CLI (`gh`) for issue/PR workflows
 
@@ -42,7 +44,17 @@ cd claude-power-pack
 /cpp:init
 ```
 
-Existing CPP marketplace users should run `/plugin uninstall <family>@cpp` for each of the 15 installed families. `scripts/install-drift.sh` keeps the host checks visible: it guards installed `~/.claude/scripts/` helpers against the checkout through #663's symlink restoration, names lingering marketplace cache families as retired, non-failing migration state, and compares the installed `~/.codex/skills/` (#823) and `~/.claude/skills/` (#1029) COPIES - which `git pull` cannot refresh - against their sources. Every verdict is prefixed by `scripts/toolchain-provenance.sh`, because all of those compare against the checkout and none of them can say how current the checkout itself is (#1029). The symlink tier restored by #663 replaces those caches and follows `git pull` without a separate update stamp.
+Existing CPP marketplace users should run `/plugin uninstall <family>@cpp` for each of the 15 installed families. `scripts/install-drift.sh` reports installed helpers and skills against their sources; toolchain provenance identifies the checkout used for that comparison.
+
+`/cpp:update` refreshes installed artifacts as well as the checkout. It runs one
+revision-bound refresh for existing Claude command/helper links, Claude topic
+copies, Codex skills and Antigravity topic copies, even when pulling source
+changes nothing. Shared results identify copies and links separately and retain
+per-component conflicts. Unexpected personal content stays preserved. Differing
+legacy Codex copies require an explicit scoped adoption choice with recoverable
+originals; identical current legacy output initializes ownership without a
+question. A current checkout alone does not prove installed copies are current.
+See [host-managed artifacts](docs/HOST_MANAGED_ARTIFACTS.md).
 
 ### Host setup
 
@@ -109,6 +121,9 @@ claude-power-pack/
   .claude/commands/     Slash commands (/flow:*, /cicd:*, /security:*, etc.)
   codex/skills/         Generated Codex SKILL.md skills, second harness surface (#555)
   codex/cpp-memory.md   Curated Codex /cpp-memory prompt (#433; flat codex/prompts/ retired #556)
+  lib/host_update/      Shared ownership, preservation and host-update adapters
+  antigravity/skills/   Ignored portable AGY topic build output
+  pi/skills/           Ignored portable Pi topic build output
   lib/creds/            Secrets management library
   lib/security/         Security scanning library
   lib/cicd/             CI/CD framework detection and generation
@@ -169,9 +184,13 @@ Browser automation uses the upstream `@playwright/mcp` npx/stdio server (registe
 
 ## CI/CD
 
-Woodpecker CI runs on every push and PR via a self-hosted agent:
+Woodpecker runs pull-request pipelines and main pushes on agents labelled
+`host: kyleci` and `pool: cpp`. CPP's own workflow includes the required CI-shape
+step below; generated consumer repositories keep their own step graph.
 
-- **Secret scan:** gitleaks over the tree before anything else runs
+- **Secret scan:** gitleaks scans the checked-out commit in the depth-1 CI clone before dependent checks run. This does not establish full-history coverage; `/security:deep` provides the separate history-scanning path.
+- **CI-shape qualification:** the selected suite runs in real depth-1 and tree-filtered clones. CPP review requires GOOD for a clean, unchanged committed checkpoint; alternate reviewers first use the maintained helper's `--qualify-only` entry. Woodpecker runs the image tier in the pinned validate image with staged Git/Make. Local GOOD leaves root UNKNOWN; missing prerequisites or incomplete outcomes block the requested qualification.
+- **Runner replay:** the exact required 41-test replay runs alongside validate in a private depth-1 checkout with bound evidence; validate keeps its full pytest coverage.
 - **Tool staging:** `shellcheck-stage` and `jq-stage` copy their content-pinned binaries into `.ci-bin` for the steps that need them. Staging is deliberately SEPARATE from the gates that use those tools (#1086): `validate` needed one second of copying from a step that also spent thirty seconds linting, and `pytest` sat behind all of it
 - **Validate:** lint (ruff) + test (pytest, parallel with an explicit worker cap - never `-n auto`) + typecheck (mypy) in a single consolidated step
 - **Negative controls:** every registered gate must still report BAD on its known-bad fixture and GOOD on its known-good one, and each control must be demonstrated against a vendored anchor that MISSES the known-bad input - a control with no anchor is `UNPROVEN` and fails the step (#924). A case may also register that the gate must REFUSE a verdict - the "I could not look, or could not look completely" branch every gate here has - which is told apart from both a finding and a crash by a declared marker (#1129)
@@ -211,16 +230,39 @@ See the [full migration notes](CHANGELOG.md).
 
 The image-build, CVE-scan, SBOM, compose-policy, and runtime-smoke stages were retired with CPP's Docker MCP runtime in #469.
 
-Architecture: Woodpecker server on a dedicated VM, agent on the dev workstation, connected via gRPC over Tailscale. Web UI at `woodpecker.essent-ai.com` via Cloudflare tunnel.
+CPP's workflow selects the owner's `host: kyleci`, `pool: cpp` agents. The Woodpecker UI is at `woodpecker.essent-ai.com`; see the checked-in workflow for the step graph and pinned tool images.
 
 ## Changelog
 
 **What a version number means here (Nit Store #864, absorbed into #1499):**
 the older headings record milestones on rolling `main`. `v10.1.0` is now a
 real annotated tag at [`626a96d9`](https://github.com/cooneycw/claude-power-pack/commit/626a96d927ae35776e062d6b4d2e6e19c24ab630), created retroactively by owner ruling.
-It can be fetched with `git fetch origin tag v10.1.0`. No GitHub Release has
-been published. Further release/tag decisions remain the operator checkpoint
+It can be fetched with `git fetch origin tag v10.1.0`. That historical milestone
+had no GitHub Release; later releases include the published
+[v13.0.0 release](https://github.com/cooneycw/claude-power-pack/releases/tag/v13.0.0).
+Further release/tag decisions remain the operator checkpoint
 tracked at [#1278](https://github.com/cooneycw/claude-power-pack/issues/1278).
+
+### v14.0.0 (2026-11-29)
+
+A major release for CPP review and control-verdict acceptance, with managed host updates and
+portable topic packages. Ordinary Kyle/skillc targets keep the generic review
+path without CPP qualification. See [CHANGELOG.md](CHANGELOG.md) for Breaking
+and Upgrading scope.
+
+- Existing Claude links/topics, Codex and AGY topic copies refresh together at one pinned revision, preserving personal content and reporting installed currency.
+- Portable Pi and AGY topic packages carry their required resources; Pi installation has bounded owner-reviewed discovery/undo evidence. Broader native rules/MCP integration remains incomplete.
+- CPP's maintained review entry requires local CI-shape GOOD before review; CI runs the pinned-image tier and the exact runner replay alongside validate. Local evidence does not claim root success.
+- The control harness credits verdicts only after its fixture-cleanup boundary succeeds. Shared disposable-Git setup avoids default repacks and joins forced GC; structural CI tests retain exact agreement checks.
+- CI, harness and census incident histories move to indexed references while executable behavior stays unchanged. PR #1995 was superseded by the harness cleanup fix.
+- Review-yield reports persist selected-report kinds, collect pinned archives and include scope-less conventional fix titles. Provenance-text validation remains optional, and verify-budget overrides retain explicit manifest opt-in.
+
+### v13.0.1 (2026-11-26)
+
+Fix-only patch from v13.0.0 for the personal-helper data-loss bug (#1913,
+PR #1915). Existing personal files and directories are preserved with a
+nonzero conflict result; init/update invoke the trusted checkout helper.
+This patch includes no other changes from rolling main.
 
 ### v13.0.0 (2026-11-22)
 
