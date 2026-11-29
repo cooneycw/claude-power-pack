@@ -1,0 +1,42 @@
+[
+  {
+    "name": "one-word-diagnostic",
+    "old": "Installed 6 packages in 4ms",
+    "new": "Removed 6 packages in 4ms"
+  },
+  {
+    "name": "package-count",
+    "old": "Installed 6 packages in 4ms",
+    "new": "Installed 7 packages in 4ms"
+  },
+  {
+    "name": "diagnostic-relative-path",
+    "old": "missing SKILL.md:",
+    "new": "missing OTHER.md:"
+  },
+  {
+    "name": "gitleaks-finding-count",
+    "old": "11:06PM WRN leaks found: 1",
+    "new": "11:06PM WRN leaks found: 0"
+  },
+  {
+    "name": "gitleaks-severity",
+    "old": "11:06PM WRN leaks found: 1",
+    "new": "11:06PM INF leaks found: 1"
+  },
+  {
+    "name": "observed-verdict",
+    "old": "case bad-blocking-unmet: expected=BAD observed=BAD (exit 1)",
+    "new": "case bad-blocking-unmet: expected=BAD observed=GOOD (exit 1)"
+  },
+  {
+    "name": "exit-code",
+    "old": "case bad-blocking-unmet: expected=BAD observed=BAD (exit 1)",
+    "new": "case bad-blocking-unmet: expected=BAD observed=BAD (exit 0)"
+  },
+  {
+    "name": "temp-path-aliasing",
+    "old": "missing SKILL.md: /tmp/negative-control-fqz2fzcn/pi-control-0_gikia3/build/skills/topic",
+    "new": "missing SKILL.md: /tmp/negative-control-aaaaaaaa/pi-control-bbbbbbbb/build/skills/topic"
+  }
+]

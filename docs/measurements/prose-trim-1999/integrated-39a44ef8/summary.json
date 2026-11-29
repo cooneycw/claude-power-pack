@@ -1,0 +1,40 @@
+{
+  "merged_main": "7ec4f06f",
+  "merge_commit": "39a44ef88f5f84999c8a7b3e8dc1203fa3f7e11f",
+  "conflicts": false,
+  "harness_tests": {
+    "passed": 342,
+    "skipped": 2,
+    "skip_reason": "requires real root for fixture UID demotion",
+    "command": "make test-antigravity-skills AGY_SKILL_TESTS='tests/test_negative_controls*.py -o addopts= --basetemp /tmp/cpp-1999-integrated-39a44ef8'"
+  },
+  "instrument_census": {
+    "examined_files": 142,
+    "rows": 143,
+    "exclusions": 41,
+    "externals": 11,
+    "retired": 3,
+    "state": "ok"
+  },
+  "historical_provenance": {
+    "before": {
+      "compared": 55,
+      "uncompared": 0,
+      "on_main": 55,
+      "off_main": 0,
+      "unknown": 0
+    },
+    "after": {
+      "compared": 55,
+      "uncompared": 0,
+      "on_main": 55,
+      "off_main": 0,
+      "unknown": 0
+    }
+  },
+  "canonicalizer_contract_sha256": "533f66f056494fc12f8dae1ebcd749182e0372f245fc054990144c5009cd66e5",
+  "canonicalizer_ast_regex_identical_to_initial_proof": true,
+  "fixture_rebinding": "Only the approved volatile timing, clock and random-path values in the committed negative inputs were rebound to this capture; semantic mutations unchanged.",
+  "bundle_files_bytes_modes_identical_to_main": 406,
+  "artifact_root": "/workspace/.cpp-validation/1999-integrated-39a44ef8"
+}

@@ -1,0 +1,44 @@
+{
+  "equivalence": {
+    "word-cut": true,
+    "yaml-payload": true,
+    "yaml-executable-lines": true,
+    "python-ast": true,
+    "python-executable-lines": true,
+    "python-inline-directives": true,
+    "python-registrations": true,
+    "python-description": true,
+    "census-identity": true
+  },
+  "negative_controls": {
+    "changed-python-verdict": "python-ast: rejected",
+    "changed-help-description": "python-description: rejected",
+    "removed-registration": "python-registrations: rejected",
+    "changed-ci-command": "yaml-payload: rejected",
+    "changed-block-scalar-comment": "yaml-payload: rejected",
+    "changed-census-subject": "census-identity: rejected",
+    "changed-census-class": "census-identity: rejected",
+    "changed-census-exclusion": "census-identity: rejected",
+    "deleted-preserved-paragraph": "preservation-paragraph: rejected",
+    "changed-generated-byte": "bundle-identity: rejected",
+    "untrimmed-harness": "word-cut: rejected",
+    "changed-external-subject-marker": "census-identity: rejected",
+    "decoded-regex-word-boundary": "preservation-paragraph: rejected"
+  },
+  "preserved_blocks": 298,
+  "bundle_members_bytes_modes_identical": 406,
+  "words": {
+    ".woodpecker.yml": {
+      "before": 8675,
+      "after": 1768
+    },
+    "scripts/check-negative-controls.py": {
+      "before": 24762,
+      "after": 9290
+    },
+    "controls/census.md": {
+      "before": 17216,
+      "after": 8313
+    }
+  }
+}

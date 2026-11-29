@@ -1,0 +1,149 @@
+{
+  "experiment_head": "375933f7",
+  "all_runs_exit_zero": true,
+  "gitleaks_clock_scope_approval": "ch-orch mailbox 45521",
+  "outputs": {
+    "help": {
+      "before_bytes": 846,
+      "after_bytes": 846,
+      "before_sha256": "e8f43a6dfbafd7fe95ee0aeaa0de2865c47289af5857af97a336b5193b2daae5",
+      "after_sha256": "e8f43a6dfbafd7fe95ee0aeaa0de2865c47289af5857af97a336b5193b2daae5",
+      "raw_identical": true
+    },
+    "controls": {
+      "before_bytes": 278612,
+      "after_bytes": 278612,
+      "before_sha256": "e972d3d7f300f39be8f68041533a8ccd56a8458cb13213d0c97bc6e65c19503e",
+      "after_sha256": "59b5170ea41841d2f26e4e8f21cc4042d4a548b294d4cdffa29ff45253e699a6",
+      "raw_identical": false
+    }
+  },
+  "before_verdicts": {
+    "PASS": 155
+  },
+  "after_verdicts": {
+    "PASS": 155
+  },
+  "canonicalized_identical": true,
+  "changed_line_count": 17,
+  "changed_line_classes": {
+    "uv elapsed milliseconds": 9,
+    "gitleaks wall clock": 3,
+    "random temporary path suffixes": 5
+  },
+  "differences": [
+    {
+      "line": 50,
+      "class": "uv elapsed milliseconds",
+      "before": "NEGATIVE_CONTROL_DETAIL: case bad-blocking-unmet: expected=BAD observed=BAD (exit 1) [stderr: Installed 6 packages in 4ms]",
+      "after": "NEGATIVE_CONTROL_DETAIL: case bad-blocking-unmet: expected=BAD observed=BAD (exit 1) [stderr: Installed 6 packages in 7ms]"
+    },
+    {
+      "line": 51,
+      "class": "uv elapsed milliseconds",
+      "before": "NEGATIVE_CONTROL_DETAIL: case good-blocking-satisfied: expected=GOOD observed=GOOD (exit 0) [stderr: Installed 6 packages in 5ms]",
+      "after": "NEGATIVE_CONTROL_DETAIL: case good-blocking-satisfied: expected=GOOD observed=GOOD (exit 0) [stderr: Installed 6 packages in 4ms]"
+    },
+    {
+      "line": 52,
+      "class": "uv elapsed milliseconds",
+      "before": "NEGATIVE_CONTROL_DETAIL: case unknown-module-unimportable: expected=UNKNOWN observed=UNKNOWN (exit 3) [stderr: Installed 6 packages in 5ms]",
+      "after": "NEGATIVE_CONTROL_DETAIL: case unknown-module-unimportable: expected=UNKNOWN observed=UNKNOWN (exit 3) [stderr: Installed 6 packages in 4ms]"
+    },
+    {
+      "line": 54,
+      "class": "uv elapsed milliseconds",
+      "before": "NEGATIVE_CONTROL_DETAIL: case bad-caller-regular-lib: expected=BAD observed=BAD (exit 1) [stderr: Installed 6 packages in 5ms]",
+      "after": "NEGATIVE_CONTROL_DETAIL: case bad-caller-regular-lib: expected=BAD observed=BAD (exit 1) [stderr: Installed 6 packages in 4ms]"
+    },
+    {
+      "line": 55,
+      "class": "uv elapsed milliseconds",
+      "before": "NEGATIVE_CONTROL_DETAIL: case good-caller-regular-lib: expected=GOOD observed=GOOD (exit 0) [stderr: Installed 6 packages in 5ms]",
+      "after": "NEGATIVE_CONTROL_DETAIL: case good-caller-regular-lib: expected=GOOD observed=GOOD (exit 0) [stderr: Installed 6 packages in 4ms]"
+    },
+    {
+      "line": 57,
+      "class": "uv elapsed milliseconds",
+      "before": "NEGATIVE_CONTROL_DETAIL: case good-caller-yaml-module: expected=GOOD observed=GOOD (exit 0) [stderr: Installed 6 packages in 4ms]",
+      "after": "NEGATIVE_CONTROL_DETAIL: case good-caller-yaml-module: expected=GOOD observed=GOOD (exit 0) [stderr: Installed 6 packages in 5ms]"
+    },
+    {
+      "line": 58,
+      "class": "uv elapsed milliseconds",
+      "before": "NEGATIVE_CONTROL_DETAIL: case bad-caller-pythonpath-lib: expected=BAD observed=BAD (exit 1) [stderr: Installed 6 packages in 5ms]",
+      "after": "NEGATIVE_CONTROL_DETAIL: case bad-caller-pythonpath-lib: expected=BAD observed=BAD (exit 1) [stderr: Installed 6 packages in 4ms]"
+    },
+    {
+      "line": 59,
+      "class": "uv elapsed milliseconds",
+      "before": "NEGATIVE_CONTROL_DETAIL: case good-caller-pythonpath-lib: expected=GOOD observed=GOOD (exit 0) [stderr: Installed 6 packages in 6ms]",
+      "after": "NEGATIVE_CONTROL_DETAIL: case good-caller-pythonpath-lib: expected=GOOD observed=GOOD (exit 0) [stderr: Installed 6 packages in 4ms]"
+    },
+    {
+      "line": 61,
+      "class": "uv elapsed milliseconds",
+      "before": "NEGATIVE_CONTROL_DETAIL: case good-installed-lib: expected=GOOD observed=GOOD (exit 0) [stderr: Installed 6 packages in 4ms]",
+      "after": "NEGATIVE_CONTROL_DETAIL: case good-installed-lib: expected=GOOD observed=GOOD (exit 0) [stderr: Installed 6 packages in 5ms]"
+    },
+    {
+      "line": 2431,
+      "class": "gitleaks wall clock",
+      "before": "NEGATIVE_CONTROL_DETAIL: case bad-private-key: expected=BAD observed=BAD (exit 1) [stderr: 8:33PM WRN leaks found: 1]",
+      "after": "NEGATIVE_CONTROL_DETAIL: case bad-private-key: expected=BAD observed=BAD (exit 1) [stderr: 8:41PM WRN leaks found: 1]"
+    },
+    {
+      "line": 2432,
+      "class": "gitleaks wall clock",
+      "before": "NEGATIVE_CONTROL_DETAIL: case good-short-body: expected=GOOD observed=GOOD (exit 0) [stderr: 8:33PM INF no leaks found]",
+      "after": "NEGATIVE_CONTROL_DETAIL: case good-short-body: expected=GOOD observed=GOOD (exit 0) [stderr: 8:41PM INF no leaks found]"
+    },
+    {
+      "line": 2433,
+      "class": "gitleaks wall clock",
+      "before": "NEGATIVE_CONTROL_DETAIL: case good-clean: expected=GOOD observed=GOOD (exit 0) [stderr: 8:33PM INF no leaks found]",
+      "after": "NEGATIVE_CONTROL_DETAIL: case good-clean: expected=GOOD observed=GOOD (exit 0) [stderr: 8:41PM INF no leaks found]"
+    },
+    {
+      "line": 2459,
+      "class": "random temporary path suffixes",
+      "before": "NEGATIVE_CONTROL_DETAIL: case missing: expected=BAD observed=BAD (exit 1) [stderr:   MANAGED_DRIFT: /tmp/negative-control-urxpmxof/pi-control-gfhtme7d/build/skills: topic: missing SKILL.md: /tmp/negative-control-urxpmxof/pi-control-gfhtme7d/build/skills/topic]",
+      "after": "NEGATIVE_CONTROL_DETAIL: case missing: expected=BAD observed=BAD (exit 1) [stderr:   MANAGED_DRIFT: /tmp/negative-control-nbem5xet/pi-control-yo1m9_ld/build/skills: topic: missing SKILL.md: /tmp/negative-control-nbem5xet/pi-control-yo1m9_ld/build/skills/topic]"
+    },
+    {
+      "line": 2460,
+      "class": "random temporary path suffixes",
+      "before": "NEGATIVE_CONTROL_DETAIL: case marker: expected=BAD observed=BAD (exit 1) [stderr:   MANAGED_DRIFT: /tmp/negative-control-rgavf7fr/pi-control-f0sl8o2m/build/skills: topic: membership/bytes differ]",
+      "after": "NEGATIVE_CONTROL_DETAIL: case marker: expected=BAD observed=BAD (exit 1) [stderr:   MANAGED_DRIFT: /tmp/negative-control-21ysmb_t/pi-control-5rn6e06o/build/skills: topic: membership/bytes differ]"
+    },
+    {
+      "line": 2461,
+      "class": "random temporary path suffixes",
+      "before": "NEGATIVE_CONTROL_DETAIL: case byte: expected=BAD observed=BAD (exit 1) [stderr:   MANAGED_DRIFT: /tmp/negative-control-akn15_1_/pi-control-bmg0i9yq/build/skills: topic: membership/bytes differ]",
+      "after": "NEGATIVE_CONTROL_DETAIL: case byte: expected=BAD observed=BAD (exit 1) [stderr:   MANAGED_DRIFT: /tmp/negative-control-eexhm_bp/pi-control-dw31puol/build/skills: topic: membership/bytes differ]"
+    },
+    {
+      "line": 2462,
+      "class": "random temporary path suffixes",
+      "before": "NEGATIVE_CONTROL_DETAIL: case manifest: expected=BAD observed=BAD (exit 1) [stderr:   BUNDLED_REFUSED: /tmp/negative-control-brg9hqss/pi-control-rm2zqb_i/fresh/skills: unsupported package member: package.json]",
+      "after": "NEGATIVE_CONTROL_DETAIL: case manifest: expected=BAD observed=BAD (exit 1) [stderr:   BUNDLED_REFUSED: /tmp/negative-control-r9c2lcic/pi-control-k8dzyqr0/fresh/skills: unsupported package member: package.json]"
+    },
+    {
+      "line": 2464,
+      "class": "random temporary path suffixes",
+      "before": "NEGATIVE_CONTROL_DETAIL: case installed-0664: expected=BAD observed=BAD (exit 1) [stderr:   MANAGED_DRIFT: /tmp/negative-control-6sw5fsl8/pi-control-ccgs6q0i/build/skills: topic: requires regular 0644 Markdown: /tmp/negative-control-6sw5fsl8/pi-control-ccgs6q0i/build/skills/topic/SKILL.md]",
+      "after": "NEGATIVE_CONTROL_DETAIL: case installed-0664: expected=BAD observed=BAD (exit 1) [stderr:   MANAGED_DRIFT: /tmp/negative-control-hk51rbzq/pi-control-5li222te/build/skills: topic: requires regular 0644 Markdown: /tmp/negative-control-hk51rbzq/pi-control-5li222te/build/skills/topic/SKILL.md]"
+    }
+  ],
+  "retained_diagnostic_mutations_rejected": [
+    "one-word-diagnostic",
+    "package-count",
+    "diagnostic-relative-path",
+    "gitleaks-finding-count",
+    "gitleaks-severity",
+    "observed-verdict",
+    "exit-code",
+    "temp-path-aliasing"
+  ],
+  "appended_blind_verdict_rejected": true
+}
