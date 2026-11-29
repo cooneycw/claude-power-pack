@@ -1,6 +1,6 @@
 # Claude Power Pack
 
-**v14.0.0** - Managed host updates, portable topic skills, and required CPP review qualification for [Claude Code](https://docs.anthropic.com/en/docs/claude-code) and Codex.
+**v14.0.0** - Managed host updates, portable topic skills, CPP review qualification, and control-fixture cleanup for [Claude Code](https://docs.anthropic.com/en/docs/claude-code) and Codex.
 
 ## What It Does
 
@@ -245,7 +245,7 @@ tracked at [#1278](https://github.com/cooneycw/claude-power-pack/issues/1278).
 
 ### v14.0.0 (2026-11-28)
 
-A major release for CPP-target review acceptance, with managed host updates and
+A major release for CPP review and control-verdict acceptance, with managed host updates and
 portable topic packages. Ordinary Kyle/skillc targets keep the generic review
 path without CPP qualification. See [CHANGELOG.md](CHANGELOG.md) for Breaking
 and Upgrading scope.
@@ -253,6 +253,8 @@ and Upgrading scope.
 - Existing Claude links/topics, Codex and AGY topic copies refresh together at one pinned revision, preserving personal content and reporting installed currency.
 - Portable Pi and AGY topic packages carry their required resources; Pi installation has bounded owner-reviewed discovery/undo evidence. Broader native rules/MCP integration remains incomplete.
 - CPP's maintained review entry requires local CI-shape GOOD before review; CI runs the pinned-image tier and the exact runner replay alongside validate. Local evidence does not claim root success.
+- The control harness credits verdicts only after its fixture-cleanup boundary succeeds. Shared disposable-Git setup avoids default repacks and joins forced GC; structural CI tests retain exact agreement checks.
+- CI, harness and census incident histories move to indexed references while executable behavior stays unchanged. PR #1995 was superseded by the harness cleanup fix.
 - Review-yield reports persist selected-report kinds, collect pinned archives and include scope-less conventional fix titles. Provenance-text validation remains optional, and verify-budget overrides retain explicit manifest opt-in.
 
 ### v13.0.1 (2026-11-26)

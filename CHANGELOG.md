@@ -4,11 +4,11 @@
 
 ## [14.0.0] - 2026-11-28
 
-Thirty-four merged PRs on main since the v13.0.1 tag, through #1994.
-Under #1278's consumer-action rule: 1 major, 9 minor and 24 patch/documentation/CI
+Thirty-nine merged PRs on main since the v13.0.1 tag, through #2009.
+Under #1278's consumer-action rule: 2 major, 9 minor and 28 patch/documentation/CI
 rows. One patch row is the helper-preservation fix already shipped in v13.0.1;
 it is retained in the inventory and historical patch notes, not counted as a
-new fix. This major release changes acceptance for CPP-target reviews.
+new fix. This major release changes CPP-target review and control-verdict acceptance.
 
 ### Breaking
 
@@ -22,7 +22,21 @@ new fix. This major release changes acceptance for CPP-target reviews.
   environment sync, staging or image launch merely because they use flow-auto
   or code_review. CPP's Woodpecker also requires the pinned-image shape step.
 
+- **Control verdicts require completed fixture cleanup** (#1991/#1984,
+  PR #2004). The CPP control harness withholds verdict credit when a child
+  leaves fixture entries in its inherited, harness-owned TMPDIR. A stderr
+  traceback disqualifies an otherwise credited BAD or UNKNOWN answer. Existing
+  verdict names remain unchanged, and a legitimate BAD result with completed
+  cleanup stays BAD. The boundary does not inspect arbitrary host paths or
+  establish process attribution; the documented narrow empty-UV-lock exception
+  remains. PR #1995 was superseded and closed unmerged.
+
 ### Upgrading
+
+- Authors using the CPP control harness must honour inherited TMPDIR and finish
+  fixture cleanup before returning a verdict. Preserve the declared outcome
+  instead of relying on a printed finding that precedes failed cleanup. See
+  `docs/scripts/check-negative-controls.md` for the credit boundary and limits.
 
 - Refresh installed command documents and their maintained helpers together.
   For CPP contributions, commit the implementation before review and use the
@@ -99,17 +113,40 @@ new fix. This major release changes acceptance for CPP-target reviews.
 - Make the rich-assertion regression witness deterministic and bound caught
   large-byte diagnostics while preserving exact comparisons, both masks and
   the full independent-transform population (PRs #1966/#1969).
-- Wait for automatic Git GC before publishing or cleaning the control's owned
-  Git source; no retry or disabled maintenance is substituted (PR #1982).
-- Relay verdicts after temporary-fixture cleanup for the AGY install-fidelity
-  and host-update-core control wrappers (PR #1985). Remaining wrapper work
-  is tracked in #1984 (PR #1995, not included), and derived-signal prints in
-  #1991; this release does not claim those are fixed.
+- Join automatic Git maintenance before publishing the shared owned source
+  template (PR #1982). Later disposable-control policy disables unnecessary
+  default packing while retaining joined forced maintenance (PR #2008).
+- Relay verdicts after temporary-fixture cleanup in the AGY install-fidelity
+  and host-update-core wrappers (PR #1985). The harness itself now refuses
+  verdict credit after fixture-cleanup failure, including the derived-verdict
+  and shell forms covered by its owned-TMPDIR/stderr boundary (PR #2004,
+  closing #1984/#1991). PR #1995 was superseded unmerged.
+- Centralize disposable Git setup for mutation sandboxes and Pi/AGY full-source
+  fixtures: disable default packing, keep forced GC synchronous, isolate host
+  configuration/routing, and disable signing/hooks with a fixture identity.
+  Real-Git Trace2 cases prove zero default packs and forced completion order;
+  both maintained CI-shape lists include them (#1997, PR #2007).
+- Apply that shared policy to the copy-adapter control, and exercise its actual
+  declared invocation with both the production gate and blind anchor. Require
+  real forced repacks to finish before GC exits, fail promptly on a completed
+  no-repack run, and enrol both subjects in host-adapter and CI-shape coverage
+  (#1996, PR #2008).
+- Compare exact verify prerequisite sequences and select parsed CI commands by
+  content. Legitimate membership changes avoid fixed-count edits; truncation,
+  conditional divergence, substitution and reordering remain detectable. The
+  tests change; shipped pipeline commands do not (#1998, PR #2001).
 - Run the exact required 41-test runner replay alongside validate, with a
   private depth-1 checkout and commit/image-bound evidence. Validate retains
   its full pytest coverage; this moves its separate serial tail (PR #1990).
 
 ### Documentation and bounded evidence
+
+- Move incident history from workflow comments, harness prose and census cells
+  into indexed on-demand references before trimming duplicates. A preservation
+  map retains removed facts; executable source lines, parsed YAML, CLI help and
+  census identities remain unchanged (#1999, PR #2009). Full control-output
+  comparisons account only for the explicitly listed volatile timings, paths
+  and clocks; they do not claim raw byte identity for those diagnostics.
 
 - Publish the owner-approved historical disposition audit of Nit Store #1725,
   retaining all 202 disposition rows and original links. This dated audit does
