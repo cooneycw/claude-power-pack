@@ -1,0 +1,43 @@
+uv run --extra dev pytest -q tests/test_counter_model_facts.py tests/test_counter_model_facts_fetch.py -n 2 -k 'test_forged_or_unavailable and (forged-uuid or forged-digest)'
+================================================= test session starts ==================================================
+platform linux -- Python 3.11.14, pytest-9.1.1, pluggy-1.6.0
+rootdir: /workspace/.work/kw-w4/deps/cpp-2863-facts-adapter
+configfile: pyproject.toml
+plugins: xdist-3.8.0, timeout-2.4.0
+timeout: 120.0s
+timeout method: signal
+timeout func_only: False
+created: 2/2 workers
+2 workers [2 items]
+
+FF                                                                                                               [100%]
+======================================================= FAILURES =======================================================
+_____________ test_forged_or_unavailable_server_evidence_is_refused_at_actual_write[forged-uuid-HTTP 404] ______________
+[gw1] linux -- Python 3.11.14 /workspace/.work/kw-w4/deps/cpp-2863-facts-adapter/.venv/bin/python
+tests/test_counter_model_facts_fetch.py:78: in test_forged_or_unavailable_server_evidence_is_refused_at_actual_write
+    assert result.returncode == 1, result.stdout + result.stderr
+E   AssertionError: COUNTER_MODEL_RECEIPT: /tmp/cfs/pytest-of-claude/pytest-0/popen-gw1/test_forged_or_unavailable_ser0/repo/docs/measurements/counter-model/2026-12-01T085542Z-issue-2863.json
+E     COUNTER_MODEL_STATUS: ran
+E     COUNTER_MODEL_TRACKED: untracked (stage it: git add /tmp/cfs/pytest-of-claude/pytest-0/popen-gw1/test_forged_or_unavailable_ser0/repo/docs/measurements/counter-model/2026-12-01T085542Z-issue-2863.json)
+E     counter-model-receipt: WARNING - receipt is untracked: stage it: git add /tmp/cfs/pytest-of-claude/pytest-0/popen-gw1/test_forged_or_unavailable_ser0/repo/docs/measurements/counter-model/2026-12-01T085542Z-issue-2863.json. The suite requires every committed receipt to be tracked; this helper does not stage it.
+E     COUNTER_MODEL_EXIT=0
+E     
+E   assert 0 == 1
+E    +  where 0 = CompletedProcess(args=['/workspace/.work/kw-w4/deps/cpp-2863-facts-adapter/.venv/bin/python', '/workspace/.work/cpp-fa...son. The suite requires every committed receipt to be tracked; this helper does not stage it.\nCOUNTER_MODEL_EXIT=0\n').returncode
+_ test_forged_or_unavailable_server_evidence_is_refused_at_actual_write[forged-digest-immutable evidence record mismatch] _
+[gw0] linux -- Python 3.11.14 /workspace/.work/kw-w4/deps/cpp-2863-facts-adapter/.venv/bin/python
+tests/test_counter_model_facts_fetch.py:78: in test_forged_or_unavailable_server_evidence_is_refused_at_actual_write
+    assert result.returncode == 1, result.stdout + result.stderr
+E   AssertionError: COUNTER_MODEL_RECEIPT: /tmp/cfs/pytest-of-claude/pytest-0/popen-gw0/test_forged_or_unavailable_ser0/repo/docs/measurements/counter-model/2026-12-01T085542Z-issue-2863.json
+E     COUNTER_MODEL_STATUS: ran
+E     COUNTER_MODEL_TRACKED: untracked (stage it: git add /tmp/cfs/pytest-of-claude/pytest-0/popen-gw0/test_forged_or_unavailable_ser0/repo/docs/measurements/counter-model/2026-12-01T085542Z-issue-2863.json)
+E     counter-model-receipt: WARNING - receipt is untracked: stage it: git add /tmp/cfs/pytest-of-claude/pytest-0/popen-gw0/test_forged_or_unavailable_ser0/repo/docs/measurements/counter-model/2026-12-01T085542Z-issue-2863.json. The suite requires every committed receipt to be tracked; this helper does not stage it.
+E     COUNTER_MODEL_EXIT=0
+E     
+E   assert 0 == 1
+E    +  where 0 = CompletedProcess(args=['/workspace/.work/kw-w4/deps/cpp-2863-facts-adapter/.venv/bin/python', '/workspace/.work/cpp-fa...son. The suite requires every committed receipt to be tracked; this helper does not stage it.\nCOUNTER_MODEL_EXIT=0\n').returncode
+=============================================== short test summary info ================================================
+FAILED tests/test_counter_model_facts_fetch.py::test_forged_or_unavailable_server_evidence_is_refused_at_actual_write[forged-uuid-HTTP 404]
+FAILED tests/test_counter_model_facts_fetch.py::test_forged_or_unavailable_server_evidence_is_refused_at_actual_write[forged-digest-immutable evidence record mismatch]
+================================================== 2 failed in 2.47s ===================================================
+make: *** [Makefile:176: test-counter-model-facts] Error 1

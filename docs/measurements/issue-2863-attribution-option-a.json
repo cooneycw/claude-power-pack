@@ -1,0 +1,254 @@
+{
+  "command": [
+    "make",
+    "codex-skills"
+  ],
+  "source_commit": "820f708f84f5d0f0e5f6e2ce0dcedbce7b52422c",
+  "attribution_reason": "Owner option A for Kyle #2863: authenticated write-time immutable facts lookup, offline retained-shape qualification, and reviewed CLI help/documentation inputs; checksum rows derive from the same Make build.",
+  "historical_members": 404,
+  "immutable_sha256": "4aa7d61728302f2403bd0b690e9aa612dfb64d4a4b31b671f376d3199ff0f3bc",
+  "changes": [
+    {
+      "path": "flow-auto/docs/agents/counter-model-evidence.md",
+      "previous_candidate": [
+        "d183817ed4818785679cd02d0145211010828530ac30a1133b45af1381c4ca1e",
+        420
+      ],
+      "derived": {
+        "baseline": [
+          "2c881266ceaa037db0e2529f663f0340d3bfe326760a7f2b21c9c094394b2886",
+          420
+        ],
+        "candidate": [
+          "8125b01e3d36c2f44fcdb08e787bd93228c4b7fec48fca906f3fb1a78be6f0c7",
+          420
+        ],
+        "source_commit": "820f708f84f5d0f0e5f6e2ce0dcedbce7b52422c",
+        "reason": "Owner option A for Kyle #2863: authenticated write-time immutable facts lookup, offline retained-shape qualification, and reviewed CLI help/documentation inputs; checksum rows derive from the same Make build."
+      }
+    },
+    {
+      "path": "flow-auto/scripts/SHA256SUMS",
+      "previous_candidate": [
+        "da8482c7a2cf1d5d29c3fad9d683009fe1e580365f2cefe25ae65553cff4a468",
+        420
+      ],
+      "derived": {
+        "baseline": [
+          "41c55633d371d5f394f2f99a1369dc3383f1882602073c25d55b681d1fcd8a48",
+          420
+        ],
+        "candidate": [
+          "b74cd1f4b9daa5e9a9f9cd477c243a145464181674b1bc8e73077b2fd2c66f31",
+          420
+        ],
+        "source_commit": "820f708f84f5d0f0e5f6e2ce0dcedbce7b52422c",
+        "reason": "Owner option A for Kyle #2863: authenticated write-time immutable facts lookup, offline retained-shape qualification, and reviewed CLI help/documentation inputs; checksum rows derive from the same Make build."
+      }
+    },
+    {
+      "path": "flow-auto/scripts/counter-model-receipt.py",
+      "previous_candidate": [
+        "e56dfe16073b807fae64e4e034a79405898265bb40242f0f0a56a0ad3c5dc045",
+        493
+      ],
+      "derived": {
+        "baseline": [
+          "1e6bcc764ff163671e79bafa766b144e2782ca430b028777cdf6929897fb4166",
+          493
+        ],
+        "candidate": [
+          "f9718b5dcfc6a72815e8260dfe1eb64e4e5c4bf38cfe9b005879e81d6507bf62",
+          493
+        ],
+        "source_commit": "820f708f84f5d0f0e5f6e2ce0dcedbce7b52422c",
+        "reason": "Owner option A for Kyle #2863: authenticated write-time immutable facts lookup, offline retained-shape qualification, and reviewed CLI help/documentation inputs; checksum rows derive from the same Make build."
+      }
+    },
+    {
+      "path": "flow-check/SKILL.md",
+      "previous_candidate": null,
+      "derived": {
+        "baseline": [
+          "324996a33274896d6436cc8f4a924c2c57c08b3576e24829050f7758ab1595b7",
+          420
+        ],
+        "candidate": [
+          "7ca1ac2a20b99917b8e918c62af1dc60dac3fc7fe6580caa56b3fd72a84ed70e",
+          420
+        ],
+        "source_commit": "820f708f84f5d0f0e5f6e2ce0dcedbce7b52422c",
+        "reason": "Owner option A for Kyle #2863: authenticated write-time immutable facts lookup, offline retained-shape qualification, and reviewed CLI help/documentation inputs; checksum rows derive from the same Make build."
+      }
+    },
+    {
+      "path": "flow-check/scripts/SHA256SUMS",
+      "previous_candidate": [
+        "299baff1d613ae46f7747cfcacee3d8035fd94ecfe9b3cdc85348513fc26550d",
+        420
+      ],
+      "derived": {
+        "baseline": [
+          "df278ca11dcc327a74451d04fd03ce2e1b0987eaa7f3c74bb1d5b5506de7d344",
+          420
+        ],
+        "candidate": [
+          "f709f2c2e24597f9616e09550ece6583c7f97b21179768a0c82b52358a8f406b",
+          420
+        ],
+        "source_commit": "820f708f84f5d0f0e5f6e2ce0dcedbce7b52422c",
+        "reason": "Owner option A for Kyle #2863: authenticated write-time immutable facts lookup, offline retained-shape qualification, and reviewed CLI help/documentation inputs; checksum rows derive from the same Make build."
+      }
+    },
+    {
+      "path": "flow-check/scripts/counter-model-receipt.py",
+      "previous_candidate": [
+        "e56dfe16073b807fae64e4e034a79405898265bb40242f0f0a56a0ad3c5dc045",
+        493
+      ],
+      "derived": {
+        "baseline": [
+          "1e6bcc764ff163671e79bafa766b144e2782ca430b028777cdf6929897fb4166",
+          493
+        ],
+        "candidate": [
+          "f9718b5dcfc6a72815e8260dfe1eb64e4e5c4bf38cfe9b005879e81d6507bf62",
+          493
+        ],
+        "source_commit": "820f708f84f5d0f0e5f6e2ce0dcedbce7b52422c",
+        "reason": "Owner option A for Kyle #2863: authenticated write-time immutable facts lookup, offline retained-shape qualification, and reviewed CLI help/documentation inputs; checksum rows derive from the same Make build."
+      }
+    },
+    {
+      "path": "flow-finish/docs/agents/counter-model-evidence.md",
+      "previous_candidate": [
+        "d183817ed4818785679cd02d0145211010828530ac30a1133b45af1381c4ca1e",
+        420
+      ],
+      "derived": {
+        "baseline": [
+          "2c881266ceaa037db0e2529f663f0340d3bfe326760a7f2b21c9c094394b2886",
+          420
+        ],
+        "candidate": [
+          "8125b01e3d36c2f44fcdb08e787bd93228c4b7fec48fca906f3fb1a78be6f0c7",
+          420
+        ],
+        "source_commit": "820f708f84f5d0f0e5f6e2ce0dcedbce7b52422c",
+        "reason": "Owner option A for Kyle #2863: authenticated write-time immutable facts lookup, offline retained-shape qualification, and reviewed CLI help/documentation inputs; checksum rows derive from the same Make build."
+      }
+    },
+    {
+      "path": "flow-finish/scripts/SHA256SUMS",
+      "previous_candidate": [
+        "5d592f38775d2d0f6f95a1e88d5bc04cc252b00b01f5da1e5415fe4fe3654c6a",
+        420
+      ],
+      "derived": {
+        "baseline": [
+          "112ab9c1d63254d729c10589ab29360ef6698e986f6d8d0c4d856bec8e60f07a",
+          420
+        ],
+        "candidate": [
+          "4dc562cde92e166857f16303ee1446abb30af5e49f10052d9c949d4af29d74ea",
+          420
+        ],
+        "source_commit": "820f708f84f5d0f0e5f6e2ce0dcedbce7b52422c",
+        "reason": "Owner option A for Kyle #2863: authenticated write-time immutable facts lookup, offline retained-shape qualification, and reviewed CLI help/documentation inputs; checksum rows derive from the same Make build."
+      }
+    },
+    {
+      "path": "flow-finish/scripts/counter-model-receipt.py",
+      "previous_candidate": [
+        "e56dfe16073b807fae64e4e034a79405898265bb40242f0f0a56a0ad3c5dc045",
+        493
+      ],
+      "derived": {
+        "baseline": [
+          "1e6bcc764ff163671e79bafa766b144e2782ca430b028777cdf6929897fb4166",
+          493
+        ],
+        "candidate": [
+          "f9718b5dcfc6a72815e8260dfe1eb64e4e5c4bf38cfe9b005879e81d6507bf62",
+          493
+        ],
+        "source_commit": "820f708f84f5d0f0e5f6e2ce0dcedbce7b52422c",
+        "reason": "Owner option A for Kyle #2863: authenticated write-time immutable facts lookup, offline retained-shape qualification, and reviewed CLI help/documentation inputs; checksum rows derive from the same Make build."
+      }
+    },
+    {
+      "path": "flow-merge/scripts/SHA256SUMS",
+      "previous_candidate": [
+        "570407c7b654bab48bd453fc059070eba992e196e33f925e4dd39f34215534b6",
+        420
+      ],
+      "derived": {
+        "baseline": [
+          "7bae1536574aca4e5c63b932701bc026335fc81cb8f7cd93c76e3a6d27d44088",
+          420
+        ],
+        "candidate": [
+          "757f9e38eaa0f4275c728a9c3ba6a61cb0750205a95195a3865cadb5e561d515",
+          420
+        ],
+        "source_commit": "820f708f84f5d0f0e5f6e2ce0dcedbce7b52422c",
+        "reason": "Owner option A for Kyle #2863: authenticated write-time immutable facts lookup, offline retained-shape qualification, and reviewed CLI help/documentation inputs; checksum rows derive from the same Make build."
+      }
+    },
+    {
+      "path": "flow-merge/scripts/counter-model-receipt.py",
+      "previous_candidate": [
+        "e56dfe16073b807fae64e4e034a79405898265bb40242f0f0a56a0ad3c5dc045",
+        493
+      ],
+      "derived": {
+        "baseline": [
+          "1e6bcc764ff163671e79bafa766b144e2782ca430b028777cdf6929897fb4166",
+          493
+        ],
+        "candidate": [
+          "f9718b5dcfc6a72815e8260dfe1eb64e4e5c4bf38cfe9b005879e81d6507bf62",
+          493
+        ],
+        "source_commit": "820f708f84f5d0f0e5f6e2ce0dcedbce7b52422c",
+        "reason": "Owner option A for Kyle #2863: authenticated write-time immutable facts lookup, offline retained-shape qualification, and reviewed CLI help/documentation inputs; checksum rows derive from the same Make build."
+      }
+    },
+    {
+      "path": "monthly-create/scripts/SHA256SUMS",
+      "previous_candidate": [
+        "d3d076c10941d702326c4af5d6af4caf13505e6c14ac99c062f77f12b2485437",
+        420
+      ],
+      "derived": {
+        "baseline": [
+          "e132557d0e8aec70f6c1cc84d804e5f9c805ea63ceedbfa46992df3adee3bb26",
+          420
+        ],
+        "candidate": [
+          "e805b56135f34aed02cc8104437f8c0ad3c5c8308308991fdd29c7a9b70f0801",
+          420
+        ],
+        "source_commit": "820f708f84f5d0f0e5f6e2ce0dcedbce7b52422c",
+        "reason": "Owner option A for Kyle #2863: authenticated write-time immutable facts lookup, offline retained-shape qualification, and reviewed CLI help/documentation inputs; checksum rows derive from the same Make build."
+      }
+    },
+    {
+      "path": "monthly-create/scripts/counter-model-receipt.py",
+      "previous_candidate": [
+        "e56dfe16073b807fae64e4e034a79405898265bb40242f0f0a56a0ad3c5dc045",
+        493
+      ],
+      "derived": {
+        "baseline": null,
+        "candidate": [
+          "f9718b5dcfc6a72815e8260dfe1eb64e4e5c4bf38cfe9b005879e81d6507bf62",
+          493
+        ],
+        "source_commit": "820f708f84f5d0f0e5f6e2ce0dcedbce7b52422c",
+        "reason": "Owner option A for Kyle #2863: authenticated write-time immutable facts lookup, offline retained-shape qualification, and reviewed CLI help/documentation inputs; checksum rows derive from the same Make build."
+      }
+    }
+  ],
+  "write": true
+}

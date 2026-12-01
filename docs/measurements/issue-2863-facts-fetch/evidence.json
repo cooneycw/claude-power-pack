@@ -1,0 +1,35 @@
+{
+  "source_commit": "820f708f84f5d0f0e5f6e2ce0dcedbce7b52422c",
+  "helper_sha256": "f9718b5dcfc6a72815e8260dfe1eb64e4e5c4bf38cfe9b005879e81d6507bf62",
+  "constructed_anchor_sha256": "0979eb311c75bb1a17f2bbec867791930a5f76e88dfa32f46288084493b1375d",
+  "green": {
+    "tests": 79,
+    "structural_control_cases": 11,
+    "fetch_control_cases": 17,
+    "result": "PASS"
+  },
+  "red": {
+    "tests_failed": 2,
+    "errors": 0,
+    "skips": 0,
+    "cases": [
+      "forged-uuid",
+      "forged-digest"
+    ],
+    "actual_verdict": "Both actual-code fetch-only mutant writes returned exit 0 and emitted a real receipt, so unchanged refusal assertions (expected exit 1) failed.",
+    "not_historical": true
+  },
+  "raw_logs": [
+    {
+      "path": "focused-green.log",
+      "sha256": "3f495e7702e5be438840c37fac902ea515d93f65efbc79bf6e1db1d152b01957",
+      "bytes": 9547
+    },
+    {
+      "path": "fetch-mutant-red.log",
+      "sha256": "4480584a6e7075408b10efd2e4dfff6290b161b5bd32161867646b1b8603272b",
+      "bytes": 4385
+    }
+  ],
+  "limits": "Synthetic producer captures, localized to an owned Git SHA; owned loopback service and synthetic reviewer credential. This exercises the actual CPP writer, not a live Kyle deployment. CI/sessionless acceptance checks retained shape/digests only. Initial external mutant run failed because Python 3.12 AST unparse emitted syntax unsupported by the Python 3.11 test interpreter; that run is excluded and the recorded RED run compiles the guarded AST in the executing interpreter."
+}
