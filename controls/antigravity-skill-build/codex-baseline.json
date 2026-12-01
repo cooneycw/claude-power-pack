@@ -1630,11 +1630,11 @@
         420
       ],
       "candidate": [
-        "3f4bc5d8ef69b76364db23dcfa510d162bc8e07e30d6c70c6ace79f6bda59f1d",
+        "d183817ed4818785679cd02d0145211010828530ac30a1133b45af1381c4ca1e",
         420
       ],
-      "source_commit": "f15d5ef38a5c4ded2264286639c8125fd69a48d7",
-      "reason": "Approved #2013/#2015 review capture, branch admission and honest limitation inputs; checksum rows derive from the same Make build."
+      "source_commit": "216e4b6dc7cd5602b3bc16497ad94322d8f22921",
+      "reason": "Draft Kyle #2863 closed facts receiver and explicit verification-pending refusal; checksum rows derive from the same Make build."
     },
     "flow-auto/reference.md": {
       "baseline": [
@@ -1654,11 +1654,11 @@
         420
       ],
       "candidate": [
-        "a3a5742d608e351699a632a5dab7eca8bd9640905b919c2960436ddb4c94d4fb",
+        "da8482c7a2cf1d5d29c3fad9d683009fe1e580365f2cefe25ae65553cff4a468",
         420
       ],
-      "source_commit": "f02aba74c537787b52a22107e8f27efcf8e1f37b",
-      "reason": "Approved #2013/#2015 review capture, branch admission and honest limitation inputs; checksum rows derive from the same Make build."
+      "source_commit": "216e4b6dc7cd5602b3bc16497ad94322d8f22921",
+      "reason": "Draft Kyle #2863 closed facts receiver and explicit verification-pending refusal; checksum rows derive from the same Make build."
     },
     "flow-auto/scripts/codex-review-run.sh": {
       "baseline": [
@@ -1691,11 +1691,11 @@
         493
       ],
       "candidate": [
-        "43a7243befb1d8a6c50000ba9d7b5ed4e86d717052bf329bed6b04d4b0a1428a",
+        "e56dfe16073b807fae64e4e034a79405898265bb40242f0f0a56a0ad3c5dc045",
         493
       ],
-      "source_commit": "f02aba74c537787b52a22107e8f27efcf8e1f37b",
-      "reason": "Approved #2013/#2015 review capture, branch admission and honest limitation inputs; checksum rows derive from the same Make build."
+      "source_commit": "216e4b6dc7cd5602b3bc16497ad94322d8f22921",
+      "reason": "Draft Kyle #2863 closed facts receiver and explicit verification-pending refusal; checksum rows derive from the same Make build."
     },
     "flow-auto/scripts/flow-finish-gate.sh": {
       "baseline": [
@@ -1727,11 +1727,11 @@
         420
       ],
       "candidate": [
-        "b3cb8042e2c9ea461c1deb61aa84eb15adc55b962fcd5de82bdbfe33205e7e25",
+        "299baff1d613ae46f7747cfcacee3d8035fd94ecfe9b3cdc85348513fc26550d",
         420
       ],
-      "source_commit": "f02aba74c537787b52a22107e8f27efcf8e1f37b",
-      "reason": "Approved #2013/#2015 review capture, branch admission and honest limitation inputs; checksum rows derive from the same Make build."
+      "source_commit": "216e4b6dc7cd5602b3bc16497ad94322d8f22921",
+      "reason": "Draft Kyle #2863 closed facts receiver and explicit verification-pending refusal; checksum rows derive from the same Make build."
     },
     "flow-check/scripts/counter-model-receipt.py": {
       "baseline": [
@@ -1739,11 +1739,11 @@
         493
       ],
       "candidate": [
-        "43a7243befb1d8a6c50000ba9d7b5ed4e86d717052bf329bed6b04d4b0a1428a",
+        "e56dfe16073b807fae64e4e034a79405898265bb40242f0f0a56a0ad3c5dc045",
         493
       ],
-      "source_commit": "f02aba74c537787b52a22107e8f27efcf8e1f37b",
-      "reason": "Approved #2013/#2015 review capture, branch admission and honest limitation inputs; checksum rows derive from the same Make build."
+      "source_commit": "216e4b6dc7cd5602b3bc16497ad94322d8f22921",
+      "reason": "Draft Kyle #2863 closed facts receiver and explicit verification-pending refusal; checksum rows derive from the same Make build."
     },
     "flow-check/scripts/flow-finish-gate.sh": {
       "baseline": [
@@ -1763,11 +1763,11 @@
         420
       ],
       "candidate": [
-        "3f4bc5d8ef69b76364db23dcfa510d162bc8e07e30d6c70c6ace79f6bda59f1d",
+        "d183817ed4818785679cd02d0145211010828530ac30a1133b45af1381c4ca1e",
         420
       ],
-      "source_commit": "f15d5ef38a5c4ded2264286639c8125fd69a48d7",
-      "reason": "Approved #2013/#2015 review capture, branch admission and honest limitation inputs; checksum rows derive from the same Make build."
+      "source_commit": "216e4b6dc7cd5602b3bc16497ad94322d8f22921",
+      "reason": "Draft Kyle #2863 closed facts receiver and explicit verification-pending refusal; checksum rows derive from the same Make build."
     },
     "flow-finish/scripts/SHA256SUMS": {
       "baseline": [
@@ -1775,11 +1775,11 @@
         420
       ],
       "candidate": [
-        "c8b0559a79ef9de0cf19eb0de56a378dda0f930c4a6843c12ae72de1adcee8eb",
+        "5d592f38775d2d0f6f95a1e88d5bc04cc252b00b01f5da1e5415fe4fe3654c6a",
         420
       ],
-      "source_commit": "f02aba74c537787b52a22107e8f27efcf8e1f37b",
-      "reason": "Approved #2013/#2015 review capture, branch admission and honest limitation inputs; checksum rows derive from the same Make build."
+      "source_commit": "216e4b6dc7cd5602b3bc16497ad94322d8f22921",
+      "reason": "Draft Kyle #2863 closed facts receiver and explicit verification-pending refusal; checksum rows derive from the same Make build."
     },
     "flow-finish/scripts/codex-skill-sync.py": {
       "baseline": [
@@ -1800,11 +1800,11 @@
         493
       ],
       "candidate": [
-        "43a7243befb1d8a6c50000ba9d7b5ed4e86d717052bf329bed6b04d4b0a1428a",
+        "e56dfe16073b807fae64e4e034a79405898265bb40242f0f0a56a0ad3c5dc045",
         493
       ],
-      "source_commit": "f02aba74c537787b52a22107e8f27efcf8e1f37b",
-      "reason": "Approved #2013/#2015 review capture, branch admission and honest limitation inputs; checksum rows derive from the same Make build."
+      "source_commit": "216e4b6dc7cd5602b3bc16497ad94322d8f22921",
+      "reason": "Draft Kyle #2863 closed facts receiver and explicit verification-pending refusal; checksum rows derive from the same Make build."
     },
     "flow-finish/scripts/flow-finish-gate.sh": {
       "baseline": [
@@ -1824,11 +1824,11 @@
         420
       ],
       "candidate": [
-        "9f2d87a44355014a55b571f0387a6d1d7807bc772935c077410409e2e3b21baa",
+        "570407c7b654bab48bd453fc059070eba992e196e33f925e4dd39f34215534b6",
         420
       ],
-      "source_commit": "f02aba74c537787b52a22107e8f27efcf8e1f37b",
-      "reason": "Approved #2013/#2015 review capture, branch admission and honest limitation inputs; checksum rows derive from the same Make build."
+      "source_commit": "216e4b6dc7cd5602b3bc16497ad94322d8f22921",
+      "reason": "Draft Kyle #2863 closed facts receiver and explicit verification-pending refusal; checksum rows derive from the same Make build."
     },
     "flow-merge/scripts/counter-model-receipt.py": {
       "baseline": [
@@ -1836,11 +1836,11 @@
         493
       ],
       "candidate": [
-        "43a7243befb1d8a6c50000ba9d7b5ed4e86d717052bf329bed6b04d4b0a1428a",
+        "e56dfe16073b807fae64e4e034a79405898265bb40242f0f0a56a0ad3c5dc045",
         493
       ],
-      "source_commit": "f02aba74c537787b52a22107e8f27efcf8e1f37b",
-      "reason": "Approved #2013/#2015 review capture, branch admission and honest limitation inputs; checksum rows derive from the same Make build."
+      "source_commit": "216e4b6dc7cd5602b3bc16497ad94322d8f22921",
+      "reason": "Draft Kyle #2863 closed facts receiver and explicit verification-pending refusal; checksum rows derive from the same Make build."
     },
     "flow-merge/scripts/flow-finish-gate.sh": {
       "baseline": [
@@ -1884,20 +1884,20 @@
         420
       ],
       "candidate": [
-        "6aaf31696dc5bd6b1f26460ea3003c645d45198d43036bb7f2fea4a2e8ea3eb0",
+        "d3d076c10941d702326c4af5d6af4caf13505e6c14ac99c062f77f12b2485437",
         420
       ],
-      "source_commit": "f02aba74c537787b52a22107e8f27efcf8e1f37b",
-      "reason": "Approved #2013/#2015 review capture, branch admission and honest limitation inputs; checksum rows derive from the same Make build."
+      "source_commit": "216e4b6dc7cd5602b3bc16497ad94322d8f22921",
+      "reason": "Draft Kyle #2863 closed facts receiver and explicit verification-pending refusal; checksum rows derive from the same Make build."
     },
     "monthly-create/scripts/counter-model-receipt.py": {
       "baseline": null,
       "candidate": [
-        "43a7243befb1d8a6c50000ba9d7b5ed4e86d717052bf329bed6b04d4b0a1428a",
+        "e56dfe16073b807fae64e4e034a79405898265bb40242f0f0a56a0ad3c5dc045",
         493
       ],
-      "source_commit": "f02aba74c537787b52a22107e8f27efcf8e1f37b",
-      "reason": "Approved #2013/#2015 review capture, branch admission and honest limitation inputs; checksum rows derive from the same Make build."
+      "source_commit": "216e4b6dc7cd5602b3bc16497ad94322d8f22921",
+      "reason": "Draft Kyle #2863 closed facts receiver and explicit verification-pending refusal; checksum rows derive from the same Make build."
     },
     "monthly-create/scripts/review-yield-report.py": {
       "baseline": [
