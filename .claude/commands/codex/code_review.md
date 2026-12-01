@@ -5,18 +5,13 @@ allowed-tools: Bash(~/.claude/scripts/codex-review-run.sh:*), Bash(scripts/codex
 
 # Codex Code Review: Cross-Model Review of the Current Branch
 
-Have OpenAI Codex review the code changes on the current branch as an
-independent second model, and relay its findings in a structured format a caller
-can act on. Codex is instructed to review **read-only**: it reads the diff and - where its sandbox
-can start - the surrounding files. A before/after HEAD, tree and working-content
-guard refuses a changed artifact; an unfenced placement is not a mechanical
-write prohibition. The credentials an
-ordinary `gh`/`git`/`ssh` call discovers are withdrawn and any it cannot withdraw
-are measured (`CODEX_REVIEW_LOCAL_CREDENTIALS`, issue #1459), and its network reach
-is measured rather than promised (`CODEX_REVIEW_NETWORK`, issue #1450). Where the sandbox
-cannot start (a container), the review is diff-only and says so
-(`CODEX_REVIEW_SCOPE`, issue #1261). The review is advisory - Claude (or the user) triages
-the findings and decides what to fix.
+Have Codex review branch changes independently and relay structured findings.
+It is instructed to read only; surrounding files require a working sandbox.
+A before/after HEAD, tree and working-content guard refuses changed artifacts,
+but unfenced placement does not mechanically prohibit writes. Ordinary
+credentials are withdrawn; remaining local credentials and network reach are
+measured, not promised. Sandbox startup failure means diff-only review. The
+review is advisory: Claude or the user triages findings.
 
 **The whole procedure is one helper, `scripts/codex-review-run.sh` (issue
 #1847).** Run it bare and read its lines; never re-assemble its stages by hand.
@@ -24,20 +19,10 @@ CPP requires one `make ci-shape-check` GOOD; BAD/UNKNOWN blocks. Other targets
 do no CPP qualification, staging, sync or image work. Never duplicate it.
 `CI_SHAPE_TIER=image` requires actual root; local GOOD leaves root UNKNOWN.
 
-**Which model reviews is host configuration, and this stage reports it rather
-than asserting it.** No `-m` is passed, so read `CODEX_REVIEW_MODEL` from the
-run (#1273). The requirement this stage exists to satisfy is a PROPERTY - **the
-reviewing model must not be the implementing model** ([ADR
-0007](../../../docs/decisions/0007-counter-model-review.md)) - and a name copied
-out of a document is not evidence about it.
-
-This is the reviewer counterpart to the other Codex commands:
-
-- **`/codex:code_review`** (this) - Codex reviews code Claude wrote. Read-only, structured findings.
-- **`/codex:ask`** - ask Codex a free-form read-only question.
-- **`/codex:exec`** - hand Codex a coding task (writes files).
-- **`/codex:auto`** - full issue lifecycle delegated to Codex, with Claude reviewing.
-- **`/second-opinion:start`** - review via *other* external LLMs through the MCP server.
+**Report `CODEX_REVIEW_MODEL`; host configuration chooses it.** No `-m` is
+passed. The reviewer must differ from every implementing model
+([ADR 0007](../../../docs/decisions/0007-counter-model-review.md)); a copied
+model name is not evidence.
 
 The primary consumer is `/flow:auto` Step 5 item 1, which runs this review at
 the START of Finish - ahead of the quality gates, so a finding accepted from it
@@ -170,21 +155,16 @@ With `danger-full-access` there is no sandbox to probe and the scope is `full`.
 
 ### The reviewed tree must stay fixed
 
-The helper captures HEAD, its tree and a content hash immediately before and
-again after the reviewer runs. The hash enumerates Git-tracked and nonignored
-untracked paths, including link text, executable modes and initialized submodule
-content; it does not scan ignored dependencies or credentials. Any endpoint
-change refuses the review/receipt. These are two endpoint observations, not a
-continuous write monitor: a change restored between them is outside the claim.
-A stable dirty tree can be reviewed advisory-only; a receipt-bound review still
-needs its clean committed checkpoint. Changes hidden with assume-unchanged are
-seen by the actual byte hash.
+Before and after review, the helper hashes HEAD, tree, tracked/nonignored
+working bytes, link text, modes and initialized submodules. Endpoint changes
+refuse review/receipt, including assume-unchanged bytes. Ignored dependencies
+and credentials are excluded; restored transient edits are not detected.
+Stable dirty trees allow advisory review; receipts require a clean checkpoint.
 
-Pass the relay's `CODEX_REVIEW_TREE_STATE` JSON capsule verbatim to the receipt
-writer as `--review-tree-json`. Do not synthesize observations after the fact.
-A native reviewer that did not use this helper follows the before/after
-`review-tree` procedure in the runtime evidence contract and supplies
-`--review-tree <after-observation-file>` from its own review container.
+Pass `CODEX_REVIEW_TREE_STATE` verbatim as `--review-tree-json`; never fabricate
+observations afterwards. Native reviewers capture `review-tree` before/after
+in their own container and supply `--review-tree <after-observation-file>`.
+See [runtime evidence](../../../docs/agents/counter-model-evidence.md).
 
 ### Step 3: Relay the findings
 
@@ -288,15 +268,11 @@ gap to fill.
   [readers](../../../docs/agents/changed-output-readers.md).
 - Uses the user's **Codex account** (real quota/billing per call). One review
   pass plus at most one re-review is the intended cadence - never loop.
-- Read-only sandbox: Codex cannot write to the tree. Whether it can reach the
-  network is MEASURED, not promised: read `CODEX_REVIEW_NETWORK` (issue #1450).
-  Either way the credentials an ordinary `gh`/`git`/`ssh` call would discover
-  are withdrawn, those in the repository's own config are measured
-  (`CODEX_REVIEW_LOCAL_CREDENTIALS`), a file readable by absolute path is
-  still readable, and escalation out of the sandbox is pinned off. A caller-supplied
-  `CODEX_REVIEW_SANDBOX=danger-full-access` (issue #1261), for a placement where
-  the sandbox cannot start, has no mechanical write or network fence and always
-  reports `open`. Codex always reaches OpenAI to run the model itself.
+- Read-only sandbox prevents tree writes. Network fencing is measured, not
+  promised: report `CODEX_REVIEW_NETWORK`. Ordinary credentials are withdrawn;
+  repository credentials are measured. Absolute-path files remain readable.
+  Caller-supplied `danger-full-access` has no write/network fence and reports
+  `open`. Codex itself must reach OpenAI.
 - `/flow:auto` Step 5 item 1c parses findings via
   `scripts/counter-model-receipt.py parse`: preserve `## Findings`, the clean
   `None - no defects found.` sentinel, and the prompt format.
