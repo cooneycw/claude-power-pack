@@ -2,9 +2,52 @@
 
 ## [Unreleased]
 
-- Codex implementer facts (Kyle #2863): the optional `--implementer-facts` receipt selector checks the closed, pinned metadata and exact reviewed SHA, then authenticates with the reviewer's existing session credentials to fetch and compare the immutable evidence record. Failed fetches or mismatches emit no receipt. CI/sessionless readers check retained shape and digests only; provenance is checked by the writer's fetch.
-- Upgrade: after upgrading, re-run the receipt writer at the branch head (with review-tree capture) for any in-flight branch; a detached checkout must declare `--branch`. Full native review without a network probe records `--review-limitation network-unprobed`.
+## [15.0.0] - 2026-12-01
 
+Two new delivery PRs since v14.0.0: one major acceptance-contract change (#2014)
+and one optional capability (#2017). The v14.0.0 release squash has the same tree as
+the v14.0.0 tag and is excluded from new delivery counts. The required receipt
+migrations make this a major release under #1278.
+
+### Breaking and required actions
+
+- **Branch reviews require captures and measured observations** (#2013, PR #2014).
+  Every branch-selected `ran` receipt must retain before/after HEAD, tree and
+  working-content observations, plus measured scope/network labels. Standalone
+  validation retains historical shape compatibility; branch enrolment requires
+  the current capture contract. Partial scope requires an explicit reason for
+  skipping the required full-review obligation.
+  **Required action:** after upgrading, regenerate each in-flight branch receipt
+  at HEAD with fresh review-tree capture and measured observations.
+
+- **Detached checkouts require a declared branch** (#2013, PR #2014).
+  Gate/enrolment cannot infer a branch identity from detached HEAD and returns
+  UNKNOWN without one.
+  **Required action:** pass `--branch <name>` to detached gate/enrolment callers,
+  including CI invocations.
+
+- **Unverified network requires an explicit disposition** (#2015, PR #2014).
+  `network=unverified` requires `review_limitations` or a supported review skip
+  reason. A completed full review can retain full scope while recording that
+  its network was not probed.
+  **Required action:** record `--review-limitation network-unprobed` for such a
+  completed full review, or use a supported skip reason when the required review
+  obligation is skipped.
+
+### Added and required action when selected
+
+- **Derived facts for Codex implementer receipts** ([provider #2863](https://github.com/cooneycw/kyle/issues/2863), PR #2017).
+  The optional `--implementer-facts FILE --head SHA` path validates closed,
+  pinned metadata and complete model attribution for the exact reviewed SHA,
+  then authenticates with the reviewer's existing session credentials to fetch
+  and compare the immutable evidence record. Failed fetches and mismatches
+  emit no receipt. Source records remain session-writable.
+  **Required action if selecting this path:** retain the complete evidence
+  packet, pass the explicit reviewed head, and run the writer from an
+  authenticated reviewer session. CI checks shape only; the writer-time fetch is authoritative.
+
+See [counter-model evidence](docs/agents/counter-model-evidence.md) for capture,
+review limitations, supported selectors and facts provenance boundaries.
 
 ## [14.0.0] - 2026-11-29
 

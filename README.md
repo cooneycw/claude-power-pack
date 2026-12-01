@@ -1,6 +1,6 @@
 # Claude Power Pack
 
-**v14.0.0** - Managed host updates, portable topic skills, CPP review qualification, and control-fixture cleanup for [Claude Code](https://docs.anthropic.com/en/docs/claude-code) and Codex.
+**v15.0.0** - Captured branch reviews, explicit review limitations, and authenticated implementer facts for [Claude Code](https://docs.anthropic.com/en/docs/claude-code) and Codex.
 
 ## What It Does
 
@@ -242,6 +242,19 @@ had no GitHub Release; later releases include the published
 [v13.0.0 release](https://github.com/cooneycw/claude-power-pack/releases/tag/v13.0.0).
 Further release/tag decisions remain the operator checkpoint
 tracked at [#1278](https://github.com/cooneycw/claude-power-pack/issues/1278).
+
+### v15.0.0 (2026-12-01)
+
+A major release for branch review receipt acceptance, with an optional derived-facts
+path for Codex implementers. The required actions are:
+
+- Regenerate in-flight branch receipts at HEAD with fresh review-tree capture and measured observations.
+- Pass `--branch <name>` to gate/enrolment callers in detached checkouts; an undeclared branch returns UNKNOWN.
+- For a completed full review whose network remains unverified, record `--review-limitation network-unprobed`; use a supported skip reason when the required review obligation is skipped.
+- If using `--implementer-facts`, provide the evidence packet and explicit `--head` from an authenticated reviewer session. CI checks shape only; the writer-time fetch is authoritative.
+
+See [CHANGELOG.md](CHANGELOG.md) for the acceptance changes and
+[counter-model evidence](docs/agents/counter-model-evidence.md) for capture and facts details.
 
 ### v14.0.0 (2026-11-29)
 
