@@ -59,6 +59,9 @@ def review_stage(name: str) -> str:
     prefix = f'CM_RECEIPT="${{CM_RECEIPT:-{RECEIPT}}}"\n' if name == "review_run" else ""
     if name == "review_run":
         prefix += f'CM_PYTHON="${{CM_PYTHON:-{sys.executable}}}"\n'
+        # These are isolated preflight/network stage tests. The actual tree
+        # boundary is exercised through full-main planted-mutation tests.
+        prefix += 'review_tree_before() { :; }\n'
     return prefix + match.group(1)
 
 
@@ -83,6 +86,10 @@ if [ "$1" = exec ]; then
     printf '%s\\n' "$@" > "$STUB_ARGS"
     cat > /dev/null
     printf '{"type":"thread.started","thread_id":"%s"}\\n' "$STUB_THREAD"
+    if [ "${STUB_SKIP_COMMAND_EVIDENCE:-0}" != 1 ]; then
+        printf '%s\\n' '{"type":"item.completed","item":{"type":"command_execution",\
+"command":"git rev-parse HEAD","status":"completed","exit_code":0,"aggregated_output":"fixture"}}'
+    fi
     printf '%b' "$STUB_FINDINGS" > "$out"
     exit "${STUB_EXEC_RC:-0}"
 fi
@@ -457,7 +464,8 @@ def test_a_transcript_that_cannot_be_written_is_never_ran(tmp_path: Path) -> Non
     findings.write_text("## Findings\n\nNone - no defects found.\n", encoding="utf-8")
     script = (
         f'source "{HELPER}"\n'
-        "review_preflight() { :; }; review_collect_diff() { :; }; review_run() { :; }; review_model() { :; }\n"
+        "review_preflight() { :; }; review_collect_diff() { :; }; "
+        "review_run() { :; }; review_model() { :; }; review_tree_after() { :; }\n"
         f'FINDINGS="{findings}"; DIFF_FILE="{tmp_path / "d.patch"}"; STREAM=/nonexistent; CODEX_EXIT=0\n'
         'codex_review_main --transcript /dev/full\n'
     )

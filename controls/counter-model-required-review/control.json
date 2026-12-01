@@ -1,0 +1,67 @@
+{
+  "gate": "scripts/counter-model-receipt.py",
+  "invocation": [
+    "python3",
+    "controls/counter-model-required-review/run-case.py",
+    "{case}",
+    "{gate}"
+  ],
+  "good_exit": 0,
+  "good_signal": "^CM_GUARD: GOOD$",
+  "unknown_signal": "^CM_GUARD: UNKNOWN",
+  "unavailable_signal": "^CM_GUARD: unavailable",
+  "limits": "The committed T6 carrier is explicitly constructed: the observed source is an advisory comment, not JSON and not REQUIRED. These compatibility-schema fixtures preserve its partial scope/network while setting the consumer context REQUIRED. The runner invokes BOTH validate --required and both actual enrolment modes; any disagreement is UNKNOWN, not a credited policy red. Historical standalone shape validation is separately pinned. All branch/head identities are owned/localized. The blind anchor accepts without consulting posture or honest-skip reason.",
+  "cases": [
+    {
+      "name": "good-full-posture",
+      "input": "cases/good-full-posture",
+      "expect": "GOOD"
+    },
+    {
+      "name": "bad-required-t6",
+      "input": "cases/bad-required-t6",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-diff-only",
+      "input": "cases/bad-diff-only",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-network-unverified",
+      "input": "cases/bad-network-unverified",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-scope-unverified",
+      "input": "cases/bad-scope-unverified",
+      "expect": "BAD"
+    },
+    {
+      "name": "good-honest-skip",
+      "input": "cases/good-honest-skip",
+      "expect": "GOOD"
+    },
+    {
+      "name": "bad-blank-skip",
+      "input": "cases/bad-blank-skip",
+      "expect": "BAD"
+    },
+    {
+      "name": "unknown-unreadable",
+      "input": "cases/unknown-unreadable",
+      "expect": "UNKNOWN"
+    }
+  ],
+  "anchors": [
+    {
+      "kind": "constructed",
+      "sha": "-",
+      "origin": "pre-2013 decision without the new guard",
+      "path": "anchors/blind.py",
+      "sha256": "6b975a18ad15f693f651e165e70d823a32577dc2fce44c2abc7cfdde84273513",
+      "why": "CONSTRUCTED: this separate guard did not exist; the anchor preserves a clean answer without asking its new question. Actual old-main acceptance is independently recorded by the red-first regression."
+    }
+  ],
+  "detect_signal": "^CM_GUARD: BAD"
+}

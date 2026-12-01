@@ -7,8 +7,10 @@ allowed-tools: Bash(~/.claude/scripts/codex-review-run.sh:*), Bash(scripts/codex
 
 Have OpenAI Codex review the code changes on the current branch as an
 independent second model, and relay its findings in a structured format a caller
-can act on. Codex runs **read-only**: it reads the diff and - where its sandbox
-can start - the surrounding files; it cannot modify the tree, the credentials an
+can act on. Codex is instructed to review **read-only**: it reads the diff and - where its sandbox
+can start - the surrounding files. A before/after HEAD, tree and working-content
+guard refuses a changed artifact; an unfenced placement is not a mechanical
+write prohibition. The credentials an
 ordinary `gh`/`git`/`ssh` call discovers are withdrawn and any it cannot withdraw
 are measured (`CODEX_REVIEW_LOCAL_CREDENTIALS`, issue #1459), and its network reach
 is measured rather than promised (`CODEX_REVIEW_NETWORK`, issue #1450). Where the sandbox
@@ -80,7 +82,8 @@ for an early refusal); read it before the findings:
 review is the inability to run codex.
 
 The relay carries these markers, each a `NAME: value` line in the transcript:
-`CODEX_REVIEW_BASE`, `CODEX_REVIEW_STREAM` (the retained `--json` stream; the
+`CODEX_REVIEW_BASE`, `CODEX_REVIEW_TREE_STATE` (the retained JSON observation
+capsule, passed verbatim as `--review-tree-json`), `CODEX_REVIEW_STREAM` (the retained `--json` stream; the
 receipt writer derives the reviewer from it, so remove it only after the
 receipt is written), `CODEX_REVIEW_MODEL`, `CODEX_REVIEW_SCOPE`,
 `CODEX_REVIEW_NETWORK` and `CODEX_REVIEW_LOCAL_CREDENTIALS`.
@@ -98,8 +101,10 @@ the sandbox (`codex sandbox`, no model call) by reading one tracked file inside 
   the relay header says so. Report it; never present such a review as a full one.
 - `unverified` - the probe could not be run (no `sandbox` subcommand on this
   codex, or no tracked file to read); the scope is unknown, which is not the
-  same as full. The probe is a PRE-run measurement: it cannot see a read the
-  reviewer attempts and is denied mid-run.
+  same as full. The initial probe is PRE-run. After the run the helper
+  re-measures the exec stream: sandbox launch failures downgrade to diff-only;
+  read-denial markers or no command population downgrade to unverified. The
+  relay and the receipt carry these post-run labels, never the initial claim.
 
 **The NETWORK fence is measured too, and the reviewer never holds a GitHub
 credential (issue #1450).** A `--sandbox read-only` reviewer on a host whose
@@ -163,6 +168,24 @@ refused, never defaulted. This command never chooses the escalation itself: it
 would hand a reviewer that is meant to be read-only write access to the tree.
 With `danger-full-access` there is no sandbox to probe and the scope is `full`.
 
+### The reviewed tree must stay fixed
+
+The helper captures HEAD, its tree and a content hash immediately before and
+again after the reviewer runs. The hash enumerates Git-tracked and nonignored
+untracked paths, including link text, executable modes and initialized submodule
+content; it does not scan ignored dependencies or credentials. Any endpoint
+change refuses the review/receipt. These are two endpoint observations, not a
+continuous write monitor: a change restored between them is outside the claim.
+A stable dirty tree can be reviewed advisory-only; a receipt-bound review still
+needs its clean committed checkpoint. Changes hidden with assume-unchanged are
+seen by the actual byte hash.
+
+Pass the relay's `CODEX_REVIEW_TREE_STATE` JSON capsule verbatim to the receipt
+writer as `--review-tree-json`. Do not synthesize observations after the fact.
+A native reviewer that did not use this helper follows the before/after
+`review-tree` procedure in the runtime evidence contract and supplies
+`--review-tree <after-observation-file>` from its own review container.
+
 ### Step 3: Relay the findings
 
 Show the transcript's banner and findings.
@@ -189,7 +212,7 @@ An `open` or `unverified` network is never described as read-only or
 network-fenced: say which it was, and check the target repository for anything
 the reviewer posted itself (issue #1450). A caller recording a receipt passes
 `--network` and `--local-credentials` exactly as it passes `--scope`. A `diff-only` or `unverified`
-review is still a review, but say which it was: good findings are not evidence
+advisory review is still a review, but say which it was: good findings are not evidence
 that the reviewer could read the surrounding code (issue #1261). A caller
 recording a receipt passes this same marker as `--scope` to
 `counter-model-receipt.py write` (issue #1400) - the writer re-measures it
@@ -287,3 +310,12 @@ gap to fill.
 - For a review by non-OpenAI models, use `/second-opinion:start` instead.
 
 Receipt-bound reviews follow [the runtime evidence contract](../../../docs/agents/counter-model-evidence.md). Binding names the recorded artifact, not the thoroughness of review. Pass `CODEX_REVIEW_BASE` as `--review-base` when recording the receipt.
+
+For REQUIRED review, use the receipt writer/validator's explicit `--required`
+context. Diff-only, scope-unverified or network-unverified review cannot satisfy
+it without an explicit `--required-review-skip-reason` stating the honest
+limitation. That records a skipped obligation, not full approval; do not invent
+a reason automatically. Standalone historical shape validation is unchanged.
+Render the PR block from the actual receipt with `counter-model-receipt.py
+render --receipt <file>` (add `--required` in that context). Its scope, network,
+proxy qualifications and honest-skip reason must remain visible.

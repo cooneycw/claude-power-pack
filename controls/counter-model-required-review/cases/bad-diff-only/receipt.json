@@ -1,0 +1,22 @@
+{
+  "schema": 1,
+  "recorded_at": "2026-11-30T23:18:22Z",
+  "issue": "2013",
+  "branch": "case-review",
+  "head": "1111111111111111111111111111111111111111",
+  "status": "ran",
+  "implementer": "claude/model-a",
+  "reviewer": "codex/model-b",
+  "passes": 1,
+  "counts": {
+    "accepted": 0,
+    "rejected": 0,
+    "deferred": 0
+  },
+  "red_cases": {
+    "proposed": 0,
+    "already_covered": 0
+  },
+  "scope": "diff-only",
+  "network": "open"
+}

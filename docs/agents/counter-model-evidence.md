@@ -49,6 +49,30 @@ the writer finds no rollout for a thread it says to check this first (issue
 ## Bind the reviewed artifact
 
 Commit an implementation checkpoint before requesting a receipt-bound review.
+New receipts also require actual before/after observations from around the
+review. The Codex runner retains their JSON capsule as CODEX_REVIEW_TREE_STATE;
+pass it with --review-tree-json. A native reviewer captures them in its own
+review container, outside the checkout, before inspecting and after finishing:
+
+```bash
+python3 scripts/counter-model-receipt.py review-tree --output /tmp/review-before.json
+# Perform the review of the fixed checkpoint, retaining its normal runtime HEAD probe.
+python3 scripts/counter-model-receipt.py review-tree --before /tmp/review-before.json --output /tmp/review-after.json --scope full
+```
+
+Use fixture/session-owned temporary names in concurrent runs. Supply the final
+file to write as --review-tree /tmp/review-after.json. The writer refuses changed
+HEAD/tree/content or a dirty committed-artifact binding, and recomputes the
+current working content too; assume-unchanged does not hide changed bytes.
+Only the existing, explicitly recorded plan-record-only move can follow a full
+review. A diff-only receipt retains its older exact-patch contract: a clean base
+update can bind the same canonical patch at a new target, while the before/after
+observations still identify the one fixed source present during review. No
+post-review update acquires a full-tree review claim.
+These compare endpoints, not transient changes restored between observations.
+Remove owned observation files after the receipt is written. Historical records
+without observations retain their shape contract; they do not acquire invented
+measurements. No historical receipt is rewritten.
 The patch producer refuses dirty work rather than silently omitting it:
 
 ```bash
@@ -161,7 +185,8 @@ invented exec stream:
 python3 scripts/counter-model-receipt.py write --issue 1584 --branch issue-1584 \
     --status ran --implementer-thread-id "$CODEX_THREAD_ID" \
     --reviewer-session-id "$REVIEWER_SESSION_ID" --review-base origin/main \
-    --scope full --network unverified --local-credentials unknown
+    --scope full --network unverified --local-credentials unknown \
+    --review-tree /tmp/review-after.json
 ```
 
 The reviewer in this example must have executed the HEAD probe in its own
@@ -248,3 +273,25 @@ The receipt has no count of its own for one, so it is counted under
 `deferred`, the only count for a valid finding left unfixed, and the PR's
 review block says in words which of those were accepted as limitations and by
 whom. The same holds when the ruling comes at triage, before any fix is made.
+
+## REQUIRED policy and honest labels (issue #2013)
+
+`validate` without --required remains historical shape validation. With
+--required, and in enrolled finish/CI-enrolment, the shared policy refuses
+diff-only, scope-unverified or explicitly network-unverified review unless
+required_review_skip_reason records an explicit honest limitation. The writer
+accepts --required and --required-review-skip-reason for the same context.
+A native reviewer adapter has no supported network probe, so it cannot claim a
+verified network posture. If that limitation is the actual reason for skipping
+the required obligation, record it explicitly; a generic review did not run
+excuse must not erase a review that did run. The exception is recorded, not
+authenticated. It does not turn partial work into a full review.
+
+`render --receipt <file>` derives the PR block from stored observations, with
+--required where applicable. It retains the measured scope/network and labels a
+sandbox-probe proxy as such. Historical missing measurements render unverified,
+never inferred network fencing. An advisory rendering says it is advisory, not
+merge approval. Scope is remeasured from the completed Codex exec stream; it can
+only weaken the caller's initial scope claim. The observed T6 comment was
+advisory and wrote no JSON; the required regression is a separately labelled
+policy-context variant, not a rewrite of that history.

@@ -74,6 +74,14 @@ def runtime(
     e: dict, role: str, runtime_name: str, model: str, patch: str | None = None, probe: str | None = None,
     report: str = "## Findings\n\nNone - no defects found.",
 ) -> list[str]:
+    if role == "reviewer":
+        # Observe the fixture at review time, before a legitimate later plan
+        # record commit. Do not backfill observations at receipt-write time.
+        module = load()
+        e["review_tree_observation"] = {
+            "version": 1, "before": module.review_tree_state(e["repo"]),
+            "after": module.review_tree_state(e["repo"]),
+        }
     root = e["tmp"] / runtime_name
     root.mkdir(exist_ok=True)
     ident = f"fixture-{role}"
@@ -258,6 +266,17 @@ def write(e: dict, *args: str):
     env = os.environ.copy()
     env.pop("CODEX_THREAD_ID", None)
     env.pop("CLAUDE_CODE_SESSION_ID", None)
+    if "--review-tree" not in args and "--review-tree-json" not in args:
+        observation = copy.deepcopy(e["review_tree_observation"])
+        scope = args[args.index("--scope") + 1] if "--scope" in args else "unverified"
+        network = args[args.index("--network") + 1] if "--network" in args else "unverified"
+        exec_text = None
+        if "--reviewer-exec-log" in args:
+            stream = Path(args[args.index("--reviewer-exec-log") + 1])
+            if stream.exists() and '"thread.started"' in stream.read_text():
+                exec_text = stream.read_bytes().decode("utf-8")
+        observation["measurements"] = load().measured_review_labels(scope, network, exec_text)
+        args = (*args, "--review-tree-json", json.dumps(observation))
     return subprocess.run(
         [
             sys.executable,
@@ -457,6 +476,9 @@ def test_shipping_cli_cannot_inherit_the_identity_test_stub(evidence, monkeypatc
     args = runtime(e, "implementer", "codex", "model-a")
     args += runtime(e, "reviewer", "claude", "model-b")
     env = os.environ.copy()
+    observation = copy.deepcopy(e["review_tree_observation"])
+    observation["measurements"] = load().measured_review_labels("unverified", "unverified")
+    args += ["--review-tree-json", json.dumps(observation)]
     result = subprocess.run(
         [
             sys.executable,

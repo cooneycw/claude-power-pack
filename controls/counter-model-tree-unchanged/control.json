@@ -1,0 +1,67 @@
+{
+  "gate": "scripts/counter-model-receipt.py",
+  "invocation": [
+    "python3",
+    "controls/counter-model-tree-unchanged/run-case.py",
+    "{case}",
+    "{gate}"
+  ],
+  "good_exit": 0,
+  "good_signal": "^CM_GUARD: GOOD$",
+  "unknown_signal": "^CM_GUARD: UNKNOWN",
+  "unavailable_signal": "^CM_GUARD: unavailable",
+  "limits": "Real fixture-owned Git captures exercise HEAD-only, content, hidden-byte, mode and index mutations. The tree-field case corrupts only the stored tree identity; the missing-after case is unexaminable. The current capture producer runs for both current and blind guard, so the anchor isolates failure to compare observations. Capture preconditions must themselves see the intended mutation; a constant extractor crashes the case instead of earning GOOD. This compares endpoints, not restored transient edits. Full writer and real review-entry coupling are separate tests/controls.",
+  "cases": [
+    {
+      "name": "good-stable",
+      "input": "cases/good-stable",
+      "expect": "GOOD"
+    },
+    {
+      "name": "bad-head-only",
+      "input": "cases/bad-head-only",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-content-same-head",
+      "input": "cases/bad-content-same-head",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-assume-unchanged",
+      "input": "cases/bad-assume-unchanged",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-mode",
+      "input": "cases/bad-mode",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-index-only",
+      "input": "cases/bad-index-only",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-tree-field",
+      "input": "cases/bad-tree-field",
+      "expect": "BAD"
+    },
+    {
+      "name": "unknown-missing-after",
+      "input": "cases/unknown-missing-after",
+      "expect": "UNKNOWN"
+    }
+  ],
+  "anchors": [
+    {
+      "kind": "constructed",
+      "sha": "-",
+      "origin": "pre-2013 decision without the new guard",
+      "path": "anchors/blind.py",
+      "sha256": "f11bf5f416dde33243e3371045ce3b7a62421f3801362e06f1ed2e7433b6968d",
+      "why": "CONSTRUCTED: this separate guard did not exist; the anchor preserves a clean answer without asking its new question. Actual old-main acceptance is independently recorded by the red-first regression."
+    }
+  ],
+  "detect_signal": "^CM_GUARD: BAD"
+}

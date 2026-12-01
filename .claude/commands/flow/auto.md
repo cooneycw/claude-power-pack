@@ -730,8 +730,9 @@ is written voids it. Pick up a moved base with `git merge`.
    m() { sed -n "s/^CODEX_REVIEW_$1: //p" /path/to/transcript.md; }
    python3 "$CM_RECEIPT" write --dir "$(git rev-parse --show-toplevel)/docs/measurements/counter-model" \
        --issue "$ISSUE_NUM" --branch "$BRANCH" \
-       --status ran --reviewer-exec-log "$(m STREAM)" --scope "$(m SCOPE)" \
+       --status ran --required --reviewer-exec-log "$(m STREAM)" --scope "$(m SCOPE)" \
        --review-base "$(m BASE)" --network "$(m NETWORK)" \
+       --review-tree-json "$(m TREE_STATE)" \
        --local-credentials "$(m LOCAL_CREDENTIALS)" \
        --implementer-session-id "$CLAUDE_CODE_SESSION_ID" \
        --passes 2 --accepted 3 --rejected 1 --deferred 0 \
@@ -740,7 +741,12 @@ is written voids it. Pick up a moved base with `git merge`.
 
    Past `--passes 2`: `--extra-pass-reason`; past 3 also `--escalated-by`,
    `--escalation-ref`, `--raised-cap`.
-   CI enforces the receipt at the merge boundary (issue #1452).
+   CI enforces the receipt at the merge boundary (issue #1452). A REQUIRED
+   diff-only, scope-unverified or network-unverified review is refused unless
+   `--required-review-skip-reason` records an explicit honest reason. That is a
+   skipped obligation, not a full review. Do not invent a reason automatically.
+   Advisory review keeps its measured labels and is not merge approval.
+
 
    **Stage the receipt immediately, on every status including a skip (issue
    #1030):**
@@ -750,7 +756,10 @@ is written voids it. Pick up a moved base with `git merge`.
    ```
 
    Do not rewrite existing receipts (owner ruling, #1048). **The PR
-   body block below is a RENDERING of the receipt, never the source.** Append
+   body block below is a RENDERING of the receipt, never the source.** Produce
+   its actual field values with `python3 "$CM_RECEIPT" render --required --receipt
+   <the-written-receipt>`; retain the policy exception and measurement/proxy
+   qualifications. Never replace measured labels with a pre-run claim. Append
    it to the PR body in item 5; a skipped stage appends the one-line skip note
    and its receipt path instead:
 
@@ -758,6 +767,9 @@ is written voids it. Pick up a moved base with `git merge`.
    ## Counter-model review
 
    Reviewer: <model> (must not match any implementing model), N pass(es)
+   Scope: <receipt.scope - measured after the run, never a pre-run claim>
+   Network: <receipt.network - state its measurement source/proxy limits>
+   Required review: <complete, or honestly skipped with receipt.required_review_skip_reason>
    Findings: X accepted (fixed), Y rejected, Z deferred
    Red cases proposed: P, already covered by our tests: Q
    Receipt: docs/measurements/counter-model/<file>.json
