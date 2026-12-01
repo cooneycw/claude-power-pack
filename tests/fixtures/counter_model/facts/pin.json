@@ -1,0 +1,11 @@
+{
+  "repository": "cooneycw/kyle",
+  "commit": "d32ddc7c27179d72a89fa982d4f1eff9c2047097",
+  "reader_sha256": "fc833b792ba5ab3d5c7ddaf6b148172f0105c128cde57bd66fc3534e1b33acee",
+  "contract_sha256": "091fcb4c8b09af3bf2be0a6c489c0538161d0716baad006098372641e14d2c75",
+  "cli_version": "0.167.1",
+  "reader_version": 1,
+  "corpus_version": 1,
+  "producer": "Actual core.rollout_facts.observe_target with PostgreSQL evidence inserts, canonical reader and synthetic executor source, captured by Kyle tests.",
+  "envelope": "Actual core-produced synthetic wrapper, byte-identical to upstream corpus; provenance remains unverified. No production session content."
+}
