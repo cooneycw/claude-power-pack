@@ -99,3 +99,23 @@ Generated-output attribution follows merged precedents `793682c5` (#1986) and
 `dbcc728a` (#1980). Only explicit input-delta entries may change; the historical
 404-member measurement and pinned transform/parser remain immutable. The
 unattributed-helper marker is a committed negative input for this detector.
+
+
+Input attribution was derived from the actual Make build at correction commit
+`f15d5ef38a5c4ded2264286639c8125fd69a48d7`:
+
+```bash
+python3 controls/antigravity-skill-build/tools/attribute-input-delta.py --source-commit f15d5ef38a5c4ded2264286639c8125fd69a48d7 --output docs/measurements/issue-2013-attribution.json --write
+```
+
+[Raw derived rows](issue-2013-attribution.json) record actual output SHA256 and
+mode for 14 changed paths. The derivation asserts that the 404 historical
+members, baseline commit and generator/parser pins stay unchanged. It refuses
+a mismatched source revision before generating or writing data.
+
+The unattributed-marker proof reported clean GREEN, planted helper RED, restored
+GREEN. Both independent generators agreed on all three inputs; the attribution
+assertion alone refused the unapproved byte change. The committed negative test
+first proves a clean baseline before planting the marker. The full parity module
+then passed; [negative proof metadata](issue-2013-attribution-negative.json)
+records the raw assertion fingerprint and repeatable test command.

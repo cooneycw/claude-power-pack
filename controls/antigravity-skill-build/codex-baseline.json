@@ -1624,17 +1624,29 @@
   "parser_path": "reference/check-md-relative-links.py",
   "parser_sha256": "e807b3bb918ab46fed38e27a979956896fa0f5543221798ad80c75d9c05698cd",
   "attributed_input_delta": {
+    "flow-auto/docs/agents/counter-model-evidence.md": {
+      "baseline": [
+        "2c881266ceaa037db0e2529f663f0340d3bfe326760a7f2b21c9c094394b2886",
+        420
+      ],
+      "candidate": [
+        "3f4bc5d8ef69b76364db23dcfa510d162bc8e07e30d6c70c6ace79f6bda59f1d",
+        420
+      ],
+      "source_commit": "f15d5ef38a5c4ded2264286639c8125fd69a48d7",
+      "reason": "Approved #2013/#2015 review capture, branch admission and honest limitation inputs; checksum rows derive from the same Make build."
+    },
     "flow-auto/reference.md": {
       "baseline": [
         "1dbd8d758ef94f7e31dff4d7431502400ab92fef579a183afcf2bbf7dd056bd4",
         420
       ],
       "candidate": [
-        "c643be2bc00f1bff9abb60b2f791d918b010e9f8b3f17a1e91da35928172e6d6",
+        "b56440efbad9934328aa065af02a75be5bf15831e1aa5987d69b43f47575ad94",
         420
       ],
-      "source_commit": "3019ff50c01e819248b81331d7c5d1458e60101b",
-      "reason": "CPP #1958 requires target-scoped review qualification and a qualification-only alternate-reviewer entry. Exact input-byte attribution; earlier attributed changes remain and historical generator/parser/members are unchanged. Owner approval for the two new rows: https://github.com/cooneycw/claude-power-pack/issues/1958#issuecomment-7232680930; checksum value refresh approved by coordinator."
+      "source_commit": "f15d5ef38a5c4ded2264286639c8125fd69a48d7",
+      "reason": "Approved #2013/#2015 review capture, branch admission and honest limitation inputs; checksum rows derive from the same Make build."
     },
     "flow-auto/scripts/SHA256SUMS": {
       "baseline": [
@@ -1642,11 +1654,11 @@
         420
       ],
       "candidate": [
-        "ccba9cba38a18a4a59191c6d2207c2dda327cfa424bd839553d07f5f642b5eb4",
+        "58dacadf790d76bc782223e41f22663047126cbf640bbf4268f55ede87f5018b",
         420
       ],
-      "source_commit": "af4f99dbc70d90c80bbde121d5791fda7b35865c",
-      "reason": "CPP #1958 combines its approved required-review inputs with main through c8fa44fc (#1877/#1970/#1926). Full 405-member independent-generator measurement at this source checkpoint changes only this existing checksum value: size 2742 and mode 0644 unchanged. Historical members/pins and the union of approved attribution rows remain unchanged; value refresh approved by the orchestrator."
+      "source_commit": "f15d5ef38a5c4ded2264286639c8125fd69a48d7",
+      "reason": "Approved #2013/#2015 review capture, branch admission and honest limitation inputs; checksum rows derive from the same Make build."
     },
     "flow-auto/scripts/codex-review-run.sh": {
       "baseline": [
@@ -1654,11 +1666,11 @@
         493
       ],
       "candidate": [
-        "baeac0dd31723a7e433bb51fbd028ca8951694c07a5c8c618fad6cb9465f8cde",
+        "ada8a3f942af79fb0af9d4ca9eec872691262df8aea156eca15c42e232e6f55b",
         493
       ],
-      "source_commit": "3019ff50c01e819248b81331d7c5d1458e60101b",
-      "reason": "CPP #1958 requires target-scoped review qualification and a qualification-only alternate-reviewer entry. Exact input-byte attribution; earlier attributed changes remain and historical generator/parser/members are unchanged. Owner approval for the two new rows: https://github.com/cooneycw/claude-power-pack/issues/1958#issuecomment-7232680930; checksum value refresh approved by coordinator."
+      "source_commit": "f15d5ef38a5c4ded2264286639c8125fd69a48d7",
+      "reason": "Approved #2013/#2015 review capture, branch admission and honest limitation inputs; checksum rows derive from the same Make build."
     },
     "flow-auto/scripts/codex-skill-sync.py": {
       "baseline": [
@@ -1679,11 +1691,11 @@
         493
       ],
       "candidate": [
-        "ea5188abf354e97f2a54408f8a271ead4caea3db4fc3890adad78ea42d544b62",
+        "18ac17495c68d233fd1ad2a27b6f5bb886e5e3f1e646771e496f402fdd6f3d95",
         493
       ],
-      "source_commit": "b5d3f3b27211710140d27973082b1588c39e5fbf",
-      "reason": "R3a #1863 selected-report kind persistence changes the bundled receipt/yield helper inputs; monthly-create declares its canonical sibling dependency. Exact input-byte attribution only; pinned generator, parser and historical members remain unchanged."
+      "source_commit": "f15d5ef38a5c4ded2264286639c8125fd69a48d7",
+      "reason": "Approved #2013/#2015 review capture, branch admission and honest limitation inputs; checksum rows derive from the same Make build."
     },
     "flow-auto/scripts/flow-finish-gate.sh": {
       "baseline": [
@@ -1715,11 +1727,11 @@
         420
       ],
       "candidate": [
-        "2348b7c0f4a4133dff0115aab57b8868862323773c55f03f57852e48483eb327",
+        "c271b979e9569469c44eaca9b407fe7aa6c71c14f456c1bb526d281720d2a897",
         420
       ],
-      "source_commit": "48f523d20e96aa10589a8764586d3dfbf7e97314",
-      "reason": "CPP #1970 qualifies the bundled finish-gate advice for operator-token versus fixed numeric manifest budgets. Exact input-byte attribution only; earlier attributed changes remain, and frozen generator, parser and historical members are unchanged."
+      "source_commit": "f15d5ef38a5c4ded2264286639c8125fd69a48d7",
+      "reason": "Approved #2013/#2015 review capture, branch admission and honest limitation inputs; checksum rows derive from the same Make build."
     },
     "flow-check/scripts/counter-model-receipt.py": {
       "baseline": [
@@ -1727,11 +1739,11 @@
         493
       ],
       "candidate": [
-        "ea5188abf354e97f2a54408f8a271ead4caea3db4fc3890adad78ea42d544b62",
+        "18ac17495c68d233fd1ad2a27b6f5bb886e5e3f1e646771e496f402fdd6f3d95",
         493
       ],
-      "source_commit": "b5d3f3b27211710140d27973082b1588c39e5fbf",
-      "reason": "R3a #1863 selected-report kind persistence changes the bundled receipt/yield helper inputs; monthly-create declares its canonical sibling dependency. Exact input-byte attribution only; pinned generator, parser and historical members remain unchanged."
+      "source_commit": "f15d5ef38a5c4ded2264286639c8125fd69a48d7",
+      "reason": "Approved #2013/#2015 review capture, branch admission and honest limitation inputs; checksum rows derive from the same Make build."
     },
     "flow-check/scripts/flow-finish-gate.sh": {
       "baseline": [
@@ -1745,17 +1757,29 @@
       "source_commit": "48f523d20e96aa10589a8764586d3dfbf7e97314",
       "reason": "CPP #1970 qualifies the bundled finish-gate advice for operator-token versus fixed numeric manifest budgets. Exact input-byte attribution only; earlier attributed changes remain, and frozen generator, parser and historical members are unchanged."
     },
+    "flow-finish/docs/agents/counter-model-evidence.md": {
+      "baseline": [
+        "2c881266ceaa037db0e2529f663f0340d3bfe326760a7f2b21c9c094394b2886",
+        420
+      ],
+      "candidate": [
+        "3f4bc5d8ef69b76364db23dcfa510d162bc8e07e30d6c70c6ace79f6bda59f1d",
+        420
+      ],
+      "source_commit": "f15d5ef38a5c4ded2264286639c8125fd69a48d7",
+      "reason": "Approved #2013/#2015 review capture, branch admission and honest limitation inputs; checksum rows derive from the same Make build."
+    },
     "flow-finish/scripts/SHA256SUMS": {
       "baseline": [
         "112ab9c1d63254d729c10589ab29360ef6698e986f6d8d0c4d856bec8e60f07a",
         420
       ],
       "candidate": [
-        "af3e3a4b8484543c7d9684f47cf527af2bf8547bdf195cf5b44641871349df8f",
+        "e4ab27ec6680253002b839e921cac0d5974f2a68000c72e6dc8e5a232f5983d8",
         420
       ],
-      "source_commit": "48f523d20e96aa10589a8764586d3dfbf7e97314",
-      "reason": "CPP #1970 qualifies the bundled finish-gate advice for operator-token versus fixed numeric manifest budgets. Exact input-byte attribution only; earlier attributed changes remain, and frozen generator, parser and historical members are unchanged."
+      "source_commit": "f15d5ef38a5c4ded2264286639c8125fd69a48d7",
+      "reason": "Approved #2013/#2015 review capture, branch admission and honest limitation inputs; checksum rows derive from the same Make build."
     },
     "flow-finish/scripts/codex-skill-sync.py": {
       "baseline": [
@@ -1776,11 +1800,11 @@
         493
       ],
       "candidate": [
-        "ea5188abf354e97f2a54408f8a271ead4caea3db4fc3890adad78ea42d544b62",
+        "18ac17495c68d233fd1ad2a27b6f5bb886e5e3f1e646771e496f402fdd6f3d95",
         493
       ],
-      "source_commit": "b5d3f3b27211710140d27973082b1588c39e5fbf",
-      "reason": "R3a #1863 selected-report kind persistence changes the bundled receipt/yield helper inputs; monthly-create declares its canonical sibling dependency. Exact input-byte attribution only; pinned generator, parser and historical members remain unchanged."
+      "source_commit": "f15d5ef38a5c4ded2264286639c8125fd69a48d7",
+      "reason": "Approved #2013/#2015 review capture, branch admission and honest limitation inputs; checksum rows derive from the same Make build."
     },
     "flow-finish/scripts/flow-finish-gate.sh": {
       "baseline": [
@@ -1800,11 +1824,11 @@
         420
       ],
       "candidate": [
-        "0468a34e2045090285574e2627dcc5a3a840daaeeeb4ee95dcf5d37f29572880",
+        "5d7bf0fda9f54fd333c2585a885fc0502846648c12d42bbf9fc9b99d7a9ca8dc",
         420
       ],
-      "source_commit": "48f523d20e96aa10589a8764586d3dfbf7e97314",
-      "reason": "CPP #1970 qualifies the bundled finish-gate advice for operator-token versus fixed numeric manifest budgets. Exact input-byte attribution only; earlier attributed changes remain, and frozen generator, parser and historical members are unchanged."
+      "source_commit": "f15d5ef38a5c4ded2264286639c8125fd69a48d7",
+      "reason": "Approved #2013/#2015 review capture, branch admission and honest limitation inputs; checksum rows derive from the same Make build."
     },
     "flow-merge/scripts/counter-model-receipt.py": {
       "baseline": [
@@ -1812,11 +1836,11 @@
         493
       ],
       "candidate": [
-        "ea5188abf354e97f2a54408f8a271ead4caea3db4fc3890adad78ea42d544b62",
+        "18ac17495c68d233fd1ad2a27b6f5bb886e5e3f1e646771e496f402fdd6f3d95",
         493
       ],
-      "source_commit": "b5d3f3b27211710140d27973082b1588c39e5fbf",
-      "reason": "R3a #1863 selected-report kind persistence changes the bundled receipt/yield helper inputs; monthly-create declares its canonical sibling dependency. Exact input-byte attribution only; pinned generator, parser and historical members remain unchanged."
+      "source_commit": "f15d5ef38a5c4ded2264286639c8125fd69a48d7",
+      "reason": "Approved #2013/#2015 review capture, branch admission and honest limitation inputs; checksum rows derive from the same Make build."
     },
     "flow-merge/scripts/flow-finish-gate.sh": {
       "baseline": [
@@ -1860,20 +1884,20 @@
         420
       ],
       "candidate": [
-        "02db53cf7fcbb661e01e984547514d3db563ba118617b5538f2738eba68b3e52",
+        "ebb45ea7b4482824119605df41fb7e3e80b5512a6945c11f8af2d7195caa248d",
         420
       ],
-      "source_commit": "200ec30ae07210a4e55f3e1afb566a2b123e0a92",
-      "reason": "R3c #1926 adds scope-less conventional fix: and fix!: titles through one shared collection/rendering predicate. This extends R3b #1925 exact-commit receipt archive input evolution. Exact input-byte attribution only; pinned generator, parser, historical members and attribution row set remain unchanged."
+      "source_commit": "f15d5ef38a5c4ded2264286639c8125fd69a48d7",
+      "reason": "Approved #2013/#2015 review capture, branch admission and honest limitation inputs; checksum rows derive from the same Make build."
     },
     "monthly-create/scripts/counter-model-receipt.py": {
       "baseline": null,
       "candidate": [
-        "ea5188abf354e97f2a54408f8a271ead4caea3db4fc3890adad78ea42d544b62",
+        "18ac17495c68d233fd1ad2a27b6f5bb886e5e3f1e646771e496f402fdd6f3d95",
         493
       ],
-      "source_commit": "b5d3f3b27211710140d27973082b1588c39e5fbf",
-      "reason": "R3a #1863 selected-report kind persistence changes the bundled receipt/yield helper inputs; monthly-create declares its canonical sibling dependency. Exact input-byte attribution only; pinned generator, parser and historical members remain unchanged."
+      "source_commit": "f15d5ef38a5c4ded2264286639c8125fd69a48d7",
+      "reason": "Approved #2013/#2015 review capture, branch admission and honest limitation inputs; checksum rows derive from the same Make build."
     },
     "monthly-create/scripts/review-yield-report.py": {
       "baseline": [
