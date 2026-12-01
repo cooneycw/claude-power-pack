@@ -287,11 +287,10 @@ gap to fill.
 
 Receipt-bound reviews follow [the runtime evidence contract](../../../docs/agents/counter-model-evidence.md). Binding names the recorded artifact, not the thoroughness of review. Pass `CODEX_REVIEW_BASE` as `--review-base` when recording the receipt.
 
-For REQUIRED review, use the receipt writer/validator's explicit `--required`
-context. Diff-only, scope-unverified or network-unverified review cannot satisfy
-it without an explicit `--required-review-skip-reason` stating the honest
-limitation. That records a skipped obligation, not full approval; do not invent
-a reason automatically. Standalone historical shape validation is unchanged.
-Render the PR block from the actual receipt with `counter-model-receipt.py
-render --receipt <file>` (add `--required` in that context). Its scope, network,
-proxy qualifications and honest-skip reason must remain visible.
+For REQUIRED review, use `--required`. Partial scope or unverified network needs an explicit
+`--required-review-skip-reason`; never invent one. A completed full review with
+no network probe instead records `--review-limitation network-unprobed`, rendered
+as accepted with limitation. This never excuses partial scope or a sandbox-probe
+receipt. Historical shape validation is unchanged. Render the actual receipt
+with `counter-model-receipt.py render --required --receipt <file>`; preserve
+scope, network, proxy qualifications and the limitation/skip distinction.

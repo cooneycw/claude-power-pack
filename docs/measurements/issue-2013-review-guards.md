@@ -39,3 +39,28 @@ restored between captures is outside its claim and has an explicit residual
 test. Ignored dependencies are outside the working-content population. Network
 posture remains a sandbox-probe proxy rather than direct evidence of every
 review-time connection. Native adapters lacking a probe retain unverified.
+
+
+## Stacked #2015 limitation distinction
+
+Commit A `692d65035f1b6f3724d3eefa5dd8b116f450fa88` fixes only the two
+command-document CI gates: the exact bash-0078 status/exec/scope line is retained,
+`--required` occupies its own continuation, and both word budgets pass without
+raising them. Its expanded focused rerun passed 572 tests.
+
+Before #2015 production changes, all five verdict cases ran at commit A:
+
+| Case | Pre-fix assertion result | Meaning |
+|---|---|---|
+| Full, no probe, limitation | FAIL | Old policy refuses the valid completed review |
+| Diff-only, explicit skip reason | PASS | Existing honestly-skipped behavior retained |
+| Diff-only, limitation only | PASS | Existing partial-scope refusal retained |
+| Full, unverified, neither field | PASS | Existing refusal retained; not a regression red |
+| Forged limitation on sandbox-probe receipt | FAIL | Old policy ignores the forged field when an explicit skip reason is also present |
+
+Actual pre-fix result: 2 FAIL, 3 PASS, 0 ERROR, 0 SKIP. Only the two changed
+distinctions are regression reds. The other three are compatibility controls.
+The five committed carriers run the actual REQUIRED validator, both enrolled
+modes and renderer; their blind anchor reads JSON and copies claims without
+checking posture. A successful no-probe limitation never changes network from
+unverified or upgrades scope.

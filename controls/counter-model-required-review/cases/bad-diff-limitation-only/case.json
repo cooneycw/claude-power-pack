@@ -1,0 +1,5 @@
+{
+  "receipt_fixture": true,
+  "expected": "BAD",
+  "render_contains": null
+}

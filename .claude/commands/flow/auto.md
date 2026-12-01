@@ -741,12 +741,12 @@ is written voids it. Pick up a moved base with `git merge`.
 
    Past `--passes 2`: `--extra-pass-reason`; past 3 also `--escalated-by`,
    `--escalation-ref`, `--raised-cap`.
-   CI enforces receipts (#1452). REQUIRED partial scope or unverified network
-   needs an explicit `--required-review-skip-reason`; never invent one. Preserve
+   CI enforces receipts. REQUIRED partial scope or unverified network needs
+   `--required-review-skip-reason`. Full review without network probe
+   uses `--review-limitation network-unprobed`; proxy receipts cannot. Retain
    measured labels. Advisory review grants no merge approval.
 
-   **Stage the receipt immediately, on every status including a skip (issue
-   #1030):**
+   **Stage every receipt immediately, including skips (#1030):**
 
    ```bash
    git add "$(git rev-parse --show-toplevel)/docs/measurements/counter-model/"*.json

@@ -1,0 +1,5 @@
+{
+  "receipt_fixture": true,
+  "expected": "GOOD",
+  "render_contains": "accepted with limitation: network not measured (no probe)"
+}

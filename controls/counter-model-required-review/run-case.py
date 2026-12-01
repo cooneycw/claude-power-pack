@@ -34,6 +34,11 @@ with tempfile.TemporaryDirectory(prefix="cm-required-case-") as tmp:
     else:
         receipt = json.loads((Path(sys.argv[1]) / "receipt.json").read_text())
         receipt.update(branch="case-review", head=git("rev-parse", "HEAD").decode().strip())
+        if case.get("receipt_fixture"):
+            artifact = receipt["reviewed_artifact"]
+            artifact["target_head"] = receipt["head"]
+            for when in ("before", "after"):
+                artifact["tree_observation"][when]["head"] = receipt["head"]
         path.write_text(json.dumps(receipt))
     if case.get("malformed"):
         try:
@@ -43,14 +48,21 @@ with tempfile.TemporaryDirectory(prefix="cm-required-case-") as tmp:
         else:
             raise AssertionError("unknown case must be unreadable")
     outcomes = []
-    for args in [
+    commands = [
         ("validate", "--required", "--dir", str(receipts)),
         ("enrolment", "--root", str(repo), "--mode", "gate"),
         ("enrolment", "--root", str(repo), "--mode", "enrolment"),
-    ]:
+    ]
+    if case.get("receipt_fixture"):
+        commands.append(("render", "--required", "--receipt", str(path)))
+    for args in commands:
         result = subprocess.run([sys.executable, gate, *args], cwd=repo, capture_output=True, text=True)
-        expected = 0 if args[0] == "validate" else 10
+        expected = 10 if args[0] == "enrolment" else 0
         if result.returncode == expected:
+            if args[0] == "render" and case.get("render_contains"):
+                assert case["render_contains"] in result.stdout, result.stdout
+                assert "Scope: " + receipt["scope"] in result.stdout
+                assert "Network: unverified" in result.stdout
             outcomes.append("GOOD")
         elif "required review" in (result.stdout + result.stderr).lower():
             outcomes.append("BAD")

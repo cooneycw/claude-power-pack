@@ -2267,8 +2267,28 @@ def review_label_problems(receipt: dict, observation: object) -> list[str]:
     return bad
 
 
+def review_limitation_problems(receipt: dict) -> list[str]:
+    """A limitation records an absent probe, never a partial-scope exemption."""
+    if "review_limitations" not in receipt:
+        return []
+    if receipt["review_limitations"] != ["network-unprobed"]:
+        return ["required review limitation must be exactly ['network-unprobed']"]
+    artifact = receipt.get("reviewed_artifact")
+    observation = artifact.get("tree_observation") if isinstance(artifact, dict) else None
+    labels = observation.get("measurements") if isinstance(observation, dict) else None
+    if not (receipt.get("status") == "ran" and receipt.get("scope") == "full"
+            and receipt.get("network") == "unverified" and isinstance(labels, dict)
+            and labels.get("scope") == "full" and labels.get("network") == "unverified"
+            and labels.get("network_source") == "unverified" and labels.get("exec_log_sha256") is None):
+        return ["required review limitation applies only to a completed full review with no network probe"]
+    return []
+
+
 def required_review_problems(receipt: dict) -> list[str]:
     """Contextual enrolment policy; standalone historical shape is unchanged."""
+    limitation_problems = review_limitation_problems(receipt)
+    if limitation_problems:
+        return limitation_problems
     if receipt.get("status") != "ran":
         return []
     artifact = receipt.get("reviewed_artifact")
@@ -2282,7 +2302,8 @@ def required_review_problems(receipt: dict) -> list[str]:
         limits.append("scope=" + str(receipt.get("scope", "unverified")))
     # Historical missing network fields make no assertion. New adapter receipts
     # always carry the field and cannot turn its absence into verified fencing.
-    if receipt.get("network") == "unverified" or (receipt.get("schema") == 5 and "network" not in receipt):
+    if (receipt.get("network") == "unverified" or (receipt.get("schema") == 5 and "network" not in receipt)) \
+            and receipt.get("review_limitations") != ["network-unprobed"]:
         limits.append("network=unverified")
     reason = receipt.get("required_review_skip_reason")
     if limits and not (isinstance(reason, str) and reason.strip() and any(
@@ -2585,6 +2606,8 @@ def build(args: argparse.Namespace) -> dict:
             "proposed": args.red_cases_proposed,
             "already_covered": args.red_cases_already_covered,
         }
+    if getattr(args, "review_limitation", None):
+        receipt["review_limitations"] = args.review_limitation
     if getattr(args, "required_review_skip_reason", None):
         receipt["required_review_skip_reason"] = args.required_review_skip_reason.strip()
     if getattr(args, "adapter_records", False):
@@ -2781,6 +2804,7 @@ def validate(receipt: dict, source: str = "<receipt>", *, required: bool = False
     reason = receipt.get("required_review_skip_reason")
     if reason is not None and not (isinstance(reason, str) and reason.strip()):
         bad.append(f"{source}: required_review_skip_reason must be an explicit nonblank reason")
+    bad.extend(f"{source}: {problem}" for problem in review_limitation_problems(receipt))
     bad.extend(f"{source}: {problem}" for problem in kind_count_problems(receipt))
     legacy = receipt.get("schema") == SCHEMA
     adapters = receipt.get("schema") == SCHEMA_ADAPTERS
@@ -3814,7 +3838,9 @@ def render_receipt(receipt: dict, *, required: bool = False) -> str:
     policy = "advisory; not merge approval"
     if required:
         policy = "honestly skipped: " + text(reason) if reason else "accepted"
-        if not measured and not reason:
+        if receipt.get("review_limitations") and not reason:
+            policy = "accepted with limitation: network not measured (no probe)"
+        elif not measured and not reason:
             policy += " (historical record; not reverified)"
     counts = receipt.get("counts", {})
     return "\n".join([
@@ -4016,6 +4042,9 @@ def evaluate_enrolment(root: Path, branch: str | None, mode: str) -> EnrolmentAn
     missing_scope: Path | None = None
     for path, receipt in best.values():
         filename = _enrolment_display(path.name)
+        limitations = review_limitation_problems(receipt)
+        if limitations:
+            return EnrolmentAnswer("unknown", "unknown: " + _enrolment_display("; ".join(limitations)))
         status = receipt.get("status")
         if status == "skipped":
             reason = receipt.get("skip_reason")
@@ -4066,6 +4095,9 @@ def evaluate_enrolment(root: Path, branch: str | None, mode: str) -> EnrolmentAn
                    if receipt.get("status") == "ran" and receipt.get("required_review_skip_reason")]
         if reasons:
             answer.line += "; required review honestly skipped: " + _enrolment_display("; ".join(reasons))
+        if any(receipt.get("review_limitations") and not receipt.get("required_review_skip_reason")
+               for _, receipt in best.values()):
+            answer.line += "; accepted with limitation: network not measured (no probe)"
     if missing_scope is not None:
         filename = _enrolment_display(missing_scope.name)
         diagnostic = (f"flow-finish-gate: receipt {filename} records a review that ran but carries no 'scope' "
@@ -4205,6 +4237,8 @@ def main() -> int:
                    help="enforce REQUIRED-review scope/network policy on this new receipt")
     w.add_argument("--review-tree", type=Path, help="before/after observations produced around this review")
     w.add_argument("--review-tree-json", help="the helper relay's measured before/after JSON capsule")
+    w.add_argument("--review-limitation", action="append", choices=("network-unprobed",),
+                   help="record no network probe for a completed full review; never excuses partial scope")
     w.add_argument("--required-review-skip-reason",
                    help="honest reason the REQUIRED full/verified review obligation was skipped")
     w.add_argument("--review-base", default="origin/main",

@@ -65,3 +65,10 @@ The committed controls are `counter-model-tree-unchanged`,
 `counter-model-required-review`, `counter-model-honest-labels` and the actual
 `counter-model-tree-entry`. The observed T6 is an advisory comment with no JSON;
 the REQUIRED receipt carrier is clearly marked as constructed.
+
+`write --review-limitation network-unprobed` records a completed full review
+with no supported network probe (#2015). REQUIRED validation, enrolled consumers
+and rendering accept only full/ran/unverified with an observation source of
+unverified (no probe). Partial scope still requires the honest-skip reason;
+forged limitations on sandbox-probe observations refuse. The five verdict cases
+are committed under `controls/counter-model-required-review`.

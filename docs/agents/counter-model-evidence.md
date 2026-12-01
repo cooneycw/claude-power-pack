@@ -279,7 +279,8 @@ whom. The same holds when the ruling comes at triage, before any fix is made.
 `validate` without --required remains historical shape validation. With
 --required, and in enrolled finish/CI-enrolment, the shared policy refuses
 diff-only, scope-unverified or explicitly network-unverified review unless
-required_review_skip_reason records an explicit honest limitation. The writer
+required_review_skip_reason records an explicit honest limitation, or the
+completed full/no-probe exception below applies. The writer
 accepts --required and --required-review-skip-reason for the same context.
 A native reviewer adapter has no supported network probe, so it cannot claim a
 verified network posture. If that limitation is the actual reason for skipping
@@ -295,3 +296,17 @@ merge approval. Scope is remeasured from the completed Codex exec stream; it can
 only weaken the caller's initial scope claim. The observed T6 comment was
 advisory and wrote no JSON; the required regression is a separately labelled
 policy-context variant, not a rewrite of that history.
+
+### Completed full review without a network probe (#2015)
+
+Use `--review-limitation network-unprobed` to record
+`review_limitations: ["network-unprobed"]` for a completed full review whose
+observation has network=unverified, network_source=unverified and no exec-stream
+probe binding. REQUIRED policy accepts this as `accepted with limitation:
+network not measured (no probe)`, keeping scope=full and network=unverified.
+The field is refused on partial scope, skipped status, missing observations,
+unknown values or a sandbox-probe source, even if an explicit skip reason is
+also supplied. The explicit skip reason remains available for partial review;
+legacy receipts without either field retain the #2013 refusal. Both enrolled
+modes and the renderer use this policy. A limitation is recorded, not
+authenticated, and supplies no network fencing assurance.
