@@ -1,0 +1,11 @@
+{
+  "mode": "facts",
+  "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "plant": [
+    "envelope",
+    "observation",
+    "facts",
+    "reasoning"
+  ],
+  "value": "PRIVATE_CONTENT_MUST_NOT_EXPORT"
+}

@@ -1,0 +1,9 @@
+{
+  "mode": "facts",
+  "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "plant": [
+    "envelope",
+    "generation"
+  ],
+  "value": 99
+}

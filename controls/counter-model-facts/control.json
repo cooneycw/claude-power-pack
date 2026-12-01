@@ -1,0 +1,88 @@
+{
+  "gate": "scripts/counter-model-receipt.py",
+  "invocation": [
+    "python3",
+    "controls/counter-model-facts/run-case.py",
+    "{case}",
+    "{gate}"
+  ],
+  "good_exit": 0,
+  "good_signal": "^CM_FACTS: GOOD$",
+  "detect_signal": "^CM_FACTS: BAD",
+  "unknown_signal": "^CM_FACTS: UNKNOWN",
+  "unavailable_signal": "^CM_FACTS: unavailable",
+  "limits": "Structural receiver, with authoritative fetch at WRITE only (owner option A). Actual synthetic core/ORM captures are pinned in tests/fixtures/counter_model/facts. Mutated copies are explicitly untrusted and locally rehashed so a stale digest cannot substitute for shape/binding checks. The writer refuses closed-schema, SHA-zero, wrong-SHA, binding, reader and forged-verification inputs before reading the reviewer and must emit no receipt. A structurally valid positive in this control has no reviewer auth and remains UNKNOWN; this is not evidence of live server provenance or production executor operation. GOOD is an existing runtime-rollout receipt, preserving the established path. The constructed blind CLI reports success on every input; it is not historical evidence of old facts admission. UNKNOWN cases explicitly require the constructed anchor to answer clean on the refusal axis; current UNKNOWN expectations are unchanged. Only the declared UNKNOWN diagnostic is credited; an unrelated reviewer absence is ERROR, pinned by a guard-removal unit control.",
+  "cases": [
+    {
+      "name": "good-existing-rollout",
+      "input": "cases/good-existing-rollout",
+      "expect": "GOOD"
+    },
+    {
+      "name": "bad-zero-sha",
+      "input": "cases/bad-zero-sha",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-content",
+      "input": "cases/bad-content",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-reader",
+      "input": "cases/bad-reader",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-binding",
+      "input": "cases/bad-binding",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-forged-verified",
+      "input": "cases/bad-forged-verified",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-other-sha",
+      "input": "cases/bad-other-sha",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-digest",
+      "input": "cases/bad-digest",
+      "expect": "BAD"
+    },
+    {
+      "name": "unknown-auth-unavailable",
+      "input": "cases/unknown-auth-unavailable",
+      "expect": "UNKNOWN",
+      "anchor_expect": "clean",
+      "anchor_expect_reason": "The constructed CLI omits the facts reader and origin-verification boundary entirely, so it cannot derive incomplete attribution or reviewer-auth-unavailable from the supplied evidence; its clean answer demonstrates refusal blindness, not agreement on an independently detectable absence."
+    },
+    {
+      "name": "unknown-incomplete-attribution",
+      "input": "cases/unknown-incomplete-attribution",
+      "expect": "UNKNOWN",
+      "anchor_expect": "clean",
+      "anchor_expect_reason": "The constructed CLI omits the facts reader and origin-verification boundary entirely, so it cannot derive incomplete attribution or reviewer-auth-unavailable from the supplied evidence; its clean answer demonstrates refusal blindness, not agreement on an independently detectable absence."
+    },
+    {
+      "name": "unknown-rehashed-source",
+      "input": "cases/unknown-rehashed-source",
+      "expect": "UNKNOWN",
+      "anchor_expect": "clean",
+      "anchor_expect_reason": "A local digest can be recomputed for an invented observation; the constructed reader-free CLI has no server-origin boundary and answers clean. Current UNKNOWN proves no origin claim, not malformed metadata."
+    }
+  ],
+  "anchors": [
+    {
+      "kind": "constructed",
+      "sha": "-",
+      "origin": "draft facts receiver with all examination omitted",
+      "path": "anchors/blind.py",
+      "sha256": "8b523b7221dc2aa6e4aa6510a72cc43741f3cce88c01656009d602158400a9dc",
+      "why": "CONSTRUCTED: no facts-evidence variant existed before this change. This anchor reports a clean verdict without schema, SHA-binding or provenance questions; no historical admission claim is made."
+    }
+  ]
+}

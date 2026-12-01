@@ -170,6 +170,13 @@ CICD_TIMEOUT_TESTS ?= tests/test_manifest.py tests/test_runner.py::TestTestStepB
 test-cicd-timeouts:
 	uv run --extra dev pytest -q $(CICD_TIMEOUT_TESTS) $(PYTEST_ARGS)
 
+## verify-coverage: excluded test-counter-model-facts - optional focused selection; full test and negative-controls execute the same subjects
+.PHONY: test-counter-model-facts
+test-counter-model-facts:
+	uv run --extra dev pytest -q tests/test_counter_model_facts.py tests/test_counter_model_facts_fetch.py $(PYTEST_ARGS)
+	python3 scripts/check-negative-controls.py --strict --verify-provenance --control controls/counter-model-facts
+	python3 scripts/check-negative-controls.py --strict --verify-provenance --control controls/counter-model-facts-fetch
+
 ## verify-coverage: utility test-host-update-core - focused tests of the fixture-only host update core; full suite owns the gate
 .PHONY: test-host-update-core test-host-update-lock-repeat host-update-controls host-update-verify host-update-refresh
 HOST_UPDATE_TESTS ?= tests/test_host_update_core.py tests/test_host_update_transactions.py tests/test_host_update_cli.py

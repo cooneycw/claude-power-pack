@@ -46,6 +46,50 @@ it cannot back a receipt: the reviewer's model is read from the rollout. When
 the writer finds no rollout for a thread it says to check this first (issue
 #1710).
 
+## Authenticated derived-facts implementer variant (Kyle #2863)
+
+`write --implementer-facts <file> --head <reviewed-sha>` selects the
+Codex `rollout_facts` implementer variant instead of a retained rollout. It
+checks the closed Kyle envelope and typed observation, consumer-pinned
+CLI/schema/reader identity, complete ordered model/effort attribution, source
+boundary/digest, numeric session/generation bindings and the exact reviewed
+SHA with a positive literal occurrence count. The MCP SessionRecord ID,
+executor ManagedSession ID and native Codex UUID are different identities.
+The source remains session-writable; the digest does not attest authorship.
+
+At receipt WRITE time, the writer fetches the immutable evidence record with
+`GET /api/rollout-facts-evidence/<uuid>/` from `KYLE_SUBSTRATE`, using the
+reviewer's existing `KYLE_SESSION_ID` and `KYLE_MCP_TOKEN` as
+`X-Kyle-Session-Id` and `Authorization: Bearer` headers. It compares the entire
+returned envelope, evidence ID and canonical digest with the retained packet.
+The reviewer identity need not equal the original observation's caller ID;
+the server authorizes access. Missing reviewer authentication is UNKNOWN.
+Failed fetches, forged UUIDs and locally resealed mismatches are refused and
+emit no receipt. An agent-supplied verified flag is outside the closed schema.
+
+The client connects directly to that configured HTTP(S) origin, verifies TLS
+certificates for HTTPS, refuses redirects and uses no proxy or credential
+discovery. Replies are bounded to 256 KiB with a 15-second network budget.
+It discloses neither credentials nor server response bodies in diagnostics.
+
+CI, enrolment, rendering and validation run offline: they check retained
+shape, bindings and digests, and explicitly qualify that result. They do not
+re-authenticate a stored receipt or prove that an arbitrary hand-written
+receipt passed the writer. The authoritative provenance check is the writer's
+authenticated fetch (owner option A); portable signed evidence is deferred
+to Kyle #2870. Server storage does not establish operator authorship or make
+session-writable source records tamper-proof. The file selector is optional,
+implementer-only, requires an explicit reviewed SHA, and cannot justify a skip.
+
+The structural corpus is byte-identical output from actual Kyle core calls and
+PostgreSQL evidence inserts over a synthetic reader corpus. Pin/capture hashes
+live in `tests/fixtures/counter_model/facts/`. This exercises the receiver with
+the real producer's output. Separate actual-writer HTTP tests localize that
+synthetic packet to an owned Git SHA and use an explicitly constructed service
+and reviewer credential. A fetch-only mutant accepts forged evidence and emits
+a real receipt; the refusal assertions fail on that mutant. These local tests
+do not qualify production reachability or an executor deployment.
+
 ## Bind the reviewed artifact
 
 Commit an implementation checkpoint before requesting a receipt-bound review.

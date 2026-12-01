@@ -1,0 +1,4 @@
+{
+  "behavior": "oversize-response",
+  "diagnostic": "exceeds the bounded reply size"
+}

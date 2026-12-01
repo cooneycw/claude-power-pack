@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "synthetic_only": true,
+  "origin": "actual core.rollout_facts.observe_target with PostgreSQL evidence insert and canonical reader over synthetic corpus",
+  "producer_commit": "bbf9ee549c9505efc2f424c1b98e69f728d91992",
+  "producer_core_sha256": "9ddf5e8e6e198d14c620b086e3ba2b973f05f6bc093d8d75d316457a0ac2527e",
+  "reader_sha256": "fc833b792ba5ab3d5c7ddaf6b148172f0105c128cde57bd66fc3534e1b33acee",
+  "source_fixture_sha256": "4b7dc4d0e8461557cfe3e67cc10f0bd71865ca647ee375c34766e30fcca57308",
+  "provenance": "structural corpus only; copied JSON cannot establish server origin",
+  "files": {
+    "available.json": {
+      "sha256": "2c3f6e77018cc4b468a89166de84282de13d8c15ab569f621a33c58dc2031fe8",
+      "outcome": "available",
+      "sha_count": 4,
+      "attribution_complete": true
+    },
+    "zero-sha.json": {
+      "sha256": "34d360b87365e854f22a8a8bcde55330952f4bd818ac413d70fd628b624fa03e",
+      "outcome": "available",
+      "sha_count": 0,
+      "attribution_complete": true
+    },
+    "unknown.json": {
+      "sha256": "a8f8b8c25e5c3e1b97b9a636e7c27796829abac03799a5c9770d71b1ec55bd12",
+      "outcome": "unknown",
+      "sha_count": 4,
+      "attribution_complete": false
+    }
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "mode": "facts",
+  "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "plant": [
+    "server_verified"
+  ],
+  "value": true
+}

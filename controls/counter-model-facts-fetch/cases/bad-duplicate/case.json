@@ -1,0 +1,4 @@
+{
+  "behavior": "duplicate-response",
+  "diagnostic": "duplicate JSON key"
+}

@@ -1,0 +1,72 @@
+{
+  "envelope": {
+    "caller_session_id": 1,
+    "environment": "dev",
+    "evidence_id": "e547c841-af78-4f48-ab5a-18376b4e24ce",
+    "generation": 1,
+    "observation": {
+      "facts": {
+        "attribution_complete": false,
+        "availability": "unknown",
+        "cli_version": "0.167.1",
+        "reader_sha256": "fc833b792ba5ab3d5c7ddaf6b148172f0105c128cde57bd66fc3534e1b33acee",
+        "reader_version": 1,
+        "reason": "unknown_record_type",
+        "record_counts": {
+          "compacted": 1,
+          "dynamic_tools_updated": 1,
+          "event_msg": 40,
+          "inter_agent_communication": 1,
+          "inter_agent_communication_metadata": 1,
+          "realtime_item": 4,
+          "response_item": 16,
+          "retained_context": 2,
+          "security_risk_score": 1,
+          "session_meta": 1,
+          "token_usage_record": 1,
+          "turn_context": 2,
+          "unknown": 1,
+          "world_state": 1
+        },
+        "schema": 1,
+        "session_id": "00000000-0000-4000-8000-000000000001",
+        "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "sha_count": 4,
+        "sha_present": true,
+        "source": {
+          "bytes": 16280,
+          "complete_prefix": true,
+          "sha256": "43f5fdfefa809ccc70476ceb2735b0f97756c6451e806ed9215340acdf7849bd"
+        },
+        "time_bounds": {
+          "first": "2026-11-30T00:00:00Z",
+          "last": "2026-11-30T00:00:01Z"
+        },
+        "turns": [],
+        "unknown_records": 1
+      },
+      "generation": 1,
+      "outcome": "unknown",
+      "reason": "unknown_record_type",
+      "root": "00000000-0000-4000-8000-000000000001",
+      "root_revision": 1,
+      "session_id": 2,
+      "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "version": 1
+    },
+    "observed_at": "2026-12-01T07:45:22.439644Z",
+    "root": "00000000-0000-4000-8000-000000000001",
+    "root_revision": 1,
+    "source_trust": "session_writable",
+    "target_managed_session_id": 2,
+    "target_run_id": 1,
+    "target_session_id": 2,
+    "version": 1
+  },
+  "envelope_sha256": "dc5fb06c260e6bb4cd8201b9f37868d2ff5cc879a311b9b5dd044d46b903579b",
+  "error": "rollout attribution incomplete",
+  "evidence_id": "e547c841-af78-4f48-ab5a-18376b4e24ce",
+  "kind": "unavailable",
+  "outcome": "unknown",
+  "reason": "unknown_record_type"
+}

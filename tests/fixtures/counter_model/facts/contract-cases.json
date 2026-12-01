@@ -1,0 +1,344 @@
+[
+  {
+    "name": "extra-content",
+    "path": [
+      "messages"
+    ],
+    "value": "PRIVATE_CONTENT_MUST_NOT_EXPORT",
+    "expected": "refused"
+  },
+  {
+    "name": "version-bool",
+    "path": [
+      "version"
+    ],
+    "value": true,
+    "expected": "refused"
+  },
+  {
+    "name": "unknown-outcome",
+    "path": [
+      "outcome"
+    ],
+    "value": "PRIVATE_CONTENT_MUST_NOT_EXPORT",
+    "expected": "refused"
+  },
+  {
+    "name": "reason-shape",
+    "path": [
+      "reason"
+    ],
+    "value": {
+      "PRIVATE_CONTENT_MUST_NOT_EXPORT": true
+    },
+    "expected": "refused"
+  },
+  {
+    "name": "target-bool",
+    "path": [
+      "session_id"
+    ],
+    "value": true,
+    "expected": "refused"
+  },
+  {
+    "name": "negative-generation",
+    "path": [
+      "generation"
+    ],
+    "value": -1,
+    "expected": "refused"
+  },
+  {
+    "name": "revision-overflow",
+    "path": [
+      "root_revision"
+    ],
+    "value": 9223372036854775808,
+    "expected": "refused"
+  },
+  {
+    "name": "bad-root",
+    "path": [
+      "root"
+    ],
+    "value": "/private/workspace",
+    "expected": "refused"
+  },
+  {
+    "name": "sha-newline",
+    "path": [
+      "sha"
+    ],
+    "value": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n",
+    "expected": "refused"
+  },
+  {
+    "name": "facts-content",
+    "path": [
+      "facts",
+      "reasoning"
+    ],
+    "value": "PRIVATE_CONTENT_MUST_NOT_EXPORT",
+    "expected": "refused"
+  },
+  {
+    "name": "facts-version-bool",
+    "path": [
+      "facts",
+      "schema"
+    ],
+    "value": true,
+    "expected": "refused"
+  },
+  {
+    "name": "bad-reader-version",
+    "path": [
+      "facts",
+      "reader_version"
+    ],
+    "value": 999,
+    "expected": "refused"
+  },
+  {
+    "name": "unknown-cli",
+    "path": [
+      "facts",
+      "cli_version"
+    ],
+    "value": "PRIVATE_CONTENT_MUST_NOT_EXPORT",
+    "expected": "refused"
+  },
+  {
+    "name": "unknown-reader-digest",
+    "path": [
+      "facts",
+      "reader_sha256"
+    ],
+    "value": "not-a-digest",
+    "expected": "refused"
+  },
+  {
+    "name": "fact-sha-mismatch",
+    "path": [
+      "facts",
+      "sha"
+    ],
+    "value": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "expected": "refused"
+  },
+  {
+    "name": "fact-root-mismatch",
+    "path": [
+      "facts",
+      "session_id"
+    ],
+    "value": "00000000-0000-4000-8000-000000000002",
+    "expected": "refused"
+  },
+  {
+    "name": "unknown-record-count",
+    "path": [
+      "facts",
+      "record_counts",
+      "PRIVATE_CONTENT_MUST_NOT_EXPORT"
+    ],
+    "value": 1,
+    "expected": "refused"
+  },
+  {
+    "name": "negative-count",
+    "path": [
+      "facts",
+      "record_counts",
+      "session_meta"
+    ],
+    "value": -1,
+    "expected": "refused"
+  },
+  {
+    "name": "bool-count",
+    "path": [
+      "facts",
+      "record_counts",
+      "session_meta"
+    ],
+    "value": true,
+    "expected": "refused"
+  },
+  {
+    "name": "unknown-count-positive",
+    "path": [
+      "facts",
+      "unknown_records"
+    ],
+    "value": 1,
+    "expected": "refused"
+  },
+  {
+    "name": "partial-attribution",
+    "path": [
+      "facts",
+      "attribution_complete"
+    ],
+    "value": false,
+    "expected": "refused"
+  },
+  {
+    "name": "empty-turns",
+    "path": [
+      "facts",
+      "turns"
+    ],
+    "value": [],
+    "expected": "refused"
+  },
+  {
+    "name": "wrong-turn-index",
+    "path": [
+      "facts",
+      "turns",
+      0,
+      "index"
+    ],
+    "value": 1,
+    "expected": "refused"
+  },
+  {
+    "name": "unknown-model",
+    "path": [
+      "facts",
+      "turns",
+      0,
+      "model"
+    ],
+    "value": "PRIVATE_CONTENT_MUST_NOT_EXPORT",
+    "expected": "refused"
+  },
+  {
+    "name": "unknown-effort",
+    "path": [
+      "facts",
+      "turns",
+      0,
+      "effort"
+    ],
+    "value": "PRIVATE_CONTENT_MUST_NOT_EXPORT",
+    "expected": "refused"
+  },
+  {
+    "name": "hidden-instruction",
+    "path": [
+      "facts",
+      "turns",
+      0,
+      "instructions"
+    ],
+    "value": "PRIVATE_CONTENT_MUST_NOT_EXPORT",
+    "expected": "refused"
+  },
+  {
+    "name": "inconsistent-sha-presence",
+    "path": [
+      "facts",
+      "sha_present"
+    ],
+    "value": false,
+    "expected": "refused"
+  },
+  {
+    "name": "bool-sha-count",
+    "path": [
+      "facts",
+      "sha_count"
+    ],
+    "value": true,
+    "expected": "refused"
+  },
+  {
+    "name": "impossible-sha-count",
+    "path": [
+      "facts",
+      "sha_count"
+    ],
+    "value": 9223372036854775808,
+    "expected": "refused"
+  },
+  {
+    "name": "source-missing",
+    "path": [
+      "facts",
+      "source"
+    ],
+    "value": null,
+    "expected": "refused"
+  },
+  {
+    "name": "source-path",
+    "path": [
+      "facts",
+      "source",
+      "path"
+    ],
+    "value": "/private/workspace",
+    "expected": "refused"
+  },
+  {
+    "name": "negative-source-size",
+    "path": [
+      "facts",
+      "source",
+      "bytes"
+    ],
+    "value": -1,
+    "expected": "refused"
+  },
+  {
+    "name": "bad-source-digest",
+    "path": [
+      "facts",
+      "source",
+      "sha256"
+    ],
+    "value": "PRIVATE_CONTENT_MUST_NOT_EXPORT",
+    "expected": "refused"
+  },
+  {
+    "name": "incomplete-prefix",
+    "path": [
+      "facts",
+      "source",
+      "complete_prefix"
+    ],
+    "value": false,
+    "expected": "refused"
+  },
+  {
+    "name": "invalid-time",
+    "path": [
+      "facts",
+      "time_bounds",
+      "first"
+    ],
+    "value": "PRIVATE_CONTENT_MUST_NOT_EXPORT",
+    "expected": "refused"
+  },
+  {
+    "name": "missing-time-end",
+    "path": [
+      "facts",
+      "time_bounds",
+      "last"
+    ],
+    "value": null,
+    "expected": "refused"
+  },
+  {
+    "name": "unknown-payload-shape",
+    "path": [
+      "facts"
+    ],
+    "value": [],
+    "expected": "refused"
+  }
+]

@@ -1,0 +1,4 @@
+{
+  "behavior": "redirect",
+  "diagnostic": "HTTP 302"
+}

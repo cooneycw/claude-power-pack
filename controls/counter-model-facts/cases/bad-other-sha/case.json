@@ -1,0 +1,6 @@
+{
+  "mode": "facts",
+  "head": "cccccccccccccccccccccccccccccccccccccccc",
+  "different_sha": true,
+  "diagnostic": "reviewed SHA binding mismatch"
+}
