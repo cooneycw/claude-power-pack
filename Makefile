@@ -173,8 +173,9 @@ test-cicd-timeouts:
 ## verify-coverage: excluded test-counter-model-facts - optional focused selection; full test and negative-controls execute the same subjects
 .PHONY: test-counter-model-facts
 test-counter-model-facts:
-	uv run --extra dev pytest -q tests/test_counter_model_facts.py $(PYTEST_ARGS)
+	uv run --extra dev pytest -q tests/test_counter_model_facts.py tests/test_counter_model_facts_fetch.py $(PYTEST_ARGS)
 	python3 scripts/check-negative-controls.py --strict --verify-provenance --control controls/counter-model-facts
+	python3 scripts/check-negative-controls.py --strict --verify-provenance --control controls/counter-model-facts-fetch
 
 ## verify-coverage: utility test-host-update-core - focused tests of the fixture-only host update core; full suite owns the gate
 .PHONY: test-host-update-core test-host-update-lock-repeat host-update-controls host-update-verify host-update-refresh

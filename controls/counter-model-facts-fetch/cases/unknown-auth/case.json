@@ -1,0 +1,4 @@
+{
+  "behavior": "missing-auth",
+  "unknown_diagnostic": "reviewer session authentication is unavailable"
+}

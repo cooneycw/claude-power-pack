@@ -18,6 +18,13 @@ FIXTURES = ROOT / "tests/fixtures/counter_model/facts"
 CONTROLS = json.loads((FIXTURES / "contract-cases.json").read_text())
 
 
+@pytest.fixture(autouse=True)
+def no_real_review_session_credentials(monkeypatch):
+    for key in ("KYLE_SUBSTRATE", "KYLE_SESSION_ID", "KYLE_MCP_TOKEN"):
+        monkeypatch.delenv(key, raising=False)
+        assert not os.environ.get(key)
+
+
 def load():
     spec = importlib.util.spec_from_file_location("facts_receipt", SCRIPT)
     module = importlib.util.module_from_spec(spec)
@@ -105,6 +112,18 @@ def test_a_positive_count_for_another_sha_does_not_bind_this_review():
         module.rollout_facts_models(value, "c" * 40)
 
 
+@pytest.mark.parametrize("counts", [{}, {"session_meta": 0, "turn_context": 2},
+                                   {"session_meta": 1, "turn_context": 1}])
+def test_complete_attribution_requires_a_known_consistent_record_population(counts):
+    value = packet()
+    assert counts != value["envelope"]["observation"]["facts"]["record_counts"]
+    value["envelope"]["observation"]["facts"]["record_counts"] = counts
+    seal(value)
+    module = load()
+    with pytest.raises(module.EvidenceRefused):
+        module.rollout_facts_models(value, "a" * 40)
+
+
 @pytest.mark.parametrize("change", ["reader", "digest", "source-trust", "extra-envelope", "binding"])
 def test_core_envelope_constraints_are_checked_independently(change):
     value = packet()
@@ -142,12 +161,12 @@ def write_args(tmp_path, value):
             "--implementer-facts", str(source), "--reviewer-session-id", "unread-reviewer"], target
 
 
-def test_valid_facts_stop_at_pending_origin_verification_and_write_no_receipt(tmp_path):
+def test_valid_facts_without_reviewer_auth_write_no_receipt(tmp_path):
     args, target = write_args(tmp_path, packet())
     result = subprocess.run(args, text=True, capture_output=True)
     assert result.returncode == 1, result.stderr
     assert "COUNTER_MODEL_EVIDENCE: UNKNOWN" in result.stderr
-    assert "immutable server record verification is pending" in result.stderr
+    assert "reviewer session authentication is unavailable" in result.stderr
     assert not target.exists() or not list(target.iterdir())
 
 
@@ -184,13 +203,13 @@ def test_locally_rehashed_source_digest_still_cannot_establish_server_origin(tmp
     result = subprocess.run(args, text=True, capture_output=True)
     assert result.returncode == 1
     assert "COUNTER_MODEL_EVIDENCE: UNKNOWN" in result.stderr
-    assert "immutable server record verification is pending" in result.stderr
+    assert "reviewer session authentication is unavailable" in result.stderr
     assert not target.exists()
 
 
-def test_pending_control_cannot_be_satisfied_by_unrelated_reviewer_absence(tmp_path):
+def test_auth_control_cannot_be_satisfied_by_unrelated_reviewer_absence(tmp_path):
     control = ROOT / "controls/counter-model-facts/run-case.py"
-    case = ROOT / "controls/counter-model-facts/cases/unknown-verification-pending"
+    case = ROOT / "controls/counter-model-facts/cases/unknown-auth-unavailable"
     result = subprocess.run([sys.executable, str(control), str(case), str(SCRIPT)],
                             capture_output=True, text=True)
     assert result.returncode == 2 and "CM_FACTS: UNKNOWN" in result.stdout
@@ -221,8 +240,8 @@ def test_existing_rollout_receipt_shape_is_unchanged():
     assert load().validate(receipt) == []
 
 
-def pending_receipt():
-    # Deliberately constructed untrusted metadata, not a writer-produced receipt.
+def facts_receipt():
+    # Constructed structural carrier, not server-issued or writer-produced evidence.
     receipt = json.loads((ROOT / "docs/measurements/counter-model/2026-12-01T054545Z-issue-2013.json").read_text())
     value = packet()
     raw = json.dumps(value).encode()
@@ -242,20 +261,27 @@ def pending_receipt():
     return receipt
 
 
-def test_a_constructed_pending_receipt_is_refused_by_shape_validation_and_renderer(tmp_path):
-    receipt = pending_receipt()
-    errors = load().validate(receipt)
-    assert any("immutable server record verification is pending" in item for item in errors), errors
+def test_offline_shape_validation_and_renderer_do_not_repeat_the_writer_fetch(tmp_path, monkeypatch):
+    receipt = facts_receipt()
+    module = load()
+
+    def never_fetch(*args):
+        raise AssertionError("offline validation must not authenticate or fetch")
+
+    monkeypatch.setattr(module, "verify_rollout_facts_origin", never_fetch)
+    assert module.validate(receipt) == []
+    assert module.required_review_problems(receipt) == []
     source = tmp_path / "pending.json"
     source.write_text(json.dumps(receipt))
     result = subprocess.run([sys.executable, str(SCRIPT), "render", "--required", "--receipt", str(source)],
                             text=True, capture_output=True)
-    assert result.returncode == 1
-    assert "accepted" not in result.stdout.lower()
+    assert result.returncode == 0, result.stderr
+    assert "write-time authenticated fetch required" in result.stdout
+    assert "retained shape/digests only" in result.stdout
 
 
-def test_an_agent_supplied_verified_flag_cannot_clear_the_pending_interface():
-    receipt = copy.deepcopy(pending_receipt())
+def test_an_agent_supplied_verified_flag_is_not_a_schema_field():
+    receipt = copy.deepcopy(facts_receipt())
     receipt["implementer_evidence"]["server_verified"] = True
     assert receipt["implementer_evidence"]["server_verified"] is True
     assert load().validate(receipt)

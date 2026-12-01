@@ -2,7 +2,7 @@
 
 ## [Unreleased]
 
-- Draft: validate closed derived-facts metadata for Codex implementers (Kyle #2863). Server-origin verification is pending; even structurally valid copied facts emit no receipt and cannot satisfy review enrolment.
+- Codex implementer facts (Kyle #2863): the optional `--implementer-facts` receipt selector checks the closed, pinned metadata and exact reviewed SHA, then authenticates with the reviewer's existing session credentials to fetch and compare the immutable evidence record. Failed fetches or mismatches emit no receipt. CI/sessionless readers check retained shape and digests only; provenance is checked by the writer's fetch.
 - Upgrade: after upgrading, re-run the receipt writer at the branch head (with review-tree capture) for any in-flight branch; a detached checkout must declare `--branch`. Full native review without a network probe records `--review-limitation network-unprobed`.
 
 

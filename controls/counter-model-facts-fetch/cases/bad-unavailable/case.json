@@ -1,0 +1,4 @@
+{
+  "behavior": "status-503",
+  "diagnostic": "HTTP 503"
+}

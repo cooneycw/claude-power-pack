@@ -1,5 +1,5 @@
 {
   "mode": "facts",
   "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-  "unknown_diagnostic": "immutable server record verification is pending"
+  "unknown_diagnostic": "reviewer session authentication is unavailable"
 }

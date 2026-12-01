@@ -9,5 +9,5 @@
     "sha256"
   ],
   "value": "0000000000000000000000000000000000000000000000000000000000000000",
-  "unknown_diagnostic": "immutable server record verification is pending"
+  "unknown_diagnostic": "reviewer session authentication is unavailable"
 }

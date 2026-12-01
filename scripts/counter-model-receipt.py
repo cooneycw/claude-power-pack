@@ -33,6 +33,7 @@ Schemas 1-4 retain historical shape validation, without a corpus migration.
 #: NEGATIVE-CONTROL: controls/counter-model-required-review
 #: NEGATIVE-CONTROL: controls/counter-model-honest-labels
 #: NEGATIVE-CONTROL: controls/counter-model-facts
+#: NEGATIVE-CONTROL: controls/counter-model-facts-fetch
 
 WRITING, VALIDATING, AND ENROLMENT
 ---------------------------------
@@ -50,6 +51,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import http.client
 import json
 import os
 import re
@@ -57,10 +59,12 @@ import shlex
 import stat
 import subprocess
 import sys
+import time
 import traceback
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
+from urllib.parse import urlsplit
 
 SCHEMA = 1
 # Current scalar writers use schema 2 for extra_passes_reason (#1495).
@@ -1619,10 +1623,11 @@ def _codex_rollout_identity(records: list[dict], expected: str | None = None) ->
     return ident
 
 
-# Draft receiver for Kyle #2863. These are consumer pins from the closed
+# Receiver for Kyle #2863. These are consumer pins from the closed
 # contract at d32ddc7c, not values selected by an agent-supplied document.
 FACTS_READER_SHA256 = "fc833b792ba5ab3d5c7ddaf6b148172f0105c128cde57bd66fc3534e1b33acee"
 FACTS_MAX_BYTES = 256 * 1024
+FACTS_FETCH_TIMEOUT = 15.0
 FACTS_MODELS = {
     "gpt-6-astra", "gpt-6.1-sol", "gpt-6.1-terra", "gpt-6-sol", "gpt-6-luna",
     "gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna", "gpt-daybreak-blue-latest",
@@ -1751,8 +1756,93 @@ def rollout_facts_models(value: object, expected_head: object) -> list[str]:
 
 
 def verify_rollout_facts_origin(evidence: dict) -> None:
-    """Pending owner A/B decision: neither a UUID nor a local digest grants trust."""
-    raise EvidenceUnknown("immutable server record verification is pending (#2863); no facts receipt can be admitted")
+    """WRITE only: compare the immutable record using the reviewer's session auth.
+
+    The closed metadata and a local hash cannot establish server origin. There
+    is no proxy, credential discovery, redirect, cache or hash-only fallback.
+    Offline validation deliberately does NOT call this function (owner option A).
+    """
+    base, session_id, token = (os.environ.get(key, "") for key in (
+        "KYLE_SUBSTRATE", "KYLE_SESSION_ID", "KYLE_MCP_TOKEN",
+    ))
+    if not all((base, session_id, token)):
+        raise EvidenceUnknown("reviewer session authentication is unavailable for immutable evidence fetch")
+    connection: http.client.HTTPConnection | None = None
+    try:
+        origin = urlsplit(base)
+        _facts_require(origin.scheme in ("http", "https") and bool(origin.hostname)
+                       and origin.path in ("", "/") and not origin.query and not origin.fragment
+                       and origin.username is None and origin.password is None,
+                       "reviewer session origin is not a configured HTTP origin")
+        _facts_require(bool(re.fullmatch(r"[1-9][0-9]*", session_id)) and int(session_id) <= 2 ** 63 - 1,
+                       "reviewer session identity is invalid")
+        packet = evidence["observation"]
+        ident = packet["evidence_id"]
+        _facts_uuid(ident)
+        deadline = time.monotonic() + FACTS_FETCH_TIMEOUT
+        # http.client connects directly to this configured origin. Unlike a
+        # default urllib opener it neither discovers proxies nor follows 3xx.
+        connection_type = http.client.HTTPSConnection if origin.scheme == "https" else http.client.HTTPConnection
+        host = origin.hostname
+        if host is None:
+            raise EvidenceRefused("reviewer session origin is not a configured HTTP origin")
+        connection = connection_type(host, origin.port, timeout=FACTS_FETCH_TIMEOUT)
+        connection.set_debuglevel(0)
+        connection.request("GET", f"/api/rollout-facts-evidence/{ident}/", headers={
+            "Authorization": "Bearer " + token, "X-Kyle-Session-Id": session_id,
+            "Accept": "application/json", "Cache-Control": "no-cache",
+        })
+        transport_socket = connection.sock
+
+        def remaining_budget() -> None:
+            remaining = deadline - time.monotonic()
+            _facts_require(remaining > 0, "immutable evidence fetch exceeded its deadline")
+            if transport_socket is not None:
+                transport_socket.settimeout(remaining)
+
+        remaining_budget()
+        with connection.getresponse() as response:
+            _facts_require(response.status == 200, f"immutable evidence fetch failed (HTTP {response.status})")
+            content_type = response.getheader("Content-Type", "").split(";", 1)[0].strip().lower()
+            _facts_require(content_type == "application/json",
+                           "immutable evidence response is not JSON")
+            length = response.getheader("Content-Length")
+            if length is not None:
+                _facts_require(bool(re.fullmatch(r"[0-9]+", length)) and int(length) <= FACTS_MAX_BYTES,
+                               "immutable evidence response exceeds the bounded reply size")
+            chunks: list[bytes] = []
+            total = 0
+            while True:
+                remaining_budget()
+                block = response.read1(min(64 * 1024, FACTS_MAX_BYTES + 1 - total))
+                total += len(block)
+                _facts_require(total <= FACTS_MAX_BYTES, "immutable evidence response exceeds the bounded reply size")
+                chunks.append(block)
+                if not block or response.isclosed():
+                    break
+            _facts_require(time.monotonic() < deadline, "immutable evidence fetch exceeded its deadline")
+        try:
+            fetched = json.loads(b"".join(chunks), object_pairs_hook=_facts_pairs)
+        except EvidenceRefused:
+            raise
+        except (ValueError, UnicodeError, RecursionError):
+            raise EvidenceRefused("immutable evidence response is not bounded JSON") from None
+        keys = ("evidence_id", "envelope", "envelope_sha256")
+        record = _facts_closed(fetched, keys)
+        retained = {key: packet[key] for key in keys}
+        # Canonical JSON also distinguishes numeric/boolean types; Python
+        # equality alone would consider 1 and True equal inside nested objects.
+        _facts_require(json.dumps(record, sort_keys=True, separators=(",", ":"))
+                       == json.dumps(retained, sort_keys=True, separators=(",", ":")),
+                       "immutable evidence record mismatch")
+    except (EvidenceUnknown, EvidenceRefused):
+        raise
+    except (OSError, ValueError, UnicodeError, RecursionError, http.client.HTTPException):
+        # No URL, token, headers, exception detail or server body is disclosed.
+        raise EvidenceRefused("immutable evidence fetch failed") from None
+    finally:
+        if connection is not None:
+            connection.close()
 
 
 def _facts_pairs(pairs: list[tuple[str, object]]) -> dict:
@@ -1797,7 +1887,8 @@ def _validate_facts_evidence(evidence: dict, head: object, identities: list) -> 
     _facts_require(source["format"] == "kyle-rollout-facts-v1"
                    and isinstance(source["sha256"], str) and bool(re.fullmatch(r"[0-9a-f]{64}", source["sha256"]))
                    and _facts_integer(source["bytes"], minimum=1, maximum=FACTS_MAX_BYTES))
-    verify_rollout_facts_origin(evidence)
+    # CI and standalone validation are intentionally offline. Shape and digest
+    # checks cannot re-authenticate this record; the writer must fetch it above.
 
 
 def _adapter(args: argparse.Namespace, role: str) -> tuple[list[str], dict, list[dict]]:
@@ -2484,6 +2575,15 @@ def required_review_problems(receipt: dict) -> list[str]:
         return limitation_problems
     if receipt.get("status") != "ran":
         return []
+    if any(isinstance(receipt.get(f"{role}_evidence"), dict)
+           and receipt[f"{role}_evidence"].get("kind") == "rollout_facts"
+           for role in ("implementer", "reviewer")):
+        # Enrolment intentionally does not authenticate to Kyle. Check the
+        # entire facts receipt shape/digests, not just the presence of a scope.
+        # The non-required inner validation cannot recurse into this policy.
+        facts_problems = validate(receipt)
+        if facts_problems:
+            return ["required facts evidence: " + problem for problem in facts_problems]
     artifact = receipt.get("reviewed_artifact")
     if not isinstance(artifact, dict) or "tree_observation" not in artifact:
         return ["required review is missing before/after tree observation and measured labels"]
@@ -4044,12 +4144,18 @@ def render_receipt(receipt: dict, *, required: bool = False) -> str:
         elif not measured and not reason:
             policy += " (historical record; not reverified)"
     counts = receipt.get("counts", {})
+    evidence = receipt.get("implementer_evidence")
+    facts_note = []
+    if isinstance(evidence, dict) and evidence.get("kind") == "rollout_facts":
+        facts_note = ["Implementer facts: write-time authenticated fetch required; "
+                      "this output checks retained shape/digests only"]
     return "\n".join([
         "## Counter-model review", "",
         "Reviewer: " + text(receipt.get("reviewer") or "none (review skipped)"),
         f"Scope: {scope} ({scope_note})",
         f"Network: {network} ({network_note})",
         "Required review policy: " + policy,
+        *facts_note,
         "Status: " + text(receipt["status"]),
         "Passes: " + text(receipt.get("passes", "unverified")),
         "Red cases: " + ", ".join(
@@ -4300,6 +4406,10 @@ def evaluate_enrolment(root: Path, branch: str | None, mode: str) -> EnrolmentAn
         if any(receipt.get("review_limitations") and not receipt.get("required_review_skip_reason")
                for _, receipt in best.values()):
             answer.line += "; accepted with limitation: network not measured (no probe)"
+        if any(isinstance(receipt.get("implementer_evidence"), dict)
+               and receipt["implementer_evidence"].get("kind") == "rollout_facts"
+               for _, receipt in best.values()):
+            answer.line += "; facts evidence: shape/digests only (authenticated writer fetch required)"
     if missing_scope is not None:
         filename = _enrolment_display(missing_scope.name)
         diagnostic = (f"flow-finish-gate: receipt {filename} records a review that ran but carries no 'scope' "
@@ -4436,7 +4546,7 @@ def main() -> int:
     w.add_argument("--reviewer-rollout", type=Path, help="explicit reviewer Codex rollout file")
     w.add_argument("--implementer-rollout", type=Path, help="explicit implementer Codex rollout file")
     w.add_argument("--implementer-facts", type=Path,
-                   help="draft closed Kyle derived facts; server verification is pending, so no receipt is emitted")
+                   help="closed Kyle derived facts; WRITE requires authenticated immutable-record fetch and comparison")
     w.add_argument("--required", action="store_true",
                    help="enforce REQUIRED-review scope/network policy on this new receipt")
     w.add_argument("--review-tree", type=Path, help="before/after observations produced around this review")

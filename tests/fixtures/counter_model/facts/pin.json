@@ -7,5 +7,8 @@
   "reader_version": 1,
   "corpus_version": 1,
   "producer": "Actual core.rollout_facts.observe_target with PostgreSQL evidence inserts, canonical reader and synthetic executor source, captured by Kyle tests.",
-  "envelope": "Actual core-produced synthetic wrapper, byte-identical to upstream corpus; provenance remains unverified. No production session content."
+  "envelope": "Actual core-produced synthetic wrapper, byte-identical to upstream corpus; provenance remains unverified. No production session content.",
+  "verification_commit": "0e17ef29c9205a3d8cb55712933fe868314bb52d",
+  "verification_contract": "docs/security/rollout-facts-verification.md",
+  "verification_contract_sha256": "defa7c9481967cd4c35daa3c5b0e1e93414ff72f030208284bf598f42257d958"
 }

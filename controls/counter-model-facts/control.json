@@ -11,7 +11,7 @@
   "detect_signal": "^CM_FACTS: BAD",
   "unknown_signal": "^CM_FACTS: UNKNOWN",
   "unavailable_signal": "^CM_FACTS: unavailable",
-  "limits": "Draft structural receiver only. Actual synthetic core/ORM captures are pinned in tests/fixtures/counter_model/facts. Mutated copies are explicitly untrusted and locally rehashed so a stale digest cannot substitute for shape/binding checks. The writer refuses closed-schema, SHA-zero, wrong-SHA, binding, reader and forged-verification inputs before reading the reviewer and must emit no receipt. A structurally valid positive remains UNKNOWN because immutable server verification is pending; this is not evidence of live server provenance or production executor operation. GOOD is an existing runtime-rollout receipt, preserving the established path. The constructed blind CLI reports success on every input; it is not historical evidence of old facts admission. UNKNOWN cases explicitly require the constructed anchor to answer clean on the refusal axis; current UNKNOWN expectations are unchanged. Only the declared UNKNOWN diagnostic is credited; an unrelated reviewer absence is ERROR, pinned by a guard-removal unit control.",
+  "limits": "Structural receiver, with authoritative fetch at WRITE only (owner option A). Actual synthetic core/ORM captures are pinned in tests/fixtures/counter_model/facts. Mutated copies are explicitly untrusted and locally rehashed so a stale digest cannot substitute for shape/binding checks. The writer refuses closed-schema, SHA-zero, wrong-SHA, binding, reader and forged-verification inputs before reading the reviewer and must emit no receipt. A structurally valid positive in this control has no reviewer auth and remains UNKNOWN; this is not evidence of live server provenance or production executor operation. GOOD is an existing runtime-rollout receipt, preserving the established path. The constructed blind CLI reports success on every input; it is not historical evidence of old facts admission. UNKNOWN cases explicitly require the constructed anchor to answer clean on the refusal axis; current UNKNOWN expectations are unchanged. Only the declared UNKNOWN diagnostic is credited; an unrelated reviewer absence is ERROR, pinned by a guard-removal unit control.",
   "cases": [
     {
       "name": "good-existing-rollout",
@@ -54,18 +54,18 @@
       "expect": "BAD"
     },
     {
-      "name": "unknown-verification-pending",
-      "input": "cases/unknown-verification-pending",
+      "name": "unknown-auth-unavailable",
+      "input": "cases/unknown-auth-unavailable",
       "expect": "UNKNOWN",
       "anchor_expect": "clean",
-      "anchor_expect_reason": "The constructed CLI omits the facts reader and origin-verification boundary entirely, so it cannot derive incomplete attribution or verification-pending from the supplied evidence; its clean answer demonstrates refusal blindness, not agreement on an independently detectable absence."
+      "anchor_expect_reason": "The constructed CLI omits the facts reader and origin-verification boundary entirely, so it cannot derive incomplete attribution or reviewer-auth-unavailable from the supplied evidence; its clean answer demonstrates refusal blindness, not agreement on an independently detectable absence."
     },
     {
       "name": "unknown-incomplete-attribution",
       "input": "cases/unknown-incomplete-attribution",
       "expect": "UNKNOWN",
       "anchor_expect": "clean",
-      "anchor_expect_reason": "The constructed CLI omits the facts reader and origin-verification boundary entirely, so it cannot derive incomplete attribution or verification-pending from the supplied evidence; its clean answer demonstrates refusal blindness, not agreement on an independently detectable absence."
+      "anchor_expect_reason": "The constructed CLI omits the facts reader and origin-verification boundary entirely, so it cannot derive incomplete attribution or reviewer-auth-unavailable from the supplied evidence; its clean answer demonstrates refusal blindness, not agreement on an independently detectable absence."
     },
     {
       "name": "unknown-rehashed-source",

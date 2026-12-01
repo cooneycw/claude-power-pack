@@ -1,5 +1,6 @@
 """Exercise actual writer refusals; positive copied facts remain UNKNOWN."""
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -28,7 +29,9 @@ with tempfile.TemporaryDirectory(prefix="cm-facts-") as tmp:
         args = ["write", "--dir", str(target), "--issue", "2863", "--branch", "facts-fixture",
                 "--status", "ran", "--head", config["head"], "--implementer-facts", str(case / "packet.json"),
                 "--reviewer-session-id", "unread-reviewer", "--claude-projects-dir", str(reviewers)]
-    result = subprocess.run([sys.executable, gate, *args], text=True, capture_output=True)
+    env = {key: value for key, value in os.environ.items()
+           if key not in ("KYLE_SUBSTRATE", "KYLE_SESSION_ID", "KYLE_MCP_TOKEN")}
+    result = subprocess.run([sys.executable, gate, *args], text=True, capture_output=True, env=env)
     output = result.stdout + result.stderr
     if result.returncode == 0:
         verdict = "GOOD"

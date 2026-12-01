@@ -1,0 +1,114 @@
+{
+  "gate": "scripts/counter-model-receipt.py",
+  "invocation": [
+    "python3",
+    "controls/counter-model-facts-fetch/run-case.py",
+    "{case}",
+    "{gate}"
+  ],
+  "good_exit": 0,
+  "good_signal": "^CM_FETCH: GOOD$",
+  "detect_signal": "^CM_FETCH: BAD$",
+  "unknown_signal": "^CM_FETCH: UNKNOWN$",
+  "unavailable_signal": "^CM_FETCH: unavailable",
+  "limits": "Owner option A: actual CLI writes against an owned loopback stand-in for the immutable evidence endpoint, using a synthetic reviewer and owned Git repository. The pinned actual core/ORM capture is localized to the owned reviewed SHA and resealed; localized packets, service and credentials are CONSTRUCTED protocol fixtures, not real authenticated Kyle provenance. GOOD must emit one receipt that the actual offline validator accepts. Forged UUID or locally resealed digest, mismatched responses, status errors, redirects, oversized or duplicate-key responses refuse without artifacts; missing authentication or source remains UNKNOWN. The constructed anchor removes only the real fetch verifier from the current code and retains every other writer check; it must emit a valid receipt and make no GET on forged evidence. CI/sessionless readers only validate retained shape and digest. No assertion about production reachability, operator authorship or integrity against a session rewriting its own files.",
+  "cases": [
+    {
+      "name": "good-matching",
+      "input": "cases/good-matching",
+      "expect": "GOOD"
+    },
+    {
+      "name": "bad-forged-uuid",
+      "input": "cases/bad-forged-uuid",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-forged-digest",
+      "input": "cases/bad-forged-digest",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-response-id",
+      "input": "cases/bad-response-id",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-response-digest",
+      "input": "cases/bad-response-digest",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-response-boolean",
+      "input": "cases/bad-response-boolean",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-response-float",
+      "input": "cases/bad-response-float",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-unauthorized",
+      "input": "cases/bad-unauthorized",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-forbidden",
+      "input": "cases/bad-forbidden",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-unavailable",
+      "input": "cases/bad-unavailable",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-redirect",
+      "input": "cases/bad-redirect",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-connection",
+      "input": "cases/bad-connection",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-oversize",
+      "input": "cases/bad-oversize",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-duplicate",
+      "input": "cases/bad-duplicate",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-extra-field",
+      "input": "cases/bad-extra-field",
+      "expect": "BAD"
+    },
+    {
+      "name": "unknown-auth",
+      "input": "cases/unknown-auth",
+      "expect": "UNKNOWN",
+      "anchor_expect": "clean",
+      "anchor_expect_reason": "The actual-code mutant removes the fetch verifier including its authentication precondition; all other writer checks remain. Without this verifier missing auth becomes a real emitted receipt. Missing source is independently checked before this verifier, so that other UNKNOWN case must still agree."
+    },
+    {
+      "name": "unknown-source",
+      "input": "cases/unknown-source",
+      "expect": "UNKNOWN"
+    }
+  ],
+  "anchors": [
+    {
+      "kind": "constructed",
+      "sha": "-",
+      "origin": "current actual writer with only authenticated fetch guard omitted",
+      "path": "anchors/skip-fetch.py",
+      "sha256": "0979eb311c75bb1a17f2bbec867791930a5f76e88dfa32f46288084493b1375d",
+      "why": "CONSTRUCTED actual-code guard removal, not historical evidence. AST replacement removes only verify_rollout_facts_origin, so a forged but locally consistent UUID/digest can produce a real otherwise-valid receipt without contacting the configured service."
+    }
+  ]
+}
