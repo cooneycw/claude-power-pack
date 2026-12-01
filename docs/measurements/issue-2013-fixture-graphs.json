@@ -660,5 +660,38 @@
       "HEAD": 0,
       "symbolic_head": ""
     }
+  },
+  {
+    "case": "unit-legacy-schema-enrolment-ruling",
+    "before": {
+      "case": "unit-legacy-schema-enrolment-ruling",
+      "commits": "1e306d2f6d2351da4b11933a942c1d14f08604eb  initial",
+      "refs": "refs/heads/fixture 1e306d2f6d2351da4b11933a942c1d14f08604eb",
+      "head": "1e306d2f6d2351da4b11933a942c1d14f08604eb",
+      "symbolic_head": "refs/heads/fixture"
+    },
+    "after": {
+      "case": "unit-legacy-schema-enrolment-ruling",
+      "commits": "1e306d2f6d2351da4b11933a942c1d14f08604eb  initial",
+      "refs": "refs/heads/fixture 1e306d2f6d2351da4b11933a942c1d14f08604eb",
+      "head": "1e306d2f6d2351da4b11933a942c1d14f08604eb",
+      "symbolic_head": "refs/heads/fixture"
+    },
+    "topology": {
+      "nodes": [
+        [
+          "initial",
+          []
+        ]
+      ],
+      "refs": [
+        [
+          "refs/heads/fixture",
+          0
+        ]
+      ],
+      "HEAD": 0,
+      "symbolic_head": "refs/heads/fixture"
+    }
   }
 ]

@@ -119,3 +119,11 @@ assertion alone refused the unapproved byte change. The committed negative test
 first proves a clean baseline before planting the marker. The full parity module
 then passed; [negative proof metadata](issue-2013-attribution-negative.json)
 records the raw assertion fingerprint and repeatable test command.
+
+The scalar-schema/ruling fixture is also modernized only after its historical
+shape assertions. Its single empty `initial` commit and `fixture` ref/HEAD are
+byte-identical before/after the uncommitted receipt payload changes. The two
+ruling verdicts remain unchanged. Full R2 exposed four unrelated nested-pytest
+failures from inherited outer `PYTEST_ADDOPTS --basetemp`; the verification
+driver now uses a short TMPDIR and no inherited basetemp/XML flags. No unrelated
+pytest-witness or project-generator source changes are included.

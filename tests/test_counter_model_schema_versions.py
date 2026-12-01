@@ -106,6 +106,11 @@ def test_legacy_shape_and_current_enrolment_have_independent_contracts(tmp_path:
         assert any("requires a current schema" in problem for problem in CM.validate(receipt))
     else:
         assert CM.validate(receipt) == []
+    # Shape assertions above remain historical. The independently exercised
+    # branch gate gets a neutral modern carrier, preserving the ruling itself.
+    from tests.counter_model_fixtures import modern_receipt
+
+    receipt = modern_receipt(receipt)
     receipts = tmp_path / "docs/measurements/counter-model"
     receipts.mkdir(parents=True)
     (receipts / "legacy.json").write_text(json.dumps(receipt))
