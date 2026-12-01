@@ -170,7 +170,7 @@ CICD_TIMEOUT_TESTS ?= tests/test_manifest.py tests/test_runner.py::TestTestStepB
 test-cicd-timeouts:
 	uv run --extra dev pytest -q $(CICD_TIMEOUT_TESTS) $(PYTEST_ARGS)
 
-## verify-coverage: utility test-counter-model-facts - focused draft facts tests and control; full test and negative-controls own the gate
+## verify-coverage: excluded test-counter-model-facts - optional focused selection; full test and negative-controls execute the same subjects
 .PHONY: test-counter-model-facts
 test-counter-model-facts:
 	uv run --extra dev pytest -q tests/test_counter_model_facts.py $(PYTEST_ARGS)
