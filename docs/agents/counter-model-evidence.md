@@ -310,3 +310,10 @@ also supplied. The explicit skip reason remains available for partial review;
 legacy receipts without either field retain the #2013 refusal. Both enrolled
 modes and the renderer use this policy. A limitation is recorded, not
 authenticated, and supplies no network fencing assurance.
+
+After upgrading, re-run the receipt writer at the branch head (with review-tree
+capture) for any in-flight branch; a detached checkout must declare `--branch`.
+Every branch-selected `ran` receipt needs capture and measured labels; no date
+or missing-field exemption grants historical status at a gate. Standalone shape
+validation preserves historical records. Detached enrolment without a declared
+branch reports UNKNOWN instead of judging receipts from other branches.

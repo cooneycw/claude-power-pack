@@ -1,5 +1,6 @@
 {
   "scope": "diff-only",
   "network": "unverified",
-  "required_review_skip_reason": "The sandbox could not start; surrounding code and network were not verified."
+  "required_review_skip_reason": "The sandbox could not start; surrounding code and network were not verified.",
+  "receipt_fixture": true
 }

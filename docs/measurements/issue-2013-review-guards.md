@@ -64,3 +64,38 @@ The five committed carriers run the actual REQUIRED validator, both enrolled
 modes and renderer; their blind anchor reads JSON and copies claims without
 checking posture. A successful no-probe limitation never changes network from
 unverified or upgrades scope.
+
+
+## Carrier correction after full CI
+
+CI 4152 found six failures. The exact published phrases are restored, and
+existing branch-owned receipts now require modern observation/measurement
+fields at enrolment. Plain historical validation remains compatible. No date
+cutoff or ancestry exemption is used. Detached readers must declare the branch;
+they no longer judge all reachable receipts when the branch is unknown.
+
+The existing ancestor control passes on main `2e61774d` but fails on original
+implementation `63ad1461`, doc fix `692d6503` and limitation fix `27b490c7`.
+The first implementation introduced the refusal, not the later two commits.
+
+Carrier modernization preserves existing verdicts and Git topology. The frozen
+[before/after graphs](issue-2013-fixture-graphs.json) record every commit and ref
+for 14 GOOD control cases plus three representative unit graph builders. IDs
+may change when committed carrier bytes change; parent edges, messages, ref
+roles and detached/named HEAD positions remain the same. The data-only carrier
+helper adds no Git operations. A committed unknown-parent input proves the
+graph reader rejects an unresolvable graph instead of calling it unchanged.
+
+The new missing-capture/reused-branch/detached entry cases ran against the
+unmodified `78390f7b` helper: 8 FAIL, 0 ERROR, 0 SKIP (both finish and CI modes).
+A further legacy `direction=delegated`/missing-scope case passed incorrectly in
+CI mode before its exception was removed: 1 FAIL / 1 PASS across the two modes.
+The old verdict expectations are unchanged; GOOD policy carriers now carry
+constructed stable observations and explicit no-probe limitations or partial
+skip reasons. The delegated GOOD carrier uses the real owned schema-5 producer,
+with Codex implementing and Claude reviewing.
+
+Generated-output attribution follows merged precedents `793682c5` (#1986) and
+`dbcc728a` (#1980). Only explicit input-delta entries may change; the historical
+404-member measurement and pinned transform/parser remain immutable. The
+unattributed-helper marker is a committed negative input for this detector.

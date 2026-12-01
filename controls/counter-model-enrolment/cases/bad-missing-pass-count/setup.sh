@@ -23,6 +23,8 @@ if status == "ran":
     r["passes"] = 1
 if status == "skipped":
     r["skip_reason"] = sys.argv[3]
+import os, runpy
+r = runpy.run_path(os.environ["CPP_MODERN_RECEIPT_FIXTURE"])["modern_receipt"](r)
 pathlib.Path("docs/measurements/counter-model/receipt.json").write_text(json.dumps(r, indent=2))
 PYEOF
 }

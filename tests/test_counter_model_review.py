@@ -2459,7 +2459,9 @@ def test_the_GATE_CONTROL_delegated_receipt_is_itself_WELL_FORMED(tmp_path: Path
     receipt = json.loads(
         (work / "docs/measurements/counter-model/receipt.json").read_text(encoding="utf-8")
     )
-    assert receipt["direction"] == "delegated"
+    assert receipt["schema"] == 5
+    assert receipt["implementer_evidence"]["runtime"] == "codex"
+    assert receipt["reviewer_evidence"]["runtime"] == "claude"
     assert CM.validate(receipt, "control case") == []
 
 

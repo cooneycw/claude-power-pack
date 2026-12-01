@@ -1,4 +1,5 @@
 {
   "scope": "diff-only",
-  "network": "unverified"
+  "network": "unverified",
+  "receipt_fixture": true
 }

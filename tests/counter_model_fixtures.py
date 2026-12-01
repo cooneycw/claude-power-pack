@@ -1,0 +1,63 @@
+"""Construct neutral modern policy carriers; these are not live review captures.
+
+Selection/enrolment fixtures simulate a stable committed review with fixed
+observation values. Actual Git byte capture is exercised by review-guard tests.
+This adds no commits and changes neither receipt head/branch nor caller counts.
+"""
+from __future__ import annotations
+
+import copy
+import json
+import os
+import re
+import sys
+
+
+def modern_receipt(receipt: dict, *, scope_if_missing: str | None = "full") -> dict:
+    receipt = copy.deepcopy(receipt)
+    if receipt.get("status") != "ran":
+        return receipt
+    if "scope" not in receipt and scope_if_missing is not None and os.environ.get("NO_SCOPE") != "1":
+        receipt["scope"] = scope_if_missing
+    scope = receipt.get("scope")
+    measured_scope = scope if scope in ("full", "diff-only", "unverified") else "full"
+    head = receipt.get("head")
+    head = head if isinstance(head, str) and re.fullmatch("[0-9a-f]{40}", head) else "1" * 40
+    state = {"head": head, "tree": "2" * 40, "content_hash": "3" * 64, "paths": 1, "clean": True}
+    receipt.setdefault("network", "unverified")
+    artifact = receipt.setdefault("reviewed_artifact", {})
+    artifact["tree_observation"] = {
+        "version": 1, "before": state, "after": copy.deepcopy(state),
+        "measurements": {"scope": measured_scope, "network": receipt["network"],
+                         "network_source": "unverified", "exec_log_sha256": None},
+    }
+    if scope == "full":
+        receipt.setdefault("review_limitations", ["network-unprobed"])
+    else:
+        receipt.setdefault("required_review_skip_reason", "Fixture review intentionally covers partial scope.")
+    return receipt
+
+
+def fixture_graph_shape(row: dict) -> dict:
+    """Read recorded Git graphs by parent edges/ref roles, independent of IDs."""
+    nodes = []
+    for line in row["commits"].splitlines():
+        fields = line.split()
+        sha = fields.pop(0)
+        parents = []
+        while fields and re.fullmatch("[0-9a-f]{40}", fields[0]):
+            parents.append(fields.pop(0))
+        nodes.append((sha, parents, " ".join(fields)))
+    ids = {sha: i for i, (sha, _, _) in enumerate(nodes)}
+    try:
+        return {
+            "nodes": [(message, [ids[parent] for parent in parents]) for _, parents, message in nodes],
+            "refs": [(name, ids[sha]) for name, sha in (line.split() for line in row["refs"].splitlines())],
+            "HEAD": ids[row["head"]], "symbolic_head": row["symbolic_head"],
+        }
+    except KeyError as exc:
+        raise ValueError("fixture graph has an unresolved parent/ref/head") from exc
+
+
+if __name__ == "__main__":
+    print(json.dumps(modern_receipt(json.load(sys.stdin)), indent=2))

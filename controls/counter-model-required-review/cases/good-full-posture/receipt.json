@@ -1,22 +1,105 @@
 {
-  "schema": 1,
-  "recorded_at": "2026-11-30T23:18:22Z",
-  "issue": "2013",
-  "branch": "case-review",
-  "head": "1111111111111111111111111111111111111111",
-  "status": "ran",
-  "implementer": "claude/model-a",
-  "reviewer": "codex/model-b",
-  "passes": 1,
+  "branch": "feature",
   "counts": {
     "accepted": 0,
-    "rejected": 0,
-    "deferred": 0
+    "deferred": 0,
+    "rejected": 0
   },
+  "counts_by_kind": {
+    "kinds": {
+      "correctness": 0,
+      "edge-case": 0,
+      "plan-bookkeeping": 0,
+      "security": 0,
+      "simplification": 0,
+      "test-adequacy": 0,
+      "unstated": 0
+    },
+    "report_record": 5,
+    "scope": "selected_report"
+  },
+  "head": "374450d815733e5406cb9efc10b59a16a4674c2c",
+  "implementer": "claude/model-a",
+  "implementer_evidence": {
+    "kind": "session_id",
+    "models": [
+      "claude/model-a"
+    ],
+    "runtime": "claude",
+    "session_id": "fixture-implementer",
+    "sources": [
+      {
+        "bytes": 285,
+        "path": "fixture-implementer.jsonl",
+        "sha256": "a2ec640aa49752ac581d42193e17427849ce7d9dacf47798d760f49671db1d8f"
+      }
+    ],
+    "transcript": "fixture-implementer.jsonl"
+  },
+  "issue": "1584",
+  "local_credentials": "unknown",
+  "network": "open",
+  "passes": 1,
+  "recorded_at": "2026-12-01T01:30:22Z",
   "red_cases": {
-    "proposed": 0,
-    "already_covered": 0
+    "already_covered": 0,
+    "proposed": 0
   },
+  "reviewed_artifact": {
+    "base_sha": "7b628ae144b2da7d2fedab11215df91a9ff53ea0",
+    "merge_base": "7b628ae144b2da7d2fedab11215df91a9ff53ea0",
+    "method": "runtime-head",
+    "patch_sha256": "48cced85dbdd5bd3232b9bad17212c827e638b8d43fbdc9cb743b42eb2f792bf",
+    "report_record": 5,
+    "target_head": "374450d815733e5406cb9efc10b59a16a4674c2c",
+    "tree_observation": {
+      "after": {
+        "clean": true,
+        "content_hash": "6e80f9081e9a516c81eaa447d3f1a2c8b188e1aaa06f4013074ad316b924f062",
+        "head": "374450d815733e5406cb9efc10b59a16a4674c2c",
+        "paths": 1,
+        "tree": "5eeede0ea2bafa0564fdf571f7aa2ab3b7a383f4"
+      },
+      "before": {
+        "clean": true,
+        "content_hash": "6e80f9081e9a516c81eaa447d3f1a2c8b188e1aaa06f4013074ad316b924f062",
+        "head": "374450d815733e5406cb9efc10b59a16a4674c2c",
+        "paths": 1,
+        "tree": "5eeede0ea2bafa0564fdf571f7aa2ab3b7a383f4"
+      },
+      "measurements": {
+        "exec_log_sha256": "e30cb7b3f16eb1ac1eb3407a12158547fec296faa6b0114cda12d44c5c9ad04e",
+        "network": "open",
+        "network_source": "sandbox-probe-proxy",
+        "scope": "full"
+      },
+      "version": 1
+    }
+  },
+  "reviewer": "codex/model-b",
+  "reviewer_evidence": {
+    "exec_log": "review-exec.jsonl",
+    "kind": "exec_log",
+    "models": [
+      "codex/model-b"
+    ],
+    "rollout": "rollout-fixture-reviewer.jsonl",
+    "runtime": "codex",
+    "sources": [
+      {
+        "bytes": 263,
+        "path": "review-exec.jsonl",
+        "sha256": "e30cb7b3f16eb1ac1eb3407a12158547fec296faa6b0114cda12d44c5c9ad04e"
+      },
+      {
+        "bytes": 603,
+        "path": "rollout-fixture-reviewer.jsonl",
+        "sha256": "ed47077a8bf4ca6b47a936feaf469d0122e0f29f439230d7930453c9a25f4ada"
+      }
+    ],
+    "thread_id": "fixture-reviewer"
+  },
+  "schema": 5,
   "scope": "full",
-  "network": "open"
+  "status": "ran"
 }

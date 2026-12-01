@@ -1,4 +1,5 @@
 {
   "scope": "full",
-  "network": "open"
+  "network": "open",
+  "receipt_fixture": true
 }

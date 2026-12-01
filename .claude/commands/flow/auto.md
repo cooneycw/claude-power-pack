@@ -711,7 +711,7 @@ is written voids it. Pick up a moved base with `git merge`.
      parse again; if it still does not comply, triage by reading and record
      `ran` with your counts.
 
-   **1d. Write the receipt, including skips.** Derive identities;
+   **1d. Write the receipt - ALWAYS, including on a skip.** Derive identities;
    never supply model names:
 
    - **Reviewer (issue #1048):** derived from the codex exec stream.
@@ -741,12 +741,12 @@ is written voids it. Pick up a moved base with `git merge`.
 
    Past `--passes 2`: `--extra-pass-reason`; past 3 also `--escalated-by`,
    `--escalation-ref`, `--raised-cap`.
-   CI enforces receipts. REQUIRED partial scope or unverified network needs
-   `--required-review-skip-reason`. Full review without network probe
-   uses `--review-limitation network-unprobed`; proxy receipts cannot. Retain
-   measured labels. Advisory review grants no merge approval.
+   REQUIRED partial scope or unverified network needs
+   `--required-review-skip-reason`. Full review without a probe instead uses
+   `--review-limitation network-unprobed`. Preserve measured labels; advisory
+   review grants no merge approval.
 
-   **Stage every receipt immediately, including skips (#1030):**
+   **Stage the receipt immediately, including skips (#1030):**
 
    ```bash
    git add "$(git rev-parse --show-toplevel)/docs/measurements/counter-model/"*.json
@@ -763,7 +763,7 @@ is written voids it. Pick up a moved base with `git merge`.
    Reviewer: <model> (must not match any implementing model), N pass(es)
    Scope: <measured receipt.scope>
    Network: <receipt.network, source/proxy limits>
-   Required review: <complete, or honest-skip reason>
+   Required review policy: <actual receipt verdict>
    Findings: X accepted (fixed), Y rejected, Z deferred
    Red cases proposed: P, already covered by our tests: Q
    Receipt: docs/measurements/counter-model/<file>.json

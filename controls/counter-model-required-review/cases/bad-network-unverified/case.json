@@ -1,4 +1,5 @@
 {
   "scope": "full",
-  "network": "unverified"
+  "network": "unverified",
+  "receipt_fixture": true
 }

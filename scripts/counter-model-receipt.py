@@ -2292,11 +2292,12 @@ def required_review_problems(receipt: dict) -> list[str]:
     if receipt.get("status") != "ran":
         return []
     artifact = receipt.get("reviewed_artifact")
-    if isinstance(artifact, dict) and "tree_observation" in artifact:
-        problems = (review_tree_problems(artifact["tree_observation"])
-                    + review_label_problems(receipt, artifact["tree_observation"]))
-        if problems:
-            return ["required review: " + problem for problem in problems]
+    if not isinstance(artifact, dict) or "tree_observation" not in artifact:
+        return ["required review is missing before/after tree observation and measured labels"]
+    problems = (review_tree_problems(artifact["tree_observation"])
+                + review_label_problems(receipt, artifact["tree_observation"]))
+    if problems:
+        return ["required review: " + problem for problem in problems]
     limits = []
     if receipt.get("scope") != "full":
         limits.append("scope=" + str(receipt.get("scope", "unverified")))
@@ -3967,8 +3968,10 @@ def evaluate_enrolment(root: Path, branch: str | None, mode: str) -> EnrolmentAn
         branch = named.stdout.rstrip("\n")
         if branch == "HEAD":
             branch = ""
-    where = (f" for branch '{_enrolment_display(branch)}'" if branch else
-             "  (detached HEAD: matched by ancestry, branch not comparable)")
+    if not branch:
+        return EnrolmentAnswer(
+            "unknown", "unknown: branch not comparable; supply the declared branch (--branch / CI enrolment)")
+    where = f" for branch '{_enrolment_display(branch)}'"
 
     # Parse EVERY file before narrowing. Otherwise truncating the newest receipt
     # removes its branch/head and quietly selects an older review (finding 7).
@@ -4057,7 +4060,7 @@ def evaluate_enrolment(root: Path, branch: str | None, mode: str) -> EnrolmentAn
             shown = _enrolment_display(str(status)) if status is not None else "<absent>"
             return EnrolmentAnswer(
                 "unknown", f"unknown: receipt {filename} has status '{shown}', which is neither 'ran' nor 'skipped'")
-        if receipt.get("scope"):
+        if receipt.get("scope") or mode == "gate":
             policy = required_review_problems(receipt)
             if policy:
                 return EnrolmentAnswer("unknown", "unknown: " + _enrolment_display("; ".join(policy)))
@@ -4084,8 +4087,7 @@ def evaluate_enrolment(root: Path, branch: str | None, mode: str) -> EnrolmentAn
         else:
             answers.append(EnrolmentAnswer("receipt", f"receipt: {filename}{where}"))
         scope = receipt.get("scope")
-        if (mode == "enrolment" and receipt.get("direction") != "delegated"
-                and not (isinstance(scope, str) and scope != "")):
+        if mode == "enrolment" and not (isinstance(scope, str) and scope != ""):
             missing_scope = missing_scope or path
     # Every tied review is checked. An ordinary/skip line must not hide a valid
     # escalation; otherwise retain the existing last accepted line convention.

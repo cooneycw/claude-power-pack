@@ -1,5 +1,6 @@
 {
   "scope": "diff-only",
   "network": "unverified",
-  "required_review_skip_reason": "   "
+  "required_review_skip_reason": "   ",
+  "receipt_fixture": true
 }

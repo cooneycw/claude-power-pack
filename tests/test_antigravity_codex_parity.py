@@ -439,3 +439,24 @@ def test_historical_pin_replacement_is_detected(tmp_path, monkeypatch, field):
     monkeypatch.setitem(baseline.__globals__, "CONTROL", tmp_path)
     with pytest.raises(AssertionError):
         baseline()
+
+
+def test_unattributed_review_helper_input_is_refused(tmp_path):
+    """A valid baseline must discriminate a new, unattributed bundled byte."""
+    data = baseline()
+    source = canonical_source(tmp_path / "inputs")
+    pinned_path = CONTROL / data["generator_path"]
+    current_path = ROOT / "scripts/codex-skill-sync.py"
+    clean = assert_parity(load(pinned_path, "review_clean_pinned", source),
+                          load(current_path, "review_clean_current", source), tmp_path / "clean")
+    assert_attribution(data, clean, 0o022)
+    helper = source / "scripts/counter-model-receipt.py"
+    original = helper.read_bytes()
+    marker = (ROOT / "tests/fixtures/antigravity/unattributed-review-helper.txt").read_bytes()
+    helper.write_bytes(original + b"\n" + marker)
+    assert helper.read_bytes() != original, "negative fixture must change the bundled input"
+    changed = assert_parity(load(pinned_path, "review_bad_pinned", source),
+                            load(current_path, "review_bad_current", source), tmp_path / "changed")
+    assert changed != clean
+    with pytest.raises(AssertionError):
+        assert_attribution(data, changed, 0o022)
