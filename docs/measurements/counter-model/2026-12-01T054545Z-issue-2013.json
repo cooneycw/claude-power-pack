@@ -1,0 +1,95 @@
+{
+  "branch": "kt-cpp-2013-review-guards",
+  "counts": {
+    "accepted": 4,
+    "deferred": 3,
+    "rejected": 0
+  },
+  "counts_by_kind": {
+    "kinds": null,
+    "report_record": 12410,
+    "scope": "selected_report"
+  },
+  "extra_passes_reason": "pass 2 head failed exact-head CI (K1009: finish-gate over-refusal, stale generated skills, trimmed pinned phrases); pass 3 reviews the fixes",
+  "head": "075402ec113bb92ec3635a54eacb7c4ac86e9553",
+  "implementer": "codex/gpt-6.1-sol",
+  "implementer_evidence": {
+    "kind": "rollout",
+    "models": [
+      "codex/gpt-6.1-sol"
+    ],
+    "rollout": "implementer-rollout-075402ec.jsonl",
+    "runtime": "codex",
+    "sources": [
+      {
+        "bytes": 50297748,
+        "path": "implementer-rollout-075402ec.jsonl",
+        "sha256": "ed4bac8cc873bb6e672c532894d73682e7587e8e988b4b9d0e246efcb4fa1ea6"
+      }
+    ],
+    "thread_id": "01a220f9-0508-7122-abb9-7a181c54a6d0"
+  },
+  "issue": "2013",
+  "local_credentials": "unknown",
+  "network": "unverified",
+  "passes": 3,
+  "recorded_at": "2026-12-01T05:45:45Z",
+  "red_cases": {
+    "already_covered": 0,
+    "proposed": 0
+  },
+  "review_limitations": [
+    "network-unprobed"
+  ],
+  "reviewed_artifact": {
+    "base_sha": "2e61774d29c618e77b2e22d220f2336f0c2436d9",
+    "merge_base": "2e61774d29c618e77b2e22d220f2336f0c2436d9",
+    "method": "runtime-head",
+    "patch_sha256": "8702363b837cb4911dc2b8e32fff7e53b2d52ce51d67492dbd1989b97a425a4d",
+    "report_record": 12410,
+    "target_head": "075402ec113bb92ec3635a54eacb7c4ac86e9553",
+    "tree_observation": {
+      "after": {
+        "clean": true,
+        "content_hash": "f8c9d5d8d13dc85b01026522f933aaf4518f5da8ac7a9098ad0b482e6180ab24",
+        "head": "075402ec113bb92ec3635a54eacb7c4ac86e9553",
+        "paths": 5686,
+        "tree": "535d819c6a67da758ef8fe825f6b5243464b01d5"
+      },
+      "before": {
+        "clean": true,
+        "content_hash": "f8c9d5d8d13dc85b01026522f933aaf4518f5da8ac7a9098ad0b482e6180ab24",
+        "head": "075402ec113bb92ec3635a54eacb7c4ac86e9553",
+        "paths": 5686,
+        "tree": "535d819c6a67da758ef8fe825f6b5243464b01d5"
+      },
+      "measurements": {
+        "exec_log_sha256": null,
+        "network": "unverified",
+        "network_source": "unverified",
+        "scope": "full"
+      },
+      "version": 1
+    }
+  },
+  "reviewer": "claude/claude-opus-5-5",
+  "reviewer_evidence": {
+    "kind": "session_id",
+    "models": [
+      "claude/claude-opus-5-5"
+    ],
+    "runtime": "claude",
+    "session_id": "cd2e65c6-d00a-4893-bfde-0b05c2bbc76c",
+    "sources": [
+      {
+        "bytes": 20307343,
+        "path": "-workspace/cd2e65c6-d00a-4893-bfde-0b05c2bbc76c.jsonl",
+        "sha256": "0f73bb73510afc2e0edae1f584aa4235d9cc6cc09b88c6f9599cb3880022eee1"
+      }
+    ],
+    "transcript": "-workspace/cd2e65c6-d00a-4893-bfde-0b05c2bbc76c.jsonl"
+  },
+  "schema": 5,
+  "scope": "full",
+  "status": "ran"
+}
