@@ -1,0 +1,102 @@
+{
+  "branch": "master",
+  "counts": {
+    "accepted": 0,
+    "deferred": 0,
+    "rejected": 0
+  },
+  "counts_by_kind": {
+    "kinds": {
+      "correctness": 0,
+      "edge-case": 0,
+      "plan-bookkeeping": 0,
+      "security": 0,
+      "simplification": 0,
+      "test-adequacy": 0,
+      "unstated": 0
+    },
+    "report_record": 5,
+    "scope": "selected_report"
+  },
+  "head": "05cd13f2922c0b2967444f48f318d98f304d7d54",
+  "implementer": "codex/gpt-6-astra",
+  "implementer_evidence": {
+    "kind": "thread_id",
+    "models": [
+      "codex/gpt-6-astra"
+    ],
+    "rollout": "rollout-fixture-implementer.jsonl",
+    "runtime": "codex",
+    "sources": [
+      {
+        "bytes": 399,
+        "path": "rollout-fixture-implementer.jsonl",
+        "sha256": "9199add02c6d0f56f45fd3d15d570cdd22510470b586279496f205a9251550d9"
+      }
+    ],
+    "thread_id": "fixture-implementer"
+  },
+  "issue": "1383",
+  "local_credentials": "unknown",
+  "network": "unverified",
+  "passes": 1,
+  "recorded_at": "2026-12-01T02:20:09Z",
+  "red_cases": {
+    "already_covered": 0,
+    "proposed": 0
+  },
+  "review_limitations": [
+    "network-unprobed"
+  ],
+  "reviewed_artifact": {
+    "base_sha": "311416a2d65407d470207c73d29192a70480ece6",
+    "merge_base": "311416a2d65407d470207c73d29192a70480ece6",
+    "method": "runtime-head",
+    "patch_sha256": "48cced85dbdd5bd3232b9bad17212c827e638b8d43fbdc9cb743b42eb2f792bf",
+    "report_record": 5,
+    "target_head": "05cd13f2922c0b2967444f48f318d98f304d7d54",
+    "tree_observation": {
+      "after": {
+        "clean": true,
+        "content_hash": "6e80f9081e9a516c81eaa447d3f1a2c8b188e1aaa06f4013074ad316b924f062",
+        "head": "05cd13f2922c0b2967444f48f318d98f304d7d54",
+        "paths": 1,
+        "tree": "5eeede0ea2bafa0564fdf571f7aa2ab3b7a383f4"
+      },
+      "before": {
+        "clean": true,
+        "content_hash": "6e80f9081e9a516c81eaa447d3f1a2c8b188e1aaa06f4013074ad316b924f062",
+        "head": "05cd13f2922c0b2967444f48f318d98f304d7d54",
+        "paths": 1,
+        "tree": "5eeede0ea2bafa0564fdf571f7aa2ab3b7a383f4"
+      },
+      "measurements": {
+        "exec_log_sha256": null,
+        "network": "unverified",
+        "network_source": "unverified",
+        "scope": "full"
+      },
+      "version": 1
+    }
+  },
+  "reviewer": "claude/claude-opus-5-5",
+  "reviewer_evidence": {
+    "kind": "session_id",
+    "models": [
+      "claude/claude-opus-5-5"
+    ],
+    "runtime": "claude",
+    "session_id": "fixture-reviewer",
+    "sources": [
+      {
+        "bytes": 658,
+        "path": "fixture-reviewer.jsonl",
+        "sha256": "8f9cbbfdf72537f04b3a1e8f0b088dc7dc3a3eebfa902b2200476404d83deb5e"
+      }
+    ],
+    "transcript": "fixture-reviewer.jsonl"
+  },
+  "schema": 5,
+  "scope": "full",
+  "status": "ran"
+}

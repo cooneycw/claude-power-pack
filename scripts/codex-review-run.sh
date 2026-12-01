@@ -174,6 +174,7 @@ trap - EXIT
 # CPP's required pre-review consumer (#1958). The producer owns physical shape
 # and completion evidence; this stage owns admission before ANY reviewer exec.
 #: NEGATIVE-CONTROL: controls/ci-shape-review-entry
+#: NEGATIVE-CONTROL: controls/counter-model-tree-entry
 review_ci_shape() {
 local metadata="$GIT_ROOT/pyproject.toml" identity_status=0
 # Most consumers take this path without starting a CPP/Python/Make process.
@@ -442,6 +443,9 @@ if ! CM_PYTHON=$(command -v "${CM_PYTHON:-python3}") \
 fi
 REVIEW_KIND_CHOICES="${REVIEW_KINDS//$'\n'/|}"
 
+# Capture immediately before the actual reviewer, after cheap admission checks.
+review_tree_before
+
 FINDINGS=$(mktemp /tmp/codex-review-findings.XXXXXX)
 # STREAM carries the thread id that review_model needs to identify the
 # reviewing model. Without --json there is no thread id, and the lookup
@@ -535,6 +539,39 @@ else
 fi
 }
 
+# The same receipt helper owns both observations, so a sandbox fallback cannot
+# turn a mutable review into a receipt for a different artifact (#2013).
+review_tree_before() {
+if [ "${CM_RECEIPT+x}" != x ]; then
+    CM_REVIEW_SOURCE=$(readlink -f -- "${BASH_SOURCE[0]}") || CM_REVIEW_SOURCE=""
+    CM_RECEIPT="${CM_REVIEW_SOURCE%/*}/counter-model-receipt.py"
+fi
+if [ ! -f "$CM_RECEIPT" ] \
+    || ! REVIEW_TREE_BEFORE=$(mktemp "${TMPDIR:-/tmp}/cm-before.XXXXXX") \
+    || ! REVIEW_TREE_STATE=$(mktemp "${TMPDIR:-/tmp}/cm-after.XXXXXX") \
+    || ! "${CM_PYTHON:-python3}" "$CM_RECEIPT" review-tree --output "$REVIEW_TREE_BEFORE"; then
+    echo "CODEX_REVIEW: blocked (before-review tree observation unavailable)" >&2
+    rm -f "${REVIEW_TREE_BEFORE:-}" "${REVIEW_TREE_STATE:-}" "$DIFF_FILE"
+    exit 1
+fi
+}
+
+review_tree_after() {
+if ! "${CM_PYTHON:-python3}" "$CM_RECEIPT" review-tree \
+    --before "$REVIEW_TREE_BEFORE" --output "$REVIEW_TREE_STATE" \
+    --scope "${REVIEW_SCOPE:-unverified}" --network "${REVIEW_NETWORK:-unverified}" --exec-log "$STREAM"; then
+    echo "CODEX_REVIEW: blocked (reviewed tree changed or observation unavailable)" >&2
+    echo "CODEX_REVIEW_STREAM: $STREAM" >&2
+    rm -f "$REVIEW_TREE_BEFORE" "$REVIEW_TREE_STATE" "$DIFF_FILE" "$FINDINGS"
+    exit 1
+fi
+# Labels in the relay are post-run observations, shared with receipt writing.
+REVIEW_SCOPE=$("${CM_PYTHON:-python3}" -c 'import json,sys;print(json.load(open(sys.argv[1]))["measurements"]["scope"])' "$REVIEW_TREE_STATE") || exit 1
+REVIEW_NETWORK=$("${CM_PYTHON:-python3}" -c 'import json,sys;print(json.load(open(sys.argv[1]))["measurements"]["network"])' "$REVIEW_TREE_STATE") || exit 1
+REVIEW_TREE_JSON=$("${CM_PYTHON:-python3}" -c 'import json,sys;print(json.dumps(json.load(open(sys.argv[1])),separators=(",",":")))' "$REVIEW_TREE_STATE") || exit 1
+rm -f "$REVIEW_TREE_BEFORE" "$REVIEW_TREE_STATE"
+}
+
 # Step 4 - the markers, the banner and the findings. main() writes this to the
 # transcript.
 review_relay() {
@@ -544,6 +581,7 @@ review_relay() {
 # FLOW_CI_STATUS / COUNTER_MODEL_REVIEW, and let the caller consume it.
 echo "CODEX_REVIEW_BASE: $BASE"
 echo "CODEX_REVIEW_STREAM: $STREAM"
+echo "CODEX_REVIEW_TREE_STATE: ${REVIEW_TREE_JSON:-unverified}"
 echo "CODEX_REVIEW_MODEL: ${REVIEW_MODEL:-unknown}"
 echo "CODEX_REVIEW_SCOPE: ${REVIEW_SCOPE:-unverified}"
 echo "CODEX_REVIEW_NETWORK: ${REVIEW_NETWORK:-unverified}"
@@ -628,6 +666,7 @@ codex_review_main() {
     review_collect_diff
     review_ci_shape
     review_run
+    review_tree_after
     review_model
     # A transcript that could not be written is a review nobody can receipt, so
     # it is never `ran` (counter-model review). errexit inside the subshell makes

@@ -2552,6 +2552,9 @@ def _write_receipt(repo: Path, head: str, status: str = "ran", reason: str | Non
         r["passes"] = 1
     if reason:
         r["skip_reason"] = reason
+    from tests.counter_model_fixtures import modern_receipt
+
+    r = modern_receipt(r)
     (repo / "docs/measurements/counter-model/receipt.json").write_text(json.dumps(r, indent=2))
 
 
@@ -2837,9 +2840,12 @@ def test_the_receipt_line_separates_the_filename_from_the_branch(tmp_path: Path)
     assert "receipt.jsonfeat-x" not in on_branch, "the original defect"
 
     _git(repo, "checkout", "-q", "--detach", "HEAD")
-    detached = _gate(repo).stdout
-    assert "receipt: receipt.json  (detached HEAD:" in detached, detached
-    assert "for branch" not in detached.split("COUNTER_MODEL:")[1].split("\n")[0]
+    # Detached readers must declare the branch; the filename boundary remains
+    # the same as the named-branch rendering. Undeclared detachment is refused
+    # by the capture-admission entry tests.
+    detached = _enrolment_only(repo, "feat-x").stdout
+    assert "receipt: receipt.json for branch 'feat-x'" in detached, detached
+    assert "receipt.jsonfeat-x" not in detached
 
 
 # --- The control runner's isolation (attachment coupling, 2026-09-22) -------
@@ -4341,7 +4347,7 @@ def test_the_gate_never_ends_by_running_off_its_last_line() -> None:
 
 def _named_receipt(
     repo: Path, name: str, head: str, status: str = "ran", *,
-    scope: str | None = None, skip_reason: str | None = None,
+    scope: str | None = "full", skip_reason: str | None = None,
 ) -> None:
     import json
 
@@ -4357,6 +4363,9 @@ def _named_receipt(
         r["scope"] = scope
     if skip_reason:
         r["skip_reason"] = skip_reason
+    from tests.counter_model_fixtures import modern_receipt
+
+    r = modern_receipt(r, scope_if_missing=None)
     (repo / "docs/measurements/counter-model" / name).write_text(json.dumps(r, indent=2))
 
 
@@ -4552,12 +4561,13 @@ def test_two_reviewed_sides_of_a_merge_both_usable_pass(tmp_path: Path) -> None:
     assert "fail" not in _verdict(result)
 
 
-def _enrolment_only(repo: Path) -> subprocess.CompletedProcess:
+def _enrolment_only(repo: Path, branch: str | None = None) -> subprocess.CompletedProcess:
     env = _gate_env()
     env["FLOW_GATE_CPP_DIR"] = ""
     env["CM_RECEIPT_HELPER"] = str(ROOT / "scripts" / "counter-model-receipt.py")
     return subprocess.run(
-        ["bash", str(SCRIPT), "--enrolment-only"], cwd=repo, env=env, capture_output=True, text=True,
+        ["bash", str(SCRIPT), "--enrolment-only", *(["--branch", branch] if branch else [])],
+        cwd=repo, env=env, capture_output=True, text=True,
     )
 
 
@@ -4584,9 +4594,10 @@ def test_enrolment_only_checks_the_scope_of_every_accepted_review(
 @requires_git
 def test_a_scopeless_review_is_not_excused_by_an_allowed_skip_beside_it(tmp_path: Path) -> None:
     repo, main, side = _diamond_repo(tmp_path)
-    _named_receipt(repo, "2026-01-01T000000Z-issue-1707.json", main)
+    _named_receipt(repo, "2026-01-01T000000Z-issue-1707.json", main, scope=None)
     _named_receipt(
         repo, "2026-01-02T000000Z-issue-1707.json", side, status="skipped", skip_reason="codex-absent",
+        scope=None,
     )
     result = _enrolment_only(repo)
     assert _verdict(result) == "FLOW_FINISH_GATE: fail (counter-model line receipt-without-scope)"

@@ -1,0 +1,50 @@
+{
+  "gate": "scripts/counter-model-receipt.py",
+  "invocation": [
+    "python3",
+    "controls/counter-model-honest-labels/run-case.py",
+    "{case}",
+    "{gate}"
+  ],
+  "good_exit": 0,
+  "good_signal": "^CM_GUARD: GOOD$",
+  "detect_signal": "^CM_GUARD: BAD",
+  "unknown_signal": "^CM_GUARD: UNKNOWN",
+  "unavailable_signal": "^CM_GUARD: unavailable",
+  "limits": "Committed valid schema-5 receipts came from the real producer using owned fixture Git/runtime evidence. The T6 receipt is a derived advisory carrier, not the observed comment or an observed JSON record. The forged full claim changes only scope and artifact method, retaining the measured diff-only observation. Rendering must refuse the contradiction. The blind copier agrees on both valid postures. No network fence, review quality or receipt authenticity is established.",
+  "cases": [
+    {
+      "name": "good-t6-advisory",
+      "input": "cases/good-t6-advisory",
+      "expect": "GOOD"
+    },
+    {
+      "name": "good-full-advisory",
+      "input": "cases/good-full-advisory",
+      "expect": "GOOD"
+    },
+    {
+      "name": "bad-claimed-full",
+      "input": "cases/bad-claimed-full",
+      "expect": "UNKNOWN",
+      "anchor_expect": "clean",
+      "anchor_expect_reason": "The naive copier renders a stronger claim without consulting retained measurements; current renderer refuses that contradiction."
+    },
+    {
+      "name": "unknown-unreadable",
+      "input": "cases/unknown-unreadable",
+      "expect": "UNKNOWN"
+    }
+  ],
+  "anchors": [
+    {
+      "kind": "constructed",
+      "sha": "-",
+      "origin": "constructed label copier without measurement validation",
+      "path": "anchors/blind.py",
+      "sha256": "8c2686ab988054a515485258e0a6b7c8f43c6061e78af0783dde4bd35da9fa60",
+      "why": "CONSTRUCTED: copies the claimed labels without checking measured posture; agrees on valid full and partial advisory records, misses the forged stronger claim."
+    }
+  ],
+  "subject_kind": "reporter"
+}

@@ -1,0 +1,100 @@
+{
+  "branch": "feature",
+  "counts": {
+    "accepted": 0,
+    "deferred": 0,
+    "rejected": 0
+  },
+  "counts_by_kind": {
+    "kinds": {
+      "correctness": 0,
+      "edge-case": 0,
+      "plan-bookkeeping": 0,
+      "security": 0,
+      "simplification": 0,
+      "test-adequacy": 0,
+      "unstated": 0
+    },
+    "report_record": 4,
+    "scope": "selected_report"
+  },
+  "head": "2f8d1bbd45d8862d8dc8f88852eb082d63084687",
+  "implementer": "claude/model-a",
+  "implementer_evidence": {
+    "kind": "session_id",
+    "models": [
+      "claude/model-a"
+    ],
+    "runtime": "claude",
+    "session_id": "fixture-implementer",
+    "sources": [
+      {
+        "bytes": 285,
+        "path": "fixture-implementer.jsonl",
+        "sha256": "a2ec640aa49752ac581d42193e17427849ce7d9dacf47798d760f49671db1d8f"
+      }
+    ],
+    "transcript": "fixture-implementer.jsonl"
+  },
+  "issue": "1584",
+  "local_credentials": "unknown",
+  "network": "unverified",
+  "passes": 1,
+  "recorded_at": "2026-12-01T01:12:57Z",
+  "red_cases": {
+    "already_covered": 0,
+    "proposed": 0
+  },
+  "reviewed_artifact": {
+    "base_sha": "db7c4753a4c3bf22a6c4f97339ab2b5619c361f9",
+    "merge_base": "db7c4753a4c3bf22a6c4f97339ab2b5619c361f9",
+    "method": "captured-patch",
+    "patch_sha256": "48cced85dbdd5bd3232b9bad17212c827e638b8d43fbdc9cb743b42eb2f792bf",
+    "report_record": 4,
+    "target_head": "2f8d1bbd45d8862d8dc8f88852eb082d63084687",
+    "tree_observation": {
+      "after": {
+        "clean": true,
+        "content_hash": "6e80f9081e9a516c81eaa447d3f1a2c8b188e1aaa06f4013074ad316b924f062",
+        "head": "2f8d1bbd45d8862d8dc8f88852eb082d63084687",
+        "paths": 1,
+        "tree": "5eeede0ea2bafa0564fdf571f7aa2ab3b7a383f4"
+      },
+      "before": {
+        "clean": true,
+        "content_hash": "6e80f9081e9a516c81eaa447d3f1a2c8b188e1aaa06f4013074ad316b924f062",
+        "head": "2f8d1bbd45d8862d8dc8f88852eb082d63084687",
+        "paths": 1,
+        "tree": "5eeede0ea2bafa0564fdf571f7aa2ab3b7a383f4"
+      },
+      "measurements": {
+        "exec_log_sha256": null,
+        "network": "unverified",
+        "network_source": "unverified",
+        "scope": "diff-only"
+      },
+      "version": 1
+    }
+  },
+  "reviewer": "codex/model-b",
+  "reviewer_evidence": {
+    "kind": "thread_id",
+    "models": [
+      "codex/model-b"
+    ],
+    "rollout": "rollout-fixture-reviewer.jsonl",
+    "runtime": "codex",
+    "sources": [
+      {
+        "bytes": 525,
+        "path": "rollout-fixture-reviewer.jsonl",
+        "sha256": "3aaeef2bc66abb37ae88c72b94e4f43075860b187f6517e2d986a60aec408431"
+      }
+    ],
+    "thread_id": "fixture-reviewer"
+  },
+  "schema": 5,
+  "scope": "diff-only",
+  "status": "ran",
+  "required_review_skip_reason": "The sandbox could not start; surrounding code was unavailable."
+}

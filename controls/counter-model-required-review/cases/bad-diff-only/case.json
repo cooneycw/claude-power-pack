@@ -1,0 +1,5 @@
+{
+  "scope": "diff-only",
+  "network": "open",
+  "receipt_fixture": true
+}

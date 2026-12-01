@@ -711,9 +711,8 @@ is written voids it. Pick up a moved base with `git merge`.
      parse again; if it still does not comply, triage by reading and record
      `ran` with your counts.
 
-   **1d. Write the receipt - ALWAYS, including on a skip.** The writer DERIVES
-   both identities and REFUSES to write when it cannot; never hand it a model
-   name:
+   **1d. Write the receipt - ALWAYS, including on a skip.** Derive identities;
+   never supply model names:
 
    - **Reviewer (issue #1048):** derived from the codex exec stream.
      On a skip, pass no reviewer evidence (#1046).
@@ -731,7 +730,9 @@ is written voids it. Pick up a moved base with `git merge`.
    python3 "$CM_RECEIPT" write --dir "$(git rev-parse --show-toplevel)/docs/measurements/counter-model" \
        --issue "$ISSUE_NUM" --branch "$BRANCH" \
        --status ran --reviewer-exec-log "$(m STREAM)" --scope "$(m SCOPE)" \
+       --required \
        --review-base "$(m BASE)" --network "$(m NETWORK)" \
+       --review-tree-json "$(m TREE_STATE)" \
        --local-credentials "$(m LOCAL_CREDENTIALS)" \
        --implementer-session-id "$CLAUDE_CODE_SESSION_ID" \
        --passes 2 --accepted 3 --rejected 1 --deferred 0 \
@@ -740,24 +741,29 @@ is written voids it. Pick up a moved base with `git merge`.
 
    Past `--passes 2`: `--extra-pass-reason`; past 3 also `--escalated-by`,
    `--escalation-ref`, `--raised-cap`.
-   CI enforces the receipt at the merge boundary (issue #1452).
+   REQUIRED partial scope or unverified network needs
+   `--required-review-skip-reason`. Full review without a probe instead uses
+   `--review-limitation network-unprobed`. Preserve measured labels; advisory
+   review grants no merge approval.
 
-   **Stage the receipt immediately, on every status including a skip (issue
-   #1030):**
+   **Stage the receipt immediately, including skips (#1030):**
 
    ```bash
    git add "$(git rev-parse --show-toplevel)/docs/measurements/counter-model/"*.json
    ```
 
-   Do not rewrite existing receipts (owner ruling, #1048). **The PR
-   body block below is a RENDERING of the receipt, never the source.** Append
-   it to the PR body in item 5; a skipped stage appends the one-line skip note
-   and its receipt path instead:
+   Never rewrite receipts (#1048). Render the written receipt:
+   `python3 "$CM_RECEIPT" render --required --receipt <file>`. Retain measurement,
+   proxy and policy qualifications. Append it in item 5; skipped stages instead
+   append their skip note and receipt path:
 
    ```
    ## Counter-model review
 
    Reviewer: <model> (must not match any implementing model), N pass(es)
+   Scope: <measured receipt.scope>
+   Network: <receipt.network, source/proxy limits>
+   Required review policy: <actual receipt verdict>
    Findings: X accepted (fixed), Y rejected, Z deferred
    Red cases proposed: P, already covered by our tests: Q
    Receipt: docs/measurements/counter-model/<file>.json

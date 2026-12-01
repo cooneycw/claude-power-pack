@@ -1,0 +1,697 @@
+[
+  {
+    "case": "counter-model-enrolment/good-receipt-at-head",
+    "before": {
+      "case": "counter-model-enrolment/good-receipt-at-head",
+      "commits": "f2255d48800efe133dd65cf40e3a64e746d73396  base",
+      "refs": "refs/heads/master f2255d48800efe133dd65cf40e3a64e746d73396",
+      "head": "f2255d48800efe133dd65cf40e3a64e746d73396",
+      "symbolic_head": "refs/heads/master"
+    },
+    "after": {
+      "case": "counter-model-enrolment/good-receipt-at-head",
+      "commits": "e8e61347b7fe1063f669fa4ef2ea1f124ce4a0bb  base",
+      "refs": "refs/heads/master e8e61347b7fe1063f669fa4ef2ea1f124ce4a0bb",
+      "head": "e8e61347b7fe1063f669fa4ef2ea1f124ce4a0bb",
+      "symbolic_head": "refs/heads/master"
+    },
+    "topology": {
+      "nodes": [
+        [
+          "base",
+          []
+        ]
+      ],
+      "refs": [
+        [
+          "refs/heads/master",
+          0
+        ]
+      ],
+      "HEAD": 0,
+      "symbolic_head": "refs/heads/master"
+    }
+  },
+  {
+    "case": "counter-model-enrolment/good-receipt-at-ancestor",
+    "before": {
+      "case": "counter-model-enrolment/good-receipt-at-ancestor",
+      "commits": "9b515e430f90dee0c50409cc1472028beceb4817 f2e0ee88f6552c089b491f6255a8dbbab41c1872 merge-like\nf2e0ee88f6552c089b491f6255a8dbbab41c1872 458f88d847a889bbafb7530ded8fc53553699dba after-review\n458f88d847a889bbafb7530ded8fc53553699dba  base",
+      "refs": "refs/heads/master 9b515e430f90dee0c50409cc1472028beceb4817",
+      "head": "9b515e430f90dee0c50409cc1472028beceb4817",
+      "symbolic_head": "refs/heads/master"
+    },
+    "after": {
+      "case": "counter-model-enrolment/good-receipt-at-ancestor",
+      "commits": "09e0050a8081187c2b2a7d4bfebb7a4bcbe3b7cb 51082617123559d62996c9883761cd99cafa585b merge-like\n51082617123559d62996c9883761cd99cafa585b 3968df281aaf44e152028fdd35416ad38aa63e45 after-review\n3968df281aaf44e152028fdd35416ad38aa63e45  base",
+      "refs": "refs/heads/master 09e0050a8081187c2b2a7d4bfebb7a4bcbe3b7cb",
+      "head": "09e0050a8081187c2b2a7d4bfebb7a4bcbe3b7cb",
+      "symbolic_head": "refs/heads/master"
+    },
+    "topology": {
+      "nodes": [
+        [
+          "merge-like",
+          [
+            1
+          ]
+        ],
+        [
+          "after-review",
+          [
+            2
+          ]
+        ],
+        [
+          "base",
+          []
+        ]
+      ],
+      "refs": [
+        [
+          "refs/heads/master",
+          0
+        ]
+      ],
+      "HEAD": 0,
+      "symbolic_head": "refs/heads/master"
+    }
+  },
+  {
+    "case": "counter-model-enrolment/good-delegated-receipt-at-head",
+    "before": {
+      "case": "counter-model-enrolment/good-delegated-receipt-at-head",
+      "commits": "068e3c235c80e8c3000b739bc689e3f8ce30dc19  base",
+      "refs": "refs/heads/master 068e3c235c80e8c3000b739bc689e3f8ce30dc19",
+      "head": "068e3c235c80e8c3000b739bc689e3f8ce30dc19",
+      "symbolic_head": "refs/heads/master"
+    },
+    "after": {
+      "case": "counter-model-enrolment/good-delegated-receipt-at-head",
+      "commits": "378d49addcaf84068e2e27532c6dba674b64e247  base",
+      "refs": "refs/heads/master 378d49addcaf84068e2e27532c6dba674b64e247",
+      "head": "378d49addcaf84068e2e27532c6dba674b64e247",
+      "symbolic_head": "refs/heads/master"
+    },
+    "topology": {
+      "nodes": [
+        [
+          "base",
+          []
+        ]
+      ],
+      "refs": [
+        [
+          "refs/heads/master",
+          0
+        ]
+      ],
+      "HEAD": 0,
+      "symbolic_head": "refs/heads/master"
+    }
+  },
+  {
+    "case": "counter-model-enrolment/good-committed-skip-reason",
+    "before": {
+      "case": "counter-model-enrolment/good-committed-skip-reason",
+      "commits": "14683be2c7cca37ab4f0fc0a1f5f99b434f67ebe  base",
+      "refs": "refs/heads/master 14683be2c7cca37ab4f0fc0a1f5f99b434f67ebe",
+      "head": "14683be2c7cca37ab4f0fc0a1f5f99b434f67ebe",
+      "symbolic_head": "refs/heads/master"
+    },
+    "after": {
+      "case": "counter-model-enrolment/good-committed-skip-reason",
+      "commits": "f929c61fc18288f807af30803c5731701320263c  base",
+      "refs": "refs/heads/master f929c61fc18288f807af30803c5731701320263c",
+      "head": "f929c61fc18288f807af30803c5731701320263c",
+      "symbolic_head": "refs/heads/master"
+    },
+    "topology": {
+      "nodes": [
+        [
+          "base",
+          []
+        ]
+      ],
+      "refs": [
+        [
+          "refs/heads/master",
+          0
+        ]
+      ],
+      "HEAD": 0,
+      "symbolic_head": "refs/heads/master"
+    }
+  },
+  {
+    "case": "counter-model-enrolment/good-not-enrolled-repo",
+    "before": {
+      "case": "counter-model-enrolment/good-not-enrolled-repo",
+      "commits": "ac016ae4d6b134df01f82cb9a04a697685f0c539  base",
+      "refs": "refs/heads/master ac016ae4d6b134df01f82cb9a04a697685f0c539",
+      "head": "ac016ae4d6b134df01f82cb9a04a697685f0c539",
+      "symbolic_head": "refs/heads/master"
+    },
+    "after": {
+      "case": "counter-model-enrolment/good-not-enrolled-repo",
+      "commits": "ac016ae4d6b134df01f82cb9a04a697685f0c539  base",
+      "refs": "refs/heads/master ac016ae4d6b134df01f82cb9a04a697685f0c539",
+      "head": "ac016ae4d6b134df01f82cb9a04a697685f0c539",
+      "symbolic_head": "refs/heads/master"
+    },
+    "topology": {
+      "nodes": [
+        [
+          "base",
+          []
+        ]
+      ],
+      "refs": [
+        [
+          "refs/heads/master",
+          0
+        ]
+      ],
+      "HEAD": 0,
+      "symbolic_head": "refs/heads/master"
+    }
+  },
+  {
+    "case": "counter-model-enrolment/good-check-summary-mode-not-enforced",
+    "before": {
+      "case": "counter-model-enrolment/good-check-summary-mode-not-enforced",
+      "commits": "606d714459aa58b61774d5b6f4cb10dca1554615  base",
+      "refs": "refs/heads/master 606d714459aa58b61774d5b6f4cb10dca1554615",
+      "head": "606d714459aa58b61774d5b6f4cb10dca1554615",
+      "symbolic_head": "refs/heads/master"
+    },
+    "after": {
+      "case": "counter-model-enrolment/good-check-summary-mode-not-enforced",
+      "commits": "45321ca89882337c0c708b8ab35ad42f4adead4e  base",
+      "refs": "refs/heads/master 45321ca89882337c0c708b8ab35ad42f4adead4e",
+      "head": "45321ca89882337c0c708b8ab35ad42f4adead4e",
+      "symbolic_head": "refs/heads/master"
+    },
+    "topology": {
+      "nodes": [
+        [
+          "base",
+          []
+        ]
+      ],
+      "refs": [
+        [
+          "refs/heads/master",
+          0
+        ]
+      ],
+      "HEAD": 0,
+      "symbolic_head": "refs/heads/master"
+    }
+  },
+  {
+    "case": "counter-model-enrolment/good-shallow-clone-is-undecidable",
+    "before": {
+      "case": "counter-model-enrolment/good-shallow-clone-is-undecidable",
+      "commits": "5b50cf9133a1c5e70b1b91f249ee7a92d777c7c0  two",
+      "refs": "refs/heads/master 5b50cf9133a1c5e70b1b91f249ee7a92d777c7c0\nrefs/remotes/origin/HEAD 5b50cf9133a1c5e70b1b91f249ee7a92d777c7c0\nrefs/remotes/origin/master 5b50cf9133a1c5e70b1b91f249ee7a92d777c7c0",
+      "head": "5b50cf9133a1c5e70b1b91f249ee7a92d777c7c0",
+      "symbolic_head": "refs/heads/master"
+    },
+    "after": {
+      "case": "counter-model-enrolment/good-shallow-clone-is-undecidable",
+      "commits": "5b50cf9133a1c5e70b1b91f249ee7a92d777c7c0  two",
+      "refs": "refs/heads/master 5b50cf9133a1c5e70b1b91f249ee7a92d777c7c0\nrefs/remotes/origin/HEAD 5b50cf9133a1c5e70b1b91f249ee7a92d777c7c0\nrefs/remotes/origin/master 5b50cf9133a1c5e70b1b91f249ee7a92d777c7c0",
+      "head": "5b50cf9133a1c5e70b1b91f249ee7a92d777c7c0",
+      "symbolic_head": "refs/heads/master"
+    },
+    "topology": {
+      "nodes": [
+        [
+          "two",
+          []
+        ]
+      ],
+      "refs": [
+        [
+          "refs/heads/master",
+          0
+        ],
+        [
+          "refs/remotes/origin/HEAD",
+          0
+        ],
+        [
+          "refs/remotes/origin/master",
+          0
+        ]
+      ],
+      "HEAD": 0,
+      "symbolic_head": "refs/heads/master"
+    }
+  },
+  {
+    "case": "counter-model-enrolment/good-plan-check-not-enforced",
+    "before": {
+      "case": "counter-model-enrolment/good-plan-check-not-enforced",
+      "commits": "445d452c4d16d7d465f4bb82db0dba91222ad5c7  base",
+      "refs": "refs/heads/master 445d452c4d16d7d465f4bb82db0dba91222ad5c7",
+      "head": "445d452c4d16d7d465f4bb82db0dba91222ad5c7",
+      "symbolic_head": "refs/heads/master"
+    },
+    "after": {
+      "case": "counter-model-enrolment/good-plan-check-not-enforced",
+      "commits": "f18c0670555dbc23509d6942c091e4b5a402e3ee  base",
+      "refs": "refs/heads/master f18c0670555dbc23509d6942c091e4b5a402e3ee",
+      "head": "f18c0670555dbc23509d6942c091e4b5a402e3ee",
+      "symbolic_head": "refs/heads/master"
+    },
+    "topology": {
+      "nodes": [
+        [
+          "base",
+          []
+        ]
+      ],
+      "refs": [
+        [
+          "refs/heads/master",
+          0
+        ]
+      ],
+      "HEAD": 0,
+      "symbolic_head": "refs/heads/master"
+    }
+  },
+  {
+    "case": "counter-model-enrolment/good-escalated-four",
+    "before": {
+      "case": "counter-model-enrolment/good-escalated-four",
+      "commits": "bcc1be3d258baf04a9a8c382abde0bfdae275abd  base",
+      "refs": "refs/heads/master bcc1be3d258baf04a9a8c382abde0bfdae275abd",
+      "head": "bcc1be3d258baf04a9a8c382abde0bfdae275abd",
+      "symbolic_head": "refs/heads/master"
+    },
+    "after": {
+      "case": "counter-model-enrolment/good-escalated-four",
+      "commits": "e34d4239a38a83718d1b483ac19c408fca39501c  base",
+      "refs": "refs/heads/master e34d4239a38a83718d1b483ac19c408fca39501c",
+      "head": "e34d4239a38a83718d1b483ac19c408fca39501c",
+      "symbolic_head": "refs/heads/master"
+    },
+    "topology": {
+      "nodes": [
+        [
+          "base",
+          []
+        ]
+      ],
+      "refs": [
+        [
+          "refs/heads/master",
+          0
+        ]
+      ],
+      "HEAD": 0,
+      "symbolic_head": "refs/heads/master"
+    }
+  },
+  {
+    "case": "counter-model-enrolment/good-decoded-unicode-branch",
+    "before": {
+      "case": "counter-model-enrolment/good-decoded-unicode-branch",
+      "commits": "2028fddd527970f709a206b7ab89b0b3735b1dd1  base",
+      "refs": "refs/heads/feature/caf\u00e9 2028fddd527970f709a206b7ab89b0b3735b1dd1",
+      "head": "2028fddd527970f709a206b7ab89b0b3735b1dd1",
+      "symbolic_head": "refs/heads/feature/caf\u00e9"
+    },
+    "after": {
+      "case": "counter-model-enrolment/good-decoded-unicode-branch",
+      "commits": "ac8c9cfb648ffdf99bd7dac45d6d1733d705227c  base",
+      "refs": "refs/heads/feature/caf\u00e9 ac8c9cfb648ffdf99bd7dac45d6d1733d705227c",
+      "head": "ac8c9cfb648ffdf99bd7dac45d6d1733d705227c",
+      "symbolic_head": "refs/heads/feature/caf\u00e9"
+    },
+    "topology": {
+      "nodes": [
+        [
+          "base",
+          []
+        ]
+      ],
+      "refs": [
+        [
+          "refs/heads/feature/caf\u00e9",
+          0
+        ]
+      ],
+      "HEAD": 0,
+      "symbolic_head": "refs/heads/feature/caf\u00e9"
+    }
+  },
+  {
+    "case": "counter-model-enrolment-ci/good-receipt-at-ancestor",
+    "before": {
+      "case": "counter-model-enrolment-ci/good-receipt-at-ancestor",
+      "commits": "65c5eb30eeea663f7ad7b052add4f3cdb1bca357 958a56ed6639df28dc18eb4f561fa4a620822699 after review\n958a56ed6639df28dc18eb4f561fa4a620822699 e176fc84703ce58a5495d0137adb466d247016f6 receipt\ne176fc84703ce58a5495d0137adb466d247016f6  base",
+      "refs": "refs/heads/master 65c5eb30eeea663f7ad7b052add4f3cdb1bca357",
+      "head": "65c5eb30eeea663f7ad7b052add4f3cdb1bca357",
+      "symbolic_head": ""
+    },
+    "after": {
+      "case": "counter-model-enrolment-ci/good-receipt-at-ancestor",
+      "commits": "c0066897d79cd6bf3789e28aa842daea8f55930f bc5f6c995924c6761e4d22b09c63c62fed49e7cb after review\nbc5f6c995924c6761e4d22b09c63c62fed49e7cb 647281f866c88d92460f8dd0f9aace44644e0dfe receipt\n647281f866c88d92460f8dd0f9aace44644e0dfe  base",
+      "refs": "refs/heads/master c0066897d79cd6bf3789e28aa842daea8f55930f",
+      "head": "c0066897d79cd6bf3789e28aa842daea8f55930f",
+      "symbolic_head": ""
+    },
+    "topology": {
+      "nodes": [
+        [
+          "after review",
+          [
+            1
+          ]
+        ],
+        [
+          "receipt",
+          [
+            2
+          ]
+        ],
+        [
+          "base",
+          []
+        ]
+      ],
+      "refs": [
+        [
+          "refs/heads/master",
+          0
+        ]
+      ],
+      "HEAD": 0,
+      "symbolic_head": ""
+    }
+  },
+  {
+    "case": "counter-model-enrolment-ci/good-committed-skip",
+    "before": {
+      "case": "counter-model-enrolment-ci/good-committed-skip",
+      "commits": "092c4e6dfb0b9dad0081383673fe9c9b175793f5 30b3c45b56450bc734dae15e846d5763a4f748ef skip receipt\n30b3c45b56450bc734dae15e846d5763a4f748ef  base",
+      "refs": "refs/heads/master 092c4e6dfb0b9dad0081383673fe9c9b175793f5",
+      "head": "092c4e6dfb0b9dad0081383673fe9c9b175793f5",
+      "symbolic_head": ""
+    },
+    "after": {
+      "case": "counter-model-enrolment-ci/good-committed-skip",
+      "commits": "19d893c90f872af21204b775e1ebb3e903adac83 f591cbb579058079a6e22976e9356b770c1d9bee skip receipt\nf591cbb579058079a6e22976e9356b770c1d9bee  base",
+      "refs": "refs/heads/master 19d893c90f872af21204b775e1ebb3e903adac83",
+      "head": "19d893c90f872af21204b775e1ebb3e903adac83",
+      "symbolic_head": ""
+    },
+    "topology": {
+      "nodes": [
+        [
+          "skip receipt",
+          [
+            1
+          ]
+        ],
+        [
+          "base",
+          []
+        ]
+      ],
+      "refs": [
+        [
+          "refs/heads/master",
+          0
+        ]
+      ],
+      "HEAD": 0,
+      "symbolic_head": ""
+    }
+  },
+  {
+    "case": "counter-model-enrolment-ci/good-escalated-four",
+    "before": {
+      "case": "counter-model-enrolment-ci/good-escalated-four",
+      "commits": "af0ccc080a38d55f601c9fb3f73ecc306d21d67b 1f0772fa804fb1e946092ec9bd3854701447c87b after review\n1f0772fa804fb1e946092ec9bd3854701447c87b b4066143ebc1d9e735d64bb44836ee47e5ddb336 receipt\nb4066143ebc1d9e735d64bb44836ee47e5ddb336  base",
+      "refs": "refs/heads/master af0ccc080a38d55f601c9fb3f73ecc306d21d67b",
+      "head": "af0ccc080a38d55f601c9fb3f73ecc306d21d67b",
+      "symbolic_head": ""
+    },
+    "after": {
+      "case": "counter-model-enrolment-ci/good-escalated-four",
+      "commits": "dbe1f2122375eb3b6031f8cd1ed9159e4f0bf107 fd362597f550775f31bb1f325eba42f7af985ecc after review\nfd362597f550775f31bb1f325eba42f7af985ecc 141eaf4bfd0d61640301fc280f1b42c832511e84 receipt\n141eaf4bfd0d61640301fc280f1b42c832511e84  base",
+      "refs": "refs/heads/master dbe1f2122375eb3b6031f8cd1ed9159e4f0bf107",
+      "head": "dbe1f2122375eb3b6031f8cd1ed9159e4f0bf107",
+      "symbolic_head": ""
+    },
+    "topology": {
+      "nodes": [
+        [
+          "after review",
+          [
+            1
+          ]
+        ],
+        [
+          "receipt",
+          [
+            2
+          ]
+        ],
+        [
+          "base",
+          []
+        ]
+      ],
+      "refs": [
+        [
+          "refs/heads/master",
+          0
+        ]
+      ],
+      "HEAD": 0,
+      "symbolic_head": ""
+    }
+  },
+  {
+    "case": "counter-model-enrolment-selection/good-late-file-for-an-older-head",
+    "before": {
+      "case": "counter-model-enrolment-selection/good-late-file-for-an-older-head",
+      "commits": "5c44de274d2d923a0c7b74342a4ddea301cafd4e c37f83059fcd0ad55e52ee9c54b1380ad546d95d the commit being merged\nc37f83059fcd0ad55e52ee9c54b1380ad546d95d 25a37bddf0d42bd862dad96beea1801cf2febc04 older reviewed commit\n25a37bddf0d42bd862dad96beea1801cf2febc04  base",
+      "refs": "refs/heads/master 5c44de274d2d923a0c7b74342a4ddea301cafd4e",
+      "head": "5c44de274d2d923a0c7b74342a4ddea301cafd4e",
+      "symbolic_head": "refs/heads/master"
+    },
+    "after": {
+      "case": "counter-model-enrolment-selection/good-late-file-for-an-older-head",
+      "commits": "96d91412a242dd059bcf249079df0f3361762f9f ef9642b7589fb4b9156e4353ec49ff42d22a3329 the commit being merged\nef9642b7589fb4b9156e4353ec49ff42d22a3329 5f9c591ce461666bd0d2d95870370ac703de934a older reviewed commit\n5f9c591ce461666bd0d2d95870370ac703de934a  base",
+      "refs": "refs/heads/master 96d91412a242dd059bcf249079df0f3361762f9f",
+      "head": "96d91412a242dd059bcf249079df0f3361762f9f",
+      "symbolic_head": "refs/heads/master"
+    },
+    "topology": {
+      "nodes": [
+        [
+          "the commit being merged",
+          [
+            1
+          ]
+        ],
+        [
+          "older reviewed commit",
+          [
+            2
+          ]
+        ],
+        [
+          "base",
+          []
+        ]
+      ],
+      "refs": [
+        [
+          "refs/heads/master",
+          0
+        ]
+      ],
+      "HEAD": 0,
+      "symbolic_head": "refs/heads/master"
+    }
+  },
+  {
+    "case": "unit-diamond-two-scoped",
+    "before": {
+      "case": "unit-diamond-two-scoped",
+      "commits": "5a5dd0609984f00ec279b512fde1b119b0777ebb 1c1df6f25c63aa0ec91cedf41ee8b025ae8370f0 39094f1b3ef66a0038ab19d1f2691c2b45e77f05 merge side\n39094f1b3ef66a0038ab19d1f2691c2b45e77f05 3661d2463c838288d099bd49a3b47b0b11da0c43 side commit\n1c1df6f25c63aa0ec91cedf41ee8b025ae8370f0 3661d2463c838288d099bd49a3b47b0b11da0c43 main commit\n3661d2463c838288d099bd49a3b47b0b11da0c43  base",
+      "refs": "refs/heads/master 5a5dd0609984f00ec279b512fde1b119b0777ebb\nrefs/heads/side 39094f1b3ef66a0038ab19d1f2691c2b45e77f05",
+      "head": "5a5dd0609984f00ec279b512fde1b119b0777ebb",
+      "symbolic_head": "refs/heads/master"
+    },
+    "after": {
+      "case": "unit-diamond-two-scoped",
+      "commits": "5a5dd0609984f00ec279b512fde1b119b0777ebb 1c1df6f25c63aa0ec91cedf41ee8b025ae8370f0 39094f1b3ef66a0038ab19d1f2691c2b45e77f05 merge side\n39094f1b3ef66a0038ab19d1f2691c2b45e77f05 3661d2463c838288d099bd49a3b47b0b11da0c43 side commit\n1c1df6f25c63aa0ec91cedf41ee8b025ae8370f0 3661d2463c838288d099bd49a3b47b0b11da0c43 main commit\n3661d2463c838288d099bd49a3b47b0b11da0c43  base",
+      "refs": "refs/heads/master 5a5dd0609984f00ec279b512fde1b119b0777ebb\nrefs/heads/side 39094f1b3ef66a0038ab19d1f2691c2b45e77f05",
+      "head": "5a5dd0609984f00ec279b512fde1b119b0777ebb",
+      "symbolic_head": "refs/heads/master"
+    },
+    "topology": {
+      "nodes": [
+        [
+          "merge side",
+          [
+            2,
+            1
+          ]
+        ],
+        [
+          "side commit",
+          [
+            3
+          ]
+        ],
+        [
+          "main commit",
+          [
+            3
+          ]
+        ],
+        [
+          "base",
+          []
+        ]
+      ],
+      "refs": [
+        [
+          "refs/heads/master",
+          0
+        ],
+        [
+          "refs/heads/side",
+          1
+        ]
+      ],
+      "HEAD": 0,
+      "symbolic_head": "refs/heads/master"
+    }
+  },
+  {
+    "case": "unit-reviewed-older-newer",
+    "before": {
+      "case": "unit-reviewed-older-newer",
+      "commits": "97a3d26569607fca27cae1557a789b30d5ecd0c6 8cca1b324bd078f9cd54b598ea70c0b597173da3 second reviewed\n8cca1b324bd078f9cd54b598ea70c0b597173da3 3661d2463c838288d099bd49a3b47b0b11da0c43 first reviewed\n3661d2463c838288d099bd49a3b47b0b11da0c43  base",
+      "refs": "refs/heads/master 97a3d26569607fca27cae1557a789b30d5ecd0c6",
+      "head": "97a3d26569607fca27cae1557a789b30d5ecd0c6",
+      "symbolic_head": "refs/heads/master"
+    },
+    "after": {
+      "case": "unit-reviewed-older-newer",
+      "commits": "97a3d26569607fca27cae1557a789b30d5ecd0c6 8cca1b324bd078f9cd54b598ea70c0b597173da3 second reviewed\n8cca1b324bd078f9cd54b598ea70c0b597173da3 3661d2463c838288d099bd49a3b47b0b11da0c43 first reviewed\n3661d2463c838288d099bd49a3b47b0b11da0c43  base",
+      "refs": "refs/heads/master 97a3d26569607fca27cae1557a789b30d5ecd0c6",
+      "head": "97a3d26569607fca27cae1557a789b30d5ecd0c6",
+      "symbolic_head": "refs/heads/master"
+    },
+    "topology": {
+      "nodes": [
+        [
+          "second reviewed",
+          [
+            1
+          ]
+        ],
+        [
+          "first reviewed",
+          [
+            2
+          ]
+        ],
+        [
+          "base",
+          []
+        ]
+      ],
+      "refs": [
+        [
+          "refs/heads/master",
+          0
+        ]
+      ],
+      "HEAD": 0,
+      "symbolic_head": "refs/heads/master"
+    }
+  },
+  {
+    "case": "unit-detached-filename-boundary",
+    "before": {
+      "case": "unit-detached-filename-boundary",
+      "commits": "3661d2463c838288d099bd49a3b47b0b11da0c43  base",
+      "refs": "refs/heads/feat-x 3661d2463c838288d099bd49a3b47b0b11da0c43\nrefs/heads/master 3661d2463c838288d099bd49a3b47b0b11da0c43",
+      "head": "3661d2463c838288d099bd49a3b47b0b11da0c43",
+      "symbolic_head": ""
+    },
+    "after": {
+      "case": "unit-detached-filename-boundary",
+      "commits": "3661d2463c838288d099bd49a3b47b0b11da0c43  base",
+      "refs": "refs/heads/feat-x 3661d2463c838288d099bd49a3b47b0b11da0c43\nrefs/heads/master 3661d2463c838288d099bd49a3b47b0b11da0c43",
+      "head": "3661d2463c838288d099bd49a3b47b0b11da0c43",
+      "symbolic_head": ""
+    },
+    "topology": {
+      "nodes": [
+        [
+          "base",
+          []
+        ]
+      ],
+      "refs": [
+        [
+          "refs/heads/feat-x",
+          0
+        ],
+        [
+          "refs/heads/master",
+          0
+        ]
+      ],
+      "HEAD": 0,
+      "symbolic_head": ""
+    }
+  },
+  {
+    "case": "unit-legacy-schema-enrolment-ruling",
+    "before": {
+      "case": "unit-legacy-schema-enrolment-ruling",
+      "commits": "1e306d2f6d2351da4b11933a942c1d14f08604eb  initial",
+      "refs": "refs/heads/fixture 1e306d2f6d2351da4b11933a942c1d14f08604eb",
+      "head": "1e306d2f6d2351da4b11933a942c1d14f08604eb",
+      "symbolic_head": "refs/heads/fixture"
+    },
+    "after": {
+      "case": "unit-legacy-schema-enrolment-ruling",
+      "commits": "1e306d2f6d2351da4b11933a942c1d14f08604eb  initial",
+      "refs": "refs/heads/fixture 1e306d2f6d2351da4b11933a942c1d14f08604eb",
+      "head": "1e306d2f6d2351da4b11933a942c1d14f08604eb",
+      "symbolic_head": "refs/heads/fixture"
+    },
+    "topology": {
+      "nodes": [
+        [
+          "initial",
+          []
+        ]
+      ],
+      "refs": [
+        [
+          "refs/heads/fixture",
+          0
+        ]
+      ],
+      "HEAD": 0,
+      "symbolic_head": "refs/heads/fixture"
+    }
+  }
+]

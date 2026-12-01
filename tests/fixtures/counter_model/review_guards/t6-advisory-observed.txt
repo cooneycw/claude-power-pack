@@ -1,0 +1,17 @@
+Second-model review (Codex), run with `codex-review-run.sh` on head `84480047c5747b34a85d34adf2b60020ba74d6cd` against `origin/main` (`9d6caad`). Output as produced:
+
+CODEX_REVIEW_BASE: origin/main
+CODEX_REVIEW_MODEL: codex/gpt-6.2-sol
+CODEX_REVIEW_SCOPE: diff-only
+CODEX_REVIEW_NETWORK: unverified
+CODEX_REVIEW_LOCAL_CREDENTIALS: absent
+===== Codex (codex/gpt-6.2-sol) code review - scope: diff-only - network: unverified - not shown to be fenced - local credentials: none in this repository's config =====
+## Findings
+None - no defects found.
+The patch contains no plan record. Whether any reader depends on the fixture's format or contents requires surrounding code that was unavailable for review.
+## Red cases
+None - no instrument changed.
+
+- Implementer: claude/sonnet. Reviewer: codex/gpt-6.2-sol. They are different models.
+- No receipt JSON was recorded: this repository has no `docs/measurements/counter-model/` directory.
+- Advisory only. Not an approval to merge.

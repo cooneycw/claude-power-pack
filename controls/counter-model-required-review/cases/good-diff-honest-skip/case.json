@@ -1,0 +1,5 @@
+{
+  "receipt_fixture": true,
+  "expected": "GOOD",
+  "render_contains": "honestly skipped: The sandbox could not start; surrounding code was unavailable."
+}

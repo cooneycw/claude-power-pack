@@ -16,6 +16,7 @@ case_dir="$1"
 gate="$2"
 here=$(cd "$(dirname "$0")" && pwd)
 repo_scripts="$here/../../scripts"
+export CPP_MODERN_RECEIPT_FIXTURE="$here/../../tests/counter_model_fixtures.py"
 case "$gate" in /*) ;; *) gate="$PWD/$gate" ;; esac
 case "$case_dir" in /*) ;; *) case_dir="$PWD/$case_dir" ;; esac
 

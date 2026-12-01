@@ -13,7 +13,7 @@
   "invocation": [
     "bash",
     "-c",
-    "W=$(mktemp -d) || exit 9; cp -R \"$1\"/. \"$W\"/ || exit 9; cd \"$W\" || exit 9; bash ./setup.sh >/dev/null 2>&1 || exit 9; CPP=\"${2%/*}\"; CPP=\"${CPP%/*}\"; ARGS=\"\"; [ -f args.txt ] && ARGS=$(cat args.txt); FLOW_GATE_CPP_DIR=\"\" CM_RECEIPT_HELPER=\"$CPP/scripts/counter-model-receipt.py\" bash \"$2\" $ARGS; rc=$?; rm -rf \"$W\"; exit $rc",
+    "export CPP_MODERN_RECEIPT_FIXTURE=\"${1%/controls/*}/tests/counter_model_fixtures.py\"; W=$(mktemp -d) || exit 9; cp -R \"$1\"/. \"$W\"/ || exit 9; cd \"$W\" || exit 9; bash ./setup.sh >/dev/null 2>&1 || exit 9; CPP=\"${2%/*}\"; CPP=\"${CPP%/*}\"; ARGS=\"\"; [ -f args.txt ] && ARGS=$(cat args.txt); FLOW_GATE_CPP_DIR=\"\" CM_RECEIPT_HELPER=\"$CPP/scripts/counter-model-receipt.py\" bash \"$2\" $ARGS; rc=$?; rm -rf \"$W\"; exit $rc",
     "--",
     "{case}",
     "{gate}"
@@ -21,7 +21,7 @@
   "good_exit": 0,
   "detect_signal": "^FLOW_FINISH_GATE: fail \\(counter-model line",
   "unknown_signal": "^FLOW_FINISH_GATE: undecidable",
-  "limits": "Covers the enrolment-only mode on a DETACHED HEAD with a declared --branch, the shape of a CI pull_request checkout: a PR with no receipt for its branch, a reachable receipt recorded for another branch, a removed receipts directory, a ran receipt without scope, a receipt at an ancestor, a committed skip, and a depth-1 clone that must refuse rather than pass. It does not cover the CI step's history fetch (pinned by tests/test_flow_finish_gate.py against .woodpecker.yml), nor whether a review covered the final diff - the match is by ancestry, as documented on verdict() in the gate.",
+  "limits": "Covers the enrolment-only mode on a DETACHED HEAD with a declared --branch, the shape of a CI pull_request checkout: a PR with no receipt for its branch, a reachable receipt recorded for another branch, a removed receipts directory, a ran receipt without scope, a receipt at an ancestor, a committed skip, and a depth-1 clone that must refuse rather than pass. It does not cover the CI step's history fetch (pinned by tests/test_flow_finish_gate.py against .woodpecker.yml), nor whether a review covered the final diff - the match is by ancestry, as documented on verdict() in the gate. #2013: positive and orthogonal negative carriers now include constructed stable observations and honest no-probe/partial-scope posture; their original heads, commit edges, refs and expected verdicts are preserved. New schema1/schema5 omitted-capture cases, reused-branch old receipt and detached/no-declaration cases exercise the actual gate. Timestamp claims never select a historical exemption.",
   "cases": [
     {
       "name": "bad-pr-without-receipt",
@@ -79,6 +79,36 @@
       "name": "good-escalated-four",
       "input": "cases/good-escalated-four",
       "expect": "GOOD"
+    },
+    {
+      "name": "bad-old-shape-ran-schema1",
+      "input": "cases/bad-old-shape-ran-schema1",
+      "expect": "BAD",
+      "why": "A branch-owned ran review without capture cannot borrow historical shape compatibility."
+    },
+    {
+      "name": "bad-old-shape-ran-schema5",
+      "input": "cases/bad-old-shape-ran-schema5",
+      "expect": "BAD",
+      "why": "A branch-owned ran review without capture cannot borrow historical shape compatibility."
+    },
+    {
+      "name": "bad-reused-branch-old-shape",
+      "input": "cases/bad-reused-branch-old-shape",
+      "expect": "BAD",
+      "why": "A branch-owned ran review without capture cannot borrow historical shape compatibility."
+    },
+    {
+      "name": "bad-detached-without-declared-branch",
+      "input": "cases/bad-detached-without-declared-branch",
+      "expect": "BAD",
+      "why": "A detached checkout without a declared branch must refuse instead of judging other branches by ancestry."
+    },
+    {
+      "name": "bad-delegated-old-shape-without-scope",
+      "input": "cases/bad-delegated-old-shape-without-scope",
+      "expect": "BAD",
+      "why": "A legacy delegated marker cannot excuse a branch receipt without scope or review capture."
     }
   ],
   "anchors": [

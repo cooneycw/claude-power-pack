@@ -1,0 +1,7 @@
+{
+  "case": "counter-model-enrolment/good-receipt-at-head",
+  "commits": "e8e61347b7fe1063f669fa4ef2ea1f124ce4a0bb ffffffffffffffffffffffffffffffffffffffff base",
+  "refs": "refs/heads/master e8e61347b7fe1063f669fa4ef2ea1f124ce4a0bb",
+  "head": "e8e61347b7fe1063f669fa4ef2ea1f124ce4a0bb",
+  "symbolic_head": "refs/heads/master"
+}

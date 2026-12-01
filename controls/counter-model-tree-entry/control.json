@@ -1,0 +1,37 @@
+{
+  "gate": "scripts/codex-review-run.sh",
+  "invocation": [
+    "python3",
+    "controls/counter-model-tree-entry/run-case.py",
+    "{case}",
+    "{gate}"
+  ],
+  "good_exit": 0,
+  "good_signal": "^CM_GUARD: GOOD$",
+  "detect_signal": "^CM_GUARD: BAD",
+  "unknown_signal": "^CM_GUARD: UNKNOWN",
+  "unavailable_signal": "^CM_GUARD: unavailable",
+  "limits": "Real shell entry runs with real Git, real paired receipt helper and a fake model that changes a tracked fixture file during exec. Preconditions require model execution and the intended mutation, so admission failures cannot earn a red. Removing the plant must report ran. The retained actual-main helper misses the plant. This is advisory/no-JSON review-entry enforcement, not a live model or network test. Scratch is redirected into a fixture-owned temporary directory and removed after all children exit.",
+  "cases": [
+    {
+      "name": "good-remove-plant",
+      "input": "cases/good-remove-plant",
+      "expect": "GOOD"
+    },
+    {
+      "name": "bad-model-mutates-tree",
+      "input": "cases/bad-model-mutates-tree",
+      "expect": "BAD"
+    }
+  ],
+  "anchors": [
+    {
+      "kind": "historical",
+      "sha": "2e61774d29c618e77b2e22d220f2336f0c2436d9",
+      "origin": "scripts/codex-review-run.sh",
+      "path": "anchors/pre-2013.sh",
+      "sha256": "baeac0dd31723a7e433bb51fbd028ca8951694c07a5c8c618fad6cb9465f8cde",
+      "why": "Actual retained pre-guard review entry."
+    }
+  ]
+}

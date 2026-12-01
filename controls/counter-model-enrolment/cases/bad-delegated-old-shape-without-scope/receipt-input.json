@@ -1,0 +1,23 @@
+{
+  "schema": 1,
+  "recorded_at": "2026-01-01T00:00:00Z",
+  "issue": "2013",
+  "branch": "master",
+  "head": "1111111111111111111111111111111111111111",
+  "status": "ran",
+  "implementer": "claude/fixture-a",
+  "reviewer": "codex/fixture-b",
+  "network": "unverified",
+  "passes": 1,
+  "counts": {
+    "accepted": 0,
+    "rejected": 0,
+    "deferred": 0
+  },
+  "red_cases": {
+    "proposed": 0,
+    "already_covered": 0
+  },
+  "required_review_skip_reason": "Legacy writer had no supported network probe.",
+  "direction": "delegated"
+}

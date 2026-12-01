@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- Upgrade: after upgrading, re-run the receipt writer at the branch head (with review-tree capture) for any in-flight branch; a detached checkout must declare `--branch`. Full native review without a network probe records `--review-limitation network-unprobed`.
+
+
 ## [14.0.0] - 2026-11-29
 
 Thirty-nine merged PRs on main since the v13.0.1 tag, through #2009.

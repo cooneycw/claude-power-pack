@@ -41,3 +41,34 @@ Per-script history, indexed from [the scripts inventory](../scripts.md).
   their status; an unexpected exception or failed stdout flush reports 1.
   Imported Python callers do not run the CLI footer. Tests exercise success,
   usage, refusal, exception, merged-stream ordering and failed-flush outcomes.
+
+
+## Review artifact and REQUIRED context (#2013)
+
+`review-tree --output BEFORE` captures HEAD, tree and a working-content hash.
+`review-tree --before BEFORE --output AFTER --scope SCOPE --network NETWORK
+--exec-log STREAM` captures the other endpoint and derives final scope from the
+actual Codex stream. `write` requires `--review-tree AFTER` or
+`--review-tree-json JSON`. Changed or unexaminable endpoints refuse the write.
+This compares endpoints; an edit restored between them is outside the claim.
+
+Standalone `validate` preserves historical shape validation. `validate --required`,
+`write --required` and both enrolled finish/CI modes share the REQUIRED policy:
+a partial scope or explicitly unverified network needs a nonblank, explicit
+`--required-review-skip-reason`. This records why the required review was honestly
+skipped; it does not upgrade its scope or network label.
+
+`render --receipt RECEIPT [--required]` emits the PR block using validated measured labels,
+including whether the review was advisory or honestly skipped. Network labels
+from a Codex launch remain sandbox-probe proxies, not continuous network proof.
+The committed controls are `counter-model-tree-unchanged`,
+`counter-model-required-review`, `counter-model-honest-labels` and the actual
+`counter-model-tree-entry`. The observed T6 is an advisory comment with no JSON;
+the REQUIRED receipt carrier is clearly marked as constructed.
+
+`write --review-limitation network-unprobed` records a completed full review
+with no supported network probe (#2015). REQUIRED validation, enrolled consumers
+and rendering accept only full/ran/unverified with an observation source of
+unverified (no probe). Partial scope still requires the honest-skip reason;
+forged limitations on sandbox-probe observations refuse. The five verdict cases
+are committed under `controls/counter-model-required-review`.

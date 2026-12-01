@@ -1,0 +1,11 @@
+{
+  "source": "Owner-supplied redacted v47 VM T6 PR-comment shape, provided 2026-12-01",
+  "observed_required": false,
+  "observed_json_written": false,
+  "scope": "diff-only",
+  "network": "unverified",
+  "local_credentials": "absent",
+  "required_variant": "The same measured posture presented to an enrolled REQUIRED-review consumer without an honest-skip reason",
+  "expected_required_verdict": "REFUSED",
+  "expected_advisory_labels": ["diff-only", "unverified"]
+}

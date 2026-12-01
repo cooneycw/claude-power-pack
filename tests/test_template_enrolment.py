@@ -155,10 +155,12 @@ def test_real_trusted_checker_checks_consumer_ancestry(tmp_path, receipt):
     if receipt != "missing":
         directory = project / "docs/measurements/counter-model"
         directory.mkdir(parents=True)
-        (directory / "owned.json").write_text(json.dumps({
+        from tests.counter_model_fixtures import modern_receipt
+
+        (directory / "owned.json").write_text(json.dumps(modern_receipt({
             "branch": "owned-branch", "head": head, "status": receipt, "scope": "diff-only",
             "skip_reason": "codex-absent", "passes": 1,
-        }, indent=2) + "\n")
+        }), indent=2) + "\n")
         git_at(project, "add", ".")
         git_at(project, "commit", "-qm", "receipt for ancestor")
         assert git_at(project, "rev-parse", "HEAD") != head

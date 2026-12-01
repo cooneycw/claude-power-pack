@@ -1,0 +1,92 @@
+{
+  "gate": "scripts/counter-model-receipt.py",
+  "invocation": [
+    "python3",
+    "controls/counter-model-required-review/run-case.py",
+    "{case}",
+    "{gate}"
+  ],
+  "good_exit": 0,
+  "good_signal": "^CM_GUARD: GOOD$",
+  "unknown_signal": "^CM_GUARD: UNKNOWN",
+  "unavailable_signal": "^CM_GUARD: unavailable",
+  "limits": "The committed T6 carrier is explicitly constructed: the observed source is an advisory comment, not JSON and not REQUIRED. These explicitly constructed modern measured fixtures preserve its partial scope/network while setting the consumer context REQUIRED. The runner invokes BOTH validate --required and both actual enrolment modes; any disagreement is UNKNOWN, not a credited policy red. Historical standalone shape validation is separately pinned. All branch/head identities are owned/localized. The blind anchor accepts without consulting posture or honest-skip reason. #2015 adds five schema-5 carriers from real fixture-owned producer receipts. Only identities are localized. The five cases also call the real renderer, checking limitation versus honest-skip text on positives. The forged proxy carrier includes an explicit skip reason so ignoring the forged field cannot accidentally earn the new refusal. A limitation records no probe, never a verified network or scope upgrade.",
+  "cases": [
+    {
+      "name": "good-full-posture",
+      "input": "cases/good-full-posture",
+      "expect": "GOOD"
+    },
+    {
+      "name": "bad-required-t6",
+      "input": "cases/bad-required-t6",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-diff-only",
+      "input": "cases/bad-diff-only",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-network-unverified",
+      "input": "cases/bad-network-unverified",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-scope-unverified",
+      "input": "cases/bad-scope-unverified",
+      "expect": "BAD"
+    },
+    {
+      "name": "good-honest-skip",
+      "input": "cases/good-honest-skip",
+      "expect": "GOOD"
+    },
+    {
+      "name": "bad-blank-skip",
+      "input": "cases/bad-blank-skip",
+      "expect": "BAD"
+    },
+    {
+      "name": "unknown-unreadable",
+      "input": "cases/unknown-unreadable",
+      "expect": "UNKNOWN"
+    },
+    {
+      "name": "good-full-unprobed-limitation",
+      "input": "cases/good-full-unprobed-limitation",
+      "expect": "GOOD"
+    },
+    {
+      "name": "good-diff-honest-skip",
+      "input": "cases/good-diff-honest-skip",
+      "expect": "GOOD"
+    },
+    {
+      "name": "bad-diff-limitation-only",
+      "input": "cases/bad-diff-limitation-only",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-full-unverified-neither",
+      "input": "cases/bad-full-unverified-neither",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-forged-probe-limitation",
+      "input": "cases/bad-forged-probe-limitation",
+      "expect": "BAD"
+    }
+  ],
+  "anchors": [
+    {
+      "kind": "constructed",
+      "sha": "-",
+      "origin": "pre-2013 decision without the new guard",
+      "path": "anchors/blind.py",
+      "sha256": "c6a74f4c4e44a70c413e74122faef62952003377503ec1374f2fa7be1b19c467",
+      "why": "CONSTRUCTED: this separate guard did not exist; the anchor preserves a clean answer without asking its new question. Actual old-main acceptance is independently recorded by the red-first regression."
+    }
+  ],
+  "detect_signal": "^CM_GUARD: BAD"
+}

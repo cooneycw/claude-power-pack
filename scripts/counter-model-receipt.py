@@ -29,6 +29,10 @@ Schema 5 selects evidence independently for each role and binds the reviewed
 artifact through runtime HEAD execution or exact captured patch bytes (#1584).
 Schemas 1-4 retain historical shape validation, without a corpus migration.
 
+#: NEGATIVE-CONTROL: controls/counter-model-tree-unchanged
+#: NEGATIVE-CONTROL: controls/counter-model-required-review
+#: NEGATIVE-CONTROL: controls/counter-model-honest-labels
+
 WRITING, VALIDATING, AND ENROLMENT
 ---------------------------------
 The writer records a review and `validate` checks stored shape, not the quality
@@ -49,6 +53,7 @@ import json
 import os
 import re
 import shlex
+import stat
 import subprocess
 import sys
 import traceback
@@ -2069,6 +2074,275 @@ def _review_report_window(records: list[dict], runtime: str) -> tuple[int, int]:
     return (reports[-2] + 1 if len(reports) > 1 else 0), reports[-1]
 
 
+# Before/after observations concern Git-visible working content, not ignored
+# dependencies, credentials, or continuous writes between the two observations.
+TREE_FIELDS = ("head", "tree", "content_hash")
+
+
+def review_tree_state(root: Path | None = None) -> dict:
+    root = (root or Path.cwd()).resolve()
+
+    def git(*argv: str) -> bytes:
+        return subprocess.check_output(["git", "-C", str(root), *argv], stderr=subprocess.PIPE)
+
+    root = Path(git("rev-parse", "--show-toplevel").decode().strip())
+    head = git("rev-parse", "HEAD").decode().strip()
+    tree = git("rev-parse", "HEAD^{tree}").decode().strip()
+    expected = {}
+    for entry in git("ls-tree", "-r", "-z", "--full-tree", "HEAD").split(b"\0"):
+        if entry:
+            info, raw_name = entry.split(b"\t", 1)
+            mode, kind, oid = info.decode().split()
+            expected[os.fsdecode(raw_name)] = (mode, kind, oid)
+    names = set(expected)
+    names.update(os.fsdecode(name) for name in git(
+        "ls-files", "--cached", "--others", "--exclude-standard", "-z",
+    ).split(b"\0") if name)
+    digest = hashlib.sha256()
+    # Staged metadata is part of the inspected artifact too; stat-cache refreshes
+    # are not. This catches index-only mode/gitlink changes under the same HEAD.
+    index = git("ls-files", "--stage", "-z")
+    digest.update(len(index).to_bytes(8, "big"))
+    digest.update(index)
+    clean = True
+    object_format = git("rev-parse", "--show-object-format").decode().strip()
+    for name in sorted(names):
+        path = root / name
+        want = expected.get(name)
+        if not os.path.lexists(path):
+            mode, data = "missing", b""
+            clean = False
+        elif path.is_symlink():
+            mode, data = "120000", os.fsencode(os.readlink(path))
+        elif want and want[0] == "160000":
+            child_root = subprocess.check_output(
+                ["git", "-C", str(path), "rev-parse", "--show-toplevel"], stderr=subprocess.PIPE,
+            ).decode().strip()
+            mode = "160000"
+            if Path(child_root).resolve() == path.resolve():
+                child = review_tree_state(path)
+                data = json.dumps(child, sort_keys=True).encode()
+                clean = clean and child["head"] == want[2] and child["clean"]
+            elif not any(path.iterdir()):
+                # An uninitialized, empty gitlink has a reference but no local
+                # dependency content. Do not recurse into its parent checkout.
+                data = ("uninitialized:" + want[2]).encode()
+            else:
+                raise EvidenceUnknown("uninitialized submodule has unmeasured working content")
+        elif stat.S_ISREG(path.lstat().st_mode):
+            mode = "100755" if path.stat().st_mode & 0o111 else "100644"
+            data = path.read_bytes()
+        else:
+            raise EvidenceUnknown("review tree contains an unreadable or unsupported entry")
+        if mode != "160000":
+            oid = hashlib.new(object_format, b"blob " + str(len(data)).encode() + b"\0" + data).hexdigest()
+            clean = clean and want is not None and (mode, "blob", oid) == want
+        for value in (os.fsencode(name), mode.encode(), data):
+            digest.update(len(value).to_bytes(8, "big"))
+            digest.update(value)
+    # Content comparison above also sees changes hidden by assume-unchanged.
+    clean = clean and not git("status", "--porcelain", "--untracked-files=all", "--ignore-submodules=none")
+    return {"head": head, "tree": tree, "content_hash": digest.hexdigest(),
+            "paths": len(names), "clean": bool(clean)}
+
+
+def review_tree_problems(observation: object, *, require_clean: bool = True) -> list[str]:
+    if (not isinstance(observation, dict) or type(observation.get("version")) is not int
+            or observation.get("version") != 1):
+        return ["review tree observation has no supported version"]
+    for when in ("before", "after"):
+        state = observation.get(when)
+        if not isinstance(state, dict):
+            return [f"review tree observation is missing {when}"]
+        for key, width in (("head", 40), ("tree", 40), ("content_hash", 64)):
+            if not isinstance(state.get(key), str) or not re.fullmatch(f"[0-9a-f]{{{width}}}", state[key]):
+                return [f"review tree observation has invalid {when}.{key}"]
+        if type(state.get("paths")) is not int or state["paths"] < 0 or type(state.get("clean")) is not bool:
+            return [f"review tree observation has invalid {when} population/cleanliness"]
+    before, after = observation["before"], observation["after"]
+    if any(before[key] != after[key] for key in TREE_FIELDS):
+        return ["reviewed tree changed during review (HEAD, tree or content hash)"]
+    if require_clean and (not before["clean"] or not after["clean"]):
+        return ["reviewed tree changed from its committed artifact or is not clean"]
+    return []
+
+
+def measured_review_labels(scope: str, network: str, exec_text: str | None = None) -> dict:
+    if exec_text is None:
+        return {"scope": scope, "network": "unverified", "network_source": "unverified",
+                "exec_log_sha256": None}
+    failures, examined = _mid_run_sandbox_failures(exec_text)
+    denials = _mid_run_read_denials(exec_text)
+    if scope == "full":
+        scope = "diff-only" if failures else "unverified" if denials or not examined else "full"
+    if failures:
+        network = "unverified"
+    return {"scope": scope, "network": network, "network_source": "sandbox-probe-proxy",
+            "exec_log_sha256": hashlib.sha256(exec_text.encode()).hexdigest()}
+
+
+def _read_review_tree(args: argparse.Namespace) -> dict:
+    path = getattr(args, "review_tree", None)
+    inline = getattr(args, "review_tree_json", None)
+    if path is None and inline is None:
+        raise EvidenceUnknown("missing before/after review tree observation; capture both around the review")
+    if path is not None and inline is not None:
+        raise EvidenceUnknown("supply one review tree observation source")
+    if inline is not None:
+        observation = json.loads(inline)
+    else:
+        assert path is not None
+        observation = json.loads(path.read_text(encoding="utf-8"))
+    problems = review_tree_problems(observation)
+    if problems:
+        raise EvidenceRefused("; ".join(problems))
+    labels = observation.get("measurements")
+    if not isinstance(labels, dict) or labels.get("scope") not in SCOPES or labels.get("network") not in NETWORKS:
+        raise EvidenceUnknown("review tree observation has no measured scope/network labels")
+    stream_hash = labels.get("exec_log_sha256")
+    if labels.get("network_source") not in ("unverified", "sandbox-probe-proxy"):
+        raise EvidenceUnknown("review observation has an unsupported network measurement source")
+    if labels["network_source"] == "unverified" and (labels["network"] != "unverified" or stream_hash is not None):
+        raise EvidenceRefused("unverified network measurement cannot claim a verified posture")
+    if labels["network_source"] == "sandbox-probe-proxy" and stream_hash is None:
+        raise EvidenceUnknown("sandbox-probe proxy has no bound reviewer exec stream")
+    if stream_hash is not None:
+        stream = getattr(args, "reviewer_exec_log", None)
+        if stream is None or hashlib.sha256(stream.read_bytes()).hexdigest() != stream_hash:
+            raise EvidenceRefused("measured review labels name a different exec stream")
+    elif labels["network"] != "unverified":
+        raise EvidenceRefused("review without network probe must remain network-unverified")
+    # The caller's narrower scope is retained; observations can never upgrade it.
+    rank = {"unverified": 0, "diff-only": 1, "full": 2}
+    args.scope = min((args.scope, labels["scope"]), key=rank.__getitem__)
+    args.network = labels["network"]
+    return observation
+
+
+def _bind_review_tree(observation: dict, binding: dict) -> None:
+    after = observation["after"]
+    # A diff-only review binds exact patch bytes, not surrounding base files.
+    # Preserve the existing clean-base-update contract only after the captured
+    # patch was independently matched above. Full reviews still name one head.
+    patch_only = binding["method"] == "captured-patch"
+    if after["head"] != binding["target_head"] and not patch_only:
+        raise EvidenceRefused("review tree observation names a different reviewed head")
+    current = review_tree_state()
+    if current["head"] == after["head"]:
+        if any(current[key] != after[key] for key in TREE_FIELDS) or not current["clean"]:
+            raise EvidenceRefused("reviewed tree changed since its after-review observation")
+    elif not current["clean"] or not (
+        binding.get("plan_record_move", {}).get("head") == current["head"]
+        or patch_only and binding["target_head"] == current["head"]
+    ):
+        raise EvidenceRefused("reviewed tree changed after review outside an established binding")
+    binding["tree_observation"] = observation
+
+
+def review_label_problems(receipt: dict, observation: object) -> list[str]:
+    labels = observation.get("measurements") if isinstance(observation, dict) else None
+    if not isinstance(labels, dict) or labels.get("scope") not in SCOPES or labels.get("network") not in NETWORKS:
+        return ["review tree observation requires measured scope/network"]
+    bad = []
+    ranks = {"unverified": 0, "diff-only": 1, "full": 2}
+    declared_scope = receipt.get("scope")
+    if (ranks.get(declared_scope, 3) if isinstance(declared_scope, str) else 3) > ranks[labels["scope"]]:
+        bad.append("receipt scope exceeds measured review scope")
+    if receipt.get("network") != labels["network"]:
+        bad.append("receipt network disagrees with measured review network")
+    source = labels.get("network_source")
+    stream_hash = labels.get("exec_log_sha256")
+    if source == "unverified":
+        if labels["network"] != "unverified" or stream_hash is not None:
+            bad.append("unverified network measurement cannot claim a verified posture")
+    elif source == "sandbox-probe-proxy":
+        evidence = receipt.get("reviewer_evidence")
+        evidence = evidence if isinstance(evidence, dict) else {}
+        raw_sources = evidence.get("sources")
+        sources = raw_sources if isinstance(raw_sources, list) else []
+        matches = [entry for entry in sources if isinstance(entry, dict)
+                   and entry.get("path") == evidence.get("exec_log")]
+        if not (evidence.get("runtime") == "codex" and evidence.get("kind") == "exec_log"
+                and isinstance(stream_hash, str) and re.fullmatch("[0-9a-f]{64}", stream_hash)
+                and len(matches) == 1 and matches[0].get("sha256") == stream_hash):
+            bad.append("network proxy is not bound to the consumed Codex exec stream")
+    else:
+        bad.append("unsupported network measurement source")
+    return bad
+
+
+def review_limitation_problems(receipt: dict) -> list[str]:
+    """A limitation records an absent probe, never a partial-scope exemption."""
+    if "review_limitations" not in receipt:
+        return []
+    if receipt["review_limitations"] != ["network-unprobed"]:
+        return ["required review limitation must be exactly ['network-unprobed']"]
+    artifact = receipt.get("reviewed_artifact")
+    observation = artifact.get("tree_observation") if isinstance(artifact, dict) else None
+    labels = observation.get("measurements") if isinstance(observation, dict) else None
+    if not (receipt.get("status") == "ran" and receipt.get("scope") == "full"
+            and receipt.get("network") == "unverified" and isinstance(labels, dict)
+            and labels.get("scope") == "full" and labels.get("network") == "unverified"
+            and labels.get("network_source") == "unverified" and labels.get("exec_log_sha256") is None):
+        return ["required review limitation applies only to a completed full review with no network probe"]
+    return []
+
+
+def required_review_problems(receipt: dict) -> list[str]:
+    """Contextual enrolment policy; standalone historical shape is unchanged."""
+    limitation_problems = review_limitation_problems(receipt)
+    if limitation_problems:
+        return limitation_problems
+    if receipt.get("status") != "ran":
+        return []
+    artifact = receipt.get("reviewed_artifact")
+    if not isinstance(artifact, dict) or "tree_observation" not in artifact:
+        return ["required review is missing before/after tree observation and measured labels"]
+    problems = (review_tree_problems(artifact["tree_observation"])
+                + review_label_problems(receipt, artifact["tree_observation"]))
+    if problems:
+        return ["required review: " + problem for problem in problems]
+    limits = []
+    if receipt.get("scope") != "full":
+        limits.append("scope=" + str(receipt.get("scope", "unverified")))
+    # Historical missing network fields make no assertion. New adapter receipts
+    # always carry the field and cannot turn its absence into verified fencing.
+    if (receipt.get("network") == "unverified" or (receipt.get("schema") == 5 and "network" not in receipt)) \
+            and receipt.get("review_limitations") != ["network-unprobed"]:
+        limits.append("network=unverified")
+    reason = receipt.get("required_review_skip_reason")
+    if limits and not (isinstance(reason, str) and reason.strip() and any(
+        ch.isprintable() and not ch.isspace() for ch in reason
+    )):
+        return ["required review has " + ", ".join(limits) + "; an explicit honest-skip reason is required"]
+    return []
+
+
+def cmd_review_tree(args: argparse.Namespace) -> int:
+    try:
+        state = review_tree_state()
+        if args.before:
+            initial = json.loads(args.before.read_text(encoding="utf-8"))
+            observation = {"version": 1, "before": initial["before"], "after": state,
+                           "measurements": measured_review_labels(
+                               args.scope, args.network,
+                               args.exec_log.read_bytes().decode("utf-8") if args.exec_log else None)}
+            problems = review_tree_problems(observation, require_clean=False)
+        else:
+            observation, problems = {"version": 1, "before": state}, []
+        encoded = json.dumps(observation, indent=2) + "\n"
+        if args.output:
+            args.output.write_text(encoded, encoding="utf-8")
+        else:
+            print(encoded, end="")
+        if problems:
+            raise EvidenceRefused("; ".join(problems))
+    except (EvidenceUnknown, OSError, UnicodeError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as exc:
+        _evidence_error(exc)
+        return EXIT_INVALID
+    return EXIT_OK
+
+
 def _git_artifact(base_ref: str, target_ref: str = "HEAD") -> tuple[dict, bytes]:
     def git(*argv: str) -> bytes:
         return subprocess.check_output(["git", *argv], stderr=subprocess.PIPE)
@@ -2147,6 +2421,7 @@ def _plan_record_candidates(tip: str, issue: object) -> tuple[list[tuple[str, li
 
 
 def _artifact_binding(args: argparse.Namespace, evidence: dict, records: list[dict]) -> dict:
+    observation = _read_review_tree(args)
     binding, patch = _git_artifact(args.review_base, args.head or "HEAD")
     target = binding["target_head"]
     moved: list[str] = []
@@ -2250,6 +2525,7 @@ def _artifact_binding(args: argparse.Namespace, evidence: dict, records: list[di
         # where the branch was and which files moved.
         binding["plan_record_move"] = {"head": target, "paths": moved}
     args.head = binding["target_head"]
+    _bind_review_tree(observation, binding)
     return binding
 
 
@@ -2335,6 +2611,10 @@ def build(args: argparse.Namespace) -> dict:
             "proposed": args.red_cases_proposed,
             "already_covered": args.red_cases_already_covered,
         }
+    if getattr(args, "review_limitation", None):
+        receipt["review_limitations"] = args.review_limitation
+    if getattr(args, "required_review_skip_reason", None):
+        receipt["required_review_skip_reason"] = args.required_review_skip_reason.strip()
     if getattr(args, "adapter_records", False):
         receipt["schema"] = SCHEMA_ADAPTERS
         receipt.pop("direction", None)
@@ -2445,6 +2725,10 @@ def _validate_adapters(receipt: dict, source: str, implementers: list[str], revi
         )
         method = "runtime-head" if receipt.get("scope") == "full" else "captured-patch"
         require(artifact.get("method") == method, "reviewed artifact method disagrees with review scope")
+        if "tree_observation" in artifact:
+            observation = artifact["tree_observation"]
+            bad.extend(f"{source}: {problem}" for problem in review_tree_problems(observation))
+            bad.extend(f"{source}: {problem}" for problem in review_label_problems(receipt, observation))
         if "plan_record_move" in artifact:
             # Issue #1862: commits after the reviewed head that touch only this
             # issue's plan record. Shape only - the writer derived it from git.
@@ -2503,7 +2787,7 @@ def selected_report_kind_counts(receipt: dict) -> dict[str, int] | None:
     return dict(kinds) if isinstance(kinds, dict) else None
 
 
-def validate(receipt: dict, source: str = "<receipt>") -> list[str]:
+def validate(receipt: dict, source: str = "<receipt>", *, required: bool = False) -> list[str]:
     """SHAPE only. Returns a list of problems; empty means well-formed."""
     bad: list[str] = []
 
@@ -2520,6 +2804,12 @@ def validate(receipt: dict, source: str = "<receipt>") -> list[str]:
         return [f"{source}: receipt must be an object"]
     if type(receipt.get("schema")) is not int:
         return [f"{source}: schema must be an integer version"]
+    if required:
+        bad.extend(f"{source}: {problem}" for problem in required_review_problems(receipt))
+    reason = receipt.get("required_review_skip_reason")
+    if reason is not None and not (isinstance(reason, str) and reason.strip()):
+        bad.append(f"{source}: required_review_skip_reason must be an explicit nonblank reason")
+    bad.extend(f"{source}: {problem}" for problem in review_limitation_problems(receipt))
     bad.extend(f"{source}: {problem}" for problem in kind_count_problems(receipt))
     legacy = receipt.get("schema") == SCHEMA
     adapters = receipt.get("schema") == SCHEMA_ADAPTERS
@@ -3379,7 +3669,7 @@ def cmd_write(args: argparse.Namespace) -> int:
         )
 
     receipt = build(args)
-    problems = validate(receipt, "new receipt")
+    problems = validate(receipt, "new receipt", required=getattr(args, "required", False))
     if problems:
         for p in problems:
             print(f"counter-model-receipt: {p}", file=sys.stderr)
@@ -3522,6 +3812,69 @@ def cmd_parse(args: argparse.Namespace) -> int:
     return EXIT_INVALID if verdict in (PARSE_UNPARSEABLE, PARSE_FORMAT_MISMATCH) else EXIT_OK
 
 
+def render_receipt(receipt: dict, *, required: bool = False) -> str:
+    problems = validate(receipt, required=required)
+    if problems:
+        raise EvidenceUnknown("; ".join(problems))
+
+    def text(value: object) -> str:
+        # Values are one field, never extra Markdown headings or raw HTML.
+        return " ".join(str(value).split()).replace("`", "\\`").replace("<", "&lt;").replace(">", "&gt;")
+
+    scope = receipt.get("scope", "unverified")
+    network = receipt.get("network", "unverified")
+    artifact = receipt.get("reviewed_artifact") if receipt.get("schema") == SCHEMA_ADAPTERS else None
+    observation = artifact.get("tree_observation", {}) if isinstance(artifact, dict) else {}
+    measured = observation.get("measurements", {})
+    scope_note = "post-run observation" if measured else "historical recorded label; not remeasured"
+    if not measured and scope == "full":
+        scope = "unverified"
+        scope_note = "historical recorded label=full; no retained scope observations"
+    if not measured:
+        network_note = "not measured in retained observations"
+        if network != "unverified":
+            network_note += "; historical recorded label=" + text(network)
+        network = "unverified"
+    elif measured.get("network_source") == "sandbox-probe-proxy":
+        network_note = "sandbox-probe proxy; not a direct measurement of the review's network"
+    else:
+        network_note = "no verified network probe"
+    reason = receipt.get("required_review_skip_reason")
+    policy = "advisory; not merge approval"
+    if required:
+        policy = "honestly skipped: " + text(reason) if reason else "accepted"
+        if receipt.get("review_limitations") and not reason:
+            policy = "accepted with limitation: network not measured (no probe)"
+        elif not measured and not reason:
+            policy += " (historical record; not reverified)"
+    counts = receipt.get("counts", {})
+    return "\n".join([
+        "## Counter-model review", "",
+        "Reviewer: " + text(receipt.get("reviewer") or "none (review skipped)"),
+        f"Scope: {scope} ({scope_note})",
+        f"Network: {network} ({network_note})",
+        "Required review policy: " + policy,
+        "Status: " + text(receipt["status"]),
+        "Passes: " + text(receipt.get("passes", "unverified")),
+        "Red cases: " + ", ".join(
+            f"{name}={receipt.get('red_cases', {}).get(name, 'unverified')}" for name in ("proposed", "already_covered")
+        ),
+        "Findings: " + ", ".join(f"{name}={counts.get(name, 'unverified')}" for name in COUNTS),
+    ]) + "\n"
+
+
+def cmd_render(args: argparse.Namespace) -> int:
+    try:
+        receipt = json.loads(args.receipt.read_text(encoding="utf-8"))
+        print(render_receipt(receipt, required=args.required), end="")
+        print("Receipt: " + args.receipt.name)
+    except (OSError, UnicodeError, ValueError, TypeError, AttributeError) as exc:
+        print(f"counter-model-receipt: {exc}", file=sys.stderr)
+        print("COUNTER_MODEL_RENDER: unknown", file=sys.stderr)
+        return EXIT_INVALID
+    return EXIT_OK
+
+
 def cmd_validate(args: argparse.Namespace) -> int:
     paths = sorted(Path(args.dir).glob("*.json"))
     if not paths:
@@ -3541,7 +3894,7 @@ def cmd_validate(args: argparse.Namespace) -> int:
         except (OSError, json.JSONDecodeError) as exc:
             problems.append(f"{path}: unreadable ({exc})")
             continue
-        problems.extend(validate(receipt, str(path)))
+        problems.extend(validate(receipt, str(path), required=args.required))
 
     print(f"COUNTER_MODEL_EXAMINED: {len(paths)}")
     for p in problems:
@@ -3619,8 +3972,10 @@ def evaluate_enrolment(root: Path, branch: str | None, mode: str) -> EnrolmentAn
         branch = named.stdout.rstrip("\n")
         if branch == "HEAD":
             branch = ""
-    where = (f" for branch '{_enrolment_display(branch)}'" if branch else
-             "  (detached HEAD: matched by ancestry, branch not comparable)")
+    if not branch:
+        return EnrolmentAnswer(
+            "unknown", "unknown: branch not comparable; supply the declared branch (--branch / CI enrolment)")
+    where = f" for branch '{_enrolment_display(branch)}'"
 
     # Parse EVERY file before narrowing. Otherwise truncating the newest receipt
     # removes its branch/head and quietly selects an older review (finding 7).
@@ -3694,6 +4049,9 @@ def evaluate_enrolment(root: Path, branch: str | None, mode: str) -> EnrolmentAn
     missing_scope: Path | None = None
     for path, receipt in best.values():
         filename = _enrolment_display(path.name)
+        limitations = review_limitation_problems(receipt)
+        if limitations:
+            return EnrolmentAnswer("unknown", "unknown: " + _enrolment_display("; ".join(limitations)))
         status = receipt.get("status")
         if status == "skipped":
             reason = receipt.get("skip_reason")
@@ -3706,6 +4064,10 @@ def evaluate_enrolment(root: Path, branch: str | None, mode: str) -> EnrolmentAn
             shown = _enrolment_display(str(status)) if status is not None else "<absent>"
             return EnrolmentAnswer(
                 "unknown", f"unknown: receipt {filename} has status '{shown}', which is neither 'ran' nor 'skipped'")
+        if receipt.get("scope") or mode == "gate":
+            policy = required_review_problems(receipt)
+            if policy:
+                return EnrolmentAnswer("unknown", "unknown: " + _enrolment_display("; ".join(policy)))
         passes = receipt.get("passes")
         if type(passes) is not int or passes < 1:
             return EnrolmentAnswer("unknown", f"unknown: receipt {filename} has no positive integer pass count")
@@ -3729,12 +4091,19 @@ def evaluate_enrolment(root: Path, branch: str | None, mode: str) -> EnrolmentAn
         else:
             answers.append(EnrolmentAnswer("receipt", f"receipt: {filename}{where}"))
         scope = receipt.get("scope")
-        if (mode == "enrolment" and receipt.get("direction") != "delegated"
-                and not (isinstance(scope, str) and scope != "")):
+        if mode == "enrolment" and not (isinstance(scope, str) and scope != ""):
             missing_scope = missing_scope or path
     # Every tied review is checked. An ordinary/skip line must not hide a valid
     # escalation; otherwise retain the existing last accepted line convention.
     answer = next((a for a in reversed(answers) if a.state == "escalated"), answers[-1])
+    if mode in ("gate", "enrolment"):
+        reasons = [receipt.get("required_review_skip_reason") for _, receipt in best.values()
+                   if receipt.get("status") == "ran" and receipt.get("required_review_skip_reason")]
+        if reasons:
+            answer.line += "; required review honestly skipped: " + _enrolment_display("; ".join(reasons))
+        if any(receipt.get("review_limitations") and not receipt.get("required_review_skip_reason")
+               for _, receipt in best.values()):
+            answer.line += "; accepted with limitation: network not measured (no probe)"
     if missing_scope is not None:
         filename = _enrolment_display(missing_scope.name)
         diagnostic = (f"flow-finish-gate: receipt {filename} records a review that ran but carries no 'scope' "
@@ -3870,6 +4239,14 @@ def main() -> int:
     w.add_argument("--reviewer-thread-id", help="derive reviewer from its own Codex rollout")
     w.add_argument("--reviewer-rollout", type=Path, help="explicit reviewer Codex rollout file")
     w.add_argument("--implementer-rollout", type=Path, help="explicit implementer Codex rollout file")
+    w.add_argument("--required", action="store_true",
+                   help="enforce REQUIRED-review scope/network policy on this new receipt")
+    w.add_argument("--review-tree", type=Path, help="before/after observations produced around this review")
+    w.add_argument("--review-tree-json", help="the helper relay's measured before/after JSON capsule")
+    w.add_argument("--review-limitation", action="append", choices=("network-unprobed",),
+                   help="record no network probe for a completed full review; never excuses partial scope")
+    w.add_argument("--required-review-skip-reason",
+                   help="honest reason the REQUIRED full/verified review obligation was skipped")
     w.add_argument("--review-base", default="origin/main",
                    help="base ref for exact reviewed-artifact diff; resolved at write time")
     w.add_argument("--passes", type=int, default=1,
@@ -3905,6 +4282,14 @@ def main() -> int:
     w.add_argument("--at", help="override the timestamp (tests)")
     w.set_defaults(func=cmd_write)
 
+    observe = sub.add_parser("review-tree", help="capture before/after HEAD, tree and working-content hash")
+    observe.add_argument("--before", type=Path)
+    observe.add_argument("--output", type=Path)
+    observe.add_argument("--scope", choices=SCOPES, default="unverified")
+    observe.add_argument("--network", choices=NETWORKS, default="unverified")
+    observe.add_argument("--exec-log", type=Path)
+    observe.set_defaults(func=cmd_review_tree)
+
     patch = sub.add_parser("review-patch", help="emit the exact committed review artifact on stdout")
     patch.add_argument("--base", default="origin/main")
     patch.add_argument("--head")
@@ -3914,8 +4299,14 @@ def main() -> int:
     pr.add_argument("transcript", help="path to the reviewer's output")
     pr.set_defaults(func=cmd_parse)
 
+    render = sub.add_parser("render", help="render measured receipt labels as a PR block")
+    render.add_argument("--receipt", required=True, type=Path)
+    render.add_argument("--required", action="store_true")
+    render.set_defaults(func=cmd_render)
+
     v = sub.add_parser("validate", help="check the shape of every committed receipt")
     v.add_argument("--dir", default=str(RECEIPT_DIR))
+    v.add_argument("--required", action="store_true", help="also enforce REQUIRED-review scope/network policy")
     v.set_defaults(func=cmd_validate)
 
     audit = sub.add_parser("audit-flow", help="re-derive a scoped receipt from its recorded original rollout prefix")

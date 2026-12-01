@@ -13,6 +13,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.counter_model_fixtures import modern_receipt
+
 ROOT = Path(__file__).resolve().parents[1]
 GATE = Path(os.environ.get("CPP_ENROLMENT_TEST_GATE", ROOT / "scripts" / "flow-finish-gate.sh"))
 HELPER = Path(os.environ.get("CPP_ENROLMENT_TEST_HELPER", ROOT / "scripts" / "counter-model-receipt.py"))
@@ -31,10 +33,10 @@ def _git(repo: Path, *args: str) -> str:
 
 
 def _receipt(branch: str, head: str) -> dict:
-    return dict(schema=1, recorded_at="2026-09-20T09:19:05Z", issue="1765", branch=branch,
+    return modern_receipt(dict(schema=1, recorded_at="2026-09-20T09:19:05Z", issue="1765", branch=branch,
                 head=head, status="ran", implementer="claude/fixture-a", reviewer="codex/fixture-b",
                 scope="full", passes=2, counts=dict(accepted=0, rejected=0, deferred=0),
-                red_cases=dict(proposed=0, already_covered=0))
+                red_cases=dict(proposed=0, already_covered=0)))
 
 
 @pytest.mark.parametrize("mode", ["gate", "enrolment"])
@@ -91,11 +93,17 @@ def test_enrolment_answer_contract(tmp_path: Path, case: dict, mode: str) -> Non
             assert "escalation" not in record, "negative fixture has no ruling"
         if "direction" in case:
             record["direction"] = case["direction"]
-        if case.get("scope", "full") is None:
+        # Modernize the old gate-positive carriers; the CI negatives retain
+        # their missing-scope precondition and opaque direction values.
+        declared_full = (case["name"] == "delegated-control" or
+                         mode == "gate" and case["name"] in ("spaced-direction", "nul-direction"))
+        if case.get("scope", "full") is None and not declared_full:
             del record["scope"]
+            record.pop("review_limitations", None)
             assert "scope" not in record
         if "skip" in case:
-            record = {key: value for key, value in record.items() if key not in ("passes", "counts", "red_cases")}
+            omitted = ("passes", "counts", "red_cases", "review_limitations", "reviewed_artifact", "network")
+            record = {key: value for key, value in record.items() if key not in omitted}
             record.update(status="skipped", reviewer=None, skip_reason=case["skip"])
         if case.get("nested_skip"):
             assert record["status"] == "ran"

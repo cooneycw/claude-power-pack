@@ -1,0 +1,21 @@
+{
+  "results": [
+    {
+      "case": "clean",
+      "verdict": "GREEN"
+    },
+    {
+      "case": "unattributed vendored helper marker",
+      "verdict": "RED",
+      "assertion_log": "attribution-unattributed-red.log"
+    },
+    {
+      "case": "restored",
+      "verdict": "GREEN"
+    }
+  ],
+  "raw_assertion_sha256": "9dd7515d9e915a3353b7ab7c8449b8d18be7c9e16f1dc39c5b7138bb2d9be7f7",
+  "raw_assertion_bytes": 2980,
+  "negative_input": "tests/fixtures/antigravity/unattributed-review-helper.txt",
+  "reproduction": "make test PYTEST_ADDOPTS=tests/test_antigravity_codex_parity.py"
+}
