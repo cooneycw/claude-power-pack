@@ -23,12 +23,18 @@
     {
       "path": "focused-green.log",
       "sha256": "3f495e7702e5be438840c37fac902ea515d93f65efbc79bf6e1db1d152b01957",
-      "bytes": 9547
+      "bytes": 9547,
+      "original_raw_sha256": "3f495e7702e5be438840c37fac902ea515d93f65efbc79bf6e1db1d152b01957",
+      "original_raw_bytes": 9547,
+      "publishing": "Trailing whitespace stripped for the committed text log; external original raw log retained separately."
     },
     {
       "path": "fetch-mutant-red.log",
-      "sha256": "4480584a6e7075408b10efd2e4dfff6290b161b5bd32161867646b1b8603272b",
-      "bytes": 4385
+      "sha256": "7155ee8aff45c2be8932b347d1a55b465beeb9ebc7eaad678040df1dd18c0d59",
+      "bytes": 4375,
+      "original_raw_sha256": "4480584a6e7075408b10efd2e4dfff6290b161b5bd32161867646b1b8603272b",
+      "original_raw_bytes": 4385,
+      "publishing": "Trailing whitespace stripped for the committed text log; external original raw log retained separately."
     }
   ],
   "limits": "Synthetic producer captures, localized to an owned Git SHA; owned loopback service and synthetic reviewer credential. This exercises the actual CPP writer, not a live Kyle deployment. CI/sessionless acceptance checks retained shape/digests only. Initial external mutant run failed because Python 3.12 AST unparse emitted syntax unsupported by the Python 3.11 test interpreter; that run is excluded and the recorded RED run compiles the guarded AST in the executing interpreter."

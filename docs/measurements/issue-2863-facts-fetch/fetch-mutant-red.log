@@ -21,7 +21,7 @@ E     COUNTER_MODEL_STATUS: ran
 E     COUNTER_MODEL_TRACKED: untracked (stage it: git add /tmp/cfs/pytest-of-claude/pytest-0/popen-gw1/test_forged_or_unavailable_ser0/repo/docs/measurements/counter-model/2026-12-01T085542Z-issue-2863.json)
 E     counter-model-receipt: WARNING - receipt is untracked: stage it: git add /tmp/cfs/pytest-of-claude/pytest-0/popen-gw1/test_forged_or_unavailable_ser0/repo/docs/measurements/counter-model/2026-12-01T085542Z-issue-2863.json. The suite requires every committed receipt to be tracked; this helper does not stage it.
 E     COUNTER_MODEL_EXIT=0
-E     
+E
 E   assert 0 == 1
 E    +  where 0 = CompletedProcess(args=['/workspace/.work/kw-w4/deps/cpp-2863-facts-adapter/.venv/bin/python', '/workspace/.work/cpp-fa...son. The suite requires every committed receipt to be tracked; this helper does not stage it.\nCOUNTER_MODEL_EXIT=0\n').returncode
 _ test_forged_or_unavailable_server_evidence_is_refused_at_actual_write[forged-digest-immutable evidence record mismatch] _
@@ -33,7 +33,7 @@ E     COUNTER_MODEL_STATUS: ran
 E     COUNTER_MODEL_TRACKED: untracked (stage it: git add /tmp/cfs/pytest-of-claude/pytest-0/popen-gw0/test_forged_or_unavailable_ser0/repo/docs/measurements/counter-model/2026-12-01T085542Z-issue-2863.json)
 E     counter-model-receipt: WARNING - receipt is untracked: stage it: git add /tmp/cfs/pytest-of-claude/pytest-0/popen-gw0/test_forged_or_unavailable_ser0/repo/docs/measurements/counter-model/2026-12-01T085542Z-issue-2863.json. The suite requires every committed receipt to be tracked; this helper does not stage it.
 E     COUNTER_MODEL_EXIT=0
-E     
+E
 E   assert 0 == 1
 E    +  where 0 = CompletedProcess(args=['/workspace/.work/kw-w4/deps/cpp-2863-facts-adapter/.venv/bin/python', '/workspace/.work/cpp-fa...son. The suite requires every committed receipt to be tracked; this helper does not stage it.\nCOUNTER_MODEL_EXIT=0\n').returncode
 =============================================== short test summary info ================================================
