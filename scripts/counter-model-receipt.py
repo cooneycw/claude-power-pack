@@ -2091,9 +2091,9 @@ def review_tree_state(root: Path | None = None) -> dict:
     expected = {}
     for entry in git("ls-tree", "-r", "-z", "--full-tree", "HEAD").split(b"\0"):
         if entry:
-            info, name = entry.split(b"\t", 1)
+            info, raw_name = entry.split(b"\t", 1)
             mode, kind, oid = info.decode().split()
-            expected[os.fsdecode(name)] = (mode, kind, oid)
+            expected[os.fsdecode(raw_name)] = (mode, kind, oid)
     names = set(expected)
     names.update(os.fsdecode(name) for name in git(
         "ls-files", "--cached", "--others", "--exclude-standard", "-z",
@@ -2188,7 +2188,11 @@ def _read_review_tree(args: argparse.Namespace) -> dict:
         raise EvidenceUnknown("missing before/after review tree observation; capture both around the review")
     if path is not None and inline is not None:
         raise EvidenceUnknown("supply one review tree observation source")
-    observation = json.loads(inline if inline is not None else path.read_text(encoding="utf-8"))
+    if inline is not None:
+        observation = json.loads(inline)
+    else:
+        assert path is not None
+        observation = json.loads(path.read_text(encoding="utf-8"))
     problems = review_tree_problems(observation)
     if problems:
         raise EvidenceRefused("; ".join(problems))
