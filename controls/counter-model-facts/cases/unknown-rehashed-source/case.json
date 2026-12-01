@@ -1,0 +1,13 @@
+{
+  "mode": "facts",
+  "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "plant": [
+    "envelope",
+    "observation",
+    "facts",
+    "source",
+    "sha256"
+  ],
+  "value": "0000000000000000000000000000000000000000000000000000000000000000",
+  "unknown_diagnostic": "immutable server record verification is pending"
+}

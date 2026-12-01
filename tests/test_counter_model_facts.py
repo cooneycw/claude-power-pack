@@ -98,9 +98,11 @@ def test_mcp_session_id_is_not_the_executor_managed_session_id():
 
 
 def test_a_positive_count_for_another_sha_does_not_bind_this_review():
+    value = packet()
+    assert value["envelope"]["observation"]["sha"] != "c" * 40
     module = load()
     with pytest.raises(module.EvidenceRefused, match="reviewed SHA binding mismatch"):
-        module.rollout_facts_models(packet(), "c" * 40)
+        module.rollout_facts_models(value, "c" * 40)
 
 
 @pytest.mark.parametrize("change", ["reader", "digest", "source-trust", "extra-envelope", "binding"])
@@ -119,6 +121,13 @@ def test_core_envelope_constraints_are_checked_independently(change):
         value["envelope_sha256"] = "0" * 64
     else:
         seal(value)
+    assert value != packet()
+    if change == "binding":
+        assert envelope["generation"] != envelope["observation"]["generation"]
+    if change == "digest":
+        assert value["envelope_sha256"] != hashlib.sha256(json.dumps(
+            envelope, sort_keys=True, separators=(",", ":"),
+        ).encode()).hexdigest()
     module = load()
     with pytest.raises(module.EvidenceRefused):
         module.rollout_facts_models(value, "a" * 40)
@@ -140,6 +149,59 @@ def test_valid_facts_stop_at_pending_origin_verification_and_write_no_receipt(tm
     assert "COUNTER_MODEL_EVIDENCE: UNKNOWN" in result.stderr
     assert "immutable server record verification is pending" in result.stderr
     assert not target.exists() or not list(target.iterdir())
+
+
+@pytest.mark.parametrize("case,diagnostic", [
+    ("missing-head", "requires an explicit reviewed --head"),
+    ("second-source", "evidence selectors cannot be combined"),
+    ("skipped", "requires --status ran"),
+])
+def test_facts_selector_is_explicit_exclusive_and_never_a_skip(tmp_path, case, diagnostic):
+    args, target = write_args(tmp_path, packet())
+    if case == "missing-head":
+        index = args.index("--head")
+        del args[index:index + 2]
+        assert "--head" not in args
+    elif case == "second-source":
+        args += ["--implementer-thread-id", "another-source"]
+        assert "--implementer-facts" in args and "--implementer-thread-id" in args
+    else:
+        args[args.index("--status") + 1] = "skipped"
+        args += ["--reason", "codex-absent"]
+        assert args[args.index("--status") + 1] == "skipped"
+    result = subprocess.run(args, text=True, capture_output=True)
+    assert result.returncode == 2 and diagnostic in result.stderr, result.stderr
+    assert not target.exists()
+
+
+def test_locally_rehashed_source_digest_still_cannot_establish_server_origin(tmp_path):
+    value = packet()
+    value["envelope"]["observation"]["facts"]["source"]["sha256"] = "0" * 64
+    seal(value)
+    assert value["envelope"]["observation"]["facts"]["source"] != packet()["envelope"]["observation"]["facts"]["source"]
+    assert load().rollout_facts_models(value, "a" * 40)
+    args, target = write_args(tmp_path, value)
+    result = subprocess.run(args, text=True, capture_output=True)
+    assert result.returncode == 1
+    assert "COUNTER_MODEL_EVIDENCE: UNKNOWN" in result.stderr
+    assert "immutable server record verification is pending" in result.stderr
+    assert not target.exists()
+
+
+def test_pending_control_cannot_be_satisfied_by_unrelated_reviewer_absence(tmp_path):
+    control = ROOT / "controls/counter-model-facts/run-case.py"
+    case = ROOT / "controls/counter-model-facts/cases/unknown-verification-pending"
+    result = subprocess.run([sys.executable, str(control), str(case), str(SCRIPT)],
+                            capture_output=True, text=True)
+    assert result.returncode == 2 and "CM_FACTS: UNKNOWN" in result.stdout
+    mutant = tmp_path / "without-origin-check.py"
+    original = SCRIPT.read_text()
+    guard = "    verify_rollout_facts_origin(evidence)\n    return models, evidence\n"
+    assert original.count(guard) == 1
+    mutant.write_text(original.replace(guard, "    return models, evidence\n"))
+    result = subprocess.run([sys.executable, str(control), str(case), str(mutant)],
+                            capture_output=True, text=True)
+    assert result.returncode == 3 and "CM_FACTS: ERROR" in result.stdout, result.stdout + result.stderr
 
 
 def test_duplicate_json_keys_are_not_accepted_as_canonical_facts(tmp_path):
@@ -195,4 +257,5 @@ def test_a_constructed_pending_receipt_is_refused_by_shape_validation_and_render
 def test_an_agent_supplied_verified_flag_cannot_clear_the_pending_interface():
     receipt = copy.deepcopy(pending_receipt())
     receipt["implementer_evidence"]["server_verified"] = True
+    assert receipt["implementer_evidence"]["server_verified"] is True
     assert load().validate(receipt)

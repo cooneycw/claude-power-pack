@@ -10,7 +10,12 @@ parser = argparse.ArgumentParser()
 parser.add_argument("--source-commit", required=True)
 parser.add_argument("--output", type=Path, required=True)
 parser.add_argument("--write", action="store_true")
+parser.add_argument("--reason", default=(
+    "Approved #2013/#2015 review capture, branch admission and honest limitation inputs; "
+    "checksum rows derive from the same Make build."
+))
 args = parser.parse_args()
+assert args.reason.strip(), "attribution requires a nonempty reason"
 head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
 assert args.source_commit == head, "attribute the exact checked-out source commit"
 args.output.parent.mkdir(parents=True, exist_ok=True)
@@ -38,8 +43,7 @@ for name, value in sorted(delta.items()):
         continue
     row = {"baseline": data["members"].get(name), "candidate": value,
            "source_commit": head,
-           "reason": "Approved #2013/#2015 review capture, branch admission and honest limitation inputs; "
-                     "checksum rows derive from the same Make build."}
+           "reason": args.reason.strip()}
     updated[name] = row
     changes.append({"path": name, "previous_candidate": previous.get(name, {}).get("candidate"), "derived": row})
 removed = sorted(previous.keys() - updated.keys())
@@ -47,6 +51,7 @@ assert not removed, "an existing attribution disappeared; inspect instead of sil
 data["attributed_input_delta"] = updated
 assert {key: value for key, value in data.items() if key != "attributed_input_delta"} == immutable
 proof = {"command": ["make", "codex-skills"], "source_commit": head,
+         "attribution_reason": args.reason.strip(),
          "historical_members": len(data["members"]),
          "immutable_sha256": hashlib.sha256(json.dumps(immutable, sort_keys=True).encode()).hexdigest(),
          "changes": changes, "write": args.write}

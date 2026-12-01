@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- Draft: validate closed derived-facts metadata for Codex implementers (Kyle #2863). Server-origin verification is pending; even structurally valid copied facts emit no receipt and cannot satisfy review enrolment.
 - Upgrade: after upgrading, re-run the receipt writer at the branch head (with review-tree capture) for any in-flight branch; a detached checkout must declare `--branch`. Full native review without a network probe records `--review-limitation network-unprobed`.
 
 

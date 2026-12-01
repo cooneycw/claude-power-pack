@@ -32,6 +32,7 @@ Schemas 1-4 retain historical shape validation, without a corpus migration.
 #: NEGATIVE-CONTROL: controls/counter-model-tree-unchanged
 #: NEGATIVE-CONTROL: controls/counter-model-required-review
 #: NEGATIVE-CONTROL: controls/counter-model-honest-labels
+#: NEGATIVE-CONTROL: controls/counter-model-facts
 
 WRITING, VALIDATING, AND ENROLMENT
 ---------------------------------
@@ -57,6 +58,7 @@ import stat
 import subprocess
 import sys
 import traceback
+import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -1617,10 +1619,192 @@ def _codex_rollout_identity(records: list[dict], expected: str | None = None) ->
     return ident
 
 
+# Draft receiver for Kyle #2863. These are consumer pins from the closed
+# contract at d32ddc7c, not values selected by an agent-supplied document.
+FACTS_READER_SHA256 = "fc833b792ba5ab3d5c7ddaf6b148172f0105c128cde57bd66fc3534e1b33acee"
+FACTS_MAX_BYTES = 256 * 1024
+FACTS_MODELS = {
+    "gpt-6-astra", "gpt-6.1-sol", "gpt-6.1-terra", "gpt-6-sol", "gpt-6-luna",
+    "gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna", "gpt-daybreak-blue-latest",
+    "gpt-daybreak-red-latest", "gpt-5.5", "codex-auto-review",
+}
+FACTS_RECORDS = {
+    "session_meta", "turn_context", "response_item", "world_state", "token_usage_record",
+    "compacted", "event_msg", "dynamic_tools_updated", "inter_agent_communication",
+    "inter_agent_communication_metadata", "security_risk_score", "realtime_item", "retained_context",
+}
+
+
+def _facts_require(ok: bool, reason: str = "facts do not match the closed schema") -> None:
+    if not ok:
+        # Never interpolate a supplied value, unknown key or parser exception.
+        raise EvidenceRefused(reason)
+
+
+def _facts_closed(value: object, keys: tuple[str, ...]) -> dict:
+    if not isinstance(value, dict) or set(value) != set(keys):
+        raise EvidenceRefused("facts do not match the closed schema")
+    return value
+
+
+def _facts_integer(value: object, minimum: int = 0, maximum: int = 2 ** 63 - 1) -> bool:
+    return type(value) is int and minimum <= value <= maximum
+
+
+def _facts_uuid(value: object) -> None:
+    _facts_require(isinstance(value, str))
+    try:
+        _facts_require(isinstance(value, str) and str(uuid.UUID(value)) == value)
+    except (ValueError, TypeError, AttributeError):
+        raise EvidenceRefused("facts do not match the closed schema") from None
+
+
+def _facts_stamp(value: object) -> datetime:
+    if not isinstance(value, str) or len(value) > 32 or not value.endswith("Z"):
+        raise EvidenceRefused("facts do not match the closed schema")
+    try:
+        parsed = datetime.fromisoformat(value)
+        _facts_require(parsed.utcoffset() == timezone.utc.utcoffset(None)
+                       and parsed.isoformat().replace("+00:00", "Z") == value)
+        return parsed
+    except (ValueError, OverflowError):
+        raise EvidenceRefused("facts do not match the closed schema") from None
+
+
+def rollout_facts_models(value: object, expected_head: object) -> list[str]:
+    """Check derived metadata; a successful return establishes NO server origin."""
+    if isinstance(value, dict) and value.get("outcome") == "unknown":
+        _facts_closed(value, ("outcome", "reason", "evidence_id", "envelope", "envelope_sha256", "error", "kind"))
+        _facts_require(value["error"] == "rollout attribution incomplete" and value["kind"] == "unavailable")
+        raise EvidenceUnknown("facts attribution is unavailable")
+    packet = _facts_closed(value, ("outcome", "reason", "evidence_id", "envelope", "envelope_sha256"))
+    _facts_require(packet["outcome"] == "available" and packet["reason"] is None)
+    envelope = _facts_closed(packet["envelope"], (
+        "version", "evidence_id", "observed_at", "caller_session_id", "target_session_id",
+        "target_managed_session_id", "target_run_id", "environment", "generation", "root",
+        "root_revision", "source_trust", "observation",
+    ))
+    _facts_require(type(envelope["version"]) is int and envelope["version"] == 1)
+    _facts_uuid(envelope["evidence_id"])
+    _facts_require(packet["evidence_id"] == envelope["evidence_id"])
+    _facts_stamp(envelope["observed_at"])
+    for key in ("caller_session_id", "target_session_id", "target_managed_session_id", "generation", "root_revision"):
+        _facts_require(_facts_integer(envelope[key], minimum=1))
+    _facts_require(envelope["target_run_id"] is None or _facts_integer(envelope["target_run_id"], minimum=1))
+    _facts_require(envelope["environment"] in ("dev", "prod", "test"))
+    _facts_require(envelope["source_trust"] == "session_writable")
+    _facts_uuid(envelope["root"])
+    observation = _facts_closed(envelope["observation"], (
+        "version", "outcome", "reason", "session_id", "generation", "root", "root_revision", "sha", "facts",
+    ))
+    _facts_require(type(observation["version"]) is int and observation["version"] == 1)
+    _facts_require(observation["outcome"] == "available" and observation["reason"] is None)
+    for outer, inner in (("target_managed_session_id", "session_id"), ("generation", "generation"),
+                         ("root", "root"), ("root_revision", "root_revision")):
+        _facts_require(type(observation[inner]) is type(envelope[outer]) and observation[inner] == envelope[outer])
+    _facts_require(isinstance(expected_head, str) and bool(re.fullmatch(r"[0-9a-f]{40}", expected_head))
+                   and observation["sha"] == expected_head, "reviewed SHA binding mismatch")
+    facts = _facts_closed(observation["facts"], (
+        "schema", "availability", "reason", "session_id", "cli_version", "reader_version", "reader_sha256",
+        "record_counts", "unknown_records", "turns", "attribution_complete", "sha", "sha_count", "sha_present",
+        "time_bounds", "source",
+    ))
+    _facts_require(type(facts["schema"]) is int and facts["schema"] == 1
+                   and type(facts["reader_version"]) is int and facts["reader_version"] == 1)
+    _facts_require(facts["availability"] == "available" and facts["reason"] is None
+                   and facts["attribution_complete"] is True and facts["session_id"] == envelope["root"])
+    _facts_require(facts["cli_version"] == "0.167.1" and facts["reader_sha256"] == FACTS_READER_SHA256)
+    _facts_require(facts["sha"] == expected_head, "reviewed SHA binding mismatch")
+    counts = facts["record_counts"]
+    _facts_require(isinstance(counts, dict) and set(counts) <= FACTS_RECORDS | {"unknown"})
+    _facts_require(all(_facts_integer(count, maximum=200_000) for count in counts.values())
+                   and 0 < sum(counts.values()) <= 200_000 and counts.get("unknown", 0) == 0)
+    _facts_require(type(facts["unknown_records"]) is int and facts["unknown_records"] == 0)
+    turns = facts["turns"]
+    _facts_require(isinstance(turns, list) and 0 < len(turns) <= 4096)
+    models = set()
+    for index, value in enumerate(turns):
+        turn = _facts_closed(value, ("index", "model", "effort"))
+        _facts_require(type(turn["index"]) is int and turn["index"] == index)
+        model, effort = turn["model"], turn["effort"]
+        _facts_require(isinstance(model, str) and model in FACTS_MODELS)
+        efforts = {"low", "medium", "high", "xhigh", "max", "ultra"}
+        if model in ("gpt-6-luna", "gpt-5.6-luna"):
+            efforts.remove("ultra")
+        if model == "gpt-5.5":
+            efforts -= {"max", "ultra"}
+        _facts_require(effort is None or isinstance(effort, str) and effort in efforts)
+        models.add(f"codex/{model}")
+    _facts_require(counts.get("session_meta") == 1 and counts.get("turn_context") == len(turns))
+    source = _facts_closed(facts["source"], ("bytes", "sha256", "complete_prefix"))
+    _facts_require(_facts_integer(source["bytes"], minimum=1, maximum=256 * 1024 * 1024)
+                   and isinstance(source["sha256"], str) and bool(re.fullmatch(r"[0-9a-f]{64}", source["sha256"]))
+                   and source["complete_prefix"] is True)
+    _facts_require(_facts_integer(facts["sha_count"], maximum=source["bytes"] // 40))
+    _facts_require(type(facts["sha_present"]) is bool and facts["sha_present"] == (facts["sha_count"] > 0))
+    _facts_require(facts["sha_count"] > 0, "reviewed SHA has no occurrences")
+    bounds = _facts_closed(facts["time_bounds"], ("first", "last"))
+    _facts_require(_facts_stamp(bounds["first"]) <= _facts_stamp(bounds["last"]))
+    digest = hashlib.sha256(json.dumps(envelope, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    _facts_require(packet["envelope_sha256"] == digest, "facts envelope digest mismatch")
+    return sorted(models)
+
+
+def verify_rollout_facts_origin(evidence: dict) -> None:
+    """Pending owner A/B decision: neither a UUID nor a local digest grants trust."""
+    raise EvidenceUnknown("immutable server record verification is pending (#2863); no facts receipt can be admitted")
+
+
+def _facts_pairs(pairs: list[tuple[str, object]]) -> dict:
+    value: dict = {}
+    for key, item in pairs:
+        _facts_require(key not in value, "duplicate JSON key in facts")
+        value[key] = item
+    return value
+
+
+def _read_implementer_facts(path: Path, head: str) -> tuple[list[str], dict]:
+    with path.open("rb") as stream:
+        raw = stream.read(FACTS_MAX_BYTES + 1)
+    _facts_require(len(raw) <= FACTS_MAX_BYTES, "facts document exceeds the bounded reply size")
+    try:
+        packet = json.loads(raw, object_pairs_hook=_facts_pairs)
+    except EvidenceRefused:
+        raise
+    except (ValueError, UnicodeError, RecursionError):
+        raise EvidenceRefused("facts are not unambiguous bounded JSON") from None
+    models = rollout_facts_models(packet, head)
+    evidence = {
+        "kind": "rollout_facts", "runtime": "codex", "models": models, "facts_file": path.name,
+        "observation": packet, "sources": [{"path": path.name, "sha256": hashlib.sha256(raw).hexdigest(),
+                                             "bytes": len(raw), "format": "kyle-rollout-facts-v1"}],
+    }
+    verify_rollout_facts_origin(evidence)
+    return models, evidence
+
+
+def _validate_facts_evidence(evidence: dict, head: object, identities: list) -> None:
+    _facts_closed(evidence, ("kind", "runtime", "models", "facts_file", "observation", "sources"))
+    _facts_require(evidence["kind"] == "rollout_facts" and evidence["runtime"] == "codex")
+    models = rollout_facts_models(evidence["observation"], head)
+    _facts_require(models == identities and evidence["models"] == identities)
+    sources = evidence["sources"]
+    _facts_require(isinstance(sources, list) and len(sources) == 1)
+    source = _facts_closed(sources[0], ("path", "sha256", "bytes", "format"))
+    path = source["path"]
+    _facts_require(isinstance(path, str) and bool(path) and not Path(path).is_absolute()
+                   and ".." not in Path(path).parts and evidence["facts_file"] == path)
+    _facts_require(source["format"] == "kyle-rollout-facts-v1"
+                   and isinstance(source["sha256"], str) and bool(re.fullmatch(r"[0-9a-f]{64}", source["sha256"]))
+                   and _facts_integer(source["bytes"], minimum=1, maximum=FACTS_MAX_BYTES))
+    verify_rollout_facts_origin(evidence)
+
+
 def _adapter(args: argparse.Namespace, role: str) -> tuple[list[str], dict, list[dict]]:
     """Role-neutral evidence selection. No adapter accepts a model argument."""
     selectors = [
-        (kind, getattr(args, f"{role}_{kind}", None)) for kind in ("thread_id", "rollout", "session_id", "exec_log")
+        (kind, getattr(args, f"{role}_{kind}", None))
+        for kind in ("thread_id", "rollout", "session_id", "exec_log", "facts")
     ]
     selected = [(kind, value) for kind, value in selectors if value is not None and value != ""]
     if not selected and role == "implementer":
@@ -1631,6 +1815,11 @@ def _adapter(args: argparse.Namespace, role: str) -> tuple[list[str], dict, list
     if len(selected) != 1:
         raise EvidenceUnknown(f"{role} requires exactly one evidence selector (thread, rollout, session or exec log)")
     kind, value = selected[0]
+    if kind == "facts":
+        if role != "implementer":
+            raise EvidenceRefused("facts evidence only describes a Codex implementer")
+        models, facts_evidence = _read_implementer_facts(value, args.head)
+        return models, facts_evidence, []
     sources: list[dict] = []
     runtime = "claude" if kind == "session_id" else "codex"
     stream: list[dict] = []
@@ -2642,6 +2831,13 @@ def _validate_adapters(receipt: dict, source: str, implementers: list[str], revi
             continue
         runtime = evidence.get("runtime")
         kind = evidence.get("kind")
+        if kind == "rollout_facts":
+            try:
+                _facts_require(role == "implementer", "facts evidence only describes a Codex implementer")
+                _validate_facts_evidence(evidence, receipt.get("head"), identities)
+            except (EvidenceUnknown, EvidenceRefused) as exc:
+                require(False, str(exc))
+            continue
         require(
             isinstance(runtime, str) and runtime in ("codex", "claude", "qwen-code", "opencode"),
             f"{role} has an unsupported evidence runtime",
@@ -4239,6 +4435,8 @@ def main() -> int:
     w.add_argument("--reviewer-thread-id", help="derive reviewer from its own Codex rollout")
     w.add_argument("--reviewer-rollout", type=Path, help="explicit reviewer Codex rollout file")
     w.add_argument("--implementer-rollout", type=Path, help="explicit implementer Codex rollout file")
+    w.add_argument("--implementer-facts", type=Path,
+                   help="draft closed Kyle derived facts; server verification is pending, so no receipt is emitted")
     w.add_argument("--required", action="store_true",
                    help="enforce REQUIRED-review scope/network policy on this new receipt")
     w.add_argument("--review-tree", type=Path, help="before/after observations produced around this review")
@@ -4346,7 +4544,7 @@ def main() -> int:
         args.direction = DIRECTION_DEFAULT
         for role in ("implementer", "reviewer"):
             supplied = [getattr(args, f"{role}_{kind}", None)
-                        for kind in ("thread_id", "rollout", "session_id", "exec_log")]
+                        for kind in ("thread_id", "rollout", "session_id", "exec_log", "facts")]
             if sum(bool(value) for value in supplied) > 1:
                 ap.error(f"{role} evidence selectors cannot be combined; name exactly one source")
         if args.implementer_exec_log and not any((args.reviewer_session_id, args.reviewer_thread_id,
@@ -4360,6 +4558,8 @@ def main() -> int:
         ap.error("--implementer-session-id (Claude) and --implementer-thread-id (Codex) "
                  "name two different implementers; pass the one that wrote the change")
     if args.cmd == "write" and args.status == "skipped":
+        if args.implementer_facts:
+            ap.error("--implementer-facts requires --status ran and an explicit --head")
         if args.implementer_rollout:
             ap.error("--implementer-rollout requires --status ran; a Codex skip uses --implementer-thread-id")
         if any((args.implementer_exec_log, args.reviewer_session_id, args.reviewer_thread_id, args.reviewer_rollout)):
@@ -4370,6 +4570,8 @@ def main() -> int:
             and args.reviewer_exec_log is not None):
         ap.error("--status skipped must not carry --reviewer-exec-log; no review happened")
     if args.cmd == "write" and args.status == "ran":
+        if args.implementer_facts and not args.head:
+            ap.error("--implementer-facts requires an explicit reviewed --head")
         escalation_flags = {
             "--escalated-by": args.escalated_by,
             "--escalation-ref": args.escalation_ref,

@@ -1,0 +1,80 @@
+{
+  "envelope": {
+    "caller_session_id": 1,
+    "environment": "dev",
+    "evidence_id": "cfb9cd80-5b67-4ec2-bfa1-79c5bf2998c9",
+    "generation": 1,
+    "observation": {
+      "facts": {
+        "attribution_complete": true,
+        "availability": "available",
+        "cli_version": "0.167.1",
+        "reader_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+        "reader_version": 1,
+        "reason": null,
+        "record_counts": {
+          "compacted": 1,
+          "dynamic_tools_updated": 1,
+          "event_msg": 40,
+          "inter_agent_communication": 1,
+          "inter_agent_communication_metadata": 1,
+          "realtime_item": 4,
+          "response_item": 16,
+          "retained_context": 2,
+          "security_risk_score": 1,
+          "session_meta": 1,
+          "token_usage_record": 1,
+          "turn_context": 2,
+          "world_state": 1
+        },
+        "schema": 1,
+        "session_id": "00000000-0000-4000-8000-000000000001",
+        "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "sha_count": 4,
+        "sha_present": true,
+        "source": {
+          "bytes": 16244,
+          "complete_prefix": true,
+          "sha256": "4b7dc4d0e8461557cfe3e67cc10f0bd71865ca647ee375c34766e30fcca57308"
+        },
+        "time_bounds": {
+          "first": "2026-11-30T00:00:00Z",
+          "last": "2026-11-30T00:00:01Z"
+        },
+        "turns": [
+          {
+            "effort": "high",
+            "index": 0,
+            "model": "gpt-6.1-sol"
+          },
+          {
+            "effort": "max",
+            "index": 1,
+            "model": "gpt-6-astra"
+          }
+        ],
+        "unknown_records": 0
+      },
+      "generation": 1,
+      "outcome": "available",
+      "reason": null,
+      "root": "00000000-0000-4000-8000-000000000001",
+      "root_revision": 1,
+      "session_id": 2,
+      "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "version": 1
+    },
+    "observed_at": "2026-12-01T07:45:22.391108Z",
+    "root": "00000000-0000-4000-8000-000000000001",
+    "root_revision": 1,
+    "source_trust": "session_writable",
+    "target_managed_session_id": 2,
+    "target_run_id": 1,
+    "target_session_id": 2,
+    "version": 1
+  },
+  "envelope_sha256": "0ddf1d5fbc0c3c9346804e05f5c3d1c85201af2de6c16570ef66527546f81ac3",
+  "evidence_id": "cfb9cd80-5b67-4ec2-bfa1-79c5bf2998c9",
+  "outcome": "available",
+  "reason": null
+}

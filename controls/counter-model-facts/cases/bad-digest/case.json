@@ -1,0 +1,9 @@
+{
+  "mode": "facts",
+  "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "plant": [
+    "envelope_sha256"
+  ],
+  "value": "0000000000000000000000000000000000000000000000000000000000000000",
+  "diagnostic": "facts envelope digest mismatch"
+}

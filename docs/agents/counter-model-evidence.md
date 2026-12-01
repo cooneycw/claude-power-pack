@@ -46,6 +46,30 @@ it cannot back a receipt: the reviewer's model is read from the rollout. When
 the writer finds no rollout for a thread it says to check this first (issue
 #1710).
 
+## Draft derived-facts implementer variant (Kyle #2863)
+
+`write --implementer-facts <file> --head <reviewed-sha>` selects the draft
+Codex `rollout_facts` implementer variant instead of a retained rollout. It
+checks the closed Kyle envelope and typed observation, consumer-pinned
+CLI/schema/reader identity, complete ordered model/effort attribution, source
+boundary/digest, numeric session/generation bindings and the exact reviewed
+SHA with a positive literal occurrence count. The MCP SessionRecord ID,
+executor ManagedSession ID and native Codex UUID are different identities.
+The source remains session-writable; the digest does not attest authorship.
+
+The server-origin interface is **pending** an owner decision. Valid copied
+facts therefore return UNKNOWN and emit **no receipt**. A locally recomputed
+digest, invented evidence UUID or agent-supplied verified flag cannot clear
+that state. Constructed receipts carrying this variant also fail validation
+and rendering. No fetch endpoint, credential, upload, fallback trust rule or
+new default workflow is implemented by this draft.
+
+The structural corpus is byte-identical output from actual Kyle core calls and
+PostgreSQL evidence inserts over a synthetic reader corpus. Pin/capture hashes
+live in `tests/fixtures/counter_model/facts/`. This exercises the receiver with
+the real producer's output, not a copied schema sketch. It does not test live
+authenticated evidence lookup or qualify a production executor deployment.
+
 ## Bind the reviewed artifact
 
 Commit an implementation checkpoint before requesting a receipt-bound review.

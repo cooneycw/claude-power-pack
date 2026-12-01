@@ -1,0 +1,12 @@
+{
+  "mode": "facts",
+  "head": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "plant": [
+    "envelope",
+    "observation",
+    "facts",
+    "sha_count"
+  ],
+  "value": 0,
+  "diagnostic": "reviewed SHA has no occurrences"
+}
