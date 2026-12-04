@@ -312,6 +312,8 @@ def test_dual_reader_transition_still_refuses_unlisted_or_wrong_typed_seals(prof
 def test_new_producer_packet_bytes_match_the_new_capture_manifest():
     directory = FIXTURES / 'persisted-metadata-fix'
     manifest = json.loads((directory / 'core-manifest.json').read_text())
+    pin = json.loads((FIXTURES / 'pin.json').read_text())
+    assert manifest['producer_commit'] == pin['transition']['new_producer_commit']
     for upstream, local in [('available.json', 'available.json'), ('zero-sha.json', 'absent-sha.json'),
                             ('unknown.json', 'unknown.json')]:
         assert hashlib.sha256((directory / local).read_bytes()).hexdigest() == manifest['files'][upstream]['sha256']

@@ -2,7 +2,7 @@
   "version": 1,
   "synthetic_only": true,
   "origin": "actual core.rollout_facts.observe_target with PostgreSQL evidence insert and canonical reader over synthetic corpus",
-  "producer_commit": "0774c2c125118f3e90e5c82a03ad95112ec81fc1",
+  "producer_commit": "afe559e7bb344b0863e3adfe364c501cddc3fac9",
   "producer_core_sha256": "aa61428975e5863f3511e48b50a96f917513b0b2a5d4a09de55710ee23d65f80",
   "reader_sha256": "be60d8e4b49f91ef34cdc4caad5b503521ceedfed7f98cbb650d0bf9f851dbf3",
   "source_fixture_sha256": "4b7dc4d0e8461557cfe3e67cc10f0bd71865ca647ee375c34766e30fcca57308",
@@ -27,5 +27,6 @@
       "attribution_complete": false
     }
   },
-  "producer_revision": "base commit plus closed-union image/audio schema repair sealed by reader_sha256; actual observe_target and isolated PostgreSQL inserts"
+  "producer_revision": "Packets copied byte-for-byte from the core-evidence files published at producer_commit; generated through actual observe_target and isolated PostgreSQL inserts with the final be60d8e4 reader. Original upstream manifest recorded its pre-commit base in producer_commit; corrected here to the immutable source/output commit.",
+  "upstream_manifest_sha256": "219baf83f6f147907ebbe62d210fe84d99896c9cccf4b6ab2e6069d9f65d64c4"
 }
