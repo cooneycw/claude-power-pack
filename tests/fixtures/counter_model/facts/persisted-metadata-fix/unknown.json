@@ -1,0 +1,71 @@
+{
+  "envelope": {
+    "caller_session_id": 5,
+    "environment": "dev",
+    "evidence_id": "5219ec92-c14f-4a69-9ec8-94d0869be37f",
+    "generation": 1,
+    "observation": {
+      "facts": {
+        "attribution_complete": false,
+        "availability": "unknown",
+        "cli_version": "0.167.1",
+        "reader_sha256": "c621c5255dc13f04ee1b595519dda0f05f768202040bc254365ecbde42f2e803",
+        "reader_version": 1,
+        "reason": "unknown_model",
+        "record_counts": {
+          "compacted": 1,
+          "dynamic_tools_updated": 1,
+          "event_msg": 40,
+          "inter_agent_communication": 1,
+          "inter_agent_communication_metadata": 1,
+          "realtime_item": 4,
+          "response_item": 16,
+          "retained_context": 2,
+          "security_risk_score": 1,
+          "session_meta": 1,
+          "token_usage_record": 1,
+          "turn_context": 2,
+          "world_state": 1
+        },
+        "schema": 1,
+        "session_id": "00000000-0000-4000-8000-000000000001",
+        "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "sha_count": 4,
+        "sha_present": true,
+        "source": {
+          "bytes": 17476,
+          "complete_prefix": true,
+          "sha256": "ec2f7b086190c01b208747d78e58a9db644e1966a7428c72fa411225c06254f8"
+        },
+        "time_bounds": {
+          "first": "2026-11-30T00:00:00Z",
+          "last": "2026-11-30T00:00:01Z"
+        },
+        "turns": [],
+        "unknown_records": 1
+      },
+      "generation": 1,
+      "outcome": "unknown",
+      "reason": "unknown_model",
+      "root": "00000000-0000-4000-8000-000000000001",
+      "root_revision": 1,
+      "session_id": 6,
+      "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "version": 1
+    },
+    "observed_at": "2026-12-04T01:57:48.804283Z",
+    "root": "00000000-0000-4000-8000-000000000001",
+    "root_revision": 1,
+    "source_trust": "session_writable",
+    "target_managed_session_id": 6,
+    "target_run_id": 3,
+    "target_session_id": 6,
+    "version": 1
+  },
+  "envelope_sha256": "cd43fcff2b3b6f3bcc5ade9e1898286f8be4974125425f76496240d0918dcfee",
+  "error": "rollout attribution incomplete",
+  "evidence_id": "5219ec92-c14f-4a69-9ec8-94d0869be37f",
+  "kind": "unavailable",
+  "outcome": "unknown",
+  "reason": "unknown_model"
+}

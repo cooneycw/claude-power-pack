@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "synthetic_only": true,
+  "origin": "actual core.rollout_facts.observe_target with PostgreSQL evidence insert and canonical reader over synthetic corpus",
+  "producer_commit": "d77b24d5ae2b1103bff93a00a1cbc3cef085542f",
+  "producer_core_sha256": "aa61428975e5863f3511e48b50a96f917513b0b2a5d4a09de55710ee23d65f80",
+  "reader_sha256": "c621c5255dc13f04ee1b595519dda0f05f768202040bc254365ecbde42f2e803",
+  "source_fixture_sha256": "4b7dc4d0e8461557cfe3e67cc10f0bd71865ca647ee375c34766e30fcca57308",
+  "provenance": "structural corpus only; copied JSON cannot establish server origin",
+  "files": {
+    "available.json": {
+      "sha256": "66a1f5136fd3a4ba2753fa000a11349690a9fcb316b79fc91aded6761e45dfca",
+      "outcome": "available",
+      "sha_count": 4,
+      "attribution_complete": true
+    },
+    "zero-sha.json": {
+      "sha256": "89a753171c356a245c6792bcbd9a0c1790366436c23738cf14dbb8818abb2faf",
+      "outcome": "available",
+      "sha_count": 0,
+      "attribution_complete": true
+    },
+    "unknown.json": {
+      "sha256": "9ebe9cddedd2cd29cab03c3eeed8807b28fbb0f4e877c3ab08907112405b8dd1",
+      "outcome": "unknown",
+      "sha_count": 4,
+      "attribution_complete": false
+    }
+  },
+  "producer_revision": "base commit plus persisted-metadata schema repair sealed by reader_sha256; generated through actual observe_target and isolated PostgreSQL inserts"
+}
