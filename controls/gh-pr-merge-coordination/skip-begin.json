@@ -1,0 +1,6 @@
+{
+  "name": "skip-durable-begin-before-remote-merge",
+  "needle": "        with self.mutex:\n",
+  "replacement": "        if args[0] == 'begin-merge':\n            return 0, {'state': 'merge_begun', 'barrier': {'id': 23, 'request_id': self.fence['request_id'], 'generation': self.fence['generation'], 'repo': self.repo, 'pr': int(self.pr), 'state': 'unknown', 'squash_sha': None}}\n        with self.mutex:\n",
+  "expected": "the unchanged ordering assertion fails because begin-merge is absent from the actual fake-client transcript"
+}

@@ -1,0 +1,248 @@
+"""Exercise the real merge helper with fake GH and fake lease transcripts."""
+
+from __future__ import annotations
+
+import json
+import os
+import shlex
+import shutil
+import signal
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import pytest
+
+from tests import test_gh_pr_merge as merge
+
+pytestmark = pytest.mark.skipif(
+    shutil.which("bash") is None or shutil.which("python3") is None,
+    reason="real merge helper needs bash and python3",
+)
+SQUASH = "a" * 40
+
+
+def fake_lock(tmp_path, log, scenario="success"):
+    script = merge.ROOT / "tests/fixtures/gh-pr-merge-coordination/fake-lock.py"
+    return {
+        "CPP_KYLE_LOCK_BIN": str(script),
+        "MERGE_LOCK_LOG": str(log),
+        "MERGE_LOCK_SCENARIO": scenario,
+        "CPP_KYLE_MERGE_CI_POLL_SECONDS": "0.01",
+        "CPP_KYLE_MERGE_CI_WAIT_SECONDS": "0.1",
+    }
+
+
+def invoke(tmp_path, scenario="success", on=True, outcomes=None, slow_merge=False, already=False):
+    stubs = merge._make_stubs(
+        tmp_path, merge_commit=SQUASH, merge_outcomes=outcomes, pr_state_before="MERGED" if already else "OPEN"
+    )
+    extra = fake_lock(tmp_path, stubs["_call_log"], scenario)
+    extra["CLAUDE_PLUGIN_ROOT"] = str(merge.ROOT)
+    extra["CPP_KYLE_COORDINATION_ADMISSION"] = "1" if on else "0"
+    if slow_merge:
+        binary = Path(stubs["GH_PR_MERGE_GH"])
+        original = binary.with_name("gh-original")
+        binary.rename(original)
+        active = str(stubs["_call_log"]) + ".active"
+        assert not Path(active).exists()
+        binary.write_text(
+            '#!/usr/bin/env bash\nif [[ "$1 $2" == "pr merge" ]]; then\n'
+            + "touch "
+            + shlex.quote(active)
+            + "\nsleep 0.3\n"
+            + shlex.quote(str(original))
+            + ' "$@"\ncode=$?\nrm -f '
+            + shlex.quote(active)
+            + '\nexit "$code"\nfi\nexec '
+            + shlex.quote(str(original))
+            + ' "$@"\n'
+        )
+        binary.chmod(0o755)
+        extra["CPP_KYLE_MERGE_RENEW_SECONDS"] = "0.01"
+    result = merge._run(merge._linked_worktree(tmp_path), stubs, "42", "issue-2021", extra_env=extra)
+    return result, merge._calls(stubs)
+
+
+def actions(calls):
+    return [
+        (json.loads(row[5:])[0] if row.startswith("lock ") else "merge")
+        for row in calls
+        if row.startswith("lock ") or row.startswith("gh pr merge")
+    ]
+
+
+def assert_barrier_order(calls):
+    observed = actions(calls)
+    required = ["acquire", "begin-merge", "merge", "record-merge", "ci", "release"]
+    assert all(item in observed for item in required), observed
+    assert [observed.index(item) for item in required] == sorted(observed.index(item) for item in required)
+    assert observed.count("begin-merge") == observed.count("record-merge") == observed.count("release") == 1
+
+
+def test_admission_merge_records_barrier_and_holds_until_main_ci(tmp_path):
+    result, calls = invoke(tmp_path)
+    assert result.returncode == 0, result.stderr
+    assert_barrier_order(calls)
+
+
+@pytest.mark.parametrize("scenario", ["unavailable", "begin-unavailable", "lost-before-merge"])
+def test_authority_unavailable_or_lost_never_merges(tmp_path, scenario):
+    result, calls = invoke(tmp_path, scenario)
+    assert result.returncode == 75, result.stderr
+    assert "merge" not in actions(calls)
+
+
+@pytest.mark.parametrize("scenario", ["red", "cancelled"])
+def test_main_ci_failure_releases_as_red(tmp_path, scenario):
+    result, calls = invoke(tmp_path, scenario)
+    assert result.returncode != 0, result.stderr
+    assert_barrier_order(calls)
+    assert "GH_PR_MERGE_MAIN_CI: failure" in result.stdout
+
+
+def test_admission_off_keeps_legacy_merge_and_never_calls_lock(tmp_path):
+    result, calls = invoke(tmp_path, on=False)
+    assert result.returncode == 0, result.stderr
+    assert actions(calls) == ["merge"]
+
+
+def test_base_retry_reuses_one_begin_and_one_record(tmp_path):
+    result, calls = invoke(tmp_path, outcomes=[(1, "Base branch was modified"), (0, "")])
+    assert result.returncode == 0, result.stderr
+    assert_barrier_order(calls)
+    assert actions(calls).count("merge") == 2
+
+
+def test_renewal_continues_during_the_blocking_remote_command(tmp_path):
+    result, calls = invoke(tmp_path, slow_merge=True)
+    assert result.returncode == 0, result.stderr
+    assert calls.count("event heartbeat-during-merge") >= 2
+    assert_barrier_order(calls)
+
+
+def test_renewal_loss_stops_inflight_work_and_never_records_a_guess(tmp_path):
+    result, calls = invoke(tmp_path, scenario="lost-during-merge", slow_merge=True)
+    assert result.returncode == 75, result.stderr
+    assert "begin-merge" in actions(calls)
+    assert "record-merge" not in actions(calls)
+    assert "release" in actions(calls)
+
+
+def test_pending_ci_holds_the_lease_until_terminal(tmp_path):
+    result, calls = invoke(tmp_path, scenario="pending-then-success")
+    assert result.returncode == 0, result.stderr
+    assert actions(calls).count("ci") == 3
+    assert actions(calls)[-1] == "release"
+
+
+@pytest.mark.parametrize("scenario", ["record-unavailable", "ci-unavailable"])
+def test_postmerge_uncertainty_is_wait_not_success(tmp_path, scenario):
+    result, calls = invoke(tmp_path, scenario=scenario)
+    assert result.returncode == 75, result.stderr
+    assert actions(calls).count("merge") == 1
+    assert actions(calls)[-1] == "release"
+
+
+def test_already_merged_red_ci_is_not_relabelled_green(tmp_path):
+    result, calls = invoke(tmp_path, scenario="red", already=True)
+    assert result.returncode == 1, result.stderr
+    assert actions(calls) == ["ci"]
+
+
+def test_committed_skip_begin_mutant_fails_the_same_transcript_check(tmp_path, monkeypatch):
+    case = json.loads((merge.ROOT / "controls/gh-pr-merge-coordination/skip-begin.json").read_text())
+    driver = tmp_path / "driver"
+    scripts = driver / "scripts"
+    scripts.mkdir(parents=True)
+    for name in ("gh-pr-merge.sh", "coordination-admission.sh", "gh-pr-merge-coordination.py"):
+        shutil.copyfile(merge.ROOT / "scripts" / name, scripts / name)
+    helper = scripts / "gh-pr-merge-coordination.py"
+    text = helper.read_text()
+    assert text.count(case["needle"]) == 1
+    helper.write_text(text.replace(case["needle"], case["replacement"]))
+    monkeypatch.setattr(merge, "SCRIPT", scripts / "gh-pr-merge.sh")
+    run = tmp_path / "case"
+    run.mkdir()
+    result, calls = invoke(run)
+    assert result.returncode == 0, result.stderr
+    assert "begin-merge" not in actions(calls)
+    with pytest.raises(AssertionError):
+        assert_barrier_order(calls)
+
+
+def test_admission_off_stdout_stderr_and_effects_equal_the_committed_prefix(tmp_path, monkeypatch):
+    stubs = merge._make_stubs(tmp_path, merge_commit=SQUASH)
+    cwd = merge._linked_worktree(tmp_path)
+    extra = dict(CPP_KYLE_COORDINATION_ADMISSION="0", CLAUDE_PLUGIN_ROOT=str(merge.ROOT))
+    current = merge._run(cwd, stubs, "42", "issue-2021", extra_env=extra)
+    current_calls = merge._calls(stubs)
+    stubs["_call_log"].unlink()
+    anchor = merge.ROOT / "controls/gh-pr-merge-coordination/anchors/cda330b1-gh-pr-merge.sh"
+    monkeypatch.setattr(merge, "SCRIPT", anchor)
+    prefix = merge._run(cwd, stubs, "42", "issue-2021", extra_env=extra)
+    assert current.returncode == prefix.returncode == 0
+    assert current.stdout == prefix.stdout
+    assert current.stderr == prefix.stderr
+    assert current_calls == merge._calls(stubs)
+
+
+@pytest.mark.parametrize("case,expected", [("good-held", 0), ("bad-unavailable", 1), ("bad-begin-unavailable", 1)])
+def test_registered_real_entry_control_and_blind_anchor(case, expected):
+    family = merge.ROOT / "controls/gh-pr-merge-coordination"
+    for gate, answer in [
+        (merge.ROOT / "scripts/gh-pr-merge-coordination.py", expected),
+        (family / "anchors/blind.py", 0),
+    ]:
+        result = subprocess.run(
+            [sys.executable, str(family / "run_case.py"), str(gate), str(family / "cases" / case)],
+            cwd=merge.ROOT,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert result.returncode == answer, result.stdout + result.stderr
+        assert (
+            "MERGE_COORDINATION_CONTROL: refused before merge" if answer == 1 else "MERGE_COORDINATION_CONTROL: merged"
+        ) in result.stdout
+
+
+def test_interrupt_stops_the_child_before_releasing_the_lease(tmp_path):
+    runner = tmp_path / "runner.py"
+    active = tmp_path / "calls.log.active"
+    assert not active.exists()
+    runner.write_text(
+        "import sys\n"
+        + "sys.path.insert(0, "
+        + repr(str(merge.ROOT))
+        + ")\n"
+        + "from pathlib import Path\n"
+        + "from tests.test_gh_pr_merge_coordination import invoke\n"
+        + "result,calls=invoke(Path("
+        + repr(str(tmp_path))
+        + "),slow_merge=True)\n"
+        + "raise SystemExit(result.returncode)\n"
+    )
+    # The fake acquire records its own direct parent's PID, not a process-name
+    # search that could select an unrelated running merge.
+    result = subprocess.Popen([sys.executable, str(runner)], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    deadline = time.monotonic() + 10
+    coordinator = None
+    try:
+        while time.monotonic() < deadline and result.poll() is None:
+            if active.exists():
+                coordinator = int((tmp_path / "calls.log.coordinator.pid").read_text())
+                break
+            time.sleep(0.005)
+        assert active.exists() and coordinator is not None
+        os.kill(coordinator, signal.SIGTERM)
+        stdout, stderr = result.communicate(timeout=10)
+        assert result.returncode == 75, stdout + stderr
+        calls = (tmp_path / "calls.log").read_text().splitlines()
+        assert actions(calls)[-1] == "release"
+        assert "record-merge" not in actions(calls)
+    finally:
+        if result.poll() is None:
+            result.kill()
+            result.communicate()

@@ -628,6 +628,7 @@ def _run(
         record.write_text("pipeline:\n  providers: [woodpecker]\n")
     env = os.environ.copy()
     env.pop("CPP_KYLE_COORDINATION_ADMISSION", None)
+    env.pop("CPP_GH_MERGE_SOCKET", None)
     env["CPP_COORDINATION_ADMISSION_FILE"] = str(cwd / "absent-coordination-flag")
     env.pop("GH_PR_MERGE_STRICT_DELETIONS", None)  # host setting must not leak in
     # A real WOODPECKER_API_TOKEN/SERVER on the host must never leak into a test -
@@ -675,6 +676,11 @@ def _run(
     env["GH_PR_MERGE_GH"] = stubs["GH_PR_MERGE_GH"]
     env["GH_PR_MERGE_GIT"] = stubs["GH_PR_MERGE_GIT"]
     env["GH_PR_MERGE_CURL"] = stubs["GH_PR_MERGE_CURL"]
+    # Admission cases must never reach a real authority, even on a managed host.
+    if not extra_env or "CPP_KYLE_LOCK_BIN" not in extra_env:
+        env["CPP_KYLE_LOCK_BIN"] = str(ROOT / "tests/fixtures/gh-pr-merge-coordination/fake-lock.py")
+        env["MERGE_LOCK_LOG"] = str(stubs["_call_log"])
+        env["MERGE_LOCK_SCENARIO"] = "success"
     return subprocess.run(
         ["bash", str(SCRIPT), *args],
         check=False,
@@ -4158,6 +4164,7 @@ def test_report_base_advance_degrades_cleanly_with_no_root(tmp_path: Path) -> No
 @pytest.mark.parametrize("signal", [None, "", "0", "unknown", "true", "1"])
 def test_coordination_signal_preserves_queue_unless_explicitly_enabled(tmp_path: Path, signal: str | None):
     stubs = _make_stubs(tmp_path, merge_exit=0, pr_state="MERGED",
+                        merge_commit="a" * 40,
                         woodpecker_pipeline_statuses=["pending", "pending", "running"])
     extra = {"WOODPECKER_API_TOKEN": "test-token"}
     if signal is not None:

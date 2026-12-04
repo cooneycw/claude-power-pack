@@ -418,6 +418,11 @@
       "class": "tested",
       "consumer": "tests/test_review_yield_report.py",
       "reason": "Informational report reached from monthly:create; committed fixture pair flags missing provenance and preserves UNKNOWN, without gating creation (#1865)."
+    },
+    "gh-pr-merge-coordination.py": {
+      "class": "tested",
+      "consumer": "tests/test_gh_pr_merge_coordination.py",
+      "reason": "Real merge shell entry point with fake GH and fake lock transcripts; registered refusal controls and committed skip-begin mutant. No live authority is invoked."
     }
   }
 }
