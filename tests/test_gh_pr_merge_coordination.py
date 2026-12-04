@@ -161,11 +161,46 @@ def test_renewal_loss_stops_inflight_work_and_never_records_a_guess(tmp_path):
     assert "release" in actions(calls)
 
 
-def test_pending_ci_holds_the_lease_until_terminal(tmp_path):
+def test_pending_ci_holds_the_lease_until_terminal(tmp_path, monkeypatch):
+    # One available reply can take longer than the old entire 0.1-second budget.
+    delay = 0.15
+    assert delay > 0.1, "the slow-reply precondition must exceed the old budget"
+    monkeypatch.setenv("MERGE_LOCK_CI_DELAY_SECONDS", str(delay))
     result, calls = invoke(tmp_path, scenario="pending-then-success")
     assert result.returncode == 0, result.stderr
-    assert actions(calls).count("ci") == 3
-    assert actions(calls)[-1] == "release"
+    assert_pending_ci_terminal_order(calls)
+
+
+def assert_pending_ci_terminal_order(calls):
+    events = actions(calls)
+    assert events.count("ci") == 3
+    assert events.count("release") == 1, "release must occur exactly once"
+    assert all(index < events.index("release") for index, event in enumerate(events) if event == "ci"), (
+        "release must follow the third, terminal CI reply"
+    )
+    assert events[-1] == "release"
+
+
+def test_early_release_mutant_fails_the_pending_ci_order_check(tmp_path, monkeypatch):
+    scripts = tmp_path / "driver/scripts"
+    scripts.mkdir(parents=True)
+    for name in ("gh-pr-merge.sh", "coordination-admission.sh", "gh-pr-merge-coordination.py"):
+        shutil.copyfile(merge.ROOT / "scripts" / name, scripts / name)
+    helper = scripts / "gh-pr-merge-coordination.py"
+    text = helper.read_text()
+    needle = "        deadline = time.monotonic() + self.wait_seconds"
+    assert text.count(needle) == 1, "the mutant must target the actual CI wait"
+    helper.write_text(text.replace(needle, "        self.release()\n" + needle))
+    monkeypatch.setattr(merge, "SCRIPT", scripts / "gh-pr-merge.sh")
+    run = tmp_path / "case"
+    run.mkdir()
+    result, calls = invoke(run, scenario="pending-then-success")
+    assert result.returncode == 0, result.stderr
+    events = actions(calls)
+    assert events.count("release") == 2, "plant an early release plus normal cleanup"
+    assert events.index("release") < events.index("ci"), "plant release before CI is terminal"
+    with pytest.raises(AssertionError, match="release"):
+        assert_pending_ci_terminal_order(calls)
 
 
 @pytest.mark.parametrize("scenario", ["record-unavailable", "ci-unavailable"])

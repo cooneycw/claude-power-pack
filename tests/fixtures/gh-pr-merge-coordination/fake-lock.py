@@ -3,6 +3,7 @@ import json
 import os
 import pathlib
 import sys
+import time
 
 args = sys.argv[1:]
 action = args[0]
@@ -60,6 +61,7 @@ elif action == "record-merge":
         sys.exit(75)
     print(json.dumps({"state": "merge_recorded", "barrier": barrier}))
 elif action == "ci":
+    time.sleep(float(os.environ.get("MERGE_LOCK_CI_DELAY_SECONDS", "0")))
     assert value("--sha") == "a" * 40 and value("--event") == "push" and value("--branch") == "main"
     if scenario == "pending-then-success" and counts[action] <= 2 or scenario == "ci-unavailable":
         print(json.dumps({"status": "running", "availability": "available"}))

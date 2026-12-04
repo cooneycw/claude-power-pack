@@ -676,6 +676,6 @@ def fake_lock(tmp_path, log, scenario="success"):
         "MERGE_LOCK_LOG": str(log),
         "MERGE_LOCK_SCENARIO": scenario,
         "CPP_KYLE_MERGE_CI_POLL_SECONDS": "0.01",
-        "CPP_KYLE_MERGE_CI_WAIT_SECONDS": "0.1",
+        "CPP_KYLE_MERGE_CI_WAIT_SECONDS": "0.1" if scenario == "ci-unavailable" else "5",
     }
 
