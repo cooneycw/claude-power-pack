@@ -14,6 +14,8 @@ population is `cooneycw/kyle`, `cooneycw/skillc` and
 `cooneycw/claude-power-pack`. The authority still decides eligibility;
 CPP requires Kyle #2919's server allowlist before its merge path is activated.
 Other repositories retain their existing behavior.
+The invocation retains its entry profile; changing the rollout flag cannot
+drop an already-owned durable barrier or hide its terminal main-CI result.
 
 The Python parent starts no lease during the existing PR preflights. A private
 local callback immediately before each real `gh pr merge` acquires once,

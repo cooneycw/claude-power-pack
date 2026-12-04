@@ -471,7 +471,11 @@ if [[ -z "$PR_NUMBER" || -z "$BRANCH" ]]; then
 fi
 
 GH_BIN="${GH_PR_MERGE_GH:-gh}"
-if coordination_admission_on && [[ -z "${CPP_GH_MERGE_SOCKET:-}" ]]; then
+_coordination_active=0
+if coordination_admission_on || [[ -n "${CPP_GH_MERGE_SOCKET:-}" ]]; then
+    _coordination_active=1
+fi
+if (( _coordination_active )) && [[ -z "${CPP_GH_MERGE_SOCKET:-}" ]]; then
     if ! command -v python3 >/dev/null 2>&1 || [[ ! -r "$_coordination_dir/gh-pr-merge-coordination.py" ]]; then
         echo "GH_PR_MERGE_COORDINATION: wait (coordinator runtime unavailable)" >&2
         exit 75
@@ -483,7 +487,7 @@ if coordination_admission_on && [[ -z "${CPP_GH_MERGE_SOCKET:-}" ]]; then
         -- "${_coordination_original_args[@]}"
 fi
 coordination_merge_request() {
-    if coordination_admission_on; then
+    if (( _coordination_active )); then
         python3 "$_coordination_dir/gh-pr-merge-coordination.py" call \
             --socket "${CPP_GH_MERGE_SOCKET:-}" --action "$1" --pr "$PR_NUMBER"
     else
@@ -1996,7 +2000,7 @@ if (( ADMIN_OPT_IN == 0 )); then
         echo "GH_PR_MERGE_BASE_STALE: 0"
     fi
 
-    if ! coordination_admission_on; then
+    if (( _coordination_active == 0 )); then
         wait_out_woodpecker_queue
     fi
     wait_rc=0

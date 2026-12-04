@@ -34,13 +34,37 @@ def fake_lock(tmp_path, log, scenario="success"):
     }
 
 
-def invoke(tmp_path, scenario="success", on=True, outcomes=None, slow_merge=False, already=False):
+def invoke(
+    tmp_path,
+    scenario="success",
+    on=True,
+    outcomes=None,
+    slow_merge=False,
+    already=False,
+    flip_admission=False,
+    repo="cooneycw/claude-power-pack",
+):
     stubs = merge._make_stubs(
-        tmp_path, merge_commit=SQUASH, merge_outcomes=outcomes, pr_state_before="MERGED" if already else "OPEN"
+        tmp_path,
+        merge_commit=SQUASH,
+        merge_outcomes=outcomes,
+        pr_state_before="MERGED" if already else "OPEN",
+        repo_full=repo,
     )
     extra = fake_lock(tmp_path, stubs["_call_log"], scenario)
     extra["CLAUDE_PLUGIN_ROOT"] = str(merge.ROOT)
     extra["CPP_KYLE_COORDINATION_ADMISSION"] = "1" if on else "0"
+    if flip_admission:
+        binary = Path(stubs["GH_PR_MERGE_GH"])
+        original = binary.with_name("gh-original")
+        binary.rename(original)
+        binary.write_text(
+            '#!/usr/bin/env bash\nif [[ "$1 $2" == "pr merge" ]]; then\n'
+            + 'printf "off\\n" > "$CPP_COORDINATION_ADMISSION_FILE"\nfi\nexec '
+            + shlex.quote(str(original))
+            + ' "$@"\n'
+        )
+        binary.chmod(0o755)
     if slow_merge:
         binary = Path(stubs["GH_PR_MERGE_GH"])
         original = binary.with_name("gh-original")
@@ -102,10 +126,24 @@ def test_main_ci_failure_releases_as_red(tmp_path, scenario):
     assert "GH_PR_MERGE_MAIN_CI: failure" in result.stdout
 
 
+def test_admission_flip_cannot_drop_an_already_owned_barrier(tmp_path):
+    result, calls = invoke(tmp_path, scenario="red", flip_admission=True)
+    assert (tmp_path / "wt/coordination-flag").read_text() == "off\n"
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert_barrier_order(calls)
+
+
 def test_admission_off_keeps_legacy_merge_and_never_calls_lock(tmp_path):
     result, calls = invoke(tmp_path, on=False)
     assert result.returncode == 0, result.stderr
     assert actions(calls) == ["merge"]
+
+
+def test_unlisted_neighbor_repository_keeps_its_legacy_path(tmp_path):
+    result, calls = invoke(tmp_path, repo="someone/other-project")
+    assert result.returncode == 0, result.stderr
+    assert actions(calls) == ["merge"]
+    assert "GH_PR_MERGE_MAIN_CI:" not in result.stdout
 
 
 def test_base_retry_reuses_one_begin_and_one_record(tmp_path):
