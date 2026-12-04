@@ -15,6 +15,7 @@ from pathlib import Path
 import pytest
 
 from tests import test_gh_pr_merge as merge
+from tests.gh_pr_merge_fixture import fake_lock
 
 pytestmark = pytest.mark.skipif(
     shutil.which("bash") is None or shutil.which("python3") is None,
@@ -24,15 +25,6 @@ COORDINATOR = merge.ROOT / "scripts" / "gh-pr-merge-coordination.py"
 SQUASH = "a" * 40
 
 
-def fake_lock(tmp_path, log, scenario="success"):
-    script = merge.ROOT / "tests/fixtures/gh-pr-merge-coordination/fake-lock.py"
-    return {
-        "CPP_KYLE_LOCK_BIN": str(script),
-        "MERGE_LOCK_LOG": str(log),
-        "MERGE_LOCK_SCENARIO": scenario,
-        "CPP_KYLE_MERGE_CI_POLL_SECONDS": "0.01",
-        "CPP_KYLE_MERGE_CI_WAIT_SECONDS": "0.1",
-    }
 
 
 def invoke(
@@ -228,7 +220,7 @@ def test_admission_off_stdout_stderr_and_effects_equal_the_committed_prefix(tmp_
 
 
 @pytest.mark.parametrize("case,expected", [("good-held", 0), ("bad-unavailable", 1), ("bad-begin-unavailable", 1)])
-def test_registered_before_callback_projection_and_blind_anchor(case, expected):
+def test_registered_real_entry_control_and_blind_anchor(case, expected):
     family = merge.ROOT / "controls/gh-pr-merge-coordination"
     for gate, answer in [
         (COORDINATOR, expected),

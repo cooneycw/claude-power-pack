@@ -10,7 +10,7 @@
   "good_signal": "^MERGE_COORDINATION_CONTROL: merged$",
   "detect_signal": "^MERGE_COORDINATION_CONTROL: refused before merge$",
   "unavailable_signal": "^MERGE_COORDINATION_CONTROL: unavailable",
-  "limits": "Stdlib-only projection of the supplied coordinator before() callback with fake GH and fake kyle-lock. The BAD authorities are independently probed to return75. Proves unavailable acquire/begin refusal before the fixture invokes its fake merge, and agreeing available admission. Does not exercise the shell entry or finish callbacks; full real-shell transcript tests separately pin begin/record order, renewal during a blocked fake remote command, exact fence and SHA, terminal red CI, pending/unavailable CI, retries and a committed skip-begin mutant. No live authorization, provider CI, or production lease expiry.",
+  "limits": "Real shell entry point and supplied coordinator with fake GH and fake kyle-lock only. The BAD authorities are independently probed to return75. A late failure after any gh merge is a missed pre-merge refusal, never a successful detection. Proves unavailable acquire/begin refusal before merge and agreeing available merge. Unit transcript controls separately pin begin/record ordering, renewal during a blocked fake remote command, exact fence and SHA, terminal red CI, pending/unavailable CI, retries and a committed skip-begin mutant. Does not exercise live authorization, provider CI, or production lease expiry.",
   "cases": [
     {
       "name": "good-held",
@@ -30,10 +30,10 @@
   ],
   "anchors": [
     {
-      "kind": "synthetic",
+      "kind": "constructed",
       "path": "anchors/blind.py",
-      "sha256": "c10ce00556f79919f5cd0853e65a583525a221b1c394f7e0f921e7d152b30b33",
-      "why": "Synthetic pre-merge callback approves without acquire/begin; both unavailable-authority inputs still reach the fake merge."
+      "sha256": "1158d8d443f1690e3f62ba174bf9c77533defe4546e6b6dc676c7c31c8d8b8a0",
+      "why": "Approves local callbacks without acquire/begin/record; the unavailable-authority fixture still merges."
     }
   ]
 }

@@ -49,11 +49,8 @@ committed fake GH/lock commands. It pins lifecycle order and fence/SHA binding,
 renewal while a fake remote command blocks, loss before/during work, retry
 reuse, terminal red/canceled CI, pending/unavailable CI, and admission OFF.
 The committed skip-begin mutant must fail the unchanged ordering assertion.
-Registered stdlib-only controls project the real `before()` callback, independently
-plant unavailable acquire/begin, and require refusal before the fixture runs its
-fake merge. A synthetic blind callback misses both. This bounded projection
-does not cover the shell entry or finish path; the real-shell transcript tests
-above exercise those paths.
+Registered controls independently plant unavailable acquire/begin and require
+refusal before any merge; a late error after a merge is a missed refusal.
 
 These checks establish the client contract. They do not exercise live service
 authorization, real provider CI, production lease expiry or an actual merge.
