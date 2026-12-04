@@ -1,0 +1,94 @@
+{
+  "branch": "issue-2021-main-merge-barrier",
+  "counts": {
+    "accepted": 3,
+    "deferred": 0,
+    "rejected": 0
+  },
+  "counts_by_kind": {
+    "kinds": null,
+    "report_record": 21567,
+    "scope": "selected_report"
+  },
+  "head": "a1a7843f274c86b4a4bc5a803a208c8ecc83779d",
+  "implementer": "codex/gpt-6.1-sol",
+  "implementer_evidence": {
+    "kind": "rollout",
+    "models": [
+      "codex/gpt-6.1-sol"
+    ],
+    "rollout": "implementer-rollout-01a23c716469-c.jsonl",
+    "runtime": "codex",
+    "sources": [
+      {
+        "bytes": 15680154,
+        "path": "implementer-rollout-01a23c716469-c.jsonl",
+        "sha256": "47db18cf37915247f0cca80b3e5564733639ef2a10bff2fb53dd9b15ff149335"
+      }
+    ],
+    "thread_id": "01a23c71-6469-7560-bdca-68cf1dccd417"
+  },
+  "issue": "2021",
+  "local_credentials": "unknown",
+  "network": "unverified",
+  "passes": 1,
+  "recorded_at": "2026-12-04T09:29:11Z",
+  "red_cases": {
+    "already_covered": 0,
+    "proposed": 0
+  },
+  "review_limitations": [
+    "network-unprobed"
+  ],
+  "reviewed_artifact": {
+    "base_sha": "cda330b14e489851602b81bfdbd96b09dd144a8f",
+    "merge_base": "cda330b14e489851602b81bfdbd96b09dd144a8f",
+    "method": "runtime-head",
+    "patch_sha256": "0a04b3ed7a4373e45518f70ce89cc2a977be0f1b3f58681698052fccacf8d095",
+    "report_record": 21567,
+    "target_head": "a1a7843f274c86b4a4bc5a803a208c8ecc83779d",
+    "tree_observation": {
+      "after": {
+        "clean": true,
+        "content_hash": "3459c72ba07911d1b61a21762476cdbcdc3d0167893873cf0d6eb8823d47b526",
+        "head": "a1a7843f274c86b4a4bc5a803a208c8ecc83779d",
+        "paths": 5790,
+        "tree": "3ecde696db2f6df22164041418b663c7817482aa"
+      },
+      "before": {
+        "clean": true,
+        "content_hash": "3459c72ba07911d1b61a21762476cdbcdc3d0167893873cf0d6eb8823d47b526",
+        "head": "a1a7843f274c86b4a4bc5a803a208c8ecc83779d",
+        "paths": 5790,
+        "tree": "3ecde696db2f6df22164041418b663c7817482aa"
+      },
+      "measurements": {
+        "exec_log_sha256": null,
+        "network": "unverified",
+        "network_source": "unverified",
+        "scope": "full"
+      },
+      "version": 1
+    }
+  },
+  "reviewer": "claude/claude-opus-5-5",
+  "reviewer_evidence": {
+    "kind": "session_id",
+    "models": [
+      "claude/claude-opus-5-5"
+    ],
+    "runtime": "claude",
+    "session_id": "01958be8-2e9e-43c1-a2af-dc904c63f3bf",
+    "sources": [
+      {
+        "bytes": 34657438,
+        "path": "-workspace/01958be8-2e9e-43c1-a2af-dc904c63f3bf.jsonl",
+        "sha256": "3f72279f4be1f7e7dd4d51e8033a6e8a9740cc7b94e87c4945c4cd07527d15fa"
+      }
+    ],
+    "transcript": "-workspace/01958be8-2e9e-43c1-a2af-dc904c63f3bf.jsonl"
+  },
+  "schema": 5,
+  "scope": "full",
+  "status": "ran"
+}

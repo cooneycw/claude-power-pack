@@ -360,6 +360,7 @@
 #: NEGATIVE-CONTROL: controls/gh-pr-merge-app-identity
 
 set -uo pipefail
+_coordination_original_args=("$@")
 
 # An older installed bundle can lack this rollout helper. Unknown stays on
 # the original path; installing a new caller alone never activates coordination.
@@ -470,6 +471,29 @@ if [[ -z "$PR_NUMBER" || -z "$BRANCH" ]]; then
 fi
 
 GH_BIN="${GH_PR_MERGE_GH:-gh}"
+_coordination_active=0
+if coordination_admission_on || [[ -n "${CPP_GH_MERGE_SOCKET:-}" ]]; then
+    _coordination_active=1
+fi
+if (( _coordination_active )) && [[ -z "${CPP_GH_MERGE_SOCKET:-}" ]]; then
+    if ! command -v python3 >/dev/null 2>&1 || [[ ! -r "$_coordination_dir/gh-pr-merge-coordination.py" ]]; then
+        echo "GH_PR_MERGE_COORDINATION: wait (coordinator runtime unavailable)" >&2
+        exit 75
+    fi
+    # The parent owns renewal. Callbacks below acquire only at the first real
+    # squash, after preflights, and keep one durable intent across all retries.
+    exec python3 "$_coordination_dir/gh-pr-merge-coordination.py" run \
+        --script "${BASH_SOURCE[0]}" --gh "$GH_BIN" --pr "$PR_NUMBER" \
+        -- "${_coordination_original_args[@]}"
+fi
+coordination_merge_request() {
+    if (( _coordination_active )); then
+        python3 "$_coordination_dir/gh-pr-merge-coordination.py" call \
+            --socket "${CPP_GH_MERGE_SOCKET:-}" --action "$1" --pr "$PR_NUMBER"
+    else
+        return 0
+    fi
+}
 GIT_BIN="${GH_PR_MERGE_GIT:-git}"
 CURL_BIN="${GH_PR_MERGE_CURL:-curl}"
 
@@ -1176,6 +1200,7 @@ verify_completeness() {
 # landed head, deletes and verifies the remote branch, and checks completeness;
 # `merge_exit` must be set by the caller. It always ends the process with 0.
 finish_merged() {
+    coordination_merge_request finish || exit "$?"
     if [[ $merge_exit -ne 0 ]]; then
         echo "note: gh exited $merge_exit but PR #$PR_NUMBER is MERGED - a local" \
              "post-merge step failed, not the merge itself. Continuing." >&2
@@ -1975,7 +2000,7 @@ if (( ADMIN_OPT_IN == 0 )); then
         echo "GH_PR_MERGE_BASE_STALE: 0"
     fi
 
-    if ! coordination_admission_on; then
+    if (( _coordination_active == 0 )); then
         wait_out_woodpecker_queue
     fi
     wait_rc=0
@@ -2088,6 +2113,7 @@ run_squash() {
                 exit 6
             fi
         fi
+        coordination_merge_request before || { rm -f "$errfile"; exit 75; }
         "$GH_BIN" pr merge "$PR_NUMBER" --squash "$@" 2>"$errfile"
         merge_exit=$?
         cat "$errfile" >&2

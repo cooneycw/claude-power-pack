@@ -164,6 +164,11 @@ test:
 	@set -e; workers="$$(sh scripts/pytest-workers.sh)"; \
 		uv run --extra dev pytest -n "$$workers"
 
+## verify-coverage: utility test-gh-pr-merge - scoped fake merge/lease regressions; full test owns the gate
+.PHONY: test-gh-pr-merge
+test-gh-pr-merge:
+	uv run --extra dev pytest -q tests/test_gh_pr_merge.py tests/test_gh_pr_merge_coordination.py $(PYTEST_ARGS)
+
 ## verify-coverage: utility test-cicd-timeouts - manifest timeout regression and budget parsing; full suite owns the gate
 .PHONY: test-cicd-timeouts
 CICD_TIMEOUT_TESTS ?= tests/test_manifest.py tests/test_runner.py::TestTestStepBudgetIsConfigurable

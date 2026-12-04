@@ -1654,11 +1654,11 @@
         420
       ],
       "candidate": [
-        "edc303ccd1f8cddc4002354c6d46644c1defbb692139dec1e3dc488d57c682e2",
+        "870d8a00f4b0f6105230b1bf1772ba2e5cfec8ffdf5b494a11312f77b3d8de38",
         420
       ],
-      "source_commit": "50568fc02fad8039ff4dd0af0fd2e97859097990",
-      "reason": "CPP #2019 / PR #2020: accept only the historical and final repaired Kyle #2869 reader seals (fc833b79 and be60d8e4); checksum rows derive from independently matching frozen/current-generator outputs on the same canonical inputs."
+      "source_commit": "e5fa9b3d5b9891ec7608ade8c645eea3bd12aeaa",
+      "reason": "CPP #2019 / PR #2020: accept only the historical and final repaired Kyle #2869 reader seals (fc833b79 and be60d8e4); checksum rows derive from independently matching frozen/current-generator outputs on the same canonical inputs. CPP #2021: reviewed main-merge barrier client and shell callbacks are bundled into flow-auto/flow-merge; helper membership, checksums and provenance follow these explicit source changes. Historical members and parser/generator anchors remain unchanged."
     },
     "flow-auto/scripts/codex-review-run.sh": {
       "baseline": [
@@ -1836,11 +1836,11 @@
         420
       ],
       "candidate": [
-        "83be7e0edb0b90cf36a50d8f9f885d53d506c7698df6d8147fdaf2d2df4b5b12",
+        "207a5864aa76a2b2a5eda37ec571db74bfe8ead1541595373344090986cc39a3",
         420
       ],
-      "source_commit": "50568fc02fad8039ff4dd0af0fd2e97859097990",
-      "reason": "CPP #2019 / PR #2020: accept only the historical and final repaired Kyle #2869 reader seals (fc833b79 and be60d8e4); checksum rows derive from independently matching frozen/current-generator outputs on the same canonical inputs."
+      "source_commit": "e5fa9b3d5b9891ec7608ade8c645eea3bd12aeaa",
+      "reason": "CPP #2019 / PR #2020: accept only the historical and final repaired Kyle #2869 reader seals (fc833b79 and be60d8e4); checksum rows derive from independently matching frozen/current-generator outputs on the same canonical inputs. CPP #2021: reviewed main-merge barrier client and shell callbacks are bundled into flow-auto/flow-merge; helper membership, checksums and provenance follow these explicit source changes. Historical members and parser/generator anchors remain unchanged."
     },
     "flow-merge/scripts/counter-model-receipt.py": {
       "baseline": [
@@ -1946,6 +1946,72 @@
       ],
       "source_commit": "0a67995ac169a9cc021f4dfee4c1a59b90dab8c9",
       "reason": "#1946 PR1 corrects public security/secrets capability and storage claims, including plaintext local storage and AWS-first auto selection. Claims-only input evolution; all runtime examples, historical members, pinned generator and parser are unchanged."
+    },
+    "flow-auto/PROVENANCE.md": {
+      "baseline": [
+        "528e04066c6ad7db491a2d6eb3585e4ecf4d843a0ef3d368cc8f8e6648545973",
+        420
+      ],
+      "candidate": [
+        "60a265eb66792192bf200275f83c71a2de0cb74708e0f1efe7684280a6c0f5ca",
+        420
+      ],
+      "source_commit": "e5fa9b3d5b9891ec7608ade8c645eea3bd12aeaa",
+      "reason": "CPP #2021: reviewed main-merge barrier client and shell callbacks are bundled into flow-auto/flow-merge; helper membership, checksums and provenance follow these explicit source changes. Historical members and parser/generator anchors remain unchanged."
+    },
+    "flow-auto/scripts/gh-pr-merge-coordination.py": {
+      "baseline": null,
+      "candidate": [
+        "887c6b41f3f4164272b75462fbe7c2b5e5d440594b683b5b92730f55dee1a94a",
+        420
+      ],
+      "source_commit": "e5fa9b3d5b9891ec7608ade8c645eea3bd12aeaa",
+      "reason": "CPP #2021: reviewed main-merge barrier client and shell callbacks are bundled into flow-auto/flow-merge; helper membership, checksums and provenance follow these explicit source changes. Historical members and parser/generator anchors remain unchanged."
+    },
+    "flow-auto/scripts/gh-pr-merge.sh": {
+      "baseline": [
+        "b412bad9b2a143255575fd09ed27909197e50ad58b993d767003fe35f9d57bca",
+        493
+      ],
+      "candidate": [
+        "1868dcee7a940163ceb2485fce6f19507d636fe14bd5d319fea9e1ad3644024a",
+        493
+      ],
+      "source_commit": "e5fa9b3d5b9891ec7608ade8c645eea3bd12aeaa",
+      "reason": "CPP #2021: reviewed main-merge barrier client and shell callbacks are bundled into flow-auto/flow-merge; helper membership, checksums and provenance follow these explicit source changes. Historical members and parser/generator anchors remain unchanged."
+    },
+    "flow-merge/PROVENANCE.md": {
+      "baseline": [
+        "8f8c277d0bf4a7a8b6276abf01437b07f2c810ec9f5f0d8dade151f1b54b8a00",
+        420
+      ],
+      "candidate": [
+        "8a81ddb92e44800f2d701f6e0360f4bb0f306134dbb73b8a7cccf5f3daec044c",
+        420
+      ],
+      "source_commit": "e5fa9b3d5b9891ec7608ade8c645eea3bd12aeaa",
+      "reason": "CPP #2021: reviewed main-merge barrier client and shell callbacks are bundled into flow-auto/flow-merge; helper membership, checksums and provenance follow these explicit source changes. Historical members and parser/generator anchors remain unchanged."
+    },
+    "flow-merge/scripts/gh-pr-merge-coordination.py": {
+      "baseline": null,
+      "candidate": [
+        "887c6b41f3f4164272b75462fbe7c2b5e5d440594b683b5b92730f55dee1a94a",
+        420
+      ],
+      "source_commit": "e5fa9b3d5b9891ec7608ade8c645eea3bd12aeaa",
+      "reason": "CPP #2021: reviewed main-merge barrier client and shell callbacks are bundled into flow-auto/flow-merge; helper membership, checksums and provenance follow these explicit source changes. Historical members and parser/generator anchors remain unchanged."
+    },
+    "flow-merge/scripts/gh-pr-merge.sh": {
+      "baseline": [
+        "b412bad9b2a143255575fd09ed27909197e50ad58b993d767003fe35f9d57bca",
+        493
+      ],
+      "candidate": [
+        "1868dcee7a940163ceb2485fce6f19507d636fe14bd5d319fea9e1ad3644024a",
+        493
+      ],
+      "source_commit": "e5fa9b3d5b9891ec7608ade8c645eea3bd12aeaa",
+      "reason": "CPP #2021: reviewed main-merge barrier client and shell callbacks are bundled into flow-auto/flow-merge; helper membership, checksums and provenance follow these explicit source changes. Historical members and parser/generator anchors remain unchanged."
     }
   }
 }

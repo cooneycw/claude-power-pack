@@ -111,6 +111,7 @@ legitimately about something other than one script is declared on the marker bel
 - `friction-log` - always-on friction capture for the retro loop (#426). [reference](scripts/friction-log.md)
 - `gate-lib` - one home for gate argument and verdict conventions (#1126). [reference](scripts/gate-lib.md)
 - `gh-pr-merge` - squash-merges a PR safely from any worktree layout. [reference](scripts/gh-pr-merge.md)
+- `gh-pr-merge-coordination` - holds the admitted merge lease and durable main-push barrier. [reference](scripts/gh-pr-merge-coordination.md)
 - `hook-mask-output` - masks secrets in a hook-shaped JSON payload. [reference](scripts/hooks.md)
 - `hook-pending-retro` - SessionStart hook that surfaces counts of pending retro material. [reference](scripts/hooks.md)
 - `hook-permission-census` - observe-only PermissionRequest hook feeding the permission-prompt census. [reference](scripts/hooks.md)
