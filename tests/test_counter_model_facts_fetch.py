@@ -122,3 +122,13 @@ def test_actual_writer_without_fetch_guard_accepts_forged_uuid(tmp_path):
         assert result.returncode == 0, result.stderr
         assert len(list(context.receipts.glob("*.json"))) == 1
         assert context.events == [], "the planted defect must actually skip the GET"
+
+
+@requires_git
+def test_new_reviewed_seal_writes_receipt_only_after_authenticated_matching_fetch(tmp_path):
+    source = json.loads((ROOT / 'tests/fixtures/counter_model/facts/persisted-metadata-fix/available.json').read_text())
+    with support.writer_case(tmp_path, SCRIPT, source) as context:
+        result = subprocess.run(context.args, cwd=context.repo, env=context.env, capture_output=True, text=True)
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert len(list(context.receipts.glob('*.json'))) == 1
+        assert len(context.events) == 1 and context.events[0]['authenticated'] is True

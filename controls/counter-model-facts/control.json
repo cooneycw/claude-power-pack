@@ -73,6 +73,11 @@
       "expect": "UNKNOWN",
       "anchor_expect": "clean",
       "anchor_expect_reason": "A local digest can be recomputed for an invented observation; the constructed reader-free CLI has no server-origin boundary and answers clean. Current UNKNOWN proves no origin claim, not malformed metadata."
+    },
+    {
+      "name": "bad-new-producer-unknown-reader",
+      "input": "cases/bad-new-producer-unknown-reader",
+      "expect": "BAD"
     }
   ],
   "anchors": [

@@ -10,5 +10,17 @@
   "envelope": "Actual core-produced synthetic wrapper, byte-identical to upstream corpus; provenance remains unverified. No production session content.",
   "verification_commit": "0e17ef29c9205a3d8cb55712933fe868314bb52d",
   "verification_contract": "docs/security/rollout-facts-verification.md",
-  "verification_contract_sha256": "defa7c9481967cd4c35daa3c5b0e1e93414ff72f030208284bf598f42257d958"
+  "verification_contract_sha256": "defa7c9481967cd4c35daa3c5b0e1e93414ff72f030208284bf598f42257d958",
+  "accepted_reader_sha256s": [
+    "fc833b792ba5ab3d5c7ddaf6b148172f0105c128cde57bd66fc3534e1b33acee",
+    "c621c5255dc13f04ee1b595519dda0f05f768202040bc254365ecbde42f2e803"
+  ],
+  "transition": {
+    "issue": 2019,
+    "new_producer_commit": "0774c2c125118f3e90e5c82a03ad95112ec81fc1",
+    "new_corpus": "persisted-metadata-fix",
+    "new_schema_sha256": "57a06b131dcede41cbba218204083e299de84f78eb77390da5aec8854b0640b2",
+    "legacy_reader_sha256_field": "historical primary capture; accepted set is explicit, not read from response JSON",
+    "drop_old": "separate owner-approved change after Kyle CPP pin moves"
+  }
 }

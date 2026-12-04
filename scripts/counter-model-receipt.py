@@ -1623,9 +1623,13 @@ def _codex_rollout_identity(records: list[dict], expected: str | None = None) ->
     return ident
 
 
-# Receiver for Kyle #2863. These are consumer pins from the closed
-# contract at d32ddc7c, not values selected by an agent-supplied document.
-FACTS_READER_SHA256 = "fc833b792ba5ab3d5c7ddaf6b148172f0105c128cde57bd66fc3534e1b33acee"
+# Receiver for Kyle #2863. Independently reviewed consumer pins, never values
+# selected by supplied JSON. Keep both during the #2019 producer transition;
+# remove the old seal separately after Kyle's owner-approved CPP pin moves.
+FACTS_READER_SHA256S = frozenset({
+    "fc833b792ba5ab3d5c7ddaf6b148172f0105c128cde57bd66fc3534e1b33acee",  # d32ddc7c
+    "c621c5255dc13f04ee1b595519dda0f05f768202040bc254365ecbde42f2e803",  # 0774c2c1
+})
 FACTS_MAX_BYTES = 256 * 1024
 FACTS_FETCH_TIMEOUT = 15.0
 FACTS_MODELS = {
@@ -1718,7 +1722,9 @@ def rollout_facts_models(value: object, expected_head: object) -> list[str]:
                    and type(facts["reader_version"]) is int and facts["reader_version"] == 1)
     _facts_require(facts["availability"] == "available" and facts["reason"] is None
                    and facts["attribution_complete"] is True and facts["session_id"] == envelope["root"])
-    _facts_require(facts["cli_version"] == "0.167.1" and facts["reader_sha256"] == FACTS_READER_SHA256)
+    _facts_require(facts["cli_version"] == "0.167.1"
+                   and isinstance(facts["reader_sha256"], str)
+                   and facts["reader_sha256"] in FACTS_READER_SHA256S)
     _facts_require(facts["sha"] == expected_head, "reviewed SHA binding mismatch")
     counts = facts["record_counts"]
     _facts_require(isinstance(counts, dict) and set(counts) <= FACTS_RECORDS | {"unknown"})

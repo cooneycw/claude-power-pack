@@ -19,6 +19,11 @@
       "expect": "GOOD"
     },
     {
+      "name": "good-new-reader",
+      "input": "cases/good-new-reader",
+      "expect": "GOOD"
+    },
+    {
       "name": "bad-forged-uuid",
       "input": "cases/bad-forged-uuid",
       "expect": "BAD"
