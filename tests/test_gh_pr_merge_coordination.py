@@ -20,6 +20,7 @@ pytestmark = pytest.mark.skipif(
     shutil.which("bash") is None or shutil.which("python3") is None,
     reason="real merge helper needs bash and python3",
 )
+COORDINATOR = merge.ROOT / "scripts" / "gh-pr-merge-coordination.py"
 SQUASH = "a" * 40
 
 
@@ -227,10 +228,10 @@ def test_admission_off_stdout_stderr_and_effects_equal_the_committed_prefix(tmp_
 
 
 @pytest.mark.parametrize("case,expected", [("good-held", 0), ("bad-unavailable", 1), ("bad-begin-unavailable", 1)])
-def test_registered_real_entry_control_and_blind_anchor(case, expected):
+def test_registered_before_callback_projection_and_blind_anchor(case, expected):
     family = merge.ROOT / "controls/gh-pr-merge-coordination"
     for gate, answer in [
-        (merge.ROOT / "scripts/gh-pr-merge-coordination.py", expected),
+        (COORDINATOR, expected),
         (family / "anchors/blind.py", 0),
     ]:
         result = subprocess.run(

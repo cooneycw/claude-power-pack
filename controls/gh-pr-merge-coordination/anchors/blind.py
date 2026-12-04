@@ -1,12 +1,16 @@
-"""Known-bad coordinator approves callbacks without consulting the authority."""
-import os
-import subprocess
-import sys
+"""Synthetic blind pre-merge callback approves without consulting authority."""
 
-if sys.argv[1] == "call":
-    raise SystemExit(0)
-arguments = sys.argv[2:]
-script = arguments[arguments.index("--script") + 1]
-command = arguments[arguments.index("--") + 1:]
-raise SystemExit(subprocess.call(["bash", script, *command],
-                                env=dict(os.environ, CPP_GH_MERGE_SOCKET="blind")))
+
+class WaitForAuthority(Exception):
+    pass
+
+
+class Coordinator:
+    def __init__(self, gh, pr):
+        pass
+
+    def before(self):
+        pass
+
+    def release(self):
+        return True
