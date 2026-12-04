@@ -1628,7 +1628,7 @@ def _codex_rollout_identity(records: list[dict], expected: str | None = None) ->
 # remove the old seal separately after Kyle's owner-approved CPP pin moves.
 FACTS_READER_SHA256S = frozenset({
     "fc833b792ba5ab3d5c7ddaf6b148172f0105c128cde57bd66fc3534e1b33acee",  # d32ddc7c
-    "c621c5255dc13f04ee1b595519dda0f05f768202040bc254365ecbde42f2e803",  # 0774c2c1
+    "be60d8e4b49f91ef34cdc4caad5b503521ceedfed7f98cbb650d0bf9f851dbf3",  # afe559e7
 })
 FACTS_MAX_BYTES = 256 * 1024
 FACTS_FETCH_TIMEOUT = 15.0

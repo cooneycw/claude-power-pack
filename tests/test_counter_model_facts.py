@@ -290,12 +290,14 @@ def test_an_agent_supplied_verified_flag_is_not_a_schema_field():
 def test_new_reviewed_persisted_metadata_reader_seal_is_supported():
     value = json.loads((FIXTURES / 'persisted-metadata-fix/available.json').read_text())
     assert value['envelope']['observation']['facts']['reader_sha256'] == (
-        'c621c5255dc13f04ee1b595519dda0f05f768202040bc254365ecbde42f2e803')
+        'be60d8e4b49f91ef34cdc4caad5b503521ceedfed7f98cbb650d0bf9f851dbf3')
     assert load().rollout_facts_models(value, 'a' * 40) == ['codex/gpt-6-astra', 'codex/gpt-6.1-sol']
 
 
 @pytest.mark.parametrize('profile', ['', 'persisted-metadata-fix'])
-@pytest.mark.parametrize('unknown', ['0' * 64, ['unhashable'], {'unhashable': True}])
+@pytest.mark.parametrize('unknown', ['0' * 64,
+    'c621c5255dc13f04ee1b595519dda0f05f768202040bc254365ecbde42f2e803',
+    ['unhashable'], {'unhashable': True}])
 def test_dual_reader_transition_still_refuses_unlisted_or_wrong_typed_seals(profile, unknown):
     value = json.loads((FIXTURES / profile / 'available.json').read_text())
     facts = value['envelope']['observation']['facts']
@@ -318,5 +320,5 @@ def test_new_producer_packet_bytes_match_the_new_capture_manifest():
 def test_transition_pin_and_receiver_admit_exactly_the_two_reviewed_seals():
     pin = json.loads((FIXTURES / 'pin.json').read_text())
     expected = {'fc833b792ba5ab3d5c7ddaf6b148172f0105c128cde57bd66fc3534e1b33acee',
-                'c621c5255dc13f04ee1b595519dda0f05f768202040bc254365ecbde42f2e803'}
+                'be60d8e4b49f91ef34cdc4caad5b503521ceedfed7f98cbb650d0bf9f851dbf3'}
     assert set(pin['accepted_reader_sha256s']) == load().FACTS_READER_SHA256S == expected

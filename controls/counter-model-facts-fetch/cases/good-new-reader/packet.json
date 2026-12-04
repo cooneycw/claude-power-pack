@@ -2,14 +2,14 @@
   "envelope": {
     "caller_session_id": 1,
     "environment": "dev",
-    "evidence_id": "f42ce7bb-963e-4602-bb0c-1a9f75ee5d5b",
+    "evidence_id": "d22852af-5752-4aef-ba8d-78c5ad239f13",
     "generation": 1,
     "observation": {
       "facts": {
         "attribution_complete": true,
         "availability": "available",
         "cli_version": "0.167.1",
-        "reader_sha256": "c621c5255dc13f04ee1b595519dda0f05f768202040bc254365ecbde42f2e803",
+        "reader_sha256": "be60d8e4b49f91ef34cdc4caad5b503521ceedfed7f98cbb650d0bf9f851dbf3",
         "reader_version": 1,
         "reason": null,
         "record_counts": {
@@ -64,7 +64,7 @@
       "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
       "version": 1
     },
-    "observed_at": "2026-12-04T01:57:48.708781Z",
+    "observed_at": "2026-12-04T02:20:38.808147Z",
     "root": "00000000-0000-4000-8000-000000000001",
     "root_revision": 1,
     "source_trust": "session_writable",
@@ -73,8 +73,8 @@
     "target_session_id": 2,
     "version": 1
   },
-  "envelope_sha256": "0e842be3e03dd737292faa016c4111eb2eb5a10927092864e028be490d97d414",
-  "evidence_id": "f42ce7bb-963e-4602-bb0c-1a9f75ee5d5b",
+  "envelope_sha256": "98966c74cf8685f7b42fbbb1b9a278fb414163c131df37f8756906c7228dd9fc",
+  "evidence_id": "d22852af-5752-4aef-ba8d-78c5ad239f13",
   "outcome": "available",
   "reason": null
 }

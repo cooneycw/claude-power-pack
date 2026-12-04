@@ -24,7 +24,7 @@ credential are constructed protocol fixtures, not actual server evidence.
 
 The #2019 transition accepts exactly two independently reviewed reader seals:
 the original `fc833b79...` at Kyle `d32ddc7c` and the persisted-Serde metadata
-repair `c621c525...` at Kyle `0774c2c1`. The explicit accepted set is recorded in
+repair `be60d8e4...` at Kyle `afe559e7`. The explicit accepted set is recorded in
 `pin.json` and in the receiver. The original `reader_sha256` pin field and the
 root packets retain the historical primary capture; they are not relabeled.
 `persisted-metadata-fix/` contains the new producer's byte-identical synthetic

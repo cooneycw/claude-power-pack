@@ -2,7 +2,7 @@
   "envelope": {
     "caller_session_id": 1,
     "environment": "dev",
-    "evidence_id": "f42ce7bb-963e-4602-bb0c-1a9f75ee5d5b",
+    "evidence_id": "d22852af-5752-4aef-ba8d-78c5ad239f13",
     "generation": 1,
     "observation": {
       "facts": {
@@ -64,7 +64,7 @@
       "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
       "version": 1
     },
-    "observed_at": "2026-12-04T01:57:48.708781Z",
+    "observed_at": "2026-12-04T02:20:38.808147Z",
     "root": "00000000-0000-4000-8000-000000000001",
     "root_revision": 1,
     "source_trust": "session_writable",
@@ -73,8 +73,8 @@
     "target_session_id": 2,
     "version": 1
   },
-  "envelope_sha256": "09ad4d6f78a06829ecb49abf84e7d27d92b8c1f4d140ef89c0d25a78d1a0c928",
-  "evidence_id": "f42ce7bb-963e-4602-bb0c-1a9f75ee5d5b",
+  "envelope_sha256": "e505268bcaf0da79d723597ed03bc202f40d489a217f2bdfaef735c843383013",
+  "evidence_id": "d22852af-5752-4aef-ba8d-78c5ad239f13",
   "outcome": "available",
   "reason": null
 }
