@@ -72,3 +72,4 @@ and rendering accept only full/ran/unverified with an observation source of
 unverified (no probe). Partial scope still requires the honest-skip reason;
 forged limitations on sandbox-probe observations refuse. The five verdict cases
 are committed under `controls/counter-model-required-review`.
+- counter-model-receipt ACCEPTS EXACTLY TWO REVIEWED READER SEALS DURING #2019: original `fc833b79...` and Kyle's persisted-metadata and image/audio union repair `be60d8e4...`. The explicit consumer set admits no caller-selected hash, and a wrong-typed or unlisted seal still refuses before a receipt can be written. Both producer corpora and the new authenticated-fetch control are retained; all other authority, SHA, schema and fetch checks stay in force. Dropping the old seal follows Kyle's separately owner-approved CPP pin move.

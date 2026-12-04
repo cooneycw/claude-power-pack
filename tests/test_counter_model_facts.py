@@ -285,3 +285,42 @@ def test_an_agent_supplied_verified_flag_is_not_a_schema_field():
     receipt["implementer_evidence"]["server_verified"] = True
     assert receipt["implementer_evidence"]["server_verified"] is True
     assert load().validate(receipt)
+
+
+def test_new_reviewed_persisted_metadata_reader_seal_is_supported():
+    value = json.loads((FIXTURES / 'persisted-metadata-fix/available.json').read_text())
+    assert value['envelope']['observation']['facts']['reader_sha256'] == (
+        'be60d8e4b49f91ef34cdc4caad5b503521ceedfed7f98cbb650d0bf9f851dbf3')
+    assert load().rollout_facts_models(value, 'a' * 40) == ['codex/gpt-6-astra', 'codex/gpt-6.1-sol']
+
+
+@pytest.mark.parametrize('profile', ['', 'persisted-metadata-fix'])
+@pytest.mark.parametrize('unknown', ['0' * 64,
+    'c621c5255dc13f04ee1b595519dda0f05f768202040bc254365ecbde42f2e803',
+    ['unhashable'], {'unhashable': True}])
+def test_dual_reader_transition_still_refuses_unlisted_or_wrong_typed_seals(profile, unknown):
+    value = json.loads((FIXTURES / profile / 'available.json').read_text())
+    facts = value['envelope']['observation']['facts']
+    assert facts['reader_sha256'] != unknown
+    facts['reader_sha256'] = unknown
+    seal(value)
+    module = load()
+    with pytest.raises(module.EvidenceRefused):
+        module.rollout_facts_models(value, 'a' * 40)
+
+
+def test_new_producer_packet_bytes_match_the_new_capture_manifest():
+    directory = FIXTURES / 'persisted-metadata-fix'
+    manifest = json.loads((directory / 'core-manifest.json').read_text())
+    pin = json.loads((FIXTURES / 'pin.json').read_text())
+    assert manifest['producer_commit'] == pin['transition']['new_producer_commit']
+    for upstream, local in [('available.json', 'available.json'), ('zero-sha.json', 'absent-sha.json'),
+                            ('unknown.json', 'unknown.json')]:
+        assert hashlib.sha256((directory / local).read_bytes()).hexdigest() == manifest['files'][upstream]['sha256']
+
+
+def test_transition_pin_and_receiver_admit_exactly_the_two_reviewed_seals():
+    pin = json.loads((FIXTURES / 'pin.json').read_text())
+    expected = {'fc833b792ba5ab3d5c7ddaf6b148172f0105c128cde57bd66fc3534e1b33acee',
+                'be60d8e4b49f91ef34cdc4caad5b503521ceedfed7f98cbb650d0bf9f851dbf3'}
+    assert set(pin['accepted_reader_sha256s']) == load().FACTS_READER_SHA256S == expected

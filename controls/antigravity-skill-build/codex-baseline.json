@@ -1654,11 +1654,11 @@
         420
       ],
       "candidate": [
-        "b74cd1f4b9daa5e9a9f9cd477c243a145464181674b1bc8e73077b2fd2c66f31",
+        "edc303ccd1f8cddc4002354c6d46644c1defbb692139dec1e3dc488d57c682e2",
         420
       ],
-      "source_commit": "820f708f84f5d0f0e5f6e2ce0dcedbce7b52422c",
-      "reason": "Owner option A for Kyle #2863: authenticated write-time immutable facts lookup, offline retained-shape qualification, and reviewed CLI help/documentation inputs; checksum rows derive from the same Make build."
+      "source_commit": "50568fc02fad8039ff4dd0af0fd2e97859097990",
+      "reason": "CPP #2019 / PR #2020: accept only the historical and final repaired Kyle #2869 reader seals (fc833b79 and be60d8e4); checksum rows derive from independently matching frozen/current-generator outputs on the same canonical inputs."
     },
     "flow-auto/scripts/codex-review-run.sh": {
       "baseline": [
@@ -1691,11 +1691,11 @@
         493
       ],
       "candidate": [
-        "f9718b5dcfc6a72815e8260dfe1eb64e4e5c4bf38cfe9b005879e81d6507bf62",
+        "fc0f942365cdc52bda764839e9519109186b0333c6a767da3a358fb6652dfa3f",
         493
       ],
-      "source_commit": "820f708f84f5d0f0e5f6e2ce0dcedbce7b52422c",
-      "reason": "Owner option A for Kyle #2863: authenticated write-time immutable facts lookup, offline retained-shape qualification, and reviewed CLI help/documentation inputs; checksum rows derive from the same Make build."
+      "source_commit": "50568fc02fad8039ff4dd0af0fd2e97859097990",
+      "reason": "CPP #2019 / PR #2020: accept only the historical and final repaired Kyle #2869 reader seals (fc833b79 and be60d8e4); checksum rows derive from independently matching frozen/current-generator outputs on the same canonical inputs."
     },
     "flow-auto/scripts/flow-finish-gate.sh": {
       "baseline": [
@@ -1739,11 +1739,11 @@
         420
       ],
       "candidate": [
-        "f709f2c2e24597f9616e09550ece6583c7f97b21179768a0c82b52358a8f406b",
+        "066686fd45c9bc0b9c35bf4c4868ab08343ff74fb90f86ed6ac03b295ae19b25",
         420
       ],
-      "source_commit": "820f708f84f5d0f0e5f6e2ce0dcedbce7b52422c",
-      "reason": "Owner option A for Kyle #2863: authenticated write-time immutable facts lookup, offline retained-shape qualification, and reviewed CLI help/documentation inputs; checksum rows derive from the same Make build."
+      "source_commit": "50568fc02fad8039ff4dd0af0fd2e97859097990",
+      "reason": "CPP #2019 / PR #2020: accept only the historical and final repaired Kyle #2869 reader seals (fc833b79 and be60d8e4); checksum rows derive from independently matching frozen/current-generator outputs on the same canonical inputs."
     },
     "flow-check/scripts/counter-model-receipt.py": {
       "baseline": [
@@ -1751,11 +1751,11 @@
         493
       ],
       "candidate": [
-        "f9718b5dcfc6a72815e8260dfe1eb64e4e5c4bf38cfe9b005879e81d6507bf62",
+        "fc0f942365cdc52bda764839e9519109186b0333c6a767da3a358fb6652dfa3f",
         493
       ],
-      "source_commit": "820f708f84f5d0f0e5f6e2ce0dcedbce7b52422c",
-      "reason": "Owner option A for Kyle #2863: authenticated write-time immutable facts lookup, offline retained-shape qualification, and reviewed CLI help/documentation inputs; checksum rows derive from the same Make build."
+      "source_commit": "50568fc02fad8039ff4dd0af0fd2e97859097990",
+      "reason": "CPP #2019 / PR #2020: accept only the historical and final repaired Kyle #2869 reader seals (fc833b79 and be60d8e4); checksum rows derive from independently matching frozen/current-generator outputs on the same canonical inputs."
     },
     "flow-check/scripts/flow-finish-gate.sh": {
       "baseline": [
@@ -1787,11 +1787,11 @@
         420
       ],
       "candidate": [
-        "4dc562cde92e166857f16303ee1446abb30af5e49f10052d9c949d4af29d74ea",
+        "e1624d82def29ffbca0a7f5c665af40125700d0de40d8a9cf1fa26eaa31d9764",
         420
       ],
-      "source_commit": "820f708f84f5d0f0e5f6e2ce0dcedbce7b52422c",
-      "reason": "Owner option A for Kyle #2863: authenticated write-time immutable facts lookup, offline retained-shape qualification, and reviewed CLI help/documentation inputs; checksum rows derive from the same Make build."
+      "source_commit": "50568fc02fad8039ff4dd0af0fd2e97859097990",
+      "reason": "CPP #2019 / PR #2020: accept only the historical and final repaired Kyle #2869 reader seals (fc833b79 and be60d8e4); checksum rows derive from independently matching frozen/current-generator outputs on the same canonical inputs."
     },
     "flow-finish/scripts/codex-skill-sync.py": {
       "baseline": [
@@ -1812,11 +1812,11 @@
         493
       ],
       "candidate": [
-        "f9718b5dcfc6a72815e8260dfe1eb64e4e5c4bf38cfe9b005879e81d6507bf62",
+        "fc0f942365cdc52bda764839e9519109186b0333c6a767da3a358fb6652dfa3f",
         493
       ],
-      "source_commit": "820f708f84f5d0f0e5f6e2ce0dcedbce7b52422c",
-      "reason": "Owner option A for Kyle #2863: authenticated write-time immutable facts lookup, offline retained-shape qualification, and reviewed CLI help/documentation inputs; checksum rows derive from the same Make build."
+      "source_commit": "50568fc02fad8039ff4dd0af0fd2e97859097990",
+      "reason": "CPP #2019 / PR #2020: accept only the historical and final repaired Kyle #2869 reader seals (fc833b79 and be60d8e4); checksum rows derive from independently matching frozen/current-generator outputs on the same canonical inputs."
     },
     "flow-finish/scripts/flow-finish-gate.sh": {
       "baseline": [
@@ -1836,11 +1836,11 @@
         420
       ],
       "candidate": [
-        "757f9e38eaa0f4275c728a9c3ba6a61cb0750205a95195a3865cadb5e561d515",
+        "83be7e0edb0b90cf36a50d8f9f885d53d506c7698df6d8147fdaf2d2df4b5b12",
         420
       ],
-      "source_commit": "820f708f84f5d0f0e5f6e2ce0dcedbce7b52422c",
-      "reason": "Owner option A for Kyle #2863: authenticated write-time immutable facts lookup, offline retained-shape qualification, and reviewed CLI help/documentation inputs; checksum rows derive from the same Make build."
+      "source_commit": "50568fc02fad8039ff4dd0af0fd2e97859097990",
+      "reason": "CPP #2019 / PR #2020: accept only the historical and final repaired Kyle #2869 reader seals (fc833b79 and be60d8e4); checksum rows derive from independently matching frozen/current-generator outputs on the same canonical inputs."
     },
     "flow-merge/scripts/counter-model-receipt.py": {
       "baseline": [
@@ -1848,11 +1848,11 @@
         493
       ],
       "candidate": [
-        "f9718b5dcfc6a72815e8260dfe1eb64e4e5c4bf38cfe9b005879e81d6507bf62",
+        "fc0f942365cdc52bda764839e9519109186b0333c6a767da3a358fb6652dfa3f",
         493
       ],
-      "source_commit": "820f708f84f5d0f0e5f6e2ce0dcedbce7b52422c",
-      "reason": "Owner option A for Kyle #2863: authenticated write-time immutable facts lookup, offline retained-shape qualification, and reviewed CLI help/documentation inputs; checksum rows derive from the same Make build."
+      "source_commit": "50568fc02fad8039ff4dd0af0fd2e97859097990",
+      "reason": "CPP #2019 / PR #2020: accept only the historical and final repaired Kyle #2869 reader seals (fc833b79 and be60d8e4); checksum rows derive from independently matching frozen/current-generator outputs on the same canonical inputs."
     },
     "flow-merge/scripts/flow-finish-gate.sh": {
       "baseline": [
@@ -1896,20 +1896,20 @@
         420
       ],
       "candidate": [
-        "e805b56135f34aed02cc8104437f8c0ad3c5c8308308991fdd29c7a9b70f0801",
+        "489b28e41ae8293b5aef448b4cd3b2323ecb240068eacfaebf204f342f2b2d1a",
         420
       ],
-      "source_commit": "820f708f84f5d0f0e5f6e2ce0dcedbce7b52422c",
-      "reason": "Owner option A for Kyle #2863: authenticated write-time immutable facts lookup, offline retained-shape qualification, and reviewed CLI help/documentation inputs; checksum rows derive from the same Make build."
+      "source_commit": "50568fc02fad8039ff4dd0af0fd2e97859097990",
+      "reason": "CPP #2019 / PR #2020: accept only the historical and final repaired Kyle #2869 reader seals (fc833b79 and be60d8e4); checksum rows derive from independently matching frozen/current-generator outputs on the same canonical inputs."
     },
     "monthly-create/scripts/counter-model-receipt.py": {
       "baseline": null,
       "candidate": [
-        "f9718b5dcfc6a72815e8260dfe1eb64e4e5c4bf38cfe9b005879e81d6507bf62",
+        "fc0f942365cdc52bda764839e9519109186b0333c6a767da3a358fb6652dfa3f",
         493
       ],
-      "source_commit": "820f708f84f5d0f0e5f6e2ce0dcedbce7b52422c",
-      "reason": "Owner option A for Kyle #2863: authenticated write-time immutable facts lookup, offline retained-shape qualification, and reviewed CLI help/documentation inputs; checksum rows derive from the same Make build."
+      "source_commit": "50568fc02fad8039ff4dd0af0fd2e97859097990",
+      "reason": "CPP #2019 / PR #2020: accept only the historical and final repaired Kyle #2869 reader seals (fc833b79 and be60d8e4); checksum rows derive from independently matching frozen/current-generator outputs on the same canonical inputs."
     },
     "monthly-create/scripts/review-yield-report.py": {
       "baseline": [

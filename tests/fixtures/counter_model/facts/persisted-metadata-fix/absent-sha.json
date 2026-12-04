@@ -1,0 +1,80 @@
+{
+  "envelope": {
+    "caller_session_id": 3,
+    "environment": "dev",
+    "evidence_id": "ac6ab594-f200-46ef-87bf-5ca930c8b018",
+    "generation": 1,
+    "observation": {
+      "facts": {
+        "attribution_complete": true,
+        "availability": "available",
+        "cli_version": "0.167.1",
+        "reader_sha256": "be60d8e4b49f91ef34cdc4caad5b503521ceedfed7f98cbb650d0bf9f851dbf3",
+        "reader_version": 1,
+        "reason": null,
+        "record_counts": {
+          "compacted": 1,
+          "dynamic_tools_updated": 1,
+          "event_msg": 40,
+          "inter_agent_communication": 1,
+          "inter_agent_communication_metadata": 1,
+          "realtime_item": 4,
+          "response_item": 16,
+          "retained_context": 2,
+          "security_risk_score": 1,
+          "session_meta": 1,
+          "token_usage_record": 1,
+          "turn_context": 2,
+          "world_state": 1
+        },
+        "schema": 1,
+        "session_id": "00000000-0000-4000-8000-000000000001",
+        "sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "sha_count": 0,
+        "sha_present": false,
+        "source": {
+          "bytes": 16244,
+          "complete_prefix": true,
+          "sha256": "4b7dc4d0e8461557cfe3e67cc10f0bd71865ca647ee375c34766e30fcca57308"
+        },
+        "time_bounds": {
+          "first": "2026-11-30T00:00:00Z",
+          "last": "2026-11-30T00:00:01Z"
+        },
+        "turns": [
+          {
+            "effort": "high",
+            "index": 0,
+            "model": "gpt-6.1-sol"
+          },
+          {
+            "effort": "max",
+            "index": 1,
+            "model": "gpt-6-astra"
+          }
+        ],
+        "unknown_records": 0
+      },
+      "generation": 1,
+      "outcome": "available",
+      "reason": null,
+      "root": "00000000-0000-4000-8000-000000000001",
+      "root_revision": 1,
+      "session_id": 4,
+      "sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "version": 1
+    },
+    "observed_at": "2026-12-04T02:20:39.053852Z",
+    "root": "00000000-0000-4000-8000-000000000001",
+    "root_revision": 1,
+    "source_trust": "session_writable",
+    "target_managed_session_id": 4,
+    "target_run_id": 2,
+    "target_session_id": 4,
+    "version": 1
+  },
+  "envelope_sha256": "8f9ffb58f38271fda8609d026949fa9daf1485ad869e867aee21e75757ed7a2d",
+  "evidence_id": "ac6ab594-f200-46ef-87bf-5ca930c8b018",
+  "outcome": "available",
+  "reason": null
+}

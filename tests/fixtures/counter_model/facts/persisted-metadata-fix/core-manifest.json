@@ -1,0 +1,32 @@
+{
+  "version": 1,
+  "synthetic_only": true,
+  "origin": "actual core.rollout_facts.observe_target with PostgreSQL evidence insert and canonical reader over synthetic corpus",
+  "producer_commit": "afe559e7bb344b0863e3adfe364c501cddc3fac9",
+  "producer_core_sha256": "aa61428975e5863f3511e48b50a96f917513b0b2a5d4a09de55710ee23d65f80",
+  "reader_sha256": "be60d8e4b49f91ef34cdc4caad5b503521ceedfed7f98cbb650d0bf9f851dbf3",
+  "source_fixture_sha256": "4b7dc4d0e8461557cfe3e67cc10f0bd71865ca647ee375c34766e30fcca57308",
+  "provenance": "structural corpus only; copied JSON cannot establish server origin",
+  "files": {
+    "available.json": {
+      "sha256": "76ba5387911608314bb3da80326858d336f2d2b07bdae8ef9fc73dde7adff5fc",
+      "outcome": "available",
+      "sha_count": 4,
+      "attribution_complete": true
+    },
+    "zero-sha.json": {
+      "sha256": "1ce7bf38bcdc9ae0749c08e632cf05a8d0001786650c98a81997aa103a6a19bf",
+      "outcome": "available",
+      "sha_count": 0,
+      "attribution_complete": true
+    },
+    "unknown.json": {
+      "sha256": "e3736cc2780159e83604cf206a4b78ae59295a16758ded43a89a1fd3d7ee5329",
+      "outcome": "unknown",
+      "sha_count": 4,
+      "attribution_complete": false
+    }
+  },
+  "producer_revision": "Packets copied byte-for-byte from the core-evidence files published at producer_commit; generated through actual observe_target and isolated PostgreSQL inserts with the final be60d8e4 reader. Original upstream manifest recorded its pre-commit base in producer_commit; corrected here to the immutable source/output commit.",
+  "upstream_manifest_sha256": "219baf83f6f147907ebbe62d210fe84d99896c9cccf4b6ab2e6069d9f65d64c4"
+}

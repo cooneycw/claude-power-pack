@@ -1,0 +1,11 @@
+{
+  "mode": "facts",
+  "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "plant": [
+    "envelope",
+    "observation",
+    "facts",
+    "reader_sha256"
+  ],
+  "value": "0000000000000000000000000000000000000000000000000000000000000000"
+}
