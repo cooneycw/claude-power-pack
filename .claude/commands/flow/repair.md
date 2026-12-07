@@ -12,7 +12,7 @@ commands invoke and the permission allowlist matches.
 
 The flow commands are only half the product: Step 1 of `/flow:start` and
 `/flow:auto` runs `~/.claude/scripts/flow-start-resolve.sh`, `/flow:merge` runs
-`gh-pr-merge.sh`, and so on. Historically only the repo-local `/cpp:init` /
+`gh-pr-merge.sh` and `scripts/codex-auto-run.sh`. Historically only the repo-local `/cpp:init` /
 `/cpp:update` installer put those there. The retired marketplace lane could
 leave commands without those host helpers, producing exit 127 (#590, #662).
 
@@ -31,9 +31,6 @@ the #581 allowlist rules in `templates/claude-settings-permissions.json` match
 `Bash(~/.claude/scripts/flow-start-resolve.sh:*)` and friends, and a versioned
 plugin-cache path would never match them - running the helpers in place would
 trade exit-127 breakage for a permission prompt on every call.
-
-The helper family includes `scripts/codex-auto-run.sh` for `/codex:auto`.
-The runner uses its sibling `flow-worktree-guard.sh`.
 
 Run this after cloning CPP. It is idempotent and remains able to repair a legacy
 cache while the #662 migration is in progress.
