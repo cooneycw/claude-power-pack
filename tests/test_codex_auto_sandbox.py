@@ -16,7 +16,7 @@ from tests.isolated_env import ISOLATED_PATH
 
 ROOT = Path(__file__).resolve().parents[1]
 COMMANDS = ROOT / ".claude/commands/codex"
-RUNNER = ROOT / "scripts/codex-auto-run.sh"
+RUNNER = ROOT / "scripts" / "codex-auto-run.sh"
 requires_git = pytest.mark.skipif(shutil.which("git") is None, reason="requires git")
 
 
