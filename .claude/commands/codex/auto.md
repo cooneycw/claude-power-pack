@@ -1,6 +1,6 @@
 ---
 description: Full issue lifecycle delegated to Codex - worktree, approve, implement, review, quality gates, PR
-allowed-tools: Bash(~/.claude/scripts/codex-auto-run.sh:*), Bash(scripts/codex-auto-run.sh:*), Bash(codex:*), Bash(git:*), Bash(gh:*), Bash(ls:*), Bash(cat:*), Bash(grep:*), Bash(curl:*), Bash(python3:*), Bash(PYTHONPATH=*), Bash(mkdir:*), Bash(cd:*), Bash(pwd), Bash(head:*), Bash(tail:*), Bash(wc:*), Bash(test:*), Bash(make:*), Bash(sleep:*)
+allowed-tools: Bash(~/.claude/scripts/codex-auto-run.sh:*), Bash(git:*), Bash(gh:*), Bash(ls:*), Bash(cat:*), Bash(grep:*), Bash(curl:*), Bash(python3:*), Bash(PYTHONPATH=*), Bash(mkdir:*), Bash(cd:*), Bash(pwd), Bash(head:*), Bash(tail:*), Bash(wc:*), Bash(test:*), Bash(make:*), Bash(sleep:*)
 ---
 
 # Codex Auto: Full Issue Lifecycle via Codex CLI
@@ -329,7 +329,7 @@ Report: `Step 2/8: Analyze complete - Codex prompt built ({N} files referenced)`
 Step 2 printed the plan: the issue, its acceptance criteria, the files in scope,
 and the testing expectations. That report is not a checkpoint on its own - a
 report becomes a checkpoint only when something waits on it. Present it, then
-WAIT. Do not run `codex exec`, do not begin Step 4, and do not read "the
+WAIT. Do not run `codex-auto-run.sh`, do not begin Step 4, and do not read "the
 plan looks right" as approval you are entitled to grant yourself.
 
 This is the only gate before code exists. Step 5 (Review) inspects a diff, which
@@ -611,10 +611,12 @@ Kyle can provision `danger-full-access` in a session container where the Codex
 sandbox cannot start (#1285). In that mode the implementation prompt's fence
 and the post-execution checks apply.
 
-On exit 127, call the CPP checkout's `scripts/codex-auto-run.sh` with the same
-arguments and use `/flow:repair` to refresh the installed helpers. Stop on any
-other nonzero runner exit. On exit 0, take the child exit code and JSONL path
-from the final `codex exited ...; output: ...` line.
+On exit 127, use `/opt/claude-power-pack/scripts/codex-auto-run.sh` if present
+with the same arguments, and use `/flow:repair` to refresh the installed
+helpers. Stop if both paths are missing or the runner returns another nonzero
+status. `CODEX_AUTO_EXIT` on stderr is the runner's exit status. When the
+runner exits 0, take the Codex child exit code and JSONL path from the last
+stdout line, `codex exited ...; output: ...`.
 
 **A clean exit code proves nothing on its own.** The Qwen lane was verified
 reporting `EXIT=0` / `is_error: false` over a run whose only evidence of
@@ -1284,7 +1286,7 @@ Three sections, in this order, and the order is the content:
 Codex Auto Complete
 
   Issue:       #{N} - {title}
-  Implementer: Codex CLI (codex exec)
+  Implementer: Codex CLI (managed runner)
   Reviewer:    Claude Code (cross-model review)
   Changes:     Modified {N} files ({summary})
   Fix Loop:    {N} retry(s) needed / no retries needed

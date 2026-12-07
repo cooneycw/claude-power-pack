@@ -20,21 +20,18 @@ RUNNER = ROOT / "scripts" / "codex-auto-run.sh"
 requires_git = pytest.mark.skipif(shutil.which("git") is None, reason="requires git")
 
 
-def _shell_blocks(document: str) -> list[str]:
-    return [
-        re.sub(r"\\\n[ \t]*", " ", token.content)
-        for token in MarkdownIt("commonmark").parse(document)
-        if token.type == "fence" and token.info in {"bash", "sh", "shell"}
-    ]
-
-
 def _check_document(document: str, helper: str, count: int) -> None:
-    commands = [
-        line for block in _shell_blocks(document) for line in block.splitlines()
-        if not line.lstrip().startswith("#")
+    tokens = MarkdownIt("commonmark").parse(document)
+    blocks = [token.content for token in tokens if token.type in {"fence", "code_block"}]
+    spans = [
+        child.content for token in tokens for child in (token.children or [])
+        if child.type == "code_inline"
     ]
-    assert not any(re.search(r"\bcodex\s+exec\b", line) for line in commands), "inline Codex execution"
+    for code in (*blocks, *spans):
+        joined = code.replace("\\\n", " ")
+        assert not re.search(r"(?<![\w.-])codex\s+exec\b", joined), "inline Codex execution"
     installed = f"~/.claude/scripts/{helper} "
+    commands = (line for block in blocks for line in block.splitlines())
     assert sum(line.startswith(installed) for line in commands) == count
 
 
@@ -46,14 +43,66 @@ def test_documents_use_managed_entrypoints(doc: str, helper: str, count: int) ->
     _check_document(document, helper, count)
 
 
+def _check_auto_permissions(document: str) -> None:
+    declaration = next(line for line in document.splitlines() if line.startswith("allowed-tools:"))
+    bash_rules = re.findall(r"Bash\(([^)]+)\)", declaration)
+    assert [rule for rule in bash_rules if "codex-auto-run.sh" in rule] == [
+        "~/.claude/scripts/codex-auto-run.sh:*",
+    ]
+    assert not any(re.match(r"(?:\S*/)?codex(?=[:\s]|$)", rule) for rule in bash_rules)
+    assert "/opt/claude-power-pack/scripts/codex-auto-run.sh" in document
+
+
+def test_auto_command_allows_only_the_installed_runner() -> None:
+    _check_auto_permissions((COMMANDS / "auto.md").read_text(encoding="utf-8"))
+
+
+@pytest.mark.parametrize("rule", ["Bash(scripts/codex-auto-run.sh:*)", "Bash(codex:*)"])
+def test_auto_permissions_reject_a_planted_rule(rule: str) -> None:
+    document = (COMMANDS / "auto.md").read_text(encoding="utf-8")
+    assert rule not in document
+    with pytest.raises(AssertionError):
+        _check_auto_permissions(document.replace("allowed-tools: ", f"allowed-tools: {rule}, ", 1))
+
+
 @pytest.mark.parametrize("doc", ["auto", "code_review"])
-def test_inline_codex_execution_is_detected(doc: str) -> None:
+@pytest.mark.parametrize("snippet", [
+    "\n\n```bash\n{command}\n```\n",
+    "\n\n```\n{command}\n```\n",
+    "\n\n```zsh\n{command}\n```\n",
+    "\n\n```console\n$ {command}\n```\n",
+    "\n\n    {command}\n",
+    "\n\nRun `{command}`.\n",
+], ids=["bash-fence", "unlabeled-fence", "zsh-fence", "console-fence", "indent", "inline-span"])
+def test_inline_codex_execution_is_detected(doc: str, snippet: str) -> None:
     helper, count = ("codex-auto-run.sh", 2) if doc == "auto" else ("codex-review-run.sh", 1)
     document = (COMMANDS / f"{doc}.md").read_text(encoding="utf-8")
-    inline = "codex \\\n  exec --json --sandbox workspace-write fixture"
-    assert inline not in document
+    command = "codex exec --sandbox workspace-write fixture"
+    assert command not in document
+    _check_document(document, helper, count)
+    # The heading ends any final list in the shipped document so the
+    # indented example is parsed as code, not a continuation of that list.
+    planted = document + "\n\n## Detector fixture\n" + snippet.format(command=command)
     with pytest.raises(AssertionError, match="inline Codex execution"):
-        _check_document(document + f"\n\n```bash\n{inline}\n```\n", helper, count)
+        _check_document(planted, helper, count)
+
+
+def test_continued_codex_command_is_detected() -> None:
+    document = (COMMANDS / "auto.md").read_text(encoding="utf-8")
+    snippet = "\n\n~~~zsh\ncodex \\\n  exec --sandbox workspace-write fixture\n~~~\n"
+    assert snippet not in document
+    with pytest.raises(AssertionError, match="inline Codex execution"):
+        _check_document(document + snippet, "codex-auto-run.sh", 2)
+
+
+def test_managed_call_population_discriminates_unrelated_and_missing_commands() -> None:
+    document = (COMMANDS / "auto.md").read_text(encoding="utf-8")
+    unrelated = "\n\n```bash\nprintf '%s\\n' workspace-write\n```\n"
+    _check_document(document + unrelated, "codex-auto-run.sh", 2)
+    removed = document.replace("~/.claude/scripts/codex-auto-run.sh /path/to/worktree", "true /path/to/worktree")
+    assert removed != document
+    with pytest.raises(AssertionError):
+        _check_document(removed, "codex-auto-run.sh", 2)
 
 
 @pytest.fixture
@@ -112,6 +161,14 @@ def auto_run(tmp_path: Path):
         path.unlink(missing_ok=True)
 
 
+def _check_child_argv(checkout: Path, expected: str) -> None:
+    argv = (checkout / "argv").read_text(encoding="utf-8").splitlines()
+    assert argv == [
+        "exec", "--json", "-C", str(checkout), "--sandbox", expected,
+        "--", "--sandbox danger-full-access", "fixture prompt",
+    ], "incorrect sandbox or prompt argv"
+
+
 @requires_git
 @pytest.mark.parametrize(("value", "expected"), [
     (None, "workspace-write"), ("", "workspace-write"),
@@ -124,13 +181,10 @@ def test_accepted_values_apply_to_initial_and_retry(auto_run, value: str | None,
     for args, log in [((), initial), (("1",), retry)]:
         proc = invoke(*args, mode=value, child_rc=37)
         assert proc.returncode == 0, proc.stdout + proc.stderr
-        argv = (checkout / "argv").read_text(encoding="utf-8").splitlines()
-        assert argv == [
-            "exec", "--json", "-C", str(checkout), "--sandbox", expected,
-            "--", "--sandbox danger-full-access", "fixture prompt",
-        ]
+        _check_child_argv(checkout, expected)
         assert (checkout / "trace").read_text(encoding="utf-8").splitlines() == ["child", "guard"]
         assert proc.stdout.splitlines()[-1] == f"codex exited 37; output: {log}"
+        assert proc.stderr.splitlines()[-1] == "CODEX_AUTO_EXIT=0"
         assert snapshot.read_text(encoding="utf-8").strip() == head
         assert "jsonl-output" in log.read_text(encoding="utf-8")
     assert initial.read_text(encoding="utf-8") == "jsonl-output\nerror-output\n"
@@ -139,15 +193,59 @@ def test_accepted_values_apply_to_initial_and_retry(auto_run, value: str | None,
 
 
 @requires_git
+@pytest.mark.parametrize("retry_args", [(), ("1",)], ids=["initial", "retry"])
+@pytest.mark.parametrize("defect", ["hard-coded", "flag-on-later-command"])
+def test_argv_control_rejects_broken_sandbox_placement(auto_run, retry_args: tuple[str, ...], defect: str) -> None:
+    checkout, _, _, _, invoke = auto_run
+    if retry_args:
+        assert invoke().returncode == 0
+    runner = checkout.parent / "bin" / RUNNER.name
+    source = runner.read_text(encoding="utf-8")
+    flag = '--sandbox "$sandbox"'
+    assert source.count(flag) == 2
+    if defect == "hard-coded":
+        mutated = source.replace(flag, "--sandbox workspace-write")
+    else:
+        without_flag = source.replace(flag + " ", "")
+        assert flag not in without_flag and "child_exit=$?\n" in without_flag
+        mutated = without_flag.replace("child_exit=$?\n", f"child_exit=$?\n: {flag}\n")
+    runner.write_text(mutated, encoding="utf-8")
+    proc = invoke(*retry_args, mode="danger-full-access")
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    with pytest.raises(AssertionError, match="incorrect sandbox or prompt argv"):
+        _check_child_argv(checkout, "danger-full-access")
+
+
+def _check_invalid_mode_refused(proc: subprocess.CompletedProcess[str], checkout: Path, output: Path) -> None:
+    assert not (checkout / "argv").exists(), "invalid mode started Codex"
+    assert not output.exists()
+    assert proc.returncode == 1
+    assert "CODEX_AUTO_SANDBOX" in proc.stderr
+
+
+@requires_git
 @pytest.mark.parametrize("value", ["read-only", "danger", "workspace-write "])
 def test_any_other_value_is_refused_before_codex(auto_run, value: str) -> None:
     checkout, _, initial, _, invoke = auto_run
     assert value not in {"workspace-write", "danger-full-access"}
-    proc = invoke(mode=value)
-    assert proc.returncode == 1
-    assert "CODEX_AUTO_SANDBOX" in proc.stderr
-    assert not (checkout / "argv").exists()
-    assert not initial.exists()
+    _check_invalid_mode_refused(invoke(mode=value), checkout, initial)
+
+
+@requires_git
+def test_mode_refusal_control_rejects_silent_fallback(auto_run) -> None:
+    checkout, _, initial, _, invoke = auto_run
+    runner = checkout.parent / "bin" / RUNNER.name
+    source = runner.read_text(encoding="utf-8")
+    mutated, replacements = re.subn(
+        r"^    \*\) echo .*CODEX_AUTO_SANDBOX.*\n       exit 1 ;;$",
+        "    *) sandbox=workspace-write ;;",
+        source,
+        flags=re.M,
+    )
+    assert replacements == 1
+    runner.write_text(mutated, encoding="utf-8")
+    with pytest.raises(AssertionError, match="invalid mode started Codex"):
+        _check_invalid_mode_refused(invoke(mode="read-only"), checkout, initial)
 
 
 @requires_git

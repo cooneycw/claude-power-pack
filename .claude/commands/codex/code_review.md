@@ -59,7 +59,7 @@ for an early refusal); read it before the findings:
 |---|---|---|
 | `CODEX_REVIEW: ran` | 0 | The review ran; the transcript holds the markers, the banner and the findings |
 | `CODEX_REVIEW: blocked (...)` | 1 | CPP qualification BAD/UNKNOWN, oversized patch, or missing enrolled checkpoint. Correct the precondition; never a skip |
-| `CODEX_REVIEW: unavailable (...)` | 3 | No codex, no common ancestor with BASE (a shallow clone), an untracked-file listing or diff that failed, a refused `CODEX_REVIEW_SANDBOX`, no empty HOME for the reviewer, a failed `codex exec`, or an unwritable transcript. A caller degrades and continues; standalone, report it and stop |
+| `CODEX_REVIEW: unavailable (...)` | 3 | No codex, no common ancestor with BASE (a shallow clone), an untracked-file listing or diff that failed, a refused `CODEX_REVIEW_SANDBOX`, no empty HOME for the reviewer, a failed Codex process, or an unwritable transcript. A caller degrades and continues; standalone, report it and stop |
 | (usage) | 2 | A bad argument, or a transcript path unwritable or inside the checkout |
 
 **An empty diff is still handed to the reviewer (issue #1015).** It parses as
@@ -73,7 +73,7 @@ receipt writer derives the reviewer from it, so remove it only after the
 receipt is written), `CODEX_REVIEW_MODEL`, `CODEX_REVIEW_SCOPE`,
 `CODEX_REVIEW_NETWORK` and `CODEX_REVIEW_LOCAL_CREDENTIALS`.
 
-Never add `--ephemeral` to the helper's `codex exec`: it writes no rollout, so no
+Never add `--ephemeral` to the helper's Codex invocation: it writes no rollout, so no
 receipt can be written (issue #1710).
 
 ### Step 2: Read what the review could see
@@ -185,8 +185,7 @@ State the `CODEX_REVIEW_SCOPE`, `CODEX_REVIEW_NETWORK` and
 `CODEX_REVIEW_LOCAL_CREDENTIALS` with the findings.
 **Label `CODEX_REVIEW_NETWORK` as a sandbox-probe proxy, not a direct
 measurement of the review itself (issue #1494).** The probe runs through
-`codex sandbox`; the reviewer that actually produced the findings runs through
-`codex exec`. The two invocation paths are not asserted to apply
+`codex sandbox`; the helper launches the reviewer in a separate Codex process. The two invocation paths are not asserted to apply
 identical network fencing, so this verdict characterizes the PROBE's
 reachability, which stands in for the reviewer's rather than measuring it
 directly - say so when relaying the verdict.
@@ -202,7 +201,7 @@ against `$STREAM` and can only downgrade a claimed `full`, never upgrade a
 `diff-only` or `unverified` one, so passing the marker as printed loses
 nothing.
 
-On `unavailable (codex exec exited N)`, report the failure honestly and do not
+When the runner reports that Codex exited unsuccessfully, report the failure honestly and do not
 fabricate findings from whatever the transcript holds.
 
 ### Step 4: Route Deferred Findings to the Nit Store

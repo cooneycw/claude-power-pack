@@ -20,3 +20,32 @@ child exit code and JSONL path for `delegated-run-check.sh`. Exit 3
 means the worktree guard observed a leak. Guard exits 4 and 5 allow the
 payload check with an explicit report that the main checkout was not
 verified clean. Other guard failures stop the runner.
+
+## Evidence carried forward from #1285
+
+`tests/test_codex_auto_sandbox.py` originally ran shell fragments extracted
+from the command document. The tests now execute the managed entrypoint and
+check the argv recorded by a stub child. The document checks still verify
+that both command lanes reach the entrypoint.
+
+| Original test | Replacement behavior | Negative control |
+|---|---|---|
+| `test_both_execution_blocks_take_the_sandbox_from_the_guard` | `test_documents_use_managed_entrypoints` requires two installed helper calls. `test_actual_render_checks_each_child_and_precommit_boundary[codex]` requires one in the initial lane and one in the retry lane, before payload checks. `test_accepted_values_apply_to_initial_and_retry` checks that both child processes receive the env-selected mode. | `test_managed_retry_must_reach_the_runner_before_payload` removes the retry entrypoint. `test_argv_control_rejects_broken_sandbox_placement` catches a hard-coded flag in either lane. The invalid-mode controls check refusal before child execution. |
+| `test_an_unrelated_example_does_not_move_the_verdict` | `test_managed_call_population_discriminates_unrelated_and_missing_commands` adds an unrelated shell example and confirms it does not count as a runner call. | The same test deletes both real invocation lines. The unrelated example cannot satisfy the required call count. |
+| `test_a_hard_coded_invocation_is_caught` | `test_accepted_values_apply_to_initial_and_retry` checks actual sandbox argv for each lane with an explicit full-access environment. | `test_argv_control_rejects_broken_sandbox_placement[hard-coded]` fixes the child argv to workspace-write and the shared argv assertion rejects it for both lanes. |
+| `test_a_flag_on_a_later_command_is_not_borrowed` | The same actual argv assertion reads only the child launch. | `test_argv_control_rejects_broken_sandbox_placement[flag-on-later-command]` removes the child flags, then puts the flag on a command after child status capture. Both launches fail the actual argv assertion. |
+| `test_removing_the_invocations_is_caught` | The installed helper call count and the lane placement check both require active calls. | `test_managed_call_population_discriminates_unrelated_and_missing_commands` removes the calls. `test_managed_retry_must_reach_the_runner_before_payload` removes just the retry call. |
+| `test_accepted_values` | `test_accepted_values_apply_to_initial_and_retry` covers unset, empty, explicit workspace-write and explicit danger-full-access for both lanes. | Hard-coded workspace-write fails the explicit full-access case. Missing child arguments fail the argv assertion even when a later command mentions the mode. |
+| `test_any_other_value_is_refused_not_defaulted` | `test_any_other_value_is_refused_before_codex` exercises all three previous invalid values and checks refusal by name, no launch, and no output. | `test_mode_refusal_control_rejects_silent_fallback` changes the invalid branch to run in workspace-write. The shared refusal assertion catches the launch. |
+
+The inline-command detector rejects planted commands in a Bash fence, an
+unlabeled fence, a Zsh fence, a console fence, an indented code block and an
+inline code span in each command document. A separate case covers a continued
+command in a tilde fence.
+
+The runner tests also check the recorded initial HEAD, stdin at EOF, the
+initial combined log and separate retry stderr, and exit 37 reported as the
+child's stdout status alongside runner exit 0 on stderr. The real payload
+checker accepts the complete log with child exit 0 and rejects it with exit
+37. Guard controls cover refusal on exit 3 and unexpected exits, and the
+reported scope limits on exits 4 and 5.

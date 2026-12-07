@@ -19,7 +19,7 @@ Codex
 <!-- slot: MODEL_WROTE -->
 Codex wrote
 <!-- slot: HARNESS_CMD -->
-`codex exec`
+`codex-auto-run.sh`
 <!-- slot: STEP4_STEPLINE -->
 Step 4/8: Execute Codex (delegate implementation to Codex CLI)
 <!-- slot: VERIFY_EXTRA_BASH -->
@@ -86,7 +86,7 @@ If review finds CRITICAL issues that Codex cannot fix via re-prompt (e.g., funda
 <!-- slot: PR_DELEGATION_NOTE -->
      - Note that implementation was delegated to Codex CLI
 <!-- slot: IMPLEMENTER_SUMMARY -->
-  Implementer: Codex CLI (codex exec)
+  Implementer: Codex CLI (managed runner)
 <!-- slot: FINAL_SUMMARY_EXTRA -->
 <!-- slot: RESUME_EXEC_LINE -->
     /codex:exec "<prompt>"   (if step 4 failed)
