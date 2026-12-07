@@ -98,6 +98,7 @@ NAMESPACES = {
     "friction-log.sh": "FRICTION_LOG",
     "check-ignored-additions.sh": "CHECK_IGNORED_ADDITIONS",
     "delegated-run-check.sh": "DELEGATED_RUN_CHECK",
+    "codex-auto-run.sh": "CODEX_AUTO",
     "lane-serveability-check.sh": "LANE_SERVE",
     "nit-store-resolve.sh": "NIT_STORE",
     # Runs its stages in a subshell and prints the line from the parent, so the

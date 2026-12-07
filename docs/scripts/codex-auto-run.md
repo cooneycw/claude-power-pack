@@ -14,7 +14,8 @@ A retry leaves that snapshot in place and uses
 Both runs give Codex stdin at EOF and run the paired
 `flow-worktree-guard.sh --strict` before displaying the output.
 
-Exit 0 means the runner reached the final status line. It gives the Codex
+The runner writes its own exit as `CODEX_AUTO_EXIT` on stderr. Exit 0
+means it reached the final status line on stdout. It gives the Codex
 child exit code and JSONL path for `delegated-run-check.sh`. Exit 3
 means the worktree guard observed a leak. Guard exits 4 and 5 allow the
 payload check with an explicit report that the main checkout was not

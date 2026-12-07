@@ -65,7 +65,8 @@ def auto_run(tmp_path: Path):
     home = tmp_path / "home"
     home.mkdir()
     env = {
-        "PATH": f"{bin_dir}:{ISOLATED_PATH}", "HOME": str(home),
+        "PATH": f"{bin_dir}:{ISOLATED_PATH}",  # negative-fixture: allow PATH selects the stubs and Git
+        "HOME": str(home),
         "GIT_AUTHOR_NAME": "fixture", "GIT_AUTHOR_EMAIL": "fixture@example.test",
         "GIT_COMMITTER_NAME": "fixture", "GIT_COMMITTER_EMAIL": "fixture@example.test",
     }
@@ -172,6 +173,7 @@ def test_guard_verdict_controls_status_and_tail(auto_run, status: int, expected:
     assert status != 0
     proc = invoke(guard_rc=status)
     assert proc.returncode == expected, proc.stdout + proc.stderr
+    assert proc.stderr.splitlines()[-1] == f"CODEX_AUTO_EXIT={expected}"
     assert report in proc.stdout
     assert ("jsonl-output" in proc.stdout) is (expected == 0)
     assert ("codex exited" in proc.stdout) is (expected == 0)

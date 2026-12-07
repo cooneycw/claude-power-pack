@@ -3,6 +3,8 @@
 # Usage: codex-auto-run.sh WORKTREE PROMPT_FILE ISSUE [RETRY]
 # Sandbox mode comes exclusively from the session's CODEX_AUTO_SANDBOX.
 
+trap 'printf "CODEX_AUTO_EXIT=%d\n" "$?" >&2' EXIT
+
 if [[ $# -lt 3 || $# -gt 4 || ! $3 =~ ^[1-9][0-9]*$ ]] ||
     [[ $# -eq 4 && ! $4 =~ ^[1-9][0-9]*$ ]]; then
     echo "Usage: codex-auto-run.sh WORKTREE PROMPT_FILE ISSUE [RETRY]" >&2
