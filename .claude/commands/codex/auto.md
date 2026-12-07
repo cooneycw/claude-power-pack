@@ -329,7 +329,7 @@ Report: `Step 2/8: Analyze complete - Codex prompt built ({N} files referenced)`
 Step 2 printed the plan: the issue, its acceptance criteria, the files in scope,
 and the testing expectations. That report is not a checkpoint on its own - a
 report becomes a checkpoint only when something waits on it. Present it, then
-WAIT. Do not run `codex-auto-run.sh`, do not begin Step 4, and do not read "the
+WAIT. Do not run the managed Codex runner, do not begin Step 4, and do not read "the
 plan looks right" as approval you are entitled to grant yourself.
 
 This is the only gate before code exists. Step 5 (Review) inspects a diff, which

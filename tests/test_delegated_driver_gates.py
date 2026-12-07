@@ -47,9 +47,9 @@ from tests.test_eli5_gate_not_bypassable import (
 ROOT = Path(__file__).resolve().parents[1]
 COMMANDS = ROOT / ".claude" / "commands"
 
-#: driver family -> (gate heading, delegation heading, the CLI it must not reach early)
+#: driver family -> (gate heading, delegation heading, the launcher it must not reach early)
 DRIVERS = {
-    "codex": ("### Step 3: Approve", "### Step 4: Execute Codex", "codex exec"),
+    "codex": ("### Step 3: Approve", "### Step 4: Execute Codex", "the managed Codex runner"),
     "qwen": ("### Step 3: Approve", "### Step 4: Execute Qwen", "qwen"),
     "gemma": ("### Step 3: Approve", "### Step 4: Execute Gemma", "opencode run"),
 }

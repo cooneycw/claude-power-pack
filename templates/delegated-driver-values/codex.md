@@ -19,7 +19,7 @@ Codex
 <!-- slot: MODEL_WROTE -->
 Codex wrote
 <!-- slot: HARNESS_CMD -->
-`codex-auto-run.sh`
+the managed Codex runner
 <!-- slot: STEP4_STEPLINE -->
 Step 4/8: Execute Codex (delegate implementation to Codex CLI)
 <!-- slot: VERIFY_EXTRA_BASH -->
