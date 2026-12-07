@@ -23,6 +23,7 @@ import os
 import re
 import shutil
 import subprocess
+import uuid
 from pathlib import Path
 
 import pytest
@@ -57,6 +58,31 @@ def _snapshot_block(driver: str) -> str:
     )
     assert m, f"{driver}: Step 4 no longer records the pre-exec HEAD"
     return m.group(1)
+
+
+def _record_snapshot(driver: str, work: Path, env: dict[str, str]) -> None:
+    if driver != "codex":
+        result = _run(["bash", "-c", _snapshot_block(driver)], work, env)
+        assert result.returncode == 0, result.stdout + result.stderr
+        return
+
+    fixture = work.parent / "codex-auto-fixture"
+    fixture.mkdir()
+    runner = fixture / "codex-auto-run.sh"
+    shutil.copy2(REPO / "scripts" / runner.name, runner)
+    for name in ("codex", "flow-worktree-guard.sh"):
+        stub = fixture / name
+        stub.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+        stub.chmod(0o755)
+    prompt = fixture / "prompt.md"
+    prompt.write_text("fixture prompt\n", encoding="utf-8")
+    issue = str(uuid.uuid4().int)
+    try:
+        result = _run([str(runner), str(work), str(prompt), issue], fixture,
+                      {**env, "PATH": f"{fixture}:{env['PATH']}", "CODEX_AUTO_SANDBOX": "workspace-write"})
+        assert result.returncode == 0, result.stdout + result.stderr
+    finally:
+        Path(f"/tmp/codex-output-{issue}.jsonl").unlink(missing_ok=True)
 
 
 def _overrun_block(driver: str) -> str:
@@ -162,8 +188,7 @@ def test_the_recorded_base_catches_and_rolls_back_an_overrun_commit(tmp_path: Pa
     """GREEN: same fixture, the driver's own blocks, and the commit is caught."""
     wt, env = _resolver_shaped_worktree(tmp_path)
     before = _run(["git", "rev-parse", "HEAD"], wt, env).stdout.strip()
-    r = _run(["bash", "-c", _snapshot_block(driver)], wt, env)
-    assert r.returncode == 0, r.stdout + r.stderr
+    _record_snapshot(driver, wt, env)
     _overrun_commit(wt, env)
     r = _run(["bash", "-c", _overrun_block(driver)], wt, env)
     assert r.returncode == 0, r.stdout + r.stderr
@@ -176,7 +201,7 @@ def test_the_recorded_base_catches_and_rolls_back_an_overrun_commit(tmp_path: Pa
 @pytest.mark.parametrize("driver", DRIVERS)
 def test_a_clean_run_reports_no_overrun(tmp_path: Path, driver: str) -> None:
     wt, env = _resolver_shaped_worktree(tmp_path)
-    _run(["bash", "-c", _snapshot_block(driver)], wt, env)
+    _record_snapshot(driver, wt, env)
     r = _run(["bash", "-c", _overrun_block(driver)], wt, env)
     assert r.returncode == 0, r.stdout + r.stderr
     assert "OVERRUN" not in r.stdout

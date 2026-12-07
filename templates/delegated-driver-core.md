@@ -688,17 +688,7 @@ ownership is uncertain, recheck; `held` or `foreign` STOPs the fix:
    part of the boundary change to make the gate pass.
    ```
 {{FIX_REEXEC}}
-   Child returned; parent checks before reading the fix payload.
-
-   ```bash
-   ~/.claude/scripts/flow-worktree-guard.sh --strict
-   case $? in
-       0) ;;
-       3) echo "STOP: leaked edits; inspect and attribute before reverting main"; exit 3 ;;
-       4|5) echo "Report the guard verdict above; no clean-main claim" ;;
-       *) echo "STOP: worktree guard failed"; exit 1 ;;
-   esac
-   ```
+{{FIX_POST_CHILD}}
 {{FIX_PAYLOAD_CHECK}}
    On `DELEGATED_RUN_STATUS: failure`, **STOP** the fix loop and report the
    signals - the retry did not run, so re-running the gate only re-reports the

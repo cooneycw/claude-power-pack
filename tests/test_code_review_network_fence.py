@@ -36,7 +36,7 @@ from pathlib import Path
 import pytest
 
 from tests.isolated_env import ISOLATED_PATH
-from tests.test_codex_review_run import review_stage
+from tests.test_codex_review_run import configure_review_stub, review_stage
 
 REPO = Path(__file__).resolve().parent.parent
 COMMAND = REPO / ".claude" / "commands" / "codex" / "code_review.md"
@@ -151,7 +151,7 @@ def _run(tmp_path: Path, local_cfg: tuple[tuple[str, str], ...] = (), repo: bool
     work = tmp_path / "work"
     work.mkdir()
     # negative-fixture: allow PATH is isolation plus the stubs, not an absence
-    base = {"HOME": str(home), "PATH": f"{stub_dir}:{ISOLATED_PATH}"}
+    base = {"HOME": str(home), "CODEX_HOME": str(home / ".codex"), "PATH": f"{stub_dir}:{ISOLATED_PATH}"}
     genv = {**os.environ, **base, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@x",
             "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@x"}
     if repo:
@@ -173,12 +173,13 @@ def _run(tmp_path: Path, local_cfg: tuple[tuple[str, str], ...] = (), repo: bool
     env = {**os.environ, **base, "DIFF_FILE": str(diff), "STUB_ARGS": str(args_file),
            "STUB_ENV": str(env_file), "GH_TOKEN": "ghp_owner", "GITHUB_TOKEN": "ghp_owner2",
            "SSH_AUTH_SOCK": "/tmp/owner-agent.sock", **extra}
-    for k in ("CODEX_REVIEW_SANDBOX", "GH_CONFIG_DIR", "GIT_CONFIG_COUNT", "CODEX_HOME",
+    for k in ("CODEX_REVIEW_SANDBOX", "GH_CONFIG_DIR", "GIT_CONFIG_COUNT",
               "GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM", "GIT_CONFIG_PARAMETERS", "GIT_SSH_COMMAND"):
         if k not in extra:
             env.pop(k, None)
     # The helper's Step 3 and Step 4 stages, as the document's two blocks were (#1847).
     script = review_stage("review_run") + review_stage("review_relay")
+    configure_review_stub(stub_dir / "codex", env)
     proc = subprocess.run(["bash", "-c", script], cwd=work, env=env, capture_output=True, text=True)
     args = args_file.read_text(encoding="utf-8") if args_file.exists() else ""
     seen = env_file.read_text(encoding="utf-8") if env_file.exists() else ""

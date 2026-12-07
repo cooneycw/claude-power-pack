@@ -51,6 +51,11 @@ LANES = {
 
 SURFACES = [(family, kind) for family in sorted(LANES) for kind in ("exec", "auto")]
 IDS = [f"{family}:{kind}" for family, kind in SURFACES]
+# The managed Codex auto runner is exercised at its real entrypoint by
+# test_codex_auto_sandbox.py. This file still checks its document payload gate.
+INLINE_SURFACES = [surface for surface in SURFACES if surface != ("codex", "auto")]
+INLINE_IDS = [f"{family}:{kind}" for family, kind in INLINE_SURFACES]
+
 
 #: The helper every lane must consult. Named at its stable path so the shipped
 #: allowlist rule matches (the #581 invocation discipline).
@@ -124,7 +129,7 @@ def _pipeline_lines(block: str) -> list[str]:
     return findings
 
 
-@pytest.mark.parametrize(("family", "kind"), SURFACES, ids=IDS)
+@pytest.mark.parametrize(("family", "kind"), INLINE_SURFACES, ids=INLINE_IDS)
 def test_the_run_is_never_piped(family: str, kind: str) -> None:
     """Bug 1: `| tee` makes `$?` tee's status, so every failure reads as 0."""
     binary, _ = LANES[family]
@@ -144,7 +149,7 @@ def test_the_run_is_never_piped(family: str, kind: str) -> None:
             )
 
 
-@pytest.mark.parametrize(("family", "kind"), SURFACES, ids=IDS)
+@pytest.mark.parametrize(("family", "kind"), INLINE_SURFACES, ids=INLINE_IDS)
 def test_the_run_redirects_its_output_to_a_file(family: str, kind: str) -> None:
     """The monitoring surface must survive: no pipe AND no lost stream."""
     binary, _ = LANES[family]
@@ -155,7 +160,7 @@ def test_the_run_redirects_its_output_to_a_file(family: str, kind: str) -> None:
         )
 
 
-@pytest.mark.parametrize(("family", "kind"), SURFACES, ids=IDS)
+@pytest.mark.parametrize(("family", "kind"), INLINE_SURFACES, ids=INLINE_IDS)
 def test_invocation_and_status_check_share_one_shell(family: str, kind: str) -> None:
     """Bug 2 - the sharper one.
 
@@ -207,7 +212,7 @@ def _capture_tail(previous: str, binary: str) -> bool:
     return previous.endswith("2>&1") or binary.split()[0] in previous or split_stream_tail is not None
 
 
-@pytest.mark.parametrize(("family", "kind"), SURFACES, ids=IDS)
+@pytest.mark.parametrize(("family", "kind"), INLINE_SURFACES, ids=INLINE_IDS)
 def test_the_capture_immediately_follows_the_invocation(family: str, kind: str) -> None:
     """Same block is necessary, not sufficient: an `echo` between them resets `$?`."""
     binary, exit_var = LANES[family]

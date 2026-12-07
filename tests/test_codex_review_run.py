@@ -25,6 +25,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -81,6 +82,16 @@ if [ "$1" = sandbox ]; then
     exit $?
 fi
 if [ "$1" = exec ]; then
+    {
+        [ "${KYLE_MCP_TOKEN+x}" = x ] && echo kyle-token-present
+        [ "${OPENAI_API_KEY+x}" = x ] && echo provider-credential-present
+        [ "${GH_TOKEN+x}" = x ] && echo gh-token-present
+        [ "${SSH_AUTH_SOCK+x}" = x ] && echo ssh-agent-present
+        [ -r "${SSL_CERT_FILE:-}" ] && echo certificate-readable
+        [ -r "$CODEX_HOME/auth.json" ] && echo dedicated-login-readable
+        [ "$HOME/.codex" != "$CODEX_HOME" ] && [ ! -e "$HOME/.codex" ] && echo real-home-hidden
+        printf 'mode=%s\\n' "${CODEX_REVIEW_SANDBOX-<unset>}"
+    } > "${0%/*}/../review-env.txt"
     out=""; prev=""
     for a in "$@"; do [ "$prev" = --output-last-message ] && out="$a"; prev="$a"; done
     printf '%s\\n' "$@" > "$STUB_ARGS"
@@ -101,6 +112,19 @@ WITH_FINDING = (
     "## Findings\\n\\n### [MEDIUM] an edge case\\n- File: a.txt:1\\n- Issue: x\\n- Suggestion: y\\n\\n"
     "## Red cases\\n\\nNone - no instrument changed.\\n"
 )
+
+
+def configure_review_stub(path: Path, env: dict[str, str]) -> None:
+    """Supply fixture settings through the stub, outside the real env contract."""
+    config = path.parent / "review-stub-config"
+    config.write_text("".join(
+        f"export {key}={shlex.quote(value)}\n" for key, value in env.items() if key.startswith("STUB_")
+    ), encoding="utf-8")
+    text = path.read_text(encoding="utf-8")
+    shebang, rest = text.split("\n", 1)
+    include = '. "${0%/*}/review-stub-config"\n'
+    if not rest.startswith(include):
+        path.write_text(shebang + "\n" + include + rest, encoding="utf-8")
 
 
 def _git(*args: str, cwd: Path, env: dict[str, str]) -> None:
@@ -152,11 +176,13 @@ def _fixture(tmp_path: Path) -> tuple[Path, dict[str, str]]:
     _git("symbolic-ref", "HEAD", "refs/heads/main", cwd=upstream, env=env)
     (work / "a.txt").write_text("a\nb\n", encoding="utf-8")
     _git("commit", "-qam", "the change", cwd=work, env=env)
+    configure_review_stub(stub_dir / "codex", env)
     return work, env
 
 
 def _review(work: Path, env: dict[str, str], *args: str, cwd: Path | None = None,
             **extra: str) -> tuple[subprocess.CompletedProcess[str], Path]:
+    configure_review_stub(Path(env["PATH"].split(os.pathsep)[0]) / "codex", {**env, **extra})
     transcript = work.parent / "transcript.md"
     proc = subprocess.run(["bash", str(HELPER), "--transcript", str(transcript), *args],
                           cwd=cwd or work, env={**env, **extra}, capture_output=True, text=True)
@@ -713,3 +739,80 @@ def test_finding_kind_missing_selected_interpreter_refuses_exec(tmp_path: Path) 
     assert proc.returncode == 1, proc.stdout + proc.stderr
     assert "CODEX_REVIEW: blocked (finding kinds unavailable)" in proc.stderr
     assert "exec" not in _calls(env)
+
+
+@requires_git
+@requires_python3
+@pytest.mark.parametrize("managed", [False, True], ids=["host", "managed-container"])
+def test_review_child_environment_keeps_only_the_codex_login(tmp_path: Path, managed: bool) -> None:
+    work, env = _fixture(tmp_path)
+    if not managed:
+        codex_home = Path(env["HOME"]) / ".codex"
+        Path(env["CODEX_HOME"]).rename(codex_home)
+        env["CODEX_HOME"] = str(codex_home)
+    else:
+        codex_home = Path(env["CODEX_HOME"])
+        env["CODEX_REVIEW_SANDBOX"] = "danger-full-access"
+    (codex_home / "auth.json").write_text('{"fixture": "dedicated login"}', encoding="utf-8")
+    env["KYLE_MCP_TOKEN"] = "synthetic-kyle-session-token"
+    env["OPENAI_API_KEY"] = "synthetic-ambient-provider-credential"
+    assert env["KYLE_MCP_TOKEN"] != env["OPENAI_API_KEY"] and all(
+        env[key] for key in ("KYLE_MCP_TOKEN", "OPENAI_API_KEY")
+    )
+    env["GH_TOKEN"] = "synthetic-gh"
+    env["SSH_AUTH_SOCK"] = str(tmp_path / "synthetic-agent")
+    certificate = tmp_path / "fixture-ca.pem"
+    certificate.touch()
+    env["SSL_CERT_FILE"] = str(certificate)
+    assert all(env[key] for key in ("GH_TOKEN", "SSH_AUTH_SOCK"))
+    proc, _ = _review(work, env)
+    try:
+        seen = (tmp_path / "review-env.txt").read_text(encoding="utf-8").splitlines()
+        assert "kyle-token-present" not in seen
+        assert "provider-credential-present" not in seen
+        assert "gh-token-present" not in seen
+        assert "ssh-agent-present" not in seen
+        assert "certificate-readable" in seen
+        assert "dedicated-login-readable" in seen
+        assert "real-home-hidden" in seen
+        assert f"mode={env.get('CODEX_REVIEW_SANDBOX', '<unset>')}" in seen
+        assert proc.returncode == 0, proc.stdout + proc.stderr
+        args = Path(env["STUB_ARGS"]).read_text(encoding="utf-8").splitlines()
+        assert args[args.index("--sandbox") + 1] == ("danger-full-access" if managed else "read-only")
+    finally:
+        _cleanup_stream(proc.stdout)
+
+
+@requires_git
+@pytest.mark.parametrize("override", [("--sandbox", "danger-full-access"), ("--mode", "danger-full-access")])
+def test_review_refuses_mode_arguments_without_launching_codex(tmp_path: Path, override: tuple[str, str]) -> None:
+    work, env = _fixture(tmp_path)
+    assert "CODEX_REVIEW_SANDBOX" not in env and override[-1] == "danger-full-access"
+    proc, transcript = _review(work, env, *override)
+    assert proc.returncode == 2
+    assert _calls(env) == []
+    assert not transcript.exists()
+
+
+@requires_git
+def test_review_without_codex_home_names_the_refusal_before_launch(tmp_path: Path) -> None:
+    work, env = _fixture(tmp_path)
+    del env["CODEX_HOME"]
+    assert "CODEX_HOME" not in env
+    proc, transcript = _review(work, env)
+    assert proc.returncode == 3
+    assert "CODEX_REVIEW: unavailable (CODEX_HOME is required" in proc.stderr
+    assert _calls(env) == []
+    assert not transcript.exists()
+
+
+@requires_git
+def test_invalid_review_mode_is_refused_before_any_codex_process(tmp_path: Path) -> None:
+    work, env = _fixture(tmp_path)
+    env["CODEX_REVIEW_SANDBOX"] = "workspace-write"
+    assert env["CODEX_REVIEW_SANDBOX"] not in {"read-only", "danger-full-access"}
+    proc, transcript = _review(work, env)
+    assert proc.returncode == 3
+    assert "CODEX_REVIEW: unavailable (CODEX_REVIEW_SANDBOX=" in proc.stderr
+    assert _calls(env) == []
+    assert not transcript.exists()

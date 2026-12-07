@@ -34,3 +34,23 @@ Per-script history, indexed from [the scripts inventory](../scripts.md).
   executable (default `python3`); tests supply their own `sys.executable` for
   restricted PATHs. The same selection serves receipt-patch and model lookups.
   A failed late lookup removes its owned temporary patch and review HOME.
+
+## Review process environment (#2024)
+
+Every Codex invocation starts from an empty environment. The runner passes
+`PATH`, optional `TMPDIR`, `SSL_CERT_FILE`, `SSL_CERT_DIR` and
+`NODE_EXTRA_CA_CERTS`, and the session's `CODEX_REVIEW_SANDBOX` when set. It
+supplies an isolated `HOME`, its own Git, SSH and GitHub CLI settings, and
+the C locale. It selects the sandbox from `CODEX_REVIEW_SANDBOX` alone,
+defaulting to `read-only`.
+
+Set `CODEX_HOME` in the session to the directory with the file-backed Codex
+login, such as the host caller's `~/.codex`. The runner refuses an unset
+or empty `CODEX_HOME`. On a host, set `cli_auth_credentials_store = "file"` in that
+Codex configuration before signing in with `codex login`. In a managed
+container, make the dedicated session login available as
+`$CODEX_HOME/auth.json`. The runner selects the file store for the review.
+It drops ambient provider API keys, Kyle tokens, and inherited proxy and
+credential-store configuration. Repository-local configuration and
+files readable at absolute paths remain subject to the review environment's
+filesystem permissions.

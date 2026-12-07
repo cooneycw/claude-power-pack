@@ -120,8 +120,10 @@ issue as the owner. The cause was never confirmed, so each measure stands alone:
 - `-c 'approval_policy="never"'` is pinned, so no host configuration can
   approve a denied command into running unsandboxed.
 - **Withdrawn (issues #1450, #1459)** - what an ordinary `gh`, `git` or `ssh`
-  call would discover. The token variables are unset. `HOME` is an empty
-  directory (with `CODEX_HOME` pinned to the real one), so gh's default config,
+  call would discover. The Codex subprocess starts with an explicit environment
+  allowlist that drops ambient GitHub, Kyle and provider credentials (#2024).
+  The session must set `CODEX_HOME` to a provisioned file-backed Codex login.
+  `HOME` is an empty directory, so gh's default config,
   git's global config and `~/.ssh` resolve to nothing. `GIT_CONFIG_NOSYSTEM`
   is set, and the global git config holds only the caller's `safe.directory`
   entries, so `url.*.insteadOf` tokens and helpers are gone.

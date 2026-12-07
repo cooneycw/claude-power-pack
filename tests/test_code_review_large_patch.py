@@ -30,6 +30,7 @@ import pytest
 
 from tests.isolated_env import ISOLATED_PATH
 from tests.test_code_review_sandbox_scope import _step3_block
+from tests.test_codex_review_run import configure_review_stub
 
 pytestmark = pytest.mark.skipif(shutil.which("git") is None, reason="requires git")
 
@@ -76,7 +77,7 @@ def _run(tmp_path: Path, patch: bytes | None, **extra: str) -> dict[str, str]:
     work.mkdir()
     home.mkdir()
     # negative-fixture: allow PATH is isolation plus the stub, not an absence
-    base = {"HOME": str(home), "PATH": f"{stub_dir}:{ISOLATED_PATH}"}
+    base = {"HOME": str(home), "CODEX_HOME": str(home / ".codex"), "PATH": f"{stub_dir}:{ISOLATED_PATH}"}
     genv = {**os.environ, **base}
     subprocess.run(["git", "init", "-q", "-b", "main"], cwd=work, env=genv, check=True, capture_output=True)
     (work / "tracked.txt").write_text("x\n", encoding="utf-8")
@@ -90,6 +91,7 @@ def _run(tmp_path: Path, patch: bytes | None, **extra: str) -> dict[str, str]:
     env = {**os.environ, **base, "DIFF_FILE": str(diff), "STUB_CALLS": str(calls),
            "STUB_STDIN_BYTES": str(stdin_file), **extra}
     env.pop("CODEX_REVIEW_SANDBOX", None)
+    configure_review_stub(stub_dir / "codex", env)
     proc = subprocess.run(["bash", "-c", _step3_block() + '\necho "EXIT=$CODEX_EXIT"'],
                           cwd=work, env=env, capture_output=True, text=True)
     return {

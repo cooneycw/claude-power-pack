@@ -13,6 +13,8 @@ IGNORED = "~/.claude/scripts/check-ignored-additions.sh"
 CHECKPOINT = "Commit the implementation checkpoint"
 SHIP = "Commit the changes"
 FIX_RETURN = "Child returned; parent checks before reading the fix payload."
+MANAGED_AUTO = "~/.claude/scripts/codex-auto-run.sh "
+PAYLOAD_CHECK = "~/.claude/scripts/delegated-run-check.sh"
 
 
 def active_steps(document: str) -> dict[int, str]:
@@ -38,14 +40,27 @@ def active_steps(document: str) -> dict[int, str]:
     return {n: "\n".join(lines) for n, lines in steps.items()}
 
 
-def guard_contract(document: str) -> bool:
+def _managed_call_precedes_payload(section: str) -> bool:
+    return bool(re.search(r"(?m)^" + re.escape(MANAGED_AUTO), section)
+                and PAYLOAD_CHECK in section
+                and section.index(MANAGED_AUTO) < section.index(PAYLOAD_CHECK))
+
+
+def guard_contract(document: str, *, managed: bool = False) -> bool:
     steps = active_steps(document)
     initial = steps.get(4, "")
     capture = re.search(r"(?m)^(?:CODEX|QWEN|GEMMA)_EXIT=\$\?\n", initial)
-    if capture is None or not initial[capture.end():].startswith(WORKTREE + "\n"):
+    if managed:
+        if not _managed_call_precedes_payload(initial):
+            return False
+    elif capture is None or not initial[capture.end():].startswith(WORKTREE + "\n"):
         return False
     for number, boundary in ((5, CHECKPOINT), (6, "Re-run quality gates"), (7, SHIP)):
         section = steps.get(number, "")
+        if managed and number == 6:
+            if not _managed_call_precedes_payload(section) or section.index(PAYLOAD_CHECK) >= section.index(boundary):
+                return False
+            continue
         if WORKTREE not in section or boundary not in section:
             return False
         if section.index(WORKTREE) >= section.index(boundary):
@@ -53,7 +68,7 @@ def guard_contract(document: str) -> bool:
         guard = re.search(re.escape(WORKTREE) + r"\ncase \$\? in\n([^\0]*?)\nesac", section, re.DOTALL)
         if guard is None:
             return False
-        if number == 5 and not initial[capture.end():].startswith(guard[0]):
+        if number == 5 and not managed and (capture is None or not initial[capture.end():].startswith(guard[0])):
             return False
         if '3) echo "STOP: leaked edits; inspect and attribute before reverting main"; exit 3 ;;' not in guard[1]:
             return False
@@ -82,7 +97,7 @@ def guard_contract(document: str) -> bool:
 @pytest.mark.parametrize("driver", ("codex", "qwen", "gemma"))
 def test_actual_render_checks_each_child_and_precommit_boundary(driver: str) -> None:
     document = (ROOT / f".claude/commands/{driver}/auto.md").read_text()
-    assert guard_contract(document), f"{driver}: post-child/precommit guard missing or late"
+    assert guard_contract(document, managed=driver == "codex"), f"{driver}: post-child/precommit guard missing or late"
 
 
 @pytest.mark.parametrize(
@@ -112,7 +127,7 @@ def test_commented_calls_do_not_establish_guards() -> None:
     assert not guard_contract(good.replace(WORKTREE, "# " + WORKTREE))
 
 
-@pytest.mark.parametrize("driver", ("codex", "qwen", "gemma"))
+@pytest.mark.parametrize("driver", ("qwen", "gemma"))
 def test_initial_child_boundary_precedes_payload(driver: str) -> None:
     document = (ROOT / f".claude/commands/{driver}/auto.md").read_text()
     initial = active_steps(document)[4]
@@ -123,10 +138,18 @@ def test_initial_child_boundary_precedes_payload(driver: str) -> None:
 
 def test_initial_guard_blocks_are_identical() -> None:
     blocks = []
-    for driver in ("codex", "qwen", "gemma"):
+    for driver in ("qwen", "gemma"):
         text = (ROOT / f".claude/commands/{driver}/auto.md").read_text()
         initial = active_steps(text)[4]
         match = re.search(re.escape(WORKTREE) + r"\ncase \$\? in\n[^\0]*?\nesac", initial, re.DOTALL)
         assert match is not None
         blocks.append(match[0])
-    assert blocks[0] == blocks[1] == blocks[2]
+    assert blocks[0] == blocks[1]
+
+
+def test_managed_retry_must_reach_the_runner_before_payload() -> None:
+    good = (ROOT / ".claude/commands/codex/auto.md").read_text(encoding="utf-8")
+    assert guard_contract(good, managed=True)
+    missing = good.replace(MANAGED_AUTO + "/path/to/worktree /path/to/fix-prompt.md", "true")
+    assert missing != good
+    assert not guard_contract(missing, managed=True)

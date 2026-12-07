@@ -17,7 +17,7 @@
 #                        canonical committed patch in an enrolled repository
 #   review_ci_shape      mandatory CPP qualification; ordinary consumers no-op
 #   review_run           size cap, sandbox scope probe, lane list, network
-#                        probe, credential withdrawal, `codex exec`
+#                        probe and `codex exec` in the review environment
 #   review_model         the reviewing model from this run's own rollout
 #   review_relay         the markers, the banner and the findings
 #
@@ -55,6 +55,8 @@
 # the caller's #1285-shape contract; anything else is refused. CM_RECEIPT
 # overrides the paired counter-model-receipt.py beside this script. CM_PYTHON
 # selects its interpreter (default: python3; one executable path, no arguments).
+# The caller supplies CODEX_HOME for the dedicated file-backed login. Sign in with `codex login` using cli_auth_credentials_store="file".
+# The review subprocess does not receive ambient provider keys.
 #
 # Sourcing this file defines the stages without running them (the tests run
 # each stage the way they used to run each document block).
@@ -65,7 +67,6 @@ if ! command -v codex >/dev/null 2>&1; then
     echo "CODEX_REVIEW: unavailable (Codex CLI not found - npm install -g @openai/codex; codex login)"
     exit 3
 fi
-codex --version
 }
 
 # Step 2 - what the review is about: committed and uncommitted work since the merge base.
@@ -262,11 +263,63 @@ case "$REVIEW_SANDBOX" in
     *) echo "CODEX_REVIEW: unavailable (CODEX_REVIEW_SANDBOX='$REVIEW_SANDBOX' is not read-only or danger-full-access; refusing to run)" >&2; rm -f "$DIFF_FILE"; exit 3 ;;
 esac
 
+# Withdraw the credentials an ORDINARY gh, git or ssh invocation discovers
+# (issues #1450, #1459), whatever the fence above measured. The reviewer runs with
+# HOME set to an EMPTY directory - so gh's default config, git's global config,
+# ~/.ssh and every other dotfile resolve to nothing - and CODEX_HOME pinned to the
+# caller's Codex directory for the dedicated file login and model config. Then:
+#   GIT_CONFIG_NOSYSTEM and a GIT_CONFIG_GLOBAL holding ONLY the caller's
+#   safe.directory entries (url.*.insteadOf tokens, helpers, headers: gone);
+#   GIT_CONFIG_PARAMETERS resetting credential.helper and http.extraheader,
+#   which reaches the repository's own .git/config too - and carries no `KEY`
+#   in its name, which codex's default shell_environment_policy strips;
+#   no SSH agent, GIT_SSH_COMMAND=false (git's ssh transport), no session bus;
+#   GIT_ASKPASS=false and no SSH_ASKPASS, so an inherited askpass program cannot
+#   answer git's credential prompt (counter-model review).
+# A DIRECT ssh call still finds the account's ~/.ssh: OpenSSH reads the home
+# directory from the password database, not $HOME (counter-model review).
+# LC_ALL=C and LANG=C (issue #1461): a read DENIED mid-review is recognised in
+# the receipt writer by its message ("Permission denied", "Operation not
+# permitted"), so the reviewer's commands print those in the C locale's form.
+# NOT withdrawn, and so MEASURED below rather than promised away: a credential
+# embedded in the repository's own config, and files the reviewer can read by
+# absolute path. approval_policy is pinned to "never" so no host configuration
+# can approve a sandbox-denied command into running outside the sandbox.
+# Fail CLOSED: an empty HOME that could not be made would hand over the real one.
+if [ -z "${CODEX_HOME:-}" ]; then
+    echo "CODEX_REVIEW: unavailable (CODEX_HOME is required for the dedicated Codex login)" >&2
+    rm -f "$DIFF_FILE"; exit 3
+fi
+if ! REVIEW_HOME=$(mktemp -d /tmp/codex-review-home.XXXXXX) || [ ! -d "$REVIEW_HOME" ] \
+    || ! mkdir -p "$REVIEW_HOME/.config/gh"; then
+    echo "CODEX_REVIEW: unavailable (could not create an empty HOME for the reviewer; refusing to run it with the caller's credentials)" >&2; rm -f "$DIFF_FILE"; exit 3
+fi
+git config --global --get-all safe.directory 2>/dev/null | while IFS= read -r d; do
+    git config --file "$REVIEW_HOME/.gitconfig" --add safe.directory "$d"
+done
+: >> "$REVIEW_HOME/.gitconfig"
+
+# #2024: allow only the launcher PATH, temporary and certificate paths, the
+# env-selected mode as received, and the settings the runner set above. In
+# particular, neither provider keys nor the Kyle session token reach Codex or
+# its tools by environment inheritance. Probe with the same Codex environment
+# as exec, so the scope/network measurements use the same runtime settings.
+review_env=(
+    PATH="$PATH" HOME="$REVIEW_HOME" CODEX_HOME="$CODEX_HOME"
+    GH_CONFIG_DIR="$REVIEW_HOME/.config/gh" GIT_TERMINAL_PROMPT=0
+    GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL="$REVIEW_HOME/.gitconfig"
+    GIT_ASKPASS=false GIT_SSH_COMMAND=false LC_ALL=C LANG=C
+)
+for name in TMPDIR SSL_CERT_FILE SSL_CERT_DIR NODE_EXTRA_CA_CERTS CODEX_REVIEW_SANDBOX; do
+    [[ -v "$name" ]] && review_env+=("$name=${!name}")
+done
+env -i "${review_env[@]}" codex --version
+
 # Scope probe (issue #1261). A sandbox that cannot start makes the review
 # file-blind while it still reports findings, so measure it before the run.
 if [ "$REVIEW_SANDBOX" = "danger-full-access" ]; then
     REVIEW_SCOPE="full"
-elif ! codex sandbox --help >/dev/null 2>&1; then
+elif ! env -i "${review_env[@]}" codex sandbox --help >/dev/null 2>&1; then
     REVIEW_SCOPE="unverified"
 # The probe READS a tracked repository file under the sandbox, not merely
 # starts it: startup alone does not prove the reviewer can read the tree
@@ -279,7 +332,7 @@ elif ! PROBE_ROOT="$(git rev-parse --show-toplevel)" || ! PROBE_FILE="$(
             [ -f "$PROBE_ROOT/$f" ] && [ -r "$PROBE_ROOT/$f" ] && { printf '%s' "$f"; break; }
         done < <(git -C "$PROBE_ROOT" ls-files -z))" || [ -z "$PROBE_FILE" ]; then
     REVIEW_SCOPE="unverified"
-elif (cd "$PROBE_ROOT" && codex sandbox -c 'sandbox_mode="read-only"' -- head -c 1 -- "$PROBE_FILE") >/dev/null 2>&1; then
+elif (cd "$PROBE_ROOT" && env -i "${review_env[@]}" codex sandbox -c 'sandbox_mode="read-only"' -- head -c 1 -- "$PROBE_FILE") >/dev/null 2>&1; then
     REVIEW_SCOPE="full"
 else
     REVIEW_SCOPE="diff-only"
@@ -324,10 +377,10 @@ esac
 # that came from a flag difference would otherwise read as `blocked`.
 NET_PROBE_URL="https://api.github.com/"
 NET_BLOCKED_RCS="6 7 28"
-net_sandbox() { codex sandbox -c 'sandbox_mode="read-only"' -- "$@"; }
+net_sandbox() { env -i "${review_env[@]}" codex sandbox -c 'sandbox_mode="read-only"' -- "$@"; }
 if [ "$REVIEW_SANDBOX" = "danger-full-access" ]; then
     REVIEW_NETWORK="open"
-elif ! command -v curl >/dev/null 2>&1 || ! codex sandbox --help >/dev/null 2>&1; then
+elif ! command -v curl >/dev/null 2>&1 || ! env -i "${review_env[@]}" codex sandbox --help >/dev/null 2>&1; then
     REVIEW_NETWORK="unverified"
 elif ! net_sandbox true >/dev/null 2>&1; then
     REVIEW_NETWORK="unverified"
@@ -346,39 +399,6 @@ fi
 echo "CODEX_REVIEW_NETWORK: $REVIEW_NETWORK"
 # Said on EVERY verdict: `blocked` measures one endpoint, not the whole egress.
 NETWORK_LINE=" Do not run any command that contacts a remote service (gh, git fetch or push, curl, wget, or similar): this review is read-only and the caller routes every finding itself."
-
-# Withdraw the credentials an ORDINARY gh, git or ssh invocation discovers
-# (issues #1450, #1459), whatever the fence above measured. The reviewer runs with
-# HOME set to an EMPTY directory - so gh's default config, git's global config,
-# ~/.ssh and every other dotfile resolve to nothing - and CODEX_HOME pinned to the
-# real one, so codex's own auth and model config are unchanged. Then:
-#   GIT_CONFIG_NOSYSTEM and a GIT_CONFIG_GLOBAL holding ONLY the caller's
-#   safe.directory entries (url.*.insteadOf tokens, helpers, headers: gone);
-#   GIT_CONFIG_PARAMETERS resetting credential.helper and http.extraheader,
-#   which reaches the repository's own .git/config too - and carries no `KEY`
-#   in its name, which codex's default shell_environment_policy strips;
-#   no SSH agent, GIT_SSH_COMMAND=false (git's ssh transport), no session bus;
-#   GIT_ASKPASS=false and no SSH_ASKPASS, so an inherited askpass program cannot
-#   answer git's credential prompt (counter-model review).
-# A DIRECT ssh call still finds the account's ~/.ssh: OpenSSH reads the home
-# directory from the password database, not $HOME (counter-model review).
-# LC_ALL=C and LANG=C (issue #1461): a read DENIED mid-review is recognised in
-# the receipt writer by its message ("Permission denied", "Operation not
-# permitted"), so the reviewer's commands print those in the C locale's form.
-# NOT withdrawn, and so MEASURED below rather than promised away: a credential
-# embedded in the repository's own config, and files the reviewer can read by
-# absolute path. approval_policy is pinned to "never" so no host configuration
-# can approve a sandbox-denied command into running outside the sandbox.
-# Fail CLOSED: an empty HOME that could not be made would hand over the real one.
-REVIEW_CODEX_HOME="${CODEX_HOME:-$HOME/.codex}"
-if ! REVIEW_HOME=$(mktemp -d /tmp/codex-review-home.XXXXXX) || [ ! -d "$REVIEW_HOME" ] \
-    || ! mkdir -p "$REVIEW_HOME/.config/gh"; then
-    echo "CODEX_REVIEW: unavailable (could not create an empty HOME for the reviewer; refusing to run it with the caller's credentials)" >&2; rm -f "$DIFF_FILE"; exit 3
-fi
-git config --global --get-all safe.directory 2>/dev/null | while IFS= read -r d; do
-    git config --file "$REVIEW_HOME/.gitconfig" --add safe.directory "$d"
-done
-: >> "$REVIEW_HOME/.gitconfig"
 
 # Credentials in the repository's OWN config (issue #1459). They cannot be
 # withdrawn without editing the caller's repository, so they are MEASURED and
@@ -425,6 +445,8 @@ fi
 rm -f "$REVIEW_LOCAL_CFG_FILE"
 echo "CODEX_REVIEW_LOCAL_CREDENTIALS: $REVIEW_LOCAL_CREDS${REVIEW_LOCAL_CRED_KEYS:+ (${REVIEW_LOCAL_CRED_KEYS# })}"
 
+review_env+=(GIT_CONFIG_PARAMETERS="'credential.helper'='' 'http.extraheader'=''$REVIEW_HEADER_RESETS")
+
 # A pinned bundle may contain mismatched helper versions. Refuse before any
 # model call rather than silently sending an incomplete findings format.
 if [ "${CM_RECEIPT+x}" != x ]; then
@@ -452,17 +474,10 @@ FINDINGS=$(mktemp /tmp/codex-review-findings.XXXXXX)
 # silently matches every rollout on the host instead of this run's.
 STREAM=$(mktemp /tmp/codex-review-stream.XXXXXX)
 
-env -u GH_TOKEN -u GITHUB_TOKEN -u GH_ENTERPRISE_TOKEN -u GITHUB_ENTERPRISE_TOKEN \
-    -u SSH_AUTH_SOCK -u DBUS_SESSION_BUS_ADDRESS -u GIT_CONFIG_COUNT \
-    -u SSH_ASKPASS -u SSH_ASKPASS_REQUIRE GIT_ASKPASS=false \
-    HOME="$REVIEW_HOME" CODEX_HOME="$REVIEW_CODEX_HOME" \
-    GH_CONFIG_DIR="$REVIEW_HOME/.config/gh" GIT_TERMINAL_PROMPT=0 \
-    GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL="$REVIEW_HOME/.gitconfig" \
-    GIT_CONFIG_PARAMETERS="'credential.helper'='' 'http.extraheader'=''$REVIEW_HEADER_RESETS" \
-    GIT_SSH_COMMAND=false LC_ALL=C LANG=C \
-    codex exec \
+env -i "${review_env[@]}" codex exec \
     --sandbox "$REVIEW_SANDBOX" \
     -c 'approval_policy="never"' \
+    -c 'cli_auth_credentials_store="file"' \
     --color never \
     --skip-git-repo-check \
     --json \
@@ -516,7 +531,7 @@ rm -rf "$REVIEW_HOME"
 # The reviewing model, from THIS run's rollout (anchored on the thread id in
 # $STREAM, never on the newest rollout, which belongs to whoever finished last).
 review_model() {
-CODEX_DIR="${CODEX_HOME:-$HOME/.codex}"
+CODEX_DIR="$CODEX_HOME"
 if [ "${CM_RECEIPT+x}" != x ]; then
     CM_REVIEW_SOURCE=$(readlink -f -- "${BASH_SOURCE[0]}") || CM_REVIEW_SOURCE=""
     CM_RECEIPT="${CM_REVIEW_SOURCE%/*}/counter-model-receipt.py"

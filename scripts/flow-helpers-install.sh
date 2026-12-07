@@ -147,6 +147,7 @@ HELPERS=(
     friction-log.sh
     check-ignored-additions.sh
     delegated-run-check.sh
+    codex-auto-run.sh
     lane-serveability-check.sh
     nit-store-resolve.sh
     # /codex:code_review and /flow:auto Step 5 run the review through it (#1847).
