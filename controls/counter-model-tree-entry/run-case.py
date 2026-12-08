@@ -25,6 +25,7 @@ with tempfile.TemporaryDirectory(prefix="cm-entry-case-") as tmp:
     codex = owned / "codex"
     sessions = codex / "sessions"
     sessions.mkdir(parents=True)
+    (codex / "auth.json").write_text("{}", encoding="utf-8")
     (sessions / "rollout-fixture.jsonl").write_text(
         json.dumps(
             {

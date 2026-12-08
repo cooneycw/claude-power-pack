@@ -26,7 +26,7 @@ from pathlib import Path
 import pytest
 
 from tests.isolated_env import ISOLATED_PATH
-from tests.test_codex_review_run import configure_review_stub, review_stage
+from tests.test_codex_review_run import configure_review_stub, fixture_codex_home, review_stage
 
 REPO = Path(__file__).resolve().parent.parent
 
@@ -85,8 +85,9 @@ def _run(tmp_path: Path, tracked: bool = True, subdir: bool = False, delete_firs
     work.mkdir(exist_ok=True)
     home = tmp_path / "home"
     home.mkdir(exist_ok=True)
+    codex_home = fixture_codex_home(home / ".codex")
     # negative-fixture: allow PATH is isolation plus the stub, not an absence
-    base = {"HOME": str(home), "CODEX_HOME": str(home / ".codex"), "PATH": f"{stub_dir}:{ISOLATED_PATH}"}
+    base = {"HOME": str(home), "CODEX_HOME": str(codex_home), "PATH": f"{stub_dir}:{ISOLATED_PATH}"}
     genv = {**os.environ, **base, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@x",
             "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@x"}
     subprocess.run(["git", "init", "-q", "-b", "main"], cwd=work, env=genv, check=True, capture_output=True)

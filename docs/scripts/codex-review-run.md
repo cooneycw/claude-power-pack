@@ -45,11 +45,12 @@ the C locale. It selects the sandbox from `CODEX_REVIEW_SANDBOX` alone,
 defaulting to `read-only`.
 
 Set `CODEX_HOME` in the session to the directory with the file-backed Codex
-login, such as the host caller's `~/.codex`. The runner refuses an unset
-or empty `CODEX_HOME`. On a host, set `cli_auth_credentials_store = "file"` in that
-Codex configuration before signing in with `codex login`. In a managed
-container, make the dedicated session login available as
-`$CODEX_HOME/auth.json`. The runner selects the file store for the review.
+login, such as the host caller's `~/.codex`. Before launching any Codex
+process, the runner requires an accessible directory and a readable, regular,
+nonempty `auth.json`. A link to the dedicated login file is accepted. On a host,
+set `cli_auth_credentials_store = "file"` in the Codex configuration before
+signing in with `codex login`. The runner selects that store and Codex
+validates the credential contents.
 It drops ambient provider API keys, Kyle tokens, and inherited proxy and
 credential-store configuration. Repository-local configuration and
 files readable at absolute paths remain subject to the review environment's

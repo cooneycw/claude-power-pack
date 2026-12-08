@@ -290,6 +290,14 @@ if [ -z "${CODEX_HOME:-}" ]; then
     echo "CODEX_REVIEW: unavailable (CODEX_HOME is required for the dedicated Codex login)" >&2
     rm -f "$DIFF_FILE"; exit 3
 fi
+if ! CODEX_HOME=$(cd -- "$CODEX_HOME" && pwd -P) 2>/dev/null; then
+    echo "CODEX_REVIEW: unavailable (CODEX_HOME must name an accessible directory)" >&2
+    rm -f "$DIFF_FILE"; exit 3
+fi
+if ! [[ -f $CODEX_HOME/auth.json && -r $CODEX_HOME/auth.json && -s $CODEX_HOME/auth.json ]]; then
+    echo "CODEX_REVIEW: unavailable (CODEX_HOME/auth.json must be a readable, nonempty file)" >&2
+    rm -f "$DIFF_FILE"; exit 3
+fi
 if ! REVIEW_HOME=$(mktemp -d /tmp/codex-review-home.XXXXXX) || [ ! -d "$REVIEW_HOME" ] \
     || ! mkdir -p "$REVIEW_HOME/.config/gh"; then
     echo "CODEX_REVIEW: unavailable (could not create an empty HOME for the reviewer; refusing to run it with the caller's credentials)" >&2; rm -f "$DIFF_FILE"; exit 3

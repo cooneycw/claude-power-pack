@@ -129,6 +129,12 @@ def configure_review_stub(path: Path, env: dict[str, str]) -> None:
         path.write_text(shebang + "\n" + include + rest, encoding="utf-8")
 
 
+def fixture_codex_home(path: Path) -> Path:
+    path.mkdir(parents=True, exist_ok=True)
+    (path / "auth.json").write_text("{}", encoding="utf-8")
+    return path
+
+
 def _git(*args: str, cwd: Path, env: dict[str, str]) -> None:
     subprocess.run(["git", *args], cwd=cwd, env=env, check=True, capture_output=True)
 
@@ -142,7 +148,7 @@ def _fixture(tmp_path: Path) -> tuple[Path, dict[str, str]]:
         (stub_dir / name).chmod(0o755)
     home = tmp_path / "home"
     home.mkdir()
-    codex_home = tmp_path / "codex-home"
+    codex_home = fixture_codex_home(tmp_path / "codex-home")
     rollout_dir = codex_home / "sessions" / "2026" / "11" / "15"
     rollout_dir.mkdir(parents=True)
     rollout = [
@@ -752,7 +758,9 @@ def _review_env_fixture(tmp_path: Path, managed: bool) -> tuple[Path, dict[str, 
     else:
         codex_home = Path(env["CODEX_HOME"])
         env["CODEX_REVIEW_SANDBOX"] = "danger-full-access"
-    (codex_home / "auth.json").write_text('{"fixture": "dedicated login"}', encoding="utf-8")
+        fixture_keeper = tmp_path / "fixture-keeper.json"
+        (codex_home / "auth.json").rename(fixture_keeper)
+        (codex_home / "auth.json").symlink_to(fixture_keeper)
     env["KYLE_MCP_TOKEN"] = "synthetic-kyle-session-token"
     env["OPENAI_API_KEY"] = "synthetic-ambient-provider-credential"
     assert env["KYLE_MCP_TOKEN"] != env["OPENAI_API_KEY"] and all(
@@ -851,6 +859,29 @@ def test_review_without_codex_home_names_the_refusal_before_launch(tmp_path: Pat
     assert "CODEX_REVIEW: unavailable (CODEX_HOME is required" in proc.stderr
     assert _calls(env) == []
     assert not transcript.exists()
+
+
+@requires_git
+@pytest.mark.parametrize("shape", ["missing-dir", "missing-auth", "empty-auth", "non-file-auth"])
+def test_review_refuses_unusable_codex_login_before_launch(tmp_path: Path, shape: str) -> None:
+    work, env = _fixture(tmp_path)
+    auth = Path(env["CODEX_HOME"]) / "auth.json"
+    diagnostic = "CODEX_HOME/auth.json"
+    if shape == "missing-dir":
+        env["CODEX_HOME"] = str(tmp_path / "missing-codex-home")
+        diagnostic = "CODEX_HOME"
+    else:
+        auth.unlink()
+        if shape == "empty-auth":
+            auth.touch()
+        elif shape == "non-file-auth":
+            auth.mkdir()
+    proc, _ = _review(work, env)
+    try:
+        assert proc.returncode == 3 and diagnostic in proc.stderr, proc.stdout + proc.stderr
+        assert _calls(env) == []
+    finally:
+        _cleanup_stream(proc.stdout)
 
 
 @requires_git

@@ -30,7 +30,7 @@ import pytest
 
 from tests.isolated_env import ISOLATED_PATH
 from tests.test_code_review_sandbox_scope import _step3_block
-from tests.test_codex_review_run import configure_review_stub
+from tests.test_codex_review_run import configure_review_stub, fixture_codex_home
 
 pytestmark = pytest.mark.skipif(shutil.which("git") is None, reason="requires git")
 
@@ -76,8 +76,9 @@ def _run(tmp_path: Path, patch: bytes | None, **extra: str) -> dict[str, str]:
     home = tmp_path / "home"
     work.mkdir()
     home.mkdir()
+    codex_home = fixture_codex_home(home / ".codex")
     # negative-fixture: allow PATH is isolation plus the stub, not an absence
-    base = {"HOME": str(home), "CODEX_HOME": str(home / ".codex"), "PATH": f"{stub_dir}:{ISOLATED_PATH}"}
+    base = {"HOME": str(home), "CODEX_HOME": str(codex_home), "PATH": f"{stub_dir}:{ISOLATED_PATH}"}
     genv = {**os.environ, **base}
     subprocess.run(["git", "init", "-q", "-b", "main"], cwd=work, env=genv, check=True, capture_output=True)
     (work / "tracked.txt").write_text("x\n", encoding="utf-8")

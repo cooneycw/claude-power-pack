@@ -36,7 +36,7 @@ from pathlib import Path
 import pytest
 
 from tests.isolated_env import ISOLATED_PATH
-from tests.test_codex_review_run import configure_review_stub, review_stage
+from tests.test_codex_review_run import configure_review_stub, fixture_codex_home, review_stage
 
 REPO = Path(__file__).resolve().parent.parent
 COMMAND = REPO / ".claude" / "commands" / "codex" / "code_review.md"
@@ -150,8 +150,9 @@ def _run(tmp_path: Path, local_cfg: tuple[tuple[str, str], ...] = (), repo: bool
         encoding="utf-8")
     work = tmp_path / "work"
     work.mkdir()
+    codex_home = fixture_codex_home(home / ".codex")
     # negative-fixture: allow PATH is isolation plus the stubs, not an absence
-    base = {"HOME": str(home), "CODEX_HOME": str(home / ".codex"), "PATH": f"{stub_dir}:{ISOLATED_PATH}"}
+    base = {"HOME": str(home), "CODEX_HOME": str(codex_home), "PATH": f"{stub_dir}:{ISOLATED_PATH}"}
     genv = {**os.environ, **base, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@x",
             "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@x"}
     if repo:
