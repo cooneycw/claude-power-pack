@@ -37,10 +37,15 @@ Forge tokens, SSH agent sockets, Kyle tokens, provider and cloud credentials,
 and proxy variables stay in the caller. The implementation lane can run local
 Git operations, including creating a commit without forge credentials. The
 approved workflow assigns committing and publishing to the caller. The child
-has no provisioned credentials to push or open pull requests. The subprocess
-environment does not control network reachability or access to credentials
-embedded in a checkout or elsewhere on disk. Credential-free proxy needs in
-the managed container remain an open deployment question.
+has no provisioned credentials to push or open pull requests. The runner also
+refuses HTTP(S) user information in worktree Git remotes, push URLs and URL
+rewrites before launching Codex.
+
+With `danger-full-access`, the child can read the real account's
+`.config/gh/hosts.yml`, `.ssh`, `.netrc` and `.aws` by absolute path wherever
+the account itself can read them. The `workspace-write` mode restricts writes
+and still permits reads. Credential-free proxy needs in the managed container
+remain an open deployment question.
 
 The initial run records `delegated-pre-exec-head` in the worktree's Git
 directory. Its combined output goes to `/tmp/codex-output-ISSUE.jsonl`.

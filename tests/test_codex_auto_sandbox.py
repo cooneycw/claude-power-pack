@@ -333,6 +333,43 @@ def test_implementation_refuses_unusable_codex_login(auto_run, shape: str) -> No
     assert not (checkout / "argv").exists() and not initial.exists()
 
 
+HTTP_USERINFO = "https://fixture:SYNTHETIC@example.invalid/owned/"
+CLEAN_REMOTE = "https://example.invalid/owner/project@tag"
+
+
+@requires_git
+@pytest.mark.parametrize(("key", "value", "diagnostic"), [
+    ("remote.origin.url", HTTP_USERINFO, "remote.origin.url"),
+    ("remote.origin.pushurl", "https://SYNTHETIC@example.invalid/owned/", "remote.origin.pushurl"),
+    (f"url.{CLEAN_REMOTE}.insteadOf", HTTP_USERINFO, "url.<redacted>.insteadof"),
+    (f"url.{CLEAN_REMOTE}.pushInsteadOf", HTTP_USERINFO, "url.<redacted>.pushinsteadof"),
+    (f"url.{HTTP_USERINFO}.insteadOf", CLEAN_REMOTE, "url.<redacted>.insteadof"),
+    (f"url.{HTTP_USERINFO}.pushInsteadOf", CLEAN_REMOTE, "url.<redacted>.pushinsteadof"),
+], ids=["remote", "push-remote", "rewrite-value", "push-rewrite-value", "rewrite-key", "push-rewrite-key"])
+@pytest.mark.parametrize("scope", ["local", "worktree"])
+def test_implementation_refuses_git_http_userinfo(auto_run, key: str, value: str, diagnostic: str, scope: str) -> None:
+    checkout, _, initial, _, invoke = auto_run
+    if scope == "worktree":
+        subprocess.run(["git", "config", "extensions.worktreeConfig", "true"], cwd=checkout, check=True)
+    subprocess.run(["git", "config", f"--{scope}", "--add", key, value], cwd=checkout, check=True)
+    proc = invoke()
+    assert proc.returncode == 1 and diagnostic in proc.stderr
+    assert "SYNTHETIC" not in proc.stdout + proc.stderr
+    assert not (checkout / "argv").exists() and not initial.exists()
+
+
+@requires_git
+def test_implementation_accepts_git_remotes_without_http_userinfo(auto_run) -> None:
+    checkout, _, _, _, invoke = auto_run
+    subprocess.run(["git", "config", "remote.origin.url", CLEAN_REMOTE], cwd=checkout, check=True)
+    subprocess.run(
+        ["git", "config", "remote.origin.pushurl", "ssh://git@example.invalid/fixture.git"],
+        cwd=checkout, check=True,
+    )
+    proc = invoke()
+    assert proc.returncode == 0 and "codex exited 0;" in proc.stdout, proc.stdout + proc.stderr
+
+
 def _check_child_argv(checkout: Path, expected: str) -> None:
     argv = (checkout / "argv").read_text(encoding="utf-8").splitlines()
     assert argv == [

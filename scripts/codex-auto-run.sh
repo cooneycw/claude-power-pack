@@ -87,23 +87,44 @@ for name in TERM TMPDIR SSL_CERT_FILE SSL_CERT_DIR NODE_EXTRA_CA_CERTS UV_CACHE_
 done
 # URL-scoped settings are separate Git keys; an unscoped reset cannot clear them.
 git_resets=(credential.helper http.extraheader http.proxy)
-key_list="$auto_home/git-reset-keys"
-git config --includes --show-scope --name-only -z --get-regexp \
-    '^(credential\..+\.helper|http\..+\.(extraheader|proxy))$' > "$key_list"
+local_config="$auto_home/git-local-config"
+git config --includes --show-scope -z --get-regexp \
+    '^(remote\..+\.(url|pushurl)|url\..+\.(insteadof|pushinsteadof)|credential\..+\.helper|http\..+\.(extraheader|proxy))$' \
+    > "$local_config"
 git_cfg_exit=$?
 if [[ $git_cfg_exit -gt 1 ]]; then
     echo "STOP: could not identify worktree Git credential settings" >&2
     exit 1
 fi
-while IFS= read -r -d '' scope && IFS= read -r -d '' key; do
+has_http_userinfo() {
+    [[ $1 =~ [Hh][Tt][Tt][Pp][Ss]?://[^/@[:space:]]+@ ]]
+}
+while IFS= read -r -d '' scope && IFS= read -r -d '' entry; do
     case "$scope" in local|worktree) ;; *) continue ;; esac
-    if [[ $key == *://*@* ]]; then
-        echo "STOP: a scoped Git credential key contains URL user information" >&2
-        exit 1
-    fi
-    git_resets+=("$key")
-done < "$key_list"
-if ! rm -- "$key_list"; then
+    key=${entry%%$'\n'*}
+    value=${entry#*$'\n'}
+    case "$key" in
+        remote.*.url|remote.*.pushurl|url.*.insteadof|url.*.pushinsteadof)
+            if has_http_userinfo "$key" || has_http_userinfo "$value"; then
+                # A URL subsection can hold the credential in the key itself.
+                case "$key" in
+                    url.*) label="url.<redacted>.${key##*.}" ;;
+                    *) label="$key"; has_http_userinfo "$key" && label="remote.<redacted>.${key##*.}" ;;
+                esac
+                printf 'STOP: Git config %s contains HTTP URL user information\n' "$label" >&2
+                exit 1
+            fi
+            ;;
+        *)
+            if has_http_userinfo "$key"; then
+                echo "STOP: a scoped Git credential key contains HTTP URL user information" >&2
+                exit 1
+            fi
+            git_resets+=("$key")
+            ;;
+    esac
+done < "$local_config"
+if ! rm -- "$local_config"; then
     echo "STOP: could not remove temporary Git metadata" >&2
     exit 1
 fi
