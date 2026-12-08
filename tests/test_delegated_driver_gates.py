@@ -46,6 +46,7 @@ from tests.test_eli5_gate_not_bypassable import (
 
 ROOT = Path(__file__).resolve().parents[1]
 COMMANDS = ROOT / ".claude" / "commands"
+CODEX_RUNNER = "~/.claude/scripts/codex-auto-run.sh"
 
 #: driver family -> (gate heading, delegation heading, the launcher it must not reach early)
 DRIVERS = {
@@ -109,30 +110,37 @@ def test_gate_sits_between_the_plan_report_and_the_delegation(family: str) -> No
         f"gate@{gate}, delegate@{delegate}"
     )
     if family == "codex":
-        runner = "~/.claude/scripts/codex-auto-run.sh"
-        assert not any(line.split(maxsplit=1)[:1] == [runner] for line in lines[:gate]), (
+        assert not any(line.split(maxsplit=1)[:1] == [CODEX_RUNNER] for line in lines[:gate]), (
             "codex/auto.md: installed runner command before approval (issue #774)"
         )
 
 
-@pytest.mark.parametrize(
-    ("insertion", "refused"),
-    [
-        ("~/.claude/scripts/codex-auto-run.sh worktree prompt.md 42", True),
-        ("The managed Codex runner (~/.claude/scripts/codex-auto-run.sh) waits for approval.", False),
-    ],
-    ids=["early-runner-command", "prose-only"],
-)
+@pytest.mark.parametrize("case", ["early-runner-command", "moved-runner-command", "prose-only"])
 def test_codex_gate_distinguishes_an_early_command_from_prose(
-    monkeypatch: pytest.MonkeyPatch, insertion: str, refused: bool
+    monkeypatch: pytest.MonkeyPatch, case: str
 ) -> None:
     heading = DRIVERS["codex"][0]
     original = _driver("codex")
-    mutant = original.replace(heading, f"{insertion}\n\n{heading}", 1)
+    call_prefix = f"{CODEX_RUNNER} "
+    call_count = sum(line.startswith(call_prefix) for line in original.splitlines())
+    source = original
+    if case == "moved-runner-command":
+        insertion = next(line for line in original.splitlines() if line.startswith(call_prefix))
+        assert original.index(insertion) > original.index(heading)
+        source = original.replace(f"{insertion}\n", "", 1)
+    elif case == "early-runner-command":
+        insertion = f"{call_prefix}worktree prompt.md 42"
+    else:
+        insertion = f"The managed Codex runner ({CODEX_RUNNER}) waits for approval."
+
+    mutant = source.replace(heading, f"{insertion}\n\n{heading}", 1)
     assert mutant.index(insertion) < mutant.index(heading)
+    assert sum(line.startswith(call_prefix) for line in mutant.splitlines()) == call_count + (
+        case == "early-runner-command"
+    )
     monkeypatch.setattr(__name__ + "._driver", lambda _family: mutant)
 
-    if refused:
+    if case != "prose-only":
         with pytest.raises(AssertionError, match="installed runner command before approval"):
             test_gate_sits_between_the_plan_report_and_the_delegation("codex")
     else:
