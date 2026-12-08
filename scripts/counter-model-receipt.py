@@ -1632,10 +1632,12 @@ FACTS_READER_SHA256S = frozenset({
 })
 FACTS_MAX_BYTES = 256 * 1024
 FACTS_FETCH_TIMEOUT = 15.0
-# #2028: set the seal only when the exact Kyle projection is vendored from main.
-CODEX_MODEL_PROJECTION_SHA256: str | None = None
+# #2028: Kyle core/codex_model_choices.json at b4eee85b1f5562a76b1c14fe63f25955cf77cdf6.
+CODEX_MODEL_PROJECTION_SHA256: str | None = "5163b209961457152ea801a3c399de5bcf99288a13648d3fc15e38db4f052903"
 CODEX_MODEL_PROJECTION_MAX_BYTES = 256 * 1024
 CODEX_MODEL_PROJECTION_REFUSAL = "codex_model_projection_mismatch"
+CODEX_MODEL_PROJECTION_ROOT = Path(__file__).resolve().parents[1]
+CODEX_MODEL_PROJECTION_PATH = CODEX_MODEL_PROJECTION_ROOT / "scripts" / "counter-model-codex-projection.json"
 FACTS_RECORDS = {
     "session_meta", "turn_context", "response_item", "world_state", "token_usage_record",
     "compacted", "event_msg", "dynamic_tools_updated", "inter_agent_communication",
@@ -1685,13 +1687,12 @@ def _codex_model_projection() -> dict[str, frozenset[str]]:
     expected = CODEX_MODEL_PROJECTION_SHA256
     _facts_require(isinstance(expected, str) and re.fullmatch(r"[0-9a-f]{64}", expected) is not None, reason)
     try:
-        path = Path(__file__).resolve().with_name("counter-model-codex-projection.json")
-        with path.open("rb") as stream:
+        with CODEX_MODEL_PROJECTION_PATH.open("rb") as stream:
             raw = stream.read(CODEX_MODEL_PROJECTION_MAX_BYTES + 1)
         _facts_require(len(raw) <= CODEX_MODEL_PROJECTION_MAX_BYTES, reason)
         _facts_require(hashlib.sha256(raw).hexdigest() == expected, reason)
         data = json.loads(raw.decode("utf-8"), object_pairs_hook=_facts_pairs)
-    except (OSError, ValueError, RecursionError, RuntimeError):
+    except (OSError, ValueError, RecursionError):
         # No caller value, parser diagnostic, or local path in this refusal.
         raise EvidenceRefused(reason) from None
     _facts_require(isinstance(data, dict) and set(data) == {"schema_version", "model_efforts"}, reason)

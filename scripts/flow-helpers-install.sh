@@ -153,6 +153,8 @@ HELPERS=(
     codex-review-run.sh
     # Required for prompt kinds and receipt-bound review; ship the pair (#1864).
     counter-model-receipt.py
+    # The receipt writer loads its sealed data from the same directory (#2028).
+    counter-model-codex-projection.json
     cpp-commands-link.sh
     install-drift.sh
     stash-worktree-guard.sh
@@ -436,7 +438,7 @@ if [[ "$MODE" == "check" ]]; then
         elif ! diff -q "$src" "$dest" >/dev/null 2>&1; then
             echo "STALE $name (installed copy differs from source)"
             stale=$((stale + 1))
-        elif [[ ! -x "$dest" ]]; then
+        elif [[ "$name" != *.json && ! -x "$dest" ]]; then
             echo "STALE $name (not executable)"
             stale=$((stale + 1))
         else
@@ -511,14 +513,16 @@ for name in "${HELPERS[@]}"; do
     else
         # Copy: a version-stamped legacy cache must not become a dangling symlink.
         if [[ "$FORCE" -eq 0 && -f "$dest" && ! -L "$dest" ]] && diff -q "$src" "$dest" >/dev/null 2>&1; then
-            chmod +x "$dest" 2>/dev/null || true
+            if [[ "$name" != *.json ]]; then
+                chmod +x "$dest" 2>/dev/null || true
+            fi
             echo "ok   $name (already current)"
             continue
         fi
         # Replace rather than write through: $dest may be a symlink into an old
         # cached version, and `cp` would follow it and write into the cache.
         rm -f "$dest"
-        if cp "$src" "$dest" && chmod +x "$dest"; then
+        if cp "$src" "$dest" && { [[ "$name" == *.json ]] || chmod +x "$dest"; }; then
             echo "copy $name"
             changed=$((changed + 1))
         else

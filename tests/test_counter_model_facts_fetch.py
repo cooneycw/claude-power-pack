@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.test_counter_model_facts import FIXTURES, SCRIPT, facts_receipt, load, packet
+from tests.test_counter_model_facts import FIXTURES, PROJECTION, SCRIPT, facts_receipt, load, packet
 
 ROOT = Path(__file__).resolve().parents[1]
 CONTROL = ROOT / "controls/counter-model-facts-fetch"
@@ -116,7 +116,9 @@ def test_actual_writer_without_fetch_guard_accepts_forged_uuid(tmp_path):
               if isinstance(node, ast.FunctionDef) and node.name == "verify_rollout_facts_origin"]
     assert len(guards) == 1
     guards[0].body = [ast.Return(value=ast.Constant(value=None))]
-    mutant = tmp_path / "skip-fetch.py"
+    mutant = tmp_path / "scripts" / "skip-fetch.py"
+    mutant.parent.mkdir()
+    shutil.copyfile(PROJECTION, mutant.with_name(PROJECTION.name))
     mutant.write_text(ast.unparse(ast.fix_missing_locations(tree)))
     with support.writer_case(tmp_path, mutant, packet(), "forged-uuid") as context:
         result = subprocess.run(context.args, cwd=context.repo, env=context.env, capture_output=True, text=True)
@@ -239,3 +241,48 @@ def test_projection_writer_refuses_invalid_binding_before_fetch(tmp_path, projec
         assert "COUNTER_MODEL_EVIDENCE: REFUSED - codex_model_projection_mismatch" in refused.stderr
         assert not list(context.receipts.glob("*.json"))
         assert context.events == []
+
+
+@pytest.mark.parametrize("location", ["checkout", "installed-bundle"])
+@requires_git
+def test_vendored_projection_reaches_real_writer(tmp_path, location):
+    writer = SCRIPT
+    if location == "installed-bundle":
+        if shutil.which("bash") is None:
+            pytest.skip("helper installation requires bash")
+        from tests.test_codex_skill_sync import codex_skill_sync
+
+        command = codex_skill_sync.SOURCE_ROOT / "flow" / "auto.md"
+        bundle = tmp_path / "flow-auto"
+        for relative, contents in codex_skill_sync.generate_skill(command, "flow", {}).items():
+            destination = bundle / relative
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            destination.write_text(contents, encoding="utf-8")
+        assert (bundle / "scripts" / PROJECTION.name).read_bytes() == PROJECTION.read_bytes()
+        home = tmp_path / "home"
+        installed = subprocess.run(
+            ["bash", str(ROOT / "scripts/flow-helpers-install.sh")],
+            env={**os.environ, "FLOW_HELPERS_HOME": str(home), "FLOW_HELPERS_SOURCE": str(bundle / "scripts")},
+            capture_output=True, text=True,
+        )
+        assert installed.returncode == 0, installed.stdout + installed.stderr
+        assert "FLOW_HELPERS_MANIFEST: verified" in installed.stdout
+        writer = home / ".claude" / "scripts" / SCRIPT.name
+        assert writer.read_bytes() == SCRIPT.read_bytes()
+        assert writer.with_name(PROJECTION.name).read_bytes() == PROJECTION.read_bytes()
+
+    with support.writer_case(tmp_path, writer, _projected_packet()) as context:
+        written = subprocess.run(context.args, cwd=context.repo, env=context.env, capture_output=True, text=True)
+        assert written.returncode == 0, written.stdout + written.stderr
+        receipt, = context.receipts.glob("*.json")
+        assert json.loads(receipt.read_bytes())["implementers"] == ["codex/gpt-6-astra", "codex/gpt-6.2-sol"]
+        assert len(context.events) == 1 and context.events[0]["authenticated"] is True
+        if location == "installed-bundle":
+            installed_projection = writer.with_name(PROJECTION.name)
+            installed_projection.write_bytes(installed_projection.read_bytes() + b"\n")
+            assert installed_projection.read_bytes() != PROJECTION.read_bytes()
+            refused = subprocess.run(context.args, cwd=context.repo, env=context.env, capture_output=True, text=True)
+            assert refused.returncode == 1, refused.stdout + refused.stderr
+            assert "COUNTER_MODEL_EVIDENCE: REFUSED - codex_model_projection_mismatch" in refused.stderr
+            assert len(context.events) == 1
+            assert list(context.receipts.glob("*.json")) == [receipt]
