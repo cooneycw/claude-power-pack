@@ -69,6 +69,7 @@ legitimately about something other than one script is declared on the marker bel
 - `codex-skill-sync` - generates Codex `SKILL.md` skills from the single command source. [reference](scripts/codex-skill-sync.md)
 - `commands-mirror-sync` - keeps the repository's command mirrors in step. [reference](scripts/commands-mirror-sync.md)
 - `coordination-admission` - the shared rollout signal for service coordination. [reference](scripts/coordination-admission.md)
+- `counter-model-codex-projection` - digest-pinned Kyle model and effort data consumed by the receipt writer (#2028). [reference](scripts/counter-model-receipt.md)
 - `counter-model-receipt` - records one counter-model review run (#934). [reference](scripts/counter-model-receipt.md)
 - `counter-model-reviewer-attribution` - attributes a landed counter-model receipt to the rollout that produced it (#1048). [reference](scripts/counter-model-reviewer-attribution.md)
 - `counter-model-uniformity-check` - tells copied reviewer literals from verified uniformity (#1091). [reference](scripts/counter-model-uniformity-check.md)
