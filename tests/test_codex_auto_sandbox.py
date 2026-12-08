@@ -17,6 +17,10 @@ from tests.isolated_env import ISOLATED_PATH
 ROOT = Path(__file__).resolve().parents[1]
 COMMANDS = ROOT / ".claude/commands/codex"
 RUNNER = ROOT / "scripts" / "codex-auto-run.sh"
+INLINE_CODEX_EXEC = re.compile(
+    r"""(?<![\w.-])codex\s+(?:(?:-c|--config)[\s=]+(?:"[^"]*"|'[^']*'|\S+)\s+)*"""
+    r"(?:exec|e)(?=[\s;&|]|$)"
+)
 requires_git = pytest.mark.skipif(shutil.which("git") is None, reason="requires git")
 
 
@@ -29,7 +33,7 @@ def _check_document(document: str, helper: str, count: int) -> None:
     ]
     for code in (*blocks, *spans):
         joined = code.replace("\\\n", " ")
-        assert not re.search(r"(?<![\w.-])codex\s+exec\b", joined), "inline Codex execution"
+        assert not INLINE_CODEX_EXEC.search(joined), "inline Codex execution"
     installed = f"~/.claude/scripts/{helper} "
     commands = (line for block in blocks for line in block.splitlines())
     assert sum(line.startswith(installed) for line in commands) == count
@@ -53,7 +57,12 @@ def _check_auto_permissions(document: str) -> None:
     assert "/opt/claude-power-pack/scripts/codex-auto-run.sh" in document
 
 
-def test_auto_command_allows_only_the_installed_runner() -> None:
+def test_auto_command_names_only_the_installed_runner_in_direct_codex_rules() -> None:
+    """Check direct rules alongside broad Bash(python3:*) and Bash(PYTHONPATH=*) rules.
+
+    The runner receives CODEX_AUTO_SANDBOX from the caller and cannot distinguish
+    a session-provisioned value from a command-local override.
+    """
     _check_auto_permissions((COMMANDS / "auto.md").read_text(encoding="utf-8"))
 
 
@@ -93,6 +102,17 @@ def test_continued_codex_command_is_detected() -> None:
     assert snippet not in document
     with pytest.raises(AssertionError, match="inline Codex execution"):
         _check_document(document + snippet, "codex-auto-run.sh", 2)
+
+
+@pytest.mark.parametrize("command", [
+    "codex e --sandbox workspace-write fixture",
+    "codex -c k=v exec --sandbox workspace-write fixture",
+], ids=["exec-alias", "global-config"])
+def test_inline_codex_execution_accepts_no_command_alias_or_global_config(command: str) -> None:
+    document = (COMMANDS / "auto.md").read_text(encoding="utf-8")
+    assert command not in document
+    with pytest.raises(AssertionError, match="inline Codex execution"):
+        _check_document(f"{document}\n\nRun `{command}`.\n", "codex-auto-run.sh", 2)
 
 
 def test_managed_call_population_discriminates_unrelated_and_missing_commands() -> None:

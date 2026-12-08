@@ -74,7 +74,18 @@ CODEX_STUB = """#!/bin/sh
 # exits STUB_EXEC_RC.
 printf '%s\\n' "$1" >> "$STUB_CALLS"
 if [ "$1" = --version ]; then echo "codex-cli 0.0.0-stub"; exit 0; fi
+record_environment() {
+    [ "${KYLE_MCP_TOKEN+x}" = x ] && echo kyle-token-present
+    [ "${OPENAI_API_KEY+x}" = x ] && echo provider-credential-present
+    [ "${GH_TOKEN+x}" = x ] && echo gh-token-present
+    [ "${SSH_AUTH_SOCK+x}" = x ] && echo ssh-agent-present
+    [ -r "${SSL_CERT_FILE:-}" ] && echo certificate-readable
+    [ -r "$CODEX_HOME/auth.json" ] && echo dedicated-login-readable
+    [ "$HOME/.codex" != "$CODEX_HOME" ] && [ ! -e "$HOME/.codex" ] && echo real-home-hidden
+    printf 'mode=%s\\n' "${CODEX_REVIEW_SANDBOX-<unset>}"
+}
 if [ "$1" = sandbox ]; then
+    { echo sandbox-probe; record_environment; } >> "${0%/*}/../review-sandbox-env.txt"
     [ "$2" = --help ] && exit 0
     while [ "$#" -gt 0 ] && [ "$1" != -- ]; do shift; done
     [ "$1" = -- ] && shift
@@ -82,16 +93,7 @@ if [ "$1" = sandbox ]; then
     exit $?
 fi
 if [ "$1" = exec ]; then
-    {
-        [ "${KYLE_MCP_TOKEN+x}" = x ] && echo kyle-token-present
-        [ "${OPENAI_API_KEY+x}" = x ] && echo provider-credential-present
-        [ "${GH_TOKEN+x}" = x ] && echo gh-token-present
-        [ "${SSH_AUTH_SOCK+x}" = x ] && echo ssh-agent-present
-        [ -r "${SSL_CERT_FILE:-}" ] && echo certificate-readable
-        [ -r "$CODEX_HOME/auth.json" ] && echo dedicated-login-readable
-        [ "$HOME/.codex" != "$CODEX_HOME" ] && [ ! -e "$HOME/.codex" ] && echo real-home-hidden
-        printf 'mode=%s\\n' "${CODEX_REVIEW_SANDBOX-<unset>}"
-    } > "${0%/*}/../review-env.txt"
+    record_environment > "${0%/*}/../review-env.txt"
     out=""; prev=""
     for a in "$@"; do [ "$prev" = --output-last-message ] && out="$a"; prev="$a"; done
     printf '%s\\n' "$@" > "$STUB_ARGS"
@@ -741,10 +743,7 @@ def test_finding_kind_missing_selected_interpreter_refuses_exec(tmp_path: Path) 
     assert "exec" not in _calls(env)
 
 
-@requires_git
-@requires_python3
-@pytest.mark.parametrize("managed", [False, True], ids=["host", "managed-container"])
-def test_review_child_environment_keeps_only_the_codex_login(tmp_path: Path, managed: bool) -> None:
+def _review_env_fixture(tmp_path: Path, managed: bool) -> tuple[Path, dict[str, str]]:
     work, env = _fixture(tmp_path)
     if not managed:
         codex_home = Path(env["HOME"]) / ".codex"
@@ -765,20 +764,68 @@ def test_review_child_environment_keeps_only_the_codex_login(tmp_path: Path, man
     certificate.touch()
     env["SSL_CERT_FILE"] = str(certificate)
     assert all(env[key] for key in ("GH_TOKEN", "SSH_AUTH_SOCK"))
+    return work, env
+
+
+def _assert_review_child_env(seen: list[str], mode: str) -> None:
+    leaked = {"kyle-token-present", "provider-credential-present", "gh-token-present", "ssh-agent-present"}
+    assert leaked.isdisjoint(seen), f"caller credentials reached Codex: {leaked.intersection(seen)}"
+    assert "certificate-readable" in seen
+    assert "dedicated-login-readable" in seen
+    assert "real-home-hidden" in seen
+    assert f"mode={mode}" in seen
+
+
+def _assert_review_probe_env(tmp_path: Path, mode: str) -> None:
+    empty, *probes = (tmp_path / "review-sandbox-env.txt").read_text(encoding="utf-8").split("sandbox-probe\n")
+    # Scope help/read, network help, and both calls through net_sandbox.
+    assert not empty and len(probes) == 5
+    for probe in probes:
+        _assert_review_child_env(probe.splitlines(), mode)
+
+
+@requires_git
+@requires_python3
+@pytest.mark.parametrize("managed", [False, True], ids=["host", "managed-container"])
+def test_review_child_environment_keeps_only_the_codex_login(tmp_path: Path, managed: bool) -> None:
+    work, env = _review_env_fixture(tmp_path, managed)
     proc, _ = _review(work, env)
     try:
-        seen = (tmp_path / "review-env.txt").read_text(encoding="utf-8").splitlines()
-        assert "kyle-token-present" not in seen
-        assert "provider-credential-present" not in seen
-        assert "gh-token-present" not in seen
-        assert "ssh-agent-present" not in seen
-        assert "certificate-readable" in seen
-        assert "dedicated-login-readable" in seen
-        assert "real-home-hidden" in seen
-        assert f"mode={env.get('CODEX_REVIEW_SANDBOX', '<unset>')}" in seen
         assert proc.returncode == 0, proc.stdout + proc.stderr
+        mode = env.get("CODEX_REVIEW_SANDBOX", "<unset>")
+        seen = (tmp_path / "review-env.txt").read_text(encoding="utf-8").splitlines()
+        _assert_review_child_env(seen, mode)
+        if managed:
+            assert not (tmp_path / "review-sandbox-env.txt").exists()
+        else:
+            _assert_review_probe_env(tmp_path, mode)
         args = Path(env["STUB_ARGS"]).read_text(encoding="utf-8").splitlines()
         assert args[args.index("--sandbox") + 1] == ("danger-full-access" if managed else "read-only")
+    finally:
+        _cleanup_stream(proc.stdout)
+
+
+@requires_git
+@requires_python3
+@pytest.mark.parametrize(
+    "site", range(4), ids=["scope-help", "scope-read", "network-command", "network-help"],
+)
+def test_review_probe_env_control_detects_removing_each_scrub(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, site: int,
+) -> None:
+    work, env = _review_env_fixture(tmp_path, managed=False)
+    source = HELPER.read_text(encoding="utf-8")
+    calls = list(re.finditer(r'env -i(?= "\$\{review_env\[@\]\}" codex sandbox\b)', source))
+    assert len(calls) == 4
+    chosen = calls[site]
+    helper = tmp_path / HELPER.name
+    helper.write_text(source[:chosen.start()] + "env" + source[chosen.end():], encoding="utf-8")
+    monkeypatch.setattr(__name__ + ".HELPER", helper)
+    proc, _ = _review(work, env)
+    try:
+        assert proc.returncode == 0, proc.stdout + proc.stderr
+        with pytest.raises(AssertionError, match="caller credentials reached Codex"):
+            _assert_review_probe_env(tmp_path, mode="<unset>")
     finally:
         _cleanup_stream(proc.stdout)
 

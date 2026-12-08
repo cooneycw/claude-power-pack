@@ -24,11 +24,18 @@ Issue #784 closed the last gap: #774 shipped these gates with an invoker-typed
 on an argument that applies here verbatim - a flag is passed before the Step 2
 plan report exists, so it is standing consent rather than approval of a plan.
 The escape hatch this file once required is now the thing it forbids.
+
+The Codex scan covers literal commands and the documented shell wrappers before
+Step 4. Unsupported forms include variable-expanded executable names, command
+substitutions, multiline shell constructs, scripts embedded in other languages,
+and wrapper options that take separate values. It checks the prompt text;
+runtime permission enforcement belongs to the harness.
 """
 
 from __future__ import annotations
 
 import re
+import shlex
 from pathlib import Path
 
 import pytest
@@ -47,10 +54,15 @@ from tests.test_eli5_gate_not_bypassable import (
 ROOT = Path(__file__).resolve().parents[1]
 COMMANDS = ROOT / ".claude" / "commands"
 CODEX_RUNNER = "~/.claude/scripts/codex-auto-run.sh"
-CODEX_RUNNER_COMMAND = re.compile(
-    r"^\s*(?:[-+*]\s+)?`?(?:(?:[^\s`]*/)?(?:bash|sh)\s+)?"
-    r"(?:[^\s`]*/)?codex-auto-run\.sh(?=\s|`|$)"
+CODEX_RUNNER_NAME = "codex-auto-run.sh"
+MARKDOWN_COMMAND_PREFIX = re.compile(r"^\s*(?:(?:[-+*>$]|[0-9]+[.)])\s+)*")
+ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
+SHELL_BOUNDARY = re.compile(
+    r'''\\.|"(?:\\.|[^"\\])*"|'[^']*'|(?P<separator>[;&|]+)'''
+    r"|(?P<comment>(?<![^\s;&|])#.*)"
 )
+SHELL_WRAPPERS = {"bash", "sh"}
+WRAPPERS = SHELL_WRAPPERS | {"command", "env", "exec", "nohup", "sudo", "timeout"}
 
 #: driver family -> (gate heading, delegation heading, the launcher it must not reach early)
 DRIVERS = {
@@ -98,6 +110,49 @@ def _section(text: str, start: str, end: str) -> str:
     return "\n".join(lines[first:last])
 
 
+def _runner_in_command(tokens: list[str]) -> bool:
+    while tokens:
+        command, *tokens = tokens
+        if ASSIGNMENT.match(command):
+            continue
+        name = command.rsplit("/", 1)[-1]
+        if name == CODEX_RUNNER_NAME:
+            return True
+        if name not in WRAPPERS:
+            return False
+        while tokens and tokens[0].startswith("-"):
+            option, *tokens = tokens
+            if option == "--":
+                break
+            if name == "command" and option in {"-v", "-V"}:
+                return False
+            if name in SHELL_WRAPPERS and option == "-c":
+                return bool(tokens) and _runs_codex_runner(tokens[0])
+        if name == "timeout":
+            tokens = tokens[1:]  # The duration precedes the wrapped command.
+    return False
+
+
+def _runs_codex_runner(line: str) -> bool:
+    if CODEX_RUNNER_NAME not in line:
+        return False
+    command = MARKDOWN_COMMAND_PREFIX.sub("", line).strip().strip("`")
+    start = 0
+    try:
+        for boundary in SHELL_BOUNDARY.finditer(command):
+            # Quoted and escaped spans consume their punctuation first.
+            if boundary.lastgroup is None:
+                continue
+            if _runner_in_command(shlex.split(command[start:boundary.start()])):
+                return True
+            if boundary["comment"]:
+                return False
+            start = boundary.end()
+        return _runner_in_command(shlex.split(command[start:]))
+    except ValueError:
+        return False  # Incomplete quoting is outside the literal-command scan.
+
+
 @pytest.mark.parametrize("family", sorted(DRIVERS), ids=sorted(DRIVERS))
 def test_gate_sits_between_the_plan_report_and_the_delegation(family: str) -> None:
     gate_heading, delegate_heading, _ = DRIVERS[family]
@@ -114,7 +169,7 @@ def test_gate_sits_between_the_plan_report_and_the_delegation(family: str) -> No
         f"gate@{gate}, delegate@{delegate}"
     )
     if family == "codex":
-        assert not any(CODEX_RUNNER_COMMAND.match(line) for line in lines[:delegate]), (
+        assert not any(_runs_codex_runner(line) for line in lines[:delegate]), (
             "codex/auto.md: installed runner command before approval (issue #774)"
         )
 
@@ -165,21 +220,59 @@ def test_codex_gate_distinguishes_an_early_command_from_prose(
         f"- {CODEX_RUNNER} worktree prompt.md 42",
         f"    {CODEX_RUNNER} worktree prompt.md 42",
         f"- `bash {CODEX_RUNNER} worktree prompt.md 42`",
+        f"1. {CODEX_RUNNER} worktree prompt.md 42",
+        f"CODEX_AUTO_SANDBOX=danger-full-access {CODEX_RUNNER} worktree prompt.md 42",
+        '"$HOME/.claude/scripts/codex-auto-run.sh" worktree prompt.md 42',
+        f"$ {CODEX_RUNNER} worktree prompt.md 42",
+        f"> {CODEX_RUNNER} worktree prompt.md 42",
+        f"cd wt && {CODEX_RUNNER} worktree prompt.md 42",
+        f"true; {CODEX_RUNNER} worktree prompt.md 42",
+        f"env {CODEX_RUNNER} worktree prompt.md 42",
+        f"exec {CODEX_RUNNER} worktree prompt.md 42",
+        f"command {CODEX_RUNNER} worktree prompt.md 42",
+        f"timeout 10 {CODEX_RUNNER} worktree prompt.md 42",
+        f"nohup {CODEX_RUNNER} worktree prompt.md 42",
+        f"bash -x {CODEX_RUNNER} worktree prompt.md 42",
+        f"sh -c '{CODEX_RUNNER} worktree prompt.md 42'",
+        f"sudo {CODEX_RUNNER} worktree prompt.md 42",
     ],
-    ids=["absolute", "bash-prefix", "list-item", "indented", "list-code-span"],
+    ids=[
+        "absolute", "bash-prefix", "list-item", "indented", "list-code-span",
+        "numbered-list", "assignment", "quoted-path", "shell-prompt", "blockquote",
+        "and-list", "semicolon", "env", "exec", "command", "timeout", "nohup",
+        "shell-flag", "shell-command", "sudo",
+    ],
 )
 def test_codex_gate_refuses_runner_command_spellings(
     monkeypatch: pytest.MonkeyPatch, command: str
 ) -> None:
-    heading = DRIVERS["codex"][0]
+    heading, delegate, _ = DRIVERS["codex"]
+    stop = "**STOP HERE."
     original = _driver("codex")
-    mutant = original.replace(heading, f"{command}\n\n{heading}", 1)
+    mutant = original.replace(stop, f"{command}\n\n{stop}", 1)
     assert command not in original.splitlines()
-    assert mutant.index(command) < mutant.index(heading)
+    assert mutant.index(heading) < mutant.index(command) < mutant.index(stop) < mutant.index(delegate)
     monkeypatch.setattr(__name__ + "._driver", lambda _family: mutant)
 
     with pytest.raises(AssertionError, match="installed runner command before approval"):
         test_gate_sits_between_the_plan_report_and_the_delegation("codex")
+
+
+@pytest.mark.parametrize("reference", [
+    f"The managed runner is `{CODEX_RUNNER}`.",
+    f"printf '%s\\n' '{CODEX_RUNNER} worktree prompt.md 42; {CODEX_RUNNER}'",
+    f"printf '%s\\n' ';' {CODEX_RUNNER}",
+    f"true # ; {CODEX_RUNNER} worktree prompt.md 42",
+    f"command -v {CODEX_RUNNER}",
+    f"ls -l '{CODEX_RUNNER}'",
+])
+def test_codex_gate_accepts_runner_references(monkeypatch: pytest.MonkeyPatch, reference: str) -> None:
+    original = _driver("codex")
+    stop = "**STOP HERE."
+    mutant = original.replace(stop, f"{reference}\n\n{stop}", 1)
+    assert mutant != original
+    monkeypatch.setattr(__name__ + "._driver", lambda _family: mutant)
+    test_gate_sits_between_the_plan_report_and_the_delegation("codex")
 
 
 @pytest.mark.parametrize("family", sorted(DRIVERS), ids=sorted(DRIVERS))
