@@ -1633,7 +1633,7 @@ FACTS_READER_SHA256S = frozenset({
 })
 FACTS_MAX_BYTES = 256 * 1024
 FACTS_FETCH_TIMEOUT = 15.0
-# #2028: Kyle core/codex_model_choices.json at b4eee85b1f5562a76b1c14fe63f25955cf77cdf6.
+# #2028: Kyle core/codex_model_choices.json at main commit 9f9c32879f0523b70f12a8f0c4a644639bbd83a7.
 CODEX_MODEL_PROJECTION_SHA256: str | None = "5163b209961457152ea801a3c399de5bcf99288a13648d3fc15e38db4f052903"
 CODEX_MODEL_PROJECTION_MAX_BYTES = 256 * 1024
 CODEX_MODEL_PROJECTION_REFUSAL = "codex_model_projection_mismatch"

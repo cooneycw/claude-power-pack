@@ -18,7 +18,7 @@
   ],
   "projection_reader": {
     "issue": 2028,
-    "producer_commit": "b4eee85b1f5562a76b1c14fe63f25955cf77cdf6",
+    "producer_commit": "9f9c32879f0523b70f12a8f0c4a644639bbd83a7",
     "manifest": "core/codex_rollout_manifest.json",
     "manifest_sha256": "98909ad0497b4f552e00fbd370bdfa780d5089514098e083a43dbcb87eb874c1",
     "reader_sha256": "65023deb0193ec925afeef9826e084b4ebc28316d0138fc55fa8f3636fc60140",
