@@ -166,6 +166,24 @@ def _projected_packet(model="gpt-6.2-sol", effort="medium"):
 
 
 @requires_git
+def test_projection_reader_seal_requires_authenticated_fetch(tmp_path):
+    pin = json.loads((FIXTURES / "pin.json").read_bytes())["projection_reader"]
+    source = _projected_packet()
+    facts = source["envelope"]["observation"]["facts"]
+    assert facts["reader_sha256"] != pin["reader_sha256"]
+    # Construct the new seal carrier. The owned server fixture reseals this
+    # packet and exercises matching fetch without claiming a live Kyle capture.
+    facts["reader_sha256"] = pin["reader_sha256"]
+    with support.writer_case(tmp_path, SCRIPT, source) as context:
+        written = subprocess.run(context.args, cwd=context.repo, env=context.env, capture_output=True, text=True)
+        assert written.returncode == 0, written.stdout + written.stderr
+        receipt, = context.receipts.glob("*.json")
+        observation = json.loads(receipt.read_bytes())["implementer_evidence"]["observation"]
+        assert observation["envelope"]["observation"]["facts"]["reader_sha256"] == pin["reader_sha256"]
+        assert len(context.events) == 1 and context.events[0]["authenticated"] is True
+
+
+@requires_git
 def test_projection_writer_authenticates_gpt_6_2_sol_and_validates_offline(tmp_path, projection):
     _, _, bind = projection
     writer = bind()

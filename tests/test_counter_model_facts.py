@@ -323,8 +323,9 @@ def test_new_producer_packet_bytes_match_the_new_capture_manifest():
         assert hashlib.sha256((directory / local).read_bytes()).hexdigest() == manifest['files'][upstream]['sha256']
 
 
-def test_transition_pin_and_receiver_admit_exactly_the_two_reviewed_seals():
+def test_transition_pin_and_receiver_admit_exactly_the_reviewed_seals():
     pin = json.loads((FIXTURES / 'pin.json').read_text())
     expected = {'fc833b792ba5ab3d5c7ddaf6b148172f0105c128cde57bd66fc3534e1b33acee',
-                'be60d8e4b49f91ef34cdc4caad5b503521ceedfed7f98cbb650d0bf9f851dbf3'}
+                'be60d8e4b49f91ef34cdc4caad5b503521ceedfed7f98cbb650d0bf9f851dbf3',
+                pin['projection_reader']['reader_sha256']}
     assert set(pin['accepted_reader_sha256s']) == load().FACTS_READER_SHA256S == expected

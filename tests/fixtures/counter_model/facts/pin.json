@@ -13,8 +13,17 @@
   "verification_contract_sha256": "defa7c9481967cd4c35daa3c5b0e1e93414ff72f030208284bf598f42257d958",
   "accepted_reader_sha256s": [
     "fc833b792ba5ab3d5c7ddaf6b148172f0105c128cde57bd66fc3534e1b33acee",
-    "be60d8e4b49f91ef34cdc4caad5b503521ceedfed7f98cbb650d0bf9f851dbf3"
+    "be60d8e4b49f91ef34cdc4caad5b503521ceedfed7f98cbb650d0bf9f851dbf3",
+    "65023deb0193ec925afeef9826e084b4ebc28316d0138fc55fa8f3636fc60140"
   ],
+  "projection_reader": {
+    "issue": 2028,
+    "producer_commit": "b4eee85b1f5562a76b1c14fe63f25955cf77cdf6",
+    "manifest": "core/codex_rollout_manifest.json",
+    "manifest_sha256": "98909ad0497b4f552e00fbd370bdfa780d5089514098e083a43dbcb87eb874c1",
+    "reader_sha256": "65023deb0193ec925afeef9826e084b4ebc28316d0138fc55fa8f3636fc60140",
+    "schema_sha256": "11fc403543d733ad9ad4cc687e1c5ec847a602faf98ed3217ba596ffd49ecd9d"
+  },
   "transition": {
     "issue": 2019,
     "new_producer_commit": "afe559e7bb344b0863e3adfe364c501cddc3fac9",

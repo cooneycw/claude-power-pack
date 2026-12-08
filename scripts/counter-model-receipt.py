@@ -1629,6 +1629,7 @@ def _codex_rollout_identity(records: list[dict], expected: str | None = None) ->
 FACTS_READER_SHA256S = frozenset({
     "fc833b792ba5ab3d5c7ddaf6b148172f0105c128cde57bd66fc3534e1b33acee",  # d32ddc7c
     "be60d8e4b49f91ef34cdc4caad5b503521ceedfed7f98cbb650d0bf9f851dbf3",  # afe559e7
+    "65023deb0193ec925afeef9826e084b4ebc28316d0138fc55fa8f3636fc60140",  # #3001 PR-1
 })
 FACTS_MAX_BYTES = 256 * 1024
 FACTS_FETCH_TIMEOUT = 15.0
