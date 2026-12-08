@@ -47,6 +47,10 @@ from tests.test_eli5_gate_not_bypassable import (
 ROOT = Path(__file__).resolve().parents[1]
 COMMANDS = ROOT / ".claude" / "commands"
 CODEX_RUNNER = "~/.claude/scripts/codex-auto-run.sh"
+CODEX_RUNNER_COMMAND = re.compile(
+    r"^\s*(?:[-+*]\s+)?`?(?:(?:[^\s`]*/)?(?:bash|sh)\s+)?"
+    r"(?:[^\s`]*/)?codex-auto-run\.sh(?=\s|`|$)"
+)
 
 #: driver family -> (gate heading, delegation heading, the launcher it must not reach early)
 DRIVERS = {
@@ -110,7 +114,7 @@ def test_gate_sits_between_the_plan_report_and_the_delegation(family: str) -> No
         f"gate@{gate}, delegate@{delegate}"
     )
     if family == "codex":
-        assert not any(line.split(maxsplit=1)[:1] == [CODEX_RUNNER] for line in lines[:gate]), (
+        assert not any(CODEX_RUNNER_COMMAND.match(line) for line in lines[:gate]), (
             "codex/auto.md: installed runner command before approval (issue #774)"
         )
 
@@ -144,6 +148,31 @@ def test_codex_gate_distinguishes_an_early_command_from_prose(
         with pytest.raises(AssertionError, match="installed runner command before approval"):
             test_gate_sits_between_the_plan_report_and_the_delegation("codex")
     else:
+        test_gate_sits_between_the_plan_report_and_the_delegation("codex")
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "/home/claude/.claude/scripts/codex-auto-run.sh worktree prompt.md 42",
+        f"bash {CODEX_RUNNER} worktree prompt.md 42",
+        f"- {CODEX_RUNNER} worktree prompt.md 42",
+        f"    {CODEX_RUNNER} worktree prompt.md 42",
+        f"- `bash {CODEX_RUNNER} worktree prompt.md 42`",
+    ],
+    ids=["absolute", "bash-prefix", "list-item", "indented", "list-code-span"],
+)
+def test_codex_gate_refuses_runner_command_spellings(
+    monkeypatch: pytest.MonkeyPatch, command: str
+) -> None:
+    heading = DRIVERS["codex"][0]
+    original = _driver("codex")
+    mutant = original.replace(heading, f"{command}\n\n{heading}", 1)
+    assert command not in original.splitlines()
+    assert mutant.index(command) < mutant.index(heading)
+    monkeypatch.setattr(__name__ + "._driver", lambda _family: mutant)
+
+    with pytest.raises(AssertionError, match="installed runner command before approval"):
         test_gate_sits_between_the_plan_report_and_the_delegation("codex")
 
 
