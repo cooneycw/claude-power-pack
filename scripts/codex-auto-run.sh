@@ -117,8 +117,10 @@ while IFS= read -r -d '' scope && IFS= read -r -d '' entry; do
             fi
             ;;
         *)
-            if has_http_userinfo "$key"; then
-                echo "STOP: a scoped Git credential key contains HTTP URL user information" >&2
+            # These keys become environment values. Preserve the wider refusal
+            # before exporting them, regardless of the URL scheme.
+            if [[ $key == *://*@* ]]; then
+                echo "STOP: a scoped Git credential key contains URL user information" >&2
                 exit 1
             fi
             git_resets+=("$key")

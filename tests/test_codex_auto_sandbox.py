@@ -181,6 +181,9 @@ def auto_run(tmp_path: Path):
     codex = bin_dir / "codex"
     codex.write_text(
         '#!/bin/bash\ncompgen -e > env-names\n'
+        'for key in "${!GIT_CONFIG_KEY_@}"; do\n'
+        '  [[ ${!key} != *SYNTHETIC* ]] || echo scoped-key-canary > exposed-config-key\n'
+        'done\n'
         '. "${0%/*}/auto-stub-config"\nprintf "%s\\n" "$@" > argv\n'
         'test -s .git/delegated-pre-exec-head && ! read -r unexpected || exit 92\n'
         'echo child > trace\n'
@@ -403,11 +406,28 @@ def test_implementation_accepts_git_remotes_without_http_userinfo(auto_run) -> N
     checkout, _, _, _, invoke = auto_run
     subprocess.run(["git", "config", "remote.origin.url", CLEAN_REMOTE], cwd=checkout, check=True)
     subprocess.run(
-        ["git", "config", "remote.origin.pushurl", "ssh://git@example.invalid/fixture.git"],
+        ["git", "config", "remote.origin.pushurl", "ssh://fixture:SYNTHETIC@example.invalid/fixture.git"],
         cwd=checkout, check=True,
     )
     proc = invoke()
     assert proc.returncode == 0 and "codex exited 0;" in proc.stdout, proc.stdout + proc.stderr
+    assert not (checkout / "exposed-config-key").exists()
+
+
+@requires_git
+@pytest.mark.parametrize("key", [
+    "credential.ssh://fixture:SYNTHETIC@example.invalid.helper",
+    "http.ftp://fixture:SYNTHETIC@example.invalid.extraheader",
+    "http.https://example.invalid/fixtureSYNTHETIC@tag.proxy",
+], ids=["ssh-helper", "ftp-header", "https-path"])
+def test_implementation_refuses_userinfo_in_any_exported_git_config_key(auto_run, key: str) -> None:
+    checkout, _, initial, _, invoke = auto_run
+    subprocess.run(["git", "config", "--local", "--add", key, "fixture"], cwd=checkout, check=True)
+    proc = invoke()
+    assert not (checkout / "exposed-config-key").exists(), "a private key fragment reached Codex"
+    assert proc.returncode == 1 and "scoped Git credential key" in proc.stderr
+    assert "SYNTHETIC" not in proc.stdout + proc.stderr
+    assert not (checkout / "argv").exists() and not initial.exists()
 
 
 def _check_child_argv(checkout: Path, expected: str) -> None:
