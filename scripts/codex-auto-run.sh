@@ -67,9 +67,9 @@ if ! git config --file "$auto_git_config" safe.directory "$worktree"; then
     echo "STOP: could not configure Git for the selected worktree" >&2
     exit 1
 fi
-# Keep the effective identity without copying configuration or credential helpers.
-git_name=$(git config --get user.name) || git_name="${GIT_AUTHOR_NAME:-${GIT_COMMITTER_NAME:-}}"
-git_email=$(git config --get user.email) || git_email="${GIT_AUTHOR_EMAIL:-${GIT_COMMITTER_EMAIL:-}}"
+# Keep the configured base identity; explicitly selected roles pass separately.
+git_name=$(git config --get user.name) || git_name=""
+git_email=$(git config --get user.email) || git_email=""
 if { [[ -n $git_name ]] && ! git config --file "$auto_git_config" user.name "$git_name"; } ||
     { [[ -n $git_email ]] && ! git config --file "$auto_git_config" user.email "$git_email"; }; then
     echo "STOP: could not configure the local Git identity for Codex" >&2
@@ -82,14 +82,15 @@ auto_env=(
     GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL="$auto_git_config"
     GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=false GIT_SSH_COMMAND=false
 )
-for name in TERM TMPDIR SSL_CERT_FILE SSL_CERT_DIR NODE_EXTRA_CA_CERTS UV_CACHE_DIR UV_OFFLINE; do
+for name in TERM TMPDIR SSL_CERT_FILE SSL_CERT_DIR NODE_EXTRA_CA_CERTS UV_CACHE_DIR UV_OFFLINE \
+    GIT_AUTHOR_NAME GIT_AUTHOR_EMAIL GIT_COMMITTER_NAME GIT_COMMITTER_EMAIL; do
     [[ -v "$name" ]] && auto_env+=("$name=${!name}")
 done
 # URL-scoped settings are separate Git keys; an unscoped reset cannot clear them.
 git_resets=(credential.helper http.extraheader http.proxy)
 local_config="$auto_home/git-local-config"
 git config --includes --show-scope -z --get-regexp \
-    '^(remote\..+\.(url|pushurl)|url\..+\.(insteadof|pushinsteadof)|credential\..+\.helper|http\..+\.(extraheader|proxy))$' \
+    '^(remote\..+\.(url|pushurl|proxy|proxyauthmethod)|url\..+\.(insteadof|pushinsteadof)|credential\..+\.helper|http\..+\.(extraheader|proxy))$' \
     > "$local_config"
 git_cfg_exit=$?
 if [[ $git_cfg_exit -gt 1 ]]; then

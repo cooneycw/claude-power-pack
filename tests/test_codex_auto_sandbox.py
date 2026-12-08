@@ -184,12 +184,16 @@ def auto_run(tmp_path: Path):
         '. "${0%/*}/auto-stub-config"\nprintf "%s\\n" "$@" > argv\n'
         'test -s .git/delegated-pre-exec-head && ! read -r unexpected || exit 92\n'
         'echo child > trace\n'
-        'if [ -n "$STUB_HTTP_REMOTE" ]; then\n'
+        'if [ "$STUB_TRANSPORT" = 1 ]; then\n'
         '  test -r "$CODEX_HOME/auth.json" || exit 93\n'
         '  git status --porcelain > local-status && git diff --quiet HEAD && '
         'git commit --allow-empty -qm fixture-child || exit 94\n'
         '  make --version > tool-make || exit 95\n'
-        '  git push "$STUB_HTTP_REMOTE" HEAD:refs/heads/fixture > push-out 2>&1\n'
+        '  {\n'
+        '    [ -z "$(git config --get remote.origin.proxy)" ] || echo remote-proxy\n'
+        '    [ -z "$(git config --get remote.origin.proxyauthmethod)" ] || echo remote-proxy-auth\n'
+        '  } > git-transport-names\n'
+        '  git push origin HEAD:refs/heads/fixture > push-out 2>&1\n'
         '  echo "$?" > push-rc\n'
         '  gh pr create > pr-out 2>&1\n'
         '  echo "$?" > pr-rc\n'
@@ -198,7 +202,14 @@ def auto_run(tmp_path: Path):
         'exit "${STUB_CHILD_RC:-0}"\n',
         encoding="utf-8",
     )
-    for path in (guard, codex):
+    forge = bin_dir / "gh"
+    forge.write_text(
+        '#!/bin/sh\n[ "$*" = "pr create" ] || exit 91\n'
+        '[ -z "$GH_TOKEN$GITHUB_TOKEN$SSH_AUTH_SOCK" ] || exit 92\n'
+        '[ ! -e "${GH_CONFIG_DIR:-$HOME/.config/gh}/hosts.yml" ] || exit 93\n'
+        'echo fixture-no-forge-credential >&2\nexit 1\n', encoding="utf-8",
+    )
+    for path in (guard, codex, forge):
         path.chmod(0o755)
     # A fixture-owned numeric ID keeps concurrent invocations' logs distinct.
     issue = str(uuid.uuid4().int)
@@ -206,10 +217,10 @@ def auto_run(tmp_path: Path):
     retry = Path(f"/tmp/codex-fix-{issue}-1.jsonl")
 
     def invoke(*extra: str, mode: str | None = None, guard_rc: int = 0, child_rc: int = 0,
-               jsonl: str = "", overrides: dict[str, str] | None = None, http_remote: str = ""):
+               jsonl: str = "", overrides: dict[str, str] | None = None, exercise_transport: bool = False):
         (bin_dir / "auto-stub-config").write_text(
             f"STUB_CHILD_RC={child_rc}\nSTUB_JSONL={shlex.quote(jsonl)}\n"
-            f"STUB_HTTP_REMOTE={shlex.quote(http_remote)}\n", encoding="utf-8",
+            f"STUB_TRANSPORT={int(exercise_transport)}\n", encoding="utf-8",
         )
         child_env = {**env, **(overrides or {}), "STUB_GUARD_RC": str(guard_rc)}
         if mode is not None:
@@ -274,17 +285,10 @@ def test_implementation_child_uses_only_allowed_environment(auto_run, authentica
         (codex_home / "auth.json").symlink_to(keeper_auth)
     scratch = checkout.parent / "scratch"
     scratch.mkdir()
-    forge = checkout.parent / "bin" / "gh"
-    forge.write_text(
-        '#!/bin/sh\n[ "$*" = "pr create" ] || exit 91\n'
-        '[ -z "$GH_TOKEN$GITHUB_TOKEN$SSH_AUTH_SOCK" ] || exit 92\n'
-        '[ ! -e "${GH_CONFIG_DIR:-$HOME/.config/gh}/hosts.yml" ] || exit 93\n'
-        'echo fixture-no-forge-credential >&2\nexit 1\n', encoding="utf-8",
-    )
-    forge.chmod(0o755)
     (home / ".config" / "gh").mkdir(parents=True)
     (home / ".config" / "gh" / "hosts.yml").write_text("fixture forge login", encoding="utf-8")
     remote, attempts = authentication_challenge
+    subprocess.run(["git", "remote", "add", "origin", remote], cwd=checkout, check=True)
     subprocess.run(
         ["git", "config", "--local", "--add", f"http.{remote}.extraheader", "Authorization: fixture"],
         cwd=checkout, check=True,
@@ -296,7 +300,7 @@ def test_implementation_child_uses_only_allowed_environment(auto_run, authentica
     proc = invoke(
         *(("1",) if retry else ()), mode="danger-full-access" if managed else None,
         overrides={**seeds, "CODEX_HOME": str(codex_home), "TMPDIR": str(scratch), "TERM": "dumb"},
-        http_remote=remote,
+        exercise_transport=True,
     )
     seen = set((checkout / "env-names").read_text(encoding="utf-8").splitlines())
     assert set(seeds).isdisjoint(seen), f"caller credentials reached Codex: {set(seeds) & seen}"
@@ -309,6 +313,42 @@ def test_implementation_child_uses_only_allowed_environment(auto_run, authentica
     assert attempts == [False]
     assert (checkout / "pr-rc").read_text(encoding="utf-8").strip() == "1"
     assert "fixture-no-forge-credential" in (checkout / "pr-out").read_text(encoding="utf-8")
+
+
+@requires_git
+@pytest.mark.skipif(shutil.which("make") is None, reason="requires Make for the tool capability control")
+def test_implementation_neutralizes_the_named_remote_proxy(auto_run, authentication_challenge) -> None:
+    checkout, _, _, _, invoke = auto_run
+    remote, attempts = authentication_challenge
+    subprocess.run(["git", "remote", "add", "origin", remote], cwd=checkout, check=True)
+    for key, value in {"proxy": "http://127.0.0.1:1", "proxyauthmethod": "basic"}.items():
+        subprocess.run(["git", "config", f"remote.origin.{key}", value], cwd=checkout, check=True)
+    proc = invoke(exercise_transport=True)
+    names = (checkout / "git-transport-names").read_text(encoding="utf-8").splitlines()
+    assert not names, f"caller remote proxy settings remained active: {names}"
+    assert proc.returncode == 0 and "codex exited 0;" in proc.stdout, proc.stdout + proc.stderr
+    assert (checkout / "push-rc").read_text(encoding="utf-8").strip() != "0"
+    assert attempts == [False]
+
+
+@requires_git
+@pytest.mark.skipif(shutil.which("make") is None, reason="requires Make for the tool capability control")
+def test_implementation_preserves_distinct_git_identities(auto_run, authentication_challenge) -> None:
+    checkout, _, _, _, invoke = auto_run
+    remote, _ = authentication_challenge
+    subprocess.run(["git", "remote", "add", "origin", remote], cwd=checkout, check=True)
+    for key, value in {"user.name": "Configured", "user.email": "configured@example.test"}.items():
+        subprocess.run(["git", "config", key, value], cwd=checkout, check=True)
+    selected = {
+        "GIT_AUTHOR_NAME": "Fixture Author", "GIT_AUTHOR_EMAIL": "author@example.test",
+        "GIT_COMMITTER_NAME": "Fixture Committer", "GIT_COMMITTER_EMAIL": "committer@example.test",
+    }
+    proc = invoke(overrides=selected, exercise_transport=True)
+    assert proc.returncode == 0 and "codex exited 0;" in proc.stdout, proc.stdout + proc.stderr
+    identities = subprocess.check_output(
+        ["git", "log", "-1", "--format=%an%n%ae%n%cn%n%ce"], cwd=checkout, text=True,
+    ).splitlines()
+    assert identities == list(selected.values())
 
 
 @requires_git
