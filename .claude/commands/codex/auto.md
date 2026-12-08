@@ -611,9 +611,11 @@ Kyle can provision `danger-full-access` in a session container where the Codex
 sandbox cannot start (#1285). In that mode the implementation prompt's fence
 and the post-execution checks apply.
 
-On exit 127, use `/opt/claude-power-pack/scripts/codex-auto-run.sh` if present
-with the same arguments, and use `/flow:repair` to refresh the installed
-helpers. Stop if both paths are missing or the runner returns another nonzero
+On exit 127, the `/opt/claude-power-pack/scripts/codex-auto-run.sh` fallback is
+for host sessions only, takes the same arguments, and requires ordinary Bash
+approval because it is deliberately outside `allowed-tools` and unavailable to
+unattended Kyle sessions. Use `/flow:repair` to refresh the installed helpers.
+Stop if neither path is available or the runner returns another nonzero
 status. `CODEX_AUTO_EXIT` on stderr is the runner's exit status. When the
 runner exits 0, take the Codex child exit code and JSONL path from the last
 stdout line, `codex exited ...; output: ...`.

@@ -108,6 +108,35 @@ def test_gate_sits_between_the_plan_report_and_the_delegation(family: str) -> No
         f"report and the delegation step (issue #774); found Analyze@{analyze}, "
         f"gate@{gate}, delegate@{delegate}"
     )
+    if family == "codex":
+        runner = "~/.claude/scripts/codex-auto-run.sh"
+        assert not any(line.split(maxsplit=1)[:1] == [runner] for line in lines[:gate]), (
+            "codex/auto.md: installed runner command before approval (issue #774)"
+        )
+
+
+@pytest.mark.parametrize(
+    ("insertion", "refused"),
+    [
+        ("~/.claude/scripts/codex-auto-run.sh worktree prompt.md 42", True),
+        ("The managed Codex runner (~/.claude/scripts/codex-auto-run.sh) waits for approval.", False),
+    ],
+    ids=["early-runner-command", "prose-only"],
+)
+def test_codex_gate_distinguishes_an_early_command_from_prose(
+    monkeypatch: pytest.MonkeyPatch, insertion: str, refused: bool
+) -> None:
+    heading = DRIVERS["codex"][0]
+    original = _driver("codex")
+    mutant = original.replace(heading, f"{insertion}\n\n{heading}", 1)
+    assert mutant.index(insertion) < mutant.index(heading)
+    monkeypatch.setattr(__name__ + "._driver", lambda _family: mutant)
+
+    if refused:
+        with pytest.raises(AssertionError, match="installed runner command before approval"):
+            test_gate_sits_between_the_plan_report_and_the_delegation("codex")
+    else:
+        test_gate_sits_between_the_plan_report_and_the_delegation("codex")
 
 
 @pytest.mark.parametrize("family", sorted(DRIVERS), ids=sorted(DRIVERS))
