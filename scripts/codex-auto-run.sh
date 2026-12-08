@@ -3,7 +3,15 @@
 # Usage: codex-auto-run.sh WORKTREE PROMPT_FILE ISSUE [RETRY]
 # Sandbox mode comes exclusively from the session's CODEX_AUTO_SANDBOX.
 
-trap 'printf "CODEX_AUTO_EXIT=%d\n" "$?" >&2' EXIT
+auto_home=""
+finish() {
+    local status=$?
+    if [[ -n $auto_home ]]; then
+        rm -r -- "$auto_home"
+    fi
+    printf 'CODEX_AUTO_EXIT=%d\n' "$status" >&2
+}
+trap finish EXIT
 
 if [[ $# -lt 3 || $# -gt 4 || ! $3 =~ ^[1-9][0-9]*$ ]] ||
     [[ $# -eq 4 && ! $4 =~ ^[1-9][0-9]*$ ]]; then
@@ -16,6 +24,19 @@ case "$sandbox" in
     *) echo "ERROR: CODEX_AUTO_SANDBOX must be workspace-write or danger-full-access (issue #1285)" >&2
        exit 1 ;;
 esac
+
+if [[ -z ${CODEX_HOME:-} ]]; then
+    echo "STOP: CODEX_HOME is required for the dedicated Codex login" >&2
+    exit 1
+fi
+if ! codex_home=$(cd -- "$CODEX_HOME" && pwd -P) 2>/dev/null; then
+    echo "STOP: CODEX_HOME must name an accessible directory" >&2
+    exit 1
+fi
+if ! [[ -f $codex_home/auth.json && -r $codex_home/auth.json && -s $codex_home/auth.json ]]; then
+    echo "STOP: CODEX_HOME/auth.json must be a readable, nonempty file" >&2
+    exit 1
+fi
 
 if ! [[ -f $2 && -r $2 ]] || ! prompt=$(cat -- "$2") || [[ -z $prompt ]]; then
     echo "STOP: pass a readable, nonempty prompt file" >&2
@@ -36,6 +57,61 @@ if ! cd -- "$1" || ! worktree=$(git rev-parse --show-toplevel) || [[ $worktree !
     exit 2
 fi
 
+if ! auto_home=$(mktemp -d "${TMPDIR:-/tmp}/codex-auto-home.XXXXXX") ||
+    ! mkdir -p -- "$auto_home/.config/gh"; then
+    echo "STOP: could not create a private HOME for Codex" >&2
+    exit 1
+fi
+auto_git_config="$auto_home/.gitconfig"
+if ! git config --file "$auto_git_config" safe.directory "$worktree"; then
+    echo "STOP: could not configure Git for the selected worktree" >&2
+    exit 1
+fi
+# Keep the effective identity without copying configuration or credential helpers.
+git_name=$(git config --get user.name) || git_name="${GIT_AUTHOR_NAME:-${GIT_COMMITTER_NAME:-}}"
+git_email=$(git config --get user.email) || git_email="${GIT_AUTHOR_EMAIL:-${GIT_COMMITTER_EMAIL:-}}"
+if { [[ -n $git_name ]] && ! git config --file "$auto_git_config" user.name "$git_name"; } ||
+    { [[ -n $git_email ]] && ! git config --file "$auto_git_config" user.email "$git_email"; }; then
+    echo "STOP: could not configure the local Git identity for Codex" >&2
+    exit 1
+fi
+
+auto_env=(
+    PATH="$PATH" HOME="$auto_home" CODEX_HOME="$codex_home" CODEX_AUTO_SANDBOX="$sandbox"
+    LANG=C.UTF-8 LC_ALL=C.UTF-8 GH_CONFIG_DIR="$auto_home/.config/gh" GH_PROMPT_DISABLED=1
+    GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL="$auto_git_config"
+    GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=false GIT_SSH_COMMAND=false
+)
+for name in TERM TMPDIR SSL_CERT_FILE SSL_CERT_DIR NODE_EXTRA_CA_CERTS UV_CACHE_DIR UV_OFFLINE; do
+    [[ -v "$name" ]] && auto_env+=("$name=${!name}")
+done
+# URL-scoped settings are separate Git keys; an unscoped reset cannot clear them.
+git_resets=(credential.helper http.extraheader http.proxy)
+key_list="$auto_home/git-reset-keys"
+git config --includes --show-scope --name-only -z --get-regexp \
+    '^(credential\..+\.helper|http\..+\.(extraheader|proxy))$' > "$key_list"
+git_cfg_exit=$?
+if [[ $git_cfg_exit -gt 1 ]]; then
+    echo "STOP: could not identify worktree Git credential settings" >&2
+    exit 1
+fi
+while IFS= read -r -d '' scope && IFS= read -r -d '' key; do
+    case "$scope" in local|worktree) ;; *) continue ;; esac
+    if [[ $key == *://*@* ]]; then
+        echo "STOP: a scoped Git credential key contains URL user information" >&2
+        exit 1
+    fi
+    git_resets+=("$key")
+done < "$key_list"
+if ! rm -- "$key_list"; then
+    echo "STOP: could not remove temporary Git metadata" >&2
+    exit 1
+fi
+for i in "${!git_resets[@]}"; do
+    auto_env+=("GIT_CONFIG_KEY_$i=${git_resets[i]}" "GIT_CONFIG_VALUE_$i=")
+done
+auto_env+=("GIT_CONFIG_COUNT=${#git_resets[@]}")
+
 if [[ $# -eq 3 ]]; then
     # The comparison base belongs to this worktree. Its upstream may be an
     # as-yet unpushed branch, so resolve and record HEAD before the child runs.
@@ -55,9 +131,11 @@ fi
 # Keep the status of the unpiped Codex call. Opening stderr after stdout keeps
 # the initial run's two streams together. The retry keeps stderr separate.
 if [[ $stderr_output == "$output" ]]; then
-    codex exec --json -C "$worktree" --sandbox "$sandbox" -- "$prompt" </dev/null >"$output" 2>&1
+    env -i "${auto_env[@]}" codex exec --json -c 'cli_auth_credentials_store="file"' \
+        -C "$worktree" --sandbox "$sandbox" -- "$prompt" </dev/null >"$output" 2>&1
 else
-    codex exec --json -C "$worktree" --sandbox "$sandbox" -- "$prompt" </dev/null >"$output" 2>"$stderr_output"
+    env -i "${auto_env[@]}" codex exec --json -c 'cli_auth_credentials_store="file"' \
+        -C "$worktree" --sandbox "$sandbox" -- "$prompt" </dev/null >"$output" 2>"$stderr_output"
 fi
 child_exit=$?
 "$guard" --strict

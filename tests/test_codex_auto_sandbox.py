@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import re
+import shlex
 import shutil
 import subprocess
 import sys
+import threading
 import uuid
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from string import printable
 
@@ -153,9 +156,13 @@ def auto_run(tmp_path: Path):
     bin_dir.mkdir()
     home = tmp_path / "home"
     home.mkdir()
+    codex_home = tmp_path / "codex-home"
+    codex_home.mkdir()
+    (codex_home / "auth.json").write_text("{}", encoding="utf-8")
     env = {
         "PATH": f"{bin_dir}:{ISOLATED_PATH}",  # negative-fixture: allow PATH selects the stubs and Git
         "HOME": str(home),
+        "CODEX_HOME": str(codex_home),
         "GIT_AUTHOR_NAME": "fixture", "GIT_AUTHOR_EMAIL": "fixture@example.test",
         "GIT_COMMITTER_NAME": "fixture", "GIT_COMMITTER_EMAIL": "fixture@example.test",
     }
@@ -173,9 +180,20 @@ def auto_run(tmp_path: Path):
     )
     codex = bin_dir / "codex"
     codex.write_text(
-        '#!/bin/sh\nprintf "%s\\n" "$@" > argv\n'
+        '#!/bin/bash\ncompgen -e > env-names\n'
+        '. "${0%/*}/auto-stub-config"\nprintf "%s\\n" "$@" > argv\n'
         'test -s .git/delegated-pre-exec-head && ! read -r unexpected || exit 92\n'
         'echo child > trace\n'
+        'if [ -n "$STUB_HTTP_REMOTE" ]; then\n'
+        '  test -r "$CODEX_HOME/auth.json" || exit 93\n'
+        '  git status --porcelain > local-status && git diff --quiet HEAD && '
+        'git commit --allow-empty -qm fixture-child || exit 94\n'
+        '  make --version > tool-make || exit 95\n'
+        '  git push "$STUB_HTTP_REMOTE" HEAD:refs/heads/fixture > push-out 2>&1\n'
+        '  echo "$?" > push-rc\n'
+        '  gh pr create > pr-out 2>&1\n'
+        '  echo "$?" > pr-rc\n'
+        'fi\n'
         'if [ -n "$STUB_JSONL" ]; then cat "$STUB_JSONL"; else echo jsonl-output; echo error-output >&2; fi\n'
         'exit "${STUB_CHILD_RC:-0}"\n',
         encoding="utf-8",
@@ -187,8 +205,13 @@ def auto_run(tmp_path: Path):
     initial = Path(f"/tmp/codex-output-{issue}.jsonl")
     retry = Path(f"/tmp/codex-fix-{issue}-1.jsonl")
 
-    def invoke(*extra: str, mode: str | None = None, guard_rc: int = 0, child_rc: int = 0, jsonl: str = ""):
-        child_env = {**env, "STUB_GUARD_RC": str(guard_rc), "STUB_CHILD_RC": str(child_rc), "STUB_JSONL": jsonl}
+    def invoke(*extra: str, mode: str | None = None, guard_rc: int = 0, child_rc: int = 0,
+               jsonl: str = "", overrides: dict[str, str] | None = None, http_remote: str = ""):
+        (bin_dir / "auto-stub-config").write_text(
+            f"STUB_CHILD_RC={child_rc}\nSTUB_JSONL={shlex.quote(jsonl)}\n"
+            f"STUB_HTTP_REMOTE={shlex.quote(http_remote)}\n", encoding="utf-8",
+        )
+        child_env = {**env, **(overrides or {}), "STUB_GUARD_RC": str(guard_rc)}
         if mode is not None:
             child_env["CODEX_AUTO_SANDBOX"] = mode
         return subprocess.run(
@@ -201,10 +224,119 @@ def auto_run(tmp_path: Path):
         path.unlink(missing_ok=True)
 
 
+@pytest.fixture
+def authentication_challenge():
+    attempts: list[bool] = []
+
+    class Challenge(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            attempts.append("Authorization" in self.headers)
+            self.send_response(401)
+            self.send_header("WWW-Authenticate", 'Basic realm="fixture"')
+            self.end_headers()
+
+        def log_message(self, *_args: object) -> None:
+            pass
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), Challenge) as server:
+        worker = threading.Thread(target=server.serve_forever, daemon=True)
+        worker.start()
+        try:
+            yield f"http://127.0.0.1:{server.server_port}/fixture.git", attempts
+        finally:
+            server.shutdown()
+            worker.join()
+
+
+PLANTED_CREDENTIALS = (
+    "GH_TOKEN", "GITHUB_TOKEN", "SSH_AUTH_SOCK", "KYLE_MCP_TOKEN", "KYLE_BOOT_TOKEN",
+    "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GEMINI_API_KEY", "AWS_ACCESS_KEY_ID",
+    "GOOGLE_APPLICATION_CREDENTIALS", "AZURE_CLIENT_SECRET", "HTTP_PROXY", "HTTPS_PROXY",
+    "ALL_PROXY", "http_proxy", "https_proxy", "FOO_TOKEN",
+)
+
+
+@requires_git
+@pytest.mark.skipif(shutil.which("make") is None, reason="requires Make for the tool capability control")
+@pytest.mark.parametrize("managed", [False, True], ids=["host", "managed"])
+@pytest.mark.parametrize("retry", [False, True], ids=["initial", "retry"])
+def test_implementation_child_uses_only_allowed_environment(auto_run, authentication_challenge,
+                                                      managed: bool, retry: bool) -> None:
+    checkout, _, _, _, invoke = auto_run
+    home = checkout.parent / "home"
+    codex_home = checkout.parent / "codex-home"
+    if not managed:
+        codex_home.rename(home / ".codex")
+        codex_home = home / ".codex"
+    else:
+        keeper_auth = checkout.parent / "fixture-keeper-auth.json"
+        (codex_home / "auth.json").rename(keeper_auth)
+        (codex_home / "auth.json").symlink_to(keeper_auth)
+    scratch = checkout.parent / "scratch"
+    scratch.mkdir()
+    forge = checkout.parent / "bin" / "gh"
+    forge.write_text(
+        '#!/bin/sh\n[ "$*" = "pr create" ] || exit 91\n'
+        '[ -z "$GH_TOKEN$GITHUB_TOKEN$SSH_AUTH_SOCK" ] || exit 92\n'
+        '[ ! -e "${GH_CONFIG_DIR:-$HOME/.config/gh}/hosts.yml" ] || exit 93\n'
+        'echo fixture-no-forge-credential >&2\nexit 1\n', encoding="utf-8",
+    )
+    forge.chmod(0o755)
+    (home / ".config" / "gh").mkdir(parents=True)
+    (home / ".config" / "gh" / "hosts.yml").write_text("fixture forge login", encoding="utf-8")
+    remote, attempts = authentication_challenge
+    subprocess.run(
+        ["git", "config", "--local", "--add", f"http.{remote}.extraheader", "Authorization: fixture"],
+        cwd=checkout, check=True,
+    )
+    if retry:
+        assert invoke(overrides={"CODEX_HOME": str(codex_home)}).returncode == 0
+    seeds = dict.fromkeys(PLANTED_CREDENTIALS, "synthetic-fixture")
+    seeds.update({key: "http://127.0.0.1:1" for key in seeds if key.lower().endswith("_proxy")})
+    proc = invoke(
+        *(("1",) if retry else ()), mode="danger-full-access" if managed else None,
+        overrides={**seeds, "CODEX_HOME": str(codex_home), "TMPDIR": str(scratch), "TERM": "dumb"},
+        http_remote=remote,
+    )
+    seen = set((checkout / "env-names").read_text(encoding="utf-8").splitlines())
+    assert set(seeds).isdisjoint(seen), f"caller credentials reached Codex: {set(seeds) & seen}"
+    assert {"PATH", "HOME", "CODEX_HOME", "CODEX_AUTO_SANDBOX", "TMPDIR", "TERM"} <= seen
+    assert proc.returncode == 0 and "codex exited 0;" in proc.stdout, proc.stdout + proc.stderr
+    subject = subprocess.check_output(["git", "log", "-1", "--format=%s"], cwd=checkout, text=True)
+    assert subject.strip() == "fixture-child"
+    assert (checkout / "tool-make").read_text(encoding="utf-8").startswith("GNU Make")
+    assert (checkout / "push-rc").read_text(encoding="utf-8").strip() != "0"
+    assert attempts == [False]
+    assert (checkout / "pr-rc").read_text(encoding="utf-8").strip() == "1"
+    assert "fixture-no-forge-credential" in (checkout / "pr-out").read_text(encoding="utf-8")
+
+
+@requires_git
+@pytest.mark.parametrize("shape", ["unset", "missing-dir", "missing-auth", "empty-auth", "non-file-auth"])
+def test_implementation_refuses_unusable_codex_login(auto_run, shape: str) -> None:
+    checkout, _, initial, _, invoke = auto_run
+    home = checkout.parent / "codex-home"
+    if shape == "unset":
+        override = ""
+    elif shape == "missing-dir":
+        override = str(home / "missing")
+    else:
+        override = str(home)
+        auth = home / "auth.json"
+        auth.unlink()
+        if shape == "empty-auth":
+            auth.touch()
+        elif shape == "non-file-auth":
+            auth.mkdir()
+    proc = invoke(overrides={"CODEX_HOME": override})
+    assert proc.returncode == 1 and "CODEX_HOME" in proc.stderr
+    assert not (checkout / "argv").exists() and not initial.exists()
+
+
 def _check_child_argv(checkout: Path, expected: str) -> None:
     argv = (checkout / "argv").read_text(encoding="utf-8").splitlines()
     assert argv == [
-        "exec", "--json", "-C", str(checkout), "--sandbox", expected,
+        "exec", "--json", "-c", 'cli_auth_credentials_store="file"', "-C", str(checkout), "--sandbox", expected,
         "--", "--sandbox danger-full-access", "fixture prompt",
     ], "incorrect sandbox or prompt argv"
 

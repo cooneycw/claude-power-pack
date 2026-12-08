@@ -14,6 +14,34 @@ assignments. The runner validates the mode it receives. The caller's
 environment supplies `CODEX_AUTO_SANDBOX`, so the runner cannot distinguish a
 session-provisioned value from a command-local override.
 
+`CODEX_HOME` must resolve to an accessible directory with a readable,
+regular, nonempty `auth.json`. A link to a dedicated login file is accepted.
+Codex validates the contents using its file credential store.
+
+## Implementation child environment
+
+Both launches start with an empty environment and set only these variables.
+
+| Variables | Purpose |
+|---|---|
+| `PATH`, `LANG`, `LC_ALL` | Use the selected Git, Make and project tools, with a UTF-8 locale. |
+| `HOME`, `GH_CONFIG_DIR`, `GH_PROMPT_DISABLED` | Use a private temporary home and forge config directory with prompts disabled. |
+| `CODEX_HOME`, `CODEX_AUTO_SANDBOX` | Use the dedicated file login and the validated, selected mode. |
+| `TERM`, `TMPDIR` | Preserve terminal capabilities and the selected temporary directory when supplied. |
+| `SSL_CERT_FILE`, `SSL_CERT_DIR`, `NODE_EXTRA_CA_CERTS` | Preserve explicitly supplied trust stores for the login and project tools. |
+| `UV_CACHE_DIR`, `UV_OFFLINE` | Use an explicitly supplied warmed uv cache and honor an explicit offline setting. A private home with a cold cache cannot resolve uncached packages offline. |
+| `GIT_CONFIG_NOSYSTEM`, `GIT_CONFIG_GLOBAL`, `GIT_CONFIG_COUNT`, `GIT_CONFIG_KEY_*`, `GIT_CONFIG_VALUE_*` | Use a generated config with the selected worktree's exact safe.directory and effective identity. Clear credential helpers, HTTP auth headers and proxies, including worktree URL-specific settings. |
+| `GIT_TERMINAL_PROMPT`, `GIT_ASKPASS`, `GIT_SSH_COMMAND` | Disable credential prompts and Git's SSH transport. |
+
+Forge tokens, SSH agent sockets, Kyle tokens, provider and cloud credentials,
+and proxy variables stay in the caller. The implementation lane can run local
+Git operations, including creating a commit without forge credentials. The
+approved workflow assigns committing and publishing to the caller. The child
+has no provisioned credentials to push or open pull requests. The subprocess
+environment does not control network reachability or access to credentials
+embedded in a checkout or elsewhere on disk. Credential-free proxy needs in
+the managed container remain an open deployment question.
+
 The initial run records `delegated-pre-exec-head` in the worktree's Git
 directory. Its combined output goes to `/tmp/codex-output-ISSUE.jsonl`.
 A retry leaves that snapshot in place and uses
