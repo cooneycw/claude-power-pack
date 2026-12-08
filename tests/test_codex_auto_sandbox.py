@@ -19,7 +19,7 @@ COMMANDS = ROOT / ".claude/commands/codex"
 RUNNER = ROOT / "scripts" / "codex-auto-run.sh"
 INLINE_CODEX_EXEC = re.compile(
     r"""(?<![\w.-])codex\s+(?:(?:-c|--config)[\s=]+(?:"[^"]*"|'[^']*'|\S+)\s+)*"""
-    r"(?:exec|e)(?=[\s;&|]|$)"
+    r"(?:exec|e)(?=[\s;&|<>()]|$)"
 )
 requires_git = pytest.mark.skipif(shutil.which("git") is None, reason="requires git")
 
@@ -109,6 +109,17 @@ def test_continued_codex_command_is_detected() -> None:
     "codex -c k=v exec --sandbox workspace-write fixture",
 ], ids=["exec-alias", "global-config"])
 def test_inline_codex_execution_accepts_no_command_alias_or_global_config(command: str) -> None:
+    document = (COMMANDS / "auto.md").read_text(encoding="utf-8")
+    assert command not in document
+    with pytest.raises(AssertionError, match="inline Codex execution"):
+        _check_document(f"{document}\n\nRun `{command}`.\n", "codex-auto-run.sh", 2)
+
+
+@pytest.mark.parametrize("command", [
+    "codex exec<fixture",
+    "codex exec>fixture",
+], ids=["input", "output"])
+def test_inline_codex_execution_is_detected_with_adjacent_redirection(command: str) -> None:
     document = (COMMANDS / "auto.md").read_text(encoding="utf-8")
     assert command not in document
     with pytest.raises(AssertionError, match="inline Codex execution"):
