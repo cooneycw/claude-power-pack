@@ -2103,11 +2103,11 @@
         420
       ],
       "candidate": [
-        "a93a77070c428d2b015563e2a44d83837e53b430a0835535fb72580d9ce10ae4",
+        "e82aa8648debec280b8e548cf802ab9a005f2f1347b0c4cef1116dec795f5e5c",
         420
       ],
-      "source_commit": "cccadecd13ccf6dfa60e747cee72c8a0718a8be1",
-      "reason": "CPP #2028: the helper installer ships the digest-pinned Codex projection beside the writer. Earlier attribution commit: c38ca2494bf35552b196f0b21b9d396e4b63d91e. Earlier branch attribution commit: 7fc1bd1cf78feef34cee0197590891a0120c1d5b. CPP #2024/#2025 changed the bundled review environment and added codex-auto-run.sh with its paired guard to the flow-repair package. CPP #2024/#2025: The flow-repair manifest records scripts/flow-helpers-install.sh and the three scripts bundled through the new runner mention in .claude/commands/flow/repair.md. Earlier attribution commit: 2720480d6e68654ad254f13f0000a9a045d70705. CPP #2026: The flow-repair manifest records the implementation runner's environment and Git URL checks."
+      "source_commit": "98e77e3e56aea59b5f439d8c9133043d14aa5b8f",
+      "reason": "CPP #2028: the helper installer ships the digest-pinned Codex projection beside the writer. Earlier attribution commit: c38ca2494bf35552b196f0b21b9d396e4b63d91e. Earlier branch attribution commit: 7fc1bd1cf78feef34cee0197590891a0120c1d5b. CPP #2024/#2025 changed the bundled review environment and added codex-auto-run.sh with its paired guard to the flow-repair package. CPP #2024/#2025: The flow-repair manifest records scripts/flow-helpers-install.sh and the three scripts bundled through the new runner mention in .claude/commands/flow/repair.md. Earlier attribution commit: 2720480d6e68654ad254f13f0000a9a045d70705. CPP #2026: The flow-repair manifest records the implementation runner's environment and Git URL checks. Earlier attribution commit: cccadecd13ccf6dfa60e747cee72c8a0718a8be1. CPP #2026: The flow-repair manifest records the named-remote proxy resets and explicit Git identity handling."
     },
     "flow-repair/scripts/flow-helpers-install.sh": {
       "baseline": [
@@ -2157,11 +2157,11 @@
     "flow-repair/scripts/codex-auto-run.sh": {
       "baseline": null,
       "candidate": [
-        "af0f8fd7910ce56363462997ede9b794682e9b3d2c207ee4edc3cf2db4a06527",
+        "5dbc2f8ce0776ad030691f0139f1bc398ba7f7b5edf09d2805550bf729368dd8",
         493
       ],
-      "source_commit": "cccadecd13ccf6dfa60e747cee72c8a0718a8be1",
-      "reason": "Earlier branch attribution commit: 7fc1bd1cf78feef34cee0197590891a0120c1d5b. CPP #2024/#2025 changed the bundled review environment and added codex-auto-run.sh with its paired guard to the flow-repair package. CPP #2024/#2025: The flow-repair bundle copies scripts/codex-auto-run.sh, now named in .claude/commands/flow/repair.md. Earlier attribution commit: d736b667eaf6d710b79ac7fa90aba055b94dbc99. CPP #2026: The bundled implementation runner validates its login and Git URLs and admits only the explicit child environment."
+      "source_commit": "98e77e3e56aea59b5f439d8c9133043d14aa5b8f",
+      "reason": "Earlier branch attribution commit: 7fc1bd1cf78feef34cee0197590891a0120c1d5b. CPP #2024/#2025 changed the bundled review environment and added codex-auto-run.sh with its paired guard to the flow-repair package. CPP #2024/#2025: The flow-repair bundle copies scripts/codex-auto-run.sh, now named in .claude/commands/flow/repair.md. Earlier attribution commit: d736b667eaf6d710b79ac7fa90aba055b94dbc99. CPP #2026: The bundled implementation runner validates its login and Git URLs and admits only the explicit child environment. Earlier attribution commit: cccadecd13ccf6dfa60e747cee72c8a0718a8be1. CPP #2026: The implementation runner neutralizes named-remote proxy settings and preserves explicitly selected Git identities."
     },
     "flow-repair/scripts/flow-worktree-guard.sh": {
       "baseline": null,
