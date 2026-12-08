@@ -8,6 +8,7 @@ import subprocess
 import sys
 import uuid
 from pathlib import Path
+from string import printable
 
 import pytest
 from markdown_it import MarkdownIt
@@ -17,9 +18,11 @@ from tests.isolated_env import ISOLATED_PATH
 ROOT = Path(__file__).resolve().parents[1]
 COMMANDS = ROOT / ".claude/commands/codex"
 RUNNER = ROOT / "scripts" / "codex-auto-run.sh"
+# Keep the established exec boundary. The single-letter alias needs shell
+# delimiters so references such as "codex e-mail" and "codex e.g." stay prose.
 INLINE_CODEX_EXEC = re.compile(
     r"""(?<![\w.-])codex\s+(?:(?:-c|--config)[\s=]+(?:"[^"]*"|'[^']*'|\S+)\s+)*"""
-    r"(?:exec|e)(?=[\s;&|<>()]|$)"
+    r"(?:exec\b|e(?=[\s;&|<>()]|$))"
 )
 requires_git = pytest.mark.skipif(shutil.which("git") is None, reason="requires git")
 
@@ -115,15 +118,21 @@ def test_inline_codex_execution_accepts_no_command_alias_or_global_config(comman
         _check_document(f"{document}\n\nRun `{command}`.\n", "codex-auto-run.sh", 2)
 
 
-@pytest.mark.parametrize("command", [
-    "codex exec<fixture",
-    "codex exec>fixture",
-], ids=["input", "output"])
-def test_inline_codex_execution_is_detected_with_adjacent_redirection(command: str) -> None:
-    document = (COMMANDS / "auto.md").read_text(encoding="utf-8")
-    assert command not in document
-    with pytest.raises(AssertionError, match="inline Codex execution"):
-        _check_document(f"{document}\n\nRun `{command}`.\n", "codex-auto-run.sh", 2)
+@pytest.mark.parametrize("character", printable, ids=repr)
+def test_inline_codex_exec_preserves_the_prior_word_boundary(character: str) -> None:
+    command = f"codex exec{character}x"
+    prior = bool(re.search(r"(?<![\w.-])codex\s+exec\b", command))
+    assert bool(INLINE_CODEX_EXEC.search(command)) == prior
+
+
+@pytest.mark.parametrize("suffix", ["", " x", "\tx", "\nx", ";x", "&x", "|x", "<x", ">x", "(x", ")x"], ids=repr)
+def test_inline_codex_alias_accepts_shell_delimiters(suffix: str) -> None:
+    assert INLINE_CODEX_EXEC.search(f"codex e{suffix}")
+
+
+@pytest.mark.parametrize("prose", ["codex e-mail", "codex e.g.", "codex e,"])
+def test_inline_codex_alias_ignores_prose(prose: str) -> None:
+    assert not INLINE_CODEX_EXEC.search(prose)
 
 
 def test_managed_call_population_discriminates_unrelated_and_missing_commands() -> None:
