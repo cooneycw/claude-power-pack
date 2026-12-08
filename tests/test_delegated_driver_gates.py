@@ -114,34 +114,40 @@ def test_gate_sits_between_the_plan_report_and_the_delegation(family: str) -> No
         f"gate@{gate}, delegate@{delegate}"
     )
     if family == "codex":
-        assert not any(CODEX_RUNNER_COMMAND.match(line) for line in lines[:gate]), (
+        assert not any(CODEX_RUNNER_COMMAND.match(line) for line in lines[:delegate]), (
             "codex/auto.md: installed runner command before approval (issue #774)"
         )
 
 
-@pytest.mark.parametrize("case", ["early-runner-command", "moved-runner-command", "prose-only"])
+@pytest.mark.parametrize(
+    "case", ["early-runner-command", "inside-step-3", "moved-runner-command", "prose-only"]
+)
 def test_codex_gate_distinguishes_an_early_command_from_prose(
     monkeypatch: pytest.MonkeyPatch, case: str
 ) -> None:
-    heading = DRIVERS["codex"][0]
+    heading, delegate_heading, _ = DRIVERS["codex"]
     original = _driver("codex")
     call_prefix = f"{CODEX_RUNNER} "
     call_count = sum(line.startswith(call_prefix) for line in original.splitlines())
+    adds_call = case in {"early-runner-command", "inside-step-3"}
     source = original
     if case == "moved-runner-command":
         insertion = next(line for line in original.splitlines() if line.startswith(call_prefix))
-        assert original.index(insertion) > original.index(heading)
+        assert original.index(insertion) > original.index(delegate_heading)
         source = original.replace(f"{insertion}\n", "", 1)
-    elif case == "early-runner-command":
+    elif adds_call:
         insertion = f"{call_prefix}worktree prompt.md 42"
     else:
         insertion = f"The managed Codex runner ({CODEX_RUNNER}) waits for approval."
 
-    mutant = source.replace(heading, f"{insertion}\n\n{heading}", 1)
-    assert mutant.index(insertion) < mutant.index(heading)
-    assert sum(line.startswith(call_prefix) for line in mutant.splitlines()) == call_count + (
-        case == "early-runner-command"
-    )
+    boundary = "**STOP HERE." if case == "inside-step-3" else heading
+    mutant = source.replace(boundary, f"{insertion}\n\n{boundary}", 1)
+    if case == "inside-step-3":
+        assert mutant.index(heading) < mutant.index(insertion) < mutant.index(boundary)
+        assert mutant.index(boundary) < mutant.index(delegate_heading)
+    else:
+        assert mutant.index(insertion) < mutant.index(heading)
+    assert sum(line.startswith(call_prefix) for line in mutant.splitlines()) == call_count + adds_call
     monkeypatch.setattr(__name__ + "._driver", lambda _family: mutant)
 
     if case != "prose-only":
