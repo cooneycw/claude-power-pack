@@ -33,8 +33,8 @@ What would move this back: a consumer that reads a helper's stderr as data.
 There is none today, and putting the status on stdout would have to answer the
 `$(...)` captures above first.
 
-MEMBERSHIP IS DERIVED. The population is the `HELPERS` array in
-`flow-helpers-install.sh` - the family's own definition of itself - so a helper
+MEMBERSHIP IS DERIVED. The population is the executable entries in the
+`HELPERS` array in `flow-helpers-install.sh`, so a helper
 added next month is covered from its first commit rather than when somebody
 remembers this file. The NAMESPACE per helper is declared, because it follows
 each script's existing marker prefix rather than its filename
@@ -117,9 +117,9 @@ CHAINERS = ("flow-wave-registry.sh", "flow-wave-mailbox.sh", "lane-serveability-
 
 
 def installed_helpers(text: str | None = None) -> list[str]:
-    """The `HELPERS=(...)` array in flow-helpers-install.sh - the family itself.
+    """Executable entries in the installer family's `HELPERS=(...)` array.
 
-    COMMENTS ARE NOT MEMBERS (issue #1061). The first cut admitted every
+    The installer treats JSON entries as data (#2028). The first cut admitted every
     non-blank line inside the array, which was correct for as long as the array
     had never carried one. The day a member needed a sentence beside it -
     `gate-lib.sh` is a sourced library, and why a library is installed with the
@@ -141,7 +141,7 @@ def installed_helpers(text: str | None = None) -> list[str]:
     names = [
         stripped
         for line in match.group(1).splitlines()
-        if (stripped := line.strip()) and not stripped.startswith("#")
+        if (stripped := line.strip()) and not stripped.startswith("#") and not stripped.endswith(".json")
     ]
     assert len(names) > 10, f"parsed an implausibly small family: {names}"
     return names
@@ -149,11 +149,11 @@ def installed_helpers(text: str | None = None) -> list[str]:
 
 # --- membership ------------------------------------------------------------ #
 
-def test_the_derivation_does_not_admit_a_comment_as_a_helper() -> None:
+def test_the_derivation_does_not_admit_comments_or_json_data_as_helpers() -> None:
     """The known-bad input for `installed_helpers`, committed as a case.
 
     Both halves matter and the positive one is not decoration: a derivation
-    that returned nothing at all would satisfy "no comment was admitted"
+    that returned nothing at all would satisfy both exclusion checks
     perfectly. So this asserts the extractor can still SEE an ordinary member
     in the same input it is being asked to reject a comment from.
     """
@@ -162,10 +162,12 @@ def test_the_derivation_does_not_admit_a_comment_as_a_helper() -> None:
         + "".join(f"    h{i}.sh\n" for i in range(12))
         + "    # why the next one is here at all\n"
         + "    real.sh\n"
+        + "    reference.json\n"
         + ")\n"
     )
     names = installed_helpers(synthetic)
     assert "real.sh" in names, f"the extractor cannot see a real member: {names}"
+    assert "reference.json" not in names, "installed data cannot emit an exit status"
     assert not [n for n in names if n.startswith("#")], (
         f"a comment line was admitted as a family member: {names}"
     )
