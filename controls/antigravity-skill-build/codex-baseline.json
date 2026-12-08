@@ -1654,11 +1654,11 @@
         420
       ],
       "candidate": [
-        "66c3236514265a00807548304497cc237024c4be8b0de47671d602dc89870905",
+        "b8fe2014abfd9a9992e6a97f07eafb477fe47627f78be4b5c296afcb5bf48483",
         420
       ],
-      "source_commit": "9cc6ab9cd6ab3cb9ca1f0a66197a883e86f54dc8",
-      "reason": "CPP #2019 / PR #2020: accept only the historical and final repaired Kyle #2869 reader seals (fc833b79 and be60d8e4); checksum rows derive from independently matching frozen/current-generator outputs on the same canonical inputs. CPP #2021: reviewed main-merge barrier client and shell callbacks are bundled into flow-auto/flow-merge; helper membership, checksums and provenance follow these explicit source changes. Historical members and parser/generator anchors remain unchanged. Earlier attribution commit: e5fa9b3d5b9891ec7608ade8c645eea3bd12aeaa. CPP #2028: the bundle manifest tracks the changed writer and new projection bytes."
+      "source_commit": "fac8d04466d5f400a4245be816312a8dc6e5164f",
+      "reason": "CPP #2019 / PR #2020: accept only the historical and final repaired Kyle #2869 reader seals (fc833b79 and be60d8e4); checksum rows derive from independently matching frozen/current-generator outputs on the same canonical inputs. CPP #2021: reviewed main-merge barrier client and shell callbacks are bundled into flow-auto/flow-merge; helper membership, checksums and provenance follow these explicit source changes. Historical members and parser/generator anchors remain unchanged. Earlier attribution commit: e5fa9b3d5b9891ec7608ade8c645eea3bd12aeaa. CPP #2028: the bundle manifest tracks the changed writer and new projection bytes. Earlier attribution commit: 9cc6ab9cd6ab3cb9ca1f0a66197a883e86f54dc8. Earlier branch attribution commit: 7fc1bd1cf78feef34cee0197590891a0120c1d5b. CPP #2024/#2025 changed the bundled review environment and added codex-auto-run.sh with its paired guard to the flow-repair package. CPP #2024/#2025: The flow-auto manifest records the new digest of scripts/codex-review-run.sh."
     },
     "flow-auto/scripts/codex-review-run.sh": {
       "baseline": [
@@ -1666,11 +1666,11 @@
         493
       ],
       "candidate": [
-        "ada8a3f942af79fb0af9d4ca9eec872691262df8aea156eca15c42e232e6f55b",
+        "e8e32fbc6adab0951cd82eb66bd447a419949c2d89f4d5b1f0c73eabc1e4f057",
         493
       ],
-      "source_commit": "f15d5ef38a5c4ded2264286639c8125fd69a48d7",
-      "reason": "Approved #2013/#2015 review capture, branch admission and honest limitation inputs; checksum rows derive from the same Make build."
+      "source_commit": "fac8d04466d5f400a4245be816312a8dc6e5164f",
+      "reason": "Approved #2013/#2015 review capture, branch admission and honest limitation inputs; checksum rows derive from the same Make build. Earlier attribution commit: f15d5ef38a5c4ded2264286639c8125fd69a48d7. Earlier branch attribution commit: 7fc1bd1cf78feef34cee0197590891a0120c1d5b. CPP #2024/#2025 changed the bundled review environment and added codex-auto-run.sh with its paired guard to the flow-repair package. CPP #2024/#2025: The flow-auto bundle copies the managed review changes in scripts/codex-review-run.sh."
     },
     "flow-auto/scripts/codex-skill-sync.py": {
       "baseline": [
@@ -2049,11 +2049,11 @@
         420
       ],
       "candidate": [
-        "81f55c45737624934be819dec924e7f25bc57ecda6aedc3d3c11bf1eef953aec",
+        "ce8af60b76b23d167cdd3434e0073078c2df4a46173240dedb168c3cc67b4b9a",
         420
       ],
-      "source_commit": "c38ca2494bf35552b196f0b21b9d396e4b63d91e",
-      "reason": "CPP #2028: the helper installer ships the digest-pinned Codex projection beside the writer."
+      "source_commit": "fac8d04466d5f400a4245be816312a8dc6e5164f",
+      "reason": "CPP #2028: the helper installer ships the digest-pinned Codex projection beside the writer. Earlier attribution commit: c38ca2494bf35552b196f0b21b9d396e4b63d91e. Earlier branch attribution commit: 7fc1bd1cf78feef34cee0197590891a0120c1d5b. CPP #2024/#2025 changed the bundled review environment and added codex-auto-run.sh with its paired guard to the flow-repair package. CPP #2024/#2025: The flow-doctor manifest records the new digest of scripts/flow-helpers-install.sh."
     },
     "flow-doctor/scripts/flow-helpers-install.sh": {
       "baseline": [
@@ -2061,11 +2061,11 @@
         493
       ],
       "candidate": [
-        "34ee52204d19db8e856574f75cdafeb0d54532499883ba0541350c5c8a5e55ae",
+        "ea546afb9fb6c613a9526057cee0f2f7c61d865821d0a9a9f1ba491a0be185d9",
         493
       ],
-      "source_commit": "c38ca2494bf35552b196f0b21b9d396e4b63d91e",
-      "reason": "CPP #2028: the helper installer ships the digest-pinned Codex projection beside the writer."
+      "source_commit": "fac8d04466d5f400a4245be816312a8dc6e5164f",
+      "reason": "CPP #2028: the helper installer ships the digest-pinned Codex projection beside the writer. Earlier attribution commit: c38ca2494bf35552b196f0b21b9d396e4b63d91e. Earlier branch attribution commit: 7fc1bd1cf78feef34cee0197590891a0120c1d5b. CPP #2024/#2025 changed the bundled review environment and added codex-auto-run.sh with its paired guard to the flow-repair package. CPP #2024/#2025: The flow-doctor installer bundles scripts/flow-helpers-install.sh with the new codex-auto-run.sh entry."
     },
     "flow-finish/PROVENANCE.md": {
       "baseline": [
@@ -2103,11 +2103,11 @@
         420
       ],
       "candidate": [
-        "e7b3df923cca03b4fac763d0d5cebfa2ec9db50c02953cc87ded6f276190d808",
+        "44fc611385a3505d6969c75d82731880007529360d4e3a35f9451bd522564657",
         420
       ],
-      "source_commit": "c38ca2494bf35552b196f0b21b9d396e4b63d91e",
-      "reason": "CPP #2028: the helper installer ships the digest-pinned Codex projection beside the writer."
+      "source_commit": "2720480d6e68654ad254f13f0000a9a045d70705",
+      "reason": "CPP #2028: the helper installer ships the digest-pinned Codex projection beside the writer. Earlier attribution commit: c38ca2494bf35552b196f0b21b9d396e4b63d91e. Earlier branch attribution commit: 7fc1bd1cf78feef34cee0197590891a0120c1d5b. CPP #2024/#2025 changed the bundled review environment and added codex-auto-run.sh with its paired guard to the flow-repair package. CPP #2024/#2025: The flow-repair manifest records scripts/flow-helpers-install.sh and the three scripts bundled through the new runner mention in .claude/commands/flow/repair.md."
     },
     "flow-repair/scripts/flow-helpers-install.sh": {
       "baseline": [
@@ -2115,11 +2115,11 @@
         493
       ],
       "candidate": [
-        "34ee52204d19db8e856574f75cdafeb0d54532499883ba0541350c5c8a5e55ae",
+        "ea546afb9fb6c613a9526057cee0f2f7c61d865821d0a9a9f1ba491a0be185d9",
         493
       ],
-      "source_commit": "c38ca2494bf35552b196f0b21b9d396e4b63d91e",
-      "reason": "CPP #2028: the helper installer ships the digest-pinned Codex projection beside the writer."
+      "source_commit": "fac8d04466d5f400a4245be816312a8dc6e5164f",
+      "reason": "CPP #2028: the helper installer ships the digest-pinned Codex projection beside the writer. Earlier attribution commit: c38ca2494bf35552b196f0b21b9d396e4b63d91e. Earlier branch attribution commit: 7fc1bd1cf78feef34cee0197590891a0120c1d5b. CPP #2024/#2025 changed the bundled review environment and added codex-auto-run.sh with its paired guard to the flow-repair package. CPP #2024/#2025: The flow-repair installer bundles scripts/flow-helpers-install.sh with the new codex-auto-run.sh entry."
     },
     "monthly-create/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -2129,6 +2129,57 @@
       ],
       "source_commit": "c38ca2494bf35552b196f0b21b9d396e4b63d91e",
       "reason": "CPP #2028: the bundle carries the exact digest-pinned Kyle projection bytes."
+    },
+    "flow-repair/PROVENANCE.md": {
+      "baseline": [
+        "f0ca5cf5f18e1f90349e5927482b1fa8729c171fe68f0ec29a4e69fd311ac3db",
+        420
+      ],
+      "candidate": [
+        "36aac53af8375f15383b2e67b12fc7328698087d100e9d6811ddefd1a396c77e",
+        420
+      ],
+      "source_commit": "2720480d6e68654ad254f13f0000a9a045d70705",
+      "reason": "Earlier branch attribution commit: 7fc1bd1cf78feef34cee0197590891a0120c1d5b. CPP #2024/#2025 changed the bundled review environment and added codex-auto-run.sh with its paired guard to the flow-repair package. CPP #2024/#2025: The runner named by .claude/commands/flow/repair.md adds scripts/codex-auto-run.sh, scripts/flow-worktree-guard.sh and scripts/gate-lib.sh to the provenance list."
+    },
+    "flow-repair/reference.md": {
+      "baseline": [
+        "b664d008b9a6874102aba47d2e362e10c2d946781a8bf8fa7800619172e0cf6d",
+        420
+      ],
+      "candidate": [
+        "c48e7cb2900fced84c4be443397b7c93f8ba09acd6c923a892fd7c556bf88733",
+        420
+      ],
+      "source_commit": "2720480d6e68654ad254f13f0000a9a045d70705",
+      "reason": "Earlier branch attribution commit: 7fc1bd1cf78feef34cee0197590891a0120c1d5b. CPP #2024/#2025 changed the bundled review environment and added codex-auto-run.sh with its paired guard to the flow-repair package. Earlier branch attribution commit: 1a7420f69c9848da97286a8ecdc11c8ee82a6db0. The flow-repair reference names the auto runner within the command word budget. CPP #2024/#2025: The flow-repair reference mirrors the new runner mention in .claude/commands/flow/repair.md."
+    },
+    "flow-repair/scripts/codex-auto-run.sh": {
+      "baseline": null,
+      "candidate": [
+        "e3d5d0ea667f84a433cf83be7854325b3d030a881d2519de2af919f8ddadff0e",
+        493
+      ],
+      "source_commit": "d736b667eaf6d710b79ac7fa90aba055b94dbc99",
+      "reason": "Earlier branch attribution commit: 7fc1bd1cf78feef34cee0197590891a0120c1d5b. CPP #2024/#2025 changed the bundled review environment and added codex-auto-run.sh with its paired guard to the flow-repair package. CPP #2024/#2025: The flow-repair bundle copies scripts/codex-auto-run.sh, now named in .claude/commands/flow/repair.md."
+    },
+    "flow-repair/scripts/flow-worktree-guard.sh": {
+      "baseline": null,
+      "candidate": [
+        "3a934b45e18a3449a4d9749ac710648a610a26cc5b0d639368925c962b238032",
+        493
+      ],
+      "source_commit": "d736b667eaf6d710b79ac7fa90aba055b94dbc99",
+      "reason": "Earlier branch attribution commit: 7fc1bd1cf78feef34cee0197590891a0120c1d5b. CPP #2024/#2025 changed the bundled review environment and added codex-auto-run.sh with its paired guard to the flow-repair package. CPP #2024/#2025: The new scripts/codex-auto-run.sh dependency bundles the existing scripts/flow-worktree-guard.sh."
+    },
+    "flow-repair/scripts/gate-lib.sh": {
+      "baseline": null,
+      "candidate": [
+        "4095e524bf802a97f48add745e5c64addfe1055eac67c484b5ad81e5c26b38a8",
+        493
+      ],
+      "source_commit": "d736b667eaf6d710b79ac7fa90aba055b94dbc99",
+      "reason": "Earlier branch attribution commit: 7fc1bd1cf78feef34cee0197590891a0120c1d5b. CPP #2024/#2025 changed the bundled review environment and added codex-auto-run.sh with its paired guard to the flow-repair package. CPP #2024/#2025: The new scripts/codex-auto-run.sh dependency on scripts/flow-worktree-guard.sh also bundles its existing scripts/gate-lib.sh dependency."
     }
   }
 }
