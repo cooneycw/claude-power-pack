@@ -7,6 +7,13 @@ path. The session selects `workspace-write` (the default) or
 `danger-full-access` through `CODEX_AUTO_SANDBOX`. Invalid values and extra
 arguments stop before any Codex process starts.
 
+The command's Bash allowlist explicitly names the installed runner and also
+retains the existing broad `Bash(python3:*)` and `Bash(PYTHONPATH=*)` rules.
+Those rules permit interpreter launches and command-local environment
+assignments. The runner validates the mode it receives. The caller's
+environment supplies `CODEX_AUTO_SANDBOX`, so the runner cannot distinguish a
+session-provisioned value from a command-local override.
+
 The initial run records `delegated-pre-exec-head` in the worktree's Git
 directory. Its combined output goes to `/tmp/codex-output-ISSUE.jsonl`.
 A retry leaves that snapshot in place and uses
