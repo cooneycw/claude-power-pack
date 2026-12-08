@@ -9,7 +9,7 @@ finish() {
     if [[ -n $auto_home ]]; then
         rm -r -- "$auto_home"
     fi
-    printf 'CODEX_AUTO_EXIT=%d\n' "$status" >&2
+    printf "CODEX_AUTO_EXIT=%d\n" "$status" >&2
 }
 trap finish EXIT
 
