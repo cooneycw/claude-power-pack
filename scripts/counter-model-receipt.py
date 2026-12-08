@@ -1690,11 +1690,14 @@ def _codex_model_projection() -> dict[str, frozenset[str]]:
     try:
         with CODEX_MODEL_PROJECTION_PATH.open("rb") as stream:
             raw = stream.read(CODEX_MODEL_PROJECTION_MAX_BYTES + 1)
-        _facts_require(len(raw) <= CODEX_MODEL_PROJECTION_MAX_BYTES, reason)
-        _facts_require(hashlib.sha256(raw).hexdigest() == expected, reason)
+    except OSError:
+        raise EvidenceUnknown("codex_model_projection_unavailable") from None
+    _facts_require(len(raw) <= CODEX_MODEL_PROJECTION_MAX_BYTES, reason)
+    _facts_require(hashlib.sha256(raw).hexdigest() == expected, reason)
+    try:
         data = json.loads(raw.decode("utf-8"), object_pairs_hook=_facts_pairs)
-    except (OSError, ValueError, RecursionError):
-        # No caller value, parser diagnostic, or local path in this refusal.
+    except (ValueError, RecursionError):
+        # Keep parser diagnostics out of receipt output.
         raise EvidenceRefused(reason) from None
     _facts_require(isinstance(data, dict) and set(data) == {"schema_version", "model_efforts"}, reason)
     _facts_require(type(data["schema_version"]) is int and data["schema_version"] == 1, reason)

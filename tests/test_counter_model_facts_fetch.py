@@ -234,15 +234,33 @@ def test_projection_writer_refuses_unlisted_model_or_effort(tmp_path, projection
         assert context.events == []
 
 
-@pytest.mark.parametrize("defect", ["missing-pin", "missing-file", "wrong-digest", "tampered-list", "duplicate-key"])
+@pytest.mark.parametrize("location", ["missing", "unreadable"])
+@requires_git
+def test_projection_writer_reports_unavailable_data_before_fetch(tmp_path, projection, location):
+    _, _, bind = projection
+    writer = bind(payload=None)
+    projection_path = writer.with_name(PROJECTION.name)
+    assert not projection_path.exists()
+    if location == "unreadable":
+        projection_path.mkdir()
+        with pytest.raises(OSError):
+            projection_path.read_bytes()
+    with support.writer_case(tmp_path, writer, _projected_packet()) as context:
+        result = subprocess.run(context.args, cwd=context.repo, env=context.env, capture_output=True, text=True)
+        assert result.returncode == 1, result.stdout + result.stderr
+        assert "COUNTER_MODEL_EVIDENCE: UNKNOWN - codex_model_projection_unavailable" in result.stderr
+        assert str(projection_path) not in result.stderr
+        assert not list(context.receipts.glob("*.json"))
+        assert context.events == []
+
+
+@pytest.mark.parametrize("defect", ["missing-pin", "wrong-digest", "tampered-list", "duplicate-key", "malformed-json"])
 @requires_git
 def test_projection_writer_refuses_invalid_binding_before_fetch(tmp_path, projection, defect):
     approved, digest, bind = projection
     payload, expected = approved, digest
     if defect == "missing-pin":
         expected = None
-    elif defect == "missing-file":
-        payload = None
     elif defect == "wrong-digest":
         expected = "0" * 64
         assert expected != digest
@@ -252,6 +270,11 @@ def test_projection_writer_refuses_invalid_binding_before_fetch(tmp_path, projec
     elif defect == "duplicate-key":
         payload = approved.replace(b'"schema_version":1', b'"schema_version":1,"schema_version":1')
         assert payload.count(b'"schema_version"') == 2
+        expected = hashlib.sha256(payload).hexdigest()
+    elif defect == "malformed-json":
+        payload = approved[:-2]
+        with pytest.raises(json.JSONDecodeError):
+            json.loads(payload)
         expected = hashlib.sha256(payload).hexdigest()
     with support.writer_case(tmp_path, bind(payload, expected), _projected_packet()) as context:
         refused = subprocess.run(context.args, cwd=context.repo, env=context.env, capture_output=True, text=True)

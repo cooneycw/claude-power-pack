@@ -84,8 +84,10 @@ Codex implementer facts use the model and effort rows in
 `scripts/counter-model-codex-projection.json`, copied byte-for-byte from
 Kyle's `core/codex_model_choices.json`. The checkout, generated skill bundle
 and helper installer keep the data beside the receipt writer. The writer
-checks the pinned SHA-256 before parsing bounded, canonical JSON. Missing or
-invalid data returns `codex_model_projection_mismatch`. Facts with an
+checks the pinned SHA-256 before parsing bounded, canonical JSON. A missing
+or unreadable file returns UNKNOWN with `codex_model_projection_unavailable`.
+An invalid pin, digest mismatch or invalid content returns REFUSED with
+`codex_model_projection_mismatch`. Facts with an
 unlisted model or disallowed effort return `codex_model_not_projected` or
 `codex_effort_not_projected`.
 
