@@ -173,20 +173,37 @@ def test_the_derivation_does_not_admit_comments_or_json_data_as_helpers() -> Non
     )
 
 
-def test_the_declared_table_covers_exactly_the_installed_family() -> None:
+def assert_namespace_coverage(installer_text: str | None = None) -> None:
     """A helper added to the family without a namespace fails HERE, loudly.
 
     This is the half that stops the rule decaying into "whatever was true in
     September". The table cannot be a subset that quietly shrinks, and it cannot
     carry a name the family dropped.
     """
-    family = set(installed_helpers())
+    family = set(installed_helpers(installer_text))
     declared = set(NAMESPACES)
     assert declared - family == set(), f"declared but no longer in the family: {sorted(declared - family)}"
     assert family - declared == set(), (
         f"in the family with no exit-line namespace declared: {sorted(family - declared)}. "
         "Add the trap to the helper and the namespace here."
     )
+
+
+def test_the_declared_table_covers_exactly_the_installed_family() -> None:
+    assert_namespace_coverage()
+
+
+def test_installed_data_needs_no_namespace_but_an_executable_does() -> None:
+    source = INSTALLER.read_text(encoding="utf-8")
+    header = "HELPERS=(\n"
+    assert source.count(header) == 1
+    data_name = "fixture-models.json"
+    executable_name = "fixture-helper.sh"
+    assert data_name not in source and executable_name not in source
+    assert_namespace_coverage(source.replace(header, header + f"    {data_name}\n", 1))
+    assert executable_name not in NAMESPACES
+    with pytest.raises(AssertionError, match=r"no exit-line namespace declared:.*fixture-helper\.sh"):
+        assert_namespace_coverage(source.replace(header, header + f"    {executable_name}\n", 1))
 
 
 def emit_lines(source: str, namespace: str) -> list[str]:
