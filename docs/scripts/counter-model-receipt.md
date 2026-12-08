@@ -72,4 +72,25 @@ and rendering accept only full/ran/unverified with an observation source of
 unverified (no probe). Partial scope still requires the honest-skip reason;
 forged limitations on sandbox-probe observations refuse. The five verdict cases
 are committed under `controls/counter-model-required-review`.
-- counter-model-receipt ACCEPTS EXACTLY TWO REVIEWED READER SEALS DURING #2019: original `fc833b79...` and Kyle's persisted-metadata and image/audio union repair `be60d8e4...`. The explicit consumer set admits no caller-selected hash, and a wrong-typed or unlisted seal still refuses before a receipt can be written. Both producer corpora and the new authenticated-fetch control are retained; all other authority, SHA, schema and fetch checks stay in force. Dropping the old seal follows Kyle's separately owner-approved CPP pin move.
+
+- During #2019 the writer accepted the original reviewed reader seal
+  `fc833b79...` and persisted-metadata repair seal `be60d8e4...`. Both
+  producer corpora and the authenticated-fetch control are retained. A wrong
+  type or unlisted seal refuses before the writer can create a receipt.
+
+## Codex rollout-facts model projection (#2028)
+
+Codex implementer facts use the model and effort rows in
+`scripts/counter-model-codex-projection.json`, copied byte-for-byte from
+Kyle's `core/codex_model_choices.json`. The checkout, generated skill bundle
+and helper installer keep the data beside the receipt writer. The writer
+checks the pinned SHA-256 before parsing bounded, canonical JSON. A missing
+or unreadable file returns UNKNOWN with `codex_model_projection_unavailable`.
+An invalid pin, digest mismatch or invalid content returns REFUSED with
+`codex_model_projection_mismatch`. Facts with an
+unlisted model or disallowed effort return `codex_model_not_projected` or
+`codex_effort_not_projected`.
+
+Reader seals are reviewed separately from the projection. A fact writer
+still verifies the retained record with the authenticated Kyle endpoint.
+Offline receipt readers verify the retained shape, bindings and digests.

@@ -6,6 +6,7 @@ import hashlib
 import importlib.util
 import json
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -14,6 +15,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = Path(os.environ.get("CPP_FACTS_TEST_SCRIPT", ROOT / "scripts/counter-model-receipt.py"))
+PROJECTION = SCRIPT.resolve().with_name("counter-model-codex-projection.json")
 FIXTURES = ROOT / "tests/fixtures/counter_model/facts"
 CONTROLS = json.loads((FIXTURES / "contract-cases.json").read_text())
 
@@ -213,7 +215,9 @@ def test_auth_control_cannot_be_satisfied_by_unrelated_reviewer_absence(tmp_path
     result = subprocess.run([sys.executable, str(control), str(case), str(SCRIPT)],
                             capture_output=True, text=True)
     assert result.returncode == 2 and "CM_FACTS: UNKNOWN" in result.stdout
-    mutant = tmp_path / "without-origin-check.py"
+    mutant = tmp_path / "scripts" / "without-origin-check.py"
+    mutant.parent.mkdir()
+    shutil.copyfile(PROJECTION, mutant.with_name(PROJECTION.name))
     original = SCRIPT.read_text()
     guard = "    verify_rollout_facts_origin(evidence)\n    return models, evidence\n"
     assert original.count(guard) == 1
@@ -319,8 +323,9 @@ def test_new_producer_packet_bytes_match_the_new_capture_manifest():
         assert hashlib.sha256((directory / local).read_bytes()).hexdigest() == manifest['files'][upstream]['sha256']
 
 
-def test_transition_pin_and_receiver_admit_exactly_the_two_reviewed_seals():
+def test_transition_pin_and_receiver_admit_exactly_the_reviewed_seals():
     pin = json.loads((FIXTURES / 'pin.json').read_text())
     expected = {'fc833b792ba5ab3d5c7ddaf6b148172f0105c128cde57bd66fc3534e1b33acee',
-                'be60d8e4b49f91ef34cdc4caad5b503521ceedfed7f98cbb650d0bf9f851dbf3'}
+                'be60d8e4b49f91ef34cdc4caad5b503521ceedfed7f98cbb650d0bf9f851dbf3',
+                pin['projection_reader']['reader_sha256']}
     assert set(pin['accepted_reader_sha256s']) == load().FACTS_READER_SHA256S == expected

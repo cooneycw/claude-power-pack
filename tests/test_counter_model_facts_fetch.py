@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import ast
+import hashlib
 import importlib.util
 import json
 import os
@@ -12,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.test_counter_model_facts import SCRIPT, facts_receipt, load, packet
+from tests.test_counter_model_facts import FIXTURES, PROJECTION, SCRIPT, facts_receipt, load, packet
 
 ROOT = Path(__file__).resolve().parents[1]
 CONTROL = ROOT / "controls/counter-model-facts-fetch"
@@ -115,7 +116,9 @@ def test_actual_writer_without_fetch_guard_accepts_forged_uuid(tmp_path):
               if isinstance(node, ast.FunctionDef) and node.name == "verify_rollout_facts_origin"]
     assert len(guards) == 1
     guards[0].body = [ast.Return(value=ast.Constant(value=None))]
-    mutant = tmp_path / "skip-fetch.py"
+    mutant = tmp_path / "scripts" / "skip-fetch.py"
+    mutant.parent.mkdir()
+    shutil.copyfile(PROJECTION, mutant.with_name(PROJECTION.name))
     mutant.write_text(ast.unparse(ast.fix_missing_locations(tree)))
     with support.writer_case(tmp_path, mutant, packet(), "forged-uuid") as context:
         result = subprocess.run(context.args, cwd=context.repo, env=context.env, capture_output=True, text=True)
@@ -132,3 +135,195 @@ def test_new_reviewed_seal_writes_receipt_only_after_authenticated_matching_fetc
         assert result.returncode == 0, result.stdout + result.stderr
         assert len(list(context.receipts.glob('*.json'))) == 1
         assert len(context.events) == 1 and context.events[0]['authenticated'] is True
+
+
+@pytest.fixture
+def projection(tmp_path):
+    approved = (FIXTURES / "model-projection.json").read_bytes()
+    digest = hashlib.sha256(approved).hexdigest()
+
+    def bind(payload=approved, expected=digest):
+        directory = tmp_path / "consumer" / "scripts"
+        directory.mkdir(parents=True)
+        writer = directory / SCRIPT.name
+        source = SCRIPT.read_bytes()
+        prefix = b"CODEX_MODEL_PROJECTION_SHA256: str | None = "
+        declaration, = (line for line in source.splitlines() if line.startswith(prefix))
+        writer.write_bytes(source.replace(declaration, prefix + repr(expected).encode("ascii"), 1))
+        if payload is not None:
+            (directory / "counter-model-codex-projection.json").write_bytes(payload)
+        return writer
+
+    return approved, digest, bind
+
+
+def _projected_packet(model="gpt-6.2-sol", effort="medium"):
+    source = json.loads((FIXTURES / "persisted-metadata-fix" / "available.json").read_bytes())
+    turns = source["envelope"]["observation"]["facts"]["turns"]
+    old, = (turn for turn in turns if turn["model"] == "gpt-6.1-sol")
+    old.update(model=model, effort=effort)
+    return source
+
+
+@requires_git
+def test_projection_reader_seal_requires_authenticated_fetch(tmp_path):
+    pin = json.loads((FIXTURES / "pin.json").read_bytes())["projection_reader"]
+    source = _projected_packet()
+    facts = source["envelope"]["observation"]["facts"]
+    assert facts["reader_sha256"] != pin["reader_sha256"]
+    # Construct the new seal carrier. The owned server fixture reseals this
+    # packet and exercises matching fetch without claiming a live Kyle capture.
+    facts["reader_sha256"] = pin["reader_sha256"]
+    with support.writer_case(tmp_path, SCRIPT, source) as context:
+        written = subprocess.run(context.args, cwd=context.repo, env=context.env, capture_output=True, text=True)
+        assert written.returncode == 0, written.stdout + written.stderr
+        receipt, = context.receipts.glob("*.json")
+        observation = json.loads(receipt.read_bytes())["implementer_evidence"]["observation"]
+        assert observation["envelope"]["observation"]["facts"]["reader_sha256"] == pin["reader_sha256"]
+        assert len(context.events) == 1 and context.events[0]["authenticated"] is True
+
+
+@requires_git
+def test_projection_writer_authenticates_gpt_6_2_sol_and_validates_offline(tmp_path, projection):
+    _, _, bind = projection
+    writer = bind()
+    with support.writer_case(tmp_path, writer, _projected_packet()) as context:
+        written = subprocess.run(context.args, cwd=context.repo, env=context.env, capture_output=True, text=True)
+        assert written.returncode == 0, written.stderr
+        receipt, = context.receipts.glob("*.json")
+        data = json.loads(receipt.read_bytes())
+        assert data["implementers"] == ["codex/gpt-6-astra", "codex/gpt-6.2-sol"]
+        assert len(context.events) == 1 and context.events[0]["authenticated"] is True
+        offline = {key: value for key, value in context.env.items() if not key.startswith("KYLE_")}
+        validated = subprocess.run([sys.executable, str(writer), "validate", "--required",
+                                    "--dir", str(context.receipts)],
+                                   cwd=context.repo, env=offline, capture_output=True, text=True)
+        assert validated.returncode == 0, validated.stdout + validated.stderr
+        assert len(context.events) == 1
+
+
+@requires_git
+def test_projection_writer_records_both_known_models_in_mixed_rollout(tmp_path, projection):
+    _, _, bind = projection
+    source = _projected_packet()
+    turns = source["envelope"]["observation"]["facts"]["turns"]
+    turns[0].update(model="gpt-6.1-sol", effort="medium")
+    turns[1].update(model="gpt-6.2-sol", effort="medium")
+    with support.writer_case(tmp_path, bind(), source) as context:
+        written = subprocess.run(context.args, cwd=context.repo, env=context.env, capture_output=True, text=True)
+        assert written.returncode == 0, written.stderr
+        receipt, = context.receipts.glob("*.json")
+        assert json.loads(receipt.read_bytes())["implementers"] == ["codex/gpt-6.1-sol", "codex/gpt-6.2-sol"]
+        assert len(context.events) == 1 and context.events[0]["authenticated"] is True
+
+
+@pytest.mark.parametrize(("model", "effort", "diagnostic"), [
+    ("fixture-unlisted", "medium", "codex_model_not_projected"),
+    ("gpt-6.2-sol", "high", "codex_effort_not_projected"),
+])
+@requires_git
+def test_projection_writer_refuses_unlisted_model_or_effort(tmp_path, projection, model, effort, diagnostic):
+    approved, _, bind = projection
+    rows = json.loads(approved)["model_efforts"]
+    assert model not in rows or effort not in rows[model]
+    with support.writer_case(tmp_path, bind(), _projected_packet(model, effort)) as context:
+        refused = subprocess.run(context.args, cwd=context.repo, env=context.env, capture_output=True, text=True)
+        assert refused.returncode == 1, refused.stdout + refused.stderr
+        assert f"COUNTER_MODEL_EVIDENCE: REFUSED - {diagnostic}" in refused.stderr
+        assert not list(context.receipts.glob("*.json"))
+        assert context.events == []
+
+
+@pytest.mark.parametrize("location", ["missing", "unreadable"])
+@requires_git
+def test_projection_writer_reports_unavailable_data_before_fetch(tmp_path, projection, location):
+    _, _, bind = projection
+    writer = bind(payload=None)
+    projection_path = writer.with_name(PROJECTION.name)
+    assert not projection_path.exists()
+    if location == "unreadable":
+        projection_path.mkdir()
+        with pytest.raises(OSError):
+            projection_path.read_bytes()
+    with support.writer_case(tmp_path, writer, _projected_packet()) as context:
+        result = subprocess.run(context.args, cwd=context.repo, env=context.env, capture_output=True, text=True)
+        assert result.returncode == 1, result.stdout + result.stderr
+        assert "COUNTER_MODEL_EVIDENCE: UNKNOWN - codex_model_projection_unavailable" in result.stderr
+        assert str(projection_path) not in result.stderr
+        assert not list(context.receipts.glob("*.json"))
+        assert context.events == []
+
+
+@pytest.mark.parametrize("defect", ["missing-pin", "wrong-digest", "tampered-list", "duplicate-key", "malformed-json"])
+@requires_git
+def test_projection_writer_refuses_invalid_binding_before_fetch(tmp_path, projection, defect):
+    approved, digest, bind = projection
+    payload, expected = approved, digest
+    if defect == "missing-pin":
+        expected = None
+    elif defect == "wrong-digest":
+        expected = "0" * 64
+        assert expected != digest
+    elif defect == "tampered-list":
+        payload = approved.replace(b'"gpt-6.2-sol":["medium"]', b'"gpt-6.2-sol":["high","medium"]')
+        assert hashlib.sha256(payload).hexdigest() != expected
+    elif defect == "duplicate-key":
+        payload = approved.replace(b'"schema_version":1', b'"schema_version":1,"schema_version":1')
+        assert payload.count(b'"schema_version"') == 2
+        expected = hashlib.sha256(payload).hexdigest()
+    elif defect == "malformed-json":
+        payload = approved[:-2]
+        with pytest.raises(json.JSONDecodeError):
+            json.loads(payload)
+        expected = hashlib.sha256(payload).hexdigest()
+    with support.writer_case(tmp_path, bind(payload, expected), _projected_packet()) as context:
+        refused = subprocess.run(context.args, cwd=context.repo, env=context.env, capture_output=True, text=True)
+        assert refused.returncode == 1, refused.stdout + refused.stderr
+        assert "COUNTER_MODEL_EVIDENCE: REFUSED - codex_model_projection_mismatch" in refused.stderr
+        assert not list(context.receipts.glob("*.json"))
+        assert context.events == []
+
+
+@pytest.mark.parametrize("location", ["checkout", "installed-bundle"])
+@requires_git
+def test_vendored_projection_reaches_real_writer(tmp_path, location):
+    writer = SCRIPT
+    if location == "installed-bundle":
+        if shutil.which("bash") is None:
+            pytest.skip("helper installation requires bash")
+        from tests.test_codex_skill_sync import codex_skill_sync
+
+        command = codex_skill_sync.SOURCE_ROOT / "flow" / "auto.md"
+        bundle = tmp_path / "flow-auto"
+        for relative, contents in codex_skill_sync.generate_skill(command, "flow", {}).items():
+            destination = bundle / relative
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            destination.write_text(contents, encoding="utf-8")
+        assert (bundle / "scripts" / PROJECTION.name).read_bytes() == PROJECTION.read_bytes()
+        home = tmp_path / "home"
+        installed = subprocess.run(
+            ["bash", str(ROOT / "scripts/flow-helpers-install.sh")],
+            env={**os.environ, "FLOW_HELPERS_HOME": str(home), "FLOW_HELPERS_SOURCE": str(bundle / "scripts")},
+            capture_output=True, text=True,
+        )
+        assert installed.returncode == 0, installed.stdout + installed.stderr
+        assert "FLOW_HELPERS_MANIFEST: verified" in installed.stdout
+        writer = home / ".claude" / "scripts" / SCRIPT.name
+        assert writer.read_bytes() == SCRIPT.read_bytes()
+        assert writer.with_name(PROJECTION.name).read_bytes() == PROJECTION.read_bytes()
+
+    with support.writer_case(tmp_path, writer, _projected_packet()) as context:
+        written = subprocess.run(context.args, cwd=context.repo, env=context.env, capture_output=True, text=True)
+        assert written.returncode == 0, written.stdout + written.stderr
+        receipt, = context.receipts.glob("*.json")
+        assert json.loads(receipt.read_bytes())["implementers"] == ["codex/gpt-6-astra", "codex/gpt-6.2-sol"]
+        assert len(context.events) == 1 and context.events[0]["authenticated"] is True
+        if location == "installed-bundle":
+            installed_projection = writer.with_name(PROJECTION.name)
+            installed_projection.write_bytes(installed_projection.read_bytes() + b"\n")
+            assert installed_projection.read_bytes() != PROJECTION.read_bytes()
+            refused = subprocess.run(context.args, cwd=context.repo, env=context.env, capture_output=True, text=True)
+            assert refused.returncode == 1, refused.stdout + refused.stderr
+            assert "COUNTER_MODEL_EVIDENCE: REFUSED - codex_model_projection_mismatch" in refused.stderr
+            assert len(context.events) == 1
+            assert list(context.receipts.glob("*.json")) == [receipt]

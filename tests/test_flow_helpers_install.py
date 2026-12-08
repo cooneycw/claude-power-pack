@@ -71,7 +71,7 @@ def plugin_source(tmp_path: Path) -> Path:
     for name in HELPERS:
         dest = src / name
         dest.write_bytes((ROOT / "scripts" / name).read_bytes())
-        dest.chmod(0o755)
+        dest.chmod(0o644 if name.endswith(".json") else 0o755)
     return src
 
 
@@ -88,7 +88,7 @@ def test_installs_the_whole_family(tmp_path: Path, plugin_source: Path):
     for name in HELPERS:
         installed = home / ".claude" / "scripts" / name
         assert installed.is_file(), f"{name} not installed"
-        assert installed.stat().st_mode & 0o111, f"{name} installed without exec bit"
+        assert bool(installed.stat().st_mode & 0o111) == (not name.endswith(".json")), name
 
 
 def test_install_is_idempotent(tmp_path: Path, plugin_source: Path):

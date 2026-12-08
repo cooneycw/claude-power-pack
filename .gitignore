@@ -52,6 +52,7 @@ desktop.ini
 
 # Project specific
 *.json
+!/scripts/counter-model-codex-projection.json
 !controls/gh-pr-merge-coordination/skip-begin.json
 !controls/gh-pr-merge-coordination/legacy-anchor.json
 !tests/fixtures/counter_model/facts/persisted-metadata-fix/available.json

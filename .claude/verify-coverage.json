@@ -79,6 +79,10 @@
       "consumer": ".claude/commands/cpp/update.md",
       "reason": "compares a host command mirror with the checkout; /cpp:update acts on its --check verdict"
     },
+    "counter-model-codex-projection.json": {
+      "class": "not-a-checker",
+      "reason": "digest-pinned Kyle model and effort data read by counter-model-receipt.py; the data file issues no verdict"
+    },
     "counter-model-receipt.py": {
       "class": "tested",
       "consumer": "tests/test_counter_model_enrolment_answer.py",

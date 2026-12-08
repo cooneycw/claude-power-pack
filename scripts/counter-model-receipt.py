@@ -1629,14 +1629,16 @@ def _codex_rollout_identity(records: list[dict], expected: str | None = None) ->
 FACTS_READER_SHA256S = frozenset({
     "fc833b792ba5ab3d5c7ddaf6b148172f0105c128cde57bd66fc3534e1b33acee",  # d32ddc7c
     "be60d8e4b49f91ef34cdc4caad5b503521ceedfed7f98cbb650d0bf9f851dbf3",  # afe559e7
+    "65023deb0193ec925afeef9826e084b4ebc28316d0138fc55fa8f3636fc60140",  # #3001 PR-1
 })
 FACTS_MAX_BYTES = 256 * 1024
 FACTS_FETCH_TIMEOUT = 15.0
-FACTS_MODELS = {
-    "gpt-6-astra", "gpt-6.1-sol", "gpt-6.1-terra", "gpt-6-sol", "gpt-6-luna",
-    "gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna", "gpt-daybreak-blue-latest",
-    "gpt-daybreak-red-latest", "gpt-5.5", "codex-auto-review",
-}
+# #2028: Kyle core/codex_model_choices.json at main commit 9f9c32879f0523b70f12a8f0c4a644639bbd83a7.
+CODEX_MODEL_PROJECTION_SHA256: str | None = "5163b209961457152ea801a3c399de5bcf99288a13648d3fc15e38db4f052903"
+CODEX_MODEL_PROJECTION_MAX_BYTES = 256 * 1024
+CODEX_MODEL_PROJECTION_REFUSAL = "codex_model_projection_mismatch"
+CODEX_MODEL_PROJECTION_ROOT = Path(__file__).resolve().parents[1]
+CODEX_MODEL_PROJECTION_PATH = CODEX_MODEL_PROJECTION_ROOT / "scripts" / "counter-model-codex-projection.json"
 FACTS_RECORDS = {
     "session_meta", "turn_context", "response_item", "world_state", "token_usage_record",
     "compacted", "event_msg", "dynamic_tools_updated", "inter_agent_communication",
@@ -1678,6 +1680,41 @@ def _facts_stamp(value: object) -> datetime:
         return parsed
     except (ValueError, OverflowError):
         raise EvidenceRefused("facts do not match the closed schema") from None
+
+
+def _codex_model_projection() -> dict[str, frozenset[str]]:
+    """Read the sealed Kyle data beside this writer, including in a plain clone."""
+    reason = CODEX_MODEL_PROJECTION_REFUSAL
+    expected = CODEX_MODEL_PROJECTION_SHA256
+    _facts_require(isinstance(expected, str) and re.fullmatch(r"[0-9a-f]{64}", expected) is not None, reason)
+    try:
+        with CODEX_MODEL_PROJECTION_PATH.open("rb") as stream:
+            raw = stream.read(CODEX_MODEL_PROJECTION_MAX_BYTES + 1)
+    except OSError:
+        raise EvidenceUnknown("codex_model_projection_unavailable") from None
+    _facts_require(len(raw) <= CODEX_MODEL_PROJECTION_MAX_BYTES, reason)
+    _facts_require(hashlib.sha256(raw).hexdigest() == expected, reason)
+    try:
+        data = json.loads(raw.decode("utf-8"), object_pairs_hook=_facts_pairs)
+    except (ValueError, RecursionError):
+        # Keep parser diagnostics out of receipt output.
+        raise EvidenceRefused(reason) from None
+    _facts_require(isinstance(data, dict) and set(data) == {"schema_version", "model_efforts"}, reason)
+    _facts_require(type(data["schema_version"]) is int and data["schema_version"] == 1, reason)
+    rows = data["model_efforts"]
+    _facts_require(isinstance(rows, dict) and bool(rows), reason)
+    policy = {}
+    for model, efforts in rows.items():
+        _facts_require(re.fullmatch(r"[!-~]{1,128}", model) is not None, reason)
+        _facts_require(isinstance(efforts, list) and all(
+            isinstance(effort, str) and effort in ("low", "medium", "high", "xhigh", "max", "ultra")
+            for effort in efforts
+        ), reason)
+        _facts_require(efforts == sorted(set(efforts)), reason)
+        policy[model] = frozenset(efforts)
+    canonical = json.dumps(data, sort_keys=True, separators=(",", ":")).encode("utf-8") + b"\n"
+    _facts_require(raw == canonical, reason)
+    return policy
 
 
 def rollout_facts_models(value: object, expected_head: object) -> list[str]:
@@ -1733,19 +1770,13 @@ def rollout_facts_models(value: object, expected_head: object) -> list[str]:
     _facts_require(type(facts["unknown_records"]) is int and facts["unknown_records"] == 0)
     turns = facts["turns"]
     _facts_require(isinstance(turns, list) and 0 < len(turns) <= 4096)
-    models = set()
+    turn_models = []
     for index, value in enumerate(turns):
         turn = _facts_closed(value, ("index", "model", "effort"))
         _facts_require(type(turn["index"]) is int and turn["index"] == index)
         model, effort = turn["model"], turn["effort"]
-        _facts_require(isinstance(model, str) and model in FACTS_MODELS)
-        efforts = {"low", "medium", "high", "xhigh", "max", "ultra"}
-        if model in ("gpt-6-luna", "gpt-5.6-luna"):
-            efforts.remove("ultra")
-        if model == "gpt-5.5":
-            efforts -= {"max", "ultra"}
-        _facts_require(effort is None or isinstance(effort, str) and effort in efforts)
-        models.add(f"codex/{model}")
+        _facts_require(isinstance(model, str) and (effort is None or isinstance(effort, str)))
+        turn_models.append((model, effort))
     _facts_require(counts.get("session_meta") == 1 and counts.get("turn_context") == len(turns))
     source = _facts_closed(facts["source"], ("bytes", "sha256", "complete_prefix"))
     _facts_require(_facts_integer(source["bytes"], minimum=1, maximum=256 * 1024 * 1024)
@@ -1758,7 +1789,11 @@ def rollout_facts_models(value: object, expected_head: object) -> list[str]:
     _facts_require(_facts_stamp(bounds["first"]) <= _facts_stamp(bounds["last"]))
     digest = hashlib.sha256(json.dumps(envelope, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
     _facts_require(packet["envelope_sha256"] == digest, "facts envelope digest mismatch")
-    return sorted(models)
+    model_efforts = _codex_model_projection()
+    for model, effort in turn_models:
+        _facts_require(model in model_efforts, "codex_model_not_projected")
+        _facts_require(effort is None or effort in model_efforts[model], "codex_effort_not_projected")
+    return sorted({f"codex/{model}" for model, _ in turn_models})
 
 
 def verify_rollout_facts_origin(evidence: dict) -> None:
