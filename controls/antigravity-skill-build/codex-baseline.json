@@ -1654,11 +1654,11 @@
         420
       ],
       "candidate": [
-        "870d8a00f4b0f6105230b1bf1772ba2e5cfec8ffdf5b494a11312f77b3d8de38",
+        "66c3236514265a00807548304497cc237024c4be8b0de47671d602dc89870905",
         420
       ],
-      "source_commit": "e5fa9b3d5b9891ec7608ade8c645eea3bd12aeaa",
-      "reason": "CPP #2019 / PR #2020: accept only the historical and final repaired Kyle #2869 reader seals (fc833b79 and be60d8e4); checksum rows derive from independently matching frozen/current-generator outputs on the same canonical inputs. CPP #2021: reviewed main-merge barrier client and shell callbacks are bundled into flow-auto/flow-merge; helper membership, checksums and provenance follow these explicit source changes. Historical members and parser/generator anchors remain unchanged."
+      "source_commit": "9cc6ab9cd6ab3cb9ca1f0a66197a883e86f54dc8",
+      "reason": "CPP #2028: the bundle manifest tracks the changed writer and new projection bytes."
     },
     "flow-auto/scripts/codex-review-run.sh": {
       "baseline": [
@@ -1691,11 +1691,11 @@
         493
       ],
       "candidate": [
-        "fc0f942365cdc52bda764839e9519109186b0333c6a767da3a358fb6652dfa3f",
+        "7012e8c19bf5b14dbbf8020039d2251c828b7e55973f8b5ea784012dce129ea4",
         493
       ],
-      "source_commit": "50568fc02fad8039ff4dd0af0fd2e97859097990",
-      "reason": "CPP #2019 / PR #2020: accept only the historical and final repaired Kyle #2869 reader seals (fc833b79 and be60d8e4); checksum rows derive from independently matching frozen/current-generator outputs on the same canonical inputs."
+      "source_commit": "9cc6ab9cd6ab3cb9ca1f0a66197a883e86f54dc8",
+      "reason": "CPP #2028: the bundled writer uses the sealed Kyle model and effort projection."
     },
     "flow-auto/scripts/flow-finish-gate.sh": {
       "baseline": [
@@ -1739,11 +1739,11 @@
         420
       ],
       "candidate": [
-        "066686fd45c9bc0b9c35bf4c4868ab08343ff74fb90f86ed6ac03b295ae19b25",
+        "fe0c6a73f8e0fe43c0bdea95d2fe33d255b6465e6f01531389b6812e1938da1a",
         420
       ],
-      "source_commit": "50568fc02fad8039ff4dd0af0fd2e97859097990",
-      "reason": "CPP #2019 / PR #2020: accept only the historical and final repaired Kyle #2869 reader seals (fc833b79 and be60d8e4); checksum rows derive from independently matching frozen/current-generator outputs on the same canonical inputs."
+      "source_commit": "9cc6ab9cd6ab3cb9ca1f0a66197a883e86f54dc8",
+      "reason": "CPP #2028: the bundle manifest tracks the changed writer and new projection bytes."
     },
     "flow-check/scripts/counter-model-receipt.py": {
       "baseline": [
@@ -1751,11 +1751,11 @@
         493
       ],
       "candidate": [
-        "fc0f942365cdc52bda764839e9519109186b0333c6a767da3a358fb6652dfa3f",
+        "7012e8c19bf5b14dbbf8020039d2251c828b7e55973f8b5ea784012dce129ea4",
         493
       ],
-      "source_commit": "50568fc02fad8039ff4dd0af0fd2e97859097990",
-      "reason": "CPP #2019 / PR #2020: accept only the historical and final repaired Kyle #2869 reader seals (fc833b79 and be60d8e4); checksum rows derive from independently matching frozen/current-generator outputs on the same canonical inputs."
+      "source_commit": "9cc6ab9cd6ab3cb9ca1f0a66197a883e86f54dc8",
+      "reason": "CPP #2028: the bundled writer uses the sealed Kyle model and effort projection."
     },
     "flow-check/scripts/flow-finish-gate.sh": {
       "baseline": [
@@ -1787,11 +1787,11 @@
         420
       ],
       "candidate": [
-        "e1624d82def29ffbca0a7f5c665af40125700d0de40d8a9cf1fa26eaa31d9764",
+        "53ba21ff1157b2b9c7d6129e546391ed106edb1dcbbdfb94974b273a2528cf9d",
         420
       ],
-      "source_commit": "50568fc02fad8039ff4dd0af0fd2e97859097990",
-      "reason": "CPP #2019 / PR #2020: accept only the historical and final repaired Kyle #2869 reader seals (fc833b79 and be60d8e4); checksum rows derive from independently matching frozen/current-generator outputs on the same canonical inputs."
+      "source_commit": "9cc6ab9cd6ab3cb9ca1f0a66197a883e86f54dc8",
+      "reason": "CPP #2028: the bundle manifest tracks the changed writer and new projection bytes."
     },
     "flow-finish/scripts/codex-skill-sync.py": {
       "baseline": [
@@ -1812,11 +1812,11 @@
         493
       ],
       "candidate": [
-        "fc0f942365cdc52bda764839e9519109186b0333c6a767da3a358fb6652dfa3f",
+        "7012e8c19bf5b14dbbf8020039d2251c828b7e55973f8b5ea784012dce129ea4",
         493
       ],
-      "source_commit": "50568fc02fad8039ff4dd0af0fd2e97859097990",
-      "reason": "CPP #2019 / PR #2020: accept only the historical and final repaired Kyle #2869 reader seals (fc833b79 and be60d8e4); checksum rows derive from independently matching frozen/current-generator outputs on the same canonical inputs."
+      "source_commit": "9cc6ab9cd6ab3cb9ca1f0a66197a883e86f54dc8",
+      "reason": "CPP #2028: the bundled writer uses the sealed Kyle model and effort projection."
     },
     "flow-finish/scripts/flow-finish-gate.sh": {
       "baseline": [
@@ -1836,11 +1836,11 @@
         420
       ],
       "candidate": [
-        "207a5864aa76a2b2a5eda37ec571db74bfe8ead1541595373344090986cc39a3",
+        "ef3c6e533919b22b6b828d785916e29b3d6d22acac8bd9411215c04e595a1fec",
         420
       ],
-      "source_commit": "e5fa9b3d5b9891ec7608ade8c645eea3bd12aeaa",
-      "reason": "CPP #2019 / PR #2020: accept only the historical and final repaired Kyle #2869 reader seals (fc833b79 and be60d8e4); checksum rows derive from independently matching frozen/current-generator outputs on the same canonical inputs. CPP #2021: reviewed main-merge barrier client and shell callbacks are bundled into flow-auto/flow-merge; helper membership, checksums and provenance follow these explicit source changes. Historical members and parser/generator anchors remain unchanged."
+      "source_commit": "9cc6ab9cd6ab3cb9ca1f0a66197a883e86f54dc8",
+      "reason": "CPP #2028: the bundle manifest tracks the changed writer and new projection bytes."
     },
     "flow-merge/scripts/counter-model-receipt.py": {
       "baseline": [
@@ -1848,11 +1848,11 @@
         493
       ],
       "candidate": [
-        "fc0f942365cdc52bda764839e9519109186b0333c6a767da3a358fb6652dfa3f",
+        "7012e8c19bf5b14dbbf8020039d2251c828b7e55973f8b5ea784012dce129ea4",
         493
       ],
-      "source_commit": "50568fc02fad8039ff4dd0af0fd2e97859097990",
-      "reason": "CPP #2019 / PR #2020: accept only the historical and final repaired Kyle #2869 reader seals (fc833b79 and be60d8e4); checksum rows derive from independently matching frozen/current-generator outputs on the same canonical inputs."
+      "source_commit": "9cc6ab9cd6ab3cb9ca1f0a66197a883e86f54dc8",
+      "reason": "CPP #2028: the bundled writer uses the sealed Kyle model and effort projection."
     },
     "flow-merge/scripts/flow-finish-gate.sh": {
       "baseline": [
@@ -1872,11 +1872,11 @@
         420
       ],
       "candidate": [
-        "97b90c5858b60bbfebe6f26b67dad8eb00d98a4dedacc96f36184fb70e3a4f04",
+        "ac80875612411695437d166148cac12dd6afc31a3bb0a8f1765c04f412eeb764",
         420
       ],
-      "source_commit": "b5d3f3b27211710140d27973082b1588c39e5fbf",
-      "reason": "R3a #1863 selected-report kind persistence changes the bundled receipt/yield helper inputs; monthly-create declares its canonical sibling dependency. Exact input-byte attribution only; pinned generator, parser and historical members remain unchanged."
+      "source_commit": "c38ca2494bf35552b196f0b21b9d396e4b63d91e",
+      "reason": "CPP #2028: bundle provenance records the new projection file."
     },
     "monthly-create/SKILL.md": {
       "baseline": [
@@ -1896,20 +1896,20 @@
         420
       ],
       "candidate": [
-        "489b28e41ae8293b5aef448b4cd3b2323ecb240068eacfaebf204f342f2b2d1a",
+        "62b14fb3244c53749cac48ff3bb138841674fe1a580217f236a8c6fa4bb1d235",
         420
       ],
-      "source_commit": "50568fc02fad8039ff4dd0af0fd2e97859097990",
-      "reason": "CPP #2019 / PR #2020: accept only the historical and final repaired Kyle #2869 reader seals (fc833b79 and be60d8e4); checksum rows derive from independently matching frozen/current-generator outputs on the same canonical inputs."
+      "source_commit": "9cc6ab9cd6ab3cb9ca1f0a66197a883e86f54dc8",
+      "reason": "CPP #2028: the bundle manifest tracks the changed writer and new projection bytes."
     },
     "monthly-create/scripts/counter-model-receipt.py": {
       "baseline": null,
       "candidate": [
-        "fc0f942365cdc52bda764839e9519109186b0333c6a767da3a358fb6652dfa3f",
+        "7012e8c19bf5b14dbbf8020039d2251c828b7e55973f8b5ea784012dce129ea4",
         493
       ],
-      "source_commit": "50568fc02fad8039ff4dd0af0fd2e97859097990",
-      "reason": "CPP #2019 / PR #2020: accept only the historical and final repaired Kyle #2869 reader seals (fc833b79 and be60d8e4); checksum rows derive from independently matching frozen/current-generator outputs on the same canonical inputs."
+      "source_commit": "9cc6ab9cd6ab3cb9ca1f0a66197a883e86f54dc8",
+      "reason": "CPP #2028: the bundled writer uses the sealed Kyle model and effort projection."
     },
     "monthly-create/scripts/review-yield-report.py": {
       "baseline": [
@@ -1953,11 +1953,11 @@
         420
       ],
       "candidate": [
-        "60a265eb66792192bf200275f83c71a2de0cb74708e0f1efe7684280a6c0f5ca",
+        "6ca59838a235a000c8f7e8b2c824e8b28c1e3b8ebdfb544fad36b1541aa491b4",
         420
       ],
-      "source_commit": "e5fa9b3d5b9891ec7608ade8c645eea3bd12aeaa",
-      "reason": "CPP #2021: reviewed main-merge barrier client and shell callbacks are bundled into flow-auto/flow-merge; helper membership, checksums and provenance follow these explicit source changes. Historical members and parser/generator anchors remain unchanged."
+      "source_commit": "c38ca2494bf35552b196f0b21b9d396e4b63d91e",
+      "reason": "CPP #2028: bundle provenance records the new projection file."
     },
     "flow-auto/scripts/gh-pr-merge-coordination.py": {
       "baseline": null,
@@ -1986,11 +1986,11 @@
         420
       ],
       "candidate": [
-        "8a81ddb92e44800f2d701f6e0360f4bb0f306134dbb73b8a7cccf5f3daec044c",
+        "b40d282d1289d61a579e3a003e929da09e93cdd604584ef4cad2db69971d3b1b",
         420
       ],
-      "source_commit": "e5fa9b3d5b9891ec7608ade8c645eea3bd12aeaa",
-      "reason": "CPP #2021: reviewed main-merge barrier client and shell callbacks are bundled into flow-auto/flow-merge; helper membership, checksums and provenance follow these explicit source changes. Historical members and parser/generator anchors remain unchanged."
+      "source_commit": "c38ca2494bf35552b196f0b21b9d396e4b63d91e",
+      "reason": "CPP #2028: bundle provenance records the new projection file."
     },
     "flow-merge/scripts/gh-pr-merge-coordination.py": {
       "baseline": null,
@@ -2012,6 +2012,123 @@
       ],
       "source_commit": "e5fa9b3d5b9891ec7608ade8c645eea3bd12aeaa",
       "reason": "CPP #2021: reviewed main-merge barrier client and shell callbacks are bundled into flow-auto/flow-merge; helper membership, checksums and provenance follow these explicit source changes. Historical members and parser/generator anchors remain unchanged."
+    },
+    "flow-auto/scripts/counter-model-codex-projection.json": {
+      "baseline": null,
+      "candidate": [
+        "5163b209961457152ea801a3c399de5bcf99288a13648d3fc15e38db4f052903",
+        420
+      ],
+      "source_commit": "c38ca2494bf35552b196f0b21b9d396e4b63d91e",
+      "reason": "CPP #2028: the bundle carries the exact digest-pinned Kyle projection bytes."
+    },
+    "flow-check/PROVENANCE.md": {
+      "baseline": [
+        "2ce281239a304ed3fe60f126b47158deb274ff46237f678e006a2a8f5e313c12",
+        420
+      ],
+      "candidate": [
+        "091383ddb3a52b330d9fa564326b1ff8226fbf7f3140dc5c5947be685b3390dd",
+        420
+      ],
+      "source_commit": "c38ca2494bf35552b196f0b21b9d396e4b63d91e",
+      "reason": "CPP #2028: bundle provenance records the new projection file."
+    },
+    "flow-check/scripts/counter-model-codex-projection.json": {
+      "baseline": null,
+      "candidate": [
+        "5163b209961457152ea801a3c399de5bcf99288a13648d3fc15e38db4f052903",
+        420
+      ],
+      "source_commit": "c38ca2494bf35552b196f0b21b9d396e4b63d91e",
+      "reason": "CPP #2028: the bundle carries the exact digest-pinned Kyle projection bytes."
+    },
+    "flow-doctor/scripts/SHA256SUMS": {
+      "baseline": [
+        "a542ff27db5b1ce855fac8a9ce1931dbabf25b0246c9e0ef82e24eb4b21e46d2",
+        420
+      ],
+      "candidate": [
+        "81f55c45737624934be819dec924e7f25bc57ecda6aedc3d3c11bf1eef953aec",
+        420
+      ],
+      "source_commit": "c38ca2494bf35552b196f0b21b9d396e4b63d91e",
+      "reason": "CPP #2028: the helper installer ships the digest-pinned Codex projection beside the writer."
+    },
+    "flow-doctor/scripts/flow-helpers-install.sh": {
+      "baseline": [
+        "dca2e0c8025c09bfdccc2dd8b9376e12fd7f5a378035c62124a3c2587635a171",
+        493
+      ],
+      "candidate": [
+        "34ee52204d19db8e856574f75cdafeb0d54532499883ba0541350c5c8a5e55ae",
+        493
+      ],
+      "source_commit": "c38ca2494bf35552b196f0b21b9d396e4b63d91e",
+      "reason": "CPP #2028: the helper installer ships the digest-pinned Codex projection beside the writer."
+    },
+    "flow-finish/PROVENANCE.md": {
+      "baseline": [
+        "8879f3922b0450e36e5b23c0e00701058dad8543fb85519df03b864262ab4efe",
+        420
+      ],
+      "candidate": [
+        "c692576fde53cc42af2789876b7c6126de70f07163cbb48906ea3b6ac53b425c",
+        420
+      ],
+      "source_commit": "c38ca2494bf35552b196f0b21b9d396e4b63d91e",
+      "reason": "CPP #2028: bundle provenance records the new projection file."
+    },
+    "flow-finish/scripts/counter-model-codex-projection.json": {
+      "baseline": null,
+      "candidate": [
+        "5163b209961457152ea801a3c399de5bcf99288a13648d3fc15e38db4f052903",
+        420
+      ],
+      "source_commit": "c38ca2494bf35552b196f0b21b9d396e4b63d91e",
+      "reason": "CPP #2028: the bundle carries the exact digest-pinned Kyle projection bytes."
+    },
+    "flow-merge/scripts/counter-model-codex-projection.json": {
+      "baseline": null,
+      "candidate": [
+        "5163b209961457152ea801a3c399de5bcf99288a13648d3fc15e38db4f052903",
+        420
+      ],
+      "source_commit": "c38ca2494bf35552b196f0b21b9d396e4b63d91e",
+      "reason": "CPP #2028: the bundle carries the exact digest-pinned Kyle projection bytes."
+    },
+    "flow-repair/scripts/SHA256SUMS": {
+      "baseline": [
+        "3f9072b0a4ee18512e9d93a9d90e56e7a45aae708ef9a4b9a11e31d8c8b7fb49",
+        420
+      ],
+      "candidate": [
+        "e7b3df923cca03b4fac763d0d5cebfa2ec9db50c02953cc87ded6f276190d808",
+        420
+      ],
+      "source_commit": "c38ca2494bf35552b196f0b21b9d396e4b63d91e",
+      "reason": "CPP #2028: the helper installer ships the digest-pinned Codex projection beside the writer."
+    },
+    "flow-repair/scripts/flow-helpers-install.sh": {
+      "baseline": [
+        "dca2e0c8025c09bfdccc2dd8b9376e12fd7f5a378035c62124a3c2587635a171",
+        493
+      ],
+      "candidate": [
+        "34ee52204d19db8e856574f75cdafeb0d54532499883ba0541350c5c8a5e55ae",
+        493
+      ],
+      "source_commit": "c38ca2494bf35552b196f0b21b9d396e4b63d91e",
+      "reason": "CPP #2028: the helper installer ships the digest-pinned Codex projection beside the writer."
+    },
+    "monthly-create/scripts/counter-model-codex-projection.json": {
+      "baseline": null,
+      "candidate": [
+        "5163b209961457152ea801a3c399de5bcf99288a13648d3fc15e38db4f052903",
+        420
+      ],
+      "source_commit": "c38ca2494bf35552b196f0b21b9d396e4b63d91e",
+      "reason": "CPP #2028: the bundle carries the exact digest-pinned Kyle projection bytes."
     }
   }
 }
