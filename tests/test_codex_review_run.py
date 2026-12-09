@@ -379,6 +379,18 @@ def test_stale_sweep_checks_owner_without_requiring_root(
     assert stale.is_dir() is not remove_check
 
 
+@pytest.mark.skipif(os.geteuid() != 0, reason="requires root to plant a foreign-owned stale directory")
+def test_stale_sweep_leaves_a_foreign_owned_private_home(tmp_path: Path) -> None:
+    stale = tmp_path / "codex-review-home.notown"
+    stale.mkdir(mode=0o700)
+    os.chown(stale, 65534, 65534)
+    old = time.time() - 25 * 60 * 60
+    os.utime(stale, (old, old))
+    subprocess.run(["bash", "-c", '. "$1"; codex_sweep_private_homes "$2/source" "$2/work" "$2"',
+                    "probe", str(CHILD_ENV_HELPER), str(tmp_path)], check=True, capture_output=True, timeout=10)
+    assert stale.is_dir()
+
+
 def _git(*args: str, cwd: Path, env: dict[str, str]) -> None:
     subprocess.run(["git", *args], cwd=cwd, env=env, check=True, capture_output=True)
 
