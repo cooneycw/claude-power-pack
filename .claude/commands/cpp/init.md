@@ -2023,7 +2023,7 @@ Execution guard: `CPP_SECTION=codex`.
 
 #### 5a. Check Codex CLI
 
-Before offering installation, show the resolved npm global prefix and @openai/codex cache. Installation adds a host-wide executable without login. [Readiness details](../../../docs/reference/codex-readiness.md).
+Consent: before offering installation, show the resolved npm global prefix and @openai/codex cache. Installation adds a host-wide executable without login. [Readiness details](../../../docs/reference/codex-readiness.md).
 
 ```bash
 python3 "$CPP_DIR/scripts/cpp-install-receipt.py" section \
