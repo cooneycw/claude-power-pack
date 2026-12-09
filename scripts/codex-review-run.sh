@@ -61,6 +61,8 @@
 # Sourcing this file defines the stages without running them (the tests run
 # each stage the way they used to run each document block).
 
+CODEX_REVIEW_RUNNER_PATH=$(readlink -f -- "${BASH_SOURCE[0]}")
+
 # Step 1 - exit 3 is the "unavailable" contract: a caller degrades and continues.
 review_preflight() {
 if ! command -v codex >/dev/null 2>&1; then
@@ -270,9 +272,8 @@ esac
 # caller's Codex directory for the dedicated file login and model config. Then:
 #   GIT_CONFIG_NOSYSTEM and a GIT_CONFIG_GLOBAL holding ONLY the caller's
 #   safe.directory entries (url.*.insteadOf tokens, helpers, headers: gone);
-#   GIT_CONFIG_PARAMETERS resetting credential.helper and http.extraheader,
-#   which reaches the repository's own .git/config too - and carries no `KEY`
-#   in its name, which codex's default shell_environment_policy strips;
+#   indexed Git config resets for credential helpers, HTTP headers, and
+#   proxies, including scoped and named-remote settings from .git/config;
 #   no SSH agent, GIT_SSH_COMMAND=false (git's ssh transport), no session bus;
 #   GIT_ASKPASS=false and no SSH_ASKPASS, so an inherited askpass program cannot
 #   answer git's credential prompt (counter-model review).
@@ -298,6 +299,18 @@ if ! [[ -f $CODEX_HOME/auth.json && -r $CODEX_HOME/auth.json && -s $CODEX_HOME/a
     echo "CODEX_REVIEW: unavailable (CODEX_HOME/auth.json must be a readable, nonempty file)" >&2
     rm -f "$DIFF_FILE"; exit 3
 fi
+config_dir=${CODEX_REVIEW_RUNNER_PATH%/*}
+if [[ ! -r $config_dir/codex-child-env.sh ]]; then
+    echo "CODEX_REVIEW: unavailable (codex-child-env.sh is required beside the runner)" >&2
+    rm -f "$DIFF_FILE"; exit 3
+fi
+# shellcheck disable=SC1091 # Resolved and checked beside the installed runner.
+. "$config_dir/codex-child-env.sh"
+config_worktree=$(git rev-parse --show-toplevel 2>/dev/null) || config_worktree="$PWD"
+if ! codex_check_config "$CODEX_HOME" "$config_worktree"; then
+    echo "CODEX_REVIEW: unavailable (Codex config check failed)" >&2
+    rm -f "$DIFF_FILE"; exit 3
+fi
 if ! REVIEW_HOME=$(mktemp -d /tmp/codex-review-home.XXXXXX) || [ ! -d "$REVIEW_HOME" ] \
     || ! mkdir -p "$REVIEW_HOME/.config/gh"; then
     echo "CODEX_REVIEW: unavailable (could not create an empty HOME for the reviewer; refusing to run it with the caller's credentials)" >&2; rm -f "$DIFF_FILE"; exit 3
@@ -321,6 +334,13 @@ review_env=(
 for name in TMPDIR SSL_CERT_FILE SSL_CERT_DIR NODE_EXTRA_CA_CERTS CODEX_REVIEW_SANDBOX; do
     [[ -v "$name" ]] && review_env+=("$name=${!name}")
 done
+if ! codex_git_isolation review "$REVIEW_HOME"; then
+    echo "CODEX_REVIEW: unavailable (Git configuration check failed)" >&2
+    rm -f "$DIFF_FILE"
+    rm -r -- "$REVIEW_HOME"
+    exit 3
+fi
+review_env+=("${CODEX_GIT_RESET_ENV[@]}")
 env -i "${review_env[@]}" codex --version
 
 # Scope probe (issue #1261). A sandbox that cannot start makes the review
@@ -340,7 +360,8 @@ elif ! PROBE_ROOT="$(git rev-parse --show-toplevel)" || ! PROBE_FILE="$(
             [ -f "$PROBE_ROOT/$f" ] && [ -r "$PROBE_ROOT/$f" ] && { printf '%s' "$f"; break; }
         done < <(git -C "$PROBE_ROOT" ls-files -z))" || [ -z "$PROBE_FILE" ]; then
     REVIEW_SCOPE="unverified"
-elif (cd "$PROBE_ROOT" && env -i "${review_env[@]}" codex sandbox -c 'sandbox_mode="read-only"' -- head -c 1 -- "$PROBE_FILE") >/dev/null 2>&1; then
+elif (cd "$PROBE_ROOT" && env -i "${review_env[@]}" codex sandbox "${CODEX_CHILD_CONFIG[@]}" \
+    -c 'sandbox_mode="read-only"' -- head -c 1 -- "$PROBE_FILE") >/dev/null 2>&1; then
     REVIEW_SCOPE="full"
 else
     REVIEW_SCOPE="diff-only"
@@ -385,7 +406,9 @@ esac
 # that came from a flag difference would otherwise read as `blocked`.
 NET_PROBE_URL="https://api.github.com/"
 NET_BLOCKED_RCS="6 7 28"
-net_sandbox() { env -i "${review_env[@]}" codex sandbox -c 'sandbox_mode="read-only"' -- "$@"; }
+net_sandbox() {
+    env -i "${review_env[@]}" codex sandbox "${CODEX_CHILD_CONFIG[@]}" -c 'sandbox_mode="read-only"' -- "$@"
+} # net_sandbox
 if [ "$REVIEW_SANDBOX" = "danger-full-access" ]; then
     REVIEW_NETWORK="open"
 elif ! command -v curl >/dev/null 2>&1 || ! env -i "${review_env[@]}" codex sandbox --help >/dev/null 2>&1; then
@@ -413,10 +436,9 @@ NETWORK_LINE=" Do not run any command that contacts a remote service (gh, git fe
 # shown. The population is what git USES: local and worktree scope, with
 # includes followed. Only KEY NAMES are printed, never values - and a key whose
 # subsection is a URL (url.<base>.insteadof, http.<url>.extraheader) embeds that
-# URL, so its subsection is printed redacted. A URL-scoped extraheader is also
-# RESET for the reviewer, key by key: `http.extraheader=` does not reach it.
+# URL, so its subsection is printed redacted. The shared Git isolation
+# already supplied a reset for every admissible URL-scoped header.
 REVIEW_LOCAL_CRED_KEYS=""
-REVIEW_HEADER_RESETS=""
 # `-z` IS LOAD-BEARING (counter-model review): a subsection may contain `=`
 # (`http.https://host/a=b/.extraheader`), so splitting `key=value` at the first
 # `=` mis-reads the key. `-z` writes `scope\0key\nvalue\0`. The listing holds
@@ -441,19 +463,13 @@ else
                 [ -n "$val" ] && REVIEW_LOCAL_CRED_KEYS="$REVIEW_LOCAL_CRED_KEYS http.extraheader" ;;
             http.*.extraheader)
                 [ -n "$val" ] || continue
-                case "$key" in
-                    *"'"*) REVIEW_LOCAL_CRED_KEYS="$REVIEW_LOCAL_CRED_KEYS http.<redacted>.extraheader(NOT-RESET)" ;;
-                    *) REVIEW_LOCAL_CRED_KEYS="$REVIEW_LOCAL_CRED_KEYS http.<redacted>.extraheader"
-                       REVIEW_HEADER_RESETS="$REVIEW_HEADER_RESETS '$key'=''" ;;
-                esac ;;
+                REVIEW_LOCAL_CRED_KEYS="$REVIEW_LOCAL_CRED_KEYS http.<redacted>.extraheader" ;;
         esac
     done < "$REVIEW_LOCAL_CFG_FILE"
     if [ -n "$REVIEW_LOCAL_CRED_KEYS" ]; then REVIEW_LOCAL_CREDS="present"; else REVIEW_LOCAL_CREDS="absent"; fi
 fi
 rm -f "$REVIEW_LOCAL_CFG_FILE"
 echo "CODEX_REVIEW_LOCAL_CREDENTIALS: $REVIEW_LOCAL_CREDS${REVIEW_LOCAL_CRED_KEYS:+ (${REVIEW_LOCAL_CRED_KEYS# })}"
-
-review_env+=(GIT_CONFIG_PARAMETERS="'credential.helper'='' 'http.extraheader'=''$REVIEW_HEADER_RESETS")
 
 # A pinned bundle may contain mismatched helper versions. Refuse before any
 # model call rather than silently sending an incomplete findings format.
@@ -484,7 +500,7 @@ STREAM=$(mktemp /tmp/codex-review-stream.XXXXXX)
 
 env -i "${review_env[@]}" codex exec \
     --sandbox "$REVIEW_SANDBOX" \
-    -c 'approval_policy="never"' \
+    "${CODEX_CHILD_CONFIG[@]}" \
     -c 'cli_auth_credentials_store="file"' \
     --color never \
     --skip-git-repo-check \

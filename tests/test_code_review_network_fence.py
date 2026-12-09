@@ -416,11 +416,12 @@ def test_git_still_works_and_safe_directory_survives(tmp_path: Path) -> None:
 
 
 @requires_git
-def test_no_git_critical_variable_is_named_like_a_key(tmp_path: Path) -> None:
-    """codex's default shell_environment_policy strips *KEY* names; a stripped
-    GIT_CONFIG_KEY_0 beside GIT_CONFIG_COUNT=1 breaks every git command."""
-    _, args, seen = _run(tmp_path)
-    assert _seen(seen, "GIT_CONFIG_COUNT") == "<unset>", seen
+def test_codex_shell_policy_keeps_the_indexed_git_resets(tmp_path: Path) -> None:
+    """Default filtering removes *KEY* names, which indexed Git config needs."""
+    proc, args, seen = _run(tmp_path)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert _seen(seen, "GIT_CONFIG_COUNT") == "3", seen
+    assert re.search(r'^shell_environment_policy=\{[^\n]*ignore_default_excludes=true[,}]', args, re.M), args
 
 
 # --------------------------------------------------------------------------- #

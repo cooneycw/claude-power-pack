@@ -25,11 +25,12 @@ on an argument that applies here verbatim - a flag is passed before the Step 2
 plan report exists, so it is standing consent rather than approval of a plan.
 The escape hatch this file once required is now the thing it forbids.
 
-The Codex scan covers literal commands and the documented shell wrappers before
-Step 4. Unsupported forms include variable-expanded executable names, command
-substitutions, multiline shell constructs, scripts embedded in other languages,
-and wrapper options that take separate values. It checks the prompt text;
-runtime permission enforcement belongs to the harness.
+The Codex scan covers literal commands before Step 4, including argument-bearing
+inline code spans, control prefixes and the listed shell wrappers. Unsupported
+forms include variable-expanded executable names, substitutions, function
+bodies, multiline shell constructs, scripts embedded in other languages, and
+wrapper options that take separate values. Runtime permission enforcement
+belongs to the harness.
 """
 
 from __future__ import annotations
@@ -39,6 +40,7 @@ import shlex
 from pathlib import Path
 
 import pytest
+from markdown_it import MarkdownIt
 
 # One implementation of "named, but not honored" for both gates. The ELI5 pin
 # (issue #775) owns the block splitter and the grant/refusal vocabulary; #784
@@ -55,14 +57,17 @@ ROOT = Path(__file__).resolve().parents[1]
 COMMANDS = ROOT / ".claude" / "commands"
 CODEX_RUNNER = "~/.claude/scripts/codex-auto-run.sh"
 CODEX_RUNNER_NAME = "codex-auto-run.sh"
-MARKDOWN_COMMAND_PREFIX = re.compile(r"^\s*(?:(?:[-+*>$]|[0-9]+[.)])\s+)*")
+MARKDOWN_COMMAND_PREFIX = re.compile(r"^\s*(?:(?:[-+*>$]|[0-9]+[.)]|\[[ xX]\]|\*\*Run:\*\*)\s+)*")
 ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 SHELL_BOUNDARY = re.compile(
     r'''\\.|"(?:\\.|[^"\\])*"|'[^']*'|(?P<separator>[;&|]+)'''
     r"|(?P<comment>(?<![^\s;&|])#.*)"
 )
 SHELL_WRAPPERS = {"bash", "sh"}
-WRAPPERS = SHELL_WRAPPERS | {"command", "env", "exec", "nohup", "sudo", "timeout"}
+WRAPPERS = SHELL_WRAPPERS | {
+    ".", "source", "command", "env", "exec", "nohup", "sudo", "timeout", "nice", "setsid", "xargs",
+}
+CONTROL_PREFIXES = {"(", "{", "!", "if", "then", "elif", "else", "do", "time"}
 
 #: driver family -> (gate heading, delegation heading, the launcher it must not reach early)
 DRIVERS = {
@@ -110,14 +115,14 @@ def _section(text: str, start: str, end: str) -> str:
     return "\n".join(lines[first:last])
 
 
-def _runner_in_command(tokens: list[str]) -> bool:
+def _runner_in_command(tokens: list[str], arguments_required: bool) -> bool:
     while tokens:
         command, *tokens = tokens
-        if ASSIGNMENT.match(command):
+        if command in CONTROL_PREFIXES or ASSIGNMENT.match(command):
             continue
         name = command.rsplit("/", 1)[-1]
         if name == CODEX_RUNNER_NAME:
-            return True
+            return bool(tokens) or not arguments_required
         if name not in WRAPPERS:
             return False
         while tokens and tokens[0].startswith("-"):
@@ -127,28 +132,30 @@ def _runner_in_command(tokens: list[str]) -> bool:
             if name == "command" and option in {"-v", "-V"}:
                 return False
             if name in SHELL_WRAPPERS and option == "-c":
-                return bool(tokens) and _runs_codex_runner(tokens[0])
+                return bool(tokens) and _runs_codex_runner(tokens[0], arguments_required)
         if name == "timeout":
             tokens = tokens[1:]  # The duration precedes the wrapped command.
     return False
 
 
-def _runs_codex_runner(line: str) -> bool:
+def _runs_codex_runner(line: str, arguments_required: bool = False) -> bool:
     if CODEX_RUNNER_NAME not in line:
         return False
-    command = MARKDOWN_COMMAND_PREFIX.sub("", line).strip().strip("`")
+    command = MARKDOWN_COMMAND_PREFIX.sub("", line).strip()
+    arguments_required = arguments_required or (command.startswith("`") and command.endswith("`"))
+    command = command.strip("`")
     start = 0
     try:
         for boundary in SHELL_BOUNDARY.finditer(command):
             # Quoted and escaped spans consume their punctuation first.
             if boundary.lastgroup is None:
                 continue
-            if _runner_in_command(shlex.split(command[start:boundary.start()])):
+            if _runner_in_command(shlex.split(command[start:boundary.start()]), arguments_required):
                 return True
             if boundary["comment"]:
                 return False
             start = boundary.end()
-        return _runner_in_command(shlex.split(command[start:]))
+        return _runner_in_command(shlex.split(command[start:]), arguments_required)
     except ValueError:
         return False  # Incomplete quoting is outside the literal-command scan.
 
@@ -169,7 +176,14 @@ def test_gate_sits_between_the_plan_report_and_the_delegation(family: str) -> No
         f"gate@{gate}, delegate@{delegate}"
     )
     if family == "codex":
-        assert not any(_runs_codex_runner(line) for line in lines[:delegate]), (
+        prefix = lines[:delegate]
+        inline = (
+            child.content for token in MarkdownIt("commonmark").parse("\n".join(prefix))
+            for child in (token.children or ()) if child.type == "code_inline"
+        )
+        assert not any(_runs_codex_runner(line) for line in prefix) and not any(
+            _runs_codex_runner(span, arguments_required=True) for span in inline
+        ), (
             "codex/auto.md: installed runner command before approval (issue #774)"
         )
 
@@ -235,12 +249,27 @@ def test_codex_gate_distinguishes_an_early_command_from_prose(
         f"bash -x {CODEX_RUNNER} worktree prompt.md 42",
         f"sh -c '{CODEX_RUNNER} worktree prompt.md 42'",
         f"sudo {CODEX_RUNNER} worktree prompt.md 42",
+        f"Run `{CODEX_RUNNER} worktree prompt.md 42` now.",
+        f"( {CODEX_RUNNER} worktree prompt.md 42 )",
+        f"{{ {CODEX_RUNNER} worktree prompt.md 42; }}",
+        f"if true; then {CODEX_RUNNER} worktree prompt.md 42; fi",
+        f"! {CODEX_RUNNER} worktree prompt.md 42",
+        f"time {CODEX_RUNNER} worktree prompt.md 42",
+        f". {CODEX_RUNNER} worktree prompt.md 42",
+        f"source {CODEX_RUNNER} worktree prompt.md 42",
+        f"nice {CODEX_RUNNER} worktree prompt.md 42",
+        f"setsid {CODEX_RUNNER} worktree prompt.md 42",
+        f"xargs {CODEX_RUNNER} worktree prompt.md 42",
+        f"- [ ] {CODEX_RUNNER} worktree prompt.md 42",
+        f"**Run:** {CODEX_RUNNER} worktree prompt.md 42",
     ],
     ids=[
         "absolute", "bash-prefix", "list-item", "indented", "list-code-span",
         "numbered-list", "assignment", "quoted-path", "shell-prompt", "blockquote",
         "and-list", "semicolon", "env", "exec", "command", "timeout", "nohup",
         "shell-flag", "shell-command", "sudo",
+        "inline-span", "subshell", "group", "conditional", "negation", "time",
+        "dot", "source", "nice", "setsid", "xargs", "task-list", "bold-label",
     ],
 )
 def test_codex_gate_refuses_runner_command_spellings(
@@ -260,6 +289,7 @@ def test_codex_gate_refuses_runner_command_spellings(
 
 @pytest.mark.parametrize("reference", [
     f"The managed runner is `{CODEX_RUNNER}`.",
+    f"**Run:** `{CODEX_RUNNER}`",
     f"printf '%s\\n' '{CODEX_RUNNER} worktree prompt.md 42; {CODEX_RUNNER}'",
     f"printf '%s\\n' ';' {CODEX_RUNNER}",
     f"true # ; {CODEX_RUNNER} worktree prompt.md 42",

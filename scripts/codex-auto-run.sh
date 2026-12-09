@@ -57,6 +57,14 @@ if ! cd -- "$1" || ! worktree=$(git rev-parse --show-toplevel) || [[ $worktree !
     exit 2
 fi
 
+if [[ ! -r $script_dir/codex-child-env.sh ]]; then
+    echo "STOP: codex-child-env.sh is required beside the installed runner" >&2
+    exit 1
+fi
+# shellcheck disable=SC1091 # Resolved and checked beside the installed runner.
+. "$script_dir/codex-child-env.sh"
+codex_check_config "$codex_home" "$worktree" || exit 1
+
 if ! auto_home=$(mktemp -d "${TMPDIR:-/tmp}/codex-auto-home.XXXXXX") ||
     ! mkdir -p -- "$auto_home/.config/gh"; then
     echo "STOP: could not create a private HOME for Codex" >&2
@@ -82,59 +90,18 @@ auto_env=(
     GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL="$auto_git_config"
     GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=false GIT_SSH_COMMAND=false
 )
-for name in TERM TMPDIR SSL_CERT_FILE SSL_CERT_DIR NODE_EXTRA_CA_CERTS UV_CACHE_DIR UV_OFFLINE \
+for name in TERM TMPDIR SSL_CERT_FILE SSL_CERT_DIR NODE_EXTRA_CA_CERTS UV_OFFLINE \
     GIT_AUTHOR_NAME GIT_AUTHOR_EMAIL GIT_COMMITTER_NAME GIT_COMMITTER_EMAIL; do
     [[ -v "$name" ]] && auto_env+=("$name=${!name}")
 done
-# URL-scoped settings are separate Git keys; an unscoped reset cannot clear them.
-git_resets=(credential.helper http.extraheader http.proxy)
-local_config="$auto_home/git-local-config"
-git config --includes --show-scope -z --get-regexp \
-    '^(remote\..+\.(url|pushurl|proxy|proxyauthmethod)|url\..+\.(insteadof|pushinsteadof)|credential\..+\.helper|http\..+\.(extraheader|proxy))$' \
-    > "$local_config"
-git_cfg_exit=$?
-if [[ $git_cfg_exit -gt 1 ]]; then
-    echo "STOP: could not identify worktree Git credential settings" >&2
-    exit 1
+# Resolve the caller's cache before starting the child with a private HOME.
+uv_cache=${UV_CACHE_DIR:-}
+if [[ -z $uv_cache ]] && command -v uv >/dev/null 2>&1; then
+    uv_cache=$(uv cache dir 2>/dev/null) || uv_cache=""
 fi
-has_http_userinfo() {
-    [[ $1 =~ [Hh][Tt][Tt][Pp][Ss]?://[^/@[:space:]]+@ ]]
-}
-while IFS= read -r -d '' scope && IFS= read -r -d '' entry; do
-    case "$scope" in local|worktree) ;; *) continue ;; esac
-    key=${entry%%$'\n'*}
-    value=${entry#*$'\n'}
-    case "$key" in
-        remote.*.url|remote.*.pushurl|url.*.insteadof|url.*.pushinsteadof)
-            if has_http_userinfo "$key" || has_http_userinfo "$value"; then
-                # A URL subsection can hold the credential in the key itself.
-                case "$key" in
-                    url.*) label="url.<redacted>.${key##*.}" ;;
-                    *) label="$key"; has_http_userinfo "$key" && label="remote.<redacted>.${key##*.}" ;;
-                esac
-                printf 'STOP: Git config %s contains HTTP URL user information\n' "$label" >&2
-                exit 1
-            fi
-            ;;
-        *)
-            # These keys become environment values. Preserve the wider refusal
-            # before exporting them, regardless of the URL scheme.
-            if [[ $key == *://*@* ]]; then
-                echo "STOP: a scoped Git credential key contains URL user information" >&2
-                exit 1
-            fi
-            git_resets+=("$key")
-            ;;
-    esac
-done < "$local_config"
-if ! rm -- "$local_config"; then
-    echo "STOP: could not remove temporary Git metadata" >&2
-    exit 1
-fi
-for i in "${!git_resets[@]}"; do
-    auto_env+=("GIT_CONFIG_KEY_$i=${git_resets[i]}" "GIT_CONFIG_VALUE_$i=")
-done
-auto_env+=("GIT_CONFIG_COUNT=${#git_resets[@]}")
+[[ -n $uv_cache ]] && auto_env+=("UV_CACHE_DIR=$uv_cache")
+codex_git_isolation implementation "$auto_home" || exit 1
+auto_env+=("${CODEX_GIT_RESET_ENV[@]}")
 
 if [[ $# -eq 3 ]]; then
     # The comparison base belongs to this worktree. Its upstream may be an
@@ -155,10 +122,10 @@ fi
 # Keep the status of the unpiped Codex call. Opening stderr after stdout keeps
 # the initial run's two streams together. The retry keeps stderr separate.
 if [[ $stderr_output == "$output" ]]; then
-    env -i "${auto_env[@]}" codex exec --json -c 'cli_auth_credentials_store="file"' \
+    env -i "${auto_env[@]}" codex exec --json "${CODEX_CHILD_CONFIG[@]}" -c 'cli_auth_credentials_store="file"' \
         -C "$worktree" --sandbox "$sandbox" -- "$prompt" </dev/null >"$output" 2>&1
 else
-    env -i "${auto_env[@]}" codex exec --json -c 'cli_auth_credentials_store="file"' \
+    env -i "${auto_env[@]}" codex exec --json "${CODEX_CHILD_CONFIG[@]}" -c 'cli_auth_credentials_store="file"' \
         -C "$worktree" --sandbox "$sandbox" -- "$prompt" </dev/null >"$output" 2>"$stderr_output"
 fi
 child_exit=$?
@@ -178,4 +145,4 @@ fi
 tail -40 "$output" || exit 1
 # Emit the actual status after the child-controlled tail. The caller hands
 # these values to delegated-run-check.sh, which also checks the JSONL.
-printf 'codex exited %s; output: %s\n' "$child_exit" "$output"
+printf '\ncodex exited %s; output: %s\n' "$child_exit" "$output"

@@ -29,7 +29,7 @@ Both launches start with an empty environment and set only these variables.
 | `CODEX_HOME`, `CODEX_AUTO_SANDBOX` | Use the dedicated file login and the validated, selected mode. |
 | `TERM`, `TMPDIR` | Preserve terminal capabilities and the selected temporary directory when supplied. |
 | `SSL_CERT_FILE`, `SSL_CERT_DIR`, `NODE_EXTRA_CA_CERTS` | Preserve explicitly supplied trust stores for the login and project tools. |
-| `UV_CACHE_DIR`, `UV_OFFLINE` | Use an explicitly supplied warmed uv cache and honor an explicit offline setting. A private home with a cold cache cannot resolve uncached packages offline. |
+| `UV_CACHE_DIR`, `UV_OFFLINE` | Use the explicit cache path when supplied. Otherwise, resolve `uv cache dir` in the caller's environment before switching to the private home. Honor an explicit offline setting. |
 | `GIT_CONFIG_NOSYSTEM`, `GIT_CONFIG_GLOBAL`, `GIT_CONFIG_COUNT`, `GIT_CONFIG_KEY_*`, `GIT_CONFIG_VALUE_*` | Use a generated config with the selected worktree's exact safe.directory and configured identity. Clear credential helpers, HTTP auth headers and proxies, including URL-specific settings and named-remote proxy and proxy auth method settings. |
 | `GIT_AUTHOR_NAME`, `GIT_AUTHOR_EMAIL`, `GIT_COMMITTER_NAME`, `GIT_COMMITTER_EMAIL` | Preserve either role's explicitly selected Git identity when set. |
 | `GIT_TERMINAL_PROMPT`, `GIT_ASKPASS`, `GIT_SSH_COMMAND` | Disable credential prompts and Git's SSH transport. |

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import re
 import shlex
 import shutil
@@ -9,14 +10,17 @@ import subprocess
 import sys
 import threading
 import uuid
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from functools import partial
+from http.server import BaseHTTPRequestHandler, SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from string import printable
+from zipfile import ZipFile
 
 import pytest
 from markdown_it import MarkdownIt
 
 from tests.isolated_env import ISOLATED_PATH
+from tests.test_codex_review_run import UNSAFE_CODEX_CONFIGS
 
 ROOT = Path(__file__).resolve().parents[1]
 COMMANDS = ROOT / ".claude/commands/codex"
@@ -173,6 +177,7 @@ def auto_run(tmp_path: Path):
     prompt.write_text("--sandbox danger-full-access\nfixture prompt\n", encoding="utf-8")
     runner = bin_dir / RUNNER.name
     shutil.copy2(RUNNER, runner)
+    shutil.copy2(RUNNER.with_name("codex-child-env.sh"), bin_dir)
     guard = bin_dir / "flow-worktree-guard.sh"
     guard.write_text(
         '#!/bin/sh\n[ "$1" = --strict ] && [ -s .git/delegated-pre-exec-head ] && [ -f trace ] || exit 91\n'
@@ -201,6 +206,11 @@ def auto_run(tmp_path: Path):
         '  gh pr create > pr-out 2>&1\n'
         '  echo "$?" > pr-rc\n'
         'fi\n'
+        'if [ "$STUB_OFFLINE_UV" = 1 ]; then\n'
+        '  uv run --offline --frozen --no-python-downloads python '
+        '-c "import cpp_offline_fixture; print(cpp_offline_fixture.MARKER)" > uv-out 2> uv-err\n'
+        '  echo "$?" > uv-rc\n'
+        'fi\n'
         'if [ -n "$STUB_JSONL" ]; then cat "$STUB_JSONL"; else echo jsonl-output; echo error-output >&2; fi\n'
         'exit "${STUB_CHILD_RC:-0}"\n',
         encoding="utf-8",
@@ -220,10 +230,12 @@ def auto_run(tmp_path: Path):
     retry = Path(f"/tmp/codex-fix-{issue}-1.jsonl")
 
     def invoke(*extra: str, mode: str | None = None, guard_rc: int = 0, child_rc: int = 0,
-               jsonl: str = "", overrides: dict[str, str] | None = None, exercise_transport: bool = False):
+               jsonl: str = "", overrides: dict[str, str] | None = None, exercise_transport: bool = False,
+               exercise_offline_uv: bool = False):
         (bin_dir / "auto-stub-config").write_text(
             f"STUB_CHILD_RC={child_rc}\nSTUB_JSONL={shlex.quote(jsonl)}\n"
-            f"STUB_TRANSPORT={int(exercise_transport)}\n", encoding="utf-8",
+            f"STUB_TRANSPORT={int(exercise_transport)}\nSTUB_OFFLINE_UV={int(exercise_offline_uv)}\n",
+            encoding="utf-8",
         )
         child_env = {**env, **(overrides or {}), "STUB_GUARD_RC": str(guard_rc)}
         if mode is not None:
@@ -355,6 +367,58 @@ def test_implementation_preserves_distinct_git_identities(auto_run, authenticati
 
 
 @requires_git
+@pytest.mark.skipif(shutil.which("uv") is None, reason="requires uv for offline cache qualification")
+def test_implementation_reuses_the_callers_warmed_uv_cache(auto_run, tmp_path: Path) -> None:
+    checkout, _, _, _, invoke = auto_run
+    uv = shutil.which("uv")
+    assert uv is not None
+    (checkout.parent / "bin" / "uv").symlink_to(uv)
+    index = tmp_path / "index"
+    package_index = index / "simple" / "cpp-offline-fixture"
+    package_index.mkdir(parents=True)
+    wheel_name = "cpp_offline_fixture-0.1.0-py3-none-any.whl"
+    metadata = "cpp_offline_fixture-0.1.0.dist-info"
+    members = {
+        "cpp_offline_fixture.py": 'MARKER = "cached-wheel"\n',
+        f"{metadata}/METADATA": "Metadata-Version: 2.1\nName: cpp-offline-fixture\nVersion: 0.1.0\n",
+        f"{metadata}/WHEEL": "Wheel-Version: 1.0\nRoot-Is-Purelib: true\nTag: py3-none-any\n",
+    }
+    with ZipFile(package_index / wheel_name, "w") as wheel:
+        for name, content in members.items():
+            wheel.writestr(name, content)
+        record = f"{metadata}/RECORD"
+        wheel.writestr(record, "".join(f"{name},,\n" for name in [*members, record]))
+    (package_index / "index.html").write_text(f'<a href="{wheel_name}">{wheel_name}</a>\n', encoding="utf-8")
+    caller_cache = tmp_path / "caller-cache"
+    env = {"PATH": f"{Path(uv).parent}:{ISOLATED_PATH}",
+           "HOME": str(tmp_path / "home"), "XDG_CACHE_HOME": str(caller_cache)}
+    with ThreadingHTTPServer(("127.0.0.1", 0), partial(SimpleHTTPRequestHandler, directory=index)) as server:
+        worker = threading.Thread(target=server.serve_forever, daemon=True)
+        worker.start()
+        try:
+            (checkout / "pyproject.toml").write_text(
+                '[project]\nname = "cache-fixture"\nversion = "0.1.0"\nrequires-python = ">=3.8"\n'
+                'dependencies = ["cpp-offline-fixture==0.1.0"]\n\n[[tool.uv.index]]\n'
+                f'url = "http://127.0.0.1:{server.server_port}/simple"\ndefault = true\n',
+                encoding="utf-8",
+            )
+            subprocess.run(["uv", "sync", "--no-python-downloads"], cwd=checkout, env=env,
+                           check=True, capture_output=True, timeout=15)
+        finally:
+            server.shutdown()
+            worker.join()
+    shutil.rmtree(checkout / ".venv")
+    assert not (checkout / ".venv").exists() and (checkout / "uv.lock").is_file()
+    proc = invoke(overrides={"XDG_CACHE_HOME": str(caller_cache), "UV_OFFLINE": "1"},
+                  exercise_offline_uv=True)
+    assert proc.returncode == 0, proc.stderr
+    assert (checkout / "uv-rc").read_text(encoding="utf-8").strip() == "0", (
+        checkout / "uv-err"
+    ).read_text(encoding="utf-8")
+    assert (checkout / "uv-out").read_text(encoding="utf-8").strip() == "cached-wheel"
+
+
+@requires_git
 @pytest.mark.parametrize("shape", ["unset", "missing-dir", "missing-auth", "empty-auth", "non-file-auth"])
 def test_implementation_refuses_unusable_codex_login(auto_run, shape: str) -> None:
     checkout, _, initial, _, invoke = auto_run
@@ -374,6 +438,54 @@ def test_implementation_refuses_unusable_codex_login(auto_run, shape: str) -> No
     proc = invoke(overrides={"CODEX_HOME": override})
     assert proc.returncode == 1 and "CODEX_HOME" in proc.stderr
     assert not (checkout / "argv").exists() and not initial.exists()
+
+
+@requires_git
+@pytest.mark.parametrize("retry", [False, True], ids=["initial", "retry"])
+@pytest.mark.parametrize("case", UNSAFE_CODEX_CONFIGS)
+def test_implementation_stops_before_launch_for_unsafe_config(auto_run, case: str, retry: bool) -> None:
+    checkout, _, initial, retry_log, invoke = auto_run
+    if retry:
+        assert invoke().returncode == 0
+        (checkout / "argv").unlink()
+    text, key = UNSAFE_CODEX_CONFIGS[case]
+    (checkout.parent / "codex-home/config.toml").write_text(text + "\n", encoding="utf-8")
+    proc = invoke(*(("1",) if retry else ()))
+    assert proc.returncode == 1 and key in proc.stderr
+    assert not (checkout / "argv").exists() and not (retry_log if retry else initial).exists()
+    assert "synthetic" not in proc.stderr
+
+
+@requires_git
+@pytest.mark.skipif(os.geteuid() == 0, reason="requires non-root to observe an unreadable Codex config")
+def test_implementation_refuses_unreadable_codex_config(auto_run) -> None:
+    checkout, _, initial, _, invoke = auto_run
+    config = checkout.parent / "codex-home/config.toml"
+    config.write_text('model = "fixture"\n', encoding="utf-8")
+    config.chmod(0)
+    try:
+        proc = invoke()
+        assert proc.returncode == 1 and "could not read or parse" in proc.stderr
+        assert not initial.exists() and not (checkout / "argv").exists()
+    finally:
+        config.chmod(0o600)
+
+
+@requires_git
+@pytest.mark.parametrize("safe", [False, True], ids=["unsafe", "safe"])
+def test_implementation_applies_config_check_to_the_worktree(auto_run, safe: bool) -> None:
+    checkout, _, initial, _, invoke = auto_run
+    directory = checkout / ".codex"
+    assert not directory.exists()
+    directory.mkdir()
+    text = 'model = "fixture"\n[profiles.fixture]\nmodel = "safe-fixture"' if safe else UNSAFE_CODEX_CONFIGS["mcp"][0]
+    (directory / "config.toml").write_text(text + "\n", encoding="utf-8")
+    proc = invoke()
+    if safe:
+        assert proc.returncode == 0 and (checkout / "argv").exists()
+    else:
+        assert proc.returncode == 1 and "mcp_servers" in proc.stderr
+        assert not initial.exists() and not (checkout / "argv").exists()
 
 
 HTTP_USERINFO = "https://fixture:SYNTHETIC@example.invalid/owned/"
@@ -434,7 +546,10 @@ def test_implementation_refuses_userinfo_in_any_exported_git_config_key(auto_run
 def _check_child_argv(checkout: Path, expected: str) -> None:
     argv = (checkout / "argv").read_text(encoding="utf-8").splitlines()
     assert argv == [
-        "exec", "--json", "-c", 'cli_auth_credentials_store="file"', "-C", str(checkout), "--sandbox", expected,
+        "exec", "--json", "-c", 'approval_policy="never"', "-c", "sandbox_workspace_write.network_access=false",
+        "-c", "mcp_servers={}", "-c",
+        'shell_environment_policy={inherit="all",ignore_default_excludes=true,set={},exclude=[],include_only=[]}',
+        "-c", 'cli_auth_credentials_store="file"', "-C", str(checkout), "--sandbox", expected,
         "--", "--sandbox danger-full-access", "fixture prompt",
     ], "incorrect sandbox or prompt argv"
 
@@ -460,6 +575,23 @@ def test_accepted_values_apply_to_initial_and_retry(auto_run, value: str | None,
     assert initial.read_text(encoding="utf-8") == "jsonl-output\nerror-output\n"
     assert retry.read_text(encoding="utf-8") == "jsonl-output\n"
     assert retry.with_suffix(".jsonl.stderr").read_text(encoding="utf-8") == "error-output\n"
+
+
+@requires_git
+@pytest.mark.parametrize("retry", [False, True], ids=["initial", "retry"])
+def test_runner_reports_the_exit_on_its_own_line_after_unterminated_child_output(auto_run, retry: bool) -> None:
+    checkout, _, initial, retry_log, invoke = auto_run
+    if retry:
+        assert invoke().returncode == 0
+    child_output = checkout.parent / "unterminated-child.jsonl"
+    child_output.write_bytes(b'{"message":"fixture"}')
+    proc = invoke(*(("1",) if retry else ()), jsonl=str(child_output), child_rc=37)
+    selected = retry_log if retry else initial
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    child_tail, status = proc.stdout.splitlines()[-2:]
+    assert child_tail.endswith('{"message":"fixture"}')
+    assert status == f"codex exited 37; output: {selected}"
+    assert selected.read_bytes() == child_output.read_bytes()
 
 
 @requires_git
@@ -576,5 +708,5 @@ def test_codex_repair_bundle_carries_the_runner_and_its_guard(tmp_path: Path) ->
     )
     assert generated.returncode == 0, generated.stdout + generated.stderr
     bundle = output / "flow-repair/scripts"
-    for name in ("codex-auto-run.sh", "flow-worktree-guard.sh"):
+    for name in ("codex-auto-run.sh", "codex-child-env.sh", "flow-worktree-guard.sh"):
         assert (bundle / name).read_bytes() == (ROOT / "scripts" / name).read_bytes()

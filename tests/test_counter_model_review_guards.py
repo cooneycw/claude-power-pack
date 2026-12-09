@@ -155,7 +155,7 @@ def test_real_review_entry_refuses_planted_mutation_and_accepts_removed_plant(tm
     from tests.test_codex_review_run import _cleanup_stream, _fixture, _review
 
     work, env = _fixture(tmp_path)
-    stub = tmp_path / "stub/codex"
+    stub = tmp_path / "stub/codex-child"
     original_stub = stub.read_text()
     marker = 'if [ "$1" = exec ]; then\n'
     assert original_stub.count(marker) == 1

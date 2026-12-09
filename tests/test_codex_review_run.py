@@ -37,6 +37,7 @@ from tests.isolated_env import ISOLATED_PATH
 
 REPO = Path(__file__).resolve().parent.parent
 HELPER = REPO / "scripts" / "codex-review-run.sh"
+CHILD_ENV_HELPER = HELPER.with_name("codex-child-env.sh")
 RECEIPT = REPO / "scripts" / "counter-model-receipt.py"
 FLOW_AUTO = REPO / ".claude" / "commands" / "flow" / "auto.md"
 
@@ -44,6 +45,22 @@ requires_git = pytest.mark.skipif(shutil.which("git") is None, reason="requires 
 requires_python3 = pytest.mark.skipif(shutil.which("python3") is None, reason="requires python3")
 
 STAGES = ("review_preflight", "review_collect_diff", "review_ci_shape", "review_run", "review_model", "review_relay")
+
+UNSAFE_CODEX_CONFIGS = {
+    "network": ("[sandbox_workspace_write]\nnetwork_access = true", "sandbox_workspace_write.network_access"),
+    "mcp": ('[mcp_servers.fixture]\ncommand = "/bin/false"', "mcp_servers"),
+    "environment": ('[shell_environment_policy.set]\nFOO_TOKEN = "synthetic"', "shell_environment_policy"),
+    "profile-network": (
+        "[profiles.fixture.sandbox_workspace_write]\nnetwork_access = true",
+        "sandbox_workspace_write.network_access",
+    ),
+    "profile-mcp": ('[profiles.fixture.mcp_servers.fixture]\ncommand = "/bin/false"', "mcp_servers"),
+    "profile-environment": (
+        '[profiles.fixture.shell_environment_policy.set]\nFOO_TOKEN = "synthetic"',
+        "shell_environment_policy",
+    ),
+    "invalid-toml": ("[broken", "could not read or parse"),
+}
 
 
 def review_stage(name: str) -> str:
@@ -60,6 +77,7 @@ def review_stage(name: str) -> str:
     prefix = f'CM_RECEIPT="${{CM_RECEIPT:-{RECEIPT}}}"\n' if name == "review_run" else ""
     if name == "review_run":
         prefix += f'CM_PYTHON="${{CM_PYTHON:-{sys.executable}}}"\n'
+        prefix += f"CODEX_REVIEW_RUNNER_PATH={shlex.quote(str(HELPER.resolve()))}\n"
         # These are isolated preflight/network stage tests. The actual tree
         # boundary is exercised through full-main planted-mutation tests.
         prefix += 'review_tree_before() { :; }\n'
@@ -94,6 +112,12 @@ if [ "$1" = sandbox ]; then
 fi
 if [ "$1" = exec ]; then
     record_environment > "${0%/*}/../review-env.txt"
+    if [ "${STUB_CHECK_SCOPED_GIT:-0}" = 1 ]; then
+        for setting in credential.https://fixture.invalid.helper remote.origin.proxy remote.origin.proxyauthmethod; do
+            value=$(git config --get "$setting") || value=missing
+            [ -z "$value" ] || printf '%s\\n' "$setting" >> "${0%/*}/../review-git-unreset.txt"
+        done
+    fi
     out=""; prev=""
     for a in "$@"; do [ "$prev" = --output-last-message ] && out="$a"; prev="$a"; done
     printf '%s\\n' "$@" > "$STUB_ARGS"
@@ -107,6 +131,18 @@ if [ "$1" = exec ]; then
     exit "${STUB_EXEC_RC:-0}"
 fi
 exit 1
+"""
+
+CODEX_ENV_RECORDER = """#!{interpreter} -I
+import json
+import os
+import sys
+from pathlib import Path
+
+stub = Path(__file__).parent
+with (stub.parent / "review-env-names.jsonl").open("a", encoding="utf-8") as output:
+    output.write(json.dumps([sys.argv[1], sorted(os.environ)]) + "\\n")
+os.execv(str(stub / "codex-child"), [str(stub / "codex-child"), *sys.argv[1:]])
 """
 
 CLEAN = "## Findings\\n\\nNone - no defects found.\\n\\n## Red cases\\n\\nNone - no instrument changed.\\n"
@@ -143,7 +179,8 @@ def _fixture(tmp_path: Path) -> tuple[Path, dict[str, str]]:
     """A clone with an origin/main base and one committed change on top, plus stubs."""
     stub_dir = tmp_path / "stub"
     stub_dir.mkdir()
-    for name, body in (("codex", CODEX_STUB), ("curl", "#!/bin/sh\nexit 7\n")):
+    for name, body in (("codex", CODEX_ENV_RECORDER.format(interpreter=sys.executable)),
+                       ("codex-child", CODEX_STUB), ("curl", "#!/bin/sh\nexit 7\n")):
         (stub_dir / name).write_text(body, encoding="utf-8")
         (stub_dir / name).chmod(0o755)
     home = tmp_path / "home"
@@ -184,13 +221,13 @@ def _fixture(tmp_path: Path) -> tuple[Path, dict[str, str]]:
     _git("symbolic-ref", "HEAD", "refs/heads/main", cwd=upstream, env=env)
     (work / "a.txt").write_text("a\nb\n", encoding="utf-8")
     _git("commit", "-qam", "the change", cwd=work, env=env)
-    configure_review_stub(stub_dir / "codex", env)
+    configure_review_stub(stub_dir / "codex-child", env)
     return work, env
 
 
 def _review(work: Path, env: dict[str, str], *args: str, cwd: Path | None = None,
             **extra: str) -> tuple[subprocess.CompletedProcess[str], Path]:
-    configure_review_stub(Path(env["PATH"].split(os.pathsep)[0]) / "codex", {**env, **extra})
+    configure_review_stub(Path(env["PATH"].split(os.pathsep)[0]) / "codex-child", {**env, **extra})
     transcript = work.parent / "transcript.md"
     proc = subprocess.run(["bash", str(HELPER), "--transcript", str(transcript), *args],
                           cwd=cwd or work, env={**env, **extra}, capture_output=True, text=True)
@@ -642,7 +679,7 @@ def test_finding_kind_shipped_pair_resolves_without_environment(
         if layout == "repair-copy":
             source = tmp_path / "cache" / "scripts"
             source.mkdir(parents=True)
-            for path in (HELPER, RECEIPT):
+            for path in (HELPER, RECEIPT, CHILD_ENV_HELPER):
                 shutil.copy2(path, source / path.name)
         install = subprocess.run(["bash", str(REPO / "scripts/flow-helpers-install.sh")],
                                  env={**env, "FLOW_HELPERS_SOURCE": str(source)},
@@ -651,6 +688,7 @@ def test_finding_kind_shipped_pair_resolves_without_environment(
         target = Path(env["HOME"]) / ".claude/scripts"
         helper = target / HELPER.name
         assert (target / RECEIPT.name).is_file(), "installer must ship the required parser"
+        assert (target / CHILD_ENV_HELPER.name).is_file(), "installer must ship the shared child preflight"
         assert helper.is_symlink() == (layout == "repair-symlink")
     elif layout == "lone-symlink":
         target = tmp_path / "links"
@@ -669,6 +707,7 @@ def test_finding_kind_shipped_pair_resolves_without_environment(
         helper = output / "flow-auto/scripts" / HELPER.name
         assert helper.read_bytes() == HELPER.read_bytes()
         assert (helper.parent / RECEIPT.name).read_bytes() == RECEIPT.read_bytes()
+        assert (helper.parent / CHILD_ENV_HELPER.name).read_bytes() == CHILD_ENV_HELPER.read_bytes()
     monkeypatch.setattr("tests.test_codex_review_run.HELPER", helper)
     proc, _ = _review(work, env)
     try:
@@ -689,6 +728,7 @@ def test_finding_kind_lone_copy_refuses_without_parser(tmp_path: Path, monkeypat
     target.mkdir()
     helper = target / HELPER.name
     shutil.copy2(HELPER, helper)
+    shutil.copy2(CHILD_ENV_HELPER, target)
     assert not (target / RECEIPT.name).exists()
     assert not (Path(env["HOME"]) / ".claude/scripts/counter-model-receipt.py").exists()
     monkeypatch.setattr("tests.test_codex_review_run.HELPER", helper)
@@ -768,6 +808,8 @@ def _review_env_fixture(tmp_path: Path, managed: bool) -> tuple[Path, dict[str, 
     )
     env["GH_TOKEN"] = "synthetic-gh"
     env["SSH_AUTH_SOCK"] = str(tmp_path / "synthetic-agent")
+    for key in ("FOO_TOKEN", "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "ANTHROPIC_API_KEY"):
+        env[key] = f"synthetic-{key}"
     certificate = tmp_path / "fixture-ca.pem"
     certificate.touch()
     env["SSL_CERT_FILE"] = str(certificate)
@@ -792,6 +834,43 @@ def _assert_review_probe_env(tmp_path: Path, mode: str) -> None:
         _assert_review_child_env(probe.splitlines(), mode)
 
 
+def _assert_review_env_names(tmp_path: Path, env: dict[str, str], git_entries: int) -> None:
+    allowed = {
+        "PATH", "HOME", "CODEX_HOME", "GH_CONFIG_DIR", "GIT_TERMINAL_PROMPT", "GIT_CONFIG_NOSYSTEM",
+        "GIT_CONFIG_GLOBAL", "GIT_ASKPASS", "GIT_SSH_COMMAND", "LC_ALL", "LANG", "GIT_CONFIG_COUNT",
+    }
+    optional = {"TMPDIR", "SSL_CERT_FILE", "SSL_CERT_DIR", "NODE_EXTRA_CA_CERTS", "CODEX_REVIEW_SANDBOX"}
+    allowed.update(env.keys() & optional)
+    for index in range(git_entries):
+        allowed.update((f"GIT_CONFIG_KEY_{index}", f"GIT_CONFIG_VALUE_{index}"))
+    records = (tmp_path / "review-env-names.jsonl").read_text(encoding="utf-8")
+    calls = [json.loads(line) for line in records.splitlines()]
+    assert calls and [command for command, _ in calls] == _calls(env)
+    for command, names in calls:
+        assert set(names) == allowed, f"{command} received unexpected environment names"
+
+
+@requires_git
+@requires_python3
+def test_review_resets_named_remote_proxy_and_scoped_helper(tmp_path: Path) -> None:
+    work, env = _review_env_fixture(tmp_path, managed=False)
+    for key, value in {
+        "credential.https://fixture.invalid.helper": "fixture-helper",
+        "remote.origin.proxy": "http://127.0.0.1:1",
+        "remote.origin.proxyauthmethod": "basic",
+    }.items():
+        _git("config", "--local", key, value, cwd=work, env=env)
+    proc, _ = _review(work, env, STUB_CHECK_SCOPED_GIT="1")
+    try:
+        assert proc.returncode == 0, proc.stdout + proc.stderr
+        unreset = tmp_path / "review-git-unreset.txt"
+        if unreset.exists():
+            pytest.fail(unreset.read_text(encoding="utf-8"))
+        _assert_review_env_names(tmp_path, env, git_entries=6)
+    finally:
+        _cleanup_stream(proc.stdout)
+
+
 @requires_git
 @requires_python3
 @pytest.mark.parametrize("managed", [False, True], ids=["host", "managed-container"])
@@ -803,6 +882,7 @@ def test_review_child_environment_keeps_only_the_codex_login(tmp_path: Path, man
         mode = env.get("CODEX_REVIEW_SANDBOX", "<unset>")
         seen = (tmp_path / "review-env.txt").read_text(encoding="utf-8").splitlines()
         _assert_review_child_env(seen, mode)
+        _assert_review_env_names(tmp_path, env, git_entries=3)
         if managed:
             assert not (tmp_path / "review-sandbox-env.txt").exists()
         else:
@@ -828,12 +908,15 @@ def test_review_probe_env_control_detects_removing_each_scrub(
     chosen = calls[site]
     helper = tmp_path / HELPER.name
     helper.write_text(source[:chosen.start()] + "env" + source[chosen.end():], encoding="utf-8")
+    shutil.copy2(CHILD_ENV_HELPER, tmp_path)
     monkeypatch.setattr(__name__ + ".HELPER", helper)
     proc, _ = _review(work, env)
     try:
         assert proc.returncode == 0, proc.stdout + proc.stderr
         with pytest.raises(AssertionError, match="caller credentials reached Codex"):
             _assert_review_probe_env(tmp_path, mode="<unset>")
+        with pytest.raises(AssertionError, match="received unexpected environment names"):
+            _assert_review_env_names(tmp_path, env, git_entries=3)
     finally:
         _cleanup_stream(proc.stdout)
 
@@ -880,6 +963,83 @@ def test_review_refuses_unusable_codex_login_before_launch(tmp_path: Path, shape
     try:
         assert proc.returncode == 3 and diagnostic in proc.stderr, proc.stdout + proc.stderr
         assert _calls(env) == []
+    finally:
+        _cleanup_stream(proc.stdout)
+
+
+@requires_git
+@pytest.mark.parametrize("case", UNSAFE_CODEX_CONFIGS)
+def test_review_stops_before_any_codex_process_for_unsafe_config(tmp_path: Path, case: str) -> None:
+    work, env = _fixture(tmp_path)
+    text, key = UNSAFE_CODEX_CONFIGS[case]
+    (Path(env["CODEX_HOME"]) / "config.toml").write_text(text + "\n", encoding="utf-8")
+    proc, _ = _review(work, env)
+    try:
+        assert proc.returncode == 3 and key in proc.stderr
+        assert _calls(env) == []
+        assert "synthetic" not in proc.stderr
+    finally:
+        _cleanup_stream(proc.stdout)
+
+
+@requires_git
+@pytest.mark.skipif(os.geteuid() == 0, reason="requires non-root to observe an unreadable Codex config")
+def test_review_refuses_unreadable_codex_config(tmp_path: Path) -> None:
+    work, env = _fixture(tmp_path)
+    config = Path(env["CODEX_HOME"]) / "config.toml"
+    config.write_text('model = "fixture"\n', encoding="utf-8")
+    config.chmod(0)
+    try:
+        proc, _ = _review(work, env)
+        assert proc.returncode == 3 and "could not read or parse" in proc.stderr
+        assert _calls(env) == []
+    finally:
+        config.chmod(0o600)
+        _cleanup_stream(proc.stdout)
+
+
+@requires_git
+@pytest.mark.parametrize("project_config", [False, True], ids=["clean-worktree", "safe-project-config"])
+def test_review_accepts_the_safe_project_config_or_its_absence(tmp_path: Path, project_config: bool) -> None:
+    work, env = _fixture(tmp_path)
+    if project_config:
+        (work / ".codex").mkdir()
+        (work / ".codex/config.toml").write_text(
+            'model = "fixture"\n[profiles.fixture]\nmodel = "safe-fixture"\n', encoding="utf-8",
+        )
+    else:
+        assert not (work / ".codex").exists()
+    proc, _ = _review(work, env)
+    try:
+        assert proc.returncode == 0 and "exec" in _calls(env), proc.stdout + proc.stderr
+    finally:
+        _cleanup_stream(proc.stdout)
+
+
+@requires_git
+@pytest.mark.parametrize("nested", [False, True], ids=["worktree", "nested"])
+def test_review_refuses_unsafe_project_config_before_launch(tmp_path: Path, nested: bool) -> None:
+    work, env = _fixture(tmp_path)
+    cwd = work / "nested" if nested else work
+    project = cwd / ".codex"
+    project.mkdir(parents=True)
+    (project / "config.toml").write_text(UNSAFE_CODEX_CONFIGS["profile-mcp"][0] + "\n", encoding="utf-8")
+    proc, _ = _review(work, env, cwd=cwd)
+    expected_layer = "nested" if nested else "worktree"
+    assert proc.returncode == 3 and f"refuses mcp_servers in {expected_layer}" in proc.stderr
+    assert _calls(env) == []
+
+
+@requires_git
+def test_review_names_the_missing_toml_parser_before_launch(tmp_path: Path) -> None:
+    work, env = _fixture(tmp_path)
+    parser = tmp_path / "stub" / "python3"
+    parser.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
+    parser.chmod(0o755)
+    proc, _ = _review(work, env)
+    try:
+        assert proc.returncode == 3 and "Python 3.11 or later (tomllib)" in proc.stderr
+        assert not _calls(env)
     finally:
         _cleanup_stream(proc.stdout)
 

@@ -51,7 +51,9 @@ nonempty `auth.json`. A link to the dedicated login file is accepted. On a host,
 set `cli_auth_credentials_store = "file"` in the Codex configuration before
 signing in with `codex login`. The runner selects that store and Codex
 validates the credential contents.
-It drops ambient provider API keys, Kyle tokens, and inherited proxy and
-credential-store configuration. Repository-local configuration and
-files readable at absolute paths remain subject to the review environment's
-filesystem permissions.
+The runner gives every Codex invocation the same restricted environment.
+The private Git configuration and indexed Git resets clear credential helpers,
+HTTP headers, and proxies, including URL-scoped settings and named-remote proxy
+settings. The review reports repository-local credential settings with scoped
+key details redacted. Repository-local configuration and files readable at
+absolute paths remain subject to the review environment's filesystem permissions.

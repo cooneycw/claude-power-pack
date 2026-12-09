@@ -70,6 +70,7 @@ def _record_snapshot(driver: str, work: Path, env: dict[str, str]) -> None:
     fixture.mkdir()
     runner = fixture / "codex-auto-run.sh"
     shutil.copy2(REPO / "scripts" / runner.name, runner)
+    shutil.copy2(REPO / "scripts/codex-child-env.sh", fixture)
     for name in ("codex", "flow-worktree-guard.sh"):
         stub = fixture / name
         stub.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
