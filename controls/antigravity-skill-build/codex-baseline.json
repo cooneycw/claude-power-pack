@@ -1642,11 +1642,11 @@
         420
       ],
       "candidate": [
-        "b56440efbad9934328aa065af02a75be5bf15831e1aa5987d69b43f47575ad94",
+        "c57ea5546e1b96a429093cdeaf9d673dfd1acd6791ce3fc615fdc3b441bead0e",
         420
       ],
-      "source_commit": "f15d5ef38a5c4ded2264286639c8125fd69a48d7",
-      "reason": "Approved #2013/#2015 review capture, branch admission and honest limitation inputs; checksum rows derive from the same Make build."
+      "source_commit": "c2613fb8d2149943642b06fad41008e1063562dc",
+      "reason": "CPP #2035 separates ordinary helper installation from the protected issuer and retires live fallbacks to synthetic Codex commands."
     },
     "flow-auto/scripts/SHA256SUMS": {
       "baseline": [
@@ -2049,11 +2049,11 @@
         420
       ],
       "candidate": [
-        "da6d22a50b370b025ad7f689981595b1a6331df47b438ebe8bf03eb873e28ef7",
+        "99cf8f7ae00f7e992e218018315990c561749263aa2748d2c387faa1f30c5e5f",
         420
       ],
-      "source_commit": "59115eec5420b5efceb56f18f44edd58dfb5fb20",
-      "reason": "CPP #2035 installs fixed synthetic Codex entry aliases and the trusted issuer."
+      "source_commit": "c2613fb8d2149943642b06fad41008e1063562dc",
+      "reason": "CPP #2035 separates ordinary helper installation from the protected issuer and retires live fallbacks to synthetic Codex commands."
     },
     "flow-doctor/scripts/flow-helpers-install.sh": {
       "baseline": [
@@ -2061,11 +2061,11 @@
         493
       ],
       "candidate": [
-        "7d4f9dde5a6d3a2de8c4af9a506a676a973b51705826052a109de0bbe6ce7e28",
+        "03719c99afedbbc55ae4cd18b34ae42fbda7159691255a303e1e94ad7f2a6849",
         493
       ],
-      "source_commit": "59115eec5420b5efceb56f18f44edd58dfb5fb20",
-      "reason": "CPP #2035 installs fixed synthetic Codex entry aliases and the trusted issuer."
+      "source_commit": "c2613fb8d2149943642b06fad41008e1063562dc",
+      "reason": "CPP #2035 separates ordinary helper installation from the protected issuer and retires live fallbacks to synthetic Codex commands."
     },
     "flow-finish/PROVENANCE.md": {
       "baseline": [
@@ -2103,11 +2103,11 @@
         420
       ],
       "candidate": [
-        "2efebfad297f4bf8eff252e89b62a2b78194371029a357759616a6f9b2892b63",
+        "820ec23c5ed1a086df8f2a8c6fdf670cca560f4035aac01a83d5dfb28c9e6055",
         420
       ],
-      "source_commit": "59115eec5420b5efceb56f18f44edd58dfb5fb20",
-      "reason": "CPP #2035 installs fixed synthetic Codex entry aliases and the trusted issuer."
+      "source_commit": "6fd7c31d4f6bb5991fd55414aa73e416354c1c12",
+      "reason": "CPP #2035 separates ordinary helper installation from the protected issuer and retires live fallbacks to synthetic Codex commands."
     },
     "flow-repair/scripts/flow-helpers-install.sh": {
       "baseline": [
@@ -2115,11 +2115,11 @@
         493
       ],
       "candidate": [
-        "7d4f9dde5a6d3a2de8c4af9a506a676a973b51705826052a109de0bbe6ce7e28",
+        "03719c99afedbbc55ae4cd18b34ae42fbda7159691255a303e1e94ad7f2a6849",
         493
       ],
-      "source_commit": "59115eec5420b5efceb56f18f44edd58dfb5fb20",
-      "reason": "CPP #2035 installs fixed synthetic Codex entry aliases and the trusted issuer."
+      "source_commit": "c2613fb8d2149943642b06fad41008e1063562dc",
+      "reason": "CPP #2035 separates ordinary helper installation from the protected issuer and retires live fallbacks to synthetic Codex commands."
     },
     "monthly-create/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -2130,56 +2130,17 @@
       "source_commit": "c38ca2494bf35552b196f0b21b9d396e4b63d91e",
       "reason": "CPP #2028: the bundle carries the exact digest-pinned Kyle projection bytes."
     },
-    "flow-repair/PROVENANCE.md": {
-      "baseline": [
-        "f0ca5cf5f18e1f90349e5927482b1fa8729c171fe68f0ec29a4e69fd311ac3db",
-        420
-      ],
-      "candidate": [
-        "3d2613c7fdf6583e9563179d71d06fa7a2a5c25ea343aad890031b9ccb25edfe",
-        420
-      ],
-      "source_commit": "e0e8f38c413f2c735bbc0cc2ad93f7507bf0a072",
-      "reason": "Earlier branch attribution commit: 7fc1bd1cf78feef34cee0197590891a0120c1d5b. CPP #2024/#2025 changed the bundled review environment and added codex-auto-run.sh with its paired guard to the flow-repair package. CPP #2024/#2025: The runner named by .claude/commands/flow/repair.md adds scripts/codex-auto-run.sh, scripts/flow-worktree-guard.sh and scripts/gate-lib.sh to the provenance list. Earlier attribution commit: 2720480d6e68654ad254f13f0000a9a045d70705. CPP #2029 strict follow-up: The flow-repair provenance records the shared child-environment helper dependency."
-    },
     "flow-repair/reference.md": {
       "baseline": [
         "b664d008b9a6874102aba47d2e362e10c2d946781a8bf8fa7800619172e0cf6d",
         420
       ],
       "candidate": [
-        "c48e7cb2900fced84c4be443397b7c93f8ba09acd6c923a892fd7c556bf88733",
+        "3c960e99e84ef23710ff45b0e240dbc2a072aa5b74f92320d4c3881ca1b49698",
         420
       ],
-      "source_commit": "2720480d6e68654ad254f13f0000a9a045d70705",
-      "reason": "Earlier branch attribution commit: 7fc1bd1cf78feef34cee0197590891a0120c1d5b. CPP #2024/#2025 changed the bundled review environment and added codex-auto-run.sh with its paired guard to the flow-repair package. Earlier branch attribution commit: 1a7420f69c9848da97286a8ecdc11c8ee82a6db0. The flow-repair reference names the auto runner within the command word budget. CPP #2024/#2025: The flow-repair reference mirrors the new runner mention in .claude/commands/flow/repair.md."
-    },
-    "flow-repair/scripts/codex-auto-run.sh": {
-      "baseline": null,
-      "candidate": [
-        "c2df92ca15ce52867763548d0a125ef5809be26beb0f9c4044e4c6c4fce683c1",
-        493
-      ],
-      "source_commit": "e9e2083dde8d602cd3808f385bb28aca5b7fe99b",
-      "reason": "Earlier branch attribution commit: 7fc1bd1cf78feef34cee0197590891a0120c1d5b. CPP #2024/#2025 changed the bundled review environment and added codex-auto-run.sh with its paired guard to the flow-repair package. CPP #2024/#2025: The flow-repair bundle copies scripts/codex-auto-run.sh, now named in .claude/commands/flow/repair.md. Earlier attribution commit: d736b667eaf6d710b79ac7fa90aba055b94dbc99. CPP #2026: The bundled implementation runner validates its login and Git URLs and admits only the explicit child environment. Earlier attribution commit: cccadecd13ccf6dfa60e747cee72c8a0718a8be1. CPP #2026: The implementation runner neutralizes named-remote proxy settings and preserves explicitly selected Git identities. Earlier attribution commit: 98e77e3e56aea59b5f439d8c9133043d14aa5b8f. CPP #2026: The implementation runner refuses user information in any Git key selected for export, regardless of scheme. Earlier attribution commit: b5cc1bc87e449ac6639ff47cf91cdfcd4d026caf. CPP #2029 strict follow-up: The bundled implementation runner checks Codex config before launch, reuses the resolved uv cache, and terminates child output before its exit status. Earlier attribution commit: e0e8f38c413f2c735bbc0cc2ad93f7507bf0a072. CPP #2029 managed child home: The implementation runner uses the filtered private home in both execution lanes. Earlier attribution commit: a687b94f6cda8eb66830bf968cf0281a9b3d9979. CPP #2029 final placement and cleanup: Both implementation lanes use the stable allocator, prepare their credential just before launch and stop their child process group on interrupt. Earlier attribution commit: 649c4f6a4e9e61332425dba9e74de5e0c8e1fd2f. CPP #2029 preflight base integrity and bounded reap: The implementation runner proceeds to atomic base replacement only after preflight admission. Earlier attribution commit: a1741af63df65373a771676ef02efb4253290649. CPP #2029 capture admission: Both implementation lanes admit their captures before publishing the comparison base. Earlier attribution commit: 0f0c7646935c7d221505eecbefbb70b2df49e930. CPP #2029 launch exclusion and cleanup: The implementation runner supplies the worktree lock scope and cleans its recorded staging paths. Earlier attribution commit: 39df0f2e52da92c081888aa9bba2753dac26f2fd. CPP #2029 strict environment follow-up: The implementation launcher removes its private credential copy without terminal confirmation."
-    },
-    "flow-repair/scripts/flow-worktree-guard.sh": {
-      "baseline": null,
-      "candidate": [
-        "3a934b45e18a3449a4d9749ac710648a610a26cc5b0d639368925c962b238032",
-        493
-      ],
-      "source_commit": "d736b667eaf6d710b79ac7fa90aba055b94dbc99",
-      "reason": "Earlier branch attribution commit: 7fc1bd1cf78feef34cee0197590891a0120c1d5b. CPP #2024/#2025 changed the bundled review environment and added codex-auto-run.sh with its paired guard to the flow-repair package. CPP #2024/#2025: The new scripts/codex-auto-run.sh dependency bundles the existing scripts/flow-worktree-guard.sh."
-    },
-    "flow-repair/scripts/gate-lib.sh": {
-      "baseline": null,
-      "candidate": [
-        "4095e524bf802a97f48add745e5c64addfe1055eac67c484b5ad81e5c26b38a8",
-        493
-      ],
-      "source_commit": "d736b667eaf6d710b79ac7fa90aba055b94dbc99",
-      "reason": "Earlier branch attribution commit: 7fc1bd1cf78feef34cee0197590891a0120c1d5b. CPP #2024/#2025 changed the bundled review environment and added codex-auto-run.sh with its paired guard to the flow-repair package. CPP #2024/#2025: The new scripts/codex-auto-run.sh dependency on scripts/flow-worktree-guard.sh also bundles its existing scripts/gate-lib.sh dependency."
+      "source_commit": "6fd7c31d4f6bb5991fd55414aa73e416354c1c12",
+      "reason": "CPP #2035 separates ordinary helper installation from the protected issuer and retires live fallbacks to synthetic Codex commands."
     },
     "flow-auto/scripts/codex-child-env.sh": {
       "baseline": null,
@@ -2190,14 +2151,65 @@
       "source_commit": "e17e81ac13c771a24153f7fa98f50ea136573e6b",
       "reason": "CPP #2034 restricts interim delegated serialization to nonworking credential fixtures."
     },
-    "flow-repair/scripts/codex-child-env.sh": {
-      "baseline": null,
-      "candidate": [
-        "caa642d2b034295bd9128a770c81f579339f589cbecf57ac3b8d5f272d0a2c12",
-        493
+    "cpp-help/reference.md": {
+      "baseline": [
+        "004837468700505d904b735cc6f2da4a80743c5f5c7a5a33c64494214f4ba6de",
+        420
       ],
-      "source_commit": "e17e81ac13c771a24153f7fa98f50ea136573e6b",
-      "reason": "CPP #2034 restricts interim delegated serialization to nonworking credential fixtures."
+      "candidate": [
+        "5e53d5f8720336979e61be4519b8523574204339677e54332774e2a30047f474",
+        420
+      ],
+      "source_commit": "c2613fb8d2149943642b06fad41008e1063562dc",
+      "reason": "CPP #2035 separates ordinary helper installation from the protected issuer and retires live fallbacks to synthetic Codex commands."
+    },
+    "flow-finish/reference.md": {
+      "baseline": [
+        "443852d1b063cdfe796b3a174d51435a81509809b889ad4e30976e3112223ffd",
+        420
+      ],
+      "candidate": [
+        "5f8b2604d8ea84b5e0a2c1930a4e10852ae15da5a6e482ef0415e6520dc1726d",
+        420
+      ],
+      "source_commit": "c2613fb8d2149943642b06fad41008e1063562dc",
+      "reason": "CPP #2035 separates ordinary helper installation from the protected issuer and retires live fallbacks to synthetic Codex commands."
+    },
+    "flow-register/reference.md": {
+      "baseline": [
+        "e9cbf6b79fc2c1e12b924a5474f2048bdd3e8e0a273b98a9b30b5578f68a7ad3",
+        420
+      ],
+      "candidate": [
+        "1d551f6a303dd3d64dee8173e2b728c027603c2a5b5c590da1ddf391928b6881",
+        420
+      ],
+      "source_commit": "c2613fb8d2149943642b06fad41008e1063562dc",
+      "reason": "CPP #2035 separates ordinary helper installation from the protected issuer and retires live fallbacks to synthetic Codex commands."
+    },
+    "flow-wave/reference.md": {
+      "baseline": [
+        "84b649bc16e9193b005522a38312421ea62aa783f9bb92278eb03e0c9e962892",
+        420
+      ],
+      "candidate": [
+        "924404f27aa108a8a3fdf0c5b8e6e1276df150cd01a4f057ef3b01fa51fc1993",
+        420
+      ],
+      "source_commit": "c2613fb8d2149943642b06fad41008e1063562dc",
+      "reason": "CPP #2035 separates ordinary helper installation from the protected issuer and retires live fallbacks to synthetic Codex commands."
+    },
+    "project-init/reference.md": {
+      "baseline": [
+        "460d85ec68a26ce3911096ced63e9b470b30a007856f33fec3d8e558cc3ad366",
+        420
+      ],
+      "candidate": [
+        "66a691ff9d8f52fbe6bcb29fc5d3aa383ba363ceb74c3d881303d3c4735964e4",
+        420
+      ],
+      "source_commit": "c2613fb8d2149943642b06fad41008e1063562dc",
+      "reason": "CPP #2035 separates ordinary helper installation from the protected issuer and retires live fallbacks to synthetic Codex commands."
     }
   }
 }
