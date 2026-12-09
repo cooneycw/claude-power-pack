@@ -70,6 +70,7 @@ legitimately about something other than one script is declared on the marker bel
 - `codex-delegate-exec` - fixes the synthetic delegated route to its provisioned mode. [reference](scripts/delegated-launch.md)
 - `codex-delegate-auto` - fixes the synthetic delegated route to its provisioned mode. [reference](scripts/delegated-launch.md)
 - `codex-delegate-review` - fixes the synthetic delegated route to its provisioned mode. [reference](scripts/delegated-launch.md)
+- `codex-delegate-proposal` - reads the issuer-published proposal for an admitted run. [reference](scripts/delegated-launch.md)
 - `codex-review-run` - runs the cross-model review end to end and prints its markers (#1847). [reference](scripts/codex-review-run.md)
 - `codex-skill-resync` - re-syncs the generated Codex mirrors and says what drifted (#1136). [reference](scripts/codex-skill-resync.md)
 - `codex-skill-sync` - generates Codex `SKILL.md` skills from the single command source. [reference](scripts/codex-skill-sync.md)

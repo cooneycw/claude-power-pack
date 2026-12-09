@@ -402,7 +402,10 @@ def create_entry(fd: int, name: str, data: bytes) -> None:
 
 
 def publish(fd: int, name: str, value: object) -> None:
-    payload = json.dumps(value, separators=(",", ":")).encode()
+    publish_bytes(fd, name, json.dumps(value, separators=(",", ":")).encode())
+
+
+def publish_bytes(fd: int, name: str, payload: bytes) -> None:
     if len(payload) > MAX_PAYLOAD:
         raise StagingError("result exceeds publication limit")
     pending = ".pending-" + uuid.uuid4().hex
@@ -781,8 +784,9 @@ def run_provider(
                 for key, _ in selector.select(timeout=0.05):
                     data = os.read(key.fd, 65536)
                     if data:
-                        if policy.framed_progress and key.data is sys.stdout.buffer:
-                            frame = {"type": "delegated.progress", "base64": base64.b64encode(data).decode("ascii")}
+                        if policy.framed_progress:
+                            kind = "delegated.progress" if key.data is sys.stdout.buffer else "delegated.diagnostic"
+                            frame = {"type": kind, "base64": base64.b64encode(data).decode("ascii")}
                             print(json.dumps(frame), flush=True)
                         else:
                             key.data.write(data)
@@ -941,9 +945,13 @@ def run_workspace(args: argparse.Namespace, adapter: Adapter, workspace: Workspa
                 verify_route_ancestry(workspace, route)
             verify_state(workspace, state)
             verify_projection(workspace, projection, state, pristine=False, output=output_dir)
-            publish(state, f"result-{run_id}.json", result)
+            candidate = output_dir is not None
+            namespace = "candidate" if candidate else "result"
+            publish(state, f"{namespace}-{run_id}.json", result)
             if route is not None:
-                marker = {"type": "delegated.result", "run": run_id, "mode": args.mode, "synthetic": True}
+                marker = {"type": f"delegated.{namespace}", "run": run_id, "mode": args.mode, "synthetic": True}
+                if candidate:
+                    marker["candidate"] = {"run": run_id, "provider_exit": status, "proposal": result["proposal"]}
                 if args.mode == "code_review":
                     marker["scope"] = "diff-only"
                 if "final" in result:
@@ -970,6 +978,8 @@ MAX_RECORD = 1024 * 1024
 MAX_DATA = 256 * 1024
 MAX_ARTIFACT = 1024 * 1024
 MAX_PROPOSAL = 4 * 1024 * 1024
+MAX_RECEIPT = 6 * 1024 * 1024
+PROPOSAL_ENTRY = "codex-delegate-proposal.py"
 MAX_CHANGES = 64
 ENTRY_MODES = {
     "codex-delegate-ask.py": "ask",
@@ -1100,26 +1110,133 @@ def issuer_client_uid() -> int:
     return uid
 
 
+def trusted_ledger_bytes(state: int, name: str, limit: int) -> bytes:
+    payload, item = read_entry(state, Path(name), limit=limit)
+    if item.st_uid != TRUST_UID or stat.S_IMODE(item.st_mode) != 0o600:
+        raise StagingError("issuer ledger entry ownership or mode refused")
+    return payload
+
+
+def admitted_run(state: int, run: str) -> tuple[dict[str, Any], bytes]:
+    payload = trusted_ledger_bytes(state, "admitted-" + object_id(run), MAX_RECORD)
+    record = run_record(payload)
+    if record["run"] != run:
+        raise StagingError("run admission identity refused")
+    return record, payload
+
+
 def issue_run(state: int, payload: bytes, client_uid: int) -> None:
     private_issuer(state)
     record = run_record(payload)
     if record["owner"] != client_uid:
         raise StagingError("run owner must be the configured issuer client")
-    create_entry(state, "admitted-" + record["run"], payload)
+    policy = proposal_policy(record) if record["mode"] in {"auto", "exec"} else None
+    if previous := record["predecessor"]:
+        evidence = receipt_for_run(state, previous["run"], client_uid)
+        if digest(evidence) != previous["sha256"]:
+            raise StagingError("issuer predecessor digest refused")
+        result = json.loads(evidence)
+        bindings = ("workspace", "revision", "root", "state", "mode", "issue", "base", "head", "owner")
+        if any(result[name] != record[name] for name in bindings) or result["attempt"] != record["attempt"] - 1:
+            raise StagingError("issuer predecessor identity refused")
+        create_entry(state, "retry-from-" + result["run"], record["run"].encode("ascii"))
+    if policy is not None:
+        create_entry(state, "policy-" + record["run"], digest(canonical_json(policy)).encode("ascii"))
+    publish_bytes(state, "admitted-" + record["run"], payload)
 
 
 def consume_run(state: int, run: str, mode: str, owner: int) -> bytes:
     private_issuer(state)
     require_distinct_worker(owner)
-    run = object_id(run)
-    payload, item = read_entry(state, Path("admitted-" + run), limit=MAX_RECORD)
-    record = run_record(payload)
-    if (item.st_uid != TRUST_UID or stat.S_IMODE(item.st_mode) != 0o600
-            or (record["run"], record["mode"], record["owner"]) != (run, mode, owner)):
+    record, payload = admitted_run(state, run)
+    if (record["mode"], record["owner"]) != (mode, owner):
         raise StagingError("run admission identity refused")
+    if record["mode"] in {"auto", "exec"}:
+        bound_proposal_policy(state, record)
     # The issuer owns the persistent ledger. Claim before responding and
     # never erase a consumed ID, even if dispatch subsequently fails.
     create_entry(state, "consumed-" + run, digest(payload).encode("ascii"))
+    return payload
+
+
+def canonical_json(value: object) -> bytes:
+    return json.dumps(value, separators=(",", ":"), sort_keys=True).encode()
+
+
+def claimed_proposal(state: int, run: str, owner: int) -> dict[str, Any]:
+    record, payload = admitted_run(state, run)
+    if record["owner"] != owner or record["mode"] not in {"exec", "auto"}:
+        raise StagingError("receipt role or owner refused")
+    if trusted_ledger_bytes(state, "consumed-" + run, 64) != digest(payload).encode("ascii"):
+        raise StagingError("successful publication requires a claimed admission")
+    return record
+
+
+def proposal_policy(record: dict[str, Any]) -> dict[str, Any]:
+    deployment = deployment_registry()["workspaces"][record["workspace"]]
+    routing = deployment["routing"]
+    if (deployment["uid"], deployment["harness"], deployment["revision"], deployment["workspace_identity"],
+            deployment["state_identity"], routing["base"], routing["head"]) != (
+            record["owner"], record["harness"], record["revision"], record["root"],
+            record["state"], record["base"], record["head"]):
+        raise StagingError("proposal deployment binding changed")
+    if deployment["profile"] != "interim-landlock-synthetic" or record["mode"] not in deployment["modes"]:
+        raise StagingError("proposal deployment does not authorize this synthetic mode")
+    granted = admitted_targets(routing["targets"])
+    if not granted or any(
+        spec["preimage"] is not None and deployment["inputs"].get(path.as_posix()) != spec["preimage"]
+        for path, spec in granted.items()
+    ):
+        raise StagingError("proposal policy does not match the admitted input manifest")
+    return deployment
+
+
+def bound_proposal_policy(state: int, record: dict[str, Any]) -> dict[str, Any]:
+    policy = proposal_policy(record)
+    expected = trusted_ledger_bytes(state, "policy-" + record["run"], 64)
+    if digest(canonical_json(policy)).encode("ascii") != expected:
+        raise StagingError("proposal deployment policy changed after issuance")
+    return policy
+
+
+def receipt_bytes(state: int, record: dict[str, Any], provider_exit: object, proposal: object) -> bytes:
+    if type(provider_exit) is not int or provider_exit != 0:
+        raise StagingError("proposal publication requires a successful supervised exit")
+    policy = bound_proposal_policy(state, record)
+    rows = canonical_proposal(proposal, admitted_targets(policy["routing"]["targets"]))
+    fields = ("run", "mode", "owner", "attempt", "issue", "workspace", "revision", "root", "state", "base", "head")
+    receipt = {name: record[name] for name in fields}
+    receipt.update(
+        schema=1, synthetic=True, provider_exit=0, proposal=rows,
+        admission_sha256=digest(canonical_json(record)), proposal_sha256=digest(canonical_json(rows)),
+        policy_sha256=digest(canonical_json(policy)),
+    )
+    return canonical_json(receipt)
+
+
+def publish_proposal(state: int, payload: bytes, client_uid: int) -> str:
+    private_issuer(state)
+    if len(payload) > MAX_RECEIPT:
+        raise StagingError("issuer publication payload too large")
+    candidate = json_fields(payload, {"run", "provider_exit", "proposal"})
+    run = object_id(candidate["run"])
+    record = claimed_proposal(state, run, client_uid)
+    receipt = receipt_bytes(state, record, candidate["provider_exit"], candidate["proposal"])
+    sha256 = digest(receipt)
+    create_entry(state, "sealed-" + run, sha256.encode("ascii"))
+    publish_bytes(state, "verified-" + run, receipt)
+    return sha256
+
+
+def receipt_for_run(state: int, run: str, client_uid: int) -> bytes:
+    private_issuer(state)
+    record = claimed_proposal(state, object_id(run), client_uid)
+    payload = trusted_ledger_bytes(state, "verified-" + run, MAX_RECEIPT)
+    if digest(payload).encode("ascii") != trusted_ledger_bytes(state, "sealed-" + run, 64):
+        raise StagingError("issuer receipt seal refused")
+    receipt = json.loads(payload, object_pairs_hook=unique_fields)
+    if payload != receipt_bytes(state, record, receipt["provider_exit"], receipt["proposal"]):
+        raise StagingError("full issuer proposal receipt refused")
     return payload
 
 
@@ -1166,8 +1283,13 @@ def serve_claim(state: int, channel: socket.socket, client_uid: int) -> None:
     try:
         if peer_uid(channel) != client_uid:
             raise StagingError("run issuer client is untrusted")
-        query = json_fields(receive_frame(channel, 512), {"run", "mode"})
-        payload = consume_run(state, query["run"], query["mode"], client_uid)
+        query = json_fields(receive_frame(channel, 512), {"run", "mode", "operation"})
+        if query["operation"] == "claim":
+            payload = consume_run(state, query["run"], query["mode"], client_uid)
+        elif query["operation"] == "read" and query["mode"] is None:
+            payload = receipt_for_run(state, query["run"], client_uid)
+        else:
+            raise StagingError("issuer operation refused")
         send_frame(channel, b"+" + payload)
     except (OSError, ValueError, StagingError, TypeError, KeyError):
         try:
@@ -1176,7 +1298,7 @@ def serve_claim(state: int, channel: socket.socket, client_uid: int) -> None:
             pass
 
 
-def requested_run(run: str, mode: str) -> dict[str, Any]:
+def issuer_query(run: str, operation: str, mode: str | None, limit: int) -> bytes:
     require_distinct_worker(os.geteuid())
     issuer_endpoint()
     with socket.socket(socket.AF_UNIX) as channel:
@@ -1184,11 +1306,15 @@ def requested_run(run: str, mode: str) -> dict[str, Any]:
         channel.connect(str(ISSUER_SOCKET))
         if peer_uid(channel) != TRUST_UID:
             raise StagingError("run issuer peer is untrusted")
-        send_frame(channel, json.dumps({"run": run, "mode": mode}).encode())
-        payload = receive_frame(channel, MAX_RECORD + 1)
+        send_frame(channel, canonical_json({"run": run, "mode": mode, "operation": operation}))
+        payload = receive_frame(channel, limit + 1)
     if not payload.startswith(b"+"):
-        raise StagingError("run is unavailable, unadmitted, already consumed, or wrong mode")
-    record = run_record(payload[1:])
+        raise StagingError("issuer refused the request")
+    return payload[1:]
+
+
+def requested_run(run: str, mode: str) -> dict[str, Any]:
+    record = run_record(issuer_query(run, "claim", mode, MAX_RECORD))
     if (record["run"], record["mode"], record["owner"]) != (run, mode, os.geteuid()):
         raise StagingError("run issuer response identity refused")
     return record
@@ -1199,6 +1325,7 @@ def issuer_main() -> int:
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument("--issue", action="store_true")
     group.add_argument("--serve", action="store_true")
+    group.add_argument("--publish", action="store_true")
     args = parser.parse_args()
     try:
         issuer_anchor(ISSUER_STATE)
@@ -1207,6 +1334,10 @@ def issuer_main() -> int:
             client_uid = issuer_client_uid()
             if args.issue:
                 issue_run(fd, sys.stdin.buffer.read(MAX_RECORD + 1), client_uid)
+                return 0
+            if args.publish:
+                sha256 = publish_proposal(fd, sys.stdin.buffer.read(MAX_RECEIPT + 1), client_uid)
+                print(canonical_json({"receipt_sha256": sha256}).decode(), flush=True)
                 return 0
             issuer_endpoint()
             with socket.socket(socket.AF_UNIX) as listener:
@@ -1267,6 +1398,38 @@ def admitted_targets(value: object) -> dict[Path, dict[str, Any]]:
         targets[target] = spec
     nonoverlapping(list(targets))
     return targets
+
+
+def canonical_proposal(value: object, grants: dict[Path, dict[str, Any]]) -> list[dict[str, Any]]:
+    if not isinstance(value, list) or not 0 < len(value) <= MAX_CHANGES:
+        raise StagingError("canonical proposal must have a bounded nonempty entry list")
+    targets = []
+    rows = []
+    total = 0
+    for candidate in value:
+        row = exact_dict(candidate, {
+            "target", "action", "mode", "before_sha256", "after_sha256", "base64",
+        })
+        target = proposal_path(row["target"])
+        grant = grants.get(target)
+        if (grant is None or row["action"] not in grant["actions"] or type(row["mode"]) is not int
+                or row["mode"] != grant["mode"] or row["before_sha256"] != grant["preimage"]):
+            raise StagingError("canonical proposal differs from the admitted target")
+        if row["action"] == "delete":
+            if row["base64"] is not None or row["after_sha256"] is not None:
+                raise StagingError("canonical deletion cannot contain new bytes")
+        else:
+            data = base64.b64decode(row["base64"], validate=True)
+            if (len(data) > MAX_ARTIFACT or row["after_sha256"] != digest(data)
+                    or row["base64"] != base64.b64encode(data).decode("ascii")):
+                raise StagingError("canonical proposal artifact integrity refused")
+            total += len(data)
+            if total > MAX_PROPOSAL:
+                raise StagingError("canonical proposal exceeds its byte budget")
+        rows.append(row)
+        targets.append(target)
+    nonoverlapping(targets)
+    return sorted(rows, key=lambda row: row["target"])
 
 
 def projected_proposal(workspace: Workspace, output: int) -> list[dict[str, Any]]:
@@ -1449,7 +1612,7 @@ def verify_route_ancestry(workspace: Workspace, record: dict[str, Any]) -> None:
 
 
 def checked_route(
-    workspace: Workspace, state: int, record: dict[str, Any],
+    workspace: Workspace, record: dict[str, Any],
 ) -> argparse.Namespace:
     plan = exact_dict(
         workspace.routing, {"base", "head", "models", "efforts", "default_model", "default_effort", "targets", "git"},
@@ -1487,21 +1650,6 @@ def checked_route(
         for path, target in authorized.items():
             if target["preimage"] is not None and workspace.inputs.get(path) != target["preimage"]:
                 raise StagingError("proposal preimage is not in the unchanged input manifest")
-    if previous := record["predecessor"]:
-        prior, _ = read_entry(state, Path(f"result-{previous['run']}.json"))
-        if digest(prior) != previous["sha256"]:
-            raise StagingError("predecessor receipt bytes refused")
-        prior_result = json.loads(prior, object_pairs_hook=unique_fields)
-        expected = {
-            "run": previous["run"], "mode": "auto", "issue": record["issue"],
-            "attempt": record["attempt"] - 1, "base": record["base"], "head": record["head"],
-        }
-        if (prior_result.get("dispatch") != expected or prior_result.get("workspace") != workspace.name
-                or prior_result.get("run") != previous["run"] or prior_result.get("revision") != workspace.revision
-                or type(prior_result.get("provider_exit")) is not int or prior_result["provider_exit"] != 0
-                or prior_result.get("synthetic") is not True or not isinstance(prior_result.get("proposal"), list)
-                or not 0 < len(prior_result["proposal"]) <= MAX_CHANGES):
-            raise StagingError("retry does not have a completed nonempty predecessor proposal")
     capture = record["input"]["utf8"]
     if record["mode"] in {"auto", "exec"}:
         capture = (
@@ -1522,18 +1670,39 @@ def checked_route(
     )
 
 
-def routed_main(mode: str, run_option: str) -> int:
+def run_argument(run_option: str) -> str:
     parser = Parser(allow_abbrev=False)
     parser.add_argument(run_option, dest="run", required=True)
     if len(sys.argv) != 3 or sys.argv[1] != run_option:
         parser.error("supply exactly one --run ID")
-    args = parser.parse_args()
+    return parser.parse_args().run
+
+
+def read_proposal_main(run_option: str) -> int:
+    argument = run_argument(run_option)
     try:
-        run = requested_run(object_id(args.run), mode)
+        run = object_id(argument)
+        payload = issuer_query(run, "read", None, MAX_RECEIPT)
+        receipt = json.loads(payload, object_pairs_hook=unique_fields)
+        if receipt["run"] != run or receipt["owner"] != os.geteuid() or receipt["mode"] not in {"exec", "auto"}:
+            raise StagingError("issuer proposal response identity refused")
+        print(canonical_json({
+            "type": "delegated.proposal", "receipt_sha256": digest(payload), "receipt": receipt,
+        }).decode(), flush=True)
+        return 0
+    except (OSError, ValueError, StagingError, TypeError, KeyError):
+        print("delegated-launch: issued proposal unavailable", file=sys.stderr)
+        return STAGING_REFUSED
+
+
+def routed_main(mode: str, run_option: str) -> int:
+    argument = run_argument(run_option)
+    try:
+        run = requested_run(object_id(argument), mode)
         workspace = provision(run["workspace"], run["harness"], mode)
         with directory(workspace.state) as state:
             verify_state(workspace, state)
-            approved = checked_route(workspace, state, run)
+            approved = checked_route(workspace, run)
             return run_workspace(approved, ADAPTERS[workspace.harness], workspace, state)
     except IsolationError as error:
         print(f"delegated-launch: isolation refused: {error}", file=sys.stderr)
@@ -1568,10 +1737,13 @@ def main() -> int:
 def entry_main(entry: str, run_option: str | None) -> int:
     if entry == "delegated-run-issuer.py":
         return issuer_main()
-    if entry not in ENTRY_MODES or run_option is None:
-        print("delegated launch requires a fixed installed entry with --run ID", file=sys.stderr)
-        return USAGE
-    return routed_main(ENTRY_MODES[entry], run_option)
+    if run_option is not None:
+        if entry == PROPOSAL_ENTRY:
+            return read_proposal_main(run_option)
+        if entry in ENTRY_MODES:
+            return routed_main(ENTRY_MODES[entry], run_option)
+    print("delegated launch requires a fixed installed entry with --run ID", file=sys.stderr)
+    return USAGE
 
 
 def dispatch_entry(entry: str, *, run_option: str | None = None) -> int:

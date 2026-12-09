@@ -77,12 +77,14 @@ def test_documents_use_managed_entrypoints(doc: str, helper: str, count: int) ->
 def _check_auto_permissions(document: str) -> None:
     declaration = next(line for line in document.splitlines() if line.startswith("allowed-tools:"))
     bash_rules = re.findall(r"Bash\(([^)]+)\)", declaration)
-    assert bash_rules == ["~/.claude/scripts/codex-delegate-auto.py --run *"]
+    assert bash_rules == [
+        "~/.claude/scripts/codex-delegate-auto.py --run *",
+        "~/.claude/scripts/codex-delegate-proposal.py --run *",
+    ]
     assert "codex-auto-run.sh" not in document and "/opt/claude-power-pack/scripts/" not in document
 
 
-def test_auto_command_names_only_the_installed_runner_in_direct_codex_rules() -> None:
-    """Active synthetic routing grants only the fixed installed auto entry."""
+def test_auto_command_grants_only_the_installed_runner_and_proposal_reader() -> None:
     _check_auto_permissions((COMMANDS / "auto.md").read_text(encoding="utf-8"))
 
 
@@ -1320,7 +1322,7 @@ def test_real_payload_checker_consumes_the_runner_report(auto_run, child_exit: i
     assert f"DELEGATED_RUN_STATUS: {expected}" in checked.stdout
 
 
-def test_codex_repair_bundle_carries_the_runner_and_its_guard(tmp_path: Path) -> None:
+def test_codex_repair_bundle_omits_the_retired_runner_and_privileged_issuer(tmp_path: Path) -> None:
     output = tmp_path / "skills"
     generated = subprocess.run(
         [sys.executable, str(ROOT / "scripts/codex-skill-sync.py"), "--write", "--output-root", str(output), "flow"],
@@ -1328,5 +1330,6 @@ def test_codex_repair_bundle_carries_the_runner_and_its_guard(tmp_path: Path) ->
     )
     assert generated.returncode == 0, generated.stdout + generated.stderr
     bundle = output / "flow-repair/scripts"
-    for name in ("codex-auto-run.sh", "codex-child-env.sh", "flow-worktree-guard.sh"):
-        assert (bundle / name).read_bytes() == (ROOT / "scripts" / name).read_bytes()
+    assert (bundle / "flow-helpers-install.sh").read_bytes() == (ROOT / "scripts/flow-helpers-install.sh").read_bytes()
+    assert not (bundle / "codex-auto-run.sh").exists()
+    assert not (bundle / "delegated-run-issuer.py").exists()

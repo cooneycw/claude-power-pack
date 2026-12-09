@@ -181,6 +181,7 @@ resolve structurally; declared external subjects must remain explicit.
 | 153 | `codex-delegate-auto.py` | Fixed synthetic launch or issuer entry through delegated-launch.py. | Installed controls exercise the fixed mode, run authority, and persistent consumption. | G |
 | 154 | `codex-delegate-review.py` | Fixed synthetic launch or issuer entry through delegated-launch.py. | Installed controls exercise the fixed mode, run authority, and persistent consumption. | G |
 | 155 | `delegated-run-issuer.py` | Standalone bootstrap for the protected issuer deployment. | Bootstrap controls refuse writable files and links before loading the issuer. | G |
+| 156 | `codex-delegate-proposal.py` | Fixed read-only issuer proposal entry. | Installed route controls refuse unissued and mismatched receipts and verify independently published canonical receipts. | G |
 
 **The carve-out does not cover a derived population.**
 

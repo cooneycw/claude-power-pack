@@ -79,6 +79,11 @@
       "consumer": "tests/test_delegated_routing.py",
       "reason": "fixed installed synthetic dispatch and exclusive issuer controls"
     },
+    "codex-delegate-proposal.py": {
+      "class": "tested",
+      "consumer": "tests/test_delegated_routing.py",
+      "reason": "installed reader only returns immutable issuer-published synthetic receipts by exact run ID"
+    },
     "codex-delegate-review.py": {
       "class": "tested",
       "consumer": "tests/test_delegated_routing.py",

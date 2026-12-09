@@ -153,6 +153,7 @@ HELPERS=(
     codex-delegate-exec.py
     codex-delegate-auto.py
     codex-delegate-review.py
+    codex-delegate-proposal.py
     lane-serveability-check.sh
     nit-store-resolve.sh
     # /flow:auto Step 5 uses this full-review collector (#1847).

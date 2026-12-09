@@ -29,25 +29,27 @@ SCRIPTS = ROOT / "scripts"
 COMMANDS = ROOT / ".claude/commands/codex"
 REVIEWED_COMMANDS = {
     "ask": "8e1e18dd3bca61df4a8745b2fb46aebd9cf34e40c1c2f92c771eacf46a98c3c8",
-    "exec": "d9dc784a0b06a4c4f5ec07af89b2e63066256c56fcda99d2c1e9fac55a334f5e",
-    "auto": "3b945705a36193efe9641daebba5b73c732278cf3d7c370489f978c9dbac3ece",
+    "exec": "1de31f220a96c88a4f20fc37959034460e9941a5324436e0e20c46401b877188",
+    "auto": "2b6c57ecb62298050c0d6e994d22b70cd3d189f6bdf4ff897d7bfce3449c5fd0",
     "code_review": "129763281e50102fdc9bc5d5a2a042f5ccb55f939a4341c7ac2876f1bb36b313",
 }
 # Pin the reviewed transitive executable surface, not ordinary command prose.
 RUNTIME_FINGERPRINTS = {
-    "delegated-launch.py": "bc1e9a42f8734158e725c274b03f1558f49d0f958587c82151a6b1bd9356e21e",
+    "delegated-launch.py": "78ae7f63b4e6ebfb3da7fa29971b04ac0558ad4cb2904bfb4cdd2298180e082b",
     "codex-child-env.sh": "caa642d2b034295bd9128a770c81f579339f589cbecf57ac3b8d5f272d0a2c12",
     "delegated-run-issuer.py": "b4f29a82e3eece924fef0552d00a8bcdb6906a8e36ca802eb68c6f91642e4b61",
     "codex-delegate-ask.py": "8b856d3090d721e5a4572112995a69ba48b4edb2ee01abe4f0bb567ce500e14b",
     "codex-delegate-exec.py": "5c05dfbd5ca33f25bc2cc02fb652c4ad963a7a9e600d0c0a22433316c23709c7",
     "codex-delegate-auto.py": "fa9afc624fdc3ed45c20007b36929a577a7d118853d03fafa7f5a0871d30192e",
     "codex-delegate-review.py": "cb559b2d5a2987b898e240a3b524b910b3795f9893324bc3984f4d8227c821b8",
+    "codex-delegate-proposal.py": "f5c22b54a12bd03e44ebc52bcb4f05c46e5280e45cac723cd9bb04d7a97b167e",
 }
 ASK_ENTRY = "codex-delegate-ask.py"
 EXEC_ENTRY = "codex-delegate-exec.py"
 AUTO_ENTRY = "codex-delegate-auto.py"
 REVIEW_ENTRY = "codex-delegate-review.py"
 ISSUER_ENTRY = "delegated-run-issuer.py"
+PROPOSAL_ENTRY = "codex-delegate-proposal.py"
 ENTRY = {"ask": ASK_ENTRY, "exec": EXEC_ENTRY, "auto": AUTO_ENTRY, "code_review": REVIEW_ENTRY}
 
 # The fixture substitutes endpoint configuration inside a trusted test driver.
@@ -75,7 +77,7 @@ module.ISSUER_STATE = module.TRUST_ROOT / "issuer"
 if os.environ.get("FIXTURE_WRONG_ISSUER") == "yes":
     module.issuer_endpoint = lambda: None
     module.TRUST_UID += 1
-sys.exit(module.entry_main(fixed_entry, wrapper.get("RUN_OPTION")))
+sys.exit(module.dispatch_entry(fixed_entry, run_option=wrapper.get("RUN_OPTION")))
 """
 
 MOCK = """
@@ -107,6 +109,7 @@ print(json.dumps({'type': 'fixture.progress', 'stdin_sha256': fingerprint}), flu
 print('fixture provider diagnostic', file=sys.stderr, flush=True)
 if 'FAKE-RESULT' in received:
     print(json.dumps({'type': 'delegated.result', 'synthetic': False}), flush=True)
+    print("DELEGATED_ROUTE_EXIT=0", file=sys.stderr, flush=True)
     sys.exit(9)
 if 'FAIL-PROVIDER' in received:
     sys.exit(9)
@@ -167,7 +170,7 @@ def routed(stage1_venue: tuple[Path, Path, dict[str, str]]) -> tuple[Path, Path,
     result = install_helpers(home=home)
     assert result.returncode == 0 and "FLOW_HELPERS: installed" in result.stdout
     scripts = home / ".claude/scripts"
-    for name in ENTRY.values():
+    for name in (*ENTRY.values(), PROPOSAL_ENTRY):
         assert (scripts / name).resolve() == SCRIPTS / name
     assert not (scripts / ISSUER_ENTRY).exists()
     (checkout.parent / "issuer").mkdir(mode=0o700)
@@ -269,6 +272,20 @@ def issue(scripts: Path, workspace: Path, env: dict[str, str], details: dict):
     )
 
 
+def publish_proposal(checkout: Path, env: dict[str, str], candidate: dict):
+    return subprocess.run(
+        entry_args(SCRIPTS, ISSUER_ENTRY, "--publish"), cwd=checkout, env=env,
+        input=json.dumps(candidate), text=True, capture_output=True, timeout=10, check=False,
+    )
+
+
+def read_proposal(scripts: Path, checkout: Path, env: dict[str, str], run: str):
+    return subprocess.run(
+        entry_args(scripts, PROPOSAL_ENTRY, "--run", run), cwd=checkout, env=env,
+        stdin=subprocess.DEVNULL, text=True, capture_output=True, timeout=10, check=False,
+    )
+
+
 def dispatch(scripts: Path, workspace: Path, env: dict[str, str], mode: str, run: str, *extra: str):
     return subprocess.run(
         entry_args(scripts, ENTRY[mode], "--run", run, *extra),
@@ -278,9 +295,10 @@ def dispatch(scripts: Path, workspace: Path, env: dict[str, str], mode: str, run
 
 def result_stream(stdout: str) -> tuple[dict, dict]:
     frames = [json.loads(line) for line in stdout.splitlines()]
-    raw = b"".join(base64.b64decode(frame["base64"], validate=True) for frame in frames[:-1])
-    assert all(frame["type"] == "delegated.progress" for frame in frames[:-1])
-    assert frames[-1]["type"] == "delegated.result"
+    raw = b"".join(base64.b64decode(frame["base64"], validate=True)
+                   for frame in frames[:-1] if frame["type"] == "delegated.progress")
+    assert all(frame["type"] in {"delegated.progress", "delegated.diagnostic"} for frame in frames[:-1])
+    assert frames[-1]["type"] in {"delegated.result", "delegated.candidate"}
     return json.loads(raw), frames[-1]
 
 
@@ -296,8 +314,15 @@ def test_installed_modes_publish_only_admitted_synthetic_results(routed, mode):
     progress, result = result_stream(invoked.stdout)
     assert progress["type"] == "fixture.progress"
     assert result["run"] == name and result["mode"] == mode and result["synthetic"] is True
-    assert "fixture provider diagnostic" in invoked.stderr and "fixture.progress" not in invoked.stderr
-    receipt = json.loads((checkout.parent / "publication" / f"result-{name}.json").read_text())
+    assert invoked.stderr.splitlines()[-1] == "DELEGATED_ROUTE_EXIT=0"
+    assert "fixture provider diagnostic" not in invoked.stderr
+    diagnostics = [json.loads(line) for line in invoked.stdout.splitlines()]
+    assert b"fixture provider diagnostic" in b"".join(
+        base64.b64decode(frame["base64"]) for frame in diagnostics if frame["type"] == "delegated.diagnostic"
+    )
+    kind = "candidate" if mode in {"exec", "auto"} else "result"
+    assert result["type"] == f"delegated.{kind}"
+    receipt = json.loads((checkout.parent / "publication" / f"{kind}-{name}.json").read_text())
     assert receipt["input_sha256"] == details["input"]["sha256"]
     if mode in {"exec", "auto"}:
         assert (checkout / "permitted.txt").read_bytes() == b"permitted"
@@ -374,12 +399,18 @@ def test_discarded_run_does_not_publish(routed, fault):
     with broker(scripts, checkout, env):
         result = dispatch(scripts, checkout, env, mode, name)
     assert result.returncode == (9 if fault in {"FAIL-PROVIDER", "FAKE-RESULT"} else 78), result.stderr
-    assert "delegated.result" not in result.stdout
+    assert "delegated.result" not in result.stdout and "delegated.candidate" not in result.stdout
     assert not (checkout.parent / "publication" / f"result-{name}.json").exists()
+    assert not (checkout.parent / "publication" / f"candidate-{name}.json").exists()
+    if fault == "FAKE-RESULT":
+        assert result.stderr.splitlines()[-1] == "DELEGATED_ROUTE_EXIT=9"
+        assert "DELEGATED_ROUTE_EXIT=0" not in result.stderr
+        assert any(b"DELEGATED_ROUTE_EXIT=0\n" in base64.b64decode(frame["base64"])
+                   for frame in map(json.loads, result.stdout.splitlines()) if frame["type"] == "delegated.diagnostic")
     assert (checkout / "permitted.txt").read_bytes() == b"permitted"
 
 
-def test_retry_requires_admitted_nonempty_fresh_predecessor(routed):
+def test_retry_uses_a_sealed_issuer_receipt_once(routed) -> None:
     scripts, checkout, env = routed
     state = checkout.parent / "publication"
     first = record(checkout, "auto", "original")
@@ -387,22 +418,34 @@ def test_retry_requires_admitted_nonempty_fresh_predecessor(routed):
     with broker(scripts, checkout, env):
         result = dispatch(scripts, checkout, env, "auto", "original")
         assert result.returncode == 0, result.stderr
-        original = (state / "result-original.json").read_bytes()
-        tampered = json.loads(original)
-        tampered["proposal"] = []
-        forged = json.dumps(tampered).encode()
-        (state / "result-original.json").write_bytes(forged)
-        assert forged != original
-        retry = record(checkout, "auto", "retry-bad", attempt=2,
-                       predecessor={"run": "original", "sha256": sha(original)})
-        assert issue(scripts, checkout, env, retry).returncode == 0
-        assert dispatch(scripts, checkout, env, "auto", "retry-bad").returncode == 78
-        (state / "result-original.json").write_bytes(original)
-        good = record(checkout, "auto", "retry-good", attempt=2,
-                      predecessor={"run": "original", "sha256": sha(original)})
+        candidate = result_stream(result.stdout)[1]["candidate"]
+        raw = (state / "candidate-original.json").read_bytes()
+        (state / "result-original.json").write_bytes(raw)
+        forged = record(checkout, "auto", "retry-forged", attempt=2,
+                        predecessor={"run": "original", "sha256": sha(raw)})
+        assert issue(scripts, checkout, env, forged).returncode == 78
+        assert read_proposal(scripts, checkout, env, "original").returncode == 78
+        published = publish_proposal(checkout, env, candidate)
+        assert published.returncode == 0, published.stderr
+        sha256 = json.loads(published.stdout)["receipt_sha256"]
+        assert publish_proposal(checkout, env, candidate).returncode == 78
+        (state / "candidate-original.json").write_text("caller rewrote the candidate")
+        viewed = read_proposal(scripts, checkout, env, "original")
+        assert viewed.returncode == 0, viewed.stderr
+        event = json.loads(viewed.stdout)
+        assert event["type"] == "delegated.proposal" and event["receipt_sha256"] == sha256
+        assert event["receipt"]["proposal"] == candidate["proposal"]
+        assert event["receipt"]["root"] == first["root"] and event["receipt"]["state"] == first["state"]
+        assert event["receipt"]["attempt"] == 1 and event["receipt"]["mode"] == "auto"
+    with broker(scripts, checkout, env):
+        assert read_proposal(scripts, checkout, env, "original").stdout == viewed.stdout
+        predecessor = {"run": "original", "sha256": sha256}
+        good = record(checkout, "auto", "retry-good", attempt=2, predecessor=predecessor)
         assert issue(scripts, checkout, env, good).returncode == 0
-        replayed = dispatch(scripts, checkout, env, "auto", "retry-good")
-        assert replayed.returncode == 0, replayed.stderr
+        replay = record(checkout, "auto", "retry-replay", attempt=2, predecessor=predecessor)
+        assert issue(scripts, checkout, env, replay).returncode == 78
+        retried = dispatch(scripts, checkout, env, "auto", "retry-good")
+        assert retried.returncode == 0, retried.stderr
 
 
 def test_invalid_dispatch_and_missing_entry_have_no_fallback(routed):
@@ -427,12 +470,13 @@ def test_invalid_dispatch_and_missing_entry_have_no_fallback(routed):
 
 def check_command(document: str, mode: str) -> None:
     name = ENTRY[mode]
-    granted = f"allowed-tools: Bash(~/.claude/scripts/{name} --run *)"
+    entries = [name, PROPOSAL_ENTRY] if mode in {"auto", "exec"} else [name]
+    granted = "allowed-tools: " + ", ".join(f"Bash(~/.claude/scripts/{entry} --run *)" for entry in entries)
     match = re.fullmatch(r"---\n(description: [^\n]+)\n([^\n]+)\n---\n\n(.+)\n", document, flags=re.DOTALL)
     assert match and match[2] == granted, "frontmatter opens another execution route"
     body = match[3] + "\n"
     reviewed = [document[:match.start(3)].rstrip("\n")]
-    allowed = f'~/.claude/scripts/{name} --run "$RUN_ID"'
+    allowed = [f'~/.claude/scripts/{entry} --run "$RUN_ID"' for entry in entries]
     primary = 0
     language = None
     contents: list[str] = []
@@ -446,8 +490,8 @@ def check_command(document: str, mode: str) -> None:
             else:
                 assert fence[1] is None, "nested or unclassified command fence"
                 if language == "bash":
+                    assert primary < len(allowed) and contents == [allowed[primary]], "unclassified executable argv"
                     primary += 1
-                    assert contents == [allowed], "unclassified executable argv"
                     reviewed.extend(("```bash", *contents, "```"))
                 language = None
             continue
@@ -460,12 +504,12 @@ def check_command(document: str, mode: str) -> None:
             assert not any(token in line for token in ("`", "~~~", "$(", "${", "<!", "Bash(", "~/")), (
                 "unclassified inline route"
             )
-    assert language is None and primary == 1, "require exactly one installed entry route"
+    assert language is None and primary == len(allowed), "required fixed entry route missing"
     assert sha("\n".join(reviewed).encode()) == REVIEWED_COMMANDS[mode], "unreviewed instruction prose"
 
 
 def runtime_route(root: Path, fingerprints: dict[str, str]) -> None:
-    for name in (*ENTRY.values(), ISSUER_ENTRY):
+    for name in (*ENTRY.values(), PROPOSAL_ENTRY, ISSUER_ENTRY):
         alias = root / "scripts" / name
         assert alias.is_file() and not alias.is_symlink(), "unclassified helper indirection"
     for name, expected in fingerprints.items():
@@ -502,14 +546,15 @@ def test_real_installed_wrapper_matches_its_documented_authority(routed, mode: s
     scripts, checkout, env = routed
     document = (COMMANDS / f"{mode}.md").read_text()
     check_command(document, mode)
-    path, option, run_token = shlex.split(document.split("```bash\n", 1)[1].splitlines()[0])
-    assert run_token == "$RUN_ID" and option == "--run"
-    invalid = subprocess.run(
-        [str(scripts / Path(path).name), option, "invalid/run"], cwd=checkout, env=env,
-        capture_output=True, text=True, timeout=5, check=False,
-    )
-    assert invalid.returncode == 78 and invalid.stdout == ""
-    assert invalid.stderr.splitlines()[-1] == "DELEGATED_ROUTE_EXIT=78"
+    for block in document.split("```bash\n")[1:]:
+        path, option, run_token = shlex.split(block.splitlines()[0])
+        assert run_token == "$RUN_ID" and option == "--run"
+        invalid = subprocess.run(
+            [str(scripts / Path(path).name), option, "invalid/run"], cwd=checkout, env=env,
+            capture_output=True, text=True, timeout=5, check=False,
+        )
+        assert invalid.returncode == 78 and invalid.stdout == ""
+        assert invalid.stderr.splitlines()[-1] == "DELEGATED_ROUTE_EXIT=78"
 
 
 @pytest.mark.parametrize("form", [
@@ -577,33 +622,74 @@ def test_proposal_enrollment_expires_when_protected_parent_shipping_returns() ->
         assert_enrollment_matches_protected_profile(ROOT, profiles | {"protected"})
 
 
-@pytest.mark.parametrize("fault", ["empty", "nonzero", "missing", "wrong-attempt"])
-def test_bound_but_invalid_predecessor_cannot_authorize_retry(routed, fault):
+@pytest.mark.parametrize("fault", ["empty", "nonzero", "unauthorized-row", "damaged-bytes"])
+def test_issuer_will_not_seal_a_noncanonical_proposal(routed, fault: str) -> None:
     scripts, checkout, env = routed
-    state = checkout.parent / "publication"
     assert issue(scripts, checkout, env, record(checkout, "auto", "original")).returncode == 0
     with broker(scripts, checkout, env):
         first = dispatch(scripts, checkout, env, "auto", "original")
         assert first.returncode == 0, first.stderr
-        predecessor = state / "result-original.json"
-        value = json.loads(predecessor.read_bytes())
+        candidate = result_stream(first.stdout)[1]["candidate"]
         if fault == "empty":
-            value["proposal"] = []
+            candidate["proposal"] = []
         elif fault == "nonzero":
-            value["provider_exit"] = 9
-        elif fault == "wrong-attempt":
-            value["dispatch"]["attempt"] = 2
-        raw = json.dumps(value).encode()
-        if fault == "missing":
-            predecessor.unlink()
-            assert not predecessor.exists()
+            candidate["provider_exit"] = 9
+        elif fault == "unauthorized-row":
+            candidate["proposal"][0]["target"] = "unadmitted.txt"
         else:
-            predecessor.write_bytes(raw)
-            assert sha(predecessor.read_bytes()) == sha(raw)
-        details = record(checkout, "auto", "retry", attempt=2, predecessor={"run": "original", "sha256": sha(raw)})
-        assert issue(scripts, checkout, env, details).returncode == 0
-        outcome = dispatch(scripts, checkout, env, "auto", "retry")
-        assert outcome.returncode == 78 and not outcome.stdout
+            candidate["proposal"][0]["base64"] = base64.b64encode(b"different bytes").decode()
+        assert publish_proposal(checkout, env, candidate).returncode == 78
+        assert read_proposal(scripts, checkout, env, "original").returncode == 78
+
+
+@pytest.mark.parametrize("fault", ["wrong-mode", "wrong-attempt", "wrong-workspace", "wrong-run", "tampered"])
+def test_issuer_rejects_foreign_or_modified_predecessors(routed, fault: str) -> None:
+    scripts, checkout, env = routed
+    mode = "exec" if fault == "wrong-mode" else "auto"
+    assert issue(scripts, checkout, env, record(checkout, mode, "original")).returncode == 0
+    with broker(scripts, checkout, env):
+        first = dispatch(scripts, checkout, env, mode, "original")
+        assert first.returncode == 0, first.stderr
+        candidate = result_stream(first.stdout)[1]["candidate"]
+        published = publish_proposal(checkout, env, candidate)
+        assert published.returncode == 0, published.stderr
+        sha256 = json.loads(published.stdout)["receipt_sha256"]
+        previous_run = "original"
+        attempt = 2
+        workspace = "fixture"
+        if fault == "wrong-attempt":
+            attempt = 3
+        elif fault == "wrong-workspace":
+            registry = Path(env["FIXTURE_REGISTRY"])
+            deployment = json.loads(registry.read_bytes())
+            deployment["workspaces"]["different"] = deployment["workspaces"]["fixture"]
+            registry.write_text(json.dumps(deployment))
+            workspace = "different"
+        elif fault == "wrong-run":
+            previous_run = "other"
+            other = record(checkout, "auto", previous_run)
+            assert issue(scripts, checkout, env, other).returncode == 0
+            second = dispatch(scripts, checkout, env, "auto", previous_run)
+            assert second.returncode == 0, second.stderr
+            other_candidate = result_stream(second.stdout)[1]["candidate"]
+            assert publish_proposal(checkout, env, other_candidate).returncode == 0
+        elif fault == "tampered":
+            receipt_file = checkout.parent / "issuer/verified-original"
+            payload = receipt_file.read_bytes()
+            receipt = json.loads(payload)
+            row = receipt["proposal"][0]
+            row.update(base64=base64.b64encode(b"other content").decode(), after_sha256=sha(b"other content"))
+            proposal_bytes = json.dumps(receipt["proposal"], separators=(",", ":"), sort_keys=True).encode()
+            receipt["proposal_sha256"] = sha(proposal_bytes)
+            damaged = json.dumps(receipt, separators=(",", ":"), sort_keys=True).encode()
+            assert damaged != payload
+            receipt_file.write_bytes(damaged)
+            sha256 = sha(damaged)
+            assert read_proposal(scripts, checkout, env, "original").returncode == 78
+        details = record(checkout, "auto", "retry", attempt=attempt, workspace=workspace,
+                         predecessor={"run": previous_run, "sha256": sha256})
+        assert issue(scripts, checkout, env, details).returncode == 78
+        assert dispatch(scripts, checkout, env, "auto", "retry").returncode == 78
 
 
 def test_wrong_issuer_peer_never_grants_a_valid_admission(routed):
@@ -677,7 +763,7 @@ def test_admitted_add_and_delete_apply_only_to_disposable_snapshot(routed, actio
     with broker(scripts, checkout, env):
         result = dispatch(scripts, checkout, env, "exec", details["run"])
         assert result.returncode == 0, result.stderr
-    published = checkout.parent / "publication" / f"result-{details['run']}.json"
+    published = checkout.parent / "publication" / f"candidate-{details['run']}.json"
     proposed, = json.loads(published.read_bytes())["proposal"]
     assert proposed["action"] == action
     assert not (checkout / "added.txt").exists()
@@ -746,11 +832,12 @@ def test_ancestry_refuses_git_metadata_overrides(routed, where: str, marker: str
     assert not (checkout.parent / "publication" / "result-git-override.json").exists()
 
 
-def test_an_unprotected_copy_cannot_boot_the_issuer(tmp_path: Path) -> None:
+@pytest.mark.parametrize("operation", ("--issue", "--publish"))
+def test_an_unprotected_copy_cannot_boot_the_issuer(tmp_path: Path, operation: str) -> None:
     entry = tmp_path / ISSUER_ENTRY
     shutil.copy2(SCRIPTS / ISSUER_ENTRY, entry)
     (tmp_path / "delegated-launch.py").write_text("print('fixture dependency loaded')")
-    result = subprocess.run([str(entry), "--issue"], capture_output=True, text=True, timeout=5, check=False)
+    result = subprocess.run([str(entry), operation], capture_output=True, text=True, timeout=5, check=False)
     assert result.returncode == 78 and result.stdout == ""
     assert result.stderr.splitlines()[-1] == "DELEGATED_ISSUER_EXIT=78"
 
