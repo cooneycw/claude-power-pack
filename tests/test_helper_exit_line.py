@@ -240,8 +240,15 @@ def emits_on_stderr(source: str, namespace: str) -> bool:
 
 @pytest.mark.parametrize("name", sorted(NAMESPACES))
 def test_every_helper_emits_its_exit_line_on_stderr(name: str) -> None:
-    source = (SCRIPTS / name).read_text(encoding="utf-8")
     namespace = NAMESPACES[name]
+    if name == "delegated-run-issuer.py" or name.startswith("codex-delegate-"):
+        result = subprocess.run(
+            [str(SCRIPTS / name), "--unsupported"], check=False, capture_output=True, text=True, timeout=10,
+        )
+        assert result.returncode == 64 and result.stdout == ""
+        assert result.stderr.splitlines()[-1] == f"{namespace}_EXIT=64"
+        return
+    source = (SCRIPTS / name).read_text(encoding="utf-8")
     assert emit_lines(source, namespace), f"{name} does not emit {namespace}_EXIT="
     assert emits_on_stderr(source, namespace), (
         f"{name} emits {namespace}_EXIT= on stdout, where it corrupts $(...) capture"

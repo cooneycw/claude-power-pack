@@ -8,6 +8,8 @@ import json
 import os
 import re
 import shutil
+import socket
+import stat
 import subprocess
 import sys
 import time
@@ -25,8 +27,13 @@ SCRIPTS = ROOT / "scripts"
 COMMANDS = ROOT / ".claude/commands/codex"
 # Pin the reviewed transitive executable surface, not ordinary command prose.
 RUNTIME_FINGERPRINTS = {
-    "delegated-launch.py": "59cea51059e50377656f68ef65710e88e0249a9a088d9900324398090e73a94c",
+    "delegated-launch.py": "e360423829cbdddcb570d7448c6f38e4fcdc564118a09dc4cd59482d2f89f230",
     "codex-child-env.sh": "caa642d2b034295bd9128a770c81f579339f589cbecf57ac3b8d5f272d0a2c12",
+    "delegated-run-issuer.py": "c52e56c8d3ac92effaf6058a3dcd9b9b3016eac392a95b31837b8ca5298a30b3",
+    "codex-delegate-ask.py": "db50f915aec07e0926694d9028d2dec676cbf1a383b4abfdee37b74b6c3e4d15",
+    "codex-delegate-exec.py": "24f28d05b6772726ba8191c2047700981f70dbc23052a0865fa3d57a14c009ae",
+    "codex-delegate-auto.py": "672240a42842612e113c3ecce20f7e22e7fbb84a1c932b25e9396033aef513a9",
+    "codex-delegate-review.py": "c6673b4c2606eac4af9e36dd32610a4a3fd5927fac65f03f9bed26a6994aa3e5",
 }
 ASK_ENTRY = "codex-delegate-ask.py"
 EXEC_ENTRY = "codex-delegate-exec.py"
@@ -38,10 +45,13 @@ ENTRY = {"ask": ASK_ENTRY, "exec": EXEC_ENTRY, "auto": AUTO_ENTRY, "code_review"
 # The fixture substitutes endpoint configuration inside a trusted test driver.
 # There is no deployment environment override for UID, registry, or issuer.
 DRIVER = """
-import importlib.util, os, sys
+import importlib.util, os, runpy, sys
 from pathlib import Path
 entry = Path(sys.argv.pop(1))
-spec = importlib.util.spec_from_file_location("cpp_delegated_test", entry.resolve())
+fixed_entry = runpy.run_path(str(entry))["ENTRY"]
+assert fixed_entry == entry.name
+launcher = entry.resolve().with_name("delegated-launch.py")
+spec = importlib.util.spec_from_file_location("cpp_delegated_test", launcher)
 module = importlib.util.module_from_spec(spec)
 sys.modules[spec.name] = module
 spec.loader.exec_module(module)
@@ -56,7 +66,7 @@ module.ISSUER_STATE = module.TRUST_ROOT / "issuer"
 if os.environ.get("FIXTURE_WRONG_ISSUER") == "yes":
     module.issuer_endpoint = lambda: None
     module.TRUST_UID += 1
-sys.exit(module.entry_main(entry.name))
+sys.exit(module.entry_main(fixed_entry))
 """
 
 MOCK = """
@@ -148,8 +158,8 @@ def routed(stage1_venue: tuple[Path, Path, dict[str, str]]) -> tuple[Path, Path,
     result = install_helpers(home=home)
     assert result.returncode == 0 and "FLOW_HELPERS: installed" in result.stdout
     scripts = home / ".claude/scripts"
-    for name in ENTRY.values():
-        assert (scripts / name).resolve() == SCRIPTS / "delegated-launch.py"
+    for name in (*ENTRY.values(), ISSUER_ENTRY):
+        assert (scripts / name).resolve() == SCRIPTS / name
     (checkout.parent / "issuer").mkdir(mode=0o700)
     git = shutil.which("git")
     if git is None:
@@ -172,6 +182,10 @@ def routed(stage1_venue: tuple[Path, Path, dict[str, str]]) -> tuple[Path, Path,
             "permitted.txt": {"actions": ["replace"], "preimage": sha(b"permitted"), "mode": 0o644},
         },
     })
+    registry = Path(env["FIXTURE_REGISTRY"])
+    deployment = json.loads(registry.read_bytes())
+    deployment["issuer_client_uid"] = os.geteuid()
+    registry.write_text(json.dumps(deployment))
     write_provider(provider, env, MOCK)
     return scripts, checkout, env
 
@@ -191,10 +205,19 @@ def broker(scripts: Path, checkout: Path, env: dict[str, str]):
     ) as service:
         try:
             for _ in range(100):
-                if endpoint.is_socket() or service.poll() is not None:
-                    break
-                time.sleep(0.015)
-            assert endpoint.is_socket() and service.poll() is None
+                if service.poll() is not None:
+                    pytest.fail(service.communicate()[1])
+                with socket.socket(socket.AF_UNIX) as probe:
+                    try:
+                        probe.connect(str(endpoint))
+                    except (FileNotFoundError, ConnectionRefusedError):
+                        time.sleep(0.015)
+                    else:
+                        break
+            else:
+                pytest.fail("issuer did not start listening")
+            info = endpoint.stat()
+            assert stat.S_IMODE(info.st_mode) == 0o600 and info.st_uid == os.geteuid()
             yield
         finally:
             service.terminate()
@@ -279,6 +302,17 @@ def test_fixed_entry_rejects_wrong_mode_and_replay_after_issuer_restart(routed):
     with broker(scripts, checkout, env):
         replay = dispatch(scripts, checkout, env, "ask", "ask-once")
         assert replay.returncode == 78 and replay.stdout == ""
+
+
+def test_issuance_refuses_an_owner_other_than_the_registered_client(routed):
+    scripts, checkout, env = routed
+    allowed = record(checkout, "ask", "client")
+    denied = record(checkout, "ask", "different-client", owner=allowed["owner"] + 1)
+    assert denied["owner"] != allowed["owner"]
+    result = issue(scripts, checkout, env, denied)
+    assert result.returncode == 78 and result.stdout == ""
+    assert not (checkout.parent / "issuer" / "admitted-different-client").exists()
+    assert issue(scripts, checkout, env, allowed).returncode == 0
 
 
 def test_caller_state_cannot_issue_modify_or_resurrect_a_run(routed):
@@ -409,7 +443,7 @@ def check_command(document: str, mode: str) -> None:
 def runtime_route(root: Path, fingerprints: dict[str, str]) -> None:
     for name in (*ENTRY.values(), ISSUER_ENTRY):
         alias = root / "scripts" / name
-        assert alias.is_symlink() and os.readlink(alias) == "delegated-launch.py", "unclassified helper indirection"
+        assert alias.is_file() and not alias.is_symlink(), "unclassified helper indirection"
     for name, expected in fingerprints.items():
         entry = root / "scripts" / name
         assert entry.is_file() and not entry.is_symlink() and sha(entry.read_bytes()) == expected, (
@@ -455,7 +489,7 @@ def test_frontmatter_cannot_grant_a_direct_or_checkout_helper_route() -> None:
 def test_runtime_aliases_and_transitive_helpers_are_closed(tmp_path: Path) -> None:
     runtime_route(ROOT, RUNTIME_FINGERPRINTS)
     (tmp_path / "scripts").mkdir()
-    for name in (*ENTRY.values(), ISSUER_ENTRY, *RUNTIME_FINGERPRINTS):
+    for name in RUNTIME_FINGERPRINTS:
         shutil.copy2(SCRIPTS / name, tmp_path / "scripts" / name, follow_symlinks=False)
     runtime_route(tmp_path, RUNTIME_FINGERPRINTS)
     alias = tmp_path / "scripts" / ENTRY["ask"]
@@ -465,7 +499,7 @@ def test_runtime_aliases_and_transitive_helpers_are_closed(tmp_path: Path) -> No
     with pytest.raises(AssertionError, match="helper indirection"):
         runtime_route(tmp_path, RUNTIME_FINGERPRINTS)
     alias.unlink()
-    alias.symlink_to("delegated-launch.py")
+    shutil.copy2(SCRIPTS / alias.name, alias)
     helper = tmp_path / "scripts" / "codex-child-env.sh"
     with helper.open("ab") as stream:
         stream.write(b"\ncodex exec -- injected\n")

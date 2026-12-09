@@ -237,10 +237,15 @@ class Workspace:
     routing: dict[str, Any]
 
 
-def provision(name: str, harness: str, mode: str) -> Workspace:
+def deployment_registry() -> dict[str, Any]:
     registry = json.loads(trusted_file(REGISTRY))
     if registry["schema"] != 1:
         raise StagingError("unknown deployment registry version")
+    return registry
+
+
+def provision(name: str, harness: str, mode: str) -> Workspace:
+    registry = deployment_registry()
     entry = registry["workspaces"][object_id(name)]
     if (entry["uid"], entry["harness"]) != (os.geteuid(), harness) or mode not in entry["modes"]:
         raise StagingError("workspace identity does not admit this owner, provider, and mode")
@@ -1087,10 +1092,19 @@ def private_issuer(fd: int) -> None:
         raise StagingError("run issuer requires exclusive trusted state")
 
 
-def issue_run(state: int, payload: bytes) -> None:
+def issuer_client_uid() -> int:
+    uid = deployment_registry()["issuer_client_uid"]
+    if type(uid) is not int or not 0 <= uid < 2**32 - 1:
+        raise StagingError("invalid issuer client UID")
+    require_distinct_worker(uid)
+    return uid
+
+
+def issue_run(state: int, payload: bytes, client_uid: int) -> None:
     private_issuer(state)
     record = run_record(payload)
-    require_distinct_worker(record["owner"])
+    if record["owner"] != client_uid:
+        raise StagingError("run owner must be the configured issuer client")
     create_entry(state, "admitted-" + record["run"], payload)
 
 
@@ -1147,11 +1161,13 @@ def issuer_endpoint() -> None:
     issuer_anchor(ISSUER_SOCKET.parent)
 
 
-def serve_claim(state: int, channel: socket.socket) -> None:
+def serve_claim(state: int, channel: socket.socket, client_uid: int) -> None:
     channel.settimeout(3)
     try:
+        if peer_uid(channel) != client_uid:
+            raise StagingError("run issuer client is untrusted")
         query = json_fields(receive_frame(channel, 512), {"run", "mode"})
-        payload = consume_run(state, query["run"], query["mode"], peer_uid(channel))
+        payload = consume_run(state, query["run"], query["mode"], client_uid)
         send_frame(channel, b"+" + payload)
     except (OSError, ValueError, StagingError, TypeError, KeyError):
         try:
@@ -1188,19 +1204,21 @@ def issuer_main() -> int:
         issuer_anchor(ISSUER_STATE)
         with directory(ISSUER_STATE) as fd:
             private_issuer(fd)
+            client_uid = issuer_client_uid()
             if args.issue:
-                issue_run(fd, sys.stdin.buffer.read(MAX_RECORD + 1))
+                issue_run(fd, sys.stdin.buffer.read(MAX_RECORD + 1), client_uid)
                 return 0
             issuer_endpoint()
             with socket.socket(socket.AF_UNIX) as listener:
                 listener.bind(str(ISSUER_SOCKET))
                 try:
-                    os.chmod(ISSUER_SOCKET, 0o666)
+                    os.chmod(ISSUER_SOCKET, 0o600)
+                    os.chown(ISSUER_SOCKET, client_uid, -1)
                     listener.listen(16)
                     while True:
                         channel, _ = listener.accept()
                         with channel:
-                            serve_claim(fd, channel)
+                            serve_claim(fd, channel, client_uid)
                 finally:
                     ISSUER_SOCKET.unlink()
     except (OSError, ValueError, StagingError, TypeError, KeyError) as error:

@@ -1,1 +1,11 @@
-delegated-launch.py
+#!/usr/bin/python3 -I
+"""Fixed synthetic Codex ask entry."""
+from pathlib import Path
+from runpy import run_path
+
+ENTRY = "codex-delegate-ask.py"
+
+
+if __name__ == "__main__":
+    launcher = run_path(str(Path(__file__).resolve().with_name("delegated-launch.py")))
+    raise SystemExit(launcher["dispatch_entry"](ENTRY))
