@@ -1,26 +1,61 @@
-# Codex child configuration check
+# Managed Codex child home
 
-`codex-child-env.sh CODEX_HOME WORKTREE` checks the local configuration used
-by the managed implementation and review runners. It needs Python 3.11 or
-later and reports an unavailable parser by name.
+Both managed Codex runners create a per-run `CODEX_HOME` with mode `0700`
+inside their own temporary directory under `${TMPDIR:-/tmp}`. The caller's
+home must provide a readable, nonempty JSON object in `auth.json` and an
+existing `sessions/` directory. Python 3.11 or later is required for TOML
+parsing. Admission errors name the affected file or key.
 
-The check reads `/etc/codex/config.toml`, `CODEX_HOME/config.toml` and each
-`.codex/config.toml` between the Git worktree root and the physical launch
-directory. Absent files are allowed. An existing file must be regular,
-readable and valid TOML. The check refuses `mcp_servers`,
-`shell_environment_policy` and `sandbox_workspace_write.network_access=true`,
-including inside profile tables. It names the blocked key without printing
-configuration values. It applies to every listed file even if Codex would
-consider that file inactive or override the setting. For allowed entries,
-Codex applies its own precedence.
+The shipped runner copies the login to a regular `auth.json` with mode
+`0400` in one process. For OAuth it clears `tokens.refresh_token` in the
+copy. Codex 0.167.1 requires the empty field to parse this access-only
+login. API-key credentials are copied byte for byte. A child whose access
+token expires fails with an authentication error. Rerun it after refreshing
+the caller's login. The caller's credential file retains its original bytes.
+The built-in Codex credential writer follows writable symlinks, which is
+why the private credential is a regular file. Commands with full filesystem
+access retain the account's permissions on absolute paths.
 
-Both runners pin approval to `never` and workspace-write network access to
-`false`. They also supply an empty MCP map and an explicit child shell
-environment policy. Codex 0.167.1 merges table overrides. Admission therefore
-depends on the file check to refuse unsafe entries in the inspected layers.
+The generated `config.toml` copies `model` and `model_reasoning_effort` when
+present. Put these settings at top level in the caller's `CODEX_HOME/config.toml`
+if they were previously selected through a profile. Codex 0.167.1 rejects
+the legacy top-level `profile` key, and its replacement `--profile` flag
+does not apply to app-server. The child omits both `profile` and `profiles`.
 
-The guard leaves the login, allowed settings and rollout history in the
-caller's `CODEX_HOME`. Profile selection, login contents, hooks, plugin
-settings and managed requirements such as `/etc/codex/requirements.toml`
-remain outside the checked key families and files. The runners and the
-normal session launcher own those settings.
+The runner reports known omitted source keys on one stderr line, using
+fixed key names and the family label `*_env`. The allowlist keeps MCP
+servers, shell environment policy, environment tables and `notify` commands
+out of the generated file. `projects` belongs to the caller's trust rules,
+`log_dir` to its logging, and `tui` and `check_for_update_on_startup` to its
+interactive session. The runners choose the sandbox from the lane's
+environment and pin approval to `never`, workspace-write network to `false`,
+and web search to `disabled`. They also pin the file credential store on
+execution and set the child shell policy so Git's indexed resets are retained.
+
+The check parses the caller's `config.toml`, `/etc/codex/config.toml` and
+each worktree `.codex/config.toml` from the Git root to the physical launch
+directory. An existing file must be regular, readable and valid TOML. The
+system and worktree checks refuse `mcp_servers`, `shell_environment_policy`
+and `sandbox_workspace_write.network_access=true`, including in nested
+tables and inactive layers. Codex merges table overrides, so the empty
+MCP CLI override alone cannot clear a configured server. System and worktree
+keys outside these families and managed `/etc/codex/requirements.toml` are
+outside the check's scope. The standalone diagnostic
+`codex-child-env.sh CODEX_HOME WORKTREE` also checks the source home against
+the refused families because it does not prepare a filtered child.
+
+The private `sessions/` link writes rollouts to the original directory
+used by CPP receipts and the original Kyle native-history mount. The private
+SQLite caches, logs, installation ID and other state are discarded at cleanup.
+Native rollout lookup and CPP receipt model lookup still use the original
+history. Features requiring discarded state, such as resuming by a private
+state database or relying on private logs, are outside the runner contract.
+The runner cleans up its private home at exit and on `INT`, `TERM` and `HUP`.
+The file-capture paths and exit markers belong to the caller.
+
+The installed Codex app-server wrote a rollout through the sessions link
+outside its worktree without a model call. This measured the core process.
+The worker lacked bubblewrap, so tool-sandbox execution remains unqualified
+there. The link adds no sandbox write roots. A `danger-full-access` command
+can still change writable files in the original history using the account's
+filesystem permissions.

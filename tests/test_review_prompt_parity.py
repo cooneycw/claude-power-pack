@@ -52,7 +52,7 @@ def normalized(text: str) -> str:
 def review_prompt() -> str:
     text = REVIEW_HELPER.read_text(encoding="utf-8")
     start = text.index('"You are reviewing a code change as an independent reviewer.')
-    return normalized(text[start : text.index('> "$STREAM"', start)])
+    return normalized(text[start : text.index("\n\ncodex_run_child ", start)])
 
 
 def git(repo: Path, *args: str) -> str:

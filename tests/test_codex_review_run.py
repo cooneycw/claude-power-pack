@@ -24,11 +24,16 @@ from __future__ import annotations
 
 import json
 import os
+import queue
 import re
 import shlex
 import shutil
+import signal
 import subprocess
 import sys
+import threading
+import time
+from hashlib import sha256
 from pathlib import Path
 
 import pytest
@@ -61,6 +66,114 @@ UNSAFE_CODEX_CONFIGS = {
     ),
     "invalid-toml": ("[broken", "could not read or parse"),
 }
+
+MANAGED_CODEX_CONFIG = """approval_policy = "on-request"
+check_for_update_on_startup = false
+log_dir = "/unused"
+notify = ["/bin/false"]
+sandbox_mode = "danger-full-access"
+web_search = "live"
+[mcp_servers.kyle-substrate]
+command = "/bin/false"
+[projects."/unused"]
+trust_level = "trusted"
+[tui]
+notifications = false
+"""
+
+PLANTED_CODEX_CONFIG = """model = "gpt-5.2"
+model_reasoning_effort = "medium"
+profile = "fixture"
+notify = ["/bin/false"]
+web_search = "live"
+[mcp_servers.github-fixture]
+command = "/bin/false"
+[mcp_servers.github-fixture.env]
+FIXTURE_TOKEN = "synthetic-mcp-value"
+[shell_environment_policy.set]
+FIXTURE_KEY = "synthetic-shell-value"
+[sandbox_workspace_write]
+network_access = true
+[profiles.fixture]
+model = "fixture-profile-model"
+[ignored_env]
+FIXTURE_OTHER_KEY = "synthetic-env-value"
+"""
+
+REFRESH_CANARY = "synthetic-parent-refresh-never-forward"
+AUTH_FIXTURE = json.dumps({
+    "auth_mode": "chatgpt",
+    "tokens": {"access_token": "synthetic-access", "refresh_token": REFRESH_CANARY},
+}).encode()
+
+CODEX_HOME_OBSERVER = """\
+import json
+import os
+import stat
+import tomllib
+from pathlib import Path
+
+home = Path(os.environ["CODEX_HOME"])
+auth = home / "auth.json"
+data = json.loads(auth.read_bytes())
+tokens = data.get("tokens", {})
+config = tomllib.loads((home / "config.toml").read_text())
+(home / "sessions" / "fixture-child-rollout").write_text("synthetic-rollout")
+observed = {
+    "path": str(home),
+    "mode": stat.S_IMODE(home.stat().st_mode),
+    "auth_mode": stat.S_IMODE(auth.stat().st_mode),
+    "auth_symlink": auth.is_symlink(),
+    "sessions_symlink": (home / "sessions").is_symlink(),
+    "access_forwarded": tokens.get("access_token") == "synthetic-access",
+    "has_refresh_secret": bool(tokens.get("refresh_token")),
+    "allowed_config": {key: config[key] for key in config.keys() & {"model", "model_reasoning_effort"}},
+    "config_keys": sorted(config),
+}
+target = Path.cwd().parent / "child-home-observed.json"
+temporary = target.with_suffix(".tmp")
+temporary.write_text(json.dumps(observed))
+temporary.replace(target)
+"""
+
+
+def assert_private_codex_home(work: Path, source: Path, expected_config: dict[str, str]) -> None:
+    observed = json.loads((work.parent / "child-home-observed.json").read_text(encoding="utf-8"))
+    home = Path(observed.pop("path"))
+    assert not home.exists()
+    assert observed == {
+        "mode": 0o700, "auth_mode": 0o400, "auth_symlink": False, "sessions_symlink": True,
+        "access_forwarded": True, "has_refresh_secret": False,
+        "allowed_config": expected_config, "config_keys": sorted(expected_config),
+    }
+    assert (source / "sessions/fixture-child-rollout").read_text(encoding="utf-8") == "synthetic-rollout"
+    assert (source / "auth.json").read_bytes() == AUTH_FIXTURE
+
+
+def assert_filtered_codex_diagnostic(stderr: str, planted_config: bool) -> None:
+    prefix = "Codex private config omitted source keys: "
+    omitted, = [line.removeprefix(prefix) for line in stderr.splitlines() if line.startswith(prefix)]
+    keys = set(omitted.split(", "))
+    assert {"mcp_servers", "notify"} <= keys
+    if planted_config:
+        assert {"profile", "profiles", "*_env", "shell_environment_policy"} <= keys
+    assert "fixture" not in omitted and "synthetic" not in omitted
+
+
+def interrupt_after_child_start(
+    proc: subprocess.Popen[str], ready: Path, interruption: signal.Signals,
+) -> tuple[str, str]:
+    try:
+        deadline = time.monotonic() + 8
+        while not ready.exists() and proc.poll() is None and time.monotonic() < deadline:
+            time.sleep(0.02)
+        assert ready.exists(), "runner did not start the fixture child"
+        proc.send_signal(interruption)
+        return proc.communicate(timeout=8)
+    finally:
+        if proc.poll() is None:
+            os.killpg(proc.pid, signal.SIGKILL)
+            proc.communicate(timeout=8)
 
 
 def review_stage(name: str) -> str:
@@ -112,6 +225,9 @@ if [ "$1" = sandbox ]; then
 fi
 if [ "$1" = exec ]; then
     record_environment > "${0%/*}/../review-env.txt"
+    if [ "${STUB_OBSERVE_PRIVATE_HOME:-0}" = 1 ]; then
+        python3 -I "${0%/*}/observe-private-home.py" || exit 99
+    fi
     if [ "${STUB_CHECK_SCOPED_GIT:-0}" = 1 ]; then
         for setting in credential.https://fixture.invalid.helper remote.origin.proxy remote.origin.proxyauthmethod; do
             value=$(git config --get "$setting") || value=missing
@@ -123,6 +239,11 @@ if [ "$1" = exec ]; then
     printf '%s\\n' "$@" > "$STUB_ARGS"
     cat > /dev/null
     printf '{"type":"thread.started","thread_id":"%s"}\\n' "$STUB_THREAD"
+    if [ "${STUB_BLOCK:-0}" = 1 ]; then
+        printf '%s\\n' 'fixture-before-signal'
+        mv "${0%/*}/../child-home-observed.json" "${0%/*}/../child-home-ready"
+        exec sleep 60
+    fi
     if [ "${STUB_SKIP_COMMAND_EVIDENCE:-0}" != 1 ]; then
         printf '%s\\n' '{"type":"item.completed","item":{"type":"command_execution",\
 "command":"git rev-parse HEAD","status":"completed","exit_code":0,"aggregated_output":"fixture"}}'
@@ -168,6 +289,7 @@ def configure_review_stub(path: Path, env: dict[str, str]) -> None:
 def fixture_codex_home(path: Path) -> Path:
     path.mkdir(parents=True, exist_ok=True)
     (path / "auth.json").write_text("{}", encoding="utf-8")
+    (path / "sessions").mkdir(exist_ok=True)
     return path
 
 
@@ -180,7 +302,8 @@ def _fixture(tmp_path: Path) -> tuple[Path, dict[str, str]]:
     stub_dir = tmp_path / "stub"
     stub_dir.mkdir()
     for name, body in (("codex", CODEX_ENV_RECORDER.format(interpreter=sys.executable)),
-                       ("codex-child", CODEX_STUB), ("curl", "#!/bin/sh\nexit 7\n")):
+                       ("codex-child", CODEX_STUB), ("observe-private-home.py", CODEX_HOME_OBSERVER),
+                       ("curl", "#!/bin/sh\nexit 7\n")):
         (stub_dir / name).write_text(body, encoding="utf-8")
         (stub_dir / name).chmod(0o755)
     home = tmp_path / "home"
@@ -945,7 +1068,7 @@ def test_review_without_codex_home_names_the_refusal_before_launch(tmp_path: Pat
 
 
 @requires_git
-@pytest.mark.parametrize("shape", ["missing-dir", "missing-auth", "empty-auth", "non-file-auth"])
+@pytest.mark.parametrize("shape", ["missing-dir", "missing-auth", "empty-auth", "non-file-auth", "dangling", "invalid"])
 def test_review_refuses_unusable_codex_login_before_launch(tmp_path: Path, shape: str) -> None:
     work, env = _fixture(tmp_path)
     auth = Path(env["CODEX_HOME"]) / "auth.json"
@@ -959,6 +1082,10 @@ def test_review_refuses_unusable_codex_login_before_launch(tmp_path: Path, shape
             auth.touch()
         elif shape == "non-file-auth":
             auth.mkdir()
+        elif shape == "dangling":
+            auth.symlink_to(tmp_path / "absent-auth.json")
+        elif shape == "invalid":
+            auth.write_text("{", encoding="utf-8")
     proc, _ = _review(work, env)
     try:
         assert proc.returncode == 3 and diagnostic in proc.stderr, proc.stdout + proc.stderr
@@ -968,10 +1095,122 @@ def test_review_refuses_unusable_codex_login_before_launch(tmp_path: Path, shape
 
 
 @requires_git
-@pytest.mark.parametrize("case", UNSAFE_CODEX_CONFIGS)
-def test_review_stops_before_any_codex_process_for_unsafe_config(tmp_path: Path, case: str) -> None:
+@pytest.mark.skipif(os.geteuid() == 0, reason="requires non-root to observe an unreadable login")
+def test_review_refuses_unreadable_source_auth(tmp_path: Path) -> None:
     work, env = _fixture(tmp_path)
-    text, key = UNSAFE_CODEX_CONFIGS[case]
+    (Path(env["CODEX_HOME"]) / "auth.json").chmod(0)
+    proc, _ = _review(work, env)
+    assert proc.returncode == 3 and "CODEX_HOME/auth.json" in proc.stderr
+    assert _calls(env) == []
+
+
+@requires_git
+def test_review_requires_the_original_sessions_directory(tmp_path: Path) -> None:
+    work, env = _fixture(tmp_path)
+    sessions = Path(env["CODEX_HOME"]) / "sessions"
+    shutil.rmtree(sessions)
+    proc, _ = _review(work, env)
+    assert proc.returncode == 3 and "CODEX_HOME/sessions" in proc.stderr
+    assert _calls(env) == [] and not sessions.exists()
+
+
+@pytest.fixture
+def real_codex() -> str:
+    executable = shutil.which("codex")
+    if not executable or subprocess.check_output([executable, "--version"], text=True).strip() != "codex-cli 0.167.1":
+        pytest.skip("requires real codex-cli 0.167.1 for a local config or file-store probe")
+    return executable
+
+
+def _prepare_probe_home(tmp_path: Path, work: Path, source: Path, env: dict[str, str]) -> Path:
+    destination = tmp_path / "private-codex"
+    result = subprocess.run(
+        ["bash", "-c", '. "$1"; codex_check_config "$2" "$3" "$4"', "probe", str(CHILD_ENV_HELPER),
+         str(source), str(work), str(destination)],
+        cwd=work, env=env, capture_output=True, text=True, timeout=10,
+    )
+    assert result.returncode == 0, result.stderr
+    return destination
+
+
+@requires_git
+def test_real_codex_config_read_discards_source_settings(tmp_path: Path, real_codex: str) -> None:
+    work, env = _fixture(tmp_path)
+    source = Path(env["CODEX_HOME"])
+    (source / "config.toml").write_text(PLANTED_CODEX_CONFIG, encoding="utf-8")
+    child = _prepare_probe_home(tmp_path, work, source, env)
+    proc = subprocess.Popen(
+        ["bash", "-c", '. "$1"; exec "$2" "${CODEX_CHILD_CONFIG[@]}" app-server', "probe",
+         str(CHILD_ENV_HELPER), real_codex],
+        cwd=work, env={"PATH": ISOLATED_PATH, "HOME": env["HOME"], "CODEX_HOME": str(child),
+                       "OPENAI_BASE_URL": "http://127.0.0.1:9/v1"},
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
+    )
+    with proc:
+        responses = queue.Queue()
+        assert proc.stdout and proc.stdin
+
+        def read_responses():
+            for line in proc.stdout:
+                responses.put(json.loads(line))
+
+        reader = threading.Thread(target=read_responses, daemon=True)
+        reader.start()
+        try:
+            client = {"name": "local-config-test", "version": "1"}
+            for request in (
+                {"id": 1, "method": "initialize", "params": {"clientInfo": client}},
+                {"method": "initialized"},
+                {"id": 2, "method": "config/read", "params": {"cwd": str(work)}},
+            ):
+                proc.stdin.write(json.dumps(request) + "\n")
+                proc.stdin.flush()
+                if "id" in request:
+                    while (response := responses.get(timeout=5)).get("id") != request["id"]:
+                        pass
+                    assert "result" in response, f"local {request['method']} failed"
+            config = response["result"]["config"]
+            assert config["model"] == "gpt-5.2" and config["model_reasoning_effort"] == "medium"
+            assert config["approval_policy"] == "never" and config["web_search"] == "disabled"
+            assert config["sandbox_workspace_write"]["network_access"] is False
+            assert not config.get("mcp_servers") and not config.get("notify")
+            assert not config["shell_environment_policy"].get("set") and not config.get("profiles")
+        finally:
+            proc.stdin.close()
+            try:
+                proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+            reader.join(timeout=5)
+
+
+@requires_git
+def test_real_codex_file_writer_preserves_source_auth(tmp_path: Path, real_codex: str) -> None:
+    work, env = _fixture(tmp_path)
+    source = Path(env["CODEX_HOME"])
+    auth = source / "auth.json"
+    auth.write_bytes(b'{"OPENAI_API_KEY":"synthetic-api-key-for-fixture","auth_mode":"apikey"}')
+    auth.chmod(0o600)
+    original = sha256(auth.read_bytes()).digest()
+    child = _prepare_probe_home(tmp_path, work, source, env)
+    child_auth = child / "auth.json"
+    child_env = {"PATH": ISOLATED_PATH, "HOME": env["HOME"], "CODEX_HOME": str(child),
+                 "OPENAI_BASE_URL": "http://127.0.0.1:9/v1"}
+    store = [real_codex, "-c", 'cli_auth_credentials_store="file"', "login"]
+    assert sha256(child_auth.read_bytes()).digest() == original
+    status = subprocess.run([*store, "status"], cwd=work, env=child_env, capture_output=True, timeout=10)
+    assert status.returncode == 0
+    update = subprocess.run([*store, "--with-api-key"], cwd=work, env=child_env, input=b"synthetic-new-key\n",
+                            capture_output=True, timeout=10)
+    assert update.returncode == 1 and b"read-only" in update.stderr
+    assert sha256(auth.read_bytes()).digest() == sha256(child_auth.read_bytes()).digest() == original
+    assert not child_auth.is_symlink() and child_auth.stat().st_mode & 0o777 == 0o400
+
+
+@requires_git
+def test_review_stops_before_any_codex_process_for_invalid_source_config(tmp_path: Path) -> None:
+    work, env = _fixture(tmp_path)
+    text, key = UNSAFE_CODEX_CONFIGS["invalid-toml"]
     (Path(env["CODEX_HOME"]) / "config.toml").write_text(text + "\n", encoding="utf-8")
     proc, _ = _review(work, env)
     try:
@@ -980,6 +1219,56 @@ def test_review_stops_before_any_codex_process_for_unsafe_config(tmp_path: Path,
         assert "synthetic" not in proc.stderr
     finally:
         _cleanup_stream(proc.stdout)
+
+
+@requires_git
+@pytest.mark.parametrize("config", [MANAGED_CODEX_CONFIG, PLANTED_CODEX_CONFIG], ids=["managed", "planted"])
+@pytest.mark.parametrize("child_rc", [0, 17], ids=["success", "nonzero"])
+def test_review_starts_with_a_filtered_child_codex_home(tmp_path: Path, config: str, child_rc: int) -> None:
+    work, env = _fixture(tmp_path)
+    source = Path(env["CODEX_HOME"])
+    (source / "config.toml").write_text(config, encoding="utf-8")
+    (source / "auth.json").write_bytes(AUTH_FIXTURE)
+    proc, transcript = _review(work, env, STUB_OBSERVE_PRIVATE_HOME="1", STUB_EXEC_RC=str(child_rc))
+    try:
+        assert proc.returncode == (3 if child_rc else 0) and "exec" in _calls(env), proc.stdout + proc.stderr
+        expected = {"model": "gpt-5.2", "model_reasoning_effort": "medium"}
+        assert_private_codex_home(work, source, expected if config == PLANTED_CODEX_CONFIG else {})
+        assert REFRESH_CANARY not in proc.stdout + proc.stderr + Path(env["STUB_ARGS"]).read_text(encoding="utf-8")
+        if transcript.exists():
+            assert REFRESH_CANARY not in transcript.read_text(encoding="utf-8")
+        marker = re.search(r"^CODEX_REVIEW_STREAM: (.+)$", proc.stdout, re.M)
+        if marker:
+            assert REFRESH_CANARY not in Path(marker[1]).read_text(encoding="utf-8")
+        assert_filtered_codex_diagnostic(proc.stderr, config == PLANTED_CODEX_CONFIG)
+    finally:
+        _cleanup_stream(proc.stdout)
+
+
+@requires_git
+@pytest.mark.parametrize("interruption", [signal.SIGINT, signal.SIGTERM, signal.SIGHUP])
+def test_review_cleans_the_private_home_and_keeps_output_on_signal(
+    tmp_path: Path, interruption: signal.Signals,
+) -> None:
+    work, env = _fixture(tmp_path)
+    source = Path(env["CODEX_HOME"])
+    (source / "auth.json").write_bytes(AUTH_FIXTURE)
+    configure_review_stub(tmp_path / "stub/codex-child", {**env, "STUB_OBSERVE_PRIVATE_HOME": "1", "STUB_BLOCK": "1"})
+    proc = subprocess.Popen(["bash", str(HELPER), "--transcript", str(tmp_path / "transcript.md")],
+                            cwd=work, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                            start_new_session=True)
+    ready = tmp_path / "child-home-ready"
+    out, err = interrupt_after_child_start(proc, ready, interruption)
+    try:
+        assert proc.returncode == 128 + interruption and f"CODEX_REVIEW_EXIT={proc.returncode}" in err
+        marker = re.search(r"^CODEX_REVIEW_STREAM: (.+)$", out, re.M)
+        assert marker, out
+        stream = Path(marker[1]).read_text(encoding="utf-8")
+        assert "fixture-before-signal" in stream and REFRESH_CANARY not in out + err + stream
+        ready.rename(tmp_path / "child-home-observed.json")
+        assert_private_codex_home(work, source, {})
+    finally:
+        _cleanup_stream(out)
 
 
 @requires_git

@@ -63,13 +63,18 @@ if [[ ! -r $script_dir/codex-child-env.sh ]]; then
 fi
 # shellcheck disable=SC1091 # Resolved and checked beside the installed runner.
 . "$script_dir/codex-child-env.sh"
-codex_check_config "$codex_home" "$worktree" || exit 1
+# shellcheck disable=SC2034 # The sourced child runner and signal handler use this PID.
+CODEX_CHILD_PID=""
+trap 'codex_exit_on_signal 129' HUP
+trap 'codex_exit_on_signal 130' INT
+trap 'codex_exit_on_signal 143' TERM
 
 if ! auto_home=$(mktemp -d "${TMPDIR:-/tmp}/codex-auto-home.XXXXXX") ||
     ! mkdir -p -- "$auto_home/.config/gh"; then
     echo "STOP: could not create a private HOME for Codex" >&2
     exit 1
 fi
+codex_check_config "$codex_home" "$worktree" "$auto_home/codex" || exit 1
 auto_git_config="$auto_home/.gitconfig"
 if ! git config --file "$auto_git_config" safe.directory "$worktree"; then
     echo "STOP: could not configure Git for the selected worktree" >&2
@@ -85,7 +90,7 @@ if { [[ -n $git_name ]] && ! git config --file "$auto_git_config" user.name "$gi
 fi
 
 auto_env=(
-    PATH="$PATH" HOME="$auto_home" CODEX_HOME="$codex_home" CODEX_AUTO_SANDBOX="$sandbox"
+    PATH="$PATH" HOME="$auto_home" CODEX_HOME="$auto_home/codex" CODEX_AUTO_SANDBOX="$sandbox"
     LANG=C.UTF-8 LC_ALL=C.UTF-8 GH_CONFIG_DIR="$auto_home/.config/gh" GH_PROMPT_DISABLED=1
     GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL="$auto_git_config"
     GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=false GIT_SSH_COMMAND=false
@@ -119,15 +124,10 @@ else
     stderr_output="$output.stderr"
 fi
 
-# Keep the status of the unpiped Codex call. Opening stderr after stdout keeps
-# the initial run's two streams together. The retry keeps stderr separate.
-if [[ $stderr_output == "$output" ]]; then
+# Keep the status of the unpiped Codex call and the retry's separate stderr.
+codex_run_child /dev/null "$output" "$stderr_output" \
     env -i "${auto_env[@]}" codex exec --json "${CODEX_CHILD_CONFIG[@]}" -c 'cli_auth_credentials_store="file"' \
-        -C "$worktree" --sandbox "$sandbox" -- "$prompt" </dev/null >"$output" 2>&1
-else
-    env -i "${auto_env[@]}" codex exec --json "${CODEX_CHILD_CONFIG[@]}" -c 'cli_auth_credentials_store="file"' \
-        -C "$worktree" --sandbox "$sandbox" -- "$prompt" </dev/null >"$output" 2>"$stderr_output"
-fi
+    -C "$worktree" --sandbox "$sandbox" -- "$prompt"
 child_exit=$?
 "$guard" --strict
 case $? in

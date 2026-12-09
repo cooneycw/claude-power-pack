@@ -45,12 +45,11 @@ the C locale. It selects the sandbox from `CODEX_REVIEW_SANDBOX` alone,
 defaulting to `read-only`.
 
 Set `CODEX_HOME` in the session to the directory with the file-backed Codex
-login, such as the host caller's `~/.codex`. Before launching any Codex
-process, the runner requires an accessible directory and a readable, regular,
-nonempty `auth.json`. A link to the dedicated login file is accepted. On a host,
-set `cli_auth_credentials_store = "file"` in the Codex configuration before
-signing in with `codex login`. The runner selects that store and Codex
-validates the credential contents.
+login and an existing `sessions/` directory, such as the host caller's
+`~/.codex`. On a host, set `cli_auth_credentials_store = "file"` before
+signing in with `codex login`. The runner prepares an access-only copy
+before its first Codex process. The review resolves model evidence in the
+original history after removing [the private child home](codex-child-env.md).
 The runner gives every Codex invocation the same restricted environment.
 The private Git configuration and indexed Git resets clear credential helpers,
 HTTP headers, and proxies, including URL-scoped settings and named-remote proxy

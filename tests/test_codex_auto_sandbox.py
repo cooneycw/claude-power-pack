@@ -6,6 +6,7 @@ import os
 import re
 import shlex
 import shutil
+import signal
 import subprocess
 import sys
 import threading
@@ -20,7 +21,18 @@ import pytest
 from markdown_it import MarkdownIt
 
 from tests.isolated_env import ISOLATED_PATH
-from tests.test_codex_review_run import UNSAFE_CODEX_CONFIGS
+from tests.test_codex_review_run import (
+    AUTH_FIXTURE,
+    CODEX_HOME_OBSERVER,
+    MANAGED_CODEX_CONFIG,
+    PLANTED_CODEX_CONFIG,
+    REFRESH_CANARY,
+    UNSAFE_CODEX_CONFIGS,
+    assert_filtered_codex_diagnostic,
+    assert_private_codex_home,
+    fixture_codex_home,
+    interrupt_after_child_start,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 COMMANDS = ROOT / ".claude/commands/codex"
@@ -160,9 +172,7 @@ def auto_run(tmp_path: Path):
     bin_dir.mkdir()
     home = tmp_path / "home"
     home.mkdir()
-    codex_home = tmp_path / "codex-home"
-    codex_home.mkdir()
-    (codex_home / "auth.json").write_text("{}", encoding="utf-8")
+    codex_home = fixture_codex_home(tmp_path / "codex-home")
     env = {
         "PATH": f"{bin_dir}:{ISOLATED_PATH}",  # negative-fixture: allow PATH selects the stubs and Git
         "HOME": str(home),
@@ -184,6 +194,7 @@ def auto_run(tmp_path: Path):
         'echo guard >> trace\nexit "${STUB_GUARD_RC:-0}"\n', encoding="utf-8",
     )
     codex = bin_dir / "codex"
+    (bin_dir / "observe-private-home.py").write_text(CODEX_HOME_OBSERVER, encoding="utf-8")
     codex.write_text(
         '#!/bin/bash\ncompgen -e > env-names\n'
         'for key in "${!GIT_CONFIG_KEY_@}"; do\n'
@@ -192,6 +203,9 @@ def auto_run(tmp_path: Path):
         '. "${0%/*}/auto-stub-config"\nprintf "%s\\n" "$@" > argv\n'
         'test -s .git/delegated-pre-exec-head && ! read -r unexpected || exit 92\n'
         'echo child > trace\n'
+        'if [ "$STUB_OBSERVE_PRIVATE_HOME" = 1 ]; then\n'
+        '  python3 -I "${0%/*}/observe-private-home.py" || exit 99\n'
+        'fi\n'
         'if [ "$STUB_TRANSPORT" = 1 ]; then\n'
         '  test -r "$CODEX_HOME/auth.json" || exit 93\n'
         '  git status --porcelain > local-status && git diff --quiet HEAD && '
@@ -212,6 +226,10 @@ def auto_run(tmp_path: Path):
         '  echo "$?" > uv-rc\n'
         'fi\n'
         'if [ -n "$STUB_JSONL" ]; then cat "$STUB_JSONL"; else echo jsonl-output; echo error-output >&2; fi\n'
+        'if [ "$STUB_BLOCK" = 1 ]; then\n'
+        '  mv ../child-home-observed.json ../child-home-ready\n'
+        '  exec sleep 60\n'
+        'fi\n'
         'exit "${STUB_CHILD_RC:-0}"\n',
         encoding="utf-8",
     )
@@ -231,19 +249,22 @@ def auto_run(tmp_path: Path):
 
     def invoke(*extra: str, mode: str | None = None, guard_rc: int = 0, child_rc: int = 0,
                jsonl: str = "", overrides: dict[str, str] | None = None, exercise_transport: bool = False,
-               exercise_offline_uv: bool = False):
+               exercise_offline_uv: bool = False, observe_private_home: bool = False, block: bool = False):
         (bin_dir / "auto-stub-config").write_text(
             f"STUB_CHILD_RC={child_rc}\nSTUB_JSONL={shlex.quote(jsonl)}\n"
-            f"STUB_TRANSPORT={int(exercise_transport)}\nSTUB_OFFLINE_UV={int(exercise_offline_uv)}\n",
+            f"STUB_TRANSPORT={int(exercise_transport)}\nSTUB_OFFLINE_UV={int(exercise_offline_uv)}\n"
+            f"STUB_OBSERVE_PRIVATE_HOME={int(observe_private_home)}\nSTUB_BLOCK={int(block)}\n",
             encoding="utf-8",
         )
         child_env = {**env, **(overrides or {}), "STUB_GUARD_RC": str(guard_rc)}
         if mode is not None:
             child_env["CODEX_AUTO_SANDBOX"] = mode
-        return subprocess.run(
-            [str(runner), str(checkout), str(prompt), issue, *extra], cwd=tmp_path,
-            env=child_env, input="parent stdin must not reach Codex\n", capture_output=True, text=True, timeout=10,
-        )
+        argv = [str(runner), str(checkout), str(prompt), issue, *extra]
+        if block:
+            return subprocess.Popen(argv, cwd=tmp_path, env=child_env, stdin=subprocess.DEVNULL,
+                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True)
+        return subprocess.run(argv, cwd=tmp_path, env=child_env, input="parent stdin must not reach Codex\n",
+                              capture_output=True, text=True, timeout=10)
 
     yield checkout, head, initial, retry, invoke
     for path in (initial, retry, retry.with_suffix(".jsonl.stderr")):
@@ -419,7 +440,8 @@ def test_implementation_reuses_the_callers_warmed_uv_cache(auto_run, tmp_path: P
 
 
 @requires_git
-@pytest.mark.parametrize("shape", ["unset", "missing-dir", "missing-auth", "empty-auth", "non-file-auth"])
+@pytest.mark.parametrize("shape", ["unset", "missing-dir", "missing-auth", "empty-auth", "non-file-auth", "dangling",
+                                   "invalid"])
 def test_implementation_refuses_unusable_codex_login(auto_run, shape: str) -> None:
     checkout, _, initial, _, invoke = auto_run
     home = checkout.parent / "codex-home"
@@ -435,25 +457,91 @@ def test_implementation_refuses_unusable_codex_login(auto_run, shape: str) -> No
             auth.touch()
         elif shape == "non-file-auth":
             auth.mkdir()
+        elif shape == "dangling":
+            auth.symlink_to(home / "absent-auth.json")
+        elif shape == "invalid":
+            auth.write_text("{", encoding="utf-8")
     proc = invoke(overrides={"CODEX_HOME": override})
     assert proc.returncode == 1 and "CODEX_HOME" in proc.stderr
     assert not (checkout / "argv").exists() and not initial.exists()
 
 
 @requires_git
+@pytest.mark.skipif(os.geteuid() == 0, reason="requires non-root to observe an unreadable login")
+def test_implementation_refuses_unreadable_source_auth(auto_run) -> None:
+    checkout, _, initial, _, invoke = auto_run
+    auth = checkout.parent / "codex-home/auth.json"
+    auth.chmod(0)
+    proc = invoke()
+    assert proc.returncode == 1 and "CODEX_HOME/auth.json" in proc.stderr
+    assert not initial.exists()
+
+
+@requires_git
+def test_implementation_requires_the_original_sessions_directory(auto_run) -> None:
+    checkout, _, initial, _, invoke = auto_run
+    sessions = checkout.parent / "codex-home/sessions"
+    sessions.rmdir()
+    proc = invoke()
+    assert proc.returncode == 1 and "CODEX_HOME/sessions" in proc.stderr
+    assert not initial.exists() and not sessions.exists()
+
+
+@requires_git
 @pytest.mark.parametrize("retry", [False, True], ids=["initial", "retry"])
-@pytest.mark.parametrize("case", UNSAFE_CODEX_CONFIGS)
-def test_implementation_stops_before_launch_for_unsafe_config(auto_run, case: str, retry: bool) -> None:
+def test_implementation_stops_before_launch_for_invalid_source_config(auto_run, retry: bool) -> None:
     checkout, _, initial, retry_log, invoke = auto_run
     if retry:
         assert invoke().returncode == 0
         (checkout / "argv").unlink()
-    text, key = UNSAFE_CODEX_CONFIGS[case]
+    text, key = UNSAFE_CODEX_CONFIGS["invalid-toml"]
     (checkout.parent / "codex-home/config.toml").write_text(text + "\n", encoding="utf-8")
     proc = invoke(*(("1",) if retry else ()))
     assert proc.returncode == 1 and key in proc.stderr
     assert not (checkout / "argv").exists() and not (retry_log if retry else initial).exists()
     assert "synthetic" not in proc.stderr
+
+
+@requires_git
+@pytest.mark.parametrize("retry", [False, True], ids=["initial", "retry"])
+@pytest.mark.parametrize("config", [MANAGED_CODEX_CONFIG, PLANTED_CODEX_CONFIG], ids=["managed", "planted"])
+def test_implementation_starts_with_a_filtered_child_codex_home(auto_run, config: str, retry: bool) -> None:
+    checkout, _, initial, retry_log, invoke = auto_run
+    if retry:
+        assert invoke().returncode == 0
+    source = checkout.parent / "codex-home"
+    (source / "config.toml").write_text(config, encoding="utf-8")
+    (source / "auth.json").write_bytes(AUTH_FIXTURE)
+    child_rc = 37 if config == PLANTED_CODEX_CONFIG else 0
+    proc = invoke(*(("1",) if retry else ()), child_rc=child_rc, observe_private_home=True)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    log = retry_log if retry else initial
+    assert proc.stdout.splitlines()[-1] == f"codex exited {child_rc}; output: {log}"
+    expected = {"model": "gpt-5.2", "model_reasoning_effort": "medium"}
+    assert_private_codex_home(checkout, source, expected if config == PLANTED_CODEX_CONFIG else {})
+    assert REFRESH_CANARY not in proc.stdout + proc.stderr + log.read_text(encoding="utf-8")
+    assert REFRESH_CANARY not in (checkout / "argv").read_text(encoding="utf-8")
+    assert_filtered_codex_diagnostic(proc.stderr, config == PLANTED_CODEX_CONFIG)
+
+
+@requires_git
+@pytest.mark.parametrize("retry", [False, True], ids=["initial", "retry"])
+@pytest.mark.parametrize("interruption", [signal.SIGINT, signal.SIGTERM, signal.SIGHUP])
+def test_implementation_cleans_the_private_home_and_keeps_output_on_signal(auto_run, retry: bool,
+                                                                          interruption: signal.Signals) -> None:
+    checkout, _, initial, retry_log, invoke = auto_run
+    if retry:
+        assert invoke().returncode == 0
+    source = checkout.parent / "codex-home"
+    (source / "auth.json").write_bytes(AUTH_FIXTURE)
+    proc = invoke(*(("1",) if retry else ()), observe_private_home=True, block=True)
+    ready = checkout.parent / "child-home-ready"
+    out, err = interrupt_after_child_start(proc, ready, interruption)
+    assert proc.returncode == 128 + interruption and f"CODEX_AUTO_EXIT={proc.returncode}" in err
+    log = (retry_log if retry else initial).read_text(encoding="utf-8")
+    assert "jsonl-output" in log and REFRESH_CANARY not in out + err + log
+    ready.rename(checkout.parent / "child-home-observed.json")
+    assert_private_codex_home(checkout, source, {})
 
 
 @requires_git
@@ -547,7 +635,7 @@ def _check_child_argv(checkout: Path, expected: str) -> None:
     argv = (checkout / "argv").read_text(encoding="utf-8").splitlines()
     assert argv == [
         "exec", "--json", "-c", 'approval_policy="never"', "-c", "sandbox_workspace_write.network_access=false",
-        "-c", "mcp_servers={}", "-c",
+        "-c", 'web_search="disabled"', "-c", "mcp_servers={}", "-c",
         'shell_environment_policy={inherit="all",ignore_default_excludes=true,set={},exclude=[],include_only=[]}',
         "-c", 'cli_auth_credentials_store="file"', "-C", str(checkout), "--sandbox", expected,
         "--", "--sandbox danger-full-access", "fixture prompt",
@@ -604,7 +692,7 @@ def test_argv_control_rejects_broken_sandbox_placement(auto_run, retry_args: tup
     runner = checkout.parent / "bin" / RUNNER.name
     source = runner.read_text(encoding="utf-8")
     flag = '--sandbox "$sandbox"'
-    assert source.count(flag) == 2
+    assert source.count(flag) == 1
     if defect == "hard-coded":
         mutated = source.replace(flag, "--sandbox workspace-write")
     else:

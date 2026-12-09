@@ -5,6 +5,7 @@
 CODEX_CHILD_CONFIG=(
     -c 'approval_policy="never"'
     -c sandbox_workspace_write.network_access=false
+    -c 'web_search="disabled"'
     -c 'mcp_servers={}'
     -c 'shell_environment_policy={inherit="all",ignore_default_excludes=true,set={},exclude=[],include_only=[]}'
 )
@@ -14,7 +15,9 @@ codex_check_config() {
         echo "Codex config check requires Python 3.11 or later (tomllib)" >&2
         return 1
     fi
-    python3 -I - "$1" "$2" "$PWD" <<'PY'
+    python3 -I - "$1" "$2" "$PWD" "${3-}" <<'PY'
+import json
+import os
 import stat
 import sys
 import tomllib
@@ -38,11 +41,49 @@ def blocked_key(value):
     return None
 
 
-home, root, cwd = (Path(arg).resolve() for arg in sys.argv[1:])
+def read_config(path, label):
+    try:
+        path.lstat()
+    except FileNotFoundError:
+        return {}
+    except OSError:
+        sys.exit(f"Codex config check could not inspect {label}")
+    try:
+        if not stat.S_ISREG(path.stat().st_mode):
+            sys.exit(f"Codex config check requires a regular file for {label}")
+        with path.open("rb") as handle:
+            return tomllib.load(handle)
+    except (OSError, UnicodeError, tomllib.TOMLDecodeError):
+        sys.exit(f"Codex config check could not read or parse {label}")
+
+
+def copy_login(source, target):
+    try:
+        payload = source.read_bytes()
+        login = json.loads(payload)
+        if not isinstance(login, dict):
+            raise ValueError("expected an auth object")
+        tokens = login.get("tokens")
+        if isinstance(tokens, dict) and "refresh_token" in tokens:
+            # Codex 0.167.1 requires the field even for an access-only login.
+            tokens["refresh_token"] = ""
+            payload = json.dumps(login).encode("utf-8")
+        fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o400)
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(payload)
+            os.fchmod(handle.fileno(), 0o400)
+    except (OSError, ValueError, UnicodeError):
+        sys.exit("Codex config check could not copy a readable, valid CODEX_HOME/auth.json")
+
+
+home, root, cwd = (Path(arg).resolve() for arg in sys.argv[1:4])
+destination = Path(sys.argv[4]) if sys.argv[4] else None
 layers = [
     ("/etc/codex/config.toml", Path("/etc/codex/config.toml")),
-    ("CODEX_HOME/config.toml", home / "config.toml"),
 ]
+source_config = read_config(home / "config.toml", "CODEX_HOME/config.toml")
+if destination is None and (key := blocked_key(source_config)):
+    sys.exit(f"Codex config check refuses {key} in CODEX_HOME/config.toml")
 try:
     child_path = cwd.relative_to(root)
 except ValueError:
@@ -52,22 +93,66 @@ for part in child_path.parts:
     root /= part
     layers.append(("nested .codex/config.toml", root / ".codex/config.toml"))
 for label, path in layers:
-    try:
-        path.lstat()
-    except FileNotFoundError:
-        continue
-    except OSError:
-        sys.exit(f"Codex config check could not inspect {label}")
-    try:
-        if not stat.S_ISREG(path.stat().st_mode):
-            sys.exit(f"Codex config check requires a regular file for {label}")
-        with path.open("rb") as handle:
-            config = tomllib.load(handle)
-    except (OSError, UnicodeError, tomllib.TOMLDecodeError):
-        sys.exit(f"Codex config check could not read or parse {label}")
-    if key := blocked_key(config):
+    if key := blocked_key(read_config(path, label)):
         sys.exit(f"Codex config check refuses {key} in {label}")
+
+if destination is not None:
+    sessions = home / "sessions"
+    if not sessions.is_dir():
+        sys.exit("Codex config check requires an existing CODEX_HOME/sessions directory")
+    config = []
+    for key in ("model", "model_reasoning_effort"):
+        if key in source_config:
+            value = source_config[key]
+            if not isinstance(value, str):
+                sys.exit(f"Codex config check requires a string for {key} in CODEX_HOME/config.toml")
+            encoded = json.dumps(value, ensure_ascii=False).replace("\x7f", r"\u007f")
+            config.append(f"{key} = {encoded}\n")
+    try:
+        destination.mkdir(mode=0o700)
+        destination.chmod(0o700)
+        (destination / "config.toml").write_text("".join(config), encoding="utf-8")
+        (destination / "sessions").symlink_to(sessions, target_is_directory=True)
+    except (OSError, UnicodeError):
+        sys.exit("Codex config check could not prepare the private CODEX_HOME")
+    copy_login(home / "auth.json", destination / "auth.json")
+    named_omissions = {
+        "approval_policy", "check_for_update_on_startup", "env", "hooks", "log_dir", "mcp_servers", "notify",
+        "plugins", "profile", "profiles", "projects", "sandbox_mode", "sandbox_workspace_write",
+        "shell_environment_policy", "tui", "web_search",
+    }
+    omitted = source_config.keys() & named_omissions
+    if any(key.endswith("_env") for key in source_config):
+        omitted.add("*_env")
+    if omitted:
+        print(f"Codex private config omitted source keys: {', '.join(sorted(omitted))}", file=sys.stderr)
 PY
+}
+
+codex_exit_on_signal() {
+    if [[ -n ${CODEX_CHILD_PID:-} ]]; then
+        kill -TERM "$CODEX_CHILD_PID" 2>/dev/null || :
+        wait "$CODEX_CHILD_PID" || :
+    fi
+    exit "$1"
+}
+
+codex_run_child() {
+    local input=$1 output=$2 error=$3
+    shift 3
+    # Redirect the child only, keeping signal and exit markers on the runner's streams.
+    if [[ $error == "$output" ]]; then
+        "$@" <"$input" >"$output" 2>&1 &
+    elif [[ -z $error ]]; then
+        "$@" <"$input" >"$output" &
+    else
+        "$@" <"$input" >"$output" 2>"$error" &
+    fi
+    CODEX_CHILD_PID=$!
+    local status=0
+    wait "$CODEX_CHILD_PID" || status=$?
+    CODEX_CHILD_PID=""
+    return "$status"
 }
 
 codex_has_http_userinfo() {

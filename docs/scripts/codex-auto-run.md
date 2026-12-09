@@ -14,9 +14,10 @@ assignments. The runner validates the mode it receives. The caller's
 environment supplies `CODEX_AUTO_SANDBOX`, so the runner cannot distinguish a
 session-provisioned value from a command-local override.
 
-`CODEX_HOME` must resolve to an accessible directory with a readable,
-regular, nonempty `auth.json`. A link to a dedicated login file is accepted.
-Codex validates the contents using its file credential store.
+Set `CODEX_HOME` to the caller's accessible login directory. It must contain
+a readable file-backed login and an existing `sessions/` directory. The
+runner prepares an access-only copy and keeps rollouts in the original
+history. See [the private child home](codex-child-env.md).
 
 ## Implementation child environment
 
@@ -26,7 +27,7 @@ Both launches start with an empty environment and set only these variables.
 |---|---|
 | `PATH`, `LANG`, `LC_ALL` | Use the selected Git, Make and project tools, with a UTF-8 locale. |
 | `HOME`, `GH_CONFIG_DIR`, `GH_PROMPT_DISABLED` | Use a private temporary home and forge config directory with prompts disabled. |
-| `CODEX_HOME`, `CODEX_AUTO_SANDBOX` | Use the dedicated file login and the validated, selected mode. |
+| `CODEX_HOME`, `CODEX_AUTO_SANDBOX` | Use the private access-only login and the validated, selected mode. |
 | `TERM`, `TMPDIR` | Preserve terminal capabilities and the selected temporary directory when supplied. |
 | `SSL_CERT_FILE`, `SSL_CERT_DIR`, `NODE_EXTRA_CA_CERTS` | Preserve explicitly supplied trust stores for the login and project tools. |
 | `UV_CACHE_DIR`, `UV_OFFLINE` | Use the explicit cache path when supplied. Otherwise, resolve `uv cache dir` in the caller's environment before switching to the private home. Honor an explicit offline setting. |

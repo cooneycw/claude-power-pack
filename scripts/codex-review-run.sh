@@ -268,8 +268,8 @@ esac
 # Withdraw the credentials an ORDINARY gh, git or ssh invocation discovers
 # (issues #1450, #1459), whatever the fence above measured. The reviewer runs with
 # HOME set to an EMPTY directory - so gh's default config, git's global config,
-# ~/.ssh and every other dotfile resolve to nothing - and CODEX_HOME pinned to the
-# caller's Codex directory for the dedicated file login and model config. Then:
+# ~/.ssh and every other dotfile resolve to nothing. The private CODEX_HOME
+# holds the access-only login, selected config scalars, and a rollout link.
 #   GIT_CONFIG_NOSYSTEM and a GIT_CONFIG_GLOBAL holding ONLY the caller's
 #   safe.directory entries (url.*.insteadOf tokens, helpers, headers: gone);
 #   indexed Git config resets for credential helpers, HTTP headers, and
@@ -307,13 +307,34 @@ fi
 # shellcheck disable=SC1091 # Resolved and checked beside the installed runner.
 . "$config_dir/codex-child-env.sh"
 config_worktree=$(git rev-parse --show-toplevel 2>/dev/null) || config_worktree="$PWD"
-if ! codex_check_config "$CODEX_HOME" "$config_worktree"; then
-    echo "CODEX_REVIEW: unavailable (Codex config check failed)" >&2
-    rm -f "$DIFF_FILE"; exit 3
-fi
-if ! REVIEW_HOME=$(mktemp -d /tmp/codex-review-home.XXXXXX) || [ ! -d "$REVIEW_HOME" ] \
+REVIEW_HOME=""
+STREAM=""
+# shellcheck disable=SC2034 # The sourced child runner and signal handler use this PID.
+CODEX_CHILD_PID=""
+review_cleanup() {
+    if [[ -n $REVIEW_HOME ]]; then
+        rm -r -- "$REVIEW_HOME"
+        REVIEW_HOME=""
+    fi
+} # review_cleanup
+# shellcheck disable=SC2317 # Called by signal traps.
+review_signal() {
+    if [[ -n $STREAM ]]; then
+        printf 'CODEX_REVIEW_STREAM: %s\n' "$STREAM"
+    fi
+    codex_exit_on_signal "$1"
+} # review_signal
+trap 'review_cleanup; rm -f -- "$DIFF_FILE"' EXIT
+trap 'review_signal 129' HUP
+trap 'review_signal 130' INT
+trap 'review_signal 143' TERM
+if ! REVIEW_HOME=$(mktemp -d "${TMPDIR:-/tmp}/codex-review-home.XXXXXX") || [ ! -d "$REVIEW_HOME" ] \
     || ! mkdir -p "$REVIEW_HOME/.config/gh"; then
     echo "CODEX_REVIEW: unavailable (could not create an empty HOME for the reviewer; refusing to run it with the caller's credentials)" >&2; rm -f "$DIFF_FILE"; exit 3
+fi
+if ! codex_check_config "$CODEX_HOME" "$config_worktree" "$REVIEW_HOME/codex"; then
+    echo "CODEX_REVIEW: unavailable (Codex config check failed)" >&2
+    exit 3
 fi
 git config --global --get-all safe.directory 2>/dev/null | while IFS= read -r d; do
     git config --file "$REVIEW_HOME/.gitconfig" --add safe.directory "$d"
@@ -326,7 +347,7 @@ done
 # its tools by environment inheritance. Probe with the same Codex environment
 # as exec, so the scope/network measurements use the same runtime settings.
 review_env=(
-    PATH="$PATH" HOME="$REVIEW_HOME" CODEX_HOME="$CODEX_HOME"
+    PATH="$PATH" HOME="$REVIEW_HOME" CODEX_HOME="$REVIEW_HOME/codex"
     GH_CONFIG_DIR="$REVIEW_HOME/.config/gh" GIT_TERMINAL_PROMPT=0
     GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL="$REVIEW_HOME/.gitconfig"
     GIT_ASKPASS=false GIT_SSH_COMMAND=false LC_ALL=C LANG=C
@@ -337,7 +358,6 @@ done
 if ! codex_git_isolation review "$REVIEW_HOME"; then
     echo "CODEX_REVIEW: unavailable (Git configuration check failed)" >&2
     rm -f "$DIFF_FILE"
-    rm -r -- "$REVIEW_HOME"
     exit 3
 fi
 review_env+=("${CODEX_GIT_RESET_ENV[@]}")
@@ -484,7 +504,6 @@ if ! CM_PYTHON=$(command -v "${CM_PYTHON:-python3}") \
     || ! [[ "$REVIEW_KINDS" =~ ^[a-z]+(-[a-z]+)*($'\n'[a-z]+(-[a-z]+)*)*$ ]]; then
     echo "CODEX_REVIEW: blocked (finding kinds unavailable)" >&2
     rm -f "$DIFF_FILE"
-    rm -rf "$REVIEW_HOME"
     exit 1
 fi
 REVIEW_KIND_CHOICES="${REVIEW_KINDS//$'\n'/|}"
@@ -498,15 +517,7 @@ FINDINGS=$(mktemp /tmp/codex-review-findings.XXXXXX)
 # silently matches every rollout on the host instead of this run's.
 STREAM=$(mktemp /tmp/codex-review-stream.XXXXXX)
 
-env -i "${review_env[@]}" codex exec \
-    --sandbox "$REVIEW_SANDBOX" \
-    "${CODEX_CHILD_CONFIG[@]}" \
-    -c 'cli_auth_credentials_store="file"' \
-    --color never \
-    --skip-git-repo-check \
-    --json \
-    --output-last-message "$FINDINGS" \
-    "You are reviewing a code change as an independent reviewer. The unified diff is provided on stdin. ${SCOPE_LINE} ${NETWORK_LINE} Review intent/context: ${CONTEXT:-none provided}.${LANES_LINE}
+REVIEW_PROMPT="You are reviewing a code change as an independent reviewer. The unified diff is provided on stdin. ${SCOPE_LINE} ${NETWORK_LINE} Review intent/context: ${CONTEXT:-none provided}.${LANES_LINE}
 
 Before inspecting the change, if repository execution is available, execute exactly 'git rev-parse HEAD' as a separate shell tool call and retain its result. Never copy a head from this prompt or from session startup metadata. If execution is unavailable, review only the exact stdin patch; its runtime-captured bytes bind the reviewed artifact.
 
@@ -538,7 +549,17 @@ Severity is one of CRITICAL, HIGH, MEDIUM, LOW. Order findings most severe first
 
 ## Red cases
 
-For each instrument this change adds or modifies (a check, gate, guard, tripwire or allowlist), name the concrete input that would make that instrument report the OTHER verdict - name the input, not the intention. If the change modifies no instrument, write exactly 'None - no instrument changed.' so an absent section is distinguishable from a considered zero." < "$DIFF_FILE" > "$STREAM"
+For each instrument this change adds or modifies (a check, gate, guard, tripwire or allowlist), name the concrete input that would make that instrument report the OTHER verdict - name the input, not the intention. If the change modifies no instrument, write exactly 'None - no instrument changed.' so an absent section is distinguishable from a considered zero."
+
+codex_run_child "$DIFF_FILE" "$STREAM" "" env -i "${review_env[@]}" codex exec \
+    --sandbox "$REVIEW_SANDBOX" \
+    "${CODEX_CHILD_CONFIG[@]}" \
+    -c 'cli_auth_credentials_store="file"' \
+    --color never \
+    --skip-git-repo-check \
+    --json \
+    --output-last-message "$FINDINGS" \
+    "$REVIEW_PROMPT"
 
 # `--json` puts the event stream on stdout. It goes to $STREAM ONLY (#1847):
 # copied to stdout as well, thousands of event lines buried the marker lines
@@ -549,7 +570,7 @@ For each instrument this change adds or modifies (a check, gate, guard, tripwire
 # status. It was `cat | codex | tee`, read from PIPESTATUS[1], because $? of a
 # pipeline is its LAST stage: a failed review would have reported success.
 CODEX_EXIT=$?
-rm -rf "$REVIEW_HOME"
+review_cleanup
 }
 
 # The reviewing model, from THIS run's rollout (anchored on the thread id in
@@ -731,8 +752,20 @@ if [ "${BASH_SOURCE[0]}" = "$0" ]; then
     # a stage exits: main runs in a subshell, so a stage's `exit` and its own
     # cleanup `trap ... EXIT` (review_collect_diff) end only the subshell and can
     # neither skip nor replace this line.
-    ( codex_review_main "$@" )
-    codex_review_rc=$?
-    printf "CODEX_REVIEW_EXIT=%d\n" "$codex_review_rc" >&2
-    exit "$codex_review_rc"
+    # shellcheck disable=SC2317 # Called by signal traps.
+    review_main_signal() {
+        if [[ -n ${review_main_pid:-} ]]; then
+            kill -TERM "$review_main_pid" 2>/dev/null || :
+            wait "$review_main_pid" || :
+        fi
+        exit "$1"
+    }
+    trap 'printf "CODEX_REVIEW_EXIT=%d\n" "$?" >&2' EXIT
+    trap 'review_main_signal 129' HUP
+    trap 'review_main_signal 130' INT
+    trap 'review_main_signal 143' TERM
+    ( codex_review_main "$@" ) <&0 &
+    review_main_pid=$!
+    wait "$review_main_pid"
+    exit "$?"
 fi

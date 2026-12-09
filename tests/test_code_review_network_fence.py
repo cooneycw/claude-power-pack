@@ -404,7 +404,7 @@ def test_home_is_empty_so_gh_cannot_find_the_owners_config(tmp_path: Path) -> No
     home = _seen(seen, "HOME")
     assert home != str(tmp_path / "home"), seen
     assert _seen(seen, "HOSTS_YML") == "absent", seen
-    assert _seen(seen, "CODEX_HOME") == str(tmp_path / "home" / ".codex"), seen
+    assert _seen(seen, "CODEX_HOME") == str(Path(home) / "codex"), seen
     assert not Path(home).exists(), "the reviewer HOME must be removed after the run"
 
 

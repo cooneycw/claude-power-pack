@@ -80,6 +80,7 @@ def _record_snapshot(driver: str, work: Path, env: dict[str, str]) -> None:
     codex_home = fixture / "codex-home"
     codex_home.mkdir()
     (codex_home / "auth.json").write_text("{}", encoding="utf-8")
+    (codex_home / "sessions").mkdir()
     issue = str(uuid.uuid4().int)
     try:
         result = _run(
