@@ -28,10 +28,12 @@ RUNTIME_FINGERPRINTS = {
     "delegated-launch.py": "59cea51059e50377656f68ef65710e88e0249a9a088d9900324398090e73a94c",
     "codex-child-env.sh": "caa642d2b034295bd9128a770c81f579339f589cbecf57ac3b8d5f272d0a2c12",
 }
-ENTRY = {
-    "ask": "codex-delegate-ask.py", "exec": "codex-delegate-exec.py",
-    "auto": "codex-delegate-auto.py", "code_review": "codex-delegate-review.py",
-}
+ASK_ENTRY = "codex-delegate-ask.py"
+EXEC_ENTRY = "codex-delegate-exec.py"
+AUTO_ENTRY = "codex-delegate-auto.py"
+REVIEW_ENTRY = "codex-delegate-review.py"
+ISSUER_ENTRY = "delegated-run-issuer.py"
+ENTRY = {"ask": ASK_ENTRY, "exec": EXEC_ENTRY, "auto": AUTO_ENTRY, "code_review": REVIEW_ENTRY}
 
 # The fixture substitutes endpoint configuration inside a trusted test driver.
 # There is no deployment environment override for UID, registry, or issuer.
@@ -184,7 +186,7 @@ def broker(scripts: Path, checkout: Path, env: dict[str, str]):
     if endpoint.is_socket():
         endpoint.unlink()
     with subprocess.Popen(
-        entry_args(scripts, "delegated-run-issuer.py", "--serve"),
+        entry_args(scripts, ISSUER_ENTRY, "--serve"),
         cwd=checkout, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
     ) as service:
         try:
@@ -220,7 +222,7 @@ def record(checkout: Path, mode: str, name: str, data: str = "synthetic task", *
 
 def issue(scripts: Path, workspace: Path, env: dict[str, str], details: dict):
     return subprocess.run(
-        entry_args(scripts, "delegated-run-issuer.py", "--issue"), cwd=workspace, env=env,
+        entry_args(scripts, ISSUER_ENTRY, "--issue"), cwd=workspace, env=env,
         input=json.dumps(details), text=True, capture_output=True, timeout=10, check=False,
     )
 
@@ -405,7 +407,7 @@ def check_command(document: str, mode: str) -> None:
 
 
 def runtime_route(root: Path, fingerprints: dict[str, str]) -> None:
-    for name in (*ENTRY.values(), "delegated-run-issuer.py"):
+    for name in (*ENTRY.values(), ISSUER_ENTRY):
         alias = root / "scripts" / name
         assert alias.is_symlink() and os.readlink(alias) == "delegated-launch.py", "unclassified helper indirection"
     for name, expected in fingerprints.items():
@@ -453,7 +455,7 @@ def test_frontmatter_cannot_grant_a_direct_or_checkout_helper_route() -> None:
 def test_runtime_aliases_and_transitive_helpers_are_closed(tmp_path: Path) -> None:
     runtime_route(ROOT, RUNTIME_FINGERPRINTS)
     (tmp_path / "scripts").mkdir()
-    for name in (*ENTRY.values(), "delegated-run-issuer.py", *RUNTIME_FINGERPRINTS):
+    for name in (*ENTRY.values(), ISSUER_ENTRY, *RUNTIME_FINGERPRINTS):
         shutil.copy2(SCRIPTS / name, tmp_path / "scripts" / name, follow_symlinks=False)
     runtime_route(tmp_path, RUNTIME_FINGERPRINTS)
     alias = tmp_path / "scripts" / ENTRY["ask"]
