@@ -260,7 +260,7 @@ def enrolled_shipping(root: Path) -> tuple[str, ...]:
         raise CoreError(f"Invalid delegated enrollment: {error}") from error
 
 
-def expected(root: Path) -> dict[str, dict[str, str]]:
+def expected(root: Path, *, historical: tuple[str, ...] | None = None) -> dict[str, dict[str, str]]:
     """Render every driver's every region. Raises CoreError on a malformed source."""
     core_path = root / CORE_REL
     if not core_path.is_file():
@@ -269,7 +269,7 @@ def expected(root: Path) -> dict[str, dict[str, str]]:
 
     declared_anywhere: dict[str, set[str]] = {}
     out: dict[str, dict[str, str]] = {}
-    for driver in enrolled_shipping(root):
+    for driver in historical if historical is not None else enrolled_shipping(root):
         rel = f"{VALUES_REL}/{driver}.md"
         vpath = root / rel
         if not vpath.is_file():

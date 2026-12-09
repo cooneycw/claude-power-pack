@@ -100,6 +100,12 @@ NAMESPACES = {
     "delegated-run-check.sh": "DELEGATED_RUN_CHECK",
     "codex-auto-run.sh": "CODEX_AUTO",
     "codex-child-env.sh": "CODEX_CHILD_ENV",
+    "delegated-launch.py": "DELEGATED_ROUTE",
+    "delegated-run-issuer.py": "DELEGATED_ISSUER",
+    "codex-delegate-ask.py": "DELEGATED_ROUTE",
+    "codex-delegate-exec.py": "DELEGATED_ROUTE",
+    "codex-delegate-auto.py": "DELEGATED_ROUTE",
+    "codex-delegate-review.py": "DELEGATED_ROUTE",
     "lane-serveability-check.sh": "LANE_SERVE",
     "nit-store-resolve.sh": "NIT_STORE",
     # Runs its stages in a subshell and prints the line from the parent, so the

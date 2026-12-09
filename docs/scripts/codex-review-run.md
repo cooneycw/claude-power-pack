@@ -61,3 +61,18 @@ key details redacted. Tool commands can still read the original
 under both `read-only` and `danger-full-access`.
 On the managed Kyle workers, bubblewrap is absent and the lane runs
 `danger-full-access`, so Codex applies no OS-level sandbox to its tools there.
+
+
+## Legacy reviewer network verdicts
+
+<!-- network-verdict-table -->
+  | Probe outcome | `CODEX_REVIEW_NETWORK` |
+  |---|---|
+  | `CODEX_REVIEW_SANDBOX=danger-full-access` (no sandbox at all) | `open` |
+  | no `codex sandbox` subcommand, or no `curl` | `unverified` |
+  | the sandbox did not start (`-- true` failed, e.g. exit 101 with no bubblewrap) | `unverified` |
+  | `curl` inside exited 0 | `open` |
+  | `curl` inside exited 6, 7 or 28 (resolve, connect, timeout) and the same GET outside succeeded | `blocked` |
+  | `curl` inside exited 6, 7 or 28 and the GET outside failed too | `unverified` |
+  | `curl` inside exited anything else (127 absent, 35 TLS, a CLI usage error) | `unverified` |
+  <!-- /network-verdict-table -->

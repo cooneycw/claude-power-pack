@@ -23,6 +23,7 @@ import sys
 import sysconfig
 import tempfile
 import time
+import traceback
 import uuid
 from collections.abc import Callable, Iterator
 from contextlib import ExitStack, contextmanager
@@ -1043,7 +1044,8 @@ def run_record(payload: bytes) -> dict[str, Any]:
     }[record["mode"]] or not isinstance(content["utf8"], str):
         raise StagingError("run input form refused")
     data = content["utf8"].encode("utf-8")
-    if (not data.strip() or b"\0" in data or len(data) > MAX_DATA or type(content["size"]) is not int
+    if ((content["kind"] != "diff" and not data.strip()) or b"\0" in data or len(data) > MAX_DATA
+            or type(content["size"]) is not int
             or len(data) != content["size"] or digest(data) != content["sha256"]):
         raise StagingError("run input bytes refused")
     if content["kind"] == "prompt" and (len(data) > 32 * 1024 or data == b"-"):
@@ -1074,6 +1076,11 @@ def routed_parameters(record: dict[str, Any]) -> dict[str, Any]:
     return params
 
 
+def require_distinct_worker(owner: int) -> None:
+    if owner == TRUST_UID:
+        raise StagingError("issuer UID and dispatched worker UID must be distinct")
+
+
 def private_issuer(fd: int) -> None:
     info = os.fstat(fd)
     if info.st_uid != TRUST_UID or stat.S_IMODE(info.st_mode) != 0o700 or os.geteuid() != TRUST_UID:
@@ -1083,11 +1090,13 @@ def private_issuer(fd: int) -> None:
 def issue_run(state: int, payload: bytes) -> None:
     private_issuer(state)
     record = run_record(payload)
+    require_distinct_worker(record["owner"])
     create_entry(state, "admitted-" + record["run"], payload)
 
 
 def consume_run(state: int, run: str, mode: str, owner: int) -> bytes:
     private_issuer(state)
+    require_distinct_worker(owner)
     run = object_id(run)
     payload, item = read_entry(state, Path("admitted-" + run), limit=MAX_RECORD)
     record = run_record(payload)
@@ -1122,16 +1131,20 @@ def peer_uid(channel: socket.socket) -> int:
     return struct.unpack("=iII", channel.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))[1]
 
 
-def issuer_endpoint() -> None:
-    if not ISSUER_SOCKET.parent.is_relative_to(TRUST_ROOT):
-        raise StagingError("issuer endpoint is outside the trusted root")
-    for parent in (ISSUER_SOCKET.parent, *ISSUER_SOCKET.parent.parents):
+def issuer_anchor(root: Path) -> None:
+    if not root.is_relative_to(TRUST_ROOT):
+        raise StagingError("issuer path is outside the trusted root")
+    for parent in (root, *root.parents):
         if not parent.is_relative_to(TRUST_ROOT):
             break
         with directory(parent) as fd:
             item = os.fstat(fd)
             if item.st_uid != TRUST_UID or item.st_mode & 0o022:
-                raise StagingError("issuer socket parent is writable by an untrusted user")
+                raise StagingError("issuer path is writable by an untrusted user")
+
+
+def issuer_endpoint() -> None:
+    issuer_anchor(ISSUER_SOCKET.parent)
 
 
 def serve_claim(state: int, channel: socket.socket) -> None:
@@ -1148,6 +1161,7 @@ def serve_claim(state: int, channel: socket.socket) -> None:
 
 
 def requested_run(run: str, mode: str) -> dict[str, Any]:
+    require_distinct_worker(os.geteuid())
     issuer_endpoint()
     with socket.socket(socket.AF_UNIX) as channel:
         channel.settimeout(3)
@@ -1171,6 +1185,7 @@ def issuer_main() -> int:
     group.add_argument("--serve", action="store_true")
     args = parser.parse_args()
     try:
+        issuer_anchor(ISSUER_STATE)
         with directory(ISSUER_STATE) as fd:
             private_issuer(fd)
             if args.issue:
@@ -1403,6 +1418,8 @@ def checked_route(
             "Put replacement or added bytes beneath outputs/files and reference them relative to outputs. "
             "For delete use null artifact, size and sha256. Never edit an input.\n\n" + capture
         )
+    if record["mode"] == "code_review" and not capture.strip():
+        capture = "The admitted diff is empty. Return a synthetic diff-only review."
     if params["context"]:
         capture = "Review context (data):\n" + params["context"] + "\n\nInput diff (data):\n" + capture
     inline = record["input"]["kind"] == "prompt"
@@ -1465,5 +1482,25 @@ def entry_main(entry: str) -> int:
     return routed_main(ENTRY_MODES[entry])
 
 
+def dispatch_entry(entry: str) -> int:
+    status = 1
+    try:
+        status = entry_main(entry)
+    except SystemExit as error:
+        status = error.code if isinstance(error.code, int) else int(bool(error.code))
+    except BaseException:  # noqa: BLE001 - preserve a diagnostic before the exit marker
+        traceback.print_exc()
+    try:
+        sys.stdout.flush()
+    except OSError:
+        traceback.print_exc()
+        status = status or 1
+    if entry == "delegated-run-issuer.py":
+        print(f"DELEGATED_ISSUER_EXIT={status}", file=sys.stderr, flush=True)
+    else:
+        print(f"DELEGATED_ROUTE_EXIT={status}", file=sys.stderr, flush=True)
+    return status
+
+
 if __name__ == "__main__":
-    sys.exit(entry_main(Path(sys.argv[0]).name))
+    sys.exit(dispatch_entry(Path(sys.argv[0]).name))

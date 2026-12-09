@@ -39,6 +39,8 @@ from pathlib import Path
 
 import pytest
 
+from lib.delegated_enrollment import shipping_drivers
+
 ROOT = Path(__file__).resolve().parents[1]
 COMMANDS = ROOT / ".claude" / "commands"
 
@@ -49,11 +51,11 @@ LANES = {
     "codex": ("codex exec", "CODEX_EXIT"),
 }
 
-SURFACES = [(family, kind) for family in sorted(LANES) for kind in ("exec", "auto")]
+SURFACES = [(family, kind) for family in shipping_drivers(ROOT) for kind in ("exec", "auto")]
 IDS = [f"{family}:{kind}" for family, kind in SURFACES]
-# The managed Codex auto runner is exercised at its real entrypoint by
-# test_codex_auto_sandbox.py. This file still checks its document payload gate.
-INLINE_SURFACES = [surface for surface in SURFACES if surface != ("codex", "auto")]
+# The legacy managed Codex fixture remains below; active Codex uses the
+# synthetic receipt protocol instead of the shipping payload gates.
+INLINE_SURFACES = SURFACES
 INLINE_IDS = [f"{family}:{kind}" for family, kind in INLINE_SURFACES]
 
 
@@ -290,7 +292,7 @@ def test_the_payload_is_checked_not_only_the_exit_code(family: str, kind: str) -
         )
 
 
-@pytest.mark.parametrize("family", sorted(LANES), ids=sorted(LANES))
+@pytest.mark.parametrize("family", shipping_drivers(ROOT), ids=shipping_drivers(ROOT))
 def test_auto_lanes_expect_tools_of_a_delegated_implementation(family: str) -> None:
     """An `auto` run delegated an IMPLEMENTATION: a tool-free run wrote no code.
 
@@ -308,7 +310,7 @@ def test_auto_lanes_expect_tools_of_a_delegated_implementation(family: str) -> N
             )
 
 
-@pytest.mark.parametrize("family", sorted(LANES), ids=sorted(LANES))
+@pytest.mark.parametrize("family", shipping_drivers(ROOT), ids=shipping_drivers(ROOT))
 def test_auto_lanes_fail_closed_on_an_empty_diff(family: str) -> None:
     """The last line of defence, and the one the incident actually needed.
 
@@ -332,7 +334,7 @@ def test_auto_lanes_fail_closed_on_an_empty_diff(family: str) -> None:
     )
 
 
-@pytest.mark.parametrize("family", sorted(LANES), ids=sorted(LANES))
+@pytest.mark.parametrize("family", shipping_drivers(ROOT), ids=shipping_drivers(ROOT))
 def test_empty_diff_gate_counts_untracked_files(family: str) -> None:
     """`git diff --name-only` is blind to a model that only ADDED files.
 
@@ -354,7 +356,7 @@ def test_empty_diff_gate_counts_untracked_files(family: str) -> None:
         )
 
 
-@pytest.mark.parametrize("family", sorted(LANES), ids=sorted(LANES))
+@pytest.mark.parametrize("family", shipping_drivers(ROOT), ids=shipping_drivers(ROOT))
 def test_the_finish_step_refuses_an_empty_diff(family: str) -> None:
     """Backstop at the boundary that ships: the Step 6 fix loop can also no-op."""
     text = read(family, "auto")

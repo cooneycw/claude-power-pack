@@ -296,7 +296,7 @@ def test_only_the_tables_network_class_exits_are_blocked() -> None:
     blocked_rows = {inside for _, inside, outside, v in VERDICT_TABLE if v == "blocked"}
     assert blocked_rows == BLOCKED_RCS
     assert 'NET_BLOCKED_RCS="6 7 28"' in review_stage("review_run")
-    text = COMMAND.read_text(encoding="utf-8")
+    text = (REPO / "docs/scripts/codex-review-run.md").read_text(encoding="utf-8")
     table = text[text.index("<!-- network-verdict-table -->"):text.index("<!-- /network-verdict-table -->")]
     blocked = [row for row in table.splitlines() if row.rstrip().endswith("| `blocked` |")]
     expected = ("  | `curl` inside exited 6, 7 or 28 (resolve, connect, timeout) and the same GET"
@@ -332,6 +332,8 @@ def test_caller_supplied_full_access_is_open_and_still_credential_free(tmp_path:
 
 def test_the_doc_no_longer_promises_an_unmeasured_fence() -> None:
     text = COMMAND.read_text(encoding="utf-8")
+    assert "synthetic qualification" in text and "diff-only" in text
+    assert "Version or scope probes outside the admitted launcher are unavailable" in text
     assert "cannot write or reach\n  the network" not in text
     assert "cannot modify anything" not in text
 

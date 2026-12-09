@@ -7,6 +7,8 @@ from pathlib import Path
 
 import pytest
 
+from lib.delegated_enrollment import shipping_drivers
+
 ROOT = Path(__file__).resolve().parents[1]
 RUNNER = ROOT / "controls/delegated-plan-lanes/run-case.py"
 pytestmark = pytest.mark.skipif(shutil.which("git") is None or shutil.which("bash") is None
@@ -54,7 +56,7 @@ def test_driver_close_reports_lanes_without_changing_advisory_exit(driver, compl
         assert "Checkout" in done.stderr and "Harness" in done.stderr
 
 
-@pytest.mark.parametrize("driver", ["codex", "qwen", "gemma"])
+@pytest.mark.parametrize("driver", shipping_drivers(ROOT))
 def test_rendered_driver_orders_approval_and_preserves_review_direction(driver):
     text = (ROOT / f".claude/commands/{driver}/auto.md").read_text()
     step3 = text.split("### Step 3:", 1)[1].split("### Step 4:", 1)[0]
@@ -71,7 +73,7 @@ def test_rendered_driver_orders_approval_and_preserves_review_direction(driver):
     assert "not a new blocking quality gate" in step7
 
 
-@pytest.mark.parametrize("driver", ["codex", "qwen", "gemma"])
+@pytest.mark.parametrize("driver", shipping_drivers(ROOT))
 def test_removing_both_approval_calls_loses_bad_case_discrimination(tmp_path, driver):
     text = (ROOT / f".claude/commands/{driver}/auto.md").read_text()
     mutated = text.replace("~/.claude/scripts/flow-plan-record.py begin-run 42\n", "")

@@ -9,6 +9,8 @@ from pathlib import Path
 
 import pytest
 
+from lib.delegated_enrollment import shipping_drivers
+
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = ROOT / "tests/fixtures/delegated-plan-finish"
 CALL = "~/.claude/scripts/flow-plan-record.py finish 42"
@@ -55,7 +57,7 @@ def finish_after_publication(step: str) -> bool:
     return pushes[0] < creates[0] < finishes[0] < reports[0]
 
 
-@pytest.mark.parametrize("driver", ("codex", "qwen", "gemma"))
+@pytest.mark.parametrize("driver", shipping_drivers(ROOT))
 def test_actual_driver_finishes_only_after_publishing_the_pr(driver: str) -> None:
     text = (ROOT / f".claude/commands/{driver}/auto.md").read_text()
     step = text.split("### Step 7: Finish", 1)[1].split("### Step 8:", 1)[0]
@@ -67,7 +69,7 @@ def test_actual_driver_finishes_only_after_publishing_the_pr(driver: str) -> Non
     assert compliance_with_base(step)
 
 
-@pytest.mark.parametrize("driver", ("codex", "qwen", "gemma"))
+@pytest.mark.parametrize("driver", shipping_drivers(ROOT))
 def test_actual_driver_distinguishes_each_finish_verdict(driver: str) -> None:
     text = (ROOT / f".claude/commands/{driver}/auto.md").read_text()
     heading = "4. **Close the plan record after push and PR creation:**"
@@ -119,7 +121,7 @@ def test_commented_commands_cannot_establish_publication_order(name: str) -> Non
     assert not finish_after_publication(step)
 
 
-@pytest.mark.parametrize("driver", ("codex", "qwen", "gemma"))
+@pytest.mark.parametrize("driver", shipping_drivers(ROOT))
 def test_deferred_acceptance_items_remain_explicit(driver: str) -> None:
     text = (ROOT / f".claude/commands/{driver}/auto.md").read_text()
     assert "Record deferred items too." in text

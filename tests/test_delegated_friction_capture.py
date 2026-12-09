@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 from markdown_it import MarkdownIt
 
+from lib.delegated_enrollment import shipping_drivers
 from tests.test_flow_friction_policy import section
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -51,7 +52,7 @@ def capture_contract(document: str, driver: str) -> bool:
     return section(MarkdownIt("commonmark").parse(policy), "Friction Capture (always-on)") is not None
 
 
-@pytest.mark.parametrize("driver", ("codex", "qwen", "gemma"))
+@pytest.mark.parametrize("driver", shipping_drivers(ROOT))
 def test_actual_driver_imports_friction_policy_before_any_step(driver: str) -> None:
     document = (ROOT / f".claude/commands/{driver}/auto.md").read_text()
     assert capture_contract(document, driver), f"{driver}: missing parent capture before Step 1"

@@ -25,7 +25,7 @@ SCRIPTS = ROOT / "scripts"
 COMMANDS = ROOT / ".claude/commands/codex"
 # Pin the reviewed transitive executable surface, not ordinary command prose.
 RUNTIME_FINGERPRINTS = {
-    "delegated-launch.py": "d7fc3c05cbc6a39e1e45f44f945b6f22632c00c016fd131b925891edd0f7e2a6",
+    "delegated-launch.py": "59cea51059e50377656f68ef65710e88e0249a9a088d9900324398090e73a94c",
     "codex-child-env.sh": "caa642d2b034295bd9128a770c81f579339f589cbecf57ac3b8d5f272d0a2c12",
 }
 ENTRY = {
@@ -46,6 +46,9 @@ spec.loader.exec_module(module)
 module.REGISTRY = Path(os.environ['FIXTURE_REGISTRY'])
 module.TRUST_ROOT = module.REGISTRY.parent
 module.TRUST_UID = os.geteuid()
+# The native test cannot provision a separate root-owned broker. It
+# exercises the protocol, while a separate test exercises the UID refusal.
+module.require_distinct_worker = lambda _owner: None
 module.ISSUER_SOCKET = module.TRUST_ROOT / "s"
 module.ISSUER_STATE = module.TRUST_ROOT / "issuer"
 if os.environ.get("FIXTURE_WRONG_ISSUER") == "yes":
@@ -354,6 +357,7 @@ def test_invalid_dispatch_and_missing_entry_have_no_fallback(routed):
     entry = scripts / "codex-delegate-review.py"
     direct = subprocess.run([str(entry), "--version"], env=env, text=True, capture_output=True, timeout=5, check=False)
     assert direct.returncode == 64 and direct.stdout == ""
+    assert direct.stderr.splitlines()[-1] == "DELEGATED_ROUTE_EXIT=64"
     with broker(scripts, checkout, env):
         bad = dispatch(scripts, checkout, env, "code_review", "review-once", "--version")
         assert bad.returncode == 64 and bad.stdout == ""
@@ -593,3 +597,22 @@ def test_admitted_add_and_delete_apply_only_to_disposable_snapshot(routed, actio
     assert proposed["action"] == action
     assert not (checkout / "added.txt").exists()
     assert (checkout / "permitted.txt").read_bytes() == b"permitted"
+
+
+def test_admitted_empty_diff_runs_and_reports_diff_only(routed):
+    scripts, checkout, env = routed
+    details = record(checkout, "code_review", "empty-diff", "")
+    assert details["input"]["size"] == 0 and details["input"]["sha256"] == sha(b"")
+    assert issue(scripts, checkout, env, details).returncode == 0
+    with broker(scripts, checkout, env):
+        result = dispatch(scripts, checkout, env, "code_review", "empty-diff")
+    assert result.returncode == 0, result.stderr
+    assert result_stream(result.stdout)[1]["scope"] == "diff-only"
+
+def test_a_deployment_cannot_dispatch_as_its_own_issuer_uid() -> None:
+    import runpy
+
+    runtime = runpy.run_path(str(SCRIPTS / "delegated-launch.py"))
+    with pytest.raises(runtime["StagingError"], match="must be distinct"):
+        runtime["require_distinct_worker"](runtime["TRUST_UID"])
+    runtime["require_distinct_worker"](runtime["TRUST_UID"] + 1)

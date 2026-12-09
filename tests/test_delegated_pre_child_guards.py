@@ -10,9 +10,11 @@ from pathlib import Path
 import pytest
 from markdown_it import MarkdownIt
 
+from lib.delegated_enrollment import shipping_drivers
+
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = ROOT / "tests/fixtures/delegated-pre-child-guards"
-DRIVERS = ("codex", "qwen", "gemma")
+DRIVERS = shipping_drivers(ROOT)
 TARGET = "/path/to/worktree"
 LIVE = "~/.claude/scripts/flow-live-driver-guard.sh"
 CLAIM = "~/.claude/scripts/flow-worktree-claim.sh"
