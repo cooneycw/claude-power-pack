@@ -435,8 +435,9 @@ def test_implementation_reuses_the_callers_warmed_uv_cache(auto_run, tmp_path: P
                 f'url = "http://127.0.0.1:{server.server_port}/simple"\ndefault = true\n',
                 encoding="utf-8",
             )
-            subprocess.run(["uv", "sync", "--no-python-downloads"], cwd=checkout, env=env,
-                           check=True, capture_output=True, timeout=15)
+            warmed = subprocess.run(["uv", "sync", "--no-python-downloads", "--python", sys.executable],
+                                    cwd=checkout, env=env, capture_output=True, text=True, timeout=15)
+            assert warmed.returncode == 0, warmed.stderr
         finally:
             server.shutdown()
             worker.join()

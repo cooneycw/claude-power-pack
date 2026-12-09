@@ -28,7 +28,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.isolated_env import ISOLATED_PATH
+from tests.isolated_env import ISOLATED_PATH, stage_python3
 
 REPO = Path(__file__).resolve().parent.parent
 DRIVERS = ("codex", "qwen", "gemma")
@@ -105,14 +105,18 @@ def _overrun_block(driver: str) -> str:
 
 
 def _env(home: Path) -> dict[str, str]:
-    # Preserve the caller's resolved Python for the real helper's shebang,
-    # without making CPP's development environment the fixture's toolchain.
+    # Give the real helper one Python executable without exposing CPP's development toolchain.
     cpp_bin = (REPO / ".venv/bin").resolve()
     caller_path = os.pathsep.join(entry for entry in os.environ.get("PATH", "").split(os.pathsep)
                                   if entry and Path(entry).resolve() != cpp_bin)
     python = shutil.which("python3", path=caller_path)
-    assert python is not None, "the real plan helper requires caller python3"
+    if python is None:
+        tools = home / "fixture-tools"
+        tools.mkdir(exist_ok=True)
+        stage_python3(tools)
+        python = str(tools / "python3")
     isolated_path = os.pathsep.join((str(Path(python).parent), ISOLATED_PATH))
+    assert shutil.which("python3", path=isolated_path) == python, "fixture must resolve the plan helper's Python"
     # negative-fixture: allow PATH is isolation, not an absence
     return {**os.environ, "HOME": str(home), "PATH": isolated_path,
             "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@x",

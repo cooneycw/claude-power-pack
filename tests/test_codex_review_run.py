@@ -40,7 +40,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.isolated_env import ISOLATED_PATH
+from tests.isolated_env import ISOLATED_PATH, stage_python3
 
 REPO = Path(__file__).resolve().parent.parent
 HELPER = REPO / "scripts" / "codex-review-run.sh"
@@ -352,11 +352,16 @@ def test_private_home_is_allocated_outside_effective_tmpdir_where_available(tmp_
     helper.write_text(CHILD_ENV_HELPER.read_text(encoding="utf-8")
                       .replace('dedicated="/var/tmp/cpp-codex-$EUID"', f"dedicated={shlex.quote(str(dedicated))}")
                       .replace("fallback=/tmp", f"fallback={shlex.quote(str(fallback))}"), encoding="utf-8")
-    env = {"PATH": ISOLATED_PATH, "XDG_RUNTIME_DIR": str(runtime), "HOME": str(home), "TMPDIR": str(temporary)}
+    tools = tmp_path / "tools"
+    tools.mkdir()
+    stage_python3(tools)
+    env = {"PATH": f"{tools}:{ISOLATED_PATH}", "XDG_RUNTIME_DIR": str(runtime), "HOME": str(home),
+           "TMPDIR": str(temporary)}
     if location == "absent-home":
         del env["HOME"]
     assert shutil.which("stat", path=env["PATH"]), "fixture must resolve the directory mode check"
     assert shutil.which("mktemp", path=env["PATH"]), "fixture must resolve the private directory creator"
+    assert shutil.which("python3", path=env["PATH"]) == str(tools / "python3"), "fixture must resolve its staged Python"
     proc = subprocess.run(["bash", "-c", '. "$1"; codex_private_home fixture.XXXXXX "$2" "$3" "$BASHPID"',
                            "probe", str(helper), str(source), str(work)],
                           cwd=work, env=env, capture_output=True, text=True, timeout=10)
