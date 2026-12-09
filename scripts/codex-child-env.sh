@@ -12,6 +12,7 @@ CODEX_CHILD_CONFIG=(
 
 codex_sweep_private_homes() {
     python3 -I - "$@" <<'PY'
+import json
 import os
 import re
 import shutil
@@ -20,8 +21,25 @@ import sys
 import time
 from pathlib import Path
 
-prefix = re.compile(r"codex-(auto|review)-home\.[a-zA-Z0-9]{6}\Z")
 protected = tuple(Path(path).resolve() for path in sys.argv[1:3])
+arguments = sys.argv[3:]
+recorded = None
+if arguments[:1] == ["--recorded"]:
+    recorded = {}
+    with Path(arguments[1]).open(encoding="utf-8") as journal:
+        for line in journal:
+            try:
+                path, identity = json.loads(line)
+                recorded[Path(path)] = identity
+            except (TypeError, ValueError):
+                continue
+    arguments = arguments[2:]
+if recorded is not None or arguments[:1] == ["--launch-staging"]:
+    prefix = re.compile(r"\.codex-launch-(?:[a-z0-9_]{8}|[a-f0-9]{16})\Z")
+    if recorded is None:
+        arguments = arguments[1:]
+else:
+    prefix = re.compile(r"codex-(auto|review)-home\.[a-zA-Z0-9]{6}\Z")
 cutoff = time.time() - 24 * 60 * 60
 uid = os.geteuid()
 directory = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
@@ -49,6 +67,8 @@ def running(child):
 
 
 def sweep(parent):
+    if parent == protected[0] or protected[0] in parent.parents:
+        return
     fd = os.open(parent, directory)
     try:
         with os.scandir(fd) as entries:
@@ -60,12 +80,20 @@ def sweep(parent):
                     continue
                 try:
                     found = entry.stat(follow_symlinks=False)
-                    if not stat.S_ISDIR(found.st_mode) or found.st_uid != uid or found.st_mtime >= cutoff:
+                    if not stat.S_ISDIR(found.st_mode) or found.st_uid != uid:
+                        continue
+                    if recorded is None and found.st_mtime >= cutoff:
+                        continue
+                    if recorded is not None and (path not in recorded or recorded[path] not in (
+                        None, [found.st_dev, found.st_ino],
+                    )):
                         continue
                     child = os.open(entry.name, directory, dir_fd=fd)
                     try:
                         opened = os.fstat(child)
-                        if (opened.st_dev, opened.st_ino) != (found.st_dev, found.st_ino) or running(child):
+                        if (opened.st_dev, opened.st_ino) != (found.st_dev, found.st_ino):
+                            continue
+                        if recorded is None and running(child):
                             continue
                         shutil.rmtree(entry.name, dir_fd=fd)
                     finally:
@@ -77,7 +105,7 @@ def sweep(parent):
 
 
 if shutil.rmtree.avoids_symlink_attacks:
-    for parent in set(map(Path, sys.argv[3:])):
+    for parent in {Path(path).resolve() for path in arguments}:
         try:
             sweep(parent)
         except OSError:
@@ -300,18 +328,23 @@ codex_run_child() {
 }
 
 codex_launch_implementation() {
+    local source=$1 worktree=$2 capture_parent=$3 gitdir=$4
+    shift 4
+    codex_sweep_private_homes "$source" "$worktree" --launch-staging "$capture_parent" "$gitdir" || :
     python3 -I - "$@" <<'PY'
+import fcntl
+import json
 import os
+import secrets
 import shutil
 import signal
 import stat
 import subprocess
 import sys
-import tempfile
 from contextlib import ExitStack
 from pathlib import Path
 
-stdout_path, stderr_path, base_path, head, result, env_size, *args = sys.argv[1:]
+stdout_path, stderr_path, base_path, head, result, journal_path, worktree_lock, env_size, *args = sys.argv[1:]
 env_size = int(env_size)
 environment = dict(value.split("=", 1) for value in args[:env_size])
 command = args[env_size:]
@@ -319,12 +352,50 @@ directories = {}
 changes = []
 published = []
 remove_backups = True
+interrupted_by = {signal.SIGTERM, signal.SIGINT, signal.SIGHUP}
+previous_mask = signal.pthread_sigmask(signal.SIG_BLOCK, interrupted_by)
+mask_active = True
+
+
+def check_interruption():
+    if signal.sigpending() & interrupted_by:
+        raise InterruptedError("launch interrupted")
+
+
+def lock(path, resources):
+    fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
+    resources.callback(os.close, fd)
+    info = os.fstat(fd)
+    if not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid() or info.st_mode & 0o022:
+        raise OSError("launch lock is not a private regular file")
+    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+
+def record(directory, value):
+    journal.write(json.dumps([str(directory), value]) + "\n")
+    journal.flush()
+
+
+def stamp(info):
+    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns
 
 
 def stage(target, *, stream):
-    if target.parent not in directories:
-        directories[target.parent] = Path(tempfile.mkdtemp(prefix=".codex-launch-", dir=target.parent))
-    directory = directories[target.parent]
+    parent = target.parent.resolve()
+    if parent not in directories:
+        directory = parent / (".codex-launch-" + secrets.token_hex(8))
+        record(directory, None)
+        try:
+            directory.mkdir(mode=0o700)
+        except FileExistsError:
+            record(directory, [])
+            raise
+        directories[parent] = directory
+        info = directory.lstat()
+        record(directory, [info.st_dev, info.st_ino])
+        (directory / "runner.pid").write_text(f"{os.getpid()}\n", encoding="utf-8")
+        check_interruption()
+    directory = directories[parent]
     original = None
     try:
         mode = target.lstat().st_mode
@@ -338,7 +409,8 @@ def stage(target, *, stream):
         elif not (stat.S_ISREG(mode) or stat.S_ISLNK(mode)):
             raise OSError("comparison base is not a file")
         original = directory / f"original-{len(changes)}"
-        os.link(target, original, follow_symlinks=False)
+        shutil.copy2(target, original, follow_symlinks=False)
+        check_interruption()
     pending = directory / f"pending-{len(changes)}"
     changes.append((target, pending, original))
     return pending, mode
@@ -354,8 +426,15 @@ def capture(path, resources):
 
 def rollback():
     complete = True
-    for target, original in reversed(published):
+    for target, original, identity in reversed(published):
         try:
+            try:
+                current = stamp(target.lstat())
+            except FileNotFoundError:
+                current = None
+            if current != identity:
+                print(f"STOP: rollback skipped: target changed by another run: {target}", file=sys.stderr)
+                continue
             if original is None:
                 target.unlink(missing_ok=True)
             else:
@@ -365,10 +444,15 @@ def rollback():
     return complete
 
 
-operation = "prepare the implementation output streams"
-previous_mask = None
 with ExitStack() as resources:
     try:
+        capture_path = Path(stdout_path)
+        capture_lock = capture_path.with_name(f".{capture_path.name}.launch.lock")
+        for lock_path in (Path(worktree_lock), capture_lock):
+            operation = f"acquire launch lock {lock_path}"
+            lock(lock_path, resources)
+        operation = "prepare the implementation output streams"
+        journal = resources.enter_context(Path(journal_path).open("x", encoding="utf-8"))
         standard_input = resources.enter_context(open(os.devnull, "rb"))
         standard_output = capture(stdout_path, resources)
         standard_error = standard_output
@@ -380,35 +464,39 @@ with ExitStack() as resources:
             with os.fdopen(os.open(pending_base, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as file:
                 file.write(head + "\n")
         operation = "start Codex with the prepared output streams"
-        interrupted_by = {signal.SIGTERM, signal.SIGINT, signal.SIGHUP}
-        previous_mask = signal.pthread_sigmask(signal.SIG_BLOCK, interrupted_by)
         try:
             # All descriptors and rollback entries exist before publication.
+            check_interruption()
             for target, pending, original in changes:
+                identity = stamp(pending.lstat())
                 os.replace(pending, target)
-                published.append((target, original))
-            if signal.sigpending() & interrupted_by:
-                raise InterruptedError("launch interrupted")
+                published.append((target, original, identity))
+            check_interruption()
             child = subprocess.Popen(command, env=environment, stdin=standard_input,
                                      stdout=standard_output, stderr=standard_error,
                                      preexec_fn=lambda: signal.pthread_sigmask(signal.SIG_SETMASK, previous_mask))
         except (OSError, subprocess.SubprocessError):
             remove_backups = rollback()
             if not remove_backups:
+                Path(journal_path).unlink(missing_ok=True)
                 for directory in directories.values():
                     print(f"STOP: a launch rollback could not finish; retained backup directory {directory}", file=sys.stderr)
             raise
+        for directory in directories.values():
+            shutil.rmtree(directory, ignore_errors=True)
+        directories.clear()
+        mask_active = False
+        signal.pthread_sigmask(signal.SIG_SETMASK, previous_mask)
+        status = child.wait()
+        Path(result).write_text(f"{status if status >= 0 else 128 - status}\n", encoding="utf-8")
     except (OSError, subprocess.SubprocessError):
         sys.exit(f"STOP: could not {operation}")
     finally:
         if remove_backups:
             for directory in directories.values():
                 shutil.rmtree(directory, ignore_errors=True)
-        if previous_mask is not None:
+        if mask_active:
             signal.pthread_sigmask(signal.SIG_SETMASK, previous_mask)
-
-status = child.wait()
-Path(result).write_text(f"{status if status >= 0 else 128 - status}\n", encoding="utf-8")
 PY
 }
 

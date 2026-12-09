@@ -38,8 +38,13 @@ its output privately and relays it on completion. Sandbox probes discard
 their output. Implementation attempts prepare their captures and comparison
 base after configuration and login admission. They keep backups through the
 launch and restore the prior captures and base if preparation or the process
-launch fails. Review attempts create their capture files before the private
-execution copy.
+launch fails. They take nonblocking exclusive locks beside the worktree base
+and the capture before staging anything. The locks are held through child
+exit or rollback. Rollback checks the target's device, inode, size and mtime
+against the staged object before restoring it. A changed target is reported
+and kept. The backups are plain copies, which keep the original path in place
+during staging and avoid keeping a second link to the original inode.
+Review attempts create their capture files before the private execution copy.
 
 The generated `config.toml` copies `model` and `model_reasoning_effort` when
 present. Put these settings at top level in the caller's `CODEX_HOME/config.toml`
@@ -87,6 +92,10 @@ directory. On startup either runner scans its eligible parents for owned
 than 24 hours. It skips directories with a live recorded PID and preserves
 symbolic links, other owners' directories, and the original home and worktree.
 The cleanup deletes directory entries without following their links.
+The implementation runner also sweeps owned `.codex-launch-*` staging
+directories beside the capture and in the worktree's Git metadata, using the
+same age and PID checks. It records each per-run staging path before creation,
+so the exit trap can clean that exact path after stopping the process group.
 
 The installed Codex app-server wrote a rollout through the sessions link
 outside its worktree without a model call. This measured the core process.

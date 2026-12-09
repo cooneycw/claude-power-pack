@@ -7,6 +7,10 @@ auto_home=""
 finish() {
     local status=$?
     if [[ -n $auto_home ]]; then
+        if [[ -f $auto_home/launch-dirs.jsonl ]]; then
+            codex_sweep_private_homes "$codex_home" "$worktree" --recorded "$auto_home/launch-dirs.jsonl" \
+                "$auto_capture_parent" "$git_dir" || :
+        fi
         rm -r -- "$auto_home"
     fi
     printf "CODEX_AUTO_EXIT=%d\n" "$status" >&2
@@ -115,10 +119,14 @@ fi
 
 base_path=""
 head=""
+if ! git_dir=$(git rev-parse --absolute-git-dir); then
+    echo "STOP: could not locate worktree Git metadata" >&2
+    exit 1
+fi
 if [[ $# -eq 3 ]]; then
     # The comparison base belongs to this worktree. Its upstream may be an
     # as-yet unpushed branch, so resolve and record HEAD before the child runs.
-    if ! git_dir=$(git rev-parse --absolute-git-dir) || ! head=$(git rev-parse --verify HEAD); then
+    if ! head=$(git rev-parse --verify HEAD); then
         echo "STOP: could not resolve the pre-exec HEAD" >&2
         exit 1
     fi
@@ -129,11 +137,14 @@ else
     output="/tmp/codex-fix-$3-$4.jsonl"
     stderr_output="$output.stderr"
 fi
+auto_capture_parent="${output%/*}"
 
 # Refused attempts leave the last admitted execution's comparison base and stream intact.
 codex_run_child "$PWD" /dev/null "" "" codex_check_config "$codex_home" "$worktree" "$auto_home/codex" || exit 1
 if ! codex_run_child "$PWD" /dev/null "" "" codex_launch_implementation \
+    "$codex_home" "$worktree" "$auto_capture_parent" "$git_dir" \
     "$output" "$stderr_output" "$base_path" "$head" "$auto_home/child-exit" \
+    "$auto_home/launch-dirs.jsonl" "$git_dir/.delegated-launch.lock" \
     "${#auto_env[@]}" "${auto_env[@]}" "$codex_executable" exec --json \
     "${CODEX_CHILD_CONFIG[@]}" -c 'cli_auth_credentials_store="file"' -C "$worktree" --sandbox "$sandbox" -- "$prompt"; then
     exit 1

@@ -272,6 +272,8 @@ def auto_run(tmp_path: Path):
     yield checkout, head, initial, retry, invoke
     for path in (initial, retry, retry.with_suffix(".jsonl.stderr")):
         path.unlink(missing_ok=True)
+    for path in (initial, retry):
+        path.with_name(f".{path.name}.launch.lock").unlink(missing_ok=True)
 
 
 @pytest.fixture
@@ -608,6 +610,144 @@ def test_output_refusal_preserves_the_old_base_and_capture(auto_run, retry: bool
             selected.parent.chmod(0o700)
         elif obstacle == "read-only-stream":
             stderr.chmod(0o600)
+
+
+@pytest.fixture
+def launch_transaction(tmp_path: Path):
+    helper = RUNNER.with_name("codex-child-env.sh").read_text(encoding="utf-8")
+    section = helper.split("codex_launch_implementation() {\n", 1)[1]
+    source = section.split("<<'PY'\n", 1)[1].split("\nPY\n", 1)[0]
+    capture = tmp_path / "stream.jsonl"
+    gitdir = tmp_path / "git"
+    gitdir.mkdir()
+    base = gitdir / "delegated-pre-exec-head"
+    capture.write_text("prior-stream\n", encoding="utf-8")
+    capture.chmod(0o640)
+    base.write_text("prior-head\n", encoding="utf-8")
+
+    def start(name: str, script: str = source, *, sweep: bool = False):
+        args = [str(capture), str(capture), str(base), name, str(tmp_path / f"result-{name}")]
+        if "journal_path, worktree_lock" in source:
+            args.extend((str(tmp_path / f"journal-{name}"), str(gitdir / ".delegated-launch.lock")))
+        args.extend(("0", sys.executable, "-c", f"print('stream-{name}')"))
+        if sweep:
+            helper_path = RUNNER.with_name("codex-child-env.sh")
+            command = ["bash", "-c", '. "$1"; shift; codex_launch_implementation "$@"', "probe",
+                       str(helper_path), str(tmp_path / "source"), str(tmp_path / "work"), str(tmp_path), str(gitdir),
+                       *args]
+        else:
+            path = tmp_path / f"launch-{name}.py"
+            path.write_text(script, encoding="utf-8")
+            command = [sys.executable, str(path), *args]
+        return subprocess.Popen(command, cwd=tmp_path, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                text=True, start_new_session=True)
+
+    return source, capture, base, start
+
+
+def _wait_for_launch_fixture(proc: subprocess.Popen[str], ready: Path) -> None:
+    deadline = time.monotonic() + 8
+    while not ready.exists() and proc.poll() is None and time.monotonic() < deadline:
+        time.sleep(0.02)
+    assert ready.exists(), "the transaction fixture did not reach its synchronization point"
+
+
+@pytest.mark.parametrize("overlap", ["lock", "new-inode", "same-inode"])
+def test_overlapping_launch_keeps_the_correct_capture_and_base(
+    launch_transaction, tmp_path: Path, overlap: str,
+) -> None:
+    source, capture, base, start = launch_transaction
+    before_fork = "            child = subprocess.Popen("
+    assert source.count(before_fork) == 1
+    stall = ("            import time\n"
+             '            Path("published").touch()\n'
+             '            while not Path("release").exists():\n'
+             "                time.sleep(0.02)\n"
+             '            raise OSError("synthetic fork failure")\n')
+    a = start("a", source.replace(before_fork, stall + before_fork))
+    try:
+        _wait_for_launch_fixture(a, tmp_path / "published")
+        if overlap == "lock":
+            b = start("b")
+            out, err = b.communicate(timeout=8)
+            assert b.returncode == 1 and "launch lock" in err, out + err
+            assert capture.read_bytes() == b"" and base.read_bytes() == b"a\n"
+        else:
+            # Model an older writer that does not participate in the new lock.
+            for target, data in ((capture, b"stream-b\n"), (base, b"b\n")):
+                if overlap == "new-inode":
+                    replacement = tmp_path / "replacement"
+                    replacement.write_bytes(data)
+                    replacement.replace(target)
+                else:
+                    original = target.stat()
+                    target.write_bytes(data)
+                    os.utime(target, ns=(original.st_atime_ns, original.st_mtime_ns - 1_000_000_000))
+                    assert target.stat().st_ino == original.st_ino
+        (tmp_path / "release").touch()
+        out, err = a.communicate(timeout=8)
+        assert a.returncode == 1, out + err
+        if overlap == "lock":
+            assert capture.read_bytes() == b"prior-stream\n" and base.read_bytes() == b"prior-head\n"
+            retry = start("after")
+            out, err = retry.communicate(timeout=8)
+            assert retry.returncode == 0, out + err
+            assert capture.read_bytes() == b"stream-after\n" and base.read_bytes() == b"after\n"
+        else:
+            assert capture.read_bytes() == b"stream-b\n" and base.read_bytes() == b"b\n"
+            assert err.count("rollback skipped: target changed by another run") == 2
+    finally:
+        if a.poll() is None:
+            os.killpg(a.pid, signal.SIGKILL)
+            a.communicate(timeout=5)
+
+
+@pytest.mark.parametrize("interruption", [signal.SIGINT, signal.SIGTERM, signal.SIGHUP, signal.SIGKILL])
+def test_staging_signal_cleans_now_or_on_the_next_start(launch_transaction, tmp_path: Path, interruption) -> None:
+    source, capture, base, start = launch_transaction
+    copy = next(line for line in source.splitlines() if "(target, original, follow_symlinks=False)" in line)
+    proc = start("interrupted", source.replace(copy, copy + f"\n        os.kill(os.getpid(), {int(interruption)})"))
+    proc.communicate(timeout=8)
+    assert proc.returncode != 0
+    assert capture.read_bytes() == b"prior-stream\n" and base.read_bytes() == b"prior-head\n"
+    assert capture.stat().st_mode & 0o777 == 0o640
+    stages = list(tmp_path.glob(".codex-launch-*"))
+    if interruption == signal.SIGKILL:
+        assert stages, "the fixture must leave a stage directory for the next launch"
+        old = time.time() - 25 * 3600
+        for path in stages:
+            os.utime(path, (old, old))
+        retry = start("restart", sweep=True)
+        out, err = retry.communicate(timeout=8)
+        assert retry.returncode == 0, out + err
+        assert capture.read_bytes() == b"stream-restart\n" and base.read_bytes() == b"restart\n"
+        assert not any(path.exists() for path in stages)
+    else:
+        assert not stages
+
+
+@requires_git
+@pytest.mark.parametrize("interruption", [signal.SIGINT, signal.SIGTERM, signal.SIGHUP])
+def test_runner_cleans_recorded_staging_if_the_prelaunch_process_stalls(auto_run, interruption) -> None:
+    checkout, _, initial, _, invoke = auto_run
+    assert invoke().returncode == 0
+    marker = checkout / ".git/delegated-pre-exec-head"
+    before = marker.read_bytes(), initial.read_bytes()
+    helper = checkout.parent / "bin/codex-child-env.sh"
+    source = helper.read_text(encoding="utf-8")
+    created = "            directory.mkdir(mode=0o700)\n"
+    assert source.count(created) == 1
+    stall = ('            ready = Path.cwd().parent / "staging-ready"\n'
+             '            ready.with_suffix(".tmp").write_text(str(directory))\n'
+             '            ready.with_suffix(".tmp").replace(ready)\n'
+             '            __import__("time").sleep(60)\n')
+    helper.write_text(source.replace(created, created + stall), encoding="utf-8")
+    proc = invoke(block=True)
+    ready = checkout.parent / "staging-ready"
+    out, err = interrupt_after_child_start(proc, ready, interruption)
+    assert proc.returncode == 128 + interruption, out + err
+    assert not Path(ready.read_text()).exists()
+    assert (marker.read_bytes(), initial.read_bytes()) == before
 
 
 @requires_git
