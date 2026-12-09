@@ -2049,11 +2049,11 @@
         420
       ],
       "candidate": [
-        "5a5a1ae34363c7959a24ec87c0a2990562d9b7ee8b6628b6c4534462b896ef8e",
+        "da6d22a50b370b025ad7f689981595b1a6331df47b438ebe8bf03eb873e28ef7",
         420
       ],
-      "source_commit": "e0e8f38c413f2c735bbc0cc2ad93f7507bf0a072",
-      "reason": "CPP #2028: the helper installer ships the digest-pinned Codex projection beside the writer. Earlier attribution commit: c38ca2494bf35552b196f0b21b9d396e4b63d91e. Earlier branch attribution commit: 7fc1bd1cf78feef34cee0197590891a0120c1d5b. CPP #2024/#2025 changed the bundled review environment and added codex-auto-run.sh with its paired guard to the flow-repair package. CPP #2024/#2025: The flow-doctor manifest records the new digest of scripts/flow-helpers-install.sh. Earlier attribution commit: fac8d04466d5f400a4245be816312a8dc6e5164f. CPP #2029 strict follow-up: The flow-doctor manifest records the updated flow helper installer."
+      "source_commit": "59115eec5420b5efceb56f18f44edd58dfb5fb20",
+      "reason": "CPP #2035 installs fixed synthetic Codex entry aliases and the trusted issuer."
     },
     "flow-doctor/scripts/flow-helpers-install.sh": {
       "baseline": [
@@ -2061,11 +2061,11 @@
         493
       ],
       "candidate": [
-        "b29f0331d3f5d0846cf13d502c14066c72c791bdc2362e3729c2edd5f2f5ff00",
+        "7d4f9dde5a6d3a2de8c4af9a506a676a973b51705826052a109de0bbe6ce7e28",
         493
       ],
-      "source_commit": "e0e8f38c413f2c735bbc0cc2ad93f7507bf0a072",
-      "reason": "CPP #2028: the helper installer ships the digest-pinned Codex projection beside the writer. Earlier attribution commit: c38ca2494bf35552b196f0b21b9d396e4b63d91e. Earlier branch attribution commit: 7fc1bd1cf78feef34cee0197590891a0120c1d5b. CPP #2024/#2025 changed the bundled review environment and added codex-auto-run.sh with its paired guard to the flow-repair package. CPP #2024/#2025: The flow-doctor installer bundles scripts/flow-helpers-install.sh with the new codex-auto-run.sh entry. Earlier attribution commit: fac8d04466d5f400a4245be816312a8dc6e5164f. CPP #2029 strict follow-up: The bundled installer recognizes the shared child-environment helper."
+      "source_commit": "59115eec5420b5efceb56f18f44edd58dfb5fb20",
+      "reason": "CPP #2035 installs fixed synthetic Codex entry aliases and the trusted issuer."
     },
     "flow-finish/PROVENANCE.md": {
       "baseline": [
@@ -2103,11 +2103,11 @@
         420
       ],
       "candidate": [
-        "8ab735bf526f5da1406275b274d175c6235c99ca63919876333609dc90964c48",
+        "2efebfad297f4bf8eff252e89b62a2b78194371029a357759616a6f9b2892b63",
         420
       ],
-      "source_commit": "e17e81ac13c771a24153f7fa98f50ea136573e6b",
-      "reason": "CPP #2034 restricts interim delegated serialization to nonworking credential fixtures."
+      "source_commit": "59115eec5420b5efceb56f18f44edd58dfb5fb20",
+      "reason": "CPP #2035 installs fixed synthetic Codex entry aliases and the trusted issuer."
     },
     "flow-repair/scripts/flow-helpers-install.sh": {
       "baseline": [
@@ -2115,11 +2115,11 @@
         493
       ],
       "candidate": [
-        "b29f0331d3f5d0846cf13d502c14066c72c791bdc2362e3729c2edd5f2f5ff00",
+        "7d4f9dde5a6d3a2de8c4af9a506a676a973b51705826052a109de0bbe6ce7e28",
         493
       ],
-      "source_commit": "e0e8f38c413f2c735bbc0cc2ad93f7507bf0a072",
-      "reason": "CPP #2028: the helper installer ships the digest-pinned Codex projection beside the writer. Earlier attribution commit: c38ca2494bf35552b196f0b21b9d396e4b63d91e. Earlier branch attribution commit: 7fc1bd1cf78feef34cee0197590891a0120c1d5b. CPP #2024/#2025 changed the bundled review environment and added codex-auto-run.sh with its paired guard to the flow-repair package. CPP #2024/#2025: The flow-repair installer bundles scripts/flow-helpers-install.sh with the new codex-auto-run.sh entry. Earlier attribution commit: fac8d04466d5f400a4245be816312a8dc6e5164f. CPP #2029 strict follow-up: The bundled installer includes the shared child-environment helper."
+      "source_commit": "59115eec5420b5efceb56f18f44edd58dfb5fb20",
+      "reason": "CPP #2035 installs fixed synthetic Codex entry aliases and the trusted issuer."
     },
     "monthly-create/scripts/counter-model-codex-projection.json": {
       "baseline": null,
