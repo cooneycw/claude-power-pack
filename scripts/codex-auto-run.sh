@@ -11,7 +11,7 @@ finish() {
             codex_sweep_private_homes "$codex_home" "$worktree" --recorded "$auto_home/launch-dirs.jsonl" \
                 "$auto_capture_parent" "$git_dir" || :
         fi
-        rm -r -- "$auto_home"
+        rm -rf -- "$auto_home"
     fi
     printf "CODEX_AUTO_EXIT=%d\n" "$status" >&2
 }

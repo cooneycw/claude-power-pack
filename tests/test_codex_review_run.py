@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import json
 import os
+import pty
 import queue
 import re
 import shlex
@@ -33,6 +34,7 @@ import subprocess
 import sys
 import threading
 import time
+import tomllib
 from hashlib import sha256
 from pathlib import Path
 
@@ -45,6 +47,22 @@ HELPER = REPO / "scripts" / "codex-review-run.sh"
 CHILD_ENV_HELPER = HELPER.with_name("codex-child-env.sh")
 RECEIPT = REPO / "scripts" / "counter-model-receipt.py"
 FLOW_AUTO = REPO / ".claude" / "commands" / "flow" / "auto.md"
+
+EXTERNAL_CODEX_CONFIGS = {
+    "notify": 'notify = ["/bin/true", "fixture-value"]',
+    "model_provider": 'model_provider = "fixture-value"',
+    "model_providers": '[model_providers.fixture]\nbase_url = "http://127.0.0.1:9/fixture-value"\n'
+                       'requires_openai_auth = true',
+    "requires_openai_auth": "[fixture]\nrequires_openai_auth = true",
+    "hooks": '[hooks]\nfixture = "fixture-value"',
+    "otel": '[otel]\nexporter = "fixture-value"',
+    "profile": 'profile = "fixture-value"',
+    "profiles": '[profiles.fixture]\nmodel = "fixture-value"',
+    **{key: f'{key} = "http://127.0.0.1:9/fixture-value"' for key in (
+        "base_url", "openai_base_url", "chatgpt_base_url", "experimental_realtime_webrtc_call_base_url",
+        "experimental_realtime_ws_base_url",
+    )},
+}
 
 requires_git = pytest.mark.skipif(shutil.which("git") is None, reason="requires git")
 requires_python3 = pytest.mark.skipif(shutil.which("python3") is None, reason="requires python3")
@@ -303,33 +321,54 @@ def fixture_codex_home(path: Path) -> Path:
     return path
 
 
-@pytest.mark.parametrize("location", ["runtime", "home", "fallback", "shared-runtime", "symlinked-runtime"])
+@pytest.mark.parametrize("location", ["runtime", "absent-home", "home-runtime", "temp-runtime", "shared-runtime",
+                                      "symlinked-runtime", "symlinked-dedicated", "shared-dedicated"])
 def test_private_home_is_allocated_outside_effective_tmpdir_where_available(tmp_path: Path, location: str) -> None:
     source, work, temporary = (tmp_path / name for name in ("source", "work", "runtime-tmpdir"))
     for path in (source, work, temporary):
         path.mkdir(mode=0o700)
-    runtime = temporary / "runtime" if location in {"fallback", "home"} else tmp_path / "runtime"
-    home = tmp_path / "home" if location in {"home", "shared-runtime", "symlinked-runtime"} else source / "home"
-    runtime.mkdir(mode=0o700)
+    home = tmp_path / "home"
     home.mkdir(mode=0o700)
+    fallback = tmp_path / "fallback"
+    fallback.mkdir(mode=0o700)
+    dedicated = tmp_path / "dedicated"
+    runtime = {
+        "home-runtime": home / "runtime", "temp-runtime": temporary / "runtime",
+        "symlinked-dedicated": temporary / "runtime", "shared-dedicated": temporary / "runtime",
+    }.get(location, tmp_path / "runtime")
+    runtime.mkdir(mode=0o700)
     if location == "shared-runtime":
         runtime.chmod(0o770)
     if location == "symlinked-runtime":
         runtime.rename(tmp_path / "runtime-target")
         runtime.symlink_to(tmp_path / "runtime-target", target_is_directory=True)
-    expected = {"runtime": runtime, "home": home, "fallback": temporary,
-                "shared-runtime": home, "symlinked-runtime": home}[location]
+    if location == "symlinked-dedicated":
+        dedicated.symlink_to(home, target_is_directory=True)
+    if location == "shared-dedicated":
+        dedicated.mkdir(mode=0o750)
+    expect_fallback = location in {"symlinked-dedicated", "shared-dedicated"}
+    expected = runtime if location in {"runtime", "absent-home"} else fallback if expect_fallback else dedicated
+    helper = tmp_path / "placement-helper.sh"
+    helper.write_text(CHILD_ENV_HELPER.read_text(encoding="utf-8")
+                      .replace('dedicated="/var/tmp/cpp-codex-$EUID"', f"dedicated={shlex.quote(str(dedicated))}")
+                      .replace("fallback=/tmp", f"fallback={shlex.quote(str(fallback))}"), encoding="utf-8")
     env = {"PATH": ISOLATED_PATH, "XDG_RUNTIME_DIR": str(runtime), "HOME": str(home), "TMPDIR": str(temporary)}
+    if location == "absent-home":
+        del env["HOME"]
     assert shutil.which("stat", path=env["PATH"]), "fixture must resolve the directory mode check"
     assert shutil.which("mktemp", path=env["PATH"]), "fixture must resolve the private directory creator"
     proc = subprocess.run(["bash", "-c", '. "$1"; codex_private_home fixture.XXXXXX "$2" "$3" "$BASHPID"',
-                           "probe", str(CHILD_ENV_HELPER), str(source), str(work)],
+                           "probe", str(helper), str(source), str(work)],
                           cwd=work, env=env, capture_output=True, text=True, timeout=10)
     assert proc.returncode == 0, proc.stderr
     private = Path(proc.stdout.strip())
-    assert private.parent == expected and private.stat().st_mode & 0o777 == 0o700
-    assert (private / "runner.pid").read_text().strip().isdigit()
-    shutil.rmtree(private)
+    try:
+        assert private.parent == expected and private.stat().st_mode & 0o777 == 0o700
+        assert not private.is_relative_to(home)
+        assert ("temporary fallback" in proc.stderr) is expect_fallback
+        assert (private / "runner.pid").read_text().strip().isdigit()
+    finally:
+        shutil.rmtree(private)
 
 
 def test_stale_private_home_sweep_respects_path_ownership_age_and_live_pid(tmp_path: Path) -> None:
@@ -448,12 +487,13 @@ def _fixture(tmp_path: Path) -> tuple[Path, dict[str, str]]:
     return work, env
 
 
-def _review(work: Path, env: dict[str, str], *args: str, cwd: Path | None = None,
+def _review(work: Path, env: dict[str, str], *args: str, cwd: Path | None = None, stdin: int | None = None,
             **extra: str) -> tuple[subprocess.CompletedProcess[str], Path]:
     configure_review_stub(Path(env["PATH"].split(os.pathsep)[0]) / "codex-child", {**env, **extra})
     transcript = work.parent / "transcript.md"
     proc = subprocess.run(["bash", str(HELPER), "--transcript", str(transcript), *args],
-                          cwd=cwd or work, env={**env, **extra}, capture_output=True, text=True)
+                          cwd=cwd or work, env={**env, **extra}, stdin=stdin, capture_output=True, text=True,
+                          timeout=15 if stdin is not None else None)
     return proc, transcript
 
 
@@ -1241,8 +1281,13 @@ def _prepare_probe_home(tmp_path: Path, work: Path, source: Path, env: dict[str,
 def test_real_codex_config_read_discards_source_settings(tmp_path: Path, real_codex: str) -> None:
     work, env = _fixture(tmp_path)
     source = Path(env["CODEX_HOME"])
-    (source / "config.toml").write_text(PLANTED_CODEX_CONFIG, encoding="utf-8")
+    trust = f'\n[projects.{json.dumps(str(work))}]\ntrust_level = "trusted"\n'
+    (source / "config.toml").write_text(PLANTED_CODEX_CONFIG + trust, encoding="utf-8")
+    project = work / ".codex"
+    project.mkdir()
+    (project / "config.toml").write_text('model = "project-only-fixture"\n' + trust, encoding="utf-8")
     child = _prepare_probe_home(tmp_path, work, source, env)
+    assert "projects" not in tomllib.loads((child / "config.toml").read_text(encoding="utf-8"))
     child_env = {"PATH": ISOLATED_PATH, "HOME": env["HOME"], "CODEX_HOME": str(child),
                  "OPENAI_BASE_URL": "http://127.0.0.1:9/v1"}
     assert shutil.which("codex", path=child_env["PATH"]) != str(tmp_path / "stub" / "codex"), (
@@ -1269,7 +1314,7 @@ def test_real_codex_config_read_discards_source_settings(tmp_path: Path, real_co
             for request in (
                 {"id": 1, "method": "initialize", "params": {"clientInfo": client}},
                 {"method": "initialized"},
-                {"id": 2, "method": "config/read", "params": {"cwd": str(work)}},
+                {"id": 2, "method": "config/read", "params": {"cwd": str(work), "includeLayers": True}},
             ):
                 proc.stdin.write(json.dumps(request) + "\n")
                 proc.stdin.flush()
@@ -1278,6 +1323,8 @@ def test_real_codex_config_read_discards_source_settings(tmp_path: Path, real_co
                         pass
                     assert "result" in response, f"local {request['method']} failed"
             config = response["result"]["config"]
+            project_layers = [layer for layer in response["result"]["layers"] if layer["name"]["type"] == "project"]
+            assert len(project_layers) == 1 and project_layers[0]["disabledReason"]
             assert config["model"] == "gpt-5.2" and config["model_reasoning_effort"] == "medium"
             assert config["approval_policy"] == "never" and config["web_search"] == "disabled"
             assert config["sandbox_workspace_write"]["network_access"] is False
@@ -1504,7 +1551,7 @@ def test_review_accepts_the_safe_project_config_or_its_absence(tmp_path: Path, p
     if project_config:
         (work / ".codex").mkdir()
         (work / ".codex/config.toml").write_text(
-            'model = "fixture"\n[profiles.fixture]\nmodel = "safe-fixture"\n', encoding="utf-8",
+            'model = "fixture"\nmodel_reasoning_effort = "medium"\n', encoding="utf-8",
         )
     else:
         assert not (work / ".codex").exists()
@@ -1527,6 +1574,61 @@ def test_review_refuses_unsafe_project_config_before_launch(tmp_path: Path, nest
     expected_layer = "nested" if nested else "worktree"
     assert proc.returncode == 3 and f"refuses mcp_servers in {expected_layer}" in proc.stderr
     assert _calls(env) == []
+
+
+@requires_git
+@pytest.mark.parametrize("layer", ["system", "worktree", "nested"])
+@pytest.mark.parametrize("key", EXTERNAL_CODEX_CONFIGS)
+def test_review_refuses_external_config_families(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                 layer: str, key: str) -> None:
+    work, env = _fixture(tmp_path)
+    cwd = work / "nested" if layer == "nested" else work
+    if layer == "system":
+        config = tmp_path / "system.toml"
+        helper = CHILD_ENV_HELPER.read_text(encoding="utf-8")
+        literal = 'Path("/etc/codex/config.toml")'
+        assert helper.count(literal) == 1
+        (tmp_path / CHILD_ENV_HELPER.name).write_text(
+            helper.replace(literal, f"Path({str(config)!r})"), encoding="utf-8",
+        )
+        runner = tmp_path / HELPER.name
+        shutil.copy2(HELPER, runner)
+        monkeypatch.setattr(__name__ + ".HELPER", runner)
+        label = "/etc/codex/config.toml"
+    else:
+        config = cwd / ".codex" / "config.toml"
+        config.parent.mkdir(parents=True)
+        label = f"{layer} .codex/config.toml"
+    config.write_text(EXTERNAL_CODEX_CONFIGS[key] + "\n", encoding="utf-8")
+    proc, _ = _review(work, env, cwd=cwd)
+    try:
+        assert proc.returncode == 3 and f"refuses {key} in {label}" in proc.stderr
+        assert "fixture-value" not in proc.stdout + proc.stderr
+        assert _calls(env) == []
+    finally:
+        _cleanup_stream(proc.stdout)
+
+
+@requires_git
+def test_review_removes_read_only_login_without_prompting_on_tty(tmp_path: Path) -> None:
+    work, env = _fixture(tmp_path)
+    master, slave = pty.openpty()
+    try:
+        assert os.isatty(slave)
+        os.write(master, b"n\n")
+        proc, _ = _review(work, env, stdin=slave, STUB_OBSERVE_PRIVATE_HOME="1")
+    finally:
+        os.close(slave)
+        os.close(master)
+    observed = json.loads((tmp_path / "child-home-observed.json").read_text(encoding="utf-8"))
+    private = Path(observed["path"]).parent
+    assert private.name.startswith("codex-review-home.") and observed["auth_mode"] == 0o400
+    try:
+        assert proc.returncode == 0 and not private.exists(), proc.stdout + proc.stderr
+    finally:
+        _cleanup_stream(proc.stdout)
+        if private.exists():
+            shutil.rmtree(private)
 
 
 @requires_git

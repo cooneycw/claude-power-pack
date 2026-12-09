@@ -313,7 +313,7 @@ STREAM=""
 CODEX_CHILD_PID=""
 review_cleanup() {
     if [[ -n $REVIEW_HOME ]]; then
-        rm -r -- "$REVIEW_HOME"
+        rm -rf -- "$REVIEW_HOME"
         REVIEW_HOME=""
     fi
 } # review_cleanup

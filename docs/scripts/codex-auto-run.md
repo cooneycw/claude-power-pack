@@ -35,19 +35,21 @@ Both launches start with an empty environment and set only these variables.
 | `GIT_AUTHOR_NAME`, `GIT_AUTHOR_EMAIL`, `GIT_COMMITTER_NAME`, `GIT_COMMITTER_EMAIL` | Preserve either role's explicitly selected Git identity when set. |
 | `GIT_TERMINAL_PROMPT`, `GIT_ASKPASS`, `GIT_SSH_COMMAND` | Disable credential prompts and Git's SSH transport. |
 
-Forge tokens, SSH agent sockets, Kyle tokens, provider and cloud credentials,
-and proxy variables stay in the caller. The implementation lane can run local
-Git operations, including creating a commit without forge credentials. The
-approved workflow assigns committing and publishing to the caller. The child
-has no provisioned credentials to push or open pull requests. The runner also
+The environment allowlist omits forge tokens, SSH agent sockets, Kyle tokens,
+provider and cloud credentials, and proxy variables. The implementation lane
+can run local Git operations. The approved workflow assigns committing and
+publishing to the caller. The runner also
 refuses HTTP(S) user information in worktree Git remotes, push URLs and URL
 rewrites before launching Codex.
 
-With `danger-full-access`, the child can read the real account's
-`.config/gh/hosts.yml`, `.ssh`, `.netrc` and `.aws` by absolute path wherever
-the account itself can read them. The `workspace-write` mode restricts writes
-and still permits reads. Credential-free proxy needs in the managed container
-remain an open deployment question.
+The filtered login copy keeps the refresh token out of Codex's own process
+and prevents refresh through that copy. Tool commands can still read the
+original `CODEX_HOME/auth.json` and other same-user credential files by
+absolute path in both supported modes. `workspace-write` restricts writes.
+On the managed Kyle workers, bubblewrap is absent and the lane runs
+`danger-full-access`, so Codex applies no OS-level sandbox to its tools there.
+Credential-free proxy needs in the managed container remain an open
+deployment question.
 
 The initial run records `delegated-pre-exec-head` in the worktree's Git
 directory. Its combined output goes to `/tmp/codex-output-ISSUE.jsonl`.

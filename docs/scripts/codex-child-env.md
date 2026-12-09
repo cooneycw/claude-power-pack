@@ -2,13 +2,13 @@
 
 Both managed Codex runners create a per-run `CODEX_HOME` with mode `0700`
 inside their own private directory. They prefer an owned `XDG_RUNTIME_DIR`
-or caller `HOME` outside the worktree, source `CODEX_HOME` and effective
-`TMPDIR`. The parent must be writable by its owner with group and other
-write bits clear. Codex creates its helper aliases outside `TMPDIR`. If
-both locations are unavailable, the runners use the temporary directory
-outside the worktree and source home. Codex
-0.167.1 may warn that it could not create PATH aliases in that fallback.
-Commands such as `apply_patch` then depend on the caller's `PATH`.
+outside the caller's `HOME`, source `CODEX_HOME`, worktree and effective
+`TMPDIR`. The next choice is the owner-only `/var/tmp/cpp-codex-<uid>`
+directory. Both parents must be writable by their owner and have group and
+other write bits clear. The runners warn when they use `/tmp` as a fallback.
+Codex 0.167.1 may omit helper aliases when the private directory falls under
+its effective `TMPDIR`, so commands such as `apply_patch` then depend on the
+caller's `PATH`.
 
 The caller's home must provide a readable, nonempty JSON object in `auth.json` and an
 existing `sessions/` directory. Python 3.11 or later is required for TOML
@@ -17,12 +17,26 @@ parsing. Admission errors name the affected file or key.
 The shipped runner copies the login to a regular `auth.json` with mode
 `0400` in one process. For OAuth it clears `tokens.refresh_token` in the
 copy. Codex 0.167.1 requires the empty field to parse this access-only
-login. API-key credentials are copied byte for byte. A child whose access
-token expires fails with an authentication error. Rerun it after refreshing
-the caller's login. The caller's credential file retains its original bytes.
+login. That copy keeps the refresh token out of Codex's own login process
+and prevents refresh through the copy. API-key credentials are copied byte
+for byte. A child whose access token expires fails with an authentication
+error. Rerun it after refreshing the caller's login. The caller's credential
+file retains its original bytes.
 The built-in Codex credential writer follows writable symlinks, which is
-why the private credential is a regular file. Commands with full filesystem
-access retain the account's permissions on absolute paths.
+why the private credential is a regular file. Tool commands running as the
+same user can still read the original `CODEX_HOME/auth.json` and other
+account-readable credential files by absolute path. The current
+`workspace-write` and `read-only` modes also permit these reads.
+
+On the Kyle workers used for qualification, the `workspace-write` and
+`read-only` command probes both exited 101 because bubblewrap was absent.
+Kyle provisions `danger-full-access` there, so Codex tool commands run
+without a Codex OS-level sandbox. The environment allowlist, configuration
+filter and login copy apply in that venue. Codex 0.167.1 accepted
+`default_permissions` with a filesystem `deny` in `config/read`, but neither
+the allowed-read nor the denied-read command reached execution on the worker.
+The legacy Landlock backend refused the policy. Enforcement remains unverified
+on these workers. [CPP #2033](https://github.com/cooneycw/claude-power-pack/issues/2033)
 
 Review version and sandbox probes use their own filtered configuration
 without a credential copy. The execution home gets its copy after the
@@ -49,9 +63,11 @@ detached descendant retain the locks. That limitation is tracked in
 [CPP #2032](https://github.com/cooneycw/claude-power-pack/issues/2032).
 Rollback compares the target's device, inode,
 size and mtime against the staged object. It reports and preserves a change
-it detects. Cooperating runners are serialized. A writer that ignores the
-locks can still change a file between this comparison and the rollback rename
-and have that change overwritten. Coordination with those writers is tracked
+it detects. The locks coordinate staging and execution. The post-child
+worktree guard and output relay run after the launch transaction closes its
+descriptors. A writer that ignores the locks can still change a file between
+this comparison and the rollback rename and have that change overwritten.
+Coordination with those writers is tracked
 in [CPP #2032](https://github.com/cooneycw/claude-power-pack/issues/2032).
 The plain copies keep the original path in place during staging and avoid a
 second link to the original inode.
@@ -76,14 +92,25 @@ execution and set the child shell policy so Git's indexed resets are retained.
 The check parses the caller's `config.toml`, `/etc/codex/config.toml` and
 each worktree `.codex/config.toml` from the Git root to the physical launch
 directory. An existing file must be regular, readable and valid TOML. The
-system and worktree checks refuse `mcp_servers`, `shell_environment_policy`
-and `sandbox_workspace_write.network_access=true`, including in nested
-tables and inactive layers. Codex merges table overrides, so the empty
+system and worktree checks refuse `mcp_servers`, `shell_environment_policy`,
+`sandbox_workspace_write.network_access=true`, `notify`, `model_provider`,
+`model_providers`, `requires_openai_auth`, `hooks`, `otel`, `profile`,
+`profiles` and the `base_url`, `openai_base_url`, `chatgpt_base_url`,
+`experimental_realtime_webrtc_call_base_url` and
+`experimental_realtime_ws_base_url` connection settings, including in nested
+tables and inactive layers. Refusals name the key and layer. Codex merges
+table overrides, so the empty
 MCP CLI override alone cannot clear a configured server. System and worktree
 keys outside these families and managed `/etc/codex/requirements.toml` are
 outside the check's scope. The standalone diagnostic
 `codex-child-env.sh CODEX_HOME WORKTREE` also checks the source home against
 the refused families because it does not prepare a filtered child.
+
+The generated home drops the caller's `projects` trust table. In a local
+0.167.1 `config/read` probe, Codex disabled the child worktree layer even
+when that layer declared itself trusted. An explicitly trusted user config
+enabled the layer in the positive control. System and managed trust settings
+are independent of the generated home.
 
 The private `sessions/` link writes rollouts to the original directory
 used by CPP receipts and the original Kyle native-history mount. The private

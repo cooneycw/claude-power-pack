@@ -25,7 +25,7 @@ work at all?"*, and for three whole classes of issue the answer here is no:
 | | |
 |---|---|
 | **Scope** | **implementation-only** - the deliverable is a source diff |
-| **Web** | **no** - the runner's default `workspace-write` sandbox blocks network for the shell commands Codex runs (issue #735). A caller-supplied `CODEX_AUTO_SANDBOX=danger-full-access` lifts that mechanical block for the run (issue #1285); the textual fence and overrun verification still apply, so this row does not change |
+| **Web** | **no** - on a host with a working `workspace-write` sandbox, Codex tool commands have network access disabled (issue #735). Kyle workers use `danger-full-access` because bubblewrap is absent. The execution fence and overrun verification apply in both venues |
 | **Container** | **no** - the same sandbox denies the `docker` socket connection directly (verified: `docker version` returned "permission denied while trying to connect to the docker API", against an unsandboxed control that succeeded for the same user, issue #835) |
 | **Cannot take** | `research`, `web`, `container` |
 
@@ -1336,10 +1336,11 @@ Key failure scenarios:
 
 ## Notes
 
-- The managed runner defaults to the `workspace-write` sandbox (issue #735: downgraded from `danger-full-access` to mechanically prevent network operations like `git push` and `gh pr create`), unless the caller supplies `CODEX_AUTO_SANDBOX` (issue #1285: `workspace-write` or `danger-full-access` only, anything else refused)
+- The runner defaults to `workspace-write` (issue #735). On a host with a working sandbox, that mode disables network operations such as `git push` and `gh pr create`. Kyle workers lack bubblewrap and run `danger-full-access`, where Codex tools have no Codex OS-level sandbox. The only accepted `CODEX_AUTO_SANDBOX` values are `workspace-write` and `danger-full-access` (issue #1285).
+- The runner's filtered login copy keeps the OAuth refresh token out of Codex's own process and prevents refresh through that copy. Tool commands can still read the original `CODEX_HOME/auth.json` and other same-user credential files by absolute path in either mode.
 - Every Codex prompt (Step 4 implementation + Step 6 fix loop) carries the mandatory execution fence that explicitly prohibits commit/push/PR/merge and reading `.claude/commands/**` workflow files
 - Post-Step-3 overrun verification detects and remediates any fence/sandbox escape: unexpected commits are rolled back, unauthorized PRs are closed, and pushes are flagged
-- Defense in depth: the textual fence prevents intentional following of workflow files; the `workspace-write` sandbox mechanically blocks network operations; the overrun verification catches anything that slips through both
+- The execution fence forbids following workflow files or publishing. The overrun check detects unexpected repository changes. A working `workspace-write` sandbox also blocks tool network operations.
 - `--json` flag streams JSONL events for monitoring plan steps, diffs, and messages
 - Cross-model review catches issues that same-model review might miss
 - Fix loop re-prompts Codex with error context, max 2 retries before stopping

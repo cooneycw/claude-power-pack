@@ -114,36 +114,51 @@ PY
 }
 
 codex_private_home() {
-    local pattern=$1 source=$2 worktree=$3 runner_pid=$4 temporary candidate parent mode private
+    local pattern=$1 source=$2 worktree=$3 runner_pid=$4 temporary caller_home candidate parent mode private
+    local dedicated="/var/tmp/cpp-codex-$EUID" fallback=/tmp
     local -a parents=()
     source=$(CDPATH='' cd -- "$source" && pwd -P) || return 1
     worktree=$(CDPATH='' cd -- "$worktree" && pwd -P) || return 1
     [[ $source != / && $worktree != / ]] || return 1
     temporary=$(CDPATH='' cd -- "${TMPDIR:-/tmp}" && pwd -P) || return 1
+    caller_home=""
+    if [[ -n ${HOME:-} ]]; then
+        caller_home=$(CDPATH='' cd -- "$HOME" && pwd -P) 2>/dev/null || caller_home=""
+        [[ $caller_home != / ]] || return 1
+    fi
+    if [[ ! -e $dedicated && ! -L $dedicated ]]; then
+        mkdir -m 700 -- "$dedicated" 2>/dev/null || :
+    fi
     # Codex's release CLI declines to create apply_patch aliases under TMPDIR.
-    for candidate in "${XDG_RUNTIME_DIR:-}" "${HOME:-}"; do
-        [[ -n $candidate && $temporary != / && ! -L ${candidate%/} ]] || continue
+    for candidate in "${XDG_RUNTIME_DIR:-}" "$dedicated" "$fallback"; do
+        [[ -n $candidate && ! -L ${candidate%/} ]] || continue
         parent=$(CDPATH='' cd -- "$candidate" && pwd -P) 2>/dev/null || continue
-        [[ $parent != / && $parent != "$temporary" && $parent != "$temporary/"* &&
-           $parent != "$source" && $parent != "$source/"* &&
-           $parent != "$worktree" && $parent != "$worktree/"* && -O $parent && -w $parent ]] || continue
-        mode=$(stat -c '%a' -- "$parent") || continue
-        (( (8#$mode & 022) == 0 )) || continue
+        [[ $parent != / && $parent != "$source" && $parent != "$source/"* &&
+           $parent != "$worktree" && $parent != "$worktree/"* && -w $parent ]] || continue
+        [[ -z $caller_home || ( $parent != "$caller_home" && $parent != "$caller_home/"* ) ]] || continue
+        if [[ $candidate != "$fallback" ]]; then
+            [[ $temporary != / && $parent != "$temporary" && $parent != "$temporary/"* && -O $parent ]] || continue
+            mode=$(stat -c '%a' -- "$parent") || continue
+            if [[ $candidate == "$dedicated" ]]; then
+                (( 8#$mode == 0700 )) || continue
+            else
+                (( (8#$mode & 022) == 0 )) || continue
+            fi
+        else
+            fallback=$parent
+        fi
         parents+=("$parent")
     done
-    if [[ $temporary == "$source" || $temporary == "$source/"* ||
-          $temporary == "$worktree" || $temporary == "$worktree/"* ]]; then
-        temporary=$(cd -- /tmp && pwd -P) || return 1
-        [[ $temporary != "$source" && $temporary != "$source/"* &&
-           $temporary != "$worktree" && $temporary != "$worktree/"* ]] || return 1
-    fi
-    parents+=("$temporary")
+    (( ${#parents[@]} > 0 )) || return 1
     codex_sweep_private_homes "$source" "$worktree" "${parents[@]}" || :
     for parent in "${parents[@]}"; do
         if private=$(mktemp -d -- "$parent/$pattern"); then
             if ! printf '%s\n' "$runner_pid" > "$private/runner.pid"; then
-                rm -r -- "$private"
+                rm -rf -- "$private"
                 return 1
+            fi
+            if [[ $parent == "$fallback" ]]; then
+                echo "Codex private home uses the temporary fallback. Helper PATH aliases may be unavailable." >&2
             fi
             printf '%s\n' "$private"
             return 0
@@ -166,19 +181,19 @@ import tomllib
 from pathlib import Path
 
 
-def blocked_key(value):
+def blocked_key(value, names):
     if isinstance(value, dict):
         for key, child in value.items():
-            if key in {"mcp_servers", "shell_environment_policy"}:
+            if key in names:
                 return key
             if (key == "sandbox_workspace_write" and isinstance(child, dict)
                     and child.get("network_access") is True):
                 return "sandbox_workspace_write.network_access"
-            if found := blocked_key(child):
+            if found := blocked_key(child, names):
                 return found
     if isinstance(value, list):
         for child in value:
-            if found := blocked_key(child):
+            if found := blocked_key(child, names):
                 return found
     return None
 
@@ -229,11 +244,17 @@ def copy_login(source, target):
 home, root, cwd = (Path(arg).resolve() for arg in sys.argv[1:4])
 destination = Path(sys.argv[4]) if sys.argv[4] else None
 probe_only = sys.argv[5] == "probe"
+BASELINE_KEYS = {"mcp_servers", "shell_environment_policy"}
+EXTERNAL_KEYS = {
+    "notify", "model_provider", "model_providers", "requires_openai_auth", "hooks", "otel", "profile", "profiles",
+    "base_url", "openai_base_url", "chatgpt_base_url", "experimental_realtime_webrtc_call_base_url",
+    "experimental_realtime_ws_base_url",
+}
 layers = [
     ("/etc/codex/config.toml", Path("/etc/codex/config.toml")),
 ]
 source_config = read_config(home / "config.toml", "CODEX_HOME/config.toml")
-if destination is None and (key := blocked_key(source_config)):
+if destination is None and (key := blocked_key(source_config, BASELINE_KEYS)):
     sys.exit(f"Codex config check refuses {key} in CODEX_HOME/config.toml")
 try:
     child_path = cwd.relative_to(root)
@@ -244,7 +265,8 @@ for part in child_path.parts:
     root /= part
     layers.append(("nested .codex/config.toml", root / ".codex/config.toml"))
 for label, path in layers:
-    if key := blocked_key(read_config(path, label)):
+    layer = read_config(path, label)
+    if key := blocked_key(layer, BASELINE_KEYS) or blocked_key(layer, EXTERNAL_KEYS):
         sys.exit(f"Codex config check refuses {key} in {label}")
 
 if destination is not None:

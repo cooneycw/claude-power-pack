@@ -47,12 +47,17 @@ defaulting to `read-only`.
 Set `CODEX_HOME` in the session to the directory with the file-backed Codex
 login and an existing `sessions/` directory, such as the host caller's
 `~/.codex`. On a host, set `cli_auth_credentials_store = "file"` before
-signing in with `codex login`. The runner prepares an access-only copy
-before its first Codex process. The review resolves model evidence in the
+signing in with `codex login`. Review probes use a filtered home without a
+credential copy. The execution home gets its access-only copy after the
+probes. That copy keeps the refresh token out of Codex's own process and
+prevents refresh through the copy. The review resolves model evidence in the
 original history after removing [the private child home](codex-child-env.md).
 The runner gives every Codex invocation the same restricted environment.
 The private Git configuration and indexed Git resets clear credential helpers,
 HTTP headers, and proxies, including URL-scoped settings and named-remote proxy
 settings. The review reports repository-local credential settings with scoped
-key details redacted. Repository-local configuration and files readable at
-absolute paths remain subject to the review environment's filesystem permissions.
+key details redacted. Tool commands can still read the original
+`CODEX_HOME/auth.json` and other same-user credential files by absolute path
+under both `read-only` and `danger-full-access`.
+On the managed Kyle workers, bubblewrap is absent and the lane runs
+`danger-full-access`, so Codex applies no OS-level sandbox to its tools there.

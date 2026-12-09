@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import pty
 import re
 import shlex
 import shutil
@@ -26,6 +27,7 @@ from tests.isolated_env import ISOLATED_PATH
 from tests.test_codex_review_run import (
     AUTH_FIXTURE,
     CODEX_HOME_OBSERVER,
+    EXTERNAL_CODEX_CONFIGS,
     MANAGED_CODEX_CONFIG,
     PLANTED_CODEX_CONFIG,
     REFRESH_CANARY,
@@ -253,7 +255,8 @@ def auto_run(tmp_path: Path):
 
     def invoke(*extra: str, mode: str | None = None, guard_rc: int = 0, child_rc: int = 0,
                jsonl: str = "", overrides: dict[str, str] | None = None, exercise_transport: bool = False,
-               exercise_offline_uv: bool = False, observe_private_home: bool = False, block: bool = False):
+               exercise_offline_uv: bool = False, observe_private_home: bool = False, block: bool = False,
+               stdin: int | None = None):
         (bin_dir / "auto-stub-config").write_text(
             f"STUB_CHILD_RC={child_rc}\nSTUB_JSONL={shlex.quote(jsonl)}\n"
             f"STUB_TRANSPORT={int(exercise_transport)}\nSTUB_OFFLINE_UV={int(exercise_offline_uv)}\n"
@@ -267,7 +270,8 @@ def auto_run(tmp_path: Path):
         if block:
             return subprocess.Popen(argv, cwd=tmp_path, env=child_env, stdin=subprocess.DEVNULL,
                                     stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True)
-        return subprocess.run(argv, cwd=tmp_path, env=child_env, input="parent stdin must not reach Codex\n",
+        return subprocess.run(argv, cwd=tmp_path, env=child_env, stdin=stdin,
+                              input="parent stdin must not reach Codex\n" if stdin is None else None,
                               capture_output=True, text=True, timeout=10)
 
     yield checkout, head, initial, retry, invoke
@@ -1018,7 +1022,7 @@ def test_implementation_applies_config_check_to_the_worktree(auto_run, safe: boo
     directory = checkout / ".codex"
     assert not directory.exists()
     directory.mkdir()
-    text = 'model = "fixture"\n[profiles.fixture]\nmodel = "safe-fixture"' if safe else UNSAFE_CODEX_CONFIGS["mcp"][0]
+    text = 'model = "fixture"\nmodel_reasoning_effort = "medium"' if safe else UNSAFE_CODEX_CONFIGS["mcp"][0]
     (directory / "config.toml").write_text(text + "\n", encoding="utf-8")
     proc = invoke()
     if safe:
@@ -1026,6 +1030,52 @@ def test_implementation_applies_config_check_to_the_worktree(auto_run, safe: boo
     else:
         assert proc.returncode == 1 and "mcp_servers" in proc.stderr
         assert not initial.exists() and not (checkout / "argv").exists()
+
+
+@requires_git
+@pytest.mark.parametrize("retry", [False, True], ids=["initial", "retry"])
+@pytest.mark.parametrize("key", EXTERNAL_CODEX_CONFIGS)
+def test_implementation_refuses_external_config_families(auto_run, key: str, retry: bool) -> None:
+    checkout, _, initial, retry_output, invoke = auto_run
+    marker = checkout / ".git" / "delegated-pre-exec-head"
+    if retry:
+        first = invoke()
+        assert first.returncode == 0, first.stderr
+        previous = initial.read_bytes()
+        base = marker.read_bytes()
+        (checkout / "argv").unlink()
+    project = checkout / ".codex"
+    project.mkdir()
+    (project / "config.toml").write_text(EXTERNAL_CODEX_CONFIGS[key] + "\n", encoding="utf-8")
+    proc = invoke("1") if retry else invoke()
+    assert proc.returncode == 1 and f"refuses {key} in worktree .codex/config.toml" in proc.stderr
+    assert "fixture-value" not in proc.stdout + proc.stderr
+    assert not (checkout / "argv").exists() and not retry_output.exists()
+    if retry:
+        assert initial.read_bytes() == previous and marker.read_bytes() == base
+    else:
+        assert not initial.exists() and not marker.exists()
+
+
+@requires_git
+def test_implementation_removes_read_only_login_without_prompting_on_tty(auto_run) -> None:
+    checkout, _, _, _, invoke = auto_run
+    master, slave = pty.openpty()
+    try:
+        assert os.isatty(slave)
+        os.write(master, b"n\n")
+        proc = invoke(stdin=slave, observe_private_home=True)
+    finally:
+        os.close(slave)
+        os.close(master)
+    observed = json.loads((checkout.parent / "child-home-observed.json").read_text(encoding="utf-8"))
+    private = Path(observed["path"]).parent
+    assert private.name.startswith("codex-auto-home.") and observed["auth_mode"] == 0o400
+    try:
+        assert proc.returncode == 0 and not private.exists(), proc.stdout + proc.stderr
+    finally:
+        if private.exists():
+            shutil.rmtree(private)
 
 
 HTTP_USERINFO = "https://fixture:SYNTHETIC@example.invalid/owned/"
