@@ -64,6 +64,31 @@
       "consumer": "tests/test_tool_risk_drift.py",
       "reason": "the canonical risk tier behind the allow-rule candidates /security:permissions proposes"
     },
+    "codex-delegate-ask.py": {
+      "class": "tested",
+      "consumer": "tests/test_delegated_routing.py",
+      "reason": "fixed installed synthetic dispatch and exclusive issuer controls"
+    },
+    "codex-delegate-exec.py": {
+      "class": "tested",
+      "consumer": "tests/test_delegated_routing.py",
+      "reason": "fixed installed synthetic dispatch and exclusive issuer controls"
+    },
+    "codex-delegate-auto.py": {
+      "class": "tested",
+      "consumer": "tests/test_delegated_routing.py",
+      "reason": "fixed installed synthetic dispatch and exclusive issuer controls"
+    },
+    "codex-delegate-review.py": {
+      "class": "tested",
+      "consumer": "tests/test_delegated_routing.py",
+      "reason": "fixed installed synthetic dispatch and exclusive issuer controls"
+    },
+    "delegated-run-issuer.py": {
+      "class": "tested",
+      "consumer": "tests/test_delegated_routing.py",
+      "reason": "fixed installed synthetic dispatch and exclusive issuer controls"
+    },
     "delegated-launch.py": {
       "class": "tested",
       "consumer": "tests/test_delegated_launch.py",

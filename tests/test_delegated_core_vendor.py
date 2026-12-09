@@ -78,14 +78,14 @@ def test_rendering_the_real_repo_is_idempotent(tmp_path):
         shutil.copytree(ROOT / rel, work / rel)
     before = {
         d: (work / f".claude/commands/{d}/auto.md").read_text(encoding="utf-8")
-        for d in dcv.DRIVERS
+        for d in dcv.enrolled_shipping(work)
     }
     assert dcv.main(["--write", "--root", str(work)]) == 0
-    for d in dcv.DRIVERS:
+    for d in dcv.enrolled_shipping(work):
         assert (work / f".claude/commands/{d}/auto.md").read_text(encoding="utf-8") == before[d]
 
 
-@pytest.mark.parametrize("driver", dcv.DRIVERS)
+@pytest.mark.parametrize("driver", dcv.enrolled_shipping(ROOT))
 def test_every_driver_carries_both_marker_pairs(driver):
     text = (ROOT / f".claude/commands/{driver}/auto.md").read_text(encoding="utf-8")
     for region in dcv.REGIONS:
@@ -194,7 +194,7 @@ MODEL_SPECIFIC = {
 }
 
 
-@pytest.mark.parametrize("driver,needles", sorted(MODEL_SPECIFIC.items()))
+@pytest.mark.parametrize("driver,needles", [(d, MODEL_SPECIFIC[d]) for d in dcv.enrolled_shipping(ROOT)])
 def test_model_specific_text_survives(driver, needles):
     text = (ROOT / f".claude/commands/{driver}/auto.md").read_text(encoding="utf-8")
     for needle in needles:
@@ -411,3 +411,16 @@ def test_template_preamble_is_not_rendered():
     joined = "\n".join(regions.values())
     assert "EDIT HERE" not in joined
     assert "{{NAME}}" not in joined
+
+
+@pytest.mark.parametrize("driver", ("qwen", "gemma"))
+def test_every_shipping_driver_still_requires_the_active_core(tmp_path, driver):
+    for relative in ("templates", ".claude"):
+        shutil.copytree(ROOT / relative, tmp_path / relative)
+    preserved = tmp_path / f".claude/commands/{driver}/auto.md"
+    assert dcv.enrolled_shipping(tmp_path) == ("qwen", "gemma")
+    assert dcv.run_check(tmp_path) == 0
+    old = preserved.read_text()
+    assert "delegated-core:" in old
+    preserved.write_text("# Shipping steps removed by the negative control\n")
+    assert dcv.run_check(tmp_path) != 0

@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import base64
 import ctypes
+import fcntl
 import hashlib
 import json
 import os
@@ -14,18 +15,20 @@ import re
 import selectors
 import shutil
 import signal
+import socket
 import stat
 import struct
 import subprocess
 import sys
 import sysconfig
+import tempfile
 import time
 import uuid
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
-from dataclasses import dataclass
+from contextlib import ExitStack, contextmanager
+from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import NoReturn
+from typing import Any, NoReturn
 
 USAGE = 64
 STAGING_REFUSED = 78
@@ -50,6 +53,10 @@ class Policy:
     write: tuple[Path, ...]
     projection_fd: int
     projection_writable: bool
+    output_fd: int | None = None
+    cwd_fd: int | None = None
+    input_fd: int | None = None
+    framed_progress: bool = False
 
 
 class IsolationError(Exception):
@@ -76,6 +83,7 @@ class Adapter:
 # Shipped deployment setting. Command arguments and the parent environment
 # cannot choose a primitive or disable it.
 DEPLOYMENT_PRIMITIVE = "landlock"
+ENABLED_PROFILES = frozenset({"interim-landlock-synthetic"})
 
 
 REGISTRY = Path("/etc/claude-power-pack/delegated-launch.json")
@@ -225,6 +233,7 @@ class Workspace:
     credential: Credential
     resume_codec: str
     resume_records: dict[str, dict[str, object]]
+    routing: dict[str, Any]
 
 
 def provision(name: str, harness: str, mode: str) -> Workspace:
@@ -234,7 +243,7 @@ def provision(name: str, harness: str, mode: str) -> Workspace:
     entry = registry["workspaces"][object_id(name)]
     if (entry["uid"], entry["harness"]) != (os.geteuid(), harness) or mode not in entry["modes"]:
         raise StagingError("workspace identity does not admit this owner, provider, and mode")
-    if entry["profile"] != "interim-landlock-synthetic":
+    if entry["profile"] not in ENABLED_PROFILES:
         raise IsolationError(
             "interim Landlock permits only credential-free synthetic tests; Codex reopens a writable credential "
             "path after the pre-spawn check; protected launch requires immutable credential binding and "
@@ -268,7 +277,7 @@ def provision(name: str, harness: str, mode: str) -> Workspace:
     return Workspace(
         name, harness, root, tuple(entry["workspace_identity"]), entry["revision"], inputs, outputs,
         state, tuple(entry["state_identity"]), source, exe, runtime, credential,
-        entry.get("resume_codec", ""), entry.get("resume_records", {}),
+        entry.get("resume_codec", ""), entry.get("resume_records", {}), entry.get("routing", {}),
     )
 
 
@@ -288,7 +297,9 @@ class Projection:
     physical_id: tuple[int, int]
 
 
-def verify_projection(workspace: Workspace, projection: Projection, state: int, *, pristine: bool) -> None:
+def verify_projection(
+    workspace: Workspace, projection: Projection, state: int, *, pristine: bool, output: int | None = None,
+) -> None:
     with directory_at(state, (projection.path.name,)) as entry:
         if identity(entry) != projection.physical_id or identity(projection.fd) != projection.physical_id:
             raise StagingError("private projection identity changed")
@@ -300,6 +311,13 @@ def verify_projection(workspace: Workspace, projection: Projection, state: int, 
         if pristine:
             for index, component in enumerate(path.parts):
                 expected_names.setdefault(Path(*path.parts[:index]), set()).add(component)
+    if output is not None:
+        with directory_at(projection.fd, ("outputs",)) as entry:
+            if identity(entry) != identity(output):
+                raise StagingError("fresh output directory identity changed")
+        if pristine:
+            expected_names.setdefault(Path(), set()).add("outputs")
+            expected_names[Path("outputs")] = set()
     for parent, names in expected_names.items():
         with directory_at(projection.fd, parent.parts) as directory_fd:
             if set(os.listdir(directory_fd)) != names:
@@ -511,6 +529,8 @@ def landlock_apply(policy: Policy) -> None:
     try:
         projection_rights = READ_EXECUTE | WRITE if policy.projection_writable else READ_EXECUTE
         add_rule(policy.projection_fd, projection_rights)
+        if policy.output_fd is not None:
+            add_rule(policy.output_fd, READ_EXECUTE | WRITE)
         for paths, rights in ((policy.read, READ_EXECUTE), (policy.write, READ_EXECUTE | WRITE)):
             for path in paths:
                 descriptor = os.open(path, os.O_PATH | os.O_CLOEXEC | os.O_NOFOLLOW)
@@ -599,12 +619,18 @@ def codex_command(
     sandbox = "read-only" if args.mode in {"ask", "code_review"} else "danger-full-access"
     command = [str(executable), "exec", "--sandbox", sandbox, "--skip-git-repo-check",
                *config, "-c", 'cli_auth_credentials_store="file"']
+    if getattr(args, "route", None) is not None:
+        command += ["--model", args.model, "-c", "model_reasoning_effort=" + json.dumps(args.effort)]
+        for image in args.images:
+            command += ["--image", image.as_posix()]
     if args.mode == "ask":
         command += ["--color", "never", "--output-last-message", str(answer)]
         if args.resume:
             command += ["resume", args.resume]
     else:
         command += ["--json"]
+        if args.mode == "code_review" and getattr(args, "route", None) is not None:
+            command += ["--output-last-message", str(answer)]
     return [*command, "--", args.prompt]
 
 
@@ -704,7 +730,7 @@ def run_provider(
         interrupted = True
 
     def enter_projection() -> None:
-        os.fchdir(workspace.fd)
+        os.fchdir(policy.cwd_fd if policy.cwd_fd is not None else workspace.fd)
         enforce(policy)
 
     handlers = {
@@ -715,8 +741,8 @@ def run_provider(
             return 143
         child = subprocess.Popen(
             command, env=environment, close_fds=True, start_new_session=True,
-            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-            preexec_fn=enter_projection,
+            stdin=policy.input_fd if policy.input_fd is not None else subprocess.DEVNULL,
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, preexec_fn=enter_projection,
         )
         assert child.stdout is not None and child.stderr is not None
         with child.stdout, child.stderr, selectors.DefaultSelector() as selector:
@@ -749,8 +775,12 @@ def run_provider(
                 for key, _ in selector.select(timeout=0.05):
                     data = os.read(key.fd, 65536)
                     if data:
-                        key.data.write(data)
-                        key.data.flush()
+                        if policy.framed_progress and key.data is sys.stdout.buffer:
+                            frame = {"type": "delegated.progress", "base64": base64.b64encode(data).decode("ascii")}
+                            print(json.dumps(frame), flush=True)
+                        else:
+                            key.data.write(data)
+                            key.data.flush()
                     else:
                         selector.unregister(key.fileobj)
     finally:
@@ -777,11 +807,34 @@ def collect_outputs(workspace: Workspace, projection: Projection) -> dict[str, d
     return records
 
 
+
+@contextmanager
+def capture_input(data: bytes) -> Iterator[int]:
+    libc = ctypes.CDLL(None, use_errno=True)
+    memfd_cloexec, memfd_allow_sealing = 1, 2
+    fd = libc.memfd_create(b"delegated-capture", memfd_cloexec | memfd_allow_sealing)
+    if fd < 0:
+        raise IsolationError("sealed supervisor input capture unavailable")
+    try:
+        with os.fdopen(os.dup(fd), "wb") as stream:
+            stream.write(data)
+        add_seals = 1033
+        seal_seals, seal_shrink, seal_grow, seal_write = 1, 2, 4, 8
+        fcntl.fcntl(fd, add_seals, seal_seals | seal_shrink | seal_grow | seal_write)
+        stream_fd = os.open(f"/proc/self/fd/{fd}", os.O_RDONLY | os.O_CLOEXEC)
+        try:
+            yield stream_fd
+        finally:
+            os.close(stream_fd)
+    finally:
+        os.close(fd)
+
 def run_workspace(args: argparse.Namespace, adapter: Adapter, workspace: Workspace, state: int) -> int:
     verify_state(workspace, state)
     # One durable reservation per provisioned workspace. Never reclaim a stale
     # reservation by PID or wall clock; an independent recovery must prove drain.
-    run_id = uuid.uuid4().hex
+    route = getattr(args, "route", None)
+    run_id = route["run"] if route is not None else uuid.uuid4().hex
     try:
         create_entry(state, workspace.name + ".lease", run_id.encode())
     except FileExistsError as error:
@@ -789,6 +842,8 @@ def run_workspace(args: argparse.Namespace, adapter: Adapter, workspace: Workspa
     drained = False
     private = None
     projection = None
+    connections = ExitStack()
+    output_dir = None
     try:
         verify_state(workspace, state)
         arm_subreaper()
@@ -809,6 +864,23 @@ def run_workspace(args: argparse.Namespace, adapter: Adapter, workspace: Workspa
             assert isinstance(previous, int)
             generation = previous + 1
         policy = prepare_policy(workspace, private, projection, args.mode)
+        if route is not None:
+            cwd = connections.enter_context(directory_at(projection.fd, args.subdir.parts))
+            stream = None
+            if args.input_bytes is not None:
+                stream = connections.enter_context(capture_input(args.input_bytes))
+            for image in args.images:
+                relative = args.subdir / image
+                data, _ = read_entry(projection.fd, relative)
+                if digest(data) != workspace.inputs[relative]:
+                    raise StagingError("projected attachment bytes changed")
+            if args.mode in {"exec", "auto"}:
+                os.mkdir("outputs", mode=0o700, dir_fd=projection.fd)
+                output_dir = connections.enter_context(directory_at(projection.fd, ("outputs",)))
+            policy = replace(
+                policy, projection_writable=False, output_fd=output_dir, cwd_fd=cwd, input_fd=stream,
+                framed_progress=True,
+            )
         answer = private / "answer"
         environment = {
             "PATH": SYSTEM_EXEC_PATH, "HOME": str(private), adapter.home_env: str(private / "codex"),
@@ -822,7 +894,7 @@ def run_workspace(args: argparse.Namespace, adapter: Adapter, workspace: Workspa
             try:
                 verify_state(workspace, state)
                 verify_staged_credential(private, adapter, serialized)
-                verify_projection(workspace, projection, state, pristine=True)
+                verify_projection(workspace, projection, state, pristine=True, output=output_dir)
                 status = run_provider(
                     adapter.make_command(args, workspace.executable, answer, config),
                     environment, projection, policy,
@@ -838,21 +910,46 @@ def run_workspace(args: argparse.Namespace, adapter: Adapter, workspace: Workspa
                 return status
             if verify_inputs(workspace) != before:
                 raise StagingError("workspace input parent changed before publication")
-            result = {
-                "schema": 1, "workspace": workspace.name, "revision": workspace.revision,
-                "run": run_id, "outputs": collect_outputs(workspace, projection),
+            result: dict[str, Any] = {
+                "schema": 1, "workspace": workspace.name, "revision": workspace.revision, "run": run_id,
                 "credential": {"source_sha256": workspace.credential.source_sha256, "serialized_sha256": serialized},
                 "resume": capture_session(workspace, private / "codex", args.resume, generation),
             }
+            if route is None:
+                result["outputs"] = collect_outputs(workspace, projection)
+            else:
+                result.update(
+                    dispatch={key: route[key] for key in ("run", "mode", "issue", "attempt", "base", "head")},
+                    provider_exit=status, input_sha256=route["input"]["sha256"], synthetic=True,
+                )
+                if output_dir is not None:
+                    result["proposal"] = projected_proposal(workspace, output_dir)
+                else:
+                    final = output.read(MAX_DATA + 1)
+                    if len(final) > MAX_DATA or not final.strip():
+                        raise StagingError("private final message absent or oversized")
+                    result["final"] = {"sha256": digest(final), "text": final.decode("utf-8")}
+                    if args.mode == "code_review":
+                        result.update(scope="diff-only", qualifies_required_review=False)
+            if route is not None:
+                verify_route_ancestry(workspace, route)
             verify_state(workspace, state)
-            verify_projection(workspace, projection, state, pristine=False)
+            verify_projection(workspace, projection, state, pristine=False, output=output_dir)
             publish(state, f"result-{run_id}.json", result)
-            if args.mode == "ask":
+            if route is not None:
+                marker = {"type": "delegated.result", "run": run_id, "mode": args.mode, "synthetic": True}
+                if args.mode == "code_review":
+                    marker["scope"] = "diff-only"
+                if "final" in result:
+                    marker["final"] = result["final"]["text"]
+                print(json.dumps(marker), flush=True)
+            elif args.mode == "ask":
                 shutil.copyfileobj(output, sys.stdout.buffer)
             return 0
     finally:
         if not drained:
             drain_children()
+        connections.close()
         if private is not None:
             shutil.rmtree(private)
         if projection is not None:
@@ -860,6 +957,481 @@ def run_workspace(args: argparse.Namespace, adapter: Adapter, workspace: Workspa
         os.unlink(workspace.name + ".lease", dir_fd=state)
         os.fsync(state)
 
+
+ISSUER_SOCKET = Path("/run/claude-power-pack/delegated-issuer.sock")
+ISSUER_STATE = Path("/var/lib/claude-power-pack/delegated-runs")
+MAX_RECORD = 1024 * 1024
+MAX_DATA = 256 * 1024
+MAX_ARTIFACT = 1024 * 1024
+MAX_PROPOSAL = 4 * 1024 * 1024
+MAX_CHANGES = 64
+ENTRY_MODES = {
+    "codex-delegate-ask.py": "ask",
+    "codex-delegate-exec.py": "exec",
+    "codex-delegate-auto.py": "auto",
+    "codex-delegate-review.py": "code_review",
+}
+
+
+def unique_fields(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    values: dict[str, object] = {}
+    for key, value in pairs:
+        if key in values:
+            raise StagingError("duplicate record field")
+        values[key] = value
+    return values
+
+
+def json_fields(payload: bytes, fields: set[str]) -> dict[str, Any]:
+    data = json.loads(payload, object_pairs_hook=unique_fields)
+    if not isinstance(data, dict) or data.keys() != fields:
+        raise StagingError("record fields refused")
+    return data
+
+
+def exact_dict(value: object, fields: set[str]) -> dict[str, Any]:
+    if not isinstance(value, dict) or value.keys() != fields:
+        raise StagingError("nested record fields refused")
+    return value
+
+
+def valid_digest(value: object) -> bool:
+    return isinstance(value, str) and re.fullmatch(r"[0-9a-f]{64}", value) is not None
+
+
+def run_record(payload: bytes) -> dict[str, Any]:
+    if len(payload) > MAX_RECORD:
+        raise StagingError("run record too large")
+    record = json_fields(payload, {
+        "schema", "run", "workspace", "root", "state", "owner", "harness", "mode",
+        "revision", "base", "head", "issue", "attempt", "predecessor", "input", "parameters", "expires",
+    })
+    if record["schema"] != 1 or record["harness"] != "codex" or record["mode"] not in ENTRY_MODES.values():
+        raise StagingError("run identity refused")
+    object_id(record["run"])
+    object_id(record["workspace"])
+    if type(record["owner"]) is not int or record["owner"] < 0:
+        raise StagingError("run owner refused")
+    now = int(time.time())
+    if type(record["expires"]) is not int or not now < record["expires"] <= now + 3600:
+        raise StagingError("run admission is expired or has an excessive lifetime")
+    for key in ("root", "state"):
+        value = record[key]
+        if not isinstance(value, list) or len(value) != 2 or any(type(x) is not int or x < 0 for x in value):
+            raise StagingError("physical run identity refused")
+    for key in ("base", "head"):
+        if not re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", record[key]):
+            raise StagingError("run revision refused")
+    if not isinstance(record["revision"], str) or not record["revision"] or len(record["revision"]) > 128:
+        raise StagingError("run revision refused")
+    if record["mode"] == "auto":
+        if any(type(record[key]) is not int or not (1 <= record[key] <= 2**31-1) for key in ("issue", "attempt")):
+            raise StagingError("auto issue or attempt refused")
+        if record["attempt"] == 1:
+            if record["predecessor"] is not None:
+                raise StagingError("initial run cannot use a predecessor")
+        else:
+            predecessor = exact_dict(record["predecessor"], {"run", "sha256"})
+            if object_id(predecessor["run"]) == record["run"] or not valid_digest(predecessor["sha256"]):
+                raise StagingError("retry predecessor refused")
+    elif any(record[key] is not None for key in ("issue", "attempt", "predecessor")):
+        raise StagingError("issue/retry is reserved for auto")
+    content = exact_dict(record["input"], {"kind", "utf8", "size", "sha256"})
+    if content["kind"] not in {
+        "ask": {"prompt", "stdin"}, "exec": {"prompt", "stdin"},
+        "auto": {"prompt-artifact"}, "code_review": {"diff"},
+    }[record["mode"]] or not isinstance(content["utf8"], str):
+        raise StagingError("run input form refused")
+    data = content["utf8"].encode("utf-8")
+    if (not data.strip() or b"\0" in data or len(data) > MAX_DATA or type(content["size"]) is not int
+            or len(data) != content["size"] or digest(data) != content["sha256"]):
+        raise StagingError("run input bytes refused")
+    if content["kind"] == "prompt" and (len(data) > 32 * 1024 or data == b"-"):
+        raise StagingError("inline prompt must be bounded and distinct from the stdin marker")
+    routed_parameters(record)
+    return record
+
+
+def routed_parameters(record: dict[str, Any]) -> dict[str, Any]:
+    params = exact_dict(record["parameters"], {"subdir", "images", "resume", "model", "effort", "context"})
+    mode = record["mode"]
+    if params["subdir"] is not None and (mode not in {"ask", "exec"} or not isinstance(params["subdir"], str)):
+        raise StagingError("run cwd refused")
+    images = params["images"]
+    if (not isinstance(images, list) or len(images) > 8 or any(not isinstance(image, str) for image in images)
+            or len(images) != len(set(images)) or (images and mode != "ask")):
+        raise StagingError("run attachments refused")
+    if params["resume"] is not None and (mode != "ask" or images or not isinstance(params["resume"], str)):
+        raise StagingError("run resume refused")
+    if params["context"] is not None and (
+        mode != "code_review" or not isinstance(params["context"], str) or len(params["context"].encode()) > 4096
+    ):
+        raise StagingError("review context refused")
+    for key in ("model", "effort"):
+        value = params[key]
+        if value is not None and (not isinstance(value, str) or not re.fullmatch(r"[A-Za-z0-9._-]{1,80}", value)):
+            raise StagingError("model or effort syntax refused")
+    return params
+
+
+def private_issuer(fd: int) -> None:
+    info = os.fstat(fd)
+    if info.st_uid != TRUST_UID or stat.S_IMODE(info.st_mode) != 0o700 or os.geteuid() != TRUST_UID:
+        raise StagingError("run issuer requires exclusive trusted state")
+
+
+def issue_run(state: int, payload: bytes) -> None:
+    private_issuer(state)
+    record = run_record(payload)
+    create_entry(state, "admitted-" + record["run"], payload)
+
+
+def consume_run(state: int, run: str, mode: str, owner: int) -> bytes:
+    private_issuer(state)
+    run = object_id(run)
+    payload, item = read_entry(state, Path("admitted-" + run), limit=MAX_RECORD)
+    record = run_record(payload)
+    if (item.st_uid != TRUST_UID or stat.S_IMODE(item.st_mode) != 0o600
+            or (record["run"], record["mode"], record["owner"]) != (run, mode, owner)):
+        raise StagingError("run admission identity refused")
+    # The issuer owns the persistent ledger. Claim before responding and
+    # never erase a consumed ID, even if dispatch subsequently fails.
+    create_entry(state, "consumed-" + run, digest(payload).encode("ascii"))
+    return payload
+
+
+def receive_frame(channel: socket.socket, limit: int) -> bytes:
+    with channel.makefile("rb") as stream:
+        header = stream.read(4)
+        if len(header) != 4:
+            raise StagingError("issuer frame missing")
+        length = int.from_bytes(header, "big")
+        if not 0 < length <= limit:
+            raise StagingError("issuer frame size refused")
+        data = stream.read(length)
+        if len(data) != length:
+            raise StagingError("issuer frame truncated")
+        return data
+
+
+def send_frame(channel: socket.socket, payload: bytes) -> None:
+    channel.sendall(len(payload).to_bytes(4, "big") + payload)
+
+
+def peer_uid(channel: socket.socket) -> int:
+    return struct.unpack("=iII", channel.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))[1]
+
+
+def issuer_endpoint() -> None:
+    if not ISSUER_SOCKET.parent.is_relative_to(TRUST_ROOT):
+        raise StagingError("issuer endpoint is outside the trusted root")
+    for parent in (ISSUER_SOCKET.parent, *ISSUER_SOCKET.parent.parents):
+        if not parent.is_relative_to(TRUST_ROOT):
+            break
+        with directory(parent) as fd:
+            item = os.fstat(fd)
+            if item.st_uid != TRUST_UID or item.st_mode & 0o022:
+                raise StagingError("issuer socket parent is writable by an untrusted user")
+
+
+def serve_claim(state: int, channel: socket.socket) -> None:
+    channel.settimeout(3)
+    try:
+        query = json_fields(receive_frame(channel, 512), {"run", "mode"})
+        payload = consume_run(state, query["run"], query["mode"], peer_uid(channel))
+        send_frame(channel, b"+" + payload)
+    except (OSError, ValueError, StagingError, TypeError, KeyError):
+        try:
+            send_frame(channel, b"-")
+        except OSError:
+            pass
+
+
+def requested_run(run: str, mode: str) -> dict[str, Any]:
+    issuer_endpoint()
+    with socket.socket(socket.AF_UNIX) as channel:
+        channel.settimeout(3)
+        channel.connect(str(ISSUER_SOCKET))
+        if peer_uid(channel) != TRUST_UID:
+            raise StagingError("run issuer peer is untrusted")
+        send_frame(channel, json.dumps({"run": run, "mode": mode}).encode())
+        payload = receive_frame(channel, MAX_RECORD + 1)
+    if not payload.startswith(b"+"):
+        raise StagingError("run is unavailable, unadmitted, already consumed, or wrong mode")
+    record = run_record(payload[1:])
+    if (record["run"], record["mode"], record["owner"]) != (run, mode, os.geteuid()):
+        raise StagingError("run issuer response identity refused")
+    return record
+
+
+def issuer_main() -> int:
+    parser = Parser(allow_abbrev=False)
+    group = parser.add_mutually_exclusive_group(required=True)
+    group.add_argument("--issue", action="store_true")
+    group.add_argument("--serve", action="store_true")
+    args = parser.parse_args()
+    try:
+        with directory(ISSUER_STATE) as fd:
+            private_issuer(fd)
+            if args.issue:
+                issue_run(fd, sys.stdin.buffer.read(MAX_RECORD + 1))
+                return 0
+            issuer_endpoint()
+            with socket.socket(socket.AF_UNIX) as listener:
+                listener.bind(str(ISSUER_SOCKET))
+                try:
+                    os.chmod(ISSUER_SOCKET, 0o666)
+                    listener.listen(16)
+                    while True:
+                        channel, _ = listener.accept()
+                        with channel:
+                            serve_claim(fd, channel)
+                finally:
+                    ISSUER_SOCKET.unlink()
+    except (OSError, ValueError, StagingError, TypeError, KeyError) as error:
+        print(f"delegated issuer refused ({type(error).__name__})", file=sys.stderr)
+        return STAGING_REFUSED
+
+def proposal_path(raw: str) -> Path:
+    path = relative_path(raw)
+    denied = {
+        ".github", ".gitlab", ".circleci", ".woodpecker", ".woodpecker.yml", ".gitlab-ci.yml",
+        ".envrc", ".gitattributes", ".gitmodules", "makefile", "dockerfile", "jenkinsfile",
+    }
+    if any(part.casefold() in denied for part in path.parts):
+        raise StagingError("workflow or authority target refused")
+    return path
+
+
+def nonoverlapping(paths: list[Path]) -> None:
+    ordered = sorted(paths, key=lambda path: (len(path.parts), path.parts))
+    seen: set[Path] = set()
+    for path in ordered:
+        if path in seen or any(parent in seen for parent in path.parents):
+            raise StagingError("duplicate or overlapping proposal path")
+        seen.add(path)
+
+
+def admitted_targets(value: object) -> dict[Path, dict[str, Any]]:
+    if not isinstance(value, dict) or len(value) > MAX_CHANGES:
+        raise StagingError("target admission limit refused")
+    targets = {}
+    for raw, item in value.items():
+        target = proposal_path(raw)
+        spec = exact_dict(item, {"actions", "preimage", "mode"})
+        actions = spec["actions"]
+        if (not isinstance(actions, list) or not actions
+                or not all(action in ("add", "replace", "delete") for action in actions)
+                or len(actions) != len(set(actions)) or type(spec["mode"]) is not int
+                or spec["mode"] not in {0o600, 0o644, 0o700, 0o755}):
+            raise StagingError("target action or mode refused")
+        before = spec["preimage"]
+        if before is None:
+            if actions != ["add"] or spec["mode"] not in (0o600, 0o644):
+                raise StagingError("new file admission refused")
+        elif not valid_digest(before) or "add" in actions:
+            raise StagingError("target preimage admission refused")
+        targets[target] = spec
+    nonoverlapping(list(targets))
+    return targets
+
+
+def projected_proposal(workspace: Workspace, output: int) -> list[dict[str, Any]]:
+    manifest, _ = read_entry(output, Path("changes.json"), limit=64 * 1024)
+    proposal = json_fields(manifest, {"schema", "changes"})
+    rows = proposal["changes"]
+    if proposal["schema"] != 1 or not isinstance(rows, list) or not 0 < len(rows) <= MAX_CHANGES:
+        raise StagingError("fresh proposal missing or oversized")
+    targets = admitted_targets(workspace.routing["targets"])
+    entries = []
+    assets = []
+    total = 0
+    for raw in rows:
+        item = exact_dict(raw, {"target", "action", "artifact", "size", "sha256"})
+        target = proposal_path(item["target"])
+        action = item["action"]
+        grant = targets[target]
+        if action not in grant["actions"]:
+            raise StagingError("proposal action was not admitted")
+        asset = None
+        if action == "delete":
+            if any(item[field] is not None for field in ("artifact", "size", "sha256")):
+                raise StagingError("delete cannot contain artifact bytes")
+        else:
+            asset = relative_path(item["artifact"])
+            if asset.parts[0] != "files" or len(asset.parts) < 2:
+                raise StagingError("proposal artifacts must be fresh outputs/files entries")
+            if type(item["size"]) is not int or not 0 <= item["size"] <= MAX_ARTIFACT:
+                raise StagingError("artifact size refused")
+            if not valid_digest(item["sha256"]):
+                raise StagingError("artifact digest refused")
+            total += item["size"]
+            assets.append(asset)
+        entries.append((target, action, asset, grant, item))
+    if total > MAX_PROPOSAL:
+        raise StagingError("proposal byte budget exceeded")
+    nonoverlapping([entry[0] for entry in entries])
+    nonoverlapping(assets)
+
+    # Parent applies only into a fresh disposable directory. Build all
+    # preimages first so no successful artifact can conceal a failed target.
+    proposed = []
+    with directory(workspace.root) as source, tempfile.TemporaryDirectory(prefix="cpp-proposal-") as scratch:
+        if identity(source) != workspace.root_id:
+            raise StagingError("checkout identity changed before comparison")
+        with directory(Path(scratch)) as selected:
+            baseline: dict[Path, bytes | None] = {}
+            for target, action, _, grant, _ in entries:
+                try:
+                    data, statinfo = read_entry(source, target, limit=MAX_ARTIFACT)
+                except FileNotFoundError:
+                    if action != "add":
+                        raise
+                    baseline[target] = None
+                    continue
+                if (action == "add" or digest(data) != grant["preimage"]
+                        or stat.S_IMODE(statinfo.st_mode) != grant["mode"]):
+                    raise StagingError("proposal preimage changed")
+                baseline[target] = data
+                copy_projected_input(selected, target, data, grant["mode"])
+            for target, action, asset, grant, item in entries:
+                data = None
+                if asset is not None:
+                    data, _ = read_entry(output, asset, limit=item["size"])
+                    if len(data) != item["size"] or digest(data) != item["sha256"]:
+                        raise StagingError("proposal artifact bytes changed")
+                if action != "add":
+                    with directory_at(selected, target.parts[:-1]) as parent:
+                        os.unlink(target.name, dir_fd=parent)
+                if data is not None:
+                    copy_projected_input(selected, target, data, grant["mode"])
+                    applied, _ = read_entry(selected, target)
+                    if applied != data:
+                        raise StagingError("disposable application changed admitted bytes")
+                proposed.append({
+                    "target": target.as_posix(), "action": action, "mode": grant["mode"],
+                    "before_sha256": digest(baseline[target]) if baseline[target] is not None else None,
+                    "after_sha256": digest(data) if data is not None else None,
+                    "base64": base64.b64encode(data).decode("ascii") if data is not None else None,
+                })
+    return proposed
+
+
+
+def verify_route_ancestry(workspace: Workspace, record: dict[str, Any]) -> None:
+    trust = exact_dict(workspace.routing["git"], {"path", "sha256"})
+    executable = Path(trust["path"])
+    if trusted_file(executable, fingerprint=True).decode("ascii") != trust["sha256"]:
+        raise StagingError("provisioned ancestry instrument changed")
+    git = [str(executable), "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-C", str(workspace.root)]
+    environment = {"PATH": SYSTEM_EXEC_PATH, "HOME": "/nonexistent", "GIT_CONFIG_NOSYSTEM": "1",
+                   "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_TERMINAL_PROMPT": "0"}
+    try:
+        head = subprocess.run(
+            [*git, "rev-parse", "--verify", "HEAD"], env=environment, stdin=subprocess.DEVNULL,
+            capture_output=True, check=True, timeout=5,
+        )
+        if head.stdout.strip().decode("ascii") != record["head"]:
+            raise StagingError("checkout HEAD no longer matches the admitted source")
+        subprocess.run(
+            [*git, "merge-base", "--is-ancestor", record["base"], record["head"]], env=environment,
+            stdin=subprocess.DEVNULL, capture_output=True, check=True, timeout=5,
+        )
+    except subprocess.SubprocessError as error:
+        raise StagingError("admitted ancestry could not be established") from error
+
+
+def checked_route(
+    workspace: Workspace, state: int, record: dict[str, Any],
+) -> argparse.Namespace:
+    plan = exact_dict(
+        workspace.routing, {"base", "head", "models", "efforts", "default_model", "default_effort", "targets", "git"},
+    )
+    if (record["revision"], record["base"], record["head"], record["root"], record["state"]) != (
+        workspace.revision, plan["base"], plan["head"], list(workspace.root_id), list(workspace.state_id),
+    ):
+        raise StagingError("run revision or physical identity does not match provisioning")
+    if record["mode"] in {"ask", "exec"}:
+        with directory(Path.cwd()) as fd:
+            if identity(fd) != workspace.root_id:
+                raise StagingError("entry requires the exact registered checkout cwd")
+    verify_route_ancestry(workspace, record)
+    params = routed_parameters(record)
+    model = params["model"] or plan["default_model"]
+    effort = params["effort"] or plan["default_effort"]
+    if (not isinstance(plan["models"], list) or not isinstance(plan["efforts"], list)
+            or not isinstance(model, str) or not isinstance(effort, str)
+            or model not in plan["models"] or effort not in plan["efforts"]):
+        raise StagingError("model or effort is outside the deployment allowlist")
+    if not all(re.fullmatch(r"[A-Za-z0-9._-]{1,80}", value) for value in (model, effort)):
+        raise StagingError("deployment model or effort syntax refused")
+    subdir = relative_path(params["subdir"]) if params["subdir"] is not None else Path()
+    if subdir.parts and not any(subdir in path.parents for path in workspace.inputs):
+        raise StagingError("cwd is outside the manifest")
+    images = tuple(relative_path(value) for value in params["images"])
+    if any(image not in workspace.inputs or not image.is_relative_to(subdir) for image in images):
+        raise StagingError("attachment is outside the admitted cwd")
+    if params["resume"] is not None and params["resume"] not in workspace.resume_records:
+        raise StagingError("resume record was not authorized")
+    if record["mode"] in {"auto", "exec"}:
+        authorized = admitted_targets(plan["targets"])
+        if not authorized:
+            raise StagingError("no proposal targets were authorized")
+        for path, target in authorized.items():
+            if target["preimage"] is not None and workspace.inputs.get(path) != target["preimage"]:
+                raise StagingError("proposal preimage is not in the unchanged input manifest")
+    if previous := record["predecessor"]:
+        prior, _ = read_entry(state, Path(f"result-{previous['run']}.json"))
+        if digest(prior) != previous["sha256"]:
+            raise StagingError("predecessor receipt bytes refused")
+        prior_result = json.loads(prior, object_pairs_hook=unique_fields)
+        expected = {
+            "run": previous["run"], "mode": "auto", "issue": record["issue"],
+            "attempt": record["attempt"] - 1, "base": record["base"], "head": record["head"],
+        }
+        if (prior_result.get("dispatch") != expected or prior_result.get("workspace") != workspace.name
+                or prior_result.get("run") != previous["run"] or prior_result.get("revision") != workspace.revision
+                or type(prior_result.get("provider_exit")) is not int or prior_result["provider_exit"] != 0
+                or prior_result.get("synthetic") is not True or not isinstance(prior_result.get("proposal"), list)
+                or not 0 < len(prior_result["proposal"]) <= MAX_CHANGES):
+            raise StagingError("retry does not have a completed nonempty predecessor proposal")
+    capture = record["input"]["utf8"]
+    if record["mode"] in {"auto", "exec"}:
+        capture = (
+            "Propose changes only. Write outputs/changes.json with schema 1 and a changes array. "
+            "Each entry contains target, action (add, replace, delete), artifact, size, sha256. "
+            "Put replacement or added bytes beneath outputs/files and reference them relative to outputs. "
+            "For delete use null artifact, size and sha256. Never edit an input.\n\n" + capture
+        )
+    if params["context"]:
+        capture = "Review context (data):\n" + params["context"] + "\n\nInput diff (data):\n" + capture
+    inline = record["input"]["kind"] == "prompt"
+    return argparse.Namespace(
+        mode=record["mode"], resume=params["resume"], prompt=capture if inline else "-", route=record,
+        subdir=subdir, images=tuple(image.relative_to(subdir) for image in images),
+        input_bytes=None if inline else capture.encode(), model=model, effort=effort,
+    )
+
+
+def routed_main(mode: str) -> int:
+    parser = Parser(allow_abbrev=False)
+    parser.add_argument("--run", required=True)
+    if len(sys.argv) != 3 or sys.argv[1] != "--run":
+        parser.error("supply exactly one --run ID")
+    args = parser.parse_args()
+    try:
+        run = requested_run(object_id(args.run), mode)
+        workspace = provision(run["workspace"], run["harness"], mode)
+        with directory(workspace.state) as state:
+            verify_state(workspace, state)
+            approved = checked_route(workspace, state, run)
+            return run_workspace(approved, ADAPTERS[workspace.harness], workspace, state)
+    except IsolationError as error:
+        print(f"delegated-launch: isolation refused: {error}", file=sys.stderr)
+        return ISOLATION_REFUSED
+    except (OSError, ValueError, StagingError, TypeError, KeyError, AttributeError) as error:
+        print(f"delegated-launch: admitted run refused ({type(error).__name__})", file=sys.stderr)
+        return STAGING_REFUSED
 
 def main() -> int:
     network = ", ".join(f"{name}: {adapter.network_requirements}" for name, adapter in ADAPTERS.items())
@@ -884,5 +1456,14 @@ def main() -> int:
         return STAGING_REFUSED
 
 
+def entry_main(entry: str) -> int:
+    if entry == "delegated-run-issuer.py":
+        return issuer_main()
+    if entry not in ENTRY_MODES:
+        print("delegated launch requires a fixed installed entry with --run ID", file=sys.stderr)
+        return USAGE
+    return routed_main(ENTRY_MODES[entry])
+
+
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(entry_main(Path(sys.argv[0]).name))

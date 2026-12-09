@@ -57,6 +57,7 @@ from pathlib import Path
 
 import pytest
 
+from lib.delegated_enrollment import shipping_drivers
 from tests.test_negative_controls import live_controls_tree_exclusive
 
 REPO = Path(__file__).resolve().parents[1]
@@ -219,9 +220,7 @@ def test_discovery_is_not_vacuous() -> None:
     surfaces = {p.relative_to(REPO) for p in discover_review_surfaces(*SCANNED_ROOTS)}
     assert surfaces, "no review surface discovered - the markers have stopped matching"
     expected = {
-        Path(".claude/commands/codex/auto.md"),
-        Path(".claude/commands/qwen/auto.md"),
-        Path(".claude/commands/gemma/auto.md"),
+        *(Path(".claude/commands") / driver / "auto.md" for driver in shipping_drivers(REPO)),
     }
     missing = expected - surfaces
     assert not missing, f"known review surfaces no longer discovered: {sorted(map(str, missing))}"

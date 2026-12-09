@@ -67,7 +67,7 @@ def _check_document(document: str, helper: str, count: int) -> None:
 
 
 @pytest.mark.parametrize(("doc", "helper", "count"), [
-    ("auto", "codex-auto-run.sh", 2), ("code_review", "codex-review-run.sh", 1),
+    ("auto", "codex-delegate-auto.py", 1), ("code_review", "codex-delegate-review.py", 1),
 ])
 def test_documents_use_managed_entrypoints(doc: str, helper: str, count: int) -> None:
     document = (COMMANDS / f"{doc}.md").read_text(encoding="utf-8")
@@ -77,19 +77,12 @@ def test_documents_use_managed_entrypoints(doc: str, helper: str, count: int) ->
 def _check_auto_permissions(document: str) -> None:
     declaration = next(line for line in document.splitlines() if line.startswith("allowed-tools:"))
     bash_rules = re.findall(r"Bash\(([^)]+)\)", declaration)
-    assert [rule for rule in bash_rules if "codex-auto-run.sh" in rule] == [
-        "~/.claude/scripts/codex-auto-run.sh:*",
-    ]
-    assert not any(re.match(r"(?:\S*/)?codex(?=[:\s]|$)", rule) for rule in bash_rules)
-    assert "/opt/claude-power-pack/scripts/codex-auto-run.sh" in document
+    assert bash_rules == ["~/.claude/scripts/codex-delegate-auto.py --run *"]
+    assert "codex-auto-run.sh" not in document and "/opt/claude-power-pack/scripts/" not in document
 
 
 def test_auto_command_names_only_the_installed_runner_in_direct_codex_rules() -> None:
-    """Check direct rules alongside broad Bash(python3:*) and Bash(PYTHONPATH=*) rules.
-
-    The runner receives CODEX_AUTO_SANDBOX from the caller and cannot distinguish
-    a session-provisioned value from a command-local override.
-    """
+    """Active synthetic routing grants only the fixed installed auto entry."""
     _check_auto_permissions((COMMANDS / "auto.md").read_text(encoding="utf-8"))
 
 
@@ -111,7 +104,7 @@ def test_auto_permissions_reject_a_planted_rule(rule: str) -> None:
     "\n\nRun `{command}`.\n",
 ], ids=["bash-fence", "unlabeled-fence", "zsh-fence", "console-fence", "indent", "inline-span"])
 def test_inline_codex_execution_is_detected(doc: str, snippet: str) -> None:
-    helper, count = ("codex-auto-run.sh", 2) if doc == "auto" else ("codex-review-run.sh", 1)
+    helper, count = ("codex-delegate-auto.py", 1) if doc == "auto" else ("codex-delegate-review.py", 1)
     document = (COMMANDS / f"{doc}.md").read_text(encoding="utf-8")
     command = "codex exec --sandbox workspace-write fixture"
     assert command not in document
@@ -128,7 +121,7 @@ def test_continued_codex_command_is_detected() -> None:
     snippet = "\n\n~~~zsh\ncodex \\\n  exec --sandbox workspace-write fixture\n~~~\n"
     assert snippet not in document
     with pytest.raises(AssertionError, match="inline Codex execution"):
-        _check_document(document + snippet, "codex-auto-run.sh", 2)
+        _check_document(document + snippet, "codex-delegate-auto.py", 1)
 
 
 @pytest.mark.parametrize("command", [
@@ -139,7 +132,7 @@ def test_inline_codex_execution_accepts_no_command_alias_or_global_config(comman
     document = (COMMANDS / "auto.md").read_text(encoding="utf-8")
     assert command not in document
     with pytest.raises(AssertionError, match="inline Codex execution"):
-        _check_document(f"{document}\n\nRun `{command}`.\n", "codex-auto-run.sh", 2)
+        _check_document(f"{document}\n\nRun `{command}`.\n", "codex-delegate-auto.py", 1)
 
 
 @pytest.mark.parametrize("character", printable, ids=repr)
@@ -162,11 +155,11 @@ def test_inline_codex_alias_ignores_prose(prose: str) -> None:
 def test_managed_call_population_discriminates_unrelated_and_missing_commands() -> None:
     document = (COMMANDS / "auto.md").read_text(encoding="utf-8")
     unrelated = "\n\n```bash\nprintf '%s\\n' workspace-write\n```\n"
-    _check_document(document + unrelated, "codex-auto-run.sh", 2)
-    removed = document.replace("~/.claude/scripts/codex-auto-run.sh /path/to/worktree", "true /path/to/worktree")
+    _check_document(document + unrelated, "codex-delegate-auto.py", 1)
+    removed = document.replace("~/.claude/scripts/codex-delegate-auto.py --run", "true")
     assert removed != document
     with pytest.raises(AssertionError):
-        _check_document(removed, "codex-auto-run.sh", 2)
+        _check_document(removed, "codex-delegate-auto.py", 1)
 
 
 @pytest.fixture

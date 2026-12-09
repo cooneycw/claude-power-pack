@@ -42,6 +42,8 @@ from pathlib import Path
 import pytest
 from markdown_it import MarkdownIt
 
+from lib.delegated_enrollment import shipping_drivers
+
 # One implementation of "named, but not honored" for both gates. The ELI5 pin
 # (issue #775) owns the block splitter and the grant/refusal vocabulary; #784
 # holds these drivers to the same rule, so it imports rather than restates it -
@@ -81,6 +83,21 @@ DRIVERS = {
 TRAILER_BYPASS = re.compile(r"auto-approve\s+trailer|trailer\s+in the issue body", re.IGNORECASE)
 
 
+# Primitive negative-control input for the retired direct-run approval boundary.
+# The live proposal route has its own fixed-entry and issuer controls.
+LEGACY_CODEX_APPROVAL = f"""### Step 2: Analyze
+Report fixture plan.
+
+### Step 3: Approve
+**STOP HERE.** Wait for approval.
+
+### Step 4: Execute Codex
+```bash
+{CODEX_RUNNER} worktree prompt.md 42
+```
+"""
+
+
 def _driver(family: str) -> str:
     return (COMMANDS / family / "auto.md").read_text(encoding="utf-8")
 
@@ -92,12 +109,12 @@ def assert_no_self_approval(text: str) -> None:
     assert NO_SELF_APPROVAL in " ".join(text.split()), "the gate must explicitly forbid self-approval"
 
 
-@pytest.mark.parametrize("family", sorted(DRIVERS))
+@pytest.mark.parametrize("family", shipping_drivers(ROOT))
 def test_gate_explicitly_forbids_self_approval(family: str) -> None:
     assert_no_self_approval(_driver(family))
 
 
-@pytest.mark.parametrize("family", sorted(DRIVERS))
+@pytest.mark.parametrize("family", shipping_drivers(ROOT))
 def test_no_self_approval_pin_rejects_sentence_deletion(family: str) -> None:
     original = " ".join(_driver(family).split())
     assert NO_SELF_APPROVAL in original
@@ -160,7 +177,7 @@ def _runs_codex_runner(line: str, arguments_required: bool = False) -> bool:
         return False  # Incomplete quoting is outside the literal-command scan.
 
 
-@pytest.mark.parametrize("family", sorted(DRIVERS), ids=sorted(DRIVERS))
+@pytest.mark.parametrize("family", shipping_drivers(ROOT), ids=shipping_drivers(ROOT))
 def test_gate_sits_between_the_plan_report_and_the_delegation(family: str) -> None:
     gate_heading, delegate_heading, _ = DRIVERS[family]
     text = _driver(family)
@@ -195,7 +212,7 @@ def test_codex_gate_distinguishes_an_early_command_from_prose(
     monkeypatch: pytest.MonkeyPatch, case: str
 ) -> None:
     heading, delegate_heading, _ = DRIVERS["codex"]
-    original = _driver("codex")
+    original = LEGACY_CODEX_APPROVAL
     call_prefix = f"{CODEX_RUNNER} "
     call_count = sum(line.startswith(call_prefix) for line in original.splitlines())
     adds_call = case in {"early-runner-command", "inside-step-3"}
@@ -277,7 +294,7 @@ def test_codex_gate_refuses_runner_command_spellings(
 ) -> None:
     heading, delegate, _ = DRIVERS["codex"]
     stop = "**STOP HERE."
-    original = _driver("codex")
+    original = LEGACY_CODEX_APPROVAL
     mutant = original.replace(stop, f"{command}\n\n{stop}", 1)
     assert command not in original.splitlines()
     assert mutant.index(heading) < mutant.index(command) < mutant.index(stop) < mutant.index(delegate)
@@ -297,7 +314,7 @@ def test_codex_gate_refuses_runner_command_spellings(
     f"ls -l '{CODEX_RUNNER}'",
 ])
 def test_codex_gate_accepts_runner_references(monkeypatch: pytest.MonkeyPatch, reference: str) -> None:
-    original = _driver("codex")
+    original = LEGACY_CODEX_APPROVAL
     stop = "**STOP HERE."
     mutant = original.replace(stop, f"{reference}\n\n{stop}", 1)
     assert mutant != original
@@ -305,7 +322,7 @@ def test_codex_gate_accepts_runner_references(monkeypatch: pytest.MonkeyPatch, r
     test_gate_sits_between_the_plan_report_and_the_delegation("codex")
 
 
-@pytest.mark.parametrize("family", sorted(DRIVERS), ids=sorted(DRIVERS))
+@pytest.mark.parametrize("family", shipping_drivers(ROOT), ids=shipping_drivers(ROOT))
 def test_gate_halts_rather_than_merely_announcing(family: str) -> None:
     gate_heading, delegate_heading, cli = DRIVERS[family]
     section = _section(_driver(family), gate_heading, delegate_heading)
@@ -321,7 +338,7 @@ def test_gate_halts_rather_than_merely_announcing(family: str) -> None:
         assert f"**{verdict}**" in section, f"{family}: the gate must offer the {verdict!r} verdict"
 
 
-@pytest.mark.parametrize("family", sorted(DRIVERS), ids=sorted(DRIVERS))
+@pytest.mark.parametrize("family", shipping_drivers(ROOT), ids=shipping_drivers(ROOT))
 def test_the_plan_report_no_longer_promises_to_proceed(family: str) -> None:
     gate_heading = DRIVERS[family][0]
     text = _driver(family)
@@ -337,7 +354,7 @@ def test_the_plan_report_no_longer_promises_to_proceed(family: str) -> None:
     )
 
 
-@pytest.mark.parametrize("family", sorted(DRIVERS), ids=sorted(DRIVERS))
+@pytest.mark.parametrize("family", shipping_drivers(ROOT), ids=shipping_drivers(ROOT))
 @pytest.mark.parametrize("token", BYPASS_TOKENS)
 def test_the_gate_has_no_bypass(family: str, token: str) -> None:
     """Issue #784: this gate holds to the same standard as `/flow:auto`'s.
@@ -371,7 +388,7 @@ def test_the_gate_has_no_bypass(family: str, token: str) -> None:
         )
 
 
-@pytest.mark.parametrize("family", sorted(DRIVERS), ids=sorted(DRIVERS))
+@pytest.mark.parametrize("family", shipping_drivers(ROOT), ids=shipping_drivers(ROOT))
 def test_the_trailer_bypass_was_never_propagated_here(family: str) -> None:
     text = _driver(family)
 
@@ -383,7 +400,7 @@ def test_the_trailer_bypass_was_never_propagated_here(family: str) -> None:
     )
 
 
-@pytest.mark.parametrize("family", sorted(DRIVERS), ids=sorted(DRIVERS))
+@pytest.mark.parametrize("family", shipping_drivers(ROOT), ids=shipping_drivers(ROOT))
 def test_no_auto_approved_outcome_in_the_report_line(family: str) -> None:
     """A producible `auto-approved` value means a reachable bypass (issue #784)."""
     report = [
@@ -395,7 +412,7 @@ def test_no_auto_approved_outcome_in_the_report_line(family: str) -> None:
     )
 
 
-@pytest.mark.parametrize("family", sorted(DRIVERS), ids=sorted(DRIVERS))
+@pytest.mark.parametrize("family", shipping_drivers(ROOT), ids=shipping_drivers(ROOT))
 def test_step_numbering_is_internally_consistent(family: str) -> None:
     text = _driver(family)
 

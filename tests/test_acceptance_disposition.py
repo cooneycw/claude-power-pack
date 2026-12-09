@@ -27,6 +27,8 @@ from pathlib import Path
 
 import pytest
 
+from lib.delegated_enrollment import shipping_drivers
+
 ROOT = Path(__file__).resolve().parents[1]
 COMMANDS = ROOT / ".claude" / "commands"
 
@@ -42,9 +44,7 @@ LIFECYCLE_SURFACES = (
     "flow/finish.md",
     "flow/auto.md",
     "flow/merge.md",
-    "codex/auto.md",
-    "qwen/auto.md",
-    "gemma/auto.md",
+    *(f"{driver}/auto.md" for driver in shipping_drivers(ROOT)),
 )
 
 GH_STUB = r'''#!/usr/bin/env python3

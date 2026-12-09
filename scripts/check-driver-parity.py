@@ -13,6 +13,7 @@ import argparse
 import ast
 import json
 import re
+import runpy
 import shlex
 from pathlib import Path
 
@@ -677,6 +678,16 @@ def unpackaged(root: Path) -> set[str]:
         raise Unknown("cannot establish delegated mirror packaging policy") from exc
 
 
+def enrolled_shipping(root: Path) -> tuple[str, ...]:
+    if not (root / ".claude/delegated-enrollment.json").exists():
+        return DRIVERS
+    check = runpy.run_path(str(Path(__file__).resolve().parents[1] / "lib/delegated_enrollment.py"))
+    try:
+        return tuple(check["shipping_drivers"](root))
+    except (OSError, ValueError) as error:
+        raise Invalid(f"invalid delegated enrollment: {error}") from error
+
+
 def evaluate(
     root: Path, generated: Path, *, nonexecuting: list[dict[str, object]] | None = None
 ) -> tuple[list[str], int]:
@@ -688,7 +699,7 @@ def evaluate(
     table = policies(root, set(derived))
     bundled_exempt = unpackaged(root)
     missing = []
-    for driver in DRIVERS:
+    for driver in enrolled_shipping(root):
         actual = inventory(
             read(root / f".claude/commands/{driver}/auto.md"),
             helper_names={key.split()[0] for key in gates},
@@ -753,6 +764,7 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         missing, count = evaluate(args.root, args.generated_root or args.root / "codex/skills", nonexecuting=events)
+        shipping = enrolled_shipping(args.root)
     except Unknown as exc:
         emit_nonexecuting()
         print(f"DRIVER_PARITY: unknown - {exc}")
@@ -763,12 +775,13 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     emit_nonexecuting()
     print("DRIVER_PARITY_SCOPE: helper/plan-record-verb membership; not flags, ordering or live execution")
+    print(f"DRIVER_PARITY_SHIPPING: {', '.join(shipping)}")
     print("DRIVER_PARITY_MIRRORS: flow-auto checked; codex-auto/qwen-auto/gemma-auto intentionally unpackaged")
     for problem in missing:
         print(f"DRIVER_PARITY_MISSING: {problem}")
     print(
         f"DRIVER_PARITY: {'fail' if missing else 'ok'} - {count} items, "
-        f"{count * len(DRIVERS)} canonical pairs, {len(missing)} missing"
+        f"{count * len(shipping)} canonical pairs, {len(missing)} missing"
     )
     return 1 if missing else 0
 

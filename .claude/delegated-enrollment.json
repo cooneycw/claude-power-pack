@@ -1,0 +1,8 @@
+{
+  "schema": 1,
+  "codex": {
+    "state": "proposal-only-synthetic",
+    "reason": "Held PR #2029 owner ruling permits credential-free synthetic routing on the held branch only.",
+    "exit": "Remove this temporary enrollment when a bubblewrap-qualified protected parent route restores the shipping tail."
+  }
+}

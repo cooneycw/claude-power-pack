@@ -31,10 +31,12 @@ from pathlib import Path
 
 import pytest
 
+from lib.delegated_enrollment import shipping_drivers
+
 ROOT = Path(__file__).resolve().parents[1]
 COMMANDS = ROOT / ".claude" / "commands"
 
-DELEGATED_DRIVERS = ("codex", "qwen", "gemma")
+DELEGATED_DRIVERS = shipping_drivers(ROOT)
 CORE_BEGIN = "<!-- eli5-core:begin"
 CORE_END = "<!-- eli5-core:end -->"
 
@@ -190,7 +192,7 @@ def test_the_fix_loop_does_not_permit_partial_boundary_changes(driver: str) -> N
 
 
 @pytest.mark.parametrize(
-    "rel", ["flow/auto.md", "codex/auto.md", "qwen/auto.md", "gemma/auto.md"]
+    "rel", ["flow/auto.md", *(f"{driver}/auto.md" for driver in DELEGATED_DRIVERS)]
 )
 def test_no_surface_teaches_a_shallower_initial_review(rel: str) -> None:
     """Step 2 explores the codebase before Step 3 approves: the approval is informed.
