@@ -5,7 +5,7 @@ allowed-tools: Bash(codex:*), Bash(command -v:*), Bash(ls:*), Bash(cat:*), Bash(
 
 # Codex Status: Check Codex CLI Readiness
 
-Check standalone Codex CLI installation, configuration, and MCP server registrations. Synthetic delegation requires a run issued by the trusted supervisor for its exact checkout and mode.
+Check standalone CLI readiness. Synthetic runs require the trusted supervisor for the exact checkout and mode. [Readiness details](../../../docs/reference/codex-readiness.md).
 
 ## Instructions
 
@@ -135,6 +135,6 @@ echo "==================================="
 
 ## Notes
 
-- This command is read-only - it checks state but does not modify anything
+- Read-only.
 - Run `/cpp:init` and select Tier 5 to install and configure Codex
 - Codex CLI requires Node.js and an OpenAI API key
