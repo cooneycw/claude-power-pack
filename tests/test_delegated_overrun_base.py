@@ -76,10 +76,16 @@ def _record_snapshot(driver: str, work: Path, env: dict[str, str]) -> None:
         stub.chmod(0o755)
     prompt = fixture / "prompt.md"
     prompt.write_text("fixture prompt\n", encoding="utf-8")
+    codex_home = fixture / "codex-home"
+    codex_home.mkdir()
+    (codex_home / "auth.json").write_text("{}", encoding="utf-8")
     issue = str(uuid.uuid4().int)
     try:
-        result = _run([str(runner), str(work), str(prompt), issue], fixture,
-                      {**env, "PATH": f"{fixture}:{env['PATH']}", "CODEX_AUTO_SANDBOX": "workspace-write"})
+        result = _run(
+            [str(runner), str(work), str(prompt), issue], fixture,
+            {**env, "PATH": f"{fixture}:{env['PATH']}", "CODEX_AUTO_SANDBOX": "workspace-write",
+             "CODEX_HOME": str(codex_home)},
+        )
         assert result.returncode == 0, result.stdout + result.stderr
     finally:
         Path(f"/tmp/codex-output-{issue}.jsonl").unlink(missing_ok=True)
