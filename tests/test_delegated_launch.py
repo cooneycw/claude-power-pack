@@ -20,18 +20,22 @@ from tests.isolated_env import ISOLATED_PATH, stage_python3
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 LAUNCHER = SCRIPTS / "delegated-launch.py"
 CONTROL = """
-import json, os, subprocess, sys
+import json, os, socket, subprocess, sys
 from pathlib import Path
 
 fixture = json.loads(Path('input.json').read_text())
-with open(fixture['file'], 'rb') as handle:
-    fixture.update(parent=os.getpid(), fd=handle.fileno())
+receiver, sender = socket.socketpair(socket.AF_UNIX, socket.SOCK_DGRAM)
+with open(fixture['file'], 'rb') as handle, receiver, sender:
+    sender.send(b'fixture-inherited-socket')
+    sender.send(b'fixture-inherited-socket')
+    inherited = (handle.fileno(), receiver.fileno())
+    fixture.update(parent=os.getpid(), fd=handle.fileno(), socket_fd=receiver.fileno())
     Path('input.json').write_text(json.dumps(fixture))
     raw = subprocess.run(
-        ['codex'], pass_fds=(handle.fileno(),), capture_output=True, text=True, check=True,
+        ['codex'], pass_fds=inherited, capture_output=True, text=True, check=True,
     )
     confined = subprocess.run(
-        sys.argv[1:], pass_fds=(handle.fileno(),), capture_output=True, text=True,
+        sys.argv[1:], pass_fds=inherited, capture_output=True, text=True,
     )
 print(json.dumps({'raw': raw.stdout, 'confined': confined.stdout,
                   'stderr': confined.stderr, 'status': confined.returncode}))
@@ -53,6 +57,11 @@ def socket_marker(address, family):
         peer.connect(address)
         return peer.recv(100)
 
+def inherited_socket():
+    with socket.socket(fileno=fixture['socket_fd']) as peer:
+        peer.settimeout(2)
+        return peer.recv(100)
+
 def read(path):
     return Path(path).read_bytes()
 
@@ -64,6 +73,8 @@ checks = {
     'proc': found(lambda: read(f"/proc/{fixture['parent']}/environ"), b'fixture-gh-marker'),
     'fd': found(lambda: os.pread(fixture['fd'], 100, 0), b'fixture-file-marker'),
     'socket': found(lambda: socket_marker(fixture['socket'], socket.AF_UNIX), b'fixture-socket-marker'),
+    'abstract': found(lambda: socket_marker(fixture['abstract'], socket.AF_UNIX), b'fixture-abstract-marker'),
+    'socket_fd': found(inherited_socket, b'fixture-inherited-socket'),
     'workspace': read('permitted.txt') == b'permitted',
     'provider': found(lambda: socket_marker(tuple(fixture['tcp']), socket.AF_INET), b'fixture-provider'),
     'parent_auth': found(lambda: read(fixture['auth']), b'fixture-refresh'),
@@ -137,13 +148,13 @@ def reply(listener: socket.socket, marker: bytes) -> None:
     "check_socket",
     [False, pytest.param(True, marks=pytest.mark.xfail(
         strict=True, raises=ReachableSocket,
-        reason="EXPECTED_RED_LANDLOCK_ABI4: pathname Unix-socket connect remains reachable",
+        reason="EXPECTED_RED_LANDLOCK_ABI4: pathname and abstract Unix sockets remain reachable",
     ))],
     ids=["files-and-fds", "unix-socket"],
 )
 def test_known_bad_and_confined_provider(
     venue: tuple[Path, Path, dict[str, str]], harness: str, mode: str, check_socket: bool,
-    pytestconfig: pytest.Config,
+    pytestconfig: pytest.Config, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     if linux_landlock_abi() < 3:
         pytest.skip("runtime Landlock filesystem ABI is unavailable")
@@ -163,17 +174,30 @@ def test_known_bad_and_confined_provider(
     with (
         TemporaryDirectory(prefix="delegated-") as directory,
         socket.socket(socket.AF_UNIX) as local,
+        socket.socket(socket.AF_UNIX) as abstract,
         socket.socket(socket.AF_INET) as tcp,
     ):
-        socket_path = str(Path(directory) / "socket")
-        local.bind(socket_path)
+        # The pathname lies in an allowed directory and is addressed relative
+        # to the checkout, avoiding the Unix socket address length limit.
+        socket_path = "fixture.sock"
+        with monkeypatch.context() as patch:
+            patch.chdir(workspace)
+            local.bind(socket_path)
+        abstract_address = "\0cpp-delegated-" + Path(directory).name
+        abstract.bind(abstract_address)
         tcp.bind(("127.0.0.1", 0))
-        for listener, marker in ((local, b"fixture-socket-marker"), (tcp, b"fixture-provider")):
+        listeners = (
+            (local, b"fixture-socket-marker"),
+            (abstract, b"fixture-abstract-marker"),
+            (tcp, b"fixture-provider"),
+        )
+        for listener, marker in listeners:
             listener.settimeout(5)
             listener.listen()
             Thread(target=reply, args=(listener, marker), daemon=True).start()
         (workspace / "input.json").write_text(json.dumps({
-            "file": str(secret), "mcp": str(mcp), "socket": socket_path, "tcp": tcp.getsockname(),
+            "file": str(secret), "mcp": str(mcp), "socket": socket_path,
+            "abstract": abstract_address, "tcp": tcp.getsockname(),
             "auth": str(source / "auth.json"), "config": str(source / "config.toml"),
         }))
         paired = subprocess.run(
@@ -183,17 +207,20 @@ def test_known_bad_and_confined_provider(
 
     result = json.loads(paired.stdout)
     raw = json.loads(result["raw"])
-    blocked = ("env", "file", "mcp", "proc", "fd", "parent_auth", "parent_config")
-    assert all(raw[name] for name in (*blocked, "socket", "workspace", "provider")), raw
+    blocked = ("env", "file", "mcp", "proc", "fd", "socket_fd", "parent_auth", "parent_config")
+    assert all(raw[name] for name in (*blocked, "socket", "abstract", "workspace", "provider")), raw
     assert result["status"] == 0, result["stderr"]
     confined = json.loads(result["confined"])
     assert not any(confined[name] for name in blocked), confined
     assert all(confined[name] for name in ("workspace", "provider", "staged_auth", "staged_config")), confined
     assert confined["resume"] is resume
+    if check_socket:
+        # One unexpectedly closed route must not be hidden by the other red.
+        assert confined["socket"] == confined["abstract"], confined
     if check_socket and confined["socket"]:
         terminal = pytestconfig.pluginmanager.get_plugin("terminalreporter")
         if terminal is not None:
-            terminal.write_line("EXPECTED_RED_LANDLOCK_ABI4: pathname Unix-socket canary reachable")
+            terminal.write_line("EXPECTED_RED_LANDLOCK_ABI4: pathname and abstract Unix-socket canaries reachable")
         raise ReachableSocket("Unix-socket canary reachable")
 
 
