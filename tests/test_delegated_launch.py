@@ -127,6 +127,8 @@ def socket_marker(address, family):
     with socket.socket(family, socket.SOCK_STREAM) as peer:
         peer.settimeout(2)
         peer.connect(address)
+        if family == socket.AF_INET:
+            peer.sendall(b'fixture-model-request\n')
         return peer.recv(100)
 
 def inherited_socket():
@@ -246,6 +248,11 @@ def reply(listener: socket.socket, marker: bytes) -> None:
     try:
         for _ in range(2):
             with listener.accept()[0] as connection:
+                if listener.family == socket.AF_INET:
+                    connection.settimeout(2)
+                    with connection.makefile("rb") as request:
+                        if request.readline(100) != b"fixture-model-request\n":
+                            continue
                 connection.sendall(marker)
     except OSError:
         # A correct future socket policy will leave the second connect blocked.
@@ -515,7 +522,15 @@ def test_publication_is_fresh_and_requires_original_inputs(
 
 
 DETACHED_PROVIDER = """
-import fcntl, os, signal, time
+import errno, fcntl, os, signal, time
+assert os.read(0, 1) == b''
+for fd in (1, 2):
+    try:
+        os.read(fd, 1)
+    except OSError as error:
+        assert error.errno == errno.EBADF
+    else:
+        raise AssertionError('provider output descriptor is readable')
 descriptors = []
 for fd in range(3, 128):
     try:

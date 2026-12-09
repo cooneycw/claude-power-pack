@@ -11,6 +11,7 @@ import json
 import os
 import platform
 import re
+import selectors
 import shutil
 import signal
 import stat
@@ -576,9 +577,8 @@ def drain_children() -> None:
 def run_provider(
     command: list[str], environment: dict[str, str], workspace: Path, policy: Policy,
 ) -> int:
-    # Popen closes everything except 0-2 before the provider exec. The
-    # exclusion reservation belongs to the trusted supervisor.
-    child = None
+    # Give the child EOF plus two one-way pipes. Passing through an inherited
+    # terminal as fd 1 or 2 could also grant a readable descriptor.
     interrupted = False
 
     def forward(_signum: int, _frame: object) -> None:
@@ -593,27 +593,44 @@ def run_provider(
             return 143
         child = subprocess.Popen(
             command, env=environment, cwd=workspace, close_fds=True, start_new_session=True,
-            stdin=subprocess.DEVNULL, preexec_fn=lambda: enforce(policy),
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            preexec_fn=lambda: enforce(policy),
         )
-        while not interrupted:
-            try:
-                status = child.wait(timeout=0.1)
-                return status if status >= 0 else 128 - status
-            except subprocess.TimeoutExpired:
-                continue
-        try:
-            os.killpg(child.pid, signal.SIGTERM)
-        except ProcessLookupError:
-            pass
-        try:
-            child.wait(timeout=0.25)
-        except subprocess.TimeoutExpired:
-            try:
-                os.killpg(child.pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
-            child.wait(timeout=2)
-        return 143
+        assert child.stdout is not None and child.stderr is not None
+        with child.stdout, child.stderr, selectors.DefaultSelector() as selector:
+            selector.register(child.stdout, selectors.EVENT_READ, sys.stdout.buffer)
+            selector.register(child.stderr, selectors.EVENT_READ, sys.stderr.buffer)
+            drained = False
+            while True:
+                status = child.poll()
+                if interrupted and status is None:
+                    try:
+                        os.killpg(child.pid, signal.SIGTERM)
+                    except ProcessLookupError:
+                        pass
+                    try:
+                        status = child.wait(timeout=0.25)
+                    except subprocess.TimeoutExpired:
+                        try:
+                            os.killpg(child.pid, signal.SIGKILL)
+                        except ProcessLookupError:
+                            pass
+                        status = child.wait(timeout=2)
+                if status is not None and not drained:
+                    drain_children()
+                    drained = True
+                if drained and not selector.get_map():
+                    if interrupted:
+                        return 143
+                    assert status is not None
+                    return status if status >= 0 else 128 - status
+                for key, _ in selector.select(timeout=0.05):
+                    data = os.read(key.fd, 65536)
+                    if data:
+                        key.data.write(data)
+                        key.data.flush()
+                    else:
+                        selector.unregister(key.fileobj)
     finally:
         for signum, handler in handlers.items():
             signal.signal(signum, handler)
