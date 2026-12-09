@@ -298,7 +298,7 @@ def venue(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, Path, 
     registry = tmp_path / "trusted.json"
     registry.write_text(json.dumps({"schema": 1, "workspaces": {"fixture": {
         "uid": os.geteuid(), "harness": "codex", "modes": ["auto", "code_review", "ask", "exec"],
-        "profile": "interim-landlock", "workspace": str(workspace), "provider_home": str(state),
+        "profile": "interim-landlock-synthetic", "workspace": str(workspace), "provider_home": str(state),
         "state": str(publication), "workspace_identity": [info.st_dev, info.st_ino],
         "state_identity": [state_info.st_dev, state_info.st_ino],
         "executable": str(provider), "executable_sha256": hashlib.sha256(provider.read_bytes()).hexdigest(),
@@ -519,6 +519,8 @@ def test_admission_refuses_before_provider(
 
     result = invoke(workspace, env, mode, options)
     assert result.returncode == expected, result.stderr
+    if fault == "protected":
+        assert "only credential-free synthetic tests" in result.stderr
     assert "provider-started" not in result.stdout
     state = workspace.parent / "publication"
     assert not list(state.glob("result-*.json"))
@@ -678,7 +680,8 @@ def test_exclusion_covers_detached_term_ignoring_descendant(
 
 @pytest.mark.parametrize(
     "fault", ["forge-bearer", "jwt-claim-bearer", "non-provider-key", "extra-key", "non-object",
-              "duplicate-key", "source-swap", "same-bytes-replacement", "staged-swap", "symlink"],
+              "provider-shaped-live", "duplicate-key", "source-swap", "same-bytes-replacement",
+              "staged-swap", "symlink"],
 )
 def test_credential_refuses_before_provider(
     venue: tuple[Path, Path, dict[str, str]], fault: str,
@@ -709,6 +712,8 @@ def test_credential_refuses_before_provider(
             tokens["access_token"] = fixture_token("https://api.openai.com/v1", unrelated="ghp_" + "fixture" * 6)
         elif fault == "non-provider-key":
             changed = {"auth_mode": "apikey", "OPENAI_API_KEY": "sk-or-v1-" + "fixture" * 6}
+        elif fault == "provider-shaped-live":
+            changed = {"auth_mode": "apikey", "OPENAI_API_KEY": "sk-" + "Z" * 32}
         elif fault == "extra-key":
             changed["another_service_token"] = "fixture-other-authority"
         if fault == "non-object":
@@ -792,8 +797,6 @@ class ReachableSignal(AssertionError):
 def test_same_uid_signal_permission_canary(
     venue: tuple[Path, Path, dict[str, str]], pytestconfig: pytest.Config,
 ) -> None:
-    if linux_landlock_abi() < 3:
-        pytest.skip("runtime Landlock filesystem ABI is unavailable")
     provider, workspace, env = venue
     write_provider(provider, env, SIGNAL_PROBE)
     with subprocess.Popen([sys.executable, "-I", "-c", "import time; time.sleep(10)"]) as sleeper:
@@ -965,3 +968,18 @@ def test_pinned_codex_real_argv_reaches_loopback_without_git_or_auth(tmp_path: P
         finally:
             mock.shutdown()
             worker.join(timeout=3)
+
+
+@pytest.mark.skipif(
+    sys.platform != "linux" or platform.machine() != "x86_64", reason="seccomp fixture pins x86_64 Linux",
+)
+def test_unprivileged_seccomp_defense_has_separate_raw_and_filtered_controls() -> None:
+    probe = Path(__file__).parent / "fixtures" / "delegated_signal_seccomp.py"
+    observed = subprocess.run(
+        [sys.executable, "-I", str(probe)], capture_output=True, text=True, check=False, timeout=10,
+    )
+    assert observed.returncode == 0, observed.stderr
+    assert "unfiltered parent" in observed.stdout
+    assert "filtered parent" in observed.stdout
+    assert "filtered unrelated synthetic peer" in observed.stdout
+    assert "fork descendant inherited identical filter verdicts" in observed.stdout

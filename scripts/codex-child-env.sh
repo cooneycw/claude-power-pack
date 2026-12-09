@@ -255,12 +255,14 @@ def jwt_field(segment):
     )
 
 
-def valid_provider_jwt(token, audience):
+def valid_provider_jwt(token, audience, synthetic):
     if not isinstance(token, str) or not re.fullmatch(r"[\w-]+\.[\w-]+\.[\w-]+", token, re.ASCII):
         return False
-    header, claims, _ = token.split(".")
+    header, claims, signature = token.split(".")
     metadata, claims = jwt_field(header), jwt_field(claims)
     if not isinstance(metadata, dict) or not isinstance(claims, dict):
+        return False
+    if synthetic and (signature != "c2ln" or metadata.keys() != {"alg"} or claims.keys() != {"iss", "aud"}):
         return False
     audiences = claims.get("aud")
     if re.search(r"(?:gh[pousr]_|github_pat_)[A-Za-z0-9_]{8,}", json.dumps([metadata, claims])):
@@ -272,7 +274,7 @@ def valid_provider_jwt(token, audience):
     )
 
 
-def isolated_login(source, expected, owner, directory_identity, file_identity):
+def isolated_login(source, expected, owner, directory_identity, file_identity, synthetic):
     directory = os.open("/", os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
     try:
         for part in source.parent.parts[1:]:
@@ -302,6 +304,8 @@ def isolated_login(source, expected, owner, directory_identity, file_identity):
         key = login["OPENAI_API_KEY"]
         if not isinstance(key, str) or not re.fullmatch(r"sk-(?:proj-[A-Za-z0-9_-]{20,256}|[A-Za-z0-9]{20,128})", key):
             raise ValueError("OpenAI API-key shape")
+        if synthetic and key != "sk-proj-" + "x" * 32:
+            raise ValueError("synthetic provider credential required")
         return login
     keys = {"auth_mode", "tokens", "OPENAI_API_KEY", "last_refresh"}
     if (login.keys() - keys or login.get("auth_mode") != "chatgpt" or login.get("OPENAI_API_KEY") is not None):
@@ -318,9 +322,9 @@ def isolated_login(source, expected, owner, directory_identity, file_identity):
         {"access_token", "id_token", "refresh_token"},
     ):
         raise ValueError("OpenAI token bundle schema")
-    if not valid_provider_jwt(tokens["access_token"], OPENAI_ACCESS_AUDIENCE):
+    if not valid_provider_jwt(tokens["access_token"], OPENAI_ACCESS_AUDIENCE, synthetic):
         raise ValueError("access token provider shape")
-    if not valid_provider_jwt(tokens["id_token"], CODEX_CLIENT_AUDIENCE):
+    if not valid_provider_jwt(tokens["id_token"], CODEX_CLIENT_AUDIENCE, synthetic):
         raise ValueError("identity token provider shape")
     if "account_id" in tokens and tokens["account_id"] is not None:
         account = tokens["account_id"]
@@ -331,6 +335,8 @@ def isolated_login(source, expected, owner, directory_identity, file_identity):
     refresh = tokens["refresh_token"]
     if not isinstance(refresh, str) or (refresh and not re.fullmatch(r"rt_[A-Za-z0-9_-]{8,512}", refresh)):
         raise ValueError("unrecognized refresh token shape")
+    if synthetic and refresh not in ("", "rt_fixture-refresh"):
+        raise ValueError("synthetic provider credential required")
     tokens["refresh_token"] = ""
     return login
 
@@ -340,7 +346,7 @@ def copy_login(source, target):
         if isolated:
             if source.parent != Path(sys.argv[1]):
                 raise ValueError("source home must already be canonical")
-            login = isolated_login(source, sys.argv[6], int(sys.argv[7]), sys.argv[8], sys.argv[9])
+            login = isolated_login(source, sys.argv[6], int(sys.argv[7]), sys.argv[8], sys.argv[9], synthetic)
             payload = json.dumps(login, separators=(",", ":")).encode("utf-8")
         else:
             payload, login = read_login(source)
@@ -356,13 +362,16 @@ def copy_login(source, target):
         if isolated:
             print(hashlib.sha256(payload).hexdigest())
     except (OSError, ValueError):
+        if synthetic:
+            sys.exit("Codex config check refused auth.json; interim Landlock accepts synthetic credentials only")
         sys.exit("Codex config check could not copy CODEX_HOME/auth.json")
 
 
 home, root, cwd = (Path(arg).resolve() for arg in sys.argv[1:4])
 destination = Path(sys.argv[4]) if sys.argv[4] else None
 probe_only = sys.argv[5] == "probe"
-isolated = sys.argv[5] == "isolated"
+synthetic = sys.argv[5] == "isolated-synthetic"
+isolated = synthetic or sys.argv[5] == "isolated"
 BASELINE_KEYS = {"mcp_servers", "shell_environment_policy"}
 EXTERNAL_KEYS = {
     "notify", "model_provider", "model_providers", "requires_openai_auth", "hooks", "otel", "profile", "profiles",

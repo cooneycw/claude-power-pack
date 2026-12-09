@@ -232,10 +232,10 @@ def provision(name: str, harness: str, mode: str) -> Workspace:
     entry = registry["workspaces"][object_id(name)]
     if (entry["uid"], entry["harness"]) != (os.geteuid(), harness) or mode not in entry["modes"]:
         raise StagingError("workspace identity does not admit this owner, provider, and mode")
-    if entry["profile"] == "protected":
-        raise IsolationError("protected egress unavailable (no qualified model transport)")
-    if entry["profile"] != "interim-landlock":
-        raise StagingError("unknown isolation profile")
+    if entry["profile"] != "interim-landlock-synthetic":
+        raise IsolationError(
+            "interim Landlock permits only credential-free synthetic tests; protected launch unavailable",
+        )
     if entry.get("credential_scope") != "model-only":
         raise StagingError("provider credential scope attestation is required")
     exe = Path(entry["executable"])
@@ -477,7 +477,7 @@ def stage_codex(plan: Workspace, workspace: Path) -> tuple[Path, list[str], str]
     command = '''
 source "$1" || exit 1
 home=$(codex_private_home codex-auto-home.XXXXXX "$2" "$3" "$4") || exit 1
-if ! serialized=$(codex_check_config "$2" "$3" "$home/codex" isolated "$5" "$6" "$7" "$8"); then
+if ! serialized=$(codex_check_config "$2" "$3" "$home/codex" isolated-synthetic "$5" "$6" "$7" "$8"); then
     rm -rf -- "$home"
     exit 1
 fi
