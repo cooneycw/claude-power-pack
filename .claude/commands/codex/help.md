@@ -14,6 +14,6 @@ The held Stage 2 routes use a credential-free synthetic provider. The trusted su
 | `/codex:code_review` | Private diff-only synthetic report |
 | `/codex:status` | Local CLI readiness diagnostics |
 
-A missing launcher or unavailable run ends the command. Synthetic review cannot satisfy a full or required review. Use the regular `/flow:auto` route for issue shipping.
+A supervisor-issued run for the exact checkout and mode is the precondition. Capability (issue #783) is limited to the synthetic result listed above. A missing launcher or unavailable run ends the command. Synthetic review cannot satisfy a full or required review. Use the regular `/flow:auto` route for issue shipping.
 
 See the [delegated launcher reference](../../../docs/scripts/delegated-launch.md).
