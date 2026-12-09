@@ -622,10 +622,11 @@ is written voids it. Pick up a moved base with `git merge`.
    quality gates below (issue #934,
    [ADR 0007](../../../docs/decisions/0007-counter-model-review.md)).
 
-   **Use a different model from the implementer.** Run the full-review collector
-   by default. Record every skip. Run before the quality gates so they see
-   accepted fixes. Synthetic Codex review is diff-only and cannot supply this
-   receipt. [Review scope](../../../docs/reference/flow-auto-rationale.md#review-scope).
+   **The reviewing model must not be the implementing model.** Use the full-review collector.
+   **IT RUNS BY DEFAULT. A SKIP IS A RECORDED STATE, NEVER AN OMISSION.**
+   **IT COMES BEFORE THE QUALITY GATES** so they see accepted fixes.
+   Synthetic Codex review is diff-only and cannot supply this receipt.
+   [Review scope](../../../docs/reference/flow-auto-rationale.md#review-scope).
 
    **1a. Resolve the receipt helper** under the missing-helper rule (then
    `${CLAUDE_PLUGIN_ROOT}/scripts/`, then the CPP checkout); with no copy, say
