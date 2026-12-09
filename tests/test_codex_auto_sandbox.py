@@ -625,7 +625,8 @@ def launch_transaction(tmp_path: Path):
     capture.chmod(0o640)
     base.write_text("prior-head\n", encoding="utf-8")
 
-    def start(name: str, script: str = source, *, sweep: bool = False, child: list[str] | None = None):
+    def start(name: str, script: str = source, *, sweep: bool = False, child: list[str] | None = None,
+              pass_fds: tuple[int, ...] = ()):
         args = [str(capture), str(capture), str(base), name, str(tmp_path / f"result-{name}")]
         if "journal_path, worktree_lock" in source:
             args.extend((str(tmp_path / f"journal-{name}"), str(gitdir / ".delegated-launch.lock")))
@@ -641,7 +642,7 @@ def launch_transaction(tmp_path: Path):
             path.write_text(script, encoding="utf-8")
             command = [sys.executable, str(path), *args]
         return subprocess.Popen(command, cwd=tmp_path, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                text=True, start_new_session=True)
+                                text=True, start_new_session=True, pass_fds=pass_fds)
 
     return source, capture, base, start
 
@@ -751,6 +752,118 @@ time.sleep(60)
         except ProcessLookupError:
             pass
         a.communicate(timeout=5)
+
+
+@pytest.mark.parametrize("scope", ["worktree", "capture"])
+@pytest.mark.parametrize("shape", ["hard-link", "non-empty", "fifo", "directory", "device", "symlink",
+                                   "group-write", "group-read", "foreign"])
+def test_launcher_refuses_unexpected_lock_files(launch_transaction, tmp_path: Path, scope: str, shape: str) -> None:
+    source, capture, base, start = launch_transaction
+    lock = (base.parent / ".delegated-launch.lock" if scope == "worktree"
+            else capture.with_name(f".{capture.name}.launch.lock"))
+    keeper = tmp_path / "synthetic-private-file"
+    if shape == "hard-link":
+        keeper.touch(mode=0o600)
+        os.link(keeper, lock)
+    elif shape == "non-empty":
+        lock.write_bytes(b"synthetic private data")
+        lock.chmod(0o600)
+    elif shape == "fifo":
+        os.mkfifo(lock, 0o600)
+    elif shape == "directory":
+        lock.mkdir(mode=0o700)
+    elif shape == "symlink":
+        keeper.touch(mode=0o600)
+        lock.symlink_to(keeper)
+    else:
+        lock.touch(mode=0o600)
+        if shape in {"group-write", "group-read"}:
+            lock.chmod(0o660 if shape == "group-write" else 0o640)
+        else:
+            change = "fields[0] = stat.S_IFCHR | 0o600" if shape == "device" else "fields[4] += 1"
+            seam = f"""\
+real_fstat = os.fstat
+
+def fixture_fstat(fd):
+    result = real_fstat(fd)
+    if os.readlink(f"/proc/self/fd/{{fd}}") == {str(lock)!r}:
+        fields = list(result)
+        {change}
+        return os.stat_result(fields)
+    return result
+
+os.fstat = fixture_fstat
+
+"""
+            source = source.replace("def lock(path, resources):", seam + "def lock(path, resources):", 1)
+    entered = [sys.executable, "-c", "from pathlib import Path; Path('child-entered').touch()"]
+    proc = start("rejected", source, child=entered)
+    out, err = proc.communicate(timeout=5)
+    assert proc.returncode == 1 and err == f"STOP: could not acquire launch lock {lock}\n", out + err
+    assert capture.read_bytes() == b"prior-stream\n" and base.read_bytes() == b"prior-head\n"
+    assert not (tmp_path / "child-entered").exists()
+    if shape == "hard-link":
+        assert keeper.read_bytes() == b""
+
+
+def test_launcher_refuses_lock_inode_replaced_during_open(launch_transaction, tmp_path: Path) -> None:
+    source, capture, base, start = launch_transaction
+    lock = base.parent / ".delegated-launch.lock"
+    replacement = base.parent / "replacement-lock"
+    lock.touch(mode=0o600)
+    replacement.touch(mode=0o600)
+    replacement_inode = replacement.stat().st_ino
+    seam = f"""\
+real_open = os.open
+
+def fixture_open(name, flags, *args, **kwargs):
+    if Path(name).name == {lock.name!r} and not flags & os.O_EXCL:
+        os.replace({str(replacement)!r}, {str(lock)!r})
+    return real_open(name, flags, *args, **kwargs)
+
+os.open = fixture_open
+
+"""
+    source = source.replace("def lock(path, resources):", seam + "def lock(path, resources):", 1)
+    entered = [sys.executable, "-c", "from pathlib import Path; Path('child-entered').touch()"]
+    proc = start("rejected", source, child=entered)
+    out, err = proc.communicate(timeout=5)
+    assert lock.stat().st_ino == replacement_inode
+    assert proc.returncode == 1 and err == f"STOP: could not acquire launch lock {lock}\n", out + err
+    assert capture.read_bytes() == b"prior-stream\n" and base.read_bytes() == b"prior-head\n"
+    assert not (tmp_path / "child-entered").exists()
+
+
+def test_only_verified_empty_locks_are_inherited_by_the_child(launch_transaction, tmp_path: Path) -> None:
+    _, capture, base, start = launch_transaction
+    command = [sys.executable, "-c", """\
+import json
+import os
+import stat
+
+handles = []
+for entry in os.listdir('/proc/self/fd'):
+    fd = int(entry)
+    if fd <= 2:
+        continue
+    try:
+        path = os.readlink(f'/proc/self/fd/{fd}')
+        info = os.fstat(fd)
+    except FileNotFoundError:
+        continue
+    handles.append([path, stat.S_ISREG(info.st_mode), info.st_nlink, info.st_size,
+                    info.st_uid, info.st_mode & 0o777])
+print(json.dumps(sorted(handles)))
+"""]
+    with (tmp_path / "unrelated-fixture").open("w") as unrelated:
+        proc = start("listed", child=command, pass_fds=(unrelated.fileno(),))
+    out, err = proc.communicate(timeout=5)
+    assert proc.returncode == 0, out + err
+    expected = [True, 1, 0, os.geteuid(), 0o600]
+    assert json.loads(capture.read_bytes()) == sorted([
+        [str(base.parent / ".delegated-launch.lock"), *expected],
+        [str(capture.with_name(f".{capture.name}.launch.lock")), *expected],
+    ])
 
 
 @pytest.mark.parametrize("interruption", [signal.SIGINT, signal.SIGTERM, signal.SIGHUP, signal.SIGKILL])

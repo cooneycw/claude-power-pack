@@ -362,14 +362,37 @@ def check_interruption():
         raise InterruptedError("launch interrupted")
 
 
+def check_lock(info, device):
+    if (not stat.S_ISREG(info.st_mode) or info.st_dev != device or info.st_nlink != 1
+            or info.st_size != 0 or info.st_uid != os.geteuid() or info.st_mode & 0o077):
+        raise OSError("unsafe launch lock")
+
+
 def lock(path, resources):
-    fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
-    resources.callback(os.close, fd)
-    info = os.fstat(fd)
-    if not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid() or info.st_mode & 0o022:
-        raise OSError("launch lock is not a private regular file")
-    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    return fd
+    directory = os.open(path.parent.resolve(), os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        device = os.fstat(directory).st_dev
+        flags = os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK
+        expected = None
+        try:
+            fd = os.open(path.name, flags | os.O_CREAT | os.O_EXCL, 0o600, dir_fd=directory)
+        except FileExistsError:
+            expected = os.stat(path.name, dir_fd=directory, follow_symlinks=False)
+            check_lock(expected, device)
+            fd = os.open(path.name, flags, dir_fd=directory)
+        resources.callback(os.close, fd)
+        opened = os.fstat(fd)
+        check_lock(opened, device)
+        if expected is not None and not os.path.samestat(expected, opened):
+            raise OSError("launch lock changed during open")
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        current = os.stat(path.name, dir_fd=directory, follow_symlinks=False)
+        check_lock(current, device)
+        if not os.path.samestat(current, opened):
+            raise OSError("launch lock changed during acquisition")
+        return fd
+    finally:
+        os.close(directory)
 
 
 def record(directory, value):
@@ -476,7 +499,7 @@ with ExitStack() as resources:
             check_interruption()
             child = subprocess.Popen(command, env=environment, stdin=standard_input,
                                      stdout=standard_output, stderr=standard_error,
-                                     pass_fds=tuple(locks),
+                                     close_fds=True, pass_fds=tuple(locks),
                                      preexec_fn=lambda: signal.pthread_sigmask(signal.SIG_SETMASK, previous_mask))
         except (OSError, subprocess.SubprocessError):
             remove_backups = rollback()
