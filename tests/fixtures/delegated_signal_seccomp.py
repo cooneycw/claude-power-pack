@@ -68,33 +68,38 @@ def probe(target):
     finally:
         os.close(fd)
 
-if len(sys.argv) == 3:
-    known_parent, peer = map(int, sys.argv[1:])
-    assert known_parent == os.getppid()
-    for name, pid in (("parent", known_parent), ("unrelated synthetic peer", peer)):
-        raw = probe(pid)
-        print("unfiltered", name, raw)
-        assert set(raw.values()) == {0}
-    install(ancestor_chain(known_parent))
-    parent, sibling = probe(known_parent), probe(peer)
-    print("filtered parent", parent)
-    print("filtered unrelated synthetic peer", sibling)
-    zero, group = result(62, 0, 0), result(62, -1, 0)
-    print("filtered signal-zero pid=0 and pid=-1", zero, group)
-    assert set(parent.values()) == {errno.EPERM}
-    assert all(sibling[key] == 0 for key in signal_syscalls)
-    assert sibling["pidfd_send_signal"] == zero == group == errno.EPERM
-    sys.stdout.flush()
-    descendant = os.fork()
-    if descendant == 0:
-        assert probe(known_parent) == parent
-        assert probe(peer) == sibling
-        print("fork descendant inherited identical filter verdicts", flush=True)
-        os._exit(0)
-    assert os.waitpid(descendant, 0) == (descendant, 0)
-else:
-    with subprocess.Popen([sys.executable, "-c", "import time; time.sleep(5)"]) as peer:
-        try:
-            subprocess.run([sys.executable, __file__, str(os.getpid()), str(peer.pid)], check=True, timeout=4)
-        finally:
-            peer.terminate()
+def main():
+    if len(sys.argv) == 3:
+        known_parent, peer = map(int, sys.argv[1:])
+        assert known_parent == os.getppid()
+        for name, pid in (("parent", known_parent), ("unrelated synthetic peer", peer)):
+            raw = probe(pid)
+            print("unfiltered", name, raw)
+            assert set(raw.values()) == {0}
+        install(ancestor_chain(known_parent))
+        parent, sibling = probe(known_parent), probe(peer)
+        print("filtered parent", parent)
+        print("filtered unrelated synthetic peer", sibling)
+        zero, group = result(62, 0, 0), result(62, -1, 0)
+        print("filtered signal-zero pid=0 and pid=-1", zero, group)
+        assert set(parent.values()) == {errno.EPERM}
+        assert all(sibling[key] == 0 for key in signal_syscalls)
+        assert sibling["pidfd_send_signal"] == zero == group == errno.EPERM
+        sys.stdout.flush()
+        descendant = os.fork()
+        if descendant == 0:
+            assert probe(known_parent) == parent
+            assert probe(peer) == sibling
+            print("fork descendant inherited identical filter verdicts", flush=True)
+            os._exit(0)
+        assert os.waitpid(descendant, 0) == (descendant, 0)
+    else:
+        with subprocess.Popen([sys.executable, "-c", "import time; time.sleep(5)"]) as peer:
+            try:
+                subprocess.run([sys.executable, __file__, str(os.getpid()), str(peer.pid)], check=True, timeout=4)
+            finally:
+                peer.terminate()
+
+
+if __name__ == "__main__":
+    main()

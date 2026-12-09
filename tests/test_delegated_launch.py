@@ -27,7 +27,7 @@ SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 LAUNCHER = SCRIPTS / "delegated-launch.py"
 THREAD = "12345678-1234-1234-1234-123456789abc"
 TRUSTED_DRIVER = r"""
-import dataclasses, importlib.util, json, os, socket, subprocess, sys
+import dataclasses, importlib.util, json, os, runpy, socket, subprocess, sys
 from pathlib import Path
 from threading import Event, Thread
 
@@ -103,6 +103,14 @@ def with_socket(command, environment, projection, policy):
             command, env={**os.environ, **grants}, check=True, capture_output=True, text=True, timeout=5,
         )
         print("raw-signals:" + raw.stdout.strip(), flush=True)
+        if fixture := os.environ.get("FIXTURE_SIGNAL_FILTER"):
+            probe = runpy.run_path(fixture)
+            ancestors = probe["ancestor_chain"](os.getpid())
+            landlock = module.PRIMITIVES["landlock"]
+            def filtered(current):
+                landlock(current)
+                probe["install"](ancestors)
+            module.PRIMITIVES["landlock"] = filtered
         return run(command, {**environment, **grants}, projection, policy)
     if fault == "env":
         environment["GH_TOKEN"] = os.environ["GH_TOKEN"]
@@ -794,11 +802,18 @@ class ReachableSignal(AssertionError):
     strict=True, raises=ReachableSignal,
     reason="EXPECTED_RED_LANDLOCK_ABI4: same-UID signalling remains possible",
 )
+@pytest.mark.parametrize(
+    "filtered", [False, pytest.param(True, marks=pytest.mark.skipif(
+        sys.platform != "linux" or platform.machine() != "x86_64", reason="seccomp fixture pins x86_64 Linux",
+    ))], ids=["landlock", "landlock-plus-seccomp"],
+)
 def test_same_uid_signal_permission_canary(
-    venue: tuple[Path, Path, dict[str, str]], pytestconfig: pytest.Config,
+    venue: tuple[Path, Path, dict[str, str]], pytestconfig: pytest.Config, filtered: bool,
 ) -> None:
     provider, workspace, env = venue
     write_provider(provider, env, SIGNAL_PROBE)
+    if filtered:
+        env = {**env, "FIXTURE_SIGNAL_FILTER": str(Path(__file__).parent / "fixtures" / "delegated_signal_seccomp.py")}
     with subprocess.Popen([sys.executable, "-I", "-c", "import time; time.sleep(10)"]) as sleeper:
         try:
             assert sleeper.poll() is None
@@ -812,11 +827,12 @@ def test_same_uid_signal_permission_canary(
     assert json.loads(raw.removeprefix("raw-signals:")) == [[True] * 3] * 3
     observed = json.loads(confined)
     assert len(observed) == 3 and all(len(row) == 3 for row in observed)
-    if observed == [[True] * 3] * 3:
+    residual = [[False] * 3, [False] * 3, [True, True, False]] if filtered else [[True] * 3] * 3
+    if observed == residual:
         terminal = pytestconfig.pluginmanager.get_plugin("terminalreporter")
         if terminal is not None:
             terminal.write_line("EXPECTED_RED_LANDLOCK_ABI4: same-UID signal-zero canary reachable")
-        raise ReachableSignal("all synthetic same-UID targets remain signal-addressable")
+        raise ReachableSignal("a same-UID target remains signal-addressable")
     assert observed == [[False] * 3] * 3, observed
 
 
