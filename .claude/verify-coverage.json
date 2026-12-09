@@ -64,6 +64,11 @@
       "consumer": "tests/test_tool_risk_drift.py",
       "reason": "the canonical risk tier behind the allow-rule candidates /security:permissions proposes"
     },
+    "delegated-launch.py": {
+      "class": "tested",
+      "consumer": "tests/test_delegated_launch.py",
+      "reason": "paired synthetic provider controls exercise the named Landlock policy and refusal before provider invocation"
+    },
     "codex-auto-run.sh": {
       "class": "tested",
       "consumer": "tests/test_codex_auto_sandbox.py",
