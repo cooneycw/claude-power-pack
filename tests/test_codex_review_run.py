@@ -320,6 +320,8 @@ def test_private_home_is_allocated_outside_effective_tmpdir_where_available(tmp_
     expected = {"runtime": runtime, "home": home, "fallback": temporary,
                 "shared-runtime": home, "symlinked-runtime": home}[location]
     env = {"PATH": ISOLATED_PATH, "XDG_RUNTIME_DIR": str(runtime), "HOME": str(home), "TMPDIR": str(temporary)}
+    assert shutil.which("stat", path=env["PATH"]), "fixture must resolve the directory mode check"
+    assert shutil.which("mktemp", path=env["PATH"]), "fixture must resolve the private directory creator"
     proc = subprocess.run(["bash", "-c", '. "$1"; codex_private_home fixture.XXXXXX "$2" "$3" "$BASHPID"',
                            "probe", str(CHILD_ENV_HELPER), str(source), str(work)],
                           cwd=work, env=env, capture_output=True, text=True, timeout=10)
@@ -1241,11 +1243,15 @@ def test_real_codex_config_read_discards_source_settings(tmp_path: Path, real_co
     source = Path(env["CODEX_HOME"])
     (source / "config.toml").write_text(PLANTED_CODEX_CONFIG, encoding="utf-8")
     child = _prepare_probe_home(tmp_path, work, source, env)
+    child_env = {"PATH": ISOLATED_PATH, "HOME": env["HOME"], "CODEX_HOME": str(child),
+                 "OPENAI_BASE_URL": "http://127.0.0.1:9/v1"}
+    assert shutil.which("codex", path=child_env["PATH"]) != str(tmp_path / "stub" / "codex"), (
+        "real config probe must exclude the review runner's Codex stub"
+    )
     proc = subprocess.Popen(
         ["bash", "-c", '. "$1"; exec "$2" "${CODEX_CHILD_CONFIG[@]}" app-server', "probe",
          str(CHILD_ENV_HELPER), real_codex],
-        cwd=work, env={"PATH": ISOLATED_PATH, "HOME": env["HOME"], "CODEX_HOME": str(child),
-                       "OPENAI_BASE_URL": "http://127.0.0.1:9/v1"},
+        cwd=work, env=child_env,
         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
     )
     with proc:
@@ -1298,6 +1304,9 @@ def test_real_codex_file_writer_preserves_source_auth(tmp_path: Path, real_codex
     child_auth = child / "auth.json"
     child_env = {"PATH": ISOLATED_PATH, "HOME": env["HOME"], "CODEX_HOME": str(child),
                  "OPENAI_BASE_URL": "http://127.0.0.1:9/v1"}
+    assert shutil.which("codex", path=child_env["PATH"]) != str(tmp_path / "stub" / "codex"), (
+        "real auth probe must exclude the review runner's Codex stub"
+    )
     store = [real_codex, "-c", 'cli_auth_credentials_store="file"', "login"]
     assert sha256(child_auth.read_bytes()).digest() == original
     status = subprocess.run([*store, "status"], cwd=work, env=child_env, capture_output=True, timeout=10)

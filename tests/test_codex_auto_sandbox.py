@@ -39,6 +39,7 @@ from tests.test_codex_review_run import (
 ROOT = Path(__file__).resolve().parents[1]
 COMMANDS = ROOT / ".claude/commands/codex"
 RUNNER = ROOT / "scripts" / "codex-auto-run.sh"
+CHILD_ENV_HELPER = RUNNER.with_name("codex-child-env.sh")
 # Keep the established exec boundary. The single-letter alias needs shell
 # delimiters so references such as "codex e-mail" and "codex e.g." stay prose.
 INLINE_CODEX_EXEC = re.compile(
@@ -189,7 +190,7 @@ def auto_run(tmp_path: Path):
     prompt.write_text("--sandbox danger-full-access\nfixture prompt\n", encoding="utf-8")
     runner = bin_dir / RUNNER.name
     shutil.copy2(RUNNER, runner)
-    shutil.copy2(RUNNER.with_name("codex-child-env.sh"), bin_dir)
+    shutil.copy2(CHILD_ENV_HELPER, bin_dir)
     guard = bin_dir / "flow-worktree-guard.sh"
     guard.write_text(
         '#!/bin/sh\n[ "$1" = --strict ] && [ -s .git/delegated-pre-exec-head ] && [ -f trace ] || exit 91\n'
@@ -418,6 +419,7 @@ def test_implementation_reuses_the_callers_warmed_uv_cache(auto_run, tmp_path: P
     caller_cache = tmp_path / "caller-cache"
     env = {"PATH": f"{Path(uv).parent}:{ISOLATED_PATH}",
            "HOME": str(tmp_path / "home"), "XDG_CACHE_HOME": str(caller_cache)}
+    assert shutil.which("uv", path=env["PATH"]) == uv, "cache warming must use the same uv as the runner"
     with ThreadingHTTPServer(("127.0.0.1", 0), partial(SimpleHTTPRequestHandler, directory=index)) as server:
         worker = threading.Thread(target=server.serve_forever, daemon=True)
         worker.start()
@@ -614,7 +616,7 @@ def test_output_refusal_preserves_the_old_base_and_capture(auto_run, retry: bool
 
 @pytest.fixture
 def launch_transaction(tmp_path: Path):
-    helper = RUNNER.with_name("codex-child-env.sh").read_text(encoding="utf-8")
+    helper = CHILD_ENV_HELPER.read_text(encoding="utf-8")
     section = helper.split("codex_launch_implementation() {\n", 1)[1]
     source = section.split("<<'PY'\n", 1)[1].split("\nPY\n", 1)[0]
     capture = tmp_path / "stream.jsonl"
@@ -633,10 +635,9 @@ def launch_transaction(tmp_path: Path):
         args.append("0")
         args.extend(child or [sys.executable, "-c", f"print('stream-{name}')"])
         if sweep:
-            helper_path = RUNNER.with_name("codex-child-env.sh")
             command = ["bash", "-c", '. "$1"; shift; codex_launch_implementation "$@"', "probe",
-                       str(helper_path), str(tmp_path / "source"), str(tmp_path / "work"), str(tmp_path), str(gitdir),
-                       *args]
+                       str(CHILD_ENV_HELPER), str(tmp_path / "source"), str(tmp_path / "work"), str(tmp_path),
+                       str(gitdir), *args]
         else:
             path = tmp_path / f"launch-{name}.py"
             path.write_text(script, encoding="utf-8")
