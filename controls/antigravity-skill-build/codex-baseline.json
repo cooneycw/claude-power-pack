@@ -1654,11 +1654,11 @@
         420
       ],
       "candidate": [
-        "d67f1251c5e7caf03d4b5691ccbb5b7888a05a52a7ea77ce2806d204da5a9bf5",
+        "c282fa439ba68be44786d2ef7dbde1e7934cd0830dea3eba261977ba3dad185b",
         420
       ],
-      "source_commit": "63fdaac097409768dbc0a3f919d31b9fe4924b26",
-      "reason": "CPP #2034 adds isolated private-session staging to the shared Codex helper; bundled checksum follows."
+      "source_commit": "6f112b3edbb4b309139cc8ab3a8863314ff5e67b",
+      "reason": "CPP #2034 validates byte-pinned model credentials in isolated serializer mode; bundled checksum follows."
     },
     "flow-auto/scripts/codex-review-run.sh": {
       "baseline": [
@@ -2103,11 +2103,11 @@
         420
       ],
       "candidate": [
-        "a2e93deb374a601178e0b6274e9e58b15b77aaf6688af6432534eecb92d93fe2",
+        "5434057854a35c97509b96ce83ae9e5a649c124964093004b0fb6b937cd8d6bf",
         420
       ],
-      "source_commit": "63fdaac097409768dbc0a3f919d31b9fe4924b26",
-      "reason": "CPP #2034 adds isolated private-session staging to the shared Codex helper; bundled checksum follows."
+      "source_commit": "6f112b3edbb4b309139cc8ab3a8863314ff5e67b",
+      "reason": "CPP #2034 validates byte-pinned model credentials in isolated serializer mode; bundled checksum follows."
     },
     "flow-repair/scripts/flow-helpers-install.sh": {
       "baseline": [
@@ -2184,20 +2184,20 @@
     "flow-auto/scripts/codex-child-env.sh": {
       "baseline": null,
       "candidate": [
-        "20f96714c78821d269bce276aaaf2da72039884d95eff7a4060fced32ea86571",
+        "e68d4d75dc529e65df9fb5c872decff0c0570254edf48315539e41d7a814499b",
         493
       ],
-      "source_commit": "63fdaac097409768dbc0a3f919d31b9fe4924b26",
-      "reason": "CPP #2034 adds isolated private-session staging to the shared Codex helper; bundled checksum follows."
+      "source_commit": "6f112b3edbb4b309139cc8ab3a8863314ff5e67b",
+      "reason": "CPP #2034 validates byte-pinned model credentials in isolated serializer mode; bundled checksum follows."
     },
     "flow-repair/scripts/codex-child-env.sh": {
       "baseline": null,
       "candidate": [
-        "20f96714c78821d269bce276aaaf2da72039884d95eff7a4060fced32ea86571",
+        "e68d4d75dc529e65df9fb5c872decff0c0570254edf48315539e41d7a814499b",
         493
       ],
-      "source_commit": "63fdaac097409768dbc0a3f919d31b9fe4924b26",
-      "reason": "CPP #2034 adds isolated private-session staging to the shared Codex helper; bundled checksum follows."
+      "source_commit": "6f112b3edbb4b309139cc8ab3a8863314ff5e67b",
+      "reason": "CPP #2034 validates byte-pinned model credentials in isolated serializer mode; bundled checksum follows."
     }
   }
 }
