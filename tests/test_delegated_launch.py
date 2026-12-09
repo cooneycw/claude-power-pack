@@ -2,18 +2,22 @@
 
 from __future__ import annotations
 
+import argparse
+import base64
 import ctypes
 import hashlib
 import json
 import os
 import platform
+import runpy
 import shutil
 import socket
 import subprocess
 import sys
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from threading import Thread
+from threading import Event, Thread
 
 import pytest
 
@@ -23,9 +27,9 @@ SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 LAUNCHER = SCRIPTS / "delegated-launch.py"
 THREAD = "12345678-1234-1234-1234-123456789abc"
 TRUSTED_DRIVER = r"""
-import importlib.util, os, socket, sys
+import dataclasses, importlib.util, json, os, socket, subprocess, sys
 from pathlib import Path
-from threading import Thread
+from threading import Event, Thread
 
 path = sys.argv.pop(1)
 spec = importlib.util.spec_from_file_location("delegated_launch_fixture", path)
@@ -43,6 +47,40 @@ def refuse_landlock():
 
 # The mock driver plants a pathname socket in the materialized workspace. Real
 # projections admit only regular manifest files and cannot import this socket.
+adapter = module.ADAPTERS["codex"]
+stage = adapter.stage_state
+def staged(plan, projection):
+    if os.environ.get("FIXTURE_SWAP_SOURCE") == "yes":
+        source = plan.source / "auth.json"
+        old = source.read_bytes()
+        source.write_bytes(old + b" ")
+        assert module.digest(old) == plan.credential.source_sha256
+        assert module.digest(source.read_bytes()) != plan.credential.source_sha256
+    if os.environ.get("FIXTURE_REPLACE_SOURCE") == "yes":
+        source = plan.source / "auth.json"
+        prior = source.with_name("previous-auth.json")
+        source.rename(prior)
+        source.write_bytes(prior.read_bytes())
+        source.chmod(0o600)
+        assert source.stat().st_ino != prior.stat().st_ino
+        assert module.digest(source.read_bytes()) == plan.credential.source_sha256
+    private, config, digest = stage(plan, projection)
+    if os.environ.get("FIXTURE_TAMPER_STAGE") == "yes":
+        copied = private / "codex" / "auth.json"
+        old = copied.read_bytes()
+        assert module.digest(old) == digest
+        copied.chmod(0o600)
+        copied.write_bytes(old + b" ")
+        copied.chmod(0o400)
+        assert module.digest(copied.read_bytes()) != digest
+    if os.environ.get("FIXTURE_SWAP_STATE_BEFORE_SPAWN") == "yes":
+        previous = plan.state.with_name("old-publication")
+        plan.state.rename(previous)
+        plan.state.mkdir(mode=0o700)
+        assert plan.state.stat().st_ino != previous.stat().st_ino
+    return private, config, digest
+module.ADAPTERS["codex"] = dataclasses.replace(adapter, stage_state=staged)
+
 run = module.run_provider
 popen = module.subprocess.Popen
 fault = os.environ.get("FIXTURE_MUTANT")
@@ -57,6 +95,15 @@ if fault in ("files", "fds"):
     module.subprocess.Popen = mutant
 
 def with_socket(command, environment, projection, policy):
+    if peer := os.environ.get("FIXTURE_SIGNAL_PEER"):
+        targets = [os.getpid(), os.getppid(), int(peer)]
+        assert len(set(targets)) == 3
+        grants = {"FIXTURE_SIGNAL_TARGETS": json.dumps(targets)}
+        raw = subprocess.run(
+            command, env={**os.environ, **grants}, check=True, capture_output=True, text=True, timeout=5,
+        )
+        print("raw-signals:" + raw.stdout.strip(), flush=True)
+        return run(command, {**environment, **grants}, projection, policy)
     if fault == "env":
         environment["GH_TOKEN"] = os.environ["GH_TOKEN"]
     if not os.environ.get("FIXTURE_SOCKET"):
@@ -186,6 +233,27 @@ def linux_landlock_abi() -> int:
     return int(libc.syscall(444, None, 0, 1))
 
 
+def fixture_token(audience: str, **extra: str) -> str:
+    # The adapter checks schema and provenance, not a fabricated signature.
+    def encode(value: dict[str, str]) -> str:
+        return base64.urlsafe_b64encode(json.dumps(value).encode()).decode().rstrip("=")
+
+    claims = {"iss": "https://auth.openai.com", "aud": audience, **extra}
+    return f'{encode({"alg": "RS256"})}.{encode(claims)}.c2ln'
+
+
+def fixture_login() -> dict[str, object]:
+    return {
+        "auth_mode": "chatgpt",
+        "OPENAI_API_KEY": None,
+        "tokens": {
+            "access_token": fixture_token("https://api.openai.com/v1"),
+            "id_token": fixture_token("app_EMoamEEZ73f0CkXaXp7hrann"),
+            "refresh_token": "rt_fixture-refresh",
+        },
+    }
+
+
 @pytest.fixture
 def venue(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, Path, dict[str, str]]:
     if shutil.which("bash") is None:
@@ -197,9 +265,12 @@ def venue(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, Path, 
     parent = tmp_path / "parent"
     parent.mkdir()
     state = parent / ".codex"
-    (state / "sessions").mkdir(parents=True)
+    state.mkdir(mode=0o700, parents=True)
+    (state / "sessions").mkdir()
     (state / "sessions" / "current").write_text("fixture-unrelated-session")
-    (state / "auth.json").write_text('{"tokens":{"access_token":"fixture-access","refresh_token":"fixture-refresh"}}')
+    auth = state / "auth.json"
+    auth.write_text(json.dumps(fixture_login()))
+    auth.chmod(0o600)
     server = state / "mcp-fixture"
     server.write_text(f"#!{Path(sys.executable).resolve()}\nprint('fixture-mcp-activated')\n")
     server.chmod(0o700)
@@ -223,13 +294,16 @@ def venue(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, Path, 
     raw = json.dumps(resume).encode()
     (publication / f"resume-{THREAD}.json").write_bytes(raw)
     info = workspace.stat()
+    state_info = publication.stat()
     registry = tmp_path / "trusted.json"
     registry.write_text(json.dumps({"schema": 1, "workspaces": {"fixture": {
         "uid": os.geteuid(), "harness": "codex", "modes": ["auto", "code_review", "ask", "exec"],
         "profile": "interim-landlock", "workspace": str(workspace), "provider_home": str(state),
         "state": str(publication), "workspace_identity": [info.st_dev, info.st_ino],
+        "state_identity": [state_info.st_dev, state_info.st_ino],
         "executable": str(provider), "executable_sha256": hashlib.sha256(provider.read_bytes()).hexdigest(),
         "revision": "fixture-revision", "outputs": [], "credential_scope": "model-only",
+        "credential_uid": os.geteuid(), "credential_sha256": hashlib.sha256(auth.read_bytes()).hexdigest(),
         "inputs": {"permitted.txt": hashlib.sha256(b"permitted").hexdigest()},
         "resume_codec": "codex-data-v1",
         "resume_records": {THREAD: {"generation": 1, "sha256": hashlib.sha256(raw).hexdigest()}},
@@ -600,3 +674,294 @@ def test_exclusion_covers_detached_term_ignoring_descendant(
             assert not Path(f"/proc/{pid}").exists()
             assert not lease.exists()
             assert len(list(state.glob("result-*.json"))) == 1
+
+
+@pytest.mark.parametrize(
+    "fault", ["forge-bearer", "jwt-claim-bearer", "non-provider-key", "extra-key", "non-object",
+              "duplicate-key", "source-swap", "same-bytes-replacement", "staged-swap", "symlink"],
+)
+def test_credential_refuses_before_provider(
+    venue: tuple[Path, Path, dict[str, str]], fault: str,
+) -> None:
+    provider, workspace, env = venue
+    write_provider(provider, env, "print('credential-provider-started', flush=True)\n")
+    path = Path(env["CODEX_HOME"]) / "auth.json"
+    known_good = path.read_bytes()
+    expected = hashlib.sha256(known_good).hexdigest()
+    changed = fixture_login()
+    tokens = changed["tokens"]
+    assert isinstance(tokens, dict)
+    if fault == "source-swap":
+        env = {**env, "FIXTURE_SWAP_SOURCE": "yes"}
+    elif fault == "same-bytes-replacement":
+        env = {**env, "FIXTURE_REPLACE_SOURCE": "yes"}
+    elif fault == "staged-swap":
+        env = {**env, "FIXTURE_TAMPER_STAGE": "yes"}
+    elif fault == "symlink":
+        target = path.with_name("also-auth.json")
+        path.rename(target)
+        path.symlink_to(target)
+        assert path.is_symlink() and path.read_bytes() == known_good
+    else:
+        if fault == "forge-bearer":
+            tokens["access_token"] = "ghp_" + "fixture" * 6
+        elif fault == "jwt-claim-bearer":
+            tokens["access_token"] = fixture_token("https://api.openai.com/v1", unrelated="ghp_" + "fixture" * 6)
+        elif fault == "non-provider-key":
+            changed = {"auth_mode": "apikey", "OPENAI_API_KEY": "sk-or-v1-" + "fixture" * 6}
+        elif fault == "extra-key":
+            changed["another_service_token"] = "fixture-other-authority"
+        if fault == "non-object":
+            payload = b"[]"
+        elif fault == "duplicate-key":
+            payload = known_good[:-1] + b', "auth_mode":"chatgpt"}'
+        else:
+            payload = json.dumps(changed).encode()
+        assert payload != known_good
+        path.write_bytes(payload)
+        expected = hashlib.sha256(payload).hexdigest()
+    installed = edit_registry(env, credential_sha256=expected)
+    assert installed["credential_sha256"] == hashlib.sha256(path.read_bytes()).hexdigest()
+
+    result = invoke(workspace, env)
+    assert result.returncode == 78, result.stderr
+    assert "credential-provider-started" not in result.stdout
+    assert not list((workspace.parent / "publication").glob("result-*.json"))
+
+
+@pytest.mark.parametrize("credential_mode", ["chatgpt", "apikey"])
+def test_receipt_binds_exact_input_and_serialized_credential(
+    venue: tuple[Path, Path, dict[str, str]], credential_mode: str,
+) -> None:
+    if linux_landlock_abi() < 3:
+        pytest.skip("runtime Landlock filesystem ABI is unavailable")
+    provider, workspace, env = venue
+    write_provider(
+        provider, env, "import hashlib, os\nfrom pathlib import Path\n"
+        "print(hashlib.sha256((Path(os.environ['CODEX_HOME']) / 'auth.json').read_bytes()).hexdigest())\n",
+    )
+    path = Path(env["CODEX_HOME"]) / "auth.json"
+    if credential_mode == "apikey":
+        path.write_text(json.dumps({"auth_mode": "apikey", "OPENAI_API_KEY": "sk-proj-" + "x" * 32}))
+    sha_source = hashlib.sha256(path.read_bytes()).hexdigest()
+    edit_registry(env, credential_sha256=sha_source)
+    result = invoke(workspace, env)
+    assert result.returncode == 0, result.stderr
+    receipt, = (workspace.parent / "publication").glob("result-*.json")
+    observed = json.loads(receipt.read_text())["credential"]
+    assert observed == {"source_sha256": sha_source, "serialized_sha256": result.stdout.strip()}
+    assert observed["source_sha256"] != observed["serialized_sha256"]
+
+
+SIGNAL_PROBE = """
+import ctypes, json, os, platform
+
+libc = ctypes.CDLL(None, use_errno=True)
+libc.syscall.restype = ctypes.c_long
+tgkill, pidfd_open, pidfd_signal = (234, 434, 424) if platform.machine() == "x86_64" else (131, 434, 424)
+
+def signal_zero(pid):
+    try:
+        os.kill(pid, 0)
+    except OSError:
+        direct = False
+    else:
+        direct = True
+    thread = libc.syscall(tgkill, pid, pid, 0) == 0
+    descriptor = libc.syscall(pidfd_open, pid, 0)
+    pidfd = False
+    if descriptor >= 0:
+        try:
+            pidfd = libc.syscall(pidfd_signal, descriptor, 0, 0, 0) == 0
+        finally:
+            os.close(descriptor)
+    return [direct, thread, pidfd]
+
+print(json.dumps([signal_zero(pid) for pid in json.loads(os.environ['FIXTURE_SIGNAL_TARGETS'])]), flush=True)
+"""
+
+
+class ReachableSignal(AssertionError):
+    """Signal-zero permissions included all three synthetic targets."""
+
+
+@pytest.mark.xfail(
+    strict=True, raises=ReachableSignal,
+    reason="EXPECTED_RED_LANDLOCK_ABI4: same-UID signalling remains possible",
+)
+def test_same_uid_signal_permission_canary(
+    venue: tuple[Path, Path, dict[str, str]], pytestconfig: pytest.Config,
+) -> None:
+    if linux_landlock_abi() < 3:
+        pytest.skip("runtime Landlock filesystem ABI is unavailable")
+    provider, workspace, env = venue
+    write_provider(provider, env, SIGNAL_PROBE)
+    with subprocess.Popen([sys.executable, "-I", "-c", "import time; time.sleep(10)"]) as sleeper:
+        try:
+            assert sleeper.poll() is None
+            result = invoke(workspace, {**env, "FIXTURE_SIGNAL_PEER": str(sleeper.pid)})
+            assert sleeper.poll() is None
+        finally:
+            sleeper.terminate()
+    assert result.returncode == 0, result.stderr
+    raw, confined = result.stdout.splitlines()
+    assert raw.startswith("raw-signals:")
+    assert json.loads(raw.removeprefix("raw-signals:")) == [[True] * 3] * 3
+    observed = json.loads(confined)
+    assert len(observed) == 3 and all(len(row) == 3 for row in observed)
+    if observed == [[True] * 3] * 3:
+        terminal = pytestconfig.pluginmanager.get_plugin("terminalreporter")
+        if terminal is not None:
+            terminal.write_line("EXPECTED_RED_LANDLOCK_ABI4: same-UID signal-zero canary reachable")
+        raise ReachableSignal("all synthetic same-UID targets remain signal-addressable")
+    assert observed == [[False] * 3] * 3, observed
+
+
+@pytest.mark.parametrize("before_spawn", [False, True], ids=["two-supervisors", "post-stage-pre-spawn"])
+def test_state_anchor_rejects_replaced_reservation_directory(
+    venue: tuple[Path, Path, dict[str, str]], before_spawn: bool,
+) -> None:
+    if linux_landlock_abi() < 3:
+        pytest.skip("runtime Landlock filesystem ABI is unavailable")
+    provider, workspace, env = venue
+    state = workspace.parent / "publication"
+    renamed = state.with_name("old-publication")
+    write_provider(
+        provider, env, "import time\nprint('anchor-provider-started', flush=True)\ntime.sleep(1.5)\n",
+    )
+    if before_spawn:
+        result = invoke(workspace, {**env, "FIXTURE_SWAP_STATE_BEFORE_SPAWN": "yes"})
+        assert result.returncode == 78 and "anchor-provider-started" not in result.stdout
+    else:
+        with spawn_fixture(workspace, env) as primary:
+            assert primary.stdout is not None
+            first = primary.stdout.readline()
+            assert first == "anchor-provider-started\n", primary.communicate(timeout=5)
+            assert (state / "fixture.lease").is_file()
+            state.rename(renamed)
+            state.mkdir(mode=0o700)
+            assert state.stat().st_ino != renamed.stat().st_ino
+            assert (renamed / "fixture.lease").is_file() and not (state / "fixture.lease").exists()
+            second = invoke(workspace, env)
+            assert second.returncode == 78 and "anchor-provider-started" not in second.stdout
+            stdout, stderr = primary.communicate(timeout=5)
+            assert primary.returncode == 78 and "anchor-provider-started" not in stdout, stderr
+    assert state.is_dir() and renamed.is_dir()
+    assert not any(state.iterdir())
+    assert not list(renamed.glob("result-*.json"))
+    assert not (renamed / "fixture.lease").exists()
+
+
+@pytest.mark.parametrize("filename", ["AGENTS.md", "nested/AGENTS.override.md"])
+def test_confirmed_agent_instructions_are_excluded(
+    venue: tuple[Path, Path, dict[str, str]], filename: str,
+) -> None:
+    provider, workspace, env = venue
+    write_provider(provider, env, "print('agent-file-provider-started', flush=True)\n")
+    instruction = workspace / filename
+    instruction.parent.mkdir(exist_ok=True)
+    instruction.write_text("synthetic embedded instructions")
+    given = hashlib.sha256(instruction.read_bytes()).hexdigest()
+    edit_registry(env, inputs={filename: given})
+    assert instruction.is_file() and edit_registry(env)["inputs"] == {filename: given}
+
+    result = invoke(workspace, env)
+    assert result.returncode == 78, result.stderr
+    assert "agent-file-provider-started" not in result.stdout
+
+
+@pytest.mark.skipif(shutil.which("codex") is None, reason="pinned Codex is needed for the argv startup control")
+def test_pinned_codex_real_argv_reaches_loopback_without_git_or_auth(tmp_path: Path) -> None:
+    executable = shutil.which("codex")
+    assert executable is not None
+    command = runpy.run_path(str(LAUNCHER))["codex_command"]
+    if shutil.which("bash") is None:
+        pytest.skip("bash is needed to read the actual Codex adapter arguments")
+    config = subprocess.check_output(
+        ["bash", "-c", r'source "$1"; printf "%s\0" "${CODEX_CHILD_CONFIG[@]}"',
+         "fixture", str(SCRIPTS / "codex-child-env.sh")], text=True,
+    ).rstrip("\0").split("\0")
+    assert config and any(option.startswith("approval_policy=") for option in config)
+    home = tmp_path / "home"
+    projection = tmp_path / "project"
+    home.mkdir()
+    projection.mkdir()
+    assert not (projection / ".git").exists()
+    assert not (home / "auth.json").exists()
+
+    requests = []
+    request_seen = Event()
+
+    class ModelEndpoint(BaseHTTPRequestHandler):
+        def do_GET(self):
+            requests.append((self.path, self.headers.get("Authorization")))
+            self.send_response(401)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            try:
+                self.wfile.write(b'{"error":{"message":"fixture provider reached","type":"unauthorized"}}')
+            except OSError:
+                pass
+            if self.path.startswith("/v1/responses"):
+                request_seen.set()
+
+        do_POST = do_GET
+
+        def log_message(self, *_args):
+            return
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), ModelEndpoint) as mock:
+        url = f"http://127.0.0.1:{mock.server_port}"
+        (home / "config.toml").write_text(f'openai_base_url="{url}/v1"\n')
+        env = {
+            "PATH": ISOLATED_PATH, "HOME": str(home), "CODEX_HOME": str(home),
+            "HTTP_PROXY": url, "HTTPS_PROXY": url, "ALL_PROXY": url, "NO_PROXY": "127.0.0.1",
+        }
+        version = subprocess.run([executable, "--version"], env=env, capture_output=True, text=True, check=True)
+        if version.stdout.strip() != "codex-cli 0.167.1":
+            pytest.skip("real argv evidence is pinned to Codex 0.167.1")
+
+        def start(argv: list[str]) -> subprocess.CompletedProcess[str]:
+            return subprocess.run(
+                argv, cwd=projection, env=env, stdin=subprocess.DEVNULL,
+                capture_output=True, text=True, check=False, timeout=10,
+            )
+
+        worker = Thread(target=mock.serve_forever, daemon=True)
+        worker.start()
+        try:
+            for mode in ("ask", "exec", "auto", "code_review"):
+                options = argparse.Namespace(mode=mode, prompt="synthetic startup control", resume=None)
+                argv = command(options, Path(executable), home / "answer.txt", config)
+                assert argv.count("--skip-git-repo-check") == 1
+                count = len(requests)
+                refused = start([entry for entry in argv if entry != "--skip-git-repo-check"])
+                assert refused.returncode != 0
+                assert "--skip-git-repo-check was not specified" in refused.stderr
+                assert len(requests) == count
+                request_seen.clear()
+                with subprocess.Popen(
+                    argv, cwd=projection, env=env, stdin=subprocess.DEVNULL,
+                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                ) as process:
+                    try:
+                        seen = request_seen.wait(timeout=8)
+                    finally:
+                        if process.poll() is None:
+                            process.terminate()
+                        try:
+                            _, stderr = process.communicate(timeout=3)
+                        except subprocess.TimeoutExpired:
+                            process.kill()
+                            _, stderr = process.communicate(timeout=3)
+                assert seen, stderr
+                assert "--skip-git-repo-check was not specified" not in stderr
+                assert any(path.startswith("/v1/responses") for path, _auth in requests[count:])
+                assert all(not bearer for _path, bearer in requests[count:])
+            resume = argparse.Namespace(mode="ask", prompt="synthetic startup control", resume=THREAD)
+            resumed = start(command(resume, Path(executable), home / "answer.txt", config))
+            assert "no rollout found for thread id" in resumed.stderr
+            assert "--skip-git-repo-check was not specified" not in resumed.stderr
+        finally:
+            mock.shutdown()
+            worker.join(timeout=3)

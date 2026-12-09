@@ -178,9 +178,12 @@ codex_private_home() {
 
 codex_check_config() {
     codex_require_python || return 1
-    python3 -I - "$1" "$2" "$PWD" "${3-}" "${4-}" <<'PY'
+    python3 -I - "$1" "$2" "$PWD" "${3-}" "${4-}" "${5-}" "${6-}" "${7-}" "${8-}" <<'PY'
+import base64
+import hashlib
 import json
 import os
+import re
 import stat
 import sys
 import tomllib
@@ -231,11 +234,118 @@ def read_login(source):
         sys.exit("Codex config check requires a readable, valid CODEX_HOME/auth.json")
 
 
-def copy_login(source, target):
-    payload, login = read_login(source)
+OPENAI_ISSUER = "https://auth.openai.com"
+OPENAI_ACCESS_AUDIENCE = "https://api.openai.com/v1"
+CODEX_CLIENT_AUDIENCE = "app_EMoamEEZ73f0CkXaXp7hrann"
+
+
+def reject_duplicate_keys(pairs):
+    output = {}
+    for key, value in pairs:
+        if key in output:
+            raise ValueError("duplicate auth field")
+        output[key] = value
+    return output
+
+
+def jwt_field(segment):
+    return json.loads(
+        base64.urlsafe_b64decode(segment + "=" * (-len(segment) % 4)),
+        object_pairs_hook=reject_duplicate_keys,
+    )
+
+
+def valid_provider_jwt(token, audience):
+    if not isinstance(token, str) or not re.fullmatch(r"[\w-]+\.[\w-]+\.[\w-]+", token, re.ASCII):
+        return False
+    header, claims, _ = token.split(".")
+    metadata, claims = jwt_field(header), jwt_field(claims)
+    if not isinstance(metadata, dict) or not isinstance(claims, dict):
+        return False
+    audiences = claims.get("aud")
+    if re.search(r"(?:gh[pousr]_|github_pat_)[A-Za-z0-9_]{8,}", json.dumps([metadata, claims])):
+        return False
+    return (
+        metadata.get("alg") == "RS256"
+        and claims.get("iss") == OPENAI_ISSUER
+        and (audiences == audience or audiences == [audience])
+    )
+
+
+def isolated_login(source, expected, owner, directory_identity, file_identity):
+    directory = os.open("/", os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
     try:
+        for part in source.parent.parts[1:]:
+            child = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=directory)
+            os.close(directory)
+            directory = child
+        home = os.fstat(directory)
+        if (f"{home.st_dev}:{home.st_ino}" != directory_identity or home.st_uid != owner
+                or stat.S_IMODE(home.st_mode) not in (0o500, 0o700)):
+            raise ValueError("source home identity")
+        fd = os.open(source.name, os.O_RDONLY | os.O_CLOEXEC | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
+        with os.fdopen(fd, "rb") as stream:
+            info = os.fstat(stream.fileno())
+            if (f"{info.st_dev}:{info.st_ino}" != file_identity or not stat.S_ISREG(info.st_mode)
+                    or info.st_uid != owner or info.st_nlink != 1
+                    or stat.S_IMODE(info.st_mode) not in (0o400, 0o600) or info.st_size > 65536):
+                raise ValueError("source credential attributes")
+            payload = stream.read(65537)
+    finally:
+        os.close(directory)
+    if len(payload) > 65536 or hashlib.sha256(payload).hexdigest() != expected:
+        raise ValueError("source credential byte identity")
+    login = json.loads(payload, object_pairs_hook=reject_duplicate_keys)
+    if not isinstance(login, dict):
+        raise ValueError("source auth object")
+    if login.keys() in ({"OPENAI_API_KEY"}, {"auth_mode", "OPENAI_API_KEY"}) and login.get("auth_mode", "apikey") == "apikey":
+        key = login["OPENAI_API_KEY"]
+        if not isinstance(key, str) or not re.fullmatch(r"sk-(?:proj-[A-Za-z0-9_-]{20,256}|[A-Za-z0-9]{20,128})", key):
+            raise ValueError("OpenAI API-key shape")
+        return login
+    keys = {"auth_mode", "tokens", "OPENAI_API_KEY", "last_refresh"}
+    if (login.keys() - keys or login.get("auth_mode") != "chatgpt" or login.get("OPENAI_API_KEY") is not None):
+        raise ValueError("ChatGPT login schema")
+    if "last_refresh" in login:
+        timestamp = login["last_refresh"]
+        if not isinstance(timestamp, str) or not re.fullmatch(
+            r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,9})?Z", timestamp, re.ASCII,
+        ):
+            raise ValueError("OpenAI refresh timestamp shape")
+    tokens = login.get("tokens")
+    if not isinstance(tokens, dict) or tokens.keys() not in (
+        {"access_token", "id_token", "refresh_token", "account_id"},
+        {"access_token", "id_token", "refresh_token"},
+    ):
+        raise ValueError("OpenAI token bundle schema")
+    if not valid_provider_jwt(tokens["access_token"], OPENAI_ACCESS_AUDIENCE):
+        raise ValueError("access token provider shape")
+    if not valid_provider_jwt(tokens["id_token"], CODEX_CLIENT_AUDIENCE):
+        raise ValueError("identity token provider shape")
+    if "account_id" in tokens and tokens["account_id"] is not None:
+        account = tokens["account_id"]
+        if not isinstance(account, str) or not re.fullmatch(
+            r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", account, re.ASCII,
+        ):
+            raise ValueError("OpenAI account identity shape")
+    refresh = tokens["refresh_token"]
+    if not isinstance(refresh, str) or (refresh and not re.fullmatch(r"rt_[A-Za-z0-9_-]{8,512}", refresh)):
+        raise ValueError("unrecognized refresh token shape")
+    tokens["refresh_token"] = ""
+    return login
+
+
+def copy_login(source, target):
+    try:
+        if isolated:
+            if source.parent != Path(sys.argv[1]):
+                raise ValueError("source home must already be canonical")
+            login = isolated_login(source, sys.argv[6], int(sys.argv[7]), sys.argv[8], sys.argv[9])
+            payload = json.dumps(login, separators=(",", ":")).encode("utf-8")
+        else:
+            payload, login = read_login(source)
         tokens = login.get("tokens")
-        if isinstance(tokens, dict) and "refresh_token" in tokens:
+        if not isolated and isinstance(tokens, dict) and "refresh_token" in tokens:
             # Codex 0.167.1 requires the field even for an access-only login.
             tokens["refresh_token"] = ""
             payload = json.dumps(login).encode("utf-8")
@@ -243,6 +353,8 @@ def copy_login(source, target):
         with os.fdopen(fd, "wb") as handle:
             handle.write(payload)
             os.fchmod(handle.fileno(), 0o400)
+        if isolated:
+            print(hashlib.sha256(payload).hexdigest())
     except (OSError, ValueError):
         sys.exit("Codex config check could not copy CODEX_HOME/auth.json")
 

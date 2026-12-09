@@ -19,7 +19,6 @@ import struct
 import subprocess
 import sys
 import sysconfig
-import tempfile
 import time
 import uuid
 from collections.abc import Callable, Iterator
@@ -66,7 +65,7 @@ class Adapter:
     default_home: str
     credential: str
     session_directory: str
-    stage_state: Callable[[Path, Path], tuple[Path, list[str]]]
+    stage_state: Callable[[Workspace, Path], tuple[Path, list[str], str]]
     make_command: Callable[[argparse.Namespace, Path, Path, list[str]], list[str]]
     readonly_modes: frozenset[str]
     network_requirements: str
@@ -94,7 +93,8 @@ def relative_path(value: str) -> Path:
     p = Path(value)
     if not p.parts or p.is_absolute() or p.as_posix() != value or ".." in p.parts:
         raise StagingError("noncanonical path in provisioned manifest")
-    if any(part in {".git", ".codex", ".claude", ".config", ".mcp.json", ".env", ".ssh"} for part in p.parts):
+    excluded = {".git", ".codex", ".claude", ".config", ".mcp.json", ".env", ".ssh", "agents.md", "agents.override.md"}
+    if any(part.casefold() in excluded for part in p.parts):
         raise StagingError("ambient configuration or credential path in provisioned manifest")
     return p
 
@@ -129,15 +129,15 @@ def identity(fd: int) -> tuple[int, int]:
     return info.st_dev, info.st_ino
 
 
-def read_entry(fd: int, path: Path) -> tuple[bytes, os.stat_result]:
+def read_entry(fd: int, path: Path, limit: int = MAX_PAYLOAD) -> tuple[bytes, os.stat_result]:
     with directory_at(fd, path.parts[:-1]) as parent:
         file_fd = os.open(path.name, os.O_RDONLY | os.O_CLOEXEC | os.O_NONBLOCK | os.O_NOFOLLOW, dir_fd=parent)
         with os.fdopen(file_fd, "rb") as stream:
             info = os.fstat(stream.fileno())
-            if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_size > MAX_PAYLOAD:
+            if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_size > limit:
                 raise StagingError("manifest entry must be a bounded regular file with one link")
-            data = stream.read(MAX_PAYLOAD + 1)
-    if len(data) > MAX_PAYLOAD:
+            data = stream.read(limit + 1)
+    if len(data) > limit:
         raise StagingError("manifest entry exceeds size limit")
     return data, info
 
@@ -173,6 +173,40 @@ def trusted_file(path: Path, fingerprint: bool = False) -> bytes:
 
 
 @dataclass(frozen=True)
+class Credential:
+    owner: int
+    source_sha256: str
+    directory_identity: str
+    file_identity: str
+
+
+def verify_credential(source: Path, owner: int, expected: str, name: str) -> Credential:
+    if type(owner) is not int or owner not in (0, os.geteuid()):
+        raise StagingError("credential owner is not trusted")
+    if not isinstance(expected, str) or not re.fullmatch(r"[a-f0-9]{64}", expected):
+        raise StagingError("credential manifest digest is required")
+    with directory(source) as fd:
+        info = os.fstat(fd)
+        if info.st_uid != owner or stat.S_IMODE(info.st_mode) not in (0o500, 0o700):
+            raise StagingError("provider credential home permissions refused")
+        data, item = read_entry(fd, Path(name), limit=65536)
+        if (item.st_uid != owner or stat.S_IMODE(item.st_mode) not in (0o400, 0o600)
+                or digest(data) != expected):
+            raise StagingError("provider credential metadata or bytes refused")
+        dev, inode = identity(fd)
+    return Credential(owner, expected, f"{dev}:{inode}", f"{item.st_dev}:{item.st_ino}")
+
+
+def verify_staged_credential(private: Path, adapter: Adapter, expected: str) -> None:
+    if not re.fullmatch(r"[a-f0-9]{64}", expected):
+        raise StagingError("staged credential digest unavailable")
+    with directory(private / "codex") as fd:
+        data, item = read_entry(fd, Path(adapter.credential), limit=65536)
+    if item.st_uid != os.geteuid() or stat.S_IMODE(item.st_mode) != 0o400 or digest(data) != expected:
+        raise StagingError("staged credential bytes or permissions changed")
+
+
+@dataclass(frozen=True)
 class Workspace:
     name: str
     harness: str
@@ -182,9 +216,11 @@ class Workspace:
     inputs: dict[Path, str]
     outputs: tuple[Path, ...]
     state: Path
+    state_id: tuple[int, int]
     source: Path
     executable: Path
     runtime: tuple[Path, ...]
+    credential: Credential
     resume_codec: str
     resume_records: dict[str, dict[str, object]]
 
@@ -222,11 +258,29 @@ def provision(name: str, harness: str, mode: str) -> Workspace:
     runtime = tuple(Path(value) for value in entry.get("runtime_files", ()))
     for item in runtime:
         trusted_file(item)
+    credential = verify_credential(
+        source, entry["credential_uid"], entry["credential_sha256"], ADAPTERS[harness].credential,
+    )
     return Workspace(
         name, harness, root, tuple(entry["workspace_identity"]), entry["revision"], inputs, outputs,
-        state, source, exe, runtime, entry.get("resume_codec", ""), entry.get("resume_records", {}),
+        state, tuple(entry["state_identity"]), source, exe, runtime, credential,
+        entry.get("resume_codec", ""), entry.get("resume_records", {}),
     )
 
+
+
+def verify_state(workspace: Workspace, reserved: int) -> None:
+    with directory(workspace.state) as current:
+        info = os.fstat(current)
+        if (identity(current) != workspace.state_id or identity(reserved) != workspace.state_id
+                or info.st_uid != os.geteuid() or stat.S_IMODE(info.st_mode) != 0o700):
+            raise StagingError("supervisor state anchor changed or was not provisioned")
+
+
+def verify_projection(projected: Path, state: int) -> None:
+    with directory(projected) as current, directory_at(state, (projected.name,)) as anchored:
+        if identity(current) != identity(anchored):
+            raise StagingError("private projection identity changed")
 
 def verify_inputs(workspace: Workspace, target: Path | None = None) -> dict[Path, tuple[int, int]]:
     parents = {}
@@ -416,21 +470,23 @@ def enforce(policy: Policy) -> None:
         os._exit(ISOLATION_REFUSED)
 
 
-def stage_codex(source: Path, workspace: Path) -> tuple[Path, list[str]]:
+def stage_codex(plan: Workspace, workspace: Path) -> tuple[Path, list[str], str]:
+    source = plan.source
     helper = Path(__file__).resolve().with_name("codex-child-env.sh")
     # Use the same private-home and serializer as the managed auto/review runners.
     command = '''
 source "$1" || exit 1
 home=$(codex_private_home codex-auto-home.XXXXXX "$2" "$3" "$4") || exit 1
-if ! codex_check_config "$2" "$3" "$home/codex" isolated; then
+if ! serialized=$(codex_check_config "$2" "$3" "$home/codex" isolated "$5" "$6" "$7" "$8"); then
     rm -rf -- "$home"
     exit 1
 fi
-printf '%s\\0' "$home" "${CODEX_CHILD_CONFIG[@]}"
+printf '%s\\0' "$home" "$serialized" "${CODEX_CHILD_CONFIG[@]}"
 '''
     result = subprocess.run(
         ["/bin/bash", "-c", command, "delegated-stage", str(helper), str(source), str(workspace),
-         str(os.getpid())],
+         str(os.getpid()), plan.credential.source_sha256, str(plan.credential.owner),
+         plan.credential.directory_identity, plan.credential.file_identity],
         cwd=workspace,
         env={"PATH": f"{Path(sys.executable).parent}:{SYSTEM_EXEC_PATH}", "HOME": str(source.parent)},
         stdin=subprocess.DEVNULL,
@@ -439,8 +495,8 @@ printf '%s\\0' "$home" "${CODEX_CHILD_CONFIG[@]}"
     )
     if result.returncode:
         raise StagingError("private provider state could not be staged")
-    home, *config, _ = result.stdout.decode().split("\0")
-    return Path(home), config
+    home, serialized, *config, _ = result.stdout.decode().split("\0")
+    return Path(home), config, serialized
 
 
 def covered(path: Path, parents: tuple[Path, ...]) -> bool:
@@ -479,10 +535,10 @@ def codex_command(
 ) -> list[str]:
     # The outer policy applies to Codex itself and its subprocesses.
     sandbox = "read-only" if args.mode in {"ask", "code_review"} else "danger-full-access"
-    command = [str(executable), "exec", "--sandbox", sandbox,
+    command = [str(executable), "exec", "--sandbox", sandbox, "--skip-git-repo-check",
                *config, "-c", 'cli_auth_credentials_store="file"']
     if args.mode == "ask":
-        command += ["--color", "never", "--skip-git-repo-check", "--output-last-message", str(answer)]
+        command += ["--color", "never", "--output-last-message", str(answer)]
         if args.resume:
             command += ["resume", args.resume]
     else:
@@ -657,9 +713,7 @@ def collect_outputs(workspace: Workspace, projection: Path) -> dict[str, dict[st
 
 
 def run_workspace(args: argparse.Namespace, adapter: Adapter, workspace: Workspace, state: int) -> int:
-    info = os.fstat(state)
-    if info.st_uid != os.geteuid() or stat.S_IMODE(info.st_mode) != 0o700:
-        raise StagingError("state root must be supervisor-owned and mode 0700")
+    verify_state(workspace, state)
     # One durable reservation per provisioned workspace. Never reclaim a stale
     # reservation by PID or wall clock; an independent recovery must prove drain.
     run_id = uuid.uuid4().hex
@@ -671,12 +725,16 @@ def run_workspace(args: argparse.Namespace, adapter: Adapter, workspace: Workspa
     private = None
     projection = None
     try:
+        verify_state(workspace, state)
         arm_subreaper()
-        projection = Path(tempfile.mkdtemp(prefix="input-", dir=workspace.state))
+        projection_name = "input-" + run_id
+        os.mkdir(projection_name, mode=0o700, dir_fd=state)
+        projection = workspace.state / projection_name
+        verify_projection(projection, state)
         before = verify_inputs(workspace, projection)
         if args.resume is not None and workspace.resume_codec != "codex-data-v1":
             raise StagingError("provider version cannot resume from the data-only format")
-        private, config = adapter.stage_state(workspace.source, projection)
+        private, config, serialized = adapter.stage_state(workspace, projection)
         scratch = private / "tmp"
         scratch.mkdir(mode=0o700)
         generation = 1
@@ -697,6 +755,9 @@ def run_workspace(args: argparse.Namespace, adapter: Adapter, workspace: Workspa
         # pathname after a provider with write access to the private home exits.
         with answer.open("x+b") as output:
             try:
+                verify_state(workspace, state)
+                verify_projection(projection, state)
+                verify_staged_credential(private, adapter, serialized)
                 status = run_provider(
                     adapter.make_command(args, workspace.executable, answer, config),
                     environment, projection, policy,
@@ -712,12 +773,12 @@ def run_workspace(args: argparse.Namespace, adapter: Adapter, workspace: Workspa
                 return status
             if verify_inputs(workspace) != before:
                 raise StagingError("workspace input parent changed before publication")
-            with directory(workspace.state) as current_state:
-                if identity(current_state) != identity(state):
-                    raise StagingError("supervisor publication directory changed")
+            verify_state(workspace, state)
+            verify_projection(projection, state)
             result = {
                 "schema": 1, "workspace": workspace.name, "revision": workspace.revision,
                 "run": run_id, "outputs": collect_outputs(workspace, projection),
+                "credential": {"source_sha256": workspace.credential.source_sha256, "serialized_sha256": serialized},
                 "resume": capture_session(workspace, private / "codex", args.resume, generation),
             }
             publish(state, f"result-{run_id}.json", result)
@@ -727,9 +788,10 @@ def run_workspace(args: argparse.Namespace, adapter: Adapter, workspace: Workspa
     finally:
         if not drained:
             drain_children()
-        for path in (private, projection):
-            if path is not None:
-                shutil.rmtree(path)
+        if private is not None:
+            shutil.rmtree(private)
+        if projection is not None:
+            shutil.rmtree(projection.name, dir_fd=state)
         os.unlink(workspace.name + ".lease", dir_fd=state)
         os.fsync(state)
 
