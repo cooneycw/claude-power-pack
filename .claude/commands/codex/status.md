@@ -5,7 +5,7 @@ allowed-tools: Bash(codex:*), Bash(command -v:*), Bash(ls:*), Bash(cat:*), Bash(
 
 # Codex Status: Check Codex CLI Readiness
 
-Check Codex CLI installation, configuration, and MCP server registrations.
+Check standalone Codex CLI installation, configuration, and MCP server registrations. Synthetic delegation requires a run issued by the trusted supervisor for its exact checkout and mode.
 
 ## Instructions
 
@@ -27,8 +27,7 @@ else
     echo "[ ] Codex CLI: not installed"
     echo "    Install with: npm install -g @openai/codex"
     echo ""
-    echo "Status: NOT READY"
-    exit 0
+    echo "CLI readiness: NOT READY"
 fi
 ```
 
@@ -39,15 +38,17 @@ echo ""
 echo "=== Codex Doctor ==="
 echo ""
 
-DOCTOR_OUTPUT=$(codex doctor 2>&1 || true)
-echo "$DOCTOR_OUTPUT"
+if command -v codex &>/dev/null; then
+    DOCTOR_OUTPUT=$(codex doctor 2>&1 || true)
+    echo "$DOCTOR_OUTPUT"
 
-if echo "$DOCTOR_OUTPUT" | grep -qi "error\|fail\|missing"; then
-    echo ""
-    echo "[!] codex doctor reported issues - resolve before using /codex:auto"
-else
-    echo ""
-    echo "[x] codex doctor: all checks passed"
+    if echo "$DOCTOR_OUTPUT" | grep -qi "error\|fail\|missing"; then
+        echo ""
+        echo "[!] codex doctor reported issues with the standalone CLI"
+    else
+        echo ""
+        echo "[x] codex doctor: all checks passed"
+    fi
 fi
 ```
 
@@ -115,14 +116,9 @@ if ! command -v codex &>/dev/null; then READY=false; fi
 if [ -z "$OPENAI_API_KEY" ] && ! [ -f "$HOME/.codex/config.toml" ]; then READY=false; fi
 
 if [ "$READY" = "true" ]; then
-    echo "Status: READY"
-    echo ""
-    echo "Commands available:"
-    echo "  /codex:auto <ISSUE>  - Full issue lifecycle via Codex"
-    echo "  /codex:exec <PROMPT> - One-shot Codex execution"
-    echo "  /codex:ask <QUESTION> - Read-only question, relayed answer"
+    echo "CLI readiness: READY"
 else
-    echo "Status: NOT READY"
+    echo "CLI readiness: NOT READY"
     echo ""
     echo "To set up:"
     echo "  1. npm install -g @openai/codex"
@@ -131,6 +127,9 @@ else
     echo "  4. /cpp:init (select Tier 5 for MCP registration)"
 fi
 
+echo ""
+echo "Synthetic eligibility: supervisor-issued run required for this checkout and mode."
+echo "See /codex:help for the synthetic command results."
 echo "==================================="
 ```
 

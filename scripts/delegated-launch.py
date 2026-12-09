@@ -1015,7 +1015,7 @@ def valid_digest(value: object) -> bool:
     return isinstance(value, str) and re.fullmatch(r"[0-9a-f]{64}", value) is not None
 
 
-def run_record(payload: bytes) -> dict[str, Any]:
+def run_record(payload: bytes, *, require_live: bool = True) -> dict[str, Any]:
     if len(payload) > MAX_RECORD:
         raise StagingError("run record too large")
     record = json_fields(payload, {
@@ -1028,9 +1028,13 @@ def run_record(payload: bytes) -> dict[str, Any]:
     object_id(record["workspace"])
     if type(record["owner"]) is not int or record["owner"] < 0:
         raise StagingError("run owner refused")
-    now = int(time.time())
-    if type(record["expires"]) is not int or not now < record["expires"] <= now + 3600:
-        raise StagingError("run admission is expired or has an excessive lifetime")
+    expires = record["expires"]
+    if type(expires) is not int or expires <= 0:
+        raise StagingError("run expiry timestamp refused")
+    if require_live:
+        now = int(time.time())
+        if not now < expires <= now + 3600:
+            raise StagingError("run admission is expired or has an excessive lifetime")
     for key in ("root", "state"):
         value = record[key]
         if not isinstance(value, list) or len(value) != 2 or any(type(x) is not int or x < 0 for x in value):
@@ -1117,9 +1121,9 @@ def trusted_ledger_bytes(state: int, name: str, limit: int) -> bytes:
     return payload
 
 
-def admitted_run(state: int, run: str) -> tuple[dict[str, Any], bytes]:
+def admitted_run(state: int, run: str, *, require_live: bool = True) -> tuple[dict[str, Any], bytes]:
     payload = trusted_ledger_bytes(state, "admitted-" + object_id(run), MAX_RECORD)
-    record = run_record(payload)
+    record = run_record(payload, require_live=require_live)
     if record["run"] != run:
         raise StagingError("run admission identity refused")
     return record, payload
@@ -1163,8 +1167,8 @@ def canonical_json(value: object) -> bytes:
     return json.dumps(value, separators=(",", ":"), sort_keys=True).encode()
 
 
-def claimed_proposal(state: int, run: str, owner: int) -> dict[str, Any]:
-    record, payload = admitted_run(state, run)
+def claimed_proposal(state: int, run: str, owner: int, *, require_live: bool = True) -> dict[str, Any]:
+    record, payload = admitted_run(state, run, require_live=require_live)
     if record["owner"] != owner or record["mode"] not in {"exec", "auto"}:
         raise StagingError("receipt role or owner refused")
     if trusted_ledger_bytes(state, "consumed-" + run, 64) != digest(payload).encode("ascii"):
@@ -1228,9 +1232,9 @@ def publish_proposal(state: int, payload: bytes, client_uid: int) -> str:
     return sha256
 
 
-def receipt_for_run(state: int, run: str, client_uid: int) -> bytes:
+def receipt_for_run(state: int, run: str, client_uid: int, *, require_live: bool = True) -> bytes:
     private_issuer(state)
-    record = claimed_proposal(state, object_id(run), client_uid)
+    record = claimed_proposal(state, object_id(run), client_uid, require_live=require_live)
     payload = trusted_ledger_bytes(state, "verified-" + run, MAX_RECEIPT)
     if digest(payload).encode("ascii") != trusted_ledger_bytes(state, "sealed-" + run, 64):
         raise StagingError("issuer receipt seal refused")
@@ -1287,7 +1291,8 @@ def serve_claim(state: int, channel: socket.socket, client_uid: int) -> None:
         if query["operation"] == "claim":
             payload = consume_run(state, query["run"], query["mode"], client_uid)
         elif query["operation"] == "read" and query["mode"] is None:
-            payload = receipt_for_run(state, query["run"], client_uid)
+            # A sealed historical receipt grants no new launch or retry.
+            payload = receipt_for_run(state, query["run"], client_uid, require_live=False)
         else:
             raise StagingError("issuer operation refused")
         send_frame(channel, b"+" + payload)

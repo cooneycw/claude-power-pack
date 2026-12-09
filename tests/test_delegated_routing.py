@@ -35,7 +35,7 @@ REVIEWED_COMMANDS = {
 }
 # Pin the reviewed transitive executable surface, not ordinary command prose.
 RUNTIME_FINGERPRINTS = {
-    "delegated-launch.py": "78ae7f63b4e6ebfb3da7fa29971b04ac0558ad4cb2904bfb4cdd2298180e082b",
+    "delegated-launch.py": "a22c2f6ccfbe7938024118587bb7908355c9dac41132abb3099b51bf937a05c6",
     "codex-child-env.sh": "caa642d2b034295bd9128a770c81f579339f589cbecf57ac3b8d5f272d0a2c12",
     "delegated-run-issuer.py": "b4f29a82e3eece924fef0552d00a8bcdb6906a8e36ca802eb68c6f91642e4b61",
     "codex-delegate-ask.py": "8b856d3090d721e5a4572112995a69ba48b4edb2ee01abe4f0bb567ce500e14b",
@@ -74,6 +74,8 @@ module.TRUST_UID = os.geteuid()
 module.require_distinct_worker = lambda _owner: None
 module.ISSUER_SOCKET = module.TRUST_ROOT / "s"
 module.ISSUER_STATE = module.TRUST_ROOT / "issuer"
+if "FIXTURE_NOW" in os.environ:
+    module.time.time = lambda: float(os.environ["FIXTURE_NOW"])
 if os.environ.get("FIXTURE_WRONG_ISSUER") == "yes":
     module.issuer_endpoint = lambda: None
     module.TRUST_UID += 1
@@ -446,6 +448,41 @@ def test_retry_uses_a_sealed_issuer_receipt_once(routed) -> None:
         assert issue(scripts, checkout, env, replay).returncode == 78
         retried = dispatch(scripts, checkout, env, "auto", "retry-good")
         assert retried.returncode == 0, retried.stderr
+
+
+def test_expired_admission_preserves_only_published_proposal_reads(routed) -> None:
+    scripts, checkout, env = routed
+    now = int(time.time())
+    deadline = now + 60
+    live = {**env, "FIXTURE_NOW": str(now)}
+    expired = {**env, "FIXTURE_NOW": str(deadline)}
+    original = record(checkout, "auto", "historical", expires=deadline)
+    unclaimed = record(checkout, "auto", "unclaimed", expires=deadline)
+    assert issue(scripts, checkout, live, original).returncode == 0
+    assert issue(scripts, checkout, live, unclaimed).returncode == 0
+    with broker(scripts, checkout, live):
+        launched = dispatch(scripts, checkout, live, "auto", original["run"])
+        assert launched.returncode == 0, launched.stderr
+        candidate = result_stream(launched.stdout)[1]["candidate"]
+        published = publish_proposal(checkout, live, candidate)
+        assert published.returncode == 0, published.stderr
+        live_view = read_proposal(scripts, checkout, live, original["run"])
+        assert live_view.returncode == 0, live_view.stderr
+    with broker(scripts, checkout, expired):
+        historical_view = read_proposal(scripts, checkout, expired, original["run"])
+        assert historical_view.returncode == 0, historical_view.stderr
+        assert historical_view.stdout == live_view.stdout
+        assert dispatch(scripts, checkout, expired, "auto", unclaimed["run"]).returncode == 78
+        assert not (checkout.parent / "issuer/consumed-unclaimed").exists()
+        assert dispatch(scripts, checkout, expired, "auto", original["run"]).returncode == 78
+    retry = record(
+        checkout, "auto", "after-deadline", expires=deadline + 60, attempt=2,
+        predecessor={"run": original["run"], "sha256": json.loads(published.stdout)["receipt_sha256"]},
+    )
+    assert issue(scripts, checkout, expired, retry).returncode == 78
+    assert not (checkout.parent / "issuer/retry-from-historical").exists()
+    fresh = record(checkout, "auto", "fresh", expires=retry["expires"])
+    assert issue(scripts, checkout, expired, fresh).returncode == 0
 
 
 def test_invalid_dispatch_and_missing_entry_have_no_fallback(routed):
@@ -899,3 +936,30 @@ def test_only_intact_protected_objects_authorize_ancestry(routed, fault: str) ->
         result = dispatch(scripts, checkout, env, "ask", admission["run"])
     assert result.returncode == 78 and result.stdout == ""
     assert not (checkout.parent / "publication" / "result-object-check.json").exists()
+
+
+
+@pytest.mark.parametrize("cli_present", (False, True))
+def test_codex_status_separates_cli_readiness_from_synthetic_eligibility(tmp_path: Path, cli_present: bool) -> None:
+    bash = shutil.which("bash")
+    if bash is None:
+        pytest.skip("Bash is required to run the status summary")
+    document = (COMMANDS / "status.md").read_text()
+    summary = document.split("### Step 5: Summary", 1)[1].split("```bash\n", 1)[1].split("```", 1)[0]
+    tools = tmp_path / "tools"
+    tools.mkdir()
+    if cli_present:
+        stub = tools / "codex"
+        stub.write_text("#!/bin/sh\nexit 0\n")
+        stub.chmod(0o700)
+    expected_binary = str(tools / "codex") if cli_present else None
+    assert shutil.which("codex", path=str(tools)) == expected_binary
+    result = subprocess.run(
+        [bash, "-c", summary], env={"PATH": str(tools), "HOME": str(tmp_path), "OPENAI_API_KEY": "fixture"},
+        check=True, text=True, capture_output=True, timeout=5,
+    )
+    readiness = "READY" if cli_present else "NOT READY"
+    assert f"CLI readiness: {readiness}" in result.stdout
+    assert "Synthetic eligibility: supervisor-issued run required for this checkout and mode." in result.stdout
+    assert not re.search(r"/codex:(?:auto|ask|exec|code_review) +<", document)
+    assert "full issue lifecycle" not in document.lower()
