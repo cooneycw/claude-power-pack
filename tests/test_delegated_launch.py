@@ -878,8 +878,8 @@ def test_pinned_codex_real_argv_reaches_loopback_without_git_or_auth(tmp_path: P
     executable = shutil.which("codex")
     assert executable is not None
     command = runpy.run_path(str(LAUNCHER))["codex_command"]
-    if shutil.which("bash") is None:
-        pytest.skip("bash is needed to read the actual Codex adapter arguments")
+    if shutil.which("bash") is None or shutil.which("git") is None:
+        pytest.skip("bash and Git are needed to distinguish missing repo metadata with the actual adapter arguments")
     config = subprocess.check_output(
         ["bash", "-c", r'source "$1"; printf "%s\0" "${CODEX_CHILD_CONFIG[@]}"',
          "fixture", str(SCRIPTS / "codex-child-env.sh")], text=True,
@@ -920,6 +920,7 @@ def test_pinned_codex_real_argv_reaches_loopback_without_git_or_auth(tmp_path: P
             "PATH": ISOLATED_PATH, "HOME": str(home), "CODEX_HOME": str(home),
             "HTTP_PROXY": url, "HTTPS_PROXY": url, "ALL_PROXY": url, "NO_PROXY": "127.0.0.1",
         }
+        assert shutil.which("git", path=env["PATH"]) is not None
         version = subprocess.run([executable, "--version"], env=env, capture_output=True, text=True, check=True)
         if version.stdout.strip() != "codex-cli 0.167.1":
             pytest.skip("real argv evidence is pinned to Codex 0.167.1")
