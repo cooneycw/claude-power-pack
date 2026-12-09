@@ -194,8 +194,8 @@ Codex reviewer - and records the thread and rollout as `implementer_evidence`.
 Pass it explicitly: `--implementer-thread-id "$CODEX_THREAD_ID"`. Explicitly,
 because a codex process launched from a Claude session sees BOTH
 `CODEX_THREAD_ID` and `CLAUDE_CODE_SESSION_ID`; with neither flag the writer
-refuses that ambiguity and names both flags rather than guessing. The delegated
-shipping lanes (with `--implementer-exec-log`) never consults the environment.
+refuses that ambiguity and names both flags. Delegated shipping lanes take
+`--implementer-exec-log` and ignore environment identity. [Review scope](../../../docs/reference/flow-auto-rationale.md#review-scope).
 **A reviewer matching any implementing model is not a counter-model review.** A
 single-model implementation stays on schemas 1-3 with scalar `implementer`. If
 the complete retained Codex rollout contains multiple real implementer models,
