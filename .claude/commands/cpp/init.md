@@ -734,7 +734,7 @@ This will make the following changes:
   [Tier 5 - Codex CLI]
     - Requires: Codex CLI (npm install -g @openai/codex)
     - Requires: ChatGPT sign-in or API-key authentication (codex login)
-    - Links: /codex:auto, /codex:exec, /codex:ask, /codex:status, /codex:help commands
+    - Links: /codex:auto, /codex:exec, /codex:ask, /codex:code_review, /codex:status, /codex:help commands
     - Synthetic delegation requires a separate trusted supervisor. CLI login configures the standalone client only.
     - Optional: Register CPP MCP servers with Codex
 
