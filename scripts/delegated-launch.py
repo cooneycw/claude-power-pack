@@ -48,6 +48,8 @@ LANDLOCK_SYSCALLS = (444, 445, 446)
 class Policy:
     read: tuple[Path, ...]
     write: tuple[Path, ...]
+    projection_fd: int
+    projection_writable: bool
 
 
 class IsolationError(Exception):
@@ -65,7 +67,7 @@ class Adapter:
     default_home: str
     credential: str
     session_directory: str
-    stage_state: Callable[[Workspace, Path], tuple[Path, list[str], str]]
+    stage_state: Callable[[Workspace, Projection], tuple[Path, list[str], str]]
     make_command: Callable[[argparse.Namespace, Path, Path, list[str]], list[str]]
     readonly_modes: frozenset[str]
     network_requirements: str
@@ -234,7 +236,9 @@ def provision(name: str, harness: str, mode: str) -> Workspace:
         raise StagingError("workspace identity does not admit this owner, provider, and mode")
     if entry["profile"] != "interim-landlock-synthetic":
         raise IsolationError(
-            "interim Landlock permits only credential-free synthetic tests; protected launch unavailable",
+            "interim Landlock permits only credential-free synthetic tests; Codex reopens a writable credential "
+            "path after the pre-spawn check; protected launch requires immutable credential binding and "
+            "qualified isolation",
         )
     if entry.get("credential_scope") != "model-only":
         raise StagingError("provider credential scope attestation is required")
@@ -277,12 +281,52 @@ def verify_state(workspace: Workspace, reserved: int) -> None:
             raise StagingError("supervisor state anchor changed or was not provisioned")
 
 
-def verify_projection(projected: Path, state: int) -> None:
-    with directory(projected) as current, directory_at(state, (projected.name,)) as anchored:
-        if identity(current) != identity(anchored):
-            raise StagingError("private projection identity changed")
+@dataclass(frozen=True)
+class Projection:
+    path: Path
+    fd: int
+    physical_id: tuple[int, int]
 
-def verify_inputs(workspace: Workspace, target: Path | None = None) -> dict[Path, tuple[int, int]]:
+
+def verify_projection(workspace: Workspace, projection: Projection, state: int, *, pristine: bool) -> None:
+    with directory_at(state, (projection.path.name,)) as entry:
+        if identity(entry) != projection.physical_id or identity(projection.fd) != projection.physical_id:
+            raise StagingError("private projection identity changed")
+    expected_names: dict[Path, set[str]] = {}
+    for path, expected in workspace.inputs.items():
+        data, _ = read_entry(projection.fd, path)
+        if digest(data) != expected:
+            raise StagingError("projected input bytes changed")
+        if pristine:
+            for index, component in enumerate(path.parts):
+                expected_names.setdefault(Path(*path.parts[:index]), set()).add(component)
+    for parent, names in expected_names.items():
+        with directory_at(projection.fd, parent.parts) as directory_fd:
+            if set(os.listdir(directory_fd)) != names:
+                raise StagingError("unapproved entry in the projection")
+
+
+def copy_projected_input(target: int, path: Path, data: bytes, mode: int) -> None:
+    parent = os.dup(target)
+    try:
+        for part in path.parts[:-1]:
+            try:
+                os.mkdir(part, mode=0o700, dir_fd=parent)
+            except FileExistsError:
+                pass
+            child = os.open(part, DIRECTORY_FLAGS, dir_fd=parent)
+            os.close(parent)
+            parent = child
+        options = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC
+        descriptor = os.open(path.name, options, mode, dir_fd=parent)
+        with os.fdopen(descriptor, "wb") as stream:
+            stream.write(data)
+            os.fchmod(stream.fileno(), mode)
+    finally:
+        os.close(parent)
+
+
+def verify_inputs(workspace: Workspace, target: int | None = None) -> dict[Path, tuple[int, int]]:
     parents = {}
     total = 0
     with directory(workspace.root) as root:
@@ -300,12 +344,28 @@ def verify_inputs(workspace: Workspace, target: Path | None = None) -> dict[Path
             if digest(data) != expected:
                 raise StagingError("provisioned workspace input bytes changed")
             if target is not None:
-                destination = target / path
-                destination.parent.mkdir(parents=True, exist_ok=True)
-                with destination.open("xb") as stream:
-                    stream.write(data)
-                    os.fchmod(stream.fileno(), 0o700 if info.st_mode & stat.S_IXUSR else 0o600)
+                copy_projected_input(target, path, data, 0o700 if info.st_mode & stat.S_IXUSR else 0o600)
     return parents
+
+
+def clean_projection(projection: Projection, state: int) -> None:
+    # Remove entries through the original open directory, even if another
+    # process renamed it. Never walk the object now occupying the old name.
+    try:
+        for name in os.listdir(projection.fd):
+            item = os.stat(name, dir_fd=projection.fd, follow_symlinks=False)
+            if stat.S_ISDIR(item.st_mode):
+                shutil.rmtree(name, dir_fd=projection.fd)
+            else:
+                os.unlink(name, dir_fd=projection.fd)
+        try:
+            with directory_at(state, (projection.path.name,)) as entry:
+                if identity(entry) == projection.physical_id:
+                    os.rmdir(projection.path.name, dir_fd=state)
+        except (FileNotFoundError, NotADirectoryError):
+            pass
+    finally:
+        os.close(projection.fd)
 
 
 def create_entry(fd: int, name: str, data: bytes) -> None:
@@ -442,15 +502,20 @@ def landlock_apply(policy: Policy) -> None:
     handled = (1 << (16 if abi >= 5 else 15)) - 1
     attributes = struct.pack("=Q", handled)
     ruleset = checked("create ruleset", libc.syscall(create, attributes, len(attributes), 0))
+    def add_rule(descriptor: int, rights: int) -> None:
+        mode = os.fstat(descriptor).st_mode
+        allowed = rights if stat.S_ISDIR(mode) else rights & FILE_RIGHTS
+        rule = struct.pack("=Qi", allowed, descriptor)
+        checked("add path rule", libc.syscall(add, ruleset, 1, rule, 0))
+
     try:
+        projection_rights = READ_EXECUTE | WRITE if policy.projection_writable else READ_EXECUTE
+        add_rule(policy.projection_fd, projection_rights)
         for paths, rights in ((policy.read, READ_EXECUTE), (policy.write, READ_EXECUTE | WRITE)):
             for path in paths:
                 descriptor = os.open(path, os.O_PATH | os.O_CLOEXEC | os.O_NOFOLLOW)
                 try:
-                    mode = os.fstat(descriptor).st_mode
-                    allowed = rights if stat.S_ISDIR(mode) else rights & FILE_RIGHTS
-                    rule = struct.pack("=Qi", allowed, descriptor)
-                    checked("add path rule", libc.syscall(add, ruleset, 1, rule, 0))
+                    add_rule(descriptor, rights)
                 finally:
                     os.close(descriptor)
         checked("set no_new_privs", libc.prctl(38, 1, 0, 0, 0))
@@ -470,7 +535,7 @@ def enforce(policy: Policy) -> None:
         os._exit(ISOLATION_REFUSED)
 
 
-def stage_codex(plan: Workspace, workspace: Path) -> tuple[Path, list[str], str]:
+def stage_codex(plan: Workspace, workspace: Projection) -> tuple[Path, list[str], str]:
     source = plan.source
     helper = Path(__file__).resolve().with_name("codex-child-env.sh")
     # Use the same private-home and serializer as the managed auto/review runners.
@@ -484,10 +549,11 @@ fi
 printf '%s\\0' "$home" "$serialized" "${CODEX_CHILD_CONFIG[@]}"
 '''
     result = subprocess.run(
-        ["/bin/bash", "-c", command, "delegated-stage", str(helper), str(source), str(workspace),
+        ["/bin/bash", "-c", command, "delegated-stage", str(helper), str(source), ".",
          str(os.getpid()), plan.credential.source_sha256, str(plan.credential.owner),
          plan.credential.directory_identity, plan.credential.file_identity],
-        cwd=workspace,
+        preexec_fn=lambda: os.fchdir(workspace.fd),
+        close_fds=True,
         env={"PATH": f"{Path(sys.executable).parent}:{SYSTEM_EXEC_PATH}", "HOME": str(source.parent)},
         stdin=subprocess.DEVNULL,
         stdout=subprocess.PIPE,
@@ -503,7 +569,7 @@ def covered(path: Path, parents: tuple[Path, ...]) -> bool:
     return any(path.is_relative_to(parent) for parent in parents)
 
 
-def prepare_policy(workspace: Workspace, private: Path, projection: Path, mode: str) -> Policy:
+def prepare_policy(workspace: Workspace, private: Path, projection: Projection, mode: str) -> Policy:
     adapter = ADAPTERS[workspace.harness]
     system_paths = tuple(Path(path).resolve() for path in SYSTEM_READ_PATHS if Path(path).exists())
     python_library = Path(sysconfig.get_path("stdlib")).resolve(strict=True)
@@ -513,21 +579,17 @@ def prepare_policy(workspace: Workspace, private: Path, projection: Path, mode: 
     if python_shared.is_file():
         read += (python_shared.resolve(strict=True),)
     write = (private, Path("/dev/null"))
-    if mode in adapter.readonly_modes:
-        read += (projection,)
-    else:
-        write += (projection,)
     forbidden = (
         workspace.source, workspace.root, workspace.state, Path.home().resolve(), Path("/proc"),
         Path("/run/kyle"), Path("/run/secrets"), (workspace.source / adapter.credential).resolve(strict=True),
     )
-    grants = read + write
+    grants = read + write + (projection.path,)
     if any(covered(path, grants) for path in forbidden) or any(
-        covered(path, forbidden) and path != projection
-        for path in (*read, *write)
+        covered(path, forbidden) for path in (*read, *write)
     ):
         raise StagingError("path policy would expose parent state")
-    return Policy(tuple(dict.fromkeys(read)), tuple(dict.fromkeys(write)))
+    return Policy(tuple(dict.fromkeys(read)), tuple(dict.fromkeys(write)), projection.fd,
+                  mode not in adapter.readonly_modes)
 
 
 def codex_command(
@@ -631,7 +693,7 @@ def drain_children() -> None:
 
 
 def run_provider(
-    command: list[str], environment: dict[str, str], workspace: Path, policy: Policy,
+    command: list[str], environment: dict[str, str], workspace: Projection, policy: Policy,
 ) -> int:
     # Give the child EOF plus two one-way pipes. Passing through an inherited
     # terminal as fd 1 or 2 could also grant a readable descriptor.
@@ -641,6 +703,10 @@ def run_provider(
         nonlocal interrupted
         interrupted = True
 
+    def enter_projection() -> None:
+        os.fchdir(workspace.fd)
+        enforce(policy)
+
     handlers = {
         signum: signal.signal(signum, forward) for signum in (signal.SIGHUP, signal.SIGINT, signal.SIGTERM)
     }
@@ -648,9 +714,9 @@ def run_provider(
         if interrupted:
             return 143
         child = subprocess.Popen(
-            command, env=environment, cwd=workspace, close_fds=True, start_new_session=True,
+            command, env=environment, close_fds=True, start_new_session=True,
             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-            preexec_fn=lambda: enforce(policy),
+            preexec_fn=enter_projection,
         )
         assert child.stdout is not None and child.stderr is not None
         with child.stdout, child.stderr, selectors.DefaultSelector() as selector:
@@ -698,17 +764,16 @@ class Parser(argparse.ArgumentParser):
         self.exit(USAGE, f"delegated-launch: {message}\n")
 
 
-def collect_outputs(workspace: Workspace, projection: Path) -> dict[str, dict[str, str]]:
+def collect_outputs(workspace: Workspace, projection: Projection) -> dict[str, dict[str, str]]:
     records = {}
-    with directory(projection) as fd:
-        for path in workspace.outputs:
-            try:
-                data, _ = read_entry(fd, path)
-            except FileNotFoundError:
-                continue
-            records[path.as_posix()] = {
-                "sha256": digest(data), "base64": base64.b64encode(data).decode("ascii"),
-            }
+    for path in workspace.outputs:
+        try:
+            data, _ = read_entry(projection.fd, path)
+        except FileNotFoundError:
+            continue
+        records[path.as_posix()] = {
+            "sha256": digest(data), "base64": base64.b64encode(data).decode("ascii"),
+        }
     return records
 
 
@@ -729,9 +794,9 @@ def run_workspace(args: argparse.Namespace, adapter: Adapter, workspace: Workspa
         arm_subreaper()
         projection_name = "input-" + run_id
         os.mkdir(projection_name, mode=0o700, dir_fd=state)
-        projection = workspace.state / projection_name
-        verify_projection(projection, state)
-        before = verify_inputs(workspace, projection)
+        projection_fd = os.open(projection_name, DIRECTORY_FLAGS, dir_fd=state)
+        projection = Projection(workspace.state / projection_name, projection_fd, identity(projection_fd))
+        before = verify_inputs(workspace, projection.fd)
         if args.resume is not None and workspace.resume_codec != "codex-data-v1":
             raise StagingError("provider version cannot resume from the data-only format")
         private, config, serialized = adapter.stage_state(workspace, projection)
@@ -739,7 +804,7 @@ def run_workspace(args: argparse.Namespace, adapter: Adapter, workspace: Workspa
         scratch.mkdir(mode=0o700)
         generation = 1
         if args.resume is not None:
-            args.resume = resume_data(workspace, state, args.resume, private / "codex", projection)
+            args.resume = resume_data(workspace, state, args.resume, private / "codex", projection.path)
             previous = workspace.resume_records[args.resume]["generation"]
             assert isinstance(previous, int)
             generation = previous + 1
@@ -756,8 +821,8 @@ def run_workspace(args: argparse.Namespace, adapter: Adapter, workspace: Workspa
         with answer.open("x+b") as output:
             try:
                 verify_state(workspace, state)
-                verify_projection(projection, state)
                 verify_staged_credential(private, adapter, serialized)
+                verify_projection(workspace, projection, state, pristine=True)
                 status = run_provider(
                     adapter.make_command(args, workspace.executable, answer, config),
                     environment, projection, policy,
@@ -773,14 +838,14 @@ def run_workspace(args: argparse.Namespace, adapter: Adapter, workspace: Workspa
                 return status
             if verify_inputs(workspace) != before:
                 raise StagingError("workspace input parent changed before publication")
-            verify_state(workspace, state)
-            verify_projection(projection, state)
             result = {
                 "schema": 1, "workspace": workspace.name, "revision": workspace.revision,
                 "run": run_id, "outputs": collect_outputs(workspace, projection),
                 "credential": {"source_sha256": workspace.credential.source_sha256, "serialized_sha256": serialized},
                 "resume": capture_session(workspace, private / "codex", args.resume, generation),
             }
+            verify_state(workspace, state)
+            verify_projection(workspace, projection, state, pristine=False)
             publish(state, f"result-{run_id}.json", result)
             if args.mode == "ask":
                 shutil.copyfileobj(output, sys.stdout.buffer)
@@ -791,7 +856,7 @@ def run_workspace(args: argparse.Namespace, adapter: Adapter, workspace: Workspa
         if private is not None:
             shutil.rmtree(private)
         if projection is not None:
-            shutil.rmtree(projection.name, dir_fd=state)
+            clean_projection(projection, state)
         os.unlink(workspace.name + ".lease", dir_fd=state)
         os.fsync(state)
 

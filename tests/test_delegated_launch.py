@@ -47,6 +47,31 @@ def refuse_landlock():
 
 # The mock driver plants a pathname socket in the materialized workspace. Real
 # projections admit only regular manifest files and cannot import this socket.
+def replace_projection(projection, fault):
+    path = projection.path
+    original = path / "permitted.txt"
+    assert original.read_bytes() == b"permitted"
+    if fault == "directory":
+        prior = path.with_name("renamed-projection")
+        path.rename(prior)
+        path.mkdir(mode=0o700)
+        (path / original.name).write_bytes(b"permitted")
+        (path / "foreign-owner-marker").write_bytes(b"leave this substitute alone")
+        assert path.stat().st_ino != prior.stat().st_ino
+        assert (path / original.name).read_bytes() == (prior / original.name).read_bytes()
+    elif fault == "bytes":
+        original_info = original.stat()
+        original.write_bytes(b"different")
+        updated = original.stat()
+        assert (updated.st_ino, updated.st_size) == (original_info.st_ino, original_info.st_size)
+        assert original.read_bytes() == b"different"
+    elif fault == "extra":
+        foreign = path / "AGENTS.md"
+        foreign.write_text("synthetic injected instructions")
+        assert foreign.read_text() == "synthetic injected instructions"
+    else:
+        raise AssertionError("unknown projection negative fixture")
+
 adapter = module.ADAPTERS["codex"]
 stage = adapter.stage_state
 def staged(plan, projection):
@@ -65,6 +90,8 @@ def staged(plan, projection):
         assert source.stat().st_ino != prior.stat().st_ino
         assert module.digest(source.read_bytes()) == plan.credential.source_sha256
     private, config, digest = stage(plan, projection)
+    if projection_fault := os.environ.get("FIXTURE_PROJECTION_PRE_SPAWN"):
+        replace_projection(projection, projection_fault)
     if os.environ.get("FIXTURE_TAMPER_STAGE") == "yes":
         copied = private / "codex" / "auth.json"
         old = copied.read_bytes()
@@ -86,7 +113,7 @@ popen = module.subprocess.Popen
 fault = os.environ.get("FIXTURE_MUTANT")
 if fault in ("files", "fds"):
     def mutant(*args, **kwargs):
-        if "preexec_fn" in kwargs:
+        if kwargs.get("start_new_session"):
             if fault == "files":
                 kwargs["preexec_fn"] = None
             else:
@@ -116,6 +143,9 @@ def with_socket(command, environment, projection, policy):
         environment["GH_TOKEN"] = os.environ["GH_TOKEN"]
     if not os.environ.get("FIXTURE_SOCKET"):
         status = run(command, environment, projection, policy)
+        if projection_fault := os.environ.get("FIXTURE_PROJECTION_POST_SPAWN"):
+            assert status == 0
+            replace_projection(projection, projection_fault)
         publication_fault = os.environ.get("FIXTURE_PUBLISH_FAULT")
         checkout = Path.cwd()
         if publication_fault == "changed-bytes":
@@ -128,7 +158,7 @@ def with_socket(command, environment, projection, policy):
         return status
     with socket.socket(socket.AF_UNIX) as listener:
         before = Path.cwd()
-        os.chdir(projection)
+        os.fchdir(projection.fd)
         try:
             listener.bind('fixture.sock')
         finally:
@@ -869,6 +899,41 @@ def test_state_anchor_rejects_replaced_reservation_directory(
     assert not any(state.iterdir())
     assert not list(renamed.glob("result-*.json"))
     assert not (renamed / "fixture.lease").exists()
+
+
+@pytest.mark.parametrize(
+    ("phase", "fault"),
+    [("pre-spawn", "directory"), ("pre-spawn", "bytes"), ("pre-spawn", "extra"),
+     ("post-spawn", "directory"), ("post-spawn", "bytes")],
+)
+def test_projection_refuses_substitution_or_modified_input(
+    venue: tuple[Path, Path, dict[str, str]], phase: str, fault: str,
+) -> None:
+    if linux_landlock_abi() < 3:
+        pytest.skip("runtime Landlock filesystem ABI is unavailable")
+    provider, workspace, env = venue
+    write_provider(
+        provider, env,
+        "from pathlib import Path\n"
+        "print('projection-provider-started', flush=True)\n"
+        "assert Path('permitted.txt').read_bytes() == b'permitted'\n"
+        "Path('fresh.txt').write_bytes(b'valid provider output')\n",
+    )
+    edit_registry(env, outputs=["fresh.txt"])
+    state = workspace.parent / "publication"
+    state_before = state.stat()
+    key = "FIXTURE_PROJECTION_PRE_SPAWN" if phase == "pre-spawn" else "FIXTURE_PROJECTION_POST_SPAWN"
+    result = invoke(workspace, {**env, key: fault})
+    assert result.returncode == 78, result.stderr
+    assert ("projection-provider-started" in result.stdout) is (phase == "post-spawn")
+    assert state.stat().st_ino == state_before.st_ino
+    assert (workspace / "permitted.txt").read_bytes() == b"permitted"
+    assert not list(state.glob("result-*.json"))
+    assert not (state / "fixture.lease").exists()
+    if fault == "directory":
+        substitute, = state.glob("input-*")
+        assert (substitute / "foreign-owner-marker").read_bytes() == b"leave this substitute alone"
+        assert not list((state / "renamed-projection").iterdir())
 
 
 @pytest.mark.parametrize("filename", ["AGENTS.md", "nested/AGENTS.override.md"])
