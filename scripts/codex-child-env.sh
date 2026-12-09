@@ -250,6 +250,7 @@ def copy_login(source, target):
 home, root, cwd = (Path(arg).resolve() for arg in sys.argv[1:4])
 destination = Path(sys.argv[4]) if sys.argv[4] else None
 probe_only = sys.argv[5] == "probe"
+isolated = sys.argv[5] == "isolated"
 BASELINE_KEYS = {"mcp_servers", "shell_environment_policy"}
 EXTERNAL_KEYS = {
     "notify", "model_provider", "model_providers", "requires_openai_auth", "hooks", "otel", "profile", "profiles",
@@ -277,7 +278,7 @@ for label, path in layers:
 
 if destination is not None:
     sessions = home / "sessions"
-    if not sessions.is_dir():
+    if not isolated and not sessions.is_dir():
         sys.exit("Codex config check requires an existing CODEX_HOME/sessions directory")
     config = []
     for key in ("model", "model_reasoning_effort"):
@@ -297,9 +298,12 @@ if destination is not None:
         read_login(home / "auth.json")
         sys.exit(0)
     try:
-        (destination / "sessions").symlink_to(sessions, target_is_directory=True)
+        if isolated:
+            (destination / "sessions").mkdir(mode=0o700)
+        else:
+            (destination / "sessions").symlink_to(sessions, target_is_directory=True)
     except OSError:
-        sys.exit("Codex config check could not link CODEX_HOME/sessions")
+        sys.exit("Codex config check could not prepare private sessions")
     copy_login(home / "auth.json", destination / "auth.json")
     named_omissions = {
         "approval_policy", "check_for_update_on_startup", "env", "hooks", "log_dir", "mcp_servers", "notify",

@@ -1,12 +1,16 @@
-#!/usr/bin/env -S python3 -I
+#!/usr/bin/python3 -I
 """Stage a provider's private state and start it under a required isolation primitive."""
 
 from __future__ import annotations
 
 import argparse
+import base64
 import ctypes
+import hashlib
+import json
 import os
 import platform
+import re
 import shutil
 import signal
 import stat
@@ -14,7 +18,11 @@ import struct
 import subprocess
 import sys
 import sysconfig
-from collections.abc import Callable
+import tempfile
+import time
+import uuid
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import NoReturn
@@ -67,6 +75,297 @@ class Adapter:
 # cannot choose a primitive or disable it.
 DEPLOYMENT_PRIMITIVE = "landlock"
 
+
+REGISTRY = Path("/etc/claude-power-pack/delegated-launch.json")
+TRUST_ROOT = Path("/")
+TRUST_UID = 0
+MAX_PAYLOAD = 16 * 1024 * 1024
+DIRECTORY_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
+
+
+def object_id(value: str) -> str:
+    if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}", value):
+        raise StagingError("invalid provisioned identity")
+    return value
+
+
+def relative_path(value: str) -> Path:
+    p = Path(value)
+    if not p.parts or p.is_absolute() or p.as_posix() != value or ".." in p.parts:
+        raise StagingError("noncanonical path in provisioned manifest")
+    if any(part in {".git", ".codex", ".claude", ".config", ".mcp.json", ".env", ".ssh"} for part in p.parts):
+        raise StagingError("ambient configuration or credential path in provisioned manifest")
+    return p
+
+
+@contextmanager
+def directory_at(base_fd: int, parts: tuple[str, ...]) -> Iterator[int]:
+    descriptor = os.dup(base_fd)
+    try:
+        for part in parts:
+            child = os.open(part, DIRECTORY_FLAGS, dir_fd=descriptor)
+            os.close(descriptor)
+            descriptor = child
+        yield descriptor
+    finally:
+        os.close(descriptor)
+
+
+@contextmanager
+def directory(path: Path) -> Iterator[int]:
+    if not path.is_absolute() or ".." in path.parts:
+        raise StagingError("absolute provisioned directory required")
+    root = os.open("/", DIRECTORY_FLAGS)
+    try:
+        with directory_at(root, path.parts[1:]) as fd:
+            yield fd
+    finally:
+        os.close(root)
+
+
+def identity(fd: int) -> tuple[int, int]:
+    info = os.fstat(fd)
+    return info.st_dev, info.st_ino
+
+
+def read_entry(fd: int, path: Path) -> tuple[bytes, os.stat_result]:
+    with directory_at(fd, path.parts[:-1]) as parent:
+        file_fd = os.open(path.name, os.O_RDONLY | os.O_CLOEXEC | os.O_NONBLOCK | os.O_NOFOLLOW, dir_fd=parent)
+        with os.fdopen(file_fd, "rb") as stream:
+            info = os.fstat(stream.fileno())
+            if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_size > MAX_PAYLOAD:
+                raise StagingError("manifest entry must be a bounded regular file with one link")
+            data = stream.read(MAX_PAYLOAD + 1)
+    if len(data) > MAX_PAYLOAD:
+        raise StagingError("manifest entry exceeds size limit")
+    return data, info
+
+
+def digest(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def trusted_file(path: Path, fingerprint: bool = False) -> bytes:
+    if not path.is_relative_to(TRUST_ROOT):
+        raise StagingError("trusted file outside deployment root")
+    parents = [path.parent, *path.parent.parents]
+    for parent in parents:
+        if not parent.is_relative_to(TRUST_ROOT):
+            break
+        with directory(parent) as fd:
+            item = os.fstat(fd)
+            if item.st_uid != TRUST_UID or item.st_mode & 0o022:
+                raise StagingError("deployment file has an untrusted ancestor")
+    with directory(path.parent) as fd:
+        if not fingerprint:
+            data, item = read_entry(fd, Path(path.name))
+        else:
+            file_fd = os.open(path.name, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC | os.O_NONBLOCK, dir_fd=fd)
+            with os.fdopen(file_fd, "rb") as stream:
+                item = os.fstat(stream.fileno())
+                if not stat.S_ISREG(item.st_mode) or item.st_nlink != 1:
+                    raise StagingError("provider executable must be a regular file with one link")
+                data = hashlib.file_digest(stream, "sha256").hexdigest().encode("ascii")
+    if item.st_uid != TRUST_UID or item.st_mode & 0o022:
+        raise StagingError("deployment file is not trusted")
+    return data
+
+
+@dataclass(frozen=True)
+class Workspace:
+    name: str
+    harness: str
+    root: Path
+    root_id: tuple[int, int]
+    revision: str
+    inputs: dict[Path, str]
+    outputs: tuple[Path, ...]
+    state: Path
+    source: Path
+    executable: Path
+    runtime: tuple[Path, ...]
+    resume_codec: str
+    resume_records: dict[str, dict[str, object]]
+
+
+def provision(name: str, harness: str, mode: str) -> Workspace:
+    registry = json.loads(trusted_file(REGISTRY))
+    if registry["schema"] != 1:
+        raise StagingError("unknown deployment registry version")
+    entry = registry["workspaces"][object_id(name)]
+    if (entry["uid"], entry["harness"]) != (os.geteuid(), harness) or mode not in entry["modes"]:
+        raise StagingError("workspace identity does not admit this owner, provider, and mode")
+    if entry["profile"] == "protected":
+        raise IsolationError("protected egress unavailable (no qualified model transport)")
+    if entry["profile"] != "interim-landlock":
+        raise StagingError("unknown isolation profile")
+    if entry.get("credential_scope") != "model-only":
+        raise StagingError("provider credential scope attestation is required")
+    exe = Path(entry["executable"])
+    if trusted_file(exe, fingerprint=True).decode("ascii") != entry["executable_sha256"]:
+        raise StagingError("provider identity has changed")
+    root, source, state = (Path(entry[key]) for key in ("workspace", "provider_home", "state"))
+    parents = (root, source, state)
+    if any(not p.is_absolute() or p == Path("/") or p.resolve(strict=True) != p for p in parents):
+        raise StagingError("workspace and private state require canonical dedicated roots")
+    if len(set(parents)) != 3 or any(
+        left.is_relative_to(right) for left in parents for right in parents if left != right
+    ):
+        raise StagingError("workspace and private state overlap")
+    inputs = {relative_path(key): value for key, value in entry["inputs"].items()}
+    if not inputs or any(not re.fullmatch(r"[0-9a-f]{64}", value) for value in inputs.values()):
+        raise StagingError("an explicit byte-bound input manifest is required")
+    outputs = tuple(relative_path(key) for key in entry["outputs"])
+    if len(set(outputs)) != len(outputs):
+        raise StagingError("duplicate admitted output")
+    runtime = tuple(Path(value) for value in entry.get("runtime_files", ()))
+    for item in runtime:
+        trusted_file(item)
+    return Workspace(
+        name, harness, root, tuple(entry["workspace_identity"]), entry["revision"], inputs, outputs,
+        state, source, exe, runtime, entry.get("resume_codec", ""), entry.get("resume_records", {}),
+    )
+
+
+def verify_inputs(workspace: Workspace, target: Path | None = None) -> dict[Path, tuple[int, int]]:
+    parents = {}
+    total = 0
+    with directory(workspace.root) as root:
+        if identity(root) != workspace.root_id:
+            raise StagingError("provisioned workspace identity changed")
+        for path, expected in workspace.inputs.items():
+            with directory_at(root, path.parts[:-1]) as parent:
+                found = identity(parent)
+                if parents.setdefault(path.parent, found) != found:
+                    raise StagingError("workspace input parent changed during materialization")
+                data, info = read_entry(parent, Path(path.name))
+            total += len(data)
+            if total > 512 * 1024 * 1024:
+                raise StagingError("projection exceeds byte limit")
+            if digest(data) != expected:
+                raise StagingError("provisioned workspace input bytes changed")
+            if target is not None:
+                destination = target / path
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                with destination.open("xb") as stream:
+                    stream.write(data)
+                    os.fchmod(stream.fileno(), 0o700 if info.st_mode & stat.S_IXUSR else 0o600)
+    return parents
+
+
+def create_entry(fd: int, name: str, data: bytes) -> None:
+    file_fd = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600, dir_fd=fd)
+    with os.fdopen(file_fd, "wb") as stream:
+        stream.write(data)
+        stream.flush()
+        os.fsync(stream.fileno())
+    os.fsync(fd)
+
+
+def publish(fd: int, name: str, value: object) -> None:
+    payload = json.dumps(value, separators=(",", ":")).encode()
+    if len(payload) > MAX_PAYLOAD:
+        raise StagingError("result exceeds publication limit")
+    pending = ".pending-" + uuid.uuid4().hex
+    create_entry(fd, pending, payload)
+    try:
+        # Publish a fresh immutable mailbox entry. Workspace files are never
+        # overwritten by this stage; an integrator must consume verified bytes.
+        os.link(pending, name, src_dir_fd=fd, dst_dir_fd=fd, follow_symlinks=False)
+        os.fsync(fd)
+    finally:
+        os.unlink(pending, dir_fd=fd)
+        os.fsync(fd)
+
+
+def resume_data(workspace: Workspace, state: int, record: str, home: Path, projection: Path) -> str:
+    if workspace.resume_codec != "codex-data-v1":
+        raise StagingError("this provider version has no qualified data-only resume codec")
+    data, _ = read_entry(state, Path(f"resume-{object_id(record)}.json"))
+    authorization = workspace.resume_records[record]
+    if digest(data) != authorization["sha256"]:
+        raise StagingError("resume record was not authorized by the supervisor manifest")
+    value = json.loads(data)
+    keys = {"schema", "workspace", "harness", "uid", "revision", "thread", "generation", "messages", "digest"}
+    if not isinstance(value, dict) or value.keys() != keys or value["schema"] != 1:
+        raise StagingError("resume record schema refused")
+    if (value["workspace"], value["harness"], value["uid"], value["revision"]) != (
+        workspace.name, workspace.harness, os.geteuid(), workspace.revision,
+    ):
+        raise StagingError("resume record provenance refused")
+    thread = str(uuid.UUID(value["thread"]))
+    generation = value["generation"]
+    if (not isinstance(generation, int) or generation < 1
+            or generation != authorization["generation"] or record != thread):
+        raise StagingError("resume thread or generation refused")
+    messages = value["messages"]
+    if not isinstance(messages, list) or not messages or len(messages) > 1000:
+        raise StagingError("resume messages missing or too large")
+    records = [{"type": "session_meta", "payload": {"id": thread, "cwd": str(projection)}}]
+    for item in messages:
+        if not isinstance(item, dict) or item.keys() != {"role", "text"}:
+            raise StagingError("resume message fields refused")
+        if item["role"] not in ("user", "assistant") or not isinstance(item["text"], str):
+            raise StagingError("resume message data refused")
+        records.append({"type": "response_item", "payload": {"type": "message", "role": item["role"],
+                        "content": [{"type": "input_text" if item["role"] == "user" else "output_text",
+                                     "text": item["text"]}]}})
+    if digest(json.dumps(messages, sort_keys=True).encode()) != value["digest"]:
+        raise StagingError("resume record bytes changed")
+    (home / "sessions" / f"rollout-2000-01-01T00-00-00-{thread}.jsonl").write_text(
+        "".join(json.dumps(row) + "\n" for row in records), encoding="utf-8",
+    )
+    return thread
+
+
+def capture_session(
+    workspace: Workspace, home: Path, resumed: str | None, next_generation: int,
+) -> dict[str, object] | None:
+    if workspace.resume_codec != "codex-data-v1":
+        return None
+    sessions = home / "sessions"
+    with directory(sessions) as fd:
+        files = sorted(name for name in os.listdir(fd) if name.startswith("rollout-") and name.endswith(".jsonl"))
+        if not files:
+            return None
+        if len(files) != 1:
+            raise StagingError("multiple provider session records")
+        data, _ = read_entry(fd, Path(files[0]))
+    rows = [json.loads(line) for line in data.splitlines()]
+    if not rows or len(rows) > 1001 or not isinstance(rows[0], dict) or rows[0].get("type") != "session_meta":
+        raise StagingError("unknown provider session record")
+    thread = str(uuid.UUID(rows[0]["payload"]["id"]))
+    if resumed is not None and resumed != thread:
+        raise StagingError("provider session identity changed")
+    messages = []
+    for row in rows[1:]:
+        if not isinstance(row, dict) or row.keys() != {"type", "payload"} or row["type"] != "response_item":
+            raise StagingError("provider session has unqualified record type")
+        item = row["payload"]
+        if not isinstance(item, dict) or item.keys() != {"type", "role", "content"} or item["type"] != "message":
+            raise StagingError("provider session has unqualified message structure")
+        role = item["role"]
+        if role not in ("user", "assistant"):
+            raise StagingError("provider session contains a non-conversation role")
+        kind = "input_text" if role == "user" else "output_text"
+        content = item["content"]
+        if not isinstance(content, list) or not content:
+            raise StagingError("provider record missing conversation text")
+        text = []
+        for part in content:
+            if not isinstance(part, dict) or part.keys() != {"type", "text"} or part["type"] != kind:
+                raise StagingError("provider record has unqualified content")
+            if not isinstance(part["text"], str):
+                raise StagingError("provider record is not plain text")
+            text.append(part["text"])
+        messages.append({"role": role, "text": "\n".join(text)})
+    if not messages:
+        raise StagingError("provider session has no conversation")
+    return {
+        "schema": 1, "workspace": workspace.name, "harness": workspace.harness, "uid": os.geteuid(),
+        "revision": workspace.revision, "thread": thread, "generation": next_generation,
+        "messages": messages, "digest": digest(json.dumps(messages, sort_keys=True).encode()),
+    }
 
 def landlock_apply(policy: Policy) -> None:
     if sys.platform != "linux" or platform.machine() not in {"x86_64", "aarch64"}:
@@ -122,16 +421,17 @@ def stage_codex(source: Path, workspace: Path) -> tuple[Path, list[str]]:
     command = '''
 source "$1" || exit 1
 home=$(codex_private_home codex-auto-home.XXXXXX "$2" "$3" "$4") || exit 1
-if ! codex_check_config "$2" "$3" "$home/codex"; then
+if ! codex_check_config "$2" "$3" "$home/codex" isolated; then
     rm -rf -- "$home"
     exit 1
 fi
 printf '%s\\0' "$home" "${CODEX_CHILD_CONFIG[@]}"
 '''
     result = subprocess.run(
-        ["bash", "-c", command, "delegated-stage", str(helper), str(source), str(workspace),
+        ["/bin/bash", "-c", command, "delegated-stage", str(helper), str(source), str(workspace),
          str(os.getpid())],
         cwd=workspace,
+        env={"PATH": f"{Path(sys.executable).parent}:{SYSTEM_EXEC_PATH}", "HOME": str(source.parent)},
         stdin=subprocess.DEVNULL,
         stdout=subprocess.PIPE,
         check=False,
@@ -146,34 +446,28 @@ def covered(path: Path, parents: tuple[Path, ...]) -> bool:
     return any(path.is_relative_to(parent) for parent in parents)
 
 
-def prepare_policy(
-    adapter: Adapter, source: Path, private: Path, workspace: Path, executable: Path, mode: str,
-) -> Policy:
-    sessions = source / adapter.session_directory
-    if sessions.resolve(strict=True) != sessions or not sessions.is_dir():
-        raise StagingError("provider sessions must be a dedicated directory")
+def prepare_policy(workspace: Workspace, private: Path, projection: Path, mode: str) -> Policy:
+    adapter = ADAPTERS[workspace.harness]
     system_paths = tuple(Path(path).resolve() for path in SYSTEM_READ_PATHS if Path(path).exists())
-    # A staged interpreter may live outside the system prefixes.
     python_library = Path(sysconfig.get_path("stdlib")).resolve(strict=True)
-    python_shared = Path(str(sysconfig.get_config_var("LIBDIR")))
-    python_shared /= str(sysconfig.get_config_var("INSTSONAME"))
-    read = system_paths + (executable, Path(sys.executable).resolve(strict=True), python_library)
+    python_shared = Path(str(sysconfig.get_config_var("LIBDIR"))) / str(sysconfig.get_config_var("INSTSONAME"))
+    read = system_paths + (workspace.executable, Path(sys.executable).resolve(strict=True),
+                           python_library, *workspace.runtime)
     if python_shared.is_file():
         read += (python_shared.resolve(strict=True),)
-    write = (private, sessions, Path("/dev/null"))
+    write = (private, Path("/dev/null"))
     if mode in adapter.readonly_modes:
-        read += (workspace,)
+        read += (projection,)
     else:
-        write += (workspace,)
-
+        write += (projection,)
     forbidden = (
-        source, Path.home().resolve(), Path("/proc"), Path("/run/kyle"), Path("/run/secrets"),
-        source / adapter.credential, (source / adapter.credential).resolve(strict=True),
+        workspace.source, workspace.root, workspace.state, Path.home().resolve(), Path("/proc"),
+        Path("/run/kyle"), Path("/run/secrets"), (workspace.source / adapter.credential).resolve(strict=True),
     )
     grants = read + write
     if any(covered(path, grants) for path in forbidden) or any(
-        covered(path, (source, Path("/proc"), Path("/run/kyle"), Path("/run/secrets"))) and path != sessions
-        for path in grants
+        covered(path, forbidden) and path != projection
+        for path in (*read, *write)
     ):
         raise StagingError("path policy would expose parent state")
     return Policy(tuple(dict.fromkeys(read)), tuple(dict.fromkeys(write)))
@@ -189,7 +483,7 @@ def codex_command(
     if args.mode == "ask":
         command += ["--color", "never", "--skip-git-repo-check", "--output-last-message", str(answer)]
         if args.resume:
-            command += ["resume", "--last"]
+            command += ["resume", args.resume]
     else:
         command += ["--json"]
     return [*command, "--", args.prompt]
@@ -211,30 +505,118 @@ ADAPTERS = {
 }
 
 
+def arm_subreaper() -> None:
+    libc = ctypes.CDLL(None, use_errno=True)
+    value = ctypes.c_int()
+    if libc.prctl(36, 1, 0, 0, 0) or libc.prctl(37, ctypes.byref(value), 0, 0, 0) or value.value != 1:
+        raise IsolationError("supervisor could not arm child subreaper")
+    try:
+        fd = pidfd_open(os.getpid())
+        try:
+            pidfd_signal(fd, 0)
+        finally:
+            os.close(fd)
+    except OSError as error:
+        raise IsolationError("supervisor requires working pidfd process control") from error
+
+
+def process_syscall(number: int, *arguments: int) -> int:
+    if sys.platform != "linux" or platform.machine() not in {"x86_64", "aarch64"}:
+        raise OSError("pidfd platform unsupported")
+    libc = ctypes.CDLL(None, use_errno=True)
+    libc.syscall.restype = ctypes.c_long
+    result = libc.syscall(number, *arguments)
+    if result < 0:
+        error = ctypes.get_errno()
+        raise OSError(error, os.strerror(error))
+    return result
+
+
+def pidfd_open(pid: int) -> int:
+    return process_syscall(434, pid, 0)
+
+
+def pidfd_signal(fd: int, signum: int) -> None:
+    process_syscall(424, fd, signum, 0, 0)
+
+
+def drain_children() -> None:
+    """Release only on ECHILD; detached descendants become direct children."""
+    terminate_at = time.monotonic() + 0.25
+    deadline = terminate_at + 4
+    children = Path(f"/proc/self/task/{os.getpid()}/children")
+    notified = set()
+    while time.monotonic() < deadline:
+        try:
+            pid, _ = os.waitpid(-1, os.WNOHANG)
+        except ChildProcessError:
+            return
+        if pid:
+            continue
+        for item in children.read_text(encoding="ascii").split():
+            target = int(item)
+            try:
+                fd = pidfd_open(target)
+                try:
+                    if item not in children.read_text(encoding="ascii").split():
+                        continue
+                    if time.monotonic() >= terminate_at:
+                        pidfd_signal(fd, signal.SIGKILL)
+                    elif target not in notified:
+                        pidfd_signal(fd, signal.SIGTERM)
+                        notified.add(target)
+                finally:
+                    os.close(fd)
+            except ProcessLookupError:
+                continue
+        time.sleep(0.025)
+    raise IsolationError("unable to prove all delegated descendants exited")
+
+
 def run_provider(
     command: list[str], environment: dict[str, str], workspace: Path, policy: Policy,
 ) -> int:
-    # Popen's close_fds closes everything except 0-2 before the provider exec.
-    # Landlock does not revoke access through an already-open descriptor.
-    with subprocess.Popen(
-        command, env=environment, cwd=workspace, close_fds=True, start_new_session=True,
-        preexec_fn=lambda: enforce(policy),
-    ) as child:
-        def forward(signum: int, _frame: object) -> None:
+    # Popen closes everything except 0-2 before the provider exec. The
+    # exclusion reservation belongs to the trusted supervisor.
+    child = None
+    interrupted = False
+
+    def forward(_signum: int, _frame: object) -> None:
+        nonlocal interrupted
+        interrupted = True
+
+    handlers = {
+        signum: signal.signal(signum, forward) for signum in (signal.SIGHUP, signal.SIGINT, signal.SIGTERM)
+    }
+    try:
+        if interrupted:
+            return 143
+        child = subprocess.Popen(
+            command, env=environment, cwd=workspace, close_fds=True, start_new_session=True,
+            stdin=subprocess.DEVNULL, preexec_fn=lambda: enforce(policy),
+        )
+        while not interrupted:
             try:
-                os.killpg(child.pid, signum)
+                status = child.wait(timeout=0.1)
+                return status if status >= 0 else 128 - status
+            except subprocess.TimeoutExpired:
+                continue
+        try:
+            os.killpg(child.pid, signal.SIGTERM)
+        except ProcessLookupError:
+            pass
+        try:
+            child.wait(timeout=0.25)
+        except subprocess.TimeoutExpired:
+            try:
+                os.killpg(child.pid, signal.SIGKILL)
             except ProcessLookupError:
                 pass
-
-        handlers = {
-            signum: signal.signal(signum, forward) for signum in (signal.SIGHUP, signal.SIGINT, signal.SIGTERM)
-        }
-        try:
-            status = child.wait()
-        finally:
-            for signum, handler in handlers.items():
-                signal.signal(signum, handler)
-    return status if status >= 0 else 128 - status
+            child.wait(timeout=2)
+        return 143
+    finally:
+        for signum, handler in handlers.items():
+            signal.signal(signum, handler)
 
 
 class Parser(argparse.ArgumentParser):
@@ -243,57 +625,119 @@ class Parser(argparse.ArgumentParser):
         self.exit(USAGE, f"delegated-launch: {message}\n")
 
 
-def main() -> int:
-    network = ", ".join(f"{name}: {adapter.network_requirements}" for name, adapter in ADAPTERS.items())
-    parser = Parser(allow_abbrev=False, epilog=f"Provider network requirements ({network}).")
-    parser.add_argument("--harness", choices=ADAPTERS, required=True)
-    parser.add_argument("--mode", choices=("ask", "exec", "auto", "code_review"), required=True)
-    parser.add_argument("--worktree", type=Path, required=True)
-    parser.add_argument("--resume", action="store_true")
-    parser.add_argument("prompt")
-    args = parser.parse_args()
-    if args.resume and args.mode != "ask":
-        parser.error("--resume requires ask mode")
-    adapter = ADAPTERS[args.harness]
-    path = shutil.which(adapter.executable)
-    if path is None:
-        print(f"delegated-launch: provider executable unavailable ({adapter.executable})", file=sys.stderr)
-        return 127
-    private = None
+def collect_outputs(workspace: Workspace, projection: Path) -> dict[str, dict[str, str]]:
+    records = {}
+    with directory(projection) as fd:
+        for path in workspace.outputs:
+            try:
+                data, _ = read_entry(fd, path)
+            except FileNotFoundError:
+                continue
+            records[path.as_posix()] = {
+                "sha256": digest(data), "base64": base64.b64encode(data).decode("ascii"),
+            }
+    return records
+
+
+def run_workspace(args: argparse.Namespace, adapter: Adapter, workspace: Workspace, state: int) -> int:
+    info = os.fstat(state)
+    if info.st_uid != os.geteuid() or stat.S_IMODE(info.st_mode) != 0o700:
+        raise StagingError("state root must be supervisor-owned and mode 0700")
+    # One durable reservation per provisioned workspace. Never reclaim a stale
+    # reservation by PID or wall clock; an independent recovery must prove drain.
+    run_id = uuid.uuid4().hex
     try:
-        executable = Path(path).resolve(strict=True)
-        source = Path(os.environ.get(adapter.home_env) or Path.home() / adapter.default_home).resolve(strict=True)
-        workspace = args.worktree.resolve(strict=True)
-        private, config = adapter.stage_state(source, workspace)
-        policy = prepare_policy(adapter, source, private, workspace, executable, args.mode)
+        create_entry(state, workspace.name + ".lease", run_id.encode())
+    except FileExistsError as error:
+        raise IsolationError("workspace exclusion is held or indeterminate") from error
+    drained = False
+    private = None
+    projection = None
+    try:
+        arm_subreaper()
+        projection = Path(tempfile.mkdtemp(prefix="input-", dir=workspace.state))
+        before = verify_inputs(workspace, projection)
+        if args.resume is not None and workspace.resume_codec != "codex-data-v1":
+            raise StagingError("provider version cannot resume from the data-only format")
+        private, config = adapter.stage_state(workspace.source, projection)
         scratch = private / "tmp"
         scratch.mkdir(mode=0o700)
+        generation = 1
+        if args.resume is not None:
+            args.resume = resume_data(workspace, state, args.resume, private / "codex", projection)
+            previous = workspace.resume_records[args.resume]["generation"]
+            assert isinstance(previous, int)
+            generation = previous + 1
+        policy = prepare_policy(workspace, private, projection, args.mode)
+        answer = private / "answer"
         environment = {
             "PATH": SYSTEM_EXEC_PATH, "HOME": str(private), adapter.home_env: str(private / "codex"),
             "TMPDIR": str(scratch), "LANG": "C.UTF-8", "LC_ALL": "C.UTF-8",
             "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1", "GIT_TERMINAL_PROMPT": "0",
             "GIT_ASKPASS": "false", "GIT_SSH_COMMAND": "false", "GH_PROMPT_DISABLED": "1",
         }
-        answer = private / "answer"
-        # Keep a preopened handle. A child can replace its output pathname,
-        # which must never cause the unconfined parent to follow a symlink.
+        # The answer handle is established by the supervisor, never reopened by
+        # pathname after a provider with write access to the private home exits.
         with answer.open("x+b") as output:
             try:
-                command = adapter.make_command(args, executable, answer, config)
-                status = run_provider(command, environment, workspace, policy)
+                status = run_provider(
+                    adapter.make_command(args, workspace.executable, answer, config),
+                    environment, projection, policy,
+                )
             except FileNotFoundError:
                 return 127
-            except OSError:
+            except (OSError, subprocess.SubprocessError):
                 return 126
-            if args.mode == "ask" and status == 0:
+            finally:
+                drain_children()
+                drained = True
+            if status != 0:
+                return status
+            if verify_inputs(workspace) != before:
+                raise StagingError("workspace input parent changed before publication")
+            with directory(workspace.state) as current_state:
+                if identity(current_state) != identity(state):
+                    raise StagingError("supervisor publication directory changed")
+            result = {
+                "schema": 1, "workspace": workspace.name, "revision": workspace.revision,
+                "run": run_id, "outputs": collect_outputs(workspace, projection),
+                "resume": capture_session(workspace, private / "codex", args.resume, generation),
+            }
+            publish(state, f"result-{run_id}.json", result)
+            if args.mode == "ask":
                 shutil.copyfileobj(output, sys.stdout.buffer)
-            return status
-    except (OSError, StagingError) as error:
-        print(f"delegated-launch: staging refused: {error}", file=sys.stderr)
-        return STAGING_REFUSED
+            return 0
     finally:
-        if private is not None:
-            shutil.rmtree(private)
+        if not drained:
+            drain_children()
+        for path in (private, projection):
+            if path is not None:
+                shutil.rmtree(path)
+        os.unlink(workspace.name + ".lease", dir_fd=state)
+        os.fsync(state)
+
+
+def main() -> int:
+    network = ", ".join(f"{name}: {adapter.network_requirements}" for name, adapter in ADAPTERS.items())
+    parser = Parser(allow_abbrev=False, epilog=f"Provider network requirements ({network}).")
+    parser.add_argument("--harness", choices=ADAPTERS, required=True)
+    parser.add_argument("--mode", choices=("ask", "exec", "auto", "code_review"), required=True)
+    parser.add_argument("--workspace", required=True)
+    parser.add_argument("--resume", metavar="DELEGATED_THREAD")
+    parser.add_argument("prompt")
+    args = parser.parse_args()
+    if args.resume is not None and args.mode != "ask":
+        parser.error("--resume requires ask mode")
+    try:
+        workspace = provision(args.workspace, args.harness, args.mode)
+        with directory(workspace.state) as state:
+            return run_workspace(args, ADAPTERS[args.harness], workspace, state)
+    except IsolationError as error:
+        print(f"delegated-launch: isolation refused: {error}", file=sys.stderr)
+        return ISOLATION_REFUSED
+    except (OSError, StagingError, ValueError, KeyError, TypeError) as error:
+        print(f"delegated-launch: staging or publication refused ({type(error).__name__})", file=sys.stderr)
+        return STAGING_REFUSED
 
 
 if __name__ == "__main__":
