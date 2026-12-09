@@ -1654,11 +1654,11 @@
         420
       ],
       "candidate": [
-        "c282fa439ba68be44786d2ef7dbde1e7934cd0830dea3eba261977ba3dad185b",
+        "4e975426c3fb888f54b7ffb37bd344091667aeb2a7dd86b09e7279d5650c2f83",
         420
       ],
-      "source_commit": "6f112b3edbb4b309139cc8ab3a8863314ff5e67b",
-      "reason": "CPP #2034 validates byte-pinned model credentials in isolated serializer mode; bundled checksum follows."
+      "source_commit": "e17e81ac13c771a24153f7fa98f50ea136573e6b",
+      "reason": "CPP #2034 restricts interim delegated serialization to nonworking credential fixtures."
     },
     "flow-auto/scripts/codex-review-run.sh": {
       "baseline": [
@@ -2103,11 +2103,11 @@
         420
       ],
       "candidate": [
-        "5434057854a35c97509b96ce83ae9e5a649c124964093004b0fb6b937cd8d6bf",
+        "8ab735bf526f5da1406275b274d175c6235c99ca63919876333609dc90964c48",
         420
       ],
-      "source_commit": "6f112b3edbb4b309139cc8ab3a8863314ff5e67b",
-      "reason": "CPP #2034 validates byte-pinned model credentials in isolated serializer mode; bundled checksum follows."
+      "source_commit": "e17e81ac13c771a24153f7fa98f50ea136573e6b",
+      "reason": "CPP #2034 restricts interim delegated serialization to nonworking credential fixtures."
     },
     "flow-repair/scripts/flow-helpers-install.sh": {
       "baseline": [
@@ -2184,20 +2184,20 @@
     "flow-auto/scripts/codex-child-env.sh": {
       "baseline": null,
       "candidate": [
-        "e68d4d75dc529e65df9fb5c872decff0c0570254edf48315539e41d7a814499b",
+        "caa642d2b034295bd9128a770c81f579339f589cbecf57ac3b8d5f272d0a2c12",
         493
       ],
-      "source_commit": "6f112b3edbb4b309139cc8ab3a8863314ff5e67b",
-      "reason": "CPP #2034 validates byte-pinned model credentials in isolated serializer mode; bundled checksum follows."
+      "source_commit": "e17e81ac13c771a24153f7fa98f50ea136573e6b",
+      "reason": "CPP #2034 restricts interim delegated serialization to nonworking credential fixtures."
     },
     "flow-repair/scripts/codex-child-env.sh": {
       "baseline": null,
       "candidate": [
-        "e68d4d75dc529e65df9fb5c872decff0c0570254edf48315539e41d7a814499b",
+        "caa642d2b034295bd9128a770c81f579339f589cbecf57ac3b8d5f272d0a2c12",
         493
       ],
-      "source_commit": "6f112b3edbb4b309139cc8ab3a8863314ff5e67b",
-      "reason": "CPP #2034 validates byte-pinned model credentials in isolated serializer mode; bundled checksum follows."
+      "source_commit": "e17e81ac13c771a24153f7fa98f50ea136573e6b",
+      "reason": "CPP #2034 restricts interim delegated serialization to nonworking credential fixtures."
     }
   }
 }
