@@ -27,13 +27,13 @@ SCRIPTS = ROOT / "scripts"
 COMMANDS = ROOT / ".claude/commands/codex"
 # Pin the reviewed transitive executable surface, not ordinary command prose.
 RUNTIME_FINGERPRINTS = {
-    "delegated-launch.py": "e360423829cbdddcb570d7448c6f38e4fcdc564118a09dc4cd59482d2f89f230",
+    "delegated-launch.py": "5472f8aab352f6327b7400b62e0592c8b81a289c376657434b1389e7e72a90b6",
     "codex-child-env.sh": "caa642d2b034295bd9128a770c81f579339f589cbecf57ac3b8d5f272d0a2c12",
     "delegated-run-issuer.py": "c52e56c8d3ac92effaf6058a3dcd9b9b3016eac392a95b31837b8ca5298a30b3",
-    "codex-delegate-ask.py": "db50f915aec07e0926694d9028d2dec676cbf1a383b4abfdee37b74b6c3e4d15",
-    "codex-delegate-exec.py": "24f28d05b6772726ba8191c2047700981f70dbc23052a0865fa3d57a14c009ae",
-    "codex-delegate-auto.py": "672240a42842612e113c3ecce20f7e22e7fbb84a1c932b25e9396033aef513a9",
-    "codex-delegate-review.py": "c6673b4c2606eac4af9e36dd32610a4a3fd5927fac65f03f9bed26a6994aa3e5",
+    "codex-delegate-ask.py": "8b856d3090d721e5a4572112995a69ba48b4edb2ee01abe4f0bb567ce500e14b",
+    "codex-delegate-exec.py": "5c05dfbd5ca33f25bc2cc02fb652c4ad963a7a9e600d0c0a22433316c23709c7",
+    "codex-delegate-auto.py": "fa9afc624fdc3ed45c20007b36929a577a7d118853d03fafa7f5a0871d30192e",
+    "codex-delegate-review.py": "cb559b2d5a2987b898e240a3b524b910b3795f9893324bc3984f4d8227c821b8",
 }
 ASK_ENTRY = "codex-delegate-ask.py"
 EXEC_ENTRY = "codex-delegate-exec.py"
@@ -48,7 +48,8 @@ DRIVER = """
 import importlib.util, os, runpy, sys
 from pathlib import Path
 entry = Path(sys.argv.pop(1))
-fixed_entry = runpy.run_path(str(entry))["ENTRY"]
+wrapper = runpy.run_path(str(entry))
+fixed_entry = wrapper["ENTRY"]
 assert fixed_entry == entry.name
 launcher = entry.resolve().with_name("delegated-launch.py")
 spec = importlib.util.spec_from_file_location("cpp_delegated_test", launcher)
@@ -66,7 +67,7 @@ module.ISSUER_STATE = module.TRUST_ROOT / "issuer"
 if os.environ.get("FIXTURE_WRONG_ISSUER") == "yes":
     module.issuer_endpoint = lambda: None
     module.TRUST_UID += 1
-sys.exit(module.entry_main(fixed_entry))
+sys.exit(module.entry_main(fixed_entry, wrapper.get("RUN_OPTION")))
 """
 
 MOCK = """

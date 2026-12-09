@@ -1448,10 +1448,10 @@ def checked_route(
     )
 
 
-def routed_main(mode: str) -> int:
+def routed_main(mode: str, run_option: str) -> int:
     parser = Parser(allow_abbrev=False)
-    parser.add_argument("--run", required=True)
-    if len(sys.argv) != 3 or sys.argv[1] != "--run":
+    parser.add_argument(run_option, dest="run", required=True)
+    if len(sys.argv) != 3 or sys.argv[1] != run_option:
         parser.error("supply exactly one --run ID")
     args = parser.parse_args()
     try:
@@ -1491,19 +1491,19 @@ def main() -> int:
         return STAGING_REFUSED
 
 
-def entry_main(entry: str) -> int:
+def entry_main(entry: str, run_option: str | None) -> int:
     if entry == "delegated-run-issuer.py":
         return issuer_main()
-    if entry not in ENTRY_MODES:
+    if entry not in ENTRY_MODES or run_option is None:
         print("delegated launch requires a fixed installed entry with --run ID", file=sys.stderr)
         return USAGE
-    return routed_main(ENTRY_MODES[entry])
+    return routed_main(ENTRY_MODES[entry], run_option)
 
 
-def dispatch_entry(entry: str) -> int:
+def dispatch_entry(entry: str, *, run_option: str | None = None) -> int:
     status = 1
     try:
-        status = entry_main(entry)
+        status = entry_main(entry, run_option)
     except SystemExit as error:
         status = error.code if isinstance(error.code, int) else int(bool(error.code))
     except BaseException:  # noqa: BLE001 - preserve a diagnostic before the exit marker
