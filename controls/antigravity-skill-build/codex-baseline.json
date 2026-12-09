@@ -2049,11 +2049,11 @@
         420
       ],
       "candidate": [
-        "99cf8f7ae00f7e992e218018315990c561749263aa2748d2c387faa1f30c5e5f",
+        "08eba99036407b130145d85aa35874b4c031a81cba403a5a3f041bbfe061f3c0",
         420
       ],
-      "source_commit": "c2613fb8d2149943642b06fad41008e1063562dc",
-      "reason": "CPP #2035 separates ordinary helper installation from the protected issuer and retires live fallbacks to synthetic Codex commands."
+      "source_commit": "6367ef5f7465b6588fe548414de2fd698a482c35",
+      "reason": "CPP #2035 installs the fixed issuer-backed proposal reader with the synthetic worker entries."
     },
     "flow-doctor/scripts/flow-helpers-install.sh": {
       "baseline": [
@@ -2061,11 +2061,11 @@
         493
       ],
       "candidate": [
-        "03719c99afedbbc55ae4cd18b34ae42fbda7159691255a303e1e94ad7f2a6849",
+        "305c957a8adcaf60b90cc07e77499c49d1c2c6ab14432d0937e85685340dcf1a",
         493
       ],
-      "source_commit": "c2613fb8d2149943642b06fad41008e1063562dc",
-      "reason": "CPP #2035 separates ordinary helper installation from the protected issuer and retires live fallbacks to synthetic Codex commands."
+      "source_commit": "6367ef5f7465b6588fe548414de2fd698a482c35",
+      "reason": "CPP #2035 installs the fixed issuer-backed proposal reader with the synthetic worker entries."
     },
     "flow-finish/PROVENANCE.md": {
       "baseline": [
@@ -2103,11 +2103,11 @@
         420
       ],
       "candidate": [
-        "820ec23c5ed1a086df8f2a8c6fdf670cca560f4035aac01a83d5dfb28c9e6055",
+        "64b372983277b51485658cd7219c29ef03c96720963b311084e36c416904c692",
         420
       ],
-      "source_commit": "6fd7c31d4f6bb5991fd55414aa73e416354c1c12",
-      "reason": "CPP #2035 separates ordinary helper installation from the protected issuer and retires live fallbacks to synthetic Codex commands."
+      "source_commit": "6367ef5f7465b6588fe548414de2fd698a482c35",
+      "reason": "CPP #2035 installs the fixed issuer-backed proposal reader with the synthetic worker entries."
     },
     "flow-repair/scripts/flow-helpers-install.sh": {
       "baseline": [
@@ -2115,11 +2115,11 @@
         493
       ],
       "candidate": [
-        "03719c99afedbbc55ae4cd18b34ae42fbda7159691255a303e1e94ad7f2a6849",
+        "305c957a8adcaf60b90cc07e77499c49d1c2c6ab14432d0937e85685340dcf1a",
         493
       ],
-      "source_commit": "c2613fb8d2149943642b06fad41008e1063562dc",
-      "reason": "CPP #2035 separates ordinary helper installation from the protected issuer and retires live fallbacks to synthetic Codex commands."
+      "source_commit": "6367ef5f7465b6588fe548414de2fd698a482c35",
+      "reason": "CPP #2035 installs the fixed issuer-backed proposal reader with the synthetic worker entries."
     },
     "monthly-create/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -2210,6 +2210,342 @@
       ],
       "source_commit": "c2613fb8d2149943642b06fad41008e1063562dc",
       "reason": "CPP #2035 separates ordinary helper installation from the protected issuer and retires live fallbacks to synthetic Codex commands."
+    },
+    "evaluate-issue/docs/agents/changed-output-readers.md": {
+      "baseline": [
+        "30de57c074586c4087b5277b403cb8b884f3c003c5b7d49da433e2f64d71f4d2",
+        420
+      ],
+      "candidate": [
+        "6db4d5e6425a242eef468fd86237ef2b19a44943614e1d667cfe6dbf89397927",
+        420
+      ],
+      "source_commit": "024332e86a1c421f9fe4ea6ef1ed015d7afd17b6",
+      "reason": "CPP #2035 aligns shared review guidance with the scoped shipping routes."
+    },
+    "evaluate-issue/docs/agents/lanes.md": {
+      "baseline": [
+        "26d86b0147cee892311c54c3a31938fac44a86396ec93883c45ec571efdc159b",
+        420
+      ],
+      "candidate": [
+        "72b1164ba31e5e4138ccceb139d00607a187aabef97e413eac53f196b0c2b561",
+        420
+      ],
+      "source_commit": "024332e86a1c421f9fe4ea6ef1ed015d7afd17b6",
+      "reason": "CPP #2035 aligns shared review guidance with the scoped shipping routes."
+    },
+    "flow-auto/docs/agents/changed-output-readers.md": {
+      "baseline": [
+        "01d92cb3c5e3ec605e9419d67222f9192d0ff8202e4db7073839c98de1643203",
+        420
+      ],
+      "candidate": [
+        "7fc6846222563bb03e4afb637b6105bf2c47306b3bb364e7f74d7601dc628165",
+        420
+      ],
+      "source_commit": "024332e86a1c421f9fe4ea6ef1ed015d7afd17b6",
+      "reason": "CPP #2035 aligns shared review guidance with the scoped shipping routes."
+    },
+    "flow-auto/docs/agents/closing-report-contract.md": {
+      "baseline": [
+        "7455eec24314561935d90455a266f8eccb6a9bb6e5516461081ab3b2586edf3f",
+        420
+      ],
+      "candidate": [
+        "719d70e421f9bf74d4197a9436b59d674cdb3bbf6f86034afb2135a5d97c3b31",
+        420
+      ],
+      "source_commit": "024332e86a1c421f9fe4ea6ef1ed015d7afd17b6",
+      "reason": "CPP #2035 aligns shared review guidance with the scoped shipping routes."
+    },
+    "flow-auto/docs/agents/detector-contracts.md": {
+      "baseline": [
+        "a21c6a4d4d80b9f04389d65eec45060d46d5e1191b392cad69e378e0b5b9be8a",
+        420
+      ],
+      "candidate": [
+        "52fd963865aff45b3c8976228e58b0f6cff8590de7cfac501dff502d3785e972",
+        420
+      ],
+      "source_commit": "024332e86a1c421f9fe4ea6ef1ed015d7afd17b6",
+      "reason": "CPP #2035 aligns shared review guidance with the scoped shipping routes."
+    },
+    "flow-auto/docs/agents/lanes.md": {
+      "baseline": [
+        "26d86b0147cee892311c54c3a31938fac44a86396ec93883c45ec571efdc159b",
+        420
+      ],
+      "candidate": [
+        "72b1164ba31e5e4138ccceb139d00607a187aabef97e413eac53f196b0c2b561",
+        420
+      ],
+      "source_commit": "024332e86a1c421f9fe4ea6ef1ed015d7afd17b6",
+      "reason": "CPP #2035 aligns shared review guidance with the scoped shipping routes."
+    },
+    "flow-eli5/docs/agents/changed-output-readers.md": {
+      "baseline": [
+        "01d92cb3c5e3ec605e9419d67222f9192d0ff8202e4db7073839c98de1643203",
+        420
+      ],
+      "candidate": [
+        "7fc6846222563bb03e4afb637b6105bf2c47306b3bb364e7f74d7601dc628165",
+        420
+      ],
+      "source_commit": "024332e86a1c421f9fe4ea6ef1ed015d7afd17b6",
+      "reason": "CPP #2035 aligns shared review guidance with the scoped shipping routes."
+    },
+    "flow-eli5/docs/agents/closing-report-contract.md": {
+      "baseline": [
+        "7455eec24314561935d90455a266f8eccb6a9bb6e5516461081ab3b2586edf3f",
+        420
+      ],
+      "candidate": [
+        "719d70e421f9bf74d4197a9436b59d674cdb3bbf6f86034afb2135a5d97c3b31",
+        420
+      ],
+      "source_commit": "024332e86a1c421f9fe4ea6ef1ed015d7afd17b6",
+      "reason": "CPP #2035 aligns shared review guidance with the scoped shipping routes."
+    },
+    "flow-eli5/docs/agents/detector-contracts.md": {
+      "baseline": [
+        "a21c6a4d4d80b9f04389d65eec45060d46d5e1191b392cad69e378e0b5b9be8a",
+        420
+      ],
+      "candidate": [
+        "52fd963865aff45b3c8976228e58b0f6cff8590de7cfac501dff502d3785e972",
+        420
+      ],
+      "source_commit": "024332e86a1c421f9fe4ea6ef1ed015d7afd17b6",
+      "reason": "CPP #2035 aligns shared review guidance with the scoped shipping routes."
+    },
+    "flow-eli5/docs/agents/lanes.md": {
+      "baseline": [
+        "26d86b0147cee892311c54c3a31938fac44a86396ec93883c45ec571efdc159b",
+        420
+      ],
+      "candidate": [
+        "72b1164ba31e5e4138ccceb139d00607a187aabef97e413eac53f196b0c2b561",
+        420
+      ],
+      "source_commit": "024332e86a1c421f9fe4ea6ef1ed015d7afd17b6",
+      "reason": "CPP #2035 aligns shared review guidance with the scoped shipping routes."
+    },
+    "flow-finish/docs/agents/changed-output-readers.md": {
+      "baseline": [
+        "01d92cb3c5e3ec605e9419d67222f9192d0ff8202e4db7073839c98de1643203",
+        420
+      ],
+      "candidate": [
+        "7fc6846222563bb03e4afb637b6105bf2c47306b3bb364e7f74d7601dc628165",
+        420
+      ],
+      "source_commit": "024332e86a1c421f9fe4ea6ef1ed015d7afd17b6",
+      "reason": "CPP #2035 aligns shared review guidance with the scoped shipping routes."
+    },
+    "flow-finish/docs/agents/closing-report-contract.md": {
+      "baseline": [
+        "7455eec24314561935d90455a266f8eccb6a9bb6e5516461081ab3b2586edf3f",
+        420
+      ],
+      "candidate": [
+        "719d70e421f9bf74d4197a9436b59d674cdb3bbf6f86034afb2135a5d97c3b31",
+        420
+      ],
+      "source_commit": "024332e86a1c421f9fe4ea6ef1ed015d7afd17b6",
+      "reason": "CPP #2035 aligns shared review guidance with the scoped shipping routes."
+    },
+    "flow-finish/docs/agents/detector-contracts.md": {
+      "baseline": [
+        "a21c6a4d4d80b9f04389d65eec45060d46d5e1191b392cad69e378e0b5b9be8a",
+        420
+      ],
+      "candidate": [
+        "52fd963865aff45b3c8976228e58b0f6cff8590de7cfac501dff502d3785e972",
+        420
+      ],
+      "source_commit": "024332e86a1c421f9fe4ea6ef1ed015d7afd17b6",
+      "reason": "CPP #2035 aligns shared review guidance with the scoped shipping routes."
+    },
+    "flow-finish/docs/agents/lanes.md": {
+      "baseline": [
+        "26d86b0147cee892311c54c3a31938fac44a86396ec93883c45ec571efdc159b",
+        420
+      ],
+      "candidate": [
+        "72b1164ba31e5e4138ccceb139d00607a187aabef97e413eac53f196b0c2b561",
+        420
+      ],
+      "source_commit": "024332e86a1c421f9fe4ea6ef1ed015d7afd17b6",
+      "reason": "CPP #2035 aligns shared review guidance with the scoped shipping routes."
+    },
+    "flow-merge/docs/agents/changed-output-readers.md": {
+      "baseline": [
+        "01d92cb3c5e3ec605e9419d67222f9192d0ff8202e4db7073839c98de1643203",
+        420
+      ],
+      "candidate": [
+        "7fc6846222563bb03e4afb637b6105bf2c47306b3bb364e7f74d7601dc628165",
+        420
+      ],
+      "source_commit": "024332e86a1c421f9fe4ea6ef1ed015d7afd17b6",
+      "reason": "CPP #2035 aligns shared review guidance with the scoped shipping routes."
+    },
+    "flow-merge/docs/agents/closing-report-contract.md": {
+      "baseline": [
+        "7455eec24314561935d90455a266f8eccb6a9bb6e5516461081ab3b2586edf3f",
+        420
+      ],
+      "candidate": [
+        "719d70e421f9bf74d4197a9436b59d674cdb3bbf6f86034afb2135a5d97c3b31",
+        420
+      ],
+      "source_commit": "024332e86a1c421f9fe4ea6ef1ed015d7afd17b6",
+      "reason": "CPP #2035 aligns shared review guidance with the scoped shipping routes."
+    },
+    "flow-merge/docs/agents/detector-contracts.md": {
+      "baseline": [
+        "a21c6a4d4d80b9f04389d65eec45060d46d5e1191b392cad69e378e0b5b9be8a",
+        420
+      ],
+      "candidate": [
+        "52fd963865aff45b3c8976228e58b0f6cff8590de7cfac501dff502d3785e972",
+        420
+      ],
+      "source_commit": "024332e86a1c421f9fe4ea6ef1ed015d7afd17b6",
+      "reason": "CPP #2035 aligns shared review guidance with the scoped shipping routes."
+    },
+    "flow-merge/docs/agents/lanes.md": {
+      "baseline": [
+        "26d86b0147cee892311c54c3a31938fac44a86396ec93883c45ec571efdc159b",
+        420
+      ],
+      "candidate": [
+        "72b1164ba31e5e4138ccceb139d00607a187aabef97e413eac53f196b0c2b561",
+        420
+      ],
+      "source_commit": "024332e86a1c421f9fe4ea6ef1ed015d7afd17b6",
+      "reason": "CPP #2035 aligns shared review guidance with the scoped shipping routes."
+    },
+    "github-issue-create/docs/agents/changed-output-readers.md": {
+      "baseline": [
+        "30de57c074586c4087b5277b403cb8b884f3c003c5b7d49da433e2f64d71f4d2",
+        420
+      ],
+      "candidate": [
+        "6db4d5e6425a242eef468fd86237ef2b19a44943614e1d667cfe6dbf89397927",
+        420
+      ],
+      "source_commit": "024332e86a1c421f9fe4ea6ef1ed015d7afd17b6",
+      "reason": "CPP #2035 aligns shared review guidance with the scoped shipping routes."
+    },
+    "github-issue-create/docs/agents/lanes.md": {
+      "baseline": [
+        "26d86b0147cee892311c54c3a31938fac44a86396ec93883c45ec571efdc159b",
+        420
+      ],
+      "candidate": [
+        "72b1164ba31e5e4138ccceb139d00607a187aabef97e413eac53f196b0c2b561",
+        420
+      ],
+      "source_commit": "024332e86a1c421f9fe4ea6ef1ed015d7afd17b6",
+      "reason": "CPP #2035 aligns shared review guidance with the scoped shipping routes."
+    },
+    "lane-create/docs/agents/changed-output-readers.md": {
+      "baseline": [
+        "30de57c074586c4087b5277b403cb8b884f3c003c5b7d49da433e2f64d71f4d2",
+        420
+      ],
+      "candidate": [
+        "6db4d5e6425a242eef468fd86237ef2b19a44943614e1d667cfe6dbf89397927",
+        420
+      ],
+      "source_commit": "024332e86a1c421f9fe4ea6ef1ed015d7afd17b6",
+      "reason": "CPP #2035 aligns shared review guidance with the scoped shipping routes."
+    },
+    "lane-create/docs/agents/lanes.md": {
+      "baseline": [
+        "26d86b0147cee892311c54c3a31938fac44a86396ec93883c45ec571efdc159b",
+        420
+      ],
+      "candidate": [
+        "72b1164ba31e5e4138ccceb139d00607a187aabef97e413eac53f196b0c2b561",
+        420
+      ],
+      "source_commit": "024332e86a1c421f9fe4ea6ef1ed015d7afd17b6",
+      "reason": "CPP #2035 aligns shared review guidance with the scoped shipping routes."
+    },
+    "lane-update/docs/agents/changed-output-readers.md": {
+      "baseline": [
+        "30de57c074586c4087b5277b403cb8b884f3c003c5b7d49da433e2f64d71f4d2",
+        420
+      ],
+      "candidate": [
+        "6db4d5e6425a242eef468fd86237ef2b19a44943614e1d667cfe6dbf89397927",
+        420
+      ],
+      "source_commit": "024332e86a1c421f9fe4ea6ef1ed015d7afd17b6",
+      "reason": "CPP #2035 aligns shared review guidance with the scoped shipping routes."
+    },
+    "lane-update/docs/agents/lanes.md": {
+      "baseline": [
+        "26d86b0147cee892311c54c3a31938fac44a86396ec93883c45ec571efdc159b",
+        420
+      ],
+      "candidate": [
+        "72b1164ba31e5e4138ccceb139d00607a187aabef97e413eac53f196b0c2b561",
+        420
+      ],
+      "source_commit": "024332e86a1c421f9fe4ea6ef1ed015d7afd17b6",
+      "reason": "CPP #2035 aligns shared review guidance with the scoped shipping routes."
+    },
+    "monthly-create/docs/agents/changed-output-readers.md": {
+      "baseline": [
+        "01d92cb3c5e3ec605e9419d67222f9192d0ff8202e4db7073839c98de1643203",
+        420
+      ],
+      "candidate": [
+        "7fc6846222563bb03e4afb637b6105bf2c47306b3bb364e7f74d7601dc628165",
+        420
+      ],
+      "source_commit": "024332e86a1c421f9fe4ea6ef1ed015d7afd17b6",
+      "reason": "CPP #2035 aligns shared review guidance with the scoped shipping routes."
+    },
+    "monthly-create/docs/agents/closing-report-contract.md": {
+      "baseline": [
+        "7455eec24314561935d90455a266f8eccb6a9bb6e5516461081ab3b2586edf3f",
+        420
+      ],
+      "candidate": [
+        "719d70e421f9bf74d4197a9436b59d674cdb3bbf6f86034afb2135a5d97c3b31",
+        420
+      ],
+      "source_commit": "024332e86a1c421f9fe4ea6ef1ed015d7afd17b6",
+      "reason": "CPP #2035 aligns shared review guidance with the scoped shipping routes."
+    },
+    "monthly-create/docs/agents/detector-contracts.md": {
+      "baseline": [
+        "a21c6a4d4d80b9f04389d65eec45060d46d5e1191b392cad69e378e0b5b9be8a",
+        420
+      ],
+      "candidate": [
+        "52fd963865aff45b3c8976228e58b0f6cff8590de7cfac501dff502d3785e972",
+        420
+      ],
+      "source_commit": "024332e86a1c421f9fe4ea6ef1ed015d7afd17b6",
+      "reason": "CPP #2035 aligns shared review guidance with the scoped shipping routes."
+    },
+    "monthly-create/docs/agents/lanes.md": {
+      "baseline": [
+        "26d86b0147cee892311c54c3a31938fac44a86396ec93883c45ec571efdc159b",
+        420
+      ],
+      "candidate": [
+        "72b1164ba31e5e4138ccceb139d00607a187aabef97e413eac53f196b0c2b561",
+        420
+      ],
+      "source_commit": "024332e86a1c421f9fe4ea6ef1ed015d7afd17b6",
+      "reason": "CPP #2035 aligns shared review guidance with the scoped shipping routes."
     }
   }
 }
