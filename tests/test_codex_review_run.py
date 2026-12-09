@@ -356,16 +356,27 @@ def test_stale_private_home_sweep_respects_path_ownership_age_and_live_pid(tmp_p
     assert source.is_dir() and link.is_symlink()
 
 
-@pytest.mark.skipif(os.geteuid() != 0, reason="requires root to plant a foreign-owned stale directory")
-def test_stale_sweep_leaves_a_foreign_owned_private_home(tmp_path: Path) -> None:
+@pytest.mark.parametrize("remove_check", [False, True], ids=["owner-checked", "owner-check-removed"])
+def test_stale_sweep_checks_owner_without_requiring_root(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, remove_check: bool,
+) -> None:
     stale = tmp_path / "codex-review-home.notown"
     stale.mkdir(mode=0o700)
-    os.chown(stale, 65534, 65534)
     old = time.time() - 25 * 60 * 60
     os.utime(stale, (old, old))
-    subprocess.run(["bash", "-c", '. "$1"; codex_sweep_private_homes "$2/source" "$2/work" "$2"',
-                    "probe", str(CHILD_ENV_HELPER), str(tmp_path)], check=True, capture_output=True, timeout=10)
-    assert stale.is_dir()
+    helper = CHILD_ENV_HELPER.read_text(encoding="utf-8").split("codex_sweep_private_homes() {\n", 1)[1]
+    sweep = helper.split("<<'PY'\n", 1)[1].split("\nPY\n", 1)[0]
+    predicate = " or found.st_uid != uid"
+    assert sweep.count(predicate) == 1
+    if remove_check:
+        sweep = sweep.replace(predicate, "")
+    # Keep the genuine descriptor walk and file operations. Report a different
+    # effective UID so the existing fixture represents another user's home.
+    simulated_uid = stale.stat().st_uid + 1
+    monkeypatch.setattr(os, "geteuid", lambda: simulated_uid)
+    monkeypatch.setattr(sys, "argv", ["sweep", str(tmp_path / "source"), str(tmp_path / "work"), str(tmp_path)])
+    exec(compile(sweep, str(CHILD_ENV_HELPER), "exec"), {})
+    assert stale.is_dir() is not remove_check
 
 
 def _git(*args: str, cwd: Path, env: dict[str, str]) -> None:
