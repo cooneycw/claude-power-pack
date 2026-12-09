@@ -40,10 +40,16 @@ base after configuration and login admission. They keep backups through the
 launch and restore the prior captures and base if preparation or the process
 launch fails. They take nonblocking exclusive locks beside the worktree base
 and the capture before staging anything. The locks are held through child
-exit or rollback. Rollback checks the target's device, inode, size and mtime
-against the staged object before restoring it. A changed target is reported
-and kept. The backups are plain copies, which keep the original path in place
-during staging and avoid keeping a second link to the original inode.
+exit or rollback. The child inherits the lock descriptors, so it retains
+the locks if the launcher dies first. The process-group shutdown bounds
+that interval on interrupt. Rollback compares the target's device, inode,
+size and mtime against the staged object. It reports and preserves a change
+it detects. Cooperating runners are serialized. A writer that ignores the
+locks can still change a file between this comparison and the rollback rename
+and have that change overwritten. Coordination with those writers is tracked
+in [CPP #2032](https://github.com/cooneycw/claude-power-pack/issues/2032).
+The plain copies keep the original path in place during staging and avoid a
+second link to the original inode.
 Review attempts create their capture files before the private execution copy.
 
 The generated `config.toml` copies `model` and `model_reasoning_effort` when

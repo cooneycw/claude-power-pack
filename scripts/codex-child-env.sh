@@ -369,6 +369,7 @@ def lock(path, resources):
     if not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid() or info.st_mode & 0o022:
         raise OSError("launch lock is not a private regular file")
     fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    return fd
 
 
 def record(directory, value):
@@ -448,9 +449,10 @@ with ExitStack() as resources:
     try:
         capture_path = Path(stdout_path)
         capture_lock = capture_path.with_name(f".{capture_path.name}.launch.lock")
+        locks = []
         for lock_path in (Path(worktree_lock), capture_lock):
             operation = f"acquire launch lock {lock_path}"
-            lock(lock_path, resources)
+            locks.append(lock(lock_path, resources))
         operation = "prepare the implementation output streams"
         journal = resources.enter_context(Path(journal_path).open("x", encoding="utf-8"))
         standard_input = resources.enter_context(open(os.devnull, "rb"))
@@ -474,6 +476,7 @@ with ExitStack() as resources:
             check_interruption()
             child = subprocess.Popen(command, env=environment, stdin=standard_input,
                                      stdout=standard_output, stderr=standard_error,
+                                     pass_fds=tuple(locks),
                                      preexec_fn=lambda: signal.pthread_sigmask(signal.SIG_SETMASK, previous_mask))
         except (OSError, subprocess.SubprocessError):
             remove_backups = rollback()

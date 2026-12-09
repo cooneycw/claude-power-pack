@@ -625,11 +625,12 @@ def launch_transaction(tmp_path: Path):
     capture.chmod(0o640)
     base.write_text("prior-head\n", encoding="utf-8")
 
-    def start(name: str, script: str = source, *, sweep: bool = False):
+    def start(name: str, script: str = source, *, sweep: bool = False, child: list[str] | None = None):
         args = [str(capture), str(capture), str(base), name, str(tmp_path / f"result-{name}")]
         if "journal_path, worktree_lock" in source:
             args.extend((str(tmp_path / f"journal-{name}"), str(gitdir / ".delegated-launch.lock")))
-        args.extend(("0", sys.executable, "-c", f"print('stream-{name}')"))
+        args.append("0")
+        args.extend(child or [sys.executable, "-c", f"print('stream-{name}')"])
         if sweep:
             helper_path = RUNNER.with_name("codex-child-env.sh")
             command = ["bash", "-c", '. "$1"; shift; codex_launch_implementation "$@"', "probe",
@@ -700,6 +701,56 @@ def test_overlapping_launch_keeps_the_correct_capture_and_base(
         if a.poll() is None:
             os.killpg(a.pid, signal.SIGKILL)
             a.communicate(timeout=5)
+
+
+def test_term_resistant_child_retains_locks_after_its_launcher_dies(launch_transaction, tmp_path: Path) -> None:
+    _, capture, base, start = launch_transaction
+    command = [sys.executable, "-c", """\
+import os
+import signal
+import time
+from pathlib import Path
+signal.signal(signal.SIGTERM, signal.SIG_IGN)
+print('stream-a', flush=True)
+temporary = Path('waiting-pid.tmp')
+temporary.write_text(str(os.getpid()))
+temporary.replace('waiting-pid')
+time.sleep(60)
+"""]
+    a = start("a", child=command)
+    try:
+        ready = tmp_path / "waiting-pid"
+        _wait_for_launch_fixture(a, ready)
+        pid = int(ready.read_text())
+        os.killpg(a.pid, signal.SIGTERM)
+        assert a.wait(timeout=5) == -signal.SIGTERM
+        os.kill(pid, 0)
+        refused = start("refused")
+        out, err = refused.communicate(timeout=5)
+        assert refused.returncode == 1 and "launch lock" in err, out + err
+        assert capture.read_bytes() == b"stream-a\n" and base.read_bytes() == b"a\n"
+        os.killpg(a.pid, signal.SIGKILL)
+        status_file = Path(f"/proc/{pid}/stat")
+        deadline = time.monotonic() + 3
+        while time.monotonic() < deadline:
+            try:
+                if status_file.read_text().rsplit(")", 1)[1].split()[0] == "Z":
+                    break
+            except FileNotFoundError:
+                break
+            time.sleep(0.02)
+        else:
+            pytest.fail("the TERM-resistant child did not exit after SIGKILL")
+        resumed = start("resumed")
+        out, err = resumed.communicate(timeout=5)
+        assert resumed.returncode == 0, out + err
+        assert capture.read_bytes() == b"stream-resumed\n" and base.read_bytes() == b"resumed\n"
+    finally:
+        try:
+            os.killpg(a.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        a.communicate(timeout=5)
 
 
 @pytest.mark.parametrize("interruption", [signal.SIGINT, signal.SIGTERM, signal.SIGHUP, signal.SIGKILL])
