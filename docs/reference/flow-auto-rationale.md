@@ -639,20 +639,6 @@ as the record of what the step did:
 
 ## Step 5: Finish - Quality Gates, Commit, Push, PR
 
-### Review scope
-
-The full-review collector records an independently identified reviewer and binds
-the receipt to the implementation checkpoint. Running it before the quality
-gates lets those gates examine the accepted fixes. Recording a skip keeps an
-unavailable reviewer visible in the closing record.
-
-Synthetic Codex review evaluates a private diff. The full-review receipt also
-binds the review to the implementation artifact and the models that produced
-and reviewed it. Delegated shipping lanes derive implementer identity from the
-execution log passed via `--implementer-exec-log`, independently of the
-caller’s environment. In a standalone Codex session, the receipt writer derives
-identity from the explicitly selected thread's rollout.
-
 **Stale-base pre-check (issue #473) - run BEFORE the quality gates and commit**,
 so the commit lands on a current tree and the gate reflects what will merge (the
 #462 Step-6 guard stays the final backstop). Bare invocation first (#581
