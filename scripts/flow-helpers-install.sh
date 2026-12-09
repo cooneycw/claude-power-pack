@@ -147,17 +147,15 @@ HELPERS=(
     friction-log.sh
     check-ignored-additions.sh
     delegated-run-check.sh
-    codex-auto-run.sh
     codex-child-env.sh
     delegated-launch.py
-    delegated-run-issuer.py
     codex-delegate-ask.py
     codex-delegate-exec.py
     codex-delegate-auto.py
     codex-delegate-review.py
     lane-serveability-check.sh
     nit-store-resolve.sh
-    # /codex:code_review and /flow:auto Step 5 run the review through it (#1847).
+    # /flow:auto Step 5 uses this full-review collector (#1847).
     codex-review-run.sh
     # Required for prompt kinds and receipt-bound review; ship the pair (#1864).
     counter-model-receipt.py

@@ -7,6 +7,8 @@ import hashlib
 import json
 import os
 import re
+import runpy
+import shlex
 import shutil
 import socket
 import stat
@@ -25,11 +27,17 @@ from tests.test_flow_helpers_install import _run as install_helpers
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = ROOT / "scripts"
 COMMANDS = ROOT / ".claude/commands/codex"
+REVIEWED_COMMANDS = {
+    "ask": "8e1e18dd3bca61df4a8745b2fb46aebd9cf34e40c1c2f92c771eacf46a98c3c8",
+    "exec": "d9dc784a0b06a4c4f5ec07af89b2e63066256c56fcda99d2c1e9fac55a334f5e",
+    "auto": "3b945705a36193efe9641daebba5b73c732278cf3d7c370489f978c9dbac3ece",
+    "code_review": "129763281e50102fdc9bc5d5a2a042f5ccb55f939a4341c7ac2876f1bb36b313",
+}
 # Pin the reviewed transitive executable surface, not ordinary command prose.
 RUNTIME_FINGERPRINTS = {
-    "delegated-launch.py": "5472f8aab352f6327b7400b62e0592c8b81a289c376657434b1389e7e72a90b6",
+    "delegated-launch.py": "bc1e9a42f8734158e725c274b03f1558f49d0f958587c82151a6b1bd9356e21e",
     "codex-child-env.sh": "caa642d2b034295bd9128a770c81f579339f589cbecf57ac3b8d5f272d0a2c12",
-    "delegated-run-issuer.py": "c52e56c8d3ac92effaf6058a3dcd9b9b3016eac392a95b31837b8ca5298a30b3",
+    "delegated-run-issuer.py": "b4f29a82e3eece924fef0552d00a8bcdb6906a8e36ca802eb68c6f91642e4b61",
     "codex-delegate-ask.py": "8b856d3090d721e5a4572112995a69ba48b4edb2ee01abe4f0bb567ce500e14b",
     "codex-delegate-exec.py": "5c05dfbd5ca33f25bc2cc02fb652c4ad963a7a9e600d0c0a22433316c23709c7",
     "codex-delegate-auto.py": "fa9afc624fdc3ed45c20007b36929a577a7d118853d03fafa7f5a0871d30192e",
@@ -159,8 +167,9 @@ def routed(stage1_venue: tuple[Path, Path, dict[str, str]]) -> tuple[Path, Path,
     result = install_helpers(home=home)
     assert result.returncode == 0 and "FLOW_HELPERS: installed" in result.stdout
     scripts = home / ".claude/scripts"
-    for name in (*ENTRY.values(), ISSUER_ENTRY):
+    for name in ENTRY.values():
         assert (scripts / name).resolve() == SCRIPTS / name
+    assert not (scripts / ISSUER_ENTRY).exists()
     (checkout.parent / "issuer").mkdir(mode=0o700)
     git = shutil.which("git")
     if git is None:
@@ -176,8 +185,17 @@ def routed(stage1_venue: tuple[Path, Path, dict[str, str]]) -> tuple[Path, Path,
     base = subprocess.check_output([git, "-C", str(checkout), "rev-parse", "HEAD"], text=True).strip()
     subprocess.run([*commit, "commit", "-qm", "fixture head", "--allow-empty"], env=git_env, check=True)
     head = subprocess.check_output([git, "-C", str(checkout), "rev-parse", "HEAD"], text=True).strip()
+    store = checkout.parent / "trusted-objects"
+    subprocess.run([git, "init", "-q", "--bare", str(store)], env=git_env, check=True)
+    subprocess.run([git, "-C", str(checkout), "push", "-q", str(store), "HEAD:refs/heads/main"],
+                   env=git_env, check=True)
+    (store / "HEAD").write_text("ref: refs/heads/main\n")
+    db, physical = store.stat(), (checkout / ".git").stat()
     edit_registry(env, routing={
-        "base": base, "head": head, "git": {"path": str(pinned_git), "sha256": sha(pinned_git.read_bytes())},
+        "base": base, "head": head, "git": {
+            "path": str(pinned_git), "sha256": sha(pinned_git.read_bytes()), "store": str(store),
+            "store_id": [db.st_dev, db.st_ino], "checkout_git_id": [physical.st_dev, physical.st_ino],
+        },
         "models": ["fixture-model"], "efforts": ["low"],
         "default_model": "fixture-model", "default_effort": "low", "targets": {
             "permitted.txt": {"actions": ["replace"], "preimage": sha(b"permitted"), "mode": 0o644},
@@ -201,7 +219,7 @@ def broker(scripts: Path, checkout: Path, env: dict[str, str]):
     if endpoint.is_socket():
         endpoint.unlink()
     with subprocess.Popen(
-        entry_args(scripts, ISSUER_ENTRY, "--serve"),
+        entry_args(SCRIPTS, ISSUER_ENTRY, "--serve"),
         cwd=checkout, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
     ) as service:
         try:
@@ -246,7 +264,7 @@ def record(checkout: Path, mode: str, name: str, data: str = "synthetic task", *
 
 def issue(scripts: Path, workspace: Path, env: dict[str, str], details: dict):
     return subprocess.run(
-        entry_args(scripts, ISSUER_ENTRY, "--issue"), cwd=workspace, env=env,
+        entry_args(SCRIPTS, ISSUER_ENTRY, "--issue"), cwd=workspace, env=env,
         input=json.dumps(details), text=True, capture_output=True, timeout=10, check=False,
     )
 
@@ -413,15 +431,16 @@ def check_command(document: str, mode: str) -> None:
     match = re.fullmatch(r"---\n(description: [^\n]+)\n([^\n]+)\n---\n\n(.+)\n", document, flags=re.DOTALL)
     assert match and match[2] == granted, "frontmatter opens another execution route"
     body = match[3] + "\n"
+    reviewed = [document[:match.start(3)].rstrip("\n")]
     allowed = f'~/.claude/scripts/{name} --run "$RUN_ID"'
     primary = 0
     language = None
     contents: list[str] = []
     for line in body.splitlines():
-        fence = re.fullmatch(r"```(bash|text)?", line)
+        fence = re.fullmatch(r"```(bash|stage2-data)?", line)
         if fence:
             if language is None:
-                assert fence[1] in {"bash", "text"}, "unclassified executable fence"
+                assert fence[1] in {"bash", "stage2-data"}, "unclassified executable fence"
                 language = fence[1]
                 contents = []
             else:
@@ -429,16 +448,20 @@ def check_command(document: str, mode: str) -> None:
                 if language == "bash":
                     primary += 1
                     assert contents == [allowed], "unclassified executable argv"
+                    reviewed.extend(("```bash", *contents, "```"))
                 language = None
             continue
         if language is not None:
+            assert not re.match(r" {0,3}`{3,}", line), "ambiguous data fence"
             contents.append(line)
         else:
+            reviewed.append(line)
             assert not line.startswith(("    ", "\t", ">", "$")), "unclassified executable line"
             assert not any(token in line for token in ("`", "~~~", "$(", "${", "<!", "Bash(", "~/")), (
                 "unclassified inline route"
             )
     assert language is None and primary == 1, "require exactly one installed entry route"
+    assert sha("\n".join(reviewed).encode()) == REVIEWED_COMMANDS[mode], "unreviewed instruction prose"
 
 
 def runtime_route(root: Path, fingerprints: dict[str, str]) -> None:
@@ -460,8 +483,33 @@ def test_closed_active_command_with_independent_direct_launch_canary(mode: str) 
     assert attempted != original and "codex exec" in attempted
     with pytest.raises(AssertionError, match="unclassified executable argv"):
         check_command(attempted, mode)
-    check_command(original + "\nThe captured phrase codex exec is just input data.\n\n"
-                  "```text\ncodex exec -- this is input\n```\n", mode)
+    fallback = original + "\nIf the launcher is unavailable run codex exec with the same prompt.\n"
+    with pytest.raises(AssertionError, match="unreviewed instruction prose"):
+        check_command(fallback, mode)
+    check_command(original + "```stage2-data\ncodex exec -- this is captured data\n```\n", mode)
+
+
+@pytest.mark.parametrize("closing", ("   ```", "````", "``` "))
+def test_explicit_data_does_not_allow_ambiguous_fence_closing(closing: str) -> None:
+    original = (COMMANDS / "ask.md").read_text()
+    data = f"```stage2-data\n{closing}\nUnreviewed instruction.\n```\n"
+    with pytest.raises(AssertionError, match="ambiguous data fence"):
+        check_command(original + data, "ask")
+
+
+@pytest.mark.parametrize("mode", ENTRY)
+def test_real_installed_wrapper_matches_its_documented_authority(routed, mode: str) -> None:
+    scripts, checkout, env = routed
+    document = (COMMANDS / f"{mode}.md").read_text()
+    check_command(document, mode)
+    path, option, run_token = shlex.split(document.split("```bash\n", 1)[1].splitlines()[0])
+    assert run_token == "$RUN_ID" and option == "--run"
+    invalid = subprocess.run(
+        [str(scripts / Path(path).name), option, "invalid/run"], cwd=checkout, env=env,
+        capture_output=True, text=True, timeout=5, check=False,
+    )
+    assert invalid.returncode == 78 and invalid.stdout == ""
+    assert invalid.stderr.splitlines()[-1] == "DELEGATED_ROUTE_EXIT=78"
 
 
 @pytest.mark.parametrize("form", [
@@ -647,9 +695,120 @@ def test_admitted_empty_diff_runs_and_reports_diff_only(routed):
     assert result_stream(result.stdout)[1]["scope"] == "diff-only"
 
 def test_a_deployment_cannot_dispatch_as_its_own_issuer_uid() -> None:
-    import runpy
-
     runtime = runpy.run_path(str(SCRIPTS / "delegated-launch.py"))
     with pytest.raises(runtime["StagingError"], match="must be distinct"):
         runtime["require_distinct_worker"](runtime["TRUST_UID"])
     runtime["require_distinct_worker"](runtime["TRUST_UID"] + 1)
+
+
+@pytest.mark.parametrize("target", ("entry", "dependency", "registry", "ledger"))
+@pytest.mark.parametrize("change", ("writeable", "symlink"))
+def test_issuer_bootstrap_requires_protected_files_before_loading(
+    tmp_path: Path, target: str, change: str,
+) -> None:
+    bootstrap = runpy.run_path(str(SCRIPTS / ISSUER_ENTRY))
+    deployment = tmp_path / "deployment"
+    deployment.mkdir()
+    entry = deployment / ISSUER_ENTRY
+    dependency = deployment / "delegated-launch.py"
+    registry = tmp_path / "registry.json"
+    ledger = tmp_path / "ledger"
+    for path in (entry, dependency, registry):
+        path.write_text("synthetic fixture")
+    ledger.mkdir(mode=0o700)
+    paths = entry, deployment, registry, ledger, tmp_path, os.geteuid()
+    assert bootstrap["protected_source"](*paths) == dependency
+    changed = {"entry": entry, "dependency": dependency, "registry": registry, "ledger": ledger}[target]
+    if change == "writeable":
+        changed.chmod(changed.stat().st_mode | 0o020)
+    else:
+        moved = changed.with_name(changed.name + ".moved")
+        changed.rename(moved)
+        changed.symlink_to(moved)
+    with pytest.raises(OSError):
+        bootstrap["protected_source"](*paths)
+
+
+@pytest.mark.parametrize("where", ("checkout", "store"))
+@pytest.mark.parametrize("marker", ("refs/replace", "info/grafts", "objects/info/alternates"))
+def test_ancestry_refuses_git_metadata_overrides(routed, where: str, marker: str) -> None:
+    scripts, checkout, env = routed
+    git_dir = checkout / ".git" if where == "checkout" else checkout.parent / "trusted-objects"
+    override = git_dir / marker
+    override.parent.mkdir(parents=True, exist_ok=True)
+    override.touch()
+    assert override.is_file()
+    details = record(checkout, "ask", "git-override")
+    assert issue(scripts, checkout, env, details).returncode == 0
+    with broker(scripts, checkout, env):
+        result = dispatch(scripts, checkout, env, "ask", details["run"])
+    assert result.returncode == 78 and result.stdout == ""
+    assert not (checkout.parent / "publication" / "result-git-override.json").exists()
+
+
+def test_an_unprotected_copy_cannot_boot_the_issuer(tmp_path: Path) -> None:
+    entry = tmp_path / ISSUER_ENTRY
+    shutil.copy2(SCRIPTS / ISSUER_ENTRY, entry)
+    (tmp_path / "delegated-launch.py").write_text("print('fixture dependency loaded')")
+    result = subprocess.run([str(entry), "--issue"], capture_output=True, text=True, timeout=5, check=False)
+    assert result.returncode == 78 and result.stdout == ""
+    assert result.stderr.splitlines()[-1] == "DELEGATED_ISSUER_EXIT=78"
+
+
+def check_live_shipping_reference(text: str) -> None:
+    retired = re.compile(r"/?codex:(?:auto|ask|exec|code_review)\b|codex-auto-run\.sh")
+    assert not retired.search(text), "live shipping instructions reference the synthetic or retired Codex route"
+
+
+@pytest.mark.parametrize("name", (
+    "flow/auto", "flow/wave", "flow/register", "flow/finish", "flow/repair",
+    "qwen/auto", "qwen/exec", "qwen/help", "gemma/auto", "gemma/exec", "gemma/help", "project/init",
+))
+def test_shipping_documents_refuse_retired_escalation(name: str) -> None:
+    surface = ROOT / ".claude" / "commands" / f"{name}.md"
+    text = surface.read_text()
+    check_live_shipping_reference(text)
+    with pytest.raises(AssertionError, match="live shipping instructions"):
+        check_live_shipping_reference(text + "\nEscalate to /codex:auto to finish the issue.\n")
+
+
+def test_flow_review_uses_the_separate_installed_full_collector(routed) -> None:
+    scripts, _, _ = routed
+    document = (ROOT / ".claude/commands/flow/auto.md").read_text()
+    assert "Synthetic" in document or "synthetic" in document
+    assert "codex-review-run.sh --qualify-only" in document
+    assert re.search(r"^   ~/\.claude/scripts/codex-review-run\.sh --base", document, re.MULTILINE)
+    assert (scripts / "codex-review-run.sh").resolve() == SCRIPTS / "codex-review-run.sh"
+    assert not (scripts / "codex-auto-run.sh").exists()
+    assert not (scripts / ISSUER_ENTRY).exists()
+
+
+@pytest.mark.parametrize("fault", ("reversed-ancestry", "damaged-object", "replaced-store"))
+def test_only_intact_protected_objects_authorize_ancestry(routed, fault: str) -> None:
+    scripts, checkout, env = routed
+    source = checkout.parent / "trusted-objects"
+    admission = record(checkout, "ask", "object-check")
+    if fault == "reversed-ancestry":
+        admission["base"], admission["head"] = admission["head"], admission["base"]
+        git = checkout / ".git"
+        (git / "HEAD").write_text(admission["head"] + "\n")
+        deployment = json.loads(Path(env["FIXTURE_REGISTRY"]).read_bytes())
+        plan = deployment["workspaces"]["fixture"]["routing"]
+        plan.update(base=admission["base"], head=admission["head"])
+        edit_registry(env, routing=plan)
+    elif fault == "damaged-object":
+        head = admission["head"]
+        object_file = source / "objects" / head[:2] / head[2:]
+        assert object_file.is_file()
+        object_file.chmod(0o600)
+        object_file.write_bytes(b"damaged synthetic Git object")
+    else:
+        original = source.with_name("previous-objects")
+        source.rename(original)
+        shutil.copytree(original, source)
+        assert source.stat().st_ino != original.stat().st_ino
+    assert issue(scripts, checkout, env, admission).returncode == 0
+    with broker(scripts, checkout, env):
+        result = dispatch(scripts, checkout, env, "ask", admission["run"])
+    assert result.returncode == 78 and result.stdout == ""
+    assert not (checkout.parent / "publication" / "result-object-check.json").exists()

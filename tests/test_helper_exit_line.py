@@ -98,10 +98,8 @@ NAMESPACES = {
     "friction-log.sh": "FRICTION_LOG",
     "check-ignored-additions.sh": "CHECK_IGNORED_ADDITIONS",
     "delegated-run-check.sh": "DELEGATED_RUN_CHECK",
-    "codex-auto-run.sh": "CODEX_AUTO",
     "codex-child-env.sh": "CODEX_CHILD_ENV",
     "delegated-launch.py": "DELEGATED_ROUTE",
-    "delegated-run-issuer.py": "DELEGATED_ISSUER",
     "codex-delegate-ask.py": "DELEGATED_ROUTE",
     "codex-delegate-exec.py": "DELEGATED_ROUTE",
     "codex-delegate-auto.py": "DELEGATED_ROUTE",
@@ -241,7 +239,7 @@ def emits_on_stderr(source: str, namespace: str) -> bool:
 @pytest.mark.parametrize("name", sorted(NAMESPACES))
 def test_every_helper_emits_its_exit_line_on_stderr(name: str) -> None:
     namespace = NAMESPACES[name]
-    if name == "delegated-run-issuer.py" or name.startswith("codex-delegate-"):
+    if name.startswith("codex-delegate-"):
         result = subprocess.run(
             [str(SCRIPTS / name), "--unsupported"], check=False, capture_output=True, text=True, timeout=10,
         )

@@ -222,16 +222,16 @@ Then check CAPABILITY, which is a different axis from precondition (issue #783):
 
 ## How It Differs From The Other Lanes
 
-| Aspect | `/codex:auto` | `/qwen:auto` | `/gemma:auto` |
+| Aspect | `/flow:auto` | `/qwen:auto` | `/gemma:auto` |
 |--------|---------------|--------------|---------------|
-| Implementer | Codex CLI (OpenAI cloud) | Local Qwen3.8-27B | Local Gemma 4 31B (QAT) |
-| Harness | Codex CLI | Qwen Code CLI | OpenCode |
-| Wire API | OpenAI | Ollama `/v1` | Ollama native `/api/chat` |
-| Cost | OpenAI API tokens | Zero | Zero |
-| Privacy | Code sent to OpenAI | Never leaves the network | Never leaves the network |
+| Implementer | Claude | Local Qwen3.8-27B | Local Gemma 4 31B (QAT) |
+| Harness | Claude Code | Qwen Code CLI | OpenCode |
+| Wire API | Claude session configuration | Ollama `/v1` | Ollama native `/api/chat` |
+| Cost | Claude session | Zero | Zero |
+| Privacy | Claude session configuration | Never leaves the network | Never leaves the network |
 | Decode speed | Fast (cloud) | 10-12 tok/s | 25-39 tok/s |
-| Mechanical fence | `workspace-write` | Seatbelt/Docker (off for remote, #749) | Permission profile (always on) |
-| Escalation path | - | `/codex:auto` | `/qwen:auto` or `/codex:auto` |
+| Mechanical fence | Session configuration | Seatbelt/Docker (off for remote, #749) | Permission profile (always on) |
+| Escalation path | - | `/flow:auto` | `/qwen:auto` or `/flow:auto` |
 
 ## When To Use Which
 
@@ -240,9 +240,8 @@ Then check CAPABILITY, which is a different axis from precondition (issue #783):
   more useful second opinion.
 - **`/qwen:auto`:** when the Gemma box does not hold the GPU claim, or when a
   code-specialized tag matters more than raw throughput.
-- **`/codex:auto`:** broad or architecturally subtle issues, or after a local
+- **`/flow:auto`:** broad or architecturally subtle issues, or after a local
   fix loop exhausts its retries.
-- **`/flow:auto`:** when Claude itself should implement.
 
 ## Installation
 

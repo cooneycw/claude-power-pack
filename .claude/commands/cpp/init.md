@@ -734,7 +734,7 @@ This will make the following changes:
   [Tier 5 - Codex CLI]
     - Requires: Codex CLI (npm install -g @openai/codex)
     - Requires: ChatGPT sign-in or API-key authentication (codex login)
-    - Installs: /codex:auto, /codex:exec, /codex:ask, /codex:status, /codex:help commands
+    - Links Codex command documents and CLI diagnostics. The delegated commands require a separate synthetic supervisor; CLI login does not provision it.
     - Optional: Register CPP MCP servers with Codex
 
   Disk usage: ~0 MB (commands via symlink)
@@ -2066,7 +2066,7 @@ if command -v codex &>/dev/null; then
 
   if [ "$DOCTOR_STATUS" -ne 0 ]; then
     echo ""
-    echo "WARNING: codex doctor failed (exit $DOCTOR_STATUS). Resolve before using /codex:auto."
+    echo "WARNING: codex doctor failed (exit $DOCTOR_STATUS). Resolve before using the standalone Codex CLI."
   else
     echo "[x] codex doctor: all checks passed"
   fi

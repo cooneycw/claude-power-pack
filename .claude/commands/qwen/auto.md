@@ -5,7 +5,7 @@ allowed-tools: Bash(qwen:*), Bash(ollama:*), Bash(git:*), Bash(gh:*), Bash(ls:*)
 
 # Qwen Auto: Full Issue Lifecycle via Local Qwen Model
 
-Mirrors `/codex:auto` but delegates implementation (Step 4) to a locally hosted
+Delegates implementation (Step 4) to a locally hosted
 Qwen model served by Ollama, driven through the Qwen Code CLI harness
 (`qwen` in headless mode; the Codex CLI harness was retired in issue #745).
 Claude Code acts as supervisor/reviewer while the local Qwen model writes the
@@ -312,7 +312,7 @@ mis-route is paid before the gate is ever reached.
    - Be more explicit and concrete than you would be for Codex - name the exact
      files to modify, the function signatures involved, and the expected behavior.
    - Prefer smaller, sharply scoped changes. If the issue is broad, decompose it
-     and consider warning the user that `/flow:auto` or `/codex:auto` may fit better.
+     and consider warning the user that `/flow:auto` may fit better.
    - Repeat the most important constraint at the END of the prompt as well as
      the beginning; small models weight prompt endings heavily.
 
@@ -856,8 +856,7 @@ error or no events for 15+ minutes. If thinking latency dominates runs,
 see the "Thinking Tokens" section of `/qwen:help` (non-thinking coder tags,
 server-side `reasoning_effort`).
 
-**Post-execution overrun verification.** Same checks as `/codex:auto` Step 4
-(issue #735) - verify the model did not escape its implementation-only boundary:
+**Post-execution overrun verification.** Use the recorded pre-execution HEAD and worktree to check the implementation-only boundary (issue #735):
 
 ```bash
 # 1. Check for unexpected commits since the RECORDED pre-exec HEAD (issue #1261).
@@ -955,7 +954,7 @@ esac
 ```
 
 Cross-model review: Claude Code reviews what the local Qwen model wrote.
-**This step carries more weight than in `/codex:auto`** - a local 27B model
+**Treat the review as a separate implementation check** - a local 27B model
 produces plausible-but-wrong code at a higher rate than a frontier model.
 Review the diff line by line, not just structurally.
 
@@ -1059,7 +1058,7 @@ Proceeding to quality gates...
 
 If review finds CRITICAL issues that a re-prompt cannot fix (fundamentally
 wrong approach), STOP and report. Offer to re-prompt Qwen, escalate to
-`/codex:auto`, or hand off to manual implementation.
+`/flow:auto`, or hand off to manual implementation.
 
 4. **Record the review as a counter-model receipt (issues #1383, #1454).** This
    review IS the cross-model review for this lane - Qwen Code implemented, this
@@ -1068,7 +1067,7 @@ wrong approach), STOP and report. Offer to re-prompt Qwen, escalate to
    the implementer from the Step 4 Qwen Code stream and its own transcript (`~/.qwen/projects/<slug>/chats/<session_id>.jsonl`), and the reviewer
    from this session's transcript. It refuses rather than guesses when the
    stream, the record or the schema is not the one it measured. Never record it
-   as a skip, and never as a `/codex:code_review` run. Only in a repository that
+   as a skip. Record the actual reviewer and implementation evidence. Only in a repository that
    already keeps receipts:
 
    ```bash
@@ -1256,7 +1255,7 @@ re-gate yet: return to Step 5, commit the new checkpoint, repeat independent
 review, derive and commit a fresh receipt. The earlier receipt describes an
 earlier artifact and cannot authorize this head. Repeat pushed-head
 prerequisites when required. Re-run quality gates through the wrapper; read its verdict.
-5. At most two implementation fix attempts; still failing: STOP and report. Offer escalation: re-run the remaining fix loop under `/codex:auto` (frontier model) or fix manually.
+5. At most two implementation fix attempts; still failing: STOP and report. Offer escalation: re-run the remaining fix loop under `/flow:auto` or fix manually.
 
 Report: `Step 6/8: FLOW_FINISH_GATE: {ok|warn|skipped} (exit {0|3|4})`,
 with the limitations above. Never collapse these into "quality gates passed".
@@ -1546,16 +1545,16 @@ Key failure scenarios:
 - **Qwen Code CLI not installed:** Stop at step 4; it is required as the harness (no cloud API key is used)
 - **Ollama unreachable / model missing:** Stop at step 4; run `/qwen:status` to diagnose
 - **Execution fails or stalls:** Stop at step 4, show last 20 lines of JSONL output
-- **Model makes no changes:** Stop at step 4; tighten the prompt or escalate to `/codex:auto`
+- **Model makes no changes:** Stop at step 4; tighten the prompt or escalate to `/flow:auto`
 - **Review finds critical issues:** Stop at step 5; offer re-prompt, escalation, or manual hand-off
-- **Quality gates fail after retries:** Stop at step 6; offer escalation to `/codex:auto`
+- **Quality gates fail after retries:** Stop at step 6; offer escalation to `/flow:auto`
 <!-- delegated-core:end B -->
 
 ## Notes
 
 - The implementer is a LOCAL model (default `qwen3.8-code:latest`, Qwen3.8-27B Q4_K_M served by Ollama) driven through the Qwen Code CLI in headless mode; no cloud API key or per-token cost is involved
 - The Qwen Code CLI (QwenLM/qwen-code, `npm install -g @qwen-code/qwen-code`) is used purely as an agentic harness: stream-json event output, Seatbelt/Docker sandboxing, tool loop, and native Qwen 3 reasoning-token handling (the Codex CLI harness was retired in issue #745 - its chat wire API was deleted upstream and its `/v1/responses` path hangs on Qwen 3 thinking output)
-- Same defense-in-depth as `/codex:auto` (issue #735): textual execution fence + sandbox + post-execution overrun verification (the sandbox blocks out-of-worktree writes; the fence and overrun checks cover git/gh/network overreach). When `QWEN_OLLAMA_URL` is remote, the sandbox is skipped (issue #749: Docker network namespace cannot reach Tailscale/host-only interfaces) and the fence + overrun verification carry the full boundary
-- Local-model calibration: prompts must be more explicit, scope smaller, review stricter; escalate to `/codex:auto` when the issue is broad or the fix loop exhausts
+- This delegated lane uses three checks (issue #735): textual execution fence + sandbox + post-execution overrun verification (the sandbox blocks out-of-worktree writes; the fence and overrun checks cover git/gh/network overreach). When `QWEN_OLLAMA_URL` is remote, the sandbox is skipped (issue #749: Docker network namespace cannot reach Tailscale/host-only interfaces) and the fence + overrun verification carry the full boundary
+- Local-model calibration: prompts must be more explicit, scope smaller, review stricter; escalate to `/flow:auto` when the issue is broad or the fix loop exhausts
 - On a remote machine, set `QWEN_OLLAMA_URL=http://<serving-machine-ip>:11434`; no tunnel or harness config file is needed, and the sandbox is automatically skipped for remote endpoints (see `/qwen:help`)
 - To check readiness (server, model, harness), use `/qwen:status`

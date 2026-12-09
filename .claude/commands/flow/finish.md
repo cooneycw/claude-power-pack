@@ -195,7 +195,7 @@ Pass it explicitly: `--implementer-thread-id "$CODEX_THREAD_ID"`. Explicitly,
 because a codex process launched from a Claude session sees BOTH
 `CODEX_THREAD_ID` and `CLAUDE_CODE_SESSION_ID`; with neither flag the writer
 refuses that ambiguity and names both flags rather than guessing. The delegated
-lane (`/codex:auto`, `--implementer-exec-log`) never consults the environment.
+shipping lanes (with `--implementer-exec-log`) never consults the environment.
 **A reviewer matching any implementing model is not a counter-model review.** A
 single-model implementation stays on schemas 1-3 with scalar `implementer`. If
 the complete retained Codex rollout contains multiple real implementer models,

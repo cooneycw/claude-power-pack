@@ -1351,25 +1351,99 @@ def projected_proposal(workspace: Workspace, output: int) -> list[dict[str, Any]
 
 
 
+def refuse_git_overrides(git_dir: int) -> None:
+    forbidden = (
+        "commondir", "shallow", "info/grafts", "objects/info/alternates",
+        "objects/info/http-alternates", "refs/replace",
+    )
+    for name in forbidden:
+        path = Path(name)
+        try:
+            with directory_at(git_dir, path.parts[:-1]) as parent:
+                os.stat(path.name, dir_fd=parent, follow_symlinks=False)
+        except FileNotFoundError:
+            continue
+        raise StagingError(f"Git metadata override refused: {name}")
+    try:
+        packed, _ = read_entry(git_dir, Path("packed-refs"), limit=1024 * 1024)
+    except FileNotFoundError:
+        return
+    if any(b" refs/replace/" in line for line in packed.splitlines()):
+        raise StagingError("Git metadata override refused: packed replacements")
+
+
+def observed_checkout_head(git_dir: int) -> str:
+    data, _ = read_entry(git_dir, Path("HEAD"), limit=256)
+    value = data.decode("ascii").strip()
+    if value.startswith("ref: "):
+        ref = value.removeprefix("ref: ")
+        if not re.fullmatch(r"refs/heads/[A-Za-z0-9_./-]+", ref) or ".." in ref or Path(ref).as_posix() != ref:
+            raise StagingError("checkout HEAD branch reference refused")
+        data, _ = read_entry(git_dir, Path(ref), limit=64)
+        value = data.decode("ascii").strip()
+    if not re.fullmatch(r"[a-f0-9]{40}", value):
+        raise StagingError("checkout HEAD object syntax refused")
+    return value
+
+
+def protected_git_store(path: Path, expected: list[int]) -> None:
+    issuer_anchor(path)
+    with directory(path) as git_dir:
+        if list(identity(git_dir)) != expected:
+            raise StagingError("protected Git store identity changed")
+        refuse_git_overrides(git_dir)
+        with directory_at(git_dir, ("objects",)):
+            pass
+        config, _ = read_entry(git_dir, Path("config"), limit=1024)
+        if config != b"[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = true\n":
+            raise StagingError("protected Git store config is outside the closed bare schema")
+    def walk_error(error: OSError) -> None:
+        raise error
+
+    count = 0
+    for _, dirs, files, descriptor in os.fwalk(path, onerror=walk_error, follow_symlinks=False):
+        count += len(dirs) + len(files)
+        if count > 8192:
+            raise StagingError("protected Git store exceeds the synthetic entry bound")
+        for name in (*dirs, *files):
+            item = os.stat(name, dir_fd=descriptor, follow_symlinks=False)
+            if (item.st_uid != TRUST_UID or item.st_mode & 0o022
+                    or not (stat.S_ISDIR(item.st_mode) or (stat.S_ISREG(item.st_mode) and item.st_nlink == 1))):
+                raise StagingError("protected Git store contains an untrusted entry")
+
+
 def verify_route_ancestry(workspace: Workspace, record: dict[str, Any]) -> None:
-    trust = exact_dict(workspace.routing["git"], {"path", "sha256"})
+    trust = exact_dict(workspace.routing["git"], {"path", "sha256", "store", "store_id", "checkout_git_id"})
     executable = Path(trust["path"])
     if trusted_file(executable, fingerprint=True).decode("ascii") != trust["sha256"]:
         raise StagingError("provisioned ancestry instrument changed")
-    git = [str(executable), "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-C", str(workspace.root)]
-    environment = {"PATH": SYSTEM_EXEC_PATH, "HOME": "/nonexistent", "GIT_CONFIG_NOSYSTEM": "1",
-                   "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_TERMINAL_PROMPT": "0"}
-    try:
-        head = subprocess.run(
-            [*git, "rev-parse", "--verify", "HEAD"], env=environment, stdin=subprocess.DEVNULL,
-            capture_output=True, check=True, timeout=5,
-        )
-        if head.stdout.strip().decode("ascii") != record["head"]:
+    with directory(workspace.root) as root, directory_at(root, (".git",)) as checkout_git:
+        if identity(root) != workspace.root_id or list(identity(checkout_git)) != trust["checkout_git_id"]:
+            raise StagingError("checkout Git directory identity changed")
+        refuse_git_overrides(checkout_git)
+        if observed_checkout_head(checkout_git) != record["head"]:
             raise StagingError("checkout HEAD no longer matches the admitted source")
-        subprocess.run(
-            [*git, "merge-base", "--is-ancestor", record["base"], record["head"]], env=environment,
-            stdin=subprocess.DEVNULL, capture_output=True, check=True, timeout=5,
-        )
+    store = Path(trust["store"])
+    protected_git_store(store, trust["store_id"])
+    git = [
+        str(executable), "--no-replace-objects", "-c", "core.useReplaceRefs=false",
+        "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null",
+        "-c", "protocol.allow=never", f"--git-dir={store}",
+    ]
+    environment = {
+        "PATH": SYSTEM_EXEC_PATH, "HOME": "/nonexistent", "GIT_CONFIG_NOSYSTEM": "1",
+        "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_TERMINAL_PROMPT": "0",
+        "GIT_NO_REPLACE_OBJECTS": "1", "GIT_NO_LAZY_FETCH": "1",
+    }
+    try:
+        for args in (
+            ["fsck", "--full", "--strict", "--no-reflogs", "--no-dangling", record["base"], record["head"]],
+            ["merge-base", "--is-ancestor", record["base"], record["head"]],
+        ):
+            subprocess.run(
+                [*git, *args], env=environment, cwd=store, stdin=subprocess.DEVNULL,
+                capture_output=True, check=True, timeout=5,
+            )
     except subprocess.SubprocessError as error:
         raise StagingError("admitted ancestry could not be established") from error
 
@@ -1521,4 +1595,4 @@ def dispatch_entry(entry: str, *, run_option: str | None = None) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(dispatch_entry(Path(sys.argv[0]).name))
+    sys.exit(dispatch_entry("delegated-launch.py"))
