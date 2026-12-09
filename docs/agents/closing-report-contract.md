@@ -178,14 +178,13 @@ most tempted to leave as `not traced`.
 
 ## Relayed reports
 
-`/codex:auto`, `/qwen:auto` and `/gemma:auto` summarise a run a **fenced model**
+The shipping `/qwen:auto` and `/gemma:auto` routes summarise a run a **fenced model**
 performed. The relayer did not write the code and cannot report the
 implementer's intent.
 
 So every qualifying category above is derivable from the run's own artifacts -
 the diff, gate output, review dispositions, CI status, the issue - and none of
-them requires knowing what the implementer meant. A contract a relayer cannot
-satisfy would fail on three of seven surfaces.
+them requires knowing what the implementer meant. The same contract applies to both relayed shipping reports.
 
 ## What enforces this, and what does not
 

@@ -63,7 +63,7 @@ legitimately about something other than one script is declared on the marker bel
 - `ci-stage-jq` - stages a content-pinned `jq` into `.ci-bin` for CI steps (#1017). [reference](scripts/ci-stage-jq.md)
 - `ci-stage-make` - stages a pinned GNU make into `.ci-bin` for CI steps. [reference](scripts/ci-stage-make.md)
 - `classify-tool-risk` - risk-grades observed Bash and MCP tool calls in session transcripts. [reference](scripts/classify-tool-risk.md)
-- `codex-auto-run` - runs /codex:auto implementation and retries with the env-selected sandbox (#2025). [reference](scripts/codex-auto-run.md)
+- `codex-auto-run` - retains the historical Codex shipping runner and sandbox controls (#2025). [reference](scripts/codex-auto-run.md)
 - `codex-child-env` - checks the configuration layers used by managed Codex runners. [reference](scripts/codex-child-env.md)
 - `codex-global-agents` - builds Codex's global instructions from Claude's and reports drift (#1441). [reference](scripts/codex-global-agents.md)
 - `codex-delegate-ask` - fixes the synthetic delegated route to its provisioned mode. [reference](scripts/delegated-launch.md)

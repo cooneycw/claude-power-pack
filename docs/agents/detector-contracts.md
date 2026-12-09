@@ -172,9 +172,9 @@ more than its population supports.
 
 **Resolved, and how it was resolved matters (#877).** The axis now exists: `meta`
 (yes | no) declares whether a driver may read and edit `.claude/commands/**` and
-`.claude/skills/**`, and all three delegated drivers declare `no` with the fence
-clause as their basis. Asked the same question today with the need declared,
-`check codex:auto --needs implementation,meta` returns `mismatch`.
+`.claude/skills/**`, and the delegated shipping drivers declare `no` with the fence clause as their basis.
+Asked with the need declared, `check qwen:auto --needs implementation,meta` returns
+`mismatch`.
 
 Note what was NOT done. The check still takes its needs from the CALLER and never
 infers them from issue prose - a classifier guessing at text would invent

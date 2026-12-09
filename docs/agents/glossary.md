@@ -87,7 +87,7 @@ reviews, and a new lane inherits the term without an edit here.
 The test: *did this model write the diff it is reviewing?* If yes, it is the
 implementer reviewing itself, whatever it is called. If no, it is the
 counter-model. A Claude session reviewing a Codex diff was the counter-model in
-codex-power-pack; a Codex review of a Claude diff (`/codex:code_review`, run at
+codex-power-pack; a Codex review of a Claude diff (the full-review collector at
 `/flow:auto` Step 5 item 1) is the counter-model here. The reciprocal stage in
 codex-power-pack was native to that repo and no CPP edit reached it
 (cooneycw/codex-power-pack#228); the repository has been private and dormant

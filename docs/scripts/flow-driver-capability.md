@@ -1,5 +1,7 @@
 # `flow-driver-capability` - script reference
 
+The capability matrix describes declared needs. Its retained Codex shipping row documents the legacy fence and makes no deployment or routing decision for the held synthetic Codex commands. Active wave examples use the live Qwen, Gemma and Flow routes.
+
 Per-script history, indexed from [the scripts inventory](../scripts.md).
 
 ## `flow-driver-capability`
