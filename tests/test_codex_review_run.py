@@ -204,6 +204,15 @@ CODEX_STUB = """#!/bin/sh
 # records its argv, writes STUB_FINDINGS where --output-last-message points and
 # exits STUB_EXEC_RC.
 printf '%s\\n' "$1" >> "$STUB_CALLS"
+if [ "$1" = "${STUB_STALL_PROBE:-}" ]; then
+    if [ -r "$CODEX_HOME/auth.json" ] || [ -n "$(find "$HOME" -name auth.json -print -quit)" ]; then
+        echo credential-present >> "${0%/*}/../probe-auth-seen"
+    fi
+    printf '%s\\n' "$HOME" > "${0%/*}/../stalled-probe-home"
+    sleep 60 &
+    echo "$!" > "${0%/*}/../stalled-probe-ready"
+    wait
+fi
 if [ "$1" = --version ]; then echo "codex-cli 0.0.0-stub"; exit 0; fi
 record_environment() {
     [ "${KYLE_MCP_TOKEN+x}" = x ] && echo kyle-token-present
@@ -293,26 +302,69 @@ def fixture_codex_home(path: Path) -> Path:
     return path
 
 
-@pytest.mark.parametrize("location", ["runtime", "home", "fallback", "shared-runtime"])
+@pytest.mark.parametrize("location", ["runtime", "home", "fallback", "shared-runtime", "symlinked-runtime"])
 def test_private_home_is_allocated_outside_effective_tmpdir_where_available(tmp_path: Path, location: str) -> None:
     source, work, temporary = (tmp_path / name for name in ("source", "work", "runtime-tmpdir"))
     for path in (source, work, temporary):
         path.mkdir(mode=0o700)
-    runtime = tmp_path / "runtime" if location in {"runtime", "shared-runtime"} else temporary / "runtime"
-    home = tmp_path / "home" if location in {"home", "shared-runtime"} else source / "home"
+    runtime = temporary / "runtime" if location in {"fallback", "home"} else tmp_path / "runtime"
+    home = tmp_path / "home" if location in {"home", "shared-runtime", "symlinked-runtime"} else source / "home"
     runtime.mkdir(mode=0o700)
     home.mkdir(mode=0o700)
     if location == "shared-runtime":
         runtime.chmod(0o770)
-    expected = {"runtime": runtime, "home": home, "fallback": temporary, "shared-runtime": home}[location]
+    if location == "symlinked-runtime":
+        runtime.rename(tmp_path / "runtime-target")
+        runtime.symlink_to(tmp_path / "runtime-target", target_is_directory=True)
+    expected = {"runtime": runtime, "home": home, "fallback": temporary,
+                "shared-runtime": home, "symlinked-runtime": home}[location]
     env = {"PATH": ISOLATED_PATH, "XDG_RUNTIME_DIR": str(runtime), "HOME": str(home), "TMPDIR": str(temporary)}
-    proc = subprocess.run(["bash", "-c", '. "$1"; codex_private_home fixture.XXXXXX "$2" "$3"',
+    proc = subprocess.run(["bash", "-c", '. "$1"; codex_private_home fixture.XXXXXX "$2" "$3" "$BASHPID"',
                            "probe", str(CHILD_ENV_HELPER), str(source), str(work)],
                           cwd=work, env=env, capture_output=True, text=True, timeout=10)
     assert proc.returncode == 0, proc.stderr
     private = Path(proc.stdout.strip())
     assert private.parent == expected and private.stat().st_mode & 0o777 == 0o700
-    private.rmdir()
+    assert (private / "runner.pid").read_text().strip().isdigit()
+    shutil.rmtree(private)
+
+
+def test_stale_private_home_sweep_respects_path_ownership_age_and_live_pid(tmp_path: Path) -> None:
+    work, source = tmp_path / "work", tmp_path / "codex-review-home.source"
+    work.mkdir()
+    source.mkdir(mode=0o700)
+    old = time.time() - 25 * 60 * 60
+    for name in ("codex-auto-home.abc123", "codex-review-home.new123", "codex-auto-home.live12", "wrong-prefix.abc123"):
+        candidate = tmp_path / name
+        candidate.mkdir(mode=0o700)
+        (candidate / "credential-canary").touch()
+        if name == "codex-auto-home.live12":
+            (candidate / "runner.pid").write_text(f"{os.getpid()}\n")
+        if name != "codex-review-home.new123":
+            os.utime(candidate, (old, old))
+    link = tmp_path / "codex-review-home.sym123"
+    link.symlink_to(source, target_is_directory=True)
+    os.utime(link, (old, old), follow_symlinks=False)
+    os.utime(source, (old, old))
+    subprocess.run(["bash", "-c", '. "$1"; codex_sweep_private_homes "$2" "$3" "$4"',
+                    "probe", str(CHILD_ENV_HELPER), str(source), str(work), str(tmp_path)],
+                   check=True, capture_output=True, text=True, timeout=10)
+    assert not (tmp_path / "codex-auto-home.abc123").exists()
+    for name in ("codex-review-home.new123", "codex-auto-home.live12", "wrong-prefix.abc123"):
+        assert (tmp_path / name / "credential-canary").is_file()
+    assert source.is_dir() and link.is_symlink()
+
+
+@pytest.mark.skipif(os.geteuid() != 0, reason="requires root to plant a foreign-owned stale directory")
+def test_stale_sweep_leaves_a_foreign_owned_private_home(tmp_path: Path) -> None:
+    stale = tmp_path / "codex-review-home.notown"
+    stale.mkdir(mode=0o700)
+    os.chown(stale, 65534, 65534)
+    old = time.time() - 25 * 60 * 60
+    os.utime(stale, (old, old))
+    subprocess.run(["bash", "-c", '. "$1"; codex_sweep_private_homes "$2/source" "$2/work" "$2"',
+                    "probe", str(CHILD_ENV_HELPER), str(tmp_path)], check=True, capture_output=True, timeout=10)
+    assert stale.is_dir()
 
 
 def _git(*args: str, cwd: Path, env: dict[str, str]) -> None:
@@ -962,11 +1014,11 @@ def _review_env_fixture(tmp_path: Path, managed: bool) -> tuple[Path, dict[str, 
     return work, env
 
 
-def _assert_review_child_env(seen: list[str], mode: str) -> None:
+def _assert_review_child_env(seen: list[str], mode: str, *, requires_login: bool = True) -> None:
     leaked = {"kyle-token-present", "provider-credential-present", "gh-token-present", "ssh-agent-present"}
     assert leaked.isdisjoint(seen), f"caller credentials reached Codex: {leaked.intersection(seen)}"
     assert "certificate-readable" in seen
-    assert "dedicated-login-readable" in seen
+    assert ("dedicated-login-readable" in seen) == requires_login
     assert "real-home-hidden" in seen
     assert f"mode={mode}" in seen
 
@@ -976,7 +1028,7 @@ def _assert_review_probe_env(tmp_path: Path, mode: str) -> None:
     # Scope help/read, network help, and both calls through net_sandbox.
     assert not empty and len(probes) == 5
     for probe in probes:
-        _assert_review_child_env(probe.splitlines(), mode)
+        _assert_review_child_env(probe.splitlines(), mode, requires_login=False)
 
 
 def _assert_review_env_names(tmp_path: Path, env: dict[str, str], git_entries: int) -> None:
@@ -1291,6 +1343,27 @@ def test_review_cleans_the_private_home_and_keeps_output_on_signal(
         assert_private_codex_home(work, source, {})
     finally:
         _cleanup_stream(out)
+
+
+@requires_git
+@pytest.mark.parametrize("probe", ["--version", "sandbox"])
+@pytest.mark.parametrize("interruption", [signal.SIGINT, signal.SIGTERM, signal.SIGHUP])
+def test_review_interrupts_a_stalled_probe_before_copying_auth(
+    tmp_path: Path, probe: str, interruption: signal.Signals,
+) -> None:
+    work, env = _fixture(tmp_path)
+    configure_review_stub(tmp_path / "stub/codex-child", {**env, "STUB_STALL_PROBE": probe})
+    proc = subprocess.Popen(["bash", str(HELPER), "--transcript", str(tmp_path / "transcript.md")],
+                            cwd=work, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                            start_new_session=True)
+    ready = tmp_path / "stalled-probe-ready"
+    out, err = interrupt_after_child_start(proc, ready, interruption)
+    assert proc.returncode == 128 + interruption, out + err
+    assert re.findall(r"^CODEX_REVIEW_EXIT=\d+$", err, re.M) == [f"CODEX_REVIEW_EXIT={proc.returncode}"]
+    assert not (tmp_path / "probe-auth-seen").exists(), "probe had a copied credential"
+    probe_home = Path((tmp_path / "stalled-probe-home").read_text(encoding="utf-8").strip())
+    assert not probe_home.exists()
+    assert "exec" not in _calls(env)
 
 
 @requires_git

@@ -328,11 +328,14 @@ trap 'review_cleanup; rm -f -- "$DIFF_FILE"' EXIT
 trap 'review_signal 129' HUP
 trap 'review_signal 130' INT
 trap 'review_signal 143' TERM
-if ! REVIEW_HOME=$(codex_private_home codex-review-home.XXXXXX "$CODEX_HOME" "$config_worktree") || [ ! -d "$REVIEW_HOME" ] \
+review_runner_pid=$BASHPID
+if ! REVIEW_HOME=$(codex_private_home codex-review-home.XXXXXX "$CODEX_HOME" "$config_worktree" "$review_runner_pid") ||
+    [ ! -d "$REVIEW_HOME" ] \
     || ! mkdir -p "$REVIEW_HOME/.config/gh"; then
     echo "CODEX_REVIEW: unavailable (could not create an empty HOME for the reviewer; refusing to run it with the caller's credentials)" >&2; rm -f "$DIFF_FILE"; exit 3
 fi
-if ! codex_check_config "$CODEX_HOME" "$config_worktree" "$REVIEW_HOME/codex"; then
+if ! codex_run_child "$PWD" /dev/null "" "" \
+    codex_check_config "$CODEX_HOME" "$config_worktree" "$REVIEW_HOME/probe-codex" probe; then
     echo "CODEX_REVIEW: unavailable (Codex config check failed)" >&2
     exit 3
 fi
@@ -347,7 +350,7 @@ done
 # its tools by environment inheritance. Probe with the same Codex environment
 # as exec, so the scope/network measurements use the same runtime settings.
 review_env=(
-    PATH="$PATH" HOME="$REVIEW_HOME" CODEX_HOME="$REVIEW_HOME/codex"
+    PATH="$PATH" HOME="$REVIEW_HOME"
     GH_CONFIG_DIR="$REVIEW_HOME/.config/gh" GIT_TERMINAL_PROMPT=0
     GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL="$REVIEW_HOME/.gitconfig"
     GIT_ASKPASS=false GIT_SSH_COMMAND=false LC_ALL=C LANG=C
@@ -360,14 +363,14 @@ if ! codex_git_isolation review "$REVIEW_HOME"; then
     rm -f "$DIFF_FILE"
     exit 3
 fi
-review_env+=("${CODEX_GIT_RESET_ENV[@]}")
-env -i "${review_env[@]}" codex --version
+review_env+=("${CODEX_GIT_RESET_ENV[@]}" CODEX_HOME="$REVIEW_HOME/probe-codex")
+codex_run_child "$PWD" /dev/null "" "" env -i "${review_env[@]}" codex --version
 
 # Scope probe (issue #1261). A sandbox that cannot start makes the review
 # file-blind while it still reports findings, so measure it before the run.
 if [ "$REVIEW_SANDBOX" = "danger-full-access" ]; then
     REVIEW_SCOPE="full"
-elif ! env -i "${review_env[@]}" codex sandbox --help >/dev/null 2>&1; then
+elif ! codex_run_child "$PWD" /dev/null /dev/null /dev/null env -i "${review_env[@]}" codex sandbox --help; then
     REVIEW_SCOPE="unverified"
 # The probe READS a tracked repository file under the sandbox, not merely
 # starts it: startup alone does not prove the reviewer can read the tree
@@ -380,8 +383,8 @@ elif ! PROBE_ROOT="$(git rev-parse --show-toplevel)" || ! PROBE_FILE="$(
             [ -f "$PROBE_ROOT/$f" ] && [ -r "$PROBE_ROOT/$f" ] && { printf '%s' "$f"; break; }
         done < <(git -C "$PROBE_ROOT" ls-files -z))" || [ -z "$PROBE_FILE" ]; then
     REVIEW_SCOPE="unverified"
-elif (cd "$PROBE_ROOT" && env -i "${review_env[@]}" codex sandbox "${CODEX_CHILD_CONFIG[@]}" \
-    -c 'sandbox_mode="read-only"' -- head -c 1 -- "$PROBE_FILE") >/dev/null 2>&1; then
+elif codex_run_child "$PROBE_ROOT" /dev/null /dev/null /dev/null env -i "${review_env[@]}" codex sandbox \
+    "${CODEX_CHILD_CONFIG[@]}" -c 'sandbox_mode="read-only"' -- head -c 1 -- "$PROBE_FILE"; then
     REVIEW_SCOPE="full"
 else
     REVIEW_SCOPE="diff-only"
@@ -427,21 +430,24 @@ esac
 NET_PROBE_URL="https://api.github.com/"
 NET_BLOCKED_RCS="6 7 28"
 net_sandbox() {
-    env -i "${review_env[@]}" codex sandbox "${CODEX_CHILD_CONFIG[@]}" -c 'sandbox_mode="read-only"' -- "$@"
+    codex_run_child "$PWD" /dev/null /dev/null /dev/null env -i "${review_env[@]}" codex sandbox \
+        "${CODEX_CHILD_CONFIG[@]}" -c 'sandbox_mode="read-only"' -- "$@"
 } # net_sandbox
 if [ "$REVIEW_SANDBOX" = "danger-full-access" ]; then
     REVIEW_NETWORK="open"
-elif ! command -v curl >/dev/null 2>&1 || ! env -i "${review_env[@]}" codex sandbox --help >/dev/null 2>&1; then
+elif ! command -v curl >/dev/null 2>&1 ||
+    ! codex_run_child "$PWD" /dev/null /dev/null /dev/null env -i "${review_env[@]}" codex sandbox --help; then
     REVIEW_NETWORK="unverified"
-elif ! net_sandbox true >/dev/null 2>&1; then
+elif ! net_sandbox true; then
     REVIEW_NETWORK="unverified"
 else
-    net_sandbox curl -sS -o /dev/null --max-time 5 "$NET_PROBE_URL" >/dev/null 2>&1
+    net_sandbox curl -sS -o /dev/null --max-time 5 "$NET_PROBE_URL"
     NET_RC=$?
     if [ "$NET_RC" -eq 0 ]; then
         REVIEW_NETWORK="open"
     elif case " $NET_BLOCKED_RCS " in *" $NET_RC "*) true ;; *) false ;; esac \
-            && curl -sS -o /dev/null --max-time 5 "$NET_PROBE_URL" >/dev/null 2>&1; then
+            && codex_run_child "$PWD" /dev/null /dev/null /dev/null \
+                curl -sS -o /dev/null --max-time 5 "$NET_PROBE_URL"; then
         REVIEW_NETWORK="blocked"
     else
         REVIEW_NETWORK="unverified"
@@ -517,6 +523,14 @@ FINDINGS=$(mktemp /tmp/codex-review-findings.XXXXXX)
 # silently matches every rollout on the host instead of this run's.
 STREAM=$(mktemp /tmp/codex-review-stream.XXXXXX)
 
+if ! codex_run_child "$PWD" /dev/null "" "" \
+    codex_check_config "$CODEX_HOME" "$config_worktree" "$REVIEW_HOME/codex"; then
+    echo "CODEX_REVIEW: unavailable (could not prepare the private Codex login)" >&2
+    rm -f -- "$STREAM" "$FINDINGS"
+    exit 3
+fi
+review_env[-1]="CODEX_HOME=$REVIEW_HOME/codex"
+
 REVIEW_PROMPT="You are reviewing a code change as an independent reviewer. The unified diff is provided on stdin. ${SCOPE_LINE} ${NETWORK_LINE} Review intent/context: ${CONTEXT:-none provided}.${LANES_LINE}
 
 Before inspecting the change, if repository execution is available, execute exactly 'git rev-parse HEAD' as a separate shell tool call and retain its result. Never copy a head from this prompt or from session startup metadata. If execution is unavailable, review only the exact stdin patch; its runtime-captured bytes bind the reviewed artifact.
@@ -551,7 +565,7 @@ Severity is one of CRITICAL, HIGH, MEDIUM, LOW. Order findings most severe first
 
 For each instrument this change adds or modifies (a check, gate, guard, tripwire or allowlist), name the concrete input that would make that instrument report the OTHER verdict - name the input, not the intention. If the change modifies no instrument, write exactly 'None - no instrument changed.' so an absent section is distinguishable from a considered zero."
 
-codex_run_child "$DIFF_FILE" "$STREAM" "" env -i "${review_env[@]}" codex exec \
+codex_run_child "$PWD" "$DIFF_FILE" "$STREAM" "" env -i "${review_env[@]}" codex exec \
     --sandbox "$REVIEW_SANDBOX" \
     "${CODEX_CHILD_CONFIG[@]}" \
     -c 'cli_auth_credentials_store="file"' \

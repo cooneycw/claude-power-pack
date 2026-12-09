@@ -68,13 +68,13 @@ CODEX_CHILD_PID=""
 trap 'codex_exit_on_signal 129' HUP
 trap 'codex_exit_on_signal 130' INT
 trap 'codex_exit_on_signal 143' TERM
+runner_pid=$BASHPID
 
-if ! auto_home=$(codex_private_home codex-auto-home.XXXXXX "$codex_home" "$worktree") ||
+if ! auto_home=$(codex_private_home codex-auto-home.XXXXXX "$codex_home" "$worktree" "$runner_pid") ||
     ! mkdir -p -- "$auto_home/.config/gh"; then
     echo "STOP: could not create a private HOME for Codex" >&2
     exit 1
 fi
-codex_check_config "$codex_home" "$worktree" "$auto_home/codex" || exit 1
 auto_git_config="$auto_home/.gitconfig"
 if ! git config --file "$auto_git_config" safe.directory "$worktree"; then
     echo "STOP: could not configure Git for the selected worktree" >&2
@@ -125,7 +125,8 @@ else
 fi
 
 # Keep the status of the unpiped Codex call and the retry's separate stderr.
-codex_run_child /dev/null "$output" "$stderr_output" \
+codex_run_child "$PWD" /dev/null "" "" codex_check_config "$codex_home" "$worktree" "$auto_home/codex" || exit 1
+codex_run_child "$PWD" /dev/null "$output" "$stderr_output" \
     env -i "${auto_env[@]}" codex exec --json "${CODEX_CHILD_CONFIG[@]}" -c 'cli_auth_credentials_store="file"' \
     -C "$worktree" --sandbox "$sandbox" -- "$prompt"
 child_exit=$?

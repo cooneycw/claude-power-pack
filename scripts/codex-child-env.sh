@@ -10,23 +10,98 @@ CODEX_CHILD_CONFIG=(
     -c 'shell_environment_policy={inherit="all",ignore_default_excludes=true,set={},exclude=[],include_only=[]}'
 )
 
+codex_sweep_private_homes() {
+    python3 -I - "$@" <<'PY'
+import os
+import re
+import shutil
+import stat
+import sys
+import time
+from pathlib import Path
+
+prefix = re.compile(r"codex-(auto|review)-home\.[a-zA-Z0-9]{6}\Z")
+protected = tuple(Path(path).resolve() for path in sys.argv[1:3])
+cutoff = time.time() - 24 * 60 * 60
+uid = os.geteuid()
+directory = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+
+
+def running(child):
+    try:
+        fd = os.open("runner.pid", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=child)
+    except FileNotFoundError:
+        return False
+    with os.fdopen(fd, "rb") as marker:
+        info = os.fstat(marker.fileno())
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != uid or info.st_size > 24:
+            return True
+        pid = int(marker.read().strip())
+    if pid <= 0:
+        return True
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        pass
+    return True
+
+
+def sweep(parent):
+    fd = os.open(parent, directory)
+    try:
+        with os.scandir(fd) as entries:
+            for entry in entries:
+                if not prefix.fullmatch(entry.name):
+                    continue
+                path = parent / entry.name
+                if any(path == root or path in root.parents for root in protected):
+                    continue
+                try:
+                    found = entry.stat(follow_symlinks=False)
+                    if not stat.S_ISDIR(found.st_mode) or found.st_uid != uid or found.st_mtime >= cutoff:
+                        continue
+                    child = os.open(entry.name, directory, dir_fd=fd)
+                    try:
+                        opened = os.fstat(child)
+                        if (opened.st_dev, opened.st_ino) != (found.st_dev, found.st_ino) or running(child):
+                            continue
+                        shutil.rmtree(entry.name, dir_fd=fd)
+                    finally:
+                        os.close(child)
+                except (OSError, ValueError):
+                    continue
+    finally:
+        os.close(fd)
+
+
+if shutil.rmtree.avoids_symlink_attacks:
+    for parent in set(map(Path, sys.argv[3:])):
+        try:
+            sweep(parent)
+        except OSError:
+            continue
+PY
+}
+
 codex_private_home() {
-    local pattern=$1 source=$2 worktree=$3 temporary candidate parent mode private
+    local pattern=$1 source=$2 worktree=$3 runner_pid=$4 temporary candidate parent mode private
+    local -a parents=()
+    source=$(CDPATH='' cd -- "$source" && pwd -P) || return 1
+    worktree=$(CDPATH='' cd -- "$worktree" && pwd -P) || return 1
     [[ $source != / && $worktree != / ]] || return 1
     temporary=$(CDPATH='' cd -- "${TMPDIR:-/tmp}" && pwd -P) || return 1
     # Codex's release CLI declines to create apply_patch aliases under TMPDIR.
     for candidate in "${XDG_RUNTIME_DIR:-}" "${HOME:-}"; do
-        [[ -n $candidate && $temporary != / ]] || continue
+        [[ -n $candidate && $temporary != / && ! -L ${candidate%/} ]] || continue
         parent=$(CDPATH='' cd -- "$candidate" && pwd -P) 2>/dev/null || continue
         [[ $parent != / && $parent != "$temporary" && $parent != "$temporary/"* &&
            $parent != "$source" && $parent != "$source/"* &&
            $parent != "$worktree" && $parent != "$worktree/"* && -O $parent && -w $parent ]] || continue
         mode=$(stat -c '%a' -- "$parent") || continue
         (( (8#$mode & 022) == 0 )) || continue
-        if private=$(mktemp -d -- "$parent/$pattern"); then
-            printf '%s\n' "$private"
-            return 0
-        fi
+        parents+=("$parent")
     done
     if [[ $temporary == "$source" || $temporary == "$source/"* ||
           $temporary == "$worktree" || $temporary == "$worktree/"* ]]; then
@@ -34,7 +109,19 @@ codex_private_home() {
         [[ $temporary != "$source" && $temporary != "$source/"* &&
            $temporary != "$worktree" && $temporary != "$worktree/"* ]] || return 1
     fi
-    mktemp -d -- "$temporary/$pattern"
+    parents+=("$temporary")
+    codex_sweep_private_homes "$source" "$worktree" "${parents[@]}" || :
+    for parent in "${parents[@]}"; do
+        if private=$(mktemp -d -- "$parent/$pattern"); then
+            if ! printf '%s\n' "$runner_pid" > "$private/runner.pid"; then
+                rm -r -- "$private"
+                return 1
+            fi
+            printf '%s\n' "$private"
+            return 0
+        fi
+    done
+    return 1
 }
 
 codex_check_config() {
@@ -42,7 +129,7 @@ codex_check_config() {
         echo "Codex config check requires Python 3.11 or later (tomllib)" >&2
         return 1
     fi
-    python3 -I - "$1" "$2" "$PWD" "${3-}" <<'PY'
+    python3 -I - "$1" "$2" "$PWD" "${3-}" "${4-}" <<'PY'
 import json
 import os
 import stat
@@ -84,12 +171,20 @@ def read_config(path, label):
         sys.exit(f"Codex config check could not read or parse {label}")
 
 
-def copy_login(source, target):
+def read_login(source):
     try:
         payload = source.read_bytes()
         login = json.loads(payload)
         if not isinstance(login, dict):
             raise ValueError("expected an auth object")
+        return payload, login
+    except (OSError, ValueError):
+        sys.exit("Codex config check requires a readable, valid CODEX_HOME/auth.json")
+
+
+def copy_login(source, target):
+    payload, login = read_login(source)
+    try:
         tokens = login.get("tokens")
         if isinstance(tokens, dict) and "refresh_token" in tokens:
             # Codex 0.167.1 requires the field even for an access-only login.
@@ -99,12 +194,13 @@ def copy_login(source, target):
         with os.fdopen(fd, "wb") as handle:
             handle.write(payload)
             os.fchmod(handle.fileno(), 0o400)
-    except (OSError, ValueError, UnicodeError):
-        sys.exit("Codex config check could not copy a readable, valid CODEX_HOME/auth.json")
+    except (OSError, ValueError):
+        sys.exit("Codex config check could not copy CODEX_HOME/auth.json")
 
 
 home, root, cwd = (Path(arg).resolve() for arg in sys.argv[1:4])
 destination = Path(sys.argv[4]) if sys.argv[4] else None
+probe_only = sys.argv[5] == "probe"
 layers = [
     ("/etc/codex/config.toml", Path("/etc/codex/config.toml")),
 ]
@@ -139,9 +235,15 @@ if destination is not None:
         destination.mkdir(mode=0o700)
         destination.chmod(0o700)
         (destination / "config.toml").write_text("".join(config), encoding="utf-8")
-        (destination / "sessions").symlink_to(sessions, target_is_directory=True)
     except (OSError, UnicodeError):
         sys.exit("Codex config check could not prepare the private CODEX_HOME")
+    if probe_only:
+        read_login(home / "auth.json")
+        sys.exit(0)
+    try:
+        (destination / "sessions").symlink_to(sessions, target_is_directory=True)
+    except OSError:
+        sys.exit("Codex config check could not link CODEX_HOME/sessions")
     copy_login(home / "auth.json", destination / "auth.json")
     named_omissions = {
         "approval_policy", "check_for_update_on_startup", "env", "hooks", "log_dir", "mcp_servers", "notify",
@@ -158,25 +260,31 @@ PY
 
 codex_exit_on_signal() {
     if [[ -n ${CODEX_CHILD_PID:-} ]]; then
-        kill -TERM "$CODEX_CHILD_PID" 2>/dev/null || :
+        kill -TERM -- "-$CODEX_CHILD_PID" 2>/dev/null || :
         wait "$CODEX_CHILD_PID" || :
     fi
     exit "$1"
 }
 
 codex_run_child() {
-    local input=$1 output=$2 error=$3
-    shift 3
-    # Redirect the child only, keeping signal and exit markers on the runner's streams.
-    if [[ $error == "$output" ]]; then
-        "$@" <"$input" >"$output" 2>&1 &
-    elif [[ -z $error ]]; then
-        "$@" <"$input" >"$output" &
-    else
-        "$@" <"$input" >"$output" 2>"$error" &
-    fi
+    local directory=$1 input=$2 output=$3 error=$4 status=0
+    shift 4
+    # Put the job in its own process group and keep runner signal output separate.
+    set -m
+    (
+        cd -- "$directory" || exit 1
+        if [[ -z $output ]]; then
+            "$@" <"$input"
+        elif [[ $error == "$output" ]]; then
+            "$@" <"$input" >"$output" 2>&1
+        elif [[ -z $error ]]; then
+            "$@" <"$input" >"$output"
+        else
+            "$@" <"$input" >"$output" 2>"$error"
+        fi
+    ) &
     CODEX_CHILD_PID=$!
-    local status=0
+    set +m
     wait "$CODEX_CHILD_PID" || status=$?
     CODEX_CHILD_PID=""
     return "$status"

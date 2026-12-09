@@ -24,6 +24,14 @@ The built-in Codex credential writer follows writable symlinks, which is
 why the private credential is a regular file. Commands with full filesystem
 access retain the account's permissions on absolute paths.
 
+Review version and sandbox probes use their own filtered configuration
+without a credential copy. The execution home gets its copy after the
+probes. Each probe and execution run has its own process group, which the
+runner can stop on interrupt before removing private files. The preferred
+placement also keeps the execution home outside the default writable roots
+of workspace-write. A same-UID command can change files in a writable
+root even when their mode is `0400`.
+
 The generated `config.toml` copies `model` and `model_reasoning_effort` when
 present. Put these settings at top level in the caller's `CODEX_HOME/config.toml`
 if they were previously selected through a profile. Codex 0.167.1 rejects
@@ -55,11 +63,21 @@ the refused families because it does not prepare a filtered child.
 The private `sessions/` link writes rollouts to the original directory
 used by CPP receipts and the original Kyle native-history mount. The private
 SQLite caches, logs, installation ID and other state are discarded at cleanup.
-Native rollout lookup and CPP receipt model lookup still use the original
-history. Features requiring discarded state, such as resuming by a private
-state database or relying on private logs, are outside the runner contract.
+The child Codex core can read the existing history through that link, with
+the same reach as a direct `CODEX_HOME`. A command in full-access mode can
+also write any original history permitted by the account. CPP receipts read
+the original sessions root directly, so replacing the private link changes
+where that run's rollout lands and can prevent its receipt. Features that
+require the private state database or logs are outside the runner contract.
 The runner cleans up its private home at exit and on `INT`, `TERM` and `HUP`.
 The file-capture paths and exit markers belong to the caller.
+
+`SIGKILL` and a host crash can leave the access-only copy in its `0700`
+directory. On startup either runner scans its eligible parents for owned
+`codex-auto-home.XXXXXX` and `codex-review-home.XXXXXX` directories older
+than 24 hours. It skips directories with a live recorded PID and preserves
+symbolic links, other owners' directories, and the original home and worktree.
+The cleanup deletes directory entries without following their links.
 
 The installed Codex app-server wrote a rollout through the sessions link
 outside its worktree without a model call. This measured the core process.

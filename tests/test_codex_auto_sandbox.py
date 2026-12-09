@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import shlex
@@ -10,6 +11,7 @@ import signal
 import subprocess
 import sys
 import threading
+import time
 import uuid
 from functools import partial
 from http.server import BaseHTTPRequestHandler, SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -227,6 +229,7 @@ def auto_run(tmp_path: Path):
         'fi\n'
         'if [ -n "$STUB_JSONL" ]; then cat "$STUB_JSONL"; else echo jsonl-output; echo error-output >&2; fi\n'
         'if [ "$STUB_BLOCK" = 1 ]; then\n'
+        '  echo "$$" > ../fixture-child-pid\n'
         '  mv ../child-home-observed.json ../child-home-ready\n'
         '  exec sleep 60\n'
         'fi\n'
@@ -542,6 +545,45 @@ def test_implementation_cleans_the_private_home_and_keeps_output_on_signal(auto_
     assert "jsonl-output" in log and REFRESH_CANARY not in out + err + log
     ready.rename(checkout.parent / "child-home-observed.json")
     assert_private_codex_home(checkout, source, {})
+
+
+@requires_git
+def test_next_start_removes_a_stale_access_only_copy_after_sigkill(auto_run) -> None:
+    checkout, _, _, _, invoke = auto_run
+    root = checkout.parent
+    source = root / "codex-home"
+    auth = source / "auth.json"
+    auth.write_bytes(AUTH_FIXTURE)
+    temporary = root / "temporary"
+    temporary.mkdir()
+    overrides = {"TMPDIR": str(temporary)}
+    proc = invoke(observe_private_home=True, block=True, overrides=overrides)
+    ready = root / "child-home-ready"
+    deadline = time.monotonic() + 8
+    while not ready.exists() and proc.poll() is None and time.monotonic() < deadline:
+        time.sleep(0.02)
+    group = None
+    try:
+        assert ready.exists()
+        child_pid = int((root / "fixture-child-pid").read_text())
+        group = os.getpgid(child_pid)
+        assert group not in {os.getpgrp(), proc.pid}
+    finally:
+        if proc.poll() is None:
+            os.killpg(proc.pid, signal.SIGKILL)
+        if group is not None:
+            os.killpg(group, signal.SIGKILL)
+        proc.communicate(timeout=8)
+    assert proc.returncode == -signal.SIGKILL
+    private = Path(json.loads(ready.read_text())["path"]).parent
+    copy = private / "codex/auth.json"
+    assert copy.is_file() and copy.stat().st_mode & 0o777 == 0o400
+    assert not json.loads(copy.read_bytes())["tokens"]["refresh_token"]
+    old = time.time() - 25 * 60 * 60
+    os.utime(private, (old, old))
+    restarted = invoke(overrides=overrides)
+    assert restarted.returncode == 0, restarted.stdout + restarted.stderr
+    assert not private.exists() and auth.read_bytes() == AUTH_FIXTURE
 
 
 @requires_git
