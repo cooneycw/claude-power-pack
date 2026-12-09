@@ -23,7 +23,7 @@ from zipfile import ZipFile
 import pytest
 from markdown_it import MarkdownIt
 
-from tests.isolated_env import ISOLATED_PATH
+from tests.isolated_env import ISOLATED_PATH, stage_python3
 from tests.test_codex_review_run import (
     AUTH_FIXTURE,
     CODEX_HOME_OBSERVER,
@@ -175,6 +175,7 @@ def auto_run(tmp_path: Path):
     checkout.mkdir()
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
+    stage_python3(bin_dir)
     home = tmp_path / "home"
     home.mkdir()
     codex_home = fixture_codex_home(tmp_path / "codex-home")
@@ -348,10 +349,10 @@ def test_implementation_child_uses_only_allowed_environment(auto_run, authentica
         overrides={**seeds, "CODEX_HOME": str(codex_home), "TMPDIR": str(scratch), "TERM": "dumb"},
         exercise_transport=True,
     )
+    assert proc.returncode == 0 and "codex exited 0;" in proc.stdout, proc.stdout + proc.stderr
     seen = set((checkout / "env-names").read_text(encoding="utf-8").splitlines())
     assert set(seeds).isdisjoint(seen), f"caller credentials reached Codex: {set(seeds) & seen}"
     assert {"PATH", "HOME", "CODEX_HOME", "CODEX_AUTO_SANDBOX", "TMPDIR", "TERM"} <= seen
-    assert proc.returncode == 0 and "codex exited 0;" in proc.stdout, proc.stdout + proc.stderr
     subject = subprocess.check_output(["git", "log", "-1", "--format=%s"], cwd=checkout, text=True)
     assert subject.strip() == "fixture-child"
     assert (checkout / "tool-make").read_text(encoding="utf-8").startswith("GNU Make")
@@ -657,6 +658,40 @@ def _wait_for_launch_fixture(proc: subprocess.Popen[str], ready: Path) -> None:
     while not ready.exists() and proc.poll() is None and time.monotonic() < deadline:
         time.sleep(0.02)
     assert ready.exists(), "the transaction fixture did not reach its synchronization point"
+
+
+@pytest.mark.parametrize("entry", ["private_home", "launch_implementation"])
+def test_child_environment_refuses_missing_python_before_staging(launch_transaction, tmp_path: Path,
+                                                                 entry: str) -> None:
+    _, capture, base, _ = launch_transaction
+    source = tmp_path / "source"
+    work = tmp_path / "work"
+    tools = tmp_path / "no-python"
+    runtime = tmp_path / "runtime"
+    temporary = tmp_path / "temporary"
+    for path in (source, work, tools, runtime, temporary):
+        path.mkdir()
+    for name in ("mkdir", "stat", "mktemp", "rm"):
+        executable = shutil.which(name)
+        assert executable is not None
+        (tools / name).symlink_to(executable)
+    assert shutil.which("python3", path=str(tools)) is None
+    bash = shutil.which("bash")
+    assert bash is not None
+    if entry == "private_home":
+        args = ["codex-auto-home.XXXXXX", str(source), str(work), str(os.getpid())]
+    else:
+        args = [str(source), str(work), str(capture.parent), str(base.parent), str(capture), str(capture), str(base),
+                "candidate", str(tmp_path / "result"), str(tmp_path / "journal"),
+                str(base.parent / ".delegated-launch.lock"), "0", sys.executable, "-c", "print('unexpected')"]
+    proc = subprocess.run([bash, "-c", '. "$1"; entry=$2; shift 2; "$entry" "$@"', "probe",
+                           str(CHILD_ENV_HELPER), f"codex_{entry}", *args],
+                          env={"PATH": str(tools), "TMPDIR": str(temporary), "XDG_RUNTIME_DIR": str(runtime)},
+                          capture_output=True, text=True, timeout=10)
+    assert proc.returncode == 1 and "Python 3.11 or later (tomllib)" in proc.stderr, proc.stdout + proc.stderr
+    assert "command not found" not in proc.stderr and not proc.stdout
+    assert capture.read_bytes() == b"prior-stream\n" and base.read_bytes() == b"prior-head\n"
+    assert not (tmp_path / "journal").exists() and not list(runtime.iterdir())
 
 
 @pytest.mark.parametrize("overlap", ["lock", "new-inode", "same-inode"])

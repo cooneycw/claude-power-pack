@@ -10,7 +10,15 @@ CODEX_CHILD_CONFIG=(
     -c 'shell_environment_policy={inherit="all",ignore_default_excludes=true,set={},exclude=[],include_only=[]}'
 )
 
+codex_require_python() {
+    if ! python3 -I -c 'import tomllib' >/dev/null 2>&1; then
+        echo "Codex config check requires Python 3.11 or later (tomllib)" >&2
+        return 1
+    fi
+}
+
 codex_sweep_private_homes() {
+    command -v python3 >/dev/null || return 1
     python3 -I - "$@" <<'PY'
 import json
 import os
@@ -117,6 +125,7 @@ codex_private_home() {
     local pattern=$1 source=$2 worktree=$3 runner_pid=$4 temporary caller_home candidate parent mode private
     local dedicated="/var/tmp/cpp-codex-$EUID" fallback=/tmp
     local -a parents=()
+    codex_require_python || return 1
     source=$(CDPATH='' cd -- "$source" && pwd -P) || return 1
     worktree=$(CDPATH='' cd -- "$worktree" && pwd -P) || return 1
     [[ $source != / && $worktree != / ]] || return 1
@@ -168,10 +177,7 @@ codex_private_home() {
 }
 
 codex_check_config() {
-    if ! python3 -I -c 'import tomllib' >/dev/null 2>&1; then
-        echo "Codex config check requires Python 3.11 or later (tomllib)" >&2
-        return 1
-    fi
+    codex_require_python || return 1
     python3 -I - "$1" "$2" "$PWD" "${3-}" "${4-}" <<'PY'
 import json
 import os
@@ -352,6 +358,7 @@ codex_run_child() {
 codex_launch_implementation() {
     local source=$1 worktree=$2 capture_parent=$3 gitdir=$4
     shift 4
+    codex_require_python || return 1
     codex_sweep_private_homes "$source" "$worktree" --launch-staging "$capture_parent" "$gitdir" || :
     python3 -I - "$@" <<'PY'
 import fcntl

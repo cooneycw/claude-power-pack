@@ -28,7 +28,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.isolated_env import ISOLATED_PATH
+from tests.isolated_env import ISOLATED_PATH, stage_python3
 from tests.test_code_review_sandbox_scope import _step3_block
 from tests.test_codex_review_run import configure_review_stub, fixture_codex_home
 
@@ -69,6 +69,7 @@ SCOPES = {
 def _run(tmp_path: Path, patch: bytes | None, **extra: str) -> dict[str, str]:
     stub_dir = tmp_path / "stub"
     stub_dir.mkdir()
+    stage_python3(stub_dir)
     for name, text in (("codex", STUB), ("curl", "#!/bin/sh\nexit 7\n")):
         (stub_dir / name).write_text(text, encoding="utf-8")
         (stub_dir / name).chmod(0o755)
@@ -123,7 +124,7 @@ def test_a_patch_at_or_under_the_threshold_is_piped_at_every_scope(tmp_path: Pat
     """The other verdict: it is the size that blocks, and exactly at the margin boundary is still sent."""
     result = _run(tmp_path, b"x" * size, **SCOPES[scope])
     assert "blocked" not in result["all"], result["all"]
-    assert f"CODEX_REVIEW_SCOPE: {scope}" in result["out"]
+    assert f"CODEX_REVIEW_SCOPE: {scope}" in result["out"], result["all"]
     assert result["calls"].endswith("exec"), "the review did not run"
     assert int(result["stdin_bytes"]) == size, "the patch itself was not what was piped"
 

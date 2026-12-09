@@ -35,7 +35,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.isolated_env import ISOLATED_PATH
+from tests.isolated_env import ISOLATED_PATH, stage_python3
 from tests.test_codex_review_run import configure_review_stub, fixture_codex_home, review_stage
 
 REPO = Path(__file__).resolve().parent.parent
@@ -129,6 +129,7 @@ def _run(tmp_path: Path, local_cfg: tuple[tuple[str, str], ...] = (), repo: bool
          **extra: str) -> tuple[subprocess.CompletedProcess[str], str, str]:
     stub_dir = tmp_path / "stub"
     stub_dir.mkdir()
+    stage_python3(stub_dir)
     for name, body in (("codex", CODEX_STUB), ("curl", CURL_STUB), ("mktemp", MKTEMP_STUB)):
         f = stub_dir / name
         f.write_text(body, encoding="utf-8")
