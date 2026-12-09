@@ -35,8 +35,11 @@ root even when their mode is `0400`.
 On interrupt the runner sends `TERM` to the process group, waits up to about
 two seconds, and sends `KILL` if the group remains. The version probe captures
 its output privately and relays it on completion. Sandbox probes discard
-their output. Implementation attempts reach the comparison-base write only
-after configuration and login admission, and replace the recorded base atomically.
+their output. Implementation attempts prepare their captures and comparison
+base after configuration and login admission. They keep backups through the
+launch and restore the prior captures and base if preparation or the process
+launch fails. Review attempts create their capture files before the private
+execution copy.
 
 The generated `config.toml` copies `model` and `model_reasoning_effort` when
 present. Put these settings at top level in the caller's `CODEX_HOME/config.toml`

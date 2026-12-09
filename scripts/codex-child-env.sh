@@ -299,6 +299,119 @@ codex_run_child() {
     return "$status"
 }
 
+codex_launch_implementation() {
+    python3 -I - "$@" <<'PY'
+import os
+import shutil
+import signal
+import stat
+import subprocess
+import sys
+import tempfile
+from contextlib import ExitStack
+from pathlib import Path
+
+stdout_path, stderr_path, base_path, head, result, env_size, *args = sys.argv[1:]
+env_size = int(env_size)
+environment = dict(value.split("=", 1) for value in args[:env_size])
+command = args[env_size:]
+directories = {}
+changes = []
+published = []
+remove_backups = True
+
+
+def stage(target, *, stream):
+    if target.parent not in directories:
+        directories[target.parent] = Path(tempfile.mkdtemp(prefix=".codex-launch-", dir=target.parent))
+    directory = directories[target.parent]
+    original = None
+    try:
+        mode = target.lstat().st_mode
+    except FileNotFoundError:
+        mode = None
+    if mode is not None:
+        if stream:
+            if not stat.S_ISREG(mode) or not mode & 0o222:
+                raise OSError("output is not a writable regular file")
+            os.close(os.open(target, os.O_WRONLY | os.O_NOFOLLOW | os.O_NONBLOCK))
+        elif not (stat.S_ISREG(mode) or stat.S_ISLNK(mode)):
+            raise OSError("comparison base is not a file")
+        original = directory / f"original-{len(changes)}"
+        os.link(target, original, follow_symlinks=False)
+    pending = directory / f"pending-{len(changes)}"
+    changes.append((target, pending, original))
+    return pending, mode
+
+
+def capture(path, resources):
+    pending, mode = stage(Path(path), stream=True)
+    file = resources.enter_context(pending.open("xb"))
+    if mode is not None:
+        os.fchmod(file.fileno(), stat.S_IMODE(mode))
+    return file
+
+
+def rollback():
+    complete = True
+    for target, original in reversed(published):
+        try:
+            if original is None:
+                target.unlink(missing_ok=True)
+            else:
+                os.replace(original, target)
+        except OSError:
+            complete = False
+    return complete
+
+
+operation = "prepare the implementation output streams"
+previous_mask = None
+with ExitStack() as resources:
+    try:
+        standard_input = resources.enter_context(open(os.devnull, "rb"))
+        standard_output = capture(stdout_path, resources)
+        standard_error = standard_output
+        if stderr_path != stdout_path:
+            standard_error = capture(stderr_path, resources)
+        if base_path:
+            operation = "prepare the pre-exec HEAD"
+            pending_base, _ = stage(Path(base_path), stream=False)
+            with os.fdopen(os.open(pending_base, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as file:
+                file.write(head + "\n")
+        operation = "start Codex with the prepared output streams"
+        interrupted_by = {signal.SIGTERM, signal.SIGINT, signal.SIGHUP}
+        previous_mask = signal.pthread_sigmask(signal.SIG_BLOCK, interrupted_by)
+        try:
+            # All descriptors and rollback entries exist before publication.
+            for target, pending, original in changes:
+                os.replace(pending, target)
+                published.append((target, original))
+            if signal.sigpending() & interrupted_by:
+                raise InterruptedError("launch interrupted")
+            child = subprocess.Popen(command, env=environment, stdin=standard_input,
+                                     stdout=standard_output, stderr=standard_error,
+                                     preexec_fn=lambda: signal.pthread_sigmask(signal.SIG_SETMASK, previous_mask))
+        except (OSError, subprocess.SubprocessError):
+            remove_backups = rollback()
+            if not remove_backups:
+                for directory in directories.values():
+                    print(f"STOP: a launch rollback could not finish; retained backup directory {directory}", file=sys.stderr)
+            raise
+    except (OSError, subprocess.SubprocessError):
+        sys.exit(f"STOP: could not {operation}")
+    finally:
+        if remove_backups:
+            for directory in directories.values():
+                shutil.rmtree(directory, ignore_errors=True)
+        if previous_mask is not None:
+            signal.pthread_sigmask(signal.SIG_SETMASK, previous_mask)
+
+status = child.wait()
+Path(result).write_text(f"{status if status >= 0 else 128 - status}\n", encoding="utf-8")
+PY
+}
+
 codex_has_http_userinfo() {
     [[ $1 =~ [Hh][Tt][Tt][Pp][Ss]?://[^/@[:space:]]+@ ]]
 }

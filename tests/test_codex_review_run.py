@@ -1455,6 +1455,24 @@ def test_review_reaps_a_probe_that_ignores_term(tmp_path: Path, probe: str) -> N
 
 
 @requires_git
+@pytest.mark.parametrize("capture", ["stream", "findings"])
+def test_review_refuses_when_it_cannot_prepare_its_capture_files(tmp_path: Path, capture: str) -> None:
+    work, env = _fixture(tmp_path)
+    mktemp = tmp_path / "stub/mktemp"
+    mktemp.write_text(
+        f'#!/bin/sh\ncase "$*" in *codex-review-{capture}.*) exit 1 ;; esac\nexec /usr/bin/mktemp "$@"\n',
+        encoding="utf-8",
+    )
+    mktemp.chmod(0o755)
+    proc, transcript = _review(work, env)
+    try:
+        assert proc.returncode == 3 and "could not prepare the review capture files" in proc.stderr
+        assert "exec" not in _calls(env) and not transcript.exists()
+    finally:
+        _cleanup_stream(proc.stdout)
+
+
+@requires_git
 @pytest.mark.skipif(os.geteuid() == 0, reason="requires non-root to observe an unreadable Codex config")
 def test_review_refuses_unreadable_codex_config(tmp_path: Path) -> None:
     work, env = _fixture(tmp_path)

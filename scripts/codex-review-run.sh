@@ -519,17 +519,19 @@ REVIEW_KIND_CHOICES="${REVIEW_KINDS//$'\n'/|}"
 
 # Capture immediately before the actual reviewer, after cheap admission checks.
 review_tree_before
-
-FINDINGS=$(mktemp /tmp/codex-review-findings.XXXXXX)
 # STREAM carries the thread id that review_model needs to identify the
 # reviewing model. Without --json there is no thread id, and the lookup
 # silently matches every rollout on the host instead of this run's.
-STREAM=$(mktemp /tmp/codex-review-stream.XXXXXX)
+if ! FINDINGS=$(mktemp /tmp/codex-review-findings.XXXXXX) || ! STREAM=$(mktemp /tmp/codex-review-stream.XXXXXX); then
+    echo "CODEX_REVIEW: unavailable (could not prepare the review capture files)" >&2
+    rm -f -- "$FINDINGS" "$STREAM" "${REVIEW_TREE_BEFORE:-}" "${REVIEW_TREE_STATE:-}"
+    exit 3
+fi
 
 if ! codex_run_child "$PWD" /dev/null "" "" \
     codex_check_config "$CODEX_HOME" "$config_worktree" "$REVIEW_HOME/codex"; then
     echo "CODEX_REVIEW: unavailable (could not prepare the private Codex login)" >&2
-    rm -f -- "$STREAM" "$FINDINGS"
+    rm -f -- "$STREAM" "$FINDINGS" "${REVIEW_TREE_BEFORE:-}" "${REVIEW_TREE_STATE:-}"
     exit 3
 fi
 review_env[-1]="CODEX_HOME=$REVIEW_HOME/codex"

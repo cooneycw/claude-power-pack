@@ -546,6 +546,72 @@ def test_refused_implementation_preserves_the_previous_comparison_base(auto_run,
 
 @requires_git
 @pytest.mark.parametrize("retry", [False, True], ids=["initial", "retry"])
+@pytest.mark.parametrize("obstacle", ["read-only-stream", "directory", "read-only-parent", "unlaunchable", "full"])
+def test_output_refusal_preserves_the_old_base_and_capture(auto_run, retry: bool, obstacle: str) -> None:
+    if os.geteuid() == 0 and obstacle.startswith("read-only"):
+        pytest.skip("requires non-root to observe an unwritable output path")
+    checkout, _, initial, retry_log, invoke = auto_run
+    assert invoke().returncode == 0
+    if retry:
+        assert invoke("1").returncode == 0
+    marker = checkout / ".git/delegated-pre-exec-head"
+    saved_base = marker.read_bytes()
+    subprocess.run(["git", "-c", "user.name=fixture", "-c", "user.email=fixture@example.test",
+                    "commit", "--allow-empty", "-qm", "candidate"], cwd=checkout, check=True)
+    (checkout / "trace").unlink()
+    selected = retry_log if retry else initial
+    stderr = retry_log.with_suffix(".jsonl.stderr") if retry else selected
+    if obstacle == "read-only-parent":
+        parent = checkout.parent / "captures"
+        parent.mkdir()
+        for captured in {selected, stderr}:
+            (parent / captured.name).write_bytes(captured.read_bytes())
+        runner = checkout.parent / "bin" / RUNNER.name
+        text = runner.read_text(encoding="utf-8")
+        assert text.count('output="/tmp/codex-') == 2
+        runner.write_text(text.replace('output="/tmp/codex-', f'output="{parent}/codex-'), encoding="utf-8")
+        selected, stderr = parent / selected.name, parent / stderr.name
+        parent.chmod(0o555)
+    elif obstacle == "directory":
+        stderr.unlink()
+        stderr.mkdir()
+    elif obstacle == "unlaunchable":
+        (checkout.parent / "bin/codex").write_text("#!/no-such-fixture-interpreter\n", encoding="utf-8")
+        original_base = checkout.parent / "old-base"
+        original_base.write_bytes(saved_base)
+        marker.unlink()
+        marker.symlink_to(original_base)
+    elif obstacle == "full":
+        helper = checkout.parent / "bin/codex-child-env.sh"
+        text = helper.read_text(encoding="utf-8")
+        publish = "                os.replace(pending, target)\n"
+        target = 'target.name.endswith(".stderr")' if retry else 'target.name == "delegated-pre-exec-head"'
+        assert text.count(publish) == 1
+        fail = f"                if {target}:\n                    import errno\n"
+        fail += '                    raise OSError(errno.ENOSPC, "synthetic full filesystem")\n'
+        helper.write_text(text.replace(publish, fail + publish), encoding="utf-8")
+    else:
+        stderr.chmod(0o400)
+    before = {path: path.read_bytes() if path.is_file() else None for path in {selected, stderr}}
+    try:
+        proc = invoke(*(("1",) if retry else ()))
+        assert marker.read_bytes() == saved_base
+        if obstacle == "unlaunchable":
+            assert marker.is_symlink() and original_base.read_bytes() == saved_base
+        assert {path: path.read_bytes() if path.is_file() else None for path in before} == before
+        assert not (checkout / "trace").exists()
+        assert proc.returncode == 1, proc.stdout + proc.stderr
+    finally:
+        if obstacle == "directory":
+            stderr.rmdir()
+        elif obstacle == "read-only-parent":
+            selected.parent.chmod(0o700)
+        elif obstacle == "read-only-stream":
+            stderr.chmod(0o600)
+
+
+@requires_git
+@pytest.mark.parametrize("retry", [False, True], ids=["initial", "retry"])
 @pytest.mark.parametrize("config", [MANAGED_CODEX_CONFIG, PLANTED_CODEX_CONFIG], ids=["managed", "planted"])
 def test_implementation_starts_with_a_filtered_child_codex_home(auto_run, config: str, retry: bool) -> None:
     checkout, _, initial, retry_log, invoke = auto_run
@@ -778,8 +844,9 @@ def test_argv_control_rejects_broken_sandbox_placement(auto_run, retry_args: tup
         mutated = source.replace(flag, "--sandbox workspace-write")
     else:
         without_flag = source.replace(flag + " ", "")
-        assert flag not in without_flag and "child_exit=$?\n" in without_flag
-        mutated = without_flag.replace("child_exit=$?\n", f"child_exit=$?\n: {flag}\n")
+        status_read = 'IFS= read -r child_exit < "$auto_home/child-exit" || exit 1\n'
+        assert flag not in without_flag and status_read in without_flag
+        mutated = without_flag.replace(status_read, f"{status_read}: {flag}\n")
     runner.write_text(mutated, encoding="utf-8")
     proc = invoke(*retry_args, mode="danger-full-access")
     assert proc.returncode == 0, proc.stdout + proc.stderr
