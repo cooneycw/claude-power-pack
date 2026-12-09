@@ -10,6 +10,33 @@ CODEX_CHILD_CONFIG=(
     -c 'shell_environment_policy={inherit="all",ignore_default_excludes=true,set={},exclude=[],include_only=[]}'
 )
 
+codex_private_home() {
+    local pattern=$1 source=$2 worktree=$3 temporary candidate parent mode private
+    [[ $source != / && $worktree != / ]] || return 1
+    temporary=$(CDPATH='' cd -- "${TMPDIR:-/tmp}" && pwd -P) || return 1
+    # Codex's release CLI declines to create apply_patch aliases under TMPDIR.
+    for candidate in "${XDG_RUNTIME_DIR:-}" "${HOME:-}"; do
+        [[ -n $candidate && $temporary != / ]] || continue
+        parent=$(CDPATH='' cd -- "$candidate" && pwd -P) 2>/dev/null || continue
+        [[ $parent != / && $parent != "$temporary" && $parent != "$temporary/"* &&
+           $parent != "$source" && $parent != "$source/"* &&
+           $parent != "$worktree" && $parent != "$worktree/"* && -O $parent && -w $parent ]] || continue
+        mode=$(stat -c '%a' -- "$parent") || continue
+        (( (8#$mode & 022) == 0 )) || continue
+        if private=$(mktemp -d -- "$parent/$pattern"); then
+            printf '%s\n' "$private"
+            return 0
+        fi
+    done
+    if [[ $temporary == "$source" || $temporary == "$source/"* ||
+          $temporary == "$worktree" || $temporary == "$worktree/"* ]]; then
+        temporary=$(cd -- /tmp && pwd -P) || return 1
+        [[ $temporary != "$source" && $temporary != "$source/"* &&
+           $temporary != "$worktree" && $temporary != "$worktree/"* ]] || return 1
+    fi
+    mktemp -d -- "$temporary/$pattern"
+}
+
 codex_check_config() {
     if ! python3 -I -c 'import tomllib' >/dev/null 2>&1; then
         echo "Codex config check requires Python 3.11 or later (tomllib)" >&2

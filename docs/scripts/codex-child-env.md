@@ -1,8 +1,16 @@
 # Managed Codex child home
 
 Both managed Codex runners create a per-run `CODEX_HOME` with mode `0700`
-inside their own temporary directory under `${TMPDIR:-/tmp}`. The caller's
-home must provide a readable, nonempty JSON object in `auth.json` and an
+inside their own private directory. They prefer an owned `XDG_RUNTIME_DIR`
+or caller `HOME` outside the worktree, source `CODEX_HOME` and effective
+`TMPDIR`. The parent must be writable by its owner with group and other
+write bits clear. Codex creates its helper aliases outside `TMPDIR`. If
+both locations are unavailable, the runners use the temporary directory
+outside the worktree and source home. Codex
+0.167.1 may warn that it could not create PATH aliases in that fallback.
+Commands such as `apply_patch` then depend on the caller's `PATH`.
+
+The caller's home must provide a readable, nonempty JSON object in `auth.json` and an
 existing `sessions/` directory. Python 3.11 or later is required for TOML
 parsing. Admission errors name the affected file or key.
 

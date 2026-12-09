@@ -293,6 +293,28 @@ def fixture_codex_home(path: Path) -> Path:
     return path
 
 
+@pytest.mark.parametrize("location", ["runtime", "home", "fallback", "shared-runtime"])
+def test_private_home_is_allocated_outside_effective_tmpdir_where_available(tmp_path: Path, location: str) -> None:
+    source, work, temporary = (tmp_path / name for name in ("source", "work", "runtime-tmpdir"))
+    for path in (source, work, temporary):
+        path.mkdir(mode=0o700)
+    runtime = tmp_path / "runtime" if location in {"runtime", "shared-runtime"} else temporary / "runtime"
+    home = tmp_path / "home" if location in {"home", "shared-runtime"} else source / "home"
+    runtime.mkdir(mode=0o700)
+    home.mkdir(mode=0o700)
+    if location == "shared-runtime":
+        runtime.chmod(0o770)
+    expected = {"runtime": runtime, "home": home, "fallback": temporary, "shared-runtime": home}[location]
+    env = {"PATH": ISOLATED_PATH, "XDG_RUNTIME_DIR": str(runtime), "HOME": str(home), "TMPDIR": str(temporary)}
+    proc = subprocess.run(["bash", "-c", '. "$1"; codex_private_home fixture.XXXXXX "$2" "$3"',
+                           "probe", str(CHILD_ENV_HELPER), str(source), str(work)],
+                          cwd=work, env=env, capture_output=True, text=True, timeout=10)
+    assert proc.returncode == 0, proc.stderr
+    private = Path(proc.stdout.strip())
+    assert private.parent == expected and private.stat().st_mode & 0o777 == 0o700
+    private.rmdir()
+
+
 def _git(*args: str, cwd: Path, env: dict[str, str]) -> None:
     subprocess.run(["git", *args], cwd=cwd, env=env, check=True, capture_output=True)
 

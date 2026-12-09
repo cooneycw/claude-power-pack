@@ -69,7 +69,7 @@ trap 'codex_exit_on_signal 129' HUP
 trap 'codex_exit_on_signal 130' INT
 trap 'codex_exit_on_signal 143' TERM
 
-if ! auto_home=$(mktemp -d "${TMPDIR:-/tmp}/codex-auto-home.XXXXXX") ||
+if ! auto_home=$(codex_private_home codex-auto-home.XXXXXX "$codex_home" "$worktree") ||
     ! mkdir -p -- "$auto_home/.config/gh"; then
     echo "STOP: could not create a private HOME for Codex" >&2
     exit 1

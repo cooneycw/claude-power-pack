@@ -328,7 +328,7 @@ trap 'review_cleanup; rm -f -- "$DIFF_FILE"' EXIT
 trap 'review_signal 129' HUP
 trap 'review_signal 130' INT
 trap 'review_signal 143' TERM
-if ! REVIEW_HOME=$(mktemp -d "${TMPDIR:-/tmp}/codex-review-home.XXXXXX") || [ ! -d "$REVIEW_HOME" ] \
+if ! REVIEW_HOME=$(codex_private_home codex-review-home.XXXXXX "$CODEX_HOME" "$config_worktree") || [ ! -d "$REVIEW_HOME" ] \
     || ! mkdir -p "$REVIEW_HOME/.config/gh"; then
     echo "CODEX_REVIEW: unavailable (could not create an empty HOME for the reviewer; refusing to run it with the caller's credentials)" >&2; rm -f "$DIFF_FILE"; exit 3
 fi
