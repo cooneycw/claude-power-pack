@@ -364,7 +364,10 @@ if ! codex_git_isolation review "$REVIEW_HOME"; then
     exit 3
 fi
 review_env+=("${CODEX_GIT_RESET_ENV[@]}" CODEX_HOME="$REVIEW_HOME/probe-codex")
-codex_run_child "$PWD" /dev/null "" "" env -i "${review_env[@]}" codex --version
+codex_run_child "$PWD" /dev/null "$REVIEW_HOME/version.out" "$REVIEW_HOME/version.err" \
+    env -i "${review_env[@]}" codex --version
+cat -- "$REVIEW_HOME/version.out"
+cat -- "$REVIEW_HOME/version.err" >&2
 
 # Scope probe (issue #1261). A sandbox that cannot start makes the review
 # file-blind while it still reports findings, so measure it before the run.

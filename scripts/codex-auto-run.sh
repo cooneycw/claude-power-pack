@@ -4,8 +4,12 @@
 # Sandbox mode comes exclusively from the session's CODEX_AUTO_SANDBOX.
 
 auto_home=""
+base_temp=""
 finish() {
     local status=$?
+    if [[ -n $base_temp ]]; then
+        rm -f -- "$base_temp"
+    fi
     if [[ -n $auto_home ]]; then
         rm -r -- "$auto_home"
     fi
@@ -108,13 +112,16 @@ fi
 codex_git_isolation implementation "$auto_home" || exit 1
 auto_env+=("${CODEX_GIT_RESET_ENV[@]}")
 
+if ! type -P codex >/dev/null 2>&1; then
+    echo "STOP: could not find the Codex CLI" >&2
+    exit 1
+fi
+
 if [[ $# -eq 3 ]]; then
     # The comparison base belongs to this worktree. Its upstream may be an
     # as-yet unpushed branch, so resolve and record HEAD before the child runs.
-    if ! git_dir=$(git rev-parse --absolute-git-dir) ||
-        ! head=$(git rev-parse --verify HEAD) ||
-        ! printf '%s\n' "$head" > "$git_dir/delegated-pre-exec-head"; then
-        echo "STOP: could not record the pre-exec HEAD" >&2
+    if ! git_dir=$(git rev-parse --absolute-git-dir) || ! head=$(git rev-parse --verify HEAD); then
+        echo "STOP: could not resolve the pre-exec HEAD" >&2
         exit 1
     fi
     output="/tmp/codex-output-$3.jsonl"
@@ -124,8 +131,20 @@ else
     stderr_output="$output.stderr"
 fi
 
-# Keep the status of the unpiped Codex call and the retry's separate stderr.
+# Refused attempts leave the last admitted execution's comparison base and stream intact.
 codex_run_child "$PWD" /dev/null "" "" codex_check_config "$codex_home" "$worktree" "$auto_home/codex" || exit 1
+if [[ $# -eq 3 ]]; then
+    if ! base_temp=$(mktemp -- "$git_dir/.delegated-pre-exec-head.XXXXXX") ||
+        ! printf '%s\n' "$head" > "$base_temp" ||
+        ! python3 -I -c 'import os, sys; os.replace(sys.argv[1], sys.argv[2])' \
+            "$base_temp" "$git_dir/delegated-pre-exec-head"; then
+        echo "STOP: could not record the pre-exec HEAD" >&2
+        exit 1
+    fi
+    base_temp=""
+fi
+
+# Keep the status of the unpiped Codex call and the retry's separate stderr.
 codex_run_child "$PWD" /dev/null "$output" "$stderr_output" \
     env -i "${auto_env[@]}" codex exec --json "${CODEX_CHILD_CONFIG[@]}" -c 'cli_auth_credentials_store="file"' \
     -C "$worktree" --sandbox "$sandbox" -- "$prompt"

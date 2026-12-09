@@ -507,6 +507,45 @@ def test_implementation_stops_before_launch_for_invalid_source_config(auto_run, 
 
 @requires_git
 @pytest.mark.parametrize("retry", [False, True], ids=["initial", "retry"])
+@pytest.mark.parametrize("refusal", ["user-toml", "unreadable-auth", "system-mcp"])
+def test_refused_implementation_preserves_the_previous_comparison_base(auto_run, retry: bool, refusal: str) -> None:
+    checkout, before, initial, retry_log, invoke = auto_run
+    assert invoke().returncode == 0
+    marker = checkout / ".git/delegated-pre-exec-head"
+    saved_base = marker.read_bytes()
+    saved_stream = initial.read_bytes()
+    assert saved_base == (before + "\n").encode()
+    subprocess.run(["git", "-c", "user.name=fixture", "-c", "user.email=fixture@example.test",
+                    "commit", "--allow-empty", "-qm", "candidate"], cwd=checkout, check=True)
+    assert subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=checkout, text=True).strip() != before
+    (checkout / "trace").unlink()
+    source = checkout.parent / "codex-home"
+    if refusal == "user-toml":
+        (source / "config.toml").write_text("[broken", encoding="utf-8")
+        diagnostic = "CODEX_HOME/config.toml"
+    elif refusal == "unreadable-auth":
+        if os.geteuid() == 0:
+            pytest.skip("requires non-root to observe an unreadable login")
+        (source / "auth.json").chmod(0)
+        diagnostic = "CODEX_HOME/auth.json"
+    else:
+        system = checkout.parent / "system.toml"
+        system.write_text(UNSAFE_CODEX_CONFIGS["mcp"][0], encoding="utf-8")
+        helper = checkout.parent / "bin/codex-child-env.sh"
+        original = helper.read_text(encoding="utf-8")
+        literal = 'Path("/etc/codex/config.toml")'
+        assert original.count(literal) == 1
+        helper.write_text(original.replace(literal, f"Path({str(system)!r})"), encoding="utf-8")
+        diagnostic = "refuses mcp_servers in /etc/codex/config.toml"
+    proc = invoke(*(("1",) if retry else ()))
+    assert proc.returncode == 1 and diagnostic in proc.stderr
+    assert marker.read_bytes() == saved_base
+    assert initial.read_bytes() == saved_stream and not retry_log.exists()
+    assert not (checkout / "trace").exists()
+
+
+@requires_git
+@pytest.mark.parametrize("retry", [False, True], ids=["initial", "retry"])
 @pytest.mark.parametrize("config", [MANAGED_CODEX_CONFIG, PLANTED_CODEX_CONFIG], ids=["managed", "planted"])
 def test_implementation_starts_with_a_filtered_child_codex_home(auto_run, config: str, retry: bool) -> None:
     checkout, _, initial, retry_log, invoke = auto_run

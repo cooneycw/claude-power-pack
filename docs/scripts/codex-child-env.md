@@ -32,6 +32,12 @@ placement also keeps the execution home outside the default writable roots
 of workspace-write. A same-UID command can change files in a writable
 root even when their mode is `0400`.
 
+On interrupt the runner sends `TERM` to the process group, waits up to about
+two seconds, and sends `KILL` if the group remains. The version probe captures
+its output privately and relays it on completion. Sandbox probes discard
+their output. Implementation attempts reach the comparison-base write only
+after configuration and login admission, and replace the recorded base atomically.
+
 The generated `config.toml` copies `model` and `model_reasoning_effort` when
 present. Put these settings at top level in the caller's `CODEX_HOME/config.toml`
 if they were previously selected through a profile. Codex 0.167.1 rejects

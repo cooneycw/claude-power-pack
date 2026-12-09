@@ -208,6 +208,7 @@ if [ "$1" = "${STUB_STALL_PROBE:-}" ]; then
     if [ -r "$CODEX_HOME/auth.json" ] || [ -n "$(find "$HOME" -name auth.json -print -quit)" ]; then
         echo credential-present >> "${0%/*}/../probe-auth-seen"
     fi
+    [ "${STUB_IGNORE_TERM:-0}" = 1 ] && trap '' TERM
     printf '%s\\n' "$HOME" > "${0%/*}/../stalled-probe-home"
     sleep 60 &
     echo "$!" > "${0%/*}/../stalled-probe-ready"
@@ -1172,10 +1173,14 @@ def test_review_refuses_unusable_codex_login_before_launch(tmp_path: Path, shape
 @pytest.mark.skipif(os.geteuid() == 0, reason="requires non-root to observe an unreadable login")
 def test_review_refuses_unreadable_source_auth(tmp_path: Path) -> None:
     work, env = _fixture(tmp_path)
+    marker = work / ".git/delegated-pre-exec-head"
+    comparison_base = subprocess.check_output(["git", "rev-parse", "HEAD~1"], cwd=work, env=env)
+    marker.write_bytes(comparison_base)
     (Path(env["CODEX_HOME"]) / "auth.json").chmod(0)
     proc, _ = _review(work, env)
     assert proc.returncode == 3 and "CODEX_HOME/auth.json" in proc.stderr
     assert _calls(env) == []
+    assert marker.read_bytes() == comparison_base
 
 
 @requires_git
@@ -1282,14 +1287,34 @@ def test_real_codex_file_writer_preserves_source_auth(tmp_path: Path, real_codex
 
 
 @requires_git
-def test_review_stops_before_any_codex_process_for_invalid_source_config(tmp_path: Path) -> None:
+@pytest.mark.parametrize("layer", ["source", "system"])
+def test_review_stops_before_any_codex_process_for_invalid_config(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, layer: str,
+) -> None:
     work, env = _fixture(tmp_path)
-    text, key = UNSAFE_CODEX_CONFIGS["invalid-toml"]
-    (Path(env["CODEX_HOME"]) / "config.toml").write_text(text + "\n", encoding="utf-8")
+    marker = work / ".git/delegated-pre-exec-head"
+    comparison_base = subprocess.check_output(["git", "rev-parse", "HEAD~1"], cwd=work, env=env)
+    marker.write_bytes(comparison_base)
+    if layer == "source":
+        text, key = UNSAFE_CODEX_CONFIGS["invalid-toml"]
+        (Path(env["CODEX_HOME"]) / "config.toml").write_text(text + "\n", encoding="utf-8")
+    else:
+        system = tmp_path / "system.toml"
+        system.write_text(UNSAFE_CODEX_CONFIGS["mcp"][0], encoding="utf-8")
+        helper = CHILD_ENV_HELPER.read_text(encoding="utf-8")
+        literal = 'Path("/etc/codex/config.toml")'
+        assert helper.count(literal) == 1
+        test_helper = tmp_path / CHILD_ENV_HELPER.name
+        test_helper.write_text(helper.replace(literal, f"Path({str(system)!r})"), encoding="utf-8")
+        copied_runner = tmp_path / HELPER.name
+        shutil.copy2(HELPER, copied_runner)
+        monkeypatch.setattr(__name__ + ".HELPER", copied_runner)
+        key = "refuses mcp_servers in /etc/codex/config.toml"
     proc, _ = _review(work, env)
     try:
         assert proc.returncode == 3 and key in proc.stderr
         assert _calls(env) == []
+        assert marker.read_bytes() == comparison_base
         assert "synthetic" not in proc.stderr
     finally:
         _cleanup_stream(proc.stdout)
@@ -1364,6 +1389,46 @@ def test_review_interrupts_a_stalled_probe_before_copying_auth(
     probe_home = Path((tmp_path / "stalled-probe-home").read_text(encoding="utf-8").strip())
     assert not probe_home.exists()
     assert "exec" not in _calls(env)
+
+
+@requires_git
+@pytest.mark.parametrize("probe", ["--version", "sandbox"])
+def test_review_reaps_a_probe_that_ignores_term(tmp_path: Path, probe: str) -> None:
+    work, env = _fixture(tmp_path)
+    configure_review_stub(tmp_path / "stub/codex-child", {**env, "STUB_STALL_PROBE": probe, "STUB_IGNORE_TERM": "1"})
+    proc = subprocess.Popen(["bash", str(HELPER), "--transcript", str(tmp_path / "transcript.md")],
+                            cwd=work, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                            start_new_session=True)
+    ready = tmp_path / "stalled-probe-ready"
+    group = None
+    try:
+        deadline = time.monotonic() + 8
+        while not ready.exists() and proc.poll() is None and time.monotonic() < deadline:
+            time.sleep(0.02)
+        assert ready.exists(), "the TERM-resistant probe did not start"
+        child_pid = int(ready.read_text())
+        probe_group = os.getpgid(child_pid)
+        assert probe_group not in {os.getpgrp(), proc.pid}
+        group = probe_group
+        proc.terminate()
+        out, err = proc.communicate(timeout=5)
+        assert proc.returncode == 143, out + err
+        assert re.findall(r"^CODEX_REVIEW_EXIT=\d+$", err, re.M) == ["CODEX_REVIEW_EXIT=143"]
+        state = Path(f"/proc/{child_pid}/stat")
+        if state.exists():
+            try:
+                assert state.read_text().rsplit(")", 1)[1].split()[0] == "Z", "probe that ignored TERM survived"
+            except FileNotFoundError:
+                pass
+    finally:
+        if group is not None:
+            try:
+                os.killpg(group, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+        if proc.poll() is None:
+            os.killpg(proc.pid, signal.SIGKILL)
+            proc.communicate(timeout=5)
 
 
 @requires_git

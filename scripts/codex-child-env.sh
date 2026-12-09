@@ -260,7 +260,16 @@ PY
 
 codex_exit_on_signal() {
     if [[ -n ${CODEX_CHILD_PID:-} ]]; then
-        kill -TERM -- "-$CODEX_CHILD_PID" 2>/dev/null || :
+        local group="-$CODEX_CHILD_PID" attempt
+        kill -TERM -- "$group" 2>/dev/null || :
+        # The direct child can exit while a descendant still holds its pipes.
+        for ((attempt = 0; attempt < 20; attempt++)); do
+            kill -0 -- "$group" 2>/dev/null || break
+            sleep 0.1
+        done
+        if ((attempt == 20)); then
+            kill -KILL -- "$group" 2>/dev/null || :
+        fi
         wait "$CODEX_CHILD_PID" || :
     fi
     exit "$1"
