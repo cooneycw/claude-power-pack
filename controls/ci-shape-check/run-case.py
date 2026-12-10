@@ -221,6 +221,12 @@ def main():
     fault = json.loads((case / "case.json").read_text())["fault"]
     with tempfile.TemporaryDirectory(prefix="cpp-shape-control-") as temporary:
         work = Path(temporary).resolve()
+        if fault in {"absolute-interpreter-absent", "absolute-interpreter-declared"}:
+            source = case if fault == "absolute-interpreter-absent" else ROOT
+            child = subprocess.run([sys.executable, str(gate), "validate-interpreter", "--root", str(source)],
+                                   capture_output=True, text=True, timeout=30)
+            print(child.stdout + child.stderr, end="")
+            return child.returncode
         if fault.startswith("bootstrap-"):
             git = shutil.which("git")
             if not git:

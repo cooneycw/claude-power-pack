@@ -16,6 +16,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import textwrap
 import time
 from pathlib import Path
 from typing import Any
@@ -128,6 +129,7 @@ REQUIRED_WITNESSES = {
     "1922-4058": _WITNESS_MODULE + "test_1922_ci_true_rewritten_assertion_is_bounded_after_fix",
     "1923": _WITNESS_MODULE + "test_physical_canary_and_real_collector[internalerror]",
     "1923-zero-executed": _WITNESS_MODULE + "test_physical_canary_and_real_collector[zero-executed]",
+    "absolute-shebang": _WITNESS_MODULE + "test_validate_provisions_absolute_shebang_interpreter",
     "host-source-owner": _WITNESS_MODULE + "test_donor_fetch_trusts_only_its_selected_different_owner_source",
     "1927": (
         "tests/test_pi_skill_install.py::test_unreadable_control_unknown_is_the_actual_ledger_permission_failure"
@@ -188,6 +190,25 @@ def image_pin(root: Path) -> str:
     if not found:
         raise Unknown("validate image is not content pinned")
     return found[1]
+
+
+def validate_interpreter_command(root: Path) -> str:
+    """Read the declared absolute-interpreter provisioning before validate's pytest."""
+    source = (root / ".woodpecker.yml").read_text()
+    step = re.search(r"^  validate:\n(.*?)(?=^  [\w-]+:|^\w|\Z)", source, re.M | re.S)
+    if step:
+        commands = re.search(r"^    commands:\n(.*?)(?=^    [\w-]+:|\Z)", step[1], re.M | re.S)
+        validation = commands[1] if commands else ""
+        pytest_step = re.search(r"^      - .*\buv run pytest\b", validation, re.M)
+        if pytest_step:
+            blocks = re.findall(r"^      - \|\n((?:^        [^\n]*\n)+)", validation[:pytest_step.start()], re.M)
+            matches = [textwrap.dedent(block) for block in blocks
+                       if block.startswith("        set -eu\n        trusted_python=/usr/bin/python3\n")
+                       and '          ln -sT -- "$image_python" "$trusted_python"' in block.splitlines()
+                       and '        "$trusted_python" --version' in block.splitlines()]
+            if len(matches) == 1:
+                return matches[0]
+    raise ValueError("absolute shebang interpreter absent: validate must provision /usr/bin/python3 before pytest")
 
 
 def ci_entry_image(root: Path, *, profile: str = DEFAULT_PROFILE) -> str:
