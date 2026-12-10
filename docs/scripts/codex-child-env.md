@@ -25,7 +25,10 @@ file retains its original bytes.
 The built-in Codex credential writer follows writable symlinks, which is
 why the private credential is a regular file. Tool commands running as the
 same user can read the original `CODEX_HOME/auth.json` and other
-account-readable credential files by absolute path. Accepted: Codex children run with the same trust as the Claude session (owner decision 2026-12-10, trust parity); secrets are scrubbed from the child environment.
+account-readable credential files by absolute path. The current `workspace-write`
+and `read-only` modes also permit these reads. Accepted: Codex children run with
+the same trust as the Claude session (owner decision 2026-12-10, trust parity).
+Secrets are scrubbed from the child environment.
 
 On the Kyle workers used for qualification, the `workspace-write` and
 `read-only` command probes both exited 101 because bubblewrap was absent.
@@ -34,9 +37,9 @@ without a Codex OS-level sandbox. The environment allowlist, configuration
 filter and login copy apply in that venue. Codex 0.167.1 accepted
 `default_permissions` with a filesystem `deny` in `config/read`, but neither
 the allowed-read nor the denied-read command reached execution on the worker.
-The legacy Landlock backend refused the policy. Read isolation is not
-enforced on these workers. [CPP #2033](https://github.com/cooneycw/claude-power-pack/issues/2033)
-tracks it as deprioritised.
+The legacy Landlock backend refused the policy. Read isolation is tracked as
+deprioritised in [CPP #2033](https://github.com/cooneycw/claude-power-pack/issues/2033).
+Read isolation is not enforced in any mode or venue.
 
 Review version and sandbox probes use their own filtered configuration
 without a credential copy. The execution home gets its copy after the

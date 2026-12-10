@@ -1658,7 +1658,7 @@
         420
       ],
       "source_commit": "d52002b465bb179a63e60386fabfe3bad436b105",
-      "reason": "launcher dropped, owner 2026-12-10"
+      "reason": "Approved #2013/#2015 review capture, branch admission and honest limitation inputs; checksum rows derive from the same Make build. Earlier attribution commit: f15d5ef38a5c4ded2264286639c8125fd69a48d7. CPP #2029: flow/auto Step 5 states the accepted Codex-child trust (owner 2026-12-10). launcher dropped, owner 2026-12-10"
     },
     "flow-auto/scripts/SHA256SUMS": {
       "baseline": [
