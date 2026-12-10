@@ -2,16 +2,14 @@
 
 Worktree → issue analysis → approved plan → implementation → PR → merge → deploy.
 
-Why each rule exists (#1669):
-[flow:auto rationale](../../../docs/reference/flow-auto-rationale.md).
+[flow:auto rationale](../../../docs/reference/flow-auto-rationale.md) (#1669).
 
-**What this command promises, and what it declines, is its
-[charter](../../../charters/flow/auto/CHARTER.md) (#1850).** In short: one
+**[charter](../../../charters/flow/auto/CHARTER.md) (#1850).** This flow takes one
 open issue, in a git repository with the CPP helpers, driven from a Claude or
 Codex session, implemented in a worktree. Work already in flight is refused.
 Open prerequisites, work that is no longer needed, and low-frequency,
 low-severity work are recommendations at Step 3, closed only with the
-approver's yes. Outside that scope this file carries no protective prose.
+approver's yes.
 
 **Tier 1 (`Tier: 1`, one concern, 1-3 files) is the same flow, answered
 briefly.** A documentation-only change answers lanes in one line
@@ -679,6 +677,7 @@ is written voids it. Pick up a moved base with `git merge`.
 
    **1b. Run the full-review collector** (Claude sessions only - a Codex lane takes the skip
    above). Call the collector with 1a's BASE and a transcript OUTSIDE the checkout.
+   `codex-review-run.sh` launches a credentialed Codex child whose tools can read the caller's credential files pending #2033.
    Its `CODEX_REVIEW:` line decides: parse only `ran`;
    `unavailable` is a `reviewer-unavailable` skip; `blocked` stops:
 
