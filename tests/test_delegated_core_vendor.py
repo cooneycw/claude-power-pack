@@ -177,8 +177,8 @@ def test_blind_anchor_can_still_report_something(tmp_path, capsys):
 MODEL_SPECIFIC = {
     "codex": [
         "npm install -g @openai/codex",
-        "--sandbox workspace-write",
-        "CODEX_FIX_OUTPUT",
+        "CODEX_AUTO_SANDBOX",
+        "codex-auto-run.sh",
     ],
     "qwen": [
         "qwen3.8-code:latest",

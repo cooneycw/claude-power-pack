@@ -35,8 +35,8 @@ from pathlib import Path
 
 import pytest
 
-from tests.isolated_env import ISOLATED_PATH
-from tests.test_codex_review_run import review_stage
+from tests.isolated_env import ISOLATED_PATH, stage_python3
+from tests.test_codex_review_run import configure_review_stub, fixture_codex_home, review_stage
 
 REPO = Path(__file__).resolve().parent.parent
 COMMAND = REPO / ".claude" / "commands" / "codex" / "code_review.md"
@@ -129,6 +129,7 @@ def _run(tmp_path: Path, local_cfg: tuple[tuple[str, str], ...] = (), repo: bool
          **extra: str) -> tuple[subprocess.CompletedProcess[str], str, str]:
     stub_dir = tmp_path / "stub"
     stub_dir.mkdir()
+    stage_python3(stub_dir)
     for name, body in (("codex", CODEX_STUB), ("curl", CURL_STUB), ("mktemp", MKTEMP_STUB)):
         f = stub_dir / name
         f.write_text(body, encoding="utf-8")
@@ -150,8 +151,9 @@ def _run(tmp_path: Path, local_cfg: tuple[tuple[str, str], ...] = (), repo: bool
         encoding="utf-8")
     work = tmp_path / "work"
     work.mkdir()
+    codex_home = fixture_codex_home(home / ".codex")
     # negative-fixture: allow PATH is isolation plus the stubs, not an absence
-    base = {"HOME": str(home), "PATH": f"{stub_dir}:{ISOLATED_PATH}"}
+    base = {"HOME": str(home), "CODEX_HOME": str(codex_home), "PATH": f"{stub_dir}:{ISOLATED_PATH}"}
     genv = {**os.environ, **base, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@x",
             "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@x"}
     if repo:
@@ -173,12 +175,13 @@ def _run(tmp_path: Path, local_cfg: tuple[tuple[str, str], ...] = (), repo: bool
     env = {**os.environ, **base, "DIFF_FILE": str(diff), "STUB_ARGS": str(args_file),
            "STUB_ENV": str(env_file), "GH_TOKEN": "ghp_owner", "GITHUB_TOKEN": "ghp_owner2",
            "SSH_AUTH_SOCK": "/tmp/owner-agent.sock", **extra}
-    for k in ("CODEX_REVIEW_SANDBOX", "GH_CONFIG_DIR", "GIT_CONFIG_COUNT", "CODEX_HOME",
+    for k in ("CODEX_REVIEW_SANDBOX", "GH_CONFIG_DIR", "GIT_CONFIG_COUNT",
               "GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM", "GIT_CONFIG_PARAMETERS", "GIT_SSH_COMMAND"):
         if k not in extra:
             env.pop(k, None)
     # The helper's Step 3 and Step 4 stages, as the document's two blocks were (#1847).
     script = review_stage("review_run") + review_stage("review_relay")
+    configure_review_stub(stub_dir / "codex", env)
     proc = subprocess.run(["bash", "-c", script], cwd=work, env=env, capture_output=True, text=True)
     args = args_file.read_text(encoding="utf-8") if args_file.exists() else ""
     seen = env_file.read_text(encoding="utf-8") if env_file.exists() else ""
@@ -402,7 +405,7 @@ def test_home_is_empty_so_gh_cannot_find_the_owners_config(tmp_path: Path) -> No
     home = _seen(seen, "HOME")
     assert home != str(tmp_path / "home"), seen
     assert _seen(seen, "HOSTS_YML") == "absent", seen
-    assert _seen(seen, "CODEX_HOME") == str(tmp_path / "home" / ".codex"), seen
+    assert _seen(seen, "CODEX_HOME") == str(Path(home) / "codex"), seen
     assert not Path(home).exists(), "the reviewer HOME must be removed after the run"
 
 
@@ -414,11 +417,12 @@ def test_git_still_works_and_safe_directory_survives(tmp_path: Path) -> None:
 
 
 @requires_git
-def test_no_git_critical_variable_is_named_like_a_key(tmp_path: Path) -> None:
-    """codex's default shell_environment_policy strips *KEY* names; a stripped
-    GIT_CONFIG_KEY_0 beside GIT_CONFIG_COUNT=1 breaks every git command."""
-    _, args, seen = _run(tmp_path)
-    assert _seen(seen, "GIT_CONFIG_COUNT") == "<unset>", seen
+def test_codex_shell_policy_keeps_the_indexed_git_resets(tmp_path: Path) -> None:
+    """Default filtering removes *KEY* names, which indexed Git config needs."""
+    proc, args, seen = _run(tmp_path)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert _seen(seen, "GIT_CONFIG_COUNT") == "3", seen
+    assert re.search(r'^shell_environment_policy=\{[^\n]*ignore_default_excludes=true[,}]', args, re.M), args
 
 
 # --------------------------------------------------------------------------- #

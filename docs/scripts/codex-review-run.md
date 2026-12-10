@@ -34,3 +34,31 @@ Per-script history, indexed from [the scripts inventory](../scripts.md).
   executable (default `python3`); tests supply their own `sys.executable` for
   restricted PATHs. The same selection serves receipt-patch and model lookups.
   A failed late lookup removes its owned temporary patch and review HOME.
+
+## Review process environment (#2024)
+
+Every Codex invocation starts from an empty environment. The runner passes
+`PATH`, optional `TMPDIR`, `SSL_CERT_FILE`, `SSL_CERT_DIR` and
+`NODE_EXTRA_CA_CERTS`, and the session's `CODEX_REVIEW_SANDBOX` when set. It
+supplies an isolated `HOME`, its own Git, SSH and GitHub CLI settings, and
+the C locale. It selects the sandbox from `CODEX_REVIEW_SANDBOX` alone,
+defaulting to `read-only`.
+
+Set `CODEX_HOME` in the session to the directory with the file-backed Codex
+login and an existing `sessions/` directory, such as the host caller's
+`~/.codex`. On a host, set `cli_auth_credentials_store = "file"` before
+signing in with `codex login`. Review probes use a filtered home without a
+credential copy. The execution home gets its access-only copy after the
+probes. That copy keeps the refresh token out of Codex's own process and
+prevents refresh through the copy. The review resolves model evidence in the
+original history after removing [the private child home](codex-child-env.md).
+The runner gives every Codex invocation the same restricted environment.
+Codex inherits only standard input, output, and error.
+The private Git configuration and indexed Git resets clear credential helpers,
+HTTP headers, and proxies, including URL-scoped settings and named-remote proxy
+settings. The review reports repository-local credential settings with scoped
+key details redacted. Tool commands can read the original
+`CODEX_HOME/auth.json` and other same-user credential files by absolute path
+under both `read-only` and `danger-full-access`. Accepted: Codex children run with the same trust as the Claude session (owner decision 2026-12-10, trust parity); secrets are scrubbed from the child environment.
+On the managed Kyle workers, bubblewrap is absent and the lane runs
+`danger-full-access`, so Codex applies no OS-level sandbox to its tools there.

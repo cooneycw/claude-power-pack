@@ -1,6 +1,6 @@
 ---
 description: Full issue lifecycle delegated to Codex - worktree, approve, implement, review, quality gates, PR
-allowed-tools: Bash(codex:*), Bash(git:*), Bash(gh:*), Bash(ls:*), Bash(cat:*), Bash(grep:*), Bash(curl:*), Bash(python3:*), Bash(PYTHONPATH=*), Bash(mkdir:*), Bash(cd:*), Bash(pwd), Bash(head:*), Bash(tail:*), Bash(wc:*), Bash(test:*), Bash(make:*), Bash(sleep:*)
+allowed-tools: Bash(~/.claude/scripts/codex-auto-run.sh:*), Bash(git:*), Bash(gh:*), Bash(ls:*), Bash(cat:*), Bash(grep:*), Bash(curl:*), Bash(python3:*), Bash(PYTHONPATH=*), Bash(mkdir:*), Bash(cd:*), Bash(pwd), Bash(head:*), Bash(tail:*), Bash(wc:*), Bash(test:*), Bash(make:*), Bash(sleep:*)
 ---
 
 # Codex Auto: Full Issue Lifecycle via Codex CLI
@@ -25,7 +25,7 @@ work at all?"*, and for three whole classes of issue the answer here is no:
 | | |
 |---|---|
 | **Scope** | **implementation-only** - the deliverable is a source diff |
-| **Web** | **no** - `codex exec --sandbox workspace-write` blocks network for the shell commands Codex runs (issue #735). A caller-supplied `CODEX_AUTO_SANDBOX=danger-full-access` lifts that mechanical block for the run (issue #1285); the textual fence and overrun verification still apply, so this row does not change |
+| **Web** | **no** - on a host with a working `workspace-write` sandbox, Codex tool commands have network access disabled (issue #735). Kyle workers use `danger-full-access` because bubblewrap is absent. The execution fence and overrun verification apply in both venues |
 | **Container** | **no** - the same sandbox denies the `docker` socket connection directly (verified: `docker version` returned "permission denied while trying to connect to the docker API", against an unsandboxed control that succeeded for the same user, issue #835) |
 | **Cannot take** | `research`, `web`, `container` |
 
@@ -329,7 +329,7 @@ Report: `Step 2/8: Analyze complete - Codex prompt built ({N} files referenced)`
 Step 2 printed the plan: the issue, its acceptance criteria, the files in scope,
 and the testing expectations. That report is not a checkpoint on its own - a
 report becomes a checkpoint only when something waits on it. Present it, then
-WAIT. Do not run `codex exec`, do not begin Step 4, and do not read "the
+WAIT. Do not run the managed Codex runner, do not begin Step 4, and do not read "the
 plan looks right" as approval you are entitled to grant yourself.
 
 This is the only gate before code exists. Step 5 (Review) inspects a diff, which
@@ -595,79 +595,30 @@ alternative, an experiment, or a concern for an ordinary fix.
 <the rest of the Codex prompt: issue context, codebase summary, implementation instructions>
 ```
 
-Execute Codex with JSONL monitoring. **Use `--sandbox workspace-write`** - this
-mechanically prevents network operations (`git push`, `gh pr create`) even if
-the textual fence is ignored, providing defense in depth.
-
-**The one exception is supplied by the caller, never chosen here (issue
-#1285).** Where codex's own sandbox cannot start - a Kyle session container,
-where bubblewrap has no user namespace - `workspace-write` makes codex exit 0
-having executed nothing. Kyle sets `CODEX_AUTO_SANDBOX=danger-full-access` for
-the containers it starts, and the block below honours it. That run has no
-mechanical network fence; the textual fence and the post-execution overrun
-verification below are what remain:
-
-**The invocation and its status check MUST stay in ONE fenced block, and the
-run MUST NOT be piped (issue #798).** Both halves of that sentence were broken
-here, in ways that cancelled the failure check entirely:
-
-- `... | tee <file>` makes `$?` the status of `tee`, not of `codex`. `pipefail`
-  is set nowhere in this lane, so any non-zero exit read as success.
-- Worse, `CODEX_EXIT=$?` used to live in a SEPARATE fenced block, with
-  monitoring prose between it and the invocation. Executed as written those are
-  separate shells, so `$?` had no relationship to the run at all - it reflected
-  whatever ran last in the new shell. This is the sharper of the two bugs, and
-  it is why this lane needed the fix regardless of how well the Codex CLI
-  reports its own errors.
-
-Do not split this block when editing, and do not reintroduce the pipe.
+Write the complete prompt to a file outside the checkout, then call the installed
+runner with literal worktree, prompt-file and issue values. The runner records
+the pre-execution HEAD in the worktree's Git directory, launches Codex with
+stdin at EOF, and keeps the JSONL at `/tmp/codex-output-<issue>.jsonl`. The
+strict worktree guard runs before the runner displays the output.
 
 ```bash
-# Record the base the overrun check compares against (issue #1261), BEFORE the
-# model runs. Never `@{u}`: the Step-1 worktree tracks its own not-yet-pushed
-# name, so `@{u}` does not resolve, and a check reading that as zero is blind.
-# The git dir is per-worktree, so a sibling run cannot overwrite this.
-PRE_EXEC_HEAD_FILE="$(git rev-parse --absolute-git-dir)/delegated-pre-exec-head"
-if ! git rev-parse HEAD > "$PRE_EXEC_HEAD_FILE"; then
-    echo "ERROR: could not record the pre-exec HEAD - the overrun check would have no base. STOP."
-    exit 1
-fi
-WORKTREE_PATH=$(pwd)
-CODEX_OUTPUT="/tmp/codex-output-${ISSUE_NUM}.jsonl"
-# Sandbox mode (issue #1285). A caller that knows codex's own sandbox cannot
-# start where it runs supplies CODEX_AUTO_SANDBOX as data - Kyle does, for the
-# session containers it starts, where workspace-write exits 0 having executed
-# nothing. Unset keeps #735's workspace-write. Any other value is refused, never
-# defaulted: a silent fallback would re-create the inert run this exists to end.
-CODEX_SANDBOX="${CODEX_AUTO_SANDBOX:-workspace-write}"
-case "$CODEX_SANDBOX" in
-    workspace-write) ;;
-    danger-full-access) ;;
-    *) echo "ERROR: CODEX_AUTO_SANDBOX='$CODEX_SANDBOX' is not workspace-write or danger-full-access; refusing to run codex (issue #1285)"; exit 1 ;;
-esac
-
-codex exec \
-    --json \
-    -C "$WORKTREE_PATH" \
-    --sandbox "$CODEX_SANDBOX" \
-    "$CODEX_PROMPT" < /dev/null > "$CODEX_OUTPUT" 2>&1   # </dev/null: non-TTY EOF so codex never blocks reading stdin
-
-CODEX_EXIT=$?
-~/.claude/scripts/flow-worktree-guard.sh --strict
-case $? in
-    0) ;;
-    3) echo "STOP: leaked edits; inspect and attribute before reverting main"; exit 3 ;;
-    4|5) echo "Report the guard verdict above; no clean-main claim" ;;
-    *) echo "STOP: worktree guard failed"; exit 1 ;;
-esac
-echo "codex exited $CODEX_EXIT; output: $CODEX_OUTPUT"
-if [ "$CODEX_EXIT" -ne 0 ]; then
-    echo "ERROR: Codex execution failed (exit code: $CODEX_EXIT)"
-    echo "Last 20 lines of output:"
-    tail -20 "$CODEX_OUTPUT"
-fi
-tail -40 "$CODEX_OUTPUT"
+~/.claude/scripts/codex-auto-run.sh /path/to/worktree /path/to/prompt.md 42
 ```
+
+The runner reads the mode only from `CODEX_AUTO_SANDBOX` in the session
+environment. The default `workspace-write` blocks shell network operations.
+Kyle can provision `danger-full-access` in a session container where the Codex
+sandbox cannot start (#1285). In that mode the implementation prompt's fence
+and the post-execution checks apply.
+
+On exit 127, the `/opt/claude-power-pack/scripts/codex-auto-run.sh` fallback is
+for host sessions only, takes the same arguments, and requires ordinary Bash
+approval because it is deliberately outside `allowed-tools` and unavailable to
+unattended Kyle sessions. Use `/flow:repair` to refresh the installed helpers.
+Stop if neither path is available or the runner returns another nonzero
+status. `CODEX_AUTO_EXIT` on stderr is the runner's exit status. When the
+runner exits 0, take the Codex child exit code and JSONL path from the last
+stdout line, `codex exited ...; output: ...`.
 
 **A clean exit code proves nothing on its own.** The Qwen lane was verified
 reporting `EXIT=0` / `is_error: false` over a run whose only evidence of
@@ -678,14 +629,9 @@ payload to the audited helper. `--expect-tools` is what makes a run that used
 no tools a failure here: this driver delegated an IMPLEMENTATION, so a
 tool-free run wrote no code.
 
-**Invoke it BARE, with LITERAL values (issue #798 review).** Two reasons, and
-both were learned the hard way. This block is a DIFFERENT shell from the one
-above: `$CODEX_EXIT` and the output path are not exported and would arrive
-empty, so the helper would exit 2 without a verdict - the very separate-shell
-defect this document fixes, reproduced one level up. And a helper call carrying
-variable expansions cannot match the `Bash(~/.claude/scripts/...:*)` allowlist
-prefix, so it would prompt on every run. Substitute the exit code and path the
-block above printed, exactly as Step 1's verify gate does:
+Call the payload checker with the path and child exit code from the runner's
+final line. Use literal values so the separate shell receives both arguments
+and the helper's allowlist prefix can match (#798).
 
 ```bash
 ~/.claude/scripts/delegated-run-check.sh /tmp/codex-output-42.jsonl 0 --lane codex --expect-tools
@@ -1071,53 +1017,18 @@ ownership is uncertain, recheck; `held` or `foreign` STOPs the fix:
    message, and continue only with independent authorized work. Do not implement
    part of the boundary change to make the gate pass.
    ```
-3. **Re-execute Codex** with the fix prompt, under the same sandbox as Step 4:
-   `workspace-write` unless the caller supplied `CODEX_AUTO_SANDBOX` (issue
-   #1285). Never choose `danger-full-access` yourself - only a caller that
-   states it, as data, may.
-   The retry gets the same treatment as the first run (issue #798): redirect
-   rather than pipe, exit captured in the SAME block, payload checked. A fix
-   attempt that failed silently is exactly how a fix loop burns its two retries
-   on nothing and then reports the ORIGINAL gate failure as the diagnosis:
-   ```bash
-   CODEX_FIX_OUTPUT="/tmp/codex-fix-${ISSUE_NUM}-${RETRY}.jsonl"
-   # Sandbox mode (issue #1285). A caller that knows codex's own sandbox cannot
-   # start where it runs supplies CODEX_AUTO_SANDBOX as data - Kyle does, for the
-   # session containers it starts, where workspace-write exits 0 having executed
-   # nothing. Unset keeps #735's workspace-write. Any other value is refused, never
-   # defaulted: a silent fallback would re-create the inert run this exists to end.
-   CODEX_SANDBOX="${CODEX_AUTO_SANDBOX:-workspace-write}"
-   case "$CODEX_SANDBOX" in
-       workspace-write) ;;
-       danger-full-access) ;;
-       *) echo "ERROR: CODEX_AUTO_SANDBOX='$CODEX_SANDBOX' is not workspace-write or danger-full-access; refusing to run codex (issue #1285)"; exit 1 ;;
-   esac
-
-   codex exec \
-       --json \
-       -C "$WORKTREE_PATH" \
-       --sandbox "$CODEX_SANDBOX" \
-       "$FIX_PROMPT" < /dev/null > "$CODEX_FIX_OUTPUT" 2> "${CODEX_FIX_OUTPUT}.stderr"   # </dev/null: non-TTY EOF so codex never blocks reading stdin
-
-   CODEX_FIX_EXIT=$?
-   echo "codex fix attempt exited $CODEX_FIX_EXIT; output: $CODEX_FIX_OUTPUT"
-   ```
-   Child returned; parent checks before reading the fix payload.
+3. **Re-execute Codex** through the Step 4 runner. Write the fix prompt to a
+   file outside the checkout. Pass the issue number and retry number after
+   the worktree and prompt file.
 
    ```bash
-   ~/.claude/scripts/flow-worktree-guard.sh --strict
-   case $? in
-       0) ;;
-       3) echo "STOP: leaked edits; inspect and attribute before reverting main"; exit 3 ;;
-       4|5) echo "Report the guard verdict above; no clean-main claim" ;;
-       *) echo "STOP: worktree guard failed"; exit 1 ;;
-   esac
+   ~/.claude/scripts/codex-auto-run.sh /path/to/worktree /path/to/fix-prompt.md 42 1
    ```
-   ```bash
-   tail -40 "$CODEX_FIX_OUTPUT"
-   ```
-   Then check the payload, bare and with LITERAL values (the retry block above
-   prints both - #798 review):
+
+   The runner uses the session's sandbox setting, checks the worktree after
+   the child returns, and keeps retry stderr beside the retry JSONL. Follow
+   Step 4's exit handling and pass the final reported path and child exit code
+   as literal values to the payload checker.
    ```bash
    ~/.claude/scripts/delegated-run-check.sh /tmp/codex-fix-42-1.jsonl 0 --lane codex --expect-tools
    ```
@@ -1377,7 +1288,7 @@ Three sections, in this order, and the order is the content:
 Codex Auto Complete
 
   Issue:       #{N} - {title}
-  Implementer: Codex CLI (codex exec)
+  Implementer: Codex CLI (managed runner)
   Reviewer:    Claude Code (cross-model review)
   Changes:     Modified {N} files ({summary})
   Fix Loop:    {N} retry(s) needed / no retries needed
@@ -1425,10 +1336,11 @@ Key failure scenarios:
 
 ## Notes
 
-- Codex CLI runs with `--sandbox workspace-write` (issue #735: downgraded from `danger-full-access` to mechanically prevent network operations like `git push` and `gh pr create`), unless the caller supplies `CODEX_AUTO_SANDBOX` (issue #1285: `workspace-write` or `danger-full-access` only, anything else refused)
+- The runner defaults to `workspace-write` (issue #735). On a host with a working sandbox, that mode disables network operations such as `git push` and `gh pr create`. Kyle workers lack bubblewrap and run `danger-full-access`, where Codex tools have no Codex OS-level sandbox. The only accepted `CODEX_AUTO_SANDBOX` values are `workspace-write` and `danger-full-access` (issue #1285).
+- The runner's filtered login copy keeps the OAuth refresh token out of Codex's own process and prevents refresh through that copy. Tool commands can read the original `CODEX_HOME/auth.json` and other same-user credential files by absolute path in either mode. Accepted: Codex children run with the same trust as the Claude session (owner decision 2026-12-10, trust parity); secrets are scrubbed from the child environment.
 - Every Codex prompt (Step 4 implementation + Step 6 fix loop) carries the mandatory execution fence that explicitly prohibits commit/push/PR/merge and reading `.claude/commands/**` workflow files
 - Post-Step-3 overrun verification detects and remediates any fence/sandbox escape: unexpected commits are rolled back, unauthorized PRs are closed, and pushes are flagged
-- Defense in depth: the textual fence prevents intentional following of workflow files; the `workspace-write` sandbox mechanically blocks network operations; the overrun verification catches anything that slips through both
+- The execution fence forbids following workflow files or publishing. The overrun check detects unexpected repository changes. A working `workspace-write` sandbox also blocks tool network operations.
 - `--json` flag streams JSONL events for monitoring plan steps, diffs, and messages
 - Cross-model review catches issues that same-model review might miss
 - Fix loop re-prompts Codex with error context, max 2 retries before stopping

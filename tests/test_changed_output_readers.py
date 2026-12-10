@@ -137,7 +137,7 @@ TEST_QUESTION = (
 
 def review_prompt(text: str) -> str:
     start = text.index('"You are reviewing a code change as an independent reviewer.')
-    return text[start : text.index('> "$STREAM"', start)]
+    return text[start : text.index("\n\ncodex_run_child ", start)]
 
 
 def test_the_review_prompt_carries_both_questions() -> None:

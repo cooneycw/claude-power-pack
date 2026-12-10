@@ -117,6 +117,18 @@ wrong approach), STOP and report. Offer to re-prompt Qwen, escalate to
    QWEN_FIX_EXIT=$?
    echo "qwen fix attempt exited $QWEN_FIX_EXIT; output: $QWEN_FIX_OUTPUT"
    ```
+<!-- slot: FIX_POST_CHILD -->
+   Child returned; parent checks before reading the fix payload.
+
+   ```bash
+   ~/.claude/scripts/flow-worktree-guard.sh --strict
+   case $? in
+       0) ;;
+       3) echo "STOP: leaked edits; inspect and attribute before reverting main"; exit 3 ;;
+       4|5) echo "Report the guard verdict above; no clean-main claim" ;;
+       *) echo "STOP: worktree guard failed"; exit 1 ;;
+   esac
+   ```
 <!-- slot: FIX_PAYLOAD_CHECK -->
    ```bash
    ~/.claude/scripts/delegated-run-check.sh /tmp/qwen-fix-42-1.jsonl 0 --lane qwen --expect-tools

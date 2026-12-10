@@ -32,6 +32,7 @@ first only.
 from __future__ import annotations
 
 import shutil
+import sys
 from pathlib import Path
 
 _GIT = shutil.which("git")
@@ -40,3 +41,12 @@ _GIT = shutil.which("git")
 #: is the bare literal, so a host with no git anywhere behaves exactly as before
 #: and the `@requires_git` markers still make the decision.
 ISOLATED_PATH = f"/usr/bin:/bin:{Path(_GIT).parent}" if _GIT else "/usr/bin:/bin"
+
+
+def stage_python3(directory: Path) -> None:
+    """Expose the test interpreter to a runner whose PATH starts at this fixture directory."""
+    executable = Path(sys.executable)
+    link = directory / "python3"
+    if not link.is_symlink() or link.readlink() != executable:
+        link.symlink_to(executable)
+    assert shutil.which("python3", path=str(directory)) == str(link), "fixture must find its staged Python"

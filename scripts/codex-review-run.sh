@@ -17,7 +17,7 @@
 #                        canonical committed patch in an enrolled repository
 #   review_ci_shape      mandatory CPP qualification; ordinary consumers no-op
 #   review_run           size cap, sandbox scope probe, lane list, network
-#                        probe, credential withdrawal, `codex exec`
+#                        probe and `codex exec` in the review environment
 #   review_model         the reviewing model from this run's own rollout
 #   review_relay         the markers, the banner and the findings
 #
@@ -55,9 +55,13 @@
 # the caller's #1285-shape contract; anything else is refused. CM_RECEIPT
 # overrides the paired counter-model-receipt.py beside this script. CM_PYTHON
 # selects its interpreter (default: python3; one executable path, no arguments).
+# The caller supplies CODEX_HOME for the dedicated file-backed login. Sign in with `codex login` using cli_auth_credentials_store="file".
+# The review subprocess does not receive ambient provider keys.
 #
 # Sourcing this file defines the stages without running them (the tests run
 # each stage the way they used to run each document block).
+
+CODEX_REVIEW_RUNNER_PATH=$(readlink -f -- "${BASH_SOURCE[0]}")
 
 # Step 1 - exit 3 is the "unavailable" contract: a caller degrades and continues.
 review_preflight() {
@@ -65,7 +69,6 @@ if ! command -v codex >/dev/null 2>&1; then
     echo "CODEX_REVIEW: unavailable (Codex CLI not found - npm install -g @openai/codex; codex login)"
     exit 3
 fi
-codex --version
 }
 
 # Step 2 - what the review is about: committed and uncommitted work since the merge base.
@@ -262,11 +265,115 @@ case "$REVIEW_SANDBOX" in
     *) echo "CODEX_REVIEW: unavailable (CODEX_REVIEW_SANDBOX='$REVIEW_SANDBOX' is not read-only or danger-full-access; refusing to run)" >&2; rm -f "$DIFF_FILE"; exit 3 ;;
 esac
 
+# Withdraw the credentials an ORDINARY gh, git or ssh invocation discovers
+# (issues #1450, #1459), whatever the fence above measured. The reviewer runs with
+# HOME set to an EMPTY directory - so gh's default config, git's global config,
+# ~/.ssh and every other dotfile resolve to nothing. The private CODEX_HOME
+# holds the access-only login, selected config scalars, and a rollout link.
+#   GIT_CONFIG_NOSYSTEM and a GIT_CONFIG_GLOBAL holding ONLY the caller's
+#   safe.directory entries (url.*.insteadOf tokens, helpers, headers: gone);
+#   indexed Git config resets for credential helpers, HTTP headers, and
+#   proxies, including scoped and named-remote settings from .git/config;
+#   no SSH agent, GIT_SSH_COMMAND=false (git's ssh transport), no session bus;
+#   GIT_ASKPASS=false and no SSH_ASKPASS, so an inherited askpass program cannot
+#   answer git's credential prompt (counter-model review).
+# A DIRECT ssh call still finds the account's ~/.ssh: OpenSSH reads the home
+# directory from the password database, not $HOME (counter-model review).
+# LC_ALL=C and LANG=C (issue #1461): a read DENIED mid-review is recognised in
+# the receipt writer by its message ("Permission denied", "Operation not
+# permitted"), so the reviewer's commands print those in the C locale's form.
+# NOT withdrawn, and so MEASURED below rather than promised away: a credential
+# embedded in the repository's own config, and files the reviewer can read by
+# absolute path. approval_policy is pinned to "never" so no host configuration
+# can approve a sandbox-denied command into running outside the sandbox.
+# Fail CLOSED: an empty HOME that could not be made would hand over the real one.
+if [ -z "${CODEX_HOME:-}" ]; then
+    echo "CODEX_REVIEW: unavailable (CODEX_HOME is required for the dedicated Codex login)" >&2
+    rm -f "$DIFF_FILE"; exit 3
+fi
+if ! CODEX_HOME=$(cd -- "$CODEX_HOME" && pwd -P) 2>/dev/null; then
+    echo "CODEX_REVIEW: unavailable (CODEX_HOME must name an accessible directory)" >&2
+    rm -f "$DIFF_FILE"; exit 3
+fi
+if ! [[ -f $CODEX_HOME/auth.json && -r $CODEX_HOME/auth.json && -s $CODEX_HOME/auth.json ]]; then
+    echo "CODEX_REVIEW: unavailable (CODEX_HOME/auth.json must be a readable, nonempty file)" >&2
+    rm -f "$DIFF_FILE"; exit 3
+fi
+config_dir=${CODEX_REVIEW_RUNNER_PATH%/*}
+if [[ ! -r $config_dir/codex-child-env.sh ]]; then
+    echo "CODEX_REVIEW: unavailable (codex-child-env.sh is required beside the runner)" >&2
+    rm -f "$DIFF_FILE"; exit 3
+fi
+# shellcheck disable=SC1091 # Resolved and checked beside the installed runner.
+. "$config_dir/codex-child-env.sh"
+config_worktree=$(git rev-parse --show-toplevel 2>/dev/null) || config_worktree="$PWD"
+REVIEW_HOME=""
+STREAM=""
+# shellcheck disable=SC2034 # The sourced child runner and signal handler use this PID.
+CODEX_CHILD_PID=""
+review_cleanup() {
+    if [[ -n $REVIEW_HOME ]]; then
+        rm -rf -- "$REVIEW_HOME"
+        REVIEW_HOME=""
+    fi
+} # review_cleanup
+# shellcheck disable=SC2317 # Called by signal traps.
+review_signal() {
+    if [[ -n $STREAM ]]; then
+        printf 'CODEX_REVIEW_STREAM: %s\n' "$STREAM"
+    fi
+    codex_exit_on_signal "$1"
+} # review_signal
+trap 'review_cleanup; rm -f -- "$DIFF_FILE"' EXIT
+trap 'review_signal 129' HUP
+trap 'review_signal 130' INT
+trap 'review_signal 143' TERM
+review_runner_pid=$BASHPID
+if ! REVIEW_HOME=$(codex_private_home codex-review-home.XXXXXX "$CODEX_HOME" "$config_worktree" "$review_runner_pid") ||
+    [ ! -d "$REVIEW_HOME" ] \
+    || ! mkdir -p "$REVIEW_HOME/.config/gh"; then
+    echo "CODEX_REVIEW: unavailable (could not create an empty HOME for the reviewer; refusing to run it with the caller's credentials)" >&2; rm -f "$DIFF_FILE"; exit 3
+fi
+if ! codex_run_child "$PWD" /dev/null "" "" \
+    codex_check_config "$CODEX_HOME" "$config_worktree" "$REVIEW_HOME/probe-codex" probe; then
+    echo "CODEX_REVIEW: unavailable (Codex config check failed)" >&2
+    exit 3
+fi
+git config --global --get-all safe.directory 2>/dev/null | while IFS= read -r d; do
+    git config --file "$REVIEW_HOME/.gitconfig" --add safe.directory "$d"
+done
+: >> "$REVIEW_HOME/.gitconfig"
+
+# #2024: allow only the launcher PATH, temporary and certificate paths, the
+# env-selected mode as received, and the settings the runner set above. In
+# particular, neither provider keys nor the Kyle session token reach Codex or
+# its tools by environment inheritance. Probe with the same Codex environment
+# as exec, so the scope/network measurements use the same runtime settings.
+review_env=(
+    PATH="$PATH" HOME="$REVIEW_HOME"
+    GH_CONFIG_DIR="$REVIEW_HOME/.config/gh" GIT_TERMINAL_PROMPT=0
+    GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL="$REVIEW_HOME/.gitconfig"
+    GIT_ASKPASS=false GIT_SSH_COMMAND=false LC_ALL=C LANG=C
+)
+for name in TMPDIR SSL_CERT_FILE SSL_CERT_DIR NODE_EXTRA_CA_CERTS CODEX_REVIEW_SANDBOX; do
+    [[ -v "$name" ]] && review_env+=("$name=${!name}")
+done
+if ! codex_git_isolation review "$REVIEW_HOME"; then
+    echo "CODEX_REVIEW: unavailable (Git configuration check failed)" >&2
+    rm -f "$DIFF_FILE"
+    exit 3
+fi
+review_env+=("${CODEX_GIT_RESET_ENV[@]}" CODEX_HOME="$REVIEW_HOME/probe-codex")
+codex_run_child "$PWD" /dev/null "$REVIEW_HOME/version.out" "$REVIEW_HOME/version.err" \
+    --close-fds env -i "${review_env[@]}" codex --version
+cat -- "$REVIEW_HOME/version.out"
+cat -- "$REVIEW_HOME/version.err" >&2
+
 # Scope probe (issue #1261). A sandbox that cannot start makes the review
 # file-blind while it still reports findings, so measure it before the run.
 if [ "$REVIEW_SANDBOX" = "danger-full-access" ]; then
     REVIEW_SCOPE="full"
-elif ! codex sandbox --help >/dev/null 2>&1; then
+elif ! codex_run_child "$PWD" /dev/null /dev/null /dev/null --close-fds env -i "${review_env[@]}" codex sandbox --help; then
     REVIEW_SCOPE="unverified"
 # The probe READS a tracked repository file under the sandbox, not merely
 # starts it: startup alone does not prove the reviewer can read the tree
@@ -279,7 +386,8 @@ elif ! PROBE_ROOT="$(git rev-parse --show-toplevel)" || ! PROBE_FILE="$(
             [ -f "$PROBE_ROOT/$f" ] && [ -r "$PROBE_ROOT/$f" ] && { printf '%s' "$f"; break; }
         done < <(git -C "$PROBE_ROOT" ls-files -z))" || [ -z "$PROBE_FILE" ]; then
     REVIEW_SCOPE="unverified"
-elif (cd "$PROBE_ROOT" && codex sandbox -c 'sandbox_mode="read-only"' -- head -c 1 -- "$PROBE_FILE") >/dev/null 2>&1; then
+elif codex_run_child "$PROBE_ROOT" /dev/null /dev/null /dev/null --close-fds env -i "${review_env[@]}" codex sandbox \
+    "${CODEX_CHILD_CONFIG[@]}" -c 'sandbox_mode="read-only"' -- head -c 1 -- "$PROBE_FILE"; then
     REVIEW_SCOPE="full"
 else
     REVIEW_SCOPE="diff-only"
@@ -324,20 +432,25 @@ esac
 # that came from a flag difference would otherwise read as `blocked`.
 NET_PROBE_URL="https://api.github.com/"
 NET_BLOCKED_RCS="6 7 28"
-net_sandbox() { codex sandbox -c 'sandbox_mode="read-only"' -- "$@"; }
+net_sandbox() {
+    codex_run_child "$PWD" /dev/null /dev/null /dev/null --close-fds env -i "${review_env[@]}" codex sandbox \
+        "${CODEX_CHILD_CONFIG[@]}" -c 'sandbox_mode="read-only"' -- "$@"
+} # net_sandbox
 if [ "$REVIEW_SANDBOX" = "danger-full-access" ]; then
     REVIEW_NETWORK="open"
-elif ! command -v curl >/dev/null 2>&1 || ! codex sandbox --help >/dev/null 2>&1; then
+elif ! command -v curl >/dev/null 2>&1 ||
+    ! codex_run_child "$PWD" /dev/null /dev/null /dev/null --close-fds env -i "${review_env[@]}" codex sandbox --help; then
     REVIEW_NETWORK="unverified"
-elif ! net_sandbox true >/dev/null 2>&1; then
+elif ! net_sandbox true; then
     REVIEW_NETWORK="unverified"
 else
-    net_sandbox curl -sS -o /dev/null --max-time 5 "$NET_PROBE_URL" >/dev/null 2>&1
+    net_sandbox curl -sS -o /dev/null --max-time 5 "$NET_PROBE_URL"
     NET_RC=$?
     if [ "$NET_RC" -eq 0 ]; then
         REVIEW_NETWORK="open"
     elif case " $NET_BLOCKED_RCS " in *" $NET_RC "*) true ;; *) false ;; esac \
-            && curl -sS -o /dev/null --max-time 5 "$NET_PROBE_URL" >/dev/null 2>&1; then
+            && codex_run_child "$PWD" /dev/null /dev/null /dev/null \
+                curl -sS -o /dev/null --max-time 5 "$NET_PROBE_URL"; then
         REVIEW_NETWORK="blocked"
     else
         REVIEW_NETWORK="unverified"
@@ -347,48 +460,14 @@ echo "CODEX_REVIEW_NETWORK: $REVIEW_NETWORK"
 # Said on EVERY verdict: `blocked` measures one endpoint, not the whole egress.
 NETWORK_LINE=" Do not run any command that contacts a remote service (gh, git fetch or push, curl, wget, or similar): this review is read-only and the caller routes every finding itself."
 
-# Withdraw the credentials an ORDINARY gh, git or ssh invocation discovers
-# (issues #1450, #1459), whatever the fence above measured. The reviewer runs with
-# HOME set to an EMPTY directory - so gh's default config, git's global config,
-# ~/.ssh and every other dotfile resolve to nothing - and CODEX_HOME pinned to the
-# real one, so codex's own auth and model config are unchanged. Then:
-#   GIT_CONFIG_NOSYSTEM and a GIT_CONFIG_GLOBAL holding ONLY the caller's
-#   safe.directory entries (url.*.insteadOf tokens, helpers, headers: gone);
-#   GIT_CONFIG_PARAMETERS resetting credential.helper and http.extraheader,
-#   which reaches the repository's own .git/config too - and carries no `KEY`
-#   in its name, which codex's default shell_environment_policy strips;
-#   no SSH agent, GIT_SSH_COMMAND=false (git's ssh transport), no session bus;
-#   GIT_ASKPASS=false and no SSH_ASKPASS, so an inherited askpass program cannot
-#   answer git's credential prompt (counter-model review).
-# A DIRECT ssh call still finds the account's ~/.ssh: OpenSSH reads the home
-# directory from the password database, not $HOME (counter-model review).
-# LC_ALL=C and LANG=C (issue #1461): a read DENIED mid-review is recognised in
-# the receipt writer by its message ("Permission denied", "Operation not
-# permitted"), so the reviewer's commands print those in the C locale's form.
-# NOT withdrawn, and so MEASURED below rather than promised away: a credential
-# embedded in the repository's own config, and files the reviewer can read by
-# absolute path. approval_policy is pinned to "never" so no host configuration
-# can approve a sandbox-denied command into running outside the sandbox.
-# Fail CLOSED: an empty HOME that could not be made would hand over the real one.
-REVIEW_CODEX_HOME="${CODEX_HOME:-$HOME/.codex}"
-if ! REVIEW_HOME=$(mktemp -d /tmp/codex-review-home.XXXXXX) || [ ! -d "$REVIEW_HOME" ] \
-    || ! mkdir -p "$REVIEW_HOME/.config/gh"; then
-    echo "CODEX_REVIEW: unavailable (could not create an empty HOME for the reviewer; refusing to run it with the caller's credentials)" >&2; rm -f "$DIFF_FILE"; exit 3
-fi
-git config --global --get-all safe.directory 2>/dev/null | while IFS= read -r d; do
-    git config --file "$REVIEW_HOME/.gitconfig" --add safe.directory "$d"
-done
-: >> "$REVIEW_HOME/.gitconfig"
-
 # Credentials in the repository's OWN config (issue #1459). They cannot be
 # withdrawn without editing the caller's repository, so they are MEASURED and
 # shown. The population is what git USES: local and worktree scope, with
 # includes followed. Only KEY NAMES are printed, never values - and a key whose
 # subsection is a URL (url.<base>.insteadof, http.<url>.extraheader) embeds that
-# URL, so its subsection is printed redacted. A URL-scoped extraheader is also
-# RESET for the reviewer, key by key: `http.extraheader=` does not reach it.
+# URL, so its subsection is printed redacted. The shared Git isolation
+# already supplied a reset for every admissible URL-scoped header.
 REVIEW_LOCAL_CRED_KEYS=""
-REVIEW_HEADER_RESETS=""
 # `-z` IS LOAD-BEARING (counter-model review): a subsection may contain `=`
 # (`http.https://host/a=b/.extraheader`), so splitting `key=value` at the first
 # `=` mis-reads the key. `-z` writes `scope\0key\nvalue\0`. The listing holds
@@ -413,11 +492,7 @@ else
                 [ -n "$val" ] && REVIEW_LOCAL_CRED_KEYS="$REVIEW_LOCAL_CRED_KEYS http.extraheader" ;;
             http.*.extraheader)
                 [ -n "$val" ] || continue
-                case "$key" in
-                    *"'"*) REVIEW_LOCAL_CRED_KEYS="$REVIEW_LOCAL_CRED_KEYS http.<redacted>.extraheader(NOT-RESET)" ;;
-                    *) REVIEW_LOCAL_CRED_KEYS="$REVIEW_LOCAL_CRED_KEYS http.<redacted>.extraheader"
-                       REVIEW_HEADER_RESETS="$REVIEW_HEADER_RESETS '$key'=''" ;;
-                esac ;;
+                REVIEW_LOCAL_CRED_KEYS="$REVIEW_LOCAL_CRED_KEYS http.<redacted>.extraheader" ;;
         esac
     done < "$REVIEW_LOCAL_CFG_FILE"
     if [ -n "$REVIEW_LOCAL_CRED_KEYS" ]; then REVIEW_LOCAL_CREDS="present"; else REVIEW_LOCAL_CREDS="absent"; fi
@@ -438,36 +513,30 @@ if ! CM_PYTHON=$(command -v "${CM_PYTHON:-python3}") \
     || ! [[ "$REVIEW_KINDS" =~ ^[a-z]+(-[a-z]+)*($'\n'[a-z]+(-[a-z]+)*)*$ ]]; then
     echo "CODEX_REVIEW: blocked (finding kinds unavailable)" >&2
     rm -f "$DIFF_FILE"
-    rm -rf "$REVIEW_HOME"
     exit 1
 fi
 REVIEW_KIND_CHOICES="${REVIEW_KINDS//$'\n'/|}"
 
 # Capture immediately before the actual reviewer, after cheap admission checks.
 review_tree_before
-
-FINDINGS=$(mktemp /tmp/codex-review-findings.XXXXXX)
 # STREAM carries the thread id that review_model needs to identify the
 # reviewing model. Without --json there is no thread id, and the lookup
 # silently matches every rollout on the host instead of this run's.
-STREAM=$(mktemp /tmp/codex-review-stream.XXXXXX)
+if ! FINDINGS=$(mktemp /tmp/codex-review-findings.XXXXXX) || ! STREAM=$(mktemp /tmp/codex-review-stream.XXXXXX); then
+    echo "CODEX_REVIEW: unavailable (could not prepare the review capture files)" >&2
+    rm -f -- "$FINDINGS" "$STREAM" "${REVIEW_TREE_BEFORE:-}" "${REVIEW_TREE_STATE:-}"
+    exit 3
+fi
 
-env -u GH_TOKEN -u GITHUB_TOKEN -u GH_ENTERPRISE_TOKEN -u GITHUB_ENTERPRISE_TOKEN \
-    -u SSH_AUTH_SOCK -u DBUS_SESSION_BUS_ADDRESS -u GIT_CONFIG_COUNT \
-    -u SSH_ASKPASS -u SSH_ASKPASS_REQUIRE GIT_ASKPASS=false \
-    HOME="$REVIEW_HOME" CODEX_HOME="$REVIEW_CODEX_HOME" \
-    GH_CONFIG_DIR="$REVIEW_HOME/.config/gh" GIT_TERMINAL_PROMPT=0 \
-    GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL="$REVIEW_HOME/.gitconfig" \
-    GIT_CONFIG_PARAMETERS="'credential.helper'='' 'http.extraheader'=''$REVIEW_HEADER_RESETS" \
-    GIT_SSH_COMMAND=false LC_ALL=C LANG=C \
-    codex exec \
-    --sandbox "$REVIEW_SANDBOX" \
-    -c 'approval_policy="never"' \
-    --color never \
-    --skip-git-repo-check \
-    --json \
-    --output-last-message "$FINDINGS" \
-    "You are reviewing a code change as an independent reviewer. The unified diff is provided on stdin. ${SCOPE_LINE} ${NETWORK_LINE} Review intent/context: ${CONTEXT:-none provided}.${LANES_LINE}
+if ! codex_run_child "$PWD" /dev/null "" "" \
+    codex_check_config "$CODEX_HOME" "$config_worktree" "$REVIEW_HOME/codex"; then
+    echo "CODEX_REVIEW: unavailable (could not prepare the private Codex login)" >&2
+    rm -f -- "$STREAM" "$FINDINGS" "${REVIEW_TREE_BEFORE:-}" "${REVIEW_TREE_STATE:-}"
+    exit 3
+fi
+review_env[-1]="CODEX_HOME=$REVIEW_HOME/codex"
+
+REVIEW_PROMPT="You are reviewing a code change as an independent reviewer. The unified diff is provided on stdin. ${SCOPE_LINE} ${NETWORK_LINE} Review intent/context: ${CONTEXT:-none provided}.${LANES_LINE}
 
 Before inspecting the change, if repository execution is available, execute exactly 'git rev-parse HEAD' as a separate shell tool call and retain its result. Never copy a head from this prompt or from session startup metadata. If execution is unavailable, review only the exact stdin patch; its runtime-captured bytes bind the reviewed artifact.
 
@@ -499,7 +568,17 @@ Severity is one of CRITICAL, HIGH, MEDIUM, LOW. Order findings most severe first
 
 ## Red cases
 
-For each instrument this change adds or modifies (a check, gate, guard, tripwire or allowlist), name the concrete input that would make that instrument report the OTHER verdict - name the input, not the intention. If the change modifies no instrument, write exactly 'None - no instrument changed.' so an absent section is distinguishable from a considered zero." < "$DIFF_FILE" > "$STREAM"
+For each instrument this change adds or modifies (a check, gate, guard, tripwire or allowlist), name the concrete input that would make that instrument report the OTHER verdict - name the input, not the intention. If the change modifies no instrument, write exactly 'None - no instrument changed.' so an absent section is distinguishable from a considered zero."
+
+codex_run_child "$PWD" "$DIFF_FILE" "$STREAM" "" --close-fds env -i "${review_env[@]}" codex exec \
+    --sandbox "$REVIEW_SANDBOX" \
+    "${CODEX_CHILD_CONFIG[@]}" \
+    -c 'cli_auth_credentials_store="file"' \
+    --color never \
+    --skip-git-repo-check \
+    --json \
+    --output-last-message "$FINDINGS" \
+    "$REVIEW_PROMPT"
 
 # `--json` puts the event stream on stdout. It goes to $STREAM ONLY (#1847):
 # copied to stdout as well, thousands of event lines buried the marker lines
@@ -510,13 +589,13 @@ For each instrument this change adds or modifies (a check, gate, guard, tripwire
 # status. It was `cat | codex | tee`, read from PIPESTATUS[1], because $? of a
 # pipeline is its LAST stage: a failed review would have reported success.
 CODEX_EXIT=$?
-rm -rf "$REVIEW_HOME"
+review_cleanup
 }
 
 # The reviewing model, from THIS run's rollout (anchored on the thread id in
 # $STREAM, never on the newest rollout, which belongs to whoever finished last).
 review_model() {
-CODEX_DIR="${CODEX_HOME:-$HOME/.codex}"
+CODEX_DIR="$CODEX_HOME"
 if [ "${CM_RECEIPT+x}" != x ]; then
     CM_REVIEW_SOURCE=$(readlink -f -- "${BASH_SOURCE[0]}") || CM_REVIEW_SOURCE=""
     CM_RECEIPT="${CM_REVIEW_SOURCE%/*}/counter-model-receipt.py"
@@ -692,8 +771,20 @@ if [ "${BASH_SOURCE[0]}" = "$0" ]; then
     # a stage exits: main runs in a subshell, so a stage's `exit` and its own
     # cleanup `trap ... EXIT` (review_collect_diff) end only the subshell and can
     # neither skip nor replace this line.
-    ( codex_review_main "$@" )
-    codex_review_rc=$?
-    printf "CODEX_REVIEW_EXIT=%d\n" "$codex_review_rc" >&2
-    exit "$codex_review_rc"
+    # shellcheck disable=SC2317 # Called by signal traps.
+    review_main_signal() {
+        if [[ -n ${review_main_pid:-} ]]; then
+            kill -TERM "$review_main_pid" 2>/dev/null || :
+            wait "$review_main_pid" || :
+        fi
+        exit "$1"
+    }
+    trap 'printf "CODEX_REVIEW_EXIT=%d\n" "$?" >&2' EXIT
+    trap 'review_main_signal 129' HUP
+    trap 'review_main_signal 130' INT
+    trap 'review_main_signal 143' TERM
+    ( codex_review_main "$@" ) <&0 &
+    review_main_pid=$!
+    wait "$review_main_pid"
+    exit "$?"
 fi

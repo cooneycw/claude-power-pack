@@ -25,6 +25,7 @@ with tempfile.TemporaryDirectory(prefix="cm-entry-case-") as tmp:
     codex = owned / "codex"
     sessions = codex / "sessions"
     sessions.mkdir(parents=True)
+    (codex / "auth.json").write_text("{}", encoding="utf-8")
     (sessions / "rollout-fixture.jsonl").write_text(
         json.dumps(
             {
@@ -46,8 +47,10 @@ with tempfile.TemporaryDirectory(prefix="cm-entry-case-") as tmp:
         + '" "${args[@]}"\n'
     )
     (stub / "curl").write_text("#!/bin/sh\nexit 7\n")
-    (stub / "codex").write_text(r"""#!/bin/sh
-if [ "$1" = --version ]; then echo codex-fixture; exit 0; fi
+    # Match a stand-alone model executable: control inputs live in the fixture
+    # and do not have to pass the managed review runner's environment allowlist.
+    plant = int(case["plant"])
+    model_stub = r"""if [ "$1" = --version ]; then echo codex-fixture; exit 0; fi
 if [ "$1" = sandbox ]; then
  [ "$2" = --help ] && exit 0
  while [ "$#" -gt 0 ] && [ "$1" != -- ]; do shift; done
@@ -55,8 +58,8 @@ if [ "$1" = sandbox ]; then
  "$@"; exit $?
 fi
 if [ "$1" = exec ]; then
- printf 'model ran\n' > "$MODEL_MARKER"
- [ "$PLANT" != 1 ] || printf 'planted change\n' >> a.txt
+ printf 'model ran\n' > "$TMPDIR/../model-ran"
+ [ "$plant" != 1 ] || printf 'planted change\n' >> a.txt
  out=""; prev=""
  for a in "$@"; do [ "$prev" != --output-last-message ] || out="$a"; prev="$a"; done
  cat >/dev/null
@@ -67,7 +70,8 @@ if [ "$1" = exec ]; then
  exit 0
 fi
 exit 1
-""")
+"""
+    (stub / "codex").write_text(f"#!/bin/sh\nplant={plant}\n" + model_stub)
     for path in stub.iterdir():
         path.chmod(0o755)
     scratch = owned / "scratch"
@@ -84,8 +88,6 @@ exit 1
         TMPDIR=str(scratch),
         CM_RECEIPT=str(root / "scripts/counter-model-receipt.py"),
         CM_PYTHON=sys.executable,
-        MODEL_MARKER=str(owned / "model-ran"),
-        PLANT=str(case["plant"]),
     )
 
     def git(*args):

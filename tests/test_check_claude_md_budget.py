@@ -293,7 +293,8 @@ def test_the_real_repo_declares_the_argued_budget_for_flow_auto() -> None:
     restating exit codes, and #1849 to 9,816 when the plan record's eight calls
     and hand-built append became three run verbs, and #1850 to 9,120 when
     documentation left the flow and owner-ruled paragraphs were withdrawn or
-    moved to their references. The reasoning is beside the number in
+    moved to their references, and 9,132 on 2026-12-10 for the one-sentence
+    accepted-trust statement (inside the owner's 9,133 pin). The reasoning is beside the number in
     `.claude/command-word-budgets.tsv`.
     """
     root = SCRIPT.parents[1]
@@ -303,5 +304,5 @@ def test_the_real_repo_declares_the_argued_budget_for_flow_auto() -> None:
         for p in (root / budget.COMMANDS_DIR).rglob("*.md")
     }
 
-    assert budgets["flow/auto.md"] == 9_120
+    assert budgets["flow/auto.md"] == 9_132
     assert on_disk and on_disk == set(budgets), "every command document is declared, and nothing else"

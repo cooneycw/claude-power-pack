@@ -19,7 +19,7 @@ Codex
 <!-- slot: MODEL_WROTE -->
 Codex wrote
 <!-- slot: HARNESS_CMD -->
-`codex exec`
+the managed Codex runner
 <!-- slot: STEP4_STEPLINE -->
 Step 4/8: Execute Codex (delegate implementation to Codex CLI)
 <!-- slot: VERIFY_EXTRA_BASH -->
@@ -63,43 +63,20 @@ If review finds CRITICAL issues that Codex cannot fix via re-prompt (e.g., funda
    so in the PR body; do not hand-write a receipt to get past the gate.
    On the approver's ruling only, a valid finding left unfixed may be an [accepted limitation](../../../docs/agents/issue-contract.md#supported-scope-and-proportional-prevention).
 <!-- slot: FIX_REEXEC -->
-3. **Re-execute Codex** with the fix prompt, under the same sandbox as Step 4:
-   `workspace-write` unless the caller supplied `CODEX_AUTO_SANDBOX` (issue
-   #1285). Never choose `danger-full-access` yourself - only a caller that
-   states it, as data, may.
-   The retry gets the same treatment as the first run (issue #798): redirect
-   rather than pipe, exit captured in the SAME block, payload checked. A fix
-   attempt that failed silently is exactly how a fix loop burns its two retries
-   on nothing and then reports the ORIGINAL gate failure as the diagnosis:
+3. **Re-execute Codex** through the Step 4 runner. Write the fix prompt to a
+   file outside the checkout. Pass the issue number and retry number after
+   the worktree and prompt file.
+
    ```bash
-   CODEX_FIX_OUTPUT="/tmp/codex-fix-${ISSUE_NUM}-${RETRY}.jsonl"
-   # Sandbox mode (issue #1285). A caller that knows codex's own sandbox cannot
-   # start where it runs supplies CODEX_AUTO_SANDBOX as data - Kyle does, for the
-   # session containers it starts, where workspace-write exits 0 having executed
-   # nothing. Unset keeps #735's workspace-write. Any other value is refused, never
-   # defaulted: a silent fallback would re-create the inert run this exists to end.
-   CODEX_SANDBOX="${CODEX_AUTO_SANDBOX:-workspace-write}"
-   case "$CODEX_SANDBOX" in
-       workspace-write) ;;
-       danger-full-access) ;;
-       *) echo "ERROR: CODEX_AUTO_SANDBOX='$CODEX_SANDBOX' is not workspace-write or danger-full-access; refusing to run codex (issue #1285)"; exit 1 ;;
-   esac
-
-   codex exec \
-       --json \
-       -C "$WORKTREE_PATH" \
-       --sandbox "$CODEX_SANDBOX" \
-       "$FIX_PROMPT" < /dev/null > "$CODEX_FIX_OUTPUT" 2> "${CODEX_FIX_OUTPUT}.stderr"   # </dev/null: non-TTY EOF so codex never blocks reading stdin
-
-   CODEX_FIX_EXIT=$?
-   echo "codex fix attempt exited $CODEX_FIX_EXIT; output: $CODEX_FIX_OUTPUT"
+   ~/.claude/scripts/codex-auto-run.sh /path/to/worktree /path/to/fix-prompt.md 42 1
    ```
+
+   The runner uses the session's sandbox setting, checks the worktree after
+   the child returns, and keeps retry stderr beside the retry JSONL. Follow
+   Step 4's exit handling and pass the final reported path and child exit code
+   as literal values to the payload checker.
+<!-- slot: FIX_POST_CHILD -->
 <!-- slot: FIX_PAYLOAD_CHECK -->
-   ```bash
-   tail -40 "$CODEX_FIX_OUTPUT"
-   ```
-   Then check the payload, bare and with LITERAL values (the retry block above
-   prints both - #798 review):
    ```bash
    ~/.claude/scripts/delegated-run-check.sh /tmp/codex-fix-42-1.jsonl 0 --lane codex --expect-tools
    ```
@@ -109,7 +86,7 @@ If review finds CRITICAL issues that Codex cannot fix via re-prompt (e.g., funda
 <!-- slot: PR_DELEGATION_NOTE -->
      - Note that implementation was delegated to Codex CLI
 <!-- slot: IMPLEMENTER_SUMMARY -->
-  Implementer: Codex CLI (codex exec)
+  Implementer: Codex CLI (managed runner)
 <!-- slot: FINAL_SUMMARY_EXTRA -->
 <!-- slot: RESUME_EXEC_LINE -->
     /codex:exec "<prompt>"   (if step 4 failed)

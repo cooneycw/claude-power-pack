@@ -25,8 +25,8 @@ from pathlib import Path
 
 import pytest
 
-from tests.isolated_env import ISOLATED_PATH
-from tests.test_codex_review_run import review_stage
+from tests.isolated_env import ISOLATED_PATH, stage_python3
+from tests.test_codex_review_run import configure_review_stub, fixture_codex_home, review_stage
 
 REPO = Path(__file__).resolve().parent.parent
 
@@ -74,6 +74,7 @@ def _run(tmp_path: Path, tracked: bool = True, subdir: bool = False, delete_firs
          **extra: str) -> tuple[subprocess.CompletedProcess[str], str]:
     stub_dir = tmp_path / "stub"
     stub_dir.mkdir(exist_ok=True)
+    stage_python3(stub_dir)
     stub = stub_dir / "codex"
     stub.write_text(STUB, encoding="utf-8")
     stub.chmod(0o755)
@@ -85,8 +86,9 @@ def _run(tmp_path: Path, tracked: bool = True, subdir: bool = False, delete_firs
     work.mkdir(exist_ok=True)
     home = tmp_path / "home"
     home.mkdir(exist_ok=True)
+    codex_home = fixture_codex_home(home / ".codex")
     # negative-fixture: allow PATH is isolation plus the stub, not an absence
-    base = {"HOME": str(home), "PATH": f"{stub_dir}:{ISOLATED_PATH}"}
+    base = {"HOME": str(home), "CODEX_HOME": str(codex_home), "PATH": f"{stub_dir}:{ISOLATED_PATH}"}
     genv = {**os.environ, **base, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@x",
             "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@x"}
     subprocess.run(["git", "init", "-q", "-b", "main"], cwd=work, env=genv, check=True, capture_output=True)
@@ -106,6 +108,7 @@ def _run(tmp_path: Path, tracked: bool = True, subdir: bool = False, delete_firs
     for k in ("CODEX_REVIEW_SANDBOX",):
         if k not in extra:
             env.pop(k, None)
+    configure_review_stub(stub_dir / "codex", env)
     proc = subprocess.run(["bash", "-c", shell_prefix + _step3_block() + '\necho "EXIT=$CODEX_EXIT"'],
                           cwd=work / "sub" if subdir else work, env=env, capture_output=True, text=True)
     args = args_file.read_text(encoding="utf-8") if args_file.exists() else ""

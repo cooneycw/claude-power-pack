@@ -64,6 +64,16 @@
       "consumer": "tests/test_tool_risk_drift.py",
       "reason": "the canonical risk tier behind the allow-rule candidates /security:permissions proposes"
     },
+    "codex-auto-run.sh": {
+      "class": "tested",
+      "consumer": "tests/test_codex_auto_sandbox.py",
+      "reason": "both /codex:auto execution lanes use this runner; fixtures cover the env-only mode and the post-child guard exits"
+    },
+    "codex-child-env.sh": {
+      "class": "tested",
+      "consumer": "tests/test_codex_auto_sandbox.py",
+      "reason": "the installed and bundled Codex runners refuse unsafe config before launch; fixture cases cover both implementation lanes"
+    },
     "codex-review-run.sh": {
       "class": "tested",
       "consumer": "tests/test_codex_review_run.py",
