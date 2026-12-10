@@ -680,7 +680,8 @@ is written voids it. Pick up a moved base with `git merge`.
 
    **1b. Run the review** (Claude sessions only - a Codex lane takes the skip
    above) - `/codex:code_review` is one bare call (#1847): 1a's BASE, a transcript
-   OUTSIDE the checkout. Its `CODEX_REVIEW:` line decides: parse only `ran`;
+   OUTSIDE the checkout. Accepted: the Codex child has Claude-session trust (owner
+   2026-12-10); secrets are scrubbed. Its `CODEX_REVIEW:` line decides: parse only `ran`;
    `unavailable` is a `reviewer-unavailable` skip; `blocked` stops:
 
    ```bash

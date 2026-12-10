@@ -56,8 +56,8 @@ The runner gives every Codex invocation the same restricted environment.
 The private Git configuration and indexed Git resets clear credential helpers,
 HTTP headers, and proxies, including URL-scoped settings and named-remote proxy
 settings. The review reports repository-local credential settings with scoped
-key details redacted. Tool commands can still read the original
+key details redacted. Tool commands can read the original
 `CODEX_HOME/auth.json` and other same-user credential files by absolute path
-under both `read-only` and `danger-full-access`.
+under both `read-only` and `danger-full-access`. Accepted: Codex children run with the same trust as the Claude session (owner decision 2026-12-10, trust parity); secrets are scrubbed from the child environment.
 On the managed Kyle workers, bubblewrap is absent and the lane runs
 `danger-full-access`, so Codex applies no OS-level sandbox to its tools there.

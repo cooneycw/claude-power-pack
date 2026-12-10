@@ -43,9 +43,9 @@ refuses HTTP(S) user information in worktree Git remotes, push URLs and URL
 rewrites before launching Codex.
 
 The filtered login copy keeps the refresh token out of Codex's own process
-and prevents refresh through that copy. Tool commands can still read the
+and prevents refresh through that copy. Tool commands can read the
 original `CODEX_HOME/auth.json` and other same-user credential files by
-absolute path in both supported modes. `workspace-write` restricts writes.
+absolute path in both supported modes. Accepted: Codex children run with the same trust as the Claude session (owner decision 2026-12-10, trust parity); secrets are scrubbed from the child environment. `workspace-write` restricts writes.
 On the managed Kyle workers, bubblewrap is absent and the lane runs
 `danger-full-access`, so Codex applies no OS-level sandbox to its tools there.
 Credential-free proxy needs in the managed container remain an open

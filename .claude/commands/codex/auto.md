@@ -1337,7 +1337,7 @@ Key failure scenarios:
 ## Notes
 
 - The runner defaults to `workspace-write` (issue #735). On a host with a working sandbox, that mode disables network operations such as `git push` and `gh pr create`. Kyle workers lack bubblewrap and run `danger-full-access`, where Codex tools have no Codex OS-level sandbox. The only accepted `CODEX_AUTO_SANDBOX` values are `workspace-write` and `danger-full-access` (issue #1285).
-- The runner's filtered login copy keeps the OAuth refresh token out of Codex's own process and prevents refresh through that copy. Tool commands can still read the original `CODEX_HOME/auth.json` and other same-user credential files by absolute path in either mode.
+- The runner's filtered login copy keeps the OAuth refresh token out of Codex's own process and prevents refresh through that copy. Tool commands can read the original `CODEX_HOME/auth.json` and other same-user credential files by absolute path in either mode. Accepted: Codex children run with the same trust as the Claude session (owner decision 2026-12-10, trust parity); secrets are scrubbed from the child environment.
 - Every Codex prompt (Step 4 implementation + Step 6 fix loop) carries the mandatory execution fence that explicitly prohibits commit/push/PR/merge and reading `.claude/commands/**` workflow files
 - Post-Step-3 overrun verification detects and remediates any fence/sandbox escape: unexpected commits are rolled back, unauthorized PRs are closed, and pushes are flagged
 - The execution fence forbids following workflow files or publishing. The overrun check detects unexpected repository changes. A working `workspace-write` sandbox also blocks tool network operations.
