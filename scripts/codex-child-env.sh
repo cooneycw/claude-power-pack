@@ -332,12 +332,32 @@ codex_exit_on_signal() {
 }
 
 codex_run_child() {
-    local directory=$1 input=$2 output=$3 error=$4 status=0
+    local directory=$1 input=$2 output=$3 error=$4 status=0 close_fds=0 fd
     shift 4
+    if [[ $1 == --close-fds ]]; then
+        close_fds=1
+        shift
+    fi
     # Put the job in its own process group and keep runner signal output separate.
     set -m
     (
         cd -- "$directory" || exit 1
+        if ((close_fds)); then
+            # Review's unique capture uses stdout (fd 1). Only the separate
+            # implementation launcher passes a capture-lock fd to Codex.
+            if [[ ! -d /dev/fd ]]; then
+                echo "STOP: could not list inherited Codex file descriptors" >&2
+                exit 1
+            fi
+            # Globbing finishes before the loop, so its directory fd is gone.
+            for fd in /dev/fd/[0-9]*; do
+                fd=${fd##*/}
+                if [[ ! $fd =~ ^[0-9]+$ ]] || ((fd < 3)); then
+                    continue
+                fi
+                exec {fd}>&- || exit 1
+            done
+        fi
         if [[ -z $output ]]; then
             "$@" <"$input"
         elif [[ $error == "$output" ]]; then

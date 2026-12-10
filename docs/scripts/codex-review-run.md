@@ -53,6 +53,7 @@ probes. That copy keeps the refresh token out of Codex's own process and
 prevents refresh through the copy. The review resolves model evidence in the
 original history after removing [the private child home](codex-child-env.md).
 The runner gives every Codex invocation the same restricted environment.
+Codex inherits only standard input, output, and error.
 The private Git configuration and indexed Git resets clear credential helpers,
 HTTP headers, and proxies, including URL-scoped settings and named-remote proxy
 settings. The review reports repository-local credential settings with scoped

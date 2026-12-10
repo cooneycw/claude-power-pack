@@ -365,7 +365,7 @@ if ! codex_git_isolation review "$REVIEW_HOME"; then
 fi
 review_env+=("${CODEX_GIT_RESET_ENV[@]}" CODEX_HOME="$REVIEW_HOME/probe-codex")
 codex_run_child "$PWD" /dev/null "$REVIEW_HOME/version.out" "$REVIEW_HOME/version.err" \
-    env -i "${review_env[@]}" codex --version
+    --close-fds env -i "${review_env[@]}" codex --version
 cat -- "$REVIEW_HOME/version.out"
 cat -- "$REVIEW_HOME/version.err" >&2
 
@@ -373,7 +373,7 @@ cat -- "$REVIEW_HOME/version.err" >&2
 # file-blind while it still reports findings, so measure it before the run.
 if [ "$REVIEW_SANDBOX" = "danger-full-access" ]; then
     REVIEW_SCOPE="full"
-elif ! codex_run_child "$PWD" /dev/null /dev/null /dev/null env -i "${review_env[@]}" codex sandbox --help; then
+elif ! codex_run_child "$PWD" /dev/null /dev/null /dev/null --close-fds env -i "${review_env[@]}" codex sandbox --help; then
     REVIEW_SCOPE="unverified"
 # The probe READS a tracked repository file under the sandbox, not merely
 # starts it: startup alone does not prove the reviewer can read the tree
@@ -386,7 +386,7 @@ elif ! PROBE_ROOT="$(git rev-parse --show-toplevel)" || ! PROBE_FILE="$(
             [ -f "$PROBE_ROOT/$f" ] && [ -r "$PROBE_ROOT/$f" ] && { printf '%s' "$f"; break; }
         done < <(git -C "$PROBE_ROOT" ls-files -z))" || [ -z "$PROBE_FILE" ]; then
     REVIEW_SCOPE="unverified"
-elif codex_run_child "$PROBE_ROOT" /dev/null /dev/null /dev/null env -i "${review_env[@]}" codex sandbox \
+elif codex_run_child "$PROBE_ROOT" /dev/null /dev/null /dev/null --close-fds env -i "${review_env[@]}" codex sandbox \
     "${CODEX_CHILD_CONFIG[@]}" -c 'sandbox_mode="read-only"' -- head -c 1 -- "$PROBE_FILE"; then
     REVIEW_SCOPE="full"
 else
@@ -433,13 +433,13 @@ esac
 NET_PROBE_URL="https://api.github.com/"
 NET_BLOCKED_RCS="6 7 28"
 net_sandbox() {
-    codex_run_child "$PWD" /dev/null /dev/null /dev/null env -i "${review_env[@]}" codex sandbox \
+    codex_run_child "$PWD" /dev/null /dev/null /dev/null --close-fds env -i "${review_env[@]}" codex sandbox \
         "${CODEX_CHILD_CONFIG[@]}" -c 'sandbox_mode="read-only"' -- "$@"
 } # net_sandbox
 if [ "$REVIEW_SANDBOX" = "danger-full-access" ]; then
     REVIEW_NETWORK="open"
 elif ! command -v curl >/dev/null 2>&1 ||
-    ! codex_run_child "$PWD" /dev/null /dev/null /dev/null env -i "${review_env[@]}" codex sandbox --help; then
+    ! codex_run_child "$PWD" /dev/null /dev/null /dev/null --close-fds env -i "${review_env[@]}" codex sandbox --help; then
     REVIEW_NETWORK="unverified"
 elif ! net_sandbox true; then
     REVIEW_NETWORK="unverified"
@@ -570,7 +570,7 @@ Severity is one of CRITICAL, HIGH, MEDIUM, LOW. Order findings most severe first
 
 For each instrument this change adds or modifies (a check, gate, guard, tripwire or allowlist), name the concrete input that would make that instrument report the OTHER verdict - name the input, not the intention. If the change modifies no instrument, write exactly 'None - no instrument changed.' so an absent section is distinguishable from a considered zero."
 
-codex_run_child "$PWD" "$DIFF_FILE" "$STREAM" "" env -i "${review_env[@]}" codex exec \
+codex_run_child "$PWD" "$DIFF_FILE" "$STREAM" "" --close-fds env -i "${review_env[@]}" codex exec \
     --sandbox "$REVIEW_SANDBOX" \
     "${CODEX_CHILD_CONFIG[@]}" \
     -c 'cli_auth_credentials_store="file"' \

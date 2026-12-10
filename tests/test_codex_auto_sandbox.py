@@ -200,9 +200,18 @@ def auto_run(tmp_path: Path):
         'echo guard >> trace\nexit "${STUB_GUARD_RC:-0}"\n', encoding="utf-8",
     )
     codex = bin_dir / "codex"
-    (bin_dir / "observe-private-home.py").write_text(CODEX_HOME_OBSERVER, encoding="utf-8")
+    child = bin_dir / "codex-child"
     codex.write_text(
-        '#!/bin/bash\ncompgen -e > env-names\n'
+        f'#!{sys.executable} -I\n'
+        'import os\nimport sys\nfrom pathlib import Path\n'
+        'Path("env-names").write_text("\\n".join(sorted(os.environ)), encoding="utf-8")\n'
+        'child = str(Path(__file__).with_name("codex-child"))\n'
+        'os.execv(child, [child, *sys.argv[1:]])\n',
+        encoding="utf-8",
+    )
+    (bin_dir / "observe-private-home.py").write_text(CODEX_HOME_OBSERVER, encoding="utf-8")
+    child.write_text(
+        '#!/bin/bash\n'
         'for key in "${!GIT_CONFIG_KEY_@}"; do\n'
         '  [[ ${!key} != *SYNTHETIC* ]] || echo scoped-key-canary > exposed-config-key\n'
         'done\n'
@@ -247,7 +256,7 @@ def auto_run(tmp_path: Path):
         '[ ! -e "${GH_CONFIG_DIR:-$HOME/.config/gh}/hosts.yml" ] || exit 93\n'
         'echo fixture-no-forge-credential >&2\nexit 1\n', encoding="utf-8",
     )
-    for path in (guard, codex, forge):
+    for path in (guard, codex, child, forge):
         path.chmod(0o755)
     # A fixture-owned numeric ID keeps concurrent invocations' logs distinct.
     issue = str(uuid.uuid4().int)
@@ -308,10 +317,26 @@ def authentication_challenge():
 
 PLANTED_CREDENTIALS = (
     "GH_TOKEN", "GITHUB_TOKEN", "SSH_AUTH_SOCK", "KYLE_MCP_TOKEN", "KYLE_BOOT_TOKEN",
-    "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GEMINI_API_KEY", "AWS_ACCESS_KEY_ID",
+    "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_AUTH_TOKEN",
+    "GEMINI_API_KEY", "AWS_ACCESS_KEY_ID",
     "GOOGLE_APPLICATION_CREDENTIALS", "AZURE_CLIENT_SECRET", "HTTP_PROXY", "HTTPS_PROXY",
     "ALL_PROXY", "http_proxy", "https_proxy", "FOO_TOKEN",
 )
+
+
+def _assert_implementation_env_names(checkout: Path, git_entries: int) -> None:
+    allowed = {
+        "PATH", "HOME", "CODEX_HOME", "CODEX_AUTO_SANDBOX", "LANG", "LC_ALL",
+        "GH_CONFIG_DIR", "GH_PROMPT_DISABLED", "GIT_CONFIG_NOSYSTEM", "GIT_CONFIG_GLOBAL",
+        "GIT_TERMINAL_PROMPT", "GIT_ASKPASS", "GIT_SSH_COMMAND", "GIT_CONFIG_COUNT",
+        "GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL",
+        "TERM", "TMPDIR", "UV_CACHE_DIR",
+    }
+    for index in range(git_entries):
+        allowed.update((f"GIT_CONFIG_KEY_{index}", f"GIT_CONFIG_VALUE_{index}"))
+    seen = set((checkout / "env-names").read_text(encoding="utf-8").splitlines())
+    assert set(PLANTED_CREDENTIALS).isdisjoint(seen), "caller credentials reached Codex"
+    assert seen == allowed, "implementation child received unexpected environment names"
 
 
 @requires_git
@@ -346,13 +371,12 @@ def test_implementation_child_uses_only_allowed_environment(auto_run, authentica
     seeds.update({key: "http://127.0.0.1:1" for key in seeds if key.lower().endswith("_proxy")})
     proc = invoke(
         *(("1",) if retry else ()), mode="danger-full-access" if managed else None,
-        overrides={**seeds, "CODEX_HOME": str(codex_home), "TMPDIR": str(scratch), "TERM": "dumb"},
+        overrides={**seeds, "CODEX_HOME": str(codex_home), "TMPDIR": str(scratch), "TERM": "dumb",
+                   "UV_CACHE_DIR": str(scratch / "uv-cache")},
         exercise_transport=True,
     )
     assert proc.returncode == 0 and "codex exited 0;" in proc.stdout, proc.stdout + proc.stderr
-    seen = set((checkout / "env-names").read_text(encoding="utf-8").splitlines())
-    assert set(seeds).isdisjoint(seen), f"caller credentials reached Codex: {set(seeds) & seen}"
-    assert {"PATH", "HOME", "CODEX_HOME", "CODEX_AUTO_SANDBOX", "TMPDIR", "TERM"} <= seen
+    _assert_implementation_env_names(checkout, git_entries=4)
     subject = subprocess.check_output(["git", "log", "-1", "--format=%s"], cwd=checkout, text=True)
     assert subject.strip() == "fixture-child"
     assert (checkout / "tool-make").read_text(encoding="utf-8").startswith("GNU Make")
@@ -360,6 +384,25 @@ def test_implementation_child_uses_only_allowed_environment(auto_run, authentica
     assert attempts == [False]
     assert (checkout / "pr-rc").read_text(encoding="utf-8").strip() == "1"
     assert "fixture-no-forge-credential" in (checkout / "pr-out").read_text(encoding="utf-8")
+
+
+@requires_git
+def test_implementation_env_control_detects_inheriting_the_caller(auto_run) -> None:
+    checkout, _, _, _, invoke = auto_run
+    helper = checkout.parent / "bin" / CHILD_ENV_HELPER.name
+    source = helper.read_text(encoding="utf-8")
+    assert source.count("env=environment") == 1
+    helper.write_text(source.replace("env=environment", "env=None"), encoding="utf-8")
+    scratch = checkout.parent / "scratch"
+    scratch.mkdir()
+    proc = invoke(overrides={
+        "CLAUDE_CODE_OAUTH_TOKEN": "synthetic-claude-oauth",
+        "ANTHROPIC_AUTH_TOKEN": "synthetic-anthropic-auth",
+        "TMPDIR": str(scratch), "TERM": "dumb", "UV_CACHE_DIR": str(scratch / "uv-cache"),
+    })
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    with pytest.raises(AssertionError, match="caller credentials reached Codex"):
+        _assert_implementation_env_names(checkout, git_entries=3)
 
 
 @requires_git

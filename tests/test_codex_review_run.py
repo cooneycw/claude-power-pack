@@ -493,11 +493,12 @@ def _fixture(tmp_path: Path) -> tuple[Path, dict[str, str]]:
 
 
 def _review(work: Path, env: dict[str, str], *args: str, cwd: Path | None = None, stdin: int | None = None,
-            **extra: str) -> tuple[subprocess.CompletedProcess[str], Path]:
+            pass_fds: tuple[int, ...] = (), **extra: str) -> tuple[subprocess.CompletedProcess[str], Path]:
     configure_review_stub(Path(env["PATH"].split(os.pathsep)[0]) / "codex-child", {**env, **extra})
     transcript = work.parent / "transcript.md"
     proc = subprocess.run(["bash", str(HELPER), "--transcript", str(transcript), *args],
-                          cwd=cwd or work, env={**env, **extra}, stdin=stdin, capture_output=True, text=True,
+                          cwd=cwd or work, env={**env, **extra}, stdin=stdin, pass_fds=pass_fds,
+                          capture_output=True, text=True,
                           timeout=15 if stdin is not None else None)
     return proc, transcript
 
@@ -1076,7 +1077,8 @@ def _review_env_fixture(tmp_path: Path, managed: bool) -> tuple[Path, dict[str, 
     )
     env["GH_TOKEN"] = "synthetic-gh"
     env["SSH_AUTH_SOCK"] = str(tmp_path / "synthetic-agent")
-    for key in ("FOO_TOKEN", "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "ANTHROPIC_API_KEY"):
+    for key in ("FOO_TOKEN", "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "ANTHROPIC_API_KEY",
+                "CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_AUTH_TOKEN"):
         env[key] = f"synthetic-{key}"
     certificate = tmp_path / "fixture-ca.pem"
     certificate.touch()
@@ -1157,6 +1159,41 @@ def test_review_child_environment_keeps_only_the_codex_login(tmp_path: Path, man
             _assert_review_probe_env(tmp_path, mode)
         args = Path(env["STUB_ARGS"]).read_text(encoding="utf-8").splitlines()
         assert args[args.index("--sandbox") + 1] == ("danger-full-access" if managed else "read-only")
+    finally:
+        _cleanup_stream(proc.stdout)
+
+
+@requires_git
+@requires_python3
+def test_review_codex_invocations_do_not_inherit_caller_fds(tmp_path: Path) -> None:
+    work, env = _review_env_fixture(tmp_path, managed=False)
+    recorder = Path(env["PATH"].split(os.pathsep)[0]) / "codex"
+    sentinel = tmp_path / "caller-only-file"
+    sentinel.touch()
+    with sentinel.open("rb") as file:
+        fd = file.fileno()
+        assert fd >= 3
+        identity = os.fstat(fd)
+        source = recorder.read_text(encoding="utf-8")
+        marker = 'stub = Path(__file__).parent\n'
+        assert source.count(marker) == 1
+        recorder.write_text(source.replace(marker, marker + f"""
+try:
+    info = os.fstat({fd})
+    inherited = (info.st_dev, info.st_ino) == {(identity.st_dev, identity.st_ino)!r}
+except OSError:
+    inherited = False
+with (stub.parent / "review-fd-check.jsonl").open("a", encoding="utf-8") as output:
+    output.write(json.dumps([sys.argv[1], inherited]) + "\\n")
+"""), encoding="utf-8")
+        proc, _ = _review(work, env, pass_fds=(fd,))
+    try:
+        assert proc.returncode == 0 and "CODEX_REVIEW: ran" in proc.stdout, proc.stdout + proc.stderr
+        records = (tmp_path / "review-fd-check.jsonl").read_text(encoding="utf-8").splitlines()
+        calls = [json.loads(line) for line in records]
+        assert [command for command, _ in calls] == _calls(env)
+        assert {command for command, _ in calls} == {"--version", "sandbox", "exec"}
+        assert not any(inherited for _, inherited in calls), "caller file descriptor reached Codex"
     finally:
         _cleanup_stream(proc.stdout)
 
