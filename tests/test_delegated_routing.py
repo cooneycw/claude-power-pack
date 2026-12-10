@@ -945,6 +945,7 @@ def test_codex_status_separates_cli_readiness_from_synthetic_eligibility(tmp_pat
     if bash is None:
         pytest.skip("Bash is required to run the status summary")
     document = (COMMANDS / "status.md").read_text()
+    install_check = document.split("### Step 1: Check Codex CLI", 1)[1].split("```bash\n", 1)[1].split("```", 1)[0]
     summary = document.split("### Step 5: Summary", 1)[1].split("```bash\n", 1)[1].split("```", 1)[0]
     tools = tmp_path / "tools"
     tools.mkdir()
@@ -954,6 +955,13 @@ def test_codex_status_separates_cli_readiness_from_synthetic_eligibility(tmp_pat
         stub.chmod(0o700)
     expected_binary = str(tools / "codex") if cli_present else None
     assert shutil.which("codex", path=str(tools)) == expected_binary
+    missing = tmp_path / "missing-python"
+    assert not missing.exists() and "/usr/bin/python3" in install_check
+    checked = subprocess.run(
+        [bash, "-c", install_check.replace("/usr/bin/python3", str(missing))],
+        env={"PATH": str(tools)}, check=True, text=True, capture_output=True, timeout=5,
+    )
+    assert f"trusted interpreter absent ({missing})" in checked.stdout
     result = subprocess.run(
         [bash, "-c", summary], env={"PATH": str(tools), "HOME": str(tmp_path), "OPENAI_API_KEY": "fixture"},
         check=True, text=True, capture_output=True, timeout=5,

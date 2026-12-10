@@ -5,7 +5,7 @@ allowed-tools: Bash(codex:*), Bash(command -v:*), Bash(ls:*), Bash(cat:*), Bash(
 
 # Codex Status: Check Codex CLI Readiness
 
-Check standalone CLI readiness. Synthetic runs require the trusted supervisor for the exact checkout and mode. [Readiness details](../../../docs/reference/codex-readiness.md).
+Check standalone readiness. Synthetic runs require the trusted supervisor for the exact checkout and mode. [Readiness](../../../docs/reference/codex-readiness.md).
 
 ## Instructions
 
@@ -29,6 +29,7 @@ else
     echo ""
     echo "CLI readiness: NOT READY"
 fi
+test -x /usr/bin/python3 || echo "trusted interpreter absent (/usr/bin/python3)"
 ```
 
 ### Step 2: Check Codex Doctor
