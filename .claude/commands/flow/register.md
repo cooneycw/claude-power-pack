@@ -88,7 +88,7 @@ role:**
 |---|---|---|
 | repo / project | `--repo` | a worker registered with `repo=""` |
 | wave name | `--wave` | was INFERRED by a worker once, correctly, by luck (#671) |
-| driver | `--driver` | `flow:auto` vs `qwen:auto` or `gemma:auto` determines the gate shape |
+| driver | `--driver` | `flow:auto` vs `codex:auto` determines the gate shape |
 | **implementation authority** | `--authority` | `implement` or `file-issues-only`. The out-of-band fact above |
 | gate policy | `--gate` | which step, who judges, whether `--yes` is forbidden |
 | **authority model** | `--authority-model` | `orchestrator-only`, `user-and-orchestrator`, or `user-only`. Two required signatures is how a wave deadlocks (#676); `user-only` is the most restrictive answer and exists because every other escape from this enum was PERMISSIVE - an operator declaring a narrower authority than it offered had to leave it empty or store a value granting authority nobody delegated (#1026) |

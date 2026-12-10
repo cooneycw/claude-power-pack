@@ -59,8 +59,8 @@ first:
   orchestrator exists. A worker that registers first reports
   `registered; orchestrator not yet in roster; hello deferred` and is NOT
   stalled; its registration stands on its own.
-- **A worker running a delegated driver declares it: `--driver qwen:auto`**
-  (or `gemma:auto` / `flow:auto`). The roster then annotates that
+- **A worker running a delegated driver declares it: `--driver codex:auto`**
+  (or `qwen:auto` / `gemma:auto` / `flow:auto`). The roster then annotates that
   role with the driver's capability fence, so routing can see what the role
   structurally cannot take (#783) - see *Assign* below. This matters most on a
   MIXED wave, where the wave-level `policy set --driver` names a default that
@@ -794,7 +794,7 @@ For each idle registered worker, pick the next startable issue subject to:
   ~/.claude/scripts/flow-driver-capability.sh check gemma:auto --needs web
   # FLOW_DRIVER_CHECK: mismatch   (exit 1, naming the need and why)
 
-  ~/.claude/scripts/flow-driver-capability.sh check qwen:auto --needs implementation,meta
+  ~/.claude/scripts/flow-driver-capability.sh check codex:auto --needs implementation,meta
   # FLOW_DRIVER_CHECK: mismatch   (a CPP-meta issue cannot run on a fenced lane)
   ```
 

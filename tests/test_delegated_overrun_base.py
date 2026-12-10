@@ -28,11 +28,10 @@ from pathlib import Path
 
 import pytest
 
-from lib.delegated_enrollment import shipping_drivers
 from tests.isolated_env import ISOLATED_PATH, stage_python3
 
 REPO = Path(__file__).resolve().parent.parent
-DRIVERS = shipping_drivers(REPO)
+DRIVERS = ("codex", "qwen", "gemma")
 CORE = REPO / "templates" / "delegated-driver-core.md"
 
 requires_git = pytest.mark.skipif(shutil.which("git") is None, reason="requires git")
@@ -237,7 +236,7 @@ BACKSTOP_MARKER = "# EXPLICIT BASE, never `@{u}`"
 
 def _backstop_block(text: str | None = None) -> str:
     if text is None:
-        text = _doc("qwen")
+        text = _doc("codex")
     section = text[text.index("### Step 7: Finish"):]
     section = section.split("### Step 8:", 1)[0]
     blocks = re.findall(r"^[ \t]*```bash\n(.*?)^[ \t]*```", section, re.M | re.S)
@@ -362,14 +361,3 @@ def test_real_plan_helper_works_with_python_only_in_an_owned_directory(tmp_path:
     _overrun_commit(work, env)
     done = _run(["bash", "-c", _backstop_block()], work, env)
     assert done.returncode == 0, done.stdout + done.stderr
-
-
-@requires_git
-def test_legacy_codex_runner_snapshot_still_detects_an_overrun(tmp_path: Path) -> None:
-    work, env = _resolver_shaped_worktree(tmp_path)
-    before = _run(["git", "rev-parse", "HEAD"], work, env).stdout.strip()
-    _record_snapshot("codex", work, env)
-    _overrun_commit(work, env)
-    caught = _run(["bash", "-c", _overrun_block("qwen")], work, env)
-    assert caught.returncode == 0 and "OVERRUN DETECTED" in caught.stdout
-    assert _run(["git", "rev-parse", "HEAD"], work, env).stdout.strip() == before

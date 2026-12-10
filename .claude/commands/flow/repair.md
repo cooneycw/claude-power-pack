@@ -12,7 +12,7 @@ commands invoke and the permission allowlist matches.
 
 The flow commands are only half the product: Step 1 of `/flow:start` and
 `/flow:auto` runs `~/.claude/scripts/flow-start-resolve.sh`, `/flow:merge` runs
-`gh-pr-merge.sh`. Historically only the repo-local `/cpp:init` /
+`gh-pr-merge.sh` and `scripts/codex-auto-run.sh`. Historically only the repo-local `/cpp:init` /
 `/cpp:update` installer put those there. The retired marketplace lane could
 leave commands without those host helpers, producing exit 127 (#590, #662).
 

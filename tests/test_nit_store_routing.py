@@ -61,6 +61,7 @@ COMMANDS = ROOT / ".claude" / "commands"
 SURFACES = (
     COMMANDS / "flow" / "finish.md",
     COMMANDS / "flow" / "auto.md",
+    COMMANDS / "codex" / "code_review.md",
 )
 
 #: The generated bundle a codex-lane session reads instead of the command file,

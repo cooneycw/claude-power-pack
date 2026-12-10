@@ -187,7 +187,8 @@ Its blind anchor - "the project has a lane file" - misses both bad cases.
 and be undatable, the stamp, and root resolution.
 
 **The table's presence and completeness are machine-checked; its truth is
-not.** In `/flow:auto` and the delegated shipping drivers (`/qwen:auto`, `/gemma:auto`), `flow-plan-record.py approve` refuses a plan record
+not.** In `/flow:auto` and the delegated drivers (`/codex:auto`, `/qwen:auto`,
+`/gemma:auto`), `flow-plan-record.py approve` refuses a plan record
 that has no `### Lanes for this change` table, or that leaves a listed lane
 without one of the four answers, and names the missing lanes (issue #1731;
 committed cases in `controls/flow-plan-record-lanes`). A lane file that exists
@@ -222,7 +223,7 @@ lane `will test` and test none of them. Two readers check that:
 1. The approver, at plan approval. A plan that should carry the table and does
    not is not approvable, and `flow-plan-record.py approve` refuses a record
    with no table or with a listed lane unanswered (#1731).
-2. The counter-model review. The live full-review collector hands the reviewer the lane
+2. The counter-model review. `/codex:code_review` hands the reviewer the lane
    file and asks it to report a lane marked `will test` that no test in the
    diff exercises. The close-time check cannot see this: it reads that a
    demonstrated row names a test, not that the test exists. The delegated

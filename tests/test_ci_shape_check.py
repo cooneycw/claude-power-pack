@@ -22,35 +22,6 @@ cases = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(cases)
 
 
-def test_validate_provisions_absolute_shebang_interpreter(tmp_path):
-    """Exercise the declared shell block using an owned absolute path."""
-    provision = shape.validate_interpreter_command(ROOT)
-    trusted = tmp_path / "usr/bin/python3"
-    trusted.parent.mkdir(parents=True)
-    entry = tmp_path / "entry"
-    entry.write_text(f"#!{trusted} -I\nimport sys\nassert sys.flags.isolated\nprint('isolated entry')\n")
-    entry.chmod(0o755)
-    assert entry.is_file() and not trusted.exists() and not trusted.is_symlink()
-    with pytest.raises(FileNotFoundError):
-        shape.command([entry])
-
-    image_python = Path(sys.executable).resolve(strict=True)
-    script = provision.replace("/usr/bin/python3", str(trusted)).replace(
-        "/usr/local/bin/python3.11", str(image_python))
-    for _ in range(2):
-        result = shape.command(["sh", "-c", script])
-        assert str(image_python) in result.stdout
-        assert "Python " in result.stdout
-        assert trusted.is_symlink() and trusted.resolve(strict=True) == image_python
-        assert shape.command([entry]).stdout == "isolated entry\n"
-    trusted.unlink()
-    conflict = tmp_path / "other-python"
-    trusted.symlink_to(conflict)
-    result = shape.command(["sh", "-c", script], check=False)
-    assert result.returncode == 1 and "refusing to replace" in result.stderr
-    assert trusted.readlink() == conflict
-
-
 @pytest.mark.skipif(not shutil.which("git") or not shutil.which("make"), reason="Git and Make required")
 @pytest.mark.parametrize("fault", ["good", "mode", "symlink", "ci", "git", "make", "filter",
                                  "shallow", "history", "root-claim", "internalerror", "incomplete",

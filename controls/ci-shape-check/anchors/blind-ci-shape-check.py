@@ -10,9 +10,6 @@ if sys.argv[1] == "run":
 if sys.argv[1] == "bootstrap":
     print("CI_SHAPE: GOOD: unchecked bootstrap carry")
     sys.exit(0)
-if sys.argv[1] == "validate-interpreter":
-    print("CI_SHAPE: GOOD: unchecked interpreter declaration")
-    sys.exit(0)
 receipt = json.loads(Path(sys.argv[2]).read_text())
 if (any(lane["state"] == "UNKNOWN" for lane in receipt["lanes"])
         or receipt.get("pytest_time_umask", {}).get("state") == "UNKNOWN"):

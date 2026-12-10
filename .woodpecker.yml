@@ -62,21 +62,6 @@ steps:
     environment:
       PYTEST_WORKERS: "8"
     commands:
-      - |
-        set -eu
-        trusted_python=/usr/bin/python3
-        image_python=$(readlink -f -- /usr/local/bin/python3.11)
-        test -x "$image_python"
-        if [ -e "$trusted_python" ] || [ -L "$trusted_python" ]; then
-          if [ "$(readlink -f -- "$trusted_python")" != "$image_python" ]; then
-            printf 'validate: refusing to replace %s; expected %s\n' "$trusted_python" "$image_python" >&2
-            exit 1
-          fi
-        else
-          ln -sT -- "$image_python" "$trusted_python"
-        fi
-        printf 'validate: %s resolves to %s\n' "$trusted_python" "$(readlink -f -- "$trusted_python")"
-        "$trusted_python" --version
       - uv sync --extra dev --frozen
       - uv run ruff check .
       # Validate needs every registered control's pinned binary on PATH, not just Python dependencies. (#960)

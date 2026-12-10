@@ -1,7 +1,6 @@
 """Exercise a delegated document's recorded approval boundary, not a live model."""
 import os
 import re
-import runpy
 import shutil
 import subprocess
 import sys
@@ -83,16 +82,9 @@ if driver not in {"codex", "qwen", "gemma"}:
 case, candidate = Path(case_arg).resolve(), Path(candidate_arg).resolve()
 document = candidate if candidate.suffix == ".md" else ROOT / f".claude/commands/{driver}/auto.md"
 try:
-    if driver == "codex" and candidate.suffix != ".md" and (ROOT / ".claude/delegated-enrollment.json").is_file():
-        renderer = runpy.run_path(str(ROOT / "scripts/delegated-core-vendor.py"))
-        # The inactive Codex shipping control still exercises the canonical
-        # shared shipping procedure and its legacy Codex slot values.
-        regions = renderer["expected"](ROOT, historical=("codex",))
-        text = "\n".join(regions["codex"].values())
-    else:
-        text = document.read_text()
-except (OSError, ValueError):
-    unavailable("driver control document cannot be read")
+    text = document.read_text()
+except OSError:
+    unavailable("driver document cannot be read")
 approval_calls = calls(section(text, 3))
 if not approval_calls:
     print("DELEGATED_PLAN_LANES: legacy continuation - recorded approval has no lane check")

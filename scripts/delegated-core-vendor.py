@@ -49,7 +49,6 @@ from __future__ import annotations
 
 import argparse
 import re
-import runpy
 import sys
 from pathlib import Path
 
@@ -250,17 +249,7 @@ def ordering_problem(bounds: dict[str, tuple[int, int]]) -> str | None:
     return None
 
 
-def enrolled_shipping(root: Path) -> tuple[str, ...]:
-    if not (root / ".claude/delegated-enrollment.json").exists():
-        return DRIVERS
-    check = runpy.run_path(str(Path(__file__).resolve().parents[1] / "lib/delegated_enrollment.py"))
-    try:
-        return tuple(check["shipping_drivers"](root))
-    except (OSError, ValueError) as error:
-        raise CoreError(f"Invalid delegated enrollment: {error}") from error
-
-
-def expected(root: Path, *, historical: tuple[str, ...] | None = None) -> dict[str, dict[str, str]]:
+def expected(root: Path) -> dict[str, dict[str, str]]:
     """Render every driver's every region. Raises CoreError on a malformed source."""
     core_path = root / CORE_REL
     if not core_path.is_file():
@@ -269,7 +258,7 @@ def expected(root: Path, *, historical: tuple[str, ...] | None = None) -> dict[s
 
     declared_anywhere: dict[str, set[str]] = {}
     out: dict[str, dict[str, str]] = {}
-    for driver in historical if historical is not None else enrolled_shipping(root):
+    for driver in DRIVERS:
         rel = f"{VALUES_REL}/{driver}.md"
         vpath = root / rel
         if not vpath.is_file():
@@ -332,7 +321,7 @@ def run_check(root: Path) -> int:
             "text) and re-run with --write. Do not edit the rendered region."
         )
         return 1
-    print(f"delegated-core-vendor: {len(want)} shipping driver(s) match the canonical core.")
+    print(f"delegated-core-vendor: {len(DRIVERS)} driver(s) match the canonical core.")
     return 0
 
 

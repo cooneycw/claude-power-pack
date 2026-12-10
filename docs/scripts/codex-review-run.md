@@ -2,11 +2,9 @@
 
 Per-script history, indexed from [the scripts inventory](../scripts.md).
 
-The live `/flow:auto` workflow calls this full-review collector directly. The issued synthetic Codex review reports diff-only scope under a different command contract.
-
 ## `codex-review-run` (#1847)
 
-- THE CROSS-MODEL REVIEW IS ONE HELPER CALL, NOT A DOCUMENT TO ASSEMBLE. `/codex:code_review` printed its procedure as six fenced bash blocks (3,484 of its 6,216 words, measured on `f1253b45`): collect the diff, probe the sandbox, probe the network, withdraw credentials, run codex, relay. Running it on #1846 meant extracting five of them into a scratch script, and nothing checked the result; a dropped block (the credential withdrawal, say) still produced findings. The blocks moved here unchanged, one function per stage (`review_preflight`, `review_collect_diff`, `review_run`, `review_model`, `review_relay`), and the historical command called the helper bare. The markers and the findings format are unchanged, because `counter-model-receipt.py` and `/flow:auto` Step 5 read them.
+- THE CROSS-MODEL REVIEW IS ONE HELPER CALL, NOT A DOCUMENT TO ASSEMBLE. `/codex:code_review` printed its procedure as six fenced bash blocks (3,484 of its 6,216 words, measured on `f1253b45`): collect the diff, probe the sandbox, probe the network, withdraw credentials, run codex, relay. Running it on #1846 meant extracting five of them into a scratch script, and nothing checked the result; a dropped block (the credential withdrawal, say) still produced findings. The blocks moved here unchanged, one function per stage (`review_preflight`, `review_collect_diff`, `review_run`, `review_model`, `review_relay`), and the command now calls the helper bare. The markers and the findings format are unchanged, because `counter-model-receipt.py` and `/flow:auto` Step 5 read them.
 - THE STAGE TESTS STILL RUN EACH STAGE. `tests/test_code_review_*.py` used to execute each document block; they now execute each stage's body, read from this file by `review_stage()` in `tests/test_codex_review_run.py`, so their mutation cases (strip the trap, swallow the intent-to-add failure, restore the pre-fix enumeration) still apply. `tests/test_codex_review_run.py` drives the whole helper as a caller does. Sourcing the file defines the stages without running them.
 - TWO DEVIATIONS FROM THE ISSUE'S PROPOSED APPROACH, both approved by the owner on #1847. The reviewer prompt stays inside `review_run` as one string, not a sibling text file: it is built byte-for-byte as before, with no placeholder substitution (a context carrying `&` would have been rewritten by bash's pattern replacement) and no second file to install. The `codex exec --json` event stream goes to the retained stream file only: copied to stdout as well, it buried the marker lines the caller reads. Red cases: `test_a_context_reaches_the_reviewer_literally`, `test_the_event_stream_is_not_on_stdout`.
 - A FAILED `codex exec` IS `unavailable`, NEVER `ran`. The document told callers to treat a nonzero `CODEX_EXIT` like the exit-3 unavailable case; the helper now says so itself, as `CODEX_REVIEW: unavailable (codex exec exited N)`, exit 3, with the relay still written to the transcript. Red case: `test_a_failed_codex_exec_is_unavailable_never_ran`.
@@ -63,18 +61,3 @@ key details redacted. Tool commands can still read the original
 under both `read-only` and `danger-full-access`.
 On the managed Kyle workers, bubblewrap is absent and the lane runs
 `danger-full-access`, so Codex applies no OS-level sandbox to its tools there.
-
-
-## Legacy reviewer network verdicts
-
-<!-- network-verdict-table -->
-  | Probe outcome | `CODEX_REVIEW_NETWORK` |
-  |---|---|
-  | `CODEX_REVIEW_SANDBOX=danger-full-access` (no sandbox at all) | `open` |
-  | no `codex sandbox` subcommand, or no `curl` | `unverified` |
-  | the sandbox did not start (`-- true` failed, e.g. exit 101 with no bubblewrap) | `unverified` |
-  | `curl` inside exited 0 | `open` |
-  | `curl` inside exited 6, 7 or 28 (resolve, connect, timeout) and the same GET outside succeeded | `blocked` |
-  | `curl` inside exited 6, 7 or 28 and the GET outside failed too | `unverified` |
-  | `curl` inside exited anything else (127 absent, 35 TLS, a CLI usage error) | `unverified` |
-  <!-- /network-verdict-table -->

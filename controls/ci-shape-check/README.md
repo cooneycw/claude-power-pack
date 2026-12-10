@@ -36,14 +36,6 @@ Every required historical witness is pinned by node id; removing one refuses
 collection even if total counts still clear the floor. The committed
 missing-witness and below-floor BAD cases distinguish these failures.
 
-The absolute-interpreter cases check that Woodpecker's `validate` declares
-`/usr/bin/python3` provisioning before pytest. The required pytest witness
-executes the declared shell block with an owned absolute path. A minimal
-isolated-Python entry fails while that path is absent, then runs through the
-provisioned link. A dangling conflicting link is preserved and refused. These
-checks exercise the declaration and fixture. The actual pinned image's
-interpreter and permissions are verified by its `validate` run.
-
 Bootstrap carry is a separate one-time qualification command. Its real-Git GOOD
 fixture changes a named measurement document; its BAD fixture also changes
 executable source. The same availability-only anchor misses the code delta.

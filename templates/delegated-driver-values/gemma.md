@@ -38,7 +38,7 @@ rather than trusting the inherited shell cwd, which drifts across tool calls.
    - Be more explicit and concrete than you would be for Codex - name the exact
      files to modify, the function signatures involved, and the expected behavior.
    - Prefer smaller, sharply scoped changes. If the issue is broad, decompose it
-     and consider warning the user that `/flow:auto` may fit better.
+     and consider warning the user that `/flow:auto` or `/codex:auto` may fit better.
    - Repeat the most important constraint at the END of the prompt as well as
      the beginning; small models weight prompt endings heavily.
    - Gemma 4 is a vision-capable instruct model with native function calling,
@@ -52,7 +52,7 @@ an orchestrator-level stop before that run begins: passing `--auto` never
 satisfies it, and nothing passed at invocation ever does.
 
 <!-- slot: STEP5_EMPHASIS -->
-**Treat the review as a separate implementation check** - a local 31B model
+**This step carries more weight than in `/codex:auto`** - a local 31B model
 produces plausible-but-wrong code at a higher rate than a frontier model.
 Review the diff line by line, not just structurally.
 <!-- slot: STEP5_REVIEW_EXTRA -->
@@ -61,7 +61,7 @@ Review the diff line by line, not just structurally.
 <!-- slot: STEP5_CRITICAL -->
 If review finds CRITICAL issues that a re-prompt cannot fix (fundamentally
 wrong approach), STOP and report. Offer to re-prompt Gemma, escalate to
-`/qwen:auto` or `/flow:auto`, or hand off to manual implementation.
+`/qwen:auto` or `/codex:auto`, or hand off to manual implementation.
 <!-- slot: STEP5_RECEIPT -->
 4. **Record the review as a counter-model receipt (issues #1383, #1454).** This
    review IS the cross-model review for this lane - OpenCode implemented, this
@@ -70,7 +70,7 @@ wrong approach), STOP and report. Offer to re-prompt Gemma, escalate to
    the implementer from the Step 4 OpenCode stream and its own database (`~/.local/share/opencode/opencode.db`, read-only), and the reviewer
    from this session's transcript. It refuses rather than guesses when the
    stream, the record or the schema is not the one it measured. Never record it
-   as a skip. Record the actual reviewer and implementation evidence. Only in a repository that
+   as a skip, and never as a `/codex:code_review` run. Only in a repository that
    already keeps receipts:
 
    ```bash
@@ -147,7 +147,7 @@ wrong approach), STOP and report. Offer to re-prompt Gemma, escalate to
    ~/.claude/scripts/delegated-run-check.sh /tmp/gemma-fix-42-1.jsonl 0 --lane gemma --expect-tools
    ```
 <!-- slot: STEP6_ESCALATION -->
- Offer escalation: re-run the remaining fix loop under `/flow:auto` or fix manually.
+ Offer escalation: re-run the remaining fix loop under `/codex:auto` (frontier model) or fix manually.
 <!-- slot: IMPLEMENTER_TRAILER -->
    - Note the Gemma model tag as implementer in the commit body
      (e.g., `Implemented-By: gemma4-code:latest via OpenCode (headless)`)
@@ -166,4 +166,4 @@ wrong approach), STOP and report. Offer to re-prompt Gemma, escalate to
 - **Execution fails or stalls:** Stop at step 4, show last 20 lines of JSONL output
 - **Model makes no changes:** Stop at step 4; if the stream has no `tool_use` events at all, suspect the `/v1` tool-call-drop bug before the prompt - `/gemma:status` Step 4 tests for it
 - **Review finds critical issues:** Stop at step 5; offer re-prompt, escalation, or manual hand-off
-- **Quality gates fail after retries:** Stop at step 6; offer escalation to `/flow:auto`
+- **Quality gates fail after retries:** Stop at step 6; offer escalation to `/codex:auto`

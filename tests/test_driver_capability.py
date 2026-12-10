@@ -40,8 +40,6 @@ from pathlib import Path
 
 import pytest
 
-from lib.delegated_enrollment import shipping_drivers
-
 ROOT = Path(__file__).resolve().parents[1]
 CAP = ROOT / "scripts" / "flow-driver-capability.sh"
 REGISTRY = ROOT / "scripts" / "flow-wave-registry.sh"
@@ -104,7 +102,7 @@ def _verdict(stdout: str, prefix: str) -> str:
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("family", shipping_drivers(ROOT), ids=shipping_drivers(ROOT))
+@pytest.mark.parametrize("family", DELEGATED, ids=DELEGATED)
 def test_delegated_drivers_still_carry_the_implementation_only_fence(family: str) -> None:
     """`scope: implementation-only` is only true while the fence is really there.
 
@@ -159,8 +157,8 @@ def test_codex_web_basis_is_still_the_sandbox_flag() -> None:
     Nothing else stops Codex reaching the network, so if #735's downgrade were
     ever reverted the declared data would silently overstate the block.
     """
-    runner = (ROOT / "scripts/codex-auto-run.sh").read_text()
-    assert "CODEX_AUTO_SANDBOX:-workspace-write" in runner, (
+    doc = _driver_doc("codex")
+    assert "--sandbox workspace-write" in doc, (
         "codex/auto.md no longer specifies `--sandbox workspace-write`, which is the "
         "sole basis for flow-driver-capability.sh declaring `web: no` for codex:auto "
         "(issue #783/#735)"
@@ -252,8 +250,8 @@ def test_codex_container_basis_is_still_the_same_sandbox_flag() -> None:
     Pinned separately from the web test so a reader sees both claims trace to
     one mechanism rather than assuming two independent findings.
     """
-    runner = (ROOT / "scripts/codex-auto-run.sh").read_text()
-    assert "CODEX_AUTO_SANDBOX:-workspace-write" in runner, (
+    doc = _driver_doc("codex")
+    assert "--sandbox workspace-write" in doc, (
         "codex/auto.md no longer specifies `--sandbox workspace-write`, which is also "
         "the basis for flow-driver-capability.sh's `container: no` for codex:auto "
         "(issue #835)"
@@ -643,7 +641,7 @@ def test_the_driver_survives_the_omit_everything_re_brief(tmp_path: Path) -> Non
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("family", shipping_drivers(ROOT), ids=shipping_drivers(ROOT))
+@pytest.mark.parametrize("family", DELEGATED, ids=DELEGATED)
 def test_each_delegated_driver_states_what_it_cannot_take(family: str) -> None:
     doc = _driver_doc(family)
     assert "## Capability contract" in doc, (
@@ -658,7 +656,7 @@ def test_each_delegated_driver_states_what_it_cannot_take(family: str) -> None:
     )
 
 
-@pytest.mark.parametrize("family", shipping_drivers(ROOT), ids=shipping_drivers(ROOT))
+@pytest.mark.parametrize("family", DELEGATED, ids=DELEGATED)
 def test_step_2_runs_the_capability_pre_flight(family: str) -> None:
     """The check must sit BEFORE the prompt is built, or it saves nothing."""
     doc = _driver_doc(family)
@@ -752,7 +750,7 @@ META_EXPECTED = {
 }
 
 
-@pytest.mark.parametrize("family", shipping_drivers(ROOT), ids=shipping_drivers(ROOT))
+@pytest.mark.parametrize("family", DELEGATED, ids=DELEGATED)
 def test_delegated_drivers_still_fence_off_the_orchestration_documents(family: str) -> None:
     """`meta: no` is only true while clause 3 is really in the fence.
 
@@ -899,7 +897,7 @@ def test_a_fully_capable_driver_has_nothing_undeclared() -> None:
     )
 
 
-@pytest.mark.parametrize("family", shipping_drivers(ROOT), ids=shipping_drivers(ROOT))
+@pytest.mark.parametrize("family", DELEGATED, ids=DELEGATED)
 def test_each_delegated_preflight_asks_the_meta_question(family: str) -> None:
     """The axis must be DECLARED by a caller or it is decoration (#701's rule).
 

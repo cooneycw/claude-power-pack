@@ -82,7 +82,7 @@ local hardware (minutes of thinking at ~15-20 tok/s before any code appears):
   accepts `reasoning_effort` (`"none"`, `"low"`, `"medium"`, `"high"`); the
   native API equivalent is `think: false`. Note the Qwen team's guidance that
   low effort on hybrid models degrades hard multi-step reasoning - for broad
-  issues, escalate to `/flow:auto` rather than running a de-thinking hybrid.
+  issues, escalate to `/codex:auto` rather than running a de-thinking hybrid.
 - The `/no_think` soft prompt switch is unreliable on post-2507 Qwen models;
   do not depend on it.
 
@@ -171,25 +171,26 @@ Then check CAPABILITY, which is a different axis from precondition (issue #783):
 /qwen:auto 42
 ```
 
-## How It Differs From /flow:auto
+## How It Differs From /codex:auto
 
-| Aspect | `/flow:auto` | `/qwen:auto` |
+| Aspect | `/codex:auto` | `/qwen:auto` |
 |--------|---------------|--------------|
-| Implementer | Claude | Local Qwen3.8-27B via Ollama |
-| Harness | Claude Code | Qwen Code CLI |
-| Cost | Claude session | Zero (local hardware) |
-| Privacy | Claude session configuration | Code never leaves the network |
+| Implementer | Codex CLI (OpenAI cloud) | Local Qwen3.8-27B via Ollama |
+| Harness | Codex CLI | Qwen Code CLI |
+| Cost | OpenAI API tokens | Zero (local hardware) |
+| Privacy | Code sent to OpenAI | Code never leaves the network |
 | Speed | Fast (cloud inference) | ~15-20 tok/s (Apple Silicon) |
 | Capability | Frontier model | Strong 27B - needs tighter prompts, stricter review |
-| Sandbox | Session configuration | Seatbelt/Docker sandbox (local endpoint) / skipped for remote (issue #749) |
-| Escalation path | - | Falls back to `/flow:auto` when it struggles |
+| Sandbox | `workspace-write` | Seatbelt/Docker sandbox (local endpoint) / skipped for remote (issue #749) |
+| Escalation path | - | Falls back to `/codex:auto` when it struggles |
 
 ## When To Use Which
 
 - **`/qwen:auto`:** well-scoped issues, mechanical changes, privacy-sensitive
   code, or when API budget matters. Overnight/batch work where speed is fine.
-- **`/flow:auto`:** broad or architecturally subtle issues, or after the Qwen
+- **`/codex:auto`:** broad or architecturally subtle issues, or after the Qwen
   fix loop exhausts its retries.
+- **`/flow:auto`:** when Claude itself should implement.
 
 ## Always-On Second Opinion
 
@@ -211,7 +212,7 @@ Run `/cpp:init` and select **Tier 6 (Local Qwen)** to:
 
 ## Notes
 
-- The delegated lane uses three checks: execution fence + sandbox + overrun verification. When `QWEN_OLLAMA_URL` is a remote endpoint, the sandbox is automatically skipped (issue #749) and the fence + overrun verification carry the full boundary
+- Same defense-in-depth as `/codex:auto`: execution fence + sandbox + overrun verification. When `QWEN_OLLAMA_URL` is a remote endpoint, the sandbox is automatically skipped (issue #749) and the fence + overrun verification carry the full boundary
 - A local model wanders more than a frontier model - the fence and the Claude review step are mandatory, never skipped
 - `QWEN_MODEL` overrides the model tag; any Ollama-served coding model works (e.g., `qwen3-coder:30b`)
 - Expect minutes-per-turn pacing on the serving hardware; the JSONL stream shows liveness

@@ -329,7 +329,7 @@ mis-route is paid before the gate is ever reached.
    - Be more explicit and concrete than you would be for Codex - name the exact
      files to modify, the function signatures involved, and the expected behavior.
    - Prefer smaller, sharply scoped changes. If the issue is broad, decompose it
-     and consider warning the user that `/flow:auto` may fit better.
+     and consider warning the user that `/flow:auto` or `/codex:auto` may fit better.
    - Repeat the most important constraint at the END of the prompt as well as
      the beginning; small models weight prompt endings heavily.
    - Gemma 4 is a vision-capable instruct model with native function calling,
@@ -997,7 +997,7 @@ esac
 ```
 
 Cross-model review: Claude Code reviews what the local Gemma model wrote.
-**Treat the review as a separate implementation check** - a local 31B model
+**This step carries more weight than in `/codex:auto`** - a local 31B model
 produces plausible-but-wrong code at a higher rate than a frontier model.
 Review the diff line by line, not just structurally.
 
@@ -1101,7 +1101,7 @@ Proceeding to quality gates...
 
 If review finds CRITICAL issues that a re-prompt cannot fix (fundamentally
 wrong approach), STOP and report. Offer to re-prompt Gemma, escalate to
-`/qwen:auto` or `/flow:auto`, or hand off to manual implementation.
+`/qwen:auto` or `/codex:auto`, or hand off to manual implementation.
 
 4. **Record the review as a counter-model receipt (issues #1383, #1454).** This
    review IS the cross-model review for this lane - OpenCode implemented, this
@@ -1110,7 +1110,7 @@ wrong approach), STOP and report. Offer to re-prompt Gemma, escalate to
    the implementer from the Step 4 OpenCode stream and its own database (`~/.local/share/opencode/opencode.db`, read-only), and the reviewer
    from this session's transcript. It refuses rather than guesses when the
    stream, the record or the schema is not the one it measured. Never record it
-   as a skip. Record the actual reviewer and implementation evidence. Only in a repository that
+   as a skip, and never as a `/codex:code_review` run. Only in a repository that
    already keeps receipts:
 
    ```bash
@@ -1299,7 +1299,7 @@ re-gate yet: return to Step 5, commit the new checkpoint, repeat independent
 review, derive and commit a fresh receipt. The earlier receipt describes an
 earlier artifact and cannot authorize this head. Repeat pushed-head
 prerequisites when required. Re-run quality gates through the wrapper; read its verdict.
-5. At most two implementation fix attempts; still failing: STOP and report. Offer escalation: re-run the remaining fix loop under `/flow:auto` or fix manually.
+5. At most two implementation fix attempts; still failing: STOP and report. Offer escalation: re-run the remaining fix loop under `/codex:auto` (frontier model) or fix manually.
 
 Report: `Step 6/8: FLOW_FINISH_GATE: {ok|warn|skipped} (exit {0|3|4})`,
 with the limitations above. Never collapse these into "quality gates passed".
@@ -1593,7 +1593,7 @@ Key failure scenarios:
 - **Execution fails or stalls:** Stop at step 4, show last 20 lines of JSONL output
 - **Model makes no changes:** Stop at step 4; if the stream has no `tool_use` events at all, suspect the `/v1` tool-call-drop bug before the prompt - `/gemma:status` Step 4 tests for it
 - **Review finds critical issues:** Stop at step 5; offer re-prompt, escalation, or manual hand-off
-- **Quality gates fail after retries:** Stop at step 6; offer escalation to `/flow:auto`
+- **Quality gates fail after retries:** Stop at step 6; offer escalation to `/codex:auto`
 <!-- delegated-core:end B -->
 
 ## Notes
@@ -1601,7 +1601,7 @@ Key failure scenarios:
 - The implementer is a LOCAL model (default `gemma4-code:latest`, a 64K-context tag built from Google's `gemma4:31b-it-qat` QAT build served by Ollama) driven through OpenCode in headless mode; no cloud API key or per-token cost is involved
 - **Native `/api/chat` only.** The provider uses the `ai-sdk-ollama` package, never the OpenAI-compatible `/v1` path: `/v1` drops streaming `tool_calls` deltas and silently discards tool calls once the system prompt passes roughly 1,600 tokens (ollama/ollama#14958). OpenCode's agentic system prompt measures near 6,900 tokens, so every `/v1` run would fail - as prose, not as an error. `/gemma:status` Step 4 is the regression guard
 - Defense in depth, adapted (issue #735, #752): textual execution fence + the `gemma-implementer` permission profile + post-execution overrun verification. The middle layer is config-level rather than a container, so unlike `/qwen:auto` it does not have to be disabled for a remote endpoint (issue #749)
-- Local-model calibration: prompts must be more explicit, scope smaller, review stricter; escalate to `/flow:auto` when the issue is broad or the fix loop exhausts
+- Local-model calibration: prompts must be more explicit, scope smaller, review stricter; escalate to `/codex:auto` when the issue is broad or the fix loop exhausts
 - On a consumer machine, set `GEMMA_OLLAMA_URL=http://<serving-host>:11434`; no tunnel is needed on a tailnet, and no harness config beyond the provider/agent block
 - To check readiness (server, model, harness, provider, agent profile, and a real tool-calling smoke test), use `/gemma:status`
 - Choosing between the two local lanes: `/gemma:auto` for speed and for a second opinion that is genuinely a different model family; `/qwen:auto` when the Qwen box is the one that is up, or when a code-specialized tag matters more than throughput. See `/gemma:help`

@@ -242,7 +242,7 @@ or git checkout -- . to discard.
 - JSONL output is saved to /tmp for later inspection
 - No automatic commit - user reviews and commits manually
 - For full issue lifecycle with review and quality gates, use `/qwen:auto`
-- A local 27B model needs explicit, tightly scoped prompts; for broad or subtle tasks prefer direct Claude implementation
+- A local 27B model needs explicit, tightly scoped prompts; for broad or subtle tasks prefer `/codex:exec` or direct Claude implementation
 
 When this stream supplies a counter-model evidence adapter, keep stdout as
 JSONL and stderr in the separate `.stderr` file above. Do not merge diagnostics

@@ -6,8 +6,6 @@ from pathlib import Path
 import pytest
 from markdown_it import MarkdownIt
 
-from lib.delegated_enrollment import shipping_drivers
-
 ROOT = Path(__file__).resolve().parents[1]
 CASES = ROOT / "tests/fixtures/delegated-post-child"
 WORKTREE = "~/.claude/scripts/flow-worktree-guard.sh --strict"
@@ -96,7 +94,7 @@ def guard_contract(document: str, *, managed: bool = False) -> bool:
     return True
 
 
-@pytest.mark.parametrize("driver", shipping_drivers(ROOT))
+@pytest.mark.parametrize("driver", ("codex", "qwen", "gemma"))
 def test_actual_render_checks_each_child_and_precommit_boundary(driver: str) -> None:
     document = (ROOT / f".claude/commands/{driver}/auto.md").read_text()
     assert guard_contract(document, managed=driver == "codex"), f"{driver}: post-child/precommit guard missing or late"
@@ -150,21 +148,7 @@ def test_initial_guard_blocks_are_identical() -> None:
 
 
 def test_managed_retry_must_reach_the_runner_before_payload() -> None:
-    # Build a minimal managed-run example from the independent shipping guard
-    # fixture. The managed runner owns its child guard before payload evaluation.
-    text = (CASES / "good.md").read_text(encoding="utf-8")
-    steps = re.split(r"(?m)(?=^### Step [4567]:)", text)
-    managed = []
-    for step in steps:
-        if step.startswith(("### Step 4:", "### Step 6:")):
-            title = step.splitlines()[0]
-            prompt = "fix-prompt.md" if title.startswith("### Step 6:") else "prompt.md"
-            step = (
-                f"{title}\n```bash\n{MANAGED_AUTO}/path/to/worktree /path/to/{prompt} 42\n"
-                f"{PAYLOAD_CHECK} fixture.jsonl\n```\nRe-run quality gates\n"
-            )
-        managed.append(step)
-    good = "".join(managed)
+    good = (ROOT / ".claude/commands/codex/auto.md").read_text(encoding="utf-8")
     assert guard_contract(good, managed=True)
     missing = good.replace(MANAGED_AUTO + "/path/to/worktree /path/to/fix-prompt.md", "true")
     assert missing != good

@@ -14,7 +14,6 @@ from pathlib import Path
 import pytest
 from markdown_it import MarkdownIt
 
-from lib.delegated_enrollment import shipping_drivers
 from tests.test_speckit_context import CTX, SPEC, TASKS
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -24,7 +23,7 @@ CALL = '~/.claude/scripts/speckit-context.py check --body-file "$BODY_FILE" --ro
 FETCH = 'if ! gh issue view 42 --json body --jq .body > "$BODY_FILE"; then'
 ALLOCATE = 'BODY_FILE="$(mktemp -t delegated-body-XXXXXX.md)" || exit 1'
 LINK = "../../../docs/scripts/speckit-context.md"
-DRIVERS = shipping_drivers(ROOT)
+DRIVERS = ("codex", "qwen", "gemma")
 
 pytestmark = [pytest.mark.skipif(shutil.which(binary) is None, reason=f"requires {binary}")
               for binary in ("git", "bash", "mktemp", "python3")]

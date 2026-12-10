@@ -1642,11 +1642,11 @@
         420
       ],
       "candidate": [
-        "5e26b66c4c8593ecf8be3ccb106dbc79af6ec73b909f96fcd70728be79c92b08",
+        "b56440efbad9934328aa065af02a75be5bf15831e1aa5987d69b43f47575ad94",
         420
       ],
-      "source_commit": "2617ad40674e5dfdf40674c682081b04d0004f1e",
-      "reason": "Step 5 collector credentialed-child disclosure, #2033 (owner-approved 2026-12-10)"
+      "source_commit": "f15d5ef38a5c4ded2264286639c8125fd69a48d7",
+      "reason": "Approved #2013/#2015 review capture, branch admission and honest limitation inputs; checksum rows derive from the same Make build."
     },
     "flow-auto/scripts/SHA256SUMS": {
       "baseline": [
@@ -1654,11 +1654,11 @@
         420
       ],
       "candidate": [
-        "4e975426c3fb888f54b7ffb37bd344091667aeb2a7dd86b09e7279d5650c2f83",
+        "d711a8ad5eb7d3b7bd60e49cfe792b3d4f9aee1c4128784a7d9c4ec6b2caecf1",
         420
       ],
-      "source_commit": "e17e81ac13c771a24153f7fa98f50ea136573e6b",
-      "reason": "CPP #2034 restricts interim delegated serialization to nonworking credential fixtures."
+      "source_commit": "5bfa571f00d63b05d589092a6c872594d00fb499",
+      "reason": "CPP #2019 / PR #2020: accept only the historical and final repaired Kyle #2869 reader seals (fc833b79 and be60d8e4); checksum rows derive from independently matching frozen/current-generator outputs on the same canonical inputs. CPP #2021: reviewed main-merge barrier client and shell callbacks are bundled into flow-auto/flow-merge; helper membership, checksums and provenance follow these explicit source changes. Historical members and parser/generator anchors remain unchanged. Earlier attribution commit: e5fa9b3d5b9891ec7608ade8c645eea3bd12aeaa. CPP #2028: the bundle manifest tracks the changed writer and new projection bytes. Earlier attribution commit: 9cc6ab9cd6ab3cb9ca1f0a66197a883e86f54dc8. Earlier branch attribution commit: 7fc1bd1cf78feef34cee0197590891a0120c1d5b. CPP #2024/#2025 changed the bundled review environment and added codex-auto-run.sh with its paired guard to the flow-repair package. CPP #2024/#2025: The flow-auto manifest records the new digest of scripts/codex-review-run.sh. Earlier attribution commit: fac8d04466d5f400a4245be816312a8dc6e5164f. CPP #2026: The flow-auto manifest records the review runner's dedicated-login preflight. Earlier attribution commit: ac5b8e406b421c9e34744b6e3870d097389ebf57. CPP #2029 strict follow-up: The flow-auto manifest records the updated review runner and shared child-environment helper. Earlier attribution commit: e0e8f38c413f2c735bbc0cc2ad93f7507bf0a072. CPP #2029 managed child home: The flow-auto manifest records the private-home review runner and shared helper. Earlier attribution commit: a687b94f6cda8eb66830bf968cf0281a9b3d9979. CPP #2029 final placement and cleanup: The flow-auto manifest records the private-home review runner and shared allocator, signal handling, and sweep helper. Earlier attribution commit: 649c4f6a4e9e61332425dba9e74de5e0c8e1fd2f. CPP #2029 preflight base integrity and bounded reap: The flow-auto manifest records the bounded process shutdown helper and private version-probe capture. Earlier attribution commit: a1741af63df65373a771676ef02efb4253290649. CPP #2029 capture admission: The flow-auto manifest records the updated helper and review capture admission. Earlier attribution commit: 0f0c7646935c7d221505eecbefbb70b2df49e930. CPP #2029 launch exclusion and cleanup: The flow-auto manifest records the shared helper bytes with the transaction locks and staging cleanup. Earlier attribution commit: 39df0f2e52da92c081888aa9bba2753dac26f2fd. CPP #2029 child lock lifetime: The flow-auto manifest records the shared helper that gives the launched child the lock descriptors. Earlier attribution commit: 66b8ea353937bb1bf5c6689aeca750f6a5b0bd88. CPP #2029 verified lock descriptors: The rendered checksum records the verified lock descriptor helper. Earlier attribution commit: 67bf9d2e7a55f27efeef9d79c509a1afdb528142. CPP #2029 strict environment follow-up: The rendered checksum records launcher admission and cleanup updates. Earlier attribution commit: e9e2083dde8d602cd3808f385bb28aca5b7fe99b. CPP #2029 early Python admission: The rendered checksum records early Python admission in the launcher."
     },
     "flow-auto/scripts/codex-review-run.sh": {
       "baseline": [
@@ -2049,11 +2049,11 @@
         420
       ],
       "candidate": [
-        "08eba99036407b130145d85aa35874b4c031a81cba403a5a3f041bbfe061f3c0",
+        "5a5a1ae34363c7959a24ec87c0a2990562d9b7ee8b6628b6c4534462b896ef8e",
         420
       ],
-      "source_commit": "6367ef5f7465b6588fe548414de2fd698a482c35",
-      "reason": "CPP #2035 installs the fixed issuer-backed proposal reader with the synthetic worker entries."
+      "source_commit": "e0e8f38c413f2c735bbc0cc2ad93f7507bf0a072",
+      "reason": "CPP #2028: the helper installer ships the digest-pinned Codex projection beside the writer. Earlier attribution commit: c38ca2494bf35552b196f0b21b9d396e4b63d91e. Earlier branch attribution commit: 7fc1bd1cf78feef34cee0197590891a0120c1d5b. CPP #2024/#2025 changed the bundled review environment and added codex-auto-run.sh with its paired guard to the flow-repair package. CPP #2024/#2025: The flow-doctor manifest records the new digest of scripts/flow-helpers-install.sh. Earlier attribution commit: fac8d04466d5f400a4245be816312a8dc6e5164f. CPP #2029 strict follow-up: The flow-doctor manifest records the updated flow helper installer."
     },
     "flow-doctor/scripts/flow-helpers-install.sh": {
       "baseline": [
@@ -2061,11 +2061,11 @@
         493
       ],
       "candidate": [
-        "305c957a8adcaf60b90cc07e77499c49d1c2c6ab14432d0937e85685340dcf1a",
+        "b29f0331d3f5d0846cf13d502c14066c72c791bdc2362e3729c2edd5f2f5ff00",
         493
       ],
-      "source_commit": "6367ef5f7465b6588fe548414de2fd698a482c35",
-      "reason": "CPP #2035 installs the fixed issuer-backed proposal reader with the synthetic worker entries."
+      "source_commit": "e0e8f38c413f2c735bbc0cc2ad93f7507bf0a072",
+      "reason": "CPP #2028: the helper installer ships the digest-pinned Codex projection beside the writer. Earlier attribution commit: c38ca2494bf35552b196f0b21b9d396e4b63d91e. Earlier branch attribution commit: 7fc1bd1cf78feef34cee0197590891a0120c1d5b. CPP #2024/#2025 changed the bundled review environment and added codex-auto-run.sh with its paired guard to the flow-repair package. CPP #2024/#2025: The flow-doctor installer bundles scripts/flow-helpers-install.sh with the new codex-auto-run.sh entry. Earlier attribution commit: fac8d04466d5f400a4245be816312a8dc6e5164f. CPP #2029 strict follow-up: The bundled installer recognizes the shared child-environment helper."
     },
     "flow-finish/PROVENANCE.md": {
       "baseline": [
@@ -2103,11 +2103,11 @@
         420
       ],
       "candidate": [
-        "64b372983277b51485658cd7219c29ef03c96720963b311084e36c416904c692",
+        "0132259e881103ec34b147f2701f2d3bdb46aa1523bf12c4ed2b6cf47e8dff04",
         420
       ],
-      "source_commit": "6367ef5f7465b6588fe548414de2fd698a482c35",
-      "reason": "CPP #2035 installs the fixed issuer-backed proposal reader with the synthetic worker entries."
+      "source_commit": "5bfa571f00d63b05d589092a6c872594d00fb499",
+      "reason": "CPP #2028: the helper installer ships the digest-pinned Codex projection beside the writer. Earlier attribution commit: c38ca2494bf35552b196f0b21b9d396e4b63d91e. Earlier branch attribution commit: 7fc1bd1cf78feef34cee0197590891a0120c1d5b. CPP #2024/#2025 changed the bundled review environment and added codex-auto-run.sh with its paired guard to the flow-repair package. CPP #2024/#2025: The flow-repair manifest records scripts/flow-helpers-install.sh and the three scripts bundled through the new runner mention in .claude/commands/flow/repair.md. Earlier attribution commit: 2720480d6e68654ad254f13f0000a9a045d70705. CPP #2026: The flow-repair manifest records the implementation runner's environment and Git URL checks. Earlier attribution commit: cccadecd13ccf6dfa60e747cee72c8a0718a8be1. CPP #2026: The flow-repair manifest records the named-remote proxy resets and explicit Git identity handling. Earlier attribution commit: 98e77e3e56aea59b5f439d8c9133043d14aa5b8f. CPP #2026: The flow-repair manifest records the restored refusal of sensitive scoped Git keys. Earlier attribution commit: b5cc1bc87e449ac6639ff47cf91cdfcd4d026caf. CPP #2029 strict follow-up: The flow-repair manifest records the updated implementation runner, shared child-environment helper, and installer. Earlier attribution commit: e0e8f38c413f2c735bbc0cc2ad93f7507bf0a072. CPP #2029 managed child home: The flow-repair manifest records the private-home implementation runner and shared helper. Earlier attribution commit: a687b94f6cda8eb66830bf968cf0281a9b3d9979. CPP #2029 final placement and cleanup: The flow-repair manifest records the private-home implementation runner and shared allocator, signal handling, and sweep helper. Earlier attribution commit: 649c4f6a4e9e61332425dba9e74de5e0c8e1fd2f. CPP #2029 preflight base integrity and bounded reap: The flow-repair manifest records the bounded process shutdown helper and comparison-base admission. Earlier attribution commit: a1741af63df65373a771676ef02efb4253290649. CPP #2029 capture admission: The flow-repair manifest records the implementation launch transaction in its runner and helper. Earlier attribution commit: 0f0c7646935c7d221505eecbefbb70b2df49e930. CPP #2029 launch exclusion and cleanup: The flow-repair manifest records the updated implementation runner and shared helper. Earlier attribution commit: 39df0f2e52da92c081888aa9bba2753dac26f2fd. CPP #2029 child lock lifetime: The flow-repair manifest records the shared helper's updated lock lifetime. Earlier attribution commit: 66b8ea353937bb1bf5c6689aeca750f6a5b0bd88. CPP #2029 verified lock descriptors: The rendered checksum records the verified lock descriptor helper. Earlier attribution commit: 67bf9d2e7a55f27efeef9d79c509a1afdb528142. CPP #2029 strict environment follow-up: The rendered checksum records launcher admission and cleanup updates. Earlier attribution commit: e9e2083dde8d602cd3808f385bb28aca5b7fe99b. CPP #2029 early Python admission: The rendered checksum records early Python admission in the launcher."
     },
     "flow-repair/scripts/flow-helpers-install.sh": {
       "baseline": [
@@ -2115,11 +2115,11 @@
         493
       ],
       "candidate": [
-        "305c957a8adcaf60b90cc07e77499c49d1c2c6ab14432d0937e85685340dcf1a",
+        "b29f0331d3f5d0846cf13d502c14066c72c791bdc2362e3729c2edd5f2f5ff00",
         493
       ],
-      "source_commit": "6367ef5f7465b6588fe548414de2fd698a482c35",
-      "reason": "CPP #2035 installs the fixed issuer-backed proposal reader with the synthetic worker entries."
+      "source_commit": "e0e8f38c413f2c735bbc0cc2ad93f7507bf0a072",
+      "reason": "CPP #2028: the helper installer ships the digest-pinned Codex projection beside the writer. Earlier attribution commit: c38ca2494bf35552b196f0b21b9d396e4b63d91e. Earlier branch attribution commit: 7fc1bd1cf78feef34cee0197590891a0120c1d5b. CPP #2024/#2025 changed the bundled review environment and added codex-auto-run.sh with its paired guard to the flow-repair package. CPP #2024/#2025: The flow-repair installer bundles scripts/flow-helpers-install.sh with the new codex-auto-run.sh entry. Earlier attribution commit: fac8d04466d5f400a4245be816312a8dc6e5164f. CPP #2029 strict follow-up: The bundled installer includes the shared child-environment helper."
     },
     "monthly-create/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -2130,422 +2130,74 @@
       "source_commit": "c38ca2494bf35552b196f0b21b9d396e4b63d91e",
       "reason": "CPP #2028: the bundle carries the exact digest-pinned Kyle projection bytes."
     },
+    "flow-repair/PROVENANCE.md": {
+      "baseline": [
+        "f0ca5cf5f18e1f90349e5927482b1fa8729c171fe68f0ec29a4e69fd311ac3db",
+        420
+      ],
+      "candidate": [
+        "3d2613c7fdf6583e9563179d71d06fa7a2a5c25ea343aad890031b9ccb25edfe",
+        420
+      ],
+      "source_commit": "e0e8f38c413f2c735bbc0cc2ad93f7507bf0a072",
+      "reason": "Earlier branch attribution commit: 7fc1bd1cf78feef34cee0197590891a0120c1d5b. CPP #2024/#2025 changed the bundled review environment and added codex-auto-run.sh with its paired guard to the flow-repair package. CPP #2024/#2025: The runner named by .claude/commands/flow/repair.md adds scripts/codex-auto-run.sh, scripts/flow-worktree-guard.sh and scripts/gate-lib.sh to the provenance list. Earlier attribution commit: 2720480d6e68654ad254f13f0000a9a045d70705. CPP #2029 strict follow-up: The flow-repair provenance records the shared child-environment helper dependency."
+    },
     "flow-repair/reference.md": {
       "baseline": [
         "b664d008b9a6874102aba47d2e362e10c2d946781a8bf8fa7800619172e0cf6d",
         420
       ],
       "candidate": [
-        "3c960e99e84ef23710ff45b0e240dbc2a072aa5b74f92320d4c3881ca1b49698",
+        "c48e7cb2900fced84c4be443397b7c93f8ba09acd6c923a892fd7c556bf88733",
         420
       ],
-      "source_commit": "6fd7c31d4f6bb5991fd55414aa73e416354c1c12",
-      "reason": "CPP #2035 separates ordinary helper installation from the protected issuer and retires live fallbacks to synthetic Codex commands."
+      "source_commit": "2720480d6e68654ad254f13f0000a9a045d70705",
+      "reason": "Earlier branch attribution commit: 7fc1bd1cf78feef34cee0197590891a0120c1d5b. CPP #2024/#2025 changed the bundled review environment and added codex-auto-run.sh with its paired guard to the flow-repair package. Earlier branch attribution commit: 1a7420f69c9848da97286a8ecdc11c8ee82a6db0. The flow-repair reference names the auto runner within the command word budget. CPP #2024/#2025: The flow-repair reference mirrors the new runner mention in .claude/commands/flow/repair.md."
+    },
+    "flow-repair/scripts/codex-auto-run.sh": {
+      "baseline": null,
+      "candidate": [
+        "c2df92ca15ce52867763548d0a125ef5809be26beb0f9c4044e4c6c4fce683c1",
+        493
+      ],
+      "source_commit": "e9e2083dde8d602cd3808f385bb28aca5b7fe99b",
+      "reason": "Earlier branch attribution commit: 7fc1bd1cf78feef34cee0197590891a0120c1d5b. CPP #2024/#2025 changed the bundled review environment and added codex-auto-run.sh with its paired guard to the flow-repair package. CPP #2024/#2025: The flow-repair bundle copies scripts/codex-auto-run.sh, now named in .claude/commands/flow/repair.md. Earlier attribution commit: d736b667eaf6d710b79ac7fa90aba055b94dbc99. CPP #2026: The bundled implementation runner validates its login and Git URLs and admits only the explicit child environment. Earlier attribution commit: cccadecd13ccf6dfa60e747cee72c8a0718a8be1. CPP #2026: The implementation runner neutralizes named-remote proxy settings and preserves explicitly selected Git identities. Earlier attribution commit: 98e77e3e56aea59b5f439d8c9133043d14aa5b8f. CPP #2026: The implementation runner refuses user information in any Git key selected for export, regardless of scheme. Earlier attribution commit: b5cc1bc87e449ac6639ff47cf91cdfcd4d026caf. CPP #2029 strict follow-up: The bundled implementation runner checks Codex config before launch, reuses the resolved uv cache, and terminates child output before its exit status. Earlier attribution commit: e0e8f38c413f2c735bbc0cc2ad93f7507bf0a072. CPP #2029 managed child home: The implementation runner uses the filtered private home in both execution lanes. Earlier attribution commit: a687b94f6cda8eb66830bf968cf0281a9b3d9979. CPP #2029 final placement and cleanup: Both implementation lanes use the stable allocator, prepare their credential just before launch and stop their child process group on interrupt. Earlier attribution commit: 649c4f6a4e9e61332425dba9e74de5e0c8e1fd2f. CPP #2029 preflight base integrity and bounded reap: The implementation runner proceeds to atomic base replacement only after preflight admission. Earlier attribution commit: a1741af63df65373a771676ef02efb4253290649. CPP #2029 capture admission: Both implementation lanes admit their captures before publishing the comparison base. Earlier attribution commit: 0f0c7646935c7d221505eecbefbb70b2df49e930. CPP #2029 launch exclusion and cleanup: The implementation runner supplies the worktree lock scope and cleans its recorded staging paths. Earlier attribution commit: 39df0f2e52da92c081888aa9bba2753dac26f2fd. CPP #2029 strict environment follow-up: The implementation launcher removes its private credential copy without terminal confirmation."
+    },
+    "flow-repair/scripts/flow-worktree-guard.sh": {
+      "baseline": null,
+      "candidate": [
+        "3a934b45e18a3449a4d9749ac710648a610a26cc5b0d639368925c962b238032",
+        493
+      ],
+      "source_commit": "d736b667eaf6d710b79ac7fa90aba055b94dbc99",
+      "reason": "Earlier branch attribution commit: 7fc1bd1cf78feef34cee0197590891a0120c1d5b. CPP #2024/#2025 changed the bundled review environment and added codex-auto-run.sh with its paired guard to the flow-repair package. CPP #2024/#2025: The new scripts/codex-auto-run.sh dependency bundles the existing scripts/flow-worktree-guard.sh."
+    },
+    "flow-repair/scripts/gate-lib.sh": {
+      "baseline": null,
+      "candidate": [
+        "4095e524bf802a97f48add745e5c64addfe1055eac67c484b5ad81e5c26b38a8",
+        493
+      ],
+      "source_commit": "d736b667eaf6d710b79ac7fa90aba055b94dbc99",
+      "reason": "Earlier branch attribution commit: 7fc1bd1cf78feef34cee0197590891a0120c1d5b. CPP #2024/#2025 changed the bundled review environment and added codex-auto-run.sh with its paired guard to the flow-repair package. CPP #2024/#2025: The new scripts/codex-auto-run.sh dependency on scripts/flow-worktree-guard.sh also bundles its existing scripts/gate-lib.sh dependency."
     },
     "flow-auto/scripts/codex-child-env.sh": {
       "baseline": null,
       "candidate": [
-        "caa642d2b034295bd9128a770c81f579339f589cbecf57ac3b8d5f272d0a2c12",
+        "10537675c0c3787215bdeba4ef390d3900b95582843efc646c8c108bb671f11e",
         493
       ],
-      "source_commit": "e17e81ac13c771a24153f7fa98f50ea136573e6b",
-      "reason": "CPP #2034 restricts interim delegated serialization to nonworking credential fixtures."
+      "source_commit": "5bfa571f00d63b05d589092a6c872594d00fb499",
+      "reason": "CPP #2029 strict follow-up: The flow-auto bundle includes the review runner's shared config admission and scoped Git resets. Earlier attribution commit: e0e8f38c413f2c735bbc0cc2ad93f7507bf0a072. CPP #2029 managed child home: The flow-auto copy prepares a filtered private Codex home with an access-only login. Earlier attribution commit: a687b94f6cda8eb66830bf968cf0281a9b3d9979. CPP #2029 final placement and cleanup: The review helper chooses a stable private parent, uses a credential-free probe configuration and sweeps stale private homes. Earlier attribution commit: 649c4f6a4e9e61332425dba9e74de5e0c8e1fd2f. CPP #2029 preflight base integrity and bounded reap: The shared helper escalates a stuck process group from TERM to KILL after a bounded wait. Earlier attribution commit: a1741af63df65373a771676ef02efb4253290649. CPP #2029 capture admission: The shared helper also carries the implementation capture and base transaction. Earlier attribution commit: 0f0c7646935c7d221505eecbefbb70b2df49e930. CPP #2029 launch exclusion and cleanup: The bundled shared helper coordinates launch transactions and removes interrupted staging. Earlier attribution commit: 39df0f2e52da92c081888aa9bba2753dac26f2fd. CPP #2029 child lock lifetime: The bundled helper preserves launch locks when the launcher exits before a child. Earlier attribution commit: 66b8ea353937bb1bf5c6689aeca750f6a5b0bd88. CPP #2029 verified lock descriptors: The bundled launcher verifies empty, singly linked owner-private lock files before inheriting their descriptors. Earlier attribution commit: 67bf9d2e7a55f27efeef9d79c509a1afdb528142. CPP #2029 strict environment follow-up: The shared helper verifies external configuration keys and places private homes outside the caller home. Earlier attribution commit: e9e2083dde8d602cd3808f385bb28aca5b7fe99b. CPP #2029 early Python admission: The bundled helper names a missing interpreter before staging private homes or implementation captures."
     },
-    "cpp-help/reference.md": {
-      "baseline": [
-        "004837468700505d904b735cc6f2da4a80743c5f5c7a5a33c64494214f4ba6de",
-        420
-      ],
+    "flow-repair/scripts/codex-child-env.sh": {
+      "baseline": null,
       "candidate": [
-        "5e53d5f8720336979e61be4519b8523574204339677e54332774e2a30047f474",
-        420
-      ],
-      "source_commit": "c2613fb8d2149943642b06fad41008e1063562dc",
-      "reason": "CPP #2035 separates ordinary helper installation from the protected issuer and retires live fallbacks to synthetic Codex commands."
-    },
-    "flow-finish/reference.md": {
-      "baseline": [
-        "443852d1b063cdfe796b3a174d51435a81509809b889ad4e30976e3112223ffd",
-        420
-      ],
-      "candidate": [
-        "5f8b2604d8ea84b5e0a2c1930a4e10852ae15da5a6e482ef0415e6520dc1726d",
-        420
-      ],
-      "source_commit": "c2613fb8d2149943642b06fad41008e1063562dc",
-      "reason": "CPP #2035 separates ordinary helper installation from the protected issuer and retires live fallbacks to synthetic Codex commands."
-    },
-    "flow-register/reference.md": {
-      "baseline": [
-        "e9cbf6b79fc2c1e12b924a5474f2048bdd3e8e0a273b98a9b30b5578f68a7ad3",
-        420
-      ],
-      "candidate": [
-        "1d551f6a303dd3d64dee8173e2b728c027603c2a5b5c590da1ddf391928b6881",
-        420
-      ],
-      "source_commit": "c2613fb8d2149943642b06fad41008e1063562dc",
-      "reason": "CPP #2035 separates ordinary helper installation from the protected issuer and retires live fallbacks to synthetic Codex commands."
-    },
-    "flow-wave/reference.md": {
-      "baseline": [
-        "84b649bc16e9193b005522a38312421ea62aa783f9bb92278eb03e0c9e962892",
-        420
-      ],
-      "candidate": [
-        "924404f27aa108a8a3fdf0c5b8e6e1276df150cd01a4f057ef3b01fa51fc1993",
-        420
-      ],
-      "source_commit": "c2613fb8d2149943642b06fad41008e1063562dc",
-      "reason": "CPP #2035 separates ordinary helper installation from the protected issuer and retires live fallbacks to synthetic Codex commands."
-    },
-    "project-init/reference.md": {
-      "baseline": [
-        "460d85ec68a26ce3911096ced63e9b470b30a007856f33fec3d8e558cc3ad366",
-        420
-      ],
-      "candidate": [
-        "66a691ff9d8f52fbe6bcb29fc5d3aa383ba363ceb74c3d881303d3c4735964e4",
-        420
-      ],
-      "source_commit": "c2613fb8d2149943642b06fad41008e1063562dc",
-      "reason": "CPP #2035 separates ordinary helper installation from the protected issuer and retires live fallbacks to synthetic Codex commands."
-    },
-    "evaluate-issue/docs/agents/changed-output-readers.md": {
-      "baseline": [
-        "30de57c074586c4087b5277b403cb8b884f3c003c5b7d49da433e2f64d71f4d2",
-        420
-      ],
-      "candidate": [
-        "6db4d5e6425a242eef468fd86237ef2b19a44943614e1d667cfe6dbf89397927",
-        420
-      ],
-      "source_commit": "024332e86a1c421f9fe4ea6ef1ed015d7afd17b6",
-      "reason": "CPP #2035 aligns shared review guidance with the scoped shipping routes."
-    },
-    "evaluate-issue/docs/agents/lanes.md": {
-      "baseline": [
-        "26d86b0147cee892311c54c3a31938fac44a86396ec93883c45ec571efdc159b",
-        420
-      ],
-      "candidate": [
-        "72b1164ba31e5e4138ccceb139d00607a187aabef97e413eac53f196b0c2b561",
-        420
-      ],
-      "source_commit": "024332e86a1c421f9fe4ea6ef1ed015d7afd17b6",
-      "reason": "CPP #2035 aligns shared review guidance with the scoped shipping routes."
-    },
-    "flow-auto/docs/agents/changed-output-readers.md": {
-      "baseline": [
-        "01d92cb3c5e3ec605e9419d67222f9192d0ff8202e4db7073839c98de1643203",
-        420
-      ],
-      "candidate": [
-        "7fc6846222563bb03e4afb637b6105bf2c47306b3bb364e7f74d7601dc628165",
-        420
-      ],
-      "source_commit": "024332e86a1c421f9fe4ea6ef1ed015d7afd17b6",
-      "reason": "CPP #2035 aligns shared review guidance with the scoped shipping routes."
-    },
-    "flow-auto/docs/agents/closing-report-contract.md": {
-      "baseline": [
-        "7455eec24314561935d90455a266f8eccb6a9bb6e5516461081ab3b2586edf3f",
-        420
-      ],
-      "candidate": [
-        "719d70e421f9bf74d4197a9436b59d674cdb3bbf6f86034afb2135a5d97c3b31",
-        420
-      ],
-      "source_commit": "024332e86a1c421f9fe4ea6ef1ed015d7afd17b6",
-      "reason": "CPP #2035 aligns shared review guidance with the scoped shipping routes."
-    },
-    "flow-auto/docs/agents/detector-contracts.md": {
-      "baseline": [
-        "a21c6a4d4d80b9f04389d65eec45060d46d5e1191b392cad69e378e0b5b9be8a",
-        420
-      ],
-      "candidate": [
-        "52fd963865aff45b3c8976228e58b0f6cff8590de7cfac501dff502d3785e972",
-        420
-      ],
-      "source_commit": "024332e86a1c421f9fe4ea6ef1ed015d7afd17b6",
-      "reason": "CPP #2035 aligns shared review guidance with the scoped shipping routes."
-    },
-    "flow-auto/docs/agents/lanes.md": {
-      "baseline": [
-        "26d86b0147cee892311c54c3a31938fac44a86396ec93883c45ec571efdc159b",
-        420
-      ],
-      "candidate": [
-        "72b1164ba31e5e4138ccceb139d00607a187aabef97e413eac53f196b0c2b561",
-        420
-      ],
-      "source_commit": "024332e86a1c421f9fe4ea6ef1ed015d7afd17b6",
-      "reason": "CPP #2035 aligns shared review guidance with the scoped shipping routes."
-    },
-    "flow-eli5/docs/agents/changed-output-readers.md": {
-      "baseline": [
-        "01d92cb3c5e3ec605e9419d67222f9192d0ff8202e4db7073839c98de1643203",
-        420
-      ],
-      "candidate": [
-        "7fc6846222563bb03e4afb637b6105bf2c47306b3bb364e7f74d7601dc628165",
-        420
-      ],
-      "source_commit": "024332e86a1c421f9fe4ea6ef1ed015d7afd17b6",
-      "reason": "CPP #2035 aligns shared review guidance with the scoped shipping routes."
-    },
-    "flow-eli5/docs/agents/closing-report-contract.md": {
-      "baseline": [
-        "7455eec24314561935d90455a266f8eccb6a9bb6e5516461081ab3b2586edf3f",
-        420
-      ],
-      "candidate": [
-        "719d70e421f9bf74d4197a9436b59d674cdb3bbf6f86034afb2135a5d97c3b31",
-        420
-      ],
-      "source_commit": "024332e86a1c421f9fe4ea6ef1ed015d7afd17b6",
-      "reason": "CPP #2035 aligns shared review guidance with the scoped shipping routes."
-    },
-    "flow-eli5/docs/agents/detector-contracts.md": {
-      "baseline": [
-        "a21c6a4d4d80b9f04389d65eec45060d46d5e1191b392cad69e378e0b5b9be8a",
-        420
-      ],
-      "candidate": [
-        "52fd963865aff45b3c8976228e58b0f6cff8590de7cfac501dff502d3785e972",
-        420
-      ],
-      "source_commit": "024332e86a1c421f9fe4ea6ef1ed015d7afd17b6",
-      "reason": "CPP #2035 aligns shared review guidance with the scoped shipping routes."
-    },
-    "flow-eli5/docs/agents/lanes.md": {
-      "baseline": [
-        "26d86b0147cee892311c54c3a31938fac44a86396ec93883c45ec571efdc159b",
-        420
-      ],
-      "candidate": [
-        "72b1164ba31e5e4138ccceb139d00607a187aabef97e413eac53f196b0c2b561",
-        420
-      ],
-      "source_commit": "024332e86a1c421f9fe4ea6ef1ed015d7afd17b6",
-      "reason": "CPP #2035 aligns shared review guidance with the scoped shipping routes."
-    },
-    "flow-finish/docs/agents/changed-output-readers.md": {
-      "baseline": [
-        "01d92cb3c5e3ec605e9419d67222f9192d0ff8202e4db7073839c98de1643203",
-        420
-      ],
-      "candidate": [
-        "7fc6846222563bb03e4afb637b6105bf2c47306b3bb364e7f74d7601dc628165",
-        420
-      ],
-      "source_commit": "024332e86a1c421f9fe4ea6ef1ed015d7afd17b6",
-      "reason": "CPP #2035 aligns shared review guidance with the scoped shipping routes."
-    },
-    "flow-finish/docs/agents/closing-report-contract.md": {
-      "baseline": [
-        "7455eec24314561935d90455a266f8eccb6a9bb6e5516461081ab3b2586edf3f",
-        420
-      ],
-      "candidate": [
-        "719d70e421f9bf74d4197a9436b59d674cdb3bbf6f86034afb2135a5d97c3b31",
-        420
-      ],
-      "source_commit": "024332e86a1c421f9fe4ea6ef1ed015d7afd17b6",
-      "reason": "CPP #2035 aligns shared review guidance with the scoped shipping routes."
-    },
-    "flow-finish/docs/agents/detector-contracts.md": {
-      "baseline": [
-        "a21c6a4d4d80b9f04389d65eec45060d46d5e1191b392cad69e378e0b5b9be8a",
-        420
-      ],
-      "candidate": [
-        "52fd963865aff45b3c8976228e58b0f6cff8590de7cfac501dff502d3785e972",
-        420
-      ],
-      "source_commit": "024332e86a1c421f9fe4ea6ef1ed015d7afd17b6",
-      "reason": "CPP #2035 aligns shared review guidance with the scoped shipping routes."
-    },
-    "flow-finish/docs/agents/lanes.md": {
-      "baseline": [
-        "26d86b0147cee892311c54c3a31938fac44a86396ec93883c45ec571efdc159b",
-        420
-      ],
-      "candidate": [
-        "72b1164ba31e5e4138ccceb139d00607a187aabef97e413eac53f196b0c2b561",
-        420
-      ],
-      "source_commit": "024332e86a1c421f9fe4ea6ef1ed015d7afd17b6",
-      "reason": "CPP #2035 aligns shared review guidance with the scoped shipping routes."
-    },
-    "flow-merge/docs/agents/changed-output-readers.md": {
-      "baseline": [
-        "01d92cb3c5e3ec605e9419d67222f9192d0ff8202e4db7073839c98de1643203",
-        420
-      ],
-      "candidate": [
-        "7fc6846222563bb03e4afb637b6105bf2c47306b3bb364e7f74d7601dc628165",
-        420
-      ],
-      "source_commit": "024332e86a1c421f9fe4ea6ef1ed015d7afd17b6",
-      "reason": "CPP #2035 aligns shared review guidance with the scoped shipping routes."
-    },
-    "flow-merge/docs/agents/closing-report-contract.md": {
-      "baseline": [
-        "7455eec24314561935d90455a266f8eccb6a9bb6e5516461081ab3b2586edf3f",
-        420
-      ],
-      "candidate": [
-        "719d70e421f9bf74d4197a9436b59d674cdb3bbf6f86034afb2135a5d97c3b31",
-        420
-      ],
-      "source_commit": "024332e86a1c421f9fe4ea6ef1ed015d7afd17b6",
-      "reason": "CPP #2035 aligns shared review guidance with the scoped shipping routes."
-    },
-    "flow-merge/docs/agents/detector-contracts.md": {
-      "baseline": [
-        "a21c6a4d4d80b9f04389d65eec45060d46d5e1191b392cad69e378e0b5b9be8a",
-        420
-      ],
-      "candidate": [
-        "52fd963865aff45b3c8976228e58b0f6cff8590de7cfac501dff502d3785e972",
-        420
-      ],
-      "source_commit": "024332e86a1c421f9fe4ea6ef1ed015d7afd17b6",
-      "reason": "CPP #2035 aligns shared review guidance with the scoped shipping routes."
-    },
-    "flow-merge/docs/agents/lanes.md": {
-      "baseline": [
-        "26d86b0147cee892311c54c3a31938fac44a86396ec93883c45ec571efdc159b",
-        420
-      ],
-      "candidate": [
-        "72b1164ba31e5e4138ccceb139d00607a187aabef97e413eac53f196b0c2b561",
-        420
-      ],
-      "source_commit": "024332e86a1c421f9fe4ea6ef1ed015d7afd17b6",
-      "reason": "CPP #2035 aligns shared review guidance with the scoped shipping routes."
-    },
-    "github-issue-create/docs/agents/changed-output-readers.md": {
-      "baseline": [
-        "30de57c074586c4087b5277b403cb8b884f3c003c5b7d49da433e2f64d71f4d2",
-        420
-      ],
-      "candidate": [
-        "6db4d5e6425a242eef468fd86237ef2b19a44943614e1d667cfe6dbf89397927",
-        420
-      ],
-      "source_commit": "024332e86a1c421f9fe4ea6ef1ed015d7afd17b6",
-      "reason": "CPP #2035 aligns shared review guidance with the scoped shipping routes."
-    },
-    "github-issue-create/docs/agents/lanes.md": {
-      "baseline": [
-        "26d86b0147cee892311c54c3a31938fac44a86396ec93883c45ec571efdc159b",
-        420
-      ],
-      "candidate": [
-        "72b1164ba31e5e4138ccceb139d00607a187aabef97e413eac53f196b0c2b561",
-        420
-      ],
-      "source_commit": "024332e86a1c421f9fe4ea6ef1ed015d7afd17b6",
-      "reason": "CPP #2035 aligns shared review guidance with the scoped shipping routes."
-    },
-    "lane-create/docs/agents/changed-output-readers.md": {
-      "baseline": [
-        "30de57c074586c4087b5277b403cb8b884f3c003c5b7d49da433e2f64d71f4d2",
-        420
-      ],
-      "candidate": [
-        "6db4d5e6425a242eef468fd86237ef2b19a44943614e1d667cfe6dbf89397927",
-        420
-      ],
-      "source_commit": "024332e86a1c421f9fe4ea6ef1ed015d7afd17b6",
-      "reason": "CPP #2035 aligns shared review guidance with the scoped shipping routes."
-    },
-    "lane-create/docs/agents/lanes.md": {
-      "baseline": [
-        "26d86b0147cee892311c54c3a31938fac44a86396ec93883c45ec571efdc159b",
-        420
-      ],
-      "candidate": [
-        "72b1164ba31e5e4138ccceb139d00607a187aabef97e413eac53f196b0c2b561",
-        420
-      ],
-      "source_commit": "024332e86a1c421f9fe4ea6ef1ed015d7afd17b6",
-      "reason": "CPP #2035 aligns shared review guidance with the scoped shipping routes."
-    },
-    "lane-update/docs/agents/changed-output-readers.md": {
-      "baseline": [
-        "30de57c074586c4087b5277b403cb8b884f3c003c5b7d49da433e2f64d71f4d2",
-        420
-      ],
-      "candidate": [
-        "6db4d5e6425a242eef468fd86237ef2b19a44943614e1d667cfe6dbf89397927",
-        420
-      ],
-      "source_commit": "024332e86a1c421f9fe4ea6ef1ed015d7afd17b6",
-      "reason": "CPP #2035 aligns shared review guidance with the scoped shipping routes."
-    },
-    "lane-update/docs/agents/lanes.md": {
-      "baseline": [
-        "26d86b0147cee892311c54c3a31938fac44a86396ec93883c45ec571efdc159b",
-        420
-      ],
-      "candidate": [
-        "72b1164ba31e5e4138ccceb139d00607a187aabef97e413eac53f196b0c2b561",
-        420
-      ],
-      "source_commit": "024332e86a1c421f9fe4ea6ef1ed015d7afd17b6",
-      "reason": "CPP #2035 aligns shared review guidance with the scoped shipping routes."
-    },
-    "monthly-create/docs/agents/changed-output-readers.md": {
-      "baseline": [
-        "01d92cb3c5e3ec605e9419d67222f9192d0ff8202e4db7073839c98de1643203",
-        420
-      ],
-      "candidate": [
-        "7fc6846222563bb03e4afb637b6105bf2c47306b3bb364e7f74d7601dc628165",
-        420
-      ],
-      "source_commit": "024332e86a1c421f9fe4ea6ef1ed015d7afd17b6",
-      "reason": "CPP #2035 aligns shared review guidance with the scoped shipping routes."
-    },
-    "monthly-create/docs/agents/closing-report-contract.md": {
-      "baseline": [
-        "7455eec24314561935d90455a266f8eccb6a9bb6e5516461081ab3b2586edf3f",
-        420
-      ],
-      "candidate": [
-        "719d70e421f9bf74d4197a9436b59d674cdb3bbf6f86034afb2135a5d97c3b31",
-        420
-      ],
-      "source_commit": "024332e86a1c421f9fe4ea6ef1ed015d7afd17b6",
-      "reason": "CPP #2035 aligns shared review guidance with the scoped shipping routes."
-    },
-    "monthly-create/docs/agents/detector-contracts.md": {
-      "baseline": [
-        "a21c6a4d4d80b9f04389d65eec45060d46d5e1191b392cad69e378e0b5b9be8a",
-        420
-      ],
-      "candidate": [
-        "52fd963865aff45b3c8976228e58b0f6cff8590de7cfac501dff502d3785e972",
-        420
-      ],
-      "source_commit": "024332e86a1c421f9fe4ea6ef1ed015d7afd17b6",
-      "reason": "CPP #2035 aligns shared review guidance with the scoped shipping routes."
-    },
-    "monthly-create/docs/agents/lanes.md": {
-      "baseline": [
-        "26d86b0147cee892311c54c3a31938fac44a86396ec93883c45ec571efdc159b",
-        420
-      ],
-      "candidate": [
-        "72b1164ba31e5e4138ccceb139d00607a187aabef97e413eac53f196b0c2b561",
-        420
-      ],
-      "source_commit": "024332e86a1c421f9fe4ea6ef1ed015d7afd17b6",
-      "reason": "CPP #2035 aligns shared review guidance with the scoped shipping routes."
+        "10537675c0c3787215bdeba4ef390d3900b95582843efc646c8c108bb671f11e",
+        493
+      ],
+      "source_commit": "5bfa571f00d63b05d589092a6c872594d00fb499",
+      "reason": "CPP #2029 strict follow-up: The flow-repair bundle includes the implementation runner's shared config admission and scoped Git resets. Earlier attribution commit: e0e8f38c413f2c735bbc0cc2ad93f7507bf0a072. CPP #2029 managed child home: The flow-repair copy prepares a filtered private Codex home with an access-only login. Earlier attribution commit: a687b94f6cda8eb66830bf968cf0281a9b3d9979. CPP #2029 final placement and cleanup: The implementation helper chooses a stable private parent, gives jobs their own process group and sweeps stale private homes. Earlier attribution commit: 649c4f6a4e9e61332425dba9e74de5e0c8e1fd2f. CPP #2029 preflight base integrity and bounded reap: The shared helper escalates a stuck process group from TERM to KILL after a bounded wait. Earlier attribution commit: a1741af63df65373a771676ef02efb4253290649. CPP #2029 capture admission: The shared helper stages captures and base, and restores prior evidence on launch failure. Earlier attribution commit: 0f0c7646935c7d221505eecbefbb70b2df49e930. CPP #2029 launch exclusion and cleanup: The shared helper locks the worktree and capture, guards rollback by file identity, and sweeps stale staging. Earlier attribution commit: 39df0f2e52da92c081888aa9bba2753dac26f2fd. CPP #2029 child lock lifetime: The launched implementation child inherits the lock descriptors until its process exits. Earlier attribution commit: 66b8ea353937bb1bf5c6689aeca750f6a5b0bd88. CPP #2029 verified lock descriptors: The bundled launcher verifies empty, singly linked owner-private lock files before inheriting their descriptors. Earlier attribution commit: 67bf9d2e7a55f27efeef9d79c509a1afdb528142. CPP #2029 strict environment follow-up: The shared helper verifies external configuration keys and places private homes outside the caller home. Earlier attribution commit: e9e2083dde8d602cd3808f385bb28aca5b7fe99b. CPP #2029 early Python admission: The bundled helper names a missing interpreter before staging private homes or implementation captures."
     }
   }
 }

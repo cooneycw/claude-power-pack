@@ -92,17 +92,13 @@
 1218	documentation/pptx.md
 457	evaluate/help.md
 2284	evaluate/issue.md
-# c2613fb8 added the synthetic-route boundaries (+14 words in flow/auto,
-# +1 in flow/finish). Preserve the owner-attributed installed skill bytes:
-# a trim changed two generated references and added an attributed input delta.
-# Exact counts from check-claude-md-budget.py: 9133 and 4649.
-9133	flow/auto.md
+9120	flow/auto.md
 1837	flow/check.md
 2258	flow/cleanup.md
 1561	flow/deploy.md
 3686	flow/doctor.md
 2650	flow/eli5.md
-4649	flow/finish.md
+4648	flow/finish.md
 984	flow/help.md
 4082	flow/merge.md
 16426	flow/register.md

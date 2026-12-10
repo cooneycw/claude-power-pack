@@ -1,8 +1,18 @@
 # `codex-auto-run` - script reference
 
-This reference records the historical Codex shipping runner. The ordinary Stage 2 installer omits it. The active Codex commands use issued synthetic runs and have no route to this helper.
+`codex-auto-run.sh WORKTREE PROMPT_FILE ISSUE [RETRY]` runs the initial
+implementation or a numbered retry for `/codex:auto` (#2025).
+The caller writes the prompt to a file outside the worktree and passes its
+path. The session selects `workspace-write` (the default) or
+`danger-full-access` through `CODEX_AUTO_SANDBOX`. Invalid values and extra
+arguments stop before any Codex process starts.
 
-The historical runner accepted a worktree, prompt file, issue, and optional retry number. The session selected its sandbox setting through `CODEX_AUTO_SANDBOX`. The following measurements document the retained runner and its controls.
+The command's Bash allowlist explicitly names the installed runner and also
+retains the existing broad `Bash(python3:*)` and `Bash(PYTHONPATH=*)` rules.
+Those rules permit interpreter launches and command-local environment
+assignments. The runner validates the mode it receives. The caller's
+environment supplies `CODEX_AUTO_SANDBOX`, so the runner cannot distinguish a
+session-provisioned value from a command-local override.
 
 Set `CODEX_HOME` to the caller's accessible login directory. It must contain
 a readable file-backed login and an existing `sessions/` directory. The

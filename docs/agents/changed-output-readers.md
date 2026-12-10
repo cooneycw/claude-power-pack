@@ -89,7 +89,7 @@ Tier 2 and Tier 3 work that changes behaviour, as for lanes.
 that this document states the three answers, that the issue contract, the
 closing-report contract, the lanes reference, `/flow:eli5` and
 `/codex:code_review` each link here, that the review prompt carries both
-questions in the full-review collector, and that the reader question is asked whether or not the project has
+questions, and that the reader question is asked whether or not the project has
 a lane file.
 
 **The table and the tests it names are not machine-checked.** There is no gate.
@@ -123,8 +123,9 @@ it was reported, and the sound plan beside it was not. None of this
 establishes the next run, and the plans are small and plain; a stand-in or a
 missing reader buried in a large diff is a harder case nobody has measured. To
 repeat it, hand the reviewer each plan with the questions from
-the full-review collector, and the fixture lane list
+`/codex:code_review`, and the fixture lane list
 (`tests/fixtures/lanes/lanes.md`) for the lane pair.
 
-**Not covered.** The delegated shipping review surfaces (`/qwen:auto` and `/gemma:auto`) ask neither question. A reader nobody knows about
+**Not covered.** The delegated-driver review surfaces (`/codex:auto`,
+`/qwen:auto`, `/gemma:auto`) ask neither question. A reader nobody knows about
 produces a table that looks complete.

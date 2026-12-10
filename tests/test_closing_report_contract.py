@@ -57,8 +57,6 @@ from pathlib import Path
 
 import pytest
 
-from lib.delegated_enrollment import shipping_drivers
-
 REPO = Path(__file__).resolve().parent.parent
 CANONICAL = Path("docs/agents/closing-report-contract.md")
 
@@ -89,6 +87,7 @@ KNOWN_SURFACES = {
     Path(".claude/commands/flow/auto.md"),
     Path(".claude/commands/flow/finish.md"),
     Path(".claude/commands/flow/merge.md"),
+    Path(".claude/commands/codex/auto.md"),
     Path(".claude/commands/qwen/auto.md"),
     Path(".claude/commands/gemma/auto.md"),
 }
@@ -120,8 +119,6 @@ def candidate_closing_surfaces(*roots: Path) -> list[Path]:
     """Run-closing surfaces, derived from the tree by PATH, not by opt-in."""
     found: list[Path] = []
     for root in roots:
-        if root == REPO / ".claude/commands/codex" and "codex" not in shipping_drivers(REPO):
-            continue
         if not root.is_dir():
             continue
         for name in CLOSER_FILENAMES:

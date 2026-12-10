@@ -261,7 +261,7 @@ or git checkout -- . to discard.
 - No automatic commit - the user reviews and commits manually
 - For a full issue lifecycle with review and quality gates, use `/gemma:auto`
 - A local 31B model needs explicit, tightly scoped prompts; for broad or subtle
-  tasks prefer direct Claude implementation
+  tasks prefer `/codex:exec` or direct Claude implementation
 
 When this stream supplies a counter-model evidence adapter, keep stdout as
 JSONL and stderr in the separate `.stderr` file above. Do not merge diagnostics

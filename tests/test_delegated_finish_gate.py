@@ -16,7 +16,6 @@ from pathlib import Path
 
 import pytest
 
-from lib.delegated_enrollment import shipping_drivers
 from tests import test_counter_model_adapters as adapters
 from tests.test_counter_model_adapters import git, runtime, write
 
@@ -24,7 +23,7 @@ receipt_evidence = adapters.evidence
 
 ROOT = Path(__file__).resolve().parents[1]
 CALL = "~/.claude/scripts/flow-finish-gate.sh"
-DRIVERS = shipping_drivers(ROOT)
+DRIVERS = ("codex", "qwen", "gemma")
 requires_tools = pytest.mark.skipif(
     shutil.which("bash") is None or shutil.which("git") is None or shutil.which("make") is None,
     reason="the rendered invocation runs bash, git and Makefile gates",

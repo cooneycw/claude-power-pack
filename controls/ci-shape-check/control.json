@@ -150,16 +150,6 @@
       "name": "history-policy-missing",
       "input": "cases/history-policy-missing",
       "expect": "BAD"
-    },
-    {
-      "name": "absolute-interpreter-absent",
-      "input": "cases/absolute-interpreter-absent",
-      "expect": "BAD"
-    },
-    {
-      "name": "absolute-interpreter-declared",
-      "input": "cases/absolute-interpreter-declared",
-      "expect": "GOOD"
     }
   ],
   "anchors": [
@@ -168,7 +158,7 @@
       "sha": "n/a",
       "origin": "scripts/ci-shape-check.py",
       "path": "anchors/blind-ci-shape-check.py",
-      "sha256": "74577aeb05bd7beaac5c8f5eb528b670b4b0a9141cec402442413af37c8f5701",
+      "sha256": "4788194ebb5a0088f4d5147f69de377b1a28dadf6cd5b6a86f655d4eba6c18b4",
       "why": "Availability-only verifier agrees on genuine GOOD/UNKNOWN and misses shape, incomplete-result and cross-tier BAD cases."
     }
   ]

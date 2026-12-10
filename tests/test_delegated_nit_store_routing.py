@@ -17,10 +17,8 @@ from pathlib import Path
 import pytest
 from markdown_it import MarkdownIt
 
-from lib.delegated_enrollment import shipping_drivers
-
 ROOT = Path(__file__).resolve().parents[1]
-DRIVERS = shipping_drivers(ROOT)
+DRIVERS = ("codex", "qwen", "gemma")
 CALL = "~/.claude/scripts/nit-store-resolve.sh"
 CASES = json.loads((ROOT / "controls/delegated-nit-store-routing/cases.json").read_text())
 RESOLVER = ROOT / "scripts/nit-store-resolve.sh"

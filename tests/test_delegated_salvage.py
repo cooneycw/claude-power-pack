@@ -12,7 +12,6 @@ from pathlib import Path
 
 import pytest
 
-from lib.delegated_enrollment import shipping_drivers
 from tests.test_delegated_plan_finish import bash_blocks
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -20,7 +19,7 @@ HELPER = ROOT / "scripts/flow-plan-record.py"
 CALL = '~/.claude/scripts/flow-plan-record.py declare-salvage 42 "$SALVAGE_SHA" --reason "<why>"'
 BEGIN = "~/.claude/scripts/flow-plan-record.py begin-run 42"
 APPROVE = "~/.claude/scripts/flow-plan-record.py approve 42"
-DRIVERS = shipping_drivers(ROOT)
+DRIVERS = ("codex", "qwen", "gemma")
 requires_tools = pytest.mark.skipif(
     shutil.which("git") is None or shutil.which("bash") is None, reason="runs real git and bash",
 )

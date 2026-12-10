@@ -28,7 +28,6 @@ from lib.ci_shape_check import (  # noqa: E402
     command,
     image_pin,
     run,
-    validate_interpreter_command,
 )
 
 
@@ -53,8 +52,6 @@ def main():
     bootstrap = sub.add_parser("bootstrap")
     bootstrap.add_argument("--base", required=True)
     bootstrap.add_argument("--root", type=Path, default=ROOT)
-    interpreter = sub.add_parser("validate-interpreter", help="check the validate interpreter declaration")
-    interpreter.add_argument("--root", type=Path, default=ROOT)
     args = parser.parse_args()
     if args.command == "ci":
         # Normalize before shared UNKNOWN handling; CI never starts a backend.
@@ -73,17 +70,6 @@ def main():
             state, reason = "UNKNOWN", str(exc)
         print(f"CI_SHAPE: {state}: {reason}")
         return {"GOOD": 0, "BAD": 1, "UNKNOWN": 2}[state]
-    if args.command == "validate-interpreter":
-        try:
-            validate_interpreter_command(args.root)
-        except ValueError as exc:
-            print(f"CI_SHAPE: BAD: {exc}")
-            return 1
-        except OSError as exc:
-            print(f"CI_SHAPE: UNKNOWN: {exc}")
-            return 2
-        print("CI_SHAPE: GOOD: validate declares /usr/bin/python3 provisioning before pytest")
-        return 0
     profile_options = {} if args.profile == DEFAULT_PROFILE else {"profile": args.profile}
     try:
         if args.command == "ci":

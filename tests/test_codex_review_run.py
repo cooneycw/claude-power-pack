@@ -763,7 +763,7 @@ def test_the_verdict_decides_before_the_parse(tmp_path: Path) -> None:
         parsed = subprocess.run(["python3", str(RECEIPT), "parse", str(transcript)], capture_output=True, text=True)
         assert "COUNTER_MODEL_REVIEW: clean" in parsed.stdout, "precondition: the report itself looks clean"
         step = FLOW_AUTO.read_text(encoding="utf-8")
-        step = " ".join(step[step.index("**1b."):step.index("**1c.")].split())
+        step = " ".join(step[step.index("**1b. Run the review**"):step.index("**1c.")].split())
         assert "parse only `ran`" in step and "`unavailable` is a `reviewer-unavailable` skip" in step, step
     finally:
         _cleanup_stream(proc.stdout)

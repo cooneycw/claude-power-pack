@@ -98,13 +98,8 @@ NAMESPACES = {
     "friction-log.sh": "FRICTION_LOG",
     "check-ignored-additions.sh": "CHECK_IGNORED_ADDITIONS",
     "delegated-run-check.sh": "DELEGATED_RUN_CHECK",
+    "codex-auto-run.sh": "CODEX_AUTO",
     "codex-child-env.sh": "CODEX_CHILD_ENV",
-    "delegated-launch.py": "DELEGATED_ROUTE",
-    "codex-delegate-ask.py": "DELEGATED_ROUTE",
-    "codex-delegate-exec.py": "DELEGATED_ROUTE",
-    "codex-delegate-auto.py": "DELEGATED_ROUTE",
-    "codex-delegate-review.py": "DELEGATED_ROUTE",
-    "codex-delegate-proposal.py": "DELEGATED_ROUTE",
     "lane-serveability-check.sh": "LANE_SERVE",
     "nit-store-resolve.sh": "NIT_STORE",
     # Runs its stages in a subshell and prints the line from the parent, so the
@@ -239,15 +234,8 @@ def emits_on_stderr(source: str, namespace: str) -> bool:
 
 @pytest.mark.parametrize("name", sorted(NAMESPACES))
 def test_every_helper_emits_its_exit_line_on_stderr(name: str) -> None:
-    namespace = NAMESPACES[name]
-    if name.startswith("codex-delegate-"):
-        result = subprocess.run(
-            [str(SCRIPTS / name), "--unsupported"], check=False, capture_output=True, text=True, timeout=10,
-        )
-        assert result.returncode == 64 and result.stdout == ""
-        assert result.stderr.splitlines()[-1] == f"{namespace}_EXIT=64"
-        return
     source = (SCRIPTS / name).read_text(encoding="utf-8")
+    namespace = NAMESPACES[name]
     assert emit_lines(source, namespace), f"{name} does not emit {namespace}_EXIT="
     assert emits_on_stderr(source, namespace), (
         f"{name} emits {namespace}_EXIT= on stdout, where it corrupts $(...) capture"

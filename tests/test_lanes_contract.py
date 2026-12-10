@@ -23,8 +23,6 @@ from pathlib import Path
 
 import pytest
 
-from lib.delegated_enrollment import shipping_drivers
-
 REPO = Path(__file__).resolve().parent.parent
 CANONICAL = Path("docs/agents/lanes.md")
 LANE_FILE = Path(".claude/lanes.md")
@@ -399,7 +397,9 @@ def test_the_example_plans_do_not_give_the_answer_away() -> None:
 
 DRIVER_SURFACES = (
     Path("templates/delegated-driver-core.md"),
-    *(Path(".claude/commands") / driver / "auto.md" for driver in shipping_drivers(REPO)),
+    Path(".claude/commands/codex/auto.md"),
+    Path(".claude/commands/qwen/auto.md"),
+    Path(".claude/commands/gemma/auto.md"),
 )
 ELI5 = Path(".claude/commands/flow/eli5.md")
 DRIVER_OFFER = re.compile(r"`### Lanes for this change` table answering every lane: (.*?), with how/why")
@@ -440,7 +440,7 @@ def test_eli5_offers_exactly_the_answers_the_helper_accepts() -> None:
 ], ids=["offers-an-answer-the-helper-refuses", "drops-an-answer-the-helper-accepts"])
 def test_a_driver_offering_a_different_list_is_reported(mutate) -> None:
     """Red cases: the shape of #1822 itself, and its mirror image."""
-    original = read(Path(".claude/commands/qwen/auto.md"))
+    original = read(Path(".claude/commands/codex/auto.md"))
     mutated = mutate(original)
     assert mutated != original, "the mutation no longer applies - the red case tests nothing"
     assert offered_by_driver(mutated) != set(ANSWERS)
@@ -469,7 +469,7 @@ def owed_named_by_exemption(text: str) -> set[str]:
 def test_the_delegated_exemption_names_every_answer_that_owes_a_result() -> None:
     helper = load_helper()
     for path in [Path("templates/delegated-driver-core.md"),
-                 *(Path(".claude/commands") / d / "auto.md" for d in shipping_drivers(REPO))]:
+                 *(Path(".claude/commands") / d / "auto.md" for d in ("codex", "qwen", "gemma"))]:
         assert owed_named_by_exemption(read(path)) == set(helper.LANES_OWED_ANSWERS), path
 
 

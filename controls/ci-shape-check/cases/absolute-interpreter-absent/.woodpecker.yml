@@ -1,5 +1,0 @@
-steps:
-  validate:
-    commands:
-      - uv sync --extra dev --frozen
-      - uv run pytest

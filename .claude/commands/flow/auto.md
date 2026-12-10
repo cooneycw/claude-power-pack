@@ -2,14 +2,16 @@
 
 Worktree → issue analysis → approved plan → implementation → PR → merge → deploy.
 
-[flow:auto rationale](../../../docs/reference/flow-auto-rationale.md) (#1669).
+Why each rule exists (#1669):
+[flow:auto rationale](../../../docs/reference/flow-auto-rationale.md).
 
-**[charter](../../../charters/flow/auto/CHARTER.md) (#1850).** This flow takes one
+**What this command promises, and what it declines, is its
+[charter](../../../charters/flow/auto/CHARTER.md) (#1850).** In short: one
 open issue, in a git repository with the CPP helpers, driven from a Claude or
 Codex session, implemented in a worktree. Work already in flight is refused.
 Open prerequisites, work that is no longer needed, and low-frequency,
 low-severity work are recommendations at Step 3, closed only with the
-approver's yes.
+approver's yes. Outside that scope this file carries no protective prose.
 
 **Tier 1 (`Tier: 1`, one concern, 1-3 files) is the same flow, answered
 briefly.** A documentation-only change answers lanes in one line
@@ -33,7 +35,8 @@ The Step 3 approval is never skipped, at any tier (#775).
 | **Container** | **yes** - the Bash tool reaches docker/kubectl/terraform directly, no sandbox denial (issue #835) |
 | **Cannot take** | nothing on these axes |
 
-This is the unconstrained driver. The delegated shipping drivers (`/qwen:auto`, `/gemma:auto`) are IMPLEMENTATION-ONLY and cannot reach a live
+This is the unconstrained driver. The delegated drivers (`/codex:auto`,
+`/qwen:auto`, `/gemma:auto`) are IMPLEMENTATION-ONLY and cannot reach a live
 source, so **research tickets and anything needing current information belong
 here**. In a `/flow:wave`, register with `--driver flow:auto`.
 
@@ -621,7 +624,7 @@ is written voids it. Pick up a moved base with `git merge`.
    [ADR 0007](../../../docs/decisions/0007-counter-model-review.md)).
 
    **THE RULE IS A PROPERTY, NOT A TOOL NAME: the reviewing model must not be
-   the implementing model.** This step uses the dedicated full-review collector. The synthetic Codex review has diff-only scope and cannot supply this receipt.
+   the implementing model.** `/codex:code_review` satisfies it today.
    **IT RUNS BY DEFAULT. A SKIP IS A RECORDED STATE, NEVER AN OMISSION.**
    **IT COMES BEFORE THE QUALITY GATES, deliberately**: accepted findings are
    fixed in the worktree, and the gates must see those fixes.
@@ -675,10 +678,9 @@ is written voids it. Pick up a moved base with `git merge`.
    review) yourself and state its reviewer and verdict in the PR body alongside
    the skip (#1513 was declined); its free-form response is not a receipt.
 
-   **1b. Run the full-review collector** (Claude sessions only - a Codex lane takes the skip
-   above). Call the collector with 1a's BASE and a transcript OUTSIDE the checkout.
-   `codex-review-run.sh` launches a credentialed Codex child whose tools can read the caller's credential files pending #2033.
-   Its `CODEX_REVIEW:` line decides: parse only `ran`;
+   **1b. Run the review** (Claude sessions only - a Codex lane takes the skip
+   above) - `/codex:code_review` is one bare call (#1847): 1a's BASE, a transcript
+   OUTSIDE the checkout. Its `CODEX_REVIEW:` line decides: parse only `ran`;
    `unavailable` is a `reviewer-unavailable` skip; `blocked` stops:
 
    ```bash
