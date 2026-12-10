@@ -93,9 +93,9 @@
 457	evaluate/help.md
 2284	evaluate/issue.md
 # Owner decision 2026-12-10 (trust parity; launcher dropped): Step 5 states the
-# accepted Codex-child trust in one sentence. 9120 -> 9131, inside the
+# accepted Codex-child trust in one sentence. 9120 -> 9132, inside the
 # owner's 9133 pin (#2029); exact count from check-claude-md-budget.py.
-9131	flow/auto.md
+9132	flow/auto.md
 1837	flow/check.md
 2258	flow/cleanup.md
 1561	flow/deploy.md
