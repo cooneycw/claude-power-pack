@@ -295,7 +295,8 @@ def test_the_real_repo_declares_the_argued_budget_for_flow_auto() -> None:
     documentation left the flow and owner-ruled paragraphs were withdrawn or
     moved to their references. The reasoning is beside the number in
     `.claude/command-word-budgets.tsv`.
-    +13 (#2029, 2026-12-10, owner-approved): synthetic-route boundary text from c2613fb8; trimming would change attributed generated installer bytes.
+    +13 (#2029, 2026-12-10, owner-approved): synthetic-route boundary text from
+    c2613fb8; trimming would change attributed generated installer bytes.
     """
     root = SCRIPT.parents[1]
     budgets = budget.load_command_budgets(root / budget.COMMAND_BUDGETS)
