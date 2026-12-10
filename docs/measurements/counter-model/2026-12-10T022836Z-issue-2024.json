@@ -1,0 +1,102 @@
+{
+  "branch": "fix/2024-2025-managed-codex-runners",
+  "counts": {
+    "accepted": 0,
+    "deferred": 0,
+    "rejected": 0
+  },
+  "counts_by_kind": {
+    "kinds": {
+      "correctness": 0,
+      "edge-case": 0,
+      "plan-bookkeeping": 0,
+      "security": 0,
+      "simplification": 0,
+      "test-adequacy": 0,
+      "unstated": 4
+    },
+    "report_record": 212,
+    "scope": "selected_report"
+  },
+  "head": "fec06d06736422d29276ef4efcdbdd9f6b983c46",
+  "implementer": "codex/gpt-6.2-sol",
+  "implementer_evidence": {
+    "kind": "rollout",
+    "models": [
+      "codex/gpt-6.2-sol"
+    ],
+    "rollout": "implementer-rollout-01a24c99b10e-e-clean.jsonl",
+    "runtime": "codex",
+    "sources": [
+      {
+        "bytes": 65583778,
+        "path": "implementer-rollout-01a24c99b10e-e-clean.jsonl",
+        "sha256": "938bfb62a76030a4c8f2a4f2cdf8fb8fa02ec63de34d8b456a8dfdad5dac8f16"
+      }
+    ],
+    "thread_id": "01a24c99-b10e-72d0-931b-31228f0a69d8"
+  },
+  "issue": "2024",
+  "local_credentials": "unknown",
+  "network": "unverified",
+  "passes": 1,
+  "recorded_at": "2026-12-10T02:28:36Z",
+  "red_cases": {
+    "already_covered": 0,
+    "proposed": 0
+  },
+  "review_limitations": [
+    "network-unprobed"
+  ],
+  "reviewed_artifact": {
+    "base_sha": "b4a441312246c7dba07378d2fc1d8a1ee09c9a9f",
+    "merge_base": "b4a441312246c7dba07378d2fc1d8a1ee09c9a9f",
+    "method": "runtime-head",
+    "patch_sha256": "aea440084273ed2f0bd642786da5aee1930b6b19f89c4fe313671b3d5581dac8",
+    "report_record": 212,
+    "target_head": "fec06d06736422d29276ef4efcdbdd9f6b983c46",
+    "tree_observation": {
+      "after": {
+        "clean": true,
+        "content_hash": "b1e6bd058bf360ca88345d4906e47b17c7b5d5a5878419a141343f12a59f1e20",
+        "head": "fec06d06736422d29276ef4efcdbdd9f6b983c46",
+        "paths": 5815,
+        "tree": "25e28696d2609a00926e41f8732e9a5a3971c7ca"
+      },
+      "before": {
+        "clean": true,
+        "content_hash": "b1e6bd058bf360ca88345d4906e47b17c7b5d5a5878419a141343f12a59f1e20",
+        "head": "fec06d06736422d29276ef4efcdbdd9f6b983c46",
+        "paths": 5815,
+        "tree": "25e28696d2609a00926e41f8732e9a5a3971c7ca"
+      },
+      "measurements": {
+        "exec_log_sha256": null,
+        "network": "unverified",
+        "network_source": "unverified",
+        "scope": "full"
+      },
+      "version": 1
+    }
+  },
+  "reviewer": "claude/claude-opus-5-5",
+  "reviewer_evidence": {
+    "kind": "session_id",
+    "models": [
+      "claude/claude-opus-5-5"
+    ],
+    "runtime": "claude",
+    "session_id": "3a7d5fc5-20c6-48ef-a46d-eab5d2ddb9a1",
+    "sources": [
+      {
+        "bytes": 1262605,
+        "path": "-tmp-claude-1000--workspace-77d003b0-5656-42c7-939a-220361db8de0-scratchpad-rev2029d-tree/3a7d5fc5-20c6-48ef-a46d-eab5d2ddb9a1.jsonl",
+        "sha256": "7dce73673097f84840b6635cfb45c036dc7a596bb297ff1910e6b429c18e63f6"
+      }
+    ],
+    "transcript": "-tmp-claude-1000--workspace-77d003b0-5656-42c7-939a-220361db8de0-scratchpad-rev2029d-tree/3a7d5fc5-20c6-48ef-a46d-eab5d2ddb9a1.jsonl"
+  },
+  "schema": 5,
+  "scope": "full",
+  "status": "ran"
+}
