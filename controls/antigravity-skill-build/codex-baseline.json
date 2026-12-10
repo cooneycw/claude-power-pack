@@ -1642,11 +1642,11 @@
         420
       ],
       "candidate": [
-        "c57ea5546e1b96a429093cdeaf9d673dfd1acd6791ce3fc615fdc3b441bead0e",
+        "5e26b66c4c8593ecf8be3ccb106dbc79af6ec73b909f96fcd70728be79c92b08",
         420
       ],
-      "source_commit": "c2613fb8d2149943642b06fad41008e1063562dc",
-      "reason": "CPP #2035 separates ordinary helper installation from the protected issuer and retires live fallbacks to synthetic Codex commands."
+      "source_commit": "2617ad40674e5dfdf40674c682081b04d0004f1e",
+      "reason": "Step 5 collector credentialed-child disclosure, #2033 (owner-approved 2026-12-10)"
     },
     "flow-auto/scripts/SHA256SUMS": {
       "baseline": [
