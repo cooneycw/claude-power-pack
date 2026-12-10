@@ -1654,10 +1654,10 @@
         420
       ],
       "candidate": [
-        "f38ba7474ebf4a572f42b58299783712c27fa5c645e3f5132b92a1162d018005",
+        "0fc921de710e4daadaf9dfef2fc39878b2dad4b597079529c23a4637422045e5",
         420
       ],
-      "source_commit": "229ff40dcc66c77967f0a3898480aeeb46eb7a7d",
+      "source_commit": "d52002b465bb179a63e60386fabfe3bad436b105",
       "reason": "launcher dropped, owner 2026-12-10"
     },
     "flow-auto/scripts/SHA256SUMS": {
