@@ -39,7 +39,8 @@ filter and login copy apply in that venue. Codex 0.167.1 accepted
 the allowed-read nor the denied-read command reached execution on the worker.
 The legacy Landlock backend refused the policy. Read isolation is tracked as
 deprioritised in [CPP #2033](https://github.com/cooneycw/claude-power-pack/issues/2033).
-Read isolation is not enforced in any mode or venue.
+Read isolation of same-user credential files from Codex tool commands is not
+enforced by the shipping runners in any mode or venue.
 
 Review version and sandbox probes use their own filtered configuration
 without a credential copy. The execution home gets its copy after the

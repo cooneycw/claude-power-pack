@@ -333,6 +333,7 @@ codex_exit_on_signal() {
 
 codex_run_child() {
     local directory=$1 input=$2 output=$3 error=$4 status=0 close_fds=0 fd
+    local saw_stdin=0 saw_stdout=0 saw_stderr=0
     shift 4
     if [[ $1 == --close-fds ]]; then
         close_fds=1
@@ -345,18 +346,21 @@ codex_run_child() {
         if ((close_fds)); then
             # Review's unique capture uses stdout (fd 1). Only the separate
             # implementation launcher passes a capture-lock fd to Codex.
-            if [[ ! -d /dev/fd ]]; then
-                echo "STOP: could not list inherited Codex file descriptors" >&2
-                exit 1
-            fi
             # Globbing finishes before the loop, so its directory fd is gone.
             for fd in /dev/fd/[0-9]*; do
                 fd=${fd##*/}
-                if [[ ! $fd =~ ^[0-9]+$ ]] || ((fd < 3)); then
-                    continue
-                fi
-                exec {fd}>&- || exit 1
+                case $fd in
+                    0) saw_stdin=1 ;;
+                    1) saw_stdout=1 ;;
+                    2) saw_stderr=1 ;;
+                    ''|*[!0-9]*) ;; # Includes an unmatched glob.
+                    *) exec {fd}>&- || exit 1 ;;
+                esac
             done
+            if ((!saw_stdin || !saw_stdout || !saw_stderr)); then
+                echo "STOP: could not list inherited Codex file descriptors" >&2
+                exit 1
+            fi
         fi
         if [[ -z $output ]]; then
             "$@" <"$input"

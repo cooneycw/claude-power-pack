@@ -1198,6 +1198,35 @@ with (stub.parent / "review-fd-check.jsonl").open("a", encoding="utf-8") as outp
         _cleanup_stream(proc.stdout)
 
 
+@pytest.mark.parametrize(
+    ("glob_options", "entries"),
+    [pytest.param("shopt -s nullglob", (), id="empty-expansion"),
+     pytest.param("shopt -u nullglob", (), id="unmatched-pattern"),
+     pytest.param("shopt -u nullglob", ("0", "1"), id="incomplete-listing")],
+)
+def test_review_refuses_to_start_child_if_fd_listing_is_unusable(
+    tmp_path: Path, glob_options: str, entries: tuple[str, ...],
+) -> None:
+    listing = tmp_path / "fd-listing"
+    listing.mkdir()
+    for entry in entries:
+        (listing / entry).touch()
+    helper = tmp_path / CHILD_ENV_HELPER.name
+    source = CHILD_ENV_HELPER.read_text(encoding="utf-8")
+    assert "/dev/fd/[0-9]*" in source
+    helper.write_text(source.replace("/dev/fd", shlex.quote(str(listing))), encoding="utf-8")
+    marker = tmp_path / "child-started"
+    proc = subprocess.run(
+        ["bash", "-c", f'{glob_options}\nsource "$1"\n'
+         'codex_run_child "$2" /dev/null "" "" --close-fds touch "$3"',
+         "fd-listing-test", str(helper), str(tmp_path), str(marker)],
+        stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=10,
+    )
+    assert not marker.exists(), "child started without a usable descriptor listing"
+    assert proc.returncode == 1
+    assert "STOP: could not list inherited Codex file descriptors" in proc.stderr
+
+
 @requires_git
 @requires_python3
 @pytest.mark.parametrize(
