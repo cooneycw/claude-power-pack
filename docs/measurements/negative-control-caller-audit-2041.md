@@ -124,7 +124,33 @@ only in the six converted nodes: no other node's body changed, so the
 module-level launch delta is the six-node row above and was not separately
 instrumented.
 
-VERIFY_SECTION
+### `make verify` and `make mutation-probe`, run separately
+
+`make verify` at `c9922bf4` did NOT pass: its `make test` step reported
+`8 failed, 15163 passed, 12 skipped` in 1691 s and `verify` stopped there, so
+its own `negative-controls` step did not run inside it (the standalone strict
+run above is that evidence). The eight failures are in modules and scripts this
+change does not touch:
+
+- `tests/test_codex_review_run.py` (3 nodes: signal cleanup, stalled probe x2)
+- `tests/test_codex_auto_sandbox.py` (3 nodes: stalled prelaunch, signal cleanup x2)
+- `tests/test_flow_finish_gate.py::test_a_gate_killed_mid_run_reports_128_once_and_still_dies_by_the_signal[SIGHUP]`
+- `tests/test_host_update_integration.py::test_wrong_real_adapter_revision_fails`
+
+All eight passed when re-run alone on the same branch (`-n 0`, 113 s). The
+host's 15-minute load average was 11.7 during the `verify` run and 4.3 at the
+re-run. That is consistent with load-sensitive signal and stall tests, but the
+cause is not established: these are intermittent, cause unknown, not called
+flakes. The 12 skips are root-, pinned-image-, codex-cli- and macOS-only cases
+this host cannot run; they are unexamined, not passed.
+
+`make mutation-probe` passed in 56 s over the same 162-manifest population:
+3 manifests declare mutations; 10 declared protections were removed and caught
+by a control, and 10 are accepted as uncovered with a written reason (the
+shellcheck-gate entries, e.g. inputs git cannot carry, host-only conditions,
+and the zero-matched/linter-crash mutual masking caught only in combination).
+159 manifests declare no mutation, so mutation coverage says nothing about
+them; this change adds no mutation entry and removes none.
 
 No `make test` or `validate` wall-time reduction is claimed: a matched
 full-suite measurement was not taken.
