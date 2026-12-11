@@ -86,3 +86,61 @@ def test_an_empty_defer_set_writes_beneath_the_same_directory(home):
     got = seam(home, "ensure-dir", str(child), defer="")
     assert got.returncode == 0, got
     assert child.is_dir()
+
+
+def test_a_symlink_is_followed_before_a_later_dotdot(home):
+    # ~/a/alias -> ~/managed/subdir, so ~/a/alias/.. is ~/managed on disk,
+    # while the lexical spelling collapses to ~/a, which does NOT contain the
+    # target - only the physical form can cover it (#1939 review, HIGH).
+    managed = home / "managed"
+    (managed / "subdir").mkdir(parents=True)
+    (home / "a").mkdir()
+    (home / "a/alias").symlink_to(managed / "subdir")
+    assert os.path.realpath(home / "a/alias/..") == os.path.realpath(managed)
+    assert not str(managed / "f").startswith(os.path.normpath(home / "a/alias/..") + "/")
+    got = seam(home, "file-write", str(managed / "f"), "x", defer="~/a/alias/..")
+    assert got.returncode == 3, got
+    assert not (managed / "f").exists()
+
+
+def test_a_glob_character_in_the_env_entry_is_literal(tmp_path, home):
+    # Without pathname expansion, `managed[1]` defers itself, not `managed1`.
+    work = tmp_path / "work"
+    (work / "managed[1]").mkdir(parents=True)
+    (work / "managed1").mkdir()
+    literal = seam(home, "file-write", "managed[1]/f", "x", defer="managed[1]", cwd=work)
+    neighbour = seam(home, "file-write", "managed1/f", "x", defer="managed[1]", cwd=work)
+    assert literal.returncode == 3, literal
+    assert not (work / "managed[1]/f").exists()
+    assert neighbour.returncode == 0, neighbour
+    assert (work / "managed1/f").read_text() == "x\n"
+
+
+def test_an_interpreter_that_dies_before_comparing_fails_closed(tmp_path, home):
+    stub = tmp_path / "bin"
+    stub.mkdir()
+    (stub / "python3").write_text("#!/bin/sh\nexit 1\n")
+    (stub / "python3").chmod(0o755)
+    target = home / ".claude/scripts/f"
+    env = dict(os.environ, HOME=str(home), CPP_DEFER_SURFACES="~/.claude/scripts",
+               PATH=f"{stub}{os.pathsep}{os.environ['PATH']}")
+    got = subprocess.run(["bash", str(SEAM), "file-write", str(target), "x"], env=env,
+                         capture_output=True, text=True, timeout=30)
+    assert got.returncode == 1, got
+    assert "could not check" in got.stderr
+    assert not target.exists()
+
+
+def test_a_symlinked_temporary_parent_is_one_surface(tmp_path):
+    # Home and temporary paths lane: HOME spelled through a symlinked TMPDIR,
+    # the target through the real directory (and the reverse).
+    real = tmp_path / "real-tmp"
+    (real / "home/.claude/scripts").mkdir(parents=True)
+    link = tmp_path / "tmp-link"
+    link.symlink_to(real)
+    assert (link / "home").resolve() == (real / "home").resolve()
+    via_link = seam(link / "home", "file-write", str(real / "home/.claude/scripts/f"), "x")
+    via_real = seam(real / "home", "file-write", str(link / "home/.claude/scripts/g"), "x")
+    assert via_link.returncode == 3, via_link
+    assert via_real.returncode == 3, via_real
+    assert not list((real / "home/.claude/scripts").iterdir())

@@ -54,8 +54,14 @@ def main():
                                 input='new-record\n', text=True, capture_output=True, env=env)
         if result.returncode in {1, 3}:
             if scenario == 'bad-symlink':
+                assert result.returncode == 1
                 assert old.read_text() == 'previous-record'
             elif scenario in {'bad-deferred', 'bad-deferred-ancestor', 'bad-deferred-alias'}:
+                # A deferral is exit 3 and says so; a generic failure (1) is
+                # not evidence that the defer set was honoured.
+                assert result.returncode == 3 and 'DEFERRED' in result.stdout, result
+                if scenario != 'bad-deferred':
+                    assert '(covered by ~/.claude/scripts)' in result.stdout, result
                 assert not target.parent.exists()
             else:
                 raise AssertionError('good input refused')

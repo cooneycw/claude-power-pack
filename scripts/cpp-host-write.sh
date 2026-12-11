@@ -105,9 +105,11 @@ DEFERRED=()
 collect_deferred() {
     local raw="${CPP_DEFER_SURFACES:-}"
     if [ -n "$raw" ]; then
-        local IFS=':'
-        # shellcheck disable=SC2206
-        local parts=($raw)
+        #: `read -a`, not an unquoted `parts=($raw)`: the unquoted split also
+        #: pathname-expands, so an entry `managed[1]` became a neighbouring
+        #: `managed1` on disk and deferred the wrong directory (#1939 review).
+        local parts=()
+        IFS=':' read -r -a parts <<<"$raw"
         local p
         for p in "${parts[@]}"; do
             [ -n "$p" ] && DEFERRED+=("$p")
@@ -174,8 +176,11 @@ try:
             return os.path.join(home, p[2:])
         return p
     def forms(p):
-        lexical = os.path.normpath(os.path.abspath(expand(p)))
-        return {lexical, os.path.realpath(lexical)}
+        joined = os.path.join(os.getcwd(), expand(p))
+        # The physical form resolves from the RAW path: realpath walks each
+        # component, so a symlink is followed before a later .. applies.
+        # normpath first would collapse alias/.. lexically and miss it.
+        return {os.path.normpath(joined), os.path.realpath(joined)}
     def under(t, d):
         return t == d or t.startswith(d.rstrip("/") + "/")
     targets = forms(sys.argv[1])
@@ -183,18 +188,23 @@ try:
         if not entry:
             continue
         if any(under(t, d) for d in forms(entry) for t in targets):
-            print(entry)
+            print("COVERED " + entry)
             sys.exit(0)
-    sys.exit(1)
+    print("CLEAR")
+    sys.exit(0)
 except Exception:
     sys.exit(2)
 ' "$1" "${DEFERRED[@]}")"
     rc=$?
-    case "$rc" in
-        0)
+    #: Only a COMPLETED comparison clears a write: an interpreter that dies at
+    #: startup also exits non-zero, and reading any exit as "no match" would
+    #: let a shell-native write through unchecked (#1939 review).
+    case "$rc:$out" in
+        "0:CLEAR") return 1 ;;
+        "0:COVERED "*)
+            out="${out#COVERED }"
             [ "$(normalise "$out")" = "$(normalise "$1")" ] || COVERED_BY="$out"
             return 0 ;;
-        1) return 1 ;;
         *)
             printf 'cpp-host-write: FAILED could not check %s against the defer set\n' \
                 "$(normalise "$1")" >&2
