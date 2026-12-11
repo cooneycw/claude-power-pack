@@ -23,6 +23,31 @@ def main():
         elif scenario == 'bad-deferred':
             env['CPP_DEFER_SURFACES'] = '~/.claude/cpp-host.json'
             assert not target.parent.exists()
+        elif scenario == 'bad-deferred-ancestor':
+            # #1939: a typed projects root INSIDE a deferred directory. The
+            # record path is spelled nowhere in the defer set.
+            deferred = root / '.claude/scripts'
+            deferred.mkdir(parents=True)
+            env['CPP_DEFER_SURFACES'] = '~/.claude/scripts'
+            target = deferred / '.claude/cpp-host.json'
+            assert not target.parent.exists()
+        elif scenario == 'bad-deferred-alias':
+            # #1939: the same deferred directory reached through a symlink.
+            deferred = root / '.claude/scripts'
+            deferred.mkdir(parents=True)
+            alias = root / 'projects'
+            alias.symlink_to(deferred)
+            env['CPP_DEFER_SURFACES'] = '~/.claude/scripts'
+            target = alias / '.claude/cpp-host.json'
+            assert alias.is_symlink() and alias.resolve() == deferred.resolve()
+            assert not (deferred / '.claude').exists()
+        elif scenario == 'good-sibling-prefix':
+            # A sibling that shares the deferred entry's string prefix is NOT
+            # beneath it; coverage is by path component.
+            (root / '.claude/scripts').mkdir(parents=True)
+            env['CPP_DEFER_SURFACES'] = '~/.claude/scripts'
+            target = root / '.claude/scripts2/.claude/cpp-host.json'
+            assert not target.parent.exists()
         else:
             assert scenario == 'good-written' and not target.exists()
         result = subprocess.run(['bash', str(gate), 'file-write-atomic', str(target)],
@@ -30,7 +55,7 @@ def main():
         if result.returncode in {1, 3}:
             if scenario == 'bad-symlink':
                 assert old.read_text() == 'previous-record'
-            elif scenario == 'bad-deferred':
+            elif scenario in {'bad-deferred', 'bad-deferred-ancestor', 'bad-deferred-alias'}:
                 assert not target.parent.exists()
             else:
                 raise AssertionError('good input refused')
