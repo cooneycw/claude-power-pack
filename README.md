@@ -254,7 +254,7 @@ child home. Their tools retain same-user read access to credential files.
 - Service-admitted merges hold the barrier through terminal main CI for the
   exact squash commit.
 
-See [CHANGELOG.md](CHANGELOG.md#1510---2026-12-10) for the required setup and
+See [CHANGELOG.md](CHANGELOG.md#1510---2026-12-11) for the required setup and
 consumer notes.
 
 ### v15.0.0 (2026-12-01)
