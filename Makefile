@@ -177,6 +177,9 @@ test-cicd-timeouts:
 
 ## verify-coverage: excluded test-counter-model-facts - optional focused selection; full test and negative-controls execute the same subjects
 .PHONY: test-counter-model-facts
+test-copilot:
+	uv run --extra dev pytest -q tests/test_copilot.py $(PYTEST_ARGS)
+
 test-counter-model-facts:
 	uv run --extra dev pytest -q tests/test_counter_model_facts.py tests/test_counter_model_facts_fetch.py $(PYTEST_ARGS)
 	python3 scripts/check-negative-controls.py --strict --verify-provenance --control controls/counter-model-facts
