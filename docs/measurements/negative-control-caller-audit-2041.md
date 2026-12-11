@@ -26,7 +26,7 @@ discovered count by one with no red. That is what replaced the six runs.
 | Node | Before | Disposition | Surviving check for each material assertion |
 |---|---|---|---|
 | `tests/test_negative_controls.py::test_the_real_control_discriminates_and_its_anchor_is_blind` | `run_harness(ROOT, "--control", "controls/check-test-binary-guards")`; asserted PASS and "missed the known-bad input" | **changed** to `test_the_real_control_is_registered_and_bound_to_its_gate` | PASS and anchor miss: the gate. Registration in `scripts/check-test-binary-guards.py`, gate binding, `bad-direct-invocation`=BAD and `good-direct-invocation`=GOOD: the structural check. The discrimination itself, current versus c6df826 anchor on one fixture: `test_the_real_anchor_is_blind_to_the_fixture_the_current_gate_catches` (retained) |
-| `tests/test_negative_controls.py::test_the_real_unavailability_control_discriminates_and_its_anchor_is_blind` | `run_harness(ROOT, "--control", "controls/check-negative-controls-unavailable")`; asserted the control's own block, PASS, anchor miss | **changed** to `test_the_real_unavailability_control_is_registered_and_bound_to_its_gate` | PASS and anchor miss: the gate. Registration in `scripts/check-negative-controls.py`, binding, `bad-silent-gate`=BAD, `good-unavailable-gate`=GOOD: the structural check. Current versus anchor exit codes: `test_the_real_unavailability_anchor_misses_the_silence_the_gate_catches` (retained). Two registrations on one gate stay distinct blocks: `test_two_registrations_on_one_gate_are_distinguishable_in_the_output` (retained) |
+| `tests/test_negative_controls.py::test_the_real_unavailability_control_discriminates_and_its_anchor_is_blind` | `run_harness(ROOT, "--control", "controls/check-negative-controls-unavailable")`; asserted the control's own block, PASS, anchor miss | **changed** to `test_the_real_unavailability_control_is_registered_and_bound_to_its_gate` | PASS and anchor miss: the gate. Registration in `scripts/check-negative-controls.py`, binding, `bad-silent-gate`=BAD, `good-unavailable-gate`=GOOD: the structural check. Current versus anchor exit codes: `test_the_real_unavailability_anchor_misses_the_silence_the_gate_catches` (retained). Two registrations on one gate stay distinct blocks, and `--control` on one of them runs only that block (the scoped-selector assertion the retired node carried, moved onto the toy pair after the second review): `test_two_registrations_on_one_gate_are_distinguishable_in_the_output` (retained, extended) |
 | `tests/test_negative_controls.py::test_the_real_lib_security_gate_control_discriminates_and_its_anchor_is_blind` | `run_harness(ROOT, "--control", "controls/lib-security-gate")`; asserted PASS and no `CENSUS_NONMEMBER: lib.security` line | **changed** to `test_the_real_lib_security_gate_control_is_registered_and_a_census_member` | PASS: the gate. Registration in `lib/security/cli.py` and binding: the structural check. Census membership, which is STRONGER than strict mode (strict tolerates an excluded-but-controlled subject): asserted in-process with the harness's own `census_membership` and `registration_subject` == `lib.security` |
 | `tests/test_negative_controls_cleanup.py::test_committed_cleanup_control_and_blind_anchor_discriminate` | in-process `evaluate(..., False)`; asserted PASS | **changed** to `test_committed_cleanup_control_is_registered_and_bound_to_the_harness` | PASS: the gate. Registration, binding and the three scenarios' expectations: the structural check. Per-scenario execution through the harness's `_invoke`/`_observe`: `test_cleanup_boundary_qualifies_actual_case_execution` (retained, parametrized) |
 | `tests/test_cpp_install_receipt.py::test_registered_controls_discriminate_and_repaired_cases_stop_detection` | strict scoped subprocess; asserted exit 0, PASS, four bad cases missed by the anchor, four repaired cases GOOD | **changed** to `test_registered_control_keeps_its_bad_and_repaired_cases` | PASS, exit, per-case lines: the gate. Registration in `scripts/cpp-install-receipt.py`, binding, the same eight case names and expectations: the structural check. `.claude/verify-coverage.json` declares `cpp-install-receipt.py` `tested` by this module; the module still drives the script through `run()` in its other nodes |
@@ -47,12 +47,18 @@ scripts-inventory marker checks.
 `tests/test_negative_control_structure.py` constructs each defect on a copy of
 a real registration and requires the named problem: marker deleted with
 `control.json` still on disk; manifest bound to a neighbouring gate; marker
-moved to the neighbouring source; Makefile manifest naming the wrong target;
-marker no longer directly above its rule; Make rule with its recipe deleted;
-an invocation asking make for the neighbouring target; a pinned case flipped,
-renamed in the manifest, or redirected to a sibling case's input (name and
-expectation unchanged); anchors removed and an empty-matching `detect_signal`
-or `good_signal`.
+moved to the neighbouring source; a pinned case flipped, renamed in the
+manifest, or redirected to a sibling case's input (name and expectation
+unchanged), including through a `cases/./x` alias; a required `good_signal`
+deleted; anchors removed and an empty-matching `detect_signal` or
+`good_signal`; and a Makefile registration, which the check refuses as out of
+scope rather than reporting sound.
+
+Scope: `scripts/` and `lib/` registrations only. None of the six converted
+controls is a Makefile registration. The first version also checked Make
+bindings, and two review passes kept finding places where that code was a
+weaker copy of the harness's own rule-adjacency and invocation validation, so
+it was removed; a Makefile control keeps its scoped harness run.
 
 Red run: with the helper blinded to accept any control whose `control.json`
 exists, and to ignore gate and Make-target binding, three nodes fail
@@ -66,7 +72,16 @@ findings (sibling-input redirect, deleted recipe, neighbouring-target
 invocation, empty-matching `good_signal`) fail against the helper as first
 committed (`a669ac7d`) and pass against the fixed one. The manifest-rename
 case passes on both: that finding was about what the test exercised, not a
-missing diagnostic.
+missing diagnostic. (Two of those four, the deleted recipe and the
+neighbouring-target invocation, were Make cases and left with the Make code.)
+
+Third red run, after the second review: against the helper at `4f90b8e7`, the
+`cases/./x` alias, the deleted `good_signal` and the Makefile refusal fail and
+pass against the narrowed helper. The scoped-selector assertion added to
+`test_two_registrations_on_one_gate_are_distinguishable_in_the_output` fails
+against a harness mutated so `--control` keeps every registration on the
+selected one's gate (`--control controls/toy-a ran ['controls/toy-a',
+'controls/toy-b']`), and passes on the real harness.
 
 ## Measurements
 
@@ -110,19 +125,24 @@ Serial (`-n 0 -p no:randomly`), same host and toolchain (uv-managed CPython
 `tests/test_negative_controls.py`, `tests/test_negative_controls_cleanup.py`,
 `tests/test_cpp_install_receipt.py` and `tests/test_cpp_host_install_receipt.py`
 (plus the new `tests/test_negative_control_structure.py` on the candidate),
-`-n 4 -p no:randomly`, same host, one run each:
+`-n 4 -p no:randomly`, same host, base (detached checkout of `a4ac1e18`) and
+the final candidate interleaved, two rounds, under a 1-minute load average of
+10.8-11.6 from other work on the host:
 
-| | selected | passed | skipped | pytest time | wall |
-|---|---|---|---|---|---|
-| base | 317 | 315 | 2 | 36.1 s | 39.5 s |
-| candidate | 325 | 323 | 2 | 23.7 s | 26.4 s |
+| round | side | selected | passed | skipped | pytest time | wall |
+|---|---|---|---|---|---|---|
+| 1 | base | 317 | 315 | 2 | 20.1 s | 21.8 s |
+| 1 | candidate | 328 | 326 | 2 | 13.1 s | 14.5 s |
+| 2 | base | 317 | 315 | 2 | 19.4 s | 20.8 s |
+| 2 | candidate | 328 | 326 | 2 | 14.9 s | 16.2 s |
 
-The candidate selects the same 317 nodes (six renamed) plus the 8
-structural-check nodes it had at `a669ac7d`; the review fixes later added 4
-more, and all 12 run in 0.4 s serial. Harness launches in these modules change
-only in the six converted nodes: no other node's body changed, so the
-module-level launch delta is the six-node row above and was not separately
-instrumented.
+The candidate selects the same 317 nodes (six renamed) plus the 11
+structural-check nodes. Two rounds on a loaded host show the direction, not a
+stable size: an earlier single pair on this host measured 36.1 s against
+23.7 s, before the review fixes. Harness launches in these modules change only
+in the six converted nodes (the extended two-registration node adds two scoped
+toy runs); no other node's body changed, so the module-level launch delta was
+not separately instrumented.
 
 ### `make verify` and `make mutation-probe`, run separately
 

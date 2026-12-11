@@ -107,12 +107,13 @@ anchor missed every known-bad case. A `pytest` node that runs one real control
 with nothing changed and asserts that PASS repeats the gate's work, so six such
 nodes were replaced by `tests/negative_control_structure.py`: an in-process
 check that the registration marker is discovered in the expected source, the
-manifest is bound to that gate (and, for a Makefile registration, to the rule
-directly below the marker), its cases and anchors exist, its signals compile,
-and pinned cases keep their expectations. `tests/test_negative_control_structure.py`
-holds the committed cases that make it fail: a deleted marker with
-`control.json` still on disk, a manifest bound to a neighbouring gate, and a
-wrong Make target. Nodes that inject an environment, mutate a fixture, compare
+manifest is bound to that gate, its cases and anchors exist with distinct
+inputs, its signals compile (and a required `good_signal` is still declared),
+and pinned cases keep their expectations. It covers `scripts/` and `lib/`
+registrations only and refuses a Makefile registration by name; a Makefile
+control keeps its scoped harness run. `tests/test_negative_control_structure.py`
+holds the committed cases that make it fail, among them a deleted marker with
+`control.json` still on disk and a manifest bound to a neighbouring gate. Nodes that inject an environment, mutate a fixture, compare
 current against anchor directly, test the selector, or read provenance still
 run the harness; the node-by-node audit is
 [docs/measurements/negative-control-caller-audit-2041.md](../measurements/negative-control-caller-audit-2041.md).

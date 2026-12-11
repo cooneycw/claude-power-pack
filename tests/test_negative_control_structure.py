@@ -15,8 +15,9 @@ from tests.negative_control_structure import ROOT, structure_problems
 FILE_CONTROL = "controls/check-test-binary-guards"
 FILE_SOURCE = "scripts/check-test-binary-guards.py"
 NEIGHBOUR_SOURCE = "scripts/check-negative-controls.py"
+SIGNAL_CONTROL = "controls/cpp-install-receipt"
+SIGNAL_SOURCE = "scripts/cpp-install-receipt.py"
 MAKE_CONTROL = "controls/cpp-update-host-refresh"
-MAKE_TARGET = "host-update-command-check"
 
 
 def _copy_registration(tmp_path: Path, control: str, sources: list[str]) -> Path:
@@ -39,8 +40,8 @@ def test_an_intact_copy_is_sound(tmp_path: Path) -> None:
     """The positive half: without it every red below could be a broken copy."""
     root = _copy_registration(tmp_path, FILE_CONTROL, [FILE_SOURCE])
     assert structure_problems(root, FILE_CONTROL, FILE_SOURCE) == []
-    root = _copy_registration(tmp_path / "make", MAKE_CONTROL, ["Makefile"])
-    assert structure_problems(root, MAKE_CONTROL, "Makefile", make_target=MAKE_TARGET) == []
+    root = _copy_registration(tmp_path / "signal", SIGNAL_CONTROL, [SIGNAL_SOURCE])
+    assert structure_problems(root, SIGNAL_CONTROL, SIGNAL_SOURCE, good_signal=True) == []
 
 
 def test_a_deleted_marker_fails_although_control_json_is_still_on_disk(tmp_path: Path) -> None:
@@ -74,31 +75,6 @@ def test_a_marker_moved_to_the_neighbouring_source_fails(tmp_path: Path) -> None
     neighbour.write_text(marker + neighbour.read_text(encoding="utf-8"), encoding="utf-8")
     problems = structure_problems(root, FILE_CONTROL, FILE_SOURCE)
     assert any(p.startswith(f"{FILE_CONTROL} is registered in ['{NEIGHBOUR_SOURCE}']") for p in problems), problems
-
-
-def test_a_manifest_naming_the_wrong_make_target_fails(tmp_path: Path) -> None:
-    root = _copy_registration(tmp_path, MAKE_CONTROL, ["Makefile"])
-    _rewrite_manifest(root, MAKE_CONTROL,
-                      gate={"kind": "make-target", "file": "Makefile", "target": "host-update-check"})
-    problems = structure_problems(root, MAKE_CONTROL, "Makefile", make_target=MAKE_TARGET)
-    assert problems == [
-        f"manifest names make target 'host-update-check', expected '{MAKE_TARGET}'"
-    ], problems
-
-
-def test_a_marker_no_longer_directly_above_its_make_rule_fails(tmp_path: Path) -> None:
-    root = _copy_registration(tmp_path, MAKE_CONTROL, ["Makefile"])
-    makefile = root / "Makefile"
-    text = makefile.read_text(encoding="utf-8")
-    above = f"#: NEGATIVE-CONTROL: {MAKE_CONTROL}\n{MAKE_TARGET}:"
-    assert text.count(above) == 1, "precondition: the marker sits directly above its rule"
-    makefile.write_text(
-        text.replace(above, f"#: NEGATIVE-CONTROL: {MAKE_CONTROL}\nunrelated-target:\n\n{MAKE_TARGET}:"),
-        encoding="utf-8")
-    problems = structure_problems(root, MAKE_CONTROL, "Makefile", make_target=MAKE_TARGET)
-    assert problems == [
-        f"the marker for {MAKE_CONTROL} sits above ['unrelated-target'], not '{MAKE_TARGET}'"
-    ], problems
 
 
 PINNED = {"bad-direct-invocation": "BAD", "good-direct-invocation": "GOOD"}
@@ -146,24 +122,41 @@ def test_a_pinned_case_redirected_to_a_sibling_input_fails(tmp_path: Path) -> No
     ], problems
 
 
-def test_a_make_rule_without_its_recipe_fails(tmp_path: Path) -> None:
-    root = _copy_registration(tmp_path, MAKE_CONTROL, ["Makefile"])
-    makefile = root / "Makefile"
-    lines = makefile.read_text(encoding="utf-8").splitlines(keepends=True)
-    index = lines.index(f"{MAKE_TARGET}:\n")
-    assert lines[index + 1].startswith("\t"), "precondition: the rule has a recipe to delete"
-    del lines[index + 1]
-    makefile.write_text("".join(lines), encoding="utf-8")
-    assert structure_problems(root, MAKE_CONTROL, "Makefile", make_target=MAKE_TARGET) == [
-        f"make target '{MAKE_TARGET}' has no recipe line under its rule"
+def test_a_sibling_input_spelled_through_a_dot_segment_still_fails(tmp_path: Path) -> None:
+    """`cases/./x` names the same directory as `cases/x`; a string comparison
+    would let the redirect through (second review)."""
+    root = _copy_registration(tmp_path, FILE_CONTROL, [FILE_SOURCE])
+    spec = json.loads((root / FILE_CONTROL / "control.json").read_text(encoding="utf-8"))
+    inputs = {c["name"]: c["input"] for c in spec["cases"]}
+    alias = inputs["bad-shifted-exemption"].replace("cases/", "cases/./", 1)
+    assert alias != inputs["bad-shifted-exemption"], "precondition: the alias is a different string"
+    for case in spec["cases"]:
+        if case["name"] == "bad-direct-invocation":
+            case["input"] = alias
+    _rewrite_manifest(root, FILE_CONTROL, cases=spec["cases"])
+    problems = structure_problems(root, FILE_CONTROL, FILE_SOURCE, cases=PINNED)
+    assert len(problems) == 1 and problems[0].startswith(
+        "cases bad-direct-invocation and bad-shifted-exemption share input"), problems
+
+
+def test_a_deleted_good_signal_fails_a_caller_that_requires_one(tmp_path: Path) -> None:
+    root = _copy_registration(tmp_path, SIGNAL_CONTROL, [SIGNAL_SOURCE])
+    path = root / SIGNAL_CONTROL / "control.json"
+    spec = json.loads(path.read_text(encoding="utf-8"))
+    assert "good_signal" in spec, "precondition: the real control declares a good_signal"
+    del spec["good_signal"]
+    path.write_text(json.dumps(spec), encoding="utf-8")
+    assert structure_problems(root, SIGNAL_CONTROL, SIGNAL_SOURCE, good_signal=True) == [
+        "control.json no longer declares the good_signal this caller requires"
     ]
 
 
-def test_an_invocation_asking_make_for_the_neighbouring_target_fails(tmp_path: Path) -> None:
+def test_a_makefile_registration_is_refused_as_out_of_scope(tmp_path: Path) -> None:
+    """Make registrations keep their scoped harness run; this check must say
+    so rather than report a sound control it did not examine."""
     root = _copy_registration(tmp_path, MAKE_CONTROL, ["Makefile"])
-    _rewrite_manifest(root, MAKE_CONTROL, invocation=["make", "-f", "{gate}", "host-update-check"])
-    problems = structure_problems(root, MAKE_CONTROL, "Makefile", make_target=MAKE_TARGET)
-    assert len(problems) == 1 and "exactly one goal, `{target}`" in problems[0], problems
+    problems = structure_problems(root, MAKE_CONTROL, "Makefile")
+    assert len(problems) == 1 and "out of scope" in problems[0], problems
 
 
 def test_a_missing_anchor_and_an_empty_matching_signal_fail(tmp_path: Path) -> None:

@@ -47,7 +47,7 @@ def test_committed_cleanup_control_is_registered_and_bound_to_the_harness():
     """The end-to-end PASS is the maintained `negative-controls` gate's job (#2041);
     the per-scenario boundary above stays, executed."""
     assert_structure("controls/check-negative-controls-cleanup", "scripts/check-negative-controls.py",
-                     cases={"python-cleanup-crash": "BAD", "shell-missing-cleanup": "BAD",
+                     good_signal=True, cases={"python-cleanup-crash": "BAD", "shell-missing-cleanup": "BAD",
                             "legitimate-bad": "GOOD"})
 
 

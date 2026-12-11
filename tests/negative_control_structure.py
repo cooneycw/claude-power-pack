@@ -13,20 +13,23 @@ the gate it claims.
 What this checks, per control:
 
 * the registration marker is discovered by the harness's own `discover(root)`
-  in exactly the expected source file (`scripts/`, `lib/` or the Makefile) -
+  in exactly the expected source file under `scripts/` or `lib/` -
   `control.json` on disk is not enough, because a deleted marker silently
   drops the control from the gate's population (162 -> 161) with no red;
 * the manifest's `gate` resolves, through the census rule's `parse_gate`, to
-  that same source file, and - for a Makefile registration - names the target
-  of the rule directly below the marker;
-* for a Makefile registration, the rule has a recipe and the manifest's
-  `invocation` asks plain `make -f {gate}` for exactly `{target}` (the
-  harness's own `make_invocation_problem`);
+  that same source file, as a file gate;
 * it declares an `invocation`, a non-empty `cases` list whose inputs exist and
-  are distinct (a case redirected to a sibling's input keeps its name and
-  expectation but is never run), and at least one anchor whose file exists;
+  are distinct after path resolution (a case redirected to a sibling's input,
+  even spelled `cases/./x`, keeps its name and expectation but is never run),
+  and at least one anchor whose file exists;
 * `detect_signal` and any `good_signal` compile and do not match empty output;
+  with `good_signal=True` the manifest must still declare one;
 * optionally, the named cases carry the named expectations.
+
+Makefile registrations are OUT OF SCOPE and refused by name: none of the six
+converted controls is one, and checking them means re-implementing the
+harness's rule-adjacency and invocation validation here. A Makefile control
+keeps its scoped harness run.
 
 What it does NOT check: whether the control DISCRIMINATES. That is behaviour,
 and it is the gate's job; this check cannot see a gate that stopped catching
@@ -56,15 +59,19 @@ def structure_problems(
     control_rel: str,
     source_rel: str,
     *,
-    make_target: str | None = None,
+    good_signal: bool = False,
     cases: dict[str, str] | None = None,
 ) -> list[str]:
     """Every structural defect of `control_rel` under `root`; empty means sound.
 
-    `source_rel` is the file the registration marker must live in. Pass
-    `make_target` when that file is the Makefile. `cases` maps case names to
-    the expectation each must still declare (a subset; other cases may exist).
+    `source_rel` is the `scripts/` or `lib/` file the registration marker must
+    live in. `good_signal=True` requires the manifest to declare one. `cases`
+    maps case names to the expectation each must still declare (a subset;
+    other cases may exist).
     """
+    if source_rel == "Makefile":
+        return [f"{control_rel}: a Makefile registration is out of scope for this check; "
+                "keep its scoped harness run (`--control`)"]
     harness = _harness()
     rule = harness._census_rule()
     if rule is None:
@@ -98,26 +105,7 @@ def structure_problems(
             problems.append(
                 f"manifest binds gate {gate_ref.file}, but the registration lives in {source_rel}"
             )
-        if make_target is not None:
-            if gate_ref.kind != "make-target":
-                problems.append(f"a Makefile registration needs a make-target gate, not {gate_ref.kind}")
-            elif gate_ref.target != make_target:
-                problems.append(
-                    f"manifest names make target {gate_ref.target!r}, expected {make_target!r}"
-                )
-            targets, why = harness.adjacent_targets(root / source_rel, control_rel)
-            if why is not None:
-                problems.append(why)
-            elif make_target not in targets:
-                problems.append(
-                    f"the marker for {control_rel} sits above {targets}, not {make_target!r}"
-                )
-            elif not _has_recipe(root / source_rel, make_target):
-                problems.append(f"make target {make_target!r} has no recipe line under its rule")
-            why = harness.make_invocation_problem(spec.get("invocation") or [])
-            if why is not None:
-                problems.append(why)
-        elif gate_ref.kind != "file":
+        if gate_ref.kind != "file":
             problems.append(f"expected a file gate, got {gate_ref.kind}")
 
     if not spec.get("invocation"):
@@ -126,11 +114,12 @@ def structure_problems(
     if not isinstance(declared, list) or not declared:
         problems.append("control.json declares no cases")
         declared = []
-    seen: dict[str, str] = {}
+    seen: dict[Path, str] = {}
     for case in declared:
-        if not (root / control_rel / case.get("input", "\0")).is_dir():
+        target = root / control_rel / str(case.get("input", "\0"))
+        if not target.is_dir():
             problems.append(f"case input missing: {case.get('input')}")
-        other = seen.setdefault(str(case.get("input")), str(case.get("name")))
+        other = seen.setdefault(target.resolve(), str(case.get("name")))
         if other != case.get("name"):
             problems.append(
                 f"cases {other} and {case.get('name')} share input {case.get('input')}, so one "
@@ -150,6 +139,8 @@ def structure_problems(
                 problems.append(f"detect_signal /{signal}/ matches empty output")
         except re.error as exc:
             problems.append(f"detect_signal is not a usable regex: {exc}")
+    if good_signal and "good_signal" not in spec:
+        problems.append("control.json no longer declares the good_signal this caller requires")
     if "good_signal" in spec:
         good = spec["good_signal"]
         try:
@@ -167,16 +158,6 @@ def structure_problems(
         elif have[name] != expect:
             problems.append(f"case {name} expects {have[name]}, pinned {expect}")
     return problems
-
-
-def _has_recipe(makefile: Path, target: str) -> bool:
-    """True when a tab-indented recipe line follows `target:`'s rule line."""
-    lines = makefile.read_text(encoding="utf-8").splitlines()
-    for index, line in enumerate(lines):
-        if line.split(":", 1)[0].split() == [target] and ":" in line:
-            following = lines[index + 1] if index + 1 < len(lines) else ""
-            return following.startswith("\t") and bool(following.strip())
-    return False
 
 
 def assert_structure(control_rel: str, source_rel: str, **kwargs) -> None:

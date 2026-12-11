@@ -2474,9 +2474,12 @@ def test_two_registrations_on_one_gate_are_distinguishable_in_the_output(tmp_pat
     one run, and the property under test - that two blocks sharing a gate stay
     distinguishable - does not depend on which real gate happens to carry two.
     `scripts/check-negative-controls.py` was the first gate in the repository
-    to do so (#1117, discovery support since #986); that real-world fact is
-    still covered by `test_the_real_unavailability_control_discriminates_and_
-    its_anchor_is_blind` below, scoped to its one real registration.
+    to do so (#1117, discovery support since #986).
+
+    The scoped half (#2041): `--control` on one of two registrations sharing a
+    gate must run exactly that registration's block, not its sibling's. That
+    was asserted by a real-checkout unavailability run, retired for a
+    structural check; it is asserted here on the toy pair instead.
     """
     (tmp_path / "scripts").mkdir()
     (tmp_path / "scripts" / "toy-gate.py").write_text(
@@ -2526,6 +2529,13 @@ def test_two_registrations_on_one_gate_are_distinguishable_in_the_output(tmp_pat
     assert "controls/toy-a" in controls, out
     assert "controls/toy-b" in controls, out
     assert len(controls) == len(set(controls)), f"two blocks share an identity: {controls}"
+
+    for selected, sibling in (("controls/toy-a", "controls/toy-b"), ("controls/toy-b", "controls/toy-a")):
+        scoped = run_harness(tmp_path, "--control", selected).stdout
+        blocks = [line.split(": ", 1)[1] for line in scoped.splitlines()
+                  if line.startswith("NEGATIVE_CONTROL_CONTROL: ")]
+        assert blocks == [selected], f"--control {selected} ran {blocks}, not only itself: {scoped}"
+        assert sibling not in scoped, scoped
 
 
 def test_the_real_unavailability_control_is_registered_and_bound_to_its_gate() -> None:

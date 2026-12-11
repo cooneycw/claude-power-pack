@@ -233,7 +233,7 @@ def test_registered_control_keeps_its_bad_and_repaired_cases():
     blind anchor, every repaired case GOOD - is the maintained
     `negative-controls` gate's job (#2041). This pins that it stays registered
     on this script and still declares those cases with those expectations."""
-    assert_structure("controls/cpp-install-receipt", "scripts/cpp-install-receipt.py", cases={
+    assert_structure("controls/cpp-install-receipt", "scripts/cpp-install-receipt.py", good_signal=True, cases={
         **dict.fromkeys(("bad-nonzero", "bad-missing-offered", "bad-old-green-write-fails",
                          "bad-summary-read"), "BAD"),
         **dict.fromkeys(("good-repaired-nonzero", "good-repaired-offered", "good-repaired-write",
