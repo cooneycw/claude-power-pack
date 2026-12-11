@@ -7,6 +7,7 @@ put gateway authentication in argv or relay raw child diagnostics.
 from __future__ import annotations
 
 import hashlib
+import http.client
 import io
 import json
 import os
@@ -34,7 +35,7 @@ def gateway_environment(parent: dict[str, str], home: Path, run_id: str) -> dict
         )
     except ValueError:
         valid = False
-    if not valid or not token or any(c in token for c in "\r\n"):
+    if not valid or not token or any(c.isspace() or ord(c) < 32 or ord(c) == 127 for c in token):
         raise CopilotUnavailable("session gateway URL/authentication unavailable")
     return {
         "PATH": parent.get("PATH", os.defpath),
@@ -51,6 +52,48 @@ def gateway_environment(parent: dict[str, str], home: Path, run_id: str) -> dict
         # Selected by this launcher, never inherited from the caller.
         "ANTHROPIC_CUSTOM_HEADERS": f"X-CPP-Copilot-Run-Id: {run_id}",
     }
+
+
+def gateway_json(parent: dict[str, str], path: str) -> dict:
+    """One bounded direct GET, no proxy discovery, redirects or retries."""
+    environment = gateway_environment(parent, Path("/unused"), "unused")
+    base = urlsplit(environment["ANTHROPIC_BASE_URL"])
+    if not path.startswith("/v1/") or "?" in path or "#" in path:
+        raise CopilotUnavailable("unsupported gateway evidence path")
+    connection_type = http.client.HTTPSConnection if base.scheme == "https" else http.client.HTTPConnection
+    connection = connection_type(base.hostname, base.port, timeout=15)
+    try:
+        connection.request("GET", base.path.rstrip("/") + path, headers={
+            "Authorization": "Bearer " + environment["ANTHROPIC_AUTH_TOKEN"],
+            "Accept": "application/json",
+        })
+        response = connection.getresponse()
+        if response.status != 200:
+            raise CopilotUnavailable(f"gateway evidence unavailable (HTTP {response.status})")
+        content = response.read(262145)
+        if len(content) > 262144:
+            raise CopilotUnavailable("gateway evidence exceeds its size budget")
+        value = json.loads(content)
+        if not isinstance(value, dict):
+            raise CopilotUnavailable("gateway evidence must be a JSON object")
+        return value
+    except (OSError, http.client.HTTPException, ValueError) as exc:
+        if isinstance(exc, CopilotUnavailable):
+            raise
+        raise CopilotUnavailable("gateway evidence unreadable or unreachable") from None
+    finally:
+        connection.close()
+
+
+def remaining_requests(parent: dict[str, str]) -> int:
+    status = gateway_json(parent, "/v1/status")
+    remaining = status.get("remainingRequests")
+    used = status.get("usedRequests")
+    if type(remaining) is not int or type(used) is not int or remaining < 0 or used < 0:
+        raise CopilotUnavailable("gateway request budget unknown")
+    if remaining == 0:
+        raise CopilotUnavailable("gateway session request cap exhausted")
+    return remaining
 
 
 def git(root: Path, *args: str) -> bytes:

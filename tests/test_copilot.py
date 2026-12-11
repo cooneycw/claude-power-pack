@@ -7,11 +7,80 @@ import os
 import shutil
 import subprocess
 import sys
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
 
 from lib import copilot
+
+
+@pytest.fixture
+def fake_gateway():
+    state = {"status": 200, "body": {"remainingRequests": 3, "usedRequests": 1}, "requests": []}
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def do_GET(self):
+            state["requests"].append({"path": self.path, "headers": dict(self.headers)})
+            self.send_response(state["status"])
+            self.send_header("Content-Type", "application/json")
+            if state["status"] == 302:
+                self.send_header("Location", "/v1/redirect-target")
+            self.end_headers()
+            content = state["body"]
+            self.wfile.write(content if isinstance(content, bytes) else json.dumps(content).encode())
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    worker = threading.Thread(target=server.serve_forever, daemon=True)
+    worker.start()
+    state["environment"] = {
+        "ANTHROPIC_BASE_URL": f"http://127.0.0.1:{server.server_port}",
+        "ANTHROPIC_AUTH_TOKEN": "fixture-session-key",
+        "ANTHROPIC_API_KEY": "planted-parent-key",
+    }
+    try:
+        yield state
+    finally:
+        server.shutdown()
+        server.server_close()
+        worker.join()
+
+
+def test_fake_gateway_budget_and_bearer_only(fake_gateway):
+    assert fake_gateway["environment"]["ANTHROPIC_API_KEY"] == "planted-parent-key"
+    assert copilot.remaining_requests(fake_gateway["environment"]) == 3
+    [request] = fake_gateway["requests"]
+    assert request["path"] == "/v1/status"
+    assert request["headers"]["Authorization"] == "Bearer fixture-session-key"
+    assert "x-api-key" not in {key.lower() for key in request["headers"]}
+
+
+@pytest.mark.parametrize("remaining", [0, -1, None, True, "3"])
+def test_fake_gateway_refuses_unknown_or_exhausted_budget(fake_gateway, remaining):
+    fake_gateway["body"] = {"remainingRequests": remaining, "usedRequests": 1}
+    assert fake_gateway["body"]["remainingRequests"] == remaining
+    with pytest.raises(copilot.CopilotUnavailable, match="budget unknown|cap exhausted"):
+        copilot.remaining_requests(fake_gateway["environment"])
+
+
+def test_fake_gateway_refuses_redirect_without_forwarding_key(fake_gateway):
+    fake_gateway["status"] = 302
+    assert fake_gateway["status"] == 302
+    with pytest.raises(copilot.CopilotUnavailable, match="HTTP 302"):
+        copilot.remaining_requests(fake_gateway["environment"])
+    assert len(fake_gateway["requests"]) == 1
+
+
+@pytest.mark.parametrize("body", [b"not-json", b"x" * 262145, [], {"remainingRequests": 1}])
+def test_fake_gateway_malformed_budget_fails_closed(fake_gateway, body):
+    fake_gateway["body"] = body
+    assert fake_gateway["body"] == body
+    with pytest.raises(copilot.CopilotUnavailable):
+        copilot.remaining_requests(fake_gateway["environment"])
 
 
 @pytest.fixture
