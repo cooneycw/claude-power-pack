@@ -3812,7 +3812,13 @@ def test_coordination_writers_outliving_the_parent_cannot_recreate_its_files(tmp
         while not done.exists() and time.monotonic() < deadline:
             time.sleep(0.05)
         assert done.exists(), "the continued gate never finished"
-        time.sleep(0.5)
+        # `done` is the supervisor's last line, not the last writer: the
+        # continued gate's trailing output reader can still be writing. Wait
+        # until the gate's whole process group has drained (issue #2040), not
+        # a fixed 0.5 s, so a late write lands BEFORE the check below reads.
+        assert _wait_group_drained(proc.pid, timeout=30), (
+            f"gate process group still live: {_live_group_members(proc.pid)}"
+        )
     finally:
         try:
             os.killpg(proc.pid, signal.SIGKILL)
@@ -4247,6 +4253,99 @@ def test_an_announced_exit_never_reports_128(tmp_path: Path) -> None:
     assert helped.stderr.strip().splitlines()[-1] == "FLOW_FINISH_GATE_EXIT=0"
 
 
+def _proc_children(pid: int) -> list[int]:
+    try:
+        return [int(c) for c in Path(f"/proc/{pid}/task/{pid}/children").read_text().split()]
+    except OSError:
+        return []
+
+
+def _runs_sleep_30(root: int) -> bool:
+    """True when a descendant of `root` is exactly `sleep 30` - the injected
+    command (or the stub it execs) is running, read from /proc argv."""
+    pending, seen = [root], set()
+    while pending:
+        pid = pending.pop()
+        if pid in seen:
+            continue
+        seen.add(pid)
+        for child in _proc_children(pid):
+            try:
+                argv = Path(f"/proc/{child}/cmdline").read_bytes().split(b"\0")
+            except OSError:
+                continue
+            if [a for a in argv if a] == [b"sleep", b"30"]:
+                return True
+            pending.append(child)
+    return False
+
+
+def _live_group_members(pgid: int) -> list[int]:
+    """Pids in process group `pgid` that are not zombies, from /proc/*/stat.
+
+    A zombie has finished writing; only a live member can still recreate a
+    file. Reparented members keep their process group, so this sees writers
+    that outlived the gate's parent shell."""
+    members = []
+    for entry in Path("/proc").iterdir():
+        if not entry.name.isdigit():
+            continue
+        try:
+            fields = (entry / "stat").read_text().rsplit(") ", 1)[1].split()
+        except (OSError, IndexError):
+            continue
+        if int(fields[2]) == pgid and fields[0] != "Z":
+            members.append(int(entry.name))
+    return members
+
+
+def _wait_group_drained(pgid: int, timeout: float) -> bool:
+    import time
+
+    deadline = time.monotonic() + timeout
+    while _live_group_members(pgid):
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(0.05)
+    return True
+
+
+def test_group_drain_sees_a_live_member_and_ignores_a_finished_one() -> None:
+    """The drain wait must be able to say NOT drained: a live member of the
+    group holds it open, and once that member is gone the group reads empty."""
+    import signal
+
+    member = subprocess.Popen(["sleep", "30"], start_new_session=True)
+    try:
+        assert _live_group_members(member.pid) == [member.pid]
+        assert not _wait_group_drained(member.pid, timeout=0.3)
+    finally:
+        member.send_signal(signal.SIGKILL)
+        member.wait(timeout=10)
+    assert _wait_group_drained(member.pid, timeout=5)
+
+
+@requires_bash
+def test_runs_sleep_30_finds_a_grandchild_and_refuses_another_sleep() -> None:
+    """The executing-command witness must find `sleep 30` below a subshell
+    and must NOT accept a different command that also starts with `sleep`."""
+    import time
+
+    other = subprocess.Popen(["bash", "-c", "sleep 31 & wait"], start_new_session=True)
+    target = subprocess.Popen(["bash", "-c", "( sleep 30 ) & wait"], start_new_session=True)
+    try:
+        deadline = time.monotonic() + 10
+        while not _runs_sleep_30(target.pid) and time.monotonic() < deadline:
+            time.sleep(0.05)
+        assert _runs_sleep_30(target.pid)
+        assert _proc_children(other.pid), "precondition: the other parent has its child"
+        assert not _runs_sleep_30(other.pid)
+    finally:
+        for p in (other, target):
+            os.killpg(p.pid, 9)
+            p.wait(timeout=10)
+
+
 def _mutated_gate_killed_while_running(tmp_path: Path, injected: str, stub_name: str | None) -> str:
     """Run a copy of the gate with `injected` added after gate_map, kill it
     while that line is the executing command, and return its exit line."""
@@ -4283,7 +4382,13 @@ def _mutated_gate_killed_while_running(tmp_path: Path, injected: str, stub_name:
         while not started.exists() and time.monotonic() < deadline:
             time.sleep(0.05)
         assert started.exists(), "precondition: the injected line was never reached"
-        time.sleep(0.3)  # let the shell move from the marker line onto the injected command
+        # The shell is EXECUTING the injected command once its `sleep 30`
+        # exists below the gate (issue #2040), not after a fixed 0.3 s guess.
+        deadline = time.monotonic() + 20
+        while not _runs_sleep_30(proc.pid) and time.monotonic() < deadline:
+            assert proc.poll() is None, "precondition: the gate exited before the injected command"
+            time.sleep(0.05)
+        assert _runs_sleep_30(proc.pid), "precondition: the injected command never started"
         proc.send_signal(signal.SIGTERM)
         returncode = proc.wait(timeout=10)
     finally:
