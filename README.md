@@ -1,6 +1,6 @@
 # Claude Power Pack
 
-**v15.0.0** - Captured branch reviews, explicit review limitations, and authenticated implementer facts for [Claude Code](https://docs.anthropic.com/en/docs/claude-code) and Codex.
+**v15.1.0** - Managed Codex runners, projected receipt model choices, and merge coordination through main CI for [Claude Code](https://docs.anthropic.com/en/docs/claude-code) and Codex.
 
 ## What It Does
 
@@ -242,6 +242,20 @@ had no GitHub Release; later releases include the published
 [v13.0.0 release](https://github.com/cooneycw/claude-power-pack/releases/tag/v13.0.0).
 Further release/tag decisions remain the operator checkpoint
 tracked at [#1278](https://github.com/cooneycw/claude-power-pack/issues/1278).
+
+### v15.1.0 (2026-12-11)
+
+Set `CODEX_HOME` to an existing file-backed Codex login directory before using
+`/codex:code_review` or `/codex:auto`. Both runners use a private, filtered
+child home. Their tools retain same-user read access to credential files.
+
+- The receipt writer reads attestable model and effort choices from Kyle's
+  projection and keeps support for the reviewed metadata-repair reader seals.
+- Service-admitted merges hold the barrier through terminal main CI for the
+  exact squash commit.
+
+See [CHANGELOG.md](CHANGELOG.md#1510---2026-12-11) for the required setup and
+consumer notes.
 
 ### v15.0.0 (2026-12-01)
 
