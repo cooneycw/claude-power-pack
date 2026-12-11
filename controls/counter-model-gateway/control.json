@@ -1,0 +1,60 @@
+{
+  "gate": "scripts/counter-model-receipt.py",
+  "invocation": [
+    "python3",
+    "controls/counter-model-gateway/run-case.py",
+    "{case}",
+    "{gate}"
+  ],
+  "good_exit": 0,
+  "good_signal": "^COPILOT_RECEIPT_CONTROL: GOOD$",
+  "detect_signal": "^COPILOT_RECEIPT_CONTROL: BAD$",
+  "limits": "Offline required validation of actual CPP writer output from the local synthetic-source/fake-gateway integration test. Does not authenticate retained evidence, qualify the upstream gateway producer, or prove real Claude CLI behavior. Mutations assert their preconditions. Separate HTTP tests exercise writer-time own-key refetch and snapshot reconstruction.",
+  "cases": [
+    {
+      "name": "good",
+      "input": "cases/good",
+      "expect": "GOOD"
+    },
+    {
+      "name": "bad-upstream-model",
+      "input": "cases/upstream-model",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-foreign-session",
+      "input": "cases/foreign-session",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-unsealed",
+      "input": "cases/unsealed",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-snapshot-mismatch",
+      "input": "cases/snapshot-mismatch",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-observation-changed",
+      "input": "cases/observation-changed",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-identity-mismatch",
+      "input": "cases/identity-mismatch",
+      "expect": "BAD"
+    }
+  ],
+  "anchors": [
+    {
+      "kind": "constructed",
+      "sha": "-",
+      "origin": "new gateway-log evidence kind, #2036",
+      "path": "anchors/blind.py",
+      "sha256": "f6df8aaea3133bc1f62fe2a98a9860c7e6d831bef33c4a54bc428b47959f7cf9",
+      "why": "Constructed validator omits the new gateway evidence boundary and emits the existing clean signal. No historical gateway receipt kind existed; all mutated cases remain clean on the blind anchor and are refused by the real validator."
+    }
+  ]
+}

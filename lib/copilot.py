@@ -11,6 +11,7 @@ import http.client
 import io
 import json
 import os
+import re
 import shutil
 import stat
 import subprocess
@@ -54,19 +55,25 @@ def gateway_environment(parent: dict[str, str], home: Path, run_id: str) -> dict
     }
 
 
-def gateway_json(parent: dict[str, str], path: str) -> dict:
-    """One bounded direct GET, no proxy discovery, redirects or retries."""
+def gateway_json(parent: dict[str, str], path: str, *, seal: bool = False) -> dict:
+    """One bounded direct request, no proxy discovery, redirects or retries."""
     environment = gateway_environment(parent, Path("/unused"), "unused")
     base = urlsplit(environment["ANTHROPIC_BASE_URL"])
     if not path.startswith("/v1/") or "?" in path or "#" in path:
         raise CopilotUnavailable("unsupported gateway evidence path")
+    if seal and not re.fullmatch(r"/v1/receipts/[a-f0-9-]{36}/seal", path):
+        raise CopilotUnavailable("unsupported gateway seal path")
     connection_type = http.client.HTTPSConnection if base.scheme == "https" else http.client.HTTPConnection
     connection = connection_type(base.hostname, base.port, timeout=15)
     try:
-        connection.request("GET", base.path.rstrip("/") + path, headers={
+        headers = {
             "Authorization": "Bearer " + environment["ANTHROPIC_AUTH_TOKEN"],
             "Accept": "application/json",
-        })
+        }
+        if seal:
+            headers["Content-Type"] = "application/json"
+        connection.request("POST" if seal else "GET", base.path.rstrip("/") + path,
+                           body=b"{}" if seal else None, headers=headers)
         response = connection.getresponse()
         if response.status != 200:
             raise CopilotUnavailable(f"gateway evidence unavailable (HTTP {response.status})")
@@ -94,6 +101,97 @@ def remaining_requests(parent: dict[str, str]) -> int:
     if remaining == 0:
         raise CopilotUnavailable("gateway session request cap exhausted")
     return remaining
+
+
+# #2036: owner-approved own-key interface; producer qualification is pending.
+# It is a separate seam so the gateway contract can be qualified without
+# accepting transcript message.model or weakening the other receipt adapters.
+def gateway_identity(packet: object, run_id: str, requested_model: str, status: dict) -> str:
+    def require(condition: bool) -> None:
+        if not condition:
+            raise CopilotUnavailable("upstream identity unavailable: gateway evidence absent or mismatched")
+
+    def positive(value: object) -> bool:
+        return type(value) is int and value > 0
+
+    if not isinstance(packet, dict) or not isinstance(status, dict):
+        raise CopilotUnavailable("upstream identity unavailable: gateway evidence absent or mismatched")
+    require(isinstance(run_id, str) and bool(re.fullmatch(
+        r"[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}", run_id,
+    )))
+    require(isinstance(requested_model, str) and bool(requested_model.strip()))
+    require(set(packet) == {"schema_version", "run_id", "environment", "session_id", "generation",
+                            "registration_id", "state", "pending_requests", "requests", "allowance"})
+    require(type(packet["schema_version"]) is int and packet["schema_version"] == 1)
+    require(packet["run_id"] == run_id and packet["state"] == "sealed")
+    require(type(packet["pending_requests"]) is int and packet["pending_requests"] == 0)
+    require(status.get("environment") in ("dev", "prod"))
+    require(positive(status.get("session_id")) and positive(status.get("generation")))
+    require(positive(packet["session_id"]) and positive(packet["generation"]))
+    require(isinstance(status.get("registration_id"), str) and bool(re.fullmatch(
+        r"[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}", status["registration_id"],
+    )))
+    scope = ("environment", "session_id", "generation", "registration_id")
+    require(all(packet[key] == status[key] for key in scope))
+    requests = packet["requests"]
+    require(isinstance(requests, list) and 0 < len(requests) <= 1000)
+    seen = set()
+    models = set()
+    attempts = 0
+    for request in requests:
+        require(isinstance(request, dict))
+        require(set(request) == {"request_id", "provider", "requested_model", "upstream_model", "response_model",
+                                 "initiator", "attempts", "outcome"})
+        request_id = request["request_id"]
+        require(isinstance(request_id, str) and bool(re.fullmatch(
+            r"[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}", request_id,
+        )))
+        require(request_id not in seen)
+        seen.add(request_id)
+        model = request["upstream_model"]
+        require(isinstance(model, str) and bool(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,199}", model)))
+        require(request["response_model"] == model)
+        require(request["provider"] == "github-copilot" and request["requested_model"] == requested_model)
+        require(request["outcome"] == "ok" and request["initiator"] in ("user", "agent"))
+        require(type(request["attempts"]) is int and 1 <= request["attempts"] <= 2)
+        attempts += request["attempts"]
+        models.add(model)
+    require(len(models) == 1)
+    require([request["request_id"] for request in requests] == sorted(seen))
+    budget = packet["allowance"]
+    require(isinstance(budget, dict) and set(budget) == {"used", "limit", "remaining"})
+    for value in (*budget.values(), status.get("usedRequests"), status.get("remainingRequests")):
+        require(type(value) is int and value >= 0)
+    require(budget["used"] >= status["usedRequests"] + attempts)
+    require(budget["used"] + budget["remaining"] == budget["limit"]
+            == status["usedRequests"] + status["remainingRequests"])
+    return "claude/" + models.pop()
+
+
+def run_with_evidence(root: Path, prompt: str, model: str, parent: dict[str, str], **kwargs) -> dict:
+    """Own-session gateway log transport; never a transcript fallback."""
+    raw_status = gateway_json(parent, "/v1/status")
+    status = {key: raw_status.get(key) for key in (
+        "environment", "session_id", "generation", "registration_id", "remainingRequests", "usedRequests",
+    )}
+    remaining = status.get("remainingRequests")
+    if type(remaining) is not int or remaining < 1:
+        raise CopilotUnavailable("gateway session request budget unavailable or exhausted")
+    if (status["environment"] not in ("dev", "prod") or type(status["session_id"]) is not int
+            or status["session_id"] <= 0 or type(status["generation"]) is not int or status["generation"] <= 0
+            or not isinstance(status["registration_id"], str)):
+        raise CopilotUnavailable("upstream identity unavailable: gateway session scope unavailable")
+    result = launch(root, prompt, model, parent, **kwargs)
+    try:
+        sealed = gateway_json(parent, "/v1/receipts/" + result["run_id"] + "/seal", seal=True)
+        packet = gateway_json(parent, "/v1/receipts/" + result["run_id"])
+        if packet != sealed:
+            raise CopilotUnavailable("gateway run changed after its seal")
+        identity = gateway_identity(packet, result["run_id"], model, status)
+    except CopilotUnavailable:
+        raise CopilotUnavailable("upstream identity unavailable; no receipt claimed") from None
+    result.update({"gateway_evidence": packet, "gateway_status_before": status, "identity": identity})
+    return result
 
 
 def git(root: Path, *args: str) -> bytes:

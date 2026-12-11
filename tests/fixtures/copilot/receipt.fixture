@@ -1,0 +1,140 @@
+{
+  "branch": "fixture",
+  "counts": {
+    "accepted": 0,
+    "deferred": 0,
+    "rejected": 0
+  },
+  "counts_by_kind": {
+    "kinds": {
+      "correctness": 0,
+      "edge-case": 0,
+      "plan-bookkeeping": 0,
+      "security": 0,
+      "simplification": 0,
+      "test-adequacy": 0,
+      "unstated": 0
+    },
+    "report_record": 1,
+    "scope": "selected_report"
+  },
+  "head": "fddd73d8d2f56c8a20d2808ee338b78b268d79fd",
+  "implementer": "codex/implementer-model",
+  "implementer_evidence": {
+    "kind": "rollout",
+    "models": [
+      "codex/implementer-model"
+    ],
+    "rollout": "implementer.jsonl",
+    "runtime": "codex",
+    "sources": [
+      {
+        "bytes": 135,
+        "path": "implementer.jsonl",
+        "sha256": "16a183fe2ee4c0914d08843ba9f06499e52012d7301a21f419a743cd49efe6bd"
+      }
+    ],
+    "thread_id": "fixture-implementer"
+  },
+  "issue": "2036",
+  "local_credentials": "unknown",
+  "network": "unverified",
+  "passes": 1,
+  "recorded_at": "2026-12-11T11:00:54Z",
+  "red_cases": {
+    "already_covered": 0,
+    "proposed": 0
+  },
+  "review_limitations": [
+    "network-unprobed"
+  ],
+  "reviewed_artifact": {
+    "base_sha": "939c408a3f942c86f5a35ef0c9909f65a51b9282",
+    "merge_base": "939c408a3f942c86f5a35ef0c9909f65a51b9282",
+    "method": "read-only-snapshot",
+    "patch_sha256": "48777a26a139553d9a8067f1b88e1c6e70f13005c0d0f15bb26800a2639a09d1",
+    "report_record": 1,
+    "snapshot_sha256": "c3f48c7f233806b66e1e418e5ff1675ebb27e4880a2c5b7eb7085c05647bf65d",
+    "target_head": "fddd73d8d2f56c8a20d2808ee338b78b268d79fd",
+    "tree_observation": {
+      "after": {
+        "clean": true,
+        "content_hash": "ea834cf1f4d42e9686cb193b4dc8a32375a871984388cba64d891e524ed1be7a",
+        "head": "fddd73d8d2f56c8a20d2808ee338b78b268d79fd",
+        "paths": 1,
+        "tree": "fe41c9042b308074acfe71530d26c72b30341663"
+      },
+      "before": {
+        "clean": true,
+        "content_hash": "ea834cf1f4d42e9686cb193b4dc8a32375a871984388cba64d891e524ed1be7a",
+        "head": "fddd73d8d2f56c8a20d2808ee338b78b268d79fd",
+        "paths": 1,
+        "tree": "fe41c9042b308074acfe71530d26c72b30341663"
+      },
+      "measurements": {
+        "exec_log_sha256": null,
+        "network": "unverified",
+        "network_source": "unverified",
+        "scope": "full"
+      },
+      "version": 1
+    }
+  },
+  "reviewer": "claude/actual-upstream",
+  "reviewer_evidence": {
+    "gateway_evidence": {
+      "allowance": {
+        "limit": 4,
+        "remaining": 2,
+        "used": 2
+      },
+      "environment": "dev",
+      "generation": 3,
+      "pending_requests": 0,
+      "registration_id": "44444444-4444-4444-8444-444444444444",
+      "requests": [
+        {
+          "attempts": 1,
+          "initiator": "user",
+          "outcome": "ok",
+          "provider": "github-copilot",
+          "request_id": "f4176a98-b577-47e9-89cc-3b50b0f8a538",
+          "requested_model": "requested-alias",
+          "response_model": "actual-upstream",
+          "upstream_model": "actual-upstream"
+        }
+      ],
+      "run_id": "9549c046-5203-439e-96ca-c9c5281fa2d8",
+      "schema_version": 1,
+      "session_id": 17,
+      "state": "sealed"
+    },
+    "gateway_log": "review.packet",
+    "gateway_status_before": {
+      "environment": "dev",
+      "generation": 3,
+      "registration_id": "44444444-4444-4444-8444-444444444444",
+      "remainingRequests": 3,
+      "session_id": 17,
+      "usedRequests": 1
+    },
+    "kind": "gateway_log",
+    "models": [
+      "claude/actual-upstream"
+    ],
+    "requested_model": "requested-alias",
+    "runtime": "claude",
+    "session_id": "9549c046-5203-439e-96ca-c9c5281fa2d8",
+    "snapshot_sha256": "c3f48c7f233806b66e1e418e5ff1675ebb27e4880a2c5b7eb7085c05647bf65d",
+    "sources": [
+      {
+        "bytes": 3294,
+        "path": "review.packet",
+        "sha256": "932fb14c1e93badf63102b23581878ae562a13013373ec6604dbb4301487dbc2"
+      }
+    ]
+  },
+  "schema": 5,
+  "scope": "full",
+  "status": "ran"
+}

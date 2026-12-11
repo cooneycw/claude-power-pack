@@ -1,0 +1,8 @@
+{
+  "upstream-model": {"path": ["reviewer_evidence", "gateway_evidence", "requests", 0, "upstream_model"], "value": "forged-model"},
+  "foreign-session": {"path": ["reviewer_evidence", "gateway_evidence", "session_id"], "value": 999},
+  "unsealed": {"path": ["reviewer_evidence", "gateway_evidence", "state"], "value": "open"},
+  "snapshot-mismatch": {"path": ["reviewed_artifact", "snapshot_sha256"], "value": "0000000000000000000000000000000000000000000000000000000000000000"},
+  "observation-changed": {"path": ["reviewed_artifact", "tree_observation", "after", "content_hash"], "value": "0000000000000000000000000000000000000000000000000000000000000000"},
+  "identity-mismatch": {"path": ["reviewer"], "value": "claude/forged-model"}
+}

@@ -1,0 +1,50 @@
+# copilot-run
+
+`scripts/copilot-run.py` owns `/copilot:ask` and `/copilot:code_review` (#2036).
+Use Python 3.11+, Git and the Claude CLI, with the paired `lib/copilot.py` and
+receipt helper from the same CPP bundle. The Claude-only command family is
+installed by normal command-family discovery; it has no generated Codex skill.
+
+`ask` and `code-review` require `--model`, `--output` and a question or review
+instructions on stdin. `--root` selects the source repository; `code-review`
+also accepts `--base` (default `origin/main`). The output must be a new file
+outside the checkout. It is published with private permissions after success.
+
+The child environment is constructed from empty (the `env -i` allowlist
+semantics) using a Python subprocess environment, so the gateway key never
+appears in argv. Only the session's `ANTHROPIC_BASE_URL` and
+`ANTHROPIC_AUTH_TOKEN` pair, explicit runtime paths/settings, retry cap zero
+and a launcher-selected run correlation header reach the child. Parent API
+keys, gateway custom headers, session credentials, proxy and provider settings
+are excluded. A fresh private HOME and disabled setting sources, hooks, MCP
+servers and slash commands prevent ambient child configuration discovery.
+
+The invocation exposes only Read/Grep/Glob and explicitly denies
+Edit/Write/NotebookEdit/Bash/WebFetch. Committed Git blobs are materialized as
+0444 files under 0555 directories; source and snapshot endpoints must remain
+unchanged. The child has the caller's ordinary same-user read capability:
+these controls do not establish an OS credential-read sandbox. Symlinks,
+submodules and tracked edits are refused. Receipt-bound reviews also reject
+untracked source changes. Git archive export rules do not alter the snapshot.
+
+The gateway owns the request cap. The helper reads remaining allowance, waits
+for the child, seals the run, then fetches the immutable own-session gateway
+log. Missing proof or any mismatch refuses output. The upstream provider/model
+comes from that log, never the requested model or the child transcript echo.
+The receipt writer re-fetches the gateway record at WRITE, reconstructs the
+committed snapshot digest and binds actual before/after observations. Offline
+validation checks retained shape only. Local records remain session-writable.
+
+The model-proof extension has owner approval in
+[Kyle #3009](https://github.com/cooneycw/kyle/issues/3009#issuecomment-7618192342).
+The exact schema remains behind a provisional seam until the gateway's
+committed producer fixture is available. No production reachability or actual
+Claude CLI version is qualified by the local fake-child tests.
+
+`validate --input FILE` checks retained gateway evidence structure and prints
+that limited claim. Success exits 0. Any unreadable, unavailable, unsealed or
+inconsistent proof exits 3 with no receipt claim; argument errors exit 2.
+`controls/copilot-run` exercises the actual validation CLI against committed
+GOOD/BAD inputs and a constructed identity-blind anchor. Focused tests cover
+the env scrub, local Messages headers, source snapshots, sealing, actual
+launcher-to-receipt output, authenticated refetch and refused modified packets.

@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import copy
 import json
 import os
 import shutil
 import subprocess
 import sys
 import threading
+import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -18,7 +20,10 @@ from lib import copilot
 
 @pytest.fixture
 def fake_gateway():
-    state = {"status": 200, "body": {"remainingRequests": 3, "usedRequests": 1}, "requests": []}
+    state = {"status": 200, "body": {
+        "remainingRequests": 3, "usedRequests": 1, "environment": "dev", "session_id": 17,
+        "generation": 3, "registration_id": "44444444-4444-4444-8444-444444444444",
+    }, "requests": [], "audit": []}
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *args):
@@ -26,13 +31,45 @@ def fake_gateway():
 
         def do_GET(self):
             state["requests"].append({"path": self.path, "headers": dict(self.headers)})
-            self.send_response(state["status"])
+            receipt = self.path.startswith("/v1/receipts/")
+            self.send_response(404 if receipt and "receipt" not in state else state["status"])
             self.send_header("Content-Type", "application/json")
             if state["status"] == 302:
                 self.send_header("Location", "/v1/redirect-target")
             self.end_headers()
-            content = state["body"]
+            content = state.get("receipt", {}) if receipt else state["body"]
             self.wfile.write(content if isinstance(content, bytes) else json.dumps(content).encode())
+
+        def do_POST(self):
+            body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            state["requests"].append({"path": self.path, "headers": dict(self.headers), "body": body})
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            if self.path.endswith("/seal"):
+                run_id = self.path.split("/")[-2]
+                scope = state["body"]
+                state["receipt"] = {
+                    "schema_version": 1, "run_id": run_id, "environment": scope["environment"],
+                    "session_id": scope["session_id"], "generation": scope["generation"],
+                    "registration_id": scope["registration_id"], "state": "sealed", "pending_requests": 0,
+                    "requests": sorted(state["audit"], key=lambda item: item["request_id"]),
+                    "allowance": {"used": scope["usedRequests"] + len(state["audit"]),
+                                  "remaining": scope["remainingRequests"] - len(state["audit"]),
+                                  "limit": scope["usedRequests"] + scope["remainingRequests"]},
+                }
+                self.wfile.write(json.dumps(state["receipt"]).encode())
+                return
+            state["audit"].append({
+                "request_id": str(uuid.uuid4()), "provider": "github-copilot", "requested_model": body["model"],
+                "upstream_model": "actual-upstream", "response_model": "actual-upstream",
+                "initiator": "user", "attempts": 1, "outcome": "ok",
+            })
+            self.wfile.write(json.dumps({
+                "id": "msg_fixture", "type": "message", "role": "assistant", "model": "actual-upstream",
+                "content": [{"type": "text", "text": state.get("answer", "fixture answer")}], "stop_reason": "end_turn",
+                "stop_sequence": None, "usage": {"input_tokens": 1, "output_tokens": 2},
+            }).encode())
 
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     worker = threading.Thread(target=server.serve_forever, daemon=True)
@@ -106,7 +143,7 @@ def test_env_drops_planted_credentials_and_custom_headers(tmp_path):
         "GITHUB_TOKEN": "planted-github-token",
         "KYLE_MCP_TOKEN": "planted-session-token",
     }
-    parent = dict(os.environ, **planted)
+    parent = dict(planted)
     parent.update({
         "ANTHROPIC_BASE_URL": "http://127.0.0.1:1",
         "ANTHROPIC_AUTH_TOKEN": "fixture-gateway-auth",
@@ -237,7 +274,199 @@ print(json.dumps({'type': 'result', 'session_id': sid, 'subtype': 'success', 'is
     for name in ("ANTHROPIC_API_KEY", "GITHUB_TOKEN", "KYLE_MCP_TOKEN"):
         monkeypatch.setenv(name, "planted-not-for-child")
     assert os.environ["ANTHROPIC_API_KEY"] == "planted-not-for-child"
-    parent = dict(os.environ, ANTHROPIC_BASE_URL="http://127.0.0.1:1", ANTHROPIC_AUTH_TOKEN="fixture-auth")
+    parent = {"PATH": os.environ.get("PATH", os.defpath), "ANTHROPIC_API_KEY": "planted-not-for-child",
+              "GITHUB_TOKEN": "planted-not-for-child", "KYLE_MCP_TOKEN": "planted-not-for-child",
+              "ANTHROPIC_BASE_URL": "http://127.0.0.1:1", "ANTHROPIC_AUTH_TOKEN": "fixture-auth"}
     result = copilot.launch(repo, "question through stdin", "requested-alias", parent, binary=str(fake))
     assert result["answer"] == "answer"
     assert result["source"] == copilot.source_identity(repo)
+
+
+@pytest.fixture
+def gateway_child(tmp_path):
+    fake = tmp_path / "claude"
+    fake.write_text(f"#!{sys.executable}\n" + '''
+import json, os, sys, urllib.request
+args = sys.argv[1:]
+sid = args[args.index('--session-id') + 1]
+model = args[args.index('--model') + 1]
+header, value = os.environ['ANTHROPIC_CUSTOM_HEADERS'].split(': ', 1)
+headers = {'Content-Type': 'application/json', header: value,
+           'Authorization': 'Bearer ' + os.environ['ANTHROPIC_AUTH_TOKEN']}
+if 'ANTHROPIC_API_KEY' in os.environ:
+    headers['x-api-key'] = os.environ['ANTHROPIC_API_KEY']
+payload = {'model': model, 'max_tokens': 16, 'messages': [{'role': 'user', 'content': sys.stdin.read()}]}
+request = urllib.request.Request(os.environ['ANTHROPIC_BASE_URL'] + '/v1/messages',
+    data=json.dumps(payload).encode(), headers=headers)
+with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(request) as response:
+    value = json.load(response)
+# Model echo is intentionally different from the fake gateway's upstream id.
+print(json.dumps({'type': 'assistant', 'session_id': sid, 'message': {'model': model, 'content': value['content']}}))
+print(json.dumps({'type': 'result', 'session_id': sid, 'subtype': 'success',
+                  'is_error': False, 'result': value['content'][0]['text']}))
+''')
+    fake.chmod(0o755)
+    return fake
+
+
+def test_fake_child_calls_only_local_gateway_with_scrubbed_headers(repo, fake_gateway, gateway_child):
+    parent = {"PATH": os.environ.get("PATH", os.defpath), **fake_gateway["environment"]}
+    assert parent["ANTHROPIC_API_KEY"] == "planted-parent-key"
+    output = copilot.launch(repo, "local only", "requested-alias", parent, binary=str(gateway_child))
+    [request] = fake_gateway["requests"]
+    assert request["path"] == "/v1/messages"
+    assert request["headers"]["Authorization"] == "Bearer fixture-session-key"
+    assert "x-api-key" not in {key.lower() for key in request["headers"]}
+    assert request["headers"]["X-Cpp-Copilot-Run-Id"] == output["run_id"]
+    assert request["body"]["messages"][0]["content"] == "local only"
+    assert output["records"][0]["message"]["model"] == "requested-alias"
+    assert output["answer"] == "fixture answer"
+
+
+def test_child_can_read_a_linked_worktree_snapshot(repo, tmp_path, fake_gateway, gateway_child):
+    if shutil.which("git") is None:
+        pytest.skip("linked-worktree snapshot requires git")
+    linked = tmp_path / "linked"
+    subprocess.run(["git", "-C", str(repo), "worktree", "add", "-qb", "linked", str(linked)], check=True)
+    assert (linked / ".git").is_file(), "fixture must be a linked worktree"
+    parent = {"PATH": os.environ.get("PATH", os.defpath), **fake_gateway["environment"]}
+    result = copilot.launch(linked, "question", "requested-alias", parent, binary=str(gateway_child))
+    assert result["source"] == copilot.source_identity(repo)
+    assert result["answer"] == "fixture answer"
+
+
+def gateway_fixture():
+    return json.loads((Path(__file__).parent / "fixtures/copilot/gateway-evidence.fixture").read_text())
+
+
+def test_gateway_identity_uses_upstream_log_not_requested_alias():
+    value = gateway_fixture()
+    assert value["requested_model"] != value["gateway_evidence"]["requests"][0]["upstream_model"]
+    assert copilot.gateway_identity(
+        value["gateway_evidence"], value["run_id"], value["requested_model"], value["gateway_status_before"],
+    ) == "claude/actual-upstream"
+
+
+BAD_CASES = json.loads((Path(__file__).parent / "fixtures/copilot/gateway-bad-cases.fixture").read_text())
+
+
+@pytest.mark.parametrize("case", BAD_CASES)
+def test_committed_gateway_bad_cases_refuse_identity(case):
+    value = gateway_fixture()
+    mutation = BAD_CASES[case]
+    target = value
+    for part in mutation["path"][:-1]:
+        target = target[part]
+    target[mutation["path"][-1]] = mutation["value"]
+    assert target[mutation["path"][-1]] == mutation["value"]
+    with pytest.raises(copilot.CopilotUnavailable, match="upstream identity unavailable"):
+        copilot.gateway_identity(
+            value["gateway_evidence"], value["run_id"], value["requested_model"], value["gateway_status_before"],
+        )
+
+
+def test_gateway_identity_refuses_duplicate_request_id():
+    value = gateway_fixture()
+    packet = value["gateway_evidence"]
+    packet["requests"].append(copy.deepcopy(packet["requests"][0]))
+    assert packet["requests"][0]["request_id"] == packet["requests"][1]["request_id"]
+    with pytest.raises(copilot.CopilotUnavailable, match="upstream identity unavailable"):
+        copilot.gateway_identity(packet, value["run_id"], value["requested_model"], value["gateway_status_before"])
+
+
+@pytest.fixture
+def review_run(repo, tmp_path, fake_gateway, gateway_child):
+    if shutil.which("git") is None:
+        pytest.skip("review binding requires git")
+    (repo / "source.py").write_text("answer = 43\n")
+    subprocess.run(["git", "-C", str(repo), "commit", "-qam", "change"], check=True)
+    fake_gateway["answer"] = "## Findings\n\nNone - no defects found."
+    parent = {"PATH": os.environ.get("PATH", os.defpath), "HOME": str(tmp_path), **fake_gateway["environment"]}
+    parent["PATH"] = str(gateway_child.parent) + os.pathsep + parent.get("PATH", os.defpath)
+    output = tmp_path / "review.packet"
+    root = Path(__file__).resolve().parents[1]
+    result = subprocess.run(
+        [sys.executable, str(root / "scripts/copilot-run.py"), "code-review", "--model", "requested-alias",
+         "--root", str(repo), "--base", "HEAD^", "--output", str(output)],
+        input="Inspect the change", text=True, capture_output=True, env=parent,
+    )
+    assert result.returncode == 0, result.stderr
+    return {"repo": repo, "output": output, "env": parent, "root": root, "gateway": fake_gateway, "tmp": tmp_path}
+
+
+def writer_command(e):
+    rollout = e["tmp"] / "implementer.jsonl"
+    rollout.write_text("\n".join(json.dumps(record) for record in [
+        {"type": "session_meta", "payload": {"id": "fixture-implementer"}},
+        {"type": "turn_context", "payload": {"model": "implementer-model"}},
+    ]) + "\n")
+    return [sys.executable, str(e["root"] / "scripts/counter-model-receipt.py"),
+         "write", "--dir", str(e["tmp"] / "receipts"), "--issue", "2036", "--branch", "fixture",
+         "--status", "ran", "--scope", "full", "--review-base", "HEAD^",
+         "--implementer-rollout", str(rollout), "--reviewer-gateway-log", str(e["output"]),
+         "--review-limitation", "network-unprobed"]
+
+
+def test_actual_launcher_output_feeds_receipt_writer_and_validator(review_run):
+    if shutil.which("git") is None:
+        pytest.skip("review binding requires git")
+    e = review_run
+    packet = json.loads(e["output"].read_text())
+    assert packet["identity"] == "claude/actual-upstream"
+    assert packet["records"][0]["message"]["model"] == "requested-alias"
+    assert [request["path"] for request in e["gateway"]["requests"]] == [
+        "/v1/status", "/v1/messages", f"/v1/receipts/{packet['run_id']}/seal", f"/v1/receipts/{packet['run_id']}",
+    ]
+    result = subprocess.run(
+        writer_command(e),
+        cwd=e["repo"], env=e["env"], text=True, capture_output=True,
+    )
+    assert result.returncode == 0, result.stderr
+    receipts = e["tmp"] / "receipts"
+    [receipt_path] = receipts.glob("*.json")
+    receipt = json.loads(receipt_path.read_text())
+    assert receipt["reviewer"] == "claude/actual-upstream"
+    assert receipt["reviewer_evidence"]["kind"] == "gateway_log"
+    assert receipt["reviewed_artifact"]["method"] == "read-only-snapshot"
+    checked = subprocess.run(
+        [sys.executable, str(e["root"] / "scripts/counter-model-receipt.py"),
+         "validate", "--required", "--dir", str(receipts)],
+        cwd=e["repo"], env=e["env"], text=True, capture_output=True,
+    )
+    assert checked.returncode == 0, checked.stderr + checked.stdout
+
+
+@pytest.mark.parametrize("case", ["missing-evidence", "foreign-request", "response-mismatch", "forged-snapshot",
+                                  "changed-source", "endpoint-unavailable", "same-model"])
+def test_writer_refuses_bad_gateway_output_without_emitting_receipt(review_run, case):
+    if shutil.which("git") is None:
+        pytest.skip("review binding requires git")
+    e = review_run
+    command = writer_command(e)
+    packet = json.loads(e["output"].read_text())
+    if case == "missing-evidence":
+        packet["gateway_evidence"] = None
+        assert packet["gateway_evidence"] is None
+    elif case == "foreign-request":
+        packet["gateway_evidence"]["requests"][0]["request_id"] = "99999999-9999-4999-8999-999999999999"
+        assert packet["gateway_evidence"] != e["gateway"]["receipt"]
+    elif case == "response-mismatch":
+        packet["gateway_evidence"]["requests"][0]["response_model"] = "wrong-model"
+        assert packet["gateway_evidence"]["requests"][0]["response_model"] != "actual-upstream"
+    elif case == "forged-snapshot":
+        packet["snapshot_sha256"] = packet["reviewed_artifact"]["snapshot_sha256"] = "0" * 64
+        assert packet["snapshot_sha256"] == "0" * 64
+    elif case == "changed-source":
+        (e["repo"] / "source.py").write_text("unreviewed change\n")
+        assert (e["repo"] / "source.py").read_text() == "unreviewed change\n"
+    elif case == "endpoint-unavailable":
+        e["gateway"]["status"] = 404
+        assert e["gateway"]["status"] == 404
+    else:
+        rollout = e["tmp"] / "implementer.jsonl"
+        rollout.write_text(rollout.read_text().replace("implementer-model", "actual-upstream"))
+        assert '"model": "actual-upstream"' in rollout.read_text()
+    e["output"].write_text(json.dumps(packet))
+    result = subprocess.run(command, cwd=e["repo"], env=e["env"], text=True, capture_output=True)
+    assert result.returncode != 0, result.stdout
+    assert not (e["tmp"] / "receipts").exists(), "refusal emitted a receipt"

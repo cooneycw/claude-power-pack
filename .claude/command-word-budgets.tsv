@@ -74,6 +74,8 @@
 242	claude-md/help.md
 1396	claude-md/lint.md
 1613	codex/ask.md
+395	copilot/ask.md
+465	copilot/code_review.md
 9789	codex/auto.md
 2593	codex/code_review.md
 1134	codex/exec.md

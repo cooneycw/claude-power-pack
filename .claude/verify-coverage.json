@@ -36,6 +36,11 @@
     "Maintained cpp/update refresh and guarded summary use the registered make:host-update-command-check fixture target; native probe work remains B2b-2."
   ],
   "scripts": {
+    "copilot-run.py": {
+      "class": "tested",
+      "consumer": "tests/test_copilot.py",
+      "reason": "Runs a read-only env-scrubbed Claude child and validates sealed own-session gateway evidence; committed controls/copilot-run exercises the refusal boundary"
+    },
     "bash-prep.sh": {
       "class": "not-a-checker",
       "reason": "prepares a bash environment for /cpp:init; it issues no verdict"
