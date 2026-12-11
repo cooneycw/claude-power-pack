@@ -98,6 +98,40 @@ tests are included in the full `validate` CI suite and explicitly skipped on
 non-root hosts; that skip is not root execution evidence.
 
 
+## Pytest does not re-run an unmodified control (#2041)
+
+The maintained gate - `make negative-controls` in `make verify`, and
+Woodpecker's strict `negative-controls` step - runs every registration
+unmodified, and its PASS already means every case scored as expected and every
+anchor missed every known-bad case. A `pytest` node that runs one real control
+with nothing changed and asserts that PASS repeats the gate's work, so six such
+nodes were replaced by `tests/negative_control_structure.py`: an in-process
+check that the registration marker is discovered in the expected source, the
+manifest is bound to that gate (and, for a Makefile registration, to the rule
+directly below the marker), its cases and anchors exist, its signals compile,
+and pinned cases keep their expectations. `tests/test_negative_control_structure.py`
+holds the committed cases that make it fail: a deleted marker with
+`control.json` still on disk, a manifest bound to a neighbouring gate, and a
+wrong Make target. Nodes that inject an environment, mutate a fixture, compare
+current against anchor directly, test the selector, or read provenance still
+run the harness; the node-by-node audit is
+[docs/measurements/negative-control-caller-audit-2041.md](../measurements/negative-control-caller-audit-2041.md).
+
+What this gives up: `make test` alone no longer proves those six controls
+discriminate. `make verify` and CI still do.
+
+Focused workflow when you change a gate or its control:
+
+```bash
+uv run --extra dev pytest -n 0 tests/test_negative_control_structure.py <the gate's own test module>
+python3 scripts/check-negative-controls.py --control controls/<name> --strict
+```
+
+The first proves the registration is still where the gate population expects
+it; the second proves the control still discriminates. Neither replaces the
+other.
+
+
 ## Prose preservation (#1999)
 
 These source-indexed excerpts preserve rationale removed from the live files

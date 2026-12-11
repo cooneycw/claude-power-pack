@@ -13,6 +13,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from tests.negative_control_structure import assert_structure
 from tests.test_cpp_init_mcp_registration import initialize_mcp
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -227,18 +228,17 @@ def test_preset_capabilities_are_selections_not_success_observations(tmp_path, t
     assert run(tmp_path, "summary").returncode == 1
 
 
-@pytest.mark.skipif(shutil.which("bash") is None or shutil.which("python3") is None, reason="requires bash and python3")
-def test_registered_controls_discriminate_and_repaired_cases_stop_detection():
-    result = subprocess.run([
-        sys.executable, str(ROOT / "scripts/check-negative-controls.py"),
-        "--root", str(ROOT), "--control", "controls/cpp-install-receipt", "--strict",
-    ], capture_output=True, text=True, timeout=30)
-    assert result.returncode == 0, result.stdout + result.stderr
-    assert "NEGATIVE_CONTROL_VERDICT: PASS" in result.stdout
-    for case in ("bad-nonzero", "bad-missing-offered", "bad-old-green-write-fails", "bad-summary-read"):
-        assert f"on case {case}: missed the known-bad input (blind, as required)" in result.stdout
-    for case in ("good-repaired-nonzero", "good-repaired-offered", "good-repaired-write", "good-repaired-summary"):
-        assert f"case {case}: expected=GOOD observed=GOOD" in result.stdout
+def test_registered_control_keeps_its_bad_and_repaired_cases():
+    """The control's end-to-end PASS - every bad case BAD and missed by the
+    blind anchor, every repaired case GOOD - is the maintained
+    `negative-controls` gate's job (#2041). This pins that it stays registered
+    on this script and still declares those cases with those expectations."""
+    assert_structure("controls/cpp-install-receipt", "scripts/cpp-install-receipt.py", cases={
+        **dict.fromkeys(("bad-nonzero", "bad-missing-offered", "bad-old-green-write-fails",
+                         "bad-summary-read"), "BAD"),
+        **dict.fromkeys(("good-repaired-nonzero", "good-repaired-offered", "good-repaired-write",
+                         "good-repaired-summary"), "GOOD"),
+    })
 
 
 def test_explicit_revision_does_not_invoke_git(monkeypatch):
