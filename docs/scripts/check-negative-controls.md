@@ -120,16 +120,23 @@ run the harness; the node-by-node audit is
 What this gives up: `make test` alone no longer proves those six controls
 discriminate. `make verify` and CI still do.
 
-Focused workflow when you change a gate or its control:
+Focused workflow when you change a gate or its control, shown for
+`controls/check-test-binary-guards`:
 
 ```bash
-uv run --extra dev pytest -n 0 tests/test_negative_control_structure.py <the gate's own test module>
-python3 scripts/check-negative-controls.py --control controls/<name> --strict
+uv run --extra dev pytest -n 0 \
+    "tests/test_negative_controls.py::test_the_real_control_is_registered_and_bound_to_its_gate"
+python3 scripts/check-negative-controls.py --control controls/check-test-binary-guards --strict
 ```
 
-The first proves the registration is still where the gate population expects
-it; the second proves the control still discriminates. Neither replaces the
-other.
+The first proves that control is still registered and bound where the gate
+population expects it; the second proves it still discriminates. Neither
+replaces the other. The pytest half exists only for a control some node calls
+`assert_structure` on (the six converted ones today); for any other control,
+the scoped harness run is the whole focused check, and its
+`NEGATIVE_CONTROL_REGISTERED: 1` line is what shows the registration was found.
+`tests/test_negative_control_structure.py` tests the check itself on copied
+registrations; it says nothing about any real control.
 
 
 ## Prose preservation (#1999)

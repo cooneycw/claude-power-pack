@@ -19,10 +19,13 @@ What this checks, per control:
 * the manifest's `gate` resolves, through the census rule's `parse_gate`, to
   that same source file, and - for a Makefile registration - names the target
   of the rule directly below the marker;
-* it declares an `invocation`, a non-empty `cases` list whose inputs exist,
-  and at least one anchor whose file exists;
-* `detect_signal` (and any `good_signal`) compiles, and `detect_signal` does
-  not match empty output;
+* for a Makefile registration, the rule has a recipe and the manifest's
+  `invocation` asks plain `make -f {gate}` for exactly `{target}` (the
+  harness's own `make_invocation_problem`);
+* it declares an `invocation`, a non-empty `cases` list whose inputs exist and
+  are distinct (a case redirected to a sibling's input keeps its name and
+  expectation but is never run), and at least one anchor whose file exists;
+* `detect_signal` and any `good_signal` compile and do not match empty output;
 * optionally, the named cases carry the named expectations.
 
 What it does NOT check: whether the control DISCRIMINATES. That is behaviour,
@@ -109,6 +112,11 @@ def structure_problems(
                 problems.append(
                     f"the marker for {control_rel} sits above {targets}, not {make_target!r}"
                 )
+            elif not _has_recipe(root / source_rel, make_target):
+                problems.append(f"make target {make_target!r} has no recipe line under its rule")
+            why = harness.make_invocation_problem(spec.get("invocation") or [])
+            if why is not None:
+                problems.append(why)
         elif gate_ref.kind != "file":
             problems.append(f"expected a file gate, got {gate_ref.kind}")
 
@@ -118,9 +126,16 @@ def structure_problems(
     if not isinstance(declared, list) or not declared:
         problems.append("control.json declares no cases")
         declared = []
+    seen: dict[str, str] = {}
     for case in declared:
         if not (root / control_rel / case.get("input", "\0")).is_dir():
             problems.append(f"case input missing: {case.get('input')}")
+        other = seen.setdefault(str(case.get("input")), str(case.get("name")))
+        if other != case.get("name"):
+            problems.append(
+                f"cases {other} and {case.get('name')} share input {case.get('input')}, so one "
+                "known input is scored twice and the other is never run"
+            )
     anchors = spec.get("anchors") or []
     if not anchors:
         problems.append("control.json declares no anchor, so nothing proves the control can fail")
@@ -136,9 +151,13 @@ def structure_problems(
         except re.error as exc:
             problems.append(f"detect_signal is not a usable regex: {exc}")
     if "good_signal" in spec:
+        good = spec["good_signal"]
         try:
-            re.compile(spec["good_signal"], re.MULTILINE)
-        except (re.error, TypeError) as exc:
+            if not isinstance(good, str) or not good.strip():
+                problems.append("good_signal is not a usable pattern")
+            elif re.compile(good, re.MULTILINE).search(""):
+                problems.append(f"good_signal /{good}/ matches empty output")
+        except re.error as exc:
             problems.append(f"good_signal is not a usable regex: {exc}")
 
     have = {case.get("name"): case.get("expect") for case in declared}
@@ -148,6 +167,16 @@ def structure_problems(
         elif have[name] != expect:
             problems.append(f"case {name} expects {have[name]}, pinned {expect}")
     return problems
+
+
+def _has_recipe(makefile: Path, target: str) -> bool:
+    """True when a tab-indented recipe line follows `target:`'s rule line."""
+    lines = makefile.read_text(encoding="utf-8").splitlines()
+    for index, line in enumerate(lines):
+        if line.split(":", 1)[0].split() == [target] and ":" in line:
+            following = lines[index + 1] if index + 1 < len(lines) else ""
+            return following.startswith("\t") and bool(following.strip())
+    return False
 
 
 def assert_structure(control_rel: str, source_rel: str, **kwargs) -> None:

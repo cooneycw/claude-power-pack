@@ -48,15 +48,25 @@ scripts-inventory marker checks.
 a real registration and requires the named problem: marker deleted with
 `control.json` still on disk; manifest bound to a neighbouring gate; marker
 moved to the neighbouring source; Makefile manifest naming the wrong target;
-marker no longer directly above its rule; a pinned case renamed or flipped;
-anchors removed and an empty-matching `detect_signal`.
+marker no longer directly above its rule; Make rule with its recipe deleted;
+an invocation asking make for the neighbouring target; a pinned case flipped,
+renamed in the manifest, or redirected to a sibling case's input (name and
+expectation unchanged); anchors removed and an empty-matching `detect_signal`
+or `good_signal`.
 
 Red run: with the helper blinded to accept any control whose `control.json`
 exists, and to ignore gate and Make-target binding, three nodes fail
 (`test_a_deleted_marker_fails_although_control_json_is_still_on_disk`,
 `test_a_manifest_bound_to_a_neighbouring_gate_fails`,
 `test_a_manifest_naming_the_wrong_make_target_fails`); the real helper passes
-all eight.
+all of them.
+
+Second red run, after the counter-model review: the four cases added for its
+findings (sibling-input redirect, deleted recipe, neighbouring-target
+invocation, empty-matching `good_signal`) fail against the helper as first
+committed (`a669ac7d`) and pass against the fixed one. The manifest-rename
+case passes on both: that finding was about what the test exercised, not a
+missing diagnostic.
 
 ## Measurements
 
@@ -107,8 +117,14 @@ Serial (`-n 0 -p no:randomly`), same host and toolchain (uv-managed CPython
 | base | 317 | 315 | 2 | 36.1 s | 39.5 s |
 | candidate | 325 | 323 | 2 | 23.7 s | 26.4 s |
 
-The candidate selects the same 317 nodes (six renamed) plus the 8 new
-structural-check nodes.
+The candidate selects the same 317 nodes (six renamed) plus the 8
+structural-check nodes it had at `a669ac7d`; the review fixes later added 4
+more, and all 12 run in 0.4 s serial. Harness launches in these modules change
+only in the six converted nodes: no other node's body changed, so the
+module-level launch delta is the six-node row above and was not separately
+instrumented.
+
+VERIFY_SECTION
 
 No `make test` or `validate` wall-time reduction is claimed: a matched
 full-suite measurement was not taken.
