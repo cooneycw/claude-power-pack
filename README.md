@@ -243,7 +243,7 @@ had no GitHub Release; later releases include the published
 Further release/tag decisions remain the operator checkpoint
 tracked at [#1278](https://github.com/cooneycw/claude-power-pack/issues/1278).
 
-### v15.1.0 (2026-12-10)
+### v15.1.0 (2026-12-11)
 
 Set `CODEX_HOME` to an existing file-backed Codex login directory before using
 `/codex:code_review` or `/codex:auto`. Both runners use a private, filtered

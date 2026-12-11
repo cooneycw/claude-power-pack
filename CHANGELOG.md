@@ -2,19 +2,28 @@
 
 ## [Unreleased]
 
-## [15.1.0] - 2026-12-10
+## [15.1.0] - 2026-12-11
 
-### Required action for `/codex:code_review` and the review runner
+### Required action for `/codex:code_review`, `/codex:auto` and their runners
 
 Set `CODEX_HOME` to the directory holding a file-backed Codex login
 (`cli_auth_credentials_store = "file"`, a readable, nonempty `auth.json`) and
-an existing `sessions/` directory. If `CODEX_HOME` is unset, the runner reports
-`unavailable (CODEX_HOME is required for the dedicated Codex login)` and stops
-before starting Codex or producing a review result. See the
-[review runner admission checks](https://github.com/cooneycw/claude-power-pack/blob/dbf590f8135a2b8db83dfa84ab0d410404ed255f/scripts/codex-review-run.sh#L290-L299)
-and [login setup](https://github.com/cooneycw/claude-power-pack/blob/dbf590f8135a2b8db83dfa84ab0d410404ed255f/docs/scripts/codex-review-run.md#L47-L50).
+an existing `sessions/` directory. Both commands now stop before starting Codex
+when `CODEX_HOME` is unset; v15.0.0 fell back to `~/.codex` for review and to
+Codex's own login discovery for `/codex:auto`.
 
-Classified minor by owner decision (2026-12-10) despite #1278's acceptance-contract rule; consumers must apply the action above.
+- `/codex:code_review` reports
+  `unavailable (CODEX_HOME is required for the dedicated Codex login)` and
+  produces no review result. See the
+  [review runner admission checks](https://github.com/cooneycw/claude-power-pack/blob/dbf590f8135a2b8db83dfa84ab0d410404ed255f/scripts/codex-review-run.sh#L290-L299)
+  and [login setup](https://github.com/cooneycw/claude-power-pack/blob/dbf590f8135a2b8db83dfa84ab0d410404ed255f/docs/scripts/codex-review-run.md#L47-L50).
+- `/codex:auto` stops with
+  `STOP: CODEX_HOME is required for the dedicated Codex login` and
+  `CODEX_AUTO_EXIT=1` before admitting a prompt. See the
+  [implementation runner preflight](https://github.com/cooneycw/claude-power-pack/blob/dbf590f8135a2b8db83dfa84ab0d410404ed255f/scripts/codex-auto-run.sh#L32-L42).
+
+Classified minor by owner decision (2026-12-10) despite #1278's
+acceptance-contract rule; consumers must apply the action above.
 
 Four delivery PRs since v15.0.0: two minor changes (#2031 and #2029) and two
 patch fixes (#2020 and #2022). The v15.0.0 tag points to the release squash,
@@ -24,15 +33,15 @@ so all four commits in the raw tag-to-main log are new deliveries.
 
 - **Managed Codex runners** (#2024, #2025, PR #2029). `/codex:auto` now uses an
   installed execution runner for both initial and retry runs.
+- **Attestable model choices** (#2028, PR #2031). Rollout facts can now attest
+  `gpt-6.2-sol` at its listed effort. The writer still accepts the previously
+  reviewed reader seals.
 
 ### Changed
 
 - **Rollout reader compatibility** (#2019, PR #2020). The receipt writer accepts
   both independently reviewed reader seals for Kyle's metadata repair. The
   authenticated fetch and separate seal checks still apply.
-- **Attestable model choices** (#2028, PR #2031). Rollout facts can now attest
-  `gpt-6.2-sol` at its listed effort. The writer still accepts the previously
-  reviewed reader seals.
 - **Main-merge coordination** (#2021, PR #2022). Service-admitted merges record
   the actual squash commit and return a nonzero status if its main CI fails or
   is canceled. The legacy path still applies when service admission is off.
@@ -48,8 +57,10 @@ so all four commits in the raw tag-to-main log are new deliveries.
   accepted the same trust as the Claude session on 2026-12-10. The shipping
   runners do not enforce read isolation for these files in any mode or venue.
   The launcher is parked and [#2033](https://github.com/cooneycw/claude-power-pack/issues/2033)
-  is deprioritised.
-- The review runner refuses to launch Codex if two or more of the standard descriptors are closed (it cannot confirm a valid descriptor listing); a single closed standard descriptor runs. Tracked in the Nit Store (CPP #1957).
+  is deprioritized.
+- The review runner refuses to launch Codex if two or more of the standard
+  descriptors are closed (it cannot confirm a valid descriptor listing); a
+  single closed standard descriptor runs. Tracked in the Nit Store (CPP #1957).
 - `/codex:auto` also requires the explicit file-backed `CODEX_HOME` described
   above. In v15.0.0 it called `codex exec` directly and relied on Codex's login
   discovery when `CODEX_HOME` was unset. The managed runner now stops if it is
