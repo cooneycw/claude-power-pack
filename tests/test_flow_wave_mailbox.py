@@ -2216,7 +2216,9 @@ def _watch_between_polls(watch: int) -> bool:
     )
 
 
-def _await_heartbeat_stamps(wf: Path, watch: int, stamps: int, *, timeout: float = 15.0) -> int:
+def _await_heartbeat_stamps(
+    wf: Path, watch: int, stamps: int, *, timeout: float = 15.0, baseline: str | None = None,
+) -> int:
     """Wait for `stamps` NEW heartbeat values from a live `watch`; return the count.
 
     After its first poll, a watch stamps only once it has slept, bumped
@@ -2225,11 +2227,18 @@ def _await_heartbeat_stamps(wf: Path, watch: int, stamps: int, *, timeout: float
     are whole epoch seconds and polls are at least --interval (1 s) apart,
     so consecutive polls never write the same value. Short when the watch
     dies first.
+
+    `baseline` is the stamp to count from. Pass it when the stamp was read
+    BEFORE a trigger: read here instead, a poll that lands between the
+    trigger and this call would silently become the baseline.
     """
-    try:
-        last = wf.read_text().strip()
-    except FileNotFoundError:
-        last = ""
+    if baseline is not None:
+        last = baseline
+    else:
+        try:
+            last = wf.read_text().strip()
+        except FileNotFoundError:
+            last = ""
     seen = 0
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
@@ -2308,18 +2317,20 @@ def test_heartbeat_stamps_need_a_new_value_from_a_live_watch(tmp_path: Path) -> 
     holder = subprocess.Popen(["sleep", "60"], start_new_session=True)
     try:
         assert _await_heartbeat_stamps(wf, holder.pid, 1, timeout=0.5) == 0
-        threading.Timer(0.2, lambda: wf.write_text("1001\n")).start()
-        assert _await_heartbeat_stamps(wf, holder.pid, 1, timeout=5) == 1
+        # The new value is published before the call, against an explicit
+        # baseline, so no timer races the helper's own first read.
+        wf.write_text("1001\n")
+        assert _await_heartbeat_stamps(wf, holder.pid, 1, timeout=5, baseline="1000") == 1
     finally:
         _kill_quietly(holder.pid)
         holder.wait(timeout=10)
     assert not _pid_not_zombie(holder.pid), "precondition: the writer is gone"
-    late = threading.Timer(0.2, lambda: wf.write_text("1002\n"))
-    late.start()
+    wf.write_text("1002\n")
     started = time.monotonic()
-    assert _await_heartbeat_stamps(wf, holder.pid, 1, timeout=5) == 0
+    assert _await_heartbeat_stamps(wf, holder.pid, 1, timeout=5, baseline="1001") == 0, (
+        "a new value is not a poll once the watch that would have written it is dead"
+    )
     assert time.monotonic() - started < 2, "a dead watch must not wait out the deadline"
-    late.join()
 
 
 @requires_bash
@@ -2790,6 +2801,13 @@ class TestSupervise:
                 "the daemon never reached its first blocking watch cycle"
             )
             inner = _inner_watch_child(pid)
+            # Released only once that watch has COMPLETED an empty poll, so
+            # its first (arming) stamp is already written and cannot be
+            # mistaken below for a poll that happened after the release.
+            assert inner is not None and _wait_for(
+                lambda: not _pid_alive(inner) or _watch_between_polls(inner), timeout=15
+            ) and _pid_alive(inner), "the inner watch never finished its first poll"
+            stamp_before = _watch_file(tmp_path, WAVE, "1").read_text().strip()
             released = subprocess.run(
                 ["bash", str(registry), "release", "1", "--wave", WAVE, "--force"],
                 capture_output=True, text=True, env=env, check=False,
@@ -2800,8 +2818,8 @@ class TestSupervise:
             # release has polled again - a whole poll interval in which an
             # instant shutdown would already have taken it down (`stop_inner`)
             # - and then require the daemon and that SAME watch both alive.
-            assert inner is not None and _await_heartbeat_stamps(
-                _watch_file(tmp_path, WAVE, "1"), inner, 1
+            assert _await_heartbeat_stamps(
+                _watch_file(tmp_path, WAVE, "1"), inner, 1, baseline=stamp_before
             ) == 1, "the watch that was blocking at release never polled again"
             assert _pid_alive(pid) and _inner_watch_child(pid) == inner, (
                 "shutdown-on-release is bounded by one --timeout, not instant - "
@@ -3938,13 +3956,15 @@ class TestSupervisorNeverAcknowledges:
                 timeout=SURFACE_WAIT,
             )
             # Several re-arm cycles on the same unread message - counted
-            # (issue #2040), not a fixed 6 s: three cycles that each began
-            # after the first surface, so each re-armed against that mail.
-            # The spin check reads first: a spinning daemon's inner watches
-            # exit on their first poll and can be too short-lived to count,
-            # and the failure that matters is the spin, not the count.
+            # (issue #2040), not a fixed 6 s. A launch proves only that the
+            # PREVIOUS inner watch finished (and its surface, if any, was
+            # logged), so four post-trigger launches are three COMPLETED
+            # cycles that re-armed against that mail. The spin check reads
+            # first: a spinning daemon's inner watches exit on their first
+            # poll and can be too short-lived to count, and the failure that
+            # matters is the spin, not the count.
             cycles = _await_daemon_cycles(
-                _daemon_pid(tmp_path, WAVE, "1"), 3, after_trigger=True,
+                _daemon_pid(tmp_path, WAVE, "1"), 4, after_trigger=True,
                 timeout=SURFACE_WAIT,
             )
             surfaced = [
@@ -3952,7 +3972,7 @@ class TestSupervisorNeverAcknowledges:
                 if "surfaced" in ln
             ]
             assert len(surfaced) == 1, f"spun: {len(surfaced)} surfaces for one message"
-            assert cycles == 3, f"only {cycles} re-arm cycle(s) after the first surface"
+            assert cycles == 4, f"only {cycles} re-arm launch(es) after the first surface"
 
             # A HIGHER rev must still wake it - the watermark suppresses
             # repeats, never new mail.
@@ -3965,6 +3985,11 @@ class TestSupervisorNeverAcknowledges:
                 ]) == 2,
                 timeout=SURFACE_WAIT,
             ), "a second message did not wake the supervisor"
+            # ...and that second surface was the NEW revision, not a late
+            # repeat of the first: the daemon's watermark reached rev 2.
+            watermark = (tmp_path / "mb" / WAVE / ".supervise-1.surfaced").read_text()
+            revs = [int(ln.split()[1]) for ln in watermark.splitlines() if len(ln.split()) == 2]
+            assert revs and max(revs) == 2, f"watermark never reached rev 2: {watermark!r}"
         finally:
             self._teardown(tmp_path)
 
@@ -4629,14 +4654,36 @@ class TestLeakedSuperviseDaemonsAreReaped:
                             argv = Path(f"/proc/{{kid}}/cmdline").read_bytes().split(b"\\0")
                         except OSError:
                             continue
-                        if len(argv) >= 3 and argv[2] == b"watch":
+                        if (len(argv) >= 5 and argv[1] == MAILBOX.encode()
+                                and argv[2] == b"watch" and b"reapprobe" in argv):
                             return int(kid)
                     return None
 
-                while time.time() < deadline and inner_watch() is None:
+                def between_polls(pid):
+                    # BLOCKED, not merely exec'd: a completed empty poll and
+                    # the watch now in its `sleep "$INTERVAL"`.
+                    try:
+                        kids = Path(f"/proc/{{pid}}/task/{{pid}}/children").read_text().split()
+                    except OSError:
+                        return False
+                    for kid in kids:
+                        try:
+                            argv0 = Path(f"/proc/{{kid}}/cmdline").read_bytes().split(b"\\0")[0]
+                        except OSError:
+                            continue
+                        if os.path.basename(argv0) == b"sleep":
+                            return True
+                    return False
+
+                inner = None
+                while time.time() < deadline:
+                    inner = inner_watch()
+                    if inner is not None and between_polls(inner):
+                        break
                     time.sleep(0.05)
-                inner = inner_watch()
-                assert inner is not None, "the daemon never armed its inner watch"
+                assert inner is not None and between_polls(inner), (
+                    "the daemon's inner watch never blocked between polls"
+                )
                 Path(INNER_OUT).write_text(str(inner))
                 # The leak this suite actually suffers: the test ends without
                 # ever reaching a kill call.
@@ -4645,16 +4692,16 @@ class TestLeakedSuperviseDaemonsAreReaped:
         )
 
         result = pytester.runpytest_subprocess("-p", "no:cacheprovider", "-q")
-        result.assert_outcomes(failed=1)
-        # Failed for the INTENDED reason, past an active inner watch - not on
-        # a setup precondition before the daemon was mid-watch (issue #2040).
-        result.stdout.fnmatch_lines(["*deliberate failure - this test never kills its daemon*"])
-
-        assert pid_out.exists(), "the sub-run never recorded a daemon pid"
-        pid = int(pid_out.read_text().strip())
-        assert inner_out.exists(), "the sub-run never saw the daemon's inner watch"
-        inner = int(inner_out.read_text().strip())
+        pid = int(pid_out.read_text().strip()) if pid_out.exists() else None
+        inner = int(inner_out.read_text().strip()) if inner_out.exists() else None
         try:
+            result.assert_outcomes(failed=1)
+            # Failed for the INTENDED reason, past a BLOCKED inner watch -
+            # not on a setup precondition before the daemon was mid-watch
+            # (issue #2040).
+            result.stdout.fnmatch_lines(["*deliberate failure - this test never kills its daemon*"])
+            assert pid is not None, "the sub-run never recorded a daemon pid"
+            assert inner is not None, "the sub-run never saw the daemon's inner watch block"
             assert not _pid_not_zombie(pid), (
                 f"daemon {pid} survived a failing test's teardown - the autouse "
                 "reaper in tests/conftest.py did not run, or did not finish"
@@ -4663,8 +4710,16 @@ class TestLeakedSuperviseDaemonsAreReaped:
                 f"inner watch {inner} outlived its reaped daemon {pid}"
             )
         finally:
-            # Never let THIS test become the leak it is about.
-            kill_supervise_daemon(pid)
+            # Never let THIS test become the leak it is about. The inner watch
+            # is reparented if its daemon dies first, so it is cleaned up on
+            # its own - and only while its argv still proves it is OUR watch,
+            # never a stranger that recycled the pid.
+            if pid is not None:
+                kill_supervise_daemon(pid)
+            if inner is not None and _pid_not_zombie(inner):
+                argv = _cmdline(inner)
+                if argv[1:3] == [str(MAILBOX), "watch"] and "reapprobe" in argv:
+                    _kill_quietly(inner)
 
     def test_a_recycled_pid_is_not_reaped_just_because_a_pidfile_names_it(
         self, tmp_path: Path
@@ -5364,7 +5419,13 @@ class TestIssue1260MessagingNeitherLosesNorFabricatesState:
             # CONTROL: with its session alive the watch keeps polling. Counted
             # (issue #2040), not a fixed 3 s: each new heartbeat follows an
             # owner-gone check that let the watch carry on.
-            assert _await_heartbeat_stamps(_watch_file(tmp_path, wave, "r1"), watch, 2) == 2, (
+            # Baseline taken only after a completed empty poll, so the arming
+            # stamp is already written and is never counted as a later poll.
+            assert _wait_for(
+                lambda: not _pid_not_zombie(watch) or _watch_between_polls(watch), timeout=15
+            ) and _pid_not_zombie(watch), "watch never finished its first poll"
+            wf = _watch_file(tmp_path, wave, "r1")
+            assert _await_heartbeat_stamps(wf, watch, 2, baseline=wf.read_text().strip()) == 2, (
                 f"watch stopped polling while its session was alive:\n{log.read_text()}"
             )
             assert _pid_not_zombie(watch), "watch exited while its session was alive"

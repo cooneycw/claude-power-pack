@@ -34,6 +34,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
@@ -3779,12 +3780,14 @@ def test_coordination_writers_outliving_the_parent_cannot_recreate_its_files(tmp
     bindir.mkdir()
     _make_stub(bindir, "make", 0)
     started, go, done = tmp_path / "started", tmp_path / "go", tmp_path / "done"
+    continued = tmp_path / "continued-rc"  # OUTSIDE scratch, owned by this fixture
     supervisor = bindir / "supervisor"
     supervisor.write_text(
         "#!/usr/bin/env bash\n"
         f'touch "{started}"\n'
         f'while [[ ! -e "{go}" ]]; do sleep 0.05; done\n'
         'shift 4\n' + _SKIP_TO_COMMAND + '"$@"\n'
+        f'echo $? > "{continued}"\n'
         f'touch "{done}"\n'
     )
     supervisor.chmod(0o755)
@@ -3812,6 +3815,12 @@ def test_coordination_writers_outliving_the_parent_cannot_recreate_its_files(tmp
         while not done.exists() and time.monotonic() < deadline:
             time.sleep(0.05)
         assert done.exists(), "the continued gate never finished"
+        # The continued gate really ran to its own verdict, after cleanup -
+        # `done` alone is written whatever `"$@"` did, so an empty scratch
+        # below would otherwise also fit a gate that never got going.
+        assert continued.read_text().strip() == "0", (
+            f"the continued gate did not run to a green verdict: {continued.read_text()!r}"
+        )
         # `done` is the supervisor's last line, not the last writer: the
         # continued gate's trailing output reader can still be writing. Wait
         # until the gate's whole process group has drained (issue #2040), not
@@ -4291,10 +4300,12 @@ def _live_group_members(pgid: int) -> list[int]:
         if not entry.name.isdigit():
             continue
         try:
-            fields = (entry / "stat").read_text().rsplit(") ", 1)[1].split()
+            # BYTES: a process name (the part inside the parentheses) can be
+            # any bytes, and an unrelated process must not crash this scan.
+            fields = (entry / "stat").read_bytes().rsplit(b") ", 1)[1].split()
         except (OSError, IndexError):
             continue
-        if int(fields[2]) == pgid and fields[0] != "Z":
+        if int(fields[2]) == pgid and fields[0] != b"Z":
             members.append(int(entry.name))
     return members
 
@@ -4314,14 +4325,28 @@ def test_group_drain_sees_a_live_member_and_ignores_a_finished_one() -> None:
     """The drain wait must be able to say NOT drained: a live member of the
     group holds it open, and once that member is gone the group reads empty."""
     import signal
+    import time
 
     member = subprocess.Popen(["sleep", "30"], start_new_session=True)
+    # A neighbour in ANOTHER group whose process name is not UTF-8: the scan
+    # reads every process on the host, so it must survive one like this.
+    neighbour = subprocess.Popen(
+        [sys.executable, "-c",
+         "import ctypes, time; ctypes.CDLL(None).prctl(15, b'\\xffbad', 0, 0, 0); time.sleep(30)"],
+        start_new_session=True,
+    )
     try:
+        deadline = time.monotonic() + 10
+        stat = Path(f"/proc/{neighbour.pid}/stat")
+        while b"(\xffbad)" not in stat.read_bytes() and time.monotonic() < deadline:
+            time.sleep(0.05)
+        assert b"(\xffbad)" in stat.read_bytes(), "precondition: a non-UTF-8 process name"
         assert _live_group_members(member.pid) == [member.pid]
         assert not _wait_group_drained(member.pid, timeout=0.3)
     finally:
-        member.send_signal(signal.SIGKILL)
-        member.wait(timeout=10)
+        for p in (member, neighbour):
+            p.send_signal(signal.SIGKILL)
+            p.wait(timeout=10)
     assert _wait_group_drained(member.pid, timeout=5)
 
 
@@ -4331,14 +4356,32 @@ def test_runs_sleep_30_finds_a_grandchild_and_refuses_another_sleep() -> None:
     and must NOT accept a different command that also starts with `sleep`."""
     import time
 
+    def argv(pid: int) -> list[bytes]:
+        try:
+            return [a for a in Path(f"/proc/{pid}/cmdline").read_bytes().split(b"\0") if a]
+        except OSError:
+            return []
+
     other = subprocess.Popen(["bash", "-c", "sleep 31 & wait"], start_new_session=True)
-    target = subprocess.Popen(["bash", "-c", "( sleep 30 ) & wait"], start_new_session=True)
+    # `; true` keeps the subshell alive, so `sleep 30` is a GRANDCHILD - the
+    # shape `exit_code=$(sleep 30)` can take - and a direct-children-only
+    # search cannot pass this.
+    target = subprocess.Popen(["bash", "-c", "( sleep 30; true ) & wait"], start_new_session=True)
     try:
         deadline = time.monotonic() + 10
         while not _runs_sleep_30(target.pid) and time.monotonic() < deadline:
             time.sleep(0.05)
         assert _runs_sleep_30(target.pid)
-        assert _proc_children(other.pid), "precondition: the other parent has its child"
+        assert all(argv(c) != [b"sleep", b"30"] for c in _proc_children(target.pid)), (
+            "precondition: sleep 30 is not a direct child"
+        )
+        while time.monotonic() < deadline and not any(
+            argv(c) == [b"sleep", b"31"] for c in _proc_children(other.pid)
+        ):
+            time.sleep(0.05)
+        assert any(argv(c) == [b"sleep", b"31"] for c in _proc_children(other.pid)), (
+            "precondition: the other parent is running its own sleep"
+        )
         assert not _runs_sleep_30(other.pid)
     finally:
         for p in (other, target):
