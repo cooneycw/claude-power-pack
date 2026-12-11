@@ -1,0 +1,73 @@
+{
+  "_comment": [
+    "Registration for scripts/agy-native-probe.py (#1889 B2b-2a).",
+    "The gate lets a native AGY launch THROUGH, so ADR 0008 requires a committed negative control.",
+    "Every case runs check mode with a fixed head, run, lane, operation and instant, so no git, clock, HOME or agy is read.",
+    "Only the ruling record varies between cases; bad-missing-ruling has none."
+  ],
+  "gate": "scripts/agy-native-probe.py",
+  "invocation": [
+    "python3",
+    "{gate}",
+    "check",
+    "--lane",
+    "ambient-session",
+    "--operation",
+    "skill-run",
+    "--run",
+    "control-run",
+    "--head",
+    "cccccccccccccccccccccccccccccccccccccccc",
+    "--now",
+    "2026-12-11T12:00:00Z",
+    "--ruling",
+    "{case}/ruling.json"
+  ],
+  "good_exit": 0,
+  "good_signal": "^AGY_PROBE_GATE: authorized",
+  "detect_signal": "^AGY_PROBE_GATE: refused",
+  "unknown_signal": "^AGY_PROBE_GATE: unknown",
+  "limits": "Check mode only: the gate's authorize/refuse decision on committed nonsecret records. It does not launch agy, register native callbacks, prove who wrote a ruling (a recorded reference, not a signature) or establish native effectiveness; B2b-2b owns a real run under its own ruling. Callback-ordering, both-lane and dedicated-setup cases are in tests/test_agy_native_probe_gate.py.",
+  "cases": [
+    {
+      "name": "good-authorized",
+      "input": "cases/good-authorized",
+      "expect": "GOOD",
+      "why": "A complete in-window record for this head, run, lane and operation. If this refuses, the gate blocks every authorized probe."
+    },
+    {
+      "name": "bad-missing-ruling",
+      "input": "cases/bad-missing-ruling",
+      "expect": "BAD",
+      "why": "No record at all. The default must be refusal."
+    },
+    {
+      "name": "bad-wrong-head",
+      "input": "cases/bad-wrong-head",
+      "expect": "BAD",
+      "why": "The ruling reviewed different code; it cannot authorize this head."
+    },
+    {
+      "name": "bad-stale",
+      "input": "cases/bad-stale",
+      "expect": "BAD",
+      "why": "The validity window ended; an old ruling is not reusable permission."
+    },
+    {
+      "name": "bad-wrong-lane",
+      "input": "cases/bad-wrong-lane",
+      "expect": "BAD",
+      "why": "A dedicated-file-token ruling cannot authorize the ambient-session lane."
+    }
+  ],
+  "anchors": [
+    {
+      "kind": "constructed",
+      "sha": "n/a",
+      "origin": "scripts/agy-native-probe.py",
+      "path": "anchors/constructed-always-allow.py",
+      "sha256": "770fbb92f78cc6d96b3c6d2b3947db6b3c310f611a2c1a6b345db3931ce5f7c4",
+      "why": "CONSTRUCTED: this gate is new, so the honest before is no gate. The anchor always reports authorized without reading the record; it agrees on good-authorized and misses all four bad cases."
+    }
+  ]
+}

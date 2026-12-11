@@ -215,6 +215,13 @@ antigravity-skills-check:
 test-host-update-core:
 	uv run --extra dev pytest -q $(HOST_UPDATE_TESTS)
 
+## verify-coverage: excluded test-agy-native-probe - focused subset already run by test and negative-controls in verify; ci: excluded duplicate-subset
+.PHONY: test-agy-native-probe
+test-agy-native-probe:
+	uv run --extra dev pytest -q tests/test_agy_native_probe_gate.py
+	python3 scripts/check-negative-controls.py --control controls/agy-native-probe-gate --strict --verify-provenance
+	python3 scripts/agy-native-probe.py check --lane ambient-session --operation version --run make-target-smoke; test $$? -eq 1
+
 ## verify-coverage: utility test-pi-rules-probe - isolated B2 handoff guards and blind-anchor controls; full suite owns gate
 .PHONY: test-pi-rules-probe
 PI_RULE_PROBE_TESTS ?= tests/test_pi_rules_probe.py tests/test_pi_model_pin.py

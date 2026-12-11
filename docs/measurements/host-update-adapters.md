@@ -726,3 +726,20 @@ active v13 explanation, distinguishing historical equality from the four newly
 approved input changes. Product/test/baseline content remains ddd02ae0. The
 owner-authorized fourth review, its independent receipt and paired finish gate
 remain pending. No fifth pass, PR or native/auth acceptance is claimed.
+
+
+## B2b-2a native probe gate (2026-12-11)
+
+`tests/test_agy_native_probe_gate.py`: 77 passed. With
+`CPP_AGY_PROBE_BLIND_CONTROL=1` substituting an always-allow gate, every
+gate-level refusal case fails (68 failed of the 69 `refuses` cases); the one
+survivor exercises `probe_authority.invoke` directly, which the blind hook does
+not replace. Fake callbacks record calls; every refusal asserts none ran.
+
+`controls/agy-native-probe-gate`: good-authorized GOOD; missing-ruling,
+wrong-head, stale and wrong-lane BAD; the constructed always-allow anchor misses
+all four. Registered by the gate-script marker (`NEGATIVE_CONTROL_REGISTERED: 1`).
+
+No agy process was launched, no credential or AGY configuration was read and no
+native callback is registered. Local agy is 1.5.29; the B0-B4 measurements used
+1.5.14, so B2b-2b must re-measure argv before registering any callback.
