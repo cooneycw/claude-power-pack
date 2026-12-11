@@ -2138,6 +2138,14 @@ def _cmdline(pid: int) -> list[str]:
 # above already does (issue #814: no procps in the CI image).
 
 
+def _flag(argv: list[str], name: str) -> str | None:
+    """The value after `name` in an argv, or None when it is absent."""
+    for i, arg in enumerate(argv[:-1]):
+        if arg == name:
+            return argv[i + 1]
+    return None
+
+
 def _inner_watch_child(daemon: int) -> int | None:
     """The supervise daemon's inner `watch`, as a DIRECT child only.
 
@@ -2145,11 +2153,18 @@ def _inner_watch_child(daemon: int) -> int | None:
     It cannot COUNT cycles: the watch's own command-substitution subshells
     carry its argv byte for byte, so one cycle can show several `watch` pids
     below the daemon. The daemon starts exactly one direct `watch` child per
-    loop iteration (`bash "$0" watch ... &`).
+    loop iteration (`bash "$0" watch --role R --wave W ... &`), for its OWN
+    role and wave, so a child is that watch only when its `--role` and
+    `--wave` match the daemon's.
     """
+    daemon_argv = _cmdline(daemon)
+    role, wave = _flag(daemon_argv, "--role"), _flag(daemon_argv, "--wave")
+    if role is None:
+        return None
     for child in _children_of(daemon):
         argv = _cmdline(child)
-        if len(argv) >= 3 and argv[1].endswith("flow-wave-mailbox.sh") and argv[2] == "watch":
+        if (len(argv) >= 3 and argv[1].endswith("flow-wave-mailbox.sh") and argv[2] == "watch"
+                and _flag(argv, "--role") == role and _flag(argv, "--wave") == wave):
             return child
     return None
 
@@ -2257,31 +2272,67 @@ def _await_heartbeat_stamps(
     return seen
 
 
-def _sleeping_bash_daemon_stand_in(tmp_path: Path) -> tuple[subprocess.Popen, int]:
-    """A real bash parent whose direct child is a plain `sleep`, NOT a watch:
-    the wrong-process control for the witnesses above. Returns (parent, child)."""
+def _daemon_stand_in(tmp_path: Path, child_cmd: str) -> subprocess.Popen:
+    """A real bash parent whose argv carries a daemon's `--role 1 --wave
+    standin`, running `child_cmd` as its one direct child and recording the
+    child's pid in `stand-in-child.pid`. Its own session, so the caller's
+    cleanup is one `killpg` - entered straight after this returns, before the
+    marker is read, so a setup failure cannot leak the group."""
     marker = tmp_path / "stand-in-child.pid"
-    parent = subprocess.Popen(
-        ["bash", "-c", f'sleep 60 & echo $! > "{marker}"; wait'],
-        start_new_session=True,
+    env = {**os.environ, "FLOW_WAVE_MAILBOX_DIR": str(tmp_path / "mb")}
+    return subprocess.Popen(
+        ["bash", "-c", f'{child_cmd} & echo $! > "{marker}"; wait', "stand-in",
+         "__supervise_daemon", "--role", "1", "--wave", "standin"],
+        start_new_session=True, env=env,
     )
-    return parent, _pid_from(marker, timeout=10)
+
+
+def _reap_stand_in(parent: subprocess.Popen) -> None:
+    try:
+        os.killpg(parent.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+    parent.wait(timeout=10)
 
 
 @requires_bash
 def test_daemon_cycles_never_count_a_process_that_is_not_an_inner_watch(tmp_path: Path) -> None:
     """Wrong process: a parent with a live child that is not `bash <mailbox>
     watch` has run no supervise cycle, so the count stays 0 until the deadline."""
-    parent, child = _sleeping_bash_daemon_stand_in(tmp_path)
+    parent = _daemon_stand_in(tmp_path, "sleep 60")
     try:
+        child = _pid_from(tmp_path / "stand-in-child.pid", timeout=10)
         assert _children_of(parent.pid) == [child], "precondition: one direct child"
         assert _cmdline(child)[:1] == ["sleep"], "precondition: the child is not a watch"
+        assert _flag(_cmdline(parent.pid), "--role") == "1", "precondition: daemon-shaped argv"
         assert _await_daemon_cycles(parent.pid, 1, timeout=0.5) == 0
         assert _await_daemon_cycles(parent.pid, 1, after_trigger=True, timeout=0.5) == 0
     finally:
-        _kill_quietly(child)
-        _kill_quietly(parent.pid)
-        parent.wait(timeout=10)
+        _reap_stand_in(parent)
+
+
+@requires_bash
+@pytest.mark.parametrize(("watch_role", "counted"), [("2", 0), ("1", 1)])
+def test_daemon_cycles_count_only_a_watch_for_the_daemons_own_role(
+    tmp_path: Path, watch_role: str, counted: int,
+) -> None:
+    """Wrong role: a REAL `watch` child for another role is not this daemon's
+    cycle. The same fixture with the daemon's own role counts, so the zero is
+    the role match speaking, not a scan that cannot see a watch at all."""
+    parent = _daemon_stand_in(
+        tmp_path,
+        f'bash "{MAILBOX}" watch --role {watch_role} --wave standin --peek '
+        "--timeout 30 --interval 1 >/dev/null 2>&1",
+    )
+    try:
+        child = _pid_from(tmp_path / "stand-in-child.pid", timeout=10)
+        assert _wait_for(lambda: _cmdline(child)[2:3] == ["watch"], timeout=10), (
+            "precondition: the child is a real mailbox watch"
+        )
+        assert _flag(_cmdline(child), "--role") == watch_role, "precondition: its role"
+        assert _await_daemon_cycles(parent.pid, 1, timeout=1.0) == counted
+    finally:
+        _reap_stand_in(parent)
 
 
 def test_daemon_cycles_stop_short_the_moment_the_daemon_is_gone(tmp_path: Path) -> None:
@@ -2807,12 +2858,16 @@ class TestSupervise:
             assert inner is not None and _wait_for(
                 lambda: not _pid_alive(inner) or _watch_between_polls(inner), timeout=15
             ) and _pid_alive(inner), "the inner watch never finished its first poll"
-            stamp_before = _watch_file(tmp_path, WAVE, "1").read_text().strip()
             released = subprocess.run(
                 ["bash", str(registry), "release", "1", "--wave", WAVE, "--force"],
                 capture_output=True, text=True, env=env, check=False,
             )
             assert released.returncode == 0, released.stdout + released.stderr
+            # Baseline read only AFTER `release` returned: a stamp written
+            # while the release was still in flight becomes the baseline, so
+            # the next new value is a poll that began once the registry
+            # already said released.
+            stamp_before = _watch_file(tmp_path, WAVE, "1").read_text().strip()
             # The latency: still alive after release. Not a fixed 1.5 s
             # (issue #2040): wait until the inner watch that was blocking at
             # release has polled again - a whole poll interval in which an
@@ -4710,16 +4765,13 @@ class TestLeakedSuperviseDaemonsAreReaped:
                 f"inner watch {inner} outlived its reaped daemon {pid}"
             )
         finally:
-            # Never let THIS test become the leak it is about. The inner watch
-            # is reparented if its daemon dies first, so it is cleaned up on
-            # its own - and only while its argv still proves it is OUR watch,
-            # never a stranger that recycled the pid.
+            # Never let THIS test become the leak it is about. Only the daemon
+            # is signalled, through the identity-checked reaper. The inner
+            # watch is deliberately NOT killed by pid: argv alone cannot tell
+            # it from the same test running in another checkout, and if it
+            # outlives its daemon it ends on its own at --timeout 30.
             if pid is not None:
                 kill_supervise_daemon(pid)
-            if inner is not None and _pid_not_zombie(inner):
-                argv = _cmdline(inner)
-                if argv[1:3] == [str(MAILBOX), "watch"] and "reapprobe" in argv:
-                    _kill_quietly(inner)
 
     def test_a_recycled_pid_is_not_reaped_just_because_a_pidfile_names_it(
         self, tmp_path: Path
