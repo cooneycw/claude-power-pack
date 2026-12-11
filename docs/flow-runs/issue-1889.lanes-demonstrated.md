@@ -155,3 +155,11 @@ command-family gitlink regression failed before its guard and passed afterward
 (1test,6.04s), preserving both verify and refresh. These are focused results,
 not a paired full-gate receipt. Native launch, actual maintained cpp/update and
 any generated Codex cpp-update enrollment remain outside B2a.
+
+<!-- lanes-demonstrated run=bc14f6b573de4be1bc7edb774d951803 plan=e4e9cb614601173638767e4ec9a4b9235aafa543a441a26bdd6ccf27c013d711 -->
+| Lane | Result | Test or observation |
+|---|---|---|
+| Checkout | passed | linked worktree only: finish gate at 6d5f3eff and tests/test_agy_native_probe_gate.py::test_default_head_is_this_checkout ran from the flow worktree; main checkout not run |
+| Toolchain version | passed | host uv + Python 3.11.16 finish gate at 6d5f3eff (FLOW_FINISH_GATE: ok, 15270 passed); CI's pinned image is PR #2044 CI, not yet read here |
+| Clone shape | not run | only the local full clone ran the real resolver; CI's depth-1 filter=tree:0 clone has no git binary, so test_default_head_is_this_checkout skips there; carried to B2b-2b on #1889 |
+| Run location | passed | test_default_head_is_this_checkout runs the CLI with cwd outside the checkout; make test-agy-native-probe smoke runs it from the CPP root |
