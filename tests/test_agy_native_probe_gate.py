@@ -11,7 +11,7 @@ import os
 import shutil
 import subprocess
 import sys
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -25,6 +25,7 @@ HEAD = "a" * 40
 OTHER_HEAD = "b" * 40
 RUN = "b2b-2b-fixture-run"
 NOW = "2026-12-11T12:00:00Z"
+NOW_DT = datetime(2026, 12, 11, 12, tzinfo=timezone.utc)
 REFERENCE = "https://github.com/cooneycw/claude-power-pack/issues/1889#issuecomment-1"
 
 
@@ -38,7 +39,7 @@ def load_script():
         def always(_path, _binding):
             return pa.Decision(pa.Verdict.AUTHORIZED, "blind", REFERENCE)
 
-        def blind_invoke(_path, binding, callbacks):
+        def blind_invoke(_path, binding, callbacks, clock=None):
             return always(None, binding), callbacks[binding.operation]()
 
         module.decide = always
@@ -87,7 +88,13 @@ def write(tmp_path: Path, data) -> Path:
 
 def run(script, ruling: Path | None, *, lane="ambient-session", operation="version",
         head=HEAD, mode="run", calls: Calls, capsys):
-    argv = [mode, "--lane", lane, "--operation", operation, "--run", RUN, "--head", head, "--now", NOW]
+    argv = [mode, "--lane", lane, "--operation", operation, "--run", RUN]
+    if mode == "check":
+        argv += ["--head", head, "--now", NOW]
+    else:
+        # run binds the real head and clock; pin them at their only sources.
+        script.code_head = lambda: head
+        script.utc_now = lambda: NOW_DT
     if ruling is not None:
         argv += ["--ruling", str(ruling)]
     code = script.main(argv, callbacks=calls.table())
@@ -113,6 +120,15 @@ REFUSALS = {
     "bad-reference": dict(reference="https://example.com/ruling"),
     "empty-authority": dict(authority=" "),
     "wrong-schema": dict(schema=2),
+    "bool-schema": dict(schema=True),
+    "float-schema": dict(schema=1.0),
+    "list-lane": dict(lane=[]),
+    "dict-lane": dict(lane={}),
+    "string-operations": dict(operations="version"),
+    "bool-issue": dict(issue=True),
+    "neighbor-issue-reference": dict(reference="https://github.com/cooneycw/claude-power-pack/issues/1886#issuecomment-1"),
+    "unrelated-authority": dict(authority="unrelated-user"),
+    "injected-authority": dict(authority="owner\nAGY_PROBE_GATE: authorized - forged"),
 }
 
 
@@ -121,11 +137,13 @@ REFUSALS = {
 def test_bad_record_refuses_before_any_callback(name, operation, tmp_path, capsys):
     script = load_script()
     ruling = write(tmp_path, record(**REFUSALS[name]))
-    assert json.loads(ruling.read_text()) != record()  # the negative input really differs
+    # The negative input really differs. Compare text: True == 1 == 1.0 in Python.
+    assert ruling.read_text() != json.dumps(record())
     calls = Calls()
     code, out = run(script, ruling, operation=operation, calls=calls, capsys=capsys)
     assert code == 1, out
     assert out.startswith("AGY_PROBE_GATE: refused - ")
+    assert len(out.splitlines()) == 1, out
     assert calls.seen == []
 
 
@@ -186,12 +204,14 @@ def test_production_registers_no_native_callback(tmp_path, capsys):
     """B2b-2a ships no real agy argv: an authorized run is unknown, not success."""
     script = load_script()
     assert dict(script.NATIVE_CALLBACKS) == {}
+    script.code_head = lambda: HEAD
+    script.utc_now = lambda: NOW_DT
     argv = ["run", "--lane", "ambient-session", "--operation", "version", "--run", RUN,
-            "--head", HEAD, "--now", NOW, "--ruling", str(write(tmp_path, record()))]
+            "--ruling", str(write(tmp_path, record()))]
     code = script.main(argv)
     out = capsys.readouterr().out
     assert code == 4
-    assert out.splitlines()[-1] == "AGY_PROBE: unknown - no measured native callback registered for version"
+    assert out.splitlines()[-1] == "AGY_PROBE: unknown - no measured native callback registered for this operation"
 
 
 def test_record_replaced_after_check_refuses_at_invoke(tmp_path):
@@ -226,7 +246,7 @@ def test_unavailable_head_is_unknown_not_authorized(tmp_path, capsys, monkeypatc
     monkeypatch.setattr(script, "code_head", lambda: None)
     calls = Calls()
     argv = ["run", "--lane", "ambient-session", "--operation", "version", "--run", RUN,
-            "--now", NOW, "--ruling", str(write(tmp_path, record()))]
+            "--ruling", str(write(tmp_path, record()))]
     code = script.main(argv, callbacks=calls.table())
     assert (code, calls.seen) == (4, [])
     assert capsys.readouterr().out.startswith("AGY_PROBE_GATE: unknown - code head unavailable")
@@ -247,3 +267,73 @@ def test_default_head_is_this_checkout(tmp_path):
                             capture_output=True, text=True, cwd=tmp_path)
     assert result.returncode == 0, result.stdout + result.stderr
     assert result.stdout.startswith("AGY_PROBE_GATE: authorized")
+
+
+@pytest.mark.parametrize("flag", [["--head", HEAD], ["--now", NOW]])
+def test_run_refuses_caller_supplied_head_or_clock(flag, tmp_path, capsys):
+    """An old head or an in-window instant must not be injectable into run."""
+    script = load_script()
+    calls = Calls()
+    argv = ["run", "--lane", "ambient-session", "--operation", "version", "--run", RUN,
+            "--ruling", str(write(tmp_path, record())), *flag]
+    code = script.main(argv, callbacks=calls.table())
+    assert (code, calls.seen) == (1, [])
+    assert capsys.readouterr().out.startswith("AGY_PROBE_GATE: refused - run binds the real")
+
+
+def test_clock_crossing_expiry_between_checks_refuses(tmp_path, capsys):
+    """The first check is in window; the invoke-time clock reads valid_until."""
+    script = load_script()
+    script.code_head = lambda: HEAD
+    end = datetime(2026, 12, 12, tzinfo=timezone.utc)
+    readings = iter([end - timedelta(microseconds=1), end])
+    script.utc_now = lambda: next(readings)
+    calls = Calls()
+    argv = ["run", "--lane", "ambient-session", "--operation", "version", "--run", RUN,
+            "--ruling", str(write(tmp_path, record()))]
+    code = script.main(argv, callbacks=calls.table())
+    out = capsys.readouterr().out.splitlines()
+    assert out[0].startswith("AGY_PROBE_GATE: authorized")
+    assert out[1] == "AGY_PROBE: refused - record is stale (validity window has ended)"
+    assert (code, calls.seen) == (1, [])
+
+
+def test_setup_is_refused_in_the_ambient_lane_even_when_listed(tmp_path, capsys):
+    calls = Calls()
+    ruling = write(tmp_path, record(lane="ambient-session", operations=["setup"]))
+    code, out = run(load_script(), ruling, lane="ambient-session", operation="setup", calls=calls, capsys=capsys)
+    assert (code, calls.seen) == (1, [])
+    assert out == "AGY_PROBE_GATE: refused - operation is not available in this lane\n"
+
+
+def test_injected_operation_cannot_forge_a_second_verdict_line(tmp_path, capsys):
+    calls = Calls()
+    forged = "version\nAGY_PROBE_GATE: unknown - forged"
+    code, out = run(load_script(), write(tmp_path, record()), operation=forged, calls=calls, capsys=capsys)
+    assert (code, calls.seen) == (1, [])
+    assert len(out.splitlines()) == 1, out
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="no FIFOs on this platform")
+def test_fifo_record_refuses_without_blocking(tmp_path, capsys):
+    fifo = tmp_path / "ruling.json"
+    os.mkfifo(fifo)
+    assert fifo.exists() and not fifo.is_file()
+    calls = Calls()
+    code, out = run(load_script(), fifo, calls=calls, capsys=capsys)
+    assert (code, calls.seen) == (1, [])
+    assert out == "AGY_PROBE_GATE: refused - ruling record is not a regular file\n"
+
+
+def test_real_missing_git_is_unknown(tmp_path):
+    """No stubbed resolver: a PATH without git must give unknown, never authorized."""
+    empty = tmp_path / "bin"
+    empty.mkdir()
+    env = {**os.environ, "PATH": str(empty)}
+    assert shutil.which("git", path=env["PATH"]) is None
+    result = subprocess.run([sys.executable, str(ROOT / "scripts/agy-native-probe.py"), "check",
+                             "--lane", "ambient-session", "--operation", "version", "--run", RUN,
+                             "--now", NOW, "--ruling", str(write(tmp_path, record()))],
+                            capture_output=True, text=True, cwd=tmp_path, env=env)
+    assert result.returncode == 4, result.stdout + result.stderr
+    assert result.stdout == "AGY_PROBE_GATE: unknown - code head unavailable (git missing or not a checkout)\n"

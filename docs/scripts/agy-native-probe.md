@@ -17,17 +17,19 @@ python3 scripts/agy-native-probe.py check --lane ambient-session --operation ski
     --run <run-id> --ruling /path/to/ruling.json
 ```
 
-`check` (the default) only validates. `run` validates, then re-validates
-immediately before looking up and invoking the operation's callback, so a
-record replaced or expired between the two refuses. `--head` defaults to
-`git rev-parse HEAD` of this CPP checkout, whatever the cwd; an unavailable
-head is unknown, never authorized. `--now` defaults to the current UTC time.
+`check` (the default) only validates. `run` validates, then re-reads the
+record and the clock immediately before looking up and invoking the
+operation's callback, so a record replaced or expired between the two refuses.
+The head is `git rev-parse HEAD` of this CPP checkout, whatever the cwd, with
+inherited `GIT_*` variables dropped; an unavailable head is unknown, never
+authorized. `--head` and `--now` are fixture inputs for `check` only: `run`
+refuses them, so an old head or an in-window instant cannot be supplied.
 
 ## Verdicts
 
 | Line | Exit | Meaning |
 |---|---|---|
-| `AGY_PROBE_GATE: authorized - authorized by <authority> (<reference>)` | 0 | the record authorizes this exact head, issue, run, lane and operation now |
+| `AGY_PROBE_GATE: authorized - authorized by owner (<reference>)` | 0 | the record authorizes this exact head, issue, run, lane and operation now |
 | `AGY_PROBE_GATE: refused - <reason>` | 1 | missing, symlinked, oversize, malformed, incomplete, stale, not-yet-valid, wrong-head, wrong-issue, wrong-run, wrong-lane or unauthorized-operation record |
 | `AGY_PROBE_GATE: unknown - <reason>` | 4 | unreadable record, unavailable code head or a timezone-less instant |
 
@@ -50,10 +52,15 @@ Every refusal and unknown returns before any callback is looked up.
 }
 ```
 
-All ten fields are required. `operations` lists only what the ruling allows;
-`setup` is the dedicated file-token lane's setup path and is gated like the
-rest. The window must be non-empty, at most 7 days and timezone-aware. The
-record is at most 64 KiB and must be a regular file, not a symlink.
+All ten fields are required and type-checked (`schema` and `issue` are
+integers, not booleans or floats). `authority` must be `owner`, and the
+`reference` comment must be on the same issue the record names. `operations`
+lists only what the ruling allows; `setup` is the dedicated file-token lane's
+setup path, refused in the ambient-session lane even when listed. The window
+must be non-empty, at most 7 days and timezone-aware. The record is opened
+once without following symlinks or blocking, must be a regular file on that
+descriptor, and at most 64 KiB is read. Verdict reasons are fixed text and
+control characters are escaped, so a record cannot add a verdict line.
 
 The record is a recorded authority **reference**, not cryptographic proof of
 who ruled: the linked comment is where a reader checks the owner's words. It

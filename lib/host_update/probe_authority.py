@@ -19,9 +19,11 @@ Stdlib only, so plain ``python3`` can run it without the project environment.
 from __future__ import annotations
 
 import json
+import os
 import re
+import stat
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from enum import StrEnum
 from pathlib import Path
@@ -42,7 +44,11 @@ REQUIRED = ("schema", "authority", "reference", "issue", "run", "reviewed_head",
 
 _HEAD = re.compile(r"[0-9a-f]{40}")
 _REFERENCE = re.compile(
-    r"https://github\.com/cooneycw/claude-power-pack/issues/\d+#issuecomment-\d+")
+    r"https://github\.com/cooneycw/claude-power-pack/issues/(\d+)#issuecomment-\d+")
+AUTHORITY = "owner"
+# Lanes in which each operation may run. "setup" is the dedicated file-token
+# lane's own path; an ambient-session ruling can never reach it.
+OPERATION_LANES = {name: LANES for name in OPERATIONS} | {"setup": frozenset({"dedicated-file-token"})}
 
 
 class Verdict(StrEnum):
@@ -95,19 +101,39 @@ def _instant(value: Any, name: str) -> datetime | str:
 
 
 def read_record(path: Path | None) -> dict[str, Any] | Decision:
-    """Load one ruling record; absence refuses, unreadable is unknown."""
+    """Load one ruling record; absence refuses, unreadable is unknown.
+
+    The file is opened once, without following a symlink and without blocking
+    on a FIFO; its type is checked on that descriptor and at most
+    ``MAX_RECORD_BYTES + 1`` bytes are read, so the checked file is the read one.
+    """
     if path is None:
         return _refuse("no recorded ruling supplied")
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
     try:
-        if path.is_symlink():
+        fd = os.open(path, flags)
+    except FileNotFoundError:
+        return _refuse("no recorded ruling at the given path")
+    except OSError as error:
+        if os.path.islink(path):
             return _refuse("ruling record is a symlink")
-        if not path.exists():
-            return _refuse(f"no recorded ruling at {path.name}")
-        if not path.is_file():
+        return Decision(Verdict.UNKNOWN, f"ruling record unreadable ({type(error).__name__})")
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
             return _refuse("ruling record is not a regular file")
-        data = path.read_bytes()
+        chunks: list[bytes] = []
+        remaining = MAX_RECORD_BYTES + 1
+        while remaining > 0:
+            chunk = os.read(fd, remaining)
+            if not chunk:
+                break
+            chunks.append(chunk)
+            remaining -= len(chunk)
     except OSError as error:
         return Decision(Verdict.UNKNOWN, f"ruling record unreadable ({type(error).__name__})")
+    finally:
+        os.close(fd)
+    data = b"".join(chunks)
     if len(data) > MAX_RECORD_BYTES:
         return _refuse("ruling record exceeds 64 KiB")
     try:
@@ -119,21 +145,31 @@ def read_record(path: Path | None) -> dict[str, Any] | Decision:
     return record
 
 
+def _is_int(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
 def validate(record: Mapping[str, Any], binding: Binding) -> Decision:
-    """Check one parsed record against the run; any doubt refuses."""
+    """Check one parsed record against the run; any doubt refuses.
+
+    Reasons are fixed text: nothing from the record is echoed, so a record
+    cannot forge a second verdict line.
+    """
     missing = [key for key in REQUIRED if key not in record]
     if missing:
         return _refuse("incomplete record: missing " + ", ".join(missing))
-    if record["schema"] != SCHEMA:
-        return _refuse(f"unsupported schema {record['schema']!r}")
-    authority = record["authority"]
-    if not isinstance(authority, str) or not authority.strip():
-        return _refuse("authority is empty")
+    if not _is_int(record["schema"]) or record["schema"] != SCHEMA:
+        return _refuse("unsupported schema")
+    if record["authority"] != AUTHORITY:
+        return _refuse("authority is not the owner")
     reference = record["reference"]
-    if not isinstance(reference, str) or not _REFERENCE.fullmatch(reference):
+    match = _REFERENCE.fullmatch(reference) if isinstance(reference, str) else None
+    if match is None:
         return _refuse("reference is not a claude-power-pack issue comment URL")
-    if record["issue"] != binding.issue:
-        return _refuse(f"record is for issue {record['issue']!r}, not #{binding.issue}")
+    if int(match.group(1)) != binding.issue:
+        return _refuse("reference is a comment on a different issue")
+    if not _is_int(record["issue"]) or record["issue"] != binding.issue:
+        return _refuse("record is for a different issue")
     run = record["run"]
     if not isinstance(run, str) or not run.strip():
         return _refuse("run is empty")
@@ -147,23 +183,24 @@ def validate(record: Mapping[str, Any], binding: Binding) -> Decision:
     if head != binding.head:
         return _refuse("record reviewed a different code head")
     lane = record["lane"]
-    if lane not in LANES:
-        return _refuse(f"unknown lane {lane!r}")
+    if not isinstance(lane, str) or lane not in LANES:
+        return _refuse("record names an unknown lane")
     if binding.lane not in LANES:
-        return _refuse(f"unknown requested lane {binding.lane!r}")
+        return _refuse("requested lane is unknown")
     if lane != binding.lane:
-        return _refuse(f"record authorizes lane {lane}, not {binding.lane}")
+        return _refuse("record authorizes a different lane")
     operations = record["operations"]
     if (not isinstance(operations, list) or not operations
             or not all(isinstance(item, str) for item in operations)):
         return _refuse("operations is not a non-empty list of names")
-    unknown = sorted(set(operations) - OPERATIONS)
-    if unknown:
-        return _refuse("unknown operations: " + ", ".join(unknown))
+    if set(operations) - OPERATIONS:
+        return _refuse("record names an unknown operation")
     if binding.operation not in OPERATIONS:
-        return _refuse(f"unknown requested operation {binding.operation!r}")
+        return _refuse("requested operation is unknown")
+    if binding.lane not in OPERATION_LANES[binding.operation]:
+        return _refuse("operation is not available in this lane")
     if binding.operation not in operations:
-        return _refuse(f"operation {binding.operation} is not authorized")
+        return _refuse("operation is not authorized")
     start = _instant(record["valid_from"], "valid_from")
     end = _instant(record["valid_until"], "valid_until")
     for value in (start, end):
@@ -180,7 +217,7 @@ def validate(record: Mapping[str, Any], binding: Binding) -> Decision:
         return _refuse("record is not yet valid")
     if binding.now >= end:
         return _refuse("record is stale (validity window has ended)")
-    return Decision(Verdict.AUTHORIZED, f"authorized by {authority}", reference)
+    return Decision(Verdict.AUTHORIZED, "authorized by owner", reference)
 
 
 def decide(path: Path | None, binding: Binding) -> Decision:
@@ -191,19 +228,26 @@ def decide(path: Path | None, binding: Binding) -> Decision:
 
 
 def invoke(path: Path | None, binding: Binding,
-           callbacks: Mapping[str, Callable[[], Any]]) -> tuple[Decision, Any]:
+           callbacks: Mapping[str, Callable[[], Any]],
+           clock: Callable[[], datetime] | None = None) -> tuple[Decision, Any]:
     """Run ``callbacks[binding.operation]`` only after a fresh authorization.
 
-    The callback is not looked up, let alone called, unless the record
+    The record is re-read and, when ``clock`` is given, the time is read again
+    after that load, so a ruling that expired or changed since an earlier check
+    refuses. The callback is not looked up, let alone called, unless the record
     authorizes this exact operation. An authorized operation with no
     registered callback reports unknown rather than success.
     """
-    decision = decide(path, binding)
+    loaded = read_record(path)
+    if isinstance(loaded, Decision):
+        return loaded, None
+    if clock is not None:
+        binding = replace(binding, now=clock())
+    decision = validate(loaded, binding)
     if not decision.authorized:
         return decision, None
     callback = callbacks.get(binding.operation)
     if callback is None:
-        return Decision(Verdict.UNKNOWN,
-                        f"no measured native callback registered for {binding.operation}",
+        return Decision(Verdict.UNKNOWN, "no measured native callback registered for this operation",
                         decision.reference), None
     return decision, callback()

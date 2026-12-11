@@ -743,3 +743,16 @@ all four. Registered by the gate-script marker (`NEGATIVE_CONTROL_REGISTERED: 1`
 No agy process was launched, no credential or AGY configuration was read and no
 native callback is registered. Local agy is 1.5.29; the B0-B4 measurements used
 1.5.14, so B2b-2b must re-measure argv before registering any callback.
+
+Counter-model pass 1 (Codex) raised 11 findings. Accepted and fixed: `run`
+refuses caller `--head`/`--now` and drops inherited `GIT_*`; `authority` must
+be `owner` and the reference must be on the record's issue; the clock is re-read
+at invoke; one no-follow, nonblocking descriptor read capped at 64 KiB + 1;
+typed fields (`schema: true`/`1.0`, list/dict lane refuse instead of passing or
+crashing); fixed reason text with escaped control characters; `setup` only in
+the dedicated lane; the Make smoke requires the exact refusal line; a real
+git-less PATH is unknown. Against the pre-fix commit ce9b0885 the new suite
+failed 26 cases (each accepted finding red), and after the fixes 111 pass. The
+forged-operation and FIFO cases were already green pre-fix (repr escaping and
+`is_file()`), kept as guards. The clone-shape/worktree matrix was not added: the
+head resolution is one `rev-parse` whose behaviour does not vary by those lanes.
