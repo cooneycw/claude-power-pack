@@ -105,11 +105,16 @@ DEFERRED=()
 collect_deferred() {
     local raw="${CPP_DEFER_SURFACES:-}"
     if [ -n "$raw" ]; then
-        #: `read -a`, not an unquoted `parts=($raw)`: the unquoted split also
-        #: pathname-expands, so an entry `managed[1]` became a neighbouring
-        #: `managed1` on disk and deferred the wrong directory (#1939 review).
-        local parts=()
-        IFS=':' read -r -a parts <<<"$raw"
+        #: Split on colons ONLY, with pathname expansion off. A plain unquoted
+        #: split also globbed, so `managed[1]` became a neighbouring `managed1`
+        #: on disk; `read -a` avoided that but stopped at the first newline
+        #: and silently dropped every later entry (#1939 review, passes 1-2).
+        #: `local -` (bash 4.4, CPP's floor) restores `set -f` on return.
+        local -
+        set -f
+        local IFS=':'
+        # shellcheck disable=SC2206
+        local parts=($raw)
         local p
         for p in "${parts[@]}"; do
             [ -n "$p" ] && DEFERRED+=("$p")
@@ -173,7 +178,8 @@ try:
         if p == "~":
             return home
         if p.startswith("~/"):
-            return os.path.join(home, p[2:])
+            # lstrip: ~//x must stay under HOME, not become the absolute /x.
+            return os.path.join(home, p[2:].lstrip("/"))
         return p
     def forms(p):
         joined = os.path.join(os.getcwd(), expand(p))

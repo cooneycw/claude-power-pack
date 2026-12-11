@@ -144,3 +144,21 @@ def test_a_symlinked_temporary_parent_is_one_surface(tmp_path):
     assert via_link.returncode == 3, via_link
     assert via_real.returncode == 3, via_real
     assert not list((real / "home/.claude/scripts").iterdir())
+
+
+def test_entries_after_an_embedded_newline_are_kept(tmp_path, home):
+    # A newline is an ordinary path character; only `:` separates entries.
+    work = tmp_path / "work"
+    (work / "managed\nteam").mkdir(parents=True)
+    (work / "protected").mkdir()
+    for rel in ("managed\nteam/f", "protected/f"):
+        got = seam(home, "file-write", rel, "x", defer="unrelated:managed\nteam:protected", cwd=work)
+        assert got.returncode == 3, (rel, got)
+        assert not (work / rel).exists()
+
+
+def test_a_doubled_slash_after_tilde_stays_under_home(home):
+    target = home / ".claude/scripts/f"
+    got = seam(home, "file-write", str(target), "x", defer="~//.claude/scripts")
+    assert got.returncode == 3, got
+    assert not target.exists()
