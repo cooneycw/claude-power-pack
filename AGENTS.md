@@ -22,7 +22,7 @@ overwrites the edit, and an install refuses a tree that differs from its sources
 are written as `/flow:auto`, `/project:next` and so on. On this surface they are
 Codex skills named `flow-auto`, `project-next`. A `/name:thing` in any document means
 the skill `name-thing` here, where one is generated: a few commands are Claude-only
-(`/cpp:init`, and every `/agy`, `/spec`, `/codex`, `/qwen` and `/gemma` command), and have
+(`/cpp:init`, and every `/agy`, `/spec`, `/codex`, `/qwen`, `/gemma` and `/copilot` command), and have
 no Codex skill.
 
 **Codex state is separate.** Configuration, credentials and installed skills live

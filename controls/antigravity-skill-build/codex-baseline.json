@@ -1630,11 +1630,11 @@
         420
       ],
       "candidate": [
-        "ba27f98c9067196db20ce596ace04ce20bb0147ac7d1b01dcac3d1dd010c34be",
+        "a69a3f93a004beea10ad073e1759adc59b70e8fd1adf551b9914dd41e8dd92a7",
         420
       ],
-      "source_commit": "e0e8f38c413f2c735bbc0cc2ad93f7507bf0a072",
-      "reason": "CPP #2021: reviewed main-merge barrier client and shell callbacks are bundled into flow-auto/flow-merge; helper membership, checksums and provenance follow these explicit source changes. Historical members and parser/generator anchors remain unchanged. Earlier attribution commit: e5fa9b3d5b9891ec7608ade8c645eea3bd12aeaa. CPP #2028: bundle provenance records the new projection file. Earlier attribution commit: c38ca2494bf35552b196f0b21b9d396e4b63d91e. CPP #2029 strict follow-up: The flow-auto provenance records the shared child-environment helper dependency."
+      "source_commit": "634c581b46c798e1258d43a2cfc3b944677469c1",
+      "reason": "CPP #2036 / PR #2038: the flow skills bundle lib/copilot.py and the receipt writer's gateway-log adapter (counter-model-receipt.py, including the review-fix private_temporary placement); PROVENANCE and checksum rows derive from the same Make build."
     },
     "flow-auto/docs/agents/counter-model-evidence.md": {
       "baseline": [
@@ -1647,6 +1647,15 @@
       ],
       "source_commit": "820f708f84f5d0f0e5f6e2ce0dcedbce7b52422c",
       "reason": "Owner option A for Kyle #2863: authenticated write-time immutable facts lookup, offline retained-shape qualification, and reviewed CLI help/documentation inputs; checksum rows derive from the same Make build."
+    },
+    "flow-auto/lib/copilot.py": {
+      "baseline": null,
+      "candidate": [
+        "5b5b13694a24e2a4de44950af262248881a7471119824ba4b7f6461d89b39fec",
+        420
+      ],
+      "source_commit": "45964de796280b18eb46ff99b569df5ccac5345b",
+      "reason": "CPP #2036 / PR #2038: the flow skills bundle lib/copilot.py and the receipt writer's gateway-log adapter (counter-model-receipt.py, including the review-fix private_temporary placement); PROVENANCE and checksum rows derive from the same Make build."
     },
     "flow-auto/reference.md": {
       "baseline": [
@@ -1666,11 +1675,11 @@
         420
       ],
       "candidate": [
-        "9a71dabbd6b7c385f11aa4c43821938ef95982a3b11c2198b1b29437e898652c",
+        "2db2e9b7f220f156d91b19c4655b50b7a5ebf7bbdd252fb027d3dcf492f6cdd5",
         420
       ],
-      "source_commit": "d7773c727415bf8baa1ed779f65276deeaae2ca7",
-      "reason": "CPP #2019 / PR #2020: accept only the historical and final repaired Kyle #2869 reader seals (fc833b79 and be60d8e4); checksum rows derive from independently matching frozen/current-generator outputs on the same canonical inputs. CPP #2021: reviewed main-merge barrier client and shell callbacks are bundled into flow-auto/flow-merge; helper membership, checksums and provenance follow these explicit source changes. Historical members and parser/generator anchors remain unchanged. Earlier attribution commit: e5fa9b3d5b9891ec7608ade8c645eea3bd12aeaa. CPP #2028: the bundle manifest tracks the changed writer and new projection bytes. Earlier attribution commit: 9cc6ab9cd6ab3cb9ca1f0a66197a883e86f54dc8. Earlier branch attribution commit: 7fc1bd1cf78feef34cee0197590891a0120c1d5b. CPP #2024/#2025 changed the bundled review environment and added codex-auto-run.sh with its paired guard to the flow-repair package. CPP #2024/#2025: The flow-auto manifest records the new digest of scripts/codex-review-run.sh. Earlier attribution commit: fac8d04466d5f400a4245be816312a8dc6e5164f. CPP #2026: The flow-auto manifest records the review runner's dedicated-login preflight. Earlier attribution commit: ac5b8e406b421c9e34744b6e3870d097389ebf57. CPP #2029 strict follow-up: The flow-auto manifest records the updated review runner and shared child-environment helper. Earlier attribution commit: e0e8f38c413f2c735bbc0cc2ad93f7507bf0a072. CPP #2029 managed child home: The flow-auto manifest records the private-home review runner and shared helper. Earlier attribution commit: a687b94f6cda8eb66830bf968cf0281a9b3d9979. CPP #2029 final placement and cleanup: The flow-auto manifest records the private-home review runner and shared allocator, signal handling, and sweep helper. Earlier attribution commit: 649c4f6a4e9e61332425dba9e74de5e0c8e1fd2f. CPP #2029 preflight base integrity and bounded reap: The flow-auto manifest records the bounded process shutdown helper and private version-probe capture. Earlier attribution commit: a1741af63df65373a771676ef02efb4253290649. CPP #2029 capture admission: The flow-auto manifest records the updated helper and review capture admission. Earlier attribution commit: 0f0c7646935c7d221505eecbefbb70b2df49e930. CPP #2029 launch exclusion and cleanup: The flow-auto manifest records the shared helper bytes with the transaction locks and staging cleanup. Earlier attribution commit: 39df0f2e52da92c081888aa9bba2753dac26f2fd. CPP #2029 child lock lifetime: The flow-auto manifest records the shared helper that gives the launched child the lock descriptors. Earlier attribution commit: 66b8ea353937bb1bf5c6689aeca750f6a5b0bd88. CPP #2029 verified lock descriptors: The rendered checksum records the verified lock descriptor helper. Earlier attribution commit: 67bf9d2e7a55f27efeef9d79c509a1afdb528142. CPP #2029 strict environment follow-up: The rendered checksum records launcher admission and cleanup updates. Earlier attribution commit: e9e2083dde8d602cd3808f385bb28aca5b7fe99b. CPP #2029 early Python admission: The rendered checksum records early Python admission in the launcher. Earlier attribution commit: 5bfa571f00d63b05d589092a6c872594d00fb499. CPP #2029: close inherited nonstandard file descriptors in Codex review invocations. Earlier attribution commit: d3d8349f35e43b33eb3dfa33d3857341ef6bbefb. CPP #2029: refuse to launch Codex review when file-descriptor enumeration is incomplete. Earlier attribution commit: 20eeed41edf8408fca2cf80dac607c7e8bede297. CPP #2023: the manifest records the bundled generator with the owner-approved agy UNPACKAGED_FAMILIES line (https://github.com/cooneycw/claude-power-pack/issues/2023#issuecomment-7648773968)."
+      "source_commit": "45964de796280b18eb46ff99b569df5ccac5345b",
+      "reason": "CPP #2036 / PR #2038: the flow skills bundle lib/copilot.py and the receipt writer's gateway-log adapter (counter-model-receipt.py, including the review-fix private_temporary placement); PROVENANCE and checksum rows derive from the same Make build."
     },
     "flow-auto/scripts/codex-child-env.sh": {
       "baseline": null,
@@ -1699,12 +1708,11 @@
         493
       ],
       "candidate": [
-        "ee3eb4a0ed57132d403a6e525e21904097fa83466d674f230bd69bbe06600514",
+        "4666a563d3655a9e287c6697b7c19a2e0393d770c1329b421030c5a45930873b",
         493
       ],
-      "source_path": "scripts/codex-skill-sync.py",
-      "source_commit": "d7773c727415bf8baa1ed779f65276deeaae2ca7",
-      "reason": "Bundled generator source changes only by the six owner-approved retired CPP checkout exception rows (owner ruling https://github.com/cooneycw/claude-power-pack/issues/1889#issuecomment-7205593196) and the owner-approved UNPACKAGED_FAMILIES line adding \"agy\" (#2023, option A: https://github.com/cooneycw/claude-power-pack/issues/2023#issuecomment-7648773968); transform behavior and modes are unchanged. Earlier attribution commit: bfc98e51e7e91639f566125a9ee2d7a69fccd537."
+      "source_commit": "634c581b46c798e1258d43a2cfc3b944677469c1",
+      "reason": "CPP #2036 / PR #2038: the flow skills bundle lib/copilot.py and the receipt writer's gateway-log adapter (counter-model-receipt.py, including the review-fix private_temporary placement); PROVENANCE and checksum rows derive from the same Make build."
     },
     "flow-auto/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -1721,11 +1729,11 @@
         493
       ],
       "candidate": [
-        "7012e8c19bf5b14dbbf8020039d2251c828b7e55973f8b5ea784012dce129ea4",
+        "6f68068600a7d3c4a6faa05716fcfc2bfcab49ee5889459104ad378089f73111",
         493
       ],
-      "source_commit": "9cc6ab9cd6ab3cb9ca1f0a66197a883e86f54dc8",
-      "reason": "CPP #2019 / PR #2020: accept only the historical and final repaired Kyle #2869 reader seals (fc833b79 and be60d8e4); checksum rows derive from independently matching frozen/current-generator outputs on the same canonical inputs. Earlier attribution commit: 50568fc02fad8039ff4dd0af0fd2e97859097990. CPP #2028: the bundled writer uses the sealed Kyle model and effort projection."
+      "source_commit": "45964de796280b18eb46ff99b569df5ccac5345b",
+      "reason": "CPP #2036 / PR #2038: the flow skills bundle lib/copilot.py and the receipt writer's gateway-log adapter (counter-model-receipt.py, including the review-fix private_temporary placement); PROVENANCE and checksum rows derive from the same Make build."
     },
     "flow-auto/scripts/flow-finish-gate.sh": {
       "baseline": [
@@ -1778,11 +1786,11 @@
         420
       ],
       "candidate": [
-        "091383ddb3a52b330d9fa564326b1ff8226fbf7f3140dc5c5947be685b3390dd",
+        "14cf838e9e96f0093f9a3bf2c288e131fa4a96d9af405c4f4845cecc156ec65b",
         420
       ],
-      "source_commit": "c38ca2494bf35552b196f0b21b9d396e4b63d91e",
-      "reason": "CPP #2028: bundle provenance records the new projection file."
+      "source_commit": "634c581b46c798e1258d43a2cfc3b944677469c1",
+      "reason": "CPP #2036 / PR #2038: the flow skills bundle lib/copilot.py and the receipt writer's gateway-log adapter (counter-model-receipt.py, including the review-fix private_temporary placement); PROVENANCE and checksum rows derive from the same Make build."
     },
     "flow-check/SKILL.md": {
       "baseline": [
@@ -1796,17 +1804,26 @@
       "source_commit": "820f708f84f5d0f0e5f6e2ce0dcedbce7b52422c",
       "reason": "Owner option A for Kyle #2863: authenticated write-time immutable facts lookup, offline retained-shape qualification, and reviewed CLI help/documentation inputs; checksum rows derive from the same Make build."
     },
+    "flow-check/lib/copilot.py": {
+      "baseline": null,
+      "candidate": [
+        "5b5b13694a24e2a4de44950af262248881a7471119824ba4b7f6461d89b39fec",
+        420
+      ],
+      "source_commit": "45964de796280b18eb46ff99b569df5ccac5345b",
+      "reason": "CPP #2036 / PR #2038: the flow skills bundle lib/copilot.py and the receipt writer's gateway-log adapter (counter-model-receipt.py, including the review-fix private_temporary placement); PROVENANCE and checksum rows derive from the same Make build."
+    },
     "flow-check/scripts/SHA256SUMS": {
       "baseline": [
         "df278ca11dcc327a74451d04fd03ce2e1b0987eaa7f3c74bb1d5b5506de7d344",
         420
       ],
       "candidate": [
-        "fe0c6a73f8e0fe43c0bdea95d2fe33d255b6465e6f01531389b6812e1938da1a",
+        "74bc0bf8d5a5bfef1f45a82bb5121bd15915c1b44d0dc4ae3b775ab211002683",
         420
       ],
-      "source_commit": "9cc6ab9cd6ab3cb9ca1f0a66197a883e86f54dc8",
-      "reason": "CPP #2019 / PR #2020: accept only the historical and final repaired Kyle #2869 reader seals (fc833b79 and be60d8e4); checksum rows derive from independently matching frozen/current-generator outputs on the same canonical inputs. Earlier attribution commit: 50568fc02fad8039ff4dd0af0fd2e97859097990. CPP #2028: the bundle manifest tracks the changed writer and new projection bytes."
+      "source_commit": "45964de796280b18eb46ff99b569df5ccac5345b",
+      "reason": "CPP #2036 / PR #2038: the flow skills bundle lib/copilot.py and the receipt writer's gateway-log adapter (counter-model-receipt.py, including the review-fix private_temporary placement); PROVENANCE and checksum rows derive from the same Make build."
     },
     "flow-check/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -1823,11 +1840,11 @@
         493
       ],
       "candidate": [
-        "7012e8c19bf5b14dbbf8020039d2251c828b7e55973f8b5ea784012dce129ea4",
+        "6f68068600a7d3c4a6faa05716fcfc2bfcab49ee5889459104ad378089f73111",
         493
       ],
-      "source_commit": "9cc6ab9cd6ab3cb9ca1f0a66197a883e86f54dc8",
-      "reason": "CPP #2019 / PR #2020: accept only the historical and final repaired Kyle #2869 reader seals (fc833b79 and be60d8e4); checksum rows derive from independently matching frozen/current-generator outputs on the same canonical inputs. Earlier attribution commit: 50568fc02fad8039ff4dd0af0fd2e97859097990. CPP #2028: the bundled writer uses the sealed Kyle model and effort projection."
+      "source_commit": "45964de796280b18eb46ff99b569df5ccac5345b",
+      "reason": "CPP #2036 / PR #2038: the flow skills bundle lib/copilot.py and the receipt writer's gateway-log adapter (counter-model-receipt.py, including the review-fix private_temporary placement); PROVENANCE and checksum rows derive from the same Make build."
     },
     "flow-check/scripts/flow-finish-gate.sh": {
       "baseline": [
@@ -1871,11 +1888,11 @@
         420
       ],
       "candidate": [
-        "c692576fde53cc42af2789876b7c6126de70f07163cbb48906ea3b6ac53b425c",
+        "3c4a501fc9cfe8b4be577189619d8ffdf1f33528d20f9ac59d2137751ae9f3fd",
         420
       ],
-      "source_commit": "c38ca2494bf35552b196f0b21b9d396e4b63d91e",
-      "reason": "CPP #2028: bundle provenance records the new projection file."
+      "source_commit": "634c581b46c798e1258d43a2cfc3b944677469c1",
+      "reason": "CPP #2036 / PR #2038: the flow skills bundle lib/copilot.py and the receipt writer's gateway-log adapter (counter-model-receipt.py, including the review-fix private_temporary placement); PROVENANCE and checksum rows derive from the same Make build."
     },
     "flow-finish/docs/agents/counter-model-evidence.md": {
       "baseline": [
@@ -1889,17 +1906,26 @@
       "source_commit": "820f708f84f5d0f0e5f6e2ce0dcedbce7b52422c",
       "reason": "Owner option A for Kyle #2863: authenticated write-time immutable facts lookup, offline retained-shape qualification, and reviewed CLI help/documentation inputs; checksum rows derive from the same Make build."
     },
+    "flow-finish/lib/copilot.py": {
+      "baseline": null,
+      "candidate": [
+        "5b5b13694a24e2a4de44950af262248881a7471119824ba4b7f6461d89b39fec",
+        420
+      ],
+      "source_commit": "45964de796280b18eb46ff99b569df5ccac5345b",
+      "reason": "CPP #2036 / PR #2038: the flow skills bundle lib/copilot.py and the receipt writer's gateway-log adapter (counter-model-receipt.py, including the review-fix private_temporary placement); PROVENANCE and checksum rows derive from the same Make build."
+    },
     "flow-finish/scripts/SHA256SUMS": {
       "baseline": [
         "112ab9c1d63254d729c10589ab29360ef6698e986f6d8d0c4d856bec8e60f07a",
         420
       ],
       "candidate": [
-        "95ad623279e812af95dc277f8982c6c045901549c33f032f6849d2c6428ec3da",
+        "76ec8098e0805a193fec2e0b17596671f55a330f809b66545ef70e8e3b36c130",
         420
       ],
-      "source_commit": "d7773c727415bf8baa1ed779f65276deeaae2ca7",
-      "reason": "CPP #2019 / PR #2020: accept only the historical and final repaired Kyle #2869 reader seals (fc833b79 and be60d8e4); checksum rows derive from independently matching frozen/current-generator outputs on the same canonical inputs. Earlier attribution commit: 50568fc02fad8039ff4dd0af0fd2e97859097990. CPP #2028: the bundle manifest tracks the changed writer and new projection bytes. Earlier attribution commit: 9cc6ab9cd6ab3cb9ca1f0a66197a883e86f54dc8. CPP #2023: the manifest records the bundled generator with the owner-approved agy UNPACKAGED_FAMILIES line (https://github.com/cooneycw/claude-power-pack/issues/2023#issuecomment-7648773968)."
+      "source_commit": "45964de796280b18eb46ff99b569df5ccac5345b",
+      "reason": "CPP #2036 / PR #2038: the flow skills bundle lib/copilot.py and the receipt writer's gateway-log adapter (counter-model-receipt.py, including the review-fix private_temporary placement); PROVENANCE and checksum rows derive from the same Make build."
     },
     "flow-finish/scripts/codex-skill-sync.py": {
       "baseline": [
@@ -1907,12 +1933,11 @@
         493
       ],
       "candidate": [
-        "ee3eb4a0ed57132d403a6e525e21904097fa83466d674f230bd69bbe06600514",
+        "4666a563d3655a9e287c6697b7c19a2e0393d770c1329b421030c5a45930873b",
         493
       ],
-      "source_path": "scripts/codex-skill-sync.py",
-      "source_commit": "d7773c727415bf8baa1ed779f65276deeaae2ca7",
-      "reason": "Bundled generator source changes only by the six owner-approved retired CPP checkout exception rows (owner ruling https://github.com/cooneycw/claude-power-pack/issues/1889#issuecomment-7205593196) and the owner-approved UNPACKAGED_FAMILIES line adding \"agy\" (#2023, option A: https://github.com/cooneycw/claude-power-pack/issues/2023#issuecomment-7648773968); transform behavior and modes are unchanged. Earlier attribution commit: bfc98e51e7e91639f566125a9ee2d7a69fccd537."
+      "source_commit": "634c581b46c798e1258d43a2cfc3b944677469c1",
+      "reason": "CPP #2036 / PR #2038: the flow skills bundle lib/copilot.py and the receipt writer's gateway-log adapter (counter-model-receipt.py, including the review-fix private_temporary placement); PROVENANCE and checksum rows derive from the same Make build."
     },
     "flow-finish/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -1929,11 +1954,11 @@
         493
       ],
       "candidate": [
-        "7012e8c19bf5b14dbbf8020039d2251c828b7e55973f8b5ea784012dce129ea4",
+        "6f68068600a7d3c4a6faa05716fcfc2bfcab49ee5889459104ad378089f73111",
         493
       ],
-      "source_commit": "9cc6ab9cd6ab3cb9ca1f0a66197a883e86f54dc8",
-      "reason": "CPP #2019 / PR #2020: accept only the historical and final repaired Kyle #2869 reader seals (fc833b79 and be60d8e4); checksum rows derive from independently matching frozen/current-generator outputs on the same canonical inputs. Earlier attribution commit: 50568fc02fad8039ff4dd0af0fd2e97859097990. CPP #2028: the bundled writer uses the sealed Kyle model and effort projection."
+      "source_commit": "45964de796280b18eb46ff99b569df5ccac5345b",
+      "reason": "CPP #2036 / PR #2038: the flow skills bundle lib/copilot.py and the receipt writer's gateway-log adapter (counter-model-receipt.py, including the review-fix private_temporary placement); PROVENANCE and checksum rows derive from the same Make build."
     },
     "flow-finish/scripts/flow-finish-gate.sh": {
       "baseline": [
@@ -1953,11 +1978,20 @@
         420
       ],
       "candidate": [
-        "b40d282d1289d61a579e3a003e929da09e93cdd604584ef4cad2db69971d3b1b",
+        "804856f84b67282c839d368e36f3dad7fd3ed273c5758ad53747eb6269e2bb4b",
         420
       ],
-      "source_commit": "c38ca2494bf35552b196f0b21b9d396e4b63d91e",
-      "reason": "CPP #2021: reviewed main-merge barrier client and shell callbacks are bundled into flow-auto/flow-merge; helper membership, checksums and provenance follow these explicit source changes. Historical members and parser/generator anchors remain unchanged. Earlier attribution commit: e5fa9b3d5b9891ec7608ade8c645eea3bd12aeaa. CPP #2028: bundle provenance records the new projection file."
+      "source_commit": "634c581b46c798e1258d43a2cfc3b944677469c1",
+      "reason": "CPP #2036 / PR #2038: the flow skills bundle lib/copilot.py and the receipt writer's gateway-log adapter (counter-model-receipt.py, including the review-fix private_temporary placement); PROVENANCE and checksum rows derive from the same Make build."
+    },
+    "flow-merge/lib/copilot.py": {
+      "baseline": null,
+      "candidate": [
+        "5b5b13694a24e2a4de44950af262248881a7471119824ba4b7f6461d89b39fec",
+        420
+      ],
+      "source_commit": "45964de796280b18eb46ff99b569df5ccac5345b",
+      "reason": "CPP #2036 / PR #2038: the flow skills bundle lib/copilot.py and the receipt writer's gateway-log adapter (counter-model-receipt.py, including the review-fix private_temporary placement); PROVENANCE and checksum rows derive from the same Make build."
     },
     "flow-merge/scripts/SHA256SUMS": {
       "baseline": [
@@ -1965,11 +1999,11 @@
         420
       ],
       "candidate": [
-        "ef3c6e533919b22b6b828d785916e29b3d6d22acac8bd9411215c04e595a1fec",
+        "99cba320d5bfc6ca549e44146ac86dcb0f63358ad6557cd934b9d46d5e53ca25",
         420
       ],
-      "source_commit": "9cc6ab9cd6ab3cb9ca1f0a66197a883e86f54dc8",
-      "reason": "CPP #2019 / PR #2020: accept only the historical and final repaired Kyle #2869 reader seals (fc833b79 and be60d8e4); checksum rows derive from independently matching frozen/current-generator outputs on the same canonical inputs. CPP #2021: reviewed main-merge barrier client and shell callbacks are bundled into flow-auto/flow-merge; helper membership, checksums and provenance follow these explicit source changes. Historical members and parser/generator anchors remain unchanged. Earlier attribution commit: e5fa9b3d5b9891ec7608ade8c645eea3bd12aeaa. CPP #2028: the bundle manifest tracks the changed writer and new projection bytes."
+      "source_commit": "45964de796280b18eb46ff99b569df5ccac5345b",
+      "reason": "CPP #2036 / PR #2038: the flow skills bundle lib/copilot.py and the receipt writer's gateway-log adapter (counter-model-receipt.py, including the review-fix private_temporary placement); PROVENANCE and checksum rows derive from the same Make build."
     },
     "flow-merge/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -1986,11 +2020,11 @@
         493
       ],
       "candidate": [
-        "7012e8c19bf5b14dbbf8020039d2251c828b7e55973f8b5ea784012dce129ea4",
+        "6f68068600a7d3c4a6faa05716fcfc2bfcab49ee5889459104ad378089f73111",
         493
       ],
-      "source_commit": "9cc6ab9cd6ab3cb9ca1f0a66197a883e86f54dc8",
-      "reason": "CPP #2019 / PR #2020: accept only the historical and final repaired Kyle #2869 reader seals (fc833b79 and be60d8e4); checksum rows derive from independently matching frozen/current-generator outputs on the same canonical inputs. Earlier attribution commit: 50568fc02fad8039ff4dd0af0fd2e97859097990. CPP #2028: the bundled writer uses the sealed Kyle model and effort projection."
+      "source_commit": "45964de796280b18eb46ff99b569df5ccac5345b",
+      "reason": "CPP #2036 / PR #2038: the flow skills bundle lib/copilot.py and the receipt writer's gateway-log adapter (counter-model-receipt.py, including the review-fix private_temporary placement); PROVENANCE and checksum rows derive from the same Make build."
     },
     "flow-merge/scripts/flow-finish-gate.sh": {
       "baseline": [
@@ -2115,11 +2149,11 @@
         420
       ],
       "candidate": [
-        "ac80875612411695437d166148cac12dd6afc31a3bb0a8f1765c04f412eeb764",
+        "c8922f358f2a8ede65f48ab798a3100e2e86942bbf07a21a74895483c9e35f6b",
         420
       ],
-      "source_commit": "c38ca2494bf35552b196f0b21b9d396e4b63d91e",
-      "reason": "R3a #1863 selected-report kind persistence changes the bundled receipt/yield helper inputs; monthly-create declares its canonical sibling dependency. Exact input-byte attribution only; pinned generator, parser and historical members remain unchanged. Earlier attribution commit: b5d3f3b27211710140d27973082b1588c39e5fbf. CPP #2028: bundle provenance records the new projection file."
+      "source_commit": "634c581b46c798e1258d43a2cfc3b944677469c1",
+      "reason": "CPP #2036 / PR #2038: the flow skills bundle lib/copilot.py and the receipt writer's gateway-log adapter (counter-model-receipt.py, including the review-fix private_temporary placement); PROVENANCE and checksum rows derive from the same Make build."
     },
     "monthly-create/SKILL.md": {
       "baseline": [
@@ -2133,17 +2167,26 @@
       "source_commit": "14eaf192bd8036dc111203582aa81351a11763ac",
       "reason": "Compact the literal monthly kind-reader dependency note to stay within the existing command word budget; helper payload and scope remain unchanged."
     },
+    "monthly-create/lib/copilot.py": {
+      "baseline": null,
+      "candidate": [
+        "5b5b13694a24e2a4de44950af262248881a7471119824ba4b7f6461d89b39fec",
+        420
+      ],
+      "source_commit": "45964de796280b18eb46ff99b569df5ccac5345b",
+      "reason": "CPP #2036 / PR #2038: the flow skills bundle lib/copilot.py and the receipt writer's gateway-log adapter (counter-model-receipt.py, including the review-fix private_temporary placement); PROVENANCE and checksum rows derive from the same Make build."
+    },
     "monthly-create/scripts/SHA256SUMS": {
       "baseline": [
         "e132557d0e8aec70f6c1cc84d804e5f9c805ea63ceedbfa46992df3adee3bb26",
         420
       ],
       "candidate": [
-        "62b14fb3244c53749cac48ff3bb138841674fe1a580217f236a8c6fa4bb1d235",
+        "36651456f8dd4206ca84c77e2eb8b3f3d8a186307e15da59329048111b375039",
         420
       ],
-      "source_commit": "9cc6ab9cd6ab3cb9ca1f0a66197a883e86f54dc8",
-      "reason": "CPP #2019 / PR #2020: accept only the historical and final repaired Kyle #2869 reader seals (fc833b79 and be60d8e4); checksum rows derive from independently matching frozen/current-generator outputs on the same canonical inputs. Earlier attribution commit: 50568fc02fad8039ff4dd0af0fd2e97859097990. CPP #2028: the bundle manifest tracks the changed writer and new projection bytes."
+      "source_commit": "45964de796280b18eb46ff99b569df5ccac5345b",
+      "reason": "CPP #2036 / PR #2038: the flow skills bundle lib/copilot.py and the receipt writer's gateway-log adapter (counter-model-receipt.py, including the review-fix private_temporary placement); PROVENANCE and checksum rows derive from the same Make build."
     },
     "monthly-create/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -2157,11 +2200,11 @@
     "monthly-create/scripts/counter-model-receipt.py": {
       "baseline": null,
       "candidate": [
-        "7012e8c19bf5b14dbbf8020039d2251c828b7e55973f8b5ea784012dce129ea4",
+        "6f68068600a7d3c4a6faa05716fcfc2bfcab49ee5889459104ad378089f73111",
         493
       ],
-      "source_commit": "9cc6ab9cd6ab3cb9ca1f0a66197a883e86f54dc8",
-      "reason": "CPP #2019 / PR #2020: accept only the historical and final repaired Kyle #2869 reader seals (fc833b79 and be60d8e4); checksum rows derive from independently matching frozen/current-generator outputs on the same canonical inputs. Earlier attribution commit: 50568fc02fad8039ff4dd0af0fd2e97859097990. CPP #2028: the bundled writer uses the sealed Kyle model and effort projection."
+      "source_commit": "45964de796280b18eb46ff99b569df5ccac5345b",
+      "reason": "CPP #2036 / PR #2038: the flow skills bundle lib/copilot.py and the receipt writer's gateway-log adapter (counter-model-receipt.py, including the review-fix private_temporary placement); PROVENANCE and checksum rows derive from the same Make build."
     },
     "monthly-create/scripts/review-yield-report.py": {
       "baseline": [

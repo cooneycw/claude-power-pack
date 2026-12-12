@@ -1,0 +1,118 @@
+{
+  "gate": "scripts/copilot-run.py",
+  "invocation": [
+    "python3",
+    "controls/copilot-run/run-case.py",
+    "{case}",
+    "{gate}"
+  ],
+  "good_exit": 0,
+  "good_signal": "^COPILOT_CONTROL: GOOD$",
+  "detect_signal": "^COPILOT_CONTROL: BAD$",
+  "limits": "Structural retained-packet validation only, using the agreed gateway schema pending committed producer qualification. Actual launcher-to-receipt writer tests separately exercise bearer refetch and snapshot binding. No live gateway or production Claude qualification. Cases assert their planted precondition. The constructed identity-blind anchor returns the same structural success on every input and is not a historical producer.",
+  "cases": [
+    {
+      "name": "good",
+      "input": "cases/good",
+      "expect": "GOOD"
+    },
+    {
+      "name": "bad-missing-evidence",
+      "input": "cases/missing-evidence",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-foreign-session",
+      "input": "cases/foreign-session",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-foreign-generation",
+      "input": "cases/foreign-generation",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-foreign-registration",
+      "input": "cases/foreign-registration",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-foreign-run",
+      "input": "cases/foreign-run",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-response-mismatch",
+      "input": "cases/response-mismatch",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-missing-model",
+      "input": "cases/missing-model",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-incomplete",
+      "input": "cases/incomplete",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-unsealed",
+      "input": "cases/unsealed",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-pending-request",
+      "input": "cases/pending-request",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-failed-request",
+      "input": "cases/failed-request",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-unaccounted-attempt",
+      "input": "cases/unaccounted-attempt",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-unknown-budget",
+      "input": "cases/unknown-budget",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-two-models",
+      "input": "cases/two-models",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-non-int-budget",
+      "input": "cases/non-int-budget",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-model-pattern",
+      "input": "cases/bad-model-pattern",
+      "expect": "BAD"
+    },
+    {
+      "name": "unknown-error-missing-status",
+      "input": "cases/error-missing-status",
+      "expect": "UNKNOWN",
+      "anchor_expect": "clean",
+      "anchor_expect_reason": "The constructed identity-blind anchor answers structurally valid for every input, so it cannot report an incomplete validation as ERROR."
+    }
+  ],
+  "anchors": [
+    {
+      "kind": "constructed",
+      "sha": "-",
+      "origin": "new Copilot retained-evidence boundary, #2036",
+      "path": "anchors/blind.py",
+      "sha256": "4ded321aaa056772f9cc101bdb4ca9f0d23916965d95e7bcfaccf584bacd7122",
+      "why": "Constructed no-check validator because the Copilot verb is new. It preserves the exact success signal but ignores identity/scope/completeness, so bad inputs prove the real boundary can refuse and the blind one cannot."
+    }
+  ],
+  "unknown_signal": "^COPILOT_CONTROL: ERROR$"
+}

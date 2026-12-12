@@ -1,0 +1,1054 @@
+"""Local Copilot child controls; never sign in or call a live provider."""
+
+from __future__ import annotations
+
+import copy
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import threading
+import uuid
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+import pytest
+
+from lib import copilot
+
+#: The launcher every CLI test below drives (bound once, so the verify-coverage
+#: driver check can see this module runs it).
+COPILOT_RUN = Path(__file__).resolve().parents[1] / "scripts" / "copilot-run.py"
+
+
+@pytest.fixture
+def fake_gateway():
+    state = {"status": 200, "body": {
+        "remainingRequests": 3, "usedRequests": 1, "environment": "dev", "session_id": 17,
+        "generation": 3, "registration_id": "44444444-4444-4444-8444-444444444444",
+    }, "requests": [], "audit": {}, "receipts": {}}
+
+    class Handler(BaseHTTPRequestHandler):
+        # #2038 review: the fake gateway enforces what the real one does - the
+        # session bearer on every route, and audit records kept PER RUN (from the
+        # launcher-chosen run header), so a neighbouring run's requests can never
+        # be sealed into this run's receipt.
+        def log_message(self, *args):
+            pass
+
+        def refuse_unauthenticated(self):
+            if self.headers.get("Authorization") == "Bearer " + state["environment"]["ANTHROPIC_AUTH_TOKEN"]:
+                return False
+            self.send_response(401)
+            self.end_headers()
+            return True
+
+        def do_GET(self):
+            state["requests"].append({"path": self.path, "headers": dict(self.headers)})
+            if self.refuse_unauthenticated():
+                return
+            receipt = self.path.startswith("/v1/receipts/")
+            run = self.path.split("/")[3] if receipt else None
+            self.send_response(404 if receipt and run not in state["receipts"] else state["status"])
+            self.send_header("Content-Type", "application/json")
+            if state["status"] == 302:
+                self.send_header("Location", "/v1/redirect-target")
+            self.end_headers()
+            # "refetch" lets a test return a record that differs from the seal reply.
+            content = state.get("refetch", state["receipts"].get(run, {})) if receipt else state["body"]
+            self.wfile.write(content if isinstance(content, bytes) else json.dumps(content).encode())
+
+        def do_POST(self):
+            body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            state["requests"].append({"path": self.path, "headers": dict(self.headers), "body": body})
+            if self.refuse_unauthenticated():
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            if self.path.endswith("/seal"):
+                run_id = self.path.split("/")[-2]
+                scope = state["body"]
+                mine = state["audit"].get(run_id, [])
+                spent = sum(item["attempts"] for items in state["audit"].values() for item in items)
+                state["receipt"] = state["receipts"][run_id] = {
+                    "schema_version": 1, "run_id": run_id, "environment": scope["environment"],
+                    "session_id": scope["session_id"], "generation": scope["generation"],
+                    "registration_id": scope["registration_id"], "state": "sealed", "pending_requests": 0,
+                    "requests": sorted(mine, key=lambda item: item["request_id"]),
+                    "allowance": {"used": scope["usedRequests"] + spent,
+                                  "remaining": scope["remainingRequests"] - spent,
+                                  "limit": scope["usedRequests"] + scope["remainingRequests"]},
+                }
+                self.wfile.write(json.dumps(state["receipt"]).encode())
+                return
+            state["audit"].setdefault(self.headers.get("X-CPP-Copilot-Run-Id"), []).append({
+                "request_id": str(uuid.uuid4()), "provider": "github-copilot", "requested_model": body["model"],
+                "upstream_model": "actual-upstream", "response_model": "actual-upstream",
+                "initiator": "user", "attempts": 1, "outcome": "ok",
+            })
+            self.wfile.write(json.dumps({
+                "id": "msg_fixture", "type": "message", "role": "assistant", "model": "actual-upstream",
+                "content": [{"type": "text", "text": state.get("answer", "fixture answer")}], "stop_reason": "end_turn",
+                "stop_sequence": None, "usage": {"input_tokens": 1, "output_tokens": 2},
+            }).encode())
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    worker = threading.Thread(target=server.serve_forever, daemon=True)
+    worker.start()
+    state["environment"] = {
+        "ANTHROPIC_BASE_URL": f"http://127.0.0.1:{server.server_port}",
+        "ANTHROPIC_AUTH_TOKEN": "fixture-session-key",
+        "ANTHROPIC_API_KEY": "planted-parent-key",
+    }
+    try:
+        yield state
+    finally:
+        server.shutdown()
+        server.server_close()
+        worker.join()
+
+
+# #2038 review pass 2: the budget checks run on the PRODUCTION path
+# (run_with_evidence -> gateway_status), and a refusal means /v1/status was the
+# only request - no child launched, no allowance spent.
+def statuses_only(fake_gateway):
+    return [request["path"] for request in fake_gateway["requests"]]
+
+
+def test_preflight_status_is_bearer_only(repo, fake_gateway, gateway_child):
+    assert fake_gateway["environment"]["ANTHROPIC_API_KEY"] == "planted-parent-key"
+    parent = {"PATH": os.environ.get("PATH", os.defpath), **fake_gateway["environment"]}
+    copilot.run_with_evidence(repo, "question", "requested-alias", parent, binary=str(gateway_child))
+    request = fake_gateway["requests"][0]
+    assert request["path"] == "/v1/status"
+    assert request["headers"]["Authorization"] == "Bearer fixture-session-key"
+    assert "x-api-key" not in {key.lower() for key in request["headers"]}
+
+
+@pytest.mark.parametrize("remaining", [0, -1, None, True, "3"])
+def test_unknown_or_exhausted_budget_spends_no_request(repo, fake_gateway, gateway_child, remaining):
+    fake_gateway["body"] = {**fake_gateway["body"], "remainingRequests": remaining}
+    assert fake_gateway["body"]["remainingRequests"] == remaining
+    parent = {"PATH": os.environ.get("PATH", os.defpath), **fake_gateway["environment"]}
+    with pytest.raises(copilot.CopilotUnavailable, match="budget"):
+        copilot.run_with_evidence(repo, "question", "requested-alias", parent, binary=str(gateway_child))
+    assert statuses_only(fake_gateway) == ["/v1/status"]
+
+
+def test_redirect_is_refused_without_forwarding_the_key(repo, fake_gateway, gateway_child):
+    fake_gateway["status"] = 302
+    assert fake_gateway["status"] == 302
+    parent = {"PATH": os.environ.get("PATH", os.defpath), **fake_gateway["environment"]}
+    with pytest.raises(copilot.CopilotUnavailable, match="HTTP 302"):
+        copilot.run_with_evidence(repo, "question", "requested-alias", parent, binary=str(gateway_child))
+    assert statuses_only(fake_gateway) == ["/v1/status"]
+
+
+@pytest.mark.parametrize("body", [b"not-json", b"x" * 262145, [], {"remainingRequests": 1}],
+                         ids=["not-json", "oversized", "list", "partial"])
+def test_malformed_status_body_spends_no_request(repo, fake_gateway, gateway_child, body):
+    fake_gateway["body"] = body
+    assert fake_gateway["body"] == body
+    parent = {"PATH": os.environ.get("PATH", os.defpath), **fake_gateway["environment"]}
+    with pytest.raises(copilot.CopilotUnavailable):
+        copilot.run_with_evidence(repo, "question", "requested-alias", parent, binary=str(gateway_child))
+    assert statuses_only(fake_gateway) == ["/v1/status"]
+
+
+@pytest.fixture
+def repo(tmp_path):
+    if shutil.which("git") is None:
+        pytest.skip("snapshot controls require git")
+    root = tmp_path / "repo"
+    root.mkdir()
+    for args in (
+        ("init", "-q"), ("config", "user.name", "Fixture"),
+        ("config", "user.email", "fixture@example.invalid"),
+    ):
+        subprocess.run(["git", "-C", str(root), *args], check=True, capture_output=True)
+    (root / "source.py").write_text("answer = 42\n")
+    subprocess.run(["git", "-C", str(root), "add", "."], check=True)
+    subprocess.run(["git", "-C", str(root), "commit", "-qm", "source"], check=True)
+    return root
+
+
+def test_env_drops_planted_credentials_and_custom_headers(tmp_path):
+    planted = {
+        "ANTHROPIC_API_KEY": "planted-api-key",
+        "GITHUB_TOKEN": "planted-github-token",
+        "KYLE_MCP_TOKEN": "planted-session-token",
+    }
+    parent = dict(planted)
+    parent.update({
+        "ANTHROPIC_BASE_URL": "http://127.0.0.1:1",
+        "ANTHROPIC_AUTH_TOKEN": "fixture-gateway-auth",
+        "ANTHROPIC_CUSTOM_HEADERS": "x-api-key: planted-custom-header",
+        "CLAUDE_CODE_MAX_RETRIES": "9",
+    })
+    assert all(parent[name] == value for name, value in planted.items())
+    actual = copilot.gateway_environment(parent, tmp_path, "fixture-run")
+    assert not (planted.keys() & actual.keys())
+    assert actual["ANTHROPIC_AUTH_TOKEN"] == "fixture-gateway-auth"
+    assert actual["ANTHROPIC_CUSTOM_HEADERS"] == "X-CPP-Copilot-Run-Id: fixture-run"
+    assert actual["CLAUDE_CODE_MAX_RETRIES"] == "0"
+
+
+@pytest.mark.parametrize("base", ["", "file:///tmp/gateway", "http://user:pass@localhost", "http://host/?token=secret"])
+def test_gateway_refuses_missing_or_credentialed_url(tmp_path, base):
+    with pytest.raises(copilot.CopilotUnavailable, match="unavailable"):
+        copilot.gateway_environment({"ANTHROPIC_BASE_URL": base, "ANTHROPIC_AUTH_TOKEN": "fixture"}, tmp_path, "run")
+
+
+def test_child_flags_disable_writes_hooks_and_mcp():
+    argv = copilot.child_argv("claude", "requested-alias", "fixture-session")
+    assert argv[argv.index("--tools") + 1] == "Read,Grep,Glob"
+    assert argv[argv.index("--allowedTools") + 1:argv.index("--disallowedTools")] == ["Read", "Grep", "Glob"]
+    assert argv[argv.index("--disallowedTools") + 1:] == [
+        "Edit", "MultiEdit", "Write", "NotebookEdit", "Bash", "WebFetch", "WebSearch", "Task",
+    ]
+    assert argv[argv.index("--setting-sources") + 1] == ""
+    assert argv[argv.index("--settings") + 1] == '{"disableAllHooks": true}'
+    assert "--strict-mcp-config" in argv
+    assert "--no-session-persistence" in argv
+
+
+def test_snapshot_preserves_source_and_refuses_writable_member(repo, tmp_path):
+    target = tmp_path / "snapshot"
+    try:
+        identity = copilot.snapshot(repo, target)
+        assert (target / "source.py").read_bytes() == (repo / "source.py").read_bytes()
+        before = copilot.snapshot_digest(target)
+        assert identity == copilot.source_identity(repo)
+        assert len(before) == 64
+        (target / "source.py").chmod(0o644)
+        assert (target / "source.py").stat().st_mode & 0o222
+        with pytest.raises(copilot.CopilotUnavailable, match="writable"):
+            copilot.snapshot_digest(target)
+    finally:
+        copilot.remove_snapshot(target)
+
+
+def test_snapshot_refuses_dirty_source(repo, tmp_path):
+    (repo / "source.py").write_text("uncommitted\n")
+    assert (repo / "source.py").read_text() != "answer = 42\n"
+    with pytest.raises(copilot.CopilotUnavailable, match="commit tracked changes"):
+        copilot.snapshot(repo, tmp_path / "snapshot")
+
+
+def test_snapshot_refuses_symlink(repo, tmp_path):
+    if shutil.which("git") is None:
+        pytest.skip("snapshot controls require git")
+    (repo / "link").symlink_to("source.py")
+    assert (repo / "link").is_symlink()
+    subprocess.run(["git", "-C", str(repo), "add", "link"], check=True)
+    subprocess.run(["git", "-C", str(repo), "commit", "-qm", "link"], check=True)
+    with pytest.raises(copilot.CopilotUnavailable, match="symlink"):
+        copilot.snapshot(repo, tmp_path / "snapshot")
+
+
+def test_snapshot_refuses_assume_unchanged_content(repo, tmp_path):
+    if shutil.which("git") is None:
+        pytest.skip("snapshot controls require git")
+    subprocess.run(["git", "-C", str(repo), "update-index", "--assume-unchanged", "source.py"], check=True)
+    (repo / "source.py").write_text("hidden modification\n")
+    status = subprocess.check_output(["git", "-C", str(repo), "status", "--porcelain"])
+    assert status == b"", "fixture must hide modification from ordinary status"
+    with pytest.raises(copilot.CopilotUnavailable, match="commit tracked changes"):
+        copilot.snapshot(repo, tmp_path / "snapshot")
+
+
+def test_snapshot_ignores_archive_export_rules(repo, tmp_path):
+    if shutil.which("git") is None:
+        pytest.skip("snapshot controls require git")
+    (repo / ".gitattributes").write_text("source.py export-ignore\n")
+    subprocess.run(["git", "-C", str(repo), "add", ".gitattributes"], check=True)
+    subprocess.run(["git", "-C", str(repo), "commit", "-qm", "archive rule"], check=True)
+    target = tmp_path / "snapshot"
+    try:
+        copilot.snapshot(repo, target)
+        assert (target / "source.py").read_bytes() == (repo / "source.py").read_bytes()
+    finally:
+        copilot.remove_snapshot(target)
+
+
+@pytest.mark.parametrize("message", [None, "text", {"content": "text"}, {"content": [None]}])
+def test_malformed_assistant_is_unavailable(message):
+    stream = json.dumps({"type": "assistant", "session_id": "fixture-run", "message": message})
+    with pytest.raises(copilot.CopilotUnavailable, match="malformed"):
+        copilot.parse_child_stream(stream, "fixture-run")
+
+
+@pytest.mark.parametrize("case", ["good", "bad-write-tool", "bad-session", "bad-budget-exhausted", "bad-incomplete"])
+def test_committed_stream_controls(case):
+    cases = json.loads((Path(__file__).parent / "fixtures/copilot/child-streams.fixture").read_text())
+    records = cases[case]
+    assert records
+    content = "\n".join(json.dumps(record) for record in records)
+    if case == "good":
+        assert copilot.parse_child_stream(content, "fixture-run")[0] == "Answer"
+    else:
+        assert case.startswith("bad-")
+        with pytest.raises(copilot.CopilotUnavailable):
+            copilot.parse_child_stream(content, "fixture-run")
+
+
+def test_real_child_boundary_uses_stdin_and_empty_environment(repo, tmp_path, monkeypatch):
+    # #2038 review: plant settings in a fixture-owned PARENT home; the child
+    # must get a distinct 0700 HOME with its config directory beneath it.
+    parent_home = tmp_path / "parent-home"
+    (parent_home / ".claude").mkdir(parents=True)
+    (parent_home / ".claude" / "settings.json").write_text('{"planted": true}')
+    assert (parent_home / ".claude" / "settings.json").is_file()
+    fake = tmp_path / "claude"
+    fake.write_text(f"#!{sys.executable}\nPARENT_HOME = {str(parent_home)!r}\n" + '''
+import json, os, pathlib, sys
+home = pathlib.Path(os.environ['HOME'])
+assert home.resolve() != pathlib.Path(PARENT_HOME).resolve()
+assert home.stat().st_mode & 0o777 == 0o700
+assert pathlib.Path(os.environ['CLAUDE_CONFIG_DIR']).resolve().parent == home.resolve()
+args = sys.argv[1:]
+sid = args[args.index('--session-id') + 1]
+assert sys.stdin.read() == 'question through stdin'
+assert 'question through stdin' not in args
+assert not any(name in os.environ for name in ('ANTHROPIC_API_KEY', 'GITHUB_TOKEN', 'KYLE_MCP_TOKEN'))
+assert os.environ['CLAUDE_CODE_MAX_RETRIES'] == '0'
+assert not (pathlib.Path('source.py').stat().st_mode & 0o222)
+assert args[args.index('--tools') + 1] == 'Read,Grep,Glob'
+assert not (pathlib.Path.home() / '.claude' / 'settings.json').exists()
+print(json.dumps({'type': 'result', 'session_id': sid, 'subtype': 'success', 'is_error': False, 'result': 'answer'}))
+''')
+    fake.chmod(0o755)
+    for name in ("ANTHROPIC_API_KEY", "GITHUB_TOKEN", "KYLE_MCP_TOKEN"):
+        monkeypatch.setenv(name, "planted-not-for-child")
+    assert os.environ["ANTHROPIC_API_KEY"] == "planted-not-for-child"
+    parent = {"PATH": os.environ.get("PATH", os.defpath), "ANTHROPIC_API_KEY": "planted-not-for-child",
+              "GITHUB_TOKEN": "planted-not-for-child", "KYLE_MCP_TOKEN": "planted-not-for-child",
+              "ANTHROPIC_BASE_URL": "http://127.0.0.1:1", "ANTHROPIC_AUTH_TOKEN": "fixture-auth",
+              "HOME": str(parent_home)}
+    result = copilot.launch(repo, "question through stdin", "requested-alias", parent, binary=str(fake))
+    assert result["answer"] == "answer"
+    assert result["source"] == copilot.source_identity(repo)
+
+
+@pytest.fixture
+def gateway_child(tmp_path):
+    fake = tmp_path / "claude"
+    fake.write_text(f"#!{sys.executable}\n" + '''
+import json, os, sys, urllib.request
+args = sys.argv[1:]
+sid = args[args.index('--session-id') + 1]
+model = args[args.index('--model') + 1]
+header, value = os.environ['ANTHROPIC_CUSTOM_HEADERS'].split(': ', 1)
+headers = {'Content-Type': 'application/json', header: value,
+           'Authorization': 'Bearer ' + os.environ['ANTHROPIC_AUTH_TOKEN']}
+if 'ANTHROPIC_API_KEY' in os.environ:
+    headers['x-api-key'] = os.environ['ANTHROPIC_API_KEY']
+payload = {'model': model, 'max_tokens': 16, 'messages': [{'role': 'user', 'content': sys.stdin.read()}]}
+request = urllib.request.Request(os.environ['ANTHROPIC_BASE_URL'] + '/v1/messages',
+    data=json.dumps(payload).encode(), headers=headers)
+with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(request) as response:
+    value = json.load(response)
+# Model echo is intentionally different from the fake gateway's upstream id.
+print(json.dumps({'type': 'assistant', 'session_id': sid, 'message': {'model': model, 'content': value['content']}}))
+print(json.dumps({'type': 'result', 'session_id': sid, 'subtype': 'success',
+                  'is_error': False, 'result': value['content'][0]['text']}))
+''')
+    fake.chmod(0o755)
+    return fake
+
+
+def test_fake_child_calls_only_local_gateway_with_scrubbed_headers(repo, fake_gateway, gateway_child):
+    parent = {"PATH": os.environ.get("PATH", os.defpath), **fake_gateway["environment"]}
+    assert parent["ANTHROPIC_API_KEY"] == "planted-parent-key"
+    output = copilot.launch(repo, "local only", "requested-alias", parent, binary=str(gateway_child))
+    [request] = fake_gateway["requests"]
+    assert request["path"] == "/v1/messages"
+    assert request["headers"]["Authorization"] == "Bearer fixture-session-key"
+    assert "x-api-key" not in {key.lower() for key in request["headers"]}
+    assert request["headers"]["X-Cpp-Copilot-Run-Id"] == output["run_id"]
+    assert request["body"]["messages"][0]["content"] == "local only"
+    assert output["records"][0]["message"]["model"] == "requested-alias"
+    assert output["answer"] == "fixture answer"
+
+
+def test_child_can_read_a_linked_worktree_snapshot(repo, tmp_path, fake_gateway, gateway_child):
+    if shutil.which("git") is None:
+        pytest.skip("linked-worktree snapshot requires git")
+    linked = tmp_path / "linked"
+    subprocess.run(["git", "-C", str(repo), "worktree", "add", "-qb", "linked", str(linked)], check=True)
+    assert (linked / ".git").is_file(), "fixture must be a linked worktree"
+    parent = {"PATH": os.environ.get("PATH", os.defpath), **fake_gateway["environment"]}
+    result = copilot.launch(linked, "question", "requested-alias", parent, binary=str(gateway_child))
+    assert result["source"] == copilot.source_identity(repo)
+    assert result["answer"] == "fixture answer"
+
+
+def gateway_fixture():
+    return json.loads((Path(__file__).parent / "fixtures/copilot/gateway-evidence.fixture").read_text())
+
+
+def test_gateway_identity_uses_upstream_log_not_requested_alias():
+    value = gateway_fixture()
+    assert value["requested_model"] != value["gateway_evidence"]["requests"][0]["upstream_model"]
+    assert copilot.gateway_identity(
+        value["gateway_evidence"], value["run_id"], value["requested_model"], value["gateway_status_before"],
+    ) == "claude/actual-upstream"
+
+
+def plant(value, mutation):
+    """Apply one case: a single {path, value}, or several under "mutations"; assert each."""
+    for change in mutation.get("mutations", [mutation]):
+        target = value
+        for part in change["path"][:-1]:
+            target = target[part]
+        last = change["path"][-1]
+        if change.get("delete"):
+            del target[last]
+            assert last not in target
+        else:
+            target[last] = change["value"]
+            assert target[last] == change["value"]
+
+
+BAD_CASES = json.loads((Path(__file__).parent / "fixtures/copilot/gateway-bad-cases.fixture").read_text())
+
+
+@pytest.mark.parametrize("case", BAD_CASES)
+def test_committed_gateway_bad_cases_refuse_identity(case):
+    value = gateway_fixture()
+    plant(value, BAD_CASES[case])
+    with pytest.raises(copilot.CopilotUnavailable, match="upstream identity unavailable"):
+        copilot.gateway_identity(
+            value["gateway_evidence"], value["run_id"], value["requested_model"], value["gateway_status_before"],
+        )
+
+
+def test_gateway_identity_refuses_duplicate_request_id():
+    value = gateway_fixture()
+    packet = value["gateway_evidence"]
+    packet["requests"].append(copy.deepcopy(packet["requests"][0]))
+    assert packet["requests"][0]["request_id"] == packet["requests"][1]["request_id"]
+    with pytest.raises(copilot.CopilotUnavailable, match="upstream identity unavailable"):
+        copilot.gateway_identity(packet, value["run_id"], value["requested_model"], value["gateway_status_before"])
+
+
+@pytest.fixture
+def review_run(repo, tmp_path, fake_gateway, gateway_child):
+    if shutil.which("git") is None:
+        pytest.skip("review binding requires git")
+    (repo / "source.py").write_text("answer = 43\n")
+    subprocess.run(["git", "-C", str(repo), "commit", "-qam", "change"], check=True)
+    fake_gateway["answer"] = "## Findings\n\nNone - no defects found."
+    parent = {"PATH": os.environ.get("PATH", os.defpath), "HOME": str(tmp_path), **fake_gateway["environment"]}
+    parent["PATH"] = str(gateway_child.parent) + os.pathsep + parent.get("PATH", os.defpath)
+    output = tmp_path / "review.packet"
+    root = Path(__file__).resolve().parents[1]
+    result = subprocess.run(
+        [sys.executable, str(COPILOT_RUN), "code-review", "--model", "requested-alias",
+         "--root", str(repo), "--base", "HEAD^", "--output", str(output)],
+        input="Inspect the change", text=True, capture_output=True, env=parent,
+    )
+    assert result.returncode == 0, result.stderr
+    return {"repo": repo, "output": output, "env": parent, "root": root, "gateway": fake_gateway, "tmp": tmp_path}
+
+
+def writer_command(e):
+    rollout = e["tmp"] / "implementer.jsonl"
+    rollout.write_text("\n".join(json.dumps(record) for record in [
+        {"type": "session_meta", "payload": {"id": "fixture-implementer"}},
+        {"type": "turn_context", "payload": {"model": "implementer-model"}},
+    ]) + "\n")
+    return [sys.executable, str(e["root"] / "scripts/counter-model-receipt.py"),
+         "write", "--dir", str(e["tmp"] / "receipts"), "--issue", "2036", "--branch", "fixture",
+         "--status", "ran", "--scope", "full", "--review-base", "HEAD^",
+         "--implementer-rollout", str(rollout), "--reviewer-gateway-log", str(e["output"]),
+         "--review-limitation", "network-unprobed"]
+
+
+def test_actual_launcher_output_feeds_receipt_writer_and_validator(review_run):
+    if shutil.which("git") is None:
+        pytest.skip("review binding requires git")
+    e = review_run
+    packet = json.loads(e["output"].read_text())
+    assert packet["identity"] == "claude/actual-upstream"
+    assert packet["records"][0]["message"]["model"] == "requested-alias"
+    assert [request["path"] for request in e["gateway"]["requests"]] == [
+        "/v1/status", "/v1/messages", f"/v1/receipts/{packet['run_id']}/seal", f"/v1/receipts/{packet['run_id']}",
+    ]
+    result = subprocess.run(
+        writer_command(e),
+        cwd=e["repo"], env=e["env"], text=True, capture_output=True,
+    )
+    assert result.returncode == 0, result.stderr
+    # #2038 review: the writer re-fetches THIS run's receipt with the session
+    # bearer; the enforcing fake gateway would 401 anything else.
+    final = e["gateway"]["requests"][-1]
+    assert final["path"] == f"/v1/receipts/{packet['run_id']}" and "body" not in final
+    assert final["headers"]["Authorization"] == "Bearer " + e["gateway"]["environment"]["ANTHROPIC_AUTH_TOKEN"]
+    receipts = e["tmp"] / "receipts"
+    [receipt_path] = receipts.glob("*.json")
+    receipt = json.loads(receipt_path.read_text())
+    assert receipt["reviewer"] == "claude/actual-upstream"
+    assert receipt["reviewer_evidence"]["kind"] == "gateway_log"
+    assert receipt["reviewed_artifact"]["method"] == "read-only-snapshot"
+    checked = subprocess.run(
+        [sys.executable, str(e["root"] / "scripts/counter-model-receipt.py"),
+         "validate", "--required", "--dir", str(receipts)],
+        cwd=e["repo"], env=e["env"], text=True, capture_output=True,
+    )
+    assert checked.returncode == 0, checked.stderr + checked.stdout
+
+
+@pytest.mark.parametrize("case", ["missing-evidence", "foreign-request", "response-mismatch", "forged-snapshot",
+                                  "changed-source", "endpoint-unavailable", "same-model", "live-type-mismatch",
+                                  "report-differs-from-answer"])
+def test_writer_refuses_bad_gateway_output_without_emitting_receipt(review_run, case):
+    if shutil.which("git") is None:
+        pytest.skip("review binding requires git")
+    e = review_run
+    command = writer_command(e)
+    packet = json.loads(e["output"].read_text())
+    if case == "missing-evidence":
+        packet["gateway_evidence"] = None
+        assert packet["gateway_evidence"] is None
+    elif case == "foreign-request":
+        packet["gateway_evidence"]["requests"][0]["request_id"] = "99999999-9999-4999-8999-999999999999"
+        assert packet["gateway_evidence"] != e["gateway"]["receipt"]
+    elif case == "response-mismatch":
+        packet["gateway_evidence"]["requests"][0]["response_model"] = "wrong-model"
+        assert packet["gateway_evidence"]["requests"][0]["response_model"] != "actual-upstream"
+    elif case == "forged-snapshot":
+        packet["snapshot_sha256"] = packet["reviewed_artifact"]["snapshot_sha256"] = "0" * 64
+        assert packet["snapshot_sha256"] == "0" * 64
+    elif case == "changed-source":
+        (e["repo"] / "source.py").write_text("unreviewed change\n")
+        assert (e["repo"] / "source.py").read_text() == "unreviewed change\n"
+    elif case == "endpoint-unavailable":
+        e["gateway"]["status"] = 404
+        assert e["gateway"]["status"] == 404
+    elif case == "report-differs-from-answer":
+        # #2038 review: an assistant report with a finding, while the relayed
+        # answer (terminal result) says none - the receipt must not count the draft.
+        [assistant] = [record for record in packet["records"] if record.get("type") == "assistant"]
+        assistant["message"]["content"] = [{"type": "text", "text": "## Findings\n\n### [HIGH] planted defect\n"}]
+        assert "None" in packet["answer"] and "planted defect" not in packet["answer"]
+    elif case == "live-type-mismatch":
+        # #2038 review: the authenticated record says `true` where the retained
+        # packet says `1`; Python == calls those equal, the schema does not.
+        live = e["gateway"]["receipts"][packet["run_id"]]
+        live["requests"][0]["attempts"] = True
+        assert live["requests"][0]["attempts"] == packet["gateway_evidence"]["requests"][0]["attempts"]
+        assert live["requests"][0]["attempts"] is True
+    else:
+        rollout = e["tmp"] / "implementer.jsonl"
+        rollout.write_text(rollout.read_text().replace("implementer-model", "actual-upstream"))
+        assert '"model": "actual-upstream"' in rollout.read_text()
+    e["output"].write_text(json.dumps(packet))
+    result = subprocess.run(command, cwd=e["repo"], env=e["env"], text=True, capture_output=True)
+    assert result.returncode != 0, result.stdout
+    assert not (e["tmp"] / "receipts").exists(), "refusal emitted a receipt"
+
+
+# --- #2036 review fixes (PR #2038 REQUEST_CHANGES at 0bd516cc) ---------------
+
+def test_two_model_case_reaches_the_single_model_rule_only():
+    # Precondition: the case's budget accounts for the second attempt, so ONLY
+    # the single-model rule can refuse it (review ask 1).
+    value = gateway_fixture()
+    plant(value, BAD_CASES["two-models"])
+    packet = value["gateway_evidence"]
+    assert len({request["upstream_model"] for request in packet["requests"]}) == 2
+    assert packet["allowance"]["used"] >= value["gateway_status_before"]["usedRequests"] + 2
+    with pytest.raises(copilot.CopilotUnavailable):
+        copilot.gateway_identity(packet, value["run_id"], value["requested_model"], value["gateway_status_before"])
+
+
+def test_refetch_that_differs_from_the_seal_is_refused(repo, fake_gateway, gateway_child):
+    # The tampered refetch is itself a VALID gateway record (asserted), so only
+    # the seal-equals-refetch guard can refuse it (review ask 2).
+    parent = {"PATH": os.environ.get("PATH", os.defpath), **fake_gateway["environment"]}
+    real_post = copilot.gateway_json
+
+    def tamper(environment, path, *, seal=False):
+        reply = real_post(environment, path, seal=seal)
+        if seal:
+            changed = copy.deepcopy(reply)
+            changed["allowance"]["used"] += 1
+            changed["allowance"]["remaining"] -= 1
+            status = {key: fake_gateway["body"][key] for key in (
+                "environment", "session_id", "generation", "registration_id", "remainingRequests", "usedRequests")}
+            assert changed != reply
+            assert copilot.gateway_identity(changed, reply["run_id"], "requested-alias", status)
+            fake_gateway["refetch"] = changed
+        return reply
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(copilot, "gateway_json", tamper)
+        with pytest.raises(copilot.CopilotUnavailable, match="no receipt claimed"):
+            copilot.run_with_evidence(repo, "question", "requested-alias", parent, binary=str(gateway_child))
+    assert "refetch" in fake_gateway, "the refetch was never tampered"
+
+
+def editing_child(tmp_path, action):
+    fake = tmp_path / "claude-edit"
+    fake.write_text(f"#!{sys.executable}\n" + '''
+import json, os, pathlib, sys
+args = sys.argv[1:]
+sid = args[args.index('--session-id') + 1]
+sys.stdin.read()
+''' + action + '''
+print(json.dumps({'type': 'result', 'session_id': sid, 'subtype': 'success', 'is_error': False, 'result': 'ok'}))
+''')
+    fake.chmod(0o755)
+    return fake
+
+
+@pytest.mark.parametrize("where", ["snapshot", "source"])
+def test_child_that_changes_snapshot_or_source_is_refused(repo, tmp_path, where):
+    # Review ask 4: the post-run recheck is the only thing that can see this.
+    # Each edit is made CLEAN (mode restored; source change committed) so the
+    # content/identity comparison is what refuses it, not a side check.
+    if where == "snapshot":
+        action = ("target = pathlib.Path('source.py'); mode = target.stat().st_mode; target.chmod(0o644); "
+                  "target.write_text('tampered = 1\\n'); target.chmod(mode)")
+    else:
+        action = (f"import subprocess; pathlib.Path({str(repo / 'source.py')!r}).write_text('tampered = 1\\n'); "
+                  f"subprocess.run(['git', '-C', {str(repo)!r}, 'commit', '-qam', 'tamper'], check=True)")
+    parent = {"PATH": os.environ.get("PATH", os.defpath), "ANTHROPIC_BASE_URL": "http://127.0.0.1:1",
+              "ANTHROPIC_AUTH_TOKEN": "fixture-auth"}
+    before = (repo / "source.py").read_text()
+    with pytest.raises(copilot.CopilotUnavailable, match="changed during child run"):
+        copilot.launch(repo, "question", "requested-alias", parent, binary=str(editing_child(tmp_path, action)))
+    if where == "source":
+        assert (repo / "source.py").read_text() != before, "fixture never changed the source"
+
+
+@pytest.mark.parametrize("stream", ["stdout", "stderr"])
+def test_gateway_key_in_child_output_is_refused_with_no_packet(repo, tmp_path, fake_gateway, stream):
+    # Review ask 5 (required by the wave gate): the child can read its key from
+    # /proc/self/environ. Either stream carrying it refuses before any write.
+    if stream == "stdout":
+        leak = ("print(json.dumps({'type': 'result', 'session_id': sid, 'subtype': 'success', "
+                "'is_error': False, 'result': 'key=' + os.environ['ANTHROPIC_AUTH_TOKEN']})); sys.exit(0)")
+    else:
+        leak = "print('debug ' + os.environ['ANTHROPIC_AUTH_TOKEN'], file=sys.stderr)"
+    child = editing_child(tmp_path, leak)
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    (bindir / "claude").symlink_to(child)
+    parent = {"PATH": str(bindir) + os.pathsep + os.environ.get("PATH", os.defpath),
+              "HOME": str(tmp_path), **fake_gateway["environment"]}
+    output = tmp_path / "ask.packet"
+    result = subprocess.run(
+        [sys.executable, str(COPILOT_RUN), "ask", "--model", "requested-alias",
+         "--root", str(repo), "--output", str(output)],
+        input="question", text=True, capture_output=True, env=parent,
+    )
+    assert result.returncode == 3, result.stderr
+    assert not output.exists(), "a packet was written despite the leaked key"
+    assert fake_gateway["environment"]["ANTHROPIC_AUTH_TOKEN"] not in result.stdout + result.stderr
+    # Precondition: the refusal came from the token check, not an earlier failure.
+    with pytest.raises(copilot.CopilotUnavailable, match="carried the gateway credential"):
+        copilot.launch(repo, "question", "requested-alias", parent, binary=str(child))
+
+
+ERROR_CASES = json.loads((Path(__file__).parent / "fixtures/copilot/gateway-error-cases.fixture").read_text())
+
+
+@pytest.mark.parametrize("case", ERROR_CASES)
+def test_validate_reports_a_non_refusal_as_error_never_bad_or_good(case, tmp_path):
+    # Review ask 3: only CopilotUnavailable is BAD (exit 3); anything else is
+    # ERROR (exit 4), so a crash can no longer pass for a refusal.
+    root = Path(__file__).resolve().parents[1]
+    value = gateway_fixture()
+    plant(value, ERROR_CASES[case])
+    packet = tmp_path / "packet.fixture"
+    packet.write_text(json.dumps(value))
+    result = subprocess.run([sys.executable, str(COPILOT_RUN), "validate", "--input", str(packet)],
+                            text=True, capture_output=True)
+    assert result.returncode == 4
+    assert "COPILOT_RUN: error" in result.stderr and "no receipt claimed" not in result.stderr
+    (tmp_path / "case").mkdir()
+    (tmp_path / "case" / "case.fixture").write_text(json.dumps({"case": case}))
+    control = subprocess.run([sys.executable, str(root / "controls/copilot-run/run-case.py"), str(tmp_path / "case"),
+                              str(COPILOT_RUN)], text=True, capture_output=True)
+    assert control.stdout.strip() == "COPILOT_CONTROL: ERROR"
+
+
+def test_private_temporary_is_0700_and_removed():
+    with copilot.private_temporary("cpp-copilot-test-") as directory:
+        assert directory.is_dir()
+        assert directory.stat().st_mode & 0o777 == 0o700
+    assert not directory.exists()
+
+
+@pytest.mark.parametrize("where", ["plain", "worktree", "git-objects", "linked-worktree", "symlink-into-checkout"])
+def test_private_temporary_refuses_any_location_inside_git(repo, tmp_path, monkeypatch, where):
+    # #2038 review: a `git rev-parse` probe read ".git/objects" (non-zero exit)
+    # as isolation. The walk resolves first, then refuses a `.git` component or
+    # any ancestor holding a `.git` entry.
+    if shutil.which("git") is None:
+        pytest.skip("fixture checkouts require git")
+    if where == "plain":
+        base = tmp_path / "outside"
+        base.mkdir()
+    elif where == "worktree":
+        base = repo / "scratch"
+        base.mkdir()
+    elif where == "git-objects":
+        base = repo / ".git" / "objects"
+        assert base.is_dir(), "fixture must have real Git metadata"
+    elif where == "linked-worktree":
+        linked = tmp_path / "linked"
+        subprocess.run(["git", "-C", str(repo), "worktree", "add", "-qb", "scratch-wt", str(linked)], check=True)
+        assert (linked / ".git").is_file(), "fixture must be a linked worktree (.git file)"
+        base = linked / "tmp"
+        base.mkdir()
+    else:
+        inside = repo / "scratch"
+        inside.mkdir()
+        base = tmp_path / "tmp-link"
+        base.symlink_to(inside)
+        assert base.is_symlink() and base.resolve() == inside.resolve()
+    monkeypatch.setattr(copilot.tempfile, "tempdir", str(base))
+    before = sorted(base.iterdir())
+    if where == "plain":
+        with copilot.private_temporary("cpp-copilot-test-") as directory:
+            assert directory.parent == base.resolve()
+            assert directory.stat().st_mode & 0o777 == 0o700
+    else:
+        with pytest.raises(copilot.CopilotUnavailable, match="inside a git worktree or its .git"):
+            with copilot.private_temporary("cpp-copilot-test-"):
+                pass
+    assert sorted(base.iterdir()) == before, "refusal or cleanup left a directory behind"
+
+
+# --- Producer-pair qualification harness (#2036; wave ruling b) --------------
+# The REAL fixture is the Kyle #3009 PR3 producer output, committed byte-for-byte
+# and pinned to the final PR3 commit (or the merged kyle main sha) - never a
+# branch sha. Its provenance lives in a sidecar, and the git blob of the file is
+# checked against it. Until it is committed only the real-producer test skips;
+# the constructed synthetic fixture runs the same harness now, so the skip cannot
+# hide a broken harness. The PR stays DRAFT while that skip exists.
+FIXTURES = Path(__file__).parent / "fixtures/copilot"
+PRODUCER_SYNTHETIC = FIXTURES / "producer-synthetic.fixture"
+PRODUCER_REAL = FIXTURES / "producer-kyle.fixture"
+AWAITING_REAL_PRODUCER = "awaiting the Kyle #3009 PR3 final producer fixture"
+
+
+def provenance(path):
+    return json.loads(path.with_suffix(".provenance").read_text())
+
+
+def git_blob(path):
+    content = path.read_bytes()
+    return hashlib.sha1(b"blob %d\0" % len(content) + content).hexdigest()
+
+
+def qualify_producer(path):
+    """Accept the producer's sealed receipt against its own before-run status,
+    projected by the production gateway_status(); refuse the same receipt with a
+    response-model mismatch. Returns the identity."""
+    document = json.loads(path.read_text())
+    assert set(document) == {"before_status", "receipt"}, "fixture is not the {before_status, receipt} shape"
+    status = copilot.gateway_status(document["before_status"])
+    receipt = document["receipt"]
+    requested = receipt["requests"][0]["requested_model"]
+    identity = copilot.gateway_identity(copy.deepcopy(receipt), receipt["run_id"], requested, status)
+    mismatch = copy.deepcopy(receipt)
+    mismatch["requests"][0]["response_model"] = requested + "-mismatch"
+    assert mismatch["requests"][0]["response_model"] != mismatch["requests"][0]["upstream_model"]
+    with pytest.raises(copilot.CopilotUnavailable):
+        copilot.gateway_identity(mismatch, receipt["run_id"], requested, status)
+    return identity
+
+
+def test_synthetic_producer_record_qualifies():
+    assert provenance(PRODUCER_SYNTHETIC)["kind"] == "synthetic", "the runnable fixture must be labelled synthetic"
+    assert qualify_producer(PRODUCER_SYNTHETIC) == "claude/synthetic-upstream-1"
+
+
+#: The pin, set ONLY when the final Kyle #3009 PR3 commit (or the merged kyle
+#: main sha) is known - never a branch sha. Independent of the fixture file:
+#: a sidecar shipped beside the fixture could certify itself (#2038 review).
+PINNED_PRODUCER = {"commit": None, "path": None, "blob": None}
+KYLE_PRODUCER_PATH = "copilot_gateway/test/fixtures/cpp-receipt-producer.json"
+
+
+def real_producer_verdict(fixture, pinned):
+    """Skip only when NEITHER half of the pin is present; a half-applied pin
+    (constants without the file, or the file without constants) FAILS."""
+    present = fixture.exists()
+    is_pinned = all(pinned.get(key) for key in ("commit", "path", "blob"))
+    if not present and not any(pinned.get(key) for key in ("commit", "path", "blob")):
+        pytest.skip(AWAITING_REAL_PRODUCER)
+    assert present and is_pinned, (
+        f"half-applied producer pin: fixture present={present}, constants set={is_pinned} - "
+        "the fixture file and all three pinned constants land together")
+    assert re.fullmatch(r"[0-9a-f]{40}", pinned["commit"]), "pin a full commit sha"
+    assert pinned["path"] == KYLE_PRODUCER_PATH
+    assert git_blob(fixture) == pinned["blob"], "fixture bytes differ from the pinned producer blob"
+    return qualify_producer(fixture)
+
+
+def test_real_kyle_producer_fixture_qualifies():
+    assert real_producer_verdict(PRODUCER_REAL, PINNED_PRODUCER).startswith("claude/")
+
+
+@pytest.mark.parametrize("shape", ["neither", "file-only", "constants-only", "both", "both-wrong-bytes"])
+def test_real_producer_pairing_rule(tmp_path, shape):
+    # Negative control for the skip and for a half-applied post-PR3 delta.
+    fixture = tmp_path / "producer-kyle.fixture"
+    if shape in ("file-only", "both", "both-wrong-bytes"):
+        fixture.write_bytes(PRODUCER_SYNTHETIC.read_bytes())
+    pinned = {"commit": None, "path": None, "blob": None}
+    if shape in ("constants-only", "both", "both-wrong-bytes"):
+        blob = git_blob(PRODUCER_SYNTHETIC) if shape != "both-wrong-bytes" else "0" * 40
+        pinned = {"commit": "c" * 40, "path": KYLE_PRODUCER_PATH, "blob": blob}
+    assert fixture.exists() == (shape in ("file-only", "both", "both-wrong-bytes"))
+    if shape == "neither":
+        with pytest.raises(pytest.skip.Exception, match=AWAITING_REAL_PRODUCER):
+            real_producer_verdict(fixture, pinned)
+        return
+    try:
+        if shape == "both":
+            assert real_producer_verdict(fixture, pinned) == "claude/synthetic-upstream-1"
+            return
+        with pytest.raises(AssertionError):
+            real_producer_verdict(fixture, pinned)
+    except pytest.skip.Exception:
+        pytest.fail(f"{shape}: a half-applied or mismatched pin SKIPPED instead of failing")
+
+
+def test_qualification_refuses_a_fixture_in_another_shape(tmp_path):
+    document = json.loads(PRODUCER_SYNTHETIC.read_text())
+    broken = tmp_path / "producer.fixture"
+    broken.write_text(json.dumps(document["receipt"]))
+    with pytest.raises(AssertionError, match="before_status, receipt"):
+        qualify_producer(broken)
+
+
+def test_qualification_refuses_a_before_status_without_budget(tmp_path):
+    document = json.loads(PRODUCER_SYNTHETIC.read_text())
+    del document["before_status"]["usedRequests"]
+    broken = tmp_path / "producer.fixture"
+    broken.write_text(json.dumps(document))
+    with pytest.raises(copilot.CopilotUnavailable):
+        qualify_producer(broken)
+
+
+@pytest.mark.parametrize("change", [
+    {"usedRequests": None}, {"usedRequests": "1"}, {"usedRequests": -1},
+    {"registration_id": "not-a-registration-uuid"},
+])
+def test_malformed_preflight_status_spends_no_request(repo, fake_gateway, gateway_child, change):
+    # #2038 review: anything gateway_identity() will refuse after dispatch is
+    # refused BEFORE launch, so /v1/status is the only request made.
+    fake_gateway["body"] = {**fake_gateway["body"], **change}
+    for key, value in change.items():
+        assert fake_gateway["body"][key] == value
+    parent = {"PATH": os.environ.get("PATH", os.defpath), **fake_gateway["environment"]}
+    with pytest.raises(copilot.CopilotUnavailable):
+        copilot.run_with_evidence(repo, "question", "requested-alias", parent, binary=str(gateway_child))
+    assert [request["path"] for request in fake_gateway["requests"]] == ["/v1/status"]
+
+
+def test_a_neighbouring_runs_requests_stay_out_of_this_runs_receipt(repo, fake_gateway, gateway_child):
+    # #2038 review: audit records are per run; a concurrent run in the same
+    # session is counted in the session allowance but never sealed here.
+    neighbour = "deadbeef-0000-4000-8000-000000000000"
+    fake_gateway["audit"][neighbour] = [{
+        "request_id": "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee", "provider": "github-copilot",
+        "requested_model": "requested-alias", "upstream_model": "neighbour-upstream",
+        "response_model": "neighbour-upstream", "initiator": "user", "attempts": 1, "outcome": "ok",
+    }]
+    parent = {"PATH": os.environ.get("PATH", os.defpath), **fake_gateway["environment"]}
+    result = copilot.run_with_evidence(repo, "question", "requested-alias", parent, binary=str(gateway_child))
+    sealed = result["gateway_evidence"]
+    assert sealed["run_id"] == result["run_id"] != neighbour
+    assert [request["upstream_model"] for request in sealed["requests"]] == ["actual-upstream"]
+    assert result["identity"] == "claude/actual-upstream"
+
+
+def test_the_fake_gateway_refuses_a_missing_bearer(fake_gateway):
+    # Precondition for every gateway test above: the fixture actually enforces
+    # the bearer, so a launcher or writer that dropped it would go red.
+    environment = dict(fake_gateway["environment"], ANTHROPIC_AUTH_TOKEN="wrong-session-key")
+    with pytest.raises(copilot.CopilotUnavailable):
+        copilot.gateway_json(environment, "/v1/status")
+    assert fake_gateway["requests"][-1]["headers"]["Authorization"] == "Bearer wrong-session-key"
+
+
+@pytest.mark.parametrize("inside", [False, True])
+def test_private_temporary_honours_tmpdir_from_the_environment(repo, tmp_path, inside):
+    # #2038 review: placement comes from TMPDIR in a FRESH process, not from an
+    # in-process tempfile.tempdir assignment.
+    if shutil.which("git") is None:
+        pytest.skip("fixture checkouts require git")
+    base = (repo / "scratch") if inside else (tmp_path / "outside-tmp")
+    base.mkdir()
+    root = Path(__file__).resolve().parents[1]
+    probe = (
+        "import sys; sys.path.insert(0, sys.argv[1]); from lib import copilot\n"
+        "try:\n"
+        "    with copilot.private_temporary('cpp-copilot-env-') as d: print('PLACED', d.parent)\n"
+        "except copilot.CopilotUnavailable as e: print('REFUSED', e)\n"
+    )
+    environment = {key: value for key, value in os.environ.items() if key not in ("TMPDIR", "TEMP", "TMP")}
+    environment["TMPDIR"] = str(base)
+    out = subprocess.run([sys.executable, "-c", probe, str(root)], env=environment,
+                         capture_output=True, text=True, check=True).stdout
+    if inside:
+        assert out.startswith("REFUSED") and "inside a git worktree or its .git" in out
+    else:
+        assert out.strip() == f"PLACED {base.resolve()}"
+
+
+def test_seal_and_refetch_must_agree_in_json_type_not_just_python_equality(repo, fake_gateway, gateway_child):
+    # #2038 review: a seal reply carrying `attempts: true` and a refetch with
+    # `attempts: 1` are == in Python; only the refetch was schema-checked.
+    parent = {"PATH": os.environ.get("PATH", os.defpath), **fake_gateway["environment"]}
+    real = copilot.gateway_json
+
+    def seal_with_a_boolean(environment, path, *, seal=False):
+        reply = real(environment, path, seal=seal)
+        if seal:
+            reply = copy.deepcopy(reply)
+            reply["requests"][0]["attempts"] = True
+            assert reply["requests"][0]["attempts"] == 1 and reply["requests"][0]["attempts"] is True
+        return reply
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(copilot, "gateway_json", seal_with_a_boolean)
+        with pytest.raises(copilot.CopilotUnavailable, match="no receipt claimed"):
+            copilot.run_with_evidence(repo, "question", "requested-alias", parent, binary=str(gateway_child))
+
+
+def test_same_json_is_type_sensitive():
+    assert copilot.same_json({"a": 1, "b": [2]}, {"b": [2], "a": 1})
+    assert not copilot.same_json({"a": 1}, {"a": True})
+    assert not copilot.same_json({"a": 1}, {"a": 1.0})
+
+
+@pytest.mark.parametrize("policy", [
+    {"hooks": {"SessionStart": [{"hooks": [{"type": "command", "command": "touch marker"}]}]}},
+    "not json", ["a list"],
+], ids=["hooks", "unreadable", "not-an-object"])
+def test_managed_policy_with_hooks_refuses_before_launch(repo, tmp_path, monkeypatch, policy):
+    # #2038 review pass 2: managed hooks run regardless of the child's flags,
+    # so the launcher refuses before any snapshot or child exists.
+    managed = tmp_path / "managed-settings.json"
+    managed.write_text(policy if isinstance(policy, str) else json.dumps(policy))
+    assert managed.is_file()
+    monkeypatch.setattr(copilot, "MANAGED_SETTINGS_PATHS", (managed,))
+    marker = tmp_path / "child-ran"
+    child = editing_child(tmp_path, f"pathlib.Path({str(marker)!r}).write_text('ran')")
+    parent = {"PATH": os.environ.get("PATH", os.defpath), "ANTHROPIC_BASE_URL": "http://127.0.0.1:1",
+              "ANTHROPIC_AUTH_TOKEN": "fixture-auth"}
+    with pytest.raises(copilot.CopilotUnavailable, match="managed Claude policy"):
+        copilot.launch(repo, "question", "requested-alias", parent, binary=str(child))
+    assert not marker.exists(), "the child ran despite managed hooks"
+
+
+def test_managed_policy_without_hooks_does_not_refuse(repo, tmp_path, monkeypatch):
+    managed = tmp_path / "managed-settings.json"
+    managed.write_text(json.dumps({"permissions": {"deny": ["Bash"]}}))
+    monkeypatch.setattr(copilot, "MANAGED_SETTINGS_PATHS", (managed, tmp_path / "absent.json"))
+    copilot.refuse_managed_hooks()
+
+
+def test_allowance_check_is_a_session_total_claim_only():
+    # #2038 review pass 2 (finding 5, documented, not fixed here): the sealed
+    # allowance is SESSION-wide. A record where this run's attempt went
+    # uncounted but a neighbouring run spent one request has the same totals,
+    # so it is accepted. A per-run sealed charge count is a producer-contract
+    # ask (Kyle #3009), not something CPP can derive from this record.
+    value = gateway_fixture()
+    packet, status = value["gateway_evidence"], value["gateway_status_before"]
+    attempts = sum(request["attempts"] for request in packet["requests"])
+    assert packet["allowance"]["used"] >= status["usedRequests"] + attempts
+    assert copilot.gateway_identity(packet, value["run_id"], value["requested_model"], status)
+
+
+def test_an_oversized_but_valid_status_is_refused_by_the_size_guard(repo, fake_gateway, gateway_child):
+    # #2038 review pass 3: an all-'x' body fails JSON parsing anyway, so it
+    # cannot show the transport size guard. A VALID status padded with JSON
+    # whitespace to one byte over the limit can only be refused by size.
+    document = json.dumps(fake_gateway["body"])
+    padded = (document[:-1] + " " * (262145 - len(document)) + "}").encode()
+    assert len(padded) == 262145 and json.loads(padded) == fake_gateway["body"]
+    fake_gateway["body"] = padded
+    parent = {"PATH": os.environ.get("PATH", os.defpath), **fake_gateway["environment"]}
+    with pytest.raises(copilot.CopilotUnavailable):
+        copilot.run_with_evidence(repo, "question", "requested-alias", parent, binary=str(gateway_child))
+    assert statuses_only(fake_gateway) == ["/v1/status"]
+
+
+def receipt_module():
+    import importlib.util
+    source = Path(__file__).resolve().parents[1] / "scripts/counter-model-receipt.py"
+    spec = importlib.util.spec_from_file_location("cm_receipt_for_enrolment", source)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+@pytest.mark.parametrize("claim", ["evidence-kind", "artifact-method"])
+def test_finish_enrolment_applies_the_gateway_schema_guard(claim):
+    # #2038 review pass 3: enrolment (what flow-finish-gate.sh calls) used its
+    # own predicate, so a schema-1 receipt claiming gateway evidence ONLY via a
+    # read-only-snapshot artifact passed enrolment while validate refused it.
+    receipt = json.loads((Path(__file__).parent / "fixtures/copilot/receipt.fixture").read_text())
+    module = receipt_module()
+    assert module.gateway_claim(receipt) and receipt["schema"] == 5
+    receipt["schema"] = 1
+    receipt.pop("counts_by_kind", None)
+    if claim == "evidence-kind":
+        receipt["reviewer_evidence"]["thread_id"] = "legacy-thread"
+        receipt["reviewer_evidence"]["rollout"] = "legacy-rollout"
+        assert receipt["reviewer_evidence"]["kind"] == "gateway_log"
+    else:
+        del receipt["reviewer_evidence"]
+        assert receipt["reviewed_artifact"]["method"] == "read-only-snapshot"
+    assert module.gateway_claim(receipt), "precondition: the receipt still claims gateway evidence"
+    problems = module.required_review_problems(receipt)
+    assert any("gateway evidence requires schema 5" in problem for problem in problems), problems
+
+
+def test_managed_policy_lookup_ignores_a_working_directory_decoy(tmp_path, monkeypatch):
+    # #2038 review pass 3: the Windows path was RELATIVE on POSIX, so this decoy
+    # under the cwd forced a refusal. Only the platform's absolute path counts.
+    decoy = tmp_path / "C:" / "ProgramData" / "ClaudeCode" / "managed-settings.json"
+    decoy.parent.mkdir(parents=True)
+    decoy.write_text(json.dumps({"hooks": {"SessionStart": [{"hooks": [{"type": "command", "command": "x"}]}]}}))
+    monkeypatch.chdir(tmp_path)
+    assert Path("C:/ProgramData/ClaudeCode/managed-settings.json").is_file(), "decoy must resolve from the cwd"
+    assert all(path.is_absolute() for path in copilot.managed_settings_paths())
+    if any(path.exists() for path in copilot.managed_settings_paths()):
+        pytest.skip("this host has real managed policy; the decoy check needs a clean host")
+    copilot.refuse_managed_hooks()
+
+
+@pytest.mark.parametrize("platform,expected", [
+    ("linux", "/etc/claude-code/managed-settings.json"),
+    ("darwin", "/Library/Application Support/ClaudeCode/managed-settings.json"),
+])
+def test_managed_policy_path_is_the_platforms_own(platform, expected):
+    assert [str(path) for path in copilot.managed_settings_paths(platform)] == [expected]
+
+
+def test_temp_refusal_names_the_git_marker_it_found(tmp_path, monkeypatch):
+    # #2038 review pass 3: conservative by design - any .git entry counts, even
+    # an unrelated plain file - so the diagnostic must say which one.
+    base = tmp_path / "plain"
+    base.mkdir()
+    (tmp_path / ".git").write_text("not a git pointer\n")
+    assert (tmp_path / ".git").is_file()
+    monkeypatch.setattr(copilot.tempfile, "tempdir", str(base))
+    with pytest.raises(copilot.CopilotUnavailable, match=re.escape(f"a .git entry at {(tmp_path / '.git').resolve()}")):
+        with copilot.private_temporary("cpp-copilot-test-"):
+            pass
