@@ -983,3 +983,34 @@ def test_an_oversized_but_valid_status_is_refused_by_the_size_guard(repo, fake_g
     with pytest.raises(copilot.CopilotUnavailable):
         copilot.run_with_evidence(repo, "question", "requested-alias", parent, binary=str(gateway_child))
     assert statuses_only(fake_gateway) == ["/v1/status"]
+
+
+def receipt_module():
+    import importlib.util
+    source = Path(__file__).resolve().parents[1] / "scripts/counter-model-receipt.py"
+    spec = importlib.util.spec_from_file_location("cm_receipt_for_enrolment", source)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+@pytest.mark.parametrize("claim", ["evidence-kind", "artifact-method"])
+def test_finish_enrolment_applies_the_gateway_schema_guard(claim):
+    # #2038 review pass 3: enrolment (what flow-finish-gate.sh calls) used its
+    # own predicate, so a schema-1 receipt claiming gateway evidence ONLY via a
+    # read-only-snapshot artifact passed enrolment while validate refused it.
+    receipt = json.loads((Path(__file__).parent / "fixtures/copilot/receipt.fixture").read_text())
+    module = receipt_module()
+    assert module.gateway_claim(receipt) and receipt["schema"] == 5
+    receipt["schema"] = 1
+    receipt.pop("counts_by_kind", None)
+    if claim == "evidence-kind":
+        receipt["reviewer_evidence"]["thread_id"] = "legacy-thread"
+        receipt["reviewer_evidence"]["rollout"] = "legacy-rollout"
+        assert receipt["reviewer_evidence"]["kind"] == "gateway_log"
+    else:
+        del receipt["reviewer_evidence"]
+        assert receipt["reviewed_artifact"]["method"] == "read-only-snapshot"
+    assert module.gateway_claim(receipt), "precondition: the receipt still claims gateway evidence"
+    problems = module.required_review_problems(receipt)
+    assert any("gateway evidence requires schema 5" in problem for problem in problems), problems

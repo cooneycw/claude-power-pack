@@ -15,3 +15,11 @@ Each row names one reader, which changed output it consumes, and whether a test 
 | Codex installer (`codex-skill-sync.py`) and `controls/antigravity-skill-build` | generated flow-skill bundles (`lib/copilot.py`, the receipt writer) | Yes. The parity test compares two generators against an attributed baseline; `test_flow_checks_lib_closure...` checks the bundled files. |
 | Kyle | receipt interpretation through the pinned CPP helper; the gateway producer record shape | Not here. The future paired pin is coordinated on cooneycw/kyle#3013, and the producer fixture comes from Kyle #3009 PR3. |
 | skillc | CPP helpers it pins | Not here; coordinated on cooneycw/skillc#825. |
+
+**Appended at review pass 3:**
+
+| Reader | Changed output it reads | Fed actual producer output? |
+|---|---|---|
+| Finish enrolment (`counter-model-receipt.py enrolment`, called by `flow-finish-gate.sh`) through `required_review_problems` | a gateway receipt: schema, evidence kind, artifact method | Yes, partly. `test_finish_enrolment_applies_the_gateway_schema_guard[evidence-kind|artifact-method]` feed it the writer-produced fixture with legacy mutations. Since pass 3 it shares ONE `gateway_claim()` predicate with offline validation, so the gate that lets work through is never looser than validate. |
+
+Correction to the first table: its "Offline validator and enrolment gate" row credited `validate --required` coverage to the finish gate. The finish gate calls `enrolment`, which is the row above.

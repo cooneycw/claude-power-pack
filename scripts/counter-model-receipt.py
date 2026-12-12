@@ -2661,6 +2661,21 @@ def review_limitation_problems(receipt: dict) -> list[str]:
     return []
 
 
+def gateway_claim(receipt: dict) -> bool:
+    """Whether a receipt claims gateway evidence, by EITHER route (#2038).
+
+    One predicate for offline validation and for finish enrolment, so the
+    gate that lets work through is never looser than validate: an evidence
+    object of kind gateway_log, or a read-only-snapshot artifact.
+    """
+    return any(
+        isinstance(receipt.get(f"{role}_evidence"), dict)
+        and receipt[f"{role}_evidence"].get("kind") == "gateway_log"
+        for role in ("reviewer", "implementer")
+    ) or (isinstance(receipt.get("reviewed_artifact"), dict)
+          and receipt["reviewed_artifact"].get("method") == "read-only-snapshot")
+
+
 def required_review_problems(receipt: dict) -> list[str]:
     """Contextual enrolment policy; standalone historical shape is unchanged."""
     limitation_problems = review_limitation_problems(receipt)
@@ -2668,9 +2683,10 @@ def required_review_problems(receipt: dict) -> list[str]:
         return limitation_problems
     if receipt.get("status") != "ran":
         return []
-    if any(isinstance(receipt.get(f"{role}_evidence"), dict)
-           and receipt[f"{role}_evidence"].get("kind") in ("rollout_facts", "gateway_log")
-           for role in ("implementer", "reviewer")):
+    if gateway_claim(receipt) or any(
+            isinstance(receipt.get(f"{role}_evidence"), dict)
+            and receipt[f"{role}_evidence"].get("kind") == "rollout_facts"
+            for role in ("implementer", "reviewer")):
         # Enrolment intentionally does not authenticate to Kyle. Check the
         # entire facts receipt shape/digests, not just the presence of a scope.
         # The non-required inner validation cannot recurse into this policy.
@@ -3292,13 +3308,7 @@ def validate(receipt: dict, source: str = "<receipt>", *, required: bool = False
     # #2038 review: the gateway sealing and snapshot guards live on the
     # adapters schema. A receipt that CLAIMS gateway evidence under any other
     # schema would skip them, so the claim itself pins the schema.
-    gateway_claim = any(
-        isinstance(receipt.get(f"{role}_evidence"), dict)
-        and receipt[f"{role}_evidence"].get("kind") == "gateway_log"
-        for role in ("reviewer", "implementer")
-    ) or (isinstance(receipt.get("reviewed_artifact"), dict)
-          and receipt["reviewed_artifact"].get("method") == "read-only-snapshot")
-    if gateway_claim and receipt.get("schema") != SCHEMA_ADAPTERS:
+    if gateway_claim(receipt) and receipt.get("schema") != SCHEMA_ADAPTERS:
         bad.append(f"{source}: gateway evidence requires schema {SCHEMA_ADAPTERS}")
     legacy = receipt.get("schema") == SCHEMA
     adapters = receipt.get("schema") == SCHEMA_ADAPTERS
