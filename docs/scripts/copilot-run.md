@@ -42,8 +42,19 @@ committed producer fixture is available. No production reachability or actual
 Claude CLI version is qualified by the local fake-child tests.
 
 `validate --input FILE` checks retained gateway evidence structure and prints
-that limited claim. Success exits 0. Any unreadable, unavailable, unsealed or
-inconsistent proof exits 3 with no receipt claim; argument errors exit 2.
+that limited claim. Success exits 0. A proof the identity checks REFUSE
+(unavailable, unsealed, foreign, inconsistent) exits 3 with no receipt claim.
+Anything else - unreadable input, a missing field, a type error - exits 4 with
+`COPILOT_RUN: error` and no verdict, so a crash can never pass for a refusal
+(#2038 review): the control harness reports it as ERROR. Argument errors exit 2.
+
+The launcher refuses a run whose child prints the session's gateway key on
+stdout OR stderr, before anything is parsed or retained: the child can read
+its own key from `/proc/self/environ`, and a prompt-injected patch could have
+it quoted. The check is an exact-substring match; an encoded or split key is
+not detected. Run snapshots and the receipt writer's re-derivation use a 0700
+`mkdtemp` in the default temporary location (TMPDIR is honoured) and refuse
+one that lands inside any git checkout, rather than a fixed `/tmp`.
 `controls/copilot-run` exercises the actual validation CLI against committed
 GOOD/BAD inputs and a constructed identity-blind anchor. Focused tests cover
 the env scrub, local Messages headers, source snapshots, sealing, actual
