@@ -1,0 +1,105 @@
+{
+  "branch": "issue-2052-host-update-refresh-path-tests-and-the-antigravity",
+  "counts": {
+    "accepted": 7,
+    "deferred": 6,
+    "rejected": 0
+  },
+  "counts_by_kind": {
+    "kinds": {
+      "correctness": 1,
+      "edge-case": 0,
+      "plan-bookkeeping": 1,
+      "security": 0,
+      "simplification": 0,
+      "test-adequacy": 3,
+      "unstated": 0
+    },
+    "report_record": 68,
+    "scope": "selected_report"
+  },
+  "head": "9f008ca2a8f964ddcf349ad6a10f0b148e0d9ad7",
+  "implementer": "claude/claude-opus-5-5",
+  "implementer_evidence": {
+    "kind": "session_id",
+    "models": [
+      "claude/claude-opus-5-5"
+    ],
+    "runtime": "claude",
+    "session_id": "64511dd9-0705-4535-9ea9-c5cd7d0f2ebc",
+    "sources": [
+      {
+        "bytes": 12714696,
+        "path": "-home-user-Projects/64511dd9-0705-4535-9ea9-c5cd7d0f2ebc.jsonl",
+        "sha256": "3b64b95957ae0ce894d5d834e2f8cc4bcc37f441c79255a37b665c6cf616da5f"
+      }
+    ],
+    "transcript": "-home-user-Projects/64511dd9-0705-4535-9ea9-c5cd7d0f2ebc.jsonl"
+  },
+  "issue": "2052",
+  "local_credentials": "absent",
+  "network": "blocked",
+  "passes": 2,
+  "recorded_at": "2026-12-12T10:40:40Z",
+  "red_cases": {
+    "already_covered": 2,
+    "proposed": 4
+  },
+  "reviewed_artifact": {
+    "base_sha": "b3a4c184eba5d5f140783a13616c1008744bf5f2",
+    "merge_base": "b3a4c184eba5d5f140783a13616c1008744bf5f2",
+    "method": "runtime-head",
+    "patch_sha256": "ec4ef78f8a6955ac0538ef3ab16a37e421b95acd15a224ff88a2bf607e0605f7",
+    "report_record": 68,
+    "target_head": "9f008ca2a8f964ddcf349ad6a10f0b148e0d9ad7",
+    "tree_observation": {
+      "after": {
+        "clean": true,
+        "content_hash": "24a26de892af9d1bbf8b4619575cb8027f84667f74b6255f91750bc1552a6364",
+        "head": "9f008ca2a8f964ddcf349ad6a10f0b148e0d9ad7",
+        "paths": 5853,
+        "tree": "800c45cc8bb95126e86e26fc6e539d8e71d188e5"
+      },
+      "before": {
+        "clean": true,
+        "content_hash": "24a26de892af9d1bbf8b4619575cb8027f84667f74b6255f91750bc1552a6364",
+        "head": "9f008ca2a8f964ddcf349ad6a10f0b148e0d9ad7",
+        "paths": 5853,
+        "tree": "800c45cc8bb95126e86e26fc6e539d8e71d188e5"
+      },
+      "measurements": {
+        "exec_log_sha256": "b9808c6dadc4d0996a8fc5b5c909facdbdb2a072180c2189abb58a1455430fc7",
+        "network": "blocked",
+        "network_source": "sandbox-probe-proxy",
+        "scope": "full"
+      },
+      "version": 1
+    }
+  },
+  "reviewer": "codex/gpt-6.2-sol",
+  "reviewer_evidence": {
+    "exec_log": "codex-review-stream.45PrqY",
+    "kind": "exec_log",
+    "models": [
+      "codex/gpt-6.2-sol"
+    ],
+    "rollout": "2026/12/12/rollout-2026-12-12T05-38-07-01a269d4-daad-7d03-9c52-0ca4ca7a280e.jsonl",
+    "runtime": "codex",
+    "sources": [
+      {
+        "bytes": 143757,
+        "path": "codex-review-stream.45PrqY",
+        "sha256": "b9808c6dadc4d0996a8fc5b5c909facdbdb2a072180c2189abb58a1455430fc7"
+      },
+      {
+        "bytes": 523765,
+        "path": "2026/12/12/rollout-2026-12-12T05-38-07-01a269d4-daad-7d03-9c52-0ca4ca7a280e.jsonl",
+        "sha256": "6ee1890ca5e290fad05d7623d45cfbd6d5d685657e6a8fc7727fa1c9cb0271ca"
+      }
+    ],
+    "thread_id": "01a269d4-daad-7d03-9c52-0ca4ca7a280e"
+  },
+  "schema": 5,
+  "scope": "full",
+  "status": "ran"
+}

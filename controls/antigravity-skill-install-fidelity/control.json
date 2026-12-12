@@ -14,7 +14,7 @@
   "detect_signal": "^HOST_UPDATE: failure",
   "unknown_signal": "^HOST_UPDATE: unknown",
   "unavailable_signal": "^HOST_UPDATE: UNAVAILABLE - git missing$",
-  "limits": "Actual copy adapters and shared production CLI under disposable homes. Source histories and prior installs are real. The always-current verifier misses every BAD case and both UNKNOWN cases; refresh delegates to the real CLI for the GOOD multi-adapter case. Fidelity is installed files/records, not native runtime selection. Lock/no-lock/concurrency/failure/permission cases additionally exercise actual adapters in tests.",
+  "limits": "Actual copy adapters and shared production CLI under disposable homes. Source histories and prior installs are real. The always-current verifier misses every BAD case and both UNKNOWN cases; refresh delegates to the real CLI for the GOOD multi-adapter case. Fidelity is installed files/records, not native runtime selection. Lock/no-lock/concurrency/failure/permission cases additionally exercise actual adapters in tests. Since #2052 the case's scratch HOME is on tmpfs when /dev/shm has 32 MiB free (64 MB in CI): a BLIND or BAD on good-refresh with HOST_UPDATE: failure may be HOME exhaustion rather than a gate defect; check free space first.",
   "cases": [
     {
       "name": "good-current",
