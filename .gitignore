@@ -57,6 +57,7 @@ desktop.ini
 !/scripts/counter-model-codex-projection.json
 !controls/gh-pr-merge-coordination/skip-begin.json
 !controls/gh-pr-merge-coordination/legacy-anchor.json
+!controls/agy-run/control.json
 !tests/fixtures/counter_model/facts/persisted-metadata-fix/available.json
 !tests/fixtures/counter_model/facts/persisted-metadata-fix/absent-sha.json
 !tests/fixtures/counter_model/facts/persisted-metadata-fix/unknown.json

@@ -113,8 +113,7 @@ EXCLUDE: dict[str, set[str]] = {
 #   gemma: the second Claude-supervised local-model lane (OpenCode harness,
 #     #752); same rationale as qwen - Claude is the supervisor, so there is no
 #     Codex-side workflow to package.
-# copilot: Claude-supervised gateway child commands, like qwen/gemma.
-UNPACKAGED_FAMILIES: set[str] = {"spec", "codex", "qwen", "gemma", "copilot"}
+UNPACKAGED_FAMILIES: set[str] = {"agy", "copilot", "spec", "codex", "qwen", "gemma"}
 
 # Loose *.md files allowed directly under .claude/commands/. Empty by design
 # since #582 folded the last six into families: a top-level file is outside

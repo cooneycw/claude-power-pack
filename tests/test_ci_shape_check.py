@@ -336,9 +336,15 @@ def _rich_assertion_witness(tmp_path, observer, current=None):
     if current is None:
         source = (ROOT / "tests/test_codex_skill_sync.py").read_text()
         tree = ast.parse(source)
+        # The guard's approved-data constants (#2023) ride along, in source order.
+        data = {"_APPROVED_UNPACKAGED_FAMILIES", "_FROZEN_UNPACKAGED_FAMILIES",
+                "_FROZEN_UNPACKAGED", "_APPROVED_UNPACKAGED", "_FREEZE_MESSAGE"}
+        functions = {"_unpackaged_line", "_retired_cpp_generator_fixture",
+                     "_assert_only_retired_cpp_data_changed"}
         current = "\n\n".join(ast.get_source_segment(source, node) for node in tree.body
-                              if isinstance(node, ast.FunctionDef) and node.name in {
-                                  "_retired_cpp_generator_fixture", "_assert_only_retired_cpp_data_changed"})
+                              if (isinstance(node, ast.FunctionDef) and node.name in functions)
+                              or (isinstance(node, ast.Assign) and any(
+                                  isinstance(t, ast.Name) and t.id in data for t in node.targets)))
     prefix = '''import hashlib, pytest
 from pathlib import Path
 ROOT = Path(ROOT_VALUE)

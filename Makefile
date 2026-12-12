@@ -238,6 +238,14 @@ test-agy-native-probe:
 	out=$$(python3 scripts/agy-native-probe.py check --lane ambient-session --operation version --run make-target-smoke); rc=$$?; \
 		test "$$rc" -eq 1 && test "$$out" = "AGY_PROBE_GATE: refused - no recorded ruling supplied" || { echo "agy-native-probe smoke: expected the no-ruling refusal, got rc=$$rc: $$out"; exit 1; }
 
+## verify-coverage: excluded agy-run-check - focused subset already run by test and negative-controls in verify; ci: excluded duplicate-subset
+.PHONY: agy-run-check
+agy-run-check:
+	uv run --extra dev pytest -q tests/test_agy_run.py $(PYTEST_ARGS)
+	python3 scripts/check-negative-controls.py --control controls/agy-run --strict
+	out=$$(echo q | python3 scripts/agy-run.py ask --root . --output /nonexistent/agy-run-smoke.json --receipt 2>&1); rc=$$?; \
+		test "$$rc" -eq 3 && printf '%s\n' "$$out" | grep -q '^AGY_RUN: refused (--receipt: ' || { echo "agy-run smoke: expected the --receipt refusal, got rc=$$rc: $$out"; exit 1; }
+
 ## verify-coverage: utility test-pi-rules-probe - isolated B2 handoff guards and blind-anchor controls; full suite owns gate
 .PHONY: test-pi-rules-probe
 PI_RULE_PROBE_TESTS ?= tests/test_pi_rules_probe.py tests/test_pi_model_pin.py
