@@ -113,8 +113,6 @@ EXCLUDE: dict[str, set[str]] = {
 #   gemma: the second Claude-supervised local-model lane (OpenCode harness,
 #     #752); same rationale as qwen - Claude is the supervisor, so there is no
 #     Codex-side workflow to package.
-# agy: Claude-supervised read-only Antigravity runner commands (#2023), like
-#   qwen/gemma: Claude invokes agy-run.py, so there is no Codex-side workflow.
 UNPACKAGED_FAMILIES: set[str] = {"agy", "spec", "codex", "qwen", "gemma"}
 
 # Loose *.md files allowed directly under .claude/commands/. Empty by design

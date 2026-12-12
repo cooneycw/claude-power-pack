@@ -3440,6 +3440,13 @@ _RETIRED_CPP_HELPERS = (
 )
 _FROZEN_GENERATOR_SHA = "395696707af11e0bd181741879534fbe02807fe56f659c189b44e3e45bc5d7ea"
 _FROZEN_PARSER_SHA = "e807b3bb918ab46fed38e27a979956896fa0f5543221798ad80c75d9c05698cd"
+# Owner ruling (#2023, option A, 2026-12-12): one more data-only exception -
+# "agy" joins UNPACKAGED_FAMILIES. This exact line swap is the only other byte
+# change the frozen generator may carry.
+_FROZEN_UNPACKAGED = b'UNPACKAGED_FAMILIES: set[str] = {"spec", "codex", "qwen", "gemma"}\n'
+_APPROVED_UNPACKAGED = b'UNPACKAGED_FAMILIES: set[str] = {"agy", "spec", "codex", "qwen", "gemma"}\n'
+_FREEZE_MESSAGE = ("only the six approved retired CPP exception rows and the approved"
+                   " UNPACKAGED_FAMILIES line may differ")
 
 
 def _retired_cpp_generator_fixture():
@@ -3452,6 +3459,8 @@ def _retired_cpp_generator_fixture():
     expected = frozen
     for row in rows:
         expected = expected.replace(row, b"", 1)
+    assert expected.count(_FROZEN_UNPACKAGED) == 1
+    expected = expected.replace(_FROZEN_UNPACKAGED, _APPROVED_UNPACKAGED, 1)
     anchor = next(line for line in frozen.splitlines(keepends=True)
                   if line.startswith(b'    ("cpp/update.md", "mcp-drift.py",'))
     return frozen, expected, anchor, b"".join(rows)
@@ -3460,10 +3469,11 @@ def _retired_cpp_generator_fixture():
 def _assert_only_retired_cpp_data_changed(candidate: bytes):
     frozen, expected, anchor, rows = _retired_cpp_generator_fixture()
     if candidate != expected:
-        raise AssertionError("only the six approved retired CPP exception rows may differ")
-    assert candidate.count(anchor) == 1
+        raise AssertionError(_FREEZE_MESSAGE)
+    assert candidate.count(anchor) == 1 and candidate.count(_APPROVED_UNPACKAGED) == 1
     rebuilt = candidate.replace(anchor, anchor + rows, 1)
-    assert rebuilt == frozen, "re-adding six rows must rebuild the exact frozen generator"
+    rebuilt = rebuilt.replace(_APPROVED_UNPACKAGED, _FROZEN_UNPACKAGED, 1)
+    assert rebuilt == frozen, "undoing the approved data changes must rebuild the exact frozen generator"
     assert hashlib.sha256(rebuilt).hexdigest() == _FROZEN_GENERATOR_SHA
 
 
@@ -3475,18 +3485,25 @@ def test_current_generator_only_removes_the_six_retired_cpp_exception_rows():
     assert parser.read_bytes() == reference.read_bytes(), "the parser is not part of the data-only ruling"
 
 
-@pytest.mark.parametrize("fault", ["outside-table", "retired-row"])
+@pytest.mark.parametrize("fault", ["outside-table", "retired-row", "unpackaged-extra", "unpackaged-frozen"])
 def test_data_only_generator_guard_rejects_other_bytes(fault):
     _, expected, anchor, rows = _retired_cpp_generator_fixture()
     _assert_only_retired_cpp_data_changed(expected)
     if fault == "outside-table":
         assert b"def is_cpp_checkout_ref(" in expected
         bad = expected.replace(b"def is_cpp_checkout_ref(", b"def blind_cpp_checkout_ref(", 1)
-    else:
+    elif fault == "retired-row":
         row = next(line for line in rows.splitlines(keepends=True) if b'"codex-skill-sync.py"' in line)
         bad = expected.replace(anchor, anchor + row, 1)
+    elif fault == "unpackaged-extra":
+        # A second family riding the approved line is NOT covered by the ruling.
+        bad = expected.replace(_APPROVED_UNPACKAGED,
+                               _APPROVED_UNPACKAGED.replace(b'"agy", ', b'"agy", "copilot", '), 1)
+    else:
+        # The six-row-only candidate (pre-ruling shape) no longer matches either.
+        bad = expected.replace(_APPROVED_UNPACKAGED, _FROZEN_UNPACKAGED, 1)
     assert bad != expected
-    with pytest.raises(AssertionError, match="six approved retired CPP exception rows"):
+    with pytest.raises(AssertionError, match="six approved retired CPP exception rows and the approved"):
         _assert_only_retired_cpp_data_changed(bad)
     print(f"generator {fault}: RED assertion (approved data-only candidate passes)")
 
