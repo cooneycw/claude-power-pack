@@ -3446,7 +3446,7 @@ _FROZEN_PARSER_SHA = "e807b3bb918ab46fed38e27a979956896fa0f5543221798ad80c75d9c0
 # family the owner approved (e.g. "copilot", #2036), append it to this tuple
 # and to the generator's line in the same order - a data change, not a guard
 # rewrite. A family on the line but not in this tuple fails the guard.
-_APPROVED_UNPACKAGED_FAMILIES = ("agy",)
+_APPROVED_UNPACKAGED_FAMILIES = ("agy", "copilot")
 _FROZEN_UNPACKAGED_FAMILIES = ("spec", "codex", "qwen", "gemma")
 
 
