@@ -1666,11 +1666,11 @@
         420
       ],
       "candidate": [
-        "891ed6b033dafdbd17aab84cdec22b091943d0e43f67add2dda431593ba3b49e",
+        "047045b2ccd16e58193149bec20158b7886bf7ef694077aefe1437e19ba4b995",
         420
       ],
-      "source_commit": "51cd82b2d1e8d0df7146fb7a4ab0897871d16f9b",
-      "reason": "Approved #2048 finish-gate scratch root: flow-finish-gate.sh sources the new scripts/gate-tmp.sh, which the bundler now ships beside it; checksum rows derive from the same Make build."
+      "source_commit": "14be54222bb27d79579b78c2ad2e7797d3c58a57",
+      "reason": "Approved #2048 finish-gate scratch root, counter-model pass 1 fixes: gate-tmp.sh (scan refusal, python3 refusal, absolute parent, wait bound, bash 3.2 fd, keep marker, exit line) and the runner's lock hand-on in lib/cicd/steps.py; checksum rows derive from the same Make build."
     },
     "flow-auto/scripts/codex-child-env.sh": {
       "baseline": null,
@@ -1754,11 +1754,11 @@
     "flow-auto/scripts/gate-tmp.sh": {
       "baseline": null,
       "candidate": [
-        "f7d44ea1c4f3e86c9feb8692b7b83030a069b71df20e765a1a662e094263abd4",
+        "39df136754ddeda62c08c9c2558244ab3ca72786b11d922df7923b81d4280d39",
         493
       ],
-      "source_commit": "51cd82b2d1e8d0df7146fb7a4ab0897871d16f9b",
-      "reason": "Approved #2048 finish-gate scratch root: flow-finish-gate.sh sources the new scripts/gate-tmp.sh, which the bundler now ships beside it; checksum rows derive from the same Make build."
+      "source_commit": "14be54222bb27d79579b78c2ad2e7797d3c58a57",
+      "reason": "Approved #2048 finish-gate scratch root, counter-model pass 1 fixes: gate-tmp.sh (scan refusal, python3 refusal, absolute parent, wait bound, bash 3.2 fd, keep marker, exit line) and the runner's lock hand-on in lib/cicd/steps.py; checksum rows derive from the same Make build."
     },
     "flow-auto/scripts/gh-pr-merge-coordination.py": {
       "baseline": null,
@@ -1811,11 +1811,11 @@
         420
       ],
       "candidate": [
-        "8b226a6c7d965e7d5193186e2db574f953ba1a612a36d93c824d64a257698029",
+        "ec0a8f8c27737be09e7de8bc68c945399db2fe493c337c637fba7ed1a95a769f",
         420
       ],
-      "source_commit": "51cd82b2d1e8d0df7146fb7a4ab0897871d16f9b",
-      "reason": "Approved #2048 finish-gate scratch root: flow-finish-gate.sh sources the new scripts/gate-tmp.sh, which the bundler now ships beside it; checksum rows derive from the same Make build."
+      "source_commit": "14be54222bb27d79579b78c2ad2e7797d3c58a57",
+      "reason": "Approved #2048 finish-gate scratch root, counter-model pass 1 fixes: gate-tmp.sh (scan refusal, python3 refusal, absolute parent, wait bound, bash 3.2 fd, keep marker, exit line) and the runner's lock hand-on in lib/cicd/steps.py; checksum rows derive from the same Make build."
     },
     "flow-check/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -1853,11 +1853,11 @@
     "flow-check/scripts/gate-tmp.sh": {
       "baseline": null,
       "candidate": [
-        "f7d44ea1c4f3e86c9feb8692b7b83030a069b71df20e765a1a662e094263abd4",
+        "39df136754ddeda62c08c9c2558244ab3ca72786b11d922df7923b81d4280d39",
         493
       ],
-      "source_commit": "51cd82b2d1e8d0df7146fb7a4ab0897871d16f9b",
-      "reason": "Approved #2048 finish-gate scratch root: flow-finish-gate.sh sources the new scripts/gate-tmp.sh, which the bundler now ships beside it; checksum rows derive from the same Make build."
+      "source_commit": "14be54222bb27d79579b78c2ad2e7797d3c58a57",
+      "reason": "Approved #2048 finish-gate scratch root, counter-model pass 1 fixes: gate-tmp.sh (scan refusal, python3 refusal, absolute parent, wait bound, bash 3.2 fd, keep marker, exit line) and the runner's lock hand-on in lib/cicd/steps.py; checksum rows derive from the same Make build."
     },
     "flow-doctor/scripts/SHA256SUMS": {
       "baseline": [
@@ -1913,11 +1913,11 @@
         420
       ],
       "candidate": [
-        "11c56222746eda71bd8119e1e9b8ef22dac6bacaddf01a8210d84bdc0edecc54",
+        "8711cc5d888748019c667b1200dc6b545c837b688474a98682501c92ead54ebd",
         420
       ],
-      "source_commit": "51cd82b2d1e8d0df7146fb7a4ab0897871d16f9b",
-      "reason": "Approved #2048 finish-gate scratch root: flow-finish-gate.sh sources the new scripts/gate-tmp.sh, which the bundler now ships beside it; checksum rows derive from the same Make build."
+      "source_commit": "14be54222bb27d79579b78c2ad2e7797d3c58a57",
+      "reason": "Approved #2048 finish-gate scratch root, counter-model pass 1 fixes: gate-tmp.sh (scan refusal, python3 refusal, absolute parent, wait bound, bash 3.2 fd, keep marker, exit line) and the runner's lock hand-on in lib/cicd/steps.py; checksum rows derive from the same Make build."
     },
     "flow-finish/scripts/codex-skill-sync.py": {
       "baseline": [
@@ -1968,11 +1968,11 @@
     "flow-finish/scripts/gate-tmp.sh": {
       "baseline": null,
       "candidate": [
-        "f7d44ea1c4f3e86c9feb8692b7b83030a069b71df20e765a1a662e094263abd4",
+        "39df136754ddeda62c08c9c2558244ab3ca72786b11d922df7923b81d4280d39",
         493
       ],
-      "source_commit": "51cd82b2d1e8d0df7146fb7a4ab0897871d16f9b",
-      "reason": "Approved #2048 finish-gate scratch root: flow-finish-gate.sh sources the new scripts/gate-tmp.sh, which the bundler now ships beside it; checksum rows derive from the same Make build."
+      "source_commit": "14be54222bb27d79579b78c2ad2e7797d3c58a57",
+      "reason": "Approved #2048 finish-gate scratch root, counter-model pass 1 fixes: gate-tmp.sh (scan refusal, python3 refusal, absolute parent, wait bound, bash 3.2 fd, keep marker, exit line) and the runner's lock hand-on in lib/cicd/steps.py; checksum rows derive from the same Make build."
     },
     "flow-merge/PROVENANCE.md": {
       "baseline": [
@@ -1992,11 +1992,11 @@
         420
       ],
       "candidate": [
-        "06aefaea6daef08162a695c0fee99cc01a4696d49cc4b99810d9e7f74971f6fa",
+        "a76bb0dcb58920e8f6a7801fd5d16dded16af059bf46ed742189dbacc6d6d34d",
         420
       ],
-      "source_commit": "51cd82b2d1e8d0df7146fb7a4ab0897871d16f9b",
-      "reason": "Approved #2048 finish-gate scratch root: flow-finish-gate.sh sources the new scripts/gate-tmp.sh, which the bundler now ships beside it; checksum rows derive from the same Make build."
+      "source_commit": "14be54222bb27d79579b78c2ad2e7797d3c58a57",
+      "reason": "Approved #2048 finish-gate scratch root, counter-model pass 1 fixes: gate-tmp.sh (scan refusal, python3 refusal, absolute parent, wait bound, bash 3.2 fd, keep marker, exit line) and the runner's lock hand-on in lib/cicd/steps.py; checksum rows derive from the same Make build."
     },
     "flow-merge/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -2034,11 +2034,11 @@
     "flow-merge/scripts/gate-tmp.sh": {
       "baseline": null,
       "candidate": [
-        "f7d44ea1c4f3e86c9feb8692b7b83030a069b71df20e765a1a662e094263abd4",
+        "39df136754ddeda62c08c9c2558244ab3ca72786b11d922df7923b81d4280d39",
         493
       ],
-      "source_commit": "51cd82b2d1e8d0df7146fb7a4ab0897871d16f9b",
-      "reason": "Approved #2048 finish-gate scratch root: flow-finish-gate.sh sources the new scripts/gate-tmp.sh, which the bundler now ships beside it; checksum rows derive from the same Make build."
+      "source_commit": "14be54222bb27d79579b78c2ad2e7797d3c58a57",
+      "reason": "Approved #2048 finish-gate scratch root, counter-model pass 1 fixes: gate-tmp.sh (scan refusal, python3 refusal, absolute parent, wait bound, bash 3.2 fd, keep marker, exit line) and the runner's lock hand-on in lib/cicd/steps.py; checksum rows derive from the same Make build."
     },
     "flow-merge/scripts/gh-pr-merge-coordination.py": {
       "baseline": null,
