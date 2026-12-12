@@ -6,6 +6,7 @@ import copy
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -747,42 +748,56 @@ def test_synthetic_producer_record_qualifies():
     assert qualify_producer(PRODUCER_SYNTHETIC) == "claude/synthetic-upstream-1"
 
 
-def test_real_kyle_producer_fixture_qualifies():
-    if not PRODUCER_REAL.exists():
+#: The pin, set ONLY when the final Kyle #3009 PR3 commit (or the merged kyle
+#: main sha) is known - never a branch sha. Independent of the fixture file:
+#: a sidecar shipped beside the fixture could certify itself (#2038 review).
+PINNED_PRODUCER = {"commit": None, "path": None, "blob": None}
+KYLE_PRODUCER_PATH = "copilot_gateway/test/fixtures/cpp-receipt-producer.json"
+
+
+def real_producer_verdict(fixture, pinned):
+    """Skip only when NEITHER half of the pin is present; a half-applied pin
+    (constants without the file, or the file without constants) FAILS."""
+    present = fixture.exists()
+    is_pinned = all(pinned.get(key) for key in ("commit", "path", "blob"))
+    if not present and not any(pinned.get(key) for key in ("commit", "path", "blob")):
         pytest.skip(AWAITING_REAL_PRODUCER)
-    source = provenance(PRODUCER_REAL)
-    assert source["kind"] == "kyle-producer"
-    assert all(isinstance(source.get(key), str) and source[key] for key in ("commit", "blob", "path"))
-    assert git_blob(PRODUCER_REAL) == source["blob"], "fixture bytes differ from the pinned producer blob"
-    assert qualify_producer(PRODUCER_REAL).startswith("claude/")
+    assert present and is_pinned, (
+        f"half-applied producer pin: fixture present={present}, constants set={is_pinned} - "
+        "the fixture file and all three pinned constants land together")
+    assert re.fullmatch(r"[0-9a-f]{40}", pinned["commit"]), "pin a full commit sha"
+    assert pinned["path"] == KYLE_PRODUCER_PATH
+    assert git_blob(fixture) == pinned["blob"], "fixture bytes differ from the pinned producer blob"
+    return qualify_producer(fixture)
 
 
-def test_real_producer_test_runs_rather_than_skips_once_its_fixture_exists(monkeypatch, tmp_path):
-    # Negative control for the skip: with a file at the real path the test must
-    # RUN its checks (here it fails on a synthetic provenance, then passes on a
-    # matching one) rather than skip.
-    staged = tmp_path / "producer-kyle.fixture"
-    staged.write_bytes(PRODUCER_SYNTHETIC.read_bytes())
-    staged.with_suffix(".provenance").write_text(PRODUCER_SYNTHETIC.with_suffix(".provenance").read_text())
-    monkeypatch.setattr(sys.modules[__name__], "PRODUCER_REAL", staged)
+def test_real_kyle_producer_fixture_qualifies():
+    assert real_producer_verdict(PRODUCER_REAL, PINNED_PRODUCER).startswith("claude/")
 
-    def run_real_test():
-        # A skip raised inside would otherwise mark THIS control skipped too,
-        # hiding exactly the unconditional skip it exists to catch.
-        try:
-            test_real_kyle_producer_fixture_qualifies()
-        except pytest.skip.Exception:
-            pytest.fail("real-producer test skipped although its fixture exists")
 
-    with pytest.raises(AssertionError):
-        run_real_test()
-    staged.with_suffix(".provenance").write_text(json.dumps({
-        "kind": "kyle-producer", "commit": "c" * 40, "blob": git_blob(staged),
-        "path": "copilot_gateway/test/fixtures/cpp-receipt-producer.json"}))
-    run_real_test()
-    staged.write_bytes(staged.read_bytes() + b"\n")
-    with pytest.raises(AssertionError, match="differ from the pinned producer blob"):
-        run_real_test()
+@pytest.mark.parametrize("shape", ["neither", "file-only", "constants-only", "both", "both-wrong-bytes"])
+def test_real_producer_pairing_rule(tmp_path, shape):
+    # Negative control for the skip and for a half-applied post-PR3 delta.
+    fixture = tmp_path / "producer-kyle.fixture"
+    if shape in ("file-only", "both", "both-wrong-bytes"):
+        fixture.write_bytes(PRODUCER_SYNTHETIC.read_bytes())
+    pinned = {"commit": None, "path": None, "blob": None}
+    if shape in ("constants-only", "both", "both-wrong-bytes"):
+        blob = git_blob(PRODUCER_SYNTHETIC) if shape != "both-wrong-bytes" else "0" * 40
+        pinned = {"commit": "c" * 40, "path": KYLE_PRODUCER_PATH, "blob": blob}
+    assert fixture.exists() == (shape in ("file-only", "both", "both-wrong-bytes"))
+    if shape == "neither":
+        with pytest.raises(pytest.skip.Exception, match=AWAITING_REAL_PRODUCER):
+            real_producer_verdict(fixture, pinned)
+        return
+    try:
+        if shape == "both":
+            assert real_producer_verdict(fixture, pinned) == "claude/synthetic-upstream-1"
+            return
+        with pytest.raises(AssertionError):
+            real_producer_verdict(fixture, pinned)
+    except pytest.skip.Exception:
+        pytest.fail(f"{shape}: a half-applied or mismatched pin SKIPPED instead of failing")
 
 
 def test_qualification_refuses_a_fixture_in_another_shape(tmp_path):
