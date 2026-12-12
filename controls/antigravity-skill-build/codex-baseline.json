@@ -1755,10 +1755,10 @@
       "baseline": null,
       "candidate": [
         "887c6b41f3f4164272b75462fbe7c2b5e5d440594b683b5b92730f55dee1a94a",
-        420
+        493
       ],
-      "source_commit": "e5fa9b3d5b9891ec7608ade8c645eea3bd12aeaa",
-      "reason": "CPP #2021: reviewed main-merge barrier client and shell callbacks are bundled into flow-auto/flow-merge; helper membership, checksums and provenance follow these explicit source changes. Historical members and parser/generator anchors remain unchanged."
+      "source_commit": "df018d433079ba620f6ee3bbe5b92086f89d223a",
+      "reason": "CPP #2021: the coordinator is now tracked executable (100755) so a checkout install passes /flow:repair --check; content unchanged, mode only. Prior: CPP #2021: reviewed main-merge barrier client and shell callbacks are bundled into flow-auto/flow-merge; helper membership, checksums and provenance follow these explicit source changes. Historical members and parser/generator anchors remain unchanged."
     },
     "flow-auto/scripts/gh-pr-merge.sh": {
       "baseline": [
@@ -2008,10 +2008,10 @@
       "baseline": null,
       "candidate": [
         "887c6b41f3f4164272b75462fbe7c2b5e5d440594b683b5b92730f55dee1a94a",
-        420
+        493
       ],
-      "source_commit": "e5fa9b3d5b9891ec7608ade8c645eea3bd12aeaa",
-      "reason": "CPP #2021: reviewed main-merge barrier client and shell callbacks are bundled into flow-auto/flow-merge; helper membership, checksums and provenance follow these explicit source changes. Historical members and parser/generator anchors remain unchanged."
+      "source_commit": "df018d433079ba620f6ee3bbe5b92086f89d223a",
+      "reason": "CPP #2021: the coordinator is now tracked executable (100755) so a checkout install passes /flow:repair --check; content unchanged, mode only. Prior: CPP #2021: reviewed main-merge barrier client and shell callbacks are bundled into flow-auto/flow-merge; helper membership, checksums and provenance follow these explicit source changes. Historical members and parser/generator anchors remain unchanged."
     },
     "flow-merge/scripts/gh-pr-merge.sh": {
       "baseline": [
