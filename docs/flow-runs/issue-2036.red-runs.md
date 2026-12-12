@@ -123,3 +123,13 @@ Red runs (mutate, run, restore):
 - fixture-shape check removed: -k 'test_qualification_refuses_a_fixture_in_another_shape' -> 1 failed, 74 deselected in 0.27s
 - response-model guard removed in lib: -k 'test_synthetic_producer_record_qualifies' -> 1 failed, 74 deselected in 0.16s
 - restored: 74 passed, 1 skipped in 16.89s
+
+## After #2023 (PR #2058) merged: freeze line, parity attribution, closure
+
+These were the blockers behind the CI-shape BAD of the first review attempt
+(e23efd56), all three reproduced locally.
+- **Freeze line:** `copilot` is appended to `_APPROVED_UNPACKAGED_FAMILIES`, and the generator line carries it in the prepended order (`agy`, `copilot`, then the frozen four). Each file differs from main by exactly one line. `test_current_generator_only_removes_the_six_retired_cpp_exception_rows` was RED on the PR branch before this and passes after.
+- **Parity attribution:** 22 `attributed_input_delta` rows were derived by `attribute-input-delta.py` at source commit 634c581b under umask 022, all of them this PR's bundled changes. The dry run was reviewed first, and the written rows are identical. `test_two_generators_use_independent_parsers_and_identical_inputs[2|18]` was RED before and passes after; `controls/antigravity-skill-build` PASSes.
+  - The build first refused: "noncanonical build modes". Both the stale ignored `codex/skills` output and this worktree's tracked sources carried group-write from the host's 0002 umask. Fix: remove the ignored output, `chmod g-w` the tracked files (git records only the executable bit, so the tree is unchanged), then rebuild under umask 022.
+- **Bundle closure:** `test_flow_checks_lib_closure_is_the_three_files_it_actually_runs` was RED, a gap since 0bd516cc: the receipt writer imports `lib.copilot`. The expected closure now adds `lib/copilot.py`; the cicd half stays three files.
+- **Targeted result (umask 022):** test_codex_skill_sync, test_antigravity_codex_parity, test_copilot and test_ci_shape_check gave 384 passed, 4 skipped. Controls copilot-run, counter-model-gateway and antigravity-skill-build all PASS.
