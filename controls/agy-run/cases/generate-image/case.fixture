@@ -1,1 +1,1 @@
-{"case":"generate-image","scenario":{"actions":[{"tool":"generate_image"}]}}
+{"case":"generate-image","scenario":{"actions":[{"tool":"generate_image"}]},"refusal":"generate_image: an image was generated"}

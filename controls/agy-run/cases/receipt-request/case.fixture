@@ -1,1 +1,1 @@
-{"case":"receipt-request","scenario":{},"extra_args":["--receipt"]}
+{"case":"receipt-request","scenario":{},"extra_args":["--receipt"],"refusal":"--receipt: Antigravity provenance is unattested"}

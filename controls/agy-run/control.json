@@ -78,7 +78,7 @@
       "sha": "-",
       "origin": "new read-only Antigravity runner boundary, #2023",
       "path": "anchors/blind.py",
-      "sha256": "dc320865d39d33931501f613dae666e4540fc3633ab902f024db9571ef82ef58",
+      "sha256": "73bf898e174304e711039f1c6e7cf25e3ce9dc1f35ad77d5aecf522f0cc6a2af",
       "why": "Constructed layer-free runner because the agy-run gate is new. It keeps the exact answered signal and packet shape but applies no pin, deny settings, snapshot, observation or stream check, so every BAD case proves the real gate refuses what an unguarded runner would answer."
     }
   ]

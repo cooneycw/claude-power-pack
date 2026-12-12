@@ -1,1 +1,1 @@
-{"case":"define-subagent","scenario":{"actions":[{"tool":"define_subagent"}]}}
+{"case":"define-subagent","scenario":{"actions":[{"tool":"define_subagent"}]},"refusal":"define_subagent: a subagent was defined"}

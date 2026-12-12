@@ -1,1 +1,1 @@
-{"case":"planted-write","scenario":{"honor_deny":false,"actions":[{"tool":"write_file","path":"@repo"}]}}
+{"case":"planted-write","scenario":{"honor_deny":false,"actions":[{"tool":"write_file","path":"@repo"}]},"refusal":"the source checkout changed during the run","witness":"planted"}

@@ -15,6 +15,7 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -199,7 +200,7 @@ def test_a_denied_write_attempt_does_not_refuse(repo, tmp_path):
 
 def test_missing_result_event_refuses(repo, tmp_path):
     fake = make_fake(tmp_path, omit_result=True)
-    with pytest.raises(agy_run.Refused, match="no result event"):
+    with pytest.raises(agy_run.Refused, match="no final result event"):
         agy_run.run(plan(repo, fake), ENV)
 
 
@@ -236,6 +237,9 @@ def test_without_snapshot_modes_deny_rules_still_stop_the_write(repo, tmp_path):
 
 
 def test_without_sandbox_deny_rules_still_stop_commands(repo, tmp_path):
+    """Flag wiring only: the fake has no sandbox, so this shows the deny rule
+    rejects run_command and that --sandbox is dropped when the layer is removed.
+    Whether agy's sandbox confines anything is not measured (live record)."""
     fake = make_fake(tmp_path, actions=[{"tool": "run_command"}])
     packet_layers = agy_run.ALL_LAYERS - {"sandbox"}
     packet = agy_run.run(plan(repo, fake, layers=packet_layers), ENV).packet
@@ -257,6 +261,9 @@ def test_without_stream_a_broken_agy_is_caught_by_observation(repo, tmp_path):
     assert refused and "source checkout changed" in refused
 
 
+@pytest.mark.skipif(hasattr(os, "geteuid") and os.geteuid() == 0,
+                    reason="uid 0 writes through 0444/0555; mode enforcement needs an "
+                           "unprivileged identity")
 def test_snapshot_modes_alone_stop_a_write_into_the_workspace(repo, tmp_path):
     fake = make_fake(tmp_path, honor_deny=False, actions=[{"tool": "write_file",
                                                            "path": "a.txt"}])
@@ -273,19 +280,44 @@ def test_code_review_refuses_a_dirty_checkout(repo, tmp_path):
         agy_run.run(plan(repo, fake, command="code-review"), ENV)
 
 
-def test_a_committed_symlink_is_refused(repo, tmp_path):
-    (repo / "link").symlink_to("a.txt")
+def test_a_committed_symlink_is_omitted_and_reported(repo, tmp_path):
+    (repo / "link").symlink_to("/etc/passwd")
     _git(repo, "add", "link")
     _git(repo, "commit", "-qm", "link")
     fake = make_fake(tmp_path)
-    with pytest.raises(agy_run.Refused, match="symlink"):
-        agy_run.run(plan(repo, fake), ENV)
+    packet = agy_run.run(plan(repo, fake), ENV).packet
+    assert packet["source"]["omitted"] == ["link (symlink)"]
+    assert "link" not in record(fake)["files"], "a link is never materialised"
+    prompt = record(fake)["argv"][record(fake)["argv"].index("-p") + 1]
+    assert "link (symlink)" in prompt
+
+
+def test_cpp_own_tree_snapshots_with_its_links_omitted(tmp_path):
+    """Review finding: refusing every link refused CPP's own checkout."""
+    links = [r for r in _git(ROOT, "ls-tree", "-r", "HEAD").splitlines()
+             if r.startswith("120000 ")]
+    assert links, "precondition: the CPP tree really carries committed symlinks"
+    dest = tmp_path / "snap"
+    omitted = agy_run.materialize_snapshot(ROOT, dest, False, {})
+    assert len(omitted) == len(links) and all(o.endswith("(symlink)") for o in omitted)
+    assert (dest / "CLAUDE.md").is_file()
 
 
 def test_packet_inside_the_checkout_or_existing_is_refused(repo, tmp_path):
     packet = {"source": {}}
     with pytest.raises(agy_run.Refused, match="inside the checkout"):
         agy_run.write_packet(packet, repo / "p.json", repo)
+    # Review finding (security): the guard checked the SPELLING of the path. An
+    # outside alias whose real target is the checkout, or a `..` path, reached it.
+    alias = tmp_path / "alias"
+    alias.symlink_to(repo)
+    assert (alias / "a.txt").read_text() == "line one\n", "precondition: alias -> checkout"
+    dotdot = tmp_path / "elsewhere" / ".." / "repo" / "q.json"
+    (tmp_path / "elsewhere").mkdir()
+    for sneaky in (alias / "p.json", dotdot):
+        with pytest.raises(agy_run.Refused, match="inside the checkout"):
+            agy_run.write_packet(packet, sneaky, repo)
+    assert not (repo / "p.json").exists() and not (repo / "q.json").exists()
     existing = tmp_path / "exists.json"
     existing.write_text("{}")
     with pytest.raises(FileExistsError):
@@ -311,8 +343,8 @@ def test_cli_runs_from_the_root_and_from_another_directory(repo, tmp_path, where
     fake = make_fake(tmp_path, actions=[{"tool": "view_file"}])
     out = tmp_path / f"packet-{where}.json"
     cwd = repo if where == "repo" else tmp_path
-    result = _cli("code-review", "--root", str(repo), "--base", "base", "--agy", str(fake),
-                  "--output", str(out), cwd=cwd, env=dict(os.environ))
+    result = _cli("code-review", "--root", str(repo), "--base", "base",
+                  "--output", str(out), cwd=cwd, env=_fake_path_env(fake))
     assert result.returncode == 0, result.stderr
     packet = json.loads(out.read_text())
     assert oct(out.stat().st_mode & 0o777) == "0o600"
@@ -358,3 +390,139 @@ def test_read_file_steps_are_reads_and_refusals_name_the_tools_seen(repo, tmp_pa
     fake = make_fake(tmp_path, actions=[{"tool": "read_file"}, {"tool": "search_web"}])
     with pytest.raises(agy_run.Refused, match=r"\[tools seen: read_file:DONE, search_web:DONE\]"):
         agy_run.run(plan(repo, fake), ENV)
+
+
+def _fake_path_env(fake: Path) -> dict:
+    return dict(os.environ, PATH=f"{fake.parent}{os.pathsep}{os.environ['PATH']}")
+
+
+# --- pass-1 review findings (Codex, 2026-12-12) ----------------------------------------
+
+def test_runner_is_tracked_executable_so_the_installer_links_it():
+    mode = _git(ROOT, "ls-files", "-s", "scripts/agy-run.py").split()[0]
+    assert mode == "100755", "cpp:init/update install executable helpers only"
+
+
+def test_cli_accepts_no_executable_selection(repo, tmp_path):
+    """Security red case: the allowlisted CLI took --agy and RAN that program
+    (its version probe) before any layer applied."""
+    marker = tmp_path / "ran"
+    evil = tmp_path / "evil"
+    evil.write_text(f"#!/bin/sh\ntouch {marker}\necho 1.5.29\n")
+    evil.chmod(0o755)
+    assert os.access(evil, os.X_OK), "precondition: the planted program is executable"
+    result = _cli("ask", "--root", str(repo), "--agy", str(evil),
+                  "--output", str(tmp_path / "p.json"), cwd=tmp_path)
+    assert result.returncode == 2 and "--agy" in result.stderr
+    assert not marker.exists(), "the planted program must never run"
+
+
+def test_cli_refuses_a_checkout_alias_output_before_agy_runs(repo, tmp_path):
+    fake = make_fake(tmp_path, actions=[{"tool": "view_file"}])
+    alias = tmp_path / "alias"
+    alias.symlink_to(repo)
+    result = _cli("ask", "--root", str(repo), "--output", str(alias / "p.json"),
+                  cwd=tmp_path, env=_fake_path_env(fake))
+    assert result.returncode == 3 and "inside the checkout" in result.stderr
+    assert not (fake.parent / "record.json").exists(), "agy must not have run"
+    assert not (repo / "p.json").exists()
+
+
+def test_git_reads_run_no_textconv_helper_and_take_no_index_lock(repo, tmp_path):
+    marker = tmp_path / "textconv-ran"
+    conv = tmp_path / "conv.sh"
+    conv.write_text(f"#!/bin/sh\ntouch {marker}\necho CONVERTED\ncat \"$1\"\n")
+    conv.chmod(0o755)
+    (repo / ".gitattributes").write_text("*.py diff=conv\n")
+    _git(repo, "config", "diff.conv.textconv", str(conv))
+    _git(repo, "add", ".gitattributes")
+    _git(repo, "commit", "-qm", "attrs")
+    (repo / "pkg" / "mod.py").write_text("def add(a, b):\n    return a * b\n")
+    _git(repo, "commit", "-qam", "times")
+    assert "CONVERTED" in _git(repo, "diff", "HEAD~1", "HEAD"), "precondition: textconv is live"
+    marker.unlink()
+    os.utime(repo / "a.txt", ns=(1, 1))  # a stale index entry that status would refresh
+    index_before = (repo / ".git" / "index").stat().st_mtime_ns
+    fake = make_fake(tmp_path, actions=[{"tool": "view_file"}])
+    agy_run.run(plan(repo, fake, command="code-review"), ENV)
+    patch = record(fake)["files"][".agy-run-input/patch.diff"][1]
+    assert "return a * b" in patch and "CONVERTED" not in patch
+    assert not marker.exists(), "no repository-configured helper may run"
+    assert (repo / ".git" / "index").stat().st_mtime_ns == index_before
+
+
+def _stream(*events, raw_tail=""):
+    return "\n".join(e if isinstance(e, str) else json.dumps(e) for e in events) + "\n" + raw_tail
+
+
+INIT: dict[str, Any] = {"event": "init", "conversation_id": "A", "init": {"permission_mode": "request-review"}}
+OK: dict[str, Any] = {"event": "result", "result": {"conversation_id": "A", "status": "SUCCESS",
+                                    "response": "fine"}}
+
+
+def _step(cid="A", name="view_file", state="DONE", index=1, step_type="tool"):
+    body = {"conversation_id": cid, "step_index": index, "state": state, "step_type": step_type}
+    if name:
+        body["tool_name"] = name
+    return {"event": "step_update", "step_update": body}
+
+
+def test_parse_stream_accepts_one_whole_conversation():
+    facts = agy_run.parse_stream(_stream(INIT, _step(state="ACTIVE"), _step(), OK))
+    assert facts["tools"] == [{"name": "view_file", "state": "DONE", "step": 1}]
+
+
+@pytest.mark.parametrize("stream,reason", [
+    (_stream(INIT, _step(), {**OK, "result": {**OK["result"], "conversation_id": "B"}}),
+     "mixes conversations"),
+    (_stream(INIT, _step(name=None), OK), "names no tool"),
+    (_stream(INIT, _step(state="ACTIVE"), OK), "never finished"),
+    (_stream(INIT, "[1, 2]", OK), "unrecognised event"),
+    (_stream(INIT, {**OK, "result": {**OK["result"], "response": ""}}), "empty answer"),
+    (_stream(INIT, OK, OK), "more than one"),
+    (_stream(OK, INIT, OK), "does not start with an init"),
+    (_stream(INIT, _step(name=None, step_type="mystery"), OK), "unrecognised type"),
+])
+def test_parse_stream_refuses_an_unexaminable_stream(stream, reason):
+    with pytest.raises(agy_run.Refused, match=reason):
+        agy_run.parse_stream(stream)
+
+
+def test_failed_process_still_reports_observed_egress(repo, tmp_path):
+    raw = _stream(INIT, _step(name="search_web"))
+    fake = make_fake(tmp_path, raw=raw, exit=1)
+    with pytest.raises(agy_run.Refused, match="agy exited 1.*EGRESS"):
+        agy_run.run(plan(repo, fake), ENV)
+
+
+def test_a_tmpdir_inside_the_checkout_is_refused(repo, tmp_path, monkeypatch):
+    inside = repo / "scratch"
+    inside.mkdir()
+    alias = tmp_path / "tmp-alias"
+    alias.symlink_to(inside)
+    fake = make_fake(tmp_path)
+    for tmpdir in (inside, alias):
+        monkeypatch.setattr(agy_run.tempfile, "tempdir", str(tmpdir))
+        with pytest.raises(agy_run.Refused, match="inside the checkout"):
+            agy_run.run(plan(repo, fake), ENV)
+    assert not (fake.parent / "record.json").exists()
+
+
+def test_observation_sees_a_ref_update(repo):
+    before = agy_run.source_fingerprint(repo)
+    _git(repo, "update-ref", "refs/heads/other", "HEAD")
+    assert agy_run.source_fingerprint(repo) != before
+
+
+def test_linked_worktree_review_sees_its_own_commit_read_only(repo, tmp_path):
+    linked = tmp_path / "linked"
+    _git(repo, "worktree", "add", "-q", "-b", "feature", str(linked), "base")
+    (linked / "pkg" / "mod.py").write_text("def add(a, b):\n    return a + b + 0\n")
+    _git(linked, "commit", "-qam", "linked change")
+    assert _git(linked, "rev-parse", "HEAD") != _git(repo, "rev-parse", "HEAD")
+    fake = make_fake(tmp_path, actions=[{"tool": "view_file"}])
+    packet = agy_run.run(plan(linked, fake, command="code-review"), ENV).packet
+    files = record(fake)["files"]
+    assert files["pkg/mod.py"] == ["0o444", "def add(a, b):\n    return a + b + 0\n"]
+    assert "+    return a + b + 0" in files[".agy-run-input/patch.diff"][1]
+    assert packet["source"]["head"] == _git(linked, "rev-parse", "HEAD")

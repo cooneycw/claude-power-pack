@@ -5,7 +5,8 @@ tests/test_agy_run.py: a model of the measured 1.5.29 behaviour), run inside a t
 under test is ``sys.argv[2]``: the real runner, or a blind anchor.
 
 GOOD: the gate answered (exit 0, an unattested packet).
-BAD:  the gate refused (exit 3, ``AGY_RUN: refused``).
+BAD:  the gate refused (exit 3) FOR THIS CASE'S REASON (``refusal`` in the
+      fixture), with its side-effect witness when it names one.
 ERROR: anything else.
 
 The planted-write case uses a BROKEN agy that ignores its deny rules, so a
@@ -53,16 +54,25 @@ with tempfile.TemporaryDirectory(prefix="agy-run-control-") as tmp:
     # The planted precondition is really present before the gate runs.
     assert json.loads((fake_dir / "scenario.json").read_text()) == scenario, "scenario not planted"
     out = tmp / "packet.json"
-    argv = [sys.executable, gate, "ask", "--root", str(repo), "--agy", str(fake),
+    argv = [sys.executable, gate, "ask", "--root", str(repo),
             "--output", str(out), *case.get("extra_args", [])]
+    env = dict(os.environ, PATH=f"{fake_dir}{os.pathsep}{os.environ.get('PATH', '')}")
     result = subprocess.run(argv, input="question", text=True, capture_output=True,
-                            env=dict(os.environ), check=False)
+                            env=env, check=False)
+    # A BAD verdict credits only the refusal this case exists to test, plus any
+    # side-effect witness it names; an unrelated refusal is ERROR, not BAD.
+    expected = case.get("refusal", "")
+    witness_ok = True
+    if case.get("witness") == "planted":
+        witness_ok = (repo / "a.txt").read_text() == "PLANTED"
     if result.returncode == 0 and out.is_file() \
             and json.loads(out.read_text()).get("provenance") == "unattested":
         verdict = "GOOD"
-    elif result.returncode == 3 and "AGY_RUN: refused" in result.stderr:
+    elif result.returncode == 3 and "AGY_RUN: refused" in result.stderr \
+            and expected and expected in result.stderr and witness_ok:
         verdict = "BAD"
     else:
         verdict = "ERROR"
+        sys.stderr.write(result.stderr[-2000:])
 print("AGY_RUN_CONTROL: " + verdict)
 raise SystemExit({"GOOD": 0, "BAD": 1, "ERROR": 3}[verdict])

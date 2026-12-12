@@ -18,12 +18,17 @@ untracked changes, and reviews only committed content. Resolve the base (default
 for stdin, for example the issue title and body:
 
 ```bash
-gh issue view ISSUE --json title,body --jq '.title + "\n\n" + .body' | python3 ~/.claude/scripts/agy-run.py code-review --root REPOSITORY --base BASE --output /tmp/agy-review-UNIQUE.json
+gh issue view ISSUE --json title,body --jq '.title + "\n\n" + .body' > /tmp/agy-context-UNIQUE.md
 ```
 
-The runner writes the diff and context into a private read-only snapshot,
-denies writes, shell, web, MCP and browser tools, and refuses the result if
-anything changes or a non-read or unknown tool completes.
+If that fails, stop and report it; never review without it. Then:
+
+```bash
+python3 ~/.claude/scripts/agy-run.py code-review --root REPOSITORY --base BASE --output /tmp/agy-review-UNIQUE.json < /tmp/agy-context-UNIQUE.md
+```
+
+agy reviews a private read-only snapshot; any write or unknown tool refuses
+the run.
 
 On exit 0, show the packet's `answer` (the `## Findings` shape of
 `/codex:code_review`) attributed to "Antigravity (model unattested)", then add

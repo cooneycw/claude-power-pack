@@ -32,7 +32,6 @@ def main(argv: list[str] | None = None) -> int:
         p = sub.add_parser(name)
         p.add_argument("--root", default=".", help="source repository (default: cwd)")
         p.add_argument("--output", required=True, help="new packet path outside the checkout")
-        p.add_argument("--agy", default="agy", help="agy executable (default: agy on PATH)")
         p.add_argument("--timeout", type=int, default=900, help="seconds for the agy turn")
         p.add_argument("--receipt", action="store_true",
                        help="refused: agy provenance is unattested, so no receipt exists")
@@ -50,9 +49,12 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if args.receipt:
             raise agy_run.Refused("--receipt: " + agy_run.RECEIPT_REFUSAL)
-        plan = agy_run.Plan(command=args.command, root=Path(args.root).absolute(),
-                            prompt_text=sys.stdin.read(), agy=args.agy,
-                            timeout=args.timeout,
+        # agy is resolved on PATH inside the library; no flag selects an executable,
+        # so an allowlisted call cannot launch an arbitrary program (#2023 review).
+        root = agy_run.repo_root(Path(args.root).absolute())
+        agy_run.check_output(Path(args.output), root)  # refuse before agy runs
+        plan = agy_run.Plan(command=args.command, root=root,
+                            prompt_text=sys.stdin.read(), timeout=args.timeout,
                             base=getattr(args, "base", "origin/main"))
         result = agy_run.run(plan)
         agy_run.write_packet(result.packet, Path(args.output),

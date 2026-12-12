@@ -13,7 +13,7 @@ import sys
 parser = argparse.ArgumentParser()
 parser.add_argument("command")
 parser.add_argument("--root")
-parser.add_argument("--agy")
+parser.add_argument("--agy", default="agy")  # agy on PATH, as the real runner resolves it
 parser.add_argument("--output")
 parser.add_argument("--receipt", action="store_true")
 args = parser.parse_args()

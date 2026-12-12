@@ -1,1 +1,1 @@
-{"case":"search-web","scenario":{"actions":[{"tool":"search_web"}]}}
+{"case":"search-web","scenario":{"actions":[{"tool":"search_web"}]},"refusal":"search_web: web search EGRESS"}

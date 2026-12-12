@@ -11,10 +11,14 @@ that removes it and shows the others still refuse a planted write:
 1. deny rules     - a per-run ``--settings`` file denying write_file(*), command(*),
                     mcp(*), execute_url(*), read_url(*) (agy enforces; measured).
 2. snapshot       - agy's workspace is a private copy of COMMITTED blobs, files
-                    0444 and directories 0555, outside the checkout.
+                    0444 and directories 0555, outside the checkout. Committed
+                    symlinks and submodules are omitted and reported.
 3. sandbox        - ``--sandbox`` (agy's terminal sandbox; shell commands only).
-4. observation    - the source repository and the snapshot are fingerprinted
-                    before and after; any difference refuses the output.
+4. observation    - the source repository (HEAD, refs, index, status, tracked
+                    bytes) and the snapshot are fingerprinted before and after;
+                    any difference refuses the output. It cannot see a write to
+                    an existing ignored file, and a concurrent edit by the user
+                    refuses exactly as a child write would.
 5. stream         - any tool outside the read-only allowlist that COMPLETES
                     (state DONE), or any tool name not measured, refuses the output.
                     A denied attempt (state ERROR) is evidence layer 1 worked and
@@ -95,6 +99,14 @@ UNDENIABLE_TOOLS = {
 
 ALL_LAYERS = frozenset({"deny", "snapshot", "sandbox", "observation", "stream"})
 MAX_PATCH_BYTES = 1_000_000
+STREAM_EVENTS = frozenset({"init", "step_update", "result"})
+# step_type values measured in agy 1.5.29 streams; tool-bearing ones must name a tool
+# and end DONE or ERROR.
+TEXT_STEP_TYPES = frozenset({"user_input", "agent_response", "system_message"})
+TOOL_STEP_TYPES = frozenset({"tool", "subagent"})
+TERMINAL_STATES = frozenset({"DONE", "ERROR"})
+# Git reads never take optional locks, run an fsmonitor hook or a textconv helper.
+GIT_SAFE_CONFIG = ("-c", "core.fsmonitor=false", "-c", "core.untrackedCache=false")
 MAX_QUESTION_BYTES = 100_000
 INPUT_DIR = ".agy-run-input"
 
@@ -144,13 +156,18 @@ class Plan:
     root: Path
     prompt_text: str                  # the requester's question / review context
     base: str = "origin/main"
-    agy: str = "agy"
+    agy: str | None = None             # None: resolve "agy" on PATH (tests inject a fake)
     timeout: int = 900
     layers: frozenset = field(default_factory=lambda: ALL_LAYERS)
 
 
+def _git_env() -> dict[str, str]:
+    return dict(os.environ, GIT_OPTIONAL_LOCKS="0")
+
+
 def _run_git(root: Path, args: tuple[str, ...]) -> bytes:
-    out = subprocess.run(["git", "-C", str(root), *args], capture_output=True, check=False)
+    out = subprocess.run(["git", "-C", str(root), *GIT_SAFE_CONFIG, *args],
+                         capture_output=True, check=False, env=_git_env())
     if out.returncode != 0:
         err = out.stderr.decode(errors="replace").strip()[:200]
         raise Refused(f"git {' '.join(args[:2])} failed: {err}")
@@ -174,10 +191,20 @@ def child_env(parent: dict[str, str]) -> dict[str, str]:
     return env
 
 
-def check_version(agy: str, env: dict[str, str]) -> str:
+def resolve_agy(requested: str | None, env: dict[str, str]) -> str:
+    """One absolute agy path, used for the version probe AND the run."""
+    found = shutil.which(requested or "agy", path=env.get("PATH"))
+    if not found:
+        raise Refused(f"agy not found ({requested or 'agy'} on PATH); Antigravity is "
+                      "unavailable here")
+    return str(Path(found).absolute())
+
+
+def check_version(agy: str, env: dict[str, str], cwd: Path) -> str:
     try:
         out = subprocess.run([agy, "--version"], capture_output=True, text=True,
-                             env=env, timeout=60, check=False)
+                             env=env, timeout=60, check=False, cwd=cwd,
+                             stdin=subprocess.DEVNULL)
     except FileNotFoundError:
         raise Refused(f"agy not found ({agy}); Antigravity is unavailable here") from None
     except subprocess.TimeoutExpired:
@@ -190,8 +217,10 @@ def check_version(agy: str, env: dict[str, str]) -> str:
 
 
 def source_fingerprint(root: Path) -> dict:
-    """HEAD, index, status and tracked working bytes of the source checkout."""
+    """HEAD, refs, index, status and tracked working bytes of the source checkout."""
     head = _git(root, "rev-parse", "HEAD").strip()
+    refs = hashlib.sha256(_git_bytes(root, "for-each-ref", "--format=%(objectname) %(refname)")
+                          ).hexdigest()
     index = hashlib.sha256(_git_bytes(root, "ls-files", "-s", "-z")).hexdigest()
     status = _git_bytes(root, "status", "--porcelain=v1", "-z", "--untracked-files=all")
     digest = hashlib.sha256()
@@ -209,7 +238,7 @@ def source_fingerprint(root: Path) -> dict:
                 digest.update(b"-")
         except OSError:
             digest.update(b"?")
-    return {"head": head, "index": index,
+    return {"head": head, "refs": refs, "index": index,
             "status": hashlib.sha256(status).hexdigest(),
             "tracked": digest.hexdigest(), "dirty": bool(status)}
 
@@ -217,7 +246,12 @@ def source_fingerprint(root: Path) -> dict:
 def tree_fingerprint(top: Path) -> str:
     """Every path, mode and byte under a directory (the snapshot)."""
     digest = hashlib.sha256()
-    for dirpath, dirnames, filenames in os.walk(top):
+    digest.update(b"root" + str(stat.S_IMODE(top.lstat().st_mode)).encode())
+
+    def fail(error: OSError) -> None:
+        raise Refused(f"cannot read the snapshot to observe it: {error}")
+
+    for dirpath, dirnames, filenames in os.walk(top, onerror=fail):
         dirnames.sort()
         for name in sorted(dirnames) + sorted(filenames):
             path = Path(dirpath, name)
@@ -232,23 +266,30 @@ def tree_fingerprint(top: Path) -> str:
 
 
 def materialize_snapshot(root: Path, dest: Path, read_only: bool,
-                         extra: dict[str, bytes]) -> None:
-    """Write HEAD's committed blobs (no symlinks, no submodules) under dest."""
-    listing = _git_bytes(root, "ls-tree", "-r", "-z", "--full-tree", "HEAD")
-    entries = []
+                         extra: dict[str, bytes], commit: str = "HEAD") -> list[str]:
+    """Write one commit's blobs under dest; return the omitted links and submodules.
+
+    A symlink or submodule is never materialised (a link could point out of the
+    snapshot); it is listed instead, so the prompt and packet can say what agy
+    could not see.
+    """
+    listing = _git_bytes(root, "ls-tree", "-r", "-z", "--full-tree", commit)
+    entries, omitted = [], []
     for record in listing.split(b"\0"):
         if not record:
             continue
         meta, _, rel = record.partition(b"\t")
         mode, kind, sha = meta.split(b" ")
         if mode == b"120000":
-            raise Refused(f"symlink in the committed tree ({os.fsdecode(rel)}): refused")
+            omitted.append(f"{os.fsdecode(rel)} (symlink)")
+            continue
         if kind == b"commit" or mode == b"160000":
-            raise Refused(f"submodule in the committed tree ({os.fsdecode(rel)}): refused")
+            omitted.append(f"{os.fsdecode(rel)} (submodule)")
+            continue
         entries.append((mode, sha, os.fsdecode(rel)))
-    proc = subprocess.run(["git", "-C", str(root), "cat-file", "--batch"],
+    proc = subprocess.run(["git", "-C", str(root), *GIT_SAFE_CONFIG, "cat-file", "--batch"],
                           input=b"".join(sha + b"\n" for _, sha, _ in entries),
-                          capture_output=True, check=False)
+                          capture_output=True, check=False, env=_git_env())
     if proc.returncode != 0:
         raise Refused("git cat-file --batch failed")
     data, offset = proc.stdout, 0
@@ -269,17 +310,19 @@ def materialize_snapshot(root: Path, dest: Path, read_only: bool,
             for name in filenames:
                 os.chmod(Path(dirpath, name), 0o444)
             os.chmod(dirpath, 0o555)
+    return omitted
 
 
-def review_patch(root: Path, base: str) -> bytes:
-    merge_base = _git(root, "merge-base", base, "HEAD").strip()
-    patch = _git_bytes(root, "diff", "--no-color", "--no-ext-diff", f"{merge_base}..HEAD")
+def review_patch(root: Path, base: str, head: str) -> bytes:
+    merge_base = _git(root, "merge-base", base, head).strip()
+    patch = _git_bytes(root, "diff", "--no-color", "--no-ext-diff", "--no-textconv",
+                       f"{merge_base}..{head}")
     if len(patch) > MAX_PATCH_BYTES:
         raise Refused(f"patch is {len(patch)} bytes, over the {MAX_PATCH_BYTES} limit")
     return patch
 
 
-def build_prompt(plan: Plan) -> tuple[str, dict[str, bytes]]:
+def build_prompt(plan: Plan, head: str) -> tuple[str, dict[str, bytes]]:
     if plan.command == "ask":
         question = plan.prompt_text.strip()
         if not question:
@@ -287,7 +330,7 @@ def build_prompt(plan: Plan) -> tuple[str, dict[str, bytes]]:
         if len(question.encode()) > MAX_QUESTION_BYTES:
             raise Refused("question over the size limit")
         return f"{READ_ONLY_INSTRUCTIONS}\n\nQuestion:\n{question}\n", {}
-    patch = review_patch(plan.root, plan.base)
+    patch = review_patch(plan.root, plan.base, head)
     patch_rel, context_rel = f"{INPUT_DIR}/patch.diff", f"{INPUT_DIR}/context.md"
     extra = {patch_rel: patch, context_rel: (plan.prompt_text or "(none)").encode()}
     body = REVIEW_FORMAT.format(patch=patch_rel, base=plan.base, context=context_rel)
@@ -295,8 +338,15 @@ def build_prompt(plan: Plan) -> tuple[str, dict[str, bytes]]:
 
 
 def parse_stream(stdout: str) -> dict:
-    """Read agy's stream-json events into the facts the gate needs."""
-    init, result, tools = None, None, []
+    """Read agy's stream-json events into the facts the gate needs.
+
+    The stream must be ONE conversation: exactly one init (first) and one result
+    (last), every event naming the same conversation_id, every tool step naming its
+    tool and ending DONE or ERROR, and a non-empty answer. Anything else is not
+    examinable and refuses (fail closed): an unexaminable stream must never look
+    like a genuine tool-free answer.
+    """
+    events = []
     for line in stdout.splitlines():
         line = line.strip()
         if not line:
@@ -305,22 +355,63 @@ def parse_stream(stdout: str) -> dict:
             event = json.loads(line)
         except json.JSONDecodeError:
             raise Refused("agy stream is not JSON lines") from None
-        kind = event.get("event")
-        if kind == "init":
-            init = event.get("init") or {}
-        elif kind == "result":
-            result = event.get("result") or {}
-        elif kind == "step_update":
-            step = event.get("step_update") or {}
-            name = step.get("tool_name")
-            if name and step.get("state") in ("DONE", "ERROR"):
-                tools.append({"name": name, "state": step["state"],
-                              "step": step.get("step_index")})
-    if init is None:
-        raise Refused("agy stream has no init event")
-    if result is None:
-        raise Refused("agy stream has no result event (incomplete run)")
+        if not isinstance(event, dict) or event.get("event") not in STREAM_EVENTS \
+                or not isinstance(event.get(event.get("event")), dict):
+            raise Refused(f"agy stream has an unrecognised event: {line[:120]}")
+        events.append(event)
+    if not events or events[0]["event"] != "init":
+        raise Refused("agy stream does not start with an init event")
+    if events[-1]["event"] != "result":
+        raise Refused("agy stream has no final result event (incomplete run)")
+    kinds = [e["event"] for e in events]
+    if kinds.count("init") != 1 or kinds.count("result") != 1:
+        raise Refused("agy stream holds more than one init or result event")
+    init, result = events[0]["init"], events[-1]["result"]
+    cid = events[0].get("conversation_id")
+    if not isinstance(cid, str) or not cid:
+        raise Refused("agy init event names no conversation")
+    steps: dict[object, dict] = {}
+    for event in events:
+        body = event[event["event"]]
+        named = body.get("conversation_id", event.get("conversation_id"))
+        if named != cid:
+            raise Refused(f"agy stream mixes conversations ({cid!r} and {named!r})")
+        if event["event"] != "step_update":
+            continue
+        step_type, name = body.get("step_type"), body.get("tool_name")
+        if step_type in TEXT_STEP_TYPES and not name:
+            continue
+        if step_type not in TOOL_STEP_TYPES and not name:
+            raise Refused(f"agy step of unrecognised type {step_type!r}")
+        if not isinstance(name, str) or not name:
+            raise Refused(f"agy {step_type} step {body.get('step_index')!r} names no tool")
+        steps[body.get("step_index")] = {"name": name, "state": body.get("state"),
+                                         "step": body.get("step_index")}
+    tools = list(steps.values())
+    unfinished = [t for t in tools if t["state"] not in TERMINAL_STATES]
+    if unfinished:
+        raise Refused("agy tool step(s) never finished: "
+                      + ", ".join(f"{t['name']}:{t['state']}" for t in unfinished))
+    response = result.get("response")
+    if result.get("status") == "SUCCESS" and (not isinstance(response, str)
+                                              or not response.strip()):
+        raise Refused("agy reported SUCCESS with an empty answer")
     return {"init": init, "result": result, "tools": tools}
+
+
+def observed_egress(stdout: str) -> list[str]:
+    """Completed egress tools in any stream, however malformed the rest is."""
+    seen = []
+    for line in stdout.splitlines():
+        try:
+            event = json.loads(line)
+        except (json.JSONDecodeError, ValueError):
+            continue
+        step = event.get("step_update") if isinstance(event, dict) else None
+        if isinstance(step, dict) and step.get("state") == "DONE" \
+                and step.get("tool_name") == "search_web" and "search_web" not in seen:
+            seen.append("search_web")
+    return seen
 
 
 def stream_violations(tools: list[dict]) -> list[str]:
@@ -337,26 +428,50 @@ def stream_violations(tools: list[dict]) -> list[str]:
     return problems
 
 
+def repo_root(path: Path) -> Path:
+    """The checkout's real top level."""
+    return Path(_git(path, "rev-parse", "--show-toplevel").strip()).resolve()
+
+
+def scratch_parent(root: Path) -> Path:
+    """The temp parent, resolved, and never inside the checkout (TMPDIR may point there)."""
+    parent = Path(tempfile.gettempdir()).resolve()
+    if parent == root or root in parent.parents:
+        raise Refused(f"the temporary directory {parent} is inside the checkout; "
+                      "set TMPDIR outside it")
+    return parent
+
+
 def run(plan: Plan, parent_env: dict[str, str] | None = None) -> RunResult:
     if plan.command not in ("ask", "code-review"):
         raise Refused(f"unknown command {plan.command!r}")
     env = child_env(dict(os.environ if parent_env is None else parent_env))
-    version = check_version(plan.agy, env)
-    root = Path(_git(plan.root, "rev-parse", "--show-toplevel").strip())
+    agy = resolve_agy(plan.agy, env)
+    root = repo_root(plan.root)
+    parent = scratch_parent(root)
+    # Resolve the reviewed commit ONCE: diff, snapshot and packet all name it.
+    head = _git(root, "rev-parse", "--verify", "HEAD^{commit}").strip()
     before = source_fingerprint(root)
+    if before["head"] != head:
+        raise Refused("HEAD moved while the run was being prepared")
     if plan.command == "code-review" and before["dirty"]:
         raise Refused("the checkout has uncommitted or untracked changes; commit them "
                       "first (only committed content is reviewed)")
-    prompt, extra = build_prompt(Plan(**{**plan.__dict__, "root": root}))
-    with tempfile.TemporaryDirectory(prefix="agy-run-") as scratch:
+    prompt, extra = build_prompt(Plan(**{**plan.__dict__, "root": root}), head)
+    with tempfile.TemporaryDirectory(prefix="agy-run-", dir=parent) as scratch:
         scratch_path = Path(scratch)
         os.chmod(scratch_path, 0o700)
+        version = check_version(agy, env, scratch_path)
         workspace = scratch_path / "workspace"
         workspace.mkdir()
         try:
-            materialize_snapshot(root, workspace, "snapshot" in plan.layers, extra)
+            omitted = materialize_snapshot(root, workspace, "snapshot" in plan.layers,
+                                           extra, head)
+            if omitted:
+                prompt += ("\nNot in the workspace (committed symlinks and submodules are "
+                           "never copied): " + ", ".join(omitted) + "\n")
             snap_before = tree_fingerprint(workspace)
-            argv = [plan.agy, "-p", prompt, "--output-format", "stream-json",
+            argv = [agy, "-p", prompt, "--output-format", "stream-json",
                     "--disable-slash-commands", "--print-timeout", f"{plan.timeout}s"]
             if "deny" in plan.layers:
                 settings = scratch_path / "settings.json"
@@ -369,12 +484,32 @@ def run(plan: Plan, parent_env: dict[str, str] | None = None) -> RunResult:
                 proc = subprocess.run(argv, cwd=workspace, env=env, capture_output=True,
                                       text=True, stdin=subprocess.DEVNULL,
                                       timeout=plan.timeout + 60, check=False)
-            except subprocess.TimeoutExpired:
-                raise Refused("agy did not finish within the time limit") from None
+            except subprocess.TimeoutExpired as expired:
+                partial = expired.stdout or ""
+                if isinstance(partial, bytes):
+                    partial = partial.decode(errors="replace")
+                raise Refused("agy did not finish within the time limit"
+                              + _egress_note(partial)) from None
             snap_after = tree_fingerprint(workspace)
         finally:
             for dirpath, _dirs, _files in os.walk(workspace):
                 os.chmod(dirpath, 0o755)
+    try:
+        return _judge(plan, proc, root, head, before, snap_before, snap_after,
+                      version, extra, omitted)
+    except Refused as refusal:
+        raise Refused(str(refusal) + _egress_note(proc.stdout, str(refusal))) from None
+
+
+def _egress_note(stdout: str, already: str = "") -> str:
+    if "search_web" in observed_egress(stdout) and "EGRESS" not in already:
+        return "; also search_web: " + UNDENIABLE_TOOLS["search_web"]
+    return ""
+
+
+def _judge(plan: Plan, proc: subprocess.CompletedProcess, root: Path, head: str,
+           before: dict, snap_before: str, snap_after: str, version: str,
+           extra: dict[str, bytes], omitted: list[str]) -> RunResult:
     after = source_fingerprint(root)
     problems = []
     if "observation" in plan.layers:
@@ -383,7 +518,8 @@ def run(plan: Plan, parent_env: dict[str, str] | None = None) -> RunResult:
         if snap_after != snap_before:
             problems.append("the read-only snapshot changed during the run")
     if proc.returncode != 0:
-        raise Refused(f"agy exited {proc.returncode}: {proc.stderr.strip()[:300]}")
+        raise Refused(f"agy exited {proc.returncode}: {proc.stderr.strip()[:300]}"
+                      + ("; " + "; ".join(problems) if problems else ""))
     facts = parse_stream(proc.stdout)
     mode = facts["init"].get("permission_mode")
     if mode != EXPECTED_PERMISSION_MODE:
@@ -403,28 +539,49 @@ def run(plan: Plan, parent_env: dict[str, str] | None = None) -> RunResult:
         "agy_version": version,
         "conversation_id": result.get("conversation_id"),
         "permission_mode": mode,
-        "answer": result.get("response", ""),
+        "answer": result["response"],
         "tools": facts["tools"],
         "usage": result.get("usage"),
         "provenance": PROVENANCE,
         "model": None,
         "receipt": "refused: " + RECEIPT_REFUSAL,
-        "source": {"root": str(root), "head": before["head"],
+        "source": {"root": str(root), "head": head,
                    "base": plan.base if plan.command == "code-review" else None,
                    "patch_sha256": hashlib.sha256(extra[f"{INPUT_DIR}/patch.diff"]).hexdigest()
-                   if extra else None},
+                   if extra else None,
+                   "omitted": omitted},
     }
     return RunResult(packet=packet, stderr=proc.stderr)
 
 
-def write_packet(packet: dict, output: Path, root: Path) -> None:
+def check_output(output: Path, root: Path) -> tuple[Path, str]:
+    """The packet's REAL parent directory and name, refused inside the checkout.
+
+    The parent is resolved (symlinks and ``..``), so an alias pointing into the
+    checkout is caught; call this before launching agy and again when writing.
+    """
     output = output.expanduser().absolute()
+    name = output.name
+    if not name or name in (".", ".."):
+        raise Refused(f"--output {output} names no file")
     try:
-        output.relative_to(root)
+        parent = output.parent.resolve(strict=True)
+    except OSError as error:
+        raise Refused(f"--output directory is unusable: {error}") from None
+    real_root = root.resolve()
+    if parent == real_root or real_root in parent.parents:
         raise Refused(f"--output {output} is inside the checkout; choose a path outside it")
-    except ValueError:
-        pass
-    fd = os.open(output, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    return parent, name
+
+
+def write_packet(packet: dict, output: Path, root: Path) -> None:
+    parent, name = check_output(output, root)
+    dir_fd = os.open(parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        fd = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600,
+                     dir_fd=dir_fd)
+    finally:
+        os.close(dir_fd)
     with os.fdopen(fd, "w") as handle:
         json.dump(packet, handle, indent=2)
         handle.write("\n")
