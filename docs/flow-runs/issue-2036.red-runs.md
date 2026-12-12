@@ -133,3 +133,22 @@ These were the blockers behind the CI-shape BAD of the first review attempt
   - The build first refused: "noncanonical build modes". Both the stale ignored `codex/skills` output and this worktree's tracked sources carried group-write from the host's 0002 umask. Fix: remove the ignored output, `chmod g-w` the tracked files (git records only the executable bit, so the tree is unchanged), then rebuild under umask 022.
 - **Bundle closure:** `test_flow_checks_lib_closure_is_the_three_files_it_actually_runs` was RED, a gap since 0bd516cc: the receipt writer imports `lib.copilot`. The expected closure now adds `lib/copilot.py`; the cicd half stays three files.
 - **Targeted result (umask 022):** test_codex_skill_sync, test_antigravity_codex_parity, test_copilot and test_ci_shape_check gave 384 passed, 4 skipped. Controls copilot-run, counter-model-gateway and antigravity-skill-build all PASS.
+
+## Codex review pass 1 (on f7551e89): ten findings, all accepted
+
+Each fix has a red run, shown failing on the code before that fix:
+
+| # | Finding | Fix | Red run |
+|---|---|---|---|
+| 1 | `scripts/copilot-run.py` tracked 100644, so installers skip it | tracked 100755 | the existing `test_every_stable_path_script_is_executable` FAILS at 100644, naming both command docs |
+| 2 | seal/refetch and retained/live compared with Python `==` (true == 1) | `copilot.same_json()` (canonical, type-sensitive) at both sites | `test_seal_and_refetch_must_agree_in_json_type...` and writer case `[live-type-mismatch]` FAIL on `==` |
+| 3 | gateway receipt observations not tied to the artifact target head | the validator requires both observed heads == target_head (gateway path only) | control case `bad-observation-head-moved`: GOOD on the f7551e89 validator, BAD now |
+| 4 | a git-probe failure was read as isolation (`.git/objects` admitted) | resolved ancestor walk for a `.git` component or entry, before mkdtemp | `[git-objects]` FAILS on the probe version; cases also cover worktree, linked worktree, symlink into a checkout and plain |
+| 5 | the producer sidecar could certify itself | pin constants in the test plus a pairing rule (a half-applied pin fails) | skip keyed on either half alone turns `[constants-only]` / `[file-only]` into "SKIPPED instead of failing" |
+| 6 | a malformed preflight status still launched (spent a request) | `gateway_status()` validates `usedRequests` and the `registration_id` uuid before launch | all four malformed-status cases FAIL (child launched) on the old code |
+| 7 | the fake gateway ignored the bearer and sealed a shared audit | bearer required; audit per run id; writer's final authenticated GET asserted; neighbouring run excluded | bearer not enforced: `refuses_a_missing_bearer` FAILS; audit across runs: `neighbouring_run` FAILS |
+| 8 | the HOME/TMPDIR tests bypassed the real path | planted parent HOME (child gets a distinct 0700 HOME); TMPDIR set in a fresh process | child inherits parent HOME: `real_child_boundary` FAILS; TMPDIR ignored: both env cases FAIL |
+| 9 | the exit-4 case was not in the registered control | `unknown_signal` plus the `unknown-error-missing-status` case | validate mapping errors to exit 3: control BLIND |
+| 10 | reader rows missing | in the PR body (the plan record is append-only) | n/a |
+
+**Receipt-writer output after items 2 and 3:** the same packet with a fixed `--at` gives byte-identical output from the f7551e89 writer and the current writer (sha256 2fe86c57e851b1af74b14708ff25857a89b16bd1f060a7fe83e13fb954a902d7).
