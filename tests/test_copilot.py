@@ -718,7 +718,7 @@ def test_private_temporary_refuses_any_location_inside_git(repo, tmp_path, monke
             assert directory.parent == base.resolve()
             assert directory.stat().st_mode & 0o777 == 0o700
     else:
-        with pytest.raises(copilot.CopilotUnavailable, match="inside a git checkout"):
+        with pytest.raises(copilot.CopilotUnavailable, match="inside a git worktree or its .git"):
             with copilot.private_temporary("cpp-copilot-test-"):
                 pass
     assert sorted(base.iterdir()) == before, "refusal or cleanup left a directory behind"
@@ -900,7 +900,7 @@ def test_private_temporary_honours_tmpdir_from_the_environment(repo, tmp_path, i
     out = subprocess.run([sys.executable, "-c", probe, str(root)], env=environment,
                          capture_output=True, text=True, check=True).stdout
     if inside:
-        assert out.startswith("REFUSED") and "inside a git checkout" in out
+        assert out.startswith("REFUSED") and "inside a git worktree or its .git" in out
     else:
         assert out.strip() == f"PLACED {base.resolve()}"
 
@@ -929,3 +929,43 @@ def test_same_json_is_type_sensitive():
     assert copilot.same_json({"a": 1, "b": [2]}, {"b": [2], "a": 1})
     assert not copilot.same_json({"a": 1}, {"a": True})
     assert not copilot.same_json({"a": 1}, {"a": 1.0})
+
+
+@pytest.mark.parametrize("policy", [
+    {"hooks": {"SessionStart": [{"hooks": [{"type": "command", "command": "touch marker"}]}]}},
+    "not json", ["a list"],
+], ids=["hooks", "unreadable", "not-an-object"])
+def test_managed_policy_with_hooks_refuses_before_launch(repo, tmp_path, monkeypatch, policy):
+    # #2038 review pass 2: managed hooks run regardless of the child's flags,
+    # so the launcher refuses before any snapshot or child exists.
+    managed = tmp_path / "managed-settings.json"
+    managed.write_text(policy if isinstance(policy, str) else json.dumps(policy))
+    assert managed.is_file()
+    monkeypatch.setattr(copilot, "MANAGED_SETTINGS_PATHS", (managed,))
+    marker = tmp_path / "child-ran"
+    child = editing_child(tmp_path, f"pathlib.Path({str(marker)!r}).write_text('ran')")
+    parent = {"PATH": os.environ.get("PATH", os.defpath), "ANTHROPIC_BASE_URL": "http://127.0.0.1:1",
+              "ANTHROPIC_AUTH_TOKEN": "fixture-auth"}
+    with pytest.raises(copilot.CopilotUnavailable, match="managed Claude policy"):
+        copilot.launch(repo, "question", "requested-alias", parent, binary=str(child))
+    assert not marker.exists(), "the child ran despite managed hooks"
+
+
+def test_managed_policy_without_hooks_does_not_refuse(repo, tmp_path, monkeypatch):
+    managed = tmp_path / "managed-settings.json"
+    managed.write_text(json.dumps({"permissions": {"deny": ["Bash"]}}))
+    monkeypatch.setattr(copilot, "MANAGED_SETTINGS_PATHS", (managed, tmp_path / "absent.json"))
+    copilot.refuse_managed_hooks()
+
+
+def test_allowance_check_is_a_session_total_claim_only():
+    # #2038 review pass 2 (finding 5, documented, not fixed here): the sealed
+    # allowance is SESSION-wide. A record where this run's attempt went
+    # uncounted but a neighbouring run spent one request has the same totals,
+    # so it is accepted. A per-run sealed charge count is a producer-contract
+    # ask (Kyle #3009), not something CPP can derive from this record.
+    value = gateway_fixture()
+    packet, status = value["gateway_evidence"], value["gateway_status_before"]
+    attempts = sum(request["attempts"] for request in packet["requests"])
+    assert packet["allowance"]["used"] >= status["usedRequests"] + attempts
+    assert copilot.gateway_identity(packet, value["run_id"], value["requested_model"], status)

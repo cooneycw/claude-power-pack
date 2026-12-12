@@ -54,8 +54,26 @@ its own key from `/proc/self/environ`, and a prompt-injected patch could have
 it quoted. The check is an exact-substring match; an encoded or split key is
 not detected. Run snapshots and the receipt writer's re-derivation use a 0700
 `mkdtemp` in the default temporary location (TMPDIR is honoured) and refuse
-one that lands inside any git checkout, rather than a fixed `/tmp`.
+one that lands inside a git worktree or its `.git` (resolved first, so a symlink counts), rather than a fixed `/tmp`. Metadata-only Git directories (bare, `--separate-git-dir`) are not detected; they hold no worktree files the child could discover.
 `controls/copilot-run` exercises the actual validation CLI against committed
 GOOD/BAD inputs and a constructed identity-blind anchor. Focused tests cover
 the env scrub, local Messages headers, source snapshots, sealing, actual
 launcher-to-receipt output, authenticated refetch and refused modified packets.
+
+## Accepted limitations (#2038 review pass 2, ruled)
+
+- **Managed policy hooks.** Claude's administrator-managed policy
+  (`managed-settings.json` at the platform path) can declare hooks that run in
+  the child whatever `--setting-sources ""` and `disableAllHooks` say, with the
+  child's gateway key. Only the host administrator can install managed policy,
+  and that administrator already controls the host and the key, so this is an
+  accepted limitation, not a sandbox claim. The launcher refuses before launch
+  when a managed-settings file declares hooks, or cannot be read. A real Claude
+  binary qualification is part of the existing draft hold.
+- **Allowance is a session-total claim.** The sealed allowance proves the
+  session's spending is consistent with this run's reported attempts. It cannot
+  prove which run a given charge belongs to, so a neighbouring run's spend can
+  stand in for an uncounted attempt of this run. A per-run sealed charge count
+  is a gateway producer-contract item (Kyle #3009).
+- **Token refusal is an exact match.** An encoded, split or JSON-escaped key
+  is not detected.

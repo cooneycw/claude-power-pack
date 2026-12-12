@@ -158,6 +158,35 @@ def gateway_identity(packet: object, run_id: str, requested_model: str, status: 
     return "claude/" + models.pop()
 
 
+#: Platform locations of Claude's administrator-managed policy. Hooks declared
+#: there run in the child whatever --setting-sources / disableAllHooks say.
+MANAGED_SETTINGS_PATHS = (
+    Path("/etc/claude-code/managed-settings.json"),
+    Path("/Library/Application Support/ClaudeCode/managed-settings.json"),
+    Path("C:/ProgramData/ClaudeCode/managed-settings.json"),
+)
+
+
+def refuse_managed_hooks(paths=None) -> None:
+    """Refuse BEFORE launch when managed policy declares hooks (#2038 review).
+
+    Only the host administrator can install managed policy, and that
+    administrator already controls the host and the gateway key - so this is a
+    documented limitation, not a sandbox. The check stops the launcher from
+    claiming ambient hooks are disabled when it can see they are not. An
+    unreadable or invalid managed file refuses too: unknown is not "no hooks".
+    """
+    for path in paths if paths is not None else MANAGED_SETTINGS_PATHS:
+        if not path.exists():
+            continue
+        try:
+            policy = json.loads(path.read_text())
+        except (OSError, ValueError):
+            raise CopilotUnavailable("managed Claude policy is unreadable; cannot confirm hooks are disabled") from None
+        if not isinstance(policy, dict) or policy.get("hooks"):
+            raise CopilotUnavailable("managed Claude policy declares hooks; the read-only child cannot run")
+
+
 def same_json(left: object, right: object) -> bool:
     """Type-sensitive JSON equality (#2038 review).
 
@@ -214,13 +243,20 @@ def run_with_evidence(root: Path, prompt: str, model: str, parent: dict[str, str
 
 
 def inside_git_checkout(path: Path) -> bool:
-    """True when PATH (resolved) is in a worktree or in Git metadata.
+    """True when PATH (resolved) is inside a git worktree or its .git.
+
+    That is the whole claim (#2038 review pass 2, narrowed): the exposure is a
+    child discovering an enclosing WORKTREE - its CLAUDE.md, settings or project
+    files - above its snapshot. Metadata-only Git directories (a bare
+    repository, a --separate-git-dir) hold no worktree files and are NOT
+    detected here.
 
     A filesystem walk, not a `git rev-parse` probe: a probe's non-zero exit
     means both "not a repository" and "inside .git/objects" or "git failed",
     and reading every failure as isolation admitted exactly the placements this
-    exists to refuse (#2038 review). A `.git` path component means Git metadata;
-    a `.git` entry (directory or worktree file) in any ancestor means a worktree.
+    exists to refuse (#2038 review). A `.git` path component means a worktree's
+    own .git; a `.git` entry (directory or worktree file) in any ancestor means
+    a worktree.
     """
     resolved = path.resolve()
     if ".git" in resolved.parts:
@@ -235,7 +271,7 @@ def private_temporary(prefix: str):
 
     The default temporary location replaces a fixed "/tmp": mkdtemp creates the
     directory 0700 under a name nobody can predict. A caller's TMPDIR is
-    honoured, but a TMPDIR inside a checkout or Git metadata is REFUSED, before
+    honoured, but a TMPDIR inside a git worktree or its .git is REFUSED, before
     anything is created, rather than silently relocated: the child must never
     discover an enclosing repository (its instructions, settings or history)
     above its read-only snapshot. The location is resolved first, so a symlink
@@ -243,7 +279,7 @@ def private_temporary(prefix: str):
     """
     base = Path(tempfile.gettempdir()).resolve()
     if inside_git_checkout(base):
-        raise CopilotUnavailable("temporary directory is inside a git checkout; set TMPDIR outside it")
+        raise CopilotUnavailable("temporary directory is inside a git worktree or its .git; set TMPDIR outside it")
     directory = Path(tempfile.mkdtemp(prefix=prefix, dir=base))
     try:
         yield directory
@@ -406,6 +442,7 @@ def launch(
     """Run only the child; gateway identity must still be authenticated separately."""
     if not prompt.strip():
         raise CopilotUnavailable("question or review prompt is required")
+    refuse_managed_hooks()
     executable = binary or shutil.which("claude", path=parent.get("PATH", os.defpath))
     if not executable:
         raise CopilotUnavailable("Claude CLI unavailable")
