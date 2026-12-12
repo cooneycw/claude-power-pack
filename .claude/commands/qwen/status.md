@@ -52,14 +52,14 @@ echo ""
 echo "=== Qwen Model ==="
 echo ""
 
-QWEN_MODEL="${QWEN_MODEL:-qwen3.8-code:latest}"
+QWEN_MODEL="${QWEN_MODEL:-qwen4-code:latest}"
 
 TAGS=$(curl -sf --max-time 5 "$QWEN_ENDPOINT/api/tags" 2>/dev/null)
 if echo "$TAGS" | grep -qF "\"$QWEN_MODEL\""; then
     echo "[x] Model available: $QWEN_MODEL"
 else
     echo "[ ] Model '$QWEN_MODEL' not found on the server"
-    echo "    On the serving machine: ollama pull qwen3.8:27b"
+    echo "    On the serving machine: ollama pull qwen4:35b-a3b"
     echo "    then create the tuned tag per /qwen:help"
 fi
 

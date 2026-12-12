@@ -569,7 +569,7 @@ echo ""
 echo "Qwen (independently selectable):"
 
 QWEN_ENDPOINT="${QWEN_OLLAMA_URL:-http://127.0.0.1:11434}"
-QWEN_MODEL="${QWEN_MODEL:-qwen3.8-code:latest}"
+QWEN_MODEL="${QWEN_MODEL:-qwen4-code:latest}"
 
 # Harness
 if command -v qwen &>/dev/null && qwen --help 2>&1 | grep -q -- "--output-format"; then
@@ -732,7 +732,7 @@ Codex:
 Qwen (independently selectable):
   [x] Qwen Code CLI harness with headless stream-json support
   [x] Ollama server reachable at http://127.0.0.1:11434
-  [x] Model present: qwen3.8-code:latest
+  [x] Model present: qwen4-code:latest
   [x] Qwen commands: 4/4 available
   Status: Complete
 
