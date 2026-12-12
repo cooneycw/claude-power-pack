@@ -1,0 +1,106 @@
+{
+  "branch": "issue-2068-agy-run-pins-antigravity-1-5-29-the-host-runs-1-5",
+  "counts": {
+    "accepted": 2,
+    "deferred": 7,
+    "rejected": 0
+  },
+  "counts_by_kind": {
+    "kinds": {
+      "correctness": 2,
+      "edge-case": 1,
+      "plan-bookkeeping": 2,
+      "security": 0,
+      "simplification": 0,
+      "test-adequacy": 4,
+      "unstated": 0
+    },
+    "report_record": 120,
+    "scope": "selected_report"
+  },
+  "head": "051b4561b9a3b77ab4b1c33d7a09094164d2bee6",
+  "implementer": "claude/claude-opus-5-5",
+  "implementer_evidence": {
+    "kind": "session_id",
+    "models": [
+      "claude/claude-opus-5-5"
+    ],
+    "runtime": "claude",
+    "session_id": "64511dd9-0705-4535-9ea9-c5cd7d0f2ebc",
+    "sources": [
+      {
+        "bytes": 15029092,
+        "path": "-home-user-Projects/64511dd9-0705-4535-9ea9-c5cd7d0f2ebc.jsonl",
+        "sha256": "9c55ad20e5a4cfe47eba48aed8281abb42cd2b073481022abf73389ef4ba3919"
+      }
+    ],
+    "transcript": "-home-user-Projects/64511dd9-0705-4535-9ea9-c5cd7d0f2ebc.jsonl"
+  },
+  "issue": "2068",
+  "local_credentials": "absent",
+  "network": "blocked",
+  "passes": 1,
+  "recorded_at": "2026-12-12T18:44:19Z",
+  "red_cases": {
+    "already_covered": 2,
+    "proposed": 3
+  },
+  "required_review_skip_reason": "post-run scope reads unverified only because 2 of 39 reviewer commands (rg on a missing path) exited 2 after launching and printing output; all 39 launched in the sandbox; the review completed with 9 findings",
+  "reviewed_artifact": {
+    "base_sha": "f34a7b02ee7450c828c30028ac09ac4175b31d03",
+    "merge_base": "f34a7b02ee7450c828c30028ac09ac4175b31d03",
+    "method": "captured-patch",
+    "patch_sha256": "d21b650829218cf3e8ae066a764d5d565fd3eff5600b64beafd6c9c456b403b7",
+    "report_record": 120,
+    "target_head": "051b4561b9a3b77ab4b1c33d7a09094164d2bee6",
+    "tree_observation": {
+      "after": {
+        "clean": true,
+        "content_hash": "24bc08dff3ee5b54f8f4a225d327994f2568f246f47b46cd7afff26e0601276a",
+        "head": "051b4561b9a3b77ab4b1c33d7a09094164d2bee6",
+        "paths": 5884,
+        "tree": "e6153b6dd426f74b089c22108e75c20d41dd51da"
+      },
+      "before": {
+        "clean": true,
+        "content_hash": "24bc08dff3ee5b54f8f4a225d327994f2568f246f47b46cd7afff26e0601276a",
+        "head": "051b4561b9a3b77ab4b1c33d7a09094164d2bee6",
+        "paths": 5884,
+        "tree": "e6153b6dd426f74b089c22108e75c20d41dd51da"
+      },
+      "measurements": {
+        "exec_log_sha256": "2cfebc460d2409e273a442e45d1c39e2b083c550688756b074cbee02d4db8654",
+        "network": "blocked",
+        "network_source": "sandbox-probe-proxy",
+        "scope": "unverified"
+      },
+      "version": 1
+    }
+  },
+  "reviewer": "codex/gpt-6.2-sol",
+  "reviewer_evidence": {
+    "exec_log": "codex-review-stream.cF0Ukk",
+    "kind": "exec_log",
+    "models": [
+      "codex/gpt-6.2-sol"
+    ],
+    "rollout": "2026/12/12/rollout-2026-12-12T13-39-14-01a26b8d-548b-77e3-b814-db2651e265ef.jsonl",
+    "runtime": "codex",
+    "sources": [
+      {
+        "bytes": 223154,
+        "path": "codex-review-stream.cF0Ukk",
+        "sha256": "2cfebc460d2409e273a442e45d1c39e2b083c550688756b074cbee02d4db8654"
+      },
+      {
+        "bytes": 713261,
+        "path": "2026/12/12/rollout-2026-12-12T13-39-14-01a26b8d-548b-77e3-b814-db2651e265ef.jsonl",
+        "sha256": "b1d4a46ae35caf353f10f3855821b2ebdc149a16e3556674cb8a370a66a185b8"
+      }
+    ],
+    "thread_id": "01a26b8d-548b-77e3-b814-db2651e265ef"
+  },
+  "schema": 5,
+  "scope": "unverified",
+  "status": "ran"
+}
