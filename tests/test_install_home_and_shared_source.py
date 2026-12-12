@@ -10,9 +10,12 @@
 """
 from __future__ import annotations
 
+import json
 import os
+import re
 import shutil
 import stat
+import sys
 from pathlib import Path
 
 import pytest
@@ -20,7 +23,7 @@ import pytest
 import tests.install_home as install_home_module
 import tests.shared_tree_integrity as integrity_module
 from tests.conftest import install_home as install_home_fixture
-from tests.install_home import PREFIX, tmpfs_root
+from tests.install_home import PREFIX, scratch_home, tmpfs_root
 from tests.shared_tree_integrity import baseline, checked_consumer, drift
 from tests.test_host_update_adapters import readonly_source as readonly_source_fixture
 
@@ -348,3 +351,131 @@ def test_readonly_source_passes_a_consumer_that_only_reads(tmp_path):
     assert (source / "pkg" / "data.txt").read_text(encoding="utf-8") == "shared bytes\n"
     with pytest.raises(StopIteration):
         next(driver)
+
+
+# --- scratch_home, the shared helper (#2052) --------------------------------
+
+
+
+def test_scratch_home_passes_the_callers_floor_to_the_one_guard(tmp_path, monkeypatch):
+    fake = tmp_path / "fake-shm"
+    fake.mkdir()
+    asked = {}
+
+    def guard(*args, **kwargs):
+        asked.update(kwargs)
+        return fake, "forced for the test"
+
+    monkeypatch.setattr(install_home_module, "tmpfs_root", guard)
+    with scratch_home(tmp_path / "base", floor=32 * 1024 ** 2, prefix="cpp-control-home-") as (home, route):
+        assert asked == {"floor": 32 * 1024 ** 2}, asked
+        assert home.parent.parent == fake and home.parent.name.startswith("cpp-control-home-")
+        assert route.startswith("tmpfs ") and not home.exists()
+        home.mkdir()
+    assert list(fake.iterdir()) == [], "the holder was not removed"
+
+
+def test_scratch_home_falls_back_when_the_guard_refuses(tmp_path, monkeypatch):
+    monkeypatch.setattr(install_home_module, "tmpfs_root", lambda *a, **k: (None, "under the floor"))
+    with scratch_home(tmp_path, floor=32 * 1024 ** 2) as (home, route):
+        assert home == tmp_path / "home" and route == "pytest tmp_path (under the floor)"
+
+
+def test_scratch_home_falls_back_when_no_holder_can_be_created(tmp_path, monkeypatch):
+    not_a_dir = tmp_path / "not-a-dir"
+    not_a_dir.write_text("x", encoding="utf-8")
+    monkeypatch.setattr(install_home_module, "tmpfs_root", lambda *a, **k: (not_a_dir, "forced"))
+    with scratch_home(tmp_path, floor=0) as (home, route):
+        assert home == tmp_path / "home" and "no holder could be created there" in route
+
+
+def test_scratch_home_names_its_caller_when_it_leaves_the_holder(tmp_path, monkeypatch):
+    fake = tmp_path / "fake-shm"
+    fake.mkdir()
+    monkeypatch.setattr(install_home_module, "tmpfs_root", lambda *a, **k: (fake, "forced"))
+    monkeypatch.setattr(install_home_module, "remove_tree", lambda path: None)
+    with pytest.raises(AssertionError, match=r"run-case\.py left .* behind on tmpfs"):
+        with scratch_home(tmp_path, floor=0, label="run-case.py") as (home, _route):
+            home.mkdir()
+    shutil.rmtree(fake)
+
+
+def test_the_control_asks_the_guard_for_its_own_32_mib_floor():
+    """run-case.py reuses the one guard at its own floor (constraint: no second oracle)."""
+    source = (Path(__file__).resolve().parents[1]
+              / "controls/antigravity-skill-install-fidelity/run-case.py").read_text(encoding="utf-8")
+    assert "CONTROL_HOME_FLOOR = 32 * 1024 ** 2" in source
+    assert "scratch_home(" in source and "floor=CONTROL_HOME_FLOOR" in source
+    code = "\n".join(line for line in source.splitlines() if not line.lstrip().startswith("#"))
+    assert "tmpfs_root(" not in code and '"/dev/shm' not in code and "'/dev/shm" not in code, \
+        "a second mount oracle crept in"
+
+
+# --- the control's new route must fail LOUDLY when its HOME fills (#2052) ---
+
+_ENOSPC_CASE = """
+import errno, os, runpy, sys
+from pathlib import Path
+root = Path(sys.argv[2]).resolve().parents[3]
+sys.path.insert(0, str(root))
+if sys.argv[4] == "disk":
+    import tests.install_home as chooser
+    chooser.tmpfs_root = lambda *a, **k: (None, "forced to disk for the test")
+real_fsync = os.fsync
+
+def full(fd):
+    try:
+        target = os.readlink(f"/proc/self/fd/{fd}")
+    except OSError:
+        target = ""
+    if "/cpp-control-home-" in target or ("/cpp-real-adapter-control-" in target and "/home/" in target):
+        print("INJECTED_ENOSPC " + ("tmpfs" if "/cpp-control-home-" in target else "disk"), file=sys.stderr, flush=True)
+        raise OSError(errno.ENOSPC, "No space left on device", target)
+    return real_fsync(fd)
+
+if sys.argv[3] == "full":
+    os.fsync = full
+runpy.run_path(str(Path(sys.argv[2]).parents[1] / "run-case.py"), run_name="__main__")
+"""
+
+
+def _control_observation(case, fill, route):
+    from tests.test_negative_controls import _load_harness_module
+
+    root = Path(__file__).resolve().parents[1]
+    directory = root / "controls/antigravity-skill-install-fidelity"
+    spec = json.loads((directory / "control.json").read_text(encoding="utf-8"))
+    harness = _load_harness_module()
+    patterns = {name: re.compile(spec[name], re.MULTILINE) for name in
+                ("detect_signal", "unavailable_signal", "unknown_signal", "good_signal")}
+    code, output, _diagnostic = harness._invoke(
+        [sys.executable, "-c", _ENOSPC_CASE, "{gate}", "{case}", fill, route],
+        root / spec["gate"], directory / "cases" / case, root)
+    observed = harness._observe(code, spec["good_exit"], output, patterns["detect_signal"],
+                                patterns["unavailable_signal"], patterns["unknown_signal"],
+                                patterns["good_signal"])
+    return harness, code, output, observed
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="the control's owned source history needs git")
+def test_the_control_case_reads_good_when_its_home_does_not_fill():
+    """The positive half: without it the loud failures below could be a broken wrapper."""
+    _harness, code, output, observed = _control_observation("good-current", "normal", "host")
+    assert code == 0 and observed == "GOOD", output
+    assert "INJECTED_ENOSPC" not in output
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="the control's owned source history needs git")
+@pytest.mark.parametrize("route", ["host", "disk"])
+@pytest.mark.parametrize("case,verdict", [("good-current", "GOOD"), ("bad-stale", "BAD")])
+def test_a_full_control_home_fails_loudly_never_a_changed_verdict(case, verdict, route):
+    harness, code, output, observed = _control_observation(case, "full", route)
+    assert "INJECTED_ENOSPC" in output, f"precondition: the planted ENOSPC never fired\n{output}"
+    if route == "disk":
+        assert "INJECTED_ENOSPC disk" in output, output
+    # run_host reports the failed install in its HostReport rather than
+    # raising the errno, so the loud signal is the case's own traceback.
+    assert code != 0 and "Traceback" in output and "setup.exit_code == 0" in output, output
+    assert observed not in ("GOOD", "BAD"), f"a full HOME silently read {observed}:\n{output}"
+    assert observed == harness.UNSIGNALLED, output
+    assert not list(Path("/dev/shm").glob("cpp-control-home-*")), "a failed case left its tmpfs holder"

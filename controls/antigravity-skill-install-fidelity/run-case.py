@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+from contextlib import ExitStack
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -18,6 +19,14 @@ from lib.host_update.host import INCLUDED, registry, run_host  # noqa: E402
 from lib.host_update.models import Request, Revision  # noqa: E402
 from lib.host_update.scope import Scope  # noqa: E402
 from lib.host_update.store import lock_paths  # noqa: E402
+from tests.install_home import scratch_home  # noqa: E402
+
+# The control's HOME is scratch: every case installs into it and a refresh
+# fsyncs each written file, which crossed the 120 s case budget on a busy
+# CI disk (#2052). Peak HOME measured 9.33 MB, so a 32 MiB floor admits
+# CI's 64 MB /dev/shm with margin and falls back to disk below it. The
+# route is never printed: this case's stdout and stderr feed its verdict.
+CONTROL_HOME_FLOOR = 32 * 1024 ** 2
 
 
 def inventory(root):
@@ -31,11 +40,13 @@ def main():
         print("HOST_UPDATE: UNAVAILABLE - git missing")
         return 3
     scenario = json.loads((case / "case.json").read_text())["scenario"]
-    with tempfile.TemporaryDirectory(prefix="cpp-real-adapter-control-") as temporary:
+    with tempfile.TemporaryDirectory(prefix="cpp-real-adapter-control-") as temporary, ExitStack() as stack:
         # This is our disposable fixture root, never a host source authority.
         # Compare archive members to the same physical temporary prefix.
         base = Path(temporary).resolve()
-        source, home = base / "source", base / "home"
+        source = base / "source"
+        home, _route = stack.enter_context(scratch_home(
+            base, floor=CONTROL_HOME_FLOOR, prefix="cpp-control-home-", label="run-case.py"))
         source.mkdir()
         home.mkdir()
 
