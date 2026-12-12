@@ -57,3 +57,35 @@ its installed path is never executed as the CPP seam. Collision diagnostics and
 failed/preserved counts reach the command summary. Local-tier bootstrap refuses
 an unverified seam before configuration. These changes do not migrate existing
 links or change other host-write operations.
+
+## A deferred surface covers what is beneath it (#1939)
+
+A defer entry used to protect only its exact spelling. `/cpp:init` writes
+`<typed projects folder>/.claude/cpp-host.json`, so typing a folder inside a
+deferred directory (for example `~/.claude/scripts`) wrote into it with exit 0.
+
+Now a target is deferred when it, or its realpath, equals or sits beneath an
+entry or that entry's realpath:
+
+- comparison is by path component, so `~/.claude/scripts2` is a sibling of
+  `~/.claude/scripts` and is written;
+- coverage runs downward only: deferring `~/.claude/scripts` does not refuse
+  `ensure-dir ~/.claude`;
+- a symlink on either side is resolved, so an alias to a deferred directory is
+  refused, and so is a target reached through a deferred entry that is itself
+  a link;
+- a relative target resolves against the caller's directory;
+- when the covering entry differs from the target, the refusal line ends with
+  `(covered by <entry>)`; the text before it is unchanged.
+
+The check runs in Python (`realpath -m` is GNU-only) and only when the defer
+set is non-empty. If it cannot run, the command FAILS (exit 1) rather than
+guessing either verdict.
+
+What it does not see: a surface nobody put in the defer set. The seam still
+probes no mounts and names no manager, so a substrate-owned directory is
+protected only if the caller lists it. `lib/cicd/host.py` keeps its own
+refusals in front of the seam (container view, the main and invoked checkout).
+Kyle and skillc were warned before merge: cooneycw/kyle#3042,
+cooneycw/skillc#826. `controls/cpp-host-atomic` carries the
+`bad-deferred-ancestor`, `bad-deferred-alias` and `good-sibling-prefix` cases.

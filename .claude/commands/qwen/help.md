@@ -26,7 +26,7 @@ Claude Code (supervisor)            Local Qwen via Qwen Code CLI harness
   2. Create worktree + branch
   3. Build prompt from issue
   4. GATE: stop for approval     --> 5. qwen --output-format stream-json
-  6. Monitor JSONL stream        <--    -m qwen3.8-code:latest (served by Ollama)
+  6. Monitor JSONL stream        <--    -m qwen4-code:latest (served by Ollama)
   8. Review Qwen's diff                7. Plan, code, test (~15-20 tok/s locally)
   9. Run quality gates (lint/test/security)
   10. If gates fail, re-prompt  --> 11. Fix with error context (max 2 retries)
@@ -35,11 +35,11 @@ Claude Code (supervisor)            Local Qwen via Qwen Code CLI harness
 
 ## Serving Stack
 
-- **Model:** `qwen3.8-code:latest` - Qwen3.8-27B (Q4_K_M GGUF, ~17 GB) with a
-  64k context window, created from `qwen3.8:27b`:
+- **Model:** `qwen4-code:latest` - Qwen4-35B-A3B (MoE, Q4_K_M GGUF, ~36 GB)
+  with a 256k context window, created from `qwen4:35b-a3b`:
   ```bash
-  ollama pull qwen3.8:27b
-  printf 'FROM qwen3.8:27b\nPARAMETER num_ctx 65536\nPARAMETER temperature 0.7\nPARAMETER top_p 0.8\n' | ollama create qwen3.8-code -f -
+  ollama pull qwen4:35b-a3b
+  printf 'FROM qwen4:35b-a3b\nPARAMETER num_ctx 262144\n' | ollama create qwen4-code -f -
   ```
 - **Server:** Ollama bound to `0.0.0.0:11434` so LAN and Tailscale machines can
   use it. On macOS this is a launchd agent with `OLLAMA_HOST=0.0.0.0:11434`
@@ -71,9 +71,9 @@ first-class custom OpenAI-compatible endpoints.
 
 ## Thinking Tokens (read before changing models)
 
-Qwen 3 hybrid models (including `qwen3.8`) emit reasoning/thinking tokens by
-default. The Qwen Code harness parses them correctly, but they are slow on
-local hardware (minutes of thinking at ~15-20 tok/s before any code appears):
+Qwen hybrid models (including the `qwen3.8` and `qwen4` families) emit
+reasoning/thinking tokens by default. The Qwen Code harness parses them
+correctly, but they are slow on local hardware (minutes of thinking at ~15-20 tok/s before any code appears):
 
 - **Prefer a non-thinking coder tag** for implementation work when available
   (e.g. `qwen3-coder:30b`): Qwen3-Coder models never emit thinking blocks and
@@ -175,12 +175,12 @@ Then check CAPABILITY, which is a different axis from precondition (issue #783):
 
 | Aspect | `/codex:auto` | `/qwen:auto` |
 |--------|---------------|--------------|
-| Implementer | Codex CLI (OpenAI cloud) | Local Qwen3.8-27B via Ollama |
+| Implementer | Codex CLI (OpenAI cloud) | Local Qwen4-35B-A3B via Ollama |
 | Harness | Codex CLI | Qwen Code CLI |
 | Cost | OpenAI API tokens | Zero (local hardware) |
 | Privacy | Code sent to OpenAI | Code never leaves the network |
 | Speed | Fast (cloud inference) | ~15-20 tok/s (Apple Silicon) |
-| Capability | Frontier model | Strong 27B - needs tighter prompts, stricter review |
+| Capability | Frontier model | Strong 35B-A3B - needs tighter prompts, stricter review |
 | Sandbox | `workspace-write` | Seatbelt/Docker sandbox (local endpoint) / skipped for remote (issue #749) |
 | Escalation path | - | Falls back to `/codex:auto` when it struggles |
 

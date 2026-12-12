@@ -794,3 +794,35 @@ def owned_cpp_checkout(tmp_path_factory: pytest.TempPathFactory) -> Path:
     return build_owned_cpp_checkout(
         Path(__file__).resolve().parents[1],
         tmp_path_factory.mktemp("owned-cpp") / "claude-power-pack")
+
+
+@pytest.fixture
+def install_home(tmp_path: Path):
+    """A private HOME path, not yet created, for a host-update test's scratch installs (#2039).
+
+    On tmpfs when the host can afford it (``tests/install_home.py``), else
+    under pytest's ``tmp_path`` (wherever the basetemp lives); the choice and
+    its reason are printed. Everything
+    this fixture created on tmpfs is removed at teardown, and the removal is
+    asserted. The test creates (or deliberately does not create) the path itself,
+    exactly as it did with ``tmp_path / "home"``. Do not use it for a test that
+    asserts durability or fsync."""
+    from tests.install_home import PREFIX, remove_tree, tmpfs_root
+
+    root, reason = tmpfs_root()
+    if root is None:
+        print(f"install_home: pytest tmp_path ({reason})")
+        yield tmp_path / "home"
+        return
+    try:
+        holder = Path(tempfile.mkdtemp(prefix=PREFIX, dir=root))
+    except OSError as error:
+        print(f"install_home: pytest tmp_path ({root} accepted, but no holder could be created there: {error})")
+        yield tmp_path / "home"
+        return
+    print(f"install_home: tmpfs {holder} ({reason})")
+    try:
+        yield holder / "home"
+    finally:
+        remove_tree(holder)
+        assert not os.path.lexists(holder), f"install_home left {holder} behind on tmpfs"

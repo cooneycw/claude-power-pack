@@ -29,7 +29,7 @@ Step 4/8: Execute Qwen (delegate implementation to local Qwen via Qwen Code CLI)
   upstream changelog, a present-day API or price? That is `web`, and this lane
   provides no retrieval tool.
 <!-- slot: STEP2_CALIBRATION -->
-   **Local-model calibration:** a locally hosted ~27B model is markedly weaker
+   **Local-model calibration:** a locally hosted ~35B-A3B model is markedly weaker
    than a frontier cloud model. Compensate in the prompt:
    - Be more explicit and concrete than you would be for Codex - name the exact
      files to modify, the function signatures involved, and the expected behavior.
@@ -40,7 +40,7 @@ Step 4/8: Execute Qwen (delegate implementation to local Qwen via Qwen Code CLI)
 
 <!-- slot: STEP3_EXTRA -->
 <!-- slot: STEP5_EMPHASIS -->
-**This step carries more weight than in `/codex:auto`** - a local 27B model
+**This step carries more weight than in `/codex:auto`** - a local 35B-A3B model
 produces plausible-but-wrong code at a higher rate than a frontier model.
 Review the diff line by line, not just structurally.
 <!-- slot: STEP5_REVIEW_EXTRA -->
@@ -137,7 +137,7 @@ wrong approach), STOP and report. Offer to re-prompt Qwen, escalate to
  Offer escalation: re-run the remaining fix loop under `/codex:auto` (frontier model) or fix manually.
 <!-- slot: IMPLEMENTER_TRAILER -->
    - Note the Qwen model tag as implementer in the commit body
-     (e.g., `Implemented-By: qwen3.8-code:latest via Qwen Code CLI (headless)`)
+     (e.g., `Implemented-By: qwen4-code:latest via Qwen Code CLI (headless)`)
 <!-- slot: PR_DELEGATION_NOTE -->
      - Note that implementation was delegated to a local Qwen model
 <!-- slot: IMPLEMENTER_SUMMARY -->

@@ -1,0 +1,111 @@
+{
+  "branch": "issue-2041-audit-and-retire-duplicate-real-checkout-negative",
+  "counts": {
+    "accepted": 21,
+    "deferred": 9,
+    "rejected": 0
+  },
+  "counts_by_kind": {
+    "kinds": {
+      "correctness": 1,
+      "edge-case": 2,
+      "plan-bookkeeping": 2,
+      "security": 0,
+      "simplification": 0,
+      "test-adequacy": 2,
+      "unstated": 0
+    },
+    "report_record": 110,
+    "scope": "selected_report"
+  },
+  "escalation": {
+    "raised_cap": 4,
+    "reference": "owner reply 'option A' in Claude session 64511dd9-0705-4535-9ea9-c5cd7d0f2ebc, 2026-12-11, raising the cap to 4",
+    "ruled_by": "owner (approver of the #2041 flow:auto plan)"
+  },
+  "extra_passes_reason": "pass 3: the approver chose to narrow the structural check after pass 2 found Make-binding gaps in lines the pass-1 fix added; pass 4: pass 3 found more gaps in the helper's copy of manifest validation and the approver chose option A (strip to registration and case pins)",
+  "head": "18844bab357c1529917da9c0dc4e3bd9eae083d8",
+  "implementer": "claude/claude-opus-5-5",
+  "implementer_evidence": {
+    "kind": "session_id",
+    "models": [
+      "claude/claude-opus-5-5"
+    ],
+    "runtime": "claude",
+    "session_id": "64511dd9-0705-4535-9ea9-c5cd7d0f2ebc",
+    "sources": [
+      {
+        "bytes": 4870504,
+        "path": "-home-user-Projects/64511dd9-0705-4535-9ea9-c5cd7d0f2ebc.jsonl",
+        "sha256": "4a49fa6fa8d112b28856daa6cfbea1507462e4e04251418dae7b7c0ed61de173"
+      }
+    ],
+    "transcript": "-home-user-Projects/64511dd9-0705-4535-9ea9-c5cd7d0f2ebc.jsonl"
+  },
+  "issue": "2041",
+  "local_credentials": "absent",
+  "network": "blocked",
+  "passes": 4,
+  "recorded_at": "2026-12-12T00:15:59Z",
+  "red_cases": {
+    "already_covered": 4,
+    "proposed": 5
+  },
+  "reviewed_artifact": {
+    "base_sha": "7cf22cfb3565b7d5a20aac8ece3203ad83674d01",
+    "merge_base": "a4ac1e187d69a6bb1cf66b6d838ee180bef4f1d2",
+    "method": "runtime-head",
+    "patch_sha256": "254349769c69507dfcf683f9fa8ab1daa52981b829911ffa4db633cce6c7c8fb",
+    "report_record": 110,
+    "target_head": "18844bab357c1529917da9c0dc4e3bd9eae083d8",
+    "tree_observation": {
+      "after": {
+        "clean": true,
+        "content_hash": "63c976935bc3dfa3d6fb9d90724e28d8818e31f7fd50827e6554c2c162d3a1e4",
+        "head": "18844bab357c1529917da9c0dc4e3bd9eae083d8",
+        "paths": 5809,
+        "tree": "5f889291d6d615bc4729f64af38ce5f31e3642a5"
+      },
+      "before": {
+        "clean": true,
+        "content_hash": "63c976935bc3dfa3d6fb9d90724e28d8818e31f7fd50827e6554c2c162d3a1e4",
+        "head": "18844bab357c1529917da9c0dc4e3bd9eae083d8",
+        "paths": 5809,
+        "tree": "5f889291d6d615bc4729f64af38ce5f31e3642a5"
+      },
+      "measurements": {
+        "exec_log_sha256": "fdd9605ee0d0e9eb06345affa04691da6f140e19da8e99934e0ad8040fdcc636",
+        "network": "blocked",
+        "network_source": "sandbox-probe-proxy",
+        "scope": "full"
+      },
+      "version": 1
+    }
+  },
+  "reviewer": "codex/gpt-6.2-sol",
+  "reviewer_evidence": {
+    "exec_log": "codex-review-stream.kDDgR9",
+    "kind": "exec_log",
+    "models": [
+      "codex/gpt-6.2-sol"
+    ],
+    "rollout": "2026/12/11/rollout-2026-12-11T19-12-40-01a26798-3d16-72e2-9f7c-a97d25851ee9.jsonl",
+    "runtime": "codex",
+    "sources": [
+      {
+        "bytes": 228123,
+        "path": "codex-review-stream.kDDgR9",
+        "sha256": "fdd9605ee0d0e9eb06345affa04691da6f140e19da8e99934e0ad8040fdcc636"
+      },
+      {
+        "bytes": 836087,
+        "path": "2026/12/11/rollout-2026-12-11T19-12-40-01a26798-3d16-72e2-9f7c-a97d25851ee9.jsonl",
+        "sha256": "7c193ed3695cc8a4418da32f1c2d16ca6c5379a0b1d98cc52d1a3bf18443171b"
+      }
+    ],
+    "thread_id": "01a26798-3d16-72e2-9f7c-a97d25851ee9"
+  },
+  "schema": 5,
+  "scope": "full",
+  "status": "ran"
+}
