@@ -13,7 +13,9 @@ agy-run.py validate    --input PACKET
 
 Exit 0: answered, packet written (a new file outside the checkout, mode 0600).
 The output's parent is resolved (symlinks, `..`) and checked against the real
-checkout before agy runs, and the file is created relative to that directory.
+checkout, its git directory and the common git directory (a linked worktree's
+metadata lives outside it) before agy runs, and the file is created relative to
+that directory.
 Exit 3: unavailable or refused (`AGY_RUN: refused (<reason>)` on stderr), nothing
 claimed. Exit 2: usage.
 
@@ -41,7 +43,8 @@ Receipt-grade Antigravity provenance is #1929, then #1886.
    are omitted, named in the prompt and listed in the packet's
    `source.omitted`. `code-review` refuses a checkout with uncommitted or
    untracked changes; the diff and context are written into the snapshot. The
-   scratch directory is refused when `TMPDIR` resolves inside the checkout.
+   scratch directory is refused when `TMPDIR` (or `TEMP`, `TMP`) resolves inside
+   the checkout, before Python's temp lookup writes its probe file there.
 3. **Sandbox** - `--sandbox` (agy's terminal sandbox; shell commands only).
    Whether it is active on a given host is not measured: agy documents that it
    has no effect where its sandbox is unavailable.
@@ -57,13 +60,16 @@ Receipt-grade Antigravity provenance is #1929, then #1886.
    else refuses. The run is also refused if any tool outside the read-only
    allowlist completes, or if any tool name was not measured for 1.5.29 (fail
    closed on a newer agy). A completed `search_web` is named in the refusal even
-   when agy exits non-zero. A denied attempt (state ERROR) is the deny layer working and does
+   when agy exits non-zero or the snapshot cannot be observed afterwards. A denied attempt (state ERROR) is the deny layer working and does
    not refuse. Step events name tools by permission kind (`read_file`,
    `write_file`, `edit_file`), not by their init-list names.
 
 Git is read with `GIT_OPTIONAL_LOCKS=0`, `core.fsmonitor=false` and
-`--no-textconv --no-ext-diff`, so no repository-configured helper runs and the
-index is not refreshed. agy is resolved ONCE on `PATH` to an absolute path, used
+`--no-textconv --no-ext-diff`, so no textconv, external-diff or fsmonitor helper
+runs and the index is not refreshed. This is trust parity with the user's own
+`git status`, not a helper fence: repository-configured clean and process
+filters (Git LFS, for example) can still run when a tracked file needs
+rechecking, exactly as they would for the user. agy is resolved ONCE on `PATH` to an absolute path, used
 for both the version probe (run in the private scratch directory, not the
 caller's) and the turn; the CLI has no flag that selects an executable.
 

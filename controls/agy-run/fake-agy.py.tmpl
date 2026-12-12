@@ -19,7 +19,10 @@ for dirpath, _d, names in os.walk("."):
 (here / "record.json").write_text(json.dumps({{"env": dict(os.environ), "argv": argv,
                                                "cwd": os.getcwd(), "files": files}}))
 if "raw" in scenario:
-    sys.stdout.write(scenario["raw"]); raise SystemExit(scenario.get("exit", 0))
+    sys.stdout.write(scenario["raw"])
+    if "chmod_cwd" in scenario:
+        os.chmod(".", scenario["chmod_cwd"])  # make the snapshot unobservable afterwards
+    raise SystemExit(scenario.get("exit", 0))
 honor = scenario.get("honor_deny", True)
 cid = "11111111-2222-3333-4444-555555555555"
 def emit(obj): print(json.dumps(obj))

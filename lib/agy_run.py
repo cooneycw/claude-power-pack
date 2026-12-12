@@ -370,7 +370,7 @@ def parse_stream(stdout: str) -> dict:
     cid = events[0].get("conversation_id")
     if not isinstance(cid, str) or not cid:
         raise Refused("agy init event names no conversation")
-    steps: dict[object, dict] = {}
+    history: dict[int, list[tuple[str, object]]] = {}
     for event in events:
         body = event[event["event"]]
         named = body.get("conversation_id", event.get("conversation_id"))
@@ -385,13 +385,27 @@ def parse_stream(stdout: str) -> dict:
             raise Refused(f"agy step of unrecognised type {step_type!r}")
         if not isinstance(name, str) or not name:
             raise Refused(f"agy {step_type} step {body.get('step_index')!r} names no tool")
-        steps[body.get("step_index")] = {"name": name, "state": body.get("state"),
-                                         "step": body.get("step_index")}
-    tools = list(steps.values())
-    unfinished = [t for t in tools if t["state"] not in TERMINAL_STATES]
+        index = body.get("step_index")
+        if not isinstance(index, int) or isinstance(index, bool):
+            raise Refused(f"agy tool step for {name!r} has no step index")
+        history.setdefault(index, []).append((name, body.get("state")))
+    # EVERY terminal update is kept: a later update can never erase an earlier
+    # completion, and one index cannot report two different tools.
+    tools, unfinished = [], []
+    for index, updates in history.items():
+        names = {name for name, _state in updates}
+        if len(names) > 1:
+            raise Refused(f"agy step {index} reports more than one tool: "
+                          + ", ".join(sorted(names)))
+        terminal = []
+        for name, state in updates:
+            if state in TERMINAL_STATES and (name, state) not in terminal:
+                terminal.append((name, state))
+        if not terminal:
+            unfinished.append(f"{updates[-1][0]}:{updates[-1][1]}")
+        tools.extend({"name": name, "state": state, "step": index} for name, state in terminal)
     if unfinished:
-        raise Refused("agy tool step(s) never finished: "
-                      + ", ".join(f"{t['name']}:{t['state']}" for t in unfinished))
+        raise Refused("agy tool step(s) never finished: " + ", ".join(unfinished))
     response = result.get("response")
     if result.get("status") == "SUCCESS" and (not isinstance(response, str)
                                               or not response.strip()):
@@ -434,9 +448,21 @@ def repo_root(path: Path) -> Path:
 
 
 def scratch_parent(root: Path) -> Path:
-    """The temp parent, resolved, and never inside the checkout (TMPDIR may point there)."""
+    """The temp parent, resolved, and never inside the checkout (TMPDIR may point there).
+
+    The candidates are checked BEFORE tempfile.gettempdir(), which writes a probe
+    file into the first usable candidate on first use.
+    """
+    def inside(path: Path) -> bool:
+        return path == root or root in path.parents
+
+    candidates = [tempfile.tempdir] + [os.environ.get(n) for n in ("TMPDIR", "TEMP", "TMP")]
+    for candidate in candidates:
+        if candidate and inside(Path(candidate).resolve()):
+            raise Refused(f"the temporary directory {candidate} is inside the checkout; "
+                          "set TMPDIR outside it")
     parent = Path(tempfile.gettempdir()).resolve()
-    if parent == root or root in parent.parents:
+    if inside(parent):
         raise Refused(f"the temporary directory {parent} is inside the checkout; "
                       "set TMPDIR outside it")
     return parent
@@ -458,6 +484,23 @@ def run(plan: Plan, parent_env: dict[str, str] | None = None) -> RunResult:
         raise Refused("the checkout has uncommitted or untracked changes; commit them "
                       "first (only committed content is reviewed)")
     prompt, extra = build_prompt(Plan(**{**plan.__dict__, "root": root}), head)
+    seen: dict[str, str] = {}
+    try:
+        return _launch_and_judge(plan, agy, env, parent, root, head, before, prompt, extra,
+                                 seen)
+    except (Refused, OSError) as failure:
+        # Once agy has run, every later failure (snapshot observation, cleanup,
+        # judging) still carries a completed web search: the egress happened.
+        if "stdout" not in seen:
+            raise
+        message = str(failure) if isinstance(failure, Refused) \
+            else f"failed after the agy run: {failure}"
+        raise Refused(message + _egress_note(seen["stdout"], message)) from None
+
+
+def _launch_and_judge(plan: Plan, agy: str, env: dict[str, str], parent: Path, root: Path,
+                      head: str, before: dict, prompt: str, extra: dict[str, bytes],
+                      seen: dict[str, str]) -> RunResult:
     with tempfile.TemporaryDirectory(prefix="agy-run-", dir=parent) as scratch:
         scratch_path = Path(scratch)
         os.chmod(scratch_path, 0o700)
@@ -490,15 +533,13 @@ def run(plan: Plan, parent_env: dict[str, str] | None = None) -> RunResult:
                     partial = partial.decode(errors="replace")
                 raise Refused("agy did not finish within the time limit"
                               + _egress_note(partial)) from None
+            seen["stdout"] = proc.stdout
             snap_after = tree_fingerprint(workspace)
         finally:
             for dirpath, _dirs, _files in os.walk(workspace):
                 os.chmod(dirpath, 0o755)
-    try:
-        return _judge(plan, proc, root, head, before, snap_before, snap_after,
-                      version, extra, omitted)
-    except Refused as refusal:
-        raise Refused(str(refusal) + _egress_note(proc.stdout, str(refusal))) from None
+    return _judge(plan, proc, root, head, before, snap_before, snap_after,
+                  version, extra, omitted)
 
 
 def _egress_note(stdout: str, already: str = "") -> str:
@@ -568,9 +609,16 @@ def check_output(output: Path, root: Path) -> tuple[Path, str]:
         parent = output.parent.resolve(strict=True)
     except OSError as error:
         raise Refused(f"--output directory is unusable: {error}") from None
-    real_root = root.resolve()
-    if parent == real_root or real_root in parent.parents:
-        raise Refused(f"--output {output} is inside the checkout; choose a path outside it")
+    # The worktree AND its git metadata: a linked worktree's git dir and the common
+    # git dir live outside its top level, and a write there changes git state.
+    protected = {root.resolve()}
+    for flag in ("--absolute-git-dir", "--git-common-dir"):
+        named = Path(_git(root, "rev-parse", flag).strip())
+        protected.add((named if named.is_absolute() else root / named).resolve())
+    for guarded in protected:
+        if parent == guarded or guarded in parent.parents:
+            raise Refused(f"--output {output} is inside the checkout or its git metadata; "
+                          "choose a path outside it")
     return parent, name
 
 

@@ -526,3 +526,57 @@ def test_linked_worktree_review_sees_its_own_commit_read_only(repo, tmp_path):
     assert files["pkg/mod.py"] == ["0o444", "def add(a, b):\n    return a + b + 0\n"]
     assert "+    return a + b + 0" in files[".agy-run-input/patch.diff"][1]
     assert packet["source"]["head"] == _git(linked, "rev-parse", "HEAD")
+
+
+# --- pass-2 review findings (Codex, 2026-12-12; ruled in scope: H1, M1, M2, M3) -----------
+
+def test_output_into_a_linked_worktree_git_metadata_is_refused(repo, tmp_path):
+    """Security red case: the guard protected the worktree directory only; a
+    linked worktree's git dir (and the common dir) live outside it."""
+    linked = tmp_path / "linked"
+    _git(repo, "worktree", "add", "-q", "-b", "meta", str(linked), "base")
+    git_dir = Path(_git(linked, "rev-parse", "--absolute-git-dir"))
+    assert not str(git_dir).startswith(str(linked)), "precondition: git dir is outside"
+    for target in (git_dir / "index.lock", repo / ".git" / "agy.json"):
+        with pytest.raises(agy_run.Refused, match="git metadata"):
+            agy_run.write_packet({"source": {}}, target, linked)
+        assert not target.exists()
+
+
+def test_a_later_update_cannot_erase_a_completed_forbidden_tool():
+    erased = _stream(INIT, _step(name="define_subagent", index=4),
+                     _step(name="read_file", index=4), OK)
+    with pytest.raises(agy_run.Refused, match="more than one tool"):
+        agy_run.parse_stream(erased)
+    no_index = {"event": "step_update", "step_update": {
+        "conversation_id": "A", "state": "DONE", "step_type": "tool", "tool_name": "view_file"}}
+    with pytest.raises(agy_run.Refused, match="no step index"):
+        agy_run.parse_stream(_stream(INIT, no_index, OK))
+    kept = agy_run.parse_stream(_stream(INIT, _step(name="search_web", index=2),
+                                        _step(name="search_web", state="ERROR", index=2), OK))
+    assert agy_run.stream_violations(kept["tools"]), "a completed search stays visible"
+
+
+@pytest.mark.skipif(hasattr(os, "geteuid") and os.geteuid() == 0,
+                    reason="uid 0 reads a 0000 directory; the failure cannot be planted")
+def test_egress_survives_a_snapshot_that_cannot_be_observed(repo, tmp_path):
+    raw = _stream(INIT, _step(name="search_web"), OK)
+    fake = make_fake(tmp_path, raw=raw, chmod_cwd=0)
+    with pytest.raises(agy_run.Refused, match="EGRESS"):
+        agy_run.run(plan(repo, fake), ENV)
+
+
+def test_tmpdir_candidates_are_checked_before_the_probe_write(repo, monkeypatch):
+    """gettempdir() writes a probe file into TMPDIR on first use; an inside
+    TMPDIR must be refused before that write."""
+    inside = repo / "scratch"
+    inside.mkdir()
+    probes = []
+    assert hasattr(agy_run.tempfile, "_get_default_tempdir"), "precondition: the prober exists"
+    monkeypatch.setattr(agy_run.tempfile, "tempdir", None)
+    monkeypatch.setattr(agy_run.tempfile, "_get_default_tempdir",
+                        lambda: probes.append(1) or str(inside))
+    monkeypatch.setenv("TMPDIR", str(inside))
+    with pytest.raises(agy_run.Refused, match="inside the checkout"):
+        agy_run.scratch_parent(repo.resolve())
+    assert probes == [], "the checkout was probed before the refusal"
