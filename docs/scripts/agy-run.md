@@ -37,7 +37,7 @@ Receipt-grade Antigravity provenance is #1929, then #1886.
    denied call fails and the run continues (live call 2: every attempted write,
    edit, shell command and `git commit` was denied by rule).
 2. **Snapshot** - agy's workspace is a private copy of ONE commit (files 0444,
-   directories 0555) outside the checkout. HEAD is resolved once; the diff, the
+   directories 0500) outside the checkout. HEAD is resolved once; the diff, the
    snapshot and the packet all name that commit. Committed symlinks and
    submodules are never copied (a link could point out of the snapshot): they
    are omitted, named in the prompt and listed in the packet's

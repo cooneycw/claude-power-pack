@@ -262,13 +262,13 @@ def test_without_stream_a_broken_agy_is_caught_by_observation(repo, tmp_path):
 
 
 @pytest.mark.skipif(hasattr(os, "geteuid") and os.geteuid() == 0,
-                    reason="uid 0 writes through 0444/0555; mode enforcement needs an "
+                    reason="uid 0 writes through 0444/0500; mode enforcement needs an "
                            "unprivileged identity")
 def test_snapshot_modes_alone_stop_a_write_into_the_workspace(repo, tmp_path):
     fake = make_fake(tmp_path, honor_deny=False, actions=[{"tool": "write_file",
                                                            "path": "a.txt"}])
     packet = agy_run.run(plan(repo, fake, layers={"snapshot"}), ENV).packet
-    assert packet["tools"][0]["state"] == "ERROR", "0444/0555 refused the write"
+    assert packet["tools"][0]["state"] == "ERROR", "0444/0500 refused the write"
 
 
 # --- source-state and output rules ---------------------------------------------

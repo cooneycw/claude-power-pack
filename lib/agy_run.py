@@ -11,7 +11,7 @@ that removes it and shows the others still refuse a planted write:
 1. deny rules     - a per-run ``--settings`` file denying write_file(*), command(*),
                     mcp(*), execute_url(*), read_url(*) (agy enforces; measured).
 2. snapshot       - agy's workspace is a private copy of COMMITTED blobs, files
-                    0444 and directories 0555, outside the checkout. Committed
+                    0444 and directories 0500, outside the checkout. Committed
                     symlinks and submodules are omitted and reported.
 3. sandbox        - ``--sandbox`` (agy's terminal sandbox; shell commands only).
 4. observation    - the source repository (HEAD, refs, index, status, tracked
@@ -309,7 +309,7 @@ def materialize_snapshot(root: Path, dest: Path, read_only: bool,
         for dirpath, dirnames, filenames in os.walk(dest, topdown=False):
             for name in filenames:
                 os.chmod(Path(dirpath, name), 0o444)
-            os.chmod(dirpath, 0o555)
+            os.chmod(dirpath, 0o500)
     return omitted
 
 
@@ -545,7 +545,7 @@ def _launch_and_judge(plan: Plan, agy: str, env: dict[str, str], parent: Path, r
                 real_dir = False
             if real_dir:
                 for dirpath, _dirs, _files in os.walk(workspace, followlinks=False):
-                    os.chmod(dirpath, 0o755, follow_symlinks=False)
+                    os.chmod(dirpath, 0o700, follow_symlinks=False)
     return _judge(plan, proc, root, head, before, snap_before, snap_after,
                   version, extra, omitted)
 
@@ -652,9 +652,3 @@ def validate_packet(packet: dict) -> None:
         raise Refused("packet has no answer")
     if not re.fullmatch(r"[0-9a-f]{40,64}", str((packet.get("source") or {}).get("head"))):
         raise Refused("packet has no source head")
-
-
-def cleanup_tree(path: Path) -> None:  # pragma: no cover - defensive helper
-    for dirpath, _dirs, _files in os.walk(path):
-        os.chmod(dirpath, 0o755)
-    shutil.rmtree(path, ignore_errors=True)
