@@ -687,13 +687,22 @@ def test_real_producer_test_runs_rather_than_skips_once_its_fixture_exists(monke
     staged = tmp_path / "producer-kyle.fixture"
     staged.write_text(PRODUCER_SYNTHETIC.read_text())
     monkeypatch.setattr(sys.modules[__name__], "PRODUCER_REAL", staged)
+
+    def run_real_test():
+        # A skip raised inside would otherwise mark THIS control skipped too,
+        # hiding exactly the unconditional skip it exists to catch.
+        try:
+            test_real_kyle_producer_fixture_qualifies()
+        except pytest.skip.Exception:
+            pytest.fail("real-producer test skipped although its fixture exists")
+
     with pytest.raises(AssertionError):
-        test_real_kyle_producer_fixture_qualifies()
+        run_real_test()
     document = json.loads(staged.read_text())
     document["source"] = {"kind": "kyle-producer", "commit": "c" * 40, "blob": "b" * 40,
                           "path": "copilot_gateway/test/fixtures/cpp-receipt-producer.json"}
     staged.write_text(json.dumps(document))
-    test_real_kyle_producer_fixture_qualifies()
+    run_real_test()
 
 
 def test_qualification_refuses_a_fixture_without_before_run_status(tmp_path):

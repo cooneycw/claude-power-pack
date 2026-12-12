@@ -88,3 +88,17 @@ tests/test_copilot.py: 70 passed. controls/copilot-run: NEGATIVE_CONTROL_VERDICT
 The same gateway packet was written with --at 2026-12-12T02:30:00Z by the pre-change writer and the
 changed writer: both 2026-12-12T023000Z-issue-2036.json, sha256
 91883c1a250ad7d5a964794ee09cc2832b60b69c68a945dfdd8aca1cf5bb2a2c (identical).
+
+## Producer-qualification harness (wave ruling b)
+
+The real-producer test skips with "awaiting the Kyle #3009 PR3 final producer
+fixture" until the pinned file lands. The constructed synthetic fixture
+(`tests/fixtures/copilot/producer-synthetic.fixture`, labelled synthetic) runs
+the same harness now. Each guard was mutated, the named tests run, and the
+file restored:
+
+- **Skip made unconditional:** `test_real_producer_test_runs_rather_than_skips_once_its_fixture_exists` FAILED ("real-producer test skipped although its fixture exists").
+  - Its FIRST version reported SKIPPED here, because the called test's skip propagated into the control. That control was blind, so it now converts a skip into a failure.
+- **Response-model guard removed in lib/copilot.py:** `test_synthetic_producer_record_qualifies` and the skip control FAILED (2 failed).
+- **Before-run status check removed from the harness:** `test_qualification_refuses_a_fixture_without_before_run_status` FAILED.
+- **Restored:** tests/test_copilot.py 73 passed, 1 skipped (the ruled skip).
