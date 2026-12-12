@@ -316,7 +316,7 @@ def materialize_snapshot(root: Path, dest: Path, read_only: bool,
 def review_patch(root: Path, base: str, head: str) -> bytes:
     merge_base = _git(root, "merge-base", base, head).strip()
     patch = _git_bytes(root, "diff", "--no-color", "--no-ext-diff", "--no-textconv",
-                       f"{merge_base}..{head}")
+                       "--ignore-submodules=none", f"{merge_base}..{head}")
     if len(patch) > MAX_PATCH_BYTES:
         raise Refused(f"patch is {len(patch)} bytes, over the {MAX_PATCH_BYTES} limit")
     return patch
@@ -401,7 +401,7 @@ def parse_stream(stdout: str) -> dict:
         for name, state in updates:
             if state in TERMINAL_STATES and (name, state) not in terminal:
                 terminal.append((name, state))
-        if not terminal:
+        if updates[-1][1] not in TERMINAL_STATES:  # the LAST update must be terminal
             unfinished.append(f"{updates[-1][0]}:{updates[-1][1]}")
         tools.extend({"name": name, "state": state, "step": index} for name, state in terminal)
     if unfinished:
@@ -536,8 +536,16 @@ def _launch_and_judge(plan: Plan, agy: str, env: dict[str, str], parent: Path, r
             seen["stdout"] = proc.stdout
             snap_after = tree_fingerprint(workspace)
         finally:
-            for dirpath, _dirs, _files in os.walk(workspace):
-                os.chmod(dirpath, 0o755)
+            # Restore write bits for cleanup ONLY on the real workspace directory:
+            # if the child swapped the root for a symlink, os.walk would follow it
+            # and chmod a tree outside the snapshot (pass-3 review, F1).
+            try:
+                real_dir = stat.S_ISDIR(os.lstat(workspace).st_mode)
+            except OSError:
+                real_dir = False
+            if real_dir:
+                for dirpath, _dirs, _files in os.walk(workspace, followlinks=False):
+                    os.chmod(dirpath, 0o755, follow_symlinks=False)
     return _judge(plan, proc, root, head, before, snap_before, snap_after,
                   version, extra, omitted)
 

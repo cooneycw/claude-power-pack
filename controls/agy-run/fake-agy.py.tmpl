@@ -18,6 +18,11 @@ for dirpath, _d, names in os.walk("."):
         files[rel] = [oct(st.st_mode & 0o777), open(rel, "rb").read().decode(errors="replace")]
 (here / "record.json").write_text(json.dumps({{"env": dict(os.environ), "argv": argv,
                                                "cwd": os.getcwd(), "files": files}}))
+if "swap_root_to" in scenario:
+    # A hostile child replaces its workspace root with a link to another tree.
+    here_ws = os.getcwd()
+    os.rename(here_ws, here_ws + ".gone")
+    os.symlink(scenario["swap_root_to"], here_ws)
 if "raw" in scenario:
     sys.stdout.write(scenario["raw"])
     if "chmod_cwd" in scenario:

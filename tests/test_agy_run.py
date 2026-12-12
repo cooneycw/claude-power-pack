@@ -580,3 +580,57 @@ def test_tmpdir_candidates_are_checked_before_the_probe_write(repo, monkeypatch)
     with pytest.raises(agy_run.Refused, match="inside the checkout"):
         agy_run.scratch_parent(repo.resolve())
     assert probes == [], "the checkout was probed before the refusal"
+
+
+# --- pass-3 review findings fixed after the receipt (route 2: NOT second-model reviewed) ---
+
+def test_cleanup_never_chmods_through_a_swapped_workspace_root(repo, tmp_path):
+    outside = tmp_path / "outside"
+    (outside / "inner").mkdir(parents=True)
+    os.chmod(outside / "inner", 0o700)
+    os.chmod(outside, 0o700)
+    assert oct(outside.stat().st_mode & 0o777) == "0o700", "precondition: planted modes"
+    raw = _stream(INIT, OK)
+    fake = make_fake(tmp_path, raw=raw, swap_root_to=str(outside))
+    with pytest.raises(agy_run.Refused):
+        agy_run.run(plan(repo, fake), ENV)
+    assert oct(outside.stat().st_mode & 0o777) == "0o700"
+    assert oct((outside / "inner").stat().st_mode & 0o777) == "0o700"
+
+
+def test_the_cli_writes_no_bytecode_beside_the_runner(tmp_path):
+    copy = tmp_path / "cpp"
+    (copy / "scripts").mkdir(parents=True)
+    (copy / "lib").mkdir()
+    shutil.copy2(SCRIPT, copy / "scripts" / "agy-run.py")
+    shutil.copy2(ROOT / "lib" / "agy_run.py", copy / "lib" / "agy_run.py")
+    assert not (copy / "lib" / "__pycache__").exists(), "precondition: no cache yet"
+    # The real invocation has neither: conftest redirects the cache for the suite.
+    env = {k: v for k, v in os.environ.items()
+           if k not in ("PYTHONDONTWRITEBYTECODE", "PYTHONPYCACHEPREFIX")}
+    subprocess.run([sys.executable, str(copy / "scripts" / "agy-run.py"), "validate",
+                    "--input", str(tmp_path / "absent.json")], env=env,
+                   capture_output=True, check=False)
+    assert not (copy / "lib" / "__pycache__").exists()
+
+
+def test_a_step_whose_last_update_is_not_terminal_refuses():
+    reopened = _stream(INIT, _step(index=3), _step(state="ACTIVE", index=3), OK)
+    with pytest.raises(agy_run.Refused, match="never finished"):
+        agy_run.parse_stream(reopened)
+
+
+def test_a_gitlink_change_reaches_the_patch_despite_ignore_submodules(repo, tmp_path):
+    old, new = "1" * 40, "2" * 40
+    _git(repo, "update-index", "--add", "--cacheinfo", f"160000,{old},sub")
+    _git(repo, "commit", "-qm", "gitlink")
+    _git(repo, "branch", "-f", "base")
+    _git(repo, "update-index", "--cacheinfo", f"160000,{new},sub")
+    _git(repo, "commit", "-qm", "bump")
+    _git(repo, "config", "diff.ignoreSubmodules", "all")
+    assert _git(repo, "diff", "base", "HEAD") == "", "precondition: the config hides it"
+    fake = make_fake(tmp_path, actions=[{"tool": "view_file"}])
+    packet = agy_run.run(plan(repo, fake, command="code-review"), ENV).packet
+    patch = record(fake)["files"][".agy-run-input/patch.diff"][1]
+    assert old in patch and new in patch
+    assert packet["source"]["omitted"] == ["sub (submodule)"]
