@@ -23,6 +23,10 @@ if os.geteuid() == 0:
     # it writable - which would let the write-protection step go untested. So
     # the whole case runs as a numeric unprivileged identity, as the
     # pi-skill-install control does; the checker's sandbox (mode 1733) admits it.
+    # The line is how CI shows this path ran (its steps are root). The other
+    # proof is CI's strict mutation probe: run as root, the write-protection
+    # mutation would read UNCAUGHT and red that step.
+    print("GATE_TMP_CONTROL_IDENTITY: root, case re-run as uid 65534", flush=True)
     child = subprocess.run([sys.executable, os.path.abspath(__file__), *sys.argv[1:]],
                            user=65534, group=65534, extra_groups=[], check=False)
     sys.exit(child.returncode)
