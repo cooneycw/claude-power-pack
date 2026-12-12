@@ -612,7 +612,7 @@ What this probe does **not** cover is tool calling - a model can serve a token
 and still drop tool calls once a system prompt passes ~1,600 tokens
 (ollama/ollama#14958). That question is answered by `/gemma:status`'s
 tool-calling pre-flight, which runs a real harness invocation past the threshold;
-on this lane `/v1` is verified safe for `qwen4-code` (Qwen Code CLI headless run with tool calls, 2026-12-11).
+on this lane `/v1` is verified safe for `qwen4-code`.
 
 ```bash
 # Sandbox detection (issue #749): Docker sandbox containers cannot reach

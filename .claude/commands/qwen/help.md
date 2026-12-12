@@ -35,10 +35,8 @@ Claude Code (supervisor)            Local Qwen via Qwen Code CLI harness
 
 ## Serving Stack
 
-- **Model:** `qwen4-code:latest` - Qwen4-35B-A3B (mixture-of-experts, Q4_K_M
-  GGUF, ~36 GB) with a 256k context window, created from `qwen4:35b-a3b`
-  (sampling parameters are inherited from the base tag; the serving host may
-  also pin `PARAMETER num_thread` to its CPU count):
+- **Model:** `qwen4-code:latest` - Qwen4-35B-A3B (MoE, Q4_K_M GGUF, ~36 GB)
+  with a 256k context window, created from `qwen4:35b-a3b`:
   ```bash
   ollama pull qwen4:35b-a3b
   printf 'FROM qwen4:35b-a3b\nPARAMETER num_ctx 262144\n' | ollama create qwen4-code -f -
