@@ -3441,10 +3441,22 @@ _RETIRED_CPP_HELPERS = (
 _FROZEN_GENERATOR_SHA = "395696707af11e0bd181741879534fbe02807fe56f659c189b44e3e45bc5d7ea"
 _FROZEN_PARSER_SHA = "e807b3bb918ab46fed38e27a979956896fa0f5543221798ad80c75d9c05698cd"
 # Owner ruling (#2023, option A, 2026-12-12): one more data-only exception -
-# "agy" joins UNPACKAGED_FAMILIES. This exact line swap is the only other byte
-# change the frozen generator may carry.
-_FROZEN_UNPACKAGED = b'UNPACKAGED_FAMILIES: set[str] = {"spec", "codex", "qwen", "gemma"}\n'
-_APPROVED_UNPACKAGED = b'UNPACKAGED_FAMILIES: set[str] = {"agy", "spec", "codex", "qwen", "gemma"}\n'
+# owner-approved families are PREPENDED to UNPACKAGED_FAMILIES. That one line
+# swap is the only other byte change the frozen generator may carry. To add a
+# family the owner approved (e.g. "copilot", #2036), append it to this tuple
+# and to the generator's line in the same order - a data change, not a guard
+# rewrite. A family on the line but not in this tuple fails the guard.
+_APPROVED_UNPACKAGED_FAMILIES = ("agy",)
+_FROZEN_UNPACKAGED_FAMILIES = ("spec", "codex", "qwen", "gemma")
+
+
+def _unpackaged_line(families):
+    return ("UNPACKAGED_FAMILIES: set[str] = {"
+            + ", ".join(f'"{name}"' for name in families) + "}\n").encode()
+
+
+_FROZEN_UNPACKAGED = _unpackaged_line(_FROZEN_UNPACKAGED_FAMILIES)
+_APPROVED_UNPACKAGED = _unpackaged_line(_APPROVED_UNPACKAGED_FAMILIES + _FROZEN_UNPACKAGED_FAMILIES)
 _FREEZE_MESSAGE = ("only the six approved retired CPP exception rows and the approved"
                    " UNPACKAGED_FAMILIES line may differ")
 
@@ -3496,9 +3508,9 @@ def test_data_only_generator_guard_rejects_other_bytes(fault):
         row = next(line for line in rows.splitlines(keepends=True) if b'"codex-skill-sync.py"' in line)
         bad = expected.replace(anchor, anchor + row, 1)
     elif fault == "unpackaged-extra":
-        # A second family riding the approved line is NOT covered by the ruling.
-        bad = expected.replace(_APPROVED_UNPACKAGED,
-                               _APPROVED_UNPACKAGED.replace(b'"agy", ', b'"agy", "copilot", '), 1)
+        # A family on the line that the approved tuple does not name is NOT covered.
+        bad = expected.replace(_APPROVED_UNPACKAGED, _unpackaged_line(
+            _APPROVED_UNPACKAGED_FAMILIES + ("unruled",) + _FROZEN_UNPACKAGED_FAMILIES), 1)
     else:
         # The six-row-only candidate (pre-ruling shape) no longer matches either.
         bad = expected.replace(_APPROVED_UNPACKAGED, _FROZEN_UNPACKAGED, 1)
