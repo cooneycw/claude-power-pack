@@ -823,3 +823,151 @@ def _preflight_claude_script_names() -> set[str]:
 def test_preflight_claude_script_paths_are_in_the_installer():
     required = _preflight_claude_script_names()
     assert required <= set(installer_helper_names()), f"uninstalled preflight paths: {required - set(HELPERS)}"
+
+
+# --- Sibling files an installed helper loads (issue #2021) ------------------
+# `gh-pr-merge.sh` execs `gh-pr-merge-coordination.py` from its OWN directory.
+# The installer's curated array omitted it, so an installed merger under
+# coordination admission found no coordinator and exited 75 on every merge,
+# while `--check` reported ok (it checks only its own array). The coordination
+# tests could not see it: they copy the coordinator beside the merger by hand.
+# This pin derives the dependency from the helpers' text instead.
+
+# A variable assigned from the script's own location: `dirname "${BASH_SOURCE[0]}"`,
+# `dirname "$0"` or `dirname "$SELF"` (SELF being the script path).
+_SELF_DIR_ASSIGN = re.compile(
+    r'^\s*(?:local\s+)?(\w+)=.*dirname\s+"?\$(?:\{BASH_SOURCE\[0\]\}|0|SELF|\{0\})',
+    re.MULTILINE,
+)
+_SIBLING_REF = r'\$\{{?{var}\}}?/([A-Za-z0-9_.-]+\.(?:sh|py|json))'
+
+
+def _sibling_references(text: str) -> set[str]:
+    """Files a helper reaches through a directory derived from its own path.
+
+    Coverage is syntactic: a variable assigned from `dirname` of the script's
+    own path, then `$var/<file>.{sh,py,json}` on a non-comment line. A helper
+    that reaches a sibling any other way is not seen; the real-merger pin below
+    is what proves the one known dependency IS seen.
+    """
+    code = "\n".join(ln for ln in text.splitlines() if not ln.lstrip().startswith("#"))
+    found: set[str] = set()
+    for var in set(_SELF_DIR_ASSIGN.findall(code)):
+        found.update(re.findall(_SIBLING_REF.format(var=re.escape(var)), code))
+    return found
+
+
+def _missing_siblings(helpers: list[str], read) -> dict[str, set[str]]:
+    installed = set(helpers)
+    missing: dict[str, set[str]] = {}
+    for name in helpers:
+        if not name.endswith(".sh"):
+            continue
+        gap = _sibling_references(read(name)) - installed
+        if gap:
+            missing[name] = gap
+    return missing
+
+
+# Siblings that are deliberately NOT installed, each with why the helper
+# survives without them. An entry here is a reviewed decision, not a silencer.
+_UNINSTALLED_SIBLINGS_OK = {
+    # Advisory provenance line only; the registry resolves its own symlink
+    # (readlink -f) and falls back to ~/.claude/scripts/ - no verdict moves.
+    ("flow-wave-registry.sh", "toolchain-provenance.sh"),
+}
+
+
+def test_every_sibling_an_installed_helper_loads_is_installed():
+    missing = _missing_siblings(HELPERS, lambda n: (ROOT / "scripts" / n).read_text())
+    unexplained = {
+        name: sorted(f for f in files if (name, f) not in _UNINSTALLED_SIBLINGS_OK)
+        for name, files in missing.items()
+    }
+    unexplained = {k: v for k, v in unexplained.items() if v}
+    assert not unexplained, (
+        "installed helpers load siblings the installer does not install "
+        f"(add them to HELPERS in flow-helpers-install.sh): {unexplained}"
+    )
+
+
+def test_the_sibling_scan_can_report_a_missing_sibling():
+    # Negative control: the scan above passing is only evidence if it can fail.
+    fake = {
+        "merger.sh": (
+            '_coordination_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"\n'
+            'exec python3 "$_coordination_dir/coordinator.py" run\n'
+            'cat "$WAVE_DIR/verdicts.json"\n'
+        ),
+    }
+    assert _missing_siblings(["merger.sh"], fake.__getitem__) == {"merger.sh": {"coordinator.py"}}
+    assert _missing_siblings(["merger.sh", "coordinator.py"], fake.__getitem__) == {}
+
+
+def test_the_sibling_scan_ignores_comment_examples():
+    text = (
+        'D="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"\n'
+        '# Example: "$D/neighbour.py" is what a caller might add\n'
+        'exec python3 "$D/real.py"\n'
+    )
+    assert _sibling_references(text) == {"real.py"}
+
+
+def test_the_sibling_scan_sees_the_real_merger_dependency():
+    # The population pin: green above means nothing if the scan stopped seeing
+    # the one real dependency this pin exists for.
+    merger = (ROOT / "scripts" / "gh-pr-merge.sh").read_text()
+    assert "gh-pr-merge-coordination.py" in _sibling_references(merger)
+    without = [h for h in HELPERS if h != "gh-pr-merge-coordination.py"]
+    assert len(without) == len(HELPERS) - 1
+    missing = _missing_siblings(without, lambda n: (ROOT / "scripts" / n).read_text())
+    assert "gh-pr-merge-coordination.py" in missing.get("gh-pr-merge.sh", set())
+
+
+def test_checkout_install_with_tracked_modes_checks_ok(tmp_path: Path):
+    # The symlink lane keeps the checkout's tracked modes, and --check requires
+    # every non-JSON helper to be executable. A helper tracked 100644 is
+    # installed, then reported stale forever (#2021 counter-model review).
+    checkout = tmp_path / "cpp"
+    (checkout / "scripts").mkdir(parents=True)
+    (checkout / ".claude" / "commands").mkdir(parents=True)
+    (checkout / "CLAUDE.md").write_text("# CPP\n")
+    for name in HELPERS:
+        src = ROOT / "scripts" / name
+        dest = checkout / "scripts" / name
+        dest.write_bytes(src.read_bytes())
+        dest.chmod(0o755 if os.access(src, os.X_OK) else 0o644)
+    home = tmp_path / "home"
+    assert _run(home=home, source=checkout / "scripts").returncode == 0
+    check = _run("--check", home=home, source=checkout / "scripts")
+    assert _verdict(check) == "ok", check.stdout
+
+
+@pytest.mark.skipif(
+    shutil.which("bash") is None or shutil.which("python3") is None,
+    reason="the installed merger needs bash and python3",
+)
+@pytest.mark.parametrize("coordinator_present", [True, False])
+def test_installed_merger_runs_the_coordinated_lifecycle(
+    tmp_path: Path, plugin_source: Path, monkeypatch, coordinator_present: bool
+):
+    from tests import test_gh_pr_merge as merge
+    from tests import test_gh_pr_merge_coordination as coordination
+
+    home = tmp_path / "home"
+    assert _run(home=home, source=plugin_source).returncode == 0
+    installed = home / ".claude" / "scripts"
+    if not coordinator_present:
+        (installed / "gh-pr-merge-coordination.py").unlink()
+        assert not (installed / "gh-pr-merge-coordination.py").exists()
+    monkeypatch.setattr(merge, "SCRIPT", installed / "gh-pr-merge.sh")
+    run = tmp_path / "case"
+    run.mkdir()
+    result, calls = coordination.invoke(run)
+    if coordinator_present:
+        assert result.returncode == 0, result.stderr
+        coordination.assert_barrier_order(calls)
+    else:
+        assert result.returncode == 75, result.stderr
+        assert "coordinator runtime unavailable" in result.stderr
+        assert "merge" not in coordination.actions(calls), "no merge without the coordinator"

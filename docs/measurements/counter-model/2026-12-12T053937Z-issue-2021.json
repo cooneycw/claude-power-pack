@@ -1,0 +1,106 @@
+{
+  "branch": "issue-2021-gh-pr-merge-sh-hold-main-merge-and-call-begin-merg",
+  "counts": {
+    "accepted": 4,
+    "deferred": 12,
+    "rejected": 0
+  },
+  "counts_by_kind": {
+    "kinds": {
+      "correctness": 2,
+      "edge-case": 1,
+      "plan-bookkeeping": 0,
+      "security": 0,
+      "simplification": 0,
+      "test-adequacy": 4,
+      "unstated": 0
+    },
+    "report_record": 132,
+    "scope": "selected_report"
+  },
+  "extra_passes_reason": "Wave orchestrator ruling (cicd wave, mailbox rev 11): the finish gate failed on tests/test_helper_exit_line.py after pass 2; the ratified fix (an evidence-based internal-helper category) changed an instrument after review, so a third pass was approved. Pass 3 accepted 0; its findings were deferred by the rev-12 ruling (one filed as its own issue).",
+  "head": "6517ee5c2e82accdddc46c1aa6305c22a031a000",
+  "implementer": "claude/claude-opus-5-5",
+  "implementer_evidence": {
+    "kind": "session_id",
+    "models": [
+      "claude/claude-opus-5-5"
+    ],
+    "runtime": "claude",
+    "session_id": "6ee13091-8c4b-4980-8521-4316a54412d5",
+    "sources": [
+      {
+        "bytes": 3989532,
+        "path": "-home-user-Projects/6ee13091-8c4b-4980-8521-4316a54412d5.jsonl",
+        "sha256": "60ae9688a25520474d9fcb1d8a9f66b6fafebd150677a281ec9eab06708fc069"
+      }
+    ],
+    "transcript": "-home-user-Projects/6ee13091-8c4b-4980-8521-4316a54412d5.jsonl"
+  },
+  "issue": "2021",
+  "local_credentials": "absent",
+  "network": "blocked",
+  "passes": 3,
+  "recorded_at": "2026-12-12T05:39:37Z",
+  "red_cases": {
+    "already_covered": 10,
+    "proposed": 15
+  },
+  "reviewed_artifact": {
+    "base_sha": "83b010c54980779a17b20eb285ed2cb5e7f94319",
+    "merge_base": "83b010c54980779a17b20eb285ed2cb5e7f94319",
+    "method": "runtime-head",
+    "patch_sha256": "3d8d63711c118cfa363e34dbafdbe76ad5b6a6d28909b8ccfcc33ef510265bd9",
+    "report_record": 132,
+    "target_head": "6517ee5c2e82accdddc46c1aa6305c22a031a000",
+    "tree_observation": {
+      "after": {
+        "clean": true,
+        "content_hash": "b46698d7a7269c7a134d3731467c7fd99ade991e7d5c9564042a69e6e961dc9b",
+        "head": "6517ee5c2e82accdddc46c1aa6305c22a031a000",
+        "paths": 5832,
+        "tree": "6547264131123930959aa8286cf6de1af9aeee6f"
+      },
+      "before": {
+        "clean": true,
+        "content_hash": "b46698d7a7269c7a134d3731467c7fd99ade991e7d5c9564042a69e6e961dc9b",
+        "head": "6517ee5c2e82accdddc46c1aa6305c22a031a000",
+        "paths": 5832,
+        "tree": "6547264131123930959aa8286cf6de1af9aeee6f"
+      },
+      "measurements": {
+        "exec_log_sha256": "9301579bc4de469d454602b8ad21a1fed6bb97f052b7832b25754a325fe9b522",
+        "network": "blocked",
+        "network_source": "sandbox-probe-proxy",
+        "scope": "full"
+      },
+      "version": 1
+    }
+  },
+  "reviewer": "codex/gpt-6.2-sol",
+  "reviewer_evidence": {
+    "exec_log": "codex-review-stream.xFbCxO",
+    "kind": "exec_log",
+    "models": [
+      "codex/gpt-6.2-sol"
+    ],
+    "rollout": "2026/12/12/rollout-2026-12-12T00-36-00-01a268c0-43a7-72e3-9156-12fc982ebe58.jsonl",
+    "runtime": "codex",
+    "sources": [
+      {
+        "bytes": 282483,
+        "path": "codex-review-stream.xFbCxO",
+        "sha256": "9301579bc4de469d454602b8ad21a1fed6bb97f052b7832b25754a325fe9b522"
+      },
+      {
+        "bytes": 884902,
+        "path": "2026/12/12/rollout-2026-12-12T00-36-00-01a268c0-43a7-72e3-9156-12fc982ebe58.jsonl",
+        "sha256": "02e6e968eebe71010fb458a68e012585b28e4c0a8cf4623fa6e89a18088fd769"
+      }
+    ],
+    "thread_id": "01a268c0-43a7-72e3-9156-12fc982ebe58"
+  },
+  "schema": 5,
+  "scope": "full",
+  "status": "ran"
+}

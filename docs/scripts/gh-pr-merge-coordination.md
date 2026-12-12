@@ -55,3 +55,26 @@ refusal before any merge; a late error after a merge is a missed refusal.
 These checks establish the client contract. They do not exercise live service
 authorization, real provider CI, production lease expiry or an actual merge.
 The live rollout/merge remains with the owner after Kyle #2919.
+
+## Installation and the exit-line contract (#2021)
+
+`gh-pr-merge.sh` finds the coordinator in its own directory, so `/flow:repair`
+(`scripts/flow-helpers-install.sh`) installs the two together. The coordinator
+is tracked executable (`100755`), because the installer's `--check` requires
+every installed non-JSON helper to be executable, and a checkout install
+symlinks the file with its tracked mode.
+
+The coordinator is an **internal** helper: it is invoked only by
+`gh-pr-merge.sh`, never directly by a caller. So it declares no exit-line
+namespace (#1031). `gh-pr-merge.sh`'s `GH_PR_MERGE_EXIT=` stays the last stderr
+line a caller sees, which a second coordinator exit line would break. The
+exemption rests on evidence, checked by `tests/test_helper_exit_line.py`
+(`INTERNAL_HELPERS`):
+
+- its named caller is an installed, namespaced helper that references it; and
+- no caller-facing surface names it (command docs, skills, templates, the
+  Makefile, `AGENTS.md` or `CLAUDE.md`).
+
+If a command doc or skill ever invokes the coordinator directly, that check
+fails. The coordinator must then leave the category and emit its own
+`<NS>_EXIT=` line.

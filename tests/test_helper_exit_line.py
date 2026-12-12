@@ -112,6 +112,34 @@ NAMESPACES = {
     "flow-helpers-install.sh": "FLOW_HELPERS",
 }
 
+#: INTERNAL helpers: installed, executable, but never invoked by a caller - only
+#: by ONE other installed helper, which owns the exit-line contract for the pair.
+#: helper basename -> the installed helper that invokes it (#2021).
+#:
+#: The contract above exists for helpers a CALLER runs and trims. An internal
+#: helper's status reaches no caller directly: `gh-pr-merge.sh` execs the
+#: coordinator, which relays the merger as its child, and `GH_PR_MERGE_EXIT=` is
+#: the LAST stderr line callers tail for (#1031). A second exit line from the
+#: coordinator would land after it and break that, so the coordinator is exempt
+#: from a namespace instead - but only on EVIDENCE, checked below: it is invoked
+#: by its named installed caller, and by no caller-facing surface (command doc,
+#: skill, Makefile, template, AGENTS.md/CLAUDE.md). A member that any of those
+#: names directly is a caller-invoked helper and must declare a namespace.
+INTERNAL_HELPERS = {
+    "gh-pr-merge-coordination.py": "gh-pr-merge.sh",
+}
+
+#: Where a caller could invoke a helper directly. `codex/skills/` is generated
+#: from these sources (ignored build output, #1670), so it is not a surface.
+CALLER_SURFACE_GLOBS = (
+    ".claude/commands/**/*.md",
+    ".claude/skills/**/*",
+    "templates/**/*",
+    "Makefile",
+    "AGENTS.md",
+    "CLAUDE.md",
+)
+
 #: The three helpers that install a cleanup `trap ... EXIT` of their own DEEP in
 #: a subcommand. A bare one there REPLACES the top-level emitter and nothing
 #: reports the loss, so they are checked for the chained form specifically.
@@ -175,15 +203,23 @@ def test_the_derivation_does_not_admit_comments_or_json_data_as_helpers() -> Non
     )
 
 
-def assert_namespace_coverage(installer_text: str | None = None) -> None:
+def assert_namespace_coverage(
+    installer_text: str | None = None, internal: dict[str, str] | None = None
+) -> None:
     """A helper added to the family without a namespace fails HERE, loudly.
 
     This is the half that stops the rule decaying into "whatever was true in
     September". The table cannot be a subset that quietly shrinks, and it cannot
-    carry a name the family dropped.
+    carry a name the family dropped. An INTERNAL helper is covered by its
+    caller's namespace instead; its membership is proven separately below.
     """
+    if internal is None:
+        internal = INTERNAL_HELPERS
     family = set(installed_helpers(installer_text))
-    declared = set(NAMESPACES)
+    assert not set(internal) & set(NAMESPACES), (
+        f"a helper cannot be both internal and namespaced: {sorted(set(internal) & set(NAMESPACES))}"
+    )
+    declared = set(NAMESPACES) | set(internal)
     assert declared - family == set(), f"declared but no longer in the family: {sorted(declared - family)}"
     assert family - declared == set(), (
         f"in the family with no exit-line namespace declared: {sorted(family - declared)}. "
@@ -206,6 +242,75 @@ def test_installed_data_needs_no_namespace_but_an_executable_does() -> None:
     assert executable_name not in NAMESPACES
     with pytest.raises(AssertionError, match=r"no exit-line namespace declared:.*fixture-helper\.sh"):
         assert_namespace_coverage(source.replace(header, header + f"    {executable_name}\n", 1))
+
+
+def caller_surfaces() -> dict[str, str]:
+    """Text of every caller-facing surface, keyed by repo-relative path."""
+    out: dict[str, str] = {}
+    for pattern in CALLER_SURFACE_GLOBS:
+        for path in ROOT.glob(pattern):
+            if path.is_file():
+                out[str(path.relative_to(ROOT))] = path.read_text(encoding="utf-8", errors="replace")
+    return out
+
+
+def assert_internal_membership(
+    internal: dict[str, str],
+    surfaces: dict[str, str],
+    read_script=lambda name: (SCRIPTS / name).read_text(encoding="utf-8"),
+) -> None:
+    """Membership in INTERNAL_HELPERS is a claim about who invokes the helper.
+
+    Checked, not declared: the named caller is an ordinary installed helper that
+    actually references the member, and no caller-facing surface names it.
+    """
+    family = set(installed_helpers())
+    for helper, caller in internal.items():
+        assert helper in family, f"internal helper {helper} is not installed"
+        assert caller in family and caller in NAMESPACES, (
+            f"{helper}'s caller {caller} must be an installed, namespaced helper"
+        )
+        assert helper in read_script(caller), f"{caller} never references {helper}"
+        named_by = sorted(path for path, text in surfaces.items() if helper in text)
+        assert not named_by, (
+            f"{helper} is invoked from a caller-facing surface, so it is not internal: {named_by}"
+        )
+
+
+def test_internal_helpers_are_invoked_only_by_their_installed_caller() -> None:
+    surfaces = caller_surfaces()
+    assert any(p.startswith(".claude/commands/") for p in surfaces), "surface scan found no command docs"
+    assert_internal_membership(INTERNAL_HELPERS, surfaces)
+
+
+def test_internal_red_a_a_caller_invoked_helper_cannot_join() -> None:
+    # (a) flow-ci-status.sh is run by command docs; calling it internal must fail
+    # on the SURFACE check, not on a missing caller reference.
+    surfaces = caller_surfaces()
+    assert any("flow-ci-status.sh" in text for text in surfaces.values())
+    with pytest.raises(AssertionError, match=r"caller-facing surface"):
+        assert_internal_membership(
+            {"flow-ci-status.sh": "gh-pr-merge.sh"}, surfaces, read_script=lambda _: "flow-ci-status.sh"
+        )
+
+
+def test_internal_red_b_the_coordinator_without_the_category_needs_a_namespace() -> None:
+    # (b) the exemption is what keeps the coordinator green; without it, the
+    # ordinary rule applies and names it.
+    assert "gh-pr-merge-coordination.py" not in NAMESPACES
+    with pytest.raises(AssertionError, match=r"no exit-line namespace declared:.*gh-pr-merge-coordination\.py"):
+        assert_namespace_coverage(internal={})
+
+
+def test_internal_red_c_a_command_doc_invocation_revokes_membership() -> None:
+    # (c) the real coordinator, once a command doc invokes it directly, is a
+    # caller-invoked helper and must leave the category.
+    surfaces = dict(caller_surfaces())
+    planted = ".claude/commands/flow/fixture-direct-call.md"
+    assert planted not in surfaces
+    surfaces[planted] = "python3 ~/.claude/scripts/gh-pr-merge-coordination.py run --pr 1\n"
+    with pytest.raises(AssertionError, match=r"caller-facing surface.*fixture-direct-call\.md"):
+        assert_internal_membership(INTERNAL_HELPERS, surfaces)
 
 
 def emit_lines(source: str, namespace: str) -> list[str]:
