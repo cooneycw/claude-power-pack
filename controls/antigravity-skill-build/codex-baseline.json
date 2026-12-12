@@ -1666,11 +1666,11 @@
         420
       ],
       "candidate": [
-        "2de911f7083321c6591c7d9dfbb198164d8ced7c09a7c1d85d96d7a6fa6890fe",
+        "9a71dabbd6b7c385f11aa4c43821938ef95982a3b11c2198b1b29437e898652c",
         420
       ],
-      "source_commit": "20eeed41edf8408fca2cf80dac607c7e8bede297",
-      "reason": "CPP #2019 / PR #2020: accept only the historical and final repaired Kyle #2869 reader seals (fc833b79 and be60d8e4); checksum rows derive from independently matching frozen/current-generator outputs on the same canonical inputs. CPP #2021: reviewed main-merge barrier client and shell callbacks are bundled into flow-auto/flow-merge; helper membership, checksums and provenance follow these explicit source changes. Historical members and parser/generator anchors remain unchanged. Earlier attribution commit: e5fa9b3d5b9891ec7608ade8c645eea3bd12aeaa. CPP #2028: the bundle manifest tracks the changed writer and new projection bytes. Earlier attribution commit: 9cc6ab9cd6ab3cb9ca1f0a66197a883e86f54dc8. Earlier branch attribution commit: 7fc1bd1cf78feef34cee0197590891a0120c1d5b. CPP #2024/#2025 changed the bundled review environment and added codex-auto-run.sh with its paired guard to the flow-repair package. CPP #2024/#2025: The flow-auto manifest records the new digest of scripts/codex-review-run.sh. Earlier attribution commit: fac8d04466d5f400a4245be816312a8dc6e5164f. CPP #2026: The flow-auto manifest records the review runner's dedicated-login preflight. Earlier attribution commit: ac5b8e406b421c9e34744b6e3870d097389ebf57. CPP #2029 strict follow-up: The flow-auto manifest records the updated review runner and shared child-environment helper. Earlier attribution commit: e0e8f38c413f2c735bbc0cc2ad93f7507bf0a072. CPP #2029 managed child home: The flow-auto manifest records the private-home review runner and shared helper. Earlier attribution commit: a687b94f6cda8eb66830bf968cf0281a9b3d9979. CPP #2029 final placement and cleanup: The flow-auto manifest records the private-home review runner and shared allocator, signal handling, and sweep helper. Earlier attribution commit: 649c4f6a4e9e61332425dba9e74de5e0c8e1fd2f. CPP #2029 preflight base integrity and bounded reap: The flow-auto manifest records the bounded process shutdown helper and private version-probe capture. Earlier attribution commit: a1741af63df65373a771676ef02efb4253290649. CPP #2029 capture admission: The flow-auto manifest records the updated helper and review capture admission. Earlier attribution commit: 0f0c7646935c7d221505eecbefbb70b2df49e930. CPP #2029 launch exclusion and cleanup: The flow-auto manifest records the shared helper bytes with the transaction locks and staging cleanup. Earlier attribution commit: 39df0f2e52da92c081888aa9bba2753dac26f2fd. CPP #2029 child lock lifetime: The flow-auto manifest records the shared helper that gives the launched child the lock descriptors. Earlier attribution commit: 66b8ea353937bb1bf5c6689aeca750f6a5b0bd88. CPP #2029 verified lock descriptors: The rendered checksum records the verified lock descriptor helper. Earlier attribution commit: 67bf9d2e7a55f27efeef9d79c509a1afdb528142. CPP #2029 strict environment follow-up: The rendered checksum records launcher admission and cleanup updates. Earlier attribution commit: e9e2083dde8d602cd3808f385bb28aca5b7fe99b. CPP #2029 early Python admission: The rendered checksum records early Python admission in the launcher. Earlier attribution commit: 5bfa571f00d63b05d589092a6c872594d00fb499. CPP #2029: close inherited nonstandard file descriptors in Codex review invocations. Earlier attribution commit: d3d8349f35e43b33eb3dfa33d3857341ef6bbefb. CPP #2029: refuse to launch Codex review when file-descriptor enumeration is incomplete."
+      "source_commit": "d7773c727415bf8baa1ed779f65276deeaae2ca7",
+      "reason": "CPP #2019 / PR #2020: accept only the historical and final repaired Kyle #2869 reader seals (fc833b79 and be60d8e4); checksum rows derive from independently matching frozen/current-generator outputs on the same canonical inputs. CPP #2021: reviewed main-merge barrier client and shell callbacks are bundled into flow-auto/flow-merge; helper membership, checksums and provenance follow these explicit source changes. Historical members and parser/generator anchors remain unchanged. Earlier attribution commit: e5fa9b3d5b9891ec7608ade8c645eea3bd12aeaa. CPP #2028: the bundle manifest tracks the changed writer and new projection bytes. Earlier attribution commit: 9cc6ab9cd6ab3cb9ca1f0a66197a883e86f54dc8. Earlier branch attribution commit: 7fc1bd1cf78feef34cee0197590891a0120c1d5b. CPP #2024/#2025 changed the bundled review environment and added codex-auto-run.sh with its paired guard to the flow-repair package. CPP #2024/#2025: The flow-auto manifest records the new digest of scripts/codex-review-run.sh. Earlier attribution commit: fac8d04466d5f400a4245be816312a8dc6e5164f. CPP #2026: The flow-auto manifest records the review runner's dedicated-login preflight. Earlier attribution commit: ac5b8e406b421c9e34744b6e3870d097389ebf57. CPP #2029 strict follow-up: The flow-auto manifest records the updated review runner and shared child-environment helper. Earlier attribution commit: e0e8f38c413f2c735bbc0cc2ad93f7507bf0a072. CPP #2029 managed child home: The flow-auto manifest records the private-home review runner and shared helper. Earlier attribution commit: a687b94f6cda8eb66830bf968cf0281a9b3d9979. CPP #2029 final placement and cleanup: The flow-auto manifest records the private-home review runner and shared allocator, signal handling, and sweep helper. Earlier attribution commit: 649c4f6a4e9e61332425dba9e74de5e0c8e1fd2f. CPP #2029 preflight base integrity and bounded reap: The flow-auto manifest records the bounded process shutdown helper and private version-probe capture. Earlier attribution commit: a1741af63df65373a771676ef02efb4253290649. CPP #2029 capture admission: The flow-auto manifest records the updated helper and review capture admission. Earlier attribution commit: 0f0c7646935c7d221505eecbefbb70b2df49e930. CPP #2029 launch exclusion and cleanup: The flow-auto manifest records the shared helper bytes with the transaction locks and staging cleanup. Earlier attribution commit: 39df0f2e52da92c081888aa9bba2753dac26f2fd. CPP #2029 child lock lifetime: The flow-auto manifest records the shared helper that gives the launched child the lock descriptors. Earlier attribution commit: 66b8ea353937bb1bf5c6689aeca750f6a5b0bd88. CPP #2029 verified lock descriptors: The rendered checksum records the verified lock descriptor helper. Earlier attribution commit: 67bf9d2e7a55f27efeef9d79c509a1afdb528142. CPP #2029 strict environment follow-up: The rendered checksum records launcher admission and cleanup updates. Earlier attribution commit: e9e2083dde8d602cd3808f385bb28aca5b7fe99b. CPP #2029 early Python admission: The rendered checksum records early Python admission in the launcher. Earlier attribution commit: 5bfa571f00d63b05d589092a6c872594d00fb499. CPP #2029: close inherited nonstandard file descriptors in Codex review invocations. Earlier attribution commit: d3d8349f35e43b33eb3dfa33d3857341ef6bbefb. CPP #2029: refuse to launch Codex review when file-descriptor enumeration is incomplete. Earlier attribution commit: 20eeed41edf8408fca2cf80dac607c7e8bede297. CPP #2023: the manifest records the bundled generator with the owner-approved agy UNPACKAGED_FAMILIES line (https://github.com/cooneycw/claude-power-pack/issues/2023#issuecomment-7648773968)."
     },
     "flow-auto/scripts/codex-child-env.sh": {
       "baseline": null,
@@ -1699,12 +1699,12 @@
         493
       ],
       "candidate": [
-        "110081fddc35d176aac3bd87674fc17da12a3adc220dddc5b8b759e25699ad43",
+        "ee3eb4a0ed57132d403a6e525e21904097fa83466d674f230bd69bbe06600514",
         493
       ],
       "source_path": "scripts/codex-skill-sync.py",
-      "source_commit": "bfc98e51e7e91639f566125a9ee2d7a69fccd537",
-      "reason": "Bundled generator source changes only by the six owner-approved retired CPP checkout exception rows; transform behavior and modes are unchanged. Owner ruling: https://github.com/cooneycw/claude-power-pack/issues/1889#issuecomment-7205593196"
+      "source_commit": "d7773c727415bf8baa1ed779f65276deeaae2ca7",
+      "reason": "Bundled generator source changes only by the six owner-approved retired CPP checkout exception rows (owner ruling https://github.com/cooneycw/claude-power-pack/issues/1889#issuecomment-7205593196) and the owner-approved UNPACKAGED_FAMILIES line adding \"agy\" (#2023, option A: https://github.com/cooneycw/claude-power-pack/issues/2023#issuecomment-7648773968); transform behavior and modes are unchanged. Earlier attribution commit: bfc98e51e7e91639f566125a9ee2d7a69fccd537."
     },
     "flow-auto/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -1895,11 +1895,11 @@
         420
       ],
       "candidate": [
-        "53ba21ff1157b2b9c7d6129e546391ed106edb1dcbbdfb94974b273a2528cf9d",
+        "95ad623279e812af95dc277f8982c6c045901549c33f032f6849d2c6428ec3da",
         420
       ],
-      "source_commit": "9cc6ab9cd6ab3cb9ca1f0a66197a883e86f54dc8",
-      "reason": "CPP #2019 / PR #2020: accept only the historical and final repaired Kyle #2869 reader seals (fc833b79 and be60d8e4); checksum rows derive from independently matching frozen/current-generator outputs on the same canonical inputs. Earlier attribution commit: 50568fc02fad8039ff4dd0af0fd2e97859097990. CPP #2028: the bundle manifest tracks the changed writer and new projection bytes."
+      "source_commit": "d7773c727415bf8baa1ed779f65276deeaae2ca7",
+      "reason": "CPP #2019 / PR #2020: accept only the historical and final repaired Kyle #2869 reader seals (fc833b79 and be60d8e4); checksum rows derive from independently matching frozen/current-generator outputs on the same canonical inputs. Earlier attribution commit: 50568fc02fad8039ff4dd0af0fd2e97859097990. CPP #2028: the bundle manifest tracks the changed writer and new projection bytes. Earlier attribution commit: 9cc6ab9cd6ab3cb9ca1f0a66197a883e86f54dc8. CPP #2023: the manifest records the bundled generator with the owner-approved agy UNPACKAGED_FAMILIES line (https://github.com/cooneycw/claude-power-pack/issues/2023#issuecomment-7648773968)."
     },
     "flow-finish/scripts/codex-skill-sync.py": {
       "baseline": [
@@ -1907,12 +1907,12 @@
         493
       ],
       "candidate": [
-        "110081fddc35d176aac3bd87674fc17da12a3adc220dddc5b8b759e25699ad43",
+        "ee3eb4a0ed57132d403a6e525e21904097fa83466d674f230bd69bbe06600514",
         493
       ],
       "source_path": "scripts/codex-skill-sync.py",
-      "source_commit": "bfc98e51e7e91639f566125a9ee2d7a69fccd537",
-      "reason": "Bundled generator source changes only by the six owner-approved retired CPP checkout exception rows; transform behavior and modes are unchanged. Owner ruling: https://github.com/cooneycw/claude-power-pack/issues/1889#issuecomment-7205593196"
+      "source_commit": "d7773c727415bf8baa1ed779f65276deeaae2ca7",
+      "reason": "Bundled generator source changes only by the six owner-approved retired CPP checkout exception rows (owner ruling https://github.com/cooneycw/claude-power-pack/issues/1889#issuecomment-7205593196) and the owner-approved UNPACKAGED_FAMILIES line adding \"agy\" (#2023, option A: https://github.com/cooneycw/claude-power-pack/issues/2023#issuecomment-7648773968); transform behavior and modes are unchanged. Earlier attribution commit: bfc98e51e7e91639f566125a9ee2d7a69fccd537."
     },
     "flow-finish/scripts/counter-model-codex-projection.json": {
       "baseline": null,
