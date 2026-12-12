@@ -24,45 +24,63 @@ def fake_gateway():
     state = {"status": 200, "body": {
         "remainingRequests": 3, "usedRequests": 1, "environment": "dev", "session_id": 17,
         "generation": 3, "registration_id": "44444444-4444-4444-8444-444444444444",
-    }, "requests": [], "audit": []}
+    }, "requests": [], "audit": {}, "receipts": {}}
 
     class Handler(BaseHTTPRequestHandler):
+        # #2038 review: the fake gateway enforces what the real one does - the
+        # session bearer on every route, and audit records kept PER RUN (from the
+        # launcher-chosen run header), so a neighbouring run's requests can never
+        # be sealed into this run's receipt.
         def log_message(self, *args):
             pass
 
+        def refuse_unauthenticated(self):
+            if self.headers.get("Authorization") == "Bearer " + state["environment"]["ANTHROPIC_AUTH_TOKEN"]:
+                return False
+            self.send_response(401)
+            self.end_headers()
+            return True
+
         def do_GET(self):
             state["requests"].append({"path": self.path, "headers": dict(self.headers)})
+            if self.refuse_unauthenticated():
+                return
             receipt = self.path.startswith("/v1/receipts/")
-            self.send_response(404 if receipt and "receipt" not in state else state["status"])
+            run = self.path.split("/")[3] if receipt else None
+            self.send_response(404 if receipt and run not in state["receipts"] else state["status"])
             self.send_header("Content-Type", "application/json")
             if state["status"] == 302:
                 self.send_header("Location", "/v1/redirect-target")
             self.end_headers()
             # "refetch" lets a test return a record that differs from the seal reply.
-            content = state.get("refetch", state.get("receipt", {})) if receipt else state["body"]
+            content = state.get("refetch", state["receipts"].get(run, {})) if receipt else state["body"]
             self.wfile.write(content if isinstance(content, bytes) else json.dumps(content).encode())
 
         def do_POST(self):
             body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
             state["requests"].append({"path": self.path, "headers": dict(self.headers), "body": body})
+            if self.refuse_unauthenticated():
+                return
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.end_headers()
             if self.path.endswith("/seal"):
                 run_id = self.path.split("/")[-2]
                 scope = state["body"]
-                state["receipt"] = {
+                mine = state["audit"].get(run_id, [])
+                spent = sum(item["attempts"] for items in state["audit"].values() for item in items)
+                state["receipt"] = state["receipts"][run_id] = {
                     "schema_version": 1, "run_id": run_id, "environment": scope["environment"],
                     "session_id": scope["session_id"], "generation": scope["generation"],
                     "registration_id": scope["registration_id"], "state": "sealed", "pending_requests": 0,
-                    "requests": sorted(state["audit"], key=lambda item: item["request_id"]),
-                    "allowance": {"used": scope["usedRequests"] + len(state["audit"]),
-                                  "remaining": scope["remainingRequests"] - len(state["audit"]),
+                    "requests": sorted(mine, key=lambda item: item["request_id"]),
+                    "allowance": {"used": scope["usedRequests"] + spent,
+                                  "remaining": scope["remainingRequests"] - spent,
                                   "limit": scope["usedRequests"] + scope["remainingRequests"]},
                 }
                 self.wfile.write(json.dumps(state["receipt"]).encode())
                 return
-            state["audit"].append({
+            state["audit"].setdefault(self.headers.get("X-CPP-Copilot-Run-Id"), []).append({
                 "request_id": str(uuid.uuid4()), "provider": "github-copilot", "requested_model": body["model"],
                 "upstream_model": "actual-upstream", "response_model": "actual-upstream",
                 "initiator": "user", "attempts": 1, "outcome": "ok",
@@ -436,6 +454,11 @@ def test_actual_launcher_output_feeds_receipt_writer_and_validator(review_run):
         cwd=e["repo"], env=e["env"], text=True, capture_output=True,
     )
     assert result.returncode == 0, result.stderr
+    # #2038 review: the writer re-fetches THIS run's receipt with the session
+    # bearer; the enforcing fake gateway would 401 anything else.
+    final = e["gateway"]["requests"][-1]
+    assert final["path"] == f"/v1/receipts/{packet['run_id']}" and "body" not in final
+    assert final["headers"]["Authorization"] == "Bearer " + e["gateway"]["environment"]["ANTHROPIC_AUTH_TOKEN"]
     receipts = e["tmp"] / "receipts"
     [receipt_path] = receipts.glob("*.json")
     receipt = json.loads(receipt_path.read_text())
@@ -775,3 +798,29 @@ def test_malformed_preflight_status_spends_no_request(repo, fake_gateway, gatewa
     with pytest.raises(copilot.CopilotUnavailable):
         copilot.run_with_evidence(repo, "question", "requested-alias", parent, binary=str(gateway_child))
     assert [request["path"] for request in fake_gateway["requests"]] == ["/v1/status"]
+
+
+def test_a_neighbouring_runs_requests_stay_out_of_this_runs_receipt(repo, fake_gateway, gateway_child):
+    # #2038 review: audit records are per run; a concurrent run in the same
+    # session is counted in the session allowance but never sealed here.
+    neighbour = "deadbeef-0000-4000-8000-000000000000"
+    fake_gateway["audit"][neighbour] = [{
+        "request_id": "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee", "provider": "github-copilot",
+        "requested_model": "requested-alias", "upstream_model": "neighbour-upstream",
+        "response_model": "neighbour-upstream", "initiator": "user", "attempts": 1, "outcome": "ok",
+    }]
+    parent = {"PATH": os.environ.get("PATH", os.defpath), **fake_gateway["environment"]}
+    result = copilot.run_with_evidence(repo, "question", "requested-alias", parent, binary=str(gateway_child))
+    sealed = result["gateway_evidence"]
+    assert sealed["run_id"] == result["run_id"] != neighbour
+    assert [request["upstream_model"] for request in sealed["requests"]] == ["actual-upstream"]
+    assert result["identity"] == "claude/actual-upstream"
+
+
+def test_the_fake_gateway_refuses_a_missing_bearer(fake_gateway):
+    # Precondition for every gateway test above: the fixture actually enforces
+    # the bearer, so a launcher or writer that dropped it would go red.
+    environment = dict(fake_gateway["environment"], ANTHROPIC_AUTH_TOKEN="wrong-session-key")
+    with pytest.raises(copilot.CopilotUnavailable):
+        copilot.gateway_json(environment, "/v1/status")
+    assert fake_gateway["requests"][-1]["headers"]["Authorization"] == "Bearer wrong-session-key"
