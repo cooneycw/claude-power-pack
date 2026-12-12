@@ -1666,11 +1666,11 @@
         420
       ],
       "candidate": [
-        "bf40fde81e3e037e9fd64a90853208d45eaae2f646fb919ba0d9154f414adc50",
+        "187ddda8d23a0316c098836984eba0ca14ccf220f8dd208ea49f6f02d14b039e",
         420
       ],
-      "source_commit": "a670bd1dd42d58285f6f45f1c26ad708c9b83daf",
-      "reason": "Approved #2048 finish-gate scratch root, counter-model pass 2 fixes in gate-tmp.sh (marker verify, sticky parent, one wait parser, keep at creation, peer-removed roots, CDPATH, CPP_GATE_TMP_PARENT); checksum rows derive from the same Make build."
+      "source_commit": "54a96068ee8064face86ad42677cfc548e5178d9",
+      "reason": "Approved #2048 finish-gate scratch root, pass-3 narrowing and route-2 fixes in gate-tmp.sh (no KEEP sweep interplay, group-write parent refusal, floor label, setgid clear); checksum rows derive from the same Make build."
     },
     "flow-auto/scripts/codex-child-env.sh": {
       "baseline": null,
@@ -1754,11 +1754,11 @@
     "flow-auto/scripts/gate-tmp.sh": {
       "baseline": null,
       "candidate": [
-        "45763badc420178b0c09fc408f3900c89ee88e71d6db83721f9fc7055d10c321",
+        "fdc42f89d14d59c361eef1cee5720f0f5143a685fce16e42810264376ce4290e",
         493
       ],
-      "source_commit": "a670bd1dd42d58285f6f45f1c26ad708c9b83daf",
-      "reason": "Approved #2048 finish-gate scratch root, counter-model pass 2 fixes in gate-tmp.sh (marker verify, sticky parent, one wait parser, keep at creation, peer-removed roots, CDPATH, CPP_GATE_TMP_PARENT); checksum rows derive from the same Make build."
+      "source_commit": "54a96068ee8064face86ad42677cfc548e5178d9",
+      "reason": "Approved #2048 finish-gate scratch root, pass-3 narrowing and route-2 fixes in gate-tmp.sh (no KEEP sweep interplay, group-write parent refusal, floor label, setgid clear); checksum rows derive from the same Make build."
     },
     "flow-auto/scripts/gh-pr-merge-coordination.py": {
       "baseline": null,
@@ -1811,11 +1811,11 @@
         420
       ],
       "candidate": [
-        "b9ed95dbe8ac4f04ffff53dccfb1f5c58ec43f9bed4e95a3f4fd65ca5b7e12d9",
+        "ed41d3c2b3f071ba292861cf423746a9ac17a7674d315fc7ef9ac5ebb1fbaa3d",
         420
       ],
-      "source_commit": "a670bd1dd42d58285f6f45f1c26ad708c9b83daf",
-      "reason": "Approved #2048 finish-gate scratch root, counter-model pass 2 fixes in gate-tmp.sh (marker verify, sticky parent, one wait parser, keep at creation, peer-removed roots, CDPATH, CPP_GATE_TMP_PARENT); checksum rows derive from the same Make build."
+      "source_commit": "54a96068ee8064face86ad42677cfc548e5178d9",
+      "reason": "Approved #2048 finish-gate scratch root, pass-3 narrowing and route-2 fixes in gate-tmp.sh (no KEEP sweep interplay, group-write parent refusal, floor label, setgid clear); checksum rows derive from the same Make build."
     },
     "flow-check/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -1853,11 +1853,11 @@
     "flow-check/scripts/gate-tmp.sh": {
       "baseline": null,
       "candidate": [
-        "45763badc420178b0c09fc408f3900c89ee88e71d6db83721f9fc7055d10c321",
+        "fdc42f89d14d59c361eef1cee5720f0f5143a685fce16e42810264376ce4290e",
         493
       ],
-      "source_commit": "a670bd1dd42d58285f6f45f1c26ad708c9b83daf",
-      "reason": "Approved #2048 finish-gate scratch root, counter-model pass 2 fixes in gate-tmp.sh (marker verify, sticky parent, one wait parser, keep at creation, peer-removed roots, CDPATH, CPP_GATE_TMP_PARENT); checksum rows derive from the same Make build."
+      "source_commit": "54a96068ee8064face86ad42677cfc548e5178d9",
+      "reason": "Approved #2048 finish-gate scratch root, pass-3 narrowing and route-2 fixes in gate-tmp.sh (no KEEP sweep interplay, group-write parent refusal, floor label, setgid clear); checksum rows derive from the same Make build."
     },
     "flow-doctor/scripts/SHA256SUMS": {
       "baseline": [
@@ -1913,11 +1913,11 @@
         420
       ],
       "candidate": [
-        "973f06960f5438d26567d60feaa4c4ba493508e2954a065aefc9cc642f42b060",
+        "ff3de23439b87e2c8b3e20a0a704538b73c7ae5c6a564538fa98d755f7f8a516",
         420
       ],
-      "source_commit": "a670bd1dd42d58285f6f45f1c26ad708c9b83daf",
-      "reason": "Approved #2048 finish-gate scratch root, counter-model pass 2 fixes in gate-tmp.sh (marker verify, sticky parent, one wait parser, keep at creation, peer-removed roots, CDPATH, CPP_GATE_TMP_PARENT); checksum rows derive from the same Make build."
+      "source_commit": "54a96068ee8064face86ad42677cfc548e5178d9",
+      "reason": "Approved #2048 finish-gate scratch root, pass-3 narrowing and route-2 fixes in gate-tmp.sh (no KEEP sweep interplay, group-write parent refusal, floor label, setgid clear); checksum rows derive from the same Make build."
     },
     "flow-finish/scripts/codex-skill-sync.py": {
       "baseline": [
@@ -1968,11 +1968,11 @@
     "flow-finish/scripts/gate-tmp.sh": {
       "baseline": null,
       "candidate": [
-        "45763badc420178b0c09fc408f3900c89ee88e71d6db83721f9fc7055d10c321",
+        "fdc42f89d14d59c361eef1cee5720f0f5143a685fce16e42810264376ce4290e",
         493
       ],
-      "source_commit": "a670bd1dd42d58285f6f45f1c26ad708c9b83daf",
-      "reason": "Approved #2048 finish-gate scratch root, counter-model pass 2 fixes in gate-tmp.sh (marker verify, sticky parent, one wait parser, keep at creation, peer-removed roots, CDPATH, CPP_GATE_TMP_PARENT); checksum rows derive from the same Make build."
+      "source_commit": "54a96068ee8064face86ad42677cfc548e5178d9",
+      "reason": "Approved #2048 finish-gate scratch root, pass-3 narrowing and route-2 fixes in gate-tmp.sh (no KEEP sweep interplay, group-write parent refusal, floor label, setgid clear); checksum rows derive from the same Make build."
     },
     "flow-merge/PROVENANCE.md": {
       "baseline": [
@@ -1992,11 +1992,11 @@
         420
       ],
       "candidate": [
-        "7ce5eec61f6eddb693db4cde005b3a0d84d52c6bcd8d6c798fdb9135cc46f407",
+        "fd964ca00b10aafada1d9ac2d317b53d8b94a61a6d18b9ba0750ce8f20977fc0",
         420
       ],
-      "source_commit": "a670bd1dd42d58285f6f45f1c26ad708c9b83daf",
-      "reason": "Approved #2048 finish-gate scratch root, counter-model pass 2 fixes in gate-tmp.sh (marker verify, sticky parent, one wait parser, keep at creation, peer-removed roots, CDPATH, CPP_GATE_TMP_PARENT); checksum rows derive from the same Make build."
+      "source_commit": "54a96068ee8064face86ad42677cfc548e5178d9",
+      "reason": "Approved #2048 finish-gate scratch root, pass-3 narrowing and route-2 fixes in gate-tmp.sh (no KEEP sweep interplay, group-write parent refusal, floor label, setgid clear); checksum rows derive from the same Make build."
     },
     "flow-merge/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -2034,11 +2034,11 @@
     "flow-merge/scripts/gate-tmp.sh": {
       "baseline": null,
       "candidate": [
-        "45763badc420178b0c09fc408f3900c89ee88e71d6db83721f9fc7055d10c321",
+        "fdc42f89d14d59c361eef1cee5720f0f5143a685fce16e42810264376ce4290e",
         493
       ],
-      "source_commit": "a670bd1dd42d58285f6f45f1c26ad708c9b83daf",
-      "reason": "Approved #2048 finish-gate scratch root, counter-model pass 2 fixes in gate-tmp.sh (marker verify, sticky parent, one wait parser, keep at creation, peer-removed roots, CDPATH, CPP_GATE_TMP_PARENT); checksum rows derive from the same Make build."
+      "source_commit": "54a96068ee8064face86ad42677cfc548e5178d9",
+      "reason": "Approved #2048 finish-gate scratch root, pass-3 narrowing and route-2 fixes in gate-tmp.sh (no KEEP sweep interplay, group-write parent refusal, floor label, setgid clear); checksum rows derive from the same Make build."
     },
     "flow-merge/scripts/gh-pr-merge-coordination.py": {
       "baseline": null,
