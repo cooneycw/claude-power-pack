@@ -285,6 +285,7 @@ sys.exit(2)
 
 GATE_TMP_FORMAT="cpp-gate-tmp/1"
 GATE_TMP_REFUSAL=""
+GATE_TMP_UNMANAGED=""
 GATE_TMP_ROOT=""
 GATE_TMP_FD=""
 GATE_TMP_WAIT=""
@@ -301,12 +302,18 @@ _gate_tmp_py() {
 # start, 1 with GATE_TMP_REFUSAL set when it must not.
 gate_tmp_begin() {
     GATE_TMP_REFUSAL=""
-    # No python3 is a REFUSAL, not an unmanaged run: the gate this protects is
-    # exactly the one that would fill the disk (counter-model review, #2048).
-    # flow's preflight already requires a Python 3 for the CPP runner.
+    # No python3: the gate runs UNMANAGED and says so loudly, on stdout, on
+    # stderr and in its verdict line. The gate publishes that an unenrolled
+    # repository works without Python (tests/test_counter_model_enrolment_answer
+    # .py), and a published contract outranks the counter-model finding that
+    # asked for a refusal here (orchestrator ruling, #2048). Residual: a
+    # python-less host gets no private root, floor or sweep. Every CPP host has
+    # Python, because flow's preflight requires it for the runner.
     if ! command -v python3 >/dev/null 2>&1; then
-        GATE_TMP_REFUSAL="tmp root: python3 is not on PATH, so no private root, free-space floor or sweep can be set up"
-        return 1
+        GATE_TMP_UNMANAGED="python3 is not on PATH: no private root, free-space floor or sweep"
+        echo "FLOW_FINISH_GATE_TMP: unmanaged ($GATE_TMP_UNMANAGED)"
+        echo "FLOW_FINISH_GATE_TMP: unmanaged ($GATE_TMP_UNMANAGED)" >&2
+        return 0
     fi
     local wait="${CPP_GATE_TMP_REMOVE_WAIT_SECONDS:-5}"
     # ONE parser for this check and for removal (counter-model review, pass 2):
@@ -396,6 +403,12 @@ gate_tmp_begin() {
     # launches each step with close_fds and hands this one on explicitly.
     export CPP_GATE_TMP_LOCK_FD="$GATE_TMP_FD"
     return 0
+}
+
+# gate_tmp_verdict_note: the suffix the gate's verdict line carries when the
+# gate ran unmanaged; empty otherwise.
+gate_tmp_verdict_note() {
+    [[ -z "$GATE_TMP_UNMANAGED" ]] || printf ' (tmp unmanaged: %s)' "$GATE_TMP_UNMANAGED"
 }
 
 # gate_tmp_refusal: why gate_tmp_begin said no, for the gate's verdict line.

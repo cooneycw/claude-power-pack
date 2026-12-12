@@ -323,8 +323,10 @@ rather than setting a knob that the numeric value would mask.
 A full `make verify` used to leave its pytest basetemp in `/tmp`: 10-12 GB per
 gate, and 18-19 GB on 2026-12-12. Concurrent gates filled the host's root
 filesystem. In gate mode the gate now does the following through
-`scripts/gate-tmp.sh`, which it sources beside `gate-lib.sh` and refuses to run
-without:
+`scripts/gate-tmp.sh`, which it sources beside `gate-lib.sh`. In gate mode it
+refuses to run without the library; `--enrolment-only` does not need it. Without
+`python3` the gate runs unmanaged and marks its verdict line
+`(tmp unmanaged: ...)`, which keeps the published no-Python promise:
 
 - It sweeps stale roots that killed gates left behind.
 - It creates a private root `<TMPDIR or /tmp>/cgXXX`, takes a lifetime lock on

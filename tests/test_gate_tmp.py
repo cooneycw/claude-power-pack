@@ -377,9 +377,11 @@ def test_an_unreadable_parent_is_refused_never_read_as_empty(tmp_path: Path) -> 
         holder.release()
 
 
-def test_no_python3_refuses_instead_of_running_unprotected(tmp_path: Path) -> None:
-    """A PATH with make and everything else but no python3 must not run the
-    suite with the old /tmp behaviour (counter-model review, #2048)."""
+def test_no_python3_runs_unmanaged_and_says_so_everywhere(tmp_path: Path) -> None:
+    """The gate publishes that an unenrolled repository works without Python
+    (tests/test_counter_model_enrolment_answer.py), so with no python3 it runs
+    UNMANAGED - and says so on stdout, on stderr AND in its verdict line, so no
+    reader can mistake it for a protected run (orchestrator ruling, #2048)."""
     bindir = tmp_path / "nopython"
     bindir.mkdir()
     for directory in ("/usr/local/bin", "/usr/bin", "/bin"):
@@ -394,9 +396,13 @@ def test_no_python3_refuses_instead_of_running_unprotected(tmp_path: Path) -> No
     assert shutil.which("python3", path=env["PATH"]) is None, "precondition: no python3 on the gate's PATH"
     assert shutil.which("make", path=env["PATH"]) == str(tmp_path / "bin" / "make")
     got = subprocess.run(["bash", str(GATE)], cwd=tmp_path, env=env, capture_output=True, text=True, timeout=120)
-    assert got.returncode == 1, got.stdout + got.stderr
-    assert "FLOW_FINISH_GATE: fail (tmp root: python3 is not on PATH" in got.stdout, got.stdout
-    assert not (tmp_path / "make.tmpdir").exists(), "make never ran"
+    note = "unmanaged (python3 is not on PATH: no private root, free-space floor or sweep)"
+    assert f"FLOW_FINISH_GATE_TMP: {note}" in got.stdout, got.stdout
+    assert f"FLOW_FINISH_GATE_TMP: {note}" in got.stderr, got.stderr
+    verdict_note = r"^FLOW_FINISH_GATE: \S.*\(tmp unmanaged: python3 is not on PATH"
+    assert re.search(verdict_note, got.stdout, re.MULTILINE), got.stdout
+    assert (tmp_path / "make.tmpdir").read_text().split()[0] == str(private), "the work ran with the caller TMPDIR"
+    assert not [p for p in private.iterdir() if NAME.fullmatch(p.name)], "no root was created"
 
 
 def test_a_relative_tmpdir_becomes_an_absolute_root(tmp_path: Path) -> None:

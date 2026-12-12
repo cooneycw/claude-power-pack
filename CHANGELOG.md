@@ -14,9 +14,11 @@
   `KEEP_BASETEMP=1` keeps the root at that gate's exit. A `TMPDIR` that group
   or other users can write without the sticky bit is refused by name; under a
   umask of 0002 that includes a 0775 directory. Without
-  `python3` the gate refuses rather than running unprotected. CPP's runner hands
+  `python3` the gate runs unmanaged and says so in its verdict line, keeping the
+  published no-Python promise. CPP's runner hands
   the lock to each step (`CPP_GATE_TMP_LOCK_FD`). New sourced library
-  `scripts/gate-tmp.sh`, which `/flow:repair` installs beside the gate, and
+  `scripts/gate-tmp.sh` (required in gate mode only; `--enrolment-only` runs
+  without it), which `/flow:repair` installs beside the gate, and
   committed control `controls/gate-tmp`.
 
 - `/agy:ask` and `/agy:code_review`: read-only second opinions from the pinned

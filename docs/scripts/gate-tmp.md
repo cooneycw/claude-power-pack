@@ -62,9 +62,10 @@ continuation.
    other users can write without the sticky bit is refused, because such a user
    could replace the new root between allocation and setup. `/tmp` is sticky
    (1777) and is fine. A 0775 directory, which a umask of 0002 creates, is
-   refused by name: use `/tmp` or a 0700 directory as `TMPDIR`. Without `python3` on PATH, or with an
+   refused by name: use `/tmp` or a 0700 directory as `TMPDIR`. With an
    invalid `CPP_GATE_TMP_REMOVE_WAIT_SECONDS`, the gate refuses by name before
-   any work. It never runs unprotected.
+   any work. Without `python3` on PATH, the gate runs UNMANAGED (see the
+   limitations below).
 2. **Sweep** the parent. A `cg???` entry is removed only when all of these hold:
    - it is a real directory (not a symlink), owned by us, with mode 0700;
    - its marker is a regular file, owned by us, with the expected format and our
@@ -150,6 +151,17 @@ so that a fixture gate's admission never depends on the host's free disk.
     A later sweep may remove it.
   - The symlinked-root mutation was dropped. Its mutant crashed rather than
     changing the verdict. The symlinked-root case still runs.
+- **No python3: unmanaged, loudly.** The gate publishes that an unenrolled
+  repository works without Python, and that published contract outranks the
+  counter-model finding that asked for a refusal. Changing the contract would be
+  its own issue. So without `python3` the gate runs with no private root, no
+  floor and no sweep. It says so three ways: a
+  `FLOW_FINISH_GATE_TMP: unmanaged (...)` line on stdout, the same line on
+  stderr, and a `(tmp unmanaged: ...)` suffix on its verdict line. Every CPP
+  host has Python, because flow's preflight requires it for the runner.
+- **`gate-tmp.sh` is required only in gate mode.** `--enrolment-only` runs no
+  tests, so a consumer's CI that stages only what enrolment needs keeps
+  working. In gate mode a missing library fails by name before any work.
 - **The floor counts verified roots for this uid only.** Two users running CPP
   under the same `/tmp` do not see each other's budgets. Cross-identity
   reservation belongs in the shared lease authority (Kyle #2751).
