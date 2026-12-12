@@ -19,7 +19,7 @@ existing git checkout and a filed issue.
 
 ## Environment
 
-- `QWEN_MODEL` (optional): Ollama model tag. Default: `qwen3.8-code:latest`.
+- `QWEN_MODEL` (optional): Ollama model tag. Default: `qwen4-code:latest`.
 - `QWEN_OLLAMA_URL` (optional): base URL of the Ollama server for remote
   serving machines (e.g., `http://<tailscale-ip>:11434`). Default:
   `http://127.0.0.1:11434`. See `/qwen:help`.
@@ -37,7 +37,7 @@ if ! command -v qwen &>/dev/null; then
     exit 1
 fi
 
-QWEN_MODEL="${QWEN_MODEL:-qwen3.8-code:latest}"
+QWEN_MODEL="${QWEN_MODEL:-qwen4-code:latest}"
 QWEN_ENDPOINT="${QWEN_OLLAMA_URL:-http://127.0.0.1:11434}"
 
 if ! curl -sf --max-time 5 "$QWEN_ENDPOINT/api/version" > /dev/null; then
@@ -242,7 +242,7 @@ or git checkout -- . to discard.
 - JSONL output is saved to /tmp for later inspection
 - No automatic commit - user reviews and commits manually
 - For full issue lifecycle with review and quality gates, use `/qwen:auto`
-- A local 27B model needs explicit, tightly scoped prompts; for broad or subtle tasks prefer `/codex:exec` or direct Claude implementation
+- A local 35B-A3B model needs explicit, tightly scoped prompts; for broad or subtle tasks prefer `/codex:exec` or direct Claude implementation
 
 When this stream supplies a counter-model evidence adapter, keep stdout as
 JSONL and stderr in the separate `.stderr` file above. Do not merge diagnostics

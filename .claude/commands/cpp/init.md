@@ -762,16 +762,16 @@ This will make the following changes:
       (npm install -g @qwen-code/qwen-code)
       NOTE: no cloud API key is needed - the harness talks straight to Ollama
     - Requires: an Ollama server with the Qwen model, either on this machine
-      (ollama pull qwen3.8:27b + tuned qwen3.8-code tag) or reachable over the
+      (ollama pull qwen4:35b-a3b + tuned qwen4-code tag) or reachable over the
       network (QWEN_OLLAMA_URL)
     - Installs: /qwen:auto, /qwen:exec, /qwen:status, /qwen:help commands
 
-  Disk usage: ~0 MB (commands via symlink); the model itself is ~17 GB
+  Disk usage: ~0 MB (commands via symlink); the model itself is ~36 GB
   and lives on the serving machine only.
 
   To undo:
     # Tier 1 cleanup (see above)
-    # On the serving machine, optionally: ollama rm qwen3.8-code qwen3.8:27b
+    # On the serving machine, optionally: ollama rm qwen4-code qwen4:35b-a3b
 
 Proceed? [y/N]
 ```
@@ -2261,7 +2261,7 @@ fi
 python3 "$CPP_DIR/scripts/cpp-install-receipt.py" section \
   --capabilities "${CPP_CAPABILITIES_JSON-}" --section qwen || exit $?
 QWEN_ENDPOINT="${QWEN_OLLAMA_URL:-http://127.0.0.1:11434}"
-QWEN_MODEL="${QWEN_MODEL:-qwen3.8-code:latest}"
+QWEN_MODEL="${QWEN_MODEL:-qwen4-code:latest}"
 
 if curl -sf --max-time 5 "$QWEN_ENDPOINT/api/version" > /dev/null; then
   echo "[x] Ollama reachable at configured QWEN_OLLAMA_URL (value withheld)"
@@ -2281,8 +2281,8 @@ if curl -sf --max-time 5 "$QWEN_ENDPOINT/api/version" > /dev/null; then
     else
       echo "[ ] Model '$QWEN_MODEL' missing"
       echo "    On the serving machine:"
-      echo "      ollama pull qwen3.8:27b"
-      echo "      printf 'FROM qwen3.8:27b\nPARAMETER num_ctx 65536\nPARAMETER temperature 0.7\nPARAMETER top_p 0.8\n' | ollama create qwen3.8-code -f -"
+      echo "      ollama pull qwen4:35b-a3b"
+      echo "      printf 'FROM qwen4:35b-a3b\nPARAMETER num_ctx 262144\n' | ollama create qwen4-code -f -"
     fi
   else
     echo "[?] Model '$QWEN_MODEL' unknown (the model list could not be read from configured QWEN_OLLAMA_URL (value withheld))"
@@ -2387,7 +2387,7 @@ timeout 600 qwen --openai-base-url "$QWEN_ENDPOINT/v1" --openai-api-key ollama \
   "Reply with exactly: QWEN-HARNESS-OK" < /dev/null 2>&1 | tail -3
 ```
 
-A local 27B model takes minutes for a first turn (model load + prompt eval);
+A local 35B-A3B model takes minutes for a first turn (model load + prompt eval);
 warn the user before running and offer to skip.
 
 #### 6e. Always-On Second Opinion (optional)

@@ -35,7 +35,7 @@
 #
 #   --endpoint  Ollama base URL, e.g. http://127.0.0.1:11434. REQUIRED in probe
 #               mode; ignored in age mode, which probes nothing.
-#   --model     The model to probe, e.g. qwen3.8-code:latest. REQUIRED in probe
+#   --model     The model to probe, e.g. qwen4-code:latest. REQUIRED in probe
 #               mode; ignored in age mode.
 #               Probing a DIFFERENT model than the lane will run proves nothing
 #               about the lane, so the caller passes the lane's own model.
