@@ -59,6 +59,11 @@ def source_template(tmp_path_factory):
     # has finished. Detached repacking can remove loose objects while a later
     # local --no-hardlinks clone is copying them (#1958).
     git(source, "config", "gc.autoDetach", "false")
+    # No automatic GC at all (the lib/disposable_git.py convention): the
+    # initial commit otherwise triggered a synchronous repack of ~3 s per
+    # template build per xdist worker (#2039), and with GC off the #1958
+    # race cannot occur either.
+    git(source, "config", "gc.auto", "0")
     git(source, "add", ".")
     git(source, "commit", "-qm", "adapter implementation and source A")
     return source
@@ -70,7 +75,31 @@ def source(tmp_path, source_template):
     git(tmp_path, "clone", "-q", "--no-hardlinks", str(source_template), str(result))
     git(result, "config", "user.name", "Fixture")
     git(result, "config", "user.email", "fixture@example.invalid")
+    git(result, "config", "gc.auto", "0")  # a test's own commits must not repack either (#2039)
     return result
+
+
+@pytest.fixture(scope="session")
+def readonly_source_baseline(source_template):
+    from tests.shared_tree_integrity import baseline
+
+    return baseline(source_template)
+
+
+@pytest.fixture
+def readonly_source(source_template, readonly_source_baseline):
+    """The session template itself, for a test that NEVER mutates its source (#2039).
+
+    It saves a full ``--no-hardlinks`` clone per test. Every path's membership,
+    type, mode, symlink target and content is verified against the baseline
+    after the test, so a consumer that writes to the shared tree fails here,
+    by path, instead of silently changing every later test's input. A test
+    that commits, re-tags or edits its source must use ``source``."""
+    from tests.shared_tree_integrity import drift
+
+    yield source_template
+    problems = drift(source_template, readonly_source_baseline)
+    assert not problems, "the shared read-only source changed:\n" + "\n".join(problems[:40])
 
 
 def request(source, **kwargs):
@@ -91,8 +120,9 @@ def files(root):
             for p in root.rglob("*") if p.is_file()}
 
 
-def test_real_adapters_and_claude_checker(source, tmp_path):
-    home = tmp_path / "home"
+def test_real_adapters_and_claude_checker(readonly_source, tmp_path, install_home):
+    source = readonly_source
+    home = install_home
     home.mkdir()
     answer = run_host(registry(home, INCLUDED), request(source))
     assert answer.exit_code == 0, answer
@@ -105,8 +135,8 @@ def test_real_adapters_and_claude_checker(source, tmp_path):
     assert "18 CPP-marked managed install(s) validated" in checked.stdout
 
 
-def test_cli_presence_and_foreign_directory_do_not_enroll(source, tmp_path):
-    home = tmp_path / "home"
+def test_cli_presence_and_foreign_directory_do_not_enroll(source, tmp_path, install_home):
+    home = install_home
     neighbor = home / ".gemini/config/skills/personal/SKILL.md"
     neighbor.parent.mkdir(parents=True)
     neighbor.write_text("my skill")
@@ -139,8 +169,8 @@ def test_prefix_alias_refused_before_source_git(source, tmp_path, monkeypatch, p
 
 
 @pytest.mark.parametrize("changed", [False, True])
-def test_legacy_exact_match_bootstrap_or_stale_unknown(source, tmp_path, changed):
-    home = tmp_path / "home"
+def test_legacy_exact_match_bootstrap_or_stale_unknown(source, tmp_path, install_home, changed):
+    home = install_home
     home.mkdir()
     assert run_host(registry(home, ("antigravity",)), request(source)).exit_code == 0
     root = home / ".gemini/config/skills"
@@ -186,8 +216,8 @@ def test_codex_source_alias_refused_before_generator(source, tmp_path, monkeypat
         adapter.build(request(source).revision, adapter.preflight(request(source)))
 
 
-def test_malformed_ownership_unknown_not_absent(source, tmp_path):
-    home = tmp_path / "home"
+def test_malformed_ownership_unknown_not_absent(source, tmp_path, install_home):
+    home = install_home
     record = home / ".gemini/config/skills/.cpp-managed/ownership.json"
     record.parent.mkdir(parents=True)
     record.write_text('{"schema":1,"producer":"claude-power-pack","adapters":')
@@ -198,8 +228,8 @@ def test_malformed_ownership_unknown_not_absent(source, tmp_path):
     assert files(home) == before
 
 
-def test_deferred_surface_is_not_modified(source, tmp_path):
-    home = tmp_path / "home"
+def test_deferred_surface_is_not_modified(source, tmp_path, install_home):
+    home = install_home
     home.mkdir()
     target = home / ".gemini/config"
     report = run_host(registry(home, ("antigravity",), (str(target),)), request(source))
@@ -207,19 +237,19 @@ def test_deferred_surface_is_not_modified(source, tmp_path):
     assert not target.exists()
 
 
-def test_invalid_adoption_never_mutates(source, tmp_path):
-    home = tmp_path / "home"
+def test_invalid_adoption_never_mutates(source, tmp_path, install_home):
+    home = install_home
     result = subprocess.run([sys.executable, str(CLI), "refresh", "--source-root", str(source),
                              "--home", str(home), "--adopt", "antigravity:../outside", "--json"],
                             capture_output=True, text=True)
     assert result.returncode == 2 and not home.exists()
 
 
-def test_bootstrap_io_failure_reports_actual_remaining_state(source, tmp_path, monkeypatch):
+def test_bootstrap_io_failure_reports_actual_remaining_state(source, tmp_path, install_home, monkeypatch):
     from lib.host_update.scope import Scope
     from lib.host_update.source import valid_report
 
-    home = tmp_path / "home"
+    home = install_home
     home.mkdir()
     assert run_host(registry(home, ("antigravity",)), request(source)).exit_code == 0
     ledger = home / ".gemini/config/skills/.cpp-managed/ownership.json"
@@ -242,8 +272,8 @@ def test_bootstrap_io_failure_reports_actual_remaining_state(source, tmp_path, m
     assert run_host(registry(home), request(source), verify_only=True).exit_code == 0
 
 
-def test_qualified_adoption_retains_backup_and_other_adapters_progress(source, tmp_path):
-    home = tmp_path / "home"
+def test_qualified_adoption_retains_backup_and_other_adapters_progress(source, tmp_path, install_home):
+    home = install_home
     home.mkdir()
     assert run_host(registry(home, INCLUDED), request(source)).exit_code == 0
     root = home / ".gemini/config/skills"
@@ -266,8 +296,8 @@ def test_qualified_adoption_retains_backup_and_other_adapters_progress(source, t
     assert guide.read_bytes() == src.read_bytes()
 
 
-def test_foreign_same_name_refuses_only_that_package(source, tmp_path):
-    home = tmp_path / "home"
+def test_foreign_same_name_refuses_only_that_package(source, tmp_path, install_home):
+    home = install_home
     foreign = home / ".claude/skills/boot/SKILL.md"
     foreign.parent.mkdir(parents=True)
     foreign.write_bytes(b"---\nname: boot\ndescription: A different project's skill\n---\nForeign boot\n")
@@ -297,8 +327,8 @@ def test_foreign_same_name_refuses_only_that_package(source, tmp_path):
 
 
 @pytest.mark.parametrize("orphan", [False, True], ids=["edited", "edited-orphan"])
-def test_blocked_package_record_survives_while_safe_packages_refresh(source, tmp_path, orphan):
-    home = tmp_path / "home"
+def test_blocked_package_record_survives_while_safe_packages_refresh(source, tmp_path, install_home, orphan):
+    home = install_home
     home.mkdir()
     builder = source / "lib/antigravity_skills.py"
     original = builder.read_text()
@@ -343,10 +373,10 @@ def test_blocked_package_record_survives_while_safe_packages_refresh(source, tmp
 
 
 @pytest.mark.parametrize("harness", ["pi", "antigravity"], ids=["explicit-default-policy", "agy-opt-in"])
-def test_explicit_default_policy_and_opt_in_copy_have_distinct_partial_policy(source, tmp_path, harness):
+def test_explicit_default_policy_and_opt_in_copy_have_distinct_partial_policy(source, tmp_path, install_home, harness):
     from lib.host_update.pi_adapter import PiAdapter
 
-    home = tmp_path / "home"
+    home = install_home
     home.mkdir()
     if harness == "pi":
         agent = home / ".pi/agent"
@@ -396,8 +426,8 @@ def test_explicit_default_policy_and_opt_in_copy_have_distinct_partial_policy(so
         assert {c.package for c in result.after.conflicts} == {"python-packaging"}
 
 
-def test_partial_policy_cannot_skip_cross_identity_ownership_failure(source, tmp_path):
-    home = tmp_path / "home"
+def test_partial_policy_cannot_skip_cross_identity_ownership_failure(source, tmp_path, install_home):
+    home = install_home
     home.mkdir()
     assert run_host(registry(home, ("antigravity",)), request(source)).exit_code == 0
     adapter = registry(home)[2]

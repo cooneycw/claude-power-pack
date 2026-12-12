@@ -15,8 +15,8 @@ source_template = template_fixture
 pytestmark = pytest.mark.skipif(not shutil.which("git"), reason="git required for real integration")
 
 
-def test_current_checkout_refreshes_all_from_one_revision(source, tmp_path):
-    home = tmp_path / "home"
+def test_current_checkout_refreshes_all_from_one_revision(source, tmp_path, install_home):
+    home = install_home
     home.mkdir()
     assert run_host(registry(home, INCLUDED), request(source)).exit_code == 0
     neighbor = home / ".gemini/config/skills/personal/SKILL.md"
@@ -46,8 +46,8 @@ def test_current_checkout_refreshes_all_from_one_revision(source, tmp_path):
     assert checked.returncode == 0, verification
 
 
-def test_wrong_real_adapter_revision_fails(source, tmp_path, monkeypatch):
-    home = tmp_path / "home"
+def test_wrong_real_adapter_revision_fails(source, tmp_path, install_home, monkeypatch):
+    home = install_home
     home.mkdir()
     adapters = registry(home, INCLUDED)
     original = adapters[2].build

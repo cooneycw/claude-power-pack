@@ -61,6 +61,28 @@ def canonical_source(destination):
     return destination
 
 
+@pytest.fixture(scope="session")
+def shared_canonical(tmp_path_factory):
+    """One canonical input copy per session for tests that only READ it (#2039)."""
+    from tests.shared_tree_integrity import baseline as tree_baseline
+
+    root = canonical_source(tmp_path_factory.mktemp("shared-canonical") / "inputs")
+    return root, tree_baseline(root)
+
+
+@pytest.fixture
+def readonly_canonical_source(shared_canonical):
+    """The shared copy, verified intact after each consumer (membership, type,
+    mode, symlink target, content). A test that edits its inputs, or that the
+    held-old seam patches, must keep calling ``canonical_source`` itself."""
+    from tests.shared_tree_integrity import drift
+
+    root, expected = shared_canonical
+    yield root
+    problems = drift(root, expected)
+    assert not problems, "the shared canonical inputs changed:\n" + "\n".join(problems[:40])
+
+
 def test_canonical_source_ignores_a_probe_removed_after_directory_listing(tmp_path, monkeypatch):
     source = tmp_path / "source"
     source.mkdir()
@@ -210,9 +232,9 @@ def assert_attribution(data, actual, mask):
 
 
 @pytest.mark.parametrize("mask", [0o022, 0o002])
-def test_two_generators_use_independent_parsers_and_identical_inputs(tmp_path, mask):
+def test_two_generators_use_independent_parsers_and_identical_inputs(tmp_path, mask, readonly_canonical_source):
     data = baseline()
-    source = canonical_source(tmp_path / "inputs")
+    source = readonly_canonical_source
     pinned = load(CONTROL / data["generator_path"], "agy_pinned_codex", source)
     candidate = load(ROOT / "scripts/codex-skill-sync.py", "agy_current_codex", source)
     previous = os.umask(mask)
