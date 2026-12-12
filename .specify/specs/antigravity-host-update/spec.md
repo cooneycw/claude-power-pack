@@ -469,3 +469,22 @@ rows and provider-blocked dead-HTTP row remain gaps; guarded file undo does
 not discharge their model observations. Interactive dead-MCP warnings do not
 establish RPC stderr or authenticated runtime identity. No fresh auth, session
 or transcript inspection is authorized by this amendment.
+
+
+## B2b-2a native probe gate subset
+
+B2b-2a delivers only the default-refusing authority gate for a future native
+AGY probe: `lib/host_update/probe_authority.py` behind
+`scripts/agy-native-probe.py` ([reference](../../../docs/scripts/agy-native-probe.md)).
+Every native step (version, help, login, dedicated file-token setup, skill run)
+in both authentication lanes refuses before any callback unless a schema-1
+recorded ruling names this issue, run, full reviewed head, lane and operation
+inside a timezone-aware window of at most 7 days. Unavailable head or unreadable
+record is unknown, never authorized. `run` re-validates immediately before the
+callback. The record is a recorded authority reference, not a signature.
+
+The production callback registry is empty: an authorized run reports unknown.
+B2b-2b registers measured argv for the agy version then in use, under a new
+owner ruling for one lane, and is the first native effectiveness evidence. It
+must not reuse attempt-4 bytes or permissions. #1889 and #1876 remain open and
+PARTIAL; command-derived AGY invocation and runtime receipts (#1886) stay separate.
