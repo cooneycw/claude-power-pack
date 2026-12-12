@@ -58,7 +58,9 @@ runs, creates nothing. Under coordination, the steps run in the lease-granted
 continuation.
 
 1. **Resolve** the parent to an absolute path, so that a recipe that changes
-   directory still finds `TMPDIR`. Without `python3` on PATH, or with an
+   directory still finds `TMPDIR`. `CDPATH` is ignored. A parent that other
+   users can write without the sticky bit is refused, because such a user could
+   replace the new root between allocation and setup. `/tmp` is sticky. Without `python3` on PATH, or with an
    invalid `CPP_GATE_TMP_REMOVE_WAIT_SECONDS`, the gate refuses by name before
    any work. It never runs unprotected.
 2. **Sweep** the parent. A `cg???` entry is removed only when all of these hold:
@@ -72,7 +74,12 @@ continuation.
    never touched. A parent that cannot be listed is reported `unscanned`, and
    the gate refuses: an empty answer there would read as "no live gates".
 3. **Create** the root, take the lock, write the marker. The lock comes first,
-   so there is no moment at which a sweep could take the root.
+   so there is no moment at which a sweep could take the root. The marker is
+   made mode 0600, so it stays readable under any umask. Its write is checked
+   and the marker is re-verified as held before any work; otherwise the gate
+   refuses. `KEEP_BASETEMP=1` is recorded in the marker HERE, so a killed gate's
+   root is kept too. A sweep re-reads the marker under the lock before deleting,
+   and a root a peer already removed counts as done.
 4. **Floor.** `statvfs` on the root reads free bytes and free inodes. The need
    is this gate's budget plus the recorded budget of every other live root
    under the same parent. A live marker with no readable budget is charged the
@@ -81,7 +88,10 @@ continuation.
 
    `FLOW_FINISH_GATE: fail (tmp floor: <parent> has X GiB / N inodes free; K live gate(s) need Y GiB / M inodes; no gate work started)`
 
-5. **Export** `TMPDIR=<root>` and run the gate.
+5. **Export** `TMPDIR=<root>` and run the gate. The gate also exports
+   `CPP_GATE_TMP_PARENT` (the original parent), so CPP's runner keeps its uv
+   cache there (`lib/cicd/runner.py`). A cache under the root would be cold
+   on every gate.
 6. **Remove**, from the gate's EXIT trap, before the exit line. The trap runs
    on success, failure and SIGTERM.
    - The gate closes its own lock descriptor, then waits up to
@@ -104,7 +114,7 @@ The gate prints these lines on stdout, all prefixed `FLOW_FINISH_GATE_TMP`:
 |---|---|---|
 | `CPP_GATE_TMP_BUDGET_GIB` | 20 | GiB charged per live gate. 18-19 GB was the largest measured basetemp. |
 | `CPP_GATE_TMP_INODE_BUDGET` | 1000000 | inodes charged per live gate |
-| `CPP_GATE_TMP_REMOVE_WAIT_SECONDS` | 5 | how long removal waits for children to release the lock: 0-300 seconds, checked before any work |
+| `CPP_GATE_TMP_REMOVE_WAIT_SECONDS` | 5 | how long removal waits for children to release the lock: 0-300 seconds with up to 3 decimals. The startup check and removal use one parser, so a value admitted before the suite is never refused after it. |
 | `KEEP_BASETEMP` | unset | `1` keeps the root for debugging and names it, the same name as Kyle #2751. The keep is recorded in the marker, so later gates' sweeps keep it too. |
 
 Budgets must be positive whole numbers. There is no value that disables the

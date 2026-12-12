@@ -343,12 +343,12 @@ def _gate_lock_fds() -> tuple[int, ...]:
     gate's business, never a reason for a step to fail.
     """
     raw = os.environ.get("CPP_GATE_TMP_LOCK_FD", "")
-    if not raw.isdigit() or int(raw) < 3:
+    if not re.fullmatch(r"[0-9]{1,6}", raw) or not 3 <= int(raw) < 2**20:
         return ()
     fd = int(raw)
     try:
         os.fstat(fd)
-    except OSError:
+    except (OSError, OverflowError, ValueError):
         return ()
     return (fd,)
 

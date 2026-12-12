@@ -43,6 +43,7 @@ _GATE_TMP_PY='
 import errno, fcntl, os, re, shutil, stat, sys, time
 
 FORMAT = "cpp-gate-tmp/1"
+WAIT = re.compile(r"(300(\.0{1,3})?|[0-2]?[0-9]{1,2}(\.[0-9]{1,3})?)")
 NAME = re.compile(r"^cg[A-Za-z0-9]{3}$")
 MARKER = ".cpp-gate"
 UID = os.geteuid()
@@ -117,7 +118,24 @@ def roots(parent):
     return [os.path.join(parent, n) for n in sorted(names) if NAME.match(n)]
 
 def kept_on_purpose(head):
-    return "\nkeep\n" in head
+    return "\nkeep\n" in head or " keep=1" in head.split("\n", 1)[0]
+
+def reread(fd):
+    """The marker as it is NOW, read under the lock (a keep can be appended)."""
+    try:
+        return os.pread(fd, 256, 0).decode("ascii", "replace")
+    except OSError:
+        return ""
+
+def destroy_if_present(root):
+    """A peer (another gate sweeping, or the owner exiting) may have removed the
+    root between our verification and our lock: that is cleanup done, not an
+    error that should stop this gate."""
+    try:
+        destroy(root)
+        return True
+    except FileNotFoundError:
+        return False
 
 def cmd_sweep(parent):
     removed = kept = 0
@@ -137,11 +155,14 @@ def cmd_sweep(parent):
             if kept_on_purpose(head) or not try_lock(fd):
                 kept += 1
                 continue
+            if kept_on_purpose(reread(fd)):
+                kept += 1
+                continue
             size = allocated(root)
-            destroy(root)
-            removed += 1
-            freed += size
-            print(f"GATE_TMP_SWEPT: {root} ({size} bytes)")
+            if destroy_if_present(root):
+                removed += 1
+                freed += size
+                print(f"GATE_TMP_SWEPT: {root} ({size} bytes)")
         finally:
             os.close(fd)
     print(f"GATE_TMP_SWEEP: removed={removed} kept={kept} freed={freed} examined={len(found)}")
@@ -216,7 +237,9 @@ def cmd_remove(root, wait):
                 return 1
             time.sleep(0.2)
         size = allocated(root)
-        destroy(root)
+        if not destroy_if_present(root):
+            print(f"GATE_TMP_REMOVE: removed {root} (already removed by a peer sweep)")
+            return 0
     finally:
         os.close(fd)
     print(f"GATE_TMP_REMOVE: removed {root} ({size} bytes)")
@@ -236,10 +259,35 @@ if verb == "probe":
 if verb == "floor":
     sys.exit(cmd_floor(args[0], positive(args[1], "CPP_GATE_TMP_BUDGET_GIB"), positive(args[2], "CPP_GATE_TMP_INODE_BUDGET")))
 if verb == "remove":
-    if not re.fullmatch(r"[0-9]{1,3}(\.[0-9]{1,3})?", args[1]) or float(args[1]) > 300:
+    if not WAIT.fullmatch(args[1]):
         print(f"GATE_TMP_REMOVE: retained {args[0]} (wait {args[1]!r} is not 0-300 seconds)")
         sys.exit(1)
     sys.exit(cmd_remove(args[0], float(args[1])))
+if verb == "verify":
+    # A new root, right after setup: the marker must be readable,
+    # verified, and held by us (a failed write or an odd umask would otherwise
+    # leave a live root no sweep or floor can see).
+    got = marker_fd(args[0], want_head=True)
+    if got is None:
+        print("GATE_TMP_VERIFY: unverified")
+        sys.exit(1)
+    fd, head = got
+    try:
+        held = not try_lock(fd)
+    finally:
+        os.close(fd)
+    print("GATE_TMP_VERIFY: " + ("held" if held else "free"))
+    sys.exit(0 if held else 1)
+if verb == "wait":
+    sys.exit(0 if WAIT.fullmatch(args[0]) else 1)
+if verb == "parent":
+    # A parent another user may write into without the sticky bit lets that
+    # user replace our new root between allocation and setup: refuse it.
+    st = os.stat(args[0])
+    if st.st_mode & stat.S_IWOTH and not st.st_mode & stat.S_ISVTX:
+        print(f"{args[0]} is writable by other users without the sticky bit")
+        sys.exit(1)
+    sys.exit(0)
 if verb == "lock":
     fd = int(args[0])
     sys.exit(0 if try_lock(fd) else 1)
@@ -272,7 +320,9 @@ gate_tmp_begin() {
         return 1
     fi
     local wait="${CPP_GATE_TMP_REMOVE_WAIT_SECONDS:-5}"
-    if [[ ! "$wait" =~ ^[0-9]{1,3}(\.[0-9]{1,3})?$ ]] || (( ${wait%%.*} > 300 )); then
+    # ONE parser for this check and for removal (counter-model review, pass 2):
+    # a value admitted here must never be refused after the suite has run.
+    if ! _gate_tmp_py wait "$wait"; then
         GATE_TMP_REFUSAL="tmp root: CPP_GATE_TMP_REMOVE_WAIT_SECONDS must be 0-300 seconds, got '$wait'"
         return 1
     fi
@@ -285,12 +335,16 @@ gate_tmp_begin() {
     # ABSOLUTE, so a recipe that changes directory still finds TMPDIR (a
     # relative one would resolve elsewhere, and Python would fall back to the
     # system temp - the leak this exists to stop).
-    parent="$(cd "$parent" 2>/dev/null && pwd -P)" || parent=""
+    parent="$(CDPATH='' cd -- "$parent" 2>/dev/null && pwd -P)" || parent=""
     if [[ -z "$parent" ]]; then
         GATE_TMP_REFUSAL="tmp root: parent ${TMPDIR:-/tmp} could not be resolved"
         return 1
     fi
-    parent="${parent%/}"
+    local unsafe
+    if ! unsafe="$(_gate_tmp_py parent "$parent" 2>&1)"; then
+        GATE_TMP_REFUSAL="tmp root: unsafe parent: ${unsafe:-$parent could not be checked}"
+        return 1
+    fi
     local sweep
     sweep="$(_gate_tmp_py sweep "$parent" 2>&1)"
     local sweep_rc=$?
@@ -300,7 +354,7 @@ gate_tmp_begin() {
         return 1
     fi
     local root
-    if ! root="$(mktemp -d "$parent/cgXXX" 2>/dev/null)"; then
+    if ! root="$(mktemp -d "${parent%/}/cgXXX" 2>/dev/null)"; then
         GATE_TMP_REFUSAL="tmp root: could not create a private directory under $parent"
         return 1
     fi
@@ -324,7 +378,17 @@ gate_tmp_begin() {
         return 1
     fi
     local budget="${CPP_GATE_TMP_BUDGET_GIB:-$GATE_TMP_DEFAULT_GIB}" inodes="${CPP_GATE_TMP_INODE_BUDGET:-$GATE_TMP_DEFAULT_INODES}"
-    printf '%s uid=%s pid=%s start=%s budget_gib=%s inodes=%s\n' "$GATE_TMP_FORMAT" "$(id -u)" "$$" "$(date +%s)" "$budget" "$inodes" >&"$GATE_TMP_FD"
+    # KEEP_BASETEMP is recorded HERE, under the lock, so a killed gate's root
+    # is kept too and no sweep can read a marker without it.
+    local keep=""
+    [[ "${KEEP_BASETEMP:-}" != "1" ]] || keep=" keep=1"
+    chmod 0600 "$root/.cpp-gate"
+    if ! printf '%s uid=%s pid=%s start=%s budget_gib=%s inodes=%s%s\n' "$GATE_TMP_FORMAT" "$(id -u)" "$$" "$(date +%s)" \
+            "$budget" "$inodes" "$keep" >&"$GATE_TMP_FD" \
+        || ! _gate_tmp_py verify "$root" >/dev/null; then
+        GATE_TMP_REFUSAL="tmp root: the ownership marker in $root could not be written and verified"
+        return 1
+    fi
     echo "FLOW_FINISH_GATE_TMP: $root"
     local floor
     floor="$(_gate_tmp_py floor "$root" "$budget" "$inodes" 2>&1)"
@@ -336,6 +400,9 @@ gate_tmp_begin() {
         [[ "$floor" == GATE_TMP_FLOOR:* ]] || GATE_TMP_REFUSAL="tmp floor: could not be read ($floor)"
         return 1
     fi
+    # The temp dir this gate started from, for state that must OUTLIVE the run
+    # (CPP's runner keeps its uv cache there, lib/cicd/runner.py).
+    export CPP_GATE_TMP_PARENT="$parent"
     export TMPDIR="$root"
     # The lock's descriptor number, for CPP's runner (lib/cicd/steps.py), which
     # launches each step with close_fds and hands this one on explicitly.
@@ -353,8 +420,7 @@ gate_tmp_end() {
     local root="$GATE_TMP_ROOT"
     GATE_TMP_ROOT=""
     if [[ "${KEEP_BASETEMP:-}" == "1" ]]; then
-        # Recorded in the marker, so a later gate's sweep keeps it too.
-        [[ -z "$GATE_TMP_FD" ]] || printf 'keep\n' >&"$GATE_TMP_FD"
+        # Already recorded in the marker at creation, so sweeps keep it.
         echo "FLOW_FINISH_GATE_TMP: retained $root (KEEP_BASETEMP=1; sweeps keep it; delete it yourself: chmod -R u+w then rm -rf)"
         return 0
     fi

@@ -122,5 +122,8 @@ cd "$work" || {
 echo "FLOW_FINISH_GATE_CONTROL_PATH: isolated"
 # Isolating cwd does not isolate the admission flag inherited through HOME.
 [ ! -e "$work/no-coordination-admission" ] || exit 2
+# A small scratch-root budget (#2048), so a case is decided by its recipe and
+# never by this host's free disk.
 CPP_COORDINATION_ADMISSION_FILE="$work/no-coordination-admission" \
+    CPP_GATE_TMP_BUDGET_GIB=1 CPP_GATE_TMP_INODE_BUDGET=1000 \
     PATH="$work/bin:$PATH" FLOW_GATE_CPP_DIR="$(_cpp_dir "$work")" bash "$gate"
