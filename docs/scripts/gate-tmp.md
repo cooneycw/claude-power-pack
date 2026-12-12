@@ -30,7 +30,7 @@ The terms match Kyle #2751, which solves the same problem for Kyle's gates.
 |---|---|
 | supervisor root | `<parent>/cgXXX`, mode 0700. The parent is the caller's `TMPDIR`, or `/tmp`. |
 | ownership marker | `<root>/.cpp-gate`, one line: `cpp-gate-tmp/1 uid=<uid> pid=<pid> start=<epoch> budget_gib=<N> inodes=<M>`. It is only ever opened with `O_NOFOLLOW`. |
-| lifetime lock | `flock(2)` on the marker's open file description. The gate takes it before it writes the marker line. Every child the gate starts inherits it. |
+| lifetime lock | `flock(2)` on the marker's open file description. The gate takes it before it writes the marker line. Every child the gate starts inherits it. CPP's own runner (`lib/cicd/steps.py`) launches each step with `close_fds` in its own session, so the gate exports the descriptor number as `CPP_GATE_TMP_LOCK_FD` and the runner passes that one descriptor on to the step (`pass_fds`). Bash 4.1+ allocates the descriptor; macOS's bash 3.2 uses fixed fd 8. |
 | child temp root | The root itself, exported as `TMPDIR` for the whole gate run. |
 
 Because `TMPDIR` is the root:
@@ -57,17 +57,23 @@ The gate does this in gate mode only. `--enrolment-only`, which Woodpecker
 runs, creates nothing. Under coordination, the steps run in the lease-granted
 continuation.
 
-1. **Sweep** the parent. A `cg???` entry is removed only when all of these hold:
+1. **Resolve** the parent to an absolute path, so that a recipe that changes
+   directory still finds `TMPDIR`. Without `python3` on PATH, or with an
+   invalid `CPP_GATE_TMP_REMOVE_WAIT_SECONDS`, the gate refuses by name before
+   any work. It never runs unprotected.
+2. **Sweep** the parent. A `cg???` entry is removed only when all of these hold:
    - it is a real directory (not a symlink), owned by us, with mode 0700;
    - its marker is a regular file, owned by us, with the expected format and our
      uid;
-   - its lock is free.
+   - its lock is free;
+   - it was not kept with `KEEP_BASETEMP=1`.
 
    Anything else is kept and counted. A legacy `/tmp/pytest-of-<user>` tree is
-   never touched.
-2. **Create** the root, take the lock, write the marker. The lock comes first,
+   never touched. A parent that cannot be listed is reported `unscanned`, and
+   the gate refuses: an empty answer there would read as "no live gates".
+3. **Create** the root, take the lock, write the marker. The lock comes first,
    so there is no moment at which a sweep could take the root.
-3. **Floor.** `statvfs` on the root reads free bytes and free inodes. The need
+4. **Floor.** `statvfs` on the root reads free bytes and free inodes. The need
    is this gate's budget plus the recorded budget of every other live root
    under the same parent. A live marker with no readable budget is charged the
    default. A stale root, whose lock is free, is not charged. Below the need,
@@ -75,8 +81,8 @@ continuation.
 
    `FLOW_FINISH_GATE: fail (tmp floor: <parent> has X GiB / N inodes free; K live gate(s) need Y GiB / M inodes; no gate work started)`
 
-4. **Export** `TMPDIR=<root>` and run the gate.
-5. **Remove**, from the gate's EXIT trap, before the exit line. The trap runs
+5. **Export** `TMPDIR=<root>` and run the gate.
+6. **Remove**, from the gate's EXIT trap, before the exit line. The trap runs
    on success, failure and SIGTERM.
    - The gate closes its own lock descriptor, then waits up to
      `CPP_GATE_TMP_REMOVE_WAIT_SECONDS` (default 5) for the lock to come free.
@@ -98,8 +104,8 @@ The gate prints these lines on stdout, all prefixed `FLOW_FINISH_GATE_TMP`:
 |---|---|---|
 | `CPP_GATE_TMP_BUDGET_GIB` | 20 | GiB charged per live gate. 18-19 GB was the largest measured basetemp. |
 | `CPP_GATE_TMP_INODE_BUDGET` | 1000000 | inodes charged per live gate |
-| `CPP_GATE_TMP_REMOVE_WAIT_SECONDS` | 5 | how long removal waits for children to release the lock |
-| `KEEP_BASETEMP` | unset | `1` keeps the root for debugging, and names it (the same name as Kyle #2751) |
+| `CPP_GATE_TMP_REMOVE_WAIT_SECONDS` | 5 | how long removal waits for children to release the lock: 0-300 seconds, checked before any work |
+| `KEEP_BASETEMP` | unset | `1` keeps the root for debugging and names it, the same name as Kyle #2751. The keep is recorded in the marker, so later gates' sweeps keep it too. |
 
 Budgets must be positive whole numbers. There is no value that disables the
 floor: `0` or a non-number is refused by name. The test suite pins small
@@ -120,8 +126,15 @@ so that a fixture gate's admission never depends on the host's free disk.
   user are seen only through the free-space read itself: what they have already
   written is subtracted, but what they will write is not reserved. Lease-side
   admission across hosts and projects stays with Kyle (#2751).
-- **No python3.** The gate runs unmanaged and says so: there is no root, no
-  floor and no sweep.
+- **Descendants that close descriptors.** CPP's runner passes the lock on. Any
+  other tool that closes inherited descriptors and outlives the gate drops it.
+  Examples are a daemonizing helper, or pytest-xdist workers once their parent
+  pytest is gone.
+- **Bash 3.2 (macOS) is untested here.** That branch uses fixed fd 8. A nested
+  gate's fd 8 replaces the enclosing gate's inherited copy in that process only.
+- **A same-uid process renaming entries in the parent** between verification
+  and removal is outside the threat model. `/tmp` is sticky, so other users
+  cannot rename our entries, and `shutil.rmtree` walks by descriptor.
 - **A root whose marker was never written** (a crash between `mktemp` and the
   lock) is unverifiable, so it is never swept. It is an empty directory.
 

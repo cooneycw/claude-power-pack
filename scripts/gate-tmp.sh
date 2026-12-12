@@ -106,23 +106,35 @@ def destroy(root):
                 pass
     shutil.rmtree(root)
 
+class ScanError(Exception):
+    """The parent could not be listed: an empty answer would read as no gates."""
+
 def roots(parent):
     try:
         names = os.listdir(parent)
-    except OSError:
-        return []
+    except OSError as e:
+        raise ScanError(f"{parent}: {e.strerror or e}") from e
     return [os.path.join(parent, n) for n in sorted(names) if NAME.match(n)]
+
+def kept_on_purpose(head):
+    return "\nkeep\n" in head
 
 def cmd_sweep(parent):
     removed = kept = 0
     freed = 0
-    for root in roots(parent):
-        fd = marker_fd(root)
-        if fd is None:
+    try:
+        found = roots(parent)
+    except ScanError as e:
+        print(f"GATE_TMP_SWEEP: unscanned ({e})")
+        return 3
+    for root in found:
+        got = marker_fd(root, want_head=True)
+        if got is None:
             kept += 1
             continue
+        fd, head = got
         try:
-            if not try_lock(fd):
+            if kept_on_purpose(head) or not try_lock(fd):
                 kept += 1
                 continue
             size = allocated(root)
@@ -132,7 +144,7 @@ def cmd_sweep(parent):
             print(f"GATE_TMP_SWEPT: {root} ({size} bytes)")
         finally:
             os.close(fd)
-    print(f"GATE_TMP_SWEEP: removed={removed} kept={kept} freed={freed}")
+    print(f"GATE_TMP_SWEEP: removed={removed} kept={kept} freed={freed} examined={len(found)}")
     return 0
 
 def cmd_probe(root):
@@ -157,7 +169,12 @@ def cmd_floor(root, budget_gib, inode_budget):
     live = 1
     need_gib, need_inodes = budget_gib, inode_budget
     me = os.path.realpath(root)
-    for other in roots(parent):
+    try:
+        others = roots(parent)
+    except ScanError as e:
+        print(f"GATE_TMP_FLOOR: refused (the live gates under {parent} could not be read: {e})")
+        return 1
+    for other in others:
         if os.path.realpath(other) == me:
             continue
         got = marker_fd(other, want_head=True)
@@ -219,6 +236,9 @@ if verb == "probe":
 if verb == "floor":
     sys.exit(cmd_floor(args[0], positive(args[1], "CPP_GATE_TMP_BUDGET_GIB"), positive(args[2], "CPP_GATE_TMP_INODE_BUDGET")))
 if verb == "remove":
+    if not re.fullmatch(r"[0-9]{1,3}(\.[0-9]{1,3})?", args[1]) or float(args[1]) > 300:
+        print(f"GATE_TMP_REMOVE: retained {args[0]} (wait {args[1]!r} is not 0-300 seconds)")
+        sys.exit(1)
     sys.exit(cmd_remove(args[0], float(args[1])))
 if verb == "lock":
     fd = int(args[0])
@@ -230,6 +250,7 @@ GATE_TMP_FORMAT="cpp-gate-tmp/1"
 GATE_TMP_REFUSAL=""
 GATE_TMP_ROOT=""
 GATE_TMP_FD=""
+GATE_TMP_WAIT=""
 GATE_TMP_DEFAULT_GIB=20
 GATE_TMP_DEFAULT_INODES=1000000
 
@@ -243,20 +264,41 @@ _gate_tmp_py() {
 # start, 1 with GATE_TMP_REFUSAL set when it must not.
 gate_tmp_begin() {
     GATE_TMP_REFUSAL=""
+    # No python3 is a REFUSAL, not an unmanaged run: the gate this protects is
+    # exactly the one that would fill the disk (counter-model review, #2048).
+    # flow's preflight already requires a Python 3 for the CPP runner.
     if ! command -v python3 >/dev/null 2>&1; then
-        echo "FLOW_FINISH_GATE_TMP: unmanaged (python3 unavailable: no private root, no free-space floor, no sweep)"
-        return 0
+        GATE_TMP_REFUSAL="tmp root: python3 is not on PATH, so no private root, free-space floor or sweep can be set up"
+        return 1
     fi
+    local wait="${CPP_GATE_TMP_REMOVE_WAIT_SECONDS:-5}"
+    if [[ ! "$wait" =~ ^[0-9]{1,3}(\.[0-9]{1,3})?$ ]] || (( ${wait%%.*} > 300 )); then
+        GATE_TMP_REFUSAL="tmp root: CPP_GATE_TMP_REMOVE_WAIT_SECONDS must be 0-300 seconds, got '$wait'"
+        return 1
+    fi
+    GATE_TMP_WAIT="$wait"
     local parent="${TMPDIR:-/tmp}"
-    parent="${parent%/}"
-    [[ -n "$parent" ]] || parent="/"
     if [[ ! -d "$parent" ]]; then
         GATE_TMP_REFUSAL="tmp root: parent $parent is not a directory"
         return 1
     fi
+    # ABSOLUTE, so a recipe that changes directory still finds TMPDIR (a
+    # relative one would resolve elsewhere, and Python would fall back to the
+    # system temp - the leak this exists to stop).
+    parent="$(cd "$parent" 2>/dev/null && pwd -P)" || parent=""
+    if [[ -z "$parent" ]]; then
+        GATE_TMP_REFUSAL="tmp root: parent ${TMPDIR:-/tmp} could not be resolved"
+        return 1
+    fi
+    parent="${parent%/}"
     local sweep
     sweep="$(_gate_tmp_py sweep "$parent" 2>&1)"
+    local sweep_rc=$?
     [[ -z "$sweep" ]] || printf '%s\n' "$sweep" | sed 's/^GATE_TMP_/FLOW_FINISH_GATE_TMP_/'
+    if [[ "$sweep_rc" -ne 0 ]]; then
+        GATE_TMP_REFUSAL="tmp root: the parent could not be swept (${sweep##*$'\n'})"
+        return 1
+    fi
     local root
     if ! root="$(mktemp -d "$parent/cgXXX" 2>/dev/null)"; then
         GATE_TMP_REFUSAL="tmp root: could not create a private directory under $parent"
@@ -267,7 +309,16 @@ gate_tmp_begin() {
     # Lock BEFORE the marker says what this is: until the line is written a sweep
     # reads the root as unverified and keeps it, and once it is written the lock
     # is already held. There is no instant at which a sweep could take it.
-    exec {GATE_TMP_FD}>>"$root/.cpp-gate"
+    # Bash 4.1+ allocates the descriptor; macOS's bash 3.2 has no `{var}`
+    # redirection, so it gets fixed fd 8 (the gate already uses 9). Under 3.2 a
+    # NESTED gate's fd 8 replaces the enclosing gate's inherited copy in this
+    # process only - the enclosing gate itself still holds its lock.
+    if (( BASH_VERSINFO[0] > 4 || (BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] >= 1) )); then
+        eval 'exec {GATE_TMP_FD}>>"$root/.cpp-gate"'
+    else
+        exec 8>>"$root/.cpp-gate"
+        GATE_TMP_FD=8
+    fi
     if ! _gate_tmp_py lock "$GATE_TMP_FD"; then
         GATE_TMP_REFUSAL="tmp root: could not take the lifetime lock on $root"
         return 1
@@ -286,6 +337,9 @@ gate_tmp_begin() {
         return 1
     fi
     export TMPDIR="$root"
+    # The lock's descriptor number, for CPP's runner (lib/cicd/steps.py), which
+    # launches each step with close_fds and hands this one on explicitly.
+    export CPP_GATE_TMP_LOCK_FD="$GATE_TMP_FD"
     return 0
 }
 
@@ -299,17 +353,24 @@ gate_tmp_end() {
     local root="$GATE_TMP_ROOT"
     GATE_TMP_ROOT=""
     if [[ "${KEEP_BASETEMP:-}" == "1" ]]; then
-        echo "FLOW_FINISH_GATE_TMP: retained $root (KEEP_BASETEMP=1; delete it yourself: chmod -R u+w then rm -rf)"
+        # Recorded in the marker, so a later gate's sweep keeps it too.
+        [[ -z "$GATE_TMP_FD" ]] || printf 'keep\n' >&"$GATE_TMP_FD"
+        echo "FLOW_FINISH_GATE_TMP: retained $root (KEEP_BASETEMP=1; sweeps keep it; delete it yourself: chmod -R u+w then rm -rf)"
         return 0
     fi
     if [[ -n "$GATE_TMP_FD" ]]; then
-        exec {GATE_TMP_FD}>&-
+        eval "exec ${GATE_TMP_FD}>&-"
         GATE_TMP_FD=""
     fi
-    _gate_tmp_py remove "$root" "${CPP_GATE_TMP_REMOVE_WAIT_SECONDS:-5}" 2>&1 | sed 's/^GATE_TMP_REMOVE/FLOW_FINISH_GATE_TMP/'
+    _gate_tmp_py remove "$root" "${GATE_TMP_WAIT:-5}" 2>&1 | sed 's/^GATE_TMP_REMOVE/FLOW_FINISH_GATE_TMP/'
 }
 
 if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+    # The family's exit line, on direct execution only and only with no EXIT
+    # trap already set, so sourcing this never replaces the gate's own trap.
+    if [[ -z "$(trap -p EXIT 2>/dev/null)" ]]; then
+        trap 'printf "GATE_TMP_EXIT=%d\n" "$?" >&2' EXIT
+    fi
     case "${1:-}" in
         sweep|probe|floor|remove) _gate_tmp_py "$@"; exit $? ;;
         *) echo "usage: gate-tmp.sh sweep <parent> | probe <root> | floor <root> <GiB> <inodes> | remove <root> <wait-seconds>" >&2; exit 2 ;;

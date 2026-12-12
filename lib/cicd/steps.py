@@ -331,6 +331,28 @@ class StepDef:
         return d
 
 
+def _gate_lock_fds() -> tuple[int, ...]:
+    """The finish gate's scratch-root lifetime lock, to hand on to a step.
+
+    flow-finish-gate.sh (issue #2048, scripts/gate-tmp.sh) holds a flock on its
+    scratch root and exports the descriptor number as CPP_GATE_TMP_LOCK_FD. A
+    step launched with Python's default close_fds=True in its own session would
+    drop it, so a gate killed while `make verify` ran on would see the lock free
+    and delete the tree under a live pytest. Passing it keeps the root while any
+    step still runs. Anything not an open descriptor is ignored: the lock is the
+    gate's business, never a reason for a step to fail.
+    """
+    raw = os.environ.get("CPP_GATE_TMP_LOCK_FD", "")
+    if not raw.isdigit() or int(raw) < 3:
+        return ()
+    fd = int(raw)
+    try:
+        os.fstat(fd)
+    except OSError:
+        return ()
+    return (fd,)
+
+
 class ShellStep:
     """Execute a shell command with timeout and retry support.
 
@@ -536,6 +558,7 @@ class ShellStep:
                 cwd=cwd,
                 env=env,
                 start_new_session=True,  # own process group -> whole tree killable on timeout
+                pass_fds=_gate_lock_fds(),  # keep the gate's scratch root while this step runs (#2048)
             )
         except OSError as e:
             return StepResult(

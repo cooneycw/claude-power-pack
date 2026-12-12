@@ -9,7 +9,7 @@
  "good_exit": 0,
  "good_signal": "^GATE_TMP_CONTROL: GOOD$",
  "detect_signal": "^GATE_TMP_CONTROL: BAD$",
- "limits": "Covers the LIBRARY's three protections in isolation - the free-space floor (bytes, inodes, and a live neighbour's recorded budget), the stale sweep (only verified, lock-free cg??? roots), and lock-aware removal - each against a parent directory the case builds. NOT covered here: that flow-finish-gate.sh calls the library on every exit path; that is tests/test_gate_tmp.py's gate-level half (ok, fail, SIGTERM to the group, timeout, SIGTERM/SIGKILL to the shell alone, KEEP_BASETEMP, refusal before work, a concurrent live gate). NOT covered anywhere: gates that do not use this library (Kyle gates, other disk users) are seen only through the free-space read (R4), and a gate killed while a child survives keeps its root until a later sweep (R3, #1964). A protection that fires without its own line ('refused', 'kept=1', 'retained') is ERROR, not BAD, so a crash cannot read as detection.",
+ "limits": "Covers the LIBRARY's three protections in isolation - the free-space floor (bytes, inodes, and a live neighbour's recorded budget), the stale sweep (only verified, lock-free cg??? roots not kept with KEEP_BASETEMP, and a named refusal when the parent cannot be listed), and lock-aware removal - each against a parent directory the case builds. NOT covered here: that flow-finish-gate.sh calls the library on every exit path; that is tests/test_gate_tmp.py's gate-level half (ok, fail, SIGTERM to the group, timeout, SIGTERM/SIGKILL to the shell alone, KEEP_BASETEMP, refusal before work, a concurrent live gate). NOT covered anywhere: gates that do not use this library (Kyle gates, other disk users) are seen only through the free-space read (R4), and a gate killed while a child survives keeps its root until a later sweep (R3, #1964). A protection that fires without its own line ('refused', 'kept=1', 'retained') is ERROR, not BAD, so a crash cannot read as detection.",
  "cases": [
   {
    "name": "good-floor-headroom",
@@ -60,6 +60,16 @@
    "name": "bad-child-holds-lock-at-removal",
    "input": "cases/bad-child-holds-lock-at-removal",
    "expect": "BAD"
+  },
+  {
+   "name": "bad-unreadable-parent",
+   "input": "cases/bad-unreadable-parent",
+   "expect": "BAD"
+  },
+  {
+   "name": "bad-kept-root-swept",
+   "input": "cases/bad-kept-root-swept",
+   "expect": "BAD"
   }
  ],
  "anchors": [
@@ -76,8 +86,8 @@
   {
    "name": "sweep-respects-the-lock",
    "protection": "a root whose lifetime lock is held is never swept (bad-live-root-kept)",
-   "find": "            if not try_lock\\(fd\\):\\n                kept \\+= 1",
-   "replace": "            if False:\n                kept += 1",
+   "find": "            if kept_on_purpose\\(head\\) or not try_lock\\(fd\\):",
+   "replace": "            if kept_on_purpose(head):",
    "count": 1,
    "expect": "caught"
   },
@@ -118,6 +128,22 @@
    "protection": "a root holding a 0500 directory is still removed (good-readonly-tree-removed)",
    "find": "                    os.chmod\\(path, stat.S_IMODE\\(st.st_mode\\) \\| 0o700, follow_symlinks=False\\)",
    "replace": "                    pass",
+   "count": 1,
+   "expect": "caught"
+  },
+  {
+   "name": "unlistable-parent-is-named",
+   "protection": "a parent that cannot be listed is reported unscanned, never as an empty scan (bad-unreadable-parent)",
+   "find": "        raise ScanError\\(f\"\\{parent\\}: \\{e.strerror or e\\}\"\\) from e",
+   "replace": "        return []",
+   "count": 1,
+   "expect": "caught"
+  },
+  {
+   "name": "kept-roots-survive-sweeps",
+   "protection": "a root retained with KEEP_BASETEMP=1 is never swept (bad-kept-root-swept)",
+   "find": "    return \"\\\\nkeep\\\\n\" in head",
+   "replace": "    return False",
    "count": 1,
    "expect": "caught"
   }

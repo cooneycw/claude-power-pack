@@ -97,7 +97,20 @@ with tempfile.TemporaryDirectory(prefix="gate-tmp-control-") as tmp:
         if case["verb"] == "floor":
             mine = plant(parent, "cgMin")
             if case.get("neighbour") == "live-huge":
-                holder = hold(plant(parent, "cgNbr", budget=HUGE))
+                neighbour = plant(parent, "cgNbr", budget=HUGE)
+                first = run("floor", str(mine), "1", "1")
+                if first.returncode != 0:
+                    verdict("ERROR", "baseline not admitted before the neighbour went live\n" + first.stdout)
+                    sys.exit(EXIT[outcome])
+                holder = hold(neighbour)
+            # ATTRIBUTION (counter-model review): the same root must be admitted
+            # on the smallest budgets with no live neighbour first, so a refusal
+            # below comes from the shortage THIS case plants and not from a host
+            # that is short on the other resource anyway.
+            baseline = run("floor", str(mine), "1", "1") if holder is None else None
+            if baseline is not None and baseline.returncode != 0:
+                verdict("ERROR", "baseline not admitted; this host cannot attribute a refusal\n" + baseline.stdout)
+                sys.exit(EXIT[outcome])
             budget = HUGE if case["budget"] == "huge" else case["budget"]
             inodes = HUGE if case["inodes"] == "huge" else case["inodes"]
             got = run("floor", str(mine), budget, inodes)
@@ -114,6 +127,13 @@ with tempfile.TemporaryDirectory(prefix="gate-tmp-control-") as tmp:
             elif kind == "live":
                 entry = plant(parent, "cgLiv")
                 holder = hold(entry)
+            elif kind == "kept":
+                entry = plant(parent, "cgKep")
+                with open(entry / ".cpp-gate", "a") as marker:
+                    marker.write("keep\n")
+            elif kind == "unreadable-parent":
+                entry = plant(parent, "cgLiv")
+                holder = hold(entry)
             elif kind == "unmarked":
                 entry = parent / "cgNom"
                 entry.mkdir(mode=0o700)
@@ -124,9 +144,24 @@ with tempfile.TemporaryDirectory(prefix="gate-tmp-control-") as tmp:
                 target = plant(elsewhere, "cgTgt")
                 entry = parent / "cgSym"
                 entry.symlink_to(target, target_is_directory=True)
-            got = run("sweep", str(parent))
+            if kind == "unreadable-parent":
+                parent.chmod(0o300)
+            try:
+                got = run("sweep", str(parent))
+            finally:
+                parent.chmod(0o700)
             gone = not os.path.lexists(entry)
-            if gone and "removed=1" in got.stdout:
+            if kind == "unreadable-parent":
+                # The live root must survive AND the sweep must say it could
+                # not look - an empty scan reported as "removed=0 kept=0" is
+                # the defect, even though it deletes nothing.
+                if not gone and got.returncode == 3 and "GATE_TMP_SWEEP: unscanned (" in got.stdout:
+                    verdict("BAD", got.stdout)
+                elif not gone and "kept=0" in got.stdout:
+                    verdict("GOOD", got.stdout)
+                else:
+                    verdict("ERROR", got.stdout + got.stderr)
+            elif gone and "removed=1" in got.stdout:
                 verdict("GOOD", got.stdout)
             elif not gone and "removed=0 kept=1" in got.stdout:
                 verdict("BAD", got.stdout)

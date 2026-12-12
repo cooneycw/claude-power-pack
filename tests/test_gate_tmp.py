@@ -314,12 +314,18 @@ def test_a_gate_removes_its_root_whatever_the_verdict(tmp_path: Path, mode: str)
     assert got.stderr.rstrip().splitlines()[-1].startswith("FLOW_FINISH_GATE_EXIT="), "exit line stays last"
 
 
-def test_keep_basetemp_keeps_the_root_and_names_it(tmp_path: Path) -> None:
+def test_keep_basetemp_keeps_the_root_across_later_gates(tmp_path: Path) -> None:
+    """KEEP_BASETEMP=1 is for inspection, so a later gate's sweep must not
+    delete it before anyone looks (counter-model review, #2048)."""
     got, private = run_gate(tmp_path, KEEP_BASETEMP="1")
     root = announced_root(got.stdout)
     assert f"FLOW_FINISH_GATE_TMP: retained {root} (KEEP_BASETEMP=1" in got.stdout
+    assert lock_is_free(root), "precondition: the keeping gate has exited"
+    second = tmp_path / "second"
+    second.mkdir()
+    again, _ = run_gate(second, TMPDIR=str(private))
+    assert "removed=0 kept=1" in again.stdout, again.stdout
     assert (root / "pytest-of-test" / "pytest-0" / "blob").exists()
-    assert "removed=1" in lib("sweep", str(private)).stdout, "kept, it is still an ordinary stale root"
 
 
 def test_below_the_floor_the_gate_refuses_by_name_before_any_work(tmp_path: Path) -> None:
@@ -332,9 +338,99 @@ def test_below_the_floor_the_gate_refuses_by_name_before_any_work(tmp_path: Path
 
 
 def test_the_ci_enrolment_mode_creates_no_root(tmp_path: Path) -> None:
-    got, private = run_gate(tmp_path, "--enrolment-only")
+    """Woodpecker's shape. It must REACH the enrolment decision (a gate that
+    died on a missing helper would also leave no root), and touch nothing."""
+    got, private = run_gate(tmp_path, "--enrolment-only", "--branch", "issue-1-x")
+    assert got.stdout.startswith("FLOW_FINISH_GATE_COUNTER_MODEL: "), got.stdout + got.stderr
+    assert re.search(r"^FLOW_FINISH_GATE: fail \(counter-model line ", got.stdout, re.MULTILINE), got.stdout
     assert "FLOW_FINISH_GATE_TMP" not in got.stdout
     assert list(private.iterdir()) == []
+
+
+def test_an_unreadable_parent_is_refused_never_read_as_empty(tmp_path: Path) -> None:
+    """A parent the gate can write and search but not LIST: the live gates in it
+    are unknown, so neither the sweep nor the floor may answer as if alone."""
+    if os.geteuid() == 0:
+        pytest.skip("root lists any directory")
+    parent = tmp_path / "parent"
+    parent.mkdir()
+    holder_root = plant_root(parent, budget=10 ** 9)
+    holder = Holder(holder_root)
+    parent.chmod(0o300)
+    try:
+        assert not os.access(parent, os.R_OK), "precondition: the parent cannot be listed"
+        sweep = lib("sweep", str(parent))
+        assert sweep.returncode == 3 and "GATE_TMP_SWEEP: unscanned (" in sweep.stdout, sweep.stdout
+        mine = parent / "cgMin"
+        mine.mkdir(mode=0o700)
+        (mine / ".cpp-gate").write_text(f"{FORMAT} uid={os.geteuid()} pid=1 start=1 budget_gib=1 inodes=1\n")
+        floor = lib("floor", str(mine), "1", "1")
+        assert floor.returncode == 1 and "could not be read" in floor.stdout, floor.stdout
+        got, _ = run_gate(tmp_path, TMPDIR=str(parent))
+        assert got.returncode == 1
+        assert "FLOW_FINISH_GATE: fail (tmp root: the parent could not be swept" in got.stdout, got.stdout
+        assert not (tmp_path / "make.tmpdir").exists(), "make never ran"
+    finally:
+        parent.chmod(0o700)
+        holder.release()
+
+
+def test_no_python3_refuses_instead_of_running_unprotected(tmp_path: Path) -> None:
+    """A PATH with make and everything else but no python3 must not run the
+    suite with the old /tmp behaviour (counter-model review, #2048)."""
+    bindir = tmp_path / "nopython"
+    bindir.mkdir()
+    for directory in ("/usr/local/bin", "/usr/bin", "/bin"):
+        if not os.path.isdir(directory):
+            continue
+        for name in os.listdir(directory):
+            if name.startswith("python") or (bindir / name).exists() or (bindir / name).is_symlink():
+                continue
+            (bindir / name).symlink_to(os.path.join(directory, name))
+    env, private = gate_env(tmp_path)
+    env["PATH"] = f"{tmp_path / 'bin'}:{bindir}"
+    assert shutil.which("python3", path=env["PATH"]) is None, "precondition: no python3 on the gate's PATH"
+    assert shutil.which("make", path=env["PATH"]) == str(tmp_path / "bin" / "make")
+    got = subprocess.run(["bash", str(GATE)], cwd=tmp_path, env=env, capture_output=True, text=True, timeout=120)
+    assert got.returncode == 1, got.stdout + got.stderr
+    assert "FLOW_FINISH_GATE: fail (tmp root: python3 is not on PATH" in got.stdout, got.stdout
+    assert not (tmp_path / "make.tmpdir").exists(), "make never ran"
+
+
+def test_a_relative_tmpdir_becomes_an_absolute_root(tmp_path: Path) -> None:
+    got, _ = run_gate(tmp_path, TMPDIR="tmp")
+    root = announced_root(got.stdout)
+    assert root.is_absolute() and root.parent == (tmp_path / "tmp").resolve(), got.stdout
+    assert (tmp_path / "make.tmpdir").read_text().split() == [str(root)] * 4
+
+
+@pytest.mark.parametrize("wait", ["nan", "inf", "-1", "301", "abc"])
+def test_a_removal_wait_that_could_hang_the_exit_is_refused_before_work(tmp_path: Path, wait: str) -> None:
+    got, private = run_gate(tmp_path, CPP_GATE_TMP_REMOVE_WAIT_SECONDS=wait)
+    assert got.returncode == 1
+    assert "CPP_GATE_TMP_REMOVE_WAIT_SECONDS must be 0-300 seconds" in got.stdout, got.stdout
+    assert not (tmp_path / "make.tmpdir").exists()
+    assert list(private.iterdir()) == []
+
+
+def test_the_cpp_runner_hands_the_lock_to_its_steps(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """CPP's runner starts each step with close_fds in its own session. Without
+    handing the lock on, a gate killed while `make verify` ran on would see it
+    free and delete the tree under a live pytest (counter-model review, #2048)."""
+    from lib.cicd.steps import ShellStep, StepDef
+
+    root = plant_root(tmp_path)
+    fd = os.open(root / ".cpp-gate", os.O_RDONLY)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        monkeypatch.setenv("CPP_GATE_TMP_LOCK_FD", str(fd))
+        probe = f"{shutil.which('python3') or 'python3'} -c 'import os; os.fstat({fd})'"
+        result = ShellStep(StepDef(id="probe", command=probe)).execute({"project_root": str(tmp_path)})
+        assert result.exit_code == 0, f"the step did not inherit the lock descriptor: {result}"
+        monkeypatch.setenv("CPP_GATE_TMP_LOCK_FD", "not-a-number")
+        assert ShellStep(StepDef(id="ok", command="true")).execute({"project_root": str(tmp_path)}).exit_code == 0
+    finally:
+        os.close(fd)
 
 
 def _start_hanging_gate(tmp_path: Path, **extra: str) -> tuple[subprocess.Popen[str], Path, Path]:
