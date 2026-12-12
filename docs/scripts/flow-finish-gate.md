@@ -317,3 +317,29 @@ manifest values. A consumer that wants the knob must opt in with the literal
 token. Arbitrary environment-variable interpolation is not supported. Timeout
 advice distinguishes these paths: edit a numeric manifest value or opt in,
 rather than setting a knob that the numeric value would mask.
+
+## The gate's own scratch root and free-space floor (#2048)
+
+A full `make verify` used to leave its pytest basetemp in `/tmp`: 10-12 GB per
+gate, and 18-19 GB on 2026-12-12. Concurrent gates filled the host's root
+filesystem. In gate mode the gate now does the following through
+`scripts/gate-tmp.sh`, which it sources beside `gate-lib.sh` and refuses to run
+without:
+
+- It sweeps stale roots that killed gates left behind.
+- It creates a private root `<TMPDIR or /tmp>/cgXXX`, takes a lifetime lock on
+  it and checks a free-space floor of bytes and inodes. The floor charges every
+  live gate its recorded budget, 20 GiB by default.
+- It exports the root as `TMPDIR` for everything it runs, so pytest's basetemp
+  and nested child pytests land inside it.
+- It removes the root in the EXIT trap on every way out that reaches the trap:
+  ok, fail and SIGTERM. A root that a surviving child still holds is kept and
+  named, and a later gate sweeps it (R3, #1964).
+
+Below the floor the gate prints
+`FLOW_FINISH_GATE: fail (tmp floor: ...; no gate work started)`. Under
+coordination this happens in the lease-granted continuation, so the lease is
+released at once. `--enrolment-only` creates nothing. `KEEP_BASETEMP=1` keeps
+the root and names it. The root's lines are on stdout with the prefix
+`FLOW_FINISH_GATE_TMP`, and the exit line stays last on stderr. Design, knobs
+and limitations: [gate-tmp](gate-tmp.md).

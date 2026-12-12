@@ -4,6 +4,17 @@
 
 ### Added
 
+- The finish gate now owns its scratch space (#2048). In gate mode it creates a
+  private root `<TMPDIR or /tmp>/cgXXX` and exports it as `TMPDIR`, so pytest's
+  basetemp (10-19 GB per full `make verify`) and nested child pytests land
+  inside it. It removes the root however the gate ends: ok, fail, SIGTERM, a
+  timeout, and a later gate's sweep when a killed gate's child survived. It
+  refuses to start, by name, below a free-space floor of bytes and inodes that
+  charges every live gate its budget (`CPP_GATE_TMP_BUDGET_GIB`, default 20).
+  `KEEP_BASETEMP=1` keeps the root. New sourced library
+  `scripts/gate-tmp.sh`, which `/flow:repair` installs beside the gate, and
+  committed control `controls/gate-tmp`.
+
 - `/agy:ask` and `/agy:code_review`: read-only second opinions from the pinned
   Antigravity CLI (agy 1.5.29) through `scripts/agy-run.py` (#2023). The child
   environment is an allowlist; agy works in a read-only snapshot of committed

@@ -251,6 +251,11 @@
       "consumer": "tests/test_gate_lib.py",
       "reason": "the shared argument and verdict module (#1126); its --check self-check is driven by controls/gate-lib through make negative-controls, and its refusals are driven directly by the test module named here"
     },
+    "gate-tmp.sh": {
+      "class": "tested",
+      "consumer": "tests/test_gate_tmp.py",
+      "reason": "the finish gate's scratch-root library (#2048), sourced by flow-finish-gate.sh; its floor, sweep and removal are driven by controls/gate-tmp through make negative-controls, and the gate-level exit paths by the test module named here"
+    },
     "gh-pr-merge.sh": {
       "class": "tested",
       "consumer": "tests/test_gh_pr_merge.py",

@@ -115,6 +115,7 @@ legitimately about something other than one script is declared on the marker bel
 - `flow-worktree-sweep` - retires worktrees whose work has landed (#887). [reference](scripts/flow-worktree-sweep.md)
 - `friction-log` - always-on friction capture for the retro loop (#426). [reference](scripts/friction-log.md)
 - `gate-lib` - one home for gate argument and verdict conventions (#1126). [reference](scripts/gate-lib.md)
+- `gate-tmp` - the finish gate's private scratch root, free-space floor and stale sweep (#2048). [reference](scripts/gate-tmp.md)
 - `gh-pr-merge` - squash-merges a PR safely from any worktree layout. [reference](scripts/gh-pr-merge.md)
 - `gh-pr-merge-coordination` - holds the admitted merge lease and durable main-push barrier. [reference](scripts/gh-pr-merge-coordination.md)
 - `hook-mask-output` - masks secrets in a hook-shaped JSON payload. [reference](scripts/hooks.md)

@@ -65,6 +65,7 @@ requires_bash = pytest.mark.skipif(
 # the stubs' interpreters, and HOME because the gate resolves its fallback
 # install paths under it.
 _BASE_ENV_ALLOWLIST = ("PATH", "HOME")
+_GATE_TMP_TEST_BUDGET = {"CPP_GATE_TMP_BUDGET_GIB": "1", "CPP_GATE_TMP_INODE_BUDGET": "1000"}
 
 # Every environment variable scripts/flow-finish-gate.sh reads (and, through
 # scripts/coordination-admission.sh, the admission file and XDG_CONFIG_HOME),
@@ -92,6 +93,12 @@ _GATE_KNOBS = (
     "CPP_COORDINATION_ADMISSION_FILE",
     "CPP_KYLE_COORDINATION_ADMISSION",
     "XDG_CONFIG_HOME",
+    # scripts/gate-tmp.sh (issue #2048): the free-space floor's per-gate budget,
+    # the removal's wait for a lock-holding child, and the debugging keep.
+    "CPP_GATE_TMP_BUDGET_GIB",
+    "CPP_GATE_TMP_INODE_BUDGET",
+    "CPP_GATE_TMP_REMOVE_WAIT_SECONDS",
+    "KEEP_BASETEMP",
 )
 
 
@@ -110,6 +117,12 @@ def _gate_env(**named: str) -> dict[str, str]:
     admission off unless the test names the flag or the home it lives under,
     plus ``named``."""
     env = {key: os.environ[key] for key in _BASE_ENV_ALLOWLIST if key in os.environ}
+    # A small free-space budget, PINNED here like the admission flag (issue
+    # #2048): a fixture gate's admission must not depend on this host's free disk,
+    # and the value is the helper's, never one inherited from the suite.
+    for key, value in _GATE_TMP_TEST_BUDGET.items():
+        if key not in named:
+            env[key] = value
     # A test that names its own HOME or XDG_CONFIG_HOME owns the directory the
     # flag is looked up under, and is asking for that lookup: leave it alone.
     if not {"HOME", "XDG_CONFIG_HOME", "CPP_COORDINATION_ADMISSION_FILE"} & set(named):
@@ -166,6 +179,9 @@ def test_no_gate_knob_in_the_suites_environment_reaches_the_gate(
     # The one knob the helper sets itself is the admission flag's test hook,
     # pinned to "off"; it must be the helper's value, never the inherited one.
     assert env.pop("CPP_COORDINATION_ADMISSION_FILE") == _NO_ADMISSION_FILE
+    # Likewise the free-space budget (issue #2048): pinned, never inherited.
+    for key, value in _GATE_TMP_TEST_BUDGET.items():
+        assert env.pop(key) == value, f"{key} must be the helper's pinned value"
     leaked = sorted(set(env) & set(_GATE_KNOBS))
     assert leaked == [], f"knobs inherited from the suite's environment: {leaked}"
     # Stronger than the list: NOTHING outside the allowlist arrives, so a knob
@@ -185,7 +201,7 @@ _SHELL_NAMES = frozenset({"_", "BASHPID", "BASH_COMMAND", "BASH_REMATCH", "BASH_
 #: signal, which the fixture turns into a flag file before the gate starts.
 _KNOBS_NOT_READ_BY_NAME = frozenset({"CPP_GATE_RERUN_FAILED", "CPP_GATE_TEST_TIMEOUT",
                                      "CPP_KYLE_COORDINATION_ADMISSION"})
-_GATE_SOURCES = ("flow-finish-gate.sh", "coordination-admission.sh", "gate-lib.sh")
+_GATE_SOURCES = ("flow-finish-gate.sh", "coordination-admission.sh", "gate-lib.sh", "gate-tmp.sh")
 
 
 def _environment_reads(text: str) -> set[str]:
@@ -3154,6 +3170,18 @@ def test_a_late_tee_cannot_recreate_the_runner_json_after_the_trap(tmp_path: Pat
     assert "FLOW_FINISH_GATE: " not in stdout, "precondition: interrupted before a verdict"
     assert "running deterministic gate" in stdout
     assert released.exists(), f"precondition: tee was released only after the gate died\n{stdout}"
+    # Since #2048 the runner JSON lives inside the gate's own scratch root. The
+    # late tee inherited that root's lifetime lock, so the dying gate correctly
+    # KEPT the root (a child was still writing) rather than deleting under it.
+    assert "FLOW_FINISH_GATE_TMP: retained " in stdout, stdout
+    left = sorted(p.name for p in tmpdir.iterdir())
+    assert left and all(re.fullmatch(r"cg[A-Za-z0-9]{3}", name) for name in left), left
+    # The straggler has exited now (communicate() saw its EOF), so the lock is
+    # free and the next gate's sweep - run here directly - removes the root and
+    # whatever the late tee wrote into it. Nothing is left at all.
+    swept = subprocess.run(["bash", str(ROOT / "scripts" / "gate-tmp.sh"), "sweep", str(tmpdir)],
+                           capture_output=True, text=True, timeout=30)
+    assert "GATE_TMP_SWEEP: removed=1 " in swept.stdout, swept.stdout + swept.stderr
     assert sorted(p.name for p in tmpdir.iterdir()) == []
 
 
@@ -4019,8 +4047,12 @@ def test_coordination_off_is_byte_exact_prechange_behavior(tmp_path: Path, conte
     flag = tmp_path / "flag"
     if content is not None:
         flag.write_bytes(content)
+    # Its own TMPDIR, so the sweep sees no other test's gate root (#2048).
+    private_tmp = tmp_path / "tmp"
+    private_tmp.mkdir()
     env = _gate_env(PATH=f"{bindir}:{os.environ['PATH']}", FLOW_GATE_CPP_DIR="",
-               CLAUDE_PLUGIN_ROOT=str(ROOT), CPP_COORDINATION_ADMISSION_FILE=str(flag))
+               CLAUDE_PLUGIN_ROOT=str(ROOT), CPP_COORDINATION_ADMISSION_FILE=str(flag),
+               TMPDIR=str(private_tmp))
     anchor = ROOT / "controls/flow-finish-coordination/anchors/6bc585a-flow-finish-gate.sh"
     old = subprocess.run(["bash", str(anchor)], cwd=tmp_path, env=env,
                          capture_output=True, timeout=10)
@@ -4028,7 +4060,16 @@ def test_coordination_off_is_byte_exact_prechange_behavior(tmp_path: Path, conte
     (bindir / "make.log").unlink()
     new = subprocess.run(["bash", str(SCRIPT)], cwd=tmp_path, env=env,
                          capture_output=True, timeout=10)
-    assert (new.returncode, new.stdout, new.stderr) == (old.returncode, old.stdout, old.stderr)
+    # Issue #2048 ADDS the scratch-root lines and nothing else: the anchor
+    # predates them, so they are set aside - after checking they are exactly the
+    # lifecycle (sweep, root, floor, removal) - and the rest stays byte-exact.
+    added = [line for line in new.stdout.splitlines(keepends=True) if line.startswith(b"FLOW_FINISH_GATE_TMP")]
+    assert [line.split(b":")[0] for line in added] == [
+        b"FLOW_FINISH_GATE_TMP_SWEEP", b"FLOW_FINISH_GATE_TMP", b"FLOW_FINISH_GATE_TMP_FLOOR", b"FLOW_FINISH_GATE_TMP",
+    ], added
+    assert added[-1].startswith(b"FLOW_FINISH_GATE_TMP: removed "), added
+    rest = b"".join(line for line in new.stdout.splitlines(keepends=True) if line not in added)
+    assert (new.returncode, rest, new.stderr) == (old.returncode, old.stdout, old.stderr)
     assert (bindir / "make.log").read_bytes() == old_calls
 
 
@@ -4397,7 +4438,7 @@ def _mutated_gate_killed_while_running(tmp_path: Path, injected: str, stub_name:
 
     scripts = tmp_path / "scripts"
     scripts.mkdir()
-    for lib in ("gate-lib.sh", "coordination-admission.sh"):
+    for lib in ("gate-lib.sh", "coordination-admission.sh", "gate-tmp.sh"):
         shutil.copy(SCRIPT.parent / lib, scripts / lib)
     started = tmp_path / "mutant-started"
     body = SCRIPT.read_text()

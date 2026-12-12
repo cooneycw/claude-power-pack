@@ -1,0 +1,125 @@
+{
+ "gate": "scripts/gate-tmp.sh",
+ "invocation": [
+  "python3",
+  "controls/gate-tmp/run-case.py",
+  "{case}",
+  "{gate}"
+ ],
+ "good_exit": 0,
+ "good_signal": "^GATE_TMP_CONTROL: GOOD$",
+ "detect_signal": "^GATE_TMP_CONTROL: BAD$",
+ "limits": "Covers the LIBRARY's three protections in isolation - the free-space floor (bytes, inodes, and a live neighbour's recorded budget), the stale sweep (only verified, lock-free cg??? roots), and lock-aware removal - each against a parent directory the case builds. NOT covered here: that flow-finish-gate.sh calls the library on every exit path; that is tests/test_gate_tmp.py's gate-level half (ok, fail, SIGTERM to the group, timeout, SIGTERM/SIGKILL to the shell alone, KEEP_BASETEMP, refusal before work, a concurrent live gate). NOT covered anywhere: gates that do not use this library (Kyle gates, other disk users) are seen only through the free-space read (R4), and a gate killed while a child survives keeps its root until a later sweep (R3, #1964). A protection that fires without its own line ('refused', 'kept=1', 'retained') is ERROR, not BAD, so a crash cannot read as detection.",
+ "cases": [
+  {
+   "name": "good-floor-headroom",
+   "input": "cases/good-floor-headroom",
+   "expect": "GOOD"
+  },
+  {
+   "name": "bad-below-byte-floor",
+   "input": "cases/bad-below-byte-floor",
+   "expect": "BAD"
+  },
+  {
+   "name": "bad-below-inode-floor",
+   "input": "cases/bad-below-inode-floor",
+   "expect": "BAD"
+  },
+  {
+   "name": "bad-live-neighbour-exhausts-floor",
+   "input": "cases/bad-live-neighbour-exhausts-floor",
+   "expect": "BAD"
+  },
+  {
+   "name": "good-stale-root-swept",
+   "input": "cases/good-stale-root-swept",
+   "expect": "GOOD"
+  },
+  {
+   "name": "bad-live-root-kept",
+   "input": "cases/bad-live-root-kept",
+   "expect": "BAD"
+  },
+  {
+   "name": "bad-unmarked-root-kept",
+   "input": "cases/bad-unmarked-root-kept",
+   "expect": "BAD"
+  },
+  {
+   "name": "bad-symlinked-root-kept",
+   "input": "cases/bad-symlinked-root-kept",
+   "expect": "BAD"
+  },
+  {
+   "name": "good-readonly-tree-removed",
+   "input": "cases/good-readonly-tree-removed",
+   "expect": "GOOD"
+  },
+  {
+   "name": "bad-child-holds-lock-at-removal",
+   "input": "cases/bad-child-holds-lock-at-removal",
+   "expect": "BAD"
+  }
+ ],
+ "anchors": [
+  {
+   "kind": "constructed",
+   "sha": "-",
+   "origin": "new finish-gate scratch root, #2048",
+   "path": "anchors/blind.sh",
+   "sha256": "36d671b3fe9b0e7ead2e0708498c13d6f3998e2f60c482b840a90ecd7b0fc4b2",
+   "why": "Constructed because before #2048 the gate had no scratch root at all, so there is no historical library to vendor. It keeps the real verbs and output lines but no protection: the floor always admits, the sweep deletes every cg??? entry, removal ignores the lifetime lock. Every BAD case is let through, which is what the real library must refuse."
+  }
+ ],
+ "mutations": [
+  {
+   "name": "sweep-respects-the-lock",
+   "protection": "a root whose lifetime lock is held is never swept (bad-live-root-kept)",
+   "find": "            if not try_lock\\(fd\\):\\n                kept \\+= 1",
+   "replace": "            if False:\n                kept += 1",
+   "count": 1,
+   "expect": "caught"
+  },
+  {
+   "name": "floor-compares",
+   "protection": "free bytes and free inodes below the need are refused (bad-below-byte-floor, bad-below-inode-floor)",
+   "find": "    if free_bytes < need_bytes or free_inodes < need_inodes:",
+   "replace": "    if False:",
+   "count": 1,
+   "expect": "caught"
+  },
+  {
+   "name": "floor-charges-live-neighbours",
+   "protection": "a live neighbour's recorded budget is added to the need (bad-live-neighbour-exhausts-floor)",
+   "find": "        need_gib \\+= int\\(m.group\\(1\\)\\) if m else DEFAULT_GIB",
+   "replace": "        need_gib += 0",
+   "count": 1,
+   "expect": "caught"
+  },
+  {
+   "name": "removal-waits-for-the-lock",
+   "protection": "removal keeps a root a child still holds (bad-child-holds-lock-at-removal)",
+   "find": "        while not try_lock\\(fd\\):",
+   "replace": "        while False:",
+   "count": 1,
+   "expect": "caught"
+  },
+  {
+   "name": "root-must-be-a-real-private-dir",
+   "protection": "a symlink named like a root is never treated as one (bad-symlinked-root-kept)",
+   "find": "    if not stat.S_ISDIR\\(st.st_mode\\) or st.st_uid != UID or stat.S_IMODE\\(st.st_mode\\) != 0o700:",
+   "replace": "    if False:",
+   "count": 1,
+   "expect": "caught"
+  },
+  {
+   "name": "write-protected-dirs-made-writable",
+   "protection": "a root holding a 0500 directory is still removed (good-readonly-tree-removed)",
+   "find": "                    os.chmod\\(path, stat.S_IMODE\\(st.st_mode\\) \\| 0o700, follow_symlinks=False\\)",
+   "replace": "                    pass",
+   "count": 1,
+   "expect": "caught"
+  }
+ ]
+}
