@@ -27,10 +27,28 @@
       "why": "bad symlink"
     },
     {
+      "name": "bad-deferred-ancestor",
+      "input": "cases/bad-deferred-ancestor",
+      "expect": "BAD",
+      "why": "#1939: record path beneath a deferred directory"
+    },
+    {
+      "name": "bad-deferred-alias",
+      "input": "cases/bad-deferred-alias",
+      "expect": "BAD",
+      "why": "#1939: record path reaching a deferred directory through a symlink"
+    },
+    {
       "name": "good-written",
       "input": "cases/good-written",
       "expect": "GOOD",
       "why": "good written"
+    },
+    {
+      "name": "good-sibling-prefix",
+      "input": "cases/good-sibling-prefix",
+      "expect": "GOOD",
+      "why": "#1939: a string-prefix sibling of a deferred directory is still written"
     }
   ],
   "anchors": [
