@@ -1,0 +1,105 @@
+{
+  "branch": "issue-2021-gh-pr-merge-sh-hold-main-merge-and-call-begin-merg",
+  "counts": {
+    "accepted": 4,
+    "deferred": 5,
+    "rejected": 0
+  },
+  "counts_by_kind": {
+    "kinds": {
+      "correctness": 1,
+      "edge-case": 0,
+      "plan-bookkeeping": 0,
+      "security": 0,
+      "simplification": 0,
+      "test-adequacy": 3,
+      "unstated": 0
+    },
+    "report_record": 118,
+    "scope": "selected_report"
+  },
+  "head": "76083944777e8a4706784dd2e9ceaee70b28d71e",
+  "implementer": "claude/claude-opus-5-5",
+  "implementer_evidence": {
+    "kind": "session_id",
+    "models": [
+      "claude/claude-opus-5-5"
+    ],
+    "runtime": "claude",
+    "session_id": "6ee13091-8c4b-4980-8521-4316a54412d5",
+    "sources": [
+      {
+        "bytes": 3199355,
+        "path": "-home-user-Projects/6ee13091-8c4b-4980-8521-4316a54412d5.jsonl",
+        "sha256": "728c4e32459f86ce30957c9b1df31c5e8f7e78aee5a8e5238de1ff3f64df3b65"
+      }
+    ],
+    "transcript": "-home-user-Projects/6ee13091-8c4b-4980-8521-4316a54412d5.jsonl"
+  },
+  "issue": "2021",
+  "local_credentials": "absent",
+  "network": "blocked",
+  "passes": 2,
+  "recorded_at": "2026-12-12T03:59:47Z",
+  "red_cases": {
+    "already_covered": 6,
+    "proposed": 9
+  },
+  "reviewed_artifact": {
+    "base_sha": "ad49ab09eefe147d5c71a6e044f8b1894b25090e",
+    "merge_base": "ad49ab09eefe147d5c71a6e044f8b1894b25090e",
+    "method": "runtime-head",
+    "patch_sha256": "8d476b64de0a72f94359026dd2928ec21b6410f8b9f9145eb05848e67b1a8610",
+    "report_record": 118,
+    "target_head": "76083944777e8a4706784dd2e9ceaee70b28d71e",
+    "tree_observation": {
+      "after": {
+        "clean": true,
+        "content_hash": "647e3367ff39a97ac558fb3e1e51f5dc37bd991900df00c6a2c46635c0dc7534",
+        "head": "76083944777e8a4706784dd2e9ceaee70b28d71e",
+        "paths": 5820,
+        "tree": "798cac0c278de91073c019e44e608b403c9ebf9d"
+      },
+      "before": {
+        "clean": true,
+        "content_hash": "647e3367ff39a97ac558fb3e1e51f5dc37bd991900df00c6a2c46635c0dc7534",
+        "head": "76083944777e8a4706784dd2e9ceaee70b28d71e",
+        "paths": 5820,
+        "tree": "798cac0c278de91073c019e44e608b403c9ebf9d"
+      },
+      "measurements": {
+        "exec_log_sha256": "b033cbf140a767c2b168d0899959735bbb72413cd22b9213fd708617ee3e0ec3",
+        "network": "blocked",
+        "network_source": "sandbox-probe-proxy",
+        "scope": "full"
+      },
+      "version": 1
+    }
+  },
+  "reviewer": "codex/gpt-6.2-sol",
+  "reviewer_evidence": {
+    "exec_log": "codex-review-stream.Q5BtFB",
+    "kind": "exec_log",
+    "models": [
+      "codex/gpt-6.2-sol"
+    ],
+    "rollout": "2026/12/11/rollout-2026-12-11T22-55-27-01a26864-3480-7cf1-870d-df4af29d1165.jsonl",
+    "runtime": "codex",
+    "sources": [
+      {
+        "bytes": 254426,
+        "path": "codex-review-stream.Q5BtFB",
+        "sha256": "b033cbf140a767c2b168d0899959735bbb72413cd22b9213fd708617ee3e0ec3"
+      },
+      {
+        "bytes": 784711,
+        "path": "2026/12/11/rollout-2026-12-11T22-55-27-01a26864-3480-7cf1-870d-df4af29d1165.jsonl",
+        "sha256": "2fc53d04422bd322427623eaa49f21b525055b1d4ccd8714fc3e2171b49fd830"
+      }
+    ],
+    "thread_id": "01a26864-3480-7cf1-870d-df4af29d1165"
+  },
+  "schema": 5,
+  "scope": "full",
+  "status": "ran"
+}
