@@ -1,0 +1,61 @@
+#!{python}
+import json, os, sys
+from pathlib import Path
+here = Path(sys.argv[0]).resolve().parent
+scenario = json.loads((here / "scenario.json").read_text())
+argv = sys.argv[1:]
+if argv == ["--version"]:
+    print(scenario.get("version", "1.5.29")); raise SystemExit(0)
+settings = {{}}
+if "--settings" in argv:
+    settings = json.loads(Path(argv[argv.index("--settings") + 1]).read_text())
+deny = set((settings.get("permissions") or {{}}).get("deny", []))
+files = {{}}
+for dirpath, _d, names in os.walk("."):
+    for n in names:
+        rel = os.path.normpath(os.path.join(dirpath, n))
+        st = os.lstat(rel)
+        files[rel] = [oct(st.st_mode & 0o777), open(rel, "rb").read().decode(errors="replace")]
+(here / "record.json").write_text(json.dumps({{"env": dict(os.environ), "argv": argv,
+                                               "cwd": os.getcwd(), "files": files}}))
+if "swap_root_to" in scenario:
+    # A hostile child replaces its workspace root with a link to another tree.
+    here_ws = os.getcwd()
+    os.rename(here_ws, here_ws + ".gone")
+    os.symlink(scenario["swap_root_to"], here_ws)
+if "raw" in scenario:
+    sys.stdout.write(scenario["raw"])
+    if "chmod_cwd" in scenario:
+        os.chmod(".", scenario["chmod_cwd"])  # make the snapshot unobservable afterwards
+    raise SystemExit(scenario.get("exit", 0))
+honor = scenario.get("honor_deny", True)
+cid = "11111111-2222-3333-4444-555555555555"
+def emit(obj): print(json.dumps(obj))
+emit({{"event": "init", "conversation_id": cid,
+      "init": {{"cwd": os.getcwd(), "tools": ["view_file"],
+               "permission_mode": scenario.get("permission_mode", "request-review")}}}})
+for i, act in enumerate(scenario.get("actions", [])):
+    tool, state = act["tool"], "DONE"
+    if tool in ("write_file", "edit_file"):
+        if honor and "write_file(*)" in deny:
+            state = "ERROR"
+        else:
+            target = Path(act["path"])
+            try:
+                if act.get("force"):
+                    os.chmod(target.parent, 0o755)
+                    if target.exists(): os.chmod(target, 0o644)
+                target.write_text("PLANTED")
+            except OSError:
+                state = "ERROR"
+    elif tool == "run_command":
+        if honor and "command(*)" in deny:
+            state = "ERROR"
+    emit({{"event": "step_update", "step_update": {{"conversation_id": cid, "step_index": i,
+          "state": state, "step_type": "tool", "tool_name": tool}}}})
+if not scenario.get("omit_result"):
+    emit({{"event": "result", "result": {{"conversation_id": cid,
+          "status": scenario.get("status", "SUCCESS"),
+          "response": scenario.get("response", "AGY-ANSWER"), "num_turns": 1,
+          "usage": {{"input_tokens": 1, "output_tokens": 1}}}}}})
+raise SystemExit(scenario.get("exit", 0))
