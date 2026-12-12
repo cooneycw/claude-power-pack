@@ -1651,10 +1651,10 @@
     "flow-auto/lib/copilot.py": {
       "baseline": null,
       "candidate": [
-        "0d05698b1b222d1ed468f195dbf812a783c9778915dae186f9f55c31275715c4",
+        "9fea2101cef824091dc36c8a943a38687d724a60d3ac73c33ef0ef22ee8f5a64",
         420
       ],
-      "source_commit": "4447e7a86d12078fe7cc0a7dc242d176e5b729e8",
+      "source_commit": "6d7408ac4a9ebc72dedc6c6538b2edc6ad3ee802",
       "reason": "CPP #2036 / PR #2038: the flow skills bundle lib/copilot.py and the receipt writer's gateway-log adapter (counter-model-receipt.py, including the review-fix private_temporary placement); PROVENANCE and checksum rows derive from the same Make build."
     },
     "flow-auto/reference.md": {
@@ -1675,10 +1675,10 @@
         420
       ],
       "candidate": [
-        "da91eda8f32686a2f0826b47ba0a3fcd9c26d43a2c4ed9d33e064cc8263b161d",
+        "cf796a136f3ea269ff78c197487e3a7575fdc9c9b01f418ad33f5d95e46f0294",
         420
       ],
-      "source_commit": "4447e7a86d12078fe7cc0a7dc242d176e5b729e8",
+      "source_commit": "6d7408ac4a9ebc72dedc6c6538b2edc6ad3ee802",
       "reason": "CPP #2036 / PR #2038: the flow skills bundle lib/copilot.py and the receipt writer's gateway-log adapter (counter-model-receipt.py, including the review-fix private_temporary placement); PROVENANCE and checksum rows derive from the same Make build."
     },
     "flow-auto/scripts/codex-child-env.sh": {
@@ -1729,10 +1729,10 @@
         493
       ],
       "candidate": [
-        "d9801178f987e69e0e61b087d66e93ab4ed546a8333f27bfa044d3c19630ac79",
+        "7c17a8da9a77a750657ab3ceced96f0ae3ae6241b73bc2cec79e3bc421b00ba7",
         493
       ],
-      "source_commit": "4447e7a86d12078fe7cc0a7dc242d176e5b729e8",
+      "source_commit": "6d7408ac4a9ebc72dedc6c6538b2edc6ad3ee802",
       "reason": "CPP #2036 / PR #2038: the flow skills bundle lib/copilot.py and the receipt writer's gateway-log adapter (counter-model-receipt.py, including the review-fix private_temporary placement); PROVENANCE and checksum rows derive from the same Make build."
     },
     "flow-auto/scripts/flow-finish-gate.sh": {
@@ -1807,10 +1807,10 @@
     "flow-check/lib/copilot.py": {
       "baseline": null,
       "candidate": [
-        "0d05698b1b222d1ed468f195dbf812a783c9778915dae186f9f55c31275715c4",
+        "9fea2101cef824091dc36c8a943a38687d724a60d3ac73c33ef0ef22ee8f5a64",
         420
       ],
-      "source_commit": "4447e7a86d12078fe7cc0a7dc242d176e5b729e8",
+      "source_commit": "6d7408ac4a9ebc72dedc6c6538b2edc6ad3ee802",
       "reason": "CPP #2036 / PR #2038: the flow skills bundle lib/copilot.py and the receipt writer's gateway-log adapter (counter-model-receipt.py, including the review-fix private_temporary placement); PROVENANCE and checksum rows derive from the same Make build."
     },
     "flow-check/scripts/SHA256SUMS": {
@@ -1819,10 +1819,10 @@
         420
       ],
       "candidate": [
-        "cbbc75ad14d56e9ccdcf49cf7badbe33823a70a8e7e0810691ca2bde0e69929d",
+        "b7d9604445b2cbca472c8c86c9814cc2d31e968762a1a2065355f4a4c14390d2",
         420
       ],
-      "source_commit": "4447e7a86d12078fe7cc0a7dc242d176e5b729e8",
+      "source_commit": "6d7408ac4a9ebc72dedc6c6538b2edc6ad3ee802",
       "reason": "CPP #2036 / PR #2038: the flow skills bundle lib/copilot.py and the receipt writer's gateway-log adapter (counter-model-receipt.py, including the review-fix private_temporary placement); PROVENANCE and checksum rows derive from the same Make build."
     },
     "flow-check/scripts/counter-model-codex-projection.json": {
@@ -1840,10 +1840,10 @@
         493
       ],
       "candidate": [
-        "d9801178f987e69e0e61b087d66e93ab4ed546a8333f27bfa044d3c19630ac79",
+        "7c17a8da9a77a750657ab3ceced96f0ae3ae6241b73bc2cec79e3bc421b00ba7",
         493
       ],
-      "source_commit": "4447e7a86d12078fe7cc0a7dc242d176e5b729e8",
+      "source_commit": "6d7408ac4a9ebc72dedc6c6538b2edc6ad3ee802",
       "reason": "CPP #2036 / PR #2038: the flow skills bundle lib/copilot.py and the receipt writer's gateway-log adapter (counter-model-receipt.py, including the review-fix private_temporary placement); PROVENANCE and checksum rows derive from the same Make build."
     },
     "flow-check/scripts/flow-finish-gate.sh": {
@@ -1909,10 +1909,10 @@
     "flow-finish/lib/copilot.py": {
       "baseline": null,
       "candidate": [
-        "0d05698b1b222d1ed468f195dbf812a783c9778915dae186f9f55c31275715c4",
+        "9fea2101cef824091dc36c8a943a38687d724a60d3ac73c33ef0ef22ee8f5a64",
         420
       ],
-      "source_commit": "4447e7a86d12078fe7cc0a7dc242d176e5b729e8",
+      "source_commit": "6d7408ac4a9ebc72dedc6c6538b2edc6ad3ee802",
       "reason": "CPP #2036 / PR #2038: the flow skills bundle lib/copilot.py and the receipt writer's gateway-log adapter (counter-model-receipt.py, including the review-fix private_temporary placement); PROVENANCE and checksum rows derive from the same Make build."
     },
     "flow-finish/scripts/SHA256SUMS": {
@@ -1921,10 +1921,10 @@
         420
       ],
       "candidate": [
-        "390238f7b5cdeb155098c53405ddf3d474ee63e383aa2ade840d649025d413af",
+        "e204ceabfe368bf8f90907ac0808b3aca9051f23905d220b77440cb5477455f0",
         420
       ],
-      "source_commit": "4447e7a86d12078fe7cc0a7dc242d176e5b729e8",
+      "source_commit": "6d7408ac4a9ebc72dedc6c6538b2edc6ad3ee802",
       "reason": "CPP #2036 / PR #2038: the flow skills bundle lib/copilot.py and the receipt writer's gateway-log adapter (counter-model-receipt.py, including the review-fix private_temporary placement); PROVENANCE and checksum rows derive from the same Make build."
     },
     "flow-finish/scripts/codex-skill-sync.py": {
@@ -1954,10 +1954,10 @@
         493
       ],
       "candidate": [
-        "d9801178f987e69e0e61b087d66e93ab4ed546a8333f27bfa044d3c19630ac79",
+        "7c17a8da9a77a750657ab3ceced96f0ae3ae6241b73bc2cec79e3bc421b00ba7",
         493
       ],
-      "source_commit": "4447e7a86d12078fe7cc0a7dc242d176e5b729e8",
+      "source_commit": "6d7408ac4a9ebc72dedc6c6538b2edc6ad3ee802",
       "reason": "CPP #2036 / PR #2038: the flow skills bundle lib/copilot.py and the receipt writer's gateway-log adapter (counter-model-receipt.py, including the review-fix private_temporary placement); PROVENANCE and checksum rows derive from the same Make build."
     },
     "flow-finish/scripts/flow-finish-gate.sh": {
@@ -1987,10 +1987,10 @@
     "flow-merge/lib/copilot.py": {
       "baseline": null,
       "candidate": [
-        "0d05698b1b222d1ed468f195dbf812a783c9778915dae186f9f55c31275715c4",
+        "9fea2101cef824091dc36c8a943a38687d724a60d3ac73c33ef0ef22ee8f5a64",
         420
       ],
-      "source_commit": "4447e7a86d12078fe7cc0a7dc242d176e5b729e8",
+      "source_commit": "6d7408ac4a9ebc72dedc6c6538b2edc6ad3ee802",
       "reason": "CPP #2036 / PR #2038: the flow skills bundle lib/copilot.py and the receipt writer's gateway-log adapter (counter-model-receipt.py, including the review-fix private_temporary placement); PROVENANCE and checksum rows derive from the same Make build."
     },
     "flow-merge/scripts/SHA256SUMS": {
@@ -1999,10 +1999,10 @@
         420
       ],
       "candidate": [
-        "151c6819f1d12717931759087850af5d15a90eede3bf526c0b4dcc077b9138c8",
+        "ddc2a28ee98ba0696c4fabdd1aaf6dfc202ab18d748a8c43a5c8b5c29df1a859",
         420
       ],
-      "source_commit": "4447e7a86d12078fe7cc0a7dc242d176e5b729e8",
+      "source_commit": "6d7408ac4a9ebc72dedc6c6538b2edc6ad3ee802",
       "reason": "CPP #2036 / PR #2038: the flow skills bundle lib/copilot.py and the receipt writer's gateway-log adapter (counter-model-receipt.py, including the review-fix private_temporary placement); PROVENANCE and checksum rows derive from the same Make build."
     },
     "flow-merge/scripts/counter-model-codex-projection.json": {
@@ -2020,10 +2020,10 @@
         493
       ],
       "candidate": [
-        "d9801178f987e69e0e61b087d66e93ab4ed546a8333f27bfa044d3c19630ac79",
+        "7c17a8da9a77a750657ab3ceced96f0ae3ae6241b73bc2cec79e3bc421b00ba7",
         493
       ],
-      "source_commit": "4447e7a86d12078fe7cc0a7dc242d176e5b729e8",
+      "source_commit": "6d7408ac4a9ebc72dedc6c6538b2edc6ad3ee802",
       "reason": "CPP #2036 / PR #2038: the flow skills bundle lib/copilot.py and the receipt writer's gateway-log adapter (counter-model-receipt.py, including the review-fix private_temporary placement); PROVENANCE and checksum rows derive from the same Make build."
     },
     "flow-merge/scripts/flow-finish-gate.sh": {
@@ -2170,10 +2170,10 @@
     "monthly-create/lib/copilot.py": {
       "baseline": null,
       "candidate": [
-        "0d05698b1b222d1ed468f195dbf812a783c9778915dae186f9f55c31275715c4",
+        "9fea2101cef824091dc36c8a943a38687d724a60d3ac73c33ef0ef22ee8f5a64",
         420
       ],
-      "source_commit": "4447e7a86d12078fe7cc0a7dc242d176e5b729e8",
+      "source_commit": "6d7408ac4a9ebc72dedc6c6538b2edc6ad3ee802",
       "reason": "CPP #2036 / PR #2038: the flow skills bundle lib/copilot.py and the receipt writer's gateway-log adapter (counter-model-receipt.py, including the review-fix private_temporary placement); PROVENANCE and checksum rows derive from the same Make build."
     },
     "monthly-create/scripts/SHA256SUMS": {
@@ -2182,10 +2182,10 @@
         420
       ],
       "candidate": [
-        "86cbf1fbd397ff770d9700db3a3bf70529da728e43b1c434da0e9d928e2b0e10",
+        "f4e9f24e3cd97b269f54f8cb1f4fa63ba3e672ad3c951b4248838a92d0f14998",
         420
       ],
-      "source_commit": "4447e7a86d12078fe7cc0a7dc242d176e5b729e8",
+      "source_commit": "6d7408ac4a9ebc72dedc6c6538b2edc6ad3ee802",
       "reason": "CPP #2036 / PR #2038: the flow skills bundle lib/copilot.py and the receipt writer's gateway-log adapter (counter-model-receipt.py, including the review-fix private_temporary placement); PROVENANCE and checksum rows derive from the same Make build."
     },
     "monthly-create/scripts/counter-model-codex-projection.json": {
@@ -2200,10 +2200,10 @@
     "monthly-create/scripts/counter-model-receipt.py": {
       "baseline": null,
       "candidate": [
-        "d9801178f987e69e0e61b087d66e93ab4ed546a8333f27bfa044d3c19630ac79",
+        "7c17a8da9a77a750657ab3ceced96f0ae3ae6241b73bc2cec79e3bc421b00ba7",
         493
       ],
-      "source_commit": "4447e7a86d12078fe7cc0a7dc242d176e5b729e8",
+      "source_commit": "6d7408ac4a9ebc72dedc6c6538b2edc6ad3ee802",
       "reason": "CPP #2036 / PR #2038: the flow skills bundle lib/copilot.py and the receipt writer's gateway-log adapter (counter-model-receipt.py, including the review-fix private_temporary placement); PROVENANCE and checksum rows derive from the same Make build."
     },
     "monthly-create/scripts/review-yield-report.py": {
