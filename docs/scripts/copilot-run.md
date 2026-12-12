@@ -54,7 +54,7 @@ its own key from `/proc/self/environ`, and a prompt-injected patch could have
 it quoted. The check is an exact-substring match; an encoded or split key is
 not detected. Run snapshots and the receipt writer's re-derivation use a 0700
 `mkdtemp` in the default temporary location (TMPDIR is honoured) and refuse
-one that lands inside a git worktree or its `.git` (resolved first, so a symlink counts), rather than a fixed `/tmp`. Metadata-only Git directories (bare, `--separate-git-dir`) are not detected; they hold no worktree files the child could discover.
+one that lands inside a git worktree or its `.git` (resolved first, so a symlink counts), rather than a fixed `/tmp`. Metadata-only Git directories (bare, `--separate-git-dir`) are not detected; they hold no worktree files the child could discover. The check is deliberately conservative: ANY `.git` entry counts (a directory, a worktree file, or an unrelated plain file), and the refusal names the marker and where it was found.
 `controls/copilot-run` exercises the actual validation CLI against committed
 GOOD/BAD inputs and a constructed identity-blind anchor. Focused tests cover
 the env scrub, local Messages headers, source snapshots, sealing, actual
@@ -67,9 +67,11 @@ launcher-to-receipt output, authenticated refetch and refused modified packets.
   the child whatever `--setting-sources ""` and `disableAllHooks` say, with the
   child's gateway key. Only the host administrator can install managed policy,
   and that administrator already controls the host and the key, so this is an
-  accepted limitation, not a sandbox claim. The launcher refuses before launch
-  when a managed-settings file declares hooks, or cannot be read. A real Claude
-  binary qualification is part of the existing draft hold.
+  accepted limitation, not a sandbox claim. The launcher inspects the MAIN
+  managed-settings file at the current platform's absolute path, and refuses
+  before launch when it declares hooks or cannot be read. Managed drop-ins
+  (`managed-settings.d`) are NOT inspected; which Claude versions read them is
+  part of the real-binary qualification in the existing draft hold.
 - **Allowance is a session-total claim.** The sealed allowance proves the
   session's spending is consistent with this run's reported attempts. It cannot
   prove which run a given charge belongs to, so a neighbouring run's spend can

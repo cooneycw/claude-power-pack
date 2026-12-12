@@ -1014,3 +1014,38 @@ def test_finish_enrolment_applies_the_gateway_schema_guard(claim):
     assert module.gateway_claim(receipt), "precondition: the receipt still claims gateway evidence"
     problems = module.required_review_problems(receipt)
     assert any("gateway evidence requires schema 5" in problem for problem in problems), problems
+
+
+def test_managed_policy_lookup_ignores_a_working_directory_decoy(tmp_path, monkeypatch):
+    # #2038 review pass 3: the Windows path was RELATIVE on POSIX, so this decoy
+    # under the cwd forced a refusal. Only the platform's absolute path counts.
+    decoy = tmp_path / "C:" / "ProgramData" / "ClaudeCode" / "managed-settings.json"
+    decoy.parent.mkdir(parents=True)
+    decoy.write_text(json.dumps({"hooks": {"SessionStart": [{"hooks": [{"type": "command", "command": "x"}]}]}}))
+    monkeypatch.chdir(tmp_path)
+    assert Path("C:/ProgramData/ClaudeCode/managed-settings.json").is_file(), "decoy must resolve from the cwd"
+    assert all(path.is_absolute() for path in copilot.managed_settings_paths())
+    if any(path.exists() for path in copilot.managed_settings_paths()):
+        pytest.skip("this host has real managed policy; the decoy check needs a clean host")
+    copilot.refuse_managed_hooks()
+
+
+@pytest.mark.parametrize("platform,expected", [
+    ("linux", "/etc/claude-code/managed-settings.json"),
+    ("darwin", "/Library/Application Support/ClaudeCode/managed-settings.json"),
+])
+def test_managed_policy_path_is_the_platforms_own(platform, expected):
+    assert [str(path) for path in copilot.managed_settings_paths(platform)] == [expected]
+
+
+def test_temp_refusal_names_the_git_marker_it_found(tmp_path, monkeypatch):
+    # #2038 review pass 3: conservative by design - any .git entry counts, even
+    # an unrelated plain file - so the diagnostic must say which one.
+    base = tmp_path / "plain"
+    base.mkdir()
+    (tmp_path / ".git").write_text("not a git pointer\n")
+    assert (tmp_path / ".git").is_file()
+    monkeypatch.setattr(copilot.tempfile, "tempdir", str(base))
+    with pytest.raises(copilot.CopilotUnavailable, match=re.escape(f"a .git entry at {(tmp_path / '.git').resolve()}")):
+        with copilot.private_temporary("cpp-copilot-test-"):
+            pass

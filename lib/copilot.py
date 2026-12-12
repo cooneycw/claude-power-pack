@@ -16,6 +16,7 @@ import re
 import shutil
 import stat
 import subprocess
+import sys
 import tempfile
 import uuid
 from pathlib import Path
@@ -158,13 +159,28 @@ def gateway_identity(packet: object, run_id: str, requested_model: str, status: 
     return "claude/" + models.pop()
 
 
-#: Platform locations of Claude's administrator-managed policy. Hooks declared
-#: there run in the child whatever --setting-sources / disableAllHooks say.
-MANAGED_SETTINGS_PATHS = (
-    Path("/etc/claude-code/managed-settings.json"),
-    Path("/Library/Application Support/ClaudeCode/managed-settings.json"),
-    Path("C:/ProgramData/ClaudeCode/managed-settings.json"),
-)
+def managed_settings_paths(platform: str | None = None) -> tuple[Path, ...]:
+    """The main managed-settings file for THIS platform, absolute only.
+
+    #2038 review pass 3: listing every platform's path made the Windows one
+    RELATIVE on POSIX, so a decoy file under the working directory could force a
+    refusal. Only the current platform's absolute location is inspected.
+    Managed drop-ins (managed-settings.d) are not inspected: which Claude
+    versions read them is part of the real-binary qualification hold.
+    """
+    platform = platform or sys.platform
+    if platform == "darwin":
+        candidates = (Path("/Library/Application Support/ClaudeCode/managed-settings.json"),)
+    elif platform.startswith("win"):
+        candidates = (Path("C:\\ProgramData\\ClaudeCode\\managed-settings.json"),)
+    else:
+        candidates = (Path("/etc/claude-code/managed-settings.json"),)
+    return tuple(path for path in candidates if path.is_absolute())
+
+
+#: Hooks declared in the platform's managed policy run in the child whatever
+#: --setting-sources / disableAllHooks say.
+MANAGED_SETTINGS_PATHS = managed_settings_paths()
 
 
 def refuse_managed_hooks(paths=None) -> None:
@@ -242,27 +258,31 @@ def run_with_evidence(root: Path, prompt: str, model: str, parent: dict[str, str
     return result
 
 
-def inside_git_checkout(path: Path) -> bool:
-    """True when PATH (resolved) is inside a git worktree or its .git.
+def git_marker_above(path: Path) -> Path | None:
+    """The `.git` marker that puts PATH (resolved) inside a git worktree or its
+    .git, or None.
 
     That is the whole claim (#2038 review pass 2, narrowed): the exposure is a
     child discovering an enclosing WORKTREE - its CLAUDE.md, settings or project
     files - above its snapshot. Metadata-only Git directories (a bare
     repository, a --separate-git-dir) hold no worktree files and are NOT
-    detected here.
-
-    A filesystem walk, not a `git rev-parse` probe: a probe's non-zero exit
-    means both "not a repository" and "inside .git/objects" or "git failed",
-    and reading every failure as isolation admitted exactly the placements this
-    exists to refuse (#2038 review). A `.git` path component means a worktree's
-    own .git; a `.git` entry (directory or worktree file) in any ancestor means
-    a worktree.
+    detected. A filesystem walk, not a `git rev-parse` probe, whose non-zero
+    exit could not tell "not a repository" from "inside .git/objects".
+    Deliberately conservative (review pass 3): ANY `.git` entry counts - a
+    directory, a worktree file, or a plain file with unrelated text.
     """
     resolved = path.resolve()
     if ".git" in resolved.parts:
-        return True
-    return any((ancestor / ".git").exists() or (ancestor / ".git").is_symlink()
-               for ancestor in (resolved, *resolved.parents))
+        return Path(*resolved.parts[:resolved.parts.index(".git") + 1])
+    for ancestor in (resolved, *resolved.parents):
+        marker = ancestor / ".git"
+        if marker.exists() or marker.is_symlink():
+            return marker
+    return None
+
+
+def inside_git_checkout(path: Path) -> bool:
+    return git_marker_above(path) is not None
 
 
 @contextlib.contextmanager
@@ -278,8 +298,11 @@ def private_temporary(prefix: str):
     into a checkout is refused too.
     """
     base = Path(tempfile.gettempdir()).resolve()
-    if inside_git_checkout(base):
-        raise CopilotUnavailable("temporary directory is inside a git worktree or its .git; set TMPDIR outside it")
+    marker = git_marker_above(base)
+    if marker is not None:
+        raise CopilotUnavailable(
+            f"temporary directory is inside a git worktree or its .git (a .git entry at {marker}); "
+            "set TMPDIR outside it")
     directory = Path(tempfile.mkdtemp(prefix=prefix, dir=base))
     try:
         yield directory
