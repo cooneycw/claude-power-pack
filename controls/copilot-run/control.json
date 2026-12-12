@@ -80,6 +80,21 @@
       "name": "bad-unknown-budget",
       "input": "cases/unknown-budget",
       "expect": "BAD"
+    },
+    {
+      "name": "bad-two-models",
+      "input": "cases/two-models",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-non-int-budget",
+      "input": "cases/non-int-budget",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-model-pattern",
+      "input": "cases/bad-model-pattern",
+      "expect": "BAD"
     }
   ],
   "anchors": [

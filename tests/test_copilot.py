@@ -37,7 +37,8 @@ def fake_gateway():
             if state["status"] == 302:
                 self.send_header("Location", "/v1/redirect-target")
             self.end_headers()
-            content = state.get("receipt", {}) if receipt else state["body"]
+            # "refetch" lets a test return a record that differs from the seal reply.
+            content = state.get("refetch", state.get("receipt", {})) if receipt else state["body"]
             self.wfile.write(content if isinstance(content, bytes) else json.dumps(content).encode())
 
         def do_POST(self):
@@ -168,7 +169,9 @@ def test_child_flags_disable_writes_hooks_and_mcp():
     argv = copilot.child_argv("claude", "requested-alias", "fixture-session")
     assert argv[argv.index("--tools") + 1] == "Read,Grep,Glob"
     assert argv[argv.index("--allowedTools") + 1:argv.index("--disallowedTools")] == ["Read", "Grep", "Glob"]
-    assert argv[argv.index("--disallowedTools") + 1:] == ["Edit", "Write", "NotebookEdit", "Bash", "WebFetch"]
+    assert argv[argv.index("--disallowedTools") + 1:] == [
+        "Edit", "MultiEdit", "Write", "NotebookEdit", "Bash", "WebFetch", "WebSearch", "Task",
+    ]
     assert argv[argv.index("--setting-sources") + 1] == ""
     assert argv[argv.index("--settings") + 1] == '{"disableAllHooks": true}'
     assert "--strict-mcp-config" in argv
@@ -347,18 +350,28 @@ def test_gateway_identity_uses_upstream_log_not_requested_alias():
     ) == "claude/actual-upstream"
 
 
+def plant(value, mutation):
+    """Apply one case: a single {path, value}, or several under "mutations"; assert each."""
+    for change in mutation.get("mutations", [mutation]):
+        target = value
+        for part in change["path"][:-1]:
+            target = target[part]
+        last = change["path"][-1]
+        if change.get("delete"):
+            del target[last]
+            assert last not in target
+        else:
+            target[last] = change["value"]
+            assert target[last] == change["value"]
+
+
 BAD_CASES = json.loads((Path(__file__).parent / "fixtures/copilot/gateway-bad-cases.fixture").read_text())
 
 
 @pytest.mark.parametrize("case", BAD_CASES)
 def test_committed_gateway_bad_cases_refuse_identity(case):
     value = gateway_fixture()
-    mutation = BAD_CASES[case]
-    target = value
-    for part in mutation["path"][:-1]:
-        target = target[part]
-    target[mutation["path"][-1]] = mutation["value"]
-    assert target[mutation["path"][-1]] == mutation["value"]
+    plant(value, BAD_CASES[case])
     with pytest.raises(copilot.CopilotUnavailable, match="upstream identity unavailable"):
         copilot.gateway_identity(
             value["gateway_evidence"], value["run_id"], value["requested_model"], value["gateway_status_before"],
@@ -470,3 +483,154 @@ def test_writer_refuses_bad_gateway_output_without_emitting_receipt(review_run, 
     result = subprocess.run(command, cwd=e["repo"], env=e["env"], text=True, capture_output=True)
     assert result.returncode != 0, result.stdout
     assert not (e["tmp"] / "receipts").exists(), "refusal emitted a receipt"
+
+
+# --- #2036 review fixes (PR #2038 REQUEST_CHANGES at 0bd516cc) ---------------
+
+def test_two_model_case_reaches_the_single_model_rule_only():
+    # Precondition: the case's budget accounts for the second attempt, so ONLY
+    # the single-model rule can refuse it (review ask 1).
+    value = gateway_fixture()
+    plant(value, BAD_CASES["two-models"])
+    packet = value["gateway_evidence"]
+    assert len({request["upstream_model"] for request in packet["requests"]}) == 2
+    assert packet["allowance"]["used"] >= value["gateway_status_before"]["usedRequests"] + 2
+    with pytest.raises(copilot.CopilotUnavailable):
+        copilot.gateway_identity(packet, value["run_id"], value["requested_model"], value["gateway_status_before"])
+
+
+def test_refetch_that_differs_from_the_seal_is_refused(repo, fake_gateway, gateway_child):
+    # The tampered refetch is itself a VALID gateway record (asserted), so only
+    # the seal-equals-refetch guard can refuse it (review ask 2).
+    parent = {"PATH": os.environ.get("PATH", os.defpath), **fake_gateway["environment"]}
+    real_post = copilot.gateway_json
+
+    def tamper(environment, path, *, seal=False):
+        reply = real_post(environment, path, seal=seal)
+        if seal:
+            changed = copy.deepcopy(reply)
+            changed["allowance"]["used"] += 1
+            changed["allowance"]["remaining"] -= 1
+            status = {key: fake_gateway["body"][key] for key in (
+                "environment", "session_id", "generation", "registration_id", "remainingRequests", "usedRequests")}
+            assert changed != reply
+            assert copilot.gateway_identity(changed, reply["run_id"], "requested-alias", status)
+            fake_gateway["refetch"] = changed
+        return reply
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(copilot, "gateway_json", tamper)
+        with pytest.raises(copilot.CopilotUnavailable, match="no receipt claimed"):
+            copilot.run_with_evidence(repo, "question", "requested-alias", parent, binary=str(gateway_child))
+    assert "refetch" in fake_gateway, "the refetch was never tampered"
+
+
+def editing_child(tmp_path, action):
+    fake = tmp_path / "claude-edit"
+    fake.write_text(f"#!{sys.executable}\n" + '''
+import json, os, pathlib, sys
+args = sys.argv[1:]
+sid = args[args.index('--session-id') + 1]
+sys.stdin.read()
+''' + action + '''
+print(json.dumps({'type': 'result', 'session_id': sid, 'subtype': 'success', 'is_error': False, 'result': 'ok'}))
+''')
+    fake.chmod(0o755)
+    return fake
+
+
+@pytest.mark.parametrize("where", ["snapshot", "source"])
+def test_child_that_changes_snapshot_or_source_is_refused(repo, tmp_path, where):
+    # Review ask 4: the post-run recheck is the only thing that can see this.
+    # Each edit is made CLEAN (mode restored; source change committed) so the
+    # content/identity comparison is what refuses it, not a side check.
+    if where == "snapshot":
+        action = ("target = pathlib.Path('source.py'); mode = target.stat().st_mode; target.chmod(0o644); "
+                  "target.write_text('tampered = 1\\n'); target.chmod(mode)")
+    else:
+        action = (f"import subprocess; pathlib.Path({str(repo / 'source.py')!r}).write_text('tampered = 1\\n'); "
+                  f"subprocess.run(['git', '-C', {str(repo)!r}, 'commit', '-qam', 'tamper'], check=True)")
+    parent = {"PATH": os.environ.get("PATH", os.defpath), "ANTHROPIC_BASE_URL": "http://127.0.0.1:1",
+              "ANTHROPIC_AUTH_TOKEN": "fixture-auth"}
+    before = (repo / "source.py").read_text()
+    with pytest.raises(copilot.CopilotUnavailable, match="changed during child run"):
+        copilot.launch(repo, "question", "requested-alias", parent, binary=str(editing_child(tmp_path, action)))
+    if where == "source":
+        assert (repo / "source.py").read_text() != before, "fixture never changed the source"
+
+
+@pytest.mark.parametrize("stream", ["stdout", "stderr"])
+def test_gateway_key_in_child_output_is_refused_with_no_packet(repo, tmp_path, fake_gateway, stream):
+    # Review ask 5 (required by the wave gate): the child can read its key from
+    # /proc/self/environ. Either stream carrying it refuses before any write.
+    if stream == "stdout":
+        leak = ("print(json.dumps({'type': 'result', 'session_id': sid, 'subtype': 'success', "
+                "'is_error': False, 'result': 'key=' + os.environ['ANTHROPIC_AUTH_TOKEN']})); sys.exit(0)")
+    else:
+        leak = "print('debug ' + os.environ['ANTHROPIC_AUTH_TOKEN'], file=sys.stderr)"
+    child = editing_child(tmp_path, leak)
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    (bindir / "claude").symlink_to(child)
+    parent = {"PATH": str(bindir) + os.pathsep + os.environ.get("PATH", os.defpath),
+              "HOME": str(tmp_path), **fake_gateway["environment"]}
+    output = tmp_path / "ask.packet"
+    root = Path(__file__).resolve().parents[1]
+    result = subprocess.run(
+        [sys.executable, str(root / "scripts/copilot-run.py"), "ask", "--model", "requested-alias",
+         "--root", str(repo), "--output", str(output)],
+        input="question", text=True, capture_output=True, env=parent,
+    )
+    assert result.returncode == 3, result.stderr
+    assert not output.exists(), "a packet was written despite the leaked key"
+    assert fake_gateway["environment"]["ANTHROPIC_AUTH_TOKEN"] not in result.stdout + result.stderr
+    # Precondition: the refusal came from the token check, not an earlier failure.
+    with pytest.raises(copilot.CopilotUnavailable, match="carried the gateway credential"):
+        copilot.launch(repo, "question", "requested-alias", parent, binary=str(child))
+
+
+ERROR_CASES = json.loads((Path(__file__).parent / "fixtures/copilot/gateway-error-cases.fixture").read_text())
+
+
+@pytest.mark.parametrize("case", ERROR_CASES)
+def test_validate_reports_a_non_refusal_as_error_never_bad_or_good(case, tmp_path):
+    # Review ask 3: only CopilotUnavailable is BAD (exit 3); anything else is
+    # ERROR (exit 4), so a crash can no longer pass for a refusal.
+    root = Path(__file__).resolve().parents[1]
+    value = gateway_fixture()
+    plant(value, ERROR_CASES[case])
+    packet = tmp_path / "packet.fixture"
+    packet.write_text(json.dumps(value))
+    result = subprocess.run([sys.executable, str(root / "scripts/copilot-run.py"), "validate", "--input", str(packet)],
+                            text=True, capture_output=True)
+    assert result.returncode == 4
+    assert "COPILOT_RUN: error" in result.stderr and "no receipt claimed" not in result.stderr
+    (tmp_path / "case").mkdir()
+    (tmp_path / "case" / "case.fixture").write_text(json.dumps({"case": case}))
+    control = subprocess.run([sys.executable, str(root / "controls/copilot-run/run-case.py"), str(tmp_path / "case"),
+                              str(root / "scripts/copilot-run.py")], text=True, capture_output=True)
+    assert control.stdout.strip() == "COPILOT_CONTROL: ERROR"
+
+
+def test_private_temporary_is_0700_and_removed():
+    with copilot.private_temporary("cpp-copilot-test-") as directory:
+        assert directory.is_dir()
+        assert directory.stat().st_mode & 0o777 == 0o700
+    assert not directory.exists()
+
+
+@pytest.mark.parametrize("inside", [False, True])
+def test_private_temporary_refuses_a_temp_dir_inside_a_checkout(repo, tmp_path, monkeypatch, inside):
+    if shutil.which("git") is None:
+        pytest.skip("checkout detection requires git")
+    base = (repo / "scratch") if inside else (tmp_path / "outside")
+    base.mkdir()
+    monkeypatch.setattr(copilot.tempfile, "tempdir", str(base))
+    if inside:
+        with pytest.raises(copilot.CopilotUnavailable, match="inside a git checkout"):
+            with copilot.private_temporary("cpp-copilot-test-"):
+                pass
+        assert not list(base.iterdir()), "refused directory was left behind"
+    else:
+        with copilot.private_temporary("cpp-copilot-test-") as directory:
+            assert directory.parent == base

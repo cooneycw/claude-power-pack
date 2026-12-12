@@ -11,5 +11,8 @@
   "pending-request": {"path": ["gateway_evidence", "pending_requests"], "value": 1},
   "failed-request": {"path": ["gateway_evidence", "requests", 0, "outcome"], "value": "upstream_model_identity_unavailable"},
   "unaccounted-attempt": {"path": ["gateway_evidence", "requests", 0, "attempts"], "value": 2},
-  "unknown-budget": {"path": ["gateway_evidence", "allowance", "used"], "value": null}
+  "unknown-budget": {"path": ["gateway_evidence", "allowance", "used"], "value": null},
+  "two-models": {"mutations": [{"path": ["gateway_evidence", "requests"], "value": [{"request_id": "22222222-2222-4222-8222-222222222222", "provider": "github-copilot", "requested_model": "requested-alias", "upstream_model": "actual-upstream", "response_model": "actual-upstream", "initiator": "user", "attempts": 1, "outcome": "ok"}, {"request_id": "66666666-6666-4666-8666-666666666666", "provider": "github-copilot", "requested_model": "requested-alias", "upstream_model": "other-upstream", "response_model": "other-upstream", "initiator": "user", "attempts": 1, "outcome": "ok"}]}, {"path": ["gateway_evidence", "allowance"], "value": {"used": 4, "limit": 10, "remaining": 6}}]},
+  "non-int-budget": {"path": ["gateway_evidence", "allowance", "used"], "value": "3"},
+  "bad-model-pattern": {"mutations": [{"path": ["gateway_evidence", "requests", 0, "upstream_model"], "value": "gpt 5/../x"}, {"path": ["gateway_evidence", "requests", 0, "response_model"], "value": "gpt 5/../x"}]}
 }

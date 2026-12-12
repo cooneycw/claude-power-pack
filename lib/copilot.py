@@ -6,6 +6,7 @@ put gateway authentication in argv or relay raw child diagnostics.
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import http.client
 import io
@@ -194,6 +195,31 @@ def run_with_evidence(root: Path, prompt: str, model: str, parent: dict[str, str
     return result
 
 
+@contextlib.contextmanager
+def private_temporary(prefix: str):
+    """A fresh 0700 directory OUTSIDE every git checkout (#2036 review, B108).
+
+    The default temporary location replaces a fixed "/tmp": mkdtemp creates the
+    directory 0700 under a name nobody can predict. A caller's TMPDIR is
+    honoured, but a TMPDIR inside a checkout is REFUSED rather than silently
+    relocated, because the child must never discover an enclosing repository
+    (its instructions, settings or history) above its read-only snapshot.
+    """
+    directory = Path(tempfile.mkdtemp(prefix=prefix))
+    try:
+        environment = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+        probe = subprocess.run(
+            ["git", "-C", str(directory), "rev-parse", "--show-toplevel"],
+            capture_output=True, check=False, env=environment,
+        )
+        if probe.returncode == 0:
+            raise CopilotUnavailable("temporary directory is inside a git checkout; set TMPDIR outside it")
+        yield directory
+    finally:
+        remove_snapshot(directory)
+        shutil.rmtree(directory, ignore_errors=True)
+
+
 def git(root: Path, *args: str) -> bytes:
     result = subprocess.run(
         ["git", "-C", str(root), *args], capture_output=True, check=False,
@@ -297,7 +323,8 @@ def child_argv(binary: str, model: str, session_id: str) -> list[str]:
         "--setting-sources", "", "--settings", json.dumps({"disableAllHooks": True}),
         "--strict-mcp-config", "--mcp-config", json.dumps({"mcpServers": {}}),
         "--tools", "Read,Grep,Glob", "--allowedTools", "Read", "Grep", "Glob",
-        "--disallowedTools", "Edit", "Write", "NotebookEdit", "Bash", "WebFetch",
+        "--disallowedTools", "Edit", "MultiEdit", "Write", "NotebookEdit", "Bash", "WebFetch", "WebSearch",
+        "Task",
     ]
 
 
@@ -351,10 +378,9 @@ def launch(
     if not executable:
         raise CopilotUnavailable("Claude CLI unavailable")
     run_id = str(uuid.uuid4())
-    # Ignore caller TMPDIR: fixtures and run snapshots must live outside any
-    # enclosing checkout, and never inherit a caller's pre-existing config.
-    with tempfile.TemporaryDirectory(prefix="cpp-copilot-", dir="/tmp") as temporary:
-        owned = Path(temporary)
+    # Run snapshots must live outside any enclosing checkout and never inherit
+    # a caller's pre-existing config: private_temporary refuses otherwise.
+    with private_temporary("cpp-copilot-") as owned:
         home = owned / "home"
         home.mkdir(mode=0o700)
         target = owned / "source"
@@ -370,6 +396,12 @@ def launch(
                 )
             except (OSError, subprocess.TimeoutExpired):
                 raise CopilotUnavailable("child unavailable or exceeded its time budget") from None
+            # The child can read its own gateway key (/proc/self/environ), and a
+            # prompt-injected patch could have it quoted back. Refuse on EITHER
+            # stream before anything is parsed, retained or relayed (#2036 review).
+            token = environment["ANTHROPIC_AUTH_TOKEN"]
+            if token in (child.stdout or "") or token in (child.stderr or ""):
+                raise CopilotUnavailable("child output carried the gateway credential; no evidence retained")
             if child.returncode:
                 # Raw stderr can contain headers, prompts, paths or credentials.
                 raise CopilotUnavailable("child failed; no review evidence emitted")

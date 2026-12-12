@@ -60,7 +60,6 @@ import shlex
 import stat
 import subprocess
 import sys
-import tempfile
 import time
 import traceback
 import uuid
@@ -2935,8 +2934,12 @@ def _gateway_artifact_binding(args: argparse.Namespace, evidence: dict, records:
             or not re.fullmatch(r"[a-f0-9]{64}", evidence["snapshot_sha256"])):
         raise EvidenceRefused("gateway snapshot requires a SHA-256 digest")
     copilot = _copilot_library()
-    with tempfile.TemporaryDirectory(prefix="cpp-gateway-bind-", dir="/tmp") as temporary:
-        snapshot = Path(temporary) / "source"
+    # copilot.private_temporary: a 0700 mkdtemp outside every checkout, not a
+    # fixed "/tmp" (#2036 review, B108). Scratch placement only; the receipt's
+    # bytes do not depend on it. Its refusal surfaces exactly as a snapshot
+    # refusal already does, so no existing failure path changes either.
+    with copilot.private_temporary("cpp-gateway-bind-") as temporary:
+        snapshot = temporary / "source"
         try:
             copilot.snapshot(Path.cwd(), snapshot)
             if copilot.snapshot_digest(snapshot) != evidence["snapshot_sha256"]:

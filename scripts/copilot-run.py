@@ -48,6 +48,30 @@ def write_packet(output: Path, packet: dict) -> None:
             temporary.unlink(missing_ok=True)
 
 
+def validate_packet(path: Path) -> int:
+    """Only a refusal the identity checks RAISED is BAD (exit 3).
+
+    Anything else - a KeyError, TypeError or unreadable input - is ERROR
+    (exit 4). Mapping every exception to "no receipt claimed" let a planted
+    case read as refused after the guard it names was deleted, because the
+    input then crashed further on instead (#2036 review, ask 3).
+    """
+    try:
+        value = json.loads(path.read_text())
+        copilot.gateway_identity(value["gateway_evidence"], value["run_id"], value["requested_model"],
+                                 value["gateway_status_before"])
+    except copilot.CopilotUnavailable:
+        print("COPILOT_RUN: unavailable; upstream identity or read-only evidence unavailable; no receipt claimed",
+              file=sys.stderr)
+        return 3
+    except Exception as error:  # every non-refusal is an ERROR verdict, by design
+        print(f"COPILOT_RUN: error; validation did not complete ({type(error).__name__}); no verdict",
+              file=sys.stderr)
+        return 4
+    print("COPILOT_RUN: retained gateway evidence structurally valid; not reauthenticated")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="verb", required=True)
@@ -63,11 +87,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         if args.verb == "validate":
-            value = json.loads(args.input.read_text())
-            copilot.gateway_identity(value["gateway_evidence"], value["run_id"], value["requested_model"],
-                                     value["gateway_status_before"])
-            print("COPILOT_RUN: retained gateway evidence structurally valid; not reauthenticated")
-            return 0
+            return validate_packet(args.input)
         root = Path(copilot.git(args.root, "rev-parse", "--show-toplevel").decode().strip()).resolve()
         output = args.output.absolute()
         if output.exists() or output.is_symlink() or root in output.resolve().parents or output.resolve() == root:
