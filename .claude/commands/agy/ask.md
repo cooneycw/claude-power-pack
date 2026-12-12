@@ -5,7 +5,7 @@ allowed-tools: Bash(python3 ~/.claude/scripts/agy-run.py:*), Read
 
 # Ask Antigravity
 
-Send the user's question to the pinned Antigravity CLI (agy 1.5.29) through
+Send the user's question to the pinned Antigravity CLI (agy 1.5.30) through
 `agy-run.py`, and relay the answer as **Antigravity (model unattested)**. agy
 reports no served model, so never name one and never call the answer a receipt.
 
@@ -24,7 +24,7 @@ python3 ~/.claude/scripts/agy-run.py ask --root REPOSITORY --output /tmp/agy-ask
 agy works in a private read-only snapshot of the COMMITTED files: commit
 anything it should see. Writes, shell commands, web, MCP and browser tools are
 denied, and the run is refused if anything changes, if a non-read or unknown
-tool completes, or if agy is not 1.5.29.
+tool completes, or if agy is not 1.5.30.
 
 On exit 0, read the packet's `answer` and relay it attributed to "Antigravity
 (model unattested)". On exit 3, report the `AGY_RUN: refused (...)` reason

@@ -5,7 +5,7 @@ here = Path(sys.argv[0]).resolve().parent
 scenario = json.loads((here / "scenario.json").read_text())
 argv = sys.argv[1:]
 if argv == ["--version"]:
-    print(scenario.get("version", "1.5.29")); raise SystemExit(0)
+    print(scenario.get("version", "1.5.30")); raise SystemExit(0)
 settings = {{}}
 if "--settings" in argv:
     settings = json.loads(Path(argv[argv.index("--settings") + 1]).read_text())

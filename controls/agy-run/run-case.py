@@ -1,7 +1,8 @@
 """Run the actual agy-run.py gate against one committed case.
 
 Each case is a scenario for a fake ``agy`` (fake-agy.py.tmpl, shared with
-tests/test_agy_run.py: a model of the measured 1.5.29 behaviour), run inside a throwaway committed repository. The gate
+tests/test_agy_run.py: a model of the measured 1.5.29 behaviour, unchanged on
+1.5.30), run inside a throwaway committed repository. The gate
 under test is ``sys.argv[2]``: the real runner, or a blind anchor.
 
 GOOD: the gate answered (exit 0, an unattested packet).

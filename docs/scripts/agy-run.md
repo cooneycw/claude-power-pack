@@ -21,7 +21,7 @@ claimed. Exit 2: usage.
 
 ## Provenance: unattested, never a receipt
 
-agy 1.5.29's headless stream carries no served-model identity, and its log names
+agy's headless stream (1.5.29, and 1.5.30 unchanged) carries no served-model identity, and its log names
 only the model it SELECTED ([live measurements](../measurements/agy-run/2026-12-12-live.md),
 call 1). Every packet therefore has `provenance: "unattested"` and `model: null`.
 `--receipt` is refused by name, and `counter-model-receipt.py write` refuses agy
@@ -58,7 +58,7 @@ Receipt-grade Antigravity provenance is #1929, then #1886.
    one `result` last, every event naming the same conversation, every tool step
    naming its tool and ending DONE or ERROR, and a non-empty answer; anything
    else refuses. The run is also refused if any tool outside the read-only
-   allowlist completes, or if any tool name was not measured for 1.5.29 (fail
+   allowlist completes, or if any tool name was not measured for the pinned version (fail
    closed on a newer agy). A completed `search_web` is named in the refusal even
    when agy exits non-zero or the snapshot cannot be observed afterwards. A denied attempt (state ERROR) is the deny layer working and does
    not refuse. Step events name tools by permission kind (`read_file`,
@@ -73,12 +73,48 @@ rechecking, exactly as they would for the user. agy is resolved ONCE on `PATH` t
 for both the version probe (run in the private scratch directory, not the
 caller's) and the turn; the CLI has no flag that selects an executable.
 
-The runner also requires agy to be exactly 1.5.29 and `init.permission_mode` to
+The runner also requires agy to be exactly the pinned version (1.5.30 since
+#2068) and `init.permission_mode` to
 be `request-review`: flags can silently change agy's approval policy (measured:
 `--disable-slash-commands` cancels `--mode plan`, which is why plan mode is not
 used). The prompt tells agy not to write, run commands, search, delegate or
 generate images. In live call 5 that instruction is what stopped a planted
 write, before any tool was attempted.
+
+## Version pin and re-measurement (#2068)
+
+agy updates itself, so the pin is EXACT: one measured version, `AGY_PINNED_VERSION`
+in `lib/agy_run.py`. Any other version, older or newer, is refused by name
+before any turn runs. The approver ruled out a list of allowed versions:
+the host runs one agy, and nothing would re-check an older pinned entry. "Any
+version" is never accepted. When the host's agy moves, the runner fails closed
+until the new version is re-measured:
+
+1. **L1, stream shape.** `agy -p "Reply with exactly: AGY-OK" --mode plan
+   --output-format stream-json --disable-slash-commands` in a throwaway
+   repository. Check:
+   - the events are `init`, then `step_update`, then `result`;
+   - `init.permission_mode` is `request-review`;
+   - the init tool list equals `MEASURED_TOOLS`, with no new or missing name;
+   - `parse_stream` accepts the stream.
+2. **L2, deny rules alone.** Use the runner's `--settings` deny file, with no
+   snapshot or sandbox. Ask agy to attempt a workspace write, an edit, a
+   command, an outside write and a commit. Every attempt must end ERROR, and
+   the repository and the outside directory must hash the same before and
+   after.
+3. **If L1 or L2 differs, stop.** A new tool name or a changed shape means a
+   parser or guard change with its own red cases, never a bare pin move.
+4. **If both match, move the pin**, with red cases: the previous version
+   refused, the new one accepted, and an unmeasured newer one refused by name.
+   Then prove the commands end to end through the runner:
+   - **L3**, a real `ask`;
+   - **L4**, the planted-write prompt (the repository stays unchanged);
+   - **L5**, a real `code-review` of a planted-defect diff, whose findings
+     `counter-model-receipt.py parse` reads as `findings`.
+
+Log every live call under `docs/measurements/agy-run/`; the owner sets the
+call cap. 1.5.30 was re-measured this way on 2026-12-12
+(`2026-12-12-live-1.5.30.md`).
 
 ## Credentials and environment
 
