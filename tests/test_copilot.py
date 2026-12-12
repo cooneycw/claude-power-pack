@@ -19,6 +19,10 @@ import pytest
 
 from lib import copilot
 
+#: The launcher every CLI test below drives (bound once, so the verify-coverage
+#: driver check can see this module runs it).
+COPILOT_RUN = Path(__file__).resolve().parents[1] / "scripts" / "copilot-run.py"
+
 
 @pytest.fixture
 def fake_gateway():
@@ -444,7 +448,7 @@ def review_run(repo, tmp_path, fake_gateway, gateway_child):
     output = tmp_path / "review.packet"
     root = Path(__file__).resolve().parents[1]
     result = subprocess.run(
-        [sys.executable, str(root / "scripts/copilot-run.py"), "code-review", "--model", "requested-alias",
+        [sys.executable, str(COPILOT_RUN), "code-review", "--model", "requested-alias",
          "--root", str(repo), "--base", "HEAD^", "--output", str(output)],
         input="Inspect the change", text=True, capture_output=True, env=parent,
     )
@@ -641,7 +645,7 @@ def test_gateway_key_in_child_output_is_refused_with_no_packet(repo, tmp_path, f
     output = tmp_path / "ask.packet"
     root = Path(__file__).resolve().parents[1]
     result = subprocess.run(
-        [sys.executable, str(root / "scripts/copilot-run.py"), "ask", "--model", "requested-alias",
+        [sys.executable, str(COPILOT_RUN), "ask", "--model", "requested-alias",
          "--root", str(repo), "--output", str(output)],
         input="question", text=True, capture_output=True, env=parent,
     )
@@ -665,14 +669,14 @@ def test_validate_reports_a_non_refusal_as_error_never_bad_or_good(case, tmp_pat
     plant(value, ERROR_CASES[case])
     packet = tmp_path / "packet.fixture"
     packet.write_text(json.dumps(value))
-    result = subprocess.run([sys.executable, str(root / "scripts/copilot-run.py"), "validate", "--input", str(packet)],
+    result = subprocess.run([sys.executable, str(COPILOT_RUN), "validate", "--input", str(packet)],
                             text=True, capture_output=True)
     assert result.returncode == 4
     assert "COPILOT_RUN: error" in result.stderr and "no receipt claimed" not in result.stderr
     (tmp_path / "case").mkdir()
     (tmp_path / "case" / "case.fixture").write_text(json.dumps({"case": case}))
     control = subprocess.run([sys.executable, str(root / "controls/copilot-run/run-case.py"), str(tmp_path / "case"),
-                              str(root / "scripts/copilot-run.py")], text=True, capture_output=True)
+                              str(COPILOT_RUN)], text=True, capture_output=True)
     assert control.stdout.strip() == "COPILOT_CONTROL: ERROR"
 
 
