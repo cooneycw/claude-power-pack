@@ -208,25 +208,39 @@ def run_with_evidence(root: Path, prompt: str, model: str, parent: dict[str, str
     return result
 
 
+def inside_git_checkout(path: Path) -> bool:
+    """True when PATH (resolved) is in a worktree or in Git metadata.
+
+    A filesystem walk, not a `git rev-parse` probe: a probe's non-zero exit
+    means both "not a repository" and "inside .git/objects" or "git failed",
+    and reading every failure as isolation admitted exactly the placements this
+    exists to refuse (#2038 review). A `.git` path component means Git metadata;
+    a `.git` entry (directory or worktree file) in any ancestor means a worktree.
+    """
+    resolved = path.resolve()
+    if ".git" in resolved.parts:
+        return True
+    return any((ancestor / ".git").exists() or (ancestor / ".git").is_symlink()
+               for ancestor in (resolved, *resolved.parents))
+
+
 @contextlib.contextmanager
 def private_temporary(prefix: str):
     """A fresh 0700 directory OUTSIDE every git checkout (#2036 review, B108).
 
     The default temporary location replaces a fixed "/tmp": mkdtemp creates the
     directory 0700 under a name nobody can predict. A caller's TMPDIR is
-    honoured, but a TMPDIR inside a checkout is REFUSED rather than silently
-    relocated, because the child must never discover an enclosing repository
-    (its instructions, settings or history) above its read-only snapshot.
+    honoured, but a TMPDIR inside a checkout or Git metadata is REFUSED, before
+    anything is created, rather than silently relocated: the child must never
+    discover an enclosing repository (its instructions, settings or history)
+    above its read-only snapshot. The location is resolved first, so a symlink
+    into a checkout is refused too.
     """
-    directory = Path(tempfile.mkdtemp(prefix=prefix))
+    base = Path(tempfile.gettempdir()).resolve()
+    if inside_git_checkout(base):
+        raise CopilotUnavailable("temporary directory is inside a git checkout; set TMPDIR outside it")
+    directory = Path(tempfile.mkdtemp(prefix=prefix, dir=base))
     try:
-        environment = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
-        probe = subprocess.run(
-            ["git", "-C", str(directory), "rev-parse", "--show-toplevel"],
-            capture_output=True, check=False, env=environment,
-        )
-        if probe.returncode == 0:
-            raise CopilotUnavailable("temporary directory is inside a git checkout; set TMPDIR outside it")
         yield directory
     finally:
         remove_snapshot(directory)

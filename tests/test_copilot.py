@@ -620,21 +620,45 @@ def test_private_temporary_is_0700_and_removed():
     assert not directory.exists()
 
 
-@pytest.mark.parametrize("inside", [False, True])
-def test_private_temporary_refuses_a_temp_dir_inside_a_checkout(repo, tmp_path, monkeypatch, inside):
+@pytest.mark.parametrize("where", ["plain", "worktree", "git-objects", "linked-worktree", "symlink-into-checkout"])
+def test_private_temporary_refuses_any_location_inside_git(repo, tmp_path, monkeypatch, where):
+    # #2038 review: a `git rev-parse` probe read ".git/objects" (non-zero exit)
+    # as isolation. The walk resolves first, then refuses a `.git` component or
+    # any ancestor holding a `.git` entry.
     if shutil.which("git") is None:
-        pytest.skip("checkout detection requires git")
-    base = (repo / "scratch") if inside else (tmp_path / "outside")
-    base.mkdir()
+        pytest.skip("fixture checkouts require git")
+    if where == "plain":
+        base = tmp_path / "outside"
+        base.mkdir()
+    elif where == "worktree":
+        base = repo / "scratch"
+        base.mkdir()
+    elif where == "git-objects":
+        base = repo / ".git" / "objects"
+        assert base.is_dir(), "fixture must have real Git metadata"
+    elif where == "linked-worktree":
+        linked = tmp_path / "linked"
+        subprocess.run(["git", "-C", str(repo), "worktree", "add", "-qb", "scratch-wt", str(linked)], check=True)
+        assert (linked / ".git").is_file(), "fixture must be a linked worktree (.git file)"
+        base = linked / "tmp"
+        base.mkdir()
+    else:
+        inside = repo / "scratch"
+        inside.mkdir()
+        base = tmp_path / "tmp-link"
+        base.symlink_to(inside)
+        assert base.is_symlink() and base.resolve() == inside.resolve()
     monkeypatch.setattr(copilot.tempfile, "tempdir", str(base))
-    if inside:
+    before = sorted(base.iterdir())
+    if where == "plain":
+        with copilot.private_temporary("cpp-copilot-test-") as directory:
+            assert directory.parent == base.resolve()
+            assert directory.stat().st_mode & 0o777 == 0o700
+    else:
         with pytest.raises(copilot.CopilotUnavailable, match="inside a git checkout"):
             with copilot.private_temporary("cpp-copilot-test-"):
                 pass
-        assert not list(base.iterdir()), "refused directory was left behind"
-    else:
-        with copilot.private_temporary("cpp-copilot-test-") as directory:
-            assert directory.parent == base
+    assert sorted(base.iterdir()) == before, "refusal or cleanup left a directory behind"
 
 
 # --- Producer-pair qualification harness (#2036; wave ruling b) --------------
