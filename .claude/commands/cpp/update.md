@@ -1034,7 +1034,7 @@ done
 case "$QWEN_LANE_PRESENT" in true|false) ;; *) exit 4 ;; esac
 if $QWEN_LANE_PRESENT; then
   QWEN_ENDPOINT="${QWEN_OLLAMA_URL:-http://127.0.0.1:11434}"
-  QWEN_MODEL="${QWEN_MODEL:-qwen3.8-code:latest}"
+  QWEN_MODEL="${QWEN_MODEL:-qwen4-code:latest}"
 
   if curl -sf --max-time 5 "$QWEN_ENDPOINT/api/version" > /dev/null; then
     echo "[x] Ollama reachable at $QWEN_ENDPOINT"
@@ -1046,8 +1046,8 @@ if $QWEN_LANE_PRESENT; then
       else
         echo "[ ] Model '$QWEN_MODEL' missing"
         echo "    On the serving machine:"
-        echo "      ollama pull qwen3.8:27b"
-        echo "      printf 'FROM qwen3.8:27b\nPARAMETER num_ctx 65536\nPARAMETER temperature 0.7\nPARAMETER top_p 0.8\n' | ollama create qwen3.8-code -f -"
+        echo "      ollama pull qwen4:35b-a3b"
+        echo "      printf 'FROM qwen4:35b-a3b\nPARAMETER num_ctx 262144\n' | ollama create qwen4-code -f -"
       fi
     else
       echo "[?] Model '$QWEN_MODEL' unknown (the model list could not be read from $QWEN_ENDPOINT)"
