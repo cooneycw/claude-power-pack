@@ -108,37 +108,51 @@ def fake_gateway():
         worker.join()
 
 
-def test_fake_gateway_budget_and_bearer_only(fake_gateway):
+# #2038 review pass 2: the budget checks run on the PRODUCTION path
+# (run_with_evidence -> gateway_status), and a refusal means /v1/status was the
+# only request - no child launched, no allowance spent.
+def statuses_only(fake_gateway):
+    return [request["path"] for request in fake_gateway["requests"]]
+
+
+def test_preflight_status_is_bearer_only(repo, fake_gateway, gateway_child):
     assert fake_gateway["environment"]["ANTHROPIC_API_KEY"] == "planted-parent-key"
-    assert copilot.remaining_requests(fake_gateway["environment"]) == 3
-    [request] = fake_gateway["requests"]
+    parent = {"PATH": os.environ.get("PATH", os.defpath), **fake_gateway["environment"]}
+    copilot.run_with_evidence(repo, "question", "requested-alias", parent, binary=str(gateway_child))
+    request = fake_gateway["requests"][0]
     assert request["path"] == "/v1/status"
     assert request["headers"]["Authorization"] == "Bearer fixture-session-key"
     assert "x-api-key" not in {key.lower() for key in request["headers"]}
 
 
 @pytest.mark.parametrize("remaining", [0, -1, None, True, "3"])
-def test_fake_gateway_refuses_unknown_or_exhausted_budget(fake_gateway, remaining):
-    fake_gateway["body"] = {"remainingRequests": remaining, "usedRequests": 1}
+def test_unknown_or_exhausted_budget_spends_no_request(repo, fake_gateway, gateway_child, remaining):
+    fake_gateway["body"] = {**fake_gateway["body"], "remainingRequests": remaining}
     assert fake_gateway["body"]["remainingRequests"] == remaining
-    with pytest.raises(copilot.CopilotUnavailable, match="budget unknown|cap exhausted"):
-        copilot.remaining_requests(fake_gateway["environment"])
+    parent = {"PATH": os.environ.get("PATH", os.defpath), **fake_gateway["environment"]}
+    with pytest.raises(copilot.CopilotUnavailable, match="budget"):
+        copilot.run_with_evidence(repo, "question", "requested-alias", parent, binary=str(gateway_child))
+    assert statuses_only(fake_gateway) == ["/v1/status"]
 
 
-def test_fake_gateway_refuses_redirect_without_forwarding_key(fake_gateway):
+def test_redirect_is_refused_without_forwarding_the_key(repo, fake_gateway, gateway_child):
     fake_gateway["status"] = 302
     assert fake_gateway["status"] == 302
+    parent = {"PATH": os.environ.get("PATH", os.defpath), **fake_gateway["environment"]}
     with pytest.raises(copilot.CopilotUnavailable, match="HTTP 302"):
-        copilot.remaining_requests(fake_gateway["environment"])
-    assert len(fake_gateway["requests"]) == 1
+        copilot.run_with_evidence(repo, "question", "requested-alias", parent, binary=str(gateway_child))
+    assert statuses_only(fake_gateway) == ["/v1/status"]
 
 
-@pytest.mark.parametrize("body", [b"not-json", b"x" * 262145, [], {"remainingRequests": 1}])
-def test_fake_gateway_malformed_budget_fails_closed(fake_gateway, body):
+@pytest.mark.parametrize("body", [b"not-json", b"x" * 262145, [], {"remainingRequests": 1}],
+                         ids=["not-json", "oversized", "list", "partial"])
+def test_malformed_status_body_spends_no_request(repo, fake_gateway, gateway_child, body):
     fake_gateway["body"] = body
     assert fake_gateway["body"] == body
+    parent = {"PATH": os.environ.get("PATH", os.defpath), **fake_gateway["environment"]}
     with pytest.raises(copilot.CopilotUnavailable):
-        copilot.remaining_requests(fake_gateway["environment"])
+        copilot.run_with_evidence(repo, "question", "requested-alias", parent, binary=str(gateway_child))
+    assert statuses_only(fake_gateway) == ["/v1/status"]
 
 
 @pytest.fixture

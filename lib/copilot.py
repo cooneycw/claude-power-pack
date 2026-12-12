@@ -93,17 +93,6 @@ def gateway_json(parent: dict[str, str], path: str, *, seal: bool = False) -> di
         connection.close()
 
 
-def remaining_requests(parent: dict[str, str]) -> int:
-    status = gateway_json(parent, "/v1/status")
-    remaining = status.get("remainingRequests")
-    used = status.get("usedRequests")
-    if type(remaining) is not int or type(used) is not int or remaining < 0 or used < 0:
-        raise CopilotUnavailable("gateway request budget unknown")
-    if remaining == 0:
-        raise CopilotUnavailable("gateway session request cap exhausted")
-    return remaining
-
-
 # #2036: owner-approved own-key interface; producer qualification is pending.
 # It is a separate seam so the gateway contract can be qualified without
 # accepting transcript message.model or weakening the other receipt adapters.
