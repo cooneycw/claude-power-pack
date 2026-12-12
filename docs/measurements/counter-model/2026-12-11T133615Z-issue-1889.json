@@ -1,0 +1,82 @@
+{
+  "branch": "issue-1889-agy-1-3-shared-host-updater-and-agy-installation-a",
+  "counts": {
+    "accepted": 9,
+    "deferred": 12,
+    "rejected": 2
+  },
+  "counts_by_kind": {
+    "kinds": {
+      "correctness": 5,
+      "edge-case": 1,
+      "plan-bookkeeping": 2,
+      "security": 1,
+      "simplification": 0,
+      "test-adequacy": 3,
+      "unstated": 0
+    },
+    "report_record": 110,
+    "scope": "selected_report"
+  },
+  "head": "baf50782ee4c4a64eee9d65ec0bc9610948e335e",
+  "implementer": "claude/claude-opus-5-5",
+  "implementer_evidence": {
+    "kind": "session_id",
+    "models": [
+      "claude/claude-opus-5-5"
+    ],
+    "runtime": "claude",
+    "session_id": "c9d25f2c-165a-4fd5-8735-964d70aed1c7",
+    "sources": [
+      {
+        "bytes": 2818447,
+        "path": "-home-user-Projects/c9d25f2c-165a-4fd5-8735-964d70aed1c7.jsonl",
+        "sha256": "4b16c92de4b3f320254abbaacfcaa3b8d8502cb80b01e48cb3bcfdd09eb3310f"
+      }
+    ],
+    "transcript": "-home-user-Projects/c9d25f2c-165a-4fd5-8735-964d70aed1c7.jsonl"
+  },
+  "issue": "1889",
+  "local_credentials": "absent",
+  "network": "blocked",
+  "passes": 2,
+  "recorded_at": "2026-12-11T13:36:15Z",
+  "red_cases": {
+    "already_covered": 3,
+    "proposed": 11
+  },
+  "reviewed_artifact": {
+    "base_sha": "a4ac1e187d69a6bb1cf66b6d838ee180bef4f1d2",
+    "merge_base": "a4ac1e187d69a6bb1cf66b6d838ee180bef4f1d2",
+    "method": "runtime-head",
+    "patch_sha256": "3046a11f267bf43c46fd1539a855e5181da4b2a1523d11ad355ddd9633e9c9b7",
+    "report_record": 110,
+    "target_head": "baf50782ee4c4a64eee9d65ec0bc9610948e335e"
+  },
+  "reviewer": "codex/gpt-6.2-sol",
+  "reviewer_evidence": {
+    "exec_log": "codex-review-stream.Gqkvm0",
+    "kind": "exec_log",
+    "models": [
+      "codex/gpt-6.2-sol"
+    ],
+    "rollout": "2026/12/11/rollout-2026-12-11T08-30-46-01a2654c-92f2-7b43-a53b-1c81aee90fd5.jsonl",
+    "runtime": "codex",
+    "sources": [
+      {
+        "bytes": 176839,
+        "path": "codex-review-stream.Gqkvm0",
+        "sha256": "23367901b01e79c52c73e7b700407ca014b1e718e37d77d7c09d8bae55c3afdc"
+      },
+      {
+        "bytes": 730495,
+        "path": "2026/12/11/rollout-2026-12-11T08-30-46-01a2654c-92f2-7b43-a53b-1c81aee90fd5.jsonl",
+        "sha256": "0f862793b0f3965d519044015d60d6dd49992ea60a2bf5d0fbfc5fb82da8e4e8"
+      }
+    ],
+    "thread_id": "01a2654c-92f2-7b43-a53b-1c81aee90fd5"
+  },
+  "schema": 5,
+  "scope": "full",
+  "status": "ran"
+}

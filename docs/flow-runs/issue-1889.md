@@ -970,3 +970,64 @@ remain unchanged. The held-old-input control must make the new test RED, even
 though two transforms on that same old input agree. Full parity, supervised full
 verify and the149-control batch precede the single approved fourth review.
 No fifth pass, PR window or native/auth authorization is added.
+
+<!-- flow-run n=7 id=bc14f6b573de4be1bc7edb774d951803 -->
+## Run 7
+
+- Run-id:            bc14f6b573de4be1bc7edb774d951803
+- Run-start:         a4ac1e187d69a6bb1cf66b6d838ee180bef4f1d2
+- Issue:             #1889
+- Base SHA:          a4ac1e187d69a6bb1cf66b6d838ee180bef4f1d2
+- Necessity verdict: Partially addressed
+- Approval:          granted
+- Approver:          the owner (cooneycw), in-session reply "approved" to the Step 3 ELI5 report
+- Recorded at:       2026-12-11T12:34:50Z
+
+### Section B evidence
+commits: adf70c29 (#1908), b1cd1f16 (#1912), c434101e (#1911), 6a0d153b (#1919), d3484def (#1922), 0b5946f2 (#1914), 790174a3 (#1906); none touching lib/host_update since 2026-11-27.
+PRs: #1906, #1908, #1909, #1911, #1912, #1914, #1919, #1922 merged; no AGY PR open (only #2038, unrelated).
+dup/super: #1887 closed 2026-12-11 (contract); #1888 closed (builder); #1900 pi mirror; #1886 AGY runtime receipts; command-derived AGY skills unfiled.
+Carried obligations (2026-11-27 rollover): same-revision real-adapter covered by tests/test_host_update_integration.py:49; agy uninstall syntax moot (Option-B adapter runs no agy subprocess); live-probe security boundary = this B2b-2a gate.
+
+### Section C - the approved plan
+B2b-2a only: a default-refusing native-probe authorization gate. No real agy launch, no credential access; B2b-2b (real run under a new owner ruling for one lane) stays open, so #1889 stays open (Refs).
+
+1. `lib/host_update/probe_authority.py` - new structured ruling record (authority/reference, issue/run, reviewed head, lane ambient|file-token, allowed operations, validity window) and validator; missing/stale/wrong-head/wrong-lane/incomplete refuse before any callback.
+2. `scripts/agy-native-probe.py` - new check-only-by-default entry; every native step (version, help, login, dedicated setup, skill run) is a callback behind the gate; no credential stat/read; sanitized result lines; HOST-SURFACE and NEGATIVE-CONTROL headers.
+3. `tests/test_agy_native_probe_gate.py` - fake callbacks only; every refusal class asserts zero callbacks (including version/help) in both lanes and the dedicated setup path; nonsecret positive record; red first on an always-allow gate.
+4. `controls/agy-native-probe-gate/control.json` - registration: committed missing-ruling and other bad cases refuse, good case authorizes, constructed always-allow anchor misses the bad cases.
+5. `controls/agy-native-probe-gate/anchors/constructed-always-allow.py` - the blind anchor.
+6. `controls/agy-native-probe-gate/cases/good-authorized/ruling.json` - nonsecret positive record.
+7. `controls/agy-native-probe-gate/cases/bad-missing-ruling/README.md` - case with no ruling file.
+8. `controls/agy-native-probe-gate/cases/bad-wrong-head/ruling.json` - record bound to another head.
+9. `controls/agy-native-probe-gate/cases/bad-stale/ruling.json` - expired record.
+10. `controls/agy-native-probe-gate/cases/bad-wrong-lane/ruling.json` - record for the other lane.
+11. `Makefile` - focused probe-gate test/control target.
+12. `.claude/verify-coverage.json` - coverage registration if no Makefile/CI invocation covers the script.
+13. `scripts/host-surface-observe.py` - observable/escapes table row for the new script, then its vendored anchor regenerated.
+14. `controls/census.md` - instrument census row.
+15. `docs/scripts.md` - inventory line.
+16. `docs/scripts/agy-native-probe.md` - script reference: record format, verdicts, no native run performed.
+17. `docs/scripts/cpp-host-update.md` - point B2b-2 at the gate; B2b-2b still open.
+18. `.specify/specs/antigravity-host-update/spec.md` - B2b-2a subset acceptance; B2b-2b open.
+19. `docs/measurements/host-update-adapters.md` - red/green and control results.
+
+### Lanes for this change
+
+| Lane | Answer | Note |
+|---|---|---|
+| Checkout | will test | gate resolves its own CPP checkout HEAD; tests pass an explicit head; runs from a linked worktree in this flow |
+| Harness | not covered | the gate guards a future agy launch; no Claude/Codex/AGY install output changes, no live agy run |
+| Driver | not applicable | no flow driver or command surface changes |
+| Coordination | not applicable | no Kyle dependency |
+| CI provider | not applicable | unchanged Woodpecker PR CI |
+| Project state | not applicable | no repository-adopted file is read; the ruling file present/absent is the gate's own input and is tested |
+| Toolchain version | will test | CI's pinned uv and Python / the host or container's installed versions; stdlib-only script, no version matrix |
+| Clone shape | will test | a full clone with all refs (local) / depth-1 with filter=tree:0 (CI); depth-1 not separately tested. Default head resolution needs git; an unavailable head reports unknown, never authorized; tests and control pass --head so shallow/partial clones and the git-less CI image are unaffected |
+| Run location | will test | invoked from the CPP root / from another directory (script resolves its own root) |
+| Gate target | not applicable | no consumer interpreter policy change |
+| Wave role state | not applicable | no lifecycle registry changes |
+| Reader: AGY runtime and cpp-update invocation | not covered | B2b-2b real run needs a new recorded owner ruling; command-derived AGY invocation and runtime receipts remain separate |
+
+Scope: ~19 files, ~600-800 lines, Tier 3.
+Risks: record format may not match what the owner will sign (recorded reference, not cryptographic proof); real native callbacks stay unregistered/untested until B2b-2b and must use measured syntax (agy now 1.5.29 vs probed 1.5.14); large Tier-3 PR with ~25 min full gate.
