@@ -411,14 +411,24 @@ if sys.argv[4] == "disk":
     import tests.install_home as chooser
     chooser.tmpfs_root = lambda *a, **k: (None, "forced to disk for the test")
 real_fsync = os.fsync
+shm = os.path.realpath("/dev/shm") + os.sep
+
+def classify(target):
+    # tmpfs ONLY for an entry directly under the resolved /dev/shm; a parent
+    # directory that merely shares the prefix is not this case's holder.
+    if target.startswith(shm) and target[len(shm):].startswith("cpp-control-home-"):
+        return "tmpfs"
+    if "/cpp-real-adapter-control-" in target and "/home/" in target:
+        return "disk"
+    return None
 
 def full(fd):
     try:
         target = os.readlink(f"/proc/self/fd/{fd}")
     except OSError:
         target = ""
-    if "/cpp-control-home-" in target or ("/cpp-real-adapter-control-" in target and "/home/" in target):
-        kind = "tmpfs" if "/cpp-control-home-" in target else "disk"
+    kind = classify(target)
+    if kind is not None:
         print(f"INJECTED_ENOSPC {kind} {target}", file=sys.stderr, flush=True)
         raise OSError(errno.ENOSPC, "No space left on device", target)
     return real_fsync(fd)
@@ -429,7 +439,7 @@ runpy.run_path(str(Path(sys.argv[2]).parents[1] / "run-case.py"), run_name="__ma
 """
 
 
-def _control_observation(case, fill, route):
+def _control_observation(case, fill, route, tmpdir=None):
     from tests.test_negative_controls import _load_harness_module
 
     root = Path(__file__).resolve().parents[1]
@@ -438,9 +448,19 @@ def _control_observation(case, fill, route):
     harness = _load_harness_module()
     patterns = {name: re.compile(spec[name], re.MULTILINE) for name in
                 ("detect_signal", "unavailable_signal", "unknown_signal", "good_signal")}
-    code, output, _diagnostic = harness._invoke(
-        [sys.executable, "-c", _ENOSPC_CASE, "{gate}", "{case}", fill, route],
-        root / spec["gate"], directory / "cases" / case, root)
+    import tempfile
+
+    # The harness builds its case sandbox through this process's tempfile,
+    # which caches its directory, so the override goes there (not TMPDIR).
+    previous = tempfile.tempdir
+    if tmpdir is not None:
+        tempfile.tempdir = str(tmpdir)
+    try:
+        code, output, _diagnostic = harness._invoke(
+            [sys.executable, "-c", _ENOSPC_CASE, "{gate}", "{case}", fill, route],
+            root / spec["gate"], directory / "cases" / case, root)
+    finally:
+        tempfile.tempdir = previous
     observed = harness._observe(code, spec["good_exit"], output, patterns["detect_signal"],
                                 patterns["unavailable_signal"], patterns["unknown_signal"],
                                 patterns["good_signal"])
@@ -448,10 +468,12 @@ def _control_observation(case, fill, route):
 
 
 @pytest.mark.skipif(shutil.which("git") is None, reason="the control's owned source history needs git")
-def test_the_control_case_reads_good_when_its_home_does_not_fill():
-    """The positive half: without it the loud failures below could be a broken wrapper."""
-    _harness, code, output, observed = _control_observation("good-current", "normal", "host")
-    assert code == 0 and observed == "GOOD", output
+@pytest.mark.parametrize("case,verdict", [("good-current", "GOOD"), ("bad-stale", "BAD")])
+def test_the_control_case_reads_its_declared_verdict_when_its_home_does_not_fill(case, verdict):
+    """The positive half for BOTH injected cases: without it the loud failures
+    below could be a broken wrapper or a case that is no longer GOOD or BAD."""
+    _harness, _code, output, observed = _control_observation(case, "normal", "host")
+    assert observed == verdict, output
     assert "INJECTED_ENOSPC" not in output
 
 
@@ -479,11 +501,36 @@ def test_a_full_control_home_fails_loudly_never_a_changed_verdict(case, verdict,
     assert kind == ("tmpfs" if route == "host" else "disk"), f"{route} route ran on {kind}:\n{output}"
     # The exact HOME the case used (it existed: the injection fired inside it),
     # never a glob of shared /dev/shm that another worker could populate.
-    owner = next(p for p in target.parents
-                 if p.name.startswith("cpp-control-home-" if kind == "tmpfs" else "cpp-real-adapter-control-"))
-    assert not owner.exists(), f"the case left its HOME holder {owner} behind"
+    if kind == "tmpfs":
+        shm = Path(os.path.realpath("/dev/shm"))
+        owner = shm / target.relative_to(shm).parts[0]
+    else:
+        owner = next(p for p in target.parents if p.name.startswith("cpp-real-adapter-control-"))
+    assert not os.path.lexists(owner), f"the case left its HOME holder {owner} behind"
     # run_host reports the failed install in its HostReport rather than
     # raising the errno, so the loud signal is the case's own traceback.
     assert code != 0 and "Traceback" in output and "setup.exit_code == 0" in output, output
     assert observed not in ("GOOD", "BAD"), f"a full HOME silently read {observed}:\n{output}"
     assert observed == harness.UNSIGNALLED, output
+
+
+def test_the_control_pins_its_own_32_mib_floor():
+    """run-case.py's floor is the value the 9.33 MB measurement justified."""
+    import runpy
+
+    path = Path(__file__).resolve().parents[1] / "controls/antigravity-skill-install-fidelity/run-case.py"
+    control = runpy.run_path(str(path), run_name="not_main")
+    assert control["CONTROL_HOME_FLOOR"] == 32 * 1024 ** 2
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="the control's owned source history needs git")
+@pytest.mark.skipif(not _PROC_FD, reason="the ENOSPC injector maps fds to paths through /proc/self/fd")
+def test_a_disk_home_under_a_lookalike_parent_is_still_read_as_disk(tmp_path):
+    """Review pass 2: a TMPDIR whose name merely contains the holder prefix
+    must not turn the disk route into a claimed tmpfs one."""
+    lookalike = tmp_path / "cpp-control-home-parent"
+    lookalike.mkdir()
+    _harness, _code, output, _observed = _control_observation("good-current", "full", "disk", tmpdir=lookalike)
+    fired = [line.split(" ", 2) for line in output.splitlines() if line.startswith("INJECTED_ENOSPC ")]
+    assert fired and str(lookalike) in fired[0][2], f"precondition: the HOME was under the lookalike\n{output}"
+    assert fired[0][1] == "disk", output
