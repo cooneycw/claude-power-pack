@@ -9,7 +9,7 @@ Importing modules performs no configuration reads
 or filesystem writes. Publication and verification require an explicit adapter
 policy and a bound source revision. The callback API and explicit fixture mode
 remain compatible. B2a adds a separate production-only Claude link backend;
-the neutral copier still refuses symlinks. Maintained command wiring is B2b-1 below; native probe work remains B2b-2.
+the neutral copier still refuses symlinks. Maintained command wiring is B2b-1 below. B2b-2a adds the default-refusing native probe gate, [`agy-native-probe`](agy-native-probe.md), with no native callback registered; a real native run (B2b-2b) needs its own owner ruling.
 
 Import value types from `lib.host_update.models` and callbacks/functions from
 `lib.host_update.driver`. `Adapter` has a `harness` identifier and:
@@ -271,6 +271,12 @@ CPP lock. The historical native probe and one-run ruling are not reusable
 permission. Any future probe must refuse launch without a recorded governing
 ruling reference in both authentication lanes, including dedicated file-token
 setup. No new native run is acceptance evidence for B1.
+
+That refusal now exists as [`agy-native-probe`](agy-native-probe.md) (B2b-2a):
+every native step, in both lanes and including dedicated setup, validates a
+schema-1 ruling record bound to the reviewed head, issue, run, lane, operation
+and a window of at most 7 days before any callback is looked up. It registers
+no native callback, so it launches nothing.
 
 
 ## Existing Claude links (B2a)
