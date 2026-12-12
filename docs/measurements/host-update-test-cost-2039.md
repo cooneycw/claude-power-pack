@@ -70,7 +70,11 @@ Measurement traps found on the way, recorded so nobody repeats them:
 - **`gc.auto=0`** on the session `source_template` and on each per-test
   clone. The #1958 regression test still forces a repack through
   `GIT_CONFIG_*`, which outranks repo-local config, and passes. The saving
-  was NOT measurable within run-to-run noise (below).
+  was NOT measurable within run-to-run noise (below). It is kept because it
+  is harmless: a disposable test repository with GC off only keeps loose
+  objects until its temp directory is deleted. It follows the
+  `lib/disposable_git.py` convention, and the one test about GC forces GC
+  explicitly.
 - **`readonly_source`.** The session template itself, for the two consumers
   that never mutate it: `test_real_adapters_and_claude_checker` and the ten
   managed-fences refusal cases.
