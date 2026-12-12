@@ -278,9 +278,19 @@ def test_committed_stream_controls(case):
 
 
 def test_real_child_boundary_uses_stdin_and_empty_environment(repo, tmp_path, monkeypatch):
+    # #2038 review: plant settings in a fixture-owned PARENT home; the child
+    # must get a distinct 0700 HOME with its config directory beneath it.
+    parent_home = tmp_path / "parent-home"
+    (parent_home / ".claude").mkdir(parents=True)
+    (parent_home / ".claude" / "settings.json").write_text('{"planted": true}')
+    assert (parent_home / ".claude" / "settings.json").is_file()
     fake = tmp_path / "claude"
-    fake.write_text(f"#!{sys.executable}\n" + '''
+    fake.write_text(f"#!{sys.executable}\nPARENT_HOME = {str(parent_home)!r}\n" + '''
 import json, os, pathlib, sys
+home = pathlib.Path(os.environ['HOME'])
+assert home.resolve() != pathlib.Path(PARENT_HOME).resolve()
+assert home.stat().st_mode & 0o777 == 0o700
+assert pathlib.Path(os.environ['CLAUDE_CONFIG_DIR']).resolve().parent == home.resolve()
 args = sys.argv[1:]
 sid = args[args.index('--session-id') + 1]
 assert sys.stdin.read() == 'question through stdin'
@@ -298,7 +308,8 @@ print(json.dumps({'type': 'result', 'session_id': sid, 'subtype': 'success', 'is
     assert os.environ["ANTHROPIC_API_KEY"] == "planted-not-for-child"
     parent = {"PATH": os.environ.get("PATH", os.defpath), "ANTHROPIC_API_KEY": "planted-not-for-child",
               "GITHUB_TOKEN": "planted-not-for-child", "KYLE_MCP_TOKEN": "planted-not-for-child",
-              "ANTHROPIC_BASE_URL": "http://127.0.0.1:1", "ANTHROPIC_AUTH_TOKEN": "fixture-auth"}
+              "ANTHROPIC_BASE_URL": "http://127.0.0.1:1", "ANTHROPIC_AUTH_TOKEN": "fixture-auth",
+              "HOME": str(parent_home)}
     result = copilot.launch(repo, "question through stdin", "requested-alias", parent, binary=str(fake))
     assert result["answer"] == "answer"
     assert result["source"] == copilot.source_identity(repo)
@@ -824,3 +835,28 @@ def test_the_fake_gateway_refuses_a_missing_bearer(fake_gateway):
     with pytest.raises(copilot.CopilotUnavailable):
         copilot.gateway_json(environment, "/v1/status")
     assert fake_gateway["requests"][-1]["headers"]["Authorization"] == "Bearer wrong-session-key"
+
+
+@pytest.mark.parametrize("inside", [False, True])
+def test_private_temporary_honours_tmpdir_from_the_environment(repo, tmp_path, inside):
+    # #2038 review: placement comes from TMPDIR in a FRESH process, not from an
+    # in-process tempfile.tempdir assignment.
+    if shutil.which("git") is None:
+        pytest.skip("fixture checkouts require git")
+    base = (repo / "scratch") if inside else (tmp_path / "outside-tmp")
+    base.mkdir()
+    root = Path(__file__).resolve().parents[1]
+    probe = (
+        "import sys; sys.path.insert(0, sys.argv[1]); from lib import copilot\n"
+        "try:\n"
+        "    with copilot.private_temporary('cpp-copilot-env-') as d: print('PLACED', d.parent)\n"
+        "except copilot.CopilotUnavailable as e: print('REFUSED', e)\n"
+    )
+    environment = {key: value for key, value in os.environ.items() if key not in ("TMPDIR", "TEMP", "TMP")}
+    environment["TMPDIR"] = str(base)
+    out = subprocess.run([sys.executable, "-c", probe, str(root)], env=environment,
+                         capture_output=True, text=True, check=True).stdout
+    if inside:
+        assert out.startswith("REFUSED") and "inside a git checkout" in out
+    else:
+        assert out.strip() == f"PLACED {base.resolve()}"
