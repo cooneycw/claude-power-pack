@@ -340,6 +340,6 @@ Below the floor the gate prints
 `FLOW_FINISH_GATE: fail (tmp floor: ...; no gate work started)`. Under
 coordination this happens in the lease-granted continuation, so the lease is
 released at once. `--enrolment-only` creates nothing. `KEEP_BASETEMP=1` keeps
-the root and names it. The root's lines are on stdout with the prefix
+the root at this gate's exit and names it; a later gate's sweep may remove it. The root's lines are on stdout with the prefix
 `FLOW_FINISH_GATE_TMP`, and the exit line stays last on stderr. Design, knobs
 and limitations: [gate-tmp](gate-tmp.md).

@@ -231,7 +231,7 @@ def test_the_floor_charges_every_live_gate_its_recorded_budget(tmp_path: Path) -
     try:
         got = lib("floor", str(mine), "1", "1")
         assert got.returncode == 1, got.stdout
-        assert "2 live gate(s)" in got.stdout
+        assert re.search(r"2 verified live root\(s\) for uid \d+ need", got.stdout)
     finally:
         holder.release()
 
@@ -316,24 +316,24 @@ def test_a_gate_removes_its_root_whatever_the_verdict(tmp_path: Path, mode: str)
     assert got.stderr.rstrip().splitlines()[-1].startswith("FLOW_FINISH_GATE_EXIT="), "exit line stays last"
 
 
-def test_keep_basetemp_keeps_the_root_across_later_gates(tmp_path: Path) -> None:
-    """KEEP_BASETEMP=1 is for inspection, so a later gate's sweep must not
-    delete it before anyone looks (counter-model review, #2048)."""
+def test_keep_basetemp_only_stops_this_gates_own_removal(tmp_path: Path) -> None:
+    """KEEP_BASETEMP=1 keeps the root at THIS gate's exit and names it. Narrowed
+    at the counter-model ceiling (#2048 pass 3): once the gate has exited the
+    root is stale like any other, and a later gate's sweep removes it."""
     got, private = run_gate(tmp_path, KEEP_BASETEMP="1")
     root = announced_root(got.stdout)
-    assert f"FLOW_FINISH_GATE_TMP: retained {root} (KEEP_BASETEMP=1" in got.stdout
-    assert lock_is_free(root), "precondition: the keeping gate has exited"
-    second = tmp_path / "second"
-    second.mkdir()
-    again, _ = run_gate(second, TMPDIR=str(private))
-    assert "removed=0 kept=1" in again.stdout, again.stdout
+    retained = f"FLOW_FINISH_GATE_TMP: retained {root} (KEEP_BASETEMP=1: not removed by this gate"
+    assert retained in got.stdout, got.stdout
     assert (root / "pytest-of-test" / "pytest-0" / "blob").exists()
+    assert lock_is_free(root), "precondition: the keeping gate has exited"
+    assert f"GATE_TMP_SWEPT: {root} (" in lib("sweep", str(private)).stdout
 
 
 def test_below_the_floor_the_gate_refuses_by_name_before_any_work(tmp_path: Path) -> None:
     got, private = run_gate(tmp_path, CPP_GATE_TMP_BUDGET_GIB=str(10 ** 9))
     assert got.returncode == 1
-    assert re.search(r"^FLOW_FINISH_GATE: fail \(tmp floor: .* has .* free; 1 live gate\(s\) need .*; "
+    assert re.search(r"^FLOW_FINISH_GATE: fail \(tmp floor: .* has .* free; "
+                     r"1 verified live root\(s\) for uid \d+ need .*; "
                      r"no gate work started\)$", got.stdout, re.MULTILINE), got.stdout
     assert not (tmp_path / "make.tmpdir").exists(), "make never ran"
     assert list(private.iterdir()) == [], "the refused gate removed its own root"
@@ -425,6 +425,7 @@ def test_the_cpp_runner_hands_the_lock_to_its_steps(tmp_path: Path, monkeypatch:
     fd = os.open(root / ".cpp-gate", os.O_RDONLY)
     try:
         fcntl.flock(fd, fcntl.LOCK_EX)
+        monkeypatch.setenv("TMPDIR", str(root))  # the gate exports TMPDIR=<root>
         monkeypatch.setenv("CPP_GATE_TMP_LOCK_FD", str(fd))
         probe = f"{shutil.which('python3') or 'python3'} -c 'import os; os.fstat({fd})'"
         result = ShellStep(StepDef(id="probe", command=probe)).execute({"project_root": str(tmp_path)})
@@ -515,7 +516,7 @@ def test_a_concurrent_live_gate_is_untouched_by_another_gate(tmp_path: Path) -> 
         got = subprocess.run(["bash", str(GATE)], cwd=other, env=env, capture_output=True, text=True, timeout=120)
         second_root = announced_root(got.stdout)
         assert second_root != first_root
-        assert "2 live gate(s)" in got.stdout, got.stdout
+        assert re.search(r"2 verified live root\(s\) for uid \d+ need", got.stdout), got.stdout
         assert f"FLOW_FINISH_GATE_TMP: removed {second_root}" in got.stdout
         assert (first_root / "pytest-of-test" / "pytest-0" / "blob").exists(), "the live gate's tree survived"
     finally:
@@ -537,18 +538,23 @@ def test_a_hostile_umask_still_leaves_a_verifiable_live_root(tmp_path: Path) -> 
         gate.communicate(timeout=60)
 
 
-@pytest.mark.parametrize("sticky", [False, True])
-def test_a_parent_others_can_write_needs_the_sticky_bit(tmp_path: Path, sticky: bool) -> None:
+@pytest.mark.parametrize("mode", [0o777, 0o1777, 0o770, 0o1770, 0o775])
+def test_a_parent_others_can_write_needs_the_sticky_bit(tmp_path: Path, mode: int) -> None:
+    """Group write counts too (pass 3): a non-sticky 0770 parent lets a group
+    member replace the new root. A 0775 directory, as a umask of 0002 makes,
+    is refused by name."""
+    sticky = bool(mode & 0o1000)
     parent = tmp_path / "shared"
     parent.mkdir()
-    parent.chmod(0o1777 if sticky else 0o777)
+    parent.chmod(mode)
     got, _ = run_gate(tmp_path, TMPDIR=str(parent))
     if sticky:
         assert "FLOW_FINISH_GATE_TMP: removed " in got.stdout, got.stdout
     else:
         assert got.returncode == 1
         assert "FLOW_FINISH_GATE: fail (tmp root: unsafe parent: " in got.stdout, got.stdout
-        assert "without the sticky bit" in got.stdout
+        assert "writable by group or other users without the sticky bit" in got.stdout
+        assert "umask of 0002" in got.stdout
         assert not (tmp_path / "make.tmpdir").exists()
     parent.chmod(0o700)
 
@@ -565,19 +571,6 @@ def test_the_removal_wait_has_one_parser(tmp_path: Path, wait: str, admitted: bo
     else:
         assert "CPP_GATE_TMP_REMOVE_WAIT_SECONDS must be 0-300 seconds" in got.stdout, got.stdout
     assert list(private.iterdir()) == []
-
-
-def test_keep_basetemp_survives_a_killed_gate(tmp_path: Path) -> None:
-    gate, private, root = _start_hanging_gate(tmp_path, KEEP_BASETEMP="1")
-    os.killpg(gate.pid, signal.SIGKILL)
-    gate.communicate(timeout=60)
-    deadline = time.monotonic() + 30
-    while not lock_is_free(root):
-        assert time.monotonic() < deadline
-        time.sleep(0.05)
-    swept = lib("sweep", str(private))
-    assert "removed=0 kept=1" in swept.stdout, swept.stdout
-    assert root.exists()
 
 
 def test_concurrent_sweeps_both_succeed(tmp_path: Path) -> None:
@@ -632,3 +625,35 @@ def test_the_runner_keeps_its_uv_cache_outside_the_scratch_root(tmp_path: Path,
     assert runner._default_uv_cache_dir().parent == tmp_path
     monkeypatch.delenv("CPP_GATE_TMP_PARENT")
     assert runner._default_uv_cache_dir().parent == root, "precondition: without it the cache follows TMPDIR"
+
+
+# --- counter-model review pass 3 (route 2, not second-model reviewed) ----------
+
+def test_a_setgid_parent_still_gives_an_exactly_private_root(tmp_path: Path) -> None:
+    parent = tmp_path / "sgid"
+    parent.mkdir()
+    parent.chmod(0o2750)
+    if not parent.stat().st_mode & stat.S_ISGID:
+        pytest.skip("this filesystem does not keep setgid on directories")
+    got, _ = run_gate(tmp_path, TMPDIR=str(parent))
+    assert "FLOW_FINISH_GATE_TMP: removed " in got.stdout, got.stdout
+    parent.chmod(0o700)
+
+
+def test_the_runner_never_hands_on_an_unrelated_descriptor(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The hint names a number; a reused number is some other file. Only the
+    marker in TMPDIR, by device and inode, is passed (pass 3)."""
+    from lib.cicd.steps import ShellStep, StepDef
+
+    root = plant_root(tmp_path)
+    other = tmp_path / "unrelated"
+    other.write_text("x")
+    fd = os.open(other, os.O_RDONLY)
+    try:
+        monkeypatch.setenv("TMPDIR", str(root))
+        monkeypatch.setenv("CPP_GATE_TMP_LOCK_FD", str(fd))
+        probe = f"{shutil.which('python3') or 'python3'} -c 'import os; os.fstat({fd})'"
+        result = ShellStep(StepDef(id="probe", command=probe)).execute({"project_root": str(tmp_path)})
+        assert result.exit_code != 0, "an unrelated descriptor was handed to the step"
+    finally:
+        os.close(fd)

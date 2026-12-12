@@ -346,9 +346,16 @@ def _gate_lock_fds() -> tuple[int, ...]:
     if not re.fullmatch(r"[0-9]{1,6}", raw) or not 3 <= int(raw) < 2**20:
         return ()
     fd = int(raw)
+    # STRICT (counter-model review, pass 3): an open descriptor with this number
+    # is not enough - a launcher may have closed the lock and the number been
+    # reused for an unrelated file, pipe or socket. Hand it on only when it IS
+    # the marker in the gate's scratch root (TMPDIR), by device and inode.
+    marker = os.path.join(os.environ.get("TMPDIR", ""), ".cpp-gate")
     try:
-        os.fstat(fd)
+        held, expected = os.fstat(fd), os.stat(marker, follow_symlinks=False)
     except (OSError, OverflowError, ValueError):
+        return ()
+    if (held.st_dev, held.st_ino) != (expected.st_dev, expected.st_ino):
         return ()
     return (fd,)
 

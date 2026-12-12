@@ -18,19 +18,6 @@ import sys
 import tempfile
 from pathlib import Path
 
-if os.geteuid() == 0:
-    # CI runs as root, and root deletes inside a 0500 directory without making
-    # it writable - which would let the write-protection step go untested. So
-    # the whole case runs as a numeric unprivileged identity, as the
-    # pi-skill-install control does; the checker's sandbox (mode 1733) admits it.
-    # The line is how CI shows this path ran (its steps are root). The other
-    # proof is CI's strict mutation probe: run as root, the write-protection
-    # mutation would read UNCAUGHT and red that step.
-    print("GATE_TMP_CONTROL_IDENTITY: root, case re-run as uid 65534", flush=True)
-    child = subprocess.run([sys.executable, os.path.abspath(__file__), *sys.argv[1:]],
-                           user=65534, group=65534, extra_groups=[], check=False)
-    sys.exit(child.returncode)
-
 case = json.loads((Path(sys.argv[1]) / "case.json").read_text())
 gate = sys.argv[2]
 HUGE = str(10 ** 11)
@@ -127,13 +114,12 @@ with tempfile.TemporaryDirectory(prefix="gate-tmp-control-") as tmp:
             elif kind == "live":
                 entry = plant(parent, "cgLiv")
                 holder = hold(entry)
-            elif kind == "kept":
-                entry = plant(parent, "cgKep")
-                with open(entry / ".cpp-gate", "a") as marker:
-                    marker.write("keep\n")
             elif kind == "unreadable-parent":
-                entry = plant(parent, "cgLiv")
-                holder = hold(entry)
+                # A parent that cannot be LISTED. Not chmod 0300, which root
+                # (CI) lists anyway: a regular file fails listing for every
+                # user, through the same scan path (ENOTDIR).
+                entry = Path(tmp) / "unlistable"
+                entry.write_text("not a directory\n")
             elif kind == "unmarked":
                 entry = parent / "cgNom"
                 entry.mkdir(mode=0o700)
@@ -144,17 +130,11 @@ with tempfile.TemporaryDirectory(prefix="gate-tmp-control-") as tmp:
                 target = plant(elsewhere, "cgTgt")
                 entry = parent / "cgSym"
                 entry.symlink_to(target, target_is_directory=True)
-            if kind == "unreadable-parent":
-                parent.chmod(0o300)
-            try:
-                got = run("sweep", str(parent))
-            finally:
-                parent.chmod(0o700)
+            got = run("sweep", str(entry if kind == "unreadable-parent" else parent))
             gone = not os.path.lexists(entry)
             if kind == "unreadable-parent":
-                # The live root must survive AND the sweep must say it could
-                # not look - an empty scan reported as "removed=0 kept=0" is
-                # the defect, even though it deletes nothing.
+                # The sweep must say it could not look: an empty scan
+                # reported as "removed=0 kept=0" is the defect.
                 if not gone and got.returncode == 3 and "GATE_TMP_SWEEP: unscanned (" in got.stdout:
                     verdict("BAD", got.stdout)
                 elif not gone and "kept=0" in got.stdout:

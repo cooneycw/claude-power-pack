@@ -58,17 +58,18 @@ runs, creates nothing. Under coordination, the steps run in the lease-granted
 continuation.
 
 1. **Resolve** the parent to an absolute path, so that a recipe that changes
-   directory still finds `TMPDIR`. `CDPATH` is ignored. A parent that other
-   users can write without the sticky bit is refused, because such a user could
-   replace the new root between allocation and setup. `/tmp` is sticky. Without `python3` on PATH, or with an
+   directory still finds `TMPDIR`. `CDPATH` is ignored. A parent that group or
+   other users can write without the sticky bit is refused, because such a user
+   could replace the new root between allocation and setup. `/tmp` is sticky
+   (1777) and is fine. A 0775 directory, which a umask of 0002 creates, is
+   refused by name: use `/tmp` or a 0700 directory as `TMPDIR`. Without `python3` on PATH, or with an
    invalid `CPP_GATE_TMP_REMOVE_WAIT_SECONDS`, the gate refuses by name before
    any work. It never runs unprotected.
 2. **Sweep** the parent. A `cg???` entry is removed only when all of these hold:
    - it is a real directory (not a symlink), owned by us, with mode 0700;
    - its marker is a regular file, owned by us, with the expected format and our
      uid;
-   - its lock is free;
-   - it was not kept with `KEEP_BASETEMP=1`.
+   - its lock is free.
 
    Anything else is kept and counted. A legacy `/tmp/pytest-of-<user>` tree is
    never touched. A parent that cannot be listed is reported `unscanned`, and
@@ -77,16 +78,15 @@ continuation.
    so there is no moment at which a sweep could take the root. The marker is
    made mode 0600, so it stays readable under any umask. Its write is checked
    and the marker is re-verified as held before any work; otherwise the gate
-   refuses. `KEEP_BASETEMP=1` is recorded in the marker HERE, so a killed gate's
-   root is kept too. A sweep re-reads the marker under the lock before deleting,
-   and a root a peer already removed counts as done.
+   refuses. A root that a peer already removed counts as done. An inherited
+   setgid bit is cleared, so the root is exactly 0700.
 4. **Floor.** `statvfs` on the root reads free bytes and free inodes. The need
    is this gate's budget plus the recorded budget of every other live root
    under the same parent. A live marker with no readable budget is charged the
    default. A stale root, whose lock is free, is not charged. Below the need,
    the gate prints this and starts no work:
 
-   `FLOW_FINISH_GATE: fail (tmp floor: <parent> has X GiB / N inodes free; K live gate(s) need Y GiB / M inodes; no gate work started)`
+   `FLOW_FINISH_GATE: fail (tmp floor: <parent> has X GiB / N inodes free; K verified live root(s) for uid U need Y GiB / M inodes; no gate work started)`
 
 5. **Export** `TMPDIR=<root>` and run the gate. The gate also exports
    `CPP_GATE_TMP_PARENT` (the original parent), so CPP's runner keeps its uv
@@ -115,7 +115,7 @@ The gate prints these lines on stdout, all prefixed `FLOW_FINISH_GATE_TMP`:
 | `CPP_GATE_TMP_BUDGET_GIB` | 20 | GiB charged per live gate. 18-19 GB was the largest measured basetemp. |
 | `CPP_GATE_TMP_INODE_BUDGET` | 1000000 | inodes charged per live gate |
 | `CPP_GATE_TMP_REMOVE_WAIT_SECONDS` | 5 | how long removal waits for children to release the lock: 0-300 seconds with up to 3 decimals. The startup check and removal use one parser, so a value admitted before the suite is never refused after it. |
-| `KEEP_BASETEMP` | unset | `1` keeps the root for debugging and names it, the same name as Kyle #2751. The keep is recorded in the marker, so later gates' sweeps keep it too. |
+| `KEEP_BASETEMP` | unset | `1` stops THIS gate removing its root at exit, and names it (the same name as Kyle #2751). Once the gate has exited the root is stale, and a later gate's sweep may remove it, so copy what you need. |
 
 Budgets must be positive whole numbers. There is no value that disables the
 floor: `0` or a non-number is refused by name. The test suite pins small
@@ -140,6 +140,22 @@ so that a fixture gate's admission never depends on the host's free disk.
   other tool that closes inherited descriptors and outlives the gate drops it.
   Examples are a daemonizing helper, or pytest-xdist workers once their parent
   pytest is gone.
+- **Narrowed at the counter-model ceiling (pass 3, ratified).**
+  - Root CI does not exercise write-protected removal. Root deletes inside a
+    0500 directory regardless. The uid drop that worked around this could not
+    traverse the mutation runner's private temp directory, so it was removed,
+    together with the mutation that claimed it. `tests/test_gate_tmp.py`
+    proves the step as a non-root user.
+  - `KEEP_BASETEMP` protects the root only against this gate's own removal.
+    A later sweep may remove it.
+  - The symlinked-root mutation was dropped. Its mutant crashed rather than
+    changing the verdict. The symlinked-root case still runs.
+- **The floor counts verified roots for this uid only.** Two users running CPP
+  under the same `/tmp` do not see each other's budgets. Cross-identity
+  reservation belongs in the shared lease authority (Kyle #2751).
+- **The CPP runner hands on the lock** only when the descriptor named by
+  `CPP_GATE_TMP_LOCK_FD` is the marker in `TMPDIR`, compared by device and
+  inode. A reused number is never passed on.
 - **Bash 3.2 (macOS) is untested here.** That branch uses fixed fd 8. A nested
   gate's fd 8 replaces the enclosing gate's inherited copy in that process only.
 - **A same-uid process renaming entries in the parent** between verification
@@ -150,11 +166,11 @@ so that a fixture gate's admission never depends on the host's free disk.
 
 ### Evidence
 
-- `controls/gate-tmp` runs the real library against roots each case plants. Its
-  constructed blind anchor admits, sweeps and removes everything. The control
-  declares six mutations: lock-respecting sweep, the floor comparison,
-  neighbour charging, removal waiting for the lock, the real-directory check
-  and making write-protected directories writable. All six are caught.
+- `controls/gate-tmp` runs the real library against roots each case plants (11
+  cases). Its constructed blind anchor admits, sweeps and removes everything.
+  The control declares five mutations: lock-respecting sweep, the floor
+  comparison, neighbour charging, removal waiting for the lock, and the
+  unlistable-parent refusal. All five are caught.
 - `tests/test_gate_tmp.py` covers the gate-level exit paths:
   - ok and fail;
   - SIGTERM to the process group, and `timeout(1)`;

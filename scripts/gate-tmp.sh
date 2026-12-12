@@ -117,16 +117,6 @@ def roots(parent):
         raise ScanError(f"{parent}: {e.strerror or e}") from e
     return [os.path.join(parent, n) for n in sorted(names) if NAME.match(n)]
 
-def kept_on_purpose(head):
-    return "\nkeep\n" in head or " keep=1" in head.split("\n", 1)[0]
-
-def reread(fd):
-    """The marker as it is NOW, read under the lock (a keep can be appended)."""
-    try:
-        return os.pread(fd, 256, 0).decode("ascii", "replace")
-    except OSError:
-        return ""
-
 def destroy_if_present(root):
     """A peer (another gate sweeping, or the owner exiting) may have removed the
     root between our verification and our lock: that is cleanup done, not an
@@ -150,12 +140,9 @@ def cmd_sweep(parent):
         if got is None:
             kept += 1
             continue
-        fd, head = got
+        fd, _ = got
         try:
-            if kept_on_purpose(head) or not try_lock(fd):
-                kept += 1
-                continue
-            if kept_on_purpose(reread(fd)):
+            if not try_lock(fd):
                 kept += 1
                 continue
             size = allocated(root)
@@ -217,7 +204,7 @@ def cmd_floor(root, budget_gib, inode_budget):
     need_bytes = need_gib * 1024 ** 3
     gib = lambda b: f"{b / 1024 ** 3:.1f} GiB"
     detail = (f"{parent} has {gib(free_bytes)} / {free_inodes} inodes free; "
-              f"{live} live gate(s) need {gib(need_bytes)} / {need_inodes} inodes")
+              f"{live} verified live root(s) for uid {UID} need {gib(need_bytes)} / {need_inodes} inodes")
     if free_bytes < need_bytes or free_inodes < need_inodes:
         print(f"GATE_TMP_FLOOR: refused ({detail})")
         return 1
@@ -281,11 +268,13 @@ if verb == "verify":
 if verb == "wait":
     sys.exit(0 if WAIT.fullmatch(args[0]) else 1)
 if verb == "parent":
-    # A parent another user may write into without the sticky bit lets that
-    # user replace our new root between allocation and setup: refuse it.
+    # A parent another user (group or other) may write into without the sticky
+    # bit lets that user replace our new root between allocation and setup.
+    # Under a umask of 0002 that includes an ordinary 0775 directory.
     st = os.stat(args[0])
-    if st.st_mode & stat.S_IWOTH and not st.st_mode & stat.S_ISVTX:
-        print(f"{args[0]} is writable by other users without the sticky bit")
+    if st.st_mode & (stat.S_IWGRP | stat.S_IWOTH) and not st.st_mode & stat.S_ISVTX:
+        print(f"{args[0]} is writable by group or other users without the sticky bit "
+              "(a 0775 directory, as a umask of 0002 makes, is refused; use /tmp or a 0700 directory)")
         sys.exit(1)
     sys.exit(0)
 if verb == "lock":
@@ -359,6 +348,9 @@ gate_tmp_begin() {
         return 1
     fi
     chmod 0700 "$root"
+    # A setgid parent makes the new directory setgid, and a numeric chmod keeps
+    # that bit on GNU/Linux; the root must be exactly 0700 to be verifiable.
+    chmod g-s "$root" 2>/dev/null
     GATE_TMP_ROOT="$root"
     # Lock BEFORE the marker says what this is: until the line is written a sweep
     # reads the root as unverified and keeps it, and once it is written the lock
@@ -378,13 +370,9 @@ gate_tmp_begin() {
         return 1
     fi
     local budget="${CPP_GATE_TMP_BUDGET_GIB:-$GATE_TMP_DEFAULT_GIB}" inodes="${CPP_GATE_TMP_INODE_BUDGET:-$GATE_TMP_DEFAULT_INODES}"
-    # KEEP_BASETEMP is recorded HERE, under the lock, so a killed gate's root
-    # is kept too and no sweep can read a marker without it.
-    local keep=""
-    [[ "${KEEP_BASETEMP:-}" != "1" ]] || keep=" keep=1"
     chmod 0600 "$root/.cpp-gate"
-    if ! printf '%s uid=%s pid=%s start=%s budget_gib=%s inodes=%s%s\n' "$GATE_TMP_FORMAT" "$(id -u)" "$$" "$(date +%s)" \
-            "$budget" "$inodes" "$keep" >&"$GATE_TMP_FD" \
+    if ! printf '%s uid=%s pid=%s start=%s budget_gib=%s inodes=%s\n' "$GATE_TMP_FORMAT" "$(id -u)" "$$" "$(date +%s)" \
+            "$budget" "$inodes" >&"$GATE_TMP_FD" \
         || ! _gate_tmp_py verify "$root" >/dev/null; then
         GATE_TMP_REFUSAL="tmp root: the ownership marker in $root could not be written and verified"
         return 1
@@ -420,8 +408,10 @@ gate_tmp_end() {
     local root="$GATE_TMP_ROOT"
     GATE_TMP_ROOT=""
     if [[ "${KEEP_BASETEMP:-}" == "1" ]]; then
-        # Already recorded in the marker at creation, so sweeps keep it.
-        echo "FLOW_FINISH_GATE_TMP: retained $root (KEEP_BASETEMP=1; sweeps keep it; delete it yourself: chmod -R u+w then rm -rf)"
+        # Only THIS gate's removal is skipped (narrowed at the counter-model
+        # ceiling): once this gate exits the root is stale, and a later gate's
+        # sweep may remove it. Copy what you need first.
+        echo "FLOW_FINISH_GATE_TMP: retained $root (KEEP_BASETEMP=1: not removed by this gate; a later gate's sweep may remove it, so copy what you need)"
         return 0
     fi
     if [[ -n "$GATE_TMP_FD" ]]; then

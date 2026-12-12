@@ -11,7 +11,9 @@
   timeout, and a later gate's sweep when a killed gate's child survived. It
   refuses to start, by name, below a free-space floor of bytes and inodes that
   charges every live gate its budget (`CPP_GATE_TMP_BUDGET_GIB`, default 20).
-  `KEEP_BASETEMP=1` keeps the root, and later sweeps keep it too. Without
+  `KEEP_BASETEMP=1` keeps the root at that gate's exit. A `TMPDIR` that group
+  or other users can write without the sticky bit is refused by name; under a
+  umask of 0002 that includes a 0775 directory. Without
   `python3` the gate refuses rather than running unprotected. CPP's runner hands
   the lock to each step (`CPP_GATE_TMP_LOCK_FD`). New sourced library
   `scripts/gate-tmp.sh`, which `/flow:repair` installs beside the gate, and
