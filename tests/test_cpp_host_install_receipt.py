@@ -10,6 +10,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.negative_control_structure import assert_structure
+
 ROOT = Path(__file__).resolve().parents[1]
 HELPER = ROOT / 'scripts/cpp-install-receipt.py'
 REVISION = 'a' * 40
@@ -209,19 +211,14 @@ def test_observation_failure_invalidates_old_green_metadata_before_receipt_save(
     assert 'Host CI record persisted;' not in result.stdout
 
 
-@pytest.mark.skipif(any(shutil.which(name) is None for name in ('bash', 'env', 'python3', 'git')),
-                    reason='registered control requires bash/env/python3/git')
-def test_registered_host_control_preserves_fresh_shell_mcp_receipt_integration():
-    # Bounded by the suite's own per-test limit. A private 30 second limit here
-    # reddened pipelines 3689 and 3754 under load (issue #1718).
-    result = subprocess.run([
-        sys.executable, str(ROOT / 'scripts/check-negative-controls.py'), '--root', str(ROOT),
-        '--strict', '--control', 'controls/cpp-host-install-receipt',
-    ], capture_output=True, text=True)
-    assert result.returncode == 0, result.stdout + result.stderr
-    assert 'NEGATIVE_CONTROL_VERDICT: PASS' in result.stdout
-    for name in ('good-written', 'good-missing-provider-written', 'good-unknown-provider-written'):
-        assert f'case {name}: expected=GOOD observed=GOOD' in result.stdout
-    for name in ('bad-deferred', 'bad-failed-retry', 'bad-unknown', 'bad-no-receipt-zero',
-                 'bad-contradictory-receipt', 'bad-duplicate-receipt'):
-        assert f'on case {name}: missed the known-bad input (blind, as required)' in result.stdout
+def test_registered_host_control_keeps_its_fresh_shell_cases():
+    """The control's end-to-end PASS through fresh shells is the maintained
+    `negative-controls` gate's job (#2041). This pins that it stays registered
+    on the receipt script and still declares exactly these cases, each with its
+    expectation and its own `cases/<name>` input."""
+    assert_structure('controls/cpp-host-install-receipt', 'scripts/cpp-install-receipt.py', good_signal=True, cases={
+        **dict.fromkeys(('good-written', 'good-missing-provider-written',
+                         'good-unknown-provider-written'), 'GOOD'),
+        **dict.fromkeys(('bad-deferred', 'bad-failed-retry', 'bad-unknown', 'bad-no-receipt-zero',
+                         'bad-contradictory-receipt', 'bad-duplicate-receipt'), 'BAD'),
+    })

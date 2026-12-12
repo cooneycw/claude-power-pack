@@ -98,6 +98,49 @@ tests are included in the full `validate` CI suite and explicitly skipped on
 non-root hosts; that skip is not root execution evidence.
 
 
+## Pytest does not re-run an unmodified control (#2041)
+
+The maintained gate - `make negative-controls` in `make verify`, and
+Woodpecker's strict `negative-controls` step - runs every registration
+unmodified, and its PASS already means every case scored as expected and every
+anchor missed every known-bad case. A `pytest` node that runs one real control
+with nothing changed and asserts that PASS repeats the gate's work, so six such
+nodes were replaced by `tests/negative_control_structure.py`: an in-process
+check that the registration marker is discovered exactly once in the expected
+source, the manifest is bound to that gate, it declares exactly the pinned
+cases (each name once, each with its expectation and its own `cases/<name>`
+input), and a pinned `good_signal` is still declared. It does not re-check what
+the gate validates on every run (signals, anchors, input existence). It covers `scripts/` and `lib/`
+registrations only and refuses a Makefile registration by name; a Makefile
+control keeps its scoped harness run. `tests/test_negative_control_structure.py`
+holds the committed cases that make it fail, among them a deleted marker with
+`control.json` still on disk and a manifest bound to a neighbouring gate. Nodes that inject an environment, mutate a fixture, compare
+current against anchor directly, test the selector, or read provenance still
+run the harness; the node-by-node audit is
+[docs/measurements/negative-control-caller-audit-2041.md](../measurements/negative-control-caller-audit-2041.md).
+
+What this gives up: `make test` alone no longer proves those six controls
+discriminate. `make verify` and CI still do.
+
+Focused workflow when you change a gate or its control, shown for
+`controls/check-test-binary-guards`:
+
+```bash
+uv run --extra dev pytest -n 0 \
+    "tests/test_negative_controls.py::test_the_real_control_is_registered_and_bound_to_its_gate"
+python3 scripts/check-negative-controls.py --control controls/check-test-binary-guards --strict
+```
+
+The first proves that control is still registered and bound where the gate
+population expects it; the second proves it still discriminates. Neither
+replaces the other. The pytest half exists only for a control some node calls
+`assert_structure` on (the six converted ones today); for any other control,
+the scoped harness run is the whole focused check, and its
+`NEGATIVE_CONTROL_REGISTERED: 1` line is what shows the registration was found.
+`tests/test_negative_control_structure.py` tests the check itself on copied
+registrations; it says nothing about any real control.
+
+
 ## Prose preservation (#1999)
 
 These source-indexed excerpts preserve rationale removed from the live files
