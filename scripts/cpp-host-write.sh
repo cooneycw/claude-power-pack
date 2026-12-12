@@ -105,6 +105,13 @@ DEFERRED=()
 collect_deferred() {
     local raw="${CPP_DEFER_SURFACES:-}"
     if [ -n "$raw" ]; then
+        #: Split on colons ONLY, with pathname expansion off. A plain unquoted
+        #: split also globbed, so `managed[1]` became a neighbouring `managed1`
+        #: on disk; `read -a` avoided that but stopped at the first newline
+        #: and silently dropped every later entry (#1939 review, passes 1-2).
+        #: `local -` (bash 4.4, CPP's floor) restores `set -f` on return.
+        local -
+        set -f
         local IFS=':'
         # shellcheck disable=SC2206
         local parts=($raw)
@@ -115,7 +122,7 @@ collect_deferred() {
     fi
 }
 
-#: Compare a surface against the defer-set. Both sides are normalised to the
+#: Display spelling for a surface, and the old exact-match key. Both sides are normalised to the
 #: `~/`-rooted spelling so that `$HOME/.bashrc` and `~/.bashrc` are one
 #: surface: a defer-set that matched only the spelling the caller happened to
 #: use would refuse some writes and silently perform others.
@@ -136,23 +143,91 @@ normalise() {
     printf '%s' "$s"
 }
 
+#: The defer entry that covered the last deferred target, when it is not the
+#: target itself. refuse() names it so a caller can see WHICH request applied.
+COVERED_BY=""
+
+#: A deferred surface COVERS everything beneath it, under any spelling
+#: (issue #1939). Exact-spelling equality protected only the paths a defer-set
+#: happened to list: /cpp:init writes `<typed projects folder>/.claude/cpp-host.json`,
+#: and a typed folder of `~/.claude/scripts` - itself deferred - was written
+#: with exit 0. So a target is deferred when it, or its realpath, equals or
+#: sits beneath an entry or that entry's realpath. The comparison is by path
+#: COMPONENT: `~/.claude/scripts2` is a sibling of `~/.claude/scripts`, not a
+#: descendant. Covering runs one way only - deferring `~/.claude/scripts` does
+#: not defer `ensure-dir ~/.claude`, its parent.
+#:
+#: Python, not shell: `realpath -m` is GNU-only, and a missing tail (the record
+#: does not exist yet) must still resolve through the symlinks above it. It
+#: runs only when the defer-set is non-empty, so an unmanaged user pays nothing.
+#: A coverage check that cannot run FAILS (exit 1): neither "deferred" nor
+#: "not deferred" is known, and guessing either way is a false verdict.
 is_deferred() {
-    local want
-    want="$(normalise "$1")"
-    local d
+    COVERED_BY=""
+    local d any=0
     for d in "${DEFERRED[@]:-}"; do
-        [ "$(normalise "$d")" = "$want" ] && return 0
+        [ -n "$d" ] && any=1
     done
-    return 1
+    [ "$any" -eq 1 ] || return 1
+    local out rc
+    out="$(PYTHONPATH='' python3 -I -c '
+import os, sys
+try:
+    home = os.environ.get("HOME", "")
+    def expand(p):
+        if p == "~":
+            return home
+        if p.startswith("~/"):
+            # lstrip: ~//x must stay under HOME, not become the absolute /x.
+            return os.path.join(home, p[2:].lstrip("/"))
+        return p
+    def forms(p):
+        joined = os.path.join(os.getcwd(), expand(p))
+        # The physical form resolves from the RAW path: realpath walks each
+        # component, so a symlink is followed before a later .. applies.
+        # normpath first would collapse alias/.. lexically and miss it.
+        return {os.path.normpath(joined), os.path.realpath(joined)}
+    def under(t, d):
+        return t == d or t.startswith(d.rstrip("/") + "/")
+    targets = forms(sys.argv[1])
+    for entry in sys.argv[2:]:
+        if not entry:
+            continue
+        if any(under(t, d) for d in forms(entry) for t in targets):
+            print("COVERED " + entry)
+            sys.exit(0)
+    print("CLEAR")
+    sys.exit(0)
+except Exception:
+    sys.exit(2)
+' "$1" "${DEFERRED[@]}")"
+    rc=$?
+    #: Only a COMPLETED comparison clears a write: an interpreter that dies at
+    #: startup also exits non-zero, and reading any exit as "no match" would
+    #: let a shell-native write through unchecked (#1939 review).
+    case "$rc:$out" in
+        "0:CLEAR") return 1 ;;
+        "0:COVERED "*)
+            out="${out#COVERED }"
+            [ "$(normalise "$out")" = "$(normalise "$1")" ] || COVERED_BY="$out"
+            return 0 ;;
+        *)
+            printf 'cpp-host-write: FAILED could not check %s against the defer set\n' \
+                "$(normalise "$1")" >&2
+            exit 1 ;;
+    esac
 }
 
 #: The stated refusal. Names the surface AND its declared owner, because
 #: "skipped" alone leaves a caller unable to tell a deliberate deferral from a
-#: failure it should investigate.
+#: failure it should investigate. A covering entry other than the surface
+#: itself is appended AFTER the existing text, so a reader matching the line's
+#: established prefix still matches.
 refuse() {
-    local surface="$1" owner="$2"
-    printf 'cpp-host-write: DEFERRED %s (owner=%s) - not written, by request\n' \
-        "$(normalise "$surface")" "$owner"
+    local surface="$1" owner="$2" covered=""
+    [ -n "$COVERED_BY" ] && covered=" (covered by $(normalise "$COVERED_BY"))"
+    printf 'cpp-host-write: DEFERRED %s (owner=%s) - not written, by request%s\n' \
+        "$(normalise "$surface")" "$owner" "$covered"
     return "$CPP_HOST_WRITE_EXIT_DEFERRED"
 }
 

@@ -355,6 +355,40 @@ def test_selected_projects_folder_applies_to_its_projects_not_installer(reposito
     assert {v['status'] for v in host.read_host_record(repository)['providers'].values()} == {'unknown'}
 
 
+@requires_git
+@requires_bash_python
+@pytest.mark.parametrize('shape,expected', [
+    ('descendant', 'deferred'),
+    ('alias', 'deferred'),
+    ('prefix-sibling', 'written'),
+])
+def test_typed_projects_root_honours_deferred_ancestor(repository, tmp_path, monkeypatch, shape, expected):
+    """#1939: a typed projects root beneath (or aliased to) a deferred directory is deferred."""
+    monkeypatch.setattr(host, 'in_container', lambda: False)
+    home = tmp_path / 'home'
+    deferred = home / '.claude/scripts'
+    deferred.mkdir(parents=True)
+    if shape == 'descendant':
+        root = deferred
+    elif shape == 'alias':
+        root = home / 'projects-link'
+        root.symlink_to(deferred)
+        assert root.is_symlink() and root.resolve() == deferred.resolve()
+    else:
+        root = home / '.claude/scripts2'
+    target = root / '.claude/cpp-host.json'
+    assert not target.exists()
+    env = dict(os.environ, HOME=str(home), CPP_DEFER_SURFACES='~/.claude/scripts')
+    ctx, _ = context(github())
+    record = host.probe_host(ctx)
+    state = host.write_host_record(record, root, repository, host.ProbeContext(container=False, env=env))
+    assert state == expected
+    assert target.exists() == (expected == 'written')
+    assert not (deferred / '.claude').exists()
+    # The container refusal is unchanged and comes before any defer decision.
+    assert host.write_host_record(record, root, repository, host.ProbeContext(container=True, env=env)) == 'unavailable'
+
+
 @pytest.mark.parametrize('partial', [
     {'WOODPECKER_SERVER': 'https://other.invalid'},
     {'WOODPECKER_API_TOKEN': 'other-private-canary'},
