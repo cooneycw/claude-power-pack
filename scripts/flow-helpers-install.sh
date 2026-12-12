@@ -142,6 +142,9 @@ HELPERS=(
     flow-ci-status.sh
     flow-pr-watch.sh
     gh-pr-merge.sh
+    # gh-pr-merge.sh execs this from its own directory under coordination
+    # admission; without it every admitted merge exits 75 (#2021).
+    gh-pr-merge-coordination.py
     worktree-remove.sh
     flow-worktree-sweep.sh
     friction-log.sh

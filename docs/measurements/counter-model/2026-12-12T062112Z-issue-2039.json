@@ -1,0 +1,111 @@
+{
+  "branch": "issue-2039-reduce-repeated-source-tree-and-bundle-preparation",
+  "counts": {
+    "accepted": 12,
+    "deferred": 12,
+    "rejected": 2
+  },
+  "counts_by_kind": {
+    "kinds": {
+      "correctness": 0,
+      "edge-case": 0,
+      "plan-bookkeeping": 0,
+      "security": 0,
+      "simplification": 0,
+      "test-adequacy": 0,
+      "unstated": 0
+    },
+    "report_record": 102,
+    "scope": "selected_report"
+  },
+  "escalation": {
+    "raised_cap": 4,
+    "reference": "https://github.com/cooneycw/claude-power-pack/issues/2039#issuecomment-7646064873",
+    "ruled_by": "orchestrator (kyle-cli-helper_v3)"
+  },
+  "extra_passes_reason": "pass 3: pass 2 found material issues partly in lines the pass-1 fixes added; the cicd wave approver ratified narrow option (A) with one more pass. pass 4: a post-pass-3 fix restoring one test's private clone (its shared-template modes flipped a umask-000 red to green, demonstrated) needed review; the approver raised the cap to 4 for a pass scoped to that commit only",
+  "head": "32341d58531bfb1c27ed0bc33686210a10686042",
+  "implementer": "claude/claude-opus-5-5",
+  "implementer_evidence": {
+    "kind": "session_id",
+    "models": [
+      "claude/claude-opus-5-5"
+    ],
+    "runtime": "claude",
+    "session_id": "64511dd9-0705-4535-9ea9-c5cd7d0f2ebc",
+    "sources": [
+      {
+        "bytes": 10643075,
+        "path": "-home-user-Projects/64511dd9-0705-4535-9ea9-c5cd7d0f2ebc.jsonl",
+        "sha256": "f30e86c6589a681c4373046d68906a16d64fadcb35b77478fa605acd849281a9"
+      }
+    ],
+    "transcript": "-home-user-Projects/64511dd9-0705-4535-9ea9-c5cd7d0f2ebc.jsonl"
+  },
+  "issue": "2039",
+  "local_credentials": "absent",
+  "network": "blocked",
+  "passes": 4,
+  "recorded_at": "2026-12-12T06:21:12Z",
+  "red_cases": {
+    "already_covered": 6,
+    "proposed": 6
+  },
+  "reviewed_artifact": {
+    "base_sha": "f29cd887d1d197b9c9e182e2d1bc37952049bb3c",
+    "merge_base": "f29cd887d1d197b9c9e182e2d1bc37952049bb3c",
+    "method": "runtime-head",
+    "patch_sha256": "e315a22af6295a33bf945c761f4485a87e98223892fafd8285d285d1fe934bed",
+    "report_record": 102,
+    "target_head": "32341d58531bfb1c27ed0bc33686210a10686042",
+    "tree_observation": {
+      "after": {
+        "clean": true,
+        "content_hash": "0475040e8d1776a621e2addcae1c51d70f387d5334c238603623f3c02d128ffc",
+        "head": "32341d58531bfb1c27ed0bc33686210a10686042",
+        "paths": 5824,
+        "tree": "da3f16214770419332de14063f3d6c18b0741845"
+      },
+      "before": {
+        "clean": true,
+        "content_hash": "0475040e8d1776a621e2addcae1c51d70f387d5334c238603623f3c02d128ffc",
+        "head": "32341d58531bfb1c27ed0bc33686210a10686042",
+        "paths": 5824,
+        "tree": "da3f16214770419332de14063f3d6c18b0741845"
+      },
+      "measurements": {
+        "exec_log_sha256": "782dc0a73167646bc6ef61b1eb9a97c600ee89827d5b0a091e6a2a9d5189a8be",
+        "network": "blocked",
+        "network_source": "sandbox-probe-proxy",
+        "scope": "full"
+      },
+      "version": 1
+    }
+  },
+  "reviewer": "codex/gpt-6.2-sol",
+  "reviewer_evidence": {
+    "exec_log": "codex-review-stream.n8P5PN",
+    "kind": "exec_log",
+    "models": [
+      "codex/gpt-6.2-sol"
+    ],
+    "rollout": "2026/12/12/rollout-2026-12-12T01-20-01-01a268e8-901c-7992-a494-d6d959ca0580.jsonl",
+    "runtime": "codex",
+    "sources": [
+      {
+        "bytes": 141833,
+        "path": "codex-review-stream.n8P5PN",
+        "sha256": "782dc0a73167646bc6ef61b1eb9a97c600ee89827d5b0a091e6a2a9d5189a8be"
+      },
+      {
+        "bytes": 492076,
+        "path": "2026/12/12/rollout-2026-12-12T01-20-01-01a268e8-901c-7992-a494-d6d959ca0580.jsonl",
+        "sha256": "63bbbe5990d8ac4e595257e0009af6b78fab896d97d9294c4f5fa1262cf28cb1"
+      }
+    ],
+    "thread_id": "01a268e8-901c-7992-a494-d6d959ca0580"
+  },
+  "schema": 5,
+  "scope": "full",
+  "status": "ran"
+}

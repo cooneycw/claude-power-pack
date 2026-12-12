@@ -17,12 +17,16 @@ from lib.host_update.codex import CodexAdapter
 from lib.host_update.links import ClaudeLinks
 from lib.host_update.scope import Scope
 from tests.test_host_update_adapters import CLI, cli, git, request
+from tests.test_host_update_adapters import readonly_source as readonly_source_fixture
+from tests.test_host_update_adapters import readonly_source_baseline as readonly_baseline_fixture
 from tests.test_host_update_adapters import source as source_fixture
 from tests.test_host_update_adapters import source_template as template_fixture
 from tests.test_host_update_links import seed, tree
 
 source_template = template_fixture
 source = source_fixture
+readonly_source = readonly_source_fixture
+readonly_source_baseline = readonly_baseline_fixture
 pytestmark = pytest.mark.skipif(
     not shutil.which("git") or not shutil.which("python3"),
     reason="git and python3 required for real plain-runtime sources",
@@ -69,8 +73,8 @@ def plain_cli(executable, source, home, operation, *selected):
 
 
 @pytest.mark.parametrize("scenario", ["claude-links", "codex", "mixed-unavailable"])
-def test_plain_runtime_production_without_yaml(source, tmp_path, plain_python, scenario):
-    home = tmp_path / "home"
+def test_plain_runtime_production_without_yaml(source, tmp_path, install_home, plain_python, scenario):
+    home = install_home
     if scenario != "codex":
         seed(home, source)
         setup, report = cli(source, home)
@@ -248,14 +252,14 @@ def test_shared_deletion_is_subset_of_confirmed_legacy_population(source, tmp_pa
     assert deleted["shared"] <= deleted["legacy"], evidence
 
 
-def test_retired_live_target_preserved_and_dangling_target_pruned(source, tmp_path):
+def test_retired_live_target_preserved_and_dangling_target_pruned(source, tmp_path, install_home):
     for name in ("retired-live.sh", "retired-gone.sh"):
         path = source / "scripts" / name
         path.write_text("#!/bin/sh\nexit 0\n")
         path.chmod(0o755)
     git(source, "add", "scripts")
     git(source, "commit", "-qm", "fixture prior executable members")
-    home = tmp_path / "home"
+    home = install_home
     adapter = seed(home, source, ("scripts",))
     assert adapter.operate(request(source), verify_only=False).exit_code == 0
     live = home / ".claude/scripts/retired-live.sh"
@@ -332,13 +336,13 @@ def run_maintained(source, home, *, finish=False, between="", deferred="", path=
 
 
 @pytest.mark.skipif(not shutil.which("bash"), reason="real maintained fences require bash")
-def test_maintained_refresh_repairs_stale_install_without_a_source_pull(source, tmp_path):
+def test_maintained_refresh_repairs_stale_install_without_a_source_pull(source, tmp_path, install_home):
     retired_target = source / "scripts/maintained-retired.sh"
     retired_target.write_text("#!/bin/sh\nexit 0\n")
     retired_target.chmod(0o755)
     git(source, "add", "scripts/maintained-retired.sh")
     git(source, "commit", "-qm", "fixture prior managed helper")
-    home = tmp_path / "home"
+    home = install_home
     adapter = seed(home, source)
     assert adapter.operate(request(source), verify_only=False).exit_code == 0
     retired = home / ".claude/scripts/maintained-retired.sh"
@@ -362,8 +366,8 @@ def test_maintained_refresh_repairs_stale_install_without_a_source_pull(source, 
 
 @pytest.mark.skipif(not shutil.which("bash"), reason="real maintained fences require bash")
 @pytest.mark.parametrize("scenario", ["foreign-only", "personal-seam", "unavailable", "unwritable", "deferred"])
-def test_maintained_refresh_reports_actual_preserved_and_unavailable_states(source, tmp_path, scenario):
-    home = tmp_path / "home"
+def test_maintained_refresh_reports_actual_preserved_and_unavailable_states(source, tmp_path, install_home, scenario):
+    home = install_home
     if scenario == "foreign-only":
         personal = home / ".codex/skills/personal/SKILL.md"
         personal.parent.mkdir(parents=True)
@@ -416,8 +420,8 @@ def test_maintained_refresh_reports_actual_preserved_and_unavailable_states(sour
 
 
 @pytest.mark.skipif(not shutil.which("bash"), reason="real maintained fences require bash")
-def test_maintained_finish_guard_invalidates_a_moved_source(source, tmp_path):
-    home = tmp_path / "home"
+def test_maintained_finish_guard_invalidates_a_moved_source(source, tmp_path, install_home):
+    home = install_home
     seed(home, source)
     old = git(source, "rev-parse", "HEAD")
     between = 'git -C "$CPP_DIR" commit --allow-empty -qm "fixture concurrent source movement"'
@@ -429,7 +433,7 @@ def test_maintained_finish_guard_invalidates_a_moved_source(source, tmp_path):
 
 
 @pytest.mark.skipif(not shutil.which("bash"), reason="real maintained fences require bash")
-def test_skipped_refresh_is_detected_by_actual_installation_oracle(source, tmp_path, monkeypatch):
+def test_skipped_refresh_is_detected_by_actual_installation_oracle(source, tmp_path, install_home, monkeypatch):
     original = maintained_block
 
     def skip_refresh(marker):
@@ -447,13 +451,14 @@ printf '%s\\n' "$HOST_REFRESH_STATUS"
 
     monkeypatch.setitem(run_maintained.__globals__, "maintained_block", skip_refresh)
     with pytest.raises(AssertionError, match="shared refresh did not repair missing helper"):
-        test_maintained_refresh_repairs_stale_install_without_a_source_pull(source, tmp_path)
+        test_maintained_refresh_repairs_stale_install_without_a_source_pull(source, tmp_path, install_home)
 
 
 @pytest.mark.skipif(not shutil.which("bash"), reason="real maintained fences require bash")
 @pytest.mark.parametrize("yaml_installs", [False, True])
-def test_maintained_codex_refresh_without_codex_cli_or_yaml(source, tmp_path, plain_python, yaml_installs):
-    home = tmp_path / "home"
+def test_maintained_codex_refresh_without_codex_cli_or_yaml(source, tmp_path, install_home, plain_python,
+                                                        yaml_installs):
+    home = install_home
     home.mkdir()
     selected = ["--select", "codex"]
     if yaml_installs:
@@ -521,8 +526,8 @@ def historical_legacy(home):
 
 @pytest.mark.skipif(not shutil.which("bash"), reason="actual maintained migration fences require bash")
 @pytest.mark.parametrize("decision", [None, "no", "yes"])
-def test_reviewed_historical_legacy_migration(source, tmp_path, monkeypatch, decision):
-    home = tmp_path / "home"
+def test_reviewed_historical_legacy_migration(source, tmp_path, install_home, monkeypatch, decision):
+    home = install_home
     name, package = historical_legacy(home)
     before = {p.name: p.read_bytes() for p in package.iterdir()}
     ledger = home / ".codex/skills/.cpp-managed/ownership.json"
@@ -550,8 +555,8 @@ def test_reviewed_historical_legacy_migration(source, tmp_path, monkeypatch, dec
 
 
 @pytest.mark.skipif(not shutil.which("bash"), reason="actual maintained migration fences require bash")
-def test_migration_preserves_unexpected_legacy_without_adopting_it(source, tmp_path):
-    home = tmp_path / "home"
+def test_migration_preserves_unexpected_legacy_without_adopting_it(source, tmp_path, install_home):
+    home = install_home
     name, package = historical_legacy(home)
     unexpected = package.with_name("retired-legacy-fixture")
     shutil.copytree(package, unexpected)
@@ -572,8 +577,8 @@ def test_migration_preserves_unexpected_legacy_without_adopting_it(source, tmp_p
 
 
 @pytest.mark.skipif(not shutil.which("bash"), reason="actual maintained migration fences require bash")
-def test_moved_revision_refuses_reviewed_legacy_migration(source, tmp_path):
-    home = tmp_path / "home"
+def test_moved_revision_refuses_reviewed_legacy_migration(source, tmp_path, install_home):
+    home = install_home
     _, package = historical_legacy(home)
     before = tree(package)
     result = run_maintained(source, home, migration="yes",
@@ -583,8 +588,8 @@ def test_moved_revision_refuses_reviewed_legacy_migration(source, tmp_path):
 
 
 @pytest.mark.skipif(not shutil.which("bash"), reason="actual maintained migration fences require bash")
-def test_identical_legacy_install_does_not_offer_migration(source, tmp_path):
-    home = tmp_path / "home"
+def test_identical_legacy_install_does_not_offer_migration(source, tmp_path, install_home):
+    home = install_home
     home.mkdir()
     legacy = subprocess.run([shutil.which("python3"), str(source / "scripts/codex-skill-sync.py"), "--install"],
                             env=dict(os.environ, HOME=str(home), CPP_DEFER_SURFACES=""),
@@ -597,8 +602,8 @@ def test_identical_legacy_install_does_not_offer_migration(source, tmp_path):
 
 
 @pytest.mark.skipif(not shutil.which("bash"), reason="actual displayed migration command requires bash")
-def test_displayed_legacy_command_is_usable_after_review(source, tmp_path):
-    home = tmp_path / "home"
+def test_displayed_legacy_command_is_usable_after_review(source, tmp_path, install_home):
+    home = install_home
     name, package = historical_legacy(home)
     before = tree(package)
     declined = run_maintained(source, home)
@@ -624,7 +629,7 @@ def test_displayed_legacy_command_is_usable_after_review(source, tmp_path):
     ("5204ea06fa15efa7fec3e1d86fd489c61b85c708", False),
     ("40d25173c8c09987fac851cffa565efdc0f11c72", True),
 ], ids=["real-pre-e32-install", "real-v13-install"])
-def test_real_historical_installer_population(source, tmp_path, revision, v13_baseline):
+def test_real_historical_installer_population(source, tmp_path, install_home, revision, v13_baseline):
     from tests.conftest import skip_in_partial_clone
 
     root = CLI.parents[1]
@@ -642,7 +647,7 @@ def test_real_historical_installer_population(source, tmp_path, revision, v13_ba
     entry = old / "scripts/codex-skill-sync.py"
     assert entry.read_bytes() == subprocess.check_output(["git", "-C", str(root), "show",
                                                          revision + ":scripts/codex-skill-sync.py"])
-    home = tmp_path / "home"
+    home = install_home
     home.mkdir()
     legacy = subprocess.run([sys.executable, str(entry), "--install"], cwd=old,
                             env=dict(os.environ, HOME=str(home), CPP_DEFER_SURFACES="",
@@ -720,8 +725,8 @@ def bind_managed_literals(script, source, revision="", names=(), decision="no", 
 
 @pytest.mark.skipif(not shutil.which("bash"), reason="actual separate Bash tool calls require bash")
 @pytest.mark.parametrize("scenario", ["current", "accepted-migration"])
-def test_actual_fences_survive_separate_bash_tool_calls(source, tmp_path, scenario):
-    home = tmp_path / "home"
+def test_actual_fences_survive_separate_bash_tool_calls(source, tmp_path, install_home, scenario):
+    home = install_home
     if scenario == "current":
         seed(home, source)
     else:
@@ -849,7 +854,8 @@ def test_cross_fence_audit_detects_lost_variable_and_function():
     if not (problem in ("bad-consent", "bad-package") and marker != "# CPP_CODEX_MIGRATION"
             or problem == "bad-revision" and marker == "# CPP_SHARED_REFRESH")
 ])
-def test_managed_fences_refuse_unbound_or_malformed_literals(source, tmp_path, marker, malformation):
+def test_managed_fences_refuse_unbound_or_malformed_literals(readonly_source, tmp_path, marker, malformation):
+    source = readonly_source  # refused before any write; never mutates its source (#2039)
     script = maintained_block(marker)
     if malformation != "unbound":
         script = bind_managed_literals(script, source if malformation != "bad-root" else "relative-root",

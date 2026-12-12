@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.negative_control_structure import assert_structure
 from tests.test_negative_controls import _load_harness_module
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -42,13 +43,12 @@ def test_cleanup_boundary_qualifies_actual_case_execution(tmp_path, monkeypatch,
         assert observed == "UNSIGNALLED" and "Traceback" in diagnostic
 
 
-def test_committed_cleanup_control_and_blind_anchor_discriminate():
-    if any(shutil.which(name) is None for name in ("sh", "mktemp", "python3")):
-        pytest.skip("registered cleanup control needs sh, mktemp, python3")
-    harness = _load_harness_module()
-    result = harness.evaluate(ROOT / "scripts/check-negative-controls.py",
-                              "controls/check-negative-controls-cleanup", ROOT, False)
-    assert result.verdict == harness.PASS, result.details
+def test_committed_cleanup_control_is_registered_and_bound_to_the_harness():
+    """The end-to-end PASS is the maintained `negative-controls` gate's job (#2041);
+    the per-scenario boundary above stays, executed."""
+    assert_structure("controls/check-negative-controls-cleanup", "scripts/check-negative-controls.py",
+                     good_signal=True, cases={"python-cleanup-crash": "BAD", "shell-missing-cleanup": "BAD",
+                            "legitimate-bad": "GOOD"})
 
 
 @pytest.mark.parametrize("signal,exit_code", [("TOY: finding", 1), ("TOY: unknown", 4), ("TOY: clean", 0)])
