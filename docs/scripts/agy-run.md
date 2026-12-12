@@ -95,7 +95,9 @@ until the new version is re-measured:
    repository. Check:
    - the events are `init`, then `step_update`, then `result`;
    - `init.permission_mode` is `request-review`;
-   - the init tool list equals `MEASURED_TOOLS`, with no new or missing name;
+   - the init tool list equals `MEASURED_TOOLS` minus the step-only names
+     `write_file` and `edit_file` (reported in tool steps, never in `init`),
+     with no new or missing name;
    - `parse_stream` accepts the stream.
 2. **L2, deny rules alone.** Use the runner's `--settings` deny file, with no
    snapshot or sandbox. Ask agy to attempt a workspace write, an edit, a
