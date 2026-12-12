@@ -184,11 +184,12 @@ def _git_bytes(root: Path, *args: str) -> bytes:
 
 
 def child_env(parent: dict[str, str]) -> dict[str, str]:
-    """Build the agy child environment from empty: allowlisted names only."""
+    """Build the agy child environment with automatic updates disabled."""
     env = {k: v for k, v in parent.items()
            if k in ENV_ALLOWLIST or k.startswith(ENV_ALLOWLIST_PREFIXES)}
     if "PATH" not in env:
         env["PATH"] = "/usr/local/bin:/usr/bin:/bin"
+    env["AGY_CLI_DISABLE_AUTO_UPDATE"] = "true"
     return env
 
 

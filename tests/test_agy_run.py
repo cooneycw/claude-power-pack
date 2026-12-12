@@ -132,7 +132,9 @@ def test_child_env_is_an_allowlist_injected_credentials_do_not_reach_agy(repo, t
     agy_run.run(plan(repo, fake), parent)
     child = record(fake)["env"]
     allowed = {k for k in child if k in agy_run.ENV_ALLOWLIST or k.startswith("XDG_")}
-    assert set(child) - {"PWD", "SHLVL", "_", "LC_CTYPE"} <= allowed
+    assert set(child) - {"PWD", "SHLVL", "_", "LC_CTYPE"} == allowed | {
+        "AGY_CLI_DISABLE_AUTO_UPDATE"}
+    assert child["AGY_CLI_DISABLE_AUTO_UPDATE"] == "true"
     for leaked in ("ANTHROPIC_API_KEY", "GOOGLE_OAUTH_ACCESS_TOKEN",
                    "GOOGLE_APPLICATION_CREDENTIALS", "GEMINI_API_KEY", "GH_TOKEN",
                    "HTTPS_PROXY", "CLAUDE_CODE_OAUTH_TOKEN"):
@@ -146,6 +148,23 @@ def test_a_denylist_would_have_leaked_an_unforeseen_name():  # negative-fixture:
     parent = {"PATH": "/bin", "SOME_FUTURE_PROVIDER_TOKEN": "planted"}
     assert "SOME_FUTURE_PROVIDER_TOKEN" in parent
     assert "SOME_FUTURE_PROVIDER_TOKEN" not in agy_run.child_env(parent)
+
+
+@pytest.mark.parametrize("caller_value", [None, "false", "true"],
+                         ids=["missing", "false", "true"])
+def test_auto_update_disabled_in_version_probe_and_model_call(repo, tmp_path, caller_value):
+    parent = dict(ENV)
+    if caller_value is None:
+        assert "AGY_CLI_DISABLE_AUTO_UPDATE" not in parent
+    else:
+        parent["AGY_CLI_DISABLE_AUTO_UPDATE"] = caller_value
+        assert parent["AGY_CLI_DISABLE_AUTO_UPDATE"] == caller_value
+    fake = make_fake(tmp_path)
+    agy_run.run(plan(repo, fake), parent)
+    version_env = json.loads((fake.parent / "version-record.json").read_text())["env"]
+    model_env = record(fake)["env"]
+    for phase, child in (("version", version_env), ("model", model_env)):
+        assert child.get("AGY_CLI_DISABLE_AUTO_UPDATE") == "true", phase
 
 
 # --- version pin and permission mode ------------------------------------------
