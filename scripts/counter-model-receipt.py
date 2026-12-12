@@ -1960,7 +1960,7 @@ def _gateway_adapter(args: argparse.Namespace, path: Path) -> tuple[list[str], d
         # Authoritative at WRITE only. Retained validation is structural and
         # never claims to authenticate a hand-written or modified receipt.
         live = copilot.gateway_json(dict(os.environ), "/v1/receipts/" + run_id)
-        if live != packet["gateway_evidence"]:
+        if not copilot.same_json(live, packet["gateway_evidence"]):
             raise EvidenceRefused("gateway run evidence differs from its authenticated record")
         answer, records = copilot.parse_child_stream(
             "\n".join(json.dumps(record) for record in packet["records"]), run_id,

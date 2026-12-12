@@ -485,7 +485,7 @@ def test_actual_launcher_output_feeds_receipt_writer_and_validator(review_run):
 
 
 @pytest.mark.parametrize("case", ["missing-evidence", "foreign-request", "response-mismatch", "forged-snapshot",
-                                  "changed-source", "endpoint-unavailable", "same-model"])
+                                  "changed-source", "endpoint-unavailable", "same-model", "live-type-mismatch"])
 def test_writer_refuses_bad_gateway_output_without_emitting_receipt(review_run, case):
     if shutil.which("git") is None:
         pytest.skip("review binding requires git")
@@ -510,6 +510,13 @@ def test_writer_refuses_bad_gateway_output_without_emitting_receipt(review_run, 
     elif case == "endpoint-unavailable":
         e["gateway"]["status"] = 404
         assert e["gateway"]["status"] == 404
+    elif case == "live-type-mismatch":
+        # #2038 review: the authenticated record says `true` where the retained
+        # packet says `1`; Python == calls those equal, the schema does not.
+        live = e["gateway"]["receipts"][packet["run_id"]]
+        live["requests"][0]["attempts"] = True
+        assert live["requests"][0]["attempts"] == packet["gateway_evidence"]["requests"][0]["attempts"]
+        assert live["requests"][0]["attempts"] is True
     else:
         rollout = e["tmp"] / "implementer.jsonl"
         rollout.write_text(rollout.read_text().replace("implementer-model", "actual-upstream"))
@@ -860,3 +867,29 @@ def test_private_temporary_honours_tmpdir_from_the_environment(repo, tmp_path, i
         assert out.startswith("REFUSED") and "inside a git checkout" in out
     else:
         assert out.strip() == f"PLACED {base.resolve()}"
+
+
+def test_seal_and_refetch_must_agree_in_json_type_not_just_python_equality(repo, fake_gateway, gateway_child):
+    # #2038 review: a seal reply carrying `attempts: true` and a refetch with
+    # `attempts: 1` are == in Python; only the refetch was schema-checked.
+    parent = {"PATH": os.environ.get("PATH", os.defpath), **fake_gateway["environment"]}
+    real = copilot.gateway_json
+
+    def seal_with_a_boolean(environment, path, *, seal=False):
+        reply = real(environment, path, seal=seal)
+        if seal:
+            reply = copy.deepcopy(reply)
+            reply["requests"][0]["attempts"] = True
+            assert reply["requests"][0]["attempts"] == 1 and reply["requests"][0]["attempts"] is True
+        return reply
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(copilot, "gateway_json", seal_with_a_boolean)
+        with pytest.raises(copilot.CopilotUnavailable, match="no receipt claimed"):
+            copilot.run_with_evidence(repo, "question", "requested-alias", parent, binary=str(gateway_child))
+
+
+def test_same_json_is_type_sensitive():
+    assert copilot.same_json({"a": 1, "b": [2]}, {"b": [2], "a": 1})
+    assert not copilot.same_json({"a": 1}, {"a": True})
+    assert not copilot.same_json({"a": 1}, {"a": 1.0})

@@ -169,6 +169,16 @@ def gateway_identity(packet: object, run_id: str, requested_model: str, status: 
     return "claude/" + models.pop()
 
 
+def same_json(left: object, right: object) -> bool:
+    """Type-sensitive JSON equality (#2038 review).
+
+    Python's == treats true, 1 and 1.0 as equal, so a seal and a refetch that a
+    schema distinguishes could compare equal. Canonical JSON keeps them apart;
+    once both sides are typed-equal, validating one validates the other.
+    """
+    return json.dumps(left, sort_keys=True) == json.dumps(right, sort_keys=True)
+
+
 def gateway_status(raw_status: object) -> dict:
     """Project a gateway /v1/status reply onto the scope and budget the identity
     check compares; refuse one that cannot carry a run.
@@ -205,7 +215,7 @@ def run_with_evidence(root: Path, prompt: str, model: str, parent: dict[str, str
     try:
         sealed = gateway_json(parent, "/v1/receipts/" + result["run_id"] + "/seal", seal=True)
         packet = gateway_json(parent, "/v1/receipts/" + result["run_id"])
-        if packet != sealed:
+        if not same_json(packet, sealed):
             raise CopilotUnavailable("gateway run changed after its seal")
         identity = gateway_identity(packet, result["run_id"], model, status)
     except CopilotUnavailable:
