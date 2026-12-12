@@ -45,6 +45,11 @@
       "name": "bad-identity-mismatch",
       "input": "cases/identity-mismatch",
       "expect": "BAD"
+    },
+    {
+      "name": "bad-observation-head-moved",
+      "input": "cases/observation-head-moved",
+      "expect": "BAD"
     }
   ],
   "anchors": [

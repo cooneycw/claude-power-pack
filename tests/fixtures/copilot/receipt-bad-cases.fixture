@@ -4,5 +4,6 @@
   "unsealed": {"path": ["reviewer_evidence", "gateway_evidence", "state"], "value": "open"},
   "snapshot-mismatch": {"path": ["reviewed_artifact", "snapshot_sha256"], "value": "0000000000000000000000000000000000000000000000000000000000000000"},
   "observation-changed": {"path": ["reviewed_artifact", "tree_observation", "after", "content_hash"], "value": "0000000000000000000000000000000000000000000000000000000000000000"},
-  "identity-mismatch": {"path": ["reviewer"], "value": "claude/forged-model"}
+  "identity-mismatch": {"path": ["reviewer"], "value": "claude/forged-model"},
+  "observation-head-moved": {"mutations": [{"path": ["reviewed_artifact", "tree_observation", "before", "head"], "value": "1111111111111111111111111111111111111111"}, {"path": ["reviewed_artifact", "tree_observation", "after", "head"], "value": "1111111111111111111111111111111111111111"}]}
 }

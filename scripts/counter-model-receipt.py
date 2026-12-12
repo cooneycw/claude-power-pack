@@ -3193,6 +3193,12 @@ def _validate_adapters(receipt: dict, source: str, implementers: list[str], revi
             require(receipt.get("scope") == "full", "gateway snapshot review requires full scope")
             require(artifact.get("snapshot_sha256") == reviewer_evidence.get("snapshot_sha256"),
                     "reviewed gateway snapshot disagrees with its evidence")
+            # #2038 review: observations that agree with EACH OTHER are not
+            # enough - both must observe the artifact's own target head.
+            observation = artifact.get("tree_observation")
+            sides = [observation.get(side) if isinstance(observation, dict) else None for side in ("before", "after")]
+            require(all(isinstance(side, dict) and side.get("head") == artifact.get("target_head") for side in sides),
+                    "gateway review observations must both name the reviewed artifact's target head")
         if "tree_observation" in artifact:
             observation = artifact["tree_observation"]
             bad.extend(f"{source}: {problem}" for problem in review_tree_problems(observation))
