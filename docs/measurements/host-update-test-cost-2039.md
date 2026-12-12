@@ -75,9 +75,13 @@ Measurement traps found on the way, recorded so nobody repeats them:
   objects until its temp directory is deleted. It follows the
   `lib/disposable_git.py` convention, and the one test about GC forces GC
   explicitly.
-- **`readonly_source`.** The session template itself, for the two consumers
-  that never mutate it: `test_real_adapters_and_claude_checker` and the ten
-  managed-fences refusal cases.
+- **`readonly_source`.** The session template itself, for the ten managed-fences
+  refusal cases, which never mutate their source and refuse before any file
+  mode matters. `test_real_adapters_and_claude_checker` was first shared too,
+  then returned to its private clone after review. `run_host` reads that
+  source's modes directly, and a clone's modes follow the process umask where
+  the template's are fixed at 0644/0755, so sharing could change the
+  adapter's verdict under umask 000.
   - After each consumer, `tests/shared_tree_integrity.py` checks every
     path's membership, type, mode, symlink target and content against the
     session baseline, and fails that consumer by path on drift.

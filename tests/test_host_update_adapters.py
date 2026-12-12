@@ -124,8 +124,10 @@ def files(root):
             for p in root.rglob("*") if p.is_file()}
 
 
-def test_real_adapters_and_claude_checker(readonly_source, tmp_path, install_home):
-    source = readonly_source
+def test_real_adapters_and_claude_checker(source, tmp_path, install_home):
+    # A private clone, not readonly_source: run_host reads this source's modes
+    # directly (no pinned snapshot normalises them), and a clone's modes follow
+    # the process umask where the template's are fixed at 0644/0755 (review pass 3).
     home = install_home
     home.mkdir()
     answer = run_host(registry(home, INCLUDED), request(source))
