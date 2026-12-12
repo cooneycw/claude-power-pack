@@ -24,6 +24,8 @@ from __future__ import annotations
 import os
 import shutil
 import stat
+import tempfile
+from contextlib import contextmanager
 from pathlib import Path
 
 SHM = Path("/dev/shm")
@@ -77,3 +79,31 @@ def remove_tree(path: Path) -> None:
         function(target)
 
     shutil.rmtree(path, onerror=_writable_retry)
+
+
+@contextmanager
+def scratch_home(base: Path, *, floor: int = FLOOR_BYTES, prefix: str = PREFIX, label: str = "install_home"):
+    """Yield ``(home, route)``: a private HOME path (not yet created) and how it was chosen.
+
+    The one guard and fallback shared by the pytest ``install_home`` fixture
+    (2 GiB floor) and controls/antigravity-skill-install-fidelity's
+    run-case.py (a 32 MiB floor, #2052). On tmpfs when ``tmpfs_root`` accepts
+    the root at ``floor`` AND a private holder can be created there;
+    otherwise ``base / "home"``. Everything created on tmpfs is removed on exit
+    and the removal is asserted. ``route`` names the choice for a caller that
+    may print it; this helper prints nothing, because a control case's own
+    streams feed its verdict."""
+    root, reason = tmpfs_root(floor=floor)
+    if root is None:
+        yield base / "home", f"pytest tmp_path ({reason})"
+        return
+    try:
+        holder = Path(tempfile.mkdtemp(prefix=prefix, dir=root))
+    except OSError as error:
+        yield base / "home", f"pytest tmp_path ({root} accepted, but no holder could be created there: {error})"
+        return
+    try:
+        yield holder / "home", f"tmpfs {holder} ({reason})"
+    finally:
+        remove_tree(holder)
+        assert not os.path.lexists(holder), f"{label} left {holder} behind on tmpfs"
