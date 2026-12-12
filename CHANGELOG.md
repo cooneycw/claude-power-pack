@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+### Changed
+
+- The Tier 6 Qwen lane now documents `qwen4-code:latest` (built from
+  `qwen4:35b-a3b`, 256k context) as its default model, replacing the retired
+  `qwen3.8-code:latest`, across `/qwen:*`, `/cpp:init`, `/cpp:update` and
+  `/cpp:status`. Hosts that still serve the old tag keep it by setting
+  `QWEN_MODEL=qwen3.8-code:latest`. Verified with the Qwen Code CLI in
+  headless mode (tool calls, thinking blocks, `success` result) on 2026-12-11.
+  Listing the served models when `QWEN_MODEL` is absent remains #2045.
+
 ## [15.1.0] - 2026-12-11
 
 ### Required action for `/codex:code_review`, `/codex:auto` and their runners

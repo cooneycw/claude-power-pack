@@ -181,9 +181,9 @@ MODEL_SPECIFIC = {
         "codex-auto-run.sh",
     ],
     "qwen": [
-        "qwen3.8-code:latest",
+        "qwen4-code:latest",
         "QWEN_FIX_OUTPUT",
-        "a local 27B model",
+        "a local 35B-A3B model",
     ],
     "gemma": [
         "gemma-implementer",
