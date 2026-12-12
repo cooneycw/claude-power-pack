@@ -187,3 +187,47 @@ Existing red cases in the touched modules (34 tests that assert a planted
 defect is refused or detected) pass on the candidate, which is their red
 firing. No test that asserts fsync, durability or crash behaviour uses
 `install_home`: the 13 such files are unchanged.
+
+## The install-fidelity control (issue #2052, option 2)
+
+`controls/antigravity-skill-install-fidelity/run-case.py` runs
+`scripts/cpp-host-update.py` outside pytest, so #2039's fixture never reached
+it. Every one of its nine cases installs into a scratch HOME before running
+the gate. Its good-refresh case timed out at 120 s on a busy CI disk.
+
+The control now takes HOME from the same guard through a shared helper,
+`scratch_home` in `tests/install_home.py`, at its own floor of 32 MiB.
+
+- **Floor.** Peak control HOME measured 9.33 MB (sampled every 0.5 s, so a
+  lower bound), which lets CI's 64 MB `/dev/shm` qualify with margin. Below
+  the floor, on a read-only mount, or when no holder can be created, it uses
+  disk.
+- **No route print.** The case prints nothing about which route it took:
+  its stdout and stderr feed the harness's verdict.
+- **Unchanged.** The source tree stays on disk, and production code is
+  untouched.
+
+**Verdicts are unchanged.** `check-negative-controls.py --control
+controls/antigravity-skill-install-fidelity --strict` on base `b3a4c184` and
+on the candidate both returned `PASS`, exit 0. All 13 detail lines were
+identical, exit codes included: 9 case verdicts and 4 anchor-blindness lines.
+
+**Wall time on this host,** umask 022:
+
+| run | load at start | base | candidate |
+|---|---|---|---|
+| whole control, scoped strict | 9.4 / 8.7 | 115.1 s | 96.1 s |
+| good-refresh, round 1 | 8.4 / 8.9 | 15.3 s | 10.1 s |
+| good-refresh, round 2 | 9.5 / 9.3 | 15.7 s | 9.6 s |
+| good-refresh, earlier (disk on base, tmpfs-only-HOME prototype) | 15.9-13.9 | 55.4 s, 41.9 s | 15.3 s, 17.4 s |
+
+The saving is fsync latency, so it grows with disk contention: about 1.6x on
+a moderately loaded disk, and about 3x when the disk was busier. CI's effect
+is an observation from the PR pipeline's negative-controls step, not a
+measurement. Whether CI's tmpfs actually qualified there is not recorded,
+because the case prints nothing.
+
+**When HOME fills, the case fails loudly.** A committed case plants ENOSPC on
+the control HOME's `fsync`, on both the tmpfs and disk routes, for a GOOD and
+a BAD case. Each fails with a traceback and the harness observes
+UNSIGNALLED: never a changed GOOD or BAD verdict.

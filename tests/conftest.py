@@ -807,22 +807,8 @@ def install_home(tmp_path: Path):
     asserted. The test creates (or deliberately does not create) the path itself,
     exactly as it did with ``tmp_path / "home"``. Do not use it for a test that
     asserts durability or fsync."""
-    from tests.install_home import PREFIX, remove_tree, tmpfs_root
+    from tests.install_home import scratch_home
 
-    root, reason = tmpfs_root()
-    if root is None:
-        print(f"install_home: pytest tmp_path ({reason})")
-        yield tmp_path / "home"
-        return
-    try:
-        holder = Path(tempfile.mkdtemp(prefix=PREFIX, dir=root))
-    except OSError as error:
-        print(f"install_home: pytest tmp_path ({root} accepted, but no holder could be created there: {error})")
-        yield tmp_path / "home"
-        return
-    print(f"install_home: tmpfs {holder} ({reason})")
-    try:
-        yield holder / "home"
-    finally:
-        remove_tree(holder)
-        assert not os.path.lexists(holder), f"install_home left {holder} behind on tmpfs"
+    with scratch_home(tmp_path) as (home, route):
+        print(f"install_home: {route}")
+        yield home
