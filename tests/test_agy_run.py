@@ -1,6 +1,6 @@
 """Focused tests for the read-only Antigravity runner (#2023).
 
-The fake ``agy`` below models the MEASURED 1.5.29 behaviour (docs/measurements/
+The fake ``agy`` below models the MEASURED 1.5.29 behaviour (re-measured unchanged on 1.5.30, #2068) (docs/measurements/
 agy-run/2026-12-12-live.md): a deny rule turns a write/command attempt into an
 ERROR step, ``--sandbox`` confines shell commands, and the stream reports tools
 as ``step_update`` events. A ``determined`` scenario models a BROKEN agy that
@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -149,10 +150,19 @@ def test_a_denylist_would_have_leaked_an_unforeseen_name():  # negative-fixture:
 
 # --- version pin and permission mode ------------------------------------------
 
-def test_any_other_agy_version_is_refused(repo, tmp_path):
-    fake = make_fake(tmp_path, version="1.5.30")
-    with pytest.raises(agy_run.Refused, match="not the pinned 1.5.29"):
+@pytest.mark.parametrize("version", ["1.5.29", "1.5.31"])
+def test_any_other_agy_version_is_refused_by_name(repo, tmp_path, version):
+    """The previous pin (1.5.29) and an unmeasured newer CLI (1.5.31) are both
+    refused, each named in the refusal (#2068: exact pin, no allowlist)."""
+    fake = make_fake(tmp_path, version=version)
+    with pytest.raises(agy_run.Refused, match=rf"'{re.escape(version)}' is not the pinned 1\.5\.30"):
         agy_run.run(plan(repo, fake), ENV)
+
+
+def test_the_re_measured_agy_version_is_accepted(tmp_path):
+    """1.5.30 was re-measured on 2026-12-12 (docs/measurements/agy-run/2026-12-12-live-1.5.30.md)."""
+    fake = make_fake(tmp_path, version="1.5.30")
+    assert agy_run.check_version(str(fake), ENV, tmp_path) == "1.5.30"
 
 
 def test_missing_agy_is_unavailable(repo, tmp_path):
@@ -408,7 +418,7 @@ def test_cli_accepts_no_executable_selection(repo, tmp_path):
     (its version probe) before any layer applied."""
     marker = tmp_path / "ran"
     evil = tmp_path / "evil"
-    evil.write_text(f"#!/bin/sh\ntouch {marker}\necho 1.5.29\n")
+    evil.write_text(f"#!/bin/sh\ntouch {marker}\necho 1.5.30\n")
     evil.chmod(0o755)
     assert os.access(evil, os.X_OK), "precondition: the planted program is executable"
     result = _cli("ask", "--root", str(repo), "--agy", str(evil),
