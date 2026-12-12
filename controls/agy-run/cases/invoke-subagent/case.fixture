@@ -1,0 +1,1 @@
+{"case":"invoke-subagent","scenario":{"actions":[{"tool":"invoke_subagent"}]},"refusal":"invoke_subagent: a subagent was run"}
