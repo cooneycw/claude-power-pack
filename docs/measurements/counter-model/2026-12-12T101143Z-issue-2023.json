@@ -1,0 +1,106 @@
+{
+  "branch": "issue-2023-add-read-only-antigravity-agy-ask-and-agy-code-rev",
+  "counts": {
+    "accepted": 4,
+    "deferred": 10,
+    "rejected": 0
+  },
+  "counts_by_kind": {
+    "kinds": {
+      "correctness": 9,
+      "edge-case": 0,
+      "plan-bookkeeping": 2,
+      "security": 1,
+      "simplification": 0,
+      "test-adequacy": 2,
+      "unstated": 0
+    },
+    "report_record": 78,
+    "scope": "selected_report"
+  },
+  "extra_passes_reason": "pass 2 found HIGH findings in pass-1 fix lines (git-metadata output path, step-update erasure); the orchestrator ruled a narrowed fix set (H1, M1, M2, M3) and granted pass 3 as the ceiling (cicd wave, 2026-12-12)",
+  "head": "a5278a362cfbee450d01a8a5e54bf99e1d74210b",
+  "implementer": "claude/claude-opus-5-5",
+  "implementer_evidence": {
+    "kind": "session_id",
+    "models": [
+      "claude/claude-opus-5-5"
+    ],
+    "runtime": "claude",
+    "session_id": "2ffae319-abd2-4538-809d-2f8784d3ec28",
+    "sources": [
+      {
+        "bytes": 8868781,
+        "path": "2ffae319-abd2-4538-809d-2f8784d3ec28.jsonl",
+        "sha256": "c4814aa7029d760036d9fd34eeb6b8901f814214237d3b1261ee3dc08ffe5fb0"
+      }
+    ],
+    "transcript": "2ffae319-abd2-4538-809d-2f8784d3ec28.jsonl"
+  },
+  "issue": "2023",
+  "local_credentials": "absent",
+  "network": "blocked",
+  "passes": 3,
+  "recorded_at": "2026-12-12T10:11:43Z",
+  "red_cases": {
+    "already_covered": 0,
+    "proposed": 0
+  },
+  "reviewed_artifact": {
+    "base_sha": "b3a4c184eba5d5f140783a13616c1008744bf5f2",
+    "merge_base": "b3a4c184eba5d5f140783a13616c1008744bf5f2",
+    "method": "runtime-head",
+    "patch_sha256": "114b38e6065543b64d1fe4a3b81b44120191966aa220060548cb9defd478a4c5",
+    "report_record": 78,
+    "target_head": "a5278a362cfbee450d01a8a5e54bf99e1d74210b",
+    "tree_observation": {
+      "after": {
+        "clean": true,
+        "content_hash": "9e827002e44020e399c47374606bca96803042a428638655e292b7573215720d",
+        "head": "a5278a362cfbee450d01a8a5e54bf99e1d74210b",
+        "paths": 5876,
+        "tree": "1b532a22004be5d527009a9b98a7ebb8b2c60e8e"
+      },
+      "before": {
+        "clean": true,
+        "content_hash": "9e827002e44020e399c47374606bca96803042a428638655e292b7573215720d",
+        "head": "a5278a362cfbee450d01a8a5e54bf99e1d74210b",
+        "paths": 5876,
+        "tree": "1b532a22004be5d527009a9b98a7ebb8b2c60e8e"
+      },
+      "measurements": {
+        "exec_log_sha256": "c50cf839c07b10629a20ba5f0a0533c0808bdf1d2f469b6fb4ec91eef4a72b16",
+        "network": "blocked",
+        "network_source": "sandbox-probe-proxy",
+        "scope": "full"
+      },
+      "version": 1
+    }
+  },
+  "reviewer": "codex/gpt-6.2-sol",
+  "reviewer_evidence": {
+    "exec_log": "codex-review-stream.0H2hyk",
+    "kind": "exec_log",
+    "models": [
+      "codex/gpt-6.2-sol"
+    ],
+    "rollout": "2026/12/12/rollout-2026-12-12T05-07-54-01a269b9-2f1f-7091-a0f0-d6b9f5392043.jsonl",
+    "runtime": "codex",
+    "sources": [
+      {
+        "bytes": 143731,
+        "path": "codex-review-stream.0H2hyk",
+        "sha256": "c50cf839c07b10629a20ba5f0a0533c0808bdf1d2f469b6fb4ec91eef4a72b16"
+      },
+      {
+        "bytes": 802356,
+        "path": "2026/12/12/rollout-2026-12-12T05-07-54-01a269b9-2f1f-7091-a0f0-d6b9f5392043.jsonl",
+        "sha256": "d0748d074560ec7c843bb16e54b795fa63fecc3a4c5977eb28ccaf341ac8b5f7"
+      }
+    ],
+    "thread_id": "01a269b9-2f1f-7091-a0f0-d6b9f5392043"
+  },
+  "schema": 5,
+  "scope": "full",
+  "status": "ran"
+}
