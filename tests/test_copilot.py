@@ -643,7 +643,6 @@ def test_gateway_key_in_child_output_is_refused_with_no_packet(repo, tmp_path, f
     parent = {"PATH": str(bindir) + os.pathsep + os.environ.get("PATH", os.defpath),
               "HOME": str(tmp_path), **fake_gateway["environment"]}
     output = tmp_path / "ask.packet"
-    root = Path(__file__).resolve().parents[1]
     result = subprocess.run(
         [sys.executable, str(COPILOT_RUN), "ask", "--model", "requested-alias",
          "--root", str(repo), "--output", str(output)],
