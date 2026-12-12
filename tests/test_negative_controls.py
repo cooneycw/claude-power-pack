@@ -895,8 +895,13 @@ def test_the_real_control_is_registered_and_bound_to_its_gate() -> None:
     job (#2041), which runs this registration unmodified. The direct
     current-versus-anchor comparison below stays.
     """
-    assert_structure("controls/check-test-binary-guards", "scripts/check-test-binary-guards.py",
-                     cases={"bad-direct-invocation": "BAD", "good-direct-invocation": "GOOD"})
+    assert_structure("controls/check-test-binary-guards", "scripts/check-test-binary-guards.py", cases={
+        **dict.fromkeys(("bad-direct-invocation", "bad-shifted-exemption", "bad-heredoc-quoted-string",
+                         "bad-heredoc-comment-boundary", "bad-if-bang-preflight",
+                         "bad-hard-and-unrelated-degrading"), "BAD"),
+        **dict.fromkeys(("good-direct-invocation", "good-elif-conditional-preflight",
+                         "good-separator-shift", "good-degrading-only"), "GOOD"),
+    })
 
 
 def test_the_real_anchor_is_blind_to_the_fixture_the_current_gate_catches() -> None:
@@ -2481,6 +2486,7 @@ def test_two_registrations_on_one_gate_are_distinguishable_in_the_output(tmp_pat
     was asserted by a real-checkout unavailability run, retired for a
     structural check; it is asserted here on the toy pair instead.
     """
+    trace = tmp_path / "gate-trace.log"
     (tmp_path / "scripts").mkdir()
     (tmp_path / "scripts" / "toy-gate.py").write_text(
         "#!/usr/bin/env python3\n"
@@ -2489,6 +2495,8 @@ def test_two_registrations_on_one_gate_are_distinguishable_in_the_output(tmp_pat
         "#: NEGATIVE-CONTROL: controls/toy-a\n"
         "#: NEGATIVE-CONTROL: controls/toy-b\n"
         "root = Path(sys.argv[sys.argv.index(\"--root\") + 1])\n"
+        f"with open({str(trace)!r}, 'a', encoding='utf-8') as log:\n"
+        "    log.write((root / 'WHO').read_text(encoding='utf-8') + '\\n')\n"
         "if (root / \"tests\" / \"BAD\").exists():\n"
         "    print(\"toy-gate: 1 finding(s)\")\n"
         "    sys.exit(1)\n"
@@ -2500,6 +2508,8 @@ def test_two_registrations_on_one_gate_are_distinguishable_in_the_output(tmp_pat
         (ctl / "cases" / "bad" / "tests").mkdir(parents=True)
         (ctl / "cases" / "good" / "tests").mkdir(parents=True)
         (ctl / "cases" / "bad" / "tests" / "BAD").write_text("x", encoding="utf-8")
+        for case in ("bad", "good"):
+            (ctl / "cases" / case / "WHO").write_text(f"{name}/{case}", encoding="utf-8")
         (ctl / "anchors").mkdir()
         anchor = ctl / "anchors" / "deadbee-toy.py"
         anchor.write_text(BLIND_GATE, encoding="utf-8")
@@ -2530,12 +2540,21 @@ def test_two_registrations_on_one_gate_are_distinguishable_in_the_output(tmp_pat
     assert "controls/toy-b" in controls, out
     assert len(controls) == len(set(controls)), f"two blocks share an identity: {controls}"
 
-    for selected, sibling in (("controls/toy-a", "controls/toy-b"), ("controls/toy-b", "controls/toy-a")):
-        scoped = run_harness(tmp_path, "--control", selected).stdout
+    assert sorted(trace.read_text(encoding="utf-8").split()) == [
+        "toy-a/bad", "toy-a/good", "toy-b/bad", "toy-b/good"
+    ], "precondition: the trace records every case the gate runs"
+
+    # Scoped: the gate EXECUTES only the selected control's cases (the trace),
+    # and the one block printed is that control's, with a PASS verdict.
+    for selected in ("toy-a", "toy-b"):
+        trace.unlink()
+        scoped = run_harness(tmp_path, "--control", f"controls/{selected}").stdout
+        ran = sorted(trace.read_text(encoding="utf-8").split())
+        assert ran == [f"{selected}/bad", f"{selected}/good"], f"--control {selected} executed {ran}"
         blocks = [line.split(": ", 1)[1] for line in scoped.splitlines()
                   if line.startswith("NEGATIVE_CONTROL_CONTROL: ")]
-        assert blocks == [selected], f"--control {selected} ran {blocks}, not only itself: {scoped}"
-        assert sibling not in scoped, scoped
+        assert blocks == [f"controls/{selected}"], f"--control {selected} printed {blocks}: {scoped}"
+        assert "NEGATIVE_CONTROL_VERDICT: PASS" in scoped, scoped
 
 
 def test_the_real_unavailability_control_is_registered_and_bound_to_its_gate() -> None:
@@ -5030,7 +5049,10 @@ def test_the_real_lib_security_gate_control_is_registered_and_a_census_member() 
     in-process, against the harness's own resolution. The end-to-end PASS is
     the maintained `negative-controls` gate's job (#2041).
     """
-    assert_structure("controls/lib-security-gate", "lib/security/cli.py")
+    assert_structure("controls/lib-security-gate", "lib/security/cli.py", cases={
+        "bad-critical-secret": "BAD", "good-clean": "GOOD",
+        "bad-extensionless-script": "BAD", "good-extensionless-unread": "GOOD",
+    })
     harness = _load_harness_module()
     registrations = [(path, control) for path, control in harness.discover(ROOT)
                      if control == "controls/lib-security-gate"]

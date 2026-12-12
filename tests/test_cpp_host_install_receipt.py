@@ -214,7 +214,8 @@ def test_observation_failure_invalidates_old_green_metadata_before_receipt_save(
 def test_registered_host_control_keeps_its_fresh_shell_cases():
     """The control's end-to-end PASS through fresh shells is the maintained
     `negative-controls` gate's job (#2041). This pins that it stays registered
-    on the receipt script and still declares these cases and expectations."""
+    on the receipt script and still declares exactly these cases, each with its
+    expectation and its own `cases/<name>` input."""
     assert_structure('controls/cpp-host-install-receipt', 'scripts/cpp-install-receipt.py', good_signal=True, cases={
         **dict.fromkeys(('good-written', 'good-missing-provider-written',
                          'good-unknown-provider-written'), 'GOOD'),

@@ -106,10 +106,11 @@ unmodified, and its PASS already means every case scored as expected and every
 anchor missed every known-bad case. A `pytest` node that runs one real control
 with nothing changed and asserts that PASS repeats the gate's work, so six such
 nodes were replaced by `tests/negative_control_structure.py`: an in-process
-check that the registration marker is discovered in the expected source, the
-manifest is bound to that gate, its cases and anchors exist with distinct
-inputs, its signals compile (and a required `good_signal` is still declared),
-and pinned cases keep their expectations. It covers `scripts/` and `lib/`
+check that the registration marker is discovered exactly once in the expected
+source, the manifest is bound to that gate, it declares exactly the pinned
+cases (each name once, each with its expectation and its own `cases/<name>`
+input), and a pinned `good_signal` is still declared. It does not re-check what
+the gate validates on every run (signals, anchors, input existence). It covers `scripts/` and `lib/`
 registrations only and refuses a Makefile registration by name; a Makefile
 control keeps its scoped harness run. `tests/test_negative_control_structure.py`
 holds the committed cases that make it fail, among them a deleted marker with
