@@ -95,6 +95,13 @@
       "name": "bad-model-pattern",
       "input": "cases/bad-model-pattern",
       "expect": "BAD"
+    },
+    {
+      "name": "unknown-error-missing-status",
+      "input": "cases/error-missing-status",
+      "expect": "UNKNOWN",
+      "anchor_expect": "clean",
+      "anchor_expect_reason": "The constructed identity-blind anchor answers structurally valid for every input, so it cannot report an incomplete validation as ERROR."
     }
   ],
   "anchors": [
@@ -106,5 +113,6 @@
       "sha256": "4ded321aaa056772f9cc101bdb4ca9f0d23916965d95e7bcfaccf584bacd7122",
       "why": "Constructed no-check validator because the Copilot verb is new. It preserves the exact success signal but ignores identity/scope/completeness, so bad inputs prove the real boundary can refuse and the blind one cannot."
     }
-  ]
+  ],
+  "unknown_signal": "^COPILOT_CONTROL: ERROR$"
 }
