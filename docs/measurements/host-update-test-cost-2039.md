@@ -135,7 +135,8 @@ candidate: 6 passed, 133.6 s, load 10.8, tmpfs peak 17.3 MB, 0 left.
 
 - **The eight-worker (CI budget) comparison.** Only `-n 4` and serial were
   run on this host. CI keeps the disk path by design (its `/dev/shm` is under
-  the floor), so CI timing is expected to be unchanged, not faster.
+  the floor), so CI timing is expected unchanged, unmeasured. The fallback
+  lane still runs the integrity scans and the changed Git setup.
 - **Per-worker counts.** Clone and copy counts, files and bytes copied, and
   teardown totals were not recorded. The session-scoped shared trees are
   per WORKER, so when the two parity nodes that share the canonical copy land
@@ -151,15 +152,24 @@ The 120 s kills seen this week are contention. This change removes the
 disk-fsync share of these tests, the largest measured part. Anything else
 that slows under host load still can, and other modules' timeouts are
 untouched. CI's 64 MB `/dev/shm` is under the 2 GiB floor, so CI keeps the
-disk path: its behaviour and timing are unchanged by design.
+`tmp_path` route by design. Its timing is expected unchanged, unmeasured.
 
 ## Instruments and their red cases
 
 `tests/test_install_home_and_shared_source.py`:
 
-- **The guard.** Every refusal branch: missing root, not a mount point, a
-  mount that is not tmpfs, tmpfs under the floor (CI's case), an unreadable
-  mount table. Plus the accepting branch.
+- **The guard.** On synthetic mount tables, both verdicts:
+  - the accepting branch;
+  - every refusal: missing root, not a mount point, a mount that is not
+    tmpfs, a read-only tmpfs, tmpfs under the floor (CI's case), an
+    unreadable mount table, and a free-space query that fails after the
+    mount check.
+
+  The accepting lane on a REAL mount has no committed check. An earlier
+  real-host witness test was REMOVED after review: it wrote to a predictable
+  `/dev/shm` path and amounted to a second mount oracle. The evidence for
+  that lane is the one-off measurement above: a tmpfs peak of 27.2 MB with 0
+  entries left.
 - **The fixture.** Teardown removes a tree a test left at mode 0555. The
   leftover assertion fires when removal is disabled. The fallback yields
   `tmp_path / "home"`.

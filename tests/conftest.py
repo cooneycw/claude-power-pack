@@ -800,8 +800,9 @@ def owned_cpp_checkout(tmp_path_factory: pytest.TempPathFactory) -> Path:
 def install_home(tmp_path: Path):
     """A private HOME path, not yet created, for a host-update test's scratch installs (#2039).
 
-    On tmpfs when the host can afford it (``tests/install_home.py``), else on
-    disk under ``tmp_path``; the choice and its reason are printed. Everything
+    On tmpfs when the host can afford it (``tests/install_home.py``), else
+    under pytest's ``tmp_path`` (wherever the basetemp lives); the choice and
+    its reason are printed. Everything
     this fixture created on tmpfs is removed at teardown, and the removal is
     asserted. The test creates (or deliberately does not create) the path itself,
     exactly as it did with ``tmp_path / "home"``. Do not use it for a test that
@@ -810,13 +811,13 @@ def install_home(tmp_path: Path):
 
     root, reason = tmpfs_root()
     if root is None:
-        print(f"install_home: disk ({reason})")
+        print(f"install_home: pytest tmp_path ({reason})")
         yield tmp_path / "home"
         return
     try:
         holder = Path(tempfile.mkdtemp(prefix=PREFIX, dir=root))
     except OSError as error:
-        print(f"install_home: disk ({root} accepted, but no holder could be created there: {error})")
+        print(f"install_home: pytest tmp_path ({root} accepted, but no holder could be created there: {error})")
         yield tmp_path / "home"
         return
     print(f"install_home: tmpfs {holder} ({reason})")

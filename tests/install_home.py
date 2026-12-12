@@ -51,7 +51,10 @@ def tmpfs_root(root: Path = SHM, *, mounts: Path = MOUNTS,
         return None, f"{root} is {kind}, not tmpfs"
     if "ro" in options:
         return None, f"{root} is mounted read-only"
-    view = os.statvfs(root)
+    try:
+        view = os.statvfs(root)
+    except OSError as error:
+        return None, f"{root} free space unreadable ({error.strerror}); not assuming room"
     free = view.f_bavail * view.f_frsize
     if free < floor:
         return None, f"{root} has {free} bytes free, under the {floor}-byte floor"

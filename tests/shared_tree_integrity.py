@@ -87,13 +87,20 @@ def drift(root: Path, expected: dict[str, tuple]) -> list[str]:
     return problems
 
 
+def _key(root: Path) -> str:
+    # The fixture's GIVEN path, never its resolution: a root swapped for a
+    # symlink to an intact neighbour must poison the root, not the neighbour,
+    # and must stay poisoned if the link is later changed (review pass 2).
+    return os.path.abspath(root)
+
+
 def poison(root: Path, diagnostic: str) -> None:
-    _POISONED.setdefault(os.path.realpath(root), diagnostic)
+    _POISONED.setdefault(_key(root), diagnostic)
 
 
 def poisoned(root: Path) -> str | None:
     """The first recorded mismatch for ``root`` this session, if any."""
-    return _POISONED.get(os.path.realpath(root))
+    return _POISONED.get(_key(root))
 
 
 def checked_consumer(root: Path, expected: dict[str, tuple], what: str):

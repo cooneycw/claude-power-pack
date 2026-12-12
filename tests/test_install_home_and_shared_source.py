@@ -13,7 +13,6 @@ from __future__ import annotations
 import os
 import shutil
 import stat
-import subprocess
 from pathlib import Path
 
 import pytest
@@ -73,6 +72,21 @@ def test_a_read_only_tmpfs_falls_back(tmp_path):
     assert chosen is None and reason == f"{root} is mounted read-only"
 
 
+def test_a_free_space_query_that_fails_falls_back(tmp_path, monkeypatch):
+    """Review pass 2: statvfs can fail after the mount check passed (the mount
+    vanished); that must fall back to disk, not error the test's setup."""
+    root = tmp_path / "shm"
+    root.mkdir()
+    table = _mounts(tmp_path, root, "tmpfs")
+
+    def vanished(path):
+        raise FileNotFoundError(2, "No such file or directory", str(path))
+
+    monkeypatch.setattr(install_home_module.os, "statvfs", vanished)
+    chosen, reason = tmpfs_root(root, mounts=table, floor=0)
+    assert chosen is None and reason.startswith(f"{root} free space unreadable"), reason
+
+
 def test_a_tmpfs_under_the_floor_falls_back(tmp_path):
     """CI containers' 64 MB /dev/shm is this case: tmpfs, but too small."""
     root = tmp_path / "small"
@@ -112,10 +126,13 @@ def test_install_home_uses_the_chosen_tmpfs_root_and_leaves_nothing(tmp_path, mo
     assert list(fake.iterdir()) == [], "teardown left something on the tmpfs root"
 
 
-def test_install_home_falls_back_to_tmp_path(tmp_path, monkeypatch):
+def test_install_home_falls_back_to_tmp_path(tmp_path, monkeypatch, capsys):
     (tmp_path / "test").mkdir()
     driver = _drive_install_home(tmp_path / "test", monkeypatch, None)
     assert next(driver) == tmp_path / "test" / "home"
+    # It says where it went, not what the storage is: the basetemp may itself be tmpfs.
+    printed = capsys.readouterr().out
+    assert printed.startswith("install_home: pytest tmp_path (") and "disk" not in printed, printed
 
 
 def test_install_home_falls_back_when_no_holder_can_be_created(tmp_path, monkeypatch):
@@ -138,28 +155,6 @@ def test_install_home_refuses_to_leave_its_holder_behind(tmp_path, monkeypatch):
     with pytest.raises(AssertionError, match="left .* behind on tmpfs"):
         next(driver)
     shutil.rmtree(fake)
-
-
-@pytest.mark.skipif(shutil.which("stat") is None, reason="needs coreutils stat for an independent fs-type oracle")
-def test_install_home_uses_a_real_writable_tmpfs_when_one_qualifies(install_home, tmp_path):
-    """The accepting lane on a REAL mount, judged independently of the guard:
-    statfs's type name, a write probe and free space. Unverified otherwise."""
-    shm = Path("/dev/shm")
-    kind = subprocess.run(["stat", "-f", "-c", "%T", str(shm)], capture_output=True, text=True)
-    probe = shm / f".cpp-2039-probe-{os.getpid()}"
-    try:
-        probe.write_bytes(b"x")
-        writable = True
-        probe.unlink()
-    except OSError:
-        writable = False
-    room = shutil.disk_usage(shm).free if shm.is_dir() else 0
-    if not (kind.returncode == 0 and kind.stdout.strip() == "tmpfs" and writable
-            and room >= install_home_module.FLOOR_BYTES):
-        pytest.skip(f"accepting lane unverified on this host: {kind.stdout.strip() or kind.stderr.strip()}, "
-                    f"writable={writable}, free={room}")
-    assert install_home.parent.parent == shm and install_home.parent.name.startswith(PREFIX)
-    assert install_home.parent.is_dir()
 
 
 # --- the shared-tree integrity check --------------------------------------
@@ -263,6 +258,29 @@ def test_a_walk_error_is_raised_with_its_path(tmp_path, monkeypatch):
     monkeypatch.setattr(integrity_module.os, "walk", failing_walk)
     with pytest.raises(OSError, match="pkg: cannot be examined"):
         baseline(root)
+
+
+def test_a_root_swapped_for_a_link_to_an_intact_neighbour_poisons_only_the_root(tmp_path):
+    """Review pass 2: shared tree A replaced by a symlink to intact tree B must
+    poison A (its given path), leave B usable, and keep A refused after the
+    link is changed again."""
+    a_root, b_root = _tree(tmp_path / "a"), _tree(tmp_path / "b")
+    a_expected, b_expected = baseline(a_root), baseline(b_root)
+    writer = checked_consumer(a_root, a_expected, "tree A")
+    next(writer)
+    shutil.rmtree(a_root)
+    a_root.symlink_to(b_root)
+    assert a_root.is_symlink(), "precondition: A is now a link to B"
+    with pytest.raises(AssertionError, match="is a symlink"):
+        next(writer)
+    reader_b = checked_consumer(b_root, b_expected, "tree B")
+    assert next(reader_b) == b_root, "B is intact and must not inherit A's failure"
+    with pytest.raises(StopIteration):
+        next(reader_b)
+    a_root.unlink()
+    _tree(a_root)  # A restored to identical content: still refused, the blame stays
+    with pytest.raises(AssertionError, match="already changed by an earlier test(.|\n)*is a symlink"):
+        next(checked_consumer(a_root, a_expected, "tree A"))
 
 
 def test_the_second_consumer_refuses_and_names_the_first_damage(tmp_path):
