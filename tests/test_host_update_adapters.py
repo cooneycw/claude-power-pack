@@ -71,6 +71,11 @@ def source_template(tmp_path_factory):
 
 @pytest.fixture
 def source(tmp_path, source_template):
+    from tests.shared_tree_integrity import poisoned
+
+    earlier = poisoned(source_template)
+    if earlier is not None:  # never clone a template a read-only consumer damaged (#2039)
+        pytest.fail(f"the source template was changed by an earlier test:\n{earlier}", pytrace=False)
     result = tmp_path / "source"
     git(tmp_path, "clone", "-q", "--no-hardlinks", str(source_template), str(result))
     git(result, "config", "user.name", "Fixture")
@@ -93,13 +98,12 @@ def readonly_source(source_template, readonly_source_baseline):
     It saves a full ``--no-hardlinks`` clone per test. Every path's membership,
     type, mode, symlink target and content is verified against the baseline
     after the test, so a consumer that writes to the shared tree fails here,
-    by path, instead of silently changing every later test's input. A test
+    by path, instead of silently changing every later test's input; later
+    readers and clones then refuse at setup, so the blame stays put. A test
     that commits, re-tags or edits its source must use ``source``."""
-    from tests.shared_tree_integrity import drift
+    from tests.shared_tree_integrity import checked_consumer
 
-    yield source_template
-    problems = drift(source_template, readonly_source_baseline)
-    assert not problems, "the shared read-only source changed:\n" + "\n".join(problems[:40])
+    yield from checked_consumer(source_template, readonly_source_baseline, "the shared read-only source")
 
 
 def request(source, **kwargs):

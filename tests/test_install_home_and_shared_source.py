@@ -13,20 +13,23 @@ from __future__ import annotations
 import os
 import shutil
 import stat
+import subprocess
 from pathlib import Path
 
 import pytest
 
 import tests.install_home as install_home_module
+import tests.shared_tree_integrity as integrity_module
 from tests.conftest import install_home as install_home_fixture
 from tests.install_home import PREFIX, tmpfs_root
-from tests.shared_tree_integrity import baseline, drift
+from tests.shared_tree_integrity import baseline, checked_consumer, drift
 from tests.test_host_update_adapters import readonly_source as readonly_source_fixture
 
 
-def _mounts(tmp_path: Path, root: Path, kind: str) -> Path:
+def _mounts(tmp_path: Path, root: Path, kind: str, options: str = "rw") -> Path:
     table = tmp_path / "mounts"
-    table.write_text(f"rootfs / ext4 rw 0 0\nnone {os.path.realpath(root)} {kind} rw 0 0\n", encoding="utf-8")
+    table.write_text(f"rootfs / ext4 rw 0 0\nnone {os.path.realpath(root)} {kind} {options} 0 0\n",
+                     encoding="utf-8")
     return table
 
 
@@ -60,6 +63,14 @@ def test_a_mounted_root_that_is_not_tmpfs_falls_back(tmp_path):
     root.mkdir()
     chosen, reason = tmpfs_root(root, mounts=_mounts(tmp_path, root, "ext4"), floor=0)
     assert chosen is None and reason == f"{root} is ext4, not tmpfs"
+
+
+def test_a_read_only_tmpfs_falls_back(tmp_path):
+    """Review finding: a sandbox mounted /dev/shm read-only with plenty free."""
+    root = tmp_path / "ro-shm"
+    root.mkdir()
+    chosen, reason = tmpfs_root(root, mounts=_mounts(tmp_path, root, "tmpfs", "ro,nosuid,nodev"), floor=0)
+    assert chosen is None and reason == f"{root} is mounted read-only"
 
 
 def test_a_tmpfs_under_the_floor_falls_back(tmp_path):
@@ -107,6 +118,16 @@ def test_install_home_falls_back_to_tmp_path(tmp_path, monkeypatch):
     assert next(driver) == tmp_path / "test" / "home"
 
 
+def test_install_home_falls_back_when_no_holder_can_be_created(tmp_path, monkeypatch):
+    """An accepted root where the private holder cannot be made (here: not a
+    directory, which fails for every uid) must fall back to disk, not error."""
+    not_a_dir = tmp_path / "not-a-dir"
+    not_a_dir.write_text("x", encoding="utf-8")
+    (tmp_path / "test").mkdir()
+    driver = _drive_install_home(tmp_path / "test", monkeypatch, not_a_dir)
+    assert next(driver) == tmp_path / "test" / "home"
+
+
 def test_install_home_refuses_to_leave_its_holder_behind(tmp_path, monkeypatch):
     """The leftover assertion can fail: with removal disabled it must fire."""
     fake = tmp_path / "fake-shm"
@@ -119,12 +140,26 @@ def test_install_home_refuses_to_leave_its_holder_behind(tmp_path, monkeypatch):
     shutil.rmtree(fake)
 
 
-def test_install_home_follows_the_real_guard_on_this_host(install_home, tmp_path):
-    root, _reason = tmpfs_root()
-    if root is None:
-        assert install_home == tmp_path / "home"
-    else:
-        assert install_home.parent.parent == root and install_home.parent.name.startswith(PREFIX)
+@pytest.mark.skipif(shutil.which("stat") is None, reason="needs coreutils stat for an independent fs-type oracle")
+def test_install_home_uses_a_real_writable_tmpfs_when_one_qualifies(install_home, tmp_path):
+    """The accepting lane on a REAL mount, judged independently of the guard:
+    statfs's type name, a write probe and free space. Unverified otherwise."""
+    shm = Path("/dev/shm")
+    kind = subprocess.run(["stat", "-f", "-c", "%T", str(shm)], capture_output=True, text=True)
+    probe = shm / f".cpp-2039-probe-{os.getpid()}"
+    try:
+        probe.write_bytes(b"x")
+        writable = True
+        probe.unlink()
+    except OSError:
+        writable = False
+    room = shutil.disk_usage(shm).free if shm.is_dir() else 0
+    if not (kind.returncode == 0 and kind.stdout.strip() == "tmpfs" and writable
+            and room >= install_home_module.FLOOR_BYTES):
+        pytest.skip(f"accepting lane unverified on this host: {kind.stdout.strip() or kind.stderr.strip()}, "
+                    f"writable={writable}, free={room}")
+    assert install_home.parent.parent == shm and install_home.parent.name.startswith(PREFIX)
+    assert install_home.parent.is_dir()
 
 
 # --- the shared-tree integrity check --------------------------------------
@@ -191,6 +226,91 @@ def test_a_private_writable_derivative_leaves_the_shared_tree_intact(tmp_path):
     assert drift(root, expected) == []
 
 
+def test_a_changed_root_mode_is_named(tmp_path):
+    root = _tree(tmp_path / "shared")
+    expected = baseline(root)
+    root.chmod(0o700 if stat.S_IMODE(root.stat().st_mode) != 0o700 else 0o755)
+    assert any(p.startswith(".: mode") for p in drift(root, expected))
+
+
+def test_a_root_swapped_for_a_symlink_is_refused(tmp_path):
+    root = _tree(tmp_path / "shared")
+    expected = baseline(root)
+    moved = tmp_path / "moved"
+    root.rename(moved)
+    root.symlink_to(moved)
+    assert root.is_symlink() and drift(moved, expected) == [], "precondition: identical content behind the link"
+    assert drift(root, expected) == [f"{root}: is a symlink, not the shared directory itself"]
+
+
+def test_a_missing_root_is_unexamined_not_empty(tmp_path):
+    missing = tmp_path / "gone"
+    assert not missing.exists(), "precondition: nothing to examine"
+    with pytest.raises(OSError, match="cannot be examined"):
+        baseline(missing)
+    assert drift(missing, {}) and "cannot be examined" in drift(missing, {})[0]
+
+
+def test_a_walk_error_is_raised_with_its_path(tmp_path, monkeypatch):
+    """os.walk swallows errors by default; the scanner must not (uid-independent)."""
+    root = _tree(tmp_path / "shared")
+    real_walk = os.walk
+
+    def failing_walk(top, **kwargs):
+        kwargs["onerror"](PermissionError(13, "Permission denied", str(top / "pkg")))
+        yield from real_walk(top, **kwargs)
+
+    monkeypatch.setattr(integrity_module.os, "walk", failing_walk)
+    with pytest.raises(OSError, match="pkg: cannot be examined"):
+        baseline(root)
+
+
+def test_the_second_consumer_refuses_and_names_the_first_damage(tmp_path):
+    root = _tree(tmp_path / "shared")
+    expected = baseline(root)
+    first = checked_consumer(root, expected, "the shared tree")
+    (next(first) / "pkg" / "data.txt").write_text("first consumer wrote\n", encoding="utf-8")
+    with pytest.raises(AssertionError, match="changed during this test"):
+        next(first)
+    second = checked_consumer(root, expected, "the shared tree")
+    with pytest.raises(AssertionError, match="already changed by an earlier test(.|\n)*pkg/data.txt: content"):
+        next(second)
+
+
+def test_the_real_fixtures_fail_through_pytest_and_keep_the_blame(pytester, monkeypatch):
+    """The fixtures under pytest's own lifecycle: a writer errors at teardown by
+    path, and a later reader and a later clone refuse at setup."""
+    root = Path(__file__).resolve().parents[1]
+    monkeypatch.setenv("PYTHONPATH", str(root) + os.pathsep + os.environ.get("PYTHONPATH", ""))
+    pytester.makepyfile(test_shared="""
+        import pytest
+        from tests.test_host_update_adapters import readonly_source, readonly_source_baseline, source
+
+        @pytest.fixture(scope="session")
+        def source_template(tmp_path_factory):
+            root = tmp_path_factory.mktemp("tpl") / "repo"
+            (root / "pkg").mkdir(parents=True)
+            (root / "pkg" / "data.txt").write_text("shared\\n")
+            return root
+
+        def test_a_writes(readonly_source):
+            (readonly_source / "pkg" / "data.txt").write_text("written\\n")
+
+        def test_b_reads(readonly_source):
+            assert (readonly_source / "pkg" / "data.txt").exists()
+
+        def test_c_clones(source):
+            pass
+    """)
+    result = pytester.runpytest_subprocess("-p", "no:randomly", "-p", "no:cacheprovider", "-n", "0")
+    out = result.stdout.str()
+    assert result.ret != 0, out
+    assert "changed during this test" in out and "pkg/data.txt: content changed" in out, out
+    assert "already changed by an earlier test" in out, out
+    assert "the source template was changed by an earlier test" in out, out
+    assert result.parseoutcomes().get("errors") == 3, out
+
+
 def test_readonly_source_fails_a_consumer_that_writes_to_it(tmp_path):
     """The fixture itself, not just the helper: a consumer that mutates the
     shared source must fail at teardown with the path."""
@@ -199,7 +319,7 @@ def test_readonly_source_fails_a_consumer_that_writes_to_it(tmp_path):
     source = next(driver)
     (source / "pkg" / "data.txt").write_text("a consumer wrote here\n", encoding="utf-8")
     assert stat.S_ISREG(os.lstat(source / "pkg" / "data.txt").st_mode), "precondition: the write landed"
-    with pytest.raises(AssertionError, match="pkg/data.txt: content changed"):
+    with pytest.raises(AssertionError, match="changed during this test:\npkg/data.txt: content changed"):
         next(driver)
 
 

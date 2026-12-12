@@ -813,7 +813,12 @@ def install_home(tmp_path: Path):
         print(f"install_home: disk ({reason})")
         yield tmp_path / "home"
         return
-    holder = Path(tempfile.mkdtemp(prefix=PREFIX, dir=root))
+    try:
+        holder = Path(tempfile.mkdtemp(prefix=PREFIX, dir=root))
+    except OSError as error:
+        print(f"install_home: disk ({root} accepted, but no holder could be created there: {error})")
+        yield tmp_path / "home"
+        return
     print(f"install_home: tmpfs {holder} ({reason})")
     try:
         yield holder / "home"

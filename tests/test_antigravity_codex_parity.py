@@ -75,12 +75,10 @@ def readonly_canonical_source(shared_canonical):
     """The shared copy, verified intact after each consumer (membership, type,
     mode, symlink target, content). A test that edits its inputs, or that the
     held-old seam patches, must keep calling ``canonical_source`` itself."""
-    from tests.shared_tree_integrity import drift
+    from tests.shared_tree_integrity import checked_consumer
 
     root, expected = shared_canonical
-    yield root
-    problems = drift(root, expected)
-    assert not problems, "the shared canonical inputs changed:\n" + "\n".join(problems[:40])
+    yield from checked_consumer(root, expected, "the shared canonical inputs")
 
 
 def test_canonical_source_ignores_a_probe_removed_after_directory_listing(tmp_path, monkeypatch):

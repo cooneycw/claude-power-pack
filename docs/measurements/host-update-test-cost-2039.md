@@ -131,6 +131,20 @@ IDs):
 Serial base: 2 failed (timeouts), 4 passed, 514.4 s, load 15.5. Serial
 candidate: 6 passed, 133.6 s, load 10.8, tmpfs peak 17.3 MB, 0 left.
 
+## Not measured (unverified)
+
+- **The eight-worker (CI budget) comparison.** Only `-n 4` and serial were
+  run on this host. CI keeps the disk path by design (its `/dev/shm` is under
+  the floor), so CI timing is expected to be unchanged, not faster.
+- **Per-worker counts.** Clone and copy counts, files and bytes copied, and
+  teardown totals were not recorded. The session-scoped shared trees are
+  per WORKER, so when the two parity nodes that share the canonical copy land
+  on different workers, each worker still builds one copy and runs its own
+  integrity scan. That saving is at most one copy per worker.
+- **The aggregate timings** mix different starting loads and different
+  timeout outcomes. The single-refresh disk-versus-tmpfs comparison above is
+  the cleaner evidence for the mechanism.
+
 ## What this does not fix
 
 The 120 s kills seen this week are contention. This change removes the

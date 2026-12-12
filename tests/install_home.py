@@ -11,8 +11,10 @@ The choice is guarded, because /dev/shm is RAM that other services share and
 CI containers give it 64 MB:
 
 * the root must exist, be a directory, and be mounted as tmpfs;
-* it must have at least ``FLOOR_BYTES`` free;
-* otherwise the test's on-disk ``tmp_path`` is used, and the reason is said.
+* it must be mounted read-write and have at least ``FLOOR_BYTES`` free;
+* otherwise the test's on-disk ``tmp_path`` is used, and the reason is said;
+* creating the private holder there can still fail (a sandbox, a race for
+  space), and that falls back to disk too.
 
 Source clones, templates and the pytest basetemp stay on disk. Tests that
 assert durability, fsync or crash behaviour do not use this fixture.
@@ -40,12 +42,15 @@ def tmpfs_root(root: Path = SHM, *, mounts: Path = MOUNTS,
         rows = mounts.read_text(encoding="utf-8").splitlines()
     except OSError as error:
         return None, f"{mounts} unreadable ({error.strerror}); not assuming tmpfs"
-    kinds = [fields[2] for fields in (row.split() for row in rows)
-             if len(fields) >= 3 and fields[1] == real]
-    if not kinds:
+    mounted = [(fields[2], fields[3].split(",") if len(fields) >= 4 else [])
+               for fields in (row.split() for row in rows) if len(fields) >= 3 and fields[1] == real]
+    if not mounted:
         return None, f"{root} is not a mount point"
-    if kinds[-1] != "tmpfs":
-        return None, f"{root} is {kinds[-1]}, not tmpfs"
+    kind, options = mounted[-1]  # the last mount at a point is the visible one
+    if kind != "tmpfs":
+        return None, f"{root} is {kind}, not tmpfs"
+    if "ro" in options:
+        return None, f"{root} is mounted read-only"
     view = os.statvfs(root)
     free = view.f_bavail * view.f_frsize
     if free < floor:
