@@ -16,8 +16,12 @@ if case != "good":
         target = value
         for key in change["path"][:-1]:
             target = target[key]
-        target[change["path"][-1]] = change["value"]
-        assert target[change["path"][-1]] == change["value"], "bad precondition not planted"
+        if change.get("delete"):
+            del target[change["path"][-1]]
+            assert change["path"][-1] not in target, "bad precondition not planted"
+        else:
+            target[change["path"][-1]] = change["value"]
+            assert target[change["path"][-1]] == change["value"], "bad precondition not planted"
 with tempfile.TemporaryDirectory(prefix="copilot-receipt-control-", dir="/tmp") as tmp:
     (Path(tmp) / "receipt.json").write_text(json.dumps(value))
     result = subprocess.run([sys.executable, sys.argv[2], "validate", "--required", "--dir", tmp],

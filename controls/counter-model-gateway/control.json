@@ -50,6 +50,11 @@
       "name": "bad-observation-head-moved",
       "input": "cases/observation-head-moved",
       "expect": "BAD"
+    },
+    {
+      "name": "bad-legacy-schema-bypass",
+      "input": "cases/legacy-schema-bypass",
+      "expect": "BAD"
     }
   ],
   "anchors": [

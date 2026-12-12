@@ -3285,6 +3285,17 @@ def validate(receipt: dict, source: str = "<receipt>", *, required: bool = False
         bad.append(f"{source}: required_review_skip_reason must be an explicit nonblank reason")
     bad.extend(f"{source}: {problem}" for problem in review_limitation_problems(receipt))
     bad.extend(f"{source}: {problem}" for problem in kind_count_problems(receipt))
+    # #2038 review: the gateway sealing and snapshot guards live on the
+    # adapters schema. A receipt that CLAIMS gateway evidence under any other
+    # schema would skip them, so the claim itself pins the schema.
+    gateway_claim = any(
+        isinstance(receipt.get(f"{role}_evidence"), dict)
+        and receipt[f"{role}_evidence"].get("kind") == "gateway_log"
+        for role in ("reviewer", "implementer")
+    ) or (isinstance(receipt.get("reviewed_artifact"), dict)
+          and receipt["reviewed_artifact"].get("method") == "read-only-snapshot")
+    if gateway_claim and receipt.get("schema") != SCHEMA_ADAPTERS:
+        bad.append(f"{source}: gateway evidence requires schema {SCHEMA_ADAPTERS}")
     legacy = receipt.get("schema") == SCHEMA
     adapters = receipt.get("schema") == SCHEMA_ADAPTERS
     has_extra_reason = "extra_passes_reason" in receipt
