@@ -102,3 +102,24 @@ file restored:
 - **Response-model guard removed in lib/copilot.py:** `test_synthetic_producer_record_qualifies` and the skip control FAILED (2 failed).
 - **Before-run status check removed from the harness:** `test_qualification_refuses_a_fixture_without_before_run_status` FAILED.
 - **Restored:** tests/test_copilot.py 73 passed, 1 skipped (the ruled skip).
+
+## Producer harness reshaped to Kyle's {before_status, receipt} (relayed 2026-12-12)
+
+The fixture now holds the producer's real pre-dispatch `/v1/status` beside the
+sealed receipt. The harness projects it with the production
+`copilot.gateway_status()` (factored out of `run_with_evidence`; behaviour
+unchanged, 73 passed before the reshape). Provenance moves to a `.provenance`
+sidecar, so the Kyle file can be committed byte-for-byte; the test checks the
+file's git blob against the pinned one.
+
+Candidate check, run locally and neither committed nor pinned:
+- The kyle a9c4f6e3 file has blob 7e6cac39ac916f5194578dd14569aa556f1249f0, 1130 bytes.
+- `qualify_producer` ACCEPTS it, giving identity claude/claude-haiku-5.5, from its real before_status.
+- It REFUSES the response-model-mismatch variant.
+
+Red runs (mutate, run, restore):
+- skip made unconditional: -k 'test_real_producer_test_runs_rather_than_skips' -> 1 failed, 74 deselected in 0.22s
+- pinned-blob check removed: -k 'test_real_producer_test_runs_rather_than_skips' -> 1 failed, 74 deselected in 0.16s
+- fixture-shape check removed: -k 'test_qualification_refuses_a_fixture_in_another_shape' -> 1 failed, 74 deselected in 0.27s
+- response-model guard removed in lib: -k 'test_synthetic_producer_record_qualifies' -> 1 failed, 74 deselected in 0.16s
+- restored: 74 passed, 1 skipped in 16.89s
