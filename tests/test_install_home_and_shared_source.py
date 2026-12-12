@@ -400,17 +400,6 @@ def test_scratch_home_names_its_caller_when_it_leaves_the_holder(tmp_path, monke
     shutil.rmtree(fake)
 
 
-def test_the_control_asks_the_guard_for_its_own_32_mib_floor():
-    """run-case.py reuses the one guard at its own floor (constraint: no second oracle)."""
-    source = (Path(__file__).resolve().parents[1]
-              / "controls/antigravity-skill-install-fidelity/run-case.py").read_text(encoding="utf-8")
-    assert "CONTROL_HOME_FLOOR = 32 * 1024 ** 2" in source
-    assert "scratch_home(" in source and "floor=CONTROL_HOME_FLOOR" in source
-    code = "\n".join(line for line in source.splitlines() if not line.lstrip().startswith("#"))
-    assert "tmpfs_root(" not in code and '"/dev/shm' not in code and "'/dev/shm" not in code, \
-        "a second mount oracle crept in"
-
-
 # --- the control's new route must fail LOUDLY when its HOME fills (#2052) ---
 
 _ENOSPC_CASE = """
@@ -429,7 +418,8 @@ def full(fd):
     except OSError:
         target = ""
     if "/cpp-control-home-" in target or ("/cpp-real-adapter-control-" in target and "/home/" in target):
-        print("INJECTED_ENOSPC " + ("tmpfs" if "/cpp-control-home-" in target else "disk"), file=sys.stderr, flush=True)
+        kind = "tmpfs" if "/cpp-control-home-" in target else "disk"
+        print(f"INJECTED_ENOSPC {kind} {target}", file=sys.stderr, flush=True)
         raise OSError(errno.ENOSPC, "No space left on device", target)
     return real_fsync(fd)
 
@@ -465,17 +455,35 @@ def test_the_control_case_reads_good_when_its_home_does_not_fill():
     assert "INJECTED_ENOSPC" not in output
 
 
+_PROC_FD = Path("/proc/self/fd").is_dir()
+
+
 @pytest.mark.skipif(shutil.which("git") is None, reason="the control's owned source history needs git")
+@pytest.mark.skipif(not _PROC_FD, reason="the ENOSPC injector maps fds to paths through /proc/self/fd")
 @pytest.mark.parametrize("route", ["host", "disk"])
 @pytest.mark.parametrize("case,verdict", [("good-current", "GOOD"), ("bad-stale", "BAD")])
 def test_a_full_control_home_fails_loudly_never_a_changed_verdict(case, verdict, route):
+    """Both of the control's HOME routes, each proven to be the route it claims.
+
+    ``host`` uses this host's real guard at the control's 32 MiB floor: when
+    /dev/shm cannot qualify the tmpfs lane is reported unverified, never
+    silently run on disk. ``disk`` forces the fallback."""
+    if route == "host":
+        accepted, reason = tmpfs_root(floor=32 * 1024 ** 2)
+        if accepted is None:
+            pytest.skip(f"tmpfs lane unverified on this host: {reason}")
     harness, code, output, observed = _control_observation(case, "full", route)
-    assert "INJECTED_ENOSPC" in output, f"precondition: the planted ENOSPC never fired\n{output}"
-    if route == "disk":
-        assert "INJECTED_ENOSPC disk" in output, output
+    fired = [line.split(" ", 2) for line in output.splitlines() if line.startswith("INJECTED_ENOSPC ")]
+    assert fired, f"precondition: the planted ENOSPC never fired\n{output}"
+    kind, target = fired[0][1], Path(fired[0][2])
+    assert kind == ("tmpfs" if route == "host" else "disk"), f"{route} route ran on {kind}:\n{output}"
+    # The exact HOME the case used (it existed: the injection fired inside it),
+    # never a glob of shared /dev/shm that another worker could populate.
+    owner = next(p for p in target.parents
+                 if p.name.startswith("cpp-control-home-" if kind == "tmpfs" else "cpp-real-adapter-control-"))
+    assert not owner.exists(), f"the case left its HOME holder {owner} behind"
     # run_host reports the failed install in its HostReport rather than
     # raising the errno, so the loud signal is the case's own traceback.
     assert code != 0 and "Traceback" in output and "setup.exit_code == 0" in output, output
     assert observed not in ("GOOD", "BAD"), f"a full HOME silently read {observed}:\n{output}"
     assert observed == harness.UNSIGNALLED, output
-    assert not list(Path("/dev/shm").glob("cpp-control-home-*")), "a failed case left its tmpfs holder"
