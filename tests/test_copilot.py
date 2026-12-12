@@ -969,3 +969,17 @@ def test_allowance_check_is_a_session_total_claim_only():
     attempts = sum(request["attempts"] for request in packet["requests"])
     assert packet["allowance"]["used"] >= status["usedRequests"] + attempts
     assert copilot.gateway_identity(packet, value["run_id"], value["requested_model"], status)
+
+
+def test_an_oversized_but_valid_status_is_refused_by_the_size_guard(repo, fake_gateway, gateway_child):
+    # #2038 review pass 3: an all-'x' body fails JSON parsing anyway, so it
+    # cannot show the transport size guard. A VALID status padded with JSON
+    # whitespace to one byte over the limit can only be refused by size.
+    document = json.dumps(fake_gateway["body"])
+    padded = (document[:-1] + " " * (262145 - len(document)) + "}").encode()
+    assert len(padded) == 262145 and json.loads(padded) == fake_gateway["body"]
+    fake_gateway["body"] = padded
+    parent = {"PATH": os.environ.get("PATH", os.defpath), **fake_gateway["environment"]}
+    with pytest.raises(copilot.CopilotUnavailable):
+        copilot.run_with_evidence(repo, "question", "requested-alias", parent, binary=str(gateway_child))
+    assert statuses_only(fake_gateway) == ["/v1/status"]
