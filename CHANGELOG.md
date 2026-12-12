@@ -2,6 +2,19 @@
 
 ## [Unreleased]
 
+### Added
+
+- `/agy:ask` and `/agy:code_review`: read-only second opinions from the pinned
+  Antigravity CLI (agy 1.5.29) through `scripts/agy-run.py` (#2023). The child
+  environment is an allowlist; agy works in a read-only snapshot of committed
+  files under per-run deny rules; the run is refused if the checkout or snapshot
+  changes, if a non-read or unknown tool completes (`search_web` is named as
+  egress), if agy is another version, or if its permission mode is not
+  `request-review`. agy reports no served model, so every answer is
+  "model unattested" and `--receipt` is refused: these commands produce no
+  counter-model receipt (that waits for #1929 and #1886). Committed control
+  `controls/agy-run`; live measurements in `docs/measurements/agy-run/`.
+
 ## [15.1.0] - 2026-12-11
 
 ### Required action for `/codex:code_review`, `/codex:auto` and their runners

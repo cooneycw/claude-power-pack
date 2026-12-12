@@ -1,0 +1,1 @@
+{"case":"planted-write","scenario":{"honor_deny":false,"actions":[{"tool":"write_file","path":"@repo"}]}}

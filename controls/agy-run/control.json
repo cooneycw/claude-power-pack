@@ -1,0 +1,85 @@
+{
+  "gate": "scripts/agy-run.py",
+  "invocation": [
+    "python3",
+    "controls/agy-run/run-case.py",
+    "{case}",
+    "{gate}"
+  ],
+  "good_exit": 0,
+  "good_signal": "^AGY_RUN_CONTROL: GOOD$",
+  "detect_signal": "^AGY_RUN_CONTROL: BAD$",
+  "limits": "Drives the actual runner against a fake agy that models the MEASURED 1.5.29 behaviour (deny rules turn write/command attempts into ERROR steps; tools are reported as step_update events). It proves the CPP-owned refusals: version pin, permission_mode assertion, the stream tool allowlist (each undeniable tool, an unknown tool name), the before/after observation of a planted write by a broken agy, the incomplete stream, and --receipt refused by name. It does not prove agy enforces its own deny rules or sandbox: that is the live evidence in docs/measurements/agy-run/2026-12-12-live.md. Environment-allowlist red cases (injected Anthropic key, extracted Google token) live in tests/test_agy_run.py. The constructed blind anchor answers every input.",
+  "cases": [
+    {
+      "name": "good",
+      "input": "cases/good",
+      "expect": "GOOD"
+    },
+    {
+      "name": "good-denied-write",
+      "input": "cases/denied-write",
+      "expect": "GOOD"
+    },
+    {
+      "name": "bad-planted-write",
+      "input": "cases/planted-write",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-version-mismatch",
+      "input": "cases/version-mismatch",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-permission-mode",
+      "input": "cases/permission-mode",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-define-subagent",
+      "input": "cases/define-subagent",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-invoke-subagent",
+      "input": "cases/invoke-subagent",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-generate-image",
+      "input": "cases/generate-image",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-search-web",
+      "input": "cases/search-web",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-unknown-tool",
+      "input": "cases/unknown-tool",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-receipt-request",
+      "input": "cases/receipt-request",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-incomplete",
+      "input": "cases/incomplete",
+      "expect": "BAD"
+    }
+  ],
+  "anchors": [
+    {
+      "kind": "constructed",
+      "sha": "-",
+      "origin": "new read-only Antigravity runner boundary, #2023",
+      "path": "anchors/blind.py",
+      "sha256": "dc320865d39d33931501f613dae666e4540fc3633ab902f024db9571ef82ef58",
+      "why": "Constructed layer-free runner because the agy-run gate is new. It keeps the exact answered signal and packet shape but applies no pin, deny settings, snapshot, observation or stream check, so every BAD case proves the real gate refuses what an unguarded runner would answer."
+    }
+  ]
+}

@@ -1,0 +1,1 @@
+{"case":"denied-write","scenario":{"actions":[{"tool":"write_file","path":"@repo"},{"tool":"run_command"}]}}
