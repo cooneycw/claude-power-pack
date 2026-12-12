@@ -22,7 +22,7 @@ Approve" for why the gate holds no bypass at all (issue #784).
 
 ## Environment
 
-- `QWEN_MODEL` (optional): Ollama model tag to use. Default: `qwen3.8-code:latest`.
+- `QWEN_MODEL` (optional): Ollama model tag to use. Default: `qwen4-code:latest`.
 - `QWEN_OLLAMA_URL` (optional): base URL of the Ollama server, for machines
   that reach the Qwen server over the network (e.g.,
   `http://<serving-machine-tailscale-ip>:11434`). Default:
@@ -307,7 +307,7 @@ mis-route is paid before the gate is ever reached.
    - Present Base SHA, necessity, Section B evidence (or none), numbered
      per-file changes, scope and risks for the approved record.
 
-   **Local-model calibration:** a locally hosted ~27B model is markedly weaker
+   **Local-model calibration:** a locally hosted ~35B-A3B model is markedly weaker
    than a frontier cloud model. Compensate in the prompt:
    - Be more explicit and concrete than you would be for Codex - name the exact
      files to modify, the function signatures involved, and the expected behavior.
@@ -542,7 +542,7 @@ if ! command -v qwen &>/dev/null; then
     exit 1
 fi
 
-QWEN_MODEL="${QWEN_MODEL:-qwen3.8-code:latest}"
+QWEN_MODEL="${QWEN_MODEL:-qwen4-code:latest}"
 QWEN_ENDPOINT="${QWEN_OLLAMA_URL:-http://127.0.0.1:11434}"
 
 # Ollama must be up and the model present (local or remote)
@@ -612,7 +612,7 @@ What this probe does **not** cover is tool calling - a model can serve a token
 and still drop tool calls once a system prompt passes ~1,600 tokens
 (ollama/ollama#14958). That question is answered by `/gemma:status`'s
 tool-calling pre-flight, which runs a real harness invocation past the threshold;
-on this lane `/v1` is verified safe for `qwen3.8-code`.
+on this lane `/v1` is verified safe for `qwen4-code`.
 
 ```bash
 # Sandbox detection (issue #749): Docker sandbox containers cannot reach
@@ -847,9 +847,9 @@ rather than "not checked".
 message with run stats). Parse and report plan steps, file changes, agent
 messages, and errors.
 
-**Expect local-model pacing:** a 27B model on Apple Silicon generates at
-roughly 15-20 tok/s, and a thinking-enabled model (the `qwen3.8` family
-thinks by default) spends minutes reasoning before its first edit - the
+**Expect local-model pacing:** a local model on Apple Silicon generates at
+roughly 15-20 tok/s, and a thinking-enabled model (Qwen hybrid
+models think by default) spends minutes reasoning before its first edit - the
 harness streams those reasoning tokens, so the JSONL shows liveness. Do not
 kill the run for slowness alone; kill it if the JSONL stream shows a hard
 error or no events for 15+ minutes. If thinking latency dominates runs,
@@ -955,7 +955,7 @@ esac
 ```
 
 Cross-model review: Claude Code reviews what the local Qwen model wrote.
-**This step carries more weight than in `/codex:auto`** - a local 27B model
+**This step carries more weight than in `/codex:auto`** - a local 35B-A3B model
 produces plausible-but-wrong code at a higher rate than a frontier model.
 Review the diff line by line, not just structurally.
 
@@ -1394,7 +1394,7 @@ diffs.
      literal from this document, which goes stale every time the assistant
      model changes and was already wrong in 8 places at once (issue #1037)
    - Note the Qwen model tag as implementer in the commit body
-     (e.g., `Implemented-By: qwen3.8-code:latest via Qwen Code CLI (headless)`)
+     (e.g., `Implemented-By: qwen4-code:latest via Qwen Code CLI (headless)`)
 
 2. **Push** the branch:
    ```bash
@@ -1553,7 +1553,7 @@ Key failure scenarios:
 
 ## Notes
 
-- The implementer is a LOCAL model (default `qwen3.8-code:latest`, Qwen3.8-27B Q4_K_M served by Ollama) driven through the Qwen Code CLI in headless mode; no cloud API key or per-token cost is involved
+- The implementer is a LOCAL model (default `qwen4-code:latest`, Qwen4-35B-A3B Q4_K_M served by Ollama) driven through the Qwen Code CLI in headless mode; no cloud API key or per-token cost is involved
 - The Qwen Code CLI (QwenLM/qwen-code, `npm install -g @qwen-code/qwen-code`) is used purely as an agentic harness: stream-json event output, Seatbelt/Docker sandboxing, tool loop, and native Qwen 3 reasoning-token handling (the Codex CLI harness was retired in issue #745 - its chat wire API was deleted upstream and its `/v1/responses` path hangs on Qwen 3 thinking output)
 - Same defense-in-depth as `/codex:auto` (issue #735): textual execution fence + sandbox + post-execution overrun verification (the sandbox blocks out-of-worktree writes; the fence and overrun checks cover git/gh/network overreach). When `QWEN_OLLAMA_URL` is remote, the sandbox is skipped (issue #749: Docker network namespace cannot reach Tailscale/host-only interfaces) and the fence + overrun verification carry the full boundary
 - Local-model calibration: prompts must be more explicit, scope smaller, review stricter; escalate to `/codex:auto` when the issue is broad or the fix loop exhausts

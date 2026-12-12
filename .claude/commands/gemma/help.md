@@ -224,7 +224,7 @@ Then check CAPABILITY, which is a different axis from precondition (issue #783):
 
 | Aspect | `/codex:auto` | `/qwen:auto` | `/gemma:auto` |
 |--------|---------------|--------------|---------------|
-| Implementer | Codex CLI (OpenAI cloud) | Local Qwen3.8-27B | Local Gemma 4 31B (QAT) |
+| Implementer | Codex CLI (OpenAI cloud) | Local Qwen4-35B-A3B | Local Gemma 4 31B (QAT) |
 | Harness | Codex CLI | Qwen Code CLI | OpenCode |
 | Wire API | OpenAI | Ollama `/v1` | Ollama native `/api/chat` |
 | Cost | OpenAI API tokens | Zero | Zero |
