@@ -152,3 +152,33 @@ Each fix has a red run, shown failing on the code before that fix:
 | 10 | reader rows missing | in the PR body (the plan record is append-only) | n/a |
 
 **Receipt-writer output after items 2 and 3:** the same packet with a fixed `--at` gives byte-identical output from the f7551e89 writer and the current writer (sha256 2fe86c57e851b1af74b14708ff25857a89b16bd1f060a7fe83e13fb954a902d7).
+
+## Codex review pass 2 (on 1ace6521): nine findings, ruled by the orchestrator
+
+| # | Finding | Disposition | Red run |
+|---|---|---|---|
+| 1 | managed policy hooks run in the child | (a) accepted limitation documented; (b) pre-launch refusal | without the call, all 3 planted cases ran the child |
+| 2 | gateway guards apply only on schema 5 | a gateway claim requires schema 5 | `bad-legacy-schema-bypass`: GOOD on the 1ace6521 validator (with an open record), BAD now |
+| 3 | bare / separate-git-dir metadata; the gettempdir probe-write | NARROWED to "inside a git worktree or its .git" | n/a (narrowed claim; Nit Store) |
+| 4 | the counted report can differ from the relayed answer | bound to `packet["answer"]` | `[report-differs-from-answer]` emitted a receipt before, refused now |
+| 5 | allowance is session-wide | documented, with a pinning case; per-run charge relayed to Kyle | n/a (documented) |
+| 6 | no real Claude binary snapshot test | deferred to the qualification hold | n/a |
+| 7 | budget tests used an unused helper | moved onto `run_with_evidence`; helper removed | dropping the exhausted check fails `[0]` and `[-1]` |
+| 8 | JSON-escaped token | deferred (residual) | n/a |
+| 9 | reader rows | `issue-2036.readers.md` | n/a |
+
+**Receipt bytes after items 2 and 4:** the 1ace6521 writer and the current writer produce the same file, sha256 7eee14fbc3b532bffe3e2da85da27dc791024440e0d1f4adb9a657a717fd560f.
+
+## Codex review pass 3 (the cap, on f267021f): four findings, route 2, not second-model reviewed
+
+| # | Finding | Fix | Red run |
+|---|---|---|---|
+| 1 | enrolment used its own gateway predicate | one shared `gateway_claim()` | `[artifact-method]` FAILS on the old enrolment path. `[evidence-kind]` already passed there, so it is a regression guard, not a red. |
+| 2a | the Windows managed path was relative on POSIX | platform-selected absolute paths | a cwd decoy forced a refusal with the old list |
+| 2b | managed drop-ins not inspected | docs narrowed to the main file; deferred (Nit Store) | n/a |
+| 3 | an unrelated `.git` file is refused | narrowed: the diagnostic names the marker; documented | n/a (behaviour unchanged) |
+| 4 | the oversized-status test was blind to the size guard | a valid status padded to 262,145 bytes | with the guard removed the new case FAILS; the old all-'x' case still passed |
+
+**Receipt bytes after pass-3 item 1:** the ac704ccc writer and the current writer produce the same file, sha256 aece4d29ce3e0f4437269cd8307e7397eb7fb77400742a2fc51e7a0170c55bd4.
+
+**Targeted result (umask 022):** 418 passed, 4 skipped. Controls copilot-run, counter-model-gateway and antigravity-skill-build all PASS.
