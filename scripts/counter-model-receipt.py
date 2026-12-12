@@ -2947,6 +2947,10 @@ def _gateway_artifact_binding(args: argparse.Namespace, evidence: dict, records:
         finally:
             copilot.remove_snapshot(snapshot)
     _, report = _review_report_window(records, "claude")
+    # #2038 review: the report this receipt counts must be the answer the
+    # command relayed to the user, not an earlier assistant draft.
+    if _review_report_text(records[report], "claude").strip() != str(packet.get("answer", "")).strip():
+        raise EvidenceRefused("gateway review report differs from the answer the command relayed")
     binding.update({"method": "read-only-snapshot", "snapshot_sha256": evidence["snapshot_sha256"],
                     "report_record": report + 1})
     _bind_review_tree(observation, binding)

@@ -486,7 +486,8 @@ def test_actual_launcher_output_feeds_receipt_writer_and_validator(review_run):
 
 
 @pytest.mark.parametrize("case", ["missing-evidence", "foreign-request", "response-mismatch", "forged-snapshot",
-                                  "changed-source", "endpoint-unavailable", "same-model", "live-type-mismatch"])
+                                  "changed-source", "endpoint-unavailable", "same-model", "live-type-mismatch",
+                                  "report-differs-from-answer"])
 def test_writer_refuses_bad_gateway_output_without_emitting_receipt(review_run, case):
     if shutil.which("git") is None:
         pytest.skip("review binding requires git")
@@ -511,6 +512,12 @@ def test_writer_refuses_bad_gateway_output_without_emitting_receipt(review_run, 
     elif case == "endpoint-unavailable":
         e["gateway"]["status"] = 404
         assert e["gateway"]["status"] == 404
+    elif case == "report-differs-from-answer":
+        # #2038 review: an assistant report with a finding, while the relayed
+        # answer (terminal result) says none - the receipt must not count the draft.
+        [assistant] = [record for record in packet["records"] if record.get("type") == "assistant"]
+        assistant["message"]["content"] = [{"type": "text", "text": "## Findings\n\n### [HIGH] planted defect\n"}]
+        assert "None" in packet["answer"] and "planted defect" not in packet["answer"]
     elif case == "live-type-mismatch":
         # #2038 review: the authenticated record says `true` where the retained
         # packet says `1`; Python == calls those equal, the schema does not.
