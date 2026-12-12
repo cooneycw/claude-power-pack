@@ -1,0 +1,44 @@
+{
+  "_comment": "CONSTRUCTED SYNTHETIC producer record for CPP #2036 - NOT Kyle's producer output. It exercises the producer-qualification harness now (one request, 2 attempts after a retry, before-run status included), so the skip of the real-producer test cannot hide a broken harness.",
+  "source": {
+    "kind": "synthetic",
+    "producer": null,
+    "commit": null,
+    "blob": null
+  },
+  "status_before": {
+    "environment": "dev",
+    "session_id": 31,
+    "generation": 2,
+    "registration_id": "88888888-8888-4888-8888-888888888888",
+    "usedRequests": 3,
+    "remainingRequests": 7
+  },
+  "receipt": {
+    "schema_version": 1,
+    "run_id": "77777777-7777-4777-8777-777777777777",
+    "environment": "dev",
+    "session_id": 31,
+    "generation": 2,
+    "registration_id": "88888888-8888-4888-8888-888888888888",
+    "state": "sealed",
+    "pending_requests": 0,
+    "requests": [
+      {
+        "request_id": "99999999-9999-4999-8999-999999999999",
+        "provider": "github-copilot",
+        "requested_model": "synthetic-alias",
+        "upstream_model": "synthetic-upstream-1",
+        "response_model": "synthetic-upstream-1",
+        "initiator": "user",
+        "attempts": 2,
+        "outcome": "ok"
+      }
+    ],
+    "allowance": {
+      "used": 5,
+      "limit": 10,
+      "remaining": 5
+    }
+  }
+}
