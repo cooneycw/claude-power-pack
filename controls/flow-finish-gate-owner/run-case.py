@@ -195,7 +195,8 @@ def run(case_dir, source, provided_bin=None):
         scripts.mkdir()
         gate = scripts / "flow-finish-gate.sh"
         shutil.copy2(source, gate)
-        for name in ("gate-lib.sh", "coordination-admission.sh"):
+        # gate-tmp.sh: the current gate's scratch-root library (#2048).
+        for name in ("gate-lib.sh", "coordination-admission.sh", "gate-tmp.sh"):
             shutil.copy2(ROOT / "scripts" / name, scripts / name)
         cpp = owned / "cpp"
         cpp.mkdir()
@@ -211,7 +212,8 @@ def run(case_dir, source, provided_bin=None):
             uv.chmod(0o755)
         env = {k: os.environ[k] for k in ("PATH", "HOME") if k in os.environ}
         env.update(PATH=f"{binaries}:{env.get('PATH', '')}", FLOW_GATE_CPP_DIR=str(cpp),
-                   CPP_COORDINATION_ADMISSION_FILE=str(owned / "no-admission"), CPP_OWNER_STARTED=str(started))
+                   CPP_COORDINATION_ADMISSION_FILE=str(owned / "no-admission"), CPP_OWNER_STARTED=str(started),
+                   CPP_GATE_TMP_BUDGET_GIB="1", CPP_GATE_TMP_INODE_BUDGET="1000")
         assert shutil.which("uv", path=env["PATH"]) == str(uv)
         if case["mode"] == "announced":
             result = subprocess.run(["bash", str(gate), "--no-such-flag"], cwd=owned, env=env,

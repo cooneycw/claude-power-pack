@@ -46,6 +46,18 @@ sys.pycache_prefix = _PYCACHE_PREFIX
 os.environ["PYTHONPYCACHEPREFIX"] = _PYCACHE_PREFIX
 atexit.register(shutil.rmtree, _PYCACHE_PREFIX, True)
 
+#: FIXTURE GATES DO NOT DEPEND ON THIS HOST'S FREE SPACE (issue #2048). The
+#: finish gate refuses to start under a free-space floor sized for a real full
+#: suite (20 GiB per live gate). The dozens of tests that run the gate against a
+#: fixture project write kilobytes, and CI runs them in containers whose /tmp
+#: free space is whatever the agent has, so the real default would turn host
+#: disk state into test outcomes. A small budget keeps the floor ACTIVE - it is
+#: still read, still printed - without making it the thing under test; the floor
+#: tests in tests/test_gate_tmp.py set their own values. Plain assignment, so a
+#: value in the launching shell cannot leak in.
+os.environ["CPP_GATE_TMP_BUDGET_GIB"] = "1"
+os.environ["CPP_GATE_TMP_INODE_BUDGET"] = "1000"
+
 
 #: WHICH RUN STARTED THIS DAEMON (issue #1271). Every process that imports this
 #: conftest - the controller and each xdist worker - names itself here, and every

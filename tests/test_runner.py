@@ -46,6 +46,15 @@ def _expected_uv_cache_dir() -> Path:
     return Path(tempfile.gettempdir()) / f"uv-cache-{os.getuid()}"
 
 
+@pytest.fixture(autouse=True)
+def _not_under_a_gate_scratch_root(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Under the finish gate (#2048) CPP_GATE_TMP_PARENT is exported, and the
+    runner then keeps its uv cache there instead of under gettempdir(). These
+    tests pin the ordinary default, so they must not inherit the gate's value;
+    tests/test_gate_tmp.py covers the gate's branch."""
+    monkeypatch.delenv("CPP_GATE_TMP_PARENT", raising=False)
+
+
 @pytest.fixture
 def tmp_project(tmp_path: Path) -> Path:
     """Create a temporary project directory for runner tests."""
