@@ -1666,11 +1666,11 @@
         420
       ],
       "candidate": [
-        "187ddda8d23a0316c098836984eba0ca14ccf220f8dd208ea49f6f02d14b039e",
+        "7fdb085f6563ce914ab851cff40ed0fe976e0e56b9f6f5a7d677a81ef1e3b7e5",
         420
       ],
-      "source_commit": "54a96068ee8064face86ad42677cfc548e5178d9",
-      "reason": "Approved #2048 finish-gate scratch root, pass-3 narrowing and route-2 fixes in gate-tmp.sh (no KEEP sweep interplay, group-write parent refusal, floor label, setgid clear); checksum rows derive from the same Make build."
+      "source_commit": "7ab5c541f995750a5a3c5e622f8ad19078759130",
+      "reason": "Approved #2048 AFTER-gate fixes F1-F3: gate-tmp.sh required in gate mode only; unmanaged no-python path restored; checksum rows derive from the same Make build."
     },
     "flow-auto/scripts/codex-child-env.sh": {
       "baseline": null,
@@ -1733,11 +1733,11 @@
         493
       ],
       "candidate": [
-        "70cacb42b03d37ac8cddf1de2c251687f9d53542fd7856fa8720c5f6d184147f",
+        "9e69b5c3a1d43060e4b23f90164d425b2eb22688923c0a0fe24a3d4a15ea0d17",
         493
       ],
-      "source_commit": "51cd82b2d1e8d0df7146fb7a4ab0897871d16f9b",
-      "reason": "Approved #2048 finish-gate scratch root: flow-finish-gate.sh sources the new scripts/gate-tmp.sh, which the bundler now ships beside it; checksum rows derive from the same Make build."
+      "source_commit": "7ab5c541f995750a5a3c5e622f8ad19078759130",
+      "reason": "Approved #2048 AFTER-gate fixes F1-F3: gate-tmp.sh required in gate mode only; unmanaged no-python path restored; checksum rows derive from the same Make build."
     },
     "flow-auto/scripts/flow-plan-record.py": {
       "baseline": [
@@ -1754,11 +1754,11 @@
     "flow-auto/scripts/gate-tmp.sh": {
       "baseline": null,
       "candidate": [
-        "fdc42f89d14d59c361eef1cee5720f0f5143a685fce16e42810264376ce4290e",
+        "602b9179243cc07f463610732946091a86f85cbff65b97d1455dbbac219e3fe6",
         493
       ],
-      "source_commit": "54a96068ee8064face86ad42677cfc548e5178d9",
-      "reason": "Approved #2048 finish-gate scratch root, pass-3 narrowing and route-2 fixes in gate-tmp.sh (no KEEP sweep interplay, group-write parent refusal, floor label, setgid clear); checksum rows derive from the same Make build."
+      "source_commit": "7ab5c541f995750a5a3c5e622f8ad19078759130",
+      "reason": "Approved #2048 AFTER-gate fixes F1-F3: gate-tmp.sh required in gate mode only; unmanaged no-python path restored; checksum rows derive from the same Make build."
     },
     "flow-auto/scripts/gh-pr-merge-coordination.py": {
       "baseline": null,
@@ -1811,11 +1811,11 @@
         420
       ],
       "candidate": [
-        "ed41d3c2b3f071ba292861cf423746a9ac17a7674d315fc7ef9ac5ebb1fbaa3d",
+        "2fd72379a56ed9acf6c29075004e4e5b9f946f0397f50d151da4618c8d0a30cd",
         420
       ],
-      "source_commit": "54a96068ee8064face86ad42677cfc548e5178d9",
-      "reason": "Approved #2048 finish-gate scratch root, pass-3 narrowing and route-2 fixes in gate-tmp.sh (no KEEP sweep interplay, group-write parent refusal, floor label, setgid clear); checksum rows derive from the same Make build."
+      "source_commit": "7ab5c541f995750a5a3c5e622f8ad19078759130",
+      "reason": "Approved #2048 AFTER-gate fixes F1-F3: gate-tmp.sh required in gate mode only; unmanaged no-python path restored; checksum rows derive from the same Make build."
     },
     "flow-check/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -1844,20 +1844,20 @@
         493
       ],
       "candidate": [
-        "70cacb42b03d37ac8cddf1de2c251687f9d53542fd7856fa8720c5f6d184147f",
+        "9e69b5c3a1d43060e4b23f90164d425b2eb22688923c0a0fe24a3d4a15ea0d17",
         493
       ],
-      "source_commit": "51cd82b2d1e8d0df7146fb7a4ab0897871d16f9b",
-      "reason": "Approved #2048 finish-gate scratch root: flow-finish-gate.sh sources the new scripts/gate-tmp.sh, which the bundler now ships beside it; checksum rows derive from the same Make build."
+      "source_commit": "7ab5c541f995750a5a3c5e622f8ad19078759130",
+      "reason": "Approved #2048 AFTER-gate fixes F1-F3: gate-tmp.sh required in gate mode only; unmanaged no-python path restored; checksum rows derive from the same Make build."
     },
     "flow-check/scripts/gate-tmp.sh": {
       "baseline": null,
       "candidate": [
-        "fdc42f89d14d59c361eef1cee5720f0f5143a685fce16e42810264376ce4290e",
+        "602b9179243cc07f463610732946091a86f85cbff65b97d1455dbbac219e3fe6",
         493
       ],
-      "source_commit": "54a96068ee8064face86ad42677cfc548e5178d9",
-      "reason": "Approved #2048 finish-gate scratch root, pass-3 narrowing and route-2 fixes in gate-tmp.sh (no KEEP sweep interplay, group-write parent refusal, floor label, setgid clear); checksum rows derive from the same Make build."
+      "source_commit": "7ab5c541f995750a5a3c5e622f8ad19078759130",
+      "reason": "Approved #2048 AFTER-gate fixes F1-F3: gate-tmp.sh required in gate mode only; unmanaged no-python path restored; checksum rows derive from the same Make build."
     },
     "flow-doctor/scripts/SHA256SUMS": {
       "baseline": [
@@ -1913,11 +1913,11 @@
         420
       ],
       "candidate": [
-        "ff3de23439b87e2c8b3e20a0a704538b73c7ae5c6a564538fa98d755f7f8a516",
+        "f15d0165559146148de38af64d6c48c8c1724a9d59d44e956bf60a19cbf96fc9",
         420
       ],
-      "source_commit": "54a96068ee8064face86ad42677cfc548e5178d9",
-      "reason": "Approved #2048 finish-gate scratch root, pass-3 narrowing and route-2 fixes in gate-tmp.sh (no KEEP sweep interplay, group-write parent refusal, floor label, setgid clear); checksum rows derive from the same Make build."
+      "source_commit": "7ab5c541f995750a5a3c5e622f8ad19078759130",
+      "reason": "Approved #2048 AFTER-gate fixes F1-F3: gate-tmp.sh required in gate mode only; unmanaged no-python path restored; checksum rows derive from the same Make build."
     },
     "flow-finish/scripts/codex-skill-sync.py": {
       "baseline": [
@@ -1959,20 +1959,20 @@
         493
       ],
       "candidate": [
-        "70cacb42b03d37ac8cddf1de2c251687f9d53542fd7856fa8720c5f6d184147f",
+        "9e69b5c3a1d43060e4b23f90164d425b2eb22688923c0a0fe24a3d4a15ea0d17",
         493
       ],
-      "source_commit": "51cd82b2d1e8d0df7146fb7a4ab0897871d16f9b",
-      "reason": "Approved #2048 finish-gate scratch root: flow-finish-gate.sh sources the new scripts/gate-tmp.sh, which the bundler now ships beside it; checksum rows derive from the same Make build."
+      "source_commit": "7ab5c541f995750a5a3c5e622f8ad19078759130",
+      "reason": "Approved #2048 AFTER-gate fixes F1-F3: gate-tmp.sh required in gate mode only; unmanaged no-python path restored; checksum rows derive from the same Make build."
     },
     "flow-finish/scripts/gate-tmp.sh": {
       "baseline": null,
       "candidate": [
-        "fdc42f89d14d59c361eef1cee5720f0f5143a685fce16e42810264376ce4290e",
+        "602b9179243cc07f463610732946091a86f85cbff65b97d1455dbbac219e3fe6",
         493
       ],
-      "source_commit": "54a96068ee8064face86ad42677cfc548e5178d9",
-      "reason": "Approved #2048 finish-gate scratch root, pass-3 narrowing and route-2 fixes in gate-tmp.sh (no KEEP sweep interplay, group-write parent refusal, floor label, setgid clear); checksum rows derive from the same Make build."
+      "source_commit": "7ab5c541f995750a5a3c5e622f8ad19078759130",
+      "reason": "Approved #2048 AFTER-gate fixes F1-F3: gate-tmp.sh required in gate mode only; unmanaged no-python path restored; checksum rows derive from the same Make build."
     },
     "flow-merge/PROVENANCE.md": {
       "baseline": [
@@ -1992,11 +1992,11 @@
         420
       ],
       "candidate": [
-        "fd964ca00b10aafada1d9ac2d317b53d8b94a61a6d18b9ba0750ce8f20977fc0",
+        "4d62773756b105cfa3f223010ad6f35cb65b45a9551678c8c1d0380c7af5a794",
         420
       ],
-      "source_commit": "54a96068ee8064face86ad42677cfc548e5178d9",
-      "reason": "Approved #2048 finish-gate scratch root, pass-3 narrowing and route-2 fixes in gate-tmp.sh (no KEEP sweep interplay, group-write parent refusal, floor label, setgid clear); checksum rows derive from the same Make build."
+      "source_commit": "7ab5c541f995750a5a3c5e622f8ad19078759130",
+      "reason": "Approved #2048 AFTER-gate fixes F1-F3: gate-tmp.sh required in gate mode only; unmanaged no-python path restored; checksum rows derive from the same Make build."
     },
     "flow-merge/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -2025,20 +2025,20 @@
         493
       ],
       "candidate": [
-        "70cacb42b03d37ac8cddf1de2c251687f9d53542fd7856fa8720c5f6d184147f",
+        "9e69b5c3a1d43060e4b23f90164d425b2eb22688923c0a0fe24a3d4a15ea0d17",
         493
       ],
-      "source_commit": "51cd82b2d1e8d0df7146fb7a4ab0897871d16f9b",
-      "reason": "Approved #2048 finish-gate scratch root: flow-finish-gate.sh sources the new scripts/gate-tmp.sh, which the bundler now ships beside it; checksum rows derive from the same Make build."
+      "source_commit": "7ab5c541f995750a5a3c5e622f8ad19078759130",
+      "reason": "Approved #2048 AFTER-gate fixes F1-F3: gate-tmp.sh required in gate mode only; unmanaged no-python path restored; checksum rows derive from the same Make build."
     },
     "flow-merge/scripts/gate-tmp.sh": {
       "baseline": null,
       "candidate": [
-        "fdc42f89d14d59c361eef1cee5720f0f5143a685fce16e42810264376ce4290e",
+        "602b9179243cc07f463610732946091a86f85cbff65b97d1455dbbac219e3fe6",
         493
       ],
-      "source_commit": "54a96068ee8064face86ad42677cfc548e5178d9",
-      "reason": "Approved #2048 finish-gate scratch root, pass-3 narrowing and route-2 fixes in gate-tmp.sh (no KEEP sweep interplay, group-write parent refusal, floor label, setgid clear); checksum rows derive from the same Make build."
+      "source_commit": "7ab5c541f995750a5a3c5e622f8ad19078759130",
+      "reason": "Approved #2048 AFTER-gate fixes F1-F3: gate-tmp.sh required in gate mode only; unmanaged no-python path restored; checksum rows derive from the same Make build."
     },
     "flow-merge/scripts/gh-pr-merge-coordination.py": {
       "baseline": null,
