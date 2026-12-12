@@ -759,3 +759,19 @@ def test_qualification_refuses_a_before_status_without_budget(tmp_path):
     broken.write_text(json.dumps(document))
     with pytest.raises(copilot.CopilotUnavailable):
         qualify_producer(broken)
+
+
+@pytest.mark.parametrize("change", [
+    {"usedRequests": None}, {"usedRequests": "1"}, {"usedRequests": -1},
+    {"registration_id": "not-a-registration-uuid"},
+])
+def test_malformed_preflight_status_spends_no_request(repo, fake_gateway, gateway_child, change):
+    # #2038 review: anything gateway_identity() will refuse after dispatch is
+    # refused BEFORE launch, so /v1/status is the only request made.
+    fake_gateway["body"] = {**fake_gateway["body"], **change}
+    for key, value in change.items():
+        assert fake_gateway["body"][key] == value
+    parent = {"PATH": os.environ.get("PATH", os.defpath), **fake_gateway["environment"]}
+    with pytest.raises(copilot.CopilotUnavailable):
+        copilot.run_with_evidence(repo, "question", "requested-alias", parent, binary=str(gateway_child))
+    assert [request["path"] for request in fake_gateway["requests"]] == ["/v1/status"]

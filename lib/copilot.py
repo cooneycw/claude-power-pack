@@ -185,9 +185,15 @@ def gateway_status(raw_status: object) -> dict:
     remaining = status.get("remainingRequests")
     if type(remaining) is not int or remaining < 1:
         raise CopilotUnavailable("gateway session request budget unavailable or exhausted")
+    used = status.get("usedRequests")
+    if type(used) is not int or used < 0:
+        raise CopilotUnavailable("gateway session request budget unavailable or exhausted")
+    # Everything gateway_identity() will demand of this status after dispatch is
+    # checked BEFORE launch, so a malformed preflight never spends a request.
     if (status["environment"] not in ("dev", "prod") or type(status["session_id"]) is not int
             or status["session_id"] <= 0 or type(status["generation"]) is not int or status["generation"] <= 0
-            or not isinstance(status["registration_id"], str)):
+            or not isinstance(status["registration_id"], str) or not re.fullmatch(
+                r"[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}", status["registration_id"])):
         raise CopilotUnavailable("upstream identity unavailable: gateway session scope unavailable")
     return status
 
