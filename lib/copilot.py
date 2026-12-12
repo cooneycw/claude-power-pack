@@ -169,9 +169,16 @@ def gateway_identity(packet: object, run_id: str, requested_model: str, status: 
     return "claude/" + models.pop()
 
 
-def run_with_evidence(root: Path, prompt: str, model: str, parent: dict[str, str], **kwargs) -> dict:
-    """Own-session gateway log transport; never a transcript fallback."""
-    raw_status = gateway_json(parent, "/v1/status")
+def gateway_status(raw_status: object) -> dict:
+    """Project a gateway /v1/status reply onto the scope and budget the identity
+    check compares; refuse one that cannot carry a run.
+
+    One function for the live run and for producer-fixture qualification, so a
+    qualified producer status is projected exactly as a live one is (#2036).
+    Fields outside the projection (ceiling, models, premium) are ignored.
+    """
+    if not isinstance(raw_status, dict):
+        raise CopilotUnavailable("upstream identity unavailable: gateway session scope unavailable")
     status = {key: raw_status.get(key) for key in (
         "environment", "session_id", "generation", "registration_id", "remainingRequests", "usedRequests",
     )}
@@ -182,6 +189,12 @@ def run_with_evidence(root: Path, prompt: str, model: str, parent: dict[str, str
             or status["session_id"] <= 0 or type(status["generation"]) is not int or status["generation"] <= 0
             or not isinstance(status["registration_id"], str)):
         raise CopilotUnavailable("upstream identity unavailable: gateway session scope unavailable")
+    return status
+
+
+def run_with_evidence(root: Path, prompt: str, model: str, parent: dict[str, str], **kwargs) -> dict:
+    """Own-session gateway log transport; never a transcript fallback."""
+    status = gateway_status(gateway_json(parent, "/v1/status"))
     result = launch(root, prompt, model, parent, **kwargs)
     try:
         sealed = gateway_json(parent, "/v1/receipts/" + result["run_id"] + "/seal", seal=True)

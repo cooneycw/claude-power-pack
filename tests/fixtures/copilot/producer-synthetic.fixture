@@ -1,18 +1,19 @@
 {
-  "_comment": "CONSTRUCTED SYNTHETIC producer record for CPP #2036 - NOT Kyle's producer output. It exercises the producer-qualification harness now (one request, 2 attempts after a retry, before-run status included), so the skip of the real-producer test cannot hide a broken harness.",
-  "source": {
-    "kind": "synthetic",
-    "producer": null,
-    "commit": null,
-    "blob": null
-  },
-  "status_before": {
+  "before_status": {
     "environment": "dev",
     "session_id": 31,
     "generation": 2,
     "registration_id": "88888888-8888-4888-8888-888888888888",
     "usedRequests": 3,
-    "remainingRequests": 7
+    "remainingRequests": 7,
+    "ceiling": 10,
+    "models": [
+      "synthetic-upstream-1"
+    ],
+    "premium": {
+      "used": 3,
+      "limit": 10
+    }
   },
   "receipt": {
     "schema_version": 1,

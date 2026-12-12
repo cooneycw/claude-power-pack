@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 import os
 import shutil
@@ -637,23 +638,35 @@ def test_private_temporary_refuses_a_temp_dir_inside_a_checkout(repo, tmp_path, 
 
 
 # --- Producer-pair qualification harness (#2036; wave ruling b) --------------
-# The REAL fixture is the Kyle #3009 PR3 producer output, pinned to the final
-# PR3 commit (or the merged kyle main sha) - never a branch sha. Until it is
-# committed, only the real-producer test skips; the constructed synthetic
-# fixture runs the same harness now, so the skip cannot hide a broken harness.
-# The PR stays DRAFT while that skip exists.
-PRODUCER_SYNTHETIC = Path(__file__).parent / "fixtures/copilot/producer-synthetic.fixture"
-PRODUCER_REAL = Path(__file__).parent / "fixtures/copilot/producer-kyle.fixture"
+# The REAL fixture is the Kyle #3009 PR3 producer output, committed byte-for-byte
+# and pinned to the final PR3 commit (or the merged kyle main sha) - never a
+# branch sha. Its provenance lives in a sidecar, and the git blob of the file is
+# checked against it. Until it is committed only the real-producer test skips;
+# the constructed synthetic fixture runs the same harness now, so the skip cannot
+# hide a broken harness. The PR stays DRAFT while that skip exists.
+FIXTURES = Path(__file__).parent / "fixtures/copilot"
+PRODUCER_SYNTHETIC = FIXTURES / "producer-synthetic.fixture"
+PRODUCER_REAL = FIXTURES / "producer-kyle.fixture"
 AWAITING_REAL_PRODUCER = "awaiting the Kyle #3009 PR3 final producer fixture"
 
 
+def provenance(path):
+    return json.loads(path.with_suffix(".provenance").read_text())
+
+
+def git_blob(path):
+    content = path.read_bytes()
+    return hashlib.sha1(b"blob %d\0" % len(content) + content).hexdigest()
+
+
 def qualify_producer(path):
-    """Accept the producer's sealed record against its own before-run status;
-    refuse the same record with a response-model mismatch. Returns the identity."""
+    """Accept the producer's sealed receipt against its own before-run status,
+    projected by the production gateway_status(); refuse the same receipt with a
+    response-model mismatch. Returns the identity."""
     document = json.loads(path.read_text())
-    receipt, status = document["receipt"], document["status_before"]
-    assert set(status) == {"environment", "session_id", "generation", "registration_id",
-                           "usedRequests", "remainingRequests"}, "fixture lacks the before-run /v1/status"
+    assert set(document) == {"before_status", "receipt"}, "fixture is not the {before_status, receipt} shape"
+    status = copilot.gateway_status(document["before_status"])
+    receipt = document["receipt"]
     requested = receipt["requests"][0]["requested_model"]
     identity = copilot.gateway_identity(copy.deepcopy(receipt), receipt["run_id"], requested, status)
     mismatch = copy.deepcopy(receipt)
@@ -665,27 +678,27 @@ def qualify_producer(path):
 
 
 def test_synthetic_producer_record_qualifies():
-    document = json.loads(PRODUCER_SYNTHETIC.read_text())
-    assert document["source"]["kind"] == "synthetic", "the runnable fixture must be labelled synthetic"
+    assert provenance(PRODUCER_SYNTHETIC)["kind"] == "synthetic", "the runnable fixture must be labelled synthetic"
     assert qualify_producer(PRODUCER_SYNTHETIC) == "claude/synthetic-upstream-1"
 
 
 def test_real_kyle_producer_fixture_qualifies():
     if not PRODUCER_REAL.exists():
         pytest.skip(AWAITING_REAL_PRODUCER)
-    document = json.loads(PRODUCER_REAL.read_text())
-    source = document["source"]
+    source = provenance(PRODUCER_REAL)
     assert source["kind"] == "kyle-producer"
     assert all(isinstance(source.get(key), str) and source[key] for key in ("commit", "blob", "path"))
+    assert git_blob(PRODUCER_REAL) == source["blob"], "fixture bytes differ from the pinned producer blob"
     assert qualify_producer(PRODUCER_REAL).startswith("claude/")
 
 
 def test_real_producer_test_runs_rather_than_skips_once_its_fixture_exists(monkeypatch, tmp_path):
-    # Negative control for the skip: with a file at the real path, the test
-    # must RUN its checks - here it reaches the provenance assertion and fails
-    # on a synthetic source - rather than skip.
+    # Negative control for the skip: with a file at the real path the test must
+    # RUN its checks (here it fails on a synthetic provenance, then passes on a
+    # matching one) rather than skip.
     staged = tmp_path / "producer-kyle.fixture"
-    staged.write_text(PRODUCER_SYNTHETIC.read_text())
+    staged.write_bytes(PRODUCER_SYNTHETIC.read_bytes())
+    staged.with_suffix(".provenance").write_text(PRODUCER_SYNTHETIC.with_suffix(".provenance").read_text())
     monkeypatch.setattr(sys.modules[__name__], "PRODUCER_REAL", staged)
 
     def run_real_test():
@@ -698,17 +711,27 @@ def test_real_producer_test_runs_rather_than_skips_once_its_fixture_exists(monke
 
     with pytest.raises(AssertionError):
         run_real_test()
-    document = json.loads(staged.read_text())
-    document["source"] = {"kind": "kyle-producer", "commit": "c" * 40, "blob": "b" * 40,
-                          "path": "copilot_gateway/test/fixtures/cpp-receipt-producer.json"}
-    staged.write_text(json.dumps(document))
+    staged.with_suffix(".provenance").write_text(json.dumps({
+        "kind": "kyle-producer", "commit": "c" * 40, "blob": git_blob(staged),
+        "path": "copilot_gateway/test/fixtures/cpp-receipt-producer.json"}))
     run_real_test()
+    staged.write_bytes(staged.read_bytes() + b"\n")
+    with pytest.raises(AssertionError, match="differ from the pinned producer blob"):
+        run_real_test()
 
 
-def test_qualification_refuses_a_fixture_without_before_run_status(tmp_path):
+def test_qualification_refuses_a_fixture_in_another_shape(tmp_path):
     document = json.loads(PRODUCER_SYNTHETIC.read_text())
-    del document["status_before"]["usedRequests"]
+    broken = tmp_path / "producer.fixture"
+    broken.write_text(json.dumps(document["receipt"]))
+    with pytest.raises(AssertionError, match="before_status, receipt"):
+        qualify_producer(broken)
+
+
+def test_qualification_refuses_a_before_status_without_budget(tmp_path):
+    document = json.loads(PRODUCER_SYNTHETIC.read_text())
+    del document["before_status"]["usedRequests"]
     broken = tmp_path / "producer.fixture"
     broken.write_text(json.dumps(document))
-    with pytest.raises(AssertionError, match="before-run /v1/status"):
+    with pytest.raises(copilot.CopilotUnavailable):
         qualify_producer(broken)
