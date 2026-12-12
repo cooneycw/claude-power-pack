@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "authority": "owner",
+  "reference": "https://github.com/cooneycw/claude-power-pack/issues/1889#issuecomment-1",
+  "issue": 1889,
+  "run": "control-run",
+  "reviewed_head": "dddddddddddddddddddddddddddddddddddddddd",
+  "lane": "ambient-session",
+  "operations": [
+    "skill-run",
+    "version"
+  ],
+  "valid_from": "2026-12-11T00:00:00Z",
+  "valid_until": "2026-12-12T00:00:00Z"
+}
