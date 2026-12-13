@@ -1,0 +1,233 @@
+"""Command-derived AGY skills (#2056): inventory, construct policy, rewrites, install."""
+import re
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+import yaml
+
+from lib import antigravity_commands as commands
+from lib.antigravity_commands import Packaged, Unavailable
+from lib.antigravity_skills import Snapshot, build, coverage, link_parser
+from lib.host_update.driver import inspect, refresh
+from lib.host_update.models import AdapterError, Request, Revision
+
+ROOT = Path(__file__).resolve().parents[1]
+pytestmark = pytest.mark.skipif(not (shutil.which("git") and shutil.which("tar")),
+                                reason="git and tar required for pinned source")
+
+#: The owner-ruled staged set (#2056). A change here is a ruling change.
+RULED = {
+    "flow/check", "flow/cleanup", "flow/eli5", "flow/help", "flow/status", "flow/sync",
+    "github/issue-close", "github/issue-create", "github/issue-list", "github/issue-update",
+    "github/issue-view", "project/next", "security/quick",
+}
+
+
+def git(root, *args):
+    return subprocess.check_output(["git", "-C", str(root), *args])
+
+
+def head():
+    return Revision(git(ROOT, "rev-parse", "HEAD").decode().strip(), ROOT)
+
+
+def source(tmp_path, files):
+    root = tmp_path / "source"
+    base = {
+        ".claude/skills/topic/SKILL.md": b"---\nname: topic\ndescription: Fixture topic\n---\nTopic body.\n",
+        "scripts/check-md-relative-links.py": (ROOT / "scripts/check-md-relative-links.py").read_bytes(),
+        "docs/guide.md": b"# Guide\n",
+    }
+    base.update(files)
+    for name, content in base.items():
+        path = root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(content)
+    git(root, "init", "-q")
+    git(root, "add", ".")
+    git(root, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false",
+        "commit", "-qm", "source")
+    return Revision(git(root, "rev-parse", "HEAD").decode().strip(), root)
+
+
+def fixture_build(revision, packaged, unavailable=None, families=None):
+    return build(revision, expected_topics=frozenset({"topic"}), commands={
+        "packaged": packaged, "unavailable": unavailable or {}, "families": families or {}})
+
+
+# --- the real inventory -----------------------------------------------------
+
+def test_real_inventory_packages_exactly_the_ruled_set_and_declares_every_other_command():
+    keys = commands.command_keys(Snapshot(head()).files)
+    assert len(keys) > len(RULED)  # nonzero population on both sides
+    assert set(commands.PACKAGED) == RULED
+    assert commands.inventory_errors(keys, commands.PACKAGED, commands.UNAVAILABLE,
+                                     commands.FAMILY_UNAVAILABLE) == []
+    unavailable = dict(commands.unavailable_table(keys))
+    assert set(unavailable) == keys - RULED
+    assert all(reason.strip() for reason in unavailable.values())
+    # The commands the issue named are each answered, not silently absent.
+    for key in ("flow/auto", "flow/register", "flow/wave", "cpp/update", "cpp/status"):
+        assert key in unavailable, key
+    assert "#1886" in unavailable["flow/auto"] and "#2057" in unavailable["flow/register"]
+    assert commands.MAPPINGS == {}  # nothing has been measured yet
+
+
+def test_real_build_is_deterministic_and_marks_provenance():
+    revision = head()
+    first = build(revision)
+    assert first == build(revision)
+    assert coverage(first) == "antigravity-topic-and-command-build"
+    by_source = {p.name: p for p in first.packages if p.canonical_source.startswith(commands.SOURCE_PREFIX)}
+    assert set(by_source) == {commands.skill_name(k) for k in RULED}
+    parser = link_parser()
+    for name, package in by_source.items():
+        assert set(package.members) == {"SKILL.md"}
+        text = package.members["SKILL.md"].content.decode()
+        front, body = text[4:].split("\n---\n", 1)
+        meta = yaml.safe_load(front)
+        assert meta["name"] == name and meta["description"].strip()
+        assert meta["metadata"]["source"] == package.canonical_source
+        assert meta["metadata"]["cpp"] == {"schema": 1, "revision": revision.commit,
+                                           "harness": "antigravity", "kind": "command"}
+        assert body.startswith(commands.GENERATED_MARKER)
+        # No relative link survives: the installed copy has no checkout beside it.
+        for _line, target in parser.links_in(text):
+            assert target.startswith(("https://", "#")), (name, target)
+
+
+# --- construct policy (the issue's negative control, at unit level) ----------
+
+def test_unmapped_claude_construct_refuses_the_build(tmp_path):
+    revision = source(tmp_path, {".claude/commands/fam/bad.md":
+                                 b"# Bad\n\nRun it with `run_in_background: true`.\n"})
+    with pytest.raises(AdapterError) as error:
+        fixture_build(revision, {"fam/bad": Packaged()})
+    assert error.value.exit_code == 1 and "background-bash" in str(error.value)
+
+
+def test_acknowledged_construct_builds_and_a_stale_acknowledgement_refuses(tmp_path):
+    body = b"# Ok\n\nFallback: `${CLAUDE_PLUGIN_ROOT}/scripts/x.sh`.\n"
+    revision = source(tmp_path, {".claude/commands/fam/ok.md": body})
+    built = fixture_build(revision, {"fam/ok": Packaged({"claude-plugin-root": "fallback link only"})})
+    assert [p.name for p in built.packages] == ["topic", "fam-ok"]
+    with pytest.raises(AdapterError, match="stale acknowledgement 'send-message'"):
+        fixture_build(revision, {"fam/ok": Packaged({"claude-plugin-root": "fallback link only",
+                                                     "send-message": "not present"})})
+    with pytest.raises(AdapterError, match="claude-plugin-root"):
+        fixture_build(revision, {"fam/ok": Packaged({"claude-plugin-root": "  "})})
+
+
+@pytest.mark.parametrize("snippet,construct", [
+    ("Use AskUserQuestion here.", "ask-user-question"),
+    ("SendMessage({to: 'x'})", "send-message"),
+    ("call EnterWorktree", "native-worktree"),
+    ("arm a Monitor", "monitor-wakeup"),
+    ("spawn a subagent", "subagent"),
+    ("mcp__playwright__browser_click", "mcp-tool"),
+    ("then type /clear", "clear-command"),
+    ("$CLAUDE_CODE_SESSION_ID", "claude-session-id"),
+    ("a PreToolUse hook", "claude-hook-event"),
+    ("edit ~/.claude/settings.json", "claude-settings"),
+])
+def test_each_construct_class_is_detectable(snippet, construct):
+    assert construct in commands.detect("# T\n\n" + snippet + "\n")
+
+
+def test_detector_does_not_fire_on_lookalikes():
+    clean = "# T\n\nsee docs/clear-notes.md, /tmp/clear, monitoring dashboards, an agent-neutral flow\n"
+    assert commands.detect(clean) == {}
+
+
+# --- inventory completeness ----------------------------------------------------
+
+def test_command_without_disposition_is_unknown_and_stale_entry_is_named(tmp_path):
+    revision = source(tmp_path, {".claude/commands/fam/a.md": b"# A\n\nAlpha.\n",
+                                 ".claude/commands/fam/b.md": b"# B\n\nBeta.\n"})
+    with pytest.raises(AdapterError) as error:
+        fixture_build(revision, {"fam/a": Packaged()})
+    assert error.value.exit_code == 4 and "fam/b: no AGY disposition" in str(error.value)
+    with pytest.raises(AdapterError, match="fam/gone: inventory names a command with no source"):
+        fixture_build(revision, {"fam/a": Packaged()}, {"fam/b": Unavailable("r"), "fam/gone": Unavailable("r")})
+    with pytest.raises(AdapterError, match="unavailable without a reason"):
+        fixture_build(revision, {"fam/a": Packaged()}, {"fam/b": Unavailable(" ")})
+    built = fixture_build(revision, {"fam/a": Packaged()}, families={"fam": "later stage"})
+    assert [p.name for p in built.packages] == ["topic", "fam-a"]
+
+
+def test_topic_only_snapshot_reports_topic_only_coverage(tmp_path):
+    revision = source(tmp_path, {})
+    built = build(revision, expected_topics=frozenset({"topic"}))
+    assert [p.name for p in built.packages] == ["topic"]
+    assert coverage(built) == "antigravity-topic-build-only"
+
+
+def test_command_name_colliding_with_topic_is_refused(tmp_path):
+    revision = source(tmp_path, {".claude/skills/fam-a/SKILL.md": b"---\nname: fam-a\ndescription: T\n---\nT\n",
+                                 ".claude/commands/fam/a.md": b"# A\n\nAlpha.\n"})
+    with pytest.raises(AdapterError, match="collides with a topic"):
+        build(revision, expected_topics=frozenset({"topic", "fam-a"}),
+              commands={"packaged": {"fam/a": Packaged()}, "unavailable": {}, "families": {}})
+
+
+# --- rewrites ------------------------------------------------------------------
+
+def test_slash_references_and_links_are_rewritten_in_prose_only(tmp_path):
+    body = (b"---\ndescription: Alpha command\nallowed-tools: Bash(git:*)\n---\n# A\n\n"
+            b"Then run /fam:b or /fam:c, and read [the guide](../../../docs/guide.md#top).\n\n"
+            b"```bash\n/fam:c --flag\n[x](missing.md)\n```\n\nInline `/fam:c` stays.\n")
+    revision = source(tmp_path, {".claude/commands/fam/a.md": body,
+                                 ".claude/commands/fam/b.md": b"# B\n\nBeta.\n",
+                                 ".claude/commands/fam/c.md": b"# C\n\nGamma.\n"})
+    built = fixture_build(revision, {"fam/a": Packaged(), "fam/b": Packaged()}, {"fam/c": Unavailable("r")})
+    text = {p.name: p for p in built.packages}["fam-a"].members["SKILL.md"].content.decode()
+    assert "description: Alpha command" in text and "allowed-tools" not in text
+    assert "Then run /fam-b or /fam:c (not available on AGY)," in text
+    assert (f"(https://github.com/cooneycw/claude-power-pack/blob/{revision.commit}/docs/guide.md#top)"
+            in text)
+    assert "\n/fam:c --flag\n[x](missing.md)\n" in text  # code is a quotation, unchanged
+    assert "Inline `/fam:c` stays." in text
+
+
+def test_unresolved_relative_link_is_unknown(tmp_path):
+    revision = source(tmp_path, {".claude/commands/fam/a.md": b"# A\n\nSee [gone](../../../docs/gone.md).\n"})
+    with pytest.raises(AdapterError) as error:
+        fixture_build(revision, {"fam/a": Packaged()})
+    assert error.value.exit_code == 4 and "unresolved local link" in str(error.value)
+
+
+# --- installation through the shared updater's AGY adapter ---------------------
+
+def test_shared_updater_installs_command_skills_and_preserves_a_user_skill(tmp_path):
+    from lib.host_update.antigravity import AntigravityAdapter
+
+    home = tmp_path / "home"
+    neighbour = home / ".gemini/config/skills/my-own-skill/SKILL.md"
+    neighbour.parent.mkdir(parents=True)
+    neighbour.write_bytes(b"---\nname: my-own-skill\ndescription: mine\n---\nmine\n")
+    assert neighbour.is_file()
+    # The updater refuses a dirty source, so install from a clean commit of
+    # this checkout's HEAD (the test_host_update_adapters fixture's method).
+    clean = tmp_path / "source"
+    clean.mkdir()
+    archive = subprocess.run(["git", "-C", str(ROOT), "archive", "HEAD"], capture_output=True, check=True).stdout
+    subprocess.run(["tar", "-x", "-C", str(clean)], input=archive, check=True)
+    git(clean, "init", "-q")
+    git(clean, "add", ".")
+    git(clean, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false",
+        "commit", "-qm", "clean source")
+    adapter = AntigravityAdapter(home, selected=True)
+    request = Request(Revision(git(clean, "rev-parse", "HEAD").decode().strip(), clean), selected=True)
+    assert refresh(adapter, request).exit_code == 0
+    installed = home / ".gemini/config/skills"
+    for key in RULED:
+        assert (installed / commands.skill_name(key) / "SKILL.md").is_file(), key
+    assert not (installed / "flow-auto").exists()
+    assert neighbour.read_bytes() == b"---\nname: my-own-skill\ndescription: mine\n---\nmine\n"
+    assert inspect(adapter, request).exit_code == 0
+    edited = installed / "flow-status/SKILL.md"
+    edited.write_bytes(edited.read_bytes() + b"\nhand edit\n")
+    assert re.search(rb"hand edit", edited.read_bytes())
+    assert inspect(adapter, request).exit_code == 1  # owned command copy drift is visible

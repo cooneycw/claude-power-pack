@@ -48,7 +48,10 @@ def source(tmp_path, extra=None):
 def test_actual_inventory_is_nonzero_deterministic_and_portable():
     revision = Revision(git(ROOT, "rev-parse", "HEAD").decode().strip(), ROOT)
     expected = build(revision)
-    assert {p.name for p in expected.packages} == TOPICS and len(TOPICS) == 18
+    topics = {p.name for p in expected.packages if p.canonical_source.startswith("claude-power-pack/.claude/skills/")}
+    assert topics == TOPICS and len(TOPICS) == 18
+    # Command-derived packages (#2056) are pinned in tests/test_antigravity_command_skills.py.
+    assert len(expected.packages) > len(TOPICS)
     assert expected == build(revision)
     assert json.loads(manifest(expected))["manifest_sha256"] == expected.manifest_sha256
     for package in expected.packages:
