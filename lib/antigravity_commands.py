@@ -50,11 +50,12 @@ CONSTRUCTS: dict[str, re.Pattern[str]] = {
     "native-worktree": re.compile(r"\b(?:EnterWorktree|ExitWorktree)\b"),
     "monitor-wakeup": re.compile(r"\b(?:Monitor|ScheduleWakeup|TaskStop|CronCreate|CronDelete)\b"),
     "subagent": re.compile(r"\bsubagents?\b"),
-    # A Claude tool named as a tool, bare or code-quoted: "the `Agent` tool",
-    # "Task tool". The name alone is ordinary English ("Task IDs").
+    # A Claude tool by name. Distinctive identifiers match alone (`TodoWrite`).
+    # Names that are also English words ("Task IDs", "a Glob pattern") match
+    # only when named as a tool ("the `Agent` tool") or called (`Agent(`).
     "claude-tool-name": re.compile(
-        r"`?\b(?:Agent|Task|Skill|TodoWrite|ToolSearch|WebFetch|WebSearch|NotebookEdit|Glob|Grep)\b`?"
-        r"\s+tools?\b"),
+        r"\b(?:TodoWrite|ToolSearch|WebFetch|WebSearch|NotebookEdit|MultiEdit|ExitPlanMode|EnterPlanMode)\b"
+        r"|`?\b(?:Agent|Task|Skill|Glob|Grep)\b`?(?:\s+tools?\b|\()"),
     "mcp-tool": re.compile(r"\bmcp__[A-Za-z0-9_-]+"),
     "clear-command": re.compile(r"(?<![\w/.~-])/clear\b"),
     "claude-session-id": re.compile(r"\bCLAUDE_CODE_SESSION_ID\b"),

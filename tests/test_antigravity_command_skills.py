@@ -129,6 +129,10 @@ def test_acknowledged_construct_builds_and_a_stale_acknowledgement_refuses(tmp_p
     ("Use the `Agent` tool to collect status.", "claude-tool-name"),
     ("Use the Task tool to collect status.", "claude-tool-name"),
     ("call the Skill tool", "claude-tool-name"),
+    ("Use TodoWrite to track the scan.", "claude-tool-name"),
+    ('Call Agent(prompt="collect worktree status").', "claude-tool-name"),
+    ("Task(description='x')", "claude-tool-name"),
+    ("fetch it with WebFetch", "claude-tool-name"),
     ("mcp__playwright__browser_click", "mcp-tool"),
     ("then type /clear", "clear-command"),
     ("$CLAUDE_CODE_SESSION_ID", "claude-session-id"),
@@ -141,7 +145,7 @@ def test_each_construct_class_is_detectable(snippet, construct):
 
 def test_detector_does_not_fire_on_lookalikes():
     clean = ("# T\n\nsee docs/clear-notes.md, /tmp/clear, monitoring dashboards, an agent-neutral flow,\n"
-             "Task IDs, a Glob pattern, the Agent Client Protocol\n")
+             "Task IDs, a Glob pattern, the Agent Client Protocol, an Agent (the session) and Task (5)\n")
     assert commands.detect(clean) == {}
 
 
