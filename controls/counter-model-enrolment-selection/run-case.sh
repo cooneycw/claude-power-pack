@@ -34,6 +34,8 @@ mkdir -p "$work/scripts" "$work/repo" "$work/tmp"
 cp "$gate" "$work/scripts/flow-finish-gate.sh" || say_unavailable "could not stage the gate"
 cp "$repo_scripts/gate-lib.sh" "$work/scripts/" || say_unavailable "could not stage gate-lib.sh"
 [ -f "$repo_scripts/coordination-admission.sh" ] && cp "$repo_scripts/coordination-admission.sh" "$work/scripts/"
+# The current gate sources its scratch-root library too (#2048); older anchors do not.
+[ -f "$repo_scripts/gate-tmp.sh" ] && cp "$repo_scripts/gate-tmp.sh" "$work/scripts/"
 cp "$case_dir/setup.sh" "$work/repo/setup.sh" || say_unavailable "could not stage the case"
 cd "$work/repo" || say_unavailable "could not enter the isolated directory"
 if ! sh ./setup.sh >/dev/null 2>&1; then
@@ -42,6 +44,7 @@ fi
 env -u CPP_KYLE_FULL_SUITE_ACTIVE -u CPP_FLOW_FINISH_GATE_STATUS_FILE \
     FLOW_GATE_CPP_DIR="" TMPDIR="$work/tmp" \
     CPP_COORDINATION_ADMISSION_FILE="$work/no-coordination-admission" \
+    CPP_GATE_TMP_BUDGET_GIB=1 CPP_GATE_TMP_INODE_BUDGET=1000 \
     CM_RECEIPT_HELPER="$repo_scripts/counter-model-receipt.py" \
     bash "$work/scripts/flow-finish-gate.sh"
 exit $?

@@ -2468,9 +2468,9 @@ def test_the_shell_lib_rule_does_not_widen_to_unrelated_scripts() -> None:
         "a script that sources nothing must pull in nothing"
     )
     both = mod.find_bundled_shell_libs(["flow-finish-gate.sh", "flow-vantage.sh"])
-    # flow-finish-gate.sh sources exactly two siblings: gate-lib.sh and the
-    # coordination rollout signal (kyle#2130).
-    assert set(both) == {"scripts/gate-lib.sh", "scripts/coordination-admission.sh"}, (
+    # flow-finish-gate.sh sources exactly three siblings: gate-lib.sh, the
+    # coordination rollout signal (kyle#2130) and its scratch root (#2048).
+    assert set(both) == {"scripts/gate-lib.sh", "scripts/coordination-admission.sh", "scripts/gate-tmp.sh"}, (
         f"only the sourced library may be added; got {sorted(both)}"
     )
 

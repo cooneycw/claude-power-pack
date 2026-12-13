@@ -46,6 +46,8 @@ mkdir -p "$work/scripts" "$work/cpp" "$work/bin" "$work/run" "$work/tmp"
 cp "$gate" "$work/scripts/flow-finish-gate.sh" || say_unavailable "could not stage the gate"
 cp "$repo_scripts/gate-lib.sh" "$work/scripts/" || say_unavailable "could not stage gate-lib.sh"
 [ -f "$repo_scripts/coordination-admission.sh" ] && cp "$repo_scripts/coordination-admission.sh" "$work/scripts/"
+# The current gate sources its scratch-root library too (#2048); older anchors do not.
+[ -f "$repo_scripts/gate-tmp.sh" ] && cp "$repo_scripts/gate-tmp.sh" "$work/scripts/"
 : > "$work/cpp/CLAUDE.md"
 started="$work/runner-started"
 cat > "$work/bin/uv" <<STUB
@@ -67,6 +69,7 @@ case "$mode" in
         env -u FLOW_GATE_RERUN -u CPP_KYLE_FULL_SUITE_ACTIVE -u CPP_FLOW_FINISH_GATE_STATUS_FILE \
             PATH="$work/bin:$PATH" FLOW_GATE_CPP_DIR="$work/cpp" TMPDIR="$work/tmp" \
             CPP_COORDINATION_ADMISSION_FILE="$no_admission" \
+            CPP_GATE_TMP_BUDGET_GIB=1 CPP_GATE_TMP_INODE_BUDGET=1000 \
             bash "$work/scripts/flow-finish-gate.sh" >"$work/stdout" 2>"$err" &
         gate_pid=$!
         n=0
@@ -91,6 +94,7 @@ case "$mode" in
     announced)
         env PATH="$work/bin:$PATH" FLOW_GATE_CPP_DIR="$work/cpp" TMPDIR="$work/tmp" \
             CPP_COORDINATION_ADMISSION_FILE="$no_admission" \
+            CPP_GATE_TMP_BUDGET_GIB=1 CPP_GATE_TMP_INODE_BUDGET=1000 \
             bash "$work/scripts/flow-finish-gate.sh" --no-such-flag >"$work/stdout" 2>"$err"
         gate_rc=$?
         if [ "$gate_rc" -ne 2 ]; then

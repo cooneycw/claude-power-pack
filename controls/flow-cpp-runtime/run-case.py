@@ -25,6 +25,9 @@ with tempfile.TemporaryDirectory() as directory:
         "sed",
         "awk",
         "mktemp",
+        # the current gate's scratch root (#2048) also needs these
+        "chmod",
+        "id",
         "tee",
         "rm",
         "cat",
@@ -49,6 +52,8 @@ with tempfile.TemporaryDirectory() as directory:
     helper.parent.mkdir()
     helper.write_bytes(Path(sys.argv[2]).read_bytes())
     (helper.parent / "gate-lib.sh").write_bytes((root / "scripts/gate-lib.sh").read_bytes())
+    # The current gate sources its scratch-root library too (#2048).
+    (helper.parent / "gate-tmp.sh").write_bytes((root / "scripts/gate-tmp.sh").read_bytes())
     cpp = owned / "cpp"
     cpp.mkdir()
     (cpp / "CLAUDE.md").write_text("# Owned CPP dispatch fixture\n")
@@ -170,7 +175,7 @@ fi
         assert shutil.which("make", path=str(binaries)) == str(make)
     env = dict(
         os.environ, PATH=str(binaries), HOME=str(owned / "home"), FLOW_GATE_CPP_DIR=str(cpp), FLOW_GATE_RERUN="0",
-        FLOW_GATE_REBUILD_CPP_VENV="0",
+        FLOW_GATE_REBUILD_CPP_VENV="0", CPP_GATE_TMP_BUDGET_GIB="1", CPP_GATE_TMP_INODE_BUDGET="1000",
     )
     if mode in ("malformed-mismatch-optin", "contradictory-config-optin"):
         env["FLOW_GATE_REBUILD_CPP_VENV"] = "1"

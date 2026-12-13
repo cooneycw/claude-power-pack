@@ -213,7 +213,12 @@ def _default_uv_cache_dir() -> Path:
     refuse to hand `uv` a directory that is a symlink, or that somebody else
     owns.
     """
-    return Path(tempfile.gettempdir()) / f"uv-cache-{os.getuid()}"
+    # Under the finish gate (#2048) TMPDIR is the gate's private scratch root,
+    # removed at exit; a cache there would be cold on every gate. The gate
+    # exports the temp dir it started from, and the cache stays there.
+    parent = os.environ.get("CPP_GATE_TMP_PARENT", "")
+    base = parent if parent.startswith("/") and os.path.isdir(parent) else tempfile.gettempdir()
+    return Path(base) / f"uv-cache-{os.getuid()}"
 
 
 def _ensure_private_dir(path: Path) -> Path:

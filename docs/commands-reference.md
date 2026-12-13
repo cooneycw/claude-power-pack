@@ -534,7 +534,7 @@ qualifiers such as `/qa:test` being single-session) are not lost.
 
 ### Antigravity second opinions (read-only)
 
-- `/agy:ask <QUESTION>` - ask the pinned Antigravity CLI (agy 1.5.29) a read-only question; the answer is attributed to "Antigravity (model unattested)".
+- `/agy:ask <QUESTION>` - ask the pinned Antigravity CLI (agy 1.5.30) a read-only question; the answer is attributed to "Antigravity (model unattested)".
 - `/agy:code_review` - agy reviews the branch's committed diff read-only and returns `## Findings`; advisory only.
 
 Both run through `scripts/agy-run.py` (#2023): an allowlisted child environment,

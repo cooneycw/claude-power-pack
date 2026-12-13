@@ -189,6 +189,11 @@ _gate_on_exit() {
     # (kyle#2130, #1313). The process's real exit status still carries the signal.
     local rc=$1 announced='^exit([[:space:]]|$)'
     [[ "${2:-}" =~ $announced ]] || rc=128
+    # This gate's scratch root (issue #2048), on every way out that reaches this
+    # trap, BEFORE the exit line so that line stays last on stderr. Its own
+    # line goes to stdout. A no-op when no root was created (the coordination
+    # parent, --enrolment-only, a refusal before creation).
+    ! declare -F gate_tmp_end >/dev/null 2>&1 || gate_tmp_end
     if [[ -n "$_gate_status_file" ]]; then
         printf "%d\n" "$rc" 2>/dev/null > "$_gate_status_file"
     else
@@ -263,6 +268,21 @@ for _fn in gate_map gate_exit gate_arg_value; do
     fi
 done
 unset _fn
+
+# THE GATE'S OWN SCRATCH ROOT (issue #2048): created, floored and removed by
+# scripts/gate-tmp.sh. Sourced here when present; REQUIRED only in gate mode
+# (checked where the root is created, below), because --enrolment-only runs no
+# tests and a consumer's CI stages only what enrolment needs. The filename is
+# literal so the Codex bundler ships it beside this gate.
+_gate_tmp_lib=""
+if [[ -f "$_gate_lib_dir/gate-tmp.sh" ]]; then
+    # shellcheck source=scripts/gate-tmp.sh
+    . "$_gate_lib_dir/gate-tmp.sh"
+    if declare -F gate_tmp_begin >/dev/null 2>&1 && declare -F gate_tmp_end >/dev/null 2>&1 \
+        && declare -F gate_tmp_refusal >/dev/null 2>&1 && declare -F gate_tmp_verdict_note >/dev/null 2>&1; then
+        _gate_tmp_lib="$_gate_lib_dir/gate-tmp.sh"
+    fi
+fi
 
 # `usage=2` IS DECLARED, NEVER DEFAULTED. gate-lib defaults GATE_USAGE_EXIT=64 and
 # rebinds it only when a caller declares `usage=N` (gate-lib.sh:224). This gate has
@@ -546,6 +566,22 @@ if coordination_admission_on && [[ "$MODE" == "gate" && "${CPP_KYLE_FULL_SUITE_A
     echo "FLOW_FINISH_GATE: fail (coordination supervisor exited $_coordination_rc and the gate recorded no status)"
     gate_exit fail
 fi
+# The scratch root and free-space floor (issue #2048, scripts/gate-tmp.sh). Here,
+# after admission, because only the gate that runs the work owns the root: the
+# coordination parent never reaches this line, and under coordination this is
+# the lease-granted continuation, so a refusal releases the lease at once.
+# --enrolment-only runs no tests and creates nothing.
+if [[ "$MODE" == "gate" ]]; then
+    if [[ -z "$_gate_tmp_lib" ]]; then
+        echo "flow-finish-gate: gate-tmp.sh is missing or incomplete beside gate-lib.sh in $_gate_lib_dir; refusing to run the gate (re-run /flow:repair)." >&2
+        echo "FLOW_FINISH_GATE: fail (tmp root: gate-tmp.sh missing beside the gate; no gate work started)"
+        gate_exit fail
+    fi
+    if ! gate_tmp_begin; then
+        echo "FLOW_FINISH_GATE: fail ($(gate_tmp_refusal); no gate work started)"
+        gate_exit fail
+    fi
+fi
 if [[ -n "$EVIDENCE_SKILL" ]]; then
     if [[ ! "$EVIDENCE_SKILL" =~ ^[a-z0-9][a-z0-9-]{0,63}$ ]]; then
         echo "flow-finish-gate: --evidence takes a skill name like flow-check" >&2
@@ -629,7 +665,11 @@ verdict() {
                 ;;
         esac
     fi
-    echo "FLOW_FINISH_GATE: $1"
+    # A gate that ran WITHOUT its scratch root (no python3, #2048) says so in
+    # the verdict line itself, not only in an earlier line a reader may skip.
+    local note=""
+    ! declare -F gate_tmp_verdict_note >/dev/null 2>&1 || note="$(gate_tmp_verdict_note)"
+    echo "FLOW_FINISH_GATE: $1$note"
 }
 
 # --- Locate the CPP checkout (same search the command docs use) -------------

@@ -90,6 +90,9 @@ NAMESPACES = {
     # A sourced rollout signal (kyle#2130); its exit line is installed only on
     # direct execution with no existing EXIT trap, the gate-lib.sh rule.
     "coordination-admission.sh": "COORDINATION_ADMISSION",
+    # The finish gate's scratch-root library (#2048): sourced by the gate, and
+    # run directly by its tests and control; the coordination-admission rule.
+    "gate-tmp.sh": "GATE_TMP",
     "flow-ci-status.sh": "FLOW_CI",
     "flow-pr-watch.sh": "FLOW_PR_WATCH",
     "gh-pr-merge.sh": "GH_PR_MERGE",

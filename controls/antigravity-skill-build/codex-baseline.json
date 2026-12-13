@@ -1630,11 +1630,11 @@
         420
       ],
       "candidate": [
-        "a69a3f93a004beea10ad073e1759adc59b70e8fd1adf551b9914dd41e8dd92a7",
+        "179852dc7bf7c8a42fcfd5efdb958f2c954a2d46fecec9bbd326901282d20f88",
         420
       ],
-      "source_commit": "634c581b46c798e1258d43a2cfc3b944677469c1",
-      "reason": "CPP #2036 / PR #2038: the flow skills bundle lib/copilot.py and the receipt writer's gateway-log adapter (counter-model-receipt.py, including the review-fix private_temporary placement); PROVENANCE and checksum rows derive from the same Make build."
+      "source_commit": "51cd82b2d1e8d0df7146fb7a4ab0897871d16f9b",
+      "reason": "Approved #2048 finish-gate scratch root: flow-finish-gate.sh sources the new scripts/gate-tmp.sh, which the bundler now ships beside it; checksum rows derive from the same Make build."
     },
     "flow-auto/docs/agents/counter-model-evidence.md": {
       "baseline": [
@@ -1675,11 +1675,11 @@
         420
       ],
       "candidate": [
-        "2db2e9b7f220f156d91b19c4655b50b7a5ebf7bbdd252fb027d3dcf492f6cdd5",
+        "7fdb085f6563ce914ab851cff40ed0fe976e0e56b9f6f5a7d677a81ef1e3b7e5",
         420
       ],
-      "source_commit": "45964de796280b18eb46ff99b569df5ccac5345b",
-      "reason": "CPP #2036 / PR #2038: the flow skills bundle lib/copilot.py and the receipt writer's gateway-log adapter (counter-model-receipt.py, including the review-fix private_temporary placement); PROVENANCE and checksum rows derive from the same Make build."
+      "source_commit": "7ab5c541f995750a5a3c5e622f8ad19078759130",
+      "reason": "Approved #2048 AFTER-gate fixes F1-F3: gate-tmp.sh required in gate mode only; unmanaged no-python path restored; checksum rows derive from the same Make build."
     },
     "flow-auto/scripts/codex-child-env.sh": {
       "baseline": null,
@@ -1708,11 +1708,12 @@
         493
       ],
       "candidate": [
-        "4666a563d3655a9e287c6697b7c19a2e0393d770c1329b421030c5a45930873b",
+        "ee3eb4a0ed57132d403a6e525e21904097fa83466d674f230bd69bbe06600514",
         493
       ],
-      "source_commit": "634c581b46c798e1258d43a2cfc3b944677469c1",
-      "reason": "CPP #2036 / PR #2038: the flow skills bundle lib/copilot.py and the receipt writer's gateway-log adapter (counter-model-receipt.py, including the review-fix private_temporary placement); PROVENANCE and checksum rows derive from the same Make build."
+      "source_path": "scripts/codex-skill-sync.py",
+      "source_commit": "d7773c727415bf8baa1ed779f65276deeaae2ca7",
+      "reason": "Bundled generator source changes only by the six owner-approved retired CPP checkout exception rows (owner ruling https://github.com/cooneycw/claude-power-pack/issues/1889#issuecomment-7205593196) and the owner-approved UNPACKAGED_FAMILIES line adding \"agy\" (#2023, option A: https://github.com/cooneycw/claude-power-pack/issues/2023#issuecomment-7648773968); transform behavior and modes are unchanged. Earlier attribution commit: bfc98e51e7e91639f566125a9ee2d7a69fccd537."
     },
     "flow-auto/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -1729,11 +1730,11 @@
         493
       ],
       "candidate": [
-        "6f68068600a7d3c4a6faa05716fcfc2bfcab49ee5889459104ad378089f73111",
+        "7012e8c19bf5b14dbbf8020039d2251c828b7e55973f8b5ea784012dce129ea4",
         493
       ],
-      "source_commit": "45964de796280b18eb46ff99b569df5ccac5345b",
-      "reason": "CPP #2036 / PR #2038: the flow skills bundle lib/copilot.py and the receipt writer's gateway-log adapter (counter-model-receipt.py, including the review-fix private_temporary placement); PROVENANCE and checksum rows derive from the same Make build."
+      "source_commit": "9cc6ab9cd6ab3cb9ca1f0a66197a883e86f54dc8",
+      "reason": "CPP #2019 / PR #2020: accept only the historical and final repaired Kyle #2869 reader seals (fc833b79 and be60d8e4); checksum rows derive from independently matching frozen/current-generator outputs on the same canonical inputs. Earlier attribution commit: 50568fc02fad8039ff4dd0af0fd2e97859097990. CPP #2028: the bundled writer uses the sealed Kyle model and effort projection."
     },
     "flow-auto/scripts/flow-finish-gate.sh": {
       "baseline": [
@@ -1741,11 +1742,11 @@
         493
       ],
       "candidate": [
-        "07cb41fc13b94ccd8224c571ee02af50d6394441eb043c6ffbecd7732f59d0bc",
+        "9e69b5c3a1d43060e4b23f90164d425b2eb22688923c0a0fe24a3d4a15ea0d17",
         493
       ],
-      "source_commit": "48f523d20e96aa10589a8764586d3dfbf7e97314",
-      "reason": "CPP #1970 qualifies the bundled finish-gate advice for operator-token versus fixed numeric manifest budgets. Exact input-byte attribution only; earlier attributed changes remain, and frozen generator, parser and historical members are unchanged."
+      "source_commit": "7ab5c541f995750a5a3c5e622f8ad19078759130",
+      "reason": "Approved #2048 AFTER-gate fixes F1-F3: gate-tmp.sh required in gate mode only; unmanaged no-python path restored; checksum rows derive from the same Make build."
     },
     "flow-auto/scripts/flow-plan-record.py": {
       "baseline": [
@@ -1758,6 +1759,15 @@
       ],
       "source_commit": "315b7ca427c21ffd12a3825c26e37876384e5678",
       "reason": "R3e #1877 optional closing-text provenance validation changes the bundled flow-plan-record helper and its manifest. Exact input-byte attribution only; the historical member population, pins, generator and parser remain unchanged."
+    },
+    "flow-auto/scripts/gate-tmp.sh": {
+      "baseline": null,
+      "candidate": [
+        "602b9179243cc07f463610732946091a86f85cbff65b97d1455dbbac219e3fe6",
+        493
+      ],
+      "source_commit": "7ab5c541f995750a5a3c5e622f8ad19078759130",
+      "reason": "Approved #2048 AFTER-gate fixes F1-F3: gate-tmp.sh required in gate mode only; unmanaged no-python path restored; checksum rows derive from the same Make build."
     },
     "flow-auto/scripts/gh-pr-merge-coordination.py": {
       "baseline": null,
@@ -1786,11 +1796,11 @@
         420
       ],
       "candidate": [
-        "14cf838e9e96f0093f9a3bf2c288e131fa4a96d9af405c4f4845cecc156ec65b",
+        "9b79e60b822a113f70135904b660b6c91861dffb122ded92a82fe62eced568ba",
         420
       ],
-      "source_commit": "634c581b46c798e1258d43a2cfc3b944677469c1",
-      "reason": "CPP #2036 / PR #2038: the flow skills bundle lib/copilot.py and the receipt writer's gateway-log adapter (counter-model-receipt.py, including the review-fix private_temporary placement); PROVENANCE and checksum rows derive from the same Make build."
+      "source_commit": "51cd82b2d1e8d0df7146fb7a4ab0897871d16f9b",
+      "reason": "Approved #2048 finish-gate scratch root: flow-finish-gate.sh sources the new scripts/gate-tmp.sh, which the bundler now ships beside it; checksum rows derive from the same Make build."
     },
     "flow-check/SKILL.md": {
       "baseline": [
@@ -1819,11 +1829,11 @@
         420
       ],
       "candidate": [
-        "74bc0bf8d5a5bfef1f45a82bb5121bd15915c1b44d0dc4ae3b775ab211002683",
+        "2fd72379a56ed9acf6c29075004e4e5b9f946f0397f50d151da4618c8d0a30cd",
         420
       ],
-      "source_commit": "45964de796280b18eb46ff99b569df5ccac5345b",
-      "reason": "CPP #2036 / PR #2038: the flow skills bundle lib/copilot.py and the receipt writer's gateway-log adapter (counter-model-receipt.py, including the review-fix private_temporary placement); PROVENANCE and checksum rows derive from the same Make build."
+      "source_commit": "7ab5c541f995750a5a3c5e622f8ad19078759130",
+      "reason": "Approved #2048 AFTER-gate fixes F1-F3: gate-tmp.sh required in gate mode only; unmanaged no-python path restored; checksum rows derive from the same Make build."
     },
     "flow-check/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -1840,11 +1850,11 @@
         493
       ],
       "candidate": [
-        "6f68068600a7d3c4a6faa05716fcfc2bfcab49ee5889459104ad378089f73111",
+        "7012e8c19bf5b14dbbf8020039d2251c828b7e55973f8b5ea784012dce129ea4",
         493
       ],
-      "source_commit": "45964de796280b18eb46ff99b569df5ccac5345b",
-      "reason": "CPP #2036 / PR #2038: the flow skills bundle lib/copilot.py and the receipt writer's gateway-log adapter (counter-model-receipt.py, including the review-fix private_temporary placement); PROVENANCE and checksum rows derive from the same Make build."
+      "source_commit": "9cc6ab9cd6ab3cb9ca1f0a66197a883e86f54dc8",
+      "reason": "CPP #2019 / PR #2020: accept only the historical and final repaired Kyle #2869 reader seals (fc833b79 and be60d8e4); checksum rows derive from independently matching frozen/current-generator outputs on the same canonical inputs. Earlier attribution commit: 50568fc02fad8039ff4dd0af0fd2e97859097990. CPP #2028: the bundled writer uses the sealed Kyle model and effort projection."
     },
     "flow-check/scripts/flow-finish-gate.sh": {
       "baseline": [
@@ -1852,11 +1862,20 @@
         493
       ],
       "candidate": [
-        "07cb41fc13b94ccd8224c571ee02af50d6394441eb043c6ffbecd7732f59d0bc",
+        "9e69b5c3a1d43060e4b23f90164d425b2eb22688923c0a0fe24a3d4a15ea0d17",
         493
       ],
-      "source_commit": "48f523d20e96aa10589a8764586d3dfbf7e97314",
-      "reason": "CPP #1970 qualifies the bundled finish-gate advice for operator-token versus fixed numeric manifest budgets. Exact input-byte attribution only; earlier attributed changes remain, and frozen generator, parser and historical members are unchanged."
+      "source_commit": "7ab5c541f995750a5a3c5e622f8ad19078759130",
+      "reason": "Approved #2048 AFTER-gate fixes F1-F3: gate-tmp.sh required in gate mode only; unmanaged no-python path restored; checksum rows derive from the same Make build."
+    },
+    "flow-check/scripts/gate-tmp.sh": {
+      "baseline": null,
+      "candidate": [
+        "602b9179243cc07f463610732946091a86f85cbff65b97d1455dbbac219e3fe6",
+        493
+      ],
+      "source_commit": "7ab5c541f995750a5a3c5e622f8ad19078759130",
+      "reason": "Approved #2048 AFTER-gate fixes F1-F3: gate-tmp.sh required in gate mode only; unmanaged no-python path restored; checksum rows derive from the same Make build."
     },
     "flow-doctor/scripts/SHA256SUMS": {
       "baseline": [
@@ -1864,11 +1883,11 @@
         420
       ],
       "candidate": [
-        "d81cb5f51e0ac84b69386ad5a75b7ab639e0e798bdf063f893e8cd16e85bedaa",
+        "a59bf02b7150d1939346222bb081e83d8fc1cbbcd83e130cd2b92502f8ee2a0f",
         420
       ],
-      "source_commit": "27af58c3b7b38fc09ae2dd3d2f5ad99c991becf2",
-      "reason": "CPP #2021: the helper installer now installs gh-pr-merge-coordination.py beside gh-pr-merge.sh, changing the bundled installer bytes and its digest pin. Prior: CPP #2028: the helper installer ships the digest-pinned Codex projection beside the writer. Earlier attribution commit: c38ca2494bf35552b196f0b21b9d396e4b63d91e. Earlier branch attribution commit: 7fc1bd1cf78feef34cee0197590891a0120c1d5b. CPP #2024/#2025 changed the bundled review environment and added codex-auto-run.sh with its paired guard to the flow-repair package. CPP #2024/#2025: The flow-doctor manifest records the new digest of scripts/flow-helpers-install.sh. Earlier attribution commit: fac8d04466d5f400a4245be816312a8dc6e5164f. CPP #2029 strict follow-up: The flow-doctor manifest records the updated flow helper installer."
+      "source_commit": "51cd82b2d1e8d0df7146fb7a4ab0897871d16f9b",
+      "reason": "Approved #2048 finish-gate scratch root: flow-finish-gate.sh sources the new scripts/gate-tmp.sh, which the bundler now ships beside it; checksum rows derive from the same Make build."
     },
     "flow-doctor/scripts/flow-helpers-install.sh": {
       "baseline": [
@@ -1876,11 +1895,11 @@
         493
       ],
       "candidate": [
-        "49cf305682cb7b739b4dc05ac48cc351878b007888b8d7a14c39f92c5e276741",
+        "9f3070bd60f133fbec7822b54f786b222d0b24aee77f8b64bebc97a6f9b42b69",
         493
       ],
-      "source_commit": "27af58c3b7b38fc09ae2dd3d2f5ad99c991becf2",
-      "reason": "CPP #2021: the helper installer now installs gh-pr-merge-coordination.py beside gh-pr-merge.sh, changing the bundled installer bytes and its digest pin. Prior: CPP #2028: the helper installer ships the digest-pinned Codex projection beside the writer. Earlier attribution commit: c38ca2494bf35552b196f0b21b9d396e4b63d91e. Earlier branch attribution commit: 7fc1bd1cf78feef34cee0197590891a0120c1d5b. CPP #2024/#2025 changed the bundled review environment and added codex-auto-run.sh with its paired guard to the flow-repair package. CPP #2024/#2025: The flow-doctor installer bundles scripts/flow-helpers-install.sh with the new codex-auto-run.sh entry. Earlier attribution commit: fac8d04466d5f400a4245be816312a8dc6e5164f. CPP #2029 strict follow-up: The bundled installer recognizes the shared child-environment helper."
+      "source_commit": "51cd82b2d1e8d0df7146fb7a4ab0897871d16f9b",
+      "reason": "Approved #2048 finish-gate scratch root: flow-finish-gate.sh sources the new scripts/gate-tmp.sh, which the bundler now ships beside it; checksum rows derive from the same Make build."
     },
     "flow-finish/PROVENANCE.md": {
       "baseline": [
@@ -1888,11 +1907,11 @@
         420
       ],
       "candidate": [
-        "3c4a501fc9cfe8b4be577189619d8ffdf1f33528d20f9ac59d2137751ae9f3fd",
+        "aa89b47a06623ef27462242df005ffcae8f6973f31b2642b17b52b04fa407966",
         420
       ],
-      "source_commit": "634c581b46c798e1258d43a2cfc3b944677469c1",
-      "reason": "CPP #2036 / PR #2038: the flow skills bundle lib/copilot.py and the receipt writer's gateway-log adapter (counter-model-receipt.py, including the review-fix private_temporary placement); PROVENANCE and checksum rows derive from the same Make build."
+      "source_commit": "51cd82b2d1e8d0df7146fb7a4ab0897871d16f9b",
+      "reason": "Approved #2048 finish-gate scratch root: flow-finish-gate.sh sources the new scripts/gate-tmp.sh, which the bundler now ships beside it; checksum rows derive from the same Make build."
     },
     "flow-finish/docs/agents/counter-model-evidence.md": {
       "baseline": [
@@ -1921,11 +1940,11 @@
         420
       ],
       "candidate": [
-        "76ec8098e0805a193fec2e0b17596671f55a330f809b66545ef70e8e3b36c130",
+        "f15d0165559146148de38af64d6c48c8c1724a9d59d44e956bf60a19cbf96fc9",
         420
       ],
-      "source_commit": "45964de796280b18eb46ff99b569df5ccac5345b",
-      "reason": "CPP #2036 / PR #2038: the flow skills bundle lib/copilot.py and the receipt writer's gateway-log adapter (counter-model-receipt.py, including the review-fix private_temporary placement); PROVENANCE and checksum rows derive from the same Make build."
+      "source_commit": "7ab5c541f995750a5a3c5e622f8ad19078759130",
+      "reason": "Approved #2048 AFTER-gate fixes F1-F3: gate-tmp.sh required in gate mode only; unmanaged no-python path restored; checksum rows derive from the same Make build."
     },
     "flow-finish/scripts/codex-skill-sync.py": {
       "baseline": [
@@ -1933,11 +1952,12 @@
         493
       ],
       "candidate": [
-        "4666a563d3655a9e287c6697b7c19a2e0393d770c1329b421030c5a45930873b",
+        "ee3eb4a0ed57132d403a6e525e21904097fa83466d674f230bd69bbe06600514",
         493
       ],
-      "source_commit": "634c581b46c798e1258d43a2cfc3b944677469c1",
-      "reason": "CPP #2036 / PR #2038: the flow skills bundle lib/copilot.py and the receipt writer's gateway-log adapter (counter-model-receipt.py, including the review-fix private_temporary placement); PROVENANCE and checksum rows derive from the same Make build."
+      "source_path": "scripts/codex-skill-sync.py",
+      "source_commit": "d7773c727415bf8baa1ed779f65276deeaae2ca7",
+      "reason": "Bundled generator source changes only by the six owner-approved retired CPP checkout exception rows (owner ruling https://github.com/cooneycw/claude-power-pack/issues/1889#issuecomment-7205593196) and the owner-approved UNPACKAGED_FAMILIES line adding \"agy\" (#2023, option A: https://github.com/cooneycw/claude-power-pack/issues/2023#issuecomment-7648773968); transform behavior and modes are unchanged. Earlier attribution commit: bfc98e51e7e91639f566125a9ee2d7a69fccd537."
     },
     "flow-finish/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -1954,11 +1974,11 @@
         493
       ],
       "candidate": [
-        "6f68068600a7d3c4a6faa05716fcfc2bfcab49ee5889459104ad378089f73111",
+        "7012e8c19bf5b14dbbf8020039d2251c828b7e55973f8b5ea784012dce129ea4",
         493
       ],
-      "source_commit": "45964de796280b18eb46ff99b569df5ccac5345b",
-      "reason": "CPP #2036 / PR #2038: the flow skills bundle lib/copilot.py and the receipt writer's gateway-log adapter (counter-model-receipt.py, including the review-fix private_temporary placement); PROVENANCE and checksum rows derive from the same Make build."
+      "source_commit": "9cc6ab9cd6ab3cb9ca1f0a66197a883e86f54dc8",
+      "reason": "CPP #2019 / PR #2020: accept only the historical and final repaired Kyle #2869 reader seals (fc833b79 and be60d8e4); checksum rows derive from independently matching frozen/current-generator outputs on the same canonical inputs. Earlier attribution commit: 50568fc02fad8039ff4dd0af0fd2e97859097990. CPP #2028: the bundled writer uses the sealed Kyle model and effort projection."
     },
     "flow-finish/scripts/flow-finish-gate.sh": {
       "baseline": [
@@ -1966,11 +1986,20 @@
         493
       ],
       "candidate": [
-        "07cb41fc13b94ccd8224c571ee02af50d6394441eb043c6ffbecd7732f59d0bc",
+        "9e69b5c3a1d43060e4b23f90164d425b2eb22688923c0a0fe24a3d4a15ea0d17",
         493
       ],
-      "source_commit": "48f523d20e96aa10589a8764586d3dfbf7e97314",
-      "reason": "CPP #1970 qualifies the bundled finish-gate advice for operator-token versus fixed numeric manifest budgets. Exact input-byte attribution only; earlier attributed changes remain, and frozen generator, parser and historical members are unchanged."
+      "source_commit": "7ab5c541f995750a5a3c5e622f8ad19078759130",
+      "reason": "Approved #2048 AFTER-gate fixes F1-F3: gate-tmp.sh required in gate mode only; unmanaged no-python path restored; checksum rows derive from the same Make build."
+    },
+    "flow-finish/scripts/gate-tmp.sh": {
+      "baseline": null,
+      "candidate": [
+        "602b9179243cc07f463610732946091a86f85cbff65b97d1455dbbac219e3fe6",
+        493
+      ],
+      "source_commit": "7ab5c541f995750a5a3c5e622f8ad19078759130",
+      "reason": "Approved #2048 AFTER-gate fixes F1-F3: gate-tmp.sh required in gate mode only; unmanaged no-python path restored; checksum rows derive from the same Make build."
     },
     "flow-merge/PROVENANCE.md": {
       "baseline": [
@@ -1978,11 +2007,11 @@
         420
       ],
       "candidate": [
-        "804856f84b67282c839d368e36f3dad7fd3ed273c5758ad53747eb6269e2bb4b",
+        "a3d03016e5d3ebea8f428abfe30f4fd10a894a9d1902195ff780d275e11fb41b",
         420
       ],
-      "source_commit": "634c581b46c798e1258d43a2cfc3b944677469c1",
-      "reason": "CPP #2036 / PR #2038: the flow skills bundle lib/copilot.py and the receipt writer's gateway-log adapter (counter-model-receipt.py, including the review-fix private_temporary placement); PROVENANCE and checksum rows derive from the same Make build."
+      "source_commit": "51cd82b2d1e8d0df7146fb7a4ab0897871d16f9b",
+      "reason": "Approved #2048 finish-gate scratch root: flow-finish-gate.sh sources the new scripts/gate-tmp.sh, which the bundler now ships beside it; checksum rows derive from the same Make build."
     },
     "flow-merge/lib/copilot.py": {
       "baseline": null,
@@ -1999,11 +2028,11 @@
         420
       ],
       "candidate": [
-        "99cba320d5bfc6ca549e44146ac86dcb0f63358ad6557cd934b9d46d5e53ca25",
+        "4d62773756b105cfa3f223010ad6f35cb65b45a9551678c8c1d0380c7af5a794",
         420
       ],
-      "source_commit": "45964de796280b18eb46ff99b569df5ccac5345b",
-      "reason": "CPP #2036 / PR #2038: the flow skills bundle lib/copilot.py and the receipt writer's gateway-log adapter (counter-model-receipt.py, including the review-fix private_temporary placement); PROVENANCE and checksum rows derive from the same Make build."
+      "source_commit": "7ab5c541f995750a5a3c5e622f8ad19078759130",
+      "reason": "Approved #2048 AFTER-gate fixes F1-F3: gate-tmp.sh required in gate mode only; unmanaged no-python path restored; checksum rows derive from the same Make build."
     },
     "flow-merge/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -2020,11 +2049,11 @@
         493
       ],
       "candidate": [
-        "6f68068600a7d3c4a6faa05716fcfc2bfcab49ee5889459104ad378089f73111",
+        "7012e8c19bf5b14dbbf8020039d2251c828b7e55973f8b5ea784012dce129ea4",
         493
       ],
-      "source_commit": "45964de796280b18eb46ff99b569df5ccac5345b",
-      "reason": "CPP #2036 / PR #2038: the flow skills bundle lib/copilot.py and the receipt writer's gateway-log adapter (counter-model-receipt.py, including the review-fix private_temporary placement); PROVENANCE and checksum rows derive from the same Make build."
+      "source_commit": "9cc6ab9cd6ab3cb9ca1f0a66197a883e86f54dc8",
+      "reason": "CPP #2019 / PR #2020: accept only the historical and final repaired Kyle #2869 reader seals (fc833b79 and be60d8e4); checksum rows derive from independently matching frozen/current-generator outputs on the same canonical inputs. Earlier attribution commit: 50568fc02fad8039ff4dd0af0fd2e97859097990. CPP #2028: the bundled writer uses the sealed Kyle model and effort projection."
     },
     "flow-merge/scripts/flow-finish-gate.sh": {
       "baseline": [
@@ -2032,11 +2061,20 @@
         493
       ],
       "candidate": [
-        "07cb41fc13b94ccd8224c571ee02af50d6394441eb043c6ffbecd7732f59d0bc",
+        "9e69b5c3a1d43060e4b23f90164d425b2eb22688923c0a0fe24a3d4a15ea0d17",
         493
       ],
-      "source_commit": "48f523d20e96aa10589a8764586d3dfbf7e97314",
-      "reason": "CPP #1970 qualifies the bundled finish-gate advice for operator-token versus fixed numeric manifest budgets. Exact input-byte attribution only; earlier attributed changes remain, and frozen generator, parser and historical members are unchanged."
+      "source_commit": "7ab5c541f995750a5a3c5e622f8ad19078759130",
+      "reason": "Approved #2048 AFTER-gate fixes F1-F3: gate-tmp.sh required in gate mode only; unmanaged no-python path restored; checksum rows derive from the same Make build."
+    },
+    "flow-merge/scripts/gate-tmp.sh": {
+      "baseline": null,
+      "candidate": [
+        "602b9179243cc07f463610732946091a86f85cbff65b97d1455dbbac219e3fe6",
+        493
+      ],
+      "source_commit": "7ab5c541f995750a5a3c5e622f8ad19078759130",
+      "reason": "Approved #2048 AFTER-gate fixes F1-F3: gate-tmp.sh required in gate mode only; unmanaged no-python path restored; checksum rows derive from the same Make build."
     },
     "flow-merge/scripts/gh-pr-merge-coordination.py": {
       "baseline": null,
@@ -2089,11 +2127,11 @@
         420
       ],
       "candidate": [
-        "498eb77359bfa9945903e9f777aff09d6d0a47947e298c29b4cb1d4791c2bea9",
+        "e2d63194b39e66e8ec2c0c745949bf13d86baeb6b8a12a09be79a249e8877ad3",
         420
       ],
-      "source_commit": "27af58c3b7b38fc09ae2dd3d2f5ad99c991becf2",
-      "reason": "CPP #2021: the helper installer now installs gh-pr-merge-coordination.py beside gh-pr-merge.sh, changing the bundled installer bytes and its digest pin. Prior: CPP #2028: the helper installer ships the digest-pinned Codex projection beside the writer. Earlier attribution commit: c38ca2494bf35552b196f0b21b9d396e4b63d91e. Earlier branch attribution commit: 7fc1bd1cf78feef34cee0197590891a0120c1d5b. CPP #2024/#2025 changed the bundled review environment and added codex-auto-run.sh with its paired guard to the flow-repair package. CPP #2024/#2025: The flow-repair manifest records scripts/flow-helpers-install.sh and the three scripts bundled through the new runner mention in .claude/commands/flow/repair.md. Earlier attribution commit: 2720480d6e68654ad254f13f0000a9a045d70705. CPP #2026: The flow-repair manifest records the implementation runner's environment and Git URL checks. Earlier attribution commit: cccadecd13ccf6dfa60e747cee72c8a0718a8be1. CPP #2026: The flow-repair manifest records the named-remote proxy resets and explicit Git identity handling. Earlier attribution commit: 98e77e3e56aea59b5f439d8c9133043d14aa5b8f. CPP #2026: The flow-repair manifest records the restored refusal of sensitive scoped Git keys. Earlier attribution commit: b5cc1bc87e449ac6639ff47cf91cdfcd4d026caf. CPP #2029 strict follow-up: The flow-repair manifest records the updated implementation runner, shared child-environment helper, and installer. Earlier attribution commit: e0e8f38c413f2c735bbc0cc2ad93f7507bf0a072. CPP #2029 managed child home: The flow-repair manifest records the private-home implementation runner and shared helper. Earlier attribution commit: a687b94f6cda8eb66830bf968cf0281a9b3d9979. CPP #2029 final placement and cleanup: The flow-repair manifest records the private-home implementation runner and shared allocator, signal handling, and sweep helper. Earlier attribution commit: 649c4f6a4e9e61332425dba9e74de5e0c8e1fd2f. CPP #2029 preflight base integrity and bounded reap: The flow-repair manifest records the bounded process shutdown helper and comparison-base admission. Earlier attribution commit: a1741af63df65373a771676ef02efb4253290649. CPP #2029 capture admission: The flow-repair manifest records the implementation launch transaction in its runner and helper. Earlier attribution commit: 0f0c7646935c7d221505eecbefbb70b2df49e930. CPP #2029 launch exclusion and cleanup: The flow-repair manifest records the updated implementation runner and shared helper. Earlier attribution commit: 39df0f2e52da92c081888aa9bba2753dac26f2fd. CPP #2029 child lock lifetime: The flow-repair manifest records the shared helper's updated lock lifetime. Earlier attribution commit: 66b8ea353937bb1bf5c6689aeca750f6a5b0bd88. CPP #2029 verified lock descriptors: The rendered checksum records the verified lock descriptor helper. Earlier attribution commit: 67bf9d2e7a55f27efeef9d79c509a1afdb528142. CPP #2029 strict environment follow-up: The rendered checksum records launcher admission and cleanup updates. Earlier attribution commit: e9e2083dde8d602cd3808f385bb28aca5b7fe99b. CPP #2029 early Python admission: The rendered checksum records early Python admission in the launcher. Earlier attribution commit: 5bfa571f00d63b05d589092a6c872594d00fb499. CPP #2029: close inherited nonstandard file descriptors in Codex review invocations. Earlier attribution commit: d3d8349f35e43b33eb3dfa33d3857341ef6bbefb. CPP #2029: refuse to launch Codex review when file-descriptor enumeration is incomplete."
+      "source_commit": "51cd82b2d1e8d0df7146fb7a4ab0897871d16f9b",
+      "reason": "Approved #2048 finish-gate scratch root: flow-finish-gate.sh sources the new scripts/gate-tmp.sh, which the bundler now ships beside it; checksum rows derive from the same Make build."
     },
     "flow-repair/scripts/codex-auto-run.sh": {
       "baseline": null,
@@ -2119,11 +2157,11 @@
         493
       ],
       "candidate": [
-        "49cf305682cb7b739b4dc05ac48cc351878b007888b8d7a14c39f92c5e276741",
+        "9f3070bd60f133fbec7822b54f786b222d0b24aee77f8b64bebc97a6f9b42b69",
         493
       ],
-      "source_commit": "27af58c3b7b38fc09ae2dd3d2f5ad99c991becf2",
-      "reason": "CPP #2021: the helper installer now installs gh-pr-merge-coordination.py beside gh-pr-merge.sh, changing the bundled installer bytes and its digest pin. Prior: CPP #2028: the helper installer ships the digest-pinned Codex projection beside the writer. Earlier attribution commit: c38ca2494bf35552b196f0b21b9d396e4b63d91e. Earlier branch attribution commit: 7fc1bd1cf78feef34cee0197590891a0120c1d5b. CPP #2024/#2025 changed the bundled review environment and added codex-auto-run.sh with its paired guard to the flow-repair package. CPP #2024/#2025: The flow-repair installer bundles scripts/flow-helpers-install.sh with the new codex-auto-run.sh entry. Earlier attribution commit: fac8d04466d5f400a4245be816312a8dc6e5164f. CPP #2029 strict follow-up: The bundled installer includes the shared child-environment helper."
+      "source_commit": "51cd82b2d1e8d0df7146fb7a4ab0897871d16f9b",
+      "reason": "Approved #2048 finish-gate scratch root: flow-finish-gate.sh sources the new scripts/gate-tmp.sh, which the bundler now ships beside it; checksum rows derive from the same Make build."
     },
     "flow-repair/scripts/flow-worktree-guard.sh": {
       "baseline": null,
@@ -2149,11 +2187,11 @@
         420
       ],
       "candidate": [
-        "c8922f358f2a8ede65f48ab798a3100e2e86942bbf07a21a74895483c9e35f6b",
+        "ac80875612411695437d166148cac12dd6afc31a3bb0a8f1765c04f412eeb764",
         420
       ],
-      "source_commit": "634c581b46c798e1258d43a2cfc3b944677469c1",
-      "reason": "CPP #2036 / PR #2038: the flow skills bundle lib/copilot.py and the receipt writer's gateway-log adapter (counter-model-receipt.py, including the review-fix private_temporary placement); PROVENANCE and checksum rows derive from the same Make build."
+      "source_commit": "c38ca2494bf35552b196f0b21b9d396e4b63d91e",
+      "reason": "R3a #1863 selected-report kind persistence changes the bundled receipt/yield helper inputs; monthly-create declares its canonical sibling dependency. Exact input-byte attribution only; pinned generator, parser and historical members remain unchanged. Earlier attribution commit: b5d3f3b27211710140d27973082b1588c39e5fbf. CPP #2028: bundle provenance records the new projection file."
     },
     "monthly-create/SKILL.md": {
       "baseline": [
@@ -2182,11 +2220,11 @@
         420
       ],
       "candidate": [
-        "36651456f8dd4206ca84c77e2eb8b3f3d8a186307e15da59329048111b375039",
+        "62b14fb3244c53749cac48ff3bb138841674fe1a580217f236a8c6fa4bb1d235",
         420
       ],
-      "source_commit": "45964de796280b18eb46ff99b569df5ccac5345b",
-      "reason": "CPP #2036 / PR #2038: the flow skills bundle lib/copilot.py and the receipt writer's gateway-log adapter (counter-model-receipt.py, including the review-fix private_temporary placement); PROVENANCE and checksum rows derive from the same Make build."
+      "source_commit": "9cc6ab9cd6ab3cb9ca1f0a66197a883e86f54dc8",
+      "reason": "CPP #2019 / PR #2020: accept only the historical and final repaired Kyle #2869 reader seals (fc833b79 and be60d8e4); checksum rows derive from independently matching frozen/current-generator outputs on the same canonical inputs. Earlier attribution commit: 50568fc02fad8039ff4dd0af0fd2e97859097990. CPP #2028: the bundle manifest tracks the changed writer and new projection bytes."
     },
     "monthly-create/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -2200,11 +2238,11 @@
     "monthly-create/scripts/counter-model-receipt.py": {
       "baseline": null,
       "candidate": [
-        "6f68068600a7d3c4a6faa05716fcfc2bfcab49ee5889459104ad378089f73111",
+        "7012e8c19bf5b14dbbf8020039d2251c828b7e55973f8b5ea784012dce129ea4",
         493
       ],
-      "source_commit": "45964de796280b18eb46ff99b569df5ccac5345b",
-      "reason": "CPP #2036 / PR #2038: the flow skills bundle lib/copilot.py and the receipt writer's gateway-log adapter (counter-model-receipt.py, including the review-fix private_temporary placement); PROVENANCE and checksum rows derive from the same Make build."
+      "source_commit": "9cc6ab9cd6ab3cb9ca1f0a66197a883e86f54dc8",
+      "reason": "CPP #2019 / PR #2020: accept only the historical and final repaired Kyle #2869 reader seals (fc833b79 and be60d8e4); checksum rows derive from independently matching frozen/current-generator outputs on the same canonical inputs. Earlier attribution commit: 50568fc02fad8039ff4dd0af0fd2e97859097990. CPP #2028: the bundled writer uses the sealed Kyle model and effort projection."
     },
     "monthly-create/scripts/review-yield-report.py": {
       "baseline": [

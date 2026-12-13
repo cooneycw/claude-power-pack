@@ -48,6 +48,8 @@ with tempfile.TemporaryDirectory(prefix="cpp-coordination-control-") as tmp:
                 "CLAUDE_PLUGIN_ROOT": str(env_lib.parent), "CPP_KYLE_LOCK_BIN": str(supervisor),
                 "CPP_CONTROL_WORK": str(work / "work.log"), "CPP_CONTROL_CALLS": str(work / "calls.log"),
                 "CPP_KYLE_LOCK_WAIT_SECONDS": "1",
+                # small scratch-root budget (#2048): decided by coordination, not free disk
+                "CPP_GATE_TMP_BUDGET_GIB": "1", "CPP_GATE_TMP_INODE_BUDGET": "1000",
                 "FLOW_GATE_CPP_DIR": "", "PATH": f"{bindir}:{env['PATH']}"})
     try:
         result = subprocess.run(["bash", str(gate)], cwd=work, env=env, capture_output=True, text=True, timeout=15)
