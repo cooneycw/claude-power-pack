@@ -102,13 +102,22 @@ def test_schema_mutation_is_detected_by_the_moved_test(tmp_path: Path, monkeypat
     source = (SCRIPTS / "check-negative-controls.py").read_text()
     needle = "if not isinstance(raw_exit, int) or isinstance(raw_exit, bool):"
     assert source.count(needle) == 1
-    mutant = tmp_path / "check-negative-controls.py"
+    helper_scripts = tmp_path / "helper" / "scripts"
+    helper_scripts.mkdir(parents=True)
+    shutil.copyfile(SCRIPTS / "instrument-census-check.py",
+                    helper_scripts / "instrument-census-check.py")
+    mutant = helper_scripts / "check-negative-controls.py"
+    mutant.write_text(source)
+    monkeypatch.setattr(cases, "HARNESS", mutant)
+    clean_fixture = tmp_path / "clean-fixture"
+    clean_fixture.mkdir()
+    cases.test_expected_exit_must_be_an_int(clean_fixture)
+
     mutant.write_text(source.replace(needle, "if False:  # injected type-validation bypass"))
     assert "if False:  # injected type-validation bypass" in mutant.read_text()
-    monkeypatch.setattr(cases, "HARNESS", mutant)
     fixture = tmp_path / "fixture"
     fixture.mkdir()
-    with pytest.raises(AssertionError):
+    with pytest.raises(AssertionError, match="BLIND"):
         cases.test_expected_exit_must_be_an_int(fixture)
 
 
