@@ -34,6 +34,7 @@ Schemas 1-4 retain historical shape validation, without a corpus migration.
 #: NEGATIVE-CONTROL: controls/counter-model-honest-labels
 #: NEGATIVE-CONTROL: controls/counter-model-facts
 #: NEGATIVE-CONTROL: controls/counter-model-facts-fetch
+#: NEGATIVE-CONTROL: controls/counter-model-gateway
 
 WRITING, VALIDATING, AND ENROLMENT
 ---------------------------------
@@ -1932,11 +1933,58 @@ def _validate_facts_evidence(evidence: dict, head: object, identities: list) -> 
     # checks cannot re-authenticate this record; the writer must fetch it above.
 
 
+def _copilot_library():
+    # Lazy so historical/native receipts remain readable without this optional
+    # new adapter's library. The installed bundle must carry its paired lib/.
+    root = str(Path(__file__).resolve().parents[1])
+    if root not in sys.path:
+        sys.path.insert(0, root)
+    import lib.copilot as copilot
+    return copilot
+
+
+def _gateway_adapter(args: argparse.Namespace, path: Path) -> tuple[list[str], dict, list[dict]]:
+    """#2036 own-key endpoint; committed producer qualification is pending."""
+    copilot = _copilot_library()
+    raw = path.read_bytes()
+    if len(raw) > 16 * 1024 * 1024:
+        raise EvidenceUnknown("gateway run packet exceeds its size budget")
+    packet = json.loads(raw)
+    try:
+        run_id = str(uuid.UUID(packet["run_id"]))
+        if (run_id != packet["run_id"] or packet.get("verb") != "code-review"
+                or type(packet.get("version")) is not int or packet["version"] != 1):
+            raise EvidenceUnknown("gateway review requires a canonical run id and code-review packet")
+        identity = copilot.gateway_identity(packet["gateway_evidence"], run_id, packet["requested_model"],
+                                           packet["gateway_status_before"])
+        # Authoritative at WRITE only. Retained validation is structural and
+        # never claims to authenticate a hand-written or modified receipt.
+        live = copilot.gateway_json(dict(os.environ), "/v1/receipts/" + run_id)
+        if not copilot.same_json(live, packet["gateway_evidence"]):
+            raise EvidenceRefused("gateway run evidence differs from its authenticated record")
+        answer, records = copilot.parse_child_stream(
+            "\n".join(json.dumps(record) for record in packet["records"]), run_id,
+        )
+        if answer != packet.get("answer"):
+            raise EvidenceRefused("gateway review answer disagrees with its retained child stream")
+    except copilot.CopilotUnavailable as exc:
+        raise EvidenceUnknown("upstream identity unavailable; no receipt claimed") from exc
+    args.gateway_review_packet = packet
+    source = {"path": path.name, "sha256": hashlib.sha256(raw).hexdigest(), "bytes": len(raw)}
+    evidence = {
+        "runtime": "claude", "kind": "gateway_log", "session_id": run_id,
+        "gateway_log": path.name, "models": [identity], "sources": [source],
+        "gateway_evidence": packet["gateway_evidence"], "gateway_status_before": packet["gateway_status_before"],
+        "requested_model": packet["requested_model"], "snapshot_sha256": packet["snapshot_sha256"],
+    }
+    return [identity], evidence, records
+
+
 def _adapter(args: argparse.Namespace, role: str) -> tuple[list[str], dict, list[dict]]:
     """Role-neutral evidence selection. No adapter accepts a model argument."""
     selectors = [
         (kind, getattr(args, f"{role}_{kind}", None))
-        for kind in ("thread_id", "rollout", "session_id", "exec_log", "facts")
+        for kind in ("thread_id", "rollout", "session_id", "exec_log", "facts", "gateway_log")
     ]
     selected = [(kind, value) for kind, value in selectors if value is not None and value != ""]
     if not selected and role == "implementer":
@@ -1947,6 +1995,10 @@ def _adapter(args: argparse.Namespace, role: str) -> tuple[list[str], dict, list
     if len(selected) != 1:
         raise EvidenceUnknown(f"{role} requires exactly one evidence selector (thread, rollout, session or exec log)")
     kind, value = selected[0]
+    if kind == "gateway_log":
+        if role != "reviewer":
+            raise EvidenceRefused("gateway evidence describes only a read-only reviewer")
+        return _gateway_adapter(args, value)
     if kind == "facts":
         if role != "implementer":
             raise EvidenceRefused("facts evidence only describes a Codex implementer")
@@ -2609,6 +2661,21 @@ def review_limitation_problems(receipt: dict) -> list[str]:
     return []
 
 
+def gateway_claim(receipt: dict) -> bool:
+    """Whether a receipt claims gateway evidence, by EITHER route (#2038).
+
+    One predicate for offline validation and for finish enrolment, so the
+    gate that lets work through is never looser than validate: an evidence
+    object of kind gateway_log, or a read-only-snapshot artifact.
+    """
+    return any(
+        isinstance(receipt.get(f"{role}_evidence"), dict)
+        and receipt[f"{role}_evidence"].get("kind") == "gateway_log"
+        for role in ("reviewer", "implementer")
+    ) or (isinstance(receipt.get("reviewed_artifact"), dict)
+          and receipt["reviewed_artifact"].get("method") == "read-only-snapshot")
+
+
 def required_review_problems(receipt: dict) -> list[str]:
     """Contextual enrolment policy; standalone historical shape is unchanged."""
     limitation_problems = review_limitation_problems(receipt)
@@ -2616,9 +2683,10 @@ def required_review_problems(receipt: dict) -> list[str]:
         return limitation_problems
     if receipt.get("status") != "ran":
         return []
-    if any(isinstance(receipt.get(f"{role}_evidence"), dict)
-           and receipt[f"{role}_evidence"].get("kind") == "rollout_facts"
-           for role in ("implementer", "reviewer")):
+    if gateway_claim(receipt) or any(
+            isinstance(receipt.get(f"{role}_evidence"), dict)
+            and receipt[f"{role}_evidence"].get("kind") == "rollout_facts"
+            for role in ("implementer", "reviewer")):
         # Enrolment intentionally does not authenticate to Kyle. Check the
         # entire facts receipt shape/digests, not just the presence of a scope.
         # The non-required inner validation cannot recurse into this policy.
@@ -2751,6 +2819,8 @@ def _plan_record_candidates(tip: str, issue: object) -> tuple[list[tuple[str, li
 
 
 def _artifact_binding(args: argparse.Namespace, evidence: dict, records: list[dict]) -> dict:
+    if evidence.get("kind") == "gateway_log":
+        return _gateway_artifact_binding(args, evidence, records)
     observation = _read_review_tree(args)
     binding, patch = _git_artifact(args.review_base, args.head or "HEAD")
     target = binding["target_head"]
@@ -2856,6 +2926,51 @@ def _artifact_binding(args: argparse.Namespace, evidence: dict, records: list[di
         binding["plan_record_move"] = {"head": target, "paths": moved}
     args.head = binding["target_head"]
     _bind_review_tree(observation, binding)
+    return binding
+
+
+def _gateway_artifact_binding(args: argparse.Namespace, evidence: dict, records: list[dict]) -> dict:
+    """Bind the launcher's read-only committed snapshot, without a child Bash probe."""
+    packet = args.gateway_review_packet
+    claimed = packet["reviewed_artifact"]
+    observation = claimed["tree_observation"]
+    if args.scope != "full" or args.network != "unverified" or args.local_credentials != "unknown":
+        raise EvidenceRefused("gateway snapshot requires full scope with network unverified and credentials unknown")
+    problems = review_tree_problems(observation)
+    if problems or observation.get("measurements") != measured_review_labels("full", "unverified"):
+        raise EvidenceRefused("gateway snapshot has invalid before/after observations")
+    binding, patch = _git_artifact(args.review_base, args.head or "HEAD")
+    if any(claimed.get(key) != value for key, value in binding.items()) or packet["review_patch"] != patch.decode():
+        raise EvidenceRefused("gateway snapshot does not bind the current reviewed artifact")
+    if packet["source"] != {"head": observation["before"]["head"], "tree": observation["before"]["tree"]}:
+        raise EvidenceRefused("gateway source identity disagrees with the review observations")
+    if claimed.get("method") != "read-only-snapshot" or claimed.get("snapshot_sha256") != evidence["snapshot_sha256"]:
+        raise EvidenceRefused("gateway snapshot digest or binding method disagrees")
+    if (not isinstance(evidence["snapshot_sha256"], str)
+            or not re.fullmatch(r"[a-f0-9]{64}", evidence["snapshot_sha256"])):
+        raise EvidenceRefused("gateway snapshot requires a SHA-256 digest")
+    copilot = _copilot_library()
+    # copilot.private_temporary: a 0700 mkdtemp outside every checkout, not a
+    # fixed "/tmp" (#2036 review, B108). Scratch placement only; the receipt's
+    # bytes do not depend on it. Its refusal surfaces exactly as a snapshot
+    # refusal already does, so no existing failure path changes either.
+    with copilot.private_temporary("cpp-gateway-bind-") as temporary:
+        snapshot = temporary / "source"
+        try:
+            copilot.snapshot(Path.cwd(), snapshot)
+            if copilot.snapshot_digest(snapshot) != evidence["snapshot_sha256"]:
+                raise EvidenceRefused("gateway snapshot bytes disagree with the reviewed committed tree")
+        finally:
+            copilot.remove_snapshot(snapshot)
+    _, report = _review_report_window(records, "claude")
+    # #2038 review: the report this receipt counts must be the answer the
+    # command relayed to the user, not an earlier assistant draft.
+    if _review_report_text(records[report], "claude").strip() != str(packet.get("answer", "")).strip():
+        raise EvidenceRefused("gateway review report differs from the answer the command relayed")
+    binding.update({"method": "read-only-snapshot", "snapshot_sha256": evidence["snapshot_sha256"],
+                    "report_record": report + 1})
+    _bind_review_tree(observation, binding)
+    args.head = binding["target_head"]
     return binding
 
 
@@ -2979,6 +3094,36 @@ def _validate_adapters(receipt: dict, source: str, implementers: list[str], revi
             except (EvidenceUnknown, EvidenceRefused) as exc:
                 require(False, str(exc))
             continue
+        if kind == "gateway_log":
+            require(role == "reviewer" and runtime == "claude", "gateway evidence is a Claude reviewer only")
+            require(evidence.get("models") == identities, "gateway evidence models disagree with receipt identities")
+            try:
+                copilot = _copilot_library()
+                identity = copilot.gateway_identity(
+                    evidence.get("gateway_evidence"), evidence.get("session_id"), evidence.get("requested_model"),
+                    evidence.get("gateway_status_before", {}),
+                )
+                require(identities == [identity], "gateway upstream model disagrees with receipt identity")
+            except (ValueError, KeyError, TypeError):
+                require(False, "gateway upstream identity unavailable or mismatched")
+            pointer = evidence.get("gateway_log")
+            require(isinstance(pointer, str) and bool(pointer) and Path(pointer).name == pointer
+                    and pointer not in (".", ".."), "gateway log pointer must be a bounded source name")
+            sources = evidence.get("sources")
+            require(isinstance(sources, list) and len(sources) == 1,
+                    "gateway evidence requires one consumed run packet")
+            if isinstance(sources, list) and len(sources) == 1 and isinstance(sources[0], dict):
+                item = sources[0]
+                require(item.get("path") == pointer, "gateway log must identify its consumed source")
+                require(isinstance(item.get("sha256"), str)
+                        and bool(re.fullmatch(r"[0-9a-f]{64}", item["sha256"])), "gateway source requires sha256")
+                require(type(item.get("bytes")) is int and item["bytes"] > 0, "gateway source requires byte length")
+            else:
+                require(False, "gateway evidence source must be an object")
+            require(isinstance(evidence.get("snapshot_sha256"), str)
+                    and bool(re.fullmatch(r"[0-9a-f]{64}", evidence["snapshot_sha256"])),
+                    "gateway evidence requires snapshot digest")
+            continue
         require(
             isinstance(runtime, str) and runtime in ("codex", "claude", "qwen-code", "opencode"),
             f"{role} has an unsupported evidence runtime",
@@ -3060,8 +3205,20 @@ def _validate_adapters(receipt: dict, source: str, implementers: list[str], revi
             and bool(re.fullmatch(r"[0-9a-f]{64}", artifact["patch_sha256"])),
             "reviewed_artifact requires patch_sha256",
         )
-        method = "runtime-head" if receipt.get("scope") == "full" else "captured-patch"
+        gateway = isinstance(reviewer_evidence, dict) and reviewer_evidence.get("kind") == "gateway_log"
+        method = ("read-only-snapshot" if gateway else "runtime-head"
+                  if receipt.get("scope") == "full" else "captured-patch")
         require(artifact.get("method") == method, "reviewed artifact method disagrees with review scope")
+        if gateway and isinstance(reviewer_evidence, dict):
+            require(receipt.get("scope") == "full", "gateway snapshot review requires full scope")
+            require(artifact.get("snapshot_sha256") == reviewer_evidence.get("snapshot_sha256"),
+                    "reviewed gateway snapshot disagrees with its evidence")
+            # #2038 review: observations that agree with EACH OTHER are not
+            # enough - both must observe the artifact's own target head.
+            observation = artifact.get("tree_observation")
+            sides = [observation.get(side) if isinstance(observation, dict) else None for side in ("before", "after")]
+            require(all(isinstance(side, dict) and side.get("head") == artifact.get("target_head") for side in sides),
+                    "gateway review observations must both name the reviewed artifact's target head")
         if "tree_observation" in artifact:
             observation = artifact["tree_observation"]
             bad.extend(f"{source}: {problem}" for problem in review_tree_problems(observation))
@@ -3148,6 +3305,11 @@ def validate(receipt: dict, source: str = "<receipt>", *, required: bool = False
         bad.append(f"{source}: required_review_skip_reason must be an explicit nonblank reason")
     bad.extend(f"{source}: {problem}" for problem in review_limitation_problems(receipt))
     bad.extend(f"{source}: {problem}" for problem in kind_count_problems(receipt))
+    # #2038 review: the gateway sealing and snapshot guards live on the
+    # adapters schema. A receipt that CLAIMS gateway evidence under any other
+    # schema would skip them, so the claim itself pins the schema.
+    if gateway_claim(receipt) and receipt.get("schema") != SCHEMA_ADAPTERS:
+        bad.append(f"{source}: gateway evidence requires schema {SCHEMA_ADAPTERS}")
     legacy = receipt.get("schema") == SCHEMA
     adapters = receipt.get("schema") == SCHEMA_ADAPTERS
     has_extra_reason = "extra_passes_reason" in receipt
@@ -4585,6 +4747,8 @@ def main() -> int:
     )
     w.add_argument("--reviewer-thread-id", help="derive reviewer from its own Codex rollout")
     w.add_argument("--reviewer-rollout", type=Path, help="explicit reviewer Codex rollout file")
+    w.add_argument("--reviewer-gateway-log", type=Path,
+                   help="read-only Copilot run packet; WRITE re-fetches own-session gateway evidence")
     w.add_argument("--implementer-rollout", type=Path, help="explicit implementer Codex rollout file")
     w.add_argument("--implementer-facts", type=Path,
                    help="closed Kyle derived facts; WRITE requires authenticated immutable-record fetch and comparison")
@@ -4695,16 +4859,17 @@ def main() -> int:
         args.direction = DIRECTION_DEFAULT
         for role in ("implementer", "reviewer"):
             supplied = [getattr(args, f"{role}_{kind}", None)
-                        for kind in ("thread_id", "rollout", "session_id", "exec_log", "facts")]
+                        for kind in ("thread_id", "rollout", "session_id", "exec_log", "facts", "gateway_log")]
             if sum(bool(value) for value in supplied) > 1:
                 ap.error(f"{role} evidence selectors cannot be combined; name exactly one source")
         if args.implementer_exec_log and not any((args.reviewer_session_id, args.reviewer_thread_id,
-                                                args.reviewer_rollout, args.reviewer_exec_log)):
+                                                args.reviewer_rollout, args.reviewer_exec_log,
+                                                args.reviewer_gateway_log)):
             args.reviewer_session_id = os.environ.get("CLAUDE_CODE_SESSION_ID")
         if args.status == "ran" and not any((args.reviewer_session_id, args.reviewer_thread_id,
-                                            args.reviewer_rollout, args.reviewer_exec_log)):
+                                            args.reviewer_rollout, args.reviewer_exec_log, args.reviewer_gateway_log)):
             ap.error("--status ran requires reviewer evidence: --reviewer-exec-log, "
-                     "--reviewer-thread-id, --reviewer-rollout or --reviewer-session-id")
+                     "--reviewer-thread-id, --reviewer-rollout, --reviewer-session-id or --reviewer-gateway-log")
     if args.cmd == "write" and args.implementer_session_id and args.implementer_thread_id:
         ap.error("--implementer-session-id (Claude) and --implementer-thread-id (Codex) "
                  "name two different implementers; pass the one that wrote the change")
@@ -4713,7 +4878,8 @@ def main() -> int:
             ap.error("--implementer-facts requires --status ran and an explicit --head")
         if args.implementer_rollout:
             ap.error("--implementer-rollout requires --status ran; a Codex skip uses --implementer-thread-id")
-        if any((args.implementer_exec_log, args.reviewer_session_id, args.reviewer_thread_id, args.reviewer_rollout)):
+        if any((args.implementer_exec_log, args.reviewer_session_id, args.reviewer_thread_id,
+                args.reviewer_rollout, args.reviewer_gateway_log)):
             ap.error("reviewer/exec evidence requires --status ran; no review happened on a skip")
     if args.cmd == "write" and args.status == "skipped" and not args.reason:
         ap.error("--status skipped requires --reason")

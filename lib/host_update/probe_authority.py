@@ -1,4 +1,4 @@
-"""Default-refusing authority gate for a native AGY probe (#1889 B2b-2a).
+"""Default-refusing authority gate for a native AGY probe (#1889 B2b-2a, B2b-2b).
 
 A native probe launches the real ``agy`` binary, which touches the owner's
 sign-in. ADR 0014 and the #1889 plan require that every such launch, in either
@@ -10,14 +10,21 @@ authorizes that exact run. This module is that check and nothing else:
 - A record is a recorded authority *reference*, not cryptographic proof of who
   ruled. It binds the reviewed code head, issue, run, lane, operations and a
   bounded validity window so a stale or borrowed record cannot be replayed.
-- Every native step runs through :func:`invoke`, which re-validates first.
-  Any refusal or unknown returns before the callback is touched.
+- Every native step runs through :func:`invoke`, which re-reads the record,
+  the clock and the executing head first. Any refusal or unknown returns
+  before the callback is touched.
+- Callbacks are keyed by (lane, operation) and receive the validated binding,
+  so an ambient-session ruling can never reach a dedicated-lane callback.
+- Validation proves only that the RECORD matches this run ("record
+  validated"). Whether the cited comment is a real, current owner ruling is a
+  separate check (:mod:`lib.host_update.probe_ruling`), required by ``run``.
 
 Stdlib only, so plain ``python3`` can run it without the project environment.
 """
 
 from __future__ import annotations
 
+import errno
 import json
 import os
 import re
@@ -44,8 +51,11 @@ REQUIRED = ("schema", "authority", "reference", "issue", "run", "reviewed_head",
 
 _HEAD = re.compile(r"[0-9a-f]{40}")
 _REFERENCE = re.compile(
-    r"https://github\.com/cooneycw/claude-power-pack/issues/(\d+)#issuecomment-\d+")
+    r"https://github\.com/cooneycw/claude-power-pack/issues/(\d{1,9})#issuecomment-(\d{1,20})")
 AUTHORITY = "owner"
+# What a passing validate() has shown: the record matches this run. It says
+# nothing about who wrote the cited comment (item 1 of the B2b-2b list).
+VALIDATED = "record validated"
 # Lanes in which each operation may run. "setup" is the dedicated file-token
 # lane's own path; an ambient-session ruling can never reach it.
 OPERATION_LANES = {name: LANES for name in OPERATIONS} | {"setup": frozenset({"dedicated-file-token"})}
@@ -100,6 +110,44 @@ def _instant(value: Any, name: str) -> datetime | str:
     return parsed
 
 
+class _SymlinkMoved(OSError):
+    """A component became a symlink between resolving and opening the path."""
+
+
+def _open_without_following(path: Path) -> int:
+    """Open ``path`` so the bytes read are the file the resolved path names.
+
+    ``O_NOFOLLOW`` covers only the last component. The parent directory is
+    resolved once (a symlinked TMPDIR is fine), then every component of that
+    resolved path is opened relative to its parent's descriptor without
+    following symlinks, so a directory swapped for a symlink after resolution
+    cannot redirect the read (item 6).
+    """
+    parent = Path(os.path.realpath(path.parent))
+    no_follow = getattr(os, "O_NOFOLLOW", 0)
+    as_dir = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0)
+    leaf = os.O_RDONLY | no_follow | getattr(os, "O_NONBLOCK", 0)
+    steps = [(part, as_dir | no_follow) for part in parent.parts[1:]] + [(path.name, leaf)]
+    fd = os.open(parent.anchor, as_dir)
+    walked = Path(parent.anchor)
+    try:
+        for part, flags in steps:
+            walked = walked / part
+            try:
+                child = os.open(part, flags, dir_fd=fd)
+            except OSError as error:
+                if error.errno in (errno.ELOOP, errno.ENOTDIR) and walked.is_symlink():
+                    raise _SymlinkMoved(str(walked)) from None
+                raise
+            os.close(fd)
+            fd = child
+        result, fd = fd, -1
+        return result
+    finally:
+        if fd >= 0:
+            os.close(fd)
+
+
 def read_record(path: Path | None) -> dict[str, Any] | Decision:
     """Load one ruling record; absence refuses, unreadable is unknown.
 
@@ -109,14 +157,15 @@ def read_record(path: Path | None) -> dict[str, Any] | Decision:
     """
     if path is None:
         return _refuse("no recorded ruling supplied")
-    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    if os.path.islink(path):
+        return _refuse("ruling record is a symlink")
     try:
-        fd = os.open(path, flags)
+        fd = _open_without_following(Path(path))
     except FileNotFoundError:
         return _refuse("no recorded ruling at the given path")
+    except _SymlinkMoved:
+        return _refuse("ruling record path changed to a symlink while opening")
     except OSError as error:
-        if os.path.islink(path):
-            return _refuse("ruling record is a symlink")
         return Decision(Verdict.UNKNOWN, f"ruling record unreadable ({type(error).__name__})")
     try:
         if not stat.S_ISREG(os.fstat(fd).st_mode):
@@ -140,6 +189,12 @@ def read_record(path: Path | None) -> dict[str, Any] | Decision:
         record = json.loads(data)
     except (UnicodeDecodeError, json.JSONDecodeError):
         return _refuse("ruling record is not valid JSON")
+    except RecursionError:
+        # Deep nesting well under 64 KiB exhausts the parser's stack (item 5).
+        return _refuse("ruling record nests too deeply")
+    except ValueError:
+        # e.g. an integer beyond the int-string conversion limit (item 5).
+        return _refuse("ruling record holds an out-of-range number")
     if not isinstance(record, dict):
         return _refuse("ruling record is not a JSON object")
     return record
@@ -217,7 +272,7 @@ def validate(record: Mapping[str, Any], binding: Binding) -> Decision:
         return _refuse("record is not yet valid")
     if binding.now >= end:
         return _refuse("record is stale (validity window has ended)")
-    return Decision(Verdict.AUTHORIZED, "authorized by owner", reference)
+    return Decision(Verdict.AUTHORIZED, VALIDATED, reference)
 
 
 def decide(path: Path | None, binding: Binding) -> Decision:
@@ -227,27 +282,61 @@ def decide(path: Path | None, binding: Binding) -> Decision:
     return validate(loaded, binding)
 
 
-def invoke(path: Path | None, binding: Binding,
-           callbacks: Mapping[str, Callable[[], Any]],
-           clock: Callable[[], datetime] | None = None) -> tuple[Decision, Any]:
-    """Run ``callbacks[binding.operation]`` only after a fresh authorization.
+Callback = Callable[[Binding], Any]
+CallbackKey = tuple[str, str]
+# Optional second check on a validated record (the comment verifier in run mode).
+Verifier = Callable[[Mapping[str, Any], Binding], Decision]
 
-    The record is re-read and, when ``clock`` is given, the time is read again
-    after that load, so a ruling that expired or changed since an earlier check
-    refuses. The callback is not looked up, let alone called, unless the record
-    authorizes this exact operation. An authorized operation with no
-    registered callback reports unknown rather than success.
+
+def invoke(path: Path | None, binding: Binding,
+           callbacks: Mapping[CallbackKey, Callback],
+           clock: Callable[[], datetime],
+           head: Callable[[], "str | Decision | None"],
+           verify: Verifier | None = None) -> tuple[Decision, Any]:
+    """Run ``callbacks[(lane, operation)]`` only after a fresh authorization.
+
+    The (slow, networked) ``verify`` runs first; then, immediately before the
+    callback, the record must be byte-for-byte the verified one and the clock
+    and executing head are read again (item 4), so a ruling that expired or
+    changed, or code that moved, since an earlier check refuses. ``clock`` and
+    ``head`` are required: there is no reuse of the binding's earlier values.
+    The callback is looked up by (lane, operation) and receives the validated
+    binding (item 2). An authorized step with no registered callback reports
+    unknown rather than success.
     """
     loaded = read_record(path)
     if isinstance(loaded, Decision):
         return loaded, None
-    if clock is not None:
-        binding = replace(binding, now=clock())
+    verified: Decision | None = None
+    if verify is not None:
+        # The comment check is slow (network). It runs FIRST, on a record that
+        # validates now, and everything local is re-read after it, so nothing
+        # can expire or move between the last check and the launch.
+        first = validate(loaded, replace(binding, now=clock()))
+        if not first.authorized:
+            return first, None
+        verified = verify(loaded, binding)
+        if not verified.authorized:
+            return verified, None
+        again = read_record(path)
+        if isinstance(again, Decision):
+            return again, None
+        if again != loaded:
+            return _refuse("ruling record changed while its comment was verified"), None
+    current = head()
+    if isinstance(current, Decision):
+        # The caller's own launch-time refusal (e.g. gate code no longer HEAD's).
+        return current, None
+    if current is None:
+        return Decision(Verdict.UNKNOWN, "code head unavailable at launch"), None
+    binding = replace(binding, now=clock(), head=current)
     decision = validate(loaded, binding)
     if not decision.authorized:
         return decision, None
-    callback = callbacks.get(binding.operation)
+    if verified is not None:
+        decision = verified
+    callback = callbacks.get((binding.lane, binding.operation))
     if callback is None:
-        return Decision(Verdict.UNKNOWN, "no measured native callback registered for this operation",
+        return Decision(Verdict.UNKNOWN, "no measured native callback registered for this lane and operation",
                         decision.reference), None
-    return decision, callback()
+    return decision, callback(binding)

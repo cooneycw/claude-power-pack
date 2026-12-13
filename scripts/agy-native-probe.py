@@ -1,30 +1,37 @@
 #!/usr/bin/env python3
-"""Default-refusing entry for a native AGY probe (#1889 B2b-2a).
+"""Default-refusing entry for a native AGY probe (#1889 B2b-2a, B2b-2b).
 
 Every native AGY step (version, help, login, dedicated file-token setup, the
-skill run) must pass a structured recorded owner ruling first, in both
-authentication lanes. This entry is that gate. It never stats or reads a
-credential store, HOME path or AGY configuration, and B2b-2a registers NO real
-native callback: an authorized ``run`` reports unknown until B2b-2b registers
-measured argv under its own ruling.
+skill run) must pass a structured ruling record first, in both
+authentication lanes. ``check`` validates the record offline. ``run`` also
+verifies, through GitHub, that the cited comment is a current owner-account
+ruling restating the record (lib/host_update/probe_ruling.py), then re-reads
+the record, clock and executing head immediately before the callback.
 
-Verdict line, one per invocation:
-  AGY_PROBE_GATE: authorized - <who> (<reference>)        exit 0
-  AGY_PROBE_GATE: refused - <reason>                      exit 1
-  AGY_PROBE_GATE: unknown - <reason>                      exit 4
-``run`` adds ``AGY_PROBE: ...`` after an authorized gate.
+B2b-2b registers measured callbacks for the ambient-session lane only:
+version, help and skill-run (lib/host_update/probe_native.py). login and the
+dedicated setup stay unregistered and report unknown.
+
+Verdict lines:
+  AGY_PROBE_GATE: authorized - <what was checked> (<reference>)   exit 0
+  AGY_PROBE_GATE: refused - <reason>                              exit 1
+  AGY_PROBE_GATE: unknown - <reason>                              exit 4
+``run`` prints exactly ONE gate line, from the final decision taken just
+before launch, then ``AGY_PROBE: ran <op> - <facts>`` (exit 0) or
+``AGY_PROBE: failed - <reason>`` (exit 1).
 
 ``--head`` and ``--now`` are fixture inputs for ``check`` only. ``run`` refuses
-them and always binds the real checkout head and the real clock, read again
-immediately before the callback.
+them. ``run`` also refuses when any of its own files (GATE_PATHS) differs from
+HEAD's blob, or when HEAD is not this CPP checkout's own.
 """
 #: NEGATIVE-CONTROL: controls/agy-native-probe-gate
-#: HOST-SURFACE: note - reads only the --ruling file it is given; no HOME, credential or AGY config access
-#: HOST-SURFACE: note - B2b-2a launches no native process; git rev-parse resolves the CPP head when --head is absent
+#: HOST-SURFACE: note - check reads only the --ruling file and git; no HOME or credential access (audited test)
+#: HOST-SURFACE: note - run launches agy (ambient sign-in) and reads one installed AGY SKILL.md; no credential file
 
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import shutil
 import subprocess
@@ -36,7 +43,9 @@ from typing import Any
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
+sys.dont_write_bytecode = True
 
+from lib.host_update import probe_native, probe_ruling  # noqa: E402
 from lib.host_update.probe_authority import (  # noqa: E402
     LANES,
     OPERATIONS,
@@ -47,25 +56,77 @@ from lib.host_update.probe_authority import (  # noqa: E402
     invoke,
 )
 
-# Real native callbacks, keyed by operation. Empty by design in B2b-2a: argv
-# must come from syntax measured on the agy version in use and authorized by a
-# new ruling (B2b-2b). An authorized operation without one reports unknown.
-NATIVE_CALLBACKS: Mapping[str, Callable[[], Any]] = {}
+# Real native callbacks, keyed by (lane, operation). Only measured argv is
+# registered; an authorized step without one reports unknown.
+NATIVE_CALLBACKS: Mapping[tuple[str, str], Callable[[Binding], Any]] = probe_native.CALLBACKS
+# The files whose bytes ARE the gate and its native steps: run refuses unless
+# each one's bytes equal HEAD's blob for that path (item 3). Neighbouring
+# adapters in lib/host_update are deliberately not listed.
+GATE_PATHS = ("scripts/agy-native-probe.py", "lib/agy_run.py", "lib/host_update/__init__.py",
+              "lib/host_update/probe_authority.py", "lib/host_update/probe_ruling.py",
+              "lib/host_update/probe_native.py")
 
 
-def code_head() -> str | None:
-    """Full HEAD of THIS checkout; inherited GIT_* overrides are dropped."""
+def _git(*args: str) -> subprocess.CompletedProcess | None:
     git = shutil.which("git")
     if git is None:
         return None
     env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
     try:
-        result = subprocess.run([git, "-C", str(ROOT), "rev-parse", "--verify", "HEAD^{commit}"],
-                                capture_output=True, text=True, timeout=10, check=False, env=env)
+        return subprocess.run([git, "-C", str(ROOT), *args], capture_output=True, text=True,
+                              timeout=10, check=False, env=env)
     except (OSError, subprocess.SubprocessError):
         return None
+
+
+def code_head() -> str | None:
+    """Full HEAD of THIS checkout; inherited GIT_* overrides are dropped.
+
+    The checkout's top level must be ROOT itself, so a copy of the script
+    inside some other repository never borrows that repository's HEAD.
+    """
+    top = _git("rev-parse", "--show-toplevel")
+    if top is None or top.returncode != 0:
+        return None
+    if Path(top.stdout.strip()).resolve() != ROOT:
+        return None
+    result = _git("rev-parse", "--verify", "HEAD^{commit}")
+    if result is None or result.returncode != 0:
+        return None
     head = result.stdout.strip()
-    return head if result.returncode == 0 and head else None
+    return head or None
+
+
+def gate_code_state() -> Decision | None:
+    """None when every gate file's bytes equal HEAD's blob; otherwise why not.
+
+    Bytes are compared directly with ``git cat-file`` output, so index flags
+    such as assume-unchanged or skip-worktree cannot hide a change.
+    """
+    for relative in GATE_PATHS:
+        blob = _git_bytes("cat-file", "blob", f"HEAD:{relative}")
+        if blob is None:
+            return Decision(Verdict.UNKNOWN, "gate code state unreadable (no HEAD blob for a gate file)")
+        try:
+            current = (ROOT / relative).read_bytes()
+        except OSError:
+            return Decision(Verdict.REFUSED, f"gate code differs from HEAD ({relative} unreadable)")
+        if current != blob:
+            return Decision(Verdict.REFUSED, f"gate code differs from HEAD ({relative})")
+    return None
+
+
+def _git_bytes(*args: str) -> bytes | None:
+    git = shutil.which("git")
+    if git is None:
+        return None
+    env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+    try:
+        result = subprocess.run([git, "-C", str(ROOT), *args], capture_output=True, timeout=10,
+                                check=False, env=env)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return result.stdout if result.returncode == 0 else None
 
 
 def utc_now() -> datetime:
@@ -87,6 +148,26 @@ def one_line(text: str) -> str:
     return "".join(ch if ch.isprintable() else f"\\x{ord(ch):02x}" for ch in text)
 
 
+class _Failed:
+    """A launched step whose evidence was negative or unexaminable."""
+
+    def __init__(self, reason: str):
+        self.reason = reason
+
+
+def _catching(callback: Callable[[Binding], Any]) -> Callable[[Binding], Any]:
+    def wrapped(binding: Binding) -> Any:
+        try:
+            return callback(binding)
+        except probe_native.ProbeFailed as failure:
+            return _Failed(str(failure))
+        except Exception as error:  # noqa: BLE001 - keep the one-verdict protocol
+            # The step launched; whatever broke, report it as a failure with a
+            # fixed reason (the type only), never a traceback with no verdict.
+            return _Failed(f"native step raised {type(error).__name__}")
+    return wrapped
+
+
 def report(decision: Decision) -> int:
     if decision.authorized:
         print(one_line(f"AGY_PROBE_GATE: authorized - {decision.reason} ({decision.reference})"))
@@ -96,10 +177,12 @@ def report(decision: Decision) -> int:
 
 
 def main(argv: list[str] | None = None,
-         callbacks: Mapping[str, Callable[[], Any]] | None = None) -> int:
+         callbacks: Mapping[tuple[str, str], Callable[[Binding], Any]] | None = None,
+         verifier: Callable[[Mapping[str, Any], Binding], Decision] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("mode", nargs="?", choices=("check", "run"), default="check",
-                        help="check (default) only validates; run also invokes the operation's callback")
+                        help="check (default) only validates the record; run also verifies the "
+                             "comment and invokes the step")
     parser.add_argument("--ruling", type=Path, help="structured ruling record (JSON)")
     parser.add_argument("--lane", required=True, help="|".join(sorted(LANES)))
     parser.add_argument("--operation", required=True, help="|".join(sorted(OPERATIONS)))
@@ -114,7 +197,7 @@ def main(argv: list[str] | None = None,
 
     head = args.head if args.head is not None else code_head()
     if head is None:
-        return report(Decision(Verdict.UNKNOWN, "code head unavailable (git missing or not a checkout)"))
+        return report(Decision(Verdict.UNKNOWN, "code head unavailable (git missing or not this CPP checkout)"))
     now = parse_now(args.now)
     if now is None:
         return report(Decision(Verdict.UNKNOWN, "--now is not an ISO 8601 instant with timezone"))
@@ -124,17 +207,29 @@ def main(argv: list[str] | None = None,
         return report(decide(args.ruling, binding))
 
     gate = decide(args.ruling, binding)
-    code = report(gate)
     if not gate.authorized:
-        return code
-    # invoke() re-validates immediately before the callback, so a record that
-    # changed or expired since the line above still refuses.
+        return report(gate)
+    state = gate_code_state()
+    if state is not None:
+        return report(state)
     registry = NATIVE_CALLBACKS if callbacks is None else callbacks
-    decision, result = invoke(args.ruling, binding, registry, clock=utc_now)
+    check_comment = verifier if verifier is not None else probe_ruling.verify
+    # invoke() re-reads the record, clock and head immediately before the
+    # callback; the ONE gate line below is that final decision (item 7).
+    def head_with_clean_code() -> str | Decision | None:
+        # Read at launch, AFTER the slow comment lookup: the gate files must
+        # still equal HEAD's blobs then, not only before it (pass-3 F1).
+        return gate_code_state() or code_head()
+
+    decision, result = invoke(args.ruling, binding, {key: _catching(fn) for key, fn in registry.items()},
+                              clock=utc_now, head=head_with_clean_code, verify=check_comment)
+    code = report(decision)
     if not decision.authorized:
-        print(one_line(f"AGY_PROBE: {decision.verdict.value} - {decision.reason}"))
-        return decision.exit_code
-    print(one_line(f"AGY_PROBE: ran {args.operation} - {result!r}"))
+        return code
+    if isinstance(result, _Failed):
+        print(one_line(f"AGY_PROBE: failed - {result.reason}"))
+        return 1
+    print(one_line(f"AGY_PROBE: ran {args.operation} - {json.dumps(result, sort_keys=True, default=repr)}"))
     return 0
 
 

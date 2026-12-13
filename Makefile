@@ -175,6 +175,21 @@ CICD_TIMEOUT_TESTS ?= tests/test_manifest.py tests/test_runner.py::TestTestStepB
 test-cicd-timeouts:
 	uv run --extra dev pytest -q $(CICD_TIMEOUT_TESTS) $(PYTEST_ARGS)
 
+.PHONY: test-copilot test-copilot-controls test-copilot-adapters
+
+## verify-coverage: utility test-copilot - focused fake-gateway and actual launcher/receipt reader tests; full test owns the gate
+test-copilot:
+	uv run --extra dev pytest -q tests/test_copilot.py $(PYTEST_ARGS)
+
+## verify-coverage: excluded test-copilot-controls - focused registered control already exercised by negative-controls
+test-copilot-controls:
+	python3 scripts/check-negative-controls.py --strict --control controls/copilot-run
+	python3 scripts/check-negative-controls.py --strict --control controls/counter-model-gateway
+
+## verify-coverage: utility test-copilot-adapters - focused existing adapter and receipt guard compatibility; full test owns gate
+test-copilot-adapters:
+	uv run --extra dev pytest -q tests/test_counter_model_adapters.py tests/test_counter_model_review_guards.py $(PYTEST_ARGS)
+
 ## verify-coverage: excluded test-counter-model-facts - optional focused selection; full test and negative-controls execute the same subjects
 .PHONY: test-counter-model-facts
 test-counter-model-facts:

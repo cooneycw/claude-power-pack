@@ -40,6 +40,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -5546,3 +5547,300 @@ class TestIssue1260MessagingNeitherLosesNorFabricatesState:
         finally:
             root.chmod(0o700)
         assert _verdict(p) == "error", p.stdout
+
+
+# ---------------------------------------------------------------------------
+# Issue #2072: Codex workers are woken by their SENDER (`codex queue`), never by
+# their own shell watch. Measured on codex-cli 0.177.4 (see
+# docs/measurements/flow-wave/issue-2072-codex-wake.md): an idle Codex session
+# takes no turn when a background watch it started exits, while `codex queue
+# --thread <id>` starts one in 1-11 s.
+# ---------------------------------------------------------------------------
+
+CODEX_THREAD = "00000000-2072-7000-8000-00000000c0de"  # synthetic, never a real thread
+
+# send/watch take flock; the sender wake reads the registry, which needs jq.
+requires_codex_wake_tools = pytest.mark.skipif(
+    shutil.which("bash") is None or shutil.which("flock") is None
+    or shutil.which("jq") is None,
+    reason="requires bash, flock and jq on PATH",
+)
+
+
+def _codex_stub(tmp: Path, rc: int = 0) -> Path:
+    """A `codex` stand-in that records its argv and exits with ``rc``."""
+    bindir = tmp / "bin"
+    bindir.mkdir(exist_ok=True)
+    stub = bindir / "codex"
+    log = tmp / "codex-argv"
+    stub.write_text(
+        "#!/bin/bash\n"
+        f"printf '%s\\n' \"$@\" >> {log}\n"
+        "echo '--' >> " + str(log) + "\n"
+        f"[ {rc} -eq 0 ] || echo 'stub refusal: no rollout found' >&2\n"
+        f"exit {rc}\n"
+    )
+    stub.chmod(0o755)
+    return stub
+
+
+def _codex_env(tmp: Path, **extra: str) -> dict[str, str]:
+    env = os.environ.copy()
+    env.pop("FLOW_WAVE_MAILBOX_DIR", None)
+    env.pop("CODEX_THREAD_ID", None)
+    env.update(
+        {
+            "FLOW_WAVE_REGISTRY_DIR": str(tmp / "reg"),
+            "FLOW_WAVE_SOCK_DIR": str(tmp / "socks"),
+            "FLOW_WAVE_HOST": "testhost",
+            "CLAUDE_PID": "4242",
+            "FLOW_WAVE_LIVE_PIDS": "4242",
+            "FLOW_WAVE_PID_STARTTIMES": "4242=witness-4242",
+        }
+    )
+    env.update(extra)
+    return env
+
+
+def _sh(script: Path, env: dict[str, str], *args: str):
+    return subprocess.run(
+        ["bash", str(script), *args],
+        capture_output=True, text=True, env=env, check=False, timeout=60,
+    )
+
+
+def _register(tmp: Path, role: str, wave: str, codex_thread: str | None) -> None:
+    extra = {"CODEX_THREAD_ID": codex_thread} if codex_thread else {}
+    p = _sh(REGISTRY, _codex_env(tmp, **extra), "register", role, "--wave", wave,
+            "--cwd", str(tmp))
+    assert re.search(r"^FLOW_WAVE: (registered|updated)$", p.stdout, re.M), p.stdout + p.stderr
+
+
+@requires_codex_wake_tools
+class TestCodexSenderWake:
+    def test_send_to_a_codex_role_queues_a_wake_on_its_thread(self, tmp_path: Path) -> None:
+        wave = unique_wave()
+        stub = _codex_stub(tmp_path)
+        _register(tmp_path, "cx", wave, CODEX_THREAD)
+        p = _sh(MAILBOX, _codex_env(tmp_path, FLOW_WAVE_CODEX_BIN=str(stub)),
+                "send", "--to", "cx", "--wave", wave, "--body", "assignment")
+        assert p.returncode == 0, p.stderr
+        assert _verdict(p) == "sent"
+        assert _detail(p, "FLOW_MAILBOX_NOTIFY") == "queued"
+        assert _detail(p, "FLOW_MAILBOX_NOTIFY_THREAD") == CODEX_THREAD
+        argv = (tmp_path / "codex-argv").read_text().splitlines()
+        assert argv[:3] == ["queue", "--thread", CODEX_THREAD]
+        msg = argv[argv.index("--message") + 1]
+        assert f"role 'cx' in wave '{wave}'" in msg
+        # The hint carries an absolute path: a Codex worker may not have the
+        # helper on PATH (measured: the e2e worker ran the hinted path as-is).
+        assert f"{MAILBOX.resolve()} read --role cx --wave {wave}" in msg
+        assert "Queued is not read" in p.stderr
+
+    def test_send_to_a_non_codex_role_never_runs_codex(self, tmp_path: Path) -> None:
+        """Negative control: the queue must fire only for a Codex role."""
+        wave = unique_wave()
+        stub = _codex_stub(tmp_path)
+        _register(tmp_path, "cl", wave, None)
+        p = _sh(MAILBOX, _codex_env(tmp_path, FLOW_WAVE_CODEX_BIN=str(stub)),
+                "send", "--to", "cl", "--wave", wave, "--body", "assignment")
+        assert _verdict(p) == "sent"
+        assert _detail(p, "FLOW_MAILBOX_NOTIFY") == "none"
+        assert not (tmp_path / "codex-argv").exists()
+
+    def test_a_refused_queue_is_an_error_not_a_wake(self, tmp_path: Path) -> None:
+        """Red case: codex refusing the queue must never read as queued."""
+        wave = unique_wave()
+        stub = _codex_stub(tmp_path, rc=1)
+        _register(tmp_path, "cx", wave, CODEX_THREAD)
+        p = _sh(MAILBOX, _codex_env(tmp_path, FLOW_WAVE_CODEX_BIN=str(stub)),
+                "send", "--to", "cx", "--wave", wave, "--body", "assignment")
+        # Stored, so exit 0 and `sent` (a non-zero exit invites a duplicate
+        # re-send) - but the notify line and stderr say it was NOT woken.
+        assert p.returncode == 0
+        assert _verdict(p) == "sent"
+        assert _detail(p, "FLOW_MAILBOX_NOTIFY") == "failed"
+        assert "ERROR" in p.stderr and "UNCONFIRMED" in p.stderr
+        assert "stub refusal" in p.stderr
+        box = tmp_path / "reg" / wave / "outbox-cx.md"
+        assert "assignment" in box.read_text()
+
+    def test_no_codex_cli_reports_unavailable(self, tmp_path: Path) -> None:
+        wave = unique_wave()
+        assert not (tmp_path / "nope").exists()  # precondition: no codex CLI there
+        _register(tmp_path, "cx", wave, CODEX_THREAD)
+        p = _sh(MAILBOX, _codex_env(tmp_path, FLOW_WAVE_CODEX_BIN=str(tmp_path / "nope")),
+                "send", "--to", "cx", "--wave", wave, "--body", "assignment")
+        assert _detail(p, "FLOW_MAILBOX_NOTIFY") == "unavailable"
+        assert "NOTHING will wake it" in p.stderr
+
+
+@requires_codex_wake_tools
+class TestCodexWatchRefusal:
+    def test_consume_watch_inside_codex_is_refused_and_consumes_nothing(
+        self, tmp_path: Path
+    ) -> None:
+        wave = unique_wave()
+        _run(tmp_path, "send", "--wave", wave, "--to", "w", "--body", "mail")
+        before = _run(tmp_path, "list", "--wave", wave)
+        # precondition: one unread message is waiting, so a consuming watch WOULD fire
+        assert re.search(r"outbox-w\.md\s+1\s+0\s+1\s", before.stdout), before.stdout
+        p = _run(tmp_path, "watch", "--role", "w", "--wave", wave, "--consume",
+                 "--timeout", "3", "--interval", "1",
+                 env_extra={"CODEX_THREAD_ID": CODEX_THREAD})
+        assert p.returncode == 11, p.stderr
+        assert _verdict(p) == "refused"
+        assert "#2072" in p.stderr
+        lst = _run(tmp_path, "list", "--wave", wave)
+        assert re.search(r"outbox-w\.md\s+1\s+0\s+1\s", lst.stdout), lst.stdout
+
+    def test_the_same_watch_outside_codex_consumes(self, tmp_path: Path) -> None:
+        """Negative control for the refusal: without CODEX_THREAD_ID the identical
+        call fires on the waiting mail and marks it read."""
+        wave = unique_wave()
+        _run(tmp_path, "send", "--wave", wave, "--to", "w", "--body", "mail")
+        p = _run(tmp_path, "watch", "--role", "w", "--wave", wave, "--consume",
+                 "--timeout", "3", "--interval", "1")
+        assert p.returncode == 0, p.stderr
+        assert _verdict(p) == "mail"
+        lst = _run(tmp_path, "list", "--wave", wave)
+        assert re.search(r"outbox-w\.md\s+1\s+\d+\s+0\s", lst.stdout), lst.stdout
+
+    def test_peek_watch_inside_codex_runs_with_a_note(self, tmp_path: Path) -> None:
+        wave = unique_wave()
+        _run(tmp_path, "send", "--wave", wave, "--to", "w", "--body", "mail")
+        p = _run(tmp_path, "watch", "--role", "w", "--wave", wave, "--peek",
+                 "--timeout", "3", "--interval", "1",
+                 env_extra={"CODEX_THREAD_ID": CODEX_THREAD})
+        assert _verdict(p) == "mail", p.stdout + p.stderr
+        assert "will NOT wake" in p.stderr
+
+    def test_allow_override_restores_the_consume_watch(self, tmp_path: Path) -> None:
+        wave = unique_wave()
+        _run(tmp_path, "send", "--wave", wave, "--to", "w", "--body", "mail")
+        p = _run(tmp_path, "watch", "--role", "w", "--wave", wave, "--consume",
+                 "--timeout", "3", "--interval", "1",
+                 env_extra={"CODEX_THREAD_ID": CODEX_THREAD,
+                            "FLOW_WAVE_WATCH_ALLOW_CODEX": "1"})
+        assert _verdict(p) == "mail", p.stdout + p.stderr
+
+
+@requires_codex_wake_tools
+def test_a_hung_queue_is_cut_off_and_reported_failed(tmp_path: Path) -> None:
+    """The sender must not hang on a codex that never answers (#2072)."""
+    wave = unique_wave()
+    _register(tmp_path, "cx", wave, CODEX_THREAD)
+    hang = tmp_path / "bin" / "codex"
+    hang.parent.mkdir(exist_ok=True)
+    hang.write_text("#!/bin/bash\nexec sleep 30\n")
+    hang.chmod(0o755)
+    t0 = time.time()
+    p = _sh(MAILBOX, _codex_env(tmp_path, FLOW_WAVE_CODEX_BIN=str(hang),
+                                FLOW_WAVE_CODEX_QUEUE_TIMEOUT="1"),
+            "send", "--to", "cx", "--wave", wave, "--body", "assignment")
+    assert time.time() - t0 < 15
+    assert _detail(p, "FLOW_MAILBOX_NOTIFY") == "failed"
+    assert "exited 124" in p.stderr
+
+
+def _hint_read_command(tmp: Path) -> str:
+    argv = (tmp / "codex-argv").read_text().splitlines()
+    msg = argv[argv.index("--message") + 1]
+    return msg.split("Read it now: ", 1)[1]
+
+
+@requires_codex_wake_tools
+def test_the_orchestrators_hinted_read_command_works_when_executed(tmp_path: Path) -> None:
+    """Counter-model review (#2072): the hint for the orchestrator's per-writer
+    inbox must carry --from, or the woken session's read is refused."""
+    wave = unique_wave()
+    stub = _codex_stub(tmp_path)
+    _register(tmp_path, "orchestrator", wave, CODEX_THREAD)
+    p = _sh(MAILBOX, _codex_env(tmp_path, FLOW_WAVE_CODEX_BIN=str(stub)),
+            "send", "--to", "orchestrator", "--from", "w1", "--wave", wave,
+            "--body", "PLAN-FOR-GATE")
+    assert _detail(p, "FLOW_MAILBOX_NOTIFY") == "queued", p.stderr
+    cmd = _hint_read_command(tmp_path)
+    assert "--from w1" in cmd
+    r = subprocess.run(["bash", "-c", cmd], capture_output=True, text=True,
+                       env=_codex_env(tmp_path), check=False, timeout=60)
+    assert r.returncode == 0, r.stderr
+    assert "PLAN-FOR-GATE" in r.stdout
+
+
+@requires_codex_wake_tools
+def test_the_hinted_path_survives_a_directory_with_spaces(tmp_path: Path) -> None:
+    root = tmp_path / "CPP checkout" / "scripts"
+    root.mkdir(parents=True)
+    for src in (MAILBOX, REGISTRY):
+        dst = root / src.name
+        dst.write_bytes(src.read_bytes())
+        dst.chmod(0o755)
+    assert " " in str(root)  # precondition: the path really needs quoting
+    wave = unique_wave()
+    stub = _codex_stub(tmp_path)
+    env = _codex_env(tmp_path, FLOW_WAVE_CODEX_BIN=str(stub))
+    reg = _sh(root / REGISTRY.name, {**env, "CODEX_THREAD_ID": CODEX_THREAD},
+              "register", "cx", "--wave", wave, "--cwd", str(tmp_path))
+    assert "FLOW_WAVE: registered" in reg.stdout, reg.stderr
+    _sh(root / MAILBOX.name, env, "send", "--to", "cx", "--wave", wave, "--body", "SPACED")
+    r = subprocess.run(["bash", "-c", _hint_read_command(tmp_path)], capture_output=True,
+                       text=True, env=env, check=False, timeout=60)
+    assert r.returncode == 0, r.stderr
+    assert "SPACED" in r.stdout
+
+
+@requires_codex_wake_tools
+def test_a_term_ignoring_queue_is_killed_after_the_grace(tmp_path: Path) -> None:
+    """Counter-model review (#2072): TERM alone did not bound `send`."""
+    wave = unique_wave()
+    _register(tmp_path, "cx", wave, CODEX_THREAD)
+    stub = tmp_path / "bin" / "codex"
+    stub.parent.mkdir(exist_ok=True)
+    stub.write_text("#!/bin/bash\ntrap '' TERM\nwhile :; do sleep 0.1; done\n")
+    stub.chmod(0o755)
+    t0 = time.time()
+    p = _sh(MAILBOX, _codex_env(tmp_path, FLOW_WAVE_CODEX_BIN=str(stub),
+                                FLOW_WAVE_CODEX_QUEUE_TIMEOUT="1"),
+            "send", "--to", "cx", "--wave", wave, "--body", "assignment")
+    assert time.time() - t0 < 15
+    assert _detail(p, "FLOW_MAILBOX_NOTIFY") == "failed"
+    assert "exited 124" in p.stderr
+
+
+@requires_codex_wake_tools
+def test_an_unreadable_registry_reports_unknown_not_none(tmp_path: Path) -> None:
+    """Counter-model review (#2072): "could not check" is not "not Codex"."""
+    wave = unique_wave()
+    stub = _codex_stub(tmp_path)
+    (tmp_path / "reg").mkdir()
+    (tmp_path / "reg" / "registry.json").write_text("{ not json")
+    p = _sh(MAILBOX, _codex_env(tmp_path, FLOW_WAVE_CODEX_BIN=str(stub)),
+            "send", "--to", "cx", "--wave", wave, "--body", "assignment")
+    assert _verdict(p) == "sent"
+    assert _detail(p, "FLOW_MAILBOX_NOTIFY") == "unknown"
+    assert "could not ask the registry" in p.stderr
+    assert not (tmp_path / "codex-argv").exists()
+
+
+@requires_codex_wake_tools
+def test_a_released_codex_role_is_never_queued_until_it_re_registers(tmp_path: Path) -> None:
+    """Counter-model review pass 2 (#2072): a released registration keeps its
+    thread, and a queue to an abandoned thread runs a hidden, tool-capable turn
+    there - measured after /clear. Never queue a role that is not live."""
+    wave = unique_wave()
+    stub = _codex_stub(tmp_path)
+    env = _codex_env(tmp_path, FLOW_WAVE_CODEX_BIN=str(stub))
+    _register(tmp_path, "cx", wave, CODEX_THREAD)
+    rel = _sh(REGISTRY, env, "release", "cx", "--wave", wave)
+    assert "released" in rel.stdout, rel.stdout + rel.stderr
+    g = _sh(REGISTRY, env, "get", "cx", "--wave", wave)
+    # precondition: the released entry still carries the old thread
+    assert f"FLOW_WAVE_CODEX_THREAD={CODEX_THREAD}" in g.stdout, g.stdout
+    p = _sh(MAILBOX, env, "send", "--to", "cx", "--wave", wave, "--body", "first")
+    assert _verdict(p) == "sent"
+    assert _detail(p, "FLOW_MAILBOX_NOTIFY") == "not-live"
+    assert not (tmp_path / "codex-argv").exists(), "a released thread was queued"
+    _register(tmp_path, "cx", wave, CODEX_THREAD)
+    p2 = _sh(MAILBOX, env, "send", "--to", "cx", "--wave", wave, "--body", "second")
+    assert _detail(p2, "FLOW_MAILBOX_NOTIFY") == "queued", p2.stderr

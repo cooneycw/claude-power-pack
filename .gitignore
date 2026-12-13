@@ -52,6 +52,8 @@ desktop.ini
 
 # Project specific
 *.json
+!controls/copilot-run/control.json
+!controls/counter-model-gateway/control.json
 !/scripts/counter-model-codex-projection.json
 !controls/gh-pr-merge-coordination/skip-begin.json
 !controls/gh-pr-merge-coordination/legacy-anchor.json
