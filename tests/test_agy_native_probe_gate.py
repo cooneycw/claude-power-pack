@@ -889,6 +889,7 @@ def test_gh_fetch_pins_github_com_and_drops_an_inherited_gh_host(tmp_path, monke
     gh.write_text(f"#!/bin/sh\necho \"$* GH_HOST=${{GH_HOST:-unset}}\" > {log}\necho '{{}}'\n")
     gh.chmod(0o755)
     monkeypatch.setenv("PATH", str(fake))
+    assert shutil.which("gh") == str(gh)  # precondition: only the fixture gh is reachable
     monkeypatch.setenv("GH_HOST", "ghe.example.invalid")
     assert pr.gh_fetch("repos/cooneycw/claude-power-pack/issues/comments/1", False) == {}
     assert log.read_text().strip() == ("api --hostname github.com repos/cooneycw/claude-power-pack/issues/comments/1 "
@@ -951,6 +952,7 @@ def test_gh_fetch_undecodable_output_is_a_fetch_error(stream, tmp_path, monkeypa
     gh.write_text(f"#!/bin/sh\nprintf '\\377\\376'{redirect}\nexit 0\n")
     gh.chmod(0o755)
     monkeypatch.setenv("PATH", str(fake))
+    assert shutil.which("gh") == str(gh)  # precondition: only the fixture gh is reachable
     raw = subprocess.run([str(gh)], capture_output=True).__getattribute__(stream)
     assert raw == b"\xff\xfe"  # precondition: the fixture really emits invalid UTF-8
     with pytest.raises(pr.FetchError):

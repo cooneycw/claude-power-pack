@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 from datetime import datetime, timezone
@@ -99,6 +100,7 @@ def fake(tmp_path, monkeypatch):
     skill.parent.mkdir(parents=True)
     skill.write_text(SKILL)
     monkeypatch.setenv("PATH", f"{bindir}:/usr/bin:/bin")
+    assert shutil.which("agy") == str(agy)  # precondition: the fixture agy is the one found
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.setenv("FAKE_AGY_STATE", str(state))
     # FAKE_AGY_STATE is outside agy_run's child-env allowlist; pass it through for the fixture only.
