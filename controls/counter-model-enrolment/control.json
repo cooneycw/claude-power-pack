@@ -3,7 +3,7 @@
   "invocation": [
     "bash",
     "-c",
-    "export CPP_MODERN_RECEIPT_FIXTURE=\"${1%/controls/*}/tests/counter_model_fixtures.py\"; W=$(mktemp -d) || exit 9; cp -R \"$1\"/. \"$W\"/ || exit 9; cd \"$W\" || exit 9; bash ./setup.sh >/dev/null 2>&1 || exit 9; CPP=\"${2%/*}\"; CPP=\"${CPP%/*}\"; ARGS=\"\"; [ -f args.txt ] && ARGS=$(cat args.txt); [ ! -e \"$W/no-coordination-admission\" ] || exit 9; CPP_COORDINATION_ADMISSION_FILE=\"$W/no-coordination-admission\" FLOW_GATE_CPP_DIR=\"\" CM_RECEIPT_HELPER=\"$CPP/scripts/counter-model-receipt.py\" bash \"$2\" $ARGS; rc=$?; rm -rf \"$W\"; exit $rc",
+    "export CPP_MODERN_RECEIPT_FIXTURE=\"${1%/controls/*}/tests/counter_model_fixtures.py\"; B=$(mktemp -d) || exit 9; trap 'rm -rf \"$B\"' EXIT; W=\"$B/w\"; T=\"$B/t\"; mkdir -p \"$W\" \"$T\" && chmod 0700 \"$T\" || exit 9; cp -R \"$1\"/. \"$W\"/ || exit 9; cd \"$W\" || exit 9; bash ./setup.sh >/dev/null 2>&1 || exit 9; CPP=\"${2%/*}\"; CPP=\"${CPP%/*}\"; ARGS=\"\"; [ -f args.txt ] && ARGS=$(cat args.txt); [ ! -e \"$W/no-coordination-admission\" ] || exit 9; TMPDIR=\"$T\" CPP_GATE_TMP_BUDGET_GIB=1 CPP_GATE_TMP_INODE_BUDGET=1000 CPP_COORDINATION_ADMISSION_FILE=\"$W/no-coordination-admission\" FLOW_GATE_CPP_DIR=\"\" CM_RECEIPT_HELPER=\"$CPP/scripts/counter-model-receipt.py\" bash \"$2\" $ARGS; rc=$?; exit $rc",
     "--",
     "{case}",
     "{gate}"
