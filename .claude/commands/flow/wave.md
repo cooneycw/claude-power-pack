@@ -163,20 +163,18 @@ re-briefs retain it. Unscoped lanes read UNKNOWN; supply `--repo` initially.
 
 ## Setup: the delivery lane (consume #676, do not reimplement)
 
-**Select the actual transport first (#1560).** Follow register.md's "Select the
-delivery transport first" procedure. For native Codex, persist each hello/brief,
-assignment, verdict and replan in the durable mailbox, notify the registry-held
-thread with an available native tool, then require that intended worker to read
-and acknowledge the matching wave/role/revision/assignment identity. Check the
-reply's actual transport source; send acceptance and aggregate `route=confirmed`
-do not establish this join. Set a finite wait budget and attempt limit before
-each handoff; missing tools or expired confirmation means pending/unavailable,
-with a preserved record and explicit orchestrator/user relay, not another watcher
-or indefinite polling. These are operator checks, not automated runtime enforcement.
+**Select the actual transport first (#1560, #2072).** Follow `register.md`'s
+transport procedure. A host Codex worker registers inside its session (recording
+its thread) and arms NO watch; `flow-wave-mailbox.sh send` wakes it via
+`codex queue` and prints `FLOW_MAILBOX_NOTIFY=`: `queued` is acceptance (not
+delivery); `failed` is unconfirmed (wait within budget, then relay);
+`unavailable`, `not-live` (released/stale: never queued), and `unknown` queued
+nothing (relay by hand). Confirmation remains the worker's matching reply/ack
+within a finite wait budget; otherwise relay explicitly (no extra watch or
+indefinite polling).
 
-The historical observations, socket/container discovery and shell watcher
-instructions below describe the Claude lane. They do not establish Codex native
-availability or idle wake. A native route never changes the shell `watch=` verdict.
+The observations, discovery, and shell watcher rules below apply to Claude; a
+Codex roster row shows `wake=codex-queue` or `wake=PASSIVE` instead of `watch=`.
 
 The roster says WHERE a worker is. It does not deliver, and on 2026-08-11 that
 gap cost ~2h: a written assignment sat undelivered while both sessions correctly
@@ -351,9 +349,9 @@ longer evidence about the watch at all. Read the two columns instead:
   is #814's residual gap showing, not a dead watch, and arming another watcher
   will not touch it. Ask the worker directly.
 
-For native Codex, none of those shell states decides delivery. Missing tools or
-an absent, stale or wrong-worker reply leaves the exact assignment unconfirmed;
-follow the bounded native escalation instead. A supervisor's ack is insufficient.
+Codex roles (#2072) have no shell watch: read `wake=codex-queue`/`wake=PASSIVE`
+and `FLOW_MAILBOX_NOTIFY=`. Failed/unavailable notify or missing/stale/wrong-worker
+reply means unconfirmed; relay by hand (supervisor ack is insufficient).
 
 ## Setup: the transition lexicon (consume #701, do not reimplement)
 
@@ -817,7 +815,7 @@ For each idle registered worker, pick the next startable issue subject to:
   heard of reports `unknown` and exits 0 - the routing question is then simply
   unanswered, and the judgment is yours.
 - **An assignment is not assigned until it is DELIVERED.** Send it by the
-  applicable transport procedure (native handoff above, or Claude's preference
+  applicable transport procedure (the Codex sender-side queue above, or Claude's preference
   order), and treat the intended worker's matching
   acknowledgement - not your own send - as the transition to in-flight. An
   issue marked assigned in your ledger whose box still shows `UNREAD` is the
@@ -1307,8 +1305,9 @@ issue ledger alone does not mean its runtime wave has been closed.
   roster entry said free, and the only tell was a cursor at 0 spotted by
   accident. For the Claude shell lane, treat `watch=ABSENT`, `watch=DEAD` or
   `watch=UNKNOWN` as a BLOCKER requiring its own watcher before assignment.
-  For native Codex, use the bounded native handoff; those shell states do not
-  decide availability. No matching intended-worker reply means unconfirmed.
+  Codex roles render `wake=codex-queue` or `wake=PASSIVE` (blocker, counted
+  unarmed); without a recorded thread they read `watch=ABSENT` (blocker, #2072).
+  No matching worker reply means unconfirmed.
 - **`DEAD` is the state the roster used to render as `armed` (#801), and the
   reason a heartbeat age is not evidence.** The watch is ONE-SHOT: one wake
   delivers every unread message and exits. Its heartbeat stamp looks fresh for

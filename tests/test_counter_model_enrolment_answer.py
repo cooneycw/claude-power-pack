@@ -14,6 +14,7 @@ from pathlib import Path
 import pytest
 
 from tests.counter_model_fixtures import modern_receipt
+from tests.gate_fixture_tmp import fixture_gate_tmp
 
 ROOT = Path(__file__).resolve().parents[1]
 GATE = Path(os.environ.get("CPP_ENROLMENT_TEST_GATE", ROOT / "scripts" / "flow-finish-gate.sh"))
@@ -164,6 +165,7 @@ def test_enrolment_answer_contract(tmp_path: Path, case: dict, mode: str) -> Non
     env = {key: os.environ[key] for key in ("PATH", "HOME") if key in os.environ}
     env.update(FLOW_GATE_CPP_DIR="", CM_RECEIPT_HELPER=str(helper),
                CPP_COORDINATION_ADMISSION_FILE=str(tmp_path / "admission-off"))
+    env.update(fixture_gate_tmp(tmp_path))  # its own scratch parent and budget (#2073)
     args = ["bash", str(GATE)]
     if mode == "enrolment":
         args += ["--enrolment-only", "--branch", branch]
@@ -228,6 +230,7 @@ def test_tied_heads_cannot_hide_an_escalation_or_an_invalid_review(tmp_path: Pat
     env = {key: os.environ[key] for key in ("PATH", "HOME") if key in os.environ}
     env.update(FLOW_GATE_CPP_DIR="", CM_RECEIPT_HELPER=str(HELPER),
                CPP_COORDINATION_ADMISSION_FILE=str(tmp_path / "off"))
+    env.update(fixture_gate_tmp(tmp_path))  # its own scratch parent and budget (#2073)
     args = ["bash", str(GATE)]
     if mode == "enrolment":
         args += ["--enrolment-only", "--branch", "master"]
