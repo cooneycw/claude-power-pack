@@ -155,7 +155,11 @@ def main():
     emit("isolation-env", policy="build-and-preflight", **environment_names(env, (
         "HOME", "DBUS_SESSION_BUS_ADDRESS", "XDG_RUNTIME_DIR", "XDG_CONFIG_HOME", "XDG_DATA_HOME",
         "XDG_STATE_HOME", "XDG_CACHE_HOME", "UV_CACHE_DIR")),
-        auto_update="no documented disable variable; version checked before each fresh invocation")
+        auto_update=(
+            "AGY_CLI_DISABLE_AUTO_UPDATE present in 1.5.30 updater code path (static, see "
+            "docs/measurements/agy-run/2026-12-12-auto-update-flag-static.md); runtime effect "
+            "not measured live; version checked before each fresh invocation"
+        ))
     copied = False
     created_skills_parent = False
 

@@ -25,7 +25,8 @@ that removes it and shows the others still refuse a planted write:
                     does not refuse.
 
 The child environment is built from an ALLOWLIST (PATH, HOME, LANG, TERM, XDG_*),
-never a denylist. CPP never reads, copies or moves agy's login: agy finds its own
+never a denylist, plus AGY_CLI_DISABLE_AUTO_UPDATE=true forced (caller values are
+ignored). CPP never reads, copies or moves agy's login: agy finds its own
 credential under the real HOME. This is not an OS read sandbox (trust parity, #2034).
 """
 from __future__ import annotations

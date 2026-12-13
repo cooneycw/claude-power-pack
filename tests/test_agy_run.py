@@ -130,17 +130,22 @@ def test_child_env_is_an_allowlist_injected_credentials_do_not_reach_agy(repo, t
     assert parent["ANTHROPIC_API_KEY"] and parent["GOOGLE_OAUTH_ACCESS_TOKEN"]
     fake = make_fake(tmp_path)
     agy_run.run(plan(repo, fake), parent)
-    child = record(fake)["env"]
-    allowed = {k for k in child if k in agy_run.ENV_ALLOWLIST or k.startswith("XDG_")}
-    assert set(child) - {"PWD", "SHLVL", "_", "LC_CTYPE"} == allowed | {
-        "AGY_CLI_DISABLE_AUTO_UPDATE"}
-    assert child["AGY_CLI_DISABLE_AUTO_UPDATE"] == "true"
-    for leaked in ("ANTHROPIC_API_KEY", "GOOGLE_OAUTH_ACCESS_TOKEN",
-                   "GOOGLE_APPLICATION_CREDENTIALS", "GEMINI_API_KEY", "GH_TOKEN",
-                   "HTTPS_PROXY", "CLAUDE_CODE_OAUTH_TOKEN"):
-        assert leaked not in child
-    assert child["HOME"] == "/nonexistent/agy-home", "agy keeps its own login under the real HOME"
-    assert child["XDG_CONFIG_HOME"] == "/x"
+    noise = {"PWD", "SHLVL", "_", "LC_CTYPE"}
+    version_env = json.loads((fake.parent / "version-record.json").read_text())["env"]
+    model_env = record(fake)["env"]
+    assert {k: v for k, v in version_env.items() if k not in noise} == {
+        k: v for k, v in model_env.items() if k not in noise
+    }
+    for phase, child in (("version", version_env), ("model", model_env)):
+        allowed = {k for k in child if k in agy_run.ENV_ALLOWLIST or k.startswith("XDG_")}
+        assert set(child) - noise == allowed | {"AGY_CLI_DISABLE_AUTO_UPDATE"}, phase
+        assert child["AGY_CLI_DISABLE_AUTO_UPDATE"] == "true", phase
+        for leaked in ("ANTHROPIC_API_KEY", "GOOGLE_OAUTH_ACCESS_TOKEN",
+                       "GOOGLE_APPLICATION_CREDENTIALS", "GEMINI_API_KEY", "GH_TOKEN",
+                       "HTTPS_PROXY", "CLAUDE_CODE_OAUTH_TOKEN"):
+            assert leaked not in child, (phase, leaked)
+        assert child["HOME"] == "/nonexistent/agy-home", "agy keeps its own login under the real HOME"
+        assert child["XDG_CONFIG_HOME"] == "/x", phase
 
 
 def test_a_denylist_would_have_leaked_an_unforeseen_name():  # negative-fixture: allow pure dict input, no PATH replaced
