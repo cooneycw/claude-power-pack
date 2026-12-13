@@ -43,8 +43,8 @@ Not available in AGY, and why:
   Claude-specific (hooks, native worktrees, the Claude helper install).
 - `/cpp:update` (AskUserQuestion, unmeasured on AGY), `/cpp:status` (Claude
   hooks and settings).
-- Every other family - a later stage decides it; `agy`, `codex`, `qwen` and
-  `gemma` orchestrate other harnesses and are not AGY workflows.
+- Every other family - a later stage decides it; `agy`, `codex`, `copilot`,
+  `qwen` and `gemma` orchestrate other harnesses and are not AGY workflows.
 
 The authoritative list, with each reason, is the inventory in
 `lib/antigravity_commands.py`; a test keeps this page's packaged list equal

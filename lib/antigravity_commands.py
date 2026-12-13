@@ -136,6 +136,7 @@ FAMILY_UNAVAILABLE: dict[str, str] = {
 FAMILY_UNAVAILABLE.update({
     "agy": "Orchestrates the agy CLI from another harness; circular inside AGY.",
     "codex": "Claude-side Codex orchestration; not an AGY workflow.",
+    "copilot": "Claude-side Copilot orchestration; not an AGY workflow.",
     "qwen": "Claude-supervised local-model lane; not an AGY workflow.",
     "gemma": "Claude-supervised local-model lane; not an AGY workflow.",
 })
