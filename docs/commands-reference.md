@@ -545,6 +545,16 @@ model, so neither command can produce a counter-model receipt or satisfy the
 conversation store, `search_web` egress, no OS read sandbox) and the live
 measurements are in the [runner reference](scripts/agy-run.md).
 
+### Copilot gateway children
+
+- `/copilot:ask` asks a read-only Claude child through the session's own gateway.
+- `/copilot:code_review` reviews a committed read-only snapshot and writes a counter-model receipt using authenticated, sealed gateway-log upstream identity.
+
+Both use the env-scrubbed `copilot-run.py`, stdin prompts and gateway-enforced
+session request caps. Missing proof refuses a receipt. See the
+[runner contract](scripts/copilot-run.md) and command documents for invocation,
+scope limits and producer qualification status.
+
 ### Local Qwen Orchestration (Tier 6, optional)
 
 - `/qwen:auto <ISSUE>` - Full issue lifecycle (8 steps, gated at Step 3/8) delegated to a locally hosted Qwen model (Ollama-served, driven through the Qwen Code CLI harness in headless stream-json mode; no cloud API key or per-token cost)
