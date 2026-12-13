@@ -21,6 +21,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.cli_inprocess import invoke
+
 ROOT = Path(__file__).resolve().parents[1]
 HELPER = ROOT / "scripts" / "flow-plan-record.py"
 
@@ -87,10 +89,13 @@ def repo(tmp_path: Path) -> Path:
     return r
 
 
-def helper(repo: Path, bindir: Path, *args: str) -> subprocess.CompletedProcess:
+def helper(repo: Path, bindir: Path, *args: str,
+           inprocess: bool = False) -> subprocess.CompletedProcess:
     env = {k: v for k, v in os.environ.items() if k not in {"CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID"}}
     env["CLAUDE_CODE_SESSION_ID"] = SESSION
     env["PATH"] = f"{bindir}{os.pathsep}{env.get('PATH', '')}"
+    if inprocess:
+        return invoke(HELPER, repo, args, env, includes_program_name=True)
     return subprocess.run(["python3", str(HELPER), *args], cwd=repo, capture_output=True,
                           text=True, env=env)
 
@@ -201,7 +206,9 @@ def test_a_malformed_plan_is_refused_and_writes_nothing(
         repo: Path, fake_gh: Path, tmp_path: Path, plan: str, said: str) -> None:
     assert helper(repo, fake_gh, "start", "42").returncode == 0
     assert not record(repo).exists()            # precondition: nothing written yet
-    proc = helper(repo, fake_gh, "approve", "42", "--plan", str(plan_file(tmp_path, plan)))
+    proc = helper(
+        repo, fake_gh, "approve", "42", "--plan", str(plan_file(tmp_path, plan)), inprocess=True,
+    )
     assert proc.returncode == 1, proc.stdout + proc.stderr
     assert said in proc.stdout and "Nothing was written." in proc.stdout
     assert not record(repo).exists()
@@ -234,7 +241,9 @@ def test_a_plan_after_salvage_lands_in_the_same_run(
 
 def test_approve_plan_without_a_run_identity_is_refused(
         repo: Path, fake_gh: Path, tmp_path: Path) -> None:
-    proc = helper(repo, fake_gh, "approve", "42", "--plan", str(plan_file(tmp_path, PLAN)))
+    proc = helper(
+        repo, fake_gh, "approve", "42", "--plan", str(plan_file(tmp_path, PLAN)), inprocess=True,
+    )
     assert proc.returncode == 1 and "no usable run identity" in proc.stdout
     assert not record(repo).exists()
 

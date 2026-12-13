@@ -31,6 +31,7 @@ from signal import SIGKILL
 
 import pytest
 
+from tests.cli_inprocess import invoke
 from tests.negative_control_structure import assert_structure
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -48,6 +49,10 @@ def run_harness(root: Path, *args: str) -> subprocess.CompletedProcess[str]:
         [sys.executable, str(HARNESS), "--root", str(root), *args],
         capture_output=True, text=True, timeout=120, check=False,
     )
+
+
+def run_harness_inprocess(root: Path, *args: str) -> subprocess.CompletedProcess[str]:
+    return invoke(HARNESS, root, ["--root", str(root), *args])
 
 
 def control_block(out: str, gate: str) -> str:
@@ -4284,7 +4289,7 @@ def test_an_unknown_top_level_key_is_refused(tmp_path: Path) -> None:
     """RED before #1268: a misspelt `detect_signl` was ignored and the control PASSED."""
     root = build_tree(tmp_path, SEEING_GATE)
     _edit_manifest(root, lambda spec: spec.update({"detect_signl": "x"}))
-    out = run_harness(root, "--strict")
+    out = run_harness_inprocess(root, "--strict")
     assert verdict_of(out.stdout) == "UNRESOLVED", out.stdout
     assert "unknown top-level key(s) detect_signl" in out.stdout, out.stdout
 
@@ -4308,7 +4313,7 @@ def test_a_near_miss_spelling_of_combinations_is_still_refused(tmp_path: Path) -
     """
     root = build_tree(tmp_path, SEEING_GATE)
     _edit_manifest(root, lambda spec: spec.update({"combinatons": []}))
-    out = run_harness(root, "--strict")
+    out = run_harness_inprocess(root, "--strict")
     assert verdict_of(out.stdout) == "UNRESOLVED", out.stdout
     assert "unknown top-level key(s) combinatons" in out.stdout, out.stdout
 
@@ -4335,7 +4340,7 @@ def test_an_anchor_kind_is_validated(tmp_path: Path, anchor_edit: dict, why: str
     """RED before #1268: only `synthetic` was read; any other kind label passed."""
     root = build_tree(tmp_path, SEEING_GATE)
     _edit_manifest(root, lambda spec: spec["anchors"][0].update(anchor_edit))
-    out = run_harness(root, "--strict")
+    out = run_harness_inprocess(root, "--strict")
     assert verdict_of(out.stdout) == "UNRESOLVED", out.stdout
     assert why in out.stdout, out.stdout
 
@@ -4654,7 +4659,7 @@ def test_expected_exit_must_be_an_int(tmp_path: Path) -> None:
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     manifest["cases"][0]["expected_exit"] = "1"
     manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
-    result = run_harness(root, "--strict")
+    result = run_harness_inprocess(root, "--strict")
     assert verdict_of(result.stdout) == "UNRESOLVED", result.stdout
     assert "expected_exit" in result.stdout, result.stdout
 
@@ -4667,7 +4672,7 @@ def test_expected_exit_on_a_good_case_must_agree_with_good_exit(tmp_path: Path) 
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     manifest["cases"][1]["expected_exit"] = 1  # the GOOD case, disagreeing with good_exit=0
     manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
-    result = run_harness(root, "--strict")
+    result = run_harness_inprocess(root, "--strict")
     assert verdict_of(result.stdout) == "UNRESOLVED", result.stdout
     assert "expected_exit" in result.stdout, result.stdout
 
@@ -4676,7 +4681,7 @@ def test_expected_exit_on_a_bad_case_must_not_equal_good_exit(tmp_path: Path) ->
     """A BAD case can never legitimately exit at good_exit - that would
     contradict its own bucket - so the declaration is refused outright."""
     root = _two_bad_tree(tmp_path, 0)
-    result = run_harness(root, "--strict")
+    result = run_harness_inprocess(root, "--strict")
     assert verdict_of(result.stdout) == "UNRESOLVED", result.stdout
     assert "expected_exit" in result.stdout, result.stdout
 
@@ -4814,7 +4819,7 @@ def test_case_good_signal_is_refused_on_a_non_good_case(tmp_path: Path) -> None:
         ],
         detect_signal=r"^toy-gate: finding",
     )
-    result = run_harness(root, "--strict")
+    result = run_harness_inprocess(root, "--strict")
     assert verdict_of(result.stdout) == "UNRESOLVED", result.stdout
     assert "good_signal" in result.stdout, result.stdout
 
@@ -4825,7 +4830,7 @@ def test_case_good_signal_bad_pattern_is_unresolved_not_a_silent_fallback(
 ) -> None:
     (tmp_path / label).mkdir()
     root = _two_good_signal_tree(tmp_path / label, signal)
-    result = run_harness(root, "--strict")
+    result = run_harness_inprocess(root, "--strict")
     assert verdict_of(result.stdout) == "UNRESOLVED", f"{label}: {result.stdout}"
     assert "good_signal" in result.stdout, f"{label}: {result.stdout}"
 
@@ -4836,7 +4841,7 @@ def test_case_good_signal_must_be_a_string(tmp_path: Path) -> None:
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     manifest["cases"][1]["good_signal"] = 123
     manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
-    result = run_harness(root, "--strict")
+    result = run_harness_inprocess(root, "--strict")
     assert verdict_of(result.stdout) == "UNRESOLVED", result.stdout
     assert "good_signal" in result.stdout, result.stdout
 

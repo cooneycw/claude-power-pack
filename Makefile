@@ -1398,3 +1398,21 @@ ci-shape-acceptance:
 ## verify-coverage: excluded ci-shape-bootstrap-check - one-time PR-A profile/docs carry qualification; ci: excluded opt-in
 ci-shape-bootstrap-check:
 	uv run python scripts/ci-shape-check.py bootstrap --base "$(CI_SHAPE_ROOT_CHECKPOINT)"
+
+.PHONY: test-cli-inprocess
+# Focused parser/schema migration population, fixed to one worker for measurements.
+CLI_TEST_NODES ?= \
+    tests/test_negative_controls.py::test_an_unknown_top_level_key_is_refused \
+    tests/test_negative_controls.py::test_a_near_miss_spelling_of_combinations_is_still_refused \
+    tests/test_negative_controls.py::test_an_anchor_kind_is_validated \
+    tests/test_negative_controls.py::test_expected_exit_must_be_an_int \
+    tests/test_negative_controls.py::test_expected_exit_on_a_good_case_must_agree_with_good_exit \
+    tests/test_negative_controls.py::test_expected_exit_on_a_bad_case_must_not_equal_good_exit \
+    tests/test_negative_controls.py::test_case_good_signal_is_refused_on_a_non_good_case \
+    tests/test_negative_controls.py::test_case_good_signal_bad_pattern_is_unresolved_not_a_silent_fallback \
+    tests/test_negative_controls.py::test_case_good_signal_must_be_a_string \
+    tests/test_flow_plan_record_wrappers.py::test_a_malformed_plan_is_refused_and_writes_nothing \
+    tests/test_flow_plan_record_wrappers.py::test_approve_plan_without_a_run_identity_is_refused \
+    tests/test_cli_inprocess.py
+test-cli-inprocess:
+	uv run --extra dev pytest -q -o addopts= -n 0 $(CLI_TEST_NODES) $(PYTEST_ARGS)
