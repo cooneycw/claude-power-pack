@@ -56,7 +56,7 @@ def test_a_fixture_gate_is_admitted_beside_a_live_neighbour(tmp_path: Path) -> N
         got, _ = run_gate(tmp_path / "fixed", **fixture_gate_tmp(shared))
         assert got.returncode == 0, got.stdout + got.stderr
         assert _ADMITTED.search(got.stdout), got.stdout
-        assert announced_root(got.stdout).parent.parent == shared.resolve(), "the fixture parent sits beside the neighbour"
+        assert announced_root(got.stdout).parent.parent == shared.resolve(), "the parent sits beside the neighbour"
     finally:
         holder.release()
 
