@@ -142,11 +142,38 @@ def _invoke_control(control: str, case: str, shared: Path) -> subprocess.Complet
 @pytest.mark.parametrize(
     ("control", "case", "expected_rc", "marker"),
     [
-        ("counter-model-enrolment", "good-receipt-at-head", 4, "FLOW_FINISH_GATE_TMP_FLOOR: ok"),
-        ("counter-model-enrolment-selection", "good-late-file-for-an-older-head", 4, "FLOW_FINISH_GATE_TMP_FLOOR: ok"),
+        pytest.param(
+            "counter-model-enrolment",
+            "good-receipt-at-head",
+            4,
+            "FLOW_FINISH_GATE_TMP_FLOOR: ok",
+            marks=pytest.mark.skipif(
+                shutil.which("git") is None,
+                reason="counter-model-enrolment control requires git",
+            ),
+        ),
+        pytest.param(
+            "counter-model-enrolment-selection",
+            "good-late-file-for-an-older-head",
+            4,
+            "FLOW_FINISH_GATE_TMP_FLOOR: ok",
+            marks=pytest.mark.skipif(
+                shutil.which("git") is None,
+                reason="counter-model-enrolment-selection control requires git",
+            ),
+        ),
         ("flow-finish-gate", "good-all-green", 0, "FLOW_FINISH_GATE_TMP_FLOOR: ok"),
         ("flow-finish-gate", "bad-verify-reds-ON-THE-REAL-REPO-PATH", 1, "FLOW_FINISH_GATE_TMP_FLOOR: ok"),
-        ("flow-cpp-runtime", "good-make-only", 0, "FLOW_CPP_RUNTIME_CONTROL: ready"),
+        pytest.param(
+            "flow-cpp-runtime",
+            "good-make-only",
+            0,
+            "FLOW_CPP_RUNTIME_CONTROL: ready",
+            marks=pytest.mark.skipif(
+                shutil.which("jq") is None,
+                reason="flow-cpp-runtime control requires jq",
+            ),
+        ),
         ("flow-finish-coordination", "good-held", 0, "CPP_COORDINATION_CONTROL: gate ran"),
         ("flow-finish-gate-interrupted", "bad-killed-mid-run", 1, "FLOW_FINISH_GATE_INTERRUPTED_CONTROL: unannounced"),
     ],
@@ -198,7 +225,10 @@ def test_owner_control_isolates_scratch_parent_and_budget(tmp_path: Path, monkey
         monkeypatch.setenv("TMPDIR", str(shared))
         monkeypatch.setattr(module.tempfile, "tempdir", None)
         monkeypatch.setattr(module.Tracer, "run", _capture_run)
-        rc = module.run(_ROOT / "controls/flow-finish-gate-owner/cases/bad-fork-sigterm", _GATE)
+        try:
+            rc = module.run(_ROOT / "controls/flow-finish-gate-owner/cases/bad-fork-sigterm", _GATE)
+        except module.Unavailable as exc:
+            pytest.skip(str(exc))
         assert rc == 1
         assert captured_owned is not None and captured_tmpdir == captured_owned / "t"
         assert captured_tmpdir.resolve().parent.parent == shared.resolve()
