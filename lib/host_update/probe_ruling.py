@@ -46,6 +46,8 @@ RULING_PREFIX = "AGY-PROBE-RULING:"
 REVOKE_PREFIX = "AGY-PROBE-REVOKE:"
 VERIFIED = "record validated; cited comment verified as posted by the owner account"
 
+ISSUE_API_URL = f"https://api.github.com/repos/{REPOSITORY}/issues/{ISSUE}"
+_TIMESTAMP = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z")
 _COMMENT_ID = re.compile(r"#issuecomment-(\d{1,20})\Z")
 _FIELD = re.compile(r"(\w+)=(\S+)")
 
@@ -62,10 +64,13 @@ def gh_fetch(endpoint: str, paginate: bool) -> Any:
     gh = shutil.which("gh")
     if gh is None:
         raise FetchError("gh not installed")
-    argv = [gh, "api", endpoint]
+    # Pinned to github.com: an inherited GH_HOST (an Enterprise server) must
+    # never answer for a github.com ruling reference.
+    argv = [gh, "api", "--hostname", "github.com", endpoint]
     if paginate:
         argv += ["--paginate", "--slurp"]
-    env = {key: value for key, value in os.environ.items() if not key.startswith("GH_DEBUG")}
+    env = {key: value for key, value in os.environ.items()
+           if not key.startswith("GH_DEBUG") and key not in ("GH_HOST", "GH_ENTERPRISE_TOKEN")}
     try:
         result = subprocess.run(argv, capture_output=True, text=True, timeout=60,
                                 check=False, env=env, stdin=subprocess.DEVNULL)
@@ -103,6 +108,17 @@ def _refuse(reason: str) -> Decision:
     return Decision(Verdict.REFUSED, reason)
 
 
+def _examinable(comment: Mapping[str, Any]) -> bool:
+    """Every field supersession depends on is present and well-formed."""
+    user = comment.get("user")
+    created = comment.get("created_at")
+    comment_id = comment.get("id")
+    return (isinstance(comment.get("body"), str) and isinstance(user, dict)
+            and isinstance(user.get("login"), str) and isinstance(comment.get("author_association"), str)
+            and isinstance(created, str) and _TIMESTAMP.fullmatch(created) is not None
+            and isinstance(comment_id, int) and not isinstance(comment_id, bool))
+
+
 def _is_owner(comment: Mapping[str, Any]) -> bool:
     user = comment.get("user")
     return (isinstance(user, dict) and user.get("login") == OWNER
@@ -122,9 +138,10 @@ def verify(record: Mapping[str, Any], binding: Binding, fetch: Fetch = gh_fetch)
         return _unknown("cited comment could not be read from GitHub")
     if not isinstance(comment, dict):
         return _unknown("cited comment answer has an unexpected shape")
-    issue_url = comment.get("issue_url")
-    if not isinstance(issue_url, str) or not issue_url.endswith(f"/repos/{REPOSITORY}/issues/{ISSUE}"):
+    if comment.get("issue_url") != ISSUE_API_URL:
         return _refuse("cited comment is not on issue #1889")
+    if not _examinable(comment):
+        return _unknown("cited comment has unexaminable author, body or creation time")
     if not _is_owner(comment):
         return _refuse("cited comment was not posted by the owner account")
     rulings = _lines(comment.get("body"), RULING_PREFIX)
@@ -157,10 +174,10 @@ def verify(record: Mapping[str, Any], binding: Binding, fetch: Fetch = gh_fetch)
     for other in later:
         if not isinstance(other, dict):
             return _unknown("issue comments answer has an unexpected shape")
-        other_id, other_created = other.get("id"), other.get("created_at")
-        if not isinstance(other_id, int) or isinstance(other_id, bool) or not isinstance(other_created, str):
-            # An entry we cannot place in time could be a later revocation.
-            return _unknown("an issue comment has no examinable id or creation time")
+        if not _examinable(other):
+            # A comment we cannot read fully could be a later revocation.
+            return _unknown("an issue comment has an unexaminable id, author, body or creation time")
+        other_id, other_created = other["id"], other["created_at"]
         if other_id == int(comment_id):
             if other.get("body") != comment.get("body") or other_created != created:
                 return _refuse("cited comment changed between the two reads")

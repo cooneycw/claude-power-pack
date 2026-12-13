@@ -161,6 +161,10 @@ def _catching(callback: Callable[[Binding], Any]) -> Callable[[Binding], Any]:
             return callback(binding)
         except probe_native.ProbeFailed as failure:
             return _Failed(str(failure))
+        except Exception as error:  # noqa: BLE001 - keep the one-verdict protocol
+            # The step launched; whatever broke, report it as a failure with a
+            # fixed reason (the type only), never a traceback with no verdict.
+            return _Failed(f"native step raised {type(error).__name__}")
     return wrapped
 
 

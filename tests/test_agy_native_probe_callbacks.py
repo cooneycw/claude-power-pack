@@ -263,3 +263,12 @@ def test_skill_run_requires_success_status(fake, status):
     (fake.state / "stream").write_text("".join(json.dumps(e) + "\n" for e in events))
     with pytest.raises(pn.ProbeFailed, match="skill not demonstrated"):
         pn.skill_run(BINDING)
+
+
+
+@pytest.mark.parametrize("line", ['{"event": []}', '{"event": "init", "init": []}', "[]"])
+def test_malformed_stream_shapes_fail_closed_with_fixed_text(fake, line):
+    """Pass-2 F3: parse_stream assumes types it does not check; the step still fails cleanly."""
+    (fake.state / "stream").write_text(line + "\n")
+    with pytest.raises(pn.ProbeFailed, match="^agy stream not examinable$"):
+        pn.skill_run(BINDING)

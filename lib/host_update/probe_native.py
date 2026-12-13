@@ -160,7 +160,8 @@ def skill_run(binding: Binding) -> dict[str, Any]:
             raise ProbeFailed("agy turn did not finish within the time limit") from None
     try:
         stream = agy_run.parse_stream(proc.stdout)
-    except agy_run.Refused:
+    except (agy_run.Refused, TypeError, KeyError, AttributeError, ValueError):
+        # parse_stream assumes field types it does not check (e.g. {"event": []}).
         raise ProbeFailed("agy stream not examinable") from None
     unmeasured = [t for t in stream["tools"]
                   if t["name"] not in agy_run.MEASURED_TOOLS and t["name"] not in agy_run.READ_ONLY_TOOLS]

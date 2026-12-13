@@ -837,10 +837,15 @@ def test_verifier_listing_without_the_cited_comment_is_unknown():
 
 
 @pytest.mark.parametrize("bad", [{"id": 3, "body": f"AGY-PROBE-REVOKE: run={RUN}"},
-                                 {"created_at": "2026-12-11T11:00:00Z", "body": "x"}])
+                                 {"created_at": "2026-12-11T11:00:00Z", "body": "x"},
+                                 # pass-2 F2: a later OWNER comment we cannot read
+                                 comment(id=2, created_at="2026-12-11T11:00:00Z", body=None),
+                                 comment(id=2, created_at="2026-12-11T11:00:00Z", user=None),
+                                 comment(id=2, created_at="", body=f"AGY-PROBE-REVOKE: run={RUN}"),
+                                 comment(id=2, created_at="2026-12-11T11:00:00Z", author_association=None)])
 def test_verifier_unplaceable_comment_is_unknown(bad):
     decision = pr.verify(record(), BINDING, fetch=fetcher(comment(), [bad]))
-    assert decision.reason == "an issue comment has no examinable id or creation time"
+    assert decision.reason == "an issue comment has an unexaminable id, author, body or creation time"
 
 
 def test_verifier_cited_comment_edited_between_reads_refuses():
@@ -863,3 +868,50 @@ def test_script_runs_directly_by_its_shebang(tmp_path):
     result = subprocess.run([str(script), "check", "--lane", "ambient-session", "--operation", "version",
                              "--run", RUN, "--head", HEAD, "--now", NOW], capture_output=True, text=True)
     assert (result.returncode, result.stdout) == (1, "AGY_PROBE_GATE: refused - no recorded ruling supplied\n")
+
+
+# --- counter-model pass 2 fixes ---
+
+
+def test_verifier_requires_the_exact_github_issue_url():
+    """Pass-2 F1: a suffix match would accept an Enterprise host's same-named issue."""
+    enterprise = comment(issue_url="https://ghe.example.invalid/api/v3/repos/cooneycw/claude-power-pack/issues/1889")
+    assert enterprise["issue_url"].endswith("/repos/cooneycw/claude-power-pack/issues/1889")  # precondition
+    assert pr.verify(record(), BINDING, fetch=fetcher(enterprise)).reason == "cited comment is not on issue #1889"
+
+
+def test_gh_fetch_pins_github_com_and_drops_an_inherited_gh_host(tmp_path, monkeypatch):
+    """Pass-2 F1: the real fetch with a fixture gh records the argv and GH_HOST it receives."""
+    fake = tmp_path / "bin"
+    fake.mkdir()
+    log = tmp_path / "gh.log"
+    gh = fake / "gh"
+    gh.write_text(f"#!/bin/sh\necho \"$* GH_HOST=${{GH_HOST:-unset}}\" > {log}\necho '{{}}'\n")
+    gh.chmod(0o755)
+    monkeypatch.setenv("PATH", str(fake))
+    monkeypatch.setenv("GH_HOST", "ghe.example.invalid")
+    assert pr.gh_fetch("repos/cooneycw/claude-power-pack/issues/comments/1", False) == {}
+    assert log.read_text().strip() == ("api --hostname github.com repos/cooneycw/claude-power-pack/issues/comments/1 "
+                                       "GH_HOST=unset")
+
+
+def test_cited_comment_with_unexaminable_fields_is_unknown():
+    decision = pr.verify(record(), BINDING, fetch=fetcher(comment(created_at="yesterday")))
+    assert decision.verdict is pa.Verdict.UNKNOWN
+
+
+def test_a_crashing_native_step_still_gives_one_verdict(tmp_path, capsys):
+    """Pass-2 F3: an unexpected exception inside a step is a failure line, never a traceback."""
+    script = load_script()
+    pin_run(script)
+
+    def crashes(_binding):
+        raise TypeError("list indices must be integers")
+
+    argv = ["run", "--lane", "ambient-session", "--operation", "version", "--run", RUN,
+            "--ruling", str(write(tmp_path, record()))]
+    code = script.main(argv, callbacks={("ambient-session", "version"): crashes}, verifier=verified)
+    assert code == 1
+    assert capsys.readouterr().out.splitlines() == [
+        f"AGY_PROBE_GATE: authorized - fixture verifier ({REFERENCE})",
+        "AGY_PROBE: failed - native step raised TypeError"]
