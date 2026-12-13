@@ -55,6 +55,11 @@ echo "3 passed"
 '''
 
 FAKE_KYLE_LOCK = r'''#!/usr/bin/env bash
+if [[ "$1" == status ]]; then
+  n="${FAKE_HOLDERS:-0}"; h=""
+  for ((k = 0; k < n; k++)); do h="${h:+$h,}{\"purpose\":\"other\"}"; done
+  printf '{"holders":[%s],"queue":[]}\n' "$h"; exit 0
+fi
 echo "$*" >> "$FAKE_LEASE_LOG"
 while [[ $# -gt 0 && "$1" != "--" ]]; do shift; done
 shift
@@ -99,7 +104,8 @@ def test_an_arm_that_dropped_a_node_fails_its_accounting(tmp_path: Path) -> None
     env["FAKE_DROP_MODE"] = "worksteal"
     out = tmp_path / "out"
     assert not (out / "arm-2-worksteal").exists()  # precondition: a fresh output dir
-    result = _run(repo, env, "--workers", "2", "--out", str(out), "--max-load", "9999")
+    result = _run(repo, env, "--workers", "2", "--out", str(out), "--max-load", "9999",
+                  "--min-free-gib", "0")
     assert result.returncode == 0, result.stdout + result.stderr
 
     assert _arm_env(out / "arm-4-load")["differential_rc"] == "0", (
@@ -153,3 +159,32 @@ def test_without_kyle_lock_it_refuses_rather_than_running_unleased(tmp_path: Pat
     result = _run(repo, env, "--workers", "2", "--out", str(tmp_path / "o"))
     assert result.returncode == 2
     assert "kyle-lock is not on PATH" in result.stderr
+
+
+def _admission(tmp_path: Path, holders: int, *extra: str) -> tuple[subprocess.CompletedProcess, Path]:
+    repo, env = _repo(tmp_path)
+    env["FAKE_HOLDERS"] = str(holders)
+    result = _run(repo, env, "--workers", "2", "--out", str(tmp_path / "o"), "--max-load", "9999",
+                  "--admit-wait", "0", *extra)
+    return result, tmp_path / "lease.log"
+
+
+def test_no_arm_starts_below_the_free_space_line(tmp_path: Path) -> None:
+    result, lease = _admission(tmp_path, 0, "--min-free-gib", "999999")
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "not admitted" in result.stdout and "GiB < 999999 GiB" in result.stdout
+    assert not lease.exists(), "a lease was requested although the arm was not admitted"
+
+
+def test_no_arm_starts_while_another_suite_holds_the_lease(tmp_path: Path) -> None:
+    result, lease = _admission(tmp_path, 1, "--min-free-gib", "0")
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "full-suite lease holders: 1" in result.stdout
+    assert not lease.exists()
+
+
+def test_other_holders_can_be_allowed_explicitly(tmp_path: Path) -> None:
+    """The other half: the holder check is a choice, not a wedge."""
+    result, lease = _admission(tmp_path, 1, "--min-free-gib", "0", "--allow-other-holders")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert len(lease.read_text().splitlines()) == 4
