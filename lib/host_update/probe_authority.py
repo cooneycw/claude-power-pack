@@ -291,7 +291,7 @@ Verifier = Callable[[Mapping[str, Any], Binding], Decision]
 def invoke(path: Path | None, binding: Binding,
            callbacks: Mapping[CallbackKey, Callback],
            clock: Callable[[], datetime],
-           head: Callable[[], str | None],
+           head: Callable[[], "str | Decision | None"],
            verify: Verifier | None = None) -> tuple[Decision, Any]:
     """Run ``callbacks[(lane, operation)]`` only after a fresh authorization.
 
@@ -324,6 +324,9 @@ def invoke(path: Path | None, binding: Binding,
         if again != loaded:
             return _refuse("ruling record changed while its comment was verified"), None
     current = head()
+    if isinstance(current, Decision):
+        # The caller's own launch-time refusal (e.g. gate code no longer HEAD's).
+        return current, None
     if current is None:
         return Decision(Verdict.UNKNOWN, "code head unavailable at launch"), None
     binding = replace(binding, now=clock(), head=current)

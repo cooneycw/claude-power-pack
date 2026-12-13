@@ -216,8 +216,13 @@ def main(argv: list[str] | None = None,
     check_comment = verifier if verifier is not None else probe_ruling.verify
     # invoke() re-reads the record, clock and head immediately before the
     # callback; the ONE gate line below is that final decision (item 7).
+    def head_with_clean_code() -> str | Decision | None:
+        # Read at launch, AFTER the slow comment lookup: the gate files must
+        # still equal HEAD's blobs then, not only before it (pass-3 F1).
+        return gate_code_state() or code_head()
+
     decision, result = invoke(args.ruling, binding, {key: _catching(fn) for key, fn in registry.items()},
-                              clock=utc_now, head=code_head, verify=check_comment)
+                              clock=utc_now, head=head_with_clean_code, verify=check_comment)
     code = report(decision)
     if not decision.authorized:
         return code

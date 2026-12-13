@@ -74,7 +74,8 @@ def gh_fetch(endpoint: str, paginate: bool) -> Any:
     try:
         result = subprocess.run(argv, capture_output=True, text=True, timeout=60,
                                 check=False, env=env, stdin=subprocess.DEVNULL)
-    except (OSError, subprocess.SubprocessError) as error:
+    except (OSError, subprocess.SubprocessError, UnicodeDecodeError) as error:
+        # UnicodeDecodeError: gh printed bytes that are not UTF-8 (pass-3 F3).
         raise FetchError(type(error).__name__) from None
     if result.returncode != 0:
         raise FetchError(f"gh api exited {result.returncode}")

@@ -915,3 +915,43 @@ def test_a_crashing_native_step_still_gives_one_verdict(tmp_path, capsys):
     assert capsys.readouterr().out.splitlines() == [
         f"AGY_PROBE_GATE: authorized - fixture verifier ({REFERENCE})",
         "AGY_PROBE: failed - native step raised TypeError"]
+
+
+# --- counter-model pass 3 fixes (owner-approved 4th pass) ---
+
+
+def test_gate_file_changed_during_comment_lookup_refuses(gate_repo, tmp_path, capsys):
+    """Pass-3 F1: the gate-file comparison is repeated at launch, after the slow lookup."""
+    module = _load_from(gate_repo)
+    head = _git("rev-parse", "HEAD", cwd=gate_repo)
+    module.utc_now = lambda: NOW_DT
+    target = gate_repo / "lib/host_update/probe_native.py"
+
+    def edits_during_lookup(record_, binding):
+        target.write_text(target.read_text() + "\n# edited mid-lookup\n")
+        return verified(record_, binding)
+
+    assert module.gate_code_state() is None  # precondition: clean before the lookup
+    calls = Calls()
+    argv = ["run", "--lane", "ambient-session", "--operation", "version", "--run", RUN,
+            "--ruling", str(write(tmp_path, record(reviewed_head=head)))]
+    assert module.main(argv, callbacks=calls.table(), verifier=edits_during_lookup) == 1
+    assert calls.seen == []
+    assert capsys.readouterr().out == ("AGY_PROBE_GATE: refused - gate code differs from HEAD "
+                                       "(lib/host_update/probe_native.py)\n")
+
+
+@pytest.mark.parametrize("stream", ["stdout", "stderr"])
+def test_gh_fetch_undecodable_output_is_a_fetch_error(stream, tmp_path, monkeypatch):
+    """Pass-3 F3: non-UTF-8 bytes from gh become FetchError (unknown), never a traceback."""
+    fake = tmp_path / "bin"
+    fake.mkdir()
+    gh = fake / "gh"
+    redirect = "" if stream == "stdout" else " >&2"
+    gh.write_text(f"#!/bin/sh\nprintf '\\377\\376'{redirect}\nexit 0\n")
+    gh.chmod(0o755)
+    monkeypatch.setenv("PATH", str(fake))
+    raw = subprocess.run([str(gh)], capture_output=True).__getattribute__(stream)
+    assert raw == b"\xff\xfe"  # precondition: the fixture really emits invalid UTF-8
+    with pytest.raises(pr.FetchError):
+        pr.gh_fetch("repos/cooneycw/claude-power-pack/issues/comments/1", False)
