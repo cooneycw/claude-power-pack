@@ -1,0 +1,50 @@
+{
+  "gate": "scripts/antigravity-skill-sync.py",
+  "invocation": [
+    "uv",
+    "run",
+    "python",
+    "controls/antigravity-command-skill-build/run-case.py",
+    "{gate}",
+    "{case}"
+  ],
+  "good_exit": 0,
+  "good_signal": "^AGY_SKILLS: current",
+  "detect_signal": "^antigravity-build: .*AGY command packaging refused: .*Claude-only construct '[a-z-]+'",
+  "unknown_signal": "^antigravity-build: .*AGY command inventory: .*no AGY disposition",
+  "unavailable_signal": "^AGY_SKILLS: UNAVAILABLE - git missing$",
+  "limits": "Real committed .claude/ and docs/ trees with the real declared AGY command inventory; each case injects one change into a re-committed private copy and runs the real thin CLI's --write into a private output. Proves a packaged command that gains an unmapped Claude-only construct refuses the build, and an undeclared command reports unknown. The detector is a pattern list: a paraphrased Claude tool is outside what this control can show. No AGY runtime claim.",
+  "cases": [
+    {
+      "name": "good-real-inventory",
+      "input": "cases/good-real-inventory",
+      "expect": "GOOD"
+    },
+    {
+      "name": "bad-unmapped-background",
+      "input": "cases/bad-unmapped-background",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-unmapped-ask-user",
+      "input": "cases/bad-unmapped-ask-user",
+      "expect": "BAD"
+    },
+    {
+      "name": "unknown-undeclared-command",
+      "input": "cases/unknown-undeclared-command",
+      "expect": "UNKNOWN",
+      "anchor_expect": "clean",
+      "anchor_expect_reason": "Constructed blind builder never reads the command population, so it cannot see an undeclared command and declares current."
+    }
+  ],
+  "anchors": [
+    {
+      "kind": "constructed",
+      "origin": "scripts/antigravity-skill-sync.py",
+      "path": "anchors/constructed-always-current.py",
+      "sha256": "99c1c43108e047b09915cc109ef49a25fc570424348f462b47f09513b123c517",
+      "why": "A builder that packages commands without reading their text or the inventory reports current on every input. It misses both BAD cases and agrees on GOOD; the UNKNOWN case declares its blind clean answer."
+    }
+  ]
+}

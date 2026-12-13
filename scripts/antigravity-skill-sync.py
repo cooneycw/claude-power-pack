@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Build/check self-contained topic and command copies in an explicit generated directory."""
 #: NEGATIVE-CONTROL: controls/antigravity-skill-build
+#: NEGATIVE-CONTROL: controls/antigravity-command-skill-build
 from __future__ import annotations
 
 import argparse
