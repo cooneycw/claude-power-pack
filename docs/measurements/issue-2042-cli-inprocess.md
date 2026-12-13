@@ -61,6 +61,17 @@ Before migration, bypassing expected_exit type validation made test_expected_exi
 
 make lint passed. The initial focused run passed 34 tests in 2.96 seconds. The second focused run, including the committed report-extractor control, passed all 35 tests in 4.82 seconds. Full verification and cross-model review await the orchestrator execution window.
 
+## Readers of the changed test output
+
+| Reader | Result |
+|---|---|
+| Pytest | Real main return values and captured diagnostics passed the 20 migrated nodes. |
+| Executable callers | Real external-cwd launches passed for all three scripts. The footer mutation demonstrates the subprocess channel assertion can fail. |
+| flow-provenance-test | The retained real-process successful approval witness passed, with 45 unrelated cases deselected. |
+| Strict control gate, census and verify-coverage | Production script and declared consumer bytes are unchanged. Broad gate execution is pending. |
+| Measurement reviewer | The embedded extractor ran against known one/zero-launch traces and the create/rewrite/rename/delete/recreate control in the 35-test pass. |
+| Plan-compliance reader | The file-set comparison agrees with the approved plan. The separate demonstrated-lanes record supplies the three promised lanes. |
+
 ## Reproduce and check the extractor
 
 Save the frozen population above to /tmp/2042-nodes.txt, save the following program to /tmp/2042-series.py, and run it from the worktree after obtaining a timing window. It restores the migrated test files in finally. The baseline is pinned to da6a0ccb. The trace uses a newly minted, initially absent fixture root and tracks successful create opens, renames and deletions within that root. It counts a reopen as a new creation only after a deletion or rename has removed the prior file. O_EXCL successes always create a file. The committed test executes the embedded controls against the same extractor.
