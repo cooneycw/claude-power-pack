@@ -231,3 +231,36 @@ def test_shared_updater_installs_command_skills_and_preserves_a_user_skill(tmp_p
     edited.write_bytes(edited.read_bytes() + b"\nhand edit\n")
     assert re.search(rb"hand edit", edited.read_bytes())
     assert inspect(adapter, request).exit_code == 1  # owned command copy drift is visible
+
+
+def test_readme_lists_exactly_the_packaged_commands():
+    text = (ROOT / "antigravity/skills/README.md").read_text()
+    block = text.split("<!-- agy-packaged:begin -->", 1)[1].split("<!-- agy-packaged:end -->", 1)[0]
+    rows = re.findall(r"^- `/([a-z-]+):([a-z0-9-]+)` - `([a-z0-9-]+)`$", block, re.M)
+    assert rows, "the README's packaged list did not parse"
+    assert {f"{f}/{c}" for f, c, _ in rows} == set(commands.PACKAGED)
+    assert all(name == f"{f}-{c}" for f, c, name in rows)
+
+
+@pytest.mark.parametrize("harness,source,name,claimed", [
+    ("antigravity", "claude-power-pack/.claude/commands/flow/status.md", "flow-status", True),
+    ("claude-topics", "claude-power-pack/.claude/commands/flow/status.md", "flow-status", False),
+    ("antigravity", "someone-else/commands/flow/status.md", "flow-status", False),
+])
+def test_legacy_ownership_claims_command_skills_for_agy_only(tmp_path, harness, source, name, claimed):
+    from lib.host_update.antigravity import AntigravityAdapter
+    from lib.host_update.claude import ClaudeAdapter
+
+    adapter = (AntigravityAdapter if harness == "antigravity" else ClaudeAdapter)(tmp_path)
+    assert adapter.harness == harness
+    content = yaml.safe_dump({"name": name, "description": "d", "metadata": {"source": source}})
+    assert adapter.legacy_source(name, ("---\n" + content + "---\nbody\n").encode()) is claimed
+
+
+def test_legacy_ownership_refuses_a_renamed_command_skill(tmp_path):
+    from lib.host_update.antigravity import AntigravityAdapter
+
+    content = yaml.safe_dump({"name": "flow-renamed", "description": "d",
+                              "metadata": {"source": "claude-power-pack/.claude/commands/flow/status.md"}})
+    with pytest.raises(AdapterError, match="command source marker and installed package name disagree"):
+        AntigravityAdapter(tmp_path).legacy_source("flow-renamed", ("---\n" + content + "---\nb\n").encode())
