@@ -1,0 +1,106 @@
+{
+  "branch": "issue-2072-native-codex-wave-workers-on-the-host-have-no-mail",
+  "counts": {
+    "accepted": 8,
+    "deferred": 2,
+    "rejected": 5
+  },
+  "counts_by_kind": {
+    "kinds": {
+      "correctness": 1,
+      "edge-case": 1,
+      "plan-bookkeeping": 1,
+      "security": 0,
+      "simplification": 0,
+      "test-adequacy": 1,
+      "unstated": 0
+    },
+    "report_record": 107,
+    "scope": "selected_report"
+  },
+  "extra_passes_reason": "Owner authorized a third pass (2026-12-13) after pass 2 found two MEDIUM defects (released Codex role still queued; PASSIVE hidden before first mail) whose fixes needed review",
+  "head": "edc7c37e5529bcb75a98ac45771eab75b19b3a91",
+  "implementer": "claude/claude-opus-5-5",
+  "implementer_evidence": {
+    "kind": "session_id",
+    "models": [
+      "claude/claude-opus-5-5"
+    ],
+    "runtime": "claude",
+    "session_id": "7a66b216-400b-41cf-aaa3-0a152b311750",
+    "sources": [
+      {
+        "bytes": 3599597,
+        "path": "-home-user-Projects/7a66b216-400b-41cf-aaa3-0a152b311750.jsonl",
+        "sha256": "10a15f526ddd56e3f5caf20f73469f0d84d6a29ac71cb1862ac758b7c6419189"
+      }
+    ],
+    "transcript": "-home-user-Projects/7a66b216-400b-41cf-aaa3-0a152b311750.jsonl"
+  },
+  "issue": "2072",
+  "local_credentials": "absent",
+  "network": "blocked",
+  "passes": 3,
+  "recorded_at": "2026-12-13T12:50:22Z",
+  "red_cases": {
+    "already_covered": 6,
+    "proposed": 7
+  },
+  "reviewed_artifact": {
+    "base_sha": "da6a0ccb3aa6a1ff2f5da4e23d066d624a4813f6",
+    "merge_base": "da6a0ccb3aa6a1ff2f5da4e23d066d624a4813f6",
+    "method": "runtime-head",
+    "patch_sha256": "f7ba86ab504d4c33ae1b71c227c2403c13728fedb34af9eec20cb5bfd432555c",
+    "report_record": 107,
+    "target_head": "edc7c37e5529bcb75a98ac45771eab75b19b3a91",
+    "tree_observation": {
+      "after": {
+        "clean": true,
+        "content_hash": "209052b5044eef20c53ff2a7be09176fce6feaf7b0fb61e00975c13bac4825be",
+        "head": "edc7c37e5529bcb75a98ac45771eab75b19b3a91",
+        "paths": 5911,
+        "tree": "d42ae8a9cc57ee974e12df892916288a2f9a22b2"
+      },
+      "before": {
+        "clean": true,
+        "content_hash": "209052b5044eef20c53ff2a7be09176fce6feaf7b0fb61e00975c13bac4825be",
+        "head": "edc7c37e5529bcb75a98ac45771eab75b19b3a91",
+        "paths": 5911,
+        "tree": "d42ae8a9cc57ee974e12df892916288a2f9a22b2"
+      },
+      "measurements": {
+        "exec_log_sha256": "dcd26b8fd4e2b844ae22bd96227e19fe6cda560592814936acc00b50747fa007",
+        "network": "blocked",
+        "network_source": "sandbox-probe-proxy",
+        "scope": "full"
+      },
+      "version": 1
+    }
+  },
+  "reviewer": "codex/gpt-6.1-sol",
+  "reviewer_evidence": {
+    "exec_log": "codex-review-stream.gdHViY",
+    "kind": "exec_log",
+    "models": [
+      "codex/gpt-6.1-sol"
+    ],
+    "rollout": "2026/12/13/rollout-2026-12-13T07-06-53-01a26f4c-7ca7-7a41-b91b-bd13b198598d.jsonl",
+    "runtime": "codex",
+    "sources": [
+      {
+        "bytes": 369798,
+        "path": "codex-review-stream.gdHViY",
+        "sha256": "dcd26b8fd4e2b844ae22bd96227e19fe6cda560592814936acc00b50747fa007"
+      },
+      {
+        "bytes": 1047353,
+        "path": "2026/12/13/rollout-2026-12-13T07-06-53-01a26f4c-7ca7-7a41-b91b-bd13b198598d.jsonl",
+        "sha256": "248dfda8526419471894442d42f2e411e7dd667419e7289e595908be14c3ca61"
+      }
+    ],
+    "thread_id": "01a26f4c-7ca7-7a41-b91b-bd13b198598d"
+  },
+  "schema": 5,
+  "scope": "full",
+  "status": "ran"
+}
