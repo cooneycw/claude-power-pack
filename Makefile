@@ -175,6 +175,21 @@ CICD_TIMEOUT_TESTS ?= tests/test_manifest.py tests/test_runner.py::TestTestStepB
 test-cicd-timeouts:
 	uv run --extra dev pytest -q $(CICD_TIMEOUT_TESTS) $(PYTEST_ARGS)
 
+.PHONY: test-copilot test-copilot-controls test-copilot-adapters
+
+## verify-coverage: utility test-copilot - focused fake-gateway and actual launcher/receipt reader tests; full test owns the gate
+test-copilot:
+	uv run --extra dev pytest -q tests/test_copilot.py $(PYTEST_ARGS)
+
+## verify-coverage: excluded test-copilot-controls - focused registered control already exercised by negative-controls
+test-copilot-controls:
+	python3 scripts/check-negative-controls.py --strict --control controls/copilot-run
+	python3 scripts/check-negative-controls.py --strict --control controls/counter-model-gateway
+
+## verify-coverage: utility test-copilot-adapters - focused existing adapter and receipt guard compatibility; full test owns gate
+test-copilot-adapters:
+	uv run --extra dev pytest -q tests/test_counter_model_adapters.py tests/test_counter_model_review_guards.py $(PYTEST_ARGS)
+
 ## verify-coverage: excluded test-counter-model-facts - optional focused selection; full test and negative-controls execute the same subjects
 .PHONY: test-counter-model-facts
 test-counter-model-facts:
@@ -194,17 +209,18 @@ flow-provenance-test:
 ## verify-coverage: excluded flow-provenance-controls - focused subset of the registered negative-control battery
 flow-provenance-controls:
 	python3 scripts/check-negative-controls.py --control controls/flow-plan-provenance --strict --verify-provenance
-## verify-coverage: utility test-antigravity-skills - topic builder and same-inputs historical Codex parity tests; full suite owns gate
+## verify-coverage: utility test-antigravity-skills - topic and command builder and same-inputs historical Codex parity tests; full suite owns gate
 .PHONY: test-antigravity-skills antigravity-skills antigravity-skills-check
 ## verify-coverage: excluded antigravity-skills-controls - focused subset already run by negative-controls in verify; ci: excluded duplicate-subset
 antigravity-skills-controls:
 	python3 scripts/check-negative-controls.py --control controls/antigravity-skill-build --strict --verify-provenance
+	python3 scripts/check-negative-controls.py --control controls/antigravity-command-skill-build --strict --verify-provenance
 
-AGY_SKILL_TESTS ?= tests/test_antigravity_skill_sync.py tests/test_antigravity_skill_cli.py tests/test_antigravity_codex_parity.py
+AGY_SKILL_TESTS ?= tests/test_antigravity_skill_sync.py tests/test_antigravity_skill_cli.py tests/test_antigravity_codex_parity.py tests/test_antigravity_command_skills.py
 test-antigravity-skills:
 	uv run --extra dev pytest -q $(AGY_SKILL_TESTS)
 
-## verify-coverage: utility antigravity-skills - build ignored AGY topic output from one committed source revision
+## verify-coverage: utility antigravity-skills - build ignored AGY topic and command output from one committed source revision
 antigravity-skills:
 	uv run python scripts/antigravity-skill-sync.py --write
 

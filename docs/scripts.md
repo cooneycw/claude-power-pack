@@ -24,7 +24,7 @@ legitimately about something other than one script is declared on the marker bel
 - `pi-skill-sync` - portable pi topic builds, snapshots and explicit core-backed installation/verification (#1896). [reference](scripts/pi-skill-sync.md)
 - `pi-host-fixture` - disposable offline pi RPC/copier trace observations and bounded RPC-pair reader; host evidence stays explicit. [reference](scripts/pi-host-fixture.md)
 - `pi-syscall-audit` - classify supplied child traces against an explicit fixture allowance with findings/unknowns. [reference](scripts/pi-syscall-audit.md)
-- `antigravity-skill-sync` - self-contained AGY topic packages over the neutral core; generated-output build/check only (#1888). [reference](scripts/antigravity-skill-sync.md)
+- `antigravity-skill-sync` - self-contained AGY topic and command packages over the neutral core; generated-output build/check only (#1888, #2056). [reference](scripts/antigravity-skill-sync.md)
 - `agy-native-probe` - default-refusing gate that requires a recorded owner ruling before any native AGY step; registers no native callback yet (#1889 B2b-2a). [reference](scripts/agy-native-probe.md)
 - `agy-run` - read-only Antigravity second opinions for `/agy:ask` and `/agy:code_review`: allowlisted env, read-only snapshot, deny rules, stream tool allowlist; provenance unattested, never a receipt (#2023). [reference](scripts/agy-run.md)
 
@@ -69,6 +69,7 @@ legitimately about something other than one script is declared on the marker bel
 - `codex-child-env` - checks the configuration layers used by managed Codex runners. [reference](scripts/codex-child-env.md)
 - `codex-global-agents` - builds Codex's global instructions from Claude's and reports drift (#1441). [reference](scripts/codex-global-agents.md)
 - `codex-review-run` - runs the cross-model review end to end and prints its markers (#1847). [reference](scripts/codex-review-run.md)
+- `copilot-run` - launches a read-only Claude child with a scrubbed environment and sealed gateway-log model evidence (#2036). [reference](scripts/copilot-run.md)
 - `codex-skill-resync` - re-syncs the generated Codex mirrors and says what drifted (#1136). [reference](scripts/codex-skill-resync.md)
 - `codex-skill-sync` - generates Codex `SKILL.md` skills from the single command source. [reference](scripts/codex-skill-sync.md)
 - `commands-mirror-sync` - keeps the repository's command mirrors in step. [reference](scripts/commands-mirror-sync.md)

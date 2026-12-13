@@ -1,0 +1,4 @@
+{
+  "kind": "synthetic",
+  "note": "CONSTRUCTED SYNTHETIC producer record for CPP #2036 - NOT Kyle's producer output. Same {before_status, receipt} shape as the Kyle #3009 producer fixture, including fields outside the identity projection (ceiling, models, premium), so the harness runs now and the real-producer skip cannot hide a broken harness."
+}

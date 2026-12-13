@@ -33,6 +33,15 @@ class AntigravityAdapter(CopyAdapter):
                 return False
             metadata = yaml.safe_load(sections[1])
             source = metadata.get("metadata", {}).get("source")
+            commands = "claude-power-pack/.claude/commands/"
+            # Command-derived skills are AGY-only (#2056). The Claude topic
+            # adapter binds this same function, and must not claim them.
+            if self.harness == "antigravity" and isinstance(source, str) and source.startswith(commands):
+                parts = source.removeprefix(commands).removesuffix(".md").split("/")
+                if len(parts) != 2 or not source.endswith(".md") or "-".join(parts) != name:
+                    raise AdapterError("CPP command source marker and installed package name disagree",
+                                       exit_code=4, remedy="review the renamed/ambiguous legacy installation")
+                return True
             wanted = f"claude-power-pack/.claude/skills/{name}"
             if isinstance(source, str) and source.startswith("claude-power-pack/.claude/skills/") and source != wanted:
                 raise AdapterError("CPP source marker and installed package name disagree", exit_code=4,

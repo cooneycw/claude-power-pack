@@ -17,6 +17,7 @@ from pathlib import Path
 import pytest
 
 from tests import test_counter_model_adapters as adapters
+from tests.gate_fixture_tmp import fixture_gate_tmp
 from tests.test_counter_model_adapters import git, runtime, write
 
 receipt_evidence = adapters.evidence
@@ -132,6 +133,7 @@ def test_execute_actual_rendered_invocation(
     env = {
         "HOME": str(home), "PATH": os.environ["PATH"], "FLOW_GATE_CPP_DIR": "",
         "FLOW_GATE_RERUN": "0", "CPP_COORDINATION_ADMISSION_FILE": str(tmp_path / "absent-admission"),
+        **fixture_gate_tmp(tmp_path),  # its own scratch parent and budget (#2073)
     }
     result = subprocess.run(["bash", "-c", command], cwd=consumer, env=env,
                             capture_output=True, text=True, timeout=30)
