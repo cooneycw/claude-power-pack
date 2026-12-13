@@ -25,7 +25,8 @@ that removes it and shows the others still refuse a planted write:
                     does not refuse.
 
 The child environment is built from an ALLOWLIST (PATH, HOME, LANG, TERM, XDG_*),
-never a denylist. CPP never reads, copies or moves agy's login: agy finds its own
+never a denylist, plus AGY_CLI_DISABLE_AUTO_UPDATE=true forced (caller values are
+ignored). CPP never reads, copies or moves agy's login: agy finds its own
 credential under the real HOME. This is not an OS read sandbox (trust parity, #2034).
 """
 from __future__ import annotations
@@ -184,11 +185,12 @@ def _git_bytes(root: Path, *args: str) -> bytes:
 
 
 def child_env(parent: dict[str, str]) -> dict[str, str]:
-    """Build the agy child environment from empty: allowlisted names only."""
+    """Build the agy child environment with automatic updates disabled."""
     env = {k: v for k, v in parent.items()
            if k in ENV_ALLOWLIST or k.startswith(ENV_ALLOWLIST_PREFIXES)}
     if "PATH" not in env:
         env["PATH"] = "/usr/local/bin:/usr/bin:/bin"
+    env["AGY_CLI_DISABLE_AUTO_UPDATE"] = "true"
     return env
 
 

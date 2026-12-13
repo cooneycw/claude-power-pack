@@ -121,10 +121,15 @@ call cap. 1.5.30 was re-measured this way on 2026-12-12
 ## Credentials and environment
 
 The child environment is built from an ALLOWLIST: `PATH`, `HOME`, `LANG`, `TERM`
-and `XDG_*`. An Anthropic key, a Google access token, a GitHub token or a proxy
-in the parent environment never reaches agy (red cases in
-`tests/test_agy_run.py`). agy signs in with its own login under the real `HOME`;
-CPP never reads, copies or moves that credential, and pools no entitlement.
+and `XDG_*`, plus `AGY_CLI_DISABLE_AUTO_UPDATE=true` forced for both the version
+probe and the model request (caller values are ignored). An Anthropic key, a
+Google access token, a GitHub token or a proxy in the parent environment never
+reaches agy (red cases in `tests/test_agy_run.py`). agy signs in with its own
+login under the real `HOME`; CPP never reads, copies or moves that credential,
+and pools no entitlement. `AGY_CLI_DISABLE_AUTO_UPDATE` is present in the 1.5.30
+updater code path (static measurement in
+`docs/measurements/agy-run/2026-12-12-auto-update-flag-static.md`; runtime
+effect not measured live).
 
 **This is not an OS read sandbox.** agy runs as the same user and can read any
 file that user can, including other credentials, by the trust-parity terms the
