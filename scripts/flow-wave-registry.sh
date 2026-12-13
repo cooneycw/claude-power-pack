@@ -4182,6 +4182,20 @@ case "$VERB" in
     WATCH_DEAF=""
     NEVER_READ=""
     UNREAD_TOTAL=0
+    # A Codex role with no route (#2072) is unreachable whether or not the wave
+    # has used the mailbox yet - the roster read BEFORE the first assignment is
+    # exactly when it matters, so it is counted outside the mailbox gate
+    # (counter-model review). The in-use loop below skips Codex roles.
+    if [ "$MAILBOX_IN_USE" -ne 1 ]; then
+      for r in $ROLES; do
+        e="$(printf '%s' "$REG" | jq -c --arg w "$WAVE" --arg r "$r" '.[$w].roles[$r]')"
+        [ "$(liveness_of "$e")" = "live" ] || continue
+        if [ "$(codex_wake_of "$e")" = passive ]; then
+          WATCH_UNARMED=$((WATCH_UNARMED + 1))
+          WATCH_DEAF="$WATCH_DEAF $r(codex PASSIVE - no codex CLI on this host to queue a wake with)"
+        fi
+      done
+    fi
     if [ "$MAILBOX_IN_USE" -eq 1 ]; then
       for r in $ROLES; do
         e="$(printf '%s' "$REG" | jq -c --arg w "$WAVE" --arg r "$r" '.[$w].roles[$r]')"
@@ -4461,6 +4475,15 @@ EOF
       if [ "$lv" = "live" ] && [ "$POL" != "null" ]; then
         bs="$(brief_state "$(printf '%s' "$e" | jq -r '.policy_rev // 0')" "$POL_REV")"
         [ "$bs" = "stale" ] && extra="$extra brief=STALE"
+      fi
+      # A Codex role's wake route (#2072) renders whether or not the mailbox
+      # is in use yet (counter-model review); the in-use block below then
+      # replaces the watch column with it.
+      if [ "$lv" = "live" ] && [ "$MAILBOX_IN_USE" -ne 1 ]; then
+        case "$(codex_wake_of "$e")" in
+          queue)   extra="$extra wake=codex-queue" ;;
+          passive) extra="$extra wake=PASSIVE(codex, no CLI to queue)" ;;
+        esac
       fi
       # The watch column (#778), LIVE roles only - a dead role's watch is moot,
       # and saying ABSENT of a stale entry is noise on a row nobody will re-arm.

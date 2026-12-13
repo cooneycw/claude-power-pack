@@ -5384,17 +5384,27 @@ class TestCodexWakeRoute:
         _run(tmp_path, "register", "cl", "--wave", "w2072", "--cwd", str(tmp_path / "b"),
              pid=OTHER_PID, session=OTHER_SESSION)
         stub = _codex_bin(tmp_path)
-        for role in ("cx", "cl"):
-            env_before = os.environ.get("FLOW_WAVE_CODEX_BIN")
-            # The send must queue against the fixture's stub, never a real codex.
-            os.environ["FLOW_WAVE_CODEX_BIN"] = str(stub)
-            try:
+        # The send must queue against the fixture's stub, never a real codex,
+        # and must see the registering pids as live (the sender refuses to
+        # queue a not-live Codex role, #2072 review pass 2).
+        pinned = {
+            "FLOW_WAVE_CODEX_BIN": str(stub),
+            "FLOW_WAVE_SOCK_DIR": str(tmp_path / "socks"),
+            "FLOW_WAVE_HOST": HOST,
+            "FLOW_WAVE_LIVE_PIDS": f"{SELF_PID}:{OTHER_PID}",
+            "FLOW_WAVE_PID_STARTTIMES": f"{SELF_PID}=witness-{SELF_PID}:{OTHER_PID}=witness-{OTHER_PID}",
+        }
+        saved = {k: os.environ.get(k) for k in pinned}
+        os.environ.update(pinned)
+        try:
+            for role in ("cx", "cl"):
                 _mailbox(tmp_path, "send", "--to", role, "--wave", "w2072", "--body", "go")
-            finally:
-                if env_before is None:
-                    os.environ.pop("FLOW_WAVE_CODEX_BIN", None)
+        finally:
+            for k, v in saved.items():
+                if v is None:
+                    os.environ.pop(k, None)
                 else:
-                    os.environ["FLOW_WAVE_CODEX_BIN"] = env_before
+                    os.environ[k] = v
         return _run(tmp_path, "list", "--wave", "w2072", *extra,
                     live=f"{SELF_PID}:{OTHER_PID}",
                     extra_env={"FLOW_WAVE_CODEX_BIN": codex_bin})
@@ -5429,3 +5439,25 @@ class TestCodexWakeRoute:
         assert doc["cx"]["wake_route"] == "codex-queue"
         assert doc["cx"]["codex_thread"] == CODEX_THREAD
         assert doc["cl"]["wake_route"] == "shell-watch"
+
+
+@requires_mailbox
+def test_a_passive_codex_role_is_flagged_before_any_mail(tmp_path: Path) -> None:
+    """Counter-model review pass 2 (#2072): the roster read before the first
+    assignment must already say a Codex role cannot be woken."""
+    _run(tmp_path, "register", "cx", "--wave", "w2072pre", "--cwd", str(tmp_path),
+         extra_env={"CODEX_THREAD_ID": CODEX_THREAD})
+    assert not (tmp_path / "reg" / "w2072pre").exists() or not any(
+        (tmp_path / "reg" / "w2072pre").glob("outbox-*")
+    )  # precondition: no mailbox traffic in this wave
+    missing = tmp_path / "no-such-codex"
+    assert not missing.exists()  # precondition: no CLI there
+    p = _run(tmp_path, "list", "--wave", "w2072pre", live=SELF_PID,
+             extra_env={"FLOW_WAVE_CODEX_BIN": str(missing)})
+    cx = next(ln for ln in p.stdout.splitlines() if ln.strip().startswith("cx ->"))
+    assert "wake=PASSIVE" in cx
+    assert _detail(p, "FLOW_WAVE_WATCH_UNARMED") == "1"
+    ok = _run(tmp_path, "list", "--wave", "w2072pre", live=SELF_PID,
+              extra_env={"FLOW_WAVE_CODEX_BIN": str(_codex_bin(tmp_path))})
+    assert _detail(ok, "FLOW_WAVE_WATCH_UNARMED") == "0"
+    assert "wake=codex-queue" in ok.stdout

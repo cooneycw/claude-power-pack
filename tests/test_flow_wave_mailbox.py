@@ -5613,7 +5613,7 @@ def _register(tmp: Path, role: str, wave: str, codex_thread: str | None) -> None
     extra = {"CODEX_THREAD_ID": codex_thread} if codex_thread else {}
     p = _sh(REGISTRY, _codex_env(tmp, **extra), "register", role, "--wave", wave,
             "--cwd", str(tmp))
-    assert "FLOW_WAVE: registered" in p.stdout, p.stdout + p.stderr
+    assert re.search(r"^FLOW_WAVE: (registered|updated)$", p.stdout, re.M), p.stdout + p.stderr
 
 
 @requires_codex_wake_tools
@@ -5660,7 +5660,7 @@ class TestCodexSenderWake:
         assert p.returncode == 0
         assert _verdict(p) == "sent"
         assert _detail(p, "FLOW_MAILBOX_NOTIFY") == "failed"
-        assert "ERROR" in p.stderr and "NOT woken" in p.stderr
+        assert "ERROR" in p.stderr and "UNCONFIRMED" in p.stderr
         assert "stub refusal" in p.stderr
         box = tmp_path / "reg" / wave / "outbox-cx.md"
         assert "assignment" in box.read_text()
@@ -5821,3 +5821,26 @@ def test_an_unreadable_registry_reports_unknown_not_none(tmp_path: Path) -> None
     assert _detail(p, "FLOW_MAILBOX_NOTIFY") == "unknown"
     assert "could not ask the registry" in p.stderr
     assert not (tmp_path / "codex-argv").exists()
+
+
+@requires_codex_wake_tools
+def test_a_released_codex_role_is_never_queued_until_it_re_registers(tmp_path: Path) -> None:
+    """Counter-model review pass 2 (#2072): a released registration keeps its
+    thread, and a queue to an abandoned thread runs a hidden, tool-capable turn
+    there - measured after /clear. Never queue a role that is not live."""
+    wave = unique_wave()
+    stub = _codex_stub(tmp_path)
+    env = _codex_env(tmp_path, FLOW_WAVE_CODEX_BIN=str(stub))
+    _register(tmp_path, "cx", wave, CODEX_THREAD)
+    rel = _sh(REGISTRY, env, "release", "cx", "--wave", wave)
+    assert "released" in rel.stdout, rel.stdout + rel.stderr
+    g = _sh(REGISTRY, env, "get", "cx", "--wave", wave)
+    # precondition: the released entry still carries the old thread
+    assert f"FLOW_WAVE_CODEX_THREAD={CODEX_THREAD}" in g.stdout, g.stdout
+    p = _sh(MAILBOX, env, "send", "--to", "cx", "--wave", wave, "--body", "first")
+    assert _verdict(p) == "sent"
+    assert _detail(p, "FLOW_MAILBOX_NOTIFY") == "not-live"
+    assert not (tmp_path / "codex-argv").exists(), "a released thread was queued"
+    _register(tmp_path, "cx", wave, CODEX_THREAD)
+    p2 = _sh(MAILBOX, env, "send", "--to", "cx", "--wave", wave, "--body", "second")
+    assert _detail(p2, "FLOW_MAILBOX_NOTIFY") == "queued", p2.stderr

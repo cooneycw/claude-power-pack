@@ -679,9 +679,13 @@
 #   FLOW_MAILBOX_NOTIFY         none (the registry says: not a Codex role) |
 #                               queued (codex accepted the hint; NOT proof the
 #                               worker read the mail) | failed (codex refused,
-#                               or timed out: TERM, 2 s grace, KILL) |
+#                               or timed out: TERM, 2 s grace, KILL; the wake
+#                               is UNCONFIRMED, not disproved) |
 #                               unavailable (no codex CLI on this host) |
-#                               unknown (the registry could not be asked)
+#                               unknown (the registry could not be asked, or
+#                               the role's liveness is undeterminable) |
+#                               not-live (a released or stale Codex role:
+#                               never queued, see registry_codex_thread_for)
 #   FLOW_MAILBOX_NOTIFY_THREAD  the thread queued to, or '-'
 # A failed or unavailable notify does NOT change the exit code: the message IS
 # stored, and a non-zero exit would invite a duplicate re-send. It is reported
@@ -908,8 +912,12 @@ registry_socket_for() {
 #: returns 0 for a Codex role; prints nothing and returns 0 when the registry
 #: ANSWERED that the role is not one (no thread, or not registered); returns 3
 #: when it could not answer at all - no registry, an error verdict, or an
-#: older registry with no CODEX_THREAD line. "Could not check" is never
-#: reported as "not Codex" (counter-model review, #2072).
+#: older registry with no CODEX_THREAD line, or a Codex role whose liveness is
+#: undeterminable; returns 4 (thread printed) for a Codex role that is NOT
+#: live - released or stale. "Could not check" is never reported as "not
+#: Codex" (counter-model review, #2072), and a not-live thread is never
+#: queued: measured, a queue to an abandoned thread runs a hidden,
+#: tool-capable turn there, so a departed worker could take the assignment.
 #: The SIBLING copy comes first: the field is new in #2072, and an older
 #: installed registry would answer every role "not Codex".
 registry_codex_thread_for() {
@@ -927,6 +935,11 @@ registry_codex_thread_for() {
   th="$(printf '%s\n' "$out" | sed -n 's/^FLOW_WAVE_CODEX_THREAD=//p' | tail -1)"
   case "$th" in -|"") return 0 ;; esac
   printf '%s' "$th"
+  case "$(printf '%s\n' "$out" | sed -n 's/^FLOW_WAVE_LIVENESS=//p' | tail -1)" in
+    live) return 0 ;;
+    unknown|'') return 3 ;;
+    *) return 4 ;;
+  esac
 }
 
 #: Turn a transport address into the name SendMessage accepts (#971).
@@ -2416,7 +2429,11 @@ case "$VERB" in
     E_NOTIFY=none
     CX_THREAD="$(registry_codex_thread_for "$A_TO")"
     CX_LOOKUP=$?
-    if [ "$CX_LOOKUP" -ne 0 ]; then
+    if [ "$CX_LOOKUP" -eq 4 ]; then
+      E_NOTIFY=not-live
+      E_NOTIFY_THREAD="$CX_THREAD"
+      echo "flow-wave-mailbox: ERROR - '$A_TO' was registered from Codex thread $CX_THREAD, but that registration is not live (released or stale), so no wake was queued (#2072): a queue to an abandoned thread runs a hidden turn that could take this mail. The mail is stored; the role's new session must register before it can be woken." >&2
+    elif [ "$CX_LOOKUP" -ne 0 ]; then
       E_NOTIFY=unknown
       echo "flow-wave-mailbox: ERROR - could not ask the registry whether '$A_TO' is a Codex role (#2072), so no wake was queued. If it is one, nothing will wake it; relay by hand. The mail is stored." >&2
     elif [ -n "$CX_THREAD" ]; then
@@ -2466,7 +2483,7 @@ case "$VERB" in
           echo "flow-wave-mailbox: queued a wake for Codex thread $CX_THREAD. Queued is not read: confirm by the worker's reply or ack." >&2
         else
           E_NOTIFY=failed
-          echo "flow-wave-mailbox: ERROR - 'codex queue' to thread $CX_THREAD exited $CX_RC, so '$A_TO' was NOT woken (#2072). The mail is stored. codex said: ${CX_ERR:-<nothing>}" >&2
+          echo "flow-wave-mailbox: ERROR - 'codex queue' to thread $CX_THREAD exited $CX_RC, so the wake is UNCONFIRMED (#2072): a timed-out or failed request may or may not have reached the daemon. The mail is stored. Wait for the worker's matching reply within your budget before relaying by hand. codex said: ${CX_ERR:-<nothing>}" >&2
         fi
       fi
     fi

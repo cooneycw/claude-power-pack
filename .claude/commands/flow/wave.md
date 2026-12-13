@@ -168,8 +168,10 @@ re-briefs retain it. Unscoped lanes read UNKNOWN; supply `--repo` initially.
 host registers from inside its session (the registry records its thread) and
 arms NO watch; every `flow-wave-mailbox.sh send` to it queues a wake with
 `codex queue` and prints `FLOW_MAILBOX_NOTIFY=`. Read that line on every send:
-`queued` is acceptance, not delivery; `failed` or `unavailable` means the worker
-was NOT woken, so relay by hand. Confirmation is still the intended worker's
+`queued` is acceptance, not delivery; `failed` means the wake is unconfirmed
+(wait for the matching reply within budget, then relay); `unavailable`,
+`not-live` (a released or stale Codex role: never queued) and `unknown` mean
+nothing was queued, so relay by hand. Confirmation is still the intended worker's
 matching reply or ack. Set a finite wait budget before each handoff; no matching
 reply by then means unconfirmed, with the record preserved and an explicit
 orchestrator/user relay, not another watcher or indefinite polling.

@@ -362,9 +362,13 @@ including a Claude orchestrator's, started a turn in 1-11 s.
    note and wakes nothing.
 3. Every `flow-wave-mailbox.sh send` to that role stores the message and then
    runs `codex queue` on the registered thread, reporting
-   `FLOW_MAILBOX_NOTIFY=queued | failed | unavailable`. `queued` is the CLI's
-   acceptance, not proof the worker read anything. `failed` or `unavailable`
-   is printed as an ERROR; the mail stays stored and the sender relays by hand.
+   `FLOW_MAILBOX_NOTIFY=queued | failed | unavailable | not-live | unknown`.
+   `queued` is the CLI's acceptance, not proof the worker read anything.
+   `failed` (refused or timed out) leaves the wake UNCONFIRMED: wait for the
+   matching reply within the budget before relaying. `unavailable`, `not-live`
+   (a released or stale registration, never queued: an abandoned thread would
+   run the turn) and `unknown` queued nothing; the mail stays stored and the
+   sender relays by hand. Each is printed as an ERROR.
 4. The woken worker reads its box with the absolute-path `read` command in the
    queued hint, acknowledges with `ack`, and replies through the mailbox. The
    sender's confirmation is that matching reply or ack (wave, role, revision,
