@@ -1,0 +1,19 @@
+{
+  "branch": "issue-2071-agy-run-drops-the-required-auto-update-disable-fla",
+  "head": "0daeabc4d35f7a829f901ae33debbe4cd06672bf",
+  "implementer_evidence": {
+    "rollout": "2026/12/12/rollout-2026-12-12T13-32-28-01a26b87-25e9-7793-b97b-06890cc16841.jsonl",
+    "thread_id": "01a26b87-25e9-7793-b97b-06890cc16841"
+  },
+  "implementers": [
+    "codex/gpt-6.2-sol",
+    "codex/gpt-6.1-sol"
+  ],
+  "issue": "2071",
+  "recorded_at": "2026-12-13T18:50:26Z",
+  "required_review_skip_reason": "Claude weekly quota exhausted (resets Dec 15); prior Claude review 0accf50e lacked <cpp-review-patch> frame; independent Gemini review recorded in PR body until #1886 adds AGY transcript support",
+  "reviewer": null,
+  "schema": 4,
+  "skip_reason": "reviewer-unavailable",
+  "status": "skipped"
+}
