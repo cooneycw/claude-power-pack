@@ -1,4 +1,4 @@
-"""Self-contained AGY topic packages over the neutral managed-copy core.
+"""Self-contained AGY topic and command packages over the neutral managed-copy core.
 
 Only tracked blobs at one commit are source inputs. This adapter manages an
 explicit build-output directory; production host discovery belongs to delivery B.
@@ -165,7 +165,13 @@ def _resolve(raw: str, source: str, files: dict[str, tuple[int, str]]) -> str | 
     return candidate
 
 
-def build(revision: Revision, *, expected_topics: frozenset[str] = TOPICS) -> ExpectedBuild:
+def build(revision: Revision, *, expected_topics: frozenset[str] = TOPICS,
+          commands: dict | None = None) -> ExpectedBuild:
+    """Topic packages, then command-derived packages (#2056).
+
+    `commands` overrides the declared command inventory (tests and controls);
+    a snapshot with no `.claude/commands/` builds topics only.
+    """
     import yaml
 
     snapshot = Snapshot(revision)
@@ -273,16 +279,32 @@ def build(revision: Revision, *, expected_topics: frozenset[str] = TOPICS) -> Ex
             if len(members) > 3000:
                 raise unknown("reference closure exceeds bounded package population")
         packages.append(ExpectedPackage(topic, f"claude-power-pack/.claude/skills/{topic}", members))
+    from lib.antigravity_commands import build_commands
+
+    for package in build_commands(snapshot, revision.commit, parser, **(commands or {})):
+        if package.name in expected_topics:
+            raise AdapterError(f"command skill name collides with a topic: {package.name}",
+                               state=State.UNMANAGED)
+        packages.append(package)
     result = tuple(packages)
     return ExpectedBuild(revision.commit, result, build_manifest_sha256(revision.commit, result))
+
+
+def coverage(expected: ExpectedBuild) -> str:
+    """What a build examined, never more: topic-only when no command was built."""
+    kinds = {"command" if p.canonical_source.startswith("claude-power-pack/.claude/commands/") else "topic"
+             for p in expected.packages}
+    return "antigravity-topic-and-command-build" if "command" in kinds else "antigravity-topic-build-only"
 
 
 class BuildAdapter:
     harness = "antigravity-build"
 
-    def __init__(self, output: Path, *, expected_topics: frozenset[str] = TOPICS):
+    def __init__(self, output: Path, *, expected_topics: frozenset[str] = TOPICS, commands: dict | None = None):
         self.output = absolute(output)
         self.expected_topics = expected_topics
+        self.commands = commands
+        self.built: ExpectedBuild | None = None
 
     def preflight(self, request: Request) -> Policy:
         root = self.output
@@ -317,7 +339,8 @@ class BuildAdapter:
         return Discovery(True, False, ("explicit generated-output scope",))
 
     def build(self, revision: Revision, policy: Policy) -> ExpectedBuild:
-        return build(revision, expected_topics=self.expected_topics)
+        self.built = build(revision, expected_topics=self.expected_topics, commands=self.commands)
+        return self.built
 
 
 def manifest(expected: ExpectedBuild) -> str:

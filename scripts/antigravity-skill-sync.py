@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Build/check self-contained topic copies in an explicit generated directory."""
+"""Build/check self-contained topic and command copies in an explicit generated directory."""
 #: NEGATIVE-CONTROL: controls/antigravity-skill-build
+#: NEGATIVE-CONTROL: controls/antigravity-command-skill-build
 from __future__ import annotations
 
 import argparse
@@ -11,7 +12,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).absolute().parent.parent))
 
-from lib.antigravity_skills import BuildAdapter  # noqa: E402
+from lib.antigravity_skills import BuildAdapter, coverage  # noqa: E402
 from lib.host_update.driver import _source_git, run  # noqa: E402
 from lib.host_update.models import Request, Revision  # noqa: E402
 
@@ -32,9 +33,11 @@ def main(argv: list[str] | None = None) -> int:
         result = _source_git(Revision("", source), ["rev-parse", "HEAD"])
         revision = result.stdout.decode().strip() if result.returncode == 0 else "unavailable"
     output = (args.output_root or source / "antigravity/skills").absolute()
-    report = run([BuildAdapter(output)], Request(Revision(revision, source), selected=True),
+    adapter = BuildAdapter(output)
+    report = run([adapter], Request(Revision(revision, source), selected=True),
                  verify_only=not args.write)
-    report = replace(report, coverage="antigravity-topic-build-only")
+    # Claim command coverage only when commands were actually built (#2056).
+    report = replace(report, coverage=coverage(adapter.built) if adapter.built else "antigravity-build-unexamined")
     print("AGY_SKILLS: " + {0: "current", 1: "failure", 4: "unknown", 5: "not-applicable"}[report.exit_code],
           file=sys.stderr)
     if args.json:
