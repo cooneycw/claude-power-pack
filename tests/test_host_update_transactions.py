@@ -323,3 +323,169 @@ def test_mixed_revision_bytes_cannot_verify_current(tmp_path):
     installed.write_bytes(old_skill)
     assert installed.read_bytes() != (case.source / "topic/SKILL.md").read_bytes()
     assert inspect(case.adapter(), case.request()).after.state == State.HAND_EDITED
+
+
+def test_staged_writes_batch_directory_flushes(tmp_path, monkeypatch):
+    import stat
+
+    case = Case(tmp_path / "fixture")
+    for index in range(24):
+        (case.source / "topic" / f"member-{index}.md").write_text("member\n")
+        case.rows[0]["members"][f"member-{index}.md"] = {"source": f"topic/member-{index}.md"}
+    case.commit()
+    directories = []
+    real_sync = os.fsync
+
+    def synced(fd):
+        if stat.S_ISDIR(os.fstat(fd).st_mode):
+            directories.append(os.fstat(fd).st_ino)
+        real_sync(fd)
+
+    monkeypatch.setattr(os, "fsync", synced)
+    assert refresh(case.adapter(), case.request()).exit_code == 0
+    assert len(directories) < 24, directories
+
+
+def _durability_trace(monkeypatch):
+    """Observe real completed syscalls using directory device/inode identities."""
+    import stat
+
+    events = []
+    real_sync, real_rename, real_mkdir, real_unlink = os.fsync, os.rename, os.mkdir, os.unlink
+
+    def identity(fd):
+        row = os.fstat(fd)
+        return row.st_dev, row.st_ino
+
+    def synced(fd):
+        real_sync(fd)
+        if stat.S_ISDIR(os.fstat(fd).st_mode):
+            events.append(("sync", identity(fd)))
+        else:
+            events.append(("file-sync", identity(fd)))
+
+    def renamed(src, dst, *, src_dir_fd=None, dst_dir_fd=None):
+        real_rename(src, dst, src_dir_fd=src_dir_fd, dst_dir_fd=dst_dir_fd)
+        if src_dir_fd is not None:
+            row = os.stat(dst, dir_fd=dst_dir_fd, follow_symlinks=False)
+            file_id = (row.st_dev, row.st_ino) if stat.S_ISREG(row.st_mode) else None
+            events.append(("rename", identity(src_dir_fd), identity(dst_dir_fd), str(dst), file_id))
+
+    def created(path, mode=0o777, *, dir_fd=None):
+        real_mkdir(path, mode, dir_fd=dir_fd)
+        if dir_fd is not None:
+            events.append(("mkdir", identity(dir_fd)))
+
+    def unlinked(path, *, dir_fd=None):
+        real_unlink(path, dir_fd=dir_fd)
+        if str(path) == "pending.json":
+            events.append(("commit", identity(dir_fd)))
+
+    monkeypatch.setattr(os, "fsync", synced)
+    monkeypatch.setattr(os, "rename", renamed)
+    monkeypatch.setattr(os, "mkdir", created)
+    monkeypatch.setattr(os, "unlink", unlinked)
+    return events
+
+
+def _check_durability(events):
+    dirty, synced_files = set(), set()
+    journal_parent = None
+    journal_durable = False
+    committed = False
+    first_swap = True
+    for event in events:
+        if event[0] == "sync":
+            dirty.discard(event[1])
+            if event[1] == journal_parent:
+                journal_durable = True
+        elif event[0] == "file-sync":
+            synced_files.add(event[1])
+        elif event[0] == "mkdir":
+            dirty.add(event[1])
+        elif event[0] == "rename":
+            if event[4] is not None:
+                assert event[4] in synced_files, "file data must be synced before rename"
+            if event[3] == "topic" and first_swap:
+                assert journal_durable, "journal must precede the first live rename"
+                assert not dirty, "staging and ancestors must precede the first live rename"
+                first_swap = False
+            dirty.update(event[1:3])
+            if event[3] == "pending.json":
+                journal_parent = event[2]
+        elif event[0] == "commit":
+            assert journal_durable, "journal was never made durable"
+            assert not dirty, "pending journal removed before publication barrier"
+            committed = True
+            dirty.add(event[1])
+    assert committed, "no commit observed"
+    assert not dirty, "final work directory sync missing"
+
+
+@pytest.mark.parametrize("mutation", ["ordinary", "early-unlink", "missing-ancestor"])
+def test_durability_order_and_committed_negative_controls(tmp_path, monkeypatch, mutation):
+    case = Case(tmp_path / "fixture")
+    scope = Scope(case.adapter().preflight(case.request()))
+    pending = scope.policy.work_root / "pending.json"
+    assert not scope.root.exists()
+    events = _durability_trace(monkeypatch)
+    if mutation == "early-unlink":
+        original = Scope.write
+
+        def early(self, path, content, mode=0o644):
+            if path == self.policy.ledger_path:
+                assert pending.exists()
+                # Real mutation: erase recovery evidence before publishing the ledger.
+                self.unlink(pending)
+            return original(self, path, content, mode)
+
+        monkeypatch.setattr(Scope, "write", early)
+    elif mutation == "missing-ancestor":
+        original = Scope._sync_directory
+
+        def missing(self, fd, path):
+            if path == scope.root.parent:
+                assert path.is_dir() and scope.root.exists()
+                return
+            original(self, fd, path)
+
+        monkeypatch.setattr(Scope, "_sync_directory", missing)
+    result = refresh(case.adapter(), case.request())
+    if mutation == "ordinary":
+        assert result.exit_code == 0
+        _check_durability(events)
+    else:
+        assert any(event[0] == "commit" for event in events)
+        with pytest.raises(AssertionError, match="before publication barrier|ancestors must precede"):
+            _check_durability(events)
+
+
+@pytest.mark.parametrize("phase", ["journal", "publication", "commit"])
+def test_failed_directory_barrier_retains_journal(tmp_path, monkeypatch, phase):
+    import stat
+
+    case = Case(tmp_path / "fixture")
+    real_sync = os.fsync
+    pending = case.root / "a/skills/.managed/work/pending.json"
+    injected, swaps = [], []
+    real_rename = Scope.rename
+
+    def renamed(self, source, target):
+        real_rename(self, source, target)
+        swaps.append(target)
+
+    def failed(fd):
+        selected = (pending.exists() if phase == "journal" else
+                    bool(swaps) and (pending.exists() if phase == "publication" else not pending.exists()))
+        if selected and not injected and stat.S_ISDIR(os.fstat(fd).st_mode):
+            injected.append(True)
+            raise OSError("injected directory fsync failure")
+        real_sync(fd)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "fsync", failed)
+        patch.setattr(Scope, "rename", renamed)
+        result = refresh(case.adapter(), case.request())
+    assert injected and result.exit_code == 1
+    assert pending.exists()
+    assert inspect(case.adapter(), case.request()).after.state == State.UNKNOWN

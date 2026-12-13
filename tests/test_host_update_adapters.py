@@ -47,7 +47,7 @@ def source_template(tmp_path_factory):
                 path.chmod(0o755 if row.mode & 0o111 else 0o644)
     # Test the actual implementation being authored, committed into owned
     # history; never label dirty working-tree code as a source revision.
-    names = ["links", "source", "host", "claude", "codex", "antigravity", "models", "driver", "store"]
+    names = ["scope", "links", "source", "host", "claude", "codex", "antigravity", "models", "driver", "store"]
     for name in [*(f"lib/host_update/{n}.py" for n in names), "lib/antigravity_skills.py",
                  "scripts/cpp-host-update.py", ".claude/commands/cpp/update.md"]:
         (source / name).write_bytes((ROOT / name).read_bytes())

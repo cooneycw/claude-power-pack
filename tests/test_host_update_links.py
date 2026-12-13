@@ -469,3 +469,35 @@ def test_pinned_snapshot_under_symlinked_tmpdir(source, tmp_path, monkeypatch):
                    for kind in ("commands", "scripts")
                    for link in (home / ".claude" / kind).iterdir())
         assert list(real.iterdir()) == []
+
+
+@pytest.mark.parametrize("fault", ["none", "later-link", "fsync"])
+def test_link_directory_batch_and_partial_failure(source, tmp_path, monkeypatch, fault):
+    adapter = seed(tmp_path / "home", source, ("commands",))
+    original_link, original_sync = os.symlink, os.fsync
+    created, synced = [], []
+
+    def linked(target, name, **kwargs):
+        if fault == "later-link" and created:
+            raise OSError("injected second link failure")
+        original_link(target, name, **kwargs)
+        created.append(name)
+
+    def sync(fd):
+        synced.append(os.fstat(fd).st_ino)
+        if fault == "fsync":
+            raise OSError("injected link directory barrier failure")
+        original_sync(fd)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "symlink", linked)
+        patch.setattr(os, "fsync", sync)
+        result = adapter.operate(request(source), verify_only=False)
+    assert created
+    assert len(synced) == 1
+    assert result.exit_code == (0 if fault == "none" else 1)
+    if fault == "none":
+        assert len(created) > 1
+    else:
+        assert result.action == "failed"
+        assert adapter.operate(request(source), verify_only=False).exit_code == 0

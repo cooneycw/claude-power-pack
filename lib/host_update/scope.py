@@ -47,6 +47,7 @@ class Scope:
     def __init__(self, policy: Policy, *, owner: str = "fixture") -> None:
         self.policy = policy
         self.owner = owner
+        self._directory_syncs: dict[tuple[int, int], tuple[int, int]] | None = None
         if not owner:
             raise AdapterError("empty adapter ownership namespace")
         self.root = absolute(policy.install_root)
@@ -111,9 +112,11 @@ class Scope:
                             os.mkdir(self.root.name, 0o755, dir_fd=parent)
                         except FileExistsError:
                             pass
+                        self._sync_directory(parent, self.root.parent)
                         fd = os.open(self.root.name, _DIRECTORY, dir_fd=parent)
                     finally:
                         os.close(parent)
+                current = self.root
                 for item in path.relative_to(self.root).parts:
                     try:
                         child = os.open(item, _DIRECTORY, dir_fd=fd)
@@ -124,7 +127,9 @@ class Scope:
                             os.mkdir(item, 0o755, dir_fd=fd)
                         except FileExistsError:
                             pass
+                        self._sync_directory(fd, current)
                         child = os.open(item, _DIRECTORY, dir_fd=fd)
+                    current = current / item
                     os.close(fd)
                     fd = child
             else:
@@ -139,6 +144,31 @@ class Scope:
             raise
         finally:
             if fd >= 0:
+                os.close(fd)
+
+    def _sync_directory(self, fd: int, path: Path) -> None:
+        if self._directory_syncs is None:
+            os.fsync(fd)
+            return
+        info = os.fstat(fd)
+        identity = (info.st_dev, info.st_ino)
+        if identity not in self._directory_syncs:
+            self._directory_syncs[identity] = (os.dup(fd), len(path.parts))
+
+    @contextmanager
+    def directory_batch(self) -> Iterator[None]:
+        """Keep directory identities open through renames, then sync children first."""
+        if self._directory_syncs is not None:
+            raise RuntimeError("directory batch already active")
+        pending: dict[tuple[int, int], tuple[int, int]] = {}
+        self._directory_syncs = pending
+        try:
+            yield
+            for fd, _depth in sorted(pending.values(), key=lambda item: item[1], reverse=True):
+                os.fsync(fd)
+        finally:
+            self._directory_syncs = None
+            for fd, _depth in pending.values():
                 os.close(fd)
 
     def stat(self, path: Path) -> os.stat_result | None:
@@ -182,7 +212,7 @@ class Scope:
                 os.fchmod(fd, mode)
                 os.fsync(fd)
                 os.rename(name, path.name, src_dir_fd=parent, dst_dir_fd=parent)
-                os.fsync(parent)
+                self._sync_directory(parent, path.parent)
             finally:
                 os.close(fd)
                 try:
@@ -195,8 +225,8 @@ class Scope:
         self._allowed(target)
         with self.directory(source.parent) as src, self.directory(target.parent, create=True) as dst:
             os.rename(source.name, target.name, src_dir_fd=src, dst_dir_fd=dst)
-            os.fsync(src)
-            os.fsync(dst)
+            self._sync_directory(src, source.parent)
+            self._sync_directory(dst, target.parent)
 
     def unlink(self, path: Path) -> None:
         self._allowed(path)

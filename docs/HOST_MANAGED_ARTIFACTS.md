@@ -211,6 +211,22 @@ that exact backup against current package/record state, never blindly deleting
 foreign neighbors or replacing edited files. Interrupted transactions retain
 recovery evidence for review. Owner installation/undo validation remains #1897.
 
+Managed-copy publication syncs each staged file after writing its bytes and
+mode, then syncs changed staging directories from children to parents before
+the first live package rename. The pending journal's file, parent directory
+and newly created ancestor entries are durable before that rename. The updater
+batches directory syncs for both sides of the live renames and the ownership
+ledger, completing those syncs before removing the journal. Removing the
+journal is followed by a work-directory sync. Failed publication barriers keep
+the journal, so a later verification reports unknown and preserves recovery
+evidence. Successful link mutations receive one directory sync per changed
+link directory, including successful mutations preceding a later failure.
+
+Directory batches retain directory descriptors through renames and sync each
+distinct directory identity once per batch. Per-file data syncs remain required.
+Ordered syscall tests and injected failures check this contract. Physical
+power-loss testing is outside this validation.
+
 Shared updater enrollment is deferred to #1900. The drift reader remains a
 read-only file snapshot. Runtime effectiveness and host RPC/syscall acceptance
 stay unknown until their separate fixture observations execute.

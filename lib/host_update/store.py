@@ -313,30 +313,39 @@ def publish(scope: Scope, build: ExpectedBuild, before: Snapshot, request: Reque
     scope.write(pending, (json.dumps(journal) + "\n").encode())
     expected = {p.name: p for p in packages}
     if not before.record_only:
+        with scope.directory_batch():
+            for package in packages:
+                dest = transaction / "staged" / package.name
+                scope.mkdir(dest)
+                for path, member in package.members.items():
+                    scope.write(dest / path, member.content, member.mode)
+    with scope.directory_batch():
+        if not before.record_only:
+            for name in sorted((before.records.keys() | expected.keys()) - blocked):
+                dest = scope.package(name)
+                if scope.stat(dest) is not None:
+                    scope.rename(dest, transaction / "backup" / name)
+                if name in expected:
+                    scope.rename(transaction / "staged" / name, dest)
+        # Verify actual bytes independently BEFORE publishing their ownership record.
         for package in packages:
-            dest = transaction / "staged" / package.name
-            scope.mkdir(dest)
-            for path, member in package.members.items():
-                scope.write(dest / path, member.content, member.mode)
-        for name in sorted((before.records.keys() | expected.keys()) - blocked):
-            dest = scope.package(name)
-            if scope.stat(dest) is not None:
-                scope.rename(dest, transaction / "backup" / name)
-            if name in expected:
-                scope.rename(transaction / "staged" / name, dest)
-    # Verify actual bytes independently BEFORE publishing their ownership record.
-    for package in packages:
-        wanted = {p: OwnedMember(m.sha256, m.mode) for p, m in package.members.items()}
-        files, dirs = scope.inventory(scope.package(package.name), set(wanted))
-        if files != wanted or dirs != _directories(wanted):
-            raise _unknown("installed output failed post-copy fidelity verification")
-    ledger = _ledger_bytes(scope, build, blocked) if blocked else _ledger_bytes(scope, build)
-    scope.write(scope.policy.ledger_path, ledger)
-    after = snapshot(scope, build, ignore_pending=True).inspection
-    if after.state != State.CURRENT and not (blocked and after.conflicts
-                                            and all(c.package in blocked for c in after.conflicts)):
-        raise _unknown("published record does not describe verified current output")
-    scope.unlink(pending)
+            wanted = {p: OwnedMember(m.sha256, m.mode) for p, m in package.members.items()}
+            files, dirs = scope.inventory(scope.package(package.name), set(wanted))
+            if files != wanted or dirs != _directories(wanted):
+                raise _unknown("installed output failed post-copy fidelity verification")
+        ledger = _ledger_bytes(scope, build, blocked) if blocked else _ledger_bytes(scope, build)
+        scope.write(scope.policy.ledger_path, ledger)
+        after = snapshot(scope, build, ignore_pending=True).inspection
+        if after.state != State.CURRENT and not (blocked and after.conflicts
+                                                and all(c.package in blocked for c in after.conflicts)):
+            raise _unknown("published record does not describe verified current output")
+    try:
+        scope.unlink(pending)
+    except OSError:
+        # A failed final directory sync leaves commit durability uncertain.
+        # Restore the marker before reporting failure to later readers.
+        scope.write(pending, (json.dumps(journal) + "\n").encode())
+        raise
     recovery = ""
     if adopted and not before.record_only:
         recovery = f"reviewed adoption backup retained at {transaction.relative_to(scope.root)}"
