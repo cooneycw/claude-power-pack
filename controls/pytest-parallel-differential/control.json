@@ -32,6 +32,11 @@
     "                        parallel. That is the direction that must block:",
     "                        whatever made it pass was not the code under test.",
     "",
+    "  bad-killed-worker     2 passes and 1 failure on both sides; on one side the",
+    "                        failure is a worker crash, not an assertion. Same",
+    "                        verdict, same tally - only the crash marker separates",
+    "                        them (issue #1972).",
+    "",
     "THE GOOD CASE CARRIES A FAILURE PRESENT IN BOTH RUNS, deliberately. The real",
     "measurement for #1086 had exactly one - an environmental failure reproducing",
     "identically serially and in parallel - and a good case of all-green would",
@@ -67,6 +72,12 @@
       "why": "Identical node-id sets, identical tallies (1 pass, 1 failure both times), and the pass and the failure belong to DIFFERENT tests in the two runs - so `test_two` fails serially and passes in parallel. That is the dangerous direction: a real red converted into a silent green for as long as the parallelism holds. If this scores GOOD the gate is comparing colour rather than verdicts."
     },
     {
+      "name": "bad-killed-worker",
+      "input": "cases/bad-killed-worker",
+      "expect": "BAD",
+      "why": "Issue #1972. Identical node-id sets and identical tallies (2 passes, 1 failure both times): the reference FAILED `tests.test_beta::test_three` on an assertion, and in the other run the xdist worker DIED on that node - the `<error>` carries xdist's own `worker 'gw0' crashed while running` message, the shape a real pytest 9.1.1 / xdist 3.8.0 crash writes. Both read FAIL, so a verdict comparison sees agreement, yet the crashed run never ran the node to a verdict. If this scores GOOD, a benchmark arm whose worker was killed can be accepted as having examined what the reference examined."
+    },
+    {
       "name": "good-matched",
       "input": "cases/good-matched",
       "expect": "GOOD",
@@ -80,7 +91,7 @@
       "origin": "scripts/pytest-parallel-differential.py",
       "path": "anchors/constructed-tally-only-pytest-parallel-differential.py",
       "sha256": "3fa78315b7931e6bfa8377403a3f1242b8bd1dacc4e1a71146f6b1ca0df9bb28",
-      "why": "CONSTRUCTED: the gate is new and never shipped blind, so there is no revision to vendor - `--verify-provenance` therefore reports `unverified`, which is correct and must never be read as `ok`. This is the FIRST FRAMING on the record: 'did the two runs agree' answered by comparing how many passed and how many failed, which is both the obvious thing to write and exactly what a human does glancing at two summary lines. It misses `bad-substituted-node` because the counts match while the population differs, misses `bad-dangerous-flip` because the counts match while the verdicts moved between tests, and agrees with the real gate on `good-matched`, which is what makes the demonstration isolated rather than merely different."
+      "why": "CONSTRUCTED: the gate is new and never shipped blind, so there is no revision to vendor - `--verify-provenance` therefore reports `unverified`, which is correct and must never be read as `ok`. This is the FIRST FRAMING on the record: 'did the two runs agree' answered by comparing how many passed and how many failed, which is both the obvious thing to write and exactly what a human does glancing at two summary lines. It misses `bad-substituted-node` because the counts match while the population differs, misses `bad-dangerous-flip` because the counts match while the verdicts moved between tests, misses `bad-killed-worker` because a crash and an assertion failure count the same, and agrees with the real gate on `good-matched`, which is what makes the demonstration isolated rather than merely different."
     }
   ]
 }

@@ -144,6 +144,8 @@ legitimately about something other than one script is declared on the marker bel
 - `prompt-context` - emits the prompt-context string. [reference](scripts/prompt-context.md)
 - `pytest-parallel-differential` - compares a serial and a parallel test run node by node (#1086). [reference](scripts/pytest-parallel-differential.md)
 - `pytest-workers` - resolves the pytest worker cap and refuses `auto` (#640, #1086). [reference](scripts/pytest-workers.md)
+- `xdist-dist-benchmark` - A/B `--dist load` against `--dist worksteal` at a fixed worker count, leased, with per-arm node/outcome accounting (#1972). [reference](scripts/xdist-dist-benchmark.md)
+- `xdist_worker_profile` - pytest plugin recording per-test worker/start/stop, and an analyzer for per-worker busy, gaps and drain idle (#1972). [reference](scripts/xdist-worker-profile.md)
 - `qa-regression-demo` - three-arm demonstration of the QA regression export (#1291). [reference](scripts/qa-regression-demo.md)
 - `qa-regression-export` - turns a confirmed web-QA bug into a replayable Playwright test (#1291). [reference](scripts/qa-regression-export.md)
 - `regenerate-blind-anchor` - regenerates one constructed anchor from its origin and stored patch (#1492). [reference](scripts/regenerate-blind-anchor.md)

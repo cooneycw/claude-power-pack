@@ -33,7 +33,9 @@ THREE THINGS THIS DECIDES, and they are deliberately separate:
 
 CONTRACT
   exit 0  identical node-id sets AND no node changed verdict
-  exit 1  a difference, named: VIOLATED / BLOCKS / QUARANTINE
+  exit 1  a difference, named: VIOLATED / BLOCKS / QUARANTINE, or a
+          WORKER-CRASH entry in either report (issue #1972) - refused even when
+          the other run also failed that node
   exit 2  UNKNOWN - a file is missing, unparseable, or carries zero test cases.
           NOT a pass. Two empty reports have identical node-id sets and agree
           perfectly, which is the most flattering wrong answer available here.
@@ -52,6 +54,7 @@ on the writer's version is not an identity.
 from __future__ import annotations
 
 import argparse
+import re
 import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -59,6 +62,11 @@ from pathlib import Path
 PASS = "PASS"
 FAIL = "FAIL"
 SKIP = "SKIP"
+
+#: xdist's own words for a worker that died mid-test (issue #1972). Observed with
+#: pytest 9.1.1 / xdist 3.8.0: an `<error>` on the node the worker was running,
+#: message `failed on setup with "worker 'gw0' crashed while running '<nodeid>'"`.
+WORKER_CRASH = re.compile(r"worker '[^']+' crashed while running")
 
 
 class Unknown(Exception):
@@ -79,6 +87,22 @@ def _verdict(case: ET.Element) -> str:
         if tag == "skipped":
             return SKIP
     return PASS
+
+
+#: Nodes on which a worker crashed, per loaded report (issue #1972). Kept beside
+#: `load`'s return value rather than in it so the `{node: verdict}` shape every
+#: caller and test reads is unchanged.
+CRASHES: dict[Path, set[str]] = {}
+
+
+def _crashed(case: ET.Element) -> bool:
+    """True when xdist recorded this node as the one a dying worker was running."""
+    for child in case:
+        if child.tag.rsplit("}", 1)[-1] not in ("failure", "error"):
+            continue
+        if WORKER_CRASH.search(child.get("message", "")) or WORKER_CRASH.search(child.text or ""):
+            return True
+    return False
 
 
 def load(path: Path) -> dict[str, str]:
@@ -111,6 +135,7 @@ def load(path: Path) -> dict[str, str]:
         raise Unknown(f"{path} is not parseable XML: {exc}") from exc
 
     outcomes: dict[str, str] = {}
+    crashes = CRASHES.setdefault(path, set())
     for case in tree.getroot().iter("testcase"):
         classname = case.get("classname", "")
         name = case.get("name", "")
@@ -123,6 +148,8 @@ def load(path: Path) -> dict[str, str]:
                 f"this report and no comparison over them means anything"
             )
         outcomes[node_id] = _verdict(case)
+        if _crashed(case):
+            crashes.add(node_id)
 
     if not outcomes:
         # A zero-case report is a denominator, not a clean result. Two of them
@@ -131,8 +158,18 @@ def load(path: Path) -> dict[str, str]:
     return outcomes
 
 
-def compare(serial: dict[str, str], parallel: dict[str, str]) -> int:
-    """Report the membership floor and the differential. Returns an exit code."""
+def compare(
+    serial: dict[str, str],
+    parallel: dict[str, str],
+    crashed: tuple[set[str], set[str]] = (set(), set()),
+) -> int:
+    """Report the membership floor and the differential. Returns an exit code.
+
+    `crashed` is (serial, parallel) node ids on which a worker died. A crash is
+    refused on EITHER side and whatever the other side's verdict (issue #1972):
+    a node whose worker died was never run to a verdict, so an ordinary failure
+    in one run and a crash in the other are not agreement, though both read FAIL.
+    """
     only_serial = sorted(set(serial) - set(parallel))
     only_parallel = sorted(set(parallel) - set(serial))
 
@@ -166,6 +203,19 @@ def compare(serial: dict[str, str], parallel: dict[str, str]) -> int:
     for node in other:
         print(f"  changed    {serial[node]}->{parallel[node]}: {node}")
 
+    crash_nodes = sorted(crashed[0] | crashed[1])
+    for node in crash_nodes:
+        side = "both" if node in crashed[0] and node in crashed[1] else (
+            "serial" if node in crashed[0] else "parallel")
+        print(f"  WORKER-CRASH ({side}): {node}")
+
+    if crash_nodes:
+        print(
+            f"BLOCKS - WORKER-CRASH: a worker died on {len(crash_nodes)} node(s); "
+            f"those nodes were never run to a verdict, so this pair does not account "
+            f"for them whatever their tallies say."
+        )
+        return 1
     if dangerous:
         print(
             f"BLOCKS - {len(dangerous)} test(s) fail serially and pass in parallel. "
@@ -220,7 +270,9 @@ def main(argv: list[str] | None = None) -> int:
         print("DIFFERENTIAL-UNKNOWN: this is not a pass.", file=sys.stderr)
         return 2
 
-    return compare(serial, parallel)
+    return compare(
+        serial, parallel, (CRASHES.get(serial_path, set()), CRASHES.get(parallel_path, set()))
+    )
 
 
 if __name__ == "__main__":

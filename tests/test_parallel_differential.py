@@ -105,6 +105,7 @@ def test_duplicate_node_ids_are_UNKNOWN(tmp_path: Path) -> None:
     [
         ("bad-substituted-node", 1, "MEMBERSHIP FLOOR: VIOLATED"),
         ("bad-dangerous-flip", 1, "BLOCKS - 1 test(s) fail serially"),
+        ("bad-killed-worker", 1, "BLOCKS - WORKER-CRASH"),
         ("good-matched", 0, "VERDICT: no dangerous-direction changes"),
     ],
 )
@@ -147,3 +148,95 @@ def test_a_pass_to_fail_change_is_QUARANTINE_and_still_non_zero(tmp_path: Path) 
         "a non-dangerous change was reported as BLOCKS, which loses the "
         "distinction between 'triage this flake' and 'do not ship this'"
     )
+
+
+# --------------------------------------------------------------------------- #
+# Issue #1972: the four refusals a fixed-budget benchmark arm must meet
+# --------------------------------------------------------------------------- #
+# A benchmark arm (`--dist load` against `--dist worksteal`) is accepted only if
+# it accounts for every node and outcome of the reference arm. The issue names
+# four ways an arm can look green while examining something else; each one is
+# a separate test here so one passing cannot stand in for another.
+
+_CRASH = (
+    '    <testcase classname="tests.test_a" name="{name}" time="0.000">'
+    "<error message=\"failed on setup with &quot;worker 'gw0' crashed while running "
+    "'tests/test_a.py::{name}'&quot;\">worker 'gw0' crashed while running "
+    "'tests/test_a.py::{name}'</error></testcase>\n"
+)
+_FAILED = (
+    '    <testcase classname="tests.test_a" name="{name}" time="0.01">'
+    '<failure message="assert 1 == 2">AssertionError</failure></testcase>\n'
+)
+_SKIPPED = (
+    '    <testcase classname="tests.test_a" name="{name}" time="0.00">'
+    '<skipped type="pytest.skip" message="needs git">skip</skipped></testcase>\n'
+)
+
+
+def test_1972_one_omitted_node_is_refused(tmp_path: Path) -> None:
+    reference = _suite(_case("test_a") + _case("test_b") + _case("test_c"), 3)
+    arm = _suite(_case("test_a") + _case("test_c"), 2)
+    result = _run(*_pair(tmp_path, reference, arm))
+    assert result.returncode == 1, result.stdout
+    assert "only in serial:   tests.test_a::test_b" in result.stdout
+    assert "BLOCKS - the two runs did not examine the same population." in result.stdout
+
+
+def test_1972_a_skip_that_became_a_pass_is_refused(tmp_path: Path) -> None:
+    """A different PATH or UID changes which tests EXECUTE at the same count.
+
+    The issue's evidence: two green runs differed only in skips (123 against
+    126). A passed-count floor reads more passes as better; this must not.
+    """
+    reference = _suite(_case("test_a") + _SKIPPED.format(name="test_b"), 2)
+    arm = _suite(_case("test_a") + _case("test_b"), 2)
+    result = _run(*_pair(tmp_path, reference, arm))
+    assert result.returncode == 1, result.stdout
+    assert "changed    SKIP->PASS: tests.test_a::test_b" in result.stdout
+
+
+def test_1972_a_killed_worker_is_refused_by_name(tmp_path: Path) -> None:
+    """xdist reports a crashed worker as an error on the node it was running.
+
+    Shape taken from a real pytest 9.1.1 / xdist 3.8.0 run (`os._exit(1)` in a
+    test under `-n 2`): the run still prints "1 failed, 3 passed", and the
+    JUnit entry is an `<error>` carrying "worker 'gw0' crashed while running".
+    """
+    reference = _suite(_case("test_a") + _case("test_b"), 2)
+    arm = _suite(_case("test_a") + _CRASH.format(name="test_b"), 2, failures=1)
+    result = _run(*_pair(tmp_path, reference, arm))
+    assert result.returncode == 1, result.stdout
+    assert "WORKER-CRASH" in result.stdout
+    assert "BLOCKS - " in result.stdout
+
+
+def test_1972_a_crash_is_refused_even_where_the_reference_also_failed(tmp_path: Path) -> None:
+    """The case the verdict comparison alone cannot see.
+
+    Reference: the node FAILED (an ordinary assertion). Arm: the worker DIED on
+    that node. Both read as FAIL, the tallies match, and before #1972 the pair
+    was reported as agreement - but the arm never ran the node to a verdict, so
+    it has not examined what the reference examined.
+    """
+    reference = _suite(_case("test_a") + _FAILED.format(name="test_b"), 2, failures=1)
+    arm = _suite(_case("test_a") + _CRASH.format(name="test_b"), 2, failures=1)
+    result = _run(*_pair(tmp_path, reference, arm))
+    assert result.returncode == 1, result.stdout
+    assert "WORKER-CRASH" in result.stdout
+
+
+def test_1972_an_empty_success_is_refused(tmp_path: Path) -> None:
+    """An arm that ran nothing and exited 0 against a real reference."""
+    reference = _suite(_case("test_a") + _case("test_b"), 2)
+    result = _run(*_pair(tmp_path, reference, _suite("", 0)))
+    assert result.returncode == 2, result.stdout
+    assert "carries zero test cases" in result.stderr
+
+
+def test_1972_a_matched_arm_is_accepted(tmp_path: Path) -> None:
+    """The other half: a refusal that fires on everything proves nothing."""
+    both = _suite(_case("test_a") + _SKIPPED.format(name="test_b") + _FAILED.format(name="test_c"), 3, failures=1)
+    result = _run(*_pair(tmp_path, both, both))
+    assert result.returncode == 0, result.stdout
+    assert "WORKER-CRASH" not in result.stdout

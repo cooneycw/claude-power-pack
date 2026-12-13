@@ -442,6 +442,16 @@
       "class": "tested",
       "consumer": "tests/test_gh_pr_merge_coordination.py",
       "reason": "Real merge shell entry point with fake GH and fake lock transcripts; registered refusal controls and committed skip-begin mutant. No live authority is invoked."
+    },
+    "xdist_worker_profile.py": {
+      "class": "tested",
+      "consumer": "tests/test_xdist_worker_profile.py",
+      "reason": "records and analyzes per-worker idle time for the #1972 xdist benchmark; an unbalanced real xdist run must show its idle time"
+    },
+    "xdist-dist-benchmark.sh": {
+      "class": "tested",
+      "consumer": "tests/test_xdist_dist_benchmark.py",
+      "reason": "the #1972 load/worksteal A/B runner; its accounting wiring is driven end to end with stand-in uv and kyle-lock"
     }
   }
 }
