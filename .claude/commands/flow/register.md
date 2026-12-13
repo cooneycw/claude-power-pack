@@ -339,59 +339,43 @@ issue number is not that declaration.
 
 ## Select the delivery transport first (#1560)
 
-Shell watcher state, native tool availability and a worker reading an assignment
-are three different observations. The `watch=` column measures the Claude Code
-shell-watcher lane; a Codex role shows its `wake=` route instead (#2072). An available
-native tool does not prove delivery either. Choose the procedure for the actual
-session before following the watcher instructions below.
+Shell watcher state, native tool availability, and a worker reading an assignment
+are distinct observations. `watch=` measures Claude's shell-watcher lane; a Codex
+role shows `wake=` instead (#2072). Choose the session's actual procedure below.
 
-**Native Codex sessions on the host (#2072, measured on codex-cli 0.177.4):** a
-Codex session is woken by its SENDER, never by its own shell watch. Measured
-2026-12-13 (record: `docs/measurements/flow-wave/issue-2072-codex-wake.md` in the
-CPP repository):
-an idle Codex session took no turn in 300 s after a background `watch` it started
-exited on new mail, while `codex queue --thread <id>` from any shell on the host,
-including a Claude orchestrator's, started a turn in 1-11 s.
+**Native Codex sessions on the host (#2072, codex-cli 0.177.4):** the SENDER
+wakes Codex, never a worker-owned watch (`docs/measurements/flow-wave/issue-2072-codex-wake.md`):
+an exited background `watch` triggered no turn in 300 s, whereas
+`codex queue --thread <id>` from any host shell (including Claude) started a turn
+in 1-11 s.
 
-1. Register from INSIDE the Codex session. `flow-wave-registry.sh register`
-   records the session's `CODEX_THREAD_ID` (`FLOW_WAVE_CODEX_THREAD=`); it is
-   measured on every registration, never a flag, so a Claude session that later
-   takes the role over clears it.
-2. Do NOT arm a watch. `watch --consume` inside a Codex session is refused (exit
-   11): it would mark mail read that the model never saw. `--peek` runs with a
-   note and wakes nothing.
-3. Every `flow-wave-mailbox.sh send` to that role stores the message and then
-   runs `codex queue` on the registered thread, reporting
+1. Register INSIDE Codex: `flow-wave-registry.sh register` captures
+   `CODEX_THREAD_ID` (`FLOW_WAVE_CODEX_THREAD=`) automatically; Claude takeover
+   clears it.
+2. Arm NO watch: `watch --consume` inside Codex is refused (exit 11) so mail is
+   not silently consumed; `--peek` wakes nothing.
+3. `flow-wave-mailbox.sh send` stores mail then runs `codex queue`, printing
    `FLOW_MAILBOX_NOTIFY=queued | failed | unavailable | not-live | unknown`.
-   `queued` is the CLI's acceptance, not proof the worker read anything.
-   `failed` (refused or timed out) leaves the wake UNCONFIRMED: wait for the
-   matching reply within the budget before relaying. `unavailable`, `not-live`
-   (a released or stale registration, never queued: an abandoned thread would
-   run the turn) and `unknown` queued nothing; the mail stays stored and the
-   sender relays by hand. Each is printed as an ERROR.
-4. The woken worker reads its box with the absolute-path `read` command in the
-   queued hint, acknowledges with `ack`, and replies through the mailbox. The
-   sender's confirmation is that matching reply or ack (wave, role, revision,
-   assignment identity), as before.
-5. **Re-register after `/clear`** (or any new thread). `/clear` mints a new
-   thread id, and a queue to the old one is accepted (exit 0) and runs a turn
-   on the abandoned thread that this session never sees - one that could read
-   and ack your mail. Re-registering records the new id.
-6. A queue into a busy session waits for the turn to end, and several sends
-   give several short follow-up turns; that is accepted, not coalesced.
-7. The roster renders such a role `wake=codex-queue`, or `wake=PASSIVE` (counted
-   into `FLOW_WAVE_WATCH_UNARMED`) when this host has no `codex` CLI to queue
-   with. A Codex session that registered without its thread id is treated like
-   any other role, so it reads `watch=ABSENT`, never as reachable.
+   `queued` is CLI acceptance, not delivery. `failed` leaves the wake UNCONFIRMED
+   (wait within budget, then relay). `unavailable`, `not-live` (released/stale:
+   never queued), and `unknown` queued nothing (printed as ERROR; relay by hand).
+4. The worker runs the hinted absolute-path `read`, runs `ack`, and replies.
+   Confirmation remains that matching reply/ack (wave, role, revision, assignment).
+5. **Re-register after `/clear`**: `/clear` mints a new thread id; queueing the
+   old id succeeds (exit 0) and runs an invisible headless turn on the abandoned
+   thread.
+6. Busy sessions finish their current turn first; multiple sends yield multiple
+   follow-up turns (not coalesced).
+7. Roster renders `wake=codex-queue` or `wake=PASSIVE` (counted in
+   `FLOW_WAVE_WATCH_UNARMED` when `codex` is absent); a Codex role registered
+   without a thread reads `watch=ABSENT`.
 
-Not measured: any route across a
-container boundary (Kyle containers keep their substrate route, kyle#2098). The
-native `send_message_to_thread` tool a Codex SENDER may also have (#1560) is
-not required by this procedure and is not measured here.
+Host-only: container boundaries are not measured (Kyle containers keep their
+substrate route, `kyle#2098`). `send_message_to_thread` (#1560) is not required.
 
-**Claude Code sessions:** the session-owned shell watcher procedure below applies.
-Preserve its ancestry, detached/orphan and unknown-state guards. A native reply
-does not relabel a shell watcher `armed`.
+**Claude Code sessions:** use the session-owned shell watcher below; preserve its
+ancestry, detached/orphan, and unknown-state guards. Native replies never relabel
+a shell watcher `armed`.
 
 ## Instructions
 
