@@ -2,45 +2,87 @@
 
 ## [Unreleased]
 
+## [16.0.0] - 2026-12-13
+
+### Required action for finish-gate consumers
+
+1. Install `scripts/gate-tmp.sh` beside `scripts/flow-finish-gate.sh` with
+   `/flow:repair` or `cpp-host-update.py refresh`. Only gate mode requires it.
+2. If the gate refuses a group- or world-writable `TMPDIR` without the sticky
+   bit, point `TMPDIR` at a private `0700` directory or use a sticky `/tmp`.
+   Changing `umask` leaves an existing `0775` directory unchanged.
+3. Check free space and inodes on the scratch filesystem. With Python 3,
+   the gate counts its own budget plus the budgets of your other live gates
+   under the same scratch parent. Each gate defaults to 20 GiB
+   (`CPP_GATE_TMP_BUDGET_GIB`) and 1,000,000 inodes
+   (`CPP_GATE_TMP_INODE_BUDGET`). The gate refuses to start if either runs short.
+
+Seventeen delivery PRs since v15.1.0 (`#2044`, `#2046`, `#2047`, `#2049`,
+`#2050`, `#2053`, `#2054`, `#2058`, `#2059`, `#2069`, `#2070`, `#2074`,
+`#2076`, `#2077`, `#2038`, `#2082`, `#2083`).
+
 ### Added
 
-- The finish gate now owns its scratch space (#2048). In gate mode it creates a
-  private root `<TMPDIR or /tmp>/cgXXX` and exports it as `TMPDIR`, so pytest's
+- **Finish-gate private scratch root and free-space floor** (#2048, PR #2070;
+  #2073, PR #2074). In gate mode `flow-finish-gate.sh` creates a private `0700`
+  root `<TMPDIR or /tmp>/cgXXX` and exports it as `TMPDIR`, so pytest's
   basetemp (10-19 GB per full `make verify`) and nested child pytests land
-  inside it. It removes the root however the gate ends: ok, fail, SIGTERM, a
-  timeout, and a later gate's sweep when a killed gate's child survived. It
-  refuses to start, by name, below a free-space floor of bytes and inodes that
-  charges every live gate its budget (`CPP_GATE_TMP_BUDGET_GIB`, default 20).
-  `KEEP_BASETEMP=1` keeps the root at that gate's exit. A `TMPDIR` that group
-  or other users can write without the sticky bit is refused by name; under a
-  umask of 0002 that includes a 0775 directory. Without
-  `python3` the gate runs unmanaged and says so in its verdict line, keeping the
-  published no-Python promise. CPP's runner hands
+  inside it. It removes the root however the gate ends (ok, fail, SIGTERM,
+  timeout, or a later gate's sweep when a killed gate's child survived).
+  `KEEP_BASETEMP=1` retains the root at that gate's exit. Without `python3` the
+  gate runs unmanaged and reports that in its verdict line. CPP's runner hands
   the lock to each step (`CPP_GATE_TMP_LOCK_FD`). New sourced library
   `scripts/gate-tmp.sh` (required in gate mode only; `--enrolment-only` runs
-  without it), which `/flow:repair` installs beside the gate, and
-  committed control `controls/gate-tmp`.
-
-- `/agy:ask` and `/agy:code_review`: read-only second opinions from the pinned
-  Antigravity CLI (agy 1.5.29) through `scripts/agy-run.py` (#2023). The child
-  environment is an allowlist; agy works in a read-only snapshot of committed
-  files under per-run deny rules; the run is refused if the checkout or snapshot
-  changes, if a non-read or unknown tool completes (`search_web` is named as
-  egress), if agy is another version, or if its permission mode is not
-  `request-review`. agy reports no served model, so every answer is
-  "model unattested" and `--receipt` is refused: these commands produce no
-  counter-model receipt (that waits for #1929 and #1886). Committed control
-  `controls/agy-run`; live measurements in `docs/measurements/agy-run/`.
+  without it), committed control `controls/gate-tmp`, and isolated scratch
+  parents/budgets for nested fixture gates and `MODE=gate` negative controls
+  (#2073, PR #2074).
+- **Read-only Antigravity commands (`/agy:ask`, `/agy:code_review`)** (#2023,
+  PR #2058; #2068, PR #2069; #2071, PR #2083). Second opinions from the pinned
+  Antigravity CLI (`agy 1.5.30`) through `scripts/agy-run.py`. The child
+  environment is built from an allowlist (`PATH`, `HOME`, `LANG`, `TERM`,
+  `XDG_*`) plus unconditionally forced `AGY_CLI_DISABLE_AUTO_UPDATE=true`
+  (caller values ignored) for both the version probe and the model call. agy
+  runs in a read-only snapshot of committed files under per-run deny rules;
+  runs are refused on checkout/snapshot changes, non-read or unknown tool
+  completion (`search_web` is named as egress), version mismatch, or unexpected
+  permission mode. Answers are attributed as "model unattested" and `--receipt`
+  is refused until #1929 and #1886 land. Committed control `controls/agy-run`
+  and measurements under `docs/measurements/agy-run/`.
+- **Antigravity command-skill packaging** (#2056, PR #2082). Packages CPP
+  commands from a declared inventory as managed Antigravity skills alongside
+  topic skills, with negative control `controls/antigravity-command-skill-build`
+  and host-update ownership integration.
+- **Antigravity native probe gate and ruling verification** (#1889 B2b-2a,
+  PR #2044; B2b-2b, PR #2077). Adds a default-refusing native probe gate,
+  ruling comment verification, and ambient native probe step registration.
+- **Read-only Copilot commands with gateway model evidence** (#2036, PR #2038).
+  Adds `/copilot:ask` and `/copilot:code_review` backed by
+  `scripts/copilot-run.py` and `lib/copilot.py`, with committed controls
+  `controls/copilot-run` and `controls/counter-model-gateway`.
+- **Codex wave-worker wake via `codex queue`** (#2072, PR #2076). Host Codex
+  wave workers can now be woken from idle sessions via `codex queue` in
+  `flow-wave-mailbox.sh`, with updated registration and wave documentation in
+  `/flow:register` and `/flow:wave`.
 
 ### Changed
 
-- The Tier 6 Qwen lane now documents `qwen4-code:latest` (built from
-  `qwen4:35b-a3b`, 256k context) as its default model, replacing the retired
-  `qwen3.8-code:latest`, across `/qwen:*`, `/cpp:init`, `/cpp:update` and
-  `/cpp:status`. Hosts that still serve the old tag keep it by setting
-  `QWEN_MODEL=qwen3.8-code:latest`. Verified with the Qwen Code CLI in
-  headless mode (tool calls, thinking blocks, `success` result) on 2026-12-11.
-  Listing the served models when `QWEN_MODEL` is absent remains #2045.
+- **Tier 6 Qwen default model** (PR #2046). Documents `qwen4-code:latest`
+  (built from `qwen4:35b-a3b`, 256k context) as the default model across
+  `/qwen:*`, `/cpp:init`, `/cpp:update`, and `/cpp:status`, replacing the
+  retired `qwen3.8-code:latest`. Hosts still serving the old tag keep it by
+  setting `QWEN_MODEL=qwen3.8-code:latest`.
+
+### Fixed
+
+- **`/flow:repair` merge coordinator installation** (#2021, PR #2053). Installs
+  the `gh-pr-merge` coordinator beside the merger.
+- **`cpp-host-write` deferred surfaces** (#1939, PR #2050). Deferred surface
+  checks now cover descendants and symlink aliases.
+- **Test and control reliability and disk cost** (#2041, PR #2047; #2040,
+  PR #2049; #2039, PR #2054; #2052, PR #2059). Retired PASS-only real-control
+  pytest runs in favor of registration checks, replaced unobserved ordering
+  sleeps with transition checks, and moved host-update scratch installs and
+  install-fidelity control `HOME` onto `tmpfs` when it fits.
 
 ## [15.1.0] - 2026-12-11
 
