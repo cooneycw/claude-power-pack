@@ -3,7 +3,8 @@
     "Registration for scripts/agy-native-probe.py (#1889 B2b-2a).",
     "The gate lets a native AGY launch THROUGH, so ADR 0008 requires a committed negative control.",
     "Every case runs check mode with a fixed head, run, lane, operation and instant, so no git, clock, HOME or agy is read.",
-    "Only the ruling record varies between cases; bad-missing-ruling has none."
+    "Only the ruling record varies between cases; bad-missing-ruling has none.",
+    "B2b-2b: every BAD case pins exit 1; tests/test_agy_native_probe_gate.py pins each case's exact refusal reason, since the harness pins exit codes but not per-case reasons."
   ],
   "gate": "scripts/agy-native-probe.py",
   "invocation": [
@@ -27,7 +28,7 @@
   "good_signal": "^AGY_PROBE_GATE: authorized",
   "detect_signal": "^AGY_PROBE_GATE: refused",
   "unknown_signal": "^AGY_PROBE_GATE: unknown",
-  "limits": "Check mode only: the gate's authorize/refuse decision on committed nonsecret records. It does not launch agy, register native callbacks, prove who wrote a ruling (a recorded reference, not a signature) or establish native effectiveness; B2b-2b owns a real run under its own ruling. Callback-ordering, both-lane and dedicated-setup cases are in tests/test_agy_native_probe_gate.py.",
+  "limits": "Check mode only: the gate's authorize/refuse decision on committed nonsecret records. It does not launch agy, register native callbacks, prove who wrote a ruling (a recorded reference, not a signature) or establish native effectiveness; B2b-2b's comment verification and native callbacks run only in run mode and are tested in tests/test_agy_native_probe_gate.py and tests/test_agy_native_probe_callbacks.py. Callback-ordering, both-lane and dedicated-setup cases are in tests/test_agy_native_probe_gate.py.",
   "cases": [
     {
       "name": "good-authorized",
@@ -39,25 +40,43 @@
       "name": "bad-missing-ruling",
       "input": "cases/bad-missing-ruling",
       "expect": "BAD",
-      "why": "No record at all. The default must be refusal."
+      "why": "No record at all. The default must be refusal.",
+      "expected_exit": 1
     },
     {
       "name": "bad-wrong-head",
       "input": "cases/bad-wrong-head",
       "expect": "BAD",
-      "why": "The ruling reviewed different code; it cannot authorize this head."
+      "why": "The ruling reviewed different code; it cannot authorize this head.",
+      "expected_exit": 1
     },
     {
       "name": "bad-stale",
       "input": "cases/bad-stale",
       "expect": "BAD",
-      "why": "The validity window ended; an old ruling is not reusable permission."
+      "why": "The validity window ended; an old ruling is not reusable permission.",
+      "expected_exit": 1
     },
     {
       "name": "bad-wrong-lane",
       "input": "cases/bad-wrong-lane",
       "expect": "BAD",
-      "why": "A dedicated-file-token ruling cannot authorize the ambient-session lane."
+      "why": "A dedicated-file-token ruling cannot authorize the ambient-session lane.",
+      "expected_exit": 1
+    },
+    {
+      "name": "bad-operation-not-authorized",
+      "input": "cases/bad-operation-not-authorized",
+      "expect": "BAD",
+      "expected_exit": 1,
+      "why": "The record authorizes only login; it cannot authorize the skill run. A gate that checks the record's shape but not its operation list passes this."
+    },
+    {
+      "name": "bad-nested-json",
+      "input": "cases/bad-nested-json",
+      "expect": "BAD",
+      "expected_exit": 1,
+      "why": "Deep nesting under 64 KiB once raised RecursionError (B2b-2b item 5); it must refuse with a fixed reason, never crash to an unsignalled exit."
     }
   ],
   "anchors": [
