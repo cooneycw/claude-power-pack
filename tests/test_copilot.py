@@ -775,7 +775,11 @@ def test_synthetic_producer_record_qualifies():
 #: The pin, set ONLY when the final Kyle #3009 PR3 commit (or the merged kyle
 #: main sha) is known - never a branch sha. Independent of the fixture file:
 #: a sidecar shipped beside the fixture could certify itself (#2038 review).
-PINNED_PRODUCER = {"commit": None, "path": None, "blob": None}
+PINNED_PRODUCER = {
+    "commit": "92fd7a0d0660a85f1a499cca1c775e6d0a5563b5",
+    "path": "copilot_gateway/test/fixtures/cpp-receipt-producer.json",
+    "blob": "7e6cac39ac916f5194578dd14569aa556f1249f0",
+}
 KYLE_PRODUCER_PATH = "copilot_gateway/test/fixtures/cpp-receipt-producer.json"
 
 
