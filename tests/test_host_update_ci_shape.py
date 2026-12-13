@@ -135,7 +135,11 @@ def test_control_declared_runtime_works_without_global_yaml(tmp_path, tmp_shape)
     assert result.returncode == 0, result.stderr + result.stdout
     report = json.loads(result.stdout)
     row = next(r for r in report["results"] if r["harness"] == "antigravity")
-    assert row["after"]["state"] == "current" and row["after"]["expected_packages"] == 18
+    from lib.antigravity_commands import PACKAGED
+    from lib.antigravity_skills import TOPICS
+
+    # Topics plus the command-derived skills (#2056) the real source now builds.
+    assert row["after"]["state"] == "current" and row["after"]["expected_packages"] == len(TOPICS) + len(PACKAGED)
 
 
 @pytest.mark.parametrize("fault", ["empty", "zero-count", "wrong-revision", "bad-summary",
