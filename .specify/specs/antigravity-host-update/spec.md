@@ -488,3 +488,20 @@ B2b-2b registers measured argv for the agy version then in use, under a new
 owner ruling for one lane, and is the first native effectiveness evidence. It
 must not reuse attempt-4 bytes or permissions. #1889 and #1876 remain open and
 PARTIAL; command-derived AGY invocation and runtime receipts (#1886) stay separate.
+
+## B2b-2b native probe subset
+
+B2b-2b hardens the gate (the 13 deferred items recorded on #1889 on
+2026-12-11) and registers the first measured native steps, ambient-session lane
+only: `version`, `help` and `skill-run`, against agy 1.5.30
+(`lib/host_update/probe_native.py`). `run` additionally requires the cited
+comment to be a current OWNER-account ruling restating the record
+(`lib/host_update/probe_ruling.py`); that proves the account, not the person,
+so agents never post rulings. Callbacks are keyed by (lane, operation); the
+head and clock are re-read at launch; the gate's own files must match HEAD.
+
+Still open: `login` and dedicated file-token `setup` (credential handling,
+ADR 0015 / #2656) are unregistered and report unknown, and no dedicated-lane
+step exists. A live run happens only after review, under an owner-typed
+ruling comment, with its sanitized results posted on #1889. #1889 and #1876
+remain open; closing #1889 after the live run is the owner's decision.

@@ -163,3 +163,10 @@ any generated Codex cpp-update enrollment remain outside B2a.
 | Toolchain version | passed | host uv + Python 3.11.16 finish gate at 6d5f3eff (FLOW_FINISH_GATE: ok, 15270 passed); CI's pinned image is PR #2044 CI, not yet read here |
 | Clone shape | not run | only the local full clone ran the real resolver; CI's depth-1 filter=tree:0 clone has no git binary, so test_default_head_is_this_checkout skips there; carried to B2b-2b on #1889 |
 | Run location | passed | test_default_head_is_this_checkout runs the CLI with cwd outside the checkout; make test-agy-native-probe smoke runs it from the CPP root |
+
+Correction (B2b-2b, run 8, item 13): the Clone shape row above is wrong about
+its reason. CI's `validate` job puts the staged `.ci-bin` git on PATH, so a git
+binary is present there; the row's "not run" stands only because no
+depth-1 `filter=tree:0` case existed. B2b-2b adds fixture-owned linked-worktree
+and depth-1 `filter=tree:0` clone tests of the real resolver. The Toolchain
+row's "passed" is the host run only; no pinned-image result was read for it.
