@@ -56,18 +56,22 @@ def _env() -> dict[str, str]:
     return agy_run.child_env(dict(os.environ))
 
 
+# Every failure reason below is FIXED text: nothing agy printed, and no path,
+# is copied into a reason, because results may be posted on #1889.
+
+
 def _agy(env: dict[str, str]) -> str:
     try:
         return agy_run.resolve_agy(None, env)
-    except agy_run.Refused as error:
-        raise ProbeFailed(str(error)) from None
+    except agy_run.Refused:
+        raise ProbeFailed("agy not found on PATH") from None
 
 
 def _pinned(agy: str, env: dict[str, str], cwd: Path) -> str:
     try:
         return agy_run.check_version(agy, env, cwd)
-    except agy_run.Refused as error:
-        raise ProbeFailed(str(error)) from None
+    except agy_run.Refused:
+        raise ProbeFailed(f"agy --version did not report the pinned {agy_run.AGY_PINNED_VERSION}") from None
 
 
 def version(binding: Binding) -> dict[str, Any]:
@@ -128,8 +132,8 @@ def skill_run(binding: Binding) -> dict[str, Any]:
     except FileNotFoundError:
         raise ProbeFailed(f"probe skill {PROBE_SKILL} is not installed for agy "
                           "(~/.gemini/config/skills); install AGY topics first") from None
-    except OSError as error:
-        raise ProbeFailed(f"installed probe skill unreadable ({type(error).__name__})") from None
+    except OSError:
+        raise ProbeFailed("installed probe skill unreadable") from None
     expected = first_body_line(raw.decode(errors="replace"))
     if not expected:
         raise ProbeFailed("installed probe skill has no body line after its title")
@@ -156,24 +160,30 @@ def skill_run(binding: Binding) -> dict[str, Any]:
             raise ProbeFailed("agy turn did not finish within the time limit") from None
     try:
         stream = agy_run.parse_stream(proc.stdout)
-    except agy_run.Refused as error:
-        raise ProbeFailed(f"agy stream not examinable: {error}") from None
-    violations = agy_run.stream_violations(stream["tools"])
-    if violations:
-        raise ProbeFailed("agy completed a non-read or unmeasured tool: " + "; ".join(violations))
+    except agy_run.Refused:
+        raise ProbeFailed("agy stream not examinable") from None
+    unmeasured = [t for t in stream["tools"]
+                  if t["name"] not in agy_run.MEASURED_TOOLS and t["name"] not in agy_run.READ_ONLY_TOOLS]
+    if unmeasured:
+        raise ProbeFailed(f"agy used {len(unmeasured)} unmeasured tool(s)")
+    if agy_run.stream_violations(stream["tools"]):
+        raise ProbeFailed("agy completed a non-read tool: "
+                          + ",".join(sorted({t["name"] for t in stream["tools"]
+                                             if t["state"] == "DONE" and t["name"] not in agy_run.READ_ONLY_TOOLS})))
     response = stream["result"].get("response")
     answer = response.strip() if isinstance(response, str) else ""
+    status = stream["result"].get("status")
     facts = {
         "version": pinned,
         "exit": proc.returncode,
-        "status": stream["result"].get("status"),
+        "status": status if status in ("SUCCESS", "FAILURE", "ERROR") else "other",
         "skill": PROBE_SKILL,
         "installed_sha256": hashlib.sha256(raw).hexdigest(),
         "tools": sorted({tool["name"] for tool in stream["tools"]}),
         "matched": answer == expected,
         "reported_not_visible": answer == NOT_VISIBLE,
     }
-    if proc.returncode != 0 or not facts["matched"]:
+    if proc.returncode != 0 or status != "SUCCESS" or not facts["matched"]:
         raise ProbeFailed("skill not demonstrated: " + json.dumps(facts, sort_keys=True))
     return facts
 

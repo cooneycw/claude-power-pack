@@ -295,8 +295,9 @@ def invoke(path: Path | None, binding: Binding,
            verify: Verifier | None = None) -> tuple[Decision, Any]:
     """Run ``callbacks[(lane, operation)]`` only after a fresh authorization.
 
-    Immediately before the callback the record is re-read, then the clock and
-    the executing head are read again (item 4), so a ruling that expired or
+    The (slow, networked) ``verify`` runs first; then, immediately before the
+    callback, the record must be byte-for-byte the verified one and the clock
+    and executing head are read again (item 4), so a ruling that expired or
     changed, or code that moved, since an earlier check refuses. ``clock`` and
     ``head`` are required: there is no reuse of the binding's earlier values.
     The callback is looked up by (lane, operation) and receives the validated
@@ -306,6 +307,22 @@ def invoke(path: Path | None, binding: Binding,
     loaded = read_record(path)
     if isinstance(loaded, Decision):
         return loaded, None
+    verified: Decision | None = None
+    if verify is not None:
+        # The comment check is slow (network). It runs FIRST, on a record that
+        # validates now, and everything local is re-read after it, so nothing
+        # can expire or move between the last check and the launch.
+        first = validate(loaded, replace(binding, now=clock()))
+        if not first.authorized:
+            return first, None
+        verified = verify(loaded, binding)
+        if not verified.authorized:
+            return verified, None
+        again = read_record(path)
+        if isinstance(again, Decision):
+            return again, None
+        if again != loaded:
+            return _refuse("ruling record changed while its comment was verified"), None
     current = head()
     if current is None:
         return Decision(Verdict.UNKNOWN, "code head unavailable at launch"), None
@@ -313,11 +330,8 @@ def invoke(path: Path | None, binding: Binding,
     decision = validate(loaded, binding)
     if not decision.authorized:
         return decision, None
-    if verify is not None:
-        checked = verify(loaded, binding)
-        if not checked.authorized:
-            return checked, None
-        decision = checked
+    if verified is not None:
+        decision = verified
     callback = callbacks.get((binding.lane, binding.operation))
     if callback is None:
         return Decision(Verdict.UNKNOWN, "no measured native callback registered for this lane and operation",

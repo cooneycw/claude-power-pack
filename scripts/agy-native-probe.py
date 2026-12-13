@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 """Default-refusing entry for a native AGY probe (#1889 B2b-2a, B2b-2b).
 
 Every native AGY step (version, help, login, dedicated file-token setup, the
@@ -20,8 +21,8 @@ before launch, then ``AGY_PROBE: ran <op> - <facts>`` (exit 0) or
 ``AGY_PROBE: failed - <reason>`` (exit 1).
 
 ``--head`` and ``--now`` are fixture inputs for ``check`` only. ``run`` refuses
-them. ``run`` also refuses when this script or lib/host_update/** or
-lib/agy_run.py differs from HEAD, or when HEAD is not this CPP checkout's own.
+them. ``run`` also refuses when any of its own files (GATE_PATHS) differs from
+HEAD's blob, or when HEAD is not this CPP checkout's own.
 """
 #: NEGATIVE-CONTROL: controls/agy-native-probe-gate
 #: HOST-SURFACE: note - check reads only the --ruling file and git; no HOME or credential access (audited test)
@@ -58,8 +59,12 @@ from lib.host_update.probe_authority import (  # noqa: E402
 # Real native callbacks, keyed by (lane, operation). Only measured argv is
 # registered; an authorized step without one reports unknown.
 NATIVE_CALLBACKS: Mapping[tuple[str, str], Callable[[Binding], Any]] = probe_native.CALLBACKS
-# The files whose bytes ARE the gate: run refuses unless they match HEAD (item 3).
-GATE_PATHS = ("scripts/agy-native-probe.py", "lib/host_update", "lib/agy_run.py")
+# The files whose bytes ARE the gate and its native steps: run refuses unless
+# each one's bytes equal HEAD's blob for that path (item 3). Neighbouring
+# adapters in lib/host_update are deliberately not listed.
+GATE_PATHS = ("scripts/agy-native-probe.py", "lib/agy_run.py", "lib/host_update/__init__.py",
+              "lib/host_update/probe_authority.py", "lib/host_update/probe_ruling.py",
+              "lib/host_update/probe_native.py")
 
 
 def _git(*args: str) -> subprocess.CompletedProcess | None:
@@ -93,13 +98,35 @@ def code_head() -> str | None:
 
 
 def gate_code_state() -> Decision | None:
-    """None when the gate's own files match HEAD; otherwise why not."""
-    result = _git("status", "--porcelain=v1", "--untracked-files=all", "--", *GATE_PATHS)
-    if result is None or result.returncode != 0:
-        return Decision(Verdict.UNKNOWN, "gate code state unreadable (git status failed)")
-    if result.stdout.strip():
-        return Decision(Verdict.REFUSED, "gate code differs from HEAD (uncommitted changes in the gate's own files)")
+    """None when every gate file's bytes equal HEAD's blob; otherwise why not.
+
+    Bytes are compared directly with ``git cat-file`` output, so index flags
+    such as assume-unchanged or skip-worktree cannot hide a change.
+    """
+    for relative in GATE_PATHS:
+        blob = _git_bytes("cat-file", "blob", f"HEAD:{relative}")
+        if blob is None:
+            return Decision(Verdict.UNKNOWN, "gate code state unreadable (no HEAD blob for a gate file)")
+        try:
+            current = (ROOT / relative).read_bytes()
+        except OSError:
+            return Decision(Verdict.REFUSED, f"gate code differs from HEAD ({relative} unreadable)")
+        if current != blob:
+            return Decision(Verdict.REFUSED, f"gate code differs from HEAD ({relative})")
     return None
+
+
+def _git_bytes(*args: str) -> bytes | None:
+    git = shutil.which("git")
+    if git is None:
+        return None
+    env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+    try:
+        result = subprocess.run([git, "-C", str(ROOT), *args], capture_output=True, timeout=10,
+                                check=False, env=env)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return result.stdout if result.returncode == 0 else None
 
 
 def utc_now() -> datetime:

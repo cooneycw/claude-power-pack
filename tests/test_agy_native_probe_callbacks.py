@@ -124,7 +124,7 @@ def test_version_runs_exactly_agy_version(fake):
 def test_unpinned_version_fails_and_runs_nothing_else(fake):
     (fake.state / "version").write_text("1.5.31\n")
     for step in (pn.version, pn.help_text, pn.skill_run):
-        with pytest.raises(pn.ProbeFailed, match="not the pinned 1.5.30"):
+        with pytest.raises(pn.ProbeFailed, match="did not report the pinned 1.5.30"):
             step(BINDING)
     assert all(argv == ["--version"] for argv in fake.argv())
 
@@ -161,8 +161,8 @@ def test_skill_run_argv_is_the_measured_read_only_turn(fake):
 @pytest.mark.parametrize("answer,tools,why", [
     ("Something else entirely.", (), "skill not demonstrated"),
     (pn.NOT_VISIBLE, (), "skill not demonstrated"),
-    (EXPECTED_LINE, (("run_command", "DONE"),), "non-read or unmeasured tool"),
-    (EXPECTED_LINE, (("brand_new_tool", "ERROR"),), "non-read or unmeasured tool"),
+    (EXPECTED_LINE, (("run_command", "DONE"),), "completed a non-read tool: run_command"),
+    (EXPECTED_LINE, (("brand_new_tool", "ERROR"),), r"used 1 unmeasured tool\(s\)"),
 ])
 def test_skill_run_negative_evidence_fails(fake, answer, tools, why):
     (fake.state / "stream").write_text(stream(answer, tools))
@@ -230,3 +230,36 @@ def test_check_mode_opens_nothing_under_home(tmp_path):
     seen = subprocess.run([sys.executable, "-c", AUDIT, str(home), str(probe)],
                           capture_output=True, text=True, env=env, cwd=tmp_path)
     assert seen.stdout.strip().startswith("TOUCHED:['open ") and str(home) in seen.stdout
+
+
+SENTINEL = "SENTINEL-native-text-7f3a"
+
+
+@pytest.mark.parametrize("where", ["version", "stream-event", "unknown-tool"])
+def test_failure_reasons_never_carry_native_text(fake, where):
+    """Pass-1 F2: failure reasons are fixed text; agy output never reaches them."""
+    if where == "version":
+        (fake.state / "version").write_text(SENTINEL + "\n")
+        step = pn.version
+    elif where == "stream-event":
+        (fake.state / "stream").write_text(json.dumps({"event": SENTINEL, SENTINEL: {}}) + "\n")
+        step = pn.skill_run
+    else:
+        (fake.state / "stream").write_text(stream(EXPECTED_LINE, ((SENTINEL, "ERROR"),)))
+        step = pn.skill_run
+    with pytest.raises(pn.ProbeFailed) as failure:
+        step(BINDING)
+    assert SENTINEL not in str(failure.value)
+
+
+@pytest.mark.parametrize("status", ["FAILURE", "CANCELLED", None])
+def test_skill_run_requires_success_status(fake, status):
+    """Pass-1 F5: a matching answer from a non-SUCCESS result is not evidence."""
+    events = [json.loads(line) for line in stream(EXPECTED_LINE).splitlines()]
+    if status is None:
+        events[-1]["result"].pop("status")
+    else:
+        events[-1]["result"]["status"] = status
+    (fake.state / "stream").write_text("".join(json.dumps(e) + "\n" for e in events))
+    with pytest.raises(pn.ProbeFailed, match="skill not demonstrated"):
+        pn.skill_run(BINDING)

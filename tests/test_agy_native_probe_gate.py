@@ -613,7 +613,7 @@ def _load_from(checkout: Path):
 
 
 @pytest.mark.parametrize("edit", ["lib/host_update/probe_authority.py", "lib/agy_run.py",
-                                  "scripts/agy-native-probe.py", "lib/host_update/new_untracked.py"])
+                                  "scripts/agy-native-probe.py", "lib/host_update/probe_native.py"])
 def test_run_refuses_when_gate_code_differs_from_head(gate_repo, edit, tmp_path, capsys):
     """Item 3: HEAD alone does not prove the executing gate files are HEAD's."""
     module = _load_from(gate_repo)
@@ -628,8 +628,7 @@ def test_run_refuses_when_gate_code_differs_from_head(gate_repo, edit, tmp_path,
             "--ruling", str(write(tmp_path, record(reviewed_head=head)))]
     code = module.main(argv, callbacks=calls.table(), verifier=verified)
     assert (code, calls.seen) == (1, [])
-    assert capsys.readouterr().out == ("AGY_PROBE_GATE: refused - gate code differs from HEAD "
-                                       "(uncommitted changes in the gate's own files)\n")
+    assert capsys.readouterr().out == f"AGY_PROBE_GATE: refused - gate code differs from HEAD ({edit})\n"
 
 
 def test_run_in_clean_fixture_checkout_reaches_the_callback(gate_repo, tmp_path, capsys):
@@ -780,3 +779,87 @@ def test_every_bad_control_case_refuses_with_its_own_reason():
                 for part in spec["invocation"]]
         result = subprocess.run([sys.executable, *argv[1:]], capture_output=True, text=True)
         assert (result.returncode, result.stdout) == (1, f"AGY_PROBE_GATE: refused - {CONTROL_REASONS[name]}\n"), name
+
+
+# --- counter-model pass 1 fixes ---
+
+
+def test_neighbour_adapter_change_is_not_gate_code(gate_repo, tmp_path, capsys):
+    """F3: a change to a non-gate file in lib/host_update must not refuse the probe."""
+    neighbour = gate_repo / "lib/host_update/pi_adapter.py"
+    neighbour.write_text("X = 1\n")
+    _git("add", "-A", cwd=gate_repo)
+    _git("commit", "-q", "-m", "neighbour", cwd=gate_repo)
+    neighbour.write_text("X = 2\n")
+    (gate_repo / "lib/host_update/untracked_neighbour.py").write_text("")
+    module = _load_from(gate_repo)
+    assert module.gate_code_state() is None
+
+
+def test_skip_worktree_cannot_hide_a_gate_change(gate_repo):
+    """F3: bytes are compared with HEAD's blob, so index flags hide nothing."""
+    target = "lib/host_update/probe_authority.py"
+    _git("update-index", "--skip-worktree", target, cwd=gate_repo)
+    (gate_repo / target).write_text((gate_repo / target).read_text() + "\n# hidden\n")
+    assert _git("status", "--porcelain", cwd=gate_repo) == ""  # precondition: status sees nothing
+    decision = _load_from(gate_repo).gate_code_state()
+    assert decision is not None and decision.reason == f"gate code differs from HEAD ({target})"
+
+
+def test_expiry_during_comment_verification_refuses(tmp_path):
+    """F1: the clock is re-read AFTER the slow verifier, before the launch."""
+    end = datetime(2026, 12, 12, tzinfo=timezone.utc)
+    readings = iter([end - timedelta(seconds=1), end])
+    calls = Calls()
+    decision, _ = pa.invoke(write(tmp_path, record()), BINDING, calls.table(), clock=lambda: next(readings),
+                            head=lambda: HEAD, verify=verified)
+    assert decision.reason == "record is stale (validity window has ended)" and calls.seen == []
+
+
+def test_record_changed_during_comment_verification_refuses(tmp_path):
+    ruling = write(tmp_path, record())
+
+    def swap(_record, _binding):
+        write(tmp_path, record(operations=["version", "help"]))
+        return verified(_record, _binding)
+
+    calls = Calls()
+    decision, _ = pa.invoke(ruling, BINDING, calls.table(), clock=lambda: NOW_DT, head=lambda: HEAD, verify=swap)
+    assert decision.reason == "ruling record changed while its comment was verified" and calls.seen == []
+
+
+def test_verifier_listing_without_the_cited_comment_is_unknown():
+    def fetch(endpoint, paginate):
+        return [] if paginate else comment()
+    decision = pr.verify(record(), BINDING, fetch=fetch)
+    assert (decision.verdict, decision.reason) == (pa.Verdict.UNKNOWN,
+                                                   "issue comment listing does not contain the cited comment")
+
+
+@pytest.mark.parametrize("bad", [{"id": 3, "body": f"AGY-PROBE-REVOKE: run={RUN}"},
+                                 {"created_at": "2026-12-11T11:00:00Z", "body": "x"}])
+def test_verifier_unplaceable_comment_is_unknown(bad):
+    decision = pr.verify(record(), BINDING, fetch=fetcher(comment(), [bad]))
+    assert decision.reason == "an issue comment has no examinable id or creation time"
+
+
+def test_verifier_cited_comment_edited_between_reads_refuses():
+    def fetch(endpoint, paginate):
+        return [comment(body="edited")] if paginate else comment()
+    assert pr.verify(record(), BINDING, fetch=fetch).reason == "cited comment changed between the two reads"
+
+
+@pytest.mark.parametrize("other_id,authorized", [(0, True), (2, False)])
+def test_verifier_same_second_order_uses_comment_id(other_id, authorized):
+    """F6: same creation second; only a HIGHER id is later."""
+    same = comment(id=other_id, body=f"AGY-PROBE-REVOKE: run={RUN}")
+    assert pr.verify(record(), BINDING, fetch=fetcher(comment(), [same])).authorized is authorized
+
+
+def test_script_runs_directly_by_its_shebang(tmp_path):
+    """F7: the executable script keeps a working shebang."""
+    script = ROOT / "scripts/agy-native-probe.py"
+    assert os.access(script, os.X_OK)
+    result = subprocess.run([str(script), "check", "--lane", "ambient-session", "--operation", "version",
+                             "--run", RUN, "--head", HEAD, "--now", NOW], capture_output=True, text=True)
+    assert (result.returncode, result.stdout) == (1, "AGY_PROBE_GATE: refused - no recorded ruling supplied\n")

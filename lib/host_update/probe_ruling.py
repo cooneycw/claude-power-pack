@@ -152,16 +152,28 @@ def verify(record: Mapping[str, Any], binding: Binding, fetch: Fetch = gh_fetch)
         return _unknown("issue comments could not be read to check supersession")
     if not isinstance(later, list):
         return _unknown("issue comments answer has an unexpected shape")
+    cited_key = (created, int(comment_id))
+    cited_seen = False
     for other in later:
         if not isinstance(other, dict):
             return _unknown("issue comments answer has an unexpected shape")
-        other_created = other.get("created_at")
-        if str(other.get("id")) == comment_id or not isinstance(other_created, str):
+        other_id, other_created = other.get("id"), other.get("created_at")
+        if not isinstance(other_id, int) or isinstance(other_id, bool) or not isinstance(other_created, str):
+            # An entry we cannot place in time could be a later revocation.
+            return _unknown("an issue comment has no examinable id or creation time")
+        if other_id == int(comment_id):
+            if other.get("body") != comment.get("body") or other_created != created:
+                return _refuse("cited comment changed between the two reads")
+            cited_seen = True
             continue
-        # GitHub timestamps are fixed-width UTC (YYYY-MM-DDTHH:MM:SSZ): text order is time order.
-        if other_created < created or not _is_owner(other):
+        # GitHub timestamps are fixed-width UTC (YYYY-MM-DDTHH:MM:SSZ): text order is
+        # time order; ids break a same-second tie (they increase with creation).
+        if (other_created, other_id) < cited_key or not _is_owner(other):
             continue
         named = _lines(other.get("body"), RULING_PREFIX) + _lines(other.get("body"), REVOKE_PREFIX)
         if any(entry.get("run") == binding.run for entry in named):
             return _refuse("a later owner comment supersedes or revokes this run's ruling")
+    if not cited_seen:
+        # The listing is not the population the check needs: deleted, or incomplete.
+        return _unknown("issue comment listing does not contain the cited comment")
     return Decision(Verdict.AUTHORIZED, VERIFIED, reference)
