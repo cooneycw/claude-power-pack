@@ -11,8 +11,12 @@ admission that follows is the helper's isolation and not a blind floor.
 """
 from __future__ import annotations
 
+import importlib.util
+import json
+import os
 import re
 import shutil
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -28,6 +32,8 @@ pytestmark = [
 
 #: More GiB than any filesystem has: charging it always refuses.
 _UNCOVERABLE = 10 ** 9
+_ROOT = Path(__file__).resolve().parents[1]
+_GATE = _ROOT / "scripts/flow-finish-gate.sh"
 _REFUSED = re.compile(r"^FLOW_FINISH_GATE_TMP_FLOOR: refused \(.* 2 verified live root\(s\)", re.MULTILINE)
 _ADMITTED = re.compile(r"^FLOW_FINISH_GATE_TMP_FLOOR: ok \(.* 1 verified live root\(s\)", re.MULTILINE)
 
@@ -105,3 +111,106 @@ def test_a_symlinked_base_still_yields_an_admitted_private_parent(tmp_path: Path
     assert _ADMITTED.search(got.stdout), got.stdout
     root = announced_root(got.stdout)
     assert root.parent.parent == real and root.parent.parent != link
+
+
+def _invoke_control(control: str, case: str, shared: Path) -> subprocess.CompletedProcess[str]:
+    """Run one registered control case under a hostile outer-gate environment:
+    a live uncoverable neighbour in TMPDIR, an uncoverable inherited budget,
+    and umask 0002 (which would make un-chmodded 0775 parents fail gate-tmp)."""
+    spec = json.loads((_ROOT / "controls" / control / "control.json").read_text())
+    case_path = str(_ROOT / "controls" / control / "cases" / case)
+    cmd = [
+        part.replace("{case}", case_path).replace("{gate}", str(_GATE))
+        for part in spec["invocation"]
+    ]
+    env = dict(os.environ)
+    env.update(
+        TMPDIR=str(shared),
+        CPP_GATE_TMP_BUDGET_GIB=str(_UNCOVERABLE),
+        CPP_GATE_TMP_INODE_BUDGET=str(_UNCOVERABLE),
+    )
+    return subprocess.run(
+        ["sh", "-c", 'umask 0002; exec "$@"', "--", *cmd],
+        cwd=_ROOT,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+
+
+@pytest.mark.parametrize(
+    ("control", "case", "expected_rc", "marker"),
+    [
+        ("counter-model-enrolment", "good-receipt-at-head", 4, "FLOW_FINISH_GATE_TMP_FLOOR: ok"),
+        ("counter-model-enrolment-selection", "good-late-file-for-an-older-head", 4, "FLOW_FINISH_GATE_TMP_FLOOR: ok"),
+        ("flow-finish-gate", "good-all-green", 0, "FLOW_FINISH_GATE_TMP_FLOOR: ok"),
+        ("flow-finish-gate", "bad-verify-reds-ON-THE-REAL-REPO-PATH", 1, "FLOW_FINISH_GATE_TMP_FLOOR: ok"),
+        ("flow-cpp-runtime", "good-make-only", 0, "FLOW_CPP_RUNTIME_CONTROL: ready"),
+        ("flow-finish-coordination", "good-held", 0, "CPP_COORDINATION_CONTROL: gate ran"),
+        ("flow-finish-gate-interrupted", "bad-killed-mid-run", 1, "FLOW_FINISH_GATE_INTERRUPTED_CONTROL: unannounced"),
+    ],
+)
+def test_mode_gate_controls_isolate_scratch_parent_and_budget(
+    tmp_path: Path, control: str, case: str, expected_rc: int, marker: str
+) -> None:
+    """Every MODE=gate negative-control runner must survive a held outer gate,
+    an uncoverable inherited budget, and umask 0002 (issue #2073)."""
+    shared = tmp_path / "shared"
+    holder = _shared_parent_with_live_neighbour(shared)
+    try:
+        got = _invoke_control(control, case, shared)
+        out = got.stdout + got.stderr
+        assert got.returncode == expected_rc, out
+        assert marker in out, out
+        assert "tmp floor:" not in out, out
+    finally:
+        holder.release()
+
+
+def test_owner_control_isolates_scratch_parent_and_budget(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """controls/flow-finish-gate-owner must pass a private 0700 TMPDIR (never
+    stripping it back to /tmp) and survive beside a live neighbour (#2073)."""
+    shared = tmp_path / "shared"
+    holder = _shared_parent_with_live_neighbour(shared)
+    try:
+        # Prove run-case.py passes a private 0700 TMPDIR under shared (not /tmp).
+        owner_script = _ROOT / "controls/flow-finish-gate-owner/run-case.py"
+        spec = importlib.util.spec_from_file_location("owner_control_tmp_check", owner_script)
+        assert spec is not None and spec.loader is not None
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        captured_owned: Path | None = None
+        captured_tmpdir: Path | None = None
+        captured_mode: int | None = None
+        captured_budget: tuple[str, str] | None = None
+
+        def _capture_run(
+            _self: object, owned: Path, _gate: Path, env: dict[str, str], _started: Path, _sig: int
+        ) -> str:
+            nonlocal captured_owned, captured_tmpdir, captured_mode, captured_budget
+            captured_owned = owned
+            captured_tmpdir = Path(env["TMPDIR"])
+            captured_mode = captured_tmpdir.stat().st_mode & 0o777
+            captured_budget = (env["CPP_GATE_TMP_BUDGET_GIB"], env["CPP_GATE_TMP_INODE_BUDGET"])
+            return "FLOW_FINISH_GATE_EXIT=128\n"
+
+        monkeypatch.setenv("TMPDIR", str(shared))
+        monkeypatch.setattr(module.tempfile, "tempdir", None)
+        monkeypatch.setattr(module.Tracer, "run", _capture_run)
+        rc = module.run(_ROOT / "controls/flow-finish-gate-owner/cases/bad-fork-sigterm", _GATE)
+        assert rc == 1
+        assert captured_owned is not None and captured_tmpdir == captured_owned / "t"
+        assert captured_tmpdir.resolve().parent.parent == shared.resolve()
+        assert captured_mode == 0o700
+        assert captured_budget == ("1", "1000")
+
+        # Also exercise the real registered invocation under umask 0002.
+        got = _invoke_control("flow-finish-gate-owner", "bad-fork-sigterm", shared)
+        out = got.stdout + got.stderr
+        if got.returncode == 3 and "FLOW_FINISH_GATE_OWNER_CONTROL: unavailable - " in out:
+            pytest.skip(out.strip())
+        assert got.returncode == 1, out
+        assert "FLOW_FINISH_GATE_OWNER_CONTROL: child-refused" in out, out
+    finally:
+        holder.release()
