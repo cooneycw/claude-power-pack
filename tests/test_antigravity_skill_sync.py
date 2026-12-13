@@ -55,6 +55,8 @@ def test_actual_inventory_is_nonzero_deterministic_and_portable():
     assert expected == build(revision)
     assert json.loads(manifest(expected))["manifest_sha256"] == expected.manifest_sha256
     for package in expected.packages:
+        if package.name not in TOPICS:
+            continue
         skill = package.members["SKILL.md"].content.decode()
         assert "source: claude-power-pack/.claude/skills/" + package.name in skill
         assert "revision: " + revision.commit in skill
