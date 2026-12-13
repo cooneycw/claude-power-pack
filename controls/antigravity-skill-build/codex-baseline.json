@@ -2103,11 +2103,11 @@
         420
       ],
       "candidate": [
-        "935c4f9988c1494f3423071555dff7cc9731f38a097119fb3aebfa492acca63f",
+        "778ccd20b80983e97dad67bdd189e342446fb9364dc63dee267a8eb4a22fcd00",
         420
       ],
-      "source_commit": "9444780b46993257319a1195316c80487219c27b",
-      "reason": "Approved #2072 Codex sender-side wake: review pass-2 fixes to flow-wave-mailbox.sh/flow-wave-registry.sh and register/wave text; checksum rows derive from the same Make build."
+      "source_commit": "ca05c97ba0359b4505eb6640af0afea050e9d0bc",
+      "reason": "Tighten #2072 Codex wake guidance in flow/register.md and flow/wave.md to satisfy command-docs-budget-check; checksum rows derive from the same Make build."
     },
     "flow-register/scripts/SHA256SUMS": {
       "baseline": [
@@ -2235,11 +2235,11 @@
         420
       ],
       "candidate": [
-        "1c57d093dd0e97d32e7b3095815c88da5298d1b698bb12c85d1c57b0ade3a156",
+        "ad7924a5dd02c3867fb914af23477ba73d36b44605e8cb6e4e642dc30d1d4004",
         420
       ],
-      "source_commit": "9444780b46993257319a1195316c80487219c27b",
-      "reason": "Approved #2072 Codex sender-side wake: review pass-2 fixes to flow-wave-mailbox.sh/flow-wave-registry.sh and register/wave text; checksum rows derive from the same Make build."
+      "source_commit": "ca05c97ba0359b4505eb6640af0afea050e9d0bc",
+      "reason": "Tighten #2072 Codex wake guidance in flow/register.md and flow/wave.md to satisfy command-docs-budget-check; checksum rows derive from the same Make build."
     },
     "flow-wave/scripts/SHA256SUMS": {
       "baseline": [
