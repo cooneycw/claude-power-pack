@@ -5557,7 +5557,7 @@ class TestIssue1260MessagingNeitherLosesNorFabricatesState:
 # --thread <id>` starts one in 1-11 s.
 # ---------------------------------------------------------------------------
 
-CODEX_THREAD = "01a26efa-0609-7000-a484-67d1d8956f56"
+CODEX_THREAD = "00000000-2072-7000-8000-00000000c0de"  # synthetic, never a real thread
 
 # send/watch take flock; the sender wake reads the registry, which needs jq.
 requires_codex_wake_tools = pytest.mark.skipif(
@@ -5741,3 +5741,83 @@ def test_a_hung_queue_is_cut_off_and_reported_failed(tmp_path: Path) -> None:
     assert time.time() - t0 < 15
     assert _detail(p, "FLOW_MAILBOX_NOTIFY") == "failed"
     assert "exited 124" in p.stderr
+
+
+def _hint_read_command(tmp: Path) -> str:
+    argv = (tmp / "codex-argv").read_text().splitlines()
+    msg = argv[argv.index("--message") + 1]
+    return msg.split("Read it now: ", 1)[1]
+
+
+@requires_codex_wake_tools
+def test_the_orchestrators_hinted_read_command_works_when_executed(tmp_path: Path) -> None:
+    """Counter-model review (#2072): the hint for the orchestrator's per-writer
+    inbox must carry --from, or the woken session's read is refused."""
+    wave = unique_wave()
+    stub = _codex_stub(tmp_path)
+    _register(tmp_path, "orchestrator", wave, CODEX_THREAD)
+    p = _sh(MAILBOX, _codex_env(tmp_path, FLOW_WAVE_CODEX_BIN=str(stub)),
+            "send", "--to", "orchestrator", "--from", "w1", "--wave", wave,
+            "--body", "PLAN-FOR-GATE")
+    assert _detail(p, "FLOW_MAILBOX_NOTIFY") == "queued", p.stderr
+    cmd = _hint_read_command(tmp_path)
+    assert "--from w1" in cmd
+    r = subprocess.run(["bash", "-c", cmd], capture_output=True, text=True,
+                       env=_codex_env(tmp_path), check=False, timeout=60)
+    assert r.returncode == 0, r.stderr
+    assert "PLAN-FOR-GATE" in r.stdout
+
+
+@requires_codex_wake_tools
+def test_the_hinted_path_survives_a_directory_with_spaces(tmp_path: Path) -> None:
+    root = tmp_path / "CPP checkout" / "scripts"
+    root.mkdir(parents=True)
+    for src in (MAILBOX, REGISTRY):
+        dst = root / src.name
+        dst.write_bytes(src.read_bytes())
+        dst.chmod(0o755)
+    assert " " in str(root)  # precondition: the path really needs quoting
+    wave = unique_wave()
+    stub = _codex_stub(tmp_path)
+    env = _codex_env(tmp_path, FLOW_WAVE_CODEX_BIN=str(stub))
+    reg = _sh(root / REGISTRY.name, {**env, "CODEX_THREAD_ID": CODEX_THREAD},
+              "register", "cx", "--wave", wave, "--cwd", str(tmp_path))
+    assert "FLOW_WAVE: registered" in reg.stdout, reg.stderr
+    _sh(root / MAILBOX.name, env, "send", "--to", "cx", "--wave", wave, "--body", "SPACED")
+    r = subprocess.run(["bash", "-c", _hint_read_command(tmp_path)], capture_output=True,
+                       text=True, env=env, check=False, timeout=60)
+    assert r.returncode == 0, r.stderr
+    assert "SPACED" in r.stdout
+
+
+@requires_codex_wake_tools
+def test_a_term_ignoring_queue_is_killed_after_the_grace(tmp_path: Path) -> None:
+    """Counter-model review (#2072): TERM alone did not bound `send`."""
+    wave = unique_wave()
+    _register(tmp_path, "cx", wave, CODEX_THREAD)
+    stub = tmp_path / "bin" / "codex"
+    stub.parent.mkdir(exist_ok=True)
+    stub.write_text("#!/bin/bash\ntrap '' TERM\nwhile :; do sleep 0.1; done\n")
+    stub.chmod(0o755)
+    t0 = time.time()
+    p = _sh(MAILBOX, _codex_env(tmp_path, FLOW_WAVE_CODEX_BIN=str(stub),
+                                FLOW_WAVE_CODEX_QUEUE_TIMEOUT="1"),
+            "send", "--to", "cx", "--wave", wave, "--body", "assignment")
+    assert time.time() - t0 < 15
+    assert _detail(p, "FLOW_MAILBOX_NOTIFY") == "failed"
+    assert "exited 124" in p.stderr
+
+
+@requires_codex_wake_tools
+def test_an_unreadable_registry_reports_unknown_not_none(tmp_path: Path) -> None:
+    """Counter-model review (#2072): "could not check" is not "not Codex"."""
+    wave = unique_wave()
+    stub = _codex_stub(tmp_path)
+    (tmp_path / "reg").mkdir()
+    (tmp_path / "reg" / "registry.json").write_text("{ not json")
+    p = _sh(MAILBOX, _codex_env(tmp_path, FLOW_WAVE_CODEX_BIN=str(stub)),
+            "send", "--to", "cx", "--wave", wave, "--body", "assignment")
+    assert _verdict(p) == "sent"
+    assert _detail(p, "FLOW_MAILBOX_NOTIFY") == "unknown"
+    assert "could not ask the registry" in p.stderr
+    assert not (tmp_path / "codex-argv").exists()

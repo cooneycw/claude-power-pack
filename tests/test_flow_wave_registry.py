@@ -5339,13 +5339,13 @@ class TestObservedWritesCatchTheUndeclaredCollision:
 # no route exists on this host.
 # ---------------------------------------------------------------------------
 
-CODEX_THREAD = "01a26efa-0609-7000-a484-67d1d8956f56"
+CODEX_THREAD = "00000000-2072-7000-8000-00000000c0de"  # synthetic, never a real thread
 
 
 def _codex_bin(tmp: Path) -> Path:
     stub = tmp / "bin" / "codex"
     stub.parent.mkdir(exist_ok=True)
-    stub.write_text("#!/bin/bash\nexit 0\n")
+    stub.write_text(f"#!/bin/bash\nprintf '%s\\n' \"$*\" >> {tmp / 'codex-calls'}\nexit 0\n")
     stub.chmod(0o755)
     return stub
 
@@ -5383,8 +5383,18 @@ class TestCodexWakeRoute:
              extra_env={"CODEX_THREAD_ID": CODEX_THREAD})
         _run(tmp_path, "register", "cl", "--wave", "w2072", "--cwd", str(tmp_path / "b"),
              pid=OTHER_PID, session=OTHER_SESSION)
+        stub = _codex_bin(tmp_path)
         for role in ("cx", "cl"):
-            _mailbox(tmp_path, "send", "--to", role, "--wave", "w2072", "--body", "go")
+            env_before = os.environ.get("FLOW_WAVE_CODEX_BIN")
+            # The send must queue against the fixture's stub, never a real codex.
+            os.environ["FLOW_WAVE_CODEX_BIN"] = str(stub)
+            try:
+                _mailbox(tmp_path, "send", "--to", role, "--wave", "w2072", "--body", "go")
+            finally:
+                if env_before is None:
+                    os.environ.pop("FLOW_WAVE_CODEX_BIN", None)
+                else:
+                    os.environ["FLOW_WAVE_CODEX_BIN"] = env_before
         return _run(tmp_path, "list", "--wave", "w2072", *extra,
                     live=f"{SELF_PID}:{OTHER_PID}",
                     extra_env={"FLOW_WAVE_CODEX_BIN": codex_bin})
@@ -5394,6 +5404,9 @@ class TestCodexWakeRoute:
         cx = next(ln for ln in p.stdout.splitlines() if ln.strip().startswith("cx ->"))
         cl = next(ln for ln in p.stdout.splitlines() if ln.strip().startswith("cl ->"))
         assert "wake=codex-queue" in cx and "watch=" not in cx
+        # Only the fixture's stub was ever invoked, and only for the Codex role.
+        calls = (tmp_path / "codex-calls").read_text().splitlines()
+        assert len(calls) == 1 and CODEX_THREAD in calls[0], calls
         assert "watch=ABSENT" in cl
         # Only the Claude role with no watch counts.
         assert _detail(p, "FLOW_WAVE_WATCH_UNARMED") == "1"

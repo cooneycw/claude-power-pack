@@ -676,10 +676,12 @@
 # Codex thread (registered from a Codex session) also runs
 # `codex queue --thread <id> --message <hint>` - measured to start a turn in an
 # idle Codex session - and reports it on two extra lines:
-#   FLOW_MAILBOX_NOTIFY         none (not a Codex role) | queued (codex accepted
-#                               the hint; NOT proof the worker read the mail) |
-#                               failed (codex refused or timed out) |
-#                               unavailable (no codex CLI on this host)
+#   FLOW_MAILBOX_NOTIFY         none (the registry says: not a Codex role) |
+#                               queued (codex accepted the hint; NOT proof the
+#                               worker read the mail) | failed (codex refused,
+#                               or timed out: TERM, 2 s grace, KILL) |
+#                               unavailable (no codex CLI on this host) |
+#                               unknown (the registry could not be asked)
 #   FLOW_MAILBOX_NOTIFY_THREAD  the thread queued to, or '-'
 # A failed or unavailable notify does NOT change the exit code: the message IS
 # stored, and a non-zero exit would invite a duplicate re-send. It is reported
@@ -902,18 +904,29 @@ registry_socket_for() {
 }
 
 #: Resolve a wave ROLE to the Codex thread it registered from (#2072), through
-#: the registry's own `get` like registry_socket_for. Empty when the role is
-#: not a Codex role, is not registered, or the registry is unavailable.
+#: the registry's own `get` like registry_socket_for. Prints the thread and
+#: returns 0 for a Codex role; prints nothing and returns 0 when the registry
+#: ANSWERED that the role is not one (no thread, or not registered); returns 3
+#: when it could not answer at all - no registry, an error verdict, or an
+#: older registry with no CODEX_THREAD line. "Could not check" is never
+#: reported as "not Codex" (counter-model review, #2072).
 #: The SIBLING copy comes first: the field is new in #2072, and an older
 #: installed registry would answer every role "not Codex".
 registry_codex_thread_for() {
-  local reg out
+  local reg out verdict th
   reg="$(dirname "$(readlink -f "$0" 2>/dev/null || echo "$0")")/flow-wave-registry.sh"
   [ -r "$reg" ] || reg="$HOME/.claude/scripts/flow-wave-registry.sh"
-  [ -r "$reg" ] || return 0
-  out="$(bash "$reg" get "$1" --wave "$WAVE" 2>/dev/null | awk -F= '/^FLOW_WAVE_CODEX_THREAD=/{print $2}')"
-  case "$out" in -|"") return 0 ;; esac
-  printf '%s' "$out"
+  [ -r "$reg" ] || return 3
+  out="$(bash "$reg" get "$1" --wave "$WAVE" 2>/dev/null)"
+  verdict="$(printf '%s\n' "$out" | sed -n 's/^FLOW_WAVE: //p' | tail -1)"
+  case "$verdict" in
+    free) return 0 ;;
+    ''|error|refused) return 3 ;;
+  esac
+  printf '%s\n' "$out" | grep -q '^FLOW_WAVE_CODEX_THREAD=' || return 3
+  th="$(printf '%s\n' "$out" | sed -n 's/^FLOW_WAVE_CODEX_THREAD=//p' | tail -1)"
+  case "$th" in -|"") return 0 ;; esac
+  printf '%s' "$th"
 }
 
 #: Turn a transport address into the name SendMessage accepts (#971).
@@ -2402,10 +2415,20 @@ case "$VERB" in
     # accepted the hint, never that the worker read the mail.
     E_NOTIFY=none
     CX_THREAD="$(registry_codex_thread_for "$A_TO")"
-    if [ -n "$CX_THREAD" ]; then
+    CX_LOOKUP=$?
+    if [ "$CX_LOOKUP" -ne 0 ]; then
+      E_NOTIFY=unknown
+      echo "flow-wave-mailbox: ERROR - could not ask the registry whether '$A_TO' is a Codex role (#2072), so no wake was queued. If it is one, nothing will wake it; relay by hand. The mail is stored." >&2
+    elif [ -n "$CX_THREAD" ]; then
       E_NOTIFY_THREAD="$CX_THREAD"
       CX_BIN="${FLOW_WAVE_CODEX_BIN:-codex}"
-      CX_MSG="[flow-wave] new mail (rev $OUT) for role '$A_TO' in wave '$WAVE' from '$A_FROM'. Read it now: $(readlink -f "$0" 2>/dev/null || echo "$0") read --role $A_TO --wave $WAVE"
+      # The read command the hint carries is EXECUTED by the woken session:
+      # quote the path (a checkout under a directory with spaces) and name the
+      # sender for the orchestrator's per-writer inbox, which `read --role
+      # orchestrator` otherwise refuses when stdout is captured (review, #2072).
+      CX_READ="$(printf '%q' "$(readlink -f "$0" 2>/dev/null || echo "$0")") read --role $A_TO --wave $WAVE"
+      [ "$A_TO" = orchestrator ] && CX_READ="$CX_READ --from $A_FROM"
+      CX_MSG="[flow-wave] new mail (rev $OUT) for role '$A_TO' in wave '$WAVE' from '$A_FROM'. Read it now: $CX_READ"
       if ! command -v "$CX_BIN" >/dev/null 2>&1; then
         E_NOTIFY=unavailable
         echo "flow-wave-mailbox: ERROR - '$A_TO' is a Codex role (thread $CX_THREAD) but no '$CX_BIN' CLI is on this host, so NOTHING will wake it (#2072). The mail is stored; relay to that session by hand." >&2
@@ -2418,10 +2441,21 @@ case "$VERB" in
         CX_TICKS=$(( ${FLOW_WAVE_CODEX_QUEUE_TIMEOUT:-30} * 5 ))
         CX_EXPIRED=0
         while kill -0 "$CX_PID" 2>/dev/null; do
-          if [ "$CX_TICKS" -le 0 ]; then kill "$CX_PID" 2>/dev/null; CX_EXPIRED=1; break; fi
+          if [ "$CX_TICKS" -le 0 ]; then CX_EXPIRED=1; break; fi
           sleep 0.2
           CX_TICKS=$((CX_TICKS - 1))
         done
+        # On expiry: TERM, a 2 s grace, then KILL, so a child that ignores TERM
+        # cannot hold `send` forever (counter-model review, #2072). `wait` is
+        # only reached once the pid is gone or KILLed.
+        if [ "$CX_EXPIRED" -eq 1 ]; then
+          kill "$CX_PID" 2>/dev/null
+          CX_GRACE=10
+          while kill -0 "$CX_PID" 2>/dev/null && [ "$CX_GRACE" -gt 0 ]; do
+            sleep 0.2; CX_GRACE=$((CX_GRACE - 1))
+          done
+          kill -KILL "$CX_PID" 2>/dev/null
+        fi
         wait "$CX_PID" 2>/dev/null
         CX_RC=$?
         [ "$CX_EXPIRED" -eq 1 ] && CX_RC=124
