@@ -1630,11 +1630,11 @@
         420
       ],
       "candidate": [
-        "179852dc7bf7c8a42fcfd5efdb958f2c954a2d46fecec9bbd326901282d20f88",
+        "e76019d03813d773a099d5908983b52a194d2742cde79b04eadb3aa9ce18f829",
         420
       ],
-      "source_commit": "51cd82b2d1e8d0df7146fb7a4ab0897871d16f9b",
-      "reason": "Approved #2048 finish-gate scratch root: flow-finish-gate.sh sources the new scripts/gate-tmp.sh, which the bundler now ships beside it; checksum rows derive from the same Make build."
+      "source_commit": "f999e6b0fa442d12d349c3b29860bbe3e51bcd4f",
+      "reason": "CPP #2036 / PR #2038: merge origin/main (#2048 gate-tmp.sh + #2036 lib/copilot.py and counter-model-receipt.py); PROVENANCE and checksum rows derive from the same Make build."
     },
     "flow-auto/docs/agents/counter-model-evidence.md": {
       "baseline": [
@@ -1675,11 +1675,11 @@
         420
       ],
       "candidate": [
-        "7fdb085f6563ce914ab851cff40ed0fe976e0e56b9f6f5a7d677a81ef1e3b7e5",
+        "711a3475181ff95f470fd3de957818e49f6071eb1439c075aee0f980fc3f9201",
         420
       ],
-      "source_commit": "7ab5c541f995750a5a3c5e622f8ad19078759130",
-      "reason": "Approved #2048 AFTER-gate fixes F1-F3: gate-tmp.sh required in gate mode only; unmanaged no-python path restored; checksum rows derive from the same Make build."
+      "source_commit": "f999e6b0fa442d12d349c3b29860bbe3e51bcd4f",
+      "reason": "CPP #2036 / PR #2038: merge origin/main (#2048 gate-tmp.sh + #2036 lib/copilot.py and counter-model-receipt.py); PROVENANCE and checksum rows derive from the same Make build."
     },
     "flow-auto/scripts/codex-child-env.sh": {
       "baseline": null,
@@ -1708,12 +1708,11 @@
         493
       ],
       "candidate": [
-        "ee3eb4a0ed57132d403a6e525e21904097fa83466d674f230bd69bbe06600514",
+        "4666a563d3655a9e287c6697b7c19a2e0393d770c1329b421030c5a45930873b",
         493
       ],
-      "source_path": "scripts/codex-skill-sync.py",
-      "source_commit": "d7773c727415bf8baa1ed779f65276deeaae2ca7",
-      "reason": "Bundled generator source changes only by the six owner-approved retired CPP checkout exception rows (owner ruling https://github.com/cooneycw/claude-power-pack/issues/1889#issuecomment-7205593196) and the owner-approved UNPACKAGED_FAMILIES line adding \"agy\" (#2023, option A: https://github.com/cooneycw/claude-power-pack/issues/2023#issuecomment-7648773968); transform behavior and modes are unchanged. Earlier attribution commit: bfc98e51e7e91639f566125a9ee2d7a69fccd537."
+      "source_commit": "f999e6b0fa442d12d349c3b29860bbe3e51bcd4f",
+      "reason": "CPP #2036 / PR #2038: merge origin/main (#2048 gate-tmp.sh + #2036 lib/copilot.py and counter-model-receipt.py); PROVENANCE and checksum rows derive from the same Make build."
     },
     "flow-auto/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -1730,11 +1729,11 @@
         493
       ],
       "candidate": [
-        "7012e8c19bf5b14dbbf8020039d2251c828b7e55973f8b5ea784012dce129ea4",
+        "6f68068600a7d3c4a6faa05716fcfc2bfcab49ee5889459104ad378089f73111",
         493
       ],
-      "source_commit": "9cc6ab9cd6ab3cb9ca1f0a66197a883e86f54dc8",
-      "reason": "CPP #2019 / PR #2020: accept only the historical and final repaired Kyle #2869 reader seals (fc833b79 and be60d8e4); checksum rows derive from independently matching frozen/current-generator outputs on the same canonical inputs. Earlier attribution commit: 50568fc02fad8039ff4dd0af0fd2e97859097990. CPP #2028: the bundled writer uses the sealed Kyle model and effort projection."
+      "source_commit": "f999e6b0fa442d12d349c3b29860bbe3e51bcd4f",
+      "reason": "CPP #2036 / PR #2038: merge origin/main (#2048 gate-tmp.sh + #2036 lib/copilot.py and counter-model-receipt.py); PROVENANCE and checksum rows derive from the same Make build."
     },
     "flow-auto/scripts/flow-finish-gate.sh": {
       "baseline": [
@@ -1796,11 +1795,11 @@
         420
       ],
       "candidate": [
-        "9b79e60b822a113f70135904b660b6c91861dffb122ded92a82fe62eced568ba",
+        "9c510da14904f4d4efcd860e0605cb1391239a81dc7aae298e81382f23743a51",
         420
       ],
-      "source_commit": "51cd82b2d1e8d0df7146fb7a4ab0897871d16f9b",
-      "reason": "Approved #2048 finish-gate scratch root: flow-finish-gate.sh sources the new scripts/gate-tmp.sh, which the bundler now ships beside it; checksum rows derive from the same Make build."
+      "source_commit": "f999e6b0fa442d12d349c3b29860bbe3e51bcd4f",
+      "reason": "CPP #2036 / PR #2038: merge origin/main (#2048 gate-tmp.sh + #2036 lib/copilot.py and counter-model-receipt.py); PROVENANCE and checksum rows derive from the same Make build."
     },
     "flow-check/SKILL.md": {
       "baseline": [
@@ -1829,11 +1828,11 @@
         420
       ],
       "candidate": [
-        "2fd72379a56ed9acf6c29075004e4e5b9f946f0397f50d151da4618c8d0a30cd",
+        "d5f35822c42b2d71f3f687b57938ad1d9f70eecff066ee7e73cec0aed0a82442",
         420
       ],
-      "source_commit": "7ab5c541f995750a5a3c5e622f8ad19078759130",
-      "reason": "Approved #2048 AFTER-gate fixes F1-F3: gate-tmp.sh required in gate mode only; unmanaged no-python path restored; checksum rows derive from the same Make build."
+      "source_commit": "f999e6b0fa442d12d349c3b29860bbe3e51bcd4f",
+      "reason": "CPP #2036 / PR #2038: merge origin/main (#2048 gate-tmp.sh + #2036 lib/copilot.py and counter-model-receipt.py); PROVENANCE and checksum rows derive from the same Make build."
     },
     "flow-check/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -1850,11 +1849,11 @@
         493
       ],
       "candidate": [
-        "7012e8c19bf5b14dbbf8020039d2251c828b7e55973f8b5ea784012dce129ea4",
+        "6f68068600a7d3c4a6faa05716fcfc2bfcab49ee5889459104ad378089f73111",
         493
       ],
-      "source_commit": "9cc6ab9cd6ab3cb9ca1f0a66197a883e86f54dc8",
-      "reason": "CPP #2019 / PR #2020: accept only the historical and final repaired Kyle #2869 reader seals (fc833b79 and be60d8e4); checksum rows derive from independently matching frozen/current-generator outputs on the same canonical inputs. Earlier attribution commit: 50568fc02fad8039ff4dd0af0fd2e97859097990. CPP #2028: the bundled writer uses the sealed Kyle model and effort projection."
+      "source_commit": "f999e6b0fa442d12d349c3b29860bbe3e51bcd4f",
+      "reason": "CPP #2036 / PR #2038: merge origin/main (#2048 gate-tmp.sh + #2036 lib/copilot.py and counter-model-receipt.py); PROVENANCE and checksum rows derive from the same Make build."
     },
     "flow-check/scripts/flow-finish-gate.sh": {
       "baseline": [
@@ -1907,11 +1906,11 @@
         420
       ],
       "candidate": [
-        "aa89b47a06623ef27462242df005ffcae8f6973f31b2642b17b52b04fa407966",
+        "69639af22f41b4a67725c3744102a292f62f04bc573479e2a07006713ca7d016",
         420
       ],
-      "source_commit": "51cd82b2d1e8d0df7146fb7a4ab0897871d16f9b",
-      "reason": "Approved #2048 finish-gate scratch root: flow-finish-gate.sh sources the new scripts/gate-tmp.sh, which the bundler now ships beside it; checksum rows derive from the same Make build."
+      "source_commit": "f999e6b0fa442d12d349c3b29860bbe3e51bcd4f",
+      "reason": "CPP #2036 / PR #2038: merge origin/main (#2048 gate-tmp.sh + #2036 lib/copilot.py and counter-model-receipt.py); PROVENANCE and checksum rows derive from the same Make build."
     },
     "flow-finish/docs/agents/counter-model-evidence.md": {
       "baseline": [
@@ -1940,11 +1939,11 @@
         420
       ],
       "candidate": [
-        "f15d0165559146148de38af64d6c48c8c1724a9d59d44e956bf60a19cbf96fc9",
+        "d6e40809ac229837df78a455389ec5aee130b74e6f73cd0705a6181513924aa2",
         420
       ],
-      "source_commit": "7ab5c541f995750a5a3c5e622f8ad19078759130",
-      "reason": "Approved #2048 AFTER-gate fixes F1-F3: gate-tmp.sh required in gate mode only; unmanaged no-python path restored; checksum rows derive from the same Make build."
+      "source_commit": "f999e6b0fa442d12d349c3b29860bbe3e51bcd4f",
+      "reason": "CPP #2036 / PR #2038: merge origin/main (#2048 gate-tmp.sh + #2036 lib/copilot.py and counter-model-receipt.py); PROVENANCE and checksum rows derive from the same Make build."
     },
     "flow-finish/scripts/codex-skill-sync.py": {
       "baseline": [
@@ -1952,12 +1951,11 @@
         493
       ],
       "candidate": [
-        "ee3eb4a0ed57132d403a6e525e21904097fa83466d674f230bd69bbe06600514",
+        "4666a563d3655a9e287c6697b7c19a2e0393d770c1329b421030c5a45930873b",
         493
       ],
-      "source_path": "scripts/codex-skill-sync.py",
-      "source_commit": "d7773c727415bf8baa1ed779f65276deeaae2ca7",
-      "reason": "Bundled generator source changes only by the six owner-approved retired CPP checkout exception rows (owner ruling https://github.com/cooneycw/claude-power-pack/issues/1889#issuecomment-7205593196) and the owner-approved UNPACKAGED_FAMILIES line adding \"agy\" (#2023, option A: https://github.com/cooneycw/claude-power-pack/issues/2023#issuecomment-7648773968); transform behavior and modes are unchanged. Earlier attribution commit: bfc98e51e7e91639f566125a9ee2d7a69fccd537."
+      "source_commit": "f999e6b0fa442d12d349c3b29860bbe3e51bcd4f",
+      "reason": "CPP #2036 / PR #2038: merge origin/main (#2048 gate-tmp.sh + #2036 lib/copilot.py and counter-model-receipt.py); PROVENANCE and checksum rows derive from the same Make build."
     },
     "flow-finish/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -1974,11 +1972,11 @@
         493
       ],
       "candidate": [
-        "7012e8c19bf5b14dbbf8020039d2251c828b7e55973f8b5ea784012dce129ea4",
+        "6f68068600a7d3c4a6faa05716fcfc2bfcab49ee5889459104ad378089f73111",
         493
       ],
-      "source_commit": "9cc6ab9cd6ab3cb9ca1f0a66197a883e86f54dc8",
-      "reason": "CPP #2019 / PR #2020: accept only the historical and final repaired Kyle #2869 reader seals (fc833b79 and be60d8e4); checksum rows derive from independently matching frozen/current-generator outputs on the same canonical inputs. Earlier attribution commit: 50568fc02fad8039ff4dd0af0fd2e97859097990. CPP #2028: the bundled writer uses the sealed Kyle model and effort projection."
+      "source_commit": "f999e6b0fa442d12d349c3b29860bbe3e51bcd4f",
+      "reason": "CPP #2036 / PR #2038: merge origin/main (#2048 gate-tmp.sh + #2036 lib/copilot.py and counter-model-receipt.py); PROVENANCE and checksum rows derive from the same Make build."
     },
     "flow-finish/scripts/flow-finish-gate.sh": {
       "baseline": [
@@ -2007,11 +2005,11 @@
         420
       ],
       "candidate": [
-        "a3d03016e5d3ebea8f428abfe30f4fd10a894a9d1902195ff780d275e11fb41b",
+        "199889adb5ddebdbd36700a8dc73e4828729cf2b5d28e8a2e40cdb02125d8863",
         420
       ],
-      "source_commit": "51cd82b2d1e8d0df7146fb7a4ab0897871d16f9b",
-      "reason": "Approved #2048 finish-gate scratch root: flow-finish-gate.sh sources the new scripts/gate-tmp.sh, which the bundler now ships beside it; checksum rows derive from the same Make build."
+      "source_commit": "f999e6b0fa442d12d349c3b29860bbe3e51bcd4f",
+      "reason": "CPP #2036 / PR #2038: merge origin/main (#2048 gate-tmp.sh + #2036 lib/copilot.py and counter-model-receipt.py); PROVENANCE and checksum rows derive from the same Make build."
     },
     "flow-merge/lib/copilot.py": {
       "baseline": null,
@@ -2028,11 +2026,11 @@
         420
       ],
       "candidate": [
-        "4d62773756b105cfa3f223010ad6f35cb65b45a9551678c8c1d0380c7af5a794",
+        "5badc208ea4372ed63067dd0f5ae8326fbeeea41c6248094b9bf697b354191d1",
         420
       ],
-      "source_commit": "7ab5c541f995750a5a3c5e622f8ad19078759130",
-      "reason": "Approved #2048 AFTER-gate fixes F1-F3: gate-tmp.sh required in gate mode only; unmanaged no-python path restored; checksum rows derive from the same Make build."
+      "source_commit": "f999e6b0fa442d12d349c3b29860bbe3e51bcd4f",
+      "reason": "CPP #2036 / PR #2038: merge origin/main (#2048 gate-tmp.sh + #2036 lib/copilot.py and counter-model-receipt.py); PROVENANCE and checksum rows derive from the same Make build."
     },
     "flow-merge/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -2049,11 +2047,11 @@
         493
       ],
       "candidate": [
-        "7012e8c19bf5b14dbbf8020039d2251c828b7e55973f8b5ea784012dce129ea4",
+        "6f68068600a7d3c4a6faa05716fcfc2bfcab49ee5889459104ad378089f73111",
         493
       ],
-      "source_commit": "9cc6ab9cd6ab3cb9ca1f0a66197a883e86f54dc8",
-      "reason": "CPP #2019 / PR #2020: accept only the historical and final repaired Kyle #2869 reader seals (fc833b79 and be60d8e4); checksum rows derive from independently matching frozen/current-generator outputs on the same canonical inputs. Earlier attribution commit: 50568fc02fad8039ff4dd0af0fd2e97859097990. CPP #2028: the bundled writer uses the sealed Kyle model and effort projection."
+      "source_commit": "f999e6b0fa442d12d349c3b29860bbe3e51bcd4f",
+      "reason": "CPP #2036 / PR #2038: merge origin/main (#2048 gate-tmp.sh + #2036 lib/copilot.py and counter-model-receipt.py); PROVENANCE and checksum rows derive from the same Make build."
     },
     "flow-merge/scripts/flow-finish-gate.sh": {
       "baseline": [
@@ -2187,11 +2185,11 @@
         420
       ],
       "candidate": [
-        "ac80875612411695437d166148cac12dd6afc31a3bb0a8f1765c04f412eeb764",
+        "c8922f358f2a8ede65f48ab798a3100e2e86942bbf07a21a74895483c9e35f6b",
         420
       ],
-      "source_commit": "c38ca2494bf35552b196f0b21b9d396e4b63d91e",
-      "reason": "R3a #1863 selected-report kind persistence changes the bundled receipt/yield helper inputs; monthly-create declares its canonical sibling dependency. Exact input-byte attribution only; pinned generator, parser and historical members remain unchanged. Earlier attribution commit: b5d3f3b27211710140d27973082b1588c39e5fbf. CPP #2028: bundle provenance records the new projection file."
+      "source_commit": "f999e6b0fa442d12d349c3b29860bbe3e51bcd4f",
+      "reason": "CPP #2036 / PR #2038: merge origin/main (#2048 gate-tmp.sh + #2036 lib/copilot.py and counter-model-receipt.py); PROVENANCE and checksum rows derive from the same Make build."
     },
     "monthly-create/SKILL.md": {
       "baseline": [
@@ -2220,11 +2218,11 @@
         420
       ],
       "candidate": [
-        "62b14fb3244c53749cac48ff3bb138841674fe1a580217f236a8c6fa4bb1d235",
+        "36651456f8dd4206ca84c77e2eb8b3f3d8a186307e15da59329048111b375039",
         420
       ],
-      "source_commit": "9cc6ab9cd6ab3cb9ca1f0a66197a883e86f54dc8",
-      "reason": "CPP #2019 / PR #2020: accept only the historical and final repaired Kyle #2869 reader seals (fc833b79 and be60d8e4); checksum rows derive from independently matching frozen/current-generator outputs on the same canonical inputs. Earlier attribution commit: 50568fc02fad8039ff4dd0af0fd2e97859097990. CPP #2028: the bundle manifest tracks the changed writer and new projection bytes."
+      "source_commit": "f999e6b0fa442d12d349c3b29860bbe3e51bcd4f",
+      "reason": "CPP #2036 / PR #2038: merge origin/main (#2048 gate-tmp.sh + #2036 lib/copilot.py and counter-model-receipt.py); PROVENANCE and checksum rows derive from the same Make build."
     },
     "monthly-create/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -2238,11 +2236,11 @@
     "monthly-create/scripts/counter-model-receipt.py": {
       "baseline": null,
       "candidate": [
-        "7012e8c19bf5b14dbbf8020039d2251c828b7e55973f8b5ea784012dce129ea4",
+        "6f68068600a7d3c4a6faa05716fcfc2bfcab49ee5889459104ad378089f73111",
         493
       ],
-      "source_commit": "9cc6ab9cd6ab3cb9ca1f0a66197a883e86f54dc8",
-      "reason": "CPP #2019 / PR #2020: accept only the historical and final repaired Kyle #2869 reader seals (fc833b79 and be60d8e4); checksum rows derive from independently matching frozen/current-generator outputs on the same canonical inputs. Earlier attribution commit: 50568fc02fad8039ff4dd0af0fd2e97859097990. CPP #2028: the bundled writer uses the sealed Kyle model and effort projection."
+      "source_commit": "f999e6b0fa442d12d349c3b29860bbe3e51bcd4f",
+      "reason": "CPP #2036 / PR #2038: merge origin/main (#2048 gate-tmp.sh + #2036 lib/copilot.py and counter-model-receipt.py); PROVENANCE and checksum rows derive from the same Make build."
     },
     "monthly-create/scripts/review-yield-report.py": {
       "baseline": [
