@@ -1,13 +1,13 @@
 # Claude Power Pack
 
-**v15.1.0** - Managed Codex runners, projected receipt model choices, and merge coordination through main CI for [Claude Code](https://docs.anthropic.com/en/docs/claude-code) and Codex.
+**v16.0.0** - Owned finish-gate scratch roots with free-space floors, Antigravity commands and command-skill packaging, read-only Copilot gateway commands, and Codex wave-worker wake via `codex queue` for [Claude Code](https://docs.anthropic.com/en/docs/claude-code), Codex, and Antigravity.
 
 ## What It Does
 
 - **Workflow commands** (`/flow:auto`, `/flow:start`, `/flow:eli5`, `/flow:finish`) - Issue-driven development with worktrees, a pre-implementation ELI5 plan/necessity approval gate that cannot be bypassed (#775), quality gates, automated PR lifecycle, and CI verification. The necessity gate also ships standalone as [eli5-gate](https://github.com/cooneycw/eli5-gate) - installable without CPP via `/plugin marketplace add cooneycw/eli5-gate` or `npx skills add cooneycw/eli5-gate`; CPP vendors its canonical core (file gate improvements there)
 - **Lanes and monthly review** (`/lane:create`, `/lane:update`, `/monthly:create`, `/monthly:review`) - a project lists the ways its work runs (checkout, harness, driver, coordination, CI provider, project state); a plan says which it will test and the closing record says which were demonstrated. `/project:next` carries a monthly review line.
 - **Wave orchestration** (`/flow:wave`, `/flow:register`, `/flow:sync`) - dependency-ordered issue waves with per-driver capability declarations and durable mailbox delivery. Assignment-bound receipts and finite deadlines make completion recoverable when a message is lost, including rework and merge. The coordinator must arrange deadline checks and establish a shared receipt store; the helper does not install a scheduler. See the [receipt-store and deadline contract](docs/agents/flow-wave-completion.md).
-- **Managed host skills** - Refresh existing Claude links/topic copies, Codex skills and Antigravity topic copies at one CPP revision, preserving foreign or edited content and reporting components that remain non-current. Pi has separate topic build/install/verify support. Command-derived Antigravity skills and broader rules/MCP integration remain follow-ups.
+- **Managed host skills** - Refresh existing Claude links/topic copies, Codex skills and Antigravity topic and command skills at one CPP revision, preserving foreign or edited content and reporting components that remain non-current. Pi has separate topic build/install/verify support. Broader Antigravity rules/MCP integration remains a follow-up.
 - **MCP servers** extending Claude Code's capabilities:
   - **Second Opinion** - Multi-model code review via external LLMs (Gemini, OpenAI, Anthropic), served by the external `cooneycw/mcp-second-opinion` repo and registered at user scope by `/cpp:init` (streamable-http)
   - **Browser automation** - upstream `@playwright/mcp` server (npx/stdio, no container), registered by `/cpp:init`
@@ -242,6 +242,31 @@ had no GitHub Release; later releases include the published
 [v13.0.0 release](https://github.com/cooneycw/claude-power-pack/releases/tag/v13.0.0).
 Further release/tag decisions remain the operator checkpoint
 tracked at [#1278](https://github.com/cooneycw/claude-power-pack/issues/1278).
+
+### v16.0.0 (2026-12-13)
+
+A major release introducing gate-owned scratch roots with a free-space floor,
+Antigravity second-opinion and command-skill surfaces, read-only Copilot
+commands with gateway model evidence, and host Codex wave-worker wake via
+`codex queue`.
+
+- **Finish gate scratch ownership (`#2048`, `#2073`)**. Run `/flow:repair` to
+  install `scripts/gate-tmp.sh` beside `flow-finish-gate.sh`. With Python 3,
+  gate mode checks free space and inodes before starting work. If the gate
+  refuses a group- or world-writable `TMPDIR` without the sticky bit, use a
+  private `0700` directory or a sticky `/tmp`.
+- **Antigravity surfaces (`#2023`, `#2068`, `#2071`, `#2056`, `#1889`):**
+  `/agy:ask` and `/agy:code_review` (pinned to `agy 1.5.30` with forced
+  `AGY_CLI_DISABLE_AUTO_UPDATE=true`), declared-inventory command-skill
+  packaging for Antigravity, and default-refusing native probe gating with
+  verified ruling comments.
+- **Copilot gateway commands (`#2036`):** `/copilot:ask` and
+  `/copilot:code_review` with gateway model evidence and controls.
+- **Codex wave wake (`#2072`):** host Codex wave workers now wake idle Codex
+  sessions via `codex queue` through `flow-wave-mailbox.sh`.
+
+See [CHANGELOG.md](CHANGELOG.md#1600---2026-12-13) for the full delivery
+inventory and required consumer actions.
 
 ### v15.1.0 (2026-12-11)
 
