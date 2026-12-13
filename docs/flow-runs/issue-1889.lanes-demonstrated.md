@@ -170,3 +170,13 @@ binary is present there; the row's "not run" stands only because no
 depth-1 `filter=tree:0` case existed. B2b-2b adds fixture-owned linked-worktree
 and depth-1 `filter=tree:0` clone tests of the real resolver. The Toolchain
 row's "passed" is the host run only; no pinned-image result was read for it.
+
+<!-- lanes-demonstrated run=f85b2b1f8913497da9dca7a4b19f243e plan=ba9fb801e8a36155569ebde3a205294f001fa4cec27ba2791520c91f91e74320 -->
+
+| Lane | Result | Test or observation |
+|---|---|---|
+| Checkout | passed | main checkout and linked worktree fixture repos: `tests/test_agy_native_probe_gate.py::test_default_head_is_this_checkout`, `test_default_head_from_a_linked_worktree`, `test_run_in_clean_fixture_checkout_reaches_the_callback`, and `test_run_refuses_when_gate_code_differs_from_head` (all passed in the 360-test probe suite at `7b10f3cd`) |
+| Toolchain version | passed | host `uv 0.12.5` + venv Python 3.11.16 / system Python 3.12.3: targeted probe suite (`360 passed`), `make test-agy-native-probe` (`337 passed` + control + smoke), `ruff check`, and `mypy` (6 files) all passed at `7b10f3cd`; CI's pinned image runs on the PR (not yet read here) |
+| Clone shape | passed | full clone and fixture-owned depth-1 `filter=tree:0` partial clone: `tests/test_agy_native_probe_gate.py::test_default_head_from_a_depth1_tree0_partial_clone` and `test_copy_inside_another_repository_has_no_head` (both passed at `7b10f3cd`) |
+| Run location | passed | from another directory (`test_default_head_is_this_checkout` runs `scripts/agy-native-probe.py` with cwd in `tmp_path`) and from the CPP worktree root (`make test-agy-native-probe` smoke check runs `scripts/agy-native-probe.py check ...` from the repo root); both passed at `7b10f3cd` |
+| Reader: negative-control harness, make smoke, CLI Decision use, live-run issue comment reader | passed | `controls/agy-native-probe-gate` PASS (all 6 BAD cases + 1 GOOD case + blind anchor via `check-negative-controls.py --control controls/agy-native-probe-gate`), `make test-agy-native-probe` smoke passes (`AGY_PROBE_GATE: refused - no recorded ruling supplied`), CLI Decision & verdict-line tests (`test_every_bad_control_case_refuses_with_its_own_reason`, `test_injected_operation_cannot_forge_a_second_verdict_line`), and live-run issue comment verifier tests (`test_verifier_accepts_the_matching_owner_comment`, `test_verifier_refuses_a_comment_that_is_not_this_ruling`, `test_verifier_refuses_a_superseded_ruling`, `test_verifier_unreachable_github_is_unknown_never_verified`) all passed at `7b10f3cd` |
