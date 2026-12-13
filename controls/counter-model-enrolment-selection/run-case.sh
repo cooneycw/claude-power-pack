@@ -31,6 +31,7 @@ command -v python3 >/dev/null 2>&1 || say_unavailable "python3 is not installed"
 work=$(mktemp -d "${TMPDIR:-/tmp}/cm-enrolment-selection.XXXXXX") || say_unavailable "no isolated directory"
 trap 'rm -rf "$work"' EXIT INT TERM
 mkdir -p "$work/scripts" "$work/repo" "$work/tmp"
+chmod 0700 "$work/tmp" || say_unavailable "could not secure private tmp parent"
 cp "$gate" "$work/scripts/flow-finish-gate.sh" || say_unavailable "could not stage the gate"
 cp "$repo_scripts/gate-lib.sh" "$work/scripts/" || say_unavailable "could not stage gate-lib.sh"
 [ -f "$repo_scripts/coordination-admission.sh" ] && cp "$repo_scripts/coordination-admission.sh" "$work/scripts/"
