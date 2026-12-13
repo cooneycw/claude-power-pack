@@ -341,43 +341,48 @@ issue number is not that declaration.
 
 Shell watcher state, native tool availability and a worker reading an assignment
 are three different observations. The `watch=` column measures the Claude Code
-shell-watcher lane; it does not measure a Codex native thread route. An available
+shell-watcher lane; a Codex role shows its `wake=` route instead (#2072). An available
 native tool does not prove delivery either. Choose the procedure for the actual
 session before following the watcher instructions below.
 
-**Native Codex sessions:** use this bounded handoff, without a new wave engine:
+**Native Codex sessions on the host (#2072, measured on codex-cli 0.177.4):** a
+Codex session is woken by its SENDER, never by its own shell watch. Measured
+2026-12-13 ([the record](../../../docs/measurements/flow-wave/issue-2072-codex-wake.md)):
+an idle Codex session took no turn in 300 s after a background `watch` it started
+exited on new mail, while `codex queue --thread <id>` from any shell on the host,
+including a Claude orchestrator's, started a turn in 1-11 s.
 
-1. Persist the assignment with `flow-wave-mailbox.sh send --to <role> --wave
-   <wave> --body-file <file>` (add `--from <role>` when addressing orchestrator).
-   Record wave, intended role, registered native thread, mailbox revision and an
-   unambiguous assignment identifier or body digest. The mailbox is local durable
-   history, not authenticated identity evidence.
-2. Discover the tools actually exposed in this session. If a native existing-thread
-   send tool is available, notify the registry-held thread of that exact record.
-   Record the tool/schema and measured version, or say version unavailable;
-   a local CLI version does not establish the native server version. Tool names
-   and opaque addresses are not interchangeable with Claude `SendMessage` names.
-3. The intended worker reads the matching durable record and replies with its
-   wave, role, revision and assignment identity. The orchestrator compares the
-   reply's actual transport source with the registered thread and the contents
-   with the assignment. After the native reply, a worker acknowledges its box with
-   `ack --role <worker> --wave <wave> --revs <revision> --answered-elsewhere`;
-   an orchestrator must name the sender's box with
-   `ack --role orchestrator --wave <wave> --from <sender-role> --revs <revision> --answered-elsewhere`.
-   These are `flow-wave-mailbox.sh` invocations. This is an operator check, not automated
-   enforcement by the mailbox. A supervisor cannot reply on the worker's behalf.
-4. State a finite wait budget and attempt limit for each handoff before sending.
-   Accepted send, process existence, `route=confirmed`, or an unrelated/stale ack
-   cannot complete it. Missing tools, failed send or no matching worker reply by
-   the limit means pending/unavailable: retain the record and escalate to the
-   orchestrator or user for an explicit session relay. Do not poll indefinitely,
-   arm another Claude watcher as a native repair, or call the assignment delivered.
+1. Register from INSIDE the Codex session. `flow-wave-registry.sh register`
+   records the session's `CODEX_THREAD_ID` (`FLOW_WAVE_CODEX_THREAD=`); it is
+   measured on every registration, never a flag, so a Claude session that later
+   takes the role over clears it.
+2. Do NOT arm a watch. `watch --consume` inside a Codex session is refused (exit
+   11): it would mark mail read that the model never saw. `--peek` runs with a
+   note and wakes nothing.
+3. Every `flow-wave-mailbox.sh send` to that role stores the message and then
+   runs `codex queue` on the registered thread, reporting
+   `FLOW_MAILBOX_NOTIFY=queued | failed | unavailable`. `queued` is the CLI's
+   acceptance, not proof the worker read anything. `failed` or `unavailable`
+   is printed as an ERROR; the mail stays stored and the sender relays by hand.
+4. The woken worker reads its box with the absolute-path `read` command in the
+   queued hint, acknowledges with `ack`, and replies through the mailbox. The
+   sender's confirmation is that matching reply or ack (wave, role, revision,
+   assignment identity), as before.
+5. **Re-register after `/clear`** (or any new thread). `/clear` mints a new
+   thread id, and a queue to the old one is accepted (exit 0) and runs a turn
+   on the abandoned thread that this session never sees - one that could read
+   and ack your mail. Re-registering records the new id.
+6. A queue into a busy session waits for the turn to end, and several sends
+   give several short follow-up turns; that is accepted, not coalesced.
+7. The roster renders such a role `wake=codex-queue`, or `wake=PASSIVE` (counted
+   into `FLOW_WAVE_WATCH_UNARMED`) when this host has no `codex` CLI to queue
+   with. A Codex session that registered without its thread id is treated like
+   any other role, so it reads `watch=ABSENT`, never as reachable.
 
-The tools observed on 2026-10-25 include `send_message_to_thread` and
-`read_thread`; acceptance of a send is not an idle-wake guarantee. Recheck the
-capability assumptions when tools/harness change or a handoff fails. The concrete
-measured and simulated walkthrough is recorded with CPP #1560; no reduced timeout
-rate or general native wake reliability has been established.
+Not measured: any route across a
+container boundary (Kyle containers keep their substrate route, kyle#2098). The
+native `send_message_to_thread` tool a Codex SENDER may also have (#1560) is
+not required by this procedure and is not measured here.
 
 **Claude Code sessions:** the session-owned shell watcher procedure below applies.
 Preserve its ancestry, detached/orphan and unknown-state guards. A native reply
@@ -461,8 +466,9 @@ and is wiped by the OS at reboot - exactly when every session's address dies too
      A proven-dead owner's entry is taken over automatically.
 
 
-3. For native Codex, use the bounded native handoff above for the hello and its
-   matching acknowledgement. The following hello branches describe Claude messaging.
+3. For native Codex, send the hello through the mailbox (`send --to orchestrator
+   --from <role>`); a Codex orchestrator is woken by that send's `codex queue`
+   (#2072). The following hello branches describe Claude messaging.
    Send the orchestrator a registration hello stating the role, wave, cwd,
    repo, and current issue/branch, following the DELIVERY PREFERENCE ORDER
    below. A hello delivered by `SendMessage` is what lets the orchestrator
@@ -486,8 +492,8 @@ and is wiped by the OS at reboot - exactly when every session's address dies too
      transport-stamped `from=` that `verify` needs.
 
 4. **Claude Code: ARM A LISTENER THIS SESSION OWNS before standing by (issues
-   #676, #814, #1228).** Native Codex follows the bounded native handoff above;
-   the remainder of this step describes the Claude shell lane. A Claude worker with no
+   #676, #814, #1228).** Native Codex arms NO watch (refused, #2072):
+   its senders wake it. The remainder of this step describes the Claude shell lane. A Claude worker with no
    listener is exactly the 2026-08-11 failure - it stands by correctly, forever,
    while a written assignment sits undelivered, because an idle session polls
    nothing. Arm `watch` as a **background tool call** - the Bash tool's
@@ -730,7 +736,8 @@ with a reserved word, `send --no-lexicon` is the per-message escape.
 
 The versioned observations and preference order in this section concern Claude
 messaging and its shell lane. Native Codex uses "Select the delivery transport
-first" above: durable record, native notification, intended-worker matching reply.
+first" above: durable record, sender-side `codex queue` wake, intended-worker
+matching reply (#2072).
 Do not infer a Codex route from Claude socket discovery or watcher ancestry.
 
 Everything above is the ADDRESS BOOK: who a role is, where it lives, whether
@@ -1237,8 +1244,9 @@ message `unknown` - which is the #638 trust model read in its other direction.
 
 ### Orchestrator side
 
-For a native participant, use the bounded native handoff above to exchange the
-hello/brief and observe the intended thread's reply before confirming the route.
+For a native Codex participant, send the hello/brief through the mailbox (its
+`codex queue` wake rides on the send, #2072) and observe the intended worker's
+matching reply before confirming the route.
 The Claude discovery and watcher details below do not replace that check.
 
 **Registration is order-independent (issue #670).** Workers registering before
