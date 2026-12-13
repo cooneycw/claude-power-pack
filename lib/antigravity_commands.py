@@ -49,7 +49,12 @@ CONSTRUCTS: dict[str, re.Pattern[str]] = {
     "background-bash": re.compile(r"\brun_in_background\b"),
     "native-worktree": re.compile(r"\b(?:EnterWorktree|ExitWorktree)\b"),
     "monitor-wakeup": re.compile(r"\b(?:Monitor|ScheduleWakeup|TaskStop|CronCreate|CronDelete)\b"),
-    "subagent": re.compile(r"\b(?:Agent tool|Skill tool|subagents?)\b"),
+    "subagent": re.compile(r"\bsubagents?\b"),
+    # A Claude tool named as a tool, bare or code-quoted: "the `Agent` tool",
+    # "Task tool". The name alone is ordinary English ("Task IDs").
+    "claude-tool-name": re.compile(
+        r"`?\b(?:Agent|Task|Skill|TodoWrite|ToolSearch|WebFetch|WebSearch|NotebookEdit|Glob|Grep)\b`?"
+        r"\s+tools?\b"),
     "mcp-tool": re.compile(r"\bmcp__[A-Za-z0-9_-]+"),
     "clear-command": re.compile(r"(?<![\w/.~-])/clear\b"),
     "claude-session-id": re.compile(r"\bCLAUDE_CODE_SESSION_ID\b"),
@@ -232,6 +237,8 @@ def description_of(meta: dict, body: str) -> str:
     value = meta.get("description")
     if isinstance(value, str) and value.strip():
         return " ".join(value.split())
+    # Whole comments first: a multi-line comment's inner lines are not prose.
+    body = re.sub(r"<!--.*?-->", "", body, flags=re.S)
     paragraph: list[str] = []
     fence = False
     for line in body.splitlines():
@@ -239,7 +246,7 @@ def description_of(meta: dict, body: str) -> str:
         if stripped.startswith(("```", "~~~")):
             fence = not fence
             continue
-        if fence or stripped.startswith(("#", "<!--", "-->")) or "-->" in stripped:
+        if fence or stripped.startswith("#"):
             if paragraph:
                 break
             continue

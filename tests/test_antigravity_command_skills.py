@@ -126,6 +126,9 @@ def test_acknowledged_construct_builds_and_a_stale_acknowledgement_refuses(tmp_p
     ("call EnterWorktree", "native-worktree"),
     ("arm a Monitor", "monitor-wakeup"),
     ("spawn a subagent", "subagent"),
+    ("Use the `Agent` tool to collect status.", "claude-tool-name"),
+    ("Use the Task tool to collect status.", "claude-tool-name"),
+    ("call the Skill tool", "claude-tool-name"),
     ("mcp__playwright__browser_click", "mcp-tool"),
     ("then type /clear", "clear-command"),
     ("$CLAUDE_CODE_SESSION_ID", "claude-session-id"),
@@ -137,7 +140,8 @@ def test_each_construct_class_is_detectable(snippet, construct):
 
 
 def test_detector_does_not_fire_on_lookalikes():
-    clean = "# T\n\nsee docs/clear-notes.md, /tmp/clear, monitoring dashboards, an agent-neutral flow\n"
+    clean = ("# T\n\nsee docs/clear-notes.md, /tmp/clear, monitoring dashboards, an agent-neutral flow,\n"
+             "Task IDs, a Glob pattern, the Agent Client Protocol\n")
     assert commands.detect(clean) == {}
 
 
@@ -264,3 +268,47 @@ def test_legacy_ownership_refuses_a_renamed_command_skill(tmp_path):
                               "metadata": {"source": "claude-power-pack/.claude/commands/flow/status.md"}})
     with pytest.raises(AdapterError, match="command source marker and installed package name disagree"):
         AntigravityAdapter(tmp_path).legacy_source("flow-renamed", ("---\n" + content + "---\nb\n").encode())
+
+
+def test_description_skips_multiline_comments_and_real_eli5_describes_its_gate(tmp_path):
+    body = b"<!-- maintainer note\n     is vendored verbatim\n     edit upstream -->\n# Gate\n\nThe approval gate.\n"
+    revision = source(tmp_path, {".claude/commands/fam/a.md": body})
+    text = fixture_build(revision, {"fam/a": Packaged()}).packages[1].members["SKILL.md"].content.decode()
+    assert "description: The approval gate." in text
+    real = {p.name: p for p in build(head()).packages}["flow-eli5"].members["SKILL.md"].content.decode()
+    description = yaml.safe_load(real[4:].split("\n---\n", 1)[0])["description"]
+    assert "vendored" not in description and "approval gate" in description
+
+
+def test_cli_check_covers_command_members(tmp_path):
+    """The advertised build/check surface verifies command copies, not only topics."""
+    import json
+    import sys
+
+    clean = tmp_path / "source"
+    clean.mkdir()
+    archive = subprocess.run(["git", "-C", str(ROOT), "archive", "HEAD"], capture_output=True, check=True).stdout
+    subprocess.run(["tar", "-x", "-C", str(clean)], input=archive, check=True)
+    git(clean, "init", "-q")
+    git(clean, "add", ".")
+    git(clean, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false",
+        "commit", "-qm", "clean source")
+    output = tmp_path / "output"
+    base = [sys.executable, str(ROOT / "scripts/antigravity-skill-sync.py"), "--source-root", str(clean),
+            "--output-root", str(output), "--json"]
+
+    def run(mode):
+        result = subprocess.run([*base, mode], capture_output=True, text=True, timeout=300)
+        return result.returncode, json.loads(result.stdout)
+
+    code, report = run("--write")
+    assert code == 0 and report["coverage"] == "antigravity-topic-and-command-build"
+    assert run("--check")[0] == 0
+    member = output / "flow-status/SKILL.md"
+    original = member.read_bytes()
+    member.write_bytes(original + b"\nedited\n")
+    assert member.read_bytes() != original
+    assert run("--check")[0] == 1
+    member.unlink()
+    assert not member.exists()
+    assert run("--check")[0] == 1
