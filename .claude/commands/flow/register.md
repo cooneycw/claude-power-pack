@@ -347,7 +347,8 @@ session before following the watcher instructions below.
 
 **Native Codex sessions on the host (#2072, measured on codex-cli 0.177.4):** a
 Codex session is woken by its SENDER, never by its own shell watch. Measured
-2026-12-13 ([the record](../../../docs/measurements/flow-wave/issue-2072-codex-wake.md)):
+2026-12-13 (record: `docs/measurements/flow-wave/issue-2072-codex-wake.md` in the
+CPP repository):
 an idle Codex session took no turn in 300 s after a background `watch` it started
 exited on new mail, while `codex queue --thread <id>` from any shell on the host,
 including a Claude orchestrator's, started a turn in 1-11 s.
