@@ -40,6 +40,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.gate_fixture_tmp import fixture_gate_tmp
+
 # coordination-admission.sh is exercised through each real caller, including
 # its false/missing signal path; no second signal classifier is used in tests.
 ROOT = Path(__file__).resolve().parents[1]
@@ -123,6 +125,10 @@ def _gate_env(**named: str) -> dict[str, str]:
     for key, value in _GATE_TMP_TEST_BUDGET.items():
         if key not in named:
             env[key] = value
+    # Its OWN scratch parent (issue #2073): under the shared /tmp the floor
+    # charges this fixture for every real gate and parallel fixture on the host.
+    if "TMPDIR" not in named:
+        env["TMPDIR"] = fixture_gate_tmp()["TMPDIR"]
     # A test that names its own HOME or XDG_CONFIG_HOME owns the directory the
     # flag is looked up under, and is asking for that lookup: leave it alone.
     if not {"HOME", "XDG_CONFIG_HOME", "CPP_COORDINATION_ADMISSION_FILE"} & set(named):
@@ -182,6 +188,12 @@ def test_no_gate_knob_in_the_suites_environment_reaches_the_gate(
     # Likewise the free-space budget (issue #2048): pinned, never inherited.
     for key, value in _GATE_TMP_TEST_BUDGET.items():
         assert env.pop(key) == value, f"{key} must be the helper's pinned value"
+    # And the scratch parent (issue #2073): a fresh fixture-owned directory,
+    # never the inherited value.
+    tmpdir = env.pop("TMPDIR")
+    assert tmpdir != "inherited-from-the-suite"
+    assert os.path.isdir(tmpdir) and os.listdir(tmpdir) == [], tmpdir
+    assert _gate_env(TMPDIR="named")["TMPDIR"] == "named", "a named TMPDIR still wins"
     leaked = sorted(set(env) & set(_GATE_KNOBS))
     assert leaked == [], f"knobs inherited from the suite's environment: {leaked}"
     # Stronger than the list: NOTHING outside the allowlist arrives, so a knob
