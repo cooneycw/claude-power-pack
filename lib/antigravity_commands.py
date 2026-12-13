@@ -218,16 +218,20 @@ def detect(body: str) -> dict[str, int]:
     return found
 
 
-def construct_errors(key: str, body: str, entry: Packaged) -> list[str]:
+def construct_errors(key: str, body: str, entry: Packaged, description: str = "") -> list[str]:
+    """Scan everything the skill RETAINS: the body and the copied description.
+    Discarded frontmatter fields (allowed-tools) are not shipped, so not scanned."""
     acknowledged = dict(entry.acknowledged or {})
     errors = []
-    found = detect(body)
-    for name, line in sorted(found.items()):
+    found = {name: f"body line {line}" for name, line in detect(body).items()}
+    for name in detect(description):
+        found.setdefault(name, "description")
+    for name, where in sorted(found.items()):
         if name in MAPPINGS:
             continue
         reason = acknowledged.get(name, "")
         if not reason.strip():
-            errors.append(f"{key}: Claude-only construct '{name}' (body line {line}) is neither a measured "
+            errors.append(f"{key}: Claude-only construct '{name}' ({where}) is neither a measured "
                           "AGY mapping nor acknowledged; declare the command unavailable or acknowledge it")
     for name in sorted(set(acknowledged) - set(found)):
         errors.append(f"{key}: stale acknowledgement '{name}' - the construct no longer appears")
@@ -361,11 +365,12 @@ def build_commands(snapshot: Snapshot, revision: str, parser, *,
         source = f"{COMMANDS_PREFIX}{key}.md"
         text = snapshot.read(source).content.decode("utf-8")
         meta, body = split_frontmatter(text)
-        violations.extend(construct_errors(key, body, packaged[key]))
+        description = description_of(meta, body)
+        violations.extend(construct_errors(key, body, packaged[key], description))
         body = rewrite_links(body, source, snapshot.files, revision, parser)
         body = rewrite_slash(body, packaged_keys, keys, parser)
         name = skill_name(key)
-        metadata = {"name": name, "description": description_of(meta, body), "metadata": {
+        metadata = {"name": name, "description": description, "metadata": {
             "source": SOURCE_PREFIX + key + ".md",
             "cpp": {"schema": 1, "revision": revision, "harness": "antigravity", "kind": "command"}}}
         content = ("---\n" + yaml.safe_dump(metadata, sort_keys=False, allow_unicode=True, width=10_000)

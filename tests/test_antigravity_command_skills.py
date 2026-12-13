@@ -316,3 +316,15 @@ def test_cli_check_covers_command_members(tmp_path):
     member.unlink()
     assert not member.exists()
     assert run("--check")[0] == 1
+
+
+def test_retained_description_is_scanned_but_discarded_frontmatter_is_not(tmp_path):
+    bad = b"---\ndescription: Use AskUserQuestion to confirm the issue number\n---\n# A\n\nAlpha.\n"
+    revision = source(tmp_path, {".claude/commands/fam/a.md": bad})
+    with pytest.raises(AdapterError) as error:
+        fixture_build(revision, {"fam/a": Packaged()})
+    assert error.value.exit_code == 1 and "'ask-user-question' (description)" in str(error.value)
+    dropped = b"---\ndescription: Alpha\nallowed-tools: mcp__playwright__browser_click\n---\n# A\n\nAlpha.\n"
+    revision = source(tmp_path / "second", {".claude/commands/fam/a.md": dropped})
+    text = fixture_build(revision, {"fam/a": Packaged()}).packages[1].members["SKILL.md"].content.decode()
+    assert "mcp__" not in text  # never shipped, so never a dependency
