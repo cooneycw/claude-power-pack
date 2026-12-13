@@ -1865,11 +1865,11 @@
         420
       ],
       "candidate": [
-        "fa216f35514752e63b208ed77233c2cfcebb9ba896ff2a85cfaf29ac5f0d081c",
+        "4dc08ff11b95a3a0ef3c2fdf456aaf10a00dd26c001aaa1c3dd00fb5e619e3a8",
         420
       ],
-      "source_commit": "1028341076a33f97d64b8f06146640f5cd0dd883",
-      "reason": "Approved #2072 Codex sender-side wake: flow-wave-mailbox.sh counter-model review fixes; checksum rows derive from the same Make build."
+      "source_commit": "9444780b46993257319a1195316c80487219c27b",
+      "reason": "Approved #2072 Codex sender-side wake: review pass-2 fixes to flow-wave-mailbox.sh/flow-wave-registry.sh and register/wave text; checksum rows derive from the same Make build."
     },
     "flow-cleanup/scripts/flow-wave-mailbox.sh": {
       "baseline": [
@@ -1877,11 +1877,11 @@
         493
       ],
       "candidate": [
-        "d8b0f5bd9f272da0c59493adcf5e173fd12477e40c68b1081a01130fe7b801a1",
+        "b45edd48f71d390fd89d626d1d8d05a91ffbef7f8c1dfd49329c4da6af591174",
         493
       ],
-      "source_commit": "1028341076a33f97d64b8f06146640f5cd0dd883",
-      "reason": "Approved #2072 Codex sender-side wake: flow-wave-mailbox.sh counter-model review fixes; checksum rows derive from the same Make build."
+      "source_commit": "9444780b46993257319a1195316c80487219c27b",
+      "reason": "Approved #2072 Codex sender-side wake: review pass-2 fixes to flow-wave-mailbox.sh/flow-wave-registry.sh and register/wave text; checksum rows derive from the same Make build."
     },
     "flow-cleanup/scripts/flow-wave-registry.sh": {
       "baseline": [
@@ -1889,11 +1889,11 @@
         493
       ],
       "candidate": [
-        "b3d3ea02ae06259dc399e3f474eacf60420a7c7e0c0df10efabbcb1b26b489fb",
+        "e796e63ac593a8751668a0e49bb14f16de05ac62461a83f9fb046eaffd04f17c",
         493
       ],
-      "source_commit": "3728c683ca18a8d4b5586b540f36473cda1492d8",
-      "reason": "Approved #2072 Codex sender-side wake: flow-wave-mailbox.sh/flow-wave-registry.sh changes and register/wave procedure text; checksum rows derive from the same Make build."
+      "source_commit": "9444780b46993257319a1195316c80487219c27b",
+      "reason": "Approved #2072 Codex sender-side wake: review pass-2 fixes to flow-wave-mailbox.sh/flow-wave-registry.sh and register/wave text; checksum rows derive from the same Make build."
     },
     "flow-doctor/scripts/SHA256SUMS": {
       "baseline": [
@@ -2103,11 +2103,11 @@
         420
       ],
       "candidate": [
-        "d189ffaf2a07bbdb426ae3aa94e8001517df974558e39df30d13023bfc2f3bf7",
+        "935c4f9988c1494f3423071555dff7cc9731f38a097119fb3aebfa492acca63f",
         420
       ],
-      "source_commit": "3728c683ca18a8d4b5586b540f36473cda1492d8",
-      "reason": "Approved #2072 Codex sender-side wake: flow-wave-mailbox.sh/flow-wave-registry.sh changes and register/wave procedure text; checksum rows derive from the same Make build."
+      "source_commit": "9444780b46993257319a1195316c80487219c27b",
+      "reason": "Approved #2072 Codex sender-side wake: review pass-2 fixes to flow-wave-mailbox.sh/flow-wave-registry.sh and register/wave text; checksum rows derive from the same Make build."
     },
     "flow-register/scripts/SHA256SUMS": {
       "baseline": [
@@ -2115,11 +2115,11 @@
         420
       ],
       "candidate": [
-        "7a05aa22d9905c561424cbc5b4eb695fe745b05822ac7ba0d95e4ff62938221f",
+        "3a32132fe3ffef89f072655558ea5d03f5966124309263362331b4e762f1fe38",
         420
       ],
-      "source_commit": "1028341076a33f97d64b8f06146640f5cd0dd883",
-      "reason": "Approved #2072 Codex sender-side wake: flow-wave-mailbox.sh counter-model review fixes; checksum rows derive from the same Make build."
+      "source_commit": "9444780b46993257319a1195316c80487219c27b",
+      "reason": "Approved #2072 Codex sender-side wake: review pass-2 fixes to flow-wave-mailbox.sh/flow-wave-registry.sh and register/wave text; checksum rows derive from the same Make build."
     },
     "flow-register/scripts/flow-wave-mailbox.sh": {
       "baseline": [
@@ -2127,11 +2127,11 @@
         493
       ],
       "candidate": [
-        "d8b0f5bd9f272da0c59493adcf5e173fd12477e40c68b1081a01130fe7b801a1",
+        "b45edd48f71d390fd89d626d1d8d05a91ffbef7f8c1dfd49329c4da6af591174",
         493
       ],
-      "source_commit": "1028341076a33f97d64b8f06146640f5cd0dd883",
-      "reason": "Approved #2072 Codex sender-side wake: flow-wave-mailbox.sh counter-model review fixes; checksum rows derive from the same Make build."
+      "source_commit": "9444780b46993257319a1195316c80487219c27b",
+      "reason": "Approved #2072 Codex sender-side wake: review pass-2 fixes to flow-wave-mailbox.sh/flow-wave-registry.sh and register/wave text; checksum rows derive from the same Make build."
     },
     "flow-register/scripts/flow-wave-registry.sh": {
       "baseline": [
@@ -2139,11 +2139,11 @@
         493
       ],
       "candidate": [
-        "b3d3ea02ae06259dc399e3f474eacf60420a7c7e0c0df10efabbcb1b26b489fb",
+        "e796e63ac593a8751668a0e49bb14f16de05ac62461a83f9fb046eaffd04f17c",
         493
       ],
-      "source_commit": "3728c683ca18a8d4b5586b540f36473cda1492d8",
-      "reason": "Approved #2072 Codex sender-side wake: flow-wave-mailbox.sh/flow-wave-registry.sh changes and register/wave procedure text; checksum rows derive from the same Make build."
+      "source_commit": "9444780b46993257319a1195316c80487219c27b",
+      "reason": "Approved #2072 Codex sender-side wake: review pass-2 fixes to flow-wave-mailbox.sh/flow-wave-registry.sh and register/wave text; checksum rows derive from the same Make build."
     },
     "flow-repair/PROVENANCE.md": {
       "baseline": [
@@ -2235,11 +2235,11 @@
         420
       ],
       "candidate": [
-        "4941785e61309da0f8c195c27d1939b68c1455e145f9dea7643ad97072c9f7b5",
+        "1c57d093dd0e97d32e7b3095815c88da5298d1b698bb12c85d1c57b0ade3a156",
         420
       ],
-      "source_commit": "3728c683ca18a8d4b5586b540f36473cda1492d8",
-      "reason": "Approved #2072 Codex sender-side wake: flow-wave-mailbox.sh/flow-wave-registry.sh changes and register/wave procedure text; checksum rows derive from the same Make build."
+      "source_commit": "9444780b46993257319a1195316c80487219c27b",
+      "reason": "Approved #2072 Codex sender-side wake: review pass-2 fixes to flow-wave-mailbox.sh/flow-wave-registry.sh and register/wave text; checksum rows derive from the same Make build."
     },
     "flow-wave/scripts/SHA256SUMS": {
       "baseline": [
@@ -2247,11 +2247,11 @@
         420
       ],
       "candidate": [
-        "e7a35c9719d0be37f6dcadcace57ddddd158b556e9f7f90b6d04db05cfa5576e",
+        "2ce435d302357631cc0650c8ed1678e92d00dcbcbfb0f0bfc3b5ef6641589c4f",
         420
       ],
-      "source_commit": "1028341076a33f97d64b8f06146640f5cd0dd883",
-      "reason": "Approved #2072 Codex sender-side wake: flow-wave-mailbox.sh counter-model review fixes; checksum rows derive from the same Make build."
+      "source_commit": "9444780b46993257319a1195316c80487219c27b",
+      "reason": "Approved #2072 Codex sender-side wake: review pass-2 fixes to flow-wave-mailbox.sh/flow-wave-registry.sh and register/wave text; checksum rows derive from the same Make build."
     },
     "flow-wave/scripts/flow-wave-mailbox.sh": {
       "baseline": [
@@ -2259,11 +2259,11 @@
         493
       ],
       "candidate": [
-        "d8b0f5bd9f272da0c59493adcf5e173fd12477e40c68b1081a01130fe7b801a1",
+        "b45edd48f71d390fd89d626d1d8d05a91ffbef7f8c1dfd49329c4da6af591174",
         493
       ],
-      "source_commit": "1028341076a33f97d64b8f06146640f5cd0dd883",
-      "reason": "Approved #2072 Codex sender-side wake: flow-wave-mailbox.sh counter-model review fixes; checksum rows derive from the same Make build."
+      "source_commit": "9444780b46993257319a1195316c80487219c27b",
+      "reason": "Approved #2072 Codex sender-side wake: review pass-2 fixes to flow-wave-mailbox.sh/flow-wave-registry.sh and register/wave text; checksum rows derive from the same Make build."
     },
     "flow-wave/scripts/flow-wave-registry.sh": {
       "baseline": [
@@ -2271,11 +2271,11 @@
         493
       ],
       "candidate": [
-        "b3d3ea02ae06259dc399e3f474eacf60420a7c7e0c0df10efabbcb1b26b489fb",
+        "e796e63ac593a8751668a0e49bb14f16de05ac62461a83f9fb046eaffd04f17c",
         493
       ],
-      "source_commit": "3728c683ca18a8d4b5586b540f36473cda1492d8",
-      "reason": "Approved #2072 Codex sender-side wake: flow-wave-mailbox.sh/flow-wave-registry.sh changes and register/wave procedure text; checksum rows derive from the same Make build."
+      "source_commit": "9444780b46993257319a1195316c80487219c27b",
+      "reason": "Approved #2072 Codex sender-side wake: review pass-2 fixes to flow-wave-mailbox.sh/flow-wave-registry.sh and register/wave text; checksum rows derive from the same Make build."
     },
     "monthly-create/PROVENANCE.md": {
       "baseline": [
