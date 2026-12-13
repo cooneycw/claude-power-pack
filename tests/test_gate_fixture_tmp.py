@@ -56,7 +56,7 @@ def test_a_fixture_gate_is_admitted_beside_a_live_neighbour(tmp_path: Path) -> N
         got, _ = run_gate(tmp_path / "fixed", **fixture_gate_tmp(shared))
         assert got.returncode == 0, got.stdout + got.stderr
         assert _ADMITTED.search(got.stdout), got.stdout
-        assert announced_root(got.stdout).parent.parent == shared, "the fixture parent sits beside the neighbour"
+        assert announced_root(got.stdout).parent.parent == shared.resolve(), "the fixture parent sits beside the neighbour"
     finally:
         holder.release()
 
@@ -73,7 +73,8 @@ def test_the_default_session_parent_hides_a_neighbour_planted_in_it(tmp_path: Pa
         got, _ = run_gate(tmp_path / "fixed", **fixture_gate_tmp())
         assert got.returncode == 0, got.stdout + got.stderr
         assert _ADMITTED.search(got.stdout), got.stdout
-        assert announced_root(got.stdout).parent.parent == shared
+        # The gate resolves its parent (pwd -P); a symlinked TMPDIR keeps its spelling here.
+        assert announced_root(got.stdout).parent.parent == shared.resolve()
     finally:
         holder.release()
         shutil.rmtree(shared / "cgZ9z", ignore_errors=True)
@@ -87,3 +88,20 @@ def test_each_call_gets_its_own_private_parent(tmp_path: Path) -> None:
         assert parent.stat().st_mode & 0o777 == 0o700
         assert list(parent.iterdir()) == []
         assert env["CPP_GATE_TMP_BUDGET_GIB"] == "1" and env["CPP_GATE_TMP_INODE_BUDGET"] == "1000"
+
+
+def test_a_symlinked_base_still_yields_an_admitted_private_parent(tmp_path: Path) -> None:
+    """Counter-model finding (#2073): TMPDIR may name a symlink (macOS /tmp is
+    one); the gate reports the resolved path, so comparisons must resolve."""
+    real = tmp_path / "real"
+    real.mkdir(mode=0o700)
+    link = tmp_path / "link"
+    link.symlink_to(real, target_is_directory=True)
+    env = fixture_gate_tmp(link)
+    assert env["TMPDIR"].startswith(str(link)), "precondition: the helper kept the symlink spelling"
+    (tmp_path / "fixed").mkdir()
+    got, _ = run_gate(tmp_path / "fixed", **env)
+    assert got.returncode == 0, got.stdout + got.stderr
+    assert _ADMITTED.search(got.stdout), got.stdout
+    root = announced_root(got.stdout)
+    assert root.parent.parent == real and root.parent.parent != link
