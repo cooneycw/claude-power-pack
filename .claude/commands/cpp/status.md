@@ -728,7 +728,7 @@ Project CI/CD observations: [x] cicd.yml, python (uv), Makefile; [ ] CI pipeline
 Codex: [x] CLI, doctor, auth, MCP, 4/4 commands (Complete)
 Qwen: [x] harness, Ollama, model, 4/4 commands (Complete)
 Gemma: [x] harness, Ollama, model, provider/fence, 4/4 commands (Complete)
-Antigravity: [x] skills, GEMINI.md, MCP, 4/4 commands (or [-] not-applicable when unadopted)
+Antigravity: [x] skills, GEMINI.md, MCP, {FOUND}/{TOTAL} commands (or [-] not-applicable when unadopted)
 ---------------------------------
 Install receipt: {literal receipt verdict(s) from Step 1c}
 Selected capabilities: {requested/resolved capabilities from the receipt, or unknown}

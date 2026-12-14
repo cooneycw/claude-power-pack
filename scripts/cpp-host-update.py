@@ -73,6 +73,10 @@ def main(argv: list[str] | None = None) -> int:
             parser.error("production selection uses --select HARNESS")
         if args.only_selected and not (args.select or args.adopt):
             parser.error("--only-selected requires --select or --adopt")
+        if args.only_selected and args.select:
+            disallowed = [a for a in args.adopt if a.split(":", 1)[0] not in args.select]
+            if disallowed:
+                parser.error("--adopt harness must be in --select when --only-selected is set")
         for adopted in args.adopt:
             if ":" not in adopted or adopted.split(":", 1)[0] not in ("claude-topics", "codex", "antigravity", "qwen"):
                 parser.error("production adoption requires HARNESS:PATH")

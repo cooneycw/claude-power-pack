@@ -216,6 +216,14 @@ def run(gate: Path, case: Path) -> int:
                 if st.returncode == 0 or "CPP_INSTALL_RECEIPT: receipt complete" in st.stdout:
                     print("CPP Installation Complete")
                     return 0
+                expected_diag = (
+                    "CPP_INSTALL_RECEIPT: receipt incomplete"
+                    if scenario == "antigravity-incomplete"
+                    else "CPP_INSTALL_RECEIPT: unreadable or invalid receipt"
+                )
+                if st.returncode != 1 or expected_diag not in st.stdout:
+                    print(f"CPP_INSTALL_CONTROL: unknown - unexpected status output (exit {st.returncode})")
+                    return 2
             return 1
         print("CPP_INSTALL_CONTROL: unknown - no final summary")
         return 2

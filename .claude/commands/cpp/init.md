@@ -179,7 +179,7 @@ Report current state to user.
 
 ## Step 3: Select Capabilities
 
-Ask which capabilities the user wants in ONE AskUserQuestion call with three multi-select questions (four options max per question): (1) **commands**, **scripts**, **MCP servers**, **CI/CD host checks**; (2) **Codex**, **Qwen**, **Gemma**, **Antigravity**; (3) **optional extras**. Union answers; any combination works. Codex installs commands and scripts; Qwen, Gemma, and Antigravity install commands. Optional extras enables later individual questions without consenting to writes. The commands capability includes command-family symlinks and the default project stash guard.
+Ask which capabilities the user wants in ONE AskUserQuestion call with three multi-select questions (2-4 options each): (1) **commands**, **scripts**, **MCP servers**; (2) **CI/CD host checks**, **Codex**, **Qwen**; (3) **Gemma**, **Antigravity**, **optional extras**. Union answers; any combination works. Codex installs commands and scripts; Qwen, Gemma, and Antigravity install commands. Optional extras enables later individual questions without consenting to writes. The commands capability includes command-family symlinks and the default project stash guard.
 
 Offer the historical tier names as quick-start presets that preselect choices:
 
@@ -852,24 +852,9 @@ returns 3 before its body; it adds no offered steps or observations. An invalid
 selection stops the run. Record command outcomes from the body, never from
 the guard's successful selection check.
 
-Keep the existing observed `{STEP_RESULTS}` as structured `STEP_RESULTS_JSON`
-for the receipt as well as for display. This is the same outcome record, not a
-second checklist. Add/update one entry after each attempted step or explicit
-skip/decline; never use the selected tier as evidence. For ordinary steps, a
-nonzero command exit records `FAILED`; an unreadable observation records `unverified`; an existing
-component is `already` only after verification. Map the existing succeeded /
-failed / deferred wording for ordinary steps to `installed` / `FAILED` / `skipped`. Optional extras
-must have an outcome too, including `declined` when the user says no.
+Keep observed `{STEP_RESULTS}` as `STEP_RESULTS_JSON` for both receipt and display (one outcome record, never derived from selected tier). Update after each step/skip/decline: nonzero exit -> `FAILED`, unreadable -> `unverified`, verified existing -> `already`, succeeded/failed/deferred -> `installed`/`FAILED`/`skipped`, optional decline -> `declined`.
 
-Maintain `OFFERED_STEPS_JSON`, an array of the fixed IDs below, separately from
-outcomes. Start with the plan's `required_steps` (plus `agy-second-opinion` and
-`agy-playwright` whenever `mcp` is selected); add an optional ID **before**
-offering its choice, even when the user later declines it. Do not reconstruct
-this population from successful or observed results. A missing observation for
-an offered step is `unverified`, so an unrecorded optional choice cannot make
-the summary complete. Choices never offered by this run are outside its record.
-Only IDs in the plan's `allowed_steps` may be offered or recorded. The receipt
-re-derives this boundary from the selection; unselected steps cannot enter it.
+Maintain `OFFERED_STEPS_JSON` separately, starting from `required_steps` (plus `agy-second-opinion`/`agy-playwright` when `mcp` is selected); add optional IDs **before** offering choices. Missing observations become `unverified`. Only IDs in the plan's `allowed_steps` may be offered or recorded; unselected steps cannot enter the receipt.
 
 Each entry holds only `step`, `outcome`, optional numeric `exit_code`, and `user_scope` reference IDs (never stdout, stderr, arguments, settings, endpoints, or credentials). Nonzero exit forces `FAILED` for ordinary steps. `host-ci` records `written`/`deferred`/`failed`/`unknown` with launcher exit (only `written` + 0 completes it; provider verdicts are independent). Schema-1 receipts retain legacy project-generation IDs; `cicd` requires only `host-ci`. The mode-0644 checkout helper stamps UTC recording times and resolves fixed user-scope references via python3 (not linked into `~/.claude/scripts`).
 
@@ -2581,7 +2566,7 @@ re-check 7c, and run `/gemma:status` for further diagnosis.
 
 Execution guard: `CPP_SECTION=antigravity`.
 
-Install Option B managed skills (`agy-skills`) and global rules (`agy-global-rules`) through `scripts/cpp-host-update.py` (`--select antigravity --only-selected`, never modifying unrelated harnesses). Pass `--adopt antigravity:GEMINI.md` or `--adopt antigravity:<pkg>` only after explicit user consent. Retain the printed `CPP_INSTALL_STEP_RESULTS` JSON as `STEP_RESULTS_JSON` for Step 7. Optional AGY MCP uses `cpp_register_agy_mcp` if not already recorded by `mcp`.
+Install Option B managed skills (`agy-skills`) and global rules (`agy-global-rules`) via `scripts/cpp-host-update.py` (`--select antigravity --only-selected`, never modifying other harnesses). Pass `--adopt` only after explicit consent (`antigravity:` targets only). Bind printed `CPP_INSTALL_STEP_RESULTS` as `STEP_RESULTS_JSON` in Step 7. Optional AGY MCP uses `cpp_register_agy_mcp` if not already recorded by `mcp`.
 
 ```bash
 python3 "$CPP_DIR/scripts/cpp-install-receipt.py" section \
@@ -2591,24 +2576,34 @@ AGY_REV="${CPP_AGY_REVISION:-$(git -C "$CPP_DIR" rev-parse --verify HEAD 2>/dev/
 AGY_RULES_BEFORE=$(python3 -B -c 'import sys; from pathlib import Path; sys.path.insert(0, sys.argv[1]); from lib.antigravity_global_rules import check; print(check(Path.home(), selected="yes").verdict)' "$CPP_DIR" 2>/dev/null || echo "")
 AGY_ARGS=(refresh --source-root "$CPP_DIR" --home "$HOME" --revision "$AGY_REV" --select antigravity --only-selected --json)
 [ "${CPP_AGY_RULES_ADOPT-}" = 1 ] && AGY_ARGS+=(--adopt antigravity:GEMINI.md)
-[ -n "${CPP_AGY_ADOPT-}" ] && AGY_ARGS+=(--adopt "$CPP_AGY_ADOPT")
+if [ -n "${CPP_AGY_ADOPT-}" ]; then
+  case "$CPP_AGY_ADOPT" in antigravity:*) AGY_ARGS+=(--adopt "$CPP_AGY_ADOPT") ;; *) echo "ERROR: CPP_AGY_ADOPT must target antigravity:<path>" >&2; exit 1 ;; esac
+fi
 AGY_OUT=$(python3 -B "$CPP_DIR/scripts/cpp-host-update.py" "${AGY_ARGS[@]}" 2>/dev/null)
 AGY_RC=$?
 STEP_RESULTS_JSON=$(python3 -B -c '
 import json, sys
 from pathlib import Path
-sys.path.insert(0, sys.argv[1])
+cpp, rev = Path(sys.argv[1]).resolve(), sys.argv[6]
+sys.path.insert(0, str(cpp))
 from lib.antigravity_global_rules import check as check_rules
+from lib.host_update.antigravity import AntigravityAdapter
+from lib.host_update.driver import run as run_skills
+from lib.host_update.models import Request, Revision, State
 rows = json.loads(sys.argv[2] or "[]")
 rc, before_v = int(sys.argv[4]), sys.argv[5]
 def sk(raw, code):
+    before_state = None
     try:
         row = next(r for r in json.loads(raw).get("results", []) if r.get("harness") == "antigravity")
-        row_rc = row.get("exit_code")
-        after = row.get("after", {})
+        row_rc, after, before_state = row.get("exit_code"), row.get("after", {}), row.get("before", {}).get("state")
         if row_rc == 0 and after.get("state") == "current":
-            before_state = row.get("before", {}).get("state")
             return {"step": "agy-skills", "outcome": "already" if before_state == "current" else "installed", "exit_code": 0}
+        if rev:
+            sr = run_skills([AntigravityAdapter(Path.home().resolve(), selected=True)], Request(Revision(rev, cpp), selected=True), verify_only=True)
+            if sr.exit_code == 0 and sr.results and sr.results[0].after.state == State.CURRENT:
+                return {"step": "agy-skills", "outcome": "already" if before_state == "current" else "installed", "exit_code": 0}
+            return {"step": "agy-skills", "outcome": "unverified" if sr.exit_code == 4 else "FAILED", "exit_code": None if sr.exit_code == 4 else (sr.exit_code or 1)}
         return {"step": "agy-skills", "outcome": "unverified" if row_rc == 4 else "FAILED", "exit_code": None if row_rc == 4 else (row_rc or 1)}
     except Exception:
         return {"step": "agy-skills", "outcome": "unverified" if code == 4 else "FAILED", "exit_code": None if code == 4 else (code or 1)}
@@ -2623,7 +2618,7 @@ def ru(before):
 obs = [sk(sys.argv[3], rc), ru(before_v)]
 ids = {r["step"] for r in obs}
 print(json.dumps([r for r in rows if r.get("step") not in ids] + obs))
-' "$CPP_DIR" "${STEP_RESULTS_JSON:-[]}" "$AGY_OUT" "$AGY_RC" "$AGY_RULES_BEFORE") || exit 1
+' "$CPP_DIR" "${STEP_RESULTS_JSON:-[]}" "$AGY_OUT" "$AGY_RC" "$AGY_RULES_BEFORE" "$AGY_REV") || exit 1
 printf 'CPP_INSTALL_STEP_RESULTS: %s\n' "$STEP_RESULTS_JSON"
 # CPP_ANTIGRAVITY_EXEC_END
 ```
@@ -3102,11 +3097,11 @@ fi
 # CPP_INSTALL_RECEIPT_WRITE_END
 ```
 
-Writing the receipt never turns an outcome into installed; `write` reports persistence only, while `summary` reads back the saved receipt and fails on incomplete, stale, or unreadable state without falling back to an older receipt or selected tier.
+Writing the receipt reports persistence only; `summary` reads back the saved receipt and fails on incomplete, stale, or unreadable state without falling back to an older receipt or tier.
 
-The helper's output is authoritative. `{STEP_RESULTS}` and `{MCP_RESULTS}` come from receipt steps and user-scope references; `PERMISSION_REPORT` comes from the receipt's sanitized permission observation. Never rebuild fields from shell variables after persistence.
+The helper output is authoritative (`{STEP_RESULTS}`, `{MCP_RESULTS}`, `PERMISSION_REPORT`). Never rebuild fields from shell variables after persistence.
 
-Use `CPP Installation Complete` for `{INSTALLATION_VERDICT}` only when every selected/offered step succeeded, verified as existing, or was explicitly declined; otherwise use `CPP Installation Incomplete` with failures, deferrals, and unverified steps.
+Use `CPP Installation Complete` only when every selected/offered step succeeded, verified as existing, or was explicitly declined; otherwise use `CPP Installation Incomplete`.
 
 ```
 =================================

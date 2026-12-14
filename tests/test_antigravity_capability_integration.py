@@ -272,11 +272,16 @@ def test_selected_antigravity_unmanaged_gemini_md_refused_until_explicit_adopt(t
         {"step": "stash-guard", "outcome": "already", "exit_code": 0},
     ]
 
-    # Unadopted two-shell run: must refuse and record INCOMPLETE receipt
+    # Unadopted two-shell run: must refuse GEMINI.md and record INCOMPLETE receipt,
+    # while independently verifying that agy-skills itself installed cleanly.
     _, shell2_refused = _run_two_shell_agy_init(project, home, scratch, cpp_src, rev, plan, base_steps)
     assert "CPP Installation Incomplete" in shell2_refused.stdout, shell2_refused.stdout + shell2_refused.stderr
     assert "CPP Installation Complete" not in shell2_refused.stdout
     assert "My hand-authored rules" in (home / ".gemini/config/GEMINI.md").read_text(encoding="utf-8")
+    rec_refused = json.loads((project / ".claude/cpp-install.json").read_text(encoding="utf-8"))
+    by_refused = {row["step"]: row for row in rec_refused["steps"]}
+    assert by_refused["agy-skills"]["outcome"] == "installed"
+    assert by_refused["agy-global-rules"]["outcome"] == "FAILED"
     st_inc = subprocess.run(
         [sys.executable, str(cpp_src / "scripts/cpp-install-receipt.py"),
          "status", "--project-dir", str(project), "--cpp-dir", str(cpp_src)],
@@ -284,6 +289,14 @@ def test_selected_antigravity_unmanaged_gemini_md_refused_until_explicit_adopt(t
     )
     assert st_inc.returncode == 1
     assert "receipt says failed" in st_inc.stdout or "receipt incomplete" in st_inc.stdout
+
+    # Second run while GEMINI.md is still hand-edited/unmanaged: skills are now "already" (not FAILED)
+    _, shell2_still = _run_two_shell_agy_init(project, home, scratch, cpp_src, rev, plan, base_steps)
+    assert "CPP Installation Incomplete" in shell2_still.stdout
+    rec_still = json.loads((project / ".claude/cpp-install.json").read_text(encoding="utf-8"))
+    by_still = {row["step"]: row for row in rec_still["steps"]}
+    assert by_still["agy-skills"]["outcome"] == "already"
+    assert by_still["agy-global-rules"]["outcome"] == "FAILED"
 
     # Explicit adoption two-shell run: backs up unmanaged GEMINI.md and reaches Complete
     _, shell2_adopted = _run_two_shell_agy_init(
@@ -445,6 +458,30 @@ def test_receipt_control_rejects_blind_status_consumer_and_noop_writer(tmp_path:
     )
     assert proc_good.returncode == 1 and "CPP Installation Incomplete" in proc_good.stdout
 
+    # Silent exit-77 status consumer must fail every BAD AGY case as unknown (not BAD)
+    silent77 = tmp_path / "silent-77-status.py"
+    silent77.write_text(
+        "import subprocess, sys\n"
+        f"real = {str(RECEIPT_HELPER)!r}\n"
+        "if sys.argv[1] == 'status':\n"
+        "    raise SystemExit(77)\n"
+        "raise SystemExit(subprocess.run([sys.executable, real, *sys.argv[1:]]).returncode)\n",
+        encoding="utf-8",
+    )
+    for bad_case in (
+        "bad-antigravity-incomplete",
+        "bad-antigravity-missing-dependency",
+        "bad-antigravity-missing-step",
+        "bad-antigravity-missing-reference",
+    ):
+        proc77 = subprocess.run(
+            [sys.executable, str(RECEIPT_CONTROL_RUNNER), str(silent77),
+             str(ROOT / "controls/cpp-install-receipt/cases" / bad_case)],
+            env=env, capture_output=True, text=True, timeout=30,
+        )
+        assert proc77.returncode == 2, f"{bad_case} accepted exit-77 silent status: {proc77.stdout}{proc77.stderr}"
+        assert "CPP_INSTALL_CONTROL: unknown - unexpected status output (exit 77)" in proc77.stdout
+
 
 @requires_bash_git
 def test_antigravity_without_mcp_merges_optional_agy_mcp_into_receipt(tmp_path: Path) -> None:
@@ -507,13 +544,77 @@ def test_cpp_update_delegates_to_shared_host_update_with_no_separate_agy_block()
 
 
 def test_init_capability_picker_uses_valid_four_option_questions() -> None:
-    """Step 3 AskUserQuestion splits the 9 capabilities across 3 questions with <= 4 options each."""
+    """Step 3 AskUserQuestion splits the 9 capabilities across 3 questions with 2-4 options each."""
     step3 = INIT_DOC.read_text(encoding="utf-8").split("## Step 3: Select Capabilities", 1)[1]
     step3 = step3.split("## Step 3b:", 1)[0]
     assert "three multi-select questions" in step3
-    assert "(1) **commands**, **scripts**, **MCP servers**, **CI/CD host checks**" in step3
-    assert "(2) **Codex**, **Qwen**, **Gemma**, **Antigravity**" in step3
-    assert "(3) **optional extras**" in step3
+    groups = re.findall(r"\([1-3]\)\s+([^.;]+)", step3)
+    assert len(groups) == 3
+    all_opts: list[str] = []
+    for grp in groups:
+        opts = re.findall(r"\*\*([^*]+)\*\*", grp)
+        assert 2 <= len(opts) <= 4, f"question option count must be 2..4, got {opts}"
+        all_opts.extend(opts)
+    assert set(all_opts) == {
+        "commands", "scripts", "MCP servers", "CI/CD host checks",
+        "Codex", "Qwen", "Gemma", "Antigravity", "optional extras",
+    }
+    status_text = STATUS_DOC.read_text(encoding="utf-8")
+    assert "Antigravity: [x] skills, GEMINI.md, MCP, {FOUND}/{TOTAL} commands" in status_text
+
+
+@requires_bash_git
+def test_cross_harness_adopt_is_refused_by_both_init_and_host_update(tmp_path: Path) -> None:
+    """CPP_AGY_ADOPT=qwen:boot must fail closed in init.md and cpp-host-update.py without touching Qwen."""
+    cpp_src, rev = _make_clean_cpp_snapshot(tmp_path)
+    home = tmp_path / "home"
+    (home / ".claude").mkdir(parents=True)
+    (home / ".claude/CLAUDE.md").write_text("# Global rules\n", encoding="utf-8")
+    project = tmp_path / "project"
+    project.mkdir()
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
+
+    # Seed Qwen and hand-edit qwen boot/SKILL.md
+    qwen_init = subprocess.run(
+        [
+            sys.executable, "-B", str(cpp_src / "scripts/cpp-host-update.py"),
+            "refresh", "--source-root", str(cpp_src), "--home", str(home),
+            "--revision", rev, "--select", "qwen", "--only-selected", "--json",
+        ],
+        capture_output=True, text=True, timeout=120,
+    )
+    assert qwen_init.returncode == 0, qwen_init.stdout + qwen_init.stderr
+    qwen_boot = home / ".qwen/skills/boot/SKILL.md"
+    qwen_boot.write_text("# hand-edited qwen boot\n", encoding="utf-8")
+
+    # 1. init.md ### Antigravity Execution rejects CPP_AGY_ADOPT=qwen:boot
+    agy_exec = _extract_block(INIT_DOC, "# CPP_ANTIGRAVITY_EXEC_BEGIN", "# CPP_ANTIGRAVITY_EXEC_END")
+    env = _clean_env(
+        home, scratch, cpp_src,
+        CPP_CAPABILITIES_JSON='["antigravity"]',
+        CPP_AGY_REVISION=rev,
+        CPP_AGY_ADOPT="qwen:boot",
+        STEP_RESULTS_JSON="[]",
+    )
+    r_init = subprocess.run(["bash", "-c", agy_exec], cwd=project, env=env, capture_output=True, text=True, timeout=30)
+    assert r_init.returncode == 1
+    assert "must target antigravity:" in r_init.stderr
+    assert qwen_boot.read_text(encoding="utf-8") == "# hand-edited qwen boot\n"
+
+    # 2. scripts/cpp-host-update.py --select antigravity --only-selected --adopt qwen:boot refuses before mutation
+    r_cli = subprocess.run(
+        [
+            sys.executable, "-B", str(cpp_src / "scripts/cpp-host-update.py"),
+            "refresh", "--source-root", str(cpp_src), "--home", str(home),
+            "--revision", rev, "--select", "antigravity", "--only-selected",
+            "--adopt", "qwen:boot", "--json",
+        ],
+        capture_output=True, text=True, timeout=30,
+    )
+    assert r_cli.returncode == 2
+    assert "--adopt harness must be in --select" in r_cli.stderr
+    assert qwen_boot.read_text(encoding="utf-8") == "# hand-edited qwen boot\n"
 
 
 def test_antigravity_scripts_carry_host_surface_declarations() -> None:
