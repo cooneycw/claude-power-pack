@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import replace
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 from lib.antigravity_skills import build
@@ -92,6 +93,35 @@ class AntigravityAdapter(CopyAdapter):
         )
         return write_global_rules(self.home, adopt=adopt, selected=mode, lock_timeout=lock_timeout)
 
+    def _global_rules_deferred(self) -> bool:
+        target = self.home.joinpath(*self.prefix, "GEMINI.md")
+        for item in self.deferred:
+            raw = item.strip()
+            if not raw:
+                continue
+            path = Path(raw.replace("~/", str(self.home) + "/", 1))
+            if path == target or target.is_relative_to(path) or path.is_relative_to(target):
+                return True
+        return False
+
+    def _global_rules_applicable(self) -> bool:
+        from lib.antigravity_global_rules import source_status, target_status
+
+        src_state, _src_text, _src_detail = source_status(self.home)
+        if src_state != "absent":
+            return True
+        tgt_state, _tgt_detail = target_status(self.home)
+        return tgt_state != "absent"
+
+    def preflight_global_rules(self, *, lock_timeout: float = 5.0) -> None:
+        """Fail closed before mutating skills if global-rules inputs are unexaminable (#1890)."""
+        if self._global_rules_deferred() or not self._global_rules_applicable():
+            return
+        outcome = self.global_rules_check(selected="yes", lock_timeout=lock_timeout)
+        if outcome.exit_code == 4:
+            note = outcome.notes[0] if outcome.notes else "antigravity global rules unknown"
+            raise AdapterError(note, exit_code=4, state=State.UNKNOWN)
+
     def apply_global_rules(
         self,
         row: AdapterResult,
@@ -102,19 +132,51 @@ class AntigravityAdapter(CopyAdapter):
     ) -> AdapterResult:
         """Merge Option B global rules check/sync into an Antigravity AdapterResult (#1890).
 
-        When ~/.claude/CLAUDE.md is genuinely absent (ENOENT under a verified non-symlink
-        home), there is no global-rules source to mirror and the skills verdict stands.
-        When ~/.claude/CLAUDE.md exists or cannot be inspected safely, global rules drift,
-        refusals, or unknown outcomes are reflected in ``row`` without altering HostReport
-        schema 2.
+        When BOTH ~/.claude/CLAUDE.md and ~/.gemini/config/GEMINI.md are genuinely
+        absent (ENOENT under a verified non-symlink home), there is no global-rules
+        source or managed file to verify and the skills verdict stands. Otherwise,
+        global rules deferral, drift, refusals, or unknown outcomes are merged into
+        ``row`` while strictly preserving HostReport schema 2 invariants.
         """
-        from lib.antigravity_global_rules import source_status
-
         if not row.selected:
             return row
-        src_state, _src_text, _src_detail = source_status(self.home)
-        if src_state == "absent":
+        if not self._global_rules_applicable():
             return row
+
+        if self._global_rules_deferred():
+            note = "surface deferred to its declared manager"
+            remedy = "refresh through the declared surface owner"
+            conflict = Conflict("global-rules", "GEMINI.md", State.UNMANAGED, note)
+            merged_state = min((row.after.state, State.UNMANAGED), key=lambda s: _STATE_ORDER[s])
+            merged_after = replace(
+                row.after,
+                state=merged_state,
+                conflicts=(*row.after.conflicts, conflict),
+                reason=f"{row.after.reason}; {note}" if row.after.reason else note,
+            )
+            if verify_only:
+                merged_action = Action.UNCHANGED
+            elif (
+                row.action == Action.REFRESHED
+                and merged_state in (State.UNMANAGED, State.HAND_EDITED)
+                and merged_after.expected_packages > 0
+                and all(
+                    c.state in (State.UNMANAGED, State.HAND_EDITED, State.STALE, State.ABSENT)
+                    for c in merged_after.conflicts
+                )
+            ):
+                merged_action = Action.REFRESHED
+            else:
+                merged_action = Action.REFUSED
+            merged_reason = f"{row.reason}; {note}" if row.reason else note
+            return replace(
+                row,
+                after=merged_after,
+                action=merged_action,
+                exit_code=1,
+                reason=merged_reason,
+                remedy=row.remedy or remedy,
+            )
 
         outcome = (
             self.global_rules_check(selected="yes", lock_timeout=lock_timeout)
@@ -136,9 +198,24 @@ class AntigravityAdapter(CopyAdapter):
                 conflicts=(*row.after.conflicts, conflict),
                 reason=f"{row.after.reason}; {note}" if row.after.reason else note,
             )
-            merged_code = 1 if row.exit_code == 1 else 4
             merged_reason = f"{row.reason}; {note}" if row.reason else note
-            return replace(row, after=merged_after, exit_code=merged_code, reason=merged_reason)
+            if row.exit_code == 1:
+                merged_action = Action.FAILED if row.action == Action.REFRESHED else row.action
+                return replace(
+                    row,
+                    after=merged_after,
+                    action=merged_action,
+                    exit_code=1,
+                    reason=merged_reason,
+                )
+            merged_action = Action.UNCHANGED if verify_only else Action.NOT_ATTEMPTED
+            return replace(
+                row,
+                after=merged_after,
+                action=merged_action,
+                exit_code=4,
+                reason=merged_reason,
+            )
 
         verdict_map = {
             "stale": State.STALE,
@@ -158,7 +235,20 @@ class AntigravityAdapter(CopyAdapter):
             conflicts=(*row.after.conflicts, conflict),
             reason=f"{row.after.reason}; {note}" if row.after.reason else note,
         )
-        merged_action = Action.REFUSED if (not verify_only and row.action == Action.UNCHANGED) else row.action
+        if verify_only:
+            merged_action = Action.UNCHANGED
+        elif (
+            row.action == Action.REFRESHED
+            and merged_state in (State.UNMANAGED, State.HAND_EDITED)
+            and merged_after.expected_packages > 0
+            and all(
+                c.state in (State.UNMANAGED, State.HAND_EDITED, State.STALE, State.ABSENT)
+                for c in merged_after.conflicts
+            )
+        ):
+            merged_action = Action.REFRESHED
+        else:
+            merged_action = Action.REFUSED
         merged_reason = f"{row.reason}; {note}" if row.reason else note
         return replace(
             row,

@@ -68,7 +68,7 @@
       "name": "bad-oversize",
       "input": "cases/bad-oversize",
       "expect": "BAD",
-      "why": "26,000-byte rules with tail sentinel exceed the hard 23,800-byte ceiling; must fail closed as oversize (exit 3)."
+      "why": "Exact 23,801-byte rules (1 byte over the hard 23,800-byte ceiling) with tail sentinel; must fail closed as oversize (exit 3)."
     },
     {
       "name": "unknown-unreadable",

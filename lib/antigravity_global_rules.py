@@ -233,6 +233,41 @@ def source_status(home: Path) -> tuple[str, str | None, str]:
         os.close(claude_fd)
 
 
+def target_status(home: Path, agy_config: Path | None = None) -> tuple[str, str]:
+    """Inspect whether ``GEMINI.md`` exists via O_NOFOLLOW; returns ``(status, detail)``.
+
+    ``status`` is ``"present"``, ``"absent"`` (only on genuine ``ENOENT`` of
+    ``.gemini``/``config``/``GEMINI.md`` under a verified non-symlink home), or
+    ``"error"`` (symlink/EACCES/FIFO/other OSError).
+    """
+    try:
+        base_home = _normalize_absolute(home)
+        _src, target, _ext, _lock, _agents = paths(base_home, agy_config)
+    except OSError as exc:
+        return "error", str(exc)
+    home_err = _check_home_not_symlink(base_home)
+    if home_err is not None:
+        return "error", home_err
+    try:
+        cfg_fd = _open_dir_nofollow(target.parent, create=False)
+    except FileNotFoundError:
+        return "absent", f"{target} does not exist"
+    except OSError as exc:
+        return "error", f"cannot open {target.parent}: {exc}"
+    try:
+        try:
+            info = os.stat(target.name, dir_fd=cfg_fd, follow_symlinks=False)
+        except FileNotFoundError:
+            return "absent", f"{target} does not exist"
+        except OSError as exc:
+            return "error", f"cannot inspect {target}: {exc}"
+        if stat.S_ISLNK(info.st_mode) or not stat.S_ISREG(info.st_mode):
+            return "error", f"{target} is a symlink or non-regular file"
+        return "present", ""
+    finally:
+        os.close(cfg_fd)
+
+
 def render_body(source: str, extras: str | None) -> str:
     """Deterministic body after the generated header line."""
     parts = [

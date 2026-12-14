@@ -118,7 +118,7 @@ def main() -> int:
                 claude_md.write_text("# Global Rules\n\nRule 1.\n", encoding="utf-8")
             elif scenario == "oversize":
                 agy_cfg.mkdir(parents=True)
-                src = _make_exact_claude_source(26_000, "TAIL_SENTINEL_26000")
+                src = _make_exact_claude_source(PINNED_HARD_CEILING_BYTES + 1, "TAIL_SENTINEL_23801")
                 claude_md.write_text(src, encoding="utf-8")
                 gemini_md.write_text(render(src, None), encoding="utf-8")
             elif scenario == "unreadable":

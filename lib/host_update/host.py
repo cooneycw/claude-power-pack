@@ -236,13 +236,18 @@ def run_host(adapters: list[CopyAdapter | ClaudeLinks], request: Request, *, ver
         if isinstance(adapter, ClaudeLinks):
             rows.append(adapter.operate(request, verify_only=verify_only))
             continue
-        local = replace(request, adopt_paths=tuple(p.split(":", 1)[1] for p in request.adopt_paths
-                                                  if p.startswith(adapter.harness + ":")))
+        raw_adopts = tuple(p.split(":", 1)[1] for p in request.adopt_paths
+                           if p.startswith(adapter.harness + ":"))
+        adopt_global_rules = adapter.harness == "antigravity" and "GEMINI.md" in raw_adopts
+        skill_adopts = tuple(p for p in raw_adopts if not (adapter.harness == "antigravity" and p == "GEMINI.md"))
+        local = replace(request, adopt_paths=skill_adopts)
         try:
             policy = adapter.preflight(local)
             discovery = adapter.discover(policy, local)
             bootstrapped = False
             if discovery.selected and not verify_only:
+                if hasattr(adapter, "preflight_global_rules"):
+                    adapter.preflight_global_rules(lock_timeout=local.lock_timeout_seconds)
                 try:
                     adapter.anchor().mkdir(policy.install_root.parent)
                 except OSError as error:
@@ -261,7 +266,7 @@ def run_host(adapters: list[CopyAdapter | ClaudeLinks], request: Request, *, ver
                 row = adapter.apply_global_rules(
                     row,
                     verify_only=verify_only,
-                    adopt="GEMINI.md" in local.adopt_paths,
+                    adopt=adopt_global_rules,
                     lock_timeout=local.lock_timeout_seconds,
                 )
             rows.append(row)

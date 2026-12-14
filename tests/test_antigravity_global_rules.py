@@ -545,11 +545,18 @@ def test_cpp_host_update_end_to_end_verifies_and_refreshes_antigravity_global_ru
     assert clone.returncode == 0, clone.stderr
     # Sync uncommitted edits during authoring so the disposable source has the exact code under test.
     dirty = False
-    for rel in ("lib/antigravity_global_rules.py", "lib/host_update/antigravity.py", "lib/host_update/host.py"):
+    for rel in (
+        "lib/antigravity_global_rules.py",
+        "lib/host_update/antigravity.py",
+        "lib/host_update/host.py",
+        "scripts/cpp-host-update.py",
+    ):
         src_bytes = (ROOT / rel).read_bytes()
         dst = source / rel
         if not dst.exists() or dst.read_bytes() != src_bytes:
             dst.write_bytes(src_bytes)
+            if rel.startswith("scripts/"):
+                dst.chmod(0o755)
             dirty = True
     if dirty:
         subprocess.run(["git", "-C", str(source), "add", "."], env=env_git, check=True)
@@ -572,9 +579,10 @@ def test_cpp_host_update_end_to_end_verifies_and_refreshes_antigravity_global_ru
             check=True,
         )
 
-    home = _setup_home(tmp_path, "# Global Rules\n\nRule A.\n", with_agy=False)
-
-    def run_updater(*args: str) -> tuple[int, dict[str, object]]:
+    def run_updater(home: Path, *args: str, defer_env: str | None = None) -> tuple[int, dict[str, object]]:
+        env = {k: v for k, v in os.environ.items() if k != "CPP_DEFER_SURFACES"}
+        if defer_env is not None:
+            env["CPP_DEFER_SURFACES"] = defer_env
         proc = subprocess.run(
             [
                 sys.executable,
@@ -586,7 +594,7 @@ def test_cpp_host_update_end_to_end_verifies_and_refreshes_antigravity_global_ru
                 str(home),
                 "--json",
             ],
-            env={k: v for k, v in os.environ.items() if k != "CPP_DEFER_SURFACES"},
+            env=env,
             capture_output=True,
             text=True,
             check=False,
@@ -595,8 +603,10 @@ def test_cpp_host_update_end_to_end_verifies_and_refreshes_antigravity_global_ru
         assert proc.stdout, proc.stderr
         return proc.returncode, json.loads(proc.stdout)
 
+    home = _setup_home(tmp_path / "main-flow", "# Global Rules\n\nRule A.\n", with_agy=False)
+
     # 1. Refresh --select antigravity installs skills AND writes GEMINI.md; schema stays 2 with 4 rows.
-    rc, rep = run_updater("refresh", "--select", "antigravity")
+    rc, rep = run_updater(home, "refresh", "--select", "antigravity")
     assert rc == 0, rep
     assert rep["schema"] == 2
     assert len(rep["results"]) == 4  # type: ignore[arg-type]
@@ -604,12 +614,12 @@ def test_cpp_host_update_end_to_end_verifies_and_refreshes_antigravity_global_ru
     assert gemini_md.is_file() and "Rule A." in gemini_md.read_text(encoding="utf-8")
 
     # 2. Verify passes when both skills and global rules are current.
-    rc, rep = run_updater("verify", "--select", "antigravity")
+    rc, rep = run_updater(home, "verify", "--select", "antigravity")
     assert rc == 0, rep
 
     # 3. Mutate CLAUDE.md -> verify detects stale global rules (exit 1) even though skills are current!
     (home / ".claude" / "CLAUDE.md").write_text("# Global Rules\n\nRule A.\nRule B.\n", encoding="utf-8")
-    rc, rep = run_updater("verify", "--select", "antigravity")
+    rc, rep = run_updater(home, "verify", "--select", "antigravity")
     assert rc == 1, rep
     agy_row = next(r for r in rep["results"] if r["harness"] == "antigravity")  # type: ignore[union-attr]
     assert agy_row["after"]["state"] == "stale", agy_row
@@ -618,8 +628,14 @@ def test_cpp_host_update_end_to_end_verifies_and_refreshes_antigravity_global_ru
         for c in agy_row["after"]["conflicts"]
     )
 
+    # 3b. Deferring GEMINI.md via CPP_DEFER_SURFACES prevents overwriting stale GEMINI.md.
+    stale_before = gemini_md.read_bytes()
+    rc, rep = run_updater(home, "refresh", "--select", "antigravity", defer_env="~/.gemini/config/GEMINI.md")
+    assert rc == 1, rep
+    assert gemini_md.read_bytes() == stale_before
+
     # 4. Refresh brings GEMINI.md back to current and reports action=refreshed.
-    rc, rep = run_updater("refresh", "--select", "antigravity")
+    rc, rep = run_updater(home, "refresh", "--select", "antigravity")
     assert rc == 0, rep
     agy_row = next(r for r in rep["results"] if r["harness"] == "antigravity")  # type: ignore[union-attr]
     assert agy_row["action"] == "refreshed"
@@ -628,15 +644,70 @@ def test_cpp_host_update_end_to_end_verifies_and_refreshes_antigravity_global_ru
     # 5. Hand-edited GEMINI.md is refused by refresh until --adopt antigravity:GEMINI.md is passed.
     hand_edited = gemini_md.read_text(encoding="utf-8") + "\n# User edit\n"
     gemini_md.write_text(hand_edited, encoding="utf-8")
-    rc, rep = run_updater("refresh", "--select", "antigravity")
+    rc, rep = run_updater(home, "refresh", "--select", "antigravity")
     assert rc == 1, rep
     assert gemini_md.read_text(encoding="utf-8") == hand_edited
 
-    rc, rep = run_updater("refresh", "--select", "antigravity", "--adopt", "antigravity:GEMINI.md")
+    rc, rep = run_updater(home, "refresh", "--select", "antigravity", "--adopt", "antigravity:GEMINI.md")
     assert rc == 0, rep
     assert "# User edit" not in gemini_md.read_text(encoding="utf-8")
     backups = sorted((home / ".gemini" / "config").glob("GEMINI.md.pre-cpp-*"))
     assert len(backups) == 1 and backups[0].read_text(encoding="utf-8") == hand_edited
+
+    # 6. Removing CLAUDE.md while managed GEMINI.md exists MUST report unknown (exit 4), never current (0).
+    (home / ".claude" / "CLAUDE.md").unlink()
+    gemini_md.write_text(gemini_md.read_text(encoding="utf-8") + "\n# Tampered without source\n", encoding="utf-8")
+    rc, rep = run_updater(home, "verify", "--select", "antigravity")
+    assert rc == 4, rep
+    agy_row = next(r for r in rep["results"] if r["harness"] == "antigravity")  # type: ignore[union-attr]
+    assert agy_row["after"]["state"] == "unknown", agy_row
+
+    # 7. Fresh home with --defer-surface ~/.gemini/config/GEMINI.md does NOT create GEMINI.md.
+    home_defer = _setup_home(tmp_path / "defer-fresh", "# Global Rules\n\nRule D.\n", with_agy=False)
+    rc, rep = run_updater(
+        home_defer, "refresh", "--select", "antigravity", "--defer-surface", "~/.gemini/config/GEMINI.md"
+    )
+    assert rc == 1, rep
+    assert not (home_defer / ".gemini" / "config" / "GEMINI.md").exists()
+
+    # 8. Fresh home with solo --adopt antigravity:GEMINI.md installs skills AND adopts GEMINI.md (exit 0).
+    home_solo = _setup_home(tmp_path / "solo-adopt", "# Global Rules\n\nRule S.\n", with_agy=True)
+    solo_target = home_solo / ".gemini" / "config" / "GEMINI.md"
+    solo_target.write_text("# Unmanaged user GEMINI.md\n", encoding="utf-8")
+    rc, rep = run_updater(home_solo, "refresh", "--adopt", "antigravity:GEMINI.md")
+    assert rc == 0, rep
+    assert (home_solo / ".gemini" / "config" / "skills" / "boot" / "SKILL.md").is_file()
+    assert "Rule S." in solo_target.read_text(encoding="utf-8")
+    assert len(list((home_solo / ".gemini" / "config").glob("GEMINI.md.pre-cpp-*"))) == 1
+
+    # 9. Combined skill + global-rules adoption succeeds cleanly for BOTH (exit 0).
+    home_combo = _setup_home(tmp_path / "combo-adopt", "# Global Rules\n\nRule C.\n", with_agy=True)
+    combo_target = home_combo / ".gemini" / "config" / "GEMINI.md"
+    combo_target.write_text("# Unmanaged combo GEMINI.md\n", encoding="utf-8")
+    unmanaged_skill = home_combo / ".gemini" / "config" / "skills" / "boot" / "SKILL.md"
+    unmanaged_skill.parent.mkdir(parents=True)
+    unmanaged_skill.write_text("# Unmanaged boot skill\n", encoding="utf-8")
+    rc, rep = run_updater(
+        home_combo, "refresh", "--adopt", "antigravity:boot", "--adopt", "antigravity:GEMINI.md"
+    )
+    assert rc == 0, rep
+    assert "Rule C." in combo_target.read_text(encoding="utf-8")
+    assert "Unmanaged boot skill" not in unmanaged_skill.read_text(encoding="utf-8")
+
+    # 10. Invalid UTF-8 in CLAUDE.md or GEMINI.local.md yields valid schema-2 JSON + exit 4 + diagnostic.
+    for bad_kind in ("claude", "local"):
+        h_bad = _setup_home(tmp_path / f"bad-utf8-{bad_kind}", "# Valid\n", with_agy=True)
+        if bad_kind == "claude":
+            (h_bad / ".claude" / "CLAUDE.md").write_bytes(b"\xff\xfeinvalid-claude")
+        else:
+            (h_bad / ".gemini" / "config" / "GEMINI.local.md").write_bytes(b"\xff\xfeinvalid-local")
+        rc, rep = run_updater(h_bad, "refresh", "--select", "antigravity")
+        assert rc == 4, (bad_kind, rc, rep)
+        assert rep["schema"] == 2
+        agy_row = next(r for r in rep["results"] if r["harness"] == "antigravity")  # type: ignore[union-attr]
+        assert agy_row["exit_code"] == 4
+        assert agy_row["after"]["state"] == "unknown"
+        assert "cannot read" in agy_row["reason"] or "cannot be read" in agy_row["reason"]
 
 
 @pytest.mark.skipif(shutil.which("make") is None, reason="make is required")

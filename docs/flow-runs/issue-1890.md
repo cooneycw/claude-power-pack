@@ -67,3 +67,4 @@ Reader: `/cpp:status`, host updater (`AntigravityAdapter`), `make antigravity-gl
 
 ### Post-review addendum
 20. `lib/host_update/host.py` - wire `AntigravityAdapter` global rules verification and synchronization into `run_host()` when Antigravity is selected and `~/.claude/CLAUDE.md` is present (or uninspectable), preserving `HostReport` schema 2 and explicit selection semantics.
+21. `scripts/cpp-host-update.py` - declare the `HOST-SURFACE` entries for `~/.gemini/config/GEMINI.md` and `~/.gemini/config/GEMINI.md.pre-cpp-<ts>` written during `refresh`.
