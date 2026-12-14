@@ -1630,11 +1630,11 @@
         420
       ],
       "candidate": [
-        "b3de251588ef5246b74a40f746f81d25db47d34be009c2525836f4ef8fc9bbe8",
+        "292402e685e0ecd1f1f9e39f5fc766aab63fd34e32b2ac020152afc11337fe90",
         420
       ],
-      "source_commit": "a3586e2c832cc4a20941e3cd98490486fcaca12e",
-      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
+      "source_commit": "d2fbe78821c6e3ad48117668ae7c02d9de68d576",
+      "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
     },
     "flow-auto/docs/agents/counter-model-evidence.md": {
       "baseline": [
@@ -1642,11 +1642,11 @@
         420
       ],
       "candidate": [
-        "8125b01e3d36c2f44fcdb08e787bd93228c4b7fec48fca906f3fb1a78be6f0c7",
+        "0124eb8daa230fabba36dcff252a021371b29874d988447eae2e1aee67743171",
         420
       ],
-      "source_commit": "820f708f84f5d0f0e5f6e2ce0dcedbce7b52422c",
-      "reason": "Owner option A for Kyle #2863: authenticated write-time immutable facts lookup, offline retained-shape qualification, and reviewed CLI help/documentation inputs; checksum rows derive from the same Make build."
+      "source_commit": "d2fbe78821c6e3ad48117668ae7c02d9de68d576",
+      "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
     },
     "flow-auto/lib/copilot.py": {
       "baseline": null,
@@ -1660,29 +1660,38 @@
     "flow-auto/lib/counter_model/MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "149f4ebc55529a2ab8d8f000e415f76bfa7d19e1ee5453c346639fc192cbd768",
+        "099e4d63117aade1c8a63f6f5a4191051ddf100d898d53314a9eac981f59fc1b",
         420
       ],
-      "source_commit": "a537ee208d29777c346b46bfd35e19fb281d07c9",
-      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
+      "source_commit": "d2fbe78821c6e3ad48117668ae7c02d9de68d576",
+      "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
     },
     "flow-auto/lib/counter_model/__init__.py": {
       "baseline": null,
       "candidate": [
-        "37536f699ffc08d283ecf6022c0735792881c23f2e6bf640bfa13842ae8954f5",
+        "0501c4b9331725d481533724437307393823d7fab5c9b76b7e6dcdc195fc788f",
         420
       ],
-      "source_commit": "75eb18846eb8393b4baa96f4032957835e6945bd",
-      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
+      "source_commit": "d2fbe78821c6e3ad48117668ae7c02d9de68d576",
+      "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
     },
     "flow-auto/lib/counter_model/adapter.py": {
       "baseline": null,
       "candidate": [
-        "926af68724d172c6363ea4588faec018b5b5fa3fbf423d920d22541c606279ea",
+        "13669aad6d5978880b7cdbb5847d710efd7e2293cd3ca3b2b2087892d3af1097",
         420
       ],
-      "source_commit": "a537ee208d29777c346b46bfd35e19fb281d07c9",
-      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
+      "source_commit": "d2fbe78821c6e3ad48117668ae7c02d9de68d576",
+      "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
+    },
+    "flow-auto/lib/counter_model/agy.py": {
+      "baseline": null,
+      "candidate": [
+        "e6e745cbc6c6399003c7d8305cdd90b817d5259d30ebd804ab45141b3e465a97",
+        420
+      ],
+      "source_commit": "d2fbe78821c6e3ad48117668ae7c02d9de68d576",
+      "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
     },
     "flow-auto/lib/counter_model/claude.py": {
       "baseline": null,
@@ -1696,11 +1705,11 @@
     "flow-auto/lib/counter_model/codex.py": {
       "baseline": null,
       "candidate": [
-        "81b3abb752790516fc4c4c7f9f0bf79c3a6e5db6104dcd8c15d1392c3989e6ab",
+        "ecab6f52d696ba7bc53bae9b62501b4133dbb01c758e6a8ff37cd365097b104c",
         420
       ],
-      "source_commit": "e59937d919e0e1790bdccca8ca438c4e2d411141",
-      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
+      "source_commit": "d2fbe78821c6e3ad48117668ae7c02d9de68d576",
+      "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
     },
     "flow-auto/reference.md": {
       "baseline": [
@@ -1720,11 +1729,11 @@
         420
       ],
       "candidate": [
-        "69e3967bd1f3e7fe76981178133d38c6981ccaef50d9f4c74d49ef88867052d1",
+        "62e8512b2a308637ccf4cca20216dcc4f0ace554a3da3ebe42031291bd653f14",
         420
       ],
-      "source_commit": "a537ee208d29777c346b46bfd35e19fb281d07c9",
-      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
+      "source_commit": "d2fbe78821c6e3ad48117668ae7c02d9de68d576",
+      "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
     },
     "flow-auto/scripts/codex-child-env.sh": {
       "baseline": null,
@@ -1774,11 +1783,11 @@
         493
       ],
       "candidate": [
-        "981d75885e95a0790a4539ebace4263ba6e631d9a5b377cc3792e5a938311f57",
+        "608d16a824c11826ff8c2c9ab5d1bbe512425b030a760fce74cedd3f578d22e5",
         493
       ],
-      "source_commit": "a537ee208d29777c346b46bfd35e19fb281d07c9",
-      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
+      "source_commit": "d2fbe78821c6e3ad48117668ae7c02d9de68d576",
+      "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
     },
     "flow-auto/scripts/flow-finish-gate.sh": {
       "baseline": [
@@ -1840,11 +1849,11 @@
         420
       ],
       "candidate": [
-        "722392dba8788322a150439c3b8b419046c6de778f16b46d7a39870037ec8538",
+        "095f0ef3bed64324b0c114b61c23c8f40b9f99c82b42d8968da4107133bc6a21",
         420
       ],
-      "source_commit": "a3586e2c832cc4a20941e3cd98490486fcaca12e",
-      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
+      "source_commit": "d2fbe78821c6e3ad48117668ae7c02d9de68d576",
+      "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
     },
     "flow-check/SKILL.md": {
       "baseline": [
@@ -1870,29 +1879,38 @@
     "flow-check/lib/counter_model/MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "149f4ebc55529a2ab8d8f000e415f76bfa7d19e1ee5453c346639fc192cbd768",
+        "099e4d63117aade1c8a63f6f5a4191051ddf100d898d53314a9eac981f59fc1b",
         420
       ],
-      "source_commit": "a537ee208d29777c346b46bfd35e19fb281d07c9",
-      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
+      "source_commit": "d2fbe78821c6e3ad48117668ae7c02d9de68d576",
+      "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
     },
     "flow-check/lib/counter_model/__init__.py": {
       "baseline": null,
       "candidate": [
-        "37536f699ffc08d283ecf6022c0735792881c23f2e6bf640bfa13842ae8954f5",
+        "0501c4b9331725d481533724437307393823d7fab5c9b76b7e6dcdc195fc788f",
         420
       ],
-      "source_commit": "75eb18846eb8393b4baa96f4032957835e6945bd",
-      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
+      "source_commit": "d2fbe78821c6e3ad48117668ae7c02d9de68d576",
+      "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
     },
     "flow-check/lib/counter_model/adapter.py": {
       "baseline": null,
       "candidate": [
-        "926af68724d172c6363ea4588faec018b5b5fa3fbf423d920d22541c606279ea",
+        "13669aad6d5978880b7cdbb5847d710efd7e2293cd3ca3b2b2087892d3af1097",
         420
       ],
-      "source_commit": "a537ee208d29777c346b46bfd35e19fb281d07c9",
-      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
+      "source_commit": "d2fbe78821c6e3ad48117668ae7c02d9de68d576",
+      "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
+    },
+    "flow-check/lib/counter_model/agy.py": {
+      "baseline": null,
+      "candidate": [
+        "e6e745cbc6c6399003c7d8305cdd90b817d5259d30ebd804ab45141b3e465a97",
+        420
+      ],
+      "source_commit": "d2fbe78821c6e3ad48117668ae7c02d9de68d576",
+      "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
     },
     "flow-check/lib/counter_model/claude.py": {
       "baseline": null,
@@ -1906,11 +1924,11 @@
     "flow-check/lib/counter_model/codex.py": {
       "baseline": null,
       "candidate": [
-        "81b3abb752790516fc4c4c7f9f0bf79c3a6e5db6104dcd8c15d1392c3989e6ab",
+        "ecab6f52d696ba7bc53bae9b62501b4133dbb01c758e6a8ff37cd365097b104c",
         420
       ],
-      "source_commit": "e59937d919e0e1790bdccca8ca438c4e2d411141",
-      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
+      "source_commit": "d2fbe78821c6e3ad48117668ae7c02d9de68d576",
+      "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
     },
     "flow-check/scripts/SHA256SUMS": {
       "baseline": [
@@ -1918,11 +1936,11 @@
         420
       ],
       "candidate": [
-        "5e035cc459ce1957a74065c53028795f6e24e364e61eafe9dd2e68973bff58ef",
+        "343dd4d46401df77c1893775f9cb813ef64220ab74c86b5d996c609dd47d64d2",
         420
       ],
-      "source_commit": "a537ee208d29777c346b46bfd35e19fb281d07c9",
-      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
+      "source_commit": "d2fbe78821c6e3ad48117668ae7c02d9de68d576",
+      "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
     },
     "flow-check/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -1939,11 +1957,11 @@
         493
       ],
       "candidate": [
-        "981d75885e95a0790a4539ebace4263ba6e631d9a5b377cc3792e5a938311f57",
+        "608d16a824c11826ff8c2c9ab5d1bbe512425b030a760fce74cedd3f578d22e5",
         493
       ],
-      "source_commit": "a537ee208d29777c346b46bfd35e19fb281d07c9",
-      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
+      "source_commit": "d2fbe78821c6e3ad48117668ae7c02d9de68d576",
+      "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
     },
     "flow-check/scripts/flow-finish-gate.sh": {
       "baseline": [
@@ -2008,11 +2026,11 @@
         420
       ],
       "candidate": [
-        "227b508f4605ccda0ce452c27c94b82c347d2eb90303368096b877b64fab4059",
+        "2fa99551f91f5780725111dde82cd934e48a8315119099b278a2187f66e4d352",
         420
       ],
-      "source_commit": "a3586e2c832cc4a20941e3cd98490486fcaca12e",
-      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
+      "source_commit": "d2fbe78821c6e3ad48117668ae7c02d9de68d576",
+      "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
     },
     "flow-doctor/lib/copilot.py": {
       "baseline": null,
@@ -2026,29 +2044,38 @@
     "flow-doctor/lib/counter_model/MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "149f4ebc55529a2ab8d8f000e415f76bfa7d19e1ee5453c346639fc192cbd768",
+        "099e4d63117aade1c8a63f6f5a4191051ddf100d898d53314a9eac981f59fc1b",
         420
       ],
-      "source_commit": "a537ee208d29777c346b46bfd35e19fb281d07c9",
-      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
+      "source_commit": "d2fbe78821c6e3ad48117668ae7c02d9de68d576",
+      "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
     },
     "flow-doctor/lib/counter_model/__init__.py": {
       "baseline": null,
       "candidate": [
-        "37536f699ffc08d283ecf6022c0735792881c23f2e6bf640bfa13842ae8954f5",
+        "0501c4b9331725d481533724437307393823d7fab5c9b76b7e6dcdc195fc788f",
         420
       ],
-      "source_commit": "75eb18846eb8393b4baa96f4032957835e6945bd",
-      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
+      "source_commit": "d2fbe78821c6e3ad48117668ae7c02d9de68d576",
+      "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
     },
     "flow-doctor/lib/counter_model/adapter.py": {
       "baseline": null,
       "candidate": [
-        "926af68724d172c6363ea4588faec018b5b5fa3fbf423d920d22541c606279ea",
+        "13669aad6d5978880b7cdbb5847d710efd7e2293cd3ca3b2b2087892d3af1097",
         420
       ],
-      "source_commit": "a537ee208d29777c346b46bfd35e19fb281d07c9",
-      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
+      "source_commit": "d2fbe78821c6e3ad48117668ae7c02d9de68d576",
+      "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
+    },
+    "flow-doctor/lib/counter_model/agy.py": {
+      "baseline": null,
+      "candidate": [
+        "e6e745cbc6c6399003c7d8305cdd90b817d5259d30ebd804ab45141b3e465a97",
+        420
+      ],
+      "source_commit": "d2fbe78821c6e3ad48117668ae7c02d9de68d576",
+      "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
     },
     "flow-doctor/lib/counter_model/claude.py": {
       "baseline": null,
@@ -2062,11 +2089,11 @@
     "flow-doctor/lib/counter_model/codex.py": {
       "baseline": null,
       "candidate": [
-        "81b3abb752790516fc4c4c7f9f0bf79c3a6e5db6104dcd8c15d1392c3989e6ab",
+        "ecab6f52d696ba7bc53bae9b62501b4133dbb01c758e6a8ff37cd365097b104c",
         420
       ],
-      "source_commit": "e59937d919e0e1790bdccca8ca438c4e2d411141",
-      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
+      "source_commit": "d2fbe78821c6e3ad48117668ae7c02d9de68d576",
+      "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
     },
     "flow-doctor/scripts/SHA256SUMS": {
       "baseline": [
@@ -2074,11 +2101,11 @@
         420
       ],
       "candidate": [
-        "2d06b97e3b4ac62f1a2415f4215a0d282b0e3fe9f097a5903ffcd27e86db5bb8",
+        "27b81d65c7738b73c12495f2eba433ad8f84a6be6fe254db784c712fc69e8441",
         420
       ],
-      "source_commit": "a537ee208d29777c346b46bfd35e19fb281d07c9",
-      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
+      "source_commit": "d2fbe78821c6e3ad48117668ae7c02d9de68d576",
+      "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
     },
     "flow-doctor/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -2092,11 +2119,11 @@
     "flow-doctor/scripts/counter-model-receipt.py": {
       "baseline": null,
       "candidate": [
-        "981d75885e95a0790a4539ebace4263ba6e631d9a5b377cc3792e5a938311f57",
+        "608d16a824c11826ff8c2c9ab5d1bbe512425b030a760fce74cedd3f578d22e5",
         493
       ],
-      "source_commit": "a537ee208d29777c346b46bfd35e19fb281d07c9",
-      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
+      "source_commit": "d2fbe78821c6e3ad48117668ae7c02d9de68d576",
+      "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
     },
     "flow-doctor/scripts/flow-helpers-install.sh": {
       "baseline": [
@@ -2104,11 +2131,11 @@
         493
       ],
       "candidate": [
-        "557e776a442759dda06f28523875ec7f75f75534835e076fcee79f37f54d9e61",
+        "92327712036734cd45937620b01b2077d8360f449ce46a7a85148ee8b68b9695",
         493
       ],
-      "source_commit": "a3586e2c832cc4a20941e3cd98490486fcaca12e",
-      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
+      "source_commit": "d2fbe78821c6e3ad48117668ae7c02d9de68d576",
+      "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
     },
     "flow-finish/PROVENANCE.md": {
       "baseline": [
@@ -2116,11 +2143,11 @@
         420
       ],
       "candidate": [
-        "e02d80361b6e86da844065919a1ac8572a44c01521cb7757189fa21a430e6fa3",
+        "2b2a11b9c65b999a482ce1f502f5baf3efbccc96adddc35eb76ba57bc71bba6f",
         420
       ],
-      "source_commit": "a3586e2c832cc4a20941e3cd98490486fcaca12e",
-      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
+      "source_commit": "d2fbe78821c6e3ad48117668ae7c02d9de68d576",
+      "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
     },
     "flow-finish/docs/agents/counter-model-evidence.md": {
       "baseline": [
@@ -2128,11 +2155,11 @@
         420
       ],
       "candidate": [
-        "8125b01e3d36c2f44fcdb08e787bd93228c4b7fec48fca906f3fb1a78be6f0c7",
+        "0124eb8daa230fabba36dcff252a021371b29874d988447eae2e1aee67743171",
         420
       ],
-      "source_commit": "820f708f84f5d0f0e5f6e2ce0dcedbce7b52422c",
-      "reason": "Owner option A for Kyle #2863: authenticated write-time immutable facts lookup, offline retained-shape qualification, and reviewed CLI help/documentation inputs; checksum rows derive from the same Make build."
+      "source_commit": "d2fbe78821c6e3ad48117668ae7c02d9de68d576",
+      "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
     },
     "flow-finish/lib/copilot.py": {
       "baseline": null,
@@ -2146,29 +2173,38 @@
     "flow-finish/lib/counter_model/MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "149f4ebc55529a2ab8d8f000e415f76bfa7d19e1ee5453c346639fc192cbd768",
+        "099e4d63117aade1c8a63f6f5a4191051ddf100d898d53314a9eac981f59fc1b",
         420
       ],
-      "source_commit": "a537ee208d29777c346b46bfd35e19fb281d07c9",
-      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
+      "source_commit": "d2fbe78821c6e3ad48117668ae7c02d9de68d576",
+      "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
     },
     "flow-finish/lib/counter_model/__init__.py": {
       "baseline": null,
       "candidate": [
-        "37536f699ffc08d283ecf6022c0735792881c23f2e6bf640bfa13842ae8954f5",
+        "0501c4b9331725d481533724437307393823d7fab5c9b76b7e6dcdc195fc788f",
         420
       ],
-      "source_commit": "75eb18846eb8393b4baa96f4032957835e6945bd",
-      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
+      "source_commit": "d2fbe78821c6e3ad48117668ae7c02d9de68d576",
+      "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
     },
     "flow-finish/lib/counter_model/adapter.py": {
       "baseline": null,
       "candidate": [
-        "926af68724d172c6363ea4588faec018b5b5fa3fbf423d920d22541c606279ea",
+        "13669aad6d5978880b7cdbb5847d710efd7e2293cd3ca3b2b2087892d3af1097",
         420
       ],
-      "source_commit": "a537ee208d29777c346b46bfd35e19fb281d07c9",
-      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
+      "source_commit": "d2fbe78821c6e3ad48117668ae7c02d9de68d576",
+      "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
+    },
+    "flow-finish/lib/counter_model/agy.py": {
+      "baseline": null,
+      "candidate": [
+        "e6e745cbc6c6399003c7d8305cdd90b817d5259d30ebd804ab45141b3e465a97",
+        420
+      ],
+      "source_commit": "d2fbe78821c6e3ad48117668ae7c02d9de68d576",
+      "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
     },
     "flow-finish/lib/counter_model/claude.py": {
       "baseline": null,
@@ -2182,11 +2218,11 @@
     "flow-finish/lib/counter_model/codex.py": {
       "baseline": null,
       "candidate": [
-        "81b3abb752790516fc4c4c7f9f0bf79c3a6e5db6104dcd8c15d1392c3989e6ab",
+        "ecab6f52d696ba7bc53bae9b62501b4133dbb01c758e6a8ff37cd365097b104c",
         420
       ],
-      "source_commit": "e59937d919e0e1790bdccca8ca438c4e2d411141",
-      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
+      "source_commit": "d2fbe78821c6e3ad48117668ae7c02d9de68d576",
+      "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
     },
     "flow-finish/scripts/SHA256SUMS": {
       "baseline": [
@@ -2194,11 +2230,11 @@
         420
       ],
       "candidate": [
-        "f63a0abb11bee111af2fb7e04f783fade0d82a984267b2767eae773d07d4ef9d",
+        "eb38948e10c11b2a3b8b246817f71187a1ceda27f44b98c3f1b45bf5d0358238",
         420
       ],
-      "source_commit": "a537ee208d29777c346b46bfd35e19fb281d07c9",
-      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
+      "source_commit": "d2fbe78821c6e3ad48117668ae7c02d9de68d576",
+      "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
     },
     "flow-finish/scripts/codex-skill-sync.py": {
       "baseline": [
@@ -2227,11 +2263,11 @@
         493
       ],
       "candidate": [
-        "981d75885e95a0790a4539ebace4263ba6e631d9a5b377cc3792e5a938311f57",
+        "608d16a824c11826ff8c2c9ab5d1bbe512425b030a760fce74cedd3f578d22e5",
         493
       ],
-      "source_commit": "a537ee208d29777c346b46bfd35e19fb281d07c9",
-      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
+      "source_commit": "d2fbe78821c6e3ad48117668ae7c02d9de68d576",
+      "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
     },
     "flow-finish/scripts/flow-finish-gate.sh": {
       "baseline": [
@@ -2260,11 +2296,11 @@
         420
       ],
       "candidate": [
-        "1d44d318cbfb637bc56bb7c28e6be22ac14f7faac14269dc5d9cd42370b7f184",
+        "5d02b8a81878ceb1e65acdfe0ebadad23c0463289d60727d0b547a2b7ec398c1",
         420
       ],
-      "source_commit": "a3586e2c832cc4a20941e3cd98490486fcaca12e",
-      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
+      "source_commit": "d2fbe78821c6e3ad48117668ae7c02d9de68d576",
+      "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
     },
     "flow-merge/lib/copilot.py": {
       "baseline": null,
@@ -2278,29 +2314,38 @@
     "flow-merge/lib/counter_model/MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "149f4ebc55529a2ab8d8f000e415f76bfa7d19e1ee5453c346639fc192cbd768",
+        "099e4d63117aade1c8a63f6f5a4191051ddf100d898d53314a9eac981f59fc1b",
         420
       ],
-      "source_commit": "a537ee208d29777c346b46bfd35e19fb281d07c9",
-      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
+      "source_commit": "d2fbe78821c6e3ad48117668ae7c02d9de68d576",
+      "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
     },
     "flow-merge/lib/counter_model/__init__.py": {
       "baseline": null,
       "candidate": [
-        "37536f699ffc08d283ecf6022c0735792881c23f2e6bf640bfa13842ae8954f5",
+        "0501c4b9331725d481533724437307393823d7fab5c9b76b7e6dcdc195fc788f",
         420
       ],
-      "source_commit": "75eb18846eb8393b4baa96f4032957835e6945bd",
-      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
+      "source_commit": "d2fbe78821c6e3ad48117668ae7c02d9de68d576",
+      "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
     },
     "flow-merge/lib/counter_model/adapter.py": {
       "baseline": null,
       "candidate": [
-        "926af68724d172c6363ea4588faec018b5b5fa3fbf423d920d22541c606279ea",
+        "13669aad6d5978880b7cdbb5847d710efd7e2293cd3ca3b2b2087892d3af1097",
         420
       ],
-      "source_commit": "a537ee208d29777c346b46bfd35e19fb281d07c9",
-      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
+      "source_commit": "d2fbe78821c6e3ad48117668ae7c02d9de68d576",
+      "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
+    },
+    "flow-merge/lib/counter_model/agy.py": {
+      "baseline": null,
+      "candidate": [
+        "e6e745cbc6c6399003c7d8305cdd90b817d5259d30ebd804ab45141b3e465a97",
+        420
+      ],
+      "source_commit": "d2fbe78821c6e3ad48117668ae7c02d9de68d576",
+      "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
     },
     "flow-merge/lib/counter_model/claude.py": {
       "baseline": null,
@@ -2314,11 +2359,11 @@
     "flow-merge/lib/counter_model/codex.py": {
       "baseline": null,
       "candidate": [
-        "81b3abb752790516fc4c4c7f9f0bf79c3a6e5db6104dcd8c15d1392c3989e6ab",
+        "ecab6f52d696ba7bc53bae9b62501b4133dbb01c758e6a8ff37cd365097b104c",
         420
       ],
-      "source_commit": "e59937d919e0e1790bdccca8ca438c4e2d411141",
-      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
+      "source_commit": "d2fbe78821c6e3ad48117668ae7c02d9de68d576",
+      "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
     },
     "flow-merge/scripts/SHA256SUMS": {
       "baseline": [
@@ -2326,11 +2371,11 @@
         420
       ],
       "candidate": [
-        "3a089b9b41605bc35adeb4df3347519804d60163344ad228c855c29708b6e4e3",
+        "e240651e2db05fcfff7eaf65913f829637b71c6e5d1f82e6f40b7cc5333b64d5",
         420
       ],
-      "source_commit": "a537ee208d29777c346b46bfd35e19fb281d07c9",
-      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
+      "source_commit": "d2fbe78821c6e3ad48117668ae7c02d9de68d576",
+      "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
     },
     "flow-merge/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -2347,11 +2392,11 @@
         493
       ],
       "candidate": [
-        "981d75885e95a0790a4539ebace4263ba6e631d9a5b377cc3792e5a938311f57",
+        "608d16a824c11826ff8c2c9ab5d1bbe512425b030a760fce74cedd3f578d22e5",
         493
       ],
-      "source_commit": "a537ee208d29777c346b46bfd35e19fb281d07c9",
-      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
+      "source_commit": "d2fbe78821c6e3ad48117668ae7c02d9de68d576",
+      "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
     },
     "flow-merge/scripts/flow-finish-gate.sh": {
       "baseline": [
@@ -2449,11 +2494,11 @@
         420
       ],
       "candidate": [
-        "cea9d96b8e5264ee0bfbdd7a787cf490ccf715a9d60e566bbd45a3c71af20165",
+        "297df64e1dd3f14e591ae1973785cac15217a12fae2559921153af48c15461f3",
         420
       ],
-      "source_commit": "a3586e2c832cc4a20941e3cd98490486fcaca12e",
-      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
+      "source_commit": "d2fbe78821c6e3ad48117668ae7c02d9de68d576",
+      "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
     },
     "flow-repair/lib/copilot.py": {
       "baseline": null,
@@ -2467,29 +2512,38 @@
     "flow-repair/lib/counter_model/MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "149f4ebc55529a2ab8d8f000e415f76bfa7d19e1ee5453c346639fc192cbd768",
+        "099e4d63117aade1c8a63f6f5a4191051ddf100d898d53314a9eac981f59fc1b",
         420
       ],
-      "source_commit": "a537ee208d29777c346b46bfd35e19fb281d07c9",
-      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
+      "source_commit": "d2fbe78821c6e3ad48117668ae7c02d9de68d576",
+      "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
     },
     "flow-repair/lib/counter_model/__init__.py": {
       "baseline": null,
       "candidate": [
-        "37536f699ffc08d283ecf6022c0735792881c23f2e6bf640bfa13842ae8954f5",
+        "0501c4b9331725d481533724437307393823d7fab5c9b76b7e6dcdc195fc788f",
         420
       ],
-      "source_commit": "75eb18846eb8393b4baa96f4032957835e6945bd",
-      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
+      "source_commit": "d2fbe78821c6e3ad48117668ae7c02d9de68d576",
+      "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
     },
     "flow-repair/lib/counter_model/adapter.py": {
       "baseline": null,
       "candidate": [
-        "926af68724d172c6363ea4588faec018b5b5fa3fbf423d920d22541c606279ea",
+        "13669aad6d5978880b7cdbb5847d710efd7e2293cd3ca3b2b2087892d3af1097",
         420
       ],
-      "source_commit": "a537ee208d29777c346b46bfd35e19fb281d07c9",
-      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
+      "source_commit": "d2fbe78821c6e3ad48117668ae7c02d9de68d576",
+      "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
+    },
+    "flow-repair/lib/counter_model/agy.py": {
+      "baseline": null,
+      "candidate": [
+        "e6e745cbc6c6399003c7d8305cdd90b817d5259d30ebd804ab45141b3e465a97",
+        420
+      ],
+      "source_commit": "d2fbe78821c6e3ad48117668ae7c02d9de68d576",
+      "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
     },
     "flow-repair/lib/counter_model/claude.py": {
       "baseline": null,
@@ -2503,11 +2557,11 @@
     "flow-repair/lib/counter_model/codex.py": {
       "baseline": null,
       "candidate": [
-        "81b3abb752790516fc4c4c7f9f0bf79c3a6e5db6104dcd8c15d1392c3989e6ab",
+        "ecab6f52d696ba7bc53bae9b62501b4133dbb01c758e6a8ff37cd365097b104c",
         420
       ],
-      "source_commit": "e59937d919e0e1790bdccca8ca438c4e2d411141",
-      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
+      "source_commit": "d2fbe78821c6e3ad48117668ae7c02d9de68d576",
+      "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
     },
     "flow-repair/reference.md": {
       "baseline": [
@@ -2527,11 +2581,11 @@
         420
       ],
       "candidate": [
-        "3b6a3c1a0ab2a047c181b1a8909a402ffc1e072f49546b0eebef397b1ca4cd06",
+        "ab8c1e04c5b523ec82af4920c8269e24e3ff4085d15a3138f2e062c1d351de55",
         420
       ],
-      "source_commit": "a537ee208d29777c346b46bfd35e19fb281d07c9",
-      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
+      "source_commit": "d2fbe78821c6e3ad48117668ae7c02d9de68d576",
+      "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
     },
     "flow-repair/scripts/codex-auto-run.sh": {
       "baseline": null,
@@ -2563,11 +2617,11 @@
     "flow-repair/scripts/counter-model-receipt.py": {
       "baseline": null,
       "candidate": [
-        "981d75885e95a0790a4539ebace4263ba6e631d9a5b377cc3792e5a938311f57",
+        "608d16a824c11826ff8c2c9ab5d1bbe512425b030a760fce74cedd3f578d22e5",
         493
       ],
-      "source_commit": "a537ee208d29777c346b46bfd35e19fb281d07c9",
-      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
+      "source_commit": "d2fbe78821c6e3ad48117668ae7c02d9de68d576",
+      "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
     },
     "flow-repair/scripts/flow-helpers-install.sh": {
       "baseline": [
@@ -2575,11 +2629,11 @@
         493
       ],
       "candidate": [
-        "557e776a442759dda06f28523875ec7f75f75534835e076fcee79f37f54d9e61",
+        "92327712036734cd45937620b01b2077d8360f449ce46a7a85148ee8b68b9695",
         493
       ],
-      "source_commit": "a3586e2c832cc4a20941e3cd98490486fcaca12e",
-      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
+      "source_commit": "d2fbe78821c6e3ad48117668ae7c02d9de68d576",
+      "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
     },
     "flow-repair/scripts/flow-worktree-guard.sh": {
       "baseline": null,
@@ -2653,11 +2707,11 @@
         420
       ],
       "candidate": [
-        "5481e621eae1e67cd3100edd3aebefe20669aedd5c4d69fb75d90e9ecae6a85a",
+        "6c7e4f389b32fb032c500681e40b87f10537086dc1c5c81b6fc393f07c471dd4",
         420
       ],
-      "source_commit": "a3586e2c832cc4a20941e3cd98490486fcaca12e",
-      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
+      "source_commit": "d2fbe78821c6e3ad48117668ae7c02d9de68d576",
+      "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
     },
     "monthly-create/SKILL.md": {
       "baseline": [
@@ -2683,29 +2737,38 @@
     "monthly-create/lib/counter_model/MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "149f4ebc55529a2ab8d8f000e415f76bfa7d19e1ee5453c346639fc192cbd768",
+        "099e4d63117aade1c8a63f6f5a4191051ddf100d898d53314a9eac981f59fc1b",
         420
       ],
-      "source_commit": "a537ee208d29777c346b46bfd35e19fb281d07c9",
-      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
+      "source_commit": "d2fbe78821c6e3ad48117668ae7c02d9de68d576",
+      "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
     },
     "monthly-create/lib/counter_model/__init__.py": {
       "baseline": null,
       "candidate": [
-        "37536f699ffc08d283ecf6022c0735792881c23f2e6bf640bfa13842ae8954f5",
+        "0501c4b9331725d481533724437307393823d7fab5c9b76b7e6dcdc195fc788f",
         420
       ],
-      "source_commit": "75eb18846eb8393b4baa96f4032957835e6945bd",
-      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
+      "source_commit": "d2fbe78821c6e3ad48117668ae7c02d9de68d576",
+      "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
     },
     "monthly-create/lib/counter_model/adapter.py": {
       "baseline": null,
       "candidate": [
-        "926af68724d172c6363ea4588faec018b5b5fa3fbf423d920d22541c606279ea",
+        "13669aad6d5978880b7cdbb5847d710efd7e2293cd3ca3b2b2087892d3af1097",
         420
       ],
-      "source_commit": "a537ee208d29777c346b46bfd35e19fb281d07c9",
-      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
+      "source_commit": "d2fbe78821c6e3ad48117668ae7c02d9de68d576",
+      "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
+    },
+    "monthly-create/lib/counter_model/agy.py": {
+      "baseline": null,
+      "candidate": [
+        "e6e745cbc6c6399003c7d8305cdd90b817d5259d30ebd804ab45141b3e465a97",
+        420
+      ],
+      "source_commit": "d2fbe78821c6e3ad48117668ae7c02d9de68d576",
+      "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
     },
     "monthly-create/lib/counter_model/claude.py": {
       "baseline": null,
@@ -2719,11 +2782,11 @@
     "monthly-create/lib/counter_model/codex.py": {
       "baseline": null,
       "candidate": [
-        "81b3abb752790516fc4c4c7f9f0bf79c3a6e5db6104dcd8c15d1392c3989e6ab",
+        "ecab6f52d696ba7bc53bae9b62501b4133dbb01c758e6a8ff37cd365097b104c",
         420
       ],
-      "source_commit": "e59937d919e0e1790bdccca8ca438c4e2d411141",
-      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
+      "source_commit": "d2fbe78821c6e3ad48117668ae7c02d9de68d576",
+      "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
     },
     "monthly-create/scripts/SHA256SUMS": {
       "baseline": [
@@ -2731,11 +2794,11 @@
         420
       ],
       "candidate": [
-        "6642fa5cd7d8859679388757a26b0bff2461d027728b4e8624eac32bf286212b",
+        "9caa865a133182768fe9bc7f1ff6c6799201684ee9fadc507877dc2c4b513ba0",
         420
       ],
-      "source_commit": "a537ee208d29777c346b46bfd35e19fb281d07c9",
-      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
+      "source_commit": "d2fbe78821c6e3ad48117668ae7c02d9de68d576",
+      "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
     },
     "monthly-create/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -2749,11 +2812,11 @@
     "monthly-create/scripts/counter-model-receipt.py": {
       "baseline": null,
       "candidate": [
-        "981d75885e95a0790a4539ebace4263ba6e631d9a5b377cc3792e5a938311f57",
+        "608d16a824c11826ff8c2c9ab5d1bbe512425b030a760fce74cedd3f578d22e5",
         493
       ],
-      "source_commit": "a537ee208d29777c346b46bfd35e19fb281d07c9",
-      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
+      "source_commit": "d2fbe78821c6e3ad48117668ae7c02d9de68d576",
+      "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
     },
     "monthly-create/scripts/review-yield-report.py": {
       "baseline": [
