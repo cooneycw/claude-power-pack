@@ -64,7 +64,7 @@
       "sha": "-",
       "origin": "native AGY runtime-evidence adapter, #1886",
       "path": "anchors/blind.py",
-      "sha256": "878e685233ecbab4840e09dd065a8ba489c314f758fa680c9de40f8fe4d6757a",
+      "sha256": "dfcbbb9375b7f1995473060a9f1c8fa4fbd83934a8f4e237c7ad1c9598c94472",
       "why": "Emits a placeholder schema-5 receipt and exits 0 regardless of USER_INPUT spoofing, self-review overlap, missing/ambiguous models, corrupt transcripts, or wrong HEAD binding, so it agrees on GOOD cases and misses every BAD case."
     }
   ]
