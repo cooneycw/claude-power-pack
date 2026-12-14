@@ -85,10 +85,17 @@ def test_merge_and_check_preserve_foreign_keys_and_redact_secrets(tmp_path: Path
     qwen_dir = home / ".qwen"
     qwen_dir.mkdir(parents=True)
     settings_path = qwen_dir / "settings.json"
+    planted_foreign = "-".join(["PLANTED", "FOREIGN", "SECRET", "11"])
+    planted_env = "-".join(["PLANTED", "ENV", "SECRET", "22"])
+    planted_url_pass = "-".join(["PLANTED", "URL", "PASS", "33"])
+    planted_query = "-".join(["PLANTED", "QUERY", "44"])
+    planted_header = "-".join(["PLANTED", "HEADER", "SECRET", "55"])
+    planted_arg = "-".join(["PLANTED", "ARG", "SECRET", "66"])
+    planted_stdio_env = "-".join(["PLANTED", "STDIO", "ENV", "77"])
     foreign_server = {
         "command": "custom-tool",
-        "args": ["--api-key", "PLANTED-FOREIGN-SECRET-11"],
-        "env": {"SECRET_TOKEN": "PLANTED-ENV-SECRET-22"},
+        "args": ["--api-key", planted_foreign],
+        "env": {"SECRET_TOKEN": planted_env},
     }
     settings_path.write_text(
         json.dumps(
@@ -107,13 +114,13 @@ def test_merge_and_check_preserve_foreign_keys_and_redact_secrets(tmp_path: Path
 
     desired = {
         "second-opinion": {
-            "httpUrl": "https://secretuser:PLANTED-URL-PASS-33@secret.host.invalid:8443/mcp?token=PLANTED-QUERY-44",
-            "headers": {"Authorization": "Bearer PLANTED-HEADER-SECRET-55"},
+            "httpUrl": f"https://secretuser:{planted_url_pass}@secret.host.invalid:8443/mcp?token={planted_query}",
+            "headers": {"Authorization": f"Bearer {planted_header}"},
         },
         "playwright": {
             "command": "npx",
-            "args": ["-y", "@playwright/mcp@latest", "--token=PLANTED-ARG-SECRET-66"],
-            "env": {"API_KEY": "PLANTED-STDIO-ENV-77"},
+            "args": ["-y", "@playwright/mcp@latest", f"--token={planted_arg}"],
+            "env": {"API_KEY": planted_stdio_env},
         },
     }
     spec_file = tmp_path / "desired.json"
@@ -125,15 +132,15 @@ def test_merge_and_check_preserve_foreign_keys_and_redact_secrets(tmp_path: Path
 
     combined = merge_proc.stdout + "\n" + merge_proc.stderr
     for leaked in (
-        "PLANTED-FOREIGN-SECRET-11",
-        "PLANTED-ENV-SECRET-22",
-        "PLANTED-URL-PASS-33",
+        planted_foreign,
+        planted_env,
+        planted_url_pass,
         "secret.host.invalid",
         "8443",
-        "PLANTED-QUERY-44",
-        "PLANTED-HEADER-SECRET-55",
-        "PLANTED-ARG-SECRET-66",
-        "PLANTED-STDIO-ENV-77",
+        planted_query,
+        planted_header,
+        planted_arg,
+        planted_stdio_env,
     ):
         assert leaked not in combined, f"leaked secret/endpoint {leaked!r} in CLI output"
 
