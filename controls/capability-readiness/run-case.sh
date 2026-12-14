@@ -71,6 +71,7 @@ PY
             g() { git -c user.email=c@x.invalid -c user.name=c "$@"; }
             mkdir -p "$work/seed/.claude" &&
             cp -R "$repo/scripts" "$work/seed/scripts" &&
+            cp -R "$repo/lib" "$work/seed/lib" &&
             cp -R "$repo/.claude/commands" "$work/seed/.claude/commands" &&
             cp "$repo/CLAUDE.md" "$work/seed/CLAUDE.md" &&
             g init $q --initial-branch=main "$work/seed" &&

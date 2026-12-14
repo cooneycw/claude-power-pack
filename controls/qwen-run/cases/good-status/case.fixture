@@ -1,0 +1,7 @@
+{
+  "command": "status",
+  "served_models": ["qwen4-code:latest"],
+  "model": "qwen4-code:latest",
+  "expected_status": "ready",
+  "forbid_refusal": "QWEN_RUN: refused"
+}

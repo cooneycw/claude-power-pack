@@ -532,34 +532,46 @@ qualifiers such as `/qa:test` being single-session) are not lost.
 - No-bypass ELI5 gate (issue #775): `/flow:auto` Step 3 cannot be skipped at all. The `eli5: auto-approve` trailer channel is removed - it was read from the issue body or the HEAD commit message, neither of which the invoker writes, so a single merged commit carrying it disarmed the gate for every run branched from that tip. `--yes` / `--auto-approve` went with it: a flag typed at invocation approves a plan that does not exist yet. Both are still recognized, and refused out loud. `auto-granted` is gone from the Step 3 report vocabulary, since a producible field means a reachable bypass. The fix landed in the vendored `eli5-core` (canonical: cooneycw/eli5-gate) so it propagates rather than staying a CPP-local override, and `tests/test_eli5_gate_not_bypassable.py` pins it across every flow surface. Issue #784 then applied the same standard to the delegated drivers' Step 3/8 gate, so all four gates in the repo now hold to it.
 - Failure detection across all six delegated surfaces (issue #798): every lane decided whether a run had failed by testing `$?` against zero, and in all six command documents that test could not observe the CLI's exit status - so a dead endpoint, a timeout, or an API error read as a completed task and `/*:auto` marched into review, quality gates, `/flow:finish` and `/flow:merge` on an empty diff. Three independent causes. `... | tee "$OUT"` makes `$?` the status of **tee** (`pipefail` set nowhere - grepped, zero hits across all three lanes), so the documented `exit 124 = timeout` branch was literally unreachable. In the three `auto` files the invocation and the check sat in SEPARATE fenced blocks with prose between them - separate shells, so `$?` reflected whatever ran last in the new shell rather than the run. And the Qwen CLI reports success on a failed run outright: verified 2026-09-07 against an unreachable endpoint (`@qwen-code/qwen-code` 0.15.10), `EXIT=0`, `subtype: "success"`, `is_error: false`, `num_turns: 1`, the only evidence of failure being `[API Error: ...]` inside the terminal `result` string - which is why no exit-code fix alone was sufficient and `scripts/delegated-run-check.sh` judges the PAYLOAD as well. All six documents now redirect rather than pipe and capture the status in the same block; the three `auto` lanes pass `--expect-tools` (a delegated implementation that used no tools wrote no code) and fail closed on an empty diff at Step 4 and again at Step 7, counted with `git status --porcelain` so a model that only ADDED files is not killed as having changed nothing. `/codex:auto`'s quality-gate fix loop carried the same `| tee` shape and is fixed too - a silently failed retry used to burn both attempts and then report the original gate failure as the diagnosis. Found while diagnosing why `/qwen:*` had been pointed at an offline MacBook; the endpoint was wrong long enough to matter and nothing surfaced it. `tests/test_delegated_lane_failure_detection.py` pins the six documents against every shape that broke - these are prompt documents, so the test is the mechanism rather than the discipline it replaces
 
-### Antigravity second opinions (read-only)
+### Antigravity Orchestration (`/agy:*`)
 
 - `/agy:ask <QUESTION>` - ask the pinned Antigravity CLI (agy 1.5.30) a read-only question; the answer is attributed to "Antigravity (model unattested)".
-- `/agy:code_review` - agy reviews the branch's committed diff read-only and returns `## Findings`; advisory only.
+- `/agy:code_review [BASE]` - agy reviews the branch's committed diff read-only and returns `## Findings`; advisory only.
+- `/agy:exec <PROMPT>` - one-shot Antigravity execution in the current directory (greenfield non-git supported) via `agy-run.py exec` with bounded stdin transport, process-group cleanup, and optional redacted JSONL stream monitoring.
+- `/agy:auto <ISSUE>` - full issue lifecycle driven by Antigravity (worktree, plan record, non-skippable Step 3 approval gate, `flow-driver-capability.sh show agy`, `#1886` native-transcript receipt, quality gates, and PR).
+- `/agy:status` - check `agy` install, pinned version (`1.5.30`), login state (refused by name without raw stderr/account echo), and `#1886` `AgyAdapter` availability via `agy-run.py status --json`.
+- `/agy:help` - Antigravity command family overview and capability contract.
 
-Both run through `scripts/agy-run.py` (#2023): an allowlisted child environment,
-a read-only snapshot of committed files, per-run deny rules, and refusal if
-anything changes or a non-read or unknown tool completes. agy reports no served
-model, so neither command can produce a counter-model receipt or satisfy the
-`/flow:auto` review; that waits for #1929 and #1886. Disclosures (agy's own
-conversation store, `search_web` egress, no OS read sandbox) and the live
-measurements are in the [runner reference](scripts/agy-run.md).
+`ask`, `code_review`, `exec`, and `status` run through `scripts/agy-run.py`
+(#2023, #2064), installed by `scripts/flow-helpers-install.sh` with paired
+`lib/agy_run.py`: an allowlisted child environment (`AGY_CLI_DISABLE_AUTO_UPDATE=true`),
+strict version pin (`1.5.30`), fast not-signed-in refusal (#2060), and 5-layer
+read-only isolation on `ask`/`code_review`. Headless `agy -p` streams carry no
+served-model identity (`provenance: unattested`), while native AGY brain
+transcripts are supported by `#1886`'s `AgyAdapter` in `counter-model-receipt.py`.
+Disclosures (agy's own conversation store, `search_web` egress, no OS read
+sandbox) and live measurements are in the [runner reference](scripts/agy-run.md).
 
 ### Copilot gateway children
 
 - `/copilot:ask` asks a read-only Claude child through the session's own gateway.
 - `/copilot:code_review` reviews a committed read-only snapshot and writes a counter-model receipt using authenticated, sealed gateway-log upstream identity.
+- `/copilot:exec <PROMPT>` runs a one-shot Claude child in the current directory through the env-scrubbed gateway with stdin prompt transport, JSONL stream monitoring, and web tools denied.
+- `/copilot:auto <ISSUE>` runs the full delegated issue lifecycle (worktree, `#783`/`#877` capability preflight, non-bypassable Step 3 gate, `#735` execution fence, `copilot-run.py exec`, review, quality gates, PR) with `copilot:auto` declared in `scripts/flow-driver-capability.sh`.
+- `/copilot:status` checks gateway reachability, strict `/v1/status` schema, remaining request quota, managed-policy hooks, and Claude CLI readiness without echoing credentials or raw response bodies.
+- `/copilot:help` prints the Copilot command family overview, precondition split, and capability contract.
 
-Both use the env-scrubbed `copilot-run.py`, stdin prompts and gateway-enforced
-session request caps. Missing proof refuses a receipt. See the
-[runner contract](scripts/copilot-run.md) and command documents for invocation,
-scope limits and producer qualification status.
+All execution verbs use the env-scrubbed `copilot-run.py`, stdin prompts, and
+gateway-enforced session request caps. Missing proof refuses a receipt or run.
+See the [runner contract](scripts/copilot-run.md) and command documents for
+invocation, scope limits, and producer qualification status.
 
 ### Local Qwen Orchestration (Tier 6, optional)
 
 - `/qwen:auto <ISSUE>` - Full issue lifecycle (8 steps, gated at Step 3/8) delegated to a locally hosted Qwen model (Ollama-served, driven through the Qwen Code CLI harness in headless stream-json mode; no cloud API key or per-token cost)
-- `/qwen:exec <PROMPT>` - One-shot local Qwen execution in current directory with JSONL monitoring (Seatbelt/Docker sandbox, yolo approval, wall-time budget)
-- `/qwen:status` - Check the Ollama server, model presence, network exposure, and Qwen Code harness readiness
+- `/qwen:exec <PROMPT>` - One-shot local Qwen execution in current directory via `scripts/qwen-run.py exec` (allowlisted env scrubbing, dynamic `/api/tags` check, bounded stdin prompt transport, process-group timeout cleanup, bounded `0600` artifacts, and JSONL monitoring)
+- `/qwen:ask <QUESTION>` - Read-only, offline (`no-web`) second opinion via `scripts/qwen-run.py ask` with optional `--file` context
+- `/qwen:code_review` - Read-only branch diff review via `scripts/qwen-run.py code-review` producing `/codex:code_review`'s exact `## Findings` schema
+- `/qwen:status` - Check Ollama server, dynamic `/api/tags` model availability, network exposure, serveability, and Qwen Code CLI readiness (with `scripts/qwen-run.py status [--json]`)
 - `/qwen:help` - Qwen commands overview, serving-stack recipe, thinking-token guidance, and remote-access setup
 - Design notes: same supervisor/implementer split and issue #735 safety machinery as `/codex:auto` (execution fence, sandbox, overrun verification); local-model calibration demands tighter prompts and stricter Claude review, with escalation to `/codex:auto` when the fix loop exhausts. One machine serves the model (Ollama bound to `0.0.0.0:11434`); consumer machines reach it by setting `QWEN_OLLAMA_URL`, which every `/qwen:*` command uses for both status checks and execution (`--openai-base-url $QWEN_OLLAMA_URL/v1`). The original Codex CLI harness (`codex exec --oss`, `QWEN_CODEX_PROFILE`) was retired in issue #745: Codex deleted the chat-completions wire API at v0.95 (a leftover `wire_api = "chat"` provider block hard-errors every Codex run), its `/v1/responses` path hangs on Qwen 3 thinking output (ollama/ollama#18187), and upstream closed remote-Ollama support as not-planned.
 

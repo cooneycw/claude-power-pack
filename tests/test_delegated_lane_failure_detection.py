@@ -51,9 +51,12 @@ LANES = {
 
 SURFACES = [(family, kind) for family in sorted(LANES) for kind in ("exec", "auto")]
 IDS = [f"{family}:{kind}" for family, kind in SURFACES]
-# The managed Codex auto runner is exercised at its real entrypoint by
-# test_codex_auto_sandbox.py. This file still checks its document payload gate.
-INLINE_SURFACES = [surface for surface in SURFACES if surface != ("codex", "auto")]
+# Managed runners (codex:auto, qwen:exec) are exercised at their real
+# entrypoints by test_codex_auto_sandbox.py and test_qwen_run.py /
+# controls/qwen-run. This file still checks their document payload gates.
+INLINE_SURFACES = [
+    surface for surface in SURFACES if surface not in (("codex", "auto"), ("qwen", "exec"))
+]
 INLINE_IDS = [f"{family}:{kind}" for family, kind in INLINE_SURFACES]
 
 

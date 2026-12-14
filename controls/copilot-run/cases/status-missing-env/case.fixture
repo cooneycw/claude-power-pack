@@ -1,0 +1,1 @@
+{"mode": "status", "missing_env": true, "expect_stderr": "session gateway URL/authentication unavailable"}
