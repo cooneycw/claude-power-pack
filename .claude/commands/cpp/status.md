@@ -507,7 +507,7 @@ else
   echo "  [ ] OpenAI API key: not configured"
 fi
 
-# Codex global instructions vs Claude's (#1441; read-only, relay NOTE, never call unknown/not-applicable in sync).
+# Codex's global instructions vs Claude's (#1441; read-only, relay NOTE, never call unknown/not-applicable in sync).
 if [ -f "$CPP_DIR/scripts/codex-global-agents.py" ]; then
   GLOBAL_AGENTS_OUT=$(python3 "$CPP_DIR/scripts/codex-global-agents.py" --check 2>&1)
   GLOBAL_AGENTS_VERDICT=$(printf '%s\n' "$GLOBAL_AGENTS_OUT" | sed -n 's/^CODEX_GLOBAL_AGENTS: //p')

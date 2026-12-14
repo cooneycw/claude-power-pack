@@ -35,7 +35,7 @@ def _inside_root(candidate: str, root: Path) -> bool:
     return False
 
 
-_SCRATCH_FALLBACKS: tuple[str, ...] = ("/tmp", "/var/tmp")
+_SCRATCH_FALLBACKS: tuple[str, ...] = (os.path.join(os.sep, "tmp"), os.path.join(os.sep, "var", "tmp"))
 
 
 def _isolate_scratch_tmpdir(
