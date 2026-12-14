@@ -1894,11 +1894,11 @@
         420
       ],
       "candidate": [
-        "a0c51eed993df88805acf3172c936a37b3b8a5d1d6e3de05a811dc91b176a40b",
+        "fea2bfa042e1d5b72ce41a85c0fd7347d897b4e43030b93902ea33f9fd0c36bc",
         420
       ],
-      "source_commit": "bf0bb98fee26733ca0a099396a188e326232bd6c",
-      "reason": "Attribute #2057 AGY wave worker helper and command doc changes"
+      "source_commit": "9034010410cae77d2a7f826ff203c56635b71a57",
+      "reason": "Re-attribute #2057 wave helpers after Pass 1 review fixes"
     },
     "flow-cleanup/scripts/flow-driver-capability.sh": {
       "baseline": [
@@ -1918,11 +1918,11 @@
         493
       ],
       "candidate": [
-        "f8094f10df95b833d351434e3690608a687b4776fc78794cd0aaddeda628ca34",
+        "f053a01eb4e8a452cfad2b294dfe593cd99650d6f7e8364215aaeccf84cdd32d",
         493
       ],
-      "source_commit": "bf0bb98fee26733ca0a099396a188e326232bd6c",
-      "reason": "Attribute #2057 AGY wave worker helper and command doc changes"
+      "source_commit": "9034010410cae77d2a7f826ff203c56635b71a57",
+      "reason": "Re-attribute #2057 wave helpers after Pass 1 review fixes"
     },
     "flow-cleanup/scripts/flow-wave-registry.sh": {
       "baseline": [
@@ -1930,11 +1930,11 @@
         493
       ],
       "candidate": [
-        "27c17972c20ff4bc58610b6821ebcc55eb1c08e8dc3a53b4fa2a9420b1b2bc59",
+        "775da3b03a8769e29d3fda18cacfab59df62523837fb9aaa854ff9a96a19f7c7",
         493
       ],
-      "source_commit": "bf0bb98fee26733ca0a099396a188e326232bd6c",
-      "reason": "Attribute #2057 AGY wave worker helper and command doc changes"
+      "source_commit": "9034010410cae77d2a7f826ff203c56635b71a57",
+      "reason": "Re-attribute #2057 wave helpers after Pass 1 review fixes"
     },
     "flow-doctor/scripts/SHA256SUMS": {
       "baseline": [
@@ -2173,11 +2173,11 @@
         420
       ],
       "candidate": [
-        "3058cc3ba9f77e1460bf244dc1f73e7d8aa43eecabc058ca696c84af1abc0f59",
+        "9d5c33add02b8e27059e9c0ef80c5affe09e551f2c122cfdcacbfb4ce8268411",
         420
       ],
-      "source_commit": "bf0bb98fee26733ca0a099396a188e326232bd6c",
-      "reason": "Attribute #2057 AGY wave worker helper and command doc changes"
+      "source_commit": "9034010410cae77d2a7f826ff203c56635b71a57",
+      "reason": "Re-attribute #2057 wave helpers after Pass 1 review fixes"
     },
     "flow-register/scripts/flow-driver-capability.sh": {
       "baseline": [
@@ -2197,11 +2197,11 @@
         493
       ],
       "candidate": [
-        "f8094f10df95b833d351434e3690608a687b4776fc78794cd0aaddeda628ca34",
+        "f053a01eb4e8a452cfad2b294dfe593cd99650d6f7e8364215aaeccf84cdd32d",
         493
       ],
-      "source_commit": "bf0bb98fee26733ca0a099396a188e326232bd6c",
-      "reason": "Attribute #2057 AGY wave worker helper and command doc changes"
+      "source_commit": "9034010410cae77d2a7f826ff203c56635b71a57",
+      "reason": "Re-attribute #2057 wave helpers after Pass 1 review fixes"
     },
     "flow-register/scripts/flow-wave-registry.sh": {
       "baseline": [
@@ -2209,11 +2209,11 @@
         493
       ],
       "candidate": [
-        "27c17972c20ff4bc58610b6821ebcc55eb1c08e8dc3a53b4fa2a9420b1b2bc59",
+        "775da3b03a8769e29d3fda18cacfab59df62523837fb9aaa854ff9a96a19f7c7",
         493
       ],
-      "source_commit": "bf0bb98fee26733ca0a099396a188e326232bd6c",
-      "reason": "Attribute #2057 AGY wave worker helper and command doc changes"
+      "source_commit": "9034010410cae77d2a7f826ff203c56635b71a57",
+      "reason": "Re-attribute #2057 wave helpers after Pass 1 review fixes"
     },
     "flow-repair/PROVENANCE.md": {
       "baseline": [
@@ -2317,11 +2317,11 @@
         420
       ],
       "candidate": [
-        "d534e170de29d36896322cdfb2cfd5f86877e29d0863a9aa80b6454fbfb8abe1",
+        "b5dfc024f5ebe7bdd0d3fb626d959796849292f7e77da38f5af6033e6633381d",
         420
       ],
-      "source_commit": "bf0bb98fee26733ca0a099396a188e326232bd6c",
-      "reason": "Attribute #2057 AGY wave worker helper and command doc changes"
+      "source_commit": "9034010410cae77d2a7f826ff203c56635b71a57",
+      "reason": "Re-attribute #2057 wave helpers after Pass 1 review fixes"
     },
     "flow-wave/scripts/flow-driver-capability.sh": {
       "baseline": [
@@ -2341,11 +2341,11 @@
         493
       ],
       "candidate": [
-        "f8094f10df95b833d351434e3690608a687b4776fc78794cd0aaddeda628ca34",
+        "f053a01eb4e8a452cfad2b294dfe593cd99650d6f7e8364215aaeccf84cdd32d",
         493
       ],
-      "source_commit": "bf0bb98fee26733ca0a099396a188e326232bd6c",
-      "reason": "Attribute #2057 AGY wave worker helper and command doc changes"
+      "source_commit": "9034010410cae77d2a7f826ff203c56635b71a57",
+      "reason": "Re-attribute #2057 wave helpers after Pass 1 review fixes"
     },
     "flow-wave/scripts/flow-wave-registry.sh": {
       "baseline": [
@@ -2353,11 +2353,11 @@
         493
       ],
       "candidate": [
-        "27c17972c20ff4bc58610b6821ebcc55eb1c08e8dc3a53b4fa2a9420b1b2bc59",
+        "775da3b03a8769e29d3fda18cacfab59df62523837fb9aaa854ff9a96a19f7c7",
         493
       ],
-      "source_commit": "bf0bb98fee26733ca0a099396a188e326232bd6c",
-      "reason": "Attribute #2057 AGY wave worker helper and command doc changes"
+      "source_commit": "9034010410cae77d2a7f826ff203c56635b71a57",
+      "reason": "Re-attribute #2057 wave helpers after Pass 1 review fixes"
     },
     "monthly-create/PROVENANCE.md": {
       "baseline": [
