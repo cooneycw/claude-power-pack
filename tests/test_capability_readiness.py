@@ -65,6 +65,7 @@ def cpp_seed_tree(tmp_path_factory) -> Path:
     tree = tmp_path_factory.mktemp("cpp-tree")
     ignore = shutil.ignore_patterns("__pycache__", "*.pyc")
     shutil.copytree(ROOT / "scripts", tree / "scripts", ignore=ignore, symlinks=True)
+    shutil.copytree(ROOT / "lib", tree / "lib", ignore=ignore, symlinks=True)
     shutil.copytree(ROOT / ".claude" / "commands", tree / ".claude" / "commands", ignore=ignore, symlinks=True)
     shutil.copy2(ROOT / "CLAUDE.md", tree / "CLAUDE.md")
     return tree

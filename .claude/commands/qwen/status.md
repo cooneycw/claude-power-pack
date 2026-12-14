@@ -1,6 +1,6 @@
 ---
 description: Check local Qwen serving stack - Ollama server, model, and Qwen Code harness readiness
-allowed-tools: Bash(qwen:*), Bash(ollama:*), Bash(command -v:*), Bash(ls:*), Bash(cat:*), Bash(grep:*), Bash(curl:*), Bash(python3:*), Bash(test:*), Bash(head:*), Bash(launchctl:*)
+allowed-tools: Bash(python3 ~/.claude/scripts/qwen-run.py:*), Bash(python3 scripts/qwen-run.py:*), Bash(qwen:*), Bash(ollama:*), Bash(command -v:*), Bash(ls:*), Bash(cat:*), Bash(grep:*), Bash(curl:*), Bash(python3:*), Bash(test:*), Bash(head:*), Bash(launchctl:*)
 ---
 
 # Qwen Status: Check Local Qwen Stack Readiness
@@ -10,7 +10,19 @@ CLI harness that `/qwen:auto` and `/qwen:exec` depend on.
 
 ## Instructions
 
-When the user invokes `/qwen:status`, run these checks and report:
+For a single structured readiness check (exit `0` ready, exit `3` not ready,
+`QWEN_OLLAMA_URL` withheld), resolve `qwen-run.py` independently of `cwd`:
+
+```bash
+QWEN_RUNNER=""
+for cand in "$HOME/.claude/scripts/qwen-run.py" "${CLAUDE_PLUGIN_ROOT:+${CLAUDE_PLUGIN_ROOT}/scripts/qwen-run.py}" "${CPP_DIR:+${CPP_DIR}/scripts/qwen-run.py}" "scripts/qwen-run.py"; do
+    [ -n "$cand" ] && [ -f "$cand" ] && { QWEN_RUNNER="$cand"; break; }
+done
+[ -n "$QWEN_RUNNER" ] && python3 "$QWEN_RUNNER" status --json
+```
+
+For full diagnostics (host launchd binding, `ollama ps`, and live serveability
+probe), run Steps 1-5:
 
 ### Step 1: Check Ollama Server
 
@@ -105,15 +117,10 @@ fi
 
 ### Step 4: Serveability Probe (the check that decides READY)
 
-**This step is not optional, and its result is load-bearing (issue #895).** The
-checks above prove the daemon answers and the model is in the catalogue.
-Registration and serveability are different facts, and a host can satisfy both
-checks while being unable to load the model at all - which is where the qwen
-host sat on 2026-09-13.
-
-The probe that separates them is a real single-token generation. It lives in one
-audited helper so that this command and the `/qwen:auto` preflight ask the same
-question and cannot drift apart. Invoke it BARE at the stable path:
+**This step is not optional, and its result is load-bearing (issue #895).**
+Registration and serveability are different facts - a host can pass Steps 1-2
+while unable to load the model. Run the shared single-token generation probe
+BARE at the stable path so this command and `/qwen:auto` agree:
 
 ```bash
 ~/.claude/scripts/lane-serveability-check.sh --endpoint "$QWEN_ENDPOINT" --model "$QWEN_MODEL" --lane qwen
@@ -126,13 +133,8 @@ CPP-checkout copy, and tell the user to run **`/flow:repair`**. If no copy
 exists, leave `SERVE_EXIT` unset: Step 5 then reports the lane as UNVERIFIED
 rather than READY, because a probe that did not run is unchecked, not clean.)
 
-Report the verdict, and on `serving` also report throughput from the elapsed
-time. `LANE_SERVE_DETAIL` carries the server's own words on a failure - print
-them verbatim rather than paraphrasing, because they are what distinguishes a
-reaped loader (`signal: killed`, a host memory ceiling) from a model name that
-does not exist.
-
-**Why this replaced the earlier latency probe:** that probe discarded failures while Step 5 still printed `Status: READY` from `command -v qwen` and `/api/version` alone. The serveability verdict must gate `READY`.
+Report the verdict and `LANE_SERVE_DETAIL` verbatim on failure (distinguishes
+loader OOM `signal: killed` from missing model). The probe verdict gates `READY`.
 
 ### Step 5: Summary
 
@@ -167,6 +169,8 @@ if [ "$READY" = "true" ]; then
     echo "Commands available:"
     echo "  /qwen:auto <ISSUE>   - Full issue lifecycle via local Qwen"
     echo "  /qwen:exec <PROMPT>  - One-shot local Qwen execution"
+    echo "  /qwen:ask <QUESTION> - Read-only local Qwen question"
+    echo "  /qwen:code_review    - Read-only local Qwen branch review"
 elif [ "$READY" = "unverified" ]; then
     echo "Status: UNVERIFIED"
     echo ""
@@ -194,8 +198,5 @@ echo "==================================="
 
 ## Notes
 
-- This command is read-only - it checks state but does not modify anything
-- `QWEN_OLLAMA_URL` lets a remote machine check (and use) the serving machine's stack
-- An unset `QWEN_OLLAMA_URL` is diagnosed separately from a configured but
-  unreachable endpoint (issue #755)
-- The Qwen Code CLI is required only as an agentic harness; `/qwen:*` never uses a cloud API key
+- Read-only check; `QWEN_OLLAMA_URL` (value withheld) targets a remote server (#755)
+- Qwen Code CLI is the local harness; `/qwen:*` never uses a cloud API key
