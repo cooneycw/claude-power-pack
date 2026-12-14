@@ -1678,20 +1678,20 @@
     "flow-auto/lib/counter_model/claude.py": {
       "baseline": null,
       "candidate": [
-        "47ba0f03e3414c984e1a0cfebdedd8267a87a9f340a5cbc268b30b29786afc72",
+        "6d70e91b1197cf90da75e1afd4fdd26fae8daaadb8e5c362f61792c50874130b",
         420
       ],
-      "source_commit": "198ce606567eb22a27103ee617cb5f77ac3f042f",
-      "reason": "CPP #1929 pass 1 fixes: updated lib/counter_model/ verification, counter-model-receipt.py registry routing, and flow-helpers-install.sh completeness checks; PROVENANCE and checksum rows derive from the same Make build."
+      "source_commit": "bd9f2bb8b6a7785c65d1542c3768fd1f815cb9d8",
+      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and fail-closed verification"
     },
     "flow-auto/lib/counter_model/codex.py": {
       "baseline": null,
       "candidate": [
-        "8c0a47ec1c02bdecd1fd05db4a31647105da16125f57f1b9bbdf5a04b9885bad",
+        "27b0659f413894a5ccba03971833b35f7edc6ab62c1d5e0be07cefda5605dc38",
         420
       ],
-      "source_commit": "198ce606567eb22a27103ee617cb5f77ac3f042f",
-      "reason": "CPP #1929 pass 1 fixes: updated lib/counter_model/ verification, counter-model-receipt.py registry routing, and flow-helpers-install.sh completeness checks; PROVENANCE and checksum rows derive from the same Make build."
+      "source_commit": "bd9f2bb8b6a7785c65d1542c3768fd1f815cb9d8",
+      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and fail-closed verification"
     },
     "flow-auto/reference.md": {
       "baseline": [
@@ -1879,20 +1879,20 @@
     "flow-check/lib/counter_model/claude.py": {
       "baseline": null,
       "candidate": [
-        "47ba0f03e3414c984e1a0cfebdedd8267a87a9f340a5cbc268b30b29786afc72",
+        "6d70e91b1197cf90da75e1afd4fdd26fae8daaadb8e5c362f61792c50874130b",
         420
       ],
-      "source_commit": "198ce606567eb22a27103ee617cb5f77ac3f042f",
-      "reason": "CPP #1929 pass 1 fixes: updated lib/counter_model/ verification, counter-model-receipt.py registry routing, and flow-helpers-install.sh completeness checks; PROVENANCE and checksum rows derive from the same Make build."
+      "source_commit": "bd9f2bb8b6a7785c65d1542c3768fd1f815cb9d8",
+      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and fail-closed verification"
     },
     "flow-check/lib/counter_model/codex.py": {
       "baseline": null,
       "candidate": [
-        "8c0a47ec1c02bdecd1fd05db4a31647105da16125f57f1b9bbdf5a04b9885bad",
+        "27b0659f413894a5ccba03971833b35f7edc6ab62c1d5e0be07cefda5605dc38",
         420
       ],
-      "source_commit": "198ce606567eb22a27103ee617cb5f77ac3f042f",
-      "reason": "CPP #1929 pass 1 fixes: updated lib/counter_model/ verification, counter-model-receipt.py registry routing, and flow-helpers-install.sh completeness checks; PROVENANCE and checksum rows derive from the same Make build."
+      "source_commit": "bd9f2bb8b6a7785c65d1542c3768fd1f815cb9d8",
+      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and fail-closed verification"
     },
     "flow-check/scripts/SHA256SUMS": {
       "baseline": [
@@ -2026,20 +2026,20 @@
     "flow-doctor/lib/counter_model/claude.py": {
       "baseline": null,
       "candidate": [
-        "47ba0f03e3414c984e1a0cfebdedd8267a87a9f340a5cbc268b30b29786afc72",
+        "6d70e91b1197cf90da75e1afd4fdd26fae8daaadb8e5c362f61792c50874130b",
         420
       ],
-      "source_commit": "198ce606567eb22a27103ee617cb5f77ac3f042f",
-      "reason": "CPP #1929 pass 1 fixes: updated lib/counter_model/ verification, counter-model-receipt.py registry routing, and flow-helpers-install.sh completeness checks; PROVENANCE and checksum rows derive from the same Make build."
+      "source_commit": "bd9f2bb8b6a7785c65d1542c3768fd1f815cb9d8",
+      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and fail-closed verification"
     },
     "flow-doctor/lib/counter_model/codex.py": {
       "baseline": null,
       "candidate": [
-        "8c0a47ec1c02bdecd1fd05db4a31647105da16125f57f1b9bbdf5a04b9885bad",
+        "27b0659f413894a5ccba03971833b35f7edc6ab62c1d5e0be07cefda5605dc38",
         420
       ],
-      "source_commit": "198ce606567eb22a27103ee617cb5f77ac3f042f",
-      "reason": "CPP #1929 pass 1 fixes: updated lib/counter_model/ verification, counter-model-receipt.py registry routing, and flow-helpers-install.sh completeness checks; PROVENANCE and checksum rows derive from the same Make build."
+      "source_commit": "bd9f2bb8b6a7785c65d1542c3768fd1f815cb9d8",
+      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and fail-closed verification"
     },
     "flow-doctor/scripts/SHA256SUMS": {
       "baseline": [
@@ -2137,20 +2137,20 @@
     "flow-finish/lib/counter_model/claude.py": {
       "baseline": null,
       "candidate": [
-        "47ba0f03e3414c984e1a0cfebdedd8267a87a9f340a5cbc268b30b29786afc72",
+        "6d70e91b1197cf90da75e1afd4fdd26fae8daaadb8e5c362f61792c50874130b",
         420
       ],
-      "source_commit": "198ce606567eb22a27103ee617cb5f77ac3f042f",
-      "reason": "CPP #1929 pass 1 fixes: updated lib/counter_model/ verification, counter-model-receipt.py registry routing, and flow-helpers-install.sh completeness checks; PROVENANCE and checksum rows derive from the same Make build."
+      "source_commit": "bd9f2bb8b6a7785c65d1542c3768fd1f815cb9d8",
+      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and fail-closed verification"
     },
     "flow-finish/lib/counter_model/codex.py": {
       "baseline": null,
       "candidate": [
-        "8c0a47ec1c02bdecd1fd05db4a31647105da16125f57f1b9bbdf5a04b9885bad",
+        "27b0659f413894a5ccba03971833b35f7edc6ab62c1d5e0be07cefda5605dc38",
         420
       ],
-      "source_commit": "198ce606567eb22a27103ee617cb5f77ac3f042f",
-      "reason": "CPP #1929 pass 1 fixes: updated lib/counter_model/ verification, counter-model-receipt.py registry routing, and flow-helpers-install.sh completeness checks; PROVENANCE and checksum rows derive from the same Make build."
+      "source_commit": "bd9f2bb8b6a7785c65d1542c3768fd1f815cb9d8",
+      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and fail-closed verification"
     },
     "flow-finish/scripts/SHA256SUMS": {
       "baseline": [
@@ -2260,20 +2260,20 @@
     "flow-merge/lib/counter_model/claude.py": {
       "baseline": null,
       "candidate": [
-        "47ba0f03e3414c984e1a0cfebdedd8267a87a9f340a5cbc268b30b29786afc72",
+        "6d70e91b1197cf90da75e1afd4fdd26fae8daaadb8e5c362f61792c50874130b",
         420
       ],
-      "source_commit": "198ce606567eb22a27103ee617cb5f77ac3f042f",
-      "reason": "CPP #1929 pass 1 fixes: updated lib/counter_model/ verification, counter-model-receipt.py registry routing, and flow-helpers-install.sh completeness checks; PROVENANCE and checksum rows derive from the same Make build."
+      "source_commit": "bd9f2bb8b6a7785c65d1542c3768fd1f815cb9d8",
+      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and fail-closed verification"
     },
     "flow-merge/lib/counter_model/codex.py": {
       "baseline": null,
       "candidate": [
-        "8c0a47ec1c02bdecd1fd05db4a31647105da16125f57f1b9bbdf5a04b9885bad",
+        "27b0659f413894a5ccba03971833b35f7edc6ab62c1d5e0be07cefda5605dc38",
         420
       ],
-      "source_commit": "198ce606567eb22a27103ee617cb5f77ac3f042f",
-      "reason": "CPP #1929 pass 1 fixes: updated lib/counter_model/ verification, counter-model-receipt.py registry routing, and flow-helpers-install.sh completeness checks; PROVENANCE and checksum rows derive from the same Make build."
+      "source_commit": "bd9f2bb8b6a7785c65d1542c3768fd1f815cb9d8",
+      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and fail-closed verification"
     },
     "flow-merge/scripts/SHA256SUMS": {
       "baseline": [
@@ -2440,20 +2440,20 @@
     "flow-repair/lib/counter_model/claude.py": {
       "baseline": null,
       "candidate": [
-        "47ba0f03e3414c984e1a0cfebdedd8267a87a9f340a5cbc268b30b29786afc72",
+        "6d70e91b1197cf90da75e1afd4fdd26fae8daaadb8e5c362f61792c50874130b",
         420
       ],
-      "source_commit": "198ce606567eb22a27103ee617cb5f77ac3f042f",
-      "reason": "CPP #1929 pass 1 fixes: updated lib/counter_model/ verification, counter-model-receipt.py registry routing, and flow-helpers-install.sh completeness checks; PROVENANCE and checksum rows derive from the same Make build."
+      "source_commit": "bd9f2bb8b6a7785c65d1542c3768fd1f815cb9d8",
+      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and fail-closed verification"
     },
     "flow-repair/lib/counter_model/codex.py": {
       "baseline": null,
       "candidate": [
-        "8c0a47ec1c02bdecd1fd05db4a31647105da16125f57f1b9bbdf5a04b9885bad",
+        "27b0659f413894a5ccba03971833b35f7edc6ab62c1d5e0be07cefda5605dc38",
         420
       ],
-      "source_commit": "198ce606567eb22a27103ee617cb5f77ac3f042f",
-      "reason": "CPP #1929 pass 1 fixes: updated lib/counter_model/ verification, counter-model-receipt.py registry routing, and flow-helpers-install.sh completeness checks; PROVENANCE and checksum rows derive from the same Make build."
+      "source_commit": "bd9f2bb8b6a7785c65d1542c3768fd1f815cb9d8",
+      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and fail-closed verification"
     },
     "flow-repair/reference.md": {
       "baseline": [
@@ -2647,20 +2647,20 @@
     "monthly-create/lib/counter_model/claude.py": {
       "baseline": null,
       "candidate": [
-        "47ba0f03e3414c984e1a0cfebdedd8267a87a9f340a5cbc268b30b29786afc72",
+        "6d70e91b1197cf90da75e1afd4fdd26fae8daaadb8e5c362f61792c50874130b",
         420
       ],
-      "source_commit": "198ce606567eb22a27103ee617cb5f77ac3f042f",
-      "reason": "CPP #1929 pass 1 fixes: updated lib/counter_model/ verification, counter-model-receipt.py registry routing, and flow-helpers-install.sh completeness checks; PROVENANCE and checksum rows derive from the same Make build."
+      "source_commit": "bd9f2bb8b6a7785c65d1542c3768fd1f815cb9d8",
+      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and fail-closed verification"
     },
     "monthly-create/lib/counter_model/codex.py": {
       "baseline": null,
       "candidate": [
-        "8c0a47ec1c02bdecd1fd05db4a31647105da16125f57f1b9bbdf5a04b9885bad",
+        "27b0659f413894a5ccba03971833b35f7edc6ab62c1d5e0be07cefda5605dc38",
         420
       ],
-      "source_commit": "198ce606567eb22a27103ee617cb5f77ac3f042f",
-      "reason": "CPP #1929 pass 1 fixes: updated lib/counter_model/ verification, counter-model-receipt.py registry routing, and flow-helpers-install.sh completeness checks; PROVENANCE and checksum rows derive from the same Make build."
+      "source_commit": "bd9f2bb8b6a7785c65d1542c3768fd1f815cb9d8",
+      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and fail-closed verification"
     },
     "monthly-create/scripts/SHA256SUMS": {
       "baseline": [
