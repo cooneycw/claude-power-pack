@@ -1,0 +1,84 @@
+{
+  "_comment": [
+    "Registration for scripts/antigravity-global-rules.py --check (issue #1890).",
+    "",
+    "WHY THIS CHECK NEEDS ONE: make antigravity-global-rules-check and AntigravityAdapter",
+    "trust its verdict on whether ~/.gemini/config/GEMINI.md accurately mirrors",
+    "~/.claude/CLAUDE.md within AGY's hard 23,800-byte ceiling without silent truncation.",
+    "A blind presence-only check prints current over stale, hand-edited, unmanaged,",
+    "absent, oversize (>23,800 bytes), and unreadable inputs.",
+    "",
+    "LIMITATION: the documented 20,000-token aggregate budget across all loaded AGY rule",
+    "files cannot be measured offline by this helper."
+  ],
+  "gate": "scripts/antigravity-global-rules.py",
+  "invocation": [
+    "python3",
+    "controls/antigravity-global-rules/run-case.py",
+    "{gate}",
+    "{case}"
+  ],
+  "good_exit": 0,
+  "detect_signal": "^AGY_RULES_CONTROL: BAD$",
+  "unknown_exit": 4,
+  "unknown_signal": "^AGY_RULES_CONTROL: UNKNOWN$",
+  "cases": [
+    {
+      "name": "good-within-limit",
+      "input": "cases/good-within-limit",
+      "expect": "GOOD",
+      "why": "Exact 23,800-byte fresh pair built by --write with head and tail sentinel markers."
+    },
+    {
+      "name": "good-not-applicable",
+      "input": "cases/good-not-applicable",
+      "expect": "GOOD",
+      "why": "Absent ~/.gemini/config on an unselected host reports not-applicable (exit 5)."
+    },
+    {
+      "name": "bad-stale",
+      "input": "cases/bad-stale",
+      "expect": "BAD",
+      "why": "Source CLAUDE.md gained a rule after GEMINI.md was generated; must report stale (exit 3)."
+    },
+    {
+      "name": "bad-hand-edited",
+      "input": "cases/bad-hand-edited",
+      "expect": "BAD",
+      "why": "Generated GEMINI.md was edited by hand; must report hand-edited (exit 3)."
+    },
+    {
+      "name": "bad-unmanaged",
+      "input": "cases/bad-unmanaged",
+      "expect": "BAD",
+      "why": "Hand-written GEMINI.md without CPP ownership header; must report unmanaged (exit 3)."
+    },
+    {
+      "name": "bad-absent",
+      "input": "cases/bad-absent",
+      "expect": "BAD",
+      "why": "Host has ~/.gemini/config/ but no GEMINI.md; must report absent (exit 3)."
+    },
+    {
+      "name": "bad-oversize",
+      "input": "cases/bad-oversize",
+      "expect": "BAD",
+      "why": "26,000-byte rules with tail sentinel exceed the hard 23,800-byte ceiling; must fail closed as oversize (exit 3)."
+    },
+    {
+      "name": "unknown-unreadable",
+      "input": "cases/unknown-unreadable",
+      "expect": "UNKNOWN",
+      "why": "Invalid UTF-8 bytes in GEMINI.md must fail closed as unknown (exit 4) under every uid."
+    }
+  ],
+  "anchors": [
+    {
+      "kind": "constructed",
+      "sha": "n/a",
+      "origin": "scripts/antigravity-global-rules.py",
+      "path": "anchors/blind-presence-only.py",
+      "sha256": "5e2ba8dc9bb1720088c47e0ddf0f498e44abb0b42d24ee74a770309d7e214220"
+    }
+  ]
+}

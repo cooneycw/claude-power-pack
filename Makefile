@@ -5,6 +5,7 @@
        oscillation clean \
        bootstrap-check drift-check deploy setup-woodpecker-cli \
        codex-init codex-skills codex-skills-check codex-install codex-global-agents codex-global-agents-check \
+       antigravity-global-rules antigravity-global-rules-check \
        eli5-check eli5-drift eli5-revendor \
        project-next-check project-next-repin \
        host-surface-check host-surface-manifest \
@@ -1223,6 +1224,19 @@ codex-global-agents:
 ## verify-coverage: excluded codex-global-agents-check - compares two HOST files, so its verdict depends on this box; reported by /cpp:status Tier 5, and its logic is gated by tests/test_codex_global_agents.py and controls/codex-global-agents
 codex-global-agents-check:
 	@python3 scripts/codex-global-agents.py --check
+
+## Antigravity Option B GLOBAL rules, built from Claude's (issue #1890):
+## ~/.gemini/config/GEMINI.md = ~/.claude/CLAUDE.md verbatim + optional ~/.gemini/config/GEMINI.local.md.
+## Enforces the hard 23,800-byte ceiling at build and install time (fail closed, no silent truncation),
+## leaves ~/.gemini/config/AGENTS.md untouched, and refuses to replace a hand-written or hand-edited
+## file unless ADOPT=1 (exactly 1; ADOPT=0 does not adopt), which backs it up first.
+## verify-coverage: utility antigravity-global-rules - writes ~/.gemini/config/GEMINI.md from ~/.claude/CLAUDE.md; it issues no verdict
+antigravity-global-rules:
+	@python3 scripts/antigravity-global-rules.py --write $(if $(filter 1,$(ADOPT)),--adopt)
+
+## verify-coverage: excluded antigravity-global-rules-check - compares two HOST files, so its verdict depends on this box; gated by tests/test_antigravity_global_rules.py and controls/antigravity-global-rules
+antigravity-global-rules-check:
+	@python3 scripts/antigravity-global-rules.py --check
 
 ## Vendored eli5-gate core (issue #591)
 ## The canonical home of the /flow:eli5 necessity gate is cooneycw/eli5-gate;

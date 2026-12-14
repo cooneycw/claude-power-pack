@@ -1,0 +1,4 @@
+{
+  "scenario": "oversize",
+  "why": "26,000-byte rules with tail sentinel exceed the hard 23,800-byte AGY ceiling (B2 probe measured tail truncation at 26,000 bytes). Must fail closed as oversize (exit 3)."
+}

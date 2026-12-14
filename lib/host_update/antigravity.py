@@ -2,11 +2,15 @@
 from __future__ import annotations
 
 import re
+from typing import TYPE_CHECKING
 
 from lib.antigravity_skills import build
 
 from .host import CopyAdapter
 from .models import AdapterError
+
+if TYPE_CHECKING:
+    from lib.antigravity_global_rules import GlobalRulesOutcome
 
 
 def yaml_module(harness):
@@ -55,3 +59,21 @@ class AntigravityAdapter(CopyAdapter):
             yaml_module(self.harness)
             self._build = build(revision)
         return self._build
+
+    def global_rules_check(self, *, selected: str | None = None) -> GlobalRulesOutcome:
+        """Inspect ~/.gemini/config/GEMINI.md via the Option B global-rules helper (#1890)."""
+        from lib.antigravity_global_rules import check as check_global_rules
+
+        mode = selected if selected is not None else (
+            "auto" if self.selected is None else ("yes" if self.selected else "no")
+        )
+        return check_global_rules(self.home, selected=mode)
+
+    def global_rules_sync(self, *, adopt: bool = False, selected: str | None = None) -> GlobalRulesOutcome:
+        """Synchronize ~/.gemini/config/GEMINI.md under CPP's advisory lock (#1890)."""
+        from lib.antigravity_global_rules import write as write_global_rules
+
+        mode = selected if selected is not None else (
+            "auto" if self.selected is None else ("yes" if self.selected else "no")
+        )
+        return write_global_rules(self.home, adopt=adopt, selected=mode)
