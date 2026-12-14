@@ -556,7 +556,7 @@ class AdapterRegistry:
         return frozenset(kinds)
 
     def path_selector_kinds(self) -> frozenset[str]:
-        kinds: set[str] = set()
+        kinds: set[str] = {"rollout"}
         for adapter in self._adapters.values():
             kinds.update(getattr(adapter, "path_selector_kinds", frozenset()))
         return frozenset(kinds)
