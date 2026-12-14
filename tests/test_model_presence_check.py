@@ -548,7 +548,14 @@ QWEN_MODEL_CHECK_DOCS = (
 
 def _qwen_tags_block(rel: str) -> str:
     text = (REPO / rel).read_text(encoding="utf-8")
-    for block in re.findall(r"```bash\n(.*?)```", text, re.S):
+    blocks = re.findall(r"```bash\n(.*?)```", text, re.S)
+    if rel == ".claude/commands/qwen/status.md":
+        step1 = next((b for b in blocks if "$QWEN_ENDPOINT/api/version" in b and "VERSION_JSON" in b), None)
+        step2 = next((b for b in blocks if "$QWEN_ENDPOINT/api/tags" in b and "QWEN_MODEL" in b), None)
+        if step1 and step2:
+            return step1 + "\n" + step2
+        raise AssertionError(f"missing Qwen Step 1 or Step 2 bash block in {rel}")
+    for block in blocks:
         if "$QWEN_ENDPOINT/api/tags" in block and "QWEN_MODEL" in block:
             return block
     raise AssertionError(f"no Qwen /api/tags bash block found in {rel}")
@@ -690,7 +697,8 @@ def test_qwen_model_presence_checks_list_served_models_and_stay_honest(
     server = http.server.HTTPServer(("127.0.0.1", 0), StubOllama)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     try:
-        endpoint = f"http://127.0.0.1:{server.server_address[1]}"
+        marker = "secret-endpoint-marker"
+        endpoint = f"http://user:{marker}@127.0.0.1:{server.server_address[1]}"
         model = (
             "qwen4-code:latest"
             if scenario in ("present", "present-json-escaped", "absent-parent-model-only")
@@ -703,6 +711,11 @@ def test_qwen_model_presence_checks_list_served_models_and_stay_honest(
         out = proc.stdout + proc.stderr
         assert "ollama pull" not in out, f"{rel} ({scenario}) must not hard-code ollama pull:\n{out}"
         assert "ollama create" not in out, f"{rel} ({scenario}) must not hard-code ollama create:\n{out}"
+        assert endpoint not in out, f"{rel} ({scenario}) leaked endpoint URL:\n{out}"
+        assert marker not in out, f"{rel} ({scenario}) leaked endpoint marker:\n{out}"
+        assert f"127.0.0.1:{server.server_address[1]}" not in out, (
+            f"{rel} ({scenario}) leaked endpoint host:port:\n{out}"
+        )
 
         if scenario.startswith("present"):
             assert proc.returncode == 0, out
@@ -728,10 +741,42 @@ def test_qwen_model_presence_checks_list_served_models_and_stay_honest(
                 assert proc.returncode == 1, out
             assert f"[?] Model '{model}' unknown" in out, out
             assert "configured QWEN_OLLAMA_URL (value withheld)" in out, out
-            assert f"from {endpoint}" not in out, f"{rel} ({scenario}) leaked endpoint URL:\n{out}"
             assert "missing" not in out, f"{rel} ({scenario}) rendered unreadable tags as missing:\n{out}"
     finally:
         server.shutdown()
+
+
+@pytest.mark.skipif(
+    shutil.which("bash") is None
+    or shutil.which("curl") is None
+    or shutil.which("python3") is None,
+    reason="bash, curl, and python3 are required to execute the Qwen reachability blocks",
+)
+@pytest.mark.parametrize("rel", QWEN_MODEL_CHECK_DOCS)
+def test_qwen_unreachable_endpoint_withholds_url(rel: str, tmp_path: Path) -> None:
+    """Issue #2045: unreachable-server diagnostics withhold QWEN_OLLAMA_URL in all five commands."""
+    import socket
+
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.bind(("127.0.0.1", 0))
+        closed_port = sock.getsockname()[1]
+
+    marker = "secret-unreachable-marker"
+    endpoint = f"http://user:{marker}@127.0.0.1:{closed_port}"
+    proc = _run_qwen_tags_block(
+        rel, endpoint, "qwen4-code:latest", tmp_path, extra_env={"PYTHONOPTIMIZE": "1"}
+    )
+    out = proc.stdout + proc.stderr
+    assert endpoint not in out, f"{rel} leaked unreachable endpoint URL:\n{out}"
+    assert marker not in out, f"{rel} leaked unreachable endpoint marker:\n{out}"
+    assert f"127.0.0.1:{closed_port}" not in out, f"{rel} leaked unreachable host:port:\n{out}"
+    assert "configured QWEN_OLLAMA_URL (value withheld)" in out, out
+    if rel == ".claude/commands/qwen/auto.md":
+        assert proc.returncode == 1, out
+        assert "not reachable" in out.lower(), out
+    else:
+        assert "not reachable" in out.lower(), out
+        assert "[?] Model 'qwen4-code:latest' unknown" in out, out
 
 
 @pytest.mark.skipif(
@@ -807,8 +852,7 @@ def test_cpp_update_and_init_tier6_qwen_model_check_parity_and_help_example() ->
                 break
             if line == "fi" and out and out[-1] == "fi":
                 break
-            norm = line.replace("configured QWEN_OLLAMA_URL (value withheld)", "$QWEN_ENDPOINT")
-            out.append(norm)
+            out.append(line)
         return out
 
     assert _normalize_qwen_core(update_block) == _normalize_qwen_core(init_block), (

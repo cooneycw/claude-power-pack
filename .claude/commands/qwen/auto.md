@@ -537,7 +537,7 @@ QWEN_ENDPOINT="${QWEN_OLLAMA_URL:-http://127.0.0.1:11434}"
 
 # Ollama must be up and the model present (local or remote)
 if ! curl -sf --max-time 5 "$QWEN_ENDPOINT/api/version" > /dev/null; then
-    echo "ERROR: Ollama is not reachable at $QWEN_ENDPOINT."
+    echo "ERROR: Ollama is not reachable at configured QWEN_OLLAMA_URL (value withheld)."
     echo "Serving machine: start it (macOS launchd or 'ollama serve') and retry."
     echo "Consumer machine: set QWEN_OLLAMA_URL=http://<serving-ip>:11434"
     exit 1

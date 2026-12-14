@@ -22,7 +22,7 @@ QWEN_ENDPOINT="${QWEN_OLLAMA_URL:-http://127.0.0.1:11434}"
 
 VERSION_JSON=$(curl -sf --max-time 5 "$QWEN_ENDPOINT/api/version" 2>/dev/null)
 if [ -n "$VERSION_JSON" ]; then
-    echo "[x] Ollama reachable at $QWEN_ENDPOINT: $VERSION_JSON"
+    echo "[x] Ollama reachable at configured QWEN_OLLAMA_URL (value withheld): $VERSION_JSON"
 elif [ -z "${QWEN_OLLAMA_URL:-}" ]; then
     echo "[ ] QWEN_OLLAMA_URL is unset - no serving machine URL was provided, and localhost is not answering."
     echo "    If the model is served on another machine:"
@@ -30,9 +30,8 @@ elif [ -z "${QWEN_OLLAMA_URL:-}" ]; then
     echo "    Run /cpp:init and select Tier 6 to persist it (issue #755)."
     echo "    If this is the serving machine, start the service (launchd agent or 'ollama serve')."
 else
-    echo "[ ] Ollama NOT reachable at $QWEN_ENDPOINT"
-    echo "    This endpoint came from QWEN_OLLAMA_URL. Check that the server is"
-    echo "    running and that the configured host is correct."
+    echo "[ ] Ollama NOT reachable at configured QWEN_OLLAMA_URL (value withheld)"
+    echo "    Check that the server is running and the configured host is correct."
 fi
 
 # On the serving machine, report network exposure
