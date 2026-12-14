@@ -1252,3 +1252,78 @@ def test_agy_malformed_or_whitespace_env_var_cannot_release_live_non_agy_roles(
         r_cl = _run(REG, "release", "worker-cl-live", "--wave", "w2057p6c", env=bad_cl)
         assert r_cl.returncode == 1, f"claude {bad_conv!r}: {r_cl.stdout}\n{r_cl.stderr}"
         assert "FLOW_WAVE: refused" in r_cl.stdout
+
+
+@requires_wave_tools
+def test_dash_prefixed_role_works_across_escalate_and_supervise_release(tmp_path: Path) -> None:
+    # 1. registry_socket_for (`escalate`) must resolve a registered `--peek` role via `--`.
+    home = tmp_path / "home-dash"
+    (home / ".claude" / "sessions").mkdir(parents=True, exist_ok=True)
+    sock = "/run/fake/81234.sock"
+    (home / ".claude" / "sessions" / "81234.json").write_text(
+        json.dumps({"name": "dash-peer", "messagingSocketPath": sock}), encoding="utf-8"
+    )
+    env = _base_env(
+        tmp_path,
+        HOME=str(home),
+        CLAUDE_PID="81234",
+        FLOW_WAVE_LIVE_PIDS="81234",
+    )
+    reg = _run(REG, "register", "--wave", "w2057dash", "--socket", f"uds:{sock}", "--", "--peek", env=env)
+    assert reg.returncode == 0, reg.stdout + reg.stderr
+    sent = _run(
+        MBOX, "send", "--to", "orchestrator", "--from", "w1", "--wave", "w2057dash",
+        "--body", "Escalation check for --peek target", env=env,
+    )
+    assert sent.returncode == 0, sent.stderr
+    esc_env = dict(env, FLOW_WAVE_NOW=str(int(time.time()) + 99999))
+    esc = _run(MBOX, "escalate", "--role", "w1", "--to", "--peek", "--wave", "w2057dash", env=esc_env)
+    assert esc.returncode == 0, esc.stdout + esc.stderr
+    assert "FLOW_MAILBOX_ESCALATE=fire" in esc.stdout
+    assert "dash-peer" in esc.stdout
+
+    # 2. Supervisor release lookup must see `FLOW_WAVE_LIVENESS=released` for `--peek` via `--`
+    #    and exit cleanly once `--peek` is released.
+    sup_env = _base_env(
+        tmp_path,
+        HOME=str(home),
+        FLOW_WAVE_REGISTRY_DIR=str(tmp_path / "reg-sup"),
+        FLOW_WAVE_MAILBOX_DIR=str(tmp_path / "mbox-sup"),
+        CLAUDE_PID="81235",
+        FLOW_WAVE_LIVE_PIDS="81235",
+        FLOW_WAVE_SUPERVISE_BACKOFF_BASE="1",
+        FLOW_WAVE_SUPERVISE_BACKOFF_CAP="1",
+    )
+    assert _run(REG, "register", "--wave", "w2057sup", "--", "--peek", env=sup_env).returncode == 0
+    sup = _run(
+        MBOX, "supervise", "--role", "--peek", "--wave", "w2057sup",
+        "--timeout", "1", "--interval", "1", env=sup_env,
+    )
+    assert sup.returncode == 0, sup.stdout + sup.stderr
+    pidfile = tmp_path / "mbox-sup" / "w2057sup" / ".supervise---peek.pid"
+    deadline = time.monotonic() + 5.0
+    while not pidfile.exists() and time.monotonic() < deadline:
+        time.sleep(0.1)
+    assert pidfile.exists(), "supervisor did not create pidfile"
+    sup_pid = int(pidfile.read_text(encoding="utf-8").strip())
+    try:
+        rel = _run(REG, "release", "--wave", "w2057sup", "--", "--peek", env=sup_env)
+        assert rel.returncode == 0 and "FLOW_WAVE: released" in rel.stdout, rel.stdout + rel.stderr
+        exited = False
+        end = time.monotonic() + 10.0
+        while time.monotonic() < end:
+            try:
+                os.kill(sup_pid, 0)
+            except ProcessLookupError:
+                exited = True
+                break
+            time.sleep(0.15)
+        assert exited, f"supervisor (pid {sup_pid}) did not exit after releasing --peek role"
+    finally:
+        try:
+            os.killpg(os.getpgid(sup_pid), 9)
+        except OSError:
+            try:
+                os.kill(sup_pid, 9)
+            except OSError:
+                pass

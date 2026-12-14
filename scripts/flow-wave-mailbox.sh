@@ -902,8 +902,8 @@ registry_socket_for() {
   reg="$HOME/.claude/scripts/flow-wave-registry.sh"
   [ -x "$reg" ] || reg="$(dirname "$0")/flow-wave-registry.sh"
   [ -x "$reg" ] || return 0
-  out="$(bash "$reg" get "$1" --wave "$WAVE" 2>/dev/null | awk -F= '/^FLOW_WAVE_SOCKET=/{print $2}')"
-  case "$out" in unknown|"") return 0 ;; esac
+  out="$(bash "$reg" get --wave "$WAVE" -- "$1" 2>/dev/null | awk -F= '/^FLOW_WAVE_SOCKET=/{print $2}')"
+  case "$out" in unknown|-|"") return 0 ;; esac
   printf '%s' "$out"
 }
 
@@ -3559,9 +3559,9 @@ EOF
       # respawn in progress, and #814 asks for shutdown on RELEASE, not a
       # guess about liveness this daemon has no way to confirm.
       if [ -r "$SUP_REGISTRY" ]; then
-        # flow-wave-registry.sh takes the role as a bare positional, not a
-        # --role flag - its own parser has no such option.
-        REL_LIVENESS="$(bash "$SUP_REGISTRY" get "$ROLE" --wave "$WAVE" 2>/dev/null | sed -n 's/^FLOW_WAVE_LIVENESS=//p')"
+        # flow-wave-registry.sh takes the role as a bare positional (after `--`
+        # so `--*` role names are not parsed as options).
+        REL_LIVENESS="$(bash "$SUP_REGISTRY" get --wave "$WAVE" -- "$ROLE" 2>/dev/null | sed -n 's/^FLOW_WAVE_LIVENESS=//p')"
         if [ "$REL_LIVENESS" = "released" ]; then
           log_event "role released - shutting down"
           exit 0
