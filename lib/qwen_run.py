@@ -605,8 +605,10 @@ def _git_ignored_dirs(root: Path, rel_dirs: list[str]) -> set[str]:
     return {os.fsdecode(item).rstrip("/") for item in proc.stdout.split(b"\0") if item}
 
 
-def _collect_checkout_dirs(root: Path, tracked_parent_dirs: set[str]) -> list[str]:
-    """Walk all non-ignored directories under root, failing closed on any PermissionError."""
+def _collect_checkout_dirs(
+    root: Path, tracked_parent_dirs: set[str], submodule_dirs: set[str]
+) -> list[str]:
+    """Walk all non-ignored directories under root, pruning symlinks/submodules and failing closed."""
     found: set[str] = set(tracked_parent_dirs)
 
     def fail(error: OSError) -> None:
@@ -620,7 +622,15 @@ def _collect_checkout_dirs(root: Path, tracked_parent_dirs: set[str]) -> list[st
         for name in sorted(dirnames):
             if not rel_cur and name == ".git":
                 continue
+            child = cur / name
+            # Never submit symlinked directories to git check-ignore or descend into them.
+            if child.is_symlink():
+                continue
             rel = f"{rel_cur}/{name}" if rel_cur else name
+            # Prune initialized submodules / nested git repositories before git check-ignore or descent.
+            if rel in submodule_dirs or os.path.lexists(child / ".git"):
+                found.add(rel)
+                continue
             candidates.append((name, rel))
         ignored = _git_ignored_dirs(resolved_root, [rel for _name, rel in candidates])
         keep: list[str] = []
@@ -628,8 +638,7 @@ def _collect_checkout_dirs(root: Path, tracked_parent_dirs: set[str]) -> list[st
             if rel in ignored and rel not in tracked_parent_dirs:
                 continue
             found.add(rel)
-            if not (cur / name).is_symlink():
-                keep.append(name)
+            keep.append(name)
         dirnames[:] = keep
     return sorted(found)
 
@@ -640,7 +649,13 @@ def source_fingerprint(root: Path) -> dict[str, Any]:
     refs = hashlib.sha256(
         _git_bytes(root, "for-each-ref", "--format=%(objectname) %(refname)")
     ).hexdigest()
-    index = hashlib.sha256(_git_bytes(root, "ls-files", "-s", "-z")).hexdigest()
+    stage_raw = _git_bytes(root, "ls-files", "-s", "-z")
+    index = hashlib.sha256(stage_raw).hexdigest()
+    submodule_dirs = {
+        os.fsdecode(rec.partition(b"\t")[2])
+        for rec in stage_raw.split(b"\0")
+        if rec.startswith(b"160000 ") and b"\t" in rec
+    }
     status = _git_bytes(root, "status", "--porcelain=v1", "-z", "--untracked-files=all")
     tracked_raw = _git_bytes(root, "ls-files", "-z").split(b"\0")
     untracked_raw = _git_bytes(
@@ -653,7 +668,7 @@ def source_fingerprint(root: Path) -> dict[str, Any]:
         while cur != Path(".") and str(cur) not in ("", "."):
             tracked_parent_dirs.add(cur.as_posix())
             cur = cur.parent
-    all_dirs = _collect_checkout_dirs(root, tracked_parent_dirs)
+    all_dirs = _collect_checkout_dirs(root, tracked_parent_dirs, submodule_dirs)
     digest = hashlib.sha256()
     _hash_path_entry(digest, b"dir:.", root)
     for rel_dir in all_dirs:

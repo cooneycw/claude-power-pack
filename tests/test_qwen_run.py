@@ -1102,3 +1102,73 @@ def test_validate_packet_contradictions_and_deep_json_cli(tmp_path: Path) -> Non
     assert p_dup.returncode == 3
     assert "duplicate JSON key" in p_dup.stderr
     assert "Traceback" not in p_dup.stderr
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git is required")
+def test_directory_symlink_and_initialized_submodule_ask_and_code_review(tmp_path: Path) -> None:
+    # Build a local dependency repository with a nested package directory.
+    dep_origin = tmp_path / "dep-origin"
+    dep_origin.mkdir()
+    _git(dep_origin, "init", "-q", "-b", "main")
+    _git(dep_origin, "config", "user.name", "Test")
+    _git(dep_origin, "config", "user.email", "test@example.invalid")
+    (dep_origin / "pkg").mkdir()
+    (dep_origin / "pkg" / "sub.py").write_text("VAL = 1\n", encoding="utf-8")
+    _git(dep_origin, "add", "pkg/sub.py")
+    _git(dep_origin, "commit", "-qm", "dep init")
+
+    # Main repo with a committed directory symlink (dirlink -> pkg) and an initialized submodule (dep/pkg).
+    repo = _make_repo(tmp_path, name="super")
+    (repo / "pkg").mkdir()
+    (repo / "pkg" / "mod.py").write_text("A = 1\n", encoding="utf-8")
+    (repo / "dirlink").symlink_to("pkg", target_is_directory=True)
+    _git(repo, "add", "pkg/mod.py", "dirlink")
+    _git(repo, "-c", "protocol.file.allow=always", "submodule", "add", "-q", str(dep_origin), "dep")
+    _git(repo, "commit", "-qm", "add dirlink and initialized submodule")
+    assert (repo / "dep" / "pkg" / "sub.py").is_file()
+
+    # Create a feature branch commit so code-review has a clean diff against main.
+    _git(repo, "checkout", "-qb", "feature")
+    (repo / "pkg" / "mod.py").write_text("A = 2\n", encoding="utf-8")
+    _git(repo, "commit", "-qam", "update mod")
+
+    # source_fingerprint() succeeds cleanly without failing git check-ignore on dirlink/ or dep/pkg/.
+    fp = qwen_run.source_fingerprint(repo)
+    assert fp["dirty"] is False
+    assert qwen_run.source_fingerprint(repo) == fp
+
+    home = tmp_path / "home"
+    home.mkdir()
+    fake_ask = _make_fake_qwen(tmp_path, {"actions": [{"tool": "read_file"}], "answer": "OK"}, name="fake-ask")
+    fake_rev = _make_fake_qwen(
+        tmp_path,
+        {"actions": [{"tool": "read_file"}], "answer": "## Findings\n\nNone - no defects found.\n"},
+        name="fake-rev",
+    )
+    with _StubOllama() as stub:
+        base_env = {
+            "HOME": str(home),
+            "QWEN_OLLAMA_URL": f"http://127.0.0.1:{stub.port}",
+            "QWEN_FORCE_SANDBOX": "0",
+        }
+        out_ask = tmp_path / "ask.json"
+        p_ask = _run_cli(
+            ["ask", "--root", str(repo), "--output", str(out_ask)],
+            stdin="Describe pkg/mod.py\n",
+            env={**base_env, "PATH": f"{fake_ask}{os.pathsep}{os.environ.get('PATH', '')}"},
+        )
+        assert p_ask.returncode == 0, p_ask.stdout + p_ask.stderr
+        pkt_ask = json.loads(out_ask.read_text(encoding="utf-8"))
+        assert "dirlink (symlink)" in pkt_ask["source"]["omitted"]
+        assert "dep (submodule)" in pkt_ask["source"]["omitted"]
+
+        out_rev = tmp_path / "rev.json"
+        p_rev = _run_cli(
+            ["code-review", "--root", str(repo), "--base", "main", "--output", str(out_rev)],
+            stdin="Review update to pkg/mod.py\n",
+            env={**base_env, "PATH": f"{fake_rev}{os.pathsep}{os.environ.get('PATH', '')}"},
+        )
+        assert p_rev.returncode == 0, p_rev.stdout + p_rev.stderr
+        pkt_rev = json.loads(out_rev.read_text(encoding="utf-8"))
+        assert "dirlink (symlink)" in pkt_rev["source"]["omitted"]
+        assert "dep (submodule)" in pkt_rev["source"]["omitted"]
