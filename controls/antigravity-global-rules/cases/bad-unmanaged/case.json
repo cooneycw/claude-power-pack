@@ -1,0 +1,4 @@
+{
+  "scenario": "unmanaged",
+  "why": "Hand-written ~/.gemini/config/GEMINI.md without CPP ownership header must report unmanaged (exit 3) and be preserved."
+}

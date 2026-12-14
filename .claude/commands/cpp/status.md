@@ -29,14 +29,7 @@ fi
 
 ## Step 1b: Check Checkout Freshness
 
-The checkout found above is the single source for every CPP helper on this host:
-`~/.claude/scripts` links into its `scripts/`, and kyle session containers mount
-it live. A checkout behind `origin/main` means every session runs superseded
-helpers, and it advances only when something pulls (issue #1282).
-
-**`/cpp:status` now fetches.** The helper runs `git fetch origin main` against
-the checkout, which updates its `origin/main` remote-tracking ref - never the
-working tree, so no helper changes under a running session.
+`~/.claude/scripts` links into this checkout, so a stale checkout leaves every session on superseded helpers (#1282). **`/cpp:status` now fetches** `origin/main` without touching the working tree.
 
 ```bash
 if [ -n "$CPP_DIR" ]; then
@@ -262,10 +255,7 @@ else
   echo "[ ] uv: not installed"
 fi
 
-# CPP ships no local MCP server projects. The second-opinion server is external
-# (the cooneycw/mcp-second-opinion repo), registered at user scope as a
-# streamable-http client (CPP ships no .mcp.json entry for it, #1256). Browser automation is upstream @playwright/mcp (npx/stdio).
-# Tavily web search/extract/crawl/map is upstream tavily-mcp (npx/stdio).
+# External MCP wiring only (#1256).
 echo ""
 echo "MCP Server Projects:"
 echo "  [-] none bundled (second-opinion is external, user scope; playwright and tavily via npx/stdio)"
@@ -301,10 +291,7 @@ else
   echo "  [ ] Codex CLI: not installed"
 fi
 
-# Capability readiness (issue #1290). Registered is not usable: a playwright
-# registration can fail to connect, and the reachability curl this replaced read
-# `http://127.0.0.1:8080}/mcp` out of `${SECOND_OPINION_URL:-...}/mcp` - brace
-# included - so it could never report a reachable server.
+# Capability readiness (#1290): registered does not prove reachable/usable.
 echo ""
 echo "Capability Readiness:"
 if [ -n "$CPP_DIR" ]; then
@@ -370,7 +357,7 @@ if [ "$LEGACY_SYSTEMD_FOUND" -eq 0 ]; then
   echo "  none (ok)"
 fi
 
-# Check orphaned Docker MCP servers via .claude/deprecated-mcps.yaml (#405).
+# Check orphaned Docker MCP servers against .claude/deprecated-mcps.yaml (#405).
 echo ""
 echo "Orphaned Docker MCP (teardown available via /cpp:update):"
 if command -v docker &>/dev/null && [ -f "$CPP_DIR/scripts/mcp-drift.py" ]; then
@@ -510,10 +497,7 @@ else
   echo "  [ ] OpenAI API key: not configured"
 fi
 
-# Codex's global instructions vs Claude's (issue #1441). Report-only: it never
-# writes. Anything but `current` names its own remedy on the NOTE line above the
-# verdict; relay that line, and never summarise `unknown` or `not-applicable` as
-# "in sync".
+# Codex's global instructions vs Claude's (#1441; read-only, relay NOTE, never call unknown/not-applicable in sync).
 if [ -f "$CPP_DIR/scripts/codex-global-agents.py" ]; then
   GLOBAL_AGENTS_OUT=$(python3 "$CPP_DIR/scripts/codex-global-agents.py" --check 2>&1)
   GLOBAL_AGENTS_VERDICT=$(printf '%s\n' "$GLOBAL_AGENTS_OUT" | sed -n 's/^CODEX_GLOBAL_AGENTS: //p')
@@ -524,8 +508,7 @@ if [ -f "$CPP_DIR/scripts/codex-global-agents.py" ]; then
     *) echo "  [!] Codex global instructions: ${GLOBAL_AGENTS_VERDICT}"
        printf '%s\n' "$GLOBAL_AGENTS_OUT" | grep -E '^NOTE:' | sed 's/^/      /' ;;
   esac
-  # Workspace AGENTS.md files are relayed whatever the verdict: they never change
-  # it, and a `current` global file is exactly when they are easiest to miss.
+  # Always relay workspace AGENTS.md files.
   printf '%s\n' "$GLOBAL_AGENTS_OUT" | grep -E '^WORKSPACE_AGENTS_MD:' | sed 's/^/      /' || true
 else
   echo "  [?] Codex global instructions: codex-global-agents.py not in this checkout"
@@ -580,16 +563,22 @@ fi
 
 # Server
 if curl -sf --max-time 5 "$QWEN_ENDPOINT/api/version" > /dev/null 2>&1; then
-  echo "  [x] Ollama server reachable at $QWEN_ENDPOINT"
-  # Model
-  if curl -sf --max-time 5 "$QWEN_ENDPOINT/api/tags" 2>/dev/null | grep -qF "\"$QWEN_MODEL\""; then
-    echo "  [x] Model present: $QWEN_MODEL"
+  echo "  [x] Ollama server reachable at configured QWEN_OLLAMA_URL (value withheld)"
+  # Model (#1263, #2045)
+  if TAGS=$(curl -sf --max-time 5 "$QWEN_ENDPOINT/api/tags" 2>/dev/null) \
+     && OUT=$(printf %s "$TAGS" | python3 -c 'import json,sys;d=json.load(sys.stdin);ms=d.get("models") if isinstance(d,dict) else None;ns=[m["name"] for m in ms] if isinstance(ms,list) and all(isinstance(m,dict) and isinstance(m.get("name"),str) and m["name"] for m in ms) else sys.exit(1);t=sys.argv[1];q=[n for n in ns if "qwen" in n.lower()];print("PRESENT" if t in ns else "MISSING "+(", ".join(q or ns) or "(none)"))' "$QWEN_MODEL" 2>/dev/null); then
+    if [ "$OUT" = PRESENT ]; then
+      echo "  [x] Model present: $QWEN_MODEL"
+    else
+      echo "  [ ] Model '$QWEN_MODEL' missing; served: ${OUT#MISSING } (set QWEN_MODEL=<one of these>; see /qwen:help)"
+    fi
   else
-    echo "  [ ] Model '$QWEN_MODEL' not on server"
+    echo "  [?] Model '$QWEN_MODEL' unknown (the model list could not be read from configured QWEN_OLLAMA_URL (value withheld))"
   fi
 else
-  echo "  [ ] Ollama server not reachable at $QWEN_ENDPOINT"
-  echo "      (serving machine: start Ollama; consumer machine: set QWEN_OLLAMA_URL)"
+  echo "  [ ] Ollama server not reachable at configured QWEN_OLLAMA_URL (value withheld)"
+  echo "      (serving: start Ollama; consumer: set QWEN_OLLAMA_URL)"
+  echo "  [?] Model '$QWEN_MODEL' unknown (endpoint unreachable - not checked)"
 fi
 
 # Commands
@@ -664,8 +653,21 @@ done
 echo "  [x] Gemma commands: $GEMMA_CMDS/4 available"
 ```
 
-For the full readiness check - including the tool-calling smoke test that
-proves the native-API path works - run `/gemma:status`.
+For the full readiness smoke test, run `/gemma:status`.
+
+## Step 8b: Check Managed Install Drift (including Antigravity Option B)
+
+```bash
+if [ -n "$CPP_DIR" ] && [ -x "$CPP_DIR/scripts/install-drift.sh" ]; then
+  AGY_ARGS=()
+  if [ -z "${CPP_INSTALL_DRIFT_AGY_SELECTED:-}" ] && [ -f ".claude/cpp-install.json" ] && python3 -c 'import json,sys;d=json.load(open(sys.argv[1],encoding="utf-8"));L=lambda o,k:o.get(k) if isinstance(o,dict) and isinstance(o.get(k),list) and all(isinstance(x,str) for x in o.get(k)) else [];s=d.get("selected") if isinstance(d,dict) else None;c=d.get("capabilities") if isinstance(d,dict) else None;v={x for a in (L(s,"capabilities"),L(s,"requested"),L(c,"resolved"),L(c,"requested")) for x in a};sys.exit(0 if "antigravity" in v else 1)' ".claude/cpp-install.json" 2>/dev/null; then
+    AGY_ARGS=(--agy-selected yes)
+  fi
+  "$CPP_DIR/scripts/install-drift.sh" "${AGY_ARGS[@]}"
+fi
+```
+
+Report the `antigravity skills` verdict verbatim (`current`, `DRIFT`, `UNKNOWN`, or `not-applicable`; never collapse `UNKNOWN` into clean, #1892).
 
 ## Step 9: Summary
 

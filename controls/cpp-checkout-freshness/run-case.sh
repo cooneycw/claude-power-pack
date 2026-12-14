@@ -7,6 +7,9 @@
 # the clone from it in a fresh temporary directory on every run:
 #
 #   current      clone at the origin's tip
+#   diverged-tag origin has a release tag (v1.0.0) on a branch outside main
+#                while checkout already has a local v1.0.0 pointing at a
+#                different commit (#2011)
 #   behind-1     origin advanced one commit after the clone
 #   fetch-fails  origin advanced, then the clone's origin URL points nowhere -
 #                the stale remote-tracking ref still matches HEAD
@@ -53,6 +56,19 @@ build() {
     git -C "$work/seed" push $q origin main &&
     git clone $q "$work/origin.git" "$work/checkout" || return 1
     [ "$scenario" = "current" ] && return 0
+    if [ "$scenario" = "diverged-tag" ]; then
+        git -C "$work/seed" checkout $q -b release-cut &&
+        git -C "$work/seed" -c user.email=c@x.invalid -c user.name=c commit $q --allow-empty -m release-cut &&
+        git -C "$work/seed" tag v1.0.0 &&
+        git -C "$work/seed" push $q origin refs/tags/v1.0.0 &&
+        tag_commit=$(git -C "$work/seed" rev-parse "refs/tags/v1.0.0^{commit}") || return 1
+        # Precondition: checkout does not have the side-branch tag commit yet.
+        if git -C "$work/checkout" cat-file -e "$tag_commit" 2>/dev/null; then
+            return 1
+        fi
+        git -C "$work/checkout" tag v1.0.0 HEAD || return 1
+        return 0
+    fi
     git -C "$work/seed" -c user.email=c@x.invalid -c user.name=c commit $q --allow-empty -m two &&
     git -C "$work/seed" push $q origin main || return 1
     case "$scenario" in

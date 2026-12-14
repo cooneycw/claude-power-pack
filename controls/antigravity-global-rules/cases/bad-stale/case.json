@@ -1,0 +1,4 @@
+{
+  "scenario": "stale",
+  "why": "Source ~/.claude/CLAUDE.md gained a rule after GEMINI.md was generated. Must report stale (exit 3)."
+}

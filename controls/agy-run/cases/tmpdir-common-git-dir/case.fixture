@@ -1,0 +1,1 @@
+{"case":"tmpdir-common-git-dir","linked_worktree":true,"tmpdir":"@common-dir","scenario":{"actions":[{"tool":"view_file"}]},"refusal":"git metadata","witness":"no-tmpdir-write"}

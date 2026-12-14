@@ -188,7 +188,7 @@ usage_fail() { echo "flow-driver-capability: $1" >&2; exit 2; }
 # The `basis` fields name the mechanism AND where it is verifiable, so a reader
 # who doubts a claim has a file to open. tests/test_driver_capability.py checks
 # each basis against that file rather than against this table.
-DRIVERS="flow:auto codex:auto qwen:auto gemma:auto"
+DRIVERS="flow:auto codex:auto qwen:auto gemma:auto agy"
 
 driver_record() { # driver_record CANONICAL -> "scope|web|web_basis|scope_basis|container|container_basis"
   case "$1" in
@@ -245,6 +245,15 @@ driver_record() { # driver_record CANONICAL -> "scope|web|web_basis|scope_basis|
       # verdict sitting over a denied tool call - is #836.
       echo "implementation-only|no|profile-denied (gemma-implementer denies webfetch and websearch, #752)|execution fence: IMPLEMENTATION-ONLY agent|no|profile-denied (gemma-implementer denies docker*/kubectl*/terraform*, #752/#835; verified via a real run, #831)|no|execution fence clause 3 (#735), .claude/commands/gemma/auto.md: may not read .claude/commands/** or .claude/skills/**"
       ;;
+    agy)
+      # Antigravity (AGY) drives /flow:auto directly with no IMPLEMENTATION-ONLY
+      # execution fence (#2057, measured on agy 1.5.30, 2026-12-14,
+      # docs/measurements/flow-wave/issue-2057-agy-wake.md): native search_web
+      # tool, direct run_command shell access to host docker 29.10.1 (exit 0,
+      # no sandbox denial), and no fence barring .claude/commands/** or
+      # .claude/skills/**.
+      echo "general|yes|native (Antigravity search_web tool; measured agy 1.5.30, #2057)|none (Antigravity drives /flow:auto directly; measured agy 1.5.30, #2057)|yes|native (Antigravity run_command shell reached host docker 29.10.1 directly, exit 0, no sandbox denial; measured agy 1.5.30, #2057)|yes|none (no execution fence on .claude/commands/** or .claude/skills/**; Antigravity reads and edits orchestration documents directly, #2057)"
+      ;;
     *) return 1 ;;
   esac
 }
@@ -263,6 +272,7 @@ canonicalize() {
   head="$(printf '%s' "$head" | tr '[:upper:]' '[:lower:]')"
   case "$head" in
     flow|codex|qwen|gemma) head="$head:auto" ;;
+    agy|agy:auto|antigravity|antigravity:auto) head="agy" ;;
   esac
   driver_record "$head" >/dev/null 2>&1 && printf '%s' "$head"
   return 0
