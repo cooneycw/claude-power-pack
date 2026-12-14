@@ -1630,11 +1630,11 @@
         420
       ],
       "candidate": [
-        "459b46411080775ad7f76b4adf161e08746f76d67b5677bccb93432f724bc5bb",
+        "b3de251588ef5246b74a40f746f81d25db47d34be009c2525836f4ef8fc9bbe8",
         420
       ],
-      "source_commit": "a91a9680be5bbfd2846fe573cf48748c54886c4e",
-      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/SHA256SUMS"
+      "source_commit": "a3586e2c832cc4a20941e3cd98490486fcaca12e",
+      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
     },
     "flow-auto/docs/agents/counter-model-evidence.md": {
       "baseline": [
@@ -1657,14 +1657,14 @@
       "source_commit": "45964de796280b18eb46ff99b569df5ccac5345b",
       "reason": "CPP #2036 / PR #2038: the flow skills bundle lib/copilot.py and the receipt writer's gateway-log adapter (counter-model-receipt.py, including the review-fix private_temporary placement); PROVENANCE and checksum rows derive from the same Make build."
     },
-    "flow-auto/lib/counter_model/SHA256SUMS": {
+    "flow-auto/lib/counter_model/MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
         "1cb382b8fab8eccb5ded2354f9d34f3c79208a1b3df782e7c4c5f61ef7c6b4e2",
         420
       ],
-      "source_commit": "a91a9680be5bbfd2846fe573cf48748c54886c4e",
-      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/SHA256SUMS"
+      "source_commit": "a3586e2c832cc4a20941e3cd98490486fcaca12e",
+      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
     },
     "flow-auto/lib/counter_model/__init__.py": {
       "baseline": null,
@@ -1672,8 +1672,8 @@
         "f71ef9fd13f8b3efa262c471cd2acf9e37d02d2f89391bcec5b6fa98bd0c96c2",
         420
       ],
-      "source_commit": "9972b2b1310eee7bb18e2a209ad7a4f6198d973d",
-      "reason": "CPP #1929: bundle lib/counter_model/ runtime-evidence adapter package alongside counter-model-receipt.py and flow-helpers-install.sh; PROVENANCE and checksum rows derive from the same Make build."
+      "source_commit": "a3586e2c832cc4a20941e3cd98490486fcaca12e",
+      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
     },
     "flow-auto/lib/counter_model/adapter.py": {
       "baseline": null,
@@ -1681,8 +1681,8 @@
         "29439d9502f861156569118b6afd88566afae72238a7c9d9a81de3fe2752fdf0",
         420
       ],
-      "source_commit": "a91a9680be5bbfd2846fe573cf48748c54886c4e",
-      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/SHA256SUMS"
+      "source_commit": "a3586e2c832cc4a20941e3cd98490486fcaca12e",
+      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
     },
     "flow-auto/lib/counter_model/claude.py": {
       "baseline": null,
@@ -1690,8 +1690,8 @@
         "47ba0f03e3414c984e1a0cfebdedd8267a87a9f340a5cbc268b30b29786afc72",
         420
       ],
-      "source_commit": "32ce56f2c0b30ab2164c1db7d3b67005631f1002",
-      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and fail-closed verification"
+      "source_commit": "a3586e2c832cc4a20941e3cd98490486fcaca12e",
+      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
     },
     "flow-auto/lib/counter_model/codex.py": {
       "baseline": null,
@@ -1699,8 +1699,8 @@
         "27b0659f413894a5ccba03971833b35f7edc6ab62c1d5e0be07cefda5605dc38",
         420
       ],
-      "source_commit": "bd9f2bb8b6a7785c65d1542c3768fd1f815cb9d8",
-      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and fail-closed verification"
+      "source_commit": "a3586e2c832cc4a20941e3cd98490486fcaca12e",
+      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
     },
     "flow-auto/reference.md": {
       "baseline": [
@@ -1720,11 +1720,11 @@
         420
       ],
       "candidate": [
-        "c67ec9de3a57868a53423ec1d7e50f0359fe1c7f95e182e52654b2621da34573",
+        "f378311355ca8d4949201385f1b33a3e7bafa0fdb4b1672b4eae5f31940c87b7",
         420
       ],
-      "source_commit": "a91a9680be5bbfd2846fe573cf48748c54886c4e",
-      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/SHA256SUMS"
+      "source_commit": "a3586e2c832cc4a20941e3cd98490486fcaca12e",
+      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
     },
     "flow-auto/scripts/codex-child-env.sh": {
       "baseline": null,
@@ -1774,11 +1774,11 @@
         493
       ],
       "candidate": [
-        "aa8afbbe655058d8398c57673622d0140f1314388fa9d0ac117458e596ff8724",
+        "0e764c330ad6d65073edacbf20a18eaeac64b738c795b15d516c799f6683357a",
         493
       ],
-      "source_commit": "a91a9680be5bbfd2846fe573cf48748c54886c4e",
-      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/SHA256SUMS"
+      "source_commit": "a3586e2c832cc4a20941e3cd98490486fcaca12e",
+      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
     },
     "flow-auto/scripts/flow-finish-gate.sh": {
       "baseline": [
@@ -1840,11 +1840,11 @@
         420
       ],
       "candidate": [
-        "ec4595accab456b19025861c0790138beb3d067a5c4b75517c308d7d5ed9a4f0",
+        "722392dba8788322a150439c3b8b419046c6de778f16b46d7a39870037ec8538",
         420
       ],
-      "source_commit": "a91a9680be5bbfd2846fe573cf48748c54886c4e",
-      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/SHA256SUMS"
+      "source_commit": "a3586e2c832cc4a20941e3cd98490486fcaca12e",
+      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
     },
     "flow-check/SKILL.md": {
       "baseline": [
@@ -1867,14 +1867,14 @@
       "source_commit": "45964de796280b18eb46ff99b569df5ccac5345b",
       "reason": "CPP #2036 / PR #2038: the flow skills bundle lib/copilot.py and the receipt writer's gateway-log adapter (counter-model-receipt.py, including the review-fix private_temporary placement); PROVENANCE and checksum rows derive from the same Make build."
     },
-    "flow-check/lib/counter_model/SHA256SUMS": {
+    "flow-check/lib/counter_model/MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
         "1cb382b8fab8eccb5ded2354f9d34f3c79208a1b3df782e7c4c5f61ef7c6b4e2",
         420
       ],
-      "source_commit": "a91a9680be5bbfd2846fe573cf48748c54886c4e",
-      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/SHA256SUMS"
+      "source_commit": "a3586e2c832cc4a20941e3cd98490486fcaca12e",
+      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
     },
     "flow-check/lib/counter_model/__init__.py": {
       "baseline": null,
@@ -1882,8 +1882,8 @@
         "f71ef9fd13f8b3efa262c471cd2acf9e37d02d2f89391bcec5b6fa98bd0c96c2",
         420
       ],
-      "source_commit": "9972b2b1310eee7bb18e2a209ad7a4f6198d973d",
-      "reason": "CPP #1929: bundle lib/counter_model/ runtime-evidence adapter package alongside counter-model-receipt.py and flow-helpers-install.sh; PROVENANCE and checksum rows derive from the same Make build."
+      "source_commit": "a3586e2c832cc4a20941e3cd98490486fcaca12e",
+      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
     },
     "flow-check/lib/counter_model/adapter.py": {
       "baseline": null,
@@ -1891,8 +1891,8 @@
         "29439d9502f861156569118b6afd88566afae72238a7c9d9a81de3fe2752fdf0",
         420
       ],
-      "source_commit": "a91a9680be5bbfd2846fe573cf48748c54886c4e",
-      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/SHA256SUMS"
+      "source_commit": "a3586e2c832cc4a20941e3cd98490486fcaca12e",
+      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
     },
     "flow-check/lib/counter_model/claude.py": {
       "baseline": null,
@@ -1900,8 +1900,8 @@
         "47ba0f03e3414c984e1a0cfebdedd8267a87a9f340a5cbc268b30b29786afc72",
         420
       ],
-      "source_commit": "32ce56f2c0b30ab2164c1db7d3b67005631f1002",
-      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and fail-closed verification"
+      "source_commit": "a3586e2c832cc4a20941e3cd98490486fcaca12e",
+      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
     },
     "flow-check/lib/counter_model/codex.py": {
       "baseline": null,
@@ -1909,8 +1909,8 @@
         "27b0659f413894a5ccba03971833b35f7edc6ab62c1d5e0be07cefda5605dc38",
         420
       ],
-      "source_commit": "bd9f2bb8b6a7785c65d1542c3768fd1f815cb9d8",
-      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and fail-closed verification"
+      "source_commit": "a3586e2c832cc4a20941e3cd98490486fcaca12e",
+      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
     },
     "flow-check/scripts/SHA256SUMS": {
       "baseline": [
@@ -1918,11 +1918,11 @@
         420
       ],
       "candidate": [
-        "db39342f82f0a2c44dccc86c995c81f26bace11712e8b04978e97b4d60d16009",
+        "ae46f22acc7be4f02ffacd6b1f7332c77f097b4a7a07b5b6be7e5aabb20d57f3",
         420
       ],
-      "source_commit": "a91a9680be5bbfd2846fe573cf48748c54886c4e",
-      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/SHA256SUMS"
+      "source_commit": "a3586e2c832cc4a20941e3cd98490486fcaca12e",
+      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
     },
     "flow-check/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -1939,11 +1939,11 @@
         493
       ],
       "candidate": [
-        "aa8afbbe655058d8398c57673622d0140f1314388fa9d0ac117458e596ff8724",
+        "0e764c330ad6d65073edacbf20a18eaeac64b738c795b15d516c799f6683357a",
         493
       ],
-      "source_commit": "a91a9680be5bbfd2846fe573cf48748c54886c4e",
-      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/SHA256SUMS"
+      "source_commit": "a3586e2c832cc4a20941e3cd98490486fcaca12e",
+      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
     },
     "flow-check/scripts/flow-finish-gate.sh": {
       "baseline": [
@@ -2008,11 +2008,11 @@
         420
       ],
       "candidate": [
-        "b04d6f8726c1da45edb11609824b82f1b4e00a75c582079dcbed2c3a668f1542",
+        "227b508f4605ccda0ce452c27c94b82c347d2eb90303368096b877b64fab4059",
         420
       ],
-      "source_commit": "a91a9680be5bbfd2846fe573cf48748c54886c4e",
-      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/SHA256SUMS"
+      "source_commit": "a3586e2c832cc4a20941e3cd98490486fcaca12e",
+      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
     },
     "flow-doctor/lib/copilot.py": {
       "baseline": null,
@@ -2020,17 +2020,17 @@
         "5b5b13694a24e2a4de44950af262248881a7471119824ba4b7f6461d89b39fec",
         420
       ],
-      "source_commit": "198ce606567eb22a27103ee617cb5f77ac3f042f",
-      "reason": "CPP #1929 pass 1 fixes: updated lib/counter_model/ verification, counter-model-receipt.py registry routing, and flow-helpers-install.sh completeness checks; PROVENANCE and checksum rows derive from the same Make build."
+      "source_commit": "a3586e2c832cc4a20941e3cd98490486fcaca12e",
+      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
     },
-    "flow-doctor/lib/counter_model/SHA256SUMS": {
+    "flow-doctor/lib/counter_model/MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
         "1cb382b8fab8eccb5ded2354f9d34f3c79208a1b3df782e7c4c5f61ef7c6b4e2",
         420
       ],
-      "source_commit": "a91a9680be5bbfd2846fe573cf48748c54886c4e",
-      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/SHA256SUMS"
+      "source_commit": "a3586e2c832cc4a20941e3cd98490486fcaca12e",
+      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
     },
     "flow-doctor/lib/counter_model/__init__.py": {
       "baseline": null,
@@ -2038,8 +2038,8 @@
         "f71ef9fd13f8b3efa262c471cd2acf9e37d02d2f89391bcec5b6fa98bd0c96c2",
         420
       ],
-      "source_commit": "198ce606567eb22a27103ee617cb5f77ac3f042f",
-      "reason": "CPP #1929 pass 1 fixes: updated lib/counter_model/ verification, counter-model-receipt.py registry routing, and flow-helpers-install.sh completeness checks; PROVENANCE and checksum rows derive from the same Make build."
+      "source_commit": "a3586e2c832cc4a20941e3cd98490486fcaca12e",
+      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
     },
     "flow-doctor/lib/counter_model/adapter.py": {
       "baseline": null,
@@ -2047,8 +2047,8 @@
         "29439d9502f861156569118b6afd88566afae72238a7c9d9a81de3fe2752fdf0",
         420
       ],
-      "source_commit": "a91a9680be5bbfd2846fe573cf48748c54886c4e",
-      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/SHA256SUMS"
+      "source_commit": "a3586e2c832cc4a20941e3cd98490486fcaca12e",
+      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
     },
     "flow-doctor/lib/counter_model/claude.py": {
       "baseline": null,
@@ -2056,8 +2056,8 @@
         "47ba0f03e3414c984e1a0cfebdedd8267a87a9f340a5cbc268b30b29786afc72",
         420
       ],
-      "source_commit": "32ce56f2c0b30ab2164c1db7d3b67005631f1002",
-      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and fail-closed verification"
+      "source_commit": "a3586e2c832cc4a20941e3cd98490486fcaca12e",
+      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
     },
     "flow-doctor/lib/counter_model/codex.py": {
       "baseline": null,
@@ -2065,8 +2065,8 @@
         "27b0659f413894a5ccba03971833b35f7edc6ab62c1d5e0be07cefda5605dc38",
         420
       ],
-      "source_commit": "bd9f2bb8b6a7785c65d1542c3768fd1f815cb9d8",
-      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and fail-closed verification"
+      "source_commit": "a3586e2c832cc4a20941e3cd98490486fcaca12e",
+      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
     },
     "flow-doctor/scripts/SHA256SUMS": {
       "baseline": [
@@ -2074,11 +2074,11 @@
         420
       ],
       "candidate": [
-        "8e70e111267e540d9400958c6d1426576a56d0942fc67592dba1300857fd1229",
+        "e7c4aa7414c055bb285afa067e4b71de00d1c965d38eae084cbeb96e33f91f99",
         420
       ],
-      "source_commit": "a91a9680be5bbfd2846fe573cf48748c54886c4e",
-      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/SHA256SUMS"
+      "source_commit": "a3586e2c832cc4a20941e3cd98490486fcaca12e",
+      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
     },
     "flow-doctor/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -2086,17 +2086,17 @@
         "5163b209961457152ea801a3c399de5bcf99288a13648d3fc15e38db4f052903",
         420
       ],
-      "source_commit": "198ce606567eb22a27103ee617cb5f77ac3f042f",
-      "reason": "CPP #1929 pass 1 fixes: updated lib/counter_model/ verification, counter-model-receipt.py registry routing, and flow-helpers-install.sh completeness checks; PROVENANCE and checksum rows derive from the same Make build."
+      "source_commit": "a3586e2c832cc4a20941e3cd98490486fcaca12e",
+      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
     },
     "flow-doctor/scripts/counter-model-receipt.py": {
       "baseline": null,
       "candidate": [
-        "aa8afbbe655058d8398c57673622d0140f1314388fa9d0ac117458e596ff8724",
+        "0e764c330ad6d65073edacbf20a18eaeac64b738c795b15d516c799f6683357a",
         493
       ],
-      "source_commit": "a91a9680be5bbfd2846fe573cf48748c54886c4e",
-      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/SHA256SUMS"
+      "source_commit": "a3586e2c832cc4a20941e3cd98490486fcaca12e",
+      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
     },
     "flow-doctor/scripts/flow-helpers-install.sh": {
       "baseline": [
@@ -2104,11 +2104,11 @@
         493
       ],
       "candidate": [
-        "0887ddc63a494368271e282a73de8a14f1e655cbd17ea7fe0c1f6a6b814c5b54",
+        "557e776a442759dda06f28523875ec7f75f75534835e076fcee79f37f54d9e61",
         493
       ],
-      "source_commit": "a91a9680be5bbfd2846fe573cf48748c54886c4e",
-      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/SHA256SUMS"
+      "source_commit": "a3586e2c832cc4a20941e3cd98490486fcaca12e",
+      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
     },
     "flow-finish/PROVENANCE.md": {
       "baseline": [
@@ -2116,11 +2116,11 @@
         420
       ],
       "candidate": [
-        "c5bb54118502e4c48d12a5b1f309ec71a09828c87ce2e21a1453c1161b3e277d",
+        "e02d80361b6e86da844065919a1ac8572a44c01521cb7757189fa21a430e6fa3",
         420
       ],
-      "source_commit": "a91a9680be5bbfd2846fe573cf48748c54886c4e",
-      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/SHA256SUMS"
+      "source_commit": "a3586e2c832cc4a20941e3cd98490486fcaca12e",
+      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
     },
     "flow-finish/docs/agents/counter-model-evidence.md": {
       "baseline": [
@@ -2143,14 +2143,14 @@
       "source_commit": "45964de796280b18eb46ff99b569df5ccac5345b",
       "reason": "CPP #2036 / PR #2038: the flow skills bundle lib/copilot.py and the receipt writer's gateway-log adapter (counter-model-receipt.py, including the review-fix private_temporary placement); PROVENANCE and checksum rows derive from the same Make build."
     },
-    "flow-finish/lib/counter_model/SHA256SUMS": {
+    "flow-finish/lib/counter_model/MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
         "1cb382b8fab8eccb5ded2354f9d34f3c79208a1b3df782e7c4c5f61ef7c6b4e2",
         420
       ],
-      "source_commit": "a91a9680be5bbfd2846fe573cf48748c54886c4e",
-      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/SHA256SUMS"
+      "source_commit": "a3586e2c832cc4a20941e3cd98490486fcaca12e",
+      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
     },
     "flow-finish/lib/counter_model/__init__.py": {
       "baseline": null,
@@ -2158,8 +2158,8 @@
         "f71ef9fd13f8b3efa262c471cd2acf9e37d02d2f89391bcec5b6fa98bd0c96c2",
         420
       ],
-      "source_commit": "9972b2b1310eee7bb18e2a209ad7a4f6198d973d",
-      "reason": "CPP #1929: bundle lib/counter_model/ runtime-evidence adapter package alongside counter-model-receipt.py and flow-helpers-install.sh; PROVENANCE and checksum rows derive from the same Make build."
+      "source_commit": "a3586e2c832cc4a20941e3cd98490486fcaca12e",
+      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
     },
     "flow-finish/lib/counter_model/adapter.py": {
       "baseline": null,
@@ -2167,8 +2167,8 @@
         "29439d9502f861156569118b6afd88566afae72238a7c9d9a81de3fe2752fdf0",
         420
       ],
-      "source_commit": "a91a9680be5bbfd2846fe573cf48748c54886c4e",
-      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/SHA256SUMS"
+      "source_commit": "a3586e2c832cc4a20941e3cd98490486fcaca12e",
+      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
     },
     "flow-finish/lib/counter_model/claude.py": {
       "baseline": null,
@@ -2176,8 +2176,8 @@
         "47ba0f03e3414c984e1a0cfebdedd8267a87a9f340a5cbc268b30b29786afc72",
         420
       ],
-      "source_commit": "32ce56f2c0b30ab2164c1db7d3b67005631f1002",
-      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and fail-closed verification"
+      "source_commit": "a3586e2c832cc4a20941e3cd98490486fcaca12e",
+      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
     },
     "flow-finish/lib/counter_model/codex.py": {
       "baseline": null,
@@ -2185,8 +2185,8 @@
         "27b0659f413894a5ccba03971833b35f7edc6ab62c1d5e0be07cefda5605dc38",
         420
       ],
-      "source_commit": "bd9f2bb8b6a7785c65d1542c3768fd1f815cb9d8",
-      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and fail-closed verification"
+      "source_commit": "a3586e2c832cc4a20941e3cd98490486fcaca12e",
+      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
     },
     "flow-finish/scripts/SHA256SUMS": {
       "baseline": [
@@ -2194,11 +2194,11 @@
         420
       ],
       "candidate": [
-        "b010b6b8ba8d8a5463eb7973fad413f77be6d4c840a017e940aa3e34d9806f98",
+        "7fbd4d04d347349676f10c8c3f678846f8828a600971acd59c7921ade0ed1fb3",
         420
       ],
-      "source_commit": "a91a9680be5bbfd2846fe573cf48748c54886c4e",
-      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/SHA256SUMS"
+      "source_commit": "a3586e2c832cc4a20941e3cd98490486fcaca12e",
+      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
     },
     "flow-finish/scripts/codex-skill-sync.py": {
       "baseline": [
@@ -2227,11 +2227,11 @@
         493
       ],
       "candidate": [
-        "aa8afbbe655058d8398c57673622d0140f1314388fa9d0ac117458e596ff8724",
+        "0e764c330ad6d65073edacbf20a18eaeac64b738c795b15d516c799f6683357a",
         493
       ],
-      "source_commit": "a91a9680be5bbfd2846fe573cf48748c54886c4e",
-      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/SHA256SUMS"
+      "source_commit": "a3586e2c832cc4a20941e3cd98490486fcaca12e",
+      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
     },
     "flow-finish/scripts/flow-finish-gate.sh": {
       "baseline": [
@@ -2260,11 +2260,11 @@
         420
       ],
       "candidate": [
-        "c2559c644b33c71b5a128584b97bebd4f7e226d54dbeb03fcfaf4275d7692019",
+        "1d44d318cbfb637bc56bb7c28e6be22ac14f7faac14269dc5d9cd42370b7f184",
         420
       ],
-      "source_commit": "a91a9680be5bbfd2846fe573cf48748c54886c4e",
-      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/SHA256SUMS"
+      "source_commit": "a3586e2c832cc4a20941e3cd98490486fcaca12e",
+      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
     },
     "flow-merge/lib/copilot.py": {
       "baseline": null,
@@ -2275,14 +2275,14 @@
       "source_commit": "45964de796280b18eb46ff99b569df5ccac5345b",
       "reason": "CPP #2036 / PR #2038: the flow skills bundle lib/copilot.py and the receipt writer's gateway-log adapter (counter-model-receipt.py, including the review-fix private_temporary placement); PROVENANCE and checksum rows derive from the same Make build."
     },
-    "flow-merge/lib/counter_model/SHA256SUMS": {
+    "flow-merge/lib/counter_model/MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
         "1cb382b8fab8eccb5ded2354f9d34f3c79208a1b3df782e7c4c5f61ef7c6b4e2",
         420
       ],
-      "source_commit": "a91a9680be5bbfd2846fe573cf48748c54886c4e",
-      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/SHA256SUMS"
+      "source_commit": "a3586e2c832cc4a20941e3cd98490486fcaca12e",
+      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
     },
     "flow-merge/lib/counter_model/__init__.py": {
       "baseline": null,
@@ -2290,8 +2290,8 @@
         "f71ef9fd13f8b3efa262c471cd2acf9e37d02d2f89391bcec5b6fa98bd0c96c2",
         420
       ],
-      "source_commit": "9972b2b1310eee7bb18e2a209ad7a4f6198d973d",
-      "reason": "CPP #1929: bundle lib/counter_model/ runtime-evidence adapter package alongside counter-model-receipt.py and flow-helpers-install.sh; PROVENANCE and checksum rows derive from the same Make build."
+      "source_commit": "a3586e2c832cc4a20941e3cd98490486fcaca12e",
+      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
     },
     "flow-merge/lib/counter_model/adapter.py": {
       "baseline": null,
@@ -2299,8 +2299,8 @@
         "29439d9502f861156569118b6afd88566afae72238a7c9d9a81de3fe2752fdf0",
         420
       ],
-      "source_commit": "a91a9680be5bbfd2846fe573cf48748c54886c4e",
-      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/SHA256SUMS"
+      "source_commit": "a3586e2c832cc4a20941e3cd98490486fcaca12e",
+      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
     },
     "flow-merge/lib/counter_model/claude.py": {
       "baseline": null,
@@ -2308,8 +2308,8 @@
         "47ba0f03e3414c984e1a0cfebdedd8267a87a9f340a5cbc268b30b29786afc72",
         420
       ],
-      "source_commit": "32ce56f2c0b30ab2164c1db7d3b67005631f1002",
-      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and fail-closed verification"
+      "source_commit": "a3586e2c832cc4a20941e3cd98490486fcaca12e",
+      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
     },
     "flow-merge/lib/counter_model/codex.py": {
       "baseline": null,
@@ -2317,8 +2317,8 @@
         "27b0659f413894a5ccba03971833b35f7edc6ab62c1d5e0be07cefda5605dc38",
         420
       ],
-      "source_commit": "bd9f2bb8b6a7785c65d1542c3768fd1f815cb9d8",
-      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and fail-closed verification"
+      "source_commit": "a3586e2c832cc4a20941e3cd98490486fcaca12e",
+      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
     },
     "flow-merge/scripts/SHA256SUMS": {
       "baseline": [
@@ -2326,11 +2326,11 @@
         420
       ],
       "candidate": [
-        "e10118e4ca12c22debd0cc2d6737a9c0454e23ddf85488328ce53baf2fad68c5",
+        "d5b5568bdc66e46d4d1f7920707436bfac182d7820091930287fb50fc89908e1",
         420
       ],
-      "source_commit": "a91a9680be5bbfd2846fe573cf48748c54886c4e",
-      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/SHA256SUMS"
+      "source_commit": "a3586e2c832cc4a20941e3cd98490486fcaca12e",
+      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
     },
     "flow-merge/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -2347,11 +2347,11 @@
         493
       ],
       "candidate": [
-        "aa8afbbe655058d8398c57673622d0140f1314388fa9d0ac117458e596ff8724",
+        "0e764c330ad6d65073edacbf20a18eaeac64b738c795b15d516c799f6683357a",
         493
       ],
-      "source_commit": "a91a9680be5bbfd2846fe573cf48748c54886c4e",
-      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/SHA256SUMS"
+      "source_commit": "a3586e2c832cc4a20941e3cd98490486fcaca12e",
+      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
     },
     "flow-merge/scripts/flow-finish-gate.sh": {
       "baseline": [
@@ -2449,11 +2449,11 @@
         420
       ],
       "candidate": [
-        "a73d50ad25412605e207d0ccd5308bce96d84784867f1fca38c4854e03c5d94c",
+        "cea9d96b8e5264ee0bfbdd7a787cf490ccf715a9d60e566bbd45a3c71af20165",
         420
       ],
-      "source_commit": "a91a9680be5bbfd2846fe573cf48748c54886c4e",
-      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/SHA256SUMS"
+      "source_commit": "a3586e2c832cc4a20941e3cd98490486fcaca12e",
+      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
     },
     "flow-repair/lib/copilot.py": {
       "baseline": null,
@@ -2461,17 +2461,17 @@
         "5b5b13694a24e2a4de44950af262248881a7471119824ba4b7f6461d89b39fec",
         420
       ],
-      "source_commit": "198ce606567eb22a27103ee617cb5f77ac3f042f",
-      "reason": "CPP #1929 pass 1 fixes: updated lib/counter_model/ verification, counter-model-receipt.py registry routing, and flow-helpers-install.sh completeness checks; PROVENANCE and checksum rows derive from the same Make build."
+      "source_commit": "a3586e2c832cc4a20941e3cd98490486fcaca12e",
+      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
     },
-    "flow-repair/lib/counter_model/SHA256SUMS": {
+    "flow-repair/lib/counter_model/MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
         "1cb382b8fab8eccb5ded2354f9d34f3c79208a1b3df782e7c4c5f61ef7c6b4e2",
         420
       ],
-      "source_commit": "a91a9680be5bbfd2846fe573cf48748c54886c4e",
-      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/SHA256SUMS"
+      "source_commit": "a3586e2c832cc4a20941e3cd98490486fcaca12e",
+      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
     },
     "flow-repair/lib/counter_model/__init__.py": {
       "baseline": null,
@@ -2479,8 +2479,8 @@
         "f71ef9fd13f8b3efa262c471cd2acf9e37d02d2f89391bcec5b6fa98bd0c96c2",
         420
       ],
-      "source_commit": "198ce606567eb22a27103ee617cb5f77ac3f042f",
-      "reason": "CPP #1929 pass 1 fixes: updated lib/counter_model/ verification, counter-model-receipt.py registry routing, and flow-helpers-install.sh completeness checks; PROVENANCE and checksum rows derive from the same Make build."
+      "source_commit": "a3586e2c832cc4a20941e3cd98490486fcaca12e",
+      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
     },
     "flow-repair/lib/counter_model/adapter.py": {
       "baseline": null,
@@ -2488,8 +2488,8 @@
         "29439d9502f861156569118b6afd88566afae72238a7c9d9a81de3fe2752fdf0",
         420
       ],
-      "source_commit": "a91a9680be5bbfd2846fe573cf48748c54886c4e",
-      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/SHA256SUMS"
+      "source_commit": "a3586e2c832cc4a20941e3cd98490486fcaca12e",
+      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
     },
     "flow-repair/lib/counter_model/claude.py": {
       "baseline": null,
@@ -2497,8 +2497,8 @@
         "47ba0f03e3414c984e1a0cfebdedd8267a87a9f340a5cbc268b30b29786afc72",
         420
       ],
-      "source_commit": "32ce56f2c0b30ab2164c1db7d3b67005631f1002",
-      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and fail-closed verification"
+      "source_commit": "a3586e2c832cc4a20941e3cd98490486fcaca12e",
+      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
     },
     "flow-repair/lib/counter_model/codex.py": {
       "baseline": null,
@@ -2506,8 +2506,8 @@
         "27b0659f413894a5ccba03971833b35f7edc6ab62c1d5e0be07cefda5605dc38",
         420
       ],
-      "source_commit": "bd9f2bb8b6a7785c65d1542c3768fd1f815cb9d8",
-      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and fail-closed verification"
+      "source_commit": "a3586e2c832cc4a20941e3cd98490486fcaca12e",
+      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
     },
     "flow-repair/reference.md": {
       "baseline": [
@@ -2527,11 +2527,11 @@
         420
       ],
       "candidate": [
-        "e9ea8c0065ed529007e13f26c5694e5b8fd73142a4dbfd60d15d382e1de1fb0c",
+        "62bbeeb7d4e6151e92dee2467b4b9f676938a459683aee1c81212d4351f9e207",
         420
       ],
-      "source_commit": "a91a9680be5bbfd2846fe573cf48748c54886c4e",
-      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/SHA256SUMS"
+      "source_commit": "a3586e2c832cc4a20941e3cd98490486fcaca12e",
+      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
     },
     "flow-repair/scripts/codex-auto-run.sh": {
       "baseline": null,
@@ -2557,17 +2557,17 @@
         "5163b209961457152ea801a3c399de5bcf99288a13648d3fc15e38db4f052903",
         420
       ],
-      "source_commit": "198ce606567eb22a27103ee617cb5f77ac3f042f",
-      "reason": "CPP #1929 pass 1 fixes: updated lib/counter_model/ verification, counter-model-receipt.py registry routing, and flow-helpers-install.sh completeness checks; PROVENANCE and checksum rows derive from the same Make build."
+      "source_commit": "a3586e2c832cc4a20941e3cd98490486fcaca12e",
+      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
     },
     "flow-repair/scripts/counter-model-receipt.py": {
       "baseline": null,
       "candidate": [
-        "aa8afbbe655058d8398c57673622d0140f1314388fa9d0ac117458e596ff8724",
+        "0e764c330ad6d65073edacbf20a18eaeac64b738c795b15d516c799f6683357a",
         493
       ],
-      "source_commit": "a91a9680be5bbfd2846fe573cf48748c54886c4e",
-      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/SHA256SUMS"
+      "source_commit": "a3586e2c832cc4a20941e3cd98490486fcaca12e",
+      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
     },
     "flow-repair/scripts/flow-helpers-install.sh": {
       "baseline": [
@@ -2575,11 +2575,11 @@
         493
       ],
       "candidate": [
-        "0887ddc63a494368271e282a73de8a14f1e655cbd17ea7fe0c1f6a6b814c5b54",
+        "557e776a442759dda06f28523875ec7f75f75534835e076fcee79f37f54d9e61",
         493
       ],
-      "source_commit": "a91a9680be5bbfd2846fe573cf48748c54886c4e",
-      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/SHA256SUMS"
+      "source_commit": "a3586e2c832cc4a20941e3cd98490486fcaca12e",
+      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
     },
     "flow-repair/scripts/flow-worktree-guard.sh": {
       "baseline": null,
@@ -2653,11 +2653,11 @@
         420
       ],
       "candidate": [
-        "1db3600cf32fd6f24055f033c61bc2a7b2fa1a53b2c6317581c0b17d46b1f25f",
+        "5481e621eae1e67cd3100edd3aebefe20669aedd5c4d69fb75d90e9ecae6a85a",
         420
       ],
-      "source_commit": "a91a9680be5bbfd2846fe573cf48748c54886c4e",
-      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/SHA256SUMS"
+      "source_commit": "a3586e2c832cc4a20941e3cd98490486fcaca12e",
+      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
     },
     "monthly-create/SKILL.md": {
       "baseline": [
@@ -2680,14 +2680,14 @@
       "source_commit": "45964de796280b18eb46ff99b569df5ccac5345b",
       "reason": "CPP #2036 / PR #2038: the flow skills bundle lib/copilot.py and the receipt writer's gateway-log adapter (counter-model-receipt.py, including the review-fix private_temporary placement); PROVENANCE and checksum rows derive from the same Make build."
     },
-    "monthly-create/lib/counter_model/SHA256SUMS": {
+    "monthly-create/lib/counter_model/MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
         "1cb382b8fab8eccb5ded2354f9d34f3c79208a1b3df782e7c4c5f61ef7c6b4e2",
         420
       ],
-      "source_commit": "a91a9680be5bbfd2846fe573cf48748c54886c4e",
-      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/SHA256SUMS"
+      "source_commit": "a3586e2c832cc4a20941e3cd98490486fcaca12e",
+      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
     },
     "monthly-create/lib/counter_model/__init__.py": {
       "baseline": null,
@@ -2695,8 +2695,8 @@
         "f71ef9fd13f8b3efa262c471cd2acf9e37d02d2f89391bcec5b6fa98bd0c96c2",
         420
       ],
-      "source_commit": "9972b2b1310eee7bb18e2a209ad7a4f6198d973d",
-      "reason": "CPP #1929: bundle lib/counter_model/ runtime-evidence adapter package alongside counter-model-receipt.py and flow-helpers-install.sh; PROVENANCE and checksum rows derive from the same Make build."
+      "source_commit": "a3586e2c832cc4a20941e3cd98490486fcaca12e",
+      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
     },
     "monthly-create/lib/counter_model/adapter.py": {
       "baseline": null,
@@ -2704,8 +2704,8 @@
         "29439d9502f861156569118b6afd88566afae72238a7c9d9a81de3fe2752fdf0",
         420
       ],
-      "source_commit": "a91a9680be5bbfd2846fe573cf48748c54886c4e",
-      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/SHA256SUMS"
+      "source_commit": "a3586e2c832cc4a20941e3cd98490486fcaca12e",
+      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
     },
     "monthly-create/lib/counter_model/claude.py": {
       "baseline": null,
@@ -2713,8 +2713,8 @@
         "47ba0f03e3414c984e1a0cfebdedd8267a87a9f340a5cbc268b30b29786afc72",
         420
       ],
-      "source_commit": "32ce56f2c0b30ab2164c1db7d3b67005631f1002",
-      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and fail-closed verification"
+      "source_commit": "a3586e2c832cc4a20941e3cd98490486fcaca12e",
+      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
     },
     "monthly-create/lib/counter_model/codex.py": {
       "baseline": null,
@@ -2722,8 +2722,8 @@
         "27b0659f413894a5ccba03971833b35f7edc6ab62c1d5e0be07cefda5605dc38",
         420
       ],
-      "source_commit": "bd9f2bb8b6a7785c65d1542c3768fd1f815cb9d8",
-      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and fail-closed verification"
+      "source_commit": "a3586e2c832cc4a20941e3cd98490486fcaca12e",
+      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
     },
     "monthly-create/scripts/SHA256SUMS": {
       "baseline": [
@@ -2731,11 +2731,11 @@
         420
       ],
       "candidate": [
-        "deb6b79f72c58ab3e7841c391739c8db94fdb088c32c0189e1980a33e3540be4",
+        "386f665776059ecfa1c948264e8238daa6c1e227ccfb2524ec8b500ed15cd3a3",
         420
       ],
-      "source_commit": "a91a9680be5bbfd2846fe573cf48748c54886c4e",
-      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/SHA256SUMS"
+      "source_commit": "a3586e2c832cc4a20941e3cd98490486fcaca12e",
+      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
     },
     "monthly-create/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -2749,11 +2749,11 @@
     "monthly-create/scripts/counter-model-receipt.py": {
       "baseline": null,
       "candidate": [
-        "aa8afbbe655058d8398c57673622d0140f1314388fa9d0ac117458e596ff8724",
+        "0e764c330ad6d65073edacbf20a18eaeac64b738c795b15d516c799f6683357a",
         493
       ],
-      "source_commit": "a91a9680be5bbfd2846fe573cf48748c54886c4e",
-      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/SHA256SUMS"
+      "source_commit": "a3586e2c832cc4a20941e3cd98490486fcaca12e",
+      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
     },
     "monthly-create/scripts/review-yield-report.py": {
       "baseline": [
