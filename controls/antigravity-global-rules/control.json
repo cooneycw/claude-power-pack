@@ -20,8 +20,11 @@
   ],
   "good_exit": 0,
   "detect_signal": "^AGY_RULES_CONTROL: BAD$",
-  "unknown_exit": 4,
   "unknown_signal": "^AGY_RULES_CONTROL: UNKNOWN$",
+  "unavailable_signal": "^AGY_RULES_CONTROL: unavailable - ",
+  "limits": [
+    "Offline byte-ceiling and ownership verification only; the documented 20,000-token aggregate budget across all loaded AGY rule files is not measured here."
+  ],
   "cases": [
     {
       "name": "good-within-limit",
