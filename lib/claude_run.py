@@ -39,6 +39,7 @@ details or raw stderr.
 from __future__ import annotations
 
 import codecs
+import errno
 import hashlib
 import importlib.util
 import json
@@ -595,6 +596,59 @@ def _ignored_rel_paths(root: Path, rel_paths: list[str]) -> set[str]:
     return {os.fsdecode(p).rstrip("/") for p in proc.stdout.split(b"\0") if p}
 
 
+def _is_nested_git_repo(directory: Path) -> bool:
+    """Return True only when directory is a verified nested Git repo boundary."""
+    git_entry = directory / ".git"
+    try:
+        st = os.lstat(git_entry)
+    except FileNotFoundError:
+        return False
+    except OSError as exc:
+        if exc.errno == errno.ENOTDIR:
+            return False
+        raise Refused("source checkout contains unreadable directory") from None
+
+    if stat.S_ISDIR(st.st_mode):
+        try:
+            head_st = os.lstat(git_entry / "HEAD")
+        except FileNotFoundError:
+            return False
+        except OSError:
+            raise Refused("source checkout contains unreadable directory") from None
+        return stat.S_ISREG(head_st.st_mode)
+
+    if stat.S_ISREG(st.st_mode):
+        try:
+            with git_entry.open("rb") as fh:
+                raw = fh.read(4097)
+        except OSError:
+            raise Refused("source checkout contains unreadable directory") from None
+        if len(raw) > 4096 or not raw.startswith(b"gitdir:"):
+            return False
+        lines = raw.splitlines()
+        if len(lines) != 1:
+            return False
+        raw_target = lines[0][len(b"gitdir:") :].strip()
+        if not raw_target or b"\x00" in raw_target:
+            return False
+        try:
+            target_path = Path(os.fsdecode(raw_target))
+        except ValueError:
+            return False
+        if not target_path.is_absolute():
+            target_path = directory / target_path
+        try:
+            target_st = os.stat(target_path)
+            if not stat.S_ISDIR(target_st.st_mode):
+                return False
+            head_st = os.lstat(target_path / "HEAD")
+        except (OSError, ValueError):
+            return False
+        return stat.S_ISREG(head_st.st_mode)
+
+    return False
+
+
 def _non_ignored_worktree_dirs(root: Path) -> list[str]:
     """Enumerate all non-ignored directories under root, pruning ignored dirs and submodules first."""
     submodules = _gitlink_paths(root)
@@ -618,12 +672,8 @@ def _non_ignored_worktree_dirs(root: Path) -> list[str]:
             if rel in ignored:
                 continue
             full = base / dname
-            try:
-                git_entry = full / ".git"
-                if git_entry.is_symlink() or git_entry.exists():
-                    continue
-            except OSError:
-                raise Refused("source checkout contains unreadable directory") from None
+            if _is_nested_git_repo(full):
+                continue
             next_dirs.append(dname)
             kept.append(rel)
         dirnames[:] = next_dirs

@@ -47,3 +47,15 @@
 | Run location | passed | Verified CLI execution from repo root and separate temp directories. |
 | Source permissions | passed | Verified `umask 077` empty-dir chmod and ignored unreadable dir pruning. |
 | Home and temporary paths | passed | Verified isolated HOME/XDG and self-cleaning disposable `TMPDIR` pytest execution. |
+
+<!-- lanes-demonstrated run=007bc29ad1c343d7a904cbf120cfe948 plan=7d6fb29d13c623690f08195a9b6535965bd62b2a944eeed9516711a3715c1546 -->
+
+| Lane | Result | Observation |
+|---|---|---|
+| Checkout | passed | Pass 5 verified main checkout and linked worktree fixtures, arbitrary `.git` fixture file / bogus `gitdir:` / `.git` symlink non-pruning alongside verified nested `.git/HEAD` and real `gitdir:` boundary pruning (`test_dot_git_fixture_file_does_not_hide_subdir_mode_change`), and `umask 077` empty-dir mode detection. |
+| Harness | passed | `make codex-skills-check`, `tests/test_codex_skill_sync.py`, `tests/test_antigravity_codex_parity.py`, `tests/test_antigravity_command_skills.py`, `tests/test_flow_helpers_install.py`, and `tests/test_permissions_template_link_parity.py` passed. |
+| Project state | passed | Verified complete valid persisted code-review transcript accepted at exact 128-level nesting depth and refused at 129-level depth (`test_persisted_transcript_enforces_exact_128_depth_limit_and_rejects_surrogate`) alongside unpaired surrogate refusal and `/claude:ask`. |
+| Toolchain version | passed | Demonstrated on host Python 3.11.16 and uv (`pytest`, `test_bandit_audit.py`, `ruff`, `mypy`, `PYTHONOPTIMIZE=1` strict `controls/claude-run`); CI pinned versions covered on PR. |
+| Run location | passed | Verified CLI execution from repo root and separate temp directories. |
+| Source permissions | passed | Verified `umask 077` empty-dir mode check with `.git` fixture file and ignored unreadable dir pruning. |
+| Home and temporary paths | passed | Verified isolated HOME/XDG and self-cleaning disposable TMPDIR pytest execution. |

@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import stat
 import subprocess
 import sys
 import time
@@ -1354,24 +1355,54 @@ def test_incomplete_stdin_refusal_still_discloses_observed_web_egress(repo, tmp_
     assert "EGRESS" in str(exc_info.value)
 
 
-def test_persisted_transcript_rejects_130_level_nesting_and_unpaired_surrogate(repo, tmp_path):
-    """P3-F2 & P3-F5 (#2061): 130-level JSON nesting and unpaired surrogates fail closed cleanly."""
-    nested: object = "leaf"
-    for _ in range(130):
-        nested = [nested]
-    deep_line = json.dumps({
+def test_persisted_transcript_enforces_exact_128_depth_limit_and_rejects_surrogate(repo, tmp_path):
+    """P3-F2, P3-F5 & P4-F2 (#2061): complete valid transcript accepts depth 128, refuses 129 and unpaired surrogate."""
+    head = _git(repo, "rev-parse", "HEAD").strip()
+    base_plan = plan(repo, tmp_path / "placeholder", command="code-review", text="review")
+    prompt_text, _ = claude_run.build_prompt(base_plan, head)
+    user_line = json.dumps({"type": "user", "message": {"role": "user", "content": prompt_text}})
+
+    def _nested_lists(depth: int) -> object:
+        val: object = "leaf"
+        for _ in range(depth):
+            val = [val]
+        return val
+
+    # Exact depth 128: rec is depth 0, nested list chain reaches depth 128 -> ACCEPTED.
+    asst_128 = json.dumps({
         "type": "assistant",
-        "message": {"role": "assistant", "model": "claude-sonnet-4-6", "content": [{"type": "text", "text": "ok"}]},
-        "nested": nested,
+        "message": {
+            "role": "assistant", "model": "claude-sonnet-4-6",
+            "content": [{"type": "text", "text": REVIEW_FINDINGS_ANSWER}],
+        },
+        "nested": _nested_lists(128),
     })
-    c1 = tmp_path / "depth-130"
-    c1.mkdir()
-    fake1 = make_fake(
-        c1, actions=[{"tool": "Read"}], response=REVIEW_FINDINGS_ANSWER,
-        tamper_transcript={"raw_lines": [deep_line]},
+    c_ok = tmp_path / "depth-128"
+    c_ok.mkdir()
+    fake_ok = make_fake(
+        c_ok, actions=[{"tool": "Read"}], response=REVIEW_FINDINGS_ANSWER,
+        tamper_transcript={"raw_lines": [user_line, asst_128]},
+    )
+    res_ok = claude_run.run(plan(repo, fake_ok, command="code-review", text="review"), ENV)
+    assert res_ok.packet["answer"] == REVIEW_FINDINGS_ANSWER
+
+    # Exact depth 129 on the SAME otherwise-valid transcript -> REFUSED by _exceeds_json_depth.
+    asst_129 = json.dumps({
+        "type": "assistant",
+        "message": {
+            "role": "assistant", "model": "claude-sonnet-4-6",
+            "content": [{"type": "text", "text": REVIEW_FINDINGS_ANSWER}],
+        },
+        "nested": _nested_lists(129),
+    })
+    c_bad = tmp_path / "depth-129"
+    c_bad.mkdir()
+    fake_bad = make_fake(
+        c_bad, actions=[{"tool": "Read"}], response=REVIEW_FINDINGS_ANSWER,
+        tamper_transcript={"raw_lines": [user_line, asst_129]},
     )
     with pytest.raises(claude_run.Refused, match="code-review session transcript could not be verified"):
-        claude_run.run(plan(repo, fake1, command="code-review", text="review"), ENV)
+        claude_run.run(plan(repo, fake_bad, command="code-review", text="review"), ENV)
 
     surrogate_user = (
         '{"type":"user","message":{"role":"user","content":'
@@ -1446,3 +1477,66 @@ def test_parse_stream_accepts_valid_input_text_user_block():
     )
     facts = claude_run.parse_stream(raw)
     assert facts["model"] == "claude/claude-sonnet-4-6"
+
+
+def test_dot_git_fixture_file_does_not_hide_subdir_mode_change(repo, tmp_path):
+    """P4-F1 (#2061): arbitrary .git fixture files do not prune directory observation; real nested git repos do."""
+    fixture_dir = repo / "fixture_pkg"
+    fixture_dir.mkdir()
+    (fixture_dir / ".git").write_text("not a git repo\n")
+    empty = fixture_dir / "empty"
+    empty.mkdir()
+    empty.chmod(0o755)
+    assert stat.S_IMODE(empty.stat().st_mode) == 0o755
+
+    # Also verify a fake gitdir pointer pointing to a nonexistent path and a .git symlink do not prune.
+    bogus_dir = repo / "bogus_gitdir"
+    bogus_dir.mkdir()
+    (bogus_dir / ".git").write_text("gitdir: /nonexistent/path/to/gitdir\n")
+    bogus_empty = bogus_dir / "empty"
+    bogus_empty.mkdir()
+    bogus_empty.chmod(0o755)
+
+    sym_dir = repo / "symlink_dot_git"
+    sym_dir.mkdir()
+    (sym_dir / ".git").symlink_to(tmp_path / "not-a-gitdir")
+    sym_empty = sym_dir / "empty"
+    sym_empty.mkdir()
+    sym_empty.chmod(0o755)
+
+    # A real nested Git repo (with .git/HEAD) and a real gitdir: pointer file ARE pruned safely.
+    nested_repo = repo / "real_nested_repo"
+    nested_repo.mkdir()
+    _git(nested_repo, "init", "-q", "-b", "main")
+    nested_unreadable = nested_repo / "secret_dir"
+    nested_unreadable.mkdir()
+    nested_unreadable.chmod(0o000)
+
+    nested_gitdir = repo / "real_gitdir_pointer"
+    nested_gitdir.mkdir()
+    (nested_gitdir / ".git").write_text(f"gitdir: {nested_repo / '.git'}\n")
+    gitdir_unreadable = nested_gitdir / "secret_dir"
+    gitdir_unreadable.mkdir()
+    gitdir_unreadable.chmod(0o000)
+
+    try:
+        before = claude_run.source_fingerprint(repo)
+        empty.chmod(0o700)
+        after_fixture = claude_run.source_fingerprint(repo)
+        assert after_fixture["dirs"] != before["dirs"]
+
+        empty.chmod(0o755)
+        bogus_empty.chmod(0o700)
+        after_bogus = claude_run.source_fingerprint(repo)
+        assert after_bogus["dirs"] != before["dirs"]
+
+        bogus_empty.chmod(0o755)
+        sym_empty.chmod(0o700)
+        after_sym = claude_run.source_fingerprint(repo)
+        assert after_sym["dirs"] != before["dirs"]
+    finally:
+        nested_unreadable.chmod(0o755)
+        gitdir_unreadable.chmod(0o755)
+        empty.chmod(0o755)
+        bogus_empty.chmod(0o755)
+        sym_empty.chmod(0o755)

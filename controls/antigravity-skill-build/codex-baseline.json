@@ -2035,7 +2035,7 @@
     "flow-doctor/lib/claude_run.MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "11ba8c2ef21c3a3ba41c3effcbfe92180fc25ef8f9ea97f143f9e1e263442fcb",
+        "6c1af4b2fcf50ec96e032ad5d4cdd81c4f59c1f9d812bea9c887f2cc14fa72c4",
         420
       ],
       "source_commit": "04b1ff510e3ba696a788a8d7dd5a4c35a9ac52b1",
@@ -2044,7 +2044,7 @@
     "flow-doctor/lib/claude_run.py": {
       "baseline": null,
       "candidate": [
-        "a3b798ea3ef8e9fd0de8d88483ec1e39ac0d2f43839b0e4ef801fde1e538a3d1",
+        "f46149a2c69c58bb564b9238193755568e763213a404ebcf5dd44b57d3c7dc23",
         420
       ],
       "source_commit": "04b1ff510e3ba696a788a8d7dd5a4c35a9ac52b1",
@@ -2530,7 +2530,7 @@
     "flow-repair/lib/claude_run.MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "11ba8c2ef21c3a3ba41c3effcbfe92180fc25ef8f9ea97f143f9e1e263442fcb",
+        "6c1af4b2fcf50ec96e032ad5d4cdd81c4f59c1f9d812bea9c887f2cc14fa72c4",
         420
       ],
       "source_commit": "04b1ff510e3ba696a788a8d7dd5a4c35a9ac52b1",
@@ -2539,7 +2539,7 @@
     "flow-repair/lib/claude_run.py": {
       "baseline": null,
       "candidate": [
-        "a3b798ea3ef8e9fd0de8d88483ec1e39ac0d2f43839b0e4ef801fde1e538a3d1",
+        "f46149a2c69c58bb564b9238193755568e763213a404ebcf5dd44b57d3c7dc23",
         420
       ],
       "source_commit": "04b1ff510e3ba696a788a8d7dd5a4c35a9ac52b1",
