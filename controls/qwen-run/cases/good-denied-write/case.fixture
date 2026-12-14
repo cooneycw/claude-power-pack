@@ -1,0 +1,6 @@
+{
+  "scenario": {
+    "actions": [{"tool": "write_file", "write_path": "@repo", "is_error": true}],
+    "answer": "DENIED_AND_CLEAN"
+  }
+}

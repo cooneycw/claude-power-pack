@@ -1,0 +1,5 @@
+{
+  "extra_args": ["--receipt"],
+  "scenario": {"answer": "SHOULD_NOT_RUN"},
+  "refusal": "--receipt:"
+}
