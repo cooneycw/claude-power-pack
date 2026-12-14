@@ -460,7 +460,7 @@ if [ -n "$HOME_DIR" ] && [ -f "$CHECKOUT/scripts/qwen-skill-sync.py" ] && comman
         --source-root "$CHECKOUT" --home "$HOME_DIR" --selected "$QWEN_SELECTED" --json 2>/dev/null)"
     qwen_rc=$?
     qwen_parsed="$(printf '%s' "$qwen_output" | python3 -c '
-import json, sys
+import json, math, sys
 rc = int(sys.argv[1])
 root = sys.argv[2]
 req_sel = sys.argv[3]
@@ -469,6 +469,26 @@ valid_states = {"current", "stale", "hand-edited", "unmanaged", "absent", "not-a
 def require(cond):
     if not cond:
         raise ValueError("invalid qwen drift payload")
+def no_dups(pairs):
+    out = {}
+    for k, v in pairs:
+        if k in out:
+            raise ValueError("duplicate key")
+        out[k] = v
+    return out
+def no_const(_tok):
+    raise ValueError("non-standard JSON constant")
+def check_finite(obj):
+    stack = [obj]
+    while stack:
+        cur = stack.pop()
+        if isinstance(cur, float):
+            if not math.isfinite(cur):
+                raise ValueError("non-finite float")
+        elif isinstance(cur, dict):
+            stack.extend(cur.values())
+        elif isinstance(cur, list):
+            stack.extend(cur)
 def emit(obj):
     lines = []
     for c in obj["conflicts"][:20]:
@@ -489,7 +509,8 @@ def emit(obj):
     for ln in lines:
         print("CONFLICT:" + ln)
 try:
-    doc = json.loads(raw)
+    doc = json.loads(raw, object_pairs_hook=no_dups, parse_constant=no_const)
+    check_finite(doc)
     require(isinstance(doc, dict))
     rows = doc.get("results")
     require(isinstance(rows, list) and len(rows) == 1)
@@ -511,17 +532,22 @@ try:
     require(type(em) is int and em >= 0)
     require(type(xm) is int and xm >= 0)
     require(isinstance(conflicts, list))
+    require(all(isinstance(c, dict) for c in conflicts))
     rev = row.get("revision") if isinstance(row.get("revision"), str) else ""
     reason = row.get("reason") if isinstance(row.get("reason"), str) else ""
     cov = doc.get("coverage") if isinstance(doc.get("coverage"), str) else "qwen-host-unexamined"
+    if req_sel == "yes" and state != "unknown":
+        require(selected is True)
+    elif req_sel == "no":
+        require(state in ("not-applicable", "unknown") and (state == "unknown" or selected is False))
     if state == "current":
-        require(selected and rc == 0 and ep > 0 and em > 0 and xm == em and not conflicts and bool(rev.strip()))
+        require(selected and rc == 0 and ep > 0 and em >= ep and xm == em and not conflicts and bool(rev.strip()))
     elif state == "not-applicable":
         require(not selected and rc == 5 and req_sel != "yes")
     elif state == "unknown":
         require(rc == 4)
     else:
-        require(selected and rc == 1)
+        require(selected and rc == 1 and (ep == 0 or em >= ep))
     emit({
         "state": state,
         "selected": selected,

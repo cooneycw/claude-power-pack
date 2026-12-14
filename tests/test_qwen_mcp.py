@@ -3,10 +3,13 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
 from unittest import mock
+
+import pytest
 
 from lib.host_update.qwen import QwenAdapter
 from lib.qwen_mcp import (
@@ -138,7 +141,8 @@ def test_merge_and_check_preserve_foreign_keys_and_redact_secrets(tmp_path: Path
     assert payload["verdict"] == "current"
     assert payload["harness"] == "qwen"
     assert payload["foreign_entries_preserved"] == 1
-    assert payload["foreign_top_level_keys"] == ["$version", "security", "telemetry"]
+    assert payload["foreign_top_level_keys_preserved"] == 3
+    assert "security" not in combined and "telemetry" not in combined
     assert "unknown" in payload["health"].lower()
 
     on_disk = json.loads(settings_path.read_text(encoding="utf-8"))
@@ -319,3 +323,270 @@ def test_qwen_adapter_mcp_check_and_merge_integration(tmp_path: Path):
         redact_server_entry({"command": "/usr/local/bin/x", "args": ["secret"]})
         == "stdio <redacted> (1 arg(s), redacted)"
     )
+
+
+def test_redaction_blocks_transport_type_duplicate_keys_and_foreign_top_keys(tmp_path: Path):
+    """Codex Pass 1 F1: malformed transport types, duplicate keys, and foreign top-level keys never leak."""
+    desired = default_desired_servers(env={})
+
+    # 1. Malformed transport type marker
+    home_t = tmp_path / "home-type"
+    (home_t / ".qwen").mkdir(parents=True)
+    (home_t / ".qwen" / "settings.json").write_text(
+        json.dumps(
+            {
+                "$version": 4,
+                "MARKER_FOREIGN_TOP_KEY_AAA": {"enabled": True},
+                "mcpServers": {
+                    "second-opinion": {"type": "MARKER_BAD_TRANSPORT_BBB", "httpUrl": "http://127.0.0.1:8080/mcp"},
+                    "playwright": desired["playwright"],
+                },
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    for extra in (("--json",), ()):
+        proc = _run_cli("--check", "--home", str(home_t), *extra)
+        assert proc.returncode == EXIT_DRIFT
+        out = proc.stdout + "\n" + proc.stderr
+        assert "MARKER_BAD_TRANSPORT_BBB" not in out
+        assert "MARKER_FOREIGN_TOP_KEY_AAA" not in out
+
+    # 2. Duplicate JSON key marker
+    home_d = tmp_path / "home-dup"
+    (home_d / ".qwen").mkdir(parents=True)
+    (home_d / ".qwen" / "settings.json").write_text(
+        '{"MARKER_DUP_KEY_CCC": 1, "MARKER_DUP_KEY_CCC": 2, "mcpServers": {}}\n',
+        encoding="utf-8",
+    )
+    for extra in (("--json",), ()):
+        proc = _run_cli("--check", "--home", str(home_d), *extra)
+        assert proc.returncode == EXIT_UNKNOWN
+        out = proc.stdout + "\n" + proc.stderr
+        assert "MARKER_DUP_KEY_CCC" not in out
+
+    # 3. Foreign top-level key name marker on valid merge/check
+    home_f = tmp_path / "home-foreign"
+    (home_f / ".qwen").mkdir(parents=True)
+    (home_f / ".qwen" / "settings.json").write_text(
+        json.dumps({"$version": 4, "MARKER_SECRET_TOP_KEY_DDD": {"a": 1}, "mcpServers": {}}) + "\n",
+        encoding="utf-8",
+    )
+    for op in ("--merge", "--check"):
+        for extra in (("--json",), ()):
+            proc = _run_cli(op, "--home", str(home_f), *extra)
+            assert proc.returncode == EXIT_CURRENT
+            out = proc.stdout + "\n" + proc.stderr
+            assert "MARKER_SECRET_TOP_KEY_DDD" not in out
+
+
+def test_corrupt_ownership_ledger_schema_bool_transport_and_mode_fail_closed(tmp_path: Path):
+    """Codex Pass 1 F3: schema=true, invalid transport, and permissive 0644 ledger fail closed."""
+    desired = default_desired_servers(env={})
+
+    def _setup_valid(name: str) -> tuple[Path, Path]:
+        home = tmp_path / name
+        home.mkdir()
+        res = merge_qwen_mcp(home, desired)
+        assert res.exit_code == EXIT_CURRENT
+        return home, home / ".qwen" / ".cpp-managed" / "mcp-ownership.json"
+
+    # (a) schema: true (bool is subclass of int in Python)
+    home_bool, ledger_bool = _setup_valid("bool-schema")
+    doc = json.loads(ledger_bool.read_text(encoding="utf-8"))
+    doc["schema"] = True
+    ledger_bool.write_text(json.dumps(doc) + "\n", encoding="utf-8")
+    ledger_bool.chmod(0o600)
+    assert check_qwen_mcp(home_bool, desired).exit_code == EXIT_UNKNOWN
+    assert merge_qwen_mcp(home_bool, desired).exit_code == EXIT_UNKNOWN
+
+    # (b) invalid transport string in ledger
+    home_tr, ledger_tr = _setup_valid("bad-transport")
+    doc = json.loads(ledger_tr.read_text(encoding="utf-8"))
+    doc["entries"]["playwright"]["transport"] = "invalid-transport-kind"
+    ledger_tr.write_text(json.dumps(doc) + "\n", encoding="utf-8")
+    ledger_tr.chmod(0o600)
+    assert check_qwen_mcp(home_tr, desired).exit_code == EXIT_UNKNOWN
+    assert merge_qwen_mcp(home_tr, desired).exit_code == EXIT_UNKNOWN
+
+    # (c) swapped valid transport disagreeing with actual entry
+    home_sw, ledger_sw = _setup_valid("swapped-transport")
+    doc = json.loads(ledger_sw.read_text(encoding="utf-8"))
+    doc["entries"]["playwright"]["transport"] = "streamable-http"
+    ledger_sw.write_text(json.dumps(doc) + "\n", encoding="utf-8")
+    ledger_sw.chmod(0o600)
+    assert check_qwen_mcp(home_sw, desired).exit_code == EXIT_UNKNOWN
+
+    # (d) permissive 0644 mode on ownership ledger
+    home_perm, ledger_perm = _setup_valid("perm-0644")
+    ledger_perm.chmod(0o644)
+    assert check_qwen_mcp(home_perm, desired).exit_code == EXIT_UNKNOWN
+    assert merge_qwen_mcp(home_perm, desired).exit_code == EXIT_UNKNOWN
+
+
+def test_default_desired_servers_preserves_query_bearing_second_opinion_url():
+    """Codex Pass 1 F4: query-bearing SECOND_OPINION_URL appends /mcp only to path."""
+    with_mcp = default_desired_servers(env={"SECOND_OPINION_URL": "https://example.invalid/mcp?tenant=demo"})
+    assert with_mcp["second-opinion"]["httpUrl"] == "https://example.invalid/mcp?tenant=demo"
+
+    root_query = default_desired_servers(env={"SECOND_OPINION_URL": "https://example.invalid?tenant=demo"})
+    assert root_query["second-opinion"]["httpUrl"] == "https://example.invalid/mcp?tenant=demo"
+
+    sub_query = default_desired_servers(env={"SECOND_OPINION_URL": "https://example.invalid/api/?tenant=demo"})
+    assert sub_query["second-opinion"]["httpUrl"] == "https://example.invalid/api/mcp?tenant=demo"
+
+
+def test_spec_json_refuses_symlinked_ancestor_directory(tmp_path: Path):
+    """Codex Pass 1 F5: --spec-json refuses regular files under symlinked ancestor directories."""
+    real_dir = tmp_path / "real-specs"
+    real_dir.mkdir()
+    spec_real = real_dir / "desired.json"
+    spec_real.write_text(json.dumps(default_desired_servers(env={})), encoding="utf-8")
+    link_dir = tmp_path / "link-specs"
+    link_dir.symlink_to(real_dir, target_is_directory=True)
+    home = tmp_path / "home"
+    home.mkdir()
+
+    proc = _run_cli("--merge", "--home", str(home), "--spec-json", str(link_dir / "desired.json"), "--json")
+    assert proc.returncode == EXIT_UNKNOWN, proc.stdout + proc.stderr
+    assert json.loads(proc.stdout)["verdict"] == "unknown"
+    assert not (home / ".qwen").exists()
+
+
+@pytest.mark.parametrize("bad_timeout", [float("inf"), float("-inf"), float("nan"), -1.0, True, 10**400])
+def test_python_api_and_adapter_validate_lock_timeout_before_fs(tmp_path: Path, bad_timeout: object):
+    """Codex Pass 1 F6: non-finite, negative, bool, and huge lock_timeout fail closed before FS access."""
+    home = tmp_path / "home"
+    home.mkdir()
+    desired = default_desired_servers(env={})
+    adapter = QwenAdapter(home, selected=True)
+
+    for res in (
+        check_qwen_mcp(home, desired, lock_timeout=bad_timeout),  # type: ignore[arg-type]
+        merge_qwen_mcp(home, desired, lock_timeout=bad_timeout),  # type: ignore[arg-type]
+        adapter.mcp_check(desired=desired, lock_timeout=bad_timeout),  # type: ignore[arg-type]
+        adapter.mcp_merge(desired=desired, lock_timeout=bad_timeout),  # type: ignore[arg-type]
+    ):
+        assert res.exit_code == EXIT_UNKNOWN
+        assert res.verdict == "unknown"
+    assert not (home / ".qwen").exists()
+
+
+def test_qwen_mcp_control_rejects_wrong_exit_and_non_bool_owned(tmp_path: Path):
+    """Codex Pass 1 F7: controls/qwen-mcp/run-case.py rejects exit-3 BAD/UNKNOWN and string owned."""
+    runner = ROOT / "controls" / "qwen-mcp" / "run-case.py"
+    env = {**os.environ, "PYTHONOPTIMIZE": "1"}
+
+    # Mutant 1: returns exit 3 for BAD/UNKNOWN cases
+    bad_exit_mutant = tmp_path / "mutant_exit3.py"
+    bad_exit_mutant.write_text(
+        "import json, sys\n"
+        "print(json.dumps({'schema': 1, 'harness': 'qwen', 'verdict': 'stale', 'exit_code': 3, 'servers': []}))\n"
+        "print('QWEN_MCP: stale', file=sys.stderr)\n"
+        "raise SystemExit(3)\n",
+        encoding="utf-8",
+    )
+    cases_dir = ROOT / "controls" / "qwen-mcp" / "cases"
+    for case_name in ("bad-missing-owned-key", "unknown-corrupt-or-symlink"):
+        proc = subprocess.run(
+            [sys.executable, str(runner), str(bad_exit_mutant), str(cases_dir / case_name)],
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert proc.returncode != 3, (case_name, proc.returncode, proc.stdout, proc.stderr)
+        assert proc.returncode != 0
+
+    # Mutant 2: returns string "false" for owned in GOOD case
+    str_owned_mutant = tmp_path / "mutant_str_owned.py"
+    str_owned_mutant.write_text(
+        "import json, sys\n"
+        "payload = {\n"
+        "  'schema': 1, 'harness': 'qwen', 'operation': 'check', 'verdict': 'current', 'exit_code': 0,\n"
+        "  'config_path': '~/.qwen/settings.json', 'health': 'unknown', 'foreign_entries_preserved': 1,\n"
+        "  'foreign_top_level_keys_preserved': 2, 'backup_path': None, 'reason': '',\n"
+        "  'servers': [\n"
+        "    {'name': 'second-opinion', 'state': 'current', 'owned': 'false',\n"
+        "     'transport': 'streamable-http', 'endpoint': 'http http://(value withheld)', 'reason': ''},\n"
+        "    {'name': 'playwright', 'state': 'current', 'owned': 'false',\n"
+        "     'transport': 'stdio', 'endpoint': 'stdio npx', 'reason': ''},\n"
+        "  ],\n"
+        "}\n"
+        "print(json.dumps(payload))\n"
+        "print('QWEN_MCP: current', file=sys.stderr)\n",
+        encoding="utf-8",
+    )
+    proc_good = subprocess.run(
+        [sys.executable, str(runner), str(str_owned_mutant), str(cases_dir / "good-valid-registration")],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc_good.returncode != 0, proc_good.stdout + proc_good.stderr
+
+
+@pytest.mark.skipif(shutil.which("make") is None, reason="make absent")
+def test_makefile_qwen_mcp_adopt_target():
+    """Codex Pass 1 F8: make qwen-mcp passes explicit server names via --adopt and rejects bare ADOPT=1."""
+    dry_multi = subprocess.run(
+        ["make", "-C", str(ROOT), "-n", "qwen-mcp", "ADOPT_SERVERS=second-opinion playwright"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert dry_multi.returncode == 0, dry_multi.stderr
+    assert "--adopt 'second-opinion'" in dry_multi.stdout
+    assert "--adopt 'playwright'" in dry_multi.stdout
+
+    dry_single = subprocess.run(
+        ["make", "-C", str(ROOT), "-n", "qwen-mcp", "ADOPT=second-opinion"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert dry_single.returncode == 0, dry_single.stderr
+    assert "--adopt 'second-opinion'" in dry_single.stdout
+
+    bare_adopt = subprocess.run(
+        ["make", "-C", str(ROOT), "qwen-mcp", "ADOPT=1"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert bare_adopt.returncode == 2
+    assert "ADOPT_SERVERS" in bare_adopt.stderr
+
+
+def test_merge_preserves_foreign_high_precision_and_subnormal_floats(tmp_path: Path):
+    """Codex Pass 1 F9: foreign float tokens (0.1234567890123456789 and 1e-400) survive merge verbatim."""
+    home = tmp_path / "home"
+    qwen_dir = home / ".qwen"
+    qwen_dir.mkdir(parents=True)
+    settings_path = qwen_dir / "settings.json"
+    settings_path.write_text(
+        '{\n'
+        '  "$version": 4,\n'
+        '  "foreignPrecision": 0.1234567890123456789,\n'
+        '  "foreignTiny": 1e-400,\n'
+        '  "mcpServers": {\n'
+        '    "foreign-num": {\n'
+        '      "command": "echo",\n'
+        '      "customWeight": 0.1234567890123456789,\n'
+        '      "customEpsilon": 1e-400\n'
+        '    }\n'
+        '  }\n'
+        '}\n',
+        encoding="utf-8",
+    )
+    settings_path.chmod(0o600)
+
+    res = merge_qwen_mcp(home, default_desired_servers(env={}))
+    assert res.exit_code == EXIT_CURRENT, res
+    raw_after = settings_path.read_text(encoding="utf-8")
+    assert '"foreignPrecision": 0.1234567890123456789' in raw_after
+    assert '"foreignTiny": 1e-400' in raw_after
+    assert '"customWeight": 0.1234567890123456789' in raw_after
+    assert '"customEpsilon": 1e-400' in raw_after

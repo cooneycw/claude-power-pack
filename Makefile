@@ -249,10 +249,15 @@ qwen-skills:
 qwen-skills-check:
 	uv run python scripts/qwen-skill-sync.py --check
 
-## verify-coverage: utility qwen-mcp - key-scoped merge of CPP-owned mcpServers entries in ~/.qwen/settings.json; it issues no CI verdict
+## verify-coverage: utility qwen-mcp - key-scoped merge of CPP-owned mcpServers entries in ~/.qwen/settings.json; pass ADOPT_SERVERS="second-opinion playwright" (or ADOPT="second-opinion") to adopt specific server keys; it issues no CI verdict
 .PHONY: qwen-mcp qwen-mcp-check test-qwen-mcp qwen-mcp-controls
+ADOPT_SERVERS ?= $(filter-out 0 1,$(ADOPT))
 qwen-mcp:
-	@python3 scripts/qwen-mcp.py --merge $(if $(filter 1,$(ADOPT)),--adopt)
+	@if [ "$(ADOPT)" = "1" ] && [ -z "$(strip $(ADOPT_SERVERS))" ]; then \
+		echo "qwen-mcp: pass explicit server name(s), e.g. make qwen-mcp ADOPT_SERVERS='second-opinion playwright' (or ADOPT=second-opinion)" >&2; \
+		exit 2; \
+	fi
+	@python3 scripts/qwen-mcp.py --merge $(foreach s,$(ADOPT_SERVERS),--adopt '$(s)')
 
 ## verify-coverage: excluded qwen-mcp-check - compares HOST ~/.qwen/settings.json mcpServers state, so its verdict depends on this box; gated by tests/test_qwen_mcp.py and controls/qwen-mcp; ci: excluded host-state-dependent
 qwen-mcp-check:

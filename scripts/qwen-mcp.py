@@ -113,7 +113,7 @@ def main(argv: list[str] | None = None) -> int:
             health="unknown (static config check only; live server not probed)",
             servers=(),
             foreign_entries_preserved=0,
-            foreign_top_level_keys=(),
+            foreign_top_level_keys_preserved=0,
             reason="Qwen MCP explicitly unselected (--selected no)",
         )
     else:
@@ -135,7 +135,7 @@ def main(argv: list[str] | None = None) -> int:
                 health="unknown (static config check only; live server not probed)",
                 servers=(),
                 foreign_entries_preserved=0,
-                foreign_top_level_keys=(),
+                foreign_top_level_keys_preserved=0,
                 reason=str(exc),
             )
         except McpConfigRefused as exc:
@@ -149,7 +149,7 @@ def main(argv: list[str] | None = None) -> int:
                 health="unknown (static config check only; live server not probed)",
                 servers=(),
                 foreign_entries_preserved=0,
-                foreign_top_level_keys=(),
+                foreign_top_level_keys_preserved=0,
                 reason=str(exc),
             )
         else:

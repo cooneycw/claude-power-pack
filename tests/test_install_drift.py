@@ -2674,3 +2674,127 @@ def test_qwen_skills_arm_reports_not_applicable_absent_current_hand_edited_and_u
     quiet_proc = _run_from_cwd(checkout, home, ext_cwd, "--quiet")
     assert quiet_proc.returncode == 0
     assert "Qwen skills drift (hand-edited" in quiet_proc.stdout
+
+
+@pytest.mark.parametrize(
+    ("case_name", "raw_json", "rc", "extra_args"),
+    [
+        (
+            "members-below-packages",
+            json.dumps(
+                {
+                    "exit_code": 0,
+                    "coverage": "qwen-host-verified",
+                    "results": [
+                        {
+                            "harness": "qwen",
+                            "selected": True,
+                            "exit_code": 0,
+                            "revision": "abc1234",
+                            "reason": "",
+                            "after": {
+                                "state": "current",
+                                "expected_packages": 31,
+                                "expected_members": 1,
+                                "examined_members": 1,
+                                "conflicts": [],
+                            },
+                        }
+                    ],
+                }
+            ),
+            0,
+            (),
+        ),
+        (
+            "duplicate-contradictory-state",
+            (
+                '{"exit_code": 0, "coverage": "qwen-host-verified", "results": [{'
+                '"harness": "qwen", "selected": true, "exit_code": 0, "revision": "abc1234", "reason": "", '
+                '"after": {"state": "hand-edited", "state": "current", '
+                '"expected_packages": 31, "expected_members": 45, "examined_members": 45, "conflicts": []}}]}'
+            ),
+            0,
+            (),
+        ),
+        (
+            "non-standard-nan",
+            (
+                '{"exit_code": 0, "coverage": "qwen-host-verified", "extra": NaN, "results": [{'
+                '"harness": "qwen", "selected": true, "exit_code": 0, "revision": "abc1234", "reason": "", '
+                '"after": {"state": "current", '
+                '"expected_packages": 31, "expected_members": 45, "examined_members": 45, "conflicts": []}}]}'
+            ),
+            0,
+            (),
+        ),
+        (
+            "selection-disagreement-no-current",
+            json.dumps(
+                {
+                    "exit_code": 0,
+                    "coverage": "qwen-host-verified",
+                    "results": [
+                        {
+                            "harness": "qwen",
+                            "selected": True,
+                            "exit_code": 0,
+                            "revision": "abc1234",
+                            "reason": "",
+                            "after": {
+                                "state": "current",
+                                "expected_packages": 31,
+                                "expected_members": 45,
+                                "examined_members": 45,
+                                "conflicts": [],
+                            },
+                        }
+                    ],
+                }
+            ),
+            0,
+            ("--qwen-selected", "no"),
+        ),
+    ],
+)
+def test_qwen_option_b_invalid_evidence_fails_closed_under_pythonoptimize(
+    tmp_path: Path, case_name: str, raw_json: str, rc: int, extra_args: tuple[str, ...]
+) -> None:
+    """Codex Pass 1 F2: under PYTHONOPTIMIZE=1, bad counts, duplicate keys, NaN, and selection conflict fail closed."""
+    checkout = _make_checkout(tmp_path / f"checkout-{case_name}")
+    home = tmp_path / f"home-{case_name}"
+    home.mkdir()
+    fake_sync = checkout / "scripts" / "qwen-skill-sync.py"
+    fake_sync.write_text(
+        f"import sys\nsys.stdout.write({raw_json!r} + '\\n')\nsys.exit({rc})\n",
+        encoding="utf-8",
+    )
+    fake_sync.chmod(0o755)
+
+    env = {
+        "PATH": os.environ["PATH"],
+        "HOME": str(home),
+        "CPP_INSTALL_DRIFT_HOME": str(home),
+        "CPP_INSTALL_DRIFT_CHECKOUT": str(checkout),
+        "PYTHONOPTIMIZE": "1",
+    }
+    json_proc = subprocess.run(
+        ["bash", str(SCRIPT), "--json", *extra_args],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert json_proc.returncode == 0, json_proc.stderr
+    payload = json.loads(json_proc.stdout)
+    assert payload["qwen_skills"]["state"] == "unknown", (case_name, payload)
+    assert payload["verdict"] != "ok", (case_name, payload)
+
+    report_proc = subprocess.run(
+        ["bash", str(SCRIPT), *extra_args],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert "INSTALL_DRIFT: ok" not in report_proc.stdout

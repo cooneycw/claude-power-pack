@@ -168,22 +168,42 @@ def main() -> int:
         if scenario in ("valid", "merge-preserves-foreign") and result.returncode == 0:
             report = json.loads(result.stdout)
             expected_op = "merge" if is_merge else "check"
-            require(report["schema"] == 1 and report["harness"] == "qwen", f"bad report header: {report}")
             require(
-                report["operation"] == expected_op,
-                f"expected operation {expected_op!r}, got {report['operation']!r}",
+                type(report.get("schema")) is int and report["schema"] == 1 and report.get("harness") == "qwen",
+                f"bad report header: {report}",
             )
-            require(report["verdict"] == "current" and report["exit_code"] == 0, f"not current: {report}")
-            require(report["foreign_entries_preserved"] == 1, f"foreign entry count wrong: {report}")
             require(
-                report["foreign_top_level_keys"] == ["$version", "userPrefs"],
-                f"foreign top keys wrong: {report}",
+                report.get("operation") == expected_op,
+                f"expected operation {expected_op!r}, got {report.get('operation')!r}",
             )
-            require("unknown" in report["health"].lower(), f"static check must not claim live health: {report}")
+            require(
+                report.get("verdict") == "current"
+                and type(report.get("exit_code")) is int
+                and report["exit_code"] == 0,
+                f"not current: {report}",
+            )
+            require(
+                type(report.get("foreign_entries_preserved")) is int
+                and report["foreign_entries_preserved"] == 1,
+                f"foreign entry count wrong: {report}",
+            )
+            require(
+                type(report.get("foreign_top_level_keys_preserved")) is int
+                and report["foreign_top_level_keys_preserved"] == 2,
+                f"foreign top key count wrong: {report}",
+            )
+            require("userPrefs" not in result.stdout and "userPrefs" not in result.stderr, "foreign top key leaked")
+            require(
+                isinstance(report.get("health"), str) and "unknown" in report["health"].lower(),
+                f"static check must not claim live health: {report}",
+            )
             by_name = {s["name"]: s for s in report["servers"]}
             require(set(by_name) == {"second-opinion", "playwright"}, f"unexpected server set: {by_name}")
             require(
-                all(s["state"] == "current" and s["owned"] for s in by_name.values()),
+                all(
+                    s.get("state") == "current" and type(s.get("owned")) is bool and s["owned"] is True
+                    for s in by_name.values()
+                ),
                 f"servers not current: {by_name}",
             )
             require(
@@ -219,7 +239,8 @@ def main() -> int:
             require((ledger_path.stat().st_mode & 0o777) == 0o600, "mcp-ownership.json mode is not 0600")
             ledger = json.loads(ledger_path.read_text(encoding="utf-8"))
             require(
-                ledger.get("schema") == 1
+                type(ledger.get("schema")) is int
+                and ledger["schema"] == 1
                 and ledger.get("producer") == "claude-power-pack"
                 and ledger.get("harness") == "qwen",
                 f"bad ownership ledger header: {ledger}",
@@ -237,7 +258,8 @@ def main() -> int:
                     f"ledger transport disagrees with report for {name}",
                 )
 
-        if scenario in ("stale-sse", "missing-owned", "hand-edited", "foreign-collision") and result.returncode == 1:
+        if scenario in ("stale-sse", "missing-owned", "hand-edited", "foreign-collision") and result.returncode != 0:
+            require(result.returncode == 1, f"expected exit 1 for {scenario}, got {result.returncode}")
             report = json.loads(result.stdout)
             expected_verdict = {
                 "stale-sse": "unsupported-transport",
@@ -246,9 +268,35 @@ def main() -> int:
                 "foreign-collision": "unmanaged",
             }[scenario]
             require(
-                report["verdict"] == expected_verdict,
-                f"expected verdict {expected_verdict!r}, got {report['verdict']!r}",
+                type(report.get("schema")) is int and report["schema"] == 1 and report.get("harness") == "qwen",
+                f"bad report header for {scenario}: {report}",
             )
+            require(
+                type(report.get("exit_code")) is int and report["exit_code"] == 1,
+                f"bad exit_code field for {scenario}: {report}",
+            )
+            require(
+                report.get("verdict") == expected_verdict,
+                f"expected verdict {expected_verdict!r}, got {report.get('verdict')!r}",
+            )
+            require(
+                isinstance(report.get("servers"), list)
+                and all(type(s.get("owned")) is bool for s in report["servers"]),
+                f"non-bool owned field for {scenario}: {report}",
+            )
+
+        if scenario == "corrupt-or-symlink" and result.returncode != 0:
+            require(result.returncode == 4, f"expected exit 4 for {scenario}, got {result.returncode}")
+            report = json.loads(result.stdout)
+            require(
+                type(report.get("schema")) is int and report["schema"] == 1 and report.get("harness") == "qwen",
+                f"bad report header for {scenario}: {report}",
+            )
+            require(
+                type(report.get("exit_code")) is int and report["exit_code"] == 4,
+                f"bad exit_code field for {scenario}: {report}",
+            )
+            require(report.get("verdict") == "unknown", f"expected unknown verdict, got {report}")
 
         print(result.stdout, end="")
         print(result.stderr, end="", file=sys.stderr)

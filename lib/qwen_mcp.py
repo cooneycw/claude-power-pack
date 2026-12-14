@@ -31,9 +31,10 @@ from collections.abc import Mapping
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any, Iterator
-from urllib.parse import urlsplit
+from urllib.parse import urlsplit, urlunsplit
 
 EXIT_CURRENT = 0
 EXIT_DRIFT = 1
@@ -43,10 +44,13 @@ EXIT_NOT_APPLICABLE = 5
 
 MAX_CONFIG_BYTES = 4 * 1024 * 1024
 MAX_JSON_DEPTH = 64
+MAX_LOCK_TIMEOUT = 3600.0
 
 DEFAULT_SECOND_OPINION_URL = "http://127.0.0.1:8080"
 _SAFE_CMD = re.compile(r"[A-Za-z0-9._-]+")
 _DNS_LABEL = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$")
+_JSON_NUM_RE = re.compile(r"^-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?$")
+_VALID_OWNED_TRANSPORTS = frozenset(("stdio", "streamable-http"))
 
 _DIR_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
 _FILE_READ_FLAGS = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
@@ -85,7 +89,7 @@ class QwenMcpReport:
     health: str
     servers: tuple[ServerStatus, ...]
     foreign_entries_preserved: int
-    foreign_top_level_keys: tuple[str, ...]
+    foreign_top_level_keys_preserved: int
     backup_path: str | None = None
     reason: str = ""
 
@@ -93,17 +97,54 @@ class QwenMcpReport:
         return asdict(self)
 
 
+class _RawJsonFloat:
+    """Lossless JSON floating-point token wrapper preserving exact numeric text."""
+
+    __slots__ = ("raw", "value")
+
+    def __init__(self, raw: str) -> None:
+        if _JSON_NUM_RE.fullmatch(raw) is None:
+            raise ValueError("invalid JSON number")
+        try:
+            dec = Decimal(raw)
+        except InvalidOperation as exc:
+            raise ValueError("invalid JSON number") from exc
+        if not dec.is_finite():
+            raise ValueError("non-standard JSON float")
+        self.raw = raw
+        self.value = dec
+
+    def __eq__(self, other: object) -> bool:
+        if isinstance(other, _RawJsonFloat):
+            return self.raw == other.raw
+        if isinstance(other, Decimal):
+            return self.value == other
+        return NotImplemented
+
+
+def _validate_lock_timeout(timeout: object) -> float:
+    if isinstance(timeout, bool) or not isinstance(timeout, (int, float)):
+        raise McpConfigUnknown("lock_timeout must be a finite number between 0 and 3600")
+    try:
+        val = float(timeout)
+    except OverflowError as exc:
+        raise McpConfigUnknown("lock_timeout must be a finite number between 0 and 3600") from exc
+    if not math.isfinite(val) or not (0.0 <= val <= MAX_LOCK_TIMEOUT):
+        raise McpConfigUnknown("lock_timeout must be a finite number between 0 and 3600")
+    return val
+
+
 def _reject_duplicate_json_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     out: dict[str, Any] = {}
     for key, value in pairs:
         if key in out:
-            raise ValueError(f"duplicate JSON object key {key!r}")
+            raise ValueError("duplicate JSON object key")
         out[key] = value
     return out
 
 
-def _reject_json_constant(token: str) -> Any:
-    raise ValueError(f"non-standard JSON constant {token!r}")
+def _reject_json_constant(_token: str) -> Any:
+    raise ValueError("non-standard JSON constant")
 
 
 def _exceeds_json_depth(value: Any, limit: int = MAX_JSON_DEPTH) -> bool:
@@ -130,11 +171,71 @@ def _has_non_finite_float(value: Any) -> bool:
         if isinstance(current, float):
             if not math.isfinite(current):
                 return True
+        elif isinstance(current, Decimal):
+            if not current.is_finite():
+                return True
+        elif isinstance(current, _RawJsonFloat):
+            if not current.value.is_finite():
+                return True
         elif isinstance(current, dict):
             stack.extend(current.values())
         elif isinstance(current, list):
             stack.extend(current)
     return False
+
+
+def _dumps_json_exact(value: Any, *, indent: int | None, _level: int = 0) -> str:
+    """Deterministic RFC 8259 serializer preserving exact foreign JSON float tokens."""
+    if value is None:
+        return "null"
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, int):
+        return str(value)
+    if isinstance(value, _RawJsonFloat):
+        return value.raw
+    if isinstance(value, Decimal):
+        if not value.is_finite():
+            raise ValueError("non-standard JSON float")
+        return str(value)
+    if isinstance(value, float):
+        if not math.isfinite(value):
+            raise ValueError("non-standard JSON float")
+        return json.dumps(value, allow_nan=False)
+    if isinstance(value, str):
+        return json.dumps(value)
+    if isinstance(value, (list, tuple)):
+        if not value:
+            return "[]"
+        if indent is None:
+            return "[" + ",".join(_dumps_json_exact(item, indent=None) for item in value) + "]"
+        pad = " " * (indent * (_level + 1))
+        close_pad = " " * (indent * _level)
+        inner = ",\n".join(f"{pad}{_dumps_json_exact(item, indent=indent, _level=_level + 1)}" for item in value)
+        return f"[\n{inner}\n{close_pad}]"
+    if isinstance(value, Mapping):
+        if not value:
+            return "{}"
+        keys = sorted(value.keys())
+        for key in keys:
+            if not isinstance(key, str):
+                raise TypeError("JSON object keys must be strings")
+        if indent is None:
+            return (
+                "{"
+                + ",".join(
+                    f"{json.dumps(k)}:{_dumps_json_exact(value[k], indent=None)}" for k in keys
+                )
+                + "}"
+            )
+        pad = " " * (indent * (_level + 1))
+        close_pad = " " * (indent * _level)
+        inner = ",\n".join(
+            f"{pad}{json.dumps(k)}: {_dumps_json_exact(value[k], indent=indent, _level=_level + 1)}"
+            for k in keys
+        )
+        return f"{{\n{inner}\n{close_pad}}}"
+    raise TypeError(f"unsupported JSON value type: {type(value).__name__}")
 
 
 def _parse_json_object(raw: bytes, label: str) -> dict[str, Any]:
@@ -147,11 +248,15 @@ def _parse_json_object(raw: bytes, label: str) -> dict[str, Any]:
             text,
             object_pairs_hook=_reject_duplicate_json_keys,
             parse_constant=_reject_json_constant,
+            parse_float=_RawJsonFloat,
         )
     except RecursionError as exc:
         raise McpConfigUnknown(f"{label}: JSON nesting exceeds limit ({MAX_JSON_DEPTH})") from exc
     except ValueError as exc:
-        raise McpConfigUnknown(f"{label}: invalid JSON ({exc})") from exc
+        msg = str(exc)
+        if msg in ("duplicate JSON object key", "non-standard JSON constant", "non-standard JSON float"):
+            raise McpConfigUnknown(f"{label}: {msg}") from exc
+        raise McpConfigUnknown(f"{label}: invalid JSON syntax") from exc
     if not isinstance(parsed, dict):
         raise McpConfigUnknown(f"{label}: root must be a JSON object")
     if _exceeds_json_depth(parsed):
@@ -167,9 +272,9 @@ def _serialize_and_validate_json(doc: Mapping[str, Any], label: str) -> bytes:
     if _has_non_finite_float(doc):
         raise McpConfigUnknown(f"{label}: non-standard JSON float refused")
     try:
-        text = json.dumps(doc, sort_keys=True, indent=2, allow_nan=False) + "\n"
+        text = _dumps_json_exact(doc, indent=2) + "\n"
     except (ValueError, TypeError) as exc:
-        raise McpConfigUnknown(f"{label}: cannot serialize JSON ({exc})") from exc
+        raise McpConfigUnknown(f"{label}: cannot serialize JSON") from exc
     payload = text.encode("utf-8")
     if len(payload) > MAX_CONFIG_BYTES:
         raise McpConfigUnknown(
@@ -179,42 +284,44 @@ def _serialize_and_validate_json(doc: Mapping[str, Any], label: str) -> bytes:
 
 
 def read_spec_json_file(path: Path) -> dict[str, Any]:
-    """Read an explicit `--spec-json` file non-blockingly without following symlinks."""
-    if "\0" in str(path):
-        raise McpConfigUnknown("--spec-json: invalid NUL byte in path")
+    """Read an explicit `--spec-json` file non-blockingly without following any symlink."""
+    raw_path = str(path)
+    if not raw_path or "\0" in raw_path or ".." in path.parts:
+        raise McpConfigUnknown("--spec-json: invalid path")
+    full_path = path if path.is_absolute() else (Path.cwd() / path)
+    parts = [p for p in full_path.parts[1:] if p and p != "/"]
+    if not parts:
+        raise McpConfigUnknown("--spec-json: non-regular file refused (FIFO/socket/device/directory)")
+    dir_parts, file_name = parts[:-1], parts[-1]
+    cur_fd: int | None = None
     try:
-        fd = os.open(path, _FILE_READ_FLAGS)
-    except FileNotFoundError as exc:
-        raise McpConfigUnknown("--spec-json: file not found") from exc
+        cur_fd = os.open("/", os.O_RDONLY | os.O_DIRECTORY)
+        for part in dir_parts:
+            try:
+                next_fd = os.open(part, _DIR_FLAGS, dir_fd=cur_fd)
+            except FileNotFoundError as exc:
+                raise McpConfigUnknown("--spec-json: file not found") from exc
+            except OSError as exc:
+                if exc.errno in (errno.ELOOP, errno.ENOTDIR):
+                    raise McpConfigUnknown("--spec-json: symlink ancestor refused") from exc
+                raise McpConfigUnknown(
+                    f"--spec-json: cannot open ({exc.strerror or type(exc).__name__})"
+                ) from exc
+            os.close(cur_fd)
+            cur_fd = next_fd
+        raw, _mode = _read_regular_file(cur_fd, file_name, "--spec-json")
+        if raw is None:
+            raise McpConfigUnknown("--spec-json: file not found")
+        return _parse_json_object(raw, "--spec-json")
     except OSError as exc:
-        if exc.errno in (errno.ELOOP, errno.ENOTDIR):
-            raise McpConfigUnknown("--spec-json: symlink target refused") from exc
         raise McpConfigUnknown(f"--spec-json: cannot open ({exc.strerror or type(exc).__name__})") from exc
-    try:
-        info = os.fstat(fd)
-        if not stat.S_ISREG(info.st_mode):
-            raise McpConfigUnknown("--spec-json: non-regular file refused (FIFO/socket/device/directory)")
-        if info.st_size > MAX_CONFIG_BYTES:
-            raise McpConfigUnknown(f"--spec-json: exceeds maximum supported size ({MAX_CONFIG_BYTES} bytes)")
-        chunks: list[bytes] = []
-        total = 0
-        while True:
-            chunk = os.read(fd, 65536)
-            if not chunk:
-                break
-            total += len(chunk)
-            if total > MAX_CONFIG_BYTES:
-                raise McpConfigUnknown(f"--spec-json: exceeds maximum supported size ({MAX_CONFIG_BYTES} bytes)")
-            chunks.append(chunk)
-        return _parse_json_object(b"".join(chunks), "--spec-json")
-    except OSError as exc:
-        raise McpConfigUnknown(f"--spec-json: read failed ({exc.strerror or type(exc).__name__})") from exc
     finally:
-        os.close(fd)
+        if cur_fd is not None:
+            os.close(cur_fd)
 
 
 def canonical_entry_sha256(entry: Mapping[str, Any]) -> str:
-    payload = json.dumps(entry, sort_keys=True, separators=(",", ":"), allow_nan=False).encode("utf-8")
+    payload = _dumps_json_exact(entry, indent=None).encode("utf-8")
     return hashlib.sha256(payload).hexdigest()
 
 
@@ -266,8 +373,20 @@ def redact_server_entry(entry: object) -> str:
 
 def _validate_optional_common_fields(entry: Mapping[str, Any]) -> str | None:
     timeout = entry.get("timeout")
-    if timeout is not None and (isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or timeout <= 0):
-        return "'timeout' must be a positive number"
+    if timeout is not None:
+        if isinstance(timeout, _RawJsonFloat):
+            if not timeout.value.is_finite() or timeout.value <= 0:
+                return "'timeout' must be a positive number"
+        elif isinstance(timeout, Decimal):
+            if not timeout.is_finite() or timeout <= 0:
+                return "'timeout' must be a positive number"
+        elif (
+            isinstance(timeout, bool)
+            or not isinstance(timeout, (int, float))
+            or not math.isfinite(timeout)
+            or timeout <= 0
+        ):
+            return "'timeout' must be a positive number"
     trust = entry.get("trust")
     if trust is not None and not isinstance(trust, bool):
         return "'trust' must be a boolean"
@@ -301,7 +420,7 @@ def classify_transport(entry: object) -> tuple[str, str]:
         if norm_type == "sse":
             return "unsupported-transport", "legacy SSE transport ('type: sse') is unsupported for CPP Qwen MCP"
         if norm_type not in ("stdio", "http", "streamable-http"):
-            return "unsupported-transport", f"unsupported MCP transport type {raw_type!r}"
+            return "unsupported-transport", "unsupported MCP transport type"
 
     has_cmd = "command" in entry
     has_http_url = "httpUrl" in entry
@@ -328,7 +447,7 @@ def classify_transport(entry: object) -> tuple[str, str]:
     if norm_type == "stdio" and not has_cmd:
         return "unsupported-transport", "declared type 'stdio' requires 'command' and forbids 'httpUrl'"
     if norm_type in ("http", "streamable-http") and not has_http_url:
-        return "unsupported-transport", f"declared type {raw_type!r} requires 'httpUrl' and forbids 'command'"
+        return "unsupported-transport", "declared HTTP transport type requires 'httpUrl' and forbids 'command'"
 
     common_err = _validate_optional_common_fields(entry)
     if common_err is not None:
@@ -385,8 +504,23 @@ def default_desired_servers(
 ) -> dict[str, dict[str, Any]]:
     """Standard CPP-managed Qwen MCP registrations (stdio + Streamable HTTP `httpUrl`)."""
     source_env = os.environ if env is None else env
-    raw_base = (source_env.get("SECOND_OPINION_URL") or DEFAULT_SECOND_OPINION_URL).strip().rstrip("/")
-    so_url = raw_base if raw_base.endswith("/mcp") else f"{raw_base}/mcp"
+    raw_base = (source_env.get("SECOND_OPINION_URL") or DEFAULT_SECOND_OPINION_URL).strip()
+    try:
+        parsed_base = urlsplit(raw_base)
+    except ValueError:
+        trimmed = raw_base.rstrip("/")
+        so_url = trimmed if trimmed.endswith("/mcp") else f"{trimmed}/mcp"
+    else:
+        if parsed_base.scheme in ("http", "https") and parsed_base.netloc:
+            clean_path = parsed_base.path.rstrip("/")
+            if not clean_path.endswith("/mcp"):
+                clean_path = f"{clean_path}/mcp" if clean_path else "/mcp"
+            so_url = urlunsplit(
+                (parsed_base.scheme, parsed_base.netloc, clean_path, parsed_base.query, parsed_base.fragment)
+            )
+        else:
+            trimmed = raw_base.rstrip("/")
+            so_url = trimmed if trimmed.endswith("/mcp") else f"{trimmed}/mcp"
     catalog: dict[str, dict[str, Any]] = {
         "second-opinion": {
             "httpUrl": so_url,
@@ -622,6 +756,7 @@ def _write_atomic_file(dir_fd: int, name: str, content: bytes, mode: int = 0o600
 @contextmanager
 def _coordination_lock(config_fd: int, *, write: bool, timeout: float = 5.0) -> Iterator[bool]:
     """Acquire CPP coordination lock `.cpp-skill-install.lock` inside `config_fd`."""
+    bounded_timeout = _validate_lock_timeout(timeout)
     lock_name = ".cpp-skill-install.lock"
     flags = (os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK) if write else _FILE_READ_FLAGS
     try:
@@ -643,7 +778,7 @@ def _coordination_lock(config_fd: int, *, write: bool, timeout: float = 5.0) -> 
         if not stat.S_ISREG(info.st_mode):
             raise McpConfigUnknown("coordination lock is not a regular file")
         op = (fcntl.LOCK_EX if write else fcntl.LOCK_SH) | fcntl.LOCK_NB
-        deadline = time.monotonic() + max(0.0, timeout)
+        deadline = time.monotonic() + bounded_timeout
         while True:
             try:
                 fcntl.flock(fd, op)
@@ -672,13 +807,21 @@ def _read_ownership(config_fd: int) -> dict[str, dict[str, str]]:
     if managed_fd is None:
         return {}
     try:
-        raw, _mode = _read_regular_file(managed_fd, "mcp-ownership.json", "mcp-ownership.json")
+        raw, ledger_mode = _read_regular_file(managed_fd, "mcp-ownership.json", "mcp-ownership.json")
     finally:
         os.close(managed_fd)
     if raw is None:
         return {}
+    if ledger_mode is None or (ledger_mode & 0o077) != 0:
+        raise McpConfigUnknown("mcp-ownership.json: insecure permissions (group/world access refused)")
     doc = _parse_json_object(raw, "mcp-ownership.json")
-    if doc.get("schema") != 1 or doc.get("producer") != "claude-power-pack" or doc.get("harness") != "qwen":
+    schema = doc.get("schema")
+    if (
+        type(schema) is not int
+        or schema != 1
+        or doc.get("producer") != "claude-power-pack"
+        or doc.get("harness") != "qwen"
+    ):
         raise McpConfigUnknown("mcp-ownership.json: invalid schema or producer")
     entries = doc.get("entries")
     if not isinstance(entries, dict):
@@ -689,8 +832,13 @@ def _read_ownership(config_fd: int) -> dict[str, dict[str, str]]:
             raise McpConfigUnknown("mcp-ownership.json: malformed entry")
         sha = row.get("sha256")
         transport = row.get("transport")
-        if not isinstance(sha, str) or not re.fullmatch(r"[0-9a-f]{64}", sha) or not isinstance(transport, str):
-            raise McpConfigUnknown(f"mcp-ownership.json: malformed digest for {name!r}")
+        if (
+            not isinstance(sha, str)
+            or not re.fullmatch(r"[0-9a-f]{64}", sha)
+            or not isinstance(transport, str)
+            or transport not in _VALID_OWNED_TRANSPORTS
+        ):
+            raise McpConfigUnknown("mcp-ownership.json: malformed digest or transport")
         validated[name] = {"sha256": sha, "transport": transport}
     return validated
 
@@ -747,14 +895,14 @@ def _write_backup(config_fd: int, raw: bytes, *, source_mode: int | None = None)
         os.close(managed_fd)
 
 
-def _extract_mcp_servers(doc: Mapping[str, Any]) -> tuple[dict[str, Any], tuple[str, ...]]:
-    foreign_top = tuple(sorted(k for k in doc if k != "mcpServers"))
+def _extract_mcp_servers(doc: Mapping[str, Any]) -> tuple[dict[str, Any], int]:
+    foreign_top_count = sum(1 for k in doc if k != "mcpServers")
     if "mcpServers" not in doc:
-        return {}, foreign_top
+        return {}, foreign_top_count
     raw_servers = doc["mcpServers"]
     if not isinstance(raw_servers, dict):
         raise McpConfigUnknown("settings.json: 'mcpServers' must be a JSON object")
-    return dict(raw_servers), foreign_top
+    return dict(raw_servers), foreign_top_count
 
 
 def _aggregate_verdict(statuses: tuple[ServerStatus, ...]) -> tuple[str, int]:
@@ -832,6 +980,8 @@ def _evaluate_servers(
                     reason="owned MCP entry was modified outside CPP; pass --adopt to overwrite with backup",
                     owned=True,
                 ))
+            elif owned[name]["transport"] != transport:
+                raise McpConfigUnknown("mcp-ownership.json: recorded transport disagrees with settings.json")
             elif actual_sha != want_sha:
                 statuses.append(ServerStatus(
                     name=name,
@@ -861,6 +1011,8 @@ def _evaluate_servers(
                     reason="owned MCP entry was modified outside CPP",
                     owned=True,
                 ))
+            elif owned[name]["transport"] != transport:
+                raise McpConfigUnknown("mcp-ownership.json: recorded transport disagrees with settings.json")
             else:
                 statuses.append(ServerStatus(
                     name=name,
@@ -901,6 +1053,7 @@ def check_qwen_mcp(
     config_rel = "~/.qwen/settings.json"
     health_note = "unknown (static config check only; live server not probed)"
     try:
+        bounded_timeout = _validate_lock_timeout(lock_timeout)
         _validate_desired_specs(desired)
         _check_deferred(home, deferred)
         with _open_config_dir(home, create=False) as config_fd:
@@ -920,53 +1073,53 @@ def check_qwen_mcp(
                     return QwenMcpReport(
                         schema=1, harness="qwen", operation="check", verdict="absent",
                         exit_code=EXIT_DRIFT, config_path=config_rel, health=health_note,
-                        servers=statuses, foreign_entries_preserved=0, foreign_top_level_keys=(),
+                        servers=statuses, foreign_entries_preserved=0, foreign_top_level_keys_preserved=0,
                         reason="Qwen config directory is absent",
                     )
                 return QwenMcpReport(
                     schema=1, harness="qwen", operation="check", verdict="not-applicable",
                     exit_code=EXIT_NOT_APPLICABLE, config_path=config_rel, health=health_note,
-                    servers=(), foreign_entries_preserved=0, foreign_top_level_keys=(),
+                    servers=(), foreign_entries_preserved=0, foreign_top_level_keys_preserved=0,
                     reason="no Qwen installation or managed MCP ledger present",
                 )
-            raw_cfg, owned = _read_consistent_state(config_fd, lock_timeout=lock_timeout)
+            raw_cfg, owned = _read_consistent_state(config_fd, lock_timeout=bounded_timeout)
             if raw_cfg is None and not owned and not selected:
                 return QwenMcpReport(
                     schema=1, harness="qwen", operation="check", verdict="not-applicable",
                     exit_code=EXIT_NOT_APPLICABLE, config_path=config_rel, health=health_note,
-                    servers=(), foreign_entries_preserved=0, foreign_top_level_keys=(),
+                    servers=(), foreign_entries_preserved=0, foreign_top_level_keys_preserved=0,
                     reason="settings.json and CPP MCP ledger are absent",
                 )
             doc: dict[str, Any] = {} if raw_cfg is None else _parse_json_object(raw_cfg, "settings.json")
-            actual_servers, foreign_top = _extract_mcp_servers(doc)
+            actual_servers, foreign_top_count = _extract_mcp_servers(doc)
             statuses, foreign_count = _evaluate_servers(actual_servers, desired, owned)
             verdict, code = _aggregate_verdict(statuses)
             return QwenMcpReport(
                 schema=1, harness="qwen", operation="check", verdict=verdict,
                 exit_code=code, config_path=config_rel, health=health_note,
                 servers=statuses, foreign_entries_preserved=foreign_count,
-                foreign_top_level_keys=foreign_top,
+                foreign_top_level_keys_preserved=foreign_top_count,
                 reason="" if code == 0 else f"Qwen MCP static check verdict: {verdict}",
             )
     except McpConfigRefused as exc:
         return QwenMcpReport(
             schema=1, harness="qwen", operation="check", verdict=exc.verdict,
             exit_code=EXIT_DRIFT, config_path=config_rel, health=health_note,
-            servers=(), foreign_entries_preserved=0, foreign_top_level_keys=(),
+            servers=(), foreign_entries_preserved=0, foreign_top_level_keys_preserved=0,
             reason=str(exc),
         )
     except McpConfigUnknown as exc:
         return QwenMcpReport(
             schema=1, harness="qwen", operation="check", verdict="unknown",
             exit_code=EXIT_UNKNOWN, config_path=config_rel, health=health_note,
-            servers=(), foreign_entries_preserved=0, foreign_top_level_keys=(),
+            servers=(), foreign_entries_preserved=0, foreign_top_level_keys_preserved=0,
             reason=str(exc),
         )
     except OSError as exc:
         return QwenMcpReport(
             schema=1, harness="qwen", operation="check", verdict="unknown",
             exit_code=EXIT_UNKNOWN, config_path=config_rel, health=health_note,
-            servers=(), foreign_entries_preserved=0, foreign_top_level_keys=(),
+            servers=(), foreign_entries_preserved=0, foreign_top_level_keys_preserved=0,
             reason=f"filesystem error ({exc.strerror or type(exc).__name__})",
         )
 
@@ -983,16 +1136,17 @@ def merge_qwen_mcp(
     config_rel = "~/.qwen/settings.json"
     health_note = "unknown (static config merge only; live server not probed)"
     try:
+        bounded_timeout = _validate_lock_timeout(lock_timeout)
         _validate_desired_specs(desired)
         _check_deferred(home, deferred)
         with _open_config_dir(home, create=True) as config_fd:
             if config_fd is None:
                 raise McpConfigUnknown("cannot open or create ~/.qwen")
-            with _coordination_lock(config_fd, write=True, timeout=lock_timeout):
+            with _coordination_lock(config_fd, write=True, timeout=bounded_timeout):
                 raw_cfg, existing_mode = _read_regular_file(config_fd, "settings.json", "settings.json")
                 owned = _read_ownership(config_fd)
                 doc = {} if raw_cfg is None else _parse_json_object(raw_cfg, "settings.json")
-                actual_servers, foreign_top = _extract_mcp_servers(doc)
+                actual_servers, foreign_top_count = _extract_mcp_servers(doc)
 
                 new_servers = dict(actual_servers)
                 new_owned = dict(owned)
@@ -1109,28 +1263,28 @@ def merge_qwen_mcp(
                     schema=1, harness="qwen", operation="merge", verdict=verdict,
                     exit_code=code, config_path=config_rel, health=health_note,
                     servers=statuses, foreign_entries_preserved=foreign_count,
-                    foreign_top_level_keys=foreign_top, backup_path=backup_rel,
+                    foreign_top_level_keys_preserved=foreign_top_count, backup_path=backup_rel,
                     reason="" if code == 0 else f"Qwen MCP merge completed with unresolved drift: {verdict}",
                 )
     except McpConfigRefused as exc:
         return QwenMcpReport(
             schema=1, harness="qwen", operation="merge", verdict=exc.verdict,
             exit_code=EXIT_DRIFT, config_path=config_rel, health=health_note,
-            servers=(), foreign_entries_preserved=0, foreign_top_level_keys=(),
+            servers=(), foreign_entries_preserved=0, foreign_top_level_keys_preserved=0,
             reason=str(exc),
         )
     except McpConfigUnknown as exc:
         return QwenMcpReport(
             schema=1, harness="qwen", operation="merge", verdict="unknown",
             exit_code=EXIT_UNKNOWN, config_path=config_rel, health=health_note,
-            servers=(), foreign_entries_preserved=0, foreign_top_level_keys=(),
+            servers=(), foreign_entries_preserved=0, foreign_top_level_keys_preserved=0,
             reason=str(exc),
         )
     except OSError as exc:
         return QwenMcpReport(
             schema=1, harness="qwen", operation="merge", verdict="unknown",
             exit_code=EXIT_UNKNOWN, config_path=config_rel, health=health_note,
-            servers=(), foreign_entries_preserved=0, foreign_top_level_keys=(),
+            servers=(), foreign_entries_preserved=0, foreign_top_level_keys_preserved=0,
             reason=f"filesystem error ({exc.strerror or type(exc).__name__})",
         )
 
@@ -1143,8 +1297,8 @@ def render_human(report: QwenMcpReport, *, quiet: bool = False) -> str:
         f"  health: {report.health}",
         f"  foreign mcpServers preserved: {report.foreign_entries_preserved}",
     ]
-    if report.foreign_top_level_keys:
-        lines.append(f"  foreign top-level keys preserved: {', '.join(report.foreign_top_level_keys)}")
+    if report.foreign_top_level_keys_preserved:
+        lines.append(f"  foreign top-level keys preserved: {report.foreign_top_level_keys_preserved}")
     if report.backup_path:
         lines.append(f"  backup: {report.backup_path}")
     for srv in report.servers:

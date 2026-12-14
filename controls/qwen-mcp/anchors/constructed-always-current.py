@@ -15,7 +15,7 @@ payload = {
     "config_path": "~/.qwen/settings.json",
     "exit_code": 0,
     "foreign_entries_preserved": 1,
-    "foreign_top_level_keys": ["$version", "userPrefs"],
+    "foreign_top_level_keys_preserved": 2,
     "harness": "qwen",
     "health": "unknown (static config check only; live server not probed)",
     "operation": "check",
