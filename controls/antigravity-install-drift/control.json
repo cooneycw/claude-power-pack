@@ -1,7 +1,9 @@
 {
   "gate": "scripts/install-drift.sh",
   "invocation": [
-    "python3",
+    "uv",
+    "run",
+    "python",
     "controls/antigravity-install-drift/run-case.py",
     "{gate}",
     "{case}"
