@@ -39,6 +39,7 @@ MAX_STDERR_BYTES = 2 * 1024 * 1024
 MAX_QUOTA_INT = 10**12
 MAX_SCOPE_INT = 10**12
 MAX_TIMESTAMP_INT = 10**15
+MAX_JSON_DEPTH = 128
 PREMIUM_STATES = frozenset({"known", "unknown", "exhausted"})
 EXEC_DISALLOWED_TOOLS = ("WebFetch", "WebSearch")
 PROHIBITED_WEB_BLOCK_TYPES = frozenset({"server_tool_use", "web_search_tool_result", "web_fetch_tool_result"})
@@ -50,6 +51,24 @@ TOOL_RESULT_CONTENT_TYPES = frozenset({"text", "image", "document"})
 
 class CopilotUnavailable(ValueError):
     """The requested run cannot establish its contract."""
+
+
+def _exceeds_json_depth(value: object, max_depth: int = MAX_JSON_DEPTH) -> bool:
+    """Iteratively verify JSON nesting depth without consuming Python call-stack frames."""
+    stack: list[tuple[object, int]] = [(value, 0)]
+    while stack:
+        current, depth = stack.pop()
+        if depth > max_depth:
+            return True
+        if isinstance(current, dict):
+            for child in current.values():
+                if isinstance(child, (dict, list, tuple)):
+                    stack.append((child, depth + 1))
+        elif isinstance(current, (list, tuple)):
+            for child in current:
+                if isinstance(child, (dict, list, tuple)):
+                    stack.append((child, depth + 1))
+    return False
 
 
 def strict_json_loads(raw: str | bytes, *, context: str = "JSON") -> object:
@@ -67,11 +86,14 @@ def strict_json_loads(raw: str | bytes, *, context: str = "JSON") -> object:
         raise CopilotUnavailable(f"{context} contains nonstandard JSON constant")
 
     try:
-        return json.loads(raw, object_pairs_hook=_no_duplicate_keys, parse_constant=_no_nonstandard_constant)
+        parsed = json.loads(raw, object_pairs_hook=_no_duplicate_keys, parse_constant=_no_nonstandard_constant)
     except CopilotUnavailable:
         raise
     except (ValueError, RecursionError, TypeError, UnicodeDecodeError):
         raise CopilotUnavailable(f"{context} is malformed") from None
+    if _exceeds_json_depth(parsed, MAX_JSON_DEPTH):
+        raise CopilotUnavailable(f"{context} exceeds maximum JSON nesting depth")
+    return parsed
 
 
 def validate_timeout(value: object) -> float:
@@ -452,7 +474,7 @@ def git_marker_above(path: Path) -> Path | None:
     Deliberately conservative (review pass 3): ANY `.git` entry counts - a
     directory, a worktree file, or a plain file with unrelated text.
     """
-    resolved = path.resolve()
+    resolved = _resolve_physical_path(path)
     marker = _git_marker_on_path(resolved)
     if marker is not None:
         return marker
@@ -479,17 +501,16 @@ def _check_temp_candidate(raw: str | Path) -> Path:
             f"temporary directory is inside a git worktree or its .git (a .git entry at {marker}); "
             "set TMPDIR outside it"
         )
-    # Also check lexical path (without collapsing `..` through symlinks first,
-    # since physical resolution above already resolved symlinks accurately).
-    raw_path = Path(raw)
-    if ".." not in raw_path.parts:
-        lexical = Path(os.path.abspath(str(raw_path)))
-        lex_marker = _git_marker_on_path(lexical)
-        if lex_marker is not None:
-            raise CopilotUnavailable(
-                f"temporary directory is inside a git worktree or its .git (a .git entry at {lex_marker}); "
-                "set TMPDIR outside it"
-            )
+    # Independently check the normalized lexical path for every candidate, even
+    # when `..` appears, so a checkout-local `alias/../scratch` traversing via a
+    # checkout cannot escape lexical containment.
+    lexical = Path(os.path.abspath(str(raw)))
+    lex_marker = _git_marker_on_path(lexical)
+    if lex_marker is not None:
+        raise CopilotUnavailable(
+            f"temporary directory is inside a git worktree or its .git (a .git entry at {lex_marker}); "
+            "set TMPDIR outside it"
+        )
     if not physical.is_dir():
         raise CopilotUnavailable("temporary directory unavailable")
     return physical
@@ -716,6 +737,104 @@ def _validate_assistant_part(part: dict, *, read_only: bool, tools: list[str] | 
                 tools.append(name)
 
 
+def _validate_media_source(
+    item_type: str,
+    source: object,
+    *,
+    read_only: bool,
+    allow_nested_content: bool = True,
+) -> None:
+    """Strictly validate image/document source payload variants inside tool_result.content."""
+    if not isinstance(source, dict):
+        raise CopilotUnavailable("child emitted malformed tool_result")
+    src_type = source.get("type")
+    if not isinstance(src_type, str):
+        raise CopilotUnavailable("child emitted malformed tool_result")
+    if item_type == "image":
+        if src_type == "base64":
+            if (
+                set(source) != {"type", "media_type", "data"}
+                or not isinstance(source.get("media_type"), str)
+                or not source["media_type"].strip()
+                or not isinstance(source.get("data"), str)
+            ):
+                raise CopilotUnavailable("child emitted malformed tool_result")
+            return
+        if src_type == "url":
+            if (
+                set(source) != {"type", "url"}
+                or not isinstance(source.get("url"), str)
+                or not source["url"].strip()
+            ):
+                raise CopilotUnavailable("child emitted malformed tool_result")
+            return
+        if src_type == "file":
+            if (
+                set(source) != {"type", "file_id"}
+                or not isinstance(source.get("file_id"), str)
+                or not source["file_id"].strip()
+            ):
+                raise CopilotUnavailable("child emitted malformed tool_result")
+            return
+        raise CopilotUnavailable("child emitted malformed tool_result")
+
+    if item_type == "document":
+        if src_type in ("base64", "text"):
+            if (
+                set(source) != {"type", "media_type", "data"}
+                or not isinstance(source.get("media_type"), str)
+                or not source["media_type"].strip()
+                or not isinstance(source.get("data"), str)
+            ):
+                raise CopilotUnavailable("child emitted malformed tool_result")
+            return
+        if src_type == "url":
+            if (
+                set(source) != {"type", "url"}
+                or not isinstance(source.get("url"), str)
+                or not source["url"].strip()
+            ):
+                raise CopilotUnavailable("child emitted malformed tool_result")
+            return
+        if src_type == "file":
+            if (
+                set(source) != {"type", "file_id"}
+                or not isinstance(source.get("file_id"), str)
+                or not source["file_id"].strip()
+            ):
+                raise CopilotUnavailable("child emitted malformed tool_result")
+            return
+        if src_type == "content" and allow_nested_content:
+            if set(source) != {"type", "content"}:
+                raise CopilotUnavailable("child emitted malformed tool_result")
+            nested = source.get("content")
+            if isinstance(nested, str):
+                return
+            if not isinstance(nested, list):
+                raise CopilotUnavailable("child emitted malformed tool_result")
+            for sub in nested:
+                if not isinstance(sub, dict):
+                    raise CopilotUnavailable("child emitted malformed tool_result")
+                sub_type = sub.get("type")
+                if not isinstance(sub_type, str):
+                    raise CopilotUnavailable("child emitted malformed tool_result")
+                if sub_type in PROHIBITED_WEB_BLOCK_TYPES:
+                    if read_only:
+                        raise CopilotUnavailable("child attempted a tool outside the read-only set")
+                    raise CopilotUnavailable("child attempted a disallowed web tool")
+                if sub_type == "text":
+                    if not isinstance(sub.get("text"), str):
+                        raise CopilotUnavailable("child emitted malformed tool_result")
+                elif sub_type == "image":
+                    _validate_media_source("image", sub.get("source"), read_only=read_only, allow_nested_content=False)
+                else:
+                    raise CopilotUnavailable("child emitted unrecognised tool_result content block")
+            return
+        raise CopilotUnavailable("child emitted malformed tool_result")
+
+    raise CopilotUnavailable("child emitted malformed tool_result")
+
+
 def _validate_user_part(part: dict, *, read_only: bool) -> None:
     part_type = part.get("type")
     if not isinstance(part_type, str):
@@ -751,8 +870,8 @@ def _validate_user_part(part: dict, *, read_only: bool) -> None:
                         raise CopilotUnavailable("child emitted unrecognised tool_result content block")
                     if item_type == "text" and not isinstance(item.get("text"), str):
                         raise CopilotUnavailable("child emitted malformed tool_result")
-                    if item_type in ("image", "document") and not isinstance(item.get("source"), dict):
-                        raise CopilotUnavailable("child emitted malformed tool_result")
+                    if item_type in ("image", "document"):
+                        _validate_media_source(item_type, item.get("source"), read_only=read_only)
             elif not isinstance(content_val, str):
                 raise CopilotUnavailable("child emitted malformed tool_result")
 
@@ -1041,6 +1160,29 @@ def launch(
             remove_snapshot(target)
 
 
+def _exec_git_context(resolved_cwd: Path) -> dict[str, str] | None:
+    """Capture resolved git worktree root and pre-exec HEAD when cwd is inside a git repo."""
+    if shutil.which("git") is None:
+        return None
+    top = subprocess.run(
+        ["git", "-C", str(resolved_cwd), "rev-parse", "--show-toplevel"],
+        text=True, capture_output=True, check=False,
+    )
+    if top.returncode != 0 or not top.stdout.strip():
+        return None
+    head = subprocess.run(
+        ["git", "-C", str(resolved_cwd), "rev-parse", "--verify", "HEAD^{commit}"],
+        text=True, capture_output=True, check=False,
+    )
+    head_sha = head.stdout.strip()
+    if head.returncode != 0 or not re.fullmatch(r"[0-9a-f]{40}", head_sha):
+        return None
+    return {
+        "root": str(_resolve_physical_path(top.stdout.strip())),
+        "head_before": head_sha,
+    }
+
+
 def run_exec(
     cwd: Path,
     prompt: str,
@@ -1064,6 +1206,7 @@ def run_exec(
     status = gateway_status(gateway_json(parent, "/v1/status"))
     run_id = str(uuid.uuid4())
     resolved_cwd = cwd.resolve()
+    git_context = _exec_git_context(resolved_cwd)
     with private_temporary("cpp-copilot-exec-") as owned:
         home = owned / "home"
         home.mkdir(mode=0o700)
@@ -1086,7 +1229,7 @@ def run_exec(
         identity = gateway_identity(packet, run_id, model, status)
     except CopilotUnavailable:
         raise CopilotUnavailable("upstream identity unavailable; no exec evidence claimed") from None
-    return {
+    result_packet = {
         "schema": "copilot-exec/1",
         "version": 1,
         "verb": "exec",
@@ -1100,3 +1243,6 @@ def run_exec(
         "gateway_status_before": status,
         "gateway_evidence": packet,
     }
+    if git_context is not None:
+        result_packet["source"] = git_context
+    return result_packet

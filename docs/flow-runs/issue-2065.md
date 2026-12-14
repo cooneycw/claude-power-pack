@@ -175,3 +175,47 @@ Inspected all 5 Host Codex Pass 2 findings against `32e0cacd99ead598cee635fde457
 | CI environment | not covered - local targeted checks only until authorized gate |
 
 Reader: `.claude/commands/copilot/auto.md`, `scripts/counter-model-receipt.py`, `scripts/copilot-run.py`, and `controls/copilot-run` consume these changes.
+
+<!-- flow-run n=4 id=c280463b8b544a358819d305e45081f8 -->
+## Run 4
+
+- Run-id:            c280463b8b544a358819d305e45081f8
+- Run-start:         bfebce2b6915cad0b96ae693001c9ac85591478a
+- Necessity verdict: Still needed
+- Approval: granted
+- Approver: orchestrator GO #2065 pass-4
+
+### Section B evidence
+Inspected all 5 remaining Host Codex Pass 3 findings against `bfebce2b6915cad0b96ae693001c9ac85591478a` in `templates/delegated-driver-values/copilot.md`, `.claude/commands/copilot/auto.md`, `scripts/counter-model-receipt.py`, `lib/copilot.py`, and `tests/test_copilot.py`. Zero live gateway calls will be made.
+
+### Section C - the approved plan
+1. `lib/copilot.py` - address Pass 3 findings 2, 3, 4, and 5: record git checkout context (`source: {root, head_before}`) in `run_exec` packets when executed inside a git repository; enforce iterative `MAX_JSON_DEPTH = 128` inside `strict_json_loads`; unconditionally check BOTH physical and normalized lexical paths in `_check_temp_candidate` (catching checkout-local `alias/../scratch`); and strictly validate `image`/`document` `source` payload variants in `_validate_user_part` (exact allowed source types/keys, string fields, and nested `document.source.content` item validation refusing embedded `server_tool_use`/`web_*` blocks).
+2. `scripts/counter-model-receipt.py` - address Pass 3 findings 2 and 3: parse gateway packets with `copilot.strict_json_loads()` (rejecting duplicate keys, nonstandard constants, `RecursionError`, and >128 nesting cleanly); bind `--implementer-gateway-log` to the implementing checkout by verifying packet-level `identity` matches authenticated `gateway_identity`, physical `cwd` lives inside the implementing worktree (`git rev-parse --show-toplevel`), `source.root` matches the worktree root, and `source.head_before` is an ancestor of the reviewed HEAD; record host-path-free `cwd_rel` + `head_before` in `implementer_evidence` and validate them structurally in `_validate_adapters`.
+3. `templates/delegated-driver-values/copilot.md` - bind `COPILOT_OUTPUT` in `FIX_REEXEC`/`FIX_PAYLOAD_CHECK` and update `STEP5_RECEIPT` to capture before/after `review-tree` observations and invoke `write` with `--head "$(git rev-parse HEAD)"`, `--review-tree`, `--review-limitation network-unprobed`, followed by `validate --dir docs/measurements/counter-model --required`.
+4. `.claude/commands/copilot/auto.md` - bind `COPILOT_OUTPUT` in Step 4 and regenerate canonical Step 5/6 slots via `scripts/delegated-core-vendor.py --write`.
+5. `.claude/command-word-budgets.tsv` - update word budget for regenerated `copilot/auto.md`.
+6. `controls/antigravity-skill-build/codex-baseline.json` - refresh bundled `lib/copilot.py` and `scripts/counter-model-receipt.py` (+ derived `SHA256SUMS`) hashes in `attributed_input_delta`.
+7. `tests/test_copilot.py` - add red-on-`bfebce2b` regression tests for all 5 findings: execute the actual documented Step 5 bash block from `.claude/commands/copilot/auto.md` through `validate --required`; refuse cross-checkout exec packet reuse, contradictory packet `identity`, and non-ancestor `head_before`; refuse duplicate `verb` keys and 1,500-level nesting without `RecursionError`; refuse checkout-local `alias/../scratch` resolving outside checkout; refuse empty `image.source`, list-valued `source.type`, and nested `server_tool_use` inside `document.source`.
+
+### Lanes for this change
+
+| Lane | Disposition |
+|---|---|
+| Checkout | will test - main checkout and linked worktree fixtures (including checkout-local `alias/../scratch` lexical+physical containment and cross-checkout exec packet refusal) |
+| Harness | will test - codex install (`make codex-skills-check`, `tests/test_codex_skill_sync.py`, `tests/test_antigravity_codex_parity.py`) and AGY inventory (`tests/test_antigravity_command_skills.py`, `make antigravity-skills-check`); claude install not covered until live host install |
+| Driver | will test - /flow:auto and delegated drivers (`codex:auto`, `qwen:auto`, `gemma:auto`, `copilot:auto`) across `delegated-core-vendor.py` and `check-driver-parity.py` |
+| Coordination | not applicable - no wave coordination protocol changes |
+| CI provider | not covered - local targeted checks only until authorized finish gate and PR |
+| Project state | will test - a repository that has adopted a feature's file or record (actual documented Step 5 bash receipt write + `validate --required`) and one that has not (greenfield non-repo cwd for `exec`) |
+| Toolchain version | will test - the host or container's installed versions (`pytest`, `ruff`, `mypy`, `test_bandit_audit.py`, `PYTHONOPTIMIZE=1` strict controls); ci's pinned uv and python not covered until PR |
+| Clone shape | not applicable - local repos and temp directories only |
+| Run location | will test - invoked from the cpp root and from another directory |
+| Gate target | not covered - targeted checks only until authorized finish gate slot |
+| Wave role state | not applicable - no wave registry changes in Pass 4 |
+| CI shape identity | not applicable - no CI shape changes |
+| Source permissions | will test - private 0700 temp home and zero-probe temp selection |
+| Home and temporary paths | will test - unconditional physical+lexical `TMPDIR` containment, symlink-loop refusal, and self-cleaning disposable `TMPDIR` pytest execution |
+| Tool discovery | will test - fake `claude` on PATH |
+| CI environment | not covered - local targeted checks only until authorized gate |
+
+Reader: `.claude/commands/copilot/auto.md`, `scripts/counter-model-receipt.py`, `scripts/copilot-run.py`, and `controls/copilot-run` consume these changes.

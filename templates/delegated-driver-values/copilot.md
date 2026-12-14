@@ -45,13 +45,22 @@ If review finds CRITICAL issues that Copilot cannot fix via re-prompt (e.g., fun
    CM_RECEIPT=~/.claude/scripts/counter-model-receipt.py
    [ -f "$CM_RECEIPT" ] || CM_RECEIPT="${CLAUDE_PLUGIN_ROOT}/scripts/counter-model-receipt.py"
    if [ -d docs/measurements/counter-model ] && [ -f "$CM_RECEIPT" ]; then
+       REVIEW_TREE_BEFORE="${TMPDIR:-/tmp}/copilot-review-before-${ISSUE_NUM}.json"
+       REVIEW_TREE_OBS="${TMPDIR:-/tmp}/copilot-review-tree-${ISSUE_NUM}.json"
+       python3 "$CM_RECEIPT" review-tree --output "$REVIEW_TREE_BEFORE"
+       python3 "$CM_RECEIPT" review-tree --before "$REVIEW_TREE_BEFORE" \
+           --output "$REVIEW_TREE_OBS" --scope full --network unverified
        python3 "$CM_RECEIPT" write --dir docs/measurements/counter-model \
            --issue "$ISSUE_NUM" --branch "$(git branch --show-current)" --status ran \
+           --head "$(git rev-parse HEAD)" \
            --implementer-gateway-log "$COPILOT_OUTPUT" \
            --reviewer-session-id "$CLAUDE_CODE_SESSION_ID" \
+           --review-tree "$REVIEW_TREE_OBS" \
            --scope full --review-base origin/main \
-           --network unverified --local-credentials unknown \
+           --network unverified --review-limitation network-unprobed \
+           --local-credentials unknown \
            --accepted <findings fixed> --rejected <n> --deferred <n>
+       python3 "$CM_RECEIPT" validate --dir docs/measurements/counter-model --required
        git add docs/measurements/counter-model/*.json
    fi
    ```
@@ -64,7 +73,8 @@ If review finds CRITICAL issues that Copilot cannot fix via re-prompt (e.g., fun
    stdin and a new unique output path outside the checkout:
 
    ```bash
-   python3 ~/.claude/scripts/copilot-run.py exec --model MODEL --cwd /path/to/worktree --output /tmp/copilot-fix-42-1.packet < /path/to/fix-prompt.md
+   COPILOT_OUTPUT="${TMPDIR:-/tmp}/copilot-fix-${ISSUE_NUM}-${RETRY_NUM}.packet"
+   python3 ~/.claude/scripts/copilot-run.py exec --model MODEL --cwd /path/to/worktree --output "$COPILOT_OUTPUT" < /path/to/fix-prompt.md
    ```
 
    Follow Step 4's exit handling and verify exit zero, retained packet
@@ -72,7 +82,7 @@ If review finds CRITICAL issues that Copilot cannot fix via re-prompt (e.g., fun
 <!-- slot: FIX_POST_CHILD -->
 <!-- slot: FIX_PAYLOAD_CHECK -->
    ```bash
-   python3 ~/.claude/scripts/copilot-run.py validate --input /tmp/copilot-fix-42-1.packet
+   python3 ~/.claude/scripts/copilot-run.py validate --input "$COPILOT_OUTPUT"
    ```
 <!-- slot: STEP6_ESCALATION -->
 <!-- slot: IMPLEMENTER_TRAILER -->

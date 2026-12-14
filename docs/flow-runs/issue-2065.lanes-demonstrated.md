@@ -43,3 +43,17 @@
 | Source permissions | passed | Verified private 0700 temp home and zero-probe temp directory selection. |
 | Home and temporary paths | passed | Verified physical-before-lexical `TMPDIR` resolution, symlink-loop refusal, zero-probe fallbacks, and self-cleaning disposable `TMPDIR` pytest execution. |
 | Tool discovery | passed | Verified fake `claude` on `PATH`. |
+
+<!-- lanes-demonstrated run=c280463b8b544a358819d305e45081f8 plan=7fc7449c8bac56d06412b604be2efb045297f0179c864c631b7d01d2c138bfdb -->
+
+| Lane | Result | Observation |
+|---|---|---|
+| Checkout | passed | Pass 4 verified unconditional physical+lexical TMPDIR containment (refusing checkout-local `alias/../scratch` as well as external `<symlink>/..`), cross-checkout exec packet refusal, and unrelated-HEAD refusal. |
+| Harness | passed | `make codex-skills-check`, `tests/test_codex_skill_sync.py`, `tests/test_antigravity_codex_parity.py`, `tests/test_antigravity_command_skills.py`, and post-commit `make antigravity-skills-check` passed. |
+| Driver | passed | `scripts/delegated-core-vendor.py`, `scripts/check-driver-parity.py`, and strict `controls/flow-driver-capability`, `controls/driver-parity`, and `controls/delegated-core-vendor` passed. |
+| Project state | passed | Extracted and executed the actual documented `/copilot:auto` Step 5 bash block verbatim through `counter-model-receipt.py write` and `validate --required`, plus strict refusal of duplicate `verb` keys, 1500-level nesting, and malformed `image`/`document` sources. |
+| Toolchain version | passed | Demonstrated on host Python 3.11.16 and uv (`pytest`, `ruff`, `mypy`, `test_bandit_audit.py`, `PYTHONOPTIMIZE=1` strict controls); CI pinned versions covered on PR. |
+| Run location | passed | Verified execution from repo root and separate temp directories. |
+| Source permissions | passed | Verified private 0700 temp home and zero-probe temp selection. |
+| Home and temporary paths | passed | Verified physical+lexical `TMPDIR` containment, symlink-loop refusal, and self-cleaning disposable `TMPDIR` pytest execution. |
+| Tool discovery | passed | Verified fake `claude` on PATH and missing `claude` refusal. |
