@@ -2714,7 +2714,10 @@ def test_agy_exec_doc_wrapper_aborts_on_mktemp_failure_and_accepts_full_256_kib(
     assert res_ok.returncode == 0, res_ok.stdout + res_ok.stderr
     rec = json.loads((fake_agy.parent / "record.json").read_text(encoding="utf-8"))
     assert rec["stdin_bytes"] == 262_144
-    match = re.search(r"packet=([^;]+); stream=(\S+)", res_ok.stdout)
+    match = re.fullmatch(
+        r"agy-run exec exited 0; packet=(.+); stream=(.+)",
+        res_ok.stdout.splitlines()[-1],
+    )
     assert match, f"missing packet/stream paths in output: {res_ok.stdout}"
     pkt_out = Path(match.group(1)).resolve()
     stream_out = Path(match.group(2)).resolve()
