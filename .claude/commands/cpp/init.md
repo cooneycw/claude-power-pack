@@ -761,17 +761,16 @@ This will make the following changes:
     - Requires: Qwen Code CLI as the agentic harness
       (npm install -g @qwen-code/qwen-code)
       NOTE: no cloud API key is needed - the harness talks straight to Ollama
-    - Requires: an Ollama server with the Qwen model, either on this machine
-      (ollama pull qwen4:35b-a3b + tuned qwen4-code tag) or reachable over the
-      network (QWEN_OLLAMA_URL)
+    - Requires: an Ollama server with a served Qwen model (see /qwen:help), either
+      locally or reachable over the network (QWEN_OLLAMA_URL)
     - Installs: /qwen:auto, /qwen:exec, /qwen:status, /qwen:help commands
 
-  Disk usage: ~0 MB (commands via symlink); the model itself is ~36 GB
-  and lives on the serving machine only.
+  Disk usage: ~0 MB (commands via symlink); the model itself lives on the
+  serving machine only.
 
   To undo:
     # Tier 1 cleanup (see above)
-    # On the serving machine, optionally: ollama rm qwen4-code qwen4:35b-a3b
+    # On the serving machine, optionally: ollama rm <model-tag>
 
 Proceed? [y/N]
 ```
@@ -2265,24 +2264,13 @@ QWEN_MODEL="${QWEN_MODEL:-qwen4-code:latest}"
 
 if curl -sf --max-time 5 "$QWEN_ENDPOINT/api/version" > /dev/null; then
   echo "[x] Ollama reachable at configured QWEN_OLLAMA_URL (value withheld)"
-  # The model is judged only against an endpoint that answered (issue #1263).
-  # /api/tags fails for the SAME single cause as /api/version, so a "missing"
-  # read off an unreachable host is not an observation - and its rebuild
-  # advice tells the user to recreate a model nothing showed to be absent.
-  # A FAILED tags read is not an empty model list: a version probe that
-  # answered does not prove /api/tags will (HTTP error, timeout, dropped
-  # connection), and a 200 carrying no `models` key (an empty body, `{}`, an HTML
-  # redirect page) is not a model list either - so only a body that IS one
-  # reaches the membership test.
+  # Judge model presence only after a readable /api/tags JSON models list (#1263, #2045).
   if TAGS=$(curl -sf --max-time 5 "$QWEN_ENDPOINT/api/tags" 2>/dev/null) \
-     && echo "$TAGS" | grep -q '"models"'; then
-    if echo "$TAGS" | grep -qF "\"$QWEN_MODEL\""; then
+     && OUT=$(printf %s "$TAGS" | python3 -c 'import json,sys;d=json.load(sys.stdin);ms=d.get("models") if isinstance(d,dict) else None;ns=[m["name"] for m in ms] if isinstance(ms,list) and all(isinstance(m,dict) and isinstance(m.get("name"),str) and m["name"] for m in ms) else sys.exit(1);t=sys.argv[1];q=[n for n in ns if "qwen" in n.lower()];print("PRESENT" if t in ns else "MISSING "+(", ".join(q or ns) or "(none)"))' "$QWEN_MODEL" 2>/dev/null); then
+    if [ "$OUT" = PRESENT ]; then
       echo "[x] Model present: $QWEN_MODEL"
     else
-      echo "[ ] Model '$QWEN_MODEL' missing"
-      echo "    On the serving machine:"
-      echo "      ollama pull qwen4:35b-a3b"
-      echo "      printf 'FROM qwen4:35b-a3b\nPARAMETER num_ctx 262144\n' | ollama create qwen4-code -f -"
+      echo "[ ] Model '$QWEN_MODEL' missing; served: ${OUT#MISSING } (set QWEN_MODEL=<one of these>; see /qwen:help)"
     fi
   else
     echo "[?] Model '$QWEN_MODEL' unknown (the model list could not be read from configured QWEN_OLLAMA_URL (value withheld))"

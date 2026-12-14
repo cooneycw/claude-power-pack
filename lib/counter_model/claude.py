@@ -1,0 +1,271 @@
+"""Claude Code runtime-evidence adapter behind lib/counter_model/ (#1929)."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+
+from .adapter import (
+    AdapterRequest,
+    AdapterResult,
+    EvidenceUnknown,
+    ModelRecordRule,
+    bare_model,
+    select_one,
+)
+
+
+def default_claude_projects_dir() -> Path:
+    return Path.home() / ".claude" / "projects"
+
+
+def eligible_assistant_model(record: object) -> str | None:
+    """The model an assistant-message record declares as its OWN identity (#1109)."""
+    if not isinstance(record, dict) or record.get("type") != "assistant":
+        return None
+    if record.get("isSidechain") is True:
+        return None
+    message = record.get("message")
+    if not isinstance(message, dict):
+        return None
+    model = message.get("model")
+    return model if isinstance(model, str) else None
+
+
+def is_harness_synthesised(record: dict[str, Any]) -> bool:
+    """Whether Claude Code wrote this assistant record itself, with no model run (#1615)."""
+    message = record.get("message")
+    if eligible_assistant_model(record) != "<synthetic>" or not isinstance(message, dict):
+        return False
+    usage = message.get("usage")
+    if not isinstance(usage, dict):
+        return False
+    if any(type(usage.get(key)) is not int for key in ("input_tokens", "output_tokens")):
+        return False
+
+    def all_zero(value: object) -> bool:
+        if isinstance(value, dict):
+            return all(all_zero(v) for v in value.values())
+        if isinstance(value, list):
+            return all(all_zero(v) for v in value)
+        if isinstance(value, bool) or value is None or isinstance(value, str):
+            return True
+        if isinstance(value, (int, float)):
+            return value == 0
+        return False
+
+    return all_zero(usage)
+
+
+def derive_implementer_from_session(
+    session_id: str, projects_dir: Path
+) -> tuple[str | None, str | None]:
+    """Derive the latest real model from an implementing Claude session (skipped path)."""
+    try:
+        matches = sorted(
+            path
+            for path in projects_dir.rglob("*.jsonl")
+            if path.stem == session_id and path.is_file()
+        )
+    except OSError as exc:
+        return None, f"cannot search Claude projects directory {projects_dir}: {exc}"
+    if not matches:
+        return None, (
+            f"no transcript matching session_id {session_id!r} under Claude "
+            f"projects directory {projects_dir}"
+        )
+    if len(matches) > 1:
+        return None, (
+            f"multiple transcripts matching session_id {session_id!r} under Claude "
+            f"projects directory {projects_dir}"
+        )
+
+    transcript = matches[0]
+    try:
+        transcript_text = transcript.read_text(encoding="utf-8")
+    except (OSError, UnicodeError) as exc:
+        return None, f"cannot read matching transcript {transcript}: {exc}"
+    records = 0
+    unparseable = 0
+    eligible = 0
+    model = None
+    for line in transcript_text.split("\n"):
+        if not line.strip():
+            continue
+        records += 1
+        try:
+            record = json.loads(line)
+        except ValueError:
+            unparseable += 1
+            continue
+        declared = eligible_assistant_model(record)
+        if declared is None:
+            continue
+        eligible += 1
+        value = declared.strip()
+        if value and not value.startswith("<"):
+            model = bare_model(value)
+    if model is None:
+        return None, (
+            f"matching transcript {transcript} contains no real-shaped model entry "
+            f"(read {records} record(s); {unparseable} unparseable; "
+            f"{eligible} eligible assistant message(s) with a declared model). "
+            f"An implementer is taken only from an assistant message's own "
+            f"'message.model'; nested tool arguments cannot supply one."
+        )
+    return f"claude/{model}", None
+
+
+def _claude_eligible_model_record(record: dict[str, Any]) -> bool:
+    """Match #1109/#1615 eligibility: skip sidechain and zero-token <synthetic> error stubs only."""
+    return record.get("isSidechain") is not True and not is_harness_synthesised(record)
+
+
+class ClaudeAdapter:
+    """RuntimeEvidenceAdapter for Claude Code JSONL transcripts."""
+
+    runtime = "claude"
+    supported_roles = frozenset({"implementer", "reviewer"})
+    selector_kinds = frozenset({"session_id"})
+    required_evidence_keys = ("session_id",)
+    evidence_pointer_key = "transcript"
+    model_record_rules = (
+        ModelRecordRule(
+            record_type="assistant",
+            field_path=("message", "model"),
+            record_filter=_claude_eligible_model_record,
+        ),
+    )
+
+    def derive(self, request: AdapterRequest) -> AdapterResult:
+        session_id = request.selector_value
+        if not isinstance(session_id, str) or not session_id.strip():
+            raise EvidenceUnknown("Claude evidence requires a non-empty session_id")
+        root = request.options.get("claude_projects_dir") or default_claude_projects_dir()
+        path = select_one(
+            [p for p in Path(root).rglob("*.jsonl") if p.stem == session_id],
+            f"Claude transcript for {session_id!r}",
+        )
+        source, records, _ = request.snapshot_fn(path, Path(root))
+        sources = (*request.pre_sources, source)
+        observed_paths = (*request.pre_observed_paths, path)
+        models: set[str] = set()
+        for record in records:
+            if record.get("type") != "assistant":
+                continue
+            if is_harness_synthesised(record):
+                continue
+            model = eligible_assistant_model(record)
+            if model is None or not model.strip() or model.strip().startswith("<"):
+                raise EvidenceUnknown(
+                    "contains no real-shaped model entry; nested tool arguments cannot supply one "
+                    f"(read {len(records)} record(s); 0 unparseable; "
+                    f"{sum(r.get('type') == 'assistant' for r in records)} eligible; "
+                    f"unresolved assistant turn declared model {model!r}, and an unresolved "
+                    "turn is refused rather than dropped)"
+                )
+            models.add(bare_model(model.strip()))
+        if not models or (request.role == "reviewer" and len(models) != 1):
+            raise EvidenceUnknown(
+                "contains no real-shaped model entry or has ambiguous reviewer models "
+                f"(read {len(records)} record(s); 0 unparseable; "
+                f"{sum(r.get('type') == 'assistant' for r in records)} eligible)"
+            )
+        identities = tuple(f"claude/{model}" for model in sorted(models))
+        evidence = {"session_id": session_id, "transcript": source["path"]}
+        return AdapterResult(
+            runtime=self.runtime,
+            kind=request.selector_kind,
+            models=identities,
+            evidence=evidence,
+            records=records,
+            sources=sources,
+            observed_paths=observed_paths,
+        )
+
+    def review_inputs(self, records: list[dict[str, Any]]) -> list[tuple[int, str]]:
+        inputs: list[tuple[int, str]] = []
+        for index, r in enumerate(records):
+            if r.get("type") != "user":
+                continue
+            message = r.get("message", {})
+            if not isinstance(message, dict):
+                raise EvidenceUnknown("malformed Claude user record: message must be an object")
+            if message.get("role") != "user":
+                continue
+            content = message.get("content", [])
+            if isinstance(content, str):
+                inputs.append((index, content))
+            elif isinstance(content, list):
+                text = "".join(
+                    c["text"]
+                    for c in content
+                    if isinstance(c, dict)
+                    and c.get("type") in ("input_text", "text")
+                    and isinstance(c.get("text"), str)
+                )
+                inputs.append((index, text))
+            elif content is not None:
+                raise EvidenceUnknown("malformed Claude user record: content must be string or list")
+        return inputs
+
+    def review_commands(self, records: list[dict[str, Any]]) -> list[tuple[str, str]]:
+        commands: list[tuple[str, str]] = []
+        calls: dict[str, str] = {}
+
+        def remember(call_id: object, command: object) -> None:
+            if not isinstance(call_id, str) or not call_id.strip():
+                raise EvidenceUnknown("runtime command requires a nonempty call id")
+            if not isinstance(command, str):
+                raise EvidenceUnknown("runtime command requires string command text")
+            if call_id in calls:
+                raise EvidenceUnknown("ambiguous duplicate pending runtime command id")
+            calls[call_id] = command
+
+        for r in records:
+            message = r.get("message", {})
+            if not isinstance(message, dict):
+                raise EvidenceUnknown("malformed Claude record: message must be an object")
+            content_list = message.get("content", [])
+            if not isinstance(content_list, list):
+                continue
+            for part in content_list:
+                if not isinstance(part, dict):
+                    continue
+                if (
+                    r.get("type") == "assistant"
+                    and part.get("type") == "tool_use"
+                    and part.get("name") in ("Bash", "run_shell_command")
+                ):
+                    tool_input = part.get("input", {})
+                    if not isinstance(tool_input, dict):
+                        raise EvidenceUnknown("malformed Claude tool_use input: expected object")
+                    remember(part.get("id"), tool_input.get("command"))
+                elif (
+                    r.get("type") == "user"
+                    and part.get("type") == "tool_result"
+                    and part.get("tool_use_id") in calls
+                ):
+                    command = calls.pop(part["tool_use_id"])
+                    content = part.get("content")
+                    if not part.get("is_error") and isinstance(content, str):
+                        commands.append((command, content))
+        return commands
+
+    def review_report_text(self, record: dict[str, Any]) -> str:
+        if record.get("type") != "assistant":
+            return ""
+        message = record.get("message", {})
+        if not isinstance(message, dict):
+            raise EvidenceUnknown("malformed Claude assistant record: message must be an object")
+        content = message.get("content", [])
+        if not isinstance(content, list):
+            return ""
+        return "".join(
+            part["text"]
+            for part in content
+            if isinstance(part, dict)
+            and isinstance(part.get("text"), str)
+            and part.get("type") in ("text", "output_text")
+        )
