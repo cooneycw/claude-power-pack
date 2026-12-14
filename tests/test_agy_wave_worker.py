@@ -285,7 +285,7 @@ def test_agy_explicit_socket_and_command_docs_contract(tmp_path: Path) -> None:
     env = _base_env(tmp_path, CLAUDE_PID="71000", FLOW_WAVE_LIVE_PIDS="71000")
     reg = _run(
         REG, "register", "worker-manual", "--wave", "w2057d",
-        "--socket", "agy:opaque-conv-token-99", "--driver", "agy", env=env,
+        "--socket", "agy:opaque-conv-token-99", env=env,
     )
     assert reg.returncode == 0, reg.stderr
     assert _kv(reg.stdout, "FLOW_WAVE_")["FLOW_WAVE_SOCKET"] == "agy:opaque-conv-token-99"
@@ -488,3 +488,232 @@ def test_agy_mixed_env_disambiguation_verify_reconcile_takeover_and_invalid_inpu
     assert "FLOW_WAVE_AGY_ANCESTRY=unresolved" in text, text
     assert "FLOW_WAVE_LIVENESS=unknown" in text, text
     assert "FLOW_WAVE_LIVENESS_BASIS=agy-ancestry-unresolved" in text, text
+
+
+@requires_wave_tools
+def test_agy_external_watch_consume_refused_for_unresolved_stale_and_released_roles(
+    tmp_path: Path,
+) -> None:
+    # 1. Unresolved AGY role (pid=-, liveness=unknown) via double-forked orphan registration.
+    out_file = tmp_path / "orphan-unresolved.out"
+    orphan_env = _base_env(tmp_path, ANTIGRAVITY_CONVERSATION_ID="conv-unres-1")
+    orphan_script = (
+        "import os, subprocess\n"
+        "if os.fork() > 0: os._exit(0)\n"
+        "os.setsid()\n"
+        "if os.fork() > 0: os._exit(0)\n"
+        f"cmd = ['bash', {str(REG)!r}, 'register', 'worker-unres', '--wave', 'w2057p3a', '--driver', 'agy']\n"
+        "p = subprocess.run(cmd, capture_output=True, text=True)\n"
+        f"open({str(out_file)!r}, 'w').write(p.stdout + f'\\nRC={{p.returncode}}\\n')\n"
+        "os._exit(0)\n"
+    )
+    subprocess.run([sys.executable, "-c", orphan_script], env=orphan_env, check=True, timeout=10)
+    deadline = time.monotonic() + 5.0
+    while (
+        not out_file.exists() or "RC=" not in out_file.read_text(encoding="utf-8")
+    ) and time.monotonic() < deadline:
+        time.sleep(0.1)
+    assert "RC=0" in out_file.read_text(encoding="utf-8")
+
+    orch_env = _base_env(tmp_path, CLAUDE_PID="72000", FLOW_WAVE_LIVE_PIDS="72000")
+    ref_unres = _run(
+        MBOX, "watch", "--role", "worker-unres", "--wave", "w2057p3a", "--timeout", "5", "--consume",
+        env=orch_env,
+    )
+    assert ref_unres.returncode == 11, ref_unres.stdout + ref_unres.stderr
+    assert "FLOW_MAILBOX: refused" in ref_unres.stdout
+
+    # 2. Stale AGY role (owner PID dead -> FLOW_WAVE: stale) is ALSO refused for watch --consume.
+    agy_env = _base_env(
+        tmp_path,
+        ANTIGRAVITY_CONVERSATION_ID="conv-stale-rel-2",
+        FLOW_WAVE_AGY_ANCESTOR_PID="72100",
+        FLOW_WAVE_LIVE_PIDS="72100:72000",
+    )
+    assert _run(REG, "register", "worker-sr", "--wave", "w2057p3a", "--driver", "agy", env=agy_env).returncode == 0
+    ref_stale = _run(
+        MBOX, "watch", "--role", "worker-sr", "--wave", "w2057p3a", "--timeout", "5", "--consume",
+        env=orch_env,
+    )
+    assert ref_stale.returncode == 11, ref_stale.stdout + ref_stale.stderr
+    assert "FLOW_MAILBOX: refused" in ref_stale.stdout
+
+    # 3. Released AGY role (FLOW_WAVE: released) is ALSO refused for watch --consume.
+    assert _run(REG, "release", "worker-sr", "--wave", "w2057p3a", env=agy_env).returncode == 0
+    ref_rel = _run(
+        MBOX, "watch", "--role", "worker-sr", "--wave", "w2057p3a", "--timeout", "5", "--consume",
+        env=orch_env,
+    )
+    assert ref_rel.returncode == 11, ref_rel.stdout + ref_rel.stderr
+    assert "FLOW_MAILBOX: refused" in ref_rel.stdout
+
+
+@requires_wave_tools
+def test_agy_pre_armed_external_watch_consume_refuses_without_consuming_mail(
+    tmp_path: Path,
+) -> None:
+    orch_env = _base_env(tmp_path, CLAUDE_PID="73000", FLOW_WAVE_LIVE_PIDS="73000:73100")
+    agy_env = _base_env(
+        tmp_path,
+        ANTIGRAVITY_CONVERSATION_ID="conv-late-reg-1",
+        FLOW_WAVE_AGY_ANCESTOR_PID="73100",
+        FLOW_WAVE_LIVE_PIDS="73000:73100",
+    )
+
+    # Arm external watch --consume BEFORE worker-late registers as AGY.
+    watcher = subprocess.Popen(
+        [
+            "bash", str(MBOX), "watch", "--role", "worker-late", "--wave", "w2057p3b",
+            "--timeout", "15", "--interval", "1", "--consume",
+        ],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        env=orch_env,
+    )
+    try:
+        hb = tmp_path / "mbox" / "w2057p3b" / ".watch-worker-late"
+        deadline = time.monotonic() + 5.0
+        while not hb.exists() and time.monotonic() < deadline:
+            time.sleep(0.1)
+        assert hb.exists(), "pre-armed watch --consume did not stamp heartbeat"
+        assert watcher.poll() is None, "pre-armed watch exited unexpectedly before mail"
+
+        # Now register worker-late as AGY and send mail to it.
+        reg = _run(REG, "register", "worker-late", "--wave", "w2057p3b", "--driver", "agy", env=agy_env)
+        assert reg.returncode == 0, reg.stderr
+        sent = _run(
+            MBOX, "send", "--to", "worker-late", "--from", "orchestrator", "--wave", "w2057p3b",
+            "--body", "Must NOT be consumed by pre-armed external watcher", env=orch_env,
+        )
+        assert sent.returncode == 0, sent.stderr
+
+        out, err = watcher.communicate(timeout=10)
+        assert watcher.returncode == 11, f"expected exit 11, got {watcher.returncode}\nout={out}\nerr={err}"
+        assert "FLOW_MAILBOX: refused" in out
+
+        # Mail must remain unread and unacked for the AGY worker.
+        mb = _json_prefix(_run(MBOX, "list", "--wave", "w2057p3b", "--json", env=orch_env).stdout)
+        box = next(b for b in mb["boxes"] if b["reader"] == "worker-late")
+        assert box["rev"] == 1
+        assert box["acked"] == 0
+        assert box["unread"] == 1
+    finally:
+        if watcher.poll() is None:
+            watcher.kill()
+            watcher.wait(timeout=5)
+
+
+@requires_wave_tools
+def test_agy_mixed_runtime_disambiguation_and_release_ownership(tmp_path: Path) -> None:
+    # 1. --driver codex:auto with BOTH CODEX_THREAD_ID and ANTIGRAVITY_CONVERSATION_ID
+    #    must record ONLY Codex (never AGY session, never AGY ancestor PID, never agy: socket).
+    codex_mixed = _base_env(
+        tmp_path,
+        CODEX_THREAD_ID="00000000-2057-7000-8000-00000000c0de",
+        ANTIGRAVITY_CONVERSATION_ID="conv-inherited-1",
+        FLOW_WAVE_AGY_ANCESTOR_PID="74100",
+        CLAUDE_PID="74200",
+        FLOW_WAVE_LIVE_PIDS="74100:74200",
+    )
+    reg_cx = _run(
+        REG, "register", "worker-cx", "--wave", "w2057p3c", "--driver", "codex:auto", env=codex_mixed,
+    )
+    assert reg_cx.returncode == 0, reg_cx.stdout + reg_cx.stderr
+    cx_kv = _kv(reg_cx.stdout, "FLOW_WAVE_")
+    assert cx_kv["FLOW_WAVE_CODEX_THREAD"] == "00000000-2057-7000-8000-00000000c0de"
+    assert cx_kv["FLOW_WAVE_AGY_CONVERSATION"] == "-"
+    assert cx_kv["FLOW_WAVE_SESSION"] == "-"
+    assert cx_kv["FLOW_WAVE_PID"] == "74200"
+    assert cx_kv["FLOW_WAVE_SOCKET"] == "unknown"
+    assert _run(REG, "release", "worker-cx", "--wave", "w2057p3c", env=codex_mixed).returncode == 0
+
+    # 2. --driver flow:auto with BOTH CLAUDE_CODE_SESSION_ID and ANTIGRAVITY_CONVERSATION_ID
+    #    must record ONLY Claude (never AGY session, never AGY ancestor PID, never agy: socket).
+    claude_mixed = _base_env(
+        tmp_path,
+        CLAUDE_CODE_SESSION_ID="claude-sess-74",
+        ANTIGRAVITY_CONVERSATION_ID="conv-inherited-2",
+        FLOW_WAVE_AGY_ANCESTOR_PID="74100",
+        CLAUDE_PID="74300",
+        FLOW_WAVE_LIVE_PIDS="74100:74300",
+    )
+    reg_cl = _run(
+        REG, "register", "worker-cl", "--wave", "w2057p3c", "--driver", "flow:auto", env=claude_mixed,
+    )
+    assert reg_cl.returncode == 0, reg_cl.stdout + reg_cl.stderr
+    cl_kv = _kv(reg_cl.stdout, "FLOW_WAVE_")
+    assert cl_kv["FLOW_WAVE_AGY_CONVERSATION"] == "-"
+    assert cl_kv["FLOW_WAVE_CODEX_THREAD"] == "-"
+    assert cl_kv["FLOW_WAVE_SESSION"] == "claude-sess-74"
+    assert cl_kv["FLOW_WAVE_PID"] == "74300"
+    assert cl_kv["FLOW_WAVE_SOCKET"] == "unknown"
+    assert _run(REG, "release", "worker-cl", "--wave", "w2057p3c", env=claude_mixed).returncode == 0
+
+    # 3. Without --driver, ANTIGRAVITY_CONVERSATION_ID mixed with CLAUDE_CODE_SESSION_ID
+    #    or with BOTH CLAUDE_CODE_SESSION_ID and CODEX_THREAD_ID must refuse (exit 2).
+    all_three = dict(claude_mixed, CODEX_THREAD_ID="00000000-2057-7000-8000-00000000c0de")
+    for label, ambig_env in (("agy+claude", claude_mixed), ("agy+claude+codex", all_three)):
+        amb = _run(REG, "register", f"worker-{label}", "--wave", "w2057p3c", env=ambig_env)
+        assert amb.returncode == 2, f"{label}: {amb.stdout} {amb.stderr}"
+        assert "ambiguous mixed runtime environment" in amb.stderr
+
+    # 4. --driver agy with inherited CLAUDE_CODE_SESSION_ID records AGY ownership and
+    #    can release cleanly, while Claude-only or other-AGY callers are refused.
+    agy_mixed = _base_env(
+        tmp_path,
+        ANTIGRAVITY_CONVERSATION_ID="conv-owner-74",
+        CLAUDE_CODE_SESSION_ID="claude-inherited-74",
+        CODEX_THREAD_ID="00000000-2057-7000-8000-00000000c0de",
+        FLOW_WAVE_AGY_ANCESTOR_PID="74400",
+        CLAUDE_PID="74500",
+        FLOW_WAVE_LIVE_PIDS="74400:74500",
+    )
+    reg_ag = _run(REG, "register", "worker-ag", "--wave", "w2057p3c", "--driver", "agy", env=agy_mixed)
+    assert reg_ag.returncode == 0, reg_ag.stdout + reg_ag.stderr
+    ag_kv = _kv(reg_ag.stdout, "FLOW_WAVE_")
+    assert ag_kv["FLOW_WAVE_AGY_CONVERSATION"] == "conv-owner-74"
+    assert ag_kv["FLOW_WAVE_CODEX_THREAD"] == "-"
+    assert ag_kv["FLOW_WAVE_SESSION"] == "agy:conv-owner-74"
+    assert ag_kv["FLOW_WAVE_PID"] == "74400"
+
+    # Pure Claude caller with the SAME CLAUDE_CODE_SESSION_ID cannot release an AGY role.
+    claude_only = _base_env(
+        tmp_path,
+        CLAUDE_CODE_SESSION_ID="claude-inherited-74",
+        CLAUDE_PID="74500",
+        FLOW_WAVE_LIVE_PIDS="74400:74500",
+    )
+    rel_cl = _run(REG, "release", "worker-ag", "--wave", "w2057p3c", env=claude_only)
+    assert rel_cl.returncode == 1, rel_cl.stdout + rel_cl.stderr
+    assert "FLOW_WAVE: refused" in rel_cl.stdout
+
+    # Different AGY conversation sharing the same ancestor PID cannot release it.
+    other_agy = dict(agy_mixed, ANTIGRAVITY_CONVERSATION_ID="conv-other-74")
+    rel_other = _run(REG, "release", "worker-ag", "--wave", "w2057p3c", env=other_agy)
+    assert rel_other.returncode == 1, rel_other.stdout + rel_other.stderr
+
+    # Owning AGY conversation (still carrying inherited CLAUDE_CODE_SESSION_ID) CAN release.
+    rel_ok = _run(REG, "release", "worker-ag", "--wave", "w2057p3c", env=agy_mixed)
+    assert rel_ok.returncode == 0, rel_ok.stdout + rel_ok.stderr
+    assert "FLOW_WAVE: released" in rel_ok.stdout
+
+
+@requires_wave_tools
+def test_agy_driver_requires_non_empty_valid_conversation_id(tmp_path: Path) -> None:
+    # --driver agy MUST refuse unset, empty, whitespace, or malformed ANTIGRAVITY_CONVERSATION_ID.
+    unset_env = _base_env(tmp_path, CLAUDE_PID="75000", FLOW_WAVE_LIVE_PIDS="75000")
+    p_unset = _run(REG, "register", "worker-unset", "--wave", "w2057p3d", "--driver", "agy", env=unset_env)
+    assert p_unset.returncode == 2, p_unset.stdout + p_unset.stderr
+    assert "ANTIGRAVITY_CONVERSATION_ID" in p_unset.stderr
+
+    for bad_val in ("", "   ", "-"):
+        bad_env = _base_env(
+            tmp_path,
+            ANTIGRAVITY_CONVERSATION_ID=bad_val,
+            FLOW_WAVE_AGY_ANCESTOR_PID="75000",
+            FLOW_WAVE_LIVE_PIDS="75000",
+        )
+        p_bad = _run(REG, "register", "worker-empty", "--wave", "w2057p3d", "--driver", "agy", env=bad_env)
+        assert p_bad.returncode == 2, f"{bad_val!r}: {p_bad.stdout} {p_bad.stderr}"
+        assert "ANTIGRAVITY_CONVERSATION_ID" in p_bad.stderr

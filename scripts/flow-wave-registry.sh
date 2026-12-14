@@ -571,7 +571,6 @@ agy_conv_from_addr() {
 #: Resolve the long-lived `agy` ancestor PID, or return '-' rather than silently
 #: recording a transient shell PID that dies on exit (#2057). Validates
 #: FLOW_WAVE_AGY_ANCESTOR_PID / FLOW_WAVE_AGY_PID strictly as positive integers.
-SELF_AGY_ANCESTRY="-"
 SELF_AGY_PID_INVALID=""
 resolve_agy_pid() {
   local override=""
@@ -616,6 +615,7 @@ REG_DIR="${FLOW_WAVE_REGISTRY_DIR:-${XDG_RUNTIME_DIR:-/run/user/$UID_NUM}/cc-flo
 REG_FILE="$REG_DIR/registry.json"
 LOCK_FILE="$REG_DIR/registry.lock"
 SOCK_DIR="${FLOW_WAVE_SOCK_DIR:-/run/user/$UID_NUM/cc-socks}"
+RAW_CLAUDE_SESS="${CLAUDE_CODE_SESSION_ID:-}"
 SELF_AGY_CONV="$(self_agy_conversation)"
 if [ -n "${FLOW_WAVE_AGY_ANCESTOR_PID:-}" ] || [ -n "${FLOW_WAVE_AGY_PID:-}" ]; then
   _ov="${FLOW_WAVE_AGY_ANCESTOR_PID:-${FLOW_WAVE_AGY_PID:-}}"
@@ -624,25 +624,8 @@ if [ -n "${FLOW_WAVE_AGY_ANCESTOR_PID:-}" ] || [ -n "${FLOW_WAVE_AGY_PID:-}" ]; 
   esac
   unset _ov
 fi
-if [ -n "${CLAUDE_PID:-}" ]; then
-  SELF_PID="$CLAUDE_PID"
-elif [ -n "$SELF_AGY_CONV" ]; then
-  SELF_PID="$(resolve_agy_pid)"
-  if [ -n "$SELF_AGY_PID_INVALID" ] || [ "$SELF_PID" = "-" ]; then
-    SELF_AGY_ANCESTRY="unresolved"
-  else
-    SELF_AGY_ANCESTRY="resolved"
-  fi
-else
-  SELF_PID="$PPID"
-fi
-if [ -n "${CLAUDE_CODE_SESSION_ID:-}" ]; then
-  SELF_SESSION="$CLAUDE_CODE_SESSION_ID"
-elif [ -n "$SELF_AGY_CONV" ]; then
-  SELF_SESSION="agy:$SELF_AGY_CONV"
-else
-  SELF_SESSION="-"
-fi
+SELF_PID="${CLAUDE_PID:-$PPID}"
+SELF_SESSION="${RAW_CLAUDE_SESS:--}"
 SELF_HOST="${FLOW_WAVE_HOST:-${HOSTNAME:-$(hostname 2>/dev/null || echo unknown)}}"
 NOW="${FLOW_WAVE_NOW:-$(date +%s)}"
 
@@ -1116,7 +1099,7 @@ derive_self_address() {
   DERIVED_ADDR="unknown"
   DERIVED_REASON="-"
   if [ ! -d "$SOCK_DIR" ]; then
-    if [ -n "$SELF_AGY_CONV" ] && [ -z "${CLAUDE_CODE_SESSION_ID:-}" ]; then
+    if [ -n "$SELF_AGY_CONV" ] && [ -z "${CLAUDE_CODE_SESSION_ID:-}" ] && [ -z "${CODEX_THREAD_ID:-}" ]; then
       DERIVED_ADDR="agy:$SELF_AGY_CONV"
       DERIVED_REASON="-"
       return 0
@@ -1139,7 +1122,7 @@ derive_self_address() {
     fi
     hops=$((hops + 1))
   done
-  if [ -n "$SELF_AGY_CONV" ] && [ -z "${CLAUDE_CODE_SESSION_ID:-}" ]; then
+  if [ -n "$SELF_AGY_CONV" ] && [ -z "${CLAUDE_CODE_SESSION_ID:-}" ] && [ -z "${CODEX_THREAD_ID:-}" ]; then
     DERIVED_ADDR="agy:$SELF_AGY_CONV"
     DERIVED_REASON="-"
     return 0
@@ -3127,58 +3110,94 @@ case "$VERB" in
 
   register)
     [ -n "$ROLE" ] || usage_fail "register requires a role"
-    if [ -n "${ANTIGRAVITY_CONVERSATION_ID:-}" ] && [ -z "$SELF_AGY_CONV" ]; then
-      usage_fail "invalid ANTIGRAVITY_CONVERSATION_ID (must match ^[0-9A-Za-z][0-9A-Za-z-]{0,63}\$)"
-    fi
-    if [ -n "$SELF_AGY_PID_INVALID" ]; then
-      usage_fail "invalid FLOW_WAVE_AGY_ANCESTOR_PID '$SELF_AGY_PID_INVALID' (must be a positive integer)"
-    fi
-    # Resolve ONE authoritative harness transport when mixed env vars are
-    # inherited (#2057): never persist both codex_thread and agy_conversation
-    # on a single registration.
-    REG_CODEX_THREAD="$(self_codex_thread)"
-    REG_AGY_CONV="$SELF_AGY_CONV"
-    REG_AGY_ANCESTRY="$SELF_AGY_ANCESTRY"
+    # Resolve ONE authoritative harness runtime (agy | codex | claude | none)
+    # up front (#2057 Pass 3), then derive SELF_SESSION, SELF_PID, ancestry,
+    # and stored transport identity exclusively from that single runtime.
+    _raw_codex="$(self_codex_thread)"
+    _raw_agy="$SELF_AGY_CONV"
+    _raw_claude="$RAW_CLAUDE_SESS"
     _drv_head="$(printf '%s' "${P_DRIVER:-}" | awk '{print $1}' | sed 's|^/||' | tr '[:upper:]' '[:lower:]')"
+    ACTIVE_RUNTIME="none"
     case "$_drv_head" in
       agy|agy:auto|antigravity|antigravity:auto)
-        REG_CODEX_THREAD=""
-        if [ -n "$REG_AGY_CONV" ]; then
-          SELF_SESSION="agy:$REG_AGY_CONV"
-          if [ -z "${CLAUDE_PID:-}" ] && [ "$REG_AGY_ANCESTRY" = "-" ]; then
-            SELF_PID="$(resolve_agy_pid)"
-            [ "$SELF_PID" = "-" ] && REG_AGY_ANCESTRY="unresolved" || REG_AGY_ANCESTRY="resolved"
-          fi
+        # --driver agy ALWAYS requires a valid non-empty ANTIGRAVITY_CONVERSATION_ID
+        # (never silently fall back to SESSION=- / SOCKET=unknown on empty/unset).
+        if [ -z "$_raw_agy" ]; then
+          usage_fail "--driver agy requires a valid non-empty ANTIGRAVITY_CONVERSATION_ID (must match ^[0-9A-Za-z][0-9A-Za-z-]{0,63}\$)"
         fi
+        ACTIVE_RUNTIME="agy"
         ;;
       codex|codex:auto)
-        REG_AGY_CONV=""
-        REG_AGY_ANCESTRY="-"
+        ACTIVE_RUNTIME="codex"
         ;;
       flow|flow:auto)
-        REG_CODEX_THREAD=""
-        REG_AGY_CONV=""
-        REG_AGY_ANCESTRY="-"
+        ACTIVE_RUNTIME="claude"
         ;;
       *)
-        if [ -n "$REG_CODEX_THREAD" ] && [ -n "$REG_AGY_CONV" ]; then
-          if [ -n "${CLAUDE_CODE_SESSION_ID:-}" ]; then
-            REG_CODEX_THREAD=""
-            REG_AGY_CONV=""
-            REG_AGY_ANCESTRY="-"
-          else
-            usage_fail "ambiguous mixed runtime environment: both ANTIGRAVITY_CONVERSATION_ID and CODEX_THREAD_ID are set. Pass --driver agy or --driver codex:auto (or unset the inherited variable) so one transport is recorded (#2057)"
-          fi
-        elif [ -n "${CLAUDE_CODE_SESSION_ID:-}" ] && [ -n "$REG_AGY_CONV" ]; then
-          REG_AGY_CONV=""
-          REG_AGY_ANCESTRY="-"
+        if [ -n "${ANTIGRAVITY_CONVERSATION_ID:-}" ] && [ -z "$_raw_agy" ]; then
+          usage_fail "invalid ANTIGRAVITY_CONVERSATION_ID (must match ^[0-9A-Za-z][0-9A-Za-z-]{0,63}\$)"
         fi
+        # Whenever ANTIGRAVITY_CONVERSATION_ID is present alongside another
+        # harness's identity (CODEX_THREAD_ID and/or CLAUDE_CODE_SESSION_ID)
+        # without a disambiguating --driver, refuse instead of silently
+        # guessing or recording split-brain state (#2057). Pure non-AGY
+        # environments keep the pre-#2057 Codex/Claude precedence unchanged.
+        if [ -n "$_raw_agy" ] && { [ -n "$_raw_codex" ] || [ -n "$_raw_claude" ]; }; then
+          _rt_names="ANTIGRAVITY_CONVERSATION_ID"
+          [ -n "$_raw_codex" ] && _rt_names="$_rt_names, CODEX_THREAD_ID"
+          [ -n "$_raw_claude" ] && _rt_names="$_rt_names, CLAUDE_CODE_SESSION_ID"
+          usage_fail "ambiguous mixed runtime environment ($_rt_names are set). Pass --driver agy, --driver codex:auto, or --driver flow:auto (or unset inherited runtime variables) so one runtime is authoritative (#2057)"
+        fi
+        if [ -n "$_raw_agy" ]; then
+          ACTIVE_RUNTIME="agy"
+        elif [ -n "$_raw_codex" ]; then
+          ACTIVE_RUNTIME="codex_legacy"
+        elif [ -n "$_raw_claude" ]; then
+          ACTIVE_RUNTIME="claude"
+        fi
+        unset _rt_names
         ;;
     esac
     unset _drv_head
-    if [ -n "$REG_AGY_CONV" ] && [ "$REG_AGY_ANCESTRY" = "unresolved" ]; then
-      echo "flow-wave-registry: WARNING - ANTIGRAVITY_CONVERSATION_ID is set, but no live 'agy' ancestor process was found; recording pid=- (liveness will read unknown until registered inside a live AGY session or with FLOW_WAVE_AGY_ANCESTOR_PID) (#2057)." >&2
-    fi
+
+    REG_CODEX_THREAD=""
+    REG_AGY_CONV=""
+    REG_AGY_ANCESTRY="-"
+    case "$ACTIVE_RUNTIME" in
+      agy)
+        if [ -n "$SELF_AGY_PID_INVALID" ]; then
+          usage_fail "invalid FLOW_WAVE_AGY_ANCESTOR_PID '$SELF_AGY_PID_INVALID' (must be a positive integer)"
+        fi
+        REG_AGY_CONV="$_raw_agy"
+        SELF_SESSION="agy:$REG_AGY_CONV"
+        SELF_PID="$(resolve_agy_pid)"
+        if [ "$SELF_PID" = "-" ]; then
+          REG_AGY_ANCESTRY="unresolved"
+          echo "flow-wave-registry: WARNING - ANTIGRAVITY_CONVERSATION_ID is set, but no live 'agy' ancestor process was found; recording pid=- (liveness will read unknown until registered inside a live AGY session or with FLOW_WAVE_AGY_ANCESTOR_PID) (#2057)." >&2
+        else
+          REG_AGY_ANCESTRY="resolved"
+        fi
+        ;;
+      codex)
+        REG_CODEX_THREAD="$_raw_codex"
+        SELF_PID="${CLAUDE_PID:-$PPID}"
+        SELF_SESSION="-"
+        ;;
+      codex_legacy)
+        REG_CODEX_THREAD="$_raw_codex"
+        SELF_PID="${CLAUDE_PID:-$PPID}"
+        SELF_SESSION="${_raw_claude:--}"
+        ;;
+      claude)
+        SELF_PID="${CLAUDE_PID:-$PPID}"
+        SELF_SESSION="${_raw_claude:--}"
+        ;;
+      none)
+        SELF_PID="${CLAUDE_PID:-$PPID}"
+        SELF_SESSION="-"
+        ;;
+    esac
+    unset _raw_codex _raw_agy _raw_claude
     if [ -n "$A_REPO" ]; then
       abs_repo="$(cd "$A_REPO" 2>/dev/null && pwd -P)"
       [ -n "$abs_repo" ] && A_REPO="$abs_repo"
@@ -3194,7 +3213,7 @@ case "$VERB" in
     KEEP_FILLED=false
     KEEP_MISMATCH=false
     if [ -z "$SOCK" ]; then
-      if [ -n "$REG_AGY_CONV" ]; then
+      if [ "$ACTIVE_RUNTIME" = "agy" ]; then
         SOCK="agy:$REG_AGY_CONV"
         SOCK_REASON="-"
         SOCK_SOURCE=self
@@ -3946,8 +3965,21 @@ case "$VERB" in
     CUR_PID="$(printf '%s' "$CUR" | jq -r '.pid // "-"')"
     CUR_SESSION="$(printf '%s' "$CUR" | jq -r '.session // "-"')"
     CUR_HOST="$(printf '%s' "$CUR" | jq -r '.host // "-"')"
+    # Match ownership against the stored registration's runtime (#2057 Pass 3):
+    # an AGY-owned role (`session=agy:<id>`) matches caller's AGY conversation
+    # even when CLAUDE_CODE_SESSION_ID is also inherited, while distinct AGY
+    # conversations sharing one ancestor PID remain non-owners.
     SAME_OWNER=0
-    is_same_owner "$CUR_SESSION" "$CUR_PID" "$CUR_HOST" && SAME_OWNER=1
+    case "$CUR_SESSION" in
+      agy:*)
+        if [ -n "$SELF_AGY_CONV" ] && [ "agy:$SELF_AGY_CONV" = "$CUR_SESSION" ]; then
+          SAME_OWNER=1
+        fi
+        ;;
+      *)
+        is_same_owner "$CUR_SESSION" "$CUR_PID" "$CUR_HOST" && SAME_OWNER=1
+        ;;
+    esac
     CUR_LIVE="$(liveness_of "$CUR")"
     CUR_BASIS="$(liveness_basis_of "$CUR")"
     # Allow-list, for the same reason as `register` above (#869).

@@ -969,6 +969,39 @@ registry_agy_conversation_for() {
   esac
 }
 
+#: Check whether ROLE is registered in the wave registry as an AGY worker
+#: regardless of liveness (live, unknown/unresolved, stale, or released) (#2057).
+#: Returns 0 (printing reason token) if the stored entry carries a non-empty
+#: FLOW_WAVE_AGY_CONVERSATION, an `agy:*` socket, or an `agy` driver; returns 1
+#: otherwise. Used by `watch --consume` both at arm time and right before
+#: draining pending mail so external or pre-armed consuming watchers can never
+#: silently acknowledge an AGY worker's mail.
+registry_role_is_agy() {
+  local reg out verdict conv drv sock
+  reg="$(dirname "$(readlink -f "$0" 2>/dev/null || echo "$0")")/flow-wave-registry.sh"
+  [ -r "$reg" ] || reg="$HOME/.claude/scripts/flow-wave-registry.sh"
+  [ -r "$reg" ] || return 1
+  out="$(bash "$reg" get "$1" --wave "$WAVE" 2>/dev/null)"
+  verdict="$(printf '%s\n' "$out" | sed -n 's/^FLOW_WAVE: //p' | tail -1)"
+  case "$verdict" in
+    free|''|error|refused) return 1 ;;
+  esac
+  conv="$(printf '%s\n' "$out" | sed -n 's/^FLOW_WAVE_AGY_CONVERSATION=//p' | tail -1)"
+  case "$conv" in
+    ""|-) : ;;
+    *) printf 'agy:%s' "$conv"; return 0 ;;
+  esac
+  drv="$(printf '%s\n' "$out" | sed -n 's/^FLOW_WAVE_DRIVER=//p' | tail -1 | awk '{print $1}' | sed 's|^/||' | tr '[:upper:]' '[:lower:]')"
+  case "$drv" in
+    agy|agy:auto|antigravity|antigravity:auto) printf 'driver:%s' "$drv"; return 0 ;;
+  esac
+  sock="$(printf '%s\n' "$out" | sed -n 's/^FLOW_WAVE_SOCKET=//p' | tail -1)"
+  case "$sock" in
+    agy:*) printf '%s' "$sock"; return 0 ;;
+  esac
+  return 1
+}
+
 #: Turn a transport address into the name SendMessage accepts (#971).
 #:
 #: The registry addresses roles by socket; SendMessage takes a ListAgents display
@@ -2799,12 +2832,8 @@ case "$VERB" in
       AGY_WATCH_REFUSE=""
       if [ -n "${ANTIGRAVITY_CONVERSATION_ID:-}" ]; then
         AGY_WATCH_REFUSE="caller has ANTIGRAVITY_CONVERSATION_ID set"
-      else
-        AGY_ROLE_CONV="$(registry_agy_conversation_for "$ROLE")"
-        AGY_ROLE_RC=$?
-        if [ "$AGY_ROLE_RC" -eq 0 ] && [ -n "$AGY_ROLE_CONV" ]; then
-          AGY_WATCH_REFUSE="role '$ROLE' is registered as an AGY worker (agy:$AGY_ROLE_CONV)"
-        fi
+      elif AGY_ROLE_TAG="$(registry_role_is_agy "$ROLE")"; then
+        AGY_WATCH_REFUSE="role '$ROLE' is registered as an AGY worker ($AGY_ROLE_TAG)"
       fi
       if [ -n "$AGY_WATCH_REFUSE" ]; then
         echo "flow-wave-mailbox: refusing to arm 'watch --consume' ($AGY_WATCH_REFUSE) - issue #2057. Use background 'watch --peek' from the registered AGY session followed by explicit 'flow-wave-mailbox.sh ack --role $ROLE --wave $WAVE --revs <rev>' once read." >&2
@@ -2910,6 +2939,17 @@ case "$VERB" in
         UNREAD="$(unread_for_role "$ROLE")"
       fi
       if [ "$UNREAD" -gt 0 ]; then
+        # Re-check AGY registration right before consuming (#2057 Pass 3):
+        # an external `watch --consume` armed BEFORE the role registered as AGY
+        # must refuse WITHOUT draining or acknowledging the AGY worker's mail.
+        if [ "$CONSUME" -eq 1 ] && [ "${FLOW_WAVE_WATCH_ALLOW_AGY:-0}" != 1 ]; then
+          if AGY_ROLE_TAG="$(registry_role_is_agy "$ROLE")"; then
+            echo "flow-wave-mailbox: refusing to consume mail on wake - role '$ROLE' is now registered as an AGY worker ($AGY_ROLE_TAG) (#2057). Mail left unread/unacked." >&2
+            E_ROLE="$ROLE"; E_UNREAD="$UNREAD"
+            emit refused
+            exit 11
+          fi
+        fi
         # #792 item 2: this fired on the very first poll, i.e. the mail was
         # already unread the instant this watch armed - not a fresh wake.
         # Say so up front rather than let it read as one.
