@@ -1447,7 +1447,7 @@ CODEX_MODEL_PROJECTION_REFUSAL = "codex_model_projection_mismatch"
 CODEX_MODEL_PROJECTION_ROOT = Path(__file__).resolve().parents[1]
 CODEX_MODEL_PROJECTION_PATH = CODEX_MODEL_PROJECTION_ROOT / "scripts" / "counter-model-codex-projection.json"
 COUNTER_MODEL_LIB_ROOT = Path(__file__).resolve().parents[1]
-COUNTER_MODEL_LIB_MANIFEST = COUNTER_MODEL_LIB_ROOT / "lib" / "counter_model" / "SHA256SUMS"
+COUNTER_MODEL_LIB_MANIFEST = COUNTER_MODEL_LIB_ROOT / "lib" / "counter_model" / "MANIFEST.sha256"
 FACTS_RECORDS = {
     "session_meta", "turn_context", "response_item", "world_state", "token_usage_record",
     "compacted", "event_msg", "dynamic_tools_updated", "inter_agent_communication",

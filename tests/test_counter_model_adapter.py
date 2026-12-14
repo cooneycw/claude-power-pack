@@ -697,11 +697,11 @@ def test_verify_adapter_result_rejects_fabricated_records_prose_only_model_and_s
 
 
 def test_counter_model_lib_sha256sums_matches_canonical_sources() -> None:
-    """Codex Pass 2 finding #2: tracked lib/counter_model/SHA256SUMS must stay in sync
+    """Codex Pass 2 finding #2: tracked lib/counter_model/MANIFEST.sha256 must stay in sync
     with all four canonical modules in lib/counter_model/."""
     pkg_dir = ROOT / "lib" / "counter_model"
-    manifest = pkg_dir / "SHA256SUMS"
-    assert manifest.is_file(), "lib/counter_model/SHA256SUMS must exist"
+    manifest = pkg_dir / "MANIFEST.sha256"
+    assert manifest.is_file(), "lib/counter_model/MANIFEST.sha256 must exist"
     rows: dict[str, str] = {}
     for line in manifest.read_text(encoding="utf-8").splitlines():
         stripped = line.strip()
@@ -713,7 +713,7 @@ def test_counter_model_lib_sha256sums_matches_canonical_sources() -> None:
     assert tuple(sorted(rows)) == expected_modules
     for mod in expected_modules:
         actual = hashlib.sha256((pkg_dir / mod).read_bytes()).hexdigest()
-        assert rows[mod] == actual, f"lib/counter_model/SHA256SUMS drifted for {mod}"
+        assert rows[mod] == actual, f"lib/counter_model/MANIFEST.sha256 drifted for {mod}"
 
 
 @requires_git

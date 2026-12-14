@@ -522,8 +522,8 @@ def bundle_source(tmp_path: Path) -> Path:
         mod_path.write_bytes((ROOT / "lib" / "counter_model" / mod).read_bytes())
         prov_lines.append(f"- `lib/counter_model/{mod}`\n")
         lib_manifest_rows.append(f"{_sha256(mod_path)}  {mod}\n")
-    (lib_dest / MANIFEST_NAME).write_text("".join(lib_manifest_rows), encoding="utf-8")
-    prov_lines.append(f"- `lib/counter_model/{MANIFEST_NAME}`\n")
+    (lib_dest / "MANIFEST.sha256").write_text("".join(lib_manifest_rows), encoding="utf-8")
+    prov_lines.append("- `lib/counter_model/MANIFEST.sha256`\n")
     (bundle / "PROVENANCE.md").write_text("".join(prov_lines), encoding="utf-8")
     _write_manifest(src)
     return src
@@ -1019,7 +1019,7 @@ def test_incomplete_or_extra_counter_model_lib_in_bundle_is_refused(tmp_path: Pa
     bundle = _make_flow_auto_bundle(tmp_path)
     lib_dir = bundle / "lib" / "counter_model"
     assert (lib_dir / "codex.py").is_file(), "precondition: generated bundle includes lib/counter_model/codex.py"
-    assert (lib_dir / MANIFEST_NAME).is_file(), "precondition: generated bundle includes lib/counter_model/SHA256SUMS"
+    assert (lib_dir / "MANIFEST.sha256").is_file(), "precondition: generated bundle includes lib/counter_model/MANIFEST.sha256"
     if defect == "missing-codex-module":
         (lib_dir / "codex.py").unlink()
     elif defect == "missing-package":
@@ -1027,7 +1027,7 @@ def test_incomplete_or_extra_counter_model_lib_in_bundle_is_refused(tmp_path: Pa
     elif defect == "corrupted-codex-module":
         (lib_dir / "codex.py").write_text("# truncated\n", encoding="utf-8")
     elif defect == "missing-lib-manifest":
-        (lib_dir / MANIFEST_NAME).unlink()
+        (lib_dir / "MANIFEST.sha256").unlink()
     else:
         (lib_dir / "rogue.py").write_text("# unlisted\n", encoding="utf-8")
 

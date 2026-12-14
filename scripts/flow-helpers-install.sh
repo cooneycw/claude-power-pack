@@ -395,7 +395,8 @@ if [[ -f "$MANIFEST_PATH" ]]; then
         done
         if [[ -f "$SOURCE_DIR/counter-model-receipt.py" ]]; then
             lib_src_dir="$SOURCE_DIR/../lib/counter_model"
-            lib_manifest="$lib_src_dir/$MANIFEST_NAME"
+            lib_manifest_name="MANIFEST.sha256"
+            lib_manifest="$lib_src_dir/$lib_manifest_name"
             prov_file="$SOURCE_DIR/../PROVENANCE.md"
             declare -A CM_ALLOWED=()
             declare -A CM_MANIFEST_DIGESTS=()
@@ -403,14 +404,14 @@ if [[ -f "$MANIFEST_PATH" ]]; then
                 CM_ALLOWED["$mod"]=1
             done
             if [[ ! -f "$lib_manifest" ]]; then
-                echo "TAMPERED lib/counter_model/$MANIFEST_NAME (required paired digest manifest absent from bundle)" >&2
+                echo "TAMPERED lib/counter_model/$lib_manifest_name (required paired digest manifest absent from bundle)" >&2
                 bad=$((bad + 1))
             else
                 while read -r lm_digest lm_name; do
                     case "$lm_digest" in '#'*|'') continue ;; esac
                     [[ -n "$lm_name" ]] || continue
                     if [[ -z "${CM_ALLOWED[$lm_name]:-}" ]]; then
-                        echo "TAMPERED lib/counter_model/$lm_name (unlisted module in lib/counter_model/$MANIFEST_NAME)" >&2
+                        echo "TAMPERED lib/counter_model/$lm_name (unlisted module in lib/counter_model/$lib_manifest_name)" >&2
                         bad=$((bad + 1))
                         continue
                     fi
@@ -433,7 +434,7 @@ if [[ -f "$MANIFEST_PATH" ]]; then
                     fi
                     expected_digest="${CM_MANIFEST_DIGESTS[$mod]:-}"
                     if [[ -z "$expected_digest" ]]; then
-                        echo "TAMPERED lib/counter_model/$mod (absent from lib/counter_model/$MANIFEST_NAME)" >&2
+                        echo "TAMPERED lib/counter_model/$mod (absent from lib/counter_model/$lib_manifest_name)" >&2
                         bad=$((bad + 1))
                     elif [[ "$lib_actual" != "$expected_digest" ]]; then
                         echo "TAMPERED lib/counter_model/$mod (recorded ${expected_digest:0:12}, found ${lib_actual:0:12})" >&2
@@ -445,8 +446,8 @@ if [[ -f "$MANIFEST_PATH" ]]; then
                     bad=$((bad + 1))
                 fi
             done
-            if [[ ! -f "$prov_file" ]] || ! grep -Fq "\`lib/counter_model/$MANIFEST_NAME\`" "$prov_file"; then
-                echo "TAMPERED lib/counter_model/$MANIFEST_NAME (absent from bundle PROVENANCE.md)" >&2
+            if [[ ! -f "$prov_file" ]] || ! grep -Fq "\`lib/counter_model/$lib_manifest_name\`" "$prov_file"; then
+                echo "TAMPERED lib/counter_model/$lib_manifest_name (absent from bundle PROVENANCE.md)" >&2
                 bad=$((bad + 1))
             fi
             if [[ -d "$lib_src_dir" ]]; then
