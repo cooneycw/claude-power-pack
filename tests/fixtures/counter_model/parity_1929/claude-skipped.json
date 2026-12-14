@@ -1,0 +1,11 @@
+{
+  "branch": "feature-1929",
+  "head": "9ca0affebe6fec4a7f949d39fe9fe7b7c14c8a09",
+  "implementer": "claude/claude-opus-5-5",
+  "issue": "1929",
+  "recorded_at": "2026-12-14T00:00:00Z",
+  "reviewer": null,
+  "schema": 1,
+  "skip_reason": "reviewer-unavailable",
+  "status": "skipped"
+}
