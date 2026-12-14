@@ -1,15 +1,17 @@
 """Documentation integrity and executable bounded walkthrough verification (#1894).
 
 Verifies that:
-1. Every script, control directory, and committed receipt named in the AGY setup
-   and walkthrough documentation exists in this repository.
-2. The documented bounded walkthrough commands execute cleanly in a disposable
-   HOME and unrelated repository, preserving foreign skills/MCP entries while
-   rejecting every documented failure input.
+1. Every script, control directory, committed receipt, and relative markdown
+   link named in the #1894 AGY documentation resolves (with a negative check
+   proving a broken relative link is rejected).
+2. docs/ANTIGRAVITY_SETUP.md accurately states measured Option B paths, safe
+   uninstall ordering, CPP_DEFER_SURFACES enforcement scope, and parity limits.
+3. Every fenced bash block in docs/measurements/antigravity-walkthrough-1894.md
+   executes verbatim in a disposable HOME and unrelated repository, running
+   real prerequisite steps and rejecting every documented failure input.
 """
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 import re
@@ -26,13 +28,44 @@ HOST_DOC = ROOT / "docs/HOST_MANAGED_ARTIFACTS.md"
 CM_DOC = ROOT / "docs/agents/counter-model-evidence.md"
 WALKTHROUGH_DOC = ROOT / "docs/measurements/antigravity-walkthrough-1894.md"
 README_DOC = ROOT / "README.md"
+ALL_DOCS = (SETUP_DOC, HOST_DOC, CM_DOC, WALKTHROUGH_DOC, README_DOC)
 
 requires_git = pytest.mark.skipif(shutil.which("git") is None, reason="requires git")
+requires_bash = pytest.mark.skipif(shutil.which("bash") is None, reason="requires bash")
+
+
+def _extract_relative_links(md_path: Path) -> list[str]:
+    """Return all relative markdown link targets outside fenced code blocks."""
+    text = re.sub(r"```.*?```", "", md_path.read_text(encoding="utf-8"), flags=re.DOTALL)
+    targets: list[str] = []
+    for raw in re.findall(r"!?\[[^\]]*\]\(([^)]+)\)", text):
+        target = raw.strip().split()[0].strip("<>")
+        if not target or target.startswith(("#", "http://", "https://", "mailto:")):
+            continue
+        targets.append(target.split("#", 1)[0])
+    return [t for t in targets if t]
+
+
+def _broken_relative_links(md_path: Path) -> list[str]:
+    return [t for t in _extract_relative_links(md_path) if not (md_path.parent / t).exists()]
+
+
+def _extract_bash_blocks(md_path: Path) -> list[str]:
+    return re.findall(r"```bash\n(.*?)\n```", md_path.read_text(encoding="utf-8"), flags=re.DOTALL)
+
+
+def _run_bash_block(
+    block: str, *, cwd: Path, env: dict[str, str], timeout: int = 120,
+) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        ["bash", "-euo", "pipefail", "-c", block],
+        cwd=cwd, env=env, capture_output=True, text=True, timeout=timeout,
+    )
 
 
 def test_documented_agy_scripts_controls_and_receipts_exist() -> None:
     """Every script, control directory, and receipt referenced by #1894 docs resolves."""
-    for doc in (SETUP_DOC, HOST_DOC, CM_DOC, WALKTHROUGH_DOC, README_DOC):
+    for doc in ALL_DOCS:
         assert doc.is_file(), f"missing doc: {doc}"
     combined = "\n".join(p.read_text(encoding="utf-8") for p in (SETUP_DOC, HOST_DOC, CM_DOC, WALKTHROUGH_DOC))
     for script_rel in sorted(set(re.findall(r"\bscripts/[a-zA-Z0-9._-]+\.(?:py|sh)\b", combined))):
@@ -43,8 +76,22 @@ def test_documented_agy_scripts_controls_and_receipts_exist() -> None:
         assert (ROOT / receipt_rel).is_file(), f"documented receipt missing: {receipt_rel}"
 
 
+def test_relative_markdown_links_resolve_and_broken_link_is_rejected(tmp_path: Path) -> None:
+    """All relative links in #1894 docs resolve, and a broken link in a copy is caught."""
+    for doc in ALL_DOCS:
+        broken = _broken_relative_links(doc)
+        assert not broken, f"broken relative links in {doc.relative_to(ROOT)}: {broken}"
+
+    mutated = tmp_path / "ANTIGRAVITY_SETUP.md"
+    mutated.write_text(
+        SETUP_DOC.read_text(encoding="utf-8") + "\nSee [broken](does-not-exist-1894.md).\n",
+        encoding="utf-8",
+    )
+    assert "does-not-exist-1894.md" in _broken_relative_links(mutated)
+
+
 def test_setup_doc_names_measured_option_b_paths_failure_inputs_and_parity_limits() -> None:
-    """ANTIGRAVITY_SETUP.md covers Option B paths, failure recovery, uninstall, and honest parity limits."""
+    """ANTIGRAVITY_SETUP.md covers Option B paths, safe uninstall, deferral scope, and parity limits."""
     text = SETUP_DOC.read_text(encoding="utf-8")
     for required in (
         "~/.gemini/config/skills/",
@@ -55,6 +102,9 @@ def test_setup_doc_names_measured_option_b_paths_failure_inputs_and_parity_limit
         "23,800",
         "CPP_DEFER_SURFACES",
         "--only-selected",
+        "--agy-selected yes",
+        "refused-oversize",
+        "hand-edited",
         "Demonstrated Failure Input",
         "## 5. Failure Recovery",
         "## 6. Uninstall Behavior",
@@ -66,8 +116,12 @@ def test_setup_doc_names_measured_option_b_paths_failure_inputs_and_parity_limit
 
 
 @requires_git
-def test_bounded_walkthrough_executes_against_real_outputs_and_failure_inputs(tmp_path: Path) -> None:
-    """Re-execute the documented bounded walkthrough in a disposable HOME and unrelated temp repo."""
+@requires_bash
+def test_bounded_walkthrough_executes_actual_fenced_blocks_and_rejects_failures(tmp_path: Path) -> None:
+    """Execute every fenced bash block from antigravity-walkthrough-1894.md verbatim."""
+    blocks = _extract_bash_blocks(WALKTHROUGH_DOC)
+    assert len(blocks) == 13, f"expected 13 runnable walkthrough bash blocks, found {len(blocks)}"
+
     src = tmp_path / "cpp-src"
     git_env = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
     subprocess.run(["git", "clone", "-q", "--shared", str(ROOT), str(src)], env=git_env, check=True)
@@ -87,149 +141,85 @@ def test_bounded_walkthrough_executes_against_real_outputs_and_failure_inputs(tm
         k: v for k, v in os.environ.items()
         if k not in ("CPP_DEFER_SURFACES", "SECOND_OPINION_URL", "CPP_INSTALL_DRIFT_AGY_SELECTED")
     }
+    env["PATH"] = f"{Path(sys.executable).parent}{os.pathsep}{env.get('PATH', '')}"
     env["HOME"] = str(home)
     env["TMPDIR"] = str(tmp_path)
+    env["TMP"] = str(tmp_path)
+    env["TMP_HOME"] = str(home)
+    env["CPP_SRC"] = str(src)
+    env["SNAP_REV"] = snap_rev
+    env["UNRELATED"] = str(unrelated)
 
-    # 1. Install Option B skills + global rules
-    r_inst = subprocess.run(
-        [
-            sys.executable, "-B", str(src / "scripts/cpp-host-update.py"), "refresh",
-            "--source-root", str(src), "--home", str(home), "--revision", snap_rev,
-            "--select", "antigravity", "--only-selected", "--json",
-        ],
-        env=env, capture_output=True, text=True, timeout=120,
-    )
-    assert r_inst.returncode == 0, r_inst.stdout + r_inst.stderr
-    skills_root = home / ".gemini/config/skills"
-    assert not [p for p in skills_root.rglob("*") if p.is_symlink()]
-    assert (skills_root / "boot/SKILL.md").is_file()
-    assert (skills_root / "code-quality/references").is_dir()
+    # Block 1: Fresh Option B install (--select antigravity --only-selected)
+    r1 = _run_bash_block(blocks[0], cwd=tmp_path, env=env)
+    assert r1.returncode == 0, r1.stdout + r1.stderr
+    b1_data = json.loads(r1.stdout)
+    agy_row = next(r for r in b1_data["results"] if r["harness"] == "antigravity")
+    assert agy_row["action"] == "refreshed" and agy_row["after"]["state"] == "current"
+    assert agy_row["after"]["expected_packages"] == 31 and agy_row["after"]["examined_members"] == 45
 
-    # 2. Plant foreign skill, create managed drift, refresh without changing foreign skill
-    foreign = skills_root / "my-foreign-skill/SKILL.md"
-    foreign.parent.mkdir(parents=True)
-    foreign.write_text("---\nname: my-foreign-skill\n---\nPersonal.\n", encoding="utf-8")
-    foreign_sha = hashlib.sha256(foreign.read_bytes()).hexdigest()
+    # Block 2: Verify self-contained Option B packaging from unrelated repo
+    r2 = _run_bash_block(blocks[1], cwd=tmp_path, env=env)
+    assert r2.returncode == 0, r2.stdout + r2.stderr
 
-    (skills_root / "boot/SKILL.md").unlink()
-    r_drift = subprocess.run(
-        [
-            sys.executable, "-B", str(src / "scripts/antigravity-skill-sync.py"),
-            "--host-check", "--source-root", str(src), "--revision", snap_rev,
-            "--home", str(home), "--selected", "yes", "--json",
-        ],
-        cwd=unrelated, env=env, capture_output=True, text=True, timeout=60,
-    )
-    assert r_drift.returncode == 1
+    # Block 3: Foreign skill + managed drift check (expected exit 1)
+    r3 = _run_bash_block(blocks[2], cwd=tmp_path, env=env)
+    assert r3.returncode == 1, r3.stdout + r3.stderr
+    b3_data = json.loads(r3.stdout)
+    b3_row = b3_data["results"][0]
+    assert b3_row["after"]["state"] == "absent" and len(b3_row["after"]["conflicts"]) >= 1
 
-    r_ref = subprocess.run(
-        [
-            sys.executable, "-B", str(src / "scripts/cpp-host-update.py"), "refresh",
-            "--source-root", str(src), "--home", str(home), "--revision", snap_rev,
-            "--select", "antigravity", "--only-selected", "--json",
-        ],
-        cwd=unrelated, env=env, capture_output=True, text=True, timeout=120,
-    )
-    assert r_ref.returncode == 0, r_ref.stdout + r_ref.stderr
-    assert (skills_root / "boot/SKILL.md").is_file()
-    assert hashlib.sha256(foreign.read_bytes()).hexdigest() == foreign_sha
+    # Block 4: Recovery refresh restoring boot/SKILL.md and preserving foreign skill byte-for-byte
+    r4 = _run_bash_block(blocks[3], cwd=tmp_path, env=env)
+    assert r4.returncode == 0, r4.stdout + r4.stderr
+    assert "OK" in r4.stdout
 
-    # 3. Global rules positive check + oversize failure input
-    r_rules = subprocess.run(
-        [
-            sys.executable, "-B", str(src / "scripts/antigravity-global-rules.py"),
-            "--check", "--home", str(home), "--selected", "yes", "--json",
-        ],
-        cwd=unrelated, env=env, capture_output=True, text=True, timeout=30,
-    )
-    assert r_rules.returncode == 0
+    # Block 5: Global rules positive check
+    r5 = _run_bash_block(blocks[4], cwd=tmp_path, env=env)
+    assert r5.returncode == 0, r5.stdout + r5.stderr
+    assert json.loads(r5.stdout)["verdict"] == "current"
     assert "Prefer focused checks." in (home / ".gemini/config/GEMINI.md").read_text(encoding="utf-8")
 
-    over_home = tmp_path / "home-oversize"
-    (over_home / ".claude").mkdir(parents=True)
-    (over_home / ".claude/CLAUDE.md").write_text("x" * 24500 + "\n", encoding="utf-8")
-    r_over = subprocess.run(
-        [
-            sys.executable, "-B", str(src / "scripts/antigravity-global-rules.py"),
-            "--write", "--home", str(over_home), "--selected", "yes", "--json",
-        ],
-        cwd=unrelated, env={**env, "HOME": str(over_home)}, capture_output=True, text=True, timeout=30,
-    )
-    assert r_over.returncode == 3 and json.loads(r_over.stdout)["verdict"] == "refused-oversize"
+    # Block 6: Global rules oversize negative --check (expected exit 3, verdict=oversize)
+    r6 = _run_bash_block(blocks[5], cwd=tmp_path, env=env)
+    assert r6.returncode == 3, r6.stdout + r6.stderr
+    assert json.loads(r6.stdout)["verdict"] == "oversize"
 
-    # 4. Global MCP key-scoped merge preserving foreign server + legacy /sse refusal
-    (home / ".gemini/config/mcp_config.json").write_text(
-        json.dumps({"mcpServers": {"foreign-tool": {"command": "echo", "args": ["mine"]}}}) + "\n",
-        encoding="utf-8",
-    )
-    r_mcp = subprocess.run(
-        [
-            sys.executable, "-B", str(src / "scripts/mcp-drift.py"),
-            "--antigravity", "--agy-merge", "--agy-home", str(home), "--json",
-        ],
-        cwd=unrelated, env=env, capture_output=True, text=True, timeout=30,
-    )
-    assert r_mcp.returncode == 0
+    # Block 7: Global rules oversize negative --write (expected exit 3, verdict=refused-oversize)
+    r7 = _run_bash_block(blocks[6], cwd=tmp_path, env=env)
+    assert r7.returncode == 3, r7.stdout + r7.stderr
+    assert json.loads(r7.stdout)["verdict"] == "refused-oversize"
+
+    # Block 8: Global MCP key-scoped merge preserving foreign server + read-only check
+    r8 = _run_bash_block(blocks[7], cwd=tmp_path, env=env)
+    assert r8.returncode == 0, r8.stdout + r8.stderr
     merged = json.loads((home / ".gemini/config/mcp_config.json").read_text(encoding="utf-8"))
     assert {"foreign-tool", "second-opinion", "playwright"} <= set(merged["mcpServers"])
 
-    sse_home = tmp_path / "home-sse"
-    (sse_home / ".gemini/config").mkdir(parents=True)
-    (sse_home / ".gemini/config/mcp_config.json").write_text(
-        json.dumps({"mcpServers": {"second-opinion": {"url": "http://127.0.0.1:8080/sse"}}}),
-        encoding="utf-8",
-    )
-    r_sse = subprocess.run(
-        [
-            sys.executable, "-B", str(src / "scripts/mcp-drift.py"),
-            "--antigravity", "--agy-home", str(sse_home), "--agy-select", "--json",
-        ],
-        cwd=unrelated, env={**env, "HOME": str(sse_home)}, capture_output=True, text=True, timeout=30,
-    )
-    assert r_sse.returncode == 1 and json.loads(r_sse.stdout)["verdict"] == "unsupported-transport"
+    # Block 9: Global MCP legacy /sse negative (expected exit 1, verdict=unsupported-transport)
+    r9 = _run_bash_block(blocks[8], cwd=tmp_path, env=env)
+    assert r9.returncode == 1, r9.stdout + r9.stderr
+    assert json.loads(r9.stdout)["verdict"] == "unsupported-transport"
 
-    # 5. Install receipt plan -> write -> status (+ incomplete negative)
-    plan = json.loads(subprocess.check_output(
-        [sys.executable, str(src / "scripts/cpp-install-receipt.py"), "plan", "--capabilities", '["antigravity"]'],
-        cwd=unrelated, text=True, timeout=15,
-    ))
-    rows_ok = [{"step": s, "outcome": "installed", "exit_code": 0} for s in plan["required_steps"]]
-    assert subprocess.run(
-        [
-            sys.executable, str(src / "scripts/cpp-install-receipt.py"), "write",
-            "--project-dir", str(unrelated), "--revision", snap_rev,
-            "--capabilities", '["antigravity"]', "--profile", "not-selected",
-            "--offered-steps", json.dumps(plan["required_steps"]),
-        ],
-        input=json.dumps(rows_ok), capture_output=True, text=True, timeout=15,
-    ).returncode == 0
-    r_st = subprocess.run(
-        [
-            sys.executable, str(src / "scripts/cpp-install-receipt.py"), "status",
-            "--project-dir", str(unrelated), "--revision", snap_rev,
-        ],
-        capture_output=True, text=True, timeout=15,
-    )
-    assert r_st.returncode == 0 and "CPP_INSTALL_RECEIPT: receipt complete" in r_st.stdout
+    # Block 10: Real prerequisite steps (commands, stash-guard, agy-skills, agy-global-rules) -> receipt write -> status
+    r10 = _run_bash_block(blocks[9], cwd=tmp_path, env=env)
+    assert r10.returncode == 0, r10.stdout + r10.stderr
+    assert "CPP_INSTALL_RECEIPT: receipt complete" in r10.stdout
+    assert (home / ".claude/commands/cpp").is_symlink()
+    assert (unrelated / ".git/hooks/reference-transaction").is_file()
 
-    # 6. Counter-model schema-5 AGY+Codex receipt validate (+ negative tampered overlap)
-    cm_src = src / "docs/measurements/counter-model/2026-12-14T173235Z-issue-1893.json"
-    cm_ok = tmp_path / "cm-ok"
-    cm_ok.mkdir()
-    shutil.copy2(cm_src, cm_ok / cm_src.name)
-    r_cm_ok = subprocess.run(
-        [sys.executable, str(src / "scripts/counter-model-receipt.py"), "validate", "--dir", str(cm_ok)],
-        capture_output=True, text=True, timeout=15,
-    )
-    assert r_cm_ok.returncode == 0 and "COUNTER_MODEL_RECEIPTS: ok" in r_cm_ok.stdout
+    # Block 11: Incomplete AGY install receipt negative (omitting agy-global-rules -> exit 1)
+    r11 = _run_bash_block(blocks[10], cwd=tmp_path, env=env)
+    assert r11.returncode == 1, r11.stdout + r11.stderr
+    assert "CPP_INSTALL_RECEIPT: receipt incomplete" in r11.stdout
 
-    cm_bad = tmp_path / "cm-bad"
-    cm_bad.mkdir()
-    bad_doc = json.loads(cm_src.read_text(encoding="utf-8"))
-    bad_doc["reviewer"] = bad_doc["implementer"]
-    (cm_bad / cm_src.name).write_text(json.dumps(bad_doc), encoding="utf-8")
-    r_cm_bad = subprocess.run(
-        [sys.executable, str(src / "scripts/counter-model-receipt.py"), "validate", "--dir", str(cm_bad)],
-        capture_output=True, text=True, timeout=15,
-    )
-    assert r_cm_bad.returncode == 1 and "COUNTER_MODEL_RECEIPTS: invalid" in r_cm_bad.stdout
+    # Block 12: Counter-model schema-5 AGY+Codex stored receipt validation
+    r12 = _run_bash_block(blocks[11], cwd=tmp_path, env=env)
+    assert r12.returncode == 0, r12.stdout + r12.stderr
+    assert "COUNTER_MODEL_EXAMINED: 1" in r12.stdout
+    assert "COUNTER_MODEL_RECEIPTS: ok" in r12.stdout
+
+    # Block 13: Counter-model negative tampered same-model overlap (expected exit 1)
+    r13 = _run_bash_block(blocks[12], cwd=tmp_path, env=env)
+    assert r13.returncode == 1, r13.stdout + r13.stderr
+    assert "COUNTER_MODEL_RECEIPTS: invalid" in r13.stdout

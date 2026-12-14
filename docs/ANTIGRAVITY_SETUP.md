@@ -8,9 +8,9 @@ ADR 0014 selects **Option B: self-contained managed loose copies with no symlink
 
 | Surface | Measured Host Path | Owner / Seam | Notes |
 |---|---|---|---|
-| Topic and command skills | `~/.gemini/config/skills/<skill>/` | `scripts/cpp-host-update.py` (`AntigravityAdapter`) | 31 packages (18 topic skills + 13 command-derived skills, 45 members). External guides bundled inside `references/`; works from any unrelated repository without checkout links. |
+| Topic and command skills | `~/.gemini/config/skills/<skill>/` | `scripts/cpp-host-update.py` (`AntigravityAdapter`) | 31 packages (18 topic skills + 13 command-derived skills, 45 members). External guides bundled inside `references/`; packaged to work from any unrelated repository without checkout links. |
 | Skills ledger and transactions | `~/.gemini/config/skills/.cpp-managed/` | `scripts/cpp-host-update.py` | `ownership.json`, transaction work dirs, and pre-adoption backups under `work/transaction-*/backup`. |
-| Global rules | `~/.gemini/config/GEMINI.md` | `scripts/cpp-host-update.py` / `scripts/antigravity-global-rules.py` | Built from `~/.claude/CLAUDE.md` plus optional `~/.gemini/config/GEMINI.local.md`. Enforces a hard **23,800-byte** ceiling below AGY's measured 24,000-byte silent truncation limit. |
+| Global rules | `~/.gemini/config/GEMINI.md` | `scripts/cpp-host-update.py` / `scripts/antigravity-global-rules.py` | Built from `~/.claude/CLAUDE.md` plus optional `~/.gemini/config/GEMINI.local.md`. Enforces a hard **23,800-byte** ceiling below AGY's documented 24,000-byte per-file limit (B2 observed 23,800 bytes loading completely and 26,000 bytes truncating silently; the exact upstream cutoff is unmeasured). |
 | Host-local rule additions | `~/.gemini/config/GEMINI.local.md` | User-owned (read-only input to CPP) | Optional AGY-only rules appended under `## Antigravity-only additions`. Never created or modified by CPP. |
 | Global rules adoption backup | `~/.gemini/config/GEMINI.md.pre-cpp-<UTC>` | `scripts/antigravity-global-rules.py --write --adopt` / `cpp-host-update.py --adopt antigravity:GEMINI.md` | Non-clobbering backup created before replacing an unmanaged or hand-edited `GEMINI.md`. |
 | Global MCP config | `~/.gemini/config/mcp_config.json` | `scripts/mcp-drift.py --antigravity --agy-merge` (`lib/antigravity_mcp.py`) | Key-scoped merge for CPP-owned `second-opinion` (Streamable HTTP `serverUrl`) and `playwright` (`stdio`). Preserves foreign top-level keys and foreign `mcpServers` entries. |
@@ -27,14 +27,17 @@ ADR 0014 selects **Option B: self-contained managed loose copies with no symlink
   - Skill package: `python3 -B scripts/cpp-host-update.py refresh --source-root <CPP_DIR> --select antigravity --only-selected --adopt antigravity:<package>` (retains backup under `~/.gemini/config/skills/.cpp-managed/work/transaction-*/backup`).
   - Global rules: `--adopt antigravity:GEMINI.md` (or `scripts/antigravity-global-rules.py --write --selected yes --adopt`; retains `~/.gemini/config/GEMINI.md.pre-cpp-<UTC>`).
   - Global MCP key collision: `python3 -B scripts/mcp-drift.py --antigravity --agy-merge --agy-adopt <server>` (retains `0600` backup under `~/.gemini/config/.cpp-managed/`).
-- **Host-surface deferrals:** Setting `CPP_DEFER_SURFACES` (colon-separated paths such as `~/.gemini/config/skills`, `~/.gemini/config/GEMINI.md`, or `~/.gemini/config/mcp_config.json`) causes CPP to refuse writing the deferred surface and record an incomplete outcome rather than claiming success.
+- **Host-surface deferrals (`CPP_DEFER_SURFACES`):**
+  - Enforced by `scripts/cpp-host-update.py` (for `~/.gemini/config/skills`, `~/.gemini/config/GEMINI.md`, and `~/.gemini/config/mcp_config.json` via `AntigravityAdapter`) and by `scripts/mcp-drift.py --antigravity` (`--agy-defer-surface` / `CPP_DEFER_SURFACES`).
+  - Standalone `scripts/antigravity-global-rules.py --write` does **not** read `CPP_DEFER_SURFACES`; route global-rules updates through `scripts/cpp-host-update.py` (or `/cpp:init` / `/cpp:update`) when deferral enforcement is required.
+  - When `CPP_DEFER_SURFACES` defers an AGY sub-surface, `scripts/cpp-host-update.py refresh --select antigravity` fails closed with **exit 1** (`action=refused`, `unmanaged`; when preflight-blocked on deferred skills or MCP, `examined_members=0`), and `/cpp:init` records an incomplete receipt rather than claiming success.
 
 ## 3. Install, Update, Status, and Local Additions
 
 ### First-time installation (`/cpp:init`)
 
 1. Run `/cpp:init` in the target repository and select `antigravity` in the capability chooser. `scripts/cpp-install-receipt.py plan --capabilities '["antigravity"]'` resolves the `commands` prerequisite and required steps (`commands`, `stash-guard`, `agy-skills`, `agy-global-rules`), plus optional `agy-second-opinion` and `agy-playwright`.
-2. Direct CLI equivalent (clean committed CPP checkout at `<CPP_DIR>`):
+2. Direct CLI equivalent for the Option B host surfaces alone (clean committed CPP checkout at `<CPP_DIR>`):
 
 ```bash
 REV=$(git -C "$CPP_DIR" rev-parse --verify HEAD)
@@ -48,15 +51,17 @@ python3 -B "$CPP_DIR/scripts/cpp-host-update.py" refresh \
 python3 -B "$CPP_DIR/scripts/mcp-drift.py" --antigravity --agy-merge --json
 ```
 
-> Note: If `~/.gemini/config/mcp_config.json` already exists on the host without CPP's MCP entries, run the `--agy-merge` step (or pass `--defer-surface ~/.gemini/config/mcp_config.json` if another manager owns it) before running `cpp-host-update.py refresh`, because preflight checks an existing `mcp_config.json` for missing CPP entries.
+> **Prerequisites and scope:** The direct CLI commands above manage only `~/.gemini/config/` Option B surfaces. They do **not** replace `/cpp:init`'s prerequisite steps: linking command families (`scripts/cpp-commands-link.sh`), configuring the project stash guard (`scripts/stash-worktree-guard.sh`), or writing `<project>/.claude/cpp-install.json` (`scripts/cpp-install-receipt.py`).
+>
+> **Pre-existing `mcp_config.json`:** `cpp-host-update.py` preflight checks an existing `~/.gemini/config/mcp_config.json` for missing or drifted CPP MCP entries and refuses refresh (exit 1, `examined_members=0`) if unmanaged/drifted or deferred. If `~/.gemini/config/mcp_config.json` already exists without CPP's MCP keys, run `scripts/mcp-drift.py --antigravity --agy-merge` first.
 
 ### Host-local rule additions
 
-Create `~/.gemini/config/GEMINI.local.md` for machine- or AGY-specific instructions. Re-run `cpp-host-update.py refresh` or `scripts/antigravity-global-rules.py --write --selected yes` to merge it beneath `## Antigravity-only additions`. Keep the combined built output at or below **23,800 bytes**; oversize inputs fail closed (`refused-oversize`, exit 3) without truncating.
+Create `~/.gemini/config/GEMINI.local.md` for machine- or AGY-specific instructions. Re-run `cpp-host-update.py refresh` or `scripts/antigravity-global-rules.py --write --selected yes` to merge it beneath `## Antigravity-only additions`. Keep the combined built output at or below **23,800 bytes**; oversize inputs fail closed (`--check` reports `oversize`, `--write` reports `refused-oversize`, both exit 3) without truncating.
 
 ### Shared update (`/cpp:update`)
 
-`/cpp:update` delegates all adopted harnesses (Claude links/topics, Codex, Antigravity Option B skills/global rules/MCP checks, Qwen) to the single Step 5a `scripts/cpp-host-update.py refresh` entry point (#1889). There is **no separate per-CLI Antigravity update block**. Unadopted hosts remain `not-applicable` (exit 5).
+`/cpp:update` delegates adopted harnesses to the single Step 5a `scripts/cpp-host-update.py refresh` entry point (#1889), which refreshes adopted Antigravity Option B skills and global rules (`GEMINI.md`) and runs a read-only AGY MCP drift check (without merging MCP). There is **no separate per-CLI Antigravity update block**. Unadopted hosts remain `not-applicable` (exit 5).
 
 ### Read-only status and drift checks (`/cpp:status`)
 
@@ -64,54 +69,69 @@ Create `~/.gemini/config/GEMINI.local.md` for machine- or AGY-specific instructi
 # Project receipt verdict (historical outcomes, not live health)
 python3 "$CPP_DIR/scripts/cpp-install-receipt.py" status --project-dir "$PWD" --cpp-dir "$CPP_DIR"
 
-# Managed install drift (passes --agy-selected yes when receipt selects antigravity)
-"$CPP_DIR/scripts/install-drift.sh"
+# Managed install drift: standalone install-drift.sh does NOT read .claude/cpp-install.json,
+# so pass --agy-selected yes when AGY is selected on a host where skills may be absent.
+# (/cpp:status Step 8b reads .claude/cpp-install.json and adds --agy-selected yes automatically.)
+"$CPP_DIR/scripts/install-drift.sh" --agy-selected yes
 
 # Standalone read-only Option B checks
 python3 -B "$CPP_DIR/scripts/antigravity-skill-sync.py" --host-check --source-root "$CPP_DIR" --selected yes --json
 python3 -B "$CPP_DIR/scripts/antigravity-global-rules.py" --check --selected yes --json
-python3 -B "$CPP_DIR/scripts/mcp-drift.py" --antigravity --json
+python3 -B "$CPP_DIR/scripts/mcp-drift.py" --antigravity --agy-select --json
 ```
 
 ## 4. Verification Instructions and Demonstrated Failure Inputs
 
-CPP reuses its registered positive/negative controls rather than a separate always-green readiness script. Every check below pairs a positive state with a demonstrated failure input:
+CPP reuses its registered positive/negative controls rather than a separate always-green readiness script. Every check below pairs a positive state with the exact failure input its instrument actually detects:
 
-| Surface | Verification Command | Demonstrated Failure Input (Must Fail Closed) |
+| Surface | Verification Command | Demonstrated Failure Input (Detected by This Instrument) |
 |---|---|---|
 | Topic & command skill build | `make antigravity-skills && make antigravity-skills-check` | Dirty source snapshot, missing topic, broken reference link, or unexpected file (`controls/antigravity-skill-build`, `controls/antigravity-command-skill-build`). |
 | Installed skills fidelity & drift | `python3 -B scripts/antigravity-skill-sync.py --host-check --selected yes --json` / `scripts/install-drift.sh --agy-selected yes` | Deleted or byte-tampered managed `SKILL.md`, symlinked install root, or foreign skill collision (`controls/antigravity-skill-install-fidelity`, `controls/antigravity-install-drift`). |
-| Global rules (`GEMINI.md`) | `python3 -B scripts/antigravity-global-rules.py --check --selected yes --json` | Combined payload >23,800 bytes (`refused-oversize`, exit 3), hand-edited/unmanaged `GEMINI.md` without `--adopt` (exit 3), symlink target, or invalid UTF-8 `CLAUDE.md` (`unknown`, exit 4; `controls/antigravity-global-rules`). |
-| Global MCP (`mcp_config.json`) | `python3 -B scripts/mcp-drift.py --antigravity --agy-select --json` | Legacy `/sse` or legacy `url` key (`unsupported-transport`, exit 1), missing owned entry, foreign key collision without `--agy-adopt`, corrupt JSON (`unknown`, exit 4), or dead-server nonce health probe (`controls/antigravity-mcp`). |
+| Global rules (`GEMINI.md`) | `python3 -B scripts/antigravity-global-rules.py --check --selected yes --json` (`--write` for install check) | Combined payload >23,800 bytes (`--check` returns `oversize`, `--write` returns `refused-oversize`, exit 3), hand-edited/unmanaged `GEMINI.md` without `--adopt` (exit 3), symlink target, or invalid UTF-8 `CLAUDE.md` (`unknown`, exit 4; `controls/antigravity-global-rules`). |
+| Global MCP static config (`mcp_config.json`) | `python3 -B scripts/mcp-drift.py --antigravity --agy-select --json` | Static config defects only: legacy `/sse` or legacy `url` key (`unsupported-transport`, exit 1), missing owned entry, foreign key collision without `--agy-adopt`, or corrupt JSON (`unknown`, exit 4; `controls/antigravity-mcp`). Does **not** detect a dead live MCP server. |
 | Capability plan & install receipt | `python3 scripts/cpp-install-receipt.py status --project-dir "$PWD" --cpp-dir "$CPP_DIR"` | Unselected `antigravity` section/step (`controls/cpp-capability-selection`), omitted/failed `agy-global-rules` (`receipt incomplete`, exit 1), missing `commands` dependency, missing required step or `user_scope` reference, or corrupt receipt (`controls/cpp-install-receipt`). |
-| Counter-model AGY evidence | `python3 scripts/counter-model-receipt.py validate --dir docs/measurements/counter-model` | Missing/sentinel model, truncated reviewer field, same-model reviewer/implementer overlap, or wrong artifact binding (`controls/counter-model-agy`, see [counter-model evidence](agents/counter-model-evidence.md)). |
+| Counter-model receipt validation (offline) | `python3 scripts/counter-model-receipt.py validate --dir docs/measurements/counter-model` | Stored receipt schema/consistency defects: tampered same-model reviewer/implementer overlap or mismatched evidence model records (exit 1). Does **not** reopen host-local transcripts. |
+| Counter-model AGY transcript adapter (write-time) | `python3 scripts/counter-model-receipt.py write --implementer-agy-conversation-id <id> ...` | Live/captured AGY JSONL defects: missing/sentinel model, truncated reviewer field, same-model self-review overlap, or wrong artifact binding (`controls/counter-model-agy`, see [counter-model evidence](agents/counter-model-evidence.md)). |
 
 Static config fidelity (`current`, exit 0) never establishes live MCP server health or live AGY runtime loading. Live MCP health requires a separate nonce-backed JSON-RPC tool call (`lib/antigravity_mcp.py`, [antigravity-mcp-1891.md](measurements/antigravity-mcp-1891.md)).
 
 ## 5. Failure Recovery
 
-- **Hand-edited or unmanaged `GEMINI.md` (exit 3 / `refused`):** Diff `~/.gemini/config/GEMINI.md` against `~/.claude/CLAUDE.md`. Move AGY-specific additions into `~/.gemini/config/GEMINI.local.md`, then either keep your file (deferring `~/.gemini/config/GEMINI.md` via `CPP_DEFER_SURFACES`) or adopt with `--adopt antigravity:GEMINI.md` (previous bytes saved to `GEMINI.md.pre-cpp-<UTC>`).
-- **Oversize global rules (`refused-oversize`, exit 3):** CPP refuses without truncating. Trim `~/.claude/CLAUDE.md` or `~/.gemini/config/GEMINI.local.md` until the built payload is `<= 23,800` bytes, then re-run refresh.
+- **Hand-edited or unmanaged `GEMINI.md` (exit 3 / `refused`):** Diff `~/.gemini/config/GEMINI.md` against `~/.claude/CLAUDE.md`. Move AGY-specific additions into `~/.gemini/config/GEMINI.local.md`, then either keep your file (deferring `~/.gemini/config/GEMINI.md` via `CPP_DEFER_SURFACES` when running `cpp-host-update.py`, noting that refresh will report `exit 1` refusal) or adopt with `--adopt antigravity:GEMINI.md` (previous bytes saved to `GEMINI.md.pre-cpp-<UTC>`).
+- **Oversize global rules (`oversize` / `refused-oversize`, exit 3):** CPP refuses without truncating. Trim `~/.claude/CLAUDE.md` or `~/.gemini/config/GEMINI.local.md` until the built payload is `<= 23,800` bytes, then re-run refresh.
 - **Stale, missing, or tampered managed skill:** Run `python3 -B "$CPP_DIR/scripts/cpp-host-update.py" refresh --source-root "$CPP_DIR" --home "$HOME" --revision "$REV" --select antigravity --only-selected --json`. Hand-edited packages are preserved; adopt a specific package only after reviewing it (`--adopt antigravity:<package>`). Foreign sibling skills remain untouched.
 - **Corrupt JSON or symlink target (`UNKNOWN`, exit 4):** Inspect `~/.gemini/config/mcp_config.json`, `~/.gemini/config/GEMINI.md`, or `~/.gemini/config/skills/` manually. CPP never auto-overwrites symlinked or unparseable targets.
 - **Incomplete project receipt:** Fix the failing/unverified step reported by `cpp-install-receipt.py summary` or `status`, then re-run `/cpp:init` (or `cpp-install-receipt.py write` with fresh observed outcomes) to atomically replace `.claude/cpp-install.json`.
-- **Managed environment deferral:** Export `CPP_DEFER_SURFACES` listing surfaces owned by an external manager (devcontainer, Nix, MDM). CPP refuses those surfaces cleanly without mutating them or falsely reporting completion.
+- **Managed environment deferral:** Export `CPP_DEFER_SURFACES` listing surfaces owned by an external manager (devcontainer, Nix, MDM). `cpp-host-update.py` refuses those surfaces cleanly (`exit 1`) without mutating them or falsely reporting completion.
 
 ## 6. Uninstall Behavior
 
-Uninstall is explicit and reversible; CPP never deletes foreign skills, foreign MCP servers, or AGY credentials:
+Uninstall is explicit, verified-first, and non-destructive. **Never delete `.cpp-managed/` directories before checking for hand-edited files and exporting or restoring any pre-adoption backups they contain.**
 
-1. **Remove CPP-managed skills only:** Inspect the owned package keys in `~/.gemini/config/skills/.cpp-managed/ownership.json` and remove only those `<skill>` directories under `~/.gemini/config/skills/`, then remove `~/.gemini/config/skills/.cpp-managed/`. Leave all foreign sibling skill directories untouched.
-2. **Remove or restore global rules:** If `~/.gemini/config/GEMINI.md` carries the `<!-- cpp-antigravity-global-rules: ... -->` header, remove it (or restore your prior `GEMINI.md.pre-cpp-<UTC>` backup if adopted). Keep `~/.gemini/config/GEMINI.local.md` if you want to retain your local notes.
-3. **Remove CPP-owned MCP entries only:** Inspect `~/.gemini/config/.cpp-managed/mcp-ownership.json`, remove only those CPP-owned keys (`second-opinion`, `playwright`) from `mcpServers` in `~/.gemini/config/mcp_config.json` (preserving all foreign keys and servers), and remove `~/.gemini/config/.cpp-managed/`.
+1. **Inspect current ownership and local edits first:** Run read-only checks to identify any `hand-edited` or `unmanaged` artifacts before deleting anything:
+   ```bash
+   python3 -B "$CPP_DIR/scripts/antigravity-skill-sync.py" --host-check --source-root "$CPP_DIR" --selected yes --json
+   python3 -B "$CPP_DIR/scripts/antigravity-global-rules.py" --check --selected yes --json
+   python3 -B "$CPP_DIR/scripts/mcp-drift.py" --antigravity --agy-select --json
+   ```
+2. **Preserve user-modified files and export/restore pre-adoption backups BEFORE removing `.cpp-managed/`:**
+   - **Skills:** Inspect `~/.gemini/config/skills/.cpp-managed/work/transaction-*/backup/`. Restore or copy out any pre-adoption skill backups you want to keep. For any skill directory reported as `hand-edited` in Step 1, keep it or move your edits elsewhere before removal.
+   - **Global rules:** If you previously ran `--adopt`, inspect `~/.gemini/config/GEMINI.md.pre-cpp-*` and restore your original `GEMINI.md` if desired. Keep `~/.gemini/config/GEMINI.local.md` if you want to retain local notes.
+   - **Global MCP:** Inspect `~/.gemini/config/.cpp-managed/` for `0600` pre-adoption MCP backups (`*.bak` / backup snapshots) and restore or export them before removing `.cpp-managed/`.
+3. **Remove only verified unmodified CPP-owned entries:**
+   - Remove only the unmodified skill directories listed in `~/.gemini/config/skills/.cpp-managed/ownership.json` under `~/.gemini/config/skills/` (leaving foreign sibling skills and any preserved `hand-edited` skills untouched), then remove `~/.gemini/config/skills/.cpp-managed/`.
+   - Remove `~/.gemini/config/GEMINI.md` only if it carries the `<!-- cpp-antigravity-global-rules: ... -->` header and passed `--check` as `current` (or after restoring your backup).
+   - Remove only the CPP-owned keys listed in `~/.gemini/config/.cpp-managed/mcp-ownership.json` (`second-opinion`, `playwright`) from `mcpServers` in `~/.gemini/config/mcp_config.json` (preserving all foreign keys and servers), then remove `~/.gemini/config/.cpp-managed/`.
 4. **Clean up lock and project receipt:** Remove `~/.gemini/config/.cpp-skill-install.lock` when no CPP process is running, and optionally remove `<project>/.claude/cpp-install.json` (or re-run `/cpp:init` without `antigravity`).
 
 ## 7. Honest Parity Limits and Deferred Items
 
-- **Delivered:** Option B topic + command skill copies (31 packages, 45 members; #1888, #1889, #2056), Option B global rules (`GEMINI.md`, 23,800-byte ceiling; #1890), key-scoped global MCP (`mcp_config.json`; #1891), read-only drift detection (`install-drift.sh`; #1892), independent `antigravity` capability planning/receipt and `/cpp:{init,update,status}` integration (#1893), and AGY native transcript counter-model evidence (`lib/counter_model/agy.py`, schema-5 receipts; #1886). See the recorded bounded walkthrough in [antigravity-walkthrough-1894.md](measurements/antigravity-walkthrough-1894.md).
+- **Delivered:** Option B topic + command skill copies (31 packages, 45 members; #1888, #1889, #2056), Option B global rules (`GEMINI.md`, 23,800-byte ceiling; #1890), key-scoped global MCP (`mcp_config.json`; #1891), read-only drift detection (`install-drift.sh`; #1892), independent `antigravity` capability planning/receipt and `/cpp:{init,update,status}` integration (#1893), and AGY native transcript counter-model evidence (`lib/counter_model/agy.py`, schema-5 receipts; #1886). See the recorded offline walkthrough in [antigravity-walkthrough-1894.md](measurements/antigravity-walkthrough-1894.md).
 - **Deferred / Unexercised:**
+  - **Live AGY CLI runtime skill discovery/loading walkthrough:** Offline walkthrough proves self-contained Option B filesystem packaging and zero checkout links from an unrelated repository; live AGY runtime loading from an unrelated repository remains unexercised in this offline walkthrough / CI and pending bounded runtime evidence.
   - **AGY orchestration slash commands** (`/agy:auto`, `/agy:exec`, `/agy:status`, `/agy:help` via `scripts/agy-run.py`, tracked in #2064) remain separate from this Option B setup baseline; on this branch `.claude/commands/agy/` ships `ask.md` and `code_review.md`.
-  - **20,000-token aggregate rules budget:** Remains unmeasured per ADR 0014 and is reported explicitly as unmeasured by `scripts/antigravity-global-rules.py`.
+  - **20,000-token aggregate rules budget and exact 24,000-byte truncation boundary:** Remain unmeasured per ADR 0014 and are reported explicitly as unmeasured by `scripts/antigravity-global-rules.py`.
   - **Live AGY CLI model invocation in CI:** CI exercises deterministic offline builds, sandboxed host refreshes, controls, and transcript fixtures; live paid-model AGY sessions are not run in Woodpecker CI.
   - **Container / fleet dispatch:** Kyle-side AGY container integration is tracked separately in `cooneycw/kyle` and is outside CPP's local host installer.
   - **Other harness adapters:** Shared host-update coverage remains explicitly `PARTIAL` (Pi shared updater enrollment #1900 and Gemma/OpenCode adapter remain follow-ups).

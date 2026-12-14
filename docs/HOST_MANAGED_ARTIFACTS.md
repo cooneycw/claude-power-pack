@@ -251,14 +251,17 @@ additions in `~/.gemini/config/GEMINI.local.md` (appended under
 
 - **Hard size ceiling & lock:** Acquires `~/.gemini/config/.cpp-skill-install.lock`
   with `O_NOFOLLOW` confinement and enforces a **23,800-byte** hard ceiling (below
-  AGY's measured 24,000-byte silent truncation limit), refusing oversize inputs
-  (`refused-oversize`, exit 3) without truncating. The 20,000-token aggregate
+  AGY's documented 24,000-byte per-file limit; B2 observed 23,800 bytes loading
+  completely and 26,000 bytes truncating silently, exact cutoff unmeasured),
+  refusing oversize inputs (`--check` reports `oversize`, `--write` reports
+  `refused-oversize`, exit 3) without truncating. The 20,000-token aggregate
   budget remains unmeasured and is reported explicitly as such.
 - **Adoption & deferrals:** Refuses unmanaged or hand-edited `GEMINI.md` unless
   `--adopt` (or `--adopt antigravity:GEMINI.md`) is explicitly passed, saving a
   non-clobbering `~/.gemini/config/GEMINI.md.pre-cpp-<UTC>` backup first. Flags
-  companion `~/.gemini/config/AGENTS.md` files as advisory and honors
-  `CPP_DEFER_SURFACES`.
+  companion `~/.gemini/config/AGENTS.md` files as advisory. `CPP_DEFER_SURFACES`
+  is enforced by `scripts/cpp-host-update.py` (which returns exit 1 / `refused`
+  when deferred), not by standalone `scripts/antigravity-global-rules.py --write`.
 
 ## Antigravity global MCP configuration (#1891)
 

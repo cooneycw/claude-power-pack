@@ -296,10 +296,12 @@ python3 scripts/counter-model-receipt.py write --issue 1893 \
 Committed AGY+Codex schema-5 receipts (for example
 `docs/measurements/counter-model/2026-12-14T173235Z-issue-1893.json`) validate
 offline via `python3 scripts/counter-model-receipt.py validate --dir docs/measurements/counter-model`
-and fail closed on tampered model overlap, missing evidence bindings, or
-truncated reviewer records (`controls/counter-model-agy`). See
-[Antigravity setup and recovery](../ANTIGRAVITY_SETUP.md) for host setup and
-walkthrough details.
+for stored schema shape, internal evidence consistency, and reviewer/implementer
+model disjointness (offline validation does not reopen host-local transcripts).
+Write-time transcript inspection (`controls/counter-model-agy`) fails closed on
+missing/sentinel models, truncated reviewer fields, same-model overlap, or wrong
+artifact bindings. See [Antigravity setup and recovery](../ANTIGRAVITY_SETUP.md)
+for host setup and walkthrough details.
 
 ## Escalated reviews: more than three passes (issue #1700)
 
