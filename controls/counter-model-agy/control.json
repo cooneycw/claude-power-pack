@@ -9,7 +9,7 @@
   "good_exit": 0,
   "good_signal": "^COUNTER_MODEL_AGY_CONTROL: GOOD$",
   "detect_signal": "^COUNTER_MODEL_AGY_CONTROL: REJECTED$",
-  "limits": "Offline contract control for the native Antigravity (AGY) runtime-evidence adapter lib/counter_model/agy.py (#1886) exercised end-to-end through scripts/counter-model-receipt.py write and validate against isolated fixture git repos and synthetic native-format transcripts. Proves both AGY-implementer/Codex-reviewer and Codex-implementer/AGY-reviewer directions succeed, while spoofed USER_INPUT models, self-review overlap, missing PLANNER_RESPONSE model, ambiguous reviewer models, corrupt JSONL transcripts, and wrong HEAD artifact bindings are rejected (expected_exit 1) and emit no receipt. Does not execute live external AGY or Codex CLIs and does not claim full AGY flow parity.",
+  "limits": "Offline contract control for the native Antigravity (AGY) runtime-evidence adapter lib/counter_model/agy.py (#1886) exercised end-to-end through scripts/counter-model-receipt.py write, validate, and enrolment against isolated fixture git repos and synthetic native-format transcripts. Proves both AGY-implementer/Codex-reviewer and Codex-implementer/AGY-reviewer directions emit exact identities and artifact bindings, validate clean, and satisfy enrolment (exit 10), while spoofed USER_INPUT models, self-review overlap, missing PLANNER_RESPONSE model, ambiguous reviewer models, corrupt JSONL transcripts, and wrong HEAD artifact bindings exit exactly 1 with COUNTER_MODEL_EVIDENCE diagnostic, no traceback, and zero emitted receipts (expected_exit 1). Does not execute live external AGY or Codex CLIs and does not claim full AGY flow parity.",
   "cases": [
     {
       "name": "good-agy-impl-codex-rev",

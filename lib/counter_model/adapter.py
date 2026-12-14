@@ -47,15 +47,28 @@ class EvidenceRefused(ValueError):
 SnapshotFn = Callable[[Path, Path | None], tuple[dict[str, Any], list[dict[str, Any]], str]]
 
 
+def _reject_duplicate_json_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    obj: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in obj:
+            raise ValueError(f"duplicate JSON object key {key!r}")
+        obj[key] = value
+    return obj
+
+
 def strict_records(text: str) -> tuple[list[dict[str, Any]] | None, str | None]:
-    """Every non-blank line a JSON object, or a refusal."""
+    """Every non-blank line a JSON object with unique keys and safe depth, or a refusal."""
     records: list[dict[str, Any]] = []
     for number, line in enumerate(text.split("\n"), start=1):
         if not line.strip():
             continue
         try:
-            record = json.loads(line)
-        except ValueError:
+            record = json.loads(line, object_pairs_hook=_reject_duplicate_json_keys)
+        except RecursionError:
+            return None, f"line {number} exceeds JSON nesting limit"
+        except ValueError as exc:
+            if "duplicate JSON object key" in str(exc):
+                return None, f"line {number} has {exc}"
             return None, f"line {number} is not JSON"
         if not isinstance(record, dict):
             return None, f"line {number} is not a JSON object"
@@ -246,8 +259,8 @@ def _parse_verified_records(raw: bytes, label: str) -> list[dict[str, Any]]:
     if error is None and records is not None:
         return records
     try:
-        parsed = json.loads(text)
-    except ValueError as exc:
+        parsed = json.loads(text, object_pairs_hook=_reject_duplicate_json_keys)
+    except (ValueError, RecursionError) as exc:
         raise EvidenceRefused(
             f"observed runtime artifact {label!r} is not parseable structured records: {error}"
         ) from exc

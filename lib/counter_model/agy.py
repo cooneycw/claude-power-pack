@@ -1,14 +1,17 @@
 """Antigravity (AGY) native transcript runtime-evidence adapter (#1886).
 
 Reads native `agy` JSONL transcripts (`transcript_full.jsonl` preferred, falling
-back to `transcript.jsonl`) from `<brain>/<conversation-id>/.system_generated/logs/`
-or an explicit transcript file path, deriving served model identities solely from
-`PLANNER_RESPONSE` records (`source` in `{None, "MODEL"}`).
+back to `transcript.jsonl` only when `transcript_full.jsonl` is absent) from
+`<brain>/<conversation-id>/.system_generated/logs/` or an explicit transcript
+file path, deriving served model identities solely from `PLANNER_RESPONSE`
+records (`source` in `{None, "MODEL"}`).
 """
 
 from __future__ import annotations
 
 import os
+import re
+import stat
 from pathlib import Path
 from typing import Any
 
@@ -23,6 +26,19 @@ from .adapter import (
 
 _COMMAND_OUTPUT_MARKER = "Command exited with code 0.\n\nCommand output:\n"
 _TRUNCATED_PREVIEW_PREFIX = "The tool's output was truncated"
+_VALID_COMPLETED_STATUSES = frozenset({"DONE", "COMPLETED"})
+_PLACEHOLDER_MODELS = frozenset({
+    "unknown",
+    "none",
+    "null",
+    "n/a",
+    "unset",
+    "unspecified",
+    "model_unspecified",
+    "synthetic",
+    "default",
+})
+_EXIT_CODE_LINE_RE = re.compile(r"^Command exited with code (\d+)\.$")
 
 
 def default_agy_brain_dir() -> Path:
@@ -61,11 +77,35 @@ def _validate_conversation_id(conversation_id: object) -> str:
     return conversation_id
 
 
+def _lstat_regular_file(path: Path, label: str) -> tuple[bool, bool]:
+    """Return `(exists, is_regular_non_symlink)`; refuse symlinks and non-regular files."""
+    try:
+        st = os.lstat(path)
+    except FileNotFoundError:
+        return False, False
+    except OSError as exc:
+        raise EvidenceUnknown(f"cannot inspect AGY {label} {path}: {exc}") from exc
+    if stat.S_ISLNK(st.st_mode):
+        raise EvidenceRefused(f"AGY {label} {path.name!r} must not be a symlink")
+    if not stat.S_ISREG(st.st_mode):
+        raise EvidenceUnknown(f"AGY {label} {path.name!r} exists but is not a regular file")
+    return True, True
+
+
 def _resolve_conversation_transcript(brain_dir: Path, conversation_id: str) -> tuple[Path, Path]:
-    """Resolve `<brain>/<id>/.system_generated/logs/transcript_full.jsonl` (or `transcript.jsonl`) safely."""
+    """Resolve `<brain>/<id>/.system_generated/logs/transcript_full.jsonl` (or `transcript.jsonl` on ENOENT)."""
     conv_id = _validate_conversation_id(conversation_id)
-    if not brain_dir.is_dir():
-        raise EvidenceUnknown(f"AGY brain directory not found: {brain_dir}")
+    try:
+        brain_st = os.lstat(brain_dir)
+    except FileNotFoundError as exc:
+        raise EvidenceUnknown(f"AGY brain directory not found: {brain_dir}") from exc
+    except OSError as exc:
+        raise EvidenceUnknown(f"cannot inspect AGY brain directory {brain_dir}: {exc}") from exc
+    if stat.S_ISLNK(brain_st.st_mode):
+        raise EvidenceRefused(f"AGY brain directory {brain_dir} must not be a symlink")
+    if not stat.S_ISDIR(brain_st.st_mode):
+        raise EvidenceUnknown(f"AGY brain path is not a directory: {brain_dir}")
+
     brain_root = brain_dir.resolve()
     conv_raw = brain_root / conv_id
     if conv_raw.is_symlink():
@@ -84,28 +124,46 @@ def _resolve_conversation_transcript(brain_dir: Path, conversation_id: str) -> t
     if not logs_dir.is_dir():
         raise EvidenceUnknown(f"AGY conversation {conv_id!r} has no .system_generated/logs directory")
 
-    for filename in ("transcript_full.jsonl", "transcript.jsonl"):
-        candidate = logs_dir / filename
-        if candidate.is_symlink():
-            raise EvidenceRefused(f"AGY transcript {filename!r} must not be a symlink")
-        if candidate.is_file():
-            resolved = candidate.resolve()
-            if not resolved.is_relative_to(brain_root):
-                raise EvidenceRefused(f"AGY transcript {filename!r} escapes brain root")
-            return resolved, brain_root
+    # Prefer transcript_full.jsonl; fall back to transcript.jsonl ONLY when transcript_full.jsonl is ENOENT.
+    full_path = logs_dir / "transcript_full.jsonl"
+    exists_full, _ = _lstat_regular_file(full_path, "transcript")
+    if exists_full:
+        resolved = full_path.resolve()
+        if not resolved.is_relative_to(brain_root):
+            raise EvidenceRefused("AGY transcript 'transcript_full.jsonl' escapes brain root")
+        return resolved, brain_root
+
+    compact_path = logs_dir / "transcript.jsonl"
+    exists_compact, _ = _lstat_regular_file(compact_path, "transcript")
+    if exists_compact:
+        resolved = compact_path.resolve()
+        if not resolved.is_relative_to(brain_root):
+            raise EvidenceRefused("AGY transcript 'transcript.jsonl' escapes brain root")
+        return resolved, brain_root
 
     raise EvidenceUnknown(
         f"no AGY transcript_full.jsonl or transcript.jsonl found for conversation {conv_id!r}"
     )
 
 
-def _has_truncated_field(record: dict[str, Any], field_name: str) -> bool:
+def _validate_truncated_fields(record: dict[str, Any]) -> list[str]:
     truncated = record.get("truncated_fields")
     if truncated is None:
-        return False
-    if not isinstance(truncated, list):
-        raise EvidenceUnknown("malformed AGY record: truncated_fields must be a list")
-    return field_name in truncated
+        return []
+    if not isinstance(truncated, list) or not all(isinstance(item, str) for item in truncated):
+        raise EvidenceUnknown("malformed AGY record: truncated_fields must be a list of strings")
+    return truncated
+
+
+def _has_truncated_field(record: dict[str, Any], field_name: str) -> bool:
+    return field_name in _validate_truncated_fields(record)
+
+
+def _is_completed_status(record: dict[str, Any]) -> bool:
+    if "status" not in record or record["status"] is None:
+        return True
+    status = record["status"]
+    return isinstance(status, str) and status in _VALID_COMPLETED_STATUSES
 
 
 def _parse_agy_command_output(content: object) -> str | None:
@@ -118,10 +176,33 @@ def _parse_agy_command_output(content: object) -> str | None:
     marker_idx = normalized.find(_COMMAND_OUTPUT_MARKER)
     if marker_idx == -1:
         return None
-    prefix = normalized[:marker_idx]
-    if prefix and not prefix.endswith("\n"):
+    header = normalized[:marker_idx]
+    if header and not header.endswith("\n"):
         return None
+    for line in header.splitlines():
+        stripped = line.strip()
+        if not stripped:
+            continue
+        exit_match = _EXIT_CODE_LINE_RE.fullmatch(stripped)
+        if exit_match and exit_match.group(1) != "0":
+            return None
+        if not (
+            stripped.startswith("Created At:")
+            or stripped.startswith("Completed At:")
+            or stripped.startswith("Duration:")
+        ):
+            return None
     return normalized[marker_idx + len(_COMMAND_OUTPUT_MARKER):]
+
+
+def _extract_call_id(obj: dict[str, Any]) -> str | None:
+    for key in ("call_id", "tool_call_id", "id"):
+        val = obj.get(key)
+        if val is not None:
+            if not isinstance(val, str) or not val.strip():
+                raise EvidenceUnknown(f"malformed AGY tool call/result {key}: must be a non-empty string")
+            return val.strip()
+    return None
 
 
 class AgyAdapter:
@@ -149,7 +230,8 @@ class AgyAdapter:
             if isinstance(value, str) and not value.strip():
                 raise EvidenceUnknown("AGY transcript path must be non-empty")
             path = Path(value)
-            if not path.is_file():
+            exists, _ = _lstat_regular_file(path, "transcript")
+            if not exists:
                 raise EvidenceUnknown(f"AGY transcript file not found: {path}")
             source, records, _ = request.snapshot_fn(path, None)
         elif kind == "agy_conversation_id":
@@ -164,6 +246,7 @@ class AgyAdapter:
         observed_paths = (*request.pre_observed_paths, path)
         models: set[str] = set()
         for record in records:
+            _validate_truncated_fields(record)
             rec_type = record.get("type")
             if rec_type == "USER_INPUT":
                 content = record.get("content")
@@ -177,15 +260,29 @@ class AgyAdapter:
                 continue
             if rec_type != "PLANNER_RESPONSE":
                 continue
-            if record.get("source") not in (None, "MODEL"):
-                continue
+            rec_source = record.get("source")
+            if rec_source is not None and rec_source != "MODEL":
+                raise EvidenceUnknown(
+                    f"malformed or non-MODEL AGY PLANNER_RESPONSE source {rec_source!r}; "
+                    "refusing rather than silently dropping turn provenance"
+                )
+            if _has_truncated_field(record, "model"):
+                raise EvidenceUnknown(
+                    "AGY PLANNER_RESPONSE model field is truncated; supply transcript_full.jsonl"
+                )
             model = record.get("model")
             if not isinstance(model, str) or not model.strip() or model.strip().startswith("<"):
                 raise EvidenceUnknown(
                     "AGY PLANNER_RESPONSE record contains no real-shaped model entry "
                     f"(declared model {model!r}; an unresolved turn is refused rather than dropped)"
                 )
-            models.add(bare_model(model.strip()))
+            normalized_model = bare_model(model.strip())
+            if not normalized_model or normalized_model.lower() in _PLACEHOLDER_MODELS:
+                raise EvidenceUnknown(
+                    f"AGY PLANNER_RESPONSE record declared placeholder model {model!r}; "
+                    "refusing rather than accepting placeholder provenance"
+                )
+            models.add(normalized_model)
 
         if not models:
             raise EvidenceUnknown(
@@ -216,8 +313,15 @@ class AgyAdapter:
         for index, record in enumerate(records):
             if record.get("type") != "USER_INPUT":
                 continue
-            if record.get("source") not in (None, "USER_EXPLICIT"):
-                continue
+            rec_source = record.get("source")
+            if rec_source is not None and rec_source != "USER_EXPLICIT":
+                raise EvidenceUnknown(
+                    f"unexpected AGY USER_INPUT source {rec_source!r}; refusing reviewer input"
+                )
+            if not _is_completed_status(record) or bool(record.get("error")):
+                raise EvidenceUnknown(
+                    f"AGY reviewer USER_INPUT did not complete cleanly (status={record.get('status')!r})"
+                )
             if _has_truncated_field(record, "content"):
                 raise EvidenceUnknown(
                     "AGY reviewer USER_INPUT content is truncated; supply transcript_full.jsonl"
@@ -234,6 +338,10 @@ class AgyAdapter:
             if record.get("type") != "PLANNER_RESPONSE":
                 continue
             if record.get("source") not in (None, "MODEL"):
+                raise EvidenceUnknown(
+                    f"unexpected AGY PLANNER_RESPONSE source {record.get('source')!r} in review commands"
+                )
+            if not _is_completed_status(record) or bool(record.get("error")):
                 continue
             if _has_truncated_field(record, "tool_calls"):
                 raise EvidenceUnknown(
@@ -244,9 +352,37 @@ class AgyAdapter:
                 continue
             if not isinstance(tool_calls, list):
                 raise EvidenceUnknown("malformed AGY PLANNER_RESPONSE: tool_calls must be a list")
-            for offset, call in enumerate(tool_calls):
+            if not tool_calls:
+                continue
+
+            has_run_command = False
+            for call in tool_calls:
                 if not isinstance(call, dict):
                     raise EvidenceUnknown("malformed AGY tool_call entry: expected object")
+                if call.get("name") == "run_command":
+                    has_run_command = True
+            if not has_run_command:
+                continue
+
+            # Require an unambiguous contiguous 1-to-1 batch of GENERIC results immediately after tool_calls.
+            batch = records[index + 1 : index + 1 + len(tool_calls)]
+            if len(batch) != len(tool_calls) or any(res.get("type") != "GENERIC" for res in batch):
+                raise EvidenceUnknown(
+                    "ambiguous or interleaved AGY tool_calls/GENERIC batch; cannot pair runtime commands"
+                )
+
+            for call, result_rec in zip(tool_calls, batch, strict=True):
+                call_id = _extract_call_id(call)
+                res_id = _extract_call_id(result_rec)
+                if call_id is not None and res_id is not None and call_id != res_id:
+                    raise EvidenceUnknown(
+                        f"contradictory AGY tool call id {call_id!r} vs result id {res_id!r}"
+                    )
+                res_tool_name = result_rec.get("tool_name") or result_rec.get("name")
+                if res_tool_name is not None and res_tool_name != call.get("name"):
+                    raise EvidenceUnknown(
+                        f"contradictory AGY tool name {call.get('name')!r} vs result {res_tool_name!r}"
+                    )
                 if call.get("name") != "run_command":
                     continue
                 args = call.get("args")
@@ -257,17 +393,14 @@ class AgyAdapter:
                     raise EvidenceUnknown(
                         "malformed AGY run_command tool_call: CommandLine must be a string"
                     )
-                res_index = index + 1 + offset
-                if res_index >= len(records):
+                res_source = result_rec.get("source")
+                if res_source is not None and res_source not in ("MODEL", "SYSTEM"):
+                    raise EvidenceUnknown(
+                        f"unexpected AGY GENERIC tool-result source {res_source!r}; refusing command output"
+                    )
+                if not _is_completed_status(result_rec) or bool(result_rec.get("error")):
                     continue
-                result_rec = records[res_index]
-                if result_rec.get("type") != "GENERIC":
-                    continue
-                if (
-                    result_rec.get("status") != "DONE"
-                    or type(result_rec.get("exit_code")) is not int
-                    or result_rec["exit_code"] != 0
-                ):
+                if type(result_rec.get("exit_code")) is not int or result_rec["exit_code"] != 0:
                     continue
                 if _has_truncated_field(result_rec, "content"):
                     if command.strip() == "git rev-parse HEAD":
@@ -284,6 +417,8 @@ class AgyAdapter:
         if record.get("type") != "PLANNER_RESPONSE":
             return ""
         if record.get("source") not in (None, "MODEL"):
+            return ""
+        if not _is_completed_status(record) or bool(record.get("error")):
             return ""
         if _has_truncated_field(record, "content"):
             raise EvidenceUnknown(

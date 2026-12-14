@@ -17,6 +17,7 @@ from lib.counter_model import (
     AdapterRequest,
     AgyAdapter,
     EvidenceRefused,
+    EvidenceUnknown,
     RuntimeEvidenceAdapter,
 )
 
@@ -688,3 +689,468 @@ def test_agy_multi_model_implementer_set_and_self_review_overlap_refusal(tmp_pat
     assert res_overlap.returncode == 1
     assert "overlaps" in res_overlap.stderr.lower()
     assert not list(out_overlap.glob("*.json"))
+
+
+@requires_git
+@pytest.mark.parametrize("defect", ["interleaved-planner", "missing-result-in-batch", "contradictory-call-id"])
+def test_agy_rejects_interleaved_incomplete_and_contradictory_tool_command_batches(
+    tmp_path: Path, defect: str
+) -> None:
+    """Codex #1886 Pass 1 finding #1: tool_calls/GENERIC batches must be contiguous 1-to-1
+    with consistent call/result IDs; interleaved, incomplete, or mismatched batches refuse."""
+    repo, head, _ = _make_repo(tmp_path)
+    brain_dir = tmp_path / "agy-brain"
+    sessions_dir = tmp_path / "codex-sessions"
+    _write_codex_rollout(sessions_dir, "codex-impl-1", "gpt-6.3-astra")
+    tree = _write_review_tree(repo, tmp_path / "tree.json", scope="full")
+
+    good_generic = {
+        "type": "GENERIC",
+        "source": "MODEL",
+        "status": "DONE",
+        "exit_code": 0,
+        "content": (
+            "Created At: 2026-12-14T00:00:00Z\n"
+            "Completed At: 2026-12-14T00:00:01Z\n"
+            "Command exited with code 0.\n\n"
+            f"Command output:\n{head}\r\n"
+        ),
+    }
+    report_rec = {
+        "type": "PLANNER_RESPONSE",
+        "source": "MODEL",
+        "status": "DONE",
+        "model": "gemini-4-neon-high",
+        "content": "## Findings\n\nNone - no defects found.\n",
+    }
+    if defect == "interleaved-planner":
+        records = [
+            {
+                "type": "PLANNER_RESPONSE",
+                "source": "MODEL",
+                "status": "DONE",
+                "model": "gemini-4-neon-high",
+                "tool_calls": [
+                    {"name": "read_file", "args": {"Path": "/tmp/a"}},
+                    {"name": "run_command", "args": {"CommandLine": "git rev-parse HEAD"}},
+                ],
+            },
+            {
+                "type": "PLANNER_RESPONSE",
+                "source": "MODEL",
+                "status": "DONE",
+                "model": "gemini-4-neon-high",
+                "content": "interleaved planner turn",
+            },
+            good_generic,
+            report_rec,
+        ]
+    elif defect == "missing-result-in-batch":
+        records = [
+            {
+                "type": "PLANNER_RESPONSE",
+                "source": "MODEL",
+                "status": "DONE",
+                "model": "gemini-4-neon-high",
+                "tool_calls": [
+                    {"name": "run_command", "args": {"CommandLine": "git rev-parse HEAD"}},
+                    {"name": "run_command", "args": {"CommandLine": "echo extra"}},
+                ],
+            },
+            good_generic,
+            report_rec,
+        ]
+    else:
+        records = [
+            {
+                "type": "PLANNER_RESPONSE",
+                "source": "MODEL",
+                "status": "DONE",
+                "model": "gemini-4-neon-high",
+                "tool_calls": [
+                    {"call_id": "call-A", "name": "run_command", "args": {"CommandLine": "git rev-parse HEAD"}},
+                ],
+            },
+            {**good_generic, "call_id": "call-B"},
+            report_rec,
+        ]
+
+    _write_agy_logs(brain_dir, f"conv-{defect}", records)
+    out = tmp_path / f"out-{defect}"
+    res = _run_cli(
+        repo,
+        [
+            "write",
+            "--dir", str(out),
+            "--issue", "1886",
+            "--branch", "issue-1886-fixture",
+            "--status", "ran",
+            "--scope", "full",
+            "--network", "unverified",
+            "--review-limitation", "network-unprobed",
+            "--local-credentials", "unknown",
+            "--review-base", "origin/main",
+            "--review-tree", str(tree),
+            "--head", head,
+            "--at", "2026-12-14T00:00:00Z",
+            "--agy-brain-dir", str(brain_dir),
+            "--codex-sessions-dir", str(sessions_dir),
+            "--implementer-thread-id", "codex-impl-1",
+            "--reviewer-agy-conversation-id", f"conv-{defect}",
+        ],
+    )
+    assert res.returncode == 1, res.stdout + res.stderr
+    assert not list(out.glob("*.json"))
+
+
+@requires_git
+@pytest.mark.parametrize(
+    "defect",
+    ["failed-planner-report", "generic-user-explicit-source", "contradictory-exit-envelope", "failed-user-input"],
+)
+def test_agy_rejects_failed_and_inconsistent_review_records(tmp_path: Path, defect: str) -> None:
+    """Codex #1886 Pass 1 finding #2: failed/inconsistent PLANNER_RESPONSE, USER_EXPLICIT
+    GENERIC output, contradictory exit envelopes, and failed USER_INPUT are all refused."""
+    repo, head, patch = _make_repo(tmp_path)
+    brain_dir = tmp_path / "agy-brain"
+    sessions_dir = tmp_path / "codex-sessions"
+    _write_codex_rollout(sessions_dir, "codex-impl-1", "gpt-6.3-astra")
+
+    scope = "diff-only" if defect == "failed-user-input" else "full"
+    tree = _write_review_tree(repo, tmp_path / f"tree-{defect}.json", scope=scope)
+    if defect == "failed-planner-report":
+        records = _agy_full_review_records("gemini-4-neon-high", head)
+        records[-1]["status"] = "FAILED"
+    elif defect == "generic-user-explicit-source":
+        records = _agy_full_review_records("gemini-4-neon-high", head)
+        records[3]["source"] = "USER_EXPLICIT"
+    elif defect == "contradictory-exit-envelope":
+        records = _agy_full_review_records("gemini-4-neon-high", head)
+        records[3]["content"] = (
+            "Created At: 2026-12-14T00:00:00Z\n"
+            "Command exited with code 1.\n"
+            "Command exited with code 0.\n\n"
+            f"Command output:\n{head}\r\n"
+        )
+    else:
+        records = [
+            {
+                "type": "USER_INPUT",
+                "source": "USER_EXPLICIT",
+                "status": "FAILED",
+                "content": f"<cpp-review-patch>\n{patch}</cpp-review-patch>\n",
+            },
+            {
+                "type": "PLANNER_RESPONSE",
+                "source": "MODEL",
+                "status": "DONE",
+                "model": "gemini-4-neon-high",
+                "content": "## Findings\n\nNone - no defects found.\n",
+            },
+        ]
+
+    _write_agy_logs(brain_dir, f"conv-{defect}", records)
+    out = tmp_path / f"out-{defect}"
+    res = _run_cli(
+        repo,
+        [
+            "write",
+            "--dir", str(out),
+            "--issue", "1886",
+            "--branch", "issue-1886-fixture",
+            "--status", "ran",
+            "--scope", scope,
+            "--network", "unverified",
+            "--local-credentials", "unknown",
+            "--review-base", "origin/main",
+            "--review-tree", str(tree),
+            "--head", head,
+            "--at", "2026-12-14T00:00:00Z",
+            "--agy-brain-dir", str(brain_dir),
+            "--codex-sessions-dir", str(sessions_dir),
+            "--implementer-thread-id", "codex-impl-1",
+            "--reviewer-agy-conversation-id", f"conv-{defect}",
+        ],
+    )
+    assert res.returncode == 1, res.stdout + res.stderr
+    assert not list(out.glob("*.json"))
+
+
+@pytest.mark.parametrize(
+    ("bad_record", "match"),
+    [
+        ({"type": "PLANNER_RESPONSE", "source": [], "model": "gemini-4-neon-high"}, "non-MODEL"),
+        (
+            {
+                "type": "PLANNER_RESPONSE",
+                "source": "MODEL",
+                "model": "gemini-4-neon-high",
+                "truncated_fields": ["model"],
+            },
+            "model field is truncated",
+        ),
+        (
+            {"type": "PLANNER_RESPONSE", "source": "MODEL", "model": "gemini-4-neon-high", "truncated_fields": "bad"},
+            "truncated_fields must be a list",
+        ),
+        ({"type": "PLANNER_RESPONSE", "source": "MODEL", "model": "unknown"}, "placeholder model"),
+        ({"type": "PLANNER_RESPONSE", "source": "MODEL", "model": "MODEL_UNSPECIFIED"}, "placeholder model"),
+    ],
+)
+def test_agy_fails_closed_on_malformed_source_truncated_model_and_placeholders(
+    tmp_path: Path, bad_record: dict[str, Any], match: str
+) -> None:
+    """Codex #1886 Pass 1 finding #3: malformed source, truncated model, malformed
+    truncated_fields, or placeholder model names fail closed as EvidenceUnknown."""
+    brain_dir = tmp_path / "agy-brain"
+    _write_agy_logs(
+        brain_dir,
+        "conv-bad-prov",
+        [
+            {"type": "PLANNER_RESPONSE", "source": "MODEL", "model": "gemini-4-neon-high", "content": "good"},
+            bad_record,
+        ],
+    )
+    reg = AdapterRegistry((AgyAdapter(),))
+    with pytest.raises(EvidenceUnknown, match=match):
+        reg.derive(
+            "agy",
+            AdapterRequest(
+                role="implementer",
+                selector_kind="agy_conversation_id",
+                selector_value="conv-bad-prov",
+                options={"agy_brain_dir": brain_dir},
+            ),
+        )
+
+
+@requires_git
+def test_agy_path_validation_empty_brain_symlink_brain_and_strict_enoent_fallback(tmp_path: Path) -> None:
+    """Codex #1886 Pass 1 finding #4: reject --agy-brain-dir '', symlinked brain root,
+    symlinked explicit transcript, and non-ENOENT fallback when transcript_full.jsonl is a directory."""
+    repo, head, _ = _make_repo(tmp_path)
+    res_empty = _run_cli(
+        repo,
+        [
+            "write",
+            "--dir", str(tmp_path / "out"),
+            "--issue", "1886",
+            "--branch", "issue-1886-fixture",
+            "--status", "skipped",
+            "--reason", "reviewer-unavailable",
+            "--head", head,
+            "--agy-brain-dir", "",
+            "--implementer-agy-conversation-id", "c1",
+        ],
+    )
+    assert res_empty.returncode == 2, res_empty.stdout + res_empty.stderr
+
+    # Symlinked brain root is refused
+    real_brain = tmp_path / "real-brain"
+    _write_agy_logs(
+        real_brain,
+        "conv-1",
+        [{"type": "PLANNER_RESPONSE", "source": "MODEL", "model": "gemini-4-neon-high"}],
+    )
+    symlink_brain = tmp_path / "symlink-brain"
+    symlink_brain.symlink_to(real_brain)
+    reg = AdapterRegistry((AgyAdapter(),))
+    with pytest.raises(EvidenceRefused, match="must not be a symlink"):
+        reg.derive(
+            "agy",
+            AdapterRequest(
+                role="implementer",
+                selector_kind="agy_conversation_id",
+                selector_value="conv-1",
+                options={"agy_brain_dir": symlink_brain},
+            ),
+        )
+
+    # Explicit symlinked agy_transcript is refused
+    target_file = real_brain / "conv-1" / ".system_generated" / "logs" / "transcript_full.jsonl"
+    symlink_file = tmp_path / "link-transcript.jsonl"
+    symlink_file.symlink_to(target_file)
+    with pytest.raises(EvidenceRefused, match="must not be a symlink"):
+        reg.derive(
+            "agy",
+            AdapterRequest(
+                role="implementer",
+                selector_kind="agy_transcript",
+                selector_value=symlink_file,
+            ),
+        )
+
+    # Directory named transcript_full.jsonl beside valid transcript.jsonl must NOT fall back
+    logs_dir = real_brain / "conv-dir-full" / ".system_generated" / "logs"
+    logs_dir.mkdir(parents=True)
+    (logs_dir / "transcript_full.jsonl").mkdir()
+    (logs_dir / "transcript.jsonl").write_text(
+        json.dumps({"type": "PLANNER_RESPONSE", "source": "MODEL", "model": "gemini-4-neon-high"}) + "\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(EvidenceUnknown, match="not a regular file"):
+        reg.derive(
+            "agy",
+            AdapterRequest(
+                role="implementer",
+                selector_kind="agy_conversation_id",
+                selector_value="conv-dir-full",
+                options={"agy_brain_dir": real_brain},
+            ),
+        )
+
+
+@requires_git
+def test_validate_binds_agy_conversation_id_to_recorded_transcript_path(tmp_path: Path) -> None:
+    """Codex #1886 Pass 1 finding #5: mutating agy_conversation_id on either a ran or
+    skipped receipt must fail validate()."""
+    repo, head, _ = _make_repo(tmp_path)
+    brain_dir = tmp_path / "agy-brain"
+    sessions_dir = tmp_path / "codex-sessions"
+    _write_agy_logs(
+        brain_dir,
+        "conv-bound-1",
+        [{"type": "PLANNER_RESPONSE", "source": "MODEL", "model": "gemini-4-neon-high", "content": "done"}],
+    )
+    _write_codex_rollout(sessions_dir, "codex-rev-1", "gpt-6.3-astra", head=head)
+    tree = _write_review_tree(repo, tmp_path / "tree.json", scope="full")
+
+    out_ran = tmp_path / "out-ran"
+    assert _run_cli(
+        repo,
+        [
+            "write",
+            "--dir", str(out_ran),
+            "--issue", "1886",
+            "--branch", "issue-1886-fixture",
+            "--status", "ran",
+            "--scope", "full",
+            "--network", "unverified",
+            "--review-limitation", "network-unprobed",
+            "--local-credentials", "unknown",
+            "--review-base", "origin/main",
+            "--review-tree", str(tree),
+            "--head", head,
+            "--at", "2026-12-14T00:00:00Z",
+            "--agy-brain-dir", str(brain_dir),
+            "--codex-sessions-dir", str(sessions_dir),
+            "--implementer-agy-conversation-id", "conv-bound-1",
+            "--reviewer-thread-id", "codex-rev-1",
+        ],
+    ).returncode == 0
+
+    out_skip = tmp_path / "out-skip"
+    assert _run_cli(
+        repo,
+        [
+            "write",
+            "--dir", str(out_skip),
+            "--issue", "1886",
+            "--branch", "issue-1886-fixture",
+            "--status", "skipped",
+            "--reason", "reviewer-unavailable",
+            "--head", head,
+            "--at", "2026-12-14T00:00:00Z",
+            "--agy-brain-dir", str(brain_dir),
+            "--implementer-agy-conversation-id", "conv-bound-1",
+        ],
+    ).returncode == 0
+
+    for label, src_dir in (("ran", out_ran), ("skipped", out_skip)):
+        orig = json.loads(next(src_dir.glob("*.json")).read_text(encoding="utf-8"))
+        for bad_conv in ("other-conv", "../conv-bound-1"):
+            mut_dir = tmp_path / f"mut-{label}-{bad_conv.replace('/', '_').replace('.', '_')}"
+            mut_dir.mkdir()
+            mut = json.loads(json.dumps(orig))
+            mut["implementer_evidence"]["agy_conversation_id"] = bad_conv
+            (mut_dir / "receipt.json").write_text(json.dumps(mut, indent=2) + "\n", encoding="utf-8")
+            val = _run_cli(repo, ["validate", "--dir", str(mut_dir)])
+            assert val.returncode != 0, f"{label} receipt with agy_conversation_id={bad_conv!r} should fail validate"
+
+
+@requires_git
+def test_multi_model_agy_skipped_receipt_explicit_and_ambient_validates_clean(tmp_path: Path) -> None:
+    """Codex #1886 Pass 1 finding #6: multi-model AGY skipped receipts (both explicit and
+    ambient ANTIGRAVITY_CONVERSATION_ID) must write and self-validate cleanly."""
+    repo, head, _ = _make_repo(tmp_path)
+    brain_dir = tmp_path / "agy-brain"
+    _write_agy_logs(
+        brain_dir,
+        "conv-multi-skip",
+        [
+            {"type": "PLANNER_RESPONSE", "source": "MODEL", "model": "gemini-4-neon-high", "content": "a"},
+            {"type": "PLANNER_RESPONSE", "source": "MODEL", "model": "gemini-3-flash", "content": "b"},
+        ],
+    )
+
+    for mode, extra_args, extra_env in (
+        ("explicit", ["--implementer-agy-conversation-id", "conv-multi-skip"], None),
+        ("ambient", [], {"ANTIGRAVITY_CONVERSATION_ID": "conv-multi-skip"}),
+    ):
+        out_dir = tmp_path / f"out-multi-skip-{mode}"
+        res = _run_cli(
+            repo,
+            [
+                "write",
+                "--dir", str(out_dir),
+                "--issue", "1886",
+                "--branch", "issue-1886-fixture",
+                "--status", "skipped",
+                "--reason", "reviewer-unavailable",
+                "--head", head,
+                "--at", "2026-12-14T00:00:00Z",
+                "--agy-brain-dir", str(brain_dir),
+                *extra_args,
+            ],
+            extra_env=extra_env,
+        )
+        assert res.returncode == 0, res.stdout + res.stderr
+        receipt = json.loads(next(out_dir.glob("*.json")).read_text(encoding="utf-8"))
+        assert receipt["implementers"] == ["agy/gemini-3-flash", "agy/gemini-4-neon-high"]
+        val = _run_cli(repo, ["validate", "--dir", str(out_dir)])
+        assert val.returncode == 0, val.stdout + val.stderr
+
+
+@requires_git
+def test_malformed_jsonl_deep_nesting_and_duplicate_keys_fail_closed(tmp_path: Path) -> None:
+    """Codex #1886 Pass 1 finding #8: deeply nested JSON (RecursionError) and duplicate
+    JSON keys fail closed with structured COUNTER_MODEL_EVIDENCE: UNKNOWN and no traceback."""
+    repo, head, _ = _make_repo(tmp_path)
+    brain_dir = tmp_path / "agy-brain"
+
+    # Deeply nested JSON line exceeding Python recursion limit
+    depth = 1500
+    deep_line = (
+        '{"type":"PLANNER_RESPONSE","source":"MODEL","model":"gemini-4-neon-high","x":'
+        + ("[" * depth)
+        + ("]" * depth)
+        + "}\n"
+    )
+    _write_agy_logs(brain_dir, "conv-deep", [], raw_extra=deep_line)
+
+    # Duplicate "model" key attempting to shadow an implementing model
+    dup_line = '{"type":"PLANNER_RESPONSE","source":"MODEL","model":"gemini-3-flash","model":"gemini-4-neon-high"}\n'
+    _write_agy_logs(brain_dir, "conv-dup", [], raw_extra=dup_line)
+
+    for conv_id in ("conv-deep", "conv-dup"):
+        out_dir = tmp_path / f"out-{conv_id}"
+        res = _run_cli(
+            repo,
+            [
+                "write",
+                "--dir", str(out_dir),
+                "--issue", "1886",
+                "--branch", "issue-1886-fixture",
+                "--status", "skipped",
+                "--reason", "reviewer-unavailable",
+                "--head", head,
+                "--at", "2026-12-14T00:00:00Z",
+                "--agy-brain-dir", str(brain_dir),
+                "--implementer-agy-conversation-id", conv_id,
+            ],
+        )
+        assert res.returncode == 1, res.stdout + res.stderr
+        assert "Traceback (most recent call last):" not in res.stderr
+        assert "COUNTER_MODEL_EVIDENCE: UNKNOWN" in res.stderr
+        assert not list(out_dir.glob("*.json"))
+

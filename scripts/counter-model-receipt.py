@@ -2770,6 +2770,29 @@ def _validate_role_adapter_evidence(
         )
         require(isinstance(evidence.get(pointer), str) and evidence[pointer] in paths,
                 f"{role} {pointer} must identify a consumed source")
+        if runtime == "agy" and kind == "agy_conversation_id":
+            conv_id = evidence.get("agy_conversation_id")
+            transcript = evidence.get("transcript")
+            valid_conv = (
+                isinstance(conv_id, str)
+                and bool(conv_id)
+                and conv_id == conv_id.strip()
+                and "\x00" not in conv_id
+                and "/" not in conv_id
+                and "\\" not in conv_id
+                and ".." not in conv_id
+                and conv_id != "."
+            )
+            require(valid_conv, f"{role} agy_conversation_id must be a single bounded path segment")
+            if valid_conv and isinstance(conv_id, str):
+                expected_transcripts = (
+                    f"{conv_id}/.system_generated/logs/transcript_full.jsonl",
+                    f"{conv_id}/.system_generated/logs/transcript.jsonl",
+                )
+                require(
+                    transcript in expected_transcripts,
+                    f"{role} agy_conversation_id must match the leading segment of its recorded transcript path",
+                )
         if kind == "exec_log":
             require(isinstance(evidence.get("exec_log"), str) and evidence["exec_log"] in paths,
                     f"{role} exec_log must identify a consumed source")
@@ -3187,20 +3210,29 @@ def validate(receipt: dict, source: str = "<receipt>", *, required: bool = False
                 bad.append(f"{source}: local_credentials {local!r} not in {LOCAL_CREDENTIALS}")
 
         if has_implementer_set:
-            # Schema 4 is the Codex-rollout representation. This check is
-            # independent of direction: on a delegated lane Codex is the
-            # implementer, but a hand-built Qwen/OpenCode set must not acquire a
-            # representation their writers cannot derive.
-            if not implementers or any(not item.startswith("codex/") for item in implementers):
-                bad.append(
-                    f"{source}: schema 4 is recorded only for codex/ implementers "
-                    "derived from one complete retained rollout"
-                )
-            if not _names(receipt.get("implementer_evidence"), ("thread_id", "rollout")):
-                bad.append(
-                    f"{source}: schema 4 requires implementer_evidence naming the Codex "
-                    "thread and rollout from which the implementer set was derived"
-                )
+            # Schema 4 is the Codex-rollout representation, plus registered custom-adapter
+            # skipped multi-model receipts (#1886) which are validated by
+            # _validate_role_adapter_evidence below. Hand-built Qwen/OpenCode sets remain refused.
+            ev_obj = receipt.get("implementer_evidence")
+            ev_rt = ev_obj.get("runtime") if isinstance(ev_obj, dict) else None
+            reg = _adapter_registry()
+            custom_skipped_set = (
+                status == "skipped"
+                and isinstance(ev_rt, str)
+                and ev_rt not in ("claude", "codex")
+                and reg.has(ev_rt)
+            )
+            if not custom_skipped_set:
+                if not implementers or any(not item.startswith("codex/") for item in implementers):
+                    bad.append(
+                        f"{source}: schema 4 is recorded only for codex/ implementers "
+                        "derived from one complete retained rollout"
+                    )
+                if not _names(receipt.get("implementer_evidence"), ("thread_id", "rollout")):
+                    bad.append(
+                        f"{source}: schema 4 requires implementer_evidence naming the Codex "
+                        "thread and rollout from which the implementer set was derived"
+                    )
 
         if delegated:
             # A delegated receipt exists BECAUSE a review happened: the supervising
@@ -4447,6 +4479,11 @@ def main(argv: list[str] | None = None) -> int:
         help="Claude session from which to derive the IMPLEMENTING model "
              "(defaults to $CLAUDE_CODE_SESSION_ID)",
     )
+    def _nonempty_path(raw: str) -> Path:
+        if not raw.strip():
+            raise argparse.ArgumentTypeError("path must be non-empty")
+        return Path(raw)
+
     w.add_argument(
         "--claude-projects-dir",
         type=Path,
@@ -4454,7 +4491,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     w.add_argument(
         "--agy-brain-dir",
-        type=Path,
+        type=_nonempty_path,
         help="AGY brain root (defaults to $AGY_BRAIN_DIR, $ANTIGRAVITY_APP_DATA_DIR/brain, "
              "or ~/.gemini/antigravity-cli/brain)",
     )
@@ -4499,11 +4536,6 @@ def main(argv: list[str] | None = None) -> int:
         "--reviewer-exec-log",
         "--reviewer-gateway-log",
     }
-    def _nonempty_path(raw: str) -> Path:
-        if not raw.strip():
-            raise argparse.ArgumentTypeError("path must be non-empty")
-        return Path(raw)
-
     path_selector_kinds = registry.path_selector_kinds()
     for role, kind, flag in registry.cli_selector_specs():
         if flag not in builtin_selector_flags:

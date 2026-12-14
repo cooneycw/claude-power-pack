@@ -211,7 +211,7 @@ def main() -> int:
         brain_dir = tmp / "agy-brain"
         sessions_dir = tmp / "codex-sessions"
         tree_path = _write_review_tree(repo, tmp / "review-tree.json")
-        out_dir = repo / "docs" / "counter-model-reviews"
+        out_dir = repo / "docs" / "measurements" / "counter-model"
         out_dir.mkdir(parents=True)
 
         base_args = [
@@ -238,6 +238,8 @@ def main() -> int:
             "full",
             "--network",
             "unverified",
+            "--review-limitation",
+            "network-unprobed",
             "--local-credentials",
             "unknown",
             "--review-base",
@@ -349,16 +351,63 @@ def main() -> int:
                 text=True,
                 env=_clean_env(),
             )
-            if val_proc.returncode == 0:
-                print("COUNTER_MODEL_AGY_CONTROL: GOOD")
-                return 0
+            if val_proc.returncode != 0:
+                print("COUNTER_MODEL_AGY_CONTROL: ERROR")
+                return 3
+            receipt = json.loads(receipts[0].read_text(encoding="utf-8"))
+            if case == "good-agy-impl-codex-rev":
+                if (
+                    receipt.get("implementer") != "agy/gemini-4-neon-high"
+                    or receipt.get("reviewer") != "codex/gpt-6.3-astra"
+                    or receipt.get("reviewed_artifact", {}).get("target_head") != head
+                    or receipt.get("reviewed_artifact", {}).get("method") != "runtime-head"
+                ):
+                    print("COUNTER_MODEL_AGY_CONTROL: ERROR")
+                    return 3
+            elif case == "good-codex-impl-agy-rev":
+                if (
+                    receipt.get("implementer") != "codex/gpt-6.3-astra"
+                    or receipt.get("reviewer") != "agy/gemini-4-neon-high"
+                    or receipt.get("reviewed_artifact", {}).get("target_head") != head
+                    or receipt.get("reviewed_artifact", {}).get("method") != "runtime-head"
+                ):
+                    print("COUNTER_MODEL_AGY_CONTROL: ERROR")
+                    return 3
+            if case.startswith("good-"):
+                _git(repo, "add", str(receipts[0].relative_to(repo)))
+                _git(repo, "commit", "-m", "record control receipt")
+                enrol_proc = subprocess.run(
+                    [
+                        sys.executable,
+                        str(gate),
+                        "enrolment",
+                        "--root",
+                        str(repo),
+                        "--branch",
+                        "feature-1886",
+                        "--mode",
+                        "enrolment",
+                    ],
+                    cwd=repo,
+                    capture_output=True,
+                    text=True,
+                    env=_clean_env(),
+                )
+                if enrol_proc.returncode != 10 or "FLOW_FINISH_GATE_COUNTER_MODEL: receipt:" not in enrol_proc.stdout:
+                    print("COUNTER_MODEL_AGY_CONTROL: ERROR")
+                    return 3
+            print("COUNTER_MODEL_AGY_CONTROL: GOOD")
+            return 0
+        if (
+            write_proc.returncode == 1
+            and not receipts
+            and "Traceback (most recent call last):" not in write_proc.stderr
+            and "COUNTER_MODEL_EVIDENCE:" in write_proc.stderr
+        ):
             print("COUNTER_MODEL_AGY_CONTROL: REJECTED")
             return 1
-        if receipts:
-            print("COUNTER_MODEL_AGY_CONTROL: ERROR")
-            return 3
-        print("COUNTER_MODEL_AGY_CONTROL: REJECTED")
-        return 1
+        print("COUNTER_MODEL_AGY_CONTROL: ERROR")
+        return 3
 
 
 if __name__ == "__main__":

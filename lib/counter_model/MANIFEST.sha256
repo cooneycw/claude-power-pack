@@ -1,7 +1,7 @@
 # sha256 of every module in lib/counter_model/ bundled with counter-model-receipt.py (#1929, #1886).
 # Verified by scripts/flow-helpers-install.sh on bundle install and --check.
 0501c4b9331725d481533724437307393823d7fab5c9b76b7e6dcdc195fc788f  __init__.py
-bd136474ef082d09867d1db1b7f53e6a27c4a55a818ccffe6bd311a1fb447aca  adapter.py
-e6e745cbc6c6399003c7d8305cdd90b817d5259d30ebd804ab45141b3e465a97  agy.py
+ee7e57451ed2b1fdc59b63986e3396d267f1a36e1508e5f42f81461c173bb129  adapter.py
+48a52eeaa3b94b67f6344ac6a50725fc46b26e7ceacb82c1bdb9f64110338864  agy.py
 02a2ce96e611ce99ec17f09d07e7dee3cea2cd51a949d0808f46cfe492172c65  claude.py
 81b3abb752790516fc4c4c7f9f0bf79c3a6e5db6104dcd8c15d1392c3989e6ab  codex.py
