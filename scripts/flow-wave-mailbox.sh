@@ -1876,13 +1876,17 @@ agy_peek_conv_of_pid() {
 }
 
 agy_peek_convs_json_for_role() {
-  local role="$1" rpid rrole conv seen=" " out=""
+  local role="$1" rline rpid rrole conv seen=" " out=""
   if [ "$LIVE_OK" -ne 1 ] || [ ! -d /proc ]; then
     printf 'null'
     return 0
   fi
-  while IFS=' ' read -r rrole rpid; do
+  while IFS= read -r rline; do
+    rrole="${rline%% *}"
     [ "$rrole" = "$role" ] || continue
+    rpid="${rline#* }"
+    [ "$rpid" != "$rline" ] || continue
+    rpid="${rpid%% *}"
     [ -n "$rpid" ] || continue
     conv="$(agy_peek_conv_of_pid "$rpid")"
     [ -n "$conv" ] || continue

@@ -9,7 +9,7 @@ import shutil
 import sys
 import tempfile
 import textwrap
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from pathlib import Path
 
 import pytest
@@ -248,6 +248,17 @@ def _build_codex_skills(config: pytest.Config) -> None:
             f"{result.stdout}{result.stderr}"
         )
     os.environ[_CODEX_SKILLS_BUILT_ENV] = str(REPO_ROOT)
+
+
+@pytest.fixture(scope="session", autouse=True)
+def isolate_flow_wave_session_env() -> Iterator[None]:
+    """Keep host Codex/AGY harness env vars out of session and module fixtures (#2057)."""
+    with pytest.MonkeyPatch.context() as mp:
+        mp.delenv("CODEX_THREAD_ID", raising=False)
+        mp.delenv("ANTIGRAVITY_CONVERSATION_ID", raising=False)
+        mp.delenv("FLOW_WAVE_AGY_PID", raising=False)
+        mp.delenv("FLOW_WAVE_AGY_ANCESTOR_PID", raising=False)
+        yield
 
 
 @pytest.fixture(autouse=True)
