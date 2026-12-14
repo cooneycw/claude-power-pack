@@ -925,7 +925,7 @@ registry_codex_thread_for() {
   reg="$(dirname "$(readlink -f "$0" 2>/dev/null || echo "$0")")/flow-wave-registry.sh"
   [ -r "$reg" ] || reg="$HOME/.claude/scripts/flow-wave-registry.sh"
   [ -r "$reg" ] || return 3
-  out="$(bash "$reg" get "$1" --wave "$WAVE" 2>/dev/null)"
+  out="$(bash "$reg" get --wave "$WAVE" -- "$1" 2>/dev/null)"
   verdict="$(printf '%s\n' "$out" | sed -n 's/^FLOW_WAVE: //p' | tail -1)"
   case "$verdict" in
     free) return 0 ;;
@@ -952,7 +952,7 @@ registry_agy_conversation_for() {
   reg="$(dirname "$(readlink -f "$0" 2>/dev/null || echo "$0")")/flow-wave-registry.sh"
   [ -r "$reg" ] || reg="$HOME/.claude/scripts/flow-wave-registry.sh"
   [ -r "$reg" ] || return 3
-  out="$(bash "$reg" get "$1" --wave "$WAVE" 2>/dev/null)"
+  out="$(bash "$reg" get --wave "$WAVE" -- "$1" 2>/dev/null)"
   verdict="$(printf '%s\n' "$out" | sed -n 's/^FLOW_WAVE: //p' | tail -1)"
   case "$verdict" in
     free) return 0 ;;
@@ -989,7 +989,7 @@ registry_role_is_agy() {
     printf 'registry helper unavailable'
     return 2
   fi
-  out="$(bash "$reg" get "$1" --wave "$WAVE" 2>/dev/null)"
+  out="$(bash "$reg" get --wave "$WAVE" -- "$1" 2>/dev/null)"
   rc=$?
   verdict_count="$(printf '%s\n' "$out" | grep -c '^FLOW_WAVE:' || true)"
   verdict="$(printf '%s\n' "$out" | sed -n 's/^FLOW_WAVE: //p')"

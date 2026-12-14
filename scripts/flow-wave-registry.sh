@@ -2916,6 +2916,15 @@ while [ "$#" -gt 0 ]; do
     --merge-strict=*) P_MERGE_STRICT="${1#--merge-strict=}"; P_MERGE_STRICT_SET=1 ;;
     --deploy-policy) [ "$#" -ge 2 ] || usage_fail "--deploy-policy requires a value"; P_DEPLOY="$2"; P_DEPLOY_SET=1; shift ;;
     --deploy-policy=*) P_DEPLOY="${1#--deploy-policy=}"; P_DEPLOY_SET=1 ;;
+    --)
+      shift
+      [ "$#" -le 1 ] || usage_fail "unexpected argument: $2"
+      if [ "$#" -eq 1 ]; then
+        [ -z "$ROLE" ] || usage_fail "unexpected argument: $1"
+        ROLE="$1"
+      fi
+      break
+      ;;
     --*) usage_fail "unknown option: $1" ;;
     *)
       [ -z "$ROLE" ] || usage_fail "unexpected argument: $1"
