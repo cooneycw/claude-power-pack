@@ -668,3 +668,118 @@ def test_a_gitlink_change_reaches_the_patch_despite_ignore_submodules(repo, tmp_
     patch = record(fake)["files"][".agy-run-input/patch.diff"][1]
     assert old in patch and new in patch
     assert packet["source"]["omitted"] == ["sub (submodule)"]
+
+
+# --- issue #2055: linked-worktree scratch guard & stream/egress hardening ----------------
+
+def test_tmpdir_in_linked_worktree_git_dir_and_common_dir_is_refused_without_writes(
+    repo, tmp_path, monkeypatch
+):
+    """F3 (#2055): TMPDIR/TEMP/TMP (or symlink alias) in linked git metadata must fail before probing."""
+    linked = tmp_path / "linked"
+    _git(repo, "worktree", "add", "-q", "-b", "scratch-meta", str(linked), "base")
+    git_dir = Path(_git(linked, "rev-parse", "--absolute-git-dir")).resolve()
+    common_dir = Path(_git(linked, "rev-parse", "--git-common-dir")).resolve()
+    assert linked.resolve() not in git_dir.parents and linked.resolve() not in common_dir.parents, (
+        "precondition: linked worktree git metadata lives outside the worktree top level"
+    )
+    git_alias = tmp_path / "git-dir-alias"
+    git_alias.symlink_to(git_dir)
+    common_alias = tmp_path / "common-dir-alias"
+    common_alias.symlink_to(common_dir)
+
+    before_git = sorted(str(p.relative_to(git_dir)) for p in git_dir.rglob("*"))
+    before_common = sorted(str(p.relative_to(common_dir)) for p in common_dir.rglob("*"))
+    fake = make_fake(tmp_path)
+    assert hasattr(agy_run.tempfile, "_get_default_tempdir"), "precondition: the prober exists"
+
+    for env_var, candidate in (
+        ("TMPDIR", git_dir),
+        ("TEMP", common_dir),
+        ("TMP", git_dir / "nested"),
+        ("TMPDIR", git_alias),
+        ("TMPDIR", common_alias),
+    ):
+        probes: list[int] = []
+        monkeypatch.setattr(agy_run.tempfile, "tempdir", None)
+        monkeypatch.setattr(
+            agy_run.tempfile,
+            "_get_default_tempdir",
+            lambda _probes=probes, _cand=candidate: _probes.append(1) or str(_cand),
+        )
+        for name in ("TMPDIR", "TEMP", "TMP"):
+            monkeypatch.delenv(name, raising=False)
+        monkeypatch.setenv(env_var, str(candidate))
+        with pytest.raises(agy_run.Refused, match="git metadata"):
+            agy_run.run(plan(linked, fake), ENV)
+        assert probes == [], f"{env_var}={candidate} was probed before refusal"
+
+    assert sorted(str(p.relative_to(git_dir)) for p in git_dir.rglob("*")) == before_git
+    assert sorted(str(p.relative_to(common_dir)) for p in common_dir.rglob("*")) == before_common
+    assert not (fake.parent / "record.json").exists(), "agy must never run after TMPDIR refusal"
+
+
+@pytest.mark.parametrize("stream,reason", [
+    (_stream(INIT, {"event": []}, OK), "unrecognised event"),
+    (_stream(INIT, {"event": {}}, OK), "unrecognised event"),
+    (_stream(INIT, {"event": "step_update", "step_update": {
+        "conversation_id": "A", "step_index": 1, "state": "DONE",
+        "step_type": [], "tool_name": "view_file"}}, OK), "unrecognised type"),
+    (_stream(INIT, {"event": "step_update", "step_update": {
+        "conversation_id": "A", "step_index": 1, "state": "DONE",
+        "step_type": {}, "tool_name": "view_file"}}, OK), "unrecognised type"),
+    (_stream(INIT, {"event": "step_update", "step_update": {
+        "conversation_id": "A", "step_index": 1, "state": [],
+        "step_type": "tool", "tool_name": "view_file"}}, OK), "invalid state"),
+    (_stream(INIT, {"event": "step_update", "step_update": {
+        "conversation_id": "A", "step_index": 1, "state": {},
+        "step_type": "tool", "tool_name": "view_file"}}, OK), "invalid state"),
+    (_stream(INIT, {"event": "step_update", "step_update": {
+        "conversation_id": "A", "step_index": 1, "state": "DONE",
+        "step_type": "user_input", "tool_name": []}}, OK), "names no tool"),
+])
+def test_parse_stream_refuses_unhashable_event_step_type_and_state_without_typeerror(
+    stream, reason
+):
+    """F4 (#2055): unhashable JSON fields must raise Refused, never TypeError."""
+    with pytest.raises(agy_run.Refused, match=reason):
+        agy_run.parse_stream(stream)
+
+
+def test_malformed_record_after_completed_search_web_preserves_egress_disclosure(repo, tmp_path):
+    """F4 (#2055): malformed {"event": []} after search_web refuses cleanly with egress notice."""
+    raw = _stream(INIT, _step(name="search_web"), {"event": []}, OK)
+    fake = make_fake(tmp_path, raw=raw)
+    with pytest.raises(agy_run.Refused) as exc_info:
+        agy_run.run(plan(repo, fake), ENV)
+    msg = str(exc_info.value)
+    assert "unrecognised event" in msg
+    assert "also search_web: web search EGRESS" in msg
+
+    out = tmp_path / "packet.json"
+    result = _cli("ask", "--root", str(repo), "--output", str(out),
+                  cwd=tmp_path, env=_fake_path_env(fake))
+    assert result.returncode == 3, result.stderr
+    assert "AGY_RUN: refused" in result.stderr
+    assert "also search_web: web search EGRESS" in result.stderr
+    assert "Traceback" not in result.stderr
+    assert not out.exists()
+
+
+def test_child_stderr_containing_egress_does_not_suppress_search_web_disclosure(repo, tmp_path):
+    """F4 (#2055): structured egress flag prevents child stderr 'EGRESS' from hiding disclosure."""
+    raw = _stream(INIT, _step(name="search_web"))
+    fake = make_fake(tmp_path, raw=raw, stderr="ERROR: EGRESS proxy timeout\n", exit=1)
+    with pytest.raises(agy_run.Refused) as exc_info:
+        agy_run.run(plan(repo, fake), ENV)
+    msg = str(exc_info.value)
+    assert "agy exited 1: ERROR: EGRESS proxy timeout" in msg
+    assert "also search_web: web search EGRESS" in msg
+
+    # And a normal stream-layer search_web refusal must not duplicate the disclosure.
+    normal_dir = tmp_path / "normal"
+    normal_dir.mkdir()
+    normal = make_fake(normal_dir, actions=[{"tool": "search_web"}])
+    with pytest.raises(agy_run.Refused) as normal_exc:
+        agy_run.run(plan(repo, normal), ENV)
+    assert str(normal_exc.value).count("web search EGRESS") == 1
