@@ -2050,11 +2050,29 @@
         420
       ],
       "candidate": [
-        "2fa99551f91f5780725111dde82cd934e48a8315119099b278a2187f66e4d352",
+        "dd3e02fa23112eb68c03645c364466b354780f80b3e8bc2a76c61c58b028385b",
         420
       ],
-      "source_commit": "d2fbe78821c6e3ad48117668ae7c02d9de68d576",
-      "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
+      "source_commit": "37d0c39b3bd2532ff2953897d6791d109be08106",
+      "reason": "Enroll agy-run.py and paired lib/agy_run.py in flow-helpers-install (#2064)"
+    },
+    "flow-doctor/lib/agy_run.MANIFEST.sha256": {
+      "baseline": null,
+      "candidate": [
+        "19118a7930ec437494bd9772bc8289b494320310f55a83930caf4bb42cfa9871",
+        420
+      ],
+      "source_commit": "37d0c39b3bd2532ff2953897d6791d109be08106",
+      "reason": "Enroll agy-run.py and paired lib/agy_run.py in flow-helpers-install (#2064)"
+    },
+    "flow-doctor/lib/agy_run.py": {
+      "baseline": null,
+      "candidate": [
+        "025cc8d0e26db47e669a522aa5ef48f67af94a49b3cfda124490b6247c906d76",
+        420
+      ],
+      "source_commit": "37d0c39b3bd2532ff2953897d6791d109be08106",
+      "reason": "Enroll agy-run.py and paired lib/agy_run.py in flow-helpers-install (#2064)"
     },
     "flow-doctor/lib/copilot.py": {
       "baseline": null,
@@ -2125,11 +2143,20 @@
         420
       ],
       "candidate": [
-        "4cb80b9b8d44e5300dc1e8b73b7e39548cc8db4f0bb28e214d127cbcd1ed766b",
+        "18320085caeafe83f65d90b67b8515e411fe4165891e10d73d27f063f9669fad",
         420
       ],
-      "source_commit": "50fc5a1455b16fb2051de80c08d10de2489cf1f3",
-      "reason": "Issue #1886: bundle hardened lib/counter_model/agy.py, adapter.py, __init__.py, and MANIFEST.sha256"
+      "source_commit": "37d0c39b3bd2532ff2953897d6791d109be08106",
+      "reason": "Enroll agy-run.py and paired lib/agy_run.py in flow-helpers-install (#2064)"
+    },
+    "flow-doctor/scripts/agy-run.py": {
+      "baseline": null,
+      "candidate": [
+        "117d20828c1de2fa7c0aee127de3df54277babd4087c3b04288e205956c727e7",
+        493
+      ],
+      "source_commit": "37d0c39b3bd2532ff2953897d6791d109be08106",
+      "reason": "Enroll agy-run.py and paired lib/agy_run.py in flow-helpers-install (#2064)"
     },
     "flow-doctor/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -2155,11 +2182,11 @@
         493
       ],
       "candidate": [
-        "92327712036734cd45937620b01b2077d8360f449ce46a7a85148ee8b68b9695",
+        "7d6cf376707436bd2a65bea76d13ea93686b49ab84c76865a6b5d0a89d3d51bf",
         493
       ],
-      "source_commit": "d2fbe78821c6e3ad48117668ae7c02d9de68d576",
-      "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
+      "source_commit": "37d0c39b3bd2532ff2953897d6791d109be08106",
+      "reason": "Enroll agy-run.py and paired lib/agy_run.py in flow-helpers-install (#2064)"
     },
     "flow-finish/PROVENANCE.md": {
       "baseline": [
@@ -2530,11 +2557,29 @@
         420
       ],
       "candidate": [
-        "297df64e1dd3f14e591ae1973785cac15217a12fae2559921153af48c15461f3",
+        "4d5e0355cb3c6c3d1e86e94f7a2eae74b94e8f055b0ab1e845ef29cb7c03d976",
         420
       ],
-      "source_commit": "d2fbe78821c6e3ad48117668ae7c02d9de68d576",
-      "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
+      "source_commit": "37d0c39b3bd2532ff2953897d6791d109be08106",
+      "reason": "Enroll agy-run.py and paired lib/agy_run.py in flow-helpers-install (#2064)"
+    },
+    "flow-repair/lib/agy_run.MANIFEST.sha256": {
+      "baseline": null,
+      "candidate": [
+        "19118a7930ec437494bd9772bc8289b494320310f55a83930caf4bb42cfa9871",
+        420
+      ],
+      "source_commit": "37d0c39b3bd2532ff2953897d6791d109be08106",
+      "reason": "Enroll agy-run.py and paired lib/agy_run.py in flow-helpers-install (#2064)"
+    },
+    "flow-repair/lib/agy_run.py": {
+      "baseline": null,
+      "candidate": [
+        "025cc8d0e26db47e669a522aa5ef48f67af94a49b3cfda124490b6247c906d76",
+        420
+      ],
+      "source_commit": "37d0c39b3bd2532ff2953897d6791d109be08106",
+      "reason": "Enroll agy-run.py and paired lib/agy_run.py in flow-helpers-install (#2064)"
     },
     "flow-repair/lib/copilot.py": {
       "baseline": null,
@@ -2617,11 +2662,20 @@
         420
       ],
       "candidate": [
-        "675a0d3e14133e3e580274ae7aa9c431be59c0156a1476c229f08844cf55af7d",
+        "8f146ff00dd3e52e011e60384297ea10b33c597c9f93fb5ace5104992f8dcb9e",
         420
       ],
-      "source_commit": "50fc5a1455b16fb2051de80c08d10de2489cf1f3",
-      "reason": "Issue #1886: bundle hardened lib/counter_model/agy.py, adapter.py, __init__.py, and MANIFEST.sha256"
+      "source_commit": "37d0c39b3bd2532ff2953897d6791d109be08106",
+      "reason": "Enroll agy-run.py and paired lib/agy_run.py in flow-helpers-install (#2064)"
+    },
+    "flow-repair/scripts/agy-run.py": {
+      "baseline": null,
+      "candidate": [
+        "117d20828c1de2fa7c0aee127de3df54277babd4087c3b04288e205956c727e7",
+        493
+      ],
+      "source_commit": "37d0c39b3bd2532ff2953897d6791d109be08106",
+      "reason": "Enroll agy-run.py and paired lib/agy_run.py in flow-helpers-install (#2064)"
     },
     "flow-repair/scripts/codex-auto-run.sh": {
       "baseline": null,
@@ -2665,11 +2719,11 @@
         493
       ],
       "candidate": [
-        "92327712036734cd45937620b01b2077d8360f449ce46a7a85148ee8b68b9695",
+        "7d6cf376707436bd2a65bea76d13ea93686b49ab84c76865a6b5d0a89d3d51bf",
         493
       ],
-      "source_commit": "d2fbe78821c6e3ad48117668ae7c02d9de68d576",
-      "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
+      "source_commit": "37d0c39b3bd2532ff2953897d6791d109be08106",
+      "reason": "Enroll agy-run.py and paired lib/agy_run.py in flow-helpers-install (#2064)"
     },
     "flow-repair/scripts/flow-worktree-guard.sh": {
       "baseline": null,
