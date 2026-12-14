@@ -1,9 +1,9 @@
 """AGY topic copies, with no native CLI or credential-store access."""
 from __future__ import annotations
 
+import os
 import re
 from dataclasses import replace
-from pathlib import Path
 from typing import TYPE_CHECKING
 
 from lib.antigravity_skills import build
@@ -95,13 +95,27 @@ class AntigravityAdapter(CopyAdapter):
 
     def _global_rules_deferred(self) -> bool:
         target = self.home.joinpath(*self.prefix, "GEMINI.md")
+        t_lex = os.path.normpath(os.path.abspath(str(target)))
+        t_phys = os.path.realpath(t_lex)
         for item in self.deferred:
             raw = item.strip()
             if not raw:
                 continue
-            path = Path(raw.replace("~/", str(self.home) + "/", 1))
-            if path == target or target.is_relative_to(path) or path.is_relative_to(target):
-                return True
+            if raw.startswith("~/"):
+                expanded = str(self.home) + "/" + raw[2:]
+            elif raw == "~":
+                expanded = str(self.home)
+            else:
+                expanded = raw
+            p_lex = os.path.normpath(os.path.abspath(expanded))
+            p_phys = os.path.realpath(p_lex)
+            for p_cand, t_cand in ((p_lex, t_lex), (p_phys, t_phys)):
+                try:
+                    common = os.path.commonpath([p_cand, t_cand])
+                except ValueError:
+                    continue
+                if common in (p_cand, t_cand):
+                    return True
         return False
 
     def _global_rules_applicable(self) -> bool:
@@ -198,13 +212,22 @@ class AntigravityAdapter(CopyAdapter):
                 conflicts=(*row.after.conflicts, conflict),
                 reason=f"{row.after.reason}; {note}" if row.after.reason else note,
             )
+            if row.action == Action.REFRESHED:
+                partial_note = f"skills refreshed on disk; global rules write failed ({note})"
+                merged_reason = f"{row.reason}; {partial_note}" if row.reason else partial_note
+                return replace(
+                    row,
+                    after=replace(merged_after, reason=partial_note),
+                    action=Action.FAILED,
+                    exit_code=1,
+                    reason=merged_reason,
+                )
             merged_reason = f"{row.reason}; {note}" if row.reason else note
             if row.exit_code == 1:
-                merged_action = Action.FAILED if row.action == Action.REFRESHED else row.action
                 return replace(
                     row,
                     after=merged_after,
-                    action=merged_action,
+                    action=row.action,
                     exit_code=1,
                     reason=merged_reason,
                 )

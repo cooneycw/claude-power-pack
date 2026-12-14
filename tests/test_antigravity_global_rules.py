@@ -709,6 +709,62 @@ def test_cpp_host_update_end_to_end_verifies_and_refreshes_antigravity_global_ru
         assert agy_row["after"]["state"] == "unknown"
         assert "cannot read" in agy_row["reason"] or "cannot be read" in agy_row["reason"]
 
+    # 11. Equivalent deferral spellings (.. normalization + symlink alias via flag and env) protect GEMINI.md.
+    home_eq = _setup_home(tmp_path / "defer-equiv", "# Global Rules\n\nRule Eq1.\n", with_agy=False)
+    rc, rep = run_updater(home_eq, "refresh", "--select", "antigravity")
+    assert rc == 0, rep
+    eq_gemini = home_eq / ".gemini" / "config" / "GEMINI.md"
+    eq_before = eq_gemini.read_bytes()
+    (home_eq / ".claude" / "CLAUDE.md").write_text("# Global Rules\n\nRule Eq2.\n", encoding="utf-8")
+    cfg_alias = tmp_path / "agy-cfg-alias"
+    cfg_alias.symlink_to(home_eq / ".gemini" / "config", target_is_directory=True)
+
+    # (a) --defer-surface with .. spelling
+    rc, rep = run_updater(
+        home_eq, "refresh", "--select", "antigravity", "--defer-surface", "~/.gemini/config/../config/GEMINI.md"
+    )
+    assert rc == 1, rep
+    assert eq_gemini.read_bytes() == eq_before
+
+    # (b) --defer-surface with symlink alias to config dir
+    rc, rep = run_updater(
+        home_eq, "refresh", "--select", "antigravity", "--defer-surface", str(cfg_alias / "GEMINI.md")
+    )
+    assert rc == 1, rep
+    assert eq_gemini.read_bytes() == eq_before
+
+    # (c) CPP_DEFER_SURFACES with symlink alias to config dir
+    rc, rep = run_updater(
+        home_eq, "refresh", "--select", "antigravity", defer_env=str(cfg_alias / "GEMINI.md")
+    )
+    assert rc == 1, rep
+    assert eq_gemini.read_bytes() == eq_before
+
+    # 12. Partial refresh: skills mutate on disk, then read-only config dir blocks GEMINI.md write.
+    # Report must NOT return action=not-attempted; must emit valid schema-2 action=failed (exit 1) with diagnostic.
+    if os.geteuid() != 0:
+        home_part = _setup_home(tmp_path / "partial-ro-cfg", "# Global Rules\n\nRule P1.\n", with_agy=False)
+        rc, rep = run_updater(home_part, "refresh", "--select", "antigravity")
+        assert rc == 0, rep
+        # Trigger both a skill refresh (remove boot/SKILL.md) and a global-rules write (update CLAUDE.md).
+        boot_skill = home_part / ".gemini" / "config" / "skills" / "boot" / "SKILL.md"
+        boot_skill.unlink()
+        (home_part / ".claude" / "CLAUDE.md").write_text("# Global Rules\n\nRule P2.\n", encoding="utf-8")
+        cfg_dir = home_part / ".gemini" / "config"
+        os.chmod(cfg_dir, 0o555)
+        try:
+            rc, rep = run_updater(home_part, "refresh", "--select", "antigravity")
+            assert rc == 1, rep
+            assert rep["schema"] == 2
+            assert boot_skill.is_file(), "skills refresh should have restored boot/SKILL.md"
+            agy_row = next(r for r in rep["results"] if r["harness"] == "antigravity")  # type: ignore[union-attr]
+            assert agy_row["action"] == "failed", agy_row
+            assert agy_row["exit_code"] == 1, agy_row
+            assert "skills refreshed on disk" in agy_row["reason"], agy_row
+            assert "global rules write failed" in agy_row["reason"], agy_row
+        finally:
+            os.chmod(cfg_dir, 0o755)
+
 
 @pytest.mark.skipif(shutil.which("make") is None, reason="make is required")
 def test_makefile_antigravity_global_rules_targets_dry_run() -> None:
