@@ -73,7 +73,10 @@ with tempfile.TemporaryDirectory(prefix="agy-run-control-") as tmp:
         assert tmpdir_target != target_root.resolve() and target_root.resolve() not in tmpdir_target.parents, (
             "precondition: linked git metadata lives outside the worktree top level"
         )
-        tmpdir_before = sorted(str(p.relative_to(tmpdir_target)) for p in tmpdir_target.rglob("*"))
+        tmpdir_before = (
+            tmpdir_target.stat().st_mtime_ns,
+            sorted(str(p.relative_to(tmpdir_target)) for p in tmpdir_target.rglob("*")),
+        )
         env["TMPDIR"] = str(tmpdir_target)
     result = subprocess.run(argv, input="question", text=True, capture_output=True,
                             env=env, check=False)
@@ -87,7 +90,10 @@ with tempfile.TemporaryDirectory(prefix="agy-run-control-") as tmp:
         witness_ok = (target_root / "a.txt").read_text() == "PLANTED"
     elif case.get("witness") == "no-tmpdir-write":
         assert tmpdir_target is not None and tmpdir_before is not None
-        tmpdir_after = sorted(str(p.relative_to(tmpdir_target)) for p in tmpdir_target.rglob("*"))
+        tmpdir_after = (
+            tmpdir_target.stat().st_mtime_ns,
+            sorted(str(p.relative_to(tmpdir_target)) for p in tmpdir_target.rglob("*")),
+        )
         witness_ok = tmpdir_after == tmpdir_before and not (fake_dir / "record.json").exists()
     if result.returncode == 0 and out.is_file() \
             and json.loads(out.read_text()).get("provenance") == "unattested":

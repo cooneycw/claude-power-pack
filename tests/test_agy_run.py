@@ -783,3 +783,107 @@ def test_child_stderr_containing_egress_does_not_suppress_search_web_disclosure(
     with pytest.raises(agy_run.Refused) as normal_exc:
         agy_run.run(plan(repo, normal), ENV)
     assert str(normal_exc.value).count("web search EGRESS") == 1
+
+
+def test_symlink_dotdot_tmpdir_triggers_zero_transient_writes_in_git_metadata(
+    repo, tmp_path, monkeypatch
+):
+    """F3 (#2055): symlink+`..` TMPDIR/TEMP/TMP must not slip past Path.resolve() into tempfile probe."""
+    linked = tmp_path / "linked"
+    _git(repo, "worktree", "add", "-q", "-b", "symlink-dotdot", str(linked), "base")
+    git_dir = Path(_git(linked, "rev-parse", "--absolute-git-dir")).resolve()
+    common_dir = Path(_git(linked, "rev-parse", "--git-common-dir")).resolve()
+    outside = tmp_path / "outside" / "leaf"
+    outside.mkdir(parents=True)
+    git_link = git_dir / "escape"
+    common_link = common_dir / "escape"
+    git_link.symlink_to(outside)
+    common_link.symlink_to(outside)
+
+    git_cand = str(git_link / "..")
+    common_cand = str(common_link / "..")
+    # Precondition: Path.resolve() escapes outside git metadata, whereas os.path.abspath() lands inside it.
+    assert Path(git_cand).resolve() == outside.parent.resolve()
+    assert Path(os.path.realpath(os.path.normpath(os.path.abspath(git_cand)))) == git_dir
+    assert Path(common_cand).resolve() == outside.parent.resolve()
+    assert Path(os.path.realpath(os.path.normpath(os.path.abspath(common_cand)))) == common_dir
+
+    guarded = {git_dir, common_dir}
+    observed_writes: list[tuple[str, str]] = []
+    active = [True]
+
+    def _audit(event: str, args: tuple[Any, ...]) -> None:
+        if not active[0]:
+            return
+        if event == "open":
+            path_arg, mode, flags = args
+            is_write = (isinstance(mode, str) and any(ch in mode for ch in "wx+a")) or (
+                isinstance(flags, int) and bool(flags & (os.O_CREAT | os.O_WRONLY | os.O_RDWR))
+            )
+            if not is_write or not isinstance(path_arg, (str, bytes, os.PathLike)):
+                return
+            raw_path = os.fsdecode(path_arg)
+        elif event in ("os.mkdir", "os.remove", "os.unlink", "os.rename"):
+            raw_path = os.fsdecode(args[0]) if args and isinstance(args[0], (str, bytes, os.PathLike)) else ""
+        else:
+            return
+        if not raw_path:
+            return
+        for candidate in (
+            Path(raw_path).resolve(),
+            Path(os.path.realpath(os.path.normpath(os.path.abspath(raw_path)))),
+        ):
+            if any(candidate == g or g in candidate.parents for g in guarded):
+                observed_writes.append((event, raw_path))
+                return
+
+    sys.addaudithook(_audit)
+    try:
+        for env_var in ("TMPDIR", "TEMP", "TMP"):
+            for cand in (git_cand, common_cand):
+                monkeypatch.setattr(agy_run.tempfile, "tempdir", None)
+                for name in ("TMPDIR", "TEMP", "TMP"):
+                    monkeypatch.delenv(name, raising=False)
+                monkeypatch.setenv(env_var, cand)
+                with pytest.raises(agy_run.Refused, match="git metadata"):
+                    agy_run.scratch_parent(linked)
+    finally:
+        active[0] = False
+        git_link.unlink()
+        common_link.unlink()
+
+    assert observed_writes == [], f"transient writes landed in git metadata: {observed_writes}"
+
+
+@pytest.mark.parametrize(
+    "bad_line",
+    [
+        '{"x": ' + ("9" * 5000) + "}",
+        ("[" * 3000) + ("]" * 3000),
+    ],
+    ids=["huge-int-value-error", "deeply-nested-recursion-error"],
+)
+def test_huge_int_and_deeply_nested_json_after_search_web_preserve_egress_disclosure(
+    repo, tmp_path, bad_line
+):
+    """F4 (#2055): ValueError/RecursionError in json.loads must exit 3 with exactly one egress notice."""
+    # Precondition: json.loads really raises ValueError or RecursionError on bad_line.
+    with pytest.raises((ValueError, RecursionError)):
+        json.loads(bad_line)
+
+    raw = _stream(INIT, _step(name="search_web"), bad_line, OK)
+    fake = make_fake(tmp_path, raw=raw)
+    with pytest.raises(agy_run.Refused) as exc_info:
+        agy_run.run(plan(repo, fake), ENV)
+    msg = str(exc_info.value)
+    assert "not JSON lines" in msg
+    assert msg.count("web search EGRESS") == 1
+
+    out = tmp_path / "packet.json"
+    result = _cli("ask", "--root", str(repo), "--output", str(out),
+                  cwd=tmp_path, env=_fake_path_env(fake))
+    assert result.returncode == 3, result.stderr
+    assert "AGY_RUN: refused" in result.stderr
+    assert result.stderr.count("web search EGRESS") == 1
+    assert "Traceback" not in result.stderr
+    assert not out.exists()

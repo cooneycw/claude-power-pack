@@ -360,7 +360,7 @@ def parse_stream(stdout: str) -> dict:
             continue
         try:
             event = json.loads(line)
-        except json.JSONDecodeError:
+        except (json.JSONDecodeError, ValueError, RecursionError):
             raise Refused("agy stream is not JSON lines") from None
         if not isinstance(event, dict):
             raise Refused(f"agy stream has an unrecognised event: {line[:120]}")
@@ -434,7 +434,7 @@ def observed_egress(stdout: str) -> list[str]:
     for line in stdout.splitlines():
         try:
             event = json.loads(line)
-        except (json.JSONDecodeError, ValueError):
+        except (json.JSONDecodeError, ValueError, RecursionError):
             continue
         step = event.get("step_update") if isinstance(event, dict) else None
         if isinstance(step, dict) and step.get("state") == "DONE" \
@@ -480,6 +480,22 @@ def _inside_any(path: Path, guarded: set[Path]) -> bool:
     return any(path == target or target in path.parents for target in guarded)
 
 
+def _candidate_resolutions(candidate: str) -> tuple[Path, Path]:
+    """Both physical (symlink-first) and lexical-first (tempfile abspath/normpath) targets.
+
+    Python's tempfile._candidate_tempdir_list() calls os.path.abspath() (which collapses
+    `..` lexically before resolving symlinks), while Path.resolve() resolves symlinks
+    before `..`. Checking both forms prevents a symlink+`..` candidate from slipping
+    past the guard and probing inside git metadata (#2055).
+    """
+    try:
+        physical = Path(candidate).resolve()
+        lexical = Path(os.path.realpath(os.path.normpath(os.path.abspath(candidate))))
+    except (OSError, RuntimeError) as error:
+        raise Refused(f"the temporary directory {candidate} is unusable: {error}") from None
+    return physical, lexical
+
+
 def scratch_parent(root: Path) -> Path:
     """The temp parent, resolved, and never inside the checkout or its git metadata.
 
@@ -491,15 +507,12 @@ def scratch_parent(root: Path) -> Path:
     for candidate in candidates:
         if not candidate:
             continue
-        try:
-            resolved = Path(candidate).resolve()
-        except (OSError, RuntimeError) as error:
-            raise Refused(f"the temporary directory {candidate} is unusable: {error}") from None
-        if _inside_any(resolved, protected):
-            raise Refused(
-                f"the temporary directory {candidate} is inside the checkout or its "
-                "git metadata; set TMPDIR outside it"
-            )
+        for resolved in _candidate_resolutions(candidate):
+            if _inside_any(resolved, protected):
+                raise Refused(
+                    f"the temporary directory {candidate} is inside the checkout or its "
+                    "git metadata; set TMPDIR outside it"
+                )
     parent = Path(tempfile.gettempdir()).resolve()
     if _inside_any(parent, protected):
         raise Refused(
