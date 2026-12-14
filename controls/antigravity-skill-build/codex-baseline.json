@@ -2050,11 +2050,29 @@
         420
       ],
       "candidate": [
-        "ac9f20780dff5870e3169fb51e4433cf0962e54474ac1d057fc20a754e64db02",
+        "bc30ec03b34211887ae745fed95c9e67e5ffd5ad267e0da84716207be3061340",
         420
       ],
-      "source_commit": "ae5b41e014309b290f9cd6a31e290cdecef5e726",
-      "reason": "Re-attribute flow-repair bundle after adding qwen-run.py and paired lib/qwen_run.py (#2079)"
+      "source_commit": "54a440452bf9489fb158cbf5e01ffc0af0f53e98",
+      "reason": "Merge origin/main (aadf23a2) preserving #2064 agy-run and #2079 qwen-run bundles (#2064)"
+    },
+    "flow-doctor/lib/agy_run.MANIFEST.sha256": {
+      "baseline": null,
+      "candidate": [
+        "7555fe8cef917447ca005b36425c664d4db4f01f9c3f8639b2bee55041246a45",
+        420
+      ],
+      "source_commit": "54a440452bf9489fb158cbf5e01ffc0af0f53e98",
+      "reason": "Merge origin/main (aadf23a2) preserving #2064 agy-run and #2079 qwen-run bundles (#2064)"
+    },
+    "flow-doctor/lib/agy_run.py": {
+      "baseline": null,
+      "candidate": [
+        "399c022ce4a78f57aef69141ccc5ada3295a4d8ff7907a3e1f09e7df9f993514",
+        420
+      ],
+      "source_commit": "54a440452bf9489fb158cbf5e01ffc0af0f53e98",
+      "reason": "Merge origin/main (aadf23a2) preserving #2064 agy-run and #2079 qwen-run bundles (#2064)"
     },
     "flow-doctor/lib/copilot.py": {
       "baseline": null,
@@ -2143,11 +2161,20 @@
         420
       ],
       "candidate": [
-        "b8cf8bdd02ebd4b6bb25980f6ca35b8cd9d3b2f3c0cdcc7035ddc5e2bbcd705b",
+        "df40df42aad5165b9b2caddfff6e40a340a0983743d5467139e82a899ea9060c",
         420
       ],
-      "source_commit": "aa410a4f97ebdbcbf3769dab834f39b46c60124d",
-      "reason": "Pass 6 unconditional sys.path.insert(0) in qwen-run.py (#2079)"
+      "source_commit": "54a440452bf9489fb158cbf5e01ffc0af0f53e98",
+      "reason": "Merge origin/main (aadf23a2) preserving #2064 agy-run and #2079 qwen-run bundles (#2064)"
+    },
+    "flow-doctor/scripts/agy-run.py": {
+      "baseline": null,
+      "candidate": [
+        "6c7bafb7f89006d46cc527fc3acbe8f191a678be2fbdbae2024b857e0ab1fdcf",
+        493
+      ],
+      "source_commit": "54a440452bf9489fb158cbf5e01ffc0af0f53e98",
+      "reason": "Merge origin/main (aadf23a2) preserving #2064 agy-run and #2079 qwen-run bundles (#2064)"
     },
     "flow-doctor/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -2173,11 +2200,11 @@
         493
       ],
       "candidate": [
-        "7fd5de7028ef3b767e5eef9f0935be9b7fcb4952257d9fa7b9014ba36d1d34da",
+        "1419681645774161d3ee7eeab9994ae4eae94fcf1508c7590177edce35938665",
         493
       ],
-      "source_commit": "1b4193958c00fa2323fcdd830c33edb06d59779f",
-      "reason": "Pass 5 installed qwen-run root check and protected lib import (#2079)"
+      "source_commit": "54a440452bf9489fb158cbf5e01ffc0af0f53e98",
+      "reason": "Merge origin/main (aadf23a2) preserving #2064 agy-run and #2079 qwen-run bundles (#2064)"
     },
     "flow-doctor/scripts/qwen-run.py": {
       "baseline": null,
@@ -2557,11 +2584,29 @@
         420
       ],
       "candidate": [
-        "a920b99cd737a66d315634b7a577237b50f003516542c585acd490babdfdfe53",
+        "b82093b6fb7cd8caabab216704edd9833b7dc7faaf5e82c993e0e88e5b086028",
         420
       ],
-      "source_commit": "ae5b41e014309b290f9cd6a31e290cdecef5e726",
-      "reason": "Re-attribute flow-repair bundle after adding qwen-run.py and paired lib/qwen_run.py (#2079)"
+      "source_commit": "54a440452bf9489fb158cbf5e01ffc0af0f53e98",
+      "reason": "Merge origin/main (aadf23a2) preserving #2064 agy-run and #2079 qwen-run bundles (#2064)"
+    },
+    "flow-repair/lib/agy_run.MANIFEST.sha256": {
+      "baseline": null,
+      "candidate": [
+        "7555fe8cef917447ca005b36425c664d4db4f01f9c3f8639b2bee55041246a45",
+        420
+      ],
+      "source_commit": "54a440452bf9489fb158cbf5e01ffc0af0f53e98",
+      "reason": "Merge origin/main (aadf23a2) preserving #2064 agy-run and #2079 qwen-run bundles (#2064)"
+    },
+    "flow-repair/lib/agy_run.py": {
+      "baseline": null,
+      "candidate": [
+        "399c022ce4a78f57aef69141ccc5ada3295a4d8ff7907a3e1f09e7df9f993514",
+        420
+      ],
+      "source_commit": "54a440452bf9489fb158cbf5e01ffc0af0f53e98",
+      "reason": "Merge origin/main (aadf23a2) preserving #2064 agy-run and #2079 qwen-run bundles (#2064)"
     },
     "flow-repair/lib/copilot.py": {
       "baseline": null,
@@ -2662,11 +2707,20 @@
         420
       ],
       "candidate": [
-        "0fdf2882d1e5de218700a025bbb486d887455960c8ebf3618306a51152504181",
+        "482913642823d35d65d3c89c4d98c4f8446901a231e0c44fae5d64e073a577f2",
         420
       ],
-      "source_commit": "aa410a4f97ebdbcbf3769dab834f39b46c60124d",
-      "reason": "Pass 6 unconditional sys.path.insert(0) in qwen-run.py (#2079)"
+      "source_commit": "54a440452bf9489fb158cbf5e01ffc0af0f53e98",
+      "reason": "Merge origin/main (aadf23a2) preserving #2064 agy-run and #2079 qwen-run bundles (#2064)"
+    },
+    "flow-repair/scripts/agy-run.py": {
+      "baseline": null,
+      "candidate": [
+        "6c7bafb7f89006d46cc527fc3acbe8f191a678be2fbdbae2024b857e0ab1fdcf",
+        493
+      ],
+      "source_commit": "54a440452bf9489fb158cbf5e01ffc0af0f53e98",
+      "reason": "Merge origin/main (aadf23a2) preserving #2064 agy-run and #2079 qwen-run bundles (#2064)"
     },
     "flow-repair/scripts/codex-auto-run.sh": {
       "baseline": null,
@@ -2710,11 +2764,11 @@
         493
       ],
       "candidate": [
-        "7fd5de7028ef3b767e5eef9f0935be9b7fcb4952257d9fa7b9014ba36d1d34da",
+        "1419681645774161d3ee7eeab9994ae4eae94fcf1508c7590177edce35938665",
         493
       ],
-      "source_commit": "1b4193958c00fa2323fcdd830c33edb06d59779f",
-      "reason": "Pass 5 installed qwen-run root check and protected lib import (#2079)"
+      "source_commit": "54a440452bf9489fb158cbf5e01ffc0af0f53e98",
+      "reason": "Merge origin/main (aadf23a2) preserving #2064 agy-run and #2079 qwen-run bundles (#2064)"
     },
     "flow-repair/scripts/flow-worktree-guard.sh": {
       "baseline": null,
