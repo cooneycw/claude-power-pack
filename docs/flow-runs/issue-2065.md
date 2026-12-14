@@ -219,3 +219,47 @@ Inspected all 5 remaining Host Codex Pass 3 findings against `bfebce2b6915cad0b9
 | CI environment | not covered - local targeted checks only until authorized gate |
 
 Reader: `.claude/commands/copilot/auto.md`, `scripts/counter-model-receipt.py`, `scripts/copilot-run.py`, and `controls/copilot-run` consume these changes.
+
+<!-- flow-run n=5 id=89a111c82a40429f9eb7af2611283670 -->
+## Run 5
+
+- Run-id:            89a111c82a40429f9eb7af2611283670
+- Run-start:         f9d0f18216435474a314985d68b604bc7a68c639
+- Necessity verdict: Still needed
+- Approval: granted
+- Approver: orchestrator GO #2065 pass-5
+
+### Section B evidence
+Inspected all 6 remaining Host Codex Pass 4 findings against `f9d0f18216435474a314985d68b604bc7a68c639` in `.claude/commands/copilot/auto.md`, `templates/delegated-driver-values/copilot.md`, `scripts/counter-model-receipt.py`, `lib/copilot.py`, and `tests/test_copilot.py`. Zero live gateway calls will be made.
+
+### Section C - the approved plan
+1. `lib/copilot.py` - address Pass 4 findings 4 and 6: capture post-exec worktree tree OID (`source.tree_after`) using a disposable `GIT_INDEX_FILE` inside `run_exec` so unrelated commits on another branch from the same base cannot reuse the packet; enforce closed allowed-key sets on outer `text`/`image`/`document` blocks and nested `document.source.content` `text`/`image` blocks inside `_validate_user_part`.
+2. `scripts/counter-model-receipt.py` - address Pass 4 findings 2, 4, and 5: add `--file` to `validate` so a single new receipt can be checked with `--required` without failing on historical enrolled receipts; require `source.tree_after` to match `git rev-parse <target_head>^{tree}` in `_gateway_implementer_checkout_binding` and record/validate `tree_after` in `implementer_evidence`; require `packet_cwd` to be an existing directory strictly inside the worktree (`--is-inside-work-tree == true`, never a regular file, nonexistent path, or `.git` descendant); enforce strict bounded relative POSIX path syntax (no leading `/`, no `..`, no backslashes or drive letters) on `cwd_rel`.
+3. `templates/delegated-driver-values/copilot.md` - address Pass 4 findings 1, 2, and 3: move pre-review `review-tree --output` into `STEP5_EMPHASIS` (BEFORE review starts), persist handoff paths under a deterministic external state dir `${TMPDIR:-/tmp}/copilot-auto-issue-${ISSUE_NUM}` with explicit per-shell variable bindings, pass `--required` on `write`, fail fast with `set -euo pipefail`, validate only `$NEW_RECEIPT` with `validate --file "$NEW_RECEIPT" --required`, validate the full directory without `--required`, and stage `$NEW_RECEIPT` only after validation succeeds; update `FIX_REEXEC`/`FIX_PAYLOAD_CHECK` with explicit per-shell bindings and `latest-exec.path` handoff.
+4. `.claude/commands/copilot/auto.md` - bind explicit per-shell variables and persist `latest-exec.path` in Step 4, and regenerate canonical Step 5/6 slots via `scripts/delegated-core-vendor.py --write`.
+5. `.claude/command-word-budgets.tsv` - update word budget for regenerated `copilot/auto.md`.
+6. `controls/antigravity-skill-build/codex-baseline.json` - refresh bundled `lib/copilot.py` and `scripts/counter-model-receipt.py` (+ derived `SHA256SUMS`) candidate digests in `attributed_input_delta`.
+7. `tests/test_copilot.py` - add red-on-`f9d0f182` regression tests for all 6 findings: execute Step 4, Step 5 pre-review, and Step 5 post-review in **separate fresh shells** with an existing historical receipt in `docs/measurements/counter-model/`; refuse branch-switch unrelated-commit packet reuse; refuse regular-file/nonexistent/`.git`-descendant `cwd` and Windows-path `cwd_rel`; refuse unexpected extra keys on outer `image`/`document` and nested `document` `text`/`image` blocks.
+
+### Lanes for this change
+
+| Lane | Disposition |
+|---|---|
+| Checkout | will test - main checkout and linked worktree fixtures (including branch-switch unrelated-commit refusal, invalid `cwd` file/nonexistent/`.git` refusal, and Windows-path `cwd_rel` refusal) |
+| Harness | will test - codex install (`make codex-skills-check`, `tests/test_codex_skill_sync.py`, `tests/test_antigravity_codex_parity.py`) and AGY inventory (`tests/test_antigravity_command_skills.py`, `make antigravity-skills-check`); claude install not covered until live host install |
+| Driver | will test - /flow:auto and delegated drivers (`codex:auto`, `qwen:auto`, `gemma:auto`, `copilot:auto`) across `delegated-core-vendor.py` and `check-driver-parity.py` |
+| Coordination | not applicable - no wave coordination protocol changes |
+| CI provider | not covered - local targeted checks only until authorized finish gate and PR |
+| Project state | will test - a repository that has adopted a feature's file or record (separate-shell Step 4 + Step 5 pre-review + Step 5 post-review with a pre-existing historical receipt in `docs/measurements/counter-model/`) and one that has not (greenfield non-repo cwd for `exec`) |
+| Toolchain version | will test - the host or container's installed versions (`pytest`, `ruff`, `mypy`, `test_bandit_audit.py`, `PYTHONOPTIMIZE=1` strict controls); ci's pinned uv and python not covered until PR |
+| Clone shape | not applicable - local repos and temp directories only |
+| Run location | will test - invoked from the cpp root and from another directory |
+| Gate target | not covered - targeted checks only until authorized finish gate slot |
+| Wave role state | not applicable - no wave registry changes in Pass 5 |
+| CI shape identity | not applicable - no CI shape changes |
+| Source permissions | will test - private 0700 temp state dir and disposable GIT_INDEX_FILE tree capture |
+| Home and temporary paths | will test - separate-shell external state dir handoff, unconditional physical+lexical TMPDIR containment, and self-cleaning disposable TMPDIR pytest execution |
+| Tool discovery | will test - fake `claude` on PATH |
+| CI environment | not covered - local targeted checks only until authorized gate |
+
+Reader: `.claude/commands/copilot/auto.md`, `scripts/counter-model-receipt.py`, `scripts/copilot-run.py`, and `controls/copilot-run` consume these changes.

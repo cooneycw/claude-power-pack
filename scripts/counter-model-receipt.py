@@ -1758,10 +1758,22 @@ def _copilot_library():
     return copilot
 
 
+def _valid_relative_posix_cwd(value: object) -> bool:
+    """Bounded relative POSIX worktree path (no leading '/', no '..', no backslashes or drive letters)."""
+    if not isinstance(value, str) or not value:
+        return False
+    if value == ".":
+        return True
+    if value.startswith("/") or "\\" in value or ":" in value or "\x00" in value:
+        return False
+    parts = value.split("/")
+    return all(bool(p) and p not in (".", "..") for p in parts)
+
+
 def _gateway_implementer_checkout_binding(
     args: argparse.Namespace, packet: dict,
-) -> tuple[str, str]:
-    """Bind a copilot-exec/1 implementer packet to the implementing git worktree and history."""
+) -> tuple[str, str, str]:
+    """Bind a copilot-exec/1 implementer packet to the implementing git worktree and artifact tree."""
     top = subprocess.run(
         ["git", "rev-parse", "--show-toplevel"],
         text=True, capture_output=True, check=False,
@@ -1795,29 +1807,37 @@ def _gateway_implementer_checkout_binding(
     if not isinstance(raw_cwd, str) or not raw_cwd or not Path(raw_cwd).is_absolute():
         raise EvidenceRefused("gateway exec packet requires an absolute cwd")
     try:
-        packet_cwd = Path(raw_cwd).resolve(strict=False)
+        packet_cwd = Path(raw_cwd).resolve(strict=True)
     except (RuntimeError, OSError) as exc:
-        raise EvidenceRefused("gateway exec packet cwd could not be resolved") from exc
+        raise EvidenceRefused("gateway exec packet cwd does not exist or could not be resolved") from exc
+    if not packet_cwd.is_dir():
+        raise EvidenceRefused("gateway exec packet cwd must be an existing directory")
     if not packet_cwd.is_relative_to(checkout_root):
         raise EvidenceRefused("gateway exec packet cwd is outside the implementing checkout")
-    if packet_cwd.is_dir():
-        cwd_top = subprocess.run(
-            ["git", "-C", str(packet_cwd), "rev-parse", "--show-toplevel"],
-            text=True, capture_output=True, check=False,
-        )
-        if cwd_top.returncode != 0 or not cwd_top.stdout.strip():
-            raise EvidenceRefused("gateway exec packet cwd does not belong to this git checkout")
-        try:
-            if Path(cwd_top.stdout.strip()).resolve(strict=True) != checkout_root:
-                raise EvidenceRefused("gateway exec packet cwd belongs to a different git checkout")
-        except (RuntimeError, OSError) as exc:
-            raise EvidenceRefused("gateway exec packet checkout root could not be resolved") from exc
+    in_wt = subprocess.run(
+        ["git", "-C", str(packet_cwd), "rev-parse", "--is-inside-work-tree"],
+        text=True, capture_output=True, check=False,
+    )
+    if in_wt.returncode != 0 or in_wt.stdout.strip() != "true":
+        raise EvidenceRefused("gateway exec packet cwd is not inside a git worktree")
+    cwd_top = subprocess.run(
+        ["git", "-C", str(packet_cwd), "rev-parse", "--show-toplevel"],
+        text=True, capture_output=True, check=False,
+    )
+    if cwd_top.returncode != 0 or not cwd_top.stdout.strip():
+        raise EvidenceRefused("gateway exec packet cwd does not belong to this git checkout")
+    try:
+        if Path(cwd_top.stdout.strip()).resolve(strict=True) != checkout_root:
+            raise EvidenceRefused("gateway exec packet cwd belongs to a different git checkout")
+    except (RuntimeError, OSError) as exc:
+        raise EvidenceRefused("gateway exec packet checkout root could not be resolved") from exc
 
     source = packet.get("source")
     if not isinstance(source, dict):
         raise EvidenceRefused("gateway exec packet is missing git source binding")
     src_root = source.get("root")
     head_before = source.get("head_before")
+    tree_after = source.get("tree_after")
     if not isinstance(src_root, str) or not src_root or not Path(src_root).is_absolute():
         raise EvidenceRefused("gateway exec packet source root is missing or invalid")
     try:
@@ -1827,6 +1847,8 @@ def _gateway_implementer_checkout_binding(
         raise EvidenceRefused("gateway exec packet source root could not be resolved") from exc
     if not isinstance(head_before, str) or not re.fullmatch(r"[0-9a-f]{40}", head_before):
         raise EvidenceRefused("gateway exec packet source head_before is missing or invalid")
+    if not isinstance(tree_after, str) or not re.fullmatch(r"[0-9a-f]{40}", tree_after):
+        raise EvidenceRefused("gateway exec packet source tree_after is missing or invalid")
 
     target_head = getattr(args, "head", None) or "HEAD"
     if not isinstance(target_head, str) or target_head.startswith("-"):
@@ -1837,9 +1859,17 @@ def _gateway_implementer_checkout_binding(
     )
     if anc.returncode != 0:
         raise EvidenceRefused("gateway exec packet head_before is not an ancestor of the reviewed commit")
+    target_tree = subprocess.run(
+        ["git", "-C", str(checkout_root), "rev-parse", "--verify", f"{target_head}^{{tree}}"],
+        text=True, capture_output=True, check=False,
+    )
+    if target_tree.returncode != 0 or target_tree.stdout.strip() != tree_after:
+        raise EvidenceRefused("gateway exec packet tree_after disagrees with the reviewed commit tree")
 
     cwd_rel = packet_cwd.relative_to(checkout_root).as_posix()
-    return cwd_rel, head_before
+    if not _valid_relative_posix_cwd(cwd_rel):
+        raise EvidenceRefused("gateway exec packet relative cwd is invalid")
+    return cwd_rel, head_before, tree_after
 
 
 def _gateway_adapter(
@@ -1904,10 +1934,11 @@ def _gateway_adapter(
         args.gateway_review_packet = packet
         evidence["snapshot_sha256"] = packet["snapshot_sha256"]
     else:
-        cwd_rel, head_before = _gateway_implementer_checkout_binding(args, packet)
+        cwd_rel, head_before, tree_after = _gateway_implementer_checkout_binding(args, packet)
         evidence["verb"] = "exec"
         evidence["cwd_rel"] = cwd_rel
         evidence["head_before"] = head_before
+        evidence["tree_after"] = tree_after
     return [identity], evidence, records
 
 
@@ -3011,16 +3042,18 @@ def _validate_adapters(receipt: dict, source: str, implementers: list[str], revi
                 require(evidence.get("verb") == "exec", "gateway implementer evidence requires exec verb")
                 cwd_rel = evidence.get("cwd_rel")
                 require(
-                    isinstance(cwd_rel, str)
-                    and bool(cwd_rel)
-                    and not cwd_rel.startswith("/")
-                    and ".." not in Path(cwd_rel).parts,
-                    "gateway implementer evidence requires bounded relative cwd",
+                    _valid_relative_posix_cwd(cwd_rel),
+                    "gateway implementer evidence requires bounded relative POSIX cwd",
                 )
                 require(
                     isinstance(evidence.get("head_before"), str)
                     and bool(re.fullmatch(r"[0-9a-f]{40}", evidence["head_before"])),
                     "gateway implementer evidence requires head_before commit digest",
+                )
+                require(
+                    isinstance(evidence.get("tree_after"), str)
+                    and bool(re.fullmatch(r"[0-9a-f]{40}", evidence["tree_after"])),
+                    "gateway implementer evidence requires tree_after tree digest",
                 )
             continue
         bad.extend(_validate_role_adapter_evidence(role, evidence, identities, registry, source))
@@ -4277,7 +4310,11 @@ def cmd_render(args: argparse.Namespace) -> int:
 
 
 def cmd_validate(args: argparse.Namespace) -> int:
-    paths = sorted(Path(args.dir).glob("*.json"))
+    single = getattr(args, "file", None)
+    if single is not None:
+        paths = [Path(single)]
+    else:
+        paths = sorted(Path(args.dir).glob("*.json"))
     if not paths:
         # AN EMPTY DIRECTORY IS NOT A CLEAN RESULT. "No receipts" and "no runs
         # with problems" are different facts; conflating them is how the
@@ -4770,6 +4807,7 @@ def main(argv: list[str] | None = None) -> int:
 
     v = sub.add_parser("validate", help="check the shape of every committed receipt")
     v.add_argument("--dir", default=str(RECEIPT_DIR))
+    v.add_argument("--file", type=Path, help="validate a single receipt file instead of scanning --dir")
     v.add_argument("--required", action="store_true", help="also enforce REQUIRED-review scope/network policy")
     v.set_defaults(func=cmd_validate)
 

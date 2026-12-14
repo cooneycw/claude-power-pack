@@ -498,14 +498,22 @@ run linters or formatters locally, and read documentation for understanding
 ```
 
 Pass the fenced prompt on stdin to the env-scrubbed gateway helper with a unique
-output path outside the worktree, binding `COPILOT_OUTPUT` for Step 5 receipt derivation:
+output path outside the worktree, persisting the packet path in the external
+state directory (`${TMPDIR:-/tmp}/copilot-auto-issue-${ISSUE_NUM}/latest-exec.path`)
+so Step 5 can consume it in a fresh shell (replace `42` with the issue number):
 
 ```bash
-COPILOT_OUTPUT="${TMPDIR:-/tmp}/copilot-exec-${ISSUE_NUM}-${RUN_TAG}.packet"
+set -euo pipefail
+ISSUE_NUM=42
+COPILOT_STATE_DIR="${TMPDIR:-/tmp}/copilot-auto-issue-${ISSUE_NUM}"
+mkdir -p -m 700 "$COPILOT_STATE_DIR"
+COPILOT_OUTPUT="${COPILOT_STATE_DIR}/exec-$(date -u +%Y%m%dT%H%M%SZ)-$$.packet"
 python3 ~/.claude/scripts/copilot-run.py exec --model MODEL --cwd WORKTREE --output "$COPILOT_OUTPUT" < /tmp/copilot-prompt-UNIQUE.md
+python3 ~/.claude/scripts/copilot-run.py validate --input "$COPILOT_OUTPUT"
+printf '%s\n' "$COPILOT_OUTPUT" > "${COPILOT_STATE_DIR}/latest-exec.path"
 ```
 
-Require exit zero and validate the retained packet (`python3 ~/.claude/scripts/copilot-run.py validate --input "$COPILOT_OUTPUT"`).
+Require exit zero and valid retained packet before proceeding.
 Check that `git status --porcelain` is non-empty; an empty diff is a failed run.
 
 Report: `Step 4/8: Execute Copilot complete`
@@ -535,6 +543,22 @@ esac
 ```
 
 Cross-model review: Claude Code reviews what Copilot wrote.
+**Pre-review tree capture (enrolled repos):** Immediately after committing the
+Step 5.1 implementation checkpoint and **BEFORE** inspecting the diff or
+writing `## Findings`, capture the before-review tree observation in its own
+command so the after-review check brackets the actual review:
+
+```bash
+set -euo pipefail
+ISSUE_NUM=42
+COPILOT_STATE_DIR="${TMPDIR:-/tmp}/copilot-auto-issue-${ISSUE_NUM}"
+CM_RECEIPT=~/.claude/scripts/counter-model-receipt.py
+[ -f "$CM_RECEIPT" ] || CM_RECEIPT="${CLAUDE_PLUGIN_ROOT:-}/scripts/counter-model-receipt.py"
+if [ -d docs/measurements/counter-model ] && [ -f "$CM_RECEIPT" ]; then
+    mkdir -p -m 700 "$COPILOT_STATE_DIR"
+    python3 "$CM_RECEIPT" review-tree --output "${COPILOT_STATE_DIR}/review-before.json"
+fi
+```
 
 **Before reviewing**, run this product-change refusal before committing the
 checkpoint. Replace 42 with the assigned issue number:
@@ -641,12 +665,15 @@ If review finds CRITICAL issues that Copilot cannot fix via re-prompt (e.g., fun
    already keeps receipts - writing one elsewhere would enrol it:
 
    ```bash
+   set -euo pipefail
+   ISSUE_NUM=42
+   COPILOT_STATE_DIR="${TMPDIR:-/tmp}/copilot-auto-issue-${ISSUE_NUM}"
    CM_RECEIPT=~/.claude/scripts/counter-model-receipt.py
-   [ -f "$CM_RECEIPT" ] || CM_RECEIPT="${CLAUDE_PLUGIN_ROOT}/scripts/counter-model-receipt.py"
+   [ -f "$CM_RECEIPT" ] || CM_RECEIPT="${CLAUDE_PLUGIN_ROOT:-}/scripts/counter-model-receipt.py"
    if [ -d docs/measurements/counter-model ] && [ -f "$CM_RECEIPT" ]; then
-       REVIEW_TREE_BEFORE="${TMPDIR:-/tmp}/copilot-review-before-${ISSUE_NUM}.json"
-       REVIEW_TREE_OBS="${TMPDIR:-/tmp}/copilot-review-tree-${ISSUE_NUM}.json"
-       python3 "$CM_RECEIPT" review-tree --output "$REVIEW_TREE_BEFORE"
+       COPILOT_OUTPUT="$(cat "${COPILOT_STATE_DIR}/latest-exec.path")"
+       REVIEW_TREE_BEFORE="${COPILOT_STATE_DIR}/review-before.json"
+       REVIEW_TREE_OBS="${COPILOT_STATE_DIR}/review-tree.json"
        python3 "$CM_RECEIPT" review-tree --before "$REVIEW_TREE_BEFORE" \
            --output "$REVIEW_TREE_OBS" --scope full --network unverified
        python3 "$CM_RECEIPT" write --dir docs/measurements/counter-model \
@@ -657,10 +684,14 @@ If review finds CRITICAL issues that Copilot cannot fix via re-prompt (e.g., fun
            --review-tree "$REVIEW_TREE_OBS" \
            --scope full --review-base origin/main \
            --network unverified --review-limitation network-unprobed \
-           --local-credentials unknown \
-           --accepted <findings fixed> --rejected <n> --deferred <n>
-       python3 "$CM_RECEIPT" validate --dir docs/measurements/counter-model --required
-       git add docs/measurements/counter-model/*.json
+           --local-credentials unknown --required \
+           --accepted <findings fixed> --rejected <n> --deferred <n> \
+           > "${COPILOT_STATE_DIR}/write-receipt.out"
+       NEW_RECEIPT="$(sed -n 's/^COUNTER_MODEL_RECEIPT: //p' "${COPILOT_STATE_DIR}/write-receipt.out")"
+       [ -n "$NEW_RECEIPT" ]
+       python3 "$CM_RECEIPT" validate --file "$NEW_RECEIPT" --required
+       python3 "$CM_RECEIPT" validate --dir docs/measurements/counter-model
+       git add "$NEW_RECEIPT"
    fi
    ```
 
@@ -779,13 +810,22 @@ ownership is uncertain, recheck; `held` or `foreign` STOPs the fix:
    stdin and a new unique output path outside the checkout:
 
    ```bash
-   COPILOT_OUTPUT="${TMPDIR:-/tmp}/copilot-fix-${ISSUE_NUM}-${RETRY_NUM}.packet"
+   set -euo pipefail
+   ISSUE_NUM=42
+   RETRY_NUM=1
+   COPILOT_STATE_DIR="${TMPDIR:-/tmp}/copilot-auto-issue-${ISSUE_NUM}"
+   mkdir -p -m 700 "$COPILOT_STATE_DIR"
+   COPILOT_OUTPUT="${COPILOT_STATE_DIR}/fix-${RETRY_NUM}-$(date -u +%Y%m%dT%H%M%SZ)-$$.packet"
    python3 ~/.claude/scripts/copilot-run.py exec --model MODEL --cwd /path/to/worktree --output "$COPILOT_OUTPUT" < /path/to/fix-prompt.md
+   printf '%s\n' "$COPILOT_OUTPUT" > "${COPILOT_STATE_DIR}/latest-exec.path"
    ```
 
    Follow Step 4's exit handling and verify exit zero, retained packet
    `identity`, and `tools`.
    ```bash
+   set -euo pipefail
+   ISSUE_NUM=42
+   COPILOT_OUTPUT="$(cat "${TMPDIR:-/tmp}/copilot-auto-issue-${ISSUE_NUM}/latest-exec.path")"
    python3 ~/.claude/scripts/copilot-run.py validate --input "$COPILOT_OUTPUT"
    ```
    On `DELEGATED_RUN_STATUS: failure`, **STOP** the fix loop and report the

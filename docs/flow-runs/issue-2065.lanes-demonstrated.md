@@ -57,3 +57,17 @@
 | Source permissions | passed | Verified private 0700 temp home and zero-probe temp selection. |
 | Home and temporary paths | passed | Verified physical+lexical `TMPDIR` containment, symlink-loop refusal, and self-cleaning disposable `TMPDIR` pytest execution. |
 | Tool discovery | passed | Verified fake `claude` on PATH and missing `claude` refusal. |
+
+<!-- lanes-demonstrated run=89a111c82a40429f9eb7af2611283670 plan=67ed4bab105fae631283edef5ea70bcbb434574a7d1631202c744e35eac01cae -->
+
+| Lane | Result | Observation |
+|---|---|---|
+| Checkout | passed | Pass 5 verified branch-switch unrelated-commit refusal (`tree_after`), invalid `cwd` (regular file, nonexistent dir, `.git`/`.git/hooks`) refusal, and Windows-path `cwd_rel` refusal. |
+| Harness | passed | `make codex-skills-check`, `tests/test_codex_skill_sync.py`, `tests/test_antigravity_codex_parity.py`, `tests/test_antigravity_command_skills.py`, and post-commit `make antigravity-skills-check` passed. |
+| Driver | passed | `scripts/delegated-core-vendor.py`, `scripts/check-driver-parity.py`, and strict `controls/flow-driver-capability`, `controls/driver-parity`, and `controls/delegated-core-vendor` passed. |
+| Project state | passed | Executed documented Step 4, Step 5 pre-review (`review-tree --output`), and Step 5 post-review (`write --required` + `validate --file --required` + `validate --dir`) in three separate fresh shells in a repo carrying pre-existing historical receipts, plus closed-key validation on outer/nested `image`/`document`/`text` blocks. |
+| Toolchain version | passed | Demonstrated on host Python 3.11.16 and uv (`pytest`, `ruff`, `mypy`, `test_bandit_audit.py`, `PYTHONOPTIMIZE=1` strict controls); CI pinned versions covered on PR. |
+| Run location | passed | Verified execution from repo root and separate temp directories. |
+| Source permissions | passed | Verified private 0700 state dir and disposable `GIT_INDEX_FILE` tree snapshot. |
+| Home and temporary paths | passed | Verified separate-shell external state dir handoff (`latest-exec.path`), physical+lexical TMPDIR containment, and self-cleaning disposable TMPDIR pytest execution. |
+| Tool discovery | passed | Verified fake `claude` on PATH and missing `claude` refusal. |

@@ -1651,7 +1651,7 @@
     "flow-auto/lib/copilot.py": {
       "baseline": null,
       "candidate": [
-        "768a074e1ea100105491245c7fd9e1facf24efbff8f0ec502ab40d6797c0641e",
+        "fc7601202e3aff1049b9c94f7a6e804f15a7a558ba350c85a9c9fc71615f6e8f",
         420
       ],
       "source_commit": "f20b7fcc66699f77d7d2e8c52405e0e3cb04f606",
@@ -1729,7 +1729,7 @@
         420
       ],
       "candidate": [
-        "99174e888f40efbbdc7ab885bd2c06aa36ee2a93d48a416b784fd6d428c7f610",
+        "b60600b41e8cbc2b25f583c1852f29a38bbf04849478d63cf27fb597d15e3ea1",
         420
       ],
       "source_commit": "f20b7fcc66699f77d7d2e8c52405e0e3cb04f606",
@@ -1783,7 +1783,7 @@
         493
       ],
       "candidate": [
-        "508221a3e17d5fa6530b21690f8b304e0a10c77012bf957bb5aedd66c731df43",
+        "18b8248dd0c7bc9373a2d7a80a3bbbbbfbbd7210bea18de295a33466deff5d1c",
         493
       ],
       "source_commit": "50fc5a1455b16fb2051de80c08d10de2489cf1f3",
@@ -1882,7 +1882,7 @@
     "flow-check/lib/copilot.py": {
       "baseline": null,
       "candidate": [
-        "768a074e1ea100105491245c7fd9e1facf24efbff8f0ec502ab40d6797c0641e",
+        "fc7601202e3aff1049b9c94f7a6e804f15a7a558ba350c85a9c9fc71615f6e8f",
         420
       ],
       "source_commit": "f20b7fcc66699f77d7d2e8c52405e0e3cb04f606",
@@ -1948,7 +1948,7 @@
         420
       ],
       "candidate": [
-        "13561a827666036b180243f670b85d07766b5e1261ac97bb58c5c9b845115909",
+        "239a9766ec1c140cbdc874d05c03a0f1d15f83444dfeaf44d2ab2db96667095c",
         420
       ],
       "source_commit": "50fc5a1455b16fb2051de80c08d10de2489cf1f3",
@@ -1969,7 +1969,7 @@
         493
       ],
       "candidate": [
-        "508221a3e17d5fa6530b21690f8b304e0a10c77012bf957bb5aedd66c731df43",
+        "18b8248dd0c7bc9373a2d7a80a3bbbbbfbbd7210bea18de295a33466deff5d1c",
         493
       ],
       "source_commit": "50fc5a1455b16fb2051de80c08d10de2489cf1f3",
@@ -2059,7 +2059,7 @@
     "flow-doctor/lib/copilot.py": {
       "baseline": null,
       "candidate": [
-        "768a074e1ea100105491245c7fd9e1facf24efbff8f0ec502ab40d6797c0641e",
+        "fc7601202e3aff1049b9c94f7a6e804f15a7a558ba350c85a9c9fc71615f6e8f",
         420
       ],
       "source_commit": "f20b7fcc66699f77d7d2e8c52405e0e3cb04f606",
@@ -2125,7 +2125,7 @@
         420
       ],
       "candidate": [
-        "e9730e7c620413e832082e2fbabb69beb711652f17ed64cf8c4e12aae1a00ada",
+        "8ba6dad448780d07d6878bbd78afa291d81ca9dd4d81d200bec4f862c47f693f",
         420
       ],
       "source_commit": "50fc5a1455b16fb2051de80c08d10de2489cf1f3",
@@ -2143,7 +2143,7 @@
     "flow-doctor/scripts/counter-model-receipt.py": {
       "baseline": null,
       "candidate": [
-        "508221a3e17d5fa6530b21690f8b304e0a10c77012bf957bb5aedd66c731df43",
+        "18b8248dd0c7bc9373a2d7a80a3bbbbbfbbd7210bea18de295a33466deff5d1c",
         493
       ],
       "source_commit": "50fc5a1455b16fb2051de80c08d10de2489cf1f3",
@@ -2188,7 +2188,7 @@
     "flow-finish/lib/copilot.py": {
       "baseline": null,
       "candidate": [
-        "768a074e1ea100105491245c7fd9e1facf24efbff8f0ec502ab40d6797c0641e",
+        "fc7601202e3aff1049b9c94f7a6e804f15a7a558ba350c85a9c9fc71615f6e8f",
         420
       ],
       "source_commit": "f20b7fcc66699f77d7d2e8c52405e0e3cb04f606",
@@ -2254,7 +2254,7 @@
         420
       ],
       "candidate": [
-        "6526b4d188d23eca0b78a50a83e412aed3cdc324bbb485be4c229a01d69058a0",
+        "96bd76f56202e763507dbfa8b2d22a8d5c93541a64756bcf932bd010a629ff34",
         420
       ],
       "source_commit": "50fc5a1455b16fb2051de80c08d10de2489cf1f3",
@@ -2287,7 +2287,7 @@
         493
       ],
       "candidate": [
-        "508221a3e17d5fa6530b21690f8b304e0a10c77012bf957bb5aedd66c731df43",
+        "18b8248dd0c7bc9373a2d7a80a3bbbbbfbbd7210bea18de295a33466deff5d1c",
         493
       ],
       "source_commit": "50fc5a1455b16fb2051de80c08d10de2489cf1f3",
@@ -2329,7 +2329,7 @@
     "flow-merge/lib/copilot.py": {
       "baseline": null,
       "candidate": [
-        "768a074e1ea100105491245c7fd9e1facf24efbff8f0ec502ab40d6797c0641e",
+        "fc7601202e3aff1049b9c94f7a6e804f15a7a558ba350c85a9c9fc71615f6e8f",
         420
       ],
       "source_commit": "f20b7fcc66699f77d7d2e8c52405e0e3cb04f606",
@@ -2395,7 +2395,7 @@
         420
       ],
       "candidate": [
-        "b3b3e46c5363f7da56a182289442cac39ae872b6883dc900d53ba91115e45acf",
+        "f67e63ea33344ab61579e2a86fc18ee8d183f3627283d604c25bd0085fff280d",
         420
       ],
       "source_commit": "50fc5a1455b16fb2051de80c08d10de2489cf1f3",
@@ -2416,7 +2416,7 @@
         493
       ],
       "candidate": [
-        "508221a3e17d5fa6530b21690f8b304e0a10c77012bf957bb5aedd66c731df43",
+        "18b8248dd0c7bc9373a2d7a80a3bbbbbfbbd7210bea18de295a33466deff5d1c",
         493
       ],
       "source_commit": "50fc5a1455b16fb2051de80c08d10de2489cf1f3",
@@ -2539,7 +2539,7 @@
     "flow-repair/lib/copilot.py": {
       "baseline": null,
       "candidate": [
-        "768a074e1ea100105491245c7fd9e1facf24efbff8f0ec502ab40d6797c0641e",
+        "fc7601202e3aff1049b9c94f7a6e804f15a7a558ba350c85a9c9fc71615f6e8f",
         420
       ],
       "source_commit": "f20b7fcc66699f77d7d2e8c52405e0e3cb04f606",
@@ -2617,7 +2617,7 @@
         420
       ],
       "candidate": [
-        "b07b158614e07a1e04a9c35b280bc2403d1f862b5572c644334f9f63542f2f50",
+        "dc8034fdb3582c80c3723ee181c2dccdc8281dbced925ab8a34a6a8b05d3ff6d",
         420
       ],
       "source_commit": "50fc5a1455b16fb2051de80c08d10de2489cf1f3",
@@ -2653,7 +2653,7 @@
     "flow-repair/scripts/counter-model-receipt.py": {
       "baseline": null,
       "candidate": [
-        "508221a3e17d5fa6530b21690f8b304e0a10c77012bf957bb5aedd66c731df43",
+        "18b8248dd0c7bc9373a2d7a80a3bbbbbfbbd7210bea18de295a33466deff5d1c",
         493
       ],
       "source_commit": "50fc5a1455b16fb2051de80c08d10de2489cf1f3",
@@ -2776,7 +2776,7 @@
     "monthly-create/lib/copilot.py": {
       "baseline": null,
       "candidate": [
-        "768a074e1ea100105491245c7fd9e1facf24efbff8f0ec502ab40d6797c0641e",
+        "fc7601202e3aff1049b9c94f7a6e804f15a7a558ba350c85a9c9fc71615f6e8f",
         420
       ],
       "source_commit": "f20b7fcc66699f77d7d2e8c52405e0e3cb04f606",
@@ -2842,7 +2842,7 @@
         420
       ],
       "candidate": [
-        "6ef162eecd8c409383aa1fff6e9a8c4491bdb09eccd7468691f213dc94256eea",
+        "c34e8f2fe50dee60800be22353b4ea88a495bc2bb7814a0945c2a3ca36ac1b0d",
         420
       ],
       "source_commit": "50fc5a1455b16fb2051de80c08d10de2489cf1f3",
@@ -2860,7 +2860,7 @@
     "monthly-create/scripts/counter-model-receipt.py": {
       "baseline": null,
       "candidate": [
-        "508221a3e17d5fa6530b21690f8b304e0a10c77012bf957bb5aedd66c731df43",
+        "18b8248dd0c7bc9373a2d7a80a3bbbbbfbbd7210bea18de295a33466deff5d1c",
         493
       ],
       "source_commit": "50fc5a1455b16fb2051de80c08d10de2489cf1f3",

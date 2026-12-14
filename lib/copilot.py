@@ -737,6 +737,66 @@ def _validate_assistant_part(part: dict, *, read_only: bool, tools: list[str] | 
                 tools.append(name)
 
 
+def _validate_cache_control(value: object) -> None:
+    if not isinstance(value, dict):
+        raise CopilotUnavailable("child emitted malformed tool_result")
+    keys = set(value)
+    if not keys.issubset({"type", "ttl"}) or value.get("type") != "ephemeral":
+        raise CopilotUnavailable("child emitted malformed tool_result")
+    if "ttl" in value and (not isinstance(value["ttl"], str) or not value["ttl"].strip()):
+        raise CopilotUnavailable("child emitted malformed tool_result")
+
+
+def _validate_citations(value: object) -> None:
+    if not isinstance(value, dict) or set(value) != {"enabled"} or type(value.get("enabled")) is not bool:
+        raise CopilotUnavailable("child emitted malformed tool_result")
+
+
+def _validate_media_block(
+    item: dict,
+    *,
+    read_only: bool,
+    allow_document: bool = True,
+) -> None:
+    """Strictly validate a text/image/document content block (including closed allowed keys)."""
+    item_type = item.get("type")
+    if not isinstance(item_type, str):
+        raise CopilotUnavailable("child emitted malformed tool_result")
+    if item_type in PROHIBITED_WEB_BLOCK_TYPES:
+        if read_only:
+            raise CopilotUnavailable("child attempted a tool outside the read-only set")
+        raise CopilotUnavailable("child attempted a disallowed web tool")
+    allowed_types = TOOL_RESULT_CONTENT_TYPES if allow_document else ("text", "image")
+    if item_type not in allowed_types:
+        raise CopilotUnavailable("child emitted unrecognised tool_result content block")
+    keys = set(item)
+    if item_type == "text":
+        if not keys.issubset({"type", "text", "cache_control"}) or not isinstance(item.get("text"), str):
+            raise CopilotUnavailable("child emitted malformed tool_result")
+        if "cache_control" in item:
+            _validate_cache_control(item["cache_control"])
+        return
+    if item_type == "image":
+        if not keys.issubset({"type", "source", "cache_control"}) or "source" not in item:
+            raise CopilotUnavailable("child emitted malformed tool_result")
+        if "cache_control" in item:
+            _validate_cache_control(item["cache_control"])
+        _validate_media_source("image", item.get("source"), read_only=read_only, allow_nested_content=False)
+        return
+    # item_type == "document"
+    if not keys.issubset({"type", "source", "title", "context", "citations", "cache_control"}) or "source" not in item:
+        raise CopilotUnavailable("child emitted malformed tool_result")
+    if "title" in item and not isinstance(item["title"], str):
+        raise CopilotUnavailable("child emitted malformed tool_result")
+    if "context" in item and not isinstance(item["context"], str):
+        raise CopilotUnavailable("child emitted malformed tool_result")
+    if "citations" in item:
+        _validate_citations(item["citations"])
+    if "cache_control" in item:
+        _validate_cache_control(item["cache_control"])
+    _validate_media_source("document", item.get("source"), read_only=read_only, allow_nested_content=True)
+
+
 def _validate_media_source(
     item_type: str,
     source: object,
@@ -815,20 +875,7 @@ def _validate_media_source(
             for sub in nested:
                 if not isinstance(sub, dict):
                     raise CopilotUnavailable("child emitted malformed tool_result")
-                sub_type = sub.get("type")
-                if not isinstance(sub_type, str):
-                    raise CopilotUnavailable("child emitted malformed tool_result")
-                if sub_type in PROHIBITED_WEB_BLOCK_TYPES:
-                    if read_only:
-                        raise CopilotUnavailable("child attempted a tool outside the read-only set")
-                    raise CopilotUnavailable("child attempted a disallowed web tool")
-                if sub_type == "text":
-                    if not isinstance(sub.get("text"), str):
-                        raise CopilotUnavailable("child emitted malformed tool_result")
-                elif sub_type == "image":
-                    _validate_media_source("image", sub.get("source"), read_only=read_only, allow_nested_content=False)
-                else:
-                    raise CopilotUnavailable("child emitted unrecognised tool_result content block")
+                _validate_media_block(sub, read_only=read_only, allow_document=False)
             return
         raise CopilotUnavailable("child emitted malformed tool_result")
 
@@ -859,19 +906,7 @@ def _validate_user_part(part: dict, *, read_only: bool) -> None:
                 for item in content_val:
                     if not isinstance(item, dict):
                         raise CopilotUnavailable("child emitted malformed tool_result")
-                    item_type = item.get("type")
-                    if not isinstance(item_type, str):
-                        raise CopilotUnavailable("child emitted malformed tool_result")
-                    if item_type in PROHIBITED_WEB_BLOCK_TYPES:
-                        if read_only:
-                            raise CopilotUnavailable("child attempted a tool outside the read-only set")
-                        raise CopilotUnavailable("child attempted a disallowed web tool")
-                    if item_type not in TOOL_RESULT_CONTENT_TYPES:
-                        raise CopilotUnavailable("child emitted unrecognised tool_result content block")
-                    if item_type == "text" and not isinstance(item.get("text"), str):
-                        raise CopilotUnavailable("child emitted malformed tool_result")
-                    if item_type in ("image", "document"):
-                        _validate_media_source(item_type, item.get("source"), read_only=read_only)
+                    _validate_media_block(item, read_only=read_only, allow_document=True)
             elif not isinstance(content_val, str):
                 raise CopilotUnavailable("child emitted malformed tool_result")
 
@@ -1183,6 +1218,34 @@ def _exec_git_context(resolved_cwd: Path) -> dict[str, str] | None:
     }
 
 
+def _exec_git_tree_snapshot(root_str: str) -> str | None:
+    """Capture exact post-exec worktree Git tree OID via a disposable GIT_INDEX_FILE."""
+    if shutil.which("git") is None:
+        return None
+    with private_temporary("cpp-copilot-tree-") as td:
+        env = {**os.environ, "GIT_INDEX_FILE": str(td / "index")}
+        rt = subprocess.run(
+            ["git", "-C", root_str, "read-tree", "HEAD"],
+            env=env, text=True, capture_output=True, check=False,
+        )
+        if rt.returncode != 0:
+            return None
+        add = subprocess.run(
+            ["git", "-C", root_str, "add", "-A"],
+            env=env, text=True, capture_output=True, check=False,
+        )
+        if add.returncode != 0:
+            return None
+        wt = subprocess.run(
+            ["git", "-C", root_str, "write-tree"],
+            env=env, text=True, capture_output=True, check=False,
+        )
+        tree_sha = wt.stdout.strip()
+        if wt.returncode != 0 or not re.fullmatch(r"[0-9a-f]{40}", tree_sha):
+            return None
+        return tree_sha
+
+
 def run_exec(
     cwd: Path,
     prompt: str,
@@ -1221,6 +1284,10 @@ def run_exec(
         if returncode:
             raise CopilotUnavailable("child failed; no exec output retained")
         answer, records, tools = parse_exec_stream(stdout_text, run_id)
+    if git_context is not None:
+        tree_after = _exec_git_tree_snapshot(git_context["root"])
+        if tree_after is not None:
+            git_context["tree_after"] = tree_after
     try:
         sealed = gateway_json(parent, "/v1/receipts/" + run_id + "/seal", seal=True)
         packet = gateway_json(parent, "/v1/receipts/" + run_id)
