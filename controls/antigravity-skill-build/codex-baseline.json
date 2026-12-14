@@ -2050,11 +2050,11 @@
         420
       ],
       "candidate": [
-        "ac9f20780dff5870e3169fb51e4433cf0962e54474ac1d057fc20a754e64db02",
+        "e54ffa1139cc7e6e3a225a1ce4718af396d3d1b532867266195437592c421c8a",
         420
       ],
-      "source_commit": "ae5b41e014309b290f9cd6a31e290cdecef5e726",
-      "reason": "Re-attribute flow-repair bundle after adding qwen-run.py and paired lib/qwen_run.py (#2079)"
+      "source_commit": "0ebebf4c9f10ddf1b632d9241ffd8e0e0699f226",
+      "reason": "Merged origin/main (aadf23a2) with #2061 into flow-doctor/PROVENANCE.md at 0ebebf4c9f10"
     },
     "flow-doctor/lib/claude_run.MANIFEST.sha256": {
       "baseline": null,
@@ -2161,11 +2161,11 @@
         420
       ],
       "candidate": [
-        "b8cf8bdd02ebd4b6bb25980f6ca35b8cd9d3b2f3c0cdcc7035ddc5e2bbcd705b",
+        "354ee462c2a8f7995f1beb9c0ea1718ee3aa866627d7f2c495c99647970ba1f1",
         420
       ],
-      "source_commit": "aa410a4f97ebdbcbf3769dab834f39b46c60124d",
-      "reason": "Pass 6 unconditional sys.path.insert(0) in qwen-run.py (#2079)"
+      "source_commit": "0ebebf4c9f10ddf1b632d9241ffd8e0e0699f226",
+      "reason": "Merged origin/main (aadf23a2) with #2061 into flow-doctor/scripts/SHA256SUMS at 0ebebf4c9f10"
     },
     "flow-doctor/scripts/claude-run.py": {
       "baseline": null,
@@ -2200,11 +2200,11 @@
         493
       ],
       "candidate": [
-        "7fd5de7028ef3b767e5eef9f0935be9b7fcb4952257d9fa7b9014ba36d1d34da",
+        "b912ba21c21753287f650c061b1e3836230bdbcdf9c58aa134068bee91a22229",
         493
       ],
-      "source_commit": "1b4193958c00fa2323fcdd830c33edb06d59779f",
-      "reason": "Pass 5 installed qwen-run root check and protected lib import (#2079)"
+      "source_commit": "0ebebf4c9f10ddf1b632d9241ffd8e0e0699f226",
+      "reason": "Merged origin/main (aadf23a2) with #2061 into flow-doctor/scripts/flow-helpers-install.sh at 0ebebf4c9f10"
     },
     "flow-doctor/scripts/qwen-run.py": {
       "baseline": null,
@@ -2584,11 +2584,11 @@
         420
       ],
       "candidate": [
-        "a920b99cd737a66d315634b7a577237b50f003516542c585acd490babdfdfe53",
+        "902871430a90fbd86a1be0d275959dab320231071786e153515ead3cc97c1185",
         420
       ],
-      "source_commit": "ae5b41e014309b290f9cd6a31e290cdecef5e726",
-      "reason": "Re-attribute flow-repair bundle after adding qwen-run.py and paired lib/qwen_run.py (#2079)"
+      "source_commit": "0ebebf4c9f10ddf1b632d9241ffd8e0e0699f226",
+      "reason": "Merged origin/main (aadf23a2) with #2061 into flow-repair/PROVENANCE.md at 0ebebf4c9f10"
     },
     "flow-repair/lib/claude_run.MANIFEST.sha256": {
       "baseline": null,
@@ -2707,11 +2707,11 @@
         420
       ],
       "candidate": [
-        "0fdf2882d1e5de218700a025bbb486d887455960c8ebf3618306a51152504181",
+        "b8624ecc233240c257303a2a21a7e10ff787f38cd4b2981bff6ba14ae117feef",
         420
       ],
-      "source_commit": "aa410a4f97ebdbcbf3769dab834f39b46c60124d",
-      "reason": "Pass 6 unconditional sys.path.insert(0) in qwen-run.py (#2079)"
+      "source_commit": "0ebebf4c9f10ddf1b632d9241ffd8e0e0699f226",
+      "reason": "Merged origin/main (aadf23a2) with #2061 into flow-repair/scripts/SHA256SUMS at 0ebebf4c9f10"
     },
     "flow-repair/scripts/claude-run.py": {
       "baseline": null,
@@ -2764,11 +2764,11 @@
         493
       ],
       "candidate": [
-        "7fd5de7028ef3b767e5eef9f0935be9b7fcb4952257d9fa7b9014ba36d1d34da",
+        "b912ba21c21753287f650c061b1e3836230bdbcdf9c58aa134068bee91a22229",
         493
       ],
-      "source_commit": "1b4193958c00fa2323fcdd830c33edb06d59779f",
-      "reason": "Pass 5 installed qwen-run root check and protected lib import (#2079)"
+      "source_commit": "0ebebf4c9f10ddf1b632d9241ffd8e0e0699f226",
+      "reason": "Merged origin/main (aadf23a2) with #2061 into flow-repair/scripts/flow-helpers-install.sh at 0ebebf4c9f10"
     },
     "flow-repair/scripts/flow-worktree-guard.sh": {
       "baseline": null,
