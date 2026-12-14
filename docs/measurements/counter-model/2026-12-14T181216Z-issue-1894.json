@@ -1,0 +1,108 @@
+{
+  "branch": "issue-1894-agy-docs-walkthrough",
+  "counts": {
+    "accepted": 0,
+    "deferred": 0,
+    "rejected": 0
+  },
+  "counts_by_kind": {
+    "kinds": {
+      "correctness": 0,
+      "edge-case": 0,
+      "plan-bookkeeping": 0,
+      "security": 0,
+      "simplification": 0,
+      "test-adequacy": 0,
+      "unstated": 0
+    },
+    "report_record": 15054,
+    "scope": "selected_report"
+  },
+  "escalation": {
+    "raised_cap": 4,
+    "reference": "issue #1894",
+    "ruled_by": "coordinator (owner-delegated quality-over-quantity review)"
+  },
+  "extra_passes_reason": "4 adversarial review passes to VERDICT: APPROVE on #1893 2baad71b / origin/main fec049c4",
+  "head": "f8b2d005d3bf071e4e28c075e3a24cf7c345e799",
+  "implementer": "agy/gemini-4-neon-high",
+  "implementer_evidence": {
+    "agy_conversation_id": "8b0d042c-abd2-4e33-a22b-2ecc60e9c7a7",
+    "kind": "agy_conversation_id",
+    "models": [
+      "agy/gemini-4-neon-high"
+    ],
+    "runtime": "agy",
+    "sources": [
+      {
+        "bytes": 13078383,
+        "path": "8b0d042c-abd2-4e33-a22b-2ecc60e9c7a7/.system_generated/logs/transcript_full.jsonl",
+        "sha256": "27db464085e1209f122029b8359ac941cc66f42e4eafc6b06e56404d672355bc"
+      }
+    ],
+    "transcript": "8b0d042c-abd2-4e33-a22b-2ecc60e9c7a7/.system_generated/logs/transcript_full.jsonl"
+  },
+  "issue": "1894",
+  "local_credentials": "unknown",
+  "network": "unverified",
+  "passes": 4,
+  "recorded_at": "2026-12-14T18:12:16Z",
+  "red_cases": {
+    "already_covered": 0,
+    "proposed": 0
+  },
+  "review_limitations": [
+    "network-unprobed"
+  ],
+  "reviewed_artifact": {
+    "base_sha": "fec049c4610342c57f9bf9a87e9b925f503cffc5",
+    "merge_base": "fec049c4610342c57f9bf9a87e9b925f503cffc5",
+    "method": "runtime-head",
+    "patch_sha256": "aa5181580b58b9bdcbf3da13f419add215e273f58f67be1db2ccbc044f636577",
+    "report_record": 15054,
+    "target_head": "f8b2d005d3bf071e4e28c075e3a24cf7c345e799",
+    "tree_observation": {
+      "after": {
+        "clean": true,
+        "content_hash": "f473f31dd3f437ae8ae861b69f052bd2ecce9cfd906ac1c6e705eb2694d6d5c7",
+        "head": "f8b2d005d3bf071e4e28c075e3a24cf7c345e799",
+        "paths": 6226,
+        "tree": "76e844bd1cf1cb504b746707c6f12a1c30100a26"
+      },
+      "before": {
+        "clean": true,
+        "content_hash": "f473f31dd3f437ae8ae861b69f052bd2ecce9cfd906ac1c6e705eb2694d6d5c7",
+        "head": "f8b2d005d3bf071e4e28c075e3a24cf7c345e799",
+        "paths": 6226,
+        "tree": "76e844bd1cf1cb504b746707c6f12a1c30100a26"
+      },
+      "measurements": {
+        "exec_log_sha256": null,
+        "network": "unverified",
+        "network_source": "unverified",
+        "scope": "full"
+      },
+      "version": 1
+    }
+  },
+  "reviewer": "codex/gpt-6.3-astra",
+  "reviewer_evidence": {
+    "kind": "thread_id",
+    "models": [
+      "codex/gpt-6.3-astra"
+    ],
+    "rollout": "2026/12/13/rollout-2026-12-13T07-54-55-01a26f78-78f0-7081-b1b5-18769acf1a7e.jsonl",
+    "runtime": "codex",
+    "sources": [
+      {
+        "bytes": 56180696,
+        "path": "2026/12/13/rollout-2026-12-13T07-54-55-01a26f78-78f0-7081-b1b5-18769acf1a7e.jsonl",
+        "sha256": "8f5f7843ad046e5307be20c7665a84f4b48c67dd39014220ef030b16154ca2d6"
+      }
+    ],
+    "thread_id": "01a26f78-78f0-7081-b1b5-18769acf1a7e"
+  },
+  "schema": 5,
+  "scope": "full",
+  "status": "ran"
+}

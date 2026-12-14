@@ -281,6 +281,28 @@ head ancestry; it does not claim that later commits were reviewed. The legacy
 rollout-attribution audit examines only Codex reviewers; other schema-5
 reviewers are explicitly outside that instrument's population.
 
+Example schema-5 AGY implementer + Codex reviewer receipt command (with
+before/after review-tree capture):
+
+```bash
+python3 scripts/counter-model-receipt.py write --issue 1893 \
+    --branch issue-1893-agy-capability-receipt --status ran \
+    --implementer-agy-conversation-id "$ANTIGRAVITY_CONVERSATION_ID" \
+    --reviewer-thread-id "$CODEX_THREAD_ID" --review-base origin/main \
+    --scope full --network unverified --local-credentials unknown \
+    --review-tree /tmp/review-after.json --review-limitation network-unprobed
+```
+
+Committed AGY+Codex schema-5 receipts (for example
+`docs/measurements/counter-model/2026-12-14T173235Z-issue-1893.json`) validate
+offline via `python3 scripts/counter-model-receipt.py validate --dir docs/measurements/counter-model`
+for stored schema shape, internal evidence consistency, and reviewer/implementer
+model disjointness (offline validation does not reopen host-local transcripts).
+Write-time transcript inspection (`controls/counter-model-agy`) fails closed on
+missing/sentinel models, truncated reviewer fields, same-model overlap, or wrong
+artifact bindings. See [Antigravity setup and recovery](../ANTIGRAVITY_SETUP.md)
+for host setup and walkthrough details.
+
 ## Escalated reviews: more than three passes (issue #1700)
 
 The cap is two passes; a third is recordable with a reason. A review that

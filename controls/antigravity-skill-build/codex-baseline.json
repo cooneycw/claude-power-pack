@@ -1654,11 +1654,11 @@
         420
       ],
       "candidate": [
-        "0124eb8daa230fabba36dcff252a021371b29874d988447eae2e1aee67743171",
+        "548dca9a078cea808a2fd740f68423d30bbb279371942e200990f0583359dcd5",
         420
       ],
-      "source_commit": "d2fbe78821c6e3ad48117668ae7c02d9de68d576",
-      "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
+      "source_commit": "45143a22f876bfaf5e58705ae4898ed7a0510430",
+      "reason": "docs/agents/counter-model-evidence.md offline vs write-time validation clarification (#1894)"
     },
     "flow-auto/lib/copilot.py": {
       "baseline": null,
@@ -2245,11 +2245,11 @@
         420
       ],
       "candidate": [
-        "0124eb8daa230fabba36dcff252a021371b29874d988447eae2e1aee67743171",
+        "548dca9a078cea808a2fd740f68423d30bbb279371942e200990f0583359dcd5",
         420
       ],
-      "source_commit": "d2fbe78821c6e3ad48117668ae7c02d9de68d576",
-      "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
+      "source_commit": "45143a22f876bfaf5e58705ae4898ed7a0510430",
+      "reason": "docs/agents/counter-model-evidence.md offline vs write-time validation clarification (#1894)"
     },
     "flow-finish/lib/copilot.py": {
       "baseline": null,
