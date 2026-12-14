@@ -73,6 +73,8 @@
 581	cicd/smoke.md
 1184	cicd/verify.md
 518	cicd/woodpecker.md
+228	claude/ask.md
+227	claude/code_review.md
 242	claude-md/help.md
 1396	claude-md/lint.md
 1613	codex/ask.md

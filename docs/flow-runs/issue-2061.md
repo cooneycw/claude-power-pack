@@ -1,0 +1,75 @@
+# Flow run record - issue #2061
+
+HISTORICAL RECORD of what was agreed BEFORE the code was written, at the base SHA
+each run below names. It is not a description of the shipped system, it is not a
+second statement of the issue contract or of a Tier 3 spec, and it does not
+graduate. APPEND-ONLY (#1320): each /flow:auto run adds its own `## Run <n>`
+section; nothing earlier is edited, and every check reads only its own run.
+
+<!-- flow-run n=1 id=dad47726ca1c4f33bd0820cc35b40634 -->
+## Run 1
+
+- Run-id:            dad47726ca1c4f33bd0820cc35b40634
+- Run-start:         4c39767fa3d5aa2f402f305d4b490fe852ed6045
+- Necessity verdict: Still needed
+- Approval: granted
+- Approver: orchestrator GO #2061
+
+### Section B evidence
+Inspected `lib/agy_run.py`, `scripts/agy-run.py`, `lib/counter_model/claude.py`, `scripts/counter-model-receipt.py`, `scripts/codex-skill-sync.py`, `lib/antigravity_commands.py`, `antigravity/skills/README.md`, `tests/test_antigravity_command_skills.py`, `controls/agy-run/`, `controls/census.md`, `.gitignore`, `.claude/command-word-budgets.tsv`, and `Makefile` at `4c39767fa3d5aa2f402f305d4b490fe852ed6045`. Verified local `claude --version` (`2.1.322 (Claude Code)`), `claude --help`, and `claude auth status --json` (zero paid model calls; exits 1 with `{"loggedIn": false, ...}` in isolated empty `HOME` + `XDG_*`). Confirmed `lib/counter_model/claude.py` (`ClaudeAdapter`) already supports `role="reviewer"` and `scripts/counter-model-receipt.py` already supports `--reviewer-session-id`.
+
+### Section C - the approved plan
+1. `lib/claude_run.py` - read-only Claude Code runner library with 5-layer defense in depth (CLI read-only flags `--tools Read,Glob,Grep`, optional `--network`, `--restricted`, `--safe-mode`, `--permission-mode dontAsk`, `--permission-prompts none`, `--strict-mcp-config`, `--disable-slash-commands`, `--no-chrome`; committed 0444/0500 snapshot outside checkout and linked-worktree git metadata; allowlisted child env preserving operator `HOME`/`XDG_*`; before/after checkout and snapshot fingerprinting; strict stream-json tool allowlist, served-model extraction, strict UTF-8 decode + tolerant egress observation, process-group SIGTERM/SIGKILL cleanup, pre-flight `claude auth status --json` refusing not-signed-in by name without echoing account/raw stderr, quota-exhausted vs not-signed-in named refusals, `--no-session-persistence` for `ask`, explicit `--session-id <uuid>` + `claude_projects_dir` for receipt-grade `code-review`).
+2. `scripts/claude-run.py` - executable CLI entry point (`ask`, `code-review`, `validate`) with exit 0 answered / 3 refused / 2 usage and zero raw stderr or account leaks.
+3. `.claude/commands/claude/ask.md` - `/claude:ask` command document for non-Claude harnesses.
+4. `.claude/commands/claude/code_review.md` - `/claude:code_review` command document emitting `/codex:code_review` `## Findings` schema and counter-model receipt wiring via `--reviewer-session-id`.
+5. `.claude/command-word-budgets.tsv` - word budgets for `claude/ask.md` and `claude/code_review.md`.
+6. `docs/scripts/claude-run.md` - runner reference documenting layers, flags, credentials, receipt integration, and pending live-call qualification after quota reset.
+7. `docs/scripts.md` - index entry for `claude-run`.
+8. `docs/commands-reference.md` - section documenting `/claude:ask` and `/claude:code_review`.
+9. `scripts/codex-skill-sync.py` - add `"claude"` to `FAMILIES` and allow `_` in `_SLASH_REF` so Codex skills `claude-ask` and `claude-code_review` generate and verify cleanly.
+10. `lib/antigravity_commands.py` - add `claude/ask` and `claude/code_review` to `PACKAGED` and allow `_` in `SLASH`.
+11. `antigravity/skills/README.md` - add `/claude:ask` and `/claude:code_review` to the packaged AGY command list.
+12. `tests/test_antigravity_command_skills.py` - update `RULED` set and README row regex for `claude/ask` and `claude/code_review`.
+13. `.gitignore` - add narrow negation `!controls/claude-run/control.json`.
+14. `Makefile` - add `claude-run-check` target with verify-coverage declaration.
+15. `controls/census.md` - register `claude-run.py` (`controls/claude-run`).
+16. `controls/claude-run/control.json` - strict negative-control manifest with constructed blind anchor and GOOD/BAD cases.
+17. `controls/claude-run/run-case.py` - control harness verifying exit code, stdout+stderr forbidden markers, packet absence on refusal, timing, and planted-write / zero-tmpdir-write / no-model-run witnesses under `PYTHONOPTIMIZE=1`.
+18. `controls/claude-run/fake-claude.py.tmpl` - fake Claude CLI fixture shared between negative controls and unit tests.
+19. `controls/claude-run/anchors/blind.py` - constructed unguarded anchor that answers every BAD case.
+20. `controls/claude-run/cases/good/case.fixture` - GOOD read-only case.
+21. `controls/claude-run/cases/good-denied-write/case.fixture` - GOOD case where a denied write attempt (`is_error: true`) is accepted.
+22. `controls/claude-run/cases/planted-write/case.fixture` - BAD case where a broken claude writes to the checkout and is caught by observation + stream.
+23. `controls/claude-run/cases/disallowed-tool/case.fixture` - BAD case where a completed `Edit` tool is refused.
+24. `controls/claude-run/cases/unknown-tool/case.fixture` - BAD case where an unmeasured tool fails closed.
+25. `controls/claude-run/cases/network-egress/case.fixture` - BAD case where `WebFetch`/`WebSearch` completes without `--network` and discloses egress.
+26. `controls/claude-run/cases/not-signed-in/case.fixture` - BAD case where `claude auth status --json` reports `loggedIn: false` and refuses by name without launching the model or echoing account/stderr.
+27. `controls/claude-run/cases/quota-exhausted/case.fixture` - BAD case where quota/rate-limit failure refuses by name without echoing raw stderr.
+28. `controls/claude-run/cases/generic-failure-no-raw-stderr/case.fixture` - BAD case where generic non-zero exit refuses without echoing planted raw stderr.
+29. `controls/claude-run/cases/incomplete/case.fixture` - BAD case where missing final result refuses.
+30. `controls/claude-run/cases/tmpdir-linked-git-dir/case.fixture` - BAD case where `TMPDIR` inside a linked worktree's git metadata is refused with zero transient writes.
+31. `tests/test_claude_run.py` - unit, fake-claude, CLI, findings-schema, and end-to-end `counter-model-receipt.py write --reviewer-session-id` integration tests.
+
+### Lanes for this change
+
+| Lane | Disposition |
+|---|---|
+| Checkout | will test - standalone temp repos and linked worktree fixtures |
+| Harness | will test - codex install (`make codex-skills-check`) and AGY command skill packaging (`tests/test_antigravity_command_skills.py`); claude install not covered until live host install |
+| Driver | not applicable - no delegated auto-driver changes |
+| Coordination | not applicable - standalone runner and packaging |
+| CI provider | not covered - local targeted checks only until authorized finish gate and PR |
+| Project state | will test - a repository that has adopted a feature's file or record (counter-model receipt written via `--reviewer-session-id`) and one that has not (`/claude:ask` with no receipt) |
+| Toolchain version | will test - the host or container's installed versions; CI's pinned uv and Python not covered until PR |
+| Clone shape | not applicable - local git repos and linked worktrees only |
+| Run location | will test - invoked from the cpp root and from another directory |
+| Gate target | not covered - targeted checks only until authorized finish gate slot |
+| Wave role state | not applicable - no wave registry changes |
+| CI shape identity | not applicable - no CI shape changes |
+| Source permissions | will test - read-only snapshot mode bits and zero-write git metadata checks |
+| Home and temporary paths | will test - isolated HOME/XDG, operator HOME preservation, and self-cleaning TMPDIR |
+| Tool discovery | not applicable - uses fake claude injected on PATH |
+| CI environment | not covered - local targeted checks only until authorized gate |
+
+Reader: Codex skills (`claude-ask`, `claude-code_review`), AGY command skills (`claude-ask`, `claude-code_review`), `scripts/claude-run.py`, `scripts/counter-model-receipt.py`, and `controls/claude-run` consume `lib/claude_run.py`.

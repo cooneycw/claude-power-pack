@@ -92,6 +92,8 @@ _RECEIPT = ("The counter-model receipt needs implementer runtime evidence, which
 
 #: The owner-ruled staged set (#2056, 2026-12-13). Keys are `<family>/<stem>`.
 PACKAGED: dict[str, Packaged] = {
+    "claude/ask": Packaged(),
+    "claude/code_review": Packaged(),
     "flow/check": Packaged({"claude-plugin-root": _FALLBACK_ROOT}),
     "flow/cleanup": Packaged(),
     "flow/eli5": Packaged(),
@@ -141,7 +143,7 @@ FAMILY_UNAVAILABLE.update({
     "gemma": "Claude-supervised local-model lane; not an AGY workflow.",
 })
 
-SLASH = re.compile(r"(?<![\w/.~-])/(?P<family>[a-z][a-z0-9-]*):(?P<stem>[a-z][a-z0-9-]*)\b")
+SLASH = re.compile(r"(?<![\w/.~-])/(?P<family>[a-z][a-z0-9-]*):(?P<stem>[a-z][a-z0-9_-]*)\b")
 DESTINATION = re.compile(r"(?P<start>!?\[[^\]\n]*\]\()(?P<path><[^>\n]+>|[^\s)]+)")
 DEFINITION = re.compile(r"(?m)^(?P<start> {0,3}\[[^\]\n]+\]:[ \t]*)(?P<path><[^>\n]+>|[^\s]+)")
 

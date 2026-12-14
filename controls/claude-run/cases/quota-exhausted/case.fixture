@@ -1,0 +1,1 @@
+{"case":"quota-exhausted","scenario":{"stderr":"429 weekly limit reached; PLANTED-QUOTA-SECRET\n","exit":1},"refusal":"claude quota or rate limit is exhausted on this host; wait for reset or check usage, then retry","forbid_refusal":["PLANTED-QUOTA-SECRET","planted-account@example.invalid"]}

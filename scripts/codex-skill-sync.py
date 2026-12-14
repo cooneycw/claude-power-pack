@@ -90,7 +90,7 @@ CHARTER_NAME = "CHARTER.md"
 # orchestrate the Codex CLI itself, so shipping them INTO Codex as skills would
 # be circular.
 FAMILIES = [
-    "browser", "cicd", "claude-md", "cpp", "documentation", "evaluate",
+    "browser", "cicd", "claude", "claude-md", "cpp", "documentation", "evaluate",
     "flow", "github", "lane", "monthly", "project", "qa", "second-opinion", "secrets",
     "security", "self-improvement",
 ]
@@ -1711,7 +1711,7 @@ def generated_names(selected: list[str]) -> dict[tuple[str, str], str]:
     return names
 
 
-_SLASH_REF = re.compile(r"/([a-z][a-z0-9-]*):([a-z][a-z0-9-]*)")
+_SLASH_REF = re.compile(r"/([a-z][a-z0-9-]*):([a-z][a-z0-9_-]*)")
 
 
 def rewrite_slash_refs(body: str, names: dict[tuple[str, str], str]) -> str:

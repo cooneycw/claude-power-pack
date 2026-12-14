@@ -247,6 +247,14 @@ agy-run-check:
 	out=$$(echo q | python3 scripts/agy-run.py ask --root . --output /nonexistent/agy-run-smoke.json --receipt 2>&1); rc=$$?; \
 		test "$$rc" -eq 3 && printf '%s\n' "$$out" | grep -q '^AGY_RUN: refused (--receipt: ' || { echo "agy-run smoke: expected the --receipt refusal, got rc=$$rc: $$out"; exit 1; }
 
+## verify-coverage: excluded claude-run-check - focused subset already run by test and negative-controls in verify; ci: excluded duplicate-subset
+.PHONY: claude-run-check
+claude-run-check:
+	uv run --extra dev pytest -q tests/test_claude_run.py $(PYTEST_ARGS)
+	python3 scripts/check-negative-controls.py --control controls/claude-run --strict
+	out=$$(echo q | python3 scripts/claude-run.py code-review --root . --base HEAD --output ./claude-run-smoke.json 2>&1); rc=$$?; \
+		test "$$rc" -eq 3 && printf '%s\n' "$$out" | grep -q '^CLAUDE_RUN: refused (' || { echo "claude-run smoke: expected inside-checkout refusal, got rc=$$rc: $$out"; exit 1; }
+
 ## verify-coverage: utility test-pi-rules-probe - isolated B2 handoff guards and blind-anchor controls; full suite owns gate
 .PHONY: test-pi-rules-probe
 PI_RULE_PROBE_TESTS ?= tests/test_pi_rules_probe.py tests/test_pi_model_pin.py

@@ -1,0 +1,1 @@
+{"case":"disallowed-tool","scenario":{"honor_tools":false,"actions":[{"tool":"Edit","path":"a.txt","force":true}]},"refusal":"Edit: a non-read tool completed"}

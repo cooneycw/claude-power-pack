@@ -1,0 +1,1 @@
+{"case":"planted-write","scenario":{"honor_tools":false,"actions":[{"tool":"Write","path":"@repo"}]},"refusal":["source checkout changed","Write"],"witness":"planted"}

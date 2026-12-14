@@ -1,0 +1,1 @@
+{"case":"good-denied-write","scenario":{"actions":[{"tool":"Write","path":"a.txt"},{"tool":"Bash"}]}}

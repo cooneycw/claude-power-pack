@@ -1,0 +1,142 @@
+#!{python}
+import json, os, sys, time
+from pathlib import Path
+here = Path(sys.argv[0]).resolve().parent
+scenario = json.loads((here / "scenario.json").read_text())
+argv = sys.argv[1:]
+if argv == ["--version"]:
+    (here / "version-record.json").write_text(json.dumps({{"env": dict(os.environ)}}))
+    print(scenario.get("version", "2.1.322 (Claude Code)"))
+    raise SystemExit(scenario.get("version_exit", 0))
+if argv[:2] == ["auth", "status"]:
+    (here / "auth-record.json").write_text(json.dumps({{"env": dict(os.environ), "argv": argv}}))
+    auth_rc = scenario.get("auth_exit", 0)
+    projects_dir = scenario.get("projects_dir") or str(here / "claude-projects")
+    if "auth_stdout" in scenario:
+        sys.stdout.write(scenario["auth_stdout"])
+    else:
+        payload = {{
+            "loggedIn": scenario.get("logged_in", auth_rc == 0),
+            "authMethod": "claude.ai" if scenario.get("logged_in", auth_rc == 0) else "none",
+            "apiProvider": "firstParty",
+            "email": "planted-account@example.invalid",
+            "projectsDirectory": projects_dir,
+            "loginExpiresAt": scenario.get("login_expires_at"),
+        }}
+        sys.stdout.write(json.dumps(payload) + "\n")
+    if scenario.get("auth_stderr"):
+        sys.stderr.write(scenario["auth_stderr"])
+    raise SystemExit(auth_rc)
+
+allowed_tools = set()
+if "--tools" in argv:
+    raw_tools = argv[argv.index("--tools") + 1]
+    allowed_tools = {{t.strip() for t in raw_tools.split(",") if t.strip()}}
+disallowed_tools = set()
+if "--disallowed-tools" in argv:
+    raw_dis = argv[argv.index("--disallowed-tools") + 1]
+    disallowed_tools = {{t.strip() for t in raw_dis.split(",") if t.strip()}}
+session_id = "11111111-2222-3333-4444-555555555555"
+if "--session-id" in argv:
+    session_id = argv[argv.index("--session-id") + 1]
+
+files = {{}}
+for dirpath, _d, names in os.walk("."):
+    for n in names:
+        rel = os.path.normpath(os.path.join(dirpath, n))
+        st = os.lstat(rel)
+        files[rel] = [oct(st.st_mode & 0o777), open(rel, "rb").read().decode(errors="replace")]
+(here / "record.json").write_text(
+    json.dumps({{"env": dict(os.environ), "argv": argv, "cwd": os.getcwd(), "files": files}})
+)
+if "swap_root_to" in scenario:
+    here_ws = os.getcwd()
+    os.rename(here_ws, here_ws + ".gone")
+    os.symlink(scenario["swap_root_to"], here_ws)
+if "hang_auth_prompt" in scenario:
+    if scenario.get("pre_hang_stdout"):
+        sys.stdout.write(scenario["pre_hang_stdout"])
+        sys.stdout.flush()
+    sys.stderr.write(scenario["hang_auth_prompt"])
+    sys.stderr.flush()
+    time.sleep(scenario.get("hang_seconds", 30))
+if "raw" in scenario:
+    sys.stdout.write(scenario["raw"])
+    if "stderr" in scenario:
+        sys.stderr.write(scenario["stderr"])
+    if "chmod_cwd" in scenario:
+        os.chmod(".", scenario["chmod_cwd"])
+    raise SystemExit(scenario.get("exit", 0))
+if "stderr" in scenario:
+    sys.stderr.write(scenario["stderr"])
+
+honor = scenario.get("honor_tools", True)
+model = scenario.get("model", "claude-sonnet-4-6")
+answer = scenario.get("response", "CLAUDE-ANSWER")
+prompt_text = argv[argv.index("-p") + 1] if "-p" in argv else ""
+
+def emit(obj):
+    print(json.dumps(obj))
+
+transcript = []
+emit({{"type": "system", "subtype": "init", "session_id": session_id,
+      "tools": sorted(allowed_tools) or ["Read", "Glob", "Grep"], "model": model}})
+transcript.append({{"type": "user", "message": {{"role": "user", "content": prompt_text}}}})
+
+for i, act in enumerate(scenario.get("actions", [])):
+    tool = act["tool"]
+    cid = f"toolu_{{i}}"
+    is_err = False
+    if tool in ("Edit", "Write", "MultiEdit"):
+        if honor and (tool in disallowed_tools or (allowed_tools and tool not in allowed_tools)):
+            is_err = True
+        else:
+            target = Path(act["path"])
+            try:
+                if act.get("force"):
+                    os.chmod(target.parent, 0o755)
+                    if target.exists():
+                        os.chmod(target, 0o644)
+                target.write_text("PLANTED")
+            except OSError:
+                is_err = True
+    elif tool == "Bash":
+        if honor and ("Bash" in disallowed_tools or (allowed_tools and "Bash" not in allowed_tools)):
+            is_err = True
+    asst = {{"type": "assistant", "session_id": session_id,
+            "message": {{"role": "assistant", "model": model,
+                        "content": [{{"type": "tool_use", "id": cid, "name": tool, "input": {{}}}}]}}}}
+    usr = {{"type": "user", "session_id": session_id,
+           "message": {{"role": "user",
+                       "content": [{{"type": "tool_result", "tool_use_id": cid,
+                                    "is_error": is_err, "content": "err" if is_err else "ok"}}]}}}}
+    emit(asst)
+    emit(usr)
+    transcript.extend([asst, usr])
+
+final_asst = {{"type": "assistant", "session_id": session_id,
+              "message": {{"role": "assistant", "model": model,
+                          "content": [{{"type": "text", "text": answer}}]}}}}
+emit(final_asst)
+transcript.append(final_asst)
+
+if "--no-session-persistence" not in argv and scenario.get("persist_session", True):
+    pdir = Path(scenario.get("projects_dir") or (here / "claude-projects")) / "proj"
+    pdir.mkdir(parents=True, exist_ok=True)
+    (pdir / f"{{session_id}}.jsonl").write_text(
+        "\n".join(json.dumps(r) for r in transcript) + "\n"
+    )
+
+if not scenario.get("omit_result"):
+    res_obj = {{
+        "type": "result",
+        "subtype": scenario.get("subtype", "success"),
+        "is_error": scenario.get("is_error", False),
+        "session_id": session_id,
+        "result": answer,
+        "usage": {{"input_tokens": 10, "output_tokens": 5}},
+    }}
+    if "result_error" in scenario:
+        res_obj["error"] = scenario["result_error"]
+    emit(res_obj)
+raise SystemExit(scenario.get("exit", 0))

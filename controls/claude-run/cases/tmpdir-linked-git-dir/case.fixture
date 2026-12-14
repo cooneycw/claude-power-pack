@@ -1,0 +1,1 @@
+{"case":"tmpdir-linked-git-dir","linked_worktree":true,"tmpdir":"@git-dir","scenario":{"actions":[{"tool":"Read"}]},"refusal":"git metadata","witness":"no-tmpdir-write"}

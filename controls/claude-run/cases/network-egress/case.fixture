@@ -1,0 +1,1 @@
+{"case":"network-egress","scenario":{"actions":[{"tool":"WebSearch"}]},"refusal":["WebSearch","web search EGRESS"]}
