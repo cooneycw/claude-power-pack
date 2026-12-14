@@ -1,0 +1,1 @@
+{"case":"generic-failure-no-raw-stderr","scenario":{"stderr":"PLANTED-RAW-STDERR-TRACE: token=secret-value-99\n","exit":1},"refusal":"agy exited 1","forbid_refusal":["PLANTED-RAW-STDERR-TRACE","secret-value-99"]}

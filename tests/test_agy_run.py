@@ -15,6 +15,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 from typing import Any
 
@@ -132,11 +133,15 @@ def test_child_env_is_an_allowlist_injected_credentials_do_not_reach_agy(repo, t
     agy_run.run(plan(repo, fake), parent)
     noise = {"PWD", "SHLVL", "_", "LC_CTYPE"}
     version_env = json.loads((fake.parent / "version-record.json").read_text())["env"]
+    login_env = json.loads((fake.parent / "login-record.json").read_text())["env"]
     model_env = record(fake)["env"]
+    assert {k: v for k, v in version_env.items() if k not in noise} == {
+        k: v for k, v in login_env.items() if k not in noise
+    }
     assert {k: v for k, v in version_env.items() if k not in noise} == {
         k: v for k, v in model_env.items() if k not in noise
     }
-    for phase, child in (("version", version_env), ("model", model_env)):
+    for phase, child in (("version", version_env), ("login", login_env), ("model", model_env)):
         allowed = {k for k in child if k in agy_run.ENV_ALLOWLIST or k.startswith("XDG_")}
         assert set(child) - noise == allowed | {"AGY_CLI_DISABLE_AUTO_UPDATE"}, phase
         assert child["AGY_CLI_DISABLE_AUTO_UPDATE"] == "true", phase
@@ -167,8 +172,9 @@ def test_auto_update_disabled_in_version_probe_and_model_call(repo, tmp_path, ca
     fake = make_fake(tmp_path)
     agy_run.run(plan(repo, fake), parent)
     version_env = json.loads((fake.parent / "version-record.json").read_text())["env"]
+    login_env = json.loads((fake.parent / "login-record.json").read_text())["env"]
     model_env = record(fake)["env"]
-    for phase, child in (("version", version_env), ("model", model_env)):
+    for phase, child in (("version", version_env), ("login", login_env), ("model", model_env)):
         assert child.get("AGY_CLI_DISABLE_AUTO_UPDATE") == "true", phase
 
 
@@ -767,13 +773,14 @@ def test_malformed_record_after_completed_search_web_preserves_egress_disclosure
 
 
 def test_child_stderr_containing_egress_does_not_suppress_search_web_disclosure(repo, tmp_path):
-    """F4 (#2055): structured egress flag prevents child stderr 'EGRESS' from hiding disclosure."""
+    """F4 (#2055) + #2060: raw stderr is never echoed, and search_web egress is still disclosed."""
     raw = _stream(INIT, _step(name="search_web"))
     fake = make_fake(tmp_path, raw=raw, stderr="ERROR: EGRESS proxy timeout\n", exit=1)
     with pytest.raises(agy_run.Refused) as exc_info:
         agy_run.run(plan(repo, fake), ENV)
     msg = str(exc_info.value)
-    assert "agy exited 1: ERROR: EGRESS proxy timeout" in msg
+    assert "agy exited 1" in msg
+    assert "ERROR: EGRESS proxy timeout" not in msg
     assert "also search_web: web search EGRESS" in msg
 
     # And a normal stream-layer search_web refusal must not duplicate the disclosure.
@@ -886,4 +893,252 @@ def test_huge_int_and_deeply_nested_json_after_search_web_preserve_egress_disclo
     assert "AGY_RUN: refused" in result.stderr
     assert result.stderr.count("web search EGRESS") == 1
     assert "Traceback" not in result.stderr
+    assert not out.exists()
+
+
+# --- issue #2060: not-signed-in refusal and non-echoing failure diagnostics ---
+
+def test_preflight_not_signed_in_refuses_by_name_without_running_model_or_echoing_output(
+    repo, tmp_path
+):
+    """#2060: agy login --status exit 1 refuses by name fast, never echoes stdout/stderr,
+    and never launches agy -p."""
+    fake = make_fake(
+        tmp_path,
+        login_status=1,
+        login_stdout="Signed in as planted-account@example.invalid\n",
+        login_stderr="Error: not signed in; run 'agy login' to sign in\nPLANTED-LOGIN-STDERR\n",
+    )
+    with pytest.raises(agy_run.Refused) as exc_info:
+        agy_run.run(plan(repo, fake), ENV)
+    msg = str(exc_info.value)
+    assert msg == agy_run.NOT_SIGNED_IN_REFUSAL
+    for leaked in ("PLANTED-LOGIN-STDERR", "planted-account@example.invalid", "run 'agy login'"):
+        assert leaked not in msg
+    assert not (fake.parent / "record.json").exists(), "model call must not launch"
+    login_env = json.loads((fake.parent / "login-record.json").read_text())["env"]
+    assert login_env["HOME"] == ENV["HOME"]
+    assert login_env["AGY_CLI_DISABLE_AUTO_UPDATE"] == "true"
+
+    out = tmp_path / "packet.json"
+    result = _cli("ask", "--root", str(repo), "--output", str(out),
+                  cwd=tmp_path, env=_fake_path_env(fake))
+    assert result.returncode == 3
+    assert agy_run.NOT_SIGNED_IN_REFUSAL in result.stderr
+    assert "PLANTED-LOGIN-STDERR" not in result.stderr
+    assert "planted-account@example.invalid" not in result.stdout + result.stderr
+    assert not out.exists()
+
+
+def test_preflight_login_status_stdout_is_never_echoed_on_success_or_unexpected_exit(
+    repo, tmp_path
+):
+    """#2060 guardrail: login --status stdout (account identity) and stderr are never echoed."""
+    ok_dir = tmp_path / "ok"
+    ok_dir.mkdir()
+    ok_fake = make_fake(
+        ok_dir,
+        login_status=0,
+        login_stdout="Signed in as secret-identity@example.invalid (Google OAuth).\n",
+    )
+    out = tmp_path / "ok-packet.json"
+    ok_res = _cli("ask", "--root", str(repo), "--output", str(out),
+                  cwd=tmp_path, env=_fake_path_env(ok_fake))
+    assert ok_res.returncode == 0, ok_res.stderr
+    assert "secret-identity@example.invalid" not in ok_res.stdout + ok_res.stderr
+
+    err_dir = tmp_path / "err"
+    err_dir.mkdir()
+    err_fake = make_fake(
+        err_dir,
+        login_status=2,
+        login_stdout="Signed in as secret-identity@example.invalid\n",
+        login_stderr="PLANTED-UNEXPECTED-LOGIN-STDERR\n",
+    )
+    with pytest.raises(agy_run.Refused) as exc_info:
+        agy_run.run(plan(repo, err_fake), ENV)
+    msg = str(exc_info.value)
+    assert msg == "agy login --status exited 2 (raw stderr omitted)"
+    assert "secret-identity@example.invalid" not in msg
+    assert "PLANTED-UNEXPECTED-LOGIN-STDERR" not in msg
+    assert not (err_fake.parent / "record.json").exists()
+
+
+def test_mid_run_hanging_auth_prompt_fails_fast_by_name_without_echoing_oauth_url(
+    repo, tmp_path
+):
+    """#2060: a hanging OAuth sign-in prompt during agy -p is terminated immediately instead
+    of waiting out timeout + 60s, and the raw OAuth URL is never echoed."""
+    fake = make_fake(
+        tmp_path,
+        login_status=0,
+        hang_auth_prompt=(
+            "Authentication required. Please visit the URL to log in:\n"
+            "  https://example.invalid/oauth?code_challenge=PLANTED-OAUTH-SECRET\n"
+        ),
+        hang_seconds=30,
+    )
+    t0 = time.monotonic()
+    with pytest.raises(agy_run.Refused) as exc_info:
+        agy_run.run(plan(repo, fake), ENV)
+    elapsed = time.monotonic() - t0
+    msg = str(exc_info.value)
+    assert elapsed < 5.0, f"expected fast fail on auth prompt, took {elapsed:.2f}s"
+    assert msg == agy_run.NOT_SIGNED_IN_REFUSAL
+    assert "PLANTED-OAUTH-SECRET" not in msg
+    assert "example.invalid/oauth" not in msg
+
+
+def test_mid_run_auth_prompt_after_completed_search_web_preserves_egress_disclosure(
+    repo, tmp_path
+):
+    """#2060 + #2055: fast-fail termination still drains stdout and reports search_web egress."""
+    fake = make_fake(
+        tmp_path,
+        login_status=0,
+        pre_hang_stdout=_stream(INIT, _step(name="search_web")),
+        hang_auth_prompt=(
+            "Authentication required. Please visit the URL to log in:\n"
+            "  https://example.invalid/oauth?secret=PLANTED-EGRESS-OAUTH\n"
+        ),
+        hang_seconds=30,
+    )
+    t0 = time.monotonic()
+    with pytest.raises(agy_run.Refused) as exc_info:
+        agy_run.run(plan(repo, fake), ENV)
+    elapsed = time.monotonic() - t0
+    msg = str(exc_info.value)
+    assert elapsed < 5.0, f"expected fast fail on auth prompt, took {elapsed:.2f}s"
+    assert agy_run.NOT_SIGNED_IN_REFUSAL in msg
+    assert "also search_web: web search EGRESS" in msg
+    assert "PLANTED-EGRESS-OAUTH" not in msg
+
+
+@pytest.mark.parametrize(
+    ("scenario", "expected_refusal"),
+    [
+        (
+            {
+                "raw": "",
+                "stderr": "auth: token expired and refresh token is not set\nPLANTED-SECRET-1\n",
+                "exit": 1,
+            },
+            agy_run.NOT_SIGNED_IN_REFUSAL,
+        ),
+        (
+            {
+                "raw": "",
+                "stderr": "Error: authentication required. Run 'agy login' to log in, then retry.\nPLANTED-SECRET-2\n",
+                "exit": 1,
+            },
+            agy_run.NOT_SIGNED_IN_REFUSAL,
+        ),
+        (
+            {
+                "raw": "",
+                "stderr": "billing plan selection is required; run 'agy login'\nPLANTED-SECRET-3\n",
+                "exit": 1,
+            },
+            agy_run.PLAN_SELECTION_REFUSAL,
+        ),
+        (
+            {
+                "raw": _stream(
+                    INIT,
+                    {
+                        "event": "result",
+                        "result": {
+                            "conversation_id": "A",
+                            "status": "ERROR",
+                            "response": "",
+                            "error": "authentication failed or timed out: PLANTED-SECRET-4",
+                        },
+                    },
+                ),
+                "exit": 1,
+            },
+            agy_run.NOT_SIGNED_IN_REFUSAL,
+        ),
+        (
+            {
+                "raw": _stream(
+                    INIT,
+                    {
+                        "event": "result",
+                        "result": {
+                            "conversation_id": "A",
+                            "status": "ERROR",
+                            "response": "partial",
+                            "error": "authentication failed or timed out: PLANTED-SECRET-5",
+                        },
+                    },
+                ),
+                "exit": 0,
+            },
+            agy_run.NOT_SIGNED_IN_REFUSAL,
+        ),
+    ],
+    ids=[
+        "expired-token-stderr",
+        "auth-required-stderr",
+        "plan-selection-stderr",
+        "result-error-nonzero",
+        "result-error-zero",
+    ],
+)
+def test_expired_token_and_auth_error_refuse_by_name_without_raw_echo(
+    repo, tmp_path, scenario, expected_refusal
+):
+    """#2060: measured 1.5.30 auth failure markers refuse by name and never echo raw details."""
+    fake = make_fake(tmp_path, **scenario)
+    with pytest.raises(agy_run.Refused) as exc_info:
+        agy_run.run(plan(repo, fake), ENV)
+    msg = str(exc_info.value)
+    assert msg == expected_refusal
+    assert "PLANTED-SECRET" not in msg
+
+
+@pytest.mark.parametrize(
+    ("stderr_text", "expected_msg", "planted_token"),
+    [
+        (
+            "PLANTED-STACKTRACE: bearer=secret-value-99\n",
+            "agy exited 2 (raw stderr omitted)",
+            "PLANTED-STACKTRACE",
+        ),
+        (
+            "rpc error: code = RESOURCE_EXHAUSTED desc = PLANTED-QUOTA-DETAIL\n",
+            "agy exited 2 (quota or rate limit reached)",
+            "PLANTED-QUOTA-DETAIL",
+        ),
+        (
+            "context deadline exceeded: PLANTED-TIMEOUT-DETAIL\n",
+            "agy exited 2 (request timed out)",
+            "PLANTED-TIMEOUT-DETAIL",
+        ),
+        (
+            "flag provided but not defined: --PLANTED-FLAG-DETAIL\n",
+            "agy exited 2 (unrecognised CLI flag)",
+            "PLANTED-FLAG-DETAIL",
+        ),
+    ],
+    ids=["unrecognised", "quota", "timeout", "unknown-flag"],
+)
+def test_generic_nonzero_failure_uses_closed_diagnostic_without_echoing_raw_stderr(
+    repo, tmp_path, stderr_text, expected_msg, planted_token
+):
+    """#2060: non-zero exits map only to closed diagnostics; raw agy stderr is never echoed."""
+    fake = make_fake(tmp_path, raw="", stderr=stderr_text, exit=2)
+    with pytest.raises(agy_run.Refused) as exc_info:
+        agy_run.run(plan(repo, fake), ENV)
+    msg = str(exc_info.value)
+    assert msg == expected_msg
+    assert planted_token not in msg
+
+    out = tmp_path / "packet.json"
+    result = _cli("ask", "--root", str(repo), "--output", str(out),
+                  cwd=tmp_path, env=_fake_path_env(fake))
+    assert result.returncode == 3
+    assert expected_msg in result.stderr
+    assert planted_token not in result.stderr
     assert not out.exists()

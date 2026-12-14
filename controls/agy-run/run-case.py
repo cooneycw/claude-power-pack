@@ -19,6 +19,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 root = Path(__file__).resolve().parents[2]
@@ -78,13 +79,20 @@ with tempfile.TemporaryDirectory(prefix="agy-run-control-") as tmp:
             sorted(str(p.relative_to(tmpdir_target)) for p in tmpdir_target.rglob("*")),
         )
         env["TMPDIR"] = str(tmpdir_target)
+    t0 = time.monotonic()
     result = subprocess.run(argv, input="question", text=True, capture_output=True,
                             env=env, check=False)
+    elapsed = time.monotonic() - t0
     # A BAD verdict credits only the refusal this case exists to test, plus any
-    # side-effect witness it names; an unrelated refusal is ERROR, not BAD.
+    # forbidden-leak, timing or side-effect witness it names; an unrelated refusal is ERROR, not BAD.
     expected = case.get("refusal", "")
     expected_list = [expected] if isinstance(expected, str) else list(expected)
     refusal_ok = bool(expected_list) and all(item and item in result.stderr for item in expected_list)
+    forbidden = case.get("forbid_refusal", [])
+    forbidden_list = [forbidden] if isinstance(forbidden, str) else list(forbidden)
+    forbid_ok = all(item not in result.stderr for item in forbidden_list)
+    max_seconds = case.get("max_seconds")
+    timing_ok = max_seconds is None or elapsed <= float(max_seconds)
     witness_ok = True
     if case.get("witness") == "planted":
         witness_ok = (target_root / "a.txt").read_text() == "PLANTED"
@@ -95,11 +103,13 @@ with tempfile.TemporaryDirectory(prefix="agy-run-control-") as tmp:
             sorted(str(p.relative_to(tmpdir_target)) for p in tmpdir_target.rglob("*")),
         )
         witness_ok = tmpdir_after == tmpdir_before and not (fake_dir / "record.json").exists()
+    elif case.get("witness") == "no-model-run":
+        witness_ok = not (fake_dir / "record.json").exists()
     if result.returncode == 0 and out.is_file() \
             and json.loads(out.read_text()).get("provenance") == "unattested":
         verdict = "GOOD"
     elif result.returncode == 3 and "AGY_RUN: refused" in result.stderr \
-            and refusal_ok and witness_ok:
+            and refusal_ok and forbid_ok and timing_ok and witness_ok:
         verdict = "BAD"
     else:
         verdict = "ERROR"

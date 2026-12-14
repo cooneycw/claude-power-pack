@@ -1,5 +1,5 @@
 #!{python}
-import json, os, sys
+import json, os, sys, time
 from pathlib import Path
 here = Path(sys.argv[0]).resolve().parent
 scenario = json.loads((here / "scenario.json").read_text())
@@ -7,6 +7,18 @@ argv = sys.argv[1:]
 if argv == ["--version"]:
     (here / "version-record.json").write_text(json.dumps({{"env": dict(os.environ)}}))
     print(scenario.get("version", "1.5.30")); raise SystemExit(0)
+if argv == ["login", "--status"]:
+    (here / "login-record.json").write_text(json.dumps({{"env": dict(os.environ)}}))
+    login_rc = scenario.get("login_status", 0)
+    if login_rc == 0:
+        login_stdout = scenario.get("login_stdout", "Signed in as test-user@example.invalid (Google OAuth).\n")
+        if login_stdout:
+            sys.stdout.write(login_stdout)
+    elif scenario.get("login_stdout"):
+        sys.stdout.write(scenario["login_stdout"])
+    if scenario.get("login_stderr"):
+        sys.stderr.write(scenario["login_stderr"])
+    raise SystemExit(login_rc)
 settings = {{}}
 if "--settings" in argv:
     settings = json.loads(Path(argv[argv.index("--settings") + 1]).read_text())
@@ -24,6 +36,13 @@ if "swap_root_to" in scenario:
     here_ws = os.getcwd()
     os.rename(here_ws, here_ws + ".gone")
     os.symlink(scenario["swap_root_to"], here_ws)
+if "hang_auth_prompt" in scenario:
+    if scenario.get("pre_hang_stdout"):
+        sys.stdout.write(scenario["pre_hang_stdout"])
+        sys.stdout.flush()
+    sys.stderr.write(scenario["hang_auth_prompt"])
+    sys.stderr.flush()
+    time.sleep(scenario.get("hang_seconds", 30))
 if "raw" in scenario:
     sys.stdout.write(scenario["raw"])
     if "stderr" in scenario:
@@ -31,6 +50,8 @@ if "raw" in scenario:
     if "chmod_cwd" in scenario:
         os.chmod(".", scenario["chmod_cwd"])  # make the snapshot unobservable afterwards
     raise SystemExit(scenario.get("exit", 0))
+if "stderr" in scenario:
+    sys.stderr.write(scenario["stderr"])
 honor = scenario.get("honor_deny", True)
 cid = "11111111-2222-3333-4444-555555555555"
 def emit(obj): print(json.dumps(obj))
