@@ -119,24 +119,38 @@ class CopyAdapter:
         raise NotImplementedError
 
     def legacy(self, scope: Scope, exclude: set[str] | None = None) -> set[str]:
+        candidates: list[str] = []
         try:
             with scope.directory(scope.root) as fd:
-                names = os.listdir(fd)
+                for name in os.listdir(fd):
+                    if name.startswith(".") or name in (exclude or set()):
+                        continue
+                    try:
+                        slug(name)
+                    except AdapterError:
+                        continue  # foreign names cannot be CPP package identifiers
+                    try:
+                        info = os.stat(name, dir_fd=fd, follow_symlinks=False)
+                    except FileNotFoundError:
+                        continue
+                    # Skip unrelated sibling symlinks and non-directories without following them;
+                    # managed/owned and expected package paths remain strictly refused in snapshot().
+                    if not stat.S_ISDIR(info.st_mode):
+                        continue
+                    candidates.append(name)
         except FileNotFoundError:
             return set()
         result = set()
-        for name in names:
-            if name.startswith(".") or name in (exclude or set()):
-                continue
+        for name in candidates:
+            pkg = scope.package(name)
             try:
-                slug(name)
-            except AdapterError:
-                continue  # foreign names cannot be CPP package identifiers
-            info = scope.stat(scope.package(name))
-            if info is None or not stat.S_ISDIR(info.st_mode):
+                with scope.directory(pkg) as pkg_fd:
+                    skill_info = os.stat("SKILL.md", dir_fd=pkg_fd, follow_symlinks=False)
+            except (FileNotFoundError, AdapterError):
                 continue
-            skill = scope.package(name) / "SKILL.md"
-            if scope.stat(skill) is not None and self.legacy_source(name, scope.read(skill)):
+            if not stat.S_ISREG(skill_info.st_mode):
+                continue
+            if self.legacy_source(name, scope.read(pkg / "SKILL.md")):
                 result.add(name)
         return result
 
