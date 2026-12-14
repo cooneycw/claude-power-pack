@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+#: HOST-SURFACE: none - builds to --output-root or checks read-only; host writes use scripts/cpp-host-update.py
 """Build/check self-contained topic and command copies in an explicit generated directory."""
 #: NEGATIVE-CONTROL: controls/antigravity-skill-build
 #: NEGATIVE-CONTROL: controls/antigravity-command-skill-build

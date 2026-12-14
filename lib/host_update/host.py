@@ -202,6 +202,8 @@ class CopyAdapter:
             return set()
 
     def discover(self, policy: Policy, request: Request) -> Discovery:
+        if self.selected is False:
+            return Discovery(False, False, ("explicitly excluded",))
         scope = Scope(policy, owner=self.harness)
         records = read_ledger(scope)
         legacy = self.legacy(scope, set(records))
@@ -278,16 +280,18 @@ class CopyAdapter:
 
 
 def registry(home: Path, selected: tuple[str, ...] = (), deferred: tuple[str, ...] = (),
-             *, source: Path | None = None) -> list[CopyAdapter | ClaudeLinks]:
+             *, source: Path | None = None, only_selected: bool = False) -> list[CopyAdapter | ClaudeLinks]:
     from .antigravity import AntigravityAdapter
     from .claude import ClaudeAdapter
     from .codex import CodexAdapter
     from .qwen import QwenAdapter
 
+    unselected = False if only_selected else None
     adapters: list[CopyAdapter | ClaudeLinks] = [
-        cls(home, selected=True if cls.harness in selected else None, deferred=deferred)
+        cls(home, selected=True if cls.harness in selected else unselected, deferred=deferred)
         for cls in (ClaudeAdapter, CodexAdapter, AntigravityAdapter, QwenAdapter)]
-    adapters.append(ClaudeLinks(home, source=source, selected=True if "claude-links" in selected else None,
+    adapters.append(ClaudeLinks(home, source=source,
+                                selected=True if "claude-links" in selected else unselected,
                                 deferred=deferred))
     return adapters
 
@@ -369,6 +373,11 @@ def run_host(adapters: list[CopyAdapter | ClaudeLinks], request: Request, *, ver
 
     rows = []
     for adapter in adapters:
+        if getattr(adapter, "selected", None) is False:
+            value = Inspection(State.NOT_APPLICABLE, reason="no managed installation selected")
+            rows.append(AdapterResult(adapter.harness, request.revision.commit, False,
+                                      ("explicitly excluded",), value, Action.NOT_ATTEMPTED, value, 5, value.reason))
+            continue
         if isinstance(adapter, ClaudeLinks):
             rows.append(adapter.operate(request, verify_only=verify_only))
             continue
@@ -441,6 +450,10 @@ def source_failure(reason: str, adapters: list[CopyAdapter | ClaudeLinks] | None
                           tuple(_error_result(n, request, AdapterError(reason, exit_code=4)) for n in INCLUDED), 4)
     rows = []
     for adapter in adapters:
+        if getattr(adapter, "selected", None) is False:
+            row = _error_result(adapter.harness, request, AdapterError("no managed installation selected", exit_code=5))
+            rows.append(replace(row, selected=False, selection_evidence=("explicitly excluded",)))
+            continue
         try:
             discovery = adapter.discover(adapter.preflight(request), request)
             if discovery.selected:
