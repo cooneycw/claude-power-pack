@@ -1828,24 +1828,25 @@ def _adapter(args: argparse.Namespace, role: str) -> tuple[list[str], dict, list
         return models, facts_evidence, []
     sources: list[dict] = []
     pre_observed_paths: list[Path] = []
-    runtime: str | None
+    resolved_runtime: str | None
     stream: list[dict] = []
     if kind == "exec_log":
         source, stream, _ = _snapshot(value)
         sources.append(source)
         pre_observed_paths.append(Path(value))
-        runtime, error = _stream_harness(stream)
+        resolved_runtime, error = _stream_harness(stream)
         if error:
             raise EvidenceUnknown(error)
-        if runtime == "codex":
+        if resolved_runtime == "codex":
             value, error = _codex_stream_thread(stream)
             if error:
                 raise EvidenceUnknown(error)
     else:
-        runtime = registry.runtime_for_selector(kind)
-        if runtime is None:
+        resolved_runtime = registry.runtime_for_selector(kind)
+        if resolved_runtime is None:
             raise EvidenceUnknown(f"runtime evidence adapter unavailable for selector {kind!r}")
-    assert runtime is not None
+    assert resolved_runtime is not None
+    runtime = resolved_runtime
     if registry.has(runtime):
         options: dict[str, object] = {
             "claude_projects_dir": getattr(args, "claude_projects_dir", None),
