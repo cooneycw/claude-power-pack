@@ -74,6 +74,9 @@ if _REPO_ROOT not in sys.path:
     sys.path.insert(0, _REPO_ROOT)
 
 from lib.counter_model import (  # noqa: E402
+    AGY_PLACEHOLDER_MODELS as _AGY_PLACEHOLDER_MODELS,
+)
+from lib.counter_model import (  # noqa: E402
     NO_ROLLOUT_HINT as _NO_ROLLOUT_HINT,
 )
 from lib.counter_model import (  # noqa: E402
@@ -2745,6 +2748,15 @@ def _validate_role_adapter_evidence(
             and not _model_key(i).strip().startswith("<") for i in identities),
         f"{role} requires a real nonempty model identity",
     )
+    if runtime == "agy":
+        require(
+            all(
+                isinstance(i, str)
+                and _bare_model(_model_key(i).strip()).lower() not in _AGY_PLACEHOLDER_MODELS
+                for i in identities
+            ),
+            f"{role} AGY identity must not be a placeholder model",
+        )
     keys = registered.required_evidence_keys if registered is not None else ("session_id",)
     if (
         registered is not None
@@ -2770,6 +2782,11 @@ def _validate_role_adapter_evidence(
         )
         require(isinstance(evidence.get(pointer), str) and evidence[pointer] in paths,
                 f"{role} {pointer} must identify a consumed source")
+        if runtime == "agy" and kind == "agy_transcript":
+            require(
+                "agy_conversation_id" not in evidence,
+                f"{role} agy_transcript evidence must not carry agy_conversation_id",
+            )
         if runtime == "agy" and kind == "agy_conversation_id":
             conv_id = evidence.get("agy_conversation_id")
             transcript = evidence.get("transcript")

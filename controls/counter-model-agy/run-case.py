@@ -261,8 +261,14 @@ def main() -> int:
                 brain_dir,
                 "agy-impl-1",
                 [
-                    {"type": "USER_INPUT", "source": "USER_EXPLICIT", "content": "implement #1886"},
-                    {"type": "PLANNER_RESPONSE", "source": "MODEL", "model": "gemini-4-neon-high", "content": "done"},
+                    {"type": "USER_INPUT", "source": "USER_EXPLICIT", "status": "DONE", "content": "implement #1886"},
+                    {
+                        "type": "PLANNER_RESPONSE",
+                        "source": "MODEL",
+                        "status": "DONE",
+                        "model": "gemini-4-neon-high",
+                        "content": "done",
+                    },
                 ],
             )
             _write_codex_rollout(sessions_dir, "codex-rev-1", "gpt-6.3-astra", head=head)
@@ -279,6 +285,7 @@ def main() -> int:
                     {
                         "type": "USER_INPUT",
                         "source": "USER_EXPLICIT",
+                        "status": "DONE",
                         "model": "spoofed-model",
                         "metadata": {"model": "spoofed-model"},
                         "content": "implement",
@@ -291,7 +298,15 @@ def main() -> int:
             _write_agy_conversation(
                 brain_dir,
                 "agy-impl-self",
-                [{"type": "PLANNER_RESPONSE", "source": "MODEL", "model": "gemini-4-neon-high", "content": "done"}],
+                [
+                    {
+                        "type": "PLANNER_RESPONSE",
+                        "source": "MODEL",
+                        "status": "DONE",
+                        "model": "gemini-4-neon-high",
+                        "content": "done",
+                    }
+                ],
             )
             _write_agy_conversation(
                 brain_dir, "agy-rev-self", _agy_review_records("gemini-4-neon-high", head)
@@ -306,7 +321,7 @@ def main() -> int:
             _write_agy_conversation(
                 brain_dir,
                 "agy-nomodel",
-                [{"type": "PLANNER_RESPONSE", "source": "MODEL", "content": "done without model"}],
+                [{"type": "PLANNER_RESPONSE", "source": "MODEL", "status": "DONE", "content": "done without model"}],
             )
             _write_codex_rollout(sessions_dir, "codex-rev-1", "gpt-6.3-astra", head=head)
             extra = ["--implementer-agy-conversation-id", "agy-nomodel", "--reviewer-thread-id", "codex-rev-1"]
@@ -322,7 +337,15 @@ def main() -> int:
             _write_agy_conversation(
                 brain_dir,
                 "agy-corrupt",
-                [{"type": "PLANNER_RESPONSE", "source": "MODEL", "model": "gemini-4-neon-high", "content": "ok"}],
+                [
+                    {
+                        "type": "PLANNER_RESPONSE",
+                        "source": "MODEL",
+                        "status": "DONE",
+                        "model": "gemini-4-neon-high",
+                        "content": "ok",
+                    }
+                ],
                 raw_extra="{not-valid-json\n",
             )
             _write_codex_rollout(sessions_dir, "codex-rev-1", "gpt-6.3-astra", head=head)

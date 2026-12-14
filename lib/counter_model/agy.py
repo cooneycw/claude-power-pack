@@ -3,8 +3,9 @@
 Reads native `agy` JSONL transcripts (`transcript_full.jsonl` preferred, falling
 back to `transcript.jsonl` only when `transcript_full.jsonl` is absent) from
 `<brain>/<conversation-id>/.system_generated/logs/` or an explicit transcript
-file path, deriving served model identities solely from `PLANNER_RESPONSE`
-records (`source` in `{None, "MODEL"}`).
+file path, deriving served model identities solely from completed `PLANNER_RESPONSE`
+records (`source` in `{None, "MODEL"}`, `status` in `{"DONE", "COMPLETED"}`, no
+error).
 """
 
 from __future__ import annotations
@@ -27,7 +28,8 @@ from .adapter import (
 _COMMAND_OUTPUT_MARKER = "Command exited with code 0.\n\nCommand output:\n"
 _TRUNCATED_PREVIEW_PREFIX = "The tool's output was truncated"
 _VALID_COMPLETED_STATUSES = frozenset({"DONE", "COMPLETED"})
-_PLACEHOLDER_MODELS = frozenset({
+_NON_COMPLETED_TURN_STATUSES = frozenset({"ERROR", "FAILED", "CANCELLED", "CANCELED", "ABORTED"})
+AGY_PLACEHOLDER_MODELS = frozenset({
     "unknown",
     "none",
     "null",
@@ -52,9 +54,20 @@ def default_agy_brain_dir() -> Path:
     return Path.home() / ".gemini" / "antigravity-cli" / "brain"
 
 
+def _is_completed_status(record: dict[str, Any]) -> bool:
+    """Require an explicit completed status (`DONE` or `COMPLETED`); never accept missing/null."""
+    status = record.get("status")
+    return isinstance(status, str) and status in _VALID_COMPLETED_STATUSES
+
+
 def _agy_eligible_model_record(record: dict[str, Any]) -> bool:
-    """Only model-sourced PLANNER_RESPONSE records establish served AGY models."""
-    return record.get("type") == "PLANNER_RESPONSE" and record.get("source") in (None, "MODEL")
+    """Only completed, non-error, model-sourced PLANNER_RESPONSE records establish served AGY models."""
+    return (
+        record.get("type") == "PLANNER_RESPONSE"
+        and record.get("source") in (None, "MODEL")
+        and _is_completed_status(record)
+        and not bool(record.get("error"))
+    )
 
 
 def _validate_conversation_id(conversation_id: object) -> str:
@@ -159,13 +172,6 @@ def _has_truncated_field(record: dict[str, Any], field_name: str) -> bool:
     return field_name in _validate_truncated_fields(record)
 
 
-def _is_completed_status(record: dict[str, Any]) -> bool:
-    if "status" not in record or record["status"] is None:
-        return True
-    status = record["status"]
-    return isinstance(status, str) and status in _VALID_COMPLETED_STATUSES
-
-
 def _parse_agy_command_output(content: object) -> str | None:
     """Extract verified exit-0 command output from a native AGY GENERIC result envelope."""
     if not isinstance(content, str):
@@ -196,13 +202,39 @@ def _parse_agy_command_output(content: object) -> str | None:
 
 
 def _extract_call_id(obj: dict[str, Any]) -> str | None:
+    """Extract tool call/result id and refuse contradictory alias keys."""
+    found: list[str] = []
     for key in ("call_id", "tool_call_id", "id"):
-        val = obj.get(key)
-        if val is not None:
-            if not isinstance(val, str) or not val.strip():
-                raise EvidenceUnknown(f"malformed AGY tool call/result {key}: must be a non-empty string")
-            return val.strip()
-    return None
+        if key not in obj or obj[key] is None:
+            continue
+        val = obj[key]
+        if not isinstance(val, str) or not val.strip():
+            raise EvidenceUnknown(f"malformed AGY tool call/result {key}: must be a non-empty string")
+        found.append(val.strip())
+    if not found:
+        return None
+    if len(set(found)) != 1:
+        raise EvidenceUnknown(f"contradictory AGY tool call/result id aliases: {found!r}")
+    return found[0]
+
+
+def _extract_tool_name(obj: dict[str, Any], *, required: bool = False) -> str | None:
+    """Extract tool name and refuse contradictory `name` vs `tool_name` aliases."""
+    found: list[str] = []
+    for key in ("name", "tool_name"):
+        if key not in obj or obj[key] is None:
+            continue
+        val = obj[key]
+        if not isinstance(val, str) or not val.strip():
+            raise EvidenceUnknown(f"malformed AGY tool call/result {key}: must be a non-empty string")
+        found.append(val.strip())
+    if not found:
+        if required:
+            raise EvidenceUnknown("malformed AGY tool_call entry: missing tool name")
+        return None
+    if len(set(found)) != 1:
+        raise EvidenceUnknown(f"contradictory AGY tool call/result name aliases: {found!r}")
+    return found[0]
 
 
 class AgyAdapter:
@@ -270,6 +302,19 @@ class AgyAdapter:
                 raise EvidenceUnknown(
                     "AGY PLANNER_RESPONSE model field is truncated; supply transcript_full.jsonl"
                 )
+            rec_status = record.get("status")
+            if not isinstance(rec_status, str) or not rec_status.strip():
+                raise EvidenceUnknown(
+                    f"AGY PLANNER_RESPONSE record missing explicit completion status (status={rec_status!r})"
+                )
+            if rec_status in _NON_COMPLETED_TURN_STATUSES or bool(record.get("error")):
+                # A failed/errored/cancelled turn (e.g. transient HTTP 503 retry) cannot
+                # establish model provenance; skip it and require completed turns below.
+                continue
+            if rec_status not in _VALID_COMPLETED_STATUSES:
+                raise EvidenceUnknown(
+                    f"AGY PLANNER_RESPONSE record has non-completed status {rec_status!r}"
+                )
             model = record.get("model")
             if not isinstance(model, str) or not model.strip() or model.strip().startswith("<"):
                 raise EvidenceUnknown(
@@ -277,7 +322,7 @@ class AgyAdapter:
                     f"(declared model {model!r}; an unresolved turn is refused rather than dropped)"
                 )
             normalized_model = bare_model(model.strip())
-            if not normalized_model or normalized_model.lower() in _PLACEHOLDER_MODELS:
+            if not normalized_model or normalized_model.lower() in AGY_PLACEHOLDER_MODELS:
                 raise EvidenceUnknown(
                     f"AGY PLANNER_RESPONSE record declared placeholder model {model!r}; "
                     "refusing rather than accepting placeholder provenance"
@@ -286,7 +331,7 @@ class AgyAdapter:
 
         if not models:
             raise EvidenceUnknown(
-                "AGY transcript contains no eligible PLANNER_RESPONSE model entry "
+                "AGY transcript contains no completed PLANNER_RESPONSE model entry "
                 f"(read {len(records)} record(s))"
             )
         if request.role == "reviewer" and len(models) != 1:
@@ -355,35 +400,71 @@ class AgyAdapter:
             if not tool_calls:
                 continue
 
+            call_names: list[str] = []
+            call_ids: list[str | None] = []
             has_run_command = False
             for call in tool_calls:
                 if not isinstance(call, dict):
                     raise EvidenceUnknown("malformed AGY tool_call entry: expected object")
-                if call.get("name") == "run_command":
+                tool_name = _extract_tool_name(call, required=True)
+                assert tool_name is not None
+                call_names.append(tool_name)
+                call_ids.append(_extract_call_id(call))
+                if tool_name == "run_command":
                     has_run_command = True
             if not has_run_command:
                 continue
 
+            seen_call_ids: set[str] = set()
+            for cid in call_ids:
+                if cid is not None:
+                    if cid in seen_call_ids:
+                        raise EvidenceUnknown(f"duplicate AGY tool call id {cid!r} in batch")
+                    seen_call_ids.add(cid)
+
             # Require an unambiguous contiguous 1-to-1 batch of GENERIC results immediately after tool_calls.
-            batch = records[index + 1 : index + 1 + len(tool_calls)]
+            batch_end = index + 1 + len(tool_calls)
+            batch = records[index + 1 : batch_end]
             if len(batch) != len(tool_calls) or any(res.get("type") != "GENERIC" for res in batch):
                 raise EvidenceUnknown(
                     "ambiguous or interleaved AGY tool_calls/GENERIC batch; cannot pair runtime commands"
                 )
+            if batch_end < len(records) and records[batch_end].get("type") == "GENERIC":
+                raise EvidenceUnknown(
+                    "surplus GENERIC tool-result record immediately after AGY tool_calls batch"
+                )
 
-            for call, result_rec in zip(tool_calls, batch, strict=True):
-                call_id = _extract_call_id(call)
+            seen_res_ids: set[str] = set()
+            batch_ids: set[str] = set(seen_call_ids)
+            for call, tool_name, call_id, result_rec in zip(tool_calls, call_names, call_ids, batch, strict=True):
                 res_id = _extract_call_id(result_rec)
+                if res_id is not None:
+                    if res_id in seen_res_ids:
+                        raise EvidenceUnknown(f"duplicate AGY tool result id {res_id!r} in batch")
+                    seen_res_ids.add(res_id)
+                    batch_ids.add(res_id)
                 if call_id is not None and res_id is not None and call_id != res_id:
                     raise EvidenceUnknown(
                         f"contradictory AGY tool call id {call_id!r} vs result id {res_id!r}"
                     )
-                res_tool_name = result_rec.get("tool_name") or result_rec.get("name")
-                if res_tool_name is not None and res_tool_name != call.get("name"):
+                res_tool_name = _extract_tool_name(result_rec, required=False)
+                if res_tool_name is not None and res_tool_name != tool_name:
                     raise EvidenceUnknown(
-                        f"contradictory AGY tool name {call.get('name')!r} vs result {res_tool_name!r}"
+                        f"contradictory AGY tool name {tool_name!r} vs result {res_tool_name!r}"
                     )
-                if call.get("name") != "run_command":
+
+            if batch_ids:
+                for later in records[batch_end:]:
+                    if later.get("type") != "GENERIC":
+                        continue
+                    later_id = _extract_call_id(later)
+                    if later_id is not None and later_id in batch_ids:
+                        raise EvidenceUnknown(
+                            f"surplus later GENERIC record repeats AGY batch call id {later_id!r}"
+                        )
+
+            for call, tool_name, result_rec in zip(tool_calls, call_names, batch, strict=True):
+                if tool_name != "run_command":
                     continue
                 args = call.get("args")
                 if not isinstance(args, dict):

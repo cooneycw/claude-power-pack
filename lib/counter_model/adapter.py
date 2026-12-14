@@ -47,6 +47,9 @@ class EvidenceRefused(ValueError):
 SnapshotFn = Callable[[Path, Path | None], tuple[dict[str, Any], list[dict[str, Any]], str]]
 
 
+_MAX_JSON_DEPTH = 128
+
+
 def _reject_duplicate_json_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     obj: dict[str, Any] = {}
     for key, value in pairs:
@@ -54,6 +57,24 @@ def _reject_duplicate_json_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
             raise ValueError(f"duplicate JSON object key {key!r}")
         obj[key] = value
     return obj
+
+
+def _exceeds_json_depth(value: Any, max_depth: int = _MAX_JSON_DEPTH) -> bool:
+    """Iteratively verify nesting depth without consuming Python call-stack frames."""
+    stack: list[tuple[Any, int]] = [(value, 0)]
+    while stack:
+        current, depth = stack.pop()
+        if depth > max_depth:
+            return True
+        if isinstance(current, dict):
+            for child in current.values():
+                if isinstance(child, (dict, list, tuple)):
+                    stack.append((child, depth + 1))
+        elif isinstance(current, (list, tuple)):
+            for child in current:
+                if isinstance(child, (dict, list, tuple)):
+                    stack.append((child, depth + 1))
+    return False
 
 
 def strict_records(text: str) -> tuple[list[dict[str, Any]] | None, str | None]:
@@ -72,6 +93,8 @@ def strict_records(text: str) -> tuple[list[dict[str, Any]] | None, str | None]:
             return None, f"line {number} is not JSON"
         if not isinstance(record, dict):
             return None, f"line {number} is not a JSON object"
+        if _exceeds_json_depth(record):
+            return None, f"line {number} exceeds maximum JSON nesting depth ({_MAX_JSON_DEPTH})"
         records.append(record)
     return records, None
 
@@ -234,8 +257,13 @@ def _extract_structured_models(
             continue
         if any(bool(record.get(flag)) for flag in rule.exclude_truthy_keys):
             continue
-        if rule.record_filter is not None and not rule.record_filter(copy.deepcopy(record)):
-            continue
+        if rule.record_filter is not None:
+            try:
+                copied = copy.deepcopy(record)
+            except RecursionError as exc:
+                raise EvidenceUnknown("observed runtime record exceeds safe nesting depth") from exc
+            if not rule.record_filter(copied):
+                continue
         cursor: Any = record
         for key in rule.field_path:
             if not isinstance(cursor, dict):
@@ -265,8 +293,16 @@ def _parse_verified_records(raw: bytes, label: str) -> list[dict[str, Any]]:
             f"observed runtime artifact {label!r} is not parseable structured records: {error}"
         ) from exc
     if isinstance(parsed, dict):
+        if _exceeds_json_depth(parsed):
+            raise EvidenceUnknown(
+                f"observed runtime artifact {label!r} exceeds maximum JSON nesting depth ({_MAX_JSON_DEPTH})"
+            )
         return [parsed]
     if isinstance(parsed, list) and all(isinstance(item, dict) for item in parsed):
+        if _exceeds_json_depth(parsed):
+            raise EvidenceUnknown(
+                f"observed runtime artifact {label!r} exceeds maximum JSON nesting depth ({_MAX_JSON_DEPTH})"
+            )
         return parsed
     raise EvidenceRefused(f"observed runtime artifact {label!r} must contain JSON object records")
 

@@ -22,6 +22,7 @@ from .adapter import (
     verify_adapter_result,
 )
 from .agy import (
+    AGY_PLACEHOLDER_MODELS,
     AgyAdapter,
     default_agy_brain_dir,
 )
@@ -64,6 +65,7 @@ def build_default_registry(
 
 
 __all__ = [
+    "AGY_PLACEHOLDER_MODELS",
     "AdapterRegistry",
     "AdapterRequest",
     "AdapterResult",
