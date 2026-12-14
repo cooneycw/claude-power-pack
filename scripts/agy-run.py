@@ -25,8 +25,15 @@ sys.dont_write_bytecode = True
 
 from lib import agy_run  # noqa: E402
 
+_NEGATIVE_NONFINITE_TOKENS = frozenset({"-inf", "-infinity", "-nan"})
+
 
 def _normalize_timeout_argv(raw_argv: list[str]) -> list[str]:
+    """Attach only negative non-finite literals (e.g. -inf, -nan) to --timeout.
+
+    Never consumes another CLI flag such as --receipt or -h; argparse handles
+    ordinary negative numbers (-5) and flags natively.
+    """
     out: list[str] = []
     i = 0
     while i < len(raw_argv):
@@ -34,7 +41,11 @@ def _normalize_timeout_argv(raw_argv: list[str]) -> list[str]:
         if tok == "--":
             out.extend(raw_argv[i:])
             break
-        if tok == "--timeout" and i + 1 < len(raw_argv):
+        if (
+            tok == "--timeout"
+            and i + 1 < len(raw_argv)
+            and raw_argv[i + 1].strip().lower() in _NEGATIVE_NONFINITE_TOKENS
+        ):
             out.append(f"--timeout={raw_argv[i + 1]}")
             i += 2
             continue
@@ -51,7 +62,8 @@ def main(argv: list[str] | None = None) -> int:
         p = sub.add_parser(name)
         p.add_argument("--root", default=".", help="source repository (default: cwd)")
         p.add_argument("--output", required=True, help="new packet path outside the checkout")
-        p.add_argument("--timeout", default="900", help="seconds for the agy turn")
+        p.add_argument("--timeout", action="append", default=None,
+                       help="seconds for the agy turn")
         p.add_argument("--receipt", action="store_true",
                        help="refused: agy provenance is unattested, so no receipt exists")
         if name == "code-review":
@@ -73,7 +85,11 @@ def main(argv: list[str] | None = None) -> int:
         # so an allowlisted call cannot launch an arbitrary program (#2023 review).
         root = agy_run.repo_root(Path(args.root).absolute())
         agy_run.check_output(Path(args.output), root)  # refuse before agy runs
-        timeout = agy_run.parse_timeout(args.timeout)
+        raw_timeouts = args.timeout or ["900"]
+        parsed_timeouts = [agy_run.parse_timeout(raw) for raw in raw_timeouts]
+        if len(parsed_timeouts) > 1:
+            raise agy_run.Refused("--timeout may be specified only once")
+        timeout = parsed_timeouts[0]
         plan = agy_run.Plan(command=args.command, root=root,
                             prompt_text=sys.stdin.read(), timeout=timeout,
                             base=getattr(args, "base", "origin/main"))

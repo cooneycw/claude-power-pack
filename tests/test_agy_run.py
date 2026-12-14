@@ -1721,3 +1721,55 @@ def test_cli_non_finite_and_invalid_timeouts_exit_3_before_launch(repo, tmp_path
     assert "AGY_RUN: refused" in res.stderr
     assert not (fake.parent / "record.json").exists()
     assert not out.exists()
+
+
+# --- issue #2060 pass-4 review findings (Codex, 2026-12-14) -------------------
+
+def test_timeout_flag_never_consumes_other_options_or_discards_earlier_invalid_values(
+    repo, tmp_path
+):
+    """P4-F1 (#2060): `--timeout --receipt --timeout 5` must not swallow `--receipt`,
+    and `--timeout nan --timeout 10` (or duplicate --timeout) must fail before launch."""
+    # Case 1: missing --timeout operand followed by --receipt must fail (exit 2) before launch.
+    d1 = tmp_path / "swallow-receipt"
+    d1.mkdir()
+    fake1 = make_fake(d1)
+    out1 = d1 / "packet.json"
+    res1 = _cli(
+        "ask", "--root", str(repo), "--output", str(out1),
+        "--timeout", "--receipt", "--timeout", "5",
+        cwd=d1, env=_fake_path_env(fake1),
+    )
+    assert res1.returncode == 2, res1.stderr
+    assert not (fake1.parent / "record.json").exists()
+    assert not out1.exists()
+
+    # Case 2: earlier invalid --timeout must never be masked by a later valid --timeout.
+    d2 = tmp_path / "masked-nan"
+    d2.mkdir()
+    fake2 = make_fake(d2)
+    out2 = d2 / "packet.json"
+    res2 = _cli(
+        "ask", "--root", str(repo), "--output", str(out2),
+        "--timeout", "nan", "--timeout", "10",
+        cwd=d2, env=_fake_path_env(fake2),
+    )
+    assert res2.returncode == 3, res2.stderr
+    assert "AGY_RUN: refused" in res2.stderr
+    assert not (fake2.parent / "record.json").exists()
+    assert not out2.exists()
+
+    # Case 3: duplicate valid --timeout is also refused cleanly before launch.
+    d3 = tmp_path / "dup-timeout"
+    d3.mkdir()
+    fake3 = make_fake(d3)
+    out3 = d3 / "packet.json"
+    res3 = _cli(
+        "ask", "--root", str(repo), "--output", str(out3),
+        "--timeout", "5", "--timeout", "10",
+        cwd=d3, env=_fake_path_env(fake3),
+    )
+    assert res3.returncode == 3, res3.stderr
+    assert "only once" in res3.stderr
+    assert not (fake3.parent / "record.json").exists()
+    assert not out3.exists()

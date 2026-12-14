@@ -17,5 +17,5 @@
 | Checkout | passed | Pass 4 `tests/test_agy_run.py` and `controls/agy-run` (19/19 strict under `PYTHONOPTIMIZE=1`) passed on standalone temp repos and linked worktrees. |
 | Toolchain version | passed | Demonstrated on the host's installed Python 3.11.16 and uv (`pytest`, `test_bandit_audit.py`, `ruff`, `mypy`, `PYTHONOPTIMIZE=1` strict `controls/agy-run`); CI's pinned uv and Python are covered on PR CI. |
 | Run location | passed | `test_cli_runs_from_the_root_and_from_another_directory` passed from both repo root and an outside working directory. |
-| Source permissions | passed | `test_snapshot_modes_alone_stop_workspace_write` / read-only snapshot mode and zero-write linked git metadata checks passed. |
+| Source permissions | passed | `test_snapshot_modes_alone_stop_a_write_into_the_workspace` / read-only snapshot mode and zero-write linked git metadata checks passed. |
 | Home and temporary paths | passed | Verified allowlisted env across version/login/model phases and disposable self-cleaning `TMPDIR` execution. |
