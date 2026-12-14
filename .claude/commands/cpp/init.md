@@ -549,7 +549,7 @@ run only after their own choice, with the same destinations repeated there.
 | --- | --- | --- |
 | commands | User command-family symlinks under `~/.claude/commands/` are installed/refreshed and stale CPP-owned links may be pruned; foreign content is preserved. Optional project `.claude/commands` symlink and `.claude/` directory. The default shared-stash guard installs the repository's `reference-transaction` hook at the common Git hooks directory or configured absolute `core.hooksPath`; refusal/foreign hooks are reported. Opt-out removes CPP's own hook and records `cpp.stashGuard=false` in the repository Git config. | None. |
 | scripts | Link **all executable scripts** supplied under `{CPP_DIR}/scripts/` into `~/.claude/scripts/`, including the host-write helper. Create project `.claude/settings.local.json` only if absent, and append the relevant settings/friction ignore entries to an existing `.gitignore`. Optional user-level `~/.claude/settings.json` merges permission and hook entries; optional `~/.bashrc` prompt/tmux additions; global npm Happy installation uses its reported prefix/cache; uv Spec-Kit uses its tool directory, executable directory (normally `~/.local/bin`) and cache. | Permission lists are configuration, not credential values; existing unrelated settings are preserved. |
-| mcp | User-scope Claude MCP registrations update `${CLAUDE_CONFIG_DIR:-$HOME}/.claude.json`: second-opinion URL, Playwright and conditional Tavily (when `TAVILY_API_KEY` is available). npm/npx uses its configured cache; Playwright can download browser binaries to `~/.cache/ms-playwright` on later use. Optional desk pool creates project `.claude/playwright-pool.json` if absent and adds user MCP desk registrations; later browser use writes `.claude/playwright-state/`. | Tavily requires Node.js 20+. `TAVILY_API_KEY` is read from the environment and stored **in plaintext** in the Tavily server environment entry in that user MCP config. Show its name and destination only, never its value. External second-opinion provider keys remain in its separate repository; CPP registers its URL. |
+| mcp | User-scope Claude MCP registrations update `${CLAUDE_CONFIG_DIR:-$HOME}/.claude.json`: second-opinion URL, Playwright and conditional Tavily (when `TAVILY_API_KEY` is set). When AGY is present under approved `mcp`, key-scoped merges update `~/.gemini/config/mcp_config.json`, ledger `~/.gemini/config/.cpp-managed/mcp-ownership.json`, and lock `~/.gemini/config/.cpp-skill-install.lock` (foreign entries preserved). npm/npx uses its cache; Playwright may download to `~/.cache/ms-playwright`. Optional desk pool creates `.claude/playwright-pool.json` if absent, adds user MCP desks, and writes `.claude/playwright-state/`. | Tavily requires Node.js 20+; `TAVILY_API_KEY` is stored **in plaintext** in the Claude Tavily entry (name/destination only, never value). External second-opinion keys stay in its separate repo; CPP registers its URL. |
 | cicd | Probe every registered provider independently. Ask once for the projects folder (default: CPP main-checkout parent). Write only `<projects>/.claude/cpp-host.json` through the defer-aware seam; uv uses `~/.cache/claude-power-pack/host-ci/{venv,uv}` and disables project bytecode writes. No project generation. | Persist only verdicts, controlled reasons, timestamp and numeric versions; credentials never enter argv, output or the record. |
 | codex | Optional global npm Codex CLI installation; optional MCP registration updates `${CODEX_HOME:-$HOME/.codex}/config.toml`. CPP skills install under `$HOME/.codex/skills/` even when CODEX_HOME differs, with managed entries refreshed or pruned and lock `~/.codex/.cpp-skill-install.lock`. Common-memory harness links `~/.local/bin/cpp-memory` and copies `~/.codex/prompts/cpp-memory.md`. | The auth check reads existing auth state. `codex login` is advice, not an init credential write. A separately invoked login has its own credential storage. |
 | qwen/gemma | Preserve the disclosed `~/.claude/scripts/cpp-host-write.sh` bootstrap link. Optional global npm Qwen Code/OpenCode installation uses its global prefix/cache. Optional endpoint persistence adds `QWEN_OLLAMA_URL` or `GEMMA_OLLAMA_URL` to the resolved shell RC path. Gemma merges provider/agent entries into `~/.config/opencode/opencode.json`. Optional smoke tests may create temporary probe files and vendor runtime cache/logs. Ollama model pulls shown here are instructions for the serving host, not an automatic init download. | Local Ollama requires no cloud API key; do not print any credentials embedded in a supplied endpoint. |
@@ -868,7 +868,8 @@ failed / deferred wording for ordinary steps to `installed` / `FAILED` / `skippe
 must have an outcome too, including `declined` when the user says no.
 
 Maintain `OFFERED_STEPS_JSON`, an array of the fixed IDs below, separately from
-outcomes. Start with the plan's `required_steps`; add an optional ID **before**
+outcomes. Start with the plan's `required_steps` (plus `agy-second-opinion` and
+`agy-playwright` whenever `mcp` is selected); add an optional ID **before**
 offering its choice, even when the user later declines it. Do not reconstruct
 this population from successful or observed results. A missing observation for
 an offered step is `unverified`, so an unrecorded optional choice cannot make
@@ -900,7 +901,7 @@ offered; do not add unrelated tiers):
 | Tier 1 command setup / optional project scope / stash guard | `commands`, `project-commands`, `stash-guard` |
 | Tier 2 scripts / profile / prompt | `scripts`, `permission-profile`, `shell-prompt` |
 | Tier 2 optional user allowlist / census / reminders / tmux / Happy / Spec-Kit | `user-flow-allowlist`, `permission-census`, `session-reminders`, `tmux-autostart`, `happy-cli`, `spec-kit-cli` |
-| Tier 3 uv / second-opinion / playwright / tavily / optional pool | `uv`, `second-opinion`, `playwright`, `tavily`, `browser-pool` |
+| Tier 3 uv / second-opinion / playwright / tavily / AGY MCP / optional pool | `uv`, `second-opinion`, `playwright`, `tavily`, `agy-second-opinion`, `agy-playwright`, `browser-pool` |
 | Tier 4 host CI capability record | `host-ci` |
 | Tier 5 CLI / doctor / auth / MCPs / skills / memory harness | `codex-cli`, `codex-doctor`, `codex-auth`, `codex-second-opinion`, `codex-playwright`, `codex-tavily`, `codex-skills`, `memory-harness` |
 | Tier 6 CLI / model / endpoint / smoke / always-on | `qwen-cli`, `qwen-model`, `qwen-endpoint`, `qwen-smoke`, `qwen-always-on` |
@@ -927,28 +928,9 @@ successful sub-operation must not overwrite that failure.
 
 ### Shared MCP registration routines
 
-Every Bash tool invocation starts a fresh shell. Do not rely on functions,
-arrays or variables surviving a prior call. The initialization block below
-creates a private per-run temporary directory and prints its absolute path.
-For EACH later Bash tool call, bind `CPP_DIR` to the verified checkout and
-`CPP_MCP_RUN_DIR` to that exact printed path in that same invocation. Carry the
-literal path in the wizard's context; do not assume an exported variable lasts.
-Run blocks sequentially within a run; parallel setups require separate run paths.
-Each registration, decline and persistence block loads the generated routines
-and saved outcomes itself. Missing/unreadable run state refuses the block.
+Each Bash call starts a fresh shell. Bind `CPP_DIR` and the printed `CPP_MCP_RUN_DIR` in every later call; run blocks sequentially (parallel runs need separate dirs). Missing/unreadable state refuses the block.
 
-The following fenced body is template data for the initialization block, not a
-separate setup action. The generated script contains these definitions and the verified state-helper
-path, no credential values. The checkout helper `scripts/cpp-mcp-state.py` owns
-temporary-file initialization, validation and atomic persistence; it is mode 0644,
-invoked with python3 and not linked into the executable host-helper population. Call registration only after approval for the named server
-and its disclosed destinations. Recovery initializes a new run after approval.
-
-The per-client routines retain command exit status, withhold command output and
-endpoint/key values, and save fixed-ID outcomes for the R4 receipt. Existing
-configuration is an observation, not a connectivity/authentication test. A failed
-list/config read is unverified and does not authorize a write. Browser desks
-share one receipt row; any failed desk keeps that pool incomplete.
+The fenced body is template data for `scripts/cpp-mcp-state.py` (mode 0644, python3-invoked, not linked into host helpers), which owns private temp-dir init, validation, and atomic persistence. Call registration only after approval. Routines retain exit status, withhold command output/endpoints/keys, and save fixed-ID R4 outcomes; config presence is not connectivity, failed reads are `unverified`, and any failed browser desk keeps the pool incomplete.
 
 ```bash
 # CPP_MCP_ROUTINES_BEGIN
@@ -1118,6 +1100,31 @@ sys.exit(0 if any(x["name"] == sys.argv[1] for x in data) else 1)
     echo "WARNING: Codex $server MCP registration FAILED (exit $rc)"
     return "$rc"
   fi
+}
+
+cpp_agy_state() {
+  python3 -c 'import json,sys
+try: d=json.load(sys.stdin)
+except ValueError: sys.exit(4)
+if not isinstance(d,dict) or d.get("verdict")=="unknown": sys.exit(4)
+sys.exit(0 if any(isinstance(r,dict) and r.get("name")==sys.argv[1] and r.get("state")=="current" for r in (d.get("servers") or [])) else 1)' "$1"
+}
+
+cpp_register_agy_mcp() {
+  local s="$1" id="agy-$1" out rc st
+  cpp_mcp_attempt || return 1
+  case "$s" in second-opinion|playwright) ;; *) echo "WARNING: unsupported AGY MCP server"; return 2 ;; esac
+  [ -f "$CPP_DIR/scripts/mcp-drift.py" ] || { cpp_mcp_record "$id" unverified || return 1; return 3; }
+  out=$(python3 "$CPP_DIR/scripts/mcp-drift.py" --antigravity --agy-server "$s" --agy-select --json 2>/dev/null); rc=$?
+  [ "$rc" -eq 4 ] && st=4 || { printf '%s\n' "$out" | cpp_agy_state "$s"; st=$?; }
+  if [ "$st" -eq 0 ]; then cpp_mcp_record "$id" already || return 1; echo "-> AGY $s MCP already registered (skipped)"; return 0; fi
+  if [ "$st" -eq 4 ]; then cpp_mcp_record "$id" unverified || return 1; echo "WARNING: AGY MCP unreadable"; return 4; fi
+  out=$(python3 "$CPP_DIR/scripts/mcp-drift.py" --antigravity --agy-merge --agy-server "$s" --json 2>/dev/null); rc=$?
+  [ "$rc" -eq 4 ] && st=4 || { printf '%s\n' "$out" | cpp_agy_state "$s"; st=$?; }
+  if [ "$st" -eq 0 ]; then cpp_mcp_record "$id" installed 0 || return 1; echo "✓ AGY $s MCP registered"; return 0; fi
+  if [ "$st" -eq 4 ]; then cpp_mcp_record "$id" unverified || return 1; echo "WARNING: AGY $s MCP unverified"; return 4; fi
+  [ "$rc" -eq 0 ] && rc=1
+  cpp_mcp_record "$id" FAILED "$rc" || return 1; echo "WARNING: AGY $s MCP registration FAILED (exit $rc)"; return "$rc"
 }
 cpp_mcp_load
 # CPP_MCP_ROUTINES_END
@@ -1803,12 +1810,7 @@ Execution guard: `CPP_SECTION=mcp`.
 
 #### 3a. Legacy Runtime Note (informational)
 
-CPP no longer builds or runs a Docker MCP stack, and it no longer manages systemd
-MCP units. Tier 3 registers an external second-opinion server plus the upstream
-playwright npx server; no containers are built here. If an older install left
-legacy systemd MCP units or retired MCP containers (mcp-second-opinion,
-aws-secrets-agent, mcp-playwright-persistent) behind, run /cpp:update to tear
-them down.
+CPP no longer manages Docker MCP stacks or systemd MCP units; Tier 3 registers external second-opinion and upstream playwright npx. Run `/cpp:update` to tear down legacy systemd units or retired containers (`mcp-second-opinion`, `aws-secrets-agent`, `mcp-playwright-persistent`).
 
 ```bash
 python3 "$CPP_DIR/scripts/cpp-install-receipt.py" section \
@@ -1832,24 +1834,7 @@ fi
 
 #### 3b. Second Opinion Server (external)
 
-The second-opinion MCP server is a SEPARATE project. Run it from its own repo -
-it is not built or started by CPP:
-
-  https://github.com/cooneycw/mcp-second-opinion
-
-Start the server there (on localhost or a Tailscale host). It listens on
-http://127.0.0.1:8080/mcp (streamable-http). API keys (Gemini/OpenAI/Anthropic)
-are configured in that repo, not here.
-
-The next step registers it at USER scope, at
-`${SECOND_OPINION_URL:-http://127.0.0.1:8080}/mcp`. That is the only definition
-CPP makes: the repository used to ship a root `.mcp.json` defining it at project
-scope as well, and whenever the two differed Claude Code reported
-`[Conflicting scopes]` (issue #1256), so that file is gone. If the server is not
-on localhost (e.g. a Tailscale host), export `SECOND_OPINION_URL` with its base
-URL, no `/mcp`, before this step - do not edit the URL in the command. The value
-is expanded once, at registration: if you later change `SECOND_OPINION_URL`,
-re-register (`claude mcp remove second-opinion -s user`, then this step again).
+Run second-opinion from its own repo (https://github.com/cooneycw/mcp-second-opinion) on `http://127.0.0.1:8080/mcp` (streamable-http; API keys Gemini/OpenAI/Anthropic stay there). Tier 3 registers it at USER scope via `${SECOND_OPINION_URL:-http://127.0.0.1:8080}/mcp` (root `.mcp.json` was removed for #1256). Export `SECOND_OPINION_URL` (base URL without `/mcp`) before registering; re-register (`claude mcp remove second-opinion -s user`) if it changes.
 
 #### 3c. Register MCP Servers
 
@@ -1866,6 +1851,13 @@ fi
 if cpp_register_claude_mcp second-opinion; then :; else echo "WARNING: second-opinion setup incomplete"; fi
 if cpp_register_claude_mcp playwright; then :; else echo "WARNING: playwright setup incomplete"; fi
 if cpp_register_claude_mcp tavily; then :; else echo "WARNING: tavily setup incomplete"; fi
+if command -v agy &>/dev/null || [ -d "$HOME/.gemini/config" ]; then
+  if cpp_register_agy_mcp second-opinion; then :; else echo "WARNING: AGY second-opinion setup incomplete"; fi
+  if cpp_register_agy_mcp playwright; then :; else echo "WARNING: AGY playwright setup incomplete"; fi
+else
+  cpp_mcp_record agy-second-opinion skipped || exit 1
+  cpp_mcp_record agy-playwright skipped || exit 1
+fi
 
 # Report only: never remove a conflicting registration automatically.
 USER_JSON="${CLAUDE_CONFIG_DIR:-$HOME}/.claude.json"
@@ -1875,19 +1867,14 @@ python3 "$CPP_DIR/scripts/mcp-drift.py" --scope-check --claude-json "$USER_JSON"
 
 #### 3d. Register the browser desk pool (optional, off by default)
 
-Consent: create project `.claude/playwright-pool.json` if absent and merge desk registrations into the user MCP config (`${CLAUDE_CONFIG_DIR:-$HOME}/.claude.json`). npx uses its cache, later browser downloads use `~/.cache/ms-playwright`, and later sessions write project `.claude/playwright-state/`. Show the configured desk names/count before the choice.
+Consent: create `.claude/playwright-pool.json` if absent and merge desks into user MCP config (`${CLAUDE_CONFIG_DIR:-$HOME}/.claude.json`, npx cache, `~/.cache/ms-playwright`, `.claude/playwright-state/`). Show desk names/count before choosing.
 
-The **lease-desk pool** powers `/browser:session` - named **concurrent** browser
-sessions over upstream `@playwright/mcp` (issue #421). It is opt-in: it registers
-N always-present upstream instances ("desks"), each adding a `browser_*` tool
-surface to every session's startup context. Single-session work (`/qa:test`, a
-one-off screenshot) does **not** need it.
+The opt-in **lease-desk pool** powers concurrent `/browser:session` desks via `@playwright/mcp` (#421), adding `browser_*` tools to startup context; single-session `/qa:test` does not need it.
 
 Ask the user with AskUserQuestion: **"Enable the browser desk pool (named concurrent
 sessions)? Adds N upstream playwright-mcp instances via npx."** Default: **No**.
 
-If the user opts in, seed the pool config into the project and register the desks as
-stdio MCP servers (upstream via `npx`, no custom image, pinned version):
+If yes, seed pool config and register stdio desks via pinned `npx`:
 
 ```bash
 python3 "$CPP_DIR/scripts/cpp-install-receipt.py" section \
@@ -3036,13 +3023,7 @@ fi
 printf '%s\n' "$PERMISSION_REPORT"
 ```
 
-Persist the observed outcomes and permission metadata now. `.claude/cpp-install.json`
-is a PROJECT write; it is outside the HOME-only host-write seam. It contains
-schema version 2, the local CPP HEAD revision, requested/resolved capabilities,
-optional preset and selected profile, per-step
-outcomes and recording timestamps, and fixed user-scope references. It replaces
-the prior receipt atomically; it contains no command output or configuration
-values. The receipt is historical evidence, not a live connectivity probe.
+Persist observed outcomes and permission metadata to project `.claude/cpp-install.json` (outside the HOME host-write seam): atomic schema-2 receipt with revision, capabilities, optional preset/profile, step outcomes, timestamps, and user-scope refs (no command output/config; historical evidence, not live health).
 
 ```bash
 # CPP_INSTALL_RECEIPT_WRITE_BEGIN
@@ -3056,12 +3037,20 @@ fi
 if STEP_RESULTS_JSON=$(printf '%s\n' "$STEP_RESULTS_JSON" | python3 -c '
 import json, sys
 rows = json.load(sys.stdin)
-if not isinstance(rows, list):
-    raise ValueError("step observations must be an array")
-observed = [json.loads(value) for value in sys.argv[1:]]
-ids = {row["step"] for row in observed}
-print(json.dumps([row for row in rows if row.get("step") not in ids] + observed))
-' "${CPP_MCP_RESULTS[@]}"); then
+if not isinstance(rows, list): raise ValueError("step observations must be an array")
+obs = [json.loads(v) for v in sys.argv[1:]]
+ids = {r["step"] for r in obs}
+print(json.dumps([r for r in rows if r.get("step") not in ids] + obs))
+' "${CPP_MCP_RESULTS[@]}") && OFFERED_STEPS_JSON=$(printf '%s\n' "$OFFERED_STEPS_JSON" | python3 -c '
+import json, sys
+off = json.load(sys.stdin)
+if not isinstance(off, list): raise ValueError("offered steps must be an array")
+caps = json.loads(sys.argv[1] or "[]")
+obs_ids = {json.loads(v).get("step") for v in sys.argv[2:]}
+if isinstance(caps, list) and "mcp" in caps and obs_ids & {"agy-second-opinion", "agy-playwright"}:
+    off += [s for s in ("agy-second-opinion", "agy-playwright") if s not in off]
+print(json.dumps(off))
+' "${CPP_CAPABILITIES_JSON:-[]}" "${CPP_MCP_RESULTS[@]}"); then
   :
 else
   echo "CPP Installation Incomplete"

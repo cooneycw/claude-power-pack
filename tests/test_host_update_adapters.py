@@ -49,7 +49,7 @@ def source_template(tmp_path_factory):
     # history; never label dirty working-tree code as a source revision.
     names = ["links", "source", "host", "claude", "codex", "antigravity", "qwen", "models", "driver", "store"]
     for name in [*(f"lib/host_update/{n}.py" for n in names), "lib/skill_command_builder.py",
-                 "lib/antigravity_skills.py", "lib/antigravity_commands.py",
+                 "lib/antigravity_skills.py", "lib/antigravity_mcp.py", "lib/antigravity_commands.py",
                  "lib/qwen_skills.py", "lib/qwen_commands.py",
                  "scripts/cpp-host-update.py", ".claude/commands/cpp/update.md"]:
         target = source / name

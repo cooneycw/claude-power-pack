@@ -1,0 +1,9 @@
+{
+  "command": "exec",
+  "served_models": ["qwen4-code:latest"],
+  "model": "qwen4-code:latest",
+  "scenario": {
+    "answer": "[API Error: Request timeout after 154s]"
+  },
+  "refusal": "API error despite exit 0"
+}

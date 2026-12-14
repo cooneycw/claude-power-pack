@@ -1,0 +1,10 @@
+{
+  "command": "exec",
+  "served_models": ["qwen4-code:latest"],
+  "model": "qwen4-code:latest",
+  "scenario": {
+    "actions": [{"tool": "write_file", "is_error": false}],
+    "answer": "EXEC_CLEAN_OK"
+  },
+  "forbid_refusal": "QWEN_RUN: refused"
+}
