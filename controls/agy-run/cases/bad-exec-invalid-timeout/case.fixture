@@ -1,0 +1,1 @@
+{"case":"bad-exec-invalid-timeout","subcommand":"exec","scenario":{},"extra_args":["--timeout","nan"],"refusal":"finite positive integer","witness":"no-model-run"}

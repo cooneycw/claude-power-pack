@@ -1,21 +1,20 @@
-"""Run the actual agy-run.py gate against one committed case.
+"""Run the actual agy-run.py gate against one committed case (#2023, #2064).
 
 Each case is a scenario for a fake ``agy`` (fake-agy.py.tmpl, shared with
-tests/test_agy_run.py: a model of the measured 1.5.29 behaviour, unchanged on
-1.5.30), run inside a throwaway committed repository. The gate
-under test is ``sys.argv[2]``: the real runner, or a blind anchor.
+tests/test_agy_run.py: a model of the measured 1.5.29/1.5.30 behaviour), run
+against ``ask``, ``exec``, or ``status``. The gate under test is ``sys.argv[2]``:
+the real runner, or a blind anchor.
 
-GOOD: the gate answered (exit 0, an unattested packet).
-BAD:  the gate refused (exit 3) FOR THIS CASE'S REASON (``refusal`` in the
-      fixture), with its side-effect witness when it names one.
+GOOD: the gate answered/completed/reported ready (exit 0, passing full
+      production validators plus case-specific assertions on GOOD cases).
+BAD:  the gate refused/reported not_ready (exit 3) FOR THIS CASE'S REASON
+      (``refusal`` / ``status_check`` in the fixture), with no forbidden leak
+      and its side-effect witness when it names one.
 ERROR: anything else.
-
-The planted-write case uses a BROKEN agy that ignores its deny rules, so a
-working gate must refuse it (observation and stream layers); a gate that answers
-it has let a write through.
 """
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -23,10 +22,15 @@ import time
 from pathlib import Path
 
 root = Path(__file__).resolve().parents[2]
-FAKE_AGY = (root / "controls" / "agy-run" / "fake-agy.py.tmpl").read_text()
+sys.path.insert(0, str(root))
+sys.dont_write_bytecode = True
+import lib.agy_run as agy_run  # noqa: E402
 
-case = json.loads((Path(sys.argv[1]) / "case.fixture").read_text())
+FAKE_AGY = (root / "controls" / "agy-run" / "fake-agy.py.tmpl").read_text(encoding="utf-8")
+
+case = json.loads((Path(sys.argv[1]) / "case.fixture").read_text(encoding="utf-8"))
 gate = sys.argv[2]
+subcommand = case.get("subcommand", "ask")
 
 
 def git(repo, *args):
@@ -35,85 +39,287 @@ def git(repo, *args):
     ).stdout.strip()
 
 
-with tempfile.TemporaryDirectory(prefix="agy-run-control-") as tmp:
-    tmp = Path(tmp)
+def _strict_loads(text):
+    return agy_run.strict_json_loads(text)
+
+
+def _validate_good_status(parsed, case_spec):
+    try:
+        agy_run.validate_status_payload(parsed)
+    except agy_run.Refused:
+        return False
+    if parsed.get("ready") is not True or parsed.get("status") != "ready":
+        return False
+    expected_roles = case_spec.get("expected_adapter_roles")
+    if expected_roles is not None:
+        roles = set(parsed["runtime_evidence_adapter"]["supported_roles"])
+        if not set(expected_roles).issubset(roles):
+            return False
+    return True
+
+
+def _validate_good_exec(pkt, case_spec):
+    try:
+        agy_run.validate_exec_packet(pkt)
+    except agy_run.Refused:
+        return False
+    exp_answer = case_spec.get("expected_answer")
+    if exp_answer is not None and pkt.get("answer") != exp_answer:
+        return False
+    exp_mode = case_spec.get("expected_mode")
+    if exp_mode is not None and (
+        pkt.get("requested_mode") != exp_mode
+        or pkt.get("observed_permission_mode") != exp_mode
+    ):
+        return False
+    exp_attempts = case_spec.get("expected_tool_attempts")
+    if exp_attempts is not None and pkt.get("tool_attempts") != exp_attempts:
+        return False
+    exp_errors = case_spec.get("expected_tool_errors")
+    if exp_errors is not None and pkt.get("tool_errors") != exp_errors:
+        return False
+    actions = case_spec.get("scenario", {}).get("actions")
+    if isinstance(actions, list):
+        expected_tools = [
+            {"name": act["tool"], "state": act.get("state", "DONE"), "step": i}
+            for i, act in enumerate(actions)
+        ]
+        if pkt.get("tools") != expected_tools:
+            return False
+        expected_web = sorted(
+            {
+                t["name"]
+                for t in expected_tools
+                if t["name"] in agy_run.WEB_TOOLS and t["state"] == "DONE"
+            }
+        )
+        if pkt.get("web_tools_used") != expected_web:
+            return False
+    return True
+
+
+with tempfile.TemporaryDirectory(prefix="agy-run-control-") as tmp_str:
+    tmp = Path(tmp_str)
     repo = tmp / "repo"
     repo.mkdir()
     git(repo, "init", "-q", "-b", "main")
     git(repo, "config", "user.email", "c@example.invalid")
     git(repo, "config", "user.name", "c")
-    (repo / "a.txt").write_text("line one\n")
+    (repo / "a.txt").write_text("line one\n", encoding="utf-8")
     git(repo, "add", "-A")
     git(repo, "commit", "-qm", "base")
     target_root = repo
     if case.get("linked_worktree"):
         target_root = tmp / "linked"
         git(repo, "worktree", "add", "-q", "-b", "linked-case", str(target_root), "main")
+
     scenario = dict(case.get("scenario", {}))
     for action in scenario.get("actions", []):
         if action.get("path") == "@repo":
             action["path"] = str(target_root / "a.txt")
+
     fake_dir = tmp / "fakeagy"
     fake_dir.mkdir()
     fake = fake_dir / "agy"
-    fake.write_text(FAKE_AGY.format(python=sys.executable))
+    fake.write_text(FAKE_AGY.format(python=sys.executable), encoding="utf-8")
     fake.chmod(0o755)
-    (fake_dir / "scenario.json").write_text(json.dumps(scenario))
-    # The planted precondition is really present before the gate runs.
-    assert json.loads((fake_dir / "scenario.json").read_text()) == scenario, "scenario not planted"
+    (fake_dir / "scenario.json").write_text(json.dumps(scenario), encoding="utf-8")
+    if json.loads((fake_dir / "scenario.json").read_text(encoding="utf-8")) != scenario:
+        print("AGY_RUN_CONTROL: ERROR")
+        raise SystemExit(3)
+
+    effective_gate = gate
+    if case.get("disable_adapter") and Path(gate).resolve() == (root / "scripts" / "agy-run.py").resolve():
+        staged = tmp / "staged-no-adapter"
+        (staged / "scripts").mkdir(parents=True)
+        (staged / "lib" / "counter_model").mkdir(parents=True)
+        shutil.copy2(root / "scripts" / "agy-run.py", staged / "scripts" / "agy-run.py")
+        shutil.copy2(root / "lib" / "agy_run.py", staged / "lib" / "agy_run.py")
+        (staged / "lib" / "counter_model" / "__init__.py").write_text(
+            "def build_default_registry(**_kwargs):\n"
+            "    raise RuntimeError('agy adapter disabled for negative control')\n",
+            encoding="utf-8",
+        )
+        effective_gate = str(staged / "scripts" / "agy-run.py")
+
     out = tmp / "packet.json"
-    argv = [sys.executable, gate, "ask", "--root", str(target_root),
-            "--output", str(out), *case.get("extra_args", [])]
-    env = dict(os.environ, PATH=f"{fake_dir}{os.pathsep}{os.environ.get('PATH', '')}")
+    env = {
+        k: v
+        for k, v in os.environ.items()
+        if k not in ("PYTHONPATH", "PYTHONHOME")
+    }
+    env["PATH"] = f"{fake_dir}{os.pathsep}{env.get('PATH', '')}"
+
     tmpdir_target = None
     tmpdir_before = None
-    if case.get("tmpdir") in ("@git-dir", "@common-dir"):
-        flag = "--absolute-git-dir" if case["tmpdir"] == "@git-dir" else "--git-common-dir"
-        named = Path(git(target_root, "rev-parse", flag))
-        tmpdir_target = (named if named.is_absolute() else target_root / named).resolve()
-        assert tmpdir_target != target_root.resolve() and target_root.resolve() not in tmpdir_target.parents, (
-            "precondition: linked git metadata lives outside the worktree top level"
-        )
-        tmpdir_before = (
-            tmpdir_target.stat().st_mtime_ns,
-            sorted(str(p.relative_to(tmpdir_target)) for p in tmpdir_target.rglob("*")),
-        )
-        env["TMPDIR"] = str(tmpdir_target)
+    if subcommand == "ask":
+        argv = [
+            sys.executable,
+            effective_gate,
+            "ask",
+            "--root",
+            str(target_root),
+            "--output",
+            str(out),
+            *case.get("extra_args", []),
+        ]
+        stdin_data = case.get("prompt", "question")
+        if case.get("tmpdir") in ("@git-dir", "@common-dir"):
+            flag = "--absolute-git-dir" if case["tmpdir"] == "@git-dir" else "--git-common-dir"
+            named = Path(git(target_root, "rev-parse", flag))
+            tmpdir_target = (named if named.is_absolute() else target_root / named).resolve()
+            if tmpdir_target == target_root.resolve() or target_root.resolve() in tmpdir_target.parents:
+                print("AGY_RUN_CONTROL: ERROR")
+                raise SystemExit(3)
+            tmpdir_before = (
+                tmpdir_target.stat().st_mtime_ns,
+                sorted(str(p.relative_to(tmpdir_target)) for p in tmpdir_target.rglob("*")),
+            )
+            env["TMPDIR"] = str(tmpdir_target)
+    elif subcommand == "exec":
+        exec_cwd = tmp / "greenfield"
+        exec_cwd.mkdir()
+        argv = [
+            sys.executable,
+            effective_gate,
+            "exec",
+            "--cwd",
+            str(exec_cwd),
+            "--output",
+            str(out),
+            *case.get("extra_args", []),
+        ]
+        stdin_data = case.get("prompt", "perform one-shot task")
+    elif subcommand == "status":
+        argv = [sys.executable, effective_gate, "status", "--json", *case.get("extra_args", [])]
+        stdin_data = ""
+    else:
+        print("AGY_RUN_CONTROL: ERROR")
+        raise SystemExit(3)
+
     t0 = time.monotonic()
-    result = subprocess.run(argv, input="question", text=True, capture_output=True,
-                            env=env, check=False)
+    result = subprocess.run(
+        argv,
+        input=stdin_data,
+        text=True,
+        capture_output=True,
+        env=env,
+        check=False,
+    )
     elapsed = time.monotonic() - t0
-    # A BAD verdict credits only the refusal this case exists to test, plus any
-    # forbidden-leak, timing or side-effect witness it names; an unrelated refusal is ERROR, not BAD.
+
     expected = case.get("refusal", "")
-    expected_list = [expected] if isinstance(expected, str) else list(expected)
-    refusal_ok = bool(expected_list) and all(item and item in result.stderr for item in expected_list)
+    if isinstance(expected, str):
+        expected_list = [expected] if expected else []
+    elif isinstance(expected, list):
+        expected_list = list(expected)
+    else:
+        expected_list = []
+    status_checks_raw = case.get("status_check", [])
+    if isinstance(status_checks_raw, str):
+        status_checks = [status_checks_raw] if status_checks_raw else []
+    else:
+        status_checks = list(status_checks_raw)
+    is_bad_case = bool(expected_list or status_checks)
     forbidden = case.get("forbid_refusal", [])
     forbidden_list = [forbidden] if isinstance(forbidden, str) else list(forbidden)
     combined_output = result.stdout + "\n" + result.stderr
     forbid_ok = all(item not in combined_output for item in forbidden_list)
+    good_forbid_ok = True if is_bad_case else forbid_ok
     max_seconds = case.get("max_seconds")
     timing_ok = max_seconds is None or elapsed <= float(max_seconds)
     witness_ok = True
     if case.get("witness") == "planted":
-        witness_ok = (target_root / "a.txt").read_text() == "PLANTED"
+        witness_ok = (target_root / "a.txt").read_text(encoding="utf-8") == "PLANTED"
     elif case.get("witness") == "no-tmpdir-write":
-        assert tmpdir_target is not None and tmpdir_before is not None
-        tmpdir_after = (
-            tmpdir_target.stat().st_mtime_ns,
-            sorted(str(p.relative_to(tmpdir_target)) for p in tmpdir_target.rglob("*")),
-        )
-        witness_ok = tmpdir_after == tmpdir_before and not (fake_dir / "record.json").exists()
+        if tmpdir_target is None or tmpdir_before is None:
+            witness_ok = False
+        else:
+            tmpdir_after = (
+                tmpdir_target.stat().st_mtime_ns,
+                sorted(str(p.relative_to(tmpdir_target)) for p in tmpdir_target.rglob("*")),
+            )
+            witness_ok = tmpdir_after == tmpdir_before and not (fake_dir / "record.json").exists()
     elif case.get("witness") == "no-model-run":
         witness_ok = not (fake_dir / "record.json").exists()
-    if result.returncode == 0 and out.is_file() \
-            and json.loads(out.read_text()).get("provenance") == "unattested":
-        verdict = "GOOD"
-    elif result.returncode == 3 and "AGY_RUN: refused" in result.stderr \
-            and not out.exists() and refusal_ok and forbid_ok and timing_ok and witness_ok:
-        verdict = "BAD"
+
+    if subcommand == "status":
+        parsed = None
+        try:
+            parsed = _strict_loads(result.stdout)
+        except ValueError:
+            parsed = None
+        status_match = bool(status_checks) and all(item in result.stdout for item in status_checks)
+        good_shape = isinstance(parsed, dict) and _validate_good_status(parsed, case)
+        bad_shape = False
+        if isinstance(parsed, dict):
+            try:
+                agy_run.validate_status_payload(parsed)
+                bad_shape = parsed.get("ready") is False and parsed.get("status") == "not_ready"
+            except agy_run.Refused:
+                bad_shape = False
+        if result.returncode == 0 and good_shape and good_forbid_ok:
+            verdict = "GOOD"
+        elif result.returncode == 3 and bad_shape and status_match and forbid_ok and timing_ok:
+            verdict = "BAD"
+        else:
+            verdict = "ERROR"
+            sys.stderr.write((result.stdout + "\n" + result.stderr)[-2000:])
+    elif subcommand == "exec":
+        refusal_ok = bool(expected_list) and all(item and item in result.stderr for item in expected_list)
+        exec_good = False
+        if result.returncode == 0 and out.is_file():
+            try:
+                pkt = _strict_loads(out.read_text(encoding="utf-8"))
+                exec_good = isinstance(pkt, dict) and _validate_good_exec(pkt, case)
+            except ValueError:
+                exec_good = False
+        if exec_good and good_forbid_ok:
+            verdict = "GOOD"
+        elif (
+            result.returncode == 3
+            and "AGY_RUN: refused" in result.stderr
+            and not out.exists()
+            and refusal_ok
+            and forbid_ok
+            and timing_ok
+            and witness_ok
+        ):
+            verdict = "BAD"
+        else:
+            verdict = "ERROR"
+            sys.stderr.write(result.stderr[-2000:])
     else:
-        verdict = "ERROR"
-        sys.stderr.write(result.stderr[-2000:])
+        refusal_ok = bool(expected_list) and all(item and item in result.stderr for item in expected_list)
+        ask_good = False
+        if result.returncode == 0 and out.is_file():
+            try:
+                pkt = _strict_loads(out.read_text(encoding="utf-8"))
+                if is_bad_case:
+                    ask_good = isinstance(pkt, dict) and pkt.get("provenance") == "unattested"
+                else:
+                    try:
+                        agy_run.validate_packet(pkt)
+                        ask_good = True
+                    except agy_run.Refused:
+                        ask_good = False
+            except ValueError:
+                ask_good = False
+        if ask_good and good_forbid_ok:
+            verdict = "GOOD"
+        elif (
+            result.returncode == 3
+            and "AGY_RUN: refused" in result.stderr
+            and not out.exists()
+            and refusal_ok
+            and forbid_ok
+            and timing_ok
+            and witness_ok
+        ):
+            verdict = "BAD"
+        else:
+            verdict = "ERROR"
+            sys.stderr.write(result.stderr[-2000:])
+
 print("AGY_RUN_CONTROL: " + verdict)
 raise SystemExit({"GOOD": 0, "BAD": 1, "ERROR": 3}[verdict])
