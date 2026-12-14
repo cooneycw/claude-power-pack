@@ -1,0 +1,99 @@
+{
+  "branch": "feature-1929",
+  "counts": {
+    "accepted": 0,
+    "deferred": 0,
+    "rejected": 0
+  },
+  "counts_by_kind": {
+    "kinds": {
+      "correctness": 0,
+      "edge-case": 0,
+      "plan-bookkeeping": 0,
+      "security": 0,
+      "simplification": 0,
+      "test-adequacy": 0,
+      "unstated": 0
+    },
+    "report_record": 4,
+    "scope": "selected_report"
+  },
+  "head": "9ca0affebe6fec4a7f949d39fe9fe7b7c14c8a09",
+  "implementer": "codex/gpt-6.2-sol",
+  "implementer_evidence": {
+    "kind": "thread_id",
+    "models": [
+      "codex/gpt-6.2-sol"
+    ],
+    "rollout": "2026/12/14/rollout-2026-12-14T00-00-00-impl-codex-1.jsonl",
+    "runtime": "codex",
+    "sources": [
+      {
+        "bytes": 264,
+        "path": "2026/12/14/rollout-2026-12-14T00-00-00-impl-codex-1.jsonl",
+        "sha256": "88b7f98bbcd61c6017cceeb7829e7bfa38199f83a1c6ad8f38e068796d8ef60e"
+      }
+    ],
+    "thread_id": "impl-codex-1"
+  },
+  "issue": "1929",
+  "local_credentials": "unknown",
+  "network": "unverified",
+  "passes": 1,
+  "recorded_at": "2026-12-14T00:00:00Z",
+  "red_cases": {
+    "already_covered": 0,
+    "proposed": 0
+  },
+  "reviewed_artifact": {
+    "base_sha": "52d58eaae153241dbf9ead786ac51afef1a9ae25",
+    "merge_base": "52d58eaae153241dbf9ead786ac51afef1a9ae25",
+    "method": "runtime-head",
+    "patch_sha256": "442b64206e92a8547387594231555dd94dc007002eb39bc08b007768bcf73946",
+    "report_record": 4,
+    "target_head": "9ca0affebe6fec4a7f949d39fe9fe7b7c14c8a09",
+    "tree_observation": {
+      "after": {
+        "clean": true,
+        "content_hash": "971b9f187572155b1167548cd8c02c8107810f2bf25d1da0d1ce625a5fb0a9a1",
+        "head": "9ca0affebe6fec4a7f949d39fe9fe7b7c14c8a09",
+        "paths": 1,
+        "tree": "748d0f1129fe5214add5cefcf200f05dfe97d758"
+      },
+      "before": {
+        "clean": true,
+        "content_hash": "971b9f187572155b1167548cd8c02c8107810f2bf25d1da0d1ce625a5fb0a9a1",
+        "head": "9ca0affebe6fec4a7f949d39fe9fe7b7c14c8a09",
+        "paths": 1,
+        "tree": "748d0f1129fe5214add5cefcf200f05dfe97d758"
+      },
+      "measurements": {
+        "exec_log_sha256": null,
+        "network": "unverified",
+        "network_source": "unverified",
+        "scope": "full"
+      },
+      "version": 1
+    }
+  },
+  "reviewer": "claude/claude-opus-5-5",
+  "reviewer_evidence": {
+    "kind": "session_id",
+    "models": [
+      "claude/claude-opus-5-5"
+    ],
+    "runtime": "claude",
+    "session_id": "rev-claude-1",
+    "sources": [
+      {
+        "bytes": 737,
+        "path": "-home-fixture-project/rev-claude-1.jsonl",
+        "sha256": "c5835a39cf346be00f0bbbd92930cae9f3edc0b15cf646ddff205bf77d5373e7"
+      }
+    ],
+    "transcript": "-home-fixture-project/rev-claude-1.jsonl"
+  },
+  "schema": 5,
+  "scope": "full",
+  "status": "ran"
+}

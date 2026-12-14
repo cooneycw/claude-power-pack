@@ -513,6 +513,13 @@ def bundle_source(tmp_path: Path) -> Path:
         dest = src / name
         dest.write_bytes((ROOT / "scripts" / name).read_bytes())
         dest.chmod(0o755)
+    lib_dest = bundle / "lib" / "counter_model"
+    lib_dest.mkdir(parents=True)
+    prov_lines = ["# Mirror provenance\n\n"]
+    for mod in ("__init__.py", "adapter.py", "claude.py", "codex.py"):
+        (lib_dest / mod).write_bytes((ROOT / "lib" / "counter_model" / mod).read_bytes())
+        prov_lines.append(f"- `lib/counter_model/{mod}`\n")
+    (bundle / "PROVENANCE.md").write_text("".join(prov_lines), encoding="utf-8")
     _write_manifest(src)
     return src
 
@@ -681,9 +688,13 @@ def test_the_GENERATED_manifest_is_accepted_by_the_INSTALLER(tmp_path: Path):
     bundle = tmp_path / "bundle"
     bundle.mkdir()
     (bundle / "SKILL.md").write_bytes((generated / "SKILL.md").read_bytes())
+    if (generated / "PROVENANCE.md").is_file():
+        (bundle / "PROVENANCE.md").write_bytes((generated / "PROVENANCE.md").read_bytes())
     import shutil
 
     shutil.copytree(generated / "scripts", bundle / "scripts")
+    if (generated / "lib").is_dir():
+        shutil.copytree(generated / "lib", bundle / "lib")
     proc = _run(home=tmp_path / "home", source=bundle / "scripts")
     assert _manifest_state(proc) == "verified", (
         "the generated manifest was not accepted by the installer - the writer "

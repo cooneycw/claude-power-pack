@@ -162,6 +162,13 @@ class CodexAdapter:
 
         sources = (*request.pre_sources, source)
         observed_paths = (*request.pre_observed_paths, path)
+        for record in records:
+            rec_type = record.get("type")
+            if rec_type in ("response_item", "event_msg", "turn_context", "session_meta"):
+                if "payload" in record and not isinstance(record["payload"], dict):
+                    raise EvidenceUnknown(
+                        f"malformed Codex {rec_type} record: payload must be an object"
+                    )
         flow_scope: dict[str, Any] | None = None
         flow_args = request.options.get("flow_args")
         if request.role == "implementer" and flow_args is not None:
