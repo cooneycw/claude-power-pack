@@ -503,3 +503,100 @@ def test_unwritable_refs_tags_reports_checkout_not_writable(
         subprocess.run(["chmod", "u+w", str(tags_dir)], check=True)
     assert _verdict(result) == "unknown: fetch failed (checkout not writable)"
     assert result.returncode == 4
+
+
+def test_local_only_tag_survives_when_fetch_prune_is_enabled(
+    repos: tuple[Path, Path, Path],
+) -> None:
+    """Issue #2011: tag fetch must never prune local-only tags even under fetch.prune=true."""
+    _, seed, checkout = repos
+    tag_commit = _push_side_branch_release_tag(seed, "v16.0.0")
+    local_head = _git(checkout, "rev-parse", "HEAD")
+    _git(checkout, "tag", "local-scratch", local_head)
+    _git(checkout, "tag", "v0.1.0-local", local_head)
+    _git(checkout, "config", "fetch.prune", "true")
+    _git(checkout, "config", "fetch.pruneTags", "true")
+    _git(checkout, "config", "remote.origin.prune", "true")
+
+    result = _run(checkout)
+    assert _verdict(result) == "current", result.stdout + result.stderr
+    assert result.returncode == 0
+    assert _git(checkout, "rev-parse", "refs/tags/v16.0.0^{commit}") == tag_commit
+    assert _git(checkout, "rev-parse", "refs/tags/local-scratch^{commit}") == local_head
+    assert _git(checkout, "rev-parse", "refs/tags/v0.1.0-local^{commit}") == local_head
+
+
+def test_higher_local_only_tag_does_not_mask_origin_release_tag(
+    repos: tuple[Path, Path, Path],
+) -> None:
+    """Issue #2011: release selection uses origin-advertised tags, never a higher local-only tag."""
+    _, seed, checkout = repos
+    tag_commit = _push_side_branch_release_tag(seed, "v16.0.0")
+    local_head = _git(checkout, "rev-parse", "HEAD")
+    _git(checkout, "tag", "v99.0.0", local_head)
+
+    result = _run(checkout)
+    assert _verdict(result) == "current", result.stdout + result.stderr
+    assert result.returncode == 0
+    short = _git(checkout, "rev-parse", "--short", tag_commit)
+    assert f"Release tag: v16.0.0 ({short})" in result.stdout
+    assert "Release tag: v99.0.0" not in result.stdout
+    assert _git(checkout, "rev-parse", "refs/tags/v99.0.0^{commit}") == local_head
+
+
+def test_release_tag_pointing_to_blob_reports_unknown(
+    repos: tuple[Path, Path, Path],
+) -> None:
+    """Issue #2011: an origin release tag pointing to a non-commit object must fail closed."""
+    _, seed, checkout = repos
+    blob = subprocess.run(
+        ["git", "-C", str(seed), "hash-object", "-w", "--stdin"],
+        input="not a commit\n",
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.strip()
+    _git(seed, "tag", "v16.0.0", blob)
+    _git(seed, "push", "--quiet", "origin", "refs/tags/v16.0.0")
+
+    result = _run(checkout)
+    assert _verdict(result) == "unknown: release tag v16.0.0 does not resolve to a local commit"
+    assert result.returncode == 4
+
+
+def test_release_tag_enumeration_failure_reports_unknown_not_none(
+    repos: tuple[Path, Path, Path], tmp_path: Path
+) -> None:
+    """Issue #2011: ls-remote failure must report unknown (exit 4), never Release tag: none."""
+    _, seed, checkout = repos
+    _push_side_branch_release_tag(seed, "v16.0.0")
+    real_git = shutil.which("git")
+    assert real_git is not None
+    fake_bin = tmp_path / "fake-bin"
+    fake_bin.mkdir()
+    wrapper = fake_bin / "git"
+    wrapper.write_text(
+        f"#!/usr/bin/env bash\n"
+        f"for arg in \"$@\"; do\n"
+        f"  if [ \"$arg\" = \"ls-remote\" ]; then\n"
+        f"    echo 'fatal: simulated ls-remote failure' >&2\n"
+        f"    exit 128\n"
+        f"  fi\n"
+        f"done\n"
+        f"exec {real_git!r} \"$@\"\n",
+        encoding="utf-8",
+    )
+    wrapper.chmod(0o755)
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    env["PATH"] = f"{fake_bin}:{env.get('PATH', '')}"
+    result = subprocess.run(
+        ["bash", str(SCRIPT), "--path", str(checkout)],
+        capture_output=True,
+        text=True,
+        env=env,
+    )
+    verdict = _verdict(result)
+    assert verdict.startswith("unknown: release tag lookup failed"), result.stdout + result.stderr
+    assert "simulated ls-remote failure" in verdict
+    assert "Release tag: none" not in result.stdout
+    assert result.returncode == 4

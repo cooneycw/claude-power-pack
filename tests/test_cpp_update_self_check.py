@@ -116,7 +116,9 @@ def _step3_block(text: str) -> str:
     return block.group(1)
 
 
-def _init_remote_with_side_branch_tag(tmp_path: Path, tag: str = "v14.0.0") -> tuple[Path, Path, str]:
+def _init_remote_with_side_branch_tag(
+    tmp_path: Path, tag: str = "v14.0.0"
+) -> tuple[Path, Path, Path, str]:
     origin = tmp_path / "origin.git"
     subprocess.run(
         ["git", "init", "--quiet", "--bare", "--initial-branch=main", str(origin)],
@@ -127,6 +129,7 @@ def _init_remote_with_side_branch_tag(tmp_path: Path, tag: str = "v14.0.0") -> t
     subprocess.run(["git", "clone", "--quiet", str(origin), str(seed)], check=True, capture_output=True)
     _git(seed, "checkout", "--quiet", "-b", "main")
     _commit(seed, "CLAUDE.md", "Current version: 14.0.0\n", "base")
+    _commit(seed, "README.md", "base readme\n", "readme")
     _git(seed, "push", "--quiet", "origin", "main")
     checkout = tmp_path / "checkout"
     subprocess.run(["git", "clone", "--quiet", str(origin), str(checkout)], check=True, capture_output=True)
@@ -136,14 +139,36 @@ def _init_remote_with_side_branch_tag(tmp_path: Path, tag: str = "v14.0.0") -> t
     _git(seed, "push", "--quiet", "origin", f"refs/tags/{tag}")
     tag_commit = _git(seed, "rev-parse", f"refs/tags/{tag}^{{commit}}")
     _git(seed, "checkout", "--quiet", "main")
-    return origin, checkout, tag_commit
+    return origin, seed, checkout, tag_commit
+
+
+def _run_step3(
+    text: str, checkout: Path, home: Path, *, behind: str, extra_path: Path | None = None
+) -> subprocess.CompletedProcess[str]:
+    path_env = os.environ.get("PATH", "")
+    if extra_path is not None:
+        path_env = f"{extra_path}:{path_env}"
+    return subprocess.run(
+        ["bash", "-c", _step3_block(text)],
+        env={
+            "CPP_DIR": str(checkout),
+            "BEHIND": behind,
+            "PATH": path_env,
+            "HOME": str(home),
+        },
+        capture_output=True,
+        text=True,
+    )
 
 
 def test_update_md_step3_fetches_side_branch_release_tag_and_reports_it(tmp_path: Path) -> None:
     """Issue #2011: Step 3 fetches release tags non-forcefully and verifies the newest tag commit."""
     text = DOC.read_text(encoding="utf-8")
-    assert "Release tag:" in text[text.index("## Step 10"):], "Step 10 report must include Release tag"
-    _, checkout, tag_commit = _init_remote_with_side_branch_tag(tmp_path, "v14.0.0")
+    step10 = text[text.index("## Step 10"):]
+    assert "Release tag:" in step10 and '"unknown"' in step10, (
+        "Step 10 report must include Release tag with unknown disposition"
+    )
+    _, _, checkout, tag_commit = _init_remote_with_side_branch_tag(tmp_path, "v14.0.0")
     before = subprocess.run(
         ["git", "-C", str(checkout), "cat-file", "-t", tag_commit],
         capture_output=True,
@@ -151,12 +176,7 @@ def test_update_md_step3_fetches_side_branch_release_tag_and_reports_it(tmp_path
     )
     assert before.returncode != 0
 
-    proc = subprocess.run(
-        ["bash", "-c", _step3_block(text)],
-        env={"CPP_DIR": str(checkout), "PATH": os.environ.get("PATH", ""), "HOME": str(tmp_path)},
-        capture_output=True,
-        text=True,
-    )
+    proc = _run_step3(text, checkout, tmp_path, behind="1")
     assert proc.returncode == 0, proc.stdout + proc.stderr
     short = _git(checkout, "rev-parse", "--short", tag_commit)
     assert f"Release tag: v14.0.0 ({short})" in proc.stdout
@@ -165,16 +185,129 @@ def test_update_md_step3_fetches_side_branch_release_tag_and_reports_it(tmp_path
 
 def test_update_md_step3_refuses_to_clobber_diverged_local_tag(tmp_path: Path) -> None:
     text = DOC.read_text(encoding="utf-8")
-    _, checkout, _ = _init_remote_with_side_branch_tag(tmp_path, "v14.0.0")
+    _, _, checkout, _ = _init_remote_with_side_branch_tag(tmp_path, "v14.0.0")
     local_head = _git(checkout, "rev-parse", "HEAD")
     _git(checkout, "tag", "v14.0.0", local_head)
 
-    proc = subprocess.run(
-        ["bash", "-c", _step3_block(text)],
-        env={"CPP_DIR": str(checkout), "PATH": os.environ.get("PATH", ""), "HOME": str(tmp_path)},
+    proc = _run_step3(text, checkout, tmp_path, behind="0")
+    assert proc.returncode == 4, proc.stdout + proc.stderr
+    assert "Release tag: unknown" in proc.stdout
+    assert "refusing to clobber diverged local tags" in proc.stdout
+    assert "Updated:" not in proc.stdout
+    assert _git(checkout, "rev-parse", "refs/tags/v14.0.0^{commit}") == local_head
+
+
+def test_update_md_step3_behind_zero_skips_stash_and_pull(tmp_path: Path) -> None:
+    """Issue #2011: BEHIND=0 executes the tag-only path without stashing or running git pull."""
+    text = DOC.read_text(encoding="utf-8")
+    _, seed, checkout, tag_commit = _init_remote_with_side_branch_tag(tmp_path, "v16.0.0")
+    # Advance origin/main so a pull would move HEAD, and dirty a tracked file so stashing would push a stash.
+    _commit(seed, "CLAUDE.md", "Current version: 16.0.0\n", "advance main")
+    _git(seed, "push", "--quiet", "origin", "main")
+    head_before = _git(checkout, "rev-parse", "HEAD")
+    dirty_file = checkout / "README.md"
+    dirty_file.write_text("local dirty edit\n", encoding="utf-8")
+
+    proc = _run_step3(text, checkout, tmp_path, behind="0")
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert _git(checkout, "rev-parse", "HEAD") == head_before, "BEHIND=0 must not run git pull"
+    assert _git(checkout, "stash", "list") == "", "BEHIND=0 must not stash dirty files"
+    assert dirty_file.read_text(encoding="utf-8") == "local dirty edit\n"
+    short = _git(checkout, "rev-parse", "--short", tag_commit)
+    assert f"Release tag: v16.0.0 ({short})" in proc.stdout
+    assert _git(checkout, "cat-file", "-t", tag_commit) == "commit"
+
+
+def test_update_md_step3_preserves_local_only_tag_under_prune_and_selects_origin_tag(
+    tmp_path: Path,
+) -> None:
+    """Issue #2011: Step 3 preserves local-only tags under fetch.prune=true and reports origin's tag."""
+    text = DOC.read_text(encoding="utf-8")
+    _, _, checkout, tag_commit = _init_remote_with_side_branch_tag(tmp_path, "v16.0.0")
+    local_head = _git(checkout, "rev-parse", "HEAD")
+    _git(checkout, "tag", "v99.0.0", local_head)
+    _git(checkout, "config", "fetch.prune", "true")
+    _git(checkout, "config", "fetch.pruneTags", "true")
+    _git(checkout, "config", "remote.origin.prune", "true")
+
+    proc = _run_step3(text, checkout, tmp_path, behind="0")
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    short = _git(checkout, "rev-parse", "--short", tag_commit)
+    assert f"Release tag: v16.0.0 ({short})" in proc.stdout
+    assert "Release tag: v99.0.0" not in proc.stdout
+    assert _git(checkout, "rev-parse", "refs/tags/v99.0.0^{commit}") == local_head
+
+
+def test_update_md_step3_failed_pull_is_not_masked_by_tag_fetch_and_restores_stash(
+    tmp_path: Path,
+) -> None:
+    """Issue #2011: a failed git pull must still fail closed and restore STASH_SHA even when tag fetch succeeds."""
+    text = DOC.read_text(encoding="utf-8")
+    _, seed, checkout, _ = _init_remote_with_side_branch_tag(tmp_path, "v16.0.0")
+    # Create a real non-fast-forward divergence so `git pull` fails cleanly under pull.ff=only.
+    _commit(seed, "CLAUDE.md", "Current version: 16.0.0\n", "remote main move")
+    _git(seed, "push", "--quiet", "origin", "main")
+    _commit(checkout, "CLAUDE.md", "Current version: 14.0.1-local\n", "local divergent commit")
+    _git(checkout, "config", "pull.ff", "only")
+    dirty_file = checkout / "README.md"
+    dirty_file.write_text("uncommitted work to keep\n", encoding="utf-8")
+
+    proc = _run_step3(text, checkout, tmp_path, behind="1")
+    assert proc.returncode == 4, proc.stdout + proc.stderr
+    assert "ERROR: git pull origin main failed" in proc.stdout
+    assert "Updated:" not in proc.stdout
+    assert dirty_file.read_text(encoding="utf-8") == "uncommitted work to keep\n"
+
+
+def test_update_md_step3_fails_closed_on_invalid_tag_target_and_enumeration_failure(
+    tmp_path: Path,
+) -> None:
+    """Issue #2011: Step 3 exits 4 with Release tag: unknown on blob tag targets or ls-remote errors."""
+    text = DOC.read_text(encoding="utf-8")
+
+    # Subcase A: origin's newest v* tag points to a blob rather than a commit.
+    sub_a = tmp_path / "invalid-target"
+    sub_a.mkdir()
+    _, seed_a, checkout_a, _ = _init_remote_with_side_branch_tag(sub_a, "v14.0.0")
+    blob = subprocess.run(
+        ["git", "-C", str(seed_a), "hash-object", "-w", "--stdin"],
+        input="not a commit\n",
         capture_output=True,
         text=True,
+        check=True,
+    ).stdout.strip()
+    _git(seed_a, "tag", "v16.0.0", blob)
+    _git(seed_a, "push", "--quiet", "origin", "refs/tags/v16.0.0")
+
+    proc_a = _run_step3(text, checkout_a, sub_a, behind="0")
+    assert proc_a.returncode == 4, proc_a.stdout + proc_a.stderr
+    assert "Release tag: unknown" in proc_a.stdout
+    assert "Updated:" not in proc_a.stdout and "Tags synced" not in proc_a.stdout
+
+    # Subcase B: ls-remote fails during tag enumeration.
+    sub_b = tmp_path / "enum-failure"
+    sub_b.mkdir()
+    _, _, checkout_b, _ = _init_remote_with_side_branch_tag(sub_b, "v16.0.0")
+    real_git = shutil.which("git")
+    assert real_git is not None
+    fake_bin = sub_b / "fake-bin"
+    fake_bin.mkdir()
+    wrapper = fake_bin / "git"
+    wrapper.write_text(
+        f"#!/usr/bin/env bash\n"
+        f"for arg in \"$@\"; do\n"
+        f"  if [ \"$arg\" = \"ls-remote\" ]; then\n"
+        f"    echo 'fatal: simulated ls-remote failure' >&2\n"
+        f"    exit 128\n"
+        f"  fi\n"
+        f"done\n"
+        f"exec {real_git!r} \"$@\"\n",
+        encoding="utf-8",
     )
-    assert proc.returncode == 4, proc.stdout + proc.stderr
-    assert "refusing to clobber diverged local tags" in proc.stdout
-    assert _git(checkout, "rev-parse", "refs/tags/v14.0.0^{commit}") == local_head
+    wrapper.chmod(0o755)
+
+    proc_b = _run_step3(text, checkout_b, sub_b, behind="0", extra_path=fake_bin)
+    assert proc_b.returncode == 4, proc_b.stdout + proc_b.stderr
+    assert "Release tag: unknown" in proc_b.stdout
+    assert "Release tag: none" not in proc_b.stdout
+    assert "Updated:" not in proc_b.stdout and "Tags synced" not in proc_b.stdout
