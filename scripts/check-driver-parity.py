@@ -20,7 +20,7 @@ from pathlib import Path
 
 FLOW = ".claude/commands/flow/auto.md"
 POLICY = "docs/agents/driver-parity.json"
-DRIVERS = ("codex", "qwen", "gemma")
+DRIVERS = ("codex", "qwen", "gemma", "copilot")
 VERBS = frozenset({"approve", "compliance"})
 FLOOR = 23
 HELPER = re.compile(r"(?:^|/)scripts/([\w-]+\.(?:py|sh))$")
@@ -763,7 +763,8 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     emit_nonexecuting()
     print("DRIVER_PARITY_SCOPE: helper/plan-record-verb membership; not flags, ordering or live execution")
-    print("DRIVER_PARITY_MIRRORS: flow-auto checked; codex-auto/qwen-auto/gemma-auto intentionally unpackaged")
+    unpackaged_names = "/".join(f"{driver}-auto" for driver in DRIVERS)
+    print(f"DRIVER_PARITY_MIRRORS: flow-auto checked; {unpackaged_names} intentionally unpackaged")
     for problem in missing:
         print(f"DRIVER_PARITY_MISSING: {problem}")
     print(

@@ -1,0 +1,1 @@
+{"mode": "status", "status_raw": "{\"remainingRequests\":3,\"remainingRequests\":9,\"usedRequests\":1,\"environment\":\"dev\",\"session_id\":17,\"generation\":3,\"registration_id\":\"44444444-4444-4444-8444-444444444444\",\"note\":\"PLANTED_DUPLICATE_KEY_SECRET\"}", "expect_stderr": "duplicate JSON keys", "forbid_refusal": ["PLANTED_DUPLICATE_KEY_SECRET"]}
