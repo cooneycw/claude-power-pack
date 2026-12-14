@@ -1,0 +1,83 @@
+{
+  "gate": "scripts/counter-model-receipt.py",
+  "invocation": [
+    "python3",
+    "controls/counter-model-adapter/run-case.py",
+    "{case}",
+    "{gate}"
+  ],
+  "good_exit": 0,
+  "good_signal": "^COUNTER_MODEL_ADAPTER_CONTROL: GOOD$",
+  "detect_signal": "^COUNTER_MODEL_ADAPTER_CONTROL: (REFUSED|UNKNOWN)$",
+  "limits": "Offline contract control for the lib/counter_model/ runtime-evidence adapter interface (#1929) loaded through scripts/counter-model-receipt.py. Proves genuine Claude and Codex fixtures succeed through AdapterRegistry, fabricated/unobserved identities (missing sources, zero sha256, plausible nonzero sha256 with nonexistent file and empty records, real file bytes paired with fabricated records, or caller-supplied model option) return REFUSED (EvidenceRefused, expected_exit 1), and absent or registered-but-unavailable adapters return UNKNOWN (EvidenceUnknown, expected_exit 2), never success. Does not exercise live harness CLIs or full git enrolment (covered by sibling controls and tests/test_counter_model_adapter.py).",
+  "cases": [
+    {
+      "name": "good-claude",
+      "input": "cases/good-claude",
+      "expect": "GOOD"
+    },
+    {
+      "name": "good-codex",
+      "input": "cases/good-codex",
+      "expect": "GOOD"
+    },
+    {
+      "name": "bad-fabricated-no-source",
+      "input": "cases/bad-fabricated-no-source",
+      "expect": "BAD",
+      "expected_exit": 1
+    },
+    {
+      "name": "bad-fabricated-caller-model",
+      "input": "cases/bad-fabricated-caller-model",
+      "expect": "BAD",
+      "expected_exit": 1
+    },
+    {
+      "name": "bad-fabricated-zero-sha",
+      "input": "cases/bad-fabricated-zero-sha",
+      "expect": "BAD",
+      "expected_exit": 1
+    },
+    {
+      "name": "bad-fabricated-metadata",
+      "input": "cases/bad-fabricated-metadata",
+      "expect": "BAD",
+      "expected_exit": 1
+    },
+    {
+      "name": "bad-fabricated-records-real-file",
+      "input": "cases/bad-fabricated-records-real-file",
+      "expect": "BAD",
+      "expected_exit": 1
+    },
+    {
+      "name": "bad-fabricated-unrelated-record-model",
+      "input": "cases/bad-fabricated-unrelated-record-model",
+      "expect": "BAD",
+      "expected_exit": 1
+    },
+    {
+      "name": "bad-unavailable-adapter",
+      "input": "cases/bad-unavailable-adapter",
+      "expect": "BAD",
+      "expected_exit": 2
+    },
+    {
+      "name": "bad-registered-unavailable-adapter",
+      "input": "cases/bad-registered-unavailable-adapter",
+      "expect": "BAD",
+      "expected_exit": 2
+    }
+  ],
+  "anchors": [
+    {
+      "kind": "constructed",
+      "sha": "-",
+      "origin": "new generic runtime-evidence adapter interface, #1929",
+      "path": "anchors/blind.py",
+      "sha256": "d260ea60d2d1f0f23cf9e6e6810ce56f7bd801e51766196cac53b14bea5c1051",
+      "why": "Omits anti-fabrication source/artifact/option verification and falls back to a fabricated identity on absent and unavailable adapters, so it agrees on GOOD cases and misses every BAD case."
+    }
+  ]
+}

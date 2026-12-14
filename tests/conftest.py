@@ -261,6 +261,7 @@ def isolate_flow_wave_lineage(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
     # CODEX_THREAD_ID, which the registry records and the mailbox acts on
     # (#2072). Host harness identity stays out unless a test supplies it.
     monkeypatch.delenv("CODEX_THREAD_ID", raising=False)
+    monkeypatch.delenv("ANTIGRAVITY_CONVERSATION_ID", raising=False)
     # ...and no test may reach the host's real `codex queue` by accident: a
     # stray send to a Codex role would start a real, tool-capable turn in
     # whatever session owns that thread (counter-model review, #2072). Tests
