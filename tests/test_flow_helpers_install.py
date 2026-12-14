@@ -73,7 +73,8 @@ def plugin_source(tmp_path: Path) -> Path:
         dest.write_bytes((ROOT / "scripts" / name).read_bytes())
         dest.chmod(0o644 if name.endswith(".json") else 0o755)
     shutil.copytree(ROOT / "lib" / "counter_model", tmp_path / "plugin" / "lib" / "counter_model")
-    shutil.copy2(ROOT / "lib" / "claude_run.py", tmp_path / "plugin" / "lib" / "claude_run.py")
+    for crname in ("claude_run.py", "claude_run.MANIFEST.sha256"):
+        shutil.copy2(ROOT / "lib" / crname, tmp_path / "plugin" / "lib" / crname)
     return src
 
 
@@ -114,12 +115,15 @@ def test_checkout_source_symlinks(tmp_path: Path):
     # A checkout-shaped source: CLAUDE.md + .claude/commands one level above scripts/.
     checkout = tmp_path / "cpp"
     (checkout / "scripts").mkdir(parents=True)
+    (checkout / "lib").mkdir(parents=True)
     (checkout / ".claude" / "commands").mkdir(parents=True)
     (checkout / "CLAUDE.md").write_text("# CPP\n")
     for name in HELPERS:
         dest = checkout / "scripts" / name
         dest.write_bytes((ROOT / "scripts" / name).read_bytes())
         dest.chmod(0o755)
+    for crname in ("claude_run.py", "claude_run.MANIFEST.sha256"):
+        (checkout / "lib" / crname).write_bytes((ROOT / "lib" / crname).read_bytes())
 
     home = tmp_path / "home"
     proc = _run(home=home, source=checkout / "scripts")
@@ -956,6 +960,7 @@ def test_checkout_install_with_tracked_modes_checks_ok(tmp_path: Path):
     # installed, then reported stale forever (#2021 counter-model review).
     checkout = tmp_path / "cpp"
     (checkout / "scripts").mkdir(parents=True)
+    (checkout / "lib").mkdir(parents=True)
     (checkout / ".claude" / "commands").mkdir(parents=True)
     (checkout / "CLAUDE.md").write_text("# CPP\n")
     for name in HELPERS:
@@ -963,6 +968,8 @@ def test_checkout_install_with_tracked_modes_checks_ok(tmp_path: Path):
         dest = checkout / "scripts" / name
         dest.write_bytes(src.read_bytes())
         dest.chmod(0o755 if os.access(src, os.X_OK) else 0o644)
+    for crname in ("claude_run.py", "claude_run.MANIFEST.sha256"):
+        (checkout / "lib" / crname).write_bytes((ROOT / "lib" / crname).read_bytes())
     home = tmp_path / "home"
     assert _run(home=home, source=checkout / "scripts").returncode == 0
     check = _run("--check", home=home, source=checkout / "scripts")
@@ -1090,3 +1097,111 @@ def test_plugin_source_missing_counter_model_lib_fails_closed(tmp_path: Path, pl
     assert "codex.py missing" in proc.stderr
     assert (home / ".claude" / "scripts" / "flow-start-resolve.sh").read_bytes() == original_helper
     assert (home / ".claude" / "lib" / "counter_model" / "codex.py").read_bytes() == original_codex
+
+
+def test_plugin_source_missing_claude_run_lib_and_check_missing_installed(
+    tmp_path: Path, plugin_source: Path
+):
+    """Plugin/bundle installs copy lib/claude_run.py + manifest and detect removal on --check (#2061)."""
+    home = tmp_path / "home"
+    proc = _run(home=home, source=plugin_source)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    installed_lib = home / ".claude" / "lib" / "claude_run.py"
+    installed_manifest = home / ".claude" / "lib" / "claude_run.MANIFEST.sha256"
+    assert installed_lib.is_file()
+    assert installed_manifest.is_file()
+    installed_lib.unlink()
+    checked = _run("--check", home=home, source=plugin_source)
+    assert checked.returncode == 1, checked.stdout + checked.stderr
+    assert _verdict(checked) == "missing"
+    assert "MISSING lib/claude_run.py" in checked.stdout
+
+    # Re-install then delete source lib/claude_run.py -> fails closed without mutating target.
+    assert _run(home=home, source=plugin_source).returncode == 0
+    original = installed_lib.read_bytes()
+    (plugin_source.parent / "lib" / "claude_run.py").unlink()
+    failed = _run(home=home, source=plugin_source)
+    assert failed.returncode == 2, failed.stdout + failed.stderr
+    assert _verdict(failed) == "error"
+    assert installed_lib.read_bytes() == original
+
+
+@pytest.mark.parametrize("missing_file", ["claude_run.py", "claude_run.MANIFEST.sha256"])
+def test_checkout_source_missing_claude_run_lib_or_manifest_fails_closed(
+    tmp_path: Path, missing_file: str
+):
+    """Checkout symlink install and --check require lib/claude_run.py and manifest (#2061)."""
+    checkout = tmp_path / "cpp"
+    (checkout / "scripts").mkdir(parents=True)
+    (checkout / "lib").mkdir(parents=True)
+    (checkout / ".claude" / "commands").mkdir(parents=True)
+    (checkout / "CLAUDE.md").write_text("# CPP\n", encoding="utf-8")
+    for name in HELPERS:
+        src = ROOT / "scripts" / name
+        dest = checkout / "scripts" / name
+        dest.write_bytes(src.read_bytes())
+        dest.chmod(0o755 if os.access(src, os.X_OK) else 0o644)
+    for crname in ("claude_run.py", "claude_run.MANIFEST.sha256"):
+        (checkout / "lib" / crname).write_bytes((ROOT / "lib" / crname).read_bytes())
+
+    (checkout / "lib" / missing_file).unlink()
+    home = tmp_path / "home"
+    proc = _run(home=home, source=checkout / "scripts")
+    assert proc.returncode == 2, proc.stdout + proc.stderr
+    assert _verdict(proc) == "error"
+    assert missing_file in proc.stderr
+    assert not (home / ".claude" / "scripts" / "claude-run.py").exists()
+
+    checked = _run("--check", home=home, source=checkout / "scripts")
+    assert checked.returncode == 2, checked.stdout + checked.stderr
+    assert _verdict(checked) == "error"
+    assert missing_file in checked.stderr
+
+
+@pytest.mark.parametrize("defect", ["missing-lib", "missing-manifest", "stale-lib"])
+def test_checkout_check_from_intact_checkout_b_detects_broken_installed_checkout_a(
+    tmp_path: Path, defect: str
+):
+    """Checking from intact checkout B must inspect installed claude-run.py's resolved checkout A
+    lib/claude_run.py and manifest, never reporting ok on a broken install (#2061)."""
+
+    def _make_checkout(name: str) -> Path:
+        co = tmp_path / name
+        (co / "scripts").mkdir(parents=True)
+        (co / "lib").mkdir(parents=True)
+        (co / ".claude" / "commands").mkdir(parents=True)
+        (co / "CLAUDE.md").write_text("# CPP\n", encoding="utf-8")
+        for helper in HELPERS:
+            src = ROOT / "scripts" / helper
+            dest = co / "scripts" / helper
+            dest.write_bytes(src.read_bytes())
+            dest.chmod(0o755 if os.access(src, os.X_OK) else 0o644)
+        for crname in ("claude_run.py", "claude_run.MANIFEST.sha256"):
+            (co / "lib" / crname).write_bytes((ROOT / "lib" / crname).read_bytes())
+        return co
+
+    checkout_a = _make_checkout("checkout-a")
+    checkout_b = _make_checkout("checkout-b")
+    home = tmp_path / "home"
+    installed = _run(home=home, source=checkout_a / "scripts")
+    assert installed.returncode == 0, installed.stdout + installed.stderr
+    baseline = _run("--check", home=home, source=checkout_b / "scripts")
+    assert baseline.returncode == 0 and _verdict(baseline) == "ok", baseline.stdout + baseline.stderr
+
+    if defect == "missing-lib":
+        (checkout_a / "lib" / "claude_run.py").unlink()
+        expected_verdict, expected_line = "missing", "MISSING lib/claude_run.py"
+    elif defect == "missing-manifest":
+        (checkout_a / "lib" / "claude_run.MANIFEST.sha256").unlink()
+        expected_verdict, expected_line = "missing", "MISSING lib/claude_run.MANIFEST.sha256"
+    else:
+        (checkout_a / "lib" / "claude_run.py").write_text(
+            (checkout_a / "lib" / "claude_run.py").read_text(encoding="utf-8") + "\n# drift\n",
+            encoding="utf-8",
+        )
+        expected_verdict, expected_line = "stale", "STALE lib/claude_run.py"
+
+    checked = _run("--check", home=home, source=checkout_b / "scripts")
+    assert checked.returncode == 1, checked.stdout + checked.stderr
+    assert _verdict(checked) == expected_verdict, checked.stdout + checked.stderr
+    assert expected_line in checked.stdout, checked.stdout

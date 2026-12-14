@@ -9,18 +9,25 @@ Exit 2: usage error.
 from __future__ import annotations
 
 import argparse
+import os
 import sys
+import traceback
 from pathlib import Path
+from typing import Any
 
 sys.dont_write_bytecode = True
 
 ROOT = Path(__file__).resolve().parent.parent
 CLAUDE_RUN_ROOT = Path(__file__).resolve().parents[1]
 CLAUDE_RUN_LIB_MANIFEST = CLAUDE_RUN_ROOT / "lib" / "claude_run.MANIFEST.sha256"
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
 
-import lib.claude_run as claude_run  # noqa: E402
+
+def _load_claude_run() -> Any:
+    """Import paired lib.claude_run inside the protected entry-point boundary (#2061)."""
+    sys.path.insert(0, str(ROOT))
+    import lib.claude_run as claude_run
+
+    return claude_run
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -74,6 +81,7 @@ def _normalize_timeout_argv(raw_argv: list[str]) -> list[str]:
 
 
 def main(argv: list[str] | None = None) -> int:
+    claude_run = _load_claude_run()
     effective = _normalize_timeout_argv(sys.argv[1:] if argv is None else list(argv))
     args = _parser().parse_args(effective)
     try:
@@ -118,4 +126,29 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    # The exit status, on stderr, as the last line written (issue #1031); the
+    # traceback is printed BEFORE it so `2>&1 | tail -1` still shows the status.
+    _code = 1
+    try:
+        _code = main()
+    except SystemExit as _exc:          # argparse --help and argparse errors
+        _code = _exc.code if isinstance(_exc.code, int) else int(bool(_exc.code))
+    except BaseException:               # noqa: BLE001 - re-reported, then exited
+        traceback.print_exc()
+        _code = 1
+    _flush_failed = False
+    try:
+        sys.stdout.flush()
+    except BaseException:               # noqa: BLE001 - reported, then exited
+        traceback.print_exc()
+        _flush_failed = True
+        if _code == 0:
+            _code = 1
+    print(f"CLAUDE_RUN_EXIT={_code}", file=sys.stderr)
+    if _flush_failed:
+        try:
+            sys.stderr.flush()
+        except BaseException:           # noqa: BLE001 - nothing left to report with
+            pass
+        os._exit(_code)
+    raise SystemExit(_code)

@@ -2119,7 +2119,7 @@
         420
       ],
       "candidate": [
-        "cdb44f5fec0c3c5fd5b5b839071ca39328e8ca4e17c5b827bf27fa85c8358661",
+        "fc8f4d1d052357001cee41e67ae9fc2d7d9d26ad61411b7ae5cf3c62d1dff7a3",
         420
       ],
       "source_commit": "04b1ff510e3ba696a788a8d7dd5a4c35a9ac52b1",
@@ -2128,7 +2128,7 @@
     "flow-doctor/scripts/claude-run.py": {
       "baseline": null,
       "candidate": [
-        "fe699cc5c4c4fc77276042a63bcf5fa30f0fd0cc1d698c362c55d715698fdb2d",
+        "634aff8596b18f513e1d9791f0c51cce41a6f5883bdd1b0f44f980e06c47fd6e",
         493
       ],
       "source_commit": "04b1ff510e3ba696a788a8d7dd5a4c35a9ac52b1",
@@ -2158,7 +2158,7 @@
         493
       ],
       "candidate": [
-        "2866f68dc6931b50ed0a41dc85001a68cda8aa8826e59828adf230c44aa18d18",
+        "b3d6aebb93c38120d5e43cf19bfb15fd29ca18e48112476f2d2f07929409537d",
         493
       ],
       "source_commit": "04b1ff510e3ba696a788a8d7dd5a4c35a9ac52b1",
@@ -2626,7 +2626,7 @@
         420
       ],
       "candidate": [
-        "0b55840b8a174977897c8ca5f3d451fdcca7b46bf7881ecdbc003c452484785b",
+        "49f9f496c8635efdbf68500231857b1db28849cbfe934f117cb842301c7b7bf5",
         420
       ],
       "source_commit": "04b1ff510e3ba696a788a8d7dd5a4c35a9ac52b1",
@@ -2635,7 +2635,7 @@
     "flow-repair/scripts/claude-run.py": {
       "baseline": null,
       "candidate": [
-        "fe699cc5c4c4fc77276042a63bcf5fa30f0fd0cc1d698c362c55d715698fdb2d",
+        "634aff8596b18f513e1d9791f0c51cce41a6f5883bdd1b0f44f980e06c47fd6e",
         493
       ],
       "source_commit": "04b1ff510e3ba696a788a8d7dd5a4c35a9ac52b1",
@@ -2683,7 +2683,7 @@
         493
       ],
       "candidate": [
-        "2866f68dc6931b50ed0a41dc85001a68cda8aa8826e59828adf230c44aa18d18",
+        "b3d6aebb93c38120d5e43cf19bfb15fd29ca18e48112476f2d2f07929409537d",
         493
       ],
       "source_commit": "04b1ff510e3ba696a788a8d7dd5a4c35a9ac52b1",

@@ -45,6 +45,7 @@ either side moves.
 
 from __future__ import annotations
 
+import os
 import re
 import shutil
 import subprocess
@@ -108,6 +109,7 @@ NAMESPACES = {
     # Runs its stages in a subshell and prints the line from the parent, so the
     # diff stage's own cleanup trap cannot replace it (#1847).
     "codex-review-run.sh": "CODEX_REVIEW",
+    "claude-run.py": "CLAUDE_RUN",
     "counter-model-receipt.py": "COUNTER_MODEL",
     "cpp-commands-link.sh": "CPP_COMMANDS_LINK",
     "install-drift.sh": "INSTALL_DRIFT",
@@ -661,3 +663,121 @@ def test_counter_model_exit_reports_a_stdout_flush_failure() -> None:
     assert result.returncode == 1, result.stderr
     assert "OSError" in result.stderr
     assert result.stderr.splitlines()[-1] == "COUNTER_MODEL_EXIT=1"
+
+
+@pytest.mark.parametrize(("arguments", "expected"), [
+    (["--help"], 0),
+    ([], 2),
+    (["--cpp-invalid-option"], 2),
+    (["validate", "--input", "fixture-absent.json"], 3),
+    (["ask", "--root", ".", "--output", "out.json", "--timeout", "bad"], 3),
+])
+def test_claude_run_exit_reports_actual_status(arguments, expected, tmp_path):
+    if arguments and arguments[0] == "validate":
+        assert not (tmp_path / arguments[2]).exists()
+    result = subprocess.run(
+        [sys.executable, str(SCRIPTS / "claude-run.py"), *arguments],
+        cwd=tmp_path, capture_output=True, text=True, check=False,
+    )
+    assert result.returncode == expected, result.stderr
+    lines = result.stderr.splitlines()
+    assert lines and lines[-1] == f"CLAUDE_RUN_EXIT={expected}", result.stderr
+    assert result.stderr.count("CLAUDE_RUN_EXIT=") == 1, result.stderr
+    assert "CLAUDE_RUN_EXIT=" not in result.stdout
+
+
+def test_claude_run_exit_follows_flushed_stdout() -> None:
+    result = subprocess.run(
+        [sys.executable, str(SCRIPTS / "claude-run.py"), "--help"],
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, check=False,
+    )
+    assert result.returncode == 0
+    assert "usage:" in result.stdout
+    assert result.stdout.splitlines()[-1] == "CLAUDE_RUN_EXIT=0"
+    assert result.stdout.count("CLAUDE_RUN_EXIT=") == 1
+
+
+def test_claude_run_exit_follows_an_exception(tmp_path: Path) -> None:
+    source = (SCRIPTS / "claude-run.py").read_text(encoding="utf-8")
+    needle = "def main(argv: list[str] | None = None) -> int:\n"
+    assert source.count(needle) == 1
+    source = source.replace(needle, needle + "    raise RuntimeError('injected-claude-exit-test')\n")
+    assert "raise RuntimeError('injected-claude-exit-test')" in source
+    scripts_dir = tmp_path / "scripts"
+    scripts_dir.mkdir()
+    lib_dir = tmp_path / "lib"
+    lib_dir.mkdir()
+    shutil.copy2(ROOT / "lib" / "claude_run.py", lib_dir / "claude_run.py")
+    driver = scripts_dir / "driver.py"
+    driver.write_text(source, encoding="utf-8")
+    result = subprocess.run([sys.executable, str(driver)], capture_output=True, text=True, check=False)
+    assert result.returncode == 1
+    assert "RuntimeError: injected-claude-exit-test" in result.stderr
+    assert result.stderr.splitlines()[-1] == "CLAUDE_RUN_EXIT=1"
+    assert result.stderr.count("CLAUDE_RUN_EXIT=") == 1
+
+
+@pytest.mark.skipif(not Path("/dev/full").exists(), reason="requires /dev/full")
+def test_claude_run_exit_reports_a_stdout_flush_failure() -> None:
+    assert Path("/dev/full").exists()
+    with open("/dev/full", "w") as output:
+        result = subprocess.run(
+            [sys.executable, str(SCRIPTS / "claude-run.py"), "--help"],
+            stdout=output, stderr=subprocess.PIPE, text=True, check=False,
+        )
+    assert result.returncode == 1, result.stderr
+    assert "OSError" in result.stderr
+    assert result.stderr.splitlines()[-1] == "CLAUDE_RUN_EXIT=1"
+    assert result.stderr.count("CLAUDE_RUN_EXIT=") == 1
+
+
+@pytest.mark.parametrize("arguments", [["--help"], ["validate", "--input", "fixture-absent.json"]])
+def test_claude_run_exit_reports_missing_library_import_failure(
+    tmp_path: Path, arguments: list[str]
+) -> None:
+    """Missing paired lib/claude_run.py must still emit CLAUDE_RUN_EXIT=1 on stderr (#2061)."""
+    scripts_dir = tmp_path / "scripts"
+    scripts_dir.mkdir()
+    driver = scripts_dir / "claude-run.py"
+    shutil.copy2(SCRIPTS / "claude-run.py", driver)
+    env = {
+        k: v
+        for k, v in os.environ.items()
+        if k not in ("PYTHONPATH", "PYTHONHOME")
+    }
+    result = subprocess.run(
+        [sys.executable, str(driver), *arguments],
+        cwd=tmp_path,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 1, result.stderr
+    assert "ModuleNotFoundError" in result.stderr, result.stderr
+    assert result.stderr.splitlines()[-1] == "CLAUDE_RUN_EXIT=1", result.stderr
+    assert result.stderr.count("CLAUDE_RUN_EXIT=") == 1, result.stderr
+    assert "CLAUDE_RUN_EXIT=" not in result.stdout
+
+
+def test_claude_run_prefers_paired_root_over_competing_pythonpath(tmp_path: Path) -> None:
+    """Unconditional sys.path.insert(0, str(ROOT)) must beat a competing PYTHONPATH lib (#2061)."""
+    decoy_lib = tmp_path / "decoy" / "lib"
+    decoy_lib.mkdir(parents=True)
+    (decoy_lib / "claude_run.py").write_text(
+        "raise RuntimeError('decoy-pythonpath-shadowed-claude-run')\n",
+        encoding="utf-8",
+    )
+    env = dict(os.environ)
+    env["PYTHONPATH"] = f"{tmp_path / 'decoy'}{os.pathsep}{ROOT}"
+    result = subprocess.run(
+        [sys.executable, str(SCRIPTS / "claude-run.py"), "--help"],
+        cwd=tmp_path,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    assert "decoy-pythonpath-shadowed-claude-run" not in result.stderr
+    assert result.stderr.splitlines()[-1] == "CLAUDE_RUN_EXIT=0", result.stderr

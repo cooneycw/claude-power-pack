@@ -616,7 +616,8 @@ if [[ "$MODE" == "check" ]]; then
             fi
         done
     fi
-    if [[ "$SOURCE_KIND" != "checkout" && -f "$SOURCE_DIR/claude-run.py" ]]; then
+    # Paired lib/claude_run.py + manifest completeness for checkout and copied installs (#2061).
+    if [[ -f "$SOURCE_DIR/claude-run.py" ]]; then
         if [[ ! -f "$SOURCE_DIR/counter-model-receipt.py" ]]; then
             echo "flow-helpers-install: claude-run.py requires paired counter-model-receipt.py (missing in $SOURCE_DIR)" >&2
             REASON="missing-counter-model-receipt"
@@ -624,24 +625,73 @@ if [[ "$MODE" == "check" ]]; then
             echo "FLOW_HELPERS: error"
             exit 2
         fi
-        src="$SOURCE_DIR/../lib/claude_run.py"
-        dest="$HOME_DIR/.claude/lib/claude_run.py"
-        if [[ ! -f "$src" ]]; then
-            echo "flow-helpers-install: claude-run.py requires lib/claude_run.py (missing in $SOURCE_DIR/../lib)" >&2
+        crsrc="$SOURCE_DIR/../lib/claude_run.py"
+        crman="$SOURCE_DIR/../lib/claude_run.MANIFEST.sha256"
+        if [[ ! -f "$crsrc" ]]; then
+            echo "flow-helpers-install: claude-run.py requires paired lib/claude_run.py (missing in $SOURCE_DIR/../lib)" >&2
             REASON="missing-claude-run-lib"
             emit_provenance
             echo "FLOW_HELPERS: error"
             exit 2
         fi
-        EXAMINED=$((EXAMINED + 1))
-        if [[ ! -e "$dest" ]]; then
-            echo "MISSING lib/claude_run.py"
+        if [[ ! -f "$crman" ]]; then
+            echo "flow-helpers-install: claude-run.py requires paired lib/claude_run.MANIFEST.sha256 (missing in $SOURCE_DIR/../lib)" >&2
+            REASON="missing-claude-run-lib"
+            emit_provenance
+            echo "FLOW_HELPERS: error"
+            exit 2
+        fi
+        # Resolve the actual runtime root of the installed claude-run.py so a symlink
+        # into another checkout (whose lib/ was removed or drifted) or a copied
+        # claude-run.py (whose ~/.claude/lib/ was removed or drifted) cannot hide
+        # behind an intact SOURCE_DIR.
+        crinst_root=""
+        crinst_unresolved=0
+        if [[ -e "$TARGET_DIR/claude-run.py" ]]; then
+            crinst_resolved="$(
+                p="$TARGET_DIR/claude-run.py"
+                hops=0
+                while [[ -L "$p" && "$hops" -lt 40 ]]; do
+                    hops=$((hops + 1))
+                    t="$(readlink "$p")" || exit 1
+                    if [[ "$t" == /* ]]; then
+                        p="$t"
+                    else
+                        p="$(dirname "$p")/$t"
+                    fi
+                done
+                [[ ! -L "$p" ]] || exit 1
+                d="$(cd -P "$(dirname "$p")" 2>/dev/null && pwd -P)" || exit 1
+                printf '%s/%s\n' "$d" "$(basename "$p")"
+            )" || crinst_resolved=""
+            if [[ -n "$crinst_resolved" ]]; then
+                crinst_root="$(cd -P "$(dirname "$crinst_resolved")/.." 2>/dev/null && pwd -P)" || crinst_root=""
+            fi
+            if [[ -z "$crinst_root" ]]; then
+                crinst_unresolved=1
+            fi
+        elif [[ "$SOURCE_KIND" != "checkout" ]]; then
+            crinst_root="$HOME_DIR/.claude"
+        fi
+        if [[ "$crinst_unresolved" -eq 1 ]]; then
+            EXAMINED=$((EXAMINED + 1))
+            echo "MISSING lib/claude_run.py (could not resolve installed claude-run.py root)"
             missing=$((missing + 1))
-        elif ! diff -q "$src" "$dest" >/dev/null 2>&1; then
-            echo "STALE lib/claude_run.py (installed copy differs from source)"
-            stale=$((stale + 1))
-        else
-            echo "OK lib/claude_run.py"
+        elif [[ -n "$crinst_root" ]]; then
+            for crfile in claude_run.py claude_run.MANIFEST.sha256; do
+                critem_src="$SOURCE_DIR/../lib/$crfile"
+                critem_dest="$crinst_root/lib/$crfile"
+                EXAMINED=$((EXAMINED + 1))
+                if [[ ! -e "$critem_dest" ]]; then
+                    echo "MISSING lib/$crfile"
+                    missing=$((missing + 1))
+                elif ! diff -q "$critem_src" "$critem_dest" >/dev/null 2>&1; then
+                    echo "STALE lib/$crfile (installed copy differs from source)"
+                    stale=$((stale + 1))
+                else
+                    echo "OK lib/$crfile"
+                fi
+            done
         fi
     fi
     # SCANNED NOTHING IS NOT CLEAN (#952, and this script's own new promise that
@@ -689,7 +739,8 @@ if [[ "$SOURCE_KIND" != "checkout" && ( -f "$SOURCE_DIR/counter-model-receipt.py
         fi
     done
 fi
-if [[ "$SOURCE_KIND" != "checkout" && -f "$SOURCE_DIR/claude-run.py" ]]; then
+# Verify paired lib/claude_run.py + manifest completeness BEFORE mutating the target (#2061).
+if [[ -f "$SOURCE_DIR/claude-run.py" ]]; then
     if [[ ! -f "$SOURCE_DIR/counter-model-receipt.py" ]]; then
         echo "flow-helpers-install: claude-run.py requires paired counter-model-receipt.py (missing in $SOURCE_DIR)" >&2
         REASON="missing-counter-model-receipt"
@@ -698,7 +749,14 @@ if [[ "$SOURCE_KIND" != "checkout" && -f "$SOURCE_DIR/claude-run.py" ]]; then
         exit 2
     fi
     if [[ ! -f "$SOURCE_DIR/../lib/claude_run.py" ]]; then
-        echo "flow-helpers-install: claude-run.py requires lib/claude_run.py (missing in $SOURCE_DIR/../lib)" >&2
+        echo "flow-helpers-install: claude-run.py requires paired lib/claude_run.py (missing in $SOURCE_DIR/../lib)" >&2
+        REASON="missing-claude-run-lib"
+        emit_provenance
+        echo "FLOW_HELPERS: error"
+        exit 2
+    fi
+    if [[ ! -f "$SOURCE_DIR/../lib/claude_run.MANIFEST.sha256" ]]; then
+        echo "flow-helpers-install: claude-run.py requires paired lib/claude_run.MANIFEST.sha256 (missing in $SOURCE_DIR/../lib)" >&2
         REASON="missing-claude-run-lib"
         emit_provenance
         echo "FLOW_HELPERS: error"
@@ -796,10 +854,9 @@ if [[ "$SOURCE_KIND" != "checkout" && ( -f "$SOURCE_DIR/counter-model-receipt.py
         fi
     done
 fi
+# Paired lib/claude_run.py + manifest for copied bundle/plugin installs (#2061).
 if [[ "$SOURCE_KIND" != "checkout" && -f "$SOURCE_DIR/claude-run.py" ]]; then
-    src="$SOURCE_DIR/../lib/claude_run.py"
     lib_dest_root="$HOME_DIR/.claude/lib"
-    dest="$lib_dest_root/claude_run.py"
     if ! mkdir -p "$lib_dest_root"; then
         echo "flow-helpers-install: cannot create $lib_dest_root" >&2
         REASON="target-dir-uncreatable"
@@ -807,22 +864,26 @@ if [[ "$SOURCE_KIND" != "checkout" && -f "$SOURCE_DIR/claude-run.py" ]]; then
         echo "FLOW_HELPERS: error"
         exit 2
     fi
-    EXAMINED=$((EXAMINED + 1))
-    if [[ "$FORCE" -eq 0 && -f "$dest" && ! -L "$dest" ]] && diff -q "$src" "$dest" >/dev/null 2>&1; then
-        echo "ok   lib/claude_run.py (already current)"
-    else
-        rm -f "$dest"
-        if cp "$src" "$dest"; then
-            echo "copy lib/claude_run.py"
-            changed=$((changed + 1))
+    for crfile in claude_run.py claude_run.MANIFEST.sha256; do
+        crsrc="$SOURCE_DIR/../lib/$crfile"
+        crdest="$lib_dest_root/$crfile"
+        EXAMINED=$((EXAMINED + 1))
+        if [[ "$FORCE" -eq 0 && -f "$crdest" && ! -L "$crdest" ]] && diff -q "$crsrc" "$crdest" >/dev/null 2>&1; then
+            echo "ok   lib/$crfile (already current)"
         else
-            echo "flow-helpers-install: failed to copy lib/claude_run.py" >&2
-            REASON="copy-failed"
-            emit_provenance
-            echo "FLOW_HELPERS: error"
-            exit 2
+            rm -f "$crdest"
+            if cp "$crsrc" "$crdest"; then
+                echo "copy lib/$crfile"
+                changed=$((changed + 1))
+            else
+                echo "flow-helpers-install: failed to copy lib/$crfile" >&2
+                REASON="copy-failed"
+                emit_provenance
+                echo "FLOW_HELPERS: error"
+                exit 2
+            fi
         fi
-    fi
+    done
 fi
 
 if [[ "$EXAMINED" -eq 0 ]]; then
