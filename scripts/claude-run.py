@@ -9,8 +9,10 @@ Exit 2: usage error.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import importlib.machinery
 import os
+import re
 import sys
 import traceback
 import types
@@ -22,6 +24,97 @@ sys.dont_write_bytecode = True
 ROOT = Path(__file__).resolve().parent.parent
 CLAUDE_RUN_ROOT = Path(__file__).resolve().parents[1]
 CLAUDE_RUN_LIB_MANIFEST = CLAUDE_RUN_ROOT / "lib" / "claude_run.MANIFEST.sha256"
+
+
+_SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
+
+
+def _verify_counter_model_pre_import(cm_expected: Path) -> None:
+    """Verify lib/counter_model/ manifest, files, digests, and containment BEFORE any import."""
+    if not cm_expected.exists() and not cm_expected.is_symlink():
+        raise ModuleNotFoundError("No module named 'lib.counter_model'", name="lib.counter_model")
+    if cm_expected.is_symlink() or not cm_expected.is_dir():
+        raise ModuleNotFoundError(
+            f"lib/counter_model must be a real directory (not a symlink): {cm_expected}",
+            name="lib.counter_model",
+        )
+    cm_resolved = cm_expected.resolve()
+    if cm_resolved != cm_expected:
+        raise ModuleNotFoundError(
+            f"lib/counter_model escapes paired lib root: {cm_resolved}",
+            name="lib.counter_model",
+        )
+    manifest_path = cm_expected / "MANIFEST.sha256"
+    if manifest_path.is_symlink() or not manifest_path.is_file():
+        raise ModuleNotFoundError(
+            f"paired lib/counter_model/MANIFEST.sha256 missing or symlinked: {manifest_path}",
+            name="lib.counter_model",
+        )
+    if not manifest_path.resolve().is_relative_to(cm_expected):
+        raise ModuleNotFoundError(
+            f"paired lib/counter_model/MANIFEST.sha256 escapes paired root: {manifest_path}",
+            name="lib.counter_model",
+        )
+    manifest_modules: dict[str, str] = {}
+    for raw_line in manifest_path.read_text(encoding="utf-8").splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#"):
+            continue
+        parts = line.split()
+        if len(parts) != 2:
+            raise ModuleNotFoundError(
+                f"malformed lib/counter_model/MANIFEST.sha256 row: {raw_line!r}",
+                name="lib.counter_model",
+            )
+        digest, name = parts
+        if (
+            not _SHA256_RE.match(digest)
+            or "/" in name
+            or "\\" in name
+            or Path(name).name != name
+            or not name.endswith(".py")
+        ):
+            raise ModuleNotFoundError(
+                f"invalid lib/counter_model/MANIFEST.sha256 entry: {raw_line!r}",
+                name="lib.counter_model",
+            )
+        manifest_modules[name] = digest
+    if not manifest_modules:
+        raise ModuleNotFoundError(
+            "lib/counter_model/MANIFEST.sha256 lists no modules",
+            name="lib.counter_model",
+        )
+    # Reject any symlink or escaping .py file in lib/counter_model/ before Python can import it.
+    for entry in sorted(cm_expected.iterdir()):
+        if entry.is_symlink():
+            raise ModuleNotFoundError(
+                f"paired lib/counter_model/{entry.name} must not be a symlink",
+                name="lib.counter_model",
+            )
+        if entry.suffix == ".py":
+            if not entry.is_file() or not entry.resolve().is_relative_to(cm_expected):
+                raise ModuleNotFoundError(
+                    f"paired lib/counter_model/{entry.name} escapes paired root",
+                    name="lib.counter_model",
+                )
+    for mod_name, expected_digest in sorted(manifest_modules.items()):
+        mod_path = cm_expected / mod_name
+        if mod_path.is_symlink() or not mod_path.is_file():
+            raise ModuleNotFoundError(
+                f"paired lib/counter_model/{mod_name} missing or symlinked",
+                name=f"lib.counter_model.{mod_name[:-3]}",
+            )
+        if not mod_path.resolve().is_relative_to(cm_expected):
+            raise ModuleNotFoundError(
+                f"paired lib/counter_model/{mod_name} escapes paired root",
+                name=f"lib.counter_model.{mod_name[:-3]}",
+            )
+        actual_digest = hashlib.sha256(mod_path.read_bytes()).hexdigest()
+        if actual_digest != expected_digest:
+            raise ModuleNotFoundError(
+                f"paired lib/counter_model/{mod_name} digest mismatch",
+                name=f"lib.counter_model.{mod_name[:-3]}",
+            )
 
 
 def _load_claude_run() -> Any:
@@ -42,10 +135,7 @@ def _load_claude_run() -> Any:
     if not claude_run_path.is_file() or not claude_run_path.is_relative_to(lib_dir):
         raise ImportError(f"lib/claude_run.py resolved outside paired lib root: {claude_run_path}")
     cm_expected = lib_dir / "counter_model"
-    if cm_expected.is_symlink():
-        raise ImportError(f"lib/counter_model must not be a symlink: {cm_expected}")
-    if cm_expected.exists() and not cm_expected.resolve().is_relative_to(lib_dir):
-        raise ImportError(f"lib/counter_model escapes paired lib root: {cm_expected.resolve()}")
+    _verify_counter_model_pre_import(cm_expected)
     existing_lib = sys.modules.get("lib")
     existing_paths = [
         Path(p).resolve() for p in (getattr(existing_lib, "__path__", None) or ())

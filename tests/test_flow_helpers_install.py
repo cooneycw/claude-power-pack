@@ -1364,3 +1364,62 @@ def test_external_symlinked_counter_model_dir_is_refused_by_install_and_check(tm
     assert failed_install.returncode == 2, failed_install.stdout + failed_install.stderr
     assert _verdict(failed_install) == "error", failed_install.stdout + failed_install.stderr
     assert not (fresh_home / ".claude" / "scripts" / "claude-run.py").exists()
+
+
+@pytest.mark.parametrize(
+    "symlink_kind",
+    [
+        "claude-dir",
+        "scripts-dir",
+        "lib-dir",
+        "counter-model-dir",
+        "counter-model-adapter-file",
+        "claude-run-lib-file",
+    ],
+)
+def test_copied_install_refuses_destination_symlinks_without_external_writes(
+    tmp_path: Path, plugin_source: Path, symlink_kind: str
+):
+    """Codex Pass 9 HIGH (#2061): copied install must refuse symlinked destination directories
+    or files BEFORE mutating any target, leaving external targets completely untouched."""
+    home = tmp_path / "home"
+    home.mkdir()
+    external_dir = tmp_path / "external-target"
+    external_dir.mkdir()
+    external_file = external_dir / "sentinel.py"
+    external_file.write_text("# external-original\n", encoding="utf-8")
+
+    if symlink_kind == "claude-dir":
+        (home / ".claude").symlink_to(external_dir, target_is_directory=True)
+    elif symlink_kind == "scripts-dir":
+        (home / ".claude").mkdir(parents=True)
+        (home / ".claude" / "scripts").symlink_to(external_dir, target_is_directory=True)
+    elif symlink_kind == "lib-dir":
+        (home / ".claude").mkdir(parents=True)
+        (home / ".claude" / "lib").symlink_to(external_dir, target_is_directory=True)
+    elif symlink_kind == "counter-model-dir":
+        (home / ".claude" / "lib").mkdir(parents=True)
+        (home / ".claude" / "lib" / "counter_model").symlink_to(
+            external_dir, target_is_directory=True
+        )
+    elif symlink_kind == "counter-model-adapter-file":
+        (home / ".claude" / "lib" / "counter_model").mkdir(parents=True)
+        (home / ".claude" / "lib" / "counter_model" / "adapter.py").symlink_to(external_file)
+    else:
+        (home / ".claude" / "lib").mkdir(parents=True)
+        (home / ".claude" / "lib" / "claude_run.py").symlink_to(external_file)
+
+    proc = _run(home=home, source=plugin_source)
+    assert proc.returncode == 2, proc.stdout + proc.stderr
+    assert _verdict(proc) == "error", proc.stdout + proc.stderr
+    assert "symlink" in proc.stderr.lower(), proc.stderr
+    # Zero writes to external directory or file, and zero helper files written into scripts/.
+    assert sorted(p.name for p in external_dir.iterdir()) == ["sentinel.py"]
+    assert external_file.read_text(encoding="utf-8") == "# external-original\n"
+    if symlink_kind not in ("claude-dir", "scripts-dir"):
+        assert not (home / ".claude" / "scripts" / "claude-run.py").exists()
+
+    # --check must also never report ok on the symlinked destination.
+    checked = _run("--check", home=home, source=plugin_source)
+    assert checked.returncode == 1, checked.stdout + checked.stderr
+    assert _verdict(checked) in ("missing", "stale"), checked.stdout + checked.stderr

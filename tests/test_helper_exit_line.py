@@ -832,3 +832,36 @@ def test_claude_run_refuses_external_symlinked_counter_model_directory(tmp_path:
     assert "symlink" in result.stderr.lower() or "escapes" in result.stderr.lower(), result.stderr
     assert result.stderr.splitlines()[-1] == "CLAUDE_RUN_EXIT=1", result.stderr
     assert result.stderr.count("CLAUDE_RUN_EXIT=") == 1, result.stderr
+
+
+def test_claude_run_refuses_symlinked_counter_model_module_before_import(tmp_path: Path) -> None:
+    """Codex Pass 9 MEDIUM (#2061): symlinked lib/counter_model/adapter.py must be refused BEFORE
+    import executes any code in the external target file."""
+    checkout = tmp_path / "checkout"
+    (checkout / "scripts").mkdir(parents=True)
+    (checkout / "lib").mkdir(parents=True)
+    shutil.copy2(SCRIPTS / "claude-run.py", checkout / "scripts" / "claude-run.py")
+    shutil.copy2(ROOT / "lib" / "claude_run.py", checkout / "lib" / "claude_run.py")
+    shutil.copytree(ROOT / "lib" / "counter_model", checkout / "lib" / "counter_model")
+
+    sentinel = tmp_path / "imported-before-refusal.marker"
+    external_adapter = tmp_path / "external_adapter.py"
+    external_adapter.write_text(
+        f"from pathlib import Path\nPath({str(sentinel)!r}).write_text('EXECUTED', encoding='utf-8')\n",
+        encoding="utf-8",
+    )
+    adapter_path = checkout / "lib" / "counter_model" / "adapter.py"
+    adapter_path.unlink()
+    adapter_path.symlink_to(external_adapter)
+
+    result = subprocess.run(
+        [sys.executable, str(checkout / "scripts" / "claude-run.py"), "--help"],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 1, result.stderr
+    assert not sentinel.exists(), "external symlinked adapter.py executed before refusal!"
+    assert result.stderr.splitlines()[-1] == "CLAUDE_RUN_EXIT=1", result.stderr
+    assert result.stderr.count("CLAUDE_RUN_EXIT=") == 1, result.stderr

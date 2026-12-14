@@ -679,6 +679,107 @@ _fail_counter_model_unverifiable() {
     exit 6
 }
 
+_verify_copied_dest_tree() {
+    local claude_dir="$HOME_DIR/.claude"
+    local lib_root="$claude_dir/lib"
+    local cm_dest="$lib_root/counter_model"
+    local home_phys claude_phys scripts_phys lib_phys cm_phys
+    local d b crfile dest
+    for d in "$claude_dir" "$TARGET_DIR" "$lib_root" "$cm_dest"; do
+        if [[ -L "$d" ]]; then
+            printf 'destination directory is a symlink (%s)\n' "$d"
+            return 1
+        fi
+        if [[ -e "$d" && ! -d "$d" ]]; then
+            printf 'destination path is not a directory (%s)\n' "$d"
+            return 1
+        fi
+    done
+    if [[ -d "$HOME_DIR" ]]; then
+        home_phys="$(cd -P "$HOME_DIR" 2>/dev/null && pwd -P)" || {
+            printf 'could not resolve home directory (%s)\n' "$HOME_DIR"
+            return 1
+        }
+        if [[ -d "$claude_dir" ]]; then
+            claude_phys="$(cd -P "$claude_dir" 2>/dev/null && pwd -P)" || {
+                printf 'could not resolve %s\n' "$claude_dir"
+                return 1
+            }
+            if [[ "$claude_phys" != "$home_phys/.claude" ]]; then
+                printf 'destination .claude escapes home root (%s)\n' "$claude_phys"
+                return 1
+            fi
+            if [[ -d "$TARGET_DIR" ]]; then
+                scripts_phys="$(cd -P "$TARGET_DIR" 2>/dev/null && pwd -P)" || {
+                    printf 'could not resolve %s\n' "$TARGET_DIR"
+                    return 1
+                }
+                if [[ "$scripts_phys" != "$claude_phys/scripts" ]]; then
+                    printf 'destination scripts dir escapes .claude root (%s)\n' "$scripts_phys"
+                    return 1
+                fi
+            fi
+            if [[ -d "$lib_root" ]]; then
+                lib_phys="$(cd -P "$lib_root" 2>/dev/null && pwd -P)" || {
+                    printf 'could not resolve %s\n' "$lib_root"
+                    return 1
+                }
+                if [[ "$lib_phys" != "$claude_phys/lib" ]]; then
+                    printf 'destination lib dir escapes .claude root (%s)\n' "$lib_phys"
+                    return 1
+                fi
+                if [[ -d "$cm_dest" ]]; then
+                    cm_phys="$(cd -P "$cm_dest" 2>/dev/null && pwd -P)" || {
+                        printf 'could not resolve %s\n' "$cm_dest"
+                        return 1
+                    }
+                    if [[ "$cm_phys" != "$lib_phys/counter_model" ]]; then
+                        printf 'destination lib/counter_model escapes lib root (%s)\n' "$cm_phys"
+                        return 1
+                    fi
+                fi
+            fi
+        fi
+    fi
+    for b in "${COUNTER_MODEL_LIB_FILES[@]}" MANIFEST.sha256; do
+        dest="$cm_dest/$b"
+        if [[ -L "$dest" || -d "$dest" ]]; then
+            printf 'destination file is a symlink or directory (%s)\n' "$dest"
+            return 1
+        fi
+    done
+    if [[ -f "$SOURCE_DIR/claude-run.py" ]]; then
+        for crfile in claude_run.py claude_run.MANIFEST.sha256; do
+            dest="$lib_root/$crfile"
+            if [[ -L "$dest" || -d "$dest" ]]; then
+                printf 'destination file is a symlink or directory (%s)\n' "$dest"
+                return 1
+            fi
+        done
+    fi
+    return 0
+}
+
+_safe_copy_lib_file() {
+    local src="$1"
+    local dest="$2"
+    local dest_dir tmp_dest
+    if [[ -L "$dest" || -d "$dest" ]]; then
+        return 1
+    fi
+    dest_dir="$(dirname "$dest")"
+    tmp_dest="$(mktemp "$dest_dir/.cpp-install.XXXXXX")" || return 1
+    if ! cp "$src" "$tmp_dest" || ! chmod 0644 "$tmp_dest"; then
+        rm -f "$tmp_dest"
+        return 1
+    fi
+    if [[ -L "$dest" || -d "$dest" ]] || ! mv -f "$tmp_dest" "$dest"; then
+        rm -f "$tmp_dest"
+        return 1
+    fi
+    return 0
+}
+
 # --- Check mode (read-only) -------------------------------------------------
 if [[ "$MODE" == "check" ]]; then
     missing=0
@@ -753,6 +854,12 @@ if [[ "$MODE" == "check" ]]; then
         fi
         for cm_root in "${cm_roots[@]}"; do
             lib_dest_dir="$cm_root/lib/counter_model"
+            if [[ "$SOURCE_KIND" != "checkout" && ( -L "$HOME_DIR/.claude" || -L "$TARGET_DIR" ) ]]; then
+                EXAMINED=$((EXAMINED + 1))
+                echo "STALE lib/counter_model/ (symlinked destination ancestor)"
+                stale=$((stale + 1))
+                continue
+            fi
             if [[ -L "$cm_root/lib" || -L "$lib_dest_dir" ]]; then
                 EXAMINED=$((EXAMINED + 1))
                 echo "STALE lib/counter_model/ (symlinked directory outside paired lib root)"
@@ -763,8 +870,8 @@ if [[ "$MODE" == "check" ]]; then
                 src="$lib_src_dir/$b"
                 dest="$lib_dest_dir/$b"
                 EXAMINED=$((EXAMINED + 1))
-                if [[ -L "$dest" ]]; then
-                    echo "STALE lib/counter_model/$b (symlinked file)"
+                if [[ -L "$dest" || -d "$dest" ]]; then
+                    echo "STALE lib/counter_model/$b (symlinked or non-regular file)"
                     stale=$((stale + 1))
                 elif [[ ! -e "$dest" ]]; then
                     echo "MISSING lib/counter_model/$b"
@@ -929,6 +1036,17 @@ if [[ -f "$SOURCE_DIR/claude-run.py" ]]; then
     fi
 fi
 
+# Refuse symlinked or escaping destination directories/files BEFORE mutating ANY target (#2061).
+if [[ "$SOURCE_KIND" != "checkout" && ( -f "$SOURCE_DIR/counter-model-receipt.py" || -f "$SOURCE_DIR/claude-run.py" ) ]]; then
+    if ! dest_err="$(_verify_copied_dest_tree)"; then
+        echo "flow-helpers-install: refusing unsafe destination ($dest_err). Nothing installed." >&2
+        REASON="unsafe-destination"
+        emit_provenance
+        echo "FLOW_HELPERS: error"
+        exit 2
+    fi
+fi
+
 if ! mkdir -p "$TARGET_DIR"; then
     echo "flow-helpers-install: cannot create $TARGET_DIR" >&2
     REASON="target-dir-uncreatable"
@@ -991,9 +1109,23 @@ done
 if [[ "$SOURCE_KIND" != "checkout" && ( -f "$SOURCE_DIR/counter-model-receipt.py" || -f "$SOURCE_DIR/claude-run.py" ) ]]; then
     lib_src_dir="$SOURCE_DIR/../lib/counter_model"
     lib_dest_dir="$HOME_DIR/.claude/lib/counter_model"
+    if ! dest_err="$(_verify_copied_dest_tree)"; then
+        echo "flow-helpers-install: refusing unsafe destination ($dest_err)" >&2
+        REASON="unsafe-destination"
+        emit_provenance
+        echo "FLOW_HELPERS: error"
+        exit 2
+    fi
     if ! mkdir -p "$lib_dest_dir"; then
         echo "flow-helpers-install: cannot create $lib_dest_dir" >&2
         REASON="target-dir-uncreatable"
+        emit_provenance
+        echo "FLOW_HELPERS: error"
+        exit 2
+    fi
+    if ! dest_err="$(_verify_copied_dest_tree)"; then
+        echo "flow-helpers-install: refusing unsafe destination ($dest_err)" >&2
+        REASON="unsafe-destination"
         emit_provenance
         echo "FLOW_HELPERS: error"
         exit 2
@@ -1006,8 +1138,7 @@ if [[ "$SOURCE_KIND" != "checkout" && ( -f "$SOURCE_DIR/counter-model-receipt.py
             echo "ok   lib/counter_model/$b (already current)"
             continue
         fi
-        rm -f "$dest"
-        if cp "$src" "$dest"; then
+        if _safe_copy_lib_file "$src" "$dest"; then
             echo "copy lib/counter_model/$b"
             changed=$((changed + 1))
         else
@@ -1022,9 +1153,23 @@ fi
 # Paired lib/claude_run.py + manifest for copied bundle/plugin installs (#2061).
 if [[ "$SOURCE_KIND" != "checkout" && -f "$SOURCE_DIR/claude-run.py" ]]; then
     lib_dest_root="$HOME_DIR/.claude/lib"
+    if ! dest_err="$(_verify_copied_dest_tree)"; then
+        echo "flow-helpers-install: refusing unsafe destination ($dest_err)" >&2
+        REASON="unsafe-destination"
+        emit_provenance
+        echo "FLOW_HELPERS: error"
+        exit 2
+    fi
     if ! mkdir -p "$lib_dest_root"; then
         echo "flow-helpers-install: cannot create $lib_dest_root" >&2
         REASON="target-dir-uncreatable"
+        emit_provenance
+        echo "FLOW_HELPERS: error"
+        exit 2
+    fi
+    if ! dest_err="$(_verify_copied_dest_tree)"; then
+        echo "flow-helpers-install: refusing unsafe destination ($dest_err)" >&2
+        REASON="unsafe-destination"
         emit_provenance
         echo "FLOW_HELPERS: error"
         exit 2
@@ -1036,8 +1181,7 @@ if [[ "$SOURCE_KIND" != "checkout" && -f "$SOURCE_DIR/claude-run.py" ]]; then
         if [[ "$FORCE" -eq 0 && -f "$crdest" && ! -L "$crdest" ]] && diff -q "$crsrc" "$crdest" >/dev/null 2>&1; then
             echo "ok   lib/$crfile (already current)"
         else
-            rm -f "$crdest"
-            if cp "$crsrc" "$crdest"; then
+            if _safe_copy_lib_file "$crsrc" "$crdest"; then
                 echo "copy lib/$crfile"
                 changed=$((changed + 1))
             else
