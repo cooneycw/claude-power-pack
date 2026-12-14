@@ -1429,6 +1429,8 @@ def test_counter_model_verification_fails_closed_without_digest_tool(tmp_path: P
         "FLOW_HELPERS_HOME": str(home),
         "FLOW_HELPERS_SOURCE": str(checkout / "scripts"),
     }
+    assert shutil.which("sha256sum", path=env["PATH"]) is None, "fixture must lack sha256sum"
+    assert shutil.which("shasum", path=env["PATH"]) is None, "fixture must lack shasum"
     bash_path = shutil.which("bash") or "/bin/bash"
     for extra_args in ([], ["--check"]):
         proc = subprocess.run(
