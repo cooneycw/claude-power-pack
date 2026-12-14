@@ -555,7 +555,7 @@ def _qwen_tags_block(rel: str) -> str:
 
 
 def _run_qwen_tags_block(
-    rel: str, endpoint: str, model: str, tmp_path: Path
+    rel: str, endpoint: str, model: str, tmp_path: Path, *, extra_env: dict[str, str] | None = None
 ) -> subprocess.CompletedProcess[str]:
     import os
 
@@ -577,6 +577,8 @@ def _run_qwen_tags_block(
         "QWEN_LANE_PRESENT": "true",
         "QWEN_LANE_VERDICT": "checked",
     }
+    if extra_env:
+        env.update(extra_env)
     script = "LOCAL_MODEL_LANE_STATUS_PARTS=()\n" + block
     return subprocess.run(
         ["bash", "-c", script], env=env, capture_output=True, text=True, timeout=60
@@ -594,6 +596,8 @@ def _run_qwen_tags_block(
     "scenario",
     [
         "present",
+        "present-json-escaped",
+        "absent-parent-model-only",
         "absent-other-qwen",
         "absent-no-qwen",
         "absent-empty",
@@ -602,12 +606,13 @@ def _run_qwen_tags_block(
         "no-models-key",
         "corrupt-json",
         "non-list-models",
+        "malformed-entries",
     ],
 )
 def test_qwen_model_presence_checks_list_served_models_and_stay_honest(
     rel: str, scenario: str, tmp_path: Path
 ) -> None:
-    """Issue #2045: all five Qwen /api/tags blocks distinguish present, missing+served, and unknown."""
+    """Issue #2045: all five Qwen /api/tags blocks use decoded JSON membership, validate strictly, and withhold URLs."""
     import http.server
     import threading
 
@@ -616,6 +621,23 @@ def test_qwen_model_presence_checks_list_served_models_and_stay_honest(
             200,
             json.dumps(
                 {"models": [{"name": "qwen4-code:latest"}, {"name": "qwen4:35b-a3b"}]}
+            ).encode(),
+        ),
+        "present-json-escaped": (
+            200,
+            b'{"models": [{"name": "qwen4\\u002dcode:latest"}]}',
+        ),
+        "absent-parent-model-only": (
+            200,
+            json.dumps(
+                {
+                    "models": [
+                        {
+                            "name": "qwen4:35b-a3b",
+                            "details": {"parent_model": "qwen4-code:latest"},
+                        }
+                    ]
+                }
             ).encode(),
         ),
         "absent-other-qwen": (
@@ -642,6 +664,7 @@ def test_qwen_model_presence_checks_list_served_models_and_stay_honest(
         "no-models-key": (200, b"{}"),
         "corrupt-json": (200, b'{"models": [broken'),
         "non-list-models": (200, b'{"models": "not-a-list"}'),
+        "malformed-entries": (200, b'{"models": [null, {"name": 42}]}'),
     }
     tags_status, tags_bytes = payloads[scenario]
 
@@ -668,23 +691,32 @@ def test_qwen_model_presence_checks_list_served_models_and_stay_honest(
     threading.Thread(target=server.serve_forever, daemon=True).start()
     try:
         endpoint = f"http://127.0.0.1:{server.server_address[1]}"
-        model = "qwen4-code:latest" if scenario == "present" else "qwen3.8-code:latest"
-        proc = _run_qwen_tags_block(rel, endpoint, model, tmp_path)
+        model = (
+            "qwen4-code:latest"
+            if scenario in ("present", "present-json-escaped", "absent-parent-model-only")
+            else "qwen3.8-code:latest"
+        )
+        # Always run with PYTHONOPTIMIZE=1 to verify validation does not rely on `assert`.
+        proc = _run_qwen_tags_block(
+            rel, endpoint, model, tmp_path, extra_env={"PYTHONOPTIMIZE": "1"}
+        )
         out = proc.stdout + proc.stderr
         assert "ollama pull" not in out, f"{rel} ({scenario}) must not hard-code ollama pull:\n{out}"
         assert "ollama create" not in out, f"{rel} ({scenario}) must not hard-code ollama create:\n{out}"
 
-        if scenario == "present":
+        if scenario.startswith("present"):
             assert proc.returncode == 0, out
-            if rel != ".claude/commands/qwen/auto.md":
-                assert "[x] Model present: qwen4-code:latest" in out, out
+            assert "[x] Model present: qwen4-code:latest" in out, out
             assert "missing" not in out and "unknown" not in out, out
         elif scenario.startswith("absent-"):
             if rel == ".claude/commands/qwen/auto.md":
                 assert proc.returncode == 1, out
-            assert "[ ] Model 'qwen3.8-code:latest' missing; served:" in out, out
+            assert f"[ ] Model '{model}' missing; served:" in out, out
             assert "set QWEN_MODEL=<one of these>" in out, out
-            if scenario == "absent-other-qwen":
+            if scenario == "absent-parent-model-only":
+                assert "[x] Model present" not in out, "details.parent_model must not satisfy membership"
+                assert "served: qwen4:35b-a3b" in out, out
+            elif scenario == "absent-other-qwen":
                 assert "qwen4-code:latest, qwen4:35b-a3b" in out, out
                 assert "llama3:8b" not in out, "qwen* filter should focus on served qwen models when present"
             elif scenario == "absent-no-qwen":
@@ -695,6 +727,8 @@ def test_qwen_model_presence_checks_list_served_models_and_stay_honest(
             if rel == ".claude/commands/qwen/auto.md":
                 assert proc.returncode == 1, out
             assert f"[?] Model '{model}' unknown" in out, out
+            assert "configured QWEN_OLLAMA_URL (value withheld)" in out, out
+            assert f"from {endpoint}" not in out, f"{rel} ({scenario}) leaked endpoint URL:\n{out}"
             assert "missing" not in out, f"{rel} ({scenario}) rendered unreadable tags as missing:\n{out}"
     finally:
         server.shutdown()

@@ -570,14 +570,14 @@ if curl -sf --max-time 5 "$QWEN_ENDPOINT/api/version" > /dev/null 2>&1; then
   echo "  [x] Ollama server reachable at $QWEN_ENDPOINT"
   # Model (#1263, #2045)
   if TAGS=$(curl -sf --max-time 5 "$QWEN_ENDPOINT/api/tags" 2>/dev/null) \
-     && SERVED=$(printf %s "$TAGS" | python3 -c 'import json,sys;d=json.load(sys.stdin);ms=d["models"];assert isinstance(ms,list);ns=[m["name"] for m in ms if isinstance(m,dict) and isinstance(m.get("name"),str) and m["name"]];q=[n for n in ns if "qwen" in n.lower()];print(", ".join(q or ns) or "(none)")' 2>/dev/null); then
-    if echo "$TAGS" | grep -qF "\"$QWEN_MODEL\""; then
+     && OUT=$(printf %s "$TAGS" | python3 -c 'import json,sys;d=json.load(sys.stdin);ms=d.get("models") if isinstance(d,dict) else None;ns=[m["name"] for m in ms] if isinstance(ms,list) and all(isinstance(m,dict) and isinstance(m.get("name"),str) and m["name"] for m in ms) else sys.exit(1);t=sys.argv[1];q=[n for n in ns if "qwen" in n.lower()];print("PRESENT" if t in ns else "MISSING "+(", ".join(q or ns) or "(none)"))' "$QWEN_MODEL" 2>/dev/null); then
+    if [ "$OUT" = PRESENT ]; then
       echo "  [x] Model present: $QWEN_MODEL"
     else
-      echo "  [ ] Model '$QWEN_MODEL' missing; served: $SERVED (set QWEN_MODEL=<one of these>; see /qwen:help)"
+      echo "  [ ] Model '$QWEN_MODEL' missing; served: ${OUT#MISSING } (set QWEN_MODEL=<one of these>; see /qwen:help)"
     fi
   else
-    echo "  [?] Model '$QWEN_MODEL' unknown (the model list could not be read from $QWEN_ENDPOINT)"
+    echo "  [?] Model '$QWEN_MODEL' unknown (the model list could not be read from configured QWEN_OLLAMA_URL (value withheld))"
   fi
 else
   echo "  [ ] Ollama server not reachable at $QWEN_ENDPOINT"
