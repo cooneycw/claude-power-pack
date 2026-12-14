@@ -215,6 +215,51 @@ Shared updater enrollment is deferred to #1900. The drift reader remains a
 read-only file snapshot. Runtime effectiveness and host RPC/syscall acceptance
 stay unknown until their separate fixture observations execute.
 
+## Antigravity Option B topic and command skills (#1888, #1889, #2056, #1892, #1893)
+
+`scripts/cpp-host-update.py` manages Antigravity Option B skills as self-contained
+loose copies (no symlinks) under `~/.gemini/config/skills/<skill>/` (31 packages:
+18 topic skills with bundled external guides under `references/`, plus 13
+command-derived skills), with management state strictly below
+`~/.gemini/config/skills/.cpp-managed/` (`ownership.json`, transaction work/backup
+records) and shared advisory lock `~/.gemini/config/.cpp-skill-install.lock`.
+Standalone builds write to ignored `antigravity/skills/` via
+`scripts/antigravity-skill-sync.py`.
+
+- **Opt-in & isolation:** CLI presence alone never enrolls a host. `/cpp:init`
+  selects `antigravity` independently and invokes `scripts/cpp-host-update.py refresh
+  --select antigravity --only-selected`, leaving unrelated harnesses untouched;
+  `/cpp:update` refreshes adopted AGY installs through Step 5a with no separate
+  per-CLI update block.
+- **Ownership & preservation:** Foreign sibling skills remain untouched; hand-edited
+  or colliding packages are preserved until explicitly adopted via
+  `--adopt antigravity:<package>` (retaining backups in
+  `~/.gemini/config/skills/.cpp-managed/work/transaction-*/backup`). Respects
+  `CPP_DEFER_SURFACES` and never reads AGY credentials.
+- **Detection, recovery & uninstall:** `scripts/install-drift.sh` and `/cpp:status`
+  report installed skills verbatim (`current`, `DRIFT`, `UNKNOWN`, `not-applicable`).
+  Full setup, failure recovery, uninstall, and parity limits live in
+  [ANTIGRAVITY_SETUP.md](ANTIGRAVITY_SETUP.md).
+
+## Antigravity global rules (#1890)
+
+`scripts/antigravity-global-rules.py` (and `AntigravityAdapter.apply_global_rules`
+inside `scripts/cpp-host-update.py`) manages `~/.gemini/config/GEMINI.md` as an
+Option B copy built from `~/.claude/CLAUDE.md` plus optional user-owned host-local
+additions in `~/.gemini/config/GEMINI.local.md` (appended under
+`## Antigravity-only additions`).
+
+- **Hard size ceiling & lock:** Acquires `~/.gemini/config/.cpp-skill-install.lock`
+  with `O_NOFOLLOW` confinement and enforces a **23,800-byte** hard ceiling (below
+  AGY's measured 24,000-byte silent truncation limit), refusing oversize inputs
+  (`refused-oversize`, exit 3) without truncating. The 20,000-token aggregate
+  budget remains unmeasured and is reported explicitly as such.
+- **Adoption & deferrals:** Refuses unmanaged or hand-edited `GEMINI.md` unless
+  `--adopt` (or `--adopt antigravity:GEMINI.md`) is explicitly passed, saving a
+  non-clobbering `~/.gemini/config/GEMINI.md.pre-cpp-<UTC>` backup first. Flags
+  companion `~/.gemini/config/AGENTS.md` files as advisory and honors
+  `CPP_DEFER_SURFACES`.
+
 ## Antigravity global MCP configuration (#1891)
 
 `scripts/mcp-drift.py --antigravity` (backed by `lib/antigravity_mcp.py`) manages
@@ -227,6 +272,8 @@ Only measured `agy 1.5.30` transports (`stdio` and Streamable HTTP `serverUrl`)
 are accepted; legacy `/sse` and legacy `url` entries report `unsupported-transport`
 (exit 1). Static config fidelity (`current`, exit 0) never implies live server
 health; live health requires a separate nonce-backed JSON-RPC tool call.
+See [ANTIGRAVITY_SETUP.md](ANTIGRAVITY_SETUP.md) for setup, recovery, and uninstall
+procedures.
 
 ## Qwen Code topic and command skills (#2078)
 
