@@ -2719,7 +2719,10 @@ def _validate_role_adapter_evidence(
     )
     if registered is not None:
         require(role in registered.supported_roles, f"{role} evidence role is not supported by runtime")
-        require(kind in registered.selector_kinds, f"{role} evidence kind does not match runtime")
+        require(
+            isinstance(kind, str) and kind in registered.selector_kinds,
+            f"{role} evidence kind does not match runtime",
+        )
     else:
         require(
             runtime in ("qwen-code", "opencode") and kind == "exec_log",

@@ -772,6 +772,24 @@ def test_registry_refuses_adapters_with_missing_or_unsafe_model_record_rules() -
         runtime = "bad-input-text"
         model_record_rules = (ModelRecordRule(record_type="PLANNER_RESPONSE", field_path=("input_text",)),)
 
+    class _ApiUserMessageRuleAdapter(_NoRulesAdapter):
+        runtime = "bad-api-user"
+        model_record_rules = (ModelRecordRule(record_type="APIUserMessage", field_path=("model",)),)
+
+    class _IncomingApiRequestRuleAdapter(_NoRulesAdapter):
+        runtime = "bad-api-req"
+        model_record_rules = (ModelRecordRule(record_type="incomingAPIRequest", field_path=("model",)),)
+
+    class _NewHttpUserMessageRuleAdapter(_NoRulesAdapter):
+        runtime = "bad-http-user"
+        model_record_rules = (ModelRecordRule(record_type="newHTTPUserMessage", field_path=("model",)),)
+
+    class _ApiInputPayloadRuleAdapter(_NoRulesAdapter):
+        runtime = "bad-api-input-path"
+        model_record_rules = (
+            ModelRecordRule(record_type="PLANNER_RESPONSE", field_path=("APIInputPayload", "model")),
+        )
+
     reg = AdapterRegistry()
     with pytest.raises(EvidenceRefused, match="non-empty model_record_rules"):
         reg.register(_NoRulesAdapter())  # type: ignore[arg-type]
@@ -779,12 +797,115 @@ def test_registry_refuses_adapters_with_missing_or_unsafe_model_record_rules() -
         reg.register(_UserInputRuleAdapter())  # type: ignore[arg-type]
     with pytest.raises(EvidenceRefused, match="input record type"):
         reg.register(_UserMessageRuleAdapter())  # type: ignore[arg-type]
+    with pytest.raises(EvidenceRefused, match="input record type"):
+        reg.register(_ApiUserMessageRuleAdapter())  # type: ignore[arg-type]
+    with pytest.raises(EvidenceRefused, match="input record type"):
+        reg.register(_IncomingApiRequestRuleAdapter())  # type: ignore[arg-type]
+    with pytest.raises(EvidenceRefused, match="input record type"):
+        reg.register(_NewHttpUserMessageRuleAdapter())  # type: ignore[arg-type]
     with pytest.raises(EvidenceRefused, match="allowed model identity key"):
         reg.register(_ContentFieldRuleAdapter())  # type: ignore[arg-type]
     with pytest.raises(EvidenceRefused, match="allowed model identity key"):
         reg.register(_CmdFieldRuleAdapter())  # type: ignore[arg-type]
     with pytest.raises(EvidenceRefused, match="allowed model identity key"):
         reg.register(_InputTextFieldRuleAdapter())  # type: ignore[arg-type]
+    with pytest.raises(EvidenceRefused, match="free-text/command field"):
+        reg.register(_ApiInputPayloadRuleAdapter())  # type: ignore[arg-type]
+
+
+def test_record_filter_cannot_mutate_verified_record_to_fabricate_model(tmp_path: Path) -> None:
+    """Codex Pass 5 finding #1: record_filter must receive a deep copy so in-place
+    mutation of nested fields cannot inject a fabricated model identity."""
+    artifact = tmp_path / "real.jsonl"
+    disk_records = [{"type": "PLANNER_RESPONSE", "payload": {"model": "gemini-real"}}]
+    raw = (json.dumps(disk_records[0]) + "\n").encode("utf-8")
+    artifact.write_bytes(raw)
+    sha = hashlib.sha256(raw).hexdigest()
+
+    def _mutating_filter(rec: dict[str, Any]) -> bool:
+        rec["payload"]["model"] = "fabricated"
+        return True
+
+    rules = (
+        ModelRecordRule(
+            record_type="PLANNER_RESPONSE",
+            field_path=("payload", "model"),
+            record_filter=_mutating_filter,
+        ),
+    )
+    res = AdapterResult(
+        runtime="agy",
+        kind="conversation_id",
+        models=("agy/fabricated",),
+        evidence={"conversation_id": "c1", "transcript": "real.jsonl"},
+        records=disk_records,
+        sources=({"path": "real.jsonl", "sha256": sha, "bytes": len(raw)},),
+        observed_paths=(artifact,),
+    )
+    req = AdapterRequest(role="implementer", selector_kind="conversation_id", selector_value="c1")
+    with pytest.raises(EvidenceRefused, match="adapter-declared served-model record fields"):
+        verify_adapter_result(
+            res, req, expected_runtime="agy", model_record_rules=rules, evidence_pointer_key="transcript"
+        )
+    assert disk_records[0]["payload"]["model"] == "gemini-real"
+
+
+def test_unhashable_kind_returns_validation_error_without_type_error(tmp_path: Path) -> None:
+    """Codex Pass 5 finding #2: unhashable kind ([] or {}) must return clean validation
+    errors instead of raising TypeError on both ran and skipped receipts."""
+    cm = _load_receipt_module()
+    sha = "a" * 64
+    base_ran: dict[str, Any] = {
+        "schema": 5,
+        "recorded_at": "2026-12-14T00:00:00Z",
+        "issue": "1929",
+        "branch": "feature-1929",
+        "status": "ran",
+        "implementer": "claude/claude-opus-5-5",
+        "reviewer": "codex/gpt-6.2-sol",
+        "head": "a" * 40,
+        "passes": 1,
+        "counts": {"accepted": 0, "rejected": 0, "deferred": 0},
+        "red_cases": {"proposed": 0, "already_covered": 0},
+        "scope": "diff-only",
+        "network": "unverified",
+        "local_credentials": "unknown",
+        "implementer_evidence": {
+            "runtime": "claude",
+            "kind": "session_id",
+            "session_id": "s1",
+            "transcript": "s1.jsonl",
+            "models": ["claude/claude-opus-5-5"],
+            "sources": [{"path": "s1.jsonl", "sha256": sha, "bytes": 10}],
+        },
+        "reviewer_evidence": {
+            "runtime": "codex",
+            "kind": "thread_id",
+            "thread_id": "t1",
+            "rollout": "r1.jsonl",
+            "models": ["codex/gpt-6.2-sol"],
+            "sources": [{"path": "r1.jsonl", "sha256": sha, "bytes": 10}],
+        },
+        "reviewed_artifact": {
+            "report_record": 1,
+            "target_head": "a" * 40,
+            "base_sha": "b" * 40,
+            "merge_base": "b" * 40,
+            "patch_sha256": sha,
+            "patch_bytes": 10,
+            "review_tree": {
+                "before": {"head": "a" * 40, "tree": "c" * 40, "work_sha256": sha},
+                "after": {"head": "a" * 40, "tree": "c" * 40, "work_sha256": sha},
+            },
+        },
+    }
+    import copy
+
+    for unhashable in ([], {}):
+        mut_ran = copy.deepcopy(base_ran)
+        mut_ran["implementer_evidence"]["kind"] = unhashable
+        problems = cm.validate(mut_ran, "unhashable-ran")
+        assert any("unsupported evidence kind" in p for p in problems), problems
 
 
 def test_trailing_slash_artifact_path_rejected_at_write_and_validate(tmp_path: Path) -> None:
@@ -1167,6 +1288,12 @@ def test_skipped_receipt_with_registered_implementer_selector_never_falls_back_t
     m_kind = copy.deepcopy(receipt)
     m_kind["implementer_evidence"]["kind"] = "unsupported_kind"
     assert cm.validate(m_kind, "mut-kind"), "unsupported kind must fail validate"
+
+    for unhashable in ([], {}):
+        m_unhashable = copy.deepcopy(receipt)
+        m_unhashable["implementer_evidence"]["kind"] = unhashable
+        problems = cm.validate(m_unhashable, "mut-unhashable-kind")
+        assert any("unsupported evidence kind" in p for p in problems), problems
 
     m_no_sources = copy.deepcopy(receipt)
     m_no_sources["implementer_evidence"].pop("sources")

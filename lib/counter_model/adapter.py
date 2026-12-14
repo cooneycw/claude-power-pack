@@ -8,6 +8,7 @@ anti-fabrication verification.
 
 from __future__ import annotations
 
+import copy
 import hashlib
 import json
 import re
@@ -158,8 +159,9 @@ _FORBIDDEN_PATH_SEGMENT_TOKENS = frozenset({
 
 
 def _identifier_tokens(value: str) -> set[str]:
-    """Split snake_case, kebab-case, and camelCase identifiers into lowercase tokens."""
-    camel_split = re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", value)
+    """Split snake_case, kebab-case, camelCase, and acronym-to-word identifiers into lowercase tokens."""
+    acronym_split = re.sub(r"([A-Z]+)([A-Z][a-z])", r"\1_\2", value)
+    camel_split = re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", acronym_split)
     return {tok.lower() for tok in re.split(r"[^A-Za-z0-9]+", camel_split) if tok}
 
 
@@ -219,7 +221,7 @@ def _extract_structured_models(
             continue
         if any(bool(record.get(flag)) for flag in rule.exclude_truthy_keys):
             continue
-        if rule.record_filter is not None and not rule.record_filter(record):
+        if rule.record_filter is not None and not rule.record_filter(copy.deepcopy(record)):
             continue
         cursor: Any = record
         for key in rule.field_path:
