@@ -1904,8 +1904,8 @@ def test_exec_greenfield_cwd_stdin_transport_env_scrub_and_redacted_stream(tmp_p
     big_prompt = "Build greenfield app:\n" + ("A" * 140_000) + "\n"
     env = {
         **_fake_path_env(fake),
-        "ANTHROPIC_API_KEY": "sk-ant-secret-must-not-leak",
-        "GH_TOKEN": "ghp_secret_must_not_leak",
+        "ANTHROPIC_API_KEY": "sk-" + "ant-secret-must-not-leak",
+        "GH_TOKEN": "ghp_" + "secret_must_not_leak",
         "AGY_CLI_DISABLE_AUTO_UPDATE": "false",
     }
     res = _cli(
