@@ -161,7 +161,12 @@ def main() -> int:
 
         if scenario in ("valid", "merge-preserves-foreign") and result.returncode == 0:
             report = json.loads(result.stdout)
+            expected_op = "merge" if is_merge else "check"
             require(report["schema"] == 1 and report["harness"] == "antigravity", f"bad report header: {report}")
+            require(
+                report["operation"] == expected_op,
+                f"expected operation {expected_op!r}, got {report['operation']!r}",
+            )
             require(report["verdict"] == "current" and report["exit_code"] == 0, f"not current: {report}")
             require(report["foreign_entries_preserved"] == 1, f"foreign entry count wrong: {report}")
             require(report["foreign_top_level_keys"] == ["userPrefs"], f"foreign top keys wrong: {report}")
@@ -172,17 +177,55 @@ def main() -> int:
                 all(s["state"] == "current" and s["owned"] for s in by_name.values()),
                 f"servers not current: {by_name}",
             )
+            require(
+                by_name["second-opinion"]["transport"] == "streamable-http",
+                f"wrong transport for second-opinion: {by_name['second-opinion']}",
+            )
+            require(
+                by_name["playwright"]["transport"] == "stdio",
+                f"wrong transport for playwright: {by_name['playwright']}",
+            )
+            require(
+                "127.0.0.1" not in by_name["second-opinion"]["endpoint"]
+                and "8080" not in by_name["second-opinion"]["endpoint"],
+                f"endpoint leaked raw host/port: {by_name['second-opinion']}",
+            )
             on_disk = json.loads(cfg_path.read_text(encoding="utf-8"))
             require(on_disk["userPrefs"] == {"theme": "dark"}, "extra top-level key altered")
+            require(
+                set(on_disk["mcpServers"]) == {"second-opinion", "playwright", "user-custom"},
+                f"unexpected on-disk mcpServers keys: {sorted(on_disk['mcpServers'])}",
+            )
             require(on_disk["mcpServers"]["user-custom"] == foreign_entry, "foreign mcpServers entry altered")
+            require(
+                on_disk["mcpServers"]["second-opinion"] == desired["second-opinion"],
+                "second-opinion entry disagrees with desired spec",
+            )
+            require(
+                on_disk["mcpServers"]["playwright"] == desired["playwright"],
+                "playwright entry disagrees with desired spec",
+            )
             require((cfg_path.stat().st_mode & 0o777) == 0o600, "mcp_config.json mode is not 0600")
-            if is_merge:
-                require((managed_dir / "mcp-ownership.json").is_file(), "ownership ledger missing after merge")
+            ledger_path = managed_dir / "mcp-ownership.json"
+            require(ledger_path.is_file() and not ledger_path.is_symlink(), "ownership ledger missing")
+            require((ledger_path.stat().st_mode & 0o777) == 0o600, "mcp-ownership.json mode is not 0600")
+            ledger = json.loads(ledger_path.read_text(encoding="utf-8"))
+            require(
+                ledger.get("schema") == 1
+                and ledger.get("producer") == "claude-power-pack"
+                and ledger.get("harness") == "antigravity",
+                f"bad ownership ledger header: {ledger}",
+            )
+            entries = ledger.get("entries")
+            require(isinstance(entries, dict) and set(entries) == {"second-opinion", "playwright"},
+                    f"bad ownership ledger entries: {ledger}")
+            for name in ("second-opinion", "playwright"):
+                expected_sha = canonical_entry_sha256(on_disk["mcpServers"][name])
+                require(entries[name]["sha256"] == expected_sha, f"ledger sha256 mismatch for {name}")
                 require(
-                    on_disk["mcpServers"]["second-opinion"] == desired["second-opinion"],
-                    "second-opinion not merged",
+                    entries[name]["transport"] == by_name[name]["transport"],
+                    f"ledger transport disagrees with report for {name}",
                 )
-                require(on_disk["mcpServers"]["playwright"] == desired["playwright"], "playwright not merged")
 
         if scenario in ("stale-sse", "missing-owned", "hand-edited", "foreign-collision") and result.returncode == 1:
             report = json.loads(result.stdout)

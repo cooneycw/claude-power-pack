@@ -57,7 +57,7 @@
       "kind": "constructed",
       "origin": "scripts/mcp-drift.py",
       "path": "anchors/constructed-always-current.py",
-      "sha256": "11ef9b65509e50f9bf074f6926f504e7961b63b4ed77a9a9e9b6e48364e6cdeb",
+      "sha256": "8e22bfdb6f4d4d8f27f519168c7d3b1c34f820d8bd9b0efb867e10f883d8bc24",
       "why": "Constructed blind check always reports AGY_MCP: current without examining mcp_config.json, ownership, transport, or symlinks; delegates --agy-merge to real gate for the GOOD merge case."
     }
   ]

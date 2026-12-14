@@ -901,7 +901,7 @@ offered; do not add unrelated tiers):
 | Tier 1 command setup / optional project scope / stash guard | `commands`, `project-commands`, `stash-guard` |
 | Tier 2 scripts / profile / prompt | `scripts`, `permission-profile`, `shell-prompt` |
 | Tier 2 optional user allowlist / census / reminders / tmux / Happy / Spec-Kit | `user-flow-allowlist`, `permission-census`, `session-reminders`, `tmux-autostart`, `happy-cli`, `spec-kit-cli` |
-| Tier 3 uv / second-opinion / playwright / tavily / optional pool | `uv`, `second-opinion`, `playwright`, `tavily`, `browser-pool` |
+| Tier 3 uv / second-opinion / playwright / tavily / AGY MCP / optional pool | `uv`, `second-opinion`, `playwright`, `tavily`, `agy-second-opinion`, `agy-playwright`, `browser-pool` |
 | Tier 4 host CI capability record | `host-ci` |
 | Tier 5 CLI / doctor / auth / MCPs / skills / memory harness | `codex-cli`, `codex-doctor`, `codex-auth`, `codex-second-opinion`, `codex-playwright`, `codex-tavily`, `codex-skills`, `memory-harness` |
 | Tier 6 CLI / model / endpoint / smoke / always-on | `qwen-cli`, `qwen-model`, `qwen-endpoint`, `qwen-smoke`, `qwen-always-on` |
@@ -928,28 +928,9 @@ successful sub-operation must not overwrite that failure.
 
 ### Shared MCP registration routines
 
-Every Bash tool invocation starts a fresh shell. Do not rely on functions,
-arrays or variables surviving a prior call. The initialization block below
-creates a private per-run temporary directory and prints its absolute path.
-For EACH later Bash tool call, bind `CPP_DIR` to the verified checkout and
-`CPP_MCP_RUN_DIR` to that exact printed path in that same invocation. Carry the
-literal path in the wizard's context; do not assume an exported variable lasts.
-Run blocks sequentially within a run; parallel setups require separate run paths.
-Each registration, decline and persistence block loads the generated routines
-and saved outcomes itself. Missing/unreadable run state refuses the block.
+Each Bash call starts a fresh shell. Bind `CPP_DIR` and the printed `CPP_MCP_RUN_DIR` in every later call; run blocks sequentially (parallel runs need separate dirs). Missing/unreadable state refuses the block.
 
-The following fenced body is template data for the initialization block, not a
-separate setup action. The generated script contains these definitions and the verified state-helper
-path, no credential values. The checkout helper `scripts/cpp-mcp-state.py` owns
-temporary-file initialization, validation and atomic persistence; it is mode 0644,
-invoked with python3 and not linked into the executable host-helper population. Call registration only after approval for the named server
-and its disclosed destinations. Recovery initializes a new run after approval.
-
-The per-client routines retain command exit status, withhold command output and
-endpoint/key values, and save fixed-ID outcomes for the R4 receipt. Existing
-configuration is an observation, not a connectivity/authentication test. A failed
-list/config read is unverified and does not authorize a write. Browser desks
-share one receipt row; any failed desk keeps that pool incomplete.
+The fenced body is template data for `scripts/cpp-mcp-state.py` (mode 0644, python3-invoked, not linked into host helpers), which owns private temp-dir init, validation, and atomic persistence. Call registration only after approval. Routines retain exit status, withhold command output/endpoints/keys, and save fixed-ID R4 outcomes; config presence is not connectivity, failed reads are `unverified`, and any failed browser desk keeps the pool incomplete.
 
 ```bash
 # CPP_MCP_ROUTINES_BEGIN
@@ -1117,6 +1098,40 @@ sys.exit(0 if any(x["name"] == sys.argv[1] for x in data) else 1)
     rc=$?
     cpp_mcp_record "$id" FAILED "$rc" || return 1
     echo "WARNING: Codex $server MCP registration FAILED (exit $rc)"
+    return "$rc"
+  fi
+}
+
+cpp_register_agy_mcp() {
+  local server="$1" id="agy-$1" rc
+  cpp_mcp_attempt || return 1
+  case "$server" in
+    second-opinion|playwright) ;;
+    *) echo "WARNING: unsupported AGY MCP server; registered nothing"; return 2 ;;
+  esac
+  if [ ! -f "$CPP_DIR/scripts/mcp-drift.py" ]; then
+    cpp_mcp_record "$id" unverified || return 1
+    return 3
+  fi
+  python3 "$CPP_DIR/scripts/mcp-drift.py" --antigravity --agy-server "$server" --agy-select >/dev/null 2>&1
+  rc=$?
+  if [ "$rc" -eq 0 ]; then
+    cpp_mcp_record "$id" already || return 1
+    echo "-> $server MCP already registered with AGY (skipped)"
+    return 0
+  elif [ "$rc" -eq 4 ]; then
+    cpp_mcp_record "$id" unverified || return 1
+    echo "WARNING: AGY MCP config unreadable; registered nothing"
+    return 4
+  fi
+  if python3 "$CPP_DIR/scripts/mcp-drift.py" --antigravity --agy-merge --agy-server "$server" >/dev/null 2>&1; then
+    cpp_mcp_record "$id" installed 0 || return 1
+    echo "✓ $server MCP registered with AGY"
+    return 0
+  else
+    rc=$?
+    if [ "$rc" -eq 4 ]; then cpp_mcp_record "$id" unverified || return 1; else cpp_mcp_record "$id" FAILED "$rc" || return 1; fi
+    echo "WARNING: AGY $server MCP registration FAILED (exit $rc)"
     return "$rc"
   fi
 }
@@ -1833,24 +1848,7 @@ fi
 
 #### 3b. Second Opinion Server (external)
 
-The second-opinion MCP server is a SEPARATE project. Run it from its own repo -
-it is not built or started by CPP:
-
-  https://github.com/cooneycw/mcp-second-opinion
-
-Start the server there (on localhost or a Tailscale host). It listens on
-http://127.0.0.1:8080/mcp (streamable-http). API keys (Gemini/OpenAI/Anthropic)
-are configured in that repo, not here.
-
-The next step registers it at USER scope, at
-`${SECOND_OPINION_URL:-http://127.0.0.1:8080}/mcp`. That is the only definition
-CPP makes: the repository used to ship a root `.mcp.json` defining it at project
-scope as well, and whenever the two differed Claude Code reported
-`[Conflicting scopes]` (issue #1256), so that file is gone. If the server is not
-on localhost (e.g. a Tailscale host), export `SECOND_OPINION_URL` with its base
-URL, no `/mcp`, before this step - do not edit the URL in the command. The value
-is expanded once, at registration: if you later change `SECOND_OPINION_URL`,
-re-register (`claude mcp remove second-opinion -s user`, then this step again).
+Run second-opinion from its own repo (https://github.com/cooneycw/mcp-second-opinion) on `http://127.0.0.1:8080/mcp` (streamable-http; API keys Gemini/OpenAI/Anthropic stay there). Tier 3 registers it at USER scope via `${SECOND_OPINION_URL:-http://127.0.0.1:8080}/mcp` (root `.mcp.json` was removed for #1256). Export `SECOND_OPINION_URL` (base URL without `/mcp`) before registering; re-register (`claude mcp remove second-opinion -s user`) if it changes.
 
 #### 3c. Register MCP Servers
 
@@ -1867,6 +1865,13 @@ fi
 if cpp_register_claude_mcp second-opinion; then :; else echo "WARNING: second-opinion setup incomplete"; fi
 if cpp_register_claude_mcp playwright; then :; else echo "WARNING: playwright setup incomplete"; fi
 if cpp_register_claude_mcp tavily; then :; else echo "WARNING: tavily setup incomplete"; fi
+if command -v agy &>/dev/null || [ -d "$HOME/.gemini/config" ]; then
+  if cpp_register_agy_mcp second-opinion; then :; else echo "WARNING: AGY second-opinion setup incomplete"; fi
+  if cpp_register_agy_mcp playwright; then :; else echo "WARNING: AGY playwright setup incomplete"; fi
+else
+  cpp_mcp_record agy-second-opinion skipped || exit 1
+  cpp_mcp_record agy-playwright skipped || exit 1
+fi
 
 # Report only: never remove a conflicting registration automatically.
 USER_JSON="${CLAUDE_CONFIG_DIR:-$HOME}/.claude.json"

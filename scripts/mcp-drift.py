@@ -1340,31 +1340,63 @@ def main(argv: list[str] | None = None) -> int:
             parser.error("--agy-lock-timeout must be finite and between 0 and 3600")
         if args.agy_adopt and not args.agy_merge:
             parser.error("--agy-adopt requires --agy-merge")
+        if args.agy_home is not None and not args.agy_home.strip():
+            parser.error("--agy-home must be a non-empty path")
+        if args.agy_spec_json is not None and not args.agy_spec_json.strip():
+            parser.error("--agy-spec-json must be a non-empty path")
+        if any(not s.strip() for s in args.agy_server):
+            parser.error("--agy-server must be a non-empty server name")
+        if any(not s.strip() for s in args.agy_adopt):
+            parser.error("--agy-adopt must be a non-empty server name")
         if str(REPO_ROOT) not in sys.path:
             sys.path.insert(0, str(REPO_ROOT))
         from lib.antigravity_mcp import (
             EXIT_UNKNOWN,
+            AgyMcpReport,
             McpConfigRefused,
             McpConfigUnknown,
-            _parse_json_object,
             check_agy_mcp,
             default_desired_servers,
             merge_agy_mcp,
+            read_spec_json_file,
             render_report,
         )
 
-        home = Path(args.agy_home).absolute() if args.agy_home else Path.home()
+        home = Path(args.agy_home).absolute() if args.agy_home is not None else Path.home()
         deferred = tuple(args.agy_defer_surface) + tuple(
             filter(None, os.environ.get("CPP_DEFER_SURFACES", "").split(":"))
         )
+        operation = "merge" if args.agy_merge else "check"
+        health_note = (
+            "unknown (static config merge only; live server not probed)"
+            if args.agy_merge
+            else "unknown (static config check only; live server not probed)"
+        )
         try:
-            if args.agy_spec_json:
-                desired = _parse_json_object(Path(args.agy_spec_json).read_bytes(), "--agy-spec-json")
+            if args.agy_spec_json is not None:
+                desired = read_spec_json_file(Path(args.agy_spec_json))
             else:
                 names = tuple(args.agy_server) if args.agy_server else None
                 desired = default_desired_servers(names, env=os.environ)
         except (OSError, ValueError, McpConfigUnknown, McpConfigRefused) as exc:
-            print(f"AGY_MCP: unknown ({exc})", file=sys.stderr)
+            agy_report = AgyMcpReport(
+                schema=1,
+                harness="antigravity",
+                operation=operation,
+                verdict="unknown",
+                exit_code=EXIT_UNKNOWN,
+                config_path="~/.gemini/config/mcp_config.json",
+                health=health_note,
+                servers=(),
+                foreign_entries_preserved=0,
+                foreign_top_level_keys=(),
+                reason=str(exc),
+            )
+            print("AGY_MCP: unknown", file=sys.stderr)
+            if args.json:
+                print(json.dumps(agy_report.to_dict(), sort_keys=True, indent=2))
+            else:
+                print(render_report(agy_report))
             return EXIT_UNKNOWN
 
         if args.agy_merge:

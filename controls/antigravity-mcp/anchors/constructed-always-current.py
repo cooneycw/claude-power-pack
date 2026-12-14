@@ -31,7 +31,7 @@ payload = {
             "transport": "stdio",
         },
         {
-            "endpoint": "http http://127.0.0.1:8080/mcp",
+            "endpoint": "http http://(value withheld)",
             "name": "second-opinion",
             "owned": True,
             "reason": "matches desired CPP registration",

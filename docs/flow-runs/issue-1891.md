@@ -47,3 +47,44 @@ ADR 0014 Wave 2.2 (#1891) requires Option B key-scoped merges into `~/.gemini/co
 | Wave role state | not applicable | no flow-wave state touched |
 | Home and temporary paths | will test | disposable homes, `O_NOFOLLOW` confinement, non-blocking FIFO/symlink refusal, restrictive `0600` modes, lexical+physical deferral, and `check-host-account-paths.py` |
 | Tool discovery | not applicable | no external tool discovery changed |
+
+<!-- flow-run n=2 id=3e8c0937a4684fcf8cf648383a7a755a -->
+## Run 2
+
+- Run-id:            3e8c0937a4684fcf8cf648383a7a755a
+- Run-start:         1741d8b8b6e9f29787771c9fd173cba23a0d0c36
+- Necessity verdict: Still needed
+- Approval:          granted
+- Approver:          coordinator Host Codex Pass 1 review directives (#1891 Run 2 hardening and downstream integration)
+
+### Section B evidence
+Host Codex Pass 1 on `1741d8b8` verified the Run 1 implementation and identified 11 concrete Pass 2 findings: full root-to-config `O_NOFOLLOW` confinement, strict endpoint/subprocess-arg privacy redaction, two-phase merge atomicity and structured error handling, strict live-health JSON-RPC validation (`notifications/initialized`, exact `id`, non-`isError`, stdio exit 0), real downstream integration (`.claude/commands/cpp/status.md`, `.claude/commands/cpp/init.md`, `lib/host_update/antigravity.py`, `lib/host_update/host.py`), missing-lock read consistency, post-merge size/depth/`allow_nan=False`/`mcpServers` object validation, transport classification and `unsupported-transport` verdict consistency, fail-closed explicit CLI inputs, strengthened `controls/antigravity-mcp/run-case.py` GOOD assertions, and restrictive backup mode preservation (`existing_mode & 0o600`).
+
+### Section C - the approved plan
+1. `lib/antigravity_mcp.py` - enforce root-to-config `O_NOFOLLOW` confinement, withhold endpoint identity and redact subprocess timeout diagnostics, stage/rollback merge atomicity with structured `unknown` error handling, harden live-health JSON-RPC validation, add consistent snapshot re-read when lock is absent, validate serialized output size/depth/non-NaN/`mcpServers` object, enforce strict transport type/hostname agreement and `unsupported-transport` verdict on invalid desired specs, add non-blocking spec-JSON reader, and preserve `existing_mode & 0o600` on adoption backups.
+2. `scripts/mcp-drift.py` - reject explicitly empty `--agy-home`, `--agy-spec-json`, `--agy-server`, and `--agy-adopt` (exit 2), read `--agy-spec-json` non-blockingly with `O_NOFOLLOW`/`S_ISREG`, and emit structured JSON + `AGY_MCP: unknown` on invalid spec inputs.
+3. `lib/host_update/antigravity.py` - add `mcp_check()` and `mcp_merge()` helper methods on `AntigravityAdapter` delegating to `lib/antigravity_mcp.py`.
+4. `lib/host_update/host.py` - add `check_antigravity_mcp()` and `merge_antigravity_mcp()` helpers over `registry(...)` while preserving `HostReport` schema 2 unchanged.
+5. `.claude/commands/cpp/status.md` - wire `scripts/mcp-drift.py --antigravity` drift/unknown/not-applicable reporting in the MCP drift section within the existing word budget.
+6. `.claude/commands/cpp/init.md` - add `cpp_register_agy_mcp()` inside `CPP_MCP_ROUTINES_BEGIN..END` and invoke it in Section 3c to record real `agy-second-opinion`/`agy-playwright` outcomes via `scripts/cpp-mcp-state.py` within the existing word budget.
+7. `controls/antigravity-mcp/run-case.py` - strengthen `PYTHONOPTIMIZE=1`-safe GOOD assertions to verify ownership ledger schema, canonical digests, transport identities, operation, endpoint redaction, and report/disk agreement.
+8. `docs/scripts/mcp-drift.md` - update CLI documentation for withheld endpoint redaction and fail-closed explicit inputs.
+9. `tests/test_antigravity_mcp.py` - add regression tests for all 11 Pass 1 findings and real downstream handoff execution (`init.md`, `status.md`, `lib/host_update`).
+
+### Lanes for this change
+
+| Lane | Answer | Note |
+|---|---|---|
+| Checkout | will test | linked worktree and isolated disposable homes in pytest and controls |
+| Harness | will test | `claude install` (real `init.md` `CPP_MCP_ROUTINES` via `cpp-mcp-state.py` and `status.md` MCP drift check); `codex install` not changed (verified via existing `test_cpp_init_mcp_registration.py`) |
+| Driver | not applicable | MCP configuration merge/drift/health library and CLI only; no delegated driver execution |
+| Coordination | not applicable | no kyle-lock coordination changes |
+| CI provider | not covered | Woodpecker PR CI runs the full suite after push |
+| Project state | not applicable | no project adoption state changes |
+| Toolchain version | not covered | host Python 3.11 / uv only; CI pinned image runs on PR |
+| Clone shape | not applicable | no git ref/shallow logic changed |
+| Run location | will test | invoked from repo root and from another directory |
+| Gate target | not covered | full `flow-finish-gate.sh` held until after Codex review |
+| Wave role state | not applicable | no flow-wave state touched |
+| Home and temporary paths | will test | root-to-config `O_NOFOLLOW`, symlinked home/ancestor refusal, unwritable dirs, FIFO spec/config/lock, restrictive `0400`/`0600` backup modes, and `check-host-account-paths.py` |
+| Tool discovery | not applicable | no external tool discovery changed |

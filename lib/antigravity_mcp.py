@@ -4,10 +4,13 @@ Implements ADR 0014 Wave 2.2 over measured `agy 1.5.30` `~/.gemini/config/mcp_co
 - Option B key-scoped merges under `~/.gemini/config/.cpp-skill-install.lock`.
 - Preserves all foreign top-level keys and foreign `mcpServers` entries untouched.
 - Enforces measured transport policy (`stdio` and Streamable HTTP via `serverUrl`;
-  rejects legacy `/sse` and legacy `url` entries as `unsupported-transport`).
-- Enforces `O_NOFOLLOW` confinement, non-blocking regular-file checks (no FIFO hangs),
-  duplicate-key and depth-capped JSON parsing, lexical+physical deferred-path matching,
-  and restrictive `0600` creation/backup permissions.
+  rejects legacy `/sse`, legacy `url`, type/field mismatches, and malformed hosts
+  as `unsupported-transport`).
+- Enforces root-to-config `O_NOFOLLOW` confinement, non-blocking regular-file checks
+  (no FIFO hangs), duplicate-key/non-NaN/depth-capped JSON parsing and serialization,
+  two-phase atomic staging with rollback, consistent read snapshots when unlocked,
+  lexical+physical deferred-path matching, endpoint identity redaction, and
+  restrictive `0600` (or `existing_mode & 0o600` backup) permissions.
 - Keeps static config fidelity strictly separate from nonce-backed live health.
 """
 from __future__ import annotations
@@ -16,7 +19,9 @@ import errno
 import fcntl
 import hashlib
 import http.client
+import ipaddress
 import json
+import math
 import os
 import re
 import stat
@@ -29,7 +34,7 @@ from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterator
-from urllib.parse import urlsplit, urlunsplit
+from urllib.parse import urlsplit
 
 EXIT_CURRENT = 0
 EXIT_DRIFT = 1
@@ -41,8 +46,9 @@ MAX_CONFIG_BYTES = 4 * 1024 * 1024
 MAX_JSON_DEPTH = 64
 
 DEFAULT_SECOND_OPINION_URL = "http://127.0.0.1:8080"
-_SAFE_PATH_SEGMENTS = frozenset({"mcp", "sse", "api", "v1", "v2", "v3"})
 _SAFE_FLAG = re.compile(r"--?[a-z][a-z0-9-]*")
+_SAFE_CMD = re.compile(r"[A-Za-z0-9._-]+")
+_DNS_LABEL = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$")
 
 _DIR_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
 _FILE_READ_FLAGS = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
@@ -54,6 +60,10 @@ class McpConfigUnknown(Exception):
 
 class McpConfigRefused(Exception):
     """Policy refusal (e.g., deferred surface or invalid desired transport)."""
+
+    def __init__(self, message: str, *, verdict: str = "unmanaged") -> None:
+        super().__init__(message)
+        self.verdict = verdict
 
 
 @dataclass(frozen=True)
@@ -104,6 +114,10 @@ def _reject_duplicate_json_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     return out
 
 
+def _reject_json_constant(token: str) -> Any:
+    raise ValueError(f"non-standard JSON constant {token!r}")
+
+
 def _exceeds_json_depth(value: Any, limit: int = MAX_JSON_DEPTH) -> bool:
     stack: list[tuple[Any, int]] = [(value, 0)]
     while stack:
@@ -121,13 +135,31 @@ def _exceeds_json_depth(value: Any, limit: int = MAX_JSON_DEPTH) -> bool:
     return False
 
 
+def _has_non_finite_float(value: Any) -> bool:
+    stack: list[Any] = [value]
+    while stack:
+        current = stack.pop()
+        if isinstance(current, float):
+            if not math.isfinite(current):
+                return True
+        elif isinstance(current, dict):
+            stack.extend(current.values())
+        elif isinstance(current, list):
+            stack.extend(current)
+    return False
+
+
 def _parse_json_object(raw: bytes, label: str) -> dict[str, Any]:
     try:
         text = raw.decode("utf-8")
     except UnicodeDecodeError as exc:
         raise McpConfigUnknown(f"{label}: invalid UTF-8") from exc
     try:
-        parsed = json.loads(text, object_pairs_hook=_reject_duplicate_json_keys)
+        parsed = json.loads(
+            text,
+            object_pairs_hook=_reject_duplicate_json_keys,
+            parse_constant=_reject_json_constant,
+        )
     except RecursionError as exc:
         raise McpConfigUnknown(f"{label}: JSON nesting exceeds limit ({MAX_JSON_DEPTH})") from exc
     except ValueError as exc:
@@ -136,35 +168,101 @@ def _parse_json_object(raw: bytes, label: str) -> dict[str, Any]:
         raise McpConfigUnknown(f"{label}: root must be a JSON object")
     if _exceeds_json_depth(parsed):
         raise McpConfigUnknown(f"{label}: JSON nesting exceeds limit ({MAX_JSON_DEPTH})")
+    if _has_non_finite_float(parsed):
+        raise McpConfigUnknown(f"{label}: non-standard JSON float refused")
     return parsed
 
 
+def _serialize_and_validate_json(doc: Mapping[str, Any], label: str) -> bytes:
+    if _exceeds_json_depth(doc):
+        raise McpConfigUnknown(f"{label}: serialized JSON nesting exceeds limit ({MAX_JSON_DEPTH})")
+    if _has_non_finite_float(doc):
+        raise McpConfigUnknown(f"{label}: non-standard JSON float refused")
+    try:
+        text = json.dumps(doc, sort_keys=True, indent=2, allow_nan=False) + "\n"
+    except (ValueError, TypeError) as exc:
+        raise McpConfigUnknown(f"{label}: cannot serialize JSON ({exc})") from exc
+    payload = text.encode("utf-8")
+    if len(payload) > MAX_CONFIG_BYTES:
+        raise McpConfigUnknown(f"{label}: serialized output exceeds maximum supported size ({MAX_CONFIG_BYTES} bytes)")
+    return payload
+
+
+def read_spec_json_file(path: Path) -> dict[str, Any]:
+    """Read an explicit `--agy-spec-json` file non-blockingly without following symlinks."""
+    if "\0" in str(path):
+        raise McpConfigUnknown("--agy-spec-json: invalid NUL byte in path")
+    try:
+        fd = os.open(path, _FILE_READ_FLAGS)
+    except FileNotFoundError as exc:
+        raise McpConfigUnknown("--agy-spec-json: file not found") from exc
+    except OSError as exc:
+        if exc.errno in (errno.ELOOP, errno.ENOTDIR):
+            raise McpConfigUnknown("--agy-spec-json: symlink target refused") from exc
+        raise McpConfigUnknown(f"--agy-spec-json: cannot open ({exc.strerror or type(exc).__name__})") from exc
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode):
+            raise McpConfigUnknown("--agy-spec-json: non-regular file refused (FIFO/socket/device/directory)")
+        if info.st_size > MAX_CONFIG_BYTES:
+            raise McpConfigUnknown(f"--agy-spec-json: exceeds maximum supported size ({MAX_CONFIG_BYTES} bytes)")
+        chunks: list[bytes] = []
+        total = 0
+        while True:
+            chunk = os.read(fd, 65536)
+            if not chunk:
+                break
+            total += len(chunk)
+            if total > MAX_CONFIG_BYTES:
+                raise McpConfigUnknown(f"--agy-spec-json: exceeds maximum supported size ({MAX_CONFIG_BYTES} bytes)")
+            chunks.append(chunk)
+        return _parse_json_object(b"".join(chunks), "--agy-spec-json")
+    except OSError as exc:
+        raise McpConfigUnknown(f"--agy-spec-json: read failed ({exc.strerror or type(exc).__name__})") from exc
+    finally:
+        os.close(fd)
+
+
 def canonical_entry_sha256(entry: Mapping[str, Any]) -> str:
-    payload = json.dumps(entry, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    payload = json.dumps(entry, sort_keys=True, separators=(",", ":"), allow_nan=False).encode("utf-8")
     return hashlib.sha256(payload).hexdigest()
 
 
+def _is_valid_hostname(host: str) -> bool:
+    if not host or len(host) > 253:
+        return False
+    if any(ch.isspace() or ord(ch) < 0x20 or ord(ch) >= 0x7F for ch in host):
+        return False
+    try:
+        ipaddress.ip_address(host)
+        return True
+    except ValueError:
+        pass
+    stripped = host[:-1] if host.endswith(".") else host
+    if not stripped:
+        return False
+    labels = stripped.split(".")
+    return all(_DNS_LABEL.fullmatch(label) is not None for label in labels)
+
+
 def _redact_url(url: str) -> str:
+    """Withhold endpoint identity (hostname, port, path, userinfo, and query)."""
     try:
         u = urlsplit(url)
-        port = u.port
     except ValueError:
-        return "<redacted url>"
-    netloc = (u.hostname or "") + (f":{port}" if port else "")
-    if u.username or u.password:
-        netloc = "<redacted>@" + netloc
-    path = "/".join(seg if (not seg or seg in _SAFE_PATH_SEGMENTS) else "<redacted>"
-                    for seg in u.path.split("/"))
-    return urlunsplit((u.scheme, netloc, path, "<redacted>" if u.query else "", ""))
+        return "configured URL (value withheld)"
+    if u.scheme in ("http", "https"):
+        return f"{u.scheme}://(value withheld)"
+    return "configured URL (value withheld)"
 
 
 def redact_server_entry(entry: object) -> str:
-    """Redacted endpoint summary; never emits env values, headers, or credentials."""
+    """Redacted endpoint summary; never emits hostnames, ports, paths, env, headers, or args."""
     if not isinstance(entry, dict):
         return "<invalid>"
     if isinstance(entry.get("command"), str):
         cmd = entry["command"]
-        shown = [cmd if "://" not in cmd and "=" not in cmd else "<redacted>"]
+        shown = [cmd if _SAFE_CMD.fullmatch(cmd) else "<redacted>"]
         args = entry.get("args")
         if isinstance(args, list):
             shown += [a if isinstance(a, str) and _SAFE_FLAG.fullmatch(a) else "<redacted>" for a in args]
@@ -184,13 +282,18 @@ def classify_transport(entry: object) -> tuple[str, str]:
     """
     if not isinstance(entry, dict):
         return "unsupported-transport", "MCP server entry must be a JSON object"
+    if _has_non_finite_float(entry):
+        return "unsupported-transport", "MCP server entry contains non-standard JSON float (NaN/Infinity)"
+
     raw_type = entry.get("type")
+    norm_type: str | None = None
     if raw_type is not None:
         if not isinstance(raw_type, str):
             return "unsupported-transport", "MCP server 'type' field must be a string"
-        if raw_type.strip().lower() == "sse":
+        norm_type = raw_type.strip().lower()
+        if norm_type == "sse":
             return "unsupported-transport", "legacy SSE transport ('type: sse') is unsupported on AGY"
-        if raw_type.strip().lower() not in ("stdio", "http", "streamable-http"):
+        if norm_type not in ("stdio", "http", "streamable-http"):
             return "unsupported-transport", f"unsupported MCP transport type {raw_type!r}"
 
     has_cmd = "command" in entry
@@ -210,6 +313,11 @@ def classify_transport(entry: object) -> tuple[str, str]:
 
     if has_cmd and has_server_url:
         return "unsupported-transport", "ambiguous MCP entry mixes stdio 'command' and HTTP 'serverUrl'"
+
+    if norm_type == "stdio" and not has_cmd:
+        return "unsupported-transport", "declared type 'stdio' requires 'command' and forbids 'serverUrl'"
+    if norm_type in ("http", "streamable-http") and not has_server_url:
+        return "unsupported-transport", f"declared type {raw_type!r} requires 'serverUrl' and forbids 'command'"
 
     if has_cmd:
         cmd = entry.get("command")
@@ -232,13 +340,15 @@ def classify_transport(entry: object) -> tuple[str, str]:
         url = entry.get("serverUrl")
         if not isinstance(url, str) or not url.strip():
             return "unsupported-transport", "Streamable HTTP 'serverUrl' must be a non-empty string"
+        if any(ch.isspace() or ord(ch) < 0x20 or ord(ch) == 0x7F for ch in url):
+            return "unsupported-transport", "Streamable HTTP 'serverUrl' must not contain whitespace or control chars"
         try:
             parsed = urlsplit(url)
             _ = parsed.port
         except ValueError:
             return "unsupported-transport", "malformed Streamable HTTP 'serverUrl'"
-        if parsed.scheme not in ("http", "https") or not parsed.hostname:
-            return "unsupported-transport", "Streamable HTTP 'serverUrl' requires http(s) scheme and hostname"
+        if parsed.scheme not in ("http", "https") or not parsed.hostname or not _is_valid_hostname(parsed.hostname):
+            return "unsupported-transport", "Streamable HTTP 'serverUrl' requires http(s) scheme and valid hostname"
         path_segs = [s.lower() for s in parsed.path.split("/") if s]
         if "sse" in path_segs:
             return "unsupported-transport", "legacy SSE (/sse) transport is unsupported on AGY"
@@ -317,7 +427,7 @@ def _check_deferred(home: Path, deferred: tuple[str, ...]) -> None:
     )
     for item in deferred:
         if item and _deferred_matches(item, home, targets):
-            raise McpConfigRefused(f"AGY MCP surface deferred by request ({item!r})")
+            raise McpConfigRefused("AGY MCP surface deferred by request", verdict="unmanaged")
 
 
 def _open_child_dir(parent_fd: int, name: str, *, create: bool, mode: int = 0o755) -> int | None:
@@ -331,51 +441,71 @@ def _open_child_dir(parent_fd: int, name: str, *, create: bool, mode: int = 0o75
         except FileExistsError:
             pass
         except OSError as exc:
-            raise McpConfigUnknown(f"cannot create directory {name!r}: {exc}") from exc
+            raise McpConfigUnknown(
+                f"cannot create directory {name!r}: {exc.strerror or type(exc).__name__}"
+            ) from exc
         try:
             return os.open(name, _DIR_FLAGS, dir_fd=parent_fd)
         except OSError as exc:
             if exc.errno in (errno.ELOOP, errno.ENOTDIR):
                 raise McpConfigUnknown(f"symlink or non-directory ancestor refused: {name!r}") from exc
-            raise McpConfigUnknown(f"cannot open directory {name!r}: {exc}") from exc
+            raise McpConfigUnknown(
+                f"cannot open directory {name!r}: {exc.strerror or type(exc).__name__}"
+            ) from exc
     except OSError as exc:
         if exc.errno in (errno.ELOOP, errno.ENOTDIR):
             raise McpConfigUnknown(f"symlink or non-directory ancestor refused: {name!r}") from exc
-        raise McpConfigUnknown(f"cannot open directory {name!r}: {exc}") from exc
+        raise McpConfigUnknown(f"cannot open directory {name!r}: {exc.strerror or type(exc).__name__}") from exc
 
 
 @contextmanager
 def _open_config_dir(home: Path, *, create: bool) -> Iterator[int | None]:
-    """Open `<home>/.gemini/config` descending with O_NOFOLLOW below `home`."""
+    """Open `<home>/.gemini/config` descending with O_NOFOLLOW from `/` through every component."""
     if not home.is_absolute() or ".." in home.parts or "\0" in str(home):
         raise McpConfigUnknown("home path must be absolute without traversal")
+    parts = [p for p in home.parts[1:] if p and p != "/"] + [".gemini", "config"]
+    cur_fd: int | None = None
     try:
-        home_fd = os.open(home, os.O_RDONLY | os.O_DIRECTORY)
-    except FileNotFoundError:
-        if not create:
-            yield None
-            return
-        try:
-            home.mkdir(parents=True, exist_ok=True)
-            home_fd = os.open(home, os.O_RDONLY | os.O_DIRECTORY)
-        except OSError as exc:
-            raise McpConfigUnknown(f"cannot open home directory: {exc}") from exc
+        cur_fd = os.open("/", os.O_RDONLY | os.O_DIRECTORY)
     except OSError as exc:
-        raise McpConfigUnknown(f"cannot open home directory: {exc}") from exc
-
-    gemini_fd: int | None = None
-    config_fd: int | None = None
+        raise McpConfigUnknown(f"cannot open filesystem root: {exc.strerror or type(exc).__name__}") from exc
     try:
-        gemini_fd = _open_child_dir(home_fd, ".gemini", create=create, mode=0o755)
-        if gemini_fd is None:
-            yield None
-            return
-        config_fd = _open_child_dir(gemini_fd, "config", create=create, mode=0o755)
-        yield config_fd
+        for part in parts:
+            next_fd = _open_child_dir(cur_fd, part, create=create, mode=0o755)
+            os.close(cur_fd)
+            cur_fd = next_fd
+            if cur_fd is None:
+                yield None
+                return
+        yield cur_fd
     finally:
-        for fd in (config_fd, gemini_fd, home_fd):
-            if fd is not None:
-                os.close(fd)
+        if cur_fd is not None:
+            os.close(cur_fd)
+
+
+def _file_stat_sig(dir_fd: int, name: str) -> tuple[int, int, int, int] | None:
+    try:
+        info = os.stat(name, dir_fd=dir_fd, follow_symlinks=False)
+    except FileNotFoundError:
+        return None
+    except OSError as exc:
+        raise McpConfigUnknown(f"cannot inspect {name!r}: {exc.strerror or type(exc).__name__}") from exc
+    return (info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+
+
+def _snapshot_meta(
+    config_fd: int,
+) -> tuple[tuple[int, int, int, int] | None, tuple[int, int, int, int] | None, bool]:
+    cfg_sig = _file_stat_sig(config_fd, "mcp_config.json")
+    lock_present = _file_stat_sig(config_fd, ".cpp-skill-install.lock") is not None
+    managed_fd = _open_child_dir(config_fd, ".cpp-managed", create=False)
+    ledger_sig: tuple[int, int, int, int] | None = None
+    if managed_fd is not None:
+        try:
+            ledger_sig = _file_stat_sig(managed_fd, "mcp-ownership.json")
+        finally:
+            os.close(managed_fd)
+    return (cfg_sig, ledger_sig, lock_present)
 
 
 def _read_regular_file(dir_fd: int, name: str, label: str) -> tuple[bytes | None, int | None]:
@@ -387,7 +517,7 @@ def _read_regular_file(dir_fd: int, name: str, label: str) -> tuple[bytes | None
     except OSError as exc:
         if exc.errno in (errno.ELOOP, errno.ENOTDIR):
             raise McpConfigUnknown(f"{label}: symlink target refused") from exc
-        raise McpConfigUnknown(f"{label}: cannot open ({exc})") from exc
+        raise McpConfigUnknown(f"{label}: cannot open ({exc.strerror or type(exc).__name__})") from exc
     try:
         info = os.fstat(fd)
         if not stat.S_ISREG(info.st_mode):
@@ -406,12 +536,13 @@ def _read_regular_file(dir_fd: int, name: str, label: str) -> tuple[bytes | None
             chunks.append(chunk)
         return b"".join(chunks), stat.S_IMODE(info.st_mode)
     except OSError as exc:
-        raise McpConfigUnknown(f"{label}: read failed ({exc})") from exc
+        raise McpConfigUnknown(f"{label}: read failed ({exc.strerror or type(exc).__name__})") from exc
     finally:
         os.close(fd)
 
 
-def _write_atomic_file(dir_fd: int, name: str, content: bytes, mode: int = 0o600) -> None:
+def _stage_temp_file(dir_fd: int, name: str, content: bytes, mode: int = 0o600) -> str:
+    """Validate destination and stage a synced temp file without replacing the target yet."""
     if "/" in name or "\\" in name or "\0" in name or name in ("", ".", ".."):
         raise McpConfigUnknown(f"unsafe filename {name!r}")
     try:
@@ -419,14 +550,17 @@ def _write_atomic_file(dir_fd: int, name: str, content: bytes, mode: int = 0o600
     except FileNotFoundError:
         existing = None
     except OSError as exc:
-        raise McpConfigUnknown(f"cannot inspect {name!r}: {exc}") from exc
+        raise McpConfigUnknown(f"cannot inspect {name!r}: {exc.strerror or type(exc).__name__}") from exc
     if existing is not None:
         if stat.S_ISLNK(existing.st_mode) or not stat.S_ISREG(existing.st_mode):
             raise McpConfigUnknown(f"{name!r}: symlink or non-regular destination refused")
 
     safe_mode = mode & 0o644
     tmp_name = f".{name}.cpp-tmp-{uuid.uuid4().hex}"
-    fd = os.open(tmp_name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=dir_fd)
+    try:
+        fd = os.open(tmp_name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=dir_fd)
+    except OSError as exc:
+        raise McpConfigUnknown(f"cannot stage {name!r}: {exc.strerror or type(exc).__name__}") from exc
     try:
         try:
             view = memoryview(content)
@@ -437,11 +571,36 @@ def _write_atomic_file(dir_fd: int, name: str, content: bytes, mode: int = 0o600
             os.fsync(fd)
         finally:
             os.close(fd)
-        os.replace(tmp_name, name, src_dir_fd=dir_fd, dst_dir_fd=dir_fd)
+        return tmp_name
+    except OSError as exc:
         try:
-            os.fsync(dir_fd)
+            os.unlink(tmp_name, dir_fd=dir_fd)
         except OSError:
             pass
+        raise McpConfigUnknown(f"cannot write {name!r}: {exc.strerror or type(exc).__name__}") from exc
+    except BaseException:
+        try:
+            os.unlink(tmp_name, dir_fd=dir_fd)
+        except OSError:
+            pass
+        raise
+
+
+def _commit_staged_file(dir_fd: int, tmp_name: str, name: str) -> None:
+    try:
+        os.replace(tmp_name, name, src_dir_fd=dir_fd, dst_dir_fd=dir_fd)
+    except OSError as exc:
+        raise McpConfigUnknown(f"cannot commit {name!r}: {exc.strerror or type(exc).__name__}") from exc
+    try:
+        os.fsync(dir_fd)
+    except OSError:
+        pass
+
+
+def _write_atomic_file(dir_fd: int, name: str, content: bytes, mode: int = 0o600) -> None:
+    tmp_name = _stage_temp_file(dir_fd, name, content, mode=mode)
+    try:
+        _commit_staged_file(dir_fd, tmp_name, name)
     except BaseException:
         try:
             os.unlink(tmp_name, dir_fd=dir_fd)
@@ -451,8 +610,12 @@ def _write_atomic_file(dir_fd: int, name: str, content: bytes, mode: int = 0o600
 
 
 @contextmanager
-def _coordination_lock(config_fd: int, *, write: bool, timeout: float = 5.0) -> Iterator[None]:
-    """Acquire CPP coordination lock `.cpp-skill-install.lock` inside `config_fd`."""
+def _coordination_lock(config_fd: int, *, write: bool, timeout: float = 5.0) -> Iterator[bool]:
+    """Acquire CPP coordination lock `.cpp-skill-install.lock` inside `config_fd`.
+
+    Yields True if the lock was acquired, or False when `write=False` and the lock
+    file does not exist (read-only mode never creates files).
+    """
     lock_name = ".cpp-skill-install.lock"
     flags = (os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK) if write else _FILE_READ_FLAGS
     try:
@@ -462,13 +625,13 @@ def _coordination_lock(config_fd: int, *, write: bool, timeout: float = 5.0) -> 
             fd = os.open(lock_name, flags, dir_fd=config_fd)
     except FileNotFoundError:
         if not write:
-            yield
+            yield False
             return
-        raise
+        raise McpConfigUnknown("cannot create coordination lock")
     except OSError as exc:
         if exc.errno in (errno.ELOOP, errno.ENOTDIR):
             raise McpConfigUnknown("coordination lock symlink refused") from exc
-        raise McpConfigUnknown(f"cannot open coordination lock: {exc}") from exc
+        raise McpConfigUnknown(f"cannot open coordination lock: {exc.strerror or type(exc).__name__}") from exc
     try:
         info = os.fstat(fd)
         if not stat.S_ISREG(info.st_mode):
@@ -483,8 +646,12 @@ def _coordination_lock(config_fd: int, *, write: bool, timeout: float = 5.0) -> 
                 if time.monotonic() >= deadline:
                     raise McpConfigUnknown("coordination lock unavailable (busy)") from exc
                 time.sleep(0.02)
+            except OSError as exc:
+                raise McpConfigUnknown(
+                    f"coordination lock error: {exc.strerror or type(exc).__name__}"
+                ) from exc
         try:
-            yield
+            yield True
         finally:
             try:
                 fcntl.flock(fd, fcntl.LOCK_UN)
@@ -522,24 +689,37 @@ def _read_ownership(config_fd: int) -> dict[str, dict[str, str]]:
     return validated
 
 
-def _write_ownership(config_fd: int, entries: Mapping[str, Mapping[str, str]]) -> None:
-    managed_fd = _open_child_dir(config_fd, ".cpp-managed", create=True, mode=0o700)
-    if managed_fd is None:
-        raise McpConfigUnknown("cannot create .cpp-managed directory")
-    try:
-        doc = {
-            "entries": {k: dict(v) for k, v in sorted(entries.items())},
-            "harness": "antigravity",
-            "producer": "claude-power-pack",
-            "schema": 1,
-        }
-        payload = (json.dumps(doc, sort_keys=True, indent=2) + "\n").encode("utf-8")
-        _write_atomic_file(managed_fd, "mcp-ownership.json", payload, mode=0o600)
-    finally:
-        os.close(managed_fd)
+def _read_consistent_state(
+    config_fd: int, *, lock_timeout: float
+) -> tuple[bytes | None, dict[str, dict[str, str]]]:
+    """Read `mcp_config.json` and ownership ledger consistently without creating files."""
+    for _attempt in range(2):
+        with _coordination_lock(config_fd, write=False, timeout=lock_timeout) as locked:
+            if locked:
+                raw_cfg, _mode = _read_regular_file(config_fd, "mcp_config.json", "mcp_config.json")
+                owned = _read_ownership(config_fd)
+                return raw_cfg, owned
+            before = _snapshot_meta(config_fd)
+            raw_cfg, _mode = _read_regular_file(config_fd, "mcp_config.json", "mcp_config.json")
+            owned = _read_ownership(config_fd)
+            raw_cfg_after, _mode2 = _read_regular_file(config_fd, "mcp_config.json", "mcp_config.json")
+            after = _snapshot_meta(config_fd)
+            if before == after and raw_cfg_after == raw_cfg:
+                return raw_cfg, owned
+    raise McpConfigUnknown("concurrent mutation detected during read-only check")
 
 
-def _write_backup(config_fd: int, raw: bytes) -> str:
+def _build_ownership_payload(entries: Mapping[str, Mapping[str, str]]) -> bytes:
+    doc = {
+        "entries": {k: dict(v) for k, v in sorted(entries.items())},
+        "harness": "antigravity",
+        "producer": "claude-power-pack",
+        "schema": 1,
+    }
+    return _serialize_and_validate_json(doc, "mcp-ownership.json")
+
+
+def _write_backup(config_fd: int, raw: bytes, *, source_mode: int | None = None) -> str:
     managed_fd = _open_child_dir(config_fd, ".cpp-managed", create=True, mode=0o700)
     if managed_fd is None:
         raise McpConfigUnknown("cannot create .cpp-managed directory for backup")
@@ -550,7 +730,8 @@ def _write_backup(config_fd: int, raw: bytes) -> str:
         try:
             stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
             name = f"mcp_config.{stamp}.{uuid.uuid4().hex[:8]}.json"
-            _write_atomic_file(backups_fd, name, raw, mode=0o600)
+            backup_mode = (source_mode & 0o600) if source_mode is not None else 0o600
+            _write_atomic_file(backups_fd, name, raw, mode=backup_mode)
             return f".cpp-managed/backups/{name}"
         finally:
             os.close(backups_fd)
@@ -560,9 +741,9 @@ def _write_backup(config_fd: int, raw: bytes) -> str:
 
 def _extract_mcp_servers(doc: Mapping[str, Any]) -> tuple[dict[str, Any], tuple[str, ...]]:
     foreign_top = tuple(sorted(k for k in doc if k != "mcpServers"))
-    raw_servers = doc.get("mcpServers")
-    if raw_servers is None:
+    if "mcpServers" not in doc:
         return {}, foreign_top
+    raw_servers = doc["mcpServers"]
     if not isinstance(raw_servers, dict):
         raise McpConfigUnknown("mcp_config.json: 'mcpServers' must be a JSON object")
     return dict(raw_servers), foreign_top
@@ -662,7 +843,6 @@ def _evaluate_servers(
                     owned=True,
                 ))
         else:
-            # Owned previously, not in current requested subset; validate integrity + transport.
             actual_sha = canonical_entry_sha256(actual)
             if actual_sha != owned[name]["sha256"]:
                 statuses.append(ServerStatus(
@@ -687,13 +867,18 @@ def _evaluate_servers(
 
 def _validate_desired_specs(desired: Mapping[str, Mapping[str, Any]]) -> None:
     if not desired:
-        raise McpConfigRefused("desired MCP server set is empty")
+        raise McpConfigRefused("desired MCP server set is empty", verdict="unmanaged")
     for name, spec in desired.items():
         if not isinstance(name, str) or not name.strip():
-            raise McpConfigRefused("MCP server name must be a non-empty string")
+            raise McpConfigRefused("MCP server name must be a non-empty string", verdict="unmanaged")
+        if _has_non_finite_float(spec):
+            raise McpConfigUnknown(f"desired server {name!r} contains non-standard JSON float (NaN/Infinity)")
         kind, reason = classify_transport(spec)
         if kind == "unsupported-transport":
-            raise McpConfigRefused(f"desired server {name!r} violates transport policy: {reason}")
+            raise McpConfigRefused(
+                f"desired server {name!r} violates transport policy: {reason}",
+                verdict="unsupported-transport",
+            )
 
 
 def check_agy_mcp(
@@ -736,33 +921,28 @@ def check_agy_mcp(
                     servers=(), foreign_entries_preserved=0, foreign_top_level_keys=(),
                     reason="no AGY installation or managed MCP ledger present",
                 )
-            with _coordination_lock(config_fd, write=False, timeout=lock_timeout):
-                raw_cfg, _mode = _read_regular_file(config_fd, "mcp_config.json", "mcp_config.json")
-                owned = _read_ownership(config_fd)
-                if raw_cfg is None and not owned and not selected:
-                    return AgyMcpReport(
-                        schema=1, harness="antigravity", operation="check", verdict="not-applicable",
-                        exit_code=EXIT_NOT_APPLICABLE, config_path=config_rel, health=health_note,
-                        servers=(), foreign_entries_preserved=0, foreign_top_level_keys=(),
-                        reason="mcp_config.json and CPP MCP ledger are absent",
-                    )
-                if raw_cfg is None:
-                    doc: dict[str, Any] = {}
-                else:
-                    doc = _parse_json_object(raw_cfg, "mcp_config.json")
-                actual_servers, foreign_top = _extract_mcp_servers(doc)
-                statuses, foreign_count = _evaluate_servers(actual_servers, desired, owned)
-                verdict, code = _aggregate_verdict(statuses)
+            raw_cfg, owned = _read_consistent_state(config_fd, lock_timeout=lock_timeout)
+            if raw_cfg is None and not owned and not selected:
                 return AgyMcpReport(
-                    schema=1, harness="antigravity", operation="check", verdict=verdict,
-                    exit_code=code, config_path=config_rel, health=health_note,
-                    servers=statuses, foreign_entries_preserved=foreign_count,
-                    foreign_top_level_keys=foreign_top,
-                    reason="" if code == 0 else f"AGY MCP static check verdict: {verdict}",
+                    schema=1, harness="antigravity", operation="check", verdict="not-applicable",
+                    exit_code=EXIT_NOT_APPLICABLE, config_path=config_rel, health=health_note,
+                    servers=(), foreign_entries_preserved=0, foreign_top_level_keys=(),
+                    reason="mcp_config.json and CPP MCP ledger are absent",
                 )
+            doc: dict[str, Any] = {} if raw_cfg is None else _parse_json_object(raw_cfg, "mcp_config.json")
+            actual_servers, foreign_top = _extract_mcp_servers(doc)
+            statuses, foreign_count = _evaluate_servers(actual_servers, desired, owned)
+            verdict, code = _aggregate_verdict(statuses)
+            return AgyMcpReport(
+                schema=1, harness="antigravity", operation="check", verdict=verdict,
+                exit_code=code, config_path=config_rel, health=health_note,
+                servers=statuses, foreign_entries_preserved=foreign_count,
+                foreign_top_level_keys=foreign_top,
+                reason="" if code == 0 else f"AGY MCP static check verdict: {verdict}",
+            )
     except McpConfigRefused as exc:
         return AgyMcpReport(
-            schema=1, harness="antigravity", operation="check", verdict="unmanaged",
+            schema=1, harness="antigravity", operation="check", verdict=exc.verdict,
             exit_code=EXIT_DRIFT, config_path=config_rel, health=health_note,
             servers=(), foreign_entries_preserved=0, foreign_top_level_keys=(),
             reason=str(exc),
@@ -773,6 +953,13 @@ def check_agy_mcp(
             exit_code=EXIT_UNKNOWN, config_path=config_rel, health=health_note,
             servers=(), foreign_entries_preserved=0, foreign_top_level_keys=(),
             reason=str(exc),
+        )
+    except OSError as exc:
+        return AgyMcpReport(
+            schema=1, harness="antigravity", operation="check", verdict="unknown",
+            exit_code=EXIT_UNKNOWN, config_path=config_rel, health=health_note,
+            servers=(), foreign_entries_preserved=0, foreign_top_level_keys=(),
+            reason=f"filesystem error ({exc.strerror or type(exc).__name__})",
         )
 
 
@@ -801,7 +988,7 @@ def merge_agy_mcp(
 
                 new_servers = dict(actual_servers)
                 new_owned = dict(owned)
-                backup_rel: str | None = None
+                needs_backup = False
                 mutated_config = False
                 mutated_ledger = False
 
@@ -820,41 +1007,92 @@ def merge_agy_mcp(
                     actual_sha = canonical_entry_sha256(actual) if isinstance(actual, dict) else ""
                     if name not in owned:
                         if isinstance(actual, dict) and actual_sha == want_sha:
-                            # Exact-match legacy entry: record ownership without touching bytes.
                             new_owned[name] = {"sha256": want_sha, "transport": kind}
                             mutated_ledger = True
                         elif name in adopt:
-                            if backup_rel is None and raw_cfg is not None:
-                                backup_rel = _write_backup(config_fd, raw_cfg)
+                            needs_backup = True
                             new_servers[name] = spec
                             new_owned[name] = {"sha256": want_sha, "transport": kind}
                             mutated_config = True
                             mutated_ledger = True
-                        # else: leave unowned collision untouched; reported as unmanaged below
                     else:
                         if actual_sha != owned[name]["sha256"]:
                             if name in adopt:
-                                if backup_rel is None and raw_cfg is not None:
-                                    backup_rel = _write_backup(config_fd, raw_cfg)
+                                needs_backup = True
                                 new_servers[name] = spec
                                 new_owned[name] = {"sha256": want_sha, "transport": kind}
                                 mutated_config = True
                                 mutated_ledger = True
-                            # else: leave hand-edited entry untouched; reported as hand-edited below
                         elif actual_sha != want_sha:
                             new_servers[name] = spec
                             new_owned[name] = {"sha256": want_sha, "transport": kind}
                             mutated_config = True
                             mutated_ledger = True
 
+                # Validate final serialized outputs BEFORE mutating any file on disk.
+                cfg_payload: bytes | None = None
                 if mutated_config:
                     out_doc = dict(doc)
                     out_doc["mcpServers"] = new_servers
-                    payload = (json.dumps(out_doc, sort_keys=True, indent=2) + "\n").encode("utf-8")
-                    target_mode = (existing_mode & 0o644) if existing_mode is not None else 0o600
-                    _write_atomic_file(config_fd, "mcp_config.json", payload, mode=target_mode)
+                    cfg_payload = _serialize_and_validate_json(out_doc, "mcp_config.json")
+                ledger_payload: bytes | None = None
                 if mutated_ledger:
-                    _write_ownership(config_fd, new_owned)
+                    ledger_payload = _build_ownership_payload(new_owned)
+
+                backup_rel: str | None = None
+                if needs_backup and raw_cfg is not None:
+                    backup_rel = _write_backup(config_fd, raw_cfg, source_mode=existing_mode)
+
+                # Two-phase staging: stage ledger first (preflighting `.cpp-managed` writability),
+                # then stage config, then commit config + ledger with rollback on ledger failure.
+                managed_fd: int | None = None
+                ledger_tmp: str | None = None
+                cfg_tmp: str | None = None
+                config_committed = False
+                try:
+                    if ledger_payload is not None:
+                        managed_fd = _open_child_dir(config_fd, ".cpp-managed", create=True, mode=0o700)
+                        if managed_fd is None:
+                            raise McpConfigUnknown("cannot create .cpp-managed directory")
+                        ledger_tmp = _stage_temp_file(managed_fd, "mcp-ownership.json", ledger_payload, mode=0o600)
+                    if cfg_payload is not None:
+                        target_mode = (existing_mode & 0o644) if existing_mode is not None else 0o600
+                        cfg_tmp = _stage_temp_file(config_fd, "mcp_config.json", cfg_payload, mode=target_mode)
+
+                    if cfg_tmp is not None:
+                        _commit_staged_file(config_fd, cfg_tmp, "mcp_config.json")
+                        cfg_tmp = None
+                        config_committed = True
+                    if ledger_tmp is not None and managed_fd is not None:
+                        try:
+                            _commit_staged_file(managed_fd, ledger_tmp, "mcp-ownership.json")
+                            ledger_tmp = None
+                        except BaseException:
+                            if config_committed:
+                                try:
+                                    if raw_cfg is None:
+                                        os.unlink("mcp_config.json", dir_fd=config_fd)
+                                    else:
+                                        restore_mode = (
+                                            (existing_mode & 0o644) if existing_mode is not None else 0o600
+                                        )
+                                        _write_atomic_file(config_fd, "mcp_config.json", raw_cfg, mode=restore_mode)
+                                except BaseException:
+                                    pass
+                            raise
+                finally:
+                    if cfg_tmp is not None:
+                        try:
+                            os.unlink(cfg_tmp, dir_fd=config_fd)
+                        except OSError:
+                            pass
+                    if ledger_tmp is not None and managed_fd is not None:
+                        try:
+                            os.unlink(ledger_tmp, dir_fd=managed_fd)
+                        except OSError:
+                            pass
+                    if managed_fd is not None:
+                        os.close(managed_fd)
 
                 statuses, foreign_count = _evaluate_servers(new_servers, desired, new_owned)
                 verdict, code = _aggregate_verdict(statuses)
@@ -867,7 +1105,7 @@ def merge_agy_mcp(
                 )
     except McpConfigRefused as exc:
         return AgyMcpReport(
-            schema=1, harness="antigravity", operation="merge", verdict="unmanaged",
+            schema=1, harness="antigravity", operation="merge", verdict=exc.verdict,
             exit_code=EXIT_DRIFT, config_path=config_rel, health=health_note,
             servers=(), foreign_entries_preserved=0, foreign_top_level_keys=(),
             reason=str(exc),
@@ -879,12 +1117,16 @@ def merge_agy_mcp(
             servers=(), foreign_entries_preserved=0, foreign_top_level_keys=(),
             reason=str(exc),
         )
+    except OSError as exc:
+        return AgyMcpReport(
+            schema=1, harness="antigravity", operation="merge", verdict="unknown",
+            exit_code=EXIT_UNKNOWN, config_path=config_rel, health=health_note,
+            servers=(), foreign_entries_preserved=0, foreign_top_level_keys=(),
+            reason=f"filesystem error ({exc.strerror or type(exc).__name__})",
+        )
 
 
-def _extract_nonce_from_rpc(response: Mapping[str, Any]) -> str | None:
-    result = response.get("result")
-    if not isinstance(result, dict):
-        return None
+def _extract_nonce_from_result(result: Mapping[str, Any]) -> str | None:
     if isinstance(result.get("nonce"), str):
         return result["nonce"]
     content = result.get("content")
@@ -896,6 +1138,36 @@ def _extract_nonce_from_rpc(response: Mapping[str, Any]) -> str | None:
                 if match:
                     return match.group(1)
     return None
+
+
+def _validate_init_reply(msg: object, expected_id: int) -> tuple[bool, str]:
+    if not isinstance(msg, dict):
+        return False, "invalid initialize reply"
+    if type(msg.get("id")) is not int or msg.get("id") != expected_id:
+        return False, f"initialize reply id mismatch (expected {expected_id})"
+    if "error" in msg and msg["error"] is not None:
+        return False, "initialize returned JSON-RPC error"
+    if not isinstance(msg.get("result"), dict):
+        return False, "initialize reply missing result object"
+    return True, ""
+
+
+def _validate_tool_call_reply(msg: object, expected_id: int) -> tuple[str | None, str]:
+    if not isinstance(msg, dict):
+        return None, "invalid tools/call reply"
+    if type(msg.get("id")) is not int or msg.get("id") != expected_id:
+        return None, f"tools/call reply id mismatch (expected {expected_id})"
+    if "error" in msg and msg["error"] is not None:
+        return None, "tools/call returned JSON-RPC error"
+    result = msg.get("result")
+    if not isinstance(result, dict):
+        return None, "tools/call reply missing result object"
+    if result.get("isError") is True:
+        return None, "tools/call returned isError=true"
+    observed = _extract_nonce_from_result(result)
+    if observed is None:
+        return None, "tools/call reply missing nonce"
+    return observed, ""
 
 
 def verify_stdio_nonce(
@@ -940,10 +1212,23 @@ def verify_stdio_nonce(
         proc = subprocess.run(
             argv, input=stdin_payload, capture_output=True, text=True, timeout=timeout, env=proc_env, check=False,
         )
+    except subprocess.TimeoutExpired:
+        return LiveHealthResult(
+            server, "stdio", False, expected_nonce, None, f"stdio invocation timed out after {timeout:g}s"
+        )
     except (OSError, subprocess.SubprocessError) as exc:
-        return LiveHealthResult(server, "stdio", False, expected_nonce, None, f"stdio invocation failed: {exc}")
+        return LiveHealthResult(
+            server, "stdio", False, expected_nonce, None, f"stdio invocation failed ({type(exc).__name__})"
+        )
+    if proc.returncode != 0:
+        return LiveHealthResult(
+            server, "stdio", False, expected_nonce, None,
+            f"stdio server exited non-zero (exit {proc.returncode})",
+        )
     observed: str | None = None
     init_ok = False
+    init_error = "missing initialize response"
+    call_error = "missing tools/call response"
     for line in proc.stdout.splitlines():
         line = line.strip()
         if not line:
@@ -954,12 +1239,14 @@ def verify_stdio_nonce(
             continue
         if not isinstance(msg, dict):
             continue
-        if msg.get("id") == 1 and isinstance(msg.get("result"), dict):
-            init_ok = True
-        elif msg.get("id") == 2:
-            observed = _extract_nonce_from_rpc(msg)
+        if type(msg.get("id")) is int and msg.get("id") == 1:
+            init_ok, init_error = _validate_init_reply(msg, 1)
+        elif type(msg.get("id")) is int and msg.get("id") == 2:
+            observed, call_error = _validate_tool_call_reply(msg, 2)
     if not init_ok:
-        return LiveHealthResult(server, "stdio", False, expected_nonce, observed, "missing initialize response")
+        return LiveHealthResult(server, "stdio", False, expected_nonce, observed, init_error)
+    if call_error:
+        return LiveHealthResult(server, "stdio", False, expected_nonce, observed, call_error)
     if observed != expected_nonce:
         return LiveHealthResult(
             server, "stdio", False, expected_nonce, observed,
@@ -976,7 +1263,7 @@ def verify_streamable_http_nonce(
     expected_nonce: str,
     timeout: float = 10.0,
 ) -> LiveHealthResult:
-    """Execute a real Streamable HTTP POST initialize + tools/call handshake and verify server nonce."""
+    """Execute a real Streamable HTTP initialize + notifications/initialized + tools/call handshake."""
     if not expected_nonce.strip():
         return LiveHealthResult(
             server, "streamable-http", False, expected_nonce, None, "expected_nonce must be non-empty"
@@ -1024,8 +1311,19 @@ def verify_streamable_http_nonce(
         if session_id:
             call_headers["Mcp-Session-Id"] = session_id
         init_msg = json.loads(body1.decode("utf-8"))
-        if not isinstance(init_msg, dict) or not isinstance(init_msg.get("result"), dict):
-            return LiveHealthResult(server, "streamable-http", False, expected_nonce, None, "invalid initialize reply")
+        init_ok, init_err = _validate_init_reply(init_msg, 1)
+        if not init_ok:
+            return LiveHealthResult(server, "streamable-http", False, expected_nonce, None, init_err)
+
+        notif_body = json.dumps({"jsonrpc": "2.0", "method": "notifications/initialized"})
+        conn.request("POST", path, body=notif_body, headers=call_headers)
+        resp_notif = conn.getresponse()
+        resp_notif.read()
+        if not (200 <= resp_notif.status < 300):
+            return LiveHealthResult(
+                server, "streamable-http", False, expected_nonce, None,
+                f"notifications/initialized HTTP {resp_notif.status}",
+            )
 
         call_body = json.dumps({
             "jsonrpc": "2.0",
@@ -1041,7 +1339,9 @@ def verify_streamable_http_nonce(
                 server, "streamable-http", False, expected_nonce, None, f"tools/call HTTP {resp2.status}"
             )
         call_msg = json.loads(body2.decode("utf-8"))
-        observed = _extract_nonce_from_rpc(call_msg) if isinstance(call_msg, dict) else None
+        observed, call_err = _validate_tool_call_reply(call_msg, 2)
+        if call_err:
+            return LiveHealthResult(server, "streamable-http", False, expected_nonce, observed, call_err)
         if observed != expected_nonce:
             return LiveHealthResult(
                 server, "streamable-http", False, expected_nonce, observed,
@@ -1051,7 +1351,9 @@ def verify_streamable_http_nonce(
             server, "streamable-http", True, expected_nonce, observed, "verified Streamable HTTP tool-call nonce"
         )
     except (OSError, ValueError, http.client.HTTPException) as exc:
-        return LiveHealthResult(server, "streamable-http", False, expected_nonce, None, f"HTTP probe failed: {exc}")
+        return LiveHealthResult(
+            server, "streamable-http", False, expected_nonce, None, f"HTTP probe failed ({type(exc).__name__})"
+        )
     finally:
         conn.close()
 

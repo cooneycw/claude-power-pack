@@ -370,24 +370,18 @@ if [ "$LEGACY_SYSTEMD_FOUND" -eq 0 ]; then
   echo "  none (ok)"
 fi
 
-# Check orphaned Docker MCP servers (removed from compose but still present as a
-# container, mcp-<name>:* image, or claude/codex registration). Driven by the
-# curated .claude/deprecated-mcps.yaml list of record (issue #405). This closes
-# the blind spot where a removed Docker server kept running unreported.
+# Check orphaned Docker MCP servers via .claude/deprecated-mcps.yaml (#405).
 echo ""
 echo "Orphaned Docker MCP (teardown available via /cpp:update):"
 if command -v docker &>/dev/null && [ -f "$CPP_DIR/scripts/mcp-drift.py" ]; then
-  # Capture the exit code - do NOT swallow it with `|| true`. Exit 3 means the
-  # docker inventory could not be read (permission denied / dead daemon), so an
-  # empty list means "could not look", not "nothing found" (issue #673).
+  # Capture exit code (exit 3 = unreadable docker inventory, not clean; #673).
   ORPHAN_MCPS="$(python3 "$CPP_DIR/scripts/mcp-drift.py" --list-orphans 2>/dev/null)"
   ORPHAN_RC=$?
   if [ "$ORPHAN_RC" -eq 3 ]; then
-    echo "  NOT ASSESSED - docker inventory unreadable (permission denied or daemon down)"
-    echo "      this is not 'clean': re-run with docker access, or: python3 $CPP_DIR/scripts/mcp-drift.py --check"
+    echo "  NOT ASSESSED - docker unreadable (not clean); run: python3 $CPP_DIR/scripts/mcp-drift.py --check"
   elif [ -n "$ORPHAN_MCPS" ]; then
     while IFS= read -r m; do
-      [ -n "$m" ] && echo "  [!] $m: removed from docker-compose.yml but still present - run /cpp:update to tear down"
+      [ -n "$m" ] && echo "  [!] $m: removed from docker-compose.yml - run /cpp:update to tear down"
     done <<< "$ORPHAN_MCPS"
   else
     echo "  none (ok)"
@@ -395,25 +389,31 @@ if command -v docker &>/dev/null && [ -f "$CPP_DIR/scripts/mcp-drift.py" ]; then
 else
   echo "  skipped (docker or mcp-drift.py unavailable)"
 fi
+
+echo ""
+echo "Antigravity MCP (~/.gemini/config/mcp_config.json):"
+if [ -f "$CPP_DIR/scripts/mcp-drift.py" ]; then
+  python3 "$CPP_DIR/scripts/mcp-drift.py" --antigravity >/dev/null 2>&1
+  AGY_MCP_RC=$?
+  case "$AGY_MCP_RC" in
+    0) echo "  [x] current (static config only; live server not probed)" ;;
+    5) echo "  [-] not-applicable" ;;
+    4) echo "  [!] UNKNOWN - unreadable (not clean); run: python3 $CPP_DIR/scripts/mcp-drift.py --antigravity" ;;
+    *) echo "  [!] drift ($AGY_MCP_RC) - run: python3 $CPP_DIR/scripts/mcp-drift.py --antigravity" ;;
+  esac
+else
+  echo "  skipped (mcp-drift.py unavailable)"
+fi
 ```
 
-**Reading the Capability Readiness table (issue #1290).** One row each for flow,
-second-opinion and browser-qa, and one state per row. Report each state as written:
+**Capability Readiness table (#1290).** Report each row's state as written (flow, second-opinion, browser-qa):
 
-- `ready` - `[x]`, but only for the operation in the TESTED column; name what the
-  row lists as `unexamined` (for second-opinion, a review request is never made)
-- `disabled` - `[-]`: not installed or not registered; optional, and it does not
-  make any other row less ready
-- `unexamined` - `[~]`: installed, but the layer that would prove it usable was not
-  probed. **Never render it as ready.**
-- `stale-or-unknown` / `conflicting` / `unreachable` - `[!]`, with the row's `next:`
-  line. For `conflicting`, the row shows each scope's handshake; do not guess which
-  one a session reaches, and never run the `claude mcp remove` remedy without the
-  user's say-so
+- `ready` - `[x]` only for TESTED; name `unexamined` layers (second-opinion never sends a review request)
+- `disabled` - `[-]`: optional, not installed/registered
+- `unexamined` - `[~]`: installed, unprobed. **Never render as ready.**
+- `stale-or-unknown` / `conflicting` / `unreachable` - `[!]` with `next:`. Never run `claude mcp remove` without user consent
 
-The last line is `CAPABILITY_READINESS: ready|degraded|unknown`; `--json` prints the
-same rows for a machine consumer. The probes call no model and install nothing: a server
-launched through npx or uvx is reported `unexamined` rather than started.
+Last line: `CAPABILITY_READINESS: ready|degraded|unknown` (`--json` emits rows). Probes call no model, install nothing, and report npx/uvx servers `unexamined`.
 
 ## Step 5: Check Project CI/CD observations capability (CI/CD)
 

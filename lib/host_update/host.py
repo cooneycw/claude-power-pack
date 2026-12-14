@@ -4,9 +4,13 @@ from __future__ import annotations
 import json
 import os
 import stat
+from collections.abc import Mapping
 from contextlib import ExitStack
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
+from typing import Any
+
+from lib.antigravity_mcp import AgyMcpReport
 
 from .driver import _error_result, _validate_revision, inspect, refresh
 from .links import ClaudeLinks
@@ -299,3 +303,35 @@ def source_failure(reason: str, adapters: list[CopyAdapter | ClaudeLinks] | None
             rows.append(_error_result(adapter.harness, request, failure))
     codes = {r.exit_code for r in rows}
     return HostReport(request.revision.commit, tuple(rows), 1 if 1 in codes else 4 if 4 in codes else 5)
+
+
+def check_antigravity_mcp(
+    adapters: list[CopyAdapter | ClaudeLinks],
+    *,
+    desired: Mapping[str, Mapping[str, Any]] | None = None,
+    selected: bool | None = None,
+    lock_timeout: float = 5.0,
+) -> AgyMcpReport | None:
+    """Run the AGY global MCP read-only check via the registered AntigravityAdapter."""
+    from .antigravity import AntigravityAdapter
+
+    for adapter in adapters:
+        if isinstance(adapter, AntigravityAdapter):
+            return adapter.mcp_check(desired=desired, selected=selected, lock_timeout=lock_timeout)
+    return None
+
+
+def merge_antigravity_mcp(
+    adapters: list[CopyAdapter | ClaudeLinks],
+    *,
+    desired: Mapping[str, Mapping[str, Any]] | None = None,
+    adopt: frozenset[str] = frozenset(),
+    lock_timeout: float = 5.0,
+) -> AgyMcpReport | None:
+    """Run the AGY global MCP key-scoped merge via the registered AntigravityAdapter."""
+    from .antigravity import AntigravityAdapter
+
+    for adapter in adapters:
+        if isinstance(adapter, AntigravityAdapter):
+            return adapter.mcp_merge(desired=desired, adopt=adopt, lock_timeout=lock_timeout)
+    return None
