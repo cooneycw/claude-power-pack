@@ -1867,7 +1867,7 @@ python3 "$CPP_DIR/scripts/mcp-drift.py" --scope-check --claude-json "$USER_JSON"
 
 #### 3d. Register the browser desk pool (optional, off by default)
 
-Consent: create `.claude/playwright-pool.json` if absent and merge desks into `${CLAUDE_CONFIG_DIR:-$HOME}/.claude.json` (npx cache, `~/.cache/ms-playwright`, `.claude/playwright-state/`). Show desk names/count before choosing.
+Consent: create `.claude/playwright-pool.json` if absent and merge desks into user MCP config (`${CLAUDE_CONFIG_DIR:-$HOME}/.claude.json`, npx cache, `~/.cache/ms-playwright`, `.claude/playwright-state/`). Show desk names/count before choosing.
 
 The opt-in **lease-desk pool** powers concurrent `/browser:session` desks via `@playwright/mcp` (#421), adding `browser_*` tools to startup context; single-session `/qa:test` does not need it.
 
