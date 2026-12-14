@@ -2059,20 +2059,20 @@
     "flow-doctor/lib/agy_run.MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "58a7a5ddc6bac96a151f952233ff017a7ce8efac73b93b757b974677d7766e07",
+        "7555fe8cef917447ca005b36425c664d4db4f01f9c3f8639b2bee55041246a45",
         420
       ],
-      "source_commit": "eca9dd0ae6c24eae69626279c0e00f265e56e9b4",
-      "reason": "Pass 4 stage-before-publish exec artifacts in agy-run (#2064)"
+      "source_commit": "a238bfbadb76a631105961a2f9fbe8871266b217",
+      "reason": "Pass 5 O_EXCL created guard in _stage_private_temp (#2064)"
     },
     "flow-doctor/lib/agy_run.py": {
       "baseline": null,
       "candidate": [
-        "bd202828588a12fe11c702d8c4a259f2d017c1372e22f298fddab53e0caa87e0",
+        "399c022ce4a78f57aef69141ccc5ada3295a4d8ff7907a3e1f09e7df9f993514",
         420
       ],
-      "source_commit": "eca9dd0ae6c24eae69626279c0e00f265e56e9b4",
-      "reason": "Pass 4 stage-before-publish exec artifacts in agy-run (#2064)"
+      "source_commit": "a238bfbadb76a631105961a2f9fbe8871266b217",
+      "reason": "Pass 5 O_EXCL created guard in _stage_private_temp (#2064)"
     },
     "flow-doctor/lib/copilot.py": {
       "baseline": null,
@@ -2566,20 +2566,20 @@
     "flow-repair/lib/agy_run.MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "58a7a5ddc6bac96a151f952233ff017a7ce8efac73b93b757b974677d7766e07",
+        "7555fe8cef917447ca005b36425c664d4db4f01f9c3f8639b2bee55041246a45",
         420
       ],
-      "source_commit": "eca9dd0ae6c24eae69626279c0e00f265e56e9b4",
-      "reason": "Pass 4 stage-before-publish exec artifacts in agy-run (#2064)"
+      "source_commit": "a238bfbadb76a631105961a2f9fbe8871266b217",
+      "reason": "Pass 5 O_EXCL created guard in _stage_private_temp (#2064)"
     },
     "flow-repair/lib/agy_run.py": {
       "baseline": null,
       "candidate": [
-        "bd202828588a12fe11c702d8c4a259f2d017c1372e22f298fddab53e0caa87e0",
+        "399c022ce4a78f57aef69141ccc5ada3295a4d8ff7907a3e1f09e7df9f993514",
         420
       ],
-      "source_commit": "eca9dd0ae6c24eae69626279c0e00f265e56e9b4",
-      "reason": "Pass 4 stage-before-publish exec artifacts in agy-run (#2064)"
+      "source_commit": "a238bfbadb76a631105961a2f9fbe8871266b217",
+      "reason": "Pass 5 O_EXCL created guard in _stage_private_temp (#2064)"
     },
     "flow-repair/lib/copilot.py": {
       "baseline": null,
