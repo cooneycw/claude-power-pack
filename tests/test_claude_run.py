@@ -1133,20 +1133,9 @@ def test_persisted_review_session_verifies_patch_and_report_agreement(repo, tmp_
 
 
 def test_source_observation_fails_closed_on_unreadable_empty_dir_alternates_and_worktree(repo, tmp_path):
-    """P2-F4 (#2061): mode-0200 unreadable untracked file, empty non-ignored dir mode change,
-    same-length .git/objects/info/alternates edit, and linked worktree .git pointer edit."""
-    # 1. Mode-0200 unreadable untracked file fails closed.
-    unreadable = repo / "secret-0200.txt"
-    unreadable.write_text("before\n")
-    unreadable.chmod(0o200)
-    try:
-        with pytest.raises(claude_run.Refused, match="unreadable"):
-            claude_run.source_fingerprint(repo)
-    finally:
-        unreadable.chmod(0o644)
-        unreadable.unlink()
-
-    # 2. Empty non-ignored directory mode change is detected (independent of umask).
+    """P2-F4 (#2061): empty non-ignored dir mode change, same-length .git/objects/info/alternates
+    edit, and linked worktree .git pointer edit."""
+    # 1. Empty non-ignored directory mode change is detected (independent of umask).
     empty_dir = repo / "empty_dir"
     empty_dir.mkdir()
     empty_dir.chmod(0o755)
@@ -1187,6 +1176,23 @@ def test_source_observation_fails_closed_on_unreadable_empty_dir_alternates_and_
             claude_run.run(plan(wt, fake3), ENV)
     finally:
         git_ptr.write_text(orig_ptr)
+
+
+@pytest.mark.skipif(
+    os.geteuid() == 0,
+    reason="root reads mode-0200 paths, so the unreadable state cannot be built",
+)
+def test_source_observation_fails_closed_on_mode_0200_unreadable_untracked_file(repo):
+    """P2-F4 (#2061): mode-0200 unreadable untracked file fails closed."""
+    unreadable = repo / "secret-0200.txt"
+    unreadable.write_text("before\n")
+    unreadable.chmod(0o200)
+    try:
+        with pytest.raises(claude_run.Refused, match="unreadable"):
+            claude_run.source_fingerprint(repo)
+    finally:
+        unreadable.chmod(0o644)
+        unreadable.unlink()
 
 
 @pytest.mark.parametrize(
@@ -1590,9 +1596,18 @@ def test_invalid_git_boundaries_do_not_prune_and_unreadable_metadata_fails_close
         for _parent, sub in cases:
             sub.chmod(0o755)
 
-    # 2. Unreadable .git/HEAD, unreadable pointer target dir, and unreadable pointer target HEAD
-    #    must fail closed with Refused (never silently return False).
+
+@pytest.mark.skipif(
+    os.geteuid() == 0,
+    reason="root reads mode-000 paths, so the unreadable state cannot be built",
+)
+def test_unreadable_git_boundary_metadata_fails_closed(repo, tmp_path):
+    """P5-F2 (#2061): unreadable .git/HEAD, unreadable pointer target dir, and unreadable pointer
+    target HEAD must fail closed with Refused (never silently return False)."""
+    dummy_head_dir = repo / "dummy_head_only"
+    (dummy_head_dir / ".git").mkdir(parents=True)
     bad_head = dummy_head_dir / ".git" / "HEAD"
+    bad_head.write_text("ref: refs/heads/main\n")
     bad_head.chmod(0o000)
     try:
         with pytest.raises(claude_run.Refused, match="unreadable"):
