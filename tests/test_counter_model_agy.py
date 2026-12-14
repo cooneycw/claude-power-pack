@@ -1648,3 +1648,17 @@ def test_parse_verified_records_raises_evidence_unknown_consistently_at_all_exce
     ).encode("utf-8")
     with pytest.raises(EvidenceUnknown, match="nesting"):
         _parse_verified_records(raw, "deep.jsonl")
+
+
+@pytest.mark.parametrize("dup_key", ["nesting", "exceeds JSON nesting limit"])
+def test_parse_verified_records_duplicate_key_named_nesting_raises_evidence_refused(dup_key: str) -> None:
+    """Codex #1886 Pass 4 finding: a duplicate JSON key containing 'nesting' must still
+    raise EvidenceRefused (never misclassified as a nesting-depth EvidenceUnknown)."""
+    from lib.counter_model.adapter import _parse_verified_records
+
+    raw = (
+        f'{{"type":"PLANNER_RESPONSE","source":"MODEL","status":"DONE","model":"gemini-4-neon-high",'
+        f'"{dup_key}":1,"{dup_key}":2}}\n'
+    ).encode("utf-8")
+    with pytest.raises(EvidenceRefused, match="duplicate JSON object key"):
+        _parse_verified_records(raw, "dup-nesting.jsonl")

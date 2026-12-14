@@ -77,8 +77,8 @@ def _exceeds_json_depth(value: Any, max_depth: int = _MAX_JSON_DEPTH) -> bool:
     return False
 
 
-def strict_records(text: str) -> tuple[list[dict[str, Any]] | None, str | None]:
-    """Every non-blank line a JSON object with unique keys and safe depth, or a refusal."""
+def _strict_records_classified(text: str) -> tuple[list[dict[str, Any]] | None, str | None, str | None]:
+    """Parse JSONL records with unique keys and safe depth, returning a structured error kind."""
     records: list[dict[str, Any]] = []
     for number, line in enumerate(text.split("\n"), start=1):
         if not line.strip():
@@ -86,17 +86,23 @@ def strict_records(text: str) -> tuple[list[dict[str, Any]] | None, str | None]:
         try:
             record = json.loads(line, object_pairs_hook=_reject_duplicate_json_keys)
         except RecursionError:
-            return None, f"line {number} exceeds JSON nesting limit"
+            return None, f"line {number} exceeds JSON nesting limit", "nesting"
         except ValueError as exc:
             if "duplicate JSON object key" in str(exc):
-                return None, f"line {number} has {exc}"
-            return None, f"line {number} is not JSON"
+                return None, f"line {number} has {exc}", "duplicate_key"
+            return None, f"line {number} is not JSON", "syntax"
         if not isinstance(record, dict):
-            return None, f"line {number} is not a JSON object"
+            return None, f"line {number} is not a JSON object", "not_object"
         if _exceeds_json_depth(record):
-            return None, f"line {number} exceeds maximum JSON nesting depth ({_MAX_JSON_DEPTH})"
+            return None, f"line {number} exceeds maximum JSON nesting depth ({_MAX_JSON_DEPTH})", "nesting"
         records.append(record)
-    return records, None
+    return records, None, None
+
+
+def strict_records(text: str) -> tuple[list[dict[str, Any]] | None, str | None]:
+    """Every non-blank line a JSON object with unique keys and safe depth, or a refusal."""
+    records, error, _ = _strict_records_classified(text)
+    return records, error
 
 
 def snapshot_jsonl(path: Path, root: Path | None = None) -> tuple[dict[str, Any], list[dict[str, Any]], str]:
@@ -283,10 +289,10 @@ def _parse_verified_records(raw: bytes, label: str) -> list[dict[str, Any]]:
         raise EvidenceRefused(
             f"observed runtime artifact {label!r} is not UTF-8 structured evidence"
         ) from exc
-    records, error = strict_records(text)
+    records, error, error_kind = _strict_records_classified(text)
     if error is None and records is not None:
         return records
-    if error and "nesting" in error:
+    if error_kind == "nesting":
         raise EvidenceUnknown(f"observed runtime artifact {label!r}: {error}")
     try:
         parsed = json.loads(text, object_pairs_hook=_reject_duplicate_json_keys)
