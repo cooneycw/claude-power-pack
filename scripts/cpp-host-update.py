@@ -118,7 +118,8 @@ def production(args) -> int:
         if not any(r.reason == "source has not been bound" for r in selection.results):
             return render_host(selection, args.json)
         if not args.pinned:
-            with pinned_source(source, args.revision) as revision:
+            protected = (home / ".qwen", home / ".gemini", home / ".codex", home / ".claude")
+            with pinned_source(source, args.revision, protected=protected, exact_protected=(home,)) as revision:
                 bound_commit = revision.commit
                 forwarded = [args.operation, "--source-root", str(revision.snapshot_root), "--home", str(home),
                              "--lock-timeout", str(args.lock_timeout), "--persistent-source", str(source)]

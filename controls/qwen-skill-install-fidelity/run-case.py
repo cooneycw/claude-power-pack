@@ -22,6 +22,7 @@ from lib.host_update.store import lock_paths  # noqa: E402
 from tests.install_home import scratch_home  # noqa: E402
 
 CONTROL_HOME_FLOOR = 32 * 1024 ** 2
+EXPECTED_QWEN_PACKAGES = 31
 
 
 def require(condition: bool, message: str) -> None:
@@ -117,7 +118,7 @@ def main():
         args = [sys.executable, str(gate), "refresh" if all_adapters else "verify", "--source-root", str(source),
                 "--home", str(home), "--json", "--lock-timeout", "0"]
         if scenario == "revision":
-            args += ["--pinned", "f" * 40]
+            args += ["--revision", "f" * 40]
         with policy.lock_path.open("a+b") if scenario == "lock" else tempfile.TemporaryFile() as held:
             if scenario == "lock":
                 fcntl.flock(held, fcntl.LOCK_EX)
@@ -127,16 +128,35 @@ def main():
             print("CONTROL_ORACLE: verifier mutated installed state")
             return 9
         require(neighbor.read_bytes() == b"foreign sibling", "foreign sibling skill was mutated")
-        if all_adapters and result.returncode == 0:
+        if scenario == "revision" and result.returncode == 4:
+            combined = result.stdout + result.stderr
+            require("persistent source authority" not in combined,
+                    f"bad-revision hit wrong persistent-source error: {combined}")
+            require("commit is unavailable" in combined or "revision" in combined.lower(),
+                    f"bad-revision did not report revision failure: {combined}")
+        if scenario in ("current", "no-lock", "refresh") and result.returncode == 0:
+            head_sha = git(source, "rev-parse", "HEAD")
             report = json.loads(result.stdout)
             require(report["schema"] == 2 and len(report["results"]) == len(INCLUDED),
                     f"unexpected report schema/length: {report}")
-            require(all(r["backend"] == "copies" and r["after"]["state"] == "current"
-                        for r in report["results"] if r["selected"]),
-                    f"selected adapter not current copies: {report}")
-            require({r["revision"] for r in report["results"]} == {git(source, "rev-parse", "HEAD")},
-                    "report revisions disagree with HEAD")
-            require(guide.read_bytes() != initial, "refresh did not update Qwen installed guide")
+            require(report["revision"] == head_sha, f"report revision mismatch: {report['revision']} != {head_sha}")
+            qwen_row = next((r for r in report["results"] if r["harness"] == "qwen"), None)
+            require(qwen_row is not None and qwen_row["selected"], f"qwen row missing or unselected: {report}")
+            require(qwen_row["backend"] == "copies" and qwen_row["after"]["state"] == "current",
+                    f"qwen row not current copies: {qwen_row}")
+            require(qwen_row["after"]["expected_packages"] == EXPECTED_QWEN_PACKAGES,
+                    f"unexpected Qwen package count: {qwen_row['after']}")
+            require(qwen_row["after"]["expected_members"] == qwen_row["after"]["examined_members"] > 0,
+                    f"Qwen examined members mismatch: {qwen_row['after']}")
+            require(guide.is_file() and (policy.install_root / "flow-status/SKILL.md").is_file(),
+                    "expected Qwen installed files missing on disk")
+            if all_adapters:
+                require(all(r["backend"] == "copies" and r["after"]["state"] == "current"
+                            for r in report["results"] if r["selected"]),
+                        f"selected adapter not current copies: {report}")
+                require({r["revision"] for r in report["results"]} == {head_sha},
+                        "report revisions disagree with HEAD")
+                require(guide.read_bytes() != initial, "refresh did not update Qwen installed guide")
     print(result.stdout, end="")
     print(result.stderr, end="", file=sys.stderr)
     return result.returncode

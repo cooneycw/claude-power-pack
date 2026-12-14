@@ -29,6 +29,12 @@ from tests.install_home import scratch_home  # noqa: E402
 CONTROL_HOME_FLOOR = 32 * 1024 ** 2
 
 
+def require(condition: bool, message: str) -> None:
+    """Explicit runtime check that survives PYTHONOPTIMIZE=1."""
+    if not condition:
+        raise RuntimeError(message)
+
+
 def inventory(root):
     return {p.relative_to(root).as_posix(): (hashlib.sha256(p.read_bytes()).hexdigest(), p.stat().st_mode & 0o777)
             for p in root.rglob("*") if p.is_file()}
@@ -54,7 +60,7 @@ def main():
             env = isolated_git_environment()
             result = subprocess.run(["git", "-c", "core.hooksPath=/dev/null", "-c", "commit.gpgsign=false",
                                      "-C", str(root), *args], capture_output=True, env=env)
-            assert result.returncode == 0, result.stderr
+            require(result.returncode == 0, f"git {args!r} failed: {result.stderr!r}")
             return result.stdout.decode().strip()
 
         archive = base / "source.tar"
@@ -62,13 +68,13 @@ def main():
         with tarfile.open(archive) as rows:
             for row in rows:
                 path = source / row.name
-                assert path.resolve().is_relative_to(source)
+                require(path.resolve().is_relative_to(source), f"archive member escapes source: {row.name}")
                 if row.isdir():
                     path.mkdir(parents=True, exist_ok=True)
                 elif row.isfile():
                     path.parent.mkdir(parents=True, exist_ok=True)
                     stream = rows.extractfile(row)
-                    assert stream is not None
+                    require(stream is not None, f"unreadable archive member: {row.name}")
                     path.write_bytes(stream.read())
                     path.chmod(0o755 if row.mode & 0o111 else 0o644)
         # During authoring this also commits untracked implementation inputs
@@ -88,7 +94,7 @@ def main():
         all_three = scenario == "refresh"
         selected = INCLUDED if all_three else ("antigravity",)
         setup = run_host(registry(home, selected), Request(revision))
-        assert setup.exit_code == 0, setup
+        require(setup.exit_code == 0, f"setup failed: {setup}")
         adapter = registry(home)[2]
         policy = adapter.preflight(Request(revision))
         guide = policy.install_root / "python-packaging/references/docs/skills/python-packaging.md"
@@ -97,22 +103,22 @@ def main():
             src = source / "docs/skills/python-packaging.md"
             src.write_bytes(src.read_bytes() + b"\nsource B\n")
             git(source, "commit", "-am", "source B")
-            assert guide.read_bytes() != src.read_bytes()
+            require(guide.read_bytes() != src.read_bytes(), "stale precondition not established")
         elif scenario == "missing":
             guide.unlink()
-            assert not guide.exists()
+            require(not guide.exists(), "missing precondition not established")
         elif scenario == "edited":
             guide.write_bytes(b"edited installed guide")
-            assert guide.read_bytes() != initial
+            require(guide.read_bytes() != initial, "edited precondition not established")
         elif scenario == "foreign":
             foreign = guide.parent / "personal-note.txt"
             foreign.write_bytes(b"preserve foreign content")
-            assert foreign.exists()
+            require(foreign.exists(), "foreign precondition not established")
         elif scenario == "no-lock":
             paths = lock_paths(Scope(policy, owner=adapter.harness))
             for path in paths:
                 path.unlink()
-            assert all(not p.exists() for p in paths)
+            require(all(not p.exists() for p in paths), "no-lock precondition not established")
         neighbor = policy.install_root / "personal/SKILL.md"
         neighbor.parent.mkdir()
         neighbor.write_bytes(b"foreign sibling")
@@ -129,14 +135,17 @@ def main():
         if not all_three and inventory(home) != before:
             print("CONTROL_ORACLE: verifier mutated installed state")
             return 9
-        assert neighbor.read_bytes() == b"foreign sibling"
+        require(neighbor.read_bytes() == b"foreign sibling", "foreign sibling mutated")
         if all_three and result.returncode == 0:
             report = json.loads(result.stdout)
-            assert report["schema"] == 2 and len(report["results"]) == len(INCLUDED)
-            assert all(r["backend"] == "copies" and r["after"]["state"] == "current"
-                       for r in report["results"] if r["selected"])
-            assert {r["revision"] for r in report["results"]} == {git(source, "rev-parse", "HEAD")}
-            assert guide.read_bytes() != initial
+            require(report["schema"] == 2 and len(report["results"]) == len(INCLUDED),
+                    f"unexpected schema/length: {report}")
+            require(all(r["backend"] == "copies" and r["after"]["state"] == "current"
+                        for r in report["results"] if r["selected"]),
+                    f"selected adapter not current copies: {report}")
+            require({r["revision"] for r in report["results"]} == {git(source, "rev-parse", "HEAD")},
+                    "report revisions disagree with HEAD")
+            require(guide.read_bytes() != initial, "refresh did not update installed guide")
     print(result.stdout, end="")
     print(result.stderr, end="", file=sys.stderr)
     return result.returncode

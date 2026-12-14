@@ -10,8 +10,8 @@
   ],
   "good_exit": 0,
   "good_signal": "^QWEN_SKILLS: current",
-  "detect_signal": "^qwen-build: .*Qwen command packaging refused: .*Claude-only construct '[a-z-]+'",
-  "unknown_signal": "^qwen-build: .*Qwen command inventory: .*no Qwen disposition",
+  "detect_signal": "Qwen command packaging refused: .*Claude-only construct '[a-z-]+'",
+  "unknown_signal": "Qwen command inventory: .*no Qwen disposition",
   "unavailable_signal": "^QWEN_SKILLS: UNAVAILABLE - git missing$",
   "limits": "Real committed .claude/ and docs/ trees with the real declared Qwen command inventory; each case injects one change into a re-committed private copy and runs the real thin CLI's --write into a private output. Proves a packaged command that gains an unmapped Claude-only construct refuses the build, and an undeclared command reports unknown. No live Qwen Code runtime claim.",
   "cases": [
@@ -43,7 +43,7 @@
       "kind": "constructed",
       "origin": "scripts/qwen-skill-sync.py",
       "path": "anchors/constructed-always-current.py",
-      "sha256": "5b61a263c51caa180435f37e98fb9d6482bf0ecf31f174eceaa4ceacf80a996a",
+      "sha256": "2dd59bd42ec48d16ce50f560fe2470e4349423da2602694cec5a588071feb58a",
       "why": "A builder that packages commands without reading their text or the Qwen inventory reports current on every input. It misses both BAD cases and agrees on GOOD; the UNKNOWN case declares its blind clean answer."
     }
   ]

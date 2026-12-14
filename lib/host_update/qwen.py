@@ -58,5 +58,5 @@ class QwenAdapter(CopyAdapter):
             yaml_module(self.harness)
             from lib.qwen_skills import build
 
-            self._build = build(revision)
+            self._build = build(revision, protected=(revision.snapshot_root, self.home / ".qwen", policy.install_root))
         return self._build

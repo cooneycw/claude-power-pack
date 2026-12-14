@@ -5,6 +5,7 @@ import json
 import os
 import subprocess
 import tempfile
+from collections.abc import Iterable
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -17,8 +18,52 @@ class ExecutionFailure(AdapterError):
     """A child ran, but its installed-state outcome cannot be trusted."""
 
 
+def _default_protected_roots() -> tuple[Path, ...]:
+    home = Path.home()
+    return (home / ".qwen", home / ".gemini", home / ".codex", home / ".claude")
+
+
+def safe_scratch_parent(protected: Iterable[Path] = (), *, exact_protected: Iterable[Path] = ()) -> Path:
+    """Return a writable temporary parent strictly outside all protected roots.
+
+    Checks BOTH lexical (`normpath(abspath(raw))`) and physical (`realpath(raw)`
+    from the un-normalized path) spellings, and never falls back to `cwd`.
+    """
+    roots = tuple(protected) + _default_protected_roots()
+    prot_lex = tuple(Path(os.path.normpath(os.path.abspath(str(p)))) for p in roots)
+    prot_phys = tuple(Path(os.path.realpath(str(p))) for p in roots)
+    exact_lex = tuple(Path(os.path.normpath(os.path.abspath(str(p)))) for p in exact_protected)
+    exact_phys = tuple(Path(os.path.realpath(str(p))) for p in exact_protected)
+
+    candidates: list[str] = []
+    for var in ("TMPDIR", "TEMP", "TMP"):
+        value = os.environ.get(var)
+        if value:
+            candidates.append(value)
+    candidates.extend(("/tmp", "/var/tmp", "/usr/tmp"))
+
+    seen: set[str] = set()
+    for raw in candidates:
+        if raw in seen:
+            continue
+        seen.add(raw)
+        if not os.path.isdir(raw) or not os.access(raw, os.W_OK | os.X_OK):
+            continue
+        lex = Path(os.path.normpath(os.path.abspath(raw)))
+        phys = Path(os.path.realpath(raw))
+        if any(lex == p or lex.is_relative_to(p) for p in prot_lex):
+            continue
+        if any(phys == p or phys.is_relative_to(p) for p in prot_phys):
+            continue
+        if any(lex == p for p in exact_lex) or any(phys == p for p in exact_phys):
+            continue
+        return Path(raw)
+    raise AdapterError("no safe temporary directory outside protected scopes", exit_code=4)
+
+
 @contextmanager
-def pinned_source(source: Path, reference: str | None = None):
+def pinned_source(source: Path, reference: str | None = None, *,
+                  protected: Iterable[Path] = (), exact_protected: Iterable[Path] = ()):
     source = absolute(source)
     scope = Scope(Policy(source, source / ".unused-ledger", source / ".unused-lock", source / ".unused-work"))
     with scope.directory(source):
@@ -29,7 +74,8 @@ def pinned_source(source: Path, reference: str | None = None):
     if clean.returncode or clean.stdout or target.returncode:
         raise AdapterError("source is dirty or the requested commit is unavailable", exit_code=4)
     commit = target.stdout.decode().strip()
-    temporary = tempfile.TemporaryDirectory(prefix="cpp-host-source-")
+    scratch_parent = safe_scratch_parent((source, *protected), exact_protected=exact_protected)
+    temporary = tempfile.TemporaryDirectory(prefix="cpp-host-source-", dir=str(scratch_parent))
     yielded = False
     try:
         root = Path(temporary.name) / "snapshot"

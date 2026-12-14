@@ -72,7 +72,7 @@
       "sha": "n/a",
       "origin": "scripts/cpp-host-update.py",
       "path": "anchors/constructed-always-current.py",
-      "sha256": "980424fbebe585afb8b072a2fa61f806863314e24885fb8829f245725b05a0b8",
+      "sha256": "d207f15605dfa7fbb429e674411a5b3418b4e153148ff8bb9daea595b61ffef8",
       "why": "Constructed verify always reports current without examining installed Qwen files, ownership, source revision or locks; preserves real refresh for the GOOD refresh lane."
     }
   ]

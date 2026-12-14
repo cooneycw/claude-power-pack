@@ -471,3 +471,15 @@ def test_qwen_adapter_end_to_end_refresh_verify_and_foreign_preservation(source,
     verify_proc, verify_report = cli(source, home, "verify")
     assert verify_proc.returncode == 0, verify_report
     assert next(r for r in verify_report["results"] if r["harness"] == "qwen")["after"]["state"] == "current"
+
+
+def test_deferred_surface_matches_symlink_shortcut_parent_collapse(source, tmp_path, install_home):
+    """Pass 1 finding #1: ~/shortcut/../skills where shortcut symlinks to a dir inside
+    ~/.qwen/ must defer Qwen via physical path resolution."""
+    home = install_home
+    (home / ".qwen/skills").mkdir(parents=True)
+    (home / "shortcut").symlink_to(home / ".qwen/skills", target_is_directory=True)
+    process, report = cli(source, home, "refresh", "--select", "qwen", "--defer-surface", "~/shortcut/../skills")
+    assert process.returncode == 1, report
+    qwen_row = next(r for r in report["results"] if r["harness"] == "qwen")
+    assert qwen_row["action"] == "refused" and "deferred" in qwen_row["reason"].lower()

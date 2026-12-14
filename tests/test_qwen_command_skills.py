@@ -168,6 +168,24 @@ def test_qwen_slash_references_and_links_rewritten_in_prose_only(tmp_path: Path)
     assert "Inline `/fam:c` stays." in text
 
 
+def test_qwen_slash_rewriting_does_not_mutate_markdown_link_destinations(tmp_path: Path):
+    """Pass 1 finding #9: inline links and reference definitions containing /family:cmd
+    must keep their exact URL destinations while prose is rewritten."""
+    body = (
+        b"---\ndescription: Link destination preservation\n---\n# A\n\n"
+        b"Run /fam:b or /fam:c, and see [test](https://example.org/?q=/fam:b) and [ref].\n\n"
+        b"[ref]: https://example.org/?q=/fam:c\n"
+    )
+    revision = source(tmp_path, {".claude/commands/fam/a.md": body,
+                                 ".claude/commands/fam/b.md": b"# B\n\nBeta.\n",
+                                 ".claude/commands/fam/c.md": b"# C\n\nGamma.\n"})
+    built = fixture_build(revision, {"fam/a": Packaged(), "fam/b": Packaged()}, {"fam/c": Unavailable("r")})
+    text = {p.name: p for p in built.packages}["fam-a"].members["SKILL.md"].content.decode("utf-8")
+    assert "Run /fam-b or /fam:c (not available on Qwen)," in text
+    assert "[test](https://example.org/?q=/fam:b)" in text
+    assert "[ref]: https://example.org/?q=/fam:c" in text
+
+
 def test_shared_updater_qwen_adapter_installs_command_skills_and_detects_drift(tmp_path: Path):
     home = tmp_path / "home"
     neighbour = home / ".qwen/skills/my-own-skill/SKILL.md"

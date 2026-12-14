@@ -6,3 +6,11 @@
 | Clone shape | passed | full clone with all refs and `depth-1` shallow clone (plus worktree shape) under 022 and 000 umasks in `tests/test_host_update_ci_shape.py::test_actual_entry_source_shapes`; `depth-1` with `filter=tree:0` not tested |
 | Run location | passed | invoked from the cpp root (`pytest`, `check-negative-controls.py --strict`, `make antigravity-skills-check`) and from isolated temp directories (`tests/test_qwen_skill_sync.py`, `tests/test_host_update_ci_shape.py`) |
 | Home and temporary paths | passed | disposable homes, `O_NOFOLLOW` prefix/symlink confinement, lexical + physical overlap refusal, scratch home tmpfs fallback, and `scripts/check-host-account-paths.py --root .` |
+
+<!-- lanes-demonstrated run=7c17c6f2f8014c88b651f0f668065cf4 plan=0fd7d62c851c46a0b0d68ab20fa2d4b3fb9c651b19753f52da6b605ddd04ef1f -->
+
+| Lane | Result | Test or observation |
+|---|---|---|
+| Checkout | passed | linked worktree and isolated fixture repos in `tests/test_qwen_skill_sync.py`, `tests/test_host_update_adapters.py`, and strict controls |
+| Run location | passed | invoked from the cpp root and from another directory with direct/aliased `TMPDIR` inside protected packages |
+| Home and temporary paths | passed | equivalent deferred paths (`~/.qwen/../.qwen/skills`, `~/shortcut/../skills`), symlinked default-output canonical-source refusal, foreign sibling symlinks preserved, and protected `TMPDIR` scratch redirection |

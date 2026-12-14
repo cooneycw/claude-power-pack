@@ -61,3 +61,54 @@ Issue #2078 adds Qwen Code (`~/.qwen/`) as a first-class installed harness in th
 | Wave role state | not applicable | no flow-wave state touched |
 | Home and temporary paths | will test | disposable homes, symlink/prefix confinement (`O_NOFOLLOW`), scratch home tmpfs fallback, and `check-host-account-paths.py` |
 | Tool discovery | not applicable | no external tool discovery changed |
+
+<!-- flow-run n=2 id=7c17c6f2f8014c88b651f0f668065cf4 -->
+## Run 2
+
+- Run-id:            7c17c6f2f8014c88b651f0f668065cf4
+- Run-start:         0fff556be1bc07972430b2530f6e95b97f3ee757
+- Necessity verdict: Still needed
+- Approval:          granted
+- Approver:          coordinator Pass 1 review remediation (#2078-A, 9 Codex findings)
+
+### Section B evidence
+Host Codex Pass 1 on `0fff556b` surfaced 9 findings: equivalent lexical/physical deferred-path matching, symlinked default-output overlap bypass, foreign sibling symlinks during legacy discovery, read-only verify creating scratch files under protected `TMPDIR`, `bad-revision` missing `--persistent-source`, strengthened GOOD assertions & anchors on both Qwen controls, `PYTHONOPTIMIZE=1`-safe assertions in updated existing controls, uncaught `AdapterError` on traversal-shaped `--output-root`, and masking Markdown link destinations during prose `/family:cmd` rewriting.
+
+### Section C - the approved plan
+1. `lib/host_update/host.py` - compare lexical and physical forms for deferred paths; skip unrelated foreign sibling symlinks and symlinked `SKILL.md` in `CopyAdapter.legacy()`.
+2. `lib/host_update/source.py` - add `safe_scratch_parent()` validating physical and lexical scratch paths outside protected roots and wire it into `pinned_source()`.
+3. `lib/host_update/qwen.py` - pass protected roots cleanly and align preflight with hardened deferral/confinement checks.
+4. `lib/antigravity_skills.py` - load pinned markdown link parser inside `safe_scratch_parent()` so read-only verify never creates temp files inside protected roots.
+5. `lib/qwen_skills.py` - disallow symlinked default-output exemption for canonical source overlap, pass protected roots to link parser, and validate output confinement cleanly.
+6. `lib/skill_command_builder.py` - mask inline link destinations and reference link definitions before prose `/family:cmd` rewriting.
+7. `scripts/cpp-host-update.py` - pass protected home/source roots into `pinned_source()`.
+8. `scripts/qwen-skill-sync.py` - catch `AdapterError` from `BuildAdapter` construction and emit structured verdict/JSON with zero traceback.
+9. `controls/qwen-skill-install-fidelity/run-case.py` - pass `--persistent-source` for `bad-revision`, assert revision-mismatch failure, and pin GOOD package/member/schema/revision assertions.
+10. `controls/qwen-skill-install-fidelity/anchors/constructed-always-current.py` - emit valid GOOD JSON contract while remaining blind on all BAD and UNKNOWN cases.
+11. `controls/qwen-skill-install-fidelity/control.json` - update anchor sha256.
+12. `controls/qwen-skill-build/run-case.py` - pin GOOD package population (`31`), members, coverage, and on-disk files.
+13. `controls/qwen-skill-build/anchors/constructed-always-current.py` - emit valid GOOD JSON & output while remaining blind on all BAD and UNKNOWN cases.
+14. `controls/qwen-skill-build/control.json` - update anchor sha256.
+15. `controls/antigravity-skill-install-fidelity/run-case.py` - replace load-bearing `assert` statements with explicit runtime checks surviving `PYTHONOPTIMIZE=1`.
+16. `controls/cpp-update-host-refresh/run-case.py` - replace load-bearing `assert` statements with explicit runtime checks surviving `PYTHONOPTIMIZE=1`.
+17. `tests/test_qwen_skill_sync.py` - add regression tests for equivalent deferred paths, symlinked default-output overlap bypass, foreign sibling symlinks, protected `TMPDIR` (direct & aliased) during verify, and traversal-shaped `--output-root --json`.
+18. `tests/test_qwen_command_skills.py` - add regression test verifying Markdown inline/reference link destinations containing `/family:cmd` are not rewritten.
+19. `tests/test_host_update_adapters.py` - add regression tests for equivalent deferred paths and foreign sibling symlinks via CLI/env.
+
+### Lanes for this change
+
+| Lane | Answer | Note |
+|---|---|---|
+| Checkout | will test | linked worktree and isolated fixture repos in pytest and controls |
+| Harness | not applicable | no `.claude/commands/**` edits |
+| Driver | not applicable | static skill packaging and managed-copy host updates only |
+| Coordination | not applicable | no kyle-lock coordination changes |
+| CI provider | not covered | Woodpecker PR CI runs after push |
+| Project state | not applicable | no project adoption state changes |
+| Toolchain version | not covered | host Python 3.11 / uv only |
+| Clone shape | not applicable | no git ref/shallow logic changed in Run 2 |
+| Run location | will test | invoked from the cpp root and from another directory (`tests/test_qwen_skill_sync.py`) |
+| Gate target | not covered | full finish gate held until Codex APPROVE |
+| Wave role state | not applicable | no flow-wave state touched |
+| Home and temporary paths | will test | lexical + physical deferred paths, symlinked default-output overlap, foreign sibling symlinks, and direct/aliased `TMPDIR` inside managed packages |
+| Tool discovery | not applicable | no external tool discovery changed |

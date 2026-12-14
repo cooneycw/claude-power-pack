@@ -233,3 +233,153 @@ def test_qwen_adapter_legacy_source_recognizes_topics_and_commands_and_refuses_m
         adapter.legacy_source("flow-other", mismatched_cmd)
     with pytest.raises(AdapterError, match="disagree"):
         adapter.legacy_source("boot", mismatched_topic)
+
+
+def test_symlinked_default_output_cannot_authorize_canonical_source_via_alias(tmp_path: Path):
+    """Pass 1 finding #2: if default qwen/skills is symlinked to docs/skills, an explicit
+    alias resolving to docs/skills must still be refused as overlapping canonical source."""
+    source, revision = clean_checkout(tmp_path)
+    req = Request(revision, selected=True)
+    qwen_dir = source / "qwen"
+    qwen_dir.mkdir(exist_ok=True)
+    default_skills = qwen_dir / "skills"
+    if default_skills.exists():
+        shutil.rmtree(default_skills)
+    default_skills.symlink_to(source / "docs/skills", target_is_directory=True)
+    explicit_alias = tmp_path / "explicit-docs-alias"
+    explicit_alias.symlink_to(source / "docs/skills", target_is_directory=True)
+    with pytest.raises(AdapterError, match="overlaps canonical source"):
+        BuildAdapter(explicit_alias).preflight(req)
+    with pytest.raises(AdapterError, match="overlaps canonical source"):
+        BuildAdapter(default_skills).preflight(req)
+
+
+@pytest.mark.parametrize("via_env", [False, True], ids=["cli-flag", "env-var"])
+@pytest.mark.parametrize("kind", ["lexical-dotdot", "symlink-dotdot"])
+def test_qwen_equivalent_deferred_paths_block_refresh_and_verify(tmp_path: Path, via_env: bool, kind: str):
+    """Pass 1 finding #1: lexical (~/.qwen/../.qwen/skills) and physical
+    (~/shortcut/../skills) deferred paths must defer Qwen via both CLI and env."""
+    source, _revision = clean_checkout(tmp_path)
+    home = tmp_path / "home"
+    (home / ".qwen/skills").mkdir(parents=True)
+    if kind == "lexical-dotdot":
+        deferred = "~/.qwen/../.qwen/skills"
+    else:
+        # ~/shortcut -> ~/.qwen/skills, so realpath(~/shortcut/../skills) == ~/.qwen/skills
+        (home / "shortcut").symlink_to(home / ".qwen/skills", target_is_directory=True)
+        deferred = "~/shortcut/../skills"
+    env = {k: v for k, v in os.environ.items() if k != "CPP_DEFER_SURFACES"}
+    cmd = [sys.executable, str(HOST_CLI), "refresh", "--source-root", str(source),
+           "--home", str(home), "--select", "qwen", "--json"]
+    if via_env:
+        env["CPP_DEFER_SURFACES"] = deferred
+    else:
+        cmd += ["--defer-surface", deferred]
+    res = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=120)
+    assert res.returncode == 1, res.stdout + res.stderr
+    report = json.loads(res.stdout)
+    qwen_row = next(r for r in report["results"] if r["harness"] == "qwen")
+    assert qwen_row["action"] == "refused"
+    assert "deferred" in qwen_row["reason"].lower()
+    assert not (home / ".qwen/skills/boot").exists()
+
+
+def test_qwen_foreign_sibling_symlinks_do_not_break_refresh_or_verify(tmp_path: Path):
+    """Pass 1 finding #3: foreign dir symlinks and foreign dirs with symlinked SKILL.md
+    are skipped during legacy discovery without breaking refresh/verify, while replacing
+    an expected CPP package with a symlink is still refused."""
+    source, revision = clean_checkout(tmp_path)
+    home = tmp_path / "home"
+    external_dir = tmp_path / "ext-skill"
+    external_dir.mkdir()
+    (external_dir / "SKILL.md").write_text("---\nname: user-kit\ndescription: ext\n---\next\n", encoding="utf-8")
+    external_file = tmp_path / "ext-skill.md"
+    external_file.write_text("---\nname: user-dir\ndescription: ext\n---\next\n", encoding="utf-8")
+
+    skills = home / ".qwen/skills"
+    skills.mkdir(parents=True)
+    (skills / "user-kit").symlink_to(external_dir, target_is_directory=True)
+    (skills / "user-dir").mkdir()
+    (skills / "user-dir/SKILL.md").symlink_to(external_file)
+
+    adapter = QwenAdapter(home, selected=True)
+    res = refresh(adapter, Request(revision, selected=True))
+    assert res.exit_code == 0, res
+    assert (skills / "user-kit").is_symlink()
+    assert (skills / "user-dir/SKILL.md").is_symlink()
+    verify = run_host(registry(home), Request(revision), verify_only=True)
+    assert verify.exit_code == 0, verify
+
+    # Replacing an owned CPP package with a symlink MUST still be refused
+    shutil.rmtree(skills / "boot")
+    (skills / "boot").symlink_to(external_dir, target_is_directory=True)
+    bad = run_host(registry(home), Request(revision), verify_only=True)
+    qwen_row = next(r for r in bad.results if r.harness == "qwen")
+    assert bad.exit_code == 1 and qwen_row.after.state == "unmanaged"
+
+
+@pytest.mark.parametrize("aliased", [False, True], ids=["direct-tmpdir", "aliased-tmpdir"])
+def test_readonly_verify_never_writes_scratch_into_protected_tmpdir(tmp_path: Path, aliased: bool):
+    """Pass 1 finding #4: direct or symlink-aliased TMPDIR pointing inside pristine managed
+    `boot` must not mutate `boot` (or its mtime) during qwen-skill-sync --check or
+    cpp-host-update verify."""
+    source, revision = clean_checkout(tmp_path)
+    out = tmp_path / "qwen-out"
+    home = tmp_path / "home"
+    # 1. Seed standalone build output & host install cleanly
+    assert subprocess.run(
+        [sys.executable, str(CLI), "--write", "--source-root", str(source),
+         "--revision", revision.commit, "--output-root", str(out)],
+        capture_output=True, text=True, timeout=120,
+    ).returncode == 0
+    assert subprocess.run(
+        [sys.executable, str(HOST_CLI), "refresh", "--source-root", str(source),
+         "--home", str(home), "--select", "qwen", "--json"],
+        capture_output=True, text=True, timeout=120,
+    ).returncode == 0
+
+    for label, cmd, boot_dir in (
+        (
+            "qwen-skill-sync",
+            [sys.executable, str(CLI), "--check", "--source-root", str(source),
+             "--revision", revision.commit, "--output-root", str(out), "--json"],
+            out / "boot",
+        ),
+        (
+            "cpp-host-update",
+            [sys.executable, str(HOST_CLI), "verify", "--source-root", str(source),
+             "--home", str(home), "--json"],
+            home / ".qwen/skills/boot",
+        ),
+    ):
+        tmpdir = boot_dir
+        if aliased:
+            tmpdir = tmp_path / f"alias-{label}"
+            tmpdir.symlink_to(boot_dir, target_is_directory=True)
+        before_mtime = boot_dir.stat().st_mtime_ns
+        before_entries = sorted(p.name for p in boot_dir.iterdir())
+        env = {k: v for k, v in os.environ.items() if k not in ("CPP_DEFER_SURFACES", "TEMP", "TMP")}
+        env["TMPDIR"] = str(tmpdir)
+        res = subprocess.run(cmd, cwd=boot_dir, env=env, capture_output=True, text=True, timeout=120)
+        assert res.returncode == 0, f"{label} failed: {res.stdout}\n{res.stderr}"
+        assert boot_dir.stat().st_mtime_ns == before_mtime, f"{label} mutated boot mtime_ns"
+        assert sorted(p.name for p in boot_dir.iterdir()) == before_entries
+
+
+def test_qwen_skill_sync_traversal_output_root_emits_structured_json_without_traceback(tmp_path: Path):
+    """Pass 1 finding #8: traversal-shaped --output-root emits clean JSON + QWEN_SKILLS
+    verdict with zero uncaught traceback."""
+    source, revision = clean_checkout(tmp_path)
+    bad_output = tmp_path / "alias" / ".." / "docs"
+    res = subprocess.run(
+        [sys.executable, str(CLI), "--check", "--source-root", str(source),
+         "--revision", revision.commit, "--output-root", str(bad_output), "--json"],
+        capture_output=True, text=True, timeout=60,
+    )
+    assert res.returncode == 1, res.stdout + res.stderr
+    assert "Traceback" not in res.stderr and "Traceback" not in res.stdout
+    assert "QWEN_SKILLS: failure" in res.stderr
+    payload = json.loads(res.stdout)
+    assert payload["exit_code"] == 1
+    assert payload["coverage"] == "qwen-build-unexamined"
+    assert payload["results"][0]["after"]["state"] == "unmanaged"

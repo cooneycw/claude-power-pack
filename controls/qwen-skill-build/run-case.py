@@ -1,8 +1,8 @@
 """Real Qwen command inventory plus one injected change, through the real thin CLI (#2078).
 
 The source is this checkout's committed `.claude/` and `docs/` trees, re-committed
-into a private repository so the gate's snapshot is clean. All preconditions use
-explicit runtime checks so PYTHONOPTIMIZE=1 never strips them.
+into a private repository so the gate's snapshot is clean. All preconditions and
+GOOD postconditions use explicit runtime checks so PYTHONOPTIMIZE=1 never strips them.
 """
 import json
 import os
@@ -14,6 +14,7 @@ import tempfile
 from pathlib import Path
 
 PATHS = [".claude", "docs", "scripts/check-md-relative-links.py", "scripts/c4-mermaid.py"]
+EXPECTED_QWEN_PACKAGES = 31
 
 
 def require(condition: bool, message: str) -> None:
@@ -83,8 +84,21 @@ def main():
         git("commit", "-qm", "control source")
         revision = git("rev-parse", "HEAD")
         result = subprocess.run([sys.executable, str(gate), "--write", "--source-root", str(source),
-                                 "--revision", revision, "--output-root", str(output)],
+                                 "--revision", revision, "--output-root", str(output), "--json"],
                                 capture_output=True, text=True, timeout=120)
+        if scenario == "fresh" and result.returncode == 0:
+            report = json.loads(result.stdout)
+            require(report["exit_code"] == 0, f"unexpected JSON exit_code: {report}")
+            require(report["coverage"] == "qwen-topic-and-command-build", f"unexpected coverage: {report}")
+            require(report["revision"] == revision, f"revision mismatch: {report}")
+            row = next((r for r in report["results"] if r["harness"] == "qwen-build"), None)
+            require(row is not None and row["after"]["state"] == "current", f"qwen-build not current: {report}")
+            require(row["after"]["expected_packages"] == EXPECTED_QWEN_PACKAGES,
+                    f"unexpected expected_packages: {row['after']}")
+            require(row["after"]["expected_members"] == row["after"]["examined_members"] > 0,
+                    f"examined_members mismatch: {row['after']}")
+            require((output / "python-packaging/SKILL.md").is_file(), "missing python-packaging/SKILL.md on disk")
+            require((output / "flow-status/SKILL.md").is_file(), "missing flow-status/SKILL.md on disk")
         print(result.stdout, end="")
         print(result.stderr, end="", file=sys.stderr)
         return result.returncode

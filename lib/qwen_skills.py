@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import posixpath
 import re
+from collections.abc import Iterable
 from pathlib import Path, PurePosixPath
 from urllib.parse import quote, urlsplit
 
@@ -41,7 +42,7 @@ from lib.host_update.scope import Scope, absolute
 
 
 def build(revision: Revision, *, expected_topics: frozenset[str] = TOPICS,
-          commands: dict | None = None) -> ExpectedBuild:
+          commands: dict | None = None, protected: Iterable[Path] = ()) -> ExpectedBuild:
     """Build Qwen Code topic packages, then command-derived packages (#2078).
 
     `commands` overrides the declared command inventory (tests and controls);
@@ -55,7 +56,7 @@ def build(revision: Revision, *, expected_topics: frozenset[str] = TOPICS,
               and p.endswith("/SKILL.md")}
     if not expected_topics or actual != expected_topics:
         raise unknown("canonical topic population differs from the explicit nonzero inventory")
-    parser = link_parser(snapshot)
+    parser = link_parser(snapshot, protected=protected)
     packages: list[ExpectedPackage] = []
     for topic in sorted(expected_topics):
         prefix = f".claude/skills/{topic}/"
@@ -183,18 +184,30 @@ class BuildAdapter:
     def preflight(self, request: Request) -> Policy:
         root = self.output
         source = request.revision.snapshot_root
-        default_output = source / "qwen/skills"
-        # Check both lexical AND physical containment so symlinked paths cannot
-        # alias into canonical source files outside the ignored qwen/skills output.
+        default_parent = source / "qwen"
+        default_output = default_parent / "skills"
+        source_phys = source.resolve()
+        root_phys = root.resolve()
+        expected_default_phys = source_phys / "qwen" / "skills"
+        # Only exempt the exact, non-symlinked default `qwen/skills` inside the
+        # source root. Never let a symlinked `qwen/` or `qwen/skills/` authorize
+        # canonical source files (e.g. `docs/skills`) via an explicit alias.
+        if root == default_output and (default_parent.is_symlink() or default_output.is_symlink()):
+            if root_phys.is_relative_to(source_phys) or source_phys.is_relative_to(root_phys):
+                raise AdapterError("output overlaps canonical source", state=State.UNMANAGED)
+            raise AdapterError("build-output alias refused", state=State.UNMANAGED)
+        default_is_unaliased = (
+            root == default_output
+            and not default_parent.is_symlink()
+            and not default_output.is_symlink()
+            and root_phys == expected_default_phys
+        )
         lexical_overlap = (
-            (root.is_relative_to(source) and root != default_output)
+            (root.is_relative_to(source) and not default_is_unaliased)
             or source.is_relative_to(root)
         )
-        root_phys = root.resolve()
-        source_phys = source.resolve()
-        default_phys = default_output.resolve()
         physical_overlap = (
-            (root_phys.is_relative_to(source_phys) and root_phys != default_phys)
+            (root_phys.is_relative_to(source_phys) and not default_is_unaliased)
             or source_phys.is_relative_to(root_phys)
         )
         if lexical_overlap or physical_overlap:
@@ -224,7 +237,12 @@ class BuildAdapter:
         return Discovery(True, False, ("explicit generated-output scope",))
 
     def build(self, revision: Revision, policy: Policy) -> ExpectedBuild:
-        self.built = build(revision, expected_topics=self.expected_topics, commands=self.commands)
+        self.built = build(
+            revision,
+            expected_topics=self.expected_topics,
+            commands=self.commands,
+            protected=(revision.snapshot_root, policy.install_root),
+        )
         return self.built
 
 

@@ -14,6 +14,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 
 
+def require(condition: bool, message: str) -> None:
+    """Explicit runtime check that survives PYTHONOPTIMIZE=1."""
+    if not condition:
+        raise RuntimeError(message)
+
+
 def inventory(root):
     rows = {}
     for parent, dirs, files in os.walk(root, followlinks=False):
@@ -38,7 +44,7 @@ def main():
     refresh = [b for b in blocks if "# CPP_SHARED_REFRESH" in b]
     finish = [b for b in blocks if "# CPP_SHARED_FINISH_GUARD" in b]
     migration = [b for b in blocks if "# CPP_CODEX_MIGRATION" in b]
-    assert len(refresh) == len(finish) == len(migration) == 1, "maintained reader missing or duplicated"
+    require(len(refresh) == len(finish) == len(migration) == 1, "maintained reader missing or duplicated")
     # Root must test a genuinely unwritable executing identity too. Its owned
     # temporary root honours the harness sandbox, which permits deliberate UID
     # demotion; standalone root runs retain the traversable /tmp parent.
@@ -52,7 +58,7 @@ def main():
             clone = subprocess.run(["git", "clone", "-q", "--shared", str(ROOT), str(source)],
                                    env=dict(os.environ, GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1"),
                                    capture_output=True, text=True)
-            assert clone.returncode == 0, clone.stderr
+            require(clone.returncode == 0, f"git clone failed: {clone.stderr}")
         inputs = [p.relative_to(ROOT).as_posix() for p in (ROOT / "lib/host_update").glob("*.py")]
         inputs += [".gitignore", "lib/antigravity_skills.py", "scripts/cpp-host-update.py",
                    "scripts/cpp-host-write.sh", "scripts/cpp-commands-link.sh",
@@ -68,7 +74,7 @@ def main():
             result = subprocess.run(["git", "-C", str(source), "-c", "core.hooksPath=/dev/null",
                                      "-c", "commit.gpgsign=false", *args], env=env,
                                     capture_output=True, text=True)
-            assert result.returncode == 0, result.stderr
+            require(result.returncode == 0, f"git {args!r} failed: {result.stderr}")
             return result.stdout.strip()
 
         git("init", "-q")
@@ -82,41 +88,48 @@ def main():
             (scripts / "cpp-host-write.sh").symlink_to(source / "scripts/cpp-host-write.sh")
             (home / ".claude/.cpp-skill-install.lock").touch()
         missing = scripts / "cpp-commands-link.sh"
-        assert not missing.exists() and not missing.is_symlink(), "GOOD must start stale at current source"
+        require(not missing.exists() and not missing.is_symlink(), "GOOD must start stale at current source")
         personal = home / "personal"
         personal.write_bytes(b"personal exact bytes")
         if legacy_case:
             data = json.loads((case / "case.json").read_text())
-            assert data["historical_commit"] == "5204ea06fa15efa7fec3e1d86fd489c61b85c708"
-            assert data["package"] == "cicd-verify" and set(data["members"]) == {"SKILL.md", "reference.md"}
+            require(
+                data["historical_commit"] == "5204ea06fa15efa7fec3e1d86fd489c61b85c708",
+                "unexpected historical_commit",
+            )
+            require(data["package"] == "cicd-verify" and set(data["members"]) == {"SKILL.md", "reference.md"},
+                    "unexpected legacy fixture members")
             package = home / ".codex/skills" / data["package"]
             package.mkdir(parents=True)
             for name, member in data["members"].items():
-                assert name in ("SKILL.md", "reference.md")
+                require(name in ("SKILL.md", "reference.md"), f"unexpected member: {name}")
                 content = base64.b64decode(member["base64"], validate=True)
-                assert hashlib.sha256(content).hexdigest() == member["sha256"]
+                require(hashlib.sha256(content).hexdigest() == member["sha256"], f"digest mismatch: {name}")
                 (package / name).write_bytes(content)
                 (package / name).chmod(member["mode"])
             generated = subprocess.run([sys.executable, "-B", str(source / "scripts/codex-skill-sync.py"),
                                         "--write", "--output-root", str(base / "current-build")],
                                        capture_output=True, text=True)
-            assert generated.returncode == 0, generated.stderr
-            assert (base / "current-build" / data["package"] / "reference.md").read_bytes() != (
-                package / "reference.md").read_bytes(), "historical fixture must actually be stale"
+            require(generated.returncode == 0, f"codex-skill-sync failed: {generated.stderr}")
+            require((base / "current-build" / data["package"] / "reference.md").read_bytes() != (
+                package / "reference.md").read_bytes(), "historical fixture must actually be stale")
             legacy_before = inventory(package)
-            assert not (home / ".codex/skills/.cpp-managed/ownership.json").exists()
+            require(not (home / ".codex/skills/.cpp-managed/ownership.json").exists(),
+                    "legacy fixture must start without ownership ledger")
         elif scenario == "bad-summary":
             entry = source / "scripts/cpp-host-update.py"
             entry.write_text("#: PRODUCTION-HOST-ENTRY: 4\nprint('malformed producer report')\n")
             git("commit", "-am", "fixture malformed producer")
-            assert entry.read_text().endswith("print('malformed producer report')\n")
+            require(entry.read_text().endswith("print('malformed producer report')\n"),
+                    "bad-summary entry write failed")
         elif scenario == "unknown-unavailable":
             git("rm", "scripts/cpp-host-update.py")
             git("commit", "-qm", "fixture unavailable entry")
-            assert not (source / "scripts/cpp-host-update.py").exists()
+            require(not (source / "scripts/cpp-host-update.py").exists(),
+                    "unknown-unavailable entry removal failed")
         elif scenario not in ("good-stale-refresh", "bad-unwritable"):
-            raise AssertionError("unknown fixture scenario")
-        assert git("status", "--porcelain") == ""
+            raise RuntimeError("unknown fixture scenario")
+        require(git("status", "--porcelain") == "", "fixture repo is not clean")
         revision = git("rev-parse", "HEAD")
         env = dict(os.environ, HOME=str(home), CPP_DIR=str(source), CPP_DEFER_SURFACES="",
                    GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
@@ -138,7 +151,7 @@ def main():
                                     "import os,sys; assert os.geteuid()!=0; "
                                     "assert not os.access(sys.argv[1],os.W_OK); print(os.geteuid())", str(scripts)],
                                    env=env, cwd=base, preexec_fn=demote, capture_output=True, text=True)
-            assert probe.returncode == 0, "fixture is not genuinely unwritable: " + probe.stderr
+            require(probe.returncode == 0, "fixture is not genuinely unwritable: " + probe.stderr)
             print("Unwritable executing UID: " + probe.stdout.strip())
         before = inventory(home)
         def bind(script, *, names=(), initial_exit=4):
@@ -159,7 +172,7 @@ def main():
         try:
             initial = invoke(bind(refresh[0]))
             code = initial.returncode
-            assert code in (0, 1, 4, 5), initial.stderr
+            require(code in (0, 1, 4, 5), f"unexpected initial exit {code}: {initial.stderr}")
             results = [initial]
             names = next((line.removeprefix("Codex migration packages: ").split()
                           for line in initial.stdout.splitlines()
@@ -178,20 +191,21 @@ def main():
         finally:
             if not legacy_case:
                 scripts.chmod(0o755)
-        assert code in (0, 1, 4, 5), result.stderr
-        assert personal.read_bytes() == b"personal exact bytes"
+        require(code in (0, 1, 4, 5), f"unexpected final exit {code}: {result.stderr}")
+        require(personal.read_bytes() == b"personal exact bytes", "personal file was altered")
         if legacy_case:
-            assert inventory(package) == legacy_before
-            assert not (home / ".codex/skills/.cpp-managed/ownership.json").exists()
-            assert "Codex refresh frozen: migration declined" in result.stdout
-            assert "Codex migration packages: " + data["package"] in result.stdout
-            assert "--adopt codex:" + data["package"] in result.stdout
+            require(inventory(package) == legacy_before, "legacy package was mutated")
+            require(not (home / ".codex/skills/.cpp-managed/ownership.json").exists(),
+                    "legacy ownership ledger was created despite declined migration")
+            require("Codex refresh frozen: migration declined" in result.stdout, "missing decline message")
+            require("Codex migration packages: " + data["package"] in result.stdout, "missing package listing")
+            require("--adopt codex:" + data["package"] in result.stdout, "missing --adopt remedy")
         elif scenario == "good-stale-refresh":
-            assert missing.is_symlink() and missing.readlink() == source / "scripts/cpp-commands-link.sh", (
-                "refresh was skipped despite current source and stale installation")
-            assert git("rev-parse", "HEAD") == revision, "fixture unexpectedly pulled or moved source"
+            require(missing.is_symlink() and missing.readlink() == source / "scripts/cpp-commands-link.sh",
+                    "refresh was skipped despite current source and stale installation")
+            require(git("rev-parse", "HEAD") == revision, "fixture unexpectedly pulled or moved source")
         else:
-            assert inventory(home) == before, "negative fixture altered owned home"
+            require(inventory(home) == before, "negative fixture altered owned home")
         print(result.stdout, end="")
         print(result.stderr, end="", file=sys.stderr)
         # The committed blind anchor still executes the real refresh. Only its

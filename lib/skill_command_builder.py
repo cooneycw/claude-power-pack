@@ -251,11 +251,21 @@ def rewrite_links(body: str, source: str, files: Mapping[str, object], revision:
 def rewrite_slash(body: str, packaged_keys: set[str], all_keys: set[str], parser,
                   *, short_name: str) -> str:
     """In visible prose only: `/family:cmd` -> `/family-cmd` when packaged,
-    or marked not available on the target harness. Code spans and blocks keep
-    the original spelling because they quote what another harness types."""
+    or marked not available on the target harness. Code spans, code blocks,
+    and Markdown link destinations keep their original spelling."""
     from lib.antigravity_skills import visible_markdown
 
     visible = visible_markdown(body, parser)
+    # Mask inline link destinations `](...)` and reference link definitions
+    # `^[ref]: ...` so URLs containing `/family:cmd` are never rewritten.
+    chars = list(visible)
+    for link_pattern in (DESTINATION, DEFINITION):
+        for link_match in link_pattern.finditer(visible):
+            start, end = link_match.span("path")
+            for idx in range(start, end):
+                if chars[idx] != "\n":
+                    chars[idx] = " "
+    visible = "".join(chars)
     out = []
     last = 0
     for match in SLASH.finditer(body):

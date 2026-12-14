@@ -11,8 +11,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).absolute().parent.parent))
 
-from lib.host_update.driver import _source_git, run  # noqa: E402
-from lib.host_update.models import Request, Revision  # noqa: E402
+from lib.host_update.driver import _error_result, _source_git, run  # noqa: E402
+from lib.host_update.models import AdapterError, Request, Revision, RunReport  # noqa: E402
 from lib.qwen_skills import BuildAdapter, coverage  # noqa: E402
 
 
@@ -32,10 +32,15 @@ def main(argv: list[str] | None = None) -> int:
         result = _source_git(Revision("", source), ["rev-parse", "HEAD"])
         revision = result.stdout.decode().strip() if result.returncode == 0 else "unavailable"
     output = (args.output_root or source / "qwen/skills").absolute()
-    adapter = BuildAdapter(output)
-    report = run([adapter], Request(Revision(revision, source), selected=True),
-                 verify_only=not args.write)
-    report = replace(report, coverage=coverage(adapter.built) if adapter.built else "qwen-build-unexamined")
+    request = Request(Revision(revision, source), selected=True)
+    try:
+        adapter = BuildAdapter(output)
+    except AdapterError as exc:
+        row = _error_result("qwen-build", request, exc)
+        report = RunReport(revision, (row,), row.exit_code, coverage="qwen-build-unexamined")
+    else:
+        report = run([adapter], request, verify_only=not args.write)
+        report = replace(report, coverage=coverage(adapter.built) if adapter.built else "qwen-build-unexamined")
     print("QWEN_SKILLS: " + {0: "current", 1: "failure", 4: "unknown", 5: "not-applicable"}[report.exit_code],
           file=sys.stderr)
     if args.json:
