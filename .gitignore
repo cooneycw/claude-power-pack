@@ -62,6 +62,10 @@ desktop.ini
 !tests/fixtures/counter_model/facts/persisted-metadata-fix/absent-sha.json
 !tests/fixtures/counter_model/facts/persisted-metadata-fix/unknown.json
 !tests/fixtures/counter_model/facts/persisted-metadata-fix/core-manifest.json
+!tests/fixtures/counter_model/parity_1929/claude-codex-ran.json
+!tests/fixtures/counter_model/parity_1929/claude-skipped.json
+!tests/fixtures/counter_model/parity_1929/codex-claude-ran.json
+!tests/fixtures/counter_model/parity_1929/codex-skipped.json
 !docs/measurements/pi/issue-1899-b2-fixtures/manifest.json
 # POLICY (issue #1406): every negation below this line that re-includes a
 # fixture under controls/ is NAMED or FILENAME-SCOPED on purpose, never a

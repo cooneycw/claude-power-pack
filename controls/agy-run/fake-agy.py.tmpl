@@ -26,6 +26,8 @@ if "swap_root_to" in scenario:
     os.symlink(scenario["swap_root_to"], here_ws)
 if "raw" in scenario:
     sys.stdout.write(scenario["raw"])
+    if "stderr" in scenario:
+        sys.stderr.write(scenario["stderr"])
     if "chmod_cwd" in scenario:
         os.chmod(".", scenario["chmod_cwd"])  # make the snapshot unobservable afterwards
     raise SystemExit(scenario.get("exit", 0))
