@@ -529,6 +529,7 @@ def test_json_output_external_cwd_and_antigravity_adapter_integration(tmp_path: 
 
 
 @pytest.mark.skipif(shutil.which("git") is None, reason="git is required")
+@pytest.mark.timeout(240)
 def test_cpp_host_update_end_to_end_verifies_and_refreshes_antigravity_global_rules(tmp_path: Path) -> None:
     """Production cpp-host-update.py verify/refresh integrates AGY global rules while preserving HostReport schema 2."""
     from lib.disposable_git import isolated_git_environment
@@ -605,11 +606,13 @@ def test_cpp_host_update_end_to_end_verifies_and_refreshes_antigravity_global_ru
 
     home = _setup_home(tmp_path / "main-flow", "# Global Rules\n\nRule A.\n", with_agy=False)
 
-    # 1. Refresh --select antigravity installs skills AND writes GEMINI.md; schema stays 2 with 4 rows.
+    # 1. Refresh --select antigravity installs skills AND writes GEMINI.md; schema stays 2 with len(INCLUDED) rows.
+    from lib.host_update.host import INCLUDED
+
     rc, rep = run_updater(home, "refresh", "--select", "antigravity")
     assert rc == 0, rep
     assert rep["schema"] == 2
-    assert len(rep["results"]) == 4  # type: ignore[arg-type]
+    assert len(rep["results"]) == len(INCLUDED)  # type: ignore[arg-type]
     gemini_md = home / ".gemini" / "config" / "GEMINI.md"
     assert gemini_md.is_file() and "Rule A." in gemini_md.read_text(encoding="utf-8")
 

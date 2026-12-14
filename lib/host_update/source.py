@@ -5,6 +5,7 @@ import json
 import os
 import subprocess
 import tempfile
+from collections.abc import Iterable
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -17,8 +18,60 @@ class ExecutionFailure(AdapterError):
     """A child ran, but its installed-state outcome cannot be trusted."""
 
 
+def home_protected_roots(home: Path) -> tuple[Path, ...]:
+    return (home / ".qwen", home / ".gemini", home / ".codex", home / ".claude")
+
+
+def _default_protected_roots() -> tuple[Path, ...]:
+    return home_protected_roots(Path.home())
+
+
+def safe_scratch_parent(protected: Iterable[Path] = (), *, exact_protected: Iterable[Path] = ()) -> Path:
+    """Return a canonical, absolute, writable temporary parent strictly outside protected roots.
+
+    Checks BOTH lexical (`normpath(abspath(raw))`) and physical (`realpath(raw)`
+    from the un-normalized path) spellings, never falls back to `cwd`, and
+    returns the canonical physical absolute path so relative or `..` scratch
+    inputs remain usable with traversal-free `Scope` / `absolute()`.
+    """
+    roots = tuple(protected) + _default_protected_roots()
+    prot_lex = tuple(Path(os.path.normpath(os.path.abspath(str(p)))) for p in roots)
+    prot_phys = tuple(Path(os.path.realpath(str(p))) for p in roots)
+    exact_lex = tuple(Path(os.path.normpath(os.path.abspath(str(p)))) for p in exact_protected)
+    exact_phys = tuple(Path(os.path.realpath(str(p))) for p in exact_protected)
+
+    candidates: list[str] = []
+    for var in ("TMPDIR", "TEMP", "TMP"):
+        value = os.environ.get(var)
+        if value:
+            candidates.append(value)
+    candidates.extend(
+        str(p) for p in (Path(os.sep, "tmp"), Path(os.sep, "var", "tmp"), Path(os.sep, "usr", "tmp"))
+    )
+
+    seen: set[str] = set()
+    for raw in candidates:
+        if raw in seen:
+            continue
+        seen.add(raw)
+        if not os.path.isdir(raw) or not os.access(raw, os.W_OK | os.X_OK):
+            continue
+        lex = Path(os.path.normpath(os.path.abspath(raw)))
+        phys = Path(os.path.realpath(raw))
+        if any(lex == p or lex.is_relative_to(p) for p in prot_lex):
+            continue
+        if any(phys == p or phys.is_relative_to(p) for p in prot_phys):
+            continue
+        if any(lex == p for p in exact_lex) or any(phys == p for p in exact_phys):
+            continue
+        return phys
+    raise AdapterError("no safe temporary directory outside protected scopes", exit_code=4)
+
+
 @contextmanager
-def pinned_source(source: Path, reference: str | None = None):
+def pinned_source(source: Path, reference: str | None = None, *,
+                  protected: Iterable[Path] = (), exact_protected: Iterable[Path] = (),
+                  scratch_parent: Path | None = None):
     source = absolute(source)
     scope = Scope(Policy(source, source / ".unused-ledger", source / ".unused-lock", source / ".unused-work"))
     with scope.directory(source):
@@ -29,7 +82,12 @@ def pinned_source(source: Path, reference: str | None = None):
     if clean.returncode or clean.stdout or target.returncode:
         raise AdapterError("source is dirty or the requested commit is unavailable", exit_code=4)
     commit = target.stdout.decode().strip()
-    temporary = tempfile.TemporaryDirectory(prefix="cpp-host-source-")
+    parent = (
+        scratch_parent
+        if scratch_parent is not None
+        else safe_scratch_parent((source, *protected), exact_protected=exact_protected)
+    )
+    temporary = tempfile.TemporaryDirectory(prefix="cpp-host-source-", dir=str(parent))
     yielded = False
     try:
         root = Path(temporary.name) / "snapshot"
@@ -70,18 +128,23 @@ def pinned_source(source: Path, reference: str | None = None):
             raise AdapterError("private source cleanup failed", exit_code=4) from error
 
 
-def execute_snapshot(revision: Revision, arguments: list[str]) -> subprocess.CompletedProcess[str]:
+def execute_snapshot(revision: Revision, arguments: list[str], *,
+                     scratch_parent: Path | None = None) -> subprocess.CompletedProcess[str]:
     import sys
 
     entry = revision.snapshot_root / "scripts/cpp-host-update.py"
     content = _source_blob(revision, "scripts/cpp-host-update.py")
     authority = Scope(Policy(revision.snapshot_root, revision.snapshot_root / ".unused-ledger",
                              revision.snapshot_root / ".unused-lock", revision.snapshot_root / ".unused-work"))
-    if authority.read(entry) != content or b"PRODUCTION-HOST-ENTRY: 3" not in content:
+    if authority.read(entry) != content or b"PRODUCTION-HOST-ENTRY: 4" not in content:
         raise AdapterError("requested revision has no supported pinned production entry", exit_code=4)
+    child_env: dict[str, str] | None = None
+    if scratch_parent is not None:
+        child_env = {k: v for k, v in os.environ.items() if k not in ("TEMP", "TMP")}
+        child_env["TMPDIR"] = str(scratch_parent)
     try:
         result = subprocess.run([sys.executable, str(entry), *arguments, "--pinned", revision.commit],
-                                capture_output=True, text=True, timeout=300, umask=0o022)
+                                capture_output=True, text=True, timeout=300, umask=0o022, env=child_env)
     except subprocess.SubprocessError as error:
         raise ExecutionFailure("pinned driver execution incomplete; inspect installed state", exit_code=1) from error
     try:
