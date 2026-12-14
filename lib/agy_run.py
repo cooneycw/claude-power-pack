@@ -87,6 +87,14 @@ _STDERR_DIAGNOSTICS: tuple[tuple[tuple[str, ...], str], ...] = (
     (("deadline exceeded", "timed out"), "request timed out"),
     (("flag provided but not defined", "unknown flag"), "unrecognised CLI flag"),
 )
+KNOWN_RESULT_STATUSES = frozenset({
+    "SUCCESS",
+    "ERROR",
+    "CANCELLED",
+    "CANCELED",
+    "TIMEOUT",
+    "FAILED",
+})
 
 ENV_ALLOWLIST = ("PATH", "HOME", "LANG", "TERM")
 ENV_ALLOWLIST_PREFIXES = ("XDG_",)
@@ -313,18 +321,26 @@ def _classify_stream_auth_error(stdout: str) -> str | None:
 
 
 def check_login(agy: str, env: dict[str, str], cwd: Path) -> None:
-    """Fail fast when agy is not signed in, without echoing stdout or stderr."""
+    """Fail fast when agy is not signed in, without reading stdout or echoing stderr."""
     try:
-        out = subprocess.run([agy, "login", "--status"], capture_output=True, text=True,
-                             env=env, timeout=LOGIN_STATUS_TIMEOUT, check=False, cwd=cwd,
-                             stdin=subprocess.DEVNULL)
+        out = subprocess.run(
+            [agy, "login", "--status"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+            env=env,
+            timeout=LOGIN_STATUS_TIMEOUT,
+            check=False,
+            cwd=cwd,
+            stdin=subprocess.DEVNULL,
+        )
     except FileNotFoundError:
         raise Refused(f"agy not found ({agy}); Antigravity is unavailable here") from None
     except subprocess.TimeoutExpired:
         raise Refused("agy login --status timed out") from None
     if out.returncode == 0:
         return
-    auth = _classify_auth_text(out.stderr)
+    stderr_text = (out.stderr or b"").decode("utf-8", errors="replace")
+    auth = _classify_auth_text(stderr_text)
     if auth is not None:
         raise Refused(auth)
     if out.returncode == 1:
@@ -472,11 +488,11 @@ def parse_stream(stdout: str) -> dict:
         except (json.JSONDecodeError, ValueError, RecursionError):
             raise Refused("agy stream is not JSON lines") from None
         if not isinstance(event, dict):
-            raise Refused(f"agy stream has an unrecognised event: {line[:120]}")
+            raise Refused("agy stream has an unrecognised event")
         kind = event.get("event")
         if not isinstance(kind, str) or kind not in STREAM_EVENTS \
                 or not isinstance(event.get(kind), dict):
-            raise Refused(f"agy stream has an unrecognised event: {line[:120]}")
+            raise Refused("agy stream has an unrecognised event")
         events.append(event)
     if not events or events[0]["event"] != "init":
         raise Refused("agy stream does not start with an init event")
@@ -665,6 +681,18 @@ def run(plan: Plan, parent_env: dict[str, str] | None = None) -> RunResult:
                       egress_disclosed=already_disclosed or bool(note)) from None
 
 
+def _process_group_alive(pgid: int) -> bool:
+    if hasattr(os, "killpg"):
+        try:
+            os.killpg(pgid, 0)
+            return True
+        except ProcessLookupError:
+            return False
+        except PermissionError:
+            return True
+    return False
+
+
 def _signal_process_group(proc: subprocess.Popen[bytes], sig: int) -> None:
     if hasattr(os, "killpg"):
         try:
@@ -687,18 +715,19 @@ def _drain_pipes(
     *,
     timeout: float,
     proc: subprocess.Popen[bytes] | None = None,
+    stop_when_group_dead: bool = False,
 ) -> None:
     deadline = time.monotonic() + max(0.0, timeout)
     while sel.get_map():
         remaining = deadline - time.monotonic()
         if remaining <= 0:
             break
-        wait = min(0.1, remaining)
+        wait = min(0.05, remaining)
         events = sel.select(timeout=wait)
         if not events:
             if proc is not None and proc.poll() is not None:
-                # Child exited; one quick pass catches buffered bytes without hanging on orphans.
-                break
+                if not stop_when_group_dead or not _process_group_alive(proc.pid):
+                    break
             continue
         for key, _ in events:
             fd = key.fileobj.fileno() if hasattr(key.fileobj, "fileno") else int(key.fileobj)
@@ -717,31 +746,64 @@ def _drain_pipes(
                 stderr_chunks.append(chunk)
 
 
+def _wait_group_exit(proc: subprocess.Popen[bytes], timeout: float) -> None:
+    deadline = time.monotonic() + max(0.0, timeout)
+    while time.monotonic() < deadline:
+        if proc.poll() is None:
+            try:
+                proc.wait(timeout=min(0.05, max(0.0, deadline - time.monotonic())))
+            except subprocess.TimeoutExpired:
+                pass
+        if proc.poll() is not None and not _process_group_alive(proc.pid):
+            return
+        if proc.poll() is not None:
+            time.sleep(min(0.02, max(0.0, deadline - time.monotonic())))
+
+
 def _stop_and_drain(
     proc: subprocess.Popen[bytes],
     sel: selectors.BaseSelector,
     stdout_chunks: list[bytes],
     stderr_chunks: list[bytes],
 ) -> None:
-    if proc.poll() is None:
+    # Signal the entire process group regardless of leader liveness so surviving
+    # grandchildren that ignore SIGTERM cannot outlive the runner.
+    if proc.poll() is None or _process_group_alive(proc.pid):
         _signal_process_group(proc, signal.SIGTERM)
         stop_deadline = time.monotonic() + _STOP_GRACE_SECONDS
-        _drain_pipes(sel, stdout_chunks, stderr_chunks, timeout=_STOP_GRACE_SECONDS, proc=proc)
-        if proc.poll() is None:
-            wait_left = max(0.0, stop_deadline - time.monotonic())
-            try:
-                proc.wait(timeout=wait_left)
-            except subprocess.TimeoutExpired:
-                pass
-    if proc.poll() is None:
+        _drain_pipes(
+            sel, stdout_chunks, stderr_chunks,
+            timeout=_STOP_GRACE_SECONDS, proc=proc, stop_when_group_dead=True,
+        )
+        wait_left = max(0.0, stop_deadline - time.monotonic())
+        if wait_left > 0 and (proc.poll() is None or _process_group_alive(proc.pid)):
+            _wait_group_exit(proc, wait_left)
+    if proc.poll() is None or _process_group_alive(proc.pid):
         _signal_process_group(proc, signal.SIGKILL)
-        _drain_pipes(sel, stdout_chunks, stderr_chunks, timeout=_STOP_GRACE_SECONDS, proc=proc)
-    try:
-        proc.wait(timeout=_STOP_GRACE_SECONDS)
-    except subprocess.TimeoutExpired:
+        _drain_pipes(
+            sel, stdout_chunks, stderr_chunks,
+            timeout=_STOP_GRACE_SECONDS, proc=proc, stop_when_group_dead=True,
+        )
+        _wait_group_exit(proc, _STOP_GRACE_SECONDS)
+    if proc.poll() is None:
         _signal_process_group(proc, signal.SIGKILL)
         proc.wait(timeout=_STOP_GRACE_SECONDS)
     _drain_pipes(sel, stdout_chunks, stderr_chunks, timeout=0.2, proc=proc)
+
+
+def _force_kill_group(proc: subprocess.Popen[bytes]) -> None:
+    """Last-resort process-group teardown for exceptional exits (e.g. interrupts)."""
+    if proc.poll() is None or _process_group_alive(proc.pid):
+        _signal_process_group(proc, signal.SIGTERM)
+        _wait_group_exit(proc, 0.2)
+    if proc.poll() is None or _process_group_alive(proc.pid):
+        _signal_process_group(proc, signal.SIGKILL)
+        _wait_group_exit(proc, _STOP_GRACE_SECONDS)
+    if proc.poll() is None:
+        try:
+            proc.wait(timeout=_STOP_GRACE_SECONDS)
+        except subprocess.TimeoutExpired:
+            pass
 
 
 def _run_agy_process(
@@ -750,8 +812,11 @@ def _run_agy_process(
     cwd: Path,
     env: dict[str, str],
     timeout: float,
-) -> tuple[subprocess.CompletedProcess[str], str | None]:
-    """Run agy streaming stdout/stderr so an interactive auth prompt fails fast."""
+) -> tuple[subprocess.CompletedProcess[str], str | None, bool, str]:
+    """Run agy streaming stdout/stderr so an interactive auth prompt fails fast.
+
+    Returns ``(completed, early_auth_refusal, stdout_invalid_utf8, stdout_egress)``.
+    """
     try:
         proc = subprocess.Popen(
             argv,
@@ -767,12 +832,9 @@ def _run_agy_process(
             f"agy not found ({argv[0]}); Antigravity is unavailable here"
         ) from None
     if proc.stdout is None or proc.stderr is None:
+        _force_kill_group(proc)
         raise RuntimeError("subprocess pipes were not created")
-    os.set_blocking(proc.stdout.fileno(), False)
-    os.set_blocking(proc.stderr.fileno(), False)
     sel = selectors.DefaultSelector()
-    sel.register(proc.stdout, selectors.EVENT_READ, "stdout")
-    sel.register(proc.stderr, selectors.EVENT_READ, "stderr")
     stdout_chunks: list[bytes] = []
     stderr_chunks: list[bytes] = []
     stderr_decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
@@ -781,6 +843,10 @@ def _run_agy_process(
     timed_out = False
     deadline = time.monotonic() + timeout
     try:
+        os.set_blocking(proc.stdout.fileno(), False)
+        os.set_blocking(proc.stderr.fileno(), False)
+        sel.register(proc.stdout, selectors.EVENT_READ, "stdout")
+        sel.register(proc.stderr, selectors.EVENT_READ, "stderr")
         while sel.get_map():
             remaining = deadline - time.monotonic()
             if remaining <= 0:
@@ -822,6 +888,10 @@ def _run_agy_process(
                     break
             if early_auth_refusal is not None:
                 break
+        if early_auth_refusal is None:
+            tail = stderr_pending + stderr_decoder.decode(b"", final=True)
+            if tail:
+                early_auth_refusal = _classify_auth_prompt(tail)
         if timed_out or early_auth_refusal is not None:
             _stop_and_drain(proc, sel, stdout_chunks, stderr_chunks)
         else:
@@ -831,22 +901,35 @@ def _run_agy_process(
             except subprocess.TimeoutExpired:
                 timed_out = True
                 _stop_and_drain(proc, sel, stdout_chunks, stderr_chunks)
+            else:
+                if _process_group_alive(proc.pid):
+                    _stop_and_drain(proc, sel, stdout_chunks, stderr_chunks)
     finally:
-        sel.close()
-        proc.stdout.close()
-        proc.stderr.close()
+        try:
+            _force_kill_group(proc)
+        finally:
+            sel.close()
+            proc.stdout.close()
+            proc.stderr.close()
 
-    stdout_text = b"".join(stdout_chunks).decode("utf-8", errors="replace")
+    stdout_raw = b"".join(stdout_chunks)
+    stdout_egress = stdout_raw.decode("utf-8", errors="replace")
     stderr_text = b"".join(stderr_chunks).decode("utf-8", errors="replace")
     if timed_out:
-        egress_observed = "search_web" in observed_egress(stdout_text)
+        egress_observed = "search_web" in observed_egress(stdout_egress)
         raise Refused(
             "agy did not finish within the time limit" + _egress_note(egress_observed),
             egress_disclosed=egress_observed,
         )
+    stdout_invalid_utf8 = False
+    try:
+        stdout_text = stdout_raw.decode("utf-8")
+    except UnicodeDecodeError:
+        stdout_invalid_utf8 = True
+        stdout_text = stdout_egress
     returncode = proc.returncode if proc.returncode is not None else -1
     completed = subprocess.CompletedProcess(argv, returncode, stdout_text, stderr_text)
-    return completed, early_auth_refusal
+    return completed, early_auth_refusal, stdout_invalid_utf8, stdout_egress
 
 
 def _launch_and_judge(plan: Plan, agy: str, env: dict[str, str], parent: Path, root: Path,
@@ -875,10 +958,10 @@ def _launch_and_judge(plan: Plan, agy: str, env: dict[str, str], parent: Path, r
                 argv += ["--settings", str(settings)]
             if "sandbox" in plan.layers:
                 argv.append("--sandbox")
-            proc, early_auth_refusal = _run_agy_process(
+            proc, early_auth_refusal, stdout_invalid_utf8, stdout_egress = _run_agy_process(
                 argv, cwd=workspace, env=env, timeout=plan.timeout + 60,
             )
-            seen["stdout"] = proc.stdout
+            seen["stdout"] = stdout_egress
             snap_after = tree_fingerprint(workspace)
         finally:
             # Restore write bits for cleanup ONLY on the real workspace directory:
@@ -891,8 +974,12 @@ def _launch_and_judge(plan: Plan, agy: str, env: dict[str, str], parent: Path, r
             if real_dir:
                 for dirpath, _dirs, _files in os.walk(workspace, followlinks=False):
                     os.chmod(dirpath, 0o700, follow_symlinks=False)
-    return _judge(plan, proc, root, head, before, snap_before, snap_after,
-                  version, extra, omitted, early_auth_refusal=early_auth_refusal)
+    return _judge(
+        plan, proc, root, head, before, snap_before, snap_after,
+        version, extra, omitted,
+        early_auth_refusal=early_auth_refusal,
+        stdout_invalid_utf8=stdout_invalid_utf8,
+    )
 
 
 def _egress_note(egress_observed: bool, *, already_disclosed: bool = False) -> str:
@@ -904,7 +991,8 @@ def _egress_note(egress_observed: bool, *, already_disclosed: bool = False) -> s
 def _judge(plan: Plan, proc: subprocess.CompletedProcess[str], root: Path, head: str,
            before: dict, snap_before: str, snap_after: str, version: str,
            extra: dict[str, bytes], omitted: list[str],
-           *, early_auth_refusal: str | None = None) -> RunResult:
+           *, early_auth_refusal: str | None = None,
+           stdout_invalid_utf8: bool = False) -> RunResult:
     after = source_fingerprint(root)
     problems = []
     if "observation" in plan.layers:
@@ -912,19 +1000,24 @@ def _judge(plan: Plan, proc: subprocess.CompletedProcess[str], root: Path, head:
             problems.append("the source checkout changed during the run")
         if snap_after != snap_before:
             problems.append("the read-only snapshot changed during the run")
+    suffix = "; " + "; ".join(problems) if problems else ""
     if early_auth_refusal is not None:
-        raise Refused(early_auth_refusal + ("; " + "; ".join(problems) if problems else ""))
+        raise Refused(early_auth_refusal + suffix)
+    stream_auth = _classify_stream_auth_error(proc.stdout)
     if proc.returncode != 0:
+        auth_diag = _classify_auth_text(proc.stderr) or stream_auth
+        if auth_diag is not None:
+            raise Refused(auth_diag + suffix)
         diagnostic = _classify_stderr(proc.stderr)
-        if diagnostic is None:
-            diagnostic = _classify_stream_auth_error(proc.stdout)
-        if diagnostic in (NOT_SIGNED_IN_REFUSAL, PLAN_SELECTION_REFUSAL):
-            base_msg = diagnostic
-        elif diagnostic is not None:
+        if diagnostic is not None:
             base_msg = f"agy exited {proc.returncode} ({diagnostic})"
         else:
             base_msg = f"agy exited {proc.returncode} (raw stderr omitted)"
-        raise Refused(base_msg + ("; " + "; ".join(problems) if problems else ""))
+        raise Refused(base_msg + suffix)
+    if stream_auth is not None:
+        raise Refused(stream_auth + suffix)
+    if stdout_invalid_utf8:
+        raise Refused("agy stream is not valid UTF-8" + suffix)
     facts = parse_stream(proc.stdout)
     mode = facts["init"].get("permission_mode")
     if mode != EXPECTED_PERMISSION_MODE:
@@ -941,11 +1034,14 @@ def _judge(plan: Plan, proc: subprocess.CompletedProcess[str], root: Path, head:
         raise Refused("; ".join(problems) + f" [tools seen: {seen}]",
                       egress_disclosed=egress_disclosed)
     result = facts["result"]
-    if result.get("status") != "SUCCESS":
-        auth_diag = _classify_auth_text(result.get("error"))
-        if auth_diag is not None:
-            raise Refused(auth_diag)
-        raise Refused(f"agy result status {result.get('status')!r}")
+    result_auth = _classify_auth_text(result.get("error"))
+    if result_auth is not None:
+        raise Refused(result_auth)
+    status = result.get("status")
+    if status != "SUCCESS":
+        if isinstance(status, str) and status in KNOWN_RESULT_STATUSES:
+            raise Refused(f"agy result status {status!r}")
+        raise Refused("agy result status is invalid or unrecognised")
     packet = {
         "schema": PACKET_SCHEMA,
         "command": plan.command,

@@ -90,7 +90,8 @@ with tempfile.TemporaryDirectory(prefix="agy-run-control-") as tmp:
     refusal_ok = bool(expected_list) and all(item and item in result.stderr for item in expected_list)
     forbidden = case.get("forbid_refusal", [])
     forbidden_list = [forbidden] if isinstance(forbidden, str) else list(forbidden)
-    forbid_ok = all(item not in result.stderr for item in forbidden_list)
+    combined_output = result.stdout + "\n" + result.stderr
+    forbid_ok = all(item not in combined_output for item in forbidden_list)
     max_seconds = case.get("max_seconds")
     timing_ok = max_seconds is None or elapsed <= float(max_seconds)
     witness_ok = True
@@ -109,7 +110,7 @@ with tempfile.TemporaryDirectory(prefix="agy-run-control-") as tmp:
             and json.loads(out.read_text()).get("provenance") == "unattested":
         verdict = "GOOD"
     elif result.returncode == 3 and "AGY_RUN: refused" in result.stderr \
-            and refusal_ok and forbid_ok and timing_ok and witness_ok:
+            and not out.exists() and refusal_ok and forbid_ok and timing_ok and witness_ok:
         verdict = "BAD"
     else:
         verdict = "ERROR"

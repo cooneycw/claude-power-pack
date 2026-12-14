@@ -1142,3 +1142,336 @@ def test_generic_nonzero_failure_uses_closed_diagnostic_without_echoing_raw_stde
     assert expected_msg in result.stderr
     assert planted_token not in result.stderr
     assert not out.exists()
+
+
+# --- issue #2060 pass-1 review findings (Codex, 2026-12-14) -------------------
+
+def test_process_group_cleanup_kills_sigterm_ignoring_grandchild_on_auth_prompt_and_timeout(
+    repo, tmp_path
+):
+    """P1-F1 (#2060): SIGKILL escalation must cover surviving grandchildren even after the
+    group leader exits on SIGTERM, on both auth-prompt termination and timeout."""
+    for mode in ("auth_prompt", "timeout"):
+        case_dir = tmp_path / mode
+        case_dir.mkdir()
+        pid_file = case_dir / "grandchild.pid"
+        marker_file = case_dir / "survived.marker"
+        child_code = (
+            "import os, signal, time\n"
+            "from pathlib import Path\n"
+            "signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
+            f"Path({str(pid_file)!r}).write_text(str(os.getpid()))\n"
+            "time.sleep(2.5)\n"
+            f"Path({str(marker_file)!r}).write_text('SURVIVED')\n"
+        )
+        fake = case_dir / "agy"
+        fake.write_text(
+            f"#!{sys.executable}\n"
+            "import os, signal, subprocess, sys, time\n"
+            "from pathlib import Path\n"
+            "argv = sys.argv[1:]\n"
+            "if argv == ['--version']:\n"
+            "    print('1.5.30'); raise SystemExit(0)\n"
+            "if argv == ['login', '--status']:\n"
+            "    raise SystemExit(0)\n"
+            f"child_code = {child_code!r}\n"
+            "subprocess.Popen([sys.executable, '-c', child_code], "
+            "stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)\n"
+            f"while not Path({str(pid_file)!r}).exists():\n"
+            "    time.sleep(0.02)\n"
+            f"if {mode!r} == 'auth_prompt':\n"
+            "    sys.stderr.write('Authentication required. Please visit the URL to log in:\\n')\n"
+            "    sys.stderr.flush()\n"
+            "    time.sleep(10)\n"
+            "else:\n"
+            "    time.sleep(10)\n"
+        )
+        fake.chmod(0o755)
+        if mode == "auth_prompt":
+            with pytest.raises(agy_run.Refused, match="not signed in"):
+                agy_run.run(plan(repo, fake), ENV)
+        else:
+            with pytest.raises(agy_run.Refused, match="within the time limit"):
+                agy_run._run_agy_process([str(fake), "-p", "hi"], cwd=case_dir, env=ENV, timeout=0.3)
+        grandchild_pid = int(pid_file.read_text().strip())
+        with pytest.raises(ProcessLookupError):
+            os.kill(grandchild_pid, 0)
+        time.sleep(0.2)
+        assert not marker_file.exists(), f"{mode}: grandchild survived and wrote marker"
+
+
+def test_interrupted_selector_kills_launched_process_group(tmp_path, monkeypatch):
+    """P1-F1 (#2060): an interrupted selector must tear down the launched process group."""
+    pid_file = tmp_path / "child.pid"
+    fake = tmp_path / "agy"
+    fake.write_text(
+        f"#!{sys.executable}\n"
+        "import os, signal, time\n"
+        "from pathlib import Path\n"
+        "signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
+        f"Path({str(pid_file)!r}).write_text(str(os.getpid()))\n"
+        "time.sleep(30)\n"
+    )
+    fake.chmod(0o755)
+
+    real_select = agy_run.selectors.DefaultSelector.select
+
+    def _interrupt_once(self, timeout=None):
+        while not pid_file.exists():
+            time.sleep(0.02)
+        monkeypatch.setattr(agy_run.selectors.DefaultSelector, "select", real_select)
+        raise RuntimeError("simulated selector interrupt")
+
+    monkeypatch.setattr(agy_run.selectors.DefaultSelector, "select", _interrupt_once)
+    with pytest.raises(RuntimeError, match="simulated selector interrupt"):
+        agy_run._run_agy_process([str(fake), "-p", "hi"], cwd=tmp_path, env=ENV, timeout=10.0)
+    child_pid = int(pid_file.read_text().strip())
+    with pytest.raises(ProcessLookupError):
+        os.kill(child_pid, 0)
+
+
+def test_unrecognised_stream_event_and_malformed_result_status_never_echo_raw_upstream_error(
+    repo, tmp_path
+):
+    """P1-F2 (#2060): raw upstream event payloads and unvalidated status values never reach stderr."""
+    cases = [
+        (
+            "event",
+            _stream(INIT, {"event": "error", "error": "PLANTED-PRIVATE-EVENT-MARKER"}, OK),
+            "unrecognised event",
+            "PLANTED-PRIVATE-EVENT-MARKER",
+        ),
+        (
+            "status-dict",
+            _stream(
+                INIT,
+                {
+                    "event": "result",
+                    "result": {
+                        "conversation_id": "A",
+                        "status": {"error": "PLANTED-PRIVATE-STATUS-OBJ"},
+                        "response": "x",
+                    },
+                },
+            ),
+            "invalid or unrecognised",
+            "PLANTED-PRIVATE-STATUS-OBJ",
+        ),
+        (
+            "status-str",
+            _stream(
+                INIT,
+                {
+                    "event": "result",
+                    "result": {
+                        "conversation_id": "A",
+                        "status": "PLANTED-PRIVATE-STATUS-STR",
+                        "response": "x",
+                    },
+                },
+            ),
+            "invalid or unrecognised",
+            "PLANTED-PRIVATE-STATUS-STR",
+        ),
+    ]
+    for name, raw, expected_substr, planted in cases:
+        case_dir = tmp_path / name
+        case_dir.mkdir()
+        fake = make_fake(case_dir, raw=raw, exit=0)
+        out = case_dir / "packet.json"
+        res = _cli("ask", "--root", str(repo), "--output", str(out),
+                   cwd=case_dir, env=_fake_path_env(fake))
+        assert res.returncode == 3, (name, res.stderr)
+        assert expected_substr in res.stderr, (name, res.stderr)
+        assert planted not in res.stdout + res.stderr, (name, res.stdout, res.stderr)
+        assert not out.exists()
+
+
+def test_structured_auth_errors_beat_missing_init_generic_timeout_and_contradictory_success(
+    repo, tmp_path
+):
+    """P1-F3 (#2060): structured auth errors refuse by name even when exit=0 without init,
+    when stderr carries deadline exceeded, or when result.status claims SUCCESS."""
+    cases = [
+        (
+            "result-only-exit0",
+            {
+                "raw": _stream(
+                    {
+                        "event": "result",
+                        "result": {
+                            "conversation_id": "",
+                            "status": "ERROR",
+                            "response": "",
+                            "error": "authentication failed or timed out",
+                        },
+                    }
+                ),
+                "exit": 0,
+            },
+        ),
+        (
+            "nonzero-with-deadline-stderr",
+            {
+                "raw": _stream(
+                    {
+                        "event": "result",
+                        "result": {
+                            "conversation_id": "",
+                            "status": "ERROR",
+                            "response": "",
+                            "error": "authentication failed or timed out",
+                        },
+                    }
+                ),
+                "stderr": "context deadline exceeded\n",
+                "exit": 1,
+            },
+        ),
+        (
+            "contradictory-success",
+            {
+                "raw": _stream(
+                    INIT,
+                    {
+                        "event": "result",
+                        "result": {
+                            "conversation_id": "A",
+                            "status": "SUCCESS",
+                            "response": "bogus answer",
+                            "error": "authentication failed or timed out",
+                        },
+                    },
+                ),
+                "exit": 0,
+            },
+        ),
+    ]
+    for name, scenario in cases:
+        case_dir = tmp_path / name
+        case_dir.mkdir()
+        fake = make_fake(case_dir, **scenario)
+        with pytest.raises(agy_run.Refused) as exc_info:
+            agy_run.run(plan(repo, fake), ENV)
+        assert str(exc_info.value) == agy_run.NOT_SIGNED_IN_REFUSAL, name
+
+
+def test_invalid_utf8_in_model_stdout_refuses_and_preserves_egress_disclosure(repo, tmp_path):
+    """P1-F4 (#2060): invalid UTF-8 in model stdout must refuse with exit 3 instead of
+    writing a corrupted packet, while still disclosing prior search_web egress."""
+    for name, include_egress in (("answer-only", False), ("after-search-web", True)):
+        case_dir = tmp_path / name
+        case_dir.mkdir()
+        fake = case_dir / "agy"
+        prefix = _stream(INIT, _step(name="search_web")) if include_egress else _stream(INIT)
+        fake.write_text(
+            f"#!{sys.executable}\n"
+            "import sys\n"
+            "argv = sys.argv[1:]\n"
+            "if argv == ['--version']:\n"
+            "    print('1.5.30'); raise SystemExit(0)\n"
+            "if argv == ['login', '--status']:\n"
+            "    raise SystemExit(0)\n"
+            f"sys.stdout.buffer.write({prefix.encode('utf-8')!r})\n"
+            "sys.stdout.buffer.write(b'{\"event\":\"result\",\"result\":{\"conversation_id\":\"A\","
+            "\"status\":\"SUCCESS\",\"response\":\"fine\\xff\"}}\\n')\n"
+            "sys.stdout.buffer.flush()\n"
+        )
+        fake.chmod(0o755)
+        out = case_dir / "packet.json"
+        res = _cli("ask", "--root", str(repo), "--output", str(out),
+                   cwd=case_dir, env=_fake_path_env(fake))
+        assert res.returncode == 3, (name, res.stdout, res.stderr)
+        assert "not valid UTF-8" in res.stderr, (name, res.stderr)
+        if include_egress:
+            assert "also search_web: web search EGRESS" in res.stderr, res.stderr
+        assert not out.exists()
+
+
+def test_check_login_discards_invalid_utf8_stdout_and_handles_invalid_utf8_stderr(tmp_path):
+    """P1-F5 (#2060): login --status stdout is discarded (DEVNULL) and stderr is decoded
+    tolerantly so invalid UTF-8 never raises UnicodeDecodeError."""
+    ok_dir = tmp_path / "ok"
+    ok_dir.mkdir()
+    ok_fake = ok_dir / "agy"
+    ok_fake.write_text(
+        f"#!{sys.executable}\n"
+        "import sys\n"
+        "sys.stdout.buffer.write(b'Signed in as \\xff\\xfe-account\\n')\n"
+        "sys.stdout.buffer.flush()\n"
+        "raise SystemExit(0)\n"
+    )
+    ok_fake.chmod(0o755)
+    agy_run.check_login(str(ok_fake), ENV, ok_dir)
+
+    bad_dir = tmp_path / "bad"
+    bad_dir.mkdir()
+    bad_fake = bad_dir / "agy"
+    bad_fake.write_text(
+        f"#!{sys.executable}\n"
+        "import sys\n"
+        "sys.stdout.buffer.write(b'\\xff\\xfe')\n"
+        "sys.stderr.buffer.write(b'\\xff\\xfeError: not signed in\\n')\n"
+        "sys.stderr.buffer.flush()\n"
+        "raise SystemExit(1)\n"
+    )
+    bad_fake.chmod(0o755)
+    with pytest.raises(agy_run.Refused) as exc_info:
+        agy_run.check_login(str(bad_fake), ENV, bad_dir)
+    assert str(exc_info.value) == agy_run.NOT_SIGNED_IN_REFUSAL
+
+
+def test_control_runner_rejects_stdout_leak_and_packet_written_on_refusal(tmp_path):
+    """P1-F6 (#2060): controls/agy-run/run-case.py must fail (ERROR) under PYTHONOPTIMIZE=1
+    if a gate leaks forbidden markers on stdout OR writes the packet file before refusing."""
+    run_case = ROOT / "controls" / "agy-run" / "run-case.py"
+    cases = [
+        (
+            "not-signed-in",
+            agy_run.NOT_SIGNED_IN_REFUSAL,
+            "PLANTED-LOGIN-STDERR-SECRET",
+        ),
+        (
+            "not-signed-in-prompt",
+            agy_run.NOT_SIGNED_IN_REFUSAL,
+            "PLANTED-OAUTH-CHALLENGE",
+        ),
+        (
+            "generic-failure-no-raw-stderr",
+            "agy exited 1 (raw stderr omitted)",
+            "PLANTED-RAW-STDERR-TRACE",
+        ),
+    ]
+    env = dict(os.environ, PYTHONOPTIMIZE="1")
+    for case_name, refusal_text, leak_token in cases:
+        case_path = ROOT / "controls" / "agy-run" / "cases" / case_name
+        stdout_leaker = tmp_path / f"stdout-leaker-{case_name}.py"
+        stdout_leaker.write_text(
+            "import sys\n"
+            f"print({leak_token!r})\n"
+            f"sys.stderr.write('AGY_RUN: refused (' + {refusal_text!r} + ')\\n')\n"
+            "raise SystemExit(3)\n"
+        )
+        res_leak = subprocess.run(
+            [sys.executable, "-O", str(run_case), str(case_path), str(stdout_leaker)],
+            cwd=ROOT, text=True, capture_output=True, env=env, check=False,
+        )
+        assert res_leak.returncode == 3, (case_name, res_leak.stdout, res_leak.stderr)
+        assert "AGY_RUN_CONTROL: ERROR" in res_leak.stdout
+
+        packet_writer = tmp_path / f"packet-writer-{case_name}.py"
+        packet_writer.write_text(
+            "import argparse, json, sys\n"
+            "p = argparse.ArgumentParser()\n"
+            "p.add_argument('cmd'); p.add_argument('--root'); p.add_argument('--output')\n"
+            "args, _ = p.parse_known_args()\n"
+            "with open(args.output, 'w') as f: json.dump({'schema': 'agy-run/1'}, f)\n"
+            f"sys.stderr.write('AGY_RUN: refused (' + {refusal_text!r} + ')\\n')\n"
+            "raise SystemExit(3)\n"
+        )
+        res_pkt = subprocess.run(
+            [sys.executable, "-O", str(run_case), str(case_path), str(packet_writer)],
+            cwd=ROOT, text=True, capture_output=True, env=env, check=False,
+        )
+        assert res_pkt.returncode == 3, (case_name, res_pkt.stdout, res_pkt.stderr)
+        assert "AGY_RUN_CONTROL: ERROR" in res_pkt.stdout
