@@ -39,12 +39,10 @@ import stat
 import subprocess
 import tempfile
 import time
-import urllib.error
-import urllib.request
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
-from urllib.parse import unquote, urlsplit, urlunsplit
+from urllib.parse import unquote, urlsplit
 
 PACKET_SCHEMA = "qwen-run/1"
 PROVENANCE = "local-ollama-advisory"
@@ -87,7 +85,7 @@ EXCLUDED_TOOLS = (
 MEASURED_TOOLS = READ_ONLY_TOOLS | frozenset(EXCLUDED_TOOLS) | frozenset({"edit_file", "lsp"})
 
 ALL_LAYERS = frozenset({"policy", "snapshot", "sandbox", "observation", "stream"})
-_SCRATCH_FALLBACKS: tuple[str, ...] = ("/tmp", "/var/tmp")
+_SCRATCH_FALLBACKS: tuple[str, ...] = (os.path.join(os.sep, "tmp"), os.path.join(os.sep, "var", "tmp"))
 
 READ_ONLY_INSTRUCTIONS = """\
 You are giving a local, offline (no-web), read-only second opinion.
@@ -333,50 +331,67 @@ def _http_get_json(
         port = parts.port
     except ValueError:
         raise Refused(f"invalid Ollama endpoint URL in {server_label}") from None
-    headers = {"Accept": "application/json"}
-    netloc = parts.hostname or ""
-    if ":" in netloc and not netloc.startswith("["):
-        netloc = f"[{netloc}]"
-    if port is not None:
-        netloc = f"{netloc}:{port}"
+    if parts.scheme not in ("http", "https") or not parts.hostname:
+        raise Refused(f"invalid Ollama endpoint URL in {server_label}")
+    headers = {"Accept": "application/json", "Connection": "close"}
     if parts.username is not None or parts.password is not None:
         creds = f"{unquote(parts.username or '')}:{unquote(parts.password or '')}".encode("utf-8")
         headers["Authorization"] = "Basic " + base64.b64encode(creds).decode("ascii")
-    clean_url = urlunsplit((parts.scheme, netloc, parts.path, parts.query, ""))
-    req = urllib.request.Request(clean_url, headers=headers, method="GET")
+    req_target = parts.path or "/"
+    if parts.query:
+        req_target = f"{req_target}?{parts.query}"
+    conn_cls: type[http.client.HTTPConnection] = (
+        http.client.HTTPSConnection if parts.scheme == "https" else http.client.HTTPConnection
+    )
+    conn = conn_cls(parts.hostname, port, timeout=remaining)
     max_bytes = 2 * 1024 * 1024
     chunks: list[bytes] = []
     total_read = 0
     try:
-        with urllib.request.urlopen(req, timeout=remaining) as resp:
-            status = getattr(resp, "status", 200)
-            if status != 200:
-                raise Refused(f"Ollama {path_name} returned HTTP {status} at {server_label}")
-            while total_read < max_bytes:
-                rem = deadline - time.monotonic()
-                if rem <= 0:
-                    raise Refused(
-                        f"Ollama server preflight timed out at {server_label} reading {path_name} "
-                        f"(limit {total_timeout:g}s)"
-                    )
-                _set_response_timeout(resp, rem)
-                read_limit = min(65536, max_bytes - total_read)
-                chunk = resp.read1(read_limit) if hasattr(resp, "read1") else resp.read(read_limit)
-                if time.monotonic() > deadline:
-                    raise Refused(
-                        f"Ollama server preflight timed out at {server_label} reading {path_name} "
-                        f"(limit {total_timeout:g}s)"
-                    )
-                if not chunk:
-                    break
-                chunks.append(chunk)
-                total_read += len(chunk)
+        conn.request("GET", req_target, headers=headers)
+        rem = deadline - time.monotonic()
+        if rem <= 0:
+            raise Refused(
+                f"Ollama server preflight timed out at {server_label} before {path_name} "
+                f"(limit {total_timeout:g}s)"
+            )
+        if conn.sock is not None:
+            conn.sock.settimeout(max(0.001, rem))
+        resp = conn.getresponse()
+        if resp.status != 200:
+            raise Refused(f"Ollama {path_name} returned HTTP {resp.status} at {server_label}")
+        while total_read < max_bytes:
+            rem = deadline - time.monotonic()
+            if rem <= 0:
+                raise Refused(
+                    f"Ollama server preflight timed out at {server_label} reading {path_name} "
+                    f"(limit {total_timeout:g}s)"
+                )
+            _set_response_timeout(resp, rem)
+            if conn.sock is not None:
+                try:
+                    conn.sock.settimeout(max(0.001, rem))
+                except OSError:
+                    pass
+            read_limit = min(65536, max_bytes - total_read)
+            chunk = resp.read1(read_limit) if hasattr(resp, "read1") else resp.read(read_limit)
+            if time.monotonic() > deadline:
+                raise Refused(
+                    f"Ollama server preflight timed out at {server_label} reading {path_name} "
+                    f"(limit {total_timeout:g}s)"
+                )
+            if not chunk:
+                break
+            chunks.append(chunk)
+            total_read += len(chunk)
     except Refused:
         raise
-    except (urllib.error.URLError, http.client.HTTPException, TimeoutError, OSError):
+    except (http.client.HTTPException, TimeoutError, OSError):
         raise Refused(
             f"Ollama server is unreachable at {server_label} ({path_name} failed within {total_timeout:g}s)"
         ) from None
+    finally:
+        conn.close()
     raw = b"".join(chunks)
     try:
         return strict_json_loads(raw.decode("utf-8"))

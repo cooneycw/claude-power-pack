@@ -13,6 +13,7 @@ import sys
 import threading
 import time
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -998,7 +999,15 @@ def test_preflight_version_validation_malformed_http_and_single_deadline() -> No
 
 
 def test_validate_packet_contradictions_and_deep_json_cli(tmp_path: Path) -> None:
-    good_pkt = {
+    good_proof: dict[str, Any] = {
+        "layers": sorted(qwen_run.ALL_LAYERS),
+        "checkout_unchanged": True,
+        "snapshot_unchanged": True,
+        "permission_mode": "plan",
+        "allowed_tools": sorted(qwen_run.READ_ONLY_TOOLS),
+        "tools_seen": [{"id": "c1", "name": "read_file", "state": "DONE"}],
+    }
+    good_pkt: dict[str, Any] = {
         "schema": "qwen-run/1",
         "command": "ask",
         "model": "qwen4-code:latest",
@@ -1007,14 +1016,7 @@ def test_validate_packet_contradictions_and_deep_json_cli(tmp_path: Path) -> Non
         "permission_mode": "plan",
         "answer": "Safe answer",
         "tools": [{"id": "c1", "name": "read_file", "state": "DONE"}],
-        "read_only_proof": {
-            "layers": sorted(qwen_run.ALL_LAYERS),
-            "checkout_unchanged": True,
-            "snapshot_unchanged": True,
-            "permission_mode": "plan",
-            "allowed_tools": sorted(qwen_run.READ_ONLY_TOOLS),
-            "tools_seen": [{"id": "c1", "name": "read_file", "state": "DONE"}],
-        },
+        "read_only_proof": good_proof,
         "source": {"head": "a" * 40, "base": None, "patch_sha256": None},
     }
     qwen_run.validate_packet(good_pkt)
@@ -1024,26 +1026,26 @@ def test_validate_packet_contradictions_and_deep_json_cli(tmp_path: Path) -> Non
         {"id": "c1", "name": "read_file", "state": "DONE"},
         {"id": "c1", "name": "glob", "state": "DONE"},
     ]
-    bad_variants = [
+    bad_variants: list[dict[str, Any]] = [
         {**good_pkt, "permission_mode": "yolo"},
         {
             **good_pkt,
             "tools": [{"id": "c1", "name": "write_file", "state": "DONE"}],
             "read_only_proof": {
-                **good_pkt["read_only_proof"],
+                **good_proof,
                 "tools_seen": [{"id": "c1", "name": "write_file", "state": "DONE"}],
             },
         },
         {
             **good_pkt,
             "tools": dup_tools,
-            "read_only_proof": {**good_pkt["read_only_proof"], "tools_seen": dup_tools},
+            "read_only_proof": {**good_proof, "tools_seen": dup_tools},
         },
         {
             **good_pkt,
             "tools": [{"id": "c1", "name": "read_file", "state": "DENIED"}],
             "read_only_proof": {
-                **good_pkt["read_only_proof"],
+                **good_proof,
                 "tools_seen": [{"id": "c1", "name": "read_file", "state": "DENIED"}],
             },
         },
@@ -1051,24 +1053,24 @@ def test_validate_packet_contradictions_and_deep_json_cli(tmp_path: Path) -> Non
             **good_pkt,
             "tools": [{"id": "c1", "name": "write_file", "state": "ERROR"}],
             "read_only_proof": {
-                **good_pkt["read_only_proof"],
+                **good_proof,
                 "tools_seen": [{"id": "c1", "name": "write_file", "state": "ERROR"}],
             },
         },
         {
             **good_pkt,
             "read_only_proof": {
-                **good_pkt["read_only_proof"],
+                **good_proof,
                 "allowed_tools": [*sorted(qwen_run.READ_ONLY_TOOLS), "write_file"],
             },
         },
         {
             **good_pkt,
-            "read_only_proof": {**good_pkt["read_only_proof"], "layers": ["policy"]},
+            "read_only_proof": {**good_proof, "layers": ["policy"]},
         },
         {
             **good_pkt,
-            "read_only_proof": {**good_pkt["read_only_proof"], "tools_seen": []},
+            "read_only_proof": {**good_proof, "tools_seen": []},
         },
         {
             **good_pkt,
