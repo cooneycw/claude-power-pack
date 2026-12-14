@@ -973,14 +973,16 @@ registry_agy_conversation_for() {
 #: regardless of liveness (live, unknown/unresolved, stale, or released) (#2057).
 #: Return codes:
 #:   0 - confirmed AGY worker (prints reason token: agy:<id>, driver:<drv>, or agy:*)
-#:   1 - confirmed non-AGY (role is free or registered without AGY markers)
-#:   2 - registry lookup failed / unreadable / malformed verdict (caller MUST
-#:       fail closed rather than treating an unreadable registry as non-AGY)
+#:   1 - confirmed non-AGY (single unambiguous verdict with complete metadata)
+#:   2 - registry lookup failed, unreadable, contradictory, or incomplete
+#:       (caller MUST fail closed rather than treating unverified output as non-AGY)
 #: Used by `watch --consume` both at arm time and right before draining pending
 #: mail so external or pre-armed consuming watchers can never silently
 #: acknowledge an AGY worker's mail.
 registry_role_is_agy() {
-  local reg out rc verdict conv drv sock
+  local reg out rc verdict_lines verdict_count verdict
+  local role_lines role_count wave_lines wave_count
+  local conv_lines conv_count conv drv_lines drv_count drv sock_lines sock_count sock
   reg="$(dirname "$(readlink -f "$0" 2>/dev/null || echo "$0")")/flow-wave-registry.sh"
   [ -r "$reg" ] || reg="$HOME/.claude/scripts/flow-wave-registry.sh"
   if [ ! -r "$reg" ]; then
@@ -989,9 +991,23 @@ registry_role_is_agy() {
   fi
   out="$(bash "$reg" get "$1" --wave "$WAVE" 2>/dev/null)"
   rc=$?
-  verdict="$(printf '%s\n' "$out" | sed -n 's/^FLOW_WAVE: //p' | tail -1)"
+  verdict_lines="$(printf '%s\n' "$out" | sed -n 's/^FLOW_WAVE: //p')"
+  verdict_count="$(printf '%s\n' "$verdict_lines" | grep -c . || true)"
   if [ "$rc" -ne 0 ]; then
-    printf 'registry lookup failed (verdict=%s, exit=%d)' "${verdict:-empty}" "$rc"
+    printf 'registry lookup failed (verdict=%s, exit=%d)' "${verdict_lines:-empty}" "$rc"
+    return 2
+  fi
+  if [ "$verdict_count" -ne 1 ]; then
+    printf 'registry lookup returned %d verdict lines (expected 1)' "$verdict_count"
+    return 2
+  fi
+  verdict="$verdict_lines"
+  role_lines="$(printf '%s\n' "$out" | sed -n 's/^FLOW_WAVE_ROLE=//p')"
+  role_count="$(printf '%s\n' "$role_lines" | grep -c . || true)"
+  wave_lines="$(printf '%s\n' "$out" | sed -n 's/^FLOW_WAVE_WAVE=//p')"
+  wave_count="$(printf '%s\n' "$wave_lines" | grep -c . || true)"
+  if [ "$role_count" -ne 1 ] || [ "$role_lines" != "$1" ] || [ "$wave_count" -ne 1 ] || [ "$wave_lines" != "$WAVE" ]; then
+    printf 'registry lookup returned incomplete or mismatched role/wave metadata'
     return 2
   fi
   case "$verdict" in
@@ -1002,16 +1018,26 @@ registry_role_is_agy() {
       return 2
       ;;
   esac
-  conv="$(printf '%s\n' "$out" | sed -n 's/^FLOW_WAVE_AGY_CONVERSATION=//p' | tail -1)"
+  conv_lines="$(printf '%s\n' "$out" | sed -n 's/^FLOW_WAVE_AGY_CONVERSATION=//p')"
+  conv_count="$(printf '%s\n' "$conv_lines" | grep -c . || true)"
+  drv_lines="$(printf '%s\n' "$out" | sed -n 's/^FLOW_WAVE_DRIVER=//p')"
+  drv_count="$(printf '%s\n' "$drv_lines" | grep -c . || true)"
+  sock_lines="$(printf '%s\n' "$out" | sed -n 's/^FLOW_WAVE_SOCKET=//p')"
+  sock_count="$(printf '%s\n' "$sock_lines" | grep -c . || true)"
+  if [ "$conv_count" -ne 1 ] || [ "$drv_count" -ne 1 ] || [ "$sock_count" -ne 1 ]; then
+    printf 'registry lookup returned incomplete listed metadata'
+    return 2
+  fi
+  conv="$conv_lines"
   case "$conv" in
-    ""|-) : ;;
+    -) : ;;
     *) printf 'agy:%s' "$conv"; return 0 ;;
   esac
-  drv="$(printf '%s\n' "$out" | sed -n 's/^FLOW_WAVE_DRIVER=//p' | tail -1 | awk '{print $1}' | sed 's|^/||' | tr '[:upper:]' '[:lower:]')"
+  drv="$(printf '%s\n' "$drv_lines" | awk '{print $1}' | sed 's|^/||' | tr '[:upper:]' '[:lower:]')"
   case "$drv" in
     agy|agy:auto|antigravity|antigravity:auto) printf 'driver:%s' "$drv"; return 0 ;;
   esac
-  sock="$(printf '%s\n' "$out" | sed -n 's/^FLOW_WAVE_SOCKET=//p' | tail -1)"
+  sock="$sock_lines"
   case "$sock" in
     agy:*) printf '%s' "$sock"; return 0 ;;
   esac

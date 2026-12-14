@@ -3474,7 +3474,7 @@ case "$VERB" in
       # Clear incompatible inherited driver on ownership change (#2057 Pass 4)
       # so e.g. a Claude worker taking over a released/stale AGY role without
       # --driver does not inherit driver=agy and get watch --consume refused.
-      ((($prev.driver // "") | split(" ")[0] // "") | sub("^/"; "") | ascii_downcase) as $prev_drv_head |
+      ((($prev.driver // "") | sub("^[[:space:]]+"; "") | sub("[[:space:]].*$"; "") | sub("^/"; "") | ascii_downcase)) as $prev_drv_head |
       (
         $same_owner == "0" and (
           (($prev_drv_head == "agy" or $prev_drv_head == "agy:auto" or $prev_drv_head == "antigravity" or $prev_drv_head == "antigravity:auto") and $runtime != "agy")
@@ -4015,10 +4015,17 @@ case "$VERB" in
     CUR_PID="$(printf '%s' "$CUR" | jq -r '.pid // "-"')"
     CUR_SESSION="$(printf '%s' "$CUR" | jq -r '.session // "-"')"
     CUR_HOST="$(printf '%s' "$CUR" | jq -r '.host // "-"')"
-    # Match ownership against the stored registration's runtime (#2057 Pass 3):
-    # an AGY-owned role (`session=agy:<id>`) matches caller's AGY conversation
-    # even when CLAUDE_CODE_SESSION_ID is also inherited, while distinct AGY
-    # conversations sharing one ancestor PID remain non-owners.
+    CUR_CODEX_THREAD="$(printf '%s' "$CUR" | jq -r '.codex_thread // ""')"
+    REL_CODEX_THREAD="$(self_codex_thread)"
+    # Match ownership symmetrically across runtimes (#2057 Pass 5):
+    # - AGY-owned roles (`session=agy:*`) match ONLY the exact same AGY
+    #   conversation (even when CLAUDE_CODE_SESSION_ID/CODEX_THREAD_ID is
+    #   inherited).
+    # - Non-AGY roles NEVER match a pure AGY caller via PID fallback; an AGY
+    #   env var only permits release of a non-AGY role when the caller ALSO
+    #   presents the stored non-AGY runtime's own identity (matching
+    #   CODEX_THREAD_ID for a Codex role, or matching CLAUDE_CODE_SESSION_ID
+    #   for a Claude role).
     SAME_OWNER=0
     case "$CUR_SESSION" in
       agy:*)
@@ -4027,7 +4034,15 @@ case "$VERB" in
         fi
         ;;
       *)
-        is_same_owner "$CUR_SESSION" "$CUR_PID" "$CUR_HOST" && SAME_OWNER=1
+        if [ -n "$SELF_AGY_CONV" ]; then
+          if [ -n "$CUR_CODEX_THREAD" ] && [ -n "$REL_CODEX_THREAD" ] && [ "$REL_CODEX_THREAD" = "$CUR_CODEX_THREAD" ]; then
+            is_same_owner "$CUR_SESSION" "$CUR_PID" "$CUR_HOST" && SAME_OWNER=1
+          elif [ -n "$CUR_SESSION" ] && [ "$CUR_SESSION" != "-" ] && [ -n "$RAW_CLAUDE_SESS" ] && [ "$RAW_CLAUDE_SESS" = "$CUR_SESSION" ]; then
+            SAME_OWNER=1
+          fi
+        else
+          is_same_owner "$CUR_SESSION" "$CUR_PID" "$CUR_HOST" && SAME_OWNER=1
+        fi
         ;;
     esac
     CUR_LIVE="$(liveness_of "$CUR")"

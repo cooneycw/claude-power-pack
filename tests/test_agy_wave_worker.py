@@ -916,3 +916,172 @@ def test_agy_contradictory_explicit_driver_and_socket_pairs_refused(tmp_path: Pa
     )
     assert ok.returncode == 0, ok.stdout + ok.stderr
     assert _kv(ok.stdout, "FLOW_WAVE_")["FLOW_WAVE_SOCKET"] == "agy:conv-match-78"
+
+
+@requires_wave_tools
+def test_agy_caller_sharing_codex_pid_cannot_release_live_codex_role(tmp_path: Path) -> None:
+    codex_thread = "00000000-2057-7000-8000-00000000c0f1"
+    codex_owner = _base_env(
+        tmp_path,
+        CODEX_THREAD_ID=codex_thread,
+        CLAUDE_PID="79000",
+        FLOW_WAVE_LIVE_PIDS="79000",
+    )
+    assert _run(
+        REG, "register", "worker-cx-rel", "--wave", "w2057p5a", "--driver", "codex:auto", env=codex_owner,
+    ).returncode == 0
+
+    # Pure AGY caller sharing the exact same host+PID must NOT release the live Codex role without --force.
+    agy_same_pid = _base_env(
+        tmp_path,
+        ANTIGRAVITY_CONVERSATION_ID="conv-agy-79",
+        CLAUDE_PID="79000",
+        FLOW_WAVE_AGY_ANCESTOR_PID="79000",
+        FLOW_WAVE_LIVE_PIDS="79000",
+    )
+    rel_refused = _run(REG, "release", "worker-cx-rel", "--wave", "w2057p5a", env=agy_same_pid)
+    assert rel_refused.returncode == 1, rel_refused.stdout + rel_refused.stderr
+    assert "FLOW_WAVE: refused" in rel_refused.stdout
+
+    # Legitimate mixed-runtime Codex owner (matching CODEX_THREAD_ID + inherited AGY var) CAN release.
+    mixed_codex_owner = dict(codex_owner, ANTIGRAVITY_CONVERSATION_ID="conv-inherited-79")
+    rel_ok = _run(REG, "release", "worker-cx-rel", "--wave", "w2057p5a", env=mixed_codex_owner)
+    assert rel_ok.returncode == 0, rel_ok.stdout + rel_ok.stderr
+    assert "FLOW_WAVE: released" in rel_ok.stdout
+
+
+@requires_wave_tools
+def test_agy_watch_consume_fails_closed_on_incomplete_or_contradictory_registry_output(
+    tmp_path: Path,
+) -> None:
+    fake_dir = tmp_path / "fake-scripts"
+    fake_dir.mkdir()
+    fake_mbox = fake_dir / "flow-wave-mailbox.sh"
+    fake_reg = fake_dir / "flow-wave-registry.sh"
+    shutil.copy2(MBOX, fake_mbox)
+
+    # (a) Incomplete `listed` (only FLOW_WAVE: listed, exit 0) and (b) contradictory `error` + `free`
+    #     must both fail closed (exit 11) at arm time without acking unread mail.
+    for label, stub_body in (
+        ("incomplete-listed", "#!/usr/bin/env bash\nprintf 'FLOW_WAVE: listed\\n'\nexit 0\n"),
+        (
+            "contradictory-verdicts",
+            "#!/usr/bin/env bash\nprintf 'FLOW_WAVE_WAVE=w2057p5b\\nFLOW_WAVE_ROLE=worker-stub\\n"
+            "FLOW_WAVE: error\\nFLOW_WAVE: free\\n'\nexit 0\n",
+        ),
+    ):
+        fake_reg.write_text(stub_body, encoding="utf-8")
+        fake_reg.chmod(0o755)
+        env = _base_env(
+            tmp_path,
+            FLOW_WAVE_MAILBOX_DIR=str(tmp_path / f"mbox-{label}"),
+            CLAUDE_PID="79100",
+            FLOW_WAVE_LIVE_PIDS="79100",
+        )
+        assert _run(
+            MBOX, "send", "--to", "worker-stub", "--from", "orchestrator", "--wave", "w2057p5b",
+            "--body", f"Keep unread for {label}", env=env,
+        ).returncode == 0
+        res = _run(
+            fake_mbox, "watch", "--role", "worker-stub", "--wave", "w2057p5b",
+            "--timeout", "5", "--consume", env=env,
+        )
+        assert res.returncode == 11, f"{label}: rc={res.returncode}\nout={res.stdout}\nerr={res.stderr}"
+        assert "FLOW_MAILBOX: refused" in res.stdout
+        mb = _json_prefix(_run(MBOX, "list", "--wave", "w2057p5b", "--json", env=env).stdout)
+        box = next(b for b in mb["boxes"] if b["reader"] == "worker-stub")
+        assert box["acked"] == 0 and box["unread"] == 1
+
+    # (c) Valid initial `free` lookup followed by incomplete `listed` right before draining
+    #     must fail closed (exit 11) and leave mail unread/unacked.
+    counter_file = tmp_path / "stub-count"
+    fake_reg.write_text(
+        "#!/usr/bin/env bash\n"
+        f"cfile={str(counter_file)!r}\n"
+        "n=0\n"
+        "[ -f \"$cfile\" ] && n=$(cat \"$cfile\")\n"
+        "n=$((n + 1))\n"
+        "printf '%s' \"$n\" > \"$cfile\"\n"
+        "if [ \"$n\" -eq 1 ]; then\n"
+        "  printf 'FLOW_WAVE_WAVE=w2057p5c\\nFLOW_WAVE_ROLE=worker-race\\nFLOW_WAVE: free\\n'\n"
+        "  exit 0\n"
+        "fi\n"
+        "printf 'FLOW_WAVE: listed\\n'\n"
+        "exit 0\n",
+        encoding="utf-8",
+    )
+    fake_reg.chmod(0o755)
+    env_c = _base_env(
+        tmp_path,
+        FLOW_WAVE_MAILBOX_DIR=str(tmp_path / "mbox-race"),
+        CLAUDE_PID="79101",
+        FLOW_WAVE_LIVE_PIDS="79101",
+    )
+    watcher = subprocess.Popen(
+        [
+            "bash", str(fake_mbox), "watch", "--role", "worker-race", "--wave", "w2057p5c",
+            "--timeout", "15", "--interval", "1", "--consume",
+        ],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        env=env_c,
+    )
+    try:
+        hb = tmp_path / "mbox-race" / "w2057p5c" / ".watch-worker-race"
+        deadline = time.monotonic() + 5.0
+        while not hb.exists() and time.monotonic() < deadline:
+            time.sleep(0.1)
+        assert hb.exists(), "pre-armed watch did not stamp heartbeat"
+        assert _run(
+            MBOX, "send", "--to", "worker-race", "--from", "orchestrator", "--wave", "w2057p5c",
+            "--body", "Must stay unread on incomplete pre-drain lookup", env=env_c,
+        ).returncode == 0
+        out, err = watcher.communicate(timeout=10)
+        assert watcher.returncode == 11, f"rc={watcher.returncode}\nout={out}\nerr={err}"
+        assert "FLOW_MAILBOX: refused" in out
+        mb_c = _json_prefix(_run(MBOX, "list", "--wave", "w2057p5c", "--json", env=env_c).stdout)
+        box_c = next(b for b in mb_c["boxes"] if b["reader"] == "worker-race")
+        assert box_c["acked"] == 0 and box_c["unread"] == 1
+    finally:
+        if watcher.poll() is None:
+            watcher.kill()
+            watcher.wait(timeout=5)
+
+
+@requires_wave_tools
+def test_claude_takeover_clears_whitespace_variant_agy_drivers_and_allows_watch_consume(
+    tmp_path: Path,
+) -> None:
+    for idx, drv_variant in enumerate(("agy\t(annotation)", "  /agy:auto (model)")):
+        wave = f"w2057p5d{idx}"
+        agy_env = _base_env(
+            tmp_path,
+            ANTIGRAVITY_CONVERSATION_ID=f"conv-ws-{idx}",
+            FLOW_WAVE_AGY_ANCESTOR_PID="79200",
+            FLOW_WAVE_LIVE_PIDS="79200:79201",
+        )
+        claude_env = _base_env(
+            tmp_path,
+            CLAUDE_CODE_SESSION_ID=f"claude-ws-{idx}",
+            CLAUDE_PID="79201",
+            FLOW_WAVE_LIVE_PIDS="79200:79201",
+        )
+        reg_a = _run(REG, "register", "worker-ws", "--wave", wave, "--driver", drv_variant, env=agy_env)
+        assert reg_a.returncode == 0, reg_a.stdout + reg_a.stderr
+        assert _run(REG, "release", "worker-ws", "--wave", wave, env=agy_env).returncode == 0
+
+        take = _run(REG, "register", "worker-ws", "--wave", wave, env=claude_env)
+        assert take.returncode == 0, take.stdout + take.stderr
+        assert _kv(take.stdout, "FLOW_WAVE_")["FLOW_WAVE_DRIVER"] == "-", f"{drv_variant!r}: {take.stdout}"
+
+        assert _run(
+            MBOX, "send", "--to", "worker-ws", "--from", "orchestrator", "--wave", wave,
+            "--body", f"Claude takeover mail {idx}", env=claude_env,
+        ).returncode == 0
+        consumed = _run(
+            MBOX, "watch", "--role", "worker-ws", "--wave", wave, "--timeout", "5", "--consume",
+            env=claude_env,
+        )
+        assert consumed.returncode == 0, f"{drv_variant!r}: {consumed.stdout}\n{consumed.stderr}"
+        assert f"Claude takeover mail {idx}" in consumed.stdout
