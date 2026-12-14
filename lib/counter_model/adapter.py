@@ -286,9 +286,15 @@ def _parse_verified_records(raw: bytes, label: str) -> list[dict[str, Any]]:
     records, error = strict_records(text)
     if error is None and records is not None:
         return records
+    if error and "nesting" in error:
+        raise EvidenceUnknown(f"observed runtime artifact {label!r}: {error}")
     try:
         parsed = json.loads(text, object_pairs_hook=_reject_duplicate_json_keys)
-    except (ValueError, RecursionError) as exc:
+    except RecursionError as exc:
+        raise EvidenceUnknown(
+            f"observed runtime artifact {label!r} exceeds maximum JSON nesting depth ({_MAX_JSON_DEPTH})"
+        ) from exc
+    except ValueError as exc:
         raise EvidenceRefused(
             f"observed runtime artifact {label!r} is not parseable structured records: {error}"
         ) from exc

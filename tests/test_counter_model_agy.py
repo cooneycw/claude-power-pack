@@ -1261,8 +1261,10 @@ def test_agy_rejects_missing_or_null_status_on_generic_command_result(
     [
         "dup-call-id",
         "dup-result-id",
+        "crossed-partial-call-ids",
         "contradictory-call-id-alias",
         "contradictory-tool-name-alias",
+        "contradictory-tool-name-alias-reversed",
         "surplus-generic-after-batch",
         "surplus-later-generic-same-id",
     ],
@@ -1336,6 +1338,22 @@ def test_agy_rejects_ambiguous_or_contradictory_batch_aliases_and_surplus_generi
             {**good_generic, "call_id": "r1"},
             report,
         ]
+    elif defect == "crossed-partial-call-ids":
+        records = [
+            {
+                "type": "PLANNER_RESPONSE",
+                "source": "MODEL",
+                "status": "DONE",
+                "model": "gemini-4-neon-high",
+                "tool_calls": [
+                    {"call_id": "base-id", "name": "run_command", "args": {"CommandLine": "git rev-parse origin/main"}},
+                    {"name": "run_command", "args": {"CommandLine": "git rev-parse HEAD"}},
+                ],
+            },
+            other_generic,
+            {**good_generic, "call_id": "base-id"},
+            report,
+        ]
     elif defect == "contradictory-call-id-alias":
         records = [
             {
@@ -1367,6 +1385,20 @@ def test_agy_rejects_ambiguous_or_contradictory_batch_aliases_and_surplus_generi
                 ],
             },
             {**good_generic, "name": "run_command", "tool_name": "read_file"},
+            report,
+        ]
+    elif defect == "contradictory-tool-name-alias-reversed":
+        records = [
+            {
+                "type": "PLANNER_RESPONSE",
+                "source": "MODEL",
+                "status": "DONE",
+                "model": "gemini-4-neon-high",
+                "tool_calls": [
+                    {"name": "run_command", "args": {"CommandLine": "git rev-parse HEAD"}},
+                ],
+            },
+            {**good_generic, "tool_name": "run_command", "name": "read_file"},
             report,
         ]
     elif defect == "surplus-generic-after-batch":
@@ -1566,3 +1598,53 @@ def test_validate_rejects_agy_transcript_with_conversation_id_and_placeholder_mo
             dp.mkdir()
             (dp / "r.json").write_text(json.dumps(mut_ph, indent=2) + "\n", encoding="utf-8")
             assert _run_cli(repo, ["validate", "--dir", str(dp)]).returncode != 0
+
+
+@pytest.mark.parametrize("bad_status", ["RUNNING", "UNKNOWN_STATE"])
+def test_agy_unknown_or_in_progress_status_with_error_fails_closed_even_beside_done_turn(
+    tmp_path: Path, bad_status: str
+) -> None:
+    """Codex #1886 Pass 3 finding #2: unrecognized/in-progress PLANNER_RESPONSE status
+    with error=True must fail closed (never silently discarded as a known failure)."""
+    brain_dir = tmp_path / "agy-brain"
+    _write_agy_logs(
+        brain_dir,
+        "conv-weird-err",
+        [
+            {"type": "PLANNER_RESPONSE", "source": "MODEL", "status": "DONE", "model": "gemini-4-neon-high"},
+            {
+                "type": "PLANNER_RESPONSE",
+                "source": "MODEL",
+                "status": bad_status,
+                "error": True,
+                "model": "gemini-4-neon-high",
+            },
+        ],
+    )
+    reg = AdapterRegistry((AgyAdapter(),))
+    with pytest.raises(EvidenceUnknown, match="unrecognized or non-terminal status"):
+        reg.derive(
+            "agy",
+            AdapterRequest(
+                role="implementer",
+                selector_kind="agy_conversation_id",
+                selector_value="conv-weird-err",
+                options={"agy_brain_dir": brain_dir},
+            ),
+        )
+
+
+@pytest.mark.parametrize("depth", [510, 750, 1500])
+def test_parse_verified_records_raises_evidence_unknown_consistently_at_all_excessive_depths(depth: int) -> None:
+    """Codex #1886 Pass 3 finding #3: _parse_verified_records() must raise EvidenceUnknown
+    consistently (never EvidenceRefused or RecursionError) for depths 510, 750, and 1500."""
+    from lib.counter_model.adapter import _parse_verified_records
+
+    raw = (
+        '{"type":"PLANNER_RESPONSE","source":"MODEL","status":"DONE","model":"gemini-4-neon-high","x":'
+        + ("[" * depth)
+        + ("]" * depth)
+        + "}\n"
+    ).encode("utf-8")
+    with pytest.raises(EvidenceUnknown, match="nesting"):
+        _parse_verified_records(raw, "deep.jsonl")

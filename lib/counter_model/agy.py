@@ -307,14 +307,14 @@ class AgyAdapter:
                 raise EvidenceUnknown(
                     f"AGY PLANNER_RESPONSE record missing explicit completion status (status={rec_status!r})"
                 )
+            if rec_status not in _VALID_COMPLETED_STATUSES and rec_status not in _NON_COMPLETED_TURN_STATUSES:
+                raise EvidenceUnknown(
+                    f"AGY PLANNER_RESPONSE record has unrecognized or non-terminal status {rec_status!r}"
+                )
             if rec_status in _NON_COMPLETED_TURN_STATUSES or bool(record.get("error")):
                 # A failed/errored/cancelled turn (e.g. transient HTTP 503 retry) cannot
                 # establish model provenance; skip it and require completed turns below.
                 continue
-            if rec_status not in _VALID_COMPLETED_STATUSES:
-                raise EvidenceUnknown(
-                    f"AGY PLANNER_RESPONSE record has non-completed status {rec_status!r}"
-                )
             model = record.get("model")
             if not isinstance(model, str) or not model.strip() or model.strip().startswith("<"):
                 raise EvidenceUnknown(
@@ -415,12 +415,12 @@ class AgyAdapter:
             if not has_run_command:
                 continue
 
-            seen_call_ids: set[str] = set()
-            for cid in call_ids:
+            call_id_to_idx: dict[str, int] = {}
+            for c_idx, cid in enumerate(call_ids):
                 if cid is not None:
-                    if cid in seen_call_ids:
+                    if cid in call_id_to_idx:
                         raise EvidenceUnknown(f"duplicate AGY tool call id {cid!r} in batch")
-                    seen_call_ids.add(cid)
+                    call_id_to_idx[cid] = c_idx
 
             # Require an unambiguous contiguous 1-to-1 batch of GENERIC results immediately after tool_calls.
             batch_end = index + 1 + len(tool_calls)
@@ -434,14 +434,16 @@ class AgyAdapter:
                     "surplus GENERIC tool-result record immediately after AGY tool_calls batch"
                 )
 
-            seen_res_ids: set[str] = set()
-            batch_ids: set[str] = set(seen_call_ids)
-            for call, tool_name, call_id, result_rec in zip(tool_calls, call_names, call_ids, batch, strict=True):
+            res_id_to_idx: dict[str, int] = {}
+            batch_ids: set[str] = set(call_id_to_idx)
+            for r_idx, (call, tool_name, call_id, result_rec) in enumerate(
+                zip(tool_calls, call_names, call_ids, batch, strict=True)
+            ):
                 res_id = _extract_call_id(result_rec)
                 if res_id is not None:
-                    if res_id in seen_res_ids:
+                    if res_id in res_id_to_idx:
                         raise EvidenceUnknown(f"duplicate AGY tool result id {res_id!r} in batch")
-                    seen_res_ids.add(res_id)
+                    res_id_to_idx[res_id] = r_idx
                     batch_ids.add(res_id)
                 if call_id is not None and res_id is not None and call_id != res_id:
                     raise EvidenceUnknown(
@@ -451,6 +453,12 @@ class AgyAdapter:
                 if res_tool_name is not None and res_tool_name != tool_name:
                     raise EvidenceUnknown(
                         f"contradictory AGY tool name {tool_name!r} vs result {res_tool_name!r}"
+                    )
+            for cid, c_idx in call_id_to_idx.items():
+                if cid in res_id_to_idx and res_id_to_idx[cid] != c_idx:
+                    raise EvidenceUnknown(
+                        f"crossed AGY tool call/result id {cid!r} "
+                        f"(call[{c_idx}] vs result[{res_id_to_idx[cid]}])"
                     )
 
             if batch_ids:
