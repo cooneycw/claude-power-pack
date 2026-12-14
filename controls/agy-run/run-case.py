@@ -152,9 +152,17 @@ with tempfile.TemporaryDirectory(prefix="agy-run-control-") as tmp_str:
     elapsed = time.monotonic() - t0
 
     expected = case.get("refusal", "")
-    expected_list = [expected] if isinstance(expected, str) and expected else (list(expected) if isinstance(expected, list) else [])
+    if isinstance(expected, str):
+        expected_list = [expected] if expected else []
+    elif isinstance(expected, list):
+        expected_list = list(expected)
+    else:
+        expected_list = []
     status_checks_raw = case.get("status_check", [])
-    status_checks = [status_checks_raw] if isinstance(status_checks_raw, str) and status_checks_raw else list(status_checks_raw)
+    if isinstance(status_checks_raw, str):
+        status_checks = [status_checks_raw] if status_checks_raw else []
+    else:
+        status_checks = list(status_checks_raw)
     is_bad_case = bool(expected_list or status_checks)
     forbidden = case.get("forbid_refusal", [])
     forbidden_list = [forbidden] if isinstance(forbidden, str) else list(forbidden)
