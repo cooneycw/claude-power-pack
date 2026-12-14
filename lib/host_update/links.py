@@ -105,6 +105,8 @@ class ClaudeLinks:
         return info.st_dev, info.st_ino, info.st_mode, info.st_ctime_ns, target
 
     def discover(self, policy: Policy, request: Request) -> Discovery:
+        if self.selected is False:
+            return Discovery(False, False, (), reason="explicitly excluded")
         # A candidate alone can select for a source-unknown error, never current.
         evidence = tuple(kind.name for kind in KINDS if any(
             row and row[-1] == str(self.target(kind, name, request))

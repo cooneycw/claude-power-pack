@@ -37,7 +37,7 @@ def main():
         # A small real source: production modules plus actual maintained CPP
         # command/helper bytes. No invented CPP ownership marker is needed.
         inputs = [p.relative_to(ROOT).as_posix() for p in (ROOT / "lib/host_update").glob("*.py")]
-        inputs += [".gitignore", "lib/antigravity_skills.py", "scripts/cpp-host-update.py",
+        inputs += [".gitignore", "lib/antigravity_skills.py", "lib/antigravity_mcp.py", "scripts/cpp-host-update.py",
                    "scripts/cpp-host-write.sh", "scripts/cpp-commands-link.sh",
                    ".claude/commands/cpp/update.md", ".claude/commands/flow/auto.md"]
         for name in inputs:

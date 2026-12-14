@@ -78,11 +78,12 @@ OPTIONAL_CONTENTS = {
         "happy-cli",
         "spec-kit-cli",
     },
-    "mcp": {"browser-pool"},
+    "mcp": {"browser-pool", "agy-second-opinion", "agy-playwright"},
     "cicd": set(),
     "codex": {"codex-second-opinion", "codex-playwright", "codex-tavily"},
     "qwen": {"qwen-endpoint", "qwen-smoke", "qwen-always-on"},
     "gemma": {"gemma-endpoint", "gemma-smoke"},
+    "antigravity": {"agy-second-opinion", "agy-playwright"},
     "extras": {
         "sequential-thinking",
         "codex-second-opinion",
@@ -202,6 +203,7 @@ def test_every_live_component_names_its_execution_guard():
         "Codex": "codex",
         "Qwen": "qwen",
         "Gemma": "gemma",
+        "Antigravity": "antigravity",
     }
     for name, cap in components.items():
         section = text.split("### " + name + " Execution", 1)[1].split("```", 1)[0]
@@ -218,6 +220,7 @@ COMPONENT_HEADINGS = {
     "### Local-model host-write seam": "local-seam",
     "### Qwen Execution": "qwen",
     "### Gemma Execution": "gemma",
+    "### Antigravity Execution": "antigravity",
     "## Step 6: Optional Extras": "extras",
     "## Error Handling": None,
     "## Step 7:": None,
@@ -312,3 +315,22 @@ def test_custom_codex_gemma_never_enters_actual_host_ci_procedure(tmp_path):
     )
     assert not marker.exists(), "unselected CI/CD must not even invoke uv preflight"
     assert result.returncode == 3, result.stdout + result.stderr
+
+
+def test_antigravity_resolves_commands_dependency_without_scripts_mcp_or_cicd():
+    plan = receipt.capability_plan(["antigravity"])
+    assert plan["requested"] == ["antigravity"]
+    assert plan["capabilities"] == ["commands", "antigravity"]
+    assert plan["sections"] == ["commands", "antigravity"]
+    assert plan["required_steps"] == ["commands", "stash-guard", "agy-skills", "agy-global-rules"]
+    assert set(plan["allowed_steps"]) == {
+        "commands",
+        "stash-guard",
+        "project-commands",
+        "agy-skills",
+        "agy-global-rules",
+        "agy-second-opinion",
+        "agy-playwright",
+    }
+    for excluded in ("scripts", "host-ci", "second-opinion", "codex-skills"):
+        assert excluded not in plan["allowed_steps"]
