@@ -1,0 +1,71 @@
+{
+  "gate": "scripts/counter-model-receipt.py",
+  "invocation": [
+    "python3",
+    "controls/counter-model-agy/run-case.py",
+    "{case}",
+    "{gate}"
+  ],
+  "good_exit": 0,
+  "good_signal": "^COUNTER_MODEL_AGY_CONTROL: GOOD$",
+  "detect_signal": "^COUNTER_MODEL_AGY_CONTROL: REJECTED$",
+  "limits": "Offline contract control for the native Antigravity (AGY) runtime-evidence adapter lib/counter_model/agy.py (#1886) exercised end-to-end through scripts/counter-model-receipt.py write, validate, and enrolment against isolated fixture git repos and synthetic native-format transcripts. Proves both AGY-implementer/Codex-reviewer and Codex-implementer/AGY-reviewer directions emit exact identities and artifact bindings, validate clean, and satisfy enrolment (exit 10), while spoofed USER_INPUT models, self-review overlap, missing PLANNER_RESPONSE model, ambiguous reviewer models, corrupt JSONL transcripts, and wrong HEAD artifact bindings exit exactly 1 with COUNTER_MODEL_EVIDENCE diagnostic, no traceback, and zero emitted receipts (expected_exit 1). Does not execute live external AGY or Codex CLIs and does not claim full AGY flow parity.",
+  "cases": [
+    {
+      "name": "good-agy-impl-codex-rev",
+      "input": "cases/good-agy-impl-codex-rev",
+      "expect": "GOOD"
+    },
+    {
+      "name": "good-codex-impl-agy-rev",
+      "input": "cases/good-codex-impl-agy-rev",
+      "expect": "GOOD"
+    },
+    {
+      "name": "bad-user-input-spoof",
+      "input": "cases/bad-user-input-spoof",
+      "expect": "BAD",
+      "expected_exit": 1
+    },
+    {
+      "name": "bad-self-review-overlap",
+      "input": "cases/bad-self-review-overlap",
+      "expect": "BAD",
+      "expected_exit": 1
+    },
+    {
+      "name": "bad-missing-model",
+      "input": "cases/bad-missing-model",
+      "expect": "BAD",
+      "expected_exit": 1
+    },
+    {
+      "name": "bad-ambiguous-reviewer-models",
+      "input": "cases/bad-ambiguous-reviewer-models",
+      "expect": "BAD",
+      "expected_exit": 1
+    },
+    {
+      "name": "bad-corrupt-transcript",
+      "input": "cases/bad-corrupt-transcript",
+      "expect": "BAD",
+      "expected_exit": 1
+    },
+    {
+      "name": "bad-wrong-artifact-binding",
+      "input": "cases/bad-wrong-artifact-binding",
+      "expect": "BAD",
+      "expected_exit": 1
+    }
+  ],
+  "anchors": [
+    {
+      "kind": "constructed",
+      "sha": "-",
+      "origin": "native AGY runtime-evidence adapter, #1886",
+      "path": "anchors/blind.py",
+      "sha256": "dfcbbb9375b7f1995473060a9f1c8fa4fbd83934a8f4e237c7ad1c9598c94472",
+      "why": "Emits a placeholder schema-5 receipt and exits 0 regardless of USER_INPUT spoofing, self-review overlap, missing/ambiguous models, corrupt transcripts, or wrong HEAD binding, so it agrees on GOOD cases and misses every BAD case."
+    }
+  ]
+}

@@ -169,6 +169,16 @@ HELPERS=(
     flow-helpers-install.sh
 )
 
+# Complete paired lib/counter_model/ module set required whenever
+# counter-model-receipt.py is installed from a non-checkout bundle (#1929).
+COUNTER_MODEL_LIB_FILES=(
+    __init__.py
+    adapter.py
+    agy.py
+    claude.py
+    codex.py
+)
+
 MODE="install"
 FORCE=0
 for arg in "$@"; do
@@ -384,6 +394,74 @@ if [[ -f "$MANIFEST_PATH" ]]; then
                 bad=$((bad + 1))
             fi
         done
+        if [[ -f "$SOURCE_DIR/counter-model-receipt.py" ]]; then
+            lib_src_dir="$SOURCE_DIR/../lib/counter_model"
+            lib_manifest_name="MANIFEST.sha256"
+            lib_manifest="$lib_src_dir/$lib_manifest_name"
+            prov_file="$SOURCE_DIR/../PROVENANCE.md"
+            declare -A CM_ALLOWED=()
+            declare -A CM_MANIFEST_DIGESTS=()
+            for mod in "${COUNTER_MODEL_LIB_FILES[@]}"; do
+                CM_ALLOWED["$mod"]=1
+            done
+            if [[ ! -f "$lib_manifest" ]]; then
+                echo "TAMPERED lib/counter_model/$lib_manifest_name (required paired digest manifest absent from bundle)" >&2
+                bad=$((bad + 1))
+            else
+                while read -r lm_digest lm_name; do
+                    case "$lm_digest" in '#'*|'') continue ;; esac
+                    [[ -n "$lm_name" ]] || continue
+                    if [[ -z "${CM_ALLOWED[$lm_name]:-}" ]]; then
+                        echo "TAMPERED lib/counter_model/$lm_name (unlisted module in lib/counter_model/$lib_manifest_name)" >&2
+                        bad=$((bad + 1))
+                        continue
+                    fi
+                    CM_MANIFEST_DIGESTS["$lm_name"]="$lm_digest"
+                done < "$lib_manifest"
+            fi
+            for mod in "${COUNTER_MODEL_LIB_FILES[@]}"; do
+                if [[ ! -f "$lib_src_dir/$mod" ]]; then
+                    echo "TAMPERED lib/counter_model/$mod (required paired module absent from bundle)" >&2
+                    bad=$((bad + 1))
+                else
+                    if ! lib_actual="$(_digest_of "$lib_src_dir/$mod")"; then
+                        echo "flow-helpers-install: could not compute a digest for lib/counter_model/$mod, so this" >&2
+                        echo "  run cannot verify the source. Nothing installed." >&2
+                        MANIFEST_STATE="digest-failed"
+                        REASON="digest-failed"
+                        emit_provenance
+                        echo "FLOW_HELPERS: unverifiable-source"
+                        exit 6
+                    fi
+                    expected_digest="${CM_MANIFEST_DIGESTS[$mod]:-}"
+                    if [[ -z "$expected_digest" ]]; then
+                        echo "TAMPERED lib/counter_model/$mod (absent from lib/counter_model/$lib_manifest_name)" >&2
+                        bad=$((bad + 1))
+                    elif [[ "$lib_actual" != "$expected_digest" ]]; then
+                        echo "TAMPERED lib/counter_model/$mod (recorded ${expected_digest:0:12}, found ${lib_actual:0:12})" >&2
+                        bad=$((bad + 1))
+                    fi
+                fi
+                if [[ ! -f "$prov_file" ]] || ! grep -Fq "\`lib/counter_model/$mod\`" "$prov_file"; then
+                    echo "TAMPERED lib/counter_model/$mod (absent from bundle PROVENANCE.md)" >&2
+                    bad=$((bad + 1))
+                fi
+            done
+            if [[ ! -f "$prov_file" ]] || ! grep -Fq "\`lib/counter_model/$lib_manifest_name\`" "$prov_file"; then
+                echo "TAMPERED lib/counter_model/$lib_manifest_name (absent from bundle PROVENANCE.md)" >&2
+                bad=$((bad + 1))
+            fi
+            if [[ -d "$lib_src_dir" ]]; then
+                for f in "$lib_src_dir"/*.py; do
+                    [[ -f "$f" ]] || continue
+                    b="${f##*/}"
+                    if [[ -z "${CM_ALLOWED[$b]:-}" ]]; then
+                        echo "TAMPERED lib/counter_model/$b (unlisted module in bundle)" >&2
+                        bad=$((bad + 1))
+                    fi
+                done
+            fi
+        fi
     fi
 
     if [[ "$listed" -eq 0 ]]; then
@@ -453,6 +531,32 @@ if [[ "$MODE" == "check" ]]; then
             echo "OK $name"
         fi
     done
+    # Paired lib/counter_model/ package for copied bundle installs (#1929).
+    if [[ "$SOURCE_KIND" != "checkout" && -f "$SOURCE_DIR/counter-model-receipt.py" ]]; then
+        lib_src_dir="$SOURCE_DIR/../lib/counter_model"
+        lib_dest_dir="$HOME_DIR/.claude/lib/counter_model"
+        for b in "${COUNTER_MODEL_LIB_FILES[@]}"; do
+            src="$lib_src_dir/$b"
+            dest="$lib_dest_dir/$b"
+            if [[ ! -f "$src" ]]; then
+                echo "flow-helpers-install: counter-model-receipt.py requires complete lib/counter_model/ ($b missing in $lib_src_dir)" >&2
+                REASON="missing-counter-model-lib"
+                emit_provenance
+                echo "FLOW_HELPERS: error"
+                exit 2
+            fi
+            EXAMINED=$((EXAMINED + 1))
+            if [[ ! -e "$dest" ]]; then
+                echo "MISSING lib/counter_model/$b"
+                missing=$((missing + 1))
+            elif ! diff -q "$src" "$dest" >/dev/null 2>&1; then
+                echo "STALE lib/counter_model/$b (installed copy differs from source)"
+                stale=$((stale + 1))
+            else
+                echo "OK lib/counter_model/$b"
+            fi
+        done
+    fi
     # SCANNED NOTHING IS NOT CLEAN (#952, and this script's own new promise that
     # `ok` means a comparison happened). A source directory holding none of the
     # helper names skipped all of them and reported ok - the allowlist length
@@ -485,6 +589,20 @@ if [[ "$MODE" == "check" ]]; then
 fi
 
 # --- Install mode -----------------------------------------------------------
+# Verify paired lib/counter_model/ completeness BEFORE mutating the target (#1929).
+if [[ "$SOURCE_KIND" != "checkout" && -f "$SOURCE_DIR/counter-model-receipt.py" ]]; then
+    lib_src_dir="$SOURCE_DIR/../lib/counter_model"
+    for b in "${COUNTER_MODEL_LIB_FILES[@]}"; do
+        if [[ ! -f "$lib_src_dir/$b" ]]; then
+            echo "flow-helpers-install: counter-model-receipt.py requires complete lib/counter_model/ ($b missing in $lib_src_dir)" >&2
+            REASON="missing-counter-model-lib"
+            emit_provenance
+            echo "FLOW_HELPERS: error"
+            exit 2
+        fi
+    done
+fi
+
 if ! mkdir -p "$TARGET_DIR"; then
     echo "flow-helpers-install: cannot create $TARGET_DIR" >&2
     REASON="target-dir-uncreatable"
@@ -542,6 +660,39 @@ for name in "${HELPERS[@]}"; do
         fi
     fi
 done
+
+# Paired lib/counter_model/ package for copied bundle installs (#1929).
+if [[ "$SOURCE_KIND" != "checkout" && -f "$SOURCE_DIR/counter-model-receipt.py" ]]; then
+    lib_src_dir="$SOURCE_DIR/../lib/counter_model"
+    lib_dest_dir="$HOME_DIR/.claude/lib/counter_model"
+    if ! mkdir -p "$lib_dest_dir"; then
+        echo "flow-helpers-install: cannot create $lib_dest_dir" >&2
+        REASON="target-dir-uncreatable"
+        emit_provenance
+        echo "FLOW_HELPERS: error"
+        exit 2
+    fi
+    for b in "${COUNTER_MODEL_LIB_FILES[@]}"; do
+        src="$lib_src_dir/$b"
+        dest="$lib_dest_dir/$b"
+        EXAMINED=$((EXAMINED + 1))
+        if [[ "$FORCE" -eq 0 && -f "$dest" && ! -L "$dest" ]] && diff -q "$src" "$dest" >/dev/null 2>&1; then
+            echo "ok   lib/counter_model/$b (already current)"
+            continue
+        fi
+        rm -f "$dest"
+        if cp "$src" "$dest"; then
+            echo "copy lib/counter_model/$b"
+            changed=$((changed + 1))
+        else
+            echo "flow-helpers-install: failed to copy lib/counter_model/$b" >&2
+            REASON="copy-failed"
+            emit_provenance
+            echo "FLOW_HELPERS: error"
+            exit 2
+        fi
+    done
+fi
 
 if [[ "$EXAMINED" -eq 0 ]]; then
     echo "flow-helpers-install: $SOURCE_DIR holds none of the ${#HELPERS[@]} known" >&2

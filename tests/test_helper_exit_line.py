@@ -635,11 +635,14 @@ def test_counter_model_exit_follows_flushed_stdout() -> None:
 
 def test_counter_model_exit_follows_an_exception(tmp_path: Path) -> None:
     source = (SCRIPTS / "counter-model-receipt.py").read_text()
-    needle = "def main() -> int:\n"
+    needle = "def main(argv: list[str] | None = None) -> int:\n"
     assert source.count(needle) == 1
     source = source.replace(needle, needle + "    raise RuntimeError('injected-exit-test')\n")
     assert "raise RuntimeError('injected-exit-test')" in source
-    driver = tmp_path / "driver.py"
+    scripts_dir = tmp_path / "scripts"
+    scripts_dir.mkdir()
+    shutil.copytree(ROOT / "lib" / "counter_model", tmp_path / "lib" / "counter_model")
+    driver = scripts_dir / "driver.py"
     driver.write_text(source)
     result = subprocess.run([sys.executable, str(driver)], capture_output=True, text=True, check=False)
     assert result.returncode == 1

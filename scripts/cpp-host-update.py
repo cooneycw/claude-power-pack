@@ -9,6 +9,8 @@
 #: HOST-SURFACE: ~/.codex/skills/<skill> owner=cpp write=copy certified=authored mode=refresh
 #: HOST-SURFACE: ~/.gemini/config/skills/<skill> owner=cpp write=copy certified=authored mode=refresh
 #: HOST-SURFACE: ~/.qwen/skills/<skill> owner=cpp write=copy certified=authored mode=refresh
+#: HOST-SURFACE: ~/.gemini/config/GEMINI.md owner=cpp write=replace certified=authored mode=refresh
+#: HOST-SURFACE: ~/.gemini/config/GEMINI.md.pre-cpp-<ts> owner=cpp write=copy certified=authored mode=refresh
 #: HOST-SURFACE: ~/.claude owner=cpp write=mkdir certified=authored mode=refresh
 #: HOST-SURFACE: ~/.claude/skills owner=cpp write=mkdir certified=authored mode=refresh
 #: HOST-SURFACE: ~/.codex owner=cpp write=mkdir certified=authored mode=refresh

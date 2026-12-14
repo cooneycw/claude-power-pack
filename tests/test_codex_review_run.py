@@ -950,6 +950,7 @@ def test_finding_kind_shipped_pair_resolves_without_environment(
             source.mkdir(parents=True)
             for path in (HELPER, RECEIPT, CHILD_ENV_HELPER):
                 shutil.copy2(path, source / path.name)
+            shutil.copytree(REPO / "lib" / "counter_model", tmp_path / "cache" / "lib" / "counter_model")
         install = subprocess.run(["bash", str(REPO / "scripts/flow-helpers-install.sh")],
                                  env={**env, "FLOW_HELPERS_SOURCE": str(source)},
                                  capture_output=True, text=True)

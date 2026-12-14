@@ -61,7 +61,7 @@ CM = _load()
 # The writer derives the implementer from either session variable and refuses
 # when both are set (#1453). Agents export them to every command, so a test
 # that inherited them would assert about whoever launched the suite (#1472).
-IMPLEMENTER_IDENTITY_VARS = ("CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID")
+IMPLEMENTER_IDENTITY_VARS = ("CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID", "ANTIGRAVITY_CONVERSATION_ID")
 
 
 @pytest.fixture(autouse=True)
@@ -2972,7 +2972,7 @@ def test_local_credentials_is_OPTIONAL_but_checked_when_present() -> None:
 
 def _write_env(tmp_path: Path, env_set: dict[str, str], *args: str) -> subprocess.CompletedProcess:
     env = {k: v for k, v in os.environ.items()
-           if k not in ("CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID")}
+           if k not in ("CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID", "ANTIGRAVITY_CONVERSATION_ID")}
     env.update(env_set)
     return subprocess.run(
         [sys.executable, str(WRITE_SCRIPT), "write", "--dir", str(tmp_path / "out"), *_with_scope(args)],

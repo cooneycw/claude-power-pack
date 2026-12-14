@@ -1,6 +1,6 @@
 ---
 description: Check local Qwen serving stack - Ollama server, model, and Qwen Code harness readiness
-allowed-tools: Bash(qwen:*), Bash(ollama:*), Bash(command -v:*), Bash(ls:*), Bash(cat:*), Bash(grep:*), Bash(curl:*), Bash(test:*), Bash(head:*), Bash(launchctl:*)
+allowed-tools: Bash(qwen:*), Bash(ollama:*), Bash(command -v:*), Bash(ls:*), Bash(cat:*), Bash(grep:*), Bash(curl:*), Bash(python3:*), Bash(test:*), Bash(head:*), Bash(launchctl:*)
 ---
 
 # Qwen Status: Check Local Qwen Stack Readiness
@@ -22,7 +22,7 @@ QWEN_ENDPOINT="${QWEN_OLLAMA_URL:-http://127.0.0.1:11434}"
 
 VERSION_JSON=$(curl -sf --max-time 5 "$QWEN_ENDPOINT/api/version" 2>/dev/null)
 if [ -n "$VERSION_JSON" ]; then
-    echo "[x] Ollama reachable at $QWEN_ENDPOINT: $VERSION_JSON"
+    echo "[x] Ollama reachable at configured QWEN_OLLAMA_URL (value withheld): $VERSION_JSON"
 elif [ -z "${QWEN_OLLAMA_URL:-}" ]; then
     echo "[ ] QWEN_OLLAMA_URL is unset - no serving machine URL was provided, and localhost is not answering."
     echo "    If the model is served on another machine:"
@@ -30,9 +30,8 @@ elif [ -z "${QWEN_OLLAMA_URL:-}" ]; then
     echo "    Run /cpp:init and select Tier 6 to persist it (issue #755)."
     echo "    If this is the serving machine, start the service (launchd agent or 'ollama serve')."
 else
-    echo "[ ] Ollama NOT reachable at $QWEN_ENDPOINT"
-    echo "    This endpoint came from QWEN_OLLAMA_URL. Check that the server is"
-    echo "    running and that the configured host is correct."
+    echo "[ ] Ollama NOT reachable at configured QWEN_OLLAMA_URL (value withheld)"
+    echo "    Check that the server is running and the configured host is correct."
 fi
 
 # On the serving machine, report network exposure
@@ -52,15 +51,18 @@ echo ""
 echo "=== Qwen Model ==="
 echo ""
 
+QWEN_ENDPOINT="${QWEN_OLLAMA_URL:-http://127.0.0.1:11434}"
 QWEN_MODEL="${QWEN_MODEL:-qwen4-code:latest}"
 
-TAGS=$(curl -sf --max-time 5 "$QWEN_ENDPOINT/api/tags" 2>/dev/null)
-if echo "$TAGS" | grep -qF "\"$QWEN_MODEL\""; then
-    echo "[x] Model available: $QWEN_MODEL"
+if TAGS=$(curl -sf --max-time 5 "$QWEN_ENDPOINT/api/tags" 2>/dev/null) \
+   && OUT=$(printf %s "$TAGS" | python3 -c 'import json,sys;d=json.load(sys.stdin);ms=d.get("models") if isinstance(d,dict) else None;ns=[m["name"] for m in ms] if isinstance(ms,list) and all(isinstance(m,dict) and isinstance(m.get("name"),str) and m["name"] for m in ms) else sys.exit(1);t=sys.argv[1];q=[n for n in ns if "qwen" in n.lower()];print("PRESENT" if t in ns else "MISSING "+(", ".join(q or ns) or "(none)"))' "$QWEN_MODEL" 2>/dev/null); then
+    if [ "$OUT" = PRESENT ]; then
+        echo "[x] Model present: $QWEN_MODEL"
+    else
+        echo "[ ] Model '$QWEN_MODEL' missing; served: ${OUT#MISSING } (set QWEN_MODEL=<one of these>; see /qwen:help)"
+    fi
 else
-    echo "[ ] Model '$QWEN_MODEL' not found on the server"
-    echo "    On the serving machine: ollama pull qwen4:35b-a3b"
-    echo "    then create the tuned tag per /qwen:help"
+    echo "[?] Model '$QWEN_MODEL' unknown (the model list could not be read from configured QWEN_OLLAMA_URL (value withheld))"
 fi
 
 # Show what is currently loaded (serving machine only)
@@ -130,14 +132,7 @@ them verbatim rather than paraphrasing, because they are what distinguishes a
 reaped loader (`signal: killed`, a host memory ceiling) from a model name that
 does not exist.
 
-**Why this replaced the previous hand-rolled latency probe.** That probe ran the
-right request and then discarded its verdict: it piped the response through
-`grep -o '"eval_count"...'` and printed `(probe failed or timed out)` on
-failure, but Step 5's `READY` was computed from `command -v qwen` and
-`/api/version` alone. So on the broken host this command printed the failure and
-then printed `Status: READY` underneath it - and `/qwen:auto` tells a user whose
-run just died to come here and look. The diagnostic surface has to be able to
-say no, or the handoff lands on a green light.
+**Why this replaced the earlier latency probe:** that probe discarded failures while Step 5 still printed `Status: READY` from `command -v qwen` and `/api/version` alone. The serveability verdict must gate `READY`.
 
 ### Step 5: Summary
 

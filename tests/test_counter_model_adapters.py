@@ -266,6 +266,7 @@ def write(e: dict, *args: str):
     env = os.environ.copy()
     env.pop("CODEX_THREAD_ID", None)
     env.pop("CLAUDE_CODE_SESSION_ID", None)
+    env.pop("ANTIGRAVITY_CONVERSATION_ID", None)
     if "--review-tree" not in args and "--review-tree-json" not in args:
         observation = copy.deepcopy(e["review_tree_observation"])
         scope = args[args.index("--scope") + 1] if "--scope" in args else "unverified"

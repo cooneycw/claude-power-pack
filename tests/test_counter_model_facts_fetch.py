@@ -118,6 +118,7 @@ def test_actual_writer_without_fetch_guard_accepts_forged_uuid(tmp_path):
     guards[0].body = [ast.Return(value=ast.Constant(value=None))]
     mutant = tmp_path / "scripts" / "skip-fetch.py"
     mutant.parent.mkdir()
+    shutil.copytree(ROOT / "lib" / "counter_model", tmp_path / "lib" / "counter_model", dirs_exist_ok=True)
     shutil.copyfile(PROJECTION, mutant.with_name(PROJECTION.name))
     mutant.write_text(ast.unparse(ast.fix_missing_locations(tree)))
     with support.writer_case(tmp_path, mutant, packet(), "forged-uuid") as context:
@@ -145,6 +146,11 @@ def projection(tmp_path):
     def bind(payload=approved, expected=digest):
         directory = tmp_path / "consumer" / "scripts"
         directory.mkdir(parents=True)
+        shutil.copytree(
+            ROOT / "lib" / "counter_model",
+            tmp_path / "consumer" / "lib" / "counter_model",
+            dirs_exist_ok=True,
+        )
         writer = directory / SCRIPT.name
         source = SCRIPT.read_bytes()
         prefix = b"CODEX_MODEL_PROJECTION_SHA256: str | None = "

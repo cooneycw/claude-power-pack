@@ -2,7 +2,8 @@
 
 New `ran` receipts use schema 5. Each role independently selects a runtime
 evidence adapter: Codex thread or rollout, an exec stream resolving Codex,
-Qwen Code or OpenCode evidence, or a Claude session transcript. The adapter
+Qwen Code or OpenCode evidence, a Claude session transcript, or an AGY
+native conversation transcript (`lib/counter_model/agy.py`, #1886). The adapter
 derives identities from the runtime records. A typed model name, assistant
 prose, startup instruction provenance or a neighbouring session cannot supply
 an identity. Runtime prefixes do not make the same model independent.
@@ -248,6 +249,33 @@ events; diff-only OpenCode input is not guessed from an assistant text event.
 
 Schemas 1-4 still validate under their historical contracts, with no corpus
 migration. Their absent evidence does not become verified by compatibility.
+
+## AGY native transcript adapter (#1886)
+
+Measured against native `agy 1.5.30`: conversations persist JSONL logs under
+`<app-data>/brain/<conversation-id>/.system_generated/logs/` (`transcript_full.jsonl`
+untruncated, `transcript.jsonl` compact with `truncated_fields` markers), and
+live sessions export `ANTIGRAVITY_CONVERSATION_ID` and `ANTIGRAVITY_APP_DATA_DIR`.
+
+Select AGY independently for either role with:
+- `--implementer-agy-conversation-id <id>` / `--reviewer-agy-conversation-id <id>`
+  (resolved under `--agy-brain-dir`, `$AGY_BRAIN_DIR`, `$ANTIGRAVITY_APP_DATA_DIR/brain`,
+  or `~/.gemini/antigravity-cli/brain`, preferring `transcript_full.jsonl` and
+  refusing path separators, traversal, or symlinks).
+- `--implementer-agy-transcript <file>` / `--reviewer-agy-transcript <file>` for
+  an explicit transcript file path.
+
+Served models (`agy/<model>`) are derived exclusively from model-sourced
+`PLANNER_RESPONSE.model` records (context-window tags stripped per #1710).
+`USER_INPUT` and `GENERIC` records can never supply model identity. Missing or
+sentinel models, malformed JSONL, truncated reviewer fields, ambiguous reviewer
+models, same-model self-review overlap, and wrong artifact bindings fail closed.
+Full-scope AGY reviewers bind `git rev-parse HEAD` via `PLANNER_RESPONSE.tool_calls`
+(`run_command`) paired with completed exit-0 `GENERIC` results; diff-only AGY
+reviewers bind `<cpp-review-patch>` / `<stdin>` frames in `USER_INPUT.content`.
+Ambient `ANTIGRAVITY_CONVERSATION_ID` applies only when no explicit implementer
+selector is given and refuses if combined with `CLAUDE_CODE_SESSION_ID` or
+`CODEX_THREAD_ID`. Full AGY flow parity remains outside this adapter's claim.
 Skip receipts retain their reason contract. Enrolment still accepts reviewed
 head ancestry; it does not claim that later commits were reviewed. The legacy
 rollout-attribution audit examines only Codex reviewers; other schema-5

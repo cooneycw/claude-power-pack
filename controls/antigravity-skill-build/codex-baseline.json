@@ -1630,11 +1630,11 @@
         420
       ],
       "candidate": [
-        "e76019d03813d773a099d5908983b52a194d2742cde79b04eadb3aa9ce18f829",
+        "292402e685e0ecd1f1f9e39f5fc766aab63fd34e32b2ac020152afc11337fe90",
         420
       ],
-      "source_commit": "f999e6b0fa442d12d349c3b29860bbe3e51bcd4f",
-      "reason": "CPP #2036 / PR #2038: merge origin/main (#2048 gate-tmp.sh + #2036 lib/copilot.py and counter-model-receipt.py); PROVENANCE and checksum rows derive from the same Make build."
+      "source_commit": "d2fbe78821c6e3ad48117668ae7c02d9de68d576",
+      "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
     },
     "flow-auto/docs/agents/counter-model-evidence.md": {
       "baseline": [
@@ -1642,11 +1642,11 @@
         420
       ],
       "candidate": [
-        "8125b01e3d36c2f44fcdb08e787bd93228c4b7fec48fca906f3fb1a78be6f0c7",
+        "0124eb8daa230fabba36dcff252a021371b29874d988447eae2e1aee67743171",
         420
       ],
-      "source_commit": "820f708f84f5d0f0e5f6e2ce0dcedbce7b52422c",
-      "reason": "Owner option A for Kyle #2863: authenticated write-time immutable facts lookup, offline retained-shape qualification, and reviewed CLI help/documentation inputs; checksum rows derive from the same Make build."
+      "source_commit": "d2fbe78821c6e3ad48117668ae7c02d9de68d576",
+      "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
     },
     "flow-auto/lib/copilot.py": {
       "baseline": null,
@@ -1656,6 +1656,60 @@
       ],
       "source_commit": "45964de796280b18eb46ff99b569df5ccac5345b",
       "reason": "CPP #2036 / PR #2038: the flow skills bundle lib/copilot.py and the receipt writer's gateway-log adapter (counter-model-receipt.py, including the review-fix private_temporary placement); PROVENANCE and checksum rows derive from the same Make build."
+    },
+    "flow-auto/lib/counter_model/MANIFEST.sha256": {
+      "baseline": null,
+      "candidate": [
+        "0ac94cefc27ec4c145c64d1bdb8784ba049a4644e6a7d9392d44f8808ee04afe",
+        420
+      ],
+      "source_commit": "587075c24ad8a7a84218a7039e0988ce40a1f3c0",
+      "reason": "Update codex-baseline after #1886 Pass 4 structured nesting classification"
+    },
+    "flow-auto/lib/counter_model/__init__.py": {
+      "baseline": null,
+      "candidate": [
+        "8875fa1b1c08ddd9a2499d7591898ef9ca19e507bd16a9305e11c8434cfe1280",
+        420
+      ],
+      "source_commit": "50fc5a1455b16fb2051de80c08d10de2489cf1f3",
+      "reason": "Issue #1886: bundle hardened lib/counter_model/agy.py, adapter.py, __init__.py, and MANIFEST.sha256"
+    },
+    "flow-auto/lib/counter_model/adapter.py": {
+      "baseline": null,
+      "candidate": [
+        "1fe9797d25b30de8e44ca8dafadb603e227ed2670df85eab4f08d1b2b9c967e1",
+        420
+      ],
+      "source_commit": "587075c24ad8a7a84218a7039e0988ce40a1f3c0",
+      "reason": "Update codex-baseline after #1886 Pass 4 structured nesting classification"
+    },
+    "flow-auto/lib/counter_model/agy.py": {
+      "baseline": null,
+      "candidate": [
+        "ad6c1f1fcf0ae1981a896947344ba3b9362e6f234b00ca88b2e38ec9a4aca775",
+        420
+      ],
+      "source_commit": "1e698587f94fc1e5cc3c891e769311db8ed79df3",
+      "reason": "Update codex-baseline after #1886 Pass 3 hardening of adapter.py and agy.py"
+    },
+    "flow-auto/lib/counter_model/claude.py": {
+      "baseline": null,
+      "candidate": [
+        "02a2ce96e611ce99ec17f09d07e7dee3cea2cd51a949d0808f46cfe492172c65",
+        420
+      ],
+      "source_commit": "75eb18846eb8393b4baa96f4032957835e6945bd",
+      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
+    },
+    "flow-auto/lib/counter_model/codex.py": {
+      "baseline": null,
+      "candidate": [
+        "81b3abb752790516fc4c4c7f9f0bf79c3a6e5db6104dcd8c15d1392c3989e6ab",
+        420
+      ],
+      "source_commit": "2ad81ca8b263098a33aff472dd26cd3a1315d6cb",
+      "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
     },
     "flow-auto/reference.md": {
       "baseline": [
@@ -1675,11 +1729,11 @@
         420
       ],
       "candidate": [
-        "711a3475181ff95f470fd3de957818e49f6071eb1439c075aee0f980fc3f9201",
+        "99753190a3c38f9bd57711948ee07bff495df8d2ed6e48a39c8a3312476bee04",
         420
       ],
-      "source_commit": "f999e6b0fa442d12d349c3b29860bbe3e51bcd4f",
-      "reason": "CPP #2036 / PR #2038: merge origin/main (#2048 gate-tmp.sh + #2036 lib/copilot.py and counter-model-receipt.py); PROVENANCE and checksum rows derive from the same Make build."
+      "source_commit": "50fc5a1455b16fb2051de80c08d10de2489cf1f3",
+      "reason": "Issue #1886: bundle hardened lib/counter_model/agy.py, adapter.py, __init__.py, and MANIFEST.sha256"
     },
     "flow-auto/scripts/codex-child-env.sh": {
       "baseline": null,
@@ -1729,11 +1783,11 @@
         493
       ],
       "candidate": [
-        "6f68068600a7d3c4a6faa05716fcfc2bfcab49ee5889459104ad378089f73111",
+        "a88835950f4f6ce73ed7a7aa9d0ea4742111be61fec2bd5898494bd4e44cf8ab",
         493
       ],
-      "source_commit": "f999e6b0fa442d12d349c3b29860bbe3e51bcd4f",
-      "reason": "CPP #2036 / PR #2038: merge origin/main (#2048 gate-tmp.sh + #2036 lib/copilot.py and counter-model-receipt.py); PROVENANCE and checksum rows derive from the same Make build."
+      "source_commit": "50fc5a1455b16fb2051de80c08d10de2489cf1f3",
+      "reason": "Issue #1886: bundle hardened lib/counter_model/agy.py, adapter.py, __init__.py, and MANIFEST.sha256"
     },
     "flow-auto/scripts/flow-finish-gate.sh": {
       "baseline": [
@@ -1795,11 +1849,11 @@
         420
       ],
       "candidate": [
-        "9c510da14904f4d4efcd860e0605cb1391239a81dc7aae298e81382f23743a51",
+        "095f0ef3bed64324b0c114b61c23c8f40b9f99c82b42d8968da4107133bc6a21",
         420
       ],
-      "source_commit": "f999e6b0fa442d12d349c3b29860bbe3e51bcd4f",
-      "reason": "CPP #2036 / PR #2038: merge origin/main (#2048 gate-tmp.sh + #2036 lib/copilot.py and counter-model-receipt.py); PROVENANCE and checksum rows derive from the same Make build."
+      "source_commit": "d2fbe78821c6e3ad48117668ae7c02d9de68d576",
+      "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
     },
     "flow-check/SKILL.md": {
       "baseline": [
@@ -1822,17 +1876,71 @@
       "source_commit": "45964de796280b18eb46ff99b569df5ccac5345b",
       "reason": "CPP #2036 / PR #2038: the flow skills bundle lib/copilot.py and the receipt writer's gateway-log adapter (counter-model-receipt.py, including the review-fix private_temporary placement); PROVENANCE and checksum rows derive from the same Make build."
     },
+    "flow-check/lib/counter_model/MANIFEST.sha256": {
+      "baseline": null,
+      "candidate": [
+        "0ac94cefc27ec4c145c64d1bdb8784ba049a4644e6a7d9392d44f8808ee04afe",
+        420
+      ],
+      "source_commit": "587075c24ad8a7a84218a7039e0988ce40a1f3c0",
+      "reason": "Update codex-baseline after #1886 Pass 4 structured nesting classification"
+    },
+    "flow-check/lib/counter_model/__init__.py": {
+      "baseline": null,
+      "candidate": [
+        "8875fa1b1c08ddd9a2499d7591898ef9ca19e507bd16a9305e11c8434cfe1280",
+        420
+      ],
+      "source_commit": "50fc5a1455b16fb2051de80c08d10de2489cf1f3",
+      "reason": "Issue #1886: bundle hardened lib/counter_model/agy.py, adapter.py, __init__.py, and MANIFEST.sha256"
+    },
+    "flow-check/lib/counter_model/adapter.py": {
+      "baseline": null,
+      "candidate": [
+        "1fe9797d25b30de8e44ca8dafadb603e227ed2670df85eab4f08d1b2b9c967e1",
+        420
+      ],
+      "source_commit": "587075c24ad8a7a84218a7039e0988ce40a1f3c0",
+      "reason": "Update codex-baseline after #1886 Pass 4 structured nesting classification"
+    },
+    "flow-check/lib/counter_model/agy.py": {
+      "baseline": null,
+      "candidate": [
+        "ad6c1f1fcf0ae1981a896947344ba3b9362e6f234b00ca88b2e38ec9a4aca775",
+        420
+      ],
+      "source_commit": "1e698587f94fc1e5cc3c891e769311db8ed79df3",
+      "reason": "Update codex-baseline after #1886 Pass 3 hardening of adapter.py and agy.py"
+    },
+    "flow-check/lib/counter_model/claude.py": {
+      "baseline": null,
+      "candidate": [
+        "02a2ce96e611ce99ec17f09d07e7dee3cea2cd51a949d0808f46cfe492172c65",
+        420
+      ],
+      "source_commit": "75eb18846eb8393b4baa96f4032957835e6945bd",
+      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
+    },
+    "flow-check/lib/counter_model/codex.py": {
+      "baseline": null,
+      "candidate": [
+        "81b3abb752790516fc4c4c7f9f0bf79c3a6e5db6104dcd8c15d1392c3989e6ab",
+        420
+      ],
+      "source_commit": "2ad81ca8b263098a33aff472dd26cd3a1315d6cb",
+      "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
+    },
     "flow-check/scripts/SHA256SUMS": {
       "baseline": [
         "df278ca11dcc327a74451d04fd03ce2e1b0987eaa7f3c74bb1d5b5506de7d344",
         420
       ],
       "candidate": [
-        "d5f35822c42b2d71f3f687b57938ad1d9f70eecff066ee7e73cec0aed0a82442",
+        "47842c7a80e9ca6893f14df6e49e9fa2c81d19f291755ff86ec629f74c0e2056",
         420
       ],
-      "source_commit": "f999e6b0fa442d12d349c3b29860bbe3e51bcd4f",
-      "reason": "CPP #2036 / PR #2038: merge origin/main (#2048 gate-tmp.sh + #2036 lib/copilot.py and counter-model-receipt.py); PROVENANCE and checksum rows derive from the same Make build."
+      "source_commit": "50fc5a1455b16fb2051de80c08d10de2489cf1f3",
+      "reason": "Issue #1886: bundle hardened lib/counter_model/agy.py, adapter.py, __init__.py, and MANIFEST.sha256"
     },
     "flow-check/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -1849,11 +1957,11 @@
         493
       ],
       "candidate": [
-        "6f68068600a7d3c4a6faa05716fcfc2bfcab49ee5889459104ad378089f73111",
+        "a88835950f4f6ce73ed7a7aa9d0ea4742111be61fec2bd5898494bd4e44cf8ab",
         493
       ],
-      "source_commit": "f999e6b0fa442d12d349c3b29860bbe3e51bcd4f",
-      "reason": "CPP #2036 / PR #2038: merge origin/main (#2048 gate-tmp.sh + #2036 lib/copilot.py and counter-model-receipt.py); PROVENANCE and checksum rows derive from the same Make build."
+      "source_commit": "50fc5a1455b16fb2051de80c08d10de2489cf1f3",
+      "reason": "Issue #1886: bundle hardened lib/counter_model/agy.py, adapter.py, __init__.py, and MANIFEST.sha256"
     },
     "flow-check/scripts/flow-finish-gate.sh": {
       "baseline": [
@@ -1912,17 +2020,110 @@
       "source_commit": "9444780b46993257319a1195316c80487219c27b",
       "reason": "Approved #2072 Codex sender-side wake: review pass-2 fixes to flow-wave-mailbox.sh/flow-wave-registry.sh and register/wave text; checksum rows derive from the same Make build."
     },
+    "flow-doctor/PROVENANCE.md": {
+      "baseline": [
+        "3b18316f019a8ab56495da9f10b5fefe4407313695da8d49162c4762cdbd8342",
+        420
+      ],
+      "candidate": [
+        "2fa99551f91f5780725111dde82cd934e48a8315119099b278a2187f66e4d352",
+        420
+      ],
+      "source_commit": "d2fbe78821c6e3ad48117668ae7c02d9de68d576",
+      "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
+    },
+    "flow-doctor/lib/copilot.py": {
+      "baseline": null,
+      "candidate": [
+        "5b5b13694a24e2a4de44950af262248881a7471119824ba4b7f6461d89b39fec",
+        420
+      ],
+      "source_commit": "a3586e2c832cc4a20941e3cd98490486fcaca12e",
+      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
+    },
+    "flow-doctor/lib/counter_model/MANIFEST.sha256": {
+      "baseline": null,
+      "candidate": [
+        "0ac94cefc27ec4c145c64d1bdb8784ba049a4644e6a7d9392d44f8808ee04afe",
+        420
+      ],
+      "source_commit": "587075c24ad8a7a84218a7039e0988ce40a1f3c0",
+      "reason": "Update codex-baseline after #1886 Pass 4 structured nesting classification"
+    },
+    "flow-doctor/lib/counter_model/__init__.py": {
+      "baseline": null,
+      "candidate": [
+        "8875fa1b1c08ddd9a2499d7591898ef9ca19e507bd16a9305e11c8434cfe1280",
+        420
+      ],
+      "source_commit": "50fc5a1455b16fb2051de80c08d10de2489cf1f3",
+      "reason": "Issue #1886: bundle hardened lib/counter_model/agy.py, adapter.py, __init__.py, and MANIFEST.sha256"
+    },
+    "flow-doctor/lib/counter_model/adapter.py": {
+      "baseline": null,
+      "candidate": [
+        "1fe9797d25b30de8e44ca8dafadb603e227ed2670df85eab4f08d1b2b9c967e1",
+        420
+      ],
+      "source_commit": "587075c24ad8a7a84218a7039e0988ce40a1f3c0",
+      "reason": "Update codex-baseline after #1886 Pass 4 structured nesting classification"
+    },
+    "flow-doctor/lib/counter_model/agy.py": {
+      "baseline": null,
+      "candidate": [
+        "ad6c1f1fcf0ae1981a896947344ba3b9362e6f234b00ca88b2e38ec9a4aca775",
+        420
+      ],
+      "source_commit": "1e698587f94fc1e5cc3c891e769311db8ed79df3",
+      "reason": "Update codex-baseline after #1886 Pass 3 hardening of adapter.py and agy.py"
+    },
+    "flow-doctor/lib/counter_model/claude.py": {
+      "baseline": null,
+      "candidate": [
+        "02a2ce96e611ce99ec17f09d07e7dee3cea2cd51a949d0808f46cfe492172c65",
+        420
+      ],
+      "source_commit": "75eb18846eb8393b4baa96f4032957835e6945bd",
+      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
+    },
+    "flow-doctor/lib/counter_model/codex.py": {
+      "baseline": null,
+      "candidate": [
+        "81b3abb752790516fc4c4c7f9f0bf79c3a6e5db6104dcd8c15d1392c3989e6ab",
+        420
+      ],
+      "source_commit": "2ad81ca8b263098a33aff472dd26cd3a1315d6cb",
+      "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
+    },
     "flow-doctor/scripts/SHA256SUMS": {
       "baseline": [
         "a542ff27db5b1ce855fac8a9ce1931dbabf25b0246c9e0ef82e24eb4b21e46d2",
         420
       ],
       "candidate": [
-        "a59bf02b7150d1939346222bb081e83d8fc1cbbcd83e130cd2b92502f8ee2a0f",
+        "4cb80b9b8d44e5300dc1e8b73b7e39548cc8db4f0bb28e214d127cbcd1ed766b",
         420
       ],
-      "source_commit": "51cd82b2d1e8d0df7146fb7a4ab0897871d16f9b",
-      "reason": "Approved #2048 finish-gate scratch root: flow-finish-gate.sh sources the new scripts/gate-tmp.sh, which the bundler now ships beside it; checksum rows derive from the same Make build."
+      "source_commit": "50fc5a1455b16fb2051de80c08d10de2489cf1f3",
+      "reason": "Issue #1886: bundle hardened lib/counter_model/agy.py, adapter.py, __init__.py, and MANIFEST.sha256"
+    },
+    "flow-doctor/scripts/counter-model-codex-projection.json": {
+      "baseline": null,
+      "candidate": [
+        "5163b209961457152ea801a3c399de5bcf99288a13648d3fc15e38db4f052903",
+        420
+      ],
+      "source_commit": "a3586e2c832cc4a20941e3cd98490486fcaca12e",
+      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
+    },
+    "flow-doctor/scripts/counter-model-receipt.py": {
+      "baseline": null,
+      "candidate": [
+        "a88835950f4f6ce73ed7a7aa9d0ea4742111be61fec2bd5898494bd4e44cf8ab",
+        493
+      ],
+      "source_commit": "50fc5a1455b16fb2051de80c08d10de2489cf1f3",
+      "reason": "Issue #1886: bundle hardened lib/counter_model/agy.py, adapter.py, __init__.py, and MANIFEST.sha256"
     },
     "flow-doctor/scripts/flow-helpers-install.sh": {
       "baseline": [
@@ -1930,11 +2131,11 @@
         493
       ],
       "candidate": [
-        "9f3070bd60f133fbec7822b54f786b222d0b24aee77f8b64bebc97a6f9b42b69",
+        "92327712036734cd45937620b01b2077d8360f449ce46a7a85148ee8b68b9695",
         493
       ],
-      "source_commit": "51cd82b2d1e8d0df7146fb7a4ab0897871d16f9b",
-      "reason": "Approved #2048 finish-gate scratch root: flow-finish-gate.sh sources the new scripts/gate-tmp.sh, which the bundler now ships beside it; checksum rows derive from the same Make build."
+      "source_commit": "d2fbe78821c6e3ad48117668ae7c02d9de68d576",
+      "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
     },
     "flow-finish/PROVENANCE.md": {
       "baseline": [
@@ -1942,11 +2143,11 @@
         420
       ],
       "candidate": [
-        "69639af22f41b4a67725c3744102a292f62f04bc573479e2a07006713ca7d016",
+        "2b2a11b9c65b999a482ce1f502f5baf3efbccc96adddc35eb76ba57bc71bba6f",
         420
       ],
-      "source_commit": "f999e6b0fa442d12d349c3b29860bbe3e51bcd4f",
-      "reason": "CPP #2036 / PR #2038: merge origin/main (#2048 gate-tmp.sh + #2036 lib/copilot.py and counter-model-receipt.py); PROVENANCE and checksum rows derive from the same Make build."
+      "source_commit": "d2fbe78821c6e3ad48117668ae7c02d9de68d576",
+      "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
     },
     "flow-finish/docs/agents/counter-model-evidence.md": {
       "baseline": [
@@ -1954,11 +2155,11 @@
         420
       ],
       "candidate": [
-        "8125b01e3d36c2f44fcdb08e787bd93228c4b7fec48fca906f3fb1a78be6f0c7",
+        "0124eb8daa230fabba36dcff252a021371b29874d988447eae2e1aee67743171",
         420
       ],
-      "source_commit": "820f708f84f5d0f0e5f6e2ce0dcedbce7b52422c",
-      "reason": "Owner option A for Kyle #2863: authenticated write-time immutable facts lookup, offline retained-shape qualification, and reviewed CLI help/documentation inputs; checksum rows derive from the same Make build."
+      "source_commit": "d2fbe78821c6e3ad48117668ae7c02d9de68d576",
+      "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
     },
     "flow-finish/lib/copilot.py": {
       "baseline": null,
@@ -1969,17 +2170,71 @@
       "source_commit": "45964de796280b18eb46ff99b569df5ccac5345b",
       "reason": "CPP #2036 / PR #2038: the flow skills bundle lib/copilot.py and the receipt writer's gateway-log adapter (counter-model-receipt.py, including the review-fix private_temporary placement); PROVENANCE and checksum rows derive from the same Make build."
     },
+    "flow-finish/lib/counter_model/MANIFEST.sha256": {
+      "baseline": null,
+      "candidate": [
+        "0ac94cefc27ec4c145c64d1bdb8784ba049a4644e6a7d9392d44f8808ee04afe",
+        420
+      ],
+      "source_commit": "587075c24ad8a7a84218a7039e0988ce40a1f3c0",
+      "reason": "Update codex-baseline after #1886 Pass 4 structured nesting classification"
+    },
+    "flow-finish/lib/counter_model/__init__.py": {
+      "baseline": null,
+      "candidate": [
+        "8875fa1b1c08ddd9a2499d7591898ef9ca19e507bd16a9305e11c8434cfe1280",
+        420
+      ],
+      "source_commit": "50fc5a1455b16fb2051de80c08d10de2489cf1f3",
+      "reason": "Issue #1886: bundle hardened lib/counter_model/agy.py, adapter.py, __init__.py, and MANIFEST.sha256"
+    },
+    "flow-finish/lib/counter_model/adapter.py": {
+      "baseline": null,
+      "candidate": [
+        "1fe9797d25b30de8e44ca8dafadb603e227ed2670df85eab4f08d1b2b9c967e1",
+        420
+      ],
+      "source_commit": "587075c24ad8a7a84218a7039e0988ce40a1f3c0",
+      "reason": "Update codex-baseline after #1886 Pass 4 structured nesting classification"
+    },
+    "flow-finish/lib/counter_model/agy.py": {
+      "baseline": null,
+      "candidate": [
+        "ad6c1f1fcf0ae1981a896947344ba3b9362e6f234b00ca88b2e38ec9a4aca775",
+        420
+      ],
+      "source_commit": "1e698587f94fc1e5cc3c891e769311db8ed79df3",
+      "reason": "Update codex-baseline after #1886 Pass 3 hardening of adapter.py and agy.py"
+    },
+    "flow-finish/lib/counter_model/claude.py": {
+      "baseline": null,
+      "candidate": [
+        "02a2ce96e611ce99ec17f09d07e7dee3cea2cd51a949d0808f46cfe492172c65",
+        420
+      ],
+      "source_commit": "75eb18846eb8393b4baa96f4032957835e6945bd",
+      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
+    },
+    "flow-finish/lib/counter_model/codex.py": {
+      "baseline": null,
+      "candidate": [
+        "81b3abb752790516fc4c4c7f9f0bf79c3a6e5db6104dcd8c15d1392c3989e6ab",
+        420
+      ],
+      "source_commit": "2ad81ca8b263098a33aff472dd26cd3a1315d6cb",
+      "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
+    },
     "flow-finish/scripts/SHA256SUMS": {
       "baseline": [
         "112ab9c1d63254d729c10589ab29360ef6698e986f6d8d0c4d856bec8e60f07a",
         420
       ],
       "candidate": [
-        "d6e40809ac229837df78a455389ec5aee130b74e6f73cd0705a6181513924aa2",
+        "fa709a0ea12f68b34038a01d33ed1f92fc990aefbbb92467022283a76db018df",
         420
       ],
-      "source_commit": "f999e6b0fa442d12d349c3b29860bbe3e51bcd4f",
-      "reason": "CPP #2036 / PR #2038: merge origin/main (#2048 gate-tmp.sh + #2036 lib/copilot.py and counter-model-receipt.py); PROVENANCE and checksum rows derive from the same Make build."
+      "source_commit": "50fc5a1455b16fb2051de80c08d10de2489cf1f3",
+      "reason": "Issue #1886: bundle hardened lib/counter_model/agy.py, adapter.py, __init__.py, and MANIFEST.sha256"
     },
     "flow-finish/scripts/codex-skill-sync.py": {
       "baseline": [
@@ -2008,11 +2263,11 @@
         493
       ],
       "candidate": [
-        "6f68068600a7d3c4a6faa05716fcfc2bfcab49ee5889459104ad378089f73111",
+        "a88835950f4f6ce73ed7a7aa9d0ea4742111be61fec2bd5898494bd4e44cf8ab",
         493
       ],
-      "source_commit": "f999e6b0fa442d12d349c3b29860bbe3e51bcd4f",
-      "reason": "CPP #2036 / PR #2038: merge origin/main (#2048 gate-tmp.sh + #2036 lib/copilot.py and counter-model-receipt.py); PROVENANCE and checksum rows derive from the same Make build."
+      "source_commit": "50fc5a1455b16fb2051de80c08d10de2489cf1f3",
+      "reason": "Issue #1886: bundle hardened lib/counter_model/agy.py, adapter.py, __init__.py, and MANIFEST.sha256"
     },
     "flow-finish/scripts/flow-finish-gate.sh": {
       "baseline": [
@@ -2041,11 +2296,11 @@
         420
       ],
       "candidate": [
-        "199889adb5ddebdbd36700a8dc73e4828729cf2b5d28e8a2e40cdb02125d8863",
+        "5d02b8a81878ceb1e65acdfe0ebadad23c0463289d60727d0b547a2b7ec398c1",
         420
       ],
-      "source_commit": "f999e6b0fa442d12d349c3b29860bbe3e51bcd4f",
-      "reason": "CPP #2036 / PR #2038: merge origin/main (#2048 gate-tmp.sh + #2036 lib/copilot.py and counter-model-receipt.py); PROVENANCE and checksum rows derive from the same Make build."
+      "source_commit": "d2fbe78821c6e3ad48117668ae7c02d9de68d576",
+      "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
     },
     "flow-merge/lib/copilot.py": {
       "baseline": null,
@@ -2056,17 +2311,71 @@
       "source_commit": "45964de796280b18eb46ff99b569df5ccac5345b",
       "reason": "CPP #2036 / PR #2038: the flow skills bundle lib/copilot.py and the receipt writer's gateway-log adapter (counter-model-receipt.py, including the review-fix private_temporary placement); PROVENANCE and checksum rows derive from the same Make build."
     },
+    "flow-merge/lib/counter_model/MANIFEST.sha256": {
+      "baseline": null,
+      "candidate": [
+        "0ac94cefc27ec4c145c64d1bdb8784ba049a4644e6a7d9392d44f8808ee04afe",
+        420
+      ],
+      "source_commit": "587075c24ad8a7a84218a7039e0988ce40a1f3c0",
+      "reason": "Update codex-baseline after #1886 Pass 4 structured nesting classification"
+    },
+    "flow-merge/lib/counter_model/__init__.py": {
+      "baseline": null,
+      "candidate": [
+        "8875fa1b1c08ddd9a2499d7591898ef9ca19e507bd16a9305e11c8434cfe1280",
+        420
+      ],
+      "source_commit": "50fc5a1455b16fb2051de80c08d10de2489cf1f3",
+      "reason": "Issue #1886: bundle hardened lib/counter_model/agy.py, adapter.py, __init__.py, and MANIFEST.sha256"
+    },
+    "flow-merge/lib/counter_model/adapter.py": {
+      "baseline": null,
+      "candidate": [
+        "1fe9797d25b30de8e44ca8dafadb603e227ed2670df85eab4f08d1b2b9c967e1",
+        420
+      ],
+      "source_commit": "587075c24ad8a7a84218a7039e0988ce40a1f3c0",
+      "reason": "Update codex-baseline after #1886 Pass 4 structured nesting classification"
+    },
+    "flow-merge/lib/counter_model/agy.py": {
+      "baseline": null,
+      "candidate": [
+        "ad6c1f1fcf0ae1981a896947344ba3b9362e6f234b00ca88b2e38ec9a4aca775",
+        420
+      ],
+      "source_commit": "1e698587f94fc1e5cc3c891e769311db8ed79df3",
+      "reason": "Update codex-baseline after #1886 Pass 3 hardening of adapter.py and agy.py"
+    },
+    "flow-merge/lib/counter_model/claude.py": {
+      "baseline": null,
+      "candidate": [
+        "02a2ce96e611ce99ec17f09d07e7dee3cea2cd51a949d0808f46cfe492172c65",
+        420
+      ],
+      "source_commit": "75eb18846eb8393b4baa96f4032957835e6945bd",
+      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
+    },
+    "flow-merge/lib/counter_model/codex.py": {
+      "baseline": null,
+      "candidate": [
+        "81b3abb752790516fc4c4c7f9f0bf79c3a6e5db6104dcd8c15d1392c3989e6ab",
+        420
+      ],
+      "source_commit": "2ad81ca8b263098a33aff472dd26cd3a1315d6cb",
+      "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
+    },
     "flow-merge/scripts/SHA256SUMS": {
       "baseline": [
         "7bae1536574aca4e5c63b932701bc026335fc81cb8f7cd93c76e3a6d27d44088",
         420
       ],
       "candidate": [
-        "5badc208ea4372ed63067dd0f5ae8326fbeeea41c6248094b9bf697b354191d1",
+        "540c5c912db589e1d716b555fb1ca637f9a60e6ea91b17be507ad7d06105154a",
         420
       ],
-      "source_commit": "f999e6b0fa442d12d349c3b29860bbe3e51bcd4f",
-      "reason": "CPP #2036 / PR #2038: merge origin/main (#2048 gate-tmp.sh + #2036 lib/copilot.py and counter-model-receipt.py); PROVENANCE and checksum rows derive from the same Make build."
+      "source_commit": "50fc5a1455b16fb2051de80c08d10de2489cf1f3",
+      "reason": "Issue #1886: bundle hardened lib/counter_model/agy.py, adapter.py, __init__.py, and MANIFEST.sha256"
     },
     "flow-merge/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -2083,11 +2392,11 @@
         493
       ],
       "candidate": [
-        "6f68068600a7d3c4a6faa05716fcfc2bfcab49ee5889459104ad378089f73111",
+        "a88835950f4f6ce73ed7a7aa9d0ea4742111be61fec2bd5898494bd4e44cf8ab",
         493
       ],
-      "source_commit": "f999e6b0fa442d12d349c3b29860bbe3e51bcd4f",
-      "reason": "CPP #2036 / PR #2038: merge origin/main (#2048 gate-tmp.sh + #2036 lib/copilot.py and counter-model-receipt.py); PROVENANCE and checksum rows derive from the same Make build."
+      "source_commit": "50fc5a1455b16fb2051de80c08d10de2489cf1f3",
+      "reason": "Issue #1886: bundle hardened lib/counter_model/agy.py, adapter.py, __init__.py, and MANIFEST.sha256"
     },
     "flow-merge/scripts/flow-finish-gate.sh": {
       "baseline": [
@@ -2185,11 +2494,74 @@
         420
       ],
       "candidate": [
-        "3d2613c7fdf6583e9563179d71d06fa7a2a5c25ea343aad890031b9ccb25edfe",
+        "297df64e1dd3f14e591ae1973785cac15217a12fae2559921153af48c15461f3",
         420
       ],
-      "source_commit": "e0e8f38c413f2c735bbc0cc2ad93f7507bf0a072",
-      "reason": "Earlier branch attribution commit: 7fc1bd1cf78feef34cee0197590891a0120c1d5b. CPP #2024/#2025 changed the bundled review environment and added codex-auto-run.sh with its paired guard to the flow-repair package. CPP #2024/#2025: The runner named by .claude/commands/flow/repair.md adds scripts/codex-auto-run.sh, scripts/flow-worktree-guard.sh and scripts/gate-lib.sh to the provenance list. Earlier attribution commit: 2720480d6e68654ad254f13f0000a9a045d70705. CPP #2029 strict follow-up: The flow-repair provenance records the shared child-environment helper dependency."
+      "source_commit": "d2fbe78821c6e3ad48117668ae7c02d9de68d576",
+      "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
+    },
+    "flow-repair/lib/copilot.py": {
+      "baseline": null,
+      "candidate": [
+        "5b5b13694a24e2a4de44950af262248881a7471119824ba4b7f6461d89b39fec",
+        420
+      ],
+      "source_commit": "a3586e2c832cc4a20941e3cd98490486fcaca12e",
+      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
+    },
+    "flow-repair/lib/counter_model/MANIFEST.sha256": {
+      "baseline": null,
+      "candidate": [
+        "0ac94cefc27ec4c145c64d1bdb8784ba049a4644e6a7d9392d44f8808ee04afe",
+        420
+      ],
+      "source_commit": "587075c24ad8a7a84218a7039e0988ce40a1f3c0",
+      "reason": "Update codex-baseline after #1886 Pass 4 structured nesting classification"
+    },
+    "flow-repair/lib/counter_model/__init__.py": {
+      "baseline": null,
+      "candidate": [
+        "8875fa1b1c08ddd9a2499d7591898ef9ca19e507bd16a9305e11c8434cfe1280",
+        420
+      ],
+      "source_commit": "50fc5a1455b16fb2051de80c08d10de2489cf1f3",
+      "reason": "Issue #1886: bundle hardened lib/counter_model/agy.py, adapter.py, __init__.py, and MANIFEST.sha256"
+    },
+    "flow-repair/lib/counter_model/adapter.py": {
+      "baseline": null,
+      "candidate": [
+        "1fe9797d25b30de8e44ca8dafadb603e227ed2670df85eab4f08d1b2b9c967e1",
+        420
+      ],
+      "source_commit": "587075c24ad8a7a84218a7039e0988ce40a1f3c0",
+      "reason": "Update codex-baseline after #1886 Pass 4 structured nesting classification"
+    },
+    "flow-repair/lib/counter_model/agy.py": {
+      "baseline": null,
+      "candidate": [
+        "ad6c1f1fcf0ae1981a896947344ba3b9362e6f234b00ca88b2e38ec9a4aca775",
+        420
+      ],
+      "source_commit": "1e698587f94fc1e5cc3c891e769311db8ed79df3",
+      "reason": "Update codex-baseline after #1886 Pass 3 hardening of adapter.py and agy.py"
+    },
+    "flow-repair/lib/counter_model/claude.py": {
+      "baseline": null,
+      "candidate": [
+        "02a2ce96e611ce99ec17f09d07e7dee3cea2cd51a949d0808f46cfe492172c65",
+        420
+      ],
+      "source_commit": "75eb18846eb8393b4baa96f4032957835e6945bd",
+      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
+    },
+    "flow-repair/lib/counter_model/codex.py": {
+      "baseline": null,
+      "candidate": [
+        "81b3abb752790516fc4c4c7f9f0bf79c3a6e5db6104dcd8c15d1392c3989e6ab",
+        420
+      ],
+      "source_commit": "2ad81ca8b263098a33aff472dd26cd3a1315d6cb",
+      "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
     },
     "flow-repair/reference.md": {
       "baseline": [
@@ -2209,11 +2581,11 @@
         420
       ],
       "candidate": [
-        "e2d63194b39e66e8ec2c0c745949bf13d86baeb6b8a12a09be79a249e8877ad3",
+        "675a0d3e14133e3e580274ae7aa9c431be59c0156a1476c229f08844cf55af7d",
         420
       ],
-      "source_commit": "51cd82b2d1e8d0df7146fb7a4ab0897871d16f9b",
-      "reason": "Approved #2048 finish-gate scratch root: flow-finish-gate.sh sources the new scripts/gate-tmp.sh, which the bundler now ships beside it; checksum rows derive from the same Make build."
+      "source_commit": "50fc5a1455b16fb2051de80c08d10de2489cf1f3",
+      "reason": "Issue #1886: bundle hardened lib/counter_model/agy.py, adapter.py, __init__.py, and MANIFEST.sha256"
     },
     "flow-repair/scripts/codex-auto-run.sh": {
       "baseline": null,
@@ -2233,17 +2605,35 @@
       "source_commit": "20eeed41edf8408fca2cf80dac607c7e8bede297",
       "reason": "CPP #2029 strict follow-up: The flow-repair bundle includes the implementation runner's shared config admission and scoped Git resets. Earlier attribution commit: e0e8f38c413f2c735bbc0cc2ad93f7507bf0a072. CPP #2029 managed child home: The flow-repair copy prepares a filtered private Codex home with an access-only login. Earlier attribution commit: a687b94f6cda8eb66830bf968cf0281a9b3d9979. CPP #2029 final placement and cleanup: The implementation helper chooses a stable private parent, gives jobs their own process group and sweeps stale private homes. Earlier attribution commit: 649c4f6a4e9e61332425dba9e74de5e0c8e1fd2f. CPP #2029 preflight base integrity and bounded reap: The shared helper escalates a stuck process group from TERM to KILL after a bounded wait. Earlier attribution commit: a1741af63df65373a771676ef02efb4253290649. CPP #2029 capture admission: The shared helper stages captures and base, and restores prior evidence on launch failure. Earlier attribution commit: 0f0c7646935c7d221505eecbefbb70b2df49e930. CPP #2029 launch exclusion and cleanup: The shared helper locks the worktree and capture, guards rollback by file identity, and sweeps stale staging. Earlier attribution commit: 39df0f2e52da92c081888aa9bba2753dac26f2fd. CPP #2029 child lock lifetime: The launched implementation child inherits the lock descriptors until its process exits. Earlier attribution commit: 66b8ea353937bb1bf5c6689aeca750f6a5b0bd88. CPP #2029 verified lock descriptors: The bundled launcher verifies empty, singly linked owner-private lock files before inheriting their descriptors. Earlier attribution commit: 67bf9d2e7a55f27efeef9d79c509a1afdb528142. CPP #2029 strict environment follow-up: The shared helper verifies external configuration keys and places private homes outside the caller home. Earlier attribution commit: e9e2083dde8d602cd3808f385bb28aca5b7fe99b. CPP #2029 early Python admission: The bundled helper names a missing interpreter before staging private homes or implementation captures. Earlier attribution commit: 5bfa571f00d63b05d589092a6c872594d00fb499. CPP #2029: close inherited nonstandard file descriptors in Codex review invocations. Earlier attribution commit: d3d8349f35e43b33eb3dfa33d3857341ef6bbefb. CPP #2029: refuse to launch Codex review when file-descriptor enumeration is incomplete."
     },
+    "flow-repair/scripts/counter-model-codex-projection.json": {
+      "baseline": null,
+      "candidate": [
+        "5163b209961457152ea801a3c399de5bcf99288a13648d3fc15e38db4f052903",
+        420
+      ],
+      "source_commit": "a3586e2c832cc4a20941e3cd98490486fcaca12e",
+      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
+    },
+    "flow-repair/scripts/counter-model-receipt.py": {
+      "baseline": null,
+      "candidate": [
+        "a88835950f4f6ce73ed7a7aa9d0ea4742111be61fec2bd5898494bd4e44cf8ab",
+        493
+      ],
+      "source_commit": "50fc5a1455b16fb2051de80c08d10de2489cf1f3",
+      "reason": "Issue #1886: bundle hardened lib/counter_model/agy.py, adapter.py, __init__.py, and MANIFEST.sha256"
+    },
     "flow-repair/scripts/flow-helpers-install.sh": {
       "baseline": [
         "dca2e0c8025c09bfdccc2dd8b9376e12fd7f5a378035c62124a3c2587635a171",
         493
       ],
       "candidate": [
-        "9f3070bd60f133fbec7822b54f786b222d0b24aee77f8b64bebc97a6f9b42b69",
+        "92327712036734cd45937620b01b2077d8360f449ce46a7a85148ee8b68b9695",
         493
       ],
-      "source_commit": "51cd82b2d1e8d0df7146fb7a4ab0897871d16f9b",
-      "reason": "Approved #2048 finish-gate scratch root: flow-finish-gate.sh sources the new scripts/gate-tmp.sh, which the bundler now ships beside it; checksum rows derive from the same Make build."
+      "source_commit": "d2fbe78821c6e3ad48117668ae7c02d9de68d576",
+      "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
     },
     "flow-repair/scripts/flow-worktree-guard.sh": {
       "baseline": null,
@@ -2317,11 +2707,11 @@
         420
       ],
       "candidate": [
-        "c8922f358f2a8ede65f48ab798a3100e2e86942bbf07a21a74895483c9e35f6b",
+        "6c7e4f389b32fb032c500681e40b87f10537086dc1c5c81b6fc393f07c471dd4",
         420
       ],
-      "source_commit": "f999e6b0fa442d12d349c3b29860bbe3e51bcd4f",
-      "reason": "CPP #2036 / PR #2038: merge origin/main (#2048 gate-tmp.sh + #2036 lib/copilot.py and counter-model-receipt.py); PROVENANCE and checksum rows derive from the same Make build."
+      "source_commit": "d2fbe78821c6e3ad48117668ae7c02d9de68d576",
+      "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
     },
     "monthly-create/SKILL.md": {
       "baseline": [
@@ -2344,17 +2734,71 @@
       "source_commit": "45964de796280b18eb46ff99b569df5ccac5345b",
       "reason": "CPP #2036 / PR #2038: the flow skills bundle lib/copilot.py and the receipt writer's gateway-log adapter (counter-model-receipt.py, including the review-fix private_temporary placement); PROVENANCE and checksum rows derive from the same Make build."
     },
+    "monthly-create/lib/counter_model/MANIFEST.sha256": {
+      "baseline": null,
+      "candidate": [
+        "0ac94cefc27ec4c145c64d1bdb8784ba049a4644e6a7d9392d44f8808ee04afe",
+        420
+      ],
+      "source_commit": "587075c24ad8a7a84218a7039e0988ce40a1f3c0",
+      "reason": "Update codex-baseline after #1886 Pass 4 structured nesting classification"
+    },
+    "monthly-create/lib/counter_model/__init__.py": {
+      "baseline": null,
+      "candidate": [
+        "8875fa1b1c08ddd9a2499d7591898ef9ca19e507bd16a9305e11c8434cfe1280",
+        420
+      ],
+      "source_commit": "50fc5a1455b16fb2051de80c08d10de2489cf1f3",
+      "reason": "Issue #1886: bundle hardened lib/counter_model/agy.py, adapter.py, __init__.py, and MANIFEST.sha256"
+    },
+    "monthly-create/lib/counter_model/adapter.py": {
+      "baseline": null,
+      "candidate": [
+        "1fe9797d25b30de8e44ca8dafadb603e227ed2670df85eab4f08d1b2b9c967e1",
+        420
+      ],
+      "source_commit": "587075c24ad8a7a84218a7039e0988ce40a1f3c0",
+      "reason": "Update codex-baseline after #1886 Pass 4 structured nesting classification"
+    },
+    "monthly-create/lib/counter_model/agy.py": {
+      "baseline": null,
+      "candidate": [
+        "ad6c1f1fcf0ae1981a896947344ba3b9362e6f234b00ca88b2e38ec9a4aca775",
+        420
+      ],
+      "source_commit": "1e698587f94fc1e5cc3c891e769311db8ed79df3",
+      "reason": "Update codex-baseline after #1886 Pass 3 hardening of adapter.py and agy.py"
+    },
+    "monthly-create/lib/counter_model/claude.py": {
+      "baseline": null,
+      "candidate": [
+        "02a2ce96e611ce99ec17f09d07e7dee3cea2cd51a949d0808f46cfe492172c65",
+        420
+      ],
+      "source_commit": "75eb18846eb8393b4baa96f4032957835e6945bd",
+      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
+    },
+    "monthly-create/lib/counter_model/codex.py": {
+      "baseline": null,
+      "candidate": [
+        "81b3abb752790516fc4c4c7f9f0bf79c3a6e5db6104dcd8c15d1392c3989e6ab",
+        420
+      ],
+      "source_commit": "2ad81ca8b263098a33aff472dd26cd3a1315d6cb",
+      "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
+    },
     "monthly-create/scripts/SHA256SUMS": {
       "baseline": [
         "e132557d0e8aec70f6c1cc84d804e5f9c805ea63ceedbfa46992df3adee3bb26",
         420
       ],
       "candidate": [
-        "36651456f8dd4206ca84c77e2eb8b3f3d8a186307e15da59329048111b375039",
+        "e6f77da4add58d915e85c6537ff2b6754d51edf34881fa7a798467842a5e6dc7",
         420
       ],
-      "source_commit": "f999e6b0fa442d12d349c3b29860bbe3e51bcd4f",
-      "reason": "CPP #2036 / PR #2038: merge origin/main (#2048 gate-tmp.sh + #2036 lib/copilot.py and counter-model-receipt.py); PROVENANCE and checksum rows derive from the same Make build."
+      "source_commit": "50fc5a1455b16fb2051de80c08d10de2489cf1f3",
+      "reason": "Issue #1886: bundle hardened lib/counter_model/agy.py, adapter.py, __init__.py, and MANIFEST.sha256"
     },
     "monthly-create/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -2368,11 +2812,11 @@
     "monthly-create/scripts/counter-model-receipt.py": {
       "baseline": null,
       "candidate": [
-        "6f68068600a7d3c4a6faa05716fcfc2bfcab49ee5889459104ad378089f73111",
+        "a88835950f4f6ce73ed7a7aa9d0ea4742111be61fec2bd5898494bd4e44cf8ab",
         493
       ],
-      "source_commit": "f999e6b0fa442d12d349c3b29860bbe3e51bcd4f",
-      "reason": "CPP #2036 / PR #2038: merge origin/main (#2048 gate-tmp.sh + #2036 lib/copilot.py and counter-model-receipt.py); PROVENANCE and checksum rows derive from the same Make build."
+      "source_commit": "50fc5a1455b16fb2051de80c08d10de2489cf1f3",
+      "reason": "Issue #1886: bundle hardened lib/counter_model/agy.py, adapter.py, __init__.py, and MANIFEST.sha256"
     },
     "monthly-create/scripts/review-yield-report.py": {
       "baseline": [
