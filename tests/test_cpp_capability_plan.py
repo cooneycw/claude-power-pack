@@ -78,7 +78,7 @@ OPTIONAL_CONTENTS = {
         "happy-cli",
         "spec-kit-cli",
     },
-    "mcp": {"browser-pool"},
+    "mcp": {"browser-pool", "agy-second-opinion", "agy-playwright"},
     "cicd": set(),
     "codex": {"codex-second-opinion", "codex-playwright", "codex-tavily"},
     "qwen": {"qwen-endpoint", "qwen-smoke", "qwen-always-on"},
