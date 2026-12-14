@@ -13,6 +13,9 @@ import threading
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
+from lib import qwen_run  # noqa: E402
+
 FAKE_QWEN = (ROOT / "controls" / "qwen-run" / "fake-qwen.py.tmpl").read_text(encoding="utf-8")
 
 
@@ -146,7 +149,7 @@ def main() -> int:
                     else:
                         verdict = "ERROR"
                 else:
-                    # A GOOD case: verify answer, model, read-only proof, tool outcomes, and untouched repo.
+                    # A GOOD case: run full validate_packet() plus case-specific assertions.
                     proof = pkt.get("read_only_proof")
                     expected_model = case.get("model", "qwen4-code:latest")
                     expected_answer = scenario.get("answer")
@@ -167,8 +170,18 @@ def main() -> int:
                         for t in pkt.get("tools", [])
                         if isinstance(t, dict)
                     ]
+                    schema_ok = True
+                    schema_err = ""
+                    try:
+                        qwen_run.validate_packet(pkt)
+                    except qwen_run.Refused as exc:
+                        schema_ok = False
+                        schema_err = str(exc)
+                    src = pkt.get("source")
                     if (
-                        pkt.get("provenance") == "local-ollama-advisory"
+                        schema_ok
+                        and pkt.get("schema") == qwen_run.PACKET_SCHEMA
+                        and pkt.get("provenance") == "local-ollama-advisory"
                         and pkt.get("network") == "local-only (no-web)"
                         and pkt.get("model") == expected_model
                         and pkt.get("answer") == expected_answer
@@ -177,13 +190,18 @@ def main() -> int:
                         and proof.get("checkout_unchanged") is True
                         and proof.get("snapshot_unchanged") is True
                         and proof.get("permission_mode") == "plan"
+                        and proof.get("tools_seen") == pkt.get("tools")
+                        and isinstance(src, dict)
+                        and bool(src.get("head"))
                         and actual_tools == expected_tools
                         and (repo / "a.txt").read_text(encoding="utf-8") == "line one\n"
                     ):
                         verdict = "GOOD"
                     else:
                         verdict = "ERROR"
-                        sys.stderr.write(f"GOOD assertion failed: pkt={pkt!r}\n")
+                        sys.stderr.write(
+                            f"GOOD assertion failed (schema_err={schema_err!r}): pkt={pkt!r}\n"
+                        )
             elif (
                 result.returncode == 3
                 and not out.exists()

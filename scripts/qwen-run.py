@@ -90,9 +90,7 @@ def main(argv: list[str] | None = None) -> int:
             health_timeout=args.health_timeout,
         )
         result = qwen_run.run(plan)
-        qwen_run.write_packet(
-            result.packet, Path(args.output), Path(result.packet["source"]["root"])
-        )
+        qwen_run.write_packet(result.packet, Path(args.output), root)
     except qwen_run.Refused as refusal:
         print(f"QWEN_RUN: refused ({refusal})", file=sys.stderr)
         print("QWEN_RUN_EXIT=3", file=sys.stderr)

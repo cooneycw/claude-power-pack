@@ -101,6 +101,8 @@ Write your answer as text in your final response only."""
 
 MAX_JSON_DEPTH = 64
 ALLOWED_STREAM_EVENT_TYPES = frozenset({"system", "assistant", "user", "result"})
+ALLOWED_ASSISTANT_BLOCK_TYPES = frozenset({"text", "thinking", "tool_use"})
+ALLOWED_USER_BLOCK_TYPES = frozenset({"text", "tool_result"})
 
 # Canonical /codex:code_review & scripts/counter-model-receipt.py review grammar.
 FINDING_KINDS = (
@@ -207,9 +209,15 @@ def _resolve_endpoint(plan: Plan, parent_env: dict[str, str]) -> tuple[str, str]
     else:
         raw = DEFAULT_OLLAMA_URL
         label = "default localhost Ollama (value withheld)"
-    parsed = urlsplit(raw)
+    try:
+        parsed = urlsplit(raw)
+        port = parsed.port
+    except ValueError:
+        raise Refused(f"invalid Ollama endpoint URL in {label}") from None
     if parsed.scheme not in ("http", "https") or not parsed.hostname:
         raise Refused(f"invalid Ollama endpoint scheme/host in {label}")
+    if port is not None and not (1 <= port <= 65535):
+        raise Refused(f"invalid Ollama endpoint port in {label}")
     return raw, label
 
 
@@ -299,33 +307,76 @@ def strict_json_loads(raw: str, *, max_depth: int = MAX_JSON_DEPTH) -> Any:
     return json.loads(raw, object_pairs_hook=_no_duplicate_keys)
 
 
-def _http_get_json(url: str, timeout: float, server_label: str, path_name: str) -> Any:
-    if timeout <= 0:
-        raise Refused(f"Ollama server preflight timed out at {server_label} before {path_name}")
-    parts = urlsplit(url)
+def _set_response_timeout(resp: Any, timeout: float) -> None:
+    """Best-effort update of the underlying socket timeout for incremental reads."""
+    fp = getattr(resp, "fp", None)
+    raw = getattr(fp, "raw", None)
+    sock = getattr(raw, "_sock", None)
+    if sock is not None and hasattr(sock, "settimeout"):
+        try:
+            sock.settimeout(max(0.001, timeout))
+        except OSError:
+            pass
+
+
+def _http_get_json(
+    url: str, deadline: float, total_timeout: float, server_label: str, path_name: str
+) -> Any:
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        raise Refused(
+            f"Ollama server preflight timed out at {server_label} before {path_name} "
+            f"(limit {total_timeout:g}s)"
+        )
+    try:
+        parts = urlsplit(url)
+        port = parts.port
+    except ValueError:
+        raise Refused(f"invalid Ollama endpoint URL in {server_label}") from None
     headers = {"Accept": "application/json"}
     netloc = parts.hostname or ""
     if ":" in netloc and not netloc.startswith("["):
         netloc = f"[{netloc}]"
-    if parts.port is not None:
-        netloc = f"{netloc}:{parts.port}"
+    if port is not None:
+        netloc = f"{netloc}:{port}"
     if parts.username is not None or parts.password is not None:
         creds = f"{unquote(parts.username or '')}:{unquote(parts.password or '')}".encode("utf-8")
         headers["Authorization"] = "Basic " + base64.b64encode(creds).decode("ascii")
     clean_url = urlunsplit((parts.scheme, netloc, parts.path, parts.query, ""))
     req = urllib.request.Request(clean_url, headers=headers, method="GET")
+    max_bytes = 2 * 1024 * 1024
+    chunks: list[bytes] = []
+    total_read = 0
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        with urllib.request.urlopen(req, timeout=remaining) as resp:
             status = getattr(resp, "status", 200)
             if status != 200:
                 raise Refused(f"Ollama {path_name} returned HTTP {status} at {server_label}")
-            raw = resp.read(2 * 1024 * 1024)
+            while total_read < max_bytes:
+                rem = deadline - time.monotonic()
+                if rem <= 0:
+                    raise Refused(
+                        f"Ollama server preflight timed out at {server_label} reading {path_name} "
+                        f"(limit {total_timeout:g}s)"
+                    )
+                _set_response_timeout(resp, rem)
+                chunk = resp.read(min(65536, max_bytes - total_read))
+                if time.monotonic() > deadline:
+                    raise Refused(
+                        f"Ollama server preflight timed out at {server_label} reading {path_name} "
+                        f"(limit {total_timeout:g}s)"
+                    )
+                if not chunk:
+                    break
+                chunks.append(chunk)
+                total_read += len(chunk)
     except Refused:
         raise
     except (urllib.error.URLError, http.client.HTTPException, TimeoutError, OSError):
         raise Refused(
-            f"Ollama server is unreachable at {server_label} ({path_name} failed within {timeout:g}s)"
+            f"Ollama server is unreachable at {server_label} ({path_name} failed within {total_timeout:g}s)"
         ) from None
+    raw = b"".join(chunks)
     try:
         return strict_json_loads(raw.decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError, ValueError, RecursionError):
@@ -338,7 +389,7 @@ def check_server_health(
     """Fast fail-closed check that Ollama is reachable and serves the exact configured model."""
     deadline = time.monotonic() + timeout
     version_doc = _http_get_json(
-        f"{endpoint}/api/version", deadline - time.monotonic(), server_label, "/api/version"
+        f"{endpoint}/api/version", deadline, timeout, server_label, "/api/version"
     )
     if not isinstance(version_doc, dict):
         raise Refused(f"Ollama /api/version returned non-object JSON at {server_label}")
@@ -346,13 +397,7 @@ def check_server_health(
     if not isinstance(ollama_version, str) or not ollama_version.strip():
         raise Refused(f"Ollama /api/version missing valid version string at {server_label}")
 
-    remaining = deadline - time.monotonic()
-    if remaining <= 0:
-        raise Refused(
-            f"Ollama server preflight timed out at {server_label} after /api/version "
-            f"(limit {timeout:g}s)"
-        )
-    tags_doc = _http_get_json(f"{endpoint}/api/tags", remaining, server_label, "/api/tags")
+    tags_doc = _http_get_json(f"{endpoint}/api/tags", deadline, timeout, server_label, "/api/tags")
     if not isinstance(tags_doc, dict):
         raise Refused(f"Ollama /api/tags returned non-object JSON at {server_label}")
     models_raw = tags_doc.get("models")
@@ -463,19 +508,25 @@ def scratch_parent(
 
 
 def _hash_path_entry(digest: Any, label: bytes, path: Path) -> None:
-    """Hash path label, permission bits, file kind, and regular/symlink payload without following symlinks."""
+    """Hash path label, permission bits, file kind, and regular/symlink payload; fail closed on read errors."""
     digest.update(label + b"\0")
     try:
         info = path.lstat()
-    except OSError:
-        digest.update(b"?\0")
+    except FileNotFoundError:
+        digest.update(b"MISSING\0")
         return
+    except OSError as exc:
+        raise Refused(
+            f"cannot inspect {os.fsdecode(label)!r} during read-only observation: {exc}"
+        ) from None
     digest.update(f"{stat.S_IMODE(info.st_mode):04o}".encode("ascii") + b"\0")
     if stat.S_ISLNK(info.st_mode):
         try:
             digest.update(b"L" + os.fsencode(os.readlink(path)) + b"\0")
-        except OSError:
-            digest.update(b"L?\0")
+        except OSError as exc:
+            raise Refused(
+                f"cannot read symlink {os.fsdecode(label)!r} during read-only observation: {exc}"
+            ) from None
     elif stat.S_ISREG(info.st_mode):
         digest.update(b"F" + str(info.st_size).encode("ascii") + b"\0")
         try:
@@ -485,8 +536,10 @@ def _hash_path_entry(digest: Any, label: bytes, path: Path) -> None:
                     if not chunk:
                         break
                     digest.update(chunk)
-        except OSError:
-            digest.update(b"F?\0")
+        except OSError as exc:
+            raise Refused(
+                f"cannot read file {os.fsdecode(label)!r} during read-only observation: {exc}"
+            ) from None
     elif stat.S_ISDIR(info.st_mode):
         digest.update(b"D\0")
     else:
@@ -504,20 +557,25 @@ def _fingerprint_git_metadata(root: Path) -> str:
             continue
         kept.append(candidate)
 
+    def fail(error: OSError) -> None:
+        raise Refused(f"cannot traverse git metadata during read-only observation: {error}")
+
     digest = hashlib.sha256()
     # In linked worktrees, root/.git is a regular gitdir pointer file; fingerprint it too.
     dot_git = resolved_root / ".git"
     try:
         dg_info = dot_git.lstat()
-    except OSError:
+    except FileNotFoundError:
         dg_info = None
+    except OSError as exc:
+        raise Refused(f"cannot inspect .git during read-only observation: {exc}") from None
     if dg_info is not None and not stat.S_ISDIR(dg_info.st_mode):
         _hash_path_entry(digest, b".git-pointer", dot_git)
 
     for idx, meta_dir in enumerate(kept):
         tag = f"meta[{idx}]".encode("ascii")
         _hash_path_entry(digest, tag, meta_dir)
-        for dirpath, dirnames, filenames in os.walk(meta_dir, followlinks=False):
+        for dirpath, dirnames, filenames in os.walk(meta_dir, onerror=fail, followlinks=False):
             dirnames.sort()
             for name in sorted(dirnames) + sorted(filenames):
                 entry = Path(dirpath, name)
@@ -527,7 +585,7 @@ def _fingerprint_git_metadata(root: Path) -> str:
 
 
 def source_fingerprint(root: Path) -> dict[str, Any]:
-    """HEAD, refs, index, status, tracked+untracked contents/modes, and git metadata."""
+    """HEAD, refs, index, status, root+parent dir modes, tracked+untracked contents/modes, and git metadata."""
     head = _git(root, "rev-parse", "HEAD").strip()
     refs = hashlib.sha256(
         _git_bytes(root, "for-each-ref", "--format=%(objectname) %(refname)")
@@ -539,7 +597,16 @@ def source_fingerprint(root: Path) -> dict[str, Any]:
         root, "ls-files", "--others", "--exclude-standard", "-z"
     ).split(b"\0")
     all_rels = sorted({rel for rel in tracked_raw + untracked_raw if rel})
+    parent_dirs: set[Path] = set()
+    for rel in all_rels:
+        cur = Path(os.fsdecode(rel)).parent
+        while cur != Path(".") and str(cur) not in ("", "."):
+            parent_dirs.add(cur)
+            cur = cur.parent
     digest = hashlib.sha256()
+    _hash_path_entry(digest, b"dir:.", root)
+    for rel_dir in sorted(parent_dirs, key=lambda p: p.as_posix()):
+        _hash_path_entry(digest, b"dir:" + os.fsencode(rel_dir.as_posix()), root / rel_dir)
     for rel in all_rels:
         _hash_path_entry(digest, rel, root / os.fsdecode(rel))
     return {
@@ -749,7 +816,12 @@ def parse_stream(stdout: str, *, expected_model: str) -> dict[str, Any]:
             for block in content:
                 if not isinstance(block, dict):
                     raise Refused("qwen assistant content block must be an object")
-                if block.get("type") == "tool_use":
+                btype = block.get("type")
+                if not isinstance(btype, str) or btype not in ALLOWED_ASSISTANT_BLOCK_TYPES:
+                    raise Refused(
+                        f"qwen assistant event has unsupported content block type: {btype!r}"
+                    )
+                if btype == "tool_use":
                     tid = block.get("id")
                     tname = block.get("name")
                     if not isinstance(tid, str) or not tid or not isinstance(tname, str) or not tname:
@@ -768,14 +840,17 @@ def parse_stream(stdout: str, *, expected_model: str) -> dict[str, Any]:
             for block in content:
                 if not isinstance(block, dict):
                     raise Refused("qwen user content block must be an object")
-                if block.get("type") != "tool_result":
+                btype = block.get("type")
+                if not isinstance(btype, str) or btype not in ALLOWED_USER_BLOCK_TYPES:
+                    raise Refused(f"qwen user event has unsupported content block type: {btype!r}")
+                if btype != "tool_result":
                     continue
                 tid = block.get("tool_use_id")
                 if not isinstance(tid, str) or tid not in pending_tools:
                     raise Refused(f"qwen tool_result references unknown tool_use_id {tid!r}")
-                is_err_raw = block.get("is_error", False)
-                if type(is_err_raw) is not bool:
-                    raise Refused(f"qwen tool_result is_error must be boolean, got {type(is_err_raw).__name__}")
+                if "is_error" not in block or type(block["is_error"]) is not bool:
+                    raise Refused("qwen tool_result block missing explicit boolean is_error")
+                is_err_raw = block["is_error"]
                 tname = pending_tools.pop(tid)
                 state = ("DENIED" if tname not in READ_ONLY_TOOLS else "ERROR") if is_err_raw else "DONE"
                 tool_outcomes[tid] = {"id": tid, "name": tname, "state": state}
@@ -946,6 +1021,7 @@ def validate_packet(packet: dict[str, Any]) -> None:
     tools = packet.get("tools")
     if not isinstance(tools, list):
         raise Refused("qwen-run packet tools must be a list")
+    seen_tool_ids: set[str] = set()
     for entry in tools:
         if (
             not isinstance(entry, dict)
@@ -956,6 +1032,22 @@ def validate_packet(packet: dict[str, Any]) -> None:
             or entry.get("state") not in ("DONE", "DENIED", "ERROR")
         ):
             raise Refused("qwen-run packet contains malformed tool entry")
+        tid = entry["id"]
+        if tid in seen_tool_ids:
+            raise Refused(f"qwen-run packet contains duplicate tool id {tid!r}")
+        seen_tool_ids.add(tid)
+        tname = entry["name"]
+        tstate = entry["state"]
+        if tname in READ_ONLY_TOOLS:
+            if tstate not in ("DONE", "ERROR"):
+                raise Refused(
+                    f"qwen-run packet has contradictory state {tstate!r} for read-only tool {tname!r}"
+                )
+        elif tname in MEASURED_TOOLS:
+            if tstate != "DENIED":
+                raise Refused(
+                    f"qwen-run packet has disallowed state {tstate!r} for non-read tool {tname!r}"
+                )
     violations = stream_violations(tools)
     if violations:
         raise Refused("qwen-run packet violates read-only tool policy: " + "; ".join(violations))
@@ -965,6 +1057,8 @@ def validate_packet(packet: dict[str, Any]) -> None:
         or proof.get("checkout_unchanged") is not True
         or proof.get("snapshot_unchanged") is not True
         or proof.get("permission_mode") != EXPECTED_PERMISSION_MODE
+        or proof.get("allowed_tools") != sorted(READ_ONLY_TOOLS)
+        or proof.get("layers") != sorted(ALL_LAYERS)
         or proof.get("tools_seen") != tools
     ):
         raise Refused("qwen-run packet lacks verified consistent read-only proof")
@@ -1151,7 +1245,7 @@ def _launch_and_judge(
 
 
 def _redact_endpoint(text: str, endpoint: str, label: str) -> str:
-    """Strip full endpoint URL, netloc, host:port, host, and userinfo tokens before any output."""
+    """Strip full endpoint URL, netloc, host:port, host (case-insensitively), and userinfo tokens."""
     if not endpoint or not text:
         return text
     sentinel = "\x00QWEN_ENDPOINT_LABEL\x00"
@@ -1160,26 +1254,44 @@ def _redact_endpoint(text: str, endpoint: str, label: str) -> str:
         out = out.replace(label, sentinel)
     for raw_ep in (endpoint, endpoint.rstrip("/")):
         if raw_ep:
-            out = out.replace(raw_ep, sentinel)
-    parsed = urlsplit(endpoint)
-    tokens: set[str] = set()
+            out = re.sub(re.escape(raw_ep), lambda _m: sentinel, out, flags=re.IGNORECASE)
+    try:
+        parsed = urlsplit(endpoint)
+        port = parsed.port
+    except ValueError:
+        return out.replace(sentinel, label)
+
+    ci_tokens: set[str] = set()
+    cs_tokens: set[str] = set()
     if parsed.netloc:
-        tokens.add(parsed.netloc)
+        cs_tokens.add(parsed.netloc)
+        host_part = parsed.netloc.rsplit("@", 1)[-1]
+        if host_part:
+            ci_tokens.add(host_part)
     host = parsed.hostname or ""
     if host:
-        tokens.add(host)
-        if parsed.port is not None:
-            tokens.add(f"{host}:{parsed.port}")
+        ci_tokens.add(host)
+        if port is not None:
+            ci_tokens.add(f"{host}:{port}")
             if ":" in host:
-                tokens.add(f"[{host}]:{parsed.port}")
+                ci_tokens.add(f"[{host}]:{port}")
     for secret in (parsed.username, parsed.password):
         if secret:
-            tokens.add(secret)
+            cs_tokens.add(secret)
             decoded = unquote(secret)
             if decoded:
-                tokens.add(decoded)
-    for tok in sorted(tokens, key=len, reverse=True):
-        out = out.replace(tok, "<withheld>")
+                cs_tokens.add(decoded)
+
+    # Replace longest tokens first; host/host:port are matched case-insensitively.
+    combined: list[tuple[str, bool]] = [(t, False) for t in cs_tokens] + [
+        (t, True) for t in ci_tokens
+    ]
+    combined.sort(key=lambda item: len(item[0]), reverse=True)
+    for tok, ignore_case in combined:
+        if ignore_case:
+            out = re.sub(re.escape(tok), "<withheld>", out, flags=re.IGNORECASE)
+        else:
+            out = out.replace(tok, "<withheld>")
     return out.replace(sentinel, label)
 
 
@@ -1283,7 +1395,7 @@ def _judge(
             "tools_seen": redacted_tools,
         },
         "source": {
-            "root": str(root),
+            "root": _redact_endpoint(str(root), endpoint, server_label),
             "head": head,
             "base": _redact_endpoint(plan.base, endpoint, server_label) if plan.command == "code-review" else None,
             "patch_sha256": (

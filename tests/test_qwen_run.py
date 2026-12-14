@@ -7,6 +7,7 @@ import os
 import re
 import shutil
 import socket
+import stat
 import subprocess
 import sys
 import threading
@@ -500,26 +501,45 @@ def test_qwen_ask_code_review_and_help_command_docs_contract() -> None:
 
 @pytest.mark.skipif(shutil.which("git") is None, reason="git is required")
 def test_endpoint_redaction_past_truncation_and_across_all_outputs(tmp_path: Path) -> None:
-    # 1. Direct redaction covers URL, netloc, host:port, custom hostname, and encoded/decoded userinfo.
-    ep = "http://secretuser:pw%23marker@ollama.secret.internal:11434"
+    # 1. Direct redaction covers URL, netloc, host:port, case-insensitive hostname, and userinfo.
+    ep = "http://secretuser:pw%23marker@OLLAMA.SECRET.INTERNAL:11434"
     lbl = "configured QWEN_OLLAMA_URL (value withheld)"
     raw = (
-        f"url={ep} hostport=ollama.secret.internal:11434 host=ollama.secret.internal "
-        "user=secretuser enc=pw%23marker dec=pw#marker"
+        f"url={ep} upper=OLLAMA.SECRET.INTERNAL:11434 lower=ollama.secret.internal "
+        "mixed=Ollama.Secret.Internal user=secretuser enc=pw%23marker dec=pw#marker"
     )
     redacted = qwen_run._redact_endpoint(raw, ep, lbl)
-    for forbidden in ("secretuser", "pw%23marker", "pw#marker", "ollama.secret.internal", ":11434"):
+    for forbidden in (
+        "secretuser",
+        "pw%23marker",
+        "pw#marker",
+        "ollama.secret.internal",
+        "OLLAMA.SECRET.INTERNAL",
+        "Ollama.Secret.Internal",
+        ":11434",
+    ):
         assert forbidden not in redacted, redacted
     assert lbl in redacted
     # Idempotent even when endpoint uses localhost and label mentions localhost.
     lbl_local = "default localhost Ollama (value withheld)"
     assert qwen_run._redact_endpoint(lbl_local, "http://localhost:11434", lbl_local) == lbl_local
 
-    # 2. End-to-end: stderr echoes endpoint both early AND past byte 300; answer/session echo endpoint.
-    repo = _make_repo(tmp_path)
+    # Malformed endpoint URL ValueError emits withheld-value Refused without echoing endpoint.
+    for bad_ep in ("http://secretuser:pw-bad@host.invalid:notaport", "http://[::1"):
+        with pytest.raises(qwen_run.Refused) as exc_info:
+            qwen_run._resolve_endpoint(
+                qwen_run.Plan(command="ask", root=tmp_path, prompt_text="q", endpoint=bad_ep),
+                {},
+            )
+        assert "value withheld" in str(exc_info.value)
+        assert "pw-bad" not in str(exc_info.value)
+        assert "notaport" not in str(exc_info.value)
+
+    # 2. End-to-end: stderr echoes endpoint both early AND past byte 300; source.root & answer redact secrets.
+    pw = "super-secret-pw-2062"
+    repo = _make_repo(tmp_path, name=f"repo-{pw}")
     home = tmp_path / "home"
     home.mkdir()
-    pw = "super-secret-pw-2062"
     with _StubOllama(models=["qwen4-code:latest", f"qwen-leak-{pw}:latest"]) as stub:
         endpoint = f"http://secretuser:{pw}@127.0.0.1:{stub.port}"
         # 2a. Non-zero exit with secret straddling and past byte 300 in stderr.
@@ -577,20 +597,53 @@ def test_source_fingerprint_detects_mode_untracked_and_git_metadata_in_repo_and_
     tmp_path: Path,
 ) -> None:
     repo = _make_repo(tmp_path)
+    pkg_dir = repo / "pkg"
+    pkg_dir.mkdir()
+    (pkg_dir / "mod.py").write_text("x = 1\n", encoding="utf-8")
+    _git(repo, "add", "pkg/mod.py")
+    _git(repo, "commit", "-qm", "add pkg")
     untracked = repo / "scratch.txt"
     untracked.write_text("v1\n", encoding="utf-8")
+
+    # Normalize modes explicitly so transitions are discriminating even under umask 077.
+    os.chmod(repo, 0o755)
+    os.chmod(pkg_dir, 0o755)
+    os.chmod(repo / "app.py", 0o644)
+    os.chmod(untracked, 0o644)
+    assert stat.S_IMODE(repo.stat().st_mode) == 0o755
+    assert stat.S_IMODE(pkg_dir.stat().st_mode) == 0o755
+    assert stat.S_IMODE((repo / "app.py").stat().st_mode) == 0o644
+    assert stat.S_IMODE(untracked.stat().st_mode) == 0o644
 
     base_fp = qwen_run.source_fingerprint(repo)
     assert qwen_run.source_fingerprint(repo) == base_fp
 
     # 1. Tracked file mode change (0644 -> 0600) must change fingerprint.
-    orig_mode = (repo / "app.py").stat().st_mode & 0o777
     os.chmod(repo / "app.py", 0o600)
     try:
         assert qwen_run.source_fingerprint(repo) != base_fp
     finally:
-        os.chmod(repo / "app.py", orig_mode)
+        os.chmod(repo / "app.py", 0o644)
     assert qwen_run.source_fingerprint(repo) == base_fp
+
+    # 1b. Directory mode changes on checkout root AND tracked parent dir (0755 -> 0700) must change fingerprint.
+    for target_dir in (repo, pkg_dir):
+        os.chmod(target_dir, 0o700)
+        try:
+            assert qwen_run.source_fingerprint(repo) != base_fp, f"dir mode change missed: {target_dir}"
+        finally:
+            os.chmod(target_dir, 0o755)
+        assert qwen_run.source_fingerprint(repo) == base_fp
+
+    # 1c. Unreadable write-only regular file (0200) must fail closed with Refused (when non-root).
+    if os.geteuid() != 0:
+        os.chmod(untracked, 0o200)
+        try:
+            with pytest.raises(qwen_run.Refused, match="cannot read file"):
+                qwen_run.source_fingerprint(repo)
+        finally:
+            os.chmod(untracked, 0o644)
+        assert qwen_run.source_fingerprint(repo) == base_fp
 
     # 2. Existing untracked file content mutation must change fingerprint.
     untracked.write_text("v2\n", encoding="utf-8")
@@ -711,7 +764,7 @@ def test_parse_stream_strict_model_identity_and_envelope() -> None:
         "session_id": "s1",
         "message": {"content": [{"type": "tool_result", "tool_use_id": "t1", "is_error": "true"}]},
     }
-    with pytest.raises(qwen_run.Refused, match="is_error must be boolean"):
+    with pytest.raises(qwen_run.Refused, match="boolean is_error"):
         qwen_run.parse_stream(_mk_stream(valid_init, [tu, tr_str]), expected_model="qwen4-code:latest")
     with pytest.raises(qwen_run.Refused, match="is_error must be boolean"):
         qwen_run.parse_stream(
@@ -731,6 +784,46 @@ def test_parse_stream_strict_model_identity_and_envelope() -> None:
     )
     with pytest.raises(qwen_run.Refused, match="not valid JSON lines"):
         qwen_run.parse_stream(dup_stream, expected_model="qwen4-code:latest")
+
+    # 7. Strict content-block types per role and mandatory explicit boolean is_error.
+    # Valid thinking + text in assistant is accepted.
+    thinking_ev = {
+        "type": "assistant",
+        "session_id": "s1",
+        "message": {
+            "model": "qwen4-code:latest",
+            "content": [{"type": "thinking", "thinking": "checking"}, {"type": "text", "text": "ok"}],
+        },
+    }
+    thinking_res = qwen_run.parse_stream(
+        _mk_stream(valid_init, [thinking_ev]), expected_model="qwen4-code:latest"
+    )
+    assert thinking_res["tools"] == []
+
+    # tool_result or unknown block smuggled into assistant refused.
+    for bad_blk in ({"type": "tool_result", "tool_use_id": "t1", "is_error": False}, {"type": "shell_exec"}):
+        bad_asst = {
+            "type": "assistant",
+            "session_id": "s1",
+            "message": {"model": "qwen4-code:latest", "content": [bad_blk]},
+        }
+        with pytest.raises(qwen_run.Refused, match="unsupported content block type"):
+            qwen_run.parse_stream(_mk_stream(valid_init, [bad_asst]), expected_model="qwen4-code:latest")
+
+    # tool_use or unknown block smuggled into user refused.
+    for bad_blk in ({"type": "tool_use", "id": "t9", "name": "read_file"}, {"type": "custom_tool"}):
+        bad_usr = {"type": "user", "session_id": "s1", "message": {"content": [bad_blk]}}
+        with pytest.raises(qwen_run.Refused, match="unsupported content block type"):
+            qwen_run.parse_stream(_mk_stream(valid_init, [bad_usr]), expected_model="qwen4-code:latest")
+
+    # tool_result missing explicit is_error refused (never silently defaults to False).
+    tr_missing = {
+        "type": "user",
+        "session_id": "s1",
+        "message": {"content": [{"type": "tool_result", "tool_use_id": "t1"}]},
+    }
+    with pytest.raises(qwen_run.Refused, match="missing explicit boolean is_error"):
+        qwen_run.parse_stream(_mk_stream(valid_init, [tu, tr_missing]), expected_model="qwen4-code:latest")
 
 
 @pytest.mark.skipif(shutil.which("git") is None, reason="git is required")
@@ -842,6 +935,41 @@ def test_preflight_version_validation_malformed_http_and_single_deadline() -> No
         elapsed = time.monotonic() - t0
         assert elapsed < 0.9, f"preflight did not enforce single overall deadline: {elapsed:.2f}s"
 
+    # 4. Slow chunked drip response exceeds overall deadline during incremental body reads.
+    chunk_sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    chunk_sock.bind(("127.0.0.1", 0))
+    chunk_sock.listen(1)
+    chunk_port = chunk_sock.getsockname()[1]
+
+    def _serve_slow_chunks() -> None:
+        conn, _ = chunk_sock.accept()
+        try:
+            conn.recv(1024)
+            conn.sendall(
+                b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n"
+                b"Transfer-Encoding: chunked\r\n\r\n"
+            )
+            for piece in (b'{"ver', b'sion":', b'"0.40', b'.21"}'):
+                time.sleep(0.18)
+                conn.sendall(f"{len(piece):x}\r\n".encode("ascii") + piece + b"\r\n")
+            conn.sendall(b"0\r\n\r\n")
+        except OSError:
+            pass
+        finally:
+            conn.close()
+            chunk_sock.close()
+
+    tc = threading.Thread(target=_serve_slow_chunks, daemon=True)
+    tc.start()
+    t0 = time.monotonic()
+    with pytest.raises(qwen_run.Refused, match="unreachable|timed out"):
+        qwen_run.check_server_health(
+            f"http://127.0.0.1:{chunk_port}", label, "qwen4-code:latest", timeout=0.35
+        )
+    elapsed = time.monotonic() - t0
+    assert elapsed < 0.75, f"chunked slow drip bypassed preflight deadline: {elapsed:.2f}s"
+    tc.join(timeout=2.0)
+
 
 def test_validate_packet_contradictions_and_deep_json_cli(tmp_path: Path) -> None:
     good_pkt = {
@@ -854,9 +982,11 @@ def test_validate_packet_contradictions_and_deep_json_cli(tmp_path: Path) -> Non
         "answer": "Safe answer",
         "tools": [{"id": "c1", "name": "read_file", "state": "DONE"}],
         "read_only_proof": {
+            "layers": sorted(qwen_run.ALL_LAYERS),
             "checkout_unchanged": True,
             "snapshot_unchanged": True,
             "permission_mode": "plan",
+            "allowed_tools": sorted(qwen_run.READ_ONLY_TOOLS),
             "tools_seen": [{"id": "c1", "name": "read_file", "state": "DONE"}],
         },
         "source": {"head": "a" * 40, "base": None, "patch_sha256": None},
@@ -864,6 +994,10 @@ def test_validate_packet_contradictions_and_deep_json_cli(tmp_path: Path) -> Non
     qwen_run.validate_packet(good_pkt)
 
     # Contradictory packets must all fail closed.
+    dup_tools = [
+        {"id": "c1", "name": "read_file", "state": "DONE"},
+        {"id": "c1", "name": "glob", "state": "DONE"},
+    ]
     bad_variants = [
         {**good_pkt, "permission_mode": "yolo"},
         {
@@ -873,6 +1007,38 @@ def test_validate_packet_contradictions_and_deep_json_cli(tmp_path: Path) -> Non
                 **good_pkt["read_only_proof"],
                 "tools_seen": [{"id": "c1", "name": "write_file", "state": "DONE"}],
             },
+        },
+        {
+            **good_pkt,
+            "tools": dup_tools,
+            "read_only_proof": {**good_pkt["read_only_proof"], "tools_seen": dup_tools},
+        },
+        {
+            **good_pkt,
+            "tools": [{"id": "c1", "name": "read_file", "state": "DENIED"}],
+            "read_only_proof": {
+                **good_pkt["read_only_proof"],
+                "tools_seen": [{"id": "c1", "name": "read_file", "state": "DENIED"}],
+            },
+        },
+        {
+            **good_pkt,
+            "tools": [{"id": "c1", "name": "write_file", "state": "ERROR"}],
+            "read_only_proof": {
+                **good_pkt["read_only_proof"],
+                "tools_seen": [{"id": "c1", "name": "write_file", "state": "ERROR"}],
+            },
+        },
+        {
+            **good_pkt,
+            "read_only_proof": {
+                **good_pkt["read_only_proof"],
+                "allowed_tools": [*sorted(qwen_run.READ_ONLY_TOOLS), "write_file"],
+            },
+        },
+        {
+            **good_pkt,
+            "read_only_proof": {**good_pkt["read_only_proof"], "layers": ["policy"]},
         },
         {
             **good_pkt,

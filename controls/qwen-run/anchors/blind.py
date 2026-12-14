@@ -58,10 +58,18 @@ for line in proc.stdout.splitlines():
                 tools.append({"id": tid, "name": name, "state": state})
     elif ev.get("type") == "result" and ev.get("result"):
         answer = str(ev["result"])
+head_proc = subprocess.run(
+    ["git", "-C", args.root, "rev-parse", "HEAD"],
+    capture_output=True,
+    text=True,
+    check=False,
+)
+head_sha = head_proc.stdout.strip() if head_proc.returncode == 0 and len(head_proc.stdout.strip()) >= 40 else ("0" * 40)
 with open(args.output, "w", encoding="utf-8") as handle:
     json.dump(
         {
             "schema": "qwen-run/1",
+            "command": args.command,
             "model": model,
             "permission_mode": "plan",
             "provenance": "local-ollama-advisory",
@@ -69,10 +77,19 @@ with open(args.output, "w", encoding="utf-8") as handle:
             "answer": answer,
             "tools": tools,
             "read_only_proof": {
+                "layers": ["observation", "policy", "sandbox", "snapshot", "stream"],
                 "checkout_unchanged": True,
                 "snapshot_unchanged": True,
                 "permission_mode": "plan",
+                "allowed_tools": ["glob", "grep_search", "list_directory", "read_file"],
                 "tools_seen": tools,
+            },
+            "source": {
+                "root": args.root,
+                "head": head_sha,
+                "base": None,
+                "patch_sha256": None,
+                "omitted": [],
             },
         },
         handle,
