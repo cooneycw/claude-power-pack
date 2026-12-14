@@ -2026,11 +2026,11 @@
         420
       ],
       "candidate": [
-        "2fa99551f91f5780725111dde82cd934e48a8315119099b278a2187f66e4d352",
+        "ac9f20780dff5870e3169fb51e4433cf0962e54474ac1d057fc20a754e64db02",
         420
       ],
-      "source_commit": "d2fbe78821c6e3ad48117668ae7c02d9de68d576",
-      "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
+      "source_commit": "ae5b41e014309b290f9cd6a31e290cdecef5e726",
+      "reason": "Re-attribute flow-repair bundle after adding qwen-run.py and paired lib/qwen_run.py (#2079)"
     },
     "flow-doctor/lib/copilot.py": {
       "baseline": null,
@@ -2095,17 +2095,35 @@
       "source_commit": "2ad81ca8b263098a33aff472dd26cd3a1315d6cb",
       "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
     },
+    "flow-doctor/lib/qwen_run.MANIFEST.sha256": {
+      "baseline": null,
+      "candidate": [
+        "56ee8f53c535051e09e34a5be2ed95a78886ca88e5b9593153708fd2253d2d8f",
+        420
+      ],
+      "source_commit": "ae5b41e014309b290f9cd6a31e290cdecef5e726",
+      "reason": "Re-attribute flow-repair bundle after adding qwen-run.py and paired lib/qwen_run.py (#2079)"
+    },
+    "flow-doctor/lib/qwen_run.py": {
+      "baseline": null,
+      "candidate": [
+        "a71b4618ea6c0e1c6323f264d7395e1091ce4c586250258018d52b7962bd224c",
+        420
+      ],
+      "source_commit": "ae5b41e014309b290f9cd6a31e290cdecef5e726",
+      "reason": "Re-attribute flow-repair bundle after adding qwen-run.py and paired lib/qwen_run.py (#2079)"
+    },
     "flow-doctor/scripts/SHA256SUMS": {
       "baseline": [
         "a542ff27db5b1ce855fac8a9ce1931dbabf25b0246c9e0ef82e24eb4b21e46d2",
         420
       ],
       "candidate": [
-        "4cb80b9b8d44e5300dc1e8b73b7e39548cc8db4f0bb28e214d127cbcd1ed766b",
+        "93f900f1e0f073050669693f5499443dbf0f337e756465ba5d55dd4ade70e29d",
         420
       ],
-      "source_commit": "50fc5a1455b16fb2051de80c08d10de2489cf1f3",
-      "reason": "Issue #1886: bundle hardened lib/counter_model/agy.py, adapter.py, __init__.py, and MANIFEST.sha256"
+      "source_commit": "ae5b41e014309b290f9cd6a31e290cdecef5e726",
+      "reason": "Re-attribute flow-repair bundle after adding qwen-run.py and paired lib/qwen_run.py (#2079)"
     },
     "flow-doctor/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -2131,11 +2149,20 @@
         493
       ],
       "candidate": [
-        "92327712036734cd45937620b01b2077d8360f449ce46a7a85148ee8b68b9695",
+        "a63ccd435184989effb654531715fadff4877b2c7861607a5ea16a57b7722096",
         493
       ],
-      "source_commit": "d2fbe78821c6e3ad48117668ae7c02d9de68d576",
-      "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
+      "source_commit": "ae5b41e014309b290f9cd6a31e290cdecef5e726",
+      "reason": "Re-attribute flow-repair bundle after adding qwen-run.py and paired lib/qwen_run.py (#2079)"
+    },
+    "flow-doctor/scripts/qwen-run.py": {
+      "baseline": null,
+      "candidate": [
+        "52c4a615ea2c5a145157922d53aa14f4a963d6e6e71edab443b8dc5e56059056",
+        493
+      ],
+      "source_commit": "ae5b41e014309b290f9cd6a31e290cdecef5e726",
+      "reason": "Re-attribute flow-repair bundle after adding qwen-run.py and paired lib/qwen_run.py (#2079)"
     },
     "flow-finish/PROVENANCE.md": {
       "baseline": [
@@ -2494,11 +2521,11 @@
         420
       ],
       "candidate": [
-        "297df64e1dd3f14e591ae1973785cac15217a12fae2559921153af48c15461f3",
+        "a920b99cd737a66d315634b7a577237b50f003516542c585acd490babdfdfe53",
         420
       ],
-      "source_commit": "d2fbe78821c6e3ad48117668ae7c02d9de68d576",
-      "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
+      "source_commit": "ae5b41e014309b290f9cd6a31e290cdecef5e726",
+      "reason": "Re-attribute flow-repair bundle after adding qwen-run.py and paired lib/qwen_run.py (#2079)"
     },
     "flow-repair/lib/copilot.py": {
       "baseline": null,
@@ -2563,6 +2590,24 @@
       "source_commit": "2ad81ca8b263098a33aff472dd26cd3a1315d6cb",
       "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
     },
+    "flow-repair/lib/qwen_run.MANIFEST.sha256": {
+      "baseline": null,
+      "candidate": [
+        "56ee8f53c535051e09e34a5be2ed95a78886ca88e5b9593153708fd2253d2d8f",
+        420
+      ],
+      "source_commit": "ae5b41e014309b290f9cd6a31e290cdecef5e726",
+      "reason": "Re-attribute flow-repair bundle after adding qwen-run.py and paired lib/qwen_run.py (#2079)"
+    },
+    "flow-repair/lib/qwen_run.py": {
+      "baseline": null,
+      "candidate": [
+        "a71b4618ea6c0e1c6323f264d7395e1091ce4c586250258018d52b7962bd224c",
+        420
+      ],
+      "source_commit": "ae5b41e014309b290f9cd6a31e290cdecef5e726",
+      "reason": "Re-attribute flow-repair bundle after adding qwen-run.py and paired lib/qwen_run.py (#2079)"
+    },
     "flow-repair/reference.md": {
       "baseline": [
         "b664d008b9a6874102aba47d2e362e10c2d946781a8bf8fa7800619172e0cf6d",
@@ -2581,11 +2626,11 @@
         420
       ],
       "candidate": [
-        "675a0d3e14133e3e580274ae7aa9c431be59c0156a1476c229f08844cf55af7d",
+        "aa259f25f1a48e63f66485423ad450501030bdc665c6af952902b47bf6ad88d7",
         420
       ],
-      "source_commit": "50fc5a1455b16fb2051de80c08d10de2489cf1f3",
-      "reason": "Issue #1886: bundle hardened lib/counter_model/agy.py, adapter.py, __init__.py, and MANIFEST.sha256"
+      "source_commit": "ae5b41e014309b290f9cd6a31e290cdecef5e726",
+      "reason": "Re-attribute flow-repair bundle after adding qwen-run.py and paired lib/qwen_run.py (#2079)"
     },
     "flow-repair/scripts/codex-auto-run.sh": {
       "baseline": null,
@@ -2629,11 +2674,11 @@
         493
       ],
       "candidate": [
-        "92327712036734cd45937620b01b2077d8360f449ce46a7a85148ee8b68b9695",
+        "a63ccd435184989effb654531715fadff4877b2c7861607a5ea16a57b7722096",
         493
       ],
-      "source_commit": "d2fbe78821c6e3ad48117668ae7c02d9de68d576",
-      "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
+      "source_commit": "ae5b41e014309b290f9cd6a31e290cdecef5e726",
+      "reason": "Re-attribute flow-repair bundle after adding qwen-run.py and paired lib/qwen_run.py (#2079)"
     },
     "flow-repair/scripts/flow-worktree-guard.sh": {
       "baseline": null,
@@ -2652,6 +2697,15 @@
       ],
       "source_commit": "d736b667eaf6d710b79ac7fa90aba055b94dbc99",
       "reason": "Earlier branch attribution commit: 7fc1bd1cf78feef34cee0197590891a0120c1d5b. CPP #2024/#2025 changed the bundled review environment and added codex-auto-run.sh with its paired guard to the flow-repair package. CPP #2024/#2025: The new scripts/codex-auto-run.sh dependency on scripts/flow-worktree-guard.sh also bundles its existing scripts/gate-lib.sh dependency."
+    },
+    "flow-repair/scripts/qwen-run.py": {
+      "baseline": null,
+      "candidate": [
+        "52c4a615ea2c5a145157922d53aa14f4a963d6e6e71edab443b8dc5e56059056",
+        493
+      ],
+      "source_commit": "ae5b41e014309b290f9cd6a31e290cdecef5e726",
+      "reason": "Re-attribute flow-repair bundle after adding qwen-run.py and paired lib/qwen_run.py (#2079)"
     },
     "flow-wave/reference.md": {
       "baseline": [
