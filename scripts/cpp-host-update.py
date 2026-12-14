@@ -104,7 +104,13 @@ def production(args) -> int:
     from lib.host_update.host import registry, run_host, source_failure
     from lib.host_update.models import AdapterError, Policy, Revision
     from lib.host_update.scope import Scope
-    from lib.host_update.source import ExecutionFailure, execute_snapshot, pinned_source
+    from lib.host_update.source import (
+        ExecutionFailure,
+        execute_snapshot,
+        home_protected_roots,
+        pinned_source,
+        safe_scratch_parent,
+    )
 
     home, source = args.home.absolute(), args.source_root.absolute()
     deferred = tuple(args.defer_surface) + tuple(filter(None, os.environ.get("CPP_DEFER_SURFACES", "").split(":")))
@@ -118,8 +124,11 @@ def production(args) -> int:
         if not any(r.reason == "source has not been bound" for r in selection.results):
             return render_host(selection, args.json)
         if not args.pinned:
-            protected = (home / ".qwen", home / ".gemini", home / ".codex", home / ".claude")
-            with pinned_source(source, args.revision, protected=protected, exact_protected=(home,)) as revision:
+            protected = home_protected_roots(home)
+            scratch_parent = safe_scratch_parent((source, *protected), exact_protected=(home,))
+            with pinned_source(
+                source, args.revision, protected=protected, exact_protected=(home,), scratch_parent=scratch_parent
+            ) as revision:
                 bound_commit = revision.commit
                 forwarded = [args.operation, "--source-root", str(revision.snapshot_root), "--home", str(home),
                              "--lock-timeout", str(args.lock_timeout), "--persistent-source", str(source)]
@@ -130,7 +139,7 @@ def production(args) -> int:
                 for location in deferred:
                     forwarded += ["--defer-surface", location]
                 forwarded.append("--json")
-                result = execute_snapshot(revision, forwarded)
+                result = execute_snapshot(revision, forwarded, scratch_parent=scratch_parent)
             print(result.stderr, end="", file=sys.stderr)
             if args.json:
                 print(result.stdout, end="")

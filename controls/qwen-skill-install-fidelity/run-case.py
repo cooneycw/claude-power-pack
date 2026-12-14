@@ -129,11 +129,15 @@ def main():
             return 9
         require(neighbor.read_bytes() == b"foreign sibling", "foreign sibling skill was mutated")
         if scenario == "revision" and result.returncode == 4:
-            combined = result.stdout + result.stderr
-            require("persistent source authority" not in combined,
-                    f"bad-revision hit wrong persistent-source error: {combined}")
-            require("commit is unavailable" in combined or "revision" in combined.lower(),
-                    f"bad-revision did not report revision failure: {combined}")
+            rev_report = json.loads(result.stdout)
+            reasons = [str(r.get("reason", "")) for r in rev_report.get("results", []) if isinstance(r, dict)]
+            require(bool(reasons), f"bad-revision report missing result rows: {rev_report}")
+            require(all("persistent source authority" not in reason for reason in reasons),
+                    f"bad-revision hit wrong persistent-source error: {reasons}")
+            require(
+                any("commit is unavailable" in reason or "source is dirty" in reason for reason in reasons),
+                f"bad-revision did not report revision/commit unavailability in reason fields: {reasons}",
+            )
         if scenario in ("current", "no-lock", "refresh") and result.returncode == 0:
             head_sha = git(source, "rev-parse", "HEAD")
             report = json.loads(result.stdout)

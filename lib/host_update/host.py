@@ -1,6 +1,7 @@
 """Production component registry; the neutral core and pi API are unchanged."""
 from __future__ import annotations
 
+import errno
 import json
 import os
 import stat
@@ -157,27 +158,39 @@ class CopyAdapter:
                         continue  # foreign names cannot be CPP package identifiers
                     try:
                         entry_info = os.stat(name, dir_fd=root_fd, follow_symlinks=False)
-                    except FileNotFoundError:
-                        continue
+                    except OSError as exc:
+                        if exc.errno == errno.ENOENT:
+                            continue
+                        raise AdapterError(f"cannot stat package entry {name!r}: {exc}", exit_code=4) from exc
                     if not stat.S_ISDIR(entry_info.st_mode):
                         # Unrelated foreign symlinks/files are skipped during legacy discovery;
                         # expected or managed package symlinks are still refused by the core.
                         continue
                     try:
                         pkg_fd = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=root_fd)
-                    except OSError:
-                        continue
+                    except OSError as exc:
+                        if exc.errno in (errno.ELOOP, errno.ENOENT, errno.ENOTDIR):
+                            continue
+                        raise AdapterError(f"cannot open package directory {name!r}: {exc}", exit_code=4) from exc
                     try:
                         try:
                             skill_info = os.stat("SKILL.md", dir_fd=pkg_fd, follow_symlinks=False)
-                        except FileNotFoundError:
-                            continue
+                        except OSError as exc:
+                            if exc.errno in (errno.ENOENT, errno.ENOTDIR):
+                                continue
+                            raise AdapterError(
+                                f"cannot stat SKILL.md in {name!r}: {exc}", exit_code=4
+                            ) from exc
                         if not stat.S_ISREG(skill_info.st_mode):
                             continue
                     finally:
                         os.close(pkg_fd)
                     skill = scope.package(name) / "SKILL.md"
-                    if self.legacy_source(name, scope.read(skill)):
+                    try:
+                        content = scope.read(skill)
+                    except OSError as exc:
+                        raise AdapterError(f"cannot read SKILL.md in {name!r}: {exc}", exit_code=4) from exc
+                    if self.legacy_source(name, content):
                         result.add(name)
                 return result
         except FileNotFoundError:

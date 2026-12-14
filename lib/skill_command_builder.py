@@ -248,6 +248,68 @@ def rewrite_links(body: str, source: str, files: Mapping[str, object], revision:
     return body
 
 
+_MULTILINE_DEFINITION = re.compile(
+    r"(?m)^ {0,3}\[[^\]\n]+\]:[ \t]*(?:\n[ \t]*)?(?P<path><[^>\n]+>|[^\s]+)"
+)
+
+
+def _mask_link_destinations(visible: str) -> str:
+    """Replace inline link destinations (balanced parens or angle-bracketed) and
+    single/multi-line reference link definitions with spaces, preserving offsets."""
+    chars = list(visible)
+    length = len(visible)
+    # 1. Reference link definitions (including next-line URLs and <spaced URLs>)
+    for ref_match in _MULTILINE_DEFINITION.finditer(visible):
+        start, end = ref_match.span("path")
+        for idx in range(start, end):
+            if chars[idx] != "\n":
+                chars[idx] = " "
+    # 2. Inline link destinations `](...)` with balanced parentheses or `<...>`
+    pos = 0
+    while True:
+        marker = visible.find("](", pos)
+        if marker < 0:
+            break
+        cursor = marker + 2
+        while cursor < length and visible[cursor] in (" ", "\t"):
+            cursor += 1
+        if cursor < length and visible[cursor] == "\n":
+            cursor += 1
+            while cursor < length and visible[cursor] in (" ", "\t"):
+                cursor += 1
+        dest_start = cursor
+        if cursor < length and visible[cursor] == "<":
+            cursor += 1
+            while cursor < length and visible[cursor] not in (">", "\n"):
+                if visible[cursor] == "\\" and cursor + 1 < length:
+                    cursor += 2
+                else:
+                    cursor += 1
+            if cursor < length and visible[cursor] == ">":
+                cursor += 1
+            dest_end = cursor
+        else:
+            depth = 0
+            while cursor < length and visible[cursor] not in (" ", "\t", "\n", "\r"):
+                ch = visible[cursor]
+                if ch == "\\" and cursor + 1 < length:
+                    cursor += 2
+                    continue
+                if ch == "(":
+                    depth += 1
+                elif ch == ")":
+                    if depth == 0:
+                        break
+                    depth -= 1
+                cursor += 1
+            dest_end = cursor
+        for idx in range(dest_start, dest_end):
+            if chars[idx] != "\n":
+                chars[idx] = " "
+        pos = max(dest_end, marker + 2)
+    return "".join(chars)
+
+
 def rewrite_slash(body: str, packaged_keys: set[str], all_keys: set[str], parser,
                   *, short_name: str) -> str:
     """In visible prose only: `/family:cmd` -> `/family-cmd` when packaged,
@@ -255,17 +317,7 @@ def rewrite_slash(body: str, packaged_keys: set[str], all_keys: set[str], parser
     and Markdown link destinations keep their original spelling."""
     from lib.antigravity_skills import visible_markdown
 
-    visible = visible_markdown(body, parser)
-    # Mask inline link destinations `](...)` and reference link definitions
-    # `^[ref]: ...` so URLs containing `/family:cmd` are never rewritten.
-    chars = list(visible)
-    for link_pattern in (DESTINATION, DEFINITION):
-        for link_match in link_pattern.finditer(visible):
-            start, end = link_match.span("path")
-            for idx in range(start, end):
-                if chars[idx] != "\n":
-                    chars[idx] = " "
-    visible = "".join(chars)
+    visible = _mask_link_destinations(visible_markdown(body, parser))
     out = []
     last = 0
     for match in SLASH.finditer(body):

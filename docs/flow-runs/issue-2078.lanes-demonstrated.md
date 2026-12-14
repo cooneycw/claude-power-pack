@@ -14,3 +14,11 @@
 | Checkout | passed | linked worktree and isolated fixture repos in `tests/test_qwen_skill_sync.py`, `tests/test_host_update_adapters.py`, and strict controls |
 | Run location | passed | invoked from the cpp root and from another directory with direct/aliased `TMPDIR` inside protected packages |
 | Home and temporary paths | passed | equivalent deferred paths (`~/.qwen/../.qwen/skills`, `~/shortcut/../skills`), symlinked default-output canonical-source refusal, foreign sibling symlinks preserved, and protected `TMPDIR` scratch redirection |
+
+<!-- lanes-demonstrated run=7c9287b48ab240d4bc738f777898493b plan=5b465ff07d7297c2d2b200c909890122f55e28549779f648df70a28bd609b03a -->
+
+| Lane | Result | Test or observation |
+|---|---|---|
+| Checkout | passed | linked worktree and isolated fixture repos in `tests/test_qwen_skill_sync.py` and strict controls |
+| Run location | passed | invoked from the cpp root and from another directory with relative `TMPDIR=scratch` and harmless `..` scratch paths |
+| Home and temporary paths | passed | combined AGY+Codex+Qwen scratch isolation under protected `TMPDIR`, relative/dotdot `TMPDIR` resolution, and `chmod 000` legacy package returning `unknown` (exit 4) |

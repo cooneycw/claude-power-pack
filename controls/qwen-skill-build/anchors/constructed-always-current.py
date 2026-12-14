@@ -12,10 +12,11 @@ for idx, arg in enumerate(sys.argv[1:], start=1):
         output_root = Path(sys.argv[idx + 1])
 
 if output_root is not None:
-    for rel in ("python-packaging/SKILL.md", "flow-status/SKILL.md"):
-        p = output_root / rel
+    stub_names = ["python-packaging", "flow-status", *(f"blind-pkg-{i:02d}" for i in range(1, 30))]
+    for name in stub_names:
+        p = output_root / name / "SKILL.md"
         p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text("---\nname: stub\ndescription: blind stub\n---\nblind\n", encoding="utf-8")
+        p.write_text(f"---\nname: {name}\ndescription: blind stub\n---\nblind\n", encoding="utf-8")
 
 stage = {
     "state": "current",

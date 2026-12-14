@@ -12,6 +12,7 @@ from pathlib import Path
 from .driver import _source_git
 from .host import CopyAdapter
 from .models import AdapterError, ExpectedBuild, ExpectedMember, ExpectedPackage, build_manifest_sha256
+from .source import home_protected_roots, safe_scratch_parent
 
 
 class CodexAdapter(CopyAdapter):
@@ -41,11 +42,17 @@ class CodexAdapter(CopyAdapter):
             fixture = name.startswith(b"controls/") and b"/cases/" in name
             if head.split()[0] == b"120000" and not fixture:
                 raise AdapterError("Codex source symlink refused")
-        with tempfile.TemporaryDirectory(prefix="cpp-codex-build-") as temporary:
+        scratch_parent = safe_scratch_parent(
+            (revision.snapshot_root, *home_protected_roots(self.home), policy.install_root),
+            exact_protected=(self.home,),
+        )
+        child_env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_") and k not in ("TEMP", "TMP")}
+        child_env["TMPDIR"] = str(scratch_parent)
+        with tempfile.TemporaryDirectory(prefix="cpp-codex-build-", dir=str(scratch_parent)) as temporary:
             output = Path(temporary) / "skills"
             result = subprocess.run([sys.executable, str(revision.snapshot_root / "scripts/codex-skill-sync.py"),
                                      "--write", "--output-root", str(output)], capture_output=True, timeout=60,
-                                    umask=0o022, env={k: v for k, v in os.environ.items() if not k.startswith("GIT_")})
+                                    umask=0o022, env=child_env)
             if result.returncode:
                 raise AdapterError("pinned Codex build failed", exit_code=4)
             packages = []

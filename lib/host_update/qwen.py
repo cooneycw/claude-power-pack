@@ -10,6 +10,7 @@ import re
 from .antigravity import yaml_module
 from .host import CopyAdapter
 from .models import AdapterError, State
+from .source import home_protected_roots
 
 
 class QwenAdapter(CopyAdapter):
@@ -58,5 +59,8 @@ class QwenAdapter(CopyAdapter):
             yaml_module(self.harness)
             from lib.qwen_skills import build
 
-            self._build = build(revision, protected=(revision.snapshot_root, self.home / ".qwen", policy.install_root))
+            self._build = build(
+                revision,
+                protected=(revision.snapshot_root, *home_protected_roots(self.home), policy.install_root),
+            )
         return self._build

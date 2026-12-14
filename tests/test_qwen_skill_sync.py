@@ -43,6 +43,8 @@ def clean_checkout(tmp_path: Path, name: str = "source") -> tuple[Path, Revision
         "lib/antigravity_skills.py",
         "lib/qwen_commands.py",
         "lib/qwen_skills.py",
+        "lib/host_update/antigravity.py",
+        "lib/host_update/codex.py",
         "lib/host_update/qwen.py",
         "lib/host_update/host.py",
         "lib/host_update/source.py",
@@ -383,3 +385,92 @@ def test_qwen_skill_sync_traversal_output_root_emits_structured_json_without_tra
     assert payload["exit_code"] == 1
     assert payload["coverage"] == "qwen-build-unexamined"
     assert payload["results"][0]["after"]["state"] == "unmanaged"
+
+
+def test_combined_agy_codex_qwen_verify_isolates_scratch_from_protected_tmpdir(tmp_path: Path):
+    """Pass 2 finding #1: when AGY, Codex, and Qwen are installed together and TMPDIR points
+    inside Qwen's managed `boot`, neither pinned_source nor any builder writes scratch files
+    into `boot`."""
+    source, _revision = clean_checkout(tmp_path)
+    home = tmp_path / "home"
+    seed = subprocess.run(
+        [sys.executable, str(HOST_CLI), "refresh", "--source-root", str(source),
+         "--home", str(home), "--select", "antigravity", "--select", "codex", "--select", "qwen", "--json"],
+        capture_output=True, text=True, timeout=180,
+    )
+    assert seed.returncode == 0, seed.stdout + seed.stderr
+    boot_dir = home / ".qwen/skills/boot"
+    before_mtime = boot_dir.stat().st_mtime_ns
+    before_entries = sorted(p.name for p in boot_dir.iterdir())
+    env = {k: v for k, v in os.environ.items() if k not in ("CPP_DEFER_SURFACES", "TEMP", "TMP")}
+    env["TMPDIR"] = str(boot_dir)
+    verify = subprocess.run(
+        [sys.executable, str(HOST_CLI), "verify", "--source-root", str(source),
+         "--home", str(home), "--json"],
+        cwd=boot_dir, env=env, capture_output=True, text=True, timeout=180,
+    )
+    assert verify.returncode == 0, verify.stdout + verify.stderr
+    report = json.loads(verify.stdout)
+    for harness in ("antigravity", "codex", "qwen"):
+        row = next(r for r in report["results"] if r["harness"] == harness)
+        assert row["selected"] and row["after"]["state"] == "current"
+    assert boot_dir.stat().st_mtime_ns == before_mtime
+    assert sorted(p.name for p in boot_dir.iterdir()) == before_entries
+
+
+@pytest.mark.parametrize("tmpdir_value", ["scratch", "sub/../scratch"], ids=["relative", "harmless-dotdot"])
+def test_relative_and_harmless_dotdot_tmpdir_work_for_verify(tmp_path: Path, tmpdir_value: str):
+    """Pass 2 finding #2: valid relative or harmless-`..` TMPDIR values must resolve to
+    canonical absolute scratch paths and never break verify."""
+    source, revision = clean_checkout(tmp_path)
+    work = tmp_path / "work"
+    (work / "scratch").mkdir(parents=True)
+    (work / "sub").mkdir(parents=True)
+    out = tmp_path / "qwen-out"
+    home = tmp_path / "home"
+    assert subprocess.run(
+        [sys.executable, str(CLI), "--write", "--source-root", str(source),
+         "--revision", revision.commit, "--output-root", str(out)],
+        capture_output=True, text=True, timeout=120,
+    ).returncode == 0
+    assert subprocess.run(
+        [sys.executable, str(HOST_CLI), "refresh", "--source-root", str(source),
+         "--home", str(home), "--select", "qwen", "--json"],
+        capture_output=True, text=True, timeout=120,
+    ).returncode == 0
+    env = {k: v for k, v in os.environ.items() if k not in ("CPP_DEFER_SURFACES", "TEMP", "TMP")}
+    env["TMPDIR"] = tmpdir_value
+    res_sync = subprocess.run(
+        [sys.executable, str(CLI), "--check", "--source-root", str(source),
+         "--revision", revision.commit, "--output-root", str(out), "--json"],
+        cwd=work, env=env, capture_output=True, text=True, timeout=120,
+    )
+    assert res_sync.returncode == 0, res_sync.stdout + res_sync.stderr
+    res_host = subprocess.run(
+        [sys.executable, str(HOST_CLI), "verify", "--source-root", str(source),
+         "--home", str(home), "--json"],
+        cwd=work, env=env, capture_output=True, text=True, timeout=120,
+    )
+    assert res_host.returncode == 0, res_host.stdout + res_host.stderr
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="requires non-root user for chmod 000 permission enforcement")
+def test_chmod_000_legacy_qwen_package_returns_unknown_not_not_applicable(tmp_path: Path):
+    """Pass 2 finding #3: an unreadable chmod 000 legacy package directory must report
+    unknown (exit 4), never silently fall back to not-applicable (exit 5)."""
+    source, revision = clean_checkout(tmp_path)
+    home = tmp_path / "home"
+    legacy_boot = home / ".qwen/skills/boot"
+    legacy_boot.mkdir(parents=True)
+    (legacy_boot / "SKILL.md").write_text(
+        "---\nname: boot\nmetadata:\n  source: claude-power-pack/.claude/skills/boot\n---\nbody\n",
+        encoding="utf-8",
+    )
+    legacy_boot.chmod(0o000)
+    try:
+        report = run_host(registry(home), Request(revision), verify_only=True)
+        qwen_row = next(r for r in report.results if r.harness == "qwen")
+        assert report.exit_code == 4, report
+        assert qwen_row.exit_code == 4 and qwen_row.after.state == "unknown"
+    finally:
+        legacy_boot.chmod(0o755)

@@ -92,11 +92,19 @@ def main():
             require(report["coverage"] == "qwen-topic-and-command-build", f"unexpected coverage: {report}")
             require(report["revision"] == revision, f"revision mismatch: {report}")
             row = next((r for r in report["results"] if r["harness"] == "qwen-build"), None)
-            require(row is not None and row["after"]["state"] == "current", f"qwen-build not current: {report}")
+            require(row is not None and row["selected"] is True, f"qwen-build missing or unselected: {report}")
+            require(row["revision"] == revision, f"qwen-build row revision mismatch: {row}")
+            require(row["after"]["state"] == "current", f"qwen-build not current: {row}")
             require(row["after"]["expected_packages"] == EXPECTED_QWEN_PACKAGES,
                     f"unexpected expected_packages: {row['after']}")
             require(row["after"]["expected_members"] == row["after"]["examined_members"] > 0,
                     f"examined_members mismatch: {row['after']}")
+            actual_pkgs = [
+                p for p in output.iterdir()
+                if p.is_dir() and not p.name.startswith(".") and (p / "SKILL.md").is_file()
+            ]
+            require(len(actual_pkgs) == EXPECTED_QWEN_PACKAGES,
+                    f"expected {EXPECTED_QWEN_PACKAGES} generated skill dirs on disk, found {len(actual_pkgs)}")
             require((output / "python-packaging/SKILL.md").is_file(), "missing python-packaging/SKILL.md on disk")
             require((output / "flow-status/SKILL.md").is_file(), "missing flow-status/SKILL.md on disk")
         print(result.stdout, end="")

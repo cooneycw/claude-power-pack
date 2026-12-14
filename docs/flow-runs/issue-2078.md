@@ -112,3 +112,48 @@ Host Codex Pass 1 on `0fff556b` surfaced 9 findings: equivalent lexical/physical
 | Wave role state | not applicable | no flow-wave state touched |
 | Home and temporary paths | will test | lexical + physical deferred paths, symlinked default-output overlap, foreign sibling symlinks, and direct/aliased `TMPDIR` inside managed packages |
 | Tool discovery | not applicable | no external tool discovery changed |
+
+<!-- flow-run n=3 id=7c9287b48ab240d4bc738f777898493b -->
+## Run 3
+
+- Run-id:            7c9287b48ab240d4bc738f777898493b
+- Run-start:         e09a4110d8c282621f1f74bc50c67445a9fc2adc
+- Necessity verdict: Still needed
+- Approval:          granted
+- Approver:          coordinator Pass 2 review remediation (#2078-A, 6 Codex findings)
+
+### Section B evidence
+Host Codex Pass 2 on `e09a4110` confirmed all HIGH findings resolved and identified 5 MEDIUM + 1 LOW findings: combined AGY+Codex+Qwen scratch isolation under protected `TMPDIR`, returning canonical resolved absolute paths from `safe_scratch_parent()` for relative/dotdot `TMPDIR`, propagating `EACCES`/`PermissionError` instead of skipping unreadable `chmod 000` legacy package dirs, tightening `bad-revision` diagnostic validation to parsed JSON reason fields, pinning full GOOD contract (including `selected`, `revision`, `examined_members`, and 31 on-disk packages) in `controls/qwen-skill-build`, and masking Markdown link destinations with balanced parens, spaces in angle brackets, or next-line reference definitions before prose slash rewriting.
+
+### Section C - the approved plan
+1. `lib/host_update/source.py` - add `home_protected_roots()`, return canonical absolute resolved path from `safe_scratch_parent()`, accept validated `scratch_parent` in `pinned_source()`, and propagate safe `TMPDIR` (unsetting `TEMP`/`TMP`) into `execute_snapshot()` child env.
+2. `lib/host_update/antigravity.py` - pass full `home_protected_roots(self.home)` + source + install root into `lib.antigravity_skills.build()`.
+3. `lib/host_update/codex.py` - allocate `cpp-codex-build-*` inside `safe_scratch_parent()` and propagate safe `TMPDIR` (unsetting `TEMP`/`TMP`) to child `codex-skill-sync.py`.
+4. `lib/host_update/qwen.py` - pass full `home_protected_roots(self.home)` + source + install root into `lib.qwen_skills.build()`.
+5. `lib/host_update/host.py` - only skip `ELOOP`/`ENOENT`/`ENOTDIR` during `CopyAdapter.legacy()` and propagate `EACCES`/permission errors as `AdapterError(..., exit_code=4)`.
+6. `lib/skill_command_builder.py` - mask inline destinations with balanced parens or angle-bracket spaces and multi-line reference definitions before prose `/family:cmd` rewriting.
+7. `scripts/cpp-host-update.py` - compute validated `scratch_parent` once for the full home+source protected set and pass it to both `pinned_source()` and `execute_snapshot()`.
+8. `controls/qwen-skill-install-fidelity/run-case.py` - parse JSON report on `bad-revision` and assert revision-unavailability wording inside parsed `reason` fields rather than raw JSON keys.
+9. `controls/qwen-skill-build/run-case.py` - verify `row["selected"]`, `row["revision"]`, `examined_members == expected_members > 0`, and 31 generated package directories with `SKILL.md` on disk for GOOD.
+10. `controls/qwen-skill-build/anchors/constructed-always-current.py` - emit 31 stub packages and full GOOD report fields while remaining blind on BAD/UNKNOWN cases.
+11. `controls/qwen-skill-build/control.json` - update pinned blind anchor sha256.
+12. `tests/test_qwen_skill_sync.py` - add regression tests for combined AGY+Codex+Qwen scratch isolation under protected `TMPDIR`, relative and harmless-`..` `TMPDIR`, and `chmod 000` legacy `boot` returning `unknown` (exit 4).
+13. `tests/test_qwen_command_skills.py` - add regression tests for balanced-paren URLs, angle-bracket spaced URLs, and next-line reference definitions containing `/family:cmd`.
+
+### Lanes for this change
+
+| Lane | Answer | Note |
+|---|---|---|
+| Checkout | will test | linked worktree and isolated fixture repos in pytest and controls |
+| Harness | not applicable | no `.claude/commands/**` edits |
+| Driver | not applicable | static skill packaging and managed-copy host updates only |
+| Coordination | not applicable | no kyle-lock coordination changes |
+| CI provider | not covered | Woodpecker PR CI runs after push |
+| Project state | not applicable | no project adoption state changes |
+| Toolchain version | not covered | host Python 3.11 / uv only |
+| Clone shape | not applicable | no git ref/shallow logic changed in Run 3 |
+| Run location | will test | invoked from the cpp root and from another directory with relative `TMPDIR=scratch` and harmless-`..` scratch paths |
+| Gate target | not covered | full finish gate held until Codex APPROVE |
+| Wave role state | not applicable | no flow-wave state touched |
+| Home and temporary paths | will test | combined AGY+Codex+Qwen scratch isolation under protected `TMPDIR`, relative/dotdot `TMPDIR`, and `chmod 000` legacy package permission propagation |
+| Tool discovery | not applicable | no external tool discovery changed |

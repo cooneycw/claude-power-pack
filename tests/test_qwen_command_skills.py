@@ -169,12 +169,16 @@ def test_qwen_slash_references_and_links_rewritten_in_prose_only(tmp_path: Path)
 
 
 def test_qwen_slash_rewriting_does_not_mutate_markdown_link_destinations(tmp_path: Path):
-    """Pass 1 finding #9: inline links and reference definitions containing /family:cmd
-    must keep their exact URL destinations while prose is rewritten."""
+    """Pass 1 finding #9 + Pass 2 finding #6: inline links (including balanced parens and
+    angle-bracketed spaced URLs) and single/multi-line reference definitions containing
+    /family:cmd must keep their exact URL destinations while prose is rewritten."""
     body = (
         b"---\ndescription: Link destination preservation\n---\n# A\n\n"
-        b"Run /fam:b or /fam:c, and see [test](https://example.org/?q=/fam:b) and [ref].\n\n"
+        b"Run /fam:b or /fam:c, and see [test](https://example.org/?q=/fam:b), "
+        b"[paren](https://example.org/test(x)?q=/fam:b), "
+        b"[spaced](<https://example.org/a b?q=/fam:b>), [ref], and [ref2].\n\n"
         b"[ref]: https://example.org/?q=/fam:c\n"
+        b"[ref2]:\n  https://example.org/?q=/fam:c\n"
     )
     revision = source(tmp_path, {".claude/commands/fam/a.md": body,
                                  ".claude/commands/fam/b.md": b"# B\n\nBeta.\n",
@@ -183,7 +187,10 @@ def test_qwen_slash_rewriting_does_not_mutate_markdown_link_destinations(tmp_pat
     text = {p.name: p for p in built.packages}["fam-a"].members["SKILL.md"].content.decode("utf-8")
     assert "Run /fam-b or /fam:c (not available on Qwen)," in text
     assert "[test](https://example.org/?q=/fam:b)" in text
+    assert "[paren](https://example.org/test(x)?q=/fam:b)" in text
+    assert "[spaced](<https://example.org/a b?q=/fam:b>)" in text
     assert "[ref]: https://example.org/?q=/fam:c" in text
+    assert "[ref2]:\n  https://example.org/?q=/fam:c" in text
 
 
 def test_shared_updater_qwen_adapter_installs_command_skills_and_detects_drift(tmp_path: Path):
