@@ -2474,6 +2474,11 @@ def test_agy_option_b_tmpdir_inside_managed_package_causes_no_false_drift(
     managed_pkg = home / ".gemini" / "config" / "skills" / "boot"
     alias_tmp = tmp_path / "tmp-alias-to-boot"
     alias_tmp.symlink_to(managed_pkg, target_is_directory=True)
+    # Symlink to a nested dir under skills/ where `alias/../boot` lexically escapes skills/
+    # (normpath collapses it to tmp_path/boot) while physically resolving to skills/boot!
+    skills_alias = tmp_path / "tmp-alias-to-skills-sub"
+    skills_alias.symlink_to(home / ".gemini" / "config" / "skills" / "python-packaging", target_is_directory=True)
+    dotdot_into_boot = f"{skills_alias}/../boot"
     before = sorted(p.name for p in managed_pkg.iterdir())
     before_mtime_ns = managed_pkg.stat().st_mtime_ns
     ext_cwd = tmp_path / "ext"
@@ -2488,6 +2493,7 @@ def test_agy_option_b_tmpdir_inside_managed_package_causes_no_false_drift(
             for tmp_target, run_cwd in (
                 (managed_pkg, ext_cwd),
                 (alias_tmp, ext_cwd),
+                (dotdot_into_boot, ext_cwd),
                 (managed_pkg, managed_pkg),
             ):
                 env = {
@@ -2526,7 +2532,8 @@ def test_agy_option_b_tmpdir_inside_managed_package_causes_no_false_drift(
     finally:
         os.chmod(managed_pkg, 0o755)
 
-    # Also verify direct antigravity-skill-sync.py --host-check with cwd inside boot and unset/unsafe TMPDIR.
+    # Discriminating direct --host-check test:
+    # (a) cwd=boot + TMPDIR=alias/../boot stays clean and mutates zero bytes/mtime in boot.
     before_mtime_ns = managed_pkg.stat().st_mtime_ns
     sync_proc = subprocess.run(
         [
@@ -2540,11 +2547,38 @@ def test_agy_option_b_tmpdir_inside_managed_package_causes_no_false_drift(
             "--json",
         ],
         cwd=managed_pkg,
-        env={"PATH": os.environ["PATH"], "HOME": str(home), "TMPDIR": str(managed_pkg)},
+        env={"PATH": os.environ["PATH"], "HOME": str(home), "TMPDIR": dotdot_into_boot},
         capture_output=True,
         text=True,
         check=False,
     )
     assert sync_proc.returncode == 0, sync_proc.stderr
     assert managed_pkg.stat().st_mtime_ns == before_mtime_ns
+
+    # (b) When NO safe system scratch fallback exists and cwd=boot, must fail closed with
+    # structured exit-4 unknown JSON WITHOUT probing cwd (boot's mtime stays unchanged).
+    sync_script_str = str(checkout / "scripts" / "antigravity-skill-sync.py")
+    fail_code = (
+        "import importlib.util, os, sys\n"
+        f"spec = importlib.util.spec_from_file_location('agy_sync', {sync_script_str!r})\n"
+        "mod = importlib.util.module_from_spec(spec)\n"
+        "spec.loader.exec_module(mod)\n"
+        "mod._SCRATCH_FALLBACKS = ()\n"
+        f"rc = mod.main(['--host-check', '--source-root', {str(checkout)!r}, '--home', {str(home)!r}, '--json'])\n"
+        "sys.exit(rc)\n"
+    )
+    fail_proc = subprocess.run(
+        [sys.executable, "-c", fail_code],
+        cwd=managed_pkg,
+        env={"PATH": os.environ["PATH"], "HOME": str(home), "TMPDIR": dotdot_into_boot},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert fail_proc.returncode == 4, (fail_proc.returncode, fail_proc.stdout, fail_proc.stderr)
+    assert "Traceback" not in fail_proc.stderr
+    fail_doc = json.loads(fail_proc.stdout)
+    assert fail_doc["exit_code"] == 4
+    assert fail_doc["results"][0]["after"]["state"] == "unknown"
+    assert managed_pkg.stat().st_mtime_ns == before_mtime_ns, "cwd=boot was probed when no safe scratch existed"
 

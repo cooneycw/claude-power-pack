@@ -231,8 +231,9 @@ emit_skip() {
 [ -n "$CHECKOUT" ] || emit_skip "no CPP checkout found - nothing to inspect"
 
 # Keep scratch dirs (Codex mktemp -d, AGY parser tempdir, etc.) outside the
-# inspected host roots and checkout (#1892). Check both lexical and physical
-# containment before probing or writing anywhere.
+# inspected host roots and checkout (#1892). Check BOTH physical resolution of
+# the raw path (os.path.realpath BEFORE normpath) AND lexical normalization.
+SAFE_SCRATCH_AVAILABLE=1
 if command -v python3 >/dev/null 2>&1; then
     SAFE_TMPDIR="$(python3 -c '
 import os, sys
@@ -244,10 +245,11 @@ roots = [r for r in (
     checkout,
 ) if r]
 def inside(cand, root):
-    for c, r in (
+    pairs = (
+        (os.path.realpath(cand), os.path.realpath(root)),
         (os.path.normpath(os.path.abspath(cand)), os.path.normpath(os.path.abspath(root))),
-        (os.path.realpath(os.path.normpath(os.path.abspath(cand))), os.path.realpath(os.path.normpath(os.path.abspath(root)))),
-    ):
+    )
+    for c, r in pairs:
         try:
             if os.path.commonpath([c, r]) == r:
                 return True
@@ -264,6 +266,9 @@ for cand in (os.environ.get("TMPDIR"), os.environ.get("TEMP"), os.environ.get("T
     if [ -n "$SAFE_TMPDIR" ]; then
         export TMPDIR="$SAFE_TMPDIR"
         unset TEMP TMP
+    else
+        SAFE_SCRATCH_AVAILABLE=0
+        unset TMPDIR TEMP TMP
     fi
 fi
 
@@ -768,6 +773,9 @@ if [ "$CODEX_MANAGED_INSTALLED" -gt 0 ]; then
         CODEX_SKILLS_EXPECTATION="unavailable (python3 not found)"
     elif [ ! -f "$CODEX_GENERATOR" ]; then
         CODEX_SKILLS_EXPECTATION="unavailable (no scripts/codex-skill-sync.py in the checkout)"
+    elif [ "$SAFE_SCRATCH_AVAILABLE" -ne 1 ]; then
+        CODEX_EXPECT_TMP=""
+        CODEX_SKILLS_EXPECTATION="unavailable (no safe scratch directory outside inspected roots)"
     elif ! CODEX_EXPECT_TMP="$(mktemp -d 2>/dev/null)"; then
         CODEX_EXPECT_TMP=""
         CODEX_SKILLS_EXPECTATION="unavailable (could not create a temp directory)"

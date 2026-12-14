@@ -22,9 +22,10 @@ from lib.host_update.models import Action, AdapterResult, Inspection, Request, R
 
 
 def _inside_root(candidate: str, root: Path) -> bool:
+    """Check physical resolution of raw path BEFORE normpath, plus lexical normalization."""
     for c_path, r_path in (
+        (os.path.realpath(candidate), os.path.realpath(str(root))),
         (os.path.normpath(os.path.abspath(candidate)), os.path.normpath(os.path.abspath(str(root)))),
-        (os.path.realpath(os.path.normpath(os.path.abspath(candidate))), os.path.realpath(str(root))),
     ):
         try:
             if os.path.commonpath([c_path, r_path]) == r_path:
@@ -34,7 +35,12 @@ def _inside_root(candidate: str, root: Path) -> bool:
     return False
 
 
-def _isolate_scratch_tmpdir(home: Path, source: Path) -> None:
+_SCRATCH_FALLBACKS: tuple[str, ...] = ("/tmp", "/var/tmp")
+
+
+def _isolate_scratch_tmpdir(
+    home: Path, source: Path, *, fallbacks: tuple[str, ...] | None = None
+) -> None:
     """Keep parser scratch directories outside the inspected AGY root and source tree (#1892).
 
     Selects an explicit verified scratch directory without calling tempfile.gettempdir()
@@ -46,7 +52,7 @@ def _isolate_scratch_tmpdir(home: Path, source: Path) -> None:
         val = os.environ.get(var)
         if val and val not in candidates:
             candidates.append(val)
-    for fallback in ("/tmp", "/var/tmp"):
+    for fallback in (_SCRATCH_FALLBACKS if fallbacks is None else fallbacks):
         if fallback not in candidates:
             candidates.append(fallback)
     for cand in candidates:
