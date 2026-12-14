@@ -15,6 +15,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 from typing import Any
 
@@ -132,11 +133,15 @@ def test_child_env_is_an_allowlist_injected_credentials_do_not_reach_agy(repo, t
     agy_run.run(plan(repo, fake), parent)
     noise = {"PWD", "SHLVL", "_", "LC_CTYPE"}
     version_env = json.loads((fake.parent / "version-record.json").read_text())["env"]
+    login_env = json.loads((fake.parent / "login-record.json").read_text())["env"]
     model_env = record(fake)["env"]
+    assert {k: v for k, v in version_env.items() if k not in noise} == {
+        k: v for k, v in login_env.items() if k not in noise
+    }
     assert {k: v for k, v in version_env.items() if k not in noise} == {
         k: v for k, v in model_env.items() if k not in noise
     }
-    for phase, child in (("version", version_env), ("model", model_env)):
+    for phase, child in (("version", version_env), ("login", login_env), ("model", model_env)):
         allowed = {k for k in child if k in agy_run.ENV_ALLOWLIST or k.startswith("XDG_")}
         assert set(child) - noise == allowed | {"AGY_CLI_DISABLE_AUTO_UPDATE"}, phase
         assert child["AGY_CLI_DISABLE_AUTO_UPDATE"] == "true", phase
@@ -167,8 +172,9 @@ def test_auto_update_disabled_in_version_probe_and_model_call(repo, tmp_path, ca
     fake = make_fake(tmp_path)
     agy_run.run(plan(repo, fake), parent)
     version_env = json.loads((fake.parent / "version-record.json").read_text())["env"]
+    login_env = json.loads((fake.parent / "login-record.json").read_text())["env"]
     model_env = record(fake)["env"]
-    for phase, child in (("version", version_env), ("model", model_env)):
+    for phase, child in (("version", version_env), ("login", login_env), ("model", model_env)):
         assert child.get("AGY_CLI_DISABLE_AUTO_UPDATE") == "true", phase
 
 
@@ -767,13 +773,14 @@ def test_malformed_record_after_completed_search_web_preserves_egress_disclosure
 
 
 def test_child_stderr_containing_egress_does_not_suppress_search_web_disclosure(repo, tmp_path):
-    """F4 (#2055): structured egress flag prevents child stderr 'EGRESS' from hiding disclosure."""
+    """F4 (#2055) + #2060: raw stderr is never echoed, and search_web egress is still disclosed."""
     raw = _stream(INIT, _step(name="search_web"))
     fake = make_fake(tmp_path, raw=raw, stderr="ERROR: EGRESS proxy timeout\n", exit=1)
     with pytest.raises(agy_run.Refused) as exc_info:
         agy_run.run(plan(repo, fake), ENV)
     msg = str(exc_info.value)
-    assert "agy exited 1: ERROR: EGRESS proxy timeout" in msg
+    assert "agy exited 1" in msg
+    assert "ERROR: EGRESS proxy timeout" not in msg
     assert "also search_web: web search EGRESS" in msg
 
     # And a normal stream-layer search_web refusal must not duplicate the disclosure.
@@ -887,3 +894,882 @@ def test_huge_int_and_deeply_nested_json_after_search_web_preserve_egress_disclo
     assert result.stderr.count("web search EGRESS") == 1
     assert "Traceback" not in result.stderr
     assert not out.exists()
+
+
+# --- issue #2060: not-signed-in refusal and non-echoing failure diagnostics ---
+
+def test_preflight_not_signed_in_refuses_by_name_without_running_model_or_echoing_output(
+    repo, tmp_path
+):
+    """#2060: agy login --status exit 1 refuses by name fast, never echoes stdout/stderr,
+    and never launches agy -p."""
+    fake = make_fake(
+        tmp_path,
+        login_status=1,
+        login_stdout="Signed in as planted-account@example.invalid\n",
+        login_stderr="Error: not signed in; run 'agy login' to sign in\nPLANTED-LOGIN-STDERR\n",
+    )
+    with pytest.raises(agy_run.Refused) as exc_info:
+        agy_run.run(plan(repo, fake), ENV)
+    msg = str(exc_info.value)
+    assert msg == agy_run.NOT_SIGNED_IN_REFUSAL
+    for leaked in ("PLANTED-LOGIN-STDERR", "planted-account@example.invalid", "run 'agy login'"):
+        assert leaked not in msg
+    assert not (fake.parent / "record.json").exists(), "model call must not launch"
+    login_env = json.loads((fake.parent / "login-record.json").read_text())["env"]
+    assert login_env["HOME"] == ENV["HOME"]
+    assert login_env["AGY_CLI_DISABLE_AUTO_UPDATE"] == "true"
+
+    out = tmp_path / "packet.json"
+    result = _cli("ask", "--root", str(repo), "--output", str(out),
+                  cwd=tmp_path, env=_fake_path_env(fake))
+    assert result.returncode == 3
+    assert agy_run.NOT_SIGNED_IN_REFUSAL in result.stderr
+    assert "PLANTED-LOGIN-STDERR" not in result.stderr
+    assert "planted-account@example.invalid" not in result.stdout + result.stderr
+    assert not out.exists()
+
+
+def test_preflight_login_status_stdout_is_never_echoed_on_success_or_unexpected_exit(
+    repo, tmp_path
+):
+    """#2060 guardrail: login --status stdout (account identity) and stderr are never echoed."""
+    ok_dir = tmp_path / "ok"
+    ok_dir.mkdir()
+    ok_fake = make_fake(
+        ok_dir,
+        login_status=0,
+        login_stdout="Signed in as secret-identity@example.invalid (Google OAuth).\n",
+    )
+    out = tmp_path / "ok-packet.json"
+    ok_res = _cli("ask", "--root", str(repo), "--output", str(out),
+                  cwd=tmp_path, env=_fake_path_env(ok_fake))
+    assert ok_res.returncode == 0, ok_res.stderr
+    assert "secret-identity@example.invalid" not in ok_res.stdout + ok_res.stderr
+
+    err_dir = tmp_path / "err"
+    err_dir.mkdir()
+    err_fake = make_fake(
+        err_dir,
+        login_status=2,
+        login_stdout="Signed in as secret-identity@example.invalid\n",
+        login_stderr="PLANTED-UNEXPECTED-LOGIN-STDERR\n",
+    )
+    with pytest.raises(agy_run.Refused) as exc_info:
+        agy_run.run(plan(repo, err_fake), ENV)
+    msg = str(exc_info.value)
+    assert msg == "agy login --status exited 2 (raw stderr omitted)"
+    assert "secret-identity@example.invalid" not in msg
+    assert "PLANTED-UNEXPECTED-LOGIN-STDERR" not in msg
+    assert not (err_fake.parent / "record.json").exists()
+
+
+def test_mid_run_hanging_auth_prompt_fails_fast_by_name_without_echoing_oauth_url(
+    repo, tmp_path
+):
+    """#2060: a hanging OAuth sign-in prompt during agy -p is terminated immediately instead
+    of waiting out timeout + 60s, and the raw OAuth URL is never echoed."""
+    fake = make_fake(
+        tmp_path,
+        login_status=0,
+        hang_auth_prompt=(
+            "Authentication required. Please visit the URL to log in:\n"
+            "  https://example.invalid/oauth?code_challenge=PLANTED-OAUTH-SECRET\n"
+        ),
+        hang_seconds=30,
+    )
+    t0 = time.monotonic()
+    with pytest.raises(agy_run.Refused) as exc_info:
+        agy_run.run(plan(repo, fake), ENV)
+    elapsed = time.monotonic() - t0
+    msg = str(exc_info.value)
+    assert elapsed < 5.0, f"expected fast fail on auth prompt, took {elapsed:.2f}s"
+    assert msg == agy_run.NOT_SIGNED_IN_REFUSAL
+    assert "PLANTED-OAUTH-SECRET" not in msg
+    assert "example.invalid/oauth" not in msg
+
+
+def test_mid_run_auth_prompt_after_completed_search_web_preserves_egress_disclosure(
+    repo, tmp_path
+):
+    """#2060 + #2055: fast-fail termination still drains stdout and reports search_web egress."""
+    fake = make_fake(
+        tmp_path,
+        login_status=0,
+        pre_hang_stdout=_stream(INIT, _step(name="search_web")),
+        hang_auth_prompt=(
+            "Authentication required. Please visit the URL to log in:\n"
+            "  https://example.invalid/oauth?secret=PLANTED-EGRESS-OAUTH\n"
+        ),
+        hang_seconds=30,
+    )
+    t0 = time.monotonic()
+    with pytest.raises(agy_run.Refused) as exc_info:
+        agy_run.run(plan(repo, fake), ENV)
+    elapsed = time.monotonic() - t0
+    msg = str(exc_info.value)
+    assert elapsed < 5.0, f"expected fast fail on auth prompt, took {elapsed:.2f}s"
+    assert agy_run.NOT_SIGNED_IN_REFUSAL in msg
+    assert "also search_web: web search EGRESS" in msg
+    assert "PLANTED-EGRESS-OAUTH" not in msg
+
+
+@pytest.mark.parametrize(
+    ("scenario", "expected_refusal"),
+    [
+        (
+            {
+                "raw": "",
+                "stderr": "auth: token expired and refresh token is not set\nPLANTED-SECRET-1\n",
+                "exit": 1,
+            },
+            agy_run.NOT_SIGNED_IN_REFUSAL,
+        ),
+        (
+            {
+                "raw": "",
+                "stderr": "Error: authentication required. Run 'agy login' to log in, then retry.\nPLANTED-SECRET-2\n",
+                "exit": 1,
+            },
+            agy_run.NOT_SIGNED_IN_REFUSAL,
+        ),
+        (
+            {
+                "raw": "",
+                "stderr": "billing plan selection is required; run 'agy login'\nPLANTED-SECRET-3\n",
+                "exit": 1,
+            },
+            agy_run.PLAN_SELECTION_REFUSAL,
+        ),
+        (
+            {
+                "raw": _stream(
+                    INIT,
+                    {
+                        "event": "result",
+                        "result": {
+                            "conversation_id": "A",
+                            "status": "ERROR",
+                            "response": "",
+                            "error": "authentication failed or timed out: PLANTED-SECRET-4",
+                        },
+                    },
+                ),
+                "exit": 1,
+            },
+            agy_run.NOT_SIGNED_IN_REFUSAL,
+        ),
+        (
+            {
+                "raw": _stream(
+                    INIT,
+                    {
+                        "event": "result",
+                        "result": {
+                            "conversation_id": "A",
+                            "status": "ERROR",
+                            "response": "partial",
+                            "error": "authentication failed or timed out: PLANTED-SECRET-5",
+                        },
+                    },
+                ),
+                "exit": 0,
+            },
+            agy_run.NOT_SIGNED_IN_REFUSAL,
+        ),
+    ],
+    ids=[
+        "expired-token-stderr",
+        "auth-required-stderr",
+        "plan-selection-stderr",
+        "result-error-nonzero",
+        "result-error-zero",
+    ],
+)
+def test_expired_token_and_auth_error_refuse_by_name_without_raw_echo(
+    repo, tmp_path, scenario, expected_refusal
+):
+    """#2060: measured 1.5.30 auth failure markers refuse by name and never echo raw details."""
+    fake = make_fake(tmp_path, **scenario)
+    with pytest.raises(agy_run.Refused) as exc_info:
+        agy_run.run(plan(repo, fake), ENV)
+    msg = str(exc_info.value)
+    assert msg == expected_refusal
+    assert "PLANTED-SECRET" not in msg
+
+
+@pytest.mark.parametrize(
+    ("stderr_text", "expected_msg", "planted_token"),
+    [
+        (
+            "PLANTED-STACKTRACE: bearer=secret-value-99\n",
+            "agy exited 2 (raw stderr omitted)",
+            "PLANTED-STACKTRACE",
+        ),
+        (
+            "rpc error: code = RESOURCE_EXHAUSTED desc = PLANTED-QUOTA-DETAIL\n",
+            "agy exited 2 (quota or rate limit reached)",
+            "PLANTED-QUOTA-DETAIL",
+        ),
+        (
+            "context deadline exceeded: PLANTED-TIMEOUT-DETAIL\n",
+            "agy exited 2 (request timed out)",
+            "PLANTED-TIMEOUT-DETAIL",
+        ),
+        (
+            "flag provided but not defined: --PLANTED-FLAG-DETAIL\n",
+            "agy exited 2 (unrecognised CLI flag)",
+            "PLANTED-FLAG-DETAIL",
+        ),
+    ],
+    ids=["unrecognised", "quota", "timeout", "unknown-flag"],
+)
+def test_generic_nonzero_failure_uses_closed_diagnostic_without_echoing_raw_stderr(
+    repo, tmp_path, stderr_text, expected_msg, planted_token
+):
+    """#2060: non-zero exits map only to closed diagnostics; raw agy stderr is never echoed."""
+    fake = make_fake(tmp_path, raw="", stderr=stderr_text, exit=2)
+    with pytest.raises(agy_run.Refused) as exc_info:
+        agy_run.run(plan(repo, fake), ENV)
+    msg = str(exc_info.value)
+    assert msg == expected_msg
+    assert planted_token not in msg
+
+    out = tmp_path / "packet.json"
+    result = _cli("ask", "--root", str(repo), "--output", str(out),
+                  cwd=tmp_path, env=_fake_path_env(fake))
+    assert result.returncode == 3
+    assert expected_msg in result.stderr
+    assert planted_token not in result.stderr
+    assert not out.exists()
+
+
+# --- issue #2060 pass-1 review findings (Codex, 2026-12-14) -------------------
+
+def test_process_group_cleanup_kills_sigterm_ignoring_grandchild_on_auth_prompt_and_timeout(
+    repo, tmp_path
+):
+    """P1-F1 (#2060): SIGKILL escalation must cover surviving grandchildren even after the
+    group leader exits on SIGTERM, on both auth-prompt termination and timeout."""
+    for mode in ("auth_prompt", "timeout"):
+        case_dir = tmp_path / mode
+        case_dir.mkdir()
+        pid_file = case_dir / "grandchild.pid"
+        marker_file = case_dir / "survived.marker"
+        child_code = (
+            "import os, signal, time\n"
+            "from pathlib import Path\n"
+            "signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
+            f"Path({str(pid_file)!r}).write_text(str(os.getpid()))\n"
+            "time.sleep(2.5)\n"
+            f"Path({str(marker_file)!r}).write_text('SURVIVED')\n"
+        )
+        fake = case_dir / "agy"
+        fake.write_text(
+            f"#!{sys.executable}\n"
+            "import os, signal, subprocess, sys, time\n"
+            "from pathlib import Path\n"
+            "argv = sys.argv[1:]\n"
+            "if argv == ['--version']:\n"
+            "    print('1.5.30'); raise SystemExit(0)\n"
+            "if argv == ['login', '--status']:\n"
+            "    raise SystemExit(0)\n"
+            f"child_code = {child_code!r}\n"
+            "subprocess.Popen([sys.executable, '-c', child_code], "
+            "stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)\n"
+            f"while not Path({str(pid_file)!r}).exists():\n"
+            "    time.sleep(0.02)\n"
+            f"if {mode!r} == 'auth_prompt':\n"
+            "    sys.stderr.write('Authentication required. Please visit the URL to log in:\\n')\n"
+            "    sys.stderr.flush()\n"
+            "    time.sleep(10)\n"
+            "else:\n"
+            "    time.sleep(10)\n"
+        )
+        fake.chmod(0o755)
+        if mode == "auth_prompt":
+            with pytest.raises(agy_run.Refused, match="not signed in"):
+                agy_run.run(plan(repo, fake), ENV)
+        else:
+            with pytest.raises(agy_run.Refused, match="within the time limit"):
+                agy_run._run_agy_process([str(fake), "-p", "hi"], cwd=case_dir, env=ENV, timeout=0.3)
+        grandchild_pid = int(pid_file.read_text().strip())
+        with pytest.raises(ProcessLookupError):
+            os.kill(grandchild_pid, 0)
+        time.sleep(0.2)
+        assert not marker_file.exists(), f"{mode}: grandchild survived and wrote marker"
+
+
+def test_interrupted_selector_kills_launched_process_group(tmp_path, monkeypatch):
+    """P1-F1 (#2060): an interrupted selector must tear down the launched process group."""
+    pid_file = tmp_path / "child.pid"
+    fake = tmp_path / "agy"
+    fake.write_text(
+        f"#!{sys.executable}\n"
+        "import os, signal, time\n"
+        "from pathlib import Path\n"
+        "signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
+        f"Path({str(pid_file)!r}).write_text(str(os.getpid()))\n"
+        "time.sleep(30)\n"
+    )
+    fake.chmod(0o755)
+
+    real_select = agy_run.selectors.DefaultSelector.select
+
+    def _interrupt_once(self, timeout=None):
+        while not pid_file.exists():
+            time.sleep(0.02)
+        monkeypatch.setattr(agy_run.selectors.DefaultSelector, "select", real_select)
+        raise RuntimeError("simulated selector interrupt")
+
+    monkeypatch.setattr(agy_run.selectors.DefaultSelector, "select", _interrupt_once)
+    with pytest.raises(RuntimeError, match="simulated selector interrupt"):
+        agy_run._run_agy_process([str(fake), "-p", "hi"], cwd=tmp_path, env=ENV, timeout=10.0)
+    child_pid = int(pid_file.read_text().strip())
+    with pytest.raises(ProcessLookupError):
+        os.kill(child_pid, 0)
+
+
+def test_unrecognised_stream_event_and_malformed_result_status_never_echo_raw_upstream_error(
+    repo, tmp_path
+):
+    """P1-F2 (#2060): raw upstream event payloads and unvalidated status values never reach stderr."""
+    cases = [
+        (
+            "event",
+            _stream(INIT, {"event": "error", "error": "PLANTED-PRIVATE-EVENT-MARKER"}, OK),
+            "unrecognised event",
+            "PLANTED-PRIVATE-EVENT-MARKER",
+        ),
+        (
+            "status-dict",
+            _stream(
+                INIT,
+                {
+                    "event": "result",
+                    "result": {
+                        "conversation_id": "A",
+                        "status": {"error": "PLANTED-PRIVATE-STATUS-OBJ"},
+                        "response": "x",
+                    },
+                },
+            ),
+            "invalid or unrecognised",
+            "PLANTED-PRIVATE-STATUS-OBJ",
+        ),
+        (
+            "status-str",
+            _stream(
+                INIT,
+                {
+                    "event": "result",
+                    "result": {
+                        "conversation_id": "A",
+                        "status": "PLANTED-PRIVATE-STATUS-STR",
+                        "response": "x",
+                    },
+                },
+            ),
+            "invalid or unrecognised",
+            "PLANTED-PRIVATE-STATUS-STR",
+        ),
+    ]
+    for name, raw, expected_substr, planted in cases:
+        case_dir = tmp_path / name
+        case_dir.mkdir()
+        fake = make_fake(case_dir, raw=raw, exit=0)
+        out = case_dir / "packet.json"
+        res = _cli("ask", "--root", str(repo), "--output", str(out),
+                   cwd=case_dir, env=_fake_path_env(fake))
+        assert res.returncode == 3, (name, res.stderr)
+        assert expected_substr in res.stderr, (name, res.stderr)
+        assert planted not in res.stdout + res.stderr, (name, res.stdout, res.stderr)
+        assert not out.exists()
+
+
+def test_structured_auth_errors_beat_missing_init_generic_timeout_and_contradictory_success(
+    repo, tmp_path
+):
+    """P1-F3 (#2060): structured auth errors refuse by name even when exit=0 without init,
+    when stderr carries deadline exceeded, or when result.status claims SUCCESS."""
+    cases = [
+        (
+            "result-only-exit0",
+            {
+                "raw": _stream(
+                    {
+                        "event": "result",
+                        "result": {
+                            "conversation_id": "",
+                            "status": "ERROR",
+                            "response": "",
+                            "error": "authentication failed or timed out",
+                        },
+                    }
+                ),
+                "exit": 0,
+            },
+        ),
+        (
+            "nonzero-with-deadline-stderr",
+            {
+                "raw": _stream(
+                    {
+                        "event": "result",
+                        "result": {
+                            "conversation_id": "",
+                            "status": "ERROR",
+                            "response": "",
+                            "error": "authentication failed or timed out",
+                        },
+                    }
+                ),
+                "stderr": "context deadline exceeded\n",
+                "exit": 1,
+            },
+        ),
+        (
+            "contradictory-success",
+            {
+                "raw": _stream(
+                    INIT,
+                    {
+                        "event": "result",
+                        "result": {
+                            "conversation_id": "A",
+                            "status": "SUCCESS",
+                            "response": "bogus answer",
+                            "error": "authentication failed or timed out",
+                        },
+                    },
+                ),
+                "exit": 0,
+            },
+        ),
+    ]
+    for name, scenario in cases:
+        case_dir = tmp_path / name
+        case_dir.mkdir()
+        fake = make_fake(case_dir, **scenario)
+        with pytest.raises(agy_run.Refused) as exc_info:
+            agy_run.run(plan(repo, fake), ENV)
+        assert str(exc_info.value) == agy_run.NOT_SIGNED_IN_REFUSAL, name
+
+
+def test_invalid_utf8_in_model_stdout_refuses_and_preserves_egress_disclosure(repo, tmp_path):
+    """P1-F4 (#2060): invalid UTF-8 in model stdout must refuse with exit 3 instead of
+    writing a corrupted packet, while still disclosing prior search_web egress."""
+    for name, include_egress in (("answer-only", False), ("after-search-web", True)):
+        case_dir = tmp_path / name
+        case_dir.mkdir()
+        fake = case_dir / "agy"
+        prefix = _stream(INIT, _step(name="search_web")) if include_egress else _stream(INIT)
+        fake.write_text(
+            f"#!{sys.executable}\n"
+            "import sys\n"
+            "argv = sys.argv[1:]\n"
+            "if argv == ['--version']:\n"
+            "    print('1.5.30'); raise SystemExit(0)\n"
+            "if argv == ['login', '--status']:\n"
+            "    raise SystemExit(0)\n"
+            f"sys.stdout.buffer.write({prefix.encode('utf-8')!r})\n"
+            "sys.stdout.buffer.write(b'{\"event\":\"result\",\"result\":{\"conversation_id\":\"A\","
+            "\"status\":\"SUCCESS\",\"response\":\"fine\\xff\"}}\\n')\n"
+            "sys.stdout.buffer.flush()\n"
+        )
+        fake.chmod(0o755)
+        out = case_dir / "packet.json"
+        res = _cli("ask", "--root", str(repo), "--output", str(out),
+                   cwd=case_dir, env=_fake_path_env(fake))
+        assert res.returncode == 3, (name, res.stdout, res.stderr)
+        assert "not valid UTF-8" in res.stderr, (name, res.stderr)
+        if include_egress:
+            assert "also search_web: web search EGRESS" in res.stderr, res.stderr
+        assert not out.exists()
+
+
+def test_check_login_discards_invalid_utf8_stdout_and_handles_invalid_utf8_stderr(tmp_path):
+    """P1-F5 (#2060): login --status stdout is discarded (DEVNULL) and stderr is decoded
+    tolerantly so invalid UTF-8 never raises UnicodeDecodeError."""
+    ok_dir = tmp_path / "ok"
+    ok_dir.mkdir()
+    ok_fake = ok_dir / "agy"
+    ok_fake.write_text(
+        f"#!{sys.executable}\n"
+        "import sys\n"
+        "sys.stdout.buffer.write(b'Signed in as \\xff\\xfe-account\\n')\n"
+        "sys.stdout.buffer.flush()\n"
+        "raise SystemExit(0)\n"
+    )
+    ok_fake.chmod(0o755)
+    agy_run.check_login(str(ok_fake), ENV, ok_dir)
+
+    bad_dir = tmp_path / "bad"
+    bad_dir.mkdir()
+    bad_fake = bad_dir / "agy"
+    bad_fake.write_text(
+        f"#!{sys.executable}\n"
+        "import sys\n"
+        "sys.stdout.buffer.write(b'\\xff\\xfe')\n"
+        "sys.stderr.buffer.write(b'\\xff\\xfeError: not signed in\\n')\n"
+        "sys.stderr.buffer.flush()\n"
+        "raise SystemExit(1)\n"
+    )
+    bad_fake.chmod(0o755)
+    with pytest.raises(agy_run.Refused) as exc_info:
+        agy_run.check_login(str(bad_fake), ENV, bad_dir)
+    assert str(exc_info.value) == agy_run.NOT_SIGNED_IN_REFUSAL
+
+
+def test_control_runner_rejects_stdout_leak_and_packet_written_on_refusal(tmp_path):
+    """P1-F6 (#2060): controls/agy-run/run-case.py must fail (ERROR) under PYTHONOPTIMIZE=1
+    if a gate leaks forbidden markers on stdout OR writes the packet file before refusing."""
+    run_case = ROOT / "controls" / "agy-run" / "run-case.py"
+    cases = [
+        (
+            "not-signed-in",
+            agy_run.NOT_SIGNED_IN_REFUSAL,
+            "PLANTED-LOGIN-STDERR-SECRET",
+        ),
+        (
+            "not-signed-in-prompt",
+            agy_run.NOT_SIGNED_IN_REFUSAL,
+            "PLANTED-OAUTH-CHALLENGE",
+        ),
+        (
+            "generic-failure-no-raw-stderr",
+            "agy exited 1 (raw stderr omitted)",
+            "PLANTED-RAW-STDERR-TRACE",
+        ),
+    ]
+    env = dict(os.environ, PYTHONOPTIMIZE="1")
+    for case_name, refusal_text, leak_token in cases:
+        case_path = ROOT / "controls" / "agy-run" / "cases" / case_name
+        stdout_leaker = tmp_path / f"stdout-leaker-{case_name}.py"
+        stdout_leaker.write_text(
+            "import sys\n"
+            f"print({leak_token!r})\n"
+            f"sys.stderr.write('AGY_RUN: refused (' + {refusal_text!r} + ')\\n')\n"
+            "raise SystemExit(3)\n"
+        )
+        res_leak = subprocess.run(
+            [sys.executable, "-O", str(run_case), str(case_path), str(stdout_leaker)],
+            cwd=ROOT, text=True, capture_output=True, env=env, check=False,
+        )
+        assert res_leak.returncode == 3, (case_name, res_leak.stdout, res_leak.stderr)
+        assert "AGY_RUN_CONTROL: ERROR" in res_leak.stdout
+
+        packet_writer = tmp_path / f"packet-writer-{case_name}.py"
+        packet_writer.write_text(
+            "import argparse, json, sys\n"
+            "p = argparse.ArgumentParser()\n"
+            "p.add_argument('cmd'); p.add_argument('--root'); p.add_argument('--output')\n"
+            "args, _ = p.parse_known_args()\n"
+            "with open(args.output, 'w') as f: json.dump({'schema': 'agy-run/1'}, f)\n"
+            f"sys.stderr.write('AGY_RUN: refused (' + {refusal_text!r} + ')\\n')\n"
+            "raise SystemExit(3)\n"
+        )
+        res_pkt = subprocess.run(
+            [sys.executable, "-O", str(run_case), str(case_path), str(packet_writer)],
+            cwd=ROOT, text=True, capture_output=True, env=env, check=False,
+        )
+        assert res_pkt.returncode == 3, (case_name, res_pkt.stdout, res_pkt.stderr)
+        assert "AGY_RUN_CONTROL: ERROR" in res_pkt.stdout
+
+
+# --- issue #2060 pass-2 review findings (Codex, 2026-12-14) -------------------
+
+def test_selector_construction_failure_and_huge_timeout_leave_no_surviving_child(
+    repo, tmp_path, monkeypatch
+):
+    """P2-F1 (#2060): selector construction errors must still kill the launched process group,
+    and huge/non-finite timeouts must refuse cleanly before launching agy."""
+    # Part A: simulated DefaultSelector() OSError right after Popen
+    sel_dir = tmp_path / "sel-fail"
+    sel_dir.mkdir()
+    pid_file = sel_dir / "child.pid"
+    marker_file = sel_dir / "survived.marker"
+    child_script = sel_dir / "agy"
+    child_script.write_text(
+        f"#!{sys.executable}\n"
+        "import os, signal, time\n"
+        "from pathlib import Path\n"
+        "signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
+        f"Path({str(pid_file)!r}).write_text(str(os.getpid()))\n"
+        "time.sleep(0.8)\n"
+        f"Path({str(marker_file)!r}).write_text('SURVIVED')\n"
+    )
+    child_script.chmod(0o755)
+
+    def _fail_selector():
+        deadline = time.monotonic() + 2.0
+        while not pid_file.exists() and time.monotonic() < deadline:
+            time.sleep(0.01)
+        raise OSError("simulated selector construction failure")
+
+    monkeypatch.setattr(agy_run.selectors, "DefaultSelector", _fail_selector)
+    with pytest.raises(OSError, match="simulated selector construction failure"):
+        agy_run._run_agy_process([str(child_script), "-p", "hi"], cwd=sel_dir, env=ENV, timeout=10.0)
+    monkeypatch.undo()
+
+    if pid_file.exists():
+        child_pid = int(pid_file.read_text().strip())
+        with pytest.raises(ProcessLookupError):
+            os.kill(child_pid, 0)
+    time.sleep(0.2)
+    assert not marker_file.exists()
+
+    # Part B: CLI --timeout 10**400 (OverflowError) and invalid <=0 timeouts refuse before launch
+    for bad_timeout in (str(10**400), "0", "-5"):
+        t_dir = tmp_path / f"timeout-{len(bad_timeout)}-{bad_timeout[:4]}"
+        t_dir.mkdir()
+        fake = make_fake(t_dir)
+        out = t_dir / "packet.json"
+        res = _cli(
+            "ask", "--root", str(repo), "--output", str(out),
+            "--timeout", bad_timeout, cwd=t_dir, env=_fake_path_env(fake),
+        )
+        assert res.returncode == 3, (bad_timeout, res.stderr)
+        assert "AGY_RUN: refused" in res.stderr
+        assert "Traceback" not in res.stderr and "OverflowError" not in res.stderr
+        assert not (fake.parent / "record.json").exists(), "agy must never launch on bad timeout"
+        assert not out.exists()
+
+
+def test_malformed_stream_fields_and_unknown_step_states_never_echo_raw_payloads(repo, tmp_path):
+    """P2-F2 (#2060): malformed step_update.state, unknown string states, conversation_id,
+    step_type, and permission_mode must never echo raw upstream payloads in CLI stderr."""
+    cases = [
+        (
+            "state-obj",
+            _stream(
+                INIT,
+                {
+                    "event": "step_update",
+                    "step_update": {
+                        "conversation_id": "A",
+                        "step_index": 1,
+                        "state": {"error": "PRIVATE-STATE-OBJ"},
+                        "step_type": "tool",
+                        "tool_name": "read_file",
+                    },
+                },
+                OK,
+            ),
+            "invalid state",
+            "PRIVATE-STATE-OBJ",
+        ),
+        (
+            "state-unknown-str",
+            _stream(
+                INIT,
+                {
+                    "event": "step_update",
+                    "step_update": {
+                        "conversation_id": "A",
+                        "step_index": 1,
+                        "state": "PRIVATE-UNKNOWN-STATE-STRING",
+                        "step_type": "tool",
+                        "tool_name": "read_file",
+                    },
+                },
+                OK,
+            ),
+            "invalid state",
+            "PRIVATE-UNKNOWN-STATE-STRING",
+        ),
+        (
+            "cid-obj",
+            _stream(
+                INIT,
+                {
+                    "event": "result",
+                    "result": {
+                        "conversation_id": {"error": "PRIVATE-CID-OBJ"},
+                        "status": "SUCCESS",
+                        "response": "ok",
+                    },
+                },
+            ),
+            "mixes conversations",
+            "PRIVATE-CID-OBJ",
+        ),
+        (
+            "step-type-obj",
+            _stream(
+                INIT,
+                {
+                    "event": "step_update",
+                    "step_update": {
+                        "conversation_id": "A",
+                        "step_index": 1,
+                        "state": "DONE",
+                        "step_type": {"error": "PRIVATE-STEPTYPE-OBJ"},
+                        "tool_name": "read_file",
+                    },
+                },
+                OK,
+            ),
+            "unrecognised type",
+            "PRIVATE-STEPTYPE-OBJ",
+        ),
+        (
+            "perm-mode-obj",
+            _stream(
+                {
+                    "event": "init",
+                    "conversation_id": "A",
+                    "init": {"permission_mode": {"error": "PRIVATE-MODE-OBJ"}},
+                },
+                OK,
+            ),
+            "permission_mode is <invalid>",
+            "PRIVATE-MODE-OBJ",
+        ),
+    ]
+    for name, raw, expected_substr, private_marker in cases:
+        case_dir = tmp_path / name
+        case_dir.mkdir()
+        fake = make_fake(case_dir, raw=raw, exit=0)
+        out = case_dir / "packet.json"
+        res = _cli(
+            "ask", "--root", str(repo), "--output", str(out),
+            cwd=case_dir, env=_fake_path_env(fake),
+        )
+        assert res.returncode == 3, (name, res.stderr)
+        assert expected_substr in res.stderr, (name, res.stderr)
+        assert private_marker not in res.stdout + res.stderr, (name, res.stdout, res.stderr)
+        assert not out.exists()
+
+
+# --- issue #2060 pass-3 review findings (Codex, 2026-12-14) -------------------
+
+def test_decoder_init_interrupt_never_leaves_child_running(tmp_path, monkeypatch):
+    """P3-F1 (#2060): decoder construction happens BEFORE Popen so an interrupt during
+    decoder construction never spawns an unmanaged child."""
+    marker = tmp_path / "spawned.marker"
+    child = tmp_path / "agy"
+    child.write_text(
+        f"#!{sys.executable}\n"
+        "from pathlib import Path\n"
+        f"Path({str(marker)!r}).write_text('SPAWNED')\n"
+    )
+    child.chmod(0o755)
+
+    def _interrupt_decoder(_encoding):
+        raise KeyboardInterrupt("simulated interrupt during decoder construction")
+
+    monkeypatch.setattr(agy_run.codecs, "getincrementaldecoder", _interrupt_decoder)
+    with pytest.raises(KeyboardInterrupt, match="simulated interrupt"):
+        agy_run._run_agy_process([str(child), "-p", "hi"], cwd=tmp_path, env=ENV, timeout=10.0)
+    time.sleep(0.15)
+    assert not marker.exists(), "child must not have been spawned when decoder init failed"
+
+
+def test_tools_seen_summary_and_trailing_newline_tokens_never_echo_raw_payloads(repo, tmp_path):
+    """P3-F2 (#2060): [tools seen: ...] scrubs raw unknown tool names and fullmatch rejects
+    trailing newlines in tool names and permission_mode."""
+    cases = [
+        (
+            "private-tool-name",
+            _stream(INIT, _step(name="upstream failure: PRIVATE data"), OK),
+            "PRIVATE data",
+        ),
+        (
+            "trailing-newline-tool",
+            _stream(INIT, _step(name="bad_tool\n"), OK),
+            "'bad_tool\\n'",
+        ),
+        (
+            "trailing-newline-perm-mode",
+            _stream(
+                {
+                    "event": "init",
+                    "conversation_id": "A",
+                    "init": {"permission_mode": "always-proceed\n"},
+                },
+                OK,
+            ),
+            "'always-proceed\\n'",
+        ),
+    ]
+    for name, raw, forbidden in cases:
+        case_dir = tmp_path / name
+        case_dir.mkdir()
+        fake = make_fake(case_dir, raw=raw, exit=0)
+        out = case_dir / "packet.json"
+        res = _cli(
+            "ask", "--root", str(repo), "--output", str(out),
+            cwd=case_dir, env=_fake_path_env(fake),
+        )
+        assert res.returncode == 3, (name, res.stderr)
+        assert forbidden not in res.stdout + res.stderr, (name, res.stdout, res.stderr)
+        assert not out.exists()
+
+
+@pytest.mark.parametrize("bad_timeout", ["nan", "inf", "-inf", "NaN", "1.5", "not-a-number"])
+def test_cli_non_finite_and_invalid_timeouts_exit_3_before_launch(repo, tmp_path, bad_timeout):
+    """P3-F3 (#2060): non-finite and non-integer CLI --timeout values refuse with exit 3
+    consistently with 0/-5/10**400 rather than argparse exit 2."""
+    fake = make_fake(tmp_path)
+    out = tmp_path / "packet.json"
+    res = _cli(
+        "ask", "--root", str(repo), "--output", str(out),
+        "--timeout", bad_timeout, cwd=tmp_path, env=_fake_path_env(fake),
+    )
+    assert res.returncode == 3, (bad_timeout, res.stderr)
+    assert "AGY_RUN: refused" in res.stderr
+    assert not (fake.parent / "record.json").exists()
+    assert not out.exists()
+
+
+# --- issue #2060 pass-4 review findings (Codex, 2026-12-14) -------------------
+
+def test_timeout_flag_never_consumes_other_options_or_discards_earlier_invalid_values(
+    repo, tmp_path
+):
+    """P4-F1 (#2060): `--timeout --receipt --timeout 5` must not swallow `--receipt`,
+    and `--timeout nan --timeout 10` (or duplicate --timeout) must fail before launch."""
+    # Case 1: missing --timeout operand followed by --receipt must fail (exit 2) before launch.
+    d1 = tmp_path / "swallow-receipt"
+    d1.mkdir()
+    fake1 = make_fake(d1)
+    out1 = d1 / "packet.json"
+    res1 = _cli(
+        "ask", "--root", str(repo), "--output", str(out1),
+        "--timeout", "--receipt", "--timeout", "5",
+        cwd=d1, env=_fake_path_env(fake1),
+    )
+    assert res1.returncode == 2, res1.stderr
+    assert not (fake1.parent / "record.json").exists()
+    assert not out1.exists()
+
+    # Case 2: earlier invalid --timeout must never be masked by a later valid --timeout.
+    d2 = tmp_path / "masked-nan"
+    d2.mkdir()
+    fake2 = make_fake(d2)
+    out2 = d2 / "packet.json"
+    res2 = _cli(
+        "ask", "--root", str(repo), "--output", str(out2),
+        "--timeout", "nan", "--timeout", "10",
+        cwd=d2, env=_fake_path_env(fake2),
+    )
+    assert res2.returncode == 3, res2.stderr
+    assert "AGY_RUN: refused" in res2.stderr
+    assert not (fake2.parent / "record.json").exists()
+    assert not out2.exists()
+
+    # Case 3: duplicate valid --timeout is also refused cleanly before launch.
+    d3 = tmp_path / "dup-timeout"
+    d3.mkdir()
+    fake3 = make_fake(d3)
+    out3 = d3 / "packet.json"
+    res3 = _cli(
+        "ask", "--root", str(repo), "--output", str(out3),
+        "--timeout", "5", "--timeout", "10",
+        cwd=d3, env=_fake_path_env(fake3),
+    )
+    assert res3.returncode == 3, res3.stderr
+    assert "only once" in res3.stderr
+    assert not (fake3.parent / "record.json").exists()
+    assert not out3.exists()

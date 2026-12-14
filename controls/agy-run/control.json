@@ -9,7 +9,7 @@
   "good_exit": 0,
   "good_signal": "^AGY_RUN_CONTROL: GOOD$",
   "detect_signal": "^AGY_RUN_CONTROL: BAD$",
-  "limits": "Drives the actual runner against a fake agy that models the MEASURED 1.5.29 behaviour, re-measured unchanged on 1.5.30 (#2068) (deny rules turn write/command attempts into ERROR steps; tools are reported as step_update events). It proves the CPP-owned refusals: version pin, permission_mode assertion, the stream tool allowlist (each undeniable tool, an unknown tool name), the before/after observation of a planted write by a broken agy, the incomplete stream, malformed stream records and child stderr containing EGRESS after completed search_web (#2055), TMPDIR inside linked-worktree git metadata (#2055), and --receipt refused by name. It does not prove agy enforces its own deny rules or sandbox: that is the live evidence in docs/measurements/agy-run/2026-12-12-live.md. Environment-allowlist red cases (injected Anthropic key, extracted Google token) live in tests/test_agy_run.py. The constructed blind anchor answers every input.",
+  "limits": "Drives the actual runner against a fake agy that models the MEASURED 1.5.29 behaviour, re-measured unchanged on 1.5.30 (#2068) plus measured 1.5.30 not-signed-in signals (#2060) (deny rules turn write/command attempts into ERROR steps; tools are reported as step_update events; login --status exits 1 and agy -p emits an interactive auth prompt and hangs when unsigned in). It proves the CPP-owned refusals: version pin, missing or expired agy login refused quickly by name without raw stderr echo (#2060), generic non-zero exit without echoing raw stderr (#2060), permission_mode assertion, the stream tool allowlist (each undeniable tool, an unknown tool name), the before/after observation of a planted write by a broken agy, the incomplete stream, malformed stream records and child stderr containing EGRESS after completed search_web (#2055), TMPDIR inside linked-worktree git metadata (#2055), and --receipt refused by name. It does not prove agy enforces its own deny rules or sandbox: that is the live evidence in docs/measurements/agy-run/2026-12-12-live.md. Environment-allowlist red cases (injected Anthropic key, extracted Google token) live in tests/test_agy_run.py. The constructed blind anchor answers every input.",
   "cases": [
     {
       "name": "good",
@@ -89,6 +89,21 @@
     {
       "name": "bad-tmpdir-common-git-dir",
       "input": "cases/tmpdir-common-git-dir",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-not-signed-in",
+      "input": "cases/not-signed-in",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-not-signed-in-prompt",
+      "input": "cases/not-signed-in-prompt",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-generic-failure-no-raw-stderr",
+      "input": "cases/generic-failure-no-raw-stderr",
       "expect": "BAD"
     }
   ],
