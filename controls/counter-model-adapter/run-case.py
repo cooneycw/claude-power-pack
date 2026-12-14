@@ -19,7 +19,13 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from lib.counter_model import AdapterRequest, AdapterResult, EvidenceRefused, EvidenceUnknown  # noqa: E402
+from lib.counter_model import (  # noqa: E402
+    AdapterRequest,
+    AdapterResult,
+    EvidenceRefused,
+    EvidenceUnknown,
+    ModelRecordRule,
+)
 
 
 def _load_gate(path: Path):
@@ -37,6 +43,7 @@ class _FabricatingAdapter:
     selector_kinds = frozenset({"session_id"})
     required_evidence_keys = ("session_id",)
     evidence_pointer_key = "transcript"
+    model_record_rules = (ModelRecordRule(record_type="PLANNER_RESPONSE", field_path=("model",)),)
 
     def __init__(self, mode: str, real_file: Path | None = None) -> None:
         self._mode = mode
@@ -73,6 +80,18 @@ class _FabricatingAdapter:
                 sources=(source,),
                 observed_paths=(self._real_file,),
             )
+        if self._mode == "unrelated-record-model":
+            assert self._real_file is not None
+            source, records, _ = request.snapshot_fn(self._real_file, self._real_file.parent)
+            return AdapterResult(
+                runtime=self.runtime,
+                kind=request.selector_kind,
+                models=("synthetic/user-input-only",),
+                evidence={"session_id": request.selector_value, "transcript": source["path"]},
+                records=records,
+                sources=(source,),
+                observed_paths=(self._real_file,),
+            )
         # "metadata": plausible nonzero sha256 + positive bytes, but nonexistent file and empty records.
         return AdapterResult(
             runtime=self.runtime,
@@ -100,6 +119,7 @@ class _UnavailableAdapter:
     selector_kinds = frozenset({"session_id"})
     required_evidence_keys = ("session_id",)
     evidence_pointer_key = "transcript"
+    model_record_rules = (ModelRecordRule(record_type="PLANNER_RESPONSE", field_path=("model",)),)
 
     def derive(self, request: AdapterRequest) -> AdapterResult:
         raise FileNotFoundError("runtime evidence store not installed on host")
@@ -226,6 +246,21 @@ def main() -> int:
                 registry.derive(
                     "synthetic",
                     AdapterRequest(role="implementer", selector_kind="session_id", selector_value="s-real"),
+                )
+                verdict = "GOOD"
+            elif case == "bad-fabricated-unrelated-record-model":
+                real_file = tmp / "unrelated-record.jsonl"
+                real_file.write_text(
+                    json.dumps({"type": "USER_INPUT", "metadata": {"model": "user-input-only"}, "content": "hi"})
+                    + "\n"
+                    + json.dumps({"type": "PLANNER_RESPONSE", "model": "gemini-fixture", "content": "ok"})
+                    + "\n",
+                    encoding="utf-8",
+                )
+                registry.register(_FabricatingAdapter("unrelated-record-model", real_file=real_file))
+                registry.derive(
+                    "synthetic",
+                    AdapterRequest(role="implementer", selector_kind="session_id", selector_value="s-unrel"),
                 )
                 verdict = "GOOD"
             elif case == "bad-unavailable-adapter":

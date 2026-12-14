@@ -3192,10 +3192,27 @@ def validate(receipt: dict, source: str = "<receipt>", *, required: bool = False
                     "Claude session; the supervising session is the reviewer"
                 )
         elif "implementer_evidence" in receipt:
-            # On the default direction it is recorded ONLY for a Codex implementer
-            # (issue #1453), whose identity was read from its own thread's rollout.
+            # On the default direction it is recorded for a Codex implementer
+            # (issue #1453) or a registered custom runtime adapter on skipped receipts (#1929).
             # A Claude implementer is derived from its transcript and carries none.
-            if not implementers or any(not item.startswith("codex/") for item in implementers):
+            evidence = receipt.get("implementer_evidence")
+            ev_runtime = evidence.get("runtime") if isinstance(evidence, dict) else None
+            registry = _adapter_registry()
+            registered = (
+                registry.get(ev_runtime)
+                if isinstance(ev_runtime, str) and ev_runtime not in ("claude", "codex") and registry.has(ev_runtime)
+                else None
+            )
+            if registered is not None and status == "skipped":
+                if not implementers or any(not item.startswith(f"{ev_runtime}/") for item in implementers):
+                    bad.append(
+                        f"{source}: implementer does not match registered adapter runtime {ev_runtime!r}"
+                    )
+                elif not _names(evidence, (*registered.required_evidence_keys, registered.evidence_pointer_key)):
+                    bad.append(
+                        f"{source}: {ev_runtime} implementer_evidence missing required keys"
+                    )
+            elif not implementers or any(not item.startswith("codex/") for item in implementers):
                 bad.append(
                     f"{source}: 'implementer_evidence' on the default direction is "
                     "recorded only for a codex/ implementer (issue #1453); a Claude "
@@ -3717,28 +3734,43 @@ def cmd_write(args: argparse.Namespace) -> int:
         args.reviewer_evidence = None
 
     if not adapters:
-        side, ident, error = _implementer_source(args)
-        if error is not None:
-            print(f"counter-model-receipt: {error}", file=sys.stderr)
-            return EXIT_INVALID
-        if side == "codex":
-            sessions_dir = args.codex_sessions_dir or _default_codex_sessions_dir()
-            implementer, evidence, error = _derive_codex_from_thread(
-                ident, sessions_dir, role="implementer",
-                flow_args=args if getattr(args, "implementer_flow_run", None) else None,
-                implementer_set=not getattr(args, "implementer_flow_run", None),
-            )
-            if error is not None:
-                print(f"counter-model-receipt: implementer thread: {error}", file=sys.stderr)
+        registry = _adapter_registry()
+        explicit_custom = [
+            kind
+            for kind in _role_selector_kinds(registry, "implementer")
+            if kind not in ("session_id", "thread_id", "rollout", "exec_log", "facts")
+            and getattr(args, f"implementer_{kind}", None) not in (None, "")
+        ]
+        if explicit_custom:
+            try:
+                implementing, args.implementer_evidence, _ = _adapter(args, "implementer")
+                args.implementer = implementing[0] if len(implementing) == 1 else implementing
+            except (EvidenceUnknown, OSError, UnicodeError, ValueError, TypeError, KeyError, AttributeError) as exc:
+                _evidence_error(exc)
                 return EXIT_INVALID
-            args.implementer_evidence = evidence
         else:
-            projects_dir = args.claude_projects_dir or _default_claude_projects_dir()
-            implementer, error = _derive_implementer_from_session(ident, projects_dir)
+            side, ident, error = _implementer_source(args)
             if error is not None:
                 print(f"counter-model-receipt: {error}", file=sys.stderr)
                 return EXIT_INVALID
-        args.implementer = implementer
+            if side == "codex":
+                sessions_dir = args.codex_sessions_dir or _default_codex_sessions_dir()
+                implementer, evidence, error = _derive_codex_from_thread(
+                    ident, sessions_dir, role="implementer",
+                    flow_args=args if getattr(args, "implementer_flow_run", None) else None,
+                    implementer_set=not getattr(args, "implementer_flow_run", None),
+                )
+                if error is not None:
+                    print(f"counter-model-receipt: implementer thread: {error}", file=sys.stderr)
+                    return EXIT_INVALID
+                args.implementer_evidence = evidence
+            else:
+                projects_dir = args.claude_projects_dir or _default_claude_projects_dir()
+                implementer, error = _derive_implementer_from_session(ident, projects_dir)
+                if error is not None:
+                    print(f"counter-model-receipt: {error}", file=sys.stderr)
+                    return EXIT_INVALID
+            args.implementer = implementer
 
     if adapters:
         try:

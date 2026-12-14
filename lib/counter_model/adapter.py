@@ -132,31 +132,79 @@ def _redact_value(value: Any, *, home: Path | None = None) -> Any:
     return value
 
 
-_STRUCTURED_MODEL_KEYS = ("model", "model_id", "model_name")
-_STRUCTURED_ENVELOPE_KEYS = ("message", "payload", "metadata", "info")
+_FORBIDDEN_MODEL_RECORD_TYPES = frozenset({
+    "user",
+    "user_input",
+    "prompt",
+    "input",
+    "human",
+})
+_FORBIDDEN_MODEL_FIELD_KEYS = frozenset({
+    "content",
+    "text",
+    "prompt",
+    "input",
+    "output",
+    "arguments",
+    "command",
+})
 
 
-def _extract_structured_models(record: dict[str, Any]) -> list[str]:
-    """Read model tokens only from structured identity fields, never prose content."""
+@dataclass(frozen=True)
+class ModelRecordRule:
+    """Declares which observed record type and dotted field path carries a served model."""
+
+    record_type: str
+    field_path: tuple[str, ...]
+    exclude_truthy_keys: tuple[str, ...] = ()
+
+
+def _validate_model_record_rules(rules: object) -> tuple[ModelRecordRule, ...]:
+    if not isinstance(rules, tuple) or not rules:
+        raise EvidenceRefused("adapter must declare non-empty model_record_rules")
+    validated: list[ModelRecordRule] = []
+    for rule in rules:
+        if not isinstance(rule, ModelRecordRule):
+            raise EvidenceRefused("adapter model_record_rules entries must be ModelRecordRule instances")
+        if not isinstance(rule.record_type, str) or not rule.record_type.strip():
+            raise EvidenceRefused("model_record_rules entry must declare a non-empty record_type")
+        if rule.record_type.strip().lower() in _FORBIDDEN_MODEL_RECORD_TYPES:
+            raise EvidenceRefused(
+                f"model_record_rules may not source served models from input record type {rule.record_type!r}"
+            )
+        if not isinstance(rule.field_path, tuple) or not rule.field_path:
+            raise EvidenceRefused("model_record_rules entry must declare a non-empty field_path")
+        for key in rule.field_path:
+            if not isinstance(key, str) or not key.strip():
+                raise EvidenceRefused("model_record_rules field_path segments must be non-empty strings")
+            if key.strip().lower() in _FORBIDDEN_MODEL_FIELD_KEYS:
+                raise EvidenceRefused(
+                    f"model_record_rules may not read served models from free-text/command field {key!r}"
+                )
+        validated.append(rule)
+    return tuple(validated)
+
+
+def _extract_structured_models(
+    record: dict[str, Any],
+    rules: tuple[ModelRecordRule, ...],
+) -> list[str]:
+    """Read served model tokens ONLY from adapter-declared record types and field paths."""
     found: list[str] = []
-    for key in _STRUCTURED_MODEL_KEYS:
-        val = record.get(key)
-        if isinstance(val, str) and val.strip():
-            found.append(val.strip())
-    for env_key in _STRUCTURED_ENVELOPE_KEYS:
-        env = record.get(env_key)
-        if not isinstance(env, dict):
+    rec_type = record.get("type")
+    for rule in rules:
+        if rec_type != rule.record_type:
             continue
-        for key in _STRUCTURED_MODEL_KEYS:
-            val = env.get(key)
-            if isinstance(val, str) and val.strip():
-                found.append(val.strip())
-        nested = env.get("info")
-        if isinstance(nested, dict):
-            for key in _STRUCTURED_MODEL_KEYS:
-                val = nested.get(key)
-                if isinstance(val, str) and val.strip():
-                    found.append(val.strip())
+        if any(bool(record.get(flag)) for flag in rule.exclude_truthy_keys):
+            continue
+        cursor: Any = record
+        for key in rule.field_path:
+            if not isinstance(cursor, dict):
+                cursor = None
+                break
+            cursor = cursor.get(key)
+        if isinstance(cursor, str) and cursor.strip():
+            found.append(cursor.strip())
     return found
 
 
@@ -219,6 +267,7 @@ class RuntimeEvidenceAdapter(Protocol):
     selector_kinds: frozenset[str]
     required_evidence_keys: tuple[str, ...]
     evidence_pointer_key: str
+    model_record_rules: tuple[ModelRecordRule, ...]
 
     def derive(self, request: AdapterRequest) -> AdapterResult:
         """Read runtime artifacts and derive model identities + provenance."""
@@ -237,7 +286,30 @@ class RuntimeEvidenceAdapter(Protocol):
         ...
 
 
-def _validate_observed_source(source: object, observed_path: object) -> tuple[dict[str, Any], bytes]:
+def _path_matches_observed(recorded: str, observed_path: Path, *, home: Path | None = None) -> bool:
+    """Confirm recorded source path is a bounded relative trailing suffix of observed_path."""
+    if "\\" in recorded or recorded.startswith("/"):
+        return False
+    rec_path = Path(recorded)
+    if rec_path.is_absolute():
+        return False
+    rec_parts = rec_path.parts
+    if not rec_parts or any(part in ("", ".", "..") for part in rec_parts):
+        return False
+    candidates: list[tuple[str, ...]] = []
+    for base in (observed_path.as_posix(), observed_path.resolve().as_posix()):
+        candidates.append(Path(base).parts)
+        candidates.append(Path(redact_home_account(base, home=home)).parts)
+    n = len(rec_parts)
+    return any(len(cand) >= n and cand[-n:] == rec_parts for cand in candidates)
+
+
+def _validate_observed_source(
+    source: object,
+    observed_path: object,
+    *,
+    home: Path | None = None,
+) -> tuple[dict[str, Any], bytes]:
     if not isinstance(source, dict):
         raise EvidenceRefused("adapter source entry must be a mapping")
     path = source.get("path")
@@ -254,6 +326,10 @@ def _validate_observed_source(source: object, observed_path: object) -> tuple[di
     if not isinstance(observed_path, Path) or not observed_path.is_file():
         raise EvidenceRefused(
             f"adapter source {path!r} does not bind an existing observed runtime artifact"
+        )
+    if not _path_matches_observed(path, observed_path, home=home):
+        raise EvidenceRefused(
+            f"adapter source path {path!r} does not match observed runtime artifact {observed_path.name!r}"
         )
     try:
         raw = observed_path.read_bytes()
@@ -282,12 +358,16 @@ def _validate_identity(identity: object, runtime: str) -> str:
     return identity
 
 
-def _records_ground_identity(records: list[dict[str, Any]], identity: str) -> bool:
-    """Confirm the claimed model token appears in a structured model field of verified disk records."""
+def _records_ground_identity(
+    records: list[dict[str, Any]],
+    identity: str,
+    rules: tuple[ModelRecordRule, ...],
+) -> bool:
+    """Confirm the claimed model token appears in an adapter-declared served-model record field."""
     model_name = bare_model(identity.split("/", 1)[1])
     full_bare = bare_model(identity)
     for record in records:
-        for candidate in _extract_structured_models(record):
+        for candidate in _extract_structured_models(record, rules):
             normalized = bare_model(candidate)
             if normalized == model_name or normalized == full_bare:
                 return True
@@ -299,11 +379,14 @@ def verify_adapter_result(
     request: AdapterRequest,
     *,
     expected_runtime: str | None = None,
+    model_record_rules: tuple[ModelRecordRule, ...] = (),
+    evidence_pointer_key: str | None = None,
     home: Path | None = None,
 ) -> AdapterResult:
     """Enforce the anti-fabrication contract on every adapter output."""
     if not isinstance(result, AdapterResult):
         raise EvidenceRefused("adapter must return an AdapterResult")
+    rules = _validate_model_record_rules(model_record_rules)
     if request.role not in VALID_ROLES:
         raise EvidenceRefused(f"unsupported evidence role {request.role!r}")
     forbidden = sorted(FORBIDDEN_OPTION_KEYS.intersection(request.options))
@@ -336,7 +419,7 @@ def verify_adapter_result(
             f"adapter for {result.runtime!r} must bind every declared source to an observed artifact file"
         )
     validated_pairs = [
-        _validate_observed_source(src, obs)
+        _validate_observed_source(src, obs, home=home)
         for src, obs in zip(result.sources, result.observed_paths, strict=True)
     ]
     sources = tuple(src for src, _ in validated_pairs)
@@ -353,10 +436,10 @@ def verify_adapter_result(
             f"adapter for {result.runtime!r} returned records that disagree with observed artifact bytes"
         )
     for identity in models:
-        if not _records_ground_identity(disk_records, identity):
+        if not _records_ground_identity(disk_records, identity, rules):
             raise EvidenceRefused(
                 f"adapter for {result.runtime!r} returned identity {identity!r} "
-                "not grounded in structured model fields of observed runtime artifact"
+                "not grounded in adapter-declared served-model record fields"
             )
     if not isinstance(result.evidence, dict):
         raise EvidenceRefused(f"adapter for {result.runtime!r} must return an evidence mapping")
@@ -377,6 +460,12 @@ def verify_adapter_result(
         raise EvidenceRefused(
             f"adapter evidence {request.selector_kind!r} disagrees with requested selector"
         )
+    if evidence_pointer_key is not None:
+        source_paths = {src["path"] for src in sources}
+        if evidence.get(evidence_pointer_key) not in source_paths:
+            raise EvidenceRefused(
+                f"adapter evidence {evidence_pointer_key!r} does not identify a verified observed source"
+            )
     if "runtime" in evidence and evidence["runtime"] != result.runtime:
         raise EvidenceRefused("adapter evidence runtime disagrees with AdapterResult.runtime")
     if "models" in evidence and list(evidence["models"]) != list(models):
@@ -420,6 +509,7 @@ class AdapterRegistry:
             raise EvidenceRefused("cannot register an adapter without a non-empty runtime name")
         if runtime in self._adapters:
             raise EvidenceRefused(f"runtime evidence adapter already registered for {runtime!r}")
+        _validate_model_record_rules(getattr(adapter, "model_record_rules", ()))
         self._adapters[runtime] = adapter
 
     def has(self, runtime: str) -> bool:
@@ -497,5 +587,7 @@ class AdapterRegistry:
             raw_result,
             request,
             expected_runtime=runtime,
+            model_record_rules=adapter.model_record_rules,
+            evidence_pointer_key=adapter.evidence_pointer_key,
             home=home,
         )

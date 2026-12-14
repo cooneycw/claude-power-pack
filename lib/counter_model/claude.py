@@ -10,6 +10,7 @@ from .adapter import (
     AdapterRequest,
     AdapterResult,
     EvidenceUnknown,
+    ModelRecordRule,
     bare_model,
     select_one,
 )
@@ -124,6 +125,13 @@ class ClaudeAdapter:
     selector_kinds = frozenset({"session_id"})
     required_evidence_keys = ("session_id",)
     evidence_pointer_key = "transcript"
+    model_record_rules = (
+        ModelRecordRule(
+            record_type="assistant",
+            field_path=("message", "model"),
+            exclude_truthy_keys=("isApiErrorMessage",),
+        ),
+    )
 
     def derive(self, request: AdapterRequest) -> AdapterResult:
         session_id = request.selector_value

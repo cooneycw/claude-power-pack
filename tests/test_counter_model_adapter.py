@@ -21,6 +21,7 @@ from lib.counter_model import (
     ClaudeAdapter,
     EvidenceRefused,
     EvidenceUnknown,
+    ModelRecordRule,
     RuntimeEvidenceAdapter,
     verify_adapter_result,
 )
@@ -306,6 +307,7 @@ def test_absent_or_registered_unavailable_adapter_reports_unknown() -> None:
         selector_kinds = frozenset({"session_id"})
         required_evidence_keys = ("session_id",)
         evidence_pointer_key = "transcript"
+        model_record_rules = (ModelRecordRule(record_type="assistant", field_path=("model",)),)
 
         def __init__(self, exc: Exception) -> None:
             self._exc = exc
@@ -345,6 +347,7 @@ class _BadAdapter:
     selector_kinds = frozenset({"session_id"})
     required_evidence_keys = ("session_id",)
     evidence_pointer_key = "transcript"
+    model_record_rules = (ModelRecordRule(record_type="assistant", field_path=("model",)),)
 
     def __init__(self, result: AdapterResult) -> None:
         self._result = result
@@ -398,7 +401,7 @@ def test_fabricated_model_not_present_in_observed_file_records_is_refused(tmp_pa
         observed_paths=(artifact,),
     )
     registry = AdapterRegistry((_BadAdapter(fabricated),))
-    with pytest.raises(EvidenceRefused, match="not grounded in structured model fields"):
+    with pytest.raises(EvidenceRefused, match="not grounded in adapter-declared served-model record fields"):
         registry.derive(
             "synthetic",
             AdapterRequest(role="implementer", selector_kind="session_id", selector_value="s1"),
@@ -586,10 +589,13 @@ def test_malformed_claude_and_codex_records_fail_closed_as_unknown(
 def test_home_redaction_covers_extra_adapter_evidence_and_source_fields(tmp_path: Path) -> None:
     """Codex Pass 1 #6 + Pass 2 #6: extra adapter-provided fields (including dicts,
     lists, and nested tuples) in evidence and sources must all be home-redacted."""
-    artifact = tmp_path / "transcript.jsonl"
+    artifact_dir = tmp_path / "-home-alice-Projects"
+    artifact_dir.mkdir()
+    artifact = artifact_dir / "transcript.jsonl"
     raw = b'{"type":"PLANNER_RESPONSE","model":"gemini-fixture"}\n'
     artifact.write_bytes(raw)
     sha = hashlib.sha256(raw).hexdigest()
+    agy_rules = (ModelRecordRule(record_type="PLANNER_RESPONSE", field_path=("model",)),)
 
     res = AdapterResult(
         runtime="agy",
@@ -597,7 +603,7 @@ def test_home_redaction_covers_extra_adapter_evidence_and_source_fields(tmp_path
         models=("agy/gemini-fixture",),
         evidence={
             "conversation_id": "c1",
-            "transcript": "/home/alice/.gemini/antigravity-cli/brain/c1/transcript.jsonl",
+            "transcript": "-home-alice-Projects/transcript.jsonl",
             "log_path": "/home/alice/.gemini/antigravity-cli/logs/run.log",
             "nested": {"encoded": "-home-alice-Projects-repo/file.jsonl"},
             "tuple_paths": ("/home/alice/secret/a", ("/home/alice/secret/b",)),
@@ -616,9 +622,11 @@ def test_home_redaction_covers_extra_adapter_evidence_and_source_fields(tmp_path
         res,
         AdapterRequest(role="implementer", selector_kind="conversation_id", selector_value="c1"),
         expected_runtime="agy",
+        model_record_rules=agy_rules,
+        evidence_pointer_key="transcript",
         home=Path("/home/alice"),
     )
-    assert verified.evidence["transcript"] == "/home/user/.gemini/antigravity-cli/brain/c1/transcript.jsonl"
+    assert verified.evidence["transcript"] == "-home-user-Projects/transcript.jsonl"
     assert verified.evidence["log_path"] == "/home/user/.gemini/antigravity-cli/logs/run.log"
     assert verified.evidence["nested"]["encoded"] == "-home-user-Projects-repo/file.jsonl"
     assert verified.evidence["tuple_paths"] == ("/home/user/secret/a", ("/home/user/secret/b",))
@@ -630,18 +638,23 @@ def test_home_redaction_covers_extra_adapter_evidence_and_source_fields(tmp_path
 def test_verify_adapter_result_rejects_fabricated_records_prose_only_model_and_selector_mismatch(
     tmp_path: Path,
 ) -> None:
-    """Codex Pass 2 finding #1: real disk bytes must match result.records, models must
-    appear in structured identity fields (not prose content), and selector_kind/value
-    must agree with the request."""
+    """Codex Pass 2 #1 + Pass 3 #1 & #3: real disk bytes must match result.records, models
+    must come ONLY from adapter-declared served-model record rules (not USER_INPUT metadata
+    or prose content), selector_kind/value must agree, and source path must match observed_path."""
     artifact = tmp_path / "real.jsonl"
     disk_records = [
-        {"type": "USER_INPUT", "content": "prose mentions never-in-file only"},
+        {
+            "type": "USER_INPUT",
+            "metadata": {"model": "user-input-only"},
+            "content": "prose mentions never-in-file only",
+        },
         {"type": "PLANNER_RESPONSE", "model": "gemini-fixture", "content": "never-in-file"},
     ]
     raw = ("\n".join(json.dumps(r) for r in disk_records) + "\n").encode("utf-8")
     artifact.write_bytes(raw)
     source = {"path": "real.jsonl", "sha256": hashlib.sha256(raw).hexdigest(), "bytes": len(raw)}
     req = AdapterRequest(role="reviewer", selector_kind="conversation_id", selector_value="conv-1")
+    agy_rules = (ModelRecordRule(record_type="PLANNER_RESPONSE", field_path=("model",)),)
 
     # Case A: genuine disk bytes/sha256 paired with fabricated in-memory records
     fabricated_records = AdapterResult(
@@ -654,7 +667,7 @@ def test_verify_adapter_result_rejects_fabricated_records_prose_only_model_and_s
         observed_paths=(artifact,),
     )
     with pytest.raises(EvidenceRefused, match="disagree with observed artifact bytes"):
-        verify_adapter_result(fabricated_records, req, expected_runtime="agy")
+        verify_adapter_result(fabricated_records, req, expected_runtime="agy", model_record_rules=agy_rules)
 
     # Case B: matching disk records, but claimed model only appears in free-text prose content
     prose_only = AdapterResult(
@@ -666,10 +679,42 @@ def test_verify_adapter_result_rejects_fabricated_records_prose_only_model_and_s
         sources=(source,),
         observed_paths=(artifact,),
     )
-    with pytest.raises(EvidenceRefused, match="structured model fields"):
-        verify_adapter_result(prose_only, req, expected_runtime="agy")
+    with pytest.raises(EvidenceRefused, match="adapter-declared served-model record fields"):
+        verify_adapter_result(prose_only, req, expected_runtime="agy", model_record_rules=agy_rules)
 
-    # Case C: mismatched result.kind
+    # Case C: Pass 3 #1 - claimed model appears ONLY in USER_INPUT metadata.model, NOT PLANNER_RESPONSE
+    unrelated_record_model = AdapterResult(
+        runtime="agy",
+        kind="conversation_id",
+        models=("agy/user-input-only",),
+        evidence={"conversation_id": "conv-1", "transcript": "real.jsonl"},
+        records=disk_records,
+        sources=(source,),
+        observed_paths=(artifact,),
+    )
+    with pytest.raises(EvidenceRefused, match="adapter-declared served-model record fields"):
+        verify_adapter_result(unrelated_record_model, req, expected_runtime="agy", model_record_rules=agy_rules)
+
+    # Case D: Pass 3 #3 - genuine bytes/digest/records, but source path & pointer lie about filename
+    bad_source_path = AdapterResult(
+        runtime="agy",
+        kind="conversation_id",
+        models=("agy/gemini-fixture",),
+        evidence={"conversation_id": "conv-1", "transcript": "not-the-source.jsonl"},
+        records=disk_records,
+        sources=({"path": "not-the-source.jsonl", "sha256": source["sha256"], "bytes": source["bytes"]},),
+        observed_paths=(artifact,),
+    )
+    with pytest.raises(EvidenceRefused, match="does not match observed runtime artifact"):
+        verify_adapter_result(
+            bad_source_path,
+            req,
+            expected_runtime="agy",
+            model_record_rules=agy_rules,
+            evidence_pointer_key="transcript",
+        )
+
+    # Case E: mismatched result.kind
     bad_kind = AdapterResult(
         runtime="agy",
         kind="session_id",
@@ -680,9 +725,9 @@ def test_verify_adapter_result_rejects_fabricated_records_prose_only_model_and_s
         observed_paths=(artifact,),
     )
     with pytest.raises(EvidenceRefused, match="selector kind"):
-        verify_adapter_result(bad_kind, req, expected_runtime="agy")
+        verify_adapter_result(bad_kind, req, expected_runtime="agy", model_record_rules=agy_rules)
 
-    # Case D: mismatched selector_value
+    # Case F: mismatched selector_value
     bad_value = AdapterResult(
         runtime="agy",
         kind="conversation_id",
@@ -693,7 +738,35 @@ def test_verify_adapter_result_rejects_fabricated_records_prose_only_model_and_s
         observed_paths=(artifact,),
     )
     with pytest.raises(EvidenceRefused, match="disagrees with requested selector"):
-        verify_adapter_result(bad_value, req, expected_runtime="agy")
+        verify_adapter_result(bad_value, req, expected_runtime="agy", model_record_rules=agy_rules)
+
+
+def test_registry_refuses_adapters_with_missing_or_unsafe_model_record_rules() -> None:
+    """Codex Pass 3 finding #1: adapters cannot omit model_record_rules or source served
+    models from USER_INPUT / prose content fields."""
+    class _NoRulesAdapter:
+        runtime = "bad-norules"
+        supported_roles = frozenset({"implementer"})
+        selector_kinds = frozenset({"conversation_id"})
+        required_evidence_keys = ("conversation_id",)
+        evidence_pointer_key = "transcript"
+        model_record_rules: tuple[ModelRecordRule, ...] = ()
+
+    class _UserInputRuleAdapter(_NoRulesAdapter):
+        runtime = "bad-user-input"
+        model_record_rules = (ModelRecordRule(record_type="USER_INPUT", field_path=("metadata", "model")),)
+
+    class _ContentFieldRuleAdapter(_NoRulesAdapter):
+        runtime = "bad-content"
+        model_record_rules = (ModelRecordRule(record_type="PLANNER_RESPONSE", field_path=("content",)),)
+
+    reg = AdapterRegistry()
+    with pytest.raises(EvidenceRefused, match="non-empty model_record_rules"):
+        reg.register(_NoRulesAdapter())  # type: ignore[arg-type]
+    with pytest.raises(EvidenceRefused, match="input record type"):
+        reg.register(_UserInputRuleAdapter())  # type: ignore[arg-type]
+    with pytest.raises(EvidenceRefused, match="free-text/command field"):
+        reg.register(_ContentFieldRuleAdapter())  # type: ignore[arg-type]
 
 
 def test_counter_model_lib_sha256sums_matches_canonical_sources() -> None:
@@ -740,6 +813,7 @@ def test_registered_custom_adapter_flows_end_to_end_through_write_and_validate(
         selector_kinds = frozenset({"conversation_id"})
         required_evidence_keys = ("conversation_id",)
         evidence_pointer_key = "transcript"
+        model_record_rules = (ModelRecordRule(record_type="PLANNER_RESPONSE", field_path=("model",)),)
 
         def derive(self, request: AdapterRequest) -> AdapterResult:
             source, records, _ = request.snapshot_fn(agy_file, tmp_path)
@@ -817,4 +891,110 @@ def test_registered_custom_adapter_flows_end_to_end_through_write_and_validate(
     assert receipt["reviewer"] == "agy/gemini-fixture"
     assert receipt["reviewer_evidence"]["runtime"] == "agy"
     assert receipt["reviewer_evidence"]["kind"] == "conversation_id"
+    assert cm.validate(receipt, str(receipt_path)) == []
+
+
+@requires_git
+def test_skipped_receipt_with_registered_implementer_selector_never_falls_back_to_inherited_claude(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Codex Pass 3 finding #2: explicit --implementer-<registered> on --status skipped
+    must attribute to the registered adapter (never silently falling back to an inherited
+    CLAUDE_CODE_SESSION_ID)."""
+    repo, head, _ = _make_repo(tmp_path)
+    claude_dir = tmp_path / "claude-projects"
+    _write_claude_transcript(claude_dir, "inherited-claude-sess", "claude-opus-5-5")
+
+    agy_file = tmp_path / "agy-skip.jsonl"
+    agy_records = [
+        {"type": "USER_INPUT", "content": "implement feature"},
+        {"type": "PLANNER_RESPONSE", "model": "gemini-skip-model", "content": "implemented"},
+    ]
+    agy_file.write_text("\n".join(json.dumps(r) for r in agy_records) + "\n", encoding="utf-8")
+
+    class _SkipAgyAdapter:
+        runtime = "agy"
+        supported_roles = frozenset({"implementer", "reviewer"})
+        selector_kinds = frozenset({"conversation_id"})
+        required_evidence_keys = ("conversation_id",)
+        evidence_pointer_key = "transcript"
+        model_record_rules = (ModelRecordRule(record_type="PLANNER_RESPONSE", field_path=("model",)),)
+
+        def derive(self, request: AdapterRequest) -> AdapterResult:
+            if request.selector_value != "conv-skip-1":
+                raise FileNotFoundError(f"missing conversation {request.selector_value}")
+            source, records, _ = request.snapshot_fn(agy_file, tmp_path)
+            return AdapterResult(
+                runtime=self.runtime,
+                kind=request.selector_kind,
+                models=("agy/gemini-skip-model",),
+                evidence={"conversation_id": request.selector_value, "transcript": source["path"]},
+                records=records,
+                sources=(source,),
+                observed_paths=(agy_file,),
+            )
+
+        def review_inputs(self, records: list[dict[str, Any]]) -> list[tuple[int, str]]:
+            return []
+
+        def review_commands(self, records: list[dict[str, Any]]) -> list[tuple[str, str]]:
+            return []
+
+        def review_report_text(self, record: dict[str, Any]) -> str:
+            return ""
+
+    cm = _load_receipt_module()
+    base_registry_fn = cm._adapter_registry
+
+    def _extended_registry() -> AdapterRegistry:
+        reg = base_registry_fn()
+        reg.register(_SkipAgyAdapter())
+        return reg
+
+    monkeypatch.setattr(cm, "_adapter_registry", _extended_registry)
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "inherited-claude-sess")
+
+    out_dir = tmp_path / "skip-receipts"
+    out_dir.mkdir()
+    prev_cwd = os.getcwd()
+    try:
+        os.chdir(repo)
+        # Missing conversation must fail closed, NEVER fall back to inherited Claude!
+        rc_missing = cm.main([
+            "write",
+            "--issue", "1929",
+            "--branch", "feature-1929",
+            "--status", "skipped",
+            "--reason", "quota-exhausted",
+            "--head", head,
+            "--at", "2026-12-14T00:00:00Z",
+            "--dir", str(out_dir),
+            "--claude-projects-dir", str(claude_dir),
+            "--implementer-conversation-id", "conv-does-not-exist",
+        ])
+        assert rc_missing == 1
+        assert not list(out_dir.glob("*.json"))
+
+        # Valid explicit custom selector must attribute to agy, NOT inherited Claude!
+        rc_ok = cm.main([
+            "write",
+            "--issue", "1929",
+            "--branch", "feature-1929",
+            "--status", "skipped",
+            "--reason", "quota-exhausted",
+            "--head", head,
+            "--at", "2026-12-14T00:00:00Z",
+            "--dir", str(out_dir),
+            "--claude-projects-dir", str(claude_dir),
+            "--implementer-conversation-id", "conv-skip-1",
+        ])
+        assert rc_ok == 0
+    finally:
+        os.chdir(prev_cwd)
+
+    receipt_path, = out_dir.glob("*.json")
+    receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
+    assert receipt["implementer"] == "agy/gemini-skip-model"
+    assert receipt["implementer_evidence"]["runtime"] == "agy"
+    assert receipt["implementer_evidence"]["conversation_id"] == "conv-skip-1"
     assert cm.validate(receipt, str(receipt_path)) == []

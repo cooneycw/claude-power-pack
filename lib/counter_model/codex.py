@@ -13,6 +13,7 @@ from .adapter import (
     AdapterRequest,
     AdapterResult,
     EvidenceUnknown,
+    ModelRecordRule,
     select_one,
 )
 
@@ -127,6 +128,12 @@ class CodexAdapter:
     selector_kinds = frozenset({"thread_id", "rollout", "exec_log"})
     required_evidence_keys = ("thread_id", "rollout")
     evidence_pointer_key = "rollout"
+    model_record_rules = (
+        ModelRecordRule(
+            record_type="turn_context",
+            field_path=("payload", "model"),
+        ),
+    )
 
     def __init__(
         self,
