@@ -6,6 +6,8 @@ import json
 import os
 import subprocess
 import sys
+import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -361,9 +363,32 @@ def test_lock_acquired_before_reads_contention_and_unlocked_snapshot_race(
     assert write_qwen_global_rules(home, selected="yes").exit_code == EXIT_OK
     assert events == ["lock", "read"]
 
-    # Unlocked check never creates lock and retries if lock_present appears mid-read
     monkeypatch.setattr(qgr, "_coordination_lock", real_lock)
     monkeypatch.setattr(qgr, "_read_inputs_locked", real_read_locked)
+
+    # Real lock-order discrimination for --write --selected yes: hold LOCK_EX while CLAUDE.md
+    # temporarily has invalid UTF-8, repair CLAUDE.md before releasing LOCK_EX, and verify the
+    # waiter blocks on the lock and succeeds (exit 0) against the repaired source (fails on dfa74306).
+    claude_file = home / ".claude/CLAUDE.md"
+    repaired_src = "# Repaired under lock\n- Fresh rule.\n"
+    result_box: list[qgr.QwenGlobalRulesReport] = []
+    with lock.open("r+b") as held:
+        fcntl.flock(held, fcntl.LOCK_EX)
+        claude_file.write_bytes(b"\xff\xfeinvalid-utf8")
+        worker = threading.Thread(
+            target=lambda: result_box.append(write_qwen_global_rules(home, selected="yes", lock_timeout=2.0)),
+            daemon=True,
+        )
+        worker.start()
+        time.sleep(0.1)
+        claude_file.write_text(repaired_src, encoding="utf-8")
+        fcntl.flock(held, fcntl.LOCK_UN)
+    worker.join(timeout=5.0)
+    assert len(result_box) == 1
+    assert result_box[0].exit_code == EXIT_OK and result_box[0].verdict == "current"
+    assert repaired_src.strip() in (home / ".qwen/QWEN.md").read_text(encoding="utf-8")
+
+    # Unlocked check never creates lock and retries if lock_present appears mid-read
     lock.unlink()
     assert check_qwen_global_rules(home).exit_code == EXIT_OK
     assert not lock.exists()
@@ -456,7 +481,7 @@ def test_cli_validation_qwen_home_isolation_and_pythonoptimize_from_other_cwd(tm
 
 def test_library_api_rejects_invalid_lock_timeout_as_structured_unknown(tmp_path: Path):
     home = _seed_home(tmp_path)
-    for bad_timeout in (float("nan"), float("inf"), float("-inf"), -1.0, 3601.0):
+    for bad_timeout in (float("nan"), float("inf"), float("-inf"), -1.0, 3601.0, 10**400):
         r_chk = check_qwen_global_rules(home, lock_timeout=bad_timeout)
         r_wr = write_qwen_global_rules(home, lock_timeout=bad_timeout)
         assert r_chk.exit_code == EXIT_UNKNOWN and r_chk.verdict == "unknown"

@@ -151,8 +151,15 @@ def classify_rules(target_text: str, expected: str) -> str:
 def _validate_lock_timeout(lock_timeout: float) -> None:
     if isinstance(lock_timeout, bool) or not isinstance(lock_timeout, (int, float)):
         raise RulesUnknown("lock_timeout must be a finite number between 0 and 3600")
-    if not math.isfinite(lock_timeout) or not 0 <= lock_timeout <= 3600:
-        raise RulesUnknown("lock_timeout must be finite and between 0 and 3600")
+    if isinstance(lock_timeout, int):
+        if not 0 <= lock_timeout <= 3600:
+            raise RulesUnknown("lock_timeout must be finite and between 0 and 3600")
+        return
+    try:
+        if not math.isfinite(lock_timeout) or not 0 <= lock_timeout <= 3600:
+            raise RulesUnknown("lock_timeout must be finite and between 0 and 3600")
+    except OverflowError as exc:
+        raise RulesUnknown("lock_timeout must be finite and between 0 and 3600") from exc
 
 
 def _display_path(path: Path, home: Path) -> str:
