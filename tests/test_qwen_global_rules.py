@@ -67,6 +67,19 @@ def test_build_and_classify_strict_canonical_header_and_hand_edit_precedence():
     assert classify_rules(altered_script, built) == "hand-edited"
     assert classify_rules(first, built) == "hand-edited"
 
+    # Single valid hex-digit edit in source-sha256 or extras-sha256 -> hand-edited (never stale!)
+    def flip_field_hex(header_line: str, field: str) -> str:
+        prefix = f"{field}="
+        idx = header_line.index(prefix) + len(prefix)
+        ch = header_line[idx]
+        flipped = "1" if ch == "0" else "0"
+        return header_line[:idx] + flipped + header_line[idx + 1:]
+
+    flipped_source = flip_field_hex(first, "source-sha256") + "\n" + body
+    flipped_extras = flip_field_hex(first, "extras-sha256") + "\n" + body
+    assert classify_rules(flipped_source, built) == "hand-edited"
+    assert classify_rules(flipped_extras, built) == "hand-edited"
+
     # Missing marker -> unmanaged
     assert classify_rules("# Personal rules\n", built) == "unmanaged"
 
@@ -153,8 +166,20 @@ def test_write_refuses_unmanaged_and_header_edits_until_adopt_with_restrictive_0
     b2 = home / ".qwen" / Path(adopt_hdr.backup_path).name
     assert (b2.stat().st_mode & 0o777) == 0o600
 
+    # Single hex-digit edit in source-sha256 or extras-sha256 is refused on --write without --adopt
+    cur = target.read_text(encoding="utf-8")
+    h1, _, b_rest = cur.partition("\n")
+    for field in ("source-sha256", "extras-sha256"):
+        idx = h1.index(f"{field}=") + len(f"{field}=")
+        bad_hdr = h1[:idx] + ("1" if h1[idx] == "0" else "0") + h1[idx + 1:]
+        tampered_hex = bad_hdr + "\n" + b_rest
+        target.write_text(tampered_hex, encoding="utf-8")
+        ref = write_qwen_global_rules(home, adopt=False)
+        assert ref.exit_code == EXIT_DRIFT and ref.verdict == "hand-edited" and ref.action == "refused"
+        assert target.read_text(encoding="utf-8") == tampered_hex
 
-def test_umask_respected_on_new_target_creation(tmp_path: Path):
+
+def test_umask_respected_on_new_create_stale_refresh_and_adopt_replacement(tmp_path: Path):
     home = _seed_home(tmp_path)
     prev = os.umask(0o077)
     try:
@@ -172,6 +197,22 @@ def test_umask_respected_on_new_target_creation(tmp_path: Path):
         assert ((home2 / ".qwen/QWEN.md").stat().st_mode & 0o777) == 0o644
     finally:
         os.umask(prev2)
+
+    # Under umask 077, stale refresh of an existing 0644 target tightens it to 0600
+    (home2 / ".claude/CLAUDE.md").write_text("# Shared Rules v2\n", encoding="utf-8")
+    prev3 = os.umask(0o077)
+    try:
+        ref = write_qwen_global_rules(home2)
+        assert ref.exit_code == EXIT_OK and ref.action == "wrote"
+        assert ((home2 / ".qwen/QWEN.md").stat().st_mode & 0o777) == 0o600
+        # Under umask 077, adopting an existing 0644 unmanaged file also tightens to 0600
+        (home2 / ".qwen/QWEN.md").write_text("# Unmanaged\n", encoding="utf-8")
+        (home2 / ".qwen/QWEN.md").chmod(0o644)
+        ad = write_qwen_global_rules(home2, adopt=True)
+        assert ad.exit_code == EXIT_OK and ad.action == "wrote"
+        assert ((home2 / ".qwen/QWEN.md").stat().st_mode & 0o777) == 0o600
+    finally:
+        os.umask(prev3)
 
 
 def test_symlinked_home_and_ancestors_and_targets_refused_as_unknown(tmp_path: Path):
@@ -293,8 +334,9 @@ def test_lock_acquired_before_reads_contention_and_unlocked_snapshot_race(
         fcntl.flock(held, fcntl.LOCK_EX)
         assert check_qwen_global_rules(home, lock_timeout=0.05).exit_code == EXIT_UNKNOWN
         assert write_qwen_global_rules(home, lock_timeout=0.05).exit_code == EXIT_UNKNOWN
+        assert write_qwen_global_rules(home, selected="yes", lock_timeout=0.05).exit_code == EXIT_UNKNOWN
 
-    # Verify --write acquires lock BEFORE reading CLAUDE.md
+    # Verify --write AND --write --selected yes acquire lock BEFORE reading CLAUDE.md
     events: list[str] = []
     real_lock = qgr._coordination_lock
     real_read_locked = qgr._read_inputs_locked
@@ -314,6 +356,9 @@ def test_lock_acquired_before_reads_contention_and_unlocked_snapshot_race(
     monkeypatch.setattr(qgr, "_coordination_lock", tracked_lock)
     monkeypatch.setattr(qgr, "_read_inputs_locked", tracked_read)
     assert write_qwen_global_rules(home).exit_code == EXIT_OK
+    assert events == ["lock", "read"]
+    events.clear()
+    assert write_qwen_global_rules(home, selected="yes").exit_code == EXIT_OK
     assert events == ["lock", "read"]
 
     # Unlocked check never creates lock and retries if lock_present appears mid-read
@@ -395,6 +440,8 @@ def test_cli_validation_qwen_home_isolation_and_pythonoptimize_from_other_cwd(tm
         ["--adopt"],
         ["--home", ""],
         ["--qwen-config", ""],
+        ["--write", "--home", str(home), "--defer-surface", ""],
+        ["--write", "--home", str(home), "--defer-surface", "   "],
         ["--lock-timeout", "nan"],
         ["--lock-timeout", "inf"],
         ["--lock-timeout", "-1"],
@@ -405,3 +452,36 @@ def test_cli_validation_qwen_home_isolation_and_pythonoptimize_from_other_cwd(tm
             cwd=other_cwd, env=env, capture_output=True, text=True, timeout=15,
         )
         assert r_bad.returncode == 2, (bad_args, r_bad.returncode, r_bad.stderr)
+
+
+def test_library_api_rejects_invalid_lock_timeout_as_structured_unknown(tmp_path: Path):
+    home = _seed_home(tmp_path)
+    for bad_timeout in (float("nan"), float("inf"), float("-inf"), -1.0, 3601.0):
+        r_chk = check_qwen_global_rules(home, lock_timeout=bad_timeout)
+        r_wr = write_qwen_global_rules(home, lock_timeout=bad_timeout)
+        assert r_chk.exit_code == EXIT_UNKNOWN and r_chk.verdict == "unknown"
+        assert r_wr.exit_code == EXIT_UNKNOWN and r_wr.verdict == "unknown"
+    assert not (home / ".qwen/QWEN.md").exists()
+
+
+def test_custom_qwen_config_reports_effective_target_and_backup_paths(tmp_path: Path):
+    home = _seed_home(tmp_path / "h")
+
+    # 1. Under-home custom --qwen-config -> home-redacted ~/custom-qwen/...
+    under_home = home / "custom-qwen"
+    under_home.mkdir()
+    (under_home / "QWEN.md").write_text("# Unmanaged\n", encoding="utf-8")
+    r_under = write_qwen_global_rules(home, qwen_dir=under_home, adopt=True)
+    assert r_under.exit_code == EXIT_OK
+    assert r_under.target_path == "~/custom-qwen/QWEN.md"
+    assert r_under.backup_path is not None and r_under.backup_path.startswith("~/custom-qwen/QWEN.md.pre-cpp-")
+
+    # 2. External --qwen-config (outside home) -> effective path, not hardcoded ~/.qwen
+    external = tmp_path / "ext-qwen"
+    external.mkdir()
+    (external / "QWEN.md").write_text("# Unmanaged ext\n", encoding="utf-8")
+    r_ext = write_qwen_global_rules(home, qwen_dir=external, adopt=True)
+    assert r_ext.exit_code == EXIT_OK
+    assert r_ext.target_path == str(external / "QWEN.md")
+    assert r_ext.backup_path is not None and r_ext.backup_path.startswith(str(external / "QWEN.md.pre-cpp-"))
+    assert str(external / "QWEN.md") in qgr.render_human(r_ext)

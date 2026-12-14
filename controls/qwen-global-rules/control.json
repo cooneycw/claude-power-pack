@@ -17,42 +17,50 @@
     {
       "name": "good-fresh-pair",
       "input": "cases/good-fresh-pair",
-      "expect": "GOOD"
+      "expect": "GOOD",
+      "expected_exit": 0
     },
     {
       "name": "good-write-and-preserve-local",
       "input": "cases/good-write-and-preserve-local",
-      "expect": "GOOD"
+      "expect": "GOOD",
+      "expected_exit": 0
     },
     {
       "name": "bad-source-gained-a-rule",
       "input": "cases/bad-source-gained-a-rule",
-      "expect": "BAD"
+      "expect": "BAD",
+      "expected_exit": 3
     },
     {
       "name": "bad-hand-edited-body",
       "input": "cases/bad-hand-edited-body",
-      "expect": "BAD"
+      "expect": "BAD",
+      "expected_exit": 3
     },
     {
       "name": "bad-hand-edited-header",
       "input": "cases/bad-hand-edited-header",
-      "expect": "BAD"
+      "expect": "BAD",
+      "expected_exit": 3
     },
     {
       "name": "bad-unmanaged-file",
       "input": "cases/bad-unmanaged-file",
-      "expect": "BAD"
+      "expect": "BAD",
+      "expected_exit": 3
     },
     {
       "name": "bad-absent-target",
       "input": "cases/bad-absent-target",
-      "expect": "BAD"
+      "expect": "BAD",
+      "expected_exit": 3
     },
     {
       "name": "unknown-symlink-or-corrupt",
       "input": "cases/unknown-symlink-or-corrupt",
       "expect": "UNKNOWN",
+      "expected_exit": 4,
       "anchor_expect": "clean",
       "anchor_expect_reason": "Constructed blind check ignores symlinks and unreadable targets."
     }

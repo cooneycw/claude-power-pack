@@ -117,6 +117,22 @@ def main() -> int:
             require(classify_rules(actual_text, built) == "current", "classify_rules disagrees with report")
             require(local_path.read_text(encoding="utf-8") == extras_text, "QWEN.local.md altered")
             if is_write:
+                after = inventory(home)
+                allowed_changes = {".qwen/QWEN.md", ".qwen/.cpp-skill-install.lock"}
+                require(
+                    after.get(".claude/CLAUDE.md") == before.get(".claude/CLAUDE.md"),
+                    "write altered source .claude/CLAUDE.md",
+                )
+                require(
+                    after.get(".qwen/QWEN.local.md") == before.get(".qwen/QWEN.local.md"),
+                    "write altered .qwen/QWEN.local.md",
+                )
+                unexpected_added = set(after) - set(before) - allowed_changes
+                require(not unexpected_added, f"unexpected files created during write: {sorted(unexpected_added)}")
+                unexpected_changed = [
+                    k for k in before if k not in allowed_changes and after.get(k) != before[k]
+                ]
+                require(not unexpected_changed, f"unexpected files modified during write: {unexpected_changed}")
                 require(report["action"] == "wrote", f"expected action='wrote': {report}")
                 lock_path = qwen_dir / ".cpp-skill-install.lock"
                 require(lock_path.is_file() and not lock_path.is_symlink(), "coordination lock missing after write")
@@ -135,9 +151,13 @@ def main() -> int:
                 "absent-target": "absent",
             }[scenario]
             require(
-                report["verdict"] == expected_verdict,
-                f"expected verdict {expected_verdict!r}, got {report['verdict']!r}",
+                report["verdict"] == expected_verdict and report["exit_code"] == 3,
+                f"expected verdict {expected_verdict!r} (exit 3), got {report}",
             )
+
+        if scenario == "symlink-or-corrupt" and result.returncode == 4:
+            report = json.loads(result.stdout)
+            require(report["verdict"] == "unknown" and report["exit_code"] == 4, f"bad unknown report: {report}")
 
         print(result.stdout, end="")
         print(result.stderr, end="", file=sys.stderr)

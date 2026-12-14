@@ -21,6 +21,7 @@ from __future__ import annotations
 import errno
 import fcntl
 import hashlib
+import math
 import os
 import re
 import stat
@@ -47,7 +48,7 @@ _FILE_READ_FLAGS = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
 _HEADER_RE = re.compile(
     r"^<!-- cpp-qwen-global-rules: built by claude-power-pack scripts/qwen-global-rules\.py;"
     r" source-sha256=([0-9a-f]{64}); extras-sha256=(none|[0-9a-f]{64});"
-    r" body-sha256=([0-9a-f]{64}) -->$"
+    r" body-sha256=([0-9a-f]{64}); integrity-sha256=([0-9a-f]{64}) -->$"
 )
 
 
@@ -98,12 +99,19 @@ def render_body(source: str, extras: str | None) -> str:
     return "\n".join(parts)
 
 
+def _integrity_sha256(source_sha: str, extras_sha: str, body_sha: str) -> str:
+    return sha256_text(f"{MARKER}:{source_sha}:{extras_sha}:{body_sha}")
+
+
 def make_header(source: str, extras: str | None, body: str) -> str:
+    source_sha = sha256_text(source)
     extras_sha = sha256_text(extras) if extras is not None else "none"
+    body_sha = sha256_text(body)
+    integrity_sha = _integrity_sha256(source_sha, extras_sha, body_sha)
     return (
         f"<!-- {MARKER}: built by claude-power-pack scripts/qwen-global-rules.py;"
-        f" source-sha256={sha256_text(source)}; extras-sha256={extras_sha};"
-        f" body-sha256={sha256_text(body)} -->\n"
+        f" source-sha256={source_sha}; extras-sha256={extras_sha};"
+        f" body-sha256={body_sha}; integrity-sha256={integrity_sha} -->\n"
     )
 
 
@@ -115,9 +123,12 @@ def build_rules(source: str, extras: str | None) -> str:
 def classify_rules(target_text: str, expected: str) -> str:
     """Classify an existing `QWEN.md` against the expected build.
 
-    Enforces exact canonical first-line header validation:
+    Enforces exact canonical first-line header validation and binds `source-sha256`,
+    `extras-sha256`, and `body-sha256` via `integrity-sha256`:
     - Missing marker -> `unmanaged`
-    - Marker present with edited/malformed header line -> `hand-edited`
+    - Marker present with any edited/malformed header field (including single hex
+      digit edits in `source-sha256`, `extras-sha256`, `body-sha256`, or
+      `integrity-sha256`) -> `hand-edited`
     - Body digest mismatch -> `hand-edited`
     - Exact match -> `current`, otherwise -> `stale`
     """
@@ -129,10 +140,27 @@ def classify_rules(target_text: str, expected: str) -> str:
     match = _HEADER_RE.fullmatch(first)
     if match is None:
         return "hand-edited"
-    body_sha = match.group(3)
+    source_sha, extras_sha, body_sha, integrity_sha = match.groups()
+    if _integrity_sha256(source_sha, extras_sha, body_sha) != integrity_sha:
+        return "hand-edited"
     if sha256_text(body) != body_sha:
         return "hand-edited"
     return "current" if target_text == expected else "stale"
+
+
+def _validate_lock_timeout(lock_timeout: float) -> None:
+    if isinstance(lock_timeout, bool) or not isinstance(lock_timeout, (int, float)):
+        raise RulesUnknown("lock_timeout must be a finite number between 0 and 3600")
+    if not math.isfinite(lock_timeout) or not 0 <= lock_timeout <= 3600:
+        raise RulesUnknown("lock_timeout must be finite and between 0 and 3600")
+
+
+def _display_path(path: Path, home: Path) -> str:
+    try:
+        rel = path.relative_to(home)
+        return f"~/{rel.as_posix()}" if rel.parts else "~"
+    except ValueError:
+        return str(path)
 
 
 def _validate_abs_path(path: Path, label: str) -> None:
@@ -307,6 +335,7 @@ def _snapshot_meta(
 @contextmanager
 def _coordination_lock(qwen_fd: int, *, write: bool, timeout: float = 5.0) -> Iterator[bool]:
     """Acquire `.cpp-skill-install.lock` inside `qwen_fd` before reading inputs or target."""
+    _validate_lock_timeout(timeout)
     lock_name = ".cpp-skill-install.lock"
     flags = (os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK) if write else _FILE_READ_FLAGS
     try:
@@ -499,7 +528,7 @@ def check_qwen_global_rules(
 ) -> QwenGlobalRulesReport:
     """Report-only fidelity check for `~/.qwen/QWEN.md` against `~/.claude/CLAUDE.md`."""
     resolved_qwen = (home / ".qwen") if qwen_dir is None else qwen_dir
-    target_rel = "~/.qwen/QWEN.md"
+    target_rel = _display_path(resolved_qwen / "QWEN.md", home)
     source_rel = "~/.claude/CLAUDE.md"
     runtime_note = "unknown (static config check only; live Qwen session not probed)"
     if selected not in ("auto", "yes", "no"):
@@ -517,6 +546,7 @@ def check_qwen_global_rules(
             reason="Qwen global rules explicitly deselected",
         )
     try:
+        _validate_lock_timeout(lock_timeout)
         _validate_abs_path(home, "home")
         _validate_abs_path(resolved_qwen, "qwen config dir")
         _check_deferred(home, resolved_qwen, deferred)
@@ -531,7 +561,10 @@ def check_qwen_global_rules(
                         action="not-attempted", exit_code=EXIT_NA, target_path=target_rel,
                         source_path=source_rel, extras_present=False, coexisting_agents_md=False,
                         runtime_effectiveness=runtime_note,
-                        reason="~/.qwen directory does not exist - Qwen is not set up on this host",
+                        reason=(
+                            f"{_display_path(resolved_qwen, home)} directory does not exist"
+                            " - Qwen is not set up on this host"
+                        ),
                     )
                 # selected == "yes": confirm source is readable before reporting absent.
                 with _open_dir_confined(home / ".claude", create=False, label="claude config dir") as claude_fd:
@@ -544,7 +577,7 @@ def check_qwen_global_rules(
                     schema=1, harness="qwen", operation="check", verdict="absent", action="not-attempted",
                     exit_code=EXIT_DRIFT, target_path=target_rel, source_path=source_rel,
                     extras_present=False, coexisting_agents_md=False, runtime_effectiveness=runtime_note,
-                    reason="~/.qwen directory is absent while explicitly selected",
+                    reason=f"{_display_path(resolved_qwen, home)} directory is absent while explicitly selected",
                 )
             source_text, extras_text, target_text, coexisting_agents = _read_consistent_check(
                 home, qwen_fd, lock_timeout=lock_timeout
@@ -588,6 +621,61 @@ def check_qwen_global_rules(
         )
 
 
+def _write_under_locked_dir(
+    home: Path,
+    resolved_qwen: Path,
+    qwen_fd: int,
+    *,
+    adopt: bool,
+    lock_timeout: float,
+    target_rel: str,
+    source_rel: str,
+    runtime_note: str,
+) -> QwenGlobalRulesReport:
+    with _coordination_lock(qwen_fd, write=True, timeout=lock_timeout):
+        source_text, extras_text, target_text, target_raw, target_mode, coexisting_agents = (
+            _read_inputs_locked(home, qwen_fd)
+        )
+        expected = build_rules(source_text, extras_text)
+        expected_bytes = expected.encode("utf-8")
+        if len(expected_bytes) > MAX_RULE_BYTES:
+            raise RulesUnknown(f"built QWEN.md exceeds maximum supported size ({MAX_RULE_BYTES} bytes)")
+        extras_present = bool(extras_text is not None and extras_text.strip())
+        backup_name: str | None = None
+
+        if target_text is not None:
+            verdict = classify_rules(target_text, expected)
+            if verdict == "current":
+                return QwenGlobalRulesReport(
+                    schema=1, harness="qwen", operation="write", verdict="current",
+                    action="unchanged", exit_code=EXIT_OK, target_path=target_rel,
+                    source_path=source_rel, extras_present=extras_present,
+                    coexisting_agents_md=coexisting_agents, runtime_effectiveness=runtime_note,
+                )
+            if verdict in ("unmanaged", "hand-edited"):
+                if not adopt:
+                    return QwenGlobalRulesReport(
+                        schema=1, harness="qwen", operation="write", verdict=verdict,
+                        action="refused", exit_code=EXIT_DRIFT, target_path=target_rel,
+                        source_path=source_rel, extras_present=extras_present,
+                        coexisting_agents_md=coexisting_agents, runtime_effectiveness=runtime_note,
+                        reason=f"QWEN.md is {verdict}; pass --adopt to back up and replace",
+                    )
+                if target_raw is not None:
+                    backup_name = _write_backup(qwen_fd, target_raw, source_mode=target_mode)
+
+        umask_mode = _current_umask_file_mode()
+        write_mode = (target_mode & umask_mode) if target_mode is not None else umask_mode
+        _write_atomic_file(qwen_fd, "QWEN.md", expected_bytes, mode=write_mode)
+        return QwenGlobalRulesReport(
+            schema=1, harness="qwen", operation="write", verdict="current",
+            action="wrote", exit_code=EXIT_OK, target_path=target_rel,
+            source_path=source_rel, extras_present=extras_present,
+            coexisting_agents_md=coexisting_agents, runtime_effectiveness=runtime_note,
+            backup_path=_display_path(resolved_qwen / backup_name, home) if backup_name is not None else None,
+        )
+
+
 def write_qwen_global_rules(
     home: Path,
     *,
@@ -599,7 +687,7 @@ def write_qwen_global_rules(
 ) -> QwenGlobalRulesReport:
     """Build and atomically write `~/.qwen/QWEN.md` under `~/.qwen/.cpp-skill-install.lock`."""
     resolved_qwen = (home / ".qwen") if qwen_dir is None else qwen_dir
-    target_rel = "~/.qwen/QWEN.md"
+    target_rel = _display_path(resolved_qwen / "QWEN.md", home)
     source_rel = "~/.claude/CLAUDE.md"
     runtime_note = "unknown (static config write only; live Qwen session not probed)"
     if selected not in ("auto", "yes", "no"):
@@ -617,70 +705,58 @@ def write_qwen_global_rules(
             reason="Qwen global rules explicitly deselected",
         )
     try:
+        _validate_lock_timeout(lock_timeout)
         _validate_abs_path(home, "home")
         _validate_abs_path(resolved_qwen, "qwen config dir")
         _check_deferred(home, resolved_qwen, deferred)
         with _open_dir_confined(home, create=False, label="home") as _home_fd:
             pass
-        create_qwen_dir = selected == "yes"
-        if create_qwen_dir:
-            # Preflight source readability before creating ~/.qwen or its lock on --selected yes.
-            with _open_dir_confined(home / ".claude", create=False, label="claude config dir") as pre_claude_fd:
-                if pre_claude_fd is None:
-                    raise RulesUnknown("cannot read ~/.claude/CLAUDE.md; directory is absent")
-                pre_src, _psraw, _psmode = _read_regular_text(pre_claude_fd, "CLAUDE.md", "CLAUDE.md")
-                if pre_src is None:
-                    raise RulesUnknown("cannot read ~/.claude/CLAUDE.md; file is absent")
-        with _open_dir_confined(resolved_qwen, create=create_qwen_dir, label="qwen config dir") as qwen_fd:
-            if qwen_fd is None:
-                return QwenGlobalRulesReport(
-                    schema=1, harness="qwen", operation="write", verdict="not-applicable",
-                    action="not-attempted", exit_code=EXIT_NA, target_path=target_rel,
-                    source_path=source_rel, extras_present=False, coexisting_agents_md=False,
-                    runtime_effectiveness=runtime_note,
-                    reason="~/.qwen directory does not exist - Qwen is not set up here; nothing written",
+        # Open existing qwen dir first so LOCK_EX is acquired BEFORE reading CLAUDE.md
+        # whenever the directory already exists (including --selected yes).
+        with _open_dir_confined(resolved_qwen, create=False, label="qwen config dir") as existing_qwen_fd:
+            if existing_qwen_fd is not None:
+                return _write_under_locked_dir(
+                    home,
+                    resolved_qwen,
+                    existing_qwen_fd,
+                    adopt=adopt,
+                    lock_timeout=lock_timeout,
+                    target_rel=target_rel,
+                    source_rel=source_rel,
+                    runtime_note=runtime_note,
                 )
-            with _coordination_lock(qwen_fd, write=True, timeout=lock_timeout):
-                source_text, extras_text, target_text, target_raw, target_mode, coexisting_agents = (
-                    _read_inputs_locked(home, qwen_fd)
-                )
-                expected = build_rules(source_text, extras_text)
-                expected_bytes = expected.encode("utf-8")
-                if len(expected_bytes) > MAX_RULE_BYTES:
-                    raise RulesUnknown(f"built QWEN.md exceeds maximum supported size ({MAX_RULE_BYTES} bytes)")
-                extras_present = bool(extras_text is not None and extras_text.strip())
-                backup_name: str | None = None
-
-                if target_text is not None:
-                    verdict = classify_rules(target_text, expected)
-                    if verdict == "current":
-                        return QwenGlobalRulesReport(
-                            schema=1, harness="qwen", operation="write", verdict="current",
-                            action="unchanged", exit_code=EXIT_OK, target_path=target_rel,
-                            source_path=source_rel, extras_present=extras_present,
-                            coexisting_agents_md=coexisting_agents, runtime_effectiveness=runtime_note,
-                        )
-                    if verdict in ("unmanaged", "hand-edited"):
-                        if not adopt:
-                            return QwenGlobalRulesReport(
-                                schema=1, harness="qwen", operation="write", verdict=verdict,
-                                action="refused", exit_code=EXIT_DRIFT, target_path=target_rel,
-                                source_path=source_rel, extras_present=extras_present,
-                                coexisting_agents_md=coexisting_agents, runtime_effectiveness=runtime_note,
-                                reason=f"QWEN.md is {verdict}; pass --adopt to back up and replace",
-                            )
-                        if target_raw is not None:
-                            backup_name = _write_backup(qwen_fd, target_raw, source_mode=target_mode)
-
-                write_mode = (target_mode & 0o644) if target_mode is not None else _current_umask_file_mode()
-                _write_atomic_file(qwen_fd, "QWEN.md", expected_bytes, mode=write_mode)
-                return QwenGlobalRulesReport(
-                    schema=1, harness="qwen", operation="write", verdict="current",
-                    action="wrote", exit_code=EXIT_OK, target_path=target_rel,
-                    source_path=source_rel, extras_present=extras_present,
-                    coexisting_agents_md=coexisting_agents, runtime_effectiveness=runtime_note,
-                    backup_path=f"~/.qwen/{backup_name}" if backup_name is not None else None,
-                )
+        if selected != "yes":
+            return QwenGlobalRulesReport(
+                schema=1, harness="qwen", operation="write", verdict="not-applicable",
+                action="not-attempted", exit_code=EXIT_NA, target_path=target_rel,
+                source_path=source_rel, extras_present=False, coexisting_agents_md=False,
+                runtime_effectiveness=runtime_note,
+                reason=(
+                    f"{_display_path(resolved_qwen, home)} directory does not exist"
+                    " - Qwen is not set up here; nothing written"
+                ),
+            )
+        # Only when qwen dir is genuinely absent (ENOENT) under --selected yes:
+        # preflight source readability before creating the directory.
+        with _open_dir_confined(home / ".claude", create=False, label="claude config dir") as pre_claude_fd:
+            if pre_claude_fd is None:
+                raise RulesUnknown("cannot read ~/.claude/CLAUDE.md; directory is absent")
+            pre_src, _psraw, _psmode = _read_regular_text(pre_claude_fd, "CLAUDE.md", "CLAUDE.md")
+            if pre_src is None:
+                raise RulesUnknown("cannot read ~/.claude/CLAUDE.md; file is absent")
+        with _open_dir_confined(resolved_qwen, create=True, label="qwen config dir") as created_qwen_fd:
+            if created_qwen_fd is None:
+                raise RulesUnknown(f"cannot create {_display_path(resolved_qwen, home)} directory")
+            return _write_under_locked_dir(
+                home,
+                resolved_qwen,
+                created_qwen_fd,
+                adopt=adopt,
+                lock_timeout=lock_timeout,
+                target_rel=target_rel,
+                source_rel=source_rel,
+                runtime_note=runtime_note,
+            )
     except RulesRefused as exc:
         return QwenGlobalRulesReport(
             schema=1, harness="qwen", operation="write", verdict="unmanaged", action="refused",
@@ -708,16 +784,17 @@ def render_human(report: QwenGlobalRulesReport, *, quiet: bool = False) -> str:
     if quiet:
         return f"QWEN_GLOBAL_RULES: {report.verdict}"
     lines: list[str] = []
+    qwen_dir_disp = report.target_path.rsplit("/", 1)[0] if "/" in report.target_path else "~/.qwen"
     if report.coexisting_agents_md:
         lines.append(
-            "NOTE: ~/.qwen/AGENTS.md is non-empty and loads alongside ~/.qwen/QWEN.md"
+            f"NOTE: {qwen_dir_disp}/AGENTS.md is non-empty and loads alongside {report.target_path}"
             " in Qwen Code 0.15.10; review for duplicate or conflicting rules."
         )
     if report.backup_path:
         lines.append(f"BACKUP: {report.backup_path}")
     if report.operation == "write":
         if report.action == "wrote":
-            suffix = " + ~/.qwen/QWEN.local.md" if report.extras_present else ""
+            suffix = f" + {qwen_dir_disp}/QWEN.local.md" if report.extras_present else ""
             lines.append(f"WROTE: {report.target_path} from {report.source_path}{suffix}")
         elif report.reason:
             lines.append(f"NOTE: {report.reason}")

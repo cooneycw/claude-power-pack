@@ -77,6 +77,8 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--home must be a non-empty path")
     if args.qwen_config is not None and not args.qwen_config.strip():
         parser.error("--qwen-config must be a non-empty path")
+    if any(not item.strip() for item in args.defer_surface):
+        parser.error("--defer-surface must be a non-empty path")
 
     home = Path(args.home).absolute() if args.home is not None else Path.home()
     if args.qwen_config is not None:
