@@ -37,8 +37,8 @@ Claude Code (supervisor)            Local Qwen via Qwen Code CLI harness
 
 ## Serving Stack
 
-- **Model:** `qwen4-code:latest` - Qwen4-35B-A3B (MoE, Q4_K_M GGUF, ~36 GB)
-  with a 256k context window, created from `qwen4:35b-a3b`:
+- **Model:** default `QWEN_MODEL` is `qwen4-code:latest` (set `QWEN_MODEL=<tag>`
+  to any Ollama-served model). Example recipe for a 256k-context tag:
   ```bash
   ollama pull qwen4:35b-a3b
   printf 'FROM qwen4:35b-a3b\nPARAMETER num_ctx 262144\n' | ollama create qwen4-code -f -
