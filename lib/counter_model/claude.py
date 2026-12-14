@@ -137,13 +137,6 @@ class ClaudeAdapter:
         source, records, _ = request.snapshot_fn(path, Path(root))
         sources = (*request.pre_sources, source)
         observed_paths = (*request.pre_observed_paths, path)
-        for record in records:
-            rec_type = record.get("type")
-            if rec_type in ("user", "assistant"):
-                if "message" in record and not isinstance(record["message"], dict):
-                    raise EvidenceUnknown(
-                        f"malformed Claude {rec_type} record: message must be an object"
-                    )
         models: set[str] = set()
         for record in records:
             if record.get("type") != "assistant":
