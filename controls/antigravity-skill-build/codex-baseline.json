@@ -2053,8 +2053,8 @@
         "052949180fb3d251851efdc8025ce873e7733b80651df5642a356779f2d67a4e",
         420
       ],
-      "source_commit": "fc73a0e6e64ec4aee4a762f4218db54b7ca45659",
-      "reason": "CPP #2061 Pass 8: derived PROVENANCE.md generated from commit fc73a0e6"
+      "source_commit": "727dd895b895dea4289f31d35401013bf4aed9b0",
+      "reason": "CPP #2061 Pass 9: derived PROVENANCE.md generated from commit 727dd895"
     },
     "flow-doctor/lib/claude_run.MANIFEST.sha256": {
       "baseline": null,
@@ -2063,7 +2063,7 @@
         420
       ],
       "source_commit": "f8a39d6902236d0f3582c5c517e56b77b7219c30",
-      "reason": "CPP #2061 Pass 8: bundle lib/claude_run.MANIFEST.sha256 at exact source commit f8a39d69"
+      "reason": "CPP #2061 Pass 9: bundle lib/claude_run.MANIFEST.sha256 at exact source commit f8a39d69"
     },
     "flow-doctor/lib/claude_run.py": {
       "baseline": null,
@@ -2072,7 +2072,7 @@
         420
       ],
       "source_commit": "f8a39d6902236d0f3582c5c517e56b77b7219c30",
-      "reason": "CPP #2061 Pass 8: bundle lib/claude_run.py at exact source commit f8a39d69"
+      "reason": "CPP #2061 Pass 9: bundle lib/claude_run.py at exact source commit f8a39d69"
     },
     "flow-doctor/lib/copilot.py": {
       "baseline": null,
@@ -2143,20 +2143,20 @@
         420
       ],
       "candidate": [
-        "634a6059fa90e5fd97a102917509916ee182e91e1f9cbb9c8a52e136353bd4d3",
+        "60ff0c25b2fad622f6e5ce27618dda00459596960238764f4ad82837f1a78f21",
         420
       ],
-      "source_commit": "fc73a0e6e64ec4aee4a762f4218db54b7ca45659",
-      "reason": "CPP #2061 Pass 8: derived scripts/SHA256SUMS generated from commit fc73a0e6"
+      "source_commit": "727dd895b895dea4289f31d35401013bf4aed9b0",
+      "reason": "CPP #2061 Pass 9: derived scripts/SHA256SUMS generated from commit 727dd895"
     },
     "flow-doctor/scripts/claude-run.py": {
       "baseline": null,
       "candidate": [
-        "12e544d7cf992ff96a2e471bc2839e0dca30136ac2ced87309529225b9d54b3d",
+        "754d19e7f695e2e01bc6976e88676160aa73ef6fbcd3b1e4aaefd186378354b1",
         493
       ],
-      "source_commit": "fc73a0e6e64ec4aee4a762f4218db54b7ca45659",
-      "reason": "CPP #2061 Pass 8: bundle scripts/claude-run.py at exact source commit fc73a0e6"
+      "source_commit": "727dd895b895dea4289f31d35401013bf4aed9b0",
+      "reason": "CPP #2061 Pass 9: bundle scripts/claude-run.py at exact source commit 727dd895"
     },
     "flow-doctor/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -2182,11 +2182,11 @@
         493
       ],
       "candidate": [
-        "76b90a10a6916bf3bf880641f7c7a8b81c43164211baea0a956127f22336cce7",
+        "d26fe51087f8579f191e732531a4a9c0c13cfaa67fac5e46ae05e15ff36e9f81",
         493
       ],
-      "source_commit": "fc73a0e6e64ec4aee4a762f4218db54b7ca45659",
-      "reason": "CPP #2061 Pass 8: bundle scripts/flow-helpers-install.sh at exact source commit fc73a0e6"
+      "source_commit": "727dd895b895dea4289f31d35401013bf4aed9b0",
+      "reason": "CPP #2061 Pass 9: bundle scripts/flow-helpers-install.sh at exact source commit 727dd895"
     },
     "flow-finish/PROVENANCE.md": {
       "baseline": [
@@ -2560,8 +2560,8 @@
         "a5483ea2928664e5b1cd4958aedb700738b3dbb101eff5535d47550aec2c2461",
         420
       ],
-      "source_commit": "fc73a0e6e64ec4aee4a762f4218db54b7ca45659",
-      "reason": "CPP #2061 Pass 8: derived PROVENANCE.md generated from commit fc73a0e6"
+      "source_commit": "727dd895b895dea4289f31d35401013bf4aed9b0",
+      "reason": "CPP #2061 Pass 9: derived PROVENANCE.md generated from commit 727dd895"
     },
     "flow-repair/lib/claude_run.MANIFEST.sha256": {
       "baseline": null,
@@ -2570,7 +2570,7 @@
         420
       ],
       "source_commit": "f8a39d6902236d0f3582c5c517e56b77b7219c30",
-      "reason": "CPP #2061 Pass 8: bundle lib/claude_run.MANIFEST.sha256 at exact source commit f8a39d69"
+      "reason": "CPP #2061 Pass 9: bundle lib/claude_run.MANIFEST.sha256 at exact source commit f8a39d69"
     },
     "flow-repair/lib/claude_run.py": {
       "baseline": null,
@@ -2579,7 +2579,7 @@
         420
       ],
       "source_commit": "f8a39d6902236d0f3582c5c517e56b77b7219c30",
-      "reason": "CPP #2061 Pass 8: bundle lib/claude_run.py at exact source commit f8a39d69"
+      "reason": "CPP #2061 Pass 9: bundle lib/claude_run.py at exact source commit f8a39d69"
     },
     "flow-repair/lib/copilot.py": {
       "baseline": null,
@@ -2662,20 +2662,20 @@
         420
       ],
       "candidate": [
-        "ce97f667b8318e12fa156b169953c95598638afc0e8d73f1510762a56f31f07d",
+        "a6d7b3869b0517e0138e43d5368fdd65bcc843b48578235684cd3aff3a61b848",
         420
       ],
-      "source_commit": "fc73a0e6e64ec4aee4a762f4218db54b7ca45659",
-      "reason": "CPP #2061 Pass 8: derived scripts/SHA256SUMS generated from commit fc73a0e6"
+      "source_commit": "727dd895b895dea4289f31d35401013bf4aed9b0",
+      "reason": "CPP #2061 Pass 9: derived scripts/SHA256SUMS generated from commit 727dd895"
     },
     "flow-repair/scripts/claude-run.py": {
       "baseline": null,
       "candidate": [
-        "12e544d7cf992ff96a2e471bc2839e0dca30136ac2ced87309529225b9d54b3d",
+        "754d19e7f695e2e01bc6976e88676160aa73ef6fbcd3b1e4aaefd186378354b1",
         493
       ],
-      "source_commit": "fc73a0e6e64ec4aee4a762f4218db54b7ca45659",
-      "reason": "CPP #2061 Pass 8: bundle scripts/claude-run.py at exact source commit fc73a0e6"
+      "source_commit": "727dd895b895dea4289f31d35401013bf4aed9b0",
+      "reason": "CPP #2061 Pass 9: bundle scripts/claude-run.py at exact source commit 727dd895"
     },
     "flow-repair/scripts/codex-auto-run.sh": {
       "baseline": null,
@@ -2719,11 +2719,11 @@
         493
       ],
       "candidate": [
-        "76b90a10a6916bf3bf880641f7c7a8b81c43164211baea0a956127f22336cce7",
+        "d26fe51087f8579f191e732531a4a9c0c13cfaa67fac5e46ae05e15ff36e9f81",
         493
       ],
-      "source_commit": "fc73a0e6e64ec4aee4a762f4218db54b7ca45659",
-      "reason": "CPP #2061 Pass 8: bundle scripts/flow-helpers-install.sh at exact source commit fc73a0e6"
+      "source_commit": "727dd895b895dea4289f31d35401013bf4aed9b0",
+      "reason": "CPP #2061 Pass 9: bundle scripts/flow-helpers-install.sh at exact source commit 727dd895"
     },
     "flow-repair/scripts/flow-worktree-guard.sh": {
       "baseline": null,
