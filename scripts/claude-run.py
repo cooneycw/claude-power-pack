@@ -30,7 +30,7 @@ def _parser() -> argparse.ArgumentParser:
         cmd.add_argument("--root", required=True, help="source repository path")
         cmd.add_argument("--output", required=True, help="new packet path outside the checkout")
         cmd.add_argument("--model", default=None, help="optional Claude model alias or full ID")
-        cmd.add_argument("--timeout", default="900")
+        cmd.add_argument("--timeout", action="append", default=None)
         if name == "ask":
             cmd.add_argument(
                 "--network",
@@ -44,7 +44,14 @@ def _parser() -> argparse.ArgumentParser:
     return ap
 
 
+_NEGATIVE_NONFINITE_TOKENS = frozenset({"-inf", "-infinity", "-nan"})
+
+
 def _normalize_timeout_argv(raw_argv: list[str]) -> list[str]:
+    """Attach only negative non-finite literals (e.g. -inf, -nan) to --timeout.
+
+    Never consumes another CLI flag such as --network or -h.
+    """
     out: list[str] = []
     i = 0
     while i < len(raw_argv):
@@ -52,7 +59,11 @@ def _normalize_timeout_argv(raw_argv: list[str]) -> list[str]:
         if tok == "--":
             out.extend(raw_argv[i:])
             break
-        if tok == "--timeout" and i + 1 < len(raw_argv):
+        if (
+            tok == "--timeout"
+            and i + 1 < len(raw_argv)
+            and raw_argv[i + 1].strip().lower() in _NEGATIVE_NONFINITE_TOKENS
+        ):
             out.append(f"--timeout={raw_argv[i + 1]}")
             i += 2
             continue
@@ -75,7 +86,11 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         root = claude_run.repo_root(Path(args.root).absolute())
         claude_run.check_output(Path(args.output), root)
-        timeout = claude_run.parse_timeout(args.timeout)
+        raw_timeouts = args.timeout or ["900"]
+        parsed_timeouts = [claude_run.parse_timeout(raw) for raw in raw_timeouts]
+        if len(parsed_timeouts) > 1:
+            raise claude_run.Refused("--timeout may be specified only once")
+        timeout = parsed_timeouts[0]
         plan = claude_run.Plan(
             command=args.command,
             root=root,

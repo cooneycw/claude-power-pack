@@ -423,6 +423,20 @@ def test_bad_timeout_and_tmpdir_in_linked_git_metadata_refuse_before_launch(repo
     assert res.returncode == 3 and "Traceback" not in res.stderr
     assert not (fake.parent / "record.json").exists()
 
+    # Non-finite, flag-swallowing, and duplicate --timeout forms all fail before launch.
+    for bad_args, expected_rc in (
+        (["--timeout", "nan"], 3),
+        (["--timeout", "-inf"], 3),
+        (["--timeout", "nan", "--timeout", "10"], 3),
+        (["--timeout", "5", "--timeout", "10"], 3),
+        (["--timeout", "--network", "--timeout", "5"], 2),
+    ):
+        r = _cli("ask", "--root", str(linked), "--output", str(out), *bad_args,
+                 cwd=tmp_path, env=_fake_path_env(fake))
+        assert r.returncode == expected_rc, (bad_args, r.stderr)
+        assert not (fake.parent / "record.json").exists()
+        assert not out.exists()
+
     monkeypatch.setattr(claude_run.tempfile, "tempdir", None)
     monkeypatch.setenv("TMPDIR", str(git_dir))
     with pytest.raises(claude_run.Refused, match="git metadata"):
