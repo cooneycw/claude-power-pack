@@ -12,6 +12,7 @@ source_template = template_fixture
 pytestmark = pytest.mark.skipif(not shutil.which("git"), reason="git required for CI source shapes")
 
 
+@pytest.mark.timeout(240)
 @pytest.mark.parametrize("mask", [0o022, 0o000])
 @pytest.mark.parametrize("shape", ["full", "shallow", "worktree"])
 def test_actual_entry_source_shapes(source_template, tmp_path, mask, shape):

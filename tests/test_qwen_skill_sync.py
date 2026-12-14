@@ -387,6 +387,7 @@ def test_qwen_skill_sync_traversal_output_root_emits_structured_json_without_tra
     assert payload["results"][0]["after"]["state"] == "unmanaged"
 
 
+@pytest.mark.timeout(240)
 def test_combined_agy_codex_qwen_verify_isolates_scratch_from_protected_tmpdir(tmp_path: Path):
     """Pass 2 finding #1: when AGY, Codex, and Qwen are installed together and TMPDIR points
     inside Qwen's managed `boot`, neither pinned_source nor any builder writes scratch files
