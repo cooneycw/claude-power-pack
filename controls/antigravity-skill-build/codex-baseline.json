@@ -2119,11 +2119,11 @@
         420
       ],
       "candidate": [
-        "6cdbc1145c0817bac48f9192755b4cb4609270ab3d896e81d2007c846b89b6cd",
+        "b8cf8bdd02ebd4b6bb25980f6ca35b8cd9d3b2f3c0cdcc7035ddc5e2bbcd705b",
         420
       ],
-      "source_commit": "1b4193958c00fa2323fcdd830c33edb06d59779f",
-      "reason": "Pass 5 installed qwen-run root check and protected lib import (#2079)"
+      "source_commit": "aa410a4f97ebdbcbf3769dab834f39b46c60124d",
+      "reason": "Pass 6 unconditional sys.path.insert(0) in qwen-run.py (#2079)"
     },
     "flow-doctor/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -2158,11 +2158,11 @@
     "flow-doctor/scripts/qwen-run.py": {
       "baseline": null,
       "candidate": [
-        "586786a41bd20778d5141787586e7ee85411705ff2329580728ca93b7f36033c",
+        "1542dd6eb2b7b2f7811ed89709ab8de64f86de549978997de9484437aa602e93",
         493
       ],
-      "source_commit": "1b4193958c00fa2323fcdd830c33edb06d59779f",
-      "reason": "Pass 5 installed qwen-run root check and protected lib import (#2079)"
+      "source_commit": "aa410a4f97ebdbcbf3769dab834f39b46c60124d",
+      "reason": "Pass 6 unconditional sys.path.insert(0) in qwen-run.py (#2079)"
     },
     "flow-finish/PROVENANCE.md": {
       "baseline": [
@@ -2626,11 +2626,11 @@
         420
       ],
       "candidate": [
-        "094efbd02875d9cb67d607694bacbef673b452bd23c49370f25bc47b453fce13",
+        "0fdf2882d1e5de218700a025bbb486d887455960c8ebf3618306a51152504181",
         420
       ],
-      "source_commit": "1b4193958c00fa2323fcdd830c33edb06d59779f",
-      "reason": "Pass 5 installed qwen-run root check and protected lib import (#2079)"
+      "source_commit": "aa410a4f97ebdbcbf3769dab834f39b46c60124d",
+      "reason": "Pass 6 unconditional sys.path.insert(0) in qwen-run.py (#2079)"
     },
     "flow-repair/scripts/codex-auto-run.sh": {
       "baseline": null,
@@ -2701,11 +2701,11 @@
     "flow-repair/scripts/qwen-run.py": {
       "baseline": null,
       "candidate": [
-        "586786a41bd20778d5141787586e7ee85411705ff2329580728ca93b7f36033c",
+        "1542dd6eb2b7b2f7811ed89709ab8de64f86de549978997de9484437aa602e93",
         493
       ],
-      "source_commit": "1b4193958c00fa2323fcdd830c33edb06d59779f",
-      "reason": "Pass 5 installed qwen-run root check and protected lib import (#2079)"
+      "source_commit": "aa410a4f97ebdbcbf3769dab834f39b46c60124d",
+      "reason": "Pass 6 unconditional sys.path.insert(0) in qwen-run.py (#2079)"
     },
     "flow-wave/reference.md": {
       "baseline": [
