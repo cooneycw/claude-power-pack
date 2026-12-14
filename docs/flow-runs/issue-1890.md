@@ -64,3 +64,6 @@ Inspected ADR 0014 (`docs/decisions/0014-antigravity-capability.md`), `agy-custo
 | CI environment | not covered - local targeted checks only until authorized gate |
 
 Reader: `/cpp:status`, host updater (`AntigravityAdapter`), `make antigravity-global-rules`, and AGY sessions reading `~/.gemini/config/GEMINI.md` consume this helper and its emitted rules.
+
+### Post-review addendum
+20. `lib/host_update/host.py` - wire `AntigravityAdapter` global rules verification and synchronization into `run_host()` when Antigravity is selected and `~/.claude/CLAUDE.md` is present (or uninspectable), preserving `HostReport` schema 2 and explicit selection semantics.

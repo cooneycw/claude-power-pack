@@ -5,8 +5,8 @@
     "WHY THIS CHECK NEEDS ONE: make antigravity-global-rules-check and AntigravityAdapter",
     "trust its verdict on whether ~/.gemini/config/GEMINI.md accurately mirrors",
     "~/.claude/CLAUDE.md within AGY's hard 23,800-byte ceiling without silent truncation.",
-    "A blind presence-only check prints current over stale, hand-edited, unmanaged,",
-    "absent, oversize (>23,800 bytes), and unreadable inputs.",
+    "A blind presence-only check agrees on GOOD and UNKNOWN inputs while printing current",
+    "over stale, hand-edited, unmanaged, absent, and oversize (>23,800 bytes) inputs.",
     "",
     "LIMITATION: the documented 20,000-token aggregate budget across all loaded AGY rule",
     "files cannot be measured offline by this helper."

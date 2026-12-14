@@ -25,7 +25,7 @@ from pathlib import Path
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from lib.antigravity_global_rules import check, write  # noqa: E402
+from lib.antigravity_global_rules import check, validate_lock_timeout, write  # noqa: E402
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -49,6 +49,10 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.adopt and not args.write:
         parser.error("--adopt only applies with --write")
+    try:
+        validate_lock_timeout(args.lock_timeout)
+    except ValueError as exc:
+        parser.error(f"--lock-timeout: {exc}")
 
     if args.write:
         outcome = write(

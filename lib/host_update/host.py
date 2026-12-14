@@ -257,6 +257,13 @@ def run_host(adapters: list[CopyAdapter | ClaudeLinks], request: Request, *, ver
                 row = replace(row, metadata_refreshed=True, action=Action.REFRESHED,
                               before=Inspection(State.UNKNOWN, reason="legacy ownership record was absent"),
                               reason=note)
+            if hasattr(adapter, "apply_global_rules"):
+                row = adapter.apply_global_rules(
+                    row,
+                    verify_only=verify_only,
+                    adopt="GEMINI.md" in local.adopt_paths,
+                    lock_timeout=local.lock_timeout_seconds,
+                )
             rows.append(row)
         except Exception as error:
             failure = error if isinstance(error, AdapterError) else AdapterError(

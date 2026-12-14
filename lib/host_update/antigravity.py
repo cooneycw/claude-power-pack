@@ -2,15 +2,25 @@
 from __future__ import annotations
 
 import re
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from lib.antigravity_skills import build
 
 from .host import CopyAdapter
-from .models import AdapterError
+from .models import Action, AdapterError, AdapterResult, Conflict, State
 
 if TYPE_CHECKING:
     from lib.antigravity_global_rules import GlobalRulesOutcome
+
+_STATE_ORDER = {
+    State.UNKNOWN: 0,
+    State.UNMANAGED: 1,
+    State.HAND_EDITED: 2,
+    State.ABSENT: 3,
+    State.STALE: 4,
+    State.CURRENT: 5,
+}
 
 
 def yaml_module(harness):
@@ -60,20 +70,100 @@ class AntigravityAdapter(CopyAdapter):
             self._build = build(revision)
         return self._build
 
-    def global_rules_check(self, *, selected: str | None = None) -> GlobalRulesOutcome:
+    def global_rules_check(
+        self, *, selected: str | None = None, lock_timeout: float = 5.0
+    ) -> GlobalRulesOutcome:
         """Inspect ~/.gemini/config/GEMINI.md via the Option B global-rules helper (#1890)."""
         from lib.antigravity_global_rules import check as check_global_rules
 
         mode = selected if selected is not None else (
             "auto" if self.selected is None else ("yes" if self.selected else "no")
         )
-        return check_global_rules(self.home, selected=mode)
+        return check_global_rules(self.home, selected=mode, lock_timeout=lock_timeout)
 
-    def global_rules_sync(self, *, adopt: bool = False, selected: str | None = None) -> GlobalRulesOutcome:
+    def global_rules_sync(
+        self, *, adopt: bool = False, selected: str | None = None, lock_timeout: float = 5.0
+    ) -> GlobalRulesOutcome:
         """Synchronize ~/.gemini/config/GEMINI.md under CPP's advisory lock (#1890)."""
         from lib.antigravity_global_rules import write as write_global_rules
 
         mode = selected if selected is not None else (
             "auto" if self.selected is None else ("yes" if self.selected else "no")
         )
-        return write_global_rules(self.home, adopt=adopt, selected=mode)
+        return write_global_rules(self.home, adopt=adopt, selected=mode, lock_timeout=lock_timeout)
+
+    def apply_global_rules(
+        self,
+        row: AdapterResult,
+        *,
+        verify_only: bool,
+        adopt: bool = False,
+        lock_timeout: float = 5.0,
+    ) -> AdapterResult:
+        """Merge Option B global rules check/sync into an Antigravity AdapterResult (#1890).
+
+        When ~/.claude/CLAUDE.md is genuinely absent (ENOENT under a verified non-symlink
+        home), there is no global-rules source to mirror and the skills verdict stands.
+        When ~/.claude/CLAUDE.md exists or cannot be inspected safely, global rules drift,
+        refusals, or unknown outcomes are reflected in ``row`` without altering HostReport
+        schema 2.
+        """
+        from lib.antigravity_global_rules import source_status
+
+        if not row.selected:
+            return row
+        src_state, _src_text, _src_detail = source_status(self.home)
+        if src_state == "absent":
+            return row
+
+        outcome = (
+            self.global_rules_check(selected="yes", lock_timeout=lock_timeout)
+            if verify_only
+            else self.global_rules_sync(adopt=adopt, selected="yes", lock_timeout=lock_timeout)
+        )
+        if outcome.exit_code == 0:
+            if not verify_only and outcome.verdict == "wrote" and row.exit_code == 0 and row.action == Action.UNCHANGED:
+                return replace(row, action=Action.REFRESHED)
+            return row
+
+        note = outcome.notes[0] if outcome.notes else f"antigravity global rules {outcome.verdict}"
+        if outcome.exit_code == 4:
+            conflict = Conflict("global-rules", "GEMINI.md", State.UNKNOWN, note)
+            merged_state = min((row.after.state, State.UNKNOWN), key=lambda s: _STATE_ORDER[s])
+            merged_after = replace(
+                row.after,
+                state=merged_state,
+                conflicts=(*row.after.conflicts, conflict),
+                reason=f"{row.after.reason}; {note}" if row.after.reason else note,
+            )
+            merged_code = 1 if row.exit_code == 1 else 4
+            merged_reason = f"{row.reason}; {note}" if row.reason else note
+            return replace(row, after=merged_after, exit_code=merged_code, reason=merged_reason)
+
+        verdict_map = {
+            "stale": State.STALE,
+            "absent": State.ABSENT,
+            "hand-edited": State.HAND_EDITED,
+            "unmanaged": State.UNMANAGED,
+            "oversize": State.UNMANAGED,
+            "refused-oversize": State.UNMANAGED,
+            "refused": State.HAND_EDITED if "hand-edited" in note else State.UNMANAGED,
+        }
+        mapped = verdict_map.get(outcome.verdict, State.UNMANAGED)
+        conflict = Conflict("global-rules", "GEMINI.md", mapped, note)
+        merged_state = min((row.after.state, mapped), key=lambda s: _STATE_ORDER[s])
+        merged_after = replace(
+            row.after,
+            state=merged_state,
+            conflicts=(*row.after.conflicts, conflict),
+            reason=f"{row.after.reason}; {note}" if row.after.reason else note,
+        )
+        merged_action = Action.REFUSED if (not verify_only and row.action == Action.UNCHANGED) else row.action
+        merged_reason = f"{row.reason}; {note}" if row.reason else note
+        return replace(
+            row,
+            after=merged_after,
+            action=merged_action,
+            exit_code=1,
+            reason=merged_reason,
+        )
