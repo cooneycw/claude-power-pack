@@ -230,6 +230,43 @@ emit_skip() {
 
 [ -n "$CHECKOUT" ] || emit_skip "no CPP checkout found - nothing to inspect"
 
+# Keep scratch dirs (Codex mktemp -d, AGY parser tempdir, etc.) outside the
+# inspected host roots and checkout (#1892). Check both lexical and physical
+# containment before probing or writing anywhere.
+if command -v python3 >/dev/null 2>&1; then
+    SAFE_TMPDIR="$(python3 -c '
+import os, sys
+home, checkout = sys.argv[1], sys.argv[2]
+roots = [r for r in (
+    os.path.join(home, ".gemini") if home else "",
+    os.path.join(home, ".codex") if home else "",
+    os.path.join(home, ".claude") if home else "",
+    checkout,
+) if r]
+def inside(cand, root):
+    for c, r in (
+        (os.path.normpath(os.path.abspath(cand)), os.path.normpath(os.path.abspath(root))),
+        (os.path.realpath(os.path.normpath(os.path.abspath(cand))), os.path.realpath(os.path.normpath(os.path.abspath(root)))),
+    ):
+        try:
+            if os.path.commonpath([c, r]) == r:
+                return True
+        except ValueError:
+            pass
+    return False
+def unsafe(cand):
+    return any(inside(cand, r) for r in roots)
+for cand in (os.environ.get("TMPDIR"), os.environ.get("TEMP"), os.environ.get("TMP"), "/tmp", "/var/tmp"):
+    if cand and not unsafe(cand) and os.path.isdir(cand) and os.access(cand, os.W_OK | os.X_OK):
+        print(cand)
+        sys.exit(0)
+' "$HOME_DIR" "$CHECKOUT" 2>/dev/null || true)"
+    if [ -n "$SAFE_TMPDIR" ]; then
+        export TMPDIR="$SAFE_TMPDIR"
+        unset TEMP TMP
+    fi
+fi
+
 # Pi A1 reports a file snapshot only. It never enrolls or refreshes pi and
 # cannot infer runtime effectiveness or ownership from matching names/hashes.
 # NEGATIVE-CONTROL: controls/pi-drift-reader

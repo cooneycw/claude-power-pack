@@ -2449,11 +2449,28 @@ def test_status_md_step_8b_preserves_env_and_detects_receipt_selection(
 def test_agy_option_b_tmpdir_inside_managed_package_causes_no_false_drift(
     source: Path, tmp_path: Path
 ) -> None:
-    """Issue #1892: TMPDIR pointing inside a managed AGY package (even read-only) makes zero transient writes."""
+    """Issue #1892: TMPDIR/cwd in a managed AGY package (0755/0555, mixed Codex+AGY) makes zero writes."""
+    import sys
+
     checkout = _prepare_agy_source(source, tmp_path)
     home = tmp_path / "home"
     home.mkdir()
     _install_agy(checkout, home)
+    # Also install Codex skills so the Codex mktemp -d arm exercises the mixed Codex+AGY path.
+    codex_install = subprocess.run(
+        [sys.executable, str(checkout / "scripts" / "codex-skill-sync.py"), "--install"],
+        cwd=checkout,
+        env={
+            "PATH": os.environ["PATH"],
+            "HOME": str(home),
+            "CODEX_HOME": str(home / ".codex"),
+        },
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert codex_install.returncode == 0, codex_install.stdout + codex_install.stderr
+
     managed_pkg = home / ".gemini" / "config" / "skills" / "boot"
     alias_tmp = tmp_path / "tmp-alias-to-boot"
     alias_tmp.symlink_to(managed_pkg, target_is_directory=True)
@@ -2462,44 +2479,72 @@ def test_agy_option_b_tmpdir_inside_managed_package_causes_no_false_drift(
     ext_cwd = tmp_path / "ext"
     ext_cwd.mkdir()
 
-    # Make boot directory read-only on non-root hosts so ANY transient mkdir/write inside it fails hard.
-    locked_ro = os.geteuid() != 0
-    if locked_ro:
-        os.chmod(managed_pkg, 0o555)
+    # Exercise BOTH writable (0755) AND read-only (0555 on non-root) modes so fallback cannot mask a write!
+    perm_modes = (0o755, 0o555) if os.geteuid() != 0 else (0o755,)
     try:
-        for tmp_target in (managed_pkg, alias_tmp):
-            env = {
-                "PATH": os.environ["PATH"],
-                "HOME": str(home),
-                "TMPDIR": str(tmp_target),
-                "TEMP": str(tmp_target),
-                "TMP": str(tmp_target),
-                "CPP_INSTALL_DRIFT_HOME": str(home),
-                "CPP_INSTALL_DRIFT_CHECKOUT": str(checkout),
-            }
-            for mode_args in (("--json",), ("--quiet",), ()):
-                proc = subprocess.run(
-                    ["bash", str(SCRIPT), *mode_args],
-                    cwd=ext_cwd,
-                    env=env,
-                    capture_output=True,
-                    text=True,
-                    check=False,
-                )
-                assert proc.returncode == 0, (tmp_target, mode_args, proc.stderr)
-                if mode_args == ("--json",):
-                    payload = json.loads(proc.stdout)
-                    assert payload["verdict"] == "ok", payload
-                    assert payload["antigravity_skills"]["state"] == "current", payload
-                elif mode_args == ("--quiet",):
-                    assert "Antigravity skills" not in proc.stdout, proc.stdout
-                else:
-                    assert "INSTALL_DRIFT: ok" in proc.stdout, proc.stdout
-                assert sorted(p.name for p in managed_pkg.iterdir()) == before
-                assert managed_pkg.stat().st_mtime_ns == before_mtime_ns, (
-                    f"transient write mutated {managed_pkg} mtime under TMPDIR={tmp_target} mode={mode_args}"
-                )
+        for perm in perm_modes:
+            os.chmod(managed_pkg, perm)
+            before_mtime_ns = managed_pkg.stat().st_mtime_ns
+            for tmp_target, run_cwd in (
+                (managed_pkg, ext_cwd),
+                (alias_tmp, ext_cwd),
+                (managed_pkg, managed_pkg),
+            ):
+                env = {
+                    "PATH": os.environ["PATH"],
+                    "HOME": str(home),
+                    "CODEX_HOME": str(home / ".codex"),
+                    "TMPDIR": str(tmp_target),
+                    "TEMP": str(tmp_target),
+                    "TMP": str(tmp_target),
+                    "CPP_INSTALL_DRIFT_HOME": str(home),
+                    "CPP_INSTALL_DRIFT_CHECKOUT": str(checkout),
+                }
+                for mode_args in (("--json",), ("--quiet",), ()):
+                    proc = subprocess.run(
+                        ["bash", str(SCRIPT), *mode_args],
+                        cwd=run_cwd,
+                        env=env,
+                        capture_output=True,
+                        text=True,
+                        check=False,
+                    )
+                    assert proc.returncode == 0, (perm, tmp_target, run_cwd, mode_args, proc.stderr)
+                    if mode_args == ("--json",):
+                        payload = json.loads(proc.stdout)
+                        assert payload["verdict"] == "ok", (perm, tmp_target, payload)
+                        assert payload["antigravity_skills"]["state"] == "current", payload
+                    elif mode_args == ("--quiet",):
+                        assert "Antigravity skills" not in proc.stdout, proc.stdout
+                    else:
+                        assert "INSTALL_DRIFT: ok" in proc.stdout, proc.stdout
+                    assert sorted(p.name for p in managed_pkg.iterdir()) == before
+                    assert managed_pkg.stat().st_mtime_ns == before_mtime_ns, (
+                        f"transient write mutated {managed_pkg} mtime under perm={oct(perm)} "
+                        f"TMPDIR={tmp_target} cwd={run_cwd} mode={mode_args}"
+                    )
     finally:
-        if locked_ro:
-            os.chmod(managed_pkg, 0o755)
+        os.chmod(managed_pkg, 0o755)
+
+    # Also verify direct antigravity-skill-sync.py --host-check with cwd inside boot and unset/unsafe TMPDIR.
+    before_mtime_ns = managed_pkg.stat().st_mtime_ns
+    sync_proc = subprocess.run(
+        [
+            sys.executable,
+            str(checkout / "scripts" / "antigravity-skill-sync.py"),
+            "--host-check",
+            "--source-root",
+            str(checkout),
+            "--home",
+            str(home),
+            "--json",
+        ],
+        cwd=managed_pkg,
+        env={"PATH": os.environ["PATH"], "HOME": str(home), "TMPDIR": str(managed_pkg)},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert sync_proc.returncode == 0, sync_proc.stderr
+    assert managed_pkg.stat().st_mtime_ns == before_mtime_ns
 

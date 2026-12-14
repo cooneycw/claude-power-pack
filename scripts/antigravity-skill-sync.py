@@ -35,20 +35,30 @@ def _inside_root(candidate: str, root: Path) -> bool:
 
 
 def _isolate_scratch_tmpdir(home: Path, source: Path) -> None:
-    """Keep parser scratch directories outside the inspected AGY root and source tree (#1892)."""
+    """Keep parser scratch directories outside the inspected AGY root and source tree (#1892).
+
+    Selects an explicit verified scratch directory without calling tempfile.gettempdir()
+    first (which can probe cwd by creating/deleting a file). Fails closed if none exists.
+    """
     forbidden = (home / ".gemini", source)
+    candidates: list[str] = []
     for var in ("TMPDIR", "TEMP", "TMP"):
         val = os.environ.get(var)
-        if val and any(_inside_root(val, root) for root in forbidden):
-            os.environ.pop(var, None)
-    tempfile.tempdir = None
-    cur = tempfile.gettempdir()
-    if any(_inside_root(cur, root) for root in forbidden):
-        for fallback in ("/tmp", "/var/tmp"):
-            if os.path.isdir(fallback) and not any(_inside_root(fallback, root) for root in forbidden):
-                os.environ["TMPDIR"] = fallback
-                tempfile.tempdir = fallback
-                break
+        if val and val not in candidates:
+            candidates.append(val)
+    for fallback in ("/tmp", "/var/tmp"):
+        if fallback not in candidates:
+            candidates.append(fallback)
+    for cand in candidates:
+        if any(_inside_root(cand, root) for root in forbidden):
+            continue
+        if os.path.isdir(cand) and os.access(cand, os.W_OK | os.X_OK):
+            os.environ["TMPDIR"] = cand
+            os.environ.pop("TEMP", None)
+            os.environ.pop("TMP", None)
+            tempfile.tempdir = cand
+            return
+    raise RuntimeError("no safe writable scratch directory outside inspected Antigravity root")
 
 
 def main(argv: list[str] | None = None) -> int:
