@@ -257,10 +257,13 @@ def isolate_flow_wave_lineage(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
     assert not missing.exists(), "precondition: the default lineage path does not exist"
     monkeypatch.setenv("FLOW_WAVE_SOCK_DIR", str(missing))
     monkeypatch.setenv("FLOW_WAVE_SESSION_PIDS", str(missing))
-    # A suite run from inside a Codex session (a /codex:auto worker) inherits
-    # CODEX_THREAD_ID, which the registry records and the mailbox acts on
-    # (#2072). Host harness identity stays out unless a test supplies it.
+    # A suite run from inside a Codex or AGY session inherits CODEX_THREAD_ID
+    # or ANTIGRAVITY_CONVERSATION_ID, which the registry records and the
+    # mailbox acts on (#2072, #2057). Host harness identity stays out unless a
+    # test supplies it.
     monkeypatch.delenv("CODEX_THREAD_ID", raising=False)
+    monkeypatch.delenv("ANTIGRAVITY_CONVERSATION_ID", raising=False)
+    monkeypatch.delenv("FLOW_WAVE_AGY_PID", raising=False)
     # ...and no test may reach the host's real `codex queue` by accident: a
     # stray send to a Codex role would start a real, tool-capable turn in
     # whatever session owns that thread (counter-model review, #2072). Tests

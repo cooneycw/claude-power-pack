@@ -480,6 +480,17 @@
 #                            `wake=PASSIVE` (counted into FLOW_WAVE_WATCH_UNARMED)
 #                            when no `codex` CLI is on this host to queue with.
 #
+# AGY wake route (#2057), emitted by register/get:
+#   FLOW_WAVE_AGY_CONVERSATION  the Antigravity conversation id this role
+#                            registered from (ANTIGRAVITY_CONVERSATION_ID,
+#                            MEASURED on every registration, never preserved
+#                            or declared), or '-' outside an AGY session.
+#                            Self-derives `agy:<id>` when no Claude socket
+#                            matches. Roster renders `wake=agy-watch` while a
+#                            live background `watch --peek` is polling, or
+#                            `wake=PASSIVE(agy, no watch armed)` (counted into
+#                            FLOW_WAVE_WATCH_UNARMED) when no watch is armed.
+#
 #   FLOW_WAVE_BOOTSTRAP      ok | deadlock. `deadlock` on register/get/list
 #                            means the address in question is "unknown", so
 #                            `verify` CANNOT fire: it needs an observed from=,
@@ -530,13 +541,63 @@ set -uo pipefail
 # Exit status on stderr, last thing written, so it survives `| tail` (issue #1031).
 trap 'printf "FLOW_WAVE_EXIT=%d\n" "$?" >&2' EXIT
 
+#: AGY identity helpers (#2057). Measured on agy 1.5.30 (2026-12-14):
+#: ANTIGRAVITY_CONVERSATION_ID identifies the AGY session, and each run_command
+#: executes in a short-lived bash child of the long-lived `agy` process.
+self_agy_conversation() {
+  case "${ANTIGRAVITY_CONVERSATION_ID:-}" in
+    *[!0-9A-Za-z-]*|"") return 0 ;;
+  esac
+  [ "${#ANTIGRAVITY_CONVERSATION_ID}" -le 64 ] || return 0
+  printf '%s' "$ANTIGRAVITY_CONVERSATION_ID"
+}
+
+self_agy_pid() {
+  if [ -n "${FLOW_WAVE_AGY_PID:-}" ]; then
+    printf '%s' "$FLOW_WAVE_AGY_PID"
+    return 0
+  fi
+  local pid="$PPID" hops=0 comm=""
+  while [ -n "$pid" ] && [ "$pid" -gt 1 ] 2>/dev/null && [ "$hops" -lt 10 ]; do
+    if [ -r "/proc/$pid/comm" ]; then
+      comm="$(cat "/proc/$pid/comm" 2>/dev/null)"
+    else
+      comm="$(ps -o comm= -p "$pid" 2>/dev/null | tr -d ' ')"
+    fi
+    if [ "$comm" = "agy" ]; then
+      printf '%s' "$pid"
+      return 0
+    fi
+    if [ -r "/proc/$pid/status" ]; then
+      pid="$(awk '/^PPid:/{print $2}' "/proc/$pid/status" 2>/dev/null)"
+    else
+      pid="$(ps -o ppid= -p "$pid" 2>/dev/null | tr -d ' ')"
+    fi
+    hops=$((hops + 1))
+  done
+  printf '%s' "$PPID"
+}
+
 UID_NUM="$(id -u)"
 REG_DIR="${FLOW_WAVE_REGISTRY_DIR:-${XDG_RUNTIME_DIR:-/run/user/$UID_NUM}/cc-flow-wave}"
 REG_FILE="$REG_DIR/registry.json"
 LOCK_FILE="$REG_DIR/registry.lock"
 SOCK_DIR="${FLOW_WAVE_SOCK_DIR:-/run/user/$UID_NUM/cc-socks}"
-SELF_PID="${CLAUDE_PID:-$PPID}"
-SELF_SESSION="${CLAUDE_CODE_SESSION_ID:--}"
+SELF_AGY_CONV="$(self_agy_conversation)"
+if [ -n "${CLAUDE_PID:-}" ]; then
+  SELF_PID="$CLAUDE_PID"
+elif [ -n "$SELF_AGY_CONV" ]; then
+  SELF_PID="$(self_agy_pid)"
+else
+  SELF_PID="$PPID"
+fi
+if [ -n "${CLAUDE_CODE_SESSION_ID:-}" ]; then
+  SELF_SESSION="$CLAUDE_CODE_SESSION_ID"
+elif [ -n "$SELF_AGY_CONV" ]; then
+  SELF_SESSION="agy:$SELF_AGY_CONV"
+else
+  SELF_SESSION="-"
+fi
 SELF_HOST="${FLOW_WAVE_HOST:-${HOSTNAME:-$(hostname 2>/dev/null || echo unknown)}}"
 NOW="${FLOW_WAVE_NOW:-$(date +%s)}"
 
@@ -744,6 +805,7 @@ emit() {
   echo "FLOW_WAVE_MISMATCH=${E_MISMATCH:--}"
   echo "FLOW_WAVE_BOOTSTRAP=${E_BOOTSTRAP:--}"
   echo "FLOW_WAVE_CODEX_THREAD=${E_CODEX_THREAD:--}"
+  echo "FLOW_WAVE_AGY_CONVERSATION=${E_AGY_CONV:--}"
   echo "FLOW_WAVE: $1"
 }
 
@@ -777,6 +839,40 @@ codex_wake_of() {
   else
     echo passive
   fi
+}
+
+#: agy_conversation_of ENTRY -> the recorded AGY conversation id, or ''.
+agy_conversation_of() {
+  printf '%s' "$1" | jq -r '.agy_conversation // ""'
+}
+
+#: agy_wake_of ENTRY WATCH_STATE WATCH_COUNT MAILBOX_IN_USE -> none | watch | passive | unknown (#2057).
+#: Measured on agy 1.5.30 (2026-12-14): no external `agy queue` CLI exists, but
+#: an AGY-owned background `watch --peek` wakes the idle AGY session on task exit.
+#: When a live watcher is polling with a non-stale heartbeat, report `watch`
+#: (AGY does not own a Claude cc-socks socket, so Claude-ancestry `no-wake` /
+#: `wake-unknown` with >0 live watchers still reflects an AGY background watch);
+#: otherwise report `passive` (or `unknown` if process enumeration failed).
+agy_wake_of() {
+  local conv ws wc in_use
+  conv="$(agy_conversation_of "$1")"
+  [ -n "$conv" ] || { echo none; return; }
+  ws="$2"; wc="$3"; in_use="$4"
+  if [ "$in_use" -ne 1 ]; then
+    echo passive
+    return
+  fi
+  case "$ws" in
+    unknown) echo unknown ;;
+    armed|no-wake|wake-unknown)
+      if [ "$wc" != "-" ] && [ "$wc" -gt 0 ] 2>/dev/null; then
+        echo watch
+      else
+        echo passive
+      fi
+      ;;
+    *) echo passive ;;
+  esac
 }
 
 # pid_state PID -> alive | zombie | gone | unknown, for a pid on THIS host.
@@ -958,6 +1054,11 @@ derive_self_address() {
   DERIVED_ADDR="unknown"
   DERIVED_REASON="-"
   if [ ! -d "$SOCK_DIR" ]; then
+    if [ -n "$SELF_AGY_CONV" ] && [ -z "${CLAUDE_CODE_SESSION_ID:-}" ]; then
+      DERIVED_ADDR="agy:$SELF_AGY_CONV"
+      DERIVED_REASON="-"
+      return 0
+    fi
     DERIVED_REASON="no-sock-dir"
     return 0
   fi
@@ -976,6 +1077,11 @@ derive_self_address() {
     fi
     hops=$((hops + 1))
   done
+  if [ -n "$SELF_AGY_CONV" ] && [ -z "${CLAUDE_CODE_SESSION_ID:-}" ]; then
+    DERIVED_ADDR="agy:$SELF_AGY_CONV"
+    DERIVED_REASON="-"
+    return 0
+  fi
   DERIVED_REASON="no-match"
 }
 
@@ -3170,9 +3276,10 @@ case "$VERB" in
         vantage:         $vantage,
         vantage_source:  $vsource,
         vantage_basis:   $vbasis,
-        #: MEASURED EVERY REGISTRATION like vantage (#2072): which harness
+        #: MEASURED EVERY REGISTRATION like vantage (#2072, #2057): which harness
         #: process holds the role now, not which one held it before.
-        codex_thread:    $codexthread,
+        codex_thread:     $codexthread,
+        agy_conversation: $agyconv,
         #: Written only as a COMPLETE observation, and identity is (repo, pr) -
         #: not pr alone, or repository B #5 would increment repository A #5.
         pr:       (if $obs == "1" then $pr   elif $moved or $clearpr == "1" then "" else ($prev.pr // "") end),
@@ -3232,6 +3339,7 @@ case "$VERB" in
       --arg drv "$P_DRIVER" --arg drv_set "$P_DRIVER_SET" \
       --arg vantage "$V_VANTAGE" --arg vsource "$V_SOURCE" --arg vbasis "$V_BASIS" \
       --arg polrev "$POL_REV" --arg codexthread "$(self_codex_thread)" \
+      --arg agyconv "$SELF_AGY_CONV" \
       --arg now "$NOW"
     # Honest failure surface (#672): name the CAUSE, and never promise a verify
     # step that cannot fire. `verify` needs a transport-observed from=, which
@@ -3493,6 +3601,7 @@ case "$VERB" in
     esac
     E_SOCKET="$SOCK"; E_PID="$SELF_PID"; E_SESSION="$SELF_SESSION"; E_LIVE=live; E_BASIS=self
     E_CODEX_THREAD="$(self_codex_thread)"
+    E_AGY_CONV="$SELF_AGY_CONV"
     E_VERIFIED="$KEEP_VERIFIED"; E_MISMATCH="$KEEP_MISMATCH"
     E_SOURCE="$SOCK_SOURCE"; E_REASON="$SOCK_REASON"
     emit "$VERDICT"
@@ -3514,6 +3623,7 @@ case "$VERB" in
     E_VERIFIED="$(printf '%s' "$CUR" | jq -r '.verified // false')"
     E_MISMATCH="$(printf '%s' "$CUR" | jq -r '.address_mismatch // false')"
     E_CODEX_THREAD="$(printf '%s' "$CUR" | jq -r '.codex_thread // ""')"
+    E_AGY_CONV="$(printf '%s' "$CUR" | jq -r '.agy_conversation // ""')"
     # `get` is what a session runs to answer "where do I send to this role?".
     # An entry whose socket is 'unknown' cannot answer it, and saying so is the
     # whole point (#672) - the caller would otherwise read a successful-looking
@@ -4193,6 +4303,9 @@ case "$VERB" in
         if [ "$(codex_wake_of "$e")" = passive ]; then
           WATCH_UNARMED=$((WATCH_UNARMED + 1))
           WATCH_DEAF="$WATCH_DEAF $r(codex PASSIVE - no codex CLI on this host to queue a wake with)"
+        elif [ "$(codex_wake_of "$e")" = none ] && [ "$(agy_wake_of "$e" absent 0 0)" = passive ]; then
+          WATCH_UNARMED=$((WATCH_UNARMED + 1))
+          WATCH_DEAF="$WATCH_DEAF $r(agy PASSIVE - no watch --peek armed; use watch --peek or AGY send_message)"
         fi
       done
     fi
@@ -4216,6 +4329,26 @@ case "$VERB" in
           continue
         fi
         ws="$(mailbox_watch_state "$r")"
+        wc="$(mailbox_watch_watchers "$r")"
+        # An AGY role (#2057) has no external queue CLI on agy 1.5.30, but an
+        # AGY-owned background `watch --peek` wakes the idle session on exit.
+        aw="$(agy_wake_of "$e" "$ws" "$wc" 1)"
+        if [ "$aw" != none ]; then
+          case "$aw" in
+            passive)
+              WATCH_UNARMED=$((WATCH_UNARMED + 1))
+              WATCH_DEAF="$WATCH_DEAF $r(agy PASSIVE - no watch --peek armed; use watch --peek or AGY send_message)"
+              ;;
+            unknown)
+              WATCH_UNARMED=$((WATCH_UNARMED + 1))
+              WATCH_DEAF="$WATCH_DEAF $r(agy UNKNOWN - watcher count unreadable)"
+              ;;
+          esac
+          mailbox_never_read "$r" && NEVER_READ="$NEVER_READ $r"
+          u="$(mailbox_box_field "$r" unread)"
+          [ "$u" != "-" ] && UNREAD_TOTAL=$((UNREAD_TOTAL + u)) 2>/dev/null
+          continue
+        fi
         # `dead` joins `absent`/`stale` here (#801): a heartbeat with no live
         # watcher behind it is the case that read `armed` and cost three
         # workers their wave. `unknown` counts too - an unassessable watch is
@@ -4288,13 +4421,20 @@ EOF
         m_rev="$(mailbox_box_field "$r" rev)"; m_acked="$(mailbox_box_field "$r" acked)"
         m_unr="$(mailbox_box_field "$r" unread)"; m_mt="$(mailbox_box_field "$r" mtime)"
         nr=false; mailbox_never_read "$r" && nr=true
-        # The wake ROUTE (#2072): `shell-watch` reads the watch object below;
-        # a Codex role is `codex-queue` or `codex-passive` and its watch object
-        # decides nothing.
+        # The wake ROUTE (#2072, #2057): `shell-watch` reads the watch object
+        # below; a Codex role is `codex-queue` or `codex-passive`; an AGY role
+        # is `agy-watch`, `agy-passive`, or `agy-unknown`.
         case "$(codex_wake_of "$e")" in
           queue)   w_route=codex-queue ;;
           passive) w_route=codex-passive ;;
-          *)       w_route=shell-watch ;;
+          *)
+            case "$(agy_wake_of "$e" "$w_state" "$w_watchers" 1)" in
+              watch)   w_route=agy-watch ;;
+              passive) w_route=agy-passive ;;
+              unknown) w_route=agy-unknown ;;
+              *)       w_route=shell-watch ;;
+            esac
+            ;;
         esac
         OUT="$(printf '%s' "$OUT" | jq -c \
           --arg r "$r" --arg ws "$w_state" --arg wa "$w_age" --arg wc "$w_watchers" \
@@ -4476,29 +4616,44 @@ EOF
         bs="$(brief_state "$(printf '%s' "$e" | jq -r '.policy_rev // 0')" "$POL_REV")"
         [ "$bs" = "stale" ] && extra="$extra brief=STALE"
       fi
-      # A Codex role's wake route (#2072) renders whether or not the mailbox
-      # is in use yet (counter-model review); the in-use block below then
-      # replaces the watch column with it.
+      # A Codex or AGY role's wake route (#2072, #2057) renders whether or not
+      # the mailbox is in use yet; the in-use block below then replaces the
+      # watch column with it.
       if [ "$lv" = "live" ] && [ "$MAILBOX_IN_USE" -ne 1 ]; then
         case "$(codex_wake_of "$e")" in
           queue)   extra="$extra wake=codex-queue" ;;
           passive) extra="$extra wake=PASSIVE(codex, no CLI to queue)" ;;
+          none)
+            case "$(agy_wake_of "$e" absent 0 0)" in
+              passive) extra="$extra wake=PASSIVE(agy, no watch armed)" ;;
+            esac
+            ;;
         esac
       fi
       # The watch column (#778), LIVE roles only - a dead role's watch is moot,
       # and saying ABSENT of a stale entry is noise on a row nobody will re-arm.
       if [ "$lv" = "live" ] && [ "$MAILBOX_IN_USE" -eq 1 ]; then
         ws="$(mailbox_watch_state "$r")"
-        # A Codex role (#2072) shows its wake ROUTE instead of a watch state:
-        # a shell watch cannot wake it, so `watch=` would answer a question
-        # that does not decide anything for this row.
+        wc="$(mailbox_watch_watchers "$r")"
+        # A Codex (#2072) or AGY (#2057) role shows its wake ROUTE instead of
+        # Claude's cc-socks watch state.
         case "$(codex_wake_of "$e")" in
           queue)   ws=codex-queue ;;
           passive) ws=codex-passive ;;
+          none)
+            case "$(agy_wake_of "$e" "$ws" "$wc" 1)" in
+              watch)   ws=agy-watch ;;
+              passive) ws=agy-passive ;;
+              unknown) ws=agy-unknown ;;
+            esac
+            ;;
         esac
         case "$ws" in
           codex-queue)   extra="$extra wake=codex-queue" ;;
           codex-passive) extra="$extra wake=PASSIVE(codex, no CLI to queue)" ;;
+          agy-watch)     extra="$extra wake=agy-watch" ;;
+          agy-passive)   extra="$extra wake=PASSIVE(agy, no watch armed)" ;;
+          agy-unknown)   extra="$extra wake=UNKNOWN(agy)" ;;
           armed)   extra="$extra watch=armed" ;;
           # #1228: polled, not wakeable. Rendered like DEAD, in caps, with the
           # two counts it rests on, because it is deaf in exactly the same way.
@@ -4822,6 +4977,11 @@ EOF
       case "$WATCH_DEAF" in
         *"codex PASSIVE"*)
           echo "  EXCEPT a 'codex PASSIVE' role (#2072): a watch cannot wake a Codex session (measured), so arming one changes nothing. Its wake is the SENDER's 'codex queue', which needs the codex CLI on this host; until then relay to that session by hand."
+          ;;
+      esac
+      case "$WATCH_DEAF" in
+        *"agy PASSIVE"*)
+          echo "  NOTE for an 'agy PASSIVE' role (#2057): agy 1.5.30 has no external queue CLI. Arm a session-owned background 'flow-wave-mailbox.sh watch --role <role> --wave $WAVE --peek' (followed by explicit 'ack'), notify from an AGY peer via native send_message, or relay by hand."
           ;;
       esac
     fi

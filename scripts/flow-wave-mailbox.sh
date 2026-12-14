@@ -942,6 +942,33 @@ registry_codex_thread_for() {
   esac
 }
 
+#: Resolve a wave ROLE to the AGY conversation id it registered from (#2057).
+#: Mirrors registry_codex_thread_for: returns 0 (printing conv id) for a live
+#: AGY role; returns 0 (empty) when not an AGY role or free; returns 3 when the
+#: registry cannot answer or liveness is unknown; returns 4 (conv id printed)
+#: when the AGY registration is released or stale.
+registry_agy_conversation_for() {
+  local reg out verdict conv
+  reg="$(dirname "$(readlink -f "$0" 2>/dev/null || echo "$0")")/flow-wave-registry.sh"
+  [ -r "$reg" ] || reg="$HOME/.claude/scripts/flow-wave-registry.sh"
+  [ -r "$reg" ] || return 3
+  out="$(bash "$reg" get "$1" --wave "$WAVE" 2>/dev/null)"
+  verdict="$(printf '%s\n' "$out" | sed -n 's/^FLOW_WAVE: //p' | tail -1)"
+  case "$verdict" in
+    free) return 0 ;;
+    ''|error|refused) return 3 ;;
+  esac
+  printf '%s\n' "$out" | grep -q '^FLOW_WAVE_AGY_CONVERSATION=' || return 3
+  conv="$(printf '%s\n' "$out" | sed -n 's/^FLOW_WAVE_AGY_CONVERSATION=//p' | tail -1)"
+  case "$conv" in -|"") return 0 ;; esac
+  printf '%s' "$conv"
+  case "$(printf '%s\n' "$out" | sed -n 's/^FLOW_WAVE_LIVENESS=//p' | tail -1)" in
+    live) return 0 ;;
+    unknown|'') return 3 ;;
+    *) return 4 ;;
+  esac
+}
+
 #: Turn a transport address into the name SendMessage accepts (#971).
 #:
 #: The registry addresses roles by socket; SendMessage takes a ListAgents display
@@ -2486,6 +2513,24 @@ case "$VERB" in
           echo "flow-wave-mailbox: ERROR - 'codex queue' to thread $CX_THREAD exited $CX_RC, so the wake is UNCONFIRMED (#2072): a timed-out or failed request may or may not have reached the daemon. The mail is stored. Wait for the worker's matching reply within your budget before relaying by hand. codex said: ${CX_ERR:-<nothing>}" >&2
         fi
       fi
+    else
+      # AGY recipient (#2057): measured on agy 1.5.30, no external `agy queue`
+      # CLI exists. Report agy-passive (or not-live) honestly - never queued or
+      # delivered. Confirmation remains the worker's explicit ack / reply.
+      AGY_CONV="$(registry_agy_conversation_for "$A_TO")"
+      AGY_LOOKUP=$?
+      if [ "$AGY_LOOKUP" -eq 4 ]; then
+        E_NOTIFY=not-live
+        E_NOTIFY_THREAD="agy:$AGY_CONV"
+        echo "flow-wave-mailbox: ERROR - '$A_TO' was registered from AGY conversation $AGY_CONV, but that registration is not live (released or stale) (#2057). The mail is stored; the role's new session must register." >&2
+      elif [ "$AGY_LOOKUP" -ne 0 ]; then
+        E_NOTIFY=unknown
+        echo "flow-wave-mailbox: ERROR - could not ask the registry whether '$A_TO' is a live AGY role (#2057). The mail is stored; relay by hand if needed." >&2
+      elif [ -n "$AGY_CONV" ]; then
+        E_NOTIFY=agy-passive
+        E_NOTIFY_THREAD="agy:$AGY_CONV"
+        echo "flow-wave-mailbox: '$A_TO' is an AGY role (agy:$AGY_CONV). agy 1.5.30 has no external queue CLI (#2057): mail is stored (not delivered) and awaits the worker's armed background 'watch --peek' + explicit 'ack', an AGY peer's native send_message to $AGY_CONV, or human relay within budget." >&2
+      fi
     fi
     emit sent
     exit 0
@@ -2690,6 +2735,18 @@ case "$VERB" in
         exit 11
       elif [ "$PEEK" -eq 1 ] && [ -z "$SURFACED_STATE" ]; then
         echo "flow-wave-mailbox: NOTE - this watch runs inside a Codex session, which its exit will NOT wake (#2072). It only peeks. Your wake is the sender's 'codex queue' via the registry." >&2
+      fi
+    fi
+    # An AGY session (#2057, measured on agy 1.5.30) IS woken when a background
+    # `watch --peek` task exits, but `--consume` is refused (exit 11) so a
+    # dropped notification, compaction, or crash can never silently acknowledge
+    # an unread assignment. Always pair `--peek` with explicit `ack`.
+    if [ -n "${ANTIGRAVITY_CONVERSATION_ID:-}" ] && [ -z "${CLAUDE_CODE_SESSION_ID:-}" ] && [ "$STATUS" -eq 0 ] && [ "${FLOW_WAVE_WATCH_ALLOW_AGY:-0}" != 1 ]; then
+      if [ "$CONSUME" -eq 1 ]; then
+        echo "flow-wave-mailbox: refusing to arm 'watch --consume' inside an AGY session (ANTIGRAVITY_CONVERSATION_ID is set) - issue #2057. Use background 'watch --peek' (which wakes AGY on exit without consuming) followed by explicit 'flow-wave-mailbox.sh ack --role $ROLE --wave $WAVE --revs <rev>' once read." >&2
+        E_ROLE="$ROLE"
+        emit refused
+        exit 11
       fi
     fi
     if [ "$PEEK" -eq 0 ] && [ "$CONSUME" -eq 0 ]; then
