@@ -61,3 +61,6 @@ Inspected `scripts/install-drift.sh`, `scripts/antigravity-skill-sync.py`, `scri
 | CI environment | not covered - local targeted checks only until authorized gate |
 
 Reader: `/cpp:status`, `/cpp:update`, SessionStart (`install-drift.sh --quiet`), and machine consumers of `install-drift.sh --json` consume Option B Antigravity drift verdicts.
+
+### Post-review addendum
+17. `lib/host_update/host.py` - skip unrelated foreign sibling symlinks (and non-regular `SKILL.md` symlinks) in `ManagedSkillsAdapter.legacy()` without following them so foreign sibling symlinks in `~/.gemini/config/skills/` do not trigger false `DRIFT (unmanaged)` while managed/expected package symlinks remain strictly refused in `snapshot()`.

@@ -663,11 +663,11 @@ For the full readiness smoke test, run `/gemma:status`.
 
 ```bash
 if [ -n "$CPP_DIR" ] && [ -x "$CPP_DIR/scripts/install-drift.sh" ]; then
-  AGY_SEL="auto"
-  if python3 "$CPP_DIR/scripts/cpp-install-receipt.py" status --project-dir "$PWD" --cpp-dir "$CPP_DIR" 2>/dev/null | grep -q "antigravity"; then
-    AGY_SEL="yes"
+  AGY_ARGS=()
+  if [ -z "${CPP_INSTALL_DRIFT_AGY_SELECTED:-}" ] && [ -f ".claude/cpp-install.json" ] && python3 -c 'import json,sys;d=json.load(open(sys.argv[1],encoding="utf-8"));s=d.get("selected") if isinstance(d,dict) else {};c=d.get("capabilities") if isinstance(d,dict) else {};v={*(s.get("capabilities") or []),*(s.get("requested") or [])} if isinstance(s,dict) else set();v|={*(c.get("resolved") or []),*(c.get("requested") or [])} if isinstance(c,dict) else set();sys.exit(0 if "antigravity" in v else 1)' ".claude/cpp-install.json" 2>/dev/null; then
+    AGY_ARGS=(--agy-selected yes)
   fi
-  "$CPP_DIR/scripts/install-drift.sh" --agy-selected "$AGY_SEL"
+  "$CPP_DIR/scripts/install-drift.sh" "${AGY_ARGS[@]}"
 fi
 ```
 

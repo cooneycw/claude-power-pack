@@ -16,7 +16,7 @@ sys.path.insert(0, str(Path(__file__).absolute().parent.parent))
 from lib.antigravity_skills import BuildAdapter, coverage  # noqa: E402
 from lib.host_update.antigravity import AntigravityAdapter  # noqa: E402
 from lib.host_update.driver import _source_git, run  # noqa: E402
-from lib.host_update.models import Request, Revision  # noqa: E402
+from lib.host_update.models import Action, AdapterResult, Inspection, Request, Revision, RunReport, State  # noqa: E402
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -34,19 +34,44 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.host_check and args.output_root is not None:
         parser.error("--output-root cannot be combined with --host-check")
-    source = args.source_root.resolve() if args.host_check else args.source_root.absolute()
-    revision = args.revision
-    if revision is None:
-        result = _source_git(Revision("", source), ["rev-parse", "--verify", "--end-of-options", "HEAD^{commit}"])
-        revision = result.stdout.decode().strip() if result.returncode == 0 else "unavailable"
     if args.host_check:
         selection = None if args.selected == "auto" else args.selected == "yes"
-        host_adapter = AntigravityAdapter(args.home.resolve(), selected=selection)
-        report = run([host_adapter], Request(Revision(revision, source), selected=selection),
-                     verify_only=True)
-        cov = coverage(host_adapter._build) if host_adapter._build else "antigravity-host-unexamined"
-        report = replace(report, coverage=cov)
+        try:
+            source = args.source_root.resolve()
+            revision = args.revision
+            if revision is None:
+                result = _source_git(
+                    Revision("", source),
+                    ["rev-parse", "--verify", "--end-of-options", "HEAD^{commit}"],
+                )
+                revision = result.stdout.decode().strip() if result.returncode == 0 else "unavailable"
+            host_adapter = AntigravityAdapter(args.home.resolve(), selected=selection)
+            report = run([host_adapter], Request(Revision(revision, source), selected=selection),
+                         verify_only=True)
+            cov = coverage(host_adapter._build) if host_adapter._build else "antigravity-host-unexamined"
+            report = replace(report, coverage=cov)
+        except Exception as exc:
+            reason = f"antigravity host check failed ({type(exc).__name__}: {exc})"
+            inspection = Inspection(State.UNKNOWN, reason=reason)
+            rev = args.revision or "unavailable"
+            row = AdapterResult(
+                harness="antigravity",
+                revision=rev,
+                selected=selection is not False,
+                selection_evidence=(),
+                before=inspection,
+                action=Action.NOT_ATTEMPTED,
+                after=inspection,
+                exit_code=4,
+                reason=reason,
+            )
+            report = RunReport(rev, (row,), 4, coverage="antigravity-host-unexamined")
     else:
+        source = args.source_root.absolute()
+        revision = args.revision
+        if revision is None:
+            result = _source_git(Revision("", source), ["rev-parse", "--verify", "--end-of-options", "HEAD^{commit}"])
+            revision = result.stdout.decode().strip() if result.returncode == 0 else "unavailable"
         output = (args.output_root or source / "antigravity/skills").absolute()
         adapter = BuildAdapter(output)
         report = run([adapter], Request(Revision(revision, source), selected=True),

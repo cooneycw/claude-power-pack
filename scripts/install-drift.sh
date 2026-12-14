@@ -144,10 +144,12 @@ set -uo pipefail
 # removed here too: a second `trap ... EXIT` further down would REPLACE this
 # one and silently drop the exit trailer.
 CODEX_EXPECT_TMP=""
+AGY_OUTPUT_TMP=""
 # shellcheck disable=SC2317  # invoked only from the EXIT trap below
 on_exit() {
     local rc=$?
     [ -n "$CODEX_EXPECT_TMP" ] && rm -rf "$CODEX_EXPECT_TMP"
+    [ -n "$AGY_OUTPUT_TMP" ] && rm -f "$AGY_OUTPUT_TMP"
     printf "INSTALL_DRIFT_EXIT=%d\n" "$rc" >&2
 }
 trap on_exit EXIT
@@ -266,20 +268,28 @@ AGY_SKILLS_REASON="no managed installation selected"
 AGY_SKILLS_CONFLICT_LINES=""
 AGY_SKILLS_JSON='{"state":"not-applicable","selected":false,"root":null,"revision":"","expected_packages":0,"expected_members":0,"examined_members":0,"conflicts":[],"reason":"no managed installation selected","coverage":"antigravity-host-unexamined"}'
 if [ -n "$HOME_DIR" ] && [ -f "$CHECKOUT/scripts/antigravity-skill-sync.py" ] && command -v python3 >/dev/null 2>&1; then
-    agy_output="$(python3 -B "$CHECKOUT/scripts/antigravity-skill-sync.py" --host-check \
-        --source-root "$CHECKOUT" --home "$HOME_DIR" --selected "$AGY_SELECTED" --json 2>/dev/null)"
-    agy_rc=$?
-    agy_parsed="$(python3 -c '
+    AGY_OUTPUT_TMP="$(mktemp 2>/dev/null || true)"
+    if [ -n "$AGY_OUTPUT_TMP" ]; then
+        python3 -B "$CHECKOUT/scripts/antigravity-skill-sync.py" --host-check \
+            --source-root "$CHECKOUT" --home "$HOME_DIR" --selected "$AGY_SELECTED" --json \
+            >"$AGY_OUTPUT_TMP" 2>/dev/null
+        agy_rc=$?
+        agy_parsed="$(python3 -c '
 import json, sys
-raw, rc_s, root = sys.argv[1], sys.argv[2], sys.argv[3]
-rc = int(rc_s)
+rc = int(sys.argv[1])
+root = sys.argv[2]
+req_sel = sys.argv[3]
+raw = sys.stdin.read()
 valid_states = {"current", "stale", "hand-edited", "unmanaged", "absent", "not-applicable", "unknown"}
+def require(cond):
+    if not cond:
+        raise ValueError("invalid antigravity drift payload")
 def emit(obj):
     lines = []
     for c in obj["conflicts"][:20]:
         pkg = c.get("package", "")
-        path = c.get("path", "")
-        loc = f"{pkg} [{path}]" if path else pkg
+        path = c.get("relative_path") or c.get("path") or ""
+        loc = f"{pkg}/{path}" if (pkg and path) else (pkg or path)
         c_state = c.get("state", "")
         c_reason = c.get("reason", "")
         lines.append(f"{loc}: {c_state} - {c_reason}")
@@ -295,38 +305,38 @@ def emit(obj):
         print("CONFLICT:" + ln)
 try:
     doc = json.loads(raw)
-    assert isinstance(doc, dict)
+    require(isinstance(doc, dict))
     rows = doc.get("results")
-    assert isinstance(rows, list) and len(rows) == 1
+    require(isinstance(rows, list) and len(rows) == 1)
     row = rows[0]
-    assert isinstance(row, dict) and row.get("harness") == "antigravity"
-    assert type(doc.get("exit_code")) is int and doc["exit_code"] == rc
-    assert type(row.get("exit_code")) is int and row["exit_code"] == rc
+    require(isinstance(row, dict) and row.get("harness") == "antigravity")
+    require(type(doc.get("exit_code")) is int and doc["exit_code"] == rc)
+    require(type(row.get("exit_code")) is int and row["exit_code"] == rc)
     selected = row.get("selected")
-    assert type(selected) is bool
+    require(type(selected) is bool)
     after = row.get("after")
-    assert isinstance(after, dict)
+    require(isinstance(after, dict))
     state = after.get("state")
-    assert state in valid_states
+    require(state in valid_states)
     ep = after.get("expected_packages")
     em = after.get("expected_members")
     xm = after.get("examined_members")
     conflicts = after.get("conflicts")
-    assert type(ep) is int and ep >= 0
-    assert type(em) is int and em >= 0
-    assert type(xm) is int and xm >= 0
-    assert isinstance(conflicts, list)
+    require(type(ep) is int and ep >= 0)
+    require(type(em) is int and em >= 0)
+    require(type(xm) is int and xm >= 0)
+    require(isinstance(conflicts, list))
     rev = row.get("revision") if isinstance(row.get("revision"), str) else ""
     reason = row.get("reason") if isinstance(row.get("reason"), str) else ""
     cov = doc.get("coverage") if isinstance(doc.get("coverage"), str) else "antigravity-host-unexamined"
     if state == "current":
-        assert selected and rc == 0 and ep > 0 and em > 0 and xm == em and not conflicts
+        require(selected and rc == 0 and ep > 0 and em > 0 and xm == em and not conflicts and bool(rev.strip()))
     elif state == "not-applicable":
-        assert not selected and rc == 5
+        require(not selected and rc == 5 and req_sel != "yes")
     elif state == "unknown":
-        assert rc == 4
+        require(rc == 4)
     else:
-        assert selected and rc == 1
+        require(selected and rc == 1)
     emit({
         "state": state,
         "selected": selected,
@@ -352,7 +362,12 @@ except Exception:
         "reason": f"invalid or unparseable antigravity drift output (exit {rc})",
         "coverage": "antigravity-host-unexamined",
     })
-' "$agy_output" "$agy_rc" "$AGY_SKILLS_DIR" 2>/dev/null || true)"
+' "$agy_rc" "$AGY_SKILLS_DIR" "$AGY_SELECTED" <"$AGY_OUTPUT_TMP" 2>/dev/null || true)"
+        rm -f "$AGY_OUTPUT_TMP"
+        AGY_OUTPUT_TMP=""
+    else
+        agy_parsed=""
+    fi
     if [ -n "$agy_parsed" ]; then
         AGY_SKILLS_JSON="$(printf '%s\n' "$agy_parsed" | sed -n '1p')"
         AGY_SKILLS_STATE="$(printf '%s\n' "$agy_parsed" | sed -n '2p')"
@@ -1101,7 +1116,7 @@ if [ "$MODE" = "json" ]; then
     printf '{"verdict":"%s",' "$VERDICT"
     printf '"pi_skills":%s,"antigravity_skills":%s,"coverage":"legacy installs plus pi file snapshot and Antigravity Option B skills; runtime effectiveness unknown",' "$PI_SKILLS_JSON" "$AGY_SKILLS_JSON"
     if [ "$VERDICT" = "skipped" ]; then
-        printf '"reason":"%s",' "$(skipped_reason)"
+        printf '"reason":"%s",' "$(json_escape "$(skipped_reason)")"
     fi
     printf '"checkout":"%s","marketplace_clone":%s,"cache_families":[' \
         "$CHECKOUT" "$([ -d "$MKT" ] && echo true || echo false)"

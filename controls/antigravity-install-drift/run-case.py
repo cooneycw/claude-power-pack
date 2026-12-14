@@ -40,15 +40,16 @@ def _prepare_source(base: Path) -> Path:
     _git(ROOT, "clone", "--shared", "--quiet", str(ROOT), str(source))
     # During authoring before commit, sync working-tree scripts so the fixture sees the gate under test.
     dirty = False
-    for rel in ("scripts/antigravity-skill-sync.py", "scripts/install-drift.sh"):
+    for rel in ("scripts/antigravity-skill-sync.py", "scripts/install-drift.sh", "lib/host_update/host.py"):
         src_bytes = (ROOT / rel).read_bytes()
         dst = source / rel
         if not dst.exists() or dst.read_bytes() != src_bytes:
             dst.write_bytes(src_bytes)
-            dst.chmod(0o755)
+            if rel.startswith("scripts/"):
+                dst.chmod(0o755)
             dirty = True
     if dirty:
-        _git(source, "add", "scripts/antigravity-skill-sync.py", "scripts/install-drift.sh")
+        _git(source, "add", "scripts/antigravity-skill-sync.py", "scripts/install-drift.sh", "lib/host_update/host.py")
         _git(source, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
              "commit", "-qm", "sync gate scripts")
     return source
@@ -173,6 +174,41 @@ def main() -> int:
                 print("AGY_DRIFT_CONTROL: BAD")
                 return 1
             print("AGY_DRIFT_CONTROL: unavailable - inconsistent drift output")
+            return 2
+        if scenario == "pristine":
+            if (
+                state == "current"
+                and agy.get("selected") is True
+                and isinstance(agy.get("expected_packages"), int)
+                and agy["expected_packages"] > 0
+                and isinstance(agy.get("expected_members"), int)
+                and agy["expected_members"] > 0
+                and agy.get("examined_members") == agy["expected_members"]
+                and verdict == "ok"
+                and "INSTALL_DRIFT: ok" in report
+                and "current:" in report
+            ):
+                print("AGY_DRIFT_CONTROL: GOOD")
+                return 0
+            sys.stderr.write(f"pristine case did not verify current AGY install: agy={agy!r}\n{report}\n")
+            print("AGY_DRIFT_CONTROL: unavailable - pristine case did not report verified current")
+            return 2
+        if scenario == "absent-unselected":
+            human_ok = ("not installed or unselected" in report) if "antigravity skills" in report else True
+            if (
+                state == "not-applicable"
+                and agy.get("selected") is False
+                and verdict in ("ok", "skipped")
+                and ("INSTALL_DRIFT: ok" in report or "INSTALL_DRIFT: skipped" in report)
+                and "current:" not in report
+                and "DRIFT (" not in report
+                and "UNKNOWN:" not in report
+                and human_ok
+            ):
+                print("AGY_DRIFT_CONTROL: GOOD")
+                return 0
+            sys.stderr.write(f"absent-unselected case did not verify not-applicable: agy={agy!r}\n{report}\n")
+            print("AGY_DRIFT_CONTROL: unavailable - absent-unselected case did not report not-applicable")
             return 2
         if state == "current" and verdict == "ok" and "INSTALL_DRIFT: ok" in report:
             print("AGY_DRIFT_CONTROL: GOOD")
