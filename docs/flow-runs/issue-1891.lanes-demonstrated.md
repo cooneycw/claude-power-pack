@@ -24,3 +24,13 @@
 | Project state | passed | both `a repository that has adopted a feature's file or record` (installed/skipped AGY MCP rows in `.claude/cpp-install.json`) and `one that has not` (absent AGY MCP rows in `.claude/cpp-install.json`) tested in `tests/test_antigravity_mcp.py` |
 | Run location | passed | invoked from the cpp root and from another directory (`tests/test_antigravity_mcp.py`, `controls/antigravity-mcp`) |
 | Home and temporary paths | passed | end-to-end `scripts/cpp-host-update.py` verify/refresh with corrupt `mcp_config.json` and `--defer-surface`, lock-present unlocked snapshot retry, dual ledger+rollback failure reporting, full stdio arg redaction, and `scripts/check-host-account-paths.py --root .` |
+
+<!-- lanes-demonstrated run=9b3483de26c340bbb3bb6ce63217de22 plan=a86492cfdd8423a0367ea9cd5ee0656f08053e5a0b39cc036756af346b1f73e1 -->
+
+| Lane | Result | Test or observation |
+|---|---|---|
+| Checkout | passed | linked worktree and isolated disposable homes in `tests/test_antigravity_mcp.py`, `tests/test_cpp_capability_plan.py`, `tests/test_cpp_host_install_receipt.py`, and all 9 strict controls |
+| Harness | passed | `claude install` verified via real `init.md` Step 3c -> Step 7 receipt persistence with `OFFERED_STEPS_JSON` derived directly from `scripts/cpp-install-receipt.py plan`; `codex install` verified via `tests/test_cpp_init_mcp_registration.py` |
+| Project state | passed | both `a repository that has adopted a feature's file or record` (installed/skipped AGY rows via Step 3c -> Step 7) and `one that has not` (unselected `mcp` capability with absent AGY rows) verified in `tests/test_antigravity_mcp.py` |
+| Run location | passed | invoked from the cpp root and from another directory (`tests/test_antigravity_mcp.py`, `controls/antigravity-mcp`) |
+| Home and temporary paths | passed | disposable homes, corrupt `mcp_config.json` + missing `boot/SKILL.md` preflight refresh (zero partial mutation, schema-2 valid), synthetic fixture controls (`controls/claude-host-links`, `controls/cpp-update-host-refresh`), and `scripts/check-host-account-paths.py --root .` |

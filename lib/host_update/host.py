@@ -8,9 +8,10 @@ from collections.abc import Mapping
 from contextlib import ExitStack
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from lib.antigravity_mcp import AgyMcpReport
+if TYPE_CHECKING:
+    from lib.antigravity_mcp import AgyMcpReport
 
 from .driver import _error_result, _validate_revision, inspect, refresh
 from .links import ClaudeLinks
@@ -234,14 +235,18 @@ def registry(home: Path, selected: tuple[str, ...] = (), deferred: tuple[str, ..
     return adapters
 
 
-def _merge_agy_mcp_into_row(row: AdapterResult, adapter: Any, lock_timeout: float) -> AdapterResult:
+def _merge_agy_mcp_into_row(
+    row: AdapterResult,
+    mcp_report: AgyMcpReport,
+    *,
+    preflight_blocked: bool = False,
+) -> AdapterResult:
     """Attach AGY global MCP drift/unknown status to a selected AntigravityAdapter row.
 
     Leaves skills-only installations untouched when neither `~/.gemini/config/mcp_config.json`
     nor its ownership ledger exists (exit 5 not-applicable). Preserves `HostReport` schema 2
-    and honors `--defer-surface`.
+    action/exit-code invariants and honors `--defer-surface`.
     """
-    mcp_report = adapter.mcp_check(selected=False, lock_timeout=lock_timeout)
     if mcp_report.exit_code in (0, 5):
         return row
     state_map = {
@@ -275,18 +280,31 @@ def _merge_agy_mcp_into_row(row: AdapterResult, adapter: Any, lock_timeout: floa
     detail = f"AGY MCP: {mcp_report.reason or mcp_report.verdict}"
     new_after = replace(
         row.after,
-        state=mcp_state if row.exit_code == 0 else row.after.state,
+        state=mcp_state if (preflight_blocked or row.exit_code == 0) else row.after.state,
         conflicts=row.after.conflicts + mcp_conflicts,
         reason=f"{row.after.reason}; {detail}" if row.after.reason else detail,
     )
-    new_exit = (
-        1 if 1 in (row.exit_code, mcp_report.exit_code)
-        else 4 if 4 in (row.exit_code, mcp_report.exit_code)
-        else row.exit_code
-    )
+    if preflight_blocked:
+        new_action = Action.REFUSED if mcp_report.exit_code == 1 else Action.NOT_ATTEMPTED
+        new_exit = mcp_report.exit_code
+    elif row.action == Action.REFRESHED:
+        # Schema-2 invariant: never pair Action.REFRESHED with exit 4/unknown;
+        # if skills mutated before MCP failed, report Action.FAILED + exit 1.
+        new_action = Action.FAILED
+        new_exit = 1
+    elif row.action == Action.UNCHANGED:
+        new_action = Action.REFUSED if mcp_report.exit_code == 1 else Action.NOT_ATTEMPTED
+        new_exit = mcp_report.exit_code
+    else:
+        new_action = row.action
+        new_exit = (
+            1 if 1 in (row.exit_code, mcp_report.exit_code)
+            else 4 if 4 in (row.exit_code, mcp_report.exit_code)
+            else row.exit_code
+        )
     new_reason = f"{row.reason}; {detail}" if row.reason else detail
     new_remedy = row.remedy or "inspect ~/.gemini/config/mcp_config.json with scripts/mcp-drift.py --antigravity"
-    return replace(row, after=new_after, exit_code=new_exit, reason=new_reason, remedy=new_remedy)
+    return replace(row, action=new_action, after=new_after, exit_code=new_exit, reason=new_reason, remedy=new_remedy)
 
 
 def run_host(adapters: list[CopyAdapter | ClaudeLinks], request: Request, *, verify_only: bool = False) -> HostReport:
@@ -302,6 +320,12 @@ def run_host(adapters: list[CopyAdapter | ClaudeLinks], request: Request, *, ver
         try:
             policy = adapter.preflight(local)
             discovery = adapter.discover(policy, local)
+            if isinstance(adapter, AntigravityAdapter) and discovery.selected and not verify_only:
+                mcp_pre = adapter.mcp_check(selected=False, lock_timeout=local.lock_timeout_seconds)
+                if mcp_pre.exit_code not in (0, 5):
+                    row = inspect(adapter, local)
+                    rows.append(_merge_agy_mcp_into_row(row, mcp_pre, preflight_blocked=True))
+                    continue
             bootstrapped = False
             if discovery.selected and not verify_only:
                 try:
@@ -319,7 +343,8 @@ def run_host(adapters: list[CopyAdapter | ClaudeLinks], request: Request, *, ver
                               before=Inspection(State.UNKNOWN, reason="legacy ownership record was absent"),
                               reason=note)
             if isinstance(adapter, AntigravityAdapter) and row.selected:
-                row = _merge_agy_mcp_into_row(row, adapter, local.lock_timeout_seconds)
+                mcp_post = adapter.mcp_check(selected=False, lock_timeout=local.lock_timeout_seconds)
+                row = _merge_agy_mcp_into_row(row, mcp_post)
             rows.append(row)
         except Exception as error:
             failure = error if isinstance(error, AdapterError) else AdapterError(

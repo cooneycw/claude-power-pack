@@ -760,9 +760,31 @@ def test_live_health_rejects_jsonrpc_v1_string_is_error_and_prefix_nonce(tmp_pat
         (
             {"jsonrpc": "2.0", "id": 1, "result": {}},
             {"jsonrpc": "2.0", "id": 2, "result": {"content": [{"type": "text", "text": "nonce=demo.other"}]}},
-            "missing nonce",
+            "malformed nonce",
+        ),
+        (
+            {"jsonrpc": "2.0", "id": 1, "result": {}},
+            {"jsonrpc": "2.0", "id": 2, "result": {"content": [
+                {"type": "text", "text": "nonce=demo nonce=different"},
+            ]}},
+            "contradictory nonces",
+        ),
+        (
+            {"jsonrpc": "2.0", "id": 1, "result": {}},
+            {"jsonrpc": "2.0", "id": 2, "result": {"content": [
+                {"type": "text", "text": "demo"},
+                {"type": "text", "text": "nonce=different"},
+            ]}},
+            "nonce mismatch",
         ),
     ]
+    good_multi = (
+        {"jsonrpc": "2.0", "id": 1, "result": {}},
+        {"jsonrpc": "2.0", "id": 2, "result": {"content": [
+            {"type": "text", "text": "Probe completed successfully."},
+            {"type": "text", "text": "nonce=demo"},
+        ]}},
+    )
     for idx, (init_reply, call_reply, fragment) in enumerate(cases):
         stub = tmp_path / f"strict_stdio_{idx}.py"
         stub.write_text(
@@ -780,7 +802,23 @@ def test_live_health_rejects_jsonrpc_v1_string_is_error_and_prefix_nonce(tmp_pat
         )
         assert not res.healthy and fragment in res.detail
 
-    # HTTP cases: jsonrpc 1.0, string "isError": "true", and prefix-only nonce "demo.other"
+    stub_ok = tmp_path / "strict_stdio_multiblock_ok.py"
+    stub_ok.write_text(
+        "import json, sys\n"
+        "for line in sys.stdin:\n"
+        "    m = json.loads(line)\n"
+        "    if m.get('method') == 'initialize':\n"
+        f"        print({json.dumps(good_multi[0])!r}, flush=True)\n"
+        "    elif m.get('method') == 'tools/call':\n"
+        f"        print({json.dumps(good_multi[1])!r}, flush=True)\n",
+        encoding="utf-8",
+    )
+    res_multi_stdio = verify_stdio_nonce(
+        "s-multi-ok", {"command": sys.executable, "args": [str(stub_ok)]}, tool_name="ping", expected_nonce="demo",
+    )
+    assert res_multi_stdio.healthy and res_multi_stdio.observed_nonce == "demo"
+
+    # HTTP cases: jsonrpc 1.0, string "isError": "true", prefix-only, contradictory, and multi-block ok
     active = {"init": cases[0][0], "call": cases[0][1]}
 
     class StrictHttpHandler(http.server.BaseHTTPRequestHandler):
@@ -811,6 +849,9 @@ def test_live_health_rejects_jsonrpc_v1_string_is_error_and_prefix_nonce(tmp_pat
             active["call"] = call_reply
             r = verify_streamable_http_nonce("strict-http", entry, tool_name="ping", expected_nonce="demo")
             assert not r.healthy and fragment in r.detail
+        active["init"], active["call"] = good_multi
+        r_multi_http = verify_streamable_http_nonce("strict-http", entry, tool_name="ping", expected_nonce="demo")
+        assert r_multi_http.healthy and r_multi_http.observed_nonce == "demo"
     finally:
         srv.shutdown()
         srv.server_close()
@@ -982,7 +1023,21 @@ def test_real_downstream_handoff_init_status_and_host_update(tmp_path: Path):
 
 
 def test_cpp_install_receipt_persists_installed_skipped_and_absent_agy_rows(tmp_path: Path):
+    """Derive OFFERED_STEPS_JSON directly from cpp-install-receipt.py plan and run init.md Step 3c -> Step 7."""
     receipt_script = ROOT / "scripts/cpp-install-receipt.py"
+    init_text = INIT_DOC.read_text(encoding="utf-8")
+    write_match = re.search(
+        r"# CPP_INSTALL_RECEIPT_WRITE_BEGIN\n(.*?)# CPP_INSTALL_RECEIPT_WRITE_END", init_text, re.S
+    )
+    assert write_match is not None
+    step7_block = write_match.group(1).replace('--cpp-dir "$CPP_DIR"', "--revision " + "a" * 40)
+
+    plan = json.loads(subprocess.check_output(
+        [sys.executable, str(receipt_script), "plan", "--capabilities", '["commands","mcp"]'], text=True, timeout=15
+    ))
+    base_offered = plan["required_steps"]  # NOT manually pre-populating agy-* IDs!
+    assert "agy-second-opinion" not in base_offered and "agy-playwright" not in base_offered
+
     base_steps = [
         {"step": "commands", "outcome": "installed", "exit_code": 0},
         {"step": "stash-guard", "outcome": "installed", "exit_code": 0},
@@ -991,55 +1046,75 @@ def test_cpp_install_receipt_persists_installed_skipped_and_absent_agy_rows(tmp_
         {"step": "playwright", "outcome": "installed", "exit_code": 0},
         {"step": "tavily", "outcome": "skipped"},
     ]
+    perm_json = json.dumps({
+        "profile": "Standard", "verification": "verified",
+        "counts": {"allow": 1, "ask": 0, "deny": 0},
+    })
 
-    for label, extra_offered, extra_rows in (
-        (
-            "installed",
-            ["agy-second-opinion", "agy-playwright"],
-            [
-                {"step": "agy-second-opinion", "outcome": "installed", "exit_code": 0},
-                {"step": "agy-playwright", "outcome": "installed", "exit_code": 0},
-            ],
-        ),
-        (
-            "skipped",
-            ["agy-second-opinion", "agy-playwright"],
-            [
-                {"step": "agy-second-opinion", "outcome": "skipped"},
-                {"step": "agy-playwright", "outcome": "skipped"},
-            ],
-        ),
-        ("absent", [], []),
-    ):
-        proj = tmp_path / f"proj-{label}"
+    for mode in ("installed", "skipped"):
+        proj = tmp_path / f"proj-{mode}"
         proj.mkdir()
-        out_path = proj / ".claude/cpp-install.json"
-        res = subprocess.run(
-            [
-                sys.executable, str(receipt_script), "write",
-                "--project-dir", str(proj),
-                "--cpp-dir", str(ROOT),
-                "--capabilities", '["commands","mcp"]',
-                "--profile", "Standard",
-                "--offered-steps", json.dumps(extra_offered),
-                "--permission-report", json.dumps({
-                    "profile": "Standard", "verification": "verified",
-                    "counts": {"allow": 1, "ask": 0, "deny": 0},
-                }),
-            ],
-            input=json.dumps([*base_steps, *extra_rows]),
-            capture_output=True, text=True, timeout=15,
+        home = tmp_path / f"home-{mode}"
+        home.mkdir()
+        scratch = tmp_path / f"scratch-{mode}"
+        scratch.mkdir()
+        env = {k: v for k, v in os.environ.items() if k not in ("CPP_DEFER_SURFACES", "SECOND_OPINION_URL")}
+        env.update(
+            HOME=str(home), CPP_DIR=str(ROOT), TMPDIR=str(scratch),
+            CPP_CAPABILITIES_JSON='["commands","mcp"]',
+            PROFILE_NAME="Standard",
+            PERMISSION_REPORT=perm_json,
+            STEP_RESULTS_JSON=json.dumps(base_steps),
+            OFFERED_STEPS_JSON=json.dumps(base_offered),
         )
-        assert res.returncode == 0, res.stdout + res.stderr
-        saved = json.loads(out_path.read_text(encoding="utf-8"))
-        by_step = {s["step"]: s for s in saved["steps"]}
-        if label == "absent":
-            assert "agy-second-opinion" not in by_step and "agy-playwright" not in by_step
+        run_dir = subprocess.check_output(
+            [sys.executable, str(MCP_STATE), "begin", "--document", str(INIT_DOC)], env=env, text=True, timeout=15
+        ).strip()
+        env["CPP_MCP_RUN_DIR"] = run_dir
+        if mode == "installed":
+            step3c_agy = (
+                'source "$CPP_MCP_RUN_DIR/routines.sh" || exit 1\n'
+                "cpp_register_agy_mcp second-opinion || exit $?\n"
+                "cpp_register_agy_mcp playwright || exit $?\n"
+            )
         else:
-            assert by_step["agy-second-opinion"]["outcome"] == label
-            assert by_step["agy-playwright"]["outcome"] == label
-            assert by_step["agy-second-opinion"]["user_scope"] == ["agy-second-opinion"]
-            assert by_step["agy-playwright"]["user_scope"] == ["agy-playwright"]
+            step3c_agy = (
+                'source "$CPP_MCP_RUN_DIR/routines.sh" || exit 1\n'
+                "cpp_mcp_record agy-second-opinion skipped || exit 1\n"
+                "cpp_mcp_record agy-playwright skipped || exit 1\n"
+            )
+        r3c = subprocess.run(["bash", "-c", step3c_agy], cwd=proj, env=env, capture_output=True, text=True, timeout=30)
+        assert r3c.returncode == 0, r3c.stdout + r3c.stderr
+        r7 = subprocess.run(["bash", "-c", step7_block], cwd=proj, env=env, capture_output=True, text=True, timeout=30)
+        assert r7.returncode == 0, r7.stdout + r7.stderr
+        assert "CPP Installation Complete" in r7.stdout, r7.stdout + r7.stderr
+        saved = json.loads((proj / ".claude/cpp-install.json").read_text(encoding="utf-8"))
+        by_step = {s["step"]: s for s in saved["steps"]}
+        assert by_step["agy-second-opinion"]["outcome"] == mode
+        assert by_step["agy-playwright"]["outcome"] == mode
+        assert by_step["agy-second-opinion"]["user_scope"] == ["agy-second-opinion"]
+        assert by_step["agy-playwright"]["user_scope"] == ["agy-playwright"]
+
+    # Unselected mcp capability persists cleanly with absent AGY rows
+    proj_absent = tmp_path / "proj-absent"
+    proj_absent.mkdir()
+    res_absent = subprocess.run(
+        [
+            sys.executable, str(receipt_script), "write",
+            "--project-dir", str(proj_absent),
+            "--revision", "a" * 40,
+            "--capabilities", '["commands"]',
+            "--profile", "Standard",
+            "--offered-steps", '["commands","stash-guard"]',
+            "--permission-report", perm_json,
+        ],
+        input=json.dumps(base_steps[:2]),
+        capture_output=True, text=True, timeout=15,
+    )
+    assert res_absent.returncode == 0, res_absent.stdout + res_absent.stderr
+    saved_absent = json.loads((proj_absent / ".claude/cpp-install.json").read_text(encoding="utf-8"))
+    step_names = {s["step"] for s in saved_absent["steps"]}
+    assert "agy-second-opinion" not in step_names and "agy-playwright" not in step_names
 
 
 @pytest.mark.skipif(shutil.which("git") is None, reason="requires git")
@@ -1078,7 +1153,7 @@ def test_cpp_host_update_verify_and_refresh_surface_corrupt_agy_mcp_and_respect_
     p_init = json.loads(r_init.stdout)
     assert p_init["schema"] == 2
 
-    # 2. Corrupt mcp_config.json makes BOTH verify and refresh exit 4 (unknown) with schema 2 intact
+    # 2a. Intact skills + corrupt mcp_config.json makes BOTH verify and refresh exit 4 (unknown, schema 2)
     cfg_path = home / ".gemini/config/mcp_config.json"
     cfg_path.write_text("{corrupt", encoding="utf-8")
     for op in ("verify", "refresh"):
@@ -1095,8 +1170,9 @@ def test_cpp_host_update_verify_and_refresh_surface_corrupt_agy_mcp_and_respect_
         assert payload["schema"] == 2 and payload["exit_code"] == EXIT_UNKNOWN
         agy_row = next(r for r in payload["results"] if r["harness"] == "antigravity")
         assert agy_row["exit_code"] == EXIT_UNKNOWN and agy_row["after"]["state"] == "unknown"
+        assert agy_row["action"] == "not-attempted"
 
-    # 3. --defer-surface ~/.gemini/config/mcp_config.json refuses cleanly before reading corrupt file
+    # 2b. --defer-surface ~/.gemini/config/mcp_config.json refuses cleanly before reading corrupt file
     r_def = subprocess.run(
         [
             sys.executable, str(host_update), "verify",
@@ -1109,3 +1185,24 @@ def test_cpp_host_update_verify_and_refresh_surface_corrupt_agy_mcp_and_respect_
     p_def = json.loads(r_def.stdout)
     agy_def = next(r for r in p_def["results"] if r["harness"] == "antigravity")
     assert agy_def["after"]["state"] == "unmanaged" and "deferred" in agy_def["reason"].lower()
+
+    # 3. Missing boot/SKILL.md + corrupt mcp_config.json: refresh preflights MCP before mutating skills
+    #    so schema-2 action is never "refreshed" alongside exit 4 / unknown and skills are not partially mutated.
+    boot_skill = home / ".gemini/config/skills/boot/SKILL.md"
+    assert boot_skill.is_file()
+    boot_skill.unlink()
+    r_preflight = subprocess.run(
+        [
+            sys.executable, str(host_update), "refresh",
+            "--source-root", str(src), "--home", str(home), "--select", "antigravity", "--json",
+        ],
+        env=env, capture_output=True, text=True, timeout=60,
+    )
+    assert r_preflight.returncode == EXIT_UNKNOWN, r_preflight.stdout + r_preflight.stderr
+    assert "HOST_UPDATE: unknown" in r_preflight.stderr
+    p_pre = json.loads(r_preflight.stdout)
+    assert p_pre["schema"] == 2 and p_pre["exit_code"] == EXIT_UNKNOWN
+    agy_pre = next(r for r in p_pre["results"] if r["harness"] == "antigravity")
+    assert agy_pre["exit_code"] == EXIT_UNKNOWN and agy_pre["after"]["state"] == "unknown"
+    assert agy_pre["action"] == "not-attempted"
+    assert not boot_skill.exists()

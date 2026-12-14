@@ -128,3 +128,46 @@ Host Codex Pass 2 on `0db6cf51` confirmed 8 of 11 Pass 1 findings resolved and i
 | Wave role state | not applicable | no flow-wave state touched |
 | Home and temporary paths | will test | disposable homes, `cpp-host-update.py` verify/refresh with corrupt `mcp_config.json` and `--defer-surface`, lock-present snapshot retry, rollback-failure reporting, stdio arg redaction, and `check-host-account-paths.py` |
 | Tool discovery | not applicable | no external tool discovery changed |
+
+<!-- flow-run n=4 id=9b3483de26c340bbb3bb6ce63217de22 -->
+## Run 4
+
+- Run-id:            9b3483de26c340bbb3bb6ce63217de22
+- Run-start:         5ebb975ed1d5cf139c27923f82b9ccb4c6500854
+- Necessity verdict: Still needed
+- Approval:          granted
+- Approver:          coordinator Host Codex Pass 3 review directives (#1891 Run 4 schema-2 preflight, OFFERED_STEPS_JSON, multi-block nonce, and full-suite regression fixes)
+
+### Section B evidence
+Host Codex Pass 3 on `5ebb975e` confirmed `test_antigravity_mcp.py` 45/45, `test_mcp_json_override.py` 33/33 with stub AGY, and 7/7 strict controls PASS, and identified 6 remaining items for Pass 4 approval: preflighting `AntigravityAdapter.mcp_check()` before skills mutation on `refresh` to preserve schema-2 invariants, including `agy-second-opinion`/`agy-playwright` in `OFFERED_STEPS_JSON` in `init.md` whenever `mcp` is selected, reconciling multi-block and contradictory nonces across all content blocks in `lib/antigravity_mcp.py`, updating `tests/test_cpp_capability_plan.py` MCP optional inventory, syncing `controls/cpp-host-install-receipt` blind anchor + sha256, and staging `lib/antigravity_mcp.py` (plus lazy imports) for synthetic host-update fixtures (`controls/claude-host-links`, `controls/cpp-update-host-refresh`, `tests/test_host_update_adapters.py`).
+
+### Section C - the approved plan
+1. `lib/antigravity_mcp.py` - collect and reconcile all nonce tokens across all response content blocks (accepting multi-block intro + matching explicit nonce; refusing contradictory nonces on stdio and HTTP).
+2. `lib/host_update/antigravity.py` - lazy-import `lib.antigravity_mcp` inside `mcp_check()` and `mcp_merge()` (with `TYPE_CHECKING` guard) so synthetic fixtures remain import-safe.
+3. `lib/host_update/host.py` - preflight `AntigravityAdapter.mcp_check(selected=False)` before mutating skills on `refresh` (and emit schema-2 valid `action="not-attempted"`/`"refused"`/`"failed"`, never `refreshed/unknown/4`), and move `AgyMcpReport` import under `TYPE_CHECKING`.
+4. `.claude/commands/cpp/init.md` - ensure `OFFERED_STEPS_JSON` includes `agy-second-opinion` and `agy-playwright` whenever the `mcp` capability is selected (both in documentation and in `# CPP_MCP_RECEIPT_MERGE_BEGIN..END`) within the existing word budget.
+5. `tests/test_cpp_capability_plan.py` - update `OPTIONAL_CONTENTS["mcp"]` to include `agy-second-opinion` and `agy-playwright`.
+6. `controls/cpp-host-install-receipt/anchors/assume-host-written.py` - mirror the AGY receipt definitions from `scripts/cpp-install-receipt.py` while preserving the intended blind `host_ci_results`.
+7. `controls/cpp-host-install-receipt/control.json` - update the constructed anchor sha256.
+8. `controls/claude-host-links/run-case.py` - include `lib/antigravity_mcp.py` in the synthetic source fixture inputs.
+9. `controls/cpp-update-host-refresh/run-case.py` - include `lib/antigravity_mcp.py` in the synthetic source fixture inputs.
+10. `tests/test_host_update_adapters.py` - include `lib/antigravity_mcp.py` in the adapter source template copy list.
+11. `tests/test_antigravity_mcp.py` - add end-to-end tests for corrupt `mcp_config.json` + missing `boot/SKILL.md` refresh, real `init.md` Step 3c -> Step 7 receipt using `cpp-install-receipt.py plan` for `OFFERED_STEPS_JSON`, and multi-block + contradictory nonce shapes on stdio and HTTP.
+
+### Lanes for this change
+
+| Lane | Answer | Note |
+|---|---|---|
+| Checkout | will test | linked worktree and isolated disposable homes in pytest and controls |
+| Harness | will test | `claude install` (real `init.md` Step 3c -> Step 7 receipt persistence with `OFFERED_STEPS_JSON` from `cpp-install-receipt.py plan`); `codex install` not changed (verified via existing `test_cpp_init_mcp_registration.py`) |
+| Driver | not applicable | MCP configuration, receipt schema, and updater integration only |
+| Coordination | not applicable | no kyle-lock coordination changes |
+| CI provider | not covered | Woodpecker PR CI runs the full suite after push |
+| Project state | will test | both `a repository that has adopted a feature's file or record` (installed/skipped AGY rows via Step 3c -> Step 7) and `one that has not` (unselected/absent AGY receipt) |
+| Toolchain version | not covered | host Python 3.11 / uv only; CI pinned image runs on PR |
+| Clone shape | not applicable | no git ref/shallow logic changed |
+| Run location | will test | invoked from repo root and from another directory |
+| Gate target | not covered | full `flow-finish-gate.sh` held until after Codex review |
+| Wave role state | not applicable | no flow-wave state touched |
+| Home and temporary paths | will test | disposable homes, corrupt `mcp_config.json` + missing `boot/SKILL.md` preflight refresh, synthetic fixture controls (`claude-host-links`, `cpp-update-host-refresh`), and `check-host-account-paths.py` |
+| Tool discovery | not applicable | no external tool discovery changed |

@@ -54,7 +54,7 @@ def main():
                                    capture_output=True, text=True)
             assert clone.returncode == 0, clone.stderr
         inputs = [p.relative_to(ROOT).as_posix() for p in (ROOT / "lib/host_update").glob("*.py")]
-        inputs += [".gitignore", "lib/antigravity_skills.py", "scripts/cpp-host-update.py",
+        inputs += [".gitignore", "lib/antigravity_skills.py", "lib/antigravity_mcp.py", "scripts/cpp-host-update.py",
                    "scripts/cpp-host-write.sh", "scripts/cpp-commands-link.sh",
                    ".claude/commands/cpp/update.md", ".claude/commands/flow/auto.md"]
         for name in inputs:

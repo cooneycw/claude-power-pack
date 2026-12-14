@@ -1131,9 +1131,19 @@ def merge_agy_mcp(
         )
 
 
-def _extract_nonce_from_result(result: Mapping[str, Any]) -> str | None:
-    if isinstance(result.get("nonce"), str):
-        return result["nonce"].strip()
+def _extract_nonce_from_result(result: Mapping[str, Any]) -> tuple[str | None, str]:
+    """Collect and reconcile all nonce tokens across `result.nonce` and all content blocks."""
+    explicit_nonces: list[str] = []
+    plain_blocks: list[str] = []
+
+    raw_top = result.get("nonce")
+    if isinstance(raw_top, str):
+        tok = raw_top.strip()
+        if tok:
+            if not re.fullmatch(r"[A-Za-z0-9_-]+", tok):
+                return None, "tools/call reply contains malformed nonce token"
+            explicit_nonces.append(tok)
+
     content = result.get("content")
     if isinstance(content, list):
         for item in content:
@@ -1141,12 +1151,31 @@ def _extract_nonce_from_result(result: Mapping[str, Any]) -> str | None:
                 text = item["text"].strip()
                 if not text:
                     continue
-                match = re.search(r"(?:^|\s)nonce=([A-Za-z0-9_-]+)(?=\s|$)", text)
-                if match:
-                    return match.group(1)
-                if "nonce=" not in text:
-                    return text
-    return None
+                matches = list(re.finditer(r"(?:^|\s)nonce=(\S+)", text))
+                if matches:
+                    for match in matches:
+                        tok = match.group(1)
+                        if not re.fullmatch(r"[A-Za-z0-9_-]+", tok):
+                            return None, "tools/call reply contains malformed nonce token"
+                        explicit_nonces.append(tok)
+                elif "nonce=" in text:
+                    return None, "tools/call reply contains malformed nonce token"
+                else:
+                    plain_blocks.append(text)
+
+    if explicit_nonces:
+        unique_explicit = set(explicit_nonces)
+        if len(unique_explicit) > 1:
+            return None, "tools/call reply contains contradictory nonces"
+        return explicit_nonces[0], ""
+
+    if plain_blocks:
+        unique_plain = set(plain_blocks)
+        if len(unique_plain) > 1:
+            return None, "tools/call reply contains contradictory nonces"
+        return plain_blocks[0], ""
+
+    return None, "tools/call reply missing nonce"
 
 
 def _validate_init_reply(msg: object, expected_id: int) -> tuple[bool, str]:
@@ -1178,10 +1207,7 @@ def _validate_tool_call_reply(msg: object, expected_id: int) -> tuple[str | None
     is_error = result.get("isError", False)
     if not isinstance(is_error, bool) or is_error:
         return None, "tools/call returned invalid or true isError"
-    observed = _extract_nonce_from_result(result)
-    if observed is None:
-        return None, "tools/call reply missing nonce"
-    return observed, ""
+    return _extract_nonce_from_result(result)
 
 
 def verify_stdio_nonce(

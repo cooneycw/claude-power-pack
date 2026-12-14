@@ -3,13 +3,15 @@ from __future__ import annotations
 
 import re
 from collections.abc import Mapping
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from lib.antigravity_mcp import AgyMcpReport, check_agy_mcp, default_desired_servers, merge_agy_mcp
 from lib.antigravity_skills import build
 
 from .host import CopyAdapter
 from .models import AdapterError
+
+if TYPE_CHECKING:
+    from lib.antigravity_mcp import AgyMcpReport
 
 
 def yaml_module(harness):
@@ -67,6 +69,8 @@ class AntigravityAdapter(CopyAdapter):
         lock_timeout: float = 5.0,
     ) -> AgyMcpReport:
         """Read-only AGY global MCP config drift check under the adapter's home and deferrals."""
+        from lib.antigravity_mcp import check_agy_mcp, default_desired_servers
+
         specs = default_desired_servers() if desired is None else desired
         is_selected = bool(self.selected) if selected is None else selected
         return check_agy_mcp(
@@ -85,6 +89,8 @@ class AntigravityAdapter(CopyAdapter):
         lock_timeout: float = 5.0,
     ) -> AgyMcpReport:
         """Option B key-scoped AGY global MCP merge under the adapter's home and deferrals."""
+        from lib.antigravity_mcp import default_desired_servers, merge_agy_mcp
+
         specs = default_desired_servers() if desired is None else desired
         return merge_agy_mcp(
             self.home,

@@ -869,7 +869,8 @@ failed / deferred wording for ordinary steps to `installed` / `FAILED` / `skippe
 must have an outcome too, including `declined` when the user says no.
 
 Maintain `OFFERED_STEPS_JSON`, an array of the fixed IDs below, separately from
-outcomes. Start with the plan's `required_steps`; add an optional ID **before**
+outcomes. Start with the plan's `required_steps` (plus `agy-second-opinion` and
+`agy-playwright` whenever `mcp` is selected); add an optional ID **before**
 offering its choice, even when the user later declines it. Do not reconstruct
 this population from successful or observed results. A missing observation for
 an offered step is `unverified`, so an unrecorded optional choice cannot make
@@ -3034,13 +3035,7 @@ fi
 printf '%s\n' "$PERMISSION_REPORT"
 ```
 
-Persist the observed outcomes and permission metadata now. `.claude/cpp-install.json`
-is a PROJECT write; it is outside the HOME-only host-write seam. It contains
-schema version 2, the local CPP HEAD revision, requested/resolved capabilities,
-optional preset and selected profile, per-step
-outcomes and recording timestamps, and fixed user-scope references. It replaces
-the prior receipt atomically; it contains no command output or configuration
-values. The receipt is historical evidence, not a live connectivity probe.
+Persist observed outcomes and permission metadata to project `.claude/cpp-install.json` (outside the HOME host-write seam): atomic schema-2 receipt with revision, capabilities, optional preset/profile, step outcomes, timestamps, and user-scope refs (no command output/config; historical evidence, not live health).
 
 ```bash
 # CPP_INSTALL_RECEIPT_WRITE_BEGIN
@@ -3054,11 +3049,19 @@ fi
 if STEP_RESULTS_JSON=$(printf '%s\n' "$STEP_RESULTS_JSON" | python3 -c '
 import json, sys
 rows = json.load(sys.stdin)
-if not isinstance(rows, list):
-    raise ValueError("step observations must be an array")
-observed = [json.loads(value) for value in sys.argv[1:]]
-ids = {row["step"] for row in observed}
-print(json.dumps([row for row in rows if row.get("step") not in ids] + observed))
+if not isinstance(rows, list): raise ValueError("step observations must be an array")
+obs = [json.loads(v) for v in sys.argv[1:]]
+ids = {r["step"] for r in obs}
+print(json.dumps([r for r in rows if r.get("step") not in ids] + obs))
+' "${CPP_MCP_RESULTS[@]}") && OFFERED_STEPS_JSON=$(printf '%s\n' "$OFFERED_STEPS_JSON" | python3 -c '
+import json, os, sys
+off = json.load(sys.stdin)
+if not isinstance(off, list): raise ValueError("offered steps must be an array")
+caps = json.loads(os.environ.get("CPP_CAPABILITIES_JSON") or "[]")
+obs_ids = {json.loads(v).get("step") for v in sys.argv[1:]}
+if isinstance(caps, list) and "mcp" in caps and obs_ids & {"agy-second-opinion", "agy-playwright"}:
+    off += [s for s in ("agy-second-opinion", "agy-playwright") if s not in off]
+print(json.dumps(off))
 ' "${CPP_MCP_RESULTS[@]}"); then
   :
 else
