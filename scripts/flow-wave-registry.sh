@@ -4017,10 +4017,14 @@ case "$VERB" in
     CUR_HOST="$(printf '%s' "$CUR" | jq -r '.host // "-"')"
     CUR_CODEX_THREAD="$(printf '%s' "$CUR" | jq -r '.codex_thread // ""')"
     REL_CODEX_THREAD="$(self_codex_thread)"
-    # Match ownership symmetrically across runtimes (#2057 Pass 5):
+    SELF_AGY_ENV_SET=0
+    [ "${ANTIGRAVITY_CONVERSATION_ID+set}" = "set" ] && SELF_AGY_ENV_SET=1
+    # Match ownership symmetrically across runtimes (#2057 Pass 5/6):
     # - AGY-owned roles (`session=agy:*`) match ONLY the exact same AGY
     #   conversation (even when CLAUDE_CODE_SESSION_ID/CODEX_THREAD_ID is
     #   inherited).
+    # - A present-but-malformed/whitespace/empty ANTIGRAVITY_CONVERSATION_ID
+    #   NEVER falls through to PID-based ownership on release (refuse exit 1).
     # - Non-AGY roles NEVER match a pure AGY caller via PID fallback; an AGY
     #   env var only permits release of a non-AGY role when the caller ALSO
     #   presents the stored non-AGY runtime's own identity (matching
@@ -4034,11 +4038,13 @@ case "$VERB" in
         fi
         ;;
       *)
-        if [ -n "$SELF_AGY_CONV" ]; then
-          if [ -n "$CUR_CODEX_THREAD" ] && [ -n "$REL_CODEX_THREAD" ] && [ "$REL_CODEX_THREAD" = "$CUR_CODEX_THREAD" ]; then
-            is_same_owner "$CUR_SESSION" "$CUR_PID" "$CUR_HOST" && SAME_OWNER=1
-          elif [ -n "$CUR_SESSION" ] && [ "$CUR_SESSION" != "-" ] && [ -n "$RAW_CLAUDE_SESS" ] && [ "$RAW_CLAUDE_SESS" = "$CUR_SESSION" ]; then
-            SAME_OWNER=1
+        if [ "$SELF_AGY_ENV_SET" -eq 1 ]; then
+          if [ -n "$SELF_AGY_CONV" ]; then
+            if [ -n "$CUR_CODEX_THREAD" ] && [ -n "$REL_CODEX_THREAD" ] && [ "$REL_CODEX_THREAD" = "$CUR_CODEX_THREAD" ]; then
+              is_same_owner "$CUR_SESSION" "$CUR_PID" "$CUR_HOST" && SAME_OWNER=1
+            elif [ -n "$CUR_SESSION" ] && [ "$CUR_SESSION" != "-" ] && [ -n "$RAW_CLAUDE_SESS" ] && [ "$RAW_CLAUDE_SESS" = "$CUR_SESSION" ]; then
+              SAME_OWNER=1
+            fi
           fi
         else
           is_same_owner "$CUR_SESSION" "$CUR_PID" "$CUR_HOST" && SAME_OWNER=1

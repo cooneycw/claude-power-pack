@@ -1003,7 +1003,8 @@ def test_agy_watch_consume_fails_closed_on_incomplete_or_contradictory_registry_
         "n=$((n + 1))\n"
         "printf '%s' \"$n\" > \"$cfile\"\n"
         "if [ \"$n\" -eq 1 ]; then\n"
-        "  printf 'FLOW_WAVE_WAVE=w2057p5c\\nFLOW_WAVE_ROLE=worker-race\\nFLOW_WAVE: free\\n'\n"
+        "  printf 'FLOW_WAVE_WAVE=w2057p5c\\nFLOW_WAVE_ROLE=worker-race\\n"
+        "FLOW_WAVE_SOCKET=-\\nFLOW_WAVE_AGY_CONVERSATION=-\\nFLOW_WAVE: free\\n'\n"
         "  exit 0\n"
         "fi\n"
         "printf 'FLOW_WAVE: listed\\n'\n"
@@ -1085,3 +1086,169 @@ def test_claude_takeover_clears_whitespace_variant_agy_drivers_and_allows_watch_
         )
         assert consumed.returncode == 0, f"{drv_variant!r}: {consumed.stdout}\n{consumed.stderr}"
         assert f"Claude takeover mail {idx}" in consumed.stdout
+
+
+@requires_wave_tools
+def test_agy_watch_consume_rejects_contradictory_free_empty_verdict_and_whitespace_fields(
+    tmp_path: Path,
+) -> None:
+    fake_dir = tmp_path / "fake-scripts-p6"
+    fake_dir.mkdir()
+    fake_mbox = fake_dir / "flow-wave-mailbox.sh"
+    fake_reg = fake_dir / "flow-wave-registry.sh"
+    shutil.copy2(MBOX, fake_mbox)
+
+    cases = (
+        (
+            "free-with-agy-meta",
+            "#!/usr/bin/env bash\n"
+            "printf 'FLOW_WAVE_WAVE=w2057p6a\\nFLOW_WAVE_ROLE=worker-p6\\n"
+            "FLOW_WAVE_SOCKET=agy:conv-leak\\nFLOW_WAVE_DRIVER=agy\\n"
+            "FLOW_WAVE_AGY_CONVERSATION=conv-leak\\nFLOW_WAVE: free\\n'\nexit 0\n",
+        ),
+        (
+            "listed-plus-empty-verdict",
+            "#!/usr/bin/env bash\n"
+            "printf 'FLOW_WAVE_WAVE=w2057p6a\\nFLOW_WAVE_ROLE=worker-p6\\n"
+            "FLOW_WAVE_SOCKET=uds:/tmp/x.sock\\nFLOW_WAVE_DRIVER=-\\n"
+            "FLOW_WAVE_AGY_CONVERSATION=-\\nFLOW_WAVE: listed\\nFLOW_WAVE: \\n'\nexit 0\n",
+        ),
+        (
+            "listed-whitespace-driver",
+            "#!/usr/bin/env bash\n"
+            "printf 'FLOW_WAVE_WAVE=w2057p6a\\nFLOW_WAVE_ROLE=worker-p6\\n"
+            "FLOW_WAVE_SOCKET=uds:/tmp/x.sock\\nFLOW_WAVE_DRIVER=   \\n"
+            "FLOW_WAVE_AGY_CONVERSATION=-\\nFLOW_WAVE: listed\\n'\nexit 0\n",
+        ),
+        (
+            "listed-whitespace-socket",
+            "#!/usr/bin/env bash\n"
+            "printf 'FLOW_WAVE_WAVE=w2057p6a\\nFLOW_WAVE_ROLE=worker-p6\\n"
+            "FLOW_WAVE_SOCKET= \\t \\nFLOW_WAVE_DRIVER=-\\n"
+            "FLOW_WAVE_AGY_CONVERSATION=-\\nFLOW_WAVE: listed\\n'\nexit 0\n",
+        ),
+    )
+    for label, stub_body in cases:
+        fake_reg.write_text(stub_body, encoding="utf-8")
+        fake_reg.chmod(0o755)
+        env = _base_env(
+            tmp_path,
+            FLOW_WAVE_MAILBOX_DIR=str(tmp_path / f"mbox-{label}"),
+            CLAUDE_PID="80100",
+            FLOW_WAVE_LIVE_PIDS="80100",
+        )
+        assert _run(
+            MBOX, "send", "--to", "worker-p6", "--from", "orchestrator", "--wave", "w2057p6a",
+            "--body", f"Unread payload for {label}", env=env,
+        ).returncode == 0
+        res = _run(
+            fake_mbox, "watch", "--role", "worker-p6", "--wave", "w2057p6a",
+            "--timeout", "5", "--consume", env=env,
+        )
+        assert res.returncode == 11, f"{label}: rc={res.returncode}\nout={res.stdout}\nerr={res.stderr}"
+        assert "FLOW_MAILBOX: refused" in res.stdout
+        mb = _json_prefix(_run(MBOX, "list", "--wave", "w2057p6a", "--json", env=env).stdout)
+        box = next(b for b in mb["boxes"] if b["reader"] == "worker-p6")
+        assert box["acked"] == 0 and box["unread"] == 1
+
+    # Also test pre-drain contradictory `free` + AGY metadata after a clean initial `free`.
+    cfile = tmp_path / "p6-count"
+    fake_reg.write_text(
+        "#!/usr/bin/env bash\n"
+        f"cfile={str(cfile)!r}\n"
+        "n=0\n[ -f \"$cfile\" ] && n=$(cat \"$cfile\")\n"
+        "n=$((n + 1)); printf '%s' \"$n\" > \"$cfile\"\n"
+        "if [ \"$n\" -eq 1 ]; then\n"
+        "  printf 'FLOW_WAVE_WAVE=w2057p6b\\nFLOW_WAVE_ROLE=worker-p6r\\n"
+        "FLOW_WAVE_SOCKET=-\\nFLOW_WAVE_AGY_CONVERSATION=-\\nFLOW_WAVE: free\\n'\n"
+        "  exit 0\n"
+        "fi\n"
+        "printf 'FLOW_WAVE_WAVE=w2057p6b\\nFLOW_WAVE_ROLE=worker-p6r\\n"
+        "FLOW_WAVE_SOCKET=agy:conv-race\\nFLOW_WAVE_DRIVER=agy\\n"
+        "FLOW_WAVE_AGY_CONVERSATION=conv-race\\nFLOW_WAVE: free\\n'\nexit 0\n",
+        encoding="utf-8",
+    )
+    fake_reg.chmod(0o755)
+    env_r = _base_env(
+        tmp_path,
+        FLOW_WAVE_MAILBOX_DIR=str(tmp_path / "mbox-p6-race"),
+        CLAUDE_PID="80101",
+        FLOW_WAVE_LIVE_PIDS="80101",
+    )
+    watcher = subprocess.Popen(
+        [
+            "bash", str(fake_mbox), "watch", "--role", "worker-p6r", "--wave", "w2057p6b",
+            "--timeout", "15", "--interval", "1", "--consume",
+        ],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        env=env_r,
+    )
+    try:
+        hb = tmp_path / "mbox-p6-race" / "w2057p6b" / ".watch-worker-p6r"
+        deadline = time.monotonic() + 5.0
+        while not hb.exists() and time.monotonic() < deadline:
+            time.sleep(0.1)
+        assert hb.exists(), "pre-armed watch did not stamp heartbeat"
+        assert _run(
+            MBOX, "send", "--to", "worker-p6r", "--from", "orchestrator", "--wave", "w2057p6b",
+            "--body", "Must stay unread on contradictory pre-drain free", env=env_r,
+        ).returncode == 0
+        out, err = watcher.communicate(timeout=10)
+        assert watcher.returncode == 11, f"rc={watcher.returncode}\nout={out}\nerr={err}"
+        assert "FLOW_MAILBOX: refused" in out
+        mb_r = _json_prefix(_run(MBOX, "list", "--wave", "w2057p6b", "--json", env=env_r).stdout)
+        box_r = next(b for b in mb_r["boxes"] if b["reader"] == "worker-p6r")
+        assert box_r["acked"] == 0 and box_r["unread"] == 1
+    finally:
+        if watcher.poll() is None:
+            watcher.kill()
+            watcher.wait(timeout=5)
+
+
+@requires_wave_tools
+def test_agy_malformed_or_whitespace_env_var_cannot_release_live_non_agy_roles(
+    tmp_path: Path,
+) -> None:
+    codex_env = _base_env(
+        tmp_path,
+        CODEX_THREAD_ID="00000000-2057-7000-8000-00000000c0f9",
+        CLAUDE_PID="80200",
+        FLOW_WAVE_LIVE_PIDS="80200:80201",
+    )
+    claude_env = _base_env(
+        tmp_path,
+        CLAUDE_CODE_SESSION_ID="claude-live-80",
+        CLAUDE_PID="80201",
+        FLOW_WAVE_LIVE_PIDS="80200:80201",
+    )
+    assert _run(
+        REG, "register", "worker-cx-live", "--wave", "w2057p6c", "--driver", "codex:auto", env=codex_env,
+    ).returncode == 0
+    assert _run(
+        REG, "register", "worker-cl-live", "--wave", "w2057p6c", "--driver", "flow:auto", env=claude_env,
+    ).returncode == 0
+
+    # Present-but-malformed/whitespace/empty ANTIGRAVITY_CONVERSATION_ID sharing exact host+PID
+    # must NEVER fall through to PID-based release ownership without --force.
+    for bad_conv in ("   ", "--bad", "bad id", ""):
+        bad_cx = _base_env(
+            tmp_path,
+            ANTIGRAVITY_CONVERSATION_ID=bad_conv,
+            CLAUDE_PID="80200",
+            FLOW_WAVE_LIVE_PIDS="80200:80201",
+        )
+        r_cx = _run(REG, "release", "worker-cx-live", "--wave", "w2057p6c", env=bad_cx)
+        assert r_cx.returncode == 1, f"codex {bad_conv!r}: {r_cx.stdout}\n{r_cx.stderr}"
+        assert "FLOW_WAVE: refused" in r_cx.stdout
+
+        bad_cl = _base_env(
+            tmp_path,
+            ANTIGRAVITY_CONVERSATION_ID=bad_conv,
+            CLAUDE_PID="80201",
+            FLOW_WAVE_LIVE_PIDS="80200:80201",
+        )
+        r_cl = _run(REG, "release", "worker-cl-live", "--wave", "w2057p6c", env=bad_cl)
+        assert r_cl.returncode == 1, f"claude {bad_conv!r}: {r_cl.stdout}\n{r_cl.stderr}"
+        assert "FLOW_WAVE: refused" in r_cl.stdout
