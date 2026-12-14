@@ -10,7 +10,16 @@ CLI harness that `/qwen:auto` and `/qwen:exec` depend on.
 
 ## Instructions
 
-When the user invokes `/qwen:status`, run these checks and report:
+For a single structured readiness check (exit `0` ready, exit `3` not ready,
+`QWEN_OLLAMA_URL` withheld):
+
+```bash
+python3 scripts/qwen-run.py status          # human-readable
+python3 scripts/qwen-run.py status --json   # JSON (qwen-run-status/1)
+```
+
+For full diagnostics (host launchd binding, `ollama ps`, and live serveability
+probe), run Steps 1-5:
 
 ### Step 1: Check Ollama Server
 
@@ -105,15 +114,10 @@ fi
 
 ### Step 4: Serveability Probe (the check that decides READY)
 
-**This step is not optional, and its result is load-bearing (issue #895).** The
-checks above prove the daemon answers and the model is in the catalogue.
-Registration and serveability are different facts, and a host can satisfy both
-checks while being unable to load the model at all - which is where the qwen
-host sat on 2026-09-13.
-
-The probe that separates them is a real single-token generation. It lives in one
-audited helper so that this command and the `/qwen:auto` preflight ask the same
-question and cannot drift apart. Invoke it BARE at the stable path:
+**This step is not optional, and its result is load-bearing (issue #895).**
+Registration and serveability are different facts - a host can pass Steps 1-2
+while unable to load the model. Run the shared single-token generation probe
+BARE at the stable path so this command and `/qwen:auto` agree:
 
 ```bash
 ~/.claude/scripts/lane-serveability-check.sh --endpoint "$QWEN_ENDPOINT" --model "$QWEN_MODEL" --lane qwen
@@ -167,6 +171,8 @@ if [ "$READY" = "true" ]; then
     echo "Commands available:"
     echo "  /qwen:auto <ISSUE>   - Full issue lifecycle via local Qwen"
     echo "  /qwen:exec <PROMPT>  - One-shot local Qwen execution"
+    echo "  /qwen:ask <QUESTION> - Read-only local Qwen question"
+    echo "  /qwen:code_review    - Read-only local Qwen branch review"
 elif [ "$READY" = "unverified" ]; then
     echo "Status: UNVERIFIED"
     echo ""
@@ -194,8 +200,5 @@ echo "==================================="
 
 ## Notes
 
-- This command is read-only - it checks state but does not modify anything
-- `QWEN_OLLAMA_URL` lets a remote machine check (and use) the serving machine's stack
-- An unset `QWEN_OLLAMA_URL` is diagnosed separately from a configured but
-  unreachable endpoint (issue #755)
-- The Qwen Code CLI is required only as an agentic harness; `/qwen:*` never uses a cloud API key
+- Read-only check; `QWEN_OLLAMA_URL` (value withheld) targets a remote server (#755)
+- Qwen Code CLI is the local harness; `/qwen:*` never uses a cloud API key

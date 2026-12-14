@@ -33,9 +33,12 @@ import hashlib
 import http.client
 import io
 import json
+import math
 import os
 import re
+import selectors
 import shutil
+import signal
 import socket
 import stat
 import subprocess
@@ -47,15 +50,25 @@ from typing import Any
 from urllib.parse import unquote, urlsplit
 
 PACKET_SCHEMA = "qwen-run/1"
+STATUS_SCHEMA = "qwen-run-status/1"
+EXEC_PACKET_SCHEMA = "qwen-run-exec/1"
 PROVENANCE = "local-ollama-advisory"
 EXPECTED_PERMISSION_MODE = "plan"
+EXEC_APPROVAL_MODE = "yolo"
 DEFAULT_OLLAMA_URL = "http://127.0.0.1:11434"
 DEFAULT_QWEN_MODEL = "qwen4-code:latest"
 HEALTH_TIMEOUT_SECONDS = 5.0
 MAX_PATCH_BYTES = 1_000_000
 MAX_QUESTION_BYTES = 100_000
+MAX_EXEC_PROMPT_BYTES = 256_000
+MAX_EXEC_STDOUT_BYTES = 16 * 1024 * 1024
+MAX_EXEC_STDERR_BYTES = 256 * 1024
+MAX_EXEC_TIMEOUT_SECONDS = 3600
+DEFAULT_EXEC_TIMEOUT_SECONDS = 1800
+PROCESS_GROUP_TERM_GRACE_SECONDS = 0.5
 MAX_CONTEXT_FILES = 20
 INPUT_DIR = ".qwen-run-input"
+API_ERROR_RE = re.compile(r"\[API Error:", re.IGNORECASE)
 
 RECEIPT_REFUSAL = (
     "Qwen second-opinion packets are advisory (no Qwen runtime-evidence adapter is "
@@ -158,6 +171,58 @@ class Refused(Exception):
 class RunResult:
     packet: dict[str, Any]
     stderr: str = ""
+
+
+@dataclass
+class ExecResult:
+    packet: dict[str, Any]
+    stream_text: str = ""
+
+
+@dataclass
+class ExecPlan:
+    cwd: Path
+    prompt_text: str
+    output: Path
+    stream_output: Path | None = None
+    qwen: str | None = None  # None: resolve "qwen" on PATH (tests may inject a fake)
+    endpoint: str | None = None  # None: read QWEN_OLLAMA_URL or DEFAULT_OLLAMA_URL
+    model: str | None = None  # None: read QWEN_MODEL or DEFAULT_QWEN_MODEL
+    timeout: int = DEFAULT_EXEC_TIMEOUT_SECONDS
+    health_timeout: float = HEALTH_TIMEOUT_SECONDS
+    max_stdout_bytes: int = MAX_EXEC_STDOUT_BYTES
+    max_stderr_bytes: int = MAX_EXEC_STDERR_BYTES
+
+
+def parse_timeout_arg(
+    raw: str, *, flag: str = "--timeout", max_seconds: int = MAX_EXEC_TIMEOUT_SECONDS
+) -> int:
+    """Strictly parse a positive integer timeout value, raising Refused (exit 3) on any bad input."""
+    text = raw.strip()
+    if not text or not re.fullmatch(r"[+-]?\d+", text):
+        raise Refused(f"{flag} must be an integer between 1 and {max_seconds} seconds")
+    value = int(text)
+    if value <= 0 or value > max_seconds:
+        raise Refused(f"{flag} must be an integer between 1 and {max_seconds} seconds")
+    return value
+
+
+def parse_health_timeout_arg(
+    raw: str, *, flag: str = "--health-timeout", max_seconds: float = 60.0
+) -> float:
+    """Strictly parse a finite positive float health timeout, raising Refused (exit 3) on bad input."""
+    text = raw.strip()
+    if not text:
+        raise Refused(f"{flag} must be finite and between 0 and {max_seconds:g} seconds")
+    try:
+        value = float(text)
+    except ValueError:
+        raise Refused(
+            f"{flag} must be finite and between 0 and {max_seconds:g} seconds"
+        ) from None
+    if not math.isfinite(value) or value <= 0 or value > max_seconds:
+        raise Refused(f"{flag} must be finite and between 0 and {max_seconds:g} seconds")
+    return value
 
 
 @dataclass
@@ -1530,3 +1595,863 @@ def _judge(
     if plan.layers == ALL_LAYERS:
         validate_packet(packet)
     return RunResult(packet=packet, stderr=_redact_endpoint(proc.stderr, endpoint, server_label))
+
+
+def _resolve_endpoint_values(
+    explicit_endpoint: str | None, parent_env: dict[str, str]
+) -> tuple[str, str, bool]:
+    """Return ``(raw_endpoint, redacted_label, url_configured)`` without ever leaking raw URL."""
+    configured = (
+        explicit_endpoint if explicit_endpoint is not None else parent_env.get("QWEN_OLLAMA_URL")
+    )
+    if configured and configured.strip():
+        raw = configured.strip().rstrip("/")
+        label = "configured QWEN_OLLAMA_URL (value withheld)"
+        url_configured = True
+    else:
+        raw = DEFAULT_OLLAMA_URL
+        label = "default localhost Ollama (value withheld)"
+        url_configured = False
+    try:
+        parsed = urlsplit(raw)
+        port = parsed.port
+    except ValueError:
+        raise Refused(f"invalid Ollama endpoint URL in {label}") from None
+    if parsed.scheme not in ("http", "https") or not parsed.hostname:
+        raise Refused(f"invalid Ollama endpoint scheme/host in {label}")
+    if port is not None and not (1 <= port <= 65535):
+        raise Refused(f"invalid Ollama endpoint port in {label}")
+    return raw, label, url_configured
+
+
+def _resolve_model_value(explicit_model: str | None, parent_env: dict[str, str]) -> str:
+    raw = explicit_model if explicit_model is not None else parent_env.get("QWEN_MODEL")
+    model = (raw or DEFAULT_QWEN_MODEL).strip()
+    if not model or any(ch.isspace() for ch in model):
+        raise Refused("invalid QWEN_MODEL value (empty or contains whitespace)")
+    return model
+
+
+def _sandbox_mode_label(endpoint: str, parent_env: dict[str, str]) -> str:
+    override = parent_env.get("QWEN_FORCE_SANDBOX", "").strip()
+    if override == "1":
+        return "forced-on"
+    if override == "0":
+        return "forced-off"
+    return "enabled" if _is_loopback_endpoint(endpoint) else "skipped-remote"
+
+
+def _check_qwen_stream_json_support(qwen: str, env: dict[str, str], cwd: Path) -> bool:
+    try:
+        out = subprocess.run(
+            [qwen, "--help"],
+            capture_output=True,
+            text=True,
+            env=env,
+            timeout=15,
+            check=False,
+            cwd=cwd,
+            stdin=subprocess.DEVNULL,
+        )
+    except (FileNotFoundError, subprocess.TimeoutExpired, OSError):
+        return False
+    combined = (out.stdout or "") + "\n" + (out.stderr or "")
+    return out.returncode == 0 and "--output-format" in combined
+
+
+def collect_status(
+    parent_env: dict[str, str] | None = None,
+    *,
+    qwen: str | None = None,
+    endpoint: str | None = None,
+    model: str | None = None,
+    health_timeout: float = HEALTH_TIMEOUT_SECONDS,
+) -> dict[str, Any]:
+    """Collect structured local Qwen health, /api/tags model availability, and CLI readiness."""
+    raw_env = dict(os.environ if parent_env is None else parent_env)
+    env = child_env(raw_env)
+
+    raw_endpoint = ""
+    server_label = (
+        "configured QWEN_OLLAMA_URL (value withheld)"
+        if (endpoint or raw_env.get("QWEN_OLLAMA_URL", "").strip())
+        else "default localhost Ollama (value withheld)"
+    )
+    url_configured = bool(
+        (endpoint if endpoint is not None else raw_env.get("QWEN_OLLAMA_URL", "")).strip()
+    )
+    sandbox_mode = "unknown"
+    ollama_reachable = False
+    ollama_version: str | None = None
+    ollama_error: str | None = None
+
+    configured_model = ""
+    model_state = "unknown"
+    served_models: list[str] = []
+    suggested_models: list[str] = []
+    model_error: str | None = None
+
+    try:
+        configured_model = _resolve_model_value(model, raw_env)
+    except Refused as exc:
+        model_error = str(exc)
+
+    try:
+        raw_endpoint, server_label, url_configured = _resolve_endpoint_values(endpoint, raw_env)
+        sandbox_mode = _sandbox_mode_label(raw_endpoint, raw_env)
+    except Refused as exc:
+        ollama_error = str(exc)
+
+    if raw_endpoint:
+        deadline = time.monotonic() + health_timeout
+        try:
+            ver_doc = _http_get_json(
+                f"{raw_endpoint}/api/version", deadline, health_timeout, server_label, "/api/version"
+            )
+            if not isinstance(ver_doc, dict):
+                raise Refused(f"Ollama /api/version returned non-object JSON at {server_label}")
+            ver_val = ver_doc.get("version")
+            if not isinstance(ver_val, str) or not ver_val.strip():
+                raise Refused(f"Ollama /api/version missing valid version string at {server_label}")
+            ollama_reachable = True
+            ollama_version = _redact_endpoint(ver_val.strip(), raw_endpoint, server_label)
+        except Refused as exc:
+            ollama_error = _redact_endpoint(str(exc), raw_endpoint, server_label)
+
+        if ollama_reachable and not model_error:
+            try:
+                tags_doc = _http_get_json(
+                    f"{raw_endpoint}/api/tags", deadline, health_timeout, server_label, "/api/tags"
+                )
+                if not isinstance(tags_doc, dict):
+                    raise Refused(f"Ollama /api/tags returned non-object JSON at {server_label}")
+                models_raw = tags_doc.get("models")
+                if not isinstance(models_raw, list):
+                    raise Refused(f"Ollama /api/tags missing models list at {server_label}")
+                names: list[str] = []
+                for entry in models_raw:
+                    if not isinstance(entry, dict):
+                        raise Refused(f"Ollama /api/tags has malformed model entry at {server_label}")
+                    name = entry.get("name")
+                    if not isinstance(name, str) or not name.strip():
+                        raise Refused(
+                            f"Ollama /api/tags has model entry without string name at {server_label}"
+                        )
+                    names.append(name)
+                served_models = [_redact_endpoint(n, raw_endpoint, server_label) for n in names]
+                qwen_names = [n for n in names if "qwen" in n.lower()]
+                suggested_models = [
+                    _redact_endpoint(n, raw_endpoint, server_label) for n in (qwen_names or names)
+                ]
+                model_state = "present" if configured_model in names else "missing"
+            except Refused as exc:
+                model_state = "unknown"
+                model_error = _redact_endpoint(str(exc), raw_endpoint, server_label)
+        elif not ollama_reachable and not model_error:
+            model_state = "unknown"
+            model_error = f"endpoint unreachable at {server_label}"
+
+    cli_installed = False
+    cli_version: str | None = None
+    stream_json_supported = False
+    cli_error: str | None = None
+    try:
+        qwen_bin = resolve_qwen(qwen, env)
+        cli_installed = True
+        with tempfile.TemporaryDirectory(prefix="qwen-status-") as scratch:
+            scratch_path = Path(scratch)
+            os.chmod(scratch_path, 0o700)
+            cli_version = _redact_endpoint(
+                check_qwen_version(qwen_bin, env, scratch_path), raw_endpoint, server_label
+            )
+            stream_json_supported = _check_qwen_stream_json_support(qwen_bin, env, scratch_path)
+            if not stream_json_supported:
+                cli_error = "--output-format is not supported by the installed qwen CLI"
+    except Refused as exc:
+        cli_error = _redact_endpoint(str(exc), raw_endpoint, server_label)
+
+    ready = (
+        ollama_reachable
+        and model_state == "present"
+        and cli_installed
+        and cli_version is not None
+        and stream_json_supported
+    )
+    payload: dict[str, Any] = {
+        "schema": STATUS_SCHEMA,
+        "status": "ready" if ready else "not_ready",
+        "ready": ready,
+        "server": server_label,
+        "url_configured": url_configured,
+        "sandbox_mode": sandbox_mode,
+        "ollama": {
+            "reachable": ollama_reachable,
+            "version": ollama_version,
+            "error": ollama_error,
+        },
+        "model": {
+            "configured": _redact_endpoint(configured_model, raw_endpoint, server_label),
+            "state": model_state,
+            "served_models": served_models,
+            "suggested_models": suggested_models,
+            "error": model_error,
+        },
+        "cli": {
+            "installed": cli_installed,
+            "version": cli_version,
+            "stream_json_supported": stream_json_supported,
+            "error": cli_error,
+        },
+        "provenance": PROVENANCE,
+        "network": "local-only (no-web)",
+    }
+    validate_status_payload(payload)
+    return payload
+
+
+def validate_status_payload(payload: dict[str, Any]) -> None:
+    """Validate a qwen-run status payload (survives PYTHONOPTIMIZE=1)."""
+    if not isinstance(payload, dict) or payload.get("schema") != STATUS_SCHEMA:
+        raise Refused("not a qwen-run status payload")
+    if payload.get("status") not in ("ready", "not_ready"):
+        raise Refused("status payload has invalid status value")
+    if type(payload.get("ready")) is not bool:
+        raise Refused("status payload ready must be boolean")
+    if payload["ready"] != (payload["status"] == "ready"):
+        raise Refused("status payload ready/status mismatch")
+    if payload.get("provenance") != PROVENANCE:
+        raise Refused(f"status payload provenance must be {PROVENANCE!r}")
+    if payload.get("network") != "local-only (no-web)":
+        raise Refused("status payload network must be 'local-only (no-web)'")
+    if not isinstance(payload.get("server"), str) or not payload["server"]:
+        raise Refused("status payload missing server label")
+    if type(payload.get("url_configured")) is not bool:
+        raise Refused("status payload url_configured must be boolean")
+    if payload.get("sandbox_mode") not in (
+        "enabled",
+        "skipped-remote",
+        "forced-on",
+        "forced-off",
+        "unknown",
+    ):
+        raise Refused("status payload has invalid sandbox_mode")
+    ollama = payload.get("ollama")
+    if not isinstance(ollama, dict) or type(ollama.get("reachable")) is not bool:
+        raise Refused("status payload missing valid ollama block")
+    model = payload.get("model")
+    if (
+        not isinstance(model, dict)
+        or model.get("state") not in ("present", "missing", "unknown")
+        or not isinstance(model.get("served_models"), list)
+        or not isinstance(model.get("suggested_models"), list)
+    ):
+        raise Refused("status payload missing valid model block")
+    if not ollama["reachable"] and model["state"] != "unknown":
+        raise Refused("status payload must report model state 'unknown' when Ollama is unreachable")
+    cli = payload.get("cli")
+    if (
+        not isinstance(cli, dict)
+        or type(cli.get("installed")) is not bool
+        or type(cli.get("stream_json_supported")) is not bool
+    ):
+        raise Refused("status payload missing valid cli block")
+    expected_ready = (
+        ollama["reachable"]
+        and model["state"] == "present"
+        and cli["installed"]
+        and isinstance(cli.get("version"), str)
+        and bool(cli["version"])
+        and cli["stream_json_supported"]
+    )
+    if payload["ready"] != expected_ready:
+        raise Refused("status payload ready verdict contradicts component checks")
+
+
+def format_status_text(payload: dict[str, Any]) -> str:
+    """Format a validated status payload into human-readable lines without leaking URLs."""
+    lines: list[str] = []
+    server = payload["server"]
+    ollama = payload["ollama"]
+    model = payload["model"]
+    cli = payload["cli"]
+    if ollama["reachable"]:
+        lines.append(f"[x] Ollama reachable at {server}: {ollama['version']}")
+    else:
+        lines.append(f"[ ] Ollama NOT reachable at {server}")
+    mname = model["configured"] or "(invalid)"
+    if model["state"] == "present":
+        lines.append(f"[x] Model present: {mname}")
+    elif model["state"] == "missing":
+        served = ", ".join(model["suggested_models"]) or "(none)"
+        lines.append(
+            f"[ ] Model '{mname}' missing; served: {served} "
+            "(set QWEN_MODEL=<one of these>; see /qwen:help)"
+        )
+    else:
+        lines.append(
+            f"[?] Model '{mname}' unknown (the model list could not be read from {server})"
+        )
+    if cli["installed"] and cli["version"]:
+        lines.append(f"[x] Qwen Code CLI: {cli['version']}")
+        if cli["stream_json_supported"]:
+            lines.append("[x] Headless stream-json support: present")
+        else:
+            lines.append(
+                "[ ] --output-format not supported - upgrade: npm install -g @qwen-code/qwen-code"
+            )
+    else:
+        lines.append("[ ] Qwen Code CLI: not installed or unusable")
+    lines.append(f"QWEN_STATUS: {payload['status']}")
+    lines.append(f"QWEN_RUN_EXIT={0 if payload['ready'] else 3}")
+    return "\n".join(lines)
+
+
+def check_exec_output(output: Path, *, flag: str = "--output") -> tuple[Path, str]:
+    """Validate a new non-symlink output file path for exec artifacts."""
+    raw = str(output)
+    if not raw.strip():
+        raise Refused(f"{flag} names no file")
+    expanded = Path(os.path.expanduser(raw))
+    if not expanded.is_absolute():
+        expanded = Path.cwd() / expanded
+    name = expanded.name
+    if not name or name in (".", ".."):
+        raise Refused(f"{flag} {output} names no file")
+    if os.path.lexists(expanded):
+        raise Refused(f"{flag} already exists: {output}")
+    try:
+        parent = Path(os.path.realpath(str(expanded.parent)))
+        if not parent.is_dir():
+            raise Refused(f"{flag} directory does not exist: {expanded.parent}")
+    except OSError as error:
+        raise Refused(f"{flag} directory is unusable: {error}") from None
+    if os.path.lexists(parent / name):
+        raise Refused(f"{flag} already exists: {output}")
+    return parent, name
+
+
+def _write_new_private_file(parent: Path, name: str, content: str) -> None:
+    dir_fd = os.open(parent, os.O_RDONLY | os.O_DIRECTORY | getattr(os, "O_NOFOLLOW", 0))
+    try:
+        fd = os.open(
+            name,
+            os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0),
+            0o600,
+            dir_fd=dir_fd,
+        )
+    finally:
+        os.close(dir_fd)
+    with os.fdopen(fd, "w", encoding="utf-8") as handle:
+        handle.write(content)
+
+
+def write_exec_packet(packet: dict[str, Any], output: Path) -> None:
+    validate_exec_packet(packet)
+    parent, name = check_exec_output(output, flag="--output")
+    _write_new_private_file(parent, name, json.dumps(packet, indent=2) + "\n")
+
+
+def write_exec_stream(stream_text: str, stream_output: Path) -> None:
+    parent, name = check_exec_output(stream_output, flag="--stream-output")
+    _write_new_private_file(parent, name, stream_text)
+
+
+def _terminate_process_group(
+    pgid: int,
+    proc: subprocess.Popen[bytes],
+    *,
+    grace: float = PROCESS_GROUP_TERM_GRACE_SECONDS,
+) -> None:
+    """Terminate an entire process group via SIGTERM then SIGKILL, independent of leader liveness."""
+    if pgid <= 0:
+        return
+    try:
+        os.killpg(pgid, signal.SIGTERM)
+    except ProcessLookupError:
+        pass
+    except OSError:
+        pass
+    else:
+        deadline = time.monotonic() + max(0.0, grace)
+        while time.monotonic() < deadline:
+            if proc.poll() is not None:
+                try:
+                    os.killpg(pgid, 0)
+                except ProcessLookupError:
+                    break
+                except OSError:
+                    break
+            time.sleep(0.025)
+        proc.poll()
+        try:
+            os.killpg(pgid, 0)
+        except ProcessLookupError:
+            pass
+        except OSError:
+            pass
+        else:
+            try:
+                os.killpg(pgid, signal.SIGKILL)
+            except (ProcessLookupError, OSError):
+                pass
+    try:
+        proc.wait(timeout=5)
+    except (subprocess.TimeoutExpired, OSError):
+        pass
+
+
+def _communicate_bounded(
+    proc: subprocess.Popen[bytes],
+    prompt_bytes: bytes,
+    *,
+    timeout: int,
+    max_stdout_bytes: int,
+    max_stderr_bytes: int,
+) -> tuple[bytes, bytes, bool, bool, bool]:
+    """Feed prompt over stdin and drain stdout/stderr with hard byte caps and wall-clock deadline."""
+    deadline = time.monotonic() + float(timeout)
+    sel = selectors.DefaultSelector()
+    stdout_chunks: list[bytes] = []
+    stderr_chunks: list[bytes] = []
+    stdout_total = 0
+    stderr_total = 0
+    stdout_overflow = False
+    stderr_overflow = False
+    timed_out = False
+    in_view = memoryview(prompt_bytes)
+    in_offset = 0
+
+    stdin_pipe = proc.stdin
+    stdout_pipe = proc.stdout
+    stderr_pipe = proc.stderr
+
+    try:
+        if stdin_pipe is not None:
+            if not prompt_bytes:
+                stdin_pipe.close()
+                stdin_pipe = None
+            else:
+                os.set_blocking(stdin_pipe.fileno(), False)
+                sel.register(stdin_pipe, selectors.EVENT_WRITE, "stdin")
+        if stdout_pipe is not None:
+            os.set_blocking(stdout_pipe.fileno(), False)
+            sel.register(stdout_pipe, selectors.EVENT_READ, "stdout")
+        if stderr_pipe is not None:
+            os.set_blocking(stderr_pipe.fileno(), False)
+            sel.register(stderr_pipe, selectors.EVENT_READ, "stderr")
+
+        while sel.get_map():
+            rem = deadline - time.monotonic()
+            if rem <= 0:
+                timed_out = True
+                break
+            events = sel.select(timeout=min(0.1, rem))
+            if not events:
+                if time.monotonic() >= deadline:
+                    timed_out = True
+                    break
+                continue
+            for key, _mask in events:
+                tag = key.data
+                fileobj = key.fileobj
+                fd = key.fd
+                if tag == "stdin":
+                    try:
+                        written = os.write(fd, in_view[in_offset : in_offset + 65536])
+                        in_offset += written
+                    except BlockingIOError:
+                        continue
+                    except (BrokenPipeError, OSError):
+                        in_offset = len(in_view)
+                    if in_offset >= len(in_view):
+                        sel.unregister(fileobj)
+                        if stdin_pipe is not None:
+                            try:
+                                stdin_pipe.close()
+                            except OSError:
+                                pass
+                            stdin_pipe = None
+                elif tag == "stdout":
+                    try:
+                        chunk = os.read(fd, 65536)
+                    except BlockingIOError:
+                        continue
+                    except OSError:
+                        chunk = b""
+                    if not chunk:
+                        sel.unregister(fileobj)
+                        continue
+                    stdout_total += len(chunk)
+                    if stdout_total > max_stdout_bytes:
+                        stdout_overflow = True
+                        break
+                    stdout_chunks.append(chunk)
+                elif tag == "stderr":
+                    try:
+                        chunk = os.read(fd, 65536)
+                    except BlockingIOError:
+                        continue
+                    except OSError:
+                        chunk = b""
+                    if not chunk:
+                        sel.unregister(fileobj)
+                        continue
+                    stderr_total += len(chunk)
+                    if stderr_total > max_stderr_bytes:
+                        stderr_overflow = True
+                        break
+                    stderr_chunks.append(chunk)
+            if stdout_overflow or stderr_overflow:
+                break
+
+        if not timed_out and not stdout_overflow and not stderr_overflow:
+            rem = deadline - time.monotonic()
+            if rem <= 0:
+                timed_out = True
+            else:
+                try:
+                    proc.wait(timeout=rem)
+                except subprocess.TimeoutExpired:
+                    timed_out = True
+    finally:
+        sel.close()
+        for pipe in (stdin_pipe, stdout_pipe, stderr_pipe):
+            if pipe is not None:
+                try:
+                    pipe.close()
+                except OSError:
+                    pass
+
+    return b"".join(stdout_chunks), b"".join(stderr_chunks), timed_out, stdout_overflow, stderr_overflow
+
+
+def parse_exec_stream(stdout: str, *, expected_model: str) -> dict[str, Any]:
+    """Parse Qwen Code stream-json output for exec mode (allows editing/shell tools, catches API errors)."""
+    events: list[dict[str, Any]] = []
+    for line in stdout.splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            event = strict_json_loads(line)
+        except (json.JSONDecodeError, ValueError, RecursionError):
+            raise Refused("qwen exec stream is not valid JSON lines") from None
+        if not isinstance(event, dict) or not isinstance(event.get("type"), str):
+            raise Refused("qwen exec stream has an unrecognised event object")
+        ev_type = event["type"]
+        if ev_type not in ALLOWED_STREAM_EVENT_TYPES:
+            raise Refused(f"qwen exec stream has an unrecognised event type: {ev_type!r}")
+        if ev_type == "system" and event.get("subtype") != "init":
+            raise Refused(
+                f"qwen exec stream has an unrecognised system subtype: {event.get('subtype')!r}"
+            )
+        events.append(event)
+
+    if not events or events[0].get("type") != "system" or events[0].get("subtype") != "init":
+        raise Refused("qwen exec stream does not start with a system/init event")
+    if events[-1].get("type") != "result":
+        raise Refused("qwen exec stream has no final result event (incomplete run)")
+
+    init_count = sum(1 for e in events if e.get("type") == "system" and e.get("subtype") == "init")
+    result_count = sum(1 for e in events if e.get("type") == "result")
+    if init_count != 1 or result_count != 1:
+        raise Refused("qwen exec stream holds more than one init or result event")
+
+    init = events[0]
+    result = events[-1]
+    sid = init.get("session_id")
+    if not isinstance(sid, str) or not sid.strip():
+        raise Refused("qwen exec init event names no session_id")
+
+    init_model = init.get("model")
+    if not isinstance(init_model, str) or not init_model.strip():
+        raise Refused("qwen exec init event missing valid model name")
+    if init_model.strip() != expected_model:
+        raise Refused(
+            f"qwen exec init model {init_model!r} does not match requested {expected_model!r}"
+        )
+
+    pending_tools: dict[str, str] = {}
+    tool_order: list[str] = []
+    tool_outcomes: dict[str, dict[str, Any]] = {}
+
+    for event in events:
+        ev_sid = event.get("session_id")
+        if ev_sid is not None and ev_sid != sid:
+            raise Refused(f"qwen exec stream mixes sessions ({sid!r} and {ev_sid!r})")
+        ev_type = event.get("type")
+        if ev_type == "assistant":
+            msg = event.get("message")
+            if not isinstance(msg, dict):
+                raise Refused("qwen exec assistant event missing message object")
+            msg_model = msg.get("model")
+            if not isinstance(msg_model, str) or not msg_model.strip():
+                raise Refused("qwen exec assistant event missing valid model name")
+            if msg_model.strip() != expected_model:
+                raise Refused(
+                    f"qwen exec assistant model {msg_model!r} does not match requested {expected_model!r}"
+                )
+            content = msg.get("content")
+            if not isinstance(content, list):
+                raise Refused("qwen exec assistant message content must be a list")
+            for block in content:
+                if not isinstance(block, dict):
+                    raise Refused("qwen exec assistant content block must be an object")
+                btype = block.get("type")
+                if not isinstance(btype, str) or btype not in ALLOWED_ASSISTANT_BLOCK_TYPES:
+                    raise Refused(
+                        f"qwen exec assistant event has unsupported content block type: {btype!r}"
+                    )
+                if btype == "tool_use":
+                    tid = block.get("id")
+                    tname = block.get("name")
+                    if not isinstance(tid, str) or not tid or not isinstance(tname, str) or not tname:
+                        raise Refused("qwen exec tool_use block missing id or name")
+                    if tid in pending_tools or tid in tool_outcomes:
+                        raise Refused(f"duplicate tool_use id {tid!r} in qwen exec stream")
+                    pending_tools[tid] = tname
+                    tool_order.append(tid)
+        elif ev_type == "user":
+            msg = event.get("message")
+            if not isinstance(msg, dict):
+                raise Refused("qwen exec user event missing message object")
+            content = msg.get("content")
+            if not isinstance(content, list):
+                raise Refused("qwen exec user message content must be a list")
+            for block in content:
+                if not isinstance(block, dict):
+                    raise Refused("qwen exec user content block must be an object")
+                btype = block.get("type")
+                if not isinstance(btype, str) or btype not in ALLOWED_USER_BLOCK_TYPES:
+                    raise Refused(
+                        f"qwen exec user event has unsupported content block type: {btype!r}"
+                    )
+                if btype != "tool_result":
+                    continue
+                tid = block.get("tool_use_id")
+                if not isinstance(tid, str) or tid not in pending_tools:
+                    raise Refused(f"qwen exec tool_result references unknown tool_use_id {tid!r}")
+                if "is_error" not in block or type(block["is_error"]) is not bool:
+                    raise Refused("qwen exec tool_result block missing explicit boolean is_error")
+                tname = pending_tools.pop(tid)
+                state = "ERROR" if block["is_error"] else "DONE"
+                tool_outcomes[tid] = {"id": tid, "name": tname, "state": state}
+
+    if pending_tools:
+        unfinished = ", ".join(f"{name}:{tid}" for tid, name in pending_tools.items())
+        raise Refused(f"qwen exec tool call(s) never finished: {unfinished}")
+
+    tools = [tool_outcomes[tid] for tid in tool_order]
+    is_error = result.get("is_error")
+    subtype = result.get("subtype")
+    answer = result.get("result")
+    if type(is_error) is not bool:
+        raise Refused(f"qwen exec result is_error must be boolean, got {type(is_error).__name__}")
+    if is_error is True or subtype != "success":
+        raise Refused(f"qwen exec result failed (subtype={subtype!r}, is_error={is_error!r})")
+    if not isinstance(answer, str) or not answer.strip():
+        raise Refused("qwen exec reported success with an empty answer")
+    if API_ERROR_RE.search(answer):
+        raise Refused("qwen exec stream reported an API error despite exit 0")
+
+    return {"init": init, "result": result, "tools": tools}
+
+
+def validate_exec_packet(packet: dict[str, Any]) -> None:
+    """Validate a qwen-run-exec/1 packet (strictly distinct from read-only qwen-run/1)."""
+    if not isinstance(packet, dict) or packet.get("schema") != EXEC_PACKET_SCHEMA:
+        raise Refused("not a qwen-run-exec packet")
+    if packet.get("command") != "exec":
+        raise Refused(f"qwen-run-exec packet has invalid command {packet.get('command')!r}")
+    if packet.get("provenance") != PROVENANCE:
+        raise Refused(f"qwen-run-exec packet must have provenance {PROVENANCE!r}")
+    model = packet.get("model")
+    if not isinstance(model, str) or not model.strip() or any(ch.isspace() for ch in model):
+        raise Refused("qwen-run-exec packet has no valid model tag")
+    if packet.get("approval_mode") != EXEC_APPROVAL_MODE:
+        raise Refused(f"qwen-run-exec packet approval_mode must be {EXEC_APPROVAL_MODE!r}")
+    if type(packet.get("sandbox_enabled")) is not bool:
+        raise Refused("qwen-run-exec packet sandbox_enabled must be boolean")
+    if not isinstance(packet.get("cwd"), str) or not packet["cwd"]:
+        raise Refused("qwen-run-exec packet missing cwd")
+    answer = packet.get("answer")
+    if not isinstance(answer, str) or not answer.strip():
+        raise Refused("qwen-run-exec packet has no answer")
+    if API_ERROR_RE.search(answer):
+        raise Refused("qwen-run-exec packet answer carries an API error")
+    tools = packet.get("tools")
+    if not isinstance(tools, list):
+        raise Refused("qwen-run-exec packet tools must be a list")
+    seen_ids: set[str] = set()
+    err_count = 0
+    for entry in tools:
+        if (
+            not isinstance(entry, dict)
+            or not isinstance(entry.get("id"), str)
+            or not entry["id"]
+            or not isinstance(entry.get("name"), str)
+            or not entry["name"]
+            or entry.get("state") not in ("DONE", "ERROR")
+        ):
+            raise Refused("qwen-run-exec packet contains malformed tool entry")
+        if entry["id"] in seen_ids:
+            raise Refused(f"qwen-run-exec packet contains duplicate tool id {entry['id']!r}")
+        seen_ids.add(entry["id"])
+        if entry["state"] == "ERROR":
+            err_count += 1
+    if packet.get("tool_attempts") != len(tools) or packet.get("tool_errors") != err_count:
+        raise Refused("qwen-run-exec packet tool counts do not match tools list")
+    if type(packet.get("stdout_bytes")) is not int or packet["stdout_bytes"] < 0:
+        raise Refused("qwen-run-exec packet missing valid stdout_bytes")
+    if packet.get("truncated") is not False:
+        raise Refused("qwen-run-exec packet truncated must be false")
+
+
+def run_exec(plan: ExecPlan, parent_env: dict[str, str] | None = None) -> ExecResult:
+    """Execute one-shot Qwen Code in cwd with env scrubbing, stdin transport, and pgid cleanup."""
+    raw_env = dict(os.environ if parent_env is None else parent_env)
+    env = child_env(raw_env)
+    endpoint, server_label, _url_configured = _resolve_endpoint_values(plan.endpoint, raw_env)
+    try:
+        model = _resolve_model_value(plan.model, raw_env)
+        if plan.timeout <= 0 or plan.timeout > MAX_EXEC_TIMEOUT_SECONDS:
+            raise Refused(
+                f"--timeout must be an integer between 1 and {MAX_EXEC_TIMEOUT_SECONDS} seconds"
+            )
+        if (
+            not math.isfinite(plan.health_timeout)
+            or plan.health_timeout <= 0
+            or plan.health_timeout > 60
+        ):
+            raise Refused("--health-timeout must be finite and between 0 and 60 seconds")
+        if plan.max_stdout_bytes <= 0 or plan.max_stderr_bytes <= 0:
+            raise Refused("output byte limits must be positive")
+        prompt_text = plan.prompt_text
+        if not prompt_text.strip():
+            raise Refused("empty prompt")
+        prompt_bytes = prompt_text.encode("utf-8")
+        if len(prompt_bytes) > MAX_EXEC_PROMPT_BYTES:
+            raise Refused(f"prompt exceeds {MAX_EXEC_PROMPT_BYTES} byte limit")
+
+        try:
+            cwd_resolved = Path(os.path.realpath(str(plan.cwd)))
+        except OSError as exc:
+            raise Refused(f"--cwd is unusable: {exc}") from None
+        if not cwd_resolved.is_dir():
+            raise Refused(f"--cwd is not an existing directory: {plan.cwd}")
+
+        out_pair = check_exec_output(plan.output, flag="--output")
+        if plan.stream_output is not None:
+            stream_pair = check_exec_output(plan.stream_output, flag="--stream-output")
+            if stream_pair == out_pair:
+                raise Refused("--output and --stream-output must name distinct files")
+
+        qwen = resolve_qwen(plan.qwen, env)
+        health = check_server_health(endpoint, server_label, model, timeout=plan.health_timeout)
+        use_sandbox = _should_sandbox(endpoint, raw_env, frozenset({"sandbox"}))
+
+        with tempfile.TemporaryDirectory(prefix="qwen-exec-") as scratch:
+            scratch_path = Path(scratch)
+            os.chmod(scratch_path, 0o700)
+            qwen_version = check_qwen_version(qwen, env, scratch_path)
+            argv = [
+                qwen,
+                "--openai-base-url",
+                f"{endpoint}/v1",
+                "--openai-api-key",
+                "ollama",
+                "--auth-type",
+                "openai",
+                "-m",
+                model,
+                "--input-format",
+                "text",
+                "--output-format",
+                "stream-json",
+                "--approval-mode",
+                EXEC_APPROVAL_MODE,
+            ]
+            if use_sandbox:
+                argv.append("--sandbox")
+
+            child_proc_env = dict(env, TMPDIR=str(scratch_path))
+            proc = subprocess.Popen(
+                argv,
+                cwd=cwd_resolved,
+                env=child_proc_env,
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                start_new_session=True,
+                close_fds=True,
+            )
+            pgid = proc.pid
+            try:
+                stdout_bytes, stderr_bytes, timed_out, stdout_overflow, stderr_overflow = (
+                    _communicate_bounded(
+                        proc,
+                        prompt_bytes,
+                        timeout=plan.timeout,
+                        max_stdout_bytes=plan.max_stdout_bytes,
+                        max_stderr_bytes=plan.max_stderr_bytes,
+                    )
+                )
+            finally:
+                _terminate_process_group(pgid, proc)
+
+        if timed_out:
+            raise Refused(f"qwen exec did not finish within {plan.timeout}s")
+        if stdout_overflow:
+            raise Refused(f"qwen exec stdout exceeded {plan.max_stdout_bytes} byte limit")
+        if stderr_overflow:
+            raise Refused(f"qwen exec stderr exceeded {plan.max_stderr_bytes} byte limit")
+        if proc.returncode != 0:
+            raise Refused(
+                f"qwen exec failed (exit {proc.returncode}; stderr_bytes={len(stderr_bytes)})"
+            )
+        try:
+            stdout_text = stdout_bytes.decode("utf-8")
+        except UnicodeDecodeError:
+            raise Refused("qwen exec stream is not valid UTF-8") from None
+
+        facts = parse_exec_stream(stdout_text, expected_model=model)
+        result = facts["result"]
+        redacted_answer = _redact_endpoint(result["result"], endpoint, server_label)
+        redacted_tools = [
+            {
+                "id": _redact_tool_id(t["id"], endpoint, server_label),
+                "name": t["name"],
+                "state": t["state"],
+            }
+            for t in facts["tools"]
+        ]
+        tool_errors = sum(1 for t in redacted_tools if t["state"] == "ERROR")
+        packet: dict[str, Any] = {
+            "schema": EXEC_PACKET_SCHEMA,
+            "command": "exec",
+            "qwen_version": _redact_endpoint(qwen_version, endpoint, server_label),
+            "ollama_version": _redact_endpoint(health["ollama_version"], endpoint, server_label),
+            "model": _redact_endpoint(model, endpoint, server_label),
+            "server": server_label,
+            "network": "local-only (no-web)",
+            "session_id": _redact_endpoint(
+                str(facts["init"].get("session_id", "")), endpoint, server_label
+            ),
+            "approval_mode": EXEC_APPROVAL_MODE,
+            "sandbox_enabled": use_sandbox,
+            "cwd": _redact_endpoint(str(cwd_resolved), endpoint, server_label),
+            "answer": redacted_answer,
+            "tools": redacted_tools,
+            "tool_attempts": len(redacted_tools),
+            "tool_errors": tool_errors,
+            "usage": _redact_value(result.get("usage"), endpoint, server_label),
+            "stdout_bytes": len(stdout_bytes),
+            "truncated": False,
+            "provenance": PROVENANCE,
+            "receipt": "refused: " + RECEIPT_REFUSAL,
+        }
+        validate_exec_packet(packet)
+        redacted_stream = _redact_endpoint(stdout_text, endpoint, server_label)
+        return ExecResult(packet=packet, stream_text=redacted_stream)
+    except Refused as exc:
+        raise Refused(_redact_endpoint(str(exc), endpoint, server_label)) from None

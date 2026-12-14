@@ -1,21 +1,23 @@
 #!/usr/bin/env python3
-"""qwen-run.py - read-only local Qwen second opinions for /qwen:ask and /qwen:code_review (#2062).
+"""qwen-run.py - local Qwen runner for /qwen:{ask,code_review,exec,status} (#2062, #2079).
 
     qwen-run.py ask         --root REPO --output PACKET [--file REL ...] < question
     qwen-run.py code-review --root REPO --base REF --output PACKET       < context
+    qwen-run.py exec        [--cwd DIR] --output PACKET [--stream-output JSONL] < prompt
+    qwen-run.py status      [--json]
     qwen-run.py validate    --input PACKET
 
-Exit 0: answered (packet written). Exit 3: unavailable or refused - nothing is
-claimed. Exit 2: usage. Runs strictly local-only (no-web) and read-only against
-the configured Ollama server (QWEN_OLLAMA_URL value withheld). `--receipt` is
-refused by name until a Qwen runtime-evidence adapter lands under #1929.
-See docs/scripts/qwen-run.md.
+Exit 0: answered/ready (packet written for ask/code-review/exec). Exit 3:
+unavailable, not ready, or refused - nothing is claimed. Exit 2: usage.
+Runs against the configured Ollama server (QWEN_OLLAMA_URL value withheld).
+`--receipt` is refused by name until a Qwen runtime-evidence adapter lands
+under #1929. See docs/scripts/qwen-run.md.
 """
 #: NEGATIVE-CONTROL: controls/qwen-run
 from __future__ import annotations
 
 import argparse
-import math
+import json
 import sys
 from pathlib import Path
 
@@ -26,22 +28,39 @@ sys.dont_write_bytecode = True
 from lib import qwen_run  # noqa: E402
 
 
+def _read_bounded_stdin(max_bytes: int) -> str:
+    buf = getattr(sys.stdin, "buffer", None)
+    if buf is not None:
+        data = buf.read(max_bytes + 1)
+        if len(data) > max_bytes:
+            raise qwen_run.Refused(f"stdin prompt exceeds {max_bytes} byte limit")
+        try:
+            return data.decode("utf-8")
+        except UnicodeDecodeError:
+            raise qwen_run.Refused("stdin prompt is not valid UTF-8") from None
+    text = sys.stdin.read(max_bytes + 1)
+    if len(text.encode("utf-8")) > max_bytes:
+        raise qwen_run.Refused(f"stdin prompt exceeds {max_bytes} byte limit")
+    return text
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="qwen-run.py",
         description=__doc__,
         formatter_class=argparse.RawDescriptionHelpFormatter,
+        allow_abbrev=False,
     )
     sub = parser.add_subparsers(dest="command", required=True)
     for name in ("ask", "code-review"):
-        p = sub.add_parser(name)
+        p = sub.add_parser(name, allow_abbrev=False)
         p.add_argument("--root", default=".", help="source repository (default: cwd)")
         p.add_argument("--output", required=True, help="new packet path outside the checkout")
-        p.add_argument("--timeout", type=int, default=300, help="seconds for the qwen turn")
+        p.add_argument("--timeout", type=str, default="300", help="seconds for the qwen turn")
         p.add_argument(
             "--health-timeout",
-            type=float,
-            default=qwen_run.HEALTH_TIMEOUT_SECONDS,
+            type=str,
+            default=str(qwen_run.HEALTH_TIMEOUT_SECONDS),
             help="seconds for Ollama /api/version and /api/tags preflight",
         )
         p.add_argument(
@@ -59,7 +78,43 @@ def main(argv: list[str] | None = None) -> int:
             )
         if name == "code-review":
             p.add_argument("--base", default="origin/main", help="review base ref")
-    v = sub.add_parser("validate")
+
+    ex = sub.add_parser("exec", allow_abbrev=False)
+    ex.add_argument("--cwd", default=".", help="working directory for qwen exec (default: cwd)")
+    ex.add_argument("--output", required=True, help="new exec packet path (0600, non-symlink)")
+    ex.add_argument(
+        "--stream-output",
+        default=None,
+        help="optional new redacted JSONL stream output path (0600, non-symlink)",
+    )
+    ex.add_argument(
+        "--timeout",
+        type=str,
+        default=str(qwen_run.DEFAULT_EXEC_TIMEOUT_SECONDS),
+        help="seconds for the qwen exec turn (1..3600)",
+    )
+    ex.add_argument(
+        "--health-timeout",
+        type=str,
+        default=str(qwen_run.HEALTH_TIMEOUT_SECONDS),
+        help="seconds for Ollama /api/version and /api/tags preflight",
+    )
+    ex.add_argument(
+        "--receipt",
+        action="store_true",
+        help="refused: no Qwen runtime-evidence adapter is registered yet (#1929)",
+    )
+
+    st = sub.add_parser("status", allow_abbrev=False)
+    st.add_argument("--json", action="store_true", dest="as_json", help="emit JSON status object")
+    st.add_argument(
+        "--health-timeout",
+        type=str,
+        default=str(qwen_run.HEALTH_TIMEOUT_SECONDS),
+        help="seconds for Ollama /api/version and /api/tags preflight",
+    )
+
+    v = sub.add_parser("validate", allow_abbrev=False)
     v.add_argument("--input", required=True)
     args = parser.parse_args(argv)
 
@@ -72,22 +127,60 @@ def main(argv: list[str] | None = None) -> int:
                 f"provenance={packet['provenance']}; network={packet['network']}"
             )
             return 0
+        if args.command == "status":
+            health_timeout = qwen_run.parse_health_timeout_arg(args.health_timeout)
+            payload = qwen_run.collect_status(health_timeout=health_timeout)
+            if args.as_json:
+                print(json.dumps(payload, indent=2))
+            else:
+                print(qwen_run.format_status_text(payload))
+            return 0 if payload["ready"] else 3
         if args.receipt:
             raise qwen_run.Refused("--receipt: " + qwen_run.RECEIPT_REFUSAL)
-        if args.timeout <= 0 or args.timeout > 3600:
-            raise qwen_run.Refused("--timeout must be between 1 and 3600 seconds")
-        if not math.isfinite(args.health_timeout) or args.health_timeout <= 0 or args.health_timeout > 60:
-            raise qwen_run.Refused("--health-timeout must be finite and between 0 and 60 seconds")
+        timeout = qwen_run.parse_timeout_arg(args.timeout)
+        health_timeout = qwen_run.parse_health_timeout_arg(args.health_timeout)
+        if args.command == "exec":
+            out_path = Path(args.output)
+            stream_path = Path(args.stream_output) if args.stream_output is not None else None
+            qwen_run.check_exec_output(out_path, flag="--output")
+            if stream_path is not None:
+                qwen_run.check_exec_output(stream_path, flag="--stream-output")
+            exec_plan = qwen_run.ExecPlan(
+                cwd=Path(args.cwd).absolute(),
+                prompt_text=_read_bounded_stdin(qwen_run.MAX_EXEC_PROMPT_BYTES),
+                output=out_path,
+                stream_output=stream_path,
+                timeout=timeout,
+                health_timeout=health_timeout,
+            )
+            exec_result = qwen_run.run_exec(exec_plan)
+            if stream_path is not None:
+                qwen_run.write_exec_stream(exec_result.stream_text, stream_path)
+            try:
+                qwen_run.write_exec_packet(exec_result.packet, out_path)
+            except BaseException:
+                if stream_path is not None:
+                    stream_path.unlink(missing_ok=True)
+                raise
+            print(
+                f"QWEN_RUN: exec completed; model={exec_result.packet['model']}; "
+                f"tools={exec_result.packet['tool_attempts']}; "
+                f"tool_errors={exec_result.packet['tool_errors']}; "
+                f"packet={out_path.absolute()}"
+            )
+            print("QWEN_RUN_EXIT=0")
+            return 0
+
         root = qwen_run.repo_root(Path(args.root).absolute())
         qwen_run.check_output(Path(args.output), root)
         plan = qwen_run.Plan(
             command=args.command,
             root=root,
-            prompt_text=sys.stdin.read(),
+            prompt_text=_read_bounded_stdin(qwen_run.MAX_PATCH_BYTES),
             base=getattr(args, "base", "origin/main"),
             files=tuple(getattr(args, "files", ())),
-            timeout=args.timeout,
-            health_timeout=args.health_timeout,
+            timeout=timeout,
+            health_timeout=health_timeout,
         )
         result = qwen_run.run(plan)
         qwen_run.write_packet(result.packet, Path(args.output), root)

@@ -14,10 +14,10 @@ and available to every machine on the tailnet/LAN.
 | Command | Description |
 |---------|-------------|
 | `/qwen:auto <ISSUE>` | Full lifecycle for a repo with a filed issue - worktree, implement, review, gates, PR |
-| `/qwen:exec <PROMPT>` | One-shot task in current directory - no repo, issue, or automatic commit |
+| `/qwen:exec <PROMPT>` | One-shot task in current directory via `qwen-run.py exec` (scrubbed env, bounded artifacts) |
 | `/qwen:ask <QUESTION>` | Read-only, offline (`no-web`) question via `qwen-run.py` with optional `--file` context |
 | `/qwen:code_review` | Read-only branch diff review in `/codex:code_review`'s `## Findings` schema |
-| `/qwen:status` | Check Ollama server, model, and Qwen Code harness readiness |
+| `/qwen:status` | Check Ollama server, dynamic `/api/tags` models, and Qwen CLI via `qwen-run.py status` |
 | `/qwen:help` | This help overview |
 
 ## Architecture
