@@ -350,7 +350,7 @@ def test_update_md_step2_to_step3_handoff_propagates_unknown_and_hands_numeric_b
     (seed / helper_rel).write_text(helper_src, encoding="utf-8")
     (seed / helper_rel).chmod(0o755)
     _git(seed, "add", helper_rel)
-    _git(seed, "commit", "-q", "-m", "add freshness helper")
+    _git(seed, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "add freshness helper")
     _git(seed, "push", "--quiet", "origin", "main")
     _git(checkout, "pull", "--quiet", "origin", "main")
     # Now advance origin/main by 1 commit so Step 2 observes behind 1.
@@ -377,7 +377,7 @@ def test_update_md_step2_to_step3_handoff_propagates_unknown_and_hands_numeric_b
     (seed_b / helper_rel).write_text(helper_src, encoding="utf-8")
     (seed_b / helper_rel).chmod(0o755)
     _git(seed_b, "add", helper_rel)
-    _git(seed_b, "commit", "-q", "-m", "add freshness helper")
+    _git(seed_b, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "add freshness helper")
     _git(seed_b, "push", "--quiet", "origin", "main")
     _git(checkout_b, "pull", "--quiet", "origin", "main")
     blob = subprocess.run(
