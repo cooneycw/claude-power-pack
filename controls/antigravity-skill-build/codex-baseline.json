@@ -1711,10 +1711,10 @@
         420
       ],
       "candidate": [
-        "0cd3907d3efdb29a217d0cad01d5acb4db8e868a6e7d8e628a371e68fd33c059",
+        "f1c0d8793f3037e0691ad4eee2a8bd41d83a8342f04adfe248ccf5df70058a2d",
         420
       ],
-      "source_commit": "198ce606567eb22a27103ee617cb5f77ac3f042f",
+      "source_commit": "f4cca844c314dc72043a56eb6795d33afd6ea9f8",
       "reason": "CPP #1929 pass 1 fixes: updated lib/counter_model/ verification, counter-model-receipt.py registry routing, and flow-helpers-install.sh completeness checks; PROVENANCE and checksum rows derive from the same Make build."
     },
     "flow-auto/scripts/codex-child-env.sh": {
@@ -1765,10 +1765,10 @@
         493
       ],
       "candidate": [
-        "b13e8e8cb3d03421892ee4ded4aec43ef133a88dc24da574ba9279fdbee8c360",
+        "54483a411b5785bb8c341b26084f1d2b68e6c1dd2146ce4ba7d17dba3928744b",
         493
       ],
-      "source_commit": "198ce606567eb22a27103ee617cb5f77ac3f042f",
+      "source_commit": "f4cca844c314dc72043a56eb6795d33afd6ea9f8",
       "reason": "CPP #1929 pass 1 fixes: updated lib/counter_model/ verification, counter-model-receipt.py registry routing, and flow-helpers-install.sh completeness checks; PROVENANCE and checksum rows derive from the same Make build."
     },
     "flow-auto/scripts/flow-finish-gate.sh": {
@@ -1900,10 +1900,10 @@
         420
       ],
       "candidate": [
-        "b9fff50303ec3f988ca6a287164cc64cd962d36dee481af9b47f94ebb5714683",
+        "9530651c8374aa77b4e9f9b702d264bec48791758aada3e2cfbfd6b6c63e4da9",
         420
       ],
-      "source_commit": "198ce606567eb22a27103ee617cb5f77ac3f042f",
+      "source_commit": "f4cca844c314dc72043a56eb6795d33afd6ea9f8",
       "reason": "CPP #1929 pass 1 fixes: updated lib/counter_model/ verification, counter-model-receipt.py registry routing, and flow-helpers-install.sh completeness checks; PROVENANCE and checksum rows derive from the same Make build."
     },
     "flow-check/scripts/counter-model-codex-projection.json": {
@@ -1921,10 +1921,10 @@
         493
       ],
       "candidate": [
-        "b13e8e8cb3d03421892ee4ded4aec43ef133a88dc24da574ba9279fdbee8c360",
+        "54483a411b5785bb8c341b26084f1d2b68e6c1dd2146ce4ba7d17dba3928744b",
         493
       ],
-      "source_commit": "198ce606567eb22a27103ee617cb5f77ac3f042f",
+      "source_commit": "f4cca844c314dc72043a56eb6795d33afd6ea9f8",
       "reason": "CPP #1929 pass 1 fixes: updated lib/counter_model/ verification, counter-model-receipt.py registry routing, and flow-helpers-install.sh completeness checks; PROVENANCE and checksum rows derive from the same Make build."
     },
     "flow-check/scripts/flow-finish-gate.sh": {
@@ -2047,10 +2047,10 @@
         420
       ],
       "candidate": [
-        "6bc37bebdeb0f7f1469d8bdc5dc43b97224b562c1627a462f0c0b5f87ec6a040",
+        "c688c4348ff2ca75cf412712b7a0db9f5c505a36e25e7a4d3ec3d6de72647ed7",
         420
       ],
-      "source_commit": "198ce606567eb22a27103ee617cb5f77ac3f042f",
+      "source_commit": "f4cca844c314dc72043a56eb6795d33afd6ea9f8",
       "reason": "CPP #1929 pass 1 fixes: updated lib/counter_model/ verification, counter-model-receipt.py registry routing, and flow-helpers-install.sh completeness checks; PROVENANCE and checksum rows derive from the same Make build."
     },
     "flow-doctor/scripts/counter-model-codex-projection.json": {
@@ -2065,10 +2065,10 @@
     "flow-doctor/scripts/counter-model-receipt.py": {
       "baseline": null,
       "candidate": [
-        "b13e8e8cb3d03421892ee4ded4aec43ef133a88dc24da574ba9279fdbee8c360",
+        "54483a411b5785bb8c341b26084f1d2b68e6c1dd2146ce4ba7d17dba3928744b",
         493
       ],
-      "source_commit": "198ce606567eb22a27103ee617cb5f77ac3f042f",
+      "source_commit": "f4cca844c314dc72043a56eb6795d33afd6ea9f8",
       "reason": "CPP #1929 pass 1 fixes: updated lib/counter_model/ verification, counter-model-receipt.py registry routing, and flow-helpers-install.sh completeness checks; PROVENANCE and checksum rows derive from the same Make build."
     },
     "flow-doctor/scripts/flow-helpers-install.sh": {
@@ -2158,10 +2158,10 @@
         420
       ],
       "candidate": [
-        "c5670b8615337a0c245fb5f7035690a74672fd6703dfc437a025f59c99af48bd",
+        "4798dfae1ff5f6b4906dfff353263a11e0047bff0225f94fbe22f70a7a38187c",
         420
       ],
-      "source_commit": "198ce606567eb22a27103ee617cb5f77ac3f042f",
+      "source_commit": "f4cca844c314dc72043a56eb6795d33afd6ea9f8",
       "reason": "CPP #1929 pass 1 fixes: updated lib/counter_model/ verification, counter-model-receipt.py registry routing, and flow-helpers-install.sh completeness checks; PROVENANCE and checksum rows derive from the same Make build."
     },
     "flow-finish/scripts/codex-skill-sync.py": {
@@ -2191,10 +2191,10 @@
         493
       ],
       "candidate": [
-        "b13e8e8cb3d03421892ee4ded4aec43ef133a88dc24da574ba9279fdbee8c360",
+        "54483a411b5785bb8c341b26084f1d2b68e6c1dd2146ce4ba7d17dba3928744b",
         493
       ],
-      "source_commit": "198ce606567eb22a27103ee617cb5f77ac3f042f",
+      "source_commit": "f4cca844c314dc72043a56eb6795d33afd6ea9f8",
       "reason": "CPP #1929 pass 1 fixes: updated lib/counter_model/ verification, counter-model-receipt.py registry routing, and flow-helpers-install.sh completeness checks; PROVENANCE and checksum rows derive from the same Make build."
     },
     "flow-finish/scripts/flow-finish-gate.sh": {
@@ -2281,10 +2281,10 @@
         420
       ],
       "candidate": [
-        "a19157fb18537644ee649e7c2a640566f6f511b1457e1940c0a73f9e53cba23b",
+        "06bd32c90516af0d46b02057995a0ee165dcb9a93fe9288fa7ed080605df07c6",
         420
       ],
-      "source_commit": "198ce606567eb22a27103ee617cb5f77ac3f042f",
+      "source_commit": "f4cca844c314dc72043a56eb6795d33afd6ea9f8",
       "reason": "CPP #1929 pass 1 fixes: updated lib/counter_model/ verification, counter-model-receipt.py registry routing, and flow-helpers-install.sh completeness checks; PROVENANCE and checksum rows derive from the same Make build."
     },
     "flow-merge/scripts/counter-model-codex-projection.json": {
@@ -2302,10 +2302,10 @@
         493
       ],
       "candidate": [
-        "b13e8e8cb3d03421892ee4ded4aec43ef133a88dc24da574ba9279fdbee8c360",
+        "54483a411b5785bb8c341b26084f1d2b68e6c1dd2146ce4ba7d17dba3928744b",
         493
       ],
-      "source_commit": "198ce606567eb22a27103ee617cb5f77ac3f042f",
+      "source_commit": "f4cca844c314dc72043a56eb6795d33afd6ea9f8",
       "reason": "CPP #1929 pass 1 fixes: updated lib/counter_model/ verification, counter-model-receipt.py registry routing, and flow-helpers-install.sh completeness checks; PROVENANCE and checksum rows derive from the same Make build."
     },
     "flow-merge/scripts/flow-finish-gate.sh": {
@@ -2473,10 +2473,10 @@
         420
       ],
       "candidate": [
-        "d8117f8bed2279bebf582d19217e173109f6bce1ef4ba6da5c960bf5cea31a08",
+        "17fa5c5e06eebe71111c81f8b6a03222e5039c1bc089e307d52cb40b1969d421",
         420
       ],
-      "source_commit": "198ce606567eb22a27103ee617cb5f77ac3f042f",
+      "source_commit": "f4cca844c314dc72043a56eb6795d33afd6ea9f8",
       "reason": "CPP #1929 pass 1 fixes: updated lib/counter_model/ verification, counter-model-receipt.py registry routing, and flow-helpers-install.sh completeness checks; PROVENANCE and checksum rows derive from the same Make build."
     },
     "flow-repair/scripts/codex-auto-run.sh": {
@@ -2509,10 +2509,10 @@
     "flow-repair/scripts/counter-model-receipt.py": {
       "baseline": null,
       "candidate": [
-        "b13e8e8cb3d03421892ee4ded4aec43ef133a88dc24da574ba9279fdbee8c360",
+        "54483a411b5785bb8c341b26084f1d2b68e6c1dd2146ce4ba7d17dba3928744b",
         493
       ],
-      "source_commit": "198ce606567eb22a27103ee617cb5f77ac3f042f",
+      "source_commit": "f4cca844c314dc72043a56eb6795d33afd6ea9f8",
       "reason": "CPP #1929 pass 1 fixes: updated lib/counter_model/ verification, counter-model-receipt.py registry routing, and flow-helpers-install.sh completeness checks; PROVENANCE and checksum rows derive from the same Make build."
     },
     "flow-repair/scripts/flow-helpers-install.sh": {
@@ -2668,10 +2668,10 @@
         420
       ],
       "candidate": [
-        "0deb2f7730b33beff18fdc435795313634b8240f9db13e47e6e89b5479478b91",
+        "21a316716875873c33599eb13131ba5db1b819e3e0a76d564a78c85aa7a2c664",
         420
       ],
-      "source_commit": "198ce606567eb22a27103ee617cb5f77ac3f042f",
+      "source_commit": "f4cca844c314dc72043a56eb6795d33afd6ea9f8",
       "reason": "CPP #1929 pass 1 fixes: updated lib/counter_model/ verification, counter-model-receipt.py registry routing, and flow-helpers-install.sh completeness checks; PROVENANCE and checksum rows derive from the same Make build."
     },
     "monthly-create/scripts/counter-model-codex-projection.json": {
@@ -2686,10 +2686,10 @@
     "monthly-create/scripts/counter-model-receipt.py": {
       "baseline": null,
       "candidate": [
-        "b13e8e8cb3d03421892ee4ded4aec43ef133a88dc24da574ba9279fdbee8c360",
+        "54483a411b5785bb8c341b26084f1d2b68e6c1dd2146ce4ba7d17dba3928744b",
         493
       ],
-      "source_commit": "198ce606567eb22a27103ee617cb5f77ac3f042f",
+      "source_commit": "f4cca844c314dc72043a56eb6795d33afd6ea9f8",
       "reason": "CPP #1929 pass 1 fixes: updated lib/counter_model/ verification, counter-model-receipt.py registry routing, and flow-helpers-install.sh completeness checks; PROVENANCE and checksum rows derive from the same Make build."
     },
     "monthly-create/scripts/review-yield-report.py": {
