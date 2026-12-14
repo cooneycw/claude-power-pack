@@ -70,7 +70,7 @@ emit({
 READ_ONLY_TOOLS = {"read_file", "list_directory", "glob", "grep_search"}
 for idx, action in enumerate(scenario.get("actions", []), start=1):
     tool = action["tool"]
-    tid = f"call_{idx}"
+    tid = str(action.get("id", f"call_{idx}"))
     denied_by_policy = (
         tool in excluded or (perm_mode == "plan" and tool not in READ_ONLY_TOOLS)
     ) and not action.get("ignore_policy", False)

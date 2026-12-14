@@ -19,7 +19,7 @@ from lib import qwen_run  # noqa: E402
 FAKE_QWEN = (ROOT / "controls" / "qwen-run" / "fake-qwen.py.tmpl").read_text(encoding="utf-8")
 
 
-def _git(repo: Path, *args: str) -> None:
+def _git(repo: Path, *args: str) -> str:
     env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
     env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull)
     proc = subprocess.run(
@@ -31,6 +31,7 @@ def _git(repo: Path, *args: str) -> None:
     )
     if proc.returncode != 0:
         raise RuntimeError(f"git {' '.join(args)} failed: {proc.stderr}")
+    return proc.stdout.strip()
 
 
 def _start_stub_ollama(models: list[str]) -> tuple[http.server.HTTPServer, str]:
@@ -83,6 +84,8 @@ def main() -> int:
             (repo / "a.txt").write_text("line one\n", encoding="utf-8")
             _git(repo, "add", "-A")
             _git(repo, "commit", "-qm", "base")
+            fixture_head = _git(repo, "rev-parse", "HEAD")
+            fixture_root = str(repo.resolve())
 
             scenario = dict(case.get("scenario", {}))
             actions = []
@@ -192,7 +195,8 @@ def main() -> int:
                         and proof.get("permission_mode") == "plan"
                         and proof.get("tools_seen") == pkt.get("tools")
                         and isinstance(src, dict)
-                        and bool(src.get("head"))
+                        and src.get("head") == fixture_head
+                        and src.get("root") == fixture_root
                         and actual_tools == expected_tools
                         and (repo / "a.txt").read_text(encoding="utf-8") == "line one\n"
                     ):

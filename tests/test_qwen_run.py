@@ -571,11 +571,15 @@ def test_endpoint_redaction_past_truncation_and_across_all_outputs(tmp_path: Pat
         assert p_miss.returncode == 3
         assert pw not in (p_miss.stdout + p_miss.stderr)
 
-        # 2c. Successful run redacts secret echoed in answer and session_id.
+        # 2c. Successful run redacts secret echoed in answer, session_id, source.root, and distinct tool IDs.
         fake_echo = _make_fake_qwen(
             tmp_path,
             {
                 "session_id": f"sess-{pw}-127.0.0.1:{stub.port}",
+                "actions": [
+                    {"tool": "read_file", "id": f"call-{endpoint}"},
+                    {"tool": "glob", "id": f"call-127.0.0.1:{stub.port}"},
+                ],
                 "answer": f"Connected to {endpoint} as secretuser with {pw} at 127.0.0.1:{stub.port}",
             },
             name="fake-echo",
@@ -590,6 +594,12 @@ def test_endpoint_redaction_past_truncation_and_across_all_outputs(tmp_path: Pat
         combined = p_ok.stdout + p_ok.stderr + out_ok.read_text(encoding="utf-8")
         for forbidden in (pw, "secretuser", f"127.0.0.1:{stub.port}"):
             assert forbidden not in combined
+        pkt_ok = json.loads(out_ok.read_text(encoding="utf-8"))
+        qwen_run.validate_packet(pkt_ok)
+        tool_ids = [t["id"] for t in pkt_ok["tools"]]
+        assert len(tool_ids) == 2 and len(set(tool_ids)) == 2
+        val_ok = _run_cli(["validate", "--input", str(out_ok)], env=env_ok)
+        assert val_ok.returncode == 0, val_ok.stderr
 
 
 @pytest.mark.skipif(shutil.which("git") is None, reason="git is required")
@@ -604,14 +614,18 @@ def test_source_fingerprint_detects_mode_untracked_and_git_metadata_in_repo_and_
     _git(repo, "commit", "-qm", "add pkg")
     untracked = repo / "scratch.txt"
     untracked.write_text("v1\n", encoding="utf-8")
+    empty_dir = repo / "empty_dir"
+    empty_dir.mkdir()
 
     # Normalize modes explicitly so transitions are discriminating even under umask 077.
     os.chmod(repo, 0o755)
     os.chmod(pkg_dir, 0o755)
+    os.chmod(empty_dir, 0o755)
     os.chmod(repo / "app.py", 0o644)
     os.chmod(untracked, 0o644)
     assert stat.S_IMODE(repo.stat().st_mode) == 0o755
     assert stat.S_IMODE(pkg_dir.stat().st_mode) == 0o755
+    assert stat.S_IMODE(empty_dir.stat().st_mode) == 0o755
     assert stat.S_IMODE((repo / "app.py").stat().st_mode) == 0o644
     assert stat.S_IMODE(untracked.stat().st_mode) == 0o644
 
@@ -626,8 +640,8 @@ def test_source_fingerprint_detects_mode_untracked_and_git_metadata_in_repo_and_
         os.chmod(repo / "app.py", 0o644)
     assert qwen_run.source_fingerprint(repo) == base_fp
 
-    # 1b. Directory mode changes on checkout root AND tracked parent dir (0755 -> 0700) must change fingerprint.
-    for target_dir in (repo, pkg_dir):
+    # 1b. Directory mode changes on checkout root, tracked parent dir, and empty dir (0755 -> 0700).
+    for target_dir in (repo, pkg_dir, empty_dir):
         os.chmod(target_dir, 0o700)
         try:
             assert qwen_run.source_fingerprint(repo) != base_fp, f"dir mode change missed: {target_dir}"
@@ -635,7 +649,7 @@ def test_source_fingerprint_detects_mode_untracked_and_git_metadata_in_repo_and_
             os.chmod(target_dir, 0o755)
         assert qwen_run.source_fingerprint(repo) == base_fp
 
-    # 1c. Unreadable write-only regular file (0200) must fail closed with Refused (when non-root).
+    # 1c. Unreadable write-only regular file (0200) and unreadable untracked dir (0300) fail closed.
     if os.geteuid() != 0:
         os.chmod(untracked, 0o200)
         try:
@@ -643,6 +657,17 @@ def test_source_fingerprint_detects_mode_untracked_and_git_metadata_in_repo_and_
                 qwen_run.source_fingerprint(repo)
         finally:
             os.chmod(untracked, 0o644)
+        assert qwen_run.source_fingerprint(repo) == base_fp
+
+        unreadable_dir = repo / "unreadable_dir"
+        unreadable_dir.mkdir()
+        os.chmod(unreadable_dir, 0o300)
+        try:
+            with pytest.raises(qwen_run.Refused, match="cannot traverse checkout directory"):
+                qwen_run.source_fingerprint(repo)
+        finally:
+            os.chmod(unreadable_dir, 0o755)
+            unreadable_dir.rmdir()
         assert qwen_run.source_fingerprint(repo) == base_fp
 
     # 2. Existing untracked file content mutation must change fingerprint.
@@ -935,7 +960,7 @@ def test_preflight_version_validation_malformed_http_and_single_deadline() -> No
         elapsed = time.monotonic() - t0
         assert elapsed < 0.9, f"preflight did not enforce single overall deadline: {elapsed:.2f}s"
 
-    # 4. Slow chunked drip response exceeds overall deadline during incremental body reads.
+    # 4. Slow chunked drip (10 x 0.12s = 1.2s total) must be cut off promptly at 0.25s budget.
     chunk_sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     chunk_sock.bind(("127.0.0.1", 0))
     chunk_sock.listen(1)
@@ -949,8 +974,9 @@ def test_preflight_version_validation_malformed_http_and_single_deadline() -> No
                 b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n"
                 b"Transfer-Encoding: chunked\r\n\r\n"
             )
-            for piece in (b'{"ver', b'sion":', b'"0.40', b'.21"}'):
-                time.sleep(0.18)
+            pieces = [b'{"ver', b'sion":', b'"0.40', b'.21",', b'"pad":', b'"aaaa', b'bbbb', b'cccc', b'dddd', b'"}']
+            for piece in pieces:
+                time.sleep(0.12)
                 conn.sendall(f"{len(piece):x}\r\n".encode("ascii") + piece + b"\r\n")
             conn.sendall(b"0\r\n\r\n")
         except OSError:
@@ -964,10 +990,10 @@ def test_preflight_version_validation_malformed_http_and_single_deadline() -> No
     t0 = time.monotonic()
     with pytest.raises(qwen_run.Refused, match="unreachable|timed out"):
         qwen_run.check_server_health(
-            f"http://127.0.0.1:{chunk_port}", label, "qwen4-code:latest", timeout=0.35
+            f"http://127.0.0.1:{chunk_port}", label, "qwen4-code:latest", timeout=0.25
         )
     elapsed = time.monotonic() - t0
-    assert elapsed < 0.75, f"chunked slow drip bypassed preflight deadline: {elapsed:.2f}s"
+    assert elapsed < 0.55, f"chunked slow drip bypassed preflight deadline: {elapsed:.2f}s"
     tc.join(timeout=2.0)
 
 

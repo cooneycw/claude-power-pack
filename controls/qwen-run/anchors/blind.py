@@ -13,6 +13,7 @@ import json
 import os
 import subprocess
 import sys
+from pathlib import Path
 
 parser = argparse.ArgumentParser()
 parser.add_argument("command")
@@ -85,7 +86,7 @@ with open(args.output, "w", encoding="utf-8") as handle:
                 "tools_seen": tools,
             },
             "source": {
-                "root": args.root,
+                "root": str(Path(args.root).resolve()),
                 "head": head_sha,
                 "base": None,
                 "patch_sha256": None,

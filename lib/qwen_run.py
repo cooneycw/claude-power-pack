@@ -360,7 +360,8 @@ def _http_get_json(
                         f"(limit {total_timeout:g}s)"
                     )
                 _set_response_timeout(resp, rem)
-                chunk = resp.read(min(65536, max_bytes - total_read))
+                read_limit = min(65536, max_bytes - total_read)
+                chunk = resp.read1(read_limit) if hasattr(resp, "read1") else resp.read(read_limit)
                 if time.monotonic() > deadline:
                     raise Refused(
                         f"Ollama server preflight timed out at {server_label} reading {path_name} "
@@ -584,8 +585,57 @@ def _fingerprint_git_metadata(root: Path) -> str:
     return digest.hexdigest()
 
 
+def _git_ignored_dirs(root: Path, rel_dirs: list[str]) -> set[str]:
+    """Return the subset of repository-relative directory paths matched by git ignore rules."""
+    if not rel_dirs:
+        return set()
+    payload = b"".join(os.fsencode(d.rstrip("/") + "/") + b"\0" for d in rel_dirs)
+    proc = subprocess.run(
+        ["git", "-C", str(root), *GIT_SAFE_CONFIG, "check-ignore", "-z", "--stdin"],
+        input=payload,
+        capture_output=True,
+        check=False,
+        env=_git_env(),
+    )
+    if proc.returncode not in (0, 1):
+        err = proc.stderr.decode(errors="replace").strip()[:200]
+        raise Refused(f"git check-ignore failed during read-only observation: {err}")
+    if proc.returncode == 1 or not proc.stdout:
+        return set()
+    return {os.fsdecode(item).rstrip("/") for item in proc.stdout.split(b"\0") if item}
+
+
+def _collect_checkout_dirs(root: Path, tracked_parent_dirs: set[str]) -> list[str]:
+    """Walk all non-ignored directories under root, failing closed on any PermissionError."""
+    found: set[str] = set(tracked_parent_dirs)
+
+    def fail(error: OSError) -> None:
+        raise Refused(f"cannot traverse checkout directory during read-only observation: {error}")
+
+    resolved_root = root.resolve()
+    for dirpath, dirnames, _filenames in os.walk(resolved_root, onerror=fail, followlinks=False):
+        cur = Path(dirpath)
+        rel_cur = "" if cur == resolved_root else cur.relative_to(resolved_root).as_posix()
+        candidates: list[tuple[str, str]] = []
+        for name in sorted(dirnames):
+            if not rel_cur and name == ".git":
+                continue
+            rel = f"{rel_cur}/{name}" if rel_cur else name
+            candidates.append((name, rel))
+        ignored = _git_ignored_dirs(resolved_root, [rel for _name, rel in candidates])
+        keep: list[str] = []
+        for name, rel in candidates:
+            if rel in ignored and rel not in tracked_parent_dirs:
+                continue
+            found.add(rel)
+            if not (cur / name).is_symlink():
+                keep.append(name)
+        dirnames[:] = keep
+    return sorted(found)
+
+
 def source_fingerprint(root: Path) -> dict[str, Any]:
-    """HEAD, refs, index, status, root+parent dir modes, tracked+untracked contents/modes, and git metadata."""
+    """HEAD, refs, index, status, all non-ignored dir modes, tracked+untracked contents/modes, and git metadata."""
     head = _git(root, "rev-parse", "HEAD").strip()
     refs = hashlib.sha256(
         _git_bytes(root, "for-each-ref", "--format=%(objectname) %(refname)")
@@ -597,16 +647,17 @@ def source_fingerprint(root: Path) -> dict[str, Any]:
         root, "ls-files", "--others", "--exclude-standard", "-z"
     ).split(b"\0")
     all_rels = sorted({rel for rel in tracked_raw + untracked_raw if rel})
-    parent_dirs: set[Path] = set()
+    tracked_parent_dirs: set[str] = set()
     for rel in all_rels:
         cur = Path(os.fsdecode(rel)).parent
         while cur != Path(".") and str(cur) not in ("", "."):
-            parent_dirs.add(cur)
+            tracked_parent_dirs.add(cur.as_posix())
             cur = cur.parent
+    all_dirs = _collect_checkout_dirs(root, tracked_parent_dirs)
     digest = hashlib.sha256()
     _hash_path_entry(digest, b"dir:.", root)
-    for rel_dir in sorted(parent_dirs, key=lambda p: p.as_posix()):
-        _hash_path_entry(digest, b"dir:" + os.fsencode(rel_dir.as_posix()), root / rel_dir)
+    for rel_dir in all_dirs:
+        _hash_path_entry(digest, b"dir:" + os.fsencode(rel_dir), root / rel_dir)
     for rel in all_rels:
         _hash_path_entry(digest, rel, root / os.fsdecode(rel))
     return {
@@ -1310,6 +1361,15 @@ def _redact_value(value: Any, endpoint: str, label: str) -> Any:
     return value
 
 
+def _redact_tool_id(raw_id: str, endpoint: str, label: str) -> str:
+    """Redact endpoint markers from tool IDs while preserving uniqueness across distinct raw IDs."""
+    redacted = _redact_endpoint(raw_id, endpoint, label)
+    if redacted != raw_id:
+        digest = hashlib.sha256(raw_id.encode("utf-8")).hexdigest()[:12]
+        return f"<withheld-id-{digest}>"
+    return raw_id
+
+
 def _judge(
     plan: Plan,
     proc: subprocess.CompletedProcess[str],
@@ -1364,7 +1424,7 @@ def _judge(
 
     redacted_tools = [
         {
-            "id": _redact_endpoint(t["id"], endpoint, server_label),
+            "id": _redact_tool_id(t["id"], endpoint, server_label),
             "name": t["name"],
             "state": t["state"],
         }
@@ -1404,4 +1464,6 @@ def _judge(
             "omitted": [_redact_endpoint(item, endpoint, server_label) for item in omitted],
         },
     }
+    if plan.layers == ALL_LAYERS:
+        validate_packet(packet)
     return RunResult(packet=packet, stderr=_redact_endpoint(proc.stderr, endpoint, server_label))
