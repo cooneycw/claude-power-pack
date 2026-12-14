@@ -1624,6 +1624,18 @@
   "parser_path": "reference/check-md-relative-links.py",
   "parser_sha256": "e807b3bb918ab46fed38e27a979956896fa0f5543221798ad80c75d9c05698cd",
   "attributed_input_delta": {
+    "cpp-help/reference.md": {
+      "baseline": [
+        "004837468700505d904b735cc6f2da4a80743c5f5c7a5a33c64494214f4ba6de",
+        420
+      ],
+      "candidate": [
+        "ff80dd33172cda256d3cc978450de6982e0dc97723a31a7f6e653c4a7a6cf3ed",
+        420
+      ],
+      "source_commit": "c0518d9c49467e59d4772cc4c3894f110ae728fc",
+      "reason": "cpp/help.md Antigravity capability integration (#1893)"
+    },
     "flow-auto/PROVENANCE.md": {
       "baseline": [
         "528e04066c6ad7db491a2d6eb3585e4ecf4d843a0ef3d368cc8f8e6648545973",

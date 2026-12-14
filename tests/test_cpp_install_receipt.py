@@ -236,9 +236,11 @@ def test_registered_control_keeps_its_bad_and_repaired_cases():
     expectation and its own `cases/<name>` input."""
     assert_structure("controls/cpp-install-receipt", "scripts/cpp-install-receipt.py", good_signal=True, cases={
         **dict.fromkeys(("bad-nonzero", "bad-missing-offered", "bad-old-green-write-fails",
-                         "bad-summary-read"), "BAD"),
+                         "bad-summary-read", "bad-antigravity-incomplete",
+                         "bad-antigravity-missing-dependency", "bad-antigravity-missing-step",
+                         "bad-antigravity-missing-reference"), "BAD"),
         **dict.fromkeys(("good-complete", "good-declined", "good-repaired-nonzero", "good-repaired-offered",
-                         "good-repaired-write", "good-repaired-summary"), "GOOD"),
+                         "good-repaired-write", "good-repaired-summary", "good-repaired-antigravity"), "GOOD"),
         **dict.fromkeys(("unknown-absent", "unknown-invalid"), "UNKNOWN"),
     })
 
@@ -307,3 +309,33 @@ def test_failed_summary_read_always_emits_incomplete_verdict(tmp_path, fault):
     assert "CPP_INSTALL_RECEIPT: saved" in result.stdout, "precondition: persistence succeeded before summary fault"
     assert "CPP Installation Incomplete" in result.stdout, result.stdout + result.stderr
     assert "CPP Installation Complete" not in result.stdout
+
+
+@pytest.mark.parametrize("incomplete_outcome", ["FAILED", "unverified", "skipped", "declined"])
+def test_selected_antigravity_with_incomplete_required_step_cannot_be_complete(tmp_path, incomplete_outcome):
+    rows = [
+        {"step": "commands", "outcome": "installed", "exit_code": 0},
+        {"step": "stash-guard", "outcome": "already", "exit_code": 0},
+        {"step": "agy-skills", "outcome": "installed", "exit_code": 0},
+        {"step": "agy-global-rules", "outcome": incomplete_outcome},
+    ]
+    res = run(
+        tmp_path,
+        "write",
+        "--capabilities",
+        '["antigravity"]',
+        "--profile",
+        "not-selected",
+        "--offered-steps",
+        json.dumps(["commands", "stash-guard", "agy-skills", "agy-global-rules"]),
+        data=rows,
+    )
+    assert res.returncode == 0, res.stdout + res.stderr
+    summary = run(tmp_path, "summary")
+    assert summary.returncode == 1
+    assert "CPP Installation Incomplete" in summary.stdout
+    assert "CPP Installation Complete" not in summary.stdout
+    status = run(tmp_path, "status")
+    assert status.returncode == 1
+    expected_status = "receipt says failed" if incomplete_outcome == "FAILED" else "receipt incomplete"
+    assert expected_status in status.stdout
