@@ -97,14 +97,18 @@ def main():
             require(row["after"]["state"] == "current", f"qwen-build not current: {row}")
             require(row["after"]["expected_packages"] == EXPECTED_QWEN_PACKAGES,
                     f"unexpected expected_packages: {row['after']}")
-            require(row["after"]["expected_members"] == row["after"]["examined_members"] > 0,
-                    f"examined_members mismatch: {row['after']}")
             actual_pkgs = [
                 p for p in output.iterdir()
                 if p.is_dir() and not p.name.startswith(".") and (p / "SKILL.md").is_file()
             ]
             require(len(actual_pkgs) == EXPECTED_QWEN_PACKAGES,
                     f"expected {EXPECTED_QWEN_PACKAGES} generated skill dirs on disk, found {len(actual_pkgs)}")
+            actual_member_count = sum(1 for pkg in actual_pkgs for f in pkg.rglob("*") if f.is_file())
+            require(
+                row["after"]["expected_members"] == row["after"]["examined_members"] == actual_member_count
+                and actual_member_count >= len(actual_pkgs),
+                f"examined_members mismatch: report={row['after']} disk_members={actual_member_count}",
+            )
             require((output / "python-packaging/SKILL.md").is_file(), "missing python-packaging/SKILL.md on disk")
             require((output / "flow-status/SKILL.md").is_file(), "missing flow-status/SKILL.md on disk")
         print(result.stdout, end="")

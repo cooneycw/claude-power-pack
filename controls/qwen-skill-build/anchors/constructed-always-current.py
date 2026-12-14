@@ -21,8 +21,8 @@ if output_root is not None:
 stage = {
     "state": "current",
     "expected_packages": 31,
-    "expected_members": 45,
-    "examined_members": 45,
+    "expected_members": 31,
+    "examined_members": 31,
     "conflicts": [],
     "reason": "",
 }

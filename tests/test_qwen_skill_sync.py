@@ -474,3 +474,33 @@ def test_chmod_000_legacy_qwen_package_returns_unknown_not_not_applicable(tmp_pa
         assert qwen_row.exit_code == 4 and qwen_row.after.state == "unknown"
     finally:
         legacy_boot.chmod(0o755)
+
+
+def test_qwen_skill_build_control_rejects_contradictory_member_count(tmp_path: Path):
+    """Pass 3 finding: controls/qwen-skill-build/run-case.py must refuse a report that
+    claims expected_members == examined_members == 1 while 31 skill packages exist on disk."""
+    fake_gate = tmp_path / "contradictory-gate.py"
+    fake_gate.write_text(
+        "import json, sys\n"
+        "from pathlib import Path\n"
+        "rev = sys.argv[sys.argv.index('--revision') + 1]\n"
+        "out = Path(sys.argv[sys.argv.index('--output-root') + 1])\n"
+        "for name in ['python-packaging', 'flow-status', *(f'pkg-{i:02d}' for i in range(1, 30))]:\n"
+        "    p = out / name / 'SKILL.md'\n"
+        "    p.parent.mkdir(parents=True, exist_ok=True)\n"
+        "    p.write_text('stub', encoding='utf-8')\n"
+        "stage = {'state': 'current', 'expected_packages': 31, 'expected_members': 1, 'examined_members': 1}\n"
+        "print(json.dumps({'revision': rev, 'exit_code': 0, 'coverage': 'qwen-topic-and-command-build',\n"
+        "                  'results': [{'harness': 'qwen-build', 'revision': rev, 'selected': True,\n"
+        "                               'exit_code': 0, 'before': stage, 'after': stage}]}))\n"
+        "print('QWEN_SKILLS: current', file=sys.stderr)\n",
+        encoding="utf-8",
+    )
+    res = subprocess.run(
+        [sys.executable, str(ROOT / "controls/qwen-skill-build/run-case.py"),
+         str(fake_gate), str(ROOT / "controls/qwen-skill-build/cases/good-real-inventory")],
+        env=dict(os.environ, PYTHONOPTIMIZE="1"),
+        capture_output=True, text=True, timeout=60,
+    )
+    assert res.returncode != 0
+    assert "examined_members mismatch" in res.stderr

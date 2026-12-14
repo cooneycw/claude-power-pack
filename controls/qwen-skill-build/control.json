@@ -43,7 +43,7 @@
       "kind": "constructed",
       "origin": "scripts/qwen-skill-sync.py",
       "path": "anchors/constructed-always-current.py",
-      "sha256": "a41a258b5c11b48799728d9a6dd421e22cdf34fc79f57b3f487e39abb511cf8b",
+      "sha256": "29c2d378f427eea6f30d377f65527e0430d6cddae9f9960ec4df746448edaaf0",
       "why": "A builder that packages commands without reading their text or the Qwen inventory reports current on every input. It misses both BAD cases and agrees on GOOD; the UNKNOWN case declares its blind clean answer."
     }
   ]
