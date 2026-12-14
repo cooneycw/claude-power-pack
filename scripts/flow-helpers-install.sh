@@ -163,6 +163,8 @@ HELPERS=(
     counter-model-receipt.py
     # The receipt writer loads its sealed data from the same directory (#2028).
     counter-model-codex-projection.json
+    # Local Qwen runner for /qwen:{ask,code_review,exec,status} (#2062, #2079).
+    qwen-run.py
     cpp-commands-link.sh
     install-drift.sh
     stash-worktree-guard.sh
@@ -462,6 +464,58 @@ if [[ -f "$MANIFEST_PATH" ]]; then
                 done
             fi
         fi
+        if [[ -f "$SOURCE_DIR/qwen-run.py" ]]; then
+            qlib_dir="$SOURCE_DIR/../lib"
+            qlib_manifest_name="qwen_run.MANIFEST.sha256"
+            qlib_manifest="$qlib_dir/$qlib_manifest_name"
+            qlib_file="$qlib_dir/qwen_run.py"
+            prov_file="$SOURCE_DIR/../PROVENANCE.md"
+            qlib_expected=""
+            if [[ ! -f "$qlib_manifest" ]]; then
+                echo "TAMPERED lib/$qlib_manifest_name (required paired digest manifest absent from bundle)" >&2
+                bad=$((bad + 1))
+            else
+                while read -r lm_digest lm_name; do
+                    case "$lm_digest" in '#'*|'') continue ;; esac
+                    [[ -n "$lm_name" ]] || continue
+                    if [[ "$lm_name" != "qwen_run.py" ]]; then
+                        echo "TAMPERED lib/$lm_name (unlisted module in lib/$qlib_manifest_name)" >&2
+                        bad=$((bad + 1))
+                        continue
+                    fi
+                    qlib_expected="$lm_digest"
+                done < "$qlib_manifest"
+            fi
+            if [[ ! -f "$qlib_file" ]]; then
+                echo "TAMPERED lib/qwen_run.py (required paired module absent from bundle)" >&2
+                bad=$((bad + 1))
+            else
+                if ! qlib_actual="$(_digest_of "$qlib_file")"; then
+                    echo "flow-helpers-install: could not compute a digest for lib/qwen_run.py, so this" >&2
+                    echo "  run cannot verify the source. Nothing installed." >&2
+                    MANIFEST_STATE="digest-failed"
+                    REASON="digest-failed"
+                    emit_provenance
+                    echo "FLOW_HELPERS: unverifiable-source"
+                    exit 6
+                fi
+                if [[ -z "$qlib_expected" ]]; then
+                    echo "TAMPERED lib/qwen_run.py (absent from lib/$qlib_manifest_name)" >&2
+                    bad=$((bad + 1))
+                elif [[ "$qlib_actual" != "$qlib_expected" ]]; then
+                    echo "TAMPERED lib/qwen_run.py (recorded ${qlib_expected:0:12}, found ${qlib_actual:0:12})" >&2
+                    bad=$((bad + 1))
+                fi
+            fi
+            if [[ ! -f "$prov_file" ]] || ! grep -Fq "\`lib/qwen_run.py\`" "$prov_file"; then
+                echo "TAMPERED lib/qwen_run.py (absent from bundle PROVENANCE.md)" >&2
+                bad=$((bad + 1))
+            fi
+            if [[ ! -f "$prov_file" ]] || ! grep -Fq "\`lib/$qlib_manifest_name\`" "$prov_file"; then
+                echo "TAMPERED lib/$qlib_manifest_name (absent from bundle PROVENANCE.md)" >&2
+                bad=$((bad + 1))
+            fi
+        fi
     fi
 
     if [[ "$listed" -eq 0 ]]; then
@@ -557,6 +611,77 @@ if [[ "$MODE" == "check" ]]; then
             fi
         done
     fi
+    # Paired lib/qwen_run.py + manifest completeness for checkout and copied installs (#2079).
+    if [[ -f "$SOURCE_DIR/qwen-run.py" ]]; then
+        qsrc="$SOURCE_DIR/../lib/qwen_run.py"
+        qman="$SOURCE_DIR/../lib/qwen_run.MANIFEST.sha256"
+        if [[ ! -f "$qsrc" ]]; then
+            echo "flow-helpers-install: qwen-run.py requires paired lib/qwen_run.py (missing in $SOURCE_DIR/../lib)" >&2
+            REASON="missing-qwen-run-lib"
+            emit_provenance
+            echo "FLOW_HELPERS: error"
+            exit 2
+        fi
+        if [[ ! -f "$qman" ]]; then
+            echo "flow-helpers-install: qwen-run.py requires paired lib/qwen_run.MANIFEST.sha256 (missing in $SOURCE_DIR/../lib)" >&2
+            REASON="missing-qwen-run-lib"
+            emit_provenance
+            echo "FLOW_HELPERS: error"
+            exit 2
+        fi
+        # Resolve the actual runtime root of the installed qwen-run.py so a symlink
+        # into another checkout (whose lib/ was removed or drifted) or a copied
+        # qwen-run.py (whose ~/.claude/lib/ was removed or drifted) cannot hide
+        # behind an intact SOURCE_DIR.
+        qinst_root=""
+        qinst_unresolved=0
+        if [[ -e "$TARGET_DIR/qwen-run.py" ]]; then
+            qinst_resolved="$(
+                p="$TARGET_DIR/qwen-run.py"
+                hops=0
+                while [[ -L "$p" && "$hops" -lt 40 ]]; do
+                    hops=$((hops + 1))
+                    t="$(readlink "$p")" || exit 1
+                    if [[ "$t" == /* ]]; then
+                        p="$t"
+                    else
+                        p="$(dirname "$p")/$t"
+                    fi
+                done
+                [[ ! -L "$p" ]] || exit 1
+                d="$(cd -P "$(dirname "$p")" 2>/dev/null && pwd -P)" || exit 1
+                printf '%s/%s\n' "$d" "$(basename "$p")"
+            )" || qinst_resolved=""
+            if [[ -n "$qinst_resolved" ]]; then
+                qinst_root="$(cd -P "$(dirname "$qinst_resolved")/.." 2>/dev/null && pwd -P)" || qinst_root=""
+            fi
+            if [[ -z "$qinst_root" ]]; then
+                qinst_unresolved=1
+            fi
+        elif [[ "$SOURCE_KIND" != "checkout" ]]; then
+            qinst_root="$HOME_DIR/.claude"
+        fi
+        if [[ "$qinst_unresolved" -eq 1 ]]; then
+            EXAMINED=$((EXAMINED + 1))
+            echo "MISSING lib/qwen_run.py (could not resolve installed qwen-run.py root)"
+            missing=$((missing + 1))
+        elif [[ -n "$qinst_root" ]]; then
+            for qfile in qwen_run.py qwen_run.MANIFEST.sha256; do
+                qitem_src="$SOURCE_DIR/../lib/$qfile"
+                qitem_dest="$qinst_root/lib/$qfile"
+                EXAMINED=$((EXAMINED + 1))
+                if [[ ! -e "$qitem_dest" ]]; then
+                    echo "MISSING lib/$qfile"
+                    missing=$((missing + 1))
+                elif ! diff -q "$qitem_src" "$qitem_dest" >/dev/null 2>&1; then
+                    echo "STALE lib/$qfile (installed copy differs from source)"
+                    stale=$((stale + 1))
+                else
+                    echo "OK lib/$qfile"
+                fi
+            done
+        fi
+    fi
     # SCANNED NOTHING IS NOT CLEAN (#952, and this script's own new promise that
     # `ok` means a comparison happened). A source directory holding none of the
     # helper names skipped all of them and reported ok - the allowlist length
@@ -601,6 +726,23 @@ if [[ "$SOURCE_KIND" != "checkout" && -f "$SOURCE_DIR/counter-model-receipt.py" 
             exit 2
         fi
     done
+fi
+# Verify paired lib/qwen_run.py + manifest completeness BEFORE mutating the target (#2079).
+if [[ -f "$SOURCE_DIR/qwen-run.py" ]]; then
+    if [[ ! -f "$SOURCE_DIR/../lib/qwen_run.py" ]]; then
+        echo "flow-helpers-install: qwen-run.py requires paired lib/qwen_run.py (missing in $SOURCE_DIR/../lib)" >&2
+        REASON="missing-qwen-run-lib"
+        emit_provenance
+        echo "FLOW_HELPERS: error"
+        exit 2
+    fi
+    if [[ ! -f "$SOURCE_DIR/../lib/qwen_run.MANIFEST.sha256" ]]; then
+        echo "flow-helpers-install: qwen-run.py requires paired lib/qwen_run.MANIFEST.sha256 (missing in $SOURCE_DIR/../lib)" >&2
+        REASON="missing-qwen-run-lib"
+        emit_provenance
+        echo "FLOW_HELPERS: error"
+        exit 2
+    fi
 fi
 
 if ! mkdir -p "$TARGET_DIR"; then
@@ -690,6 +832,37 @@ if [[ "$SOURCE_KIND" != "checkout" && -f "$SOURCE_DIR/counter-model-receipt.py" 
             emit_provenance
             echo "FLOW_HELPERS: error"
             exit 2
+        fi
+    done
+fi
+# Paired lib/qwen_run.py + manifest for copied bundle/plugin installs (#2079).
+if [[ "$SOURCE_KIND" != "checkout" && -f "$SOURCE_DIR/qwen-run.py" ]]; then
+    qdest_dir="$HOME_DIR/.claude/lib"
+    if ! mkdir -p "$qdest_dir"; then
+        echo "flow-helpers-install: cannot create $qdest_dir" >&2
+        REASON="target-dir-uncreatable"
+        emit_provenance
+        echo "FLOW_HELPERS: error"
+        exit 2
+    fi
+    for qfile in qwen_run.py qwen_run.MANIFEST.sha256; do
+        qsrc="$SOURCE_DIR/../lib/$qfile"
+        qdest="$qdest_dir/$qfile"
+        EXAMINED=$((EXAMINED + 1))
+        if [[ "$FORCE" -eq 0 && -f "$qdest" && ! -L "$qdest" ]] && diff -q "$qsrc" "$qdest" >/dev/null 2>&1; then
+            echo "ok   lib/$qfile (already current)"
+        else
+            rm -f "$qdest"
+            if cp "$qsrc" "$qdest"; then
+                echo "copy lib/$qfile"
+                changed=$((changed + 1))
+            else
+                echo "flow-helpers-install: failed to copy lib/$qfile" >&2
+                REASON="copy-failed"
+                emit_provenance
+                echo "FLOW_HELPERS: error"
+                exit 2
+            fi
         fi
     done
 fi
