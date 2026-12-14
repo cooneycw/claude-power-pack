@@ -645,6 +645,7 @@ If review finds CRITICAL issues that Copilot cannot fix via re-prompt (e.g., fun
    if [ -d docs/measurements/counter-model ] && [ -f "$CM_RECEIPT" ]; then
        python3 "$CM_RECEIPT" write --dir docs/measurements/counter-model \
            --issue "$ISSUE_NUM" --branch "$(git branch --show-current)" --status ran \
+           --implementer-gateway-log "$COPILOT_OUTPUT" \
            --reviewer-session-id "$CLAUDE_CODE_SESSION_ID" \
            --scope full --review-base origin/main \
            --network unverified --local-credentials unknown \

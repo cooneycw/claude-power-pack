@@ -256,6 +256,15 @@ def _run_status_case(fixture: dict, gate: str) -> int:
                     "registration_id", "used_requests", "remaining_requests",
                     "limit_requests", "premium_state", "cli_available",
                 }
+                premium_state = data.get("premium_state") if isinstance(data, dict) else None
+                valid_premium_state = (
+                    premium_state is None
+                    or (
+                        isinstance(premium_state, str)
+                        and premium_state in copilot.PREMIUM_STATES
+                        and premium_state != "exhausted"
+                    )
+                )
                 if (
                     not isinstance(data, dict)
                     or set(data) != expected_keys
@@ -264,21 +273,19 @@ def _run_status_case(fixture: dict, gate: str) -> int:
                     or data.get("cli_available") is not True
                     or data.get("environment") not in ("dev", "prod")
                     or type(data.get("session_id")) is not int
-                    or data["session_id"] <= 0
+                    or not (1 <= data["session_id"] <= copilot.MAX_SCOPE_INT)
                     or type(data.get("generation")) is not int
-                    or data["generation"] <= 0
+                    or not (1 <= data["generation"] <= copilot.MAX_SCOPE_INT)
                     or not isinstance(data.get("registration_id"), str)
                     or not copilot.UUID_RE.fullmatch(data["registration_id"])
                     or type(data.get("used_requests")) is not int
                     or type(data.get("remaining_requests")) is not int
                     or type(data.get("limit_requests")) is not int
-                    or data["used_requests"] < 0
-                    or data["remaining_requests"] < 1
+                    or not (0 <= data["used_requests"] <= copilot.MAX_QUOTA_INT)
+                    or not (1 <= data["remaining_requests"] <= copilot.MAX_QUOTA_INT)
+                    or not (1 <= data["limit_requests"] <= copilot.MAX_QUOTA_INT)
                     or data["limit_requests"] != data["used_requests"] + data["remaining_requests"]
-                    or (
-                        data.get("premium_state") is not None
-                        and data["premium_state"] not in copilot.PREMIUM_STATES
-                    )
+                    or not valid_premium_state
                 ):
                     return _emit("ERROR")
                 expect = fixture.get("expect_status")

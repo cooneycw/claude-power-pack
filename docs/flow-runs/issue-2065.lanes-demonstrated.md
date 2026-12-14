@@ -29,3 +29,17 @@
 | Source permissions | passed | Verified private 0700 temp home and zero-probe git metadata mtime preservation. |
 | Home and temporary paths | passed | Verified lexical + physical `TMPDIR` refusal before probing and self-cleaning disposable `TMPDIR` pytest execution. |
 | Tool discovery | passed | Verified fake `claude` on `PATH` and missing `claude` refusal. |
+
+<!-- lanes-demonstrated run=dab7528e116d4147af0fd70e066cc0b9 plan=c0e9d30ca8beb352d2886e39484877dbfcdcee079b8b08a83e97d62a5ba91907 -->
+
+| Lane | Result | Observation |
+|---|---|---|
+| Checkout | passed | Pass 3 verified physical-before-lexical `<symlink>/../scratch` `TMPDIR` refusal, looping symlink `TMPDIR` refusal, and zero-probe fallback selection (`test_private_temporary_physical_before_lexical_and_symlink_loop_refuses`). |
+| Harness | passed | `make codex-skills-check`, `tests/test_codex_skill_sync.py`, `tests/test_antigravity_codex_parity.py`, `tests/test_antigravity_command_skills.py`, and `make antigravity-skills-check` passed. |
+| Driver | passed | `delegated-core-vendor.py check` (4/4), `check-driver-parity.py` (96/96), and strict `controls/delegated-core-vendor` + `controls/driver-parity` passed after Step 5 `--implementer-gateway-log` update. |
+| Project state | passed | Verified end-to-end Step 5 `copilot-run.py exec` -> `counter-model-receipt.py write --implementer-gateway-log ... --reviewer-session-id ...` -> `validate`, plus executable `flow-plan-record.py compliance` agreement and divergence. |
+| Toolchain version | passed | Demonstrated on host Python 3.11.16 and uv (`pytest`, `ruff`, `mypy`, `shellcheck`, `test_bandit_audit.py`, `PYTHONOPTIMIZE=1` strict controls); CI pinned versions covered on PR. |
+| Run location | passed | Verified CLI invocations from repo root and temp working directories. |
+| Source permissions | passed | Verified private 0700 temp home and zero-probe temp directory selection. |
+| Home and temporary paths | passed | Verified physical-before-lexical `TMPDIR` resolution, symlink-loop refusal, zero-probe fallbacks, and self-cleaning disposable `TMPDIR` pytest execution. |
+| Tool discovery | passed | Verified fake `claude` on `PATH`. |

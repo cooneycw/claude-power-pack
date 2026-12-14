@@ -1758,18 +1758,23 @@ def _copilot_library():
     return copilot
 
 
-def _gateway_adapter(args: argparse.Namespace, path: Path) -> tuple[list[str], dict, list[dict]]:
-    """#2036 own-key endpoint; committed producer qualification is pending."""
+def _gateway_adapter(
+    args: argparse.Namespace, path: Path, *, role: str = "reviewer",
+) -> tuple[list[str], dict, list[dict]]:
+    """#2036/#2065 own-key endpoint; committed producer qualification is pending."""
     copilot = _copilot_library()
     raw = path.read_bytes()
     if len(raw) > 16 * 1024 * 1024:
         raise EvidenceUnknown("gateway run packet exceeds its size budget")
     packet = json.loads(raw)
+    expected_verb = "code-review" if role == "reviewer" else "exec"
     try:
         run_id = str(uuid.UUID(packet["run_id"]))
-        if (run_id != packet["run_id"] or packet.get("verb") != "code-review"
+        if (run_id != packet["run_id"] or packet.get("verb") != expected_verb
                 or type(packet.get("version")) is not int or packet["version"] != 1):
-            raise EvidenceUnknown("gateway review requires a canonical run id and code-review packet")
+            raise EvidenceUnknown(f"gateway {role} requires a canonical run id and {expected_verb} packet")
+        if role == "implementer" and packet.get("schema") != "copilot-exec/1":
+            raise EvidenceUnknown("gateway implementer requires a copilot-exec/1 packet")
         identity = copilot.gateway_identity(packet["gateway_evidence"], run_id, packet["requested_model"],
                                            packet["gateway_status_before"])
         # Authoritative at WRITE only. Retained validation is structural and
@@ -1777,21 +1782,29 @@ def _gateway_adapter(args: argparse.Namespace, path: Path) -> tuple[list[str], d
         live = copilot.gateway_json(dict(os.environ), "/v1/receipts/" + run_id)
         if not copilot.same_json(live, packet["gateway_evidence"]):
             raise EvidenceRefused("gateway run evidence differs from its authenticated record")
-        answer, records = copilot.parse_child_stream(
-            "\n".join(json.dumps(record) for record in packet["records"]), run_id,
-        )
-        if answer != packet.get("answer"):
-            raise EvidenceRefused("gateway review answer disagrees with its retained child stream")
+        stream_text = "\n".join(json.dumps(record) for record in packet["records"])
+        if role == "reviewer":
+            answer, records = copilot.parse_child_stream(stream_text, run_id)
+            if answer != packet.get("answer"):
+                raise EvidenceRefused("gateway review answer disagrees with its retained child stream")
+        else:
+            answer, records, tools = copilot.parse_exec_stream(stream_text, run_id)
+            if answer != packet.get("answer") or tools != packet.get("tools"):
+                raise EvidenceRefused("gateway exec output disagrees with its retained child stream")
     except copilot.CopilotUnavailable as exc:
         raise EvidenceUnknown("upstream identity unavailable; no receipt claimed") from exc
-    args.gateway_review_packet = packet
     source = {"path": path.name, "sha256": hashlib.sha256(raw).hexdigest(), "bytes": len(raw)}
     evidence = {
         "runtime": "claude", "kind": "gateway_log", "session_id": run_id,
         "gateway_log": path.name, "models": [identity], "sources": [source],
         "gateway_evidence": packet["gateway_evidence"], "gateway_status_before": packet["gateway_status_before"],
-        "requested_model": packet["requested_model"], "snapshot_sha256": packet["snapshot_sha256"],
+        "requested_model": packet["requested_model"],
     }
+    if role == "reviewer":
+        args.gateway_review_packet = packet
+        evidence["snapshot_sha256"] = packet["snapshot_sha256"]
+    else:
+        evidence["verb"] = "exec"
     return [identity], evidence, records
 
 
@@ -1841,9 +1854,9 @@ def _adapter(args: argparse.Namespace, role: str) -> tuple[list[str], dict, list
         raise EvidenceUnknown(f"{role} requires exactly one evidence selector (thread, rollout, session or exec log)")
     kind, value = selected[0]
     if kind == "gateway_log":
-        if role != "reviewer":
-            raise EvidenceRefused("gateway evidence describes only a read-only reviewer")
-        return _gateway_adapter(args, value)
+        if role not in ("reviewer", "implementer"):
+            raise EvidenceRefused("gateway evidence describes only a reviewer or implementer")
+        return _gateway_adapter(args, value, role=role)
     if kind == "facts":
         if role != "implementer":
             raise EvidenceRefused("facts evidence only describes a Codex implementer")
@@ -2861,7 +2874,8 @@ def _validate_adapters(receipt: dict, source: str, implementers: list[str], revi
                 require(False, str(exc))
             continue
         if kind == "gateway_log":
-            require(role == "reviewer" and runtime == "claude", "gateway evidence is a Claude reviewer only")
+            require(role in ("reviewer", "implementer") and runtime == "claude",
+                    "gateway evidence is a Claude gateway role only")
             require(evidence.get("models") == identities, "gateway evidence models disagree with receipt identities")
             try:
                 copilot = _copilot_library()
@@ -2886,9 +2900,12 @@ def _validate_adapters(receipt: dict, source: str, implementers: list[str], revi
                 require(type(item.get("bytes")) is int and item["bytes"] > 0, "gateway source requires byte length")
             else:
                 require(False, "gateway evidence source must be an object")
-            require(isinstance(evidence.get("snapshot_sha256"), str)
-                    and bool(re.fullmatch(r"[0-9a-f]{64}", evidence["snapshot_sha256"])),
-                    "gateway evidence requires snapshot digest")
+            if role == "reviewer":
+                require(isinstance(evidence.get("snapshot_sha256"), str)
+                        and bool(re.fullmatch(r"[0-9a-f]{64}", evidence["snapshot_sha256"])),
+                        "gateway evidence requires snapshot digest")
+            else:
+                require(evidence.get("verb") == "exec", "gateway implementer evidence requires exec verb")
             continue
         bad.extend(_validate_role_adapter_evidence(role, evidence, identities, registry, source))
     if isinstance(reviewer, str):
@@ -4427,7 +4444,7 @@ def cmd_rollout_model(args: argparse.Namespace) -> int:
 
 def _role_selector_kinds(registry: AdapterRegistry, role: str) -> tuple[str, ...]:
     """Deterministic selector kinds supported on the CLI for one role (#1929)."""
-    legacy: tuple[str, ...] = ("facts",) if role == "implementer" else ("gateway_log",)
+    legacy: tuple[str, ...] = ("facts", "gateway_log") if role == "implementer" else ("gateway_log",)
     registered = [kind for r, kind, _ in registry.cli_selector_specs() if r == role]
     return tuple(dict.fromkeys((
         "thread_id",
@@ -4538,6 +4555,8 @@ def main(argv: list[str] | None = None) -> int:
     w.add_argument("--reviewer-rollout", type=Path, help="explicit reviewer Codex rollout file")
     w.add_argument("--reviewer-gateway-log", type=Path,
                    help="read-only Copilot run packet; WRITE re-fetches own-session gateway evidence")
+    w.add_argument("--implementer-gateway-log", type=Path,
+                   help="Copilot exec run packet; WRITE re-fetches own-session gateway evidence")
     w.add_argument("--implementer-rollout", type=Path, help="explicit implementer Codex rollout file")
     w.add_argument("--implementer-facts", type=Path,
                    help="closed Kyle derived facts; WRITE requires authenticated immutable-record fetch and comparison")
@@ -4547,6 +4566,7 @@ def main(argv: list[str] | None = None) -> int:
         "--implementer-rollout",
         "--implementer-exec-log",
         "--implementer-facts",
+        "--implementer-gateway-log",
         "--reviewer-thread-id",
         "--reviewer-session-id",
         "--reviewer-rollout",

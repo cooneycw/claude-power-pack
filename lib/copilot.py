@@ -45,6 +45,7 @@ PROHIBITED_WEB_BLOCK_TYPES = frozenset({"server_tool_use", "web_search_tool_resu
 STREAM_EVENT_TYPES = frozenset({"system", "assistant", "user", "result"})
 ASSISTANT_BLOCK_TYPES = frozenset({"text", "thinking", "redacted_thinking", "tool_use"})
 USER_BLOCK_TYPES = frozenset({"text", "tool_result"})
+TOOL_RESULT_CONTENT_TYPES = frozenset({"text", "image", "document"})
 
 
 class CopilotUnavailable(ValueError):
@@ -463,6 +464,37 @@ def inside_git_checkout(path: Path) -> bool:
     return git_marker_above(path) is not None
 
 
+def _resolve_physical_path(raw: str | Path) -> Path:
+    try:
+        return Path(raw).resolve(strict=False)
+    except (RuntimeError, OSError):
+        raise CopilotUnavailable("temporary directory path could not be resolved") from None
+
+
+def _check_temp_candidate(raw: str | Path) -> Path:
+    physical = _resolve_physical_path(raw)
+    marker = _git_marker_on_path(physical)
+    if marker is not None:
+        raise CopilotUnavailable(
+            f"temporary directory is inside a git worktree or its .git (a .git entry at {marker}); "
+            "set TMPDIR outside it"
+        )
+    # Also check lexical path (without collapsing `..` through symlinks first,
+    # since physical resolution above already resolved symlinks accurately).
+    raw_path = Path(raw)
+    if ".." not in raw_path.parts:
+        lexical = Path(os.path.abspath(str(raw_path)))
+        lex_marker = _git_marker_on_path(lexical)
+        if lex_marker is not None:
+            raise CopilotUnavailable(
+                f"temporary directory is inside a git worktree or its .git (a .git entry at {lex_marker}); "
+                "set TMPDIR outside it"
+            )
+    if not physical.is_dir():
+        raise CopilotUnavailable("temporary directory unavailable")
+    return physical
+
+
 def _select_private_temp_base() -> Path:
     """Select the temporary base directory without writing probe files into unchecked paths."""
     raw: str | None = None
@@ -475,29 +507,28 @@ def _select_private_temp_base() -> Path:
                 raw = candidate
                 break
     if raw is not None:
-        lexical = Path(os.path.abspath(raw))
-        resolved = lexical.resolve()
-        for probe_path in (resolved, lexical):
-            marker = _git_marker_on_path(probe_path)
-            if marker is not None:
-                raise CopilotUnavailable(
-                    f"temporary directory is inside a git worktree or its .git (a .git entry at {marker}); "
-                    "set TMPDIR outside it"
-                )
-        if not resolved.is_dir():
-            raise CopilotUnavailable("temporary directory unavailable")
-        return resolved
-    # Only fall back to tempfile.gettempdir() when no caller temp env var is set.
-    resolved = Path(tempfile.gettempdir()).resolve()
-    marker = _git_marker_on_path(resolved)
-    if marker is not None:
-        raise CopilotUnavailable(
-            f"temporary directory is inside a git worktree or its .git (a .git entry at {marker}); "
-            "set TMPDIR outside it"
-        )
-    if not resolved.is_dir():
-        raise CopilotUnavailable("temporary directory unavailable")
-    return resolved
+        return _check_temp_candidate(raw)
+    # Inspect platform fallback temp directories WITHOUT calling tempfile.gettempdir()
+    # (which writes probe files before returning).
+    fallbacks = (
+        Path(os.sep, "tmp"),
+        Path(os.sep, "var", "tmp"),
+        Path(os.sep, "usr", "tmp"),
+    )
+    for fb in fallbacks:
+        try:
+            physical = _resolve_physical_path(fb)
+        except CopilotUnavailable:
+            continue
+        marker = _git_marker_on_path(physical)
+        if marker is not None:
+            raise CopilotUnavailable(
+                f"temporary directory is inside a git worktree or its .git (a .git entry at {marker}); "
+                "set TMPDIR outside it"
+            )
+        if physical.is_dir() and os.access(physical, os.W_OK | os.X_OK):
+            return physical
+    raise CopilotUnavailable("temporary directory unavailable")
 
 
 @contextlib.contextmanager
@@ -703,8 +734,27 @@ def _validate_user_part(part: dict, *, read_only: bool) -> None:
             raise CopilotUnavailable("child emitted malformed tool_result")
         if "is_error" in part and type(part["is_error"]) is not bool:
             raise CopilotUnavailable("child emitted malformed tool_result")
-        if "content" in part and not isinstance(part["content"], (str, list)):
-            raise CopilotUnavailable("child emitted malformed tool_result")
+        if "content" in part:
+            content_val = part["content"]
+            if isinstance(content_val, list):
+                for item in content_val:
+                    if not isinstance(item, dict):
+                        raise CopilotUnavailable("child emitted malformed tool_result")
+                    item_type = item.get("type")
+                    if not isinstance(item_type, str):
+                        raise CopilotUnavailable("child emitted malformed tool_result")
+                    if item_type in PROHIBITED_WEB_BLOCK_TYPES:
+                        if read_only:
+                            raise CopilotUnavailable("child attempted a tool outside the read-only set")
+                        raise CopilotUnavailable("child attempted a disallowed web tool")
+                    if item_type not in TOOL_RESULT_CONTENT_TYPES:
+                        raise CopilotUnavailable("child emitted unrecognised tool_result content block")
+                    if item_type == "text" and not isinstance(item.get("text"), str):
+                        raise CopilotUnavailable("child emitted malformed tool_result")
+                    if item_type in ("image", "document") and not isinstance(item.get("source"), dict):
+                        raise CopilotUnavailable("child emitted malformed tool_result")
+            elif not isinstance(content_val, str):
+                raise CopilotUnavailable("child emitted malformed tool_result")
 
 
 def parse_child_stream(content: str, session_id: str) -> tuple[str, list[dict]]:

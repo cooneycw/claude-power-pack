@@ -130,3 +130,48 @@ Inspected all 9 Host Codex Pass 1 review findings against `96aa194e8a313815d6e30
 | CI environment | not covered - local targeted checks only until authorized gate |
 
 Reader: `.claude/commands/copilot/{ask,code_review,exec,auto,status,help}.md`, `scripts/copilot-run.py`, `scripts/flow-driver-capability.sh`, `scripts/delegated-core-vendor.py`, `scripts/check-driver-parity.py`, `controls/copilot-run`, `controls/driver-parity`, and `controls/delegated-core-vendor` consume these changes.
+
+<!-- flow-run n=3 id=dab7528e116d4147af0fd70e066cc0b9 -->
+## Run 3
+
+- Run-id:            dab7528e116d4147af0fd70e066cc0b9
+- Run-start:         32e0cacd99ead598cee635fde457b776c51745c6
+- Necessity verdict: Still needed
+- Approval: granted
+- Approver: orchestrator GO #2065 pass-3
+
+### Section B evidence
+Inspected all 5 Host Codex Pass 2 findings against `32e0cacd99ead598cee635fde457b776c51745c6` in `scripts/counter-model-receipt.py`, `templates/delegated-driver-values/copilot.md`, `.claude/commands/copilot/auto.md`, `lib/copilot.py`, `controls/copilot-run/run-case.py`, and `tests/test_copilot.py`. Zero live gateway calls will be made.
+
+### Section C - the approved plan
+1. `lib/copilot.py` - address Pass 2 findings 2 and 3: resolve raw temp paths physically BEFORE lexical normalization (catching symlink-loop `RuntimeError`/`OSError` into `CopilotUnavailable`) and inspect fallback default temp dirs without probing/writing; validate nested `tool_result.content` list items against a closed schema (`text`, `image`, `document`) refusing `server_tool_use`/`web_search_tool_result`/`web_fetch_tool_result`/object-valued types.
+2. `scripts/counter-model-receipt.py` - add `--implementer-gateway-log` accepting verified `copilot-exec/1` packets (`verb == "exec"`, `version == 1`, live own-session gateway refetch + `parse_exec_stream` + `gateway_identity`) while refusing `code-review` packets as implementer and `exec` packets as reviewer.
+3. `templates/delegated-driver-values/copilot.md` - pass `--implementer-gateway-log "$COPILOT_OUTPUT" --reviewer-session-id "$CLAUDE_CODE_SESSION_ID"` in Step 5.
+4. `.claude/commands/copilot/auto.md` - regenerate from `templates/delegated-driver-core.md` + `templates/delegated-driver-values/copilot.md`.
+5. `.claude/command-word-budgets.tsv` - update word budget for regenerated `copilot/auto.md`.
+6. `controls/copilot-run/run-case.py` - apply production bounds (`MAX_SCOPE_INT`/`MAX_QUOTA_INT`), strict `str` type guard before `in PREMIUM_STATES` (preventing `TypeError` on list), and `premium_state != "exhausted"` consistency on `GOOD` status verdicts under `PYTHONOPTIMIZE=1`.
+7. `controls/antigravity-skill-build/codex-baseline.json` - refresh bundled `lib/copilot.py` and `scripts/counter-model-receipt.py` (+ derived `SHA256SUMS`) hashes in `attributed_input_delta`.
+8. `tests/test_copilot.py` - add Pass 3 regression tests for all 5 findings (end-to-end Step 5 `copilot-run.py exec` -> `counter-model-receipt.py write --implementer-gateway-log ... --reviewer-session-id ...` -> `validate`; physical-before-lexical symlink + looping symlink `TMPDIR` + zero-probe fallback; nested `tool_result.content` prohibited/malformed blocks; GOOD status control bounds/exhausted/list `premium_state`; executable `compliance` agreement + divergence).
+
+### Lanes for this change
+
+| Lane | Disposition |
+|---|---|
+| Checkout | will test - main checkout and linked worktree fixtures (including `<symlink>/../scratch` physical-before-lexical `TMPDIR` and symlink loop refusal) |
+| Harness | will test - codex install (`make codex-skills-check`, `tests/test_codex_skill_sync.py`, `tests/test_antigravity_codex_parity.py`) and AGY inventory (`tests/test_antigravity_command_skills.py`, `make antigravity-skills-check`); claude install not covered until live host install |
+| Driver | will test - /flow:auto and delegated drivers (`codex:auto`, `qwen:auto`, `gemma:auto`, `copilot:auto`) across `delegated-core-vendor.py` and `check-driver-parity.py` |
+| Coordination | not applicable - no wave coordination protocol changes |
+| CI provider | not covered - local targeted checks only until authorized finish gate and PR |
+| Project state | will test - a repository that has adopted a feature's file or record (end-to-end Step 5 counter-model receipt write + validate and `flow-plan-record.py compliance` agreement/divergence) and one that has not (greenfield non-repo cwd for `exec`) |
+| Toolchain version | will test - the host or container's installed versions (`pytest`, `ruff`, `mypy`, `shellcheck`, `test_bandit_audit.py`, `PYTHONOPTIMIZE=1` strict controls); ci's pinned uv and python not covered until PR |
+| Clone shape | not applicable - local repos and temp directories only |
+| Run location | will test - invoked from the cpp root and from another directory |
+| Gate target | not covered - targeted checks only until authorized finish gate slot |
+| Wave role state | not applicable - no wave registry changes in Pass 3 |
+| CI shape identity | not applicable - no CI shape changes |
+| Source permissions | will test - private 0700 temp home and zero-probe temp selection |
+| Home and temporary paths | will test - physical-before-lexical `TMPDIR` resolution, symlink-loop refusal, zero-probe fallback dirs, and self-cleaning disposable `TMPDIR` pytest execution |
+| Tool discovery | will test - fake `claude` on PATH |
+| CI environment | not covered - local targeted checks only until authorized gate |
+
+Reader: `.claude/commands/copilot/auto.md`, `scripts/counter-model-receipt.py`, `scripts/copilot-run.py`, and `controls/copilot-run` consume these changes.
