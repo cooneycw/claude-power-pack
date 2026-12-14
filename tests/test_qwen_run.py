@@ -1176,6 +1176,7 @@ def test_directory_symlink_and_initialized_submodule_ask_and_code_review(tmp_pat
         assert "dep (submodule)" in pkt_rev["source"]["omitted"]
 
 
+@pytest.mark.skipif(shutil.which("git") is None, reason="git is required")
 def test_http_get_json_malformed_hostname_refuses_without_disclosure(tmp_path: Path) -> None:
     """Whitespace in hostname must become Refused (exit 3) with zero hostname disclosure."""
     bad_host = "secret host.internal"
