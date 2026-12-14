@@ -1475,3 +1475,168 @@ def test_control_runner_rejects_stdout_leak_and_packet_written_on_refusal(tmp_pa
         )
         assert res_pkt.returncode == 3, (case_name, res_pkt.stdout, res_pkt.stderr)
         assert "AGY_RUN_CONTROL: ERROR" in res_pkt.stdout
+
+
+# --- issue #2060 pass-2 review findings (Codex, 2026-12-14) -------------------
+
+def test_selector_construction_failure_and_huge_timeout_leave_no_surviving_child(
+    repo, tmp_path, monkeypatch
+):
+    """P2-F1 (#2060): selector construction errors must still kill the launched process group,
+    and huge/non-finite timeouts must refuse cleanly before launching agy."""
+    # Part A: simulated DefaultSelector() OSError right after Popen
+    sel_dir = tmp_path / "sel-fail"
+    sel_dir.mkdir()
+    pid_file = sel_dir / "child.pid"
+    marker_file = sel_dir / "survived.marker"
+    child_script = sel_dir / "agy"
+    child_script.write_text(
+        f"#!{sys.executable}\n"
+        "import os, signal, time\n"
+        "from pathlib import Path\n"
+        "signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
+        f"Path({str(pid_file)!r}).write_text(str(os.getpid()))\n"
+        "time.sleep(0.8)\n"
+        f"Path({str(marker_file)!r}).write_text('SURVIVED')\n"
+    )
+    child_script.chmod(0o755)
+
+    def _fail_selector():
+        deadline = time.monotonic() + 2.0
+        while not pid_file.exists() and time.monotonic() < deadline:
+            time.sleep(0.01)
+        raise OSError("simulated selector construction failure")
+
+    monkeypatch.setattr(agy_run.selectors, "DefaultSelector", _fail_selector)
+    with pytest.raises(OSError, match="simulated selector construction failure"):
+        agy_run._run_agy_process([str(child_script), "-p", "hi"], cwd=sel_dir, env=ENV, timeout=10.0)
+    monkeypatch.undo()
+
+    if pid_file.exists():
+        child_pid = int(pid_file.read_text().strip())
+        with pytest.raises(ProcessLookupError):
+            os.kill(child_pid, 0)
+    time.sleep(0.2)
+    assert not marker_file.exists()
+
+    # Part B: CLI --timeout 10**400 (OverflowError) and invalid <=0 timeouts refuse before launch
+    for bad_timeout in (str(10**400), "0", "-5"):
+        t_dir = tmp_path / f"timeout-{len(bad_timeout)}-{bad_timeout[:4]}"
+        t_dir.mkdir()
+        fake = make_fake(t_dir)
+        out = t_dir / "packet.json"
+        res = _cli(
+            "ask", "--root", str(repo), "--output", str(out),
+            "--timeout", bad_timeout, cwd=t_dir, env=_fake_path_env(fake),
+        )
+        assert res.returncode == 3, (bad_timeout, res.stderr)
+        assert "AGY_RUN: refused" in res.stderr
+        assert "Traceback" not in res.stderr and "OverflowError" not in res.stderr
+        assert not (fake.parent / "record.json").exists(), "agy must never launch on bad timeout"
+        assert not out.exists()
+
+
+def test_malformed_stream_fields_and_unknown_step_states_never_echo_raw_payloads(repo, tmp_path):
+    """P2-F2 (#2060): malformed step_update.state, unknown string states, conversation_id,
+    step_type, and permission_mode must never echo raw upstream payloads in CLI stderr."""
+    cases = [
+        (
+            "state-obj",
+            _stream(
+                INIT,
+                {
+                    "event": "step_update",
+                    "step_update": {
+                        "conversation_id": "A",
+                        "step_index": 1,
+                        "state": {"error": "PRIVATE-STATE-OBJ"},
+                        "step_type": "tool",
+                        "tool_name": "read_file",
+                    },
+                },
+                OK,
+            ),
+            "invalid state",
+            "PRIVATE-STATE-OBJ",
+        ),
+        (
+            "state-unknown-str",
+            _stream(
+                INIT,
+                {
+                    "event": "step_update",
+                    "step_update": {
+                        "conversation_id": "A",
+                        "step_index": 1,
+                        "state": "PRIVATE-UNKNOWN-STATE-STRING",
+                        "step_type": "tool",
+                        "tool_name": "read_file",
+                    },
+                },
+                OK,
+            ),
+            "invalid state",
+            "PRIVATE-UNKNOWN-STATE-STRING",
+        ),
+        (
+            "cid-obj",
+            _stream(
+                INIT,
+                {
+                    "event": "result",
+                    "result": {
+                        "conversation_id": {"error": "PRIVATE-CID-OBJ"},
+                        "status": "SUCCESS",
+                        "response": "ok",
+                    },
+                },
+            ),
+            "mixes conversations",
+            "PRIVATE-CID-OBJ",
+        ),
+        (
+            "step-type-obj",
+            _stream(
+                INIT,
+                {
+                    "event": "step_update",
+                    "step_update": {
+                        "conversation_id": "A",
+                        "step_index": 1,
+                        "state": "DONE",
+                        "step_type": {"error": "PRIVATE-STEPTYPE-OBJ"},
+                        "tool_name": "read_file",
+                    },
+                },
+                OK,
+            ),
+            "unrecognised type",
+            "PRIVATE-STEPTYPE-OBJ",
+        ),
+        (
+            "perm-mode-obj",
+            _stream(
+                {
+                    "event": "init",
+                    "conversation_id": "A",
+                    "init": {"permission_mode": {"error": "PRIVATE-MODE-OBJ"}},
+                },
+                OK,
+            ),
+            "permission_mode is <invalid>",
+            "PRIVATE-MODE-OBJ",
+        ),
+    ]
+    for name, raw, expected_substr, private_marker in cases:
+        case_dir = tmp_path / name
+        case_dir.mkdir()
+        fake = make_fake(case_dir, raw=raw, exit=0)
+        out = case_dir / "packet.json"
+        res = _cli(
+            "ask", "--root", str(repo), "--output", str(out),
+            cwd=case_dir, env=_fake_path_env(fake),
+        )
+        assert res.returncode == 3, (name, res.stderr)
+        assert expected_substr in res.stderr, (name, res.stderr)
+        assert private_marker not in res.stdout + res.stderr, (name, res.stdout, res.stderr)
+        assert not out.exists()

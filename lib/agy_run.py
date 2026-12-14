@@ -34,6 +34,7 @@ from __future__ import annotations
 import codecs
 import hashlib
 import json
+import math
 import os
 import re
 import selectors
@@ -62,6 +63,7 @@ PLAN_SELECTION_REFUSAL = (
     "with agy, then retry"
 )
 LOGIN_STATUS_TIMEOUT = 15
+MAX_TIMEOUT_SECONDS = 86_400
 _STOP_GRACE_SECONDS = 2.0
 
 # Static lowercase markers measured on agy 1.5.30 (docs/measurements/agy-run/
@@ -152,6 +154,15 @@ STREAM_EVENTS = frozenset({"init", "step_update", "result"})
 TEXT_STEP_TYPES = frozenset({"user_input", "agent_response", "system_message"})
 TOOL_STEP_TYPES = frozenset({"tool", "subagent"})
 TERMINAL_STATES = frozenset({"DONE", "ERROR"})
+KNOWN_STEP_STATES = TERMINAL_STATES | frozenset({
+    "ACTIVE",
+    "PENDING",
+    "RUNNING",
+    "WAITING",
+    "IN_PROGRESS",
+    "QUEUED",
+})
+_SAFE_TOKEN_RE = re.compile(r"^[A-Za-z0-9_.-]{1,64}$")
 # Git reads never take optional locks, run an fsmonitor hook or a textconv helper.
 GIT_SAFE_CONFIG = ("-c", "core.fsmonitor=false", "-c", "core.untrackedCache=false")
 MAX_QUESTION_BYTES = 100_000
@@ -510,24 +521,24 @@ def parse_stream(stdout: str) -> dict:
         body = event[event["event"]]
         named = body.get("conversation_id", event.get("conversation_id"))
         if named != cid:
-            raise Refused(f"agy stream mixes conversations ({cid!r} and {named!r})")
+            raise Refused("agy stream mixes conversations")
         if event["event"] != "step_update":
             continue
         step_type, name = body.get("step_type"), body.get("tool_name")
         if not isinstance(step_type, str):
-            raise Refused(f"agy step of unrecognised type {step_type!r}")
+            raise Refused("agy step of unrecognised type")
         if step_type in TEXT_STEP_TYPES and (name is None or name == ""):
             continue
         if step_type not in TOOL_STEP_TYPES and (name is None or name == ""):
-            raise Refused(f"agy step of unrecognised type {step_type!r}")
+            raise Refused("agy step of unrecognised type")
         if not isinstance(name, str) or not name:
-            raise Refused(f"agy {step_type} step {body.get('step_index')!r} names no tool")
+            raise Refused("agy step names no tool")
         index = body.get("step_index")
         if not isinstance(index, int) or isinstance(index, bool):
-            raise Refused(f"agy tool step for {name!r} has no step index")
+            raise Refused("agy tool step has no step index")
         state = body.get("state")
-        if not isinstance(state, str):
-            raise Refused(f"agy tool step for {name!r} has invalid state {state!r}")
+        if not isinstance(state, str) or state not in KNOWN_STEP_STATES:
+            raise Refused("agy tool step has invalid state")
         history.setdefault(index, []).append((name, state))
     # EVERY terminal update is kept: a later update can never erase an earlier
     # completion, and one index cannot report two different tools.
@@ -535,14 +546,15 @@ def parse_stream(stdout: str) -> dict:
     for index, updates in history.items():
         names = {name for name, _state in updates}
         if len(names) > 1:
-            raise Refused(f"agy step {index} reports more than one tool: "
-                          + ", ".join(sorted(names)))
+            raise Refused(f"agy step {index} reports more than one tool")
         terminal = []
         for name, state in updates:
             if state in TERMINAL_STATES and (name, state) not in terminal:
                 terminal.append((name, state))
         if updates[-1][1] not in TERMINAL_STATES:  # the LAST update must be terminal
-            unfinished.append(f"{updates[-1][0]}:{updates[-1][1]}")
+            last_name, last_state = updates[-1]
+            shown_name = last_name if _SAFE_TOKEN_RE.match(last_name) else "<unrecognised>"
+            unfinished.append(f"{shown_name}:{last_state}")
         tools.extend({"name": name, "state": state, "step": index} for name, state in terminal)
     if unfinished:
         raise Refused("agy tool step(s) never finished: " + ", ".join(unfinished))
@@ -575,7 +587,8 @@ def stream_violations(tools: list[dict]) -> list[str]:
         name = tool["name"]
         known = name in MEASURED_TOOLS or name in READ_ONLY_TOOLS
         if not known:
-            problems.append(f"unknown tool {name!r} (not measured for agy "
+            shown = repr(name) if isinstance(name, str) and _SAFE_TOKEN_RE.match(name) else "<unrecognised>"
+            problems.append(f"unknown tool {shown} (not measured for agy "
                             f"{AGY_PINNED_VERSION}; failing closed)")
         elif tool["state"] == "DONE" and name not in READ_ONLY_TOOLS:
             problems.append(f"{name}: {UNDENIABLE_TOOLS.get(name, 'a non-read tool completed')}")
@@ -647,9 +660,22 @@ def scratch_parent(root: Path) -> Path:
     return parent
 
 
+def _validate_timeout(timeout: object, *, maximum: float = MAX_TIMEOUT_SECONDS) -> float:
+    if isinstance(timeout, bool) or not isinstance(timeout, (int, float)):
+        raise Refused("timeout must be a finite positive number")
+    try:
+        value = float(timeout)
+    except OverflowError:
+        raise Refused(f"timeout exceeds maximum ({int(maximum)}s)") from None
+    if not math.isfinite(value) or value <= 0 or value > maximum:
+        raise Refused(f"timeout must be between 1 and {int(maximum)} seconds")
+    return value
+
+
 def run(plan: Plan, parent_env: dict[str, str] | None = None) -> RunResult:
     if plan.command not in ("ask", "code-review"):
         raise Refused(f"unknown command {plan.command!r}")
+    _validate_timeout(plan.timeout)
     env = child_env(dict(os.environ if parent_env is None else parent_env))
     agy = resolve_agy(plan.agy, env)
     root = repo_root(plan.root)
@@ -817,6 +843,7 @@ def _run_agy_process(
 
     Returns ``(completed, early_auth_refusal, stdout_invalid_utf8, stdout_egress)``.
     """
+    timeout_s = _validate_timeout(timeout, maximum=MAX_TIMEOUT_SECONDS + 60)
     try:
         proc = subprocess.Popen(
             argv,
@@ -831,18 +858,18 @@ def _run_agy_process(
         raise Refused(
             f"agy not found ({argv[0]}); Antigravity is unavailable here"
         ) from None
-    if proc.stdout is None or proc.stderr is None:
-        _force_kill_group(proc)
-        raise RuntimeError("subprocess pipes were not created")
-    sel = selectors.DefaultSelector()
+    sel: selectors.BaseSelector | None = None
     stdout_chunks: list[bytes] = []
     stderr_chunks: list[bytes] = []
     stderr_decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
     stderr_pending = ""
     early_auth_refusal: str | None = None
     timed_out = False
-    deadline = time.monotonic() + timeout
     try:
+        if proc.stdout is None or proc.stderr is None:
+            raise RuntimeError("subprocess pipes were not created")
+        sel = selectors.DefaultSelector()
+        deadline = time.monotonic() + timeout_s
         os.set_blocking(proc.stdout.fileno(), False)
         os.set_blocking(proc.stderr.fileno(), False)
         sel.register(proc.stdout, selectors.EVENT_READ, "stdout")
@@ -908,9 +935,12 @@ def _run_agy_process(
         try:
             _force_kill_group(proc)
         finally:
-            sel.close()
-            proc.stdout.close()
-            proc.stderr.close()
+            if sel is not None:
+                sel.close()
+            if proc.stdout is not None:
+                proc.stdout.close()
+            if proc.stderr is not None:
+                proc.stderr.close()
 
     stdout_raw = b"".join(stdout_chunks)
     stdout_egress = stdout_raw.decode("utf-8", errors="replace")
@@ -1021,7 +1051,8 @@ def _judge(plan: Plan, proc: subprocess.CompletedProcess[str], root: Path, head:
     facts = parse_stream(proc.stdout)
     mode = facts["init"].get("permission_mode")
     if mode != EXPECTED_PERMISSION_MODE:
-        problems.append(f"permission_mode is {mode!r}, not {EXPECTED_PERMISSION_MODE!r} "
+        shown_mode = repr(mode) if isinstance(mode, str) and _SAFE_TOKEN_RE.match(mode) else "<invalid>"
+        problems.append(f"permission_mode is {shown_mode}, not {EXPECTED_PERMISSION_MODE!r} "
                         "(flags or settings changed agy's approval policy)")
     egress_disclosed = False
     if "stream" in plan.layers:
