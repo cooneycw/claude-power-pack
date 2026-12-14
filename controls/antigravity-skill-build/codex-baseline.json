@@ -1741,11 +1741,11 @@
         420
       ],
       "candidate": [
-        "9cb163e672db5fc29381eb1213d3b751a8c6f4dc03947dc40ba6986e6521e1e7",
+        "fd240a190ac4f24e3c75f30350033fdcf577248b15e95d8ca544093a315a841d",
         420
       ],
-      "source_commit": "cdbc4f1c7a9b9706c588ecb3f505af036dfbfbe2",
-      "reason": "CPP #2065 merge origin/main (8d8f6724): preserve #2057 AGY and #2065 Copilot entries in flow-driver-capability.sh and derived SHA256SUMS"
+      "source_commit": "039b9c7695edcba19002e6f19c11cf525ad983cc",
+      "reason": "Merge origin/main (8b681665, #2064) into #2061 preserving claude-run, agy-run, and qwen-run bundles (#2061)"
     },
     "flow-auto/scripts/codex-child-env.sh": {
       "baseline": null,
@@ -1774,11 +1774,11 @@
         493
       ],
       "candidate": [
-        "4666a563d3655a9e287c6697b7c19a2e0393d770c1329b421030c5a45930873b",
+        "f459e5f68226ee88104cdd9693ca4ce12277a05abc9326d43b22c0da6b5003cd",
         493
       ],
-      "source_commit": "f999e6b0fa442d12d349c3b29860bbe3e51bcd4f",
-      "reason": "CPP #2036 / PR #2038: merge origin/main (#2048 gate-tmp.sh + #2036 lib/copilot.py and counter-model-receipt.py); PROVENANCE and checksum rows derive from the same Make build."
+      "source_commit": "039b9c7695edcba19002e6f19c11cf525ad983cc",
+      "reason": "Merge origin/main (8b681665, #2064) into #2061 preserving claude-run, agy-run, and qwen-run bundles (#2061)"
     },
     "flow-auto/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -2062,11 +2062,11 @@
         420
       ],
       "candidate": [
-        "bc30ec03b34211887ae745fed95c9e67e5ffd5ad267e0da84716207be3061340",
+        "7006f7506695aa01251e87447d54a43adbc3797754256e7fa80de724d1e1d44a",
         420
       ],
-      "source_commit": "5a89738e78212c3a4f8e5eee2cd47e9568b6efb1",
-      "reason": "Merge origin/main (7e6eaf24, #2065) into #2064 preserving agy-run and copilot bundles (#2064)"
+      "source_commit": "039b9c7695edcba19002e6f19c11cf525ad983cc",
+      "reason": "Merge origin/main (8b681665, #2064) into #2061 preserving claude-run, agy-run, and qwen-run bundles (#2061)"
     },
     "flow-doctor/lib/agy_run.MANIFEST.sha256": {
       "baseline": null,
@@ -2085,6 +2085,24 @@
       ],
       "source_commit": "5a89738e78212c3a4f8e5eee2cd47e9568b6efb1",
       "reason": "Merge origin/main (7e6eaf24, #2065) into #2064 preserving agy-run and copilot bundles (#2064)"
+    },
+    "flow-doctor/lib/claude_run.MANIFEST.sha256": {
+      "baseline": null,
+      "candidate": [
+        "77c0d6bd8399e89267416fc51b6d451a07d75a3d588afe28fac7fdfa7cf54755",
+        420
+      ],
+      "source_commit": "039b9c7695edcba19002e6f19c11cf525ad983cc",
+      "reason": "Merge origin/main (8b681665, #2064) into #2061 preserving claude-run, agy-run, and qwen-run bundles (#2061)"
+    },
+    "flow-doctor/lib/claude_run.py": {
+      "baseline": null,
+      "candidate": [
+        "5920834b3115653a528167ad490cfadd73f72459dd13555f730299b50509bdcd",
+        420
+      ],
+      "source_commit": "039b9c7695edcba19002e6f19c11cf525ad983cc",
+      "reason": "Merge origin/main (8b681665, #2064) into #2061 preserving claude-run, agy-run, and qwen-run bundles (#2061)"
     },
     "flow-doctor/lib/copilot.py": {
       "baseline": null,
@@ -2173,11 +2191,11 @@
         420
       ],
       "candidate": [
-        "ec9558be5e30efa7d70d3a6c76a1da017fc2cc3af462da5d01c0fffff7b363e4",
+        "67c483d7c1b42bd34d07d94e2e8207f80232f680ffec937a0558939be1b81736",
         420
       ],
-      "source_commit": "5a89738e78212c3a4f8e5eee2cd47e9568b6efb1",
-      "reason": "Merge origin/main (7e6eaf24, #2065) into #2064 preserving agy-run and copilot bundles (#2064)"
+      "source_commit": "039b9c7695edcba19002e6f19c11cf525ad983cc",
+      "reason": "Merge origin/main (8b681665, #2064) into #2061 preserving claude-run, agy-run, and qwen-run bundles (#2061)"
     },
     "flow-doctor/scripts/agy-run.py": {
       "baseline": null,
@@ -2187,6 +2205,15 @@
       ],
       "source_commit": "5a89738e78212c3a4f8e5eee2cd47e9568b6efb1",
       "reason": "Merge origin/main (7e6eaf24, #2065) into #2064 preserving agy-run and copilot bundles (#2064)"
+    },
+    "flow-doctor/scripts/claude-run.py": {
+      "baseline": null,
+      "candidate": [
+        "c4f4d67a7e909d008e2f13540ba6099e7ff7aaf5c8db60edcba856b8ced334b3",
+        493
+      ],
+      "source_commit": "039b9c7695edcba19002e6f19c11cf525ad983cc",
+      "reason": "Merge origin/main (8b681665, #2064) into #2061 preserving claude-run, agy-run, and qwen-run bundles (#2061)"
     },
     "flow-doctor/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -2212,11 +2239,11 @@
         493
       ],
       "candidate": [
-        "1419681645774161d3ee7eeab9994ae4eae94fcf1508c7590177edce35938665",
+        "9061a1db5ab2d6984056fae7f617e058937892b906a238e15d6de7bd669bbfa7",
         493
       ],
-      "source_commit": "5a89738e78212c3a4f8e5eee2cd47e9568b6efb1",
-      "reason": "Merge origin/main (7e6eaf24, #2065) into #2064 preserving agy-run and copilot bundles (#2064)"
+      "source_commit": "039b9c7695edcba19002e6f19c11cf525ad983cc",
+      "reason": "Merge origin/main (8b681665, #2064) into #2061 preserving claude-run, agy-run, and qwen-run bundles (#2061)"
     },
     "flow-doctor/scripts/qwen-run.py": {
       "baseline": null,
@@ -2320,11 +2347,11 @@
         420
       ],
       "candidate": [
-        "fac261037c6cd45fb37daa0637d589e60e7e3d134bb939f4209f26ee5277ff83",
+        "e4a04d25c66777dec73b0b2b5741dc762c14e14b79429dd71f9fbd50d57ddae8",
         420
       ],
-      "source_commit": "50fc5a1455b16fb2051de80c08d10de2489cf1f3",
-      "reason": "CPP #2065 merge origin/main (8d8f6724): preserve #2057 AGY and #2065 Copilot entries in flow-driver-capability.sh and derived SHA256SUMS"
+      "source_commit": "039b9c7695edcba19002e6f19c11cf525ad983cc",
+      "reason": "Merge origin/main (8b681665, #2064) into #2061 preserving claude-run, agy-run, and qwen-run bundles (#2061)"
     },
     "flow-finish/scripts/codex-skill-sync.py": {
       "baseline": [
@@ -2332,11 +2359,11 @@
         493
       ],
       "candidate": [
-        "4666a563d3655a9e287c6697b7c19a2e0393d770c1329b421030c5a45930873b",
+        "f459e5f68226ee88104cdd9693ca4ce12277a05abc9326d43b22c0da6b5003cd",
         493
       ],
-      "source_commit": "f999e6b0fa442d12d349c3b29860bbe3e51bcd4f",
-      "reason": "CPP #2036 / PR #2038: merge origin/main (#2048 gate-tmp.sh + #2036 lib/copilot.py and counter-model-receipt.py); PROVENANCE and checksum rows derive from the same Make build."
+      "source_commit": "039b9c7695edcba19002e6f19c11cf525ad983cc",
+      "reason": "Merge origin/main (8b681665, #2064) into #2061 preserving claude-run, agy-run, and qwen-run bundles (#2061)"
     },
     "flow-finish/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -2596,11 +2623,11 @@
         420
       ],
       "candidate": [
-        "b82093b6fb7cd8caabab216704edd9833b7dc7faaf5e82c993e0e88e5b086028",
+        "63e349be46c26f9342e16e00af099c0f9f91ad8ea4c33de013bf3b54f07c8b30",
         420
       ],
-      "source_commit": "5a89738e78212c3a4f8e5eee2cd47e9568b6efb1",
-      "reason": "Merge origin/main (7e6eaf24, #2065) into #2064 preserving agy-run and copilot bundles (#2064)"
+      "source_commit": "039b9c7695edcba19002e6f19c11cf525ad983cc",
+      "reason": "Merge origin/main (8b681665, #2064) into #2061 preserving claude-run, agy-run, and qwen-run bundles (#2061)"
     },
     "flow-repair/lib/agy_run.MANIFEST.sha256": {
       "baseline": null,
@@ -2619,6 +2646,24 @@
       ],
       "source_commit": "5a89738e78212c3a4f8e5eee2cd47e9568b6efb1",
       "reason": "Merge origin/main (7e6eaf24, #2065) into #2064 preserving agy-run and copilot bundles (#2064)"
+    },
+    "flow-repair/lib/claude_run.MANIFEST.sha256": {
+      "baseline": null,
+      "candidate": [
+        "77c0d6bd8399e89267416fc51b6d451a07d75a3d588afe28fac7fdfa7cf54755",
+        420
+      ],
+      "source_commit": "039b9c7695edcba19002e6f19c11cf525ad983cc",
+      "reason": "Merge origin/main (8b681665, #2064) into #2061 preserving claude-run, agy-run, and qwen-run bundles (#2061)"
+    },
+    "flow-repair/lib/claude_run.py": {
+      "baseline": null,
+      "candidate": [
+        "5920834b3115653a528167ad490cfadd73f72459dd13555f730299b50509bdcd",
+        420
+      ],
+      "source_commit": "039b9c7695edcba19002e6f19c11cf525ad983cc",
+      "reason": "Merge origin/main (8b681665, #2064) into #2061 preserving claude-run, agy-run, and qwen-run bundles (#2061)"
     },
     "flow-repair/lib/copilot.py": {
       "baseline": null,
@@ -2719,11 +2764,11 @@
         420
       ],
       "candidate": [
-        "74fa09b574bb9f2df4392c5d22de7962c338ef5585d3df1f86c77a02f4a2d546",
+        "1304138b2e2ea608b2b0730c02656b8b3c4dd8be925133d6e1984bff66b3a16a",
         420
       ],
-      "source_commit": "5a89738e78212c3a4f8e5eee2cd47e9568b6efb1",
-      "reason": "Merge origin/main (7e6eaf24, #2065) into #2064 preserving agy-run and copilot bundles (#2064)"
+      "source_commit": "039b9c7695edcba19002e6f19c11cf525ad983cc",
+      "reason": "Merge origin/main (8b681665, #2064) into #2061 preserving claude-run, agy-run, and qwen-run bundles (#2061)"
     },
     "flow-repair/scripts/agy-run.py": {
       "baseline": null,
@@ -2733,6 +2778,15 @@
       ],
       "source_commit": "5a89738e78212c3a4f8e5eee2cd47e9568b6efb1",
       "reason": "Merge origin/main (7e6eaf24, #2065) into #2064 preserving agy-run and copilot bundles (#2064)"
+    },
+    "flow-repair/scripts/claude-run.py": {
+      "baseline": null,
+      "candidate": [
+        "c4f4d67a7e909d008e2f13540ba6099e7ff7aaf5c8db60edcba856b8ced334b3",
+        493
+      ],
+      "source_commit": "039b9c7695edcba19002e6f19c11cf525ad983cc",
+      "reason": "Merge origin/main (8b681665, #2064) into #2061 preserving claude-run, agy-run, and qwen-run bundles (#2061)"
     },
     "flow-repair/scripts/codex-auto-run.sh": {
       "baseline": null,
@@ -2776,11 +2830,11 @@
         493
       ],
       "candidate": [
-        "1419681645774161d3ee7eeab9994ae4eae94fcf1508c7590177edce35938665",
+        "9061a1db5ab2d6984056fae7f617e058937892b906a238e15d6de7bd669bbfa7",
         493
       ],
-      "source_commit": "5a89738e78212c3a4f8e5eee2cd47e9568b6efb1",
-      "reason": "Merge origin/main (7e6eaf24, #2065) into #2064 preserving agy-run and copilot bundles (#2064)"
+      "source_commit": "039b9c7695edcba19002e6f19c11cf525ad983cc",
+      "reason": "Merge origin/main (8b681665, #2064) into #2061 preserving claude-run, agy-run, and qwen-run bundles (#2061)"
     },
     "flow-repair/scripts/flow-worktree-guard.sh": {
       "baseline": null,
