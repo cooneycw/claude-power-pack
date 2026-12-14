@@ -13,6 +13,7 @@ Every fenced `bash` block below is directly runnable in order once these variabl
 - `TMP`: disposable scratch directory (`TMPDIR="$TMP"`).
 - `TMP_HOME`: disposable `$HOME` containing `$TMP_HOME/.claude/CLAUDE.md` (`# Global rules\nKeep edits scoped.\n`), `$TMP_HOME/.gemini/config/GEMINI.local.md` (`Prefer focused checks.\n`), and no pre-existing `mcp_config.json`.
 - `UNRELATED`: disposable empty git repository (`git init -b main "$UNRELATED"`).
+- Isolated Git config: `GIT_CONFIG_NOSYSTEM=1`, `GIT_CONFIG_GLOBAL=/dev/null`, and unset `GIT_CONFIG_PARAMETERS` / `GIT_CONFIG_COUNT` so host Git settings (`core.hooksPath`, `cpp.stashGuard=false`) cannot leak into the fixture repo.
 
 ## Executed Walkthrough Steps and Observed Outputs
 
@@ -138,7 +139,18 @@ python3 "$CPP_SRC/scripts/cpp-install-receipt.py" plan --capabilities '["antigra
 rc_commands=0
 CPP_COMMANDS_LINK_HOME="$TMP_HOME" bash "$CPP_SRC/scripts/cpp-commands-link.sh" >/dev/null || rc_commands=$?
 rc_stash=0
-bash "$CPP_SRC/scripts/stash-worktree-guard.sh" --install "$UNRELATED" >/dev/null || rc_stash=$?
+stash_out="$(env -u GIT_CONFIG_PARAMETERS -u GIT_CONFIG_COUNT \
+  GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null \
+  bash "$CPP_SRC/scripts/stash-worktree-guard.sh" --install "$UNRELATED")" || rc_stash=$?
+stash_verdict="$(printf '%s\n' "$stash_out" | awk -F': ' '/^STASH_GUARD: /{v=$2} END{print v}')"
+if [ "$rc_stash" -eq 0 ] && [ "$stash_verdict" = "installed" ]; then
+  stash_outcome="installed"
+elif [ "$rc_stash" -eq 0 ] && [ "$stash_verdict" = "current" ]; then
+  stash_outcome="already"
+else
+  stash_outcome="FAILED"
+  [ "$rc_stash" -eq 0 ] && rc_stash=1
+fi
 rc_skills=0
 python3 -B "$CPP_SRC/scripts/antigravity-skill-sync.py" --host-check \
   --source-root "$CPP_SRC" --revision "$SNAP_REV" --home "$TMP_HOME" --selected yes --json >/dev/null || rc_skills=$?
@@ -147,10 +159,10 @@ python3 -B "$CPP_SRC/scripts/antigravity-global-rules.py" --check \
   --home "$TMP_HOME" --selected yes --json >/dev/null || rc_rules=$?
 python3 -c 'import json, sys; print(json.dumps([
   {"step": "commands", "outcome": "installed" if int(sys.argv[1]) == 0 else "FAILED", "exit_code": int(sys.argv[1])},
-  {"step": "stash-guard", "outcome": "installed" if int(sys.argv[2]) == 0 else "FAILED", "exit_code": int(sys.argv[2])},
-  {"step": "agy-skills", "outcome": "already" if int(sys.argv[3]) == 0 else "FAILED", "exit_code": int(sys.argv[3])},
-  {"step": "agy-global-rules", "outcome": "already" if int(sys.argv[4]) == 0 else "FAILED", "exit_code": int(sys.argv[4])},
-]))' "$rc_commands" "$rc_stash" "$rc_skills" "$rc_rules" \
+  {"step": "stash-guard", "outcome": sys.argv[2], "exit_code": int(sys.argv[3])},
+  {"step": "agy-skills", "outcome": "already" if int(sys.argv[4]) == 0 else "FAILED", "exit_code": int(sys.argv[4])},
+  {"step": "agy-global-rules", "outcome": "already" if int(sys.argv[5]) == 0 else "FAILED", "exit_code": int(sys.argv[5])},
+]))' "$rc_commands" "$stash_outcome" "$rc_stash" "$rc_skills" "$rc_rules" \
   | python3 "$CPP_SRC/scripts/cpp-install-receipt.py" write --project-dir "$UNRELATED" \
       --revision "$SNAP_REV" --capabilities '["antigravity"]' --profile not-selected \
       --offered-steps '["commands","stash-guard","agy-skills","agy-global-rules"]'

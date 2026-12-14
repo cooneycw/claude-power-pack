@@ -260,15 +260,19 @@ additions in `~/.gemini/config/GEMINI.local.md` (appended under
   `--adopt` (or `--adopt antigravity:GEMINI.md`) is explicitly passed, saving a
   non-clobbering `~/.gemini/config/GEMINI.md.pre-cpp-<UTC>` backup first. Flags
   companion `~/.gemini/config/AGENTS.md` files as advisory. `CPP_DEFER_SURFACES`
-  is enforced by `scripts/cpp-host-update.py` (which returns exit 1 / `refused`
-  when deferred), not by standalone `scripts/antigravity-global-rules.py --write`.
+  is enforced by `scripts/cpp-host-update.py` (not by standalone
+  `scripts/antigravity-global-rules.py --write`); on a fresh install with
+  `GEMINI.md` deferred, `cpp-host-update.py` refreshes skills (45 members
+  examined), leaves `GEMINI.md` untouched, and exits 1.
 
 ## Antigravity global MCP configuration (#1891)
 
 `scripts/mcp-drift.py --antigravity` (backed by `lib/antigravity_mcp.py`) manages
 CPP-owned MCP server keys inside `~/.gemini/config/mcp_config.json` using Option B
 key-scoped merges under `~/.gemini/config/.cpp-skill-install.lock`. Ownership
-digests and pre-adoption `0600` backups live under `~/.gemini/config/.cpp-managed/`.
+digests (`mcp-ownership.json`) and pre-adoption `0600` backups
+(`.cpp-managed/backups/mcp_config.<timestamp>.<suffix>.json`) live under
+`~/.gemini/config/.cpp-managed/`.
 
 Foreign top-level keys and unrelated `mcpServers` entries are preserved untouched.
 Only measured `agy 1.5.30` transports (`stdio` and Streamable HTTP `serverUrl`)

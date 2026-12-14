@@ -105,6 +105,8 @@ def test_setup_doc_names_measured_option_b_paths_failure_inputs_and_parity_limit
         "--agy-selected yes",
         "refused-oversize",
         "hand-edited",
+        ".cpp-managed/backups/mcp_config.<timestamp>.<suffix>.json",
+        "receipt says failed",
         "Demonstrated Failure Input",
         "## 5. Failure Recovery",
         "## 6. Uninstall Behavior",
@@ -123,7 +125,12 @@ def test_bounded_walkthrough_executes_actual_fenced_blocks_and_rejects_failures(
     assert len(blocks) == 13, f"expected 13 runnable walkthrough bash blocks, found {len(blocks)}"
 
     src = tmp_path / "cpp-src"
-    git_env = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+    git_env = {
+        k: v for k, v in os.environ.items()
+        if k not in ("GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT")
+    }
+    git_env["GIT_CONFIG_GLOBAL"] = os.devnull
+    git_env["GIT_CONFIG_NOSYSTEM"] = "1"
     subprocess.run(["git", "clone", "-q", "--shared", str(ROOT), str(src)], env=git_env, check=True)
     snap_rev = subprocess.check_output(["git", "-C", str(src), "rev-parse", "HEAD"], env=git_env, text=True).strip()
 
@@ -139,8 +146,16 @@ def test_bounded_walkthrough_executes_actual_fenced_blocks_and_rejects_failures(
 
     env = {
         k: v for k, v in os.environ.items()
-        if k not in ("CPP_DEFER_SURFACES", "SECOND_OPINION_URL", "CPP_INSTALL_DRIFT_AGY_SELECTED")
+        if k not in (
+            "CPP_DEFER_SURFACES",
+            "SECOND_OPINION_URL",
+            "CPP_INSTALL_DRIFT_AGY_SELECTED",
+            "GIT_CONFIG_PARAMETERS",
+            "GIT_CONFIG_COUNT",
+        )
     }
+    env["GIT_CONFIG_NOSYSTEM"] = "1"
+    env["GIT_CONFIG_GLOBAL"] = os.devnull
     env["PATH"] = f"{Path(sys.executable).parent}{os.pathsep}{env.get('PATH', '')}"
     env["HOME"] = str(home)
     env["TMPDIR"] = str(tmp_path)
@@ -194,6 +209,7 @@ def test_bounded_walkthrough_executes_actual_fenced_blocks_and_rejects_failures(
     r8 = _run_bash_block(blocks[7], cwd=tmp_path, env=env)
     assert r8.returncode == 0, r8.stdout + r8.stderr
     merged = json.loads((home / ".gemini/config/mcp_config.json").read_text(encoding="utf-8"))
+    assert merged["mcpServers"]["foreign-tool"] == {"command": "echo", "args": ["mine"]}
     assert {"foreign-tool", "second-opinion", "playwright"} <= set(merged["mcpServers"])
 
     # Block 9: Global MCP legacy /sse negative (expected exit 1, verdict=unsupported-transport)
@@ -207,6 +223,9 @@ def test_bounded_walkthrough_executes_actual_fenced_blocks_and_rejects_failures(
     assert "CPP_INSTALL_RECEIPT: receipt complete" in r10.stdout
     assert (home / ".claude/commands/cpp").is_symlink()
     assert (unrelated / ".git/hooks/reference-transaction").is_file()
+    receipt = json.loads((unrelated / ".claude/cpp-install.json").read_text(encoding="utf-8"))
+    stash_step = next(s for s in receipt["steps"] if s["step"] == "stash-guard")
+    assert stash_step["outcome"] in {"installed", "already"} and stash_step["exit_code"] == 0
 
     # Block 11: Incomplete AGY install receipt negative (omitting agy-global-rules -> exit 1)
     r11 = _run_bash_block(blocks[10], cwd=tmp_path, env=env)
