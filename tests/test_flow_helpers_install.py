@@ -969,7 +969,6 @@ def test_checkout_install_with_tracked_modes_checks_ok(tmp_path: Path):
     (checkout / "scripts").mkdir(parents=True)
     (checkout / "lib").mkdir(parents=True)
     (checkout / ".claude" / "commands").mkdir(parents=True)
-    (checkout / "lib").mkdir(parents=True)
     (checkout / "CLAUDE.md").write_text("# CPP\n")
     for name in HELPERS:
         src = ROOT / "scripts" / name
