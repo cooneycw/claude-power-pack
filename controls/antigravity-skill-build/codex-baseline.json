@@ -2053,8 +2053,8 @@
         "052949180fb3d251851efdc8025ce873e7733b80651df5642a356779f2d67a4e",
         420
       ],
-      "source_commit": "d2fbe78821c6e3ad48117668ae7c02d9de68d576",
-      "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
+      "source_commit": "fc73a0e6e64ec4aee4a762f4218db54b7ca45659",
+      "reason": "CPP #2061 Pass 8: derived PROVENANCE.md generated from commit fc73a0e6"
     },
     "flow-doctor/lib/claude_run.MANIFEST.sha256": {
       "baseline": null,
@@ -2062,8 +2062,8 @@
         "77c0d6bd8399e89267416fc51b6d451a07d75a3d588afe28fac7fdfa7cf54755",
         420
       ],
-      "source_commit": "04b1ff510e3ba696a788a8d7dd5a4c35a9ac52b1",
-      "reason": "CPP #2061 Pass 3: bundle hardened lib/claude_run.py, lib/claude_run.MANIFEST.sha256, scripts/claude-run.py, and scripts/flow-helpers-install.sh with derived PROVENANCE.md/SHA256SUMS"
+      "source_commit": "f8a39d6902236d0f3582c5c517e56b77b7219c30",
+      "reason": "CPP #2061 Pass 8: bundle lib/claude_run.MANIFEST.sha256 at exact source commit f8a39d69"
     },
     "flow-doctor/lib/claude_run.py": {
       "baseline": null,
@@ -2071,8 +2071,8 @@
         "5920834b3115653a528167ad490cfadd73f72459dd13555f730299b50509bdcd",
         420
       ],
-      "source_commit": "04b1ff510e3ba696a788a8d7dd5a4c35a9ac52b1",
-      "reason": "CPP #2061 Pass 3: bundle hardened lib/claude_run.py, lib/claude_run.MANIFEST.sha256, scripts/claude-run.py, and scripts/flow-helpers-install.sh with derived PROVENANCE.md/SHA256SUMS"
+      "source_commit": "f8a39d6902236d0f3582c5c517e56b77b7219c30",
+      "reason": "CPP #2061 Pass 8: bundle lib/claude_run.py at exact source commit f8a39d69"
     },
     "flow-doctor/lib/copilot.py": {
       "baseline": null,
@@ -2143,20 +2143,20 @@
         420
       ],
       "candidate": [
-        "fc8f4d1d052357001cee41e67ae9fc2d7d9d26ad61411b7ae5cf3c62d1dff7a3",
+        "634a6059fa90e5fd97a102917509916ee182e91e1f9cbb9c8a52e136353bd4d3",
         420
       ],
-      "source_commit": "50fc5a1455b16fb2051de80c08d10de2489cf1f3",
-      "reason": "Issue #1886: bundle hardened lib/counter_model/agy.py, adapter.py, __init__.py, and MANIFEST.sha256"
+      "source_commit": "fc73a0e6e64ec4aee4a762f4218db54b7ca45659",
+      "reason": "CPP #2061 Pass 8: derived scripts/SHA256SUMS generated from commit fc73a0e6"
     },
     "flow-doctor/scripts/claude-run.py": {
       "baseline": null,
       "candidate": [
-        "634aff8596b18f513e1d9791f0c51cce41a6f5883bdd1b0f44f980e06c47fd6e",
+        "12e544d7cf992ff96a2e471bc2839e0dca30136ac2ced87309529225b9d54b3d",
         493
       ],
-      "source_commit": "04b1ff510e3ba696a788a8d7dd5a4c35a9ac52b1",
-      "reason": "CPP #2061 Pass 3: bundle hardened lib/claude_run.py, lib/claude_run.MANIFEST.sha256, scripts/claude-run.py, and scripts/flow-helpers-install.sh with derived PROVENANCE.md/SHA256SUMS"
+      "source_commit": "fc73a0e6e64ec4aee4a762f4218db54b7ca45659",
+      "reason": "CPP #2061 Pass 8: bundle scripts/claude-run.py at exact source commit fc73a0e6"
     },
     "flow-doctor/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -2182,11 +2182,11 @@
         493
       ],
       "candidate": [
-        "b3d6aebb93c38120d5e43cf19bfb15fd29ca18e48112476f2d2f07929409537d",
+        "76b90a10a6916bf3bf880641f7c7a8b81c43164211baea0a956127f22336cce7",
         493
       ],
-      "source_commit": "d2fbe78821c6e3ad48117668ae7c02d9de68d576",
-      "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
+      "source_commit": "fc73a0e6e64ec4aee4a762f4218db54b7ca45659",
+      "reason": "CPP #2061 Pass 8: bundle scripts/flow-helpers-install.sh at exact source commit fc73a0e6"
     },
     "flow-finish/PROVENANCE.md": {
       "baseline": [
@@ -2560,8 +2560,8 @@
         "a5483ea2928664e5b1cd4958aedb700738b3dbb101eff5535d47550aec2c2461",
         420
       ],
-      "source_commit": "d2fbe78821c6e3ad48117668ae7c02d9de68d576",
-      "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
+      "source_commit": "fc73a0e6e64ec4aee4a762f4218db54b7ca45659",
+      "reason": "CPP #2061 Pass 8: derived PROVENANCE.md generated from commit fc73a0e6"
     },
     "flow-repair/lib/claude_run.MANIFEST.sha256": {
       "baseline": null,
@@ -2569,8 +2569,8 @@
         "77c0d6bd8399e89267416fc51b6d451a07d75a3d588afe28fac7fdfa7cf54755",
         420
       ],
-      "source_commit": "04b1ff510e3ba696a788a8d7dd5a4c35a9ac52b1",
-      "reason": "CPP #2061 Pass 3: bundle hardened lib/claude_run.py, lib/claude_run.MANIFEST.sha256, scripts/claude-run.py, and scripts/flow-helpers-install.sh with derived PROVENANCE.md/SHA256SUMS"
+      "source_commit": "f8a39d6902236d0f3582c5c517e56b77b7219c30",
+      "reason": "CPP #2061 Pass 8: bundle lib/claude_run.MANIFEST.sha256 at exact source commit f8a39d69"
     },
     "flow-repair/lib/claude_run.py": {
       "baseline": null,
@@ -2578,8 +2578,8 @@
         "5920834b3115653a528167ad490cfadd73f72459dd13555f730299b50509bdcd",
         420
       ],
-      "source_commit": "04b1ff510e3ba696a788a8d7dd5a4c35a9ac52b1",
-      "reason": "CPP #2061 Pass 3: bundle hardened lib/claude_run.py, lib/claude_run.MANIFEST.sha256, scripts/claude-run.py, and scripts/flow-helpers-install.sh with derived PROVENANCE.md/SHA256SUMS"
+      "source_commit": "f8a39d6902236d0f3582c5c517e56b77b7219c30",
+      "reason": "CPP #2061 Pass 8: bundle lib/claude_run.py at exact source commit f8a39d69"
     },
     "flow-repair/lib/copilot.py": {
       "baseline": null,
@@ -2662,20 +2662,20 @@
         420
       ],
       "candidate": [
-        "49f9f496c8635efdbf68500231857b1db28849cbfe934f117cb842301c7b7bf5",
+        "ce97f667b8318e12fa156b169953c95598638afc0e8d73f1510762a56f31f07d",
         420
       ],
-      "source_commit": "50fc5a1455b16fb2051de80c08d10de2489cf1f3",
-      "reason": "Issue #1886: bundle hardened lib/counter_model/agy.py, adapter.py, __init__.py, and MANIFEST.sha256"
+      "source_commit": "fc73a0e6e64ec4aee4a762f4218db54b7ca45659",
+      "reason": "CPP #2061 Pass 8: derived scripts/SHA256SUMS generated from commit fc73a0e6"
     },
     "flow-repair/scripts/claude-run.py": {
       "baseline": null,
       "candidate": [
-        "634aff8596b18f513e1d9791f0c51cce41a6f5883bdd1b0f44f980e06c47fd6e",
+        "12e544d7cf992ff96a2e471bc2839e0dca30136ac2ced87309529225b9d54b3d",
         493
       ],
-      "source_commit": "04b1ff510e3ba696a788a8d7dd5a4c35a9ac52b1",
-      "reason": "CPP #2061 Pass 3: bundle hardened lib/claude_run.py, lib/claude_run.MANIFEST.sha256, scripts/claude-run.py, and scripts/flow-helpers-install.sh with derived PROVENANCE.md/SHA256SUMS"
+      "source_commit": "fc73a0e6e64ec4aee4a762f4218db54b7ca45659",
+      "reason": "CPP #2061 Pass 8: bundle scripts/claude-run.py at exact source commit fc73a0e6"
     },
     "flow-repair/scripts/codex-auto-run.sh": {
       "baseline": null,
@@ -2719,11 +2719,11 @@
         493
       ],
       "candidate": [
-        "b3d6aebb93c38120d5e43cf19bfb15fd29ca18e48112476f2d2f07929409537d",
+        "76b90a10a6916bf3bf880641f7c7a8b81c43164211baea0a956127f22336cce7",
         493
       ],
-      "source_commit": "d2fbe78821c6e3ad48117668ae7c02d9de68d576",
-      "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
+      "source_commit": "fc73a0e6e64ec4aee4a762f4218db54b7ca45659",
+      "reason": "CPP #2061 Pass 8: bundle scripts/flow-helpers-install.sh at exact source commit fc73a0e6"
     },
     "flow-repair/scripts/flow-worktree-guard.sh": {
       "baseline": null,
