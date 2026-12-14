@@ -480,6 +480,17 @@
 #                            `wake=PASSIVE` (counted into FLOW_WAVE_WATCH_UNARMED)
 #                            when no `codex` CLI is on this host to queue with.
 #
+# AGY wake route (#2057), emitted by register/get:
+#   FLOW_WAVE_AGY_CONVERSATION  the Antigravity conversation id this role
+#                            registered from (ANTIGRAVITY_CONVERSATION_ID,
+#                            MEASURED on every registration, never preserved
+#                            or declared), or '-' outside an AGY session.
+#                            Self-derives `agy:<id>` when no Claude socket
+#                            matches. Roster renders `wake=agy-watch` while a
+#                            live background `watch --peek` is polling, or
+#                            `wake=PASSIVE(agy, no watch armed)` (counted into
+#                            FLOW_WAVE_WATCH_UNARMED) when no watch is armed.
+#
 #   FLOW_WAVE_BOOTSTRAP      ok | deadlock. `deadlock` on register/get/list
 #                            means the address in question is "unknown", so
 #                            `verify` CANNOT fire: it needs an observed from=,
@@ -530,13 +541,91 @@ set -uo pipefail
 # Exit status on stderr, last thing written, so it survives `| tail` (issue #1031).
 trap 'printf "FLOW_WAVE_EXIT=%d\n" "$?" >&2' EXIT
 
+#: AGY identity helpers (#2057). Measured on agy 1.5.30 (2026-12-14):
+#: ANTIGRAVITY_CONVERSATION_ID identifies the AGY session, and each run_command
+#: executes in a short-lived bash child of the long-lived `agy` process.
+#: Rejects empty strings, leading '-' (including sentinel '-'), and unsafe chars.
+valid_agy_conversation_id() {
+  local v="${1:-}"
+  case "$v" in
+    ""|-*|*[!0-9A-Za-z-]*) return 1 ;;
+  esac
+  [ "${#v}" -le 64 ] || return 1
+  return 0
+}
+
+self_agy_conversation() {
+  valid_agy_conversation_id "${ANTIGRAVITY_CONVERSATION_ID:-}" || return 0
+  printf '%s' "$ANTIGRAVITY_CONVERSATION_ID"
+}
+
+agy_conv_from_addr() {
+  case "${1:-}" in
+    agy:*)
+      local c="${1#agy:}"
+      valid_agy_conversation_id "$c" && printf '%s' "$c"
+      ;;
+  esac
+}
+
+#: Resolve the long-lived `agy` ancestor PID, or return '-' rather than silently
+#: recording a transient shell PID that dies on exit (#2057). Validates
+#: FLOW_WAVE_AGY_ANCESTOR_PID / FLOW_WAVE_AGY_PID strictly as positive integers.
+SELF_AGY_PID_INVALID=""
+resolve_agy_pid() {
+  local override=""
+  if [ -n "${FLOW_WAVE_AGY_ANCESTOR_PID+x}" ] && [ -n "$FLOW_WAVE_AGY_ANCESTOR_PID" ]; then
+    override="$FLOW_WAVE_AGY_ANCESTOR_PID"
+  elif [ -n "${FLOW_WAVE_AGY_PID+x}" ] && [ -n "$FLOW_WAVE_AGY_PID" ]; then
+    override="$FLOW_WAVE_AGY_PID"
+  fi
+  if [ -n "$override" ]; then
+    case "$override" in
+      ''|0*|*[!0-9]*)
+        printf '%s' "-"
+        return 0
+        ;;
+    esac
+    printf '%s' "$override"
+    return 0
+  fi
+  local pid="$PPID" hops=0 comm=""
+  while [ -n "$pid" ] && [ "$pid" -gt 1 ] 2>/dev/null && [ "$hops" -lt 10 ]; do
+    if [ -r "/proc/$pid/comm" ]; then
+      comm="$(cat "/proc/$pid/comm" 2>/dev/null)"
+    else
+      comm="$(ps -o comm= -p "$pid" 2>/dev/null | tr -d ' ')"
+    fi
+    if [ "$comm" = "agy" ]; then
+      printf '%s' "$pid"
+      return 0
+    fi
+    if [ -r "/proc/$pid/status" ]; then
+      pid="$(awk '/^PPid:/{print $2}' "/proc/$pid/status" 2>/dev/null)"
+    else
+      pid="$(ps -o ppid= -p "$pid" 2>/dev/null | tr -d ' ')"
+    fi
+    hops=$((hops + 1))
+  done
+  printf '%s' "-"
+}
+
 UID_NUM="$(id -u)"
 REG_DIR="${FLOW_WAVE_REGISTRY_DIR:-${XDG_RUNTIME_DIR:-/run/user/$UID_NUM}/cc-flow-wave}"
 REG_FILE="$REG_DIR/registry.json"
 LOCK_FILE="$REG_DIR/registry.lock"
 SOCK_DIR="${FLOW_WAVE_SOCK_DIR:-/run/user/$UID_NUM/cc-socks}"
+RAW_CLAUDE_SESS="${CLAUDE_CODE_SESSION_ID:-}"
+SELF_AGY_CONV="$(self_agy_conversation)"
+if [ -n "${FLOW_WAVE_AGY_ANCESTOR_PID:-}" ] || [ -n "${FLOW_WAVE_AGY_PID:-}" ]; then
+  _ov="${FLOW_WAVE_AGY_ANCESTOR_PID:-${FLOW_WAVE_AGY_PID:-}}"
+  case "$_ov" in
+    ''|0*|*[!0-9]*) SELF_AGY_PID_INVALID="$_ov" ;;
+  esac
+  unset _ov
+fi
 SELF_PID="${CLAUDE_PID:-$PPID}"
-SELF_SESSION="${CLAUDE_CODE_SESSION_ID:--}"
+SELF_SESSION="${RAW_CLAUDE_SESS:--}"
 SELF_HOST="${FLOW_WAVE_HOST:-${HOSTNAME:-$(hostname 2>/dev/null || echo unknown)}}"
 NOW="${FLOW_WAVE_NOW:-$(date +%s)}"
 
@@ -744,6 +833,8 @@ emit() {
   echo "FLOW_WAVE_MISMATCH=${E_MISMATCH:--}"
   echo "FLOW_WAVE_BOOTSTRAP=${E_BOOTSTRAP:--}"
   echo "FLOW_WAVE_CODEX_THREAD=${E_CODEX_THREAD:--}"
+  echo "FLOW_WAVE_AGY_CONVERSATION=${E_AGY_CONV:--}"
+  echo "FLOW_WAVE_AGY_ANCESTRY=${E_AGY_ANCESTRY:--}"
   echo "FLOW_WAVE: $1"
 }
 
@@ -777,6 +868,69 @@ codex_wake_of() {
   else
     echo passive
   fi
+}
+
+#: agy_conversation_of ENTRY -> the recorded AGY conversation id, or ''.
+agy_conversation_of() {
+  printf '%s' "$1" | jq -r '.agy_conversation // ""'
+}
+
+#: agy_wake_of ENTRY ROLE WATCH_STATE MAILBOX_IN_USE -> none | watch | passive | unknown (#2057).
+#: Measured on agy 1.5.30 (2026-12-14): no external `agy queue` CLI exists, but
+#: an AGY-owned background `watch --peek` wakes the idle AGY session on task exit.
+#: Requires a live `watch --peek` process whose own environment carries THIS
+#: role's exact `agy_conversation` (excluding unrelated shells, other AGY
+#: conversations, `--consume` watchers, and detached `supervise` daemons) plus
+#: a fresh heartbeat. Otherwise reports `passive` (or `unknown` if unreadable).
+agy_wake_of() {
+  local conv role ws in_use rc
+  conv="$(agy_conversation_of "$1")"
+  [ -n "$conv" ] || { echo none; return; }
+  role="$2"; ws="$3"; in_use="$4"
+  if [ "$in_use" -ne 1 ]; then
+    echo passive
+    return
+  fi
+  case "$ws" in
+    unknown) echo unknown; return ;;
+    armed|no-wake|wake-unknown)
+      mailbox_watch_has_agy_conv "$role" "$conv"
+      rc=$?
+      case "$rc" in
+        0) echo watch ;;
+        2) echo unknown ;;
+        *) echo passive ;;
+      esac
+      ;;
+    *) echo passive ;;
+  esac
+}
+
+#: Ownership identity check (#2057): an AGY-owned registration (`session=agy:*`)
+#: is owned ONLY by the exact same AGY conversation - a non-AGY caller (including
+#: codex with SELF_SESSION=-) or another AGY conversation sharing one host+PID is
+#: NEVER the same owner, and conversely an AGY caller does not own a non-AGY
+#: registration via shared PID. For non-AGY registrations, session equality is
+#: decisive when both sides carry a session ID, falling back to same-host PID
+#: equality otherwise.
+is_same_owner() {
+  local cur_sess="$1" cur_pid="$2" cur_host="$3"
+  case "$cur_sess" in
+    agy:*)
+      [ "$SELF_SESSION" = "$cur_sess" ]
+      return $?
+      ;;
+  esac
+  case "$SELF_SESSION" in
+    agy:*)
+      return 1
+      ;;
+  esac
+  if [ -n "$cur_sess" ] && [ "$cur_sess" != "-" ] && [ -n "$SELF_SESSION" ] && [ "$SELF_SESSION" != "-" ]; then
+    [ "$cur_sess" = "$SELF_SESSION" ]
+    return $?
+  fi
+  [ "$cur_pid" = "$SELF_PID" ] && [ "$cur_host" = "$SELF_HOST" ]
 }
 
 # pid_state PID -> alive | zombie | gone | unknown, for a pid on THIS host.
@@ -958,6 +1112,11 @@ derive_self_address() {
   DERIVED_ADDR="unknown"
   DERIVED_REASON="-"
   if [ ! -d "$SOCK_DIR" ]; then
+    if [ -n "$SELF_AGY_CONV" ] && [ -z "${CLAUDE_CODE_SESSION_ID:-}" ] && [ -z "${CODEX_THREAD_ID:-}" ]; then
+      DERIVED_ADDR="agy:$SELF_AGY_CONV"
+      DERIVED_REASON="-"
+      return 0
+    fi
     DERIVED_REASON="no-sock-dir"
     return 0
   fi
@@ -976,6 +1135,11 @@ derive_self_address() {
     fi
     hops=$((hops + 1))
   done
+  if [ -n "$SELF_AGY_CONV" ] && [ -z "${CLAUDE_CODE_SESSION_ID:-}" ] && [ -z "${CODEX_THREAD_ID:-}" ]; then
+    DERIVED_ADDR="agy:$SELF_AGY_CONV"
+    DERIVED_REASON="-"
+    return 0
+  fi
   DERIVED_REASON="no-match"
 }
 
@@ -1259,6 +1423,14 @@ _liveness_compute() {
   # pid table is deliberately never consulted: a local pid with the same number
   # says nothing about the remote process.
   if [ "$host" != "$SELF_HOST" ]; then echo "unknown other-host"; return; fi
+
+  # An AGY registration whose `agy` ancestor could not be resolved records
+  # pid='-' and agy_ancestry='unresolved' rather than a transient shell PID
+  # (#2057). Report that honestly as `unknown`, never `live` and never `stale`.
+  if [ "$pid" = "-" ] && [ "$(printf '%s' "$e" | jq -r '.agy_ancestry // ""')" = "unresolved" ]; then
+    echo "unknown agy-ancestry-unresolved"
+    return
+  fi
 
   st="$(pid_state "$pid")"
   case "$st" in
@@ -2152,6 +2324,26 @@ mailbox_watch_session_watchers() {
     jq -r --arg r "$1" '(.watches // []) | map(select(.role == $r)) | (.[0].session_watchers // "-") | tostring'
 }
 
+# mailbox_watch_has_agy_conv ROLE CONV -> 0 if a live `watch --peek` process
+# owned by CONV is watching ROLE, 1 if not, 2 if watcher provenance is
+# unavailable (null / missing). (#2057)
+mailbox_watch_has_agy_conv() {
+  local role="$1" conv="$2" res
+  [ -n "$MAILBOX_JSON" ] && [ "$MAILBOX_IN_USE" -eq 1 ] || return 1
+  res="$(printf '%s' "$MAILBOX_JSON" | jq -r --arg r "$role" --arg c "$conv" '
+    (.watches // []) | map(select(.role == $r)) | .[0] as $w |
+    if $w == null then "no"
+    elif ($w | has("agy_peek_conversations") | not) or ($w.agy_peek_conversations == null) then "unknown"
+    elif ($w.agy_peek_conversations | index($c)) != null then "yes"
+    else "no" end
+  ' 2>/dev/null)"
+  case "$res" in
+    yes)     return 0 ;;
+    unknown) return 2 ;;
+    *)       return 1 ;;
+  esac
+}
+
 # mailbox_watch_age ROLE -> seconds since the last heartbeat, '-' when none.
 mailbox_watch_age() {
   [ -n "$MAILBOX_JSON" ] || { echo '-'; return; }
@@ -2724,6 +2916,15 @@ while [ "$#" -gt 0 ]; do
     --merge-strict=*) P_MERGE_STRICT="${1#--merge-strict=}"; P_MERGE_STRICT_SET=1 ;;
     --deploy-policy) [ "$#" -ge 2 ] || usage_fail "--deploy-policy requires a value"; P_DEPLOY="$2"; P_DEPLOY_SET=1; shift ;;
     --deploy-policy=*) P_DEPLOY="${1#--deploy-policy=}"; P_DEPLOY_SET=1 ;;
+    --)
+      shift
+      [ "$#" -le 1 ] || usage_fail "unexpected argument: $2"
+      if [ "$#" -eq 1 ]; then
+        [ -z "$ROLE" ] || usage_fail "unexpected argument: $1"
+        ROLE="$1"
+      fi
+      break
+      ;;
     --*) usage_fail "unknown option: $1" ;;
     *)
       [ -z "$ROLE" ] || usage_fail "unexpected argument: $1"
@@ -2931,6 +3132,94 @@ case "$VERB" in
 
   register)
     [ -n "$ROLE" ] || usage_fail "register requires a role"
+    # Resolve ONE authoritative harness runtime (agy | codex | claude | none)
+    # up front (#2057 Pass 3), then derive SELF_SESSION, SELF_PID, ancestry,
+    # and stored transport identity exclusively from that single runtime.
+    _raw_codex="$(self_codex_thread)"
+    _raw_agy="$SELF_AGY_CONV"
+    _raw_claude="$RAW_CLAUDE_SESS"
+    _drv_head="$(printf '%s' "${P_DRIVER:-}" | awk '{print $1}' | sed 's|^/||' | tr '[:upper:]' '[:lower:]')"
+    ACTIVE_RUNTIME="none"
+    case "$_drv_head" in
+      agy|agy:auto|antigravity|antigravity:auto)
+        # --driver agy ALWAYS requires a valid non-empty ANTIGRAVITY_CONVERSATION_ID
+        # (never silently fall back to SESSION=- / SOCKET=unknown on empty/unset).
+        if [ -z "$_raw_agy" ]; then
+          usage_fail "--driver agy requires a valid non-empty ANTIGRAVITY_CONVERSATION_ID (must match ^[0-9A-Za-z][0-9A-Za-z-]{0,63}\$)"
+        fi
+        ACTIVE_RUNTIME="agy"
+        ;;
+      codex|codex:auto)
+        ACTIVE_RUNTIME="codex"
+        ;;
+      flow|flow:auto)
+        ACTIVE_RUNTIME="claude"
+        ;;
+      *)
+        if [ -n "${ANTIGRAVITY_CONVERSATION_ID:-}" ] && [ -z "$_raw_agy" ]; then
+          usage_fail "invalid ANTIGRAVITY_CONVERSATION_ID (must match ^[0-9A-Za-z][0-9A-Za-z-]{0,63}\$)"
+        fi
+        # Whenever ANTIGRAVITY_CONVERSATION_ID is present alongside another
+        # harness's identity (CODEX_THREAD_ID and/or CLAUDE_CODE_SESSION_ID)
+        # without a disambiguating --driver, refuse instead of silently
+        # guessing or recording split-brain state (#2057). Pure non-AGY
+        # environments keep the pre-#2057 Codex/Claude precedence unchanged.
+        if [ -n "$_raw_agy" ] && { [ -n "$_raw_codex" ] || [ -n "$_raw_claude" ]; }; then
+          _rt_names="ANTIGRAVITY_CONVERSATION_ID"
+          [ -n "$_raw_codex" ] && _rt_names="$_rt_names, CODEX_THREAD_ID"
+          [ -n "$_raw_claude" ] && _rt_names="$_rt_names, CLAUDE_CODE_SESSION_ID"
+          usage_fail "ambiguous mixed runtime environment ($_rt_names are set). Pass --driver agy, --driver codex:auto, or --driver flow:auto (or unset inherited runtime variables) so one runtime is authoritative (#2057)"
+        fi
+        if [ -n "$_raw_agy" ]; then
+          ACTIVE_RUNTIME="agy"
+        elif [ -n "$_raw_codex" ]; then
+          ACTIVE_RUNTIME="codex_legacy"
+        elif [ -n "$_raw_claude" ]; then
+          ACTIVE_RUNTIME="claude"
+        fi
+        unset _rt_names
+        ;;
+    esac
+    unset _drv_head
+
+    REG_CODEX_THREAD=""
+    REG_AGY_CONV=""
+    REG_AGY_ANCESTRY="-"
+    case "$ACTIVE_RUNTIME" in
+      agy)
+        if [ -n "$SELF_AGY_PID_INVALID" ]; then
+          usage_fail "invalid FLOW_WAVE_AGY_ANCESTOR_PID '$SELF_AGY_PID_INVALID' (must be a positive integer)"
+        fi
+        REG_AGY_CONV="$_raw_agy"
+        SELF_SESSION="agy:$REG_AGY_CONV"
+        SELF_PID="$(resolve_agy_pid)"
+        if [ "$SELF_PID" = "-" ]; then
+          REG_AGY_ANCESTRY="unresolved"
+          echo "flow-wave-registry: WARNING - ANTIGRAVITY_CONVERSATION_ID is set, but no live 'agy' ancestor process was found; recording pid=- (liveness will read unknown until registered inside a live AGY session or with FLOW_WAVE_AGY_ANCESTOR_PID) (#2057)." >&2
+        else
+          REG_AGY_ANCESTRY="resolved"
+        fi
+        ;;
+      codex)
+        REG_CODEX_THREAD="$_raw_codex"
+        SELF_PID="${CLAUDE_PID:-$PPID}"
+        SELF_SESSION="-"
+        ;;
+      codex_legacy)
+        REG_CODEX_THREAD="$_raw_codex"
+        SELF_PID="${CLAUDE_PID:-$PPID}"
+        SELF_SESSION="${_raw_claude:--}"
+        ;;
+      claude)
+        SELF_PID="${CLAUDE_PID:-$PPID}"
+        SELF_SESSION="${_raw_claude:--}"
+        ;;
+      none)
+        SELF_PID="${CLAUDE_PID:-$PPID}"
+        SELF_SESSION="-"
+        ;;
+    esac
+    unset _raw_codex _raw_agy _raw_claude
     if [ -n "$A_REPO" ]; then
       abs_repo="$(cd "$A_REPO" 2>/dev/null && pwd -P)"
       [ -n "$abs_repo" ] && A_REPO="$abs_repo"
@@ -2945,12 +3234,47 @@ case "$VERB" in
     KEEP_VERIFIED=false
     KEEP_FILLED=false
     KEEP_MISMATCH=false
+    if [ -n "$SOCK" ] && [ -n "${P_DRIVER:-}" ]; then
+      _drv_sock_head="$(printf '%s' "$P_DRIVER" | awk '{print $1}' | sed 's|^/||' | tr '[:upper:]' '[:lower:]')"
+      case "$_drv_sock_head" in
+        agy|agy:auto|antigravity|antigravity:auto)
+          case "$SOCK" in
+            "agy:$REG_AGY_CONV") ;;
+            agy:*)
+              usage_fail "contradictory --driver '$P_DRIVER' and --socket '$SOCK': does not match ANTIGRAVITY_CONVERSATION_ID 'agy:$REG_AGY_CONV' (#2057)"
+              ;;
+            *)
+              usage_fail "contradictory --driver '$P_DRIVER' and --socket '$SOCK': --driver agy requires an agy:<conversation-id> address (#2057)"
+              ;;
+          esac
+          ;;
+        flow|flow:auto|codex|codex:auto|qwen|qwen:auto|gemma|gemma:auto)
+          case "$SOCK" in
+            agy:*)
+              usage_fail "contradictory --driver '$P_DRIVER' and --socket '$SOCK': non-AGY driver cannot register an agy:* transport address (#2057)"
+              ;;
+          esac
+          ;;
+      esac
+      unset _drv_sock_head
+    fi
     if [ -z "$SOCK" ]; then
-      derive_self_address
-      SOCK="$DERIVED_ADDR"
-      SOCK_REASON="$DERIVED_REASON"
-      SOCK_SOURCE=self
-      [ "$SOCK" = "unknown" ] && SOCK_SOURCE=unknown
+      if [ "$ACTIVE_RUNTIME" = "agy" ]; then
+        SOCK="agy:$REG_AGY_CONV"
+        SOCK_REASON="-"
+        SOCK_SOURCE=self
+      else
+        # Non-AGY registration must not derive agy:<id> from an inherited var.
+        _saved_agy_conv="$SELF_AGY_CONV"
+        SELF_AGY_CONV=""
+        derive_self_address
+        SELF_AGY_CONV="$_saved_agy_conv"
+        unset _saved_agy_conv
+        SOCK="$DERIVED_ADDR"
+        SOCK_REASON="$DERIVED_REASON"
+        SOCK_SOURCE=self
+        [ "$SOCK" = "unknown" ] && SOCK_SOURCE=unknown
+      fi
     fi
     # self_socket records what THIS registration asserted about itself, so a
     # preserved address (below) does not masquerade as a fresh derivation.
@@ -2960,15 +3284,11 @@ case "$VERB" in
     if [ "$CUR" != "null" ]; then
       CUR_PID="$(printf '%s' "$CUR" | jq -r '.pid // "-"')"
       CUR_SESSION="$(printf '%s' "$CUR" | jq -r '.session // "-"')"
+      CUR_HOST="$(printf '%s' "$CUR" | jq -r '.host // "-"')"
       CUR_LIVE="$(liveness_of "$CUR")"
       CUR_BASIS="$(liveness_basis_of "$CUR")"
       SAME_OWNER=0
-      [ "$CUR_SESSION" != "-" ] && [ "$CUR_SESSION" = "$SELF_SESSION" ] && SAME_OWNER=1
-      # A pid is a per-host number (#1014 Part 2, counter-model review): the same
-      # pid on another host is a DIFFERENT process, and matching it alone would
-      # let a caller that happens to share a remote holder's pid skip the
-      # other-host refusal. The session id is global, so it needs no host.
-      [ "$CUR_PID" = "$SELF_PID" ] && [ "$(printf '%s' "$CUR" | jq -r '.host // "-"')" = "$SELF_HOST" ] && SAME_OWNER=1
+      is_same_owner "$CUR_SESSION" "$CUR_PID" "$CUR_HOST" && SAME_OWNER=1
       # An ALLOW-LIST of states that release the role, never a deny-list of
       # states that hold it (#869). `!= stale` would read a brand-new state as
       # takeable, which is this issue's own defect - weaker evidence beating
@@ -3015,10 +3335,22 @@ case "$VERB" in
       # An explicit --socket is operator intent and always wins.
       CUR_SOCK="$(printf '%s' "$CUR" | jq -r '.socket // "unknown"')"
       if [ "$SOCK" = "unknown" ] && [ "$CUR_SOCK" != "unknown" ]; then
-        SOCK="$CUR_SOCK"
-        SOCK_SOURCE=preserved
-        echo "flow-wave-registry: self-derivation returned unknown ($DERIVED_REASON) - KEEPING the recorded address '$CUR_SOCK'." >&2
-        echo "  A known address outranks a failed derivation; re-registering never downgrades one to 'unknown' (#672)." >&2
+        # Never preserve a departed AGY owner's `agy:<id>` address across a
+        # non-AGY takeover (#2057): a Claude/Codex session taking over a stale
+        # AGY role must not inherit its conversation address.
+        _can_preserve=1
+        case "$CUR_SOCK" in
+          agy:*)
+            [ "$SAME_OWNER" -eq 1 ] && [ -n "$REG_AGY_CONV" ] || _can_preserve=0
+            ;;
+        esac
+        if [ "$_can_preserve" -eq 1 ]; then
+          SOCK="$CUR_SOCK"
+          SOCK_SOURCE=preserved
+          echo "flow-wave-registry: self-derivation returned unknown ($DERIVED_REASON) - KEEPING the recorded address '$CUR_SOCK'." >&2
+          echo "  A known address outranks a failed derivation; re-registering never downgrades one to 'unknown' (#672)." >&2
+        fi
+        unset _can_preserve
       fi
       # Re-registration is the DOCUMENTED cheap re-brief (#670 makes it routine),
       # so it must not silently rewrite what the transport already established
@@ -3148,6 +3480,18 @@ case "$VERB" in
       (if $issue_set == "1" then $issue elif $was_released then "" else ($prev.issue // "") end) as $effective_issue |
       (if $repo_set == "1" then $repo else ($prev.repo // "") end) as $effective_repo |
       ($was_released or ($prev.issue // "") != $effective_issue or ($prev.repo // "") != $effective_repo) as $moved |
+      # Clear incompatible inherited driver on ownership change (#2057 Pass 4)
+      # so e.g. a Claude worker taking over a released/stale AGY role without
+      # --driver does not inherit driver=agy and get watch --consume refused.
+      ((($prev.driver // "") | sub("^[[:space:]]+"; "") | sub("[[:space:]].*$"; "") | sub("^/"; "") | ascii_downcase)) as $prev_drv_head |
+      (
+        $same_owner == "0" and (
+          (($prev_drv_head == "agy" or $prev_drv_head == "agy:auto" or $prev_drv_head == "antigravity" or $prev_drv_head == "antigravity:auto") and $runtime != "agy")
+          or ($runtime == "agy" and $prev_drv_head != "" and $prev_drv_head != "agy" and $prev_drv_head != "agy:auto" and $prev_drv_head != "antigravity" and $prev_drv_head != "antigravity:auto")
+          or (($prev_drv_head == "codex" or $prev_drv_head == "codex:auto") and $runtime == "claude")
+          or (($prev_drv_head == "flow" or $prev_drv_head == "flow:auto") and ($runtime == "codex" or $runtime == "codex_legacy"))
+        )
+      ) as $clear_drv |
       .[$w].roles[$r] = {
         socket: $sock, self_socket: $selfsock, pid: ($pid | tonumber? // $pid),
         pid_started: $pidstarted,
@@ -3159,7 +3503,7 @@ case "$VERB" in
         permission_mode: (if $perm_set  == "1" then $perm  else ($prev.permission_mode // "") end),
         files:           (if $files_set == "1" then $files elif $moved then "" else ($prev.files // "") end),
         capacity:        (if $cap_set   == "1" then $cap   else ($prev.capacity // "") end),
-        driver:          (if $drv_set   == "1" then $drv   else ($prev.driver // "") end),
+        driver:          (if $drv_set   == "1" then $drv elif $clear_drv then "" else ($prev.driver // "") end),
         #: MEASURED EVERY REGISTRATION, never preserved from $prev (#959). The
         #: role-level facts above are preserved because they describe a GRANT
         #: the session was given; this describes WHERE THE PROCESS IS, and a
@@ -3170,9 +3514,11 @@ case "$VERB" in
         vantage:         $vantage,
         vantage_source:  $vsource,
         vantage_basis:   $vbasis,
-        #: MEASURED EVERY REGISTRATION like vantage (#2072): which harness
+        #: MEASURED EVERY REGISTRATION like vantage (#2072, #2057): which harness
         #: process holds the role now, not which one held it before.
-        codex_thread:    $codexthread,
+        codex_thread:     $codexthread,
+        agy_conversation: $agyconv,
+        agy_ancestry:     $agyancestry,
         #: Written only as a COMPLETE observation, and identity is (repo, pr) -
         #: not pr alone, or repository B #5 would increment repository A #5.
         pr:       (if $obs == "1" then $pr   elif $moved or $clearpr == "1" then "" else ($prev.pr // "") end),
@@ -3230,8 +3576,10 @@ case "$VERB" in
       --arg cap "$A_CAPACITY" --arg cap_set "$A_CAPACITY_SET" \
       --arg pr "$A_PR" --arg base "$A_BASE" --arg diff "$A_DIFF" --arg obs "$A_OBS" \
       --arg drv "$P_DRIVER" --arg drv_set "$P_DRIVER_SET" \
+      --arg same_owner "${SAME_OWNER:-0}" --arg runtime "$ACTIVE_RUNTIME" \
       --arg vantage "$V_VANTAGE" --arg vsource "$V_SOURCE" --arg vbasis "$V_BASIS" \
-      --arg polrev "$POL_REV" --arg codexthread "$(self_codex_thread)" \
+      --arg polrev "$POL_REV" --arg codexthread "$REG_CODEX_THREAD" \
+      --arg agyconv "$REG_AGY_CONV" --arg agyancestry "$REG_AGY_ANCESTRY" \
       --arg now "$NOW"
     # Honest failure surface (#672): name the CAUSE, and never promise a verify
     # step that cannot fire. `verify` needs a transport-observed from=, which
@@ -3491,8 +3839,15 @@ case "$VERB" in
         echo "  Install the helper family with /flow:repair to record it." >&2
         ;;
     esac
-    E_SOCKET="$SOCK"; E_PID="$SELF_PID"; E_SESSION="$SELF_SESSION"; E_LIVE=live; E_BASIS=self
-    E_CODEX_THREAD="$(self_codex_thread)"
+    E_SOCKET="$SOCK"; E_PID="$SELF_PID"; E_SESSION="$SELF_SESSION"
+    if [ -n "$REG_AGY_CONV" ] && [ "$REG_AGY_ANCESTRY" = "unresolved" ]; then
+      E_LIVE=unknown; E_BASIS=agy-ancestry-unresolved
+    else
+      E_LIVE=live; E_BASIS=self
+    fi
+    E_CODEX_THREAD="$REG_CODEX_THREAD"
+    E_AGY_CONV="$REG_AGY_CONV"
+    E_AGY_ANCESTRY="$REG_AGY_ANCESTRY"
     E_VERIFIED="$KEEP_VERIFIED"; E_MISMATCH="$KEEP_MISMATCH"
     E_SOURCE="$SOCK_SOURCE"; E_REASON="$SOCK_REASON"
     emit "$VERDICT"
@@ -3514,6 +3869,8 @@ case "$VERB" in
     E_VERIFIED="$(printf '%s' "$CUR" | jq -r '.verified // false')"
     E_MISMATCH="$(printf '%s' "$CUR" | jq -r '.address_mismatch // false')"
     E_CODEX_THREAD="$(printf '%s' "$CUR" | jq -r '.codex_thread // ""')"
+    E_AGY_CONV="$(printf '%s' "$CUR" | jq -r '.agy_conversation // ""')"
+    E_AGY_ANCESTRY="$(printf '%s' "$CUR" | jq -r '.agy_ancestry // ""')"
     # `get` is what a session runs to answer "where do I send to this role?".
     # An entry whose socket is 'unknown' cannot answer it, and saying so is the
     # whole point (#672) - the caller would otherwise read a successful-looking
@@ -3591,10 +3948,25 @@ case "$VERB" in
     entry_read_or_die "$CUR"
     [ "$CUR" != "null" ] || { echo "flow-wave-registry: no entry for role '$ROLE' in wave '$WAVE'." >&2; emit unknown; exit 0; }
     RECORDED="$(printf '%s' "$CUR" | jq -r '.socket // "unknown"')"
+    CUR_AGY_CONV="$(printf '%s' "$CUR" | jq -r '.agy_conversation // ""')"
+    OBS_AGY_CONV="$(agy_conv_from_addr "$A_FROM")"
+    # Reconcile agy_conversation with the observed address (#2057): if verify
+    # observes `agy:<id>`, that id becomes canonical for notify/wake checks too;
+    # if it moves off `agy:*` to another transport, clear stale agy_conversation.
+    NEXT_AGY_CONV="$CUR_AGY_CONV"
+    if [ -n "$OBS_AGY_CONV" ]; then
+      NEXT_AGY_CONV="$OBS_AGY_CONV"
+    elif [ -n "$CUR_AGY_CONV" ]; then
+      NEXT_AGY_CONV=""
+    fi
     if [ "$RECORDED" = "$A_FROM" ]; then
       # shellcheck disable=SC2016  # a jq program; $ names are jq variables (#972)
-      with_lock '.[$w].roles[$r].verified = true' --arg w "$WAVE" --arg r "$ROLE"
-      E_SOCKET="$A_FROM"; E_VERIFIED=true; E_MISMATCH=false
+      with_lock '
+        .[$w].roles[$r].verified = true |
+        .[$w].roles[$r].agy_conversation = $agyconv |
+        (if $agyconv != "" then .[$w].roles[$r].codex_thread = "" else . end)' \
+        --arg w "$WAVE" --arg r "$ROLE" --arg agyconv "$NEXT_AGY_CONV"
+      E_SOCKET="$A_FROM"; E_VERIFIED=true; E_MISMATCH=false; E_AGY_CONV="$NEXT_AGY_CONV"
       emit verified
       exit 0
     fi
@@ -3612,11 +3984,13 @@ case "$VERB" in
         .[$w].roles[$r].socket = $obs |
         .[$w].roles[$r].verified = true |
         .[$w].roles[$r].address_filled = true |
-        .[$w].roles[$r].address_mismatch = false' \
-        --arg w "$WAVE" --arg r "$ROLE" --arg obs "$A_FROM"
+        .[$w].roles[$r].address_mismatch = false |
+        .[$w].roles[$r].agy_conversation = $agyconv |
+        (if $agyconv != "" then .[$w].roles[$r].codex_thread = "" else . end)' \
+        --arg w "$WAVE" --arg r "$ROLE" --arg obs "$A_FROM" --arg agyconv "$NEXT_AGY_CONV"
       echo "flow-wave-registry: role '$ROLE' had no address; the transport observed '$A_FROM' and it is now canonical." >&2
       echo "  Nothing to investigate - self-derivation failed at register time and observation supplied the address (the documented fallback)." >&2
-      E_SOCKET="$A_FROM"; E_VERIFIED=true; E_MISMATCH=false
+      E_SOCKET="$A_FROM"; E_VERIFIED=true; E_MISMATCH=false; E_AGY_CONV="$NEXT_AGY_CONV"
       E_SOURCE=observed
       emit address_filled
       exit 0
@@ -3630,11 +4004,13 @@ case "$VERB" in
     with_lock '
       .[$w].roles[$r].socket = $obs |
       .[$w].roles[$r].verified = true |
-      .[$w].roles[$r].address_mismatch = true' \
-      --arg w "$WAVE" --arg r "$ROLE" --arg obs "$A_FROM"
+      .[$w].roles[$r].address_mismatch = true |
+      .[$w].roles[$r].agy_conversation = $agyconv |
+      (if $agyconv != "" then .[$w].roles[$r].codex_thread = "" else . end)' \
+      --arg w "$WAVE" --arg r "$ROLE" --arg obs "$A_FROM" --arg agyconv "$NEXT_AGY_CONV"
     echo "flow-wave-registry: WARNING - role '$ROLE' self-reported '$RECORDED' but the transport observed '$A_FROM'." >&2
     echo "  The OBSERVED address is now canonical (self-derivation is bootstrap only). Investigate the discrepancy." >&2
-    E_SOCKET="$A_FROM"; E_VERIFIED=true; E_MISMATCH=true
+    E_SOCKET="$A_FROM"; E_VERIFIED=true; E_MISMATCH=true; E_AGY_CONV="$NEXT_AGY_CONV"
     E_SOURCE=observed
     emit mismatch-corrected
     exit 0
@@ -3647,10 +4023,43 @@ case "$VERB" in
     [ "$CUR" != "null" ] || { emit free; exit 0; }
     CUR_PID="$(printf '%s' "$CUR" | jq -r '.pid // "-"')"
     CUR_SESSION="$(printf '%s' "$CUR" | jq -r '.session // "-"')"
+    CUR_HOST="$(printf '%s' "$CUR" | jq -r '.host // "-"')"
+    CUR_CODEX_THREAD="$(printf '%s' "$CUR" | jq -r '.codex_thread // ""')"
+    REL_CODEX_THREAD="$(self_codex_thread)"
+    SELF_AGY_ENV_SET=0
+    [ "${ANTIGRAVITY_CONVERSATION_ID+set}" = "set" ] && SELF_AGY_ENV_SET=1
+    # Match ownership symmetrically across runtimes (#2057 Pass 5/6):
+    # - AGY-owned roles (`session=agy:*`) match ONLY the exact same AGY
+    #   conversation (even when CLAUDE_CODE_SESSION_ID/CODEX_THREAD_ID is
+    #   inherited).
+    # - A present-but-malformed/whitespace/empty ANTIGRAVITY_CONVERSATION_ID
+    #   NEVER falls through to PID-based ownership on release (refuse exit 1).
+    # - Non-AGY roles NEVER match a pure AGY caller via PID fallback; an AGY
+    #   env var only permits release of a non-AGY role when the caller ALSO
+    #   presents the stored non-AGY runtime's own identity (matching
+    #   CODEX_THREAD_ID for a Codex role, or matching CLAUDE_CODE_SESSION_ID
+    #   for a Claude role).
     SAME_OWNER=0
-    [ "$CUR_SESSION" != "-" ] && [ "$CUR_SESSION" = "$SELF_SESSION" ] && SAME_OWNER=1
-    # Host-scoped for the reason given in `register` (#1014 Part 2).
-    [ "$CUR_PID" = "$SELF_PID" ] && [ "$(printf '%s' "$CUR" | jq -r '.host // "-"')" = "$SELF_HOST" ] && SAME_OWNER=1
+    case "$CUR_SESSION" in
+      agy:*)
+        if [ -n "$SELF_AGY_CONV" ] && [ "agy:$SELF_AGY_CONV" = "$CUR_SESSION" ]; then
+          SAME_OWNER=1
+        fi
+        ;;
+      *)
+        if [ "$SELF_AGY_ENV_SET" -eq 1 ]; then
+          if [ -n "$SELF_AGY_CONV" ]; then
+            if [ -n "$CUR_CODEX_THREAD" ] && [ -n "$REL_CODEX_THREAD" ] && [ "$REL_CODEX_THREAD" = "$CUR_CODEX_THREAD" ]; then
+              is_same_owner "$CUR_SESSION" "$CUR_PID" "$CUR_HOST" && SAME_OWNER=1
+            elif [ -n "$CUR_SESSION" ] && [ "$CUR_SESSION" != "-" ] && [ -n "$RAW_CLAUDE_SESS" ] && [ "$RAW_CLAUDE_SESS" = "$CUR_SESSION" ]; then
+              SAME_OWNER=1
+            fi
+          fi
+        else
+          is_same_owner "$CUR_SESSION" "$CUR_PID" "$CUR_HOST" && SAME_OWNER=1
+        fi
+        ;;
+    esac
     CUR_LIVE="$(liveness_of "$CUR")"
     CUR_BASIS="$(liveness_basis_of "$CUR")"
     # Allow-list, for the same reason as `register` above (#869).
@@ -4193,6 +4602,9 @@ case "$VERB" in
         if [ "$(codex_wake_of "$e")" = passive ]; then
           WATCH_UNARMED=$((WATCH_UNARMED + 1))
           WATCH_DEAF="$WATCH_DEAF $r(codex PASSIVE - no codex CLI on this host to queue a wake with)"
+        elif [ "$(codex_wake_of "$e")" = none ] && [ "$(agy_wake_of "$e" "$r" absent 0)" = passive ]; then
+          WATCH_UNARMED=$((WATCH_UNARMED + 1))
+          WATCH_DEAF="$WATCH_DEAF $r(agy PASSIVE - no watch --peek armed; use watch --peek or AGY send_message)"
         fi
       done
     fi
@@ -4216,6 +4628,26 @@ case "$VERB" in
           continue
         fi
         ws="$(mailbox_watch_state "$r")"
+        # An AGY role (#2057) has no external queue CLI on agy 1.5.30, but an
+        # AGY-owned background `watch --peek` matching this exact conversation
+        # wakes the idle session on exit.
+        aw="$(agy_wake_of "$e" "$r" "$ws" 1)"
+        if [ "$aw" != none ]; then
+          case "$aw" in
+            passive)
+              WATCH_UNARMED=$((WATCH_UNARMED + 1))
+              WATCH_DEAF="$WATCH_DEAF $r(agy PASSIVE - no watch --peek armed; use watch --peek or AGY send_message)"
+              ;;
+            unknown)
+              WATCH_UNARMED=$((WATCH_UNARMED + 1))
+              WATCH_DEAF="$WATCH_DEAF $r(agy UNKNOWN - watcher count unreadable)"
+              ;;
+          esac
+          mailbox_never_read "$r" && NEVER_READ="$NEVER_READ $r"
+          u="$(mailbox_box_field "$r" unread)"
+          [ "$u" != "-" ] && UNREAD_TOTAL=$((UNREAD_TOTAL + u)) 2>/dev/null
+          continue
+        fi
         # `dead` joins `absent`/`stale` here (#801): a heartbeat with no live
         # watcher behind it is the case that read `armed` and cost three
         # workers their wave. `unknown` counts too - an unassessable watch is
@@ -4276,11 +4708,24 @@ EOF
         lv="$(liveness_of "$e")"
         lb="$(liveness_basis_of "$e")"
         OUT="$(printf '%s' "$OUT" | jq -c --arg r "$r" --argjson e "$e" --arg lv "$lv" --arg lb "$lb" '.[$r] = ($e + {liveness: $lv, liveness_basis: $lb})')"
-        # `watch` and `mailbox` are computed keys like `liveness`, and appear
-        # ONLY when this wave actually uses the mailbox lane (#778) - so a wave
-        # that never touched it emits byte-identical JSON to pre-#778, the same
-        # promise #687's `unregistered_claims` and #699's `wave_policy` made.
-        [ "$MAILBOX_IN_USE" -eq 1 ] || continue
+        # Emit wake_route for Codex/AGY roles even BEFORE mailbox creation
+        # (#2057) so JSON matches the text roster's wake= column pre-mailbox.
+        if [ "$MAILBOX_IN_USE" -ne 1 ]; then
+          w_route=""
+          case "$(codex_wake_of "$e")" in
+            queue)   w_route=codex-queue ;;
+            passive) w_route=codex-passive ;;
+            none)
+              case "$(agy_wake_of "$e" "$r" absent 0)" in
+                passive) w_route=agy-passive ;;
+              esac
+              ;;
+          esac
+          if [ -n "$w_route" ]; then
+            OUT="$(printf '%s' "$OUT" | jq -c --arg r "$r" --arg wroute "$w_route" '.[$r] += {wake_route: $wroute}')"
+          fi
+          continue
+        fi
         w_state="$(mailbox_watch_state "$r")"; w_age="$(mailbox_watch_age "$r")"
         w_watchers="$(mailbox_watch_watchers "$r")"
         w_sess="$(mailbox_watch_session_watchers "$r")"
@@ -4288,13 +4733,20 @@ EOF
         m_rev="$(mailbox_box_field "$r" rev)"; m_acked="$(mailbox_box_field "$r" acked)"
         m_unr="$(mailbox_box_field "$r" unread)"; m_mt="$(mailbox_box_field "$r" mtime)"
         nr=false; mailbox_never_read "$r" && nr=true
-        # The wake ROUTE (#2072): `shell-watch` reads the watch object below;
-        # a Codex role is `codex-queue` or `codex-passive` and its watch object
-        # decides nothing.
+        # The wake ROUTE (#2072, #2057): `shell-watch` reads the watch object
+        # below; a Codex role is `codex-queue` or `codex-passive`; an AGY role
+        # is `agy-watch`, `agy-passive`, or `agy-unknown`.
         case "$(codex_wake_of "$e")" in
           queue)   w_route=codex-queue ;;
           passive) w_route=codex-passive ;;
-          *)       w_route=shell-watch ;;
+          *)
+            case "$(agy_wake_of "$e" "$r" "$w_state" 1)" in
+              watch)   w_route=agy-watch ;;
+              passive) w_route=agy-passive ;;
+              unknown) w_route=agy-unknown ;;
+              *)       w_route=shell-watch ;;
+            esac
+            ;;
         esac
         OUT="$(printf '%s' "$OUT" | jq -c \
           --arg r "$r" --arg ws "$w_state" --arg wa "$w_age" --arg wc "$w_watchers" \
@@ -4476,29 +4928,43 @@ EOF
         bs="$(brief_state "$(printf '%s' "$e" | jq -r '.policy_rev // 0')" "$POL_REV")"
         [ "$bs" = "stale" ] && extra="$extra brief=STALE"
       fi
-      # A Codex role's wake route (#2072) renders whether or not the mailbox
-      # is in use yet (counter-model review); the in-use block below then
-      # replaces the watch column with it.
+      # A Codex or AGY role's wake route (#2072, #2057) renders whether or not
+      # the mailbox is in use yet; the in-use block below then replaces the
+      # watch column with it.
       if [ "$lv" = "live" ] && [ "$MAILBOX_IN_USE" -ne 1 ]; then
         case "$(codex_wake_of "$e")" in
           queue)   extra="$extra wake=codex-queue" ;;
           passive) extra="$extra wake=PASSIVE(codex, no CLI to queue)" ;;
+          none)
+            case "$(agy_wake_of "$e" "$r" absent 0)" in
+              passive) extra="$extra wake=PASSIVE(agy, no watch armed)" ;;
+            esac
+            ;;
         esac
       fi
       # The watch column (#778), LIVE roles only - a dead role's watch is moot,
       # and saying ABSENT of a stale entry is noise on a row nobody will re-arm.
       if [ "$lv" = "live" ] && [ "$MAILBOX_IN_USE" -eq 1 ]; then
         ws="$(mailbox_watch_state "$r")"
-        # A Codex role (#2072) shows its wake ROUTE instead of a watch state:
-        # a shell watch cannot wake it, so `watch=` would answer a question
-        # that does not decide anything for this row.
+        # A Codex (#2072) or AGY (#2057) role shows its wake ROUTE instead of
+        # Claude's cc-socks watch state.
         case "$(codex_wake_of "$e")" in
           queue)   ws=codex-queue ;;
           passive) ws=codex-passive ;;
+          none)
+            case "$(agy_wake_of "$e" "$r" "$ws" 1)" in
+              watch)   ws=agy-watch ;;
+              passive) ws=agy-passive ;;
+              unknown) ws=agy-unknown ;;
+            esac
+            ;;
         esac
         case "$ws" in
           codex-queue)   extra="$extra wake=codex-queue" ;;
           codex-passive) extra="$extra wake=PASSIVE(codex, no CLI to queue)" ;;
+          agy-watch)     extra="$extra wake=agy-watch" ;;
+          agy-passive)   extra="$extra wake=PASSIVE(agy, no watch armed)" ;;
+          agy-unknown)   extra="$extra wake=UNKNOWN(agy)" ;;
           armed)   extra="$extra watch=armed" ;;
           # #1228: polled, not wakeable. Rendered like DEAD, in caps, with the
           # two counts it rests on, because it is deaf in exactly the same way.
@@ -4822,6 +5288,11 @@ EOF
       case "$WATCH_DEAF" in
         *"codex PASSIVE"*)
           echo "  EXCEPT a 'codex PASSIVE' role (#2072): a watch cannot wake a Codex session (measured), so arming one changes nothing. Its wake is the SENDER's 'codex queue', which needs the codex CLI on this host; until then relay to that session by hand."
+          ;;
+      esac
+      case "$WATCH_DEAF" in
+        *"agy PASSIVE"*)
+          echo "  NOTE for an 'agy PASSIVE' role (#2057): agy 1.5.30 has no external queue CLI. Arm a session-owned background 'flow-wave-mailbox.sh watch --role <role> --wave $WAVE --peek' (followed by explicit 'ack'), notify from an AGY peer via native send_message, or relay by hand."
           ;;
       esac
     fi

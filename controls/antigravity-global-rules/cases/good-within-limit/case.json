@@ -1,0 +1,4 @@
+{
+  "scenario": "within-limit",
+  "why": "Within-limit (~23,800-byte) fresh pair with head and tail sentinel markers built by --write. Proves the gate accepts exact ceiling content."
+}

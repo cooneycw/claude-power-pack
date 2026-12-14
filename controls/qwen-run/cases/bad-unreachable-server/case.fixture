@@ -1,0 +1,5 @@
+{
+  "server_unreachable": true,
+  "scenario": {"answer": "SHOULD_NOT_RUN"},
+  "refusal": "Ollama server is unreachable"
+}
