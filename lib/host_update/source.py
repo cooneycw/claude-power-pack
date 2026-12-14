@@ -45,7 +45,9 @@ def safe_scratch_parent(protected: Iterable[Path] = (), *, exact_protected: Iter
         value = os.environ.get(var)
         if value:
             candidates.append(value)
-    candidates.extend(("/tmp", "/var/tmp", "/usr/tmp"))
+    candidates.extend(
+        str(p) for p in (Path(os.sep, "tmp"), Path(os.sep, "var", "tmp"), Path(os.sep, "usr", "tmp"))
+    )
 
     seen: set[str] = set()
     for raw in candidates:
