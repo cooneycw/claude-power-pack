@@ -214,3 +214,19 @@ recovery evidence for review. Owner installation/undo validation remains #1897.
 Shared updater enrollment is deferred to #1900. The drift reader remains a
 read-only file snapshot. Runtime effectiveness and host RPC/syscall acceptance
 stay unknown until their separate fixture observations execute.
+
+## Qwen Code topic and command skills (#2078)
+
+`scripts/cpp-host-update.py` manages Qwen Code skills as Option B managed copies
+(no symlinks) under `~/.qwen/skills/<skill>`, with management state strictly
+below `~/.qwen/skills/.cpp-managed/` (`ownership.json`, transaction work/backup
+records) and advisory lock `~/.qwen/.cpp-skill-install.lock`. Standalone builds
+write into ignored `qwen/skills/` via `scripts/qwen-skill-sync.py`.
+
+`QwenAdapter` never reads or modifies `~/.qwen/` OAuth/credential files or
+`~/.agents/skills/`. Foreign sibling skills under `~/.qwen/skills/` remain
+untouched, hand-edited or colliding packages are preserved while safe packages
+refresh, and legacy unledgered installs require exact-byte match or explicit
+reviewed `--adopt qwen:<package>`. Global rules (`~/.qwen/QWEN.md`) and MCP
+registration (`~/.qwen/settings.json`) are Slice 2; cross-platform `cpp:init` /
+`cpp:update` refresh is Slice 3.

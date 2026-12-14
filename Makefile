@@ -5,6 +5,7 @@
        oscillation clean \
        bootstrap-check drift-check deploy setup-woodpecker-cli \
        codex-init codex-skills codex-skills-check codex-install codex-global-agents codex-global-agents-check \
+       antigravity-global-rules antigravity-global-rules-check \
        eli5-check eli5-drift eli5-revendor \
        project-next-check project-next-repin \
        host-surface-check host-surface-manifest \
@@ -228,6 +229,25 @@ antigravity-skills:
 antigravity-skills-check:
 	uv run python scripts/antigravity-skill-sync.py --check
 
+## verify-coverage: utility test-qwen-skills - Qwen topic and command builder tests; full suite owns gate
+.PHONY: test-qwen-skills qwen-skills qwen-skills-check qwen-skills-controls
+## verify-coverage: excluded qwen-skills-controls - focused subset already run by negative-controls in verify; ci: excluded duplicate-subset
+qwen-skills-controls:
+	python3 scripts/check-negative-controls.py --control controls/qwen-skill-build --strict --verify-provenance
+	uv run python scripts/check-negative-controls.py --control controls/qwen-skill-install-fidelity --strict --verify-provenance
+
+QWEN_SKILL_TESTS ?= tests/test_qwen_skill_sync.py tests/test_qwen_command_skills.py
+test-qwen-skills:
+	uv run --extra dev pytest -q $(QWEN_SKILL_TESTS)
+
+## verify-coverage: utility qwen-skills - build ignored Qwen Code topic and command output from one committed source revision
+qwen-skills:
+	uv run python scripts/qwen-skill-sync.py --write
+
+## verify-coverage: excluded qwen-skills-check - needs explicit generated output, not present in clean CI checkout; ci: excluded needs-generated-tree
+qwen-skills-check:
+	uv run python scripts/qwen-skill-sync.py --check
+
 test-host-update-core:
 	uv run --extra dev pytest -q $(HOST_UPDATE_TESTS)
 
@@ -254,6 +274,14 @@ claude-run-check:
 	python3 scripts/check-negative-controls.py --control controls/claude-run --strict
 	out=$$(echo q | python3 scripts/claude-run.py code-review --root . --base HEAD --output ./claude-run-smoke.json 2>&1); rc=$$?; \
 		test "$$rc" -eq 3 && printf '%s\n' "$$out" | grep -q '^CLAUDE_RUN: refused (' || { echo "claude-run smoke: expected inside-checkout refusal, got rc=$$rc: $$out"; exit 1; }
+
+## verify-coverage: excluded qwen-run-check - focused subset already run by test and negative-controls in verify; ci: excluded duplicate-subset
+.PHONY: qwen-run-check
+qwen-run-check:
+	uv run --extra dev pytest -q tests/test_qwen_run.py $(PYTEST_ARGS)
+	python3 scripts/check-negative-controls.py --control controls/qwen-run --strict
+	out=$$(echo q | python3 scripts/qwen-run.py ask --root . --output /nonexistent/qwen-run-smoke.json --receipt 2>&1); rc=$$?; \
+		test "$$rc" -eq 3 && printf '%s\n' "$$out" | grep -q '^QWEN_RUN: refused (--receipt: ' || { echo "qwen-run smoke: expected the --receipt refusal, got rc=$$rc: $$out"; exit 1; }
 
 ## verify-coverage: utility test-pi-rules-probe - isolated B2 handoff guards and blind-anchor controls; full suite owns gate
 .PHONY: test-pi-rules-probe
@@ -306,6 +334,7 @@ test-host-update-ci-shape:
 ## verify-coverage: excluded host-update-adapter-controls - subset of negative-controls; ci: excluded duplicate-subset
 host-update-adapter-controls:
 	uv run python scripts/check-negative-controls.py --control controls/antigravity-skill-install-fidelity --strict --verify-provenance
+	uv run python scripts/check-negative-controls.py --control controls/qwen-skill-install-fidelity --strict --verify-provenance
 
 ## verify-coverage: utility test-host-update-lock-repeat - deterministic subprocess lock/concurrency stress; full suite owns the gate
 HOST_UPDATE_REPEAT ?= 20
@@ -1231,6 +1260,19 @@ codex-global-agents:
 ## verify-coverage: excluded codex-global-agents-check - compares two HOST files, so its verdict depends on this box; reported by /cpp:status Tier 5, and its logic is gated by tests/test_codex_global_agents.py and controls/codex-global-agents
 codex-global-agents-check:
 	@python3 scripts/codex-global-agents.py --check
+
+## Antigravity Option B GLOBAL rules, built from Claude's (issue #1890):
+## ~/.gemini/config/GEMINI.md = ~/.claude/CLAUDE.md verbatim + optional ~/.gemini/config/GEMINI.local.md.
+## Enforces the hard 23,800-byte ceiling at build and install time (fail closed, no silent truncation),
+## leaves ~/.gemini/config/AGENTS.md untouched, and refuses to replace a hand-written or hand-edited
+## file unless ADOPT=1 (exactly 1; ADOPT=0 does not adopt), which backs it up first.
+## verify-coverage: utility antigravity-global-rules - writes ~/.gemini/config/GEMINI.md from ~/.claude/CLAUDE.md; it issues no verdict
+antigravity-global-rules:
+	@python3 scripts/antigravity-global-rules.py --write $(if $(filter 1,$(ADOPT)),--adopt)
+
+## verify-coverage: excluded antigravity-global-rules-check - compares two HOST files, so its verdict depends on this box; gated by tests/test_antigravity_global_rules.py and controls/antigravity-global-rules
+antigravity-global-rules-check:
+	@python3 scripts/antigravity-global-rules.py --check
 
 ## Vendored eli5-gate core (issue #591)
 ## The canonical home of the /flow:eli5 necessity gate is cooneycw/eli5-gate;
