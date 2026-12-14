@@ -136,14 +136,21 @@ FRESHNESS=$("$CPP_DIR/scripts/cpp-checkout-freshness.sh" --path "$CPP_DIR" --bra
 FRESHNESS_EXIT=$?
 echo "$FRESHNESS"
 VERDICT=$(printf '%s\n' "$FRESHNESS" | sed -n 's/^CPP_CHECKOUT_FRESHNESS: //p')
+RELEASE_TAG=$(printf '%s\n' "$FRESHNESS" | sed -n 's/^Release tag: //p')
+[ -n "$RELEASE_TAG" ] || RELEASE_TAG="unknown"
 BEHIND=""
 case "$VERDICT" in
   current)     echo ""; echo "Already up to date!"; BEHIND=0 ;;
   "behind "*)  BEHIND=${VERDICT#behind } ;;
   "diverged "*) BEHIND=$(printf '%s' "$VERDICT" | sed -n 's/.*behind \([0-9]*\).*/\1/p') ;;
   "ahead "*)   BEHIND=0; echo ""; echo "Not behind, but carrying local commits origin/$CURRENT_BRANCH does not have." ;;
-  *)           echo ""; echo "Could not determine whether an update is available (exit $FRESHNESS_EXIT) - NOT reporting up to date." ;;
+  *)           echo ""; echo "Could not determine whether an update is available (exit $FRESHNESS_EXIT) - NOT reporting up to date."; exit 4 ;;
 esac
+if [ "$FRESHNESS_EXIT" -eq 4 ] || [ "$FRESHNESS_EXIT" -eq 2 ] || [[ ! "$BEHIND" =~ ^[0-9]+$ ]]; then
+  echo ""; echo "Could not determine whether an update is available (exit $FRESHNESS_EXIT) - NOT reporting up to date."
+  exit 4
+fi
+echo "BEHIND=$BEHIND"
 ```
 
 Report the version comparison to the user.
@@ -151,7 +158,7 @@ Report the version comparison to the user.
 ---
 ## Step 3: Pull Updates
 
-**Only if behind remote.** Ask user for confirmation before pulling.
+**Only if Step 2 succeeded with a numeric `BEHIND` (`BEHIND>0` to pull and sync tags, or `BEHIND=0` for an explicit tag-only resync; do NOT run Step 3 when Step 2 exited `4` / `unknown`, issue #2011).** Ask user for confirmation before pulling. Bind `BEHIND` from Step 2 (`BEHIND=0` runs a tag-only non-pruning fetch without stashing or `git pull`; `BEHIND>0` stashes if approved, pulls, and fetches tags).
 
 If there are uncommitted changes, warn and **ask** whether to set them aside.
 Ask for real - this step used to say "ask" in prose and stash unconditionally in
@@ -182,6 +189,11 @@ main-checkout case safe; nothing enforces it for you. See
 ```bash
 : "${CPP_DIR:?bind the absolute checkout path from Step1 in this call}"
 [[ "$CPP_DIR" = /* && -d "$CPP_DIR" ]] || exit 4
+[[ -n "$(declare -p BEHIND 2>/dev/null)" ]] || exit 4
+if [[ ! "$BEHIND" =~ ^[0-9]+$ ]]; then
+  echo "ERROR: bind numeric BEHIND from Step 2 (0 for tag-only sync, >0 for pull+tags; do not run Step 3 after Step 2 exit 4)."
+  exit 4
+fi
 cd "$CPP_DIR" || exit 4
 
 CURRENT_BRANCH=$(git branch --show-current)
@@ -192,35 +204,43 @@ if [ -z "$CURRENT_VERSION" ]; then
   CURRENT_VERSION=$(grep -oPm1 '^\#\# \[\K[0-9]+\.[0-9]+\.[0-9]+' CHANGELOG.md 2>/dev/null)
 fi
 CURRENT_VERSION="${CURRENT_VERSION:-unknown}"
-# Set aside only on the user's answer above, and only with an entry we can
-# identify later. $$ disambiguates two /cpp:update runs started in the same
-# second (issue #1056).
 STASH_TAG="cpp-update-$(date +%Y%m%d-%H%M%S)-$$"
 STASH_SHA=""
-if ! git diff --quiet || ! git diff --cached --quiet; then
-  echo "Setting uncommitted changes aside as '$STASH_TAG'..."
-  if git stash push -m "$STASH_TAG"; then
-    # Capture only our exact tagged stash SHA; ambiguous matches require manual recovery.
-    STASH_MATCHES=$(git stash list --format='%H%x09%gs' \
-      | awk -F'\t' -v t=": $STASH_TAG" \
-          '{ n=length($2); m=length(t); if (n >= m && substr($2, n-m+1) == t) print $1 }')
-    STASH_COUNT=$(printf '%s' "$STASH_MATCHES" | grep -c . || true)
-    if [ "$STASH_COUNT" = "1" ]; then
-      STASH_SHA="$STASH_MATCHES"
-      echo "  entry: $STASH_SHA"
+PULL_EXIT=0
+if [ "$BEHIND" -gt 0 ]; then
+  # Set aside only on the user's answer above, and only with an entry we can
+  # identify later. $$ disambiguates two /cpp:update runs started in the same
+  # second (issue #1056).
+  if ! git diff --quiet || ! git diff --cached --quiet; then
+    echo "Setting uncommitted changes aside as '$STASH_TAG'..."
+    if git stash push -m "$STASH_TAG"; then
+      # Capture only our exact tagged stash SHA; ambiguous matches require manual recovery.
+      STASH_MATCHES=$(git stash list --format='%H%x09%gs' \
+        | awk -F'\t' -v t=": $STASH_TAG" \
+            '{ n=length($2); m=length(t); if (n >= m && substr($2, n-m+1) == t) print $1 }')
+      STASH_COUNT=$(printf '%s' "$STASH_MATCHES" | grep -c . || true)
+      if [ "$STASH_COUNT" = "1" ]; then
+        STASH_SHA="$STASH_MATCHES"
+        echo "  entry: $STASH_SHA"
+      else
+        STASH_SHA=""
+        echo "  WARNING: $STASH_COUNT entries matched '$STASH_TAG' - not restoring automatically."
+        echo "  Your work is on the stash stack; find it with: git stash list"
+      fi
     else
-      STASH_SHA=""
-      echo "  WARNING: $STASH_COUNT entries matched '$STASH_TAG' - not restoring automatically."
-      echo "  Your work is on the stash stack; find it with: git stash list"
+      echo "STOP: could not set the changes aside; not pulling over a dirty tree."
+      exit 1
     fi
-  else
-    echo "STOP: could not set the changes aside; not pulling over a dirty tree."
-    exit 1
   fi
+
+  git pull origin "$CURRENT_BRANCH"
+  PULL_EXIT=$?
 fi
 
-# Pull latest
-git pull origin $CURRENT_BRANCH
+# Fetch release tags non-forcefully without pruning local-only tags (issue #2011).
+git -c fetch.prune=false -c fetch.pruneTags=false -c remote.origin.prune=false \
+  fetch --no-prune origin "refs/tags/*:refs/tags/*"
+TAG_EXIT=$?
 
 # Restore by SHA, never `git stash pop` (issue #1056).
 if [ -n "$STASH_SHA" ]; then
@@ -240,6 +260,53 @@ if [ -n "$STASH_SHA" ]; then
     echo "      The entry was NOT dropped."
   fi
 fi
+if [ "$PULL_EXIT" -ne 0 ] || [ "$TAG_EXIT" -ne 0 ]; then
+  [ "$PULL_EXIT" -ne 0 ] && echo "ERROR: git pull origin $CURRENT_BRANCH failed (exit $PULL_EXIT)."
+  if [ "$TAG_EXIT" -ne 0 ]; then
+    echo "Release tag: unknown"
+    echo "ERROR: failed to fetch release tags from origin (exit $TAG_EXIT; refusing to clobber diverged local tags)."
+  fi
+  exit 4
+fi
+
+REMOTE_TAGS=$(git ls-remote --tags --refs --sort=-v:refname origin 'refs/tags/v[0-9]*' 2>&1)
+TAG_LIST_EXIT=$?
+if [ "$TAG_LIST_EXIT" -ne 0 ]; then
+  echo "Release tag: unknown"
+  echo "ERROR: failed to enumerate origin release tags (exit $TAG_LIST_EXIT)."
+  exit 4
+fi
+LATEST_LINE=""
+while IFS= read -r line; do
+  if [[ "$line" =~ ^[0-9a-fA-F]{40,}[[:space:]]+refs/tags/ ]]; then
+    LATEST_LINE="$line"
+    break
+  fi
+done <<< "$REMOTE_TAGS"
+if [ -n "$LATEST_LINE" ]; then
+  REMOTE_TAG_OID="${LATEST_LINE%%[[:space:]]*}"
+  REMOTE_TAG_REF="${LATEST_LINE#*"${REMOTE_TAG_OID}"}"
+  REMOTE_TAG_REF=$(printf '%s' "$REMOTE_TAG_REF" | sed 's/^[[:space:]]*//')
+  RELEASE_TAG="${REMOTE_TAG_REF#refs/tags/}"
+  LOCAL_TAG_OID=$(git rev-parse --verify --quiet "refs/tags/$RELEASE_TAG" 2>/dev/null || true)
+  RELEASE_TAG_COMMIT=$(git rev-parse --verify --quiet "refs/tags/${RELEASE_TAG}^{commit}" 2>/dev/null || true)
+  if [ -z "$LOCAL_TAG_OID" ] || [ "$LOCAL_TAG_OID" != "$REMOTE_TAG_OID" ] \
+    || [ -z "$RELEASE_TAG_COMMIT" ] \
+    || [ "$(git cat-file -t "$RELEASE_TAG_COMMIT" 2>/dev/null || true)" != "commit" ]; then
+    echo "Release tag: unknown"
+    echo "ERROR: origin release tag $RELEASE_TAG did not resolve to a matching local commit."
+    exit 4
+  fi
+  RELEASE_TAG_SHORT=$(git rev-parse --short "$RELEASE_TAG_COMMIT" 2>/dev/null)
+  if [ $? -ne 0 ] || [ -z "$RELEASE_TAG_SHORT" ]; then
+    echo "Release tag: unknown"
+    echo "ERROR: origin release tag $RELEASE_TAG short commit lookup failed."
+    exit 4
+  fi
+  RELEASE_TAG_DISPLAY="$RELEASE_TAG ($RELEASE_TAG_SHORT)"
+else
+  RELEASE_TAG_DISPLAY="none"
+fi
 
 NEW_COMMIT=$(git rev-parse --short HEAD)
 # Same source-of-truth derivation as Step 2 (issue #544).
@@ -249,15 +316,16 @@ if [ -z "$NEW_VERSION" ]; then
 fi
 NEW_VERSION="${NEW_VERSION:-unknown}"
 echo ""
-# Never report a same-version pull as a no-op: when the release number did not
-# move but the commit did, say so and point at the unreleased delta instead of
-# printing a misleading "vX -> vX" (issue #544).
-if [ "$CURRENT_VERSION" = "$NEW_VERSION" ] && [ "$CURRENT_COMMIT" != "$NEW_COMMIT" ]; then
+if [ "$BEHIND" -eq 0 ]; then
+  echo "Tags synced on $CURRENT_BRANCH ($NEW_COMMIT; branch already current)"
+elif [ "$CURRENT_VERSION" = "$NEW_VERSION" ] && [ "$CURRENT_COMMIT" != "$NEW_COMMIT" ]; then
+  # Never report a same-version pull as a no-op (issue #544).
   echo "Updated: v$NEW_VERSION unchanged, code moved $CURRENT_COMMIT -> $NEW_COMMIT"
   echo "(unreleased changes - see the [Unreleased] section of CHANGELOG.md)"
 else
   echo "Updated: v$CURRENT_VERSION ($CURRENT_COMMIT) -> v$NEW_VERSION ($NEW_COMMIT)"
 fi
+echo "Release tag: $RELEASE_TAG_DISPLAY"
 ```
 
 ---
@@ -2198,6 +2266,7 @@ CPP Update Report
 Version: v{OLD_VERSION} -> v{NEW_VERSION}
 Commit:  {OLD_COMMIT} -> {NEW_COMMIT} {(finished on FINISH_COMMIT - moved during this run) if it differs}
 Branch:  {BRANCH}
+Release tag: {RELEASE_TAG and verified commit SHA from Step 2/Step 3, "none", or "unknown"}
 Tier:    {TIER} {(upgraded from X if applicable)}
 {Bash:   Step 3.6 finding with its remedy - only when Step 3.6 reported one}
 Managed refresh (PARTIAL, exit {HOST_REFRESH_EXIT}):
