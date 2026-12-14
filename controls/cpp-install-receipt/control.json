@@ -11,7 +11,7 @@
   "detect_signal": "^CPP Installation Incomplete$",
   "unknown_signal": "\\ACPP_INSTALL_RECEIPT: (?:no receipt|unreadable or invalid receipt)[^\\n]*\\n?\\Z|^CPP_INSTALL_CONTROL: unknown - ",
   "unavailable_signal": "^CPP_INSTALL_CONTROL: unavailable - ",
-  "limits": "Exercises the actual wizard persistence/summary branch in an owned temporary project, substituting only the helper path and explicit fixture revision. Fixed metadata only; no model, installer, real credentials, host writes or network. BAD inputs are a nonzero exit mislabeled installed, an offered step without an observation, and an old green receipt behind a destination symlink which the real writer refuses. Each has a committed repaired GOOD case. UNKNOWN status cases distinguish absent and malformed records. Recorded state is historical evidence, not current connectivity. The always-complete anchor is constructed, not a historical pre-fix artifact. A summary read fault after successful persistence must still produce the wizard incomplete verdict; its repaired case preserves the saved file.",
+  "limits": "Exercises the actual wizard persistence/summary branch in an owned temporary project, substituting only the helper path and explicit fixture revision. Fixed metadata only; no model, installer, real credentials, host writes or network. BAD inputs are a nonzero exit mislabeled installed, an offered step without an observation, an old green receipt behind a destination symlink which the real writer refuses, a summary read fault, and real Antigravity plan->write->summary->status round-trips covering incomplete setup, missing dependency, missing required step, and missing user-scope reference. Each has a committed repaired GOOD case. UNKNOWN status cases distinguish absent and malformed records. Recorded state is historical evidence, not current connectivity. The always-complete anchor is constructed, not a historical pre-fix artifact.",
   "cases": [
     {
       "name": "good-complete",
@@ -71,6 +71,31 @@
     {
       "name": "good-repaired-summary",
       "input": "cases/good-repaired-summary",
+      "expect": "GOOD"
+    },
+    {
+      "name": "bad-antigravity-incomplete",
+      "input": "cases/bad-antigravity-incomplete",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-antigravity-missing-dependency",
+      "input": "cases/bad-antigravity-missing-dependency",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-antigravity-missing-step",
+      "input": "cases/bad-antigravity-missing-step",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-antigravity-missing-reference",
+      "input": "cases/bad-antigravity-missing-reference",
+      "expect": "BAD"
+    },
+    {
+      "name": "good-repaired-antigravity",
+      "input": "cases/good-repaired-antigravity",
       "expect": "GOOD"
     }
   ],

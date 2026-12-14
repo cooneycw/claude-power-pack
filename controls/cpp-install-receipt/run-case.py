@@ -11,28 +11,71 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+REAL_HELPER = ROOT / "scripts/cpp-install-receipt.py"
 REVISION = "a" * 40
+
+
+def _require(condition: bool, message: str) -> None:
+    if not condition:
+        raise RuntimeError(message)
+
+
+def _real_plan(requested: list[str]) -> dict:
+    proc = subprocess.run(
+        [sys.executable, str(REAL_HELPER), "plan", "--capabilities", json.dumps(requested)],
+        capture_output=True, text=True, timeout=10,
+    )
+    _require(proc.returncode == 0, f"real planner failed: {proc.stdout}{proc.stderr}")
+    return json.loads(proc.stdout)
 
 
 def run(gate: Path, case: Path) -> int:
     specification = json.loads((case / "case.json").read_text())
     scenario = specification["scenario"]
     repair = specification.get("repair", False)
+    capabilities = ["commands"]
     observations = [{"step": "commands", "outcome": "installed"}, {"step": "stash-guard", "outcome": "already"}]
     offered = ["commands", "stash-guard"]
+    agy_mutation = None
+
     if scenario == "nonzero":
         observations[0]["exit_code"] = 0 if repair else 19
         if not repair:
-            assert observations[0]["outcome"] == "installed" and observations[0]["exit_code"] != 0
+            _require(observations[0]["outcome"] == "installed" and observations[0]["exit_code"] != 0,
+                     "nonzero negative-fixture precondition failed")
     elif scenario == "missing-offered":
         offered.append("project-commands")
         if repair:
             observations.append({"step": "project-commands", "outcome": "already"})
         else:
-            assert "project-commands" not in {item["step"] for item in observations}
+            _require("project-commands" not in {item["step"] for item in observations},
+                     "missing-offered precondition failed")
     elif scenario == "declined":
         offered.append("project-commands")
         observations.append({"step": "project-commands", "outcome": "declined"})
+    elif scenario in {
+        "antigravity-incomplete",
+        "antigravity-missing-dependency",
+        "antigravity-missing-step",
+        "antigravity-missing-reference",
+    }:
+        plan = _real_plan(["antigravity"])
+        capabilities = plan["requested"]
+        offered = list(plan["required_steps"])
+        _require({"commands", "stash-guard", "agy-skills", "agy-global-rules"} <= set(offered),
+                 "real antigravity plan missing required steps")
+        observations = [
+            {"step": "commands", "outcome": "installed", "exit_code": 0},
+            {"step": "stash-guard", "outcome": "already", "exit_code": 0},
+            {"step": "agy-skills", "outcome": "installed", "exit_code": 0},
+            {"step": "agy-global-rules", "outcome": "installed", "exit_code": 0},
+        ]
+        if scenario == "antigravity-incomplete" and not repair:
+            observations = [row for row in observations if row["step"] != "agy-global-rules"]
+            _require("agy-global-rules" not in {row["step"] for row in observations},
+                     "antigravity-incomplete precondition failed")
+        elif scenario != "antigravity-incomplete":
+            agy_mutation = scenario
     elif scenario not in {"complete", "old-green-write-fails", "summary-unreadable", "absent", "invalid"}:
         raise ValueError("unknown fixture scenario")
 
@@ -44,21 +87,22 @@ def run(gate: Path, case: Path) -> int:
             path.parent.mkdir()
             previous = path.with_name("previous.json")
             seed = json.loads((Path(__file__).parent / "good-receipt.json").read_text())
-            assert all(item["outcome"] in {"installed", "already"} for item in seed["steps"])
+            _require(all(item["outcome"] in {"installed", "already"} for item in seed["steps"]),
+                     "seed receipt must be complete")
             previous.write_text(json.dumps(seed))
             if repair:
                 path.write_text(previous.read_text())
             else:
                 path.symlink_to(previous.name)
-                assert path.is_symlink() and path.read_bytes() == previous.read_bytes(), \
-                    "negative-fixture precondition: blocked destination exposes a real old green receipt"
+                _require(path.is_symlink() and path.read_bytes() == previous.read_bytes(),
+                         "negative-fixture precondition: blocked destination exposes a real old green receipt")
         if scenario in {"absent", "invalid"}:
             if scenario == "invalid":
                 path.parent.mkdir()
                 path.write_text("{")
-                assert path.read_text() == "{"
+                _require(path.read_text() == "{", "invalid fixture precondition failed")
             else:
-                assert not path.exists(), "negative-fixture precondition: receipt absent"
+                _require(not path.exists(), "negative-fixture precondition: receipt absent")
             return subprocess.run([
                 sys.executable, str(gate), "status", "--project-dir", str(project), "--revision", REVISION,
             ], check=False).returncode
@@ -68,7 +112,7 @@ def run(gate: Path, case: Path) -> int:
             return 125
         text = (ROOT / ".claude/commands/cpp/init.md").read_text()
         match = re.search(r"# CPP_INSTALL_RECEIPT_WRITE_BEGIN\n(.*?)# CPP_INSTALL_RECEIPT_WRITE_END", text, re.S)
-        assert match and match[1].strip(), "must exercise the actual shipped consumer"
+        _require(bool(match and match[1].strip()), "must exercise the actual shipped consumer")
         # Adapt transport only: select the supplied real/anchor helper and a
         # fixed revision, so controls require neither git nor host configuration.
         command_gate = gate
@@ -81,26 +125,55 @@ def run(gate: Path, case: Path) -> int:
                 f"if sys.argv[1] == 'write' and result.returncode == 0 and not {repair!r}:\n"
                 "    receipt = pathlib.Path('.claude/cpp-install.json')\n"
                 "    receipt.unlink(missing_ok=True)\n"
-                "    assert not receipt.exists(), 'negative-fixture precondition: summary input absent'\n"
+                "    if receipt.exists():\n"
+                "        raise SystemExit('negative-fixture precondition: summary input absent')\n"
+                "raise SystemExit(result.returncode)\n"
+            )
+        elif agy_mutation is not None:
+            command_gate = project / "agy-fault.py"
+            command_gate.write_text(
+                "import json, pathlib, subprocess, sys\n"
+                f"gate = {str(gate)!r}\n"
+                f"mutation = {agy_mutation!r}\n"
+                "result = subprocess.run([sys.executable, gate, *sys.argv[1:]])\n"
+                "if sys.argv[1] == 'write' and result.returncode == 0:\n"
+                "    receipt = pathlib.Path('.claude/cpp-install.json')\n"
+                "    if receipt.is_file():\n"
+                "        data = json.loads(receipt.read_text())\n"
+                "        if mutation == 'antigravity-missing-dependency':\n"
+                "            if 'commands' not in data['selected']['capabilities']:\n"
+                "                raise SystemExit('precondition: commands dependency absent')\n"
+                "            data['selected']['capabilities'].remove('commands')\n"
+                "        elif mutation == 'antigravity-missing-step':\n"
+                "            if 'agy-global-rules' not in data['offered_steps']:\n"
+                "                raise SystemExit('precondition: agy-global-rules absent')\n"
+                "            data['offered_steps'].remove('agy-global-rules')\n"
+                "            data['steps'] = [s for s in data['steps'] if s['step'] != 'agy-global-rules']\n"
+                "        elif mutation == 'antigravity-missing-reference':\n"
+                "            if 'agy-skills' not in data['user_scope']:\n"
+                "                raise SystemExit('precondition: agy-skills reference absent')\n"
+                "            del data['user_scope']['agy-skills']\n"
+                "        receipt.write_text(json.dumps(data))\n"
                 "raise SystemExit(result.returncode)\n"
             )
         # Initialize genuine per-run state in a separate tool-like shell; the
         # persistence consumer must load it itself, never inherit functions.
         initial = re.search(r"# CPP_MCP_RUN_INIT_BEGIN\n(.*?)# CPP_MCP_RUN_INIT_END", text, re.S)
-        assert initial and initial[1].strip(), "must use the actual run initializer"
+        _require(bool(initial and initial[1].strip()), "must use the actual run initializer")
         setup = subprocess.run(["bash", "-c", initial[1]], cwd=project, capture_output=True, text=True,
                                env=dict(os.environ, CPP_DIR=str(ROOT), TMPDIR=scratch), timeout=15)
-        assert setup.returncode == 0, setup.stdout + setup.stderr
+        _require(setup.returncode == 0, setup.stdout + setup.stderr)
         run_paths = [line.split("=", 1)[1] for line in setup.stdout.splitlines()
                      if line.startswith("CPP_MCP_RUN_DIR=")]
-        assert len(run_paths) == 1
+        _require(len(run_paths) == 1, "expected exactly one CPP_MCP_RUN_DIR line")
         script = match[1].replace('"$CPP_DIR/scripts/cpp-install-receipt.py"', '"$CPP_RECEIPT_CONTROL_GATE"')
         script = script.replace('--cpp-dir "$CPP_DIR"', '--revision "$CPP_RECEIPT_CONTROL_REVISION"')
         result = subprocess.run(
             ["bash", "-c", script], cwd=project, capture_output=True, text=True, timeout=15,
             env=dict(os.environ, CPP_MCP_RUN_DIR=run_paths[0], CPP_RECEIPT_CONTROL_GATE=str(command_gate),
                      CPP_RECEIPT_CONTROL_REVISION=REVISION,
-                     CPP_CAPABILITIES_JSON='["commands"]' , PROFILE_NAME="not-selected", PERMISSION_REPORT="{}",
+                     CPP_CAPABILITIES_JSON=json.dumps(capabilities), PROFILE_NAME="not-selected",
+                     PERMISSION_REPORT="{}",
                      STEP_RESULTS_JSON=json.dumps(observations), OFFERED_STEPS_JSON=json.dumps(offered)),
         )
         print(result.stdout, end="")
@@ -109,6 +182,17 @@ def run(gate: Path, case: Path) -> int:
         # A displayed success is the exact bad claim, even if an error was also
         # displayed. Reading the final echo's exit code would hide that defect.
         if "CPP Installation Complete" in lines:
+            if scenario == "antigravity-incomplete" and repair:
+                # Verify real producer-to-consumer status read on the persisted receipt.
+                if path.is_file():
+                    st = subprocess.run(
+                        [sys.executable, str(gate), "status", "--project-dir", str(project),
+                         "--revision", REVISION],
+                        capture_output=True, text=True, timeout=10,
+                    )
+                    if st.returncode != 0 or "CPP_INSTALL_RECEIPT: receipt complete" not in st.stdout:
+                        print("CPP Installation Incomplete")
+                        return 1
             return 0
         if "CPP Installation Incomplete" in lines:
             return 1

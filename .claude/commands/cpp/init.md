@@ -179,14 +179,7 @@ Report current state to user.
 
 ## Step 3: Select Capabilities
 
-Ask which capabilities the user wants in ONE AskUserQuestion call with two
-multi-select questions (the tool allows four options per question): first
-**commands**, **scripts**, **MCP servers**, **CI/CD host checks**; then **Codex**,
-**Qwen**, **Gemma**, **optional extras**. Union both answers; any combination works.
-Explain that Codex also installs commands and scripts used by its orchestration
-commands; Qwen and Gemma install their commands. Optional
-extras enables later individual questions; it never consents to those writes.
-The commands capability includes command-family symlinks and the default project stash guard.
+Ask which capabilities the user wants in ONE AskUserQuestion call with multi-select questions (four options max per question): first **commands**, **scripts**, **MCP servers**, **CI/CD host checks**; then **Codex**, **Qwen**, **Gemma**, **Antigravity** (and **optional extras**). Union answers; any combination works. Codex installs commands and scripts; Qwen, Gemma, and Antigravity install commands. Optional extras enables later individual questions without consenting to writes. The commands capability includes command-family symlinks and the default project stash guard.
 
 Offer the historical tier names as quick-start presets that preselect choices:
 
@@ -553,6 +546,7 @@ run only after their own choice, with the same destinations repeated there.
 | cicd | Probe every registered provider independently. Ask once for the projects folder (default: CPP main-checkout parent). Write only `<projects>/.claude/cpp-host.json` through the defer-aware seam; uv uses `~/.cache/claude-power-pack/host-ci/{venv,uv}` and disables project bytecode writes. No project generation. | Persist only verdicts, controlled reasons, timestamp and numeric versions; credentials never enter argv, output or the record. |
 | codex | Optional global npm Codex CLI installation; optional MCP registration updates `${CODEX_HOME:-$HOME/.codex}/config.toml`. CPP skills install under `$HOME/.codex/skills/` even when CODEX_HOME differs, with managed entries refreshed or pruned and lock `~/.codex/.cpp-skill-install.lock`. Common-memory harness links `~/.local/bin/cpp-memory` and copies `~/.codex/prompts/cpp-memory.md`. | The auth check reads existing auth state. `codex login` is advice, not an init credential write. A separately invoked login has its own credential storage. |
 | qwen/gemma | Preserve the disclosed `~/.claude/scripts/cpp-host-write.sh` bootstrap link. Optional global npm Qwen Code/OpenCode installation uses its global prefix/cache. Optional endpoint persistence adds `QWEN_OLLAMA_URL` or `GEMMA_OLLAMA_URL` to the resolved shell RC path. Gemma merges provider/agent entries into `~/.config/opencode/opencode.json`. Optional smoke tests may create temporary probe files and vendor runtime cache/logs. Ollama model pulls shown here are instructions for the serving host, not an automatic init download. | Local Ollama requires no cloud API key; do not print any credentials embedded in a supplied endpoint. |
+| antigravity | Option B managed skills under `~/.gemini/config/skills/`, global rules `~/.gemini/config/GEMINI.md` (and `--adopt` backup `GEMINI.md.pre-cpp-<ts>`), lock `~/.gemini/config/.cpp-skill-install.lock`, and ledger `.cpp-managed/` via `scripts/cpp-host-update.py`; optional key-scoped MCP merge into `~/.gemini/config/mcp_config.json` (foreign entries preserved). | None; reads no native AGY credentials. |
 | extras | Enables the later individual choices for Sequential Thinking, Codex MCP registration, workstation tuning and the common-memory backend. Show each selected tool's destinations and undo instructions again at its own question; no optional write is authorized by this row alone. | Repeat the credential name and storage scope at each applicable choice, never the value. |
 
 For every credential supplied to a selected optional tool, name its environment
@@ -877,21 +871,7 @@ the summary complete. Choices never offered by this run are outside its record.
 Only IDs in the plan's `allowed_steps` may be offered or recorded. The receipt
 re-derives this boundary from the selection; unselected steps cannot enter it.
 
-Each entry has only `step`, `outcome`, the observed numeric `exit_code` when
-available, and optionally `user_scope` reference IDs. A nonzero exit forces
-`FAILED` for ordinary steps even if the supplied outcome says installed.
-`host-ci` instead records its actual write outcome (`written`, `deferred`,
-`failed`, `unknown`) with the observed launcher exit: only `written` + 0
-completes it. A deferred/unknown write is not a completed installation. Provider
-ready/missing/unknown verdicts are independent of whether the record was written.
-Historical schema-1 receipts retain the retired project-generation IDs; new
-The `cicd` capability requires only `host-ci`.
-Do not put stdout, stderr, command arguments, settings, endpoints, environment
-variables, credentials or their values into the record. The helper stamps each
-outcome with the UTC time it was recorded in the receipt, not an invented
-execution time. Its fixed reference registry describes user-scope dependencies
-without copying their configuration. It is a mode-0644 checkout helper called
-with python3, not an executable linked into `~/.claude/scripts`.
+Each entry holds only `step`, `outcome`, optional numeric `exit_code`, and `user_scope` reference IDs (never stdout, stderr, arguments, settings, endpoints, or credentials). Nonzero exit forces `FAILED` for ordinary steps. `host-ci` records `written`/`deferred`/`failed`/`unknown` with launcher exit (only `written` + 0 completes it; provider verdicts are independent). Schema-1 receipts retain legacy project-generation IDs; `cicd` requires only `host-ci`. The mode-0644 checkout helper stamps UTC recording times and resolves fixed user-scope references via python3 (not linked into `~/.claude/scripts`).
 
 Use these stable IDs for the existing steps (record optional steps only when
 offered; do not add unrelated tiers):
@@ -906,25 +886,11 @@ offered; do not add unrelated tiers):
 | Tier 5 CLI / doctor / auth / MCPs / skills / memory harness | `codex-cli`, `codex-doctor`, `codex-auth`, `codex-second-opinion`, `codex-playwright`, `codex-tavily`, `codex-skills`, `memory-harness` |
 | Tier 6 CLI / model / endpoint / smoke / always-on | `qwen-cli`, `qwen-model`, `qwen-endpoint`, `qwen-smoke`, `qwen-always-on` |
 | Tier 7 CLI / model / endpoint / provider / smoke | `gemma-cli`, `gemma-model`, `gemma-endpoint`, `gemma-provider`, `gemma-smoke` |
+| Antigravity Option B skills / global rules / optional MCP | `agy-skills`, `agy-global-rules`, `agy-second-opinion`, `agy-playwright` |
 | Extras | `sequential-thinking`, `codex-second-opinion`, `codex-playwright`, `codex-tavily`, `workstation-tuning`, `memory-store` |
 | Optional memory service start / recorded backend ping | `memory-store-start`, `memory-store-ping` |
 
-If an extra retries an earlier step, replace that step's final outcome using
-the latest observation; do not duplicate it. For example, a failed commands
-step and a verified existing stash guard are represented as:
-
-```json
-[{"step":"commands","outcome":"FAILED"},{"step":"stash-guard","outcome":"already"}]
-```
-
-The helper adds `unverified` records for required selected or offered steps with no
-observed outcome. It never fills those gaps with success.
-
-The existing stash-guard opt-out is `declined`; conditional Tavily setup with
-no available API key is `skipped`. These are explicit optional dispositions,
-not failures and not missing observations. If a grouped step performs several
-writes, record it as `FAILED` when any required sub-operation fails; a later
-successful sub-operation must not overwrite that failure.
+Retries replace a step's latest outcome without duplicating it (e.g., `[{"step":"commands","outcome":"FAILED"},{"step":"stash-guard","outcome":"already"}]`). Missing outcomes for required/offered steps become `unverified`, never success. Stash-guard opt-out is `declined` and conditional Tavily skip is `skipped` (explicit optional dispositions, not failures). In a grouped step, any required sub-failure keeps the step `FAILED`.
 
 ### Shared MCP registration routines
 
@@ -2611,6 +2577,52 @@ re-check 7c, and run `/gemma:status` for further diagnosis.
 
 ---
 
+### Antigravity Execution
+
+Execution guard: `CPP_SECTION=antigravity`.
+
+Install Option B managed skills (`agy-skills`) and global rules (`agy-global-rules`) through the shared `scripts/cpp-host-update.py` seam (`--select antigravity`). Pass `--adopt antigravity:GEMINI.md` or `--adopt antigravity:<pkg>` only after explicit user consent. Optional AGY MCP uses `cpp_register_agy_mcp` if not already recorded by `mcp`.
+
+```bash
+python3 "$CPP_DIR/scripts/cpp-install-receipt.py" section \
+  --capabilities "${CPP_CAPABILITIES_JSON-}" --section antigravity || exit $?
+# CPP_ANTIGRAVITY_EXEC_BEGIN
+AGY_REV="${CPP_AGY_REVISION:-$(git -C "$CPP_DIR" rev-parse --verify HEAD 2>/dev/null)}"
+AGY_RULES_BEFORE=$(python3 -B -c 'import sys; from pathlib import Path; sys.path.insert(0, sys.argv[1]); from lib.antigravity_global_rules import check; print(check(Path.home(), selected="yes").verdict)' "$CPP_DIR" 2>/dev/null || echo "")
+AGY_ARGS=(refresh --source-root "$CPP_DIR" --home "$HOME" --revision "$AGY_REV" --select antigravity --json)
+[ "${CPP_AGY_RULES_ADOPT-}" = 1 ] && AGY_ARGS+=(--adopt antigravity:GEMINI.md)
+[ -n "${CPP_AGY_ADOPT-}" ] && AGY_ARGS+=(--adopt "$CPP_AGY_ADOPT")
+AGY_OUT=$(python3 -B "$CPP_DIR/scripts/cpp-host-update.py" "${AGY_ARGS[@]}" 2>/dev/null)
+AGY_RC=$?
+STEP_RESULTS_JSON=$(python3 -B -c '
+import json, sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+from lib.antigravity_global_rules import check as check_rules
+rows = json.loads(sys.argv[2] or "[]")
+rc, before_v = int(sys.argv[4]), sys.argv[5]
+def sk(raw, code):
+    try:
+        row = next(r for r in json.loads(raw).get("results", []) if r.get("harness") == "antigravity")
+        if code == 0 and row.get("exit_code") == 0 and row.get("after", {}).get("state") == "current":
+            return {"step": "agy-skills", "outcome": "already" if row.get("action") == "unchanged" else "installed", "exit_code": 0}
+    except Exception:
+        pass
+    return {"step": "agy-skills", "outcome": "unverified" if code == 4 else "FAILED", "exit_code": None if code == 4 else (code or 1)}
+def ru(before):
+    try:
+        out = check_rules(Path.home(), selected="yes")
+        if out.exit_code == 0 and out.verdict == "current":
+            return {"step": "agy-global-rules", "outcome": "already" if before == "current" else "installed", "exit_code": 0}
+        return {"step": "agy-global-rules", "outcome": "unverified" if out.exit_code == 4 else "FAILED", "exit_code": None if out.exit_code == 4 else (out.exit_code or 1)}
+    except Exception:
+        return {"step": "agy-global-rules", "outcome": "unverified", "exit_code": None}
+obs = [sk(sys.argv[3], rc), ru(before_v)]
+ids = {r["step"] for r in obs}
+print(json.dumps([r for r in rows if r.get("step") not in ids] + obs))
+' "$CPP_DIR" "${STEP_RESULTS_JSON:-[]}" "$AGY_OUT" "$AGY_RC" "$AGY_RULES_BEFORE") || exit 1
+# CPP_ANTIGRAVITY_EXEC_END
+```
 
 ---
 
@@ -3047,7 +3059,7 @@ off = json.load(sys.stdin)
 if not isinstance(off, list): raise ValueError("offered steps must be an array")
 caps = json.loads(sys.argv[1] or "[]")
 obs_ids = {json.loads(v).get("step") for v in sys.argv[2:]}
-if isinstance(caps, list) and "mcp" in caps and obs_ids & {"agy-second-opinion", "agy-playwright"}:
+if isinstance(caps, list) and ({"mcp", "antigravity"} & set(caps)) and obs_ids & {"agy-second-opinion", "agy-playwright"}:
     off += [s for s in ("agy-second-opinion", "agy-playwright") if s not in off]
 print(json.dumps(off))
 ' "${CPP_CAPABILITIES_JSON:-[]}" "${CPP_MCP_RESULTS[@]}"); then
@@ -3086,29 +3098,11 @@ fi
 # CPP_INSTALL_RECEIPT_WRITE_END
 ```
 
-Writing the receipt is not an installation step and cannot turn any outcome
-into installed. The `write` exit says only whether persistence succeeded;
-`summary` reads back the saved receipt and returns nonzero for incomplete or
-stale recorded state. A write failure itself is reported, with no success
-summary and no fallback to an old receipt. Preserve the observed results in
-the conversation for recovery.
+Writing the receipt never turns an outcome into installed; `write` reports persistence only, while `summary` reads back the saved receipt and fails on incomplete, stale, or unreadable state without falling back to an older receipt or selected tier.
 
-A failed summary read or revision lookup also ends with an explicit incomplete
-verdict, retaining the helper's diagnostic. It never omits the final verdict or
-substitutes a success derived from the selected tier.
+The helper's output is authoritative. `{STEP_RESULTS}` and `{MCP_RESULTS}` come from receipt steps and user-scope references; `PERMISSION_REPORT` comes from the receipt's sanitized permission observation. Never rebuild fields from shell variables after persistence.
 
-The helper's output is the authoritative final summary. The template below
-shows its fields: `{STEP_RESULTS}` and `{MCP_RESULTS}` come from receipt steps
-and user-scope references, and `PERMISSION_REPORT` comes from the receipt's
-sanitized permission observation, retaining verified/unverified and counts.
-Never rebuild these fields from the selected tier/profile or current shell
-variables after persistence.
-
-Use `CPP Installation Complete` for `{INSTALLATION_VERDICT}` only when every
-selected step succeeded or its existing state was verified and every optional
-extra has run or been explicitly declined. Otherwise use `CPP Installation
-Incomplete` and list the failures, deferrals and unverified steps with next
-actions. Do not print a blanket installed checklist.
+Use `CPP Installation Complete` for `{INSTALLATION_VERDICT}` only when every selected/offered step succeeded, verified as existing, or was explicitly declined; otherwise use `CPP Installation Incomplete` with failures, deferrals, and unverified steps.
 
 ```
 =================================
@@ -3127,36 +3121,10 @@ Permission Profile: {PERMISSION_REPORT.profile} ({PERMISSION_REPORT.verification
 MCP registrations (configuration only; connectivity reported separately):
 {MCP_RESULTS}
 
-Update pathway:
-  /cpp:update pulls CPP and tears down any legacy systemd units or retired MCP
-  containers (mcp-second-opinion, aws-secrets-agent, ...) left on this host.
-
 Next Steps:
-  1. Verify the second-opinion server is running (from the mcp-second-opinion
-     repo) and reachable at http://127.0.0.1:8080/mcp
-
-  2. Restart your shell to apply prompt changes:
-     source ~/.bashrc
-
-  3. Verify installation:
-     /cpp:status
-
-  4. Try the commands:
-     /project:next    - See what to work on
-     /spec:help       - Spec-driven development
-     /github:help     - Issue management
-     /cicd:help       - CI/CD build & verification
-     npx skills find  - Discover community skills from skills.sh
-
-Change Permissions Later:
-  • Edit .claude/settings.local.json directly
-  • Or delete it and run /cpp:init to reconfigure
-
-Documentation:
-  • CLAUDE.md - Full reference
-  • ISSUE_DRIVEN_DEVELOPMENT.md - IDD workflow
-  • /cpp:load-best-practices - Community tips
-
+  1. Start external second-opinion (http://127.0.0.1:8080/mcp) if selected.
+  2. Source ~/.bashrc if prompt changed, then run /cpp:status.
+  3. Update via /cpp:update; edit .claude/settings.local.json or re-run /cpp:init for permissions.
 =================================
 ```
 
@@ -3164,7 +3132,6 @@ Documentation:
 
 ## Notes
 
-- Steps with presence guards skip the artifacts they recognize; those guards do not prove readiness
-- Re-running can repeat optional writes and registrations; review each disclosure and observed result
-- Symlinks are preferred over copies for easier updates
-- Run `/cpp:status` anytime to check installation state
+- Presence guards skip recognized artifacts without proving readiness.
+- Re-running can repeat optional writes and registrations; review each disclosure and observed result.
+- Symlinks are preferred over copies; run `/cpp:status` anytime.

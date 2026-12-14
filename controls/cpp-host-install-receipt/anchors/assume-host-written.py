@@ -32,6 +32,8 @@ REFERENCES = {
     "claude-playwright": "Claude user-scope MCP registration: playwright",
     "claude-tavily": "Claude user-scope MCP registration: tavily",
     "claude-browser-pool": "Claude user-scope MCP registrations: browser desk pool",
+    "agy-skills": "~/.gemini/config/skills (CPP managed skills)",
+    "agy-global-rules": "~/.gemini/config/GEMINI.md (Antigravity global rules)",
     "agy-second-opinion": "Antigravity global MCP registration: second-opinion",
     "agy-playwright": "Antigravity global MCP registration: playwright",
     "codex-second-opinion": "Codex user-scope MCP registration: second-opinion",
@@ -56,6 +58,8 @@ STEP_REFS = {
     "shell-prompt": ["shell-prompt"], "second-opinion": ["claude-second-opinion"],
     "playwright": ["claude-playwright"], "tavily": ["claude-tavily"],
     "browser-pool": ["claude-browser-pool"],
+    "agy-skills": ["agy-skills"],
+    "agy-global-rules": ["agy-global-rules"],
     "agy-second-opinion": ["agy-second-opinion"],
     "agy-playwright": ["agy-playwright"],
     "codex-second-opinion": ["codex-second-opinion"],
@@ -90,17 +94,20 @@ OPTIONAL_STEPS = {
     "stash-guard", "tavily", "user-flow-allowlist", "permission-census", "session-reminders", "tmux-autostart",
     "happy-cli", "spec-kit-cli", "memory-store-start", "memory-store-ping",
 }
-STEPS = set().union(*TIER_STEPS.values(), OPTIONAL_STEPS, LEGACY_TIER4_STEPS)
-
 # Installation capabilities are independent. Only real prerequisites belong in
 # this graph; the historical tier ladder survives exclusively as preset data.
-CAPABILITY_ORDER = ("commands", "scripts", "mcp", "cicd", "codex", "qwen", "gemma", "extras")
+CAPABILITY_ORDER = ("commands", "scripts", "mcp", "cicd", "codex", "qwen", "gemma", "antigravity", "extras")
 CAPABILITY_DEPENDENCIES = {
     "commands": (), "scripts": (), "mcp": (), "cicd": (),
-    "codex": ("commands", "scripts"), "qwen": ("commands",), "gemma": ("commands",), "extras": (),
+    "codex": ("commands", "scripts"), "qwen": ("commands",), "gemma": ("commands",),
+    "antigravity": ("commands",), "extras": (),
 }
-CAPABILITY_REQUIRED = {TIER_CAPABILITIES[number]: tuple(steps) for number, steps in TIER_STEPS.items()}
-CAPABILITY_REQUIRED["extras"] = ()
+CAPABILITY_REQUIRED = {
+    **{TIER_CAPABILITIES[number]: tuple(steps) for number, steps in TIER_STEPS.items()},
+    "antigravity": ("agy-skills", "agy-global-rules"),
+    "extras": (),
+}
+STEPS = set().union(*CAPABILITY_REQUIRED.values(), OPTIONAL_STEPS, LEGACY_TIER4_STEPS)
 CAPABILITY_OPTIONAL = {
     "commands": ("project-commands",),
     "scripts": ("shell-prompt", "user-flow-allowlist", "permission-census", "session-reminders",
@@ -110,6 +117,7 @@ CAPABILITY_OPTIONAL = {
     "codex": ("codex-second-opinion", "codex-playwright", "codex-tavily"),
     "qwen": ("qwen-endpoint", "qwen-smoke", "qwen-always-on"),
     "gemma": ("gemma-endpoint", "gemma-smoke"),
+    "antigravity": ("agy-second-opinion", "agy-playwright"),
     "extras": ("sequential-thinking", "codex-second-opinion", "codex-playwright", "codex-tavily",
                "workstation-tuning", "memory-store", "memory-store-start", "memory-store-ping"),
 }

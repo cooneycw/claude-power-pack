@@ -655,19 +655,37 @@ echo "  [x] Gemma commands: $GEMMA_CMDS/4 available"
 
 For the full readiness smoke test, run `/gemma:status`.
 
-## Step 8b: Check Managed Install Drift (including Antigravity Option B)
+## Step 8b: Check Managed Install Drift and Antigravity Option B
 
 ```bash
+AGY_SELECTED=auto
+if [ -f ".claude/cpp-install.json" ] && python3 -c 'import json,sys;d=json.load(open(sys.argv[1],encoding="utf-8"));L=lambda o,k:o.get(k) if isinstance(o,dict) and isinstance(o.get(k),list) and all(isinstance(x,str) for x in o.get(k)) else [];s=d.get("selected") if isinstance(d,dict) else None;c=d.get("capabilities") if isinstance(d,dict) else None;v={x for a in (L(s,"capabilities"),L(s,"requested"),L(c,"resolved"),L(c,"requested")) for x in a};sys.exit(0 if "antigravity" in v else 1)' ".claude/cpp-install.json" 2>/dev/null; then
+  AGY_SELECTED=yes
+fi
 if [ -n "$CPP_DIR" ] && [ -x "$CPP_DIR/scripts/install-drift.sh" ]; then
   AGY_ARGS=()
-  if [ -z "${CPP_INSTALL_DRIFT_AGY_SELECTED:-}" ] && [ -f ".claude/cpp-install.json" ] && python3 -c 'import json,sys;d=json.load(open(sys.argv[1],encoding="utf-8"));L=lambda o,k:o.get(k) if isinstance(o,dict) and isinstance(o.get(k),list) and all(isinstance(x,str) for x in o.get(k)) else [];s=d.get("selected") if isinstance(d,dict) else None;c=d.get("capabilities") if isinstance(d,dict) else None;v={x for a in (L(s,"capabilities"),L(s,"requested"),L(c,"resolved"),L(c,"requested")) for x in a};sys.exit(0 if "antigravity" in v else 1)' ".claude/cpp-install.json" 2>/dev/null; then
-    AGY_ARGS=(--agy-selected yes)
-  fi
+  [ -z "${CPP_INSTALL_DRIFT_AGY_SELECTED:-}" ] && [ "$AGY_SELECTED" = yes ] && AGY_ARGS=(--agy-selected yes)
   "$CPP_DIR/scripts/install-drift.sh" "${AGY_ARGS[@]}"
 fi
+if [ -n "$CPP_DIR" ] && [ -f "$CPP_DIR/scripts/antigravity-global-rules.py" ]; then
+  AGY_RULES_OUT=$(python3 -B "$CPP_DIR/scripts/antigravity-global-rules.py" --check --selected "$AGY_SELECTED" --quiet 2>&1)
+  AGY_RULES_RC=$?
+  AGY_RULES_VERDICT=$(printf '%s\n' "$AGY_RULES_OUT" | sed -n 's/^ANTIGRAVITY_GLOBAL_RULES: //p')
+  case "$AGY_RULES_RC:$AGY_RULES_VERDICT" in
+    0:current) echo "  [x] ~/.gemini/config/GEMINI.md: current" ;;
+    5:not-applicable) echo "  [-] Antigravity global rules: not-applicable" ;;
+    4:*) echo "  [!] Antigravity global rules: UNKNOWN (${AGY_RULES_VERDICT:-unreadable})" ;;
+    *) echo "  [!] Antigravity global rules: ${AGY_RULES_VERDICT:-drift} (exit $AGY_RULES_RC)" ;;
+  esac
+fi
+AGY_CMDS=0
+for cmd in auto exec status help; do
+  [ -f ".claude/commands/agy/${cmd}.md" ] && AGY_CMDS=$((AGY_CMDS + 1))
+done
+echo "  [x] Antigravity commands: $AGY_CMDS/4 available"
 ```
 
-Report the `antigravity skills` verdict verbatim (`current`, `DRIFT`, `UNKNOWN`, or `not-applicable`; never collapse `UNKNOWN` into clean, #1892).
+Report `antigravity skills` and `ANTIGRAVITY_GLOBAL_RULES` verdicts verbatim (`current`, `DRIFT`/`absent`/`stale`, `UNKNOWN`, or `not-applicable`; never collapse `UNKNOWN` into clean, #1890/#1892).
 
 ## Step 9: Summary
 
@@ -684,83 +702,25 @@ Example output format:
 =================================
 CPP Installation Status
 =================================
-
 Checkout: ~/Projects/claude-power-pack (branch main)
   [~] Freshness: behind 3 (run /cpp:update)
-
-Commands:
-  [x] Commands symlinked
-  Status: Complete
-
-Scripts:
-  [x] Scripts: 5/5 installed
-  [x] Hooks: 2 hooks configured
-  [x] Permission profile: Standard
-      Auto-approve rules: ~22
-  [ ] Shell prompt: not configured
-  Status: Partial
-
-MCP:
-  [x] uv: 0.5.x
-  [x] second-opinion: registered (external cooneycw/mcp-second-opinion, user scope)
-  [x] playwright: registered (upstream @playwright/mcp, npx/stdio)
-  [x] tavily: registered (upstream tavily-mcp, npx/stdio)
-  MCP Server Wiring:
-    [x] second-opinion: registered at user scope (http://127.0.0.1:8080/mcp)
-    [-] playwright: npx/stdio - no port to probe
-    [-] tavily: npx/stdio - no port to probe
-  Legacy Systemd:
-    none (ok)
-  Status: Partial
-
-Project CI/CD observations:
-  [x] cicd.yml: configured
-  [x] Framework detected: python (uv)
-  [x] Makefile: 8 targets
-  [ ] CI pipeline: no workflows found
-  [ ] Dockerfile: not found
-  Status: Partial
-
-Codex:
-  [x] Codex CLI: 0.137.0
-  [x] codex doctor: passed
-  [x] OpenAI API key: set in environment
-  [x] Codex MCP: second-opinion registered
-  [x] Codex MCP: playwright registered
-  [x] Codex MCP: tavily registered
-  [x] Codex commands: 4/4 available
-  Status: Complete
-
-Qwen (independently selectable):
-  [x] Qwen Code CLI harness with headless stream-json support
-  [x] Ollama server reachable at http://127.0.0.1:11434
-  [x] Model present: qwen4-code:latest
-  [x] Qwen commands: 4/4 available
-  Status: Complete
-
-Gemma (independently selectable):
-  [x] OpenCode harness: 1.18.29
-  [x] Ollama server reachable at http://proxvmgemma23:11434
-  [x] Model present: gemma4-code:latest
-  [x] Provider 'gemma-ollama' configured (native /api/chat)
-  [x] Agent profile 'gemma-implementer' configured (mechanical fence)
-  [x] Gemma commands: 4/4 available
-  Status: Complete
-
+Commands: [x] symlinked (Complete)
+Scripts: [x] 5/5 installed, profile Standard; [ ] Shell prompt (Partial)
+MCP: [x] uv, second-opinion (external user scope), playwright, tavily; Legacy Systemd: none
+Project CI/CD observations: [x] cicd.yml, python (uv), Makefile; [ ] CI pipeline, Dockerfile
+Codex: [x] CLI, doctor, auth, MCP, 4/4 commands (Complete)
+Qwen: [x] harness, Ollama, model, 4/4 commands (Complete)
+Gemma: [x] harness, Ollama, model, provider/fence, 4/4 commands (Complete)
+Antigravity: [x] skills, GEMINI.md, MCP, 4/4 commands (or [-] not-applicable when unadopted)
 ---------------------------------
 Install receipt: {literal receipt verdict(s) from Step 1c}
 Selected capabilities: {requested/resolved capabilities from the receipt, or unknown}
 Preset: {recorded preset, custom, or unknown}
-MCP wiring: second-opinion external, user scope (no CPP container runtime)
-Missing: Shell prompt, CI pipeline, Dockerfile
-
+Missing: {missing selected components}
 Run /cpp:init to complete setup
 =================================
 ```
 
 ## Notes
 
-- `[x]` = Fully installed
-- `[~]` = Partially installed or needs attention
-- `[ ]` = Not installed
-- Symlinks are preferred over copied files for easier updates
+- `[x]` Installed, `[~]` Partial/attention, `[ ]` Missing, `[-]` Not applicable. Symlinks preferred.
