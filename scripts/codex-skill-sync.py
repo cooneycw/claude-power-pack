@@ -90,7 +90,7 @@ CHARTER_NAME = "CHARTER.md"
 # orchestrate the Codex CLI itself, so shipping them INTO Codex as skills would
 # be circular.
 FAMILIES = [
-    "browser", "cicd", "claude", "claude-md", "cpp", "documentation", "evaluate",
+    "browser", "cicd", "claude-md", "cpp", "documentation", "evaluate",
     "flow", "github", "lane", "monthly", "project", "qa", "second-opinion", "secrets",
     "security", "self-improvement",
 ]
@@ -113,7 +113,7 @@ EXCLUDE: dict[str, set[str]] = {
 #   gemma: the second Claude-supervised local-model lane (OpenCode harness,
 #     #752); same rationale as qwen - Claude is the supervisor, so there is no
 #     Codex-side workflow to package.
-UNPACKAGED_FAMILIES: set[str] = {"agy", "copilot", "spec", "codex", "qwen", "gemma"}
+UNPACKAGED_FAMILIES: set[str] = {"agy", "copilot", "claude", "spec", "codex", "qwen", "gemma"}
 
 # Loose *.md files allowed directly under .claude/commands/. Empty by design
 # since #582 folded the last six into families: a top-level file is outside
@@ -1711,7 +1711,7 @@ def generated_names(selected: list[str]) -> dict[tuple[str, str], str]:
     return names
 
 
-_SLASH_REF = re.compile(r"/([a-z][a-z0-9-]*):([a-z][a-z0-9_-]*)")
+_SLASH_REF = re.compile(r"/([a-z][a-z0-9-]*):([a-z][a-z0-9-]*)")
 
 
 def rewrite_slash_refs(body: str, names: dict[tuple[str, str], str]) -> str:

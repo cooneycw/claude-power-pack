@@ -73,3 +73,53 @@ Inspected `lib/agy_run.py`, `scripts/agy-run.py`, `lib/counter_model/claude.py`,
 | CI environment | not covered - local targeted checks only until authorized gate |
 
 Reader: Codex skills (`claude-ask`, `claude-code_review`), AGY command skills (`claude-ask`, `claude-code_review`), `scripts/claude-run.py`, `scripts/counter-model-receipt.py`, and `controls/claude-run` consume `lib/claude_run.py`.
+
+<!-- flow-run n=2 id=465f883b9c484213981a3b85d706c247 -->
+## Run 2
+
+- Run-id:            465f883b9c484213981a3b85d706c247
+- Run-start:         9d0d588ef143d12bd8caa362aa44daebff1c1b2e
+- Necessity verdict: Still needed
+- Approval: granted
+- Approver: orchestrator GO #2061 pass-2
+
+### Section B evidence
+Same Codex Pass 1 review findings on `9d0d588ef143d12bd8caa362aa44daebff1c1b2e`, plus updating `plugin_source` and `bundle_source` fixtures in `tests/test_flow_helpers_install.py` to include the new paired `lib/claude_run.py` required by `scripts/flow-helpers-install.sh` when `claude-run.py` is installed from a non-checkout bundle.
+
+### Section C - the approved plan
+1. `lib/claude_run.py` - address Pass 1 findings 1, 2, 5, 6, 7, 8, 9, 10 (interleaved `git cat-file --batch`, stdin prompt delivery, extended checkout observation, strict unique-key/role-specific stream validation and `server_tool_use` egress, verified `ClaudeAdapter` transcript check, shared findings parser and canonical kinds, strict `auth status --json` validation, full `validate_packet()` invariants).
+2. `scripts/claude-run.py` - normalize malformed/deep JSON in `validate` to exit 3 without traceback.
+3. `scripts/codex-skill-sync.py` - restore frozen `FAMILIES`/`_SLASH_REF` and prepend `"claude"` to `UNPACKAGED_FAMILIES`.
+4. `tests/test_codex_skill_sync.py` - append `"claude"` to `_APPROVED_UNPACKAGED_FAMILIES`.
+5. `scripts/flow-helpers-install.sh` - install `claude-run.py` and paired `lib/claude_run.py` + `lib/counter_model/` in non-checkout bundles.
+6. `tests/test_flow_helpers_install.py` - include paired `lib/claude_run.py` in `plugin_source` and `bundle_source` fixtures alongside `lib/counter_model/`.
+7. `controls/antigravity-skill-build/codex-baseline.json` - update `attributed_input_delta` for `flow-helpers-install.sh`, `codex-skill-sync.py`, and bundled `claude-run.py` / `lib/claude_run.py`.
+8. `docs/scripts/claude-run.md` - document stdin prompt delivery, verified `session-persisted` check, shared findings schema, `flow-helpers-install.sh`, and frozen `codex-skill-sync.py` status.
+9. `controls/claude-run/fake-claude.py.tmpl` - read prompt from stdin and support Pass 2 test scenarios.
+10. `controls/claude-run/run-case.py` - run full `claude_run.validate_packet()` plus case-specific assertions on `GOOD` verdicts under `PYTHONOPTIMIZE=1`.
+11. `controls/claude-run/cases/good/case.fixture` - declare expected model, answer, and tool outcomes.
+12. `controls/claude-run/cases/good-denied-write/case.fixture` - declare expected model, answer, and denied tool outcomes.
+13. `tests/test_claude_run.py` - add red-on-`9d0d588e` regression tests covering all 11 Pass 1 findings.
+
+### Lanes for this change
+
+| Lane | Disposition |
+|---|---|
+| Checkout | will test - standalone temp repos, large 2,500-file snapshot repo, and linked worktree fixtures |
+| Harness | will test - codex install (`make codex-skills-check`, `tests/test_codex_skill_sync.py`, `tests/test_antigravity_codex_parity.py`) and AGY command skill packaging (`tests/test_antigravity_command_skills.py`, `scripts/flow-helpers-install.sh`); claude install not covered until live host install |
+| Driver | not applicable - no delegated auto-driver changes |
+| Coordination | not applicable - standalone runner and packaging |
+| CI provider | not covered - local targeted checks only until authorized finish gate and PR |
+| Project state | will test - a repository that has adopted a feature's file or record (counter-model receipt written via `--reviewer-session-id`) and one that has not (`/claude:ask` with no receipt) |
+| Toolchain version | will test - the host or container's installed versions; CI's pinned uv and Python not covered until PR |
+| Clone shape | not applicable - local git repos and linked worktrees only |
+| Run location | will test - invoked from the cpp root and from another directory |
+| Gate target | not covered - targeted checks only until authorized finish gate slot |
+| Wave role state | not applicable - no wave registry changes |
+| CI shape identity | not applicable - no CI shape changes |
+| Source permissions | will test - read-only snapshot mode bits, checkout file/dir mode mutation observation, and zero-write git metadata checks |
+| Home and temporary paths | will test - isolated HOME/XDG, operator HOME preservation, and self-cleaning TMPDIR |
+| Tool discovery | not applicable - uses fake claude injected on PATH |
+| CI environment | not covered - local targeted checks only until authorized gate |
+
+Reader: AGY command skills (`claude-ask`, `claude-code_review`), `scripts/flow-helpers-install.sh`, `scripts/claude-run.py`, `scripts/counter-model-receipt.py`, and `controls/claude-run` consume `lib/claude_run.py`.

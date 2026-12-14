@@ -589,3 +589,297 @@ def test_code_review_schema_and_counter_model_receipt_with_claude_as_reviewer(re
     )
     assert render_res.returncode == 0, render_res.stdout + render_res.stderr
     assert "claude/claude-sonnet-4-6" in render_res.stdout
+
+
+# --- issue #2061 pass-1 review findings (Codex, 2026-12-14) -------------------
+
+def test_materialize_snapshot_handles_2500_files_without_pipe_deadlock(tmp_path):
+    """P1-F1 (#2061): interleaved git cat-file --batch never deadlocks on >=2,300 files."""
+    big_repo = tmp_path / "big"
+    big_repo.mkdir()
+    _git(big_repo, "init", "-q", "-b", "main")
+    _git(big_repo, "config", "user.email", "t@example.invalid")
+    _git(big_repo, "config", "user.name", "t")
+    sub = big_repo / "many"
+    sub.mkdir()
+    for i in range(2500):
+        (sub / f"f{i:04d}.txt").write_text(f"payload-{i}\n")
+    _git(big_repo, "add", "-A")
+    _git(big_repo, "commit", "-qm", "2500 files")
+
+    dest = tmp_path / "snap"
+    dest.mkdir()
+    omitted = claude_run.materialize_snapshot(big_repo, dest, False, {}, "HEAD")
+    assert omitted == []
+    assert (dest / "many" / "f0000.txt").read_text() == "payload-0\n"
+    assert (dest / "many" / "f2499.txt").read_text() == "payload-2499\n"
+
+
+def test_code_review_delivers_large_diff_over_stdin_above_max_arg_strlen(repo, tmp_path):
+    """P1-F2 (#2061): diffs > 185 KB (above Linux 128 KB MAX_ARG_STRLEN) succeed over stdin."""
+    big_file = repo / "pkg" / "large.py"
+    big_file.write_text("".join(f"X_{i:05d} = {i}  # {'a' * 60}\n" for i in range(2600)))
+    _git(repo, "add", "pkg/large.py")
+    _git(repo, "commit", "-qm", "large diff")
+
+    fake = make_fake(tmp_path, actions=[{"tool": "Read"}], response=REVIEW_FINDINGS_ANSWER)
+    out = tmp_path / "large-review.json"
+    res = _cli(
+        "code-review", "--root", str(repo), "--base", "base", "--output", str(out),
+        cwd=tmp_path, stdin="Review large patch.", env=_fake_path_env(fake),
+    )
+    assert res.returncode == 0, res.stderr
+    rec = record(fake)
+    assert rec["prompt_len"] > 185_000
+    assert all(len(arg) < 1024 for arg in rec["argv"]), "prompt must never live in argv"
+
+
+def test_flow_helpers_install_ships_claude_run_and_paired_libs(tmp_path):
+    """P1-F4 (#2061): flow-helpers-install.sh installs claude-run.py in checkout and bundle modes."""
+    installer = ROOT / "scripts" / "flow-helpers-install.sh"
+    home_checkout = tmp_path / "home-checkout"
+    home_checkout.mkdir()
+    env_co = dict(os.environ, HOME=str(home_checkout))
+    r1 = subprocess.run([str(installer)], cwd=ROOT, env=env_co, text=True, capture_output=True)
+    assert r1.returncode == 0, r1.stdout + r1.stderr
+    installed = home_checkout / ".claude" / "scripts" / "claude-run.py"
+    assert installed.is_symlink() and installed.resolve() == SCRIPT.resolve()
+
+    # Non-checkout bundle copy mode must copy claude-run.py + lib/claude_run.py + lib/counter_model/
+    bundle = tmp_path / "bundle"
+    (bundle / "scripts").mkdir(parents=True)
+    (bundle / "lib" / "counter_model").mkdir(parents=True)
+    shutil.copy2(installer, bundle / "scripts" / "flow-helpers-install.sh")
+    shutil.copy2(SCRIPT, bundle / "scripts" / "claude-run.py")
+    shutil.copy2(ROOT / "lib" / "claude_run.py", bundle / "lib" / "claude_run.py")
+    for mod in ("__init__.py", "adapter.py", "agy.py", "claude.py", "codex.py"):
+        shutil.copy2(ROOT / "lib" / "counter_model" / mod, bundle / "lib" / "counter_model" / mod)
+    home_bundle = tmp_path / "home-bundle"
+    home_bundle.mkdir()
+    env_b = dict(os.environ, HOME=str(home_bundle), FLOW_HELPERS_ALLOW_UNVERIFIED_BUNDLE="1")
+    r2 = subprocess.run(
+        [str(bundle / "scripts" / "flow-helpers-install.sh")],
+        cwd=bundle, env=env_b, text=True, capture_output=True,
+    )
+    assert r2.returncode == 0, r2.stdout + r2.stderr
+    assert (home_bundle / ".claude" / "scripts" / "claude-run.py").is_file()
+    assert (home_bundle / ".claude" / "lib" / "claude_run.py").is_file()
+    assert (home_bundle / ".claude" / "lib" / "counter_model" / "claude.py").is_file()
+
+
+def test_source_observation_catches_mode_dir_untracked_and_git_metadata_writes(repo, tmp_path):
+    """P1-F5 (#2061): tracked file mode, dir mode, untracked content, and .git/description writes
+    must all be refused by checkout observation."""
+    untracked = repo / "existing-untracked.txt"
+    untracked.write_text("before\n")
+    (repo / "a.txt").chmod(0o644)
+    (repo / "pkg").chmod(0o755)
+
+    mutations = [
+        ("file-mode", {"mutate_path": str(repo / "a.txt"), "mutate_chmod": 0o600}),
+        ("dir-mode", {"mutate_path": str(repo / "pkg"), "mutate_chmod": 0o700}),
+        ("untracked-content", {"mutate_path": str(untracked), "mutate_text": "AFTER\n"}),
+        ("git-description", {"mutate_path": str(repo / ".git" / "description"), "mutate_text": "MUTATED\n"}),
+    ]
+    for name, scenario in mutations:
+        case_dir = tmp_path / name
+        case_dir.mkdir()
+        fake = make_fake(case_dir, **scenario)
+        with pytest.raises(claude_run.Refused, match="source checkout changed"):
+            claude_run.run(plan(repo, fake), ENV)
+        # Restore modes for subsequent cases
+        (repo / "a.txt").chmod(0o644)
+        (repo / "pkg").chmod(0o755)
+
+
+@pytest.mark.parametrize(
+    ("raw_stream", "expected_substr"),
+    [
+        (
+            _stream(
+                INIT,
+                {**ASST_OK, "message": {"role": "assistant", "model": "claude-sonnet-4-6", "content": "not-a-list"}},
+                RES_OK,
+            ),
+            "malformed content",
+        ),
+        (
+            _stream(
+                INIT,
+                {
+                    **ASST_OK,
+                    "message": {
+                        "role": "assistant",
+                        "model": "claude-sonnet-4-6",
+                        "content": [{"type": "tool_result", "tool_use_id": "x"}],
+                    },
+                },
+                RES_OK,
+            ),
+            "unrecognised content block",
+        ),
+        (_stream(INIT, {"type": "assistant", "message": ASST_OK["message"]}, RES_OK), "session_id"),
+        (
+            _stream(
+                INIT,
+                ASST_OK,
+                '{"type":"result","subtype":"success","is_error":false,"is_error":true,'
+                '"session_id":"11111111-2222-3333-4444-555555555555","result":"x"}',
+            ),
+            "unique-key JSON",
+        ),
+        (_stream(INIT, ASST_OK, {**RES_OK, "is_error": "true"}), "invalid is_error"),
+        (
+            _stream(
+                INIT,
+                {
+                    **ASST_OK,
+                    "message": {"role": "assistant", "model": "unknown", "content": [{"type": "text", "text": "x"}]},
+                },
+                RES_OK,
+            ),
+            "unrecognised model",
+        ),
+        (
+            _stream(
+                INIT,
+                {
+                    **ASST_OK,
+                    "message": {
+                        "role": "assistant",
+                        "model": "claude-sonnet-4-6",
+                        "content": [{"type": "server_tool_use", "id": "srv1", "name": "web_search"}],
+                    },
+                },
+                RES_OK,
+            ),
+            "web search EGRESS",
+        ),
+    ],
+    ids=[
+        "malformed-content",
+        "tool-result-in-assistant",
+        "missing-session-id",
+        "duplicate-json-keys",
+        "string-is-error",
+        "unknown-model",
+        "server-tool-use-egress",
+    ],
+)
+def test_strict_stream_validation_rejects_malformed_and_server_tool_use(repo, tmp_path, raw_stream, expected_substr):
+    """P1-F6 (#2061): malformed blocks, missing session_id, duplicate keys, string is_error,
+    placeholder models, and server_tool_use web_search all fail closed."""
+    fake = make_fake(tmp_path, raw=raw_stream, exit=0)
+    with pytest.raises(claude_run.Refused, match=expected_substr):
+        claude_run.run(plan(repo, fake), ENV)
+
+
+def test_code_review_refuses_when_session_transcript_not_persisted(repo, tmp_path):
+    """P1-F7 (#2061): code-review must never claim provenance='session-persisted' without
+    verifying a usable ClaudeAdapter transcript."""
+    fake = make_fake(
+        tmp_path,
+        actions=[{"tool": "Read"}],
+        response=REVIEW_FINDINGS_ANSWER,
+        persist_session=False,
+    )
+    with pytest.raises(claude_run.Refused, match="session transcript could not be verified"):
+        claude_run.run(plan(repo, fake, command="code-review", text="review"), ENV)
+
+
+def test_code_review_enforces_shared_findings_schema_and_canonical_kinds(repo, tmp_path):
+    """P1-F8 (#2061): non-schema answers and non-canonical kinds like 'performance' are refused."""
+    for name, bad_answer in (
+        ("unstructured", "not a structured review"),
+        (
+            "non-canonical-kind",
+            "## Findings\n\n### [LOW] slow loop\n- Location: `pkg/mod.py:1`\n"
+            "- Kind: performance\n- Detail: slow\n- Fix: optimize\n",
+        ),
+    ):
+        case_dir = tmp_path / name
+        case_dir.mkdir()
+        fake = make_fake(case_dir, actions=[{"tool": "Read"}], response=bad_answer)
+        with pytest.raises(claude_run.Refused, match="## Findings|canonical vocabulary"):
+            claude_run.run(plan(repo, fake, command="code-review", text="review"), ENV)
+
+
+@pytest.mark.parametrize(
+    "auth_stdout",
+    [
+        "",
+        "not-json",
+        '[{"loggedIn": true}]',
+        '{"loggedIn": false, "loggedIn": true}',
+        '{"loggedIn": true, "loginExpiresAt": "not-a-timestamp"}',
+    ],
+    ids=["empty", "malformed", "array", "duplicate-key", "invalid-expiry"],
+)
+def test_check_login_rejects_unreadable_or_ambiguous_auth_status_json(repo, tmp_path, auth_stdout):
+    """P1-F9 (#2061): empty, malformed, array, duplicate-key, or invalid-expiry auth JSON refuses."""
+    fake = make_fake(tmp_path, auth_exit=0, auth_stdout=auth_stdout)
+    with pytest.raises(claude_run.Refused):
+        claude_run.run(plan(repo, fake), ENV)
+    assert not (fake.parent / "record.json").exists()
+
+
+def test_validate_cli_rejects_contradictory_and_deeply_nested_packets_with_exit_3(tmp_path):
+    """P1-F10 (#2061): validate refuses disallowed tools, empty source, network on code-review,
+    unhashable read_only_layers, and 1500-deep JSON with exit 3 and zero traceback."""
+    valid_base = {
+        "schema": "claude-run/1",
+        "command": "ask",
+        "cli_version": "2.1.322 (Claude Code)",
+        "session_id": "11111111-2222-3333-4444-555555555555",
+        "claude_projects_dir": None,
+        "model": "claude/claude-sonnet-4-6",
+        "provenance": "stream-verified",
+        "network": False,
+        "read_only_layers": sorted(claude_run.ALL_LAYERS),
+        "answer": "ok",
+        "tools": [{"name": "Read", "state": "DONE", "step": 0}],
+        "source": {"root": "/tmp/r", "head": "a" * 40, "base": None, "patch_sha256": None, "omitted": []},
+    }
+    bad_payloads = [
+        ("completed-write", json.dumps({**valid_base, "tools": [{"name": "Write", "state": "DONE", "step": 0}]})),
+        ("empty-source", json.dumps({**valid_base, "source": {}})),
+        (
+            "network-review",
+            json.dumps({
+                **valid_base,
+                "command": "code-review",
+                "network": True,
+                "provenance": "session-persisted",
+                "claude_projects_dir": "/tmp/p",
+            }),
+        ),
+        ("unhashable-layers", json.dumps({**valid_base, "read_only_layers": [{}]})),
+        ("deep-json", "[" * 1500 + "]" * 1500),
+    ]
+    for name, payload in bad_payloads:
+        pkt = tmp_path / f"{name}.json"
+        pkt.write_text(payload)
+        res = _cli("validate", "--input", str(pkt), cwd=tmp_path)
+        assert res.returncode == 3, (name, res.stdout, res.stderr)
+        assert "Traceback" not in res.stderr and "CLAUDE_RUN: refused" in res.stderr
+
+
+def test_control_runner_rejects_schema_only_good_packet_under_pythonoptimize(tmp_path):
+    """P1-F11 (#2061): controls/claude-run/run-case.py rejects schema-only GOOD packets as ERROR."""
+    run_case = ROOT / "controls" / "claude-run" / "run-case.py"
+    good_case = ROOT / "controls" / "claude-run" / "cases" / "good"
+    schema_only_gate = tmp_path / "schema-only-gate.py"
+    schema_only_gate.write_text(
+        "import argparse, json\n"
+        "p = argparse.ArgumentParser()\n"
+        "p.add_argument('cmd'); p.add_argument('--root'); p.add_argument('--output')\n"
+        "args, _ = p.parse_known_args()\n"
+        "with open(args.output, 'w') as f: json.dump({'schema': 'claude-run/1'}, f)\n"
+    )
+    res = subprocess.run(
+        [sys.executable, "-O", str(run_case), str(good_case), str(schema_only_gate)],
+        cwd=ROOT, text=True, capture_output=True,
+        env=dict(os.environ, PYTHONOPTIMIZE="1"), check=False,
+    )
+    assert res.returncode == 3, res.stdout + res.stderr
+    assert "CLAUDE_RUN_CONTROL: ERROR" in res.stdout

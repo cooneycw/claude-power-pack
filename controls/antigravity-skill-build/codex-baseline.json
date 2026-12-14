@@ -1729,11 +1729,11 @@
         420
       ],
       "candidate": [
-        "99753190a3c38f9bd57711948ee07bff495df8d2ed6e48a39c8a3312476bee04",
+        "028dd606010c5fb66e003ac2b17e211eb17bec59f7d02e3fd7c7ce8149539b33",
         420
       ],
-      "source_commit": "50fc5a1455b16fb2051de80c08d10de2489cf1f3",
-      "reason": "Issue #1886: bundle hardened lib/counter_model/agy.py, adapter.py, __init__.py, and MANIFEST.sha256"
+      "source_commit": "9d0d588ef143d12bd8caa362aa44daebff1c1b2e",
+      "reason": "Issue #2061: register approved claude family in UNPACKAGED_FAMILIES"
     },
     "flow-auto/scripts/codex-child-env.sh": {
       "baseline": null,
@@ -1762,11 +1762,11 @@
         493
       ],
       "candidate": [
-        "4666a563d3655a9e287c6697b7c19a2e0393d770c1329b421030c5a45930873b",
+        "f459e5f68226ee88104cdd9693ca4ce12277a05abc9326d43b22c0da6b5003cd",
         493
       ],
-      "source_commit": "f999e6b0fa442d12d349c3b29860bbe3e51bcd4f",
-      "reason": "CPP #2036 / PR #2038: merge origin/main (#2048 gate-tmp.sh + #2036 lib/copilot.py and counter-model-receipt.py); PROVENANCE and checksum rows derive from the same Make build."
+      "source_commit": "9d0d588ef143d12bd8caa362aa44daebff1c1b2e",
+      "reason": "Issue #2061: register approved claude family in UNPACKAGED_FAMILIES"
     },
     "flow-auto/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -2026,11 +2026,20 @@
         420
       ],
       "candidate": [
-        "2fa99551f91f5780725111dde82cd934e48a8315119099b278a2187f66e4d352",
+        "b9657ee7aa628eff51ee29dc9504c927c1d5a1f87101f412594e12323fd67e3c",
         420
       ],
-      "source_commit": "d2fbe78821c6e3ad48117668ae7c02d9de68d576",
-      "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
+      "source_commit": "9d0d588ef143d12bd8caa362aa44daebff1c1b2e",
+      "reason": "Issue #2061: install claude-run.py and paired lib/claude_run.py via flow-helpers-install.sh"
+    },
+    "flow-doctor/lib/claude_run.py": {
+      "baseline": null,
+      "candidate": [
+        "eee1ff9a631a091e56ca4180e01542698e0aca7f194c1c5ed97862ba7a77b980",
+        420
+      ],
+      "source_commit": "9d0d588ef143d12bd8caa362aa44daebff1c1b2e",
+      "reason": "Issue #2061: install claude-run.py and paired lib/claude_run.py via flow-helpers-install.sh"
     },
     "flow-doctor/lib/copilot.py": {
       "baseline": null,
@@ -2101,11 +2110,20 @@
         420
       ],
       "candidate": [
-        "4cb80b9b8d44e5300dc1e8b73b7e39548cc8db4f0bb28e214d127cbcd1ed766b",
+        "4485a9dfd3775fbf65e2743f9027747d92f32fe885d459a34ad91de94ad56c6a",
         420
       ],
-      "source_commit": "50fc5a1455b16fb2051de80c08d10de2489cf1f3",
-      "reason": "Issue #1886: bundle hardened lib/counter_model/agy.py, adapter.py, __init__.py, and MANIFEST.sha256"
+      "source_commit": "9d0d588ef143d12bd8caa362aa44daebff1c1b2e",
+      "reason": "Issue #2061: install claude-run.py and paired lib/claude_run.py via flow-helpers-install.sh"
+    },
+    "flow-doctor/scripts/claude-run.py": {
+      "baseline": null,
+      "candidate": [
+        "4b833d74cb3e0d9c5ebc1ffb58bf9cb1acbcafcac3450315bbd4643b152d35dd",
+        493
+      ],
+      "source_commit": "9d0d588ef143d12bd8caa362aa44daebff1c1b2e",
+      "reason": "Issue #2061: install claude-run.py and paired lib/claude_run.py via flow-helpers-install.sh"
     },
     "flow-doctor/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -2131,11 +2149,11 @@
         493
       ],
       "candidate": [
-        "92327712036734cd45937620b01b2077d8360f449ce46a7a85148ee8b68b9695",
+        "ed54526d2ff56ab60406f6909186685ec9477603c828c449fb1d1485477c5d0c",
         493
       ],
-      "source_commit": "d2fbe78821c6e3ad48117668ae7c02d9de68d576",
-      "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
+      "source_commit": "9d0d588ef143d12bd8caa362aa44daebff1c1b2e",
+      "reason": "Issue #2061: install claude-run.py and paired lib/claude_run.py via flow-helpers-install.sh"
     },
     "flow-finish/PROVENANCE.md": {
       "baseline": [
@@ -2230,11 +2248,11 @@
         420
       ],
       "candidate": [
-        "fa709a0ea12f68b34038a01d33ed1f92fc990aefbbb92467022283a76db018df",
+        "274b09d730847af16e742a266484ef52d5d301f5ab350ba9520c72a40523ec8f",
         420
       ],
-      "source_commit": "50fc5a1455b16fb2051de80c08d10de2489cf1f3",
-      "reason": "Issue #1886: bundle hardened lib/counter_model/agy.py, adapter.py, __init__.py, and MANIFEST.sha256"
+      "source_commit": "9d0d588ef143d12bd8caa362aa44daebff1c1b2e",
+      "reason": "Issue #2061: register approved claude family in UNPACKAGED_FAMILIES"
     },
     "flow-finish/scripts/codex-skill-sync.py": {
       "baseline": [
@@ -2242,11 +2260,11 @@
         493
       ],
       "candidate": [
-        "4666a563d3655a9e287c6697b7c19a2e0393d770c1329b421030c5a45930873b",
+        "f459e5f68226ee88104cdd9693ca4ce12277a05abc9326d43b22c0da6b5003cd",
         493
       ],
-      "source_commit": "f999e6b0fa442d12d349c3b29860bbe3e51bcd4f",
-      "reason": "CPP #2036 / PR #2038: merge origin/main (#2048 gate-tmp.sh + #2036 lib/copilot.py and counter-model-receipt.py); PROVENANCE and checksum rows derive from the same Make build."
+      "source_commit": "9d0d588ef143d12bd8caa362aa44daebff1c1b2e",
+      "reason": "Issue #2061: register approved claude family in UNPACKAGED_FAMILIES"
     },
     "flow-finish/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -2494,11 +2512,20 @@
         420
       ],
       "candidate": [
-        "297df64e1dd3f14e591ae1973785cac15217a12fae2559921153af48c15461f3",
+        "21416e01aa9ddaf42563bc9565ca55eed62913585964feca8ecb66d11ae19e4f",
         420
       ],
-      "source_commit": "d2fbe78821c6e3ad48117668ae7c02d9de68d576",
-      "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
+      "source_commit": "9d0d588ef143d12bd8caa362aa44daebff1c1b2e",
+      "reason": "Issue #2061: install claude-run.py and paired lib/claude_run.py via flow-helpers-install.sh"
+    },
+    "flow-repair/lib/claude_run.py": {
+      "baseline": null,
+      "candidate": [
+        "eee1ff9a631a091e56ca4180e01542698e0aca7f194c1c5ed97862ba7a77b980",
+        420
+      ],
+      "source_commit": "9d0d588ef143d12bd8caa362aa44daebff1c1b2e",
+      "reason": "Issue #2061: install claude-run.py and paired lib/claude_run.py via flow-helpers-install.sh"
     },
     "flow-repair/lib/copilot.py": {
       "baseline": null,
@@ -2581,11 +2608,20 @@
         420
       ],
       "candidate": [
-        "675a0d3e14133e3e580274ae7aa9c431be59c0156a1476c229f08844cf55af7d",
+        "1883684ae94765075a25a5eb1f3ae8803f7bec9a7501f0843be81d359579b733",
         420
       ],
-      "source_commit": "50fc5a1455b16fb2051de80c08d10de2489cf1f3",
-      "reason": "Issue #1886: bundle hardened lib/counter_model/agy.py, adapter.py, __init__.py, and MANIFEST.sha256"
+      "source_commit": "9d0d588ef143d12bd8caa362aa44daebff1c1b2e",
+      "reason": "Issue #2061: install claude-run.py and paired lib/claude_run.py via flow-helpers-install.sh"
+    },
+    "flow-repair/scripts/claude-run.py": {
+      "baseline": null,
+      "candidate": [
+        "4b833d74cb3e0d9c5ebc1ffb58bf9cb1acbcafcac3450315bbd4643b152d35dd",
+        493
+      ],
+      "source_commit": "9d0d588ef143d12bd8caa362aa44daebff1c1b2e",
+      "reason": "Issue #2061: install claude-run.py and paired lib/claude_run.py via flow-helpers-install.sh"
     },
     "flow-repair/scripts/codex-auto-run.sh": {
       "baseline": null,
@@ -2629,11 +2665,11 @@
         493
       ],
       "candidate": [
-        "92327712036734cd45937620b01b2077d8360f449ce46a7a85148ee8b68b9695",
+        "ed54526d2ff56ab60406f6909186685ec9477603c828c449fb1d1485477c5d0c",
         493
       ],
-      "source_commit": "d2fbe78821c6e3ad48117668ae7c02d9de68d576",
-      "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
+      "source_commit": "9d0d588ef143d12bd8caa362aa44daebff1c1b2e",
+      "reason": "Issue #2061: install claude-run.py and paired lib/claude_run.py via flow-helpers-install.sh"
     },
     "flow-repair/scripts/flow-worktree-guard.sh": {
       "baseline": null,

@@ -11,3 +11,15 @@
 | Run location | passed | `test_code_review_schema_and_counter_model_receipt_with_claude_as_reviewer` passed from both repo root (`repo`) and an outside working directory (`elsewhere`). |
 | Source permissions | passed | `test_snapshot_modes_alone_stop_workspace_write`, `bad-planted-write`, and `bad-tmpdir-linked-git-dir` passed with 0444/0500 read-only snapshot bits and zero-write git metadata checks. |
 | Home and temporary paths | passed | Verified allowlisted child env across version/auth/model phases (`test_child_env_is_an_allowlist_across_version_auth_and_model_phases`), isolated empty `HOME`/`XDG_*` `claude auth status --json` check, and disposable self-cleaning `TMPDIR` pytest execution. |
+
+<!-- lanes-demonstrated run=465f883b9c484213981a3b85d706c247 plan=055f5b61d1e26319f7a898cc1b9e4a19d5538e3b2fa09c7dc348abe1b29f201b -->
+
+| Lane | Result | Observation |
+|---|---|---|
+| Checkout | passed | Pass 2 `tests/test_claude_run.py` (including 2,500-file snapshot, >185 KB stdin diff, file/dir/untracked/`.git/description` observation, and linked worktree) + `PYTHONOPTIMIZE=1` strict `controls/claude-run` (11/11) passed. |
+| Harness | passed | `make codex-skills-check`, `tests/test_codex_skill_sync.py`, `tests/test_antigravity_codex_parity.py`, `tests/test_antigravity_command_skills.py`, `tests/test_flow_helpers_install.py`, and `tests/test_permissions_template_link_parity.py` passed; claude install and live smoke stay deferred until post-reset. |
+| Project state | passed | `test_code_review_schema_and_counter_model_receipt_with_claude_as_reviewer` verified receipt rendering (`--scope diff-only --reviewer-session-id`), transcript persistence verification, and shared findings schema enforcement. |
+| Toolchain version | passed | Demonstrated on the host's installed Python 3.11.16 and uv (`pytest`, `test_bandit_audit.py`, `ruff`, `mypy`, `PYTHONOPTIMIZE=1` strict controls); CI's pinned uv and Python are covered on PR CI. |
+| Run location | passed | `test_code_review_schema_and_counter_model_receipt_with_claude_as_reviewer` passed from both repo root and an outside directory. |
+| Source permissions | passed | `test_source_observation_catches_mode_dir_untracked_and_git_metadata_writes`, `test_snapshot_modes_alone_stop_workspace_write`, and `bad-tmpdir-linked-git-dir` passed. |
+| Home and temporary paths | passed | Verified allowlisted env across version/auth/model phases, isolated `flow-helpers-install.sh` checkout and bundle installs, and self-cleaning disposable `TMPDIR` pytest execution. |

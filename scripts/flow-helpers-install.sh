@@ -159,6 +159,8 @@ HELPERS=(
     nit-store-resolve.sh
     # /codex:code_review and /flow:auto Step 5 run the review through it (#1847).
     codex-review-run.sh
+    # Read-only /claude:ask and /claude:code_review runner for non-Claude harnesses (#2061).
+    claude-run.py
     # Required for prompt kinds and receipt-bound review; ship the pair (#1864).
     counter-model-receipt.py
     # The receipt writer loads its sealed data from the same directory (#2028).
@@ -531,15 +533,15 @@ if [[ "$MODE" == "check" ]]; then
             echo "OK $name"
         fi
     done
-    # Paired lib/counter_model/ package for copied bundle installs (#1929).
-    if [[ "$SOURCE_KIND" != "checkout" && -f "$SOURCE_DIR/counter-model-receipt.py" ]]; then
+    # Paired lib/counter_model/ package for copied bundle installs (#1929, #2061).
+    if [[ "$SOURCE_KIND" != "checkout" && ( -f "$SOURCE_DIR/counter-model-receipt.py" || -f "$SOURCE_DIR/claude-run.py" ) ]]; then
         lib_src_dir="$SOURCE_DIR/../lib/counter_model"
         lib_dest_dir="$HOME_DIR/.claude/lib/counter_model"
         for b in "${COUNTER_MODEL_LIB_FILES[@]}"; do
             src="$lib_src_dir/$b"
             dest="$lib_dest_dir/$b"
             if [[ ! -f "$src" ]]; then
-                echo "flow-helpers-install: counter-model-receipt.py requires complete lib/counter_model/ ($b missing in $lib_src_dir)" >&2
+                echo "flow-helpers-install: paired helper requires complete lib/counter_model/ ($b missing in $lib_src_dir)" >&2
                 REASON="missing-counter-model-lib"
                 emit_provenance
                 echo "FLOW_HELPERS: error"
@@ -556,6 +558,27 @@ if [[ "$MODE" == "check" ]]; then
                 echo "OK lib/counter_model/$b"
             fi
         done
+    fi
+    if [[ "$SOURCE_KIND" != "checkout" && -f "$SOURCE_DIR/claude-run.py" ]]; then
+        src="$SOURCE_DIR/../lib/claude_run.py"
+        dest="$HOME_DIR/.claude/lib/claude_run.py"
+        if [[ ! -f "$src" ]]; then
+            echo "flow-helpers-install: claude-run.py requires lib/claude_run.py (missing in $SOURCE_DIR/../lib)" >&2
+            REASON="missing-claude-run-lib"
+            emit_provenance
+            echo "FLOW_HELPERS: error"
+            exit 2
+        fi
+        EXAMINED=$((EXAMINED + 1))
+        if [[ ! -e "$dest" ]]; then
+            echo "MISSING lib/claude_run.py"
+            missing=$((missing + 1))
+        elif ! diff -q "$src" "$dest" >/dev/null 2>&1; then
+            echo "STALE lib/claude_run.py (installed copy differs from source)"
+            stale=$((stale + 1))
+        else
+            echo "OK lib/claude_run.py"
+        fi
     fi
     # SCANNED NOTHING IS NOT CLEAN (#952, and this script's own new promise that
     # `ok` means a comparison happened). A source directory holding none of the
@@ -589,18 +612,27 @@ if [[ "$MODE" == "check" ]]; then
 fi
 
 # --- Install mode -----------------------------------------------------------
-# Verify paired lib/counter_model/ completeness BEFORE mutating the target (#1929).
-if [[ "$SOURCE_KIND" != "checkout" && -f "$SOURCE_DIR/counter-model-receipt.py" ]]; then
+# Verify paired lib/ completeness BEFORE mutating the target (#1929, #2061).
+if [[ "$SOURCE_KIND" != "checkout" && ( -f "$SOURCE_DIR/counter-model-receipt.py" || -f "$SOURCE_DIR/claude-run.py" ) ]]; then
     lib_src_dir="$SOURCE_DIR/../lib/counter_model"
     for b in "${COUNTER_MODEL_LIB_FILES[@]}"; do
         if [[ ! -f "$lib_src_dir/$b" ]]; then
-            echo "flow-helpers-install: counter-model-receipt.py requires complete lib/counter_model/ ($b missing in $lib_src_dir)" >&2
+            echo "flow-helpers-install: paired helper requires complete lib/counter_model/ ($b missing in $lib_src_dir)" >&2
             REASON="missing-counter-model-lib"
             emit_provenance
             echo "FLOW_HELPERS: error"
             exit 2
         fi
     done
+fi
+if [[ "$SOURCE_KIND" != "checkout" && -f "$SOURCE_DIR/claude-run.py" ]]; then
+    if [[ ! -f "$SOURCE_DIR/../lib/claude_run.py" ]]; then
+        echo "flow-helpers-install: claude-run.py requires lib/claude_run.py (missing in $SOURCE_DIR/../lib)" >&2
+        REASON="missing-claude-run-lib"
+        emit_provenance
+        echo "FLOW_HELPERS: error"
+        exit 2
+    fi
 fi
 
 if ! mkdir -p "$TARGET_DIR"; then
@@ -661,8 +693,8 @@ for name in "${HELPERS[@]}"; do
     fi
 done
 
-# Paired lib/counter_model/ package for copied bundle installs (#1929).
-if [[ "$SOURCE_KIND" != "checkout" && -f "$SOURCE_DIR/counter-model-receipt.py" ]]; then
+# Paired lib/counter_model/ package for copied bundle installs (#1929, #2061).
+if [[ "$SOURCE_KIND" != "checkout" && ( -f "$SOURCE_DIR/counter-model-receipt.py" || -f "$SOURCE_DIR/claude-run.py" ) ]]; then
     lib_src_dir="$SOURCE_DIR/../lib/counter_model"
     lib_dest_dir="$HOME_DIR/.claude/lib/counter_model"
     if ! mkdir -p "$lib_dest_dir"; then
@@ -692,6 +724,34 @@ if [[ "$SOURCE_KIND" != "checkout" && -f "$SOURCE_DIR/counter-model-receipt.py" 
             exit 2
         fi
     done
+fi
+if [[ "$SOURCE_KIND" != "checkout" && -f "$SOURCE_DIR/claude-run.py" ]]; then
+    src="$SOURCE_DIR/../lib/claude_run.py"
+    lib_dest_root="$HOME_DIR/.claude/lib"
+    dest="$lib_dest_root/claude_run.py"
+    if ! mkdir -p "$lib_dest_root"; then
+        echo "flow-helpers-install: cannot create $lib_dest_root" >&2
+        REASON="target-dir-uncreatable"
+        emit_provenance
+        echo "FLOW_HELPERS: error"
+        exit 2
+    fi
+    EXAMINED=$((EXAMINED + 1))
+    if [[ "$FORCE" -eq 0 && -f "$dest" && ! -L "$dest" ]] && diff -q "$src" "$dest" >/dev/null 2>&1; then
+        echo "ok   lib/claude_run.py (already current)"
+    else
+        rm -f "$dest"
+        if cp "$src" "$dest"; then
+            echo "copy lib/claude_run.py"
+            changed=$((changed + 1))
+        else
+            echo "flow-helpers-install: failed to copy lib/claude_run.py" >&2
+            REASON="copy-failed"
+            emit_provenance
+            echo "FLOW_HELPERS: error"
+            exit 2
+        fi
+    fi
 fi
 
 if [[ "$EXAMINED" -eq 0 ]]; then

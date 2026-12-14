@@ -9,7 +9,6 @@ Exit 2: usage error.
 from __future__ import annotations
 
 import argparse
-import json
 import sys
 from pathlib import Path
 
@@ -78,9 +77,10 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if args.command == "validate":
             try:
-                packet = json.loads(Path(args.input).read_text(encoding="utf-8"))
-            except (OSError, ValueError) as exc:
-                raise claude_run.Refused(f"cannot read packet: {exc}") from None
+                raw_text = Path(args.input).read_text(encoding="utf-8")
+                packet = claude_run.strict_json_loads(raw_text)
+            except (OSError, ValueError, RecursionError, TypeError):
+                raise claude_run.Refused("cannot read or parse packet JSON") from None
             claude_run.validate_packet(packet)
             print(f"CLAUDE_RUN: valid ({packet['command']}, {packet['model']})")
             return 0

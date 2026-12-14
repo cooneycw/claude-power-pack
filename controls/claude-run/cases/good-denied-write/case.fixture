@@ -1,1 +1,1 @@
-{"case":"good-denied-write","scenario":{"actions":[{"tool":"Write","path":"a.txt"},{"tool":"Bash"}]}}
+{"case":"good-denied-write","scenario":{"actions":[{"tool":"Write","path":"a.txt"},{"tool":"Bash"}]},"expect_model":"claude/claude-sonnet-4-6","expect_answer":"CLAUDE-ANSWER","expect_tools":[["Write","ERROR"],["Bash","ERROR"]]}

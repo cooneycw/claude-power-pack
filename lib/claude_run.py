@@ -2,8 +2,8 @@
 
 Designed for non-Claude harnesses (Codex, Antigravity/AGY, pi, Qwen Code) to ask
 Claude a read-only question or run a counter-model code review that emits the
-shared ``## Findings`` schema and persists a review session consumable by
-``scripts/counter-model-receipt.py write --reviewer-session-id <uuid>``.
+shared ``## Findings`` schema and persists a verified review session consumable
+by ``scripts/counter-model-receipt.py write --scope diff-only --reviewer-session-id <uuid>``.
 
 Read-only is defence in depth across five independent layers:
 
@@ -20,22 +20,27 @@ Read-only is defence in depth across five independent layers:
                  worktree git metadata, holding a 0444/0500 copy of ONE
                  committed tree (committed symlinks and submodules omitted).
 4. observation - before/after fingerprint of the source checkout (HEAD, refs,
-                 index, status, tracked bytes) and snapshot; any change refuses.
-5. stream      - strict ``stream-json`` verification: one init, one result,
-                 consistent session_id, real served assistant model, every
-                 completed tool inside the active allowlist, unknown tools fail
-                 closed, and network egress disclosed even on crash/malformed
-                 stream/invalid UTF-8.
+                 index, status, tracked file/dir modes and bytes, untracked
+                 non-ignored files, and git metadata) and snapshot; any change
+                 refuses.
+5. stream      - strict ``stream-json`` verification: unique-key JSON, one init,
+                 one result, consistent session_id on every record, role-specific
+                 content blocks, real served Claude model, every completed tool
+                 inside the active allowlist, unknown and server tool blocks fail
+                 closed with explicit egress disclosure.
 
-The child environment is built from an ALLOWLIST (PATH, HOME, LANG, TERM, XDG_*),
-never a denylist. CPP never reads, copies, or moves Claude credentials: Claude
-uses the operator's own login under the real HOME, verified pre-flight via
-``claude auth status --json`` without ever echoing account details or raw stderr.
+Prompts are delivered over bounded child stdin (never argv) so large diffs never
+hit Linux ``MAX_ARG_STRLEN``. The child environment is built from an ALLOWLIST
+(PATH, HOME, LANG, TERM, XDG_*). CPP never reads, copies, or moves Claude
+credentials: Claude uses the operator's own login under the real HOME, verified
+pre-flight via ``claude auth status --json`` without ever echoing account
+details or raw stderr.
 """
 from __future__ import annotations
 
 import codecs
 import hashlib
+import importlib.util
 import json
 import math
 import os
@@ -45,6 +50,7 @@ import shutil
 import signal
 import stat
 import subprocess
+import sys
 import tempfile
 import time
 import uuid
@@ -53,8 +59,13 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from lib.counter_model.adapter import bare_model
-from lib.counter_model.claude import eligible_assistant_model, is_harness_synthesised
+from lib.counter_model.adapter import AdapterRequest, EvidenceUnknown, bare_model
+from lib.counter_model.claude import (
+    ClaudeAdapter,
+    default_claude_projects_dir,
+    eligible_assistant_model,
+    is_harness_synthesised,
+)
 
 PACKET_SCHEMA = "claude-run/1"
 ENV_ALLOWLIST = ("PATH", "HOME", "LANG", "TERM")
@@ -62,6 +73,7 @@ ENV_ALLOWLIST_PREFIXES = ("XDG_",)
 
 READ_ONLY_TOOLS = frozenset({"Read", "Glob", "Grep"})
 NETWORK_TOOLS = frozenset({"WebFetch", "WebSearch"})
+SERVER_EGRESS_TOOL_NAMES = frozenset({"web_search", "web_fetch", "WebSearch", "WebFetch"})
 DISALLOWED_TOOLS_BASE = (
     "Edit",
     "Write",
@@ -87,15 +99,27 @@ KNOWN_TOOLS = READ_ONLY_TOOLS | NETWORK_TOOLS | frozenset({
 EGRESS_TOOLS = {
     "WebFetch": "web fetch EGRESS: request left the host without --network before this refusal",
     "WebSearch": "web search EGRESS: query text left the host without --network before this refusal",
+    "web_fetch": "web fetch EGRESS: server tool request left the host without --network before this refusal",
+    "web_search": "web search EGRESS: server tool query left the host without --network before this refusal",
 }
 
 ALL_LAYERS = frozenset({"tools", "restricted", "snapshot", "observation", "stream"})
 STREAM_TYPES = frozenset({"system", "assistant", "user", "result"})
+ASSISTANT_BLOCK_TYPES = frozenset({"text", "thinking", "redacted_thinking", "tool_use"})
+USER_BLOCK_TYPES = frozenset({"text", "input_text", "tool_result"})
 KNOWN_RESULT_SUBTYPES = frozenset({
     "success",
     "error_max_turns",
     "error_during_execution",
     "error_max_budget_usd",
+})
+CANONICAL_FINDING_KINDS = frozenset({
+    "correctness",
+    "security",
+    "edge-case",
+    "test-adequacy",
+    "plan-bookkeeping",
+    "simplification",
 })
 GIT_SAFE_CONFIG = ("-c", "core.fsmonitor=false", "-c", "core.untrackedCache=false")
 MAX_PATCH_BYTES = 1_000_000
@@ -106,12 +130,9 @@ AUTH_STATUS_TIMEOUT = 15
 MAX_TIMEOUT_SECONDS = 86_400
 _STOP_GRACE_SECONDS = 2.0
 _SAFE_TOKEN_RE = re.compile(r"\A[A-Za-z0-9_.-]{1,64}\Z")
-
-
-def _safe_display_token(value: object, *, fallback: str = "<unrecognised>") -> str:
-    if isinstance(value, str) and _SAFE_TOKEN_RE.fullmatch(value):
-        return value
-    return fallback
+_CLAUDE_MODEL_RE = re.compile(r"\Aclaude-[a-z0-9][a-z0-9._-]{1,63}\Z", re.IGNORECASE)
+_HEX40_RE = re.compile(r"\A[0-9a-f]{40}\Z")
+_HEX64_RE = re.compile(r"\A[0-9a-f]{64}\Z")
 
 NOT_SIGNED_IN_REFUSAL = (
     "claude is not signed in on this host; sign in interactively with "
@@ -172,7 +193,7 @@ Write your review in this exact shape:
 
 ### [CRITICAL|HIGH|MEDIUM|LOW] <one-line summary>
 - Location: `path/to/file:line`
-- Kind: correctness | security | edge-case | performance | contract
+- Kind: correctness | security | edge-case | test-adequacy | plan-bookkeeping | simplification
 - Detail: <what is wrong and why it fails>
 - Fix: <concrete change>
 
@@ -183,6 +204,8 @@ None - no defects found.
 Do not invent filler findings. Report only defects you verified against the
 snapshot and the diff in `.claude-run-input/patch.diff`.
 """
+
+_RECEIPT_MODULE_CACHE: Any = None
 
 
 class Refused(RuntimeError):
@@ -210,6 +233,59 @@ class Plan:
 class RunResult:
     packet: dict[str, Any]
     stderr: str
+
+
+def _safe_display_token(value: object, *, fallback: str = "<unrecognised>") -> str:
+    if isinstance(value, str) and _SAFE_TOKEN_RE.fullmatch(value):
+        return value
+    return fallback
+
+
+def strict_json_loads(text: str) -> Any:
+    """Parse JSON while rejecting duplicate keys in any object."""
+
+    def _no_dupes(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+        obj: dict[str, Any] = {}
+        for key, value in pairs:
+            if key in obj:
+                raise ValueError(f"duplicate JSON key: {key!r}")
+            obj[key] = value
+        return obj
+
+    return json.loads(text, object_pairs_hook=_no_dupes)
+
+
+def _load_receipt_module() -> Any:
+    global _RECEIPT_MODULE_CACHE
+    if _RECEIPT_MODULE_CACHE is not None:
+        return _RECEIPT_MODULE_CACHE
+    root = Path(__file__).resolve().parent.parent
+    candidate = root / "scripts" / "counter-model-receipt.py"
+    if not candidate.is_file():
+        raise Refused("shared counter-model-receipt parser is unavailable")
+    spec = importlib.util.spec_from_file_location("_claude_run_receipt_parser", candidate)
+    if spec is None or spec.loader is None:
+        raise Refused("shared counter-model-receipt parser could not be loaded")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    _RECEIPT_MODULE_CACHE = module
+    return module
+
+
+def validate_review_answer(answer: str) -> None:
+    """Enforce the shared /codex:code_review findings schema and canonical kinds."""
+    receipt_mod = _load_receipt_module()
+    verdict, findings = receipt_mod.parse_review(answer)
+    if verdict not in ("none", "findings"):
+        raise Refused("claude code-review answer does not match the shared ## Findings schema")
+    allowed_kinds = frozenset(getattr(receipt_mod, "FINDING_KINDS", CANONICAL_FINDING_KINDS))
+    for item in findings:
+        kind = item.get("kind") if isinstance(item, dict) else None
+        if not isinstance(kind, str) or kind not in allowed_kinds:
+            raise Refused(
+                "claude code-review finding kind is missing or outside the canonical vocabulary"
+            )
 
 
 def _git_env() -> dict[str, str]:
@@ -314,23 +390,27 @@ def _classify_stderr(stderr: str) -> str | None:
     return None
 
 
-def _is_expired_timestamp(value: object) -> bool:
+def _validate_expiry_timestamp(value: object) -> None:
+    """Reject missing-format, unparseable, or expired loginExpiresAt values."""
+    if value is None:
+        return
     if not isinstance(value, str) or not value.strip():
-        return False
+        raise Refused(NOT_SIGNED_IN_REFUSAL)
     raw = value.strip()
     if raw.endswith("Z"):
         raw = raw[:-1] + "+00:00"
     try:
         parsed = datetime.fromisoformat(raw)
     except ValueError:
-        return False
+        raise Refused(NOT_SIGNED_IN_REFUSAL) from None
     if parsed.tzinfo is None:
         parsed = parsed.replace(tzinfo=timezone.utc)
-    return parsed <= datetime.now(timezone.utc)
+    if parsed <= datetime.now(timezone.utc):
+        raise Refused(NOT_SIGNED_IN_REFUSAL)
 
 
 def check_login(claude: str, env: dict[str, str], cwd: Path) -> dict[str, str | None]:
-    """Verify Claude login state via ``claude auth status --json`` without echoing details."""
+    """Verify Claude login state via strict ``claude auth status --json``."""
     try:
         out = subprocess.run(
             [claude, "auth", "status", "--json"],
@@ -351,20 +431,21 @@ def check_login(claude: str, env: dict[str, str], cwd: Path) -> dict[str, str | 
 
     stdout_text = (out.stdout or b"").decode("utf-8", errors="replace").strip()
     stderr_text = (out.stderr or b"").decode("utf-8", errors="replace")
+
     parsed: dict[str, Any] | None = None
+    json_error = False
     if stdout_text:
         try:
-            obj = json.loads(stdout_text)
+            obj = strict_json_loads(stdout_text)
             if isinstance(obj, dict):
                 parsed = obj
+            else:
+                json_error = True
         except (ValueError, RecursionError):
-            parsed = None
+            json_error = True
 
-    if parsed is not None:
-        if parsed.get("loggedIn") is False:
-            raise Refused(NOT_SIGNED_IN_REFUSAL)
-        if _is_expired_timestamp(parsed.get("loginExpiresAt")):
-            raise Refused(NOT_SIGNED_IN_REFUSAL)
+    if parsed is not None and parsed.get("loggedIn") is False:
+        raise Refused(NOT_SIGNED_IN_REFUSAL)
 
     if out.returncode != 0:
         diag = _classify_auth_or_quota(stderr_text)
@@ -374,44 +455,130 @@ def check_login(claude: str, env: dict[str, str], cwd: Path) -> dict[str, str | 
             raise Refused(NOT_SIGNED_IN_REFUSAL)
         raise Refused(f"claude auth status exited {out.returncode} (raw stderr omitted)")
 
-    if parsed is not None and parsed.get("loggedIn") is not True:
+    if json_error or parsed is None:
+        raise Refused("claude auth status returned invalid or empty JSON (raw output omitted)")
+
+    if parsed.get("loggedIn") is not True:
         raise Refused(NOT_SIGNED_IN_REFUSAL)
 
-    projects_dir = parsed.get("projectsDirectory") if parsed is not None else None
-    return {
-        "projects_dir": projects_dir if isinstance(projects_dir, str) and projects_dir else None,
-    }
+    _validate_expiry_timestamp(parsed.get("loginExpiresAt"))
+
+    projects_dir = parsed.get("projectsDirectory")
+    if projects_dir is not None and (not isinstance(projects_dir, str) or not projects_dir.strip()):
+        projects_dir = None
+    return {"projects_dir": projects_dir}
+
+
+def _hash_path_entry(digest: Any, label: str, path: Path) -> None:
+    digest.update(label.encode("utf-8", errors="surrogateescape") + b"\0")
+    try:
+        st = path.lstat()
+    except OSError:
+        digest.update(b"MISSING\0")
+        return
+    digest.update(f"{st.st_mode}\0".encode())
+    if stat.S_ISLNK(st.st_mode):
+        try:
+            digest.update(b"L" + os.fsencode(os.readlink(path)) + b"\0")
+        except OSError:
+            digest.update(b"L?\0")
+    elif stat.S_ISREG(st.st_mode):
+        try:
+            digest.update(b"F" + path.read_bytes() + b"\0")
+        except OSError:
+            digest.update(b"F?\0")
+    elif stat.S_ISDIR(st.st_mode):
+        digest.update(b"D\0")
+    else:
+        digest.update(b"O\0")
+
+
+def _fingerprint_git_metadata(git_dirs: tuple[Path, ...]) -> str:
+    """Hash mutable Git metadata under git-dir and common-dir (including linked worktrees)."""
+    digest = hashlib.sha256()
+    for gdir in git_dirs:
+        digest.update(f"GITDIR:{gdir}\0".encode())
+        _hash_path_entry(digest, ".", gdir)
+        for dirpath, dirnames, filenames in os.walk(gdir, followlinks=False):
+            rel_dir = os.path.relpath(dirpath, gdir)
+            dirnames.sort()
+            filenames.sort()
+            # Keep objects/ lightweight (filenames + sizes) while hashing all other metadata bytes.
+            if rel_dir == "objects" or rel_dir.startswith("objects" + os.sep):
+                for name in dirnames:
+                    full = Path(dirpath) / name
+                    try:
+                        st = full.lstat()
+                        digest.update(f"OBJD:{rel_dir}/{name}\0{st.st_mode}\0".encode())
+                    except OSError:
+                        digest.update(f"OBJD:{rel_dir}/{name}\0?\0".encode())
+                for name in filenames:
+                    full = Path(dirpath) / name
+                    try:
+                        st = full.lstat()
+                        digest.update(f"OBJF:{rel_dir}/{name}\0{st.st_mode}\0{st.st_size}\0".encode())
+                    except OSError:
+                        digest.update(f"OBJF:{rel_dir}/{name}\0?\0".encode())
+                continue
+            for name in dirnames:
+                rel = name if rel_dir == "." else f"{rel_dir}/{name}"
+                _hash_path_entry(digest, f"D:{rel}", Path(dirpath) / name)
+            for name in filenames:
+                rel = name if rel_dir == "." else f"{rel_dir}/{name}"
+                _hash_path_entry(digest, f"F:{rel}", Path(dirpath) / name)
+    return digest.hexdigest()
 
 
 def source_fingerprint(root: Path) -> dict[str, Any]:
-    """HEAD, refs, index, status, and tracked working bytes of the source checkout."""
+    """HEAD, refs, index, status, tracked/untracked bytes & modes, dir modes, and git metadata."""
     head = _git(root, "rev-parse", "HEAD").strip()
     refs = hashlib.sha256(
         _git_bytes(root, "for-each-ref", "--format=%(objectname) %(refname)")
     ).hexdigest()
     index = hashlib.sha256(_git_bytes(root, "ls-files", "-s", "-z")).hexdigest()
     status = _git_bytes(root, "status", "--porcelain=v1", "-z", "--untracked-files=all")
-    digest = hashlib.sha256()
-    for rel in _git_bytes(root, "ls-files", "-z").split(b"\0"):
-        if not rel:
+
+    tracked_digest = hashlib.sha256()
+    seen_dirs: set[Path] = {root}
+    _hash_path_entry(tracked_digest, "DIR:.", root)
+    for rel_b in _git_bytes(root, "ls-files", "-z").split(b"\0"):
+        if not rel_b:
             continue
-        path = root / os.fsdecode(rel)
-        digest.update(rel + b"\0")
-        try:
-            if path.is_symlink():
-                digest.update(b"L" + os.fsencode(os.readlink(path)))
-            elif path.is_file():
-                digest.update(b"F" + path.read_bytes())
-            else:
-                digest.update(b"-")
-        except OSError:
-            digest.update(b"?")
+        rel = os.fsdecode(rel_b)
+        path = root / rel
+        for parent in path.parents:
+            if parent == root or root not in parent.parents:
+                break
+            if parent not in seen_dirs:
+                seen_dirs.add(parent)
+                _hash_path_entry(tracked_digest, f"DIR:{parent.relative_to(root).as_posix()}", parent)
+        _hash_path_entry(tracked_digest, f"TRACKED:{rel}", path)
+
+    untracked_digest = hashlib.sha256()
+    for rel_b in _git_bytes(root, "ls-files", "--others", "--exclude-standard", "-z").split(b"\0"):
+        if not rel_b:
+            continue
+        rel = os.fsdecode(rel_b)
+        path = root / rel
+        for parent in path.parents:
+            if parent == root or root not in parent.parents:
+                break
+            if parent not in seen_dirs:
+                seen_dirs.add(parent)
+                _hash_path_entry(untracked_digest, f"DIR:{parent.relative_to(root).as_posix()}", parent)
+        _hash_path_entry(untracked_digest, f"UNTRACKED:{rel}", path)
+
+    git_dirs = tuple(d for d in _protected_dirs(root) if d != root.resolve())
+    git_meta = _fingerprint_git_metadata(git_dirs)
+
     return {
         "head": head,
         "refs": refs,
         "index": index,
         "status": hashlib.sha256(status).hexdigest(),
-        "tracked": digest.hexdigest(),
+        "tracked": tracked_digest.hexdigest(),
+        "untracked": untracked_digest.hexdigest(),
+        "git_meta": git_meta,
         "dirty": bool(status),
     }
 
@@ -502,7 +669,11 @@ def materialize_snapshot(
     extra: dict[str, bytes],
     commit: str = "HEAD",
 ) -> list[str]:
-    """Copy COMMITTED blobs at ``commit`` into ``dest``; omit symlinks and submodules."""
+    """Copy COMMITTED blobs at ``commit`` into ``dest``; omit symlinks and submodules.
+
+    Interleaves each ``git cat-file --batch`` request and response so large
+    repositories (thousands of tracked files) never deadlock on full pipes.
+    """
     listing = _git_bytes(root, "ls-tree", "-r", "-z", commit)
     blobs: list[tuple[str, str]] = []
     omitted: list[str] = []
@@ -530,26 +701,37 @@ def materialize_snapshot(
             stderr=subprocess.PIPE,
             env=_git_env(),
         )
-        assert proc.stdin is not None and proc.stdout is not None and proc.stderr is not None
-        for oid, _rel in blobs:
-            proc.stdin.write((oid + "\n").encode())
-        proc.stdin.close()
-        for _oid, rel in blobs:
-            header = proc.stdout.readline().decode().strip()
-            parts = header.split(" ")
-            if len(parts) != 3 or parts[1] != "blob":
-                raise Refused(f"cannot read committed blob for {rel!r}")
-            size = int(parts[2])
-            data = proc.stdout.read(size)
-            proc.stdout.read(1)  # trailing LF
-            target = dest / rel
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_bytes(data)
-        stderr_data = proc.stderr.read()
-        if proc.wait() != 0:
-            raise Refused(
-                f"git cat-file failed: {stderr_data.decode(errors='replace').strip()}"
-            )
+        try:
+            if proc.stdin is None or proc.stdout is None or proc.stderr is None:
+                raise RuntimeError("git cat-file pipes were not created")
+            for oid, rel in blobs:
+                proc.stdin.write((oid + "\n").encode())
+                proc.stdin.flush()
+                header = proc.stdout.readline().decode(errors="replace").strip()
+                parts = header.split(" ")
+                if len(parts) != 3 or parts[1] != "blob":
+                    raise Refused(f"cannot read committed blob for {rel!r}")
+                size = int(parts[2])
+                data = proc.stdout.read(size)
+                if len(data) != size:
+                    raise Refused(f"truncated committed blob for {rel!r}")
+                proc.stdout.read(1)  # trailing LF
+                target = dest / rel
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(data)
+            proc.stdin.close()
+            stderr_data = proc.stderr.read()
+            if proc.wait() != 0:
+                raise Refused(
+                    f"git cat-file failed: {stderr_data.decode(errors='replace').strip()}"
+                )
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait(timeout=5)
+            for pipe in (proc.stdin, proc.stdout, proc.stderr):
+                if pipe is not None and not pipe.closed:
+                    pipe.close()
     for rel, content in extra.items():
         target = dest / rel
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -643,10 +825,6 @@ def _classify_stream_auth_or_quota(stdout: str) -> str | None:
             candidates = [event.get("error")]
             if event.get("is_error") is True:
                 candidates.append(event.get("result"))
-            elif isinstance(event.get("result"), str):
-                # Contradictory non-error result carrying an explicit error field is checked above;
-                # also inspect errors list if present.
-                pass
             errors = event.get("errors")
             if isinstance(errors, list):
                 candidates.extend(errors)
@@ -662,7 +840,7 @@ def _classify_stream_auth_or_quota(stdout: str) -> str | None:
 
 
 def observed_egress(stdout: str) -> list[str]:
-    """Completed network tools in any stream, however malformed the rest is."""
+    """Completed network or server_tool_use egress in any stream, however malformed."""
     seen: list[str] = []
     pending: dict[str, str] = {}
     for line in stdout.splitlines():
@@ -682,18 +860,30 @@ def observed_egress(stdout: str) -> list[str]:
         for part in content:
             if not isinstance(part, dict):
                 continue
-            if etype == "assistant" and part.get("type") == "tool_use":
+            ptype = part.get("type")
+            if etype == "assistant" and ptype == "tool_use":
                 cid = part.get("id")
                 name = part.get("name")
                 if isinstance(cid, str) and isinstance(name, str) and name in NETWORK_TOOLS:
                     pending[cid] = name
-            elif etype == "user" and part.get("type") == "tool_result":
+            elif etype == "assistant" and ptype == "server_tool_use":
+                name = part.get("name")
+                if isinstance(name, str) and name in SERVER_EGRESS_TOOL_NAMES and name not in seen:
+                    seen.append(name)
+            elif ptype == "web_search_tool_result":
+                if "web_search" not in seen:
+                    seen.append("web_search")
+            elif etype == "user" and ptype == "tool_result":
                 cid = part.get("tool_use_id")
                 if isinstance(cid, str) and cid in pending:
                     name = pending.pop(cid)
-                    if not part.get("is_error") and name not in seen:
+                    if part.get("is_error") is not True and name not in seen:
                         seen.append(name)
     return seen
+
+
+def _is_valid_claude_model(value: str) -> bool:
+    return bool(_CLAUDE_MODEL_RE.fullmatch(value))
 
 
 def parse_stream(
@@ -708,9 +898,9 @@ def parse_stream(
         if not line:
             continue
         try:
-            event = json.loads(line)
+            event = strict_json_loads(line)
         except (ValueError, RecursionError):
-            raise Refused("claude stream is not JSON lines") from None
+            raise Refused("claude stream is not valid unique-key JSON lines") from None
         if not isinstance(event, dict):
             raise Refused("claude stream has an unrecognised event")
         etype = event.get("type")
@@ -736,29 +926,48 @@ def parse_stream(
         raise Refused("claude stream session_id does not match requested session")
 
     models: set[str] = set()
+    seen_call_ids: set[str] = set()
     pending_calls: dict[str, tuple[str, int]] = {}
     tools: list[dict[str, Any]] = []
     call_seq = 0
 
     for event in events:
-        ev_sid = event.get("session_id")
-        if ev_sid is not None and ev_sid != session_id:
-            raise Refused("claude stream mixes sessions")
         etype = event["type"]
+        ev_sid = event.get("session_id")
+        if not isinstance(ev_sid, str) or ev_sid != session_id:
+            raise Refused("claude stream has missing or mismatched session_id")
         if etype == "assistant":
             if not is_harness_synthesised(event):
                 declared = eligible_assistant_model(event)
                 if declared is None or not declared.strip() or declared.strip().startswith("<"):
                     raise Refused("claude assistant turn declared no real served model")
-                models.add(bare_model(declared.strip()))
+                cleaned = bare_model(declared.strip())
+                if not _is_valid_claude_model(cleaned):
+                    raise Refused("claude assistant turn declared an unrecognised model identity")
+                models.add(cleaned)
             message = event.get("message")
-            if not isinstance(message, dict):
+            if not isinstance(message, dict) or message.get("role") != "assistant":
                 raise Refused("claude assistant event has malformed message")
-            content = message.get("content", [])
-            if not isinstance(content, list):
+            content = message.get("content")
+            if not isinstance(content, list) or not content:
                 raise Refused("claude assistant event has malformed content")
             for part in content:
-                if not isinstance(part, dict) or part.get("type") != "tool_use":
+                if not isinstance(part, dict):
+                    raise Refused("claude assistant content block must be an object")
+                ptype = part.get("type")
+                if not isinstance(ptype, str):
+                    raise Refused("claude assistant content block has invalid type")
+                if ptype == "server_tool_use":
+                    sname = part.get("name")
+                    if isinstance(sname, str) and sname in EGRESS_TOOLS:
+                        raise Refused(
+                            f"server_tool_use {sname}: {EGRESS_TOOLS[sname]}",
+                            egress_disclosed=True,
+                        )
+                    raise Refused("claude assistant event contains disallowed server_tool_use block")
+                if ptype not in ASSISTANT_BLOCK_TYPES:
+                    raise Refused("claude assistant event contains unrecognised content block type")
+                if ptype != "tool_use":
                     continue
                 cid = part.get("id")
                 name = part.get("name")
@@ -766,19 +975,27 @@ def parse_stream(
                     raise Refused("claude tool_use event has no call id")
                 if not isinstance(name, str) or not name.strip():
                     raise Refused("claude tool_use event names no tool")
-                if cid in pending_calls:
-                    raise Refused("claude stream contains duplicate pending tool call id")
+                if cid in seen_call_ids:
+                    raise Refused("claude stream contains duplicate tool call id")
+                seen_call_ids.add(cid)
                 pending_calls[cid] = (name, call_seq)
                 call_seq += 1
         elif etype == "user":
             message = event.get("message")
-            if not isinstance(message, dict):
+            if not isinstance(message, dict) or message.get("role") != "user":
                 raise Refused("claude user event has malformed message")
-            content = message.get("content", [])
-            if not isinstance(content, list):
+            content = message.get("content")
+            if isinstance(content, str):
                 continue
+            if not isinstance(content, list):
+                raise Refused("claude user event has malformed content")
             for part in content:
-                if not isinstance(part, dict) or part.get("type") != "tool_result":
+                if not isinstance(part, dict):
+                    raise Refused("claude user content block must be an object")
+                ptype = part.get("type")
+                if not isinstance(ptype, str) or ptype not in USER_BLOCK_TYPES:
+                    raise Refused("claude user event contains unrecognised content block type")
+                if ptype != "tool_result":
                     continue
                 cid = part.get("tool_use_id")
                 if not isinstance(cid, str) or cid not in pending_calls:
@@ -789,7 +1006,7 @@ def parse_stream(
                     raise Refused("claude tool_result has invalid is_error flag")
                 tools.append({
                     "name": name,
-                    "state": "ERROR" if is_err else "DONE",
+                    "state": "ERROR" if is_err is True else "DONE",
                     "step": idx,
                 })
 
@@ -881,6 +1098,9 @@ def _drain_pipes(
                     break
             continue
         for key, _ in events:
+            if key.data == "stdin":
+                sel.unregister(key.fileobj)
+                continue
             fd = key.fileobj.fileno() if hasattr(key.fileobj, "fileno") else int(key.fileobj)
             try:
                 chunk = os.read(fd, 65536)
@@ -1005,8 +1225,9 @@ def _run_claude_process(
     env: dict[str, str],
     timeout: float,
     allow_network: bool,
+    stdin_bytes: bytes = b"",
 ) -> tuple[subprocess.CompletedProcess[str], str | None, bool, str]:
-    """Run claude streaming stdout/stderr with process-group cleanup and strict UTF-8."""
+    """Run claude pumping stdin + streaming stdout/stderr with process-group cleanup."""
     timeout_s = _validate_timeout(timeout, maximum=MAX_TIMEOUT_SECONDS + 60)
     sel: selectors.BaseSelector | None = None
     stdout_chunks: list[bytes] = []
@@ -1015,14 +1236,16 @@ def _run_claude_process(
     stderr_pending = ""
     early_auth_refusal: str | None = None
     timed_out = False
+    stdin_view = memoryview(stdin_bytes)
+    stdin_offset = 0
     try:
         proc = subprocess.Popen(
             argv,
             cwd=cwd,
             env=env,
+            stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
-            stdin=subprocess.DEVNULL,
             start_new_session=True,
         )
     except FileNotFoundError:
@@ -1030,7 +1253,7 @@ def _run_claude_process(
             f"claude not found ({argv[0]}); Claude Code is unavailable here"
         ) from None
     try:
-        if proc.stdout is None or proc.stderr is None:
+        if proc.stdin is None or proc.stdout is None or proc.stderr is None:
             raise RuntimeError("subprocess pipes were not created")
         sel = selectors.DefaultSelector()
         deadline = time.monotonic() + timeout_s
@@ -1038,6 +1261,11 @@ def _run_claude_process(
         os.set_blocking(proc.stderr.fileno(), False)
         sel.register(proc.stdout, selectors.EVENT_READ, "stdout")
         sel.register(proc.stderr, selectors.EVENT_READ, "stderr")
+        if stdin_bytes:
+            os.set_blocking(proc.stdin.fileno(), False)
+            sel.register(proc.stdin, selectors.EVENT_WRITE, "stdin")
+        else:
+            proc.stdin.close()
         while sel.get_map():
             remaining = deadline - time.monotonic()
             if remaining <= 0:
@@ -1051,6 +1279,18 @@ def _run_claude_process(
                 continue
             for key, _ in events:
                 fd = key.fileobj.fileno() if hasattr(key.fileobj, "fileno") else int(key.fileobj)
+                if key.data == "stdin":
+                    try:
+                        written = os.write(fd, stdin_view[stdin_offset : stdin_offset + 65536])
+                        stdin_offset += written
+                    except BlockingIOError:
+                        continue
+                    except OSError:
+                        stdin_offset = len(stdin_view)
+                    if stdin_offset >= len(stdin_view):
+                        sel.unregister(key.fileobj)
+                        proc.stdin.close()
+                    continue
                 try:
                     chunk = os.read(fd, 65536)
                 except BlockingIOError:
@@ -1082,6 +1322,12 @@ def _run_claude_process(
             tail = stderr_pending + stderr_decoder.decode(b"", final=True)
             if tail:
                 early_auth_refusal = _classify_auth_prompt(tail)
+        if not proc.stdin.closed:
+            try:
+                sel.unregister(proc.stdin)
+            except (KeyError, ValueError):
+                pass
+            proc.stdin.close()
         if timed_out or early_auth_refusal is not None:
             _stop_and_drain(proc, sel, stdout_chunks, stderr_chunks)
         else:
@@ -1100,10 +1346,9 @@ def _run_claude_process(
         finally:
             if sel is not None:
                 sel.close()
-            if proc.stdout is not None:
-                proc.stdout.close()
-            if proc.stderr is not None:
-                proc.stderr.close()
+            for pipe in (proc.stdin, proc.stdout, proc.stderr):
+                if pipe is not None and not pipe.closed:
+                    pipe.close()
 
     stdout_raw = b"".join(stdout_chunks)
     stdout_egress = stdout_raw.decode("utf-8", errors="replace")
@@ -1129,11 +1374,11 @@ def _run_claude_process(
 def _build_argv(
     plan: Plan,
     claude: str,
-    prompt: str,
     *,
     session_id: str | None,
 ) -> list[str]:
-    argv = [claude, "-p", prompt, "--output-format", "stream-json", "--verbose"]
+    """Build argv with prompt delivered over stdin (never hitting MAX_ARG_STRLEN)."""
+    argv = [claude, "-p", "--output-format", "stream-json", "--verbose"]
     if plan.model:
         argv += ["--model", plan.model]
     if "tools" in plan.layers:
@@ -1157,6 +1402,42 @@ def _build_argv(
     elif session_id is not None:
         argv += ["--session-id", session_id]
     return argv
+
+
+def _verify_persisted_review_session(
+    session_id: str,
+    projects_dir: str | None,
+    expected_model: str,
+) -> str:
+    """Verify the requested review session actually persisted a usable ClaudeAdapter transcript."""
+    root = Path(projects_dir) if projects_dir else default_claude_projects_dir()
+
+    def _snapshot(path: Path, base: Path) -> tuple[dict[str, Any], list[dict[str, Any]], bytes]:
+        raw = path.read_bytes()
+        records = [json.loads(line) for line in raw.decode("utf-8").splitlines() if line.strip()]
+        rel = path.relative_to(base).as_posix()
+        return {"path": rel, "sha256": hashlib.sha256(raw).hexdigest()}, records, raw
+
+    adapter = ClaudeAdapter()
+    try:
+        result = adapter.derive(
+            AdapterRequest(
+                role="reviewer",
+                selector_kind="session_id",
+                selector_value=session_id,
+                options={"claude_projects_dir": root},
+                pre_sources=(),
+                pre_observed_paths=(),
+                snapshot_fn=_snapshot,
+            )
+        )
+    except (EvidenceUnknown, OSError, ValueError) as exc:
+        raise Refused(
+            f"code-review session transcript could not be verified for provenance: {exc}"
+        ) from None
+    if result.models != (expected_model,):
+        raise Refused("persisted code-review transcript model disagrees with stream model")
+    return str(root)
 
 
 def run(plan: Plan, parent_env: dict[str, str] | None = None) -> RunResult:
@@ -1222,13 +1503,14 @@ def _launch_and_judge(
                     "never copied): " + ", ".join(omitted) + "\n"
                 )
             snap_before = tree_fingerprint(workspace)
-            argv = _build_argv(plan, claude, prompt, session_id=requested_session_id)
+            argv = _build_argv(plan, claude, session_id=requested_session_id)
             proc, early_auth_refusal, stdout_invalid_utf8, stdout_egress = _run_claude_process(
                 argv,
                 cwd=workspace,
                 env=env,
                 timeout=plan.timeout + 60,
                 allow_network=plan.network,
+                stdin_bytes=prompt.encode("utf-8"),
             )
             seen["stdout"] = stdout_egress
             snap_after = tree_fingerprint(workspace)
@@ -1319,7 +1601,10 @@ def _judge(
         )
 
     result = facts["result"]
-    if result.get("is_error") is True:
+    is_err = result.get("is_error")
+    if not isinstance(is_err, bool):
+        raise Refused("claude result has invalid is_error flag")
+    if is_err is True:
         diag = _classify_auth_or_quota(result.get("result")) or _classify_auth_or_quota(
             result.get("error")
         )
@@ -1338,12 +1623,19 @@ def _judge(
     if not isinstance(answer, str) or not answer.strip():
         raise Refused("claude reported success with an empty answer")
 
+    verified_projects_dir: str | None = None
+    if plan.command == "code-review":
+        validate_review_answer(answer)
+        verified_projects_dir = _verify_persisted_review_session(
+            facts["session_id"], projects_dir, facts["model"]
+        )
+
     packet: dict[str, Any] = {
         "schema": PACKET_SCHEMA,
         "command": plan.command,
         "cli_version": version,
         "session_id": facts["session_id"],
-        "claude_projects_dir": projects_dir if plan.command == "code-review" else None,
+        "claude_projects_dir": verified_projects_dir,
         "model": facts["model"],
         "provenance": "session-persisted" if plan.command == "code-review" else "stream-verified",
         "network": plan.network,
@@ -1403,21 +1695,93 @@ def write_packet(packet: dict[str, Any], output: Path, root: Path) -> Path:
 def validate_packet(packet: object) -> None:
     if not isinstance(packet, dict) or packet.get("schema") != PACKET_SCHEMA:
         raise Refused("not a claude-run packet")
-    if packet.get("command") not in ("ask", "code-review"):
+    command = packet.get("command")
+    if command not in ("ask", "code-review"):
         raise Refused("invalid claude-run packet command")
     model = packet.get("model")
-    if not isinstance(model, str) or not model.startswith("claude/") or len(model) <= len("claude/"):
+    if (
+        not isinstance(model, str)
+        or not model.startswith("claude/")
+        or not _is_valid_claude_model(model.removeprefix("claude/"))
+    ):
         raise Refused("claude-run packet must carry a verified claude/<model> identity")
     if not isinstance(packet.get("cli_version"), str) or not packet["cli_version"].strip():
         raise Refused("claude-run packet missing cli_version")
     if not isinstance(packet.get("session_id"), str) or not packet["session_id"].strip():
         raise Refused("claude-run packet missing session_id")
-    if not isinstance(packet.get("answer"), str) or not packet["answer"].strip():
+    answer = packet.get("answer")
+    if not isinstance(answer, str) or not answer.strip():
         raise Refused("claude-run packet missing answer")
+
+    network = packet.get("network")
+    if not isinstance(network, bool):
+        raise Refused("claude-run packet missing boolean network flag")
+    if command == "code-review" and network:
+        raise Refused("code-review packet cannot enable network")
+
+    provenance = packet.get("provenance")
+    projects_dir = packet.get("claude_projects_dir")
+    if command == "code-review":
+        if provenance != "session-persisted":
+            raise Refused("code-review packet must carry provenance 'session-persisted'")
+        if not isinstance(projects_dir, str) or not projects_dir.strip():
+            raise Refused("code-review packet missing claude_projects_dir")
+    else:
+        if provenance != "stream-verified":
+            raise Refused("ask packet must carry provenance 'stream-verified'")
+        if projects_dir is not None:
+            raise Refused("ask packet must not carry claude_projects_dir")
+
     layers = packet.get("read_only_layers")
-    if not isinstance(layers, list) or set(layers) != ALL_LAYERS:
+    if (
+        not isinstance(layers, list)
+        or not all(isinstance(layer, str) for layer in layers)
+        or len(layers) != len(ALL_LAYERS)
+        or set(layers) != ALL_LAYERS
+    ):
         raise Refused("claude-run packet missing full read_only_layers proof")
-    if not isinstance(packet.get("tools"), list):
+
+    tools = packet.get("tools")
+    if not isinstance(tools, list):
         raise Refused("claude-run packet missing tools list")
-    if not isinstance(packet.get("source"), dict):
+    for entry in tools:
+        if not isinstance(entry, dict):
+            raise Refused("claude-run packet tools entry must be an object")
+        name = entry.get("name")
+        state = entry.get("state")
+        step = entry.get("step")
+        if (
+            not isinstance(name, str)
+            or not name.strip()
+            or state not in ("DONE", "ERROR")
+            or type(step) is not int
+            or step < 0
+        ):
+            raise Refused("claude-run packet contains malformed tool record")
+    violations = stream_violations(tools, allow_network=network)
+    if violations:
+        raise Refused("claude-run packet records disallowed tool completion: " + "; ".join(violations))
+
+    source = packet.get("source")
+    if not isinstance(source, dict):
         raise Refused("claude-run packet missing source metadata")
+    src_root = source.get("root")
+    src_head = source.get("head")
+    src_omitted = source.get("omitted")
+    if not isinstance(src_root, str) or not src_root.strip():
+        raise Refused("claude-run packet missing source.root")
+    if not isinstance(src_head, str) or not _HEX40_RE.fullmatch(src_head):
+        raise Refused("claude-run packet has invalid source.head")
+    if not isinstance(src_omitted, list) or not all(isinstance(x, str) for x in src_omitted):
+        raise Refused("claude-run packet has invalid source.omitted")
+    if command == "code-review":
+        src_base = source.get("base")
+        patch_sha = source.get("patch_sha256")
+        if not isinstance(src_base, str) or not src_base.strip():
+            raise Refused("code-review packet missing source.base")
+        if not isinstance(patch_sha, str) or not _HEX64_RE.fullmatch(patch_sha):
+            raise Refused("code-review packet has invalid source.patch_sha256")
+        validate_review_answer(answer)
+    else:
+        if source.get("base") is not None or source.get("patch_sha256") is not None:
+            raise Refused("ask packet must not carry code-review diff metadata")

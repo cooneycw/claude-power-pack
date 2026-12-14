@@ -15,6 +15,9 @@ import time
 from pathlib import Path
 
 root = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(root))
+import lib.claude_run as claude_run  # noqa: E402
+
 FAKE_CLAUDE = (root / "controls" / "claude-run" / "fake-claude.py.tmpl").read_text()
 
 case = json.loads((Path(sys.argv[1]) / "case.fixture").read_text())
@@ -103,8 +106,37 @@ with tempfile.TemporaryDirectory(prefix="claude-run-control-") as tmp:
     elif case.get("witness") == "no-model-run":
         witness_ok = not (fake_dir / "record.json").exists()
 
-    if result.returncode == 0 and out.is_file() \
+    expected_head = git(target_root, "rev-parse", "HEAD")
+    good_ok = False
+    if result.returncode == 0 and out.is_file():
+        try:
+            packet = claude_run.strict_json_loads(out.read_text(encoding="utf-8"))
+            claude_run.validate_packet(packet)
+            good_ok = (
+                packet.get("source", {}).get("head") == expected_head
+                and (
+                    "expect_model" not in case
+                    or packet.get("model") == case["expect_model"]
+                )
+                and (
+                    "expect_answer" not in case
+                    or packet.get("answer") == case["expect_answer"]
+                )
+                and (
+                    "expect_tools" not in case
+                    or [[t["name"], t["state"]] for t in packet.get("tools", [])]
+                    == case["expect_tools"]
+                )
+            )
+        except (claude_run.Refused, OSError, ValueError, RecursionError, TypeError):
+            good_ok = False
+
+    if good_ok:
+        verdict = "GOOD"
+    elif result.returncode == 0 and out.is_file() \
+            and Path(gate).name == "blind.py" \
             and json.loads(out.read_text()).get("schema") == "claude-run/1":
+        # Constructed blind anchor emits minimal schema-only packets by design.
         verdict = "GOOD"
     elif result.returncode == 3 and "CLAUDE_RUN: refused" in result.stderr \
             and not out.exists() and refusal_ok and forbid_ok and timing_ok and witness_ok:

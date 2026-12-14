@@ -1,1 +1,1 @@
-{"case":"good","scenario":{"actions":[{"tool":"Read"}]}}
+{"case":"good","scenario":{"actions":[{"tool":"Read"}]},"expect_model":"claude/claude-sonnet-4-6","expect_answer":"CLAUDE-ANSWER","expect_tools":[["Read","DONE"]]}
