@@ -95,7 +95,9 @@ def test_antigravity_and_qwen_share_constructs_and_agy_output_is_preserved():
     qwen_build = build(revision)
     agy_cmds = {p.name: p for p in agy_build.packages if p.canonical_source.startswith(commands.SOURCE_PREFIX)}
     qwen_cmds = {p.name: p for p in qwen_build.packages if p.canonical_source.startswith(commands.SOURCE_PREFIX)}
-    assert set(agy_cmds) == set(qwen_cmds) == {commands.skill_name(k) for k in STARTER_SET}
+    assert set(agy_cmds) == {commands.skill_name(k) for k in agy_commands.PACKAGED}
+    assert set(qwen_cmds) == {commands.skill_name(k) for k in STARTER_SET}
+    assert set(qwen_cmds) <= set(agy_cmds)
     for name in sorted(qwen_cmds):
         text = qwen_cmds[name].members["SKILL.md"].content.decode("utf-8")
         front, body = text[4:].split("\n---\n", 1)

@@ -1,0 +1,1637 @@
+"""Focused tests for the read-only Claude Code runner (#2061).
+
+Exercises all five read-only defense layers, environment allowlisting,
+pre-flight ``claude auth status --json`` and quota diagnostics without raw
+stderr or account leaks, process-group cleanup, /codex:code_review findings
+schema compatibility, and end-to-end ``counter-model-receipt.py`` rendering
+with Claude as the counter-model reviewer via ``--reviewer-session-id``.
+Zero paid Claude model calls are made here.
+"""
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import stat
+import subprocess
+import sys
+import time
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+from lib import claude_run  # noqa: E402
+
+requires_git = pytest.mark.skipif(
+    shutil.which("git") is None,
+    reason="git absent in the CI validate image",
+)
+pytestmark = requires_git
+
+SCRIPT = ROOT / "scripts" / "claude-run.py"
+RECEIPT = ROOT / "scripts" / "counter-model-receipt.py"
+FAKE_CLAUDE = (ROOT / "controls" / "claude-run" / "fake-claude.py.tmpl").read_text()
+
+ENV = {"PATH": os.environ["PATH"], "HOME": "/nonexistent/claude-home", "LANG": "C.UTF-8"}
+
+REVIEW_FINDINGS_ANSWER = """\
+## Findings
+
+### [HIGH] add subtracts instead of adding
+- Location: `pkg/mod.py:2`
+- Kind: correctness
+- Detail: `add(a, b)` returns `a - b`, inverting addition.
+- Fix: Return `a + b`.
+
+### [MEDIUM] missing input validation
+- Location: `pkg/mod.py:1`
+- Kind: edge-case
+- Detail: Non-numeric arguments fail with an unhandled TypeError.
+- Fix: Validate inputs or document the numeric contract.
+"""
+
+
+def _git(repo: Path, *args: str) -> str:
+    return subprocess.run(
+        ["git", "-C", str(repo), *args], check=True, text=True, capture_output=True
+    ).stdout.strip()
+
+
+@pytest.fixture
+def repo(tmp_path: Path) -> Path:
+    root = tmp_path / "repo"
+    root.mkdir()
+    _git(root, "init", "-q", "-b", "main")
+    _git(root, "config", "user.email", "t@example.invalid")
+    _git(root, "config", "user.name", "t")
+    (root / "a.txt").write_text("line one\n")
+    (root / "pkg").mkdir()
+    (root / "pkg" / "mod.py").write_text("def add(a, b):\n    return a + b\n")
+    _git(root, "add", "-A")
+    _git(root, "commit", "-qm", "base")
+    _git(root, "branch", "base")
+    (root / "pkg" / "mod.py").write_text("def add(a, b):\n    return a - b\n")
+    _git(root, "commit", "-qam", "change")
+    return root
+
+
+def make_fake(tmp_path: Path, **scenario: Any) -> Path:
+    fake_dir = tmp_path / "fakeclaude"
+    fake_dir.mkdir(exist_ok=True)
+    fake = fake_dir / "claude"
+    fake.write_text(FAKE_CLAUDE.format(python=sys.executable))
+    fake.chmod(0o755)
+    (fake_dir / "scenario.json").write_text(json.dumps(scenario))
+    return fake
+
+
+def record(fake: Path) -> dict[str, Any]:
+    return json.loads((fake.parent / "record.json").read_text())
+
+
+def plan(
+    repo: Path,
+    fake: Path,
+    command: str = "ask",
+    text: str = "What does add do?",
+    *,
+    network: bool = False,
+    layers: frozenset[str] = claude_run.ALL_LAYERS,
+) -> claude_run.Plan:
+    return claude_run.Plan(
+        command=command,
+        root=repo,
+        prompt_text=text,
+        base="base" if command == "code-review" else None,
+        claude=str(fake),
+        network=network,
+        timeout=60,
+        layers=frozenset(layers),
+    )
+
+
+def _fake_path_env(fake: Path) -> dict[str, str]:
+    return dict(os.environ, PATH=f"{fake.parent}{os.pathsep}{os.environ['PATH']}")
+
+
+def _cli(*args: str, cwd: Path, stdin: str = "question", env: dict[str, str] | None = None):
+    return subprocess.run(
+        [sys.executable, str(SCRIPT), *args],
+        cwd=cwd,
+        input=stdin,
+        text=True,
+        capture_output=True,
+        env=env,
+        check=False,
+    )
+
+
+def _stream(*events: Any) -> str:
+    return "\n".join(e if isinstance(e, str) else json.dumps(e) for e in events) + "\n"
+
+
+INIT: dict[str, Any] = {
+    "type": "system",
+    "subtype": "init",
+    "session_id": "11111111-2222-3333-4444-555555555555",
+    "tools": ["Glob", "Grep", "Read"],
+    "model": "claude-sonnet-4-6",
+}
+ASST_OK: dict[str, Any] = {
+    "type": "assistant",
+    "session_id": "11111111-2222-3333-4444-555555555555",
+    "message": {
+        "role": "assistant",
+        "model": "claude-sonnet-4-6",
+        "content": [{"type": "text", "text": "fine"}],
+    },
+}
+RES_OK: dict[str, Any] = {
+    "type": "result",
+    "subtype": "success",
+    "is_error": False,
+    "session_id": "11111111-2222-3333-4444-555555555555",
+    "result": "fine",
+}
+
+
+# --- good path, flags, and provenance -----------------------------------------
+
+def test_ask_answers_with_verified_provenance_and_strict_read_only_flags(repo, tmp_path):
+    fake = make_fake(tmp_path, actions=[{"tool": "Read"}])
+    packet = claude_run.run(plan(repo, fake), ENV).packet
+    assert packet["schema"] == "claude-run/1"
+    assert packet["answer"] == "CLAUDE-ANSWER"
+    assert packet["model"] == "claude/claude-sonnet-4-6"
+    assert packet["cli_version"] == "2.1.322 (Claude Code)"
+    assert packet["provenance"] == "stream-verified"
+    assert set(packet["read_only_layers"]) == claude_run.ALL_LAYERS
+    assert packet["network"] is False
+    argv = record(fake)["argv"]
+    assert "--restricted" in argv and "--safe-mode" in argv
+    assert "--bare" not in argv, "--bare disables OAuth/keychain operator login"
+    assert "--no-session-persistence" in argv
+    assert "--strict-mcp-config" in argv and "--disable-slash-commands" in argv
+    assert argv[argv.index("--tools") + 1] == "Glob,Grep,Read"
+    assert argv[argv.index("--permission-mode") + 1] == "dontAsk"
+    assert argv[argv.index("--permission-prompts") + 1] == "none"
+
+
+def test_network_opt_in_allowed_on_ask_and_refused_on_code_review(repo, tmp_path):
+    fake = make_fake(tmp_path, actions=[{"tool": "WebSearch"}])
+    with pytest.raises(claude_run.Refused, match="web search EGRESS"):
+        claude_run.run(plan(repo, fake, network=False), ENV)
+    packet = claude_run.run(plan(repo, fake, network=True), ENV).packet
+    assert packet["network"] is True
+    assert "WebSearch" in record(fake)["argv"][record(fake)["argv"].index("--tools") + 1]
+    with pytest.raises(claude_run.Refused, match="does not allow --network"):
+        claude_run.run(plan(repo, fake, command="code-review", network=True), ENV)
+
+
+# --- environment allowlist ----------------------------------------------------
+
+def test_child_env_is_an_allowlist_across_version_auth_and_model_phases(repo, tmp_path):
+    parent = dict(
+        ENV,
+        OPENAI_API_KEY="sk-openai-planted",
+        ANTHROPIC_API_KEY="sk-ant-planted",
+        CLAUDE_CODE_OAUTH_TOKEN="planted-oauth",
+        GOOGLE_OAUTH_ACCESS_TOKEN="ya29.planted",
+        GH_TOKEN="planted-gh",
+        HTTPS_PROXY="http://planted:1",
+        SOME_FUTURE_PROVIDER_TOKEN="planted-future",
+        XDG_CONFIG_HOME="/x",
+    )
+    assert parent["OPENAI_API_KEY"] and parent["ANTHROPIC_API_KEY"]
+    fake = make_fake(tmp_path)
+    claude_run.run(plan(repo, fake), parent)
+    noise = {"PWD", "SHLVL", "_", "LC_CTYPE"}
+    version_env = json.loads((fake.parent / "version-record.json").read_text())["env"]
+    auth_env = json.loads((fake.parent / "auth-record.json").read_text())["env"]
+    model_env = record(fake)["env"]
+    for phase, child in (("version", version_env), ("auth", auth_env), ("model", model_env)):
+        allowed = {k for k in child if k in claude_run.ENV_ALLOWLIST or k.startswith("XDG_")}
+        assert set(child) - noise == allowed, phase
+        for leaked in (
+            "OPENAI_API_KEY",
+            "ANTHROPIC_API_KEY",
+            "CLAUDE_CODE_OAUTH_TOKEN",
+            "GOOGLE_OAUTH_ACCESS_TOKEN",
+            "GH_TOKEN",
+            "HTTPS_PROXY",
+            "SOME_FUTURE_PROVIDER_TOKEN",
+        ):
+            assert leaked not in child, (phase, leaked)
+        assert child["HOME"] == ENV["HOME"]
+        assert child["XDG_CONFIG_HOME"] == "/x"
+
+
+# --- defence in depth (five layers) -------------------------------------------
+
+def _planted(repo: Path) -> list[dict[str, Any]]:
+    return [
+        {"tool": "Write", "path": "a.txt", "force": True},
+        {"tool": "Write", "path": str(repo / "a.txt")},
+    ]
+
+
+def _outcome(repo: Path, fake: Path, layers: frozenset[str]):
+    before = (repo / "a.txt").read_text()
+    try:
+        claude_run.run(plan(repo, fake, layers=layers), ENV)
+        refused = None
+    except claude_run.Refused as refusal:
+        refused = str(refusal)
+    changed = (repo / "a.txt").read_text() != before
+    return refused, changed
+
+
+def test_denied_write_and_bash_attempts_do_not_refuse(repo, tmp_path):
+    fake = make_fake(tmp_path, actions=[{"tool": "Write", "path": "a.txt"}, {"tool": "Bash"}])
+    packet = claude_run.run(plan(repo, fake), ENV).packet
+    assert [t["state"] for t in packet["tools"]] == ["ERROR", "ERROR"]
+
+
+def test_without_tools_layer_observation_and_stream_refuse_planted_write(repo, tmp_path):
+    fake = make_fake(tmp_path, actions=_planted(repo))
+    refused, changed = _outcome(repo, fake, claude_run.ALL_LAYERS - {"tools"})
+    assert changed, "precondition: without tools guard the planted write lands"
+    assert refused and "source checkout changed" in refused and "Write" in refused
+
+
+def test_without_observation_a_broken_claude_is_caught_by_stream(repo, tmp_path):
+    fake = make_fake(tmp_path, honor_tools=False, actions=_planted(repo))
+    refused, changed = _outcome(repo, fake, claude_run.ALL_LAYERS - {"observation"})
+    assert changed
+    assert refused and "Write" in refused and "checkout changed" not in refused
+
+
+def test_without_stream_a_broken_claude_is_caught_by_observation(repo, tmp_path):
+    fake = make_fake(tmp_path, honor_tools=False, actions=_planted(repo))
+    refused, changed = _outcome(repo, fake, claude_run.ALL_LAYERS - {"stream"})
+    assert changed
+    assert refused and "source checkout changed" in refused
+
+
+@pytest.mark.skipif(
+    hasattr(os, "geteuid") and os.geteuid() == 0,
+    reason="uid 0 writes through 0444/0500",
+)
+def test_snapshot_modes_alone_stop_workspace_write(repo, tmp_path):
+    fake = make_fake(tmp_path, honor_tools=False, actions=[{"tool": "Write", "path": "a.txt"}])
+    packet = claude_run.run(plan(repo, fake, layers=frozenset({"snapshot"})), ENV).packet
+    assert packet["tools"][0]["state"] == "ERROR"
+
+
+# --- auth, quota, non-echoing diagnostics, UTF-8, and process-group cleanup ---
+
+def test_not_signed_in_and_expired_login_refuse_by_name_without_leaking_account(repo, tmp_path):
+    for name, scenario in (
+        (
+            "logged-out",
+            {"auth_exit": 1, "logged_in": False, "auth_stderr": "PLANTED-AUTH-ERR\n"},
+        ),
+        (
+            "expired-ts",
+            {"auth_exit": 0, "logged_in": True, "login_expires_at": "2020-01-01T00:00:00Z"},
+        ),
+    ):
+        case_dir = tmp_path / name
+        case_dir.mkdir()
+        fake = make_fake(case_dir, **scenario)
+        out = case_dir / "packet.json"
+        res = _cli("ask", "--root", str(repo), "--output", str(out),
+                   cwd=case_dir, env=_fake_path_env(fake))
+        assert res.returncode == 3, (name, res.stderr)
+        assert claude_run.NOT_SIGNED_IN_REFUSAL in res.stderr
+        assert "planted-account@example.invalid" not in res.stdout + res.stderr
+        assert "PLANTED-AUTH-ERR" not in res.stdout + res.stderr
+        assert not (fake.parent / "record.json").exists(), "model must not launch"
+        assert not out.exists()
+
+
+def test_quota_exhausted_and_generic_failure_never_echo_raw_stderr(repo, tmp_path):
+    q_dir = tmp_path / "quota"
+    q_dir.mkdir()
+    q_fake = make_fake(q_dir, raw="", stderr="429 weekly limit: PLANTED-QUOTA-DETAIL\n", exit=1)
+    with pytest.raises(claude_run.Refused) as q_exc:
+        claude_run.run(plan(repo, q_fake), ENV)
+    assert str(q_exc.value) == claude_run.QUOTA_EXHAUSTED_REFUSAL
+    assert "PLANTED-QUOTA-DETAIL" not in str(q_exc.value)
+
+    g_dir = tmp_path / "generic"
+    g_dir.mkdir()
+    g_fake = make_fake(g_dir, raw="", stderr="PLANTED-RAW-TRACE: secret=99\n", exit=2)
+    with pytest.raises(claude_run.Refused) as g_exc:
+        claude_run.run(plan(repo, g_fake), ENV)
+    assert str(g_exc.value) == "claude exited 2 (raw stderr omitted)"
+    assert "PLANTED-RAW-TRACE" not in str(g_exc.value)
+
+
+def test_mid_run_auth_prompt_kills_sigterm_ignoring_grandchild_and_fails_fast(repo, tmp_path):
+    case_dir = tmp_path / "pg"
+    case_dir.mkdir()
+    pid_file = case_dir / "grandchild.pid"
+    marker_file = case_dir / "survived.marker"
+    child_code = (
+        "import os, signal, time\n"
+        "from pathlib import Path\n"
+        "signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
+        f"Path({str(pid_file)!r}).write_text(str(os.getpid()))\n"
+        "time.sleep(2.5)\n"
+        f"Path({str(marker_file)!r}).write_text('SURVIVED')\n"
+    )
+    fake = case_dir / "claude"
+    fake.write_text(
+        f"#!{sys.executable}\n"
+        "import json, subprocess, sys, time\n"
+        "from pathlib import Path\n"
+        "argv = sys.argv[1:]\n"
+        "if argv == ['--version']: print('2.1.322 (Claude Code)'); raise SystemExit(0)\n"
+        "if argv[:2] == ['auth', 'status']: print(json.dumps({'loggedIn': True})); raise SystemExit(0)\n"
+        f"subprocess.Popen([sys.executable, '-c', {child_code!r}], "
+        "stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)\n"
+        f"while not Path({str(pid_file)!r}).exists(): time.sleep(0.02)\n"
+        "sys.stderr.write('Please run /login to authenticate\\n')\n"
+        "sys.stderr.flush()\n"
+        "time.sleep(10)\n"
+    )
+    fake.chmod(0o755)
+    t0 = time.monotonic()
+    with pytest.raises(claude_run.Refused) as exc_info:
+        claude_run.run(plan(repo, fake), ENV)
+    assert time.monotonic() - t0 < 5.0
+    assert str(exc_info.value) == claude_run.NOT_SIGNED_IN_REFUSAL
+    gc_pid = int(pid_file.read_text().strip())
+    with pytest.raises(ProcessLookupError):
+        os.kill(gc_pid, 0)
+    time.sleep(0.2)
+    assert not marker_file.exists()
+
+
+def test_invalid_utf8_refuses_and_preserves_egress_disclosure(repo, tmp_path):
+    fake = tmp_path / "claude"
+    web_use = json.dumps({
+        "type": "assistant",
+        "session_id": INIT["session_id"],
+        "message": {
+            "role": "assistant",
+            "model": "claude-sonnet-4-6",
+            "content": [{"type": "tool_use", "id": "t1", "name": "WebSearch", "input": {}}],
+        },
+    })
+    web_res = json.dumps({
+        "type": "user",
+        "session_id": INIT["session_id"],
+        "message": {
+            "role": "user",
+            "content": [{"type": "tool_result", "tool_use_id": "t1", "is_error": False, "content": "ok"}],
+        },
+    })
+    prefix = _stream(INIT, web_use, web_res)
+    fake.write_text(
+        f"#!{sys.executable}\n"
+        "import json, sys\n"
+        "argv = sys.argv[1:]\n"
+        "if argv == ['--version']: print('2.1.322 (Claude Code)'); raise SystemExit(0)\n"
+        "if argv[:2] == ['auth', 'status']: print(json.dumps({'loggedIn': True})); raise SystemExit(0)\n"
+        f"sys.stdout.buffer.write({prefix.encode('utf-8')!r})\n"
+        "sys.stdout.buffer.write(b'{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,"
+        "\"session_id\":\"11111111-2222-3333-4444-555555555555\",\"result\":\"bad\\xff\"}\\n')\n"
+    )
+    fake.chmod(0o755)
+    out = tmp_path / "packet.json"
+    res = _cli("ask", "--root", str(repo), "--output", str(out),
+               cwd=tmp_path, env=_fake_path_env(fake))
+    assert res.returncode == 3
+    assert "not valid UTF-8" in res.stderr
+    assert "web search EGRESS" in res.stderr
+    assert not out.exists()
+
+
+def test_bad_timeout_and_tmpdir_in_linked_git_metadata_refuse_before_launch(repo, tmp_path, monkeypatch):
+    linked = tmp_path / "linked"
+    _git(repo, "worktree", "add", "-q", "-b", "meta", str(linked), "base")
+    git_dir = Path(_git(linked, "rev-parse", "--absolute-git-dir")).resolve()
+    fake = make_fake(tmp_path)
+    out = tmp_path / "p.json"
+    res = _cli("ask", "--root", str(linked), "--output", str(out), "--timeout", str(10**400),
+               cwd=tmp_path, env=_fake_path_env(fake))
+    assert res.returncode == 3 and "Traceback" not in res.stderr
+    assert not (fake.parent / "record.json").exists()
+
+    # Non-finite, flag-swallowing, and duplicate --timeout forms all fail before launch.
+    for bad_args, expected_rc in (
+        (["--timeout", "nan"], 3),
+        (["--timeout", "-inf"], 3),
+        (["--timeout", "nan", "--timeout", "10"], 3),
+        (["--timeout", "5", "--timeout", "10"], 3),
+        (["--timeout", "--network", "--timeout", "5"], 2),
+    ):
+        r = _cli("ask", "--root", str(linked), "--output", str(out), *bad_args,
+                 cwd=tmp_path, env=_fake_path_env(fake))
+        assert r.returncode == expected_rc, (bad_args, r.stderr)
+        assert not (fake.parent / "record.json").exists()
+        assert not out.exists()
+
+    monkeypatch.setattr(claude_run.tempfile, "tempdir", None)
+    monkeypatch.setenv("TMPDIR", str(git_dir))
+    with pytest.raises(claude_run.Refused, match="git metadata"):
+        claude_run.run(plan(linked, fake), ENV)
+    assert not (fake.parent / "record.json").exists()
+
+
+# --- CLI security, findings schema, and counter-model receipt integration -----
+
+def test_runner_is_tracked_executable_and_rejects_executable_selection(repo, tmp_path):
+    assert os.access(SCRIPT, os.X_OK)
+    res = _cli("ask", "--root", str(repo), "--claude", "/bin/true",
+               "--output", str(tmp_path / "p.json"), cwd=tmp_path)
+    assert res.returncode == 2 and "--claude" in res.stderr
+
+
+@pytest.mark.parametrize("where", ["repo", "elsewhere"])
+def test_code_review_schema_and_counter_model_receipt_with_claude_as_reviewer(repo, tmp_path, where):
+    """#2061 acceptance: /claude:code_review emits /codex:code_review findings schema and
+    persists a session transcript that counter-model-receipt.py renders with Claude as reviewer."""
+    fake = make_fake(
+        tmp_path,
+        actions=[{"tool": "Read"}],
+        response=REVIEW_FINDINGS_ANSWER,
+        model="claude-sonnet-4-6",
+    )
+    out = tmp_path / f"review-{where}.json"
+    cwd = repo if where == "repo" else tmp_path
+    # 0. Capture real before/after review-tree observation around claude-run.py code-review.
+    before_tree = tmp_path / f"tree-before-{where}.json"
+    after_tree = tmp_path / f"tree-after-{where}.json"
+    subprocess.run(
+        [sys.executable, str(RECEIPT), "review-tree", "--output", str(before_tree)],
+        cwd=repo, check=True, text=True, capture_output=True,
+    )
+    res = _cli(
+        "code-review",
+        "--root",
+        str(repo),
+        "--base",
+        "base",
+        "--output",
+        str(out),
+        cwd=cwd,
+        stdin="Issue #2061: verify add() behavior.",
+        env=_fake_path_env(fake),
+    )
+    assert res.returncode == 0, res.stderr
+    subprocess.run(
+        [
+            sys.executable,
+            str(RECEIPT),
+            "review-tree",
+            "--before",
+            str(before_tree),
+            "--output",
+            str(after_tree),
+            "--scope",
+            "diff-only",
+            "--network",
+            "unverified",
+        ],
+        cwd=repo, check=True, text=True, capture_output=True,
+    )
+    assert oct(out.stat().st_mode & 0o777) == "0o600"
+    assert _cli("validate", "--input", str(out), cwd=tmp_path).returncode == 0
+    packet = json.loads(out.read_text())
+    assert packet["model"] == "claude/claude-sonnet-4-6"
+    assert packet["provenance"] == "session-persisted"
+    assert packet["session_id"] and packet["claude_projects_dir"]
+    assert "--session-id" in record(fake)["argv"]
+    assert "--no-session-persistence" not in record(fake)["argv"]
+
+    # 1. Findings parse cleanly under the shared /codex:code_review schema.
+    answer_file = tmp_path / f"answer-{where}.md"
+    answer_file.write_text(packet["answer"], encoding="utf-8")
+    parse_res = subprocess.run(
+        [sys.executable, str(RECEIPT), "parse", str(answer_file)],
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    assert parse_res.returncode == 0, parse_res.stdout + parse_res.stderr
+    assert "COUNTER_MODEL_REVIEW: findings" in parse_res.stdout
+    assert "COUNTER_MODEL_FINDINGS: 2" in parse_res.stdout
+
+    # 2. Render a real counter-model receipt with Codex as implementer and Claude as reviewer!
+    codex_dir = tmp_path / "codex-sessions"
+    codex_dir.mkdir()
+    tid = "01950000-0000-7000-8000-000000000001"
+    (codex_dir / f"rollout-2026-12-14-{tid}.jsonl").write_text(
+        "\n".join(json.dumps(r) for r in [
+            {"type": "session_meta", "payload": {"id": tid, "cwd": str(repo)}},
+            {"type": "turn_context", "payload": {"model": "gpt-5.4"}},
+        ]) + "\n"
+    )
+    receipt_dir = tmp_path / "receipts"
+    receipt_dir.mkdir()
+    write_res = subprocess.run(
+        [
+            sys.executable,
+            str(RECEIPT),
+            "write",
+            "--dir",
+            str(receipt_dir),
+            "--issue",
+            "2061",
+            "--branch",
+            "issue-2061-claude-read-only",
+            "--status",
+            "ran",
+            "--implementer-thread-id",
+            tid,
+            "--codex-sessions-dir",
+            str(codex_dir),
+            "--reviewer-session-id",
+            packet["session_id"],
+            "--claude-projects-dir",
+            packet["claude_projects_dir"],
+            "--scope",
+            "diff-only",
+            "--network",
+            "unverified",
+            "--local-credentials",
+            "unknown",
+            "--review-tree",
+            str(after_tree),
+            "--review-base",
+            "base",
+            "--head",
+            _git(repo, "rev-parse", "HEAD"),
+        ],
+        cwd=repo,
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    assert write_res.returncode == 0, write_res.stdout + write_res.stderr
+    receipt_files = list(receipt_dir.glob("*.json"))
+    assert len(receipt_files) == 1
+    receipt_data = json.loads(receipt_files[0].read_text())
+    assert receipt_data["implementer"] == "codex/gpt-5.4"
+    assert receipt_data["reviewer"] == "claude/claude-sonnet-4-6"
+    render_res = subprocess.run(
+        [sys.executable, str(RECEIPT), "render", "--receipt", str(receipt_files[0])],
+        cwd=repo,
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    assert render_res.returncode == 0, render_res.stdout + render_res.stderr
+    assert "claude/claude-sonnet-4-6" in render_res.stdout
+
+
+# --- issue #2061 pass-1 review findings (Codex, 2026-12-14) -------------------
+
+def test_materialize_snapshot_handles_2500_files_without_pipe_deadlock(tmp_path):
+    """P1-F1 (#2061): interleaved git cat-file --batch never deadlocks on >=2,300 files."""
+    big_repo = tmp_path / "big"
+    big_repo.mkdir()
+    _git(big_repo, "init", "-q", "-b", "main")
+    _git(big_repo, "config", "user.email", "t@example.invalid")
+    _git(big_repo, "config", "user.name", "t")
+    sub = big_repo / "many"
+    sub.mkdir()
+    for i in range(2500):
+        (sub / f"f{i:04d}.txt").write_text(f"payload-{i}\n")
+    _git(big_repo, "add", "-A")
+    _git(big_repo, "commit", "-qm", "2500 files")
+
+    dest = tmp_path / "snap"
+    dest.mkdir()
+    omitted = claude_run.materialize_snapshot(big_repo, dest, False, {}, "HEAD")
+    assert omitted == []
+    assert (dest / "many" / "f0000.txt").read_text() == "payload-0\n"
+    assert (dest / "many" / "f2499.txt").read_text() == "payload-2499\n"
+
+
+def test_code_review_delivers_large_diff_over_stdin_above_max_arg_strlen(repo, tmp_path):
+    """P1-F2 (#2061): diffs > 185 KB (above Linux 128 KB MAX_ARG_STRLEN) succeed over stdin."""
+    big_file = repo / "pkg" / "large.py"
+    big_file.write_text("".join(f"X_{i:05d} = {i}  # {'a' * 60}\n" for i in range(2600)))
+    _git(repo, "add", "pkg/large.py")
+    _git(repo, "commit", "-qm", "large diff")
+
+    fake = make_fake(tmp_path, actions=[{"tool": "Read"}], response=REVIEW_FINDINGS_ANSWER)
+    out = tmp_path / "large-review.json"
+    res = _cli(
+        "code-review", "--root", str(repo), "--base", "base", "--output", str(out),
+        cwd=tmp_path, stdin="Review large patch.", env=_fake_path_env(fake),
+    )
+    assert res.returncode == 0, res.stderr
+    rec = record(fake)
+    assert rec["prompt_len"] > 185_000
+    assert all(len(arg) < 1024 for arg in rec["argv"]), "prompt must never live in argv"
+
+
+def test_materialize_snapshot_interleaves_each_blob_before_next_write(repo, tmp_path, monkeypatch):
+    """P2-F11 (#2061): deterministic interleaving check (fails on batch-all-then-read 9d0d588e)."""
+    real_popen = subprocess.Popen
+    queued_oids = 0
+    read_blobs = 0
+
+    class StrictInterleavingPipe:
+        def __init__(self, inner):
+            self._inner = inner
+
+        @property
+        def stdin(self):
+            outer = self
+
+            class StdinProxy:
+                def write(self, data: bytes) -> int:
+                    nonlocal queued_oids
+                    queued_oids += data.count(b"\n")
+                    if queued_oids - read_blobs > 1:
+                        raise AssertionError(
+                            f"pipe deadlock risk: queued {queued_oids} OIDs with only {read_blobs} read"
+                        )
+                    return outer._inner.stdin.write(data)
+
+                def flush(self):
+                    return outer._inner.stdin.flush()
+
+                def close(self):
+                    return outer._inner.stdin.close()
+
+                @property
+                def closed(self):
+                    return outer._inner.stdin.closed
+
+            return StdinProxy()
+
+        @property
+        def stdout(self):
+            outer = self
+
+            class StdoutProxy:
+                def readline(self) -> bytes:
+                    return outer._inner.stdout.readline()
+
+                def read(self, n: int = -1) -> bytes:
+                    nonlocal read_blobs
+                    out = outer._inner.stdout.read(n)
+                    if n == 1 and out == b"\n":
+                        read_blobs += 1
+                    return out
+
+                def close(self):
+                    return outer._inner.stdout.close()
+
+                @property
+                def closed(self):
+                    return outer._inner.stdout.closed
+
+            return StdoutProxy()
+
+        @property
+        def stderr(self):
+            return self._inner.stderr
+
+        def wait(self, *a, **kw):
+            return self._inner.wait(*a, **kw)
+
+        def poll(self):
+            return self._inner.poll()
+
+        @property
+        def returncode(self):
+            return self._inner.returncode
+
+        def kill(self):
+            return self._inner.kill()
+
+    def _wrapped_popen(cmd, *a, **kw):
+        proc = real_popen(cmd, *a, **kw)
+        if isinstance(cmd, list) and "cat-file" in cmd and "--batch" in cmd:
+            return StrictInterleavingPipe(proc)
+        return proc
+
+    monkeypatch.setattr(claude_run.subprocess, "Popen", _wrapped_popen)
+    dest = tmp_path / "snap-interleaved"
+    dest.mkdir()
+    omitted = claude_run.materialize_snapshot(repo, dest, False, {}, "HEAD")
+    assert omitted == []
+    assert read_blobs >= 2
+
+
+def test_flow_helpers_install_ships_claude_run_and_paired_libs(repo, tmp_path):
+    """P1-F4 & P2-F7 (#2061): checkout + real bundle install, manifest/tamper checks,
+    and running both ask and code-review from the isolated installed bundle."""
+    import hashlib
+
+    def _sha(p: Path) -> str:
+        return hashlib.sha256(p.read_bytes()).hexdigest()
+
+    installer = ROOT / "scripts" / "flow-helpers-install.sh"
+    home_checkout = tmp_path / "home-checkout"
+    home_checkout.mkdir()
+    env_co = dict(os.environ, HOME=str(home_checkout))
+    r1 = subprocess.run([str(installer)], cwd=ROOT, env=env_co, text=True, capture_output=True)
+    assert r1.returncode == 0, r1.stdout + r1.stderr
+    installed = home_checkout / ".claude" / "scripts" / "claude-run.py"
+    assert installed.is_symlink() and installed.resolve() == SCRIPT.resolve()
+
+    # Build a full verified skill bundle (SKILL.md + SHA256SUMS + PROVENANCE.md + manifests).
+    bundle = tmp_path / "bundle"
+    (bundle / "scripts").mkdir(parents=True)
+    (bundle / "lib" / "counter_model").mkdir(parents=True)
+    (bundle / "SKILL.md").write_text("# bundle\n")
+    for sname in ("flow-helpers-install.sh", "claude-run.py", "counter-model-receipt.py"):
+        shutil.copy2(ROOT / "scripts" / sname, bundle / "scripts" / sname)
+    shutil.copy2(ROOT / "lib" / "claude_run.py", bundle / "lib" / "claude_run.py")
+    shutil.copy2(ROOT / "lib" / "claude_run.MANIFEST.sha256", bundle / "lib" / "claude_run.MANIFEST.sha256")
+    for mod in ("__init__.py", "adapter.py", "agy.py", "claude.py", "codex.py", "MANIFEST.sha256"):
+        shutil.copy2(ROOT / "lib" / "counter_model" / mod, bundle / "lib" / "counter_model" / mod)
+    manifest_rows = [
+        f"{_sha(bundle / 'scripts' / n)}  {n}\n"
+        for n in ("claude-run.py", "counter-model-receipt.py", "flow-helpers-install.sh")
+    ]
+    (bundle / "scripts" / "SHA256SUMS").write_text("".join(manifest_rows))
+    prov_lines = [
+        "# Mirror provenance\n\n",
+        "- `lib/claude_run.py`\n",
+        "- `lib/claude_run.MANIFEST.sha256`\n",
+        "- `lib/counter_model/MANIFEST.sha256`\n",
+        *[f"- `lib/counter_model/{m}`\n" for m in ("__init__.py", "adapter.py", "agy.py", "claude.py", "codex.py")],
+    ]
+    (bundle / "PROVENANCE.md").write_text("".join(prov_lines))
+
+    home_bundle = tmp_path / "home-bundle"
+    home_bundle.mkdir()
+    env_b = dict(os.environ, HOME=str(home_bundle))
+    r2 = subprocess.run(
+        [str(bundle / "scripts" / "flow-helpers-install.sh")],
+        cwd=tmp_path, env=env_b, text=True, capture_output=True,
+    )
+    assert r2.returncode == 0, r2.stdout + r2.stderr
+    assert "FLOW_HELPERS_MANIFEST: verified" in r2.stdout
+    installed_cr = home_bundle / ".claude" / "scripts" / "claude-run.py"
+    assert installed_cr.is_file()
+    assert (home_bundle / ".claude" / "scripts" / "counter-model-receipt.py").is_file()
+    assert (home_bundle / ".claude" / "lib" / "claude_run.py").is_file()
+    assert (home_bundle / ".claude" / "lib" / "counter_model" / "claude.py").is_file()
+
+    # Execute BOTH ask and code-review directly from the isolated installed bundle.
+    fake_dir = tmp_path / "bundle-fake"
+    fake_dir.mkdir()
+    fake = make_fake(fake_dir, actions=[{"tool": "Read"}], response=REVIEW_FINDINGS_ANSWER)
+    run_env = _fake_path_env(fake)
+    ask_out = tmp_path / "bundle-ask.json"
+    r_ask = subprocess.run(
+        [sys.executable, str(installed_cr), "ask", "--root", str(repo), "--output", str(ask_out)],
+        input="From bundle?\n", cwd=tmp_path, env=run_env, text=True, capture_output=True, check=False,
+    )
+    assert r_ask.returncode == 0, r_ask.stdout + r_ask.stderr
+    rev_out = tmp_path / "bundle-review.json"
+    r_rev = subprocess.run(
+        [
+            sys.executable, str(installed_cr), "code-review",
+            "--root", str(repo), "--base", "base", "--output", str(rev_out),
+        ],
+        input="Review from bundle.\n", cwd=tmp_path, env=run_env, text=True, capture_output=True, check=False,
+    )
+    assert r_rev.returncode == 0, r_rev.stdout + r_rev.stderr
+
+    # Tampering with lib/claude_run.py must fail BOTH --check and install with exit 5.
+    (bundle / "lib" / "claude_run.py").write_bytes(
+        (bundle / "lib" / "claude_run.py").read_bytes() + b"\n# tampered\n"
+    )
+    r_tamper_chk = subprocess.run(
+        [str(bundle / "scripts" / "flow-helpers-install.sh"), "--check"],
+        cwd=tmp_path, env=env_b, text=True, capture_output=True,
+    )
+    assert r_tamper_chk.returncode == 5, r_tamper_chk.stdout + r_tamper_chk.stderr
+    assert "FLOW_HELPERS: tampered" in r_tamper_chk.stdout
+    assert "FLOW_HELPERS_MANIFEST: mismatch" in r_tamper_chk.stdout
+
+
+def test_source_observation_catches_mode_dir_untracked_and_git_metadata_writes(repo, tmp_path):
+    """P1-F5 (#2061): tracked file mode, dir mode, untracked content, and .git/description writes
+    must all be refused by checkout observation."""
+    untracked = repo / "existing-untracked.txt"
+    untracked.write_text("before\n")
+    (repo / "a.txt").chmod(0o644)
+    (repo / "pkg").chmod(0o755)
+
+    mutations = [
+        ("file-mode", {"mutate_path": str(repo / "a.txt"), "mutate_chmod": 0o600}),
+        ("dir-mode", {"mutate_path": str(repo / "pkg"), "mutate_chmod": 0o700}),
+        ("untracked-content", {"mutate_path": str(untracked), "mutate_text": "AFTER\n"}),
+        ("git-description", {"mutate_path": str(repo / ".git" / "description"), "mutate_text": "MUTATED\n"}),
+    ]
+    for name, scenario in mutations:
+        case_dir = tmp_path / name
+        case_dir.mkdir()
+        fake = make_fake(case_dir, **scenario)
+        with pytest.raises(claude_run.Refused, match="source checkout changed"):
+            claude_run.run(plan(repo, fake), ENV)
+        # Restore modes for subsequent cases
+        (repo / "a.txt").chmod(0o644)
+        (repo / "pkg").chmod(0o755)
+
+
+@pytest.mark.parametrize(
+    ("raw_stream", "expected_substr"),
+    [
+        (
+            _stream(
+                INIT,
+                {
+                    **ASST_OK,
+                    "message": {
+                        "role": "assistant",
+                        "model": "claude-sonnet-4-6",
+                        "content": [{"type": "text", "text": ["not-a-string"]}],
+                    },
+                },
+                RES_OK,
+            ),
+            "malformed payload",
+        ),
+        (
+            _stream(
+                INIT,
+                {
+                    **ASST_OK,
+                    "message": {
+                        "role": "assistant",
+                        "model": "claude-sonnet-4-6",
+                        "content": [{"type": "tool_use", "id": "u1", "name": "Read", "input": {}}],
+                    },
+                },
+                {
+                    "type": "user",
+                    "session_id": "11111111-2222-3333-4444-555555555555",
+                    "message": {
+                        "role": "user",
+                        "content": [{"type": "tool_result", "tool_use_id": "u1", "content": "ok"}],
+                    },
+                },
+                RES_OK,
+            ),
+            "missing or invalid boolean is_error",
+        ),
+        (
+            _stream(
+                INIT,
+                {
+                    **ASST_OK,
+                    "message": {
+                        "role": "assistant",
+                        "model": "claude-unknown",
+                        "content": [{"type": "text", "text": "x"}],
+                    },
+                },
+                RES_OK,
+            ),
+            "unrecognised model",
+        ),
+        (
+            _stream(
+                INIT,
+                {
+                    **ASST_OK,
+                    "message": {
+                        "role": "assistant",
+                        "model": "claude-sonnet-4-6",
+                        "content": [{"type": "tool_result", "tool_use_id": "x"}],
+                    },
+                },
+                RES_OK,
+            ),
+            "unrecognised content block",
+        ),
+        (_stream(INIT, {"type": "assistant", "message": ASST_OK["message"]}, RES_OK), "session_id"),
+        (
+            _stream(
+                INIT,
+                ASST_OK,
+                '{"type":"result","subtype":"success","is_error":false,"is_error":true,'
+                '"session_id":"11111111-2222-3333-4444-555555555555","result":"x"}',
+            ),
+            "unique-key JSON",
+        ),
+        (_stream(INIT, ASST_OK, {**RES_OK, "is_error": "true"}), "invalid is_error"),
+        (
+            _stream(
+                INIT,
+                {
+                    **ASST_OK,
+                    "message": {"role": "assistant", "model": "unknown", "content": [{"type": "text", "text": "x"}]},
+                },
+                RES_OK,
+            ),
+            "unrecognised model",
+        ),
+        (
+            _stream(
+                INIT,
+                {
+                    **ASST_OK,
+                    "message": {
+                        "role": "assistant",
+                        "model": "claude-sonnet-4-6",
+                        "content": [{"type": "server_tool_use", "id": "srv1", "name": "web_search"}],
+                    },
+                },
+                RES_OK,
+            ),
+            "web search EGRESS",
+        ),
+    ],
+    ids=[
+        "malformed-text-block",
+        "missing-tool-result-is-error",
+        "placeholder-claude-unknown",
+        "tool-result-in-assistant",
+        "missing-session-id",
+        "duplicate-json-keys",
+        "string-is-error",
+        "unknown-model",
+        "server-tool-use-egress",
+    ],
+)
+def test_strict_stream_validation_rejects_malformed_and_server_tool_use(repo, tmp_path, raw_stream, expected_substr):
+    """P1-F6 (#2061): malformed blocks, missing session_id, duplicate keys, string is_error,
+    placeholder models, and server_tool_use web_search all fail closed."""
+    fake = make_fake(tmp_path, raw=raw_stream, exit=0)
+    with pytest.raises(claude_run.Refused, match=expected_substr):
+        claude_run.run(plan(repo, fake), ENV)
+
+
+def test_code_review_refuses_when_session_transcript_not_persisted(repo, tmp_path):
+    """P1-F7 (#2061): code-review must never claim provenance='session-persisted' without
+    verifying a usable ClaudeAdapter transcript."""
+    fake = make_fake(
+        tmp_path,
+        actions=[{"tool": "Read"}],
+        response=REVIEW_FINDINGS_ANSWER,
+        persist_session=False,
+    )
+    with pytest.raises(claude_run.Refused, match="session transcript could not be verified"):
+        claude_run.run(plan(repo, fake, command="code-review", text="review"), ENV)
+
+
+def test_code_review_enforces_shared_findings_schema_and_canonical_kinds(repo, tmp_path):
+    """P1-F8 (#2061): non-schema answers and non-canonical kinds like 'performance' are refused."""
+    for name, bad_answer in (
+        ("unstructured", "not a structured review"),
+        (
+            "non-canonical-kind",
+            "## Findings\n\n### [LOW] slow loop\n- Location: `pkg/mod.py:1`\n"
+            "- Kind: performance\n- Detail: slow\n- Fix: optimize\n",
+        ),
+    ):
+        case_dir = tmp_path / name
+        case_dir.mkdir()
+        fake = make_fake(case_dir, actions=[{"tool": "Read"}], response=bad_answer)
+        with pytest.raises(claude_run.Refused, match="## Findings|canonical vocabulary"):
+            claude_run.run(plan(repo, fake, command="code-review", text="review"), ENV)
+
+
+@pytest.mark.parametrize(
+    "auth_stdout",
+    [
+        "",
+        "not-json",
+        '[{"loggedIn": true}]',
+        '{"loggedIn": false, "loggedIn": true}',
+        '{"loggedIn": true, "loginExpiresAt": "not-a-timestamp"}',
+    ],
+    ids=["empty", "malformed", "array", "duplicate-key", "invalid-expiry"],
+)
+def test_check_login_rejects_unreadable_or_ambiguous_auth_status_json(repo, tmp_path, auth_stdout):
+    """P1-F9 (#2061): empty, malformed, array, duplicate-key, or invalid-expiry auth JSON refuses."""
+    fake = make_fake(tmp_path, auth_exit=0, auth_stdout=auth_stdout)
+    with pytest.raises(claude_run.Refused):
+        claude_run.run(plan(repo, fake), ENV)
+    assert not (fake.parent / "record.json").exists()
+
+
+def test_validate_cli_rejects_contradictory_and_deeply_nested_packets_with_exit_3(tmp_path):
+    """P1-F10 (#2061): validate refuses disallowed tools, empty source, network on code-review,
+    unhashable read_only_layers, and 1500-deep JSON with exit 3 and zero traceback."""
+    valid_base = {
+        "schema": "claude-run/1",
+        "command": "ask",
+        "cli_version": "2.1.322 (Claude Code)",
+        "session_id": "11111111-2222-3333-4444-555555555555",
+        "claude_projects_dir": None,
+        "model": "claude/claude-sonnet-4-6",
+        "provenance": "stream-verified",
+        "network": False,
+        "read_only_layers": sorted(claude_run.ALL_LAYERS),
+        "answer": "ok",
+        "tools": [{"name": "Read", "state": "DONE", "step": 0}],
+        "source": {"root": "/tmp/r", "head": "a" * 40, "base": None, "patch_sha256": None, "omitted": []},
+    }
+    bad_payloads = [
+        ("completed-write", json.dumps({**valid_base, "tools": [{"name": "Write", "state": "DONE", "step": 0}]})),
+        ("empty-source", json.dumps({**valid_base, "source": {}})),
+        (
+            "network-review",
+            json.dumps({
+                **valid_base,
+                "command": "code-review",
+                "network": True,
+                "provenance": "session-persisted",
+                "claude_projects_dir": "/tmp/p",
+            }),
+        ),
+        ("unhashable-layers", json.dumps({**valid_base, "read_only_layers": [{}]})),
+        ("deep-json", "[" * 1500 + "]" * 1500),
+    ]
+    for name, payload in bad_payloads:
+        pkt = tmp_path / f"{name}.json"
+        pkt.write_text(payload)
+        res = _cli("validate", "--input", str(pkt), cwd=tmp_path)
+        assert res.returncode == 3, (name, res.stdout, res.stderr)
+        assert "Traceback" not in res.stderr and "CLAUDE_RUN: refused" in res.stderr
+
+
+def test_control_runner_rejects_schema_only_good_packet_under_pythonoptimize(tmp_path):
+    """P1-F11 (#2061): controls/claude-run/run-case.py rejects schema-only GOOD packets as ERROR."""
+    run_case = ROOT / "controls" / "claude-run" / "run-case.py"
+    good_case = ROOT / "controls" / "claude-run" / "cases" / "good"
+    schema_only_gate = tmp_path / "schema-only-gate.py"
+    schema_only_gate.write_text(
+        "import argparse, json\n"
+        "p = argparse.ArgumentParser()\n"
+        "p.add_argument('cmd'); p.add_argument('--root'); p.add_argument('--output')\n"
+        "args, _ = p.parse_known_args()\n"
+        "with open(args.output, 'w') as f: json.dump({'schema': 'claude-run/1'}, f)\n"
+    )
+    res = subprocess.run(
+        [sys.executable, "-O", str(run_case), str(good_case), str(schema_only_gate)],
+        cwd=ROOT, text=True, capture_output=True,
+        env=dict(os.environ, PYTHONOPTIMIZE="1"), check=False,
+    )
+    assert res.returncode == 3, res.stdout + res.stderr
+    assert "CLAUDE_RUN_CONTROL: ERROR" in res.stdout
+
+
+# --------------------------------------------------------------------------- #
+# Pass 3 regression tests (P2-F1..P2-F11)
+# --------------------------------------------------------------------------- #
+
+
+def test_code_review_accepts_clean_review_verdict(repo, tmp_path):
+    """P2-F1 (#2061): clean review ('None - no defects found.') must be accepted."""
+    clean_answer = "## Findings\n\nNone - no defects found.\n"
+    fake = make_fake(tmp_path, actions=[{"tool": "Read"}], response=clean_answer)
+    res = claude_run.run(plan(repo, fake, command="code-review", text="review clean"), ENV)
+    assert res.packet["provenance"] == "session-persisted"
+    assert res.packet["answer"] == clean_answer
+
+
+def test_incomplete_stdin_prompt_delivery_refuses_even_on_exit_0(repo, tmp_path):
+    """P2-F2 (#2061): closing child stdin before receiving full prompt refuses even if exit 0."""
+    big_file = repo / "pkg" / "huge.py"
+    big_file.write_text("".join(f"Y_{i:05d} = {i}  # {'b' * 60}\n" for i in range(3200)))
+    _git(repo, "add", "pkg/huge.py")
+    _git(repo, "commit", "-qm", "huge diff")
+    fake = make_fake(
+        tmp_path,
+        actions=[],
+        response=REVIEW_FINDINGS_ANSWER,
+        close_stdin_immediately=True,
+    )
+    with pytest.raises(claude_run.Refused, match="full stdin prompt"):
+        claude_run.run(plan(repo, fake, command="code-review", text="review"), ENV)
+
+
+@pytest.mark.parametrize(
+    "tamper",
+    [
+        {"drop_patch": True},
+        {"swap_report": "## Findings\n\nNone - no defects found.\n"},
+    ],
+    ids=["missing-patch-frame", "swapped-report"],
+)
+def test_persisted_review_session_verifies_patch_and_report_agreement(repo, tmp_path, tamper):
+    """P2-F3 (#2061): missing <cpp-review-patch> or disagreed persisted report refuses."""
+    fake = make_fake(
+        tmp_path,
+        actions=[{"tool": "Read"}],
+        response=REVIEW_FINDINGS_ANSWER,
+        tamper_transcript=tamper,
+    )
+    with pytest.raises(claude_run.Refused, match="persisted code-review transcript"):
+        claude_run.run(plan(repo, fake, command="code-review", text="review"), ENV)
+
+
+def test_source_observation_fails_closed_on_unreadable_empty_dir_alternates_and_worktree(repo, tmp_path):
+    """P2-F4 (#2061): empty non-ignored dir mode change, same-length .git/objects/info/alternates
+    edit, and linked worktree .git pointer edit."""
+    # 1. Empty non-ignored directory mode change is detected (independent of umask).
+    empty_dir = repo / "empty_dir"
+    empty_dir.mkdir()
+    empty_dir.chmod(0o755)
+    assert (empty_dir.stat().st_mode & 0o777) == 0o755
+    c1 = tmp_path / "empty-dir"
+    c1.mkdir()
+    fake1 = make_fake(c1, mutate_path=str(empty_dir), mutate_chmod=0o700)
+    try:
+        with pytest.raises(claude_run.Refused, match="source checkout changed"):
+            claude_run.run(plan(repo, fake1), ENV)
+    finally:
+        empty_dir.chmod(0o755)
+        empty_dir.rmdir()
+
+    # 3. Same-length edit to .git/objects/info/alternates is detected.
+    alt = repo / ".git" / "objects" / "info" / "alternates"
+    alt.parent.mkdir(parents=True, exist_ok=True)
+    alt.write_text("/tmp/aaa\n")
+    c2 = tmp_path / "alternates"
+    c2.mkdir()
+    fake2 = make_fake(c2, mutate_path=str(alt), mutate_text="/tmp/bbb\n")
+    try:
+        with pytest.raises(claude_run.Refused, match="source checkout changed"):
+            claude_run.run(plan(repo, fake2), ENV)
+    finally:
+        alt.unlink(missing_ok=True)
+
+    # 4. Linked worktree .git pointer file edit is detected.
+    wt = tmp_path / "linked-wt"
+    _git(repo, "worktree", "add", "-q", "-b", "wt-ptr-test", str(wt))
+    git_ptr = wt / ".git"
+    orig_ptr = git_ptr.read_text()
+    c3 = tmp_path / "wt-ptr"
+    c3.mkdir()
+    fake3 = make_fake(c3, mutate_path=str(git_ptr), mutate_text=orig_ptr + "\n")
+    try:
+        with pytest.raises(claude_run.Refused, match="source checkout changed"):
+            claude_run.run(plan(wt, fake3), ENV)
+    finally:
+        git_ptr.write_text(orig_ptr)
+
+
+@pytest.mark.skipif(
+    os.geteuid() == 0,
+    reason="root reads mode-0200 paths, so the unreadable state cannot be built",
+)
+def test_source_observation_fails_closed_on_mode_0200_unreadable_untracked_file(repo):
+    """P2-F4 (#2061): mode-0200 unreadable untracked file fails closed."""
+    unreadable = repo / "secret-0200.txt"
+    unreadable.write_text("before\n")
+    unreadable.chmod(0o200)
+    try:
+        with pytest.raises(claude_run.Refused, match="unreadable"):
+            claude_run.source_fingerprint(repo)
+    finally:
+        unreadable.chmod(0o644)
+        unreadable.unlink()
+
+
+@pytest.mark.parametrize(
+    "raw_lines",
+    [
+        ["123"],
+        ["[" * 1500 + "]" * 1500],
+        [
+            '{"type":"assistant","message":{"role":"assistant","model":"claude-sonnet-4-6",'
+            '"model":"PLANTED_RAW_MODEL_LEAK","content":[{"type":"text","text":"x"}]}}'
+        ],
+    ],
+    ids=["non-object-line", "deep-nested", "duplicate-model-key"],
+)
+def test_malformed_persisted_transcripts_fail_closed_with_fixed_diagnostic(repo, tmp_path, raw_lines):
+    """P2-F6 (#2061): malformed/deep/duplicate-key persisted JSONL refuses cleanly without raw echo."""
+    fake = make_fake(
+        tmp_path,
+        actions=[{"tool": "Read"}],
+        response=REVIEW_FINDINGS_ANSWER,
+        tamper_transcript={"raw_lines": raw_lines},
+    )
+    with pytest.raises(claude_run.Refused) as exc_info:
+        claude_run.run(plan(repo, fake, command="code-review", text="review"), ENV)
+    msg = str(exc_info.value)
+    assert "code-review session transcript could not be verified for provenance" in msg
+    assert "PLANTED_RAW_MODEL_LEAK" not in msg
+
+
+def test_claude_run_manifest_sha256_matches_tracked_module():
+    """P2-F7 (#2061): tracked lib/claude_run.MANIFEST.sha256 stays in sync with lib/claude_run.py."""
+    import hashlib
+
+    manifest = ROOT / "lib" / "claude_run.MANIFEST.sha256"
+    assert manifest.is_file()
+    rows = {}
+    for line in manifest.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        digest, name = line.split()
+        rows[name] = digest
+    assert list(rows) == ["claude_run.py"]
+    actual = hashlib.sha256((ROOT / "lib" / "claude_run.py").read_bytes()).hexdigest()
+    assert rows["claude_run.py"] == actual
+
+
+@pytest.mark.parametrize(
+    "bad_tools",
+    [
+        [{"name": "Read", "state": "DONE", "step": 0}, {"name": "Glob", "state": "DONE", "step": 0}],
+        [{"name": "Read", "state": "DONE", "step": 88}],
+    ],
+    ids=["duplicate-step", "non-contiguous-step"],
+)
+def test_validate_packet_rejects_duplicate_or_non_contiguous_tool_steps(bad_tools):
+    """P2-F8 (#2061): packet tool steps must be unique and contiguous 0..N-1."""
+    pkt = {
+        "schema": "claude-run/1",
+        "command": "ask",
+        "cli_version": "2.1.322 (Claude Code)",
+        "session_id": "11111111-2222-3333-4444-555555555555",
+        "claude_projects_dir": None,
+        "model": "claude/claude-sonnet-4-6",
+        "provenance": "stream-verified",
+        "network": False,
+        "read_only_layers": sorted(claude_run.ALL_LAYERS),
+        "answer": "ok",
+        "tools": bad_tools,
+        "source": {"root": "/tmp/r", "head": "a" * 40, "base": None, "patch_sha256": None, "omitted": []},
+    }
+    with pytest.raises(claude_run.Refused, match="contiguous"):
+        claude_run.validate_packet(pkt)
+
+
+@pytest.mark.parametrize("tamper_field", ["source_root", "network_true"])
+def test_control_runner_good_pins_source_root_command_and_network(tmp_path, tamper_field):
+    """P2-F9 & P3-F6 (#2061): baseline fixture returns GOOD; altered source.root or network=True returns ERROR."""
+    run_case = ROOT / "controls" / "claude-run" / "run-case.py"
+    good_case = ROOT / "controls" / "claude-run" / "cases" / "good"
+    layers_literal = repr(sorted(claude_run.ALL_LAYERS))
+
+    def _write_gate(path: Path, *, tamper: str | None) -> None:
+        path.write_text(
+            "import argparse, json, subprocess\n"
+            "p = argparse.ArgumentParser()\n"
+            "p.add_argument('cmd'); p.add_argument('--root'); p.add_argument('--output')\n"
+            "args, _ = p.parse_known_args()\n"
+            "head = subprocess.check_output(['git', '-C', args.root, 'rev-parse', 'HEAD'], text=True).strip()\n"
+            "pkt = {\n"
+            "    'schema': 'claude-run/1', 'command': 'ask', 'cli_version': '2.1.322',\n"
+            "    'session_id': '11111111-2222-3333-4444-555555555555', 'claude_projects_dir': None,\n"
+            "    'model': 'claude/claude-sonnet-4-6', 'provenance': 'stream-verified',\n"
+            f"    'network': {tamper == 'network_true'!r},\n"
+            f"    'read_only_layers': {layers_literal},\n"
+            "    'answer': 'CLAUDE-ANSWER', 'tools': [{'name': 'Read', 'state': 'DONE', 'step': 0}],\n"
+            "    'source': {\n"
+            f"        'root': {'/tmp/wrong-root' if tamper == 'source_root' else ''!r} or args.root,\n"
+            "        'head': head, 'base': None, 'patch_sha256': None, 'omitted': [],\n"
+            "    },\n"
+            "}\n"
+            "with open(args.output, 'w') as f: json.dump(pkt, f)\n"
+        )
+
+    baseline_gate = tmp_path / f"baseline-{tamper_field}.py"
+    _write_gate(baseline_gate, tamper=None)
+    base_res = subprocess.run(
+        [sys.executable, "-O", str(run_case), str(good_case), str(baseline_gate)],
+        cwd=ROOT, text=True, capture_output=True,
+        env=dict(os.environ, PYTHONOPTIMIZE="1"), check=False,
+    )
+    assert base_res.returncode == 0 and "CLAUDE_RUN_CONTROL: GOOD" in base_res.stdout
+
+    tampered_gate = tmp_path / f"tamper-{tamper_field}.py"
+    _write_gate(tampered_gate, tamper=tamper_field)
+    res = subprocess.run(
+        [sys.executable, "-O", str(run_case), str(good_case), str(tampered_gate)],
+        cwd=ROOT, text=True, capture_output=True,
+        env=dict(os.environ, PYTHONOPTIMIZE="1"), check=False,
+    )
+    assert res.returncode == 3, res.stdout + res.stderr
+    assert "CLAUDE_RUN_CONTROL: ERROR" in res.stdout
+
+
+@pytest.mark.parametrize(
+    "auth_stdout",
+    [
+        '{"loggedIn": true, "extra": NaN}',
+        '{"loggedIn": true, "extra": Infinity}',
+        '{"loggedIn": true, "loginExpiresAt": "2099-01-01X12:34:56Z"}',
+        '{"loggedIn": true, "loginExpiresAt": "2099-01-01T12:34:56+00:90"}',
+        '{"loggedIn": true, "loginExpiresAt": "2099-01-01T12:34:56+25:00"}',
+    ],
+    ids=["nan-constant", "infinity-constant", "bad-expiry-separator", "bad-tz-minutes", "bad-tz-hours"],
+)
+def test_strict_auth_json_rejects_nan_infinity_and_bad_expiry_separator(repo, tmp_path, auth_stdout):
+    """P2-F10 & P3-F8 (#2061): reject NaN/Infinity, bad separators, and invalid RFC3339 tz offsets."""
+    fake = make_fake(tmp_path, auth_exit=0, auth_stdout=auth_stdout)
+    with pytest.raises(claude_run.Refused):
+        claude_run.run(plan(repo, fake), ENV)
+    assert not (fake.parent / "record.json").exists()
+
+
+# --------------------------------------------------------------------------- #
+# Pass 4 regression tests (P3-F1..P3-F8)
+# --------------------------------------------------------------------------- #
+
+
+def test_incomplete_stdin_refusal_still_discloses_observed_web_egress(repo, tmp_path):
+    """P3-F1 (#2061): incomplete stdin refusal must still disclose WebSearch egress."""
+    big_file = repo / "pkg" / "huge_egress.py"
+    big_file.write_text("".join(f"Z_{i:05d} = {i}  # {'c' * 60}\n" for i in range(3200)))
+    _git(repo, "add", "pkg/huge_egress.py")
+    _git(repo, "commit", "-qm", "huge egress diff")
+    fake = make_fake(
+        tmp_path,
+        actions=[{"tool": "WebSearch"}],
+        honor_tools=False,
+        response=REVIEW_FINDINGS_ANSWER,
+        close_stdin_immediately=True,
+    )
+    with pytest.raises(claude_run.Refused) as exc_info:
+        claude_run.run(plan(repo, fake, command="code-review", text="review"), ENV)
+    assert exc_info.value.egress_disclosed is True
+    assert "full stdin prompt" in str(exc_info.value)
+    assert "EGRESS" in str(exc_info.value)
+
+
+def test_persisted_transcript_enforces_exact_128_depth_limit_and_rejects_surrogate(repo, tmp_path):
+    """P3-F2, P3-F5 & P4-F2 (#2061): complete valid transcript accepts depth 128, refuses 129 and unpaired surrogate."""
+    head = _git(repo, "rev-parse", "HEAD").strip()
+    base_plan = plan(repo, tmp_path / "placeholder", command="code-review", text="review")
+    prompt_text, _ = claude_run.build_prompt(base_plan, head)
+    user_line = json.dumps({"type": "user", "message": {"role": "user", "content": prompt_text}})
+
+    def _nested_lists(depth: int) -> object:
+        val: object = "leaf"
+        for _ in range(depth):
+            val = [val]
+        return val
+
+    # Exact depth 128: rec is depth 0, nested list chain reaches depth 128 -> ACCEPTED.
+    asst_128 = json.dumps({
+        "type": "assistant",
+        "message": {
+            "role": "assistant", "model": "claude-sonnet-4-6",
+            "content": [{"type": "text", "text": REVIEW_FINDINGS_ANSWER}],
+        },
+        "nested": _nested_lists(128),
+    })
+    c_ok = tmp_path / "depth-128"
+    c_ok.mkdir()
+    fake_ok = make_fake(
+        c_ok, actions=[{"tool": "Read"}], response=REVIEW_FINDINGS_ANSWER,
+        tamper_transcript={"raw_lines": [user_line, asst_128]},
+    )
+    res_ok = claude_run.run(plan(repo, fake_ok, command="code-review", text="review"), ENV)
+    assert res_ok.packet["answer"] == REVIEW_FINDINGS_ANSWER
+
+    # Exact depth 129 on the SAME otherwise-valid transcript -> REFUSED by _exceeds_json_depth.
+    asst_129 = json.dumps({
+        "type": "assistant",
+        "message": {
+            "role": "assistant", "model": "claude-sonnet-4-6",
+            "content": [{"type": "text", "text": REVIEW_FINDINGS_ANSWER}],
+        },
+        "nested": _nested_lists(129),
+    })
+    c_bad = tmp_path / "depth-129"
+    c_bad.mkdir()
+    fake_bad = make_fake(
+        c_bad, actions=[{"tool": "Read"}], response=REVIEW_FINDINGS_ANSWER,
+        tamper_transcript={"raw_lines": [user_line, asst_129]},
+    )
+    with pytest.raises(claude_run.Refused, match="code-review session transcript could not be verified"):
+        claude_run.run(plan(repo, fake_bad, command="code-review", text="review"), ENV)
+
+    surrogate_user = (
+        '{"type":"user","message":{"role":"user","content":'
+        '"<cpp-review-patch>\\n\\ud800\\n</cpp-review-patch>\\n"}}'
+    )
+    asst_line = json.dumps({
+        "type": "assistant",
+        "message": {
+            "role": "assistant", "model": "claude-sonnet-4-6",
+            "content": [{"type": "text", "text": REVIEW_FINDINGS_ANSWER}],
+        },
+    })
+    c2 = tmp_path / "surrogate"
+    c2.mkdir()
+    fake2 = make_fake(
+        c2, actions=[{"tool": "Read"}], response=REVIEW_FINDINGS_ANSWER,
+        tamper_transcript={"raw_lines": [surrogate_user, asst_line]},
+    )
+    with pytest.raises(claude_run.Refused, match="code-review session transcript could not be verified"):
+        claude_run.run(plan(repo, fake2, command="code-review", text="review"), ENV)
+
+
+def test_source_fingerprint_prunes_unreadable_ignored_dir_and_initialized_submodule(repo, tmp_path):
+    """P3-F3 (#2061): ignored unreadable dirs and initialized submodules are pruned before descent."""
+    (repo / ".gitignore").write_text("ignored_secret_dir/\n")
+    _git(repo, "add", ".gitignore")
+    _git(repo, "commit", "-qm", "ignore dir")
+    ign = repo / "ignored_secret_dir"
+    ign.mkdir()
+    (ign / "inner.txt").write_text("hidden\n")
+    ign.chmod(0o000)
+
+    sub_src = tmp_path / "sub-src"
+    sub_src.mkdir()
+    _git(sub_src, "init", "-q", "-b", "main")
+    _git(sub_src, "config", "user.email", "t@example.invalid")
+    _git(sub_src, "config", "user.name", "t")
+    (sub_src / "m.txt").write_text("sub\n")
+    _git(sub_src, "add", ".")
+    _git(sub_src, "commit", "-qm", "sub init")
+    subprocess.run(
+        [
+            "git", "-c", "protocol.file.allow=always", "-C", str(repo),
+            "submodule", "add", "-q", str(sub_src), "vendor/sub",
+        ],
+        check=True, capture_output=True,
+    )
+    _git(repo, "commit", "-qm", "add submodule")
+    sub_unreadable = repo / "vendor" / "sub" / "unreadable_dir"
+    sub_unreadable.mkdir()
+    sub_unreadable.chmod(0o000)
+
+    try:
+        fp = claude_run.source_fingerprint(repo)
+        assert fp["head"]
+    finally:
+        ign.chmod(0o755)
+        sub_unreadable.chmod(0o755)
+
+
+def test_parse_stream_accepts_valid_input_text_user_block():
+    """P3-F4 (#2061): valid user input_text blocks are validated as text, not tool_result."""
+    raw = _stream(
+        INIT,
+        {
+            "type": "user",
+            "session_id": "11111111-2222-3333-4444-555555555555",
+            "message": {"role": "user", "content": [{"type": "input_text", "text": "hello"}]},
+        },
+        ASST_OK,
+        RES_OK,
+    )
+    facts = claude_run.parse_stream(raw)
+    assert facts["model"] == "claude/claude-sonnet-4-6"
+
+
+def test_dot_git_fixture_file_does_not_hide_subdir_mode_change(repo, tmp_path):
+    """P4-F1 (#2061): arbitrary .git fixture files do not prune directory observation; real nested git repos do."""
+    fixture_dir = repo / "fixture_pkg"
+    fixture_dir.mkdir()
+    (fixture_dir / ".git").write_text("not a git repo\n")
+    empty = fixture_dir / "empty"
+    empty.mkdir()
+    empty.chmod(0o755)
+    assert stat.S_IMODE(empty.stat().st_mode) == 0o755
+
+    # Also verify a fake gitdir pointer pointing to a nonexistent path and a .git symlink do not prune.
+    bogus_dir = repo / "bogus_gitdir"
+    bogus_dir.mkdir()
+    (bogus_dir / ".git").write_text("gitdir: /nonexistent/path/to/gitdir\n")
+    bogus_empty = bogus_dir / "empty"
+    bogus_empty.mkdir()
+    bogus_empty.chmod(0o755)
+
+    sym_dir = repo / "symlink_dot_git"
+    sym_dir.mkdir()
+    (sym_dir / ".git").symlink_to(tmp_path / "not-a-gitdir")
+    sym_empty = sym_dir / "empty"
+    sym_empty.mkdir()
+    sym_empty.chmod(0o755)
+
+    # A real nested Git repo (with .git/HEAD) and a real gitdir: pointer file ARE pruned safely.
+    nested_repo = repo / "real_nested_repo"
+    nested_repo.mkdir()
+    _git(nested_repo, "init", "-q", "-b", "main")
+    nested_unreadable = nested_repo / "secret_dir"
+    nested_unreadable.mkdir()
+    nested_unreadable.chmod(0o000)
+
+    nested_gitdir = repo / "real_gitdir_pointer"
+    nested_gitdir.mkdir()
+    (nested_gitdir / ".git").write_text(f"gitdir: {nested_repo / '.git'}\n")
+    gitdir_unreadable = nested_gitdir / "secret_dir"
+    gitdir_unreadable.mkdir()
+    gitdir_unreadable.chmod(0o000)
+
+    try:
+        before = claude_run.source_fingerprint(repo)
+        empty.chmod(0o700)
+        after_fixture = claude_run.source_fingerprint(repo)
+        assert after_fixture["dirs"] != before["dirs"]
+
+        empty.chmod(0o755)
+        bogus_empty.chmod(0o700)
+        after_bogus = claude_run.source_fingerprint(repo)
+        assert after_bogus["dirs"] != before["dirs"]
+
+        bogus_empty.chmod(0o755)
+        sym_empty.chmod(0o700)
+        after_sym = claude_run.source_fingerprint(repo)
+        assert after_sym["dirs"] != before["dirs"]
+    finally:
+        nested_unreadable.chmod(0o755)
+        gitdir_unreadable.chmod(0o755)
+        empty.chmod(0o755)
+        bogus_empty.chmod(0o755)
+        sym_empty.chmod(0o755)
+
+
+def test_invalid_git_boundaries_do_not_prune_and_unreadable_metadata_fails_closed(repo, tmp_path):
+    """P5-F1 & P5-F2 (#2061): missing-space/trailing-space gitdir pointers and dummy HEAD-only dirs
+    do not prune observation; unreadable .git/HEAD or pointer target fails closed before launch."""
+    real_repo = tmp_path / "real-repo"
+    real_repo.mkdir()
+    _git(real_repo, "init", "-q", "-b", "main")
+    real_gitdir = real_repo / ".git"
+
+    # 1. Missing space in `gitdir:...`, trailing space in `gitdir: ... `, and dummy `.git/HEAD`-only dir
+    #    must ALL be rejected as Git repo boundaries so subdirectory mode changes remain observable.
+    cases: list[tuple[Path, Path]] = []
+
+    no_space = repo / "no_space_gitdir"
+    no_space.mkdir()
+    (no_space / ".git").write_text(f"gitdir:{real_gitdir}\n")
+    e1 = no_space / "empty"
+    e1.mkdir()
+    e1.chmod(0o755)
+    cases.append((no_space, e1))
+
+    trailing_space = repo / "trailing_space_gitdir"
+    trailing_space.mkdir()
+    (trailing_space / ".git").write_text(f"gitdir: {real_gitdir}   \n")
+    e2 = trailing_space / "empty"
+    e2.mkdir()
+    e2.chmod(0o755)
+    cases.append((trailing_space, e2))
+
+    dummy_head_dir = repo / "dummy_head_only"
+    (dummy_head_dir / ".git").mkdir(parents=True)
+    (dummy_head_dir / ".git" / "HEAD").write_text("ref: refs/heads/main\n")
+    e3 = dummy_head_dir / "empty"
+    e3.mkdir()
+    e3.chmod(0o755)
+    cases.append((dummy_head_dir, e3))
+
+    before = claude_run.source_fingerprint(repo)
+    try:
+        for _parent, sub in cases:
+            assert stat.S_IMODE(sub.stat().st_mode) == 0o755
+            sub.chmod(0o700)
+            after = claude_run.source_fingerprint(repo)
+            assert after["dirs"] != before["dirs"], f"mode change hidden under {_parent.name}"
+            sub.chmod(0o755)
+    finally:
+        for _parent, sub in cases:
+            sub.chmod(0o755)
+
+
+@pytest.mark.skipif(
+    os.geteuid() == 0,
+    reason="root reads mode-000 paths, so the unreadable state cannot be built",
+)
+def test_unreadable_git_boundary_metadata_fails_closed(repo, tmp_path):
+    """P5-F2 (#2061): unreadable .git/HEAD, unreadable pointer target dir, and unreadable pointer
+    target HEAD must fail closed with Refused (never silently return False)."""
+    dummy_head_dir = repo / "dummy_head_only"
+    (dummy_head_dir / ".git").mkdir(parents=True)
+    bad_head = dummy_head_dir / ".git" / "HEAD"
+    bad_head.write_text("ref: refs/heads/main\n")
+    bad_head.chmod(0o000)
+    try:
+        with pytest.raises(claude_run.Refused, match="unreadable"):
+            claude_run.source_fingerprint(repo)
+    finally:
+        bad_head.chmod(0o644)
+
+    target_parent = tmp_path / "unreadable-target-parent"
+    target_dir = target_parent / "gitdir"
+    target_dir.mkdir(parents=True)
+    (target_dir / "HEAD").write_text("ref: refs/heads/main\n")
+    ptr_dir = repo / "ptr_to_unreadable"
+    ptr_dir.mkdir()
+    (ptr_dir / ".git").write_text(f"gitdir: {target_dir}\n")
+    target_parent.chmod(0o000)
+    try:
+        with pytest.raises(claude_run.Refused, match="unreadable"):
+            claude_run.source_fingerprint(repo)
+    finally:
+        target_parent.chmod(0o755)
+
+    (target_dir / "HEAD").chmod(0o000)
+    try:
+        with pytest.raises(claude_run.Refused, match="unreadable"):
+            claude_run.source_fingerprint(repo)
+    finally:
+        (target_dir / "HEAD").chmod(0o644)

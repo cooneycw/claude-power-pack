@@ -136,6 +136,7 @@ FAMILY_UNAVAILABLE: dict[str, str] = {
 FAMILY_UNAVAILABLE.update({
     "qwen": "Orchestrates the Qwen Code CLI from another harness; circular inside Qwen.",
     "agy": "Cross-model Antigravity orchestration; evaluated in #2078 Slice 3.",
+    "claude": "Cross-model Claude orchestration; evaluated in #2078 Slice 3.",
     "codex": "Cross-model Codex orchestration; evaluated in #2078 Slice 3.",
     "copilot": "Cross-model Copilot orchestration; evaluated in #2078 Slice 3.",
     "gemma": "Claude-supervised local-model lane; not a Qwen workflow.",

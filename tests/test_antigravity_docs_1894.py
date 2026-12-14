@@ -171,7 +171,9 @@ def test_bounded_walkthrough_executes_actual_fenced_blocks_and_rejects_failures(
     b1_data = json.loads(r1.stdout)
     agy_row = next(r for r in b1_data["results"] if r["harness"] == "antigravity")
     assert agy_row["action"] == "refreshed" and agy_row["after"]["state"] == "current"
-    assert agy_row["after"]["expected_packages"] == 31 and agy_row["after"]["examined_members"] == 45
+    assert agy_row["after"]["expected_packages"] >= 31
+    assert agy_row["after"]["examined_members"] == agy_row["after"]["expected_members"]
+    assert agy_row["after"]["expected_members"] >= 45
 
     # Block 2: Verify self-contained Option B packaging from unrelated repo
     r2 = _run_bash_block(blocks[1], cwd=tmp_path, env=env)

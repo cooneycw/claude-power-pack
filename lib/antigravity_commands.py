@@ -78,8 +78,10 @@ _LIFECYCLE = ("The issue lifecycle on AGY (driver fence, worktree entry, deliver
 _RECEIPT = ("The counter-model receipt needs implementer runtime evidence, which AGY cannot "
             "supply until #1886; also part of the #2057 lifecycle.")
 
-#: Packaged AGY command skills (#2056 starter set + #2078 cross-harness cpp/init & cpp/update).
+#: Packaged AGY command skills (#2056 starter + #2061 claude/* + #2078 cpp/{init,update}).
 PACKAGED: dict[str, Packaged] = {
+    "claude/ask": Packaged(),
+    "claude/code_review": Packaged(),
     "cpp/init": Packaged({
         "ask-user-question": _CPP_CROSS_HARNESS_PROMPT,
         "claude-hook-event": _CPP_CLAUDE_SECTION_SCOPED,

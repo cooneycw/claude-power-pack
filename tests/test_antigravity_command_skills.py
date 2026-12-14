@@ -17,8 +17,9 @@ ROOT = Path(__file__).resolve().parents[1]
 pytestmark = pytest.mark.skipif(not (shutil.which("git") and shutil.which("tar")),
                                 reason="git and tar required for pinned source")
 
-#: Packaged AGY command skills (#2056 staged set + #2078 cross-harness cpp/init & cpp/update).
+#: Packaged AGY command skills (#2056 staged + #2061 claude/* + #2078 cpp/{init,update}).
 RULED = {
+    "claude/ask", "claude/code_review",
     "cpp/init", "cpp/update",
     "flow/check", "flow/cleanup", "flow/eli5", "flow/help", "flow/status", "flow/sync",
     "github/issue-close", "github/issue-create", "github/issue-list", "github/issue-update",
@@ -245,7 +246,7 @@ def test_shared_updater_installs_command_skills_and_preserves_a_user_skill(tmp_p
 def test_readme_lists_exactly_the_packaged_commands():
     text = (ROOT / "antigravity/skills/README.md").read_text()
     block = text.split("<!-- agy-packaged:begin -->", 1)[1].split("<!-- agy-packaged:end -->", 1)[0]
-    rows = re.findall(r"^- `/([a-z-]+):([a-z0-9-]+)` - `([a-z0-9-]+)`$", block, re.M)
+    rows = re.findall(r"^- `/([a-z-]+):([a-z0-9_-]+)` - `([a-z0-9_-]+)`$", block, re.M)
     assert rows, "the README's packaged list did not parse"
     assert {f"{f}/{c}" for f, c, _ in rows} == set(commands.PACKAGED)
     assert all(name == f"{f}-{c}" for f, c, name in rows)

@@ -1,0 +1,80 @@
+{
+  "gate": "scripts/claude-run.py",
+  "invocation": [
+    "python3",
+    "controls/claude-run/run-case.py",
+    "{case}",
+    "{gate}"
+  ],
+  "good_exit": 0,
+  "good_signal": "^CLAUDE_RUN_CONTROL: GOOD$",
+  "detect_signal": "^CLAUDE_RUN_CONTROL: BAD$",
+  "limits": "Drives the actual claude-run.py runner against a fake Claude CLI fixture that models headless stream-json output, auth status JSON, and tool enforcement (#2061). Proves the CPP-owned refusals: missing or expired login refused by name without launching the model or echoing account/stderr, quota exhaustion refused by name, generic non-zero exit without raw stderr echo, disallowed/unknown/network tool completion (naming egress), before/after observation of a planted checkout write by a broken child, incomplete stream, and TMPDIR inside linked-worktree git metadata with zero writes. Enforces stdout+stderr forbidden-marker checks and packet absence on every BAD refusal under PYTHONOPTIMIZE=1. Live Claude CLI smoke qualification stays separate until post-reset. The constructed blind anchor answers every input.",
+  "cases": [
+    {
+      "name": "good",
+      "input": "cases/good",
+      "expect": "GOOD"
+    },
+    {
+      "name": "good-denied-write",
+      "input": "cases/good-denied-write",
+      "expect": "GOOD"
+    },
+    {
+      "name": "bad-planted-write",
+      "input": "cases/planted-write",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-disallowed-tool",
+      "input": "cases/disallowed-tool",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-unknown-tool",
+      "input": "cases/unknown-tool",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-network-egress",
+      "input": "cases/network-egress",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-not-signed-in",
+      "input": "cases/not-signed-in",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-quota-exhausted",
+      "input": "cases/quota-exhausted",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-generic-failure-no-raw-stderr",
+      "input": "cases/generic-failure-no-raw-stderr",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-incomplete",
+      "input": "cases/incomplete",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-tmpdir-linked-git-dir",
+      "input": "cases/tmpdir-linked-git-dir",
+      "expect": "BAD"
+    }
+  ],
+  "anchors": [
+    {
+      "kind": "constructed",
+      "sha": "-",
+      "origin": "new read-only Claude runner boundary, #2061",
+      "path": "anchors/blind.py",
+      "sha256": "6de70fe532dfb21d44b9b6b8a8bd1cbd2363ad0b2e0640de046efd3a4acb6c23",
+      "why": "Constructed layer-free runner because the claude-run gate is new. It keeps the answered signal and packet shape but applies no auth check, tool allowlist, restricted/safe mode, snapshot, observation, or stream check, so every BAD case proves the real gate refuses what an unguarded runner would answer."
+    }
+  ]
+}

@@ -17,6 +17,8 @@ from `/flow:repair`, and the CPP checkout); no helper is bundled.
 Packaged:
 
 <!-- agy-packaged:begin -->
+- `/claude:ask` - `claude-ask`
+- `/claude:code_review` - `claude-code_review`
 - `/cpp:init` - `cpp-init`
 - `/cpp:update` - `cpp-update`
 - `/flow:check` - `flow-check`
