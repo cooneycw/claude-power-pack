@@ -4,7 +4,7 @@
 Stage 1 command skills, from a clean committed checkout into ignored
 `qwen/skills/`. Run `make qwen-skills-check` to compare installed membership,
 bytes, and modes to a fresh build. Edit canonical `.claude/skills/`,
-`.claude/commands/`, and referenced guides — never the generated output.
+`.claude/commands/`, and referenced guides - never the generated output.
 
 For disposable output from another cwd:
 
