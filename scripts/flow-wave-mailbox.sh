@@ -1754,6 +1754,57 @@ wave_root_of_pid() {
   fi
 }
 
+#: agy_peek_conv_of_pid PID -> prints valid ANTIGRAVITY_CONVERSATION_ID iff
+#: PID is a direct (non-supervise) `watch --peek` process (#2057).
+#: Rejects `--consume`, `--surfaced-state` (detached supervise daemon), missing
+#: or invalid conversation IDs (`-`, leading `-`, unsafe chars), and unreadable
+#: /proc entries so an unrelated shell or another conversation's watcher can
+#: never establish AGY wake readiness.
+agy_peek_conv_of_pid() {
+  local pid="$1" tok entry conv="" has_peek=0 has_consume=0 has_surfaced=0
+  [ -r "/proc/$pid/cmdline" ] && [ -r "/proc/$pid/environ" ] || return 0
+  while IFS= read -r -d '' tok; do
+    case "$tok" in
+      --peek) has_peek=1 ;;
+      --consume) has_consume=1 ;;
+      --surfaced-state|--surfaced-state=*) has_surfaced=1 ;;
+    esac
+  done < "/proc/$pid/cmdline" 2>/dev/null
+  [ "$has_peek" -eq 1 ] && [ "$has_consume" -eq 0 ] && [ "$has_surfaced" -eq 0 ] || return 0
+  while IFS= read -r -d '' entry; do
+    case "$entry" in
+      ANTIGRAVITY_CONVERSATION_ID=*) conv="${entry#ANTIGRAVITY_CONVERSATION_ID=}" ;;
+    esac
+  done < "/proc/$pid/environ" 2>/dev/null
+  case "$conv" in
+    ""|-*|*[!0-9A-Za-z-]*) return 0 ;;
+  esac
+  [ "${#conv}" -le 64 ] || return 0
+  printf '%s' "$conv"
+}
+
+agy_peek_convs_json_for_role() {
+  local role="$1" rpid rrole conv seen=" " out=""
+  if [ "$LIVE_OK" -ne 1 ] || [ ! -d /proc ]; then
+    printf 'null'
+    return 0
+  fi
+  while IFS=' ' read -r rrole rpid; do
+    [ "$rrole" = "$role" ] || continue
+    [ -n "$rpid" ] || continue
+    conv="$(agy_peek_conv_of_pid "$rpid")"
+    [ -n "$conv" ] || continue
+    case "$seen" in
+      *" $conv "*) continue ;;
+      *) seen="$seen$conv " ;;
+    esac
+    out="$out$(printf '"%s",' "$conv")"
+  done <<EOF
+$LIVE_ROLES
+EOF
+  printf '[%s]' "${out%,}"
+}
+
 watcher_roles_proc() {
   local wave="$1" pid seen=0
   local self_chain
@@ -2739,11 +2790,24 @@ case "$VERB" in
     fi
     # An AGY session (#2057, measured on agy 1.5.30) IS woken when a background
     # `watch --peek` task exits, but `--consume` is refused (exit 11) so a
-    # dropped notification, compaction, or crash can never silently acknowledge
-    # an unread assignment. Always pair `--peek` with explicit `ack`.
-    if [ -n "${ANTIGRAVITY_CONVERSATION_ID:-}" ] && [ -z "${CLAUDE_CODE_SESSION_ID:-}" ] && [ "$STATUS" -eq 0 ] && [ "${FLOW_WAVE_WATCH_ALLOW_AGY:-0}" != 1 ]; then
-      if [ "$CONSUME" -eq 1 ]; then
-        echo "flow-wave-mailbox: refusing to arm 'watch --consume' inside an AGY session (ANTIGRAVITY_CONVERSATION_ID is set) - issue #2057. Use background 'watch --peek' (which wakes AGY on exit without consuming) followed by explicit 'flow-wave-mailbox.sh ack --role $ROLE --wave $WAVE --revs <rev>' once read." >&2
+    # dropped notification, compaction, or external shell watcher can never
+    # silently acknowledge an unread AGY assignment. Refuse `--consume` BOTH
+    # when the caller carries ANTIGRAVITY_CONVERSATION_ID (even alongside
+    # inherited CLAUDE_CODE_SESSION_ID/CODEX_THREAD_ID) AND when the target
+    # role is registered as an AGY role in the wave registry.
+    if [ "$STATUS" -eq 0 ] && [ "$CONSUME" -eq 1 ] && [ "${FLOW_WAVE_WATCH_ALLOW_AGY:-0}" != 1 ]; then
+      AGY_WATCH_REFUSE=""
+      if [ -n "${ANTIGRAVITY_CONVERSATION_ID:-}" ]; then
+        AGY_WATCH_REFUSE="caller has ANTIGRAVITY_CONVERSATION_ID set"
+      else
+        AGY_ROLE_CONV="$(registry_agy_conversation_for "$ROLE")"
+        AGY_ROLE_RC=$?
+        if [ "$AGY_ROLE_RC" -eq 0 ] && [ -n "$AGY_ROLE_CONV" ]; then
+          AGY_WATCH_REFUSE="role '$ROLE' is registered as an AGY worker (agy:$AGY_ROLE_CONV)"
+        fi
+      fi
+      if [ -n "$AGY_WATCH_REFUSE" ]; then
+        echo "flow-wave-mailbox: refusing to arm 'watch --consume' ($AGY_WATCH_REFUSE) - issue #2057. Use background 'watch --peek' from the registered AGY session followed by explicit 'flow-wave-mailbox.sh ack --role $ROLE --wave $WAVE --revs <rev>' once read." >&2
         E_ROLE="$ROLE"
         emit refused
         exit 11
@@ -3607,8 +3671,9 @@ EOF
         case "$wc" in ''|*[!0-9]*) wc_json=null ;; *) wc_json="$wc" ;; esac
         wsc="$(session_watchers_for "$wr")"
         case "$wsc" in ''|*[!0-9]*) wsc_json=null ;; *) wsc_json="$wsc" ;; esac
-        WATCHES="$WATCHES$(printf '{"role":"%s","state":"%s","age_secs":%s,"watchers":%s,"session_watchers":%s}' \
-          "$wr" "$(watch_state_of "$wr" "$wc" "$wsc")" "$wa_json" "$wc_json" "$wsc_json"),"
+        agy_convs_json="$(agy_peek_convs_json_for_role "$wr")"
+        WATCHES="$WATCHES$(printf '{"role":"%s","state":"%s","age_secs":%s,"watchers":%s,"session_watchers":%s,"agy_peek_conversations":%s}' \
+          "$wr" "$(watch_state_of "$wr" "$wc" "$wsc")" "$wa_json" "$wc_json" "$wsc_json" "$agy_convs_json"),"
       done <<EOF
 $WROLES
 EOF

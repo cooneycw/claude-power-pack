@@ -5,6 +5,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import time
 from pathlib import Path
 
@@ -32,6 +33,7 @@ def _base_env(tmp_path: Path, **extra: str) -> dict[str, str]:
         "CODEX_THREAD_ID",
         "ANTIGRAVITY_CONVERSATION_ID",
         "FLOW_WAVE_AGY_PID",
+        "FLOW_WAVE_AGY_ANCESTOR_PID",
     )
     env = {k: v for k, v in os.environ.items() if k not in strip}
     env.update(
@@ -300,3 +302,189 @@ def test_agy_explicit_socket_and_command_docs_contract(tmp_path: Path) -> None:
     assert "agy 1.5.30" in reg_doc and "watch --peek" in reg_doc and "agy-passive" in reg_doc
     assert "agy 1.5.30" in wave_doc and "agy-passive" in wave_doc and "agy-watch" in wave_doc
     assert "agy 1.5.30" in meas_doc and "ANTIGRAVITY_CONVERSATION_ID" in meas_doc
+
+
+@requires_wave_tools
+def test_agy_unrelated_and_other_conv_watchers_stay_passive_and_external_consume_refused(
+    tmp_path: Path,
+) -> None:
+    conv_owner = "33333333-4444-5555-6666-777777777777"
+    conv_other = "88888888-9999-aaaa-bbbb-cccccccccccc"
+    agy_env = _base_env(
+        tmp_path,
+        ANTIGRAVITY_CONVERSATION_ID=conv_owner,
+        FLOW_WAVE_AGY_ANCESTOR_PID="63000",
+        FLOW_WAVE_LIVE_PIDS="63000:64000",
+    )
+    orch_env = _base_env(tmp_path, CLAUDE_PID="64000", FLOW_WAVE_LIVE_PIDS="63000:64000")
+    assert _run(REG, "register", "worker-agy", "--wave", "w2057p1", "--driver", "agy", env=agy_env).returncode == 0
+
+    # Pre-mailbox list --json STILL emits wake_route="agy-passive" (#2057 Pass 2).
+    pre_json = _json_prefix(_run(REG, "list", "--wave", "w2057p1", "--json", env=orch_env).stdout)
+    assert pre_json["worker-agy"]["wake_route"] == "agy-passive"
+
+    # External shell watch --consume against a registered AGY role is REFUSED (exit 11).
+    ext_consume = _run(
+        MBOX, "watch", "--role", "worker-agy", "--wave", "w2057p1", "--timeout", "5", "--consume",
+        env=orch_env,
+    )
+    assert ext_consume.returncode == 11, ext_consume.stderr
+    assert "FLOW_MAILBOX: refused" in ext_consume.stdout
+
+    # Unrelated shell watch --peek (no ANTIGRAVITY_CONVERSATION_ID) MUST NOT produce wake=agy-watch.
+    other_conv_env = _base_env(
+        tmp_path, ANTIGRAVITY_CONVERSATION_ID=conv_other, FLOW_WAVE_LIVE_PIDS="63000:64000"
+    )
+    watch_cmd = [
+        "bash", str(MBOX), "watch", "--role", "worker-agy", "--wave", "w2057p1",
+        "--timeout", "15", "--interval", "1", "--peek",
+    ]
+    for label, watcher_env in (("unrelated-shell", orch_env), ("other-agy-conv", other_conv_env)):
+        proc = subprocess.Popen(
+            watch_cmd,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            env=watcher_env,
+        )
+        try:
+            hb = tmp_path / "mbox" / "w2057p1" / ".watch-worker-agy"
+            deadline = time.monotonic() + 5.0
+            while not hb.exists() and time.monotonic() < deadline:
+                time.sleep(0.1)
+            assert hb.exists(), f"{label}: watch did not stamp heartbeat"
+            lst = _run(REG, "list", "--wave", "w2057p1", env=orch_env)
+            assert lst.returncode == 0, lst.stderr
+            assert "wake=PASSIVE(agy, no watch armed)" in lst.stdout, f"{label}: {lst.stdout}"
+            assert _kv(lst.stdout, "FLOW_WAVE_")["FLOW_WAVE_WATCH_UNARMED"] == "1"
+            lst_j = _json_prefix(_run(REG, "list", "--wave", "w2057p1", "--json", env=orch_env).stdout)
+            assert lst_j["worker-agy"]["wake_route"] == "agy-passive"
+        finally:
+            proc.kill()
+            proc.wait(timeout=5)
+
+
+@requires_wave_tools
+def test_agy_shared_ancestor_pid_distinct_conversations_cannot_overwrite_or_release(
+    tmp_path: Path,
+) -> None:
+    env_a = _base_env(
+        tmp_path,
+        ANTIGRAVITY_CONVERSATION_ID="conv-alpha-1111",
+        FLOW_WAVE_AGY_ANCESTOR_PID="65000",
+        FLOW_WAVE_LIVE_PIDS="65000",
+    )
+    env_b = _base_env(
+        tmp_path,
+        ANTIGRAVITY_CONVERSATION_ID="conv-beta-2222",
+        FLOW_WAVE_AGY_ANCESTOR_PID="65000",
+        FLOW_WAVE_LIVE_PIDS="65000",
+    )
+    assert _run(REG, "register", "worker-shared", "--wave", "w2057p2", "--driver", "agy", env=env_a).returncode == 0
+
+    # Distinct conversation sharing the SAME ancestor PID must NOT overwrite without --force.
+    takeover = _run(REG, "register", "worker-shared", "--wave", "w2057p2", "--driver", "agy", env=env_b)
+    assert takeover.returncode == 1, takeover.stdout + takeover.stderr
+    assert "FLOW_WAVE: refused" in takeover.stdout
+
+    # Distinct conversation sharing the SAME ancestor PID must NOT release owner's role.
+    rel = _run(REG, "release", "worker-shared", "--wave", "w2057p2", env=env_b)
+    assert rel.returncode == 1, rel.stdout + rel.stderr
+    assert "FLOW_WAVE: refused" in rel.stdout
+
+    # Original conversation CAN release its own role.
+    rel_ok = _run(REG, "release", "worker-shared", "--wave", "w2057p2", env=env_a)
+    assert rel_ok.returncode == 0 and "FLOW_WAVE: released" in rel_ok.stdout
+
+
+@requires_wave_tools
+def test_agy_mixed_env_disambiguation_verify_reconcile_takeover_and_invalid_inputs(
+    tmp_path: Path,
+) -> None:
+    # 1. Mixed ANTIGRAVITY_CONVERSATION_ID + CODEX_THREAD_ID with --driver agy keeps ONLY AGY.
+    mixed_agy = _base_env(
+        tmp_path,
+        ANTIGRAVITY_CONVERSATION_ID="conv-mixed-a",
+        CODEX_THREAD_ID="thread-codex-999",
+        FLOW_WAVE_AGY_ANCESTOR_PID="66000",
+        FLOW_WAVE_LIVE_PIDS="66000:67000",
+    )
+    orch_env = _base_env(tmp_path, CLAUDE_PID="67000", FLOW_WAVE_LIVE_PIDS="66000:67000")
+    reg = _run(REG, "register", "worker-mix", "--wave", "w2057p3", "--driver", "agy", env=mixed_agy)
+    assert reg.returncode == 0, reg.stderr
+    kv = _kv(reg.stdout, "FLOW_WAVE_")
+    assert kv["FLOW_WAVE_AGY_CONVERSATION"] == "conv-mixed-a"
+    assert kv["FLOW_WAVE_CODEX_THREAD"] == "-"
+    assert kv["FLOW_WAVE_SOCKET"] == "agy:conv-mixed-a"
+
+    # Mixed env WITHOUT disambiguating --driver refuses (exit 2) instead of recording both.
+    ambig = _run(REG, "register", "worker-ambig", "--wave", "w2057p3", env=mixed_agy)
+    assert ambig.returncode == 2, ambig.stdout + ambig.stderr
+    assert "ambiguous mixed runtime environment" in ambig.stderr
+
+    # Inherited CLAUDE_CODE_SESSION_ID does NOT bypass AGY watch --consume refusal.
+    mixed_claude_agy = dict(mixed_agy, CLAUDE_CODE_SESSION_ID="claude-sess-xyz")
+    refused_c = _run(
+        MBOX, "watch", "--role", "worker-mix", "--wave", "w2057p3", "--timeout", "5", "--consume",
+        env=mixed_claude_agy,
+    )
+    assert refused_c.returncode == 11, refused_c.stderr
+
+    # 2. verify --from agy:conv-c reconciles agy_conversation so send notifies agy:conv-c.
+    ver = _run(REG, "verify", "worker-mix", "--wave", "w2057p3", "--from", "agy:conv-corrected-c", env=orch_env)
+    assert ver.returncode == 0 and "FLOW_WAVE: mismatch-corrected" in ver.stdout
+    assert _kv(ver.stdout, "FLOW_WAVE_")["FLOW_WAVE_AGY_CONVERSATION"] == "conv-corrected-c"
+    sent = _run(
+        MBOX, "send", "--to", "worker-mix", "--from", "orchestrator", "--wave", "w2057p3",
+        "--body", "Check corrected notify target", env=orch_env,
+    )
+    assert sent.returncode == 0, sent.stderr
+    assert _kv(sent.stdout, "FLOW_MAILBOX_")["FLOW_MAILBOX_NOTIFY"] == "agy-passive"
+    assert _kv(sent.stdout, "FLOW_MAILBOX_")["FLOW_MAILBOX_NOTIFY_THREAD"] == "agy:conv-corrected-c"
+
+    # 3. Non-AGY takeover without --socket clears stale agy:<id> socket AND agy_conversation.
+    dead_claude = _base_env(tmp_path, CLAUDE_PID="67000", FLOW_WAVE_LIVE_PIDS="67000")
+    take = _run(REG, "register", "worker-mix", "--wave", "w2057p3", env=dead_claude)
+    assert take.returncode == 0, take.stderr
+    take_kv = _kv(take.stdout, "FLOW_WAVE_")
+    assert take_kv["FLOW_WAVE_AGY_CONVERSATION"] == "-"
+    assert take_kv["FLOW_WAVE_SOCKET"] == "unknown"
+
+    # 4. Invalid ANTIGRAVITY_CONVERSATION_ID ('-', 'bad id') and invalid FLOW_WAVE_AGY_ANCESTOR_PID refused.
+    for bad_conv in ("-", "--bad", "conv with space"):
+        bad_env = _base_env(tmp_path, ANTIGRAVITY_CONVERSATION_ID=bad_conv, FLOW_WAVE_AGY_ANCESTOR_PID="66000")
+        p_bad = _run(REG, "register", "worker-bad", "--wave", "w2057p3", "--driver", "agy", env=bad_env)
+        assert p_bad.returncode == 2, f"{bad_conv!r}: {p_bad.stdout} {p_bad.stderr}"
+        sa_bad = _run(REG, "self-address", env=bad_env)
+        assert sa_bad.stdout.strip() == "unknown"
+
+    for bad_pid in ("0", "-5", "abc", "012"):
+        bad_penv = _base_env(
+            tmp_path, ANTIGRAVITY_CONVERSATION_ID="conv-valid-1", FLOW_WAVE_AGY_ANCESTOR_PID=bad_pid
+        )
+        p_bp = _run(REG, "register", "worker-badpid", "--wave", "w2057p3", "--driver", "agy", env=bad_penv)
+        assert p_bp.returncode == 2, f"{bad_pid!r}: {p_bp.stdout} {p_bp.stderr}"
+
+    # 5. Unresolved AGY ancestry (reparented to PID 1, no agy ancestor) reports unknown/unresolved honestly.
+    out_file = tmp_path / "orphan-reg.out"
+    orphan_env = _base_env(tmp_path, ANTIGRAVITY_CONVERSATION_ID="conv-orphan-1")
+    orphan_script = (
+        "import os, subprocess\n"
+        "if os.fork() > 0: os._exit(0)\n"
+        "os.setsid()\n"
+        "if os.fork() > 0: os._exit(0)\n"
+        f"cmd = ['bash', {str(REG)!r}, 'register', 'worker-orphan', '--wave', 'w2057p3', '--driver', 'agy']\n"
+        "p = subprocess.run(cmd, capture_output=True, text=True)\n"
+        f"open({str(out_file)!r}, 'w').write(p.stdout + '\\n---ERR---\\n' + p.stderr + f'\\nRC={{p.returncode}}\\n')\n"
+        "os._exit(0)\n"
+    )
+    subprocess.run([sys.executable, "-c", orphan_script], env=orphan_env, check=True, timeout=10)
+    deadline = time.monotonic() + 5.0
+    while (not out_file.exists() or "RC=" not in out_file.read_text(encoding="utf-8")) and time.monotonic() < deadline:
+        time.sleep(0.1)
+    text = out_file.read_text(encoding="utf-8")
+    assert "RC=0" in text, text
+    assert "FLOW_WAVE_PID=-" in text, text
+    assert "FLOW_WAVE_AGY_ANCESTRY=unresolved" in text, text
+    assert "FLOW_WAVE_LIVENESS=unknown" in text, text
+    assert "FLOW_WAVE_LIVENESS_BASIS=agy-ancestry-unresolved" in text, text

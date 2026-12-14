@@ -264,6 +264,7 @@ def isolate_flow_wave_lineage(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
     monkeypatch.delenv("CODEX_THREAD_ID", raising=False)
     monkeypatch.delenv("ANTIGRAVITY_CONVERSATION_ID", raising=False)
     monkeypatch.delenv("FLOW_WAVE_AGY_PID", raising=False)
+    monkeypatch.delenv("FLOW_WAVE_AGY_ANCESTOR_PID", raising=False)
     # ...and no test may reach the host's real `codex queue` by accident: a
     # stray send to a Codex role would start a real, tool-capable turn in
     # whatever session owns that thread (counter-model review, #2072). Tests

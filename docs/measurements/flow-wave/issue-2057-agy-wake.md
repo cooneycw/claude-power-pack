@@ -30,7 +30,7 @@ CLI version, a changed `ConversationService` RPC surface, or a failed handoff.
   ownership on `agy:<ANTIGRAVITY_CONVERSATION_ID>` keeps liveness and
   same-owner re-registration accurate across turns.
 
-### 2. External sender-side wake (`agy` CLI and `ConversationService`) — NEGATIVE
+### 2. External sender-side wake (`agy` CLI and `ConversationService`) - NEGATIVE
 
 - `agy --help` subcommands on `1.5.30`: `acp`, `agent(s)`, `changelog`,
   `conversations`, `help`, `install`, `login`, `logout`, `mcp`, `mic-serve`,
@@ -49,7 +49,7 @@ CLI version, a changed `ConversationService` RPC surface, or a failed handoff.
   `SendMessage`, this is a fast-path notify, never durable delivery or
   confirmation.
 
-### 3. Session-owned background `watch --peek` wake — POSITIVE
+### 3. Session-owned background `watch --peek` wake - POSITIVE
 
 - Armed `flow-wave-mailbox.sh watch --role probe-agy --wave agy-probe --peek --timeout 15 --interval 1`
   as a background `run_command` task (`WaitMsBeforeAsync: 500`) inside an AGY
@@ -77,10 +77,10 @@ CLI version, a changed `ConversationService` RPC surface, or a failed handoff.
 
 ### 5. Driver capability probe (`agy 1.5.30`)
 
-- `scope`: `general` — AGY drives `/flow:auto` directly with no
+- `scope`: `general` - AGY drives `/flow:auto` directly with no
   `IMPLEMENTATION-ONLY` execution fence.
-- `web`: `yes` — native `search_web` tool available.
-- `container`: `yes` — `docker version` ran directly from `run_command`
+- `web`: `yes` - native `search_web` tool available.
+- `container`: `yes` - `docker version` ran directly from `run_command`
   against host Docker `29.10.1` (exit 0, no sandbox denial).
-- `meta`: `yes` — no execution fence barring `.claude/commands/**` or
+- `meta`: `yes` - no execution fence barring `.claude/commands/**` or
   `.claude/skills/**`.
