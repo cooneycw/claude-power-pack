@@ -95,8 +95,9 @@ class AntigravityAdapter(CopyAdapter):
 
     def _global_rules_deferred(self) -> bool:
         target = self.home.joinpath(*self.prefix, "GEMINI.md")
-        t_lex = os.path.normpath(os.path.abspath(str(target)))
-        t_phys = os.path.realpath(t_lex)
+        t_raw = str(target)
+        t_phys = os.path.realpath(t_raw)
+        t_lex = os.path.normpath(os.path.abspath(t_raw))
         for item in self.deferred:
             raw = item.strip()
             if not raw:
@@ -107,9 +108,9 @@ class AntigravityAdapter(CopyAdapter):
                 expanded = str(self.home)
             else:
                 expanded = raw
+            p_phys = os.path.realpath(expanded)
             p_lex = os.path.normpath(os.path.abspath(expanded))
-            p_phys = os.path.realpath(p_lex)
-            for p_cand, t_cand in ((p_lex, t_lex), (p_phys, t_phys)):
+            for p_cand, t_cand in ((p_phys, t_phys), (p_lex, t_lex)):
                 try:
                     common = os.path.commonpath([p_cand, t_cand])
                 except ValueError:

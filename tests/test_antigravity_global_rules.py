@@ -740,6 +740,20 @@ def test_cpp_host_update_end_to_end_verifies_and_refreshes_antigravity_global_ru
     assert rc == 1, rep
     assert eq_gemini.read_bytes() == eq_before
 
+    # (d) Symlink alias followed by `../config/GEMINI.md` (realpath BEFORE normpath!) via flag & env.
+    home_alias_sub = home_eq / "cfg-alias"
+    home_alias_sub.symlink_to(home_eq / ".gemini" / "config", target_is_directory=True)
+    rc, rep = run_updater(
+        home_eq, "refresh", "--select", "antigravity", "--defer-surface", "~/cfg-alias/../config/GEMINI.md"
+    )
+    assert rc == 1, rep
+    assert eq_gemini.read_bytes() == eq_before
+    rc, rep = run_updater(
+        home_eq, "refresh", "--select", "antigravity", defer_env="~/cfg-alias/../config/GEMINI.md"
+    )
+    assert rc == 1, rep
+    assert eq_gemini.read_bytes() == eq_before
+
     # 12. Partial refresh: skills mutate on disk, then read-only config dir blocks GEMINI.md write.
     # Report must NOT return action=not-attempted; must emit valid schema-2 action=failed (exit 1) with diagnostic.
     if os.geteuid() != 0:
