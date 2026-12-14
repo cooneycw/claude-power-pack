@@ -132,6 +132,27 @@ def test_declared_scope_matches_the_fence(family: str) -> None:
 
 
 @requires_bash
+@pytest.mark.parametrize("spelling", ["agy", "/agy", "agy:auto", "/agy:auto", "antigravity", "agy (Pro)"])
+def test_agy_driver_aliases_and_measured_capabilities(spelling: str) -> None:
+    """AGY drives /flow:auto directly with no delegated fence (#2057)."""
+    proc = _run("show", spelling)
+    assert proc.returncode == 0, proc.stderr
+    assert _verdict(proc.stdout, "FLOW_DRIVER") == "known"
+    fields = _fields(proc.stdout)
+    assert fields["FLOW_DRIVER"] == "agy"
+    assert fields["FLOW_DRIVER_SCOPE"] == "general"
+    assert fields["FLOW_DRIVER_WEB"] == "yes"
+    assert fields["FLOW_DRIVER_CONTAINER"] == "yes"
+    assert fields["FLOW_DRIVER_META"] == "yes"
+    assert fields["FLOW_DRIVER_CANNOT"] == "-"
+    assert fields["FLOW_DRIVER_FENCE"] == "general,web"
+
+    chk = _run("check", spelling, "--needs", "implementation,research,web,container,meta")
+    assert chk.returncode == 0, chk.stderr
+    assert _verdict(chk.stdout, "FLOW_DRIVER_CHECK") == "fit"
+
+
+@requires_bash
 def test_flow_auto_is_the_declared_general_driver() -> None:
     """The matrix needs a positive case, or `cannot` is unfalsifiable.
 
@@ -419,6 +440,7 @@ def test_json_list_covers_every_declared_driver() -> None:
         "codex:auto",
         "qwen:auto",
         "gemma:auto",
+        "agy",
     }
     codex_row = next(row for row in rows if row["driver"] == "codex:auto")
     assert codex_row["cannot"] == ["research", "web", "container", "meta"]
