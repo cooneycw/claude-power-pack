@@ -1019,7 +1019,9 @@ def test_incomplete_or_extra_counter_model_lib_in_bundle_is_refused(tmp_path: Pa
     bundle = _make_flow_auto_bundle(tmp_path)
     lib_dir = bundle / "lib" / "counter_model"
     assert (lib_dir / "codex.py").is_file(), "precondition: generated bundle includes lib/counter_model/codex.py"
-    assert (lib_dir / "MANIFEST.sha256").is_file(), "precondition: generated bundle includes lib/counter_model/MANIFEST.sha256"
+    assert (lib_dir / "MANIFEST.sha256").is_file(), (
+        "precondition: generated bundle includes lib/counter_model/MANIFEST.sha256"
+    )
     if defect == "missing-codex-module":
         (lib_dir / "codex.py").unlink()
     elif defect == "missing-package":
