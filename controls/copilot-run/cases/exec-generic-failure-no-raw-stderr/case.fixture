@@ -1,0 +1,1 @@
+{"mode": "exec", "child": {"exit_code": 1, "raw_stderr": "PLANTED_RAW_EXEC_STDERR_SECRET"}, "forbid_refusal": ["PLANTED_RAW_EXEC_STDERR_SECRET"], "expect_stderr": "child failed"}

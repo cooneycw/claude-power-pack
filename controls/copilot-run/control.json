@@ -9,7 +9,7 @@
   "good_exit": 0,
   "good_signal": "^COPILOT_CONTROL: GOOD$",
   "detect_signal": "^COPILOT_CONTROL: BAD$",
-  "limits": "Structural retained-packet validation only, using the agreed gateway schema pending committed producer qualification. Actual launcher-to-receipt writer tests separately exercise bearer refetch and snapshot binding. No live gateway or production Claude qualification. Cases assert their planted precondition. The constructed identity-blind anchor returns the same structural success on every input and is not a historical producer.",
+  "limits": "Retained-packet structural validation plus local fake-gateway / fake-claude status and exec controls under PYTHONOPTIMIZE=1. Live gateway /v1/status and production Claude qualification remain pending owner-enabled Kyle #3009 access. Cases assert their planted precondition and check stdout+stderr for credential/raw-body leaks and packet absence on refusal. The constructed blind anchor answers success on every input and is not a historical producer.",
   "cases": [
     {
       "name": "good",
@@ -102,6 +102,56 @@
       "expect": "UNKNOWN",
       "anchor_expect": "clean",
       "anchor_expect_reason": "The constructed identity-blind anchor answers structurally valid for every input, so it cannot report an incomplete validation as ERROR."
+    },
+    {
+      "name": "good-status",
+      "input": "cases/good-status",
+      "expect": "GOOD"
+    },
+    {
+      "name": "good-exec",
+      "input": "cases/good-exec",
+      "expect": "GOOD"
+    },
+    {
+      "name": "bad-status-missing-env",
+      "input": "cases/status-missing-env",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-status-disabled",
+      "input": "cases/status-disabled",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-status-quota-exhausted",
+      "input": "cases/status-quota-exhausted",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-status-schema-unverified",
+      "input": "cases/status-schema-unverified",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-exec-token-leak",
+      "input": "cases/exec-token-leak",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-exec-web-tool",
+      "input": "cases/exec-web-tool",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-exec-bad-timeout",
+      "input": "cases/exec-bad-timeout",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-exec-generic-failure-no-raw-stderr",
+      "input": "cases/exec-generic-failure-no-raw-stderr",
+      "expect": "BAD"
     }
   ],
   "anchors": [
@@ -110,7 +160,7 @@
       "sha": "-",
       "origin": "new Copilot retained-evidence boundary, #2036",
       "path": "anchors/blind.py",
-      "sha256": "4ded321aaa056772f9cc101bdb4ca9f0d23916965d95e7bcfaccf584bacd7122",
+      "sha256": "aa3e987ce2a506528365b980ea0a030ff33e3933b46f57704a3f1ee44258f875",
       "why": "Constructed no-check validator because the Copilot verb is new. It preserves the exact success signal but ignores identity/scope/completeness, so bad inputs prove the real boundary can refuse and the blind one cannot."
     }
   ],

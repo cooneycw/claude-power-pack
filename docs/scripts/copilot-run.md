@@ -1,9 +1,31 @@
 # copilot-run
 
-`scripts/copilot-run.py` owns `/copilot:ask` and `/copilot:code_review` (#2036).
+`scripts/copilot-run.py` owns `/copilot:ask`, `/copilot:code_review` (#2036),
+`/copilot:status`, and `/copilot:exec` (#2065), and backs `/copilot:auto`.
 Use Python 3.11+, Git and the Claude CLI, with the paired `lib/copilot.py` and
 receipt helper from the same CPP bundle. The Claude-only command family is
 installed by normal command-family discovery; it has no generated Codex skill.
+
+`status [--json]` checks `ANTHROPIC_BASE_URL` / `ANTHROPIC_AUTH_TOKEN`, managed
+policy hooks, Claude CLI availability, and one direct proxy-free, redirect-free,
+retry-free `GET /v1/status`. It validates unique-key strict JSON (rejecting
+duplicate keys and `NaN`/`Infinity` constants), `enabled`, session scope,
+integer request quota (`remainingRequests >= 1`), and known optional producer
+fields. Any refusal exits 3 with a closed named reason on stderr and never
+echoes tokens or raw gateway response bodies.
+
+`exec --model MODEL [--cwd DIR] [--output FILE] [--timeout SECONDS]` runs a
+one-shot Claude child in `DIR` (default cwd) with the same empty-environment
+allowlist, private 0700 temp HOME outside any git checkout, managed-policy hook
+check, `/v1/status` preflight, disabled ambient hooks/MCP/slash-commands and
+web tools (`WebFetch`, `WebSearch`), bounded non-blocking stdin prompt transport
+(no `MAX_ARG_STRLEN` limit, refusing incomplete prompt delivery), process-group
+`SIGTERM`/`SIGKILL` cleanup independent of leader liveness, closed non-echoing
+diagnostics, and post-run sealed gateway identity verification (`schema:
+"copilot-exec/1"`). `--timeout` is validated across `ask`, `code-review`, and
+`exec` before launch: duplicate, negative, zero, non-finite, out-of-range
+(`> 3600`), or flag-swallowing tokens refuse with exit 3. Live `/v1/status` and
+exec capture remain pending owner-enabled Kyle #3009 gateway access.
 
 `ask` and `code-review` require `--model`, `--output` and a question or review
 instructions on stdin. `--root` selects the source repository; `code-review`

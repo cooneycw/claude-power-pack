@@ -1056,3 +1056,349 @@ def test_temp_refusal_names_the_git_marker_it_found(tmp_path, monkeypatch):
     with pytest.raises(copilot.CopilotUnavailable, match=re.escape(f"a .git entry at {(tmp_path / '.git').resolve()}")):
         with copilot.private_temporary("cpp-copilot-test-"):
             pass
+
+
+# --------------------------------------------------------------------------- #
+# #2065 - /copilot:status and /copilot:exec controls, stdin transport, pgid
+# cleanup, strict JSON, and unified exit-3 --timeout validation
+# --------------------------------------------------------------------------- #
+
+
+def _make_exec_claude(tmp_path: Path, body: str) -> Path:
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir(exist_ok=True)
+    script = bin_dir / "claude"
+    script.write_text(f"#!{sys.executable}\n{body}\n", encoding="utf-8")
+    script.chmod(0o700)
+    return script
+
+
+def test_status_cli_ready_plain_and_json_without_credential_echo(fake_gateway, tmp_path):
+    cli = _make_exec_claude(tmp_path, "raise SystemExit(0)")
+    env = {
+        "PATH": f"{cli.parent}:{os.environ.get('PATH', os.defpath)}",
+        "TMPDIR": str(tmp_path),
+        **fake_gateway["environment"],
+    }
+    plain = subprocess.run(
+        [sys.executable, str(COPILOT_RUN), "status"],
+        cwd=tmp_path, env=env, text=True, capture_output=True, check=False,
+    )
+    assert plain.returncode == 0, plain.stderr
+    assert "COPILOT_STATUS: ready" in plain.stdout
+    assert "remaining=3" in plain.stdout
+    assert fake_gateway["environment"]["ANTHROPIC_AUTH_TOKEN"] not in (plain.stdout + plain.stderr)
+
+    as_json = subprocess.run(
+        [sys.executable, str(COPILOT_RUN), "status", "--json"],
+        cwd=tmp_path, env=env, text=True, capture_output=True, check=False,
+    )
+    assert as_json.returncode == 0, as_json.stderr
+    data = json.loads(as_json.stdout)
+    assert data["schema"] == "copilot-status/1"
+    assert data["ready"] is True
+    assert data["remaining_requests"] == 3
+    assert data["used_requests"] == 1
+    assert data["limit_requests"] == 4
+    assert fake_gateway["environment"]["ANTHROPIC_AUTH_TOKEN"] not in (as_json.stdout + as_json.stderr)
+
+
+@pytest.mark.parametrize(
+    ("status_http", "payload", "expected_substr"),
+    [
+        (503, b"PLANTED_RAW_503_BODY", "HTTP 503"),
+        (
+            200,
+            json.dumps({
+                "enabled": False, "remainingRequests": 3, "usedRequests": 1,
+                "environment": "dev", "session_id": 17, "generation": 3,
+                "registration_id": "44444444-4444-4444-8444-444444444444",
+                "detail": "PLANTED_DISABLED_SECRET",
+            }).encode(),
+            "copilot gateway disabled",
+        ),
+        (
+            200,
+            json.dumps({
+                "remainingRequests": 0, "usedRequests": 4,
+                "environment": "dev", "session_id": 17, "generation": 3,
+                "registration_id": "44444444-4444-4444-8444-444444444444",
+                "detail": "PLANTED_QUOTA_SECRET",
+            }).encode(),
+            "exhausted",
+        ),
+        (
+            200,
+            b'{"remainingRequests":3,"remainingRequests":9,"usedRequests":1,'
+            b'"environment":"dev","session_id":17,"generation":3,'
+            b'"registration_id":"44444444-4444-4444-8444-444444444444","s":"PLANTED_DUP_SECRET"}',
+            "duplicate JSON keys",
+        ),
+        (
+            200,
+            b'{"remainingRequests":NaN,"usedRequests":1,"environment":"dev",'
+            b'"session_id":17,"generation":3,"registration_id":"44444444-4444-4444-8444-444444444444"}',
+            "nonstandard JSON constant",
+        ),
+        (
+            200,
+            json.dumps({
+                "remainingRequests": 3, "usedRequests": 1, "environment": "dev",
+                "session_id": 17, "generation": 3,
+                "registration_id": "44444444-4444-4444-8444-444444444444",
+                "premium": {"state": "exhausted", "detail": "PLANTED_PREM_SECRET"},
+            }).encode(),
+            "exhausted",
+        ),
+    ],
+    ids=["http-503", "disabled", "quota-zero", "duplicate-key", "nan-constant", "premium-exhausted"],
+)
+def test_status_refuses_by_name_without_echoing_raw_body_or_token(
+    fake_gateway, tmp_path, status_http, payload, expected_substr,
+):
+    cli = _make_exec_claude(tmp_path, "raise SystemExit(0)")
+    fake_gateway["status"] = status_http
+    fake_gateway["body"] = payload
+    env = {
+        "PATH": f"{cli.parent}:{os.environ.get('PATH', os.defpath)}",
+        "TMPDIR": str(tmp_path),
+        **fake_gateway["environment"],
+    }
+    res = subprocess.run(
+        [sys.executable, str(COPILOT_RUN), "status", "--json"],
+        cwd=tmp_path, env=env, text=True, capture_output=True, check=False,
+    )
+    assert res.returncode == 3, res.stdout + res.stderr
+    assert "COPILOT_STATUS: refused;" in res.stderr
+    assert expected_substr in res.stderr
+    assert res.stdout == ""
+    combined = res.stdout + res.stderr
+    for secret in (
+        fake_gateway["environment"]["ANTHROPIC_AUTH_TOKEN"],
+        "PLANTED_RAW_503_BODY",
+        "PLANTED_DISABLED_SECRET",
+        "PLANTED_QUOTA_SECRET",
+        "PLANTED_DUP_SECRET",
+        "PLANTED_PREM_SECRET",
+    ):
+        assert secret not in combined
+
+
+def test_status_refuses_missing_env_and_missing_cli(tmp_path):
+    res_env = subprocess.run(
+        [sys.executable, str(COPILOT_RUN), "status"],
+        cwd=tmp_path, env={"PATH": os.environ.get("PATH", os.defpath), "TMPDIR": str(tmp_path)},
+        text=True, capture_output=True, check=False,
+    )
+    assert res_env.returncode == 3
+    assert "COPILOT_STATUS: refused;" in res_env.stderr
+
+    empty_bin = tmp_path / "empty-bin"
+    empty_bin.mkdir()
+    assert shutil.which("claude", path=str(empty_bin)) is None
+    res_cli = subprocess.run(
+        [sys.executable, str(COPILOT_RUN), "status"],
+        cwd=tmp_path,
+        env={
+            "PATH": str(empty_bin),
+            "TMPDIR": str(tmp_path),
+            "ANTHROPIC_BASE_URL": "http://127.0.0.1:1",
+            "ANTHROPIC_AUTH_TOKEN": "fixture-token",
+        },
+        text=True, capture_output=True, check=False,
+    )
+    assert res_cli.returncode == 3
+    assert "Claude CLI unavailable" in res_cli.stderr
+
+
+def test_exec_runs_in_greenfield_cwd_with_large_stdin_and_scrubbed_env(fake_gateway, tmp_path):
+    """#2065: exec works in a non-repo cwd, delivers >185 KB prompt via stdin (never argv),
+    scrubs parent secrets, modifies cwd, and verifies sealed gateway identity."""
+    greenfield = tmp_path / "greenfield"
+    greenfield.mkdir()
+    out_pkt = tmp_path / "exec.packet"
+    record_file = tmp_path / "child-record.json"
+    cli = _make_exec_claude(
+        tmp_path,
+        "import json, os, pathlib, sys, urllib.request\n"
+        "prompt = sys.stdin.read()\n"
+        "args = sys.argv[1:]\n"
+        "model = args[args.index('--model') + 1]\n"
+        "sid = args[args.index('--session-id') + 1]\n"
+        f"pathlib.Path({str(record_file)!r}).write_text(json.dumps({{\n"
+        "    'prompt_len': len(prompt),\n"
+        "    'argv': args,\n"
+        "    'cwd': os.getcwd(),\n"
+        "    'has_api_key': 'ANTHROPIC_API_KEY' in os.environ,\n"
+        "    'has_gh_token': 'GITHUB_TOKEN' in os.environ,\n"
+        "}))\n"
+        "pathlib.Path('created.txt').write_text('from-exec\\n')\n"
+        "base = os.environ['ANTHROPIC_BASE_URL'].rstrip('/')\n"
+        "k, v = os.environ['ANTHROPIC_CUSTOM_HEADERS'].split(':', 1)\n"
+        "req = urllib.request.Request(\n"
+        "    base + '/v1/messages',\n"
+        "    data=json.dumps({'model': model}).encode(),\n"
+        "    headers={'Authorization': 'Bearer ' + os.environ['ANTHROPIC_AUTH_TOKEN'],\n"
+        "             'Content-Type': 'application/json', k.strip(): v.strip()},\n"
+        ")\n"
+        "with urllib.request.urlopen(req, timeout=10) as r: r.read()\n"
+        "print(json.dumps({'type': 'assistant', 'session_id': sid, 'message': {\n"
+        "    'role': 'assistant', 'content': [{'type': 'tool_use', 'id': 't1', 'name': 'Write', 'input': {}}],\n"
+        "}}))\n"
+        "print(json.dumps({'type': 'result', 'subtype': 'success', 'is_error': False,\n"
+        "                  'session_id': sid, 'result': 'Created created.txt'}))\n",
+    )
+    large_prompt = "Implement feature:\n" + ("# " + "x" * 98 + "\n") * 2000
+    assert len(large_prompt.encode("utf-8")) > 185_000
+    env = {
+        "PATH": f"{cli.parent}:{os.environ.get('PATH', os.defpath)}",
+        "TMPDIR": str(tmp_path),
+        "GITHUB_TOKEN": "planted-gh-secret",
+        **fake_gateway["environment"],
+    }
+    res = subprocess.run(
+        [
+            sys.executable, str(COPILOT_RUN), "exec",
+            "--model", "requested-alias",
+            "--cwd", str(greenfield),
+            "--output", str(out_pkt),
+            "--timeout", "30",
+        ],
+        input=large_prompt, cwd=tmp_path, env=env, text=True, capture_output=True, check=False,
+    )
+    assert res.returncode == 0, res.stdout + res.stderr
+    assert (greenfield / "created.txt").read_text() == "from-exec\n"
+    rec = json.loads(record_file.read_text())
+    assert rec["prompt_len"] == len(large_prompt)
+    assert all(len(a) < 1024 for a in rec["argv"])
+    assert rec["cwd"] == str(greenfield.resolve())
+    assert rec["has_api_key"] is False and rec["has_gh_token"] is False
+
+    pkt = json.loads(out_pkt.read_text())
+    assert pkt["schema"] == "copilot-exec/1"
+    assert pkt["verb"] == "exec"
+    assert pkt["identity"] == "claude/actual-upstream"
+    assert pkt["tools"] == ["Write"]
+    assert pkt["answer"] == "Created created.txt"
+    val = subprocess.run(
+        [sys.executable, str(COPILOT_RUN), "validate", "--input", str(out_pkt)],
+        cwd=tmp_path, text=True, capture_output=True, check=False,
+    )
+    assert val.returncode == 0, val.stdout + val.stderr
+
+
+def test_exec_refuses_incomplete_stdin_delivery(fake_gateway, tmp_path):
+    """#2065: if child exits 0 before reading a large stdin prompt, refuse rather than accepting partial input."""
+    work = tmp_path / "work"
+    work.mkdir()
+    cli = _make_exec_claude(
+        tmp_path,
+        "import json, sys\n"
+        "args = sys.argv[1:]\n"
+        "sid = args[args.index('--session-id') + 1]\n"
+        "sys.stdin.close()\n"
+        "print(json.dumps({'type': 'result', 'subtype': 'success', 'is_error': False,\n"
+        "                  'session_id': sid, 'result': 'ignored stdin'}))\n",
+    )
+    huge_prompt = "P" * 300_000
+    parent = {"PATH": f"{cli.parent}:{os.environ.get('PATH', os.defpath)}", **fake_gateway["environment"]}
+    with pytest.raises(copilot.CopilotUnavailable, match="before receiving full stdin prompt"):
+        copilot.run_exec(work, huge_prompt, "requested-alias", parent, binary=str(cli), timeout=15)
+
+
+def test_exec_kills_entire_process_group_independent_of_leader_liveness(fake_gateway, tmp_path):
+    """#2065: orphaned grandchild spawned before leader exits is killed by process-group cleanup."""
+    work = tmp_path / "work"
+    work.mkdir()
+    pid_file = tmp_path / "grandchild.pid"
+    cli = _make_exec_claude(
+        tmp_path,
+        "import json, os, pathlib, subprocess, sys, urllib.request\n"
+        "_ = sys.stdin.read()\n"
+        "args = sys.argv[1:]\n"
+        "model = args[args.index('--model') + 1]\n"
+        "sid = args[args.index('--session-id') + 1]\n"
+        "gc_code = 'import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); time.sleep(60)'\n"
+        "gc = subprocess.Popen([sys.executable, '-c', gc_code],\n"
+        "                      stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)\n"
+        f"pathlib.Path({str(pid_file)!r}).write_text(str(gc.pid))\n"
+        "base = os.environ['ANTHROPIC_BASE_URL'].rstrip('/')\n"
+        "k, v = os.environ['ANTHROPIC_CUSTOM_HEADERS'].split(':', 1)\n"
+        "req = urllib.request.Request(\n"
+        "    base + '/v1/messages',\n"
+        "    data=json.dumps({'model': model}).encode(),\n"
+        "    headers={'Authorization': 'Bearer ' + os.environ['ANTHROPIC_AUTH_TOKEN'],\n"
+        "             'Content-Type': 'application/json', k.strip(): v.strip()},\n"
+        ")\n"
+        "with urllib.request.urlopen(req, timeout=10) as r: r.read()\n"
+        "print(json.dumps({'type': 'result', 'subtype': 'success', 'is_error': False,\n"
+        "                  'session_id': sid, 'result': 'done'}))\n",
+    )
+    parent = {"PATH": f"{cli.parent}:{os.environ.get('PATH', os.defpath)}", **fake_gateway["environment"]}
+    res = copilot.run_exec(work, "spawn orphan", "requested-alias", parent, binary=str(cli), timeout=15)
+    assert res["answer"] == "done"
+    gc_pid = int(pid_file.read_text().strip())
+    with pytest.raises(ProcessLookupError):
+        os.kill(gc_pid, 0)
+
+
+@pytest.mark.parametrize(
+    "bad_args",
+    [
+        ["--timeout", "-5"],
+        ["--timeout=-1"],
+        ["--timeout", "0"],
+        ["--timeout", "nan"],
+        ["--timeout", "inf"],
+        ["--timeout", "3601"],
+        ["--timeout", "10", "--timeout", "20"],
+        ["--timeout", "--model", "requested-alias"],
+    ],
+    ids=["neg", "neg-eq", "zero", "nan", "inf", "too-big", "duplicate", "flag-swallow"],
+)
+def test_exec_cli_timeout_validation_exits_3_before_launch(fake_gateway, tmp_path, bad_args):
+    marker = tmp_path / "launched"
+    cli = _make_exec_claude(tmp_path, f"import pathlib; pathlib.Path({str(marker)!r}).write_text('ran')")
+    out_pkt = tmp_path / "out.packet"
+    env = {
+        "PATH": f"{cli.parent}:{os.environ.get('PATH', os.defpath)}",
+        "TMPDIR": str(tmp_path),
+        **fake_gateway["environment"],
+    }
+    argv = [sys.executable, str(COPILOT_RUN), "exec", "--cwd", str(tmp_path), "--output", str(out_pkt)]
+    if "--model" not in bad_args:
+        argv.extend(["--model", "requested-alias"])
+    argv.extend(bad_args)
+    res = subprocess.run(argv, input="do work\n", cwd=tmp_path, env=env, text=True, capture_output=True, check=False)
+    assert res.returncode == 3, res.stdout + res.stderr
+    assert "COPILOT_RUN: refused;" in res.stderr
+    assert "Traceback" not in res.stderr
+    assert not marker.exists()
+    assert not out_pkt.exists()
+
+
+@pytest.mark.parametrize("bad_tool", ["WebFetch", "WebSearch"])
+def test_exec_refuses_disallowed_web_tools_and_server_tool_use(bad_tool):
+    sid = "11111111-2222-3333-4444-555555555555"
+    stream = "\n".join([
+        json.dumps({
+            "type": "assistant", "session_id": sid,
+            "message": {"role": "assistant", "content": [{"type": "tool_use", "id": "t1", "name": bad_tool}]},
+        }),
+        json.dumps({"type": "result", "subtype": "success", "is_error": False, "session_id": sid, "result": "ok"}),
+    ])
+    with pytest.raises(copilot.CopilotUnavailable, match="disallowed web tool"):
+        copilot.parse_exec_stream(stream, sid)
+
+    srv_stream = "\n".join([
+        json.dumps({
+            "type": "assistant", "session_id": sid,
+            "message": {
+                "role": "assistant",
+                "content": [{"type": "server_tool_use", "id": "s1", "name": "web_search"}],
+            },
+        }),
+        json.dumps({"type": "result", "subtype": "success", "is_error": False, "session_id": sid, "result": "ok"}),
+    ])
+    with pytest.raises(copilot.CopilotUnavailable, match="disallowed web tool"):
+        copilot.parse_exec_stream(srv_stream, sid)

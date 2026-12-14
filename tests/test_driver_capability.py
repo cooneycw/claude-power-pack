@@ -58,7 +58,7 @@ requires_jq = pytest.mark.skipif(
 #: The three drivers that delegate implementation to another model. Each wraps it
 #: in the execution fence #735 introduced, which is what makes them
 #: implementation-only, and none of the three can consult a live source.
-DELEGATED = ("codex", "qwen", "gemma")
+DELEGATED = ("codex", "qwen", "gemma", "copilot")
 
 FENCE_SENTENCE = (
     "You are an IMPLEMENTATION-ONLY agent. Your SOLE job is to write and modify"
@@ -225,6 +225,7 @@ CONTAINER_EXPECTED = {
     "codex:auto": "no",
     "qwen:auto": "yes",
     "gemma:auto": "no",
+    "copilot:auto": "no",
 }
 
 
@@ -399,7 +400,7 @@ def test_list_covers_every_declared_driver() -> None:
     """The text lane needs no jq, so it is the one that must always answer."""
     proc = _run("list")
     assert proc.returncode == 0, proc.stderr
-    for driver in ("flow:auto", "codex:auto", "qwen:auto", "gemma:auto"):
+    for driver in ("flow:auto", "codex:auto", "qwen:auto", "gemma:auto", "copilot:auto"):
         assert driver in proc.stdout, proc.stdout
     codex_row = next(
         line for line in proc.stdout.splitlines() if line.lstrip().startswith("codex:auto ")
@@ -419,6 +420,7 @@ def test_json_list_covers_every_declared_driver() -> None:
         "codex:auto",
         "qwen:auto",
         "gemma:auto",
+        "copilot:auto",
     }
     codex_row = next(row for row in rows if row["driver"] == "codex:auto")
     assert codex_row["cannot"] == ["research", "web", "container", "meta"]
@@ -747,6 +749,7 @@ META_EXPECTED = {
     "codex:auto": "no",
     "qwen:auto": "no",
     "gemma:auto": "no",
+    "copilot:auto": "no",
 }
 
 
@@ -1056,7 +1059,7 @@ def test_an_aborted_list_row_is_marked_not_rendered_as_empty_plain(tmp_path: Pat
     lines = {
         line.split()[0]: line
         for line in proc.stdout.splitlines()
-        if line.strip().startswith(("flow:", "codex:", "qwen:", "gemma:"))
+        if line.strip().startswith(("flow:", "codex:", "qwen:", "gemma:", "copilot:"))
     }
     assert "ABORTED" in lines["codex:auto"], lines["codex:auto"]
 
@@ -1090,3 +1093,67 @@ def test_list_json_is_unaffected_by_the_guard_when_nothing_aborts() -> None:
     assert all("ABORTED" not in str(r["cannot"]) for r in rows), rows
     codex_row = next(r for r in rows if r["driver"] == "codex:auto")
     assert codex_row["cannot"] == ["research", "web", "container", "meta"], codex_row
+
+
+# --------------------------------------------------------------------------- #
+# #2065 - copilot:auto capability derivation, honesty checks, and roster fence
+# --------------------------------------------------------------------------- #
+
+
+def test_copilot_web_basis_is_pinned_to_exec_argv_disallowed_tools() -> None:
+    """`web: no` for copilot:auto rests on copilot-run.py exec denying WebFetch/WebSearch."""
+    from lib import copilot
+
+    argv = copilot.exec_argv("claude", "requested-alias", "11111111-2222-3333-4444-555555555555")
+    idx = argv.index("--disallowedTools")
+    assert argv[idx + 1:idx + 3] == ["WebFetch", "WebSearch"]
+    doc = _driver_doc("copilot")
+    assert "WebFetch" in doc and "WebSearch" in doc
+
+
+@requires_bash
+def test_copilot_web_and_container_bases_are_honest() -> None:
+    fields = _fields(_run("show", "copilot:auto").stdout)
+    assert fields["FLOW_DRIVER"] == "copilot:auto"
+    assert fields["FLOW_DRIVER_WEB"] == "no"
+    assert "WebFetch" in fields["FLOW_DRIVER_WEB_BASIS"]
+    assert "not OS-sandboxed" in fields["FLOW_DRIVER_WEB_BASIS"]
+    assert fields["FLOW_DRIVER_CONTAINER"] == "no"
+    assert "unverified" in fields["FLOW_DRIVER_CONTAINER_BASIS"]
+
+
+@requires_bash
+@pytest.mark.parametrize(
+    "spelling",
+    ["copilot", "copilot:auto", "/copilot:auto", "copilot:auto (claude-sonnet-4-6)"],
+)
+def test_copilot_driver_spellings_canonicalize(spelling: str) -> None:
+    fields = _fields(_run("show", spelling).stdout)
+    assert fields["FLOW_DRIVER"] == "copilot:auto", f"{spelling!r} did not resolve"
+
+
+@requires_bash
+@requires_jq
+def test_roster_annotates_copilot_auto_fence(tmp_path: Path) -> None:
+    env = {
+        "FLOW_WAVE_REGISTRY_DIR": str(tmp_path / "reg"),
+        "FLOW_WAVE_SOCK_DIR": str(tmp_path / "socks"),
+    }
+    reg = lambda *a: subprocess.run(  # noqa: E731
+        ["bash", str(REGISTRY), *a],
+        capture_output=True,
+        text=True,
+        env={**os.environ, **env},
+    )
+    reg("register", "worker-copilot", "--wave", "w", "--driver", "copilot:auto")
+    listing = reg("list", "--wave", "w").stdout
+    assert "driver=copilot:auto[impl-only,no-web,no-container,no-meta]" in listing, listing
+    got = reg("get", "worker-copilot", "--wave", "w").stdout
+    fields = dict(
+        line.split("=", 1) for line in got.splitlines() if line.startswith("FLOW_WAVE_DRIVER")
+    )
+    assert fields["FLOW_WAVE_DRIVER"] == "copilot:auto"
+    assert fields["FLOW_WAVE_DRIVER_SCOPE"] == "implementation-only"
+    assert fields["FLOW_WAVE_DRIVER_WEB"] == "no"
+    assert fields["FLOW_WAVE_DRIVER_CONTAINER"] == "no"
+    assert fields["FLOW_WAVE_DRIVER_META"] == "no"

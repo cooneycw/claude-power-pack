@@ -1,4 +1,4 @@
-"""Read-only Claude child on a session-provided Copilot gateway (#2036).
+"""Claude child runner on a session-provided Copilot gateway (#2036, #2065).
 
 The child environment is constructed from empty, equivalent to env -i. Never
 put gateway authentication in argv or relay raw child diagnostics.
@@ -6,25 +6,73 @@ put gateway authentication in argv or relay raw child diagnostics.
 
 from __future__ import annotations
 
+import codecs
 import contextlib
+import errno
 import hashlib
 import http.client
 import io
 import json
+import math
 import os
 import re
+import selectors
 import shutil
+import signal
 import stat
 import subprocess
 import sys
 import tempfile
+import time
 import uuid
 from pathlib import Path
 from urllib.parse import urlsplit
 
+UUID_RE = re.compile(r"\A[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}\Z")
+MODEL_RE = re.compile(r"\A[A-Za-z0-9][A-Za-z0-9._:-]{0,199}\Z")
+DEFAULT_TIMEOUT = 600
+MIN_TIMEOUT = 1
+MAX_TIMEOUT = 3600
+MAX_PROMPT_BYTES = 8 * 1024 * 1024
+MAX_STDOUT_BYTES = 16 * 1024 * 1024
+MAX_STDERR_BYTES = 2 * 1024 * 1024
+EXEC_DISALLOWED_TOOLS = ("WebFetch", "WebSearch")
+
 
 class CopilotUnavailable(ValueError):
     """The requested run cannot establish its contract."""
+
+
+def strict_json_loads(raw: str | bytes, *, context: str = "JSON") -> object:
+    """Parse JSON while rejecting duplicate keys, NaN/Infinity constants, and malformed/deep input."""
+
+    def _no_duplicate_keys(pairs: list[tuple[str, object]]) -> dict[str, object]:
+        result: dict[str, object] = {}
+        for key, val in pairs:
+            if key in result:
+                raise CopilotUnavailable(f"{context} contains duplicate JSON keys")
+            result[key] = val
+        return result
+
+    def _no_nonstandard_constant(token: str) -> object:
+        raise CopilotUnavailable(f"{context} contains nonstandard JSON constant")
+
+    try:
+        return json.loads(raw, object_pairs_hook=_no_duplicate_keys, parse_constant=_no_nonstandard_constant)
+    except CopilotUnavailable:
+        raise
+    except (ValueError, RecursionError, TypeError, UnicodeDecodeError):
+        raise CopilotUnavailable(f"{context} is malformed") from None
+
+
+def validate_timeout(value: object) -> float:
+    """Validate bounded finite timeout in seconds [MIN_TIMEOUT, MAX_TIMEOUT]."""
+    if type(value) is bool or not isinstance(value, (int, float)):
+        raise CopilotUnavailable("timeout must be a finite number between 1 and 3600 seconds")
+    numeric = float(value)
+    if not math.isfinite(numeric) or numeric < MIN_TIMEOUT or numeric > MAX_TIMEOUT:
+        raise CopilotUnavailable("timeout must be a finite number between 1 and 3600 seconds")
+    return numeric
 
 
 def gateway_environment(parent: dict[str, str], home: Path, run_id: str) -> dict[str, str]:
@@ -82,7 +130,7 @@ def gateway_json(parent: dict[str, str], path: str, *, seal: bool = False) -> di
         content = response.read(262145)
         if len(content) > 262144:
             raise CopilotUnavailable("gateway evidence exceeds its size budget")
-        value = json.loads(content)
+        value = strict_json_loads(content, context="gateway evidence")
         if not isinstance(value, dict):
             raise CopilotUnavailable("gateway evidence must be a JSON object")
         return value
@@ -196,7 +244,7 @@ def refuse_managed_hooks(paths=None) -> None:
         if not path.exists():
             continue
         try:
-            policy = json.loads(path.read_text())
+            policy = strict_json_loads(path.read_text(), context="managed Claude policy")
         except (OSError, ValueError):
             raise CopilotUnavailable("managed Claude policy is unreadable; cannot confirm hooks are disabled") from None
         if not isinstance(policy, dict) or policy.get("hooks"):
@@ -213,33 +261,140 @@ def same_json(left: object, right: object) -> bool:
     return json.dumps(left, sort_keys=True) == json.dumps(right, sort_keys=True)
 
 
+def validate_status_reply(raw_status: object, *, require_budget: bool = True) -> dict[str, object]:
+    """Validate a gateway /v1/status reply strictly: enabled, scope, quota, and optional producer fields.
+
+    Refuses by name when the gateway is disabled, quota is exhausted, or any
+    required or optional known field fails strict type validation. Never echoes
+    raw response text or credentials (#2065).
+    """
+    if not isinstance(raw_status, dict):
+        raise CopilotUnavailable(
+            "upstream identity unavailable: gateway session scope unavailable (status schema unverified)"
+        )
+    if "enabled" in raw_status:
+        enabled = raw_status["enabled"]
+        if type(enabled) is not bool:
+            raise CopilotUnavailable("copilot gateway status schema unverified: enabled must be boolean")
+        if enabled is False:
+            raise CopilotUnavailable("copilot gateway disabled: status reports enabled=false")
+
+    remaining = raw_status.get("remainingRequests")
+    used = raw_status.get("usedRequests")
+    if type(remaining) is not int or remaining < 0:
+        raise CopilotUnavailable("gateway session request budget unavailable or unverified")
+    if type(used) is not int or used < 0:
+        raise CopilotUnavailable("gateway session request budget unavailable or unverified")
+    if require_budget and remaining < 1:
+        raise CopilotUnavailable("gateway session request budget exhausted (remainingRequests == 0)")
+
+    environment = raw_status.get("environment")
+    session_id = raw_status.get("session_id")
+    generation = raw_status.get("generation")
+    registration_id = raw_status.get("registration_id")
+    if (
+        environment not in ("dev", "prod")
+        or type(session_id) is not int
+        or session_id <= 0
+        or type(generation) is not int
+        or generation <= 0
+        or not isinstance(registration_id, str)
+        or not UUID_RE.fullmatch(registration_id)
+    ):
+        raise CopilotUnavailable(
+            "upstream identity unavailable: gateway session scope unavailable (status schema unverified)"
+        )
+
+    if "ceiling" in raw_status and raw_status["ceiling"] is not None:
+        ceiling = raw_status["ceiling"]
+        if type(ceiling) is not int or ceiling < 0:
+            raise CopilotUnavailable("copilot gateway status schema unverified: invalid ceiling")
+    if "models" in raw_status:
+        models = raw_status["models"]
+        valid_models = (
+            (isinstance(models, dict) and all(isinstance(k, str) for k in models))
+            or (isinstance(models, list) and all(isinstance(m, str) for m in models))
+        )
+        if not valid_models:
+            raise CopilotUnavailable("copilot gateway status schema unverified: invalid models field")
+
+    premium_state: str | None = None
+    if "premium" in raw_status and raw_status["premium"] is not None:
+        premium = raw_status["premium"]
+        if not isinstance(premium, dict):
+            raise CopilotUnavailable("copilot gateway status schema unverified: invalid premium object")
+        if "state" in premium:
+            p_state = premium["state"]
+            if not isinstance(p_state, str) or not p_state.strip():
+                raise CopilotUnavailable("copilot gateway status schema unverified: invalid premium state")
+            if require_budget and p_state == "exhausted":
+                raise CopilotUnavailable("gateway session request budget exhausted (premium state exhausted)")
+            premium_state = p_state
+        if "remaining" in premium and premium["remaining"] is not None:
+            p_rem = premium["remaining"]
+            if type(p_rem) is not int or p_rem < 0:
+                raise CopilotUnavailable("copilot gateway status schema unverified: invalid premium remaining")
+        for ts_key in ("checkedAt", "periodEnd"):
+            if ts_key in premium and premium[ts_key] is not None:
+                ts_val = premium[ts_key]
+                if type(ts_val) is not int or ts_val < 0:
+                    raise CopilotUnavailable(f"copilot gateway status schema unverified: invalid premium {ts_key}")
+        if "premiumSeat" in premium and type(premium["premiumSeat"]) is not bool:
+            raise CopilotUnavailable("copilot gateway status schema unverified: invalid premiumSeat")
+
+    return {
+        "environment": environment,
+        "session_id": session_id,
+        "generation": generation,
+        "registration_id": registration_id,
+        "remainingRequests": remaining,
+        "usedRequests": used,
+        "premium_state": premium_state,
+    }
+
+
 def gateway_status(raw_status: object) -> dict:
     """Project a gateway /v1/status reply onto the scope and budget the identity
     check compares; refuse one that cannot carry a run.
 
     One function for the live run and for producer-fixture qualification, so a
     qualified producer status is projected exactly as a live one is (#2036).
-    Fields outside the projection (ceiling, models, premium) are ignored.
     """
-    if not isinstance(raw_status, dict):
-        raise CopilotUnavailable("upstream identity unavailable: gateway session scope unavailable")
-    status = {key: raw_status.get(key) for key in (
-        "environment", "session_id", "generation", "registration_id", "remainingRequests", "usedRequests",
-    )}
-    remaining = status.get("remainingRequests")
-    if type(remaining) is not int or remaining < 1:
-        raise CopilotUnavailable("gateway session request budget unavailable or exhausted")
-    used = status.get("usedRequests")
-    if type(used) is not int or used < 0:
-        raise CopilotUnavailable("gateway session request budget unavailable or exhausted")
-    # Everything gateway_identity() will demand of this status after dispatch is
-    # checked BEFORE launch, so a malformed preflight never spends a request.
-    if (status["environment"] not in ("dev", "prod") or type(status["session_id"]) is not int
-            or status["session_id"] <= 0 or type(status["generation"]) is not int or status["generation"] <= 0
-            or not isinstance(status["registration_id"], str) or not re.fullmatch(
-                r"[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}", status["registration_id"])):
-        raise CopilotUnavailable("upstream identity unavailable: gateway session scope unavailable")
-    return status
+    validated = validate_status_reply(raw_status, require_budget=True)
+    return {
+        key: validated[key]
+        for key in (
+            "environment", "session_id", "generation", "registration_id", "remainingRequests", "usedRequests",
+        )
+    }
+
+
+def check_status(parent: dict[str, str], *, binary: str | None = None) -> dict[str, object]:
+    """Check Copilot gateway reachability, strict /v1/status schema, quota, managed hooks, and Claude CLI (#2065)."""
+    gateway_environment(parent, Path("/unused"), "unused")
+    refuse_managed_hooks()
+    executable = binary or shutil.which("claude", path=parent.get("PATH", os.defpath))
+    if not executable:
+        raise CopilotUnavailable("Claude CLI unavailable")
+    raw = gateway_json(parent, "/v1/status")
+    detail = validate_status_reply(raw, require_budget=True)
+    used = detail["usedRequests"]
+    remaining = detail["remainingRequests"]
+    if type(used) is not int or type(remaining) is not int:
+        raise CopilotUnavailable("gateway session request budget unavailable or unverified")
+    return {
+        "schema": "copilot-status/1",
+        "ready": True,
+        "environment": detail["environment"],
+        "session_id": detail["session_id"],
+        "generation": detail["generation"],
+        "registration_id": detail["registration_id"],
+        "used_requests": used,
+        "remaining_requests": remaining,
+        "limit_requests": used + remaining,
+        "premium_state": detail["premium_state"],
+        "cli_available": True,
+    }
 
 
 def run_with_evidence(root: Path, prompt: str, model: str, parent: dict[str, str], **kwargs) -> dict:
@@ -419,6 +574,20 @@ def child_argv(binary: str, model: str, session_id: str) -> list[str]:
     ]
 
 
+def exec_argv(binary: str, model: str, session_id: str) -> list[str]:
+    """One-shot exec argv: acts in cwd with JSONL stream, web tools and ambient hooks/MCP disabled (#2065)."""
+    if not model.strip() or model.startswith("-") or any(c.isspace() for c in model):
+        raise CopilotUnavailable("requested model must be one nonempty identifier")
+    return [
+        binary, "--print", "--verbose", "--output-format", "stream-json",
+        "--model", model, "--session-id", session_id,
+        "--no-session-persistence", "--disable-slash-commands",
+        "--setting-sources", "", "--settings", json.dumps({"disableAllHooks": True}),
+        "--strict-mcp-config", "--mcp-config", json.dumps({"mcpServers": {}}),
+        "--disallowedTools", *EXEC_DISALLOWED_TOOLS,
+    ]
+
+
 def remove_snapshot(root: Path) -> None:
     """Restore only launcher-owned directories so temporary cleanup can remove them."""
     if root.exists():
@@ -433,8 +602,8 @@ def parse_child_stream(content: str, session_id: str) -> tuple[str, list[dict]]:
     answer = None
     for line in content.splitlines():
         try:
-            record = json.loads(line)
-        except ValueError:
+            record = strict_json_loads(line, context="child stream")
+        except CopilotUnavailable:
             raise CopilotUnavailable("child emitted an unreadable stream") from None
         if not isinstance(record, dict) or record.get("session_id") != session_id:
             raise CopilotUnavailable("child stream session identity is missing or mismatched")
@@ -445,6 +614,8 @@ def parse_child_stream(content: str, session_id: str) -> tuple[str, list[dict]]:
             if not isinstance(parts, list) or not all(isinstance(part, dict) for part in parts):
                 raise CopilotUnavailable("child emitted malformed assistant content")
             for part in parts:
+                if part.get("type") == "server_tool_use":
+                    raise CopilotUnavailable("child attempted a tool outside the read-only set")
                 if part.get("type") == "tool_use" and part.get("name") not in ("Read", "Grep", "Glob"):
                     raise CopilotUnavailable("child attempted a tool outside the read-only set")
         if record.get("type") == "result":
@@ -458,13 +629,206 @@ def parse_child_stream(content: str, session_id: str) -> tuple[str, list[dict]]:
     return answer, records
 
 
+def parse_exec_stream(content: str, session_id: str) -> tuple[str, list[dict], list[str]]:
+    """Parse one-shot exec stream-json strictly, rejecting disallowed web tools and malformed records (#2065)."""
+    records: list[dict] = []
+    tools: list[str] = []
+    answer: str | None = None
+    for line in content.splitlines():
+        try:
+            record = strict_json_loads(line, context="child stream")
+        except CopilotUnavailable:
+            raise CopilotUnavailable("child emitted an unreadable stream") from None
+        if not isinstance(record, dict) or record.get("session_id") != session_id:
+            raise CopilotUnavailable("child stream session identity is missing or mismatched")
+        records.append(record)
+        if record.get("type") == "assistant":
+            message = record.get("message", {})
+            parts = message.get("content") if isinstance(message, dict) else None
+            if not isinstance(parts, list) or not all(isinstance(part, dict) for part in parts):
+                raise CopilotUnavailable("child emitted malformed assistant content")
+            for part in parts:
+                part_type = part.get("type")
+                if part_type == "text" and not isinstance(part.get("text"), str):
+                    raise CopilotUnavailable("child emitted malformed assistant content")
+                if part_type == "server_tool_use":
+                    raise CopilotUnavailable("child attempted a disallowed web tool")
+                if part_type == "tool_use":
+                    name = part.get("name")
+                    if not isinstance(name, str) or not name.strip():
+                        raise CopilotUnavailable("child emitted malformed tool_use")
+                    if name in EXEC_DISALLOWED_TOOLS:
+                        raise CopilotUnavailable("child attempted a disallowed web tool")
+                    tools.append(name)
+        if record.get("type") == "result":
+            if answer is not None or record.get("is_error") is not False or record.get("subtype") != "success":
+                raise CopilotUnavailable("child did not finish successfully exactly once")
+            res = record.get("result")
+            if not isinstance(res, str) or not res.strip():
+                raise CopilotUnavailable("child returned no answer")
+            answer = res
+    if answer is None or not records or records[-1].get("type") != "result":
+        raise CopilotUnavailable("child stream has no terminal success")
+    return answer, records, tools
+
+
+def _terminate_process_group(proc: subprocess.Popen[bytes]) -> None:
+    """Terminate the child's entire process group independent of leader liveness."""
+    pgid = proc.pid
+    for sig, wait_budget in ((signal.SIGTERM, 1.0), (signal.SIGKILL, 2.0)):
+        with contextlib.suppress(ProcessLookupError, PermissionError, OSError):
+            os.killpg(pgid, sig)
+        with contextlib.suppress(subprocess.TimeoutExpired, OSError):
+            proc.wait(timeout=wait_budget)
+
+
+def _run_child_process(
+    argv: list[str],
+    prompt: str,
+    cwd: Path,
+    environment: dict[str, str],
+    *,
+    timeout: float,
+) -> tuple[int, str, str]:
+    """Run a child with bounded non-blocking stdin/stdout/stderr and process-group cleanup."""
+    bounded_timeout = validate_timeout(timeout)
+    prompt_bytes = prompt.encode("utf-8")
+    if len(prompt_bytes) > MAX_PROMPT_BYTES:
+        raise CopilotUnavailable("prompt exceeds bounded stdin size budget")
+
+    out_decoder = codecs.getincrementaldecoder("utf-8")("strict")
+    err_decoder = codecs.getincrementaldecoder("utf-8")("replace")
+    stdout_parts: list[str] = []
+    stderr_parts: list[str] = []
+    stdout_total = 0
+    stderr_total = 0
+    stdin_offset = 0
+
+    sel = selectors.DefaultSelector()
+    proc: subprocess.Popen[bytes] | None = None
+    try:
+        try:
+            proc = subprocess.Popen(
+                argv,
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                cwd=cwd,
+                env=environment,
+                start_new_session=True,
+                close_fds=True,
+            )
+        except OSError:
+            raise CopilotUnavailable("child unavailable or exceeded its time budget") from None
+
+        if proc.stdin is None or proc.stdout is None or proc.stderr is None:
+            raise CopilotUnavailable("child stdio pipes unavailable")
+        for stream, tag, ev in (
+            (proc.stdin, "stdin", selectors.EVENT_WRITE),
+            (proc.stdout, "stdout", selectors.EVENT_READ),
+            (proc.stderr, "stderr", selectors.EVENT_READ),
+        ):
+            os.set_blocking(stream.fileno(), False)
+            sel.register(stream, ev, data=tag)
+
+        deadline = time.monotonic() + bounded_timeout
+        while sel.get_map():
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise CopilotUnavailable("child unavailable or exceeded its time budget")
+            events = sel.select(timeout=min(remaining, 0.25))
+            for key, _mask in events:
+                tag = key.data
+                stream = key.fileobj
+                fd = stream.fileno()
+                if tag == "stdin":
+                    try:
+                        written = os.write(fd, memoryview(prompt_bytes)[stdin_offset:stdin_offset + 65536])
+                    except BlockingIOError:
+                        continue
+                    except OSError as exc:
+                        if exc.errno in (errno.EPIPE, errno.ECONNRESET, errno.EINVAL, errno.EBADF):
+                            sel.unregister(stream)
+                            with contextlib.suppress(OSError):
+                                stream.close()
+                            continue
+                        raise CopilotUnavailable("child stdin transport failed") from None
+                    stdin_offset += written
+                    if stdin_offset >= len(prompt_bytes):
+                        sel.unregister(stream)
+                        with contextlib.suppress(OSError):
+                            stream.close()
+                elif tag == "stdout":
+                    try:
+                        chunk = os.read(fd, 65536)
+                    except BlockingIOError:
+                        continue
+                    except OSError:
+                        chunk = b""
+                    if not chunk:
+                        sel.unregister(stream)
+                        with contextlib.suppress(OSError):
+                            stream.close()
+                    else:
+                        stdout_total += len(chunk)
+                        if stdout_total > MAX_STDOUT_BYTES:
+                            raise CopilotUnavailable("child output exceeded size budget")
+                        try:
+                            stdout_parts.append(out_decoder.decode(chunk))
+                        except UnicodeDecodeError:
+                            raise CopilotUnavailable("child emitted non-UTF-8 output") from None
+                elif tag == "stderr":
+                    try:
+                        chunk = os.read(fd, 65536)
+                    except BlockingIOError:
+                        continue
+                    except OSError:
+                        chunk = b""
+                    if not chunk:
+                        sel.unregister(stream)
+                        with contextlib.suppress(OSError):
+                            stream.close()
+                    else:
+                        stderr_total += len(chunk)
+                        if stderr_total > MAX_STDERR_BYTES:
+                            raise CopilotUnavailable("child stderr exceeded size budget")
+                        stderr_parts.append(err_decoder.decode(chunk))
+
+        try:
+            stdout_parts.append(out_decoder.decode(b"", final=True))
+        except UnicodeDecodeError:
+            raise CopilotUnavailable("child emitted non-UTF-8 output") from None
+        stderr_parts.append(err_decoder.decode(b"", final=True))
+
+        remaining = max(0.0, deadline - time.monotonic())
+        try:
+            returncode = proc.wait(timeout=remaining)
+        except subprocess.TimeoutExpired:
+            raise CopilotUnavailable("child unavailable or exceeded its time budget") from None
+        if returncode == 0 and stdin_offset < len(prompt_bytes):
+            raise CopilotUnavailable("child exited before receiving full stdin prompt")
+        return returncode, "".join(stdout_parts), "".join(stderr_parts)
+    finally:
+        for key in list(sel.get_map().values()):
+            with contextlib.suppress(Exception):
+                sel.unregister(key.fileobj)
+        sel.close()
+        if proc is not None:
+            for stream in (proc.stdin, proc.stdout, proc.stderr):
+                if stream is not None:
+                    with contextlib.suppress(Exception):
+                        stream.close()
+            _terminate_process_group(proc)
+
+
 def launch(
-    root: Path, prompt: str, model: str, parent: dict[str, str], *, timeout: int = 600,
+    root: Path, prompt: str, model: str, parent: dict[str, str], *, timeout: float = DEFAULT_TIMEOUT,
     binary: str | None = None,
 ) -> dict:
     """Run only the child; gateway identity must still be authenticated separately."""
     if not prompt.strip():
         raise CopilotUnavailable("question or review prompt is required")
+    bounded_timeout = validate_timeout(timeout)
     refuse_managed_hooks()
     executable = binary or shutil.which("claude", path=parent.get("PATH", os.defpath))
     if not executable:
@@ -481,23 +845,19 @@ def launch(
             content_before = snapshot_digest(target)
             environment = gateway_environment(parent, home, run_id)
             argv = child_argv(executable, model, run_id)
-            try:
-                child = subprocess.run(
-                    argv, input=prompt, cwd=target, env=environment, text=True,
-                    capture_output=True, check=False, timeout=timeout, close_fds=True,
-                )
-            except (OSError, subprocess.TimeoutExpired):
-                raise CopilotUnavailable("child unavailable or exceeded its time budget") from None
+            returncode, stdout_text, stderr_text = _run_child_process(
+                argv, prompt, target, environment, timeout=bounded_timeout,
+            )
             # The child can read its own gateway key (/proc/self/environ), and a
             # prompt-injected patch could have it quoted back. Refuse on EITHER
             # stream before anything is parsed, retained or relayed (#2036 review).
             token = environment["ANTHROPIC_AUTH_TOKEN"]
-            if token in (child.stdout or "") or token in (child.stderr or ""):
+            if token in stdout_text or token in stderr_text:
                 raise CopilotUnavailable("child output carried the gateway credential; no evidence retained")
-            if child.returncode:
+            if returncode:
                 # Raw stderr can contain headers, prompts, paths or credentials.
                 raise CopilotUnavailable("child failed; no review evidence emitted")
-            answer, records = parse_child_stream(child.stdout, run_id)
+            answer, records = parse_child_stream(stdout_text, run_id)
             if snapshot_digest(target) != content_before or source_identity(root) != before:
                 raise CopilotUnavailable("source or snapshot changed during child run")
             return {
@@ -507,3 +867,64 @@ def launch(
             }
         finally:
             remove_snapshot(target)
+
+
+def run_exec(
+    cwd: Path,
+    prompt: str,
+    model: str,
+    parent: dict[str, str],
+    *,
+    timeout: float = DEFAULT_TIMEOUT,
+    binary: str | None = None,
+) -> dict:
+    """Run a one-shot Claude child in cwd through the env-scrubbed Copilot gateway (#2065)."""
+    if not prompt.strip():
+        raise CopilotUnavailable("exec prompt is required")
+    if not cwd.is_dir():
+        raise CopilotUnavailable("exec working directory unavailable")
+    bounded_timeout = validate_timeout(timeout)
+    refuse_managed_hooks()
+    executable = binary or shutil.which("claude", path=parent.get("PATH", os.defpath))
+    if not executable:
+        raise CopilotUnavailable("Claude CLI unavailable")
+    # Pre-flight status check before launching or spending a request.
+    status = gateway_status(gateway_json(parent, "/v1/status"))
+    run_id = str(uuid.uuid4())
+    resolved_cwd = cwd.resolve()
+    with private_temporary("cpp-copilot-exec-") as owned:
+        home = owned / "home"
+        home.mkdir(mode=0o700)
+        environment = gateway_environment(parent, home, run_id)
+        argv = exec_argv(executable, model, run_id)
+        returncode, stdout_text, stderr_text = _run_child_process(
+            argv, prompt, resolved_cwd, environment, timeout=bounded_timeout,
+        )
+        token = environment["ANTHROPIC_AUTH_TOKEN"]
+        if token in stdout_text or token in stderr_text:
+            raise CopilotUnavailable("child output carried the gateway credential; no exec output retained")
+        if returncode:
+            raise CopilotUnavailable("child failed; no exec output retained")
+        answer, records, tools = parse_exec_stream(stdout_text, run_id)
+    try:
+        sealed = gateway_json(parent, "/v1/receipts/" + run_id + "/seal", seal=True)
+        packet = gateway_json(parent, "/v1/receipts/" + run_id)
+        if not same_json(packet, sealed):
+            raise CopilotUnavailable("gateway run changed after its seal")
+        identity = gateway_identity(packet, run_id, model, status)
+    except CopilotUnavailable:
+        raise CopilotUnavailable("upstream identity unavailable; no exec evidence claimed") from None
+    return {
+        "schema": "copilot-exec/1",
+        "version": 1,
+        "verb": "exec",
+        "run_id": run_id,
+        "requested_model": model,
+        "identity": identity,
+        "cwd": str(resolved_cwd),
+        "answer": answer,
+        "tools": tools,
+        "records": records,
+        "gateway_status_before": status,
+        "gateway_evidence": packet,
+    }

@@ -1,0 +1,1 @@
+{"mode": "exec", "extra_args": ["--timeout", "-5"], "forbid_child_launch": true, "expect_stderr": "timeout must be a finite number"}

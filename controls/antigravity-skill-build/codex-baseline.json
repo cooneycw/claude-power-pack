@@ -1651,11 +1651,11 @@
     "flow-auto/lib/copilot.py": {
       "baseline": null,
       "candidate": [
-        "5b5b13694a24e2a4de44950af262248881a7471119824ba4b7f6461d89b39fec",
+        "7f0597a77b30638ca6cd93287ca82a27d198b7db6bd95c784c01af7e0328ab0a",
         420
       ],
-      "source_commit": "45964de796280b18eb46ff99b569df5ccac5345b",
-      "reason": "CPP #2036 / PR #2038: the flow skills bundle lib/copilot.py and the receipt writer's gateway-log adapter (counter-model-receipt.py, including the review-fix private_temporary placement); PROVENANCE and checksum rows derive from the same Make build."
+      "source_commit": "f20b7fcc66699f77d7d2e8c52405e0e3cb04f606",
+      "reason": "CPP #2065: bundle updated lib/copilot.py (status/exec) and scripts/flow-driver-capability.sh (copilot:auto), plus derived SHA256SUMS/PROVENANCE.md"
     },
     "flow-auto/lib/counter_model/MANIFEST.sha256": {
       "baseline": null,
@@ -1729,11 +1729,11 @@
         420
       ],
       "candidate": [
-        "99753190a3c38f9bd57711948ee07bff495df8d2ed6e48a39c8a3312476bee04",
+        "5a98fb655c70e1eb77597fb6dc3c03ac0adb4a6b6f1f53c57bccc413816dd121",
         420
       ],
-      "source_commit": "50fc5a1455b16fb2051de80c08d10de2489cf1f3",
-      "reason": "Issue #1886: bundle hardened lib/counter_model/agy.py, adapter.py, __init__.py, and MANIFEST.sha256"
+      "source_commit": "f20b7fcc66699f77d7d2e8c52405e0e3cb04f606",
+      "reason": "CPP #2065: bundle updated lib/copilot.py (status/exec) and scripts/flow-driver-capability.sh (copilot:auto), plus derived SHA256SUMS/PROVENANCE.md"
     },
     "flow-auto/scripts/codex-child-env.sh": {
       "baseline": null,
@@ -1788,6 +1788,18 @@
       ],
       "source_commit": "50fc5a1455b16fb2051de80c08d10de2489cf1f3",
       "reason": "Issue #1886: bundle hardened lib/counter_model/agy.py, adapter.py, __init__.py, and MANIFEST.sha256"
+    },
+    "flow-auto/scripts/flow-driver-capability.sh": {
+      "baseline": [
+        "439d8e012be0936bee854aea7a17894d7ce2e013a2e2b1509950c062a9009d50",
+        493
+      ],
+      "candidate": [
+        "4ce939995ecba3ae4c64a8ad6b4c245b80ddd00e5e2b736e463a5cd5324ced87",
+        493
+      ],
+      "source_commit": "f20b7fcc66699f77d7d2e8c52405e0e3cb04f606",
+      "reason": "CPP #2065: bundle updated lib/copilot.py (status/exec) and scripts/flow-driver-capability.sh (copilot:auto), plus derived SHA256SUMS/PROVENANCE.md"
     },
     "flow-auto/scripts/flow-finish-gate.sh": {
       "baseline": [
@@ -1870,11 +1882,11 @@
     "flow-check/lib/copilot.py": {
       "baseline": null,
       "candidate": [
-        "5b5b13694a24e2a4de44950af262248881a7471119824ba4b7f6461d89b39fec",
+        "7f0597a77b30638ca6cd93287ca82a27d198b7db6bd95c784c01af7e0328ab0a",
         420
       ],
-      "source_commit": "45964de796280b18eb46ff99b569df5ccac5345b",
-      "reason": "CPP #2036 / PR #2038: the flow skills bundle lib/copilot.py and the receipt writer's gateway-log adapter (counter-model-receipt.py, including the review-fix private_temporary placement); PROVENANCE and checksum rows derive from the same Make build."
+      "source_commit": "f20b7fcc66699f77d7d2e8c52405e0e3cb04f606",
+      "reason": "CPP #2065: bundle updated lib/copilot.py (status/exec) and scripts/flow-driver-capability.sh (copilot:auto), plus derived SHA256SUMS/PROVENANCE.md"
     },
     "flow-check/lib/counter_model/MANIFEST.sha256": {
       "baseline": null,
@@ -1990,11 +2002,23 @@
         420
       ],
       "candidate": [
-        "4dc08ff11b95a3a0ef3c2fdf456aaf10a00dd26c001aaa1c3dd00fb5e619e3a8",
+        "461e6b98bce01ed69cee069fe3137cbb54c15321ce3204af4b6fb2c834f3e2a9",
         420
       ],
-      "source_commit": "9444780b46993257319a1195316c80487219c27b",
-      "reason": "Approved #2072 Codex sender-side wake: review pass-2 fixes to flow-wave-mailbox.sh/flow-wave-registry.sh and register/wave text; checksum rows derive from the same Make build."
+      "source_commit": "f20b7fcc66699f77d7d2e8c52405e0e3cb04f606",
+      "reason": "CPP #2065: bundle updated lib/copilot.py (status/exec) and scripts/flow-driver-capability.sh (copilot:auto), plus derived SHA256SUMS/PROVENANCE.md"
+    },
+    "flow-cleanup/scripts/flow-driver-capability.sh": {
+      "baseline": [
+        "439d8e012be0936bee854aea7a17894d7ce2e013a2e2b1509950c062a9009d50",
+        493
+      ],
+      "candidate": [
+        "4ce939995ecba3ae4c64a8ad6b4c245b80ddd00e5e2b736e463a5cd5324ced87",
+        493
+      ],
+      "source_commit": "f20b7fcc66699f77d7d2e8c52405e0e3cb04f606",
+      "reason": "CPP #2065: bundle updated lib/copilot.py (status/exec) and scripts/flow-driver-capability.sh (copilot:auto), plus derived SHA256SUMS/PROVENANCE.md"
     },
     "flow-cleanup/scripts/flow-wave-mailbox.sh": {
       "baseline": [
@@ -2035,11 +2059,11 @@
     "flow-doctor/lib/copilot.py": {
       "baseline": null,
       "candidate": [
-        "5b5b13694a24e2a4de44950af262248881a7471119824ba4b7f6461d89b39fec",
+        "7f0597a77b30638ca6cd93287ca82a27d198b7db6bd95c784c01af7e0328ab0a",
         420
       ],
-      "source_commit": "a3586e2c832cc4a20941e3cd98490486fcaca12e",
-      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
+      "source_commit": "f20b7fcc66699f77d7d2e8c52405e0e3cb04f606",
+      "reason": "CPP #2065: bundle updated lib/copilot.py (status/exec) and scripts/flow-driver-capability.sh (copilot:auto), plus derived SHA256SUMS/PROVENANCE.md"
     },
     "flow-doctor/lib/counter_model/MANIFEST.sha256": {
       "baseline": null,
@@ -2164,11 +2188,11 @@
     "flow-finish/lib/copilot.py": {
       "baseline": null,
       "candidate": [
-        "5b5b13694a24e2a4de44950af262248881a7471119824ba4b7f6461d89b39fec",
+        "7f0597a77b30638ca6cd93287ca82a27d198b7db6bd95c784c01af7e0328ab0a",
         420
       ],
-      "source_commit": "45964de796280b18eb46ff99b569df5ccac5345b",
-      "reason": "CPP #2036 / PR #2038: the flow skills bundle lib/copilot.py and the receipt writer's gateway-log adapter (counter-model-receipt.py, including the review-fix private_temporary placement); PROVENANCE and checksum rows derive from the same Make build."
+      "source_commit": "f20b7fcc66699f77d7d2e8c52405e0e3cb04f606",
+      "reason": "CPP #2065: bundle updated lib/copilot.py (status/exec) and scripts/flow-driver-capability.sh (copilot:auto), plus derived SHA256SUMS/PROVENANCE.md"
     },
     "flow-finish/lib/counter_model/MANIFEST.sha256": {
       "baseline": null,
@@ -2305,11 +2329,11 @@
     "flow-merge/lib/copilot.py": {
       "baseline": null,
       "candidate": [
-        "5b5b13694a24e2a4de44950af262248881a7471119824ba4b7f6461d89b39fec",
+        "7f0597a77b30638ca6cd93287ca82a27d198b7db6bd95c784c01af7e0328ab0a",
         420
       ],
-      "source_commit": "45964de796280b18eb46ff99b569df5ccac5345b",
-      "reason": "CPP #2036 / PR #2038: the flow skills bundle lib/copilot.py and the receipt writer's gateway-log adapter (counter-model-receipt.py, including the review-fix private_temporary placement); PROVENANCE and checksum rows derive from the same Make build."
+      "source_commit": "f20b7fcc66699f77d7d2e8c52405e0e3cb04f606",
+      "reason": "CPP #2065: bundle updated lib/copilot.py (status/exec) and scripts/flow-driver-capability.sh (copilot:auto), plus derived SHA256SUMS/PROVENANCE.md"
     },
     "flow-merge/lib/counter_model/MANIFEST.sha256": {
       "baseline": null,
@@ -2458,11 +2482,23 @@
         420
       ],
       "candidate": [
-        "3a32132fe3ffef89f072655558ea5d03f5966124309263362331b4e762f1fe38",
+        "d057b705b281cd1a4fa459e2f5384dacf07b665c3d2f3b38ffe8b96e8695ad95",
         420
       ],
-      "source_commit": "9444780b46993257319a1195316c80487219c27b",
-      "reason": "Approved #2072 Codex sender-side wake: review pass-2 fixes to flow-wave-mailbox.sh/flow-wave-registry.sh and register/wave text; checksum rows derive from the same Make build."
+      "source_commit": "f20b7fcc66699f77d7d2e8c52405e0e3cb04f606",
+      "reason": "CPP #2065: bundle updated lib/copilot.py (status/exec) and scripts/flow-driver-capability.sh (copilot:auto), plus derived SHA256SUMS/PROVENANCE.md"
+    },
+    "flow-register/scripts/flow-driver-capability.sh": {
+      "baseline": [
+        "439d8e012be0936bee854aea7a17894d7ce2e013a2e2b1509950c062a9009d50",
+        493
+      ],
+      "candidate": [
+        "4ce939995ecba3ae4c64a8ad6b4c245b80ddd00e5e2b736e463a5cd5324ced87",
+        493
+      ],
+      "source_commit": "f20b7fcc66699f77d7d2e8c52405e0e3cb04f606",
+      "reason": "CPP #2065: bundle updated lib/copilot.py (status/exec) and scripts/flow-driver-capability.sh (copilot:auto), plus derived SHA256SUMS/PROVENANCE.md"
     },
     "flow-register/scripts/flow-wave-mailbox.sh": {
       "baseline": [
@@ -2503,11 +2539,11 @@
     "flow-repair/lib/copilot.py": {
       "baseline": null,
       "candidate": [
-        "5b5b13694a24e2a4de44950af262248881a7471119824ba4b7f6461d89b39fec",
+        "7f0597a77b30638ca6cd93287ca82a27d198b7db6bd95c784c01af7e0328ab0a",
         420
       ],
-      "source_commit": "a3586e2c832cc4a20941e3cd98490486fcaca12e",
-      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
+      "source_commit": "f20b7fcc66699f77d7d2e8c52405e0e3cb04f606",
+      "reason": "CPP #2065: bundle updated lib/copilot.py (status/exec) and scripts/flow-driver-capability.sh (copilot:auto), plus derived SHA256SUMS/PROVENANCE.md"
     },
     "flow-repair/lib/counter_model/MANIFEST.sha256": {
       "baseline": null,
@@ -2671,11 +2707,23 @@
         420
       ],
       "candidate": [
-        "2ce435d302357631cc0650c8ed1678e92d00dcbcbfb0f0bfc3b5ef6641589c4f",
+        "fe0dc2f0b7f7099b4fbab98edf63cc2089c8b1d76a6c654bc211fcf81494b92a",
         420
       ],
-      "source_commit": "9444780b46993257319a1195316c80487219c27b",
-      "reason": "Approved #2072 Codex sender-side wake: review pass-2 fixes to flow-wave-mailbox.sh/flow-wave-registry.sh and register/wave text; checksum rows derive from the same Make build."
+      "source_commit": "f20b7fcc66699f77d7d2e8c52405e0e3cb04f606",
+      "reason": "CPP #2065: bundle updated lib/copilot.py (status/exec) and scripts/flow-driver-capability.sh (copilot:auto), plus derived SHA256SUMS/PROVENANCE.md"
+    },
+    "flow-wave/scripts/flow-driver-capability.sh": {
+      "baseline": [
+        "439d8e012be0936bee854aea7a17894d7ce2e013a2e2b1509950c062a9009d50",
+        493
+      ],
+      "candidate": [
+        "4ce939995ecba3ae4c64a8ad6b4c245b80ddd00e5e2b736e463a5cd5324ced87",
+        493
+      ],
+      "source_commit": "f20b7fcc66699f77d7d2e8c52405e0e3cb04f606",
+      "reason": "CPP #2065: bundle updated lib/copilot.py (status/exec) and scripts/flow-driver-capability.sh (copilot:auto), plus derived SHA256SUMS/PROVENANCE.md"
     },
     "flow-wave/scripts/flow-wave-mailbox.sh": {
       "baseline": [
@@ -2728,11 +2776,11 @@
     "monthly-create/lib/copilot.py": {
       "baseline": null,
       "candidate": [
-        "5b5b13694a24e2a4de44950af262248881a7471119824ba4b7f6461d89b39fec",
+        "7f0597a77b30638ca6cd93287ca82a27d198b7db6bd95c784c01af7e0328ab0a",
         420
       ],
-      "source_commit": "45964de796280b18eb46ff99b569df5ccac5345b",
-      "reason": "CPP #2036 / PR #2038: the flow skills bundle lib/copilot.py and the receipt writer's gateway-log adapter (counter-model-receipt.py, including the review-fix private_temporary placement); PROVENANCE and checksum rows derive from the same Make build."
+      "source_commit": "f20b7fcc66699f77d7d2e8c52405e0e3cb04f606",
+      "reason": "CPP #2065: bundle updated lib/copilot.py (status/exec) and scripts/flow-driver-capability.sh (copilot:auto), plus derived SHA256SUMS/PROVENANCE.md"
     },
     "monthly-create/lib/counter_model/MANIFEST.sha256": {
       "baseline": null,

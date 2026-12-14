@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Run a read-only Claude child through the session's own gateway (#2036).
+"""Run a Claude child through the session's own Copilot gateway (#2036, #2065).
 
-The authenticated receipt endpoint awaits committed producer qualification.
-Absent upstream evidence fails closed. Validation of a retained packet checks
-shape only; receipt WRITE re-fetches the gateway's own-session evidence.
+Supports read-only `ask` / `code-review`, gateway/readiness `status`, one-shot
+`exec` in cwd, and structural `validate` on retained packets. Absent upstream
+evidence fails closed; never echo gateway credentials or raw child diagnostics.
 """
 
 #: NEGATIVE-CONTROL: controls/copilot-run
@@ -48,6 +48,19 @@ def write_packet(output: Path, packet: dict) -> None:
             temporary.unlink(missing_ok=True)
 
 
+def _no_duplicate_object_keys(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    obj: dict[str, object] = {}
+    for key, val in pairs:
+        if key in obj:
+            raise copilot.CopilotUnavailable("retained packet contains duplicate JSON keys")
+        obj[key] = val
+    return obj
+
+
+def _no_nonstandard_json_constant(token: str) -> object:
+    raise copilot.CopilotUnavailable("retained packet contains nonstandard JSON constant")
+
+
 def validate_packet(path: Path) -> int:
     """Only a refusal the identity checks RAISED is BAD (exit 3).
 
@@ -57,7 +70,11 @@ def validate_packet(path: Path) -> int:
     input then crashed further on instead (#2036 review, ask 3).
     """
     try:
-        value = json.loads(path.read_text())
+        value = json.loads(
+            path.read_text(),
+            object_pairs_hook=_no_duplicate_object_keys,
+            parse_constant=_no_nonstandard_json_constant,
+        )
         copilot.gateway_identity(value["gateway_evidence"], value["run_id"], value["requested_model"],
                                  value["gateway_status_before"])
     except copilot.CopilotUnavailable:
@@ -72,7 +89,99 @@ def validate_packet(path: Path) -> int:
     return 0
 
 
+def _extract_timeout(raw_argv: list[str]) -> tuple[list[str], float]:
+    """Validate every --timeout occurrence for ask/code-review/exec before argparse.
+
+    Refuses duplicate --timeout, negative/zero/non-finite/out-of-range values,
+    and flag-swallowing tokens (e.g. `--timeout --model foo`) with
+    CopilotUnavailable (exit 3) rather than letting argparse misparse negative
+    numbers or swallow neighboring flags (#2065).
+    """
+    if not raw_argv or raw_argv[0] not in ("ask", "code-review", "exec"):
+        return raw_argv, float(copilot.DEFAULT_TIMEOUT)
+    if "-h" in raw_argv or "--help" in raw_argv:
+        return raw_argv, float(copilot.DEFAULT_TIMEOUT)
+    value_flags = {"--model", "--root", "--output", "--base", "--cwd"}
+    cleaned: list[str] = [raw_argv[0]]
+    seen: list[str] = []
+    i = 1
+    after_double_dash = False
+    while i < len(raw_argv):
+        tok = raw_argv[i]
+        if tok == "--":
+            after_double_dash = True
+            cleaned.extend(raw_argv[i:])
+            break
+        if not after_double_dash and tok in value_flags:
+            cleaned.append(tok)
+            if i + 1 < len(raw_argv):
+                cleaned.append(raw_argv[i + 1])
+                i += 2
+            else:
+                i += 1
+            continue
+        if not after_double_dash and (tok == "--timeout" or tok.startswith("--timeout=")):
+            if tok == "--timeout":
+                if i + 1 >= len(raw_argv):
+                    raise copilot.CopilotUnavailable("timeout value is required (1..3600 seconds)")
+                val_str = raw_argv[i + 1]
+                i += 2
+            else:
+                val_str = tok.split("=", 1)[1]
+                i += 1
+            seen.append(val_str)
+            continue
+        cleaned.append(tok)
+        i += 1
+    if not seen:
+        return cleaned, float(copilot.DEFAULT_TIMEOUT)
+    if len(seen) > 1:
+        raise copilot.CopilotUnavailable("duplicate --timeout flags are not allowed")
+    raw_val = seen[0].strip()
+    if not raw_val or raw_val.startswith("--"):
+        raise copilot.CopilotUnavailable("timeout must be a finite number between 1 and 3600 seconds")
+    try:
+        parsed = float(raw_val)
+    except ValueError:
+        raise copilot.CopilotUnavailable("timeout must be a finite number between 1 and 3600 seconds") from None
+    return cleaned, copilot.validate_timeout(parsed)
+
+
+def _run_status(as_json: bool) -> int:
+    try:
+        info = copilot.check_status(dict(os.environ))
+    except copilot.CopilotUnavailable as exc:
+        print(f"COPILOT_STATUS: refused; {exc}", file=sys.stderr)
+        return 3
+    except Exception:
+        print("COPILOT_STATUS: refused; status check unavailable", file=sys.stderr)
+        return 3
+    if as_json:
+        print(json.dumps(info, indent=2))
+    else:
+        print(f"environment: {info['environment']}")
+        print(f"session_id: {info['session_id']}")
+        print(f"generation: {info['generation']}")
+        print(f"requests: used={info['used_requests']} remaining={info['remaining_requests']} "
+              f"limit={info['limit_requests']}")
+        if info["premium_state"] is not None:
+            print(f"premium_state: {info['premium_state']}")
+        print("COPILOT_STATUS: ready")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
+    raw_argv = list(sys.argv[1:] if argv is None else argv)
+    try:
+        filtered_argv, timeout = _extract_timeout(raw_argv)
+    except copilot.CopilotUnavailable as exc:
+        if raw_argv and raw_argv[0] == "exec":
+            print(f"COPILOT_RUN: refused; {exc}", file=sys.stderr)
+        else:
+            print("COPILOT_RUN: unavailable; upstream identity or read-only evidence unavailable; no receipt claimed",
+                  file=sys.stderr)
+        return 3
+
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="verb", required=True)
     for verb in ("ask", "code-review"):
@@ -80,14 +189,53 @@ def main(argv: list[str] | None = None) -> int:
         run.add_argument("--model", required=True)
         run.add_argument("--root", type=Path, default=Path.cwd())
         run.add_argument("--output", type=Path, required=True)
+        run.add_argument("--timeout", type=float, default=copilot.DEFAULT_TIMEOUT)
         if verb == "code-review":
             run.add_argument("--base", default="origin/main")
+    exec_p = sub.add_parser("exec")
+    exec_p.add_argument("--model", required=True)
+    exec_p.add_argument("--cwd", type=Path, default=Path.cwd())
+    exec_p.add_argument("--output", type=Path, default=None)
+    exec_p.add_argument("--timeout", type=float, default=copilot.DEFAULT_TIMEOUT)
+    status_p = sub.add_parser("status")
+    status_p.add_argument("--json", action="store_true", dest="as_json")
     validate = sub.add_parser("validate")
     validate.add_argument("--input", type=Path, required=True)
-    args = parser.parse_args(argv)
+    args = parser.parse_args(filtered_argv)
+
+    if args.verb == "status":
+        return _run_status(args.as_json)
+    if args.verb == "validate":
+        return validate_packet(args.input)
+
+    if args.verb == "exec":
+        try:
+            output = args.output.absolute() if args.output is not None else None
+            if output is not None:
+                if output.exists() or output.is_symlink():
+                    raise copilot.CopilotUnavailable("output must be a new file")
+                if not output.parent.is_dir():
+                    raise copilot.CopilotUnavailable("output parent directory unavailable")
+            prompt = sys.stdin.read()
+            if not prompt.strip():
+                raise copilot.CopilotUnavailable("exec prompt is required on stdin")
+            result = copilot.run_exec(args.cwd, prompt, args.model, dict(os.environ), timeout=timeout)
+            if output is not None:
+                write_packet(output, result)
+                print(f"COPILOT_RUN: ran; evidence retained at {output}")
+            else:
+                tools_summary = ",".join(result["tools"]) if result["tools"] else "none"
+                print(result["answer"])
+                print(f"COPILOT_RUN: ran; identity={result['identity']}; tools={tools_summary}")
+            return 0
+        except copilot.CopilotUnavailable as exc:
+            print(f"COPILOT_RUN: refused; {exc}", file=sys.stderr)
+            return 3
+        except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
+            print("COPILOT_RUN: refused; exec run unavailable", file=sys.stderr)
+            return 3
+
     try:
-        if args.verb == "validate":
-            return validate_packet(args.input)
         root = Path(copilot.git(args.root, "rev-parse", "--show-toplevel").decode().strip()).resolve()
         output = args.output.absolute()
         if output.exists() or output.is_symlink() or root in output.resolve().parents or output.resolve() == root:
@@ -113,10 +261,11 @@ def main(argv: list[str] | None = None) -> int:
                 "Use only Read, Grep and Glob. Report actionable defects under ## Findings, or state None.\n"
                 + prompt + "\n<cpp-review-patch>\n" + patch.decode() + "</cpp-review-patch>\n"
             )
-        result = copilot.run_with_evidence(root, prompt, args.model, dict(os.environ))
+        result = copilot.run_with_evidence(root, prompt, args.model, dict(os.environ), timeout=timeout)
         result["verb"] = args.verb
         if helper is not None:
-            assert patch is not None
+            if patch is None:
+                raise copilot.CopilotUnavailable("review patch unavailable")
             observation = {"version": 1, "before": before, "after": helper.review_tree_state(root),
                            "measurements": helper.measured_review_labels("full", "unverified")}
             problems = helper.review_tree_problems(observation)
