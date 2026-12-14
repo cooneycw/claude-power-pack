@@ -11,6 +11,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.supervise_reap import kill_supervise_daemon, pid_alive
+
 ROOT = Path(__file__).resolve().parents[1]
 CAP = ROOT / "scripts" / "flow-driver-capability.sh"
 REG = ROOT / "scripts" / "flow-wave-registry.sh"
@@ -1312,18 +1314,11 @@ def test_dash_prefixed_role_works_across_escalate_and_supervise_release(tmp_path
         exited = False
         end = time.monotonic() + 10.0
         while time.monotonic() < end:
-            try:
-                os.kill(sup_pid, 0)
-            except ProcessLookupError:
+            if not pid_alive(sup_pid):
                 exited = True
                 break
             time.sleep(0.15)
         assert exited, f"supervisor (pid {sup_pid}) did not exit after releasing --peek role"
     finally:
-        try:
-            os.killpg(os.getpgid(sup_pid), 9)
-        except OSError:
-            try:
-                os.kill(sup_pid, 9)
-            except OSError:
-                pass
+        if pid_alive(sup_pid):
+            kill_supervise_daemon(sup_pid)
