@@ -1660,11 +1660,11 @@
     "flow-auto/lib/counter_model/MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "de4c4341b3fd0298335899ea0829a5accb5bb3bbb0d666584766bb3d8a29789b",
+        "1dc174116849265cef84cd8666a8bf339b6244c61c2628d176b3d5986b473f11",
         420
       ],
-      "source_commit": "50fc5a1455b16fb2051de80c08d10de2489cf1f3",
-      "reason": "Issue #1886: bundle hardened lib/counter_model/agy.py, adapter.py, __init__.py, and MANIFEST.sha256"
+      "source_commit": "1e698587f94fc1e5cc3c891e769311db8ed79df3",
+      "reason": "Update codex-baseline after #1886 Pass 3 hardening of adapter.py and agy.py"
     },
     "flow-auto/lib/counter_model/__init__.py": {
       "baseline": null,
@@ -1678,20 +1678,20 @@
     "flow-auto/lib/counter_model/adapter.py": {
       "baseline": null,
       "candidate": [
-        "a3930548ab2d897e6db1031dcdd6b483256d875470eb2e0551729bd103fe8b9e",
+        "6d61469b62785c7202d16c95546532b430e5a68e274abf9ee8e6181b0ab234c8",
         420
       ],
-      "source_commit": "50fc5a1455b16fb2051de80c08d10de2489cf1f3",
-      "reason": "Issue #1886: bundle hardened lib/counter_model/agy.py, adapter.py, __init__.py, and MANIFEST.sha256"
+      "source_commit": "1e698587f94fc1e5cc3c891e769311db8ed79df3",
+      "reason": "Update codex-baseline after #1886 Pass 3 hardening of adapter.py and agy.py"
     },
     "flow-auto/lib/counter_model/agy.py": {
       "baseline": null,
       "candidate": [
-        "a68a5797730fe63f6b82e76284c155600de64d2e4ddaf17406c937c720da6a43",
+        "ad6c1f1fcf0ae1981a896947344ba3b9362e6f234b00ca88b2e38ec9a4aca775",
         420
       ],
-      "source_commit": "50fc5a1455b16fb2051de80c08d10de2489cf1f3",
-      "reason": "Issue #1886: bundle hardened lib/counter_model/agy.py, adapter.py, __init__.py, and MANIFEST.sha256"
+      "source_commit": "1e698587f94fc1e5cc3c891e769311db8ed79df3",
+      "reason": "Update codex-baseline after #1886 Pass 3 hardening of adapter.py and agy.py"
     },
     "flow-auto/lib/counter_model/claude.py": {
       "baseline": null,
@@ -1879,11 +1879,11 @@
     "flow-check/lib/counter_model/MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "de4c4341b3fd0298335899ea0829a5accb5bb3bbb0d666584766bb3d8a29789b",
+        "1dc174116849265cef84cd8666a8bf339b6244c61c2628d176b3d5986b473f11",
         420
       ],
-      "source_commit": "50fc5a1455b16fb2051de80c08d10de2489cf1f3",
-      "reason": "Issue #1886: bundle hardened lib/counter_model/agy.py, adapter.py, __init__.py, and MANIFEST.sha256"
+      "source_commit": "1e698587f94fc1e5cc3c891e769311db8ed79df3",
+      "reason": "Update codex-baseline after #1886 Pass 3 hardening of adapter.py and agy.py"
     },
     "flow-check/lib/counter_model/__init__.py": {
       "baseline": null,
@@ -1897,20 +1897,20 @@
     "flow-check/lib/counter_model/adapter.py": {
       "baseline": null,
       "candidate": [
-        "a3930548ab2d897e6db1031dcdd6b483256d875470eb2e0551729bd103fe8b9e",
+        "6d61469b62785c7202d16c95546532b430e5a68e274abf9ee8e6181b0ab234c8",
         420
       ],
-      "source_commit": "50fc5a1455b16fb2051de80c08d10de2489cf1f3",
-      "reason": "Issue #1886: bundle hardened lib/counter_model/agy.py, adapter.py, __init__.py, and MANIFEST.sha256"
+      "source_commit": "1e698587f94fc1e5cc3c891e769311db8ed79df3",
+      "reason": "Update codex-baseline after #1886 Pass 3 hardening of adapter.py and agy.py"
     },
     "flow-check/lib/counter_model/agy.py": {
       "baseline": null,
       "candidate": [
-        "a68a5797730fe63f6b82e76284c155600de64d2e4ddaf17406c937c720da6a43",
+        "ad6c1f1fcf0ae1981a896947344ba3b9362e6f234b00ca88b2e38ec9a4aca775",
         420
       ],
-      "source_commit": "50fc5a1455b16fb2051de80c08d10de2489cf1f3",
-      "reason": "Issue #1886: bundle hardened lib/counter_model/agy.py, adapter.py, __init__.py, and MANIFEST.sha256"
+      "source_commit": "1e698587f94fc1e5cc3c891e769311db8ed79df3",
+      "reason": "Update codex-baseline after #1886 Pass 3 hardening of adapter.py and agy.py"
     },
     "flow-check/lib/counter_model/claude.py": {
       "baseline": null,
@@ -2044,11 +2044,11 @@
     "flow-doctor/lib/counter_model/MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "de4c4341b3fd0298335899ea0829a5accb5bb3bbb0d666584766bb3d8a29789b",
+        "1dc174116849265cef84cd8666a8bf339b6244c61c2628d176b3d5986b473f11",
         420
       ],
-      "source_commit": "50fc5a1455b16fb2051de80c08d10de2489cf1f3",
-      "reason": "Issue #1886: bundle hardened lib/counter_model/agy.py, adapter.py, __init__.py, and MANIFEST.sha256"
+      "source_commit": "1e698587f94fc1e5cc3c891e769311db8ed79df3",
+      "reason": "Update codex-baseline after #1886 Pass 3 hardening of adapter.py and agy.py"
     },
     "flow-doctor/lib/counter_model/__init__.py": {
       "baseline": null,
@@ -2062,20 +2062,20 @@
     "flow-doctor/lib/counter_model/adapter.py": {
       "baseline": null,
       "candidate": [
-        "a3930548ab2d897e6db1031dcdd6b483256d875470eb2e0551729bd103fe8b9e",
+        "6d61469b62785c7202d16c95546532b430e5a68e274abf9ee8e6181b0ab234c8",
         420
       ],
-      "source_commit": "50fc5a1455b16fb2051de80c08d10de2489cf1f3",
-      "reason": "Issue #1886: bundle hardened lib/counter_model/agy.py, adapter.py, __init__.py, and MANIFEST.sha256"
+      "source_commit": "1e698587f94fc1e5cc3c891e769311db8ed79df3",
+      "reason": "Update codex-baseline after #1886 Pass 3 hardening of adapter.py and agy.py"
     },
     "flow-doctor/lib/counter_model/agy.py": {
       "baseline": null,
       "candidate": [
-        "a68a5797730fe63f6b82e76284c155600de64d2e4ddaf17406c937c720da6a43",
+        "ad6c1f1fcf0ae1981a896947344ba3b9362e6f234b00ca88b2e38ec9a4aca775",
         420
       ],
-      "source_commit": "50fc5a1455b16fb2051de80c08d10de2489cf1f3",
-      "reason": "Issue #1886: bundle hardened lib/counter_model/agy.py, adapter.py, __init__.py, and MANIFEST.sha256"
+      "source_commit": "1e698587f94fc1e5cc3c891e769311db8ed79df3",
+      "reason": "Update codex-baseline after #1886 Pass 3 hardening of adapter.py and agy.py"
     },
     "flow-doctor/lib/counter_model/claude.py": {
       "baseline": null,
@@ -2173,11 +2173,11 @@
     "flow-finish/lib/counter_model/MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "de4c4341b3fd0298335899ea0829a5accb5bb3bbb0d666584766bb3d8a29789b",
+        "1dc174116849265cef84cd8666a8bf339b6244c61c2628d176b3d5986b473f11",
         420
       ],
-      "source_commit": "50fc5a1455b16fb2051de80c08d10de2489cf1f3",
-      "reason": "Issue #1886: bundle hardened lib/counter_model/agy.py, adapter.py, __init__.py, and MANIFEST.sha256"
+      "source_commit": "1e698587f94fc1e5cc3c891e769311db8ed79df3",
+      "reason": "Update codex-baseline after #1886 Pass 3 hardening of adapter.py and agy.py"
     },
     "flow-finish/lib/counter_model/__init__.py": {
       "baseline": null,
@@ -2191,20 +2191,20 @@
     "flow-finish/lib/counter_model/adapter.py": {
       "baseline": null,
       "candidate": [
-        "a3930548ab2d897e6db1031dcdd6b483256d875470eb2e0551729bd103fe8b9e",
+        "6d61469b62785c7202d16c95546532b430e5a68e274abf9ee8e6181b0ab234c8",
         420
       ],
-      "source_commit": "50fc5a1455b16fb2051de80c08d10de2489cf1f3",
-      "reason": "Issue #1886: bundle hardened lib/counter_model/agy.py, adapter.py, __init__.py, and MANIFEST.sha256"
+      "source_commit": "1e698587f94fc1e5cc3c891e769311db8ed79df3",
+      "reason": "Update codex-baseline after #1886 Pass 3 hardening of adapter.py and agy.py"
     },
     "flow-finish/lib/counter_model/agy.py": {
       "baseline": null,
       "candidate": [
-        "a68a5797730fe63f6b82e76284c155600de64d2e4ddaf17406c937c720da6a43",
+        "ad6c1f1fcf0ae1981a896947344ba3b9362e6f234b00ca88b2e38ec9a4aca775",
         420
       ],
-      "source_commit": "50fc5a1455b16fb2051de80c08d10de2489cf1f3",
-      "reason": "Issue #1886: bundle hardened lib/counter_model/agy.py, adapter.py, __init__.py, and MANIFEST.sha256"
+      "source_commit": "1e698587f94fc1e5cc3c891e769311db8ed79df3",
+      "reason": "Update codex-baseline after #1886 Pass 3 hardening of adapter.py and agy.py"
     },
     "flow-finish/lib/counter_model/claude.py": {
       "baseline": null,
@@ -2314,11 +2314,11 @@
     "flow-merge/lib/counter_model/MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "de4c4341b3fd0298335899ea0829a5accb5bb3bbb0d666584766bb3d8a29789b",
+        "1dc174116849265cef84cd8666a8bf339b6244c61c2628d176b3d5986b473f11",
         420
       ],
-      "source_commit": "50fc5a1455b16fb2051de80c08d10de2489cf1f3",
-      "reason": "Issue #1886: bundle hardened lib/counter_model/agy.py, adapter.py, __init__.py, and MANIFEST.sha256"
+      "source_commit": "1e698587f94fc1e5cc3c891e769311db8ed79df3",
+      "reason": "Update codex-baseline after #1886 Pass 3 hardening of adapter.py and agy.py"
     },
     "flow-merge/lib/counter_model/__init__.py": {
       "baseline": null,
@@ -2332,20 +2332,20 @@
     "flow-merge/lib/counter_model/adapter.py": {
       "baseline": null,
       "candidate": [
-        "a3930548ab2d897e6db1031dcdd6b483256d875470eb2e0551729bd103fe8b9e",
+        "6d61469b62785c7202d16c95546532b430e5a68e274abf9ee8e6181b0ab234c8",
         420
       ],
-      "source_commit": "50fc5a1455b16fb2051de80c08d10de2489cf1f3",
-      "reason": "Issue #1886: bundle hardened lib/counter_model/agy.py, adapter.py, __init__.py, and MANIFEST.sha256"
+      "source_commit": "1e698587f94fc1e5cc3c891e769311db8ed79df3",
+      "reason": "Update codex-baseline after #1886 Pass 3 hardening of adapter.py and agy.py"
     },
     "flow-merge/lib/counter_model/agy.py": {
       "baseline": null,
       "candidate": [
-        "a68a5797730fe63f6b82e76284c155600de64d2e4ddaf17406c937c720da6a43",
+        "ad6c1f1fcf0ae1981a896947344ba3b9362e6f234b00ca88b2e38ec9a4aca775",
         420
       ],
-      "source_commit": "50fc5a1455b16fb2051de80c08d10de2489cf1f3",
-      "reason": "Issue #1886: bundle hardened lib/counter_model/agy.py, adapter.py, __init__.py, and MANIFEST.sha256"
+      "source_commit": "1e698587f94fc1e5cc3c891e769311db8ed79df3",
+      "reason": "Update codex-baseline after #1886 Pass 3 hardening of adapter.py and agy.py"
     },
     "flow-merge/lib/counter_model/claude.py": {
       "baseline": null,
@@ -2512,11 +2512,11 @@
     "flow-repair/lib/counter_model/MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "de4c4341b3fd0298335899ea0829a5accb5bb3bbb0d666584766bb3d8a29789b",
+        "1dc174116849265cef84cd8666a8bf339b6244c61c2628d176b3d5986b473f11",
         420
       ],
-      "source_commit": "50fc5a1455b16fb2051de80c08d10de2489cf1f3",
-      "reason": "Issue #1886: bundle hardened lib/counter_model/agy.py, adapter.py, __init__.py, and MANIFEST.sha256"
+      "source_commit": "1e698587f94fc1e5cc3c891e769311db8ed79df3",
+      "reason": "Update codex-baseline after #1886 Pass 3 hardening of adapter.py and agy.py"
     },
     "flow-repair/lib/counter_model/__init__.py": {
       "baseline": null,
@@ -2530,20 +2530,20 @@
     "flow-repair/lib/counter_model/adapter.py": {
       "baseline": null,
       "candidate": [
-        "a3930548ab2d897e6db1031dcdd6b483256d875470eb2e0551729bd103fe8b9e",
+        "6d61469b62785c7202d16c95546532b430e5a68e274abf9ee8e6181b0ab234c8",
         420
       ],
-      "source_commit": "50fc5a1455b16fb2051de80c08d10de2489cf1f3",
-      "reason": "Issue #1886: bundle hardened lib/counter_model/agy.py, adapter.py, __init__.py, and MANIFEST.sha256"
+      "source_commit": "1e698587f94fc1e5cc3c891e769311db8ed79df3",
+      "reason": "Update codex-baseline after #1886 Pass 3 hardening of adapter.py and agy.py"
     },
     "flow-repair/lib/counter_model/agy.py": {
       "baseline": null,
       "candidate": [
-        "a68a5797730fe63f6b82e76284c155600de64d2e4ddaf17406c937c720da6a43",
+        "ad6c1f1fcf0ae1981a896947344ba3b9362e6f234b00ca88b2e38ec9a4aca775",
         420
       ],
-      "source_commit": "50fc5a1455b16fb2051de80c08d10de2489cf1f3",
-      "reason": "Issue #1886: bundle hardened lib/counter_model/agy.py, adapter.py, __init__.py, and MANIFEST.sha256"
+      "source_commit": "1e698587f94fc1e5cc3c891e769311db8ed79df3",
+      "reason": "Update codex-baseline after #1886 Pass 3 hardening of adapter.py and agy.py"
     },
     "flow-repair/lib/counter_model/claude.py": {
       "baseline": null,
@@ -2737,11 +2737,11 @@
     "monthly-create/lib/counter_model/MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "de4c4341b3fd0298335899ea0829a5accb5bb3bbb0d666584766bb3d8a29789b",
+        "1dc174116849265cef84cd8666a8bf339b6244c61c2628d176b3d5986b473f11",
         420
       ],
-      "source_commit": "50fc5a1455b16fb2051de80c08d10de2489cf1f3",
-      "reason": "Issue #1886: bundle hardened lib/counter_model/agy.py, adapter.py, __init__.py, and MANIFEST.sha256"
+      "source_commit": "1e698587f94fc1e5cc3c891e769311db8ed79df3",
+      "reason": "Update codex-baseline after #1886 Pass 3 hardening of adapter.py and agy.py"
     },
     "monthly-create/lib/counter_model/__init__.py": {
       "baseline": null,
@@ -2755,20 +2755,20 @@
     "monthly-create/lib/counter_model/adapter.py": {
       "baseline": null,
       "candidate": [
-        "a3930548ab2d897e6db1031dcdd6b483256d875470eb2e0551729bd103fe8b9e",
+        "6d61469b62785c7202d16c95546532b430e5a68e274abf9ee8e6181b0ab234c8",
         420
       ],
-      "source_commit": "50fc5a1455b16fb2051de80c08d10de2489cf1f3",
-      "reason": "Issue #1886: bundle hardened lib/counter_model/agy.py, adapter.py, __init__.py, and MANIFEST.sha256"
+      "source_commit": "1e698587f94fc1e5cc3c891e769311db8ed79df3",
+      "reason": "Update codex-baseline after #1886 Pass 3 hardening of adapter.py and agy.py"
     },
     "monthly-create/lib/counter_model/agy.py": {
       "baseline": null,
       "candidate": [
-        "a68a5797730fe63f6b82e76284c155600de64d2e4ddaf17406c937c720da6a43",
+        "ad6c1f1fcf0ae1981a896947344ba3b9362e6f234b00ca88b2e38ec9a4aca775",
         420
       ],
-      "source_commit": "50fc5a1455b16fb2051de80c08d10de2489cf1f3",
-      "reason": "Issue #1886: bundle hardened lib/counter_model/agy.py, adapter.py, __init__.py, and MANIFEST.sha256"
+      "source_commit": "1e698587f94fc1e5cc3c891e769311db8ed79df3",
+      "reason": "Update codex-baseline after #1886 Pass 3 hardening of adapter.py and agy.py"
     },
     "monthly-create/lib/counter_model/claude.py": {
       "baseline": null,
