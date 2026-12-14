@@ -31,9 +31,7 @@ sys.dont_write_bytecode = True
 
 def _load_qwen_run() -> Any:
     """Import paired lib.qwen_run inside the protected entry-point boundary (#2079)."""
-    root_str = str(ROOT)
-    if root_str not in sys.path:
-        sys.path.insert(0, root_str)
+    sys.path.insert(0, str(ROOT))
     import lib.qwen_run as qwen_run
 
     return qwen_run

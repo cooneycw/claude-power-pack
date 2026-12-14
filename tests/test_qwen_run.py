@@ -2664,3 +2664,30 @@ def test_status_json_emits_valid_json_on_invalid_exec_format_oserror(tmp_path: P
         assert payload["ready"] is False
         assert payload["status"] == "not_ready"
         assert payload["cli"]["error"] is not None
+
+
+def test_qwen_run_cli_prefers_own_root_over_competing_pythonpath(tmp_path: Path) -> None:
+    """Pass 5 #1: PYTHONPATH=<older-checkout>:<current-checkout> must still load own lib/qwen_run.py."""
+    older = tmp_path / "older-checkout"
+    (older / "lib").mkdir(parents=True)
+    (older / "lib" / "qwen_run.py").write_text(
+        "raise RuntimeError('shadowed-by-older-checkout')\n",
+        encoding="utf-8",
+    )
+    env = {
+        k: v
+        for k, v in os.environ.items()
+        if k not in ("PYTHONPATH", "PYTHONHOME")
+    }
+    env["PYTHONPATH"] = f"{older}{os.pathsep}{ROOT}"
+    proc = subprocess.run(
+        [sys.executable, str(SCRIPT), "--help"],
+        cwd=tmp_path,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert "shadowed-by-older-checkout" not in proc.stderr
+    assert proc.stderr.splitlines()[-1] == "QWEN_RUN_EXIT=0"
