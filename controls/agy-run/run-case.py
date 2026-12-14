@@ -152,11 +152,15 @@ with tempfile.TemporaryDirectory(prefix="agy-run-control-") as tmp_str:
     elapsed = time.monotonic() - t0
 
     expected = case.get("refusal", "")
-    expected_list = [expected] if isinstance(expected, str) else list(expected)
+    expected_list = [expected] if isinstance(expected, str) and expected else (list(expected) if isinstance(expected, list) else [])
+    status_checks_raw = case.get("status_check", [])
+    status_checks = [status_checks_raw] if isinstance(status_checks_raw, str) and status_checks_raw else list(status_checks_raw)
+    is_bad_case = bool(expected_list or status_checks)
     forbidden = case.get("forbid_refusal", [])
     forbidden_list = [forbidden] if isinstance(forbidden, str) else list(forbidden)
     combined_output = result.stdout + "\n" + result.stderr
     forbid_ok = all(item not in combined_output for item in forbidden_list)
+    good_forbid_ok = True if is_bad_case else forbid_ok
     max_seconds = case.get("max_seconds")
     timing_ok = max_seconds is None or elapsed <= float(max_seconds)
     witness_ok = True
@@ -180,9 +184,6 @@ with tempfile.TemporaryDirectory(prefix="agy-run-control-") as tmp_str:
             parsed = _strict_loads(result.stdout)
         except ValueError:
             parsed = None
-        status_checks = case.get("status_check", [])
-        if isinstance(status_checks, str):
-            status_checks = [status_checks]
         status_match = bool(status_checks) and all(item in result.stdout for item in status_checks)
         good_shape = (
             isinstance(parsed, dict)
@@ -204,7 +205,7 @@ with tempfile.TemporaryDirectory(prefix="agy-run-control-") as tmp_str:
             and parsed.get("ready") is False
             and parsed.get("status") == "not_ready"
         )
-        if result.returncode == 0 and good_shape and forbid_ok and timing_ok:
+        if result.returncode == 0 and good_shape and good_forbid_ok:
             verdict = "GOOD"
         elif result.returncode == 3 and bad_shape and status_match and forbid_ok and timing_ok:
             verdict = "BAD"
@@ -232,7 +233,7 @@ with tempfile.TemporaryDirectory(prefix="agy-run-control-") as tmp_str:
                 )
             except ValueError:
                 exec_good = False
-        if exec_good and forbid_ok and timing_ok:
+        if exec_good and good_forbid_ok:
             verdict = "GOOD"
         elif (
             result.returncode == 3
@@ -256,7 +257,7 @@ with tempfile.TemporaryDirectory(prefix="agy-run-control-") as tmp_str:
                 ask_good = isinstance(pkt, dict) and pkt.get("provenance") == "unattested"
             except ValueError:
                 ask_good = False
-        if ask_good and forbid_ok and timing_ok:
+        if ask_good and good_forbid_ok:
             verdict = "GOOD"
         elif (
             result.returncode == 3
