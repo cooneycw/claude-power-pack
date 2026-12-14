@@ -1,0 +1,9 @@
+{
+  "command": "status",
+  "server_unreachable": true,
+  "model": "qwen4-code:latest",
+  "expected_status": "not_ready",
+  "expect_ollama_reachable": false,
+  "expect_model_state": "unknown",
+  "forbid_refusal": "missing"
+}
