@@ -72,6 +72,13 @@ INPUT_DIR = ".qwen-run-input"
 API_ERROR_RE = re.compile(r"^\s*\[API Error(?::|\b)", re.IGNORECASE)
 WEB_TOOLS = frozenset({"web_fetch", "web_search"})
 EXEC_NETWORK_POSTURE = "unrestricted (exec)"
+_OUTPUT_FORMAT_HELP_RE = re.compile(
+    r"^[ \t]*(?:-[A-Za-z0-9],[ \t]+)?--output-format(?:[ \t=,]|$)",
+    re.MULTILINE,
+)
+_ALLOWED_MESSAGE_ROLES = frozenset({"user", "assistant", "system", "tool"})
+_ALLOWED_MESSAGE_TYPES = frozenset({"message", "assistant", "user", "system", "result"})
+_ALLOWED_PERMISSION_MODES = frozenset({"plan", "default", "auto-edit", "yolo"})
 
 RECEIPT_REFUSAL = (
     "Qwen second-opinion packets are advisory (no Qwen runtime-evidence adapter is "
@@ -592,6 +599,8 @@ def check_qwen_version(
         raise Refused(f"qwen CLI not found ({qwen}); local Qwen is unavailable here") from None
     except subprocess.TimeoutExpired:
         raise Refused("qwen --version timed out") from None
+    except OSError as exc:
+        raise Refused(f"qwen CLI could not be executed ({type(exc).__name__})") from None
     stdout_text = out.stdout.decode("utf-8", errors="replace") if out.stdout else ""
     version = stdout_text.strip().splitlines()[0].strip() if stdout_text.strip() else ""
     if out.returncode != 0 or not version:
@@ -1696,7 +1705,7 @@ def _check_qwen_stream_json_support(
     except OSError:
         return False, "qwen --help could not be executed"
     stdout_text = out.stdout.decode("utf-8", errors="replace") if out.stdout else ""
-    if out.returncode == 0 and "--output-format" in stdout_text:
+    if out.returncode == 0 and _OUTPUT_FORMAT_HELP_RE.search(stdout_text):
         return True, None
     return False, "--output-format is not supported by the installed qwen CLI"
 
@@ -1832,7 +1841,7 @@ def collect_status(
             )
             if not stream_json_supported:
                 cli_error = help_err or "--output-format is not supported by the installed qwen CLI"
-    except Refused as exc:
+    except (Refused, OSError) as exc:
         cli_error = _redact_endpoint(str(exc), raw_endpoint, server_label)
 
     ready = (
@@ -2364,50 +2373,96 @@ def parse_exec_stream(stdout: str, *, expected_model: str) -> dict[str, Any]:
     return {"init": init, "result": result, "tools": tools, "events": events}
 
 
-def _redact_json_values_only(value: Any, endpoint: str, label: str) -> Any:
-    """Recursively redact endpoint markers from string values while preserving dict keys intact."""
-    if isinstance(value, str):
-        return _redact_endpoint(value, endpoint, label)
-    if isinstance(value, list):
-        return [_redact_json_values_only(item, endpoint, label) for item in value]
-    if isinstance(value, dict):
-        return {k: _redact_json_values_only(v, endpoint, label) for k, v in value.items()}
-    return value
+def _redact_tool_name(name: str, endpoint: str, label: str) -> str:
+    """Keep canonical built-in tool names intact while redacting arbitrary/custom tool names."""
+    if name in MEASURED_TOOLS or name in WEB_TOOLS:
+        return name
+    return _redact_endpoint(name, endpoint, label)
 
 
 def _redact_stream_event(event: dict[str, Any], endpoint: str, label: str) -> dict[str, Any]:
-    """Structurally redact a parsed stream event while preserving JSON keys and discriminator fields."""
-    structural_top = {"type", "subtype", "is_error", "permission_mode"}
+    """Structurally redact a parsed stream event, preserving only validated structural discriminators."""
     out: dict[str, Any] = {}
     for key, val in event.items():
-        if key in structural_top:
+        if key == "type" and isinstance(val, str) and val in ALLOWED_STREAM_EVENT_TYPES:
+            out[key] = val
+        elif key == "subtype" and isinstance(val, str) and val in ("init", "success", "error"):
+            out[key] = val
+        elif key == "is_error" and type(val) is bool:
+            out[key] = val
+        elif key == "permission_mode" and isinstance(val, str) and val in _ALLOWED_PERMISSION_MODES:
             out[key] = val
         elif key == "message" and isinstance(val, dict):
             msg_out: dict[str, Any] = {}
             for mkey, mval in val.items():
-                if mkey in ("role", "type"):
+                if mkey == "role" and isinstance(mval, str) and mval in _ALLOWED_MESSAGE_ROLES:
+                    msg_out[mkey] = mval
+                elif mkey == "type" and isinstance(mval, str) and mval in _ALLOWED_MESSAGE_TYPES:
                     msg_out[mkey] = mval
                 elif mkey == "content" and isinstance(mval, list):
                     blocks_out: list[Any] = []
                     for blk in mval:
                         if not isinstance(blk, dict):
-                            blocks_out.append(_redact_json_values_only(blk, endpoint, label))
+                            blocks_out.append(_redact_value(blk, endpoint, label))
                             continue
                         b_out: dict[str, Any] = {}
                         for bkey, bval in blk.items():
-                            if bkey in ("type", "is_error"):
+                            if (
+                                bkey == "type"
+                                and isinstance(bval, str)
+                                and (
+                                    bval in ALLOWED_ASSISTANT_BLOCK_TYPES
+                                    or bval in ALLOWED_USER_BLOCK_TYPES
+                                )
+                            ):
+                                b_out[bkey] = bval
+                            elif bkey == "is_error" and type(bval) is bool:
                                 b_out[bkey] = bval
                             elif bkey in ("id", "tool_use_id") and isinstance(bval, str):
                                 b_out[bkey] = _redact_tool_id(bval, endpoint, label)
+                            elif bkey == "name" and isinstance(bval, str):
+                                b_out[bkey] = _redact_tool_name(bval, endpoint, label)
                             else:
-                                b_out[bkey] = _redact_json_values_only(bval, endpoint, label)
+                                safe_bkey = (
+                                    bkey
+                                    if bkey in ("text", "thinking", "content", "input")
+                                    else _redact_endpoint(bkey, endpoint, label)
+                                )
+                                b_out[safe_bkey] = _redact_value(bval, endpoint, label)
                         blocks_out.append(b_out)
                     msg_out[mkey] = blocks_out
                 else:
-                    msg_out[mkey] = _redact_json_values_only(mval, endpoint, label)
+                    safe_mkey = (
+                        mkey
+                        if mkey in ("model", "id", "role", "type", "content")
+                        else _redact_endpoint(mkey, endpoint, label)
+                    )
+                    msg_out[safe_mkey] = _redact_value(mval, endpoint, label)
             out[key] = msg_out
         else:
-            out[key] = _redact_json_values_only(val, endpoint, label)
+            safe_key = (
+                key
+                if key
+                in (
+                    "session_id",
+                    "cwd",
+                    "model",
+                    "qwen_code_version",
+                    "tools",
+                    "mcp_servers",
+                    "agents",
+                    "slash_commands",
+                    "result",
+                    "permission_denials",
+                    "usage",
+                    "type",
+                    "subtype",
+                    "is_error",
+                    "permission_mode",
+                )
+                else _redact_endpoint(key, endpoint, label)
+            )
+            out[safe_key] = _redact_value(val, endpoint, label)
     return out
 
 
@@ -2627,13 +2682,13 @@ def run_exec(plan: ExecPlan, parent_env: dict[str, str] | None = None) -> ExecRe
         redacted_tools = [
             {
                 "id": _redact_tool_id(t["id"], endpoint, server_label),
-                "name": _redact_endpoint(t["name"], endpoint, server_label),
+                "name": _redact_tool_name(t["name"], endpoint, server_label),
                 "state": t["state"],
             }
             for t in facts["tools"]
         ]
         tool_errors = sum(1 for t in redacted_tools if t["state"] == "ERROR")
-        web_tools_used = sorted({t["name"] for t in redacted_tools if t["name"] in WEB_TOOLS})
+        web_tools_used = sorted({t["name"] for t in facts["tools"] if t["name"] in WEB_TOOLS})
         packet: dict[str, Any] = {
             "schema": EXEC_PACKET_SCHEMA,
             "command": "exec",
@@ -2654,7 +2709,7 @@ def run_exec(plan: ExecPlan, parent_env: dict[str, str] | None = None) -> ExecRe
             "tool_attempts": len(redacted_tools),
             "tool_errors": tool_errors,
             "web_tools_used": web_tools_used,
-            "usage": _redact_json_values_only(result.get("usage"), endpoint, server_label),
+            "usage": _redact_value(result.get("usage"), endpoint, server_label),
             "stdout_bytes": len(stdout_bytes),
             "truncated": False,
             "provenance": PROVENANCE,

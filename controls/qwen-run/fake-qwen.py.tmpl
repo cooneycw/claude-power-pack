@@ -34,7 +34,9 @@ if "--help" in argv or "-h" in argv:
         time.sleep(float(scenario["help_sleep_seconds"]))
     if scenario.get("help_stderr"):
         sys.stderr.write(scenario["help_stderr"])
-    if scenario.get("help_stderr_only_flag"):
+    if scenario.get("help_stdout") is not None:
+        sys.stdout.write(str(scenario["help_stdout"]))
+    elif scenario.get("help_stderr_only_flag"):
         sys.stderr.write("unknown flag: --output-format\n")
         print("Usage: qwen [options]")
     elif not scenario.get("no_output_format_help", False):
@@ -182,14 +184,17 @@ for idx, action in enumerate(scenario.get("actions", []), start=1):
 
 if not scenario.get("incomplete", False):
     answer = scenario.get("answer", "ANSWER_OK")
+    asst_msg: dict = {
+        "model": scenario.get("assistant_model", model),
+        "content": [{"type": "text", "text": answer}],
+    }
+    if scenario.get("assistant_role") is not None:
+        asst_msg["role"] = scenario["assistant_role"]
     emit(
         {
             "type": "assistant",
             "session_id": sid,
-            "message": {
-                "model": scenario.get("assistant_model", model),
-                "content": [{"type": "text", "text": answer}],
-            },
+            "message": asst_msg,
         }
     )
     emit(
@@ -200,7 +205,7 @@ if not scenario.get("incomplete", False):
             "is_error": bool(scenario.get("result_is_error", False)),
             "result": answer,
             "permission_denials": [],
-            "usage": {"input_tokens": 12, "output_tokens": 8},
+            "usage": scenario.get("usage", {"input_tokens": 12, "output_tokens": 8}),
         }
     )
 

@@ -22,10 +22,11 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+QWEN_RUN_LIB_MANIFEST = ROOT / "lib" / "qwen_run.MANIFEST.sha256"
 sys.path.insert(0, str(ROOT))
 sys.dont_write_bytecode = True
 
-from lib import qwen_run  # noqa: E402
+import lib.qwen_run as qwen_run  # noqa: E402
 
 
 def _read_bounded_stdin(max_bytes: int) -> str:
