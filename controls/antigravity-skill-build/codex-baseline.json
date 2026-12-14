@@ -2059,20 +2059,20 @@
     "flow-doctor/lib/agy_run.MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "19118a7930ec437494bd9772bc8289b494320310f55a83930caf4bb42cfa9871",
+        "01dbe7cb509f59126cad13ddd5dd11570c8c600512e62ed0fdec0789a25c9dce",
         420
       ],
-      "source_commit": "37d0c39b3bd2532ff2953897d6791d109be08106",
-      "reason": "Enroll agy-run.py and paired lib/agy_run.py in flow-helpers-install (#2064)"
+      "source_commit": "4b34f409d1b6baf6bd02d202ba7de4c82ada0b21",
+      "reason": "Pass 2 fixes for agy-run rollback, bounded cleanup drains, strict JSON, and exec timeouts (#2064)"
     },
     "flow-doctor/lib/agy_run.py": {
       "baseline": null,
       "candidate": [
-        "025cc8d0e26db47e669a522aa5ef48f67af94a49b3cfda124490b6247c906d76",
+        "735c709da193f74e18a1392d72050145cd852d9c489c6b93a48f99fb1176b58f",
         420
       ],
-      "source_commit": "37d0c39b3bd2532ff2953897d6791d109be08106",
-      "reason": "Enroll agy-run.py and paired lib/agy_run.py in flow-helpers-install (#2064)"
+      "source_commit": "4b34f409d1b6baf6bd02d202ba7de4c82ada0b21",
+      "reason": "Pass 2 fixes for agy-run rollback, bounded cleanup drains, strict JSON, and exec timeouts (#2064)"
     },
     "flow-doctor/lib/copilot.py": {
       "baseline": null,
@@ -2143,20 +2143,20 @@
         420
       ],
       "candidate": [
-        "18320085caeafe83f65d90b67b8515e411fe4165891e10d73d27f063f9669fad",
+        "017a5b75ce7592a7ed19c631529627930c31630ea0a9fb597e83f5d10985b1ba",
         420
       ],
-      "source_commit": "37d0c39b3bd2532ff2953897d6791d109be08106",
-      "reason": "Enroll agy-run.py and paired lib/agy_run.py in flow-helpers-install (#2064)"
+      "source_commit": "4b34f409d1b6baf6bd02d202ba7de4c82ada0b21",
+      "reason": "Pass 2 fixes for agy-run rollback, bounded cleanup drains, strict JSON, and exec timeouts (#2064)"
     },
     "flow-doctor/scripts/agy-run.py": {
       "baseline": null,
       "candidate": [
-        "117d20828c1de2fa7c0aee127de3df54277babd4087c3b04288e205956c727e7",
+        "21d1ceb736ad7013d6bf338bee55cf0e8d71337714f55c4433cc812bacd80ce1",
         493
       ],
-      "source_commit": "37d0c39b3bd2532ff2953897d6791d109be08106",
-      "reason": "Enroll agy-run.py and paired lib/agy_run.py in flow-helpers-install (#2064)"
+      "source_commit": "4b34f409d1b6baf6bd02d202ba7de4c82ada0b21",
+      "reason": "Pass 2 fixes for agy-run rollback, bounded cleanup drains, strict JSON, and exec timeouts (#2064)"
     },
     "flow-doctor/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -2566,20 +2566,20 @@
     "flow-repair/lib/agy_run.MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "19118a7930ec437494bd9772bc8289b494320310f55a83930caf4bb42cfa9871",
+        "01dbe7cb509f59126cad13ddd5dd11570c8c600512e62ed0fdec0789a25c9dce",
         420
       ],
-      "source_commit": "37d0c39b3bd2532ff2953897d6791d109be08106",
-      "reason": "Enroll agy-run.py and paired lib/agy_run.py in flow-helpers-install (#2064)"
+      "source_commit": "4b34f409d1b6baf6bd02d202ba7de4c82ada0b21",
+      "reason": "Pass 2 fixes for agy-run rollback, bounded cleanup drains, strict JSON, and exec timeouts (#2064)"
     },
     "flow-repair/lib/agy_run.py": {
       "baseline": null,
       "candidate": [
-        "025cc8d0e26db47e669a522aa5ef48f67af94a49b3cfda124490b6247c906d76",
+        "735c709da193f74e18a1392d72050145cd852d9c489c6b93a48f99fb1176b58f",
         420
       ],
-      "source_commit": "37d0c39b3bd2532ff2953897d6791d109be08106",
-      "reason": "Enroll agy-run.py and paired lib/agy_run.py in flow-helpers-install (#2064)"
+      "source_commit": "4b34f409d1b6baf6bd02d202ba7de4c82ada0b21",
+      "reason": "Pass 2 fixes for agy-run rollback, bounded cleanup drains, strict JSON, and exec timeouts (#2064)"
     },
     "flow-repair/lib/copilot.py": {
       "baseline": null,
@@ -2662,20 +2662,20 @@
         420
       ],
       "candidate": [
-        "8f146ff00dd3e52e011e60384297ea10b33c597c9f93fb5ace5104992f8dcb9e",
+        "cb5652d015391d827f5f8a1497249353fc11d1ad6394cb260ff87ec280f4cf05",
         420
       ],
-      "source_commit": "37d0c39b3bd2532ff2953897d6791d109be08106",
-      "reason": "Enroll agy-run.py and paired lib/agy_run.py in flow-helpers-install (#2064)"
+      "source_commit": "4b34f409d1b6baf6bd02d202ba7de4c82ada0b21",
+      "reason": "Pass 2 fixes for agy-run rollback, bounded cleanup drains, strict JSON, and exec timeouts (#2064)"
     },
     "flow-repair/scripts/agy-run.py": {
       "baseline": null,
       "candidate": [
-        "117d20828c1de2fa7c0aee127de3df54277babd4087c3b04288e205956c727e7",
+        "21d1ceb736ad7013d6bf338bee55cf0e8d71337714f55c4433cc812bacd80ce1",
         493
       ],
-      "source_commit": "37d0c39b3bd2532ff2953897d6791d109be08106",
-      "reason": "Enroll agy-run.py and paired lib/agy_run.py in flow-helpers-install (#2064)"
+      "source_commit": "4b34f409d1b6baf6bd02d202ba7de4c82ada0b21",
+      "reason": "Pass 2 fixes for agy-run rollback, bounded cleanup drains, strict JSON, and exec timeouts (#2064)"
     },
     "flow-repair/scripts/codex-auto-run.sh": {
       "baseline": null,
