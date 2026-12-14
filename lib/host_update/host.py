@@ -1,6 +1,7 @@
 """Production component registry; the neutral core and pi API are unchanged."""
 from __future__ import annotations
 
+import errno
 import json
 import os
 import stat
@@ -32,9 +33,9 @@ from .models import (
 from .scope import Scope, absolute, slug
 from .store import _directories, _document, locked, read_ledger, validate_build
 
-INCLUDED = ("claude-topics", "codex", "antigravity", "claude-links")
+INCLUDED = ("claude-topics", "codex", "antigravity", "qwen", "claude-links")
 BACKENDS = {n: "links" if n == "claude-links" else "copies" for n in INCLUDED}
-DEFERRED = ("pi shared-updater enrollment", "qwen", "gemma/opencode",
+DEFERRED = ("pi shared-updater enrollment", "gemma/opencode",
             "command-derived AGY cpp-update invocation")
 
 
@@ -82,6 +83,32 @@ def document(report: HostReport) -> dict:
     return payload
 
 
+def _paths_overlap(a: Path, b: Path) -> bool:
+    return a == b or a.is_relative_to(b) or b.is_relative_to(a)
+
+
+def _deferred_matches(item: str, home: Path, targets: tuple[Path, ...]) -> bool:
+    """Match a deferred path against targets using BOTH lexical and physical spellings.
+
+    Physical resolution runs directly on the expanded un-normalized string so
+    `~/shortcut/../skills` follows `shortcut` before `..` just like the OS.
+    """
+    if item == "~":
+        raw = str(home)
+    elif item.startswith("~/"):
+        raw = str(home) + item[1:]
+    else:
+        raw = item
+    item_lex = Path(os.path.normpath(os.path.abspath(raw)))
+    item_phys = Path(os.path.realpath(raw))
+    for loc in targets:
+        loc_lex = Path(os.path.normpath(os.path.abspath(str(loc))))
+        loc_phys = Path(os.path.realpath(str(loc)))
+        if _paths_overlap(item_lex, loc_lex) or _paths_overlap(item_phys, loc_phys):
+            return True
+    return False
+
+
 class CopyAdapter:
     """Explicit home-relative root, bounded discovery and legacy migration."""
     harness = ""
@@ -107,10 +134,9 @@ class CopyAdapter:
                     pass
             except FileNotFoundError:
                 pass
+        targets = (root, root.parent / ".cpp-skill-install.lock")
         for item in self.deferred:
-            path = Path(item.replace("~/", str(self.home) + "/", 1))
-            if any(path == loc or loc.is_relative_to(path) or path.is_relative_to(loc)
-                   for loc in (root, root.parent / ".cpp-skill-install.lock")):
+            if _deferred_matches(item, self.home, targets):
                 raise AdapterError("surface deferred to its declared manager", state=State.UNMANAGED,
                                    remedy="refresh through the declared surface owner")
         return Policy(root, root / ".cpp-managed/ownership.json", root.parent / ".cpp-skill-install.lock",
@@ -124,10 +150,11 @@ class CopyAdapter:
         raise NotImplementedError
 
     def legacy(self, scope: Scope, exclude: set[str] | None = None) -> set[str]:
-        candidates: list[str] = []
         try:
-            with scope.directory(scope.root) as fd:
-                for name in os.listdir(fd):
+            with scope.directory(scope.root) as root_fd:
+                names = os.listdir(root_fd)
+                result = set()
+                for name in names:
                     if name.startswith(".") or name in (exclude or set()):
                         continue
                     try:
@@ -135,29 +162,44 @@ class CopyAdapter:
                     except AdapterError:
                         continue  # foreign names cannot be CPP package identifiers
                     try:
-                        info = os.stat(name, dir_fd=fd, follow_symlinks=False)
-                    except FileNotFoundError:
+                        entry_info = os.stat(name, dir_fd=root_fd, follow_symlinks=False)
+                    except OSError as exc:
+                        if exc.errno == errno.ENOENT:
+                            continue
+                        raise AdapterError(f"cannot stat package entry {name!r}: {exc}", exit_code=4) from exc
+                    if not stat.S_ISDIR(entry_info.st_mode):
+                        # Unrelated foreign symlinks/files are skipped during legacy discovery;
+                        # expected or managed package symlinks are still refused by the core.
                         continue
-                    # Skip unrelated sibling symlinks and non-directories without following them;
-                    # managed/owned and expected package paths remain strictly refused in snapshot().
-                    if not stat.S_ISDIR(info.st_mode):
-                        continue
-                    candidates.append(name)
+                    try:
+                        pkg_fd = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=root_fd)
+                    except OSError as exc:
+                        if exc.errno in (errno.ELOOP, errno.ENOENT, errno.ENOTDIR):
+                            continue
+                        raise AdapterError(f"cannot open package directory {name!r}: {exc}", exit_code=4) from exc
+                    try:
+                        try:
+                            skill_info = os.stat("SKILL.md", dir_fd=pkg_fd, follow_symlinks=False)
+                        except OSError as exc:
+                            if exc.errno in (errno.ENOENT, errno.ENOTDIR):
+                                continue
+                            raise AdapterError(
+                                f"cannot stat SKILL.md in {name!r}: {exc}", exit_code=4
+                            ) from exc
+                        if not stat.S_ISREG(skill_info.st_mode):
+                            continue
+                    finally:
+                        os.close(pkg_fd)
+                    skill = scope.package(name) / "SKILL.md"
+                    try:
+                        content = scope.read(skill)
+                    except OSError as exc:
+                        raise AdapterError(f"cannot read SKILL.md in {name!r}: {exc}", exit_code=4) from exc
+                    if self.legacy_source(name, content):
+                        result.add(name)
+                return result
         except FileNotFoundError:
             return set()
-        result = set()
-        for name in candidates:
-            pkg = scope.package(name)
-            try:
-                with scope.directory(pkg) as pkg_fd:
-                    skill_info = os.stat("SKILL.md", dir_fd=pkg_fd, follow_symlinks=False)
-            except (FileNotFoundError, AdapterError):
-                continue
-            if not stat.S_ISREG(skill_info.st_mode):
-                continue
-            if self.legacy_source(name, scope.read(pkg / "SKILL.md")):
-                result.add(name)
-        return result
 
     def discover(self, policy: Policy, request: Request) -> Discovery:
         scope = Scope(policy, owner=self.harness)
@@ -240,10 +282,11 @@ def registry(home: Path, selected: tuple[str, ...] = (), deferred: tuple[str, ..
     from .antigravity import AntigravityAdapter
     from .claude import ClaudeAdapter
     from .codex import CodexAdapter
+    from .qwen import QwenAdapter
 
     adapters: list[CopyAdapter | ClaudeLinks] = [
         cls(home, selected=True if cls.harness in selected else None, deferred=deferred)
-        for cls in (ClaudeAdapter, CodexAdapter, AntigravityAdapter)]
+        for cls in (ClaudeAdapter, CodexAdapter, AntigravityAdapter, QwenAdapter)]
     adapters.append(ClaudeLinks(home, source=source, selected=True if "claude-links" in selected else None,
                                 deferred=deferred))
     return adapters

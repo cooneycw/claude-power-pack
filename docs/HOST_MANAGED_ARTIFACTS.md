@@ -227,3 +227,19 @@ Only measured `agy 1.5.30` transports (`stdio` and Streamable HTTP `serverUrl`)
 are accepted; legacy `/sse` and legacy `url` entries report `unsupported-transport`
 (exit 1). Static config fidelity (`current`, exit 0) never implies live server
 health; live health requires a separate nonce-backed JSON-RPC tool call.
+
+## Qwen Code topic and command skills (#2078)
+
+`scripts/cpp-host-update.py` manages Qwen Code skills as Option B managed copies
+(no symlinks) under `~/.qwen/skills/<skill>`, with management state strictly
+below `~/.qwen/skills/.cpp-managed/` (`ownership.json`, transaction work/backup
+records) and advisory lock `~/.qwen/.cpp-skill-install.lock`. Standalone builds
+write into ignored `qwen/skills/` via `scripts/qwen-skill-sync.py`.
+
+`QwenAdapter` never reads or modifies `~/.qwen/` OAuth/credential files or
+`~/.agents/skills/`. Foreign sibling skills under `~/.qwen/skills/` remain
+untouched, hand-edited or colliding packages are preserved while safe packages
+refresh, and legacy unledgered installs require exact-byte match or explicit
+reviewed `--adopt qwen:<package>`. Global rules (`~/.qwen/QWEN.md`) and MCP
+registration (`~/.qwen/settings.json`) are Slice 2; cross-platform `cpp:init` /
+`cpp:update` refresh is Slice 3.
