@@ -118,7 +118,7 @@
       "sha": "-",
       "origin": "local Qwen runner boundary (ask, code-review, exec, status), #2062 and #2079",
       "path": "anchors/blind.py",
-      "sha256": "f3f42fb3954f55da20472398ca5245963444093023418dea30f6bf8be58a0ac0",
+      "sha256": "542977faa47d3d316755f90673aa84550b58b0a550188c50732f59d7498e03a5",
       "why": "Constructed layer-free anchor because qwen-run is new. It skips Ollama health/model checks, read-only policy flags, snapshot, observation, stream/API-error validation, timeout validation, and --receipt refusal (and reports status ready blindly), so every BAD case proves the real gate refuses what an unguarded runner would answer."
     }
   ]

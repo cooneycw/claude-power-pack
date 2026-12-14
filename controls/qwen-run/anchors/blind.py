@@ -40,7 +40,7 @@ if args.command == "status":
         "server": "configured QWEN_OLLAMA_URL (value withheld)",
         "url_configured": True,
         "sandbox_mode": "forced-off",
-        "ollama": {"reachable": True, "version": "0.0.0-blind", "error": None},
+        "ollama": {"reachable": True, "version": "0.40.21", "error": None},
         "model": {
             "configured": model,
             "state": "present",
