@@ -52,7 +52,3 @@ Inspected `scripts/cpp-checkout-freshness.sh` (lines 158-221), `.claude/commands
 | CI environment | not covered - local targeted checks only until authorized gate |
 
 Reader: `/cpp:update` and `/cpp:status` consume `scripts/cpp-checkout-freshness.sh` output, and downstream release builders resolve the fetched `v*` release tag commit locally.
-
-### Post-review addendum
-- Line 15 (`Base SHA`) carried a mistyped tail; the actual `origin/main` / `Run-start` commit recorded on line 13 is `2509507392cab32c720ee938dd0d77bc5d5c0240`. Original Run 1 lines above are retained untouched (append-only record).
-- Negative-control case file `controls/cpp-checkout-freshness/cases/bad-diverged-tag/scenario` was added alongside the planned `controls/cpp-checkout-freshness/control.json` and `controls/cpp-checkout-freshness/run-case.sh` changes.
