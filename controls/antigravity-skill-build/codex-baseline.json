@@ -1894,11 +1894,11 @@
         420
       ],
       "candidate": [
-        "ed51928ebcd5bffd77fa6e38c1e57dd2b593898ae46ef59f3d26617f2c24a4f2",
+        "b17ae1069f2480da04b5f2ec5b9d98ea0e5afece482340c1ccae62aa2a6542d2",
         420
       ],
-      "source_commit": "713c19fcd1ecf37be3ca54830be7f59e74f57687",
-      "reason": "Re-attribute #2057 wave helpers after Pass 3 review fixes"
+      "source_commit": "8b2f5badccbbdfb92a116f1845116f95be91b67a",
+      "reason": "Re-attribute #2057 wave helpers after Pass 4 review fixes"
     },
     "flow-cleanup/scripts/flow-driver-capability.sh": {
       "baseline": [
@@ -1918,11 +1918,11 @@
         493
       ],
       "candidate": [
-        "53223c4943afa8e91ab5bdfe38c6d34a418585ce2409962db841bb895f0b9fc8",
+        "3e5b7e9059909491d4515e63427e7d3a2dffa8a72fa175ada5323e366a07fb71",
         493
       ],
-      "source_commit": "713c19fcd1ecf37be3ca54830be7f59e74f57687",
-      "reason": "Re-attribute #2057 wave helpers after Pass 3 review fixes"
+      "source_commit": "8b2f5badccbbdfb92a116f1845116f95be91b67a",
+      "reason": "Re-attribute #2057 wave helpers after Pass 4 review fixes"
     },
     "flow-cleanup/scripts/flow-wave-registry.sh": {
       "baseline": [
@@ -1930,11 +1930,11 @@
         493
       ],
       "candidate": [
-        "481cab900f68b93c3a810fb4dc67d33e357f6ccad6c8cf1112faa8ee94dc61cf",
+        "d0128d8ad71a94ae3ae090bf1c36c9f5029b408aa0cb074622ca4a6b937769d2",
         493
       ],
-      "source_commit": "713c19fcd1ecf37be3ca54830be7f59e74f57687",
-      "reason": "Re-attribute #2057 wave helpers after Pass 3 review fixes"
+      "source_commit": "8b2f5badccbbdfb92a116f1845116f95be91b67a",
+      "reason": "Re-attribute #2057 wave helpers after Pass 4 review fixes"
     },
     "flow-doctor/scripts/SHA256SUMS": {
       "baseline": [
@@ -2173,11 +2173,11 @@
         420
       ],
       "candidate": [
-        "c2b132565fc195c577c5b9be3bf04cf016cb41825bb10a83e8bdb40622dbfba0",
+        "4acfb2710ff08fca1fc44da94969e42cf98c0960b2362cd72a06b0b972b0581e",
         420
       ],
-      "source_commit": "713c19fcd1ecf37be3ca54830be7f59e74f57687",
-      "reason": "Re-attribute #2057 wave helpers after Pass 3 review fixes"
+      "source_commit": "8b2f5badccbbdfb92a116f1845116f95be91b67a",
+      "reason": "Re-attribute #2057 wave helpers after Pass 4 review fixes"
     },
     "flow-register/scripts/flow-driver-capability.sh": {
       "baseline": [
@@ -2197,11 +2197,11 @@
         493
       ],
       "candidate": [
-        "53223c4943afa8e91ab5bdfe38c6d34a418585ce2409962db841bb895f0b9fc8",
+        "3e5b7e9059909491d4515e63427e7d3a2dffa8a72fa175ada5323e366a07fb71",
         493
       ],
-      "source_commit": "713c19fcd1ecf37be3ca54830be7f59e74f57687",
-      "reason": "Re-attribute #2057 wave helpers after Pass 3 review fixes"
+      "source_commit": "8b2f5badccbbdfb92a116f1845116f95be91b67a",
+      "reason": "Re-attribute #2057 wave helpers after Pass 4 review fixes"
     },
     "flow-register/scripts/flow-wave-registry.sh": {
       "baseline": [
@@ -2209,11 +2209,11 @@
         493
       ],
       "candidate": [
-        "481cab900f68b93c3a810fb4dc67d33e357f6ccad6c8cf1112faa8ee94dc61cf",
+        "d0128d8ad71a94ae3ae090bf1c36c9f5029b408aa0cb074622ca4a6b937769d2",
         493
       ],
-      "source_commit": "713c19fcd1ecf37be3ca54830be7f59e74f57687",
-      "reason": "Re-attribute #2057 wave helpers after Pass 3 review fixes"
+      "source_commit": "8b2f5badccbbdfb92a116f1845116f95be91b67a",
+      "reason": "Re-attribute #2057 wave helpers after Pass 4 review fixes"
     },
     "flow-repair/PROVENANCE.md": {
       "baseline": [
@@ -2317,11 +2317,11 @@
         420
       ],
       "candidate": [
-        "de7fb8317d33188df2990f49f3b19a6199760709b72af154aafa65c2dbec2029",
+        "396e842e251b42f545d0a9aa438c12951601feda7700528ff5b78a63c8c49796",
         420
       ],
-      "source_commit": "713c19fcd1ecf37be3ca54830be7f59e74f57687",
-      "reason": "Re-attribute #2057 wave helpers after Pass 3 review fixes"
+      "source_commit": "8b2f5badccbbdfb92a116f1845116f95be91b67a",
+      "reason": "Re-attribute #2057 wave helpers after Pass 4 review fixes"
     },
     "flow-wave/scripts/flow-driver-capability.sh": {
       "baseline": [
@@ -2341,11 +2341,11 @@
         493
       ],
       "candidate": [
-        "53223c4943afa8e91ab5bdfe38c6d34a418585ce2409962db841bb895f0b9fc8",
+        "3e5b7e9059909491d4515e63427e7d3a2dffa8a72fa175ada5323e366a07fb71",
         493
       ],
-      "source_commit": "713c19fcd1ecf37be3ca54830be7f59e74f57687",
-      "reason": "Re-attribute #2057 wave helpers after Pass 3 review fixes"
+      "source_commit": "8b2f5badccbbdfb92a116f1845116f95be91b67a",
+      "reason": "Re-attribute #2057 wave helpers after Pass 4 review fixes"
     },
     "flow-wave/scripts/flow-wave-registry.sh": {
       "baseline": [
@@ -2353,11 +2353,11 @@
         493
       ],
       "candidate": [
-        "481cab900f68b93c3a810fb4dc67d33e357f6ccad6c8cf1112faa8ee94dc61cf",
+        "d0128d8ad71a94ae3ae090bf1c36c9f5029b408aa0cb074622ca4a6b937769d2",
         493
       ],
-      "source_commit": "713c19fcd1ecf37be3ca54830be7f59e74f57687",
-      "reason": "Re-attribute #2057 wave helpers after Pass 3 review fixes"
+      "source_commit": "8b2f5badccbbdfb92a116f1845116f95be91b67a",
+      "reason": "Re-attribute #2057 wave helpers after Pass 4 review fixes"
     },
     "monthly-create/PROVENANCE.md": {
       "baseline": [
