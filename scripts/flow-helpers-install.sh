@@ -453,6 +453,26 @@ if [[ "$MODE" == "check" ]]; then
             echo "OK $name"
         fi
     done
+    # Paired lib/counter_model/ package for copied bundle installs (#1929).
+    if [[ "$SOURCE_KIND" != "checkout" && -d "$SOURCE_DIR/../lib/counter_model" ]]; then
+        lib_src_dir="$SOURCE_DIR/../lib/counter_model"
+        lib_dest_dir="$HOME_DIR/.claude/lib/counter_model"
+        for src in "$lib_src_dir"/*.py; do
+            [[ -f "$src" ]] || continue
+            b="${src##*/}"
+            dest="$lib_dest_dir/$b"
+            EXAMINED=$((EXAMINED + 1))
+            if [[ ! -e "$dest" ]]; then
+                echo "MISSING lib/counter_model/$b"
+                missing=$((missing + 1))
+            elif ! diff -q "$src" "$dest" >/dev/null 2>&1; then
+                echo "STALE lib/counter_model/$b (installed copy differs from source)"
+                stale=$((stale + 1))
+            else
+                echo "OK lib/counter_model/$b"
+            fi
+        done
+    fi
     # SCANNED NOTHING IS NOT CLEAN (#952, and this script's own new promise that
     # `ok` means a comparison happened). A source directory holding none of the
     # helper names skipped all of them and reported ok - the allowlist length
@@ -542,6 +562,40 @@ for name in "${HELPERS[@]}"; do
         fi
     fi
 done
+
+# Paired lib/counter_model/ package for copied bundle installs (#1929).
+if [[ "$SOURCE_KIND" != "checkout" && -d "$SOURCE_DIR/../lib/counter_model" ]]; then
+    lib_src_dir="$SOURCE_DIR/../lib/counter_model"
+    lib_dest_dir="$HOME_DIR/.claude/lib/counter_model"
+    if ! mkdir -p "$lib_dest_dir"; then
+        echo "flow-helpers-install: cannot create $lib_dest_dir" >&2
+        REASON="target-dir-uncreatable"
+        emit_provenance
+        echo "FLOW_HELPERS: error"
+        exit 2
+    fi
+    for src in "$lib_src_dir"/*.py; do
+        [[ -f "$src" ]] || continue
+        b="${src##*/}"
+        dest="$lib_dest_dir/$b"
+        EXAMINED=$((EXAMINED + 1))
+        if [[ "$FORCE" -eq 0 && -f "$dest" && ! -L "$dest" ]] && diff -q "$src" "$dest" >/dev/null 2>&1; then
+            echo "ok   lib/counter_model/$b (already current)"
+            continue
+        fi
+        rm -f "$dest"
+        if cp "$src" "$dest"; then
+            echo "copy lib/counter_model/$b"
+            changed=$((changed + 1))
+        else
+            echo "flow-helpers-install: failed to copy lib/counter_model/$b" >&2
+            REASON="copy-failed"
+            emit_provenance
+            echo "FLOW_HELPERS: error"
+            exit 2
+        fi
+    done
+fi
 
 if [[ "$EXAMINED" -eq 0 ]]; then
     echo "flow-helpers-install: $SOURCE_DIR holds none of the ${#HELPERS[@]} known" >&2

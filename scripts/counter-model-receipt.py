@@ -35,6 +35,7 @@ Schemas 1-4 retain historical shape validation, without a corpus migration.
 #: NEGATIVE-CONTROL: controls/counter-model-facts
 #: NEGATIVE-CONTROL: controls/counter-model-facts-fetch
 #: NEGATIVE-CONTROL: controls/counter-model-gateway
+#: NEGATIVE-CONTROL: controls/counter-model-adapter
 
 WRITING, VALIDATING, AND ENROLMENT
 ---------------------------------
@@ -66,6 +67,46 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlsplit
+
+_REPO_ROOT = str(Path(__file__).resolve().parents[1])
+if _REPO_ROOT not in sys.path:
+    sys.path.insert(0, _REPO_ROOT)
+
+from lib.counter_model import (  # noqa: E402
+    NO_ROLLOUT_HINT as _NO_ROLLOUT_HINT,
+)
+from lib.counter_model import (  # noqa: E402
+    AdapterRegistry,
+    AdapterRequest,
+    AdapterResult,
+    EvidenceRefused,
+    EvidenceUnknown,
+    build_default_registry,
+)
+from lib.counter_model import (  # noqa: E402
+    bare_model as _bare_model,
+)
+from lib.counter_model import (  # noqa: E402
+    codex_rollout_identity as _codex_rollout_identity,
+)
+from lib.counter_model import (  # noqa: E402
+    default_claude_projects_dir as _default_claude_projects_dir,
+)
+from lib.counter_model import (  # noqa: E402
+    default_codex_sessions_dir as _default_codex_sessions_dir,
+)
+from lib.counter_model import (  # noqa: E402
+    derive_implementer_from_session as _derive_implementer_from_session,
+)
+from lib.counter_model import (  # noqa: E402
+    redact_home_account as _redact_home_account,
+)
+from lib.counter_model import (  # noqa: E402
+    snapshot_jsonl as _snapshot,
+)
+from lib.counter_model import (  # noqa: E402
+    strict_records as _strict_records,
+)
 
 SCHEMA = 1
 # Current scalar writers use schema 2 for extra_passes_reason (#1495).
@@ -1372,232 +1413,9 @@ def _mid_run_read_denials(exec_text: str) -> int:
     return denials
 
 
-def _default_codex_sessions_dir() -> Path:
-    codex_home = os.environ.get("CODEX_HOME")
-    if codex_home:
-        return Path(codex_home) / "sessions"
-    return Path.home() / ".codex" / "sessions"
-
-
-def _eligible_assistant_model(record: object) -> str | None:
-    """The model an assistant-message record declares as its OWN identity.
-
-    ELIGIBILITY IS STRUCTURAL, and that is the whole point of this function
-    (issue #1109). A transcript record is allowed to supply an implementer only
-    when it IS an assistant message and the value is read from the one field
-    where an assistant's own identity lives - `message.model`. Every other
-    `"model"` in the file belongs to something else: the arguments the
-    assistant passed to a tool, a tool result, session metadata. Those describe
-    what was ASKED FOR, never who answered.
-
-    Returns the declared string unchanged - trimming and sentinel handling are
-    the caller's, because "this record declares an identity" and "that identity
-    is real-shaped" are different questions and collapsing them here would hide
-    a sentinel-only transcript behind a no-assistant-records diagnostic.
-    """
-    if not isinstance(record, dict) or record.get("type") != "assistant":
-        return None
-    # A SIDECHAIN record is a sub-agent speaking, not the implementing session
-    # (issue #1269). The current harness writes those to
-    # `<session>/subagents/agent-*.jsonl`, which the stem lookup never opens;
-    # an older layout wrote them INLINE, where the last-wins rule below would
-    # hand the implementer identity to whichever sub-agent answered last.
-    if record.get("isSidechain") is True:
-        return None
-    message = record.get("message")
-    if not isinstance(message, dict):
-        return None
-    model = message.get("model")
-    # A non-string model is not an identity. `isinstance(True, int)` is the
-    # usual trap here; strings have no such alias, so a plain check suffices.
-    return model if isinstance(model, str) else None
-
-
-def _is_harness_synthesised(record: dict) -> bool:
-    """Whether Claude Code wrote this assistant record itself, with no model run.
-
-    The harness records an API error or an interrupt notice as an assistant
-    message with `model: "<synthetic>"` (issue #1615). One such record in a long
-    session used to refuse the whole implementer set, because the #1584 rule
-    refuses any turn whose author is unresolved - rightly, since an unknown
-    author may be a model the receipt would omit.
-
-    This exempts only that one known label, and only when the record's own
-    usage shows no model ran: input and output token counts present, and EVERY
-    number anywhere in usage zero - cache reads and writes included, because a
-    cached prompt is still a model call (counter-model review). A novel
-    sentinel, a blank, or a `<synthetic>` record missing usage or counting any
-    usage stays unresolved and still refuses. On this host all 469
-    `<synthetic>` records had exactly this shape.
-    """
-    message = record.get("message")
-    if _eligible_assistant_model(record) != "<synthetic>" or not isinstance(message, dict):
-        return False
-    usage = message.get("usage")
-    if not isinstance(usage, dict):
-        return False
-    if any(type(usage.get(key)) is not int for key in ("input_tokens", "output_tokens")):
-        return False
-
-    def all_zero(value: object) -> bool:
-        if isinstance(value, dict):
-            return all(all_zero(v) for v in value.values())
-        if isinstance(value, list):
-            return all(all_zero(v) for v in value)
-        if isinstance(value, bool) or value is None or isinstance(value, str):
-            return True
-        if isinstance(value, (int, float)):
-            return value == 0
-        return False
-
-    return all_zero(usage)
-
-
-def _derive_implementer_from_session(
-    session_id: str, projects_dir: Path
-) -> tuple[str | None, str | None]:
-    """Derive the latest real model from the implementing Claude session.
-
-    WHY THIS PARSES INSTEAD OF SEARCHING (issue #1109). This used to regex the
-    whole transcript for `"model": "..."` and keep the last hit. A transcript
-    is not a bag of strings: it also records every tool call the assistant
-    made, arguments included, and some of those arguments are themselves named
-    `model`. On this host `mcp__substrate__add_worker` carries
-    `input.model: "opus"`, so a session whose last action was spawning a worker
-    recorded `claude/opus` as its own implementer - an identity that came out
-    of a REQUEST, not out of the assistant. Worse, deleting the real
-    `message.model` changed nothing: the decoy answered either way, so the
-    absence of an identity was indistinguishable from having one.
-
-    There is deliberately NO fallback to the old scan. A fallback would restore
-    exactly the fabrication this refuses, on the path reached when something has
-    already gone wrong.
-    """
-    try:
-        matches = sorted(
-            path
-            for path in projects_dir.rglob("*.jsonl")
-            if path.stem == session_id and path.is_file()
-        )
-    except OSError as exc:
-        return None, f"cannot search Claude projects directory {projects_dir}: {exc}"
-    if not matches:
-        return None, (
-            f"no transcript matching session_id {session_id!r} under Claude "
-            f"projects directory {projects_dir}"
-        )
-    if len(matches) > 1:
-        return None, (
-            f"multiple transcripts matching session_id {session_id!r} under Claude "
-            f"projects directory {projects_dir}"
-        )
-
-    transcript = matches[0]
-    try:
-        transcript_text = transcript.read_text(encoding="utf-8")
-    except (OSError, UnicodeError) as exc:
-        return None, f"cannot read matching transcript {transcript}: {exc}"
-    records = 0
-    unparseable = 0
-    eligible = 0
-    model = None
-    # `split("\n")`, NEVER `splitlines()` (counter-model review of this change).
-    # JSONL is newline-delimited and `\n` is its only delimiter, but
-    # `str.splitlines()` also breaks on U+0085, U+2028, U+2029, \v, \f and the
-    # ASCII file/group/record separators - every one of which is legal RAW
-    # inside a JSON string. A record whose text merely CONTAINS one would be
-    # torn into fragments, so a single valid assistant turn became "2 records,
-    # 2 unparseable" and a mid-session switch silently reported the OLDER
-    # model: unrelated message content deciding the identity verdict, which is
-    # the exact defect class #1109 exists to close. Not hypothetical - 1 of 120
-    # real transcripts on this host already carries 19 such characters.
-    for line in transcript_text.split("\n"):
-        if not line.strip():
-            continue
-        records += 1
-        try:
-            record = json.loads(line)
-        except ValueError:
-            # A truncated or corrupt line is COUNTED, not silently dropped and
-            # not pattern-matched. The old scan would happily lift a `"model"`
-            # out of a half-written record; a line this parser cannot read is a
-            # line it knows nothing about, and it says so in the census below.
-            unparseable += 1
-            continue
-        declared = _eligible_assistant_model(record)
-        if declared is None:
-            continue
-        eligible += 1
-        value = declared.strip()
-        # THE DOCUMENTED RULE: the LAST eligible assistant model wins, so a
-        # genuine mid-session model switch is preserved rather than pinned to
-        # whatever answered first. Sentinels (`<synthetic>`) and blanks are
-        # declarations without an identity - they are eligible records, so
-        # their presence is reported, but they never overwrite a real value.
-        if value and not value.startswith("<"):
-            model = _bare_model(value)
-    if model is None:
-        return None, (
-            f"matching transcript {transcript} contains no real-shaped model entry "
-            f"(read {records} record(s); {unparseable} unparseable; "
-            f"{eligible} eligible assistant message(s) with a declared model). "
-            f"An implementer is taken only from an assistant message's own "
-            f"'message.model'; nested tool arguments cannot supply one."
-        )
-    return f"claude/{model}", None
-
-
-def _default_claude_projects_dir() -> Path:
-    return Path.home() / ".claude" / "projects"
-
-
-class EvidenceUnknown(ValueError):
-    """Evidence could not establish an identity or reviewed artifact."""
-
-
-class EvidenceRefused(ValueError):
-    """Readable evidence establishes a violated boundary."""
-
-
 def _evidence_error(exc: Exception) -> None:
     verdict = "REFUSED" if isinstance(exc, EvidenceRefused) else "UNKNOWN"
     print(f"COUNTER_MODEL_EVIDENCE: {verdict} - {exc}", file=sys.stderr)
-
-
-def _snapshot(path: Path, root: Path | None = None) -> tuple[dict, list[dict], str]:
-    """Hash exactly the bytes parsed, not a later read of a growing session."""
-    try:
-        raw = path.read_bytes()
-    except OSError as exc:
-        raise EvidenceUnknown(f"cannot read evidence {path}: {exc}") from exc
-    records, error = _strict_records(raw.decode("utf-8"))
-    if error:
-        raise EvidenceUnknown(f"unreadable evidence {path}: {error}")
-    assert records is not None
-    return (
-        {
-            "path": path.relative_to(root).as_posix() if root else path.name,
-            "sha256": hashlib.sha256(raw).hexdigest(),
-            "bytes": len(raw),
-        },
-        records,
-        raw.decode("utf-8"),
-    )
-
-
-#: Appended when NO Codex rollout is found for a thread (issue #1710). It names
-#: a thing to check, not a diagnosis: the three causes read the same from here.
-_NO_ROLLOUT_HINT = (
-    "; first check whether the run was launched with `codex exec --ephemeral`, "
-    "which writes no rollout (re-run it without that flag); a wrong thread id "
-    "or a moved sessions directory reads the same way"
-)
-
-
-def _one(paths: list[Path], description: str) -> Path:
-    if len(paths) != 1:
-        raise EvidenceUnknown(f"expected one {description}, found {len(paths)}")
-    return paths[0]
 
 
 def _codex_stream_thread(records: list[dict]) -> tuple[str | None, str | None]:
@@ -1610,18 +1428,6 @@ def _codex_stream_thread(records: list[dict]) -> tuple[str | None, str | None]:
     if error or runtime != "codex":
         return None, error or "not a Codex stream"
     return ids[0], None
-
-
-def _codex_rollout_identity(records: list[dict], expected: str | None = None) -> str:
-    headers = [r.get("payload") for r in records if r.get("type") == "session_meta"]
-    if len(headers) != 1 or not isinstance(headers[0], dict):
-        raise EvidenceUnknown("rollout requires exactly one session_meta id")
-    ident = headers[0].get("id")
-    if not isinstance(ident, str) or not ident.strip():
-        raise EvidenceUnknown("rollout requires exactly one valid session_meta id")
-    if expected is not None and ident != expected:
-        raise EvidenceUnknown(f"rollout session_meta id {ident!r} does not match selected thread {expected!r}")
-    return ident
 
 
 # Receiver for Kyle #2863. Independently reviewed consumer pins, never values
@@ -1980,6 +1786,15 @@ def _gateway_adapter(args: argparse.Namespace, path: Path) -> tuple[list[str], d
     return [identity], evidence, records
 
 
+def _adapter_registry() -> AdapterRegistry:
+    """Built-in runtime-evidence adapter registry (Claude and Codex; #1929)."""
+    return build_default_registry(
+        codex_implementer_models=rollout_implementer_models,
+        codex_reviewer_model=rollout_turn_model,
+        codex_flow_scope_model=_flow_scope_model,
+    )
+
+
 def _adapter(args: argparse.Namespace, role: str) -> tuple[list[str], dict, list[dict]]:
     """Role-neutral evidence selection. No adapter accepts a model argument."""
     selectors = [
@@ -2017,69 +1832,31 @@ def _adapter(args: argparse.Namespace, role: str) -> tuple[list[str], dict, list
             value, error = _codex_stream_thread(stream)
             if error:
                 raise EvidenceUnknown(error)
-    if runtime == "codex":
-        root = args.codex_sessions_dir or _default_codex_sessions_dir()
-        if kind == "rollout":
-            path = value
-            source, records, text = _snapshot(path)
-            value = _codex_rollout_identity(records)
-        else:
-            rollouts = [p for p in root.rglob("*.jsonl") if p.name.endswith(f"{value}.jsonl")]
-            if not rollouts:
-                raise EvidenceUnknown(f"expected one Codex rollout for {value!r}, found 0{_NO_ROLLOUT_HINT}")
-            path = _one(rollouts, f"Codex rollout for {value!r}")
-            source, records, text = _snapshot(path, root)
-            _codex_rollout_identity(records, value)
-        sources.append(source)
-        flow_scope = None
+    registry = _adapter_registry()
+    if registry.has(runtime):
+        options: dict[str, object] = {
+            "claude_projects_dir": getattr(args, "claude_projects_dir", None),
+            "codex_sessions_dir": getattr(args, "codex_sessions_dir", None),
+        }
         if role == "implementer" and getattr(args, "implementer_flow_run", None):
-            model, flow_scope = _flow_scope_model(text, value, args)
-            models, error = [model], None
-        elif role == "implementer":
-            models, error = rollout_implementer_models(text)
-        else:
-            model, error = rollout_turn_model(text)
-            models = [model] if model else None
-        if error or not models:
-            raise EvidenceUnknown(error or "Codex rollout has no model")
-        evidence = {"thread_id": value, "rollout": source["path"]}
-        if flow_scope:
-            evidence["flow_scope"] = flow_scope
-        identities = [f"codex/{model}" for model in models]
-    elif runtime == "claude":
-        root = args.claude_projects_dir or _default_claude_projects_dir()
-        path = _one([p for p in root.rglob("*.jsonl") if p.stem == value], f"Claude transcript for {value!r}")
-        source, records, text = _snapshot(path, root)
-        sources.append(source)
-        models = set()
-        for record in records:
-            if record.get("type") != "assistant":
-                continue
-            if _is_harness_synthesised(record):
-                continue
-            model = _eligible_assistant_model(record)
-            if model is None or not model.strip() or model.strip().startswith("<"):
-                raise EvidenceUnknown(
-                    "contains no real-shaped model entry; nested tool arguments cannot supply one "
-                    f"(read {len(records)} record(s); 0 unparseable; "
-                    f"{sum(r.get('type') == 'assistant' for r in records)} eligible; "
-                    f"unresolved assistant turn declared model {model!r}, and an unresolved "
-                    "turn is refused rather than dropped)"
-                )
-            models.add(_bare_model(model.strip()))
-        if not models or (role == "reviewer" and len(models) != 1):
-            raise EvidenceUnknown(
-                "contains no real-shaped model entry or has ambiguous reviewer models "
-                f"(read {len(records)} record(s); 0 unparseable; "
-                f"{sum(r.get('type') == 'assistant' for r in records)} eligible)"
-            )
-        identities = [f"claude/{model}" for model in sorted(models)]
-        evidence = {"session_id": value, "transcript": source["path"]}
-    elif runtime == "qwen-code":
+            options["flow_args"] = args
+        result: AdapterResult = registry.derive(
+            runtime,
+            AdapterRequest(
+                role=role,
+                selector_kind=kind,
+                selector_value=value,
+                options=options,
+                pre_sources=tuple(sources),
+                snapshot_fn=_snapshot,
+            ),
+        )
+        return list(result.models), result.evidence, result.records
+    if runtime == "qwen-code":
         root = args.qwen_projects_dir or Path.home() / ".qwen" / "projects"
         model, evidence, error = _derive_qwen_code(stream, root)
-        if error:
-            raise EvidenceUnknown(error)
+        if error or model is None or evidence is None:
+            raise EvidenceUnknown(error or "Qwen evidence unavailable")
         source, records, _ = _snapshot(root / evidence["transcript"], root)
         actual = {r.get("model") for r in records if r.get("type") == "assistant"}
         if actual != {model.removeprefix("qwen-code/")}:
@@ -2090,8 +1867,8 @@ def _adapter(args: argparse.Namespace, role: str) -> tuple[list[str], dict, list
         data_home = os.environ.get("XDG_DATA_HOME") or str(Path.home() / ".local" / "share")
         path = args.opencode_db or Path(data_home) / "opencode" / "opencode.db"
         model, evidence, error = _derive_opencode(stream, path)
-        if error:
-            raise EvidenceUnknown(error)
+        if error or model is None or evidence is None:
+            raise EvidenceUnknown(error or "OpenCode evidence unavailable")
         # A SQLite database can have live WAL pages. Hash the actual selected
         # session rows, not the possibly stale main database file.
         import sqlite3
@@ -2135,58 +1912,6 @@ def _adapter(args: argparse.Namespace, role: str) -> tuple[list[str], dict, list
 
 
 #: The stand-in for the host account in a recorded evidence path.
-HOME_ACCOUNT_PLACEHOLDER = "user"
-
-
-def _redact_home_account(recorded: str, home: Path | None = None) -> str:
-    """Replace the host account's name in a recorded evidence path (issue #1689).
-
-    Claude and Qwen name a project's transcript directory after the session's
-    working directory, so a path relative to the projects directory still
-    begins `-home-<account>-...`. A receipt is committed to a public
-    repository; the account name and home layout of the machine a review ran on
-    are not evidence and do not belong in it. The sha256 beside the path is
-    what identifies the consumed bytes. The recorded path is a pointer for a
-    reader on the producing host, who can still find the file by its session id.
-
-    Only the home directory's own encoding is replaced, wherever it starts a
-    path component: an account name that happens to appear elsewhere in a file
-    name is left alone, because rewriting it would damage a real name.
-    """
-    home = home or Path.home()
-    plain = home.as_posix()
-    if not plain.startswith("/") or home.name in ("", HOME_ACCOUNT_PLACEHOLDER):
-        return recorded
-    neutral = (home.parent / HOME_ACCOUNT_PLACEHOLDER).as_posix()
-    out = recorded.replace(plain, neutral)
-    # Claude encodes EVERY non-alphanumeric character of the working directory
-    # as a dash, not only the separators: the home of `user.name` becomes
-    # `-home-user-name`. Matching only the slash form left such an account in
-    # the record (counter-model review, #1689). Both encodings are tried,
-    # because not every producer is known to share Claude's rule.
-    neutral_encoded = re.sub(r"[^A-Za-z0-9]", "-", neutral)
-    encodings = dict.fromkeys((re.sub(r"[^A-Za-z0-9]", "-", plain), plain.replace("/", "-")))
-    parts = []
-    for part in out.split("/"):
-        for encoded in encodings:
-            if part == encoded or part.startswith(encoded + "-"):
-                part = neutral_encoded + part[len(encoded):]
-                break
-        parts.append(part)
-    return "/".join(parts)
-
-
-#: A trailing context-window tag: `claude-opus-5-5[1m]` is `claude-opus-5-5`
-#: with a larger window, not a second model (issue #1710). Exactly one tag of
-#: digits then `k` or `m`, at the very end, directly after the name.
-_CONTEXT_WINDOW_TAG = re.compile(r"(?<=[^\]\s/])\[[0-9]+[km]\]\Z")
-
-
-def _bare_model(name: str) -> str:
-    """A model name without its context-window tag. Nothing else is removed."""
-    return _CONTEXT_WINDOW_TAG.sub("", name)
-
-
 def _model_key(identity: str) -> str:
     """What two identities are compared by: the model name, without the harness
     prefix and without a context-window tag. Recorded names are not aliases:
@@ -2220,12 +1945,12 @@ def _independence_detail(reviewer: str, implementer: str) -> str:
 
 def _review_inputs(records: list[dict], runtime: str) -> list[tuple[int, str]]:
     """Keep one input per runtime message, with its chronological position."""
+    registry = _adapter_registry()
+    if registry.has(runtime):
+        return registry.get(runtime).review_inputs(records)
     inputs = []
     for index, r in enumerate(records):
-        if runtime == "codex":
-            message = r.get("payload", {}) if r.get("type") == "response_item" else {}
-        else:
-            message = r.get("message", {}) if r.get("type") == "user" else {}
+        message = r.get("message", {}) if r.get("type") == "user" else {}
         if message.get("role") != "user":
             continue
         content = message.get("parts", []) if runtime == "qwen-code" else message.get("content", [])
@@ -2242,141 +1967,25 @@ def _review_inputs(records: list[dict], runtime: str) -> list[tuple[int, str]]:
     return inputs
 
 
-def _codex_exec_command(source: object) -> str | None:
-    """Recognize a direct, awaited shell call whose returned object is emitted.
-
-    This is a deliberately bounded JS grammar, not a search for command-looking
-    substrings. Quoted examples, conditionals, arbitrary text() and transformed
-    results cannot establish which shell call produced the output.
-    """
-    if not isinstance(source, str):
-        return None
-    match = re.fullmatch(
-        r"\s*text\s*\(\s*await\s+tools\.exec_command\s*\(\s*(\{.*\})\s*\)\s*\)\s*;?\s*",
-        source, re.S,
-    )
-    if not match:
-        return None
-    # Tokenize before quoting JS object keys, so key-looking text inside a
-    # string remains untouched. Only JSON values and bare object keys qualify.
-    raw = match.group(1)
-    tokens = []
-    position = 0
-    token = re.compile(
-        r'\s*("(?:[^"\\\x00-\x1f]|\\["\\/bfnrt]|\\u[0-9a-fA-F]{4})*"'
-        r'|[A-Za-z_$][\w$]*|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?|[{}\[\]:,])'
-    )
-    while position < len(raw):
-        part = token.match(raw, position)
-        if not part:
-            if raw[position:].strip():
-                return None
-            break
-        tokens.append(part.group(1))
-        position = part.end()
-    normalized = "".join(
-        json.dumps(value) if re.fullmatch(r"[A-Za-z_$][\w$]*", value)
-        and index + 1 < len(tokens) and tokens[index + 1] == ":" else value
-        for index, value in enumerate(tokens)
-    )
-    try:
-        args = json.loads(normalized)
-    except ValueError:
-        return None
-    return args.get("cmd") if isinstance(args, dict) and isinstance(args.get("cmd"), str) else None
-
-
-def _codex_exec_output(output: object) -> str | None:
-    """Read the captured completed exec envelope and its single shell result."""
-    if (not isinstance(output, list) or len(output) != 2
-            or not all(isinstance(part, dict) and part.get("type") == "input_text"
-                       and isinstance(part.get("text"), str) for part in output)):
-        return None
-    if not re.fullmatch(r"Script completed\nWall time [0-9.]+ seconds\nOutput:\n", output[0]["text"]):
-        return None
-    try:
-        result = json.loads(output[1]["text"])
-    except ValueError:
-        return None
-    if (isinstance(result, dict) and type(result.get("exit_code")) is int
-            and result["exit_code"] == 0 and isinstance(result.get("output"), str)):
-        return result["output"]
-    return None
-
-
 def _review_commands(records: list[dict], runtime: str) -> list[tuple[str, str]]:
     """Supported runtime command/results only, never assistant prose or user text."""
+    registry = _adapter_registry()
+    if registry.has(runtime):
+        return registry.get(runtime).review_commands(records)
     commands = []
     calls: dict[str, str] = {}
-    exec_calls: dict[str, str | None] = {}
 
     def remember(call_id: object, command: object) -> None:
         if not isinstance(call_id, str) or not call_id.strip():
             raise EvidenceUnknown("runtime command requires a nonempty call id")
         if not isinstance(command, str):
             raise EvidenceUnknown("runtime command requires string command text")
-        if call_id in calls or call_id in exec_calls:
+        if call_id in calls:
             raise EvidenceUnknown("ambiguous duplicate pending runtime command id")
         calls[call_id] = command
 
     for r in records:
-        if runtime == "codex":
-            p = r.get("payload", {})
-            if r.get("type") == "response_item" and p.get("type") == "custom_tool_call":
-                command = _codex_exec_command(p.get("input")) if p.get("name") == "exec" else None
-                call_id = p.get("call_id")
-                # Unsupported calls still own their ids. Ignoring one could
-                # attach its output to a supported pending call with that id.
-                remember(call_id, command if command is not None else "")
-                calls.pop(call_id)
-                exec_calls[call_id] = command
-                continue
-            if r.get("type") == "response_item" and p.get("type") == "custom_tool_call_output":
-                command = exec_calls.pop(p.get("call_id"), None)
-                output = _codex_exec_output(p.get("output"))
-                if command is not None and output is not None:
-                    commands.append((command, output))
-                continue
-            if (
-                r.get("type") == "response_item"
-                and p.get("type") == "function_call"
-                and p.get("name") in ("exec_command", "functions.exec_command", "shell_command")
-            ):
-                try:
-                    arg = json.loads(p["arguments"])
-                except (KeyError, ValueError, TypeError):
-                    continue
-                remember(p.get("call_id"), arg.get("cmd", arg.get("command")))
-            elif (
-                r.get("type") == "response_item"
-                and p.get("type") == "function_call_output"
-                and p.get("call_id") in calls
-            ):
-                command = calls.pop(p["call_id"])
-                out = p.get("output")
-                if isinstance(out, str):
-                    try:
-                        result = json.loads(out)
-                    except ValueError:
-                        result = None
-                    if (
-                        isinstance(result, dict)
-                        and type(result.get("exit_code")) is int and result["exit_code"] == 0
-                        and isinstance(result.get("output"), str)
-                    ):
-                        commands.append((command, result["output"]))
-            elif r.get("type") == "event_msg":
-                item = p.get("item", {})
-                argv = item.get("command")
-                if (
-                    item.get("type") == "CommandExecution"
-                    and type(item.get("exit_code")) is int and item["exit_code"] == 0
-                    and isinstance(argv, list)
-                    and len(argv) == 3
-                    and argv[:2] == ["/bin/bash", "-lc"]
-                ):
-                    commands.append((argv[2], item.get("aggregated_output", "")))
-        elif runtime == "qwen-code":
+        if runtime == "qwen-code":
             for part in r.get("message", {}).get("parts", []):
                 call = part.get("functionCall", {})
                 if r.get("type") == "assistant" and call.get("name") == "run_shell_command":
@@ -2390,26 +1999,6 @@ def _review_commands(records: list[dict], runtime: str) -> list[tuple[str, str]]
                     matched = re.search(r"\nOutput: (.*?)\nError: \(none\)\nExit Code: 0\n", output, re.S)
                     if result.get("status") == "success" and matched:
                         commands.append((command, matched.group(1)))
-        elif runtime == "claude":
-            message = r.get("message", {})
-            for part in message.get("content", []) if isinstance(message.get("content"), list) else []:
-                if not isinstance(part, dict):
-                    continue
-                if (
-                    r.get("type") == "assistant"
-                    and part.get("type") == "tool_use"
-                    and part.get("name") in ("Bash", "run_shell_command")
-                ):
-                    remember(part.get("id"), part.get("input", {}).get("command"))
-                elif (
-                    r.get("type") == "user"
-                    and part.get("type") == "tool_result"
-                    and part.get("tool_use_id") in calls
-                ):
-                    command = calls.pop(part["tool_use_id"])
-                    content = part.get("content")
-                    if not part.get("is_error") and isinstance(content, str):
-                        commands.append((command, content))
         elif runtime == "opencode" and r.get("type") == "tool_use":
             p = r.get("part", {})
             state = p.get("state", {})
@@ -2424,10 +2013,10 @@ def _review_commands(records: list[dict], runtime: str) -> list[tuple[str, str]]
 
 
 def _review_report_text(record: dict, runtime: str) -> str:
-    if runtime == "codex":
-        message = record.get("payload", {}) if record.get("type") == "response_item" else {}
-        content = message.get("content", []) if message.get("role") == "assistant" else []
-    elif runtime == "opencode":
+    registry = _adapter_registry()
+    if registry.has(runtime):
+        return registry.get(runtime).review_report_text(record)
+    if runtime == "opencode":
         content = [record.get("part", {})] if record.get("type") == "text" else []
     else:
         message = record.get("message", {}) if record.get("type") == "assistant" else {}
@@ -3830,27 +3419,6 @@ def _stream_records(text: str) -> tuple[list[dict], int]:
         else:
             damaged += 1
     return records, damaged
-
-
-def _strict_records(text: str) -> tuple[list[dict] | None, str | None]:
-    """Every non-blank line a JSON object, or a refusal (counter-model review).
-
-    For a PERSISTED record (Qwen Code's transcript), not a stream: no stderr is
-    written into it, so there is nothing to skip, and a damaged line - whatever
-    it starts with - could have been an assistant record naming another model.
-    """
-    records: list[dict] = []
-    for number, line in enumerate(text.split("\n"), start=1):
-        if not line.strip():
-            continue
-        try:
-            record = json.loads(line)
-        except ValueError:
-            return None, f"line {number} is not JSON"
-        if not isinstance(record, dict):
-            return None, f"line {number} is not a JSON object"
-        records.append(record)
-    return records, None
 
 
 #: Session identifiers as each harness writes them (measured): Qwen Code a UUID,

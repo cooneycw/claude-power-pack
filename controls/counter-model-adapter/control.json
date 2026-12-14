@@ -1,0 +1,55 @@
+{
+  "gate": "scripts/counter-model-receipt.py",
+  "invocation": [
+    "python3",
+    "controls/counter-model-adapter/run-case.py",
+    "{case}",
+    "{gate}"
+  ],
+  "good_exit": 0,
+  "good_signal": "^COUNTER_MODEL_ADAPTER_CONTROL: GOOD$",
+  "detect_signal": "^COUNTER_MODEL_ADAPTER_CONTROL: BAD$",
+  "limits": "Offline contract control for the lib/counter_model/ runtime-evidence adapter interface (#1929) loaded through scripts/counter-model-receipt.py. Proves that genuine Claude and Codex fixtures succeed through AdapterRegistry, while an adapter returning an unobserved/fabricated identity (missing sources, zero sha256, or caller-supplied model option) is refused (EvidenceRefused) and an absent/unavailable adapter reports UNKNOWN (EvidenceUnknown), never success. Does not exercise live harness CLIs, git artifact binding, or full end-to-end receipt enrolment (covered by sibling controls and tests/test_counter_model_adapter.py).",
+  "cases": [
+    {
+      "name": "good-claude",
+      "input": "cases/good-claude",
+      "expect": "GOOD"
+    },
+    {
+      "name": "good-codex",
+      "input": "cases/good-codex",
+      "expect": "GOOD"
+    },
+    {
+      "name": "bad-fabricated-no-source",
+      "input": "cases/bad-fabricated-no-source",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-fabricated-caller-model",
+      "input": "cases/bad-fabricated-caller-model",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-fabricated-zero-sha",
+      "input": "cases/bad-fabricated-zero-sha",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-unavailable-adapter",
+      "input": "cases/bad-unavailable-adapter",
+      "expect": "BAD"
+    }
+  ],
+  "anchors": [
+    {
+      "kind": "constructed",
+      "sha": "-",
+      "origin": "new generic runtime-evidence adapter interface, #1929",
+      "path": "anchors/blind.py",
+      "sha256": "9b1cff4bc640a87e0e9700f7b56f8afdc98de90a7e3694255e382348be333ab8",
+      "why": "Omits anti-fabrication source/option verification and falls back to a fabricated identity on absent adapters, so it agrees on GOOD cases and misses every BAD case."
+    }
+  ]
+}

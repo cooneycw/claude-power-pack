@@ -1,0 +1,340 @@
+"""Generic runtime-evidence adapter contract for counter-model receipts (#1929).
+
+ADR 0014 requires a shared adapter seam before harness-specific adapters (such as
+AGY in #1886 or pi in #1903) are added. This module owns ONLY the minimal
+contract, fail-closed registry, shared JSONL snapshot/redaction helpers, and
+anti-fabrication verification.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Protocol, runtime_checkable
+
+HOME_ACCOUNT_PLACEHOLDER = "user"
+VALID_ROLES = frozenset({"implementer", "reviewer"})
+# No adapter may accept a caller-supplied model or identity string.
+FORBIDDEN_OPTION_KEYS = frozenset({
+    "model",
+    "models",
+    "identity",
+    "identities",
+    "implementer",
+    "implementers",
+    "reviewer",
+})
+_SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
+_ZERO_SHA256 = "0" * 64
+#: A trailing context-window tag: `claude-opus-5-5[1m]` is `claude-opus-5-5`
+#: with a larger window, not a second model (issue #1710).
+_CONTEXT_WINDOW_TAG = re.compile(r"(?<=[^\]\s/])\[[0-9]+[km]\]\Z")
+_REDACT_POINTER_KEYS = ("transcript", "rollout", "database", "exec_log")
+
+
+class EvidenceUnknown(ValueError):
+    """Evidence could not establish an identity, adapter, or reviewed artifact."""
+
+
+class EvidenceRefused(ValueError):
+    """Readable evidence establishes a violated boundary or fabricated claim."""
+
+
+SnapshotFn = Callable[[Path, Path | None], tuple[dict[str, Any], list[dict[str, Any]], str]]
+
+
+def strict_records(text: str) -> tuple[list[dict[str, Any]] | None, str | None]:
+    """Every non-blank line a JSON object, or a refusal."""
+    records: list[dict[str, Any]] = []
+    for number, line in enumerate(text.split("\n"), start=1):
+        if not line.strip():
+            continue
+        try:
+            record = json.loads(line)
+        except ValueError:
+            return None, f"line {number} is not JSON"
+        if not isinstance(record, dict):
+            return None, f"line {number} is not a JSON object"
+        records.append(record)
+    return records, None
+
+
+def snapshot_jsonl(path: Path, root: Path | None = None) -> tuple[dict[str, Any], list[dict[str, Any]], str]:
+    """Hash exactly the bytes parsed, not a later read of a growing session."""
+    try:
+        raw = path.read_bytes()
+    except OSError as exc:
+        raise EvidenceUnknown(f"cannot read evidence {path}: {exc}") from exc
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeError as exc:
+        raise EvidenceUnknown(f"unreadable evidence {path}: {exc}") from exc
+    records, error = strict_records(text)
+    if error:
+        raise EvidenceUnknown(f"unreadable evidence {path}: {error}")
+    assert records is not None
+    return (
+        {
+            "path": path.relative_to(root).as_posix() if root else path.name,
+            "sha256": hashlib.sha256(raw).hexdigest(),
+            "bytes": len(raw),
+        },
+        records,
+        text,
+    )
+
+
+def select_one(paths: list[Path], description: str) -> Path:
+    """Require exactly one matching evidence file; zero or many is UNKNOWN."""
+    if len(paths) != 1:
+        raise EvidenceUnknown(f"expected one {description}, found {len(paths)}")
+    return paths[0]
+
+
+def bare_model(name: str) -> str:
+    """A model name without its trailing context-window tag."""
+    return _CONTEXT_WINDOW_TAG.sub("", name)
+
+
+def redact_home_account(recorded: str, home: Path | None = None) -> str:
+    """Replace the host account's name in a recorded evidence path (issue #1689)."""
+    home = home or Path.home()
+    plain = home.as_posix()
+    if not plain.startswith("/") or home.name in ("", HOME_ACCOUNT_PLACEHOLDER):
+        return recorded
+    neutral = (home.parent / HOME_ACCOUNT_PLACEHOLDER).as_posix()
+    out = recorded.replace(plain, neutral)
+    neutral_encoded = re.sub(r"[^A-Za-z0-9]", "-", neutral)
+    encodings = dict.fromkeys((re.sub(r"[^A-Za-z0-9]", "-", plain), plain.replace("/", "-")))
+    parts = []
+    for part in out.split("/"):
+        for encoded in encodings:
+            if part == encoded or part.startswith(encoded + "-"):
+                part = neutral_encoded + part[len(encoded):]
+                break
+        parts.append(part)
+    return "/".join(parts)
+
+
+@dataclass(frozen=True)
+class AdapterRequest:
+    """Role-neutral evidence lookup request; never carries a caller model."""
+
+    role: str
+    selector_kind: str
+    selector_value: Any
+    options: Mapping[str, Any] = field(default_factory=dict)
+    pre_sources: tuple[dict[str, Any], ...] = ()
+    snapshot_fn: SnapshotFn = snapshot_jsonl
+
+
+@dataclass(frozen=True)
+class AdapterResult:
+    """Observed runtime identity, provenance pointers, and parsed records."""
+
+    runtime: str
+    kind: str
+    models: tuple[str, ...]
+    evidence: dict[str, Any]
+    records: list[dict[str, Any]]
+    sources: tuple[dict[str, Any], ...]
+
+
+@runtime_checkable
+class RuntimeEvidenceAdapter(Protocol):
+    """Contract every counter-model runtime-evidence harness adapter implements."""
+
+    runtime: str
+    supported_roles: frozenset[str]
+    selector_kinds: frozenset[str]
+
+    def derive(self, request: AdapterRequest) -> AdapterResult:
+        """Read runtime artifacts and derive model identities + provenance."""
+        ...
+
+    def review_inputs(self, records: list[dict[str, Any]]) -> list[tuple[int, str]]:
+        """Extract chronological user prompt texts for artifact binding."""
+        ...
+
+    def review_commands(self, records: list[dict[str, Any]]) -> list[tuple[str, str]]:
+        """Extract verified shell command/output pairs from runtime records."""
+        ...
+
+    def review_report_text(self, record: dict[str, Any]) -> str:
+        """Extract assistant report text from one parsed runtime record."""
+        ...
+
+
+def _validate_observed_source(source: object) -> dict[str, Any]:
+    if not isinstance(source, dict):
+        raise EvidenceRefused("adapter source entry must be a mapping")
+    path = source.get("path")
+    sha = source.get("sha256")
+    size = source.get("bytes")
+    if not isinstance(path, str) or not path.strip():
+        raise EvidenceRefused("adapter source must record an observed non-empty path")
+    if not isinstance(sha, str) or not _SHA256_RE.fullmatch(sha) or sha == _ZERO_SHA256:
+        raise EvidenceRefused(
+            "adapter source must record a non-zero 64-hex sha256 over observed runtime bytes"
+        )
+    if type(size) is not int or size <= 0:
+        raise EvidenceRefused("adapter source must record a positive byte count over observed bytes")
+    return dict(source)
+
+
+def _validate_identity(identity: object, runtime: str) -> str:
+    if not isinstance(identity, str) or not identity.strip():
+        raise EvidenceRefused("adapter returned a blank or non-string model identity")
+    prefix = f"{runtime}/"
+    if not identity.startswith(prefix):
+        raise EvidenceRefused(
+            f"adapter for {runtime!r} returned identity {identity!r} outside its runtime prefix"
+        )
+    tail = identity[len(prefix):].strip()
+    if not tail or tail.startswith("<") or tail != identity[len(prefix):]:
+        raise EvidenceRefused(
+            f"adapter for {runtime!r} returned sentinel or malformed identity {identity!r}"
+        )
+    return identity
+
+
+def verify_adapter_result(
+    result: AdapterResult,
+    request: AdapterRequest,
+    *,
+    expected_runtime: str | None = None,
+    home: Path | None = None,
+) -> AdapterResult:
+    """Enforce the anti-fabrication contract on every adapter output."""
+    if not isinstance(result, AdapterResult):
+        raise EvidenceRefused("adapter must return an AdapterResult")
+    if request.role not in VALID_ROLES:
+        raise EvidenceRefused(f"unsupported evidence role {request.role!r}")
+    forbidden = sorted(FORBIDDEN_OPTION_KEYS.intersection(request.options))
+    if forbidden:
+        raise EvidenceRefused(
+            f"adapters never accept caller-supplied identity option(s): {', '.join(forbidden)}"
+        )
+    if not isinstance(result.runtime, str) or not result.runtime.strip():
+        raise EvidenceRefused("adapter result must declare a non-empty runtime name")
+    if expected_runtime is not None and result.runtime != expected_runtime:
+        raise EvidenceRefused(
+            f"adapter for {expected_runtime!r} returned mismatched runtime {result.runtime!r}"
+        )
+    if not isinstance(result.models, tuple) or not result.models:
+        raise EvidenceRefused(
+            f"adapter for {result.runtime!r} returned no derived model identity"
+        )
+    models = tuple(_validate_identity(item, result.runtime) for item in result.models)
+    if request.role == "reviewer" and len(models) != 1:
+        raise EvidenceUnknown(
+            f"reviewer evidence for {result.runtime!r} must resolve exactly one model, "
+            f"got {len(models)}"
+        )
+    if not isinstance(result.sources, tuple) or not result.sources:
+        raise EvidenceRefused(
+            f"adapter for {result.runtime!r} answered an identity with no observed runtime source"
+        )
+    sources = tuple(_validate_observed_source(src) for src in result.sources)
+    if not isinstance(result.records, list):
+        raise EvidenceRefused(f"adapter for {result.runtime!r} must return parsed record list")
+    if not isinstance(result.evidence, dict):
+        raise EvidenceRefused(f"adapter for {result.runtime!r} must return an evidence mapping")
+
+    evidence = dict(result.evidence)
+    if "runtime" in evidence and evidence["runtime"] != result.runtime:
+        raise EvidenceRefused("adapter evidence runtime disagrees with AdapterResult.runtime")
+    if "models" in evidence and list(evidence["models"]) != list(models):
+        raise EvidenceRefused("adapter evidence models disagree with AdapterResult.models")
+    if "kind" in evidence and evidence["kind"] != result.kind:
+        raise EvidenceRefused("adapter evidence kind disagrees with AdapterResult.kind")
+
+    redacted_sources = []
+    for src in sources:
+        redacted = dict(src)
+        redacted["path"] = redact_home_account(redacted["path"], home=home)
+        redacted_sources.append(redacted)
+    evidence.update({
+        "kind": result.kind,
+        "runtime": result.runtime,
+        "models": list(models),
+        "sources": redacted_sources,
+    })
+    if result.kind == "exec_log":
+        evidence["exec_log"] = redacted_sources[0]["path"]
+    for pointer in _REDACT_POINTER_KEYS:
+        if isinstance(evidence.get(pointer), str):
+            evidence[pointer] = redact_home_account(evidence[pointer], home=home)
+
+    return AdapterResult(
+        runtime=result.runtime,
+        kind=result.kind,
+        models=models,
+        evidence=evidence,
+        records=result.records,
+        sources=tuple(redacted_sources),
+    )
+
+
+class AdapterRegistry:
+    """Fail-closed registry of counter-model runtime-evidence adapters."""
+
+    def __init__(self, adapters: tuple[RuntimeEvidenceAdapter, ...] = ()) -> None:
+        self._adapters: dict[str, RuntimeEvidenceAdapter] = {}
+        for adapter in adapters:
+            self.register(adapter)
+
+    def register(self, adapter: RuntimeEvidenceAdapter) -> None:
+        runtime = getattr(adapter, "runtime", "")
+        if not isinstance(runtime, str) or not runtime.strip():
+            raise EvidenceRefused("cannot register an adapter without a non-empty runtime name")
+        if runtime in self._adapters:
+            raise EvidenceRefused(f"runtime evidence adapter already registered for {runtime!r}")
+        self._adapters[runtime] = adapter
+
+    def has(self, runtime: str) -> bool:
+        return runtime in self._adapters
+
+    def runtimes(self) -> tuple[str, ...]:
+        return tuple(sorted(self._adapters))
+
+    def get(self, runtime: str) -> RuntimeEvidenceAdapter:
+        adapter = self._adapters.get(runtime)
+        if adapter is None:
+            raise EvidenceUnknown(f"runtime evidence adapter unavailable for {runtime!r}")
+        return adapter
+
+    def derive(
+        self,
+        runtime: str,
+        request: AdapterRequest,
+        *,
+        home: Path | None = None,
+    ) -> AdapterResult:
+        if request.role not in VALID_ROLES:
+            raise EvidenceRefused(f"unsupported evidence role {request.role!r}")
+        forbidden = sorted(FORBIDDEN_OPTION_KEYS.intersection(request.options))
+        if forbidden:
+            raise EvidenceRefused(
+                f"adapters never accept caller-supplied identity option(s): {', '.join(forbidden)}"
+            )
+        adapter = self.get(runtime)
+        if request.role not in adapter.supported_roles:
+            raise EvidenceRefused(
+                f"adapter for {runtime!r} does not support role {request.role!r}"
+            )
+        if request.selector_kind not in adapter.selector_kinds:
+            raise EvidenceRefused(
+                f"adapter for {runtime!r} does not support selector {request.selector_kind!r}"
+            )
+        raw_result = adapter.derive(request)
+        return verify_adapter_result(
+            raw_result,
+            request,
+            expected_runtime=runtime,
+            home=home,
+        )

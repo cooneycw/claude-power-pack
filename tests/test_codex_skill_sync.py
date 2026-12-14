@@ -2494,10 +2494,10 @@ def test_flow_checks_lib_closure_is_the_three_files_it_actually_runs():
     (commit 3672b12), which bundles all 29 `lib/cicd/*.py` files for these
     two scripts.
 
-    #2036 adds exactly one real runtime import: the receipt writer's
-    gateway-log adapter executes `import lib.copilot` (`_copilot_library`), so
-    `lib/copilot.py` is in the closure. The point of the test is unchanged -
-    the cicd half is still three files, never the whole package.
+    #2036 adds `lib/copilot.py` for the gateway-log adapter, and #1929 extracts
+    the minimal Claude/Codex runtime-evidence adapter interface into
+    `lib/counter_model/` (4 files). The point of the test is unchanged - the
+    cicd half is still three files, never the whole package.
     """
     mod = codex_skill_sync
     got = mod.find_bundled_libs(["execution-evidence-verify.py", "counter-model-receipt.py"])
@@ -2506,6 +2506,10 @@ def test_flow_checks_lib_closure_is_the_three_files_it_actually_runs():
         "lib/cicd/evidence.py",
         "lib/cicd/state.py",
         "lib/copilot.py",
+        "lib/counter_model/__init__.py",
+        "lib/counter_model/adapter.py",
+        "lib/counter_model/claude.py",
+        "lib/counter_model/codex.py",
     }, f"the minimal runtime closure changed shape; got {sorted(got)}"
 
 
