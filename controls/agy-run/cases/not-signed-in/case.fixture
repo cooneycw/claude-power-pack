@@ -1,0 +1,1 @@
+{"case":"not-signed-in","scenario":{"login_status":1,"login_stderr":"Error: not signed in; run 'agy login' to sign in\nPLANTED-LOGIN-STDERR-SECRET\n"},"refusal":"agy is not signed in on this host; sign in interactively with agy, then retry","forbid_refusal":["PLANTED-LOGIN-STDERR-SECRET","run 'agy login'"],"witness":"no-model-run"}
