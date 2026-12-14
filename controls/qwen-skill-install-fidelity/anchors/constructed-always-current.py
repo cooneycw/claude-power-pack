@@ -30,9 +30,9 @@ for name in INCLUDED:
     is_qwen = name == "qwen"
     stage = {
         "state": "current" if is_qwen else "not-applicable",
-        "expected_packages": 31 if is_qwen else 0,
-        "expected_members": 45 if is_qwen else 0,
-        "examined_members": 45 if is_qwen else 0,
+        "expected_packages": 33 if is_qwen else 0,
+        "expected_members": 47 if is_qwen else 0,
+        "examined_members": 47 if is_qwen else 0,
         "conflicts": [],
         "reason": "",
     }

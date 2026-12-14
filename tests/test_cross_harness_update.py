@@ -264,7 +264,7 @@ def test_cpp_init_and_update_command_surfaces_accounted_across_all_four_harnesse
     codex_sync_src = (ROOT / "scripts" / "codex-skill-sync.py").read_text(encoding="utf-8")
     assert '"cpp": {"init.md", "status.md", "update.md"}' in codex_sync_src
 
-    # 3. AGY and Qwen inventories classify every command cleanly (including cpp/init and cpp/update)
+    # 3. AGY and Qwen BOTH package and install cpp-init and cpp-update skills containing scripts/cpp-host-update.py
     head = subprocess.run(
         ["git", "-C", str(clean_source), "rev-parse", "HEAD"],
         env=isolated_git_environment(),
@@ -274,11 +274,33 @@ def test_cpp_init_and_update_command_surfaces_accounted_across_all_four_harnesse
     ).stdout.strip()
     keys = qwen_commands.command_keys(Snapshot(Revision(head, clean_source)).files)
     assert {"cpp/init", "cpp/update"} <= keys
+    assert {"cpp/init", "cpp/update"} <= set(qwen_commands.PACKAGED)
+    assert {"cpp/init", "cpp/update"} <= set(agy_commands.PACKAGED)
     assert agy_commands.inventory_errors(
         keys, agy_commands.PACKAGED, agy_commands.UNAVAILABLE, agy_commands.FAMILY_UNAVAILABLE
     ) == []
     assert qwen_commands.inventory_errors(
         keys, qwen_commands.PACKAGED, qwen_commands.UNAVAILABLE, qwen_commands.FAMILY_UNAVAILABLE
     ) == []
+
+    home = tmp_path / "home-agy-qwen-cpp-skills"
+    home.mkdir()
+    ref = _run_updater(
+        clean_source,
+        home,
+        "refresh",
+        "--select",
+        "antigravity",
+        "--select",
+        "qwen",
+        "--only-selected",
+    )
+    assert ref.returncode == 0, ref.stdout + ref.stderr
+    for skill_root in (home / ".gemini" / "config" / "skills", home / ".qwen" / "skills"):
+        for skill in ("cpp-init", "cpp-update"):
+            skill_md = skill_root / skill / "SKILL.md"
+            assert skill_md.is_file(), f"missing installed skill {skill_md}"
+            text = skill_md.read_text(encoding="utf-8")
+            assert "scripts/cpp-host-update.py" in text, f"{skill_md} missing shared updater reference"
     # Confirm codex_out didn't touch the checkout
     assert shutil.which("git") is not None

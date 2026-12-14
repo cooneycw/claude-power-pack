@@ -2910,3 +2910,52 @@ def test_qwen_explicit_deselection_preserved_on_reader_unavailable_and_malformed
     doc_bad = json.loads(proc_bad.stdout)
     assert doc_bad["qwen_skills"]["state"] == "unknown", doc_bad
     assert doc_bad["qwen_skills"]["selected"] is False, doc_bad
+
+    # 3. Reader emits state=unknown, exit_code=4, selected=true under --qwen-selected no -> selected stays False
+    checkout_unk = _make_checkout(tmp_path / "checkout-unk")
+    home_unk = tmp_path / "home-unk"
+    (home_unk / ".qwen" / "skills").mkdir(parents=True)
+    unk_payload = json.dumps(
+        {
+            "exit_code": 4,
+            "revision": "abc1234",
+            "coverage": "qwen-host-unexamined",
+            "results": [
+                {
+                    "harness": "qwen",
+                    "selected": True,
+                    "exit_code": 4,
+                    "revision": "abc1234",
+                    "reason": "synthetic unknown",
+                    "after": {
+                        "state": "unknown",
+                        "expected_packages": 0,
+                        "expected_members": 0,
+                        "examined_members": 0,
+                        "conflicts": [],
+                    },
+                }
+            ],
+        }
+    )
+    fake_unk = checkout_unk / "scripts" / "qwen-skill-sync.py"
+    fake_unk.write_text(f"import sys\nprint({unk_payload!r})\nsys.exit(4)\n", encoding="utf-8")
+    fake_unk.chmod(0o755)
+    env_unk = {
+        "PATH": os.environ["PATH"],
+        "HOME": str(home_unk),
+        "CPP_INSTALL_DRIFT_HOME": str(home_unk),
+        "CPP_INSTALL_DRIFT_CHECKOUT": str(checkout_unk),
+        "PYTHONOPTIMIZE": "1",
+    }
+    proc_unk = subprocess.run(
+        ["bash", str(SCRIPT), "--json", "--qwen-selected", "no"],
+        env=env_unk,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc_unk.returncode == 0, proc_unk.stderr
+    doc_unk = json.loads(proc_unk.stdout)
+    assert doc_unk["qwen_skills"]["state"] == "unknown", doc_unk
+    assert doc_unk["qwen_skills"]["selected"] is False, doc_unk

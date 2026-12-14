@@ -542,7 +542,7 @@ try:
     if req_sel == "yes" and state != "unknown":
         require(selected is True)
     elif req_sel == "no":
-        require(state in ("not-applicable", "unknown") and (state == "unknown" or selected is False))
+        require(state in ("not-applicable", "unknown") and selected is False)
     if state == "current":
         require(
             selected

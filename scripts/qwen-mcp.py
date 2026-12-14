@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-#: HOST-SURFACE: ~/.qwen/settings.json owner=cpp write=merge certified=authored mode=--merge
-#: HOST-SURFACE: ~/.qwen/.cpp-managed/mcp-ownership.json owner=cpp write=replace certified=authored mode=--merge
+#: HOST-SURFACE: ~/.qwen/settings.json owner=cpp write=merge certified=observed mode=--merge
+#: HOST-SURFACE: ~/.qwen/.cpp-managed owner=cpp write=mkdir certified=observed mode=--merge
+#: HOST-SURFACE: ~/.qwen/.cpp-managed/mcp-ownership.json owner=cpp write=replace certified=observed mode=--merge
 #: HOST-SURFACE: ~/.qwen/.cpp-managed/backups owner=cpp write=copy certified=authored mode=--merge --adopt
-#: HOST-SURFACE: ~/.qwen/.cpp-skill-install.lock owner=cpp write=append certified=authored mode=--merge
-#: HOST-SURFACE: ~/.qwen owner=cpp write=mkdir certified=authored mode=--merge
+#: HOST-SURFACE: ~/.qwen/.cpp-skill-install.lock owner=cpp write=append certified=observed mode=--merge
+#: HOST-SURFACE: ~/.qwen owner=cpp write=mkdir certified=observed mode=--merge
 """Key-scoped Qwen Code MCP registration and drift check for `~/.qwen/settings.json` (#2078).
 
 Preserves all unrelated top-level keys and foreign `mcpServers` entries untouched.

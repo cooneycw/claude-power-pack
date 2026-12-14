@@ -68,6 +68,8 @@ def _make_clean_cpp_snapshot(tmp_path: Path) -> tuple[Path, str]:
         "lib/host_update/host.py",
         "lib/host_update/qwen.py",
         "lib/qwen_mcp.py",
+        "lib/qwen_commands.py",
+        "lib/antigravity_commands.py",
         ".claude/commands/cpp/init.md",
         ".claude/commands/cpp/update.md",
         ".claude/commands/cpp/status.md",
@@ -414,3 +416,97 @@ def test_qwen_receipt_control_rejects_blind_status_under_pythonoptimize(tmp_path
     )
     assert blind_proc.returncode == 0
     assert "CPP Installation Complete" in blind_proc.stdout
+
+
+@requires_bash_git
+def test_qwen_init_succeeds_with_preexisting_foreign_only_settings_json(tmp_path: Path) -> None:
+    """Codex Pass 3 F1: foreign-only ~/.qwen/settings.json never blocks Qwen skills/global-rules install."""
+    cpp_src, rev = _make_clean_cpp_snapshot(tmp_path)
+    home = tmp_path / "home"
+    (home / ".claude").mkdir(parents=True)
+    (home / ".claude/CLAUDE.md").write_text("# Source CLAUDE.md\n", encoding="utf-8")
+    (home / ".qwen").mkdir(parents=True)
+    foreign_raw = '{"theme": "default"}\n'
+    (home / ".qwen/settings.json").write_text(foreign_raw, encoding="utf-8")
+    project = tmp_path / "project"
+    project.mkdir()
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
+
+    plan = json.loads(subprocess.check_output(
+        [sys.executable, str(cpp_src / "scripts/cpp-install-receipt.py"), "plan", "--capabilities", '["qwen"]'],
+        text=True, timeout=15,
+    ))
+    _, shell2 = _run_two_shell_qwen_init(project, home, scratch, cpp_src, rev, plan, _base_qwen_steps())
+    assert shell2 is not None and shell2.returncode == 0, shell2
+    assert "CPP Installation Complete" in shell2.stdout
+    rcpt = json.loads((project / ".claude/cpp-install.json").read_text(encoding="utf-8"))
+    by_step = {row["step"]: row["outcome"] for row in rcpt["steps"]}
+    assert by_step["qwen-skills"] == "installed"
+    assert by_step["qwen-global-rules"] == "installed"
+    assert (home / ".qwen/settings.json").read_text(encoding="utf-8") == foreign_raw
+
+
+@requires_bash_git
+def test_status_md_executes_qwen_mcp_commands_and_global_rules_blocks(tmp_path: Path) -> None:
+    """Codex Pass 3 F3: extracted status.md Qwen global-rules & MCP blocks render exact verdicts cleanly."""
+    from lib.qwen_global_rules import write_qwen_global_rules
+    from lib.qwen_mcp import default_desired_servers, merge_qwen_mcp
+
+    status_text = STATUS_DOC.read_text(encoding="utf-8")
+    step4_block = re.search(
+        r'echo "Qwen MCP \(~/.qwen/settings\.json\):"\n(.*?)```',
+        status_text,
+        re.S,
+    )
+    assert step4_block, "missing Qwen MCP check block in status.md"
+    qwen_mcp_snippet = 'echo "Qwen MCP (~/.qwen/settings.json):"\n' + step4_block.group(1)
+
+    step8b_match = re.search(
+        r"## Step 8b:.*?```bash\n(.*?)```",
+        status_text,
+        re.S,
+    )
+    assert step8b_match, "missing Step 8b block in status.md"
+    rules_match = re.search(
+        r'(if \[ -n "\$CPP_DIR" \] && \[ -f "\$CPP_DIR/scripts/qwen-global-rules\.py" \]; then.*?fi)',
+        step8b_match.group(1),
+        re.S,
+    )
+    assert rules_match, "missing Qwen global-rules block in status.md Step 8b"
+    qwen_rules_snippet = rules_match.group(1)
+
+    # 1. Unselected & absent -> not-applicable for both global rules and MCP
+    home_na = tmp_path / "home-na"
+    home_na.mkdir()
+    env_na = _clean_env(home_na, tmp_path, ROOT, QWEN_SELECTED="auto")
+    r_na = subprocess.run(["bash", "-c", qwen_rules_snippet], env=env_na, capture_output=True, text=True, timeout=15)
+    assert r_na.returncode == 0, r_na.stderr
+    assert "[-] Qwen global rules: not-applicable" in r_na.stdout, r_na.stdout
+
+    m_na = subprocess.run(["bash", "-c", qwen_mcp_snippet], env=env_na, capture_output=True, text=True, timeout=15)
+    assert m_na.returncode == 0, m_na.stderr
+    assert "[-] not-applicable" in m_na.stdout, m_na.stdout
+
+    # 2. Installed current QWEN.md + Qwen MCP -> [x] current (NOT warning!)
+    home_ok = tmp_path / "home-ok"
+    (home_ok / ".claude").mkdir(parents=True)
+    (home_ok / ".claude/CLAUDE.md").write_text("# Rules\n", encoding="utf-8")
+    assert write_qwen_global_rules(home_ok, selected="yes").exit_code == 0
+    assert merge_qwen_mcp(home_ok, default_desired_servers(env={})).exit_code == 0
+
+    env_ok = _clean_env(home_ok, tmp_path, ROOT, QWEN_SELECTED="yes")
+    r_ok = subprocess.run(["bash", "-c", qwen_rules_snippet], env=env_ok, capture_output=True, text=True, timeout=15)
+    assert r_ok.returncode == 0, r_ok.stderr
+    assert "[x] ~/.qwen/QWEN.md: current" in r_ok.stdout, r_ok.stdout
+    assert "[!]" not in r_ok.stdout, r_ok.stdout
+
+    m_ok = subprocess.run(["bash", "-c", qwen_mcp_snippet], env=env_ok, capture_output=True, text=True, timeout=15)
+    assert m_ok.returncode == 0, m_ok.stderr
+    assert "[x] current (static config only; live server not probed)" in m_ok.stdout, m_ok.stdout
+
+    # 3. Stale QWEN.md -> warning line naming stale
+    (home_ok / ".claude/CLAUDE.md").write_text("# Updated Rules\n", encoding="utf-8")
+    r_stale = subprocess.run(["bash", "-c", qwen_rules_snippet], env=env_ok, capture_output=True, text=True, timeout=15)
+    assert r_stale.returncode == 0
+    assert "[!] Qwen global rules: stale" in r_stale.stdout, r_stale.stdout

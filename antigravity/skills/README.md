@@ -17,6 +17,8 @@ from `/flow:repair`, and the CPP checkout); no helper is bundled.
 Packaged:
 
 <!-- agy-packaged:begin -->
+- `/cpp:init` - `cpp-init`
+- `/cpp:update` - `cpp-update`
 - `/flow:check` - `flow-check`
 - `/flow:cleanup` - `flow-cleanup`
 - `/flow:eli5` - `flow-eli5`
@@ -41,8 +43,8 @@ Not available in AGY, and why:
   SendMessage, Monitor, run_in_background and /clear.
 - `/flow:deploy`, `/flow:doctor`, `/flow:repair` - outside the first set, or
   Claude-specific (hooks, native worktrees, the Claude helper install).
-- `/cpp:update` (AskUserQuestion, unmeasured on AGY), `/cpp:status` (Claude
-  hooks and settings).
+- `/cpp:status` - inspects Claude hooks and settings, which an AGY session
+  does not have.
 - Every other family - a later stage decides it; `agy`, `codex`, `copilot`,
   `qwen` and `gemma` orchestrate other harnesses and are not AGY workflows.
 

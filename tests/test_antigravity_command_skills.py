@@ -17,8 +17,9 @@ ROOT = Path(__file__).resolve().parents[1]
 pytestmark = pytest.mark.skipif(not (shutil.which("git") and shutil.which("tar")),
                                 reason="git and tar required for pinned source")
 
-#: The owner-ruled staged set (#2056). A change here is a ruling change.
+#: Packaged AGY command skills (#2056 staged set + #2078 cross-harness cpp/init & cpp/update).
 RULED = {
+    "cpp/init", "cpp/update",
     "flow/check", "flow/cleanup", "flow/eli5", "flow/help", "flow/status", "flow/sync",
     "github/issue-close", "github/issue-create", "github/issue-list", "github/issue-update",
     "github/issue-view", "project/next", "security/quick",
@@ -69,7 +70,7 @@ def test_real_inventory_packages_exactly_the_ruled_set_and_declares_every_other_
     assert set(unavailable) == keys - RULED
     assert all(reason.strip() for reason in unavailable.values())
     # The commands the issue named are each answered, not silently absent.
-    for key in ("flow/auto", "flow/register", "flow/wave", "cpp/update", "cpp/status"):
+    for key in ("flow/auto", "flow/register", "flow/wave", "cpp/status"):
         assert key in unavailable, key
     assert "#1886" in unavailable["flow/auto"] and "#2057" in unavailable["flow/register"]
     assert commands.MAPPINGS == {}  # nothing has been measured yet

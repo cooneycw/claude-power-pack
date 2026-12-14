@@ -472,7 +472,7 @@ If user selects "Custom", ask which categories to enable using multi-select:
 
 ### Security Notes
 
-- **Deny > ask > allow** - Deny rules match command text, not a sandbox boundary (`/usr/bin/dd` bypasses them). Native policy and sandbox settings still apply; nothing masks tool output. Offer Trusted/YOLO only when `scripts` is selected.
+- **A deny rule is not a boundary** - Deny > ask > allow matches command text, not a sandbox (`/usr/bin/dd` bypasses them); use sandboxing for enforcement. Native policy applies; nothing masks tool output. Offer Trusted/YOLO only with `scripts`.
 
 ---
 
@@ -2918,7 +2918,7 @@ Verify with `cpp-memory ping` (its JSON now reports `backend` and `federation`).
 
 Render only after all selected steps and extras finish. Build `{STEP_RESULTS}` from observed exits (`succeeded`/`failed`/`deferred`/`skipped`/`unverified`; failed read is `unverified`; registration proves config write only, not connectivity). Shared MCP routines merge fixed-ID observations into `STEP_RESULTS_JSON` before write; record offered optional IDs before prompting, and never replace a failure with tier-based success.
 
-The permission observer reads the project file only (even when skipped), emits only preset identity and numeric rule counts (null = unverified, 0 = zero; never rule/env/credential values), and does not attest native permissions.
+The permission observer reads the project file only (even when skipped), does not re-check other installation steps or native permissions, and emits only preset identity and numeric rule counts (null means unverified; numeric zero remains zero; never rule/env/credential values).
 
 ```bash
 if PERMISSION_REPORT=$(python3 - "$CPP_DIR/.claude/commands/cpp/init.md" .claude/settings.local.json <<'PY_PERMISSIONS'

@@ -1116,6 +1116,14 @@ def check_qwen_mcp(
             doc: dict[str, Any] = {} if raw_cfg is None else _parse_json_object(raw_cfg, "settings.json")
             actual_servers, foreign_top_count = _extract_mcp_servers(doc)
             _validate_existing_ownership_consistency(actual_servers, owned)
+            if not selected and not owned and not (set(actual_servers) & set(desired)):
+                return QwenMcpReport(
+                    schema=1, harness="qwen", operation="check", verdict="not-applicable",
+                    exit_code=EXIT_NOT_APPLICABLE, config_path=config_rel, health=health_note,
+                    servers=(), foreign_entries_preserved=len(actual_servers),
+                    foreign_top_level_keys_preserved=foreign_top_count,
+                    reason="no CPP-owned Qwen MCP entries or colliding keys present",
+                )
             statuses, foreign_count = _evaluate_servers(actual_servers, desired, owned)
             verdict, code = _aggregate_verdict(statuses)
             return QwenMcpReport(

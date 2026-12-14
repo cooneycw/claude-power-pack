@@ -617,7 +617,7 @@ if [ -n "$CPP_DIR" ] && [ -f "$CPP_DIR/scripts/antigravity-global-rules.py" ]; t
   esac
 fi
 if [ -n "$CPP_DIR" ] && [ -f "$CPP_DIR/scripts/qwen-global-rules.py" ]; then
-  QWEN_RULES_OUT=$(python3 -B "$CPP_DIR/scripts/qwen-global-rules.py" --check --selected "$QWEN_SELECTED" --quiet 2>&1)
+  QWEN_RULES_OUT=$(python3 -B "$CPP_DIR/scripts/qwen-global-rules.py" --check --selected "$QWEN_SELECTED" --quiet 2>/dev/null)
   QWEN_RULES_RC=$?
   QWEN_RULES_VERDICT=$(printf '%s\n' "$QWEN_RULES_OUT" | sed -n 's/^QWEN_GLOBAL_RULES: //p')
   case "$QWEN_RULES_RC:$QWEN_RULES_VERDICT" in
