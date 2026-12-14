@@ -270,8 +270,8 @@ additions in `~/.gemini/config/GEMINI.local.md` (appended under
 `scripts/mcp-drift.py --antigravity` (backed by `lib/antigravity_mcp.py`) manages
 CPP-owned MCP server keys inside `~/.gemini/config/mcp_config.json` using Option B
 key-scoped merges under `~/.gemini/config/.cpp-skill-install.lock`. Ownership
-digests (`mcp-ownership.json`) and pre-adoption `0600` backups
-(`.cpp-managed/backups/mcp_config.<timestamp>.<suffix>.json`) live under
+digests (`mcp-ownership.json`) and pre-adoption backups (`existing_mode & 0600`,
+under `.cpp-managed/backups/mcp_config.<timestamp>.<suffix>.json`) live under
 `~/.gemini/config/.cpp-managed/`.
 
 Foreign top-level keys and unrelated `mcpServers` entries are preserved untouched.

@@ -14,7 +14,7 @@ ADR 0014 selects **Option B: self-contained managed loose copies with no symlink
 | Host-local rule additions | `~/.gemini/config/GEMINI.local.md` | User-owned (read-only input to CPP) | Optional AGY-only rules appended under `## Antigravity-only additions`. Never created or modified by CPP. |
 | Global rules adoption backup | `~/.gemini/config/GEMINI.md.pre-cpp-<UTC>` | `scripts/antigravity-global-rules.py --write --adopt` / `cpp-host-update.py --adopt antigravity:GEMINI.md` | Non-clobbering backup created before replacing an unmanaged or hand-edited `GEMINI.md`. |
 | Global MCP config | `~/.gemini/config/mcp_config.json` | `scripts/mcp-drift.py --antigravity --agy-merge` (`lib/antigravity_mcp.py`) | Key-scoped merge for CPP-owned `second-opinion` (Streamable HTTP `serverUrl`) and `playwright` (`stdio`). Preserves foreign top-level keys and foreign `mcpServers` entries. |
-| MCP ownership ledger and backups | `~/.gemini/config/.cpp-managed/` | `scripts/mcp-drift.py --antigravity` | `mcp-ownership.json` digests and `0600` pre-adoption backups under `.cpp-managed/backups/mcp_config.<timestamp>.<suffix>.json`. |
+| MCP ownership ledger and backups | `~/.gemini/config/.cpp-managed/` | `scripts/mcp-drift.py --antigravity` | `mcp-ownership.json` digests and pre-adoption backups (`existing_mode & 0600`, e.g. `0400` preserved) under `.cpp-managed/backups/mcp_config.<timestamp>.<suffix>.json`. |
 | Coordination advisory lock | `~/.gemini/config/.cpp-skill-install.lock` | Shared across AGY skills, rules, and MCP | Serializes cooperating CPP mutations under `LOCK_EX` (read-only checks use `LOCK_SH` / consistent snapshots). |
 | Project install receipt | `<project>/.claude/cpp-install.json` | `scripts/cpp-install-receipt.py` | Schema-2 project receipt recording `antigravity` selection (`commands` prerequisite), `agy-skills`, `agy-global-rules`, optional `agy-second-opinion`/`agy-playwright`, and fixed user-scope reference IDs (no secrets or settings values). |
 
@@ -26,7 +26,7 @@ ADR 0014 selects **Option B: self-contained managed loose copies with no symlink
 - **Explicit reviewed adoption:** Replacing an unmanaged or hand-edited artifact requires an explicit adoption flag:
   - Skill package: `python3 -B scripts/cpp-host-update.py refresh --source-root <CPP_DIR> --select antigravity --only-selected --adopt antigravity:<package>` (retains backup under `~/.gemini/config/skills/.cpp-managed/work/transaction-*/backup`).
   - Global rules: `--adopt antigravity:GEMINI.md` (or `scripts/antigravity-global-rules.py --write --selected yes --adopt`; retains `~/.gemini/config/GEMINI.md.pre-cpp-<UTC>`).
-  - Global MCP key collision: `python3 -B scripts/mcp-drift.py --antigravity --agy-merge --agy-adopt <server>` (retains `0600` backup under `~/.gemini/config/.cpp-managed/backups/mcp_config.<timestamp>.<suffix>.json`).
+  - Global MCP key collision: `python3 -B scripts/mcp-drift.py --antigravity --agy-merge --agy-adopt <server>` (retains backup with mode `existing_mode & 0600` under `~/.gemini/config/.cpp-managed/backups/mcp_config.<timestamp>.<suffix>.json`).
 - **Host-surface deferrals (`CPP_DEFER_SURFACES`):**
   - Enforced by `scripts/cpp-host-update.py` (for `~/.gemini/config/skills`, `~/.gemini/config/GEMINI.md`, and `~/.gemini/config/mcp_config.json` via `AntigravityAdapter`) and by `scripts/mcp-drift.py --antigravity` (`--agy-defer-surface` / `CPP_DEFER_SURFACES`).
   - Standalone `scripts/antigravity-global-rules.py --write` does **not** read `CPP_DEFER_SURFACES`; route global-rules updates through `scripts/cpp-host-update.py` (or `/cpp:init` / `/cpp:update`) when deferral enforcement is required.
@@ -122,13 +122,13 @@ Uninstall is explicit, verified-first, and non-destructive. **Never delete `.cpp
 2. **Export/copy pre-adoption backups OUT of `.cpp-managed/` first (before removing anything):**
    - **Skills:** Copy out any pre-adoption skill backups you want to retain from `~/.gemini/config/skills/.cpp-managed/work/transaction-*/backup/` to a safe directory outside `.cpp-managed/`. Note any skill reported as `hand-edited` in Step 1 so it is preserved untouched in Step 3.
    - **Global rules:** If you previously ran `--adopt`, locate `~/.gemini/config/GEMINI.md.pre-cpp-<UTC>` (it lives outside `.cpp-managed/`) and keep `~/.gemini/config/GEMINI.local.md` if you want to retain local notes.
-   - **Global MCP:** Copy out any `0600` pre-adoption MCP backups you want to retain from `~/.gemini/config/.cpp-managed/backups/mcp_config.<timestamp>.<suffix>.json` to a safe directory outside `.cpp-managed/`.
+   - **Global MCP:** Copy out any pre-adoption MCP backups (written with permissions `existing_mode & 0600`, so a `0400` source produces a `0400` backup) you want to retain from `~/.gemini/config/.cpp-managed/backups/mcp_config.<timestamp>.<suffix>.json` to a safe directory outside `.cpp-managed/`.
 3. **Remove ONLY verified unchanged CPP-owned entries and `.cpp-managed/` directories:**
    - Remove only the unmodified skill directories listed in `~/.gemini/config/skills/.cpp-managed/ownership.json` under `~/.gemini/config/skills/` (leaving foreign sibling skills and any `hand-edited` skills untouched), then remove `~/.gemini/config/skills/.cpp-managed/`.
    - Remove `~/.gemini/config/GEMINI.md` only if it carries the `<!-- cpp-antigravity-global-rules: ... -->` header and passed `--check` as `current`.
    - Remove only the CPP-owned keys listed in `~/.gemini/config/.cpp-managed/mcp-ownership.json` (`second-opinion`, `playwright`) from `mcpServers` in `~/.gemini/config/mcp_config.json` (preserving all foreign keys and servers), then remove `~/.gemini/config/.cpp-managed/`.
    - Remove `~/.gemini/config/.cpp-skill-install.lock` when no CPP process is running, and optionally remove `<project>/.claude/cpp-install.json` (or re-run `/cpp:init` without `antigravity`).
-4. **Restore exported originals LAST:** After Step 3 finishes (so Step 3 cannot delete restored files or unmanaged MCP entries), restore any exported skill backups, `~/.gemini/config/GEMINI.md.pre-cpp-<UTC>`, or exported `mcp_config.<timestamp>.<suffix>.json` backup as needed.
+4. **Restore exported originals LAST (key-scoped for MCP):** After Step 3 finishes (so Step 3 cannot delete restored files or unmanaged MCP entries), restore any exported skill backups and `~/.gemini/config/GEMINI.md.pre-cpp-<UTC>` as needed. For MCP, perform a **key-scoped restoration** of only the previously adopted `mcpServers.<name>` entries from the exported `mcp_config.<timestamp>.<suffix>.json` backup into the live `~/.gemini/config/mcp_config.json` rather than overwriting the whole file, preserving any foreign server edits or new top-level keys added after adoption.
 
 ## 7. Honest Parity Limits and Deferred Items
 
