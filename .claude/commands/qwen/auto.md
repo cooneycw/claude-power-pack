@@ -522,17 +522,7 @@ that path for `/path/to/worktree`; verify emitted paths name this checkout:
 
 ### Step 4: Execute Qwen - Delegate Implementation
 
-Run the local Qwen model through the Qwen Code CLI harness in the worktree.
-When the Ollama server is local (localhost / 127.0.0.1 / ::1), the harness runs
-sandboxed (macOS Seatbelt / Docker) to block writes outside the working
-directory (same rationale as issue #735). When the server is remote
-(`QWEN_OLLAMA_URL` points at another machine - the common Tailscale/LAN GPU
-pattern), the sandbox is skipped because the Docker network namespace cannot
-reach Tailscale or other host-only interfaces (issue #749). The two remaining
-safety layers - the textual execution fence and the post-execution overrun
-verification - are always active regardless of sandbox state; network from
-model-run shell commands is NOT blocked by either profile, so those layers
-carry the network boundary in all cases.
+Run local Qwen via Qwen Code CLI in the worktree. Local endpoints run sandboxed (#735); remote `QWEN_OLLAMA_URL` skips `--sandbox` because Docker cannot reach Tailscale/host interfaces (#749), relying on the execution fence and post-run overrun guard.
 
 ```bash
 # Verify the harness and the model server
@@ -552,21 +542,19 @@ if ! curl -sf --max-time 5 "$QWEN_ENDPOINT/api/version" > /dev/null; then
     echo "Consumer machine: set QWEN_OLLAMA_URL=http://<serving-ip>:11434"
     exit 1
 fi
-if ! curl -sf --max-time 5 "$QWEN_ENDPOINT/api/tags" 2>/dev/null | grep -qF "\"$QWEN_MODEL\""; then
-    echo "ERROR: model '$QWEN_MODEL' not found on the server."
+if TAGS=$(curl -sf --max-time 5 "$QWEN_ENDPOINT/api/tags" 2>/dev/null) \
+   && SERVED=$(printf %s "$TAGS" | python3 -c 'import json,sys;d=json.load(sys.stdin);ms=d["models"];assert isinstance(ms,list);ns=[m["name"] for m in ms if isinstance(m,dict) and isinstance(m.get("name"),str) and m["name"]];q=[n for n in ns if "qwen" in n.lower()];print(", ".join(q or ns) or "(none)")' 2>/dev/null); then
+    if ! echo "$TAGS" | grep -qF "\"$QWEN_MODEL\""; then
+        echo "ERROR: [ ] Model '$QWEN_MODEL' missing; served: $SERVED (set QWEN_MODEL=<one of these>; see /qwen:help)"
+        exit 1
+    fi
+else
+    echo "ERROR: [?] Model '$QWEN_MODEL' unknown (the model list could not be read from $QWEN_ENDPOINT)"
     exit 1
 fi
 ```
 
-**The two checks above prove the model is REGISTERED, not that it can be SERVED
-(issue #895).** `/api/tags` reports the manifest; it says nothing about whether
-the weights can be loaded into memory. On 2026-09-13 the qwen host sat exactly
-between those facts - both checks passed in ~13ms, the run proceeded, and it died
-~18s later inside the delegated call with `llama-server process has terminated:
-signal: killed`. So run the discriminating probe: one single-token generation,
-which is the only check that separates the two. Invoke it BARE at the stable path
-(the #581 discipline - a wrapped or chained call cannot match the allowlist and
-prompts on every run):
+**The checks above prove registration, not serveability (#895).** Run the single-token serveability probe BARE at the stable path (#581):
 
 ```bash
 ~/.claude/scripts/lane-serveability-check.sh --endpoint "$QWEN_ENDPOINT" --model "$QWEN_MODEL" --lane qwen

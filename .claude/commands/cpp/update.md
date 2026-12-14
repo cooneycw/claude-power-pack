@@ -1038,16 +1038,13 @@ if $QWEN_LANE_PRESENT; then
 
   if curl -sf --max-time 5 "$QWEN_ENDPOINT/api/version" > /dev/null; then
     echo "[x] Ollama reachable at $QWEN_ENDPOINT"
-    # Only judge model presence after a readable endpoint/model list (#1263).
+    # Only judge model presence after a readable /api/tags JSON models list (#1263, #2045).
     if TAGS=$(curl -sf --max-time 5 "$QWEN_ENDPOINT/api/tags" 2>/dev/null) \
-     && echo "$TAGS" | grep -q '"models"'; then
+     && SERVED=$(printf %s "$TAGS" | python3 -c 'import json,sys;d=json.load(sys.stdin);ms=d["models"];assert isinstance(ms,list);ns=[m["name"] for m in ms if isinstance(m,dict) and isinstance(m.get("name"),str) and m["name"]];q=[n for n in ns if "qwen" in n.lower()];print(", ".join(q or ns) or "(none)")' 2>/dev/null); then
       if echo "$TAGS" | grep -qF "\"$QWEN_MODEL\""; then
         echo "[x] Model present: $QWEN_MODEL"
       else
-        echo "[ ] Model '$QWEN_MODEL' missing"
-        echo "    On the serving machine:"
-        echo "      ollama pull qwen4:35b-a3b"
-        echo "      printf 'FROM qwen4:35b-a3b\nPARAMETER num_ctx 262144\n' | ollama create qwen4-code -f -"
+        echo "[ ] Model '$QWEN_MODEL' missing; served: $SERVED (set QWEN_MODEL=<one of these>; see /qwen:help)"
       fi
     else
       echo "[?] Model '$QWEN_MODEL' unknown (the model list could not be read from $QWEN_ENDPOINT)"

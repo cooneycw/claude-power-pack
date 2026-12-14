@@ -29,14 +29,7 @@ fi
 
 ## Step 1b: Check Checkout Freshness
 
-The checkout found above is the single source for every CPP helper on this host:
-`~/.claude/scripts` links into its `scripts/`, and kyle session containers mount
-it live. A checkout behind `origin/main` means every session runs superseded
-helpers, and it advances only when something pulls (issue #1282).
-
-**`/cpp:status` now fetches.** The helper runs `git fetch origin main` against
-the checkout, which updates its `origin/main` remote-tracking ref - never the
-working tree, so no helper changes under a running session.
+`~/.claude/scripts` links into this checkout, so a stale checkout leaves every session on superseded helpers (#1282). **`/cpp:status` now fetches** `origin/main` without touching the working tree.
 
 ```bash
 if [ -n "$CPP_DIR" ]; then
@@ -301,10 +294,7 @@ else
   echo "  [ ] Codex CLI: not installed"
 fi
 
-# Capability readiness (issue #1290). Registered is not usable: a playwright
-# registration can fail to connect, and the reachability curl this replaced read
-# `http://127.0.0.1:8080}/mcp` out of `${SECOND_OPINION_URL:-...}/mcp` - brace
-# included - so it could never report a reachable server.
+# Capability readiness (#1290): registered does not prove reachable/usable.
 echo ""
 echo "Capability Readiness:"
 if [ -n "$CPP_DIR" ]; then
@@ -370,10 +360,7 @@ if [ "$LEGACY_SYSTEMD_FOUND" -eq 0 ]; then
   echo "  none (ok)"
 fi
 
-# Check orphaned Docker MCP servers (removed from compose but still present as a
-# container, mcp-<name>:* image, or claude/codex registration). Driven by the
-# curated .claude/deprecated-mcps.yaml list of record (issue #405). This closes
-# the blind spot where a removed Docker server kept running unreported.
+# Check orphaned Docker MCP servers against .claude/deprecated-mcps.yaml (#405).
 echo ""
 echo "Orphaned Docker MCP (teardown available via /cpp:update):"
 if command -v docker &>/dev/null && [ -f "$CPP_DIR/scripts/mcp-drift.py" ]; then
@@ -581,15 +568,21 @@ fi
 # Server
 if curl -sf --max-time 5 "$QWEN_ENDPOINT/api/version" > /dev/null 2>&1; then
   echo "  [x] Ollama server reachable at $QWEN_ENDPOINT"
-  # Model
-  if curl -sf --max-time 5 "$QWEN_ENDPOINT/api/tags" 2>/dev/null | grep -qF "\"$QWEN_MODEL\""; then
-    echo "  [x] Model present: $QWEN_MODEL"
+  # Model (#1263, #2045)
+  if TAGS=$(curl -sf --max-time 5 "$QWEN_ENDPOINT/api/tags" 2>/dev/null) \
+     && SERVED=$(printf %s "$TAGS" | python3 -c 'import json,sys;d=json.load(sys.stdin);ms=d["models"];assert isinstance(ms,list);ns=[m["name"] for m in ms if isinstance(m,dict) and isinstance(m.get("name"),str) and m["name"]];q=[n for n in ns if "qwen" in n.lower()];print(", ".join(q or ns) or "(none)")' 2>/dev/null); then
+    if echo "$TAGS" | grep -qF "\"$QWEN_MODEL\""; then
+      echo "  [x] Model present: $QWEN_MODEL"
+    else
+      echo "  [ ] Model '$QWEN_MODEL' missing; served: $SERVED (set QWEN_MODEL=<one of these>; see /qwen:help)"
+    fi
   else
-    echo "  [ ] Model '$QWEN_MODEL' not on server"
+    echo "  [?] Model '$QWEN_MODEL' unknown (the model list could not be read from $QWEN_ENDPOINT)"
   fi
 else
   echo "  [ ] Ollama server not reachable at $QWEN_ENDPOINT"
-  echo "      (serving machine: start Ollama; consumer machine: set QWEN_OLLAMA_URL)"
+  echo "      (serving: start Ollama; consumer: set QWEN_OLLAMA_URL)"
+  echo "  [?] Model '$QWEN_MODEL' unknown (endpoint unreachable - not checked)"
 fi
 
 # Commands

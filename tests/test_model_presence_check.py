@@ -533,3 +533,252 @@ def test_a_reachable_endpoint_without_the_model_still_reports_missing(rel: str, 
                 assert "model list could not be read" in out, out
     finally:
         server.shutdown()
+
+
+# --- Dynamic served-model listing for Qwen lane checks (issue #2045) ---
+
+QWEN_MODEL_CHECK_DOCS = (
+    ".claude/commands/cpp/update.md",
+    ".claude/commands/cpp/init.md",
+    ".claude/commands/cpp/status.md",
+    ".claude/commands/qwen/status.md",
+    ".claude/commands/qwen/auto.md",
+)
+
+
+def _qwen_tags_block(rel: str) -> str:
+    text = (REPO / rel).read_text(encoding="utf-8")
+    for block in re.findall(r"```bash\n(.*?)```", text, re.S):
+        if "$QWEN_ENDPOINT/api/tags" in block and "QWEN_MODEL" in block:
+            return block
+    raise AssertionError(f"no Qwen /api/tags bash block found in {rel}")
+
+
+def _run_qwen_tags_block(
+    rel: str, endpoint: str, model: str, tmp_path: Path
+) -> subprocess.CompletedProcess[str]:
+    import os
+
+    block = _qwen_tags_block(rel)
+    stub_bin = tmp_path / "stub-bin"
+    stub_bin.mkdir(exist_ok=True)
+    fake_qwen = stub_bin / "qwen"
+    if not fake_qwen.exists():
+        fake_qwen.write_text("#!/usr/bin/env bash\necho '--output-format'\n", encoding="utf-8")
+        fake_qwen.chmod(0o755)
+    env = {
+        **os.environ,
+        "PATH": f"{stub_bin}{os.pathsep}{os.environ.get('PATH', '')}",
+        "HOME": str(tmp_path),
+        "CPP_DIR": str(REPO),
+        "CPP_CAPABILITIES_JSON": json.dumps(["qwen"]),
+        "QWEN_OLLAMA_URL": endpoint,
+        "QWEN_MODEL": model,
+        "QWEN_LANE_PRESENT": "true",
+        "QWEN_LANE_VERDICT": "checked",
+    }
+    script = "LOCAL_MODEL_LANE_STATUS_PARTS=()\n" + block
+    return subprocess.run(
+        ["bash", "-c", script], env=env, capture_output=True, text=True, timeout=60
+    )
+
+
+@pytest.mark.skipif(
+    shutil.which("bash") is None
+    or shutil.which("curl") is None
+    or shutil.which("python3") is None,
+    reason="bash, curl, and python3 are required to execute the Qwen tags blocks",
+)
+@pytest.mark.parametrize("rel", QWEN_MODEL_CHECK_DOCS)
+@pytest.mark.parametrize(
+    "scenario",
+    [
+        "present",
+        "absent-other-qwen",
+        "absent-no-qwen",
+        "absent-empty",
+        "http-500",
+        "empty-body",
+        "no-models-key",
+        "corrupt-json",
+        "non-list-models",
+    ],
+)
+def test_qwen_model_presence_checks_list_served_models_and_stay_honest(
+    rel: str, scenario: str, tmp_path: Path
+) -> None:
+    """Issue #2045: all five Qwen /api/tags blocks distinguish present, missing+served, and unknown."""
+    import http.server
+    import threading
+
+    payloads: dict[str, tuple[int, bytes]] = {
+        "present": (
+            200,
+            json.dumps(
+                {"models": [{"name": "qwen4-code:latest"}, {"name": "qwen4:35b-a3b"}]}
+            ).encode(),
+        ),
+        "absent-other-qwen": (
+            200,
+            json.dumps(
+                {
+                    "models": [
+                        {"name": "qwen4-code:latest"},
+                        {"name": "qwen4:35b-a3b"},
+                        {"name": "llama3:8b"},
+                    ]
+                }
+            ).encode(),
+        ),
+        "absent-no-qwen": (
+            200,
+            json.dumps(
+                {"models": [{"name": "llama3:8b"}, {"name": "gemma4:31b"}]}
+            ).encode(),
+        ),
+        "absent-empty": (200, json.dumps({"models": []}).encode()),
+        "http-500": (500, b""),
+        "empty-body": (200, b""),
+        "no-models-key": (200, b"{}"),
+        "corrupt-json": (200, b'{"models": [broken'),
+        "non-list-models": (200, b'{"models": "not-a-list"}'),
+    }
+    tags_status, tags_bytes = payloads[scenario]
+
+    class StubOllama(http.server.BaseHTTPRequestHandler):
+        def do_GET(self) -> None:  # noqa: N802
+            if self.path.startswith("/api/version"):
+                body = b'{"version": "0.6.0"}'
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
+            self.send_response(tags_status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(tags_bytes)))
+            self.end_headers()
+            self.wfile.write(tags_bytes)
+
+        def log_message(self, *args: object) -> None:
+            pass
+
+    server = http.server.HTTPServer(("127.0.0.1", 0), StubOllama)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        endpoint = f"http://127.0.0.1:{server.server_address[1]}"
+        model = "qwen4-code:latest" if scenario == "present" else "qwen3.8-code:latest"
+        proc = _run_qwen_tags_block(rel, endpoint, model, tmp_path)
+        out = proc.stdout + proc.stderr
+        assert "ollama pull" not in out, f"{rel} ({scenario}) must not hard-code ollama pull:\n{out}"
+        assert "ollama create" not in out, f"{rel} ({scenario}) must not hard-code ollama create:\n{out}"
+
+        if scenario == "present":
+            assert proc.returncode == 0, out
+            if rel != ".claude/commands/qwen/auto.md":
+                assert "[x] Model present: qwen4-code:latest" in out, out
+            assert "missing" not in out and "unknown" not in out, out
+        elif scenario.startswith("absent-"):
+            if rel == ".claude/commands/qwen/auto.md":
+                assert proc.returncode == 1, out
+            assert "[ ] Model 'qwen3.8-code:latest' missing; served:" in out, out
+            assert "set QWEN_MODEL=<one of these>" in out, out
+            if scenario == "absent-other-qwen":
+                assert "qwen4-code:latest, qwen4:35b-a3b" in out, out
+                assert "llama3:8b" not in out, "qwen* filter should focus on served qwen models when present"
+            elif scenario == "absent-no-qwen":
+                assert "llama3:8b, gemma4:31b" in out, out
+            else:
+                assert "served: (none)" in out, out
+        else:
+            if rel == ".claude/commands/qwen/auto.md":
+                assert proc.returncode == 1, out
+            assert f"[?] Model '{model}' unknown" in out, out
+            assert "missing" not in out, f"{rel} ({scenario}) rendered unreadable tags as missing:\n{out}"
+    finally:
+        server.shutdown()
+
+
+@pytest.mark.skipif(
+    shutil.which("bash") is None or shutil.which("curl") is None,
+    reason="bash and curl are required for the pre-change negative control",
+)
+def test_pre_fix_qwen_block_negative_control_omits_served_models() -> None:
+    """Negative control (#2045): the committed pre-fix Tier 6 block fails to list served models."""
+    import http.server
+    import threading
+
+    pre_fix_doc = (REPO / "tests/fixtures/npm_global_upgrade/update_5d_pre_fix.md").read_text(
+        encoding="utf-8"
+    )
+    match = re.search(r"(QWEN_ENDPOINT=.*?fi\s*\n\s*fi)", pre_fix_doc, re.S)
+    assert match, "precondition: pre-fix fixture must contain the legacy Tier 6 Qwen block"
+    pre_fix_block = match.group(1)
+
+    class StubOllama(http.server.BaseHTTPRequestHandler):
+        def do_GET(self) -> None:  # noqa: N802
+            body = (
+                b'{"version":"0.6.0"}'
+                if self.path.startswith("/api/version")
+                else json.dumps(
+                    {"models": [{"name": "qwen4-code:latest"}, {"name": "qwen4:35b-a3b"}]}
+                ).encode()
+            )
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *args: object) -> None:
+            pass
+
+    server = http.server.HTTPServer(("127.0.0.1", 0), StubOllama)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        endpoint = f"http://127.0.0.1:{server.server_address[1]}"
+        proc = subprocess.run(
+            ["bash", "-c", pre_fix_block],
+            env={
+                **__import__("os").environ,
+                "QWEN_OLLAMA_URL": endpoint,
+                "QWEN_MODEL": "qwen3.8-code:latest",
+            },
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        out = proc.stdout + proc.stderr
+        assert "ollama pull qwen3.8:27b" in out, out
+        assert "qwen4-code:latest" not in out, "pre-fix block must NOT list served models"
+        assert "set QWEN_MODEL=" not in out, "pre-fix block must NOT instruct setting QWEN_MODEL"
+    finally:
+        server.shutdown()
+
+
+def test_cpp_update_and_init_tier6_qwen_model_check_parity_and_help_example() -> None:
+    """Issue #2045: /cpp:update and /cpp:init share identical Tier-6 Qwen defaults and diagnosis."""
+    update_block = _qwen_tags_block(".claude/commands/cpp/update.md")
+    init_block = _qwen_tags_block(".claude/commands/cpp/init.md")
+
+    def _normalize_qwen_core(block: str) -> list[str]:
+        start = block.index("QWEN_ENDPOINT=")
+        lines = [line.strip() for line in block[start:].splitlines()]
+        out: list[str] = []
+        for line in lines:
+            if not line or line.startswith("#"):
+                continue
+            if line.startswith("echo \"✓ Tier 6") or line.startswith("LOCAL_MODEL_LANE_STATUS_PARTS"):
+                break
+            if line == "fi" and out and out[-1] == "fi":
+                break
+            norm = line.replace("configured QWEN_OLLAMA_URL (value withheld)", "$QWEN_ENDPOINT")
+            out.append(norm)
+        return out
+
+    assert _normalize_qwen_core(update_block) == _normalize_qwen_core(init_block), (
+        "Tier 6 Qwen model-presence blocks in cpp/update.md and cpp/init.md have drifted"
+    )
+    help_text = (REPO / ".claude/commands/qwen/help.md").read_text(encoding="utf-8")
+    assert "Example recipe" in help_text and "ollama pull" in help_text and "ollama create" in help_text
