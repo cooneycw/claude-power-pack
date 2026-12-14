@@ -144,8 +144,13 @@ case "$VERDICT" in
   "behind "*)  BEHIND=${VERDICT#behind } ;;
   "diverged "*) BEHIND=$(printf '%s' "$VERDICT" | sed -n 's/.*behind \([0-9]*\).*/\1/p') ;;
   "ahead "*)   BEHIND=0; echo ""; echo "Not behind, but carrying local commits origin/$CURRENT_BRANCH does not have." ;;
-  *)           echo ""; echo "Could not determine whether an update is available (exit $FRESHNESS_EXIT) - NOT reporting up to date." ;;
+  *)           echo ""; echo "Could not determine whether an update is available (exit $FRESHNESS_EXIT) - NOT reporting up to date."; exit 4 ;;
 esac
+if [ "$FRESHNESS_EXIT" -eq 4 ] || [ "$FRESHNESS_EXIT" -eq 2 ] || [[ ! "$BEHIND" =~ ^[0-9]+$ ]]; then
+  echo ""; echo "Could not determine whether an update is available (exit $FRESHNESS_EXIT) - NOT reporting up to date."
+  exit 4
+fi
+echo "BEHIND=$BEHIND"
 ```
 
 Report the version comparison to the user.
@@ -153,7 +158,7 @@ Report the version comparison to the user.
 ---
 ## Step 3: Pull Updates
 
-**Only if behind remote, or if Step 2 did not verify the release tag locally (issue #2011).** Ask user for confirmation before pulling. Bind `BEHIND` from Step 2 (`BEHIND=0` runs a tag-only non-pruning fetch without stashing or `git pull`; `BEHIND>0` stashes if approved, pulls, and fetches tags).
+**Only if Step 2 succeeded with a numeric `BEHIND` (`BEHIND>0` to pull and sync tags, or `BEHIND=0` for an explicit tag-only resync; do NOT run Step 3 when Step 2 exited `4` / `unknown`, issue #2011).** Ask user for confirmation before pulling. Bind `BEHIND` from Step 2 (`BEHIND=0` runs a tag-only non-pruning fetch without stashing or `git pull`; `BEHIND>0` stashes if approved, pulls, and fetches tags).
 
 If there are uncommitted changes, warn and **ask** whether to set them aside.
 Ask for real - this step used to say "ask" in prose and stash unconditionally in
@@ -183,9 +188,11 @@ main-checkout case safe; nothing enforces it for you. See
 
 ```bash
 : "${CPP_DIR:?bind the absolute checkout path from Step1 in this call}"
-: "${BEHIND:?bind BEHIND from Step2 (0 for tag-only sync, >0 for pull+tags)}"
 [[ "$CPP_DIR" = /* && -d "$CPP_DIR" ]] || exit 4
-[[ "$BEHIND" =~ ^[0-9]+$ ]] || exit 4
+if [[ ! "${BEHIND:-}" =~ ^[0-9]+$ ]]; then
+  echo "ERROR: bind numeric BEHIND from Step 2 (0 for tag-only sync, >0 for pull+tags; do not run Step 3 after Step 2 exit 4)."
+  exit 4
+fi
 cd "$CPP_DIR" || exit 4
 
 CURRENT_BRANCH=$(git branch --show-current)
@@ -289,7 +296,13 @@ if [ -n "$LATEST_LINE" ]; then
     echo "ERROR: origin release tag $RELEASE_TAG did not resolve to a matching local commit."
     exit 4
   fi
-  RELEASE_TAG_DISPLAY="$RELEASE_TAG ($(git rev-parse --short "$RELEASE_TAG_COMMIT"))"
+  RELEASE_TAG_SHORT=$(git rev-parse --short "$RELEASE_TAG_COMMIT" 2>/dev/null)
+  if [ $? -ne 0 ] || [ -z "$RELEASE_TAG_SHORT" ]; then
+    echo "Release tag: unknown"
+    echo "ERROR: origin release tag $RELEASE_TAG short commit lookup failed."
+    exit 4
+  fi
+  RELEASE_TAG_DISPLAY="$RELEASE_TAG ($RELEASE_TAG_SHORT)"
 else
   RELEASE_TAG_DISPLAY="none"
 fi

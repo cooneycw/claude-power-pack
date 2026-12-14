@@ -311,3 +311,117 @@ def test_update_md_step3_fails_closed_on_invalid_tag_target_and_enumeration_fail
     assert "Release tag: unknown" in proc_b.stdout
     assert "Release tag: none" not in proc_b.stdout
     assert "Updated:" not in proc_b.stdout and "Tags synced" not in proc_b.stdout
+
+
+def _step2_block(text: str) -> str:
+    start = text.index("## Step 2: Check Current Version and Remote")
+    block = re.search(r"```bash\n(.*?)```", text[start:], re.S)
+    assert block, "Step 2 has no bash block"
+    return block.group(1)
+
+
+def _run_step2(
+    text: str, checkout: Path, home: Path, *, extra_path: Path | None = None
+) -> subprocess.CompletedProcess[str]:
+    path_env = os.environ.get("PATH", "")
+    if extra_path is not None:
+        path_env = f"{extra_path}:{path_env}"
+    return subprocess.run(
+        ["bash", "-c", _step2_block(text)],
+        env={"CPP_DIR": str(checkout), "PATH": path_env, "HOME": str(home)},
+        capture_output=True,
+        text=True,
+    )
+
+
+def test_update_md_step2_to_step3_handoff_propagates_unknown_and_hands_numeric_behind(
+    tmp_path: Path,
+) -> None:
+    """Issue #2011: Step 2 exits 4 on unknown freshness instead of handing BEHIND='' into Step 3."""
+    text = DOC.read_text(encoding="utf-8")
+    helper_src = (ROOT / "scripts" / "cpp-checkout-freshness.sh").read_text(encoding="utf-8")
+
+    # (a) Happy handoff: Step 2 measures BEHIND=1 + Release tag, and Step 3 consumes BEHIND=1.
+    happy = tmp_path / "happy"
+    happy.mkdir()
+    _, seed, checkout, tag_commit = _init_remote_with_side_branch_tag(happy, "v16.0.0")
+    helper_rel = "scripts/cpp-checkout-freshness.sh"
+    (seed / helper_rel).parent.mkdir(parents=True, exist_ok=True)
+    (seed / helper_rel).write_text(helper_src, encoding="utf-8")
+    (seed / helper_rel).chmod(0o755)
+    _git(seed, "add", helper_rel)
+    _git(seed, "commit", "-q", "-m", "add freshness helper")
+    _git(seed, "push", "--quiet", "origin", "main")
+    _git(checkout, "pull", "--quiet", "origin", "main")
+    # Now advance origin/main by 1 commit so Step 2 observes behind 1.
+    _commit(seed, "CLAUDE.md", "Current version: 16.0.0\n", "advance main")
+    _git(seed, "push", "--quiet", "origin", "main")
+
+    step2_ok = _run_step2(text, checkout, happy)
+    assert step2_ok.returncode == 0, step2_ok.stdout + step2_ok.stderr
+    behind_match = re.search(r"^BEHIND=(\d+)$", step2_ok.stdout, re.M)
+    assert behind_match and behind_match.group(1) == "1", step2_ok.stdout
+    short = _git(checkout, "rev-parse", "--short", tag_commit)
+    assert f"Release tag: v16.0.0 ({short})" in step2_ok.stdout
+
+    step3_ok = _run_step3(text, checkout, happy, behind=behind_match.group(1))
+    assert step3_ok.returncode == 0, step3_ok.stdout + step3_ok.stderr
+    assert f"Release tag: v16.0.0 ({short})" in step3_ok.stdout
+    assert "Updated: v14.0.0" in step3_ok.stdout and "v16.0.0" in step3_ok.stdout
+
+    # (b) Unknown freshness (blob tag target): Step 2 must propagate exit 4 and not emit BEHIND=.
+    bad = tmp_path / "unknown-handoff"
+    bad.mkdir()
+    _, seed_b, checkout_b, _ = _init_remote_with_side_branch_tag(bad, "v14.0.0")
+    (seed_b / helper_rel).parent.mkdir(parents=True, exist_ok=True)
+    (seed_b / helper_rel).write_text(helper_src, encoding="utf-8")
+    (seed_b / helper_rel).chmod(0o755)
+    _git(seed_b, "add", helper_rel)
+    _git(seed_b, "commit", "-q", "-m", "add freshness helper")
+    _git(seed_b, "push", "--quiet", "origin", "main")
+    _git(checkout_b, "pull", "--quiet", "origin", "main")
+    blob = subprocess.run(
+        ["git", "-C", str(seed_b), "hash-object", "-w", "--stdin"],
+        input="not a commit\n",
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.strip()
+    _git(seed_b, "tag", "v16.0.0", blob)
+    _git(seed_b, "push", "--quiet", "origin", "refs/tags/v16.0.0")
+
+    step2_unknown = _run_step2(text, checkout_b, bad)
+    assert step2_unknown.returncode == 4, step2_unknown.stdout + step2_unknown.stderr
+    assert "Could not determine whether an update is available (exit 4)" in step2_unknown.stdout
+    assert "BEHIND=" not in step2_unknown.stdout
+
+    # (c) Defensive Step 3 guard: empty BEHIND exits 4 cleanly instead of parameter-expansion failure.
+    step3_empty = _run_step3(text, checkout_b, bad, behind="")
+    assert step3_empty.returncode == 4, step3_empty.stdout + step3_empty.stderr
+    assert "Updated:" not in step3_empty.stdout and "Tags synced" not in step3_empty.stdout
+
+
+def test_update_md_step3_fails_closed_when_short_commit_lookup_fails(tmp_path: Path) -> None:
+    """Issue #2011: Step 3 must fail closed with exit 4 if git rev-parse --short fails on the release tag."""
+    text = DOC.read_text(encoding="utf-8")
+    _, _, checkout, tag_commit = _init_remote_with_side_branch_tag(tmp_path, "v16.0.0")
+    real_git = shutil.which("git")
+    assert real_git is not None
+    fake_bin = tmp_path / "fake-bin"
+    fake_bin.mkdir()
+    wrapper = fake_bin / "git"
+    wrapper.write_text(
+        f"#!/usr/bin/env bash\n"
+        f"if [ \"$1\" = \"rev-parse\" ] && [ \"$2\" = \"--short\" ] && [ \"$3\" = {tag_commit!r} ]; then\n"
+        f"  exit 128\n"
+        f"fi\n"
+        f"exec {real_git!r} \"$@\"\n",
+        encoding="utf-8",
+    )
+    wrapper.chmod(0o755)
+
+    proc = _run_step3(text, checkout, tmp_path, behind="0", extra_path=fake_bin)
+    assert proc.returncode == 4, proc.stdout + proc.stderr
+    assert "Release tag: unknown" in proc.stdout
+    assert "short commit lookup failed" in proc.stdout
+    assert "Tags synced" not in proc.stdout and "Updated:" not in proc.stdout
