@@ -2050,11 +2050,11 @@
         420
       ],
       "candidate": [
-        "052949180fb3d251851efdc8025ce873e7733b80651df5642a356779f2d67a4e",
+        "ac9f20780dff5870e3169fb51e4433cf0962e54474ac1d057fc20a754e64db02",
         420
       ],
-      "source_commit": "81bae58fd7e618c1798f9dd5c5c2b4772070588e",
-      "reason": "CPP #2061 Pass 10: derived PROVENANCE.md generated from commit 81bae58f"
+      "source_commit": "ae5b41e014309b290f9cd6a31e290cdecef5e726",
+      "reason": "Re-attribute flow-repair bundle after adding qwen-run.py and paired lib/qwen_run.py (#2079)"
     },
     "flow-doctor/lib/claude_run.MANIFEST.sha256": {
       "baseline": null,
@@ -2137,17 +2137,35 @@
       "source_commit": "2ad81ca8b263098a33aff472dd26cd3a1315d6cb",
       "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
     },
+    "flow-doctor/lib/qwen_run.MANIFEST.sha256": {
+      "baseline": null,
+      "candidate": [
+        "4added5e588e844a7d2701ee14029393b9f73b76f844b684a8c78882f50aa36e",
+        420
+      ],
+      "source_commit": "0033f4451a633a5b4247cc7fbe6d586c6ea81ed5",
+      "reason": "Pass 4 qwen-run exit-line contract and flow-helpers-install completeness (#2079)"
+    },
+    "flow-doctor/lib/qwen_run.py": {
+      "baseline": null,
+      "candidate": [
+        "161cd01628c04889e61e046c179f23ff029d62c224bfb586788950e9556af739",
+        420
+      ],
+      "source_commit": "0033f4451a633a5b4247cc7fbe6d586c6ea81ed5",
+      "reason": "Pass 4 qwen-run exit-line contract and flow-helpers-install completeness (#2079)"
+    },
     "flow-doctor/scripts/SHA256SUMS": {
       "baseline": [
         "a542ff27db5b1ce855fac8a9ce1931dbabf25b0246c9e0ef82e24eb4b21e46d2",
         420
       ],
       "candidate": [
-        "9528227972a3a9a72824c72dc37f17d848119ab83fb4d5dbf9b0d722e26d9865",
+        "b8cf8bdd02ebd4b6bb25980f6ca35b8cd9d3b2f3c0cdcc7035ddc5e2bbcd705b",
         420
       ],
-      "source_commit": "81bae58fd7e618c1798f9dd5c5c2b4772070588e",
-      "reason": "CPP #2061 Pass 10: derived scripts/SHA256SUMS generated from commit 81bae58f"
+      "source_commit": "aa410a4f97ebdbcbf3769dab834f39b46c60124d",
+      "reason": "Pass 6 unconditional sys.path.insert(0) in qwen-run.py (#2079)"
     },
     "flow-doctor/scripts/claude-run.py": {
       "baseline": null,
@@ -2182,11 +2200,20 @@
         493
       ],
       "candidate": [
-        "dfcd5d2d8fe2e57c513deb8bbc5e0e647443b64da4f73a03362d6a20effdce08",
+        "7fd5de7028ef3b767e5eef9f0935be9b7fcb4952257d9fa7b9014ba36d1d34da",
         493
       ],
-      "source_commit": "81bae58fd7e618c1798f9dd5c5c2b4772070588e",
-      "reason": "CPP #2061 Pass 10: bundle scripts/flow-helpers-install.sh at exact source commit 81bae58f"
+      "source_commit": "1b4193958c00fa2323fcdd830c33edb06d59779f",
+      "reason": "Pass 5 installed qwen-run root check and protected lib import (#2079)"
+    },
+    "flow-doctor/scripts/qwen-run.py": {
+      "baseline": null,
+      "candidate": [
+        "1542dd6eb2b7b2f7811ed89709ab8de64f86de549978997de9484437aa602e93",
+        493
+      ],
+      "source_commit": "aa410a4f97ebdbcbf3769dab834f39b46c60124d",
+      "reason": "Pass 6 unconditional sys.path.insert(0) in qwen-run.py (#2079)"
     },
     "flow-finish/PROVENANCE.md": {
       "baseline": [
@@ -2557,11 +2584,11 @@
         420
       ],
       "candidate": [
-        "a5483ea2928664e5b1cd4958aedb700738b3dbb101eff5535d47550aec2c2461",
+        "a920b99cd737a66d315634b7a577237b50f003516542c585acd490babdfdfe53",
         420
       ],
-      "source_commit": "81bae58fd7e618c1798f9dd5c5c2b4772070588e",
-      "reason": "CPP #2061 Pass 10: derived PROVENANCE.md generated from commit 81bae58f"
+      "source_commit": "ae5b41e014309b290f9cd6a31e290cdecef5e726",
+      "reason": "Re-attribute flow-repair bundle after adding qwen-run.py and paired lib/qwen_run.py (#2079)"
     },
     "flow-repair/lib/claude_run.MANIFEST.sha256": {
       "baseline": null,
@@ -2644,6 +2671,24 @@
       "source_commit": "2ad81ca8b263098a33aff472dd26cd3a1315d6cb",
       "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
     },
+    "flow-repair/lib/qwen_run.MANIFEST.sha256": {
+      "baseline": null,
+      "candidate": [
+        "4added5e588e844a7d2701ee14029393b9f73b76f844b684a8c78882f50aa36e",
+        420
+      ],
+      "source_commit": "0033f4451a633a5b4247cc7fbe6d586c6ea81ed5",
+      "reason": "Pass 4 qwen-run exit-line contract and flow-helpers-install completeness (#2079)"
+    },
+    "flow-repair/lib/qwen_run.py": {
+      "baseline": null,
+      "candidate": [
+        "161cd01628c04889e61e046c179f23ff029d62c224bfb586788950e9556af739",
+        420
+      ],
+      "source_commit": "0033f4451a633a5b4247cc7fbe6d586c6ea81ed5",
+      "reason": "Pass 4 qwen-run exit-line contract and flow-helpers-install completeness (#2079)"
+    },
     "flow-repair/reference.md": {
       "baseline": [
         "b664d008b9a6874102aba47d2e362e10c2d946781a8bf8fa7800619172e0cf6d",
@@ -2662,11 +2707,11 @@
         420
       ],
       "candidate": [
-        "c8cc0647104f44eae2feb6603e4fa37290bd9e1ad1a3d813f549fd29bcfb9cde",
+        "0fdf2882d1e5de218700a025bbb486d887455960c8ebf3618306a51152504181",
         420
       ],
-      "source_commit": "81bae58fd7e618c1798f9dd5c5c2b4772070588e",
-      "reason": "CPP #2061 Pass 10: derived scripts/SHA256SUMS generated from commit 81bae58f"
+      "source_commit": "aa410a4f97ebdbcbf3769dab834f39b46c60124d",
+      "reason": "Pass 6 unconditional sys.path.insert(0) in qwen-run.py (#2079)"
     },
     "flow-repair/scripts/claude-run.py": {
       "baseline": null,
@@ -2719,11 +2764,11 @@
         493
       ],
       "candidate": [
-        "dfcd5d2d8fe2e57c513deb8bbc5e0e647443b64da4f73a03362d6a20effdce08",
+        "7fd5de7028ef3b767e5eef9f0935be9b7fcb4952257d9fa7b9014ba36d1d34da",
         493
       ],
-      "source_commit": "81bae58fd7e618c1798f9dd5c5c2b4772070588e",
-      "reason": "CPP #2061 Pass 10: bundle scripts/flow-helpers-install.sh at exact source commit 81bae58f"
+      "source_commit": "1b4193958c00fa2323fcdd830c33edb06d59779f",
+      "reason": "Pass 5 installed qwen-run root check and protected lib import (#2079)"
     },
     "flow-repair/scripts/flow-worktree-guard.sh": {
       "baseline": null,
@@ -2742,6 +2787,15 @@
       ],
       "source_commit": "d736b667eaf6d710b79ac7fa90aba055b94dbc99",
       "reason": "Earlier branch attribution commit: 7fc1bd1cf78feef34cee0197590891a0120c1d5b. CPP #2024/#2025 changed the bundled review environment and added codex-auto-run.sh with its paired guard to the flow-repair package. CPP #2024/#2025: The new scripts/codex-auto-run.sh dependency on scripts/flow-worktree-guard.sh also bundles its existing scripts/gate-lib.sh dependency."
+    },
+    "flow-repair/scripts/qwen-run.py": {
+      "baseline": null,
+      "candidate": [
+        "1542dd6eb2b7b2f7811ed89709ab8de64f86de549978997de9484437aa602e93",
+        493
+      ],
+      "source_commit": "aa410a4f97ebdbcbf3769dab834f39b46c60124d",
+      "reason": "Pass 6 unconditional sys.path.insert(0) in qwen-run.py (#2079)"
     },
     "flow-wave/reference.md": {
       "baseline": [

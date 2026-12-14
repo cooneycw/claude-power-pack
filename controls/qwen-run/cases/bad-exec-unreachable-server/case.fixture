@@ -1,0 +1,7 @@
+{
+  "command": "exec",
+  "server_unreachable": true,
+  "model": "qwen4-code:latest",
+  "scenario": {"answer": "SHOULD_NOT_RUN"},
+  "refusal": "unreachable at configured QWEN_OLLAMA_URL (value withheld)"
+}

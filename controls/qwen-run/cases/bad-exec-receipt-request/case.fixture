@@ -1,0 +1,8 @@
+{
+  "command": "exec",
+  "served_models": ["qwen4-code:latest"],
+  "model": "qwen4-code:latest",
+  "extra_args": ["--receipt"],
+  "scenario": {"answer": "SHOULD_NOT_RUN"},
+  "refusal": "--receipt:"
+}

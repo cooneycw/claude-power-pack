@@ -111,6 +111,7 @@ NAMESPACES = {
     "codex-review-run.sh": "CODEX_REVIEW",
     "claude-run.py": "CLAUDE_RUN",
     "counter-model-receipt.py": "COUNTER_MODEL",
+    "qwen-run.py": "QWEN_RUN",
     "cpp-commands-link.sh": "CPP_COMMANDS_LINK",
     "install-drift.sh": "INSTALL_DRIFT",
     "stash-worktree-guard.sh": "STASH_GUARD",
@@ -865,3 +866,98 @@ def test_claude_run_refuses_symlinked_counter_model_module_before_import(tmp_pat
     assert not sentinel.exists(), "external symlinked adapter.py executed before refusal!"
     assert result.stderr.splitlines()[-1] == "CLAUDE_RUN_EXIT=1", result.stderr
     assert result.stderr.count("CLAUDE_RUN_EXIT=") == 1, result.stderr
+
+
+@pytest.mark.parametrize(("arguments", "expected"), [
+    (["--help"], 0),
+    ([], 2),
+    (["--cpp-invalid-option"], 2),
+    (["validate", "--input", "fixture-absent.json"], 3),
+    (["exec", "--timeout", "bad", "--output", "out.json"], 3),
+])
+def test_qwen_run_exit_reports_actual_status(arguments, expected, tmp_path):
+    if arguments and arguments[0] == "validate":
+        assert not (tmp_path / arguments[2]).exists()
+    result = subprocess.run(
+        [sys.executable, str(SCRIPTS / "qwen-run.py"), *arguments],
+        cwd=tmp_path, capture_output=True, text=True, check=False,
+    )
+    assert result.returncode == expected, result.stderr
+    lines = result.stderr.splitlines()
+    assert lines and lines[-1] == f"QWEN_RUN_EXIT={expected}", result.stderr
+    assert result.stderr.count("QWEN_RUN_EXIT=") == 1, result.stderr
+    assert "QWEN_RUN_EXIT=" not in result.stdout
+
+
+def test_qwen_run_exit_follows_flushed_stdout() -> None:
+    result = subprocess.run(
+        [sys.executable, str(SCRIPTS / "qwen-run.py"), "--help"],
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, check=False,
+    )
+    assert result.returncode == 0
+    assert "usage:" in result.stdout
+    assert result.stdout.splitlines()[-1] == "QWEN_RUN_EXIT=0"
+    assert result.stdout.count("QWEN_RUN_EXIT=") == 1
+
+
+def test_qwen_run_exit_follows_an_exception(tmp_path: Path) -> None:
+    source = (SCRIPTS / "qwen-run.py").read_text(encoding="utf-8")
+    needle = "def main(argv: list[str] | None = None) -> int:\n"
+    assert source.count(needle) == 1
+    source = source.replace(needle, needle + "    raise RuntimeError('injected-qwen-exit-test')\n")
+    assert "raise RuntimeError('injected-qwen-exit-test')" in source
+    scripts_dir = tmp_path / "scripts"
+    scripts_dir.mkdir()
+    lib_dir = tmp_path / "lib"
+    lib_dir.mkdir()
+    shutil.copy2(ROOT / "lib" / "qwen_run.py", lib_dir / "qwen_run.py")
+    driver = scripts_dir / "driver.py"
+    driver.write_text(source, encoding="utf-8")
+    result = subprocess.run([sys.executable, str(driver)], capture_output=True, text=True, check=False)
+    assert result.returncode == 1
+    assert "RuntimeError: injected-qwen-exit-test" in result.stderr
+    assert result.stderr.splitlines()[-1] == "QWEN_RUN_EXIT=1"
+    assert result.stderr.count("QWEN_RUN_EXIT=") == 1
+
+
+@pytest.mark.skipif(not Path("/dev/full").exists(), reason="requires /dev/full")
+def test_qwen_run_exit_reports_a_stdout_flush_failure() -> None:
+    assert Path("/dev/full").exists()
+    with open("/dev/full", "w") as output:
+        result = subprocess.run(
+            [sys.executable, str(SCRIPTS / "qwen-run.py"), "--help"],
+            stdout=output, stderr=subprocess.PIPE, text=True, check=False,
+        )
+    assert result.returncode == 1, result.stderr
+    assert "OSError" in result.stderr
+    assert result.stderr.splitlines()[-1] == "QWEN_RUN_EXIT=1"
+    assert result.stderr.count("QWEN_RUN_EXIT=") == 1
+
+
+@pytest.mark.parametrize("arguments", [["--help"], ["status"]])
+def test_qwen_run_exit_reports_missing_library_import_failure(
+    tmp_path: Path, arguments: list[str]
+) -> None:
+    """#2079 Pass 4 #2: missing paired lib/qwen_run.py must still emit QWEN_RUN_EXIT=1 on stderr."""
+    scripts_dir = tmp_path / "scripts"
+    scripts_dir.mkdir()
+    driver = scripts_dir / "qwen-run.py"
+    shutil.copy2(SCRIPTS / "qwen-run.py", driver)
+    env = {
+        k: v
+        for k, v in os.environ.items()
+        if k not in ("PYTHONPATH", "PYTHONHOME")
+    }
+    result = subprocess.run(
+        [sys.executable, str(driver), *arguments],
+        cwd=tmp_path,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 1, result.stderr
+    assert "ModuleNotFoundError" in result.stderr, result.stderr
+    assert result.stderr.splitlines()[-1] == "QWEN_RUN_EXIT=1", result.stderr
+    assert result.stderr.count("QWEN_RUN_EXIT=") == 1, result.stderr
+    assert "QWEN_RUN_EXIT=" not in result.stdout

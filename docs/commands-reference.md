@@ -568,8 +568,10 @@ scope limits and producer qualification status.
 ### Local Qwen Orchestration (Tier 6, optional)
 
 - `/qwen:auto <ISSUE>` - Full issue lifecycle (8 steps, gated at Step 3/8) delegated to a locally hosted Qwen model (Ollama-served, driven through the Qwen Code CLI harness in headless stream-json mode; no cloud API key or per-token cost)
-- `/qwen:exec <PROMPT>` - One-shot local Qwen execution in current directory with JSONL monitoring (Seatbelt/Docker sandbox, yolo approval, wall-time budget)
-- `/qwen:status` - Check the Ollama server, model presence, network exposure, and Qwen Code harness readiness
+- `/qwen:exec <PROMPT>` - One-shot local Qwen execution in current directory via `scripts/qwen-run.py exec` (allowlisted env scrubbing, dynamic `/api/tags` check, bounded stdin prompt transport, process-group timeout cleanup, bounded `0600` artifacts, and JSONL monitoring)
+- `/qwen:ask <QUESTION>` - Read-only, offline (`no-web`) second opinion via `scripts/qwen-run.py ask` with optional `--file` context
+- `/qwen:code_review` - Read-only branch diff review via `scripts/qwen-run.py code-review` producing `/codex:code_review`'s exact `## Findings` schema
+- `/qwen:status` - Check Ollama server, dynamic `/api/tags` model availability, network exposure, serveability, and Qwen Code CLI readiness (with `scripts/qwen-run.py status [--json]`)
 - `/qwen:help` - Qwen commands overview, serving-stack recipe, thinking-token guidance, and remote-access setup
 - Design notes: same supervisor/implementer split and issue #735 safety machinery as `/codex:auto` (execution fence, sandbox, overrun verification); local-model calibration demands tighter prompts and stricter Claude review, with escalation to `/codex:auto` when the fix loop exhausts. One machine serves the model (Ollama bound to `0.0.0.0:11434`); consumer machines reach it by setting `QWEN_OLLAMA_URL`, which every `/qwen:*` command uses for both status checks and execution (`--openai-base-url $QWEN_OLLAMA_URL/v1`). The original Codex CLI harness (`codex exec --oss`, `QWEN_CODEX_PROFILE`) was retired in issue #745: Codex deleted the chat-completions wire API at v0.95 (a leftover `wire_api = "chat"` provider block hard-errors every Codex run), its `/v1/responses` path hangs on Qwen 3 thinking output (ollama/ollama#18187), and upstream closed remote-Ollama support as not-planned.
 

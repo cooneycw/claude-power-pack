@@ -543,6 +543,7 @@ QWEN_MODEL_CHECK_DOCS = (
     ".claude/commands/cpp/status.md",
     ".claude/commands/qwen/status.md",
     ".claude/commands/qwen/auto.md",
+    ".claude/commands/qwen/exec.md",
 )
 
 
@@ -722,7 +723,7 @@ def test_qwen_model_presence_checks_list_served_models_and_stay_honest(
             assert "[x] Model present: qwen4-code:latest" in out, out
             assert "missing" not in out and "unknown" not in out, out
         elif scenario.startswith("absent-"):
-            if rel == ".claude/commands/qwen/auto.md":
+            if rel in (".claude/commands/qwen/auto.md", ".claude/commands/qwen/exec.md"):
                 assert proc.returncode == 1, out
             assert f"[ ] Model '{model}' missing; served:" in out, out
             assert "set QWEN_MODEL=<one of these>" in out, out
@@ -737,7 +738,7 @@ def test_qwen_model_presence_checks_list_served_models_and_stay_honest(
             else:
                 assert "served: (none)" in out, out
         else:
-            if rel == ".claude/commands/qwen/auto.md":
+            if rel in (".claude/commands/qwen/auto.md", ".claude/commands/qwen/exec.md"):
                 assert proc.returncode == 1, out
             assert f"[?] Model '{model}' unknown" in out, out
             assert "configured QWEN_OLLAMA_URL (value withheld)" in out, out
@@ -771,7 +772,7 @@ def test_qwen_unreachable_endpoint_withholds_url(rel: str, tmp_path: Path) -> No
     assert marker not in out, f"{rel} leaked unreachable endpoint marker:\n{out}"
     assert f"127.0.0.1:{closed_port}" not in out, f"{rel} leaked unreachable host:port:\n{out}"
     assert "configured QWEN_OLLAMA_URL (value withheld)" in out, out
-    if rel == ".claude/commands/qwen/auto.md":
+    if rel in (".claude/commands/qwen/auto.md", ".claude/commands/qwen/exec.md"):
         assert proc.returncode == 1, out
         assert "not reachable" in out.lower(), out
     else:

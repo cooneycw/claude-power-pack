@@ -215,6 +215,19 @@ Shared updater enrollment is deferred to #1900. The drift reader remains a
 read-only file snapshot. Runtime effectiveness and host RPC/syscall acceptance
 stay unknown until their separate fixture observations execute.
 
+## Antigravity global MCP configuration (#1891)
+
+`scripts/mcp-drift.py --antigravity` (backed by `lib/antigravity_mcp.py`) manages
+CPP-owned MCP server keys inside `~/.gemini/config/mcp_config.json` using Option B
+key-scoped merges under `~/.gemini/config/.cpp-skill-install.lock`. Ownership
+digests and pre-adoption `0600` backups live under `~/.gemini/config/.cpp-managed/`.
+
+Foreign top-level keys and unrelated `mcpServers` entries are preserved untouched.
+Only measured `agy 1.5.30` transports (`stdio` and Streamable HTTP `serverUrl`)
+are accepted; legacy `/sse` and legacy `url` entries report `unsupported-transport`
+(exit 1). Static config fidelity (`current`, exit 0) never implies live server
+health; live health requires a separate nonce-backed JSON-RPC tool call.
+
 ## Qwen Code topic and command skills (#2078)
 
 `scripts/cpp-host-update.py` manages Qwen Code skills as Option B managed copies
@@ -227,6 +240,27 @@ write into ignored `qwen/skills/` via `scripts/qwen-skill-sync.py`.
 `~/.agents/skills/`. Foreign sibling skills under `~/.qwen/skills/` remain
 untouched, hand-edited or colliding packages are preserved while safe packages
 refresh, and legacy unledgered installs require exact-byte match or explicit
-reviewed `--adopt qwen:<package>`. Global rules (`~/.qwen/QWEN.md`) and MCP
-registration (`~/.qwen/settings.json`) are Slice 2; cross-platform `cpp:init` /
-`cpp:update` refresh is Slice 3.
+reviewed `--adopt qwen:<package>`. Global rules (`~/.qwen/QWEN.md`) are managed
+by `scripts/qwen-global-rules.py` below; MCP registration (`~/.qwen/settings.json`)
+and cross-platform `cpp:init` / `cpp:update` refresh follow in subsequent slices.
+
+## Qwen global rules
+
+`scripts/qwen-global-rules.py` (#2078 Slice 2) manages `~/.qwen/QWEN.md` as an
+Option B copy built from `~/.claude/CLAUDE.md` verbatim plus optional host-local
+`~/.qwen/QWEN.local.md` under a canonical generated header.
+
+- **Lock & confinement:** Acquires `~/.qwen/.cpp-skill-install.lock` (`LOCK_EX` on
+  `--write`, non-mutating `LOCK_SH` or consistent snapshot on `--check`) before
+  reading inputs or target, descending from `/` with `O_NOFOLLOW` and verifying
+  non-blocking `S_ISREG` regular files.
+- **Safety boundaries:** Never creates `~/.qwen` in `--selected auto` mode; refuses
+  `unmanaged` or `hand-edited` files (including first-line header tampering) unless
+  `--adopt` is passed, which saves `QWEN.md.pre-cpp-<UTC>` with restrictive
+  `existing_mode & 0o600` permissions first. Respects `--defer-surface` and
+  `CPP_DEFER_SURFACES` via lexical and physical overlap checks.
+- **Coexisting `AGENTS.md` & honesty:** Live measurement on Qwen `0.15.10`
+  (`docs/measurements/qwen-global-rules-2078b.md`) confirmed `~/.qwen/AGENTS.md`
+  loads alongside `~/.qwen/QWEN.md`; non-empty `~/.qwen/AGENTS.md` is flagged as an
+  informational coexistence warning. Static file checks never claim live Qwen
+  runtime effectiveness.
