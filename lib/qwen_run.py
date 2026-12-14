@@ -31,10 +31,12 @@ from __future__ import annotations
 import base64
 import hashlib
 import http.client
+import io
 import json
 import os
 import re
 import shutil
+import socket
 import stat
 import subprocess
 import tempfile
@@ -305,16 +307,52 @@ def strict_json_loads(raw: str, *, max_depth: int = MAX_JSON_DEPTH) -> Any:
     return json.loads(raw, object_pairs_hook=_no_duplicate_keys)
 
 
-def _set_response_timeout(resp: Any, timeout: float) -> None:
-    """Best-effort update of the underlying socket timeout for incremental reads."""
-    fp = getattr(resp, "fp", None)
-    raw = getattr(fp, "raw", None)
-    sock = getattr(raw, "_sock", None)
-    if sock is not None and hasattr(sock, "settimeout"):
-        try:
-            sock.settimeout(max(0.001, timeout))
-        except OSError:
-            pass
+class _DeadlineSocket:
+    """Socket proxy enforcing a single shared monotonic deadline on every I/O call."""
+
+    def __init__(self, sock: Any, deadline: float) -> None:
+        self._sock = sock
+        self._deadline = deadline
+
+    def _arm(self) -> None:
+        rem = self._deadline - time.monotonic()
+        if rem <= 0:
+            raise TimeoutError("preflight deadline exceeded")
+        self._sock.settimeout(max(0.001, rem))
+
+    def recv(self, bufsize: int, flags: int = 0) -> bytes:
+        self._arm()
+        data: bytes = self._sock.recv(bufsize, flags)
+        if time.monotonic() > self._deadline:
+            raise TimeoutError("preflight deadline exceeded")
+        return data
+
+    def recv_into(self, buffer: Any, nbytes: int = 0, flags: int = 0) -> int:
+        self._arm()
+        n: int = self._sock.recv_into(buffer, nbytes, flags)
+        if time.monotonic() > self._deadline:
+            raise TimeoutError("preflight deadline exceeded")
+        return n
+
+    def sendall(self, data: Any, flags: int = 0) -> None:
+        self._arm()
+        self._sock.sendall(data, flags)
+
+    def send(self, data: Any, flags: int = 0) -> int:
+        self._arm()
+        n: int = self._sock.send(data, flags)
+        return n
+
+    def makefile(self, mode: str = "r", buffering: int | None = None, **kwargs: Any) -> Any:
+        if mode == "rb":
+            raw = socket.SocketIO(self, "r")  # type: ignore[arg-type]
+            self._sock._io_refs += 1
+            bufsize = buffering if buffering and buffering > 0 else io.DEFAULT_BUFFER_SIZE
+            return io.BufferedReader(raw, bufsize)
+        return self._sock.makefile(mode, buffering, **kwargs)
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._sock, name)
 
 
 def _http_get_json(
@@ -343,37 +381,27 @@ def _http_get_json(
     conn_cls: type[http.client.HTTPConnection] = (
         http.client.HTTPSConnection if parts.scheme == "https" else http.client.HTTPConnection
     )
-    conn = conn_cls(parts.hostname, port, timeout=remaining)
+    conn: http.client.HTTPConnection | None = None
     max_bytes = 2 * 1024 * 1024
     chunks: list[bytes] = []
     total_read = 0
     try:
-        conn.request("GET", req_target, headers=headers)
-        rem = deadline - time.monotonic()
-        if rem <= 0:
-            raise Refused(
-                f"Ollama server preflight timed out at {server_label} before {path_name} "
-                f"(limit {total_timeout:g}s)"
-            )
+        conn = conn_cls(parts.hostname, port, timeout=remaining)
+        conn.connect()
         if conn.sock is not None:
-            conn.sock.settimeout(max(0.001, rem))
+            conn.sock = _DeadlineSocket(conn.sock, deadline)  # type: ignore[assignment]
+        conn.request("GET", req_target, headers=headers)
         resp = conn.getresponse()
         if resp.status != 200:
             raise Refused(f"Ollama {path_name} returned HTTP {resp.status} at {server_label}")
-        while total_read < max_bytes:
+        while total_read <= max_bytes:
             rem = deadline - time.monotonic()
             if rem <= 0:
                 raise Refused(
                     f"Ollama server preflight timed out at {server_label} reading {path_name} "
                     f"(limit {total_timeout:g}s)"
                 )
-            _set_response_timeout(resp, rem)
-            if conn.sock is not None:
-                try:
-                    conn.sock.settimeout(max(0.001, rem))
-                except OSError:
-                    pass
-            read_limit = min(65536, max_bytes - total_read)
+            read_limit = min(65536, max_bytes + 1 - total_read)
             chunk = resp.read1(read_limit) if hasattr(resp, "read1") else resp.read(read_limit)
             if time.monotonic() > deadline:
                 raise Refused(
@@ -384,14 +412,19 @@ def _http_get_json(
                 break
             chunks.append(chunk)
             total_read += len(chunk)
+            if total_read > max_bytes:
+                raise Refused(
+                    f"Ollama {path_name} response exceeded {max_bytes} bytes at {server_label}"
+                )
     except Refused:
         raise
-    except (http.client.HTTPException, TimeoutError, OSError):
+    except (http.client.HTTPException, TimeoutError, OSError, ValueError):
         raise Refused(
             f"Ollama server is unreachable at {server_label} ({path_name} failed within {total_timeout:g}s)"
         ) from None
     finally:
-        conn.close()
+        if conn is not None:
+            conn.close()
     raw = b"".join(chunks)
     try:
         return strict_json_loads(raw.decode("utf-8"))

@@ -1174,3 +1174,108 @@ def test_directory_symlink_and_initialized_submodule_ask_and_code_review(tmp_pat
         pkt_rev = json.loads(out_rev.read_text(encoding="utf-8"))
         assert "dirlink (symlink)" in pkt_rev["source"]["omitted"]
         assert "dep (submodule)" in pkt_rev["source"]["omitted"]
+
+
+def test_http_get_json_malformed_hostname_refuses_without_disclosure(tmp_path: Path) -> None:
+    """Whitespace in hostname must become Refused (exit 3) with zero hostname disclosure."""
+    bad_host = "secret host.internal"
+    bad_url = f"http://{bad_host}:11434"
+    label = "configured QWEN_OLLAMA_URL (value withheld)"
+    with pytest.raises(qwen_run.Refused) as exc_info:
+        qwen_run.check_server_health(bad_url, label, "qwen4-code:latest", timeout=1.0)
+    assert bad_host not in str(exc_info.value)
+
+    repo = _make_repo(tmp_path)
+    home = tmp_path / "home"
+    home.mkdir()
+    fake = _make_fake_qwen(tmp_path, {"actions": [], "answer": "unused"}, name="fake-malformed")
+    proc = _run_cli(
+        ["ask", "--root", str(repo), "--output", str(tmp_path / "malformed.json")],
+        stdin="Explain app.py\n",
+        env={
+            "HOME": str(home),
+            "QWEN_OLLAMA_URL": bad_url,
+            "QWEN_FORCE_SANDBOX": "0",
+            "PATH": f"{fake}{os.pathsep}{os.environ.get('PATH', '')}",
+        },
+    )
+    assert proc.returncode == 3, proc.stdout + proc.stderr
+    assert "QWEN_RUN: refused" in (proc.stdout + proc.stderr)
+    assert bad_host not in (proc.stdout + proc.stderr)
+    assert "Traceback" not in (proc.stdout + proc.stderr)
+
+
+def test_http_get_json_oversized_response_refuses_instead_of_truncating() -> None:
+    """Responses exceeding 2 MiB (even with a valid 2 MiB JSON prefix + trailing byte) must refuse."""
+    limit = 2 * 1024 * 1024
+    prefix = b'{"version":"0.40.21"}'
+    oversized_body = prefix + b" " * (limit - len(prefix)) + b"!"
+    assert len(oversized_body) == limit + 1
+
+    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    sock.bind(("127.0.0.1", 0))
+    sock.listen(1)
+    port = sock.getsockname()[1]
+
+    def _serve() -> None:
+        conn, _ = sock.accept()
+        try:
+            conn.recv(1024)
+            header = (
+                f"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n"
+                f"Content-Length: {len(oversized_body)}\r\nConnection: close\r\n\r\n"
+            ).encode("ascii")
+            conn.sendall(header + oversized_body)
+        except OSError:
+            pass
+        finally:
+            conn.close()
+            sock.close()
+
+    t = threading.Thread(target=_serve, daemon=True)
+    t.start()
+    url = f"http://127.0.0.1:{port}"
+    label = "configured QWEN_OLLAMA_URL (value withheld)"
+    with pytest.raises(qwen_run.Refused, match="exceeded"):
+        qwen_run.check_server_health(url, label, "qwen4-code:latest", timeout=2.0)
+    t.join(timeout=2.0)
+
+
+def test_http_get_json_slow_chunk_header_drip_enforces_shared_deadline() -> None:
+    """A 1-byte-per-50ms chunk-size header drip must abort within the shared deadline."""
+    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    sock.bind(("127.0.0.1", 0))
+    sock.listen(1)
+    port = sock.getsockname()[1]
+
+    def _serve() -> None:
+        conn, _ = sock.accept()
+        try:
+            conn.recv(1024)
+            conn.sendall(
+                b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n"
+                b"Transfer-Encoding: chunked\r\n\r\n"
+            )
+            slow_hdr = b"000000000000000a\r\n"
+            for i in range(len(slow_hdr)):
+                time.sleep(0.05)
+                conn.sendall(slow_hdr[i : i + 1])
+            conn.sendall(b'{"a":"123"}\r\n0\r\n\r\n')
+        except OSError:
+            pass
+        finally:
+            conn.close()
+            sock.close()
+
+    t = threading.Thread(target=_serve, daemon=True)
+    t.start()
+    url = f"http://127.0.0.1:{port}"
+    label = "configured QWEN_OLLAMA_URL (value withheld)"
+    t0 = time.monotonic()
+    with pytest.raises(qwen_run.Refused, match="unreachable|timed out"):
+        qwen_run.check_server_health(url, label, "qwen4-code:latest", timeout=0.25)
+    elapsed = time.monotonic() - t0
+    assert elapsed < 0.45, f"slow chunk-header drip exceeded deadline: {elapsed:.2f}s"
+    t.join(timeout=2.0)
