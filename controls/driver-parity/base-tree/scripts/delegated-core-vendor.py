@@ -1,1 +1,1 @@
-DRIVERS = ("codex", "qwen", "gemma")
+DRIVERS = ("codex", "qwen", "gemma", "copilot")

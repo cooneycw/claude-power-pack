@@ -549,11 +549,15 @@ measurements are in the [runner reference](scripts/agy-run.md).
 
 - `/copilot:ask` asks a read-only Claude child through the session's own gateway.
 - `/copilot:code_review` reviews a committed read-only snapshot and writes a counter-model receipt using authenticated, sealed gateway-log upstream identity.
+- `/copilot:exec <PROMPT>` runs a one-shot Claude child in the current directory through the env-scrubbed gateway with stdin prompt transport, JSONL stream monitoring, and web tools denied.
+- `/copilot:auto <ISSUE>` runs the full delegated issue lifecycle (worktree, `#783`/`#877` capability preflight, non-bypassable Step 3 gate, `#735` execution fence, `copilot-run.py exec`, review, quality gates, PR) with `copilot:auto` declared in `scripts/flow-driver-capability.sh`.
+- `/copilot:status` checks gateway reachability, strict `/v1/status` schema, remaining request quota, managed-policy hooks, and Claude CLI readiness without echoing credentials or raw response bodies.
+- `/copilot:help` prints the Copilot command family overview, precondition split, and capability contract.
 
-Both use the env-scrubbed `copilot-run.py`, stdin prompts and gateway-enforced
-session request caps. Missing proof refuses a receipt. See the
-[runner contract](scripts/copilot-run.md) and command documents for invocation,
-scope limits and producer qualification status.
+All execution verbs use the env-scrubbed `copilot-run.py`, stdin prompts, and
+gateway-enforced session request caps. Missing proof refuses a receipt or run.
+See the [runner contract](scripts/copilot-run.md) and command documents for
+invocation, scope limits, and producer qualification status.
 
 ### Local Qwen Orchestration (Tier 6, optional)
 

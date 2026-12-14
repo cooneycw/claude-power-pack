@@ -1,0 +1,1 @@
+{"mode": "status", "status_body": {"remainingRequests": 0, "usedRequests": 4, "environment": "dev", "session_id": 17, "generation": 3, "registration_id": "44444444-4444-4444-8444-444444444444", "detail": "PLANTED_RAW_QUOTA_BODY_SECRET"}, "expect_stderr": "exhausted", "forbid_refusal": ["PLANTED_RAW_QUOTA_BODY_SECRET"]}

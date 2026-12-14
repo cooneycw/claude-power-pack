@@ -1,0 +1,1 @@
+{"mode": "status", "status_body": {"enabled": false, "remainingRequests": 3, "usedRequests": 1, "environment": "dev", "session_id": 17, "generation": 3, "registration_id": "44444444-4444-4444-8444-444444444444", "detail": "PLANTED_RAW_DISABLED_BODY_SECRET"}, "expect_stderr": "copilot gateway disabled", "forbid_refusal": ["PLANTED_RAW_DISABLED_BODY_SECRET"]}
