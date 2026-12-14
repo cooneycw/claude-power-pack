@@ -56,7 +56,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 
 #: NEGATIVE-CONTROL: controls/delegated-core-vendor
 
-DRIVERS = ("codex", "qwen", "gemma")
+DRIVERS = ("codex", "qwen", "gemma", "copilot")
 REGIONS = ("A", "B")
 
 CORE_REL = "templates/delegated-driver-core.md"

@@ -1056,3 +1056,1444 @@ def test_temp_refusal_names_the_git_marker_it_found(tmp_path, monkeypatch):
     with pytest.raises(copilot.CopilotUnavailable, match=re.escape(f"a .git entry at {(tmp_path / '.git').resolve()}")):
         with copilot.private_temporary("cpp-copilot-test-"):
             pass
+
+
+# --------------------------------------------------------------------------- #
+# #2065 - /copilot:status and /copilot:exec controls, stdin transport, pgid
+# cleanup, strict JSON, and unified exit-3 --timeout validation
+# --------------------------------------------------------------------------- #
+
+
+def _make_exec_claude(tmp_path: Path, body: str) -> Path:
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir(exist_ok=True)
+    script = bin_dir / "claude"
+    script.write_text(f"#!{sys.executable}\n{body}\n", encoding="utf-8")
+    script.chmod(0o700)
+    return script
+
+
+def test_status_cli_ready_plain_and_json_without_credential_echo(fake_gateway, tmp_path):
+    cli = _make_exec_claude(tmp_path, "raise SystemExit(0)")
+    env = {
+        "PATH": f"{cli.parent}:{os.environ.get('PATH', os.defpath)}",
+        "TMPDIR": str(tmp_path),
+        **fake_gateway["environment"],
+    }
+    plain = subprocess.run(
+        [sys.executable, str(COPILOT_RUN), "status"],
+        cwd=tmp_path, env=env, text=True, capture_output=True, check=False,
+    )
+    assert plain.returncode == 0, plain.stderr
+    assert "COPILOT_STATUS: ready" in plain.stdout
+    assert "remaining=3" in plain.stdout
+    assert fake_gateway["environment"]["ANTHROPIC_AUTH_TOKEN"] not in (plain.stdout + plain.stderr)
+
+    as_json = subprocess.run(
+        [sys.executable, str(COPILOT_RUN), "status", "--json"],
+        cwd=tmp_path, env=env, text=True, capture_output=True, check=False,
+    )
+    assert as_json.returncode == 0, as_json.stderr
+    data = json.loads(as_json.stdout)
+    assert data["schema"] == "copilot-status/1"
+    assert data["ready"] is True
+    assert data["remaining_requests"] == 3
+    assert data["used_requests"] == 1
+    assert data["limit_requests"] == 4
+    assert fake_gateway["environment"]["ANTHROPIC_AUTH_TOKEN"] not in (as_json.stdout + as_json.stderr)
+
+
+@pytest.mark.parametrize(
+    ("status_http", "payload", "expected_substr"),
+    [
+        (503, b"PLANTED_RAW_503_BODY", "HTTP 503"),
+        (
+            200,
+            json.dumps({
+                "enabled": False, "remainingRequests": 3, "usedRequests": 1,
+                "environment": "dev", "session_id": 17, "generation": 3,
+                "registration_id": "44444444-4444-4444-8444-444444444444",
+                "detail": "PLANTED_DISABLED_SECRET",
+            }).encode(),
+            "copilot gateway disabled",
+        ),
+        (
+            200,
+            json.dumps({
+                "remainingRequests": 0, "usedRequests": 4,
+                "environment": "dev", "session_id": 17, "generation": 3,
+                "registration_id": "44444444-4444-4444-8444-444444444444",
+                "detail": "PLANTED_QUOTA_SECRET",
+            }).encode(),
+            "exhausted",
+        ),
+        (
+            200,
+            b'{"remainingRequests":3,"remainingRequests":9,"usedRequests":1,'
+            b'"environment":"dev","session_id":17,"generation":3,'
+            b'"registration_id":"44444444-4444-4444-8444-444444444444","s":"PLANTED_DUP_SECRET"}',
+            "duplicate JSON keys",
+        ),
+        (
+            200,
+            b'{"remainingRequests":NaN,"usedRequests":1,"environment":"dev",'
+            b'"session_id":17,"generation":3,"registration_id":"44444444-4444-4444-8444-444444444444"}',
+            "nonstandard JSON constant",
+        ),
+        (
+            200,
+            json.dumps({
+                "remainingRequests": 3, "usedRequests": 1, "environment": "dev",
+                "session_id": 17, "generation": 3,
+                "registration_id": "44444444-4444-4444-8444-444444444444",
+                "premium": {"state": "exhausted", "detail": "PLANTED_PREM_SECRET"},
+            }).encode(),
+            "exhausted",
+        ),
+    ],
+    ids=["http-503", "disabled", "quota-zero", "duplicate-key", "nan-constant", "premium-exhausted"],
+)
+def test_status_refuses_by_name_without_echoing_raw_body_or_token(
+    fake_gateway, tmp_path, status_http, payload, expected_substr,
+):
+    cli = _make_exec_claude(tmp_path, "raise SystemExit(0)")
+    fake_gateway["status"] = status_http
+    fake_gateway["body"] = payload
+    env = {
+        "PATH": f"{cli.parent}:{os.environ.get('PATH', os.defpath)}",
+        "TMPDIR": str(tmp_path),
+        **fake_gateway["environment"],
+    }
+    res = subprocess.run(
+        [sys.executable, str(COPILOT_RUN), "status", "--json"],
+        cwd=tmp_path, env=env, text=True, capture_output=True, check=False,
+    )
+    assert res.returncode == 3, res.stdout + res.stderr
+    assert "COPILOT_STATUS: refused;" in res.stderr
+    assert expected_substr in res.stderr
+    assert res.stdout == ""
+    combined = res.stdout + res.stderr
+    for secret in (
+        fake_gateway["environment"]["ANTHROPIC_AUTH_TOKEN"],
+        "PLANTED_RAW_503_BODY",
+        "PLANTED_DISABLED_SECRET",
+        "PLANTED_QUOTA_SECRET",
+        "PLANTED_DUP_SECRET",
+        "PLANTED_PREM_SECRET",
+    ):
+        assert secret not in combined
+
+
+def test_status_refuses_missing_env_and_missing_cli(tmp_path):
+    res_env = subprocess.run(
+        [sys.executable, str(COPILOT_RUN), "status"],
+        cwd=tmp_path, env={"PATH": os.environ.get("PATH", os.defpath), "TMPDIR": str(tmp_path)},
+        text=True, capture_output=True, check=False,
+    )
+    assert res_env.returncode == 3
+    assert "COPILOT_STATUS: refused;" in res_env.stderr
+
+    empty_bin = tmp_path / "empty-bin"
+    empty_bin.mkdir()
+    assert shutil.which("claude", path=str(empty_bin)) is None
+    res_cli = subprocess.run(
+        [sys.executable, str(COPILOT_RUN), "status"],
+        cwd=tmp_path,
+        env={
+            "PATH": str(empty_bin),
+            "TMPDIR": str(tmp_path),
+            "ANTHROPIC_BASE_URL": "http://127.0.0.1:1",
+            "ANTHROPIC_AUTH_TOKEN": "fixture-token",
+        },
+        text=True, capture_output=True, check=False,
+    )
+    assert res_cli.returncode == 3
+    assert "Claude CLI unavailable" in res_cli.stderr
+
+
+def test_exec_runs_in_greenfield_cwd_with_large_stdin_and_scrubbed_env(fake_gateway, tmp_path):
+    """#2065: exec works in a non-repo cwd, delivers >185 KB prompt via stdin (never argv),
+    scrubs parent secrets, modifies cwd, and verifies sealed gateway identity."""
+    greenfield = tmp_path / "greenfield"
+    greenfield.mkdir()
+    out_pkt = tmp_path / "exec.packet"
+    record_file = tmp_path / "child-record.json"
+    cli = _make_exec_claude(
+        tmp_path,
+        "import json, os, pathlib, sys, urllib.request\n"
+        "prompt = sys.stdin.read()\n"
+        "args = sys.argv[1:]\n"
+        "model = args[args.index('--model') + 1]\n"
+        "sid = args[args.index('--session-id') + 1]\n"
+        f"pathlib.Path({str(record_file)!r}).write_text(json.dumps({{\n"
+        "    'prompt_len': len(prompt),\n"
+        "    'argv': args,\n"
+        "    'cwd': os.getcwd(),\n"
+        "    'has_api_key': 'ANTHROPIC_API_KEY' in os.environ,\n"
+        "    'has_gh_token': 'GITHUB_TOKEN' in os.environ,\n"
+        "}))\n"
+        "pathlib.Path('created.txt').write_text('from-exec\\n')\n"
+        "base = os.environ['ANTHROPIC_BASE_URL'].rstrip('/')\n"
+        "k, v = os.environ['ANTHROPIC_CUSTOM_HEADERS'].split(':', 1)\n"
+        "req = urllib.request.Request(\n"
+        "    base + '/v1/messages',\n"
+        "    data=json.dumps({'model': model}).encode(),\n"
+        "    headers={'Authorization': 'Bearer ' + os.environ['ANTHROPIC_AUTH_TOKEN'],\n"
+        "             'Content-Type': 'application/json', k.strip(): v.strip()},\n"
+        ")\n"
+        "with urllib.request.urlopen(req, timeout=10) as r: r.read()\n"
+        "print(json.dumps({'type': 'assistant', 'session_id': sid, 'message': {\n"
+        "    'role': 'assistant', 'content': [{'type': 'tool_use', 'id': 't1', 'name': 'Write', 'input': {}}],\n"
+        "}}))\n"
+        "print(json.dumps({'type': 'result', 'subtype': 'success', 'is_error': False,\n"
+        "                  'session_id': sid, 'result': 'Created created.txt'}))\n",
+    )
+    large_prompt = "Implement feature:\n" + ("# " + "x" * 98 + "\n") * 2000
+    assert len(large_prompt.encode("utf-8")) > 185_000
+    env = {
+        "PATH": f"{cli.parent}:{os.environ.get('PATH', os.defpath)}",
+        "TMPDIR": str(tmp_path),
+        "GITHUB_TOKEN": "planted-gh-secret",
+        **fake_gateway["environment"],
+    }
+    res = subprocess.run(
+        [
+            sys.executable, str(COPILOT_RUN), "exec",
+            "--model", "requested-alias",
+            "--cwd", str(greenfield),
+            "--output", str(out_pkt),
+            "--timeout", "30",
+        ],
+        input=large_prompt, cwd=tmp_path, env=env, text=True, capture_output=True, check=False,
+    )
+    assert res.returncode == 0, res.stdout + res.stderr
+    assert (greenfield / "created.txt").read_text() == "from-exec\n"
+    rec = json.loads(record_file.read_text())
+    assert rec["prompt_len"] == len(large_prompt)
+    assert all(len(a) < 1024 for a in rec["argv"])
+    assert rec["cwd"] == str(greenfield.resolve())
+    assert rec["has_api_key"] is False and rec["has_gh_token"] is False
+
+    pkt = json.loads(out_pkt.read_text())
+    assert pkt["schema"] == "copilot-exec/1"
+    assert pkt["verb"] == "exec"
+    assert pkt["identity"] == "claude/actual-upstream"
+    assert pkt["tools"] == ["Write"]
+    assert pkt["answer"] == "Created created.txt"
+    val = subprocess.run(
+        [sys.executable, str(COPILOT_RUN), "validate", "--input", str(out_pkt)],
+        cwd=tmp_path, text=True, capture_output=True, check=False,
+    )
+    assert val.returncode == 0, val.stdout + val.stderr
+
+
+def test_exec_refuses_incomplete_stdin_delivery(fake_gateway, tmp_path):
+    """#2065: if child exits 0 before reading a large stdin prompt, refuse rather than accepting partial input."""
+    work = tmp_path / "work"
+    work.mkdir()
+    cli = _make_exec_claude(
+        tmp_path,
+        "import json, sys\n"
+        "args = sys.argv[1:]\n"
+        "sid = args[args.index('--session-id') + 1]\n"
+        "sys.stdin.close()\n"
+        "print(json.dumps({'type': 'result', 'subtype': 'success', 'is_error': False,\n"
+        "                  'session_id': sid, 'result': 'ignored stdin'}))\n",
+    )
+    huge_prompt = "P" * 300_000
+    parent = {"PATH": f"{cli.parent}:{os.environ.get('PATH', os.defpath)}", **fake_gateway["environment"]}
+    with pytest.raises(copilot.CopilotUnavailable, match="before receiving full stdin prompt"):
+        copilot.run_exec(work, huge_prompt, "requested-alias", parent, binary=str(cli), timeout=15)
+
+
+def test_exec_kills_entire_process_group_independent_of_leader_liveness(fake_gateway, tmp_path):
+    """#2065: orphaned grandchild spawned before leader exits is killed by process-group cleanup."""
+    work = tmp_path / "work"
+    work.mkdir()
+    pid_file = tmp_path / "grandchild.pid"
+    cli = _make_exec_claude(
+        tmp_path,
+        "import json, os, pathlib, subprocess, sys, urllib.request\n"
+        "_ = sys.stdin.read()\n"
+        "args = sys.argv[1:]\n"
+        "model = args[args.index('--model') + 1]\n"
+        "sid = args[args.index('--session-id') + 1]\n"
+        "gc_code = 'import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); time.sleep(60)'\n"
+        "gc = subprocess.Popen([sys.executable, '-c', gc_code],\n"
+        "                      stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)\n"
+        f"pathlib.Path({str(pid_file)!r}).write_text(str(gc.pid))\n"
+        "base = os.environ['ANTHROPIC_BASE_URL'].rstrip('/')\n"
+        "k, v = os.environ['ANTHROPIC_CUSTOM_HEADERS'].split(':', 1)\n"
+        "req = urllib.request.Request(\n"
+        "    base + '/v1/messages',\n"
+        "    data=json.dumps({'model': model}).encode(),\n"
+        "    headers={'Authorization': 'Bearer ' + os.environ['ANTHROPIC_AUTH_TOKEN'],\n"
+        "             'Content-Type': 'application/json', k.strip(): v.strip()},\n"
+        ")\n"
+        "with urllib.request.urlopen(req, timeout=10) as r: r.read()\n"
+        "print(json.dumps({'type': 'result', 'subtype': 'success', 'is_error': False,\n"
+        "                  'session_id': sid, 'result': 'done'}))\n",
+    )
+    parent = {"PATH": f"{cli.parent}:{os.environ.get('PATH', os.defpath)}", **fake_gateway["environment"]}
+    res = copilot.run_exec(work, "spawn orphan", "requested-alias", parent, binary=str(cli), timeout=15)
+    assert res["answer"] == "done"
+    gc_pid = int(pid_file.read_text().strip())
+    with pytest.raises(ProcessLookupError):
+        os.kill(gc_pid, 0)
+
+
+@pytest.mark.parametrize(
+    "bad_args",
+    [
+        ["--timeout", "-5"],
+        ["--timeout=-1"],
+        ["--timeout", "0"],
+        ["--timeout", "nan"],
+        ["--timeout", "inf"],
+        ["--timeout", "3601"],
+        ["--timeout", "10", "--timeout", "20"],
+        ["--timeout", "--model", "requested-alias"],
+    ],
+    ids=["neg", "neg-eq", "zero", "nan", "inf", "too-big", "duplicate", "flag-swallow"],
+)
+def test_exec_cli_timeout_validation_exits_3_before_launch(fake_gateway, tmp_path, bad_args):
+    marker = tmp_path / "launched"
+    cli = _make_exec_claude(tmp_path, f"import pathlib; pathlib.Path({str(marker)!r}).write_text('ran')")
+    out_pkt = tmp_path / "out.packet"
+    env = {
+        "PATH": f"{cli.parent}:{os.environ.get('PATH', os.defpath)}",
+        "TMPDIR": str(tmp_path),
+        **fake_gateway["environment"],
+    }
+    argv = [sys.executable, str(COPILOT_RUN), "exec", "--cwd", str(tmp_path), "--output", str(out_pkt)]
+    if "--model" not in bad_args:
+        argv.extend(["--model", "requested-alias"])
+    argv.extend(bad_args)
+    res = subprocess.run(argv, input="do work\n", cwd=tmp_path, env=env, text=True, capture_output=True, check=False)
+    assert res.returncode == 3, res.stdout + res.stderr
+    assert "COPILOT_RUN: refused;" in res.stderr
+    assert "Traceback" not in res.stderr
+    assert not marker.exists()
+    assert not out_pkt.exists()
+
+
+@pytest.mark.parametrize("bad_tool", ["WebFetch", "WebSearch"])
+def test_exec_refuses_disallowed_web_tools_and_server_tool_use(bad_tool):
+    sid = "11111111-2222-3333-4444-555555555555"
+    stream = "\n".join([
+        json.dumps({
+            "type": "assistant", "session_id": sid,
+            "message": {"role": "assistant", "content": [{"type": "tool_use", "id": "t1", "name": bad_tool}]},
+        }),
+        json.dumps({"type": "result", "subtype": "success", "is_error": False, "session_id": sid, "result": "ok"}),
+    ])
+    with pytest.raises(copilot.CopilotUnavailable, match="disallowed web tool"):
+        copilot.parse_exec_stream(stream, sid)
+
+    srv_stream = "\n".join([
+        json.dumps({
+            "type": "assistant", "session_id": sid,
+            "message": {
+                "role": "assistant",
+                "content": [{"type": "server_tool_use", "id": "s1", "name": "web_search"}],
+            },
+        }),
+        json.dumps({"type": "result", "subtype": "success", "is_error": False, "session_id": sid, "result": "ok"}),
+    ])
+    with pytest.raises(copilot.CopilotUnavailable, match="disallowed web tool"):
+        copilot.parse_exec_stream(srv_stream, sid)
+
+
+# --------------------------------------------------------------------------- #
+# #2065 Pass 2 regression tests (P1-F1..P1-F9)
+# --------------------------------------------------------------------------- #
+
+
+@pytest.mark.parametrize(
+    "bad_premium_state",
+    [
+        "fixture-session-key",
+        " exhausted ",
+        "EXHAUSTED",
+        "unexpected-state",
+        "",
+    ],
+    ids=["token-echo", "whitespace-exhausted", "uppercase", "unknown-word", "empty"],
+)
+def test_status_rejects_unrecognised_premium_state_and_never_echoes_token(
+    fake_gateway, tmp_path, bad_premium_state,
+):
+    """P1-F1 (#2065): premium.state must belong to the closed vocabulary; never echo credentials."""
+    cli = _make_exec_claude(tmp_path, "raise SystemExit(0)")
+    fake_gateway["body"] = {
+        **fake_gateway["body"],
+        "premium": {"state": bad_premium_state},
+    }
+    env = {
+        "PATH": f"{cli.parent}:{os.environ.get('PATH', os.defpath)}",
+        "TMPDIR": str(tmp_path),
+        **fake_gateway["environment"],
+    }
+    res = subprocess.run(
+        [sys.executable, str(COPILOT_RUN), "status", "--json"],
+        cwd=tmp_path, env=env, text=True, capture_output=True, check=False,
+    )
+    assert res.returncode == 3, res.stdout + res.stderr
+    assert "unrecognised premium state" in res.stderr
+    assert fake_gateway["environment"]["ANTHROPIC_AUTH_TOKEN"] not in (res.stdout + res.stderr)
+
+
+@pytest.mark.parametrize(
+    "bad_block",
+    [
+        {"type": "web_search_tool_result", "content": []},
+        {"type": "web_fetch_tool_result", "content": []},
+        {"type": {"nested": "object"}},
+        {"type": "unknown_block_kind"},
+    ],
+    ids=["web-search-result", "web-fetch-result", "object-type", "unknown-block"],
+)
+def test_exec_stream_rejects_web_result_and_unrecognised_blocks(bad_block):
+    """P1-F2 (#2065): parse_exec_stream rejects web-result blocks and non-allowlisted types."""
+    sid = "11111111-2222-3333-4444-555555555555"
+    stream = "\n".join([
+        json.dumps({
+            "type": "assistant", "session_id": sid,
+            "message": {"role": "assistant", "content": [bad_block]},
+        }),
+        json.dumps({"type": "result", "subtype": "success", "is_error": False, "session_id": sid, "result": "ok"}),
+    ])
+    with pytest.raises(copilot.CopilotUnavailable):
+        copilot.parse_exec_stream(stream, sid)
+
+
+def test_copilot_auto_documented_plan_approval_sequence_succeeds(tmp_path):
+    """P1-F3 (#2065): /copilot:auto documents the full reconcile -> begin-run -> approve sequence."""
+    root = Path(__file__).resolve().parents[1]
+    auto_doc = (root / ".claude/commands/copilot/auto.md").read_text(encoding="utf-8")
+    for verb in ("reconcile", "read-issue", "begin-run", "approve", "compliance"):
+        assert f"flow-plan-record.py {verb}" in auto_doc, f"missing {verb} in copilot/auto.md"
+    if shutil.which("git") is None:
+        pytest.skip("requires git")
+    repo_dir = tmp_path / "plan-repo"
+    repo_dir.mkdir()
+    for args in (
+        ("init", "-q", "-b", "main"),
+        ("config", "user.name", "Fixture"),
+        ("config", "user.email", "fixture@example.invalid"),
+    ):
+        subprocess.run(["git", "-C", str(repo_dir), *args], check=True, capture_output=True)
+    (repo_dir / "README.md").write_text("# fixture\n")
+    subprocess.run(["git", "-C", str(repo_dir), "add", "."], check=True)
+    subprocess.run(["git", "-C", str(repo_dir), "commit", "-qm", "init"], check=True)
+    subprocess.run(["git", "-C", str(repo_dir), "checkout", "-qb", "issue-99-test"], check=True)
+
+    fake_bin = tmp_path / "fake-gh-bin"
+    fake_bin.mkdir()
+    fake_gh = fake_bin / "gh"
+    fake_gh.write_text(
+        f"#!{sys.executable}\n"
+        "import json\n"
+        "print(json.dumps({'number': 99, 'title': 'Fixture issue', 'body': 'Fixture body.',\n"
+        "                  'state': 'OPEN', 'updatedAt': '2026-12-14T00:00:00Z', 'comments': []}))\n",
+        encoding="utf-8",
+    )
+    fake_gh.chmod(0o700)
+    plan_script = root / "scripts/flow-plan-record.py"
+    env = dict(
+        os.environ,
+        CLAUDE_CODE_SESSION_ID="copilot-auto-lifecycle-test",
+        PATH=f"{fake_bin}:{os.environ.get('PATH', os.defpath)}",
+    )
+    r_rec = subprocess.run(
+        [sys.executable, str(plan_script), "reconcile", "99"],
+        cwd=repo_dir, env=env, text=True, capture_output=True, check=False,
+    )
+    assert r_rec.returncode == 0, r_rec.stdout + r_rec.stderr
+    r_read = subprocess.run(
+        [sys.executable, str(plan_script), "read-issue", "99"],
+        cwd=repo_dir, env=env, text=True, capture_output=True, check=False,
+    )
+    assert r_read.returncode == 0, r_read.stdout + r_read.stderr
+    r_beg = subprocess.run(
+        [sys.executable, str(plan_script), "begin-run", "99"],
+        cwd=repo_dir, env=env, text=True, capture_output=True, check=False,
+    )
+    assert r_beg.returncode == 0, r_beg.stdout + r_beg.stderr
+    plan_file = repo_dir / "docs/flow-runs/issue-99.md"
+    assert plan_file.is_file()
+    base_text = plan_file.read_text(encoding="utf-8")
+    plan_file.write_text(
+        base_text
+        + "\n### Section B evidence\nInspected README.md.\n\n"
+        + "### Section C - the approved plan\n1. `README.md` - update.\n",
+        encoding="utf-8",
+    )
+    r_app = subprocess.run(
+        [sys.executable, str(plan_script), "approve", "99"],
+        cwd=repo_dir, env=env, text=True, capture_output=True, check=False,
+    )
+    assert r_app.returncode == 0, r_app.stdout + r_app.stderr
+
+    # P2-F5: compliance reports agreement on planned edit and divergence on unplanned file.
+    (repo_dir / "README.md").write_text("# fixture updated\n")
+    r_agree = subprocess.run(
+        [sys.executable, str(plan_script), "compliance", "99"],
+        cwd=repo_dir, env=env, text=True, capture_output=True, check=False,
+    )
+    assert r_agree.returncode == 0, r_agree.stdout + r_agree.stderr
+    assert "PLAN_COMPLIANCE: agreement" in r_agree.stdout
+
+    (repo_dir / "unplanned.txt").write_text("extra\n")
+    r_div = subprocess.run(
+        [sys.executable, str(plan_script), "compliance", "99"],
+        cwd=repo_dir, env=env, text=True, capture_output=True, check=False,
+    )
+    assert r_div.returncode == 3, r_div.stdout + r_div.stderr
+    assert "PLAN_COMPLIANCE: divergence" in r_div.stdout
+    assert "unplanned.txt" in r_div.stdout
+
+
+def test_timeout_no_abbrev_help_swallow_and_overflow(fake_gateway, tmp_path):
+    """P1-F4 (#2065): reject abbreviated --time, --timeout --help (exit 3), and 10**400 overflow."""
+    with pytest.raises(copilot.CopilotUnavailable, match="timeout"):
+        copilot.validate_timeout(10**400)
+
+    marker = tmp_path / "launched"
+    cli = _make_exec_claude(tmp_path, f"import pathlib; pathlib.Path({str(marker)!r}).write_text('ran')")
+    env = {
+        "PATH": f"{cli.parent}:{os.environ.get('PATH', os.defpath)}",
+        "TMPDIR": str(tmp_path),
+        **fake_gateway["environment"],
+    }
+    r_abbrev = subprocess.run(
+        [sys.executable, str(COPILOT_RUN), "exec", "--model", "requested-alias", "--time", "nan"],
+        input="hi\n", cwd=tmp_path, env=env, text=True, capture_output=True, check=False,
+    )
+    assert r_abbrev.returncode == 2, r_abbrev.stdout + r_abbrev.stderr
+    assert not marker.exists()
+
+    r_abbrev_dup = subprocess.run(
+        [
+            sys.executable, str(COPILOT_RUN), "exec",
+            "--model", "requested-alias", "--time", "-1", "--timeout", "2",
+        ],
+        input="hi\n", cwd=tmp_path, env=env, text=True, capture_output=True, check=False,
+    )
+    assert r_abbrev_dup.returncode == 2, r_abbrev_dup.stdout + r_abbrev_dup.stderr
+    assert not marker.exists()
+
+    r_help = subprocess.run(
+        [sys.executable, str(COPILOT_RUN), "exec", "--model", "requested-alias", "--timeout", "--help"],
+        input="hi\n", cwd=tmp_path, env=env, text=True, capture_output=True, check=False,
+    )
+    assert r_help.returncode == 3, r_help.stdout + r_help.stderr
+    assert "COPILOT_RUN: refused;" in r_help.stderr
+    assert not marker.exists()
+
+
+def test_private_temporary_never_probes_or_mutates_protected_git_tmpdir(repo, tmp_path):
+    """P1-F5 (#2065): TMPDIR inside checkout or .git is refused without changing st_mtime_ns."""
+    root = Path(__file__).resolve().parents[1]
+    probe_code = (
+        "import sys; sys.path.insert(0, sys.argv[1]); from lib import copilot\n"
+        "try:\n"
+        "    with copilot.private_temporary('cpp-zero-probe-'): pass\n"
+        "    sys.exit(0)\n"
+        "except copilot.CopilotUnavailable:\n"
+        "    sys.exit(3)\n"
+    )
+    for target in (repo / "scratch", repo / ".git" / "objects"):
+        target.mkdir(exist_ok=True)
+        before_mtime = target.stat().st_mtime_ns
+        env = {k: v for k, v in os.environ.items() if k not in ("TMPDIR", "TEMP", "TMP")}
+        env["TMPDIR"] = str(target)
+        res = subprocess.run(
+            [sys.executable, "-c", probe_code, str(root)],
+            env=env, capture_output=True, text=True, check=False,
+        )
+        assert res.returncode == 3, res.stdout + res.stderr
+        assert target.stat().st_mtime_ns == before_mtime
+
+
+def test_control_good_rejects_bool_as_int_and_empty_exec_records_under_pythonoptimize(tmp_path):
+    """P1-F6 (#2065): GOOD controls reject bool-as-int status and version=99/empty-records exec."""
+    root = Path(__file__).resolve().parents[1]
+    run_case = root / "controls/copilot-run/run-case.py"
+    status_gate = tmp_path / "bool-status-gate.py"
+    status_gate.write_text(
+        "import json\n"
+        "print(json.dumps({'schema': 'copilot-status/1', 'ready': True, 'environment': 'dev',\n"
+        "                  'session_id': 17, 'generation': 3,\n"
+        "                  'registration_id': '44444444-4444-4444-8444-444444444444',\n"
+        "                  'used_requests': True, 'remaining_requests': 3, 'limit_requests': 4,\n"
+        "                  'premium_state': None, 'cli_available': True}))\n"
+    )
+    r_stat = subprocess.run(
+        [sys.executable, "-O", str(run_case), str(root / "controls/copilot-run/cases/good-status"), str(status_gate)],
+        cwd=root, text=True, capture_output=True, env=dict(os.environ, PYTHONOPTIMIZE="1"), check=False,
+    )
+    assert r_stat.returncode == 3 and "COPILOT_CONTROL: ERROR" in r_stat.stdout
+
+    exec_gate = tmp_path / "empty-rec-exec-gate.py"
+    exec_gate.write_text(
+        "import json, sys\nfrom pathlib import Path\n"
+        "args = sys.argv[1:]\n"
+        "out = Path(args[args.index('--output') + 1])\n"
+        "cwd = str(Path(args[args.index('--cwd') + 1]).resolve())\n"
+        "run_id = '11111111-1111-4111-8111-111111111111'\n"
+        "reg_id = '44444444-4444-4444-8444-444444444444'\n"
+        "out.write_text(json.dumps({\n"
+        "    'schema': 'copilot-exec/1', 'version': 99, 'verb': 'exec', 'run_id': run_id,\n"
+        "    'requested_model': 'requested-alias', 'identity': 'claude/actual-upstream',\n"
+        "    'cwd': cwd, 'answer': 'control exec ok', 'tools': ['Edit'], 'records': [],\n"
+        "    'gateway_status_before': {'environment': 'dev', 'session_id': 17, 'generation': 3,\n"
+        "                              'registration_id': reg_id, 'usedRequests': 1, 'remainingRequests': 3},\n"
+        "    'gateway_evidence': {'schema_version': 1, 'run_id': run_id, 'environment': 'dev',\n"
+        "                         'session_id': 17, 'generation': 3, 'registration_id': reg_id,\n"
+        "                         'state': 'sealed', 'pending_requests': 0,\n"
+        "                         'requests': [{'request_id': '22222222-2222-4222-8222-222222222222',\n"
+        "                                       'provider': 'github-copilot', 'requested_model': 'requested-alias',\n"
+        "                                       'upstream_model': 'actual-upstream',\n"
+        "                                       'response_model': 'actual-upstream',\n"
+        "                                       'initiator': 'user', 'attempts': 1, 'outcome': 'ok'}],\n"
+        "                         'allowance': {'used': 2, 'limit': 4, 'remaining': 2}},\n"
+        "}))\n"
+    )
+    r_exec = subprocess.run(
+        [sys.executable, "-O", str(run_case), str(root / "controls/copilot-run/cases/good-exec"), str(exec_gate)],
+        cwd=root, text=True, capture_output=True, env=dict(os.environ, PYTHONOPTIMIZE="1"), check=False,
+    )
+    assert r_exec.returncode == 3 and "COPILOT_CONTROL: ERROR" in r_exec.stdout
+
+
+def test_status_refuses_oversized_4300_digit_quota_integers_without_traceback(fake_gateway, tmp_path):
+    """P1-F8 (#2065): huge quota integers refuse with exit 3 and zero int-to-str traceback."""
+    cli = _make_exec_claude(tmp_path, "raise SystemExit(0)")
+    huge = "9" * 4300
+    raw_body = (
+        f'{{"remainingRequests":{huge},"usedRequests":{huge},"environment":"dev",'
+        f'"session_id":17,"generation":3,"registration_id":"44444444-4444-4444-8444-444444444444"}}'
+    ).encode("utf-8")
+    fake_gateway["body"] = raw_body
+    env = {
+        "PATH": f"{cli.parent}:{os.environ.get('PATH', os.defpath)}",
+        "TMPDIR": str(tmp_path),
+        **fake_gateway["environment"],
+    }
+    res = subprocess.run(
+        [sys.executable, str(COPILOT_RUN), "status", "--json"],
+        cwd=tmp_path, env=env, text=True, capture_output=True, check=False,
+    )
+    assert res.returncode == 3, res.stdout + res.stderr
+    assert "COPILOT_STATUS: refused;" in res.stderr
+    assert "Traceback" not in res.stderr
+
+
+# --------------------------------------------------------------------------- #
+# #2065 Pass 3 regression tests (P2-F1..P2-F5)
+# --------------------------------------------------------------------------- #
+
+
+def test_step5_copilot_implementer_gateway_log_writes_and_validates_counter_model_receipt(
+    repo, fake_gateway, tmp_path,
+):
+    """P2-F1, P3-F1, P4-F1, P4-F2 & P4-F3 (#2065): separate fresh shells run documented Step 4,
+    Step 5 pre-review review-tree, and Step 5 post-review write/validate in a repo carrying
+    pre-existing historical receipts."""
+    if shutil.which("git") is None or shutil.which("bash") is None:
+        pytest.skip("requires git and bash")
+    root = Path(__file__).resolve().parents[1]
+    auto_doc = (root / ".claude/commands/copilot/auto.md").read_text(encoding="utf-8")
+
+    # Verify pre-review capture appears BEFORE review findings and post-review appears AFTER.
+    pre_marker = 'python3 "$CM_RECEIPT" review-tree --output "${COPILOT_STATE_DIR}/review-before.json"'
+    findings_marker = "3. **Report review findings:**"
+    post_marker = 'python3 "$CM_RECEIPT" review-tree --before "$REVIEW_TREE_BEFORE"'
+    assert auto_doc.index(pre_marker) < auto_doc.index(findings_marker) < auto_doc.index(post_marker)
+    assert 'validate --file "$NEW_RECEIPT" --required' in auto_doc
+    assert "validate --dir docs/measurements/counter-model\n" in auto_doc
+
+    def _extract_bash_block_containing(needle: str) -> str:
+        pos = auto_doc.index(needle)
+        fence_start = auto_doc.rindex("```bash\n", 0, pos) + len("```bash\n")
+        fence_end = auto_doc.index("```", pos)
+        lines = auto_doc[fence_start:fence_end].splitlines()
+        return "\n".join(line.lstrip() if line.startswith("   ") else line for line in lines) + "\n"
+
+    step4_script = _extract_bash_block_containing(
+        'printf \'%s\\n\' "$COPILOT_OUTPUT" > "${COPILOT_STATE_DIR}/latest-exec.path"'
+    )
+    step5_pre_script = _extract_bash_block_containing(pre_marker)
+    step5_post_script = _extract_bash_block_containing('validate --file "$NEW_RECEIPT" --required')
+
+    # Enrol repo BEFORE Step 4 with a pre-existing historical receipt (no tree_observation / network),
+    # matching CPP's 567 real historical receipts where --dir --required would fail.
+    receipt_dir = repo / "docs" / "measurements" / "counter-model"
+    receipt_dir.mkdir(parents=True)
+    historical_receipt = {
+        "schema": 1,
+        "recorded_at": "2026-01-01T00:00:00Z",
+        "issue": 1,
+        "branch": "issue-1-historical",
+        "status": "ran",
+        "implementer": "claude/claude-opus-4-6",
+        "reviewer": "codex/gpt-5.4",
+        "passes": 1,
+        "counts": {"accepted": 0, "rejected": 0, "deferred": 0},
+        "red_cases": {"proposed": 0, "already_covered": 0},
+    }
+    (receipt_dir / "2026-01-01T000000Z-issue-1.json").write_text(
+        json.dumps(historical_receipt, indent=2) + "\n", encoding="utf-8",
+    )
+    subprocess.run(["git", "-C", str(repo), "add", "docs/measurements/counter-model"], check=True)
+    subprocess.run(["git", "-C", str(repo), "commit", "-qm", "enrol historical receipt"], check=True)
+    subprocess.run(["git", "-C", str(repo), "update-ref", "refs/remotes/origin/main", "HEAD"], check=True)
+    subprocess.run(["git", "-C", str(repo), "checkout", "-qb", "issue-2065-step5"], check=True, capture_output=True)
+    pre_exec_head = subprocess.check_output(["git", "-C", str(repo), "rev-parse", "HEAD"], text=True).strip()
+
+    cli = _make_exec_claude(
+        tmp_path,
+        "import json, os, pathlib, sys, urllib.request\n"
+        "_ = sys.stdin.read()\n"
+        "args = sys.argv[1:]\n"
+        "model = args[args.index('--model') + 1]\n"
+        "sid = args[args.index('--session-id') + 1]\n"
+        "pathlib.Path('source.py').write_text('answer = 43\\n')\n"
+        "base = os.environ['ANTHROPIC_BASE_URL'].rstrip('/')\n"
+        "k, v = os.environ['ANTHROPIC_CUSTOM_HEADERS'].split(':', 1)\n"
+        "req = urllib.request.Request(\n"
+        "    base + '/v1/messages',\n"
+        "    data=json.dumps({'model': model}).encode(),\n"
+        "    headers={'Authorization': 'Bearer ' + os.environ['ANTHROPIC_AUTH_TOKEN'],\n"
+        "             'Content-Type': 'application/json', k.strip(): v.strip()},\n"
+        ")\n"
+        "with urllib.request.urlopen(req, timeout=10) as r: r.read()\n"
+        "print(json.dumps({'type': 'assistant', 'session_id': sid, 'message': {\n"
+        "    'role': 'assistant', 'content': [{'type': 'tool_use', 'id': 't1', 'name': 'Edit', 'input': {}}],\n"
+        "}}))\n"
+        "print(json.dumps({'type': 'result', 'subtype': 'success', 'is_error': False,\n"
+        "                  'session_id': sid, 'result': 'Updated answer'}))\n",
+    )
+    fake_home = tmp_path / "fake-home"
+    proj = fake_home / ".claude" / "projects" / "repo"
+    proj.mkdir(parents=True)
+    home_scripts = fake_home / ".claude" / "scripts"
+    home_scripts.mkdir(parents=True)
+    (home_scripts / "copilot-run.py").symlink_to(COPILOT_RUN)
+    prompt_file = tmp_path / "copilot-prompt.md"
+    prompt_file.write_text("Update answer to 43.\n", encoding="utf-8")
+
+    # Separate fresh shell base env: NO COPILOT_OUTPUT, NO RUN_TAG, NO ISSUE_NUM pre-set!
+    shell_env = {
+        "PATH": f"{cli.parent}:{os.environ.get('PATH', os.defpath)}",
+        "HOME": str(fake_home),
+        "TMPDIR": str(tmp_path),
+        "CLAUDE_PLUGIN_ROOT": str(root),
+        **fake_gateway["environment"],
+    }
+
+    # Fresh Shell 1: documented Step 4 exec + validate + latest-exec.path handoff.
+    s4 = (
+        step4_script
+        .replace("ISSUE_NUM=42", "ISSUE_NUM=2065")
+        .replace("--model MODEL", "--model requested-alias")
+        .replace("--cwd WORKTREE", f"--cwd {repo}")
+        .replace("/tmp/copilot-prompt-UNIQUE.md", str(prompt_file))
+    )
+    r_s4 = subprocess.run(
+        ["bash", "-c", s4], cwd=tmp_path, env=shell_env, text=True, capture_output=True, check=False,
+    )
+    assert r_s4.returncode == 0, r_s4.stdout + r_s4.stderr
+    handoff_file = tmp_path / "copilot-auto-issue-2065" / "latest-exec.path"
+    assert handoff_file.is_file()
+    exec_pkt = Path(handoff_file.read_text(encoding="utf-8").strip())
+    assert exec_pkt.is_file()
+
+    # Commit Copilot's implementation checkpoint (exact committed tree == tree_after).
+    subprocess.run(["git", "-C", str(repo), "add", "source.py"], check=True, capture_output=True)
+    subprocess.run(["git", "-C", str(repo), "commit", "-qm", "copilot change"], check=True, capture_output=True)
+    head = subprocess.check_output(["git", "-C", str(repo), "rev-parse", "HEAD"], text=True).strip()
+    head_tree = subprocess.check_output(["git", "-C", str(repo), "rev-parse", "HEAD^{tree}"], text=True).strip()
+
+    # Fresh Shell 2: documented Step 5 pre-review review-tree capture (BEFORE review starts).
+    s5_pre = step5_pre_script.replace("ISSUE_NUM=42", "ISSUE_NUM=2065")
+    r_s5_pre = subprocess.run(
+        ["bash", "-c", s5_pre], cwd=repo, env=shell_env, text=True, capture_output=True, check=False,
+    )
+    assert r_s5_pre.returncode == 0, r_s5_pre.stdout + r_s5_pre.stderr
+    assert (tmp_path / "copilot-auto-issue-2065" / "review-before.json").is_file()
+
+    # Simulate Claude review in between pre-review and post-review tree captures.
+    rev_sid = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
+    transcript = [
+        {"type": "user", "message": {"role": "user", "content": "Review the branch."}},
+        {
+            "type": "assistant",
+            "message": {
+                "role": "assistant", "model": "claude-opus-4-6",
+                "content": [{
+                    "type": "tool_use", "id": "p1", "name": "Bash",
+                    "input": {"command": "git rev-parse HEAD"},
+                }],
+            },
+        },
+        {
+            "type": "user",
+            "message": {
+                "role": "user",
+                "content": [{"type": "tool_result", "tool_use_id": "p1", "content": head + "\n"}],
+            },
+        },
+        {
+            "type": "assistant",
+            "message": {
+                "role": "assistant", "model": "claude-opus-4-6",
+                "content": [{"type": "text", "text": "## Findings\n\nNone - no defects found.\n"}],
+            },
+        },
+    ]
+    (proj / f"{rev_sid}.jsonl").write_text("\n".join(json.dumps(r) for r in transcript) + "\n")
+
+    # Fresh Shell 3: documented Step 5 post-review write --required + validate --file --required + validate --dir.
+    s5_post = (
+        step5_post_script
+        .replace("ISSUE_NUM=42", "ISSUE_NUM=2065")
+        .replace("<findings fixed>", "0")
+        .replace("<n>", "0")
+    )
+    post_env = {**shell_env, "CLAUDE_CODE_SESSION_ID": rev_sid}
+    r_s5_post = subprocess.run(
+        ["bash", "-c", s5_post], cwd=repo, env=post_env, text=True, capture_output=True, check=False,
+    )
+    assert r_s5_post.returncode == 0, r_s5_post.stdout + r_s5_post.stderr
+    new_receipts = [p for p in receipt_dir.glob("*.json") if "issue-2065" in p.name]
+    assert len(new_receipts) == 1
+    receipt_data = json.loads(new_receipts[0].read_text(encoding="utf-8"))
+    assert receipt_data["implementer_evidence"]["cwd_rel"] == "."
+    assert receipt_data["implementer_evidence"]["head_before"] == pre_exec_head
+    assert receipt_data["implementer_evidence"]["tree_after"] == head_tree
+    assert receipt_data["review_limitations"] == ["network-unprobed"]
+
+    # Confirm the pre-existing historical receipt would have failed --dir --required, proving P4-F2 fix!
+    cm_script = root / "scripts" / "counter-model-receipt.py"
+    r_dir_req = subprocess.run(
+        [sys.executable, str(cm_script), "validate", "--dir", str(receipt_dir), "--required"],
+        cwd=repo, env=post_env, text=True, capture_output=True, check=False,
+    )
+    assert r_dir_req.returncode != 0, "historical receipt should fail --dir --required"
+
+    # P5-F1 & P6-F1: tampering tree_after (with OR without tree_observation stripped) fails validate!
+    bad_tree_receipt = tmp_path / "tampered-tree-after.json"
+    tampered_tree = json.loads(new_receipts[0].read_text(encoding="utf-8"))
+    tampered_tree["implementer_evidence"]["tree_after"] = ("0" if head_tree[0] != "0" else "1") * 40
+    bad_tree_receipt.write_text(json.dumps(tampered_tree), encoding="utf-8")
+    r_bad_tree = subprocess.run(
+        [sys.executable, str(cm_script), "validate", "--file", str(bad_tree_receipt), "--required"],
+        cwd=repo, env=post_env, text=True, capture_output=True, check=False,
+    )
+    assert r_bad_tree.returncode != 0, "tampered unrelated 40-hex tree_after must fail validate --required"
+
+    stripped_obs_receipt = tmp_path / "stripped-tree-obs.json"
+    stripped = json.loads(new_receipts[0].read_text(encoding="utf-8"))
+    stripped["reviewed_artifact"].pop("tree_observation", None)
+    stripped.pop("review_limitations", None)
+    stripped["implementer_evidence"]["tree_after"] = ("0" if head_tree[0] != "0" else "1") * 40
+    stripped_obs_receipt.write_text(json.dumps(stripped), encoding="utf-8")
+    r_stripped = subprocess.run(
+        [sys.executable, str(cm_script), "validate", "--file", str(stripped_obs_receipt)],
+        cwd=repo, env=post_env, text=True, capture_output=True, check=False,
+    )
+    assert r_stripped.returncode != 0, "stripped tree_observation + tampered tree_after must fail ordinary validate"
+
+    # P5-F3: both Step 5 blocks must fail nonzero in an enrolled repo when counter-model-receipt.py is missing.
+    missing_home = tmp_path / "empty-home"
+    missing_home.mkdir()
+    missing_env = {**post_env, "HOME": str(missing_home), "CLAUDE_PLUGIN_ROOT": str(tmp_path / "no-plugin")}
+    r_pre_miss = subprocess.run(
+        ["bash", "-c", s5_pre], cwd=repo, env=missing_env, text=True, capture_output=True, check=False,
+    )
+    assert r_pre_miss.returncode != 0 and "counter-model-receipt.py missing" in r_pre_miss.stderr
+    r_post_miss = subprocess.run(
+        ["bash", "-c", s5_post], cwd=repo, env=missing_env, text=True, capture_output=True, check=False,
+    )
+    assert r_post_miss.returncode != 0 and "counter-model-receipt.py missing" in r_post_miss.stderr
+
+    # Exec packets must still be refused as --reviewer-gateway-log.
+    rt_obs = tmp_path / "copilot-auto-issue-2065" / "review-tree.json"
+    r_wrong = subprocess.run(
+        [
+            sys.executable, str(cm_script), "write",
+            "--dir", str(tmp_path / "wrong-role"),
+            "--issue", "2065",
+            "--branch", "issue-2065-step5",
+            "--status", "ran",
+            "--head", head,
+            "--implementer-session-id", rev_sid,
+            "--reviewer-gateway-log", str(exec_pkt),
+            "--claude-projects-dir", str(fake_home / ".claude" / "projects"),
+            "--review-tree", str(rt_obs),
+            "--scope", "full",
+            "--review-base", "origin/main",
+            "--network", "unverified",
+            "--review-limitation", "network-unprobed",
+            "--local-credentials", "unknown",
+        ],
+        cwd=repo, env=post_env, text=True, capture_output=True, check=False,
+    )
+    assert r_wrong.returncode != 0, "exec packet must not be accepted as --reviewer-gateway-log"
+
+
+def test_gateway_implementer_refuses_cross_checkout_identity_mismatch_and_malformed_packets(
+    repo, fake_gateway, tmp_path,
+):
+    """P3-F2 & P3-F3 (#2065): cross-checkout exec reuse, contradictory identity, unrelated HEAD,
+    duplicate verb keys, and 1500-level nesting all fail closed without RecursionError."""
+    if shutil.which("git") is None:
+        pytest.skip("requires git")
+    root = Path(__file__).resolve().parents[1]
+    cm_script = root / "scripts" / "counter-model-receipt.py"
+
+    # Prepare checkout A and run a genuine authenticated copilot-run.py exec inside it.
+    subprocess.run(["git", "-C", str(repo), "update-ref", "refs/remotes/origin/main", "HEAD"], check=True)
+    subprocess.run(["git", "-C", str(repo), "checkout", "-qb", "issue-2065-a"], check=True, capture_output=True)
+    exec_pkt = tmp_path / "checkout-a.packet"
+    cli = _make_exec_claude(
+        tmp_path,
+        "import json, os, pathlib, sys, urllib.request\n"
+        "_ = sys.stdin.read()\n"
+        "args = sys.argv[1:]\n"
+        "model = args[args.index('--model') + 1]\n"
+        "sid = args[args.index('--session-id') + 1]\n"
+        "pathlib.Path('source.py').write_text('answer = 99\\n')\n"
+        "base = os.environ['ANTHROPIC_BASE_URL'].rstrip('/')\n"
+        "k, v = os.environ['ANTHROPIC_CUSTOM_HEADERS'].split(':', 1)\n"
+        "req = urllib.request.Request(\n"
+        "    base + '/v1/messages',\n"
+        "    data=json.dumps({'model': model}).encode(),\n"
+        "    headers={'Authorization': 'Bearer ' + os.environ['ANTHROPIC_AUTH_TOKEN'],\n"
+        "             'Content-Type': 'application/json', k.strip(): v.strip()},\n"
+        ")\n"
+        "with urllib.request.urlopen(req, timeout=10) as r: r.read()\n"
+        "print(json.dumps({'type': 'assistant', 'session_id': sid, 'message': {\n"
+        "    'role': 'assistant', 'content': [{'type': 'tool_use', 'id': 't1', 'name': 'Edit', 'input': {}}],\n"
+        "}}))\n"
+        "print(json.dumps({'type': 'result', 'subtype': 'success', 'is_error': False,\n"
+        "                  'session_id': sid, 'result': 'Updated answer'}))\n",
+    )
+    env = {
+        "PATH": f"{cli.parent}:{os.environ.get('PATH', os.defpath)}",
+        "TMPDIR": str(tmp_path),
+        **fake_gateway["environment"],
+    }
+    r_exec = subprocess.run(
+        [
+            sys.executable, str(COPILOT_RUN), "exec",
+            "--model", "requested-alias", "--cwd", str(repo), "--output", str(exec_pkt),
+        ],
+        input="Update answer to 99.\n", cwd=tmp_path, env=env, text=True, capture_output=True, check=False,
+    )
+    assert r_exec.returncode == 0, r_exec.stdout + r_exec.stderr
+    subprocess.run(["git", "-C", str(repo), "add", "source.py"], check=True, capture_output=True)
+    subprocess.run(["git", "-C", str(repo), "commit", "-qm", "checkout A change"], check=True, capture_output=True)
+    head_a = subprocess.check_output(["git", "-C", str(repo), "rev-parse", "HEAD"], text=True).strip()
+
+    def _write_transcript(proj_dir: Path, sid: str, head_sha: str) -> None:
+        proj_dir.mkdir(parents=True, exist_ok=True)
+        lines = [
+            {"type": "user", "message": {"role": "user", "content": "Review."}},
+            {"type": "assistant", "message": {
+                "role": "assistant", "model": "claude-opus-4-6",
+                "content": [{
+                    "type": "tool_use", "id": "p1", "name": "Bash",
+                    "input": {"command": "git rev-parse HEAD"},
+                }],
+            }},
+            {"type": "user", "message": {
+                "role": "user", "content": [{"type": "tool_result", "tool_use_id": "p1", "content": head_sha + "\n"}],
+            }},
+            {"type": "assistant", "message": {
+                "role": "assistant", "model": "claude-opus-4-6",
+                "content": [{"type": "text", "text": "## Findings\n\nNone - no defects found.\n"}],
+            }},
+        ]
+        (proj_dir / f"{sid}.jsonl").write_text("\n".join(json.dumps(r) for r in lines) + "\n")
+
+    def _review_tree(work: Path, tag: str) -> Path:
+        b = tmp_path / f"rt-b-{tag}.json"
+        o = tmp_path / f"rt-o-{tag}.json"
+        subprocess.run(
+            [sys.executable, str(cm_script), "review-tree", "--output", str(b)],
+            cwd=work, env=env, check=True,
+        )
+        subprocess.run(
+            [sys.executable, str(cm_script), "review-tree", "--before", str(b), "--output", str(o),
+             "--scope", "full", "--network", "unverified"],
+            cwd=work, env=env, check=True,
+        )
+        return o
+
+    # 1. Cross-checkout reuse: checkout B tries to claim checkout A's exec packet.
+    repo_b = tmp_path / "checkout-b"
+    repo_b.mkdir()
+    for args in (
+        ("init", "-q", "-b", "main"),
+        ("config", "user.name", "Fixture"),
+        ("config", "user.email", "fixture@example.invalid"),
+    ):
+        subprocess.run(["git", "-C", str(repo_b), *args], check=True, capture_output=True)
+    (repo_b / "other.py").write_text("x = 1\n")
+    subprocess.run(["git", "-C", str(repo_b), "add", "."], check=True)
+    subprocess.run(["git", "-C", str(repo_b), "commit", "-qm", "init b"], check=True, capture_output=True)
+    subprocess.run(["git", "-C", str(repo_b), "update-ref", "refs/remotes/origin/main", "HEAD"], check=True)
+    subprocess.run(["git", "-C", str(repo_b), "checkout", "-qb", "issue-2065-b"], check=True, capture_output=True)
+    (repo_b / "other.py").write_text("x = 2\n")
+    subprocess.run(["git", "-C", str(repo_b), "add", "."], check=True)
+    subprocess.run(["git", "-C", str(repo_b), "commit", "-qm", "change b"], check=True, capture_output=True)
+    head_b = subprocess.check_output(["git", "-C", str(repo_b), "rev-parse", "HEAD"], text=True).strip()
+    proj_b = tmp_path / "proj-b"
+    sid_b = "bbbbbbbb-bbbb-4ccc-8ddd-eeeeeeeeeeee"
+    _write_transcript(proj_b / "repo", sid_b, head_b)
+    rt_b = _review_tree(repo_b, "b")
+    r_cross = subprocess.run(
+        [
+            sys.executable, str(cm_script), "write",
+            "--dir", str(repo_b / "docs/measurements/counter-model"),
+            "--issue", "2065", "--branch", "issue-2065-b", "--status", "ran", "--head", head_b,
+            "--implementer-gateway-log", str(exec_pkt),
+            "--reviewer-session-id", sid_b, "--claude-projects-dir", str(proj_b),
+            "--review-tree", str(rt_b), "--scope", "full", "--review-base", "origin/main",
+            "--network", "unverified", "--review-limitation", "network-unprobed", "--local-credentials", "unknown",
+        ],
+        cwd=repo_b, env=env, text=True, capture_output=True, check=False,
+    )
+    assert r_cross.returncode != 0, "cross-checkout exec packet reuse must be refused"
+
+    # 2. Contradictory packet-level identity inside checkout A must be refused.
+    proj_a = tmp_path / "proj-a"
+    sid_a = "cccccccc-bbbb-4ccc-8ddd-eeeeeeeeeeee"
+    _write_transcript(proj_a / "repo", sid_a, head_a)
+    rt_a = _review_tree(repo, "a")
+    bad_id_pkt = tmp_path / "bad-id.packet"
+    pkt_obj = json.loads(exec_pkt.read_text(encoding="utf-8"))
+    pkt_obj["identity"] = "github-copilot/contradictory-model"
+    bad_id_pkt.write_text(json.dumps(pkt_obj), encoding="utf-8")
+    r_id = subprocess.run(
+        [
+            sys.executable, str(cm_script), "write",
+            "--dir", str(repo / "docs/measurements/counter-model"),
+            "--issue", "2065", "--branch", "issue-2065-a", "--status", "ran", "--head", head_a,
+            "--implementer-gateway-log", str(bad_id_pkt),
+            "--reviewer-session-id", sid_a, "--claude-projects-dir", str(proj_a),
+            "--review-tree", str(rt_a), "--scope", "full", "--review-base", "origin/main",
+            "--network", "unverified", "--review-limitation", "network-unprobed", "--local-credentials", "unknown",
+        ],
+        cwd=repo, env=env, text=True, capture_output=True, check=False,
+    )
+    assert r_id.returncode != 0, "contradictory packet-level identity must be refused"
+
+    # 3. Duplicate verb key and 1500-level nesting must fail closed without RecursionError.
+    dup_pkt = tmp_path / "dup-verb.packet"
+    raw_valid = exec_pkt.read_text(encoding="utf-8")
+    dup_pkt.write_text('{"verb": "code-review", ' + raw_valid.lstrip("{"), encoding="utf-8")
+    r_dup = subprocess.run(
+        [
+            sys.executable, str(cm_script), "write",
+            "--dir", str(repo / "docs/measurements/counter-model"),
+            "--issue", "2065", "--branch", "issue-2065-a", "--status", "ran", "--head", head_a,
+            "--implementer-gateway-log", str(dup_pkt),
+            "--reviewer-session-id", sid_a, "--claude-projects-dir", str(proj_a),
+            "--review-tree", str(rt_a), "--scope", "full", "--review-base", "origin/main",
+            "--network", "unverified", "--review-limitation", "network-unprobed", "--local-credentials", "unknown",
+        ],
+        cwd=repo, env=env, text=True, capture_output=True, check=False,
+    )
+    assert r_dup.returncode != 0 and "Traceback" not in r_dup.stderr
+
+    deep_pkt = tmp_path / "deep-1500.packet"
+    deep_pkt.write_text('{"nested": ' + "[" * 1500 + "0" + "]" * 1500 + "}", encoding="utf-8")
+    r_deep = subprocess.run(
+        [
+            sys.executable, str(cm_script), "write",
+            "--dir", str(repo / "docs/measurements/counter-model"),
+            "--issue", "2065", "--branch", "issue-2065-a", "--status", "ran", "--head", head_a,
+            "--implementer-gateway-log", str(deep_pkt),
+            "--reviewer-session-id", sid_a, "--claude-projects-dir", str(proj_a),
+            "--review-tree", str(rt_a), "--scope", "full", "--review-base", "origin/main",
+            "--network", "unverified", "--review-limitation", "network-unprobed", "--local-credentials", "unknown",
+        ],
+        cwd=repo, env=env, text=True, capture_output=True, check=False,
+    )
+    assert r_deep.returncode != 0
+    assert "RecursionError" not in r_deep.stderr
+    assert "Traceback" not in r_deep.stderr
+
+    # 4. Unrelated orphan branch in the same worktree (head_before not an ancestor) must be refused.
+    subprocess.run(
+        ["git", "-C", str(repo), "checkout", "--orphan", "unrelated-branch"],
+        check=True, capture_output=True,
+    )
+    subprocess.run(["git", "-C", str(repo), "commit", "-qm", "orphan commit"], check=True, capture_output=True)
+    head_orphan = subprocess.check_output(["git", "-C", str(repo), "rev-parse", "HEAD"], text=True).strip()
+    sid_orphan = "dddddddd-bbbb-4ccc-8ddd-eeeeeeeeeeee"
+    _write_transcript(proj_a / "repo", sid_orphan, head_orphan)
+    rt_orphan = _review_tree(repo, "orphan")
+    r_orphan = subprocess.run(
+        [
+            sys.executable, str(cm_script), "write",
+            "--dir", str(repo / "docs/measurements/counter-model"),
+            "--issue", "2065", "--branch", "unrelated-branch", "--status", "ran", "--head", head_orphan,
+            "--implementer-gateway-log", str(exec_pkt),
+            "--reviewer-session-id", sid_orphan, "--claude-projects-dir", str(proj_a),
+            "--review-tree", str(rt_orphan), "--scope", "full", "--review-base", "origin/main",
+            "--network", "unverified", "--review-limitation", "network-unprobed", "--local-credentials", "unknown",
+        ],
+        cwd=repo, env=env, text=True, capture_output=True, check=False,
+    )
+    assert r_orphan.returncode != 0, "exec packet from unrelated history must be refused"
+
+    # 5. P4-F4: same checkout, new branch from SAME base (head_before IS an ancestor) with unrelated code -> refused!
+    subprocess.run(["git", "-C", str(repo), "checkout", "-qb", "same-base-other", "origin/main"],
+                   check=True, capture_output=True)
+    (repo / "unrelated.py").write_text("other = 123\n")
+    subprocess.run(["git", "-C", str(repo), "add", "unrelated.py"], check=True)
+    subprocess.run(["git", "-C", str(repo), "commit", "-qm", "unrelated change"], check=True, capture_output=True)
+    head_other = subprocess.check_output(["git", "-C", str(repo), "rev-parse", "HEAD"], text=True).strip()
+    sid_other = "eeeeeeee-bbbb-4ccc-8ddd-eeeeeeeeeeee"
+    _write_transcript(proj_a / "repo", sid_other, head_other)
+    rt_other = _review_tree(repo, "same-base-other")
+    r_branch = subprocess.run(
+        [
+            sys.executable, str(cm_script), "write",
+            "--dir", str(repo / "docs/measurements/counter-model"),
+            "--issue", "2065", "--branch", "same-base-other", "--status", "ran", "--head", head_other,
+            "--implementer-gateway-log", str(exec_pkt),
+            "--reviewer-session-id", sid_other, "--claude-projects-dir", str(proj_a),
+            "--review-tree", str(rt_other), "--scope", "full", "--review-base", "origin/main",
+            "--network", "unverified", "--review-limitation", "network-unprobed", "--local-credentials", "unknown",
+        ],
+        cwd=repo, env=env, text=True, capture_output=True, check=False,
+    )
+    assert r_branch.returncode != 0, "branch-switched unrelated commit from same base must be refused"
+
+    # 6. P4-F5: invalid cwd values (regular file, nonexistent dir, .git descendant) and Windows cwd_rel -> refused!
+    subprocess.run(["git", "-C", str(repo), "checkout", "-q", "issue-2065-a"], check=True, capture_output=True)
+    for bad_tag, bad_cwd in (
+        ("file-cwd", str(repo / "source.py")),
+        ("missing-cwd", str(repo / "does-not-exist")),
+        ("gitdir-cwd", str(repo / ".git")),
+        ("githooks-cwd", str(repo / ".git" / "hooks")),
+    ):
+        bad_pkt = tmp_path / f"{bad_tag}.packet"
+        p_obj = json.loads(exec_pkt.read_text(encoding="utf-8"))
+        p_obj["cwd"] = bad_cwd
+        bad_pkt.write_text(json.dumps(p_obj), encoding="utf-8")
+        r_bad_cwd = subprocess.run(
+            [
+                sys.executable, str(cm_script), "write",
+                "--dir", str(repo / "docs/measurements/counter-model"),
+                "--issue", "2065", "--branch", "issue-2065-a", "--status", "ran", "--head", head_a,
+                "--implementer-gateway-log", str(bad_pkt),
+                "--reviewer-session-id", sid_a, "--claude-projects-dir", str(proj_a),
+                "--review-tree", str(rt_a), "--scope", "full", "--review-base", "origin/main",
+                "--network", "unverified", "--review-limitation", "network-unprobed", "--local-credentials", "unknown",
+            ],
+            cwd=repo, env=env, text=True, capture_output=True, check=False,
+        )
+        assert r_bad_cwd.returncode != 0, f"invalid cwd {bad_tag} must be refused"
+
+    # Structural validation must reject Windows drive/backslash paths as cwd_rel.
+    win_receipt = tmp_path / "win-cwd.json"
+    r_good_dir = repo / "docs/measurements/counter-model"
+    r_good_dir.mkdir(parents=True, exist_ok=True)
+    r_ok = subprocess.run(
+        [
+            sys.executable, str(cm_script), "write",
+            "--dir", str(r_good_dir),
+            "--issue", "2065", "--branch", "issue-2065-a", "--status", "ran", "--head", head_a,
+            "--implementer-gateway-log", str(exec_pkt),
+            "--reviewer-session-id", sid_a, "--claude-projects-dir", str(proj_a),
+            "--review-tree", str(rt_a), "--scope", "full", "--review-base", "origin/main",
+            "--network", "unverified", "--review-limitation", "network-unprobed", "--local-credentials", "unknown",
+        ],
+        cwd=repo, env=env, text=True, capture_output=True, check=False,
+    )
+    assert r_ok.returncode == 0, r_ok.stdout + r_ok.stderr
+    valid_path = next(r_good_dir.glob("*.json"))
+    for bad_rel in ("C:\\repo", "C:/repo", "../escape", "/abs"):
+        tampered = json.loads(valid_path.read_text(encoding="utf-8"))
+        tampered["implementer_evidence"]["cwd_rel"] = bad_rel
+        win_receipt.write_text(json.dumps(tampered), encoding="utf-8")
+        r_bad_rel = subprocess.run(
+            [sys.executable, str(cm_script), "validate", "--file", str(win_receipt), "--required"],
+            cwd=repo, env=env, text=True, capture_output=True, check=False,
+        )
+        assert r_bad_rel.returncode != 0, f"bad cwd_rel {bad_rel!r} must fail validate"
+
+
+def test_private_temporary_physical_before_lexical_and_symlink_loop_refuses(repo, tmp_path, monkeypatch):
+    """P2-F2 (#2065): symlink/../scratch inside checkout refuses, looping symlink refuses cleanly,
+    and unset env vars never call tempfile.gettempdir()."""
+    inside_dir = repo / "sub" / "deep"
+    inside_dir.mkdir(parents=True)
+    link_outside = tmp_path / "link-into-repo"
+    link_outside.symlink_to(inside_dir)
+    # Physical resolution of <link_outside>/.. lands at repo/sub (inside checkout!).
+    monkeypatch.setattr(copilot.tempfile, "tempdir", str(link_outside / ".."))
+    with pytest.raises(copilot.CopilotUnavailable, match="inside a git worktree"):
+        with copilot.private_temporary("cpp-phys-"):
+            pass
+
+    # P3-F4: checkout-local <repo>/alias/../scratch resolves physically outside the checkout
+    # but lexically normalizes inside <repo>/scratch -> MUST still be refused!
+    outside_target = tmp_path / "outside-target"
+    (outside_target / "deep").mkdir(parents=True)
+    (outside_target / "scratch").mkdir()
+    checkout_alias = repo / "alias"
+    checkout_alias.symlink_to(outside_target / "deep")
+    monkeypatch.setattr(copilot.tempfile, "tempdir", str(checkout_alias / ".." / "scratch"))
+    with pytest.raises(copilot.CopilotUnavailable, match="inside a git worktree"):
+        with copilot.private_temporary("cpp-lex-"):
+            pass
+
+    # Looping symlink must raise CopilotUnavailable, never uncaught RuntimeError.
+    loop_a = tmp_path / "loop-a"
+    loop_b = tmp_path / "loop-b"
+    loop_a.symlink_to(loop_b)
+    loop_b.symlink_to(loop_a)
+    monkeypatch.setattr(copilot.tempfile, "tempdir", str(loop_a))
+    with pytest.raises(copilot.CopilotUnavailable, match="could not be resolved"):
+        with copilot.private_temporary("cpp-loop-"):
+            pass
+
+    # Fallback selection with env unset must NOT call tempfile.gettempdir().
+    monkeypatch.setattr(copilot.tempfile, "tempdir", None)
+    for var in ("TMPDIR", "TEMP", "TMP"):
+        monkeypatch.delenv(var, raising=False)
+    monkeypatch.setattr(
+        copilot.tempfile,
+        "gettempdir",
+        lambda: (_ for _ in ()).throw(AssertionError("gettempdir must not be called")),
+    )
+    with copilot.private_temporary("cpp-fb-") as created:
+        assert created.is_dir()
+
+
+@pytest.mark.parametrize(
+    "nested_item",
+    [
+        {"type": "server_tool_use", "id": "s1", "name": "web_search"},
+        {"type": "web_search_tool_result", "content": []},
+        {"type": "web_fetch_tool_result", "content": []},
+        {"type": {"nested": "bad"}},
+        {"type": "unknown_nested"},
+        {"type": "image", "source": {}},
+        {"type": "image", "source": {"type": ["base64"]}},
+        {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": "AA", "extra": 1}},
+        {
+            "type": "document",
+            "source": {
+                "type": "content",
+                "content": [{"type": "server_tool_use", "id": "s1", "name": "web_search"}],
+            },
+        },
+        {
+            "type": "document",
+            "source": {"type": "text", "media_type": "text/plain", "data": "ok", "unexpected": "x"},
+        },
+        {"type": "text", "text": "ok", "extra": 1},
+        {
+            "type": "image",
+            "source": {"type": "base64", "media_type": "image/png", "data": "AA"},
+            "extra_outer": "bad",
+        },
+        {
+            "type": "document",
+            "source": {"type": "text", "media_type": "text/plain", "data": "ok"},
+            "extra_outer": "bad",
+        },
+        {
+            "type": "document",
+            "source": {
+                "type": "content",
+                "content": [{"type": "text", "text": "ok", "extra_nested": 1}],
+            },
+        },
+        {
+            "type": "document",
+            "source": {
+                "type": "content",
+                "content": [{
+                    "type": "image",
+                    "source": {"type": "url", "url": "https://example.invalid/a.png"},
+                    "extra_nested": 1,
+                }],
+            },
+        },
+    ],
+    ids=[
+        "server-tool-use",
+        "web-search-result",
+        "web-fetch-result",
+        "object-type",
+        "unknown-nested",
+        "empty-image-source",
+        "list-image-source-type",
+        "extra-key-image-source",
+        "document-content-server-tool-use",
+        "extra-key-document-source",
+        "extra-key-outer-text",
+        "extra-key-outer-image",
+        "extra-key-outer-document",
+        "extra-key-nested-document-text",
+        "extra-key-nested-document-image",
+    ],
+)
+def test_tool_result_content_list_rejects_prohibited_and_malformed_blocks(nested_item):
+    """P2-F3 & P3-F5 (#2065): nested prohibited/malformed blocks and invalid media sources are refused."""
+    sid = "11111111-2222-3333-4444-555555555555"
+    stream = "\n".join([
+        json.dumps({
+            "type": "user", "session_id": sid,
+            "message": {
+                "role": "user",
+                "content": [{"type": "tool_result", "tool_use_id": "t1", "content": [nested_item]}],
+            },
+        }),
+        json.dumps({"type": "result", "subtype": "success", "is_error": False, "session_id": sid, "result": "ok"}),
+    ])
+    with pytest.raises(copilot.CopilotUnavailable):
+        copilot.parse_exec_stream(stream, sid)
+    with pytest.raises(copilot.CopilotUnavailable):
+        copilot.parse_child_stream(stream, sid)
+
+
+def test_tool_result_content_list_accepts_valid_image_and_document_sources():
+    """P3-F5 (#2065): well-formed image and document source blocks inside tool_result.content pass."""
+    sid = "11111111-2222-3333-4444-555555555555"
+    valid_items = [
+        {"type": "text", "text": "summary"},
+        {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": "AAAA"}},
+        {"type": "document", "source": {"type": "text", "media_type": "text/plain", "data": "hello"}},
+        {
+            "type": "document",
+            "source": {
+                "type": "content",
+                "content": [
+                    {"type": "text", "text": "nested text"},
+                    {"type": "image", "source": {"type": "url", "url": "https://example.invalid/a.png"}},
+                ],
+            },
+        },
+    ]
+    stream = "\n".join([
+        json.dumps({
+            "type": "user", "session_id": sid,
+            "message": {
+                "role": "user",
+                "content": [{"type": "tool_result", "tool_use_id": "t1", "content": valid_items}],
+            },
+        }),
+        json.dumps({"type": "result", "subtype": "success", "is_error": False, "session_id": sid, "result": "ok"}),
+    ])
+    answer, _records, _tools = copilot.parse_exec_stream(stream, sid)
+    assert answer == "ok"
+    answer_ro, _records_ro = copilot.parse_child_stream(stream, sid)
+    assert answer_ro == "ok"
+
+
+@pytest.mark.parametrize(
+    "override",
+    [
+        {"premium_state": "exhausted"},
+        {"session_id": 1000000000001},
+        {"premium_state": ["known"]},
+    ],
+    ids=["ready-exhausted", "oversized-session-id", "list-premium-state"],
+)
+def test_control_good_status_rejects_exhausted_oversized_scope_and_list_premium_state(tmp_path, override):
+    """P2-F4 (#2065): GOOD status control refuses exhausted-while-ready, oversized IDs, and list premium_state."""
+    root = Path(__file__).resolve().parents[1]
+    run_case = root / "controls/copilot-run/run-case.py"
+    payload = {
+        "schema": "copilot-status/1", "ready": True, "environment": "dev",
+        "session_id": 17, "generation": 3,
+        "registration_id": "44444444-4444-4444-8444-444444444444",
+        "used_requests": 1, "remaining_requests": 3, "limit_requests": 4,
+        "premium_state": "known", "cli_available": True,
+        **override,
+    }
+    gate = tmp_path / "bad-status-gate.py"
+    gate.write_text(f"import json\nprint(json.dumps({payload!r}))\n")
+    res = subprocess.run(
+        [sys.executable, "-O", str(run_case), str(root / "controls/copilot-run/cases/good-status"), str(gate)],
+        cwd=root, text=True, capture_output=True, env=dict(os.environ, PYTHONOPTIMIZE="1"), check=False,
+    )
+    assert res.returncode == 3, res.stdout + res.stderr
+    assert "COPILOT_CONTROL: ERROR" in res.stdout
+    assert "Traceback" not in res.stderr
+
+
+def test_exec_refuses_failed_git_tree_snapshot_while_preserving_greenfield_non_repo(
+    repo, fake_gateway, tmp_path,
+):
+    """P5-F2 (#2065): git tree snapshot failure in an established Git checkout exits 3 with no packet,
+    while greenfield non-repo exec still succeeds without a git source block."""
+    if shutil.which("git") is None:
+        pytest.skip("requires git")
+    cli = _make_exec_claude(
+        tmp_path,
+        "import json, os, pathlib, subprocess, sys, urllib.request\n"
+        "_ = sys.stdin.read()\n"
+        "args = sys.argv[1:]\n"
+        "model = args[args.index('--model') + 1]\n"
+        "sid = args[args.index('--session-id') + 1]\n"
+        "if pathlib.Path('.git').exists():\n"
+        "    nested = pathlib.Path('uninitialized-nested')\n"
+        "    nested.mkdir(exist_ok=True)\n"
+        "    subprocess.run(['git', '-C', str(nested), 'init', '-q', '-b', 'main'], check=True)\n"
+        "else:\n"
+        "    pathlib.Path('greenfield.txt').write_text('ok\\n')\n"
+        "base = os.environ['ANTHROPIC_BASE_URL'].rstrip('/')\n"
+        "k, v = os.environ['ANTHROPIC_CUSTOM_HEADERS'].split(':', 1)\n"
+        "req = urllib.request.Request(\n"
+        "    base + '/v1/messages',\n"
+        "    data=json.dumps({'model': model}).encode(),\n"
+        "    headers={'Authorization': 'Bearer ' + os.environ['ANTHROPIC_AUTH_TOKEN'],\n"
+        "             'Content-Type': 'application/json', k.strip(): v.strip()},\n"
+        ")\n"
+        "with urllib.request.urlopen(req, timeout=10) as r: r.read()\n"
+        "print(json.dumps({'type': 'result', 'subtype': 'success', 'is_error': False,\n"
+        "                  'session_id': sid, 'result': 'done'}))\n",
+    )
+    env = {
+        "PATH": f"{cli.parent}:{os.environ.get('PATH', os.defpath)}",
+        "TMPDIR": str(tmp_path),
+        **fake_gateway["environment"],
+    }
+    git_pkt = tmp_path / "git-failed-snapshot.packet"
+    r_git = subprocess.run(
+        [
+            sys.executable, str(COPILOT_RUN), "exec",
+            "--model", "requested-alias", "--cwd", str(repo), "--output", str(git_pkt),
+        ],
+        input="Break nested git snapshot.\n", cwd=tmp_path, env=env, text=True, capture_output=True, check=False,
+    )
+    assert r_git.returncode == 3, r_git.stdout + r_git.stderr
+    assert "COPILOT_RUN: refused" in r_git.stderr
+    assert not git_pkt.exists()
+
+    greenfield = tmp_path / "greenfield-dir"
+    greenfield.mkdir()
+    gf_pkt = tmp_path / "greenfield.packet"
+    r_gf = subprocess.run(
+        [
+            sys.executable, str(COPILOT_RUN), "exec",
+            "--model", "requested-alias", "--cwd", str(greenfield), "--output", str(gf_pkt),
+        ],
+        input="Create greenfield file.\n", cwd=tmp_path, env=env, text=True, capture_output=True, check=False,
+    )
+    assert r_gf.returncode == 0, r_gf.stdout + r_gf.stderr
+    assert gf_pkt.is_file()
+    gf_data = json.loads(gf_pkt.read_text(encoding="utf-8"))
+    assert "source" not in gf_data
