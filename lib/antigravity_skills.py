@@ -12,8 +12,9 @@ import posixpath
 import re
 import sys
 import tempfile
-from functools import cache
+from collections.abc import Iterable
 from pathlib import Path, PurePosixPath
+from typing import Any
 from urllib.parse import quote, unquote, urlsplit
 
 from lib.host_update.driver import _source_git
@@ -30,6 +31,7 @@ from lib.host_update.models import (
     build_manifest_sha256,
 )
 from lib.host_update.scope import Scope, absolute
+from lib.host_update.source import safe_scratch_parent
 
 TOPICS = frozenset({
     "best-practices", "boot", "browser-tiered", "cicd-verification", "claude-md-config",
@@ -47,29 +49,39 @@ HTML = re.compile(r"(?P<start>\b(?:href|src)=[\"'])(?P<path>[^\"'\n]+)")
 BARE = re.compile(r"(?<![\w/])(?:docs/(?:skills|reference|agents)|scripts)/[A-Za-z0-9_.%/-]+\.[A-Za-z0-9]+")
 
 
-@cache
-def _load_link_parser(content: bytes):
+_LINK_PARSER_CACHE: dict[str, Any] = {}
+
+
+def _load_link_parser(content: bytes, protected: Iterable[Path] = ()):
     identity = hashlib.sha256(content).hexdigest()
+    cached = _LINK_PARSER_CACHE.get(identity)
+    if cached is not None:
+        return cached
     name = f"agy_topic_markdown_{identity}"
+    scratch_parent = safe_scratch_parent(protected)
     # Import the trusted pinned CPP module with the standard loader. Its
     # private materialization is removed immediately and never enters output.
-    with tempfile.TemporaryDirectory(prefix="cpp-agy-parser-") as temporary:
+    with tempfile.TemporaryDirectory(prefix="cpp-agy-parser-", dir=str(scratch_parent)) as temporary:
         path = Path(temporary) / "check-md-relative-links.py"
         path.write_bytes(content)
         spec = importlib.util.spec_from_file_location(name, path)
-        assert spec is not None and spec.loader is not None
+        if spec is None or spec.loader is None:
+            raise unknown("pinned markdown link parser failed to load")
         module = importlib.util.module_from_spec(spec)
         sys.modules[name] = module
         spec.loader.exec_module(module)
+    _LINK_PARSER_CACHE[identity] = module
     return module
 
 
-def link_parser(snapshot: Snapshot | None = None):
+def link_parser(snapshot: Snapshot | None = None, *, protected: Iterable[Path] = ()):
     if snapshot is None:
         content = (Path(__file__).resolve().parent.parent / "scripts/check-md-relative-links.py").read_bytes()
+        extra = tuple(protected)
     else:
         content = snapshot.read("scripts/check-md-relative-links.py").content
-    return _load_link_parser(content)
+        extra = (snapshot.revision.snapshot_root, *protected)
+    return _load_link_parser(content, extra)
 
 
 def visible_markdown(text: str, parser=None) -> str:
@@ -166,7 +178,7 @@ def _resolve(raw: str, source: str, files: dict[str, tuple[int, str]]) -> str | 
 
 
 def build(revision: Revision, *, expected_topics: frozenset[str] = TOPICS,
-          commands: dict | None = None) -> ExpectedBuild:
+          commands: dict | None = None, protected: Iterable[Path] = ()) -> ExpectedBuild:
     """Topic packages, then command-derived packages (#2056).
 
     `commands` overrides the declared command inventory (tests and controls);
@@ -180,7 +192,7 @@ def build(revision: Revision, *, expected_topics: frozenset[str] = TOPICS,
               and p.endswith("/SKILL.md")}
     if not expected_topics or actual != expected_topics:
         raise unknown("canonical topic population differs from the explicit nonzero inventory")
-    parser = link_parser(snapshot)
+    parser = link_parser(snapshot, protected=protected)
     packages: list[ExpectedPackage] = []
     for topic in sorted(expected_topics):
         prefix = f".claude/skills/{topic}/"
@@ -339,7 +351,12 @@ class BuildAdapter:
         return Discovery(True, False, ("explicit generated-output scope",))
 
     def build(self, revision: Revision, policy: Policy) -> ExpectedBuild:
-        self.built = build(revision, expected_topics=self.expected_topics, commands=self.commands)
+        self.built = build(
+            revision,
+            expected_topics=self.expected_topics,
+            commands=self.commands,
+            protected=(revision.snapshot_root, policy.install_root),
+        )
         return self.built
 
 

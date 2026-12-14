@@ -20,6 +20,7 @@ source_template = template_fixture
 pytestmark = pytest.mark.skipif(not shutil.which("git"), reason="git required for adapter permission acceptance")
 
 
+@pytest.mark.timeout(240)
 def test_unwritable_destination_other_real_adapters_refresh(source_template):
     with tempfile.TemporaryDirectory(prefix="cpp-host-permission-") as temporary:
         base = Path(temporary)
