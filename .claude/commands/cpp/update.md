@@ -189,7 +189,8 @@ main-checkout case safe; nothing enforces it for you. See
 ```bash
 : "${CPP_DIR:?bind the absolute checkout path from Step1 in this call}"
 [[ "$CPP_DIR" = /* && -d "$CPP_DIR" ]] || exit 4
-if [[ ! "${BEHIND:-}" =~ ^[0-9]+$ ]]; then
+[[ -n "$(declare -p BEHIND 2>/dev/null)" ]] || exit 4
+if [[ ! "$BEHIND" =~ ^[0-9]+$ ]]; then
   echo "ERROR: bind numeric BEHIND from Step 2 (0 for tag-only sync, >0 for pull+tags; do not run Step 3 after Step 2 exit 4)."
   exit 4
 fi

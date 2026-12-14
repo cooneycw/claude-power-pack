@@ -145,17 +145,17 @@ def _init_remote_with_side_branch_tag(
 def _run_step3(
     text: str, checkout: Path, home: Path, *, behind: str, extra_path: Path | None = None
 ) -> subprocess.CompletedProcess[str]:
-    path_env = os.environ.get("PATH", "")
+    env = {
+        "CPP_DIR": str(checkout),
+        "BEHIND": behind,
+        "PATH": os.environ.get("PATH", ""),
+        "HOME": str(home),
+    }
     if extra_path is not None:
-        path_env = f"{extra_path}:{path_env}"
+        env["PATH"] = f"{extra_path}:{env['PATH']}"
     return subprocess.run(
         ["bash", "-c", _step3_block(text)],
-        env={
-            "CPP_DIR": str(checkout),
-            "BEHIND": behind,
-            "PATH": path_env,
-            "HOME": str(home),
-        },
+        env=env,
         capture_output=True,
         text=True,
     )
@@ -323,12 +323,16 @@ def _step2_block(text: str) -> str:
 def _run_step2(
     text: str, checkout: Path, home: Path, *, extra_path: Path | None = None
 ) -> subprocess.CompletedProcess[str]:
-    path_env = os.environ.get("PATH", "")
+    env = {
+        "CPP_DIR": str(checkout),
+        "PATH": os.environ.get("PATH", ""),
+        "HOME": str(home),
+    }
     if extra_path is not None:
-        path_env = f"{extra_path}:{path_env}"
+        env["PATH"] = f"{extra_path}:{env['PATH']}"
     return subprocess.run(
         ["bash", "-c", _step2_block(text)],
-        env={"CPP_DIR": str(checkout), "PATH": path_env, "HOME": str(home)},
+        env=env,
         capture_output=True,
         text=True,
     )
