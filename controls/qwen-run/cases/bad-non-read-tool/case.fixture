@@ -1,0 +1,7 @@
+{
+  "scenario": {
+    "actions": [{"tool": "run_shell_command", "ignore_policy": true, "is_error": false}],
+    "answer": "RAN_SHELL"
+  },
+  "refusal": "run_shell_command: non-read tool completed"
+}

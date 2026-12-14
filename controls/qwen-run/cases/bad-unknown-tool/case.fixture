@@ -1,0 +1,7 @@
+{
+  "scenario": {
+    "actions": [{"tool": "future_unmeasured_tool", "ignore_policy": true, "is_error": false}],
+    "answer": "RAN_UNKNOWN"
+  },
+  "refusal": "unknown tool 'future_unmeasured_tool'"
+}

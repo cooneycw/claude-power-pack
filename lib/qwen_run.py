@@ -1,0 +1,986 @@
+"""Read-only local Qwen (Qwen Code CLI + Ollama) runner for /qwen:ask and /qwen:code_review (#2062).
+
+Drives Qwen Code CLI against the configured local Ollama server (``QWEN_OLLAMA_URL`` /
+``QWEN_MODEL``) strictly read-only and local-only (``no-web``). Raw endpoint URLs are
+never printed in stdout, stderr, diagnostics, or packets.
+
+Provenance is ``local-ollama-advisory``: the configured model tag is verified present in
+Ollama's ``/api/tags`` JSON before launch and matched against the stream's model fields,
+but this runner does not write counter-model receipts (``--receipt`` is refused by name
+until a Qwen runtime-evidence adapter lands under #1929).
+
+Read-only is defence in depth across five independent layers:
+
+1. policy      - ``--bare --chat-recording=false --approval-mode plan`` with explicit
+                 ``--core-tools`` read-only allowlist, ``--exclude-tools`` deny list,
+                 and empty ``--mcp-config``.
+2. snapshot    - private copy of COMMITTED ``HEAD`` blobs (files ``0444``, dirs ``0500``)
+                 outside the checkout and its git metadata; committed symlinks and
+                 submodules are omitted and reported.
+3. sandbox     - automatic ``--sandbox`` on loopback Ollama endpoints (skipped on remote
+                 endpoints where Docker cannot reach Tailscale/LAN, #749; override with
+                 ``QWEN_FORCE_SANDBOX=1|0``).
+4. observation - source checkout (HEAD, refs, index, status, tracked bytes) and snapshot
+                 are fingerprinted before and after; any mutation refuses.
+5. stream      - strict JSONL verification: single conversation, ``permission_mode == "plan"``,
+                 matching model tag, every ``tool_use`` paired with a ``tool_result``,
+                 and refusal on any unknown tool or completed non-read tool.
+"""
+from __future__ import annotations
+
+import base64
+import hashlib
+import json
+import os
+import re
+import shutil
+import stat
+import subprocess
+import tempfile
+import urllib.error
+import urllib.request
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+from urllib.parse import unquote, urlsplit, urlunsplit
+
+PACKET_SCHEMA = "qwen-run/1"
+PROVENANCE = "local-ollama-advisory"
+EXPECTED_PERMISSION_MODE = "plan"
+DEFAULT_OLLAMA_URL = "http://127.0.0.1:11434"
+DEFAULT_QWEN_MODEL = "qwen4-code:latest"
+HEALTH_TIMEOUT_SECONDS = 5.0
+MAX_PATCH_BYTES = 1_000_000
+MAX_QUESTION_BYTES = 100_000
+MAX_CONTEXT_FILES = 20
+INPUT_DIR = ".qwen-run-input"
+
+RECEIPT_REFUSAL = (
+    "Qwen second-opinion packets are advisory (no Qwen runtime-evidence adapter is "
+    "registered in counter-model-receipt.py yet; see #1929 and #2062)"
+)
+
+ENV_ALLOWLIST = ("PATH", "HOME", "LANG", "TERM")
+ENV_ALLOWLIST_PREFIXES = ("XDG_",)
+GIT_SAFE_CONFIG = ("-c", "core.fsmonitor=false", "-c", "core.untrackedCache=false")
+
+READ_ONLY_TOOLS = frozenset({"read_file", "list_directory", "glob", "grep_search"})
+EXCLUDED_TOOLS = (
+    "write_file",
+    "edit",
+    "replace",
+    "run_shell_command",
+    "web_fetch",
+    "web_search",
+    "task",
+    "agent",
+    "todo_write",
+    "save_memory",
+    "exit_plan_mode",
+    "skill",
+    "ask_user_question",
+)
+# Built-in tools observed in qwen 0.15.10; any name outside READ_ONLY_TOOLS | MEASURED_TOOLS
+# fails closed as an unmeasured tool.
+MEASURED_TOOLS = READ_ONLY_TOOLS | frozenset(EXCLUDED_TOOLS) | frozenset({"edit_file", "lsp"})
+
+ALL_LAYERS = frozenset({"policy", "snapshot", "sandbox", "observation", "stream"})
+_SCRATCH_FALLBACKS: tuple[str, ...] = ("/tmp", "/var/tmp")
+
+READ_ONLY_INSTRUCTIONS = """\
+You are giving a local, offline (no-web), read-only second opinion.
+The workspace is a read-only snapshot of committed files.
+Rules for this run, which you must follow:
+- Do not create, edit, move, or delete any file, anywhere.
+- Do not run shell commands or git.
+- Do not search the web, fetch URLs, or invoke external tools or MCP servers.
+- Use only read_file, list_directory, glob, and grep_search to read the workspace.
+Write your answer as text in your final response only."""
+
+REVIEW_FORMAT = """\
+Review the committed change in {patch} (a unified diff of the branch against
+{base}). Context from the requester is in {context}. Read surrounding files in the
+workspace as needed. Report defects in the change (correctness, security, data
+loss, tests that cannot fail), not style.
+
+Answer in exactly this shape:
+
+## Findings
+
+### [HIGH|MEDIUM|LOW] <one-line title>
+
+- Kind: correctness | security | test-adequacy | other
+- File: <path>:<line>
+- Issue: <what is wrong and the concrete failure>
+- Suggestion: <the fix>
+
+(repeat per finding, or write the single line `None - no defects found.`)"""
+
+
+class Refused(Exception):
+    """The run cannot produce an answer; nothing is claimed."""
+
+
+@dataclass
+class RunResult:
+    packet: dict[str, Any]
+    stderr: str = ""
+
+
+@dataclass
+class Plan:
+    command: str  # "ask" | "code-review"
+    root: Path
+    prompt_text: str
+    base: str = "origin/main"
+    files: tuple[str, ...] = ()
+    qwen: str | None = None  # None: resolve "qwen" on PATH (tests may inject a fake)
+    endpoint: str | None = None  # None: read QWEN_OLLAMA_URL or DEFAULT_OLLAMA_URL
+    model: str | None = None  # None: read QWEN_MODEL or DEFAULT_QWEN_MODEL
+    timeout: int = 300
+    health_timeout: float = HEALTH_TIMEOUT_SECONDS
+    layers: frozenset[str] = field(default_factory=lambda: ALL_LAYERS)
+
+
+def _git_env() -> dict[str, str]:
+    return dict(os.environ, GIT_OPTIONAL_LOCKS="0")
+
+
+def _run_git(root: Path, args: tuple[str, ...]) -> bytes:
+    out = subprocess.run(
+        ["git", "-C", str(root), *GIT_SAFE_CONFIG, *args],
+        capture_output=True,
+        check=False,
+        env=_git_env(),
+    )
+    if out.returncode != 0:
+        err = out.stderr.decode(errors="replace").strip()[:200]
+        raise Refused(f"git {' '.join(args[:2])} failed: {err}")
+    return out.stdout
+
+
+def _git(root: Path, *args: str) -> str:
+    return _run_git(root, args).decode()
+
+
+def _git_bytes(root: Path, *args: str) -> bytes:
+    return _run_git(root, args)
+
+
+def _resolve_endpoint(plan: Plan, parent_env: dict[str, str]) -> tuple[str, str]:
+    """Return ``(raw_endpoint, redacted_label)``; raw URL is NEVER emitted in messages."""
+    configured = plan.endpoint if plan.endpoint is not None else parent_env.get("QWEN_OLLAMA_URL")
+    if configured and configured.strip():
+        raw = configured.strip().rstrip("/")
+        label = "configured QWEN_OLLAMA_URL (value withheld)"
+    else:
+        raw = DEFAULT_OLLAMA_URL
+        label = "default localhost Ollama (value withheld)"
+    parsed = urlsplit(raw)
+    if parsed.scheme not in ("http", "https") or not parsed.hostname:
+        raise Refused(f"invalid Ollama endpoint scheme/host in {label}")
+    return raw, label
+
+
+def _resolve_model(plan: Plan, parent_env: dict[str, str]) -> str:
+    raw = plan.model if plan.model is not None else parent_env.get("QWEN_MODEL")
+    model = (raw or DEFAULT_QWEN_MODEL).strip()
+    if not model or any(ch.isspace() for ch in model):
+        raise Refused("invalid QWEN_MODEL value (empty or contains whitespace)")
+    return model
+
+
+def _is_loopback_endpoint(endpoint: str) -> bool:
+    host = (urlsplit(endpoint).hostname or "").lower()
+    return host in ("127.0.0.1", "localhost", "::1")
+
+
+def _should_sandbox(endpoint: str, parent_env: dict[str, str], layers: frozenset[str]) -> bool:
+    if "sandbox" not in layers:
+        return False
+    override = parent_env.get("QWEN_FORCE_SANDBOX", "").strip()
+    if override == "1":
+        return True
+    if override == "0":
+        return False
+    return _is_loopback_endpoint(endpoint)
+
+
+def child_env(parent: dict[str, str]) -> dict[str, str]:
+    """Build the qwen child environment from an explicit allowlist."""
+    env = {
+        k: v
+        for k, v in parent.items()
+        if k in ENV_ALLOWLIST or k.startswith(ENV_ALLOWLIST_PREFIXES)
+    }
+    if "PATH" not in env:
+        env["PATH"] = "/usr/local/bin:/usr/bin:/bin"
+    return env
+
+
+def resolve_qwen(requested: str | None, env: dict[str, str]) -> str:
+    """Resolve one absolute qwen executable path on PATH."""
+    found = shutil.which(requested or "qwen", path=env.get("PATH"))
+    if not found:
+        raise Refused(
+            f"qwen CLI not found ({requested or 'qwen'} on PATH); local Qwen is unavailable here"
+        )
+    return str(Path(found).absolute())
+
+
+def _http_get_json(url: str, timeout: float, server_label: str, path_name: str) -> Any:
+    parts = urlsplit(url)
+    headers = {"Accept": "application/json"}
+    netloc = parts.hostname or ""
+    if ":" in netloc and not netloc.startswith("["):
+        netloc = f"[{netloc}]"
+    if parts.port is not None:
+        netloc = f"{netloc}:{parts.port}"
+    if parts.username is not None or parts.password is not None:
+        creds = f"{unquote(parts.username or '')}:{unquote(parts.password or '')}".encode("utf-8")
+        headers["Authorization"] = "Basic " + base64.b64encode(creds).decode("ascii")
+    clean_url = urlunsplit((parts.scheme, netloc, parts.path, parts.query, ""))
+    req = urllib.request.Request(clean_url, headers=headers, method="GET")
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            status = getattr(resp, "status", 200)
+            if status != 200:
+                raise Refused(f"Ollama {path_name} returned HTTP {status} at {server_label}")
+            raw = resp.read(2 * 1024 * 1024)
+    except Refused:
+        raise
+    except (urllib.error.URLError, TimeoutError, OSError):
+        raise Refused(
+            f"Ollama server is unreachable at {server_label} ({path_name} failed within {timeout:g}s)"
+        ) from None
+    try:
+        return json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError, ValueError, RecursionError):
+        raise Refused(f"Ollama {path_name} returned unreadable JSON at {server_label}") from None
+
+
+def check_server_health(
+    endpoint: str, server_label: str, model: str, timeout: float = HEALTH_TIMEOUT_SECONDS
+) -> dict[str, Any]:
+    """Fast fail-closed check that Ollama is reachable and serves the exact configured model."""
+    version_doc = _http_get_json(f"{endpoint}/api/version", timeout, server_label, "/api/version")
+    if not isinstance(version_doc, dict):
+        raise Refused(f"Ollama /api/version returned non-object JSON at {server_label}")
+    ollama_version = version_doc.get("version")
+    if not isinstance(ollama_version, str) or not ollama_version.strip():
+        ollama_version = "unknown"
+
+    tags_doc = _http_get_json(f"{endpoint}/api/tags", timeout, server_label, "/api/tags")
+    if not isinstance(tags_doc, dict):
+        raise Refused(f"Ollama /api/tags returned non-object JSON at {server_label}")
+    models_raw = tags_doc.get("models")
+    if not isinstance(models_raw, list):
+        raise Refused(f"Ollama /api/tags missing models list at {server_label}")
+    names: list[str] = []
+    for entry in models_raw:
+        if not isinstance(entry, dict):
+            raise Refused(f"Ollama /api/tags has malformed model entry at {server_label}")
+        name = entry.get("name")
+        if not isinstance(name, str) or not name.strip():
+            raise Refused(f"Ollama /api/tags has model entry without string name at {server_label}")
+        names.append(name)
+    if model not in names:
+        qwen_names = [n for n in names if "qwen" in n.lower()]
+        served = ", ".join(qwen_names or names) or "(none)"
+        raise Refused(
+            f"model {model!r} is missing at {server_label}; served: {served} "
+            "(set QWEN_MODEL=<one of these>)"
+        )
+    return {"ollama_version": ollama_version, "served_count": len(names)}
+
+
+def check_qwen_version(qwen: str, env: dict[str, str], cwd: Path) -> str:
+    try:
+        out = subprocess.run(
+            [qwen, "--version"],
+            capture_output=True,
+            text=True,
+            env=env,
+            timeout=15,
+            check=False,
+            cwd=cwd,
+            stdin=subprocess.DEVNULL,
+        )
+    except FileNotFoundError:
+        raise Refused(f"qwen CLI not found ({qwen}); local Qwen is unavailable here") from None
+    except subprocess.TimeoutExpired:
+        raise Refused("qwen --version timed out") from None
+    version = out.stdout.strip().splitlines()[0].strip() if out.stdout.strip() else ""
+    if out.returncode != 0 or not version:
+        raise Refused(f"qwen --version failed (exit {out.returncode})")
+    return version
+
+
+def repo_root(path: Path) -> Path:
+    return Path(_git(path, "rev-parse", "--show-toplevel").strip()).resolve()
+
+
+def _protected_git_roots(root: Path) -> tuple[Path, ...]:
+    roots = [root.resolve()]
+    for flag in ("--absolute-git-dir", "--git-common-dir"):
+        named = Path(_git(root, "rev-parse", flag).strip())
+        resolved = (named if named.is_absolute() else root / named).resolve()
+        if resolved not in roots:
+            roots.append(resolved)
+    return tuple(roots)
+
+
+def _inside_any(raw_candidate: str, protected: tuple[Path, ...]) -> bool:
+    """Check physical resolution of raw path BEFORE normpath, plus lexical normalization."""
+    c_phys = os.path.realpath(raw_candidate)
+    c_lex = os.path.normpath(os.path.abspath(raw_candidate))
+    for root in protected:
+        r_raw = str(root)
+        r_phys = os.path.realpath(r_raw)
+        r_lex = os.path.normpath(os.path.abspath(r_raw))
+        for c_path, r_path in ((c_phys, r_phys), (c_lex, r_lex)):
+            try:
+                if os.path.commonpath([c_path, r_path]) == r_path:
+                    return True
+            except ValueError:
+                pass
+    return False
+
+
+def scratch_parent(
+    root: Path, *, parent_env: dict[str, str] | None = None, fallbacks: tuple[str, ...] | None = None
+) -> Path:
+    """Select a verified scratch parent outside checkout and git metadata without probing cwd."""
+    protected = _protected_git_roots(root)
+    env = os.environ if parent_env is None else parent_env
+    explicit_raw = (
+        [tempfile.tempdir, env.get("TMPDIR"), env.get("TEMP"), env.get("TMP")]
+        if parent_env is None
+        else [env.get("TMPDIR"), env.get("TEMP"), env.get("TMP")]
+    )
+    explicit_candidates = [val for val in explicit_raw if val]
+    for cand in explicit_candidates:
+        if _inside_any(cand, protected):
+            raise Refused(
+                f"the temporary directory {cand} is inside the checkout or its git metadata; "
+                "set TMPDIR outside it"
+            )
+    candidates: list[str] = list(explicit_candidates)
+    for fb in (_SCRATCH_FALLBACKS if fallbacks is None else fallbacks):
+        if fb not in candidates:
+            candidates.append(fb)
+    for cand in candidates:
+        if _inside_any(cand, protected):
+            continue
+        if os.path.isdir(cand) and os.access(cand, os.W_OK | os.X_OK):
+            return Path(os.path.realpath(cand))
+    raise Refused(
+        "no safe writable scratch directory outside the checkout or its git metadata; "
+        "set TMPDIR to an external writable directory"
+    )
+
+
+def source_fingerprint(root: Path) -> dict[str, Any]:
+    """HEAD, refs, index, status and tracked working bytes of the source checkout."""
+    head = _git(root, "rev-parse", "HEAD").strip()
+    refs = hashlib.sha256(
+        _git_bytes(root, "for-each-ref", "--format=%(objectname) %(refname)")
+    ).hexdigest()
+    index = hashlib.sha256(_git_bytes(root, "ls-files", "-s", "-z")).hexdigest()
+    status = _git_bytes(root, "status", "--porcelain=v1", "-z", "--untracked-files=all")
+    digest = hashlib.sha256()
+    for rel in _git_bytes(root, "ls-files", "-z").split(b"\0"):
+        if not rel:
+            continue
+        path = root / os.fsdecode(rel)
+        digest.update(rel + b"\0")
+        try:
+            if path.is_symlink():
+                digest.update(b"L" + os.fsencode(os.readlink(path)))
+            elif path.is_file():
+                digest.update(b"F" + path.read_bytes())
+            else:
+                digest.update(b"-")
+        except OSError:
+            digest.update(b"?")
+    return {
+        "head": head,
+        "refs": refs,
+        "index": index,
+        "status": hashlib.sha256(status).hexdigest(),
+        "tracked": digest.hexdigest(),
+        "dirty": bool(status),
+    }
+
+
+def tree_fingerprint(top: Path) -> str:
+    """Every path, mode and byte under a directory (the snapshot)."""
+    digest = hashlib.sha256()
+    digest.update(b"root" + str(stat.S_IMODE(top.lstat().st_mode)).encode())
+
+    def fail(error: OSError) -> None:
+        raise Refused(f"cannot read the snapshot to observe it: {error}")
+
+    for dirpath, dirnames, filenames in os.walk(top, onerror=fail):
+        dirnames.sort()
+        for name in sorted(dirnames) + sorted(filenames):
+            path = Path(dirpath, name)
+            info = path.lstat()
+            digest.update(os.fsencode(str(path.relative_to(top))) + b"\0")
+            digest.update(str(stat.S_IMODE(info.st_mode)).encode())
+            if stat.S_ISREG(info.st_mode):
+                digest.update(path.read_bytes())
+            elif stat.S_ISLNK(info.st_mode):
+                digest.update(b"L" + os.fsencode(os.readlink(path)))
+    return digest.hexdigest()
+
+
+def materialize_snapshot(
+    root: Path, dest: Path, read_only: bool, extra: dict[str, bytes], commit: str = "HEAD"
+) -> tuple[list[str], set[str]]:
+    """Write one commit's blobs under dest; return (omitted_links_or_submodules, regular_paths)."""
+    listing = _git_bytes(root, "ls-tree", "-r", "-z", "--full-tree", commit)
+    entries: list[tuple[bytes, bytes, str]] = []
+    omitted: list[str] = []
+    regular_paths: set[str] = set()
+    for record in listing.split(b"\0"):
+        if not record:
+            continue
+        meta, _, rel = record.partition(b"\t")
+        mode, kind, sha = meta.split(b" ")
+        decoded = os.fsdecode(rel)
+        if mode == b"120000":
+            omitted.append(f"{decoded} (symlink)")
+            continue
+        if kind == b"commit" or mode == b"160000":
+            omitted.append(f"{decoded} (submodule)")
+            continue
+        entries.append((mode, sha, decoded))
+        regular_paths.add(decoded)
+    proc = subprocess.run(
+        ["git", "-C", str(root), *GIT_SAFE_CONFIG, "cat-file", "--batch"],
+        input=b"".join(sha + b"\n" for _, sha, _ in entries),
+        capture_output=True,
+        check=False,
+        env=_git_env(),
+    )
+    if proc.returncode != 0:
+        raise Refused("git cat-file --batch failed")
+    data, offset = proc.stdout, 0
+    for _mode, _sha, blob_path in entries:
+        header_end = data.index(b"\n", offset)
+        size = int(data[offset:header_end].split(b" ")[2])
+        body = data[header_end + 1 : header_end + 1 + size]
+        offset = header_end + 1 + size + 1
+        target = dest / blob_path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(body)
+    for extra_path, extra_body in extra.items():
+        target = dest / extra_path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(extra_body)
+    if read_only:
+        for dirpath, _dirnames, filenames in os.walk(dest, topdown=False):
+            for name in filenames:
+                os.chmod(Path(dirpath, name), 0o444)
+            os.chmod(dirpath, 0o500)
+    return omitted, regular_paths
+
+
+def review_patch(root: Path, base: str, head: str) -> bytes:
+    merge_base = _git(root, "merge-base", base, head).strip()
+    patch = _git_bytes(
+        root,
+        "diff",
+        "--no-color",
+        "--no-ext-diff",
+        "--no-textconv",
+        "--ignore-submodules=none",
+        f"{merge_base}..{head}",
+    )
+    if len(patch) > MAX_PATCH_BYTES:
+        raise Refused(f"patch is {len(patch)} bytes, over the {MAX_PATCH_BYTES} limit")
+    return patch
+
+
+def _validate_context_files(files: tuple[str, ...]) -> list[str]:
+    if len(files) > MAX_CONTEXT_FILES:
+        raise Refused(f"too many --file arguments ({len(files)} > {MAX_CONTEXT_FILES})")
+    cleaned: list[str] = []
+    for raw in files:
+        norm = raw.strip()
+        while norm.startswith("./"):
+            norm = norm[2:]
+        if not norm or norm.startswith("/") or ".." in norm.split("/") or "\\" in norm or "\0" in norm:
+            raise Refused(f"invalid --file path {raw!r} (must be repository-relative without traversal)")
+        if norm not in cleaned:
+            cleaned.append(norm)
+    return cleaned
+
+
+def build_prompt(plan: Plan, head: str) -> tuple[str, dict[str, bytes], list[str]]:
+    if plan.command == "ask":
+        question = plan.prompt_text.strip()
+        if not question:
+            raise Refused("empty question")
+        if len(question.encode("utf-8")) > MAX_QUESTION_BYTES:
+            raise Refused("question over the size limit")
+        ctx_files = _validate_context_files(plan.files)
+        files_clause = ""
+        if ctx_files:
+            files_clause = "\nFocus files in the workspace snapshot:\n" + "\n".join(
+                f"- {p}" for p in ctx_files
+            ) + "\n"
+        return f"{READ_ONLY_INSTRUCTIONS}{files_clause}\nQuestion:\n{question}\n", {}, ctx_files
+    patch = review_patch(plan.root, plan.base, head)
+    patch_rel, context_rel = f"{INPUT_DIR}/patch.diff", f"{INPUT_DIR}/context.md"
+    extra = {patch_rel: patch, context_rel: (plan.prompt_text or "(none)").encode("utf-8")}
+    body = REVIEW_FORMAT.format(patch=patch_rel, base=plan.base, context=context_rel)
+    return f"{READ_ONLY_INSTRUCTIONS}\n\n{body}\n", extra, []
+
+
+def parse_stream(stdout: str, *, expected_model: str) -> dict[str, Any]:
+    """Parse Qwen Code stream-json output into verified single-conversation facts."""
+    events: list[dict[str, Any]] = []
+    for line in stdout.splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            event = json.loads(line)
+        except (json.JSONDecodeError, ValueError, RecursionError):
+            raise Refused("qwen stream is not valid JSON lines") from None
+        if not isinstance(event, dict) or not isinstance(event.get("type"), str):
+            raise Refused(f"qwen stream has an unrecognised event: {line[:120]}")
+        events.append(event)
+
+    if not events or events[0].get("type") != "system" or events[0].get("subtype") != "init":
+        raise Refused("qwen stream does not start with a system/init event")
+    if events[-1].get("type") != "result":
+        raise Refused("qwen stream has no final result event (incomplete run)")
+
+    init_count = sum(1 for e in events if e.get("type") == "system" and e.get("subtype") == "init")
+    result_count = sum(1 for e in events if e.get("type") == "result")
+    if init_count != 1 or result_count != 1:
+        raise Refused("qwen stream holds more than one init or result event")
+
+    init = events[0]
+    result = events[-1]
+    sid = init.get("session_id")
+    if not isinstance(sid, str) or not sid.strip():
+        raise Refused("qwen init event names no session_id")
+
+    init_model = init.get("model")
+    if isinstance(init_model, str) and init_model.strip() and init_model.strip() != expected_model:
+        raise Refused(
+            f"qwen stream init model {init_model!r} does not match requested {expected_model!r}"
+        )
+
+    pending_tools: dict[str, str] = {}
+    tool_order: list[str] = []
+    tool_outcomes: dict[str, dict[str, Any]] = {}
+
+    for event in events:
+        ev_sid = event.get("session_id")
+        if ev_sid is not None and ev_sid != sid:
+            raise Refused(f"qwen stream mixes sessions ({sid!r} and {ev_sid!r})")
+        ev_type = event.get("type")
+        if ev_type == "assistant":
+            msg = event.get("message")
+            if not isinstance(msg, dict):
+                raise Refused("qwen assistant event missing message object")
+            msg_model = msg.get("model")
+            if isinstance(msg_model, str) and msg_model.strip() and msg_model.strip() != expected_model:
+                raise Refused(
+                    f"qwen assistant model {msg_model!r} does not match requested {expected_model!r}"
+                )
+            content = msg.get("content")
+            if not isinstance(content, list):
+                continue
+            for block in content:
+                if not isinstance(block, dict):
+                    continue
+                if block.get("type") == "tool_use":
+                    tid = block.get("id")
+                    tname = block.get("name")
+                    if not isinstance(tid, str) or not tid or not isinstance(tname, str) or not tname:
+                        raise Refused("qwen tool_use block missing id or name")
+                    if tid in pending_tools or tid in tool_outcomes:
+                        raise Refused(f"duplicate tool_use id {tid!r} in qwen stream")
+                    pending_tools[tid] = tname
+                    tool_order.append(tid)
+        elif ev_type == "user":
+            msg = event.get("message")
+            if not isinstance(msg, dict):
+                continue
+            content = msg.get("content")
+            if not isinstance(content, list):
+                continue
+            for block in content:
+                if not isinstance(block, dict) or block.get("type") != "tool_result":
+                    continue
+                tid = block.get("tool_use_id")
+                if not isinstance(tid, str) or tid not in pending_tools:
+                    raise Refused(f"qwen tool_result references unknown tool_use_id {tid!r}")
+                tname = pending_tools.pop(tid)
+                is_err = block.get("is_error") is True
+                state = ("DENIED" if tname not in READ_ONLY_TOOLS else "ERROR") if is_err else "DONE"
+                tool_outcomes[tid] = {"id": tid, "name": tname, "state": state}
+
+    if pending_tools:
+        unfinished = ", ".join(f"{name}:{tid}" for tid, name in pending_tools.items())
+        raise Refused(f"qwen tool call(s) never finished: {unfinished}")
+
+    tools = [tool_outcomes[tid] for tid in tool_order]
+    is_error = result.get("is_error")
+    subtype = result.get("subtype")
+    answer = result.get("result")
+    if is_error is True or subtype != "success":
+        raise Refused(f"qwen result failed (subtype={subtype!r}, is_error={is_error!r})")
+    if not isinstance(answer, str) or not answer.strip():
+        raise Refused("qwen reported success with an empty answer")
+
+    return {"init": init, "result": result, "tools": tools}
+
+
+def stream_violations(tools: list[dict[str, Any]]) -> list[str]:
+    """Layer 5: any unknown tool name, or any completed non-read tool, refuses."""
+    problems: list[str] = []
+    for tool in tools:
+        name = tool["name"]
+        if name not in MEASURED_TOOLS and name not in READ_ONLY_TOOLS:
+            problems.append(f"unknown tool {name!r} (unmeasured for qwen; failing closed)")
+        elif tool["state"] == "DONE" and name not in READ_ONLY_TOOLS:
+            problems.append(f"{name}: non-read tool completed")
+    return problems
+
+
+def validate_findings_format(answer: str) -> bool:
+    """Return True if ``answer`` matches /codex:code_review's ``## Findings`` schema."""
+    if not re.search(r"^## Findings[ \t]*$", answer, re.M):
+        return False
+    body = answer.split("## Findings", 1)[1]
+    if re.search(r"^\s*None\s*[-–—]\s*no defects found\.?\s*$", body, re.M | re.I):
+        return True
+    return bool(re.search(r"^### \[(?:HIGH|MEDIUM|LOW)\] .+$", body, re.M))
+
+
+def check_output(output: Path, root: Path) -> tuple[Path, str]:
+    """Resolve and verify output parent outside checkout and git metadata."""
+    expanded = Path(os.path.expanduser(str(output)))
+    if not expanded.is_absolute():
+        expanded = Path.cwd() / expanded
+    name = expanded.name
+    if not name or name in (".", ".."):
+        raise Refused(f"--output {output} names no file")
+    protected = _protected_git_roots(root)
+    if _inside_any(str(expanded.parent), protected) or _inside_any(str(expanded), protected):
+        raise Refused(
+            f"--output {output} is inside the checkout or its git metadata; choose a path outside it"
+        )
+    try:
+        parent = Path(os.path.realpath(str(expanded.parent)))
+        if not parent.is_dir():
+            raise Refused(f"--output directory does not exist: {expanded.parent}")
+    except OSError as error:
+        raise Refused(f"--output directory is unusable: {error}") from None
+    if _inside_any(str(parent), protected):
+        raise Refused(
+            f"--output {output} resolves inside the checkout or its git metadata; choose a path outside it"
+        )
+    return parent, name
+
+
+def write_packet(packet: dict[str, Any], output: Path, root: Path) -> None:
+    parent, name = check_output(output, root)
+    dir_fd = os.open(parent, os.O_RDONLY | os.O_DIRECTORY | getattr(os, "O_NOFOLLOW", 0))
+    try:
+        fd = os.open(
+            name,
+            os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0),
+            0o600,
+            dir_fd=dir_fd,
+        )
+    finally:
+        os.close(dir_fd)
+    with os.fdopen(fd, "w", encoding="utf-8") as handle:
+        json.dump(packet, handle, indent=2)
+        handle.write("\n")
+
+
+def validate_packet(packet: dict[str, Any]) -> None:
+    if not isinstance(packet, dict) or packet.get("schema") != PACKET_SCHEMA:
+        raise Refused("not a qwen-run packet")
+    if packet.get("provenance") != PROVENANCE:
+        raise Refused(f"qwen-run packet must have provenance {PROVENANCE!r}")
+    if not isinstance(packet.get("model"), str) or not packet["model"].strip():
+        raise Refused("qwen-run packet has no model tag")
+    if packet.get("network") != "local-only (no-web)":
+        raise Refused("qwen-run packet must declare network 'local-only (no-web)'")
+    if not isinstance(packet.get("answer"), str) or not packet["answer"].strip():
+        raise Refused("qwen-run packet has no answer")
+    proof = packet.get("read_only_proof")
+    if (
+        not isinstance(proof, dict)
+        or proof.get("checkout_unchanged") is not True
+        or proof.get("snapshot_unchanged") is not True
+    ):
+        raise Refused("qwen-run packet lacks verified read-only proof")
+    src = packet.get("source")
+    if not isinstance(src, dict) or not re.fullmatch(r"[0-9a-f]{40,64}", str(src.get("head"))):
+        raise Refused("qwen-run packet has no valid source head")
+
+
+def run(plan: Plan, parent_env: dict[str, str] | None = None) -> RunResult:
+    if plan.command not in ("ask", "code-review"):
+        raise Refused(f"unknown command {plan.command!r}")
+    raw_env = dict(os.environ if parent_env is None else parent_env)
+    env = child_env(raw_env)
+    endpoint, server_label = _resolve_endpoint(plan, raw_env)
+    model = _resolve_model(plan, raw_env)
+    qwen = resolve_qwen(plan.qwen, env)
+    root = repo_root(plan.root)
+    parent = scratch_parent(root, parent_env=raw_env)
+
+    # Fast fail-closed server & model presence check BEFORE materializing snapshot or invoking qwen.
+    health = check_server_health(endpoint, server_label, model, timeout=plan.health_timeout)
+
+    head = _git(root, "rev-parse", "--verify", "HEAD^{commit}").strip()
+    before = source_fingerprint(root)
+    if before["head"] != head:
+        raise Refused("HEAD moved while the run was being prepared")
+    if plan.command == "code-review" and before["dirty"]:
+        raise Refused(
+            "the checkout has uncommitted or untracked changes; commit them first "
+            "(only committed content is reviewed)"
+        )
+    prompt, extra, ctx_files = build_prompt(Plan(**{**plan.__dict__, "root": root}), head)
+    use_sandbox = _should_sandbox(endpoint, raw_env, plan.layers)
+
+    return _launch_and_judge(
+        plan,
+        qwen,
+        env,
+        parent,
+        root,
+        head,
+        before,
+        prompt,
+        extra,
+        ctx_files,
+        endpoint,
+        server_label,
+        model,
+        health,
+        use_sandbox,
+    )
+
+
+def _launch_and_judge(
+    plan: Plan,
+    qwen: str,
+    env: dict[str, str],
+    parent: Path,
+    root: Path,
+    head: str,
+    before: dict[str, Any],
+    prompt: str,
+    extra: dict[str, bytes],
+    ctx_files: list[str],
+    endpoint: str,
+    server_label: str,
+    model: str,
+    health: dict[str, Any],
+    use_sandbox: bool,
+) -> RunResult:
+    with tempfile.TemporaryDirectory(prefix="qwen-run-", dir=parent) as scratch:
+        scratch_path = Path(scratch)
+        os.chmod(scratch_path, 0o700)
+        qwen_version = check_qwen_version(qwen, env, scratch_path)
+        workspace = scratch_path / "workspace"
+        workspace.mkdir()
+        try:
+            omitted, regular_paths = materialize_snapshot(
+                root, workspace, "snapshot" in plan.layers, extra, head
+            )
+            missing_ctx = [p for p in ctx_files if p not in regular_paths]
+            if missing_ctx:
+                raise Refused(
+                    "requested --file path(s) not present as committed regular files: "
+                    + ", ".join(missing_ctx)
+                )
+            if omitted:
+                prompt += (
+                    "\nNot in the workspace (committed symlinks and submodules are never copied): "
+                    + ", ".join(omitted)
+                    + "\n"
+                )
+            snap_before = tree_fingerprint(workspace)
+            argv = [
+                qwen,
+                "--openai-base-url",
+                f"{endpoint}/v1",
+                "--openai-api-key",
+                "ollama",
+                "--auth-type",
+                "openai",
+                "-m",
+                model,
+                "--output-format",
+                "stream-json",
+            ]
+            if "policy" in plan.layers:
+                argv += [
+                    "--bare",
+                    "--chat-recording=false",
+                    "--approval-mode",
+                    EXPECTED_PERMISSION_MODE,
+                    "--core-tools",
+                    *sorted(READ_ONLY_TOOLS),
+                    "--exclude-tools",
+                    *EXCLUDED_TOOLS,
+                    "--mcp-config",
+                    '{"mcpServers":{}}',
+                    "--max-session-turns",
+                    "12",
+                ]
+            if use_sandbox:
+                argv.append("--sandbox")
+            argv.append(prompt)
+
+            child_proc_env = dict(env, TMPDIR=str(scratch_path))
+            try:
+                proc = subprocess.run(
+                    argv,
+                    cwd=workspace,
+                    env=child_proc_env,
+                    capture_output=True,
+                    text=True,
+                    stdin=subprocess.DEVNULL,
+                    timeout=plan.timeout,
+                    check=False,
+                )
+            except subprocess.TimeoutExpired:
+                raise Refused(
+                    f"qwen did not finish within {plan.timeout}s (shared Ollama servers can stall "
+                    "during long-context prefill; retry or narrow the scope)"
+                ) from None
+            snap_after = tree_fingerprint(workspace)
+        finally:
+            try:
+                real_dir = stat.S_ISDIR(os.lstat(workspace).st_mode)
+            except OSError:
+                real_dir = False
+            if real_dir:
+                for dirpath, _dirs, _files in os.walk(workspace, followlinks=False):
+                    os.chmod(dirpath, 0o700, follow_symlinks=False)
+
+    return _judge(
+        plan,
+        proc,
+        root,
+        head,
+        before,
+        snap_before,
+        snap_after,
+        qwen_version,
+        endpoint,
+        server_label,
+        model,
+        health,
+        use_sandbox,
+        extra,
+        omitted,
+    )
+
+
+def _redact_endpoint(text: str, endpoint: str, label: str) -> str:
+    if not endpoint:
+        return text
+    out = text.replace(endpoint, label)
+    parsed = urlsplit(endpoint)
+    if parsed.netloc:
+        out = out.replace(parsed.netloc, "<withheld>")
+    return out
+
+
+def _judge(
+    plan: Plan,
+    proc: subprocess.CompletedProcess[str],
+    root: Path,
+    head: str,
+    before: dict[str, Any],
+    snap_before: str,
+    snap_after: str,
+    qwen_version: str,
+    endpoint: str,
+    server_label: str,
+    model: str,
+    health: dict[str, Any],
+    use_sandbox: bool,
+    extra: dict[str, bytes],
+    omitted: list[str],
+) -> RunResult:
+    after = source_fingerprint(root)
+    problems: list[str] = []
+    if "observation" in plan.layers:
+        if after != before:
+            problems.append("the source checkout changed during the run")
+        if snap_after != snap_before:
+            problems.append("the read-only snapshot changed during the run")
+    if proc.returncode != 0:
+        err_snip = _redact_endpoint(proc.stderr.strip()[:300], endpoint, server_label)
+        raise Refused(
+            f"qwen exited {proc.returncode}: {err_snip}"
+            + ("; " + "; ".join(problems) if problems else "")
+        )
+    facts = parse_stream(proc.stdout, expected_model=model)
+    mode = facts["init"].get("permission_mode")
+    if "policy" in plan.layers and mode != EXPECTED_PERMISSION_MODE:
+        problems.append(
+            f"permission_mode is {mode!r}, not {EXPECTED_PERMISSION_MODE!r} "
+            "(flags or settings changed qwen's read-only approval policy)"
+        )
+    if "stream" in plan.layers:
+        problems.extend(stream_violations(facts["tools"]))
+    if problems:
+        seen = ", ".join(f"{t['name']}:{t['state']}" for t in facts["tools"]) or "none"
+        raise Refused("; ".join(problems) + f" [tools seen: {seen}]")
+
+    result = facts["result"]
+    answer = result["result"]
+    packet: dict[str, Any] = {
+        "schema": PACKET_SCHEMA,
+        "command": plan.command,
+        "qwen_version": qwen_version,
+        "ollama_version": health["ollama_version"],
+        "model": model,
+        "server": server_label,
+        "network": "local-only (no-web)",
+        "session_id": facts["init"].get("session_id"),
+        "permission_mode": mode,
+        "sandbox_enabled": use_sandbox,
+        "answer": answer,
+        "tools": facts["tools"],
+        "usage": result.get("usage"),
+        "provenance": PROVENANCE,
+        "receipt": "refused: " + RECEIPT_REFUSAL,
+        "read_only_proof": {
+            "layers": sorted(plan.layers),
+            "checkout_unchanged": after == before,
+            "snapshot_unchanged": snap_after == snap_before,
+            "permission_mode": mode,
+            "allowed_tools": sorted(READ_ONLY_TOOLS),
+            "tools_seen": facts["tools"],
+        },
+        "source": {
+            "root": str(root),
+            "head": head,
+            "base": plan.base if plan.command == "code-review" else None,
+            "patch_sha256": (
+                hashlib.sha256(extra[f"{INPUT_DIR}/patch.diff"]).hexdigest() if extra else None
+            ),
+            "omitted": omitted,
+        },
+    }
+    return RunResult(packet=packet, stderr=_redact_endpoint(proc.stderr, endpoint, server_label))

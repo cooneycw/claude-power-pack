@@ -137,6 +137,8 @@
 499	qa/help.md
 1279	qa/test.md
 11001	qwen/auto.md
+300	qwen/ask.md
+320	qwen/code_review.md
 1554	qwen/exec.md
 1521	qwen/help.md
 1243	qwen/status.md

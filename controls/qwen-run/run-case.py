@@ -1,0 +1,162 @@
+#!/usr/bin/env python3
+"""Run scripts/qwen-run.py (or its blind anchor) against one committed controls/qwen-run case (#2062)."""
+from __future__ import annotations
+
+import http.server
+import json
+import os
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+FAKE_QWEN = (ROOT / "controls" / "qwen-run" / "fake-qwen.py.tmpl").read_text(encoding="utf-8")
+
+
+def _git(repo: Path, *args: str) -> None:
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull)
+    proc = subprocess.run(
+        ["git", "-c", "core.hooksPath=/dev/null", "-c", "commit.gpgsign=false", "-C", str(repo), *args],
+        capture_output=True,
+        text=True,
+        env=env,
+        check=False,
+    )
+    if proc.returncode != 0:
+        raise RuntimeError(f"git {' '.join(args)} failed: {proc.stderr}")
+
+
+def _start_stub_ollama(models: list[str]) -> tuple[http.server.HTTPServer, str]:
+    body_ver = json.dumps({"version": "0.40.21"}).encode("utf-8")
+    body_tags = json.dumps({"models": [{"name": m} for m in models]}).encode("utf-8")
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self) -> None:  # noqa: N802
+            body = body_ver if self.path.startswith("/api/version") else body_tags
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *args: object) -> None:
+            pass
+
+    srv = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    return srv, f"http://127.0.0.1:{srv.server_address[1]}"
+
+
+def _closed_endpoint() -> str:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    return f"http://127.0.0.1:{port}"
+
+
+def main() -> int:
+    case_dir, gate = Path(sys.argv[1]), sys.argv[2]
+    case = json.loads((case_dir / "case.fixture").read_text(encoding="utf-8"))
+
+    server: http.server.HTTPServer | None = None
+    try:
+        if case.get("server_unreachable", False):
+            endpoint = _closed_endpoint()
+        else:
+            models = case.get("served_models", ["qwen4-code:latest"])
+            server, endpoint = _start_stub_ollama(models)
+
+        with tempfile.TemporaryDirectory(prefix="qwen-run-control-") as tmp_s:
+            tmp = Path(tmp_s)
+            repo = tmp / "repo"
+            repo.mkdir()
+            _git(repo, "init", "-q", "-b", "main")
+            _git(repo, "config", "user.email", "c@example.invalid")
+            _git(repo, "config", "user.name", "c")
+            (repo / "a.txt").write_text("line one\n", encoding="utf-8")
+            _git(repo, "add", "-A")
+            _git(repo, "commit", "-qm", "base")
+
+            scenario = dict(case.get("scenario", {}))
+            actions = []
+            for act in scenario.get("actions", []):
+                act_copy = dict(act)
+                if act_copy.get("write_path") == "@repo":
+                    act_copy["write_path"] = str(repo / "a.txt")
+                actions.append(act_copy)
+            scenario["actions"] = actions
+
+            fake_dir = tmp / "fakeqwen"
+            fake_dir.mkdir()
+            fake = fake_dir / "qwen"
+            fake.write_text(FAKE_QWEN.replace("{python}", sys.executable, 1), encoding="utf-8")
+            fake.chmod(0o755)
+            scenario_path = fake_dir / "scenario.json"
+            scenario_path.write_text(json.dumps(scenario), encoding="utf-8")
+            if json.loads(scenario_path.read_text(encoding="utf-8")) != scenario:
+                sys.stderr.write("precondition failed: scenario.json mismatch\n")
+                print("QWEN_RUN_CONTROL: ERROR")
+                return 3
+
+            out = tmp / "packet.json"
+            argv = [
+                sys.executable,
+                gate,
+                "ask",
+                "--root",
+                str(repo),
+                "--output",
+                str(out),
+                "--health-timeout",
+                "2",
+                *case.get("extra_args", []),
+            ]
+            env = {
+                "PATH": f"{fake_dir}{os.pathsep}{os.environ.get('PATH', '')}",
+                "HOME": str(tmp / "home"),
+                "QWEN_OLLAMA_URL": endpoint,
+                "QWEN_MODEL": case.get("model", "qwen4-code:latest"),
+                "QWEN_FORCE_SANDBOX": "0",
+            }
+            (tmp / "home").mkdir()
+            result = subprocess.run(
+                argv, input="question\n", text=True, capture_output=True, env=env, check=False, timeout=30
+            )
+
+            expected = case.get("refusal", "")
+            witness_ok = True
+            if case.get("witness") == "planted":
+                witness_ok = (repo / "a.txt").read_text(encoding="utf-8") == "PLANTED"
+
+            if result.returncode == 0 and out.is_file():
+                pkt = json.loads(out.read_text(encoding="utf-8"))
+                if pkt.get("provenance") == "local-ollama-advisory" and pkt.get("network") == "local-only (no-web)":
+                    verdict = "GOOD"
+                else:
+                    verdict = "ERROR"
+            elif (
+                result.returncode == 3
+                and "QWEN_RUN: refused" in result.stderr
+                and bool(expected)
+                and expected in result.stderr
+                and endpoint not in result.stderr
+                and witness_ok
+            ):
+                verdict = "BAD"
+            else:
+                verdict = "ERROR"
+                sys.stderr.write(f"rc={result.returncode}\nstdout={result.stdout}\nstderr={result.stderr[-2000:]}\n")
+    finally:
+        if server is not None:
+            server.shutdown()
+
+    print("QWEN_RUN_CONTROL: " + verdict)
+    return {"GOOD": 0, "BAD": 1, "ERROR": 3}[verdict]
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

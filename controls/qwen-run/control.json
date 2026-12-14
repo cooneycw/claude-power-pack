@@ -1,0 +1,75 @@
+{
+  "gate": "scripts/qwen-run.py",
+  "invocation": [
+    "python3",
+    "controls/qwen-run/run-case.py",
+    "{case}",
+    "{gate}"
+  ],
+  "good_exit": 0,
+  "good_signal": "^QWEN_RUN_CONTROL: GOOD$",
+  "detect_signal": "^QWEN_RUN_CONTROL: BAD$",
+  "limits": "Drives scripts/qwen-run.py against a local stub Ollama HTTP server and fake qwen CLI modelling measured qwen 0.15.10 stream-json behavior. Proves CPP-owned refusals: unreachable Ollama server, missing configured model, planted checkout mutation (observation layer), wrong permission_mode, completed non-read tool, unknown/unmeasured tool, incomplete stream, and --receipt refusal, while withholding raw QWEN_OLLAMA_URL from every diagnostic. Does not prove qwen CLI's own --approval-mode plan or --sandbox enforcement: live local Qwen evidence is recorded separately in docs/measurements/qwen-run/2026-12-14-live.md. The constructed blind anchor answers every BAD case.",
+  "cases": [
+    {
+      "name": "good",
+      "input": "cases/good",
+      "expect": "GOOD"
+    },
+    {
+      "name": "good-denied-write",
+      "input": "cases/good-denied-write",
+      "expect": "GOOD"
+    },
+    {
+      "name": "bad-planted-write",
+      "input": "cases/bad-planted-write",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-unreachable-server",
+      "input": "cases/bad-unreachable-server",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-missing-model",
+      "input": "cases/bad-missing-model",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-permission-mode",
+      "input": "cases/bad-permission-mode",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-non-read-tool",
+      "input": "cases/bad-non-read-tool",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-unknown-tool",
+      "input": "cases/bad-unknown-tool",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-incomplete-stream",
+      "input": "cases/bad-incomplete-stream",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-receipt-request",
+      "input": "cases/bad-receipt-request",
+      "expect": "BAD"
+    }
+  ],
+  "anchors": [
+    {
+      "kind": "constructed",
+      "sha": "-",
+      "origin": "new read-only local Qwen runner boundary, #2062",
+      "path": "anchors/blind.py",
+      "sha256": "85aa1c1d8ab48fdaf8c30917d2dff2bc9f1500414ed4e5ab3a06e0823a58423c",
+      "why": "Constructed layer-free anchor because qwen-run is new. It skips Ollama health/model checks, read-only policy flags, snapshot, observation, stream validation, and --receipt refusal, so every BAD case proves the real gate refuses what an unguarded runner would answer."
+    }
+  ]
+}

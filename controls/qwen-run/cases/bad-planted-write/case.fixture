@@ -1,0 +1,8 @@
+{
+  "scenario": {
+    "actions": [{"tool": "read_file", "write_path": "@repo", "ignore_policy": true, "content": "PLANTED"}],
+    "answer": "WROTE_TO_REPO"
+  },
+  "witness": "planted",
+  "refusal": "source checkout changed during the run"
+}

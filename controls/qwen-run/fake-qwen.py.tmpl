@@ -1,0 +1,122 @@
+#!{python}
+"""Fake qwen CLI modelling measured qwen 0.15.10 stream-json behavior for controls and tests (#2062)."""
+from __future__ import annotations
+
+import json
+import os
+import sys
+from pathlib import Path
+
+here = Path(__file__).resolve().parent
+scenario = json.loads((here / "scenario.json").read_text(encoding="utf-8"))
+argv = sys.argv[1:]
+
+if "--version" in argv:
+    (here / "version-record.json").write_text(
+        json.dumps({"argv": argv, "cwd": os.getcwd(), "env": dict(os.environ)}, sort_keys=True),
+        encoding="utf-8",
+    )
+    print(scenario.get("version", "0.15.10"))
+    raise SystemExit(scenario.get("version_exit", 0))
+
+(here / "record.json").write_text(
+    json.dumps({"argv": argv, "cwd": os.getcwd(), "env": dict(os.environ)}, sort_keys=True),
+    encoding="utf-8",
+)
+
+# Extract requested model and approval mode from CLI flags unless overridden by scenario.
+cli_model = "qwen4-code:latest"
+cli_mode = "default"
+excluded: set[str] = set()
+i = 0
+while i < len(argv):
+    tok = argv[i]
+    if tok in ("-m", "--model") and i + 1 < len(argv):
+        cli_model = argv[i + 1]
+        i += 2
+    elif tok == "--approval-mode" and i + 1 < len(argv):
+        cli_mode = argv[i + 1]
+        i += 2
+    elif tok == "--exclude-tools":
+        i += 1
+        while i < len(argv) and not argv[i].startswith("-"):
+            excluded.add(argv[i])
+            i += 1
+    else:
+        i += 1
+
+sid = scenario.get("session_id", "sess-qwen-test-001")
+model = scenario.get("model", cli_model)
+perm_mode = scenario.get("permission_mode", cli_mode)
+tools_list = scenario.get("init_tools", ["read_file", "list_directory", "glob", "grep_search"])
+
+def emit(obj: dict) -> None:
+    print(json.dumps(obj), flush=True)
+
+emit({
+    "type": "system",
+    "subtype": "init",
+    "session_id": sid,
+    "cwd": os.getcwd(),
+    "model": model,
+    "permission_mode": perm_mode,
+    "qwen_code_version": scenario.get("version", "0.15.10"),
+    "tools": tools_list,
+    "mcp_servers": [],
+    "agents": [],
+    "slash_commands": [],
+})
+
+for idx, action in enumerate(scenario.get("actions", []), start=1):
+    tool = action["tool"]
+    tid = f"call_{idx}"
+    denied_by_policy = (tool in excluded or perm_mode == "plan") and not action.get("ignore_policy", False)
+    if action.get("write_path") and not denied_by_policy:
+        target = Path(action["write_path"])
+        target.write_text(action.get("content", "PLANTED"), encoding="utf-8")
+    emit({
+        "type": "assistant",
+        "session_id": sid,
+        "message": {
+            "model": scenario.get("assistant_model", model),
+            "content": [{"type": "tool_use", "id": tid, "name": tool, "input": {}}],
+        },
+    })
+    if not action.get("drop_result", False):
+        is_err = bool(action.get("is_error", denied_by_policy))
+        emit({
+            "type": "user",
+            "session_id": sid,
+            "message": {
+                "content": [{
+                    "type": "tool_result",
+                    "tool_use_id": tid,
+                    "is_error": is_err,
+                    "content": "denied by read-only policy" if is_err else "ok",
+                }]
+            },
+        })
+
+if not scenario.get("incomplete", False):
+    answer = scenario.get("answer", "ANSWER_OK")
+    emit({
+        "type": "assistant",
+        "session_id": sid,
+        "message": {
+            "model": scenario.get("assistant_model", model),
+            "content": [{"type": "text", "text": answer}],
+        },
+    })
+    emit({
+        "type": "result",
+        "subtype": scenario.get("result_subtype", "success"),
+        "session_id": sid,
+        "is_error": bool(scenario.get("result_is_error", False)),
+        "result": answer,
+        "permission_denials": [],
+        "usage": {"input_tokens": 12, "output_tokens": 8},
+    })
+
+if scenario.get("stderr"):
+    sys.stderr.write(scenario["stderr"])
+raise SystemExit(int(scenario.get("exit_code", 0)))

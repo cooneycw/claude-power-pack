@@ -247,6 +247,14 @@ agy-run-check:
 	out=$$(echo q | python3 scripts/agy-run.py ask --root . --output /nonexistent/agy-run-smoke.json --receipt 2>&1); rc=$$?; \
 		test "$$rc" -eq 3 && printf '%s\n' "$$out" | grep -q '^AGY_RUN: refused (--receipt: ' || { echo "agy-run smoke: expected the --receipt refusal, got rc=$$rc: $$out"; exit 1; }
 
+## verify-coverage: excluded qwen-run-check - focused subset already run by test and negative-controls in verify; ci: excluded duplicate-subset
+.PHONY: qwen-run-check
+qwen-run-check:
+	uv run --extra dev pytest -q tests/test_qwen_run.py $(PYTEST_ARGS)
+	python3 scripts/check-negative-controls.py --control controls/qwen-run --strict
+	out=$$(echo q | python3 scripts/qwen-run.py ask --root . --output /nonexistent/qwen-run-smoke.json --receipt 2>&1); rc=$$?; \
+		test "$$rc" -eq 3 && printf '%s\n' "$$out" | grep -q '^QWEN_RUN: refused (--receipt: ' || { echo "qwen-run smoke: expected the --receipt refusal, got rc=$$rc: $$out"; exit 1; }
+
 ## verify-coverage: utility test-pi-rules-probe - isolated B2 handoff guards and blind-anchor controls; full suite owns gate
 .PHONY: test-pi-rules-probe
 PI_RULE_PROBE_TESTS ?= tests/test_pi_rules_probe.py tests/test_pi_model_pin.py
