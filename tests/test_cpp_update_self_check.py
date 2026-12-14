@@ -107,3 +107,74 @@ def test_an_unchanged_command_still_reads_current(tmp_path: Path) -> None:
     _commit(repo, "README.md", "other\n", "B")
     out = _run(_self_check_block(DOC.read_text(encoding="utf-8")), repo, a)
     assert "SELF_CHANGED=no" in out, out
+
+
+def _step3_block(text: str) -> str:
+    start = text.index("## Step 3: Pull Updates")
+    block = re.search(r"```bash\n(.*?)```", text[start:], re.S)
+    assert block, "Step 3 has no bash block"
+    return block.group(1)
+
+
+def _init_remote_with_side_branch_tag(tmp_path: Path, tag: str = "v14.0.0") -> tuple[Path, Path, str]:
+    origin = tmp_path / "origin.git"
+    subprocess.run(
+        ["git", "init", "--quiet", "--bare", "--initial-branch=main", str(origin)],
+        check=True,
+        capture_output=True,
+    )
+    seed = tmp_path / "seed"
+    subprocess.run(["git", "clone", "--quiet", str(origin), str(seed)], check=True, capture_output=True)
+    _git(seed, "checkout", "--quiet", "-b", "main")
+    _commit(seed, "CLAUDE.md", "Current version: 14.0.0\n", "base")
+    _git(seed, "push", "--quiet", "origin", "main")
+    checkout = tmp_path / "checkout"
+    subprocess.run(["git", "clone", "--quiet", str(origin), str(checkout)], check=True, capture_output=True)
+    _git(seed, "checkout", "--quiet", "-b", "release-cut")
+    _commit(seed, "CHANGELOG.md", "## [14.0.0]\n", "release cut")
+    _git(seed, "tag", tag)
+    _git(seed, "push", "--quiet", "origin", f"refs/tags/{tag}")
+    tag_commit = _git(seed, "rev-parse", f"refs/tags/{tag}^{{commit}}")
+    _git(seed, "checkout", "--quiet", "main")
+    return origin, checkout, tag_commit
+
+
+def test_update_md_step3_fetches_side_branch_release_tag_and_reports_it(tmp_path: Path) -> None:
+    """Issue #2011: Step 3 fetches release tags non-forcefully and verifies the newest tag commit."""
+    text = DOC.read_text(encoding="utf-8")
+    assert "Release tag:" in text[text.index("## Step 10"):], "Step 10 report must include Release tag"
+    _, checkout, tag_commit = _init_remote_with_side_branch_tag(tmp_path, "v14.0.0")
+    before = subprocess.run(
+        ["git", "-C", str(checkout), "cat-file", "-t", tag_commit],
+        capture_output=True,
+        text=True,
+    )
+    assert before.returncode != 0
+
+    proc = subprocess.run(
+        ["bash", "-c", _step3_block(text)],
+        env={"CPP_DIR": str(checkout), "PATH": os.environ.get("PATH", ""), "HOME": str(tmp_path)},
+        capture_output=True,
+        text=True,
+    )
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    short = _git(checkout, "rev-parse", "--short", tag_commit)
+    assert f"Release tag: v14.0.0 ({short})" in proc.stdout
+    assert _git(checkout, "cat-file", "-t", tag_commit) == "commit"
+
+
+def test_update_md_step3_refuses_to_clobber_diverged_local_tag(tmp_path: Path) -> None:
+    text = DOC.read_text(encoding="utf-8")
+    _, checkout, _ = _init_remote_with_side_branch_tag(tmp_path, "v14.0.0")
+    local_head = _git(checkout, "rev-parse", "HEAD")
+    _git(checkout, "tag", "v14.0.0", local_head)
+
+    proc = subprocess.run(
+        ["bash", "-c", _step3_block(text)],
+        env={"CPP_DIR": str(checkout), "PATH": os.environ.get("PATH", ""), "HOME": str(tmp_path)},
+        capture_output=True,
+        text=True,
+    )
+    assert proc.returncode == 4, proc.stdout + proc.stderr
+    assert "refusing to clobber diverged local tags" in proc.stdout
+    assert _git(checkout, "rev-parse", "refs/tags/v14.0.0^{commit}") == local_head

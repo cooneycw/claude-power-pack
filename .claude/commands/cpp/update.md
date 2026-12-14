@@ -136,6 +136,7 @@ FRESHNESS=$("$CPP_DIR/scripts/cpp-checkout-freshness.sh" --path "$CPP_DIR" --bra
 FRESHNESS_EXIT=$?
 echo "$FRESHNESS"
 VERDICT=$(printf '%s\n' "$FRESHNESS" | sed -n 's/^CPP_CHECKOUT_FRESHNESS: //p')
+RELEASE_TAG=$(printf '%s\n' "$FRESHNESS" | sed -n 's/^Release tag: //p')
 BEHIND=""
 case "$VERDICT" in
   current)     echo ""; echo "Already up to date!"; BEHIND=0 ;;
@@ -151,7 +152,7 @@ Report the version comparison to the user.
 ---
 ## Step 3: Pull Updates
 
-**Only if behind remote.** Ask user for confirmation before pulling.
+**Only if behind remote, or if Step 2 did not verify the release tag locally (issue #2011).** Ask user for confirmation before pulling. When `BEHIND=0` and only tags need syncing, run `git fetch origin "refs/tags/*:refs/tags/*"` and verify the newest `v[0-9]*` release tag resolves locally.
 
 If there are uncommitted changes, warn and **ask** whether to set them aside.
 Ask for real - this step used to say "ask" in prose and stash unconditionally in
@@ -219,8 +220,14 @@ if ! git diff --quiet || ! git diff --cached --quiet; then
   fi
 fi
 
-# Pull latest
-git pull origin $CURRENT_BRANCH
+# Pull latest and fetch release tags non-forcefully (issue #2011: a release tag
+# cut on a release branch outside main never arrives via branch-only pull).
+git pull origin "$CURRENT_BRANCH"
+TAG_FETCH_FAILED=0
+if ! git fetch origin "refs/tags/*:refs/tags/*"; then
+  echo "ERROR: failed to fetch release tags from origin (refusing to clobber diverged local tags)."
+  TAG_FETCH_FAILED=1
+fi
 
 # Restore by SHA, never `git stash pop` (issue #1056).
 if [ -n "$STASH_SHA" ]; then
@@ -240,6 +247,9 @@ if [ -n "$STASH_SHA" ]; then
     echo "      The entry was NOT dropped."
   fi
 fi
+if [ "$TAG_FETCH_FAILED" -ne 0 ]; then
+  exit 4
+fi
 
 NEW_COMMIT=$(git rev-parse --short HEAD)
 # Same source-of-truth derivation as Step 2 (issue #544).
@@ -257,6 +267,15 @@ if [ "$CURRENT_VERSION" = "$NEW_VERSION" ] && [ "$CURRENT_COMMIT" != "$NEW_COMMI
   echo "(unreleased changes - see the [Unreleased] section of CHANGELOG.md)"
 else
   echo "Updated: v$CURRENT_VERSION ($CURRENT_COMMIT) -> v$NEW_VERSION ($NEW_COMMIT)"
+fi
+RELEASE_TAG=$(git tag --list 'v[0-9]*' --sort=-v:refname 2>/dev/null | sed -n '1p')
+if [ -n "$RELEASE_TAG" ]; then
+  RELEASE_TAG_COMMIT=$(git rev-parse --verify --quiet "refs/tags/${RELEASE_TAG}^{commit}" 2>/dev/null || true)
+  if [ -n "$RELEASE_TAG_COMMIT" ] && [ "$(git cat-file -t "$RELEASE_TAG_COMMIT" 2>/dev/null || true)" = "commit" ]; then
+    echo "Release tag: $RELEASE_TAG ($(git rev-parse --short "$RELEASE_TAG_COMMIT"))"
+  else
+    echo "WARNING: release tag $RELEASE_TAG did not resolve to a local commit."
+  fi
 fi
 ```
 
@@ -2201,6 +2220,7 @@ CPP Update Report
 Version: v{OLD_VERSION} -> v{NEW_VERSION}
 Commit:  {OLD_COMMIT} -> {NEW_COMMIT} {(finished on FINISH_COMMIT - moved during this run) if it differs}
 Branch:  {BRANCH}
+Release tag: {RELEASE_TAG and verified commit SHA from Step 2/Step 3, or "none"}
 Tier:    {TIER} {(upgraded from X if applicable)}
 {Bash:   Step 3.6 finding with its remedy - only when Step 3.6 reported one}
 Managed refresh (PARTIAL, exit {HOST_REFRESH_EXIT}):

@@ -394,3 +394,112 @@ def test_a_host_without_timeout_still_measures(repos: tuple[Path, Path, Path], t
         capture_output=True, text=True, env=env,
     )
     assert _verdict(result) == "behind 1", result.stdout + result.stderr
+
+
+def _push_side_branch_release_tag(
+    seed: Path, tag: str = "v14.0.0", *, annotated: bool = False
+) -> str:
+    """Tag a commit on a side branch outside main and push ONLY that tag to origin (#2011)."""
+    _git(seed, "checkout", "--quiet", "-b", f"release-cut-{tag}")
+    _commit(seed, f"release cut {tag}")
+    if annotated:
+        _git(seed, "tag", "-a", tag, "-m", f"Release {tag}")
+    else:
+        _git(seed, "tag", tag)
+    _git(seed, "push", "--quiet", "origin", f"refs/tags/{tag}")
+    tag_commit = _git(seed, "rev-parse", f"refs/tags/{tag}^{{commit}}")
+    _git(seed, "checkout", "--quiet", "main")
+    return tag_commit
+
+
+def test_a_side_branch_release_tag_arrives_even_when_main_is_current(
+    repos: tuple[Path, Path, Path],
+) -> None:
+    """Issue #2011: a release tag on a side branch outside main must arrive locally."""
+    _, seed, checkout = repos
+    tag_commit = _push_side_branch_release_tag(seed, "v14.0.0")
+    # Precondition: checkout is on main's tip and lacks both the tag and its commit object.
+    before = subprocess.run(
+        ["git", "-C", str(checkout), "cat-file", "-t", tag_commit],
+        capture_output=True,
+        text=True,
+    )
+    assert before.returncode != 0, "precondition: side-branch release commit must be absent before fetch"
+
+    result = _run(checkout)
+    assert _verdict(result) == "current", result.stdout + result.stderr
+    assert result.returncode == 0
+    short = _git(checkout, "rev-parse", "--short", tag_commit)
+    assert f"Release tag: v14.0.0 ({short})" in result.stdout
+    assert _git(checkout, "cat-file", "-t", tag_commit) == "commit"
+    assert _git(checkout, "rev-parse", "refs/tags/v14.0.0^{commit}") == tag_commit
+
+
+def test_annotated_release_tag_on_side_branch_resolves_to_commit(
+    repos: tuple[Path, Path, Path],
+) -> None:
+    _, seed, checkout = repos
+    tag_commit = _push_side_branch_release_tag(seed, "v16.0.0", annotated=True)
+    result = _run(checkout)
+    assert _verdict(result) == "current", result.stdout + result.stderr
+    assert result.returncode == 0
+    short = _git(checkout, "rev-parse", "--short", tag_commit)
+    assert f"Release tag: v16.0.0 ({short})" in result.stdout
+    assert _git(checkout, "rev-parse", "refs/tags/v16.0.0^{commit}") == tag_commit
+
+
+def test_a_diverged_local_tag_is_refused_without_clobbering(
+    repos: tuple[Path, Path, Path],
+) -> None:
+    """Issue #2011: non-force tag fetch refuses to overwrite a diverged local tag."""
+    _, seed, checkout = repos
+    _push_side_branch_release_tag(seed, "v14.0.0")
+    local_head = _git(checkout, "rev-parse", "HEAD")
+    _git(checkout, "tag", "v14.0.0", local_head)
+
+    result = _run(checkout)
+    verdict = _verdict(result)
+    assert verdict.startswith("unknown: fetch failed"), verdict
+    assert "rejected" in verdict.lower(), verdict
+    assert result.returncode == 4
+    assert _git(checkout, "rev-parse", "refs/tags/v14.0.0^{commit}") == local_head, (
+        "diverged local tag must never be clobbered"
+    )
+
+
+def test_branch_only_fetch_misses_side_branch_release_tag_red_case(
+    repos: tuple[Path, Path, Path],
+) -> None:
+    """RED CASE (#2011): fetching only origin/main leaves a side-branch release tag absent."""
+    _, seed, checkout = repos
+    tag_commit = _push_side_branch_release_tag(seed, "v14.0.0")
+    branch_only = subprocess.run(
+        ["git", "-C", str(checkout), "fetch", "--quiet", "origin", "+refs/heads/main:refs/remotes/origin/main"],
+        capture_output=True,
+        text=True,
+    )
+    assert branch_only.returncode == 0
+    missing = subprocess.run(
+        ["git", "-C", str(checkout), "cat-file", "-t", tag_commit],
+        capture_output=True,
+        text=True,
+    )
+    assert missing.returncode != 0, "branch-only fetch must not have brought in the side-branch tag commit"
+
+
+def test_unwritable_refs_tags_reports_checkout_not_writable(
+    repos: tuple[Path, Path, Path],
+) -> None:
+    if os.geteuid() == 0:
+        pytest.skip("root ignores directory mode bits")
+    _, seed, checkout = repos
+    _push_side_branch_release_tag(seed, "v14.0.0")
+    tags_dir = checkout / ".git" / "refs" / "tags"
+    tags_dir.mkdir(parents=True, exist_ok=True)
+    subprocess.run(["chmod", "a-w", str(tags_dir)], check=True)
+    try:
+        result = _run(checkout)
+    finally:
+        subprocess.run(["chmod", "u+w", str(tags_dir)], check=True)
+    assert _verdict(result) == "unknown: fetch failed (checkout not writable)"
+    assert result.returncode == 4

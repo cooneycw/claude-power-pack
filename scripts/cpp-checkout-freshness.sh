@@ -3,7 +3,7 @@
 # origin/<branch>, and say `unknown` when that cannot be determined (issue #1282).
 #
 #: NEGATIVE-CONTROL: controls/cpp-checkout-freshness
-#: HOST-SURFACE: none - fetches into the checkout's own remote-tracking ref and FETCH_HEAD; writes nothing outside the repository
+#: HOST-SURFACE: none - fetches into the checkout's own remote-tracking ref, tags and FETCH_HEAD; writes nothing outside the repository
 #
 # WHY IT MATTERS. The checkout is the single source for every CPP helper on the
 # host: `~/.claude/scripts` is a symlink farm into `<checkout>/scripts`, and kyle
@@ -155,30 +155,36 @@ if [ "${#TIMEOUT_CMD[@]}" -eq 0 ] && \
     ! git -C "$CHECKOUT" config --get core.sshCommand >/dev/null 2>&1; then
     SSH_FETCH_COMMAND="ssh -o BatchMode=yes -o ConnectTimeout=$FETCH_TIMEOUT -o ServerAliveInterval=$FETCH_TIMEOUT"
 fi
+# Fetch both origin/<branch> and tags non-forcefully (#2011): a release tag cut
+# on a release branch outside main never arrives via a branch-only fetch, and a
+# non-force refspec refuses to overwrite a diverged local tag instead of
+# silently clobbering it.
 if [ -n "$SSH_FETCH_COMMAND" ]; then
     FETCH_ERR="$(GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=true GIT_SSH_COMMAND="$SSH_FETCH_COMMAND" \
         git -C "$CHECKOUT" -c http.lowSpeedLimit=1 -c "http.lowSpeedTime=$FETCH_TIMEOUT" \
-        fetch --quiet origin \
-        "+refs/heads/$BRANCH:refs/remotes/origin/$BRANCH" 2>&1)"
+        fetch origin \
+        "+refs/heads/$BRANCH:refs/remotes/origin/$BRANCH" \
+        "refs/tags/*:refs/tags/*" 2>&1)"
     FETCH_STATUS=$?
 else
     FETCH_ERR="$(GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=true ${TIMEOUT_CMD[@]+"${TIMEOUT_CMD[@]}"} \
     git -C "$CHECKOUT" -c http.lowSpeedLimit=1 -c "http.lowSpeedTime=$FETCH_TIMEOUT" \
-    fetch --quiet origin \
-    "+refs/heads/$BRANCH:refs/remotes/origin/$BRANCH" 2>&1)"
+    fetch origin \
+    "+refs/heads/$BRANCH:refs/remotes/origin/$BRANCH" \
+    "refs/tags/*:refs/tags/*" 2>&1)"
     FETCH_STATUS=$?
 fi
 if [ "$FETCH_STATUS" -ne 0 ]; then
     COMMON_DIR="$(git -C "$CHECKOUT" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)"
-    if [ -n "$COMMON_DIR" ] && { [ ! -w "$COMMON_DIR" ] || [ ! -w "$COMMON_DIR/refs" ]; }; then
+    if [ -n "$COMMON_DIR" ] && { [ ! -w "$COMMON_DIR" ] || [ ! -w "$COMMON_DIR/refs" ] || { [ -d "$COMMON_DIR/refs/tags" ] && [ ! -w "$COMMON_DIR/refs/tags" ]; }; }; then
         unknown "fetch failed (checkout not writable)"
     fi
     if [ "$FETCH_STATUS" -eq 124 ] && [ "${#TIMEOUT_CMD[@]}" -gt 0 ]; then
         unknown "fetch failed (timed out after ${FETCH_TIMEOUT}s)"
     fi
-    # git's first `fatal:`/`error:` line names the cause; its tail is often a
-    # continuation ("and the repository exists.") that names nothing.
-    WHY="$(printf '%s\n' "$FETCH_ERR" | grep -m1 -E '^(fatal|error):' || true)"
+    # git's first `fatal:`/`error:`/`! [rejected]` line names the cause; its tail
+    # is often a continuation ("and the repository exists.") that names nothing.
+    WHY="$(printf '%s\n' "$FETCH_ERR" | grep -m1 -E '^(fatal|error):|! \[rejected\]' | sed 's/^[[:space:]]*//' || true)"
     [ -n "$WHY" ] || WHY="$(printf '%s\n' "$FETCH_ERR" | sed '/^[[:space:]]*$/d' | head -1)"
     unknown "fetch failed (${WHY:-git fetch exited $FETCH_STATUS})"
 fi
@@ -193,6 +199,19 @@ if ! git -C "$CHECKOUT" rev-parse --verify --quiet "$UPSTREAM_REF" >/dev/null 2>
 fi
 UP_SHA="$(git -C "$CHECKOUT" rev-parse --short "$UPSTREAM_REF" 2>/dev/null || echo '?')"
 echo "HEAD: ${HEAD_SHA:-?}   $UPSTREAM: $UP_SHA"
+
+# Verify the newest release tag resolves locally to a commit object (#2011).
+LATEST_TAG="$(git -C "$CHECKOUT" tag --list 'v[0-9]*' --sort=-v:refname 2>/dev/null | sed -n '1p')"
+if [ -n "$LATEST_TAG" ]; then
+    TAG_COMMIT="$(git -C "$CHECKOUT" rev-parse --verify --quiet "refs/tags/${LATEST_TAG}^{commit}" 2>/dev/null || true)"
+    if [ -z "$TAG_COMMIT" ] || [ "$(git -C "$CHECKOUT" cat-file -t "$TAG_COMMIT" 2>/dev/null || true)" != "commit" ]; then
+        unknown "release tag $LATEST_TAG does not resolve to a local commit"
+    fi
+    TAG_SHORT="$(git -C "$CHECKOUT" rev-parse --short "$TAG_COMMIT" 2>/dev/null || echo '?')"
+    echo "Release tag: $LATEST_TAG ($TAG_SHORT)"
+else
+    echo "Release tag: none"
+fi
 
 COUNTS="$(git -C "$CHECKOUT" rev-list --left-right --count "HEAD...$UPSTREAM_REF" 2>/dev/null || true)"
 AHEAD="${COUNTS%%[[:space:]]*}"
