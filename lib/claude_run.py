@@ -59,7 +59,13 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from lib.counter_model.adapter import AdapterRequest, EvidenceUnknown, bare_model
+from lib.counter_model.adapter import (
+    _MAX_JSON_DEPTH,
+    AdapterRequest,
+    EvidenceUnknown,
+    _exceeds_json_depth,
+    bare_model,
+)
 from lib.counter_model.claude import (
     ClaudeAdapter,
     default_claude_projects_dir,
@@ -144,7 +150,7 @@ _PLACEHOLDER_MODEL_TOKENS = frozenset({
     "unset",
 })
 _RFC3339_RE = re.compile(
-    r"\A\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})\Z"
+    r"\A\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)\Z"
 )
 _LOOSE_OBJ_DIR_RE = re.compile(r"\Aobjects/[0-9a-f]{2}\Z")
 _LOOSE_OBJ_FILE_RE = re.compile(r"\A[0-9a-f]{38,62}\Z")
@@ -561,19 +567,22 @@ def _fingerprint_git_metadata(git_dirs: tuple[Path, ...]) -> str:
     return digest.hexdigest()
 
 
-def _non_ignored_worktree_dirs(root: Path) -> list[str]:
-    """Enumerate all non-ignored directories under root (including empty dirs)."""
-    candidates: list[str] = []
-    for dirpath, dirnames, _filenames in os.walk(
-        root, topdown=True, followlinks=False, onerror=_walk_fail_closed
-    ):
-        dirnames[:] = sorted(d for d in dirnames if not (dirpath == str(root) and d == ".git"))
-        for dname in dirnames:
-            full = Path(dirpath) / dname
-            candidates.append(full.relative_to(root).as_posix())
-    if not candidates:
-        return []
-    payload = b"\0".join(os.fsencode(c) for c in candidates) + b"\0"
+def _gitlink_paths(root: Path) -> set[str]:
+    """Return tracked gitlink/submodule paths (mode 160000) in the index."""
+    links: set[str] = set()
+    for entry in _git_bytes(root, "ls-files", "-s", "-z").split(b"\0"):
+        if not entry or b"\t" not in entry:
+            continue
+        meta, raw_path = entry.split(b"\t", 1)
+        if meta.startswith(b"160000 "):
+            links.add(os.fsdecode(raw_path).rstrip("/"))
+    return links
+
+
+def _ignored_rel_paths(root: Path, rel_paths: list[str]) -> set[str]:
+    if not rel_paths:
+        return set()
+    payload = b"\0".join(os.fsencode(p) for p in rel_paths) + b"\0"
     proc = subprocess.run(
         ["git", *GIT_SAFE_CONFIG, "-C", str(root), "check-ignore", "--stdin", "-z"],
         input=payload,
@@ -583,8 +592,42 @@ def _non_ignored_worktree_dirs(root: Path) -> list[str]:
     )
     if proc.returncode not in (0, 1):
         raise Refused("git check-ignore failed during source checkout observation")
-    ignored = {os.fsdecode(p) for p in proc.stdout.split(b"\0") if p}
-    return [c for c in candidates if c not in ignored]
+    return {os.fsdecode(p).rstrip("/") for p in proc.stdout.split(b"\0") if p}
+
+
+def _non_ignored_worktree_dirs(root: Path) -> list[str]:
+    """Enumerate all non-ignored directories under root, pruning ignored dirs and submodules first."""
+    submodules = _gitlink_paths(root)
+    kept: list[str] = []
+    for dirpath, dirnames, _filenames in os.walk(
+        root, topdown=True, followlinks=False, onerror=_walk_fail_closed
+    ):
+        base = Path(dirpath)
+        rel_candidates: list[tuple[str, str]] = []
+        for dname in sorted(dirnames):
+            if dirpath == str(root) and dname == ".git":
+                continue
+            full = base / dname
+            rel = full.relative_to(root).as_posix()
+            if rel in submodules:
+                continue
+            rel_candidates.append((dname, rel))
+        ignored = _ignored_rel_paths(root, [rel for _, rel in rel_candidates])
+        next_dirs: list[str] = []
+        for dname, rel in rel_candidates:
+            if rel in ignored:
+                continue
+            full = base / dname
+            try:
+                git_entry = full / ".git"
+                if git_entry.is_symlink() or git_entry.exists():
+                    continue
+            except OSError:
+                raise Refused("source checkout contains unreadable directory") from None
+            next_dirs.append(dname)
+            kept.append(rel)
+        dirnames[:] = next_dirs
+    return kept
 
 
 def source_fingerprint(root: Path) -> dict[str, Any]:
@@ -1062,10 +1105,12 @@ def parse_stream(
                 ptype = part.get("type")
                 if not isinstance(ptype, str) or ptype not in USER_BLOCK_TYPES:
                     raise Refused("claude user event contains unrecognised content block type")
-                if ptype == "text":
+                if ptype in ("text", "input_text"):
                     if not isinstance(part.get("text"), str):
                         raise Refused("claude user text block has malformed payload")
                     continue
+                if ptype != "tool_result":
+                    raise Refused("claude user event contains unrecognised content block type")
                 cid = part.get("tool_use_id")
                 if not isinstance(cid, str) or cid not in pending_calls:
                     raise Refused("claude tool_result references unknown tool_use_id")
@@ -1297,7 +1342,7 @@ def _run_claude_process(
     timeout: float,
     allow_network: bool,
     stdin_bytes: bytes = b"",
-) -> tuple[subprocess.CompletedProcess[str], str | None, bool, str]:
+) -> tuple[subprocess.CompletedProcess[str], str | None, bool, str, bool]:
     """Run claude pumping stdin + streaming stdout/stderr with process-group cleanup."""
     timeout_s = _validate_timeout(timeout, maximum=MAX_TIMEOUT_SECONDS + 60)
     sel: selectors.BaseSelector | None = None
@@ -1442,10 +1487,11 @@ def _run_claude_process(
         stdout_invalid_utf8 = True
         stdout_text = stdout_egress
     returncode = proc.returncode if proc.returncode is not None else -1
-    if returncode == 0 and (stdin_offset < len(stdin_view) or stdin_write_failed):
-        raise Refused("claude exited before receiving the full stdin prompt")
+    incomplete_stdin = bool(
+        returncode == 0 and (stdin_offset < len(stdin_view) or stdin_write_failed)
+    )
     completed = subprocess.CompletedProcess(argv, returncode, stdout_text, stderr_text)
-    return completed, early_auth_refusal, stdout_invalid_utf8, stdout_egress
+    return completed, early_auth_refusal, stdout_invalid_utf8, stdout_egress, incomplete_stdin
 
 
 def _build_argv(
@@ -1503,6 +1549,8 @@ def _verify_persisted_review_session(
             rec = strict_json_loads(line)
             if not isinstance(rec, dict):
                 raise ValueError("non-object JSONL record")
+            if _exceeds_json_depth(rec, _MAX_JSON_DEPTH):
+                raise ValueError("JSONL record exceeds maximum nesting depth")
             parsed_records.append(rec)
         captured_records.clear()
         captured_records.extend(parsed_records)
@@ -1565,7 +1613,10 @@ def _verify_persisted_review_session(
             ends = list(re.finditer(r"(?m)^" + re.escape(closing) + r"(?=\n|\Z)", text))
             if len(starts) != 1 or len(ends) != 1 or ends[0].start() < starts[0].end():
                 raise Refused("persisted code-review transcript has ambiguous patch framing")
-            captured = text[starts[0].end() : ends[0].start()].encode("utf-8")
+            try:
+                captured = text[starts[0].end() : ends[0].start()].encode("utf-8")
+            except UnicodeEncodeError:
+                raise Refused("code-review session transcript could not be verified for provenance") from None
             frames.append((msg_idx, starts[0].start(), captured))
         if len(frames) > 1:
             raise Refused("persisted code-review transcript has competing patch frames")
@@ -1643,7 +1694,13 @@ def _launch_and_judge(
                 )
             snap_before = tree_fingerprint(workspace)
             argv = _build_argv(plan, claude, session_id=requested_session_id)
-            proc, early_auth_refusal, stdout_invalid_utf8, stdout_egress = _run_claude_process(
+            (
+                proc,
+                early_auth_refusal,
+                stdout_invalid_utf8,
+                stdout_egress,
+                incomplete_stdin,
+            ) = _run_claude_process(
                 argv,
                 cwd=workspace,
                 env=env,
@@ -1652,6 +1709,8 @@ def _launch_and_judge(
                 stdin_bytes=prompt.encode("utf-8"),
             )
             seen["stdout"] = stdout_egress
+            if incomplete_stdin:
+                raise Refused("claude exited before receiving the full stdin prompt")
             snap_after = tree_fingerprint(workspace)
         finally:
             try:

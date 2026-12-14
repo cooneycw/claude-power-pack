@@ -35,3 +35,15 @@
 | Run location | passed | Verified CLI execution from repo root, outside directory, and isolated installed `~/.claude/scripts/claude-run.py` bundle. |
 | Source permissions | passed | Verified read-only snapshot bits, unreadable mode-0200 fail-closed, empty dir mode changes, and zero-write git metadata checks. |
 | Home and temporary paths | passed | Verified isolated HOME/XDG, isolated helper bundle installs, and self-cleaning disposable `TMPDIR` pytest execution. |
+
+<!-- lanes-demonstrated run=bf612138150648f1bde6d1f346e3ca6c plan=cdefd1e196fd972405d7b65fa5fbcfc78fcc63c3f55909565555347f80b810af -->
+
+| Lane | Result | Observation |
+|---|---|---|
+| Checkout | passed | Pass 4 verified main checkout and linked worktree fixtures, ignored unreadable dir + initialized submodule pruning (`test_source_fingerprint_prunes_unreadable_ignored_dir_and_initialized_submodule`), and empty-dir mode check under `umask 077`. |
+| Harness | passed | `make codex-skills-check`, `tests/test_codex_skill_sync.py`, `tests/test_antigravity_codex_parity.py`, `tests/test_antigravity_command_skills.py`, `tests/test_flow_helpers_install.py`, and `tests/test_permissions_template_link_parity.py` passed. |
+| Project state | passed | Verified persisted code-review transcript 128-level depth limit and unpaired surrogate handling (`test_persisted_transcript_rejects_130_level_nesting_and_unpaired_surrogate`), `input_text` user blocks, and incomplete-stdin web egress disclosure. |
+| Toolchain version | passed | Demonstrated on host Python 3.11.16 and uv (`pytest`, `test_bandit_audit.py`, `ruff`, `mypy`, `PYTHONOPTIMIZE=1` strict controls); CI pinned versions covered on PR. |
+| Run location | passed | Verified CLI execution from repo root and separate temp directories. |
+| Source permissions | passed | Verified `umask 077` empty-dir chmod and ignored unreadable dir pruning. |
+| Home and temporary paths | passed | Verified isolated HOME/XDG and self-cleaning disposable `TMPDIR` pytest execution. |

@@ -169,3 +169,44 @@ Inspected Host Codex Pass 2 review findings (11 findings) against `04b1ff510e3ba
 | CI environment | not covered - local targeted checks only until authorized gate |
 
 Reader: AGY command skills (`claude-ask`, `claude-code_review`), `scripts/flow-helpers-install.sh`, `scripts/claude-run.py`, `scripts/counter-model-receipt.py`, and `controls/claude-run` consume `lib/claude_run.py`.
+
+<!-- flow-run n=4 id=bf612138150648f1bde6d1f346e3ca6c -->
+## Run 4
+
+- Run-id:            bf612138150648f1bde6d1f346e3ca6c
+- Run-start:         cfb247045d4368dbc560bed1ba201e8b5286f506
+- Necessity verdict: Still needed
+- Approval: granted
+- Approver: orchestrator GO #2061 pass-4
+
+### Section B evidence
+Inspected all 8 remaining Host Codex Pass 3 findings against `cfb247045d4368dbc560bed1ba201e8b5286f506` in `lib/claude_run.py`, `lib/counter_model/adapter.py`, and `tests/test_claude_run.py`. Zero paid Claude calls will be made.
+
+### Section C - the approved plan
+1. `lib/claude_run.py` - address Pass 3 findings 1, 2, 3, 4, 5, 8: return incomplete-stdin flag alongside `stdout_egress` so `seen["stdout"]` is recorded before raising incomplete-delivery refusal (preserving observed web egress disclosure); enforce the shared `128`-level JSON nesting depth limit (`_exceeds_json_depth`) in persisted transcript verification; prune Git-ignored directories and initialized submodules/gitlinks BEFORE descending during `_non_ignored_worktree_dirs` walk; handle both `text` and `input_text` user blocks cleanly before `tool_result` processing; catch `UnicodeEncodeError` (unpaired surrogates) inside persisted patch frame extraction; validate RFC3339 timezone offset hours (`00..23`) and minutes (`00..59`) in `_RFC3339_RE`.
+2. `lib/claude_run.MANIFEST.sha256` - update tracked SHA-256 for `lib/claude_run.py`.
+3. `controls/antigravity-skill-build/codex-baseline.json` - update `attributed_input_delta` for bundled `lib/claude_run.py` and `lib/claude_run.MANIFEST.sha256` in `flow-doctor` and `flow-repair`.
+4. `tests/test_claude_run.py` - address Pass 3 findings 6 and 7 (use actual `ALL_LAYERS` and verify unmodified GOOD baseline before tampering in `test_control_runner_good_pins_source_root_command_and_network`; explicitly `chmod(0o755)` and assert initial mode on `empty_dir` so test passes under `umask 077`) plus Pass 4 regression tests for findings 1, 2, 3, 4, 5, and 8.
+
+### Lanes for this change
+
+| Lane | Disposition |
+|---|---|
+| Checkout | will test - main checkout and linked worktree fixtures (including ignored unreadable dirs, initialized submodules, and empty non-ignored dirs under umask 077) |
+| Harness | will test - codex install (`make codex-skills-check`, `tests/test_codex_skill_sync.py`, `tests/test_antigravity_codex_parity.py`) and AGY command skill packaging (`tests/test_antigravity_command_skills.py`); claude install not covered until live host install |
+| Driver | not applicable - no delegated auto-driver changes |
+| Coordination | not applicable - standalone runner and packaging |
+| CI provider | not covered - local targeted checks only until authorized finish gate and PR |
+| Project state | will test - a repository that has adopted a feature's file or record (persisted code-review transcripts with 130-level depth / unpaired surrogates) and one that has not (`/claude:ask`) |
+| Toolchain version | will test - the host or container's installed versions (`pytest`, `test_bandit_audit.py`, `ruff`, `mypy`, `PYTHONOPTIMIZE=1` strict controls); ci's pinned uv and python not covered until PR |
+| Clone shape | not applicable - local git repos and submodules only |
+| Run location | will test - invoked from the cpp root and from another directory |
+| Gate target | not covered - targeted checks only until authorized finish gate slot |
+| Wave role state | not applicable - no wave registry changes |
+| CI shape identity | not applicable - no CI shape changes |
+| Source permissions | will test - umask 077 empty-dir chmod and unreadable ignored dir pruning |
+| Home and temporary paths | will test - isolated HOME/XDG and self-cleaning disposable TMPDIR pytest execution |
+| Tool discovery | not applicable - uses fake claude injected on PATH |
+| CI environment | not covered - local targeted checks only until authorized gate |
+
+Reader: AGY command skills (`claude-ask`, `claude-code_review`), `scripts/flow-helpers-install.sh`, `scripts/claude-run.py`, `scripts/counter-model-receipt.py`, and `controls/claude-run` consume `lib/claude_run.py`.
