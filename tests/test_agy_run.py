@@ -1640,3 +1640,84 @@ def test_malformed_stream_fields_and_unknown_step_states_never_echo_raw_payloads
         assert expected_substr in res.stderr, (name, res.stderr)
         assert private_marker not in res.stdout + res.stderr, (name, res.stdout, res.stderr)
         assert not out.exists()
+
+
+# --- issue #2060 pass-3 review findings (Codex, 2026-12-14) -------------------
+
+def test_decoder_init_interrupt_never_leaves_child_running(tmp_path, monkeypatch):
+    """P3-F1 (#2060): decoder construction happens BEFORE Popen so an interrupt during
+    decoder construction never spawns an unmanaged child."""
+    marker = tmp_path / "spawned.marker"
+    child = tmp_path / "agy"
+    child.write_text(
+        f"#!{sys.executable}\n"
+        "from pathlib import Path\n"
+        f"Path({str(marker)!r}).write_text('SPAWNED')\n"
+    )
+    child.chmod(0o755)
+
+    def _interrupt_decoder(_encoding):
+        raise KeyboardInterrupt("simulated interrupt during decoder construction")
+
+    monkeypatch.setattr(agy_run.codecs, "getincrementaldecoder", _interrupt_decoder)
+    with pytest.raises(KeyboardInterrupt, match="simulated interrupt"):
+        agy_run._run_agy_process([str(child), "-p", "hi"], cwd=tmp_path, env=ENV, timeout=10.0)
+    time.sleep(0.15)
+    assert not marker.exists(), "child must not have been spawned when decoder init failed"
+
+
+def test_tools_seen_summary_and_trailing_newline_tokens_never_echo_raw_payloads(repo, tmp_path):
+    """P3-F2 (#2060): [tools seen: ...] scrubs raw unknown tool names and fullmatch rejects
+    trailing newlines in tool names and permission_mode."""
+    cases = [
+        (
+            "private-tool-name",
+            _stream(INIT, _step(name="upstream failure: PRIVATE data"), OK),
+            "PRIVATE data",
+        ),
+        (
+            "trailing-newline-tool",
+            _stream(INIT, _step(name="bad_tool\n"), OK),
+            "'bad_tool\\n'",
+        ),
+        (
+            "trailing-newline-perm-mode",
+            _stream(
+                {
+                    "event": "init",
+                    "conversation_id": "A",
+                    "init": {"permission_mode": "always-proceed\n"},
+                },
+                OK,
+            ),
+            "'always-proceed\\n'",
+        ),
+    ]
+    for name, raw, forbidden in cases:
+        case_dir = tmp_path / name
+        case_dir.mkdir()
+        fake = make_fake(case_dir, raw=raw, exit=0)
+        out = case_dir / "packet.json"
+        res = _cli(
+            "ask", "--root", str(repo), "--output", str(out),
+            cwd=case_dir, env=_fake_path_env(fake),
+        )
+        assert res.returncode == 3, (name, res.stderr)
+        assert forbidden not in res.stdout + res.stderr, (name, res.stdout, res.stderr)
+        assert not out.exists()
+
+
+@pytest.mark.parametrize("bad_timeout", ["nan", "inf", "-inf", "NaN", "1.5", "not-a-number"])
+def test_cli_non_finite_and_invalid_timeouts_exit_3_before_launch(repo, tmp_path, bad_timeout):
+    """P3-F3 (#2060): non-finite and non-integer CLI --timeout values refuse with exit 3
+    consistently with 0/-5/10**400 rather than argparse exit 2."""
+    fake = make_fake(tmp_path)
+    out = tmp_path / "packet.json"
+    res = _cli(
+        "ask", "--root", str(repo), "--output", str(out),
+        "--timeout", bad_timeout, cwd=tmp_path, env=_fake_path_env(fake),
+    )
+    assert res.returncode == 3, (bad_timeout, res.stderr)
+    assert "AGY_RUN: refused" in res.stderr
+    assert not (fake.parent / "record.json").exists()
+    assert not out.exists()

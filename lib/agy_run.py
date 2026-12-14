@@ -162,7 +162,13 @@ KNOWN_STEP_STATES = TERMINAL_STATES | frozenset({
     "IN_PROGRESS",
     "QUEUED",
 })
-_SAFE_TOKEN_RE = re.compile(r"^[A-Za-z0-9_.-]{1,64}$")
+_SAFE_TOKEN_RE = re.compile(r"\A[A-Za-z0-9_.-]{1,64}\Z")
+
+
+def _safe_display_token(value: object, *, fallback: str = "<unrecognised>") -> str:
+    if isinstance(value, str) and _SAFE_TOKEN_RE.fullmatch(value):
+        return value
+    return fallback
 # Git reads never take optional locks, run an fsmonitor hook or a textconv helper.
 GIT_SAFE_CONFIG = ("-c", "core.fsmonitor=false", "-c", "core.untrackedCache=false")
 MAX_QUESTION_BYTES = 100_000
@@ -553,8 +559,7 @@ def parse_stream(stdout: str) -> dict:
                 terminal.append((name, state))
         if updates[-1][1] not in TERMINAL_STATES:  # the LAST update must be terminal
             last_name, last_state = updates[-1]
-            shown_name = last_name if _SAFE_TOKEN_RE.match(last_name) else "<unrecognised>"
-            unfinished.append(f"{shown_name}:{last_state}")
+            unfinished.append(f"{_safe_display_token(last_name)}:{last_state}")
         tools.extend({"name": name, "state": state, "step": index} for name, state in terminal)
     if unfinished:
         raise Refused("agy tool step(s) never finished: " + ", ".join(unfinished))
@@ -587,7 +592,11 @@ def stream_violations(tools: list[dict]) -> list[str]:
         name = tool["name"]
         known = name in MEASURED_TOOLS or name in READ_ONLY_TOOLS
         if not known:
-            shown = repr(name) if isinstance(name, str) and _SAFE_TOKEN_RE.match(name) else "<unrecognised>"
+            shown = (
+                repr(name)
+                if isinstance(name, str) and _SAFE_TOKEN_RE.fullmatch(name)
+                else "<unrecognised>"
+            )
             problems.append(f"unknown tool {shown} (not measured for agy "
                             f"{AGY_PINNED_VERSION}; failing closed)")
         elif tool["state"] == "DONE" and name not in READ_ONLY_TOOLS:
@@ -658,6 +667,32 @@ def scratch_parent(root: Path) -> Path:
             "git metadata; set TMPDIR outside it"
         )
     return parent
+
+
+def parse_timeout(raw: object) -> int:
+    """Parse and bound a CLI/API timeout value into positive integer seconds."""
+    if isinstance(raw, bool):
+        raise Refused("timeout must be a finite positive integer")
+    if isinstance(raw, int):
+        _validate_timeout(raw)
+        return raw
+    if isinstance(raw, str):
+        stripped = raw.strip()
+        if not stripped:
+            raise Refused("timeout must be a finite positive integer")
+        try:
+            parsed = int(stripped)
+        except ValueError:
+            try:
+                fval = float(stripped)
+            except ValueError:
+                raise Refused("timeout must be a finite positive integer") from None
+            if not math.isfinite(fval):
+                raise Refused("timeout must be a finite positive integer")
+            raise Refused("timeout must be a finite positive integer") from None
+        _validate_timeout(parsed)
+        return parsed
+    raise Refused("timeout must be a finite positive integer")
 
 
 def _validate_timeout(timeout: object, *, maximum: float = MAX_TIMEOUT_SECONDS) -> float:
@@ -844,6 +879,13 @@ def _run_agy_process(
     Returns ``(completed, early_auth_refusal, stdout_invalid_utf8, stdout_egress)``.
     """
     timeout_s = _validate_timeout(timeout, maximum=MAX_TIMEOUT_SECONDS + 60)
+    sel: selectors.BaseSelector | None = None
+    stdout_chunks: list[bytes] = []
+    stderr_chunks: list[bytes] = []
+    stderr_decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
+    stderr_pending = ""
+    early_auth_refusal: str | None = None
+    timed_out = False
     try:
         proc = subprocess.Popen(
             argv,
@@ -858,13 +900,6 @@ def _run_agy_process(
         raise Refused(
             f"agy not found ({argv[0]}); Antigravity is unavailable here"
         ) from None
-    sel: selectors.BaseSelector | None = None
-    stdout_chunks: list[bytes] = []
-    stderr_chunks: list[bytes] = []
-    stderr_decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
-    stderr_pending = ""
-    early_auth_refusal: str | None = None
-    timed_out = False
     try:
         if proc.stdout is None or proc.stderr is None:
             raise RuntimeError("subprocess pipes were not created")
@@ -1051,7 +1086,11 @@ def _judge(plan: Plan, proc: subprocess.CompletedProcess[str], root: Path, head:
     facts = parse_stream(proc.stdout)
     mode = facts["init"].get("permission_mode")
     if mode != EXPECTED_PERMISSION_MODE:
-        shown_mode = repr(mode) if isinstance(mode, str) and _SAFE_TOKEN_RE.match(mode) else "<invalid>"
+        shown_mode = (
+            repr(mode)
+            if isinstance(mode, str) and _SAFE_TOKEN_RE.fullmatch(mode)
+            else "<invalid>"
+        )
         problems.append(f"permission_mode is {shown_mode}, not {EXPECTED_PERMISSION_MODE!r} "
                         "(flags or settings changed agy's approval policy)")
     egress_disclosed = False
@@ -1061,7 +1100,9 @@ def _judge(plan: Plan, proc: subprocess.CompletedProcess[str], root: Path, head:
                                for t in facts["tools"])
         problems.extend(violations)
     if problems:
-        seen = ", ".join(f"{t['name']}:{t['state']}" for t in facts["tools"]) or "none"
+        seen = ", ".join(
+            f"{_safe_display_token(t['name'])}:{t['state']}" for t in facts["tools"]
+        ) or "none"
         raise Refused("; ".join(problems) + f" [tools seen: {seen}]",
                       egress_disclosed=egress_disclosed)
     result = facts["result"]

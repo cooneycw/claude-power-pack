@@ -54,3 +54,43 @@ Inspected `lib/agy_run.py` (`check_version()` lines 210-224, `_launch_and_judge(
 | CI environment | not covered - local targeted checks only until authorized gate |
 
 Reader: `/agy:ask`, `/agy:code_review`, `scripts/agy-run.py`, and `controls/agy-run` consume `lib/agy_run.py`.
+
+<!-- flow-run n=2 id=a40c04ad992742b3a3b7d39083aca7a9 -->
+## Run 2
+
+- Run-id:            a40c04ad992742b3a3b7d39083aca7a9
+- Run-start:         4c61eea9506d8f9c31c8e46b650b677c0c45bd86
+- Necessity verdict: Still needed
+- Approval: granted
+- Approver: orchestrator GO #2060 pass-4
+
+### Section B evidence
+Codex Pass 3 review on `4c61eea9506d8f9c31c8e46b650b677c0c45bd86` identified three remaining edge cases: (1) `lib/agy_run.py:861-868` constructs the incremental stderr decoder after `Popen()` and before `try ... finally`, leaving an uncovered interrupt window; (2) `lib/agy_run.py:1064` echoes raw `t["name"]` in `[tools seen: ...]` and `_SAFE_TOKEN_RE.match()` at lines 556, 590, and 1054 accepts trailing newlines; (3) `scripts/agy-run.py:37,44` uses `argparse` `type=int` for `--timeout`, returning exit 2 on `nan`/`inf`/`-inf` instead of exit 3 via `_validate_timeout()`.
+
+### Section C - the approved plan
+1. `lib/agy_run.py` - move all preparatory initialization before `Popen()` so `try:` is the very first statement after `Popen()`; switch `_SAFE_TOKEN_RE` to `\A...\Z` with `.fullmatch()` and add `_safe_display_token()` applied to `[tools seen: ...]`, unfinished steps, `unknown tool`, and `permission_mode`; add `parse_timeout()` so CLI timeout strings validate cleanly with `Refused`.
+2. `scripts/agy-run.py` - parse `--timeout` through `agy_run.parse_timeout()` inside the `try:` block so `nan`, `inf`, `-inf`, `0`, negative, and huge values exit 3 consistently.
+3. `tests/test_agy_run.py` - add red-on-`4c61eea9` regression tests for decoder-construction interruption, trailing-newline/private-name `[tools seen: ...]` scrubbing, and CLI `--timeout nan`/`inf`/`-inf` exit 3.
+
+### Lanes for this change
+
+| Lane | Disposition |
+|---|---|
+| Checkout | will test - standalone temp repos and linked worktree fixtures |
+| Harness | not applicable - runner library, CLI, and unit tests only |
+| Driver | not applicable - no delegated driver changes |
+| Coordination | not applicable - standalone CPP library with no cross-repo coordination |
+| CI provider | not covered - local targeted checks only until authorized finish gate and PR |
+| Project state | not applicable - no project receipt changes |
+| Toolchain version | will test - the host or container's installed versions; CI's pinned uv and Python not covered until PR |
+| Clone shape | not applicable - local git repos and linked worktrees only |
+| Run location | will test - invoked from the cpp root and from another directory |
+| Gate target | not covered - targeted checks only until authorized finish gate slot |
+| Wave role state | not applicable - no wave registry changes |
+| CI shape identity | not applicable - no CI shape changes |
+| Source permissions | will test - read-only snapshot mode bits and zero-write git metadata checks |
+| Home and temporary paths | will test - isolated HOME/XDG, operator HOME preservation, and self-cleaning TMPDIR |
+| Tool discovery | not applicable - uses fake agy injected on PATH |
+| CI environment | not covered - local targeted checks only until authorized gate |
+
+Reader: `/agy:ask`, `/agy:code_review`, `scripts/agy-run.py`, and `controls/agy-run` consume `lib/agy_run.py`.
