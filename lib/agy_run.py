@@ -272,6 +272,15 @@ class ExecResult:
     stderr: str = ""
 
 
+@dataclass(frozen=True)
+class PublishedArtifact:
+    """Identity of a newly created output file so rollback never deletes a replacement."""
+
+    path: Path
+    st_dev: int
+    st_ino: int
+
+
 def _reject_non_standard_json_constant(token: str) -> Any:
     raise ValueError(f"non-standard JSON constant {token!r}")
 
@@ -1382,7 +1391,10 @@ def collect_status(
                     else:
                         auth_info["state"] = "error"
         except OSError as exc:
+            cli_info["version"] = None
+            cli_info["version_matches_pin"] = False
             cli_info["error"] = f"status scratch directory unavailable ({type(exc).__name__})"
+            auth_info["signed_in"] = False
             auth_info["state"] = "error"
             auth_info["error"] = "agy login status probe skipped (scratch directory unavailable)"
 
@@ -1393,7 +1405,7 @@ def collect_status(
         and auth_info["signed_in"]
         and adapter_info["available"]
     )
-    return {
+    payload = {
         "schema": STATUS_SCHEMA,
         "ready": ready,
         "status": "ready" if ready else "not_ready",
@@ -1401,6 +1413,8 @@ def collect_status(
         "auth": auth_info,
         "runtime_evidence_adapter": adapter_info,
     }
+    validate_status_payload(payload)
+    return payload
 
 
 def validate_status_payload(payload: dict[str, Any]) -> None:
@@ -1502,8 +1516,8 @@ def check_exec_output(output: Path, *, flag: str = "--output") -> tuple[Path, st
     return parent, name
 
 
-def _write_new_private_file(parent: Path, name: str, content: str) -> None:
-    """Atomically write a private 0600 file via sibling temp + os.link (no partial/overwrite/symlink)."""
+def _write_new_private_file(parent: Path, name: str, content: str) -> PublishedArtifact:
+    """Atomically write a private 0600 file via sibling temp + os.link and return its inode identity."""
     dir_fd = os.open(parent, os.O_RDONLY | os.O_DIRECTORY | getattr(os, "O_NOFOLLOW", 0))
     tmp_name = f".agy-run-tmp-{secrets.token_hex(8)}"
     tmp_created = False
@@ -1515,6 +1529,7 @@ def _write_new_private_file(parent: Path, name: str, content: str) -> None:
             dir_fd=dir_fd,
         )
         tmp_created = True
+        st = os.fstat(fd)
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
             handle.write(content)
             handle.flush()
@@ -1522,12 +1537,38 @@ def _write_new_private_file(parent: Path, name: str, content: str) -> None:
             os.link(tmp_name, name, src_dir_fd=dir_fd, dst_dir_fd=dir_fd)
         except FileExistsError:
             raise Refused(f"output already exists: {parent / name}") from None
+        return PublishedArtifact(path=parent / name, st_dev=st.st_dev, st_ino=st.st_ino)
     finally:
         if tmp_created:
             try:
                 os.unlink(tmp_name, dir_fd=dir_fd)
             except OSError:
                 pass
+        os.close(dir_fd)
+
+
+def rollback_published_artifact(artifact: PublishedArtifact) -> bool:
+    """Unlink artifact only if its path still resolves to the exact (st_dev, st_ino) published."""
+    try:
+        dir_fd = os.open(
+            artifact.path.parent,
+            os.O_RDONLY | os.O_DIRECTORY | getattr(os, "O_NOFOLLOW", 0),
+        )
+    except OSError:
+        return False
+    try:
+        try:
+            st = os.lstat(artifact.path.name, dir_fd=dir_fd)
+        except OSError:
+            return False
+        if (st.st_dev, st.st_ino) != (artifact.st_dev, artifact.st_ino):
+            return False
+        try:
+            os.unlink(artifact.path.name, dir_fd=dir_fd)
+            return True
+        except OSError:
+            return False
+    finally:
         os.close(dir_fd)
 
 
@@ -1576,17 +1617,15 @@ def validate_exec_packet(packet: dict[str, Any]) -> None:
         raise Refused("exec packet web_tools_used disagrees with observed web tools")
 
 
-def write_exec_packet(packet: dict[str, Any], output: Path) -> Path:
+def write_exec_packet(packet: dict[str, Any], output: Path) -> PublishedArtifact:
     validate_exec_packet(packet)
     parent, name = check_exec_output(output, flag="--output")
-    _write_new_private_file(parent, name, json.dumps(packet, indent=2, allow_nan=False) + "\n")
-    return parent / name
+    return _write_new_private_file(parent, name, json.dumps(packet, indent=2, allow_nan=False) + "\n")
 
 
-def write_exec_stream(stream_text: str, stream_output: Path) -> Path:
+def write_exec_stream(stream_text: str, stream_output: Path) -> PublishedArtifact:
     parent, name = check_exec_output(stream_output, flag="--stream-output")
-    _write_new_private_file(parent, name, stream_text)
-    return parent / name
+    return _write_new_private_file(parent, name, stream_text)
 
 
 def _redact_tool_name(name: object) -> str:

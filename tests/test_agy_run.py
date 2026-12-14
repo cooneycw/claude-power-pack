@@ -2521,6 +2521,263 @@ def test_good_controls_reject_materially_invalid_status_and_exec_packets_under_p
         r_exec.stdout + r_exec.stderr
     )
 
+    # Finding #6: schema-valid exec packet that substitutes search_web for view_file must fail GOOD
+    bogus_tool = tmp_path / "bogus-tool-exec.py"
+    bogus_tool.write_text(
+        "import argparse, json\n"
+        "ap = argparse.ArgumentParser()\n"
+        "ap.add_argument('cmd'); ap.add_argument('--cwd'); ap.add_argument('--output')\n"
+        "a = ap.parse_args()\n"
+        "with open(a.output, 'w') as f:\n"
+        "  json.dump({'schema': 'agy-run-exec/1', 'command': 'exec', 'agy_version': '1.5.30',\n"
+        "             'conversation_id': 'c1', 'cwd': a.cwd, 'requested_mode': 'auto',\n"
+        "             'observed_permission_mode': 'auto', 'network': 'unrestricted (exec)',\n"
+        "             'provenance': 'unattested', 'model': None, 'receipt': 'refused',\n"
+        "             'answer': 'EXEC-OK', 'tools': [{'name': 'search_web', 'state': 'DONE', 'step': 0}],\n"
+        "             'tool_attempts': 1, 'tool_errors': 0, 'web_tools_used': ['search_web'],\n"
+        "             'usage': None}, f)\n",
+        encoding="utf-8",
+    )
+    r_tool = subprocess.run(
+        [sys.executable, str(run_case), str(ROOT / "controls/agy-run/cases/good-exec"), str(bogus_tool)],
+        capture_output=True, text=True, env=env, check=False,
+    )
+    assert r_tool.returncode == 3 and "AGY_RUN_CONTROL: ERROR" in r_tool.stdout, (
+        r_tool.stdout + r_tool.stderr
+    )
+
+
+def test_status_cleanup_permission_error_resets_ready_flags_to_valid_payload(tmp_path, monkeypatch):
+    """Pass 2 #4: PermissionError during scratch cleanup after passing probes yields valid not_ready."""
+    fake = make_fake(tmp_path)
+    env = _fake_path_env(fake)
+    real_tmpdir = agy_run.tempfile.TemporaryDirectory
+
+    class _FailOnExitTmpDir:
+        def __init__(self, *args, **kwargs):
+            self._inner = real_tmpdir(*args, **kwargs)
+
+        def __enter__(self):
+            return self._inner.__enter__()
+
+        def __exit__(self, exc_type, exc, tb):
+            self._inner.__exit__(exc_type, exc, tb)
+            raise PermissionError("cleanup permission denied")
+
+    monkeypatch.setattr(agy_run.tempfile, "TemporaryDirectory", _FailOnExitTmpDir)
+    payload = agy_run.collect_status(env)
+    agy_run.validate_status_payload(payload)
+    assert payload["ready"] is False
+    assert payload["status"] == "not_ready"
+    assert payload["cli"]["version_matches_pin"] is False
+    assert payload["auth"]["signed_in"] is False
+    assert payload["auth"]["state"] == "error"
+
+
+def test_exec_rollback_preserves_replaced_file_at_stream_path(tmp_path):
+    """Pass 2 #5: rollback unlinks only the exact published (st_dev, st_ino), never a replacement."""
+    stream_path = tmp_path / "stream.jsonl"
+    published = agy_run.write_exec_stream('{"event":"init"}\n', stream_path)
+    assert stream_path.is_file()
+
+    # Atomically replace the file at the same pathname with a new inode
+    replacement = tmp_path / "replacement.tmp"
+    replacement.write_text("REPLACEMENT_CONTENT\n", encoding="utf-8")
+    os.replace(replacement, stream_path)
+    assert agy_run.rollback_published_artifact(published) is False
+    assert stream_path.read_text(encoding="utf-8") == "REPLACEMENT_CONTENT\n"
+
+    # Non-replaced artifact IS removed cleanly
+    stream2 = tmp_path / "stream2.jsonl"
+    pub2 = agy_run.write_exec_stream('{"event":"init"}\n', stream2)
+    assert agy_run.rollback_published_artifact(pub2) is True
+    assert not stream2.exists()
+
+
+def test_agy_exec_doc_wrapper_aborts_on_mktemp_failure_and_accepts_full_256_kib(tmp_path):
+    """Pass 2 #3 & #7: exec.md block aborts before launch on mktemp failure and passes full 262,144 B."""
+    import re
+
+    exec_doc = (ROOT / ".claude" / "commands" / "agy" / "exec.md").read_text(encoding="utf-8")
+    blocks = re.findall(r"```bash\n(.*?)```", exec_doc, re.DOTALL)
+    assert blocks, "precondition: exec.md must contain a bash block"
+    snippet = blocks[0]
+
+    work = tmp_path / "work"
+    work.mkdir()
+    fake_agy = make_fake(tmp_path, response="WRAPPER-OK")
+    fake_home = tmp_path / "home"
+    (fake_home / ".claude" / "scripts").mkdir(parents=True)
+    (fake_home / ".claude" / "scripts" / "agy-run.py").symlink_to(SCRIPT)
+
+    # Subcase A: failing mktemp aborts with exit 3 and never launches agy
+    bad_bin = tmp_path / "bad-bin"
+    bad_bin.mkdir()
+    bad_mktemp = bad_bin / "mktemp"
+    bad_mktemp.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
+    bad_mktemp.chmod(0o755)
+    env_fail = {
+        **os.environ,
+        "HOME": str(fake_home),
+        "PATH": f"{bad_bin}{os.pathsep}{fake_agy.parent}{os.pathsep}{os.environ.get('PATH', '')}",
+        "PROMPT": "hello",
+    }
+    res_fail = subprocess.run(
+        ["bash", "-c", snippet],
+        cwd=work, env=env_fail, capture_output=True, text=True, check=False,
+    )
+    assert res_fail.returncode == 3, res_fail.stdout + res_fail.stderr
+    assert not (fake_agy.parent / "record.json").exists(), "mktemp failure must abort before launching agy"
+
+    # Subcase B: exact 262,144-byte PROMPT shell var succeeds without trailing-newline overflow
+    prompt_file = tmp_path / "prompt-256k.txt"
+    prompt_file.write_text("P" * 262_144, encoding="utf-8")
+    env_ok = {
+        **os.environ,
+        "HOME": str(fake_home),
+        "PATH": f"{fake_agy.parent}{os.pathsep}{os.environ.get('PATH', '')}",
+    }
+    res_ok = subprocess.run(
+        ["bash", "-c", f'PROMPT="$(< {str(prompt_file)!r})"\n' + snippet],
+        cwd=work, env=env_ok, capture_output=True, text=True, check=False,
+    )
+    assert res_ok.returncode == 0, res_ok.stdout + res_ok.stderr
+    rec = json.loads((fake_agy.parent / "record.json").read_text(encoding="utf-8"))
+    assert rec["stdin_bytes"] == 262_144
+
+
+def test_agy_auto_step5_receipt_block_succeeds_and_fails_closed_against_real_helper(tmp_path):
+    """Pass 2 #1 & #2: auto.md Step 5 commands work with counter-model-receipt.py and fail closed."""
+    import re
+
+    auto_doc = (ROOT / ".claude" / "commands" / "agy" / "auto.md").read_text(encoding="utf-8")
+    step5 = auto_doc[auto_doc.index("### Step 5:"):auto_doc.index("### Step 6:")]
+    blocks = re.findall(r"```bash\n(.*?)```", step5, re.DOTALL)
+    assert len(blocks) >= 3, "precondition: Step 5 must contain before, after, and write blocks"
+    before_block, after_block, write_block = blocks[0], blocks[1], blocks[2]
+
+    # Set up disposable git repo + fake HOME with symlinked counter-model-receipt.py
+    drepo = tmp_path / "repo"
+    drepo.mkdir()
+    _git(drepo, "init", "-q", "-b", "issue-2064-test")
+    _git(drepo, "config", "user.email", "t@example.invalid")
+    _git(drepo, "config", "user.name", "t")
+    (drepo / "app.py").write_text("x = 1\n", encoding="utf-8")
+    _git(drepo, "add", "app.py")
+    _git(drepo, "commit", "-qm", "base")
+    _git(drepo, "branch", "origin/main")
+    (drepo / "app.py").write_text("x = 2\n", encoding="utf-8")
+    _git(drepo, "commit", "-qam", "change")
+    head_sha = _git(drepo, "rev-parse", "HEAD")
+
+    fake_home = tmp_path / "home"
+    (fake_home / ".claude" / "scripts").mkdir(parents=True)
+    (fake_home / ".claude" / "scripts" / "counter-model-receipt.py").symlink_to(RECEIPT)
+
+    # Plant an unrelated same-issue JSON file that must NEVER be committed on failure or success
+    cm_dir = drepo / "docs" / "measurements" / "counter-model"
+    cm_dir.mkdir(parents=True)
+    stray = cm_dir / "2026-01-01T000000Z-issue-2064.json"
+    stray.write_text('{"stray": true}\n', encoding="utf-8")
+
+    # Subcase A: failing write/enrolment must exit non-zero and commit NOTHING
+    bad_script = (
+        before_block
+        + "\n"
+        + after_block
+        + "\n"
+        + write_block.replace("<ISSUE>", "2064").replace(
+            "<REVIEWER_ROLLOUT_PATH>", str(tmp_path / "missing-rollout.jsonl")
+        )
+    )
+    res_bad = subprocess.run(
+        ["bash", "-c", bad_script],
+        cwd=drepo,
+        env={**os.environ, "HOME": str(fake_home), "ANTIGRAVITY_CONVERSATION_ID": "conv-missing"},
+        capture_output=True, text=True, check=False,
+    )
+    assert res_bad.returncode != 0, res_bad.stdout + res_bad.stderr
+    assert _git(drepo, "rev-parse", "HEAD") == head_sha, "failing receipt block must not commit"
+
+    # Subcase B: valid AGY implementer transcript + Codex reviewer rollout succeeds and commits ONLY new receipt
+    conv_id = "11111111-2222-3333-4444-555555555555"
+    brain_dir = fake_home / ".gemini" / "antigravity-cli" / "brain"
+    log_dir = brain_dir / conv_id / ".system_generated" / "logs"
+    log_dir.mkdir(parents=True)
+    (log_dir / "transcript_full.jsonl").write_text(
+        json.dumps({"type": "USER_INPUT", "content": "implement #2064"}) + "\n"
+        + json.dumps({
+            "type": "PLANNER_RESPONSE",
+            "source": "MODEL",
+            "status": "DONE",
+            "model": "gemini-3-pro",
+            "content": "implemented",
+        }) + "\n",
+        encoding="utf-8",
+    )
+    rollout = tmp_path / "codex-rollout.jsonl"
+    rollout.write_text(
+        "\n".join([
+            json.dumps({"type": "session_meta", "payload": {"id": "codex-thread-1", "originator": "codex_cli_rs"}}),
+            json.dumps({"type": "turn_context", "payload": {"model": "gpt-5.4"}}),
+            json.dumps({
+                "type": "response_item",
+                "payload": {
+                    "type": "function_call",
+                    "name": "exec_command",
+                    "call_id": "call-head-1",
+                    "arguments": json.dumps({"cmd": "git rev-parse HEAD"}),
+                },
+            }),
+            json.dumps({
+                "type": "response_item",
+                "payload": {
+                    "type": "function_call_output",
+                    "call_id": "call-head-1",
+                    "output": json.dumps({"exit_code": 0, "output": f"{head_sha}\n"}),
+                },
+            }),
+            json.dumps({
+                "type": "response_item",
+                "payload": {
+                    "type": "message",
+                    "role": "assistant",
+                    "content": [
+                        {
+                            "type": "output_text",
+                            "text": "## Findings\n\nNone - no defects found.\n\nVERDICT: APPROVE\n",
+                        }
+                    ],
+                },
+            }),
+        ]) + "\n",
+        encoding="utf-8",
+    )
+    # Remove stray before testing clean validate (validate checks all JSON files in dir)
+    stray.unlink()
+    good_script = (
+        before_block
+        + "\n"
+        + after_block
+        + "\n"
+        + write_block.replace("<ISSUE>", "2064").replace("<REVIEWER_ROLLOUT_PATH>", str(rollout))
+    )
+    res_good = subprocess.run(
+        ["bash", "-c", good_script],
+        cwd=drepo,
+        env={
+            **os.environ,
+            "HOME": str(fake_home),
+            "ANTIGRAVITY_CONVERSATION_ID": conv_id,
+            "AGY_BRAIN_DIR": str(brain_dir),
+        },
+        capture_output=True, text=True, check=False,
+    )
+    assert res_good.returncode == 0, res_good.stdout + res_good.stderr
+    assert _git(drepo, "rev-parse", "HEAD") != head_sha
+    committed = _git(drepo, "show", "--name-only", "--pretty=format:", "HEAD").splitlines()
+    assert len(committed) == 1 and committed[0].startswith("docs/measurements/counter-model/")
+
 
 def test_agy_run_cli_prefers_own_root_over_competing_pythonpath(tmp_path):
     """PYTHONPATH=<older-checkout>:<current-checkout> must still load own lib/agy_run.py."""

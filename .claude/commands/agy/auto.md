@@ -85,35 +85,46 @@ in Step 1:
 Fail closed if any review-tree snapshot, receipt write, validation, or
 enrolment check fails:
 
-1. **Snapshot review tree before independent review:**
+1. **Snapshot review tree before independent review (run inside the worktree):**
    ```bash
-   RT_DIR=$(mktemp -d /tmp/agy-review-tree-XXXXXX) && chmod 700 "$RT_DIR"
-   python3 ~/.claude/scripts/counter-model-receipt.py review-tree --root "$(pwd)" --out "$RT_DIR/before.json"
+   RT_DIR="$(mktemp -d /tmp/agy-review-tree-XXXXXX)" || exit 1
+   chmod 700 "$RT_DIR" || exit 1
+   python3 ~/.claude/scripts/counter-model-receipt.py review-tree \
+       --output "$RT_DIR/before.json" || exit $?
    ```
    (If using `/codex:code_review`, retain the before/after review-tree files it emits.)
 2. **Run independent counter-model review** on the committed branch (a different
    model family, e.g. `/codex:code_review origin/main`), retaining the reviewer's
    session/rollout/transcript evidence and ensuring the reviewer verifies exact
    `git rev-parse HEAD`.
-3. **Snapshot review tree after review:**
+3. **Snapshot review tree after review (run inside the worktree):**
    ```bash
-   python3 ~/.claude/scripts/counter-model-receipt.py review-tree --root "$(pwd)" --out "$RT_DIR/after.json"
+   python3 ~/.claude/scripts/counter-model-receipt.py review-tree \
+       --before "$RT_DIR/before.json" --scope full --network unverified \
+       --output "$RT_DIR/after.json" || exit $?
    ```
-4. **Write, validate, check enrolment, and commit the `schema: 5` receipt:**
+4. **Write, validate, check enrolment, and commit ONLY the newly generated `schema: 5` receipt:**
    ```bash
-   HEAD_SHA=$(git rev-parse HEAD)
-   BRANCH=$(git rev-parse --abbrev-ref HEAD)
-   python3 ~/.claude/scripts/counter-model-receipt.py write --required \
+   HEAD_SHA="$(git rev-parse HEAD)" || exit $?
+   BRANCH="$(git rev-parse --abbrev-ref HEAD)" || exit $?
+   WRITE_OUT="$(python3 ~/.claude/scripts/counter-model-receipt.py write --required \
        --issue <ISSUE> --branch "$BRANCH" --status ran --scope full \
+       --network unverified --review-limitation network-unprobed \
        --review-base origin/main --head "$HEAD_SHA" \
        --implementer-agy-conversation-id "$ANTIGRAVITY_CONVERSATION_ID" \
        --reviewer-rollout "<REVIEWER_ROLLOUT_PATH>" \
-       --review-tree-before "$RT_DIR/before.json" \
-       --review-tree-after "$RT_DIR/after.json"
-   python3 ~/.claude/scripts/counter-model-receipt.py validate
+       --review-tree "$RT_DIR/after.json")" || exit $?
+   RECEIPT_PATH="$(printf '%s\n' "$WRITE_OUT" | sed -n 's/^COUNTER_MODEL_RECEIPT: //p' | tail -1)"
+   [ -n "$RECEIPT_PATH" ] && [ -f "$RECEIPT_PATH" ] || exit 1
+   python3 ~/.claude/scripts/counter-model-receipt.py validate || exit $?
    python3 ~/.claude/scripts/counter-model-receipt.py enrolment --branch "$BRANCH"
-   git add docs/measurements/counter-model/*-issue-<ISSUE>.json
-   git commit -m "chore(receipt): record counter-model review receipt (Refs #<ISSUE>)"
+   ENROL_RC=$?
+   if [ "$ENROL_RC" -ne 10 ] && [ "$ENROL_RC" -ne 11 ]; then
+       echo "ERROR: counter-model enrolment failed (exit $ENROL_RC)" >&2
+       exit 1
+   fi
+   git add -- "$RECEIPT_PATH" || exit $?
+   git commit -m "chore(receipt): record counter-model review receipt (Refs #<ISSUE>)" || exit $?
    ```
    (Pass `--implementer-agy-transcript <PATH>` when supplying an explicit native
    transcript file instead of `--implementer-agy-conversation-id`.)

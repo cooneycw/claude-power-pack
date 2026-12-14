@@ -78,6 +78,23 @@ def _validate_good_exec(pkt, case_spec):
     exp_errors = case_spec.get("expected_tool_errors")
     if exp_errors is not None and pkt.get("tool_errors") != exp_errors:
         return False
+    actions = case_spec.get("scenario", {}).get("actions")
+    if isinstance(actions, list):
+        expected_tools = [
+            {"name": act["tool"], "state": act.get("state", "DONE"), "step": i}
+            for i, act in enumerate(actions)
+        ]
+        if pkt.get("tools") != expected_tools:
+            return False
+        expected_web = sorted(
+            {
+                t["name"]
+                for t in expected_tools
+                if t["name"] in agy_run.WEB_TOOLS and t["state"] == "DONE"
+            }
+        )
+        if pkt.get("web_tools_used") != expected_web:
+            return False
     return True
 
 

@@ -221,20 +221,20 @@ def main(argv: list[str] | None = None) -> int:
                 timeout=timeout,
             )
             exec_result = agy_run.run_exec(exec_plan)
-            published_stream: Path | None = None
+            published_stream: Any = None
             if stream_path is not None:
                 published_stream = agy_run.write_exec_stream(exec_result.stream_text, stream_path)
             try:
                 published_packet = agy_run.write_exec_packet(exec_result.packet, out_path)
             except BaseException:
                 if published_stream is not None:
-                    published_stream.unlink(missing_ok=True)
+                    agy_run.rollback_published_artifact(published_stream)
                 raise
             print(
                 f"AGY_RUN: exec completed; provenance unattested; "
                 f"tools={exec_result.packet['tool_attempts']}; "
                 f"tool_errors={exec_result.packet['tool_errors']}; "
-                f"packet={published_packet}"
+                f"packet={published_packet.path}"
             )
             return 0
 

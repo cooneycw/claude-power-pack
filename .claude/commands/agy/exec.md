@@ -36,11 +36,12 @@ if [ -z "$AGY_RUNNER" ]; then
     exit 3
 fi
 
-OUT_DIR=$(mktemp -d /tmp/agy-exec-XXXXXX) && chmod 700 "$OUT_DIR"
+OUT_DIR="$(mktemp -d /tmp/agy-exec-XXXXXX)" || exit 3
+chmod 700 "$OUT_DIR" || exit 3
 PACKET="$OUT_DIR/packet.json"
 STREAM="$OUT_DIR/stream.jsonl"
 
-printf '%s\n' "$PROMPT" | python3 "$AGY_RUNNER" exec \
+printf '%s' "$PROMPT" | python3 "$AGY_RUNNER" exec \
     --cwd "$(pwd)" \
     --output "$PACKET" \
     --stream-output "$STREAM"
