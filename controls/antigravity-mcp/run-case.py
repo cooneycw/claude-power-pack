@@ -190,6 +190,11 @@ def main() -> int:
                 and "8080" not in by_name["second-opinion"]["endpoint"],
                 f"endpoint leaked raw host/port: {by_name['second-opinion']}",
             )
+            require(
+                "-y" not in by_name["playwright"]["endpoint"]
+                and "@playwright" not in by_name["playwright"]["endpoint"],
+                f"stdio endpoint leaked arg value: {by_name['playwright']}",
+            )
             on_disk = json.loads(cfg_path.read_text(encoding="utf-8"))
             require(on_disk["userPrefs"] == {"theme": "dark"}, "extra top-level key altered")
             require(

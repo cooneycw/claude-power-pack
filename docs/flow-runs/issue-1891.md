@@ -88,3 +88,43 @@ Host Codex Pass 1 on `1741d8b8` verified the Run 1 implementation and identified
 | Wave role state | not applicable | no flow-wave state touched |
 | Home and temporary paths | will test | root-to-config `O_NOFOLLOW`, symlinked home/ancestor refusal, unwritable dirs, FIFO spec/config/lock, restrictive `0400`/`0600` backup modes, and `check-host-account-paths.py` |
 | Tool discovery | not applicable | no external tool discovery changed |
+
+<!-- flow-run n=3 id=6b9ff34cc71049dbbc91bb9c2f91e54f -->
+## Run 3
+
+- Run-id:            6b9ff34cc71049dbbc91bb9c2f91e54f
+- Run-start:         0db6cf512e97f7602a5b1e6eebe7abd0fa926f9a
+- Necessity verdict: Still needed
+- Approval:          granted
+- Approver:          coordinator Host Codex Pass 2 review directives (#1891 Run 3 receipt, run_host, consent, RPC, and redaction fixes)
+
+### Section B evidence
+Host Codex Pass 2 on `0db6cf51` confirmed 8 of 11 Pass 1 findings resolved and identified 9 integration and edge-case items for Pass 3 approval: adding `agy-second-opinion`/`agy-playwright` to `scripts/cpp-install-receipt.py`, wiring `AntigravityAdapter.mcp_check()` into `lib/host_update/host.py` `run_host()` (preserving schema 2, skills-only compatibility, and `--defer-surface`), disclosing AGY MCP destinations in `.claude/commands/cpp/init.md` pre-confirmation inventory, tightening live-health JSON-RPC 2.0 / boolean `isError` / exact-boundary nonce matching, retrying unlocked snapshot reads when `lock_present` is observed, explicitly reporting dual ledger+rollback failures, deriving per-server `cpp_register_agy_mcp` receipt outcomes from the requested server's own JSON status, distinguishing AGY registration output so `tests/test_mcp_json_override.py` passes with `agy` on PATH, and redacting all stdio argument values.
+
+### Section C - the approved plan
+1. `lib/antigravity_mcp.py` - require `jsonrpc == "2.0"`, boolean `isError is False`, and exact-boundary nonce matching in live health; retry unlocked reads whenever `lock_present` is true in either snapshot; explicitly report combined ledger-commit and rollback failures; withhold all stdio argument values in redaction.
+2. `scripts/cpp-install-receipt.py` - register `agy-second-opinion` and `agy-playwright` in `REFERENCES`, `STEP_REFS`, `OPTIONAL_STEPS`/`STEPS`, and `CAPABILITY_OPTIONAL["mcp"]`.
+3. `lib/host_update/host.py` - wire `AntigravityAdapter.mcp_check()` into `run_host()` when Antigravity is selected and MCP config/ledger exists or is uninspectable, preserving `HostReport` schema 2, skills-only compatibility, and `--defer-surface`.
+4. `.claude/commands/cpp/init.md` - disclose `~/.gemini/config/mcp_config.json`, `~/.gemini/config/.cpp-managed/mcp-ownership.json`, and `~/.gemini/config/.cpp-skill-install.lock` in the pre-confirmation `mcp` consent row; derive per-server `cpp_register_agy_mcp` outcomes from the requested server's JSON status; prefix AGY status lines with `AGY` so `tests/test_mcp_json_override.py` passes with `agy` on PATH; stay within the existing word budget.
+5. `controls/antigravity-mcp/anchors/constructed-always-current.py` - update blind anchor stdio redacted endpoint string to match full stdio arg redaction.
+6. `controls/antigravity-mcp/control.json` - update blind anchor sha256 to match the updated anchor.
+7. `controls/antigravity-mcp/run-case.py` - assert stdio argument values are withheld in GOOD cases under `PYTHONOPTIMIZE=1`.
+8. `tests/test_antigravity_mcp.py` - add regression tests for all 9 Pass 2 findings, full Step 7 `cpp-install-receipt.py` persistence (installed/skipped/absent AGY rows), and end-to-end `scripts/cpp-host-update.py` verify/refresh against corrupted `mcp_config.json`.
+
+### Lanes for this change
+
+| Lane | Answer | Note |
+|---|---|---|
+| Checkout | will test | linked worktree and isolated disposable homes in pytest and controls |
+| Harness | will test | `claude install` (real `init.md` 3c + Step 7 `cpp-install-receipt.py` + `tests/test_mcp_json_override.py` with `agy` on PATH); `codex install` not changed (verified via existing `test_cpp_init_mcp_registration.py`) |
+| Driver | not applicable | MCP configuration merge/drift/health library, receipt schema, and updater integration only |
+| Coordination | not applicable | no kyle-lock coordination changes |
+| CI provider | not covered | Woodpecker PR CI runs the full suite after push |
+| Project state | will test | both `a repository that has adopted a feature's file or record` (installed/skipped AGY MCP rows in `.claude/cpp-install.json`) and `one that has not` (absent AGY MCP rows in `.claude/cpp-install.json`) |
+| Toolchain version | not covered | host Python 3.11 / uv only; CI pinned image runs on PR |
+| Clone shape | not applicable | no git ref/shallow logic changed |
+| Run location | will test | invoked from repo root and from another directory |
+| Gate target | not covered | full `flow-finish-gate.sh` held until after Codex review |
+| Wave role state | not applicable | no flow-wave state touched |
+| Home and temporary paths | will test | disposable homes, `cpp-host-update.py` verify/refresh with corrupt `mcp_config.json` and `--defer-surface`, lock-present snapshot retry, rollback-failure reporting, stdio arg redaction, and `check-host-account-paths.py` |
+| Tool discovery | not applicable | no external tool discovery changed |

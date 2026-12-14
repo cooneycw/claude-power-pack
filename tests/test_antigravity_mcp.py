@@ -8,6 +8,7 @@ import json
 import os
 import re
 import secrets
+import shutil
 import socket
 import subprocess
 import sys
@@ -107,16 +108,16 @@ def test_redaction_and_endpoint_privacy_withhold_host_path_secrets_and_stdio_tim
     }
     entry_stdio = {
         "command": "npx",
-        "args": ["-y", "@pkg/server", "--token", stdio_marker],
+        "args": ["-y", "@pkg/server", "--synthetic-marker", stdio_marker],
         "env": {"API_KEY": secret},
     }
     http_summary = redact_server_entry(entry_http)
     stdio_summary = redact_server_entry(entry_stdio)
     assert http_summary == "http https://(value withheld)"
-    assert stdio_summary == "stdio npx -y <redacted> --token <redacted>"
+    assert stdio_summary == "stdio npx (4 arg(s), redacted)"
     for forbidden in (secret, mixed_host, mixed_host.lower(), "8443", secret_path, "admin"):
         assert forbidden not in http_summary
-    for forbidden in (secret, stdio_marker):
+    for forbidden in (secret, stdio_marker, "--synthetic-marker", "-y", "@pkg/server"):
         assert forbidden not in stdio_summary
 
     # Verify full check/merge/render/CLI outputs never emit the synthetic host/path/arg markers
@@ -130,7 +131,9 @@ def test_redaction_and_endpoint_privacy_withhold_host_path_secrets_and_stdio_tim
         json.dumps(checked.to_dict()),
         render_report(checked),
     ):
-        for forbidden in (secret, mixed_host, mixed_host.lower(), "8443", secret_path, stdio_marker):
+        for forbidden in (
+            secret, mixed_host, mixed_host.lower(), "8443", secret_path, stdio_marker, "--synthetic-marker"
+        ):
             assert forbidden not in blob
 
     # Verify stdio timeout diagnostic never leaks subprocess argv
@@ -361,6 +364,44 @@ def test_unlocked_read_detects_concurrent_mutation_and_never_reports_false_hand_
     monkeypatch.setattr(agy_mcp, "_read_ownership", always_mutating)
     res_race = check_agy_mcp(home, desired, selected=True)
     assert res_race.exit_code == EXIT_UNKNOWN and res_race.verdict == "unknown"
+
+    # If unlocked snapshot observes lock_present=True (even if before==after), never accept unlocked pair
+    monkeypatch.setattr(agy_mcp, "_read_ownership", real_read_ownership)
+    real_snap = agy_mcp._snapshot_meta
+
+    def lock_present_snap(config_fd: int):
+        cfg_sig, ledger_sig, _lp = real_snap(config_fd)
+        return (cfg_sig, ledger_sig, True)
+
+    monkeypatch.setattr(agy_mcp, "_snapshot_meta", lock_present_snap)
+    res_lock_race = check_agy_mcp(home, desired, selected=True)
+    assert res_lock_race.exit_code == EXIT_UNKNOWN and res_lock_race.verdict == "unknown"
+
+
+def test_ledger_commit_and_rollback_failure_reports_both_explicitly(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    home = tmp_path / "home"
+    cfg_dir = home / ".gemini/config"
+    cfg_dir.mkdir(parents=True)
+    (cfg_dir / "mcp_config.json").write_text('{"mcpServers": {}}\n', encoding="utf-8")
+
+    real_commit = agy_mcp._commit_staged_file
+
+    def fail_ledger_commit(dir_fd: int, tmp_name: str, name: str) -> None:
+        if name == "mcp-ownership.json":
+            raise agy_mcp.McpConfigUnknown("simulated ledger rename EIO")
+        real_commit(dir_fd, tmp_name, name)
+
+    def fail_rollback(*args, **kwargs) -> None:
+        raise agy_mcp.McpConfigUnknown("simulated rollback EROFS")
+
+    monkeypatch.setattr(agy_mcp, "_commit_staged_file", fail_ledger_commit)
+    monkeypatch.setattr(agy_mcp, "_write_atomic_file", fail_rollback)
+    res = merge_agy_mcp(home, default_desired_servers(("playwright",), env={}))
+    assert res.exit_code == EXIT_UNKNOWN and res.verdict == "unknown"
+    assert "ledger commit failed" in res.reason
+    assert "rollback" in res.reason and "manual recovery required" in res.reason
 
 
 def test_post_merge_validation_rejects_4mb_depth64_null_servers_and_nan(tmp_path: Path):
@@ -703,6 +744,78 @@ def test_live_health_rejects_is_error_wrong_id_rpc_error_and_nonzero_stdio_exit(
         srv.server_close()
 
 
+def test_live_health_rejects_jsonrpc_v1_string_is_error_and_prefix_nonce(tmp_path: Path):
+    # Stdio cases: jsonrpc 1.0, string "isError": "true", and prefix-only nonce "demo.other"
+    cases = [
+        (
+            {"jsonrpc": "1.0", "id": 1, "result": {}},
+            {"jsonrpc": "2.0", "id": 2, "result": {"content": [{"type": "text", "text": "nonce=demo"}]}},
+            "jsonrpc '2.0'",
+        ),
+        (
+            {"jsonrpc": "2.0", "id": 1, "result": {}},
+            {"jsonrpc": "2.0", "id": 2, "result": {"isError": "true", "nonce": "demo"}},
+            "isError",
+        ),
+        (
+            {"jsonrpc": "2.0", "id": 1, "result": {}},
+            {"jsonrpc": "2.0", "id": 2, "result": {"content": [{"type": "text", "text": "nonce=demo.other"}]}},
+            "missing nonce",
+        ),
+    ]
+    for idx, (init_reply, call_reply, fragment) in enumerate(cases):
+        stub = tmp_path / f"strict_stdio_{idx}.py"
+        stub.write_text(
+            "import json, sys\n"
+            "for line in sys.stdin:\n"
+            "    m = json.loads(line)\n"
+            "    if m.get('method') == 'initialize':\n"
+            f"        print({json.dumps(init_reply)!r}, flush=True)\n"
+            "    elif m.get('method') == 'tools/call':\n"
+            f"        print({json.dumps(call_reply)!r}, flush=True)\n",
+            encoding="utf-8",
+        )
+        res = verify_stdio_nonce(
+            f"s-{idx}", {"command": sys.executable, "args": [str(stub)]}, tool_name="ping", expected_nonce="demo",
+        )
+        assert not res.healthy and fragment in res.detail
+
+    # HTTP cases: jsonrpc 1.0, string "isError": "true", and prefix-only nonce "demo.other"
+    active = {"init": cases[0][0], "call": cases[0][1]}
+
+    class StrictHttpHandler(http.server.BaseHTTPRequestHandler):
+        def log_message(self, fmt, *args):
+            pass
+
+        def do_POST(self):
+            msg = json.loads(self.rfile.read(int(self.headers.get("Content-Length", "0"))).decode("utf-8"))
+            method = msg.get("method", "")
+            if method == "notifications/initialized":
+                self.send_response(202)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            payload = active["init"] if method == "initialize" else active["call"]
+            body = json.dumps(payload).encode()
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+    srv = http.server.HTTPServer(("127.0.0.1", 0), StrictHttpHandler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        entry = {"serverUrl": f"http://127.0.0.1:{srv.server_address[1]}/mcp"}
+        for init_reply, call_reply, fragment in cases:
+            active["init"] = init_reply
+            active["call"] = call_reply
+            r = verify_streamable_http_nonce("strict-http", entry, tool_name="ping", expected_nonce="demo")
+            assert not r.healthy and fragment in r.detail
+    finally:
+        srv.shutdown()
+        srv.server_close()
+
+
 def test_cli_fail_closed_empty_args_fifo_and_invalid_spec_json(tmp_path: Path):
     env = {k: v for k, v in os.environ.items() if k not in ("CPP_DEFER_SURFACES", "SECOND_OPINION_URL")}
     env["PYTHONOPTIMIZE"] = "1"
@@ -778,6 +891,8 @@ def test_real_downstream_handoff_init_status_and_host_update(tmp_path: Path):
         return {line.split("\t", 1)[0]: json.loads(line.split("\t", 1)[1]) for line in loaded.splitlines() if line}
 
     assert first.returncode == 0, first.stdout + first.stderr
+    assert "✓ AGY second-opinion MCP registered" in first.stdout
+    assert "✓ second-opinion MCP registered" not in first.stdout
     rows1 = load_rows()
     assert rows1["agy-second-opinion"] == {"step": "agy-second-opinion", "outcome": "installed", "exit_code": 0}
     assert rows1["agy-playwright"] == {"step": "agy-playwright", "outcome": "installed", "exit_code": 0}
@@ -791,6 +906,28 @@ def test_real_downstream_handoff_init_status_and_host_update(tmp_path: Path):
     rows2 = load_rows()
     assert rows2["agy-second-opinion"]["outcome"] == "already"
     assert rows2["agy-playwright"]["outcome"] == "already"
+
+    # Removing unrelated owned playwright does NOT cause agy-second-opinion to record FAILED
+    cfg_path = home / ".gemini/config/mcp_config.json"
+    cfg_doc = json.loads(cfg_path.read_text(encoding="utf-8"))
+    del cfg_doc["mcpServers"]["playwright"]
+    cfg_path.write_text(json.dumps(cfg_doc, sort_keys=True, indent=2) + "\n", encoding="utf-8")
+    so_only = subprocess.run(
+        ["bash", "-c", 'source "$CPP_MCP_RUN_DIR/routines.sh" && cpp_register_agy_mcp second-opinion'],
+        cwd=tmp_path, env=dict(env, CPP_MCP_RUN_DIR=run_dir),
+        capture_output=True, text=True, timeout=30,
+    )
+    assert so_only.returncode == 0, so_only.stdout + so_only.stderr
+    assert load_rows()["agy-second-opinion"]["outcome"] == "already"
+
+    # Consent inventory in init.md discloses all three AGY MCP destinations
+    init_text = INIT_DOC.read_text(encoding="utf-8")
+    for disclosed in (
+        "~/.gemini/config/mcp_config.json",
+        "~/.gemini/config/.cpp-managed/mcp-ownership.json",
+        "~/.gemini/config/.cpp-skill-install.lock",
+    ):
+        assert disclosed in init_text
 
     # Corrupt config records "unverified" (never silently overwrites)
     (home / ".gemini/config/mcp_config.json").write_text("{corrupt", encoding="utf-8")
@@ -842,3 +979,133 @@ def test_real_downstream_handoff_init_status_and_host_update(tmp_path: Path):
         capture_output=True, text=True, timeout=15,
     )
     assert r_unk.returncode == 0 and "UNKNOWN - unreadable" in r_unk.stdout
+
+
+def test_cpp_install_receipt_persists_installed_skipped_and_absent_agy_rows(tmp_path: Path):
+    receipt_script = ROOT / "scripts/cpp-install-receipt.py"
+    base_steps = [
+        {"step": "commands", "outcome": "installed", "exit_code": 0},
+        {"step": "stash-guard", "outcome": "installed", "exit_code": 0},
+        {"step": "uv", "outcome": "already", "exit_code": 0},
+        {"step": "second-opinion", "outcome": "installed", "exit_code": 0},
+        {"step": "playwright", "outcome": "installed", "exit_code": 0},
+        {"step": "tavily", "outcome": "skipped"},
+    ]
+
+    for label, extra_offered, extra_rows in (
+        (
+            "installed",
+            ["agy-second-opinion", "agy-playwright"],
+            [
+                {"step": "agy-second-opinion", "outcome": "installed", "exit_code": 0},
+                {"step": "agy-playwright", "outcome": "installed", "exit_code": 0},
+            ],
+        ),
+        (
+            "skipped",
+            ["agy-second-opinion", "agy-playwright"],
+            [
+                {"step": "agy-second-opinion", "outcome": "skipped"},
+                {"step": "agy-playwright", "outcome": "skipped"},
+            ],
+        ),
+        ("absent", [], []),
+    ):
+        proj = tmp_path / f"proj-{label}"
+        proj.mkdir()
+        out_path = proj / ".claude/cpp-install.json"
+        res = subprocess.run(
+            [
+                sys.executable, str(receipt_script), "write",
+                "--project-dir", str(proj),
+                "--cpp-dir", str(ROOT),
+                "--capabilities", '["commands","mcp"]',
+                "--profile", "Standard",
+                "--offered-steps", json.dumps(extra_offered),
+                "--permission-report", json.dumps({
+                    "profile": "Standard", "verification": "verified",
+                    "counts": {"allow": 1, "ask": 0, "deny": 0},
+                }),
+            ],
+            input=json.dumps([*base_steps, *extra_rows]),
+            capture_output=True, text=True, timeout=15,
+        )
+        assert res.returncode == 0, res.stdout + res.stderr
+        saved = json.loads(out_path.read_text(encoding="utf-8"))
+        by_step = {s["step"]: s for s in saved["steps"]}
+        if label == "absent":
+            assert "agy-second-opinion" not in by_step and "agy-playwright" not in by_step
+        else:
+            assert by_step["agy-second-opinion"]["outcome"] == label
+            assert by_step["agy-playwright"]["outcome"] == label
+            assert by_step["agy-second-opinion"]["user_scope"] == ["agy-second-opinion"]
+            assert by_step["agy-playwright"]["user_scope"] == ["agy-playwright"]
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="requires git")
+def test_cpp_host_update_verify_and_refresh_surface_corrupt_agy_mcp_and_respect_defer(tmp_path: Path):
+    # Clone a clean committed snapshot containing the worktree's current updater files
+    # so cpp-host-update.py succeeds even when the outer checkout has uncommitted edits.
+    src = tmp_path / "src"
+    git_env = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+    subprocess.run(["git", "clone", "-q", "--shared", str(ROOT), str(src)], env=git_env, check=True)
+    for rel in ("lib/antigravity_mcp.py", "lib/host_update/antigravity.py", "lib/host_update/host.py"):
+        (src / rel).write_bytes((ROOT / rel).read_bytes())
+    status = subprocess.check_output(["git", "-C", str(src), "status", "--porcelain"], env=git_env, text=True)
+    if status.strip():
+        subprocess.run(["git", "-C", str(src), "add", "-A"], env=git_env, check=True)
+        subprocess.run(
+            [
+                "git", "-C", str(src), "-c", "user.name=Test", "-c", "user.email=test@example.invalid",
+                "commit", "-q", "--no-verify", "-m", "snapshot",
+            ],
+            env=git_env, check=True,
+        )
+    host_update = src / "scripts/cpp-host-update.py"
+    home = tmp_path / "home"
+    home.mkdir()
+    env = {k: v for k, v in os.environ.items() if k not in ("CPP_DEFER_SURFACES", "SECOND_OPINION_URL")}
+
+    # 1. Skills-only Antigravity refresh succeeds when no mcp_config.json exists
+    r_init = subprocess.run(
+        [
+            sys.executable, str(host_update), "refresh",
+            "--source-root", str(src), "--home", str(home), "--select", "antigravity", "--json",
+        ],
+        env=env, capture_output=True, text=True, timeout=60,
+    )
+    assert r_init.returncode == 0, r_init.stdout + r_init.stderr
+    p_init = json.loads(r_init.stdout)
+    assert p_init["schema"] == 2
+
+    # 2. Corrupt mcp_config.json makes BOTH verify and refresh exit 4 (unknown) with schema 2 intact
+    cfg_path = home / ".gemini/config/mcp_config.json"
+    cfg_path.write_text("{corrupt", encoding="utf-8")
+    for op in ("verify", "refresh"):
+        r_bad = subprocess.run(
+            [
+                sys.executable, str(host_update), op,
+                "--source-root", str(src), "--home", str(home), "--select", "antigravity", "--json",
+            ],
+            env=env, capture_output=True, text=True, timeout=60,
+        )
+        assert r_bad.returncode == EXIT_UNKNOWN, r_bad.stdout + r_bad.stderr
+        assert "HOST_UPDATE: unknown" in r_bad.stderr
+        payload = json.loads(r_bad.stdout)
+        assert payload["schema"] == 2 and payload["exit_code"] == EXIT_UNKNOWN
+        agy_row = next(r for r in payload["results"] if r["harness"] == "antigravity")
+        assert agy_row["exit_code"] == EXIT_UNKNOWN and agy_row["after"]["state"] == "unknown"
+
+    # 3. --defer-surface ~/.gemini/config/mcp_config.json refuses cleanly before reading corrupt file
+    r_def = subprocess.run(
+        [
+            sys.executable, str(host_update), "verify",
+            "--source-root", str(src), "--home", str(home), "--select", "antigravity",
+            "--defer-surface", "~/.gemini/config/mcp_config.json", "--json",
+        ],
+        env=env, capture_output=True, text=True, timeout=60,
+    )
+    assert r_def.returncode == EXIT_DRIFT, r_def.stdout + r_def.stderr
+    p_def = json.loads(r_def.stdout)
+    agy_def = next(r for r in p_def["results"] if r["harness"] == "antigravity")
+    assert agy_def["after"]["state"] == "unmanaged" and "deferred" in agy_def["reason"].lower()

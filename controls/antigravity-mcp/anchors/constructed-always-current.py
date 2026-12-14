@@ -23,7 +23,7 @@ payload = {
     "schema": 1,
     "servers": [
         {
-            "endpoint": "stdio npx -y <redacted>",
+            "endpoint": "stdio npx (2 arg(s), redacted)",
             "name": "playwright",
             "owned": True,
             "reason": "matches desired CPP registration",

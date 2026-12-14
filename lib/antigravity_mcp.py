@@ -46,7 +46,6 @@ MAX_CONFIG_BYTES = 4 * 1024 * 1024
 MAX_JSON_DEPTH = 64
 
 DEFAULT_SECOND_OPINION_URL = "http://127.0.0.1:8080"
-_SAFE_FLAG = re.compile(r"--?[a-z][a-z0-9-]*")
 _SAFE_CMD = re.compile(r"[A-Za-z0-9._-]+")
 _DNS_LABEL = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$")
 
@@ -262,11 +261,11 @@ def redact_server_entry(entry: object) -> str:
         return "<invalid>"
     if isinstance(entry.get("command"), str):
         cmd = entry["command"]
-        shown = [cmd if _SAFE_CMD.fullmatch(cmd) else "<redacted>"]
+        safe_cmd = cmd if _SAFE_CMD.fullmatch(cmd) else "<redacted>"
         args = entry.get("args")
-        if isinstance(args, list):
-            shown += [a if isinstance(a, str) and _SAFE_FLAG.fullmatch(a) else "<redacted>" for a in args]
-        return "stdio " + " ".join(shown)
+        if isinstance(args, list) and args:
+            return f"stdio {safe_cmd} ({len(args)} arg(s), redacted)"
+        return f"stdio {safe_cmd}"
     for key in ("serverUrl", "url"):
         val = entry.get(key)
         if isinstance(val, str):
@@ -700,11 +699,13 @@ def _read_consistent_state(
                 owned = _read_ownership(config_fd)
                 return raw_cfg, owned
             before = _snapshot_meta(config_fd)
+            if before[2]:
+                continue
             raw_cfg, _mode = _read_regular_file(config_fd, "mcp_config.json", "mcp_config.json")
             owned = _read_ownership(config_fd)
             raw_cfg_after, _mode2 = _read_regular_file(config_fd, "mcp_config.json", "mcp_config.json")
             after = _snapshot_meta(config_fd)
-            if before == after and raw_cfg_after == raw_cfg:
+            if not after[2] and before == after and raw_cfg_after == raw_cfg:
                 return raw_cfg, owned
     raise McpConfigUnknown("concurrent mutation detected during read-only check")
 
@@ -1067,7 +1068,7 @@ def merge_agy_mcp(
                         try:
                             _commit_staged_file(managed_fd, ledger_tmp, "mcp-ownership.json")
                             ledger_tmp = None
-                        except BaseException:
+                        except Exception as commit_exc:
                             if config_committed:
                                 try:
                                     if raw_cfg is None:
@@ -1077,8 +1078,12 @@ def merge_agy_mcp(
                                             (existing_mode & 0o644) if existing_mode is not None else 0o600
                                         )
                                         _write_atomic_file(config_fd, "mcp_config.json", raw_cfg, mode=restore_mode)
-                                except BaseException:
-                                    pass
+                                except Exception as rb_exc:
+                                    raise McpConfigUnknown(
+                                        f"partial commit: ledger commit failed ({commit_exc}); "
+                                        f"rollback of mcp_config.json also failed ({rb_exc}) - "
+                                        "manual recovery required"
+                                    ) from commit_exc
                             raise
                 finally:
                     if cfg_tmp is not None:
@@ -1128,21 +1133,27 @@ def merge_agy_mcp(
 
 def _extract_nonce_from_result(result: Mapping[str, Any]) -> str | None:
     if isinstance(result.get("nonce"), str):
-        return result["nonce"]
+        return result["nonce"].strip()
     content = result.get("content")
     if isinstance(content, list):
         for item in content:
             if isinstance(item, dict) and isinstance(item.get("text"), str):
-                text = item["text"]
-                match = re.search(r"nonce=([A-Za-z0-9_-]+)", text)
+                text = item["text"].strip()
+                if not text:
+                    continue
+                match = re.search(r"(?:^|\s)nonce=([A-Za-z0-9_-]+)(?=\s|$)", text)
                 if match:
                     return match.group(1)
+                if "nonce=" not in text:
+                    return text
     return None
 
 
 def _validate_init_reply(msg: object, expected_id: int) -> tuple[bool, str]:
     if not isinstance(msg, dict):
         return False, "invalid initialize reply"
+    if msg.get("jsonrpc") != "2.0":
+        return False, "initialize reply missing jsonrpc '2.0'"
     if type(msg.get("id")) is not int or msg.get("id") != expected_id:
         return False, f"initialize reply id mismatch (expected {expected_id})"
     if "error" in msg and msg["error"] is not None:
@@ -1155,6 +1166,8 @@ def _validate_init_reply(msg: object, expected_id: int) -> tuple[bool, str]:
 def _validate_tool_call_reply(msg: object, expected_id: int) -> tuple[str | None, str]:
     if not isinstance(msg, dict):
         return None, "invalid tools/call reply"
+    if msg.get("jsonrpc") != "2.0":
+        return None, "tools/call reply missing jsonrpc '2.0'"
     if type(msg.get("id")) is not int or msg.get("id") != expected_id:
         return None, f"tools/call reply id mismatch (expected {expected_id})"
     if "error" in msg and msg["error"] is not None:
@@ -1162,8 +1175,9 @@ def _validate_tool_call_reply(msg: object, expected_id: int) -> tuple[str | None
     result = msg.get("result")
     if not isinstance(result, dict):
         return None, "tools/call reply missing result object"
-    if result.get("isError") is True:
-        return None, "tools/call returned isError=true"
+    is_error = result.get("isError", False)
+    if not isinstance(is_error, bool) or is_error:
+        return None, "tools/call returned invalid or true isError"
     observed = _extract_nonce_from_result(result)
     if observed is None:
         return None, "tools/call reply missing nonce"
