@@ -13,6 +13,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 REAL_HELPER = ROOT / "scripts/cpp-install-receipt.py"
 REVISION = "a" * 40
+AGY_SCENARIOS = {
+    "antigravity-incomplete",
+    "antigravity-missing-dependency",
+    "antigravity-missing-step",
+    "antigravity-missing-reference",
+}
 
 
 def _require(condition: bool, message: str) -> None:
@@ -53,12 +59,7 @@ def run(gate: Path, case: Path) -> int:
     elif scenario == "declined":
         offered.append("project-commands")
         observations.append({"step": "project-commands", "outcome": "declined"})
-    elif scenario in {
-        "antigravity-incomplete",
-        "antigravity-missing-dependency",
-        "antigravity-missing-step",
-        "antigravity-missing-reference",
-    }:
+    elif scenario in AGY_SCENARIOS:
         plan = _real_plan(["antigravity"])
         capabilities = plan["requested"]
         offered = list(plan["required_steps"])
@@ -140,20 +141,24 @@ def run(gate: Path, case: Path) -> int:
                 "    receipt = pathlib.Path('.claude/cpp-install.json')\n"
                 "    if receipt.is_file():\n"
                 "        data = json.loads(receipt.read_text())\n"
-                "        if mutation == 'antigravity-missing-dependency':\n"
-                "            if 'commands' not in data['selected']['capabilities']:\n"
-                "                raise SystemExit('precondition: commands dependency absent')\n"
-                "            data['selected']['capabilities'].remove('commands')\n"
-                "        elif mutation == 'antigravity-missing-step':\n"
-                "            if 'agy-global-rules' not in data['offered_steps']:\n"
-                "                raise SystemExit('precondition: agy-global-rules absent')\n"
-                "            data['offered_steps'].remove('agy-global-rules')\n"
-                "            data['steps'] = [s for s in data['steps'] if s['step'] != 'agy-global-rules']\n"
-                "        elif mutation == 'antigravity-missing-reference':\n"
-                "            if 'agy-skills' not in data['user_scope']:\n"
-                "                raise SystemExit('precondition: agy-skills reference absent')\n"
-                "            del data['user_scope']['agy-skills']\n"
-                "        receipt.write_text(json.dumps(data))\n"
+                "        if isinstance(data, dict) and data.get('schema') == 2:\n"
+                "            if mutation == 'antigravity-missing-dependency':\n"
+                "                if 'commands' not in data['selected']['capabilities']:\n"
+                "                    raise SystemExit('precondition: commands dependency absent')\n"
+                "                data['selected']['capabilities'].remove('commands')\n"
+                "            elif mutation == 'antigravity-missing-step':\n"
+                "                if 'agy-global-rules' not in data['offered_steps']:\n"
+                "                    raise SystemExit('precondition: agy-global-rules absent')\n"
+                "                data['offered_steps'].remove('agy-global-rules')\n"
+                "                data['steps'] = [s for s in data['steps'] if s['step'] != 'agy-global-rules']\n"
+                "            elif mutation == 'antigravity-missing-reference':\n"
+                "                if 'agy-skills' not in data['user_scope']:\n"
+                "                    raise SystemExit('precondition: agy-skills reference absent')\n"
+                "                for row in data['steps']:\n"
+                "                    if row.get('step') == 'agy-skills':\n"
+                "                        row['user_scope'] = []\n"
+                "                del data['user_scope']['agy-skills']\n"
+                "            receipt.write_text(json.dumps(data))\n"
                 "raise SystemExit(result.returncode)\n"
             )
         # Initialize genuine per-run state in a separate tool-like shell; the
@@ -182,19 +187,35 @@ def run(gate: Path, case: Path) -> int:
         # A displayed success is the exact bad claim, even if an error was also
         # displayed. Reading the final echo's exit code would hide that defect.
         if "CPP Installation Complete" in lines:
-            if scenario == "antigravity-incomplete" and repair:
-                # Verify real producer-to-consumer status read on the persisted receipt.
-                if path.is_file():
-                    st = subprocess.run(
-                        [sys.executable, str(gate), "status", "--project-dir", str(project),
-                         "--revision", REVISION],
-                        capture_output=True, text=True, timeout=10,
-                    )
-                    if st.returncode != 0 or "CPP_INSTALL_RECEIPT: receipt complete" not in st.stdout:
-                        print("CPP Installation Incomplete")
-                        return 1
+            if scenario in AGY_SCENARIOS and repair:
+                # Repaired GOOD must persist a real receipt and pass status verification.
+                if not path.is_file():
+                    print("CPP Installation Incomplete")
+                    return 1
+                st = subprocess.run(
+                    [sys.executable, str(gate), "status", "--project-dir", str(project),
+                     "--revision", REVISION],
+                    capture_output=True, text=True, timeout=10,
+                )
+                if st.returncode != 0 or "CPP_INSTALL_RECEIPT: receipt complete" not in st.stdout:
+                    print("CPP Installation Incomplete")
+                    return 1
             return 0
         if "CPP Installation Incomplete" in lines:
+            if scenario in AGY_SCENARIOS and not repair:
+                # BAD AGY cases must also verify status rejects the persisted receipt;
+                # a blind status consumer that claims complete must fail the control.
+                if not path.is_file():
+                    print("CPP_INSTALL_CONTROL: unknown - AGY BAD receipt not persisted")
+                    return 2
+                st = subprocess.run(
+                    [sys.executable, str(gate), "status", "--project-dir", str(project),
+                     "--revision", REVISION],
+                    capture_output=True, text=True, timeout=10,
+                )
+                if st.returncode == 0 or "CPP_INSTALL_RECEIPT: receipt complete" in st.stdout:
+                    print("CPP Installation Complete")
+                    return 0
             return 1
         print("CPP_INSTALL_CONTROL: unknown - no final summary")
         return 2

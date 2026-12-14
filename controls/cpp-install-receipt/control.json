@@ -105,7 +105,7 @@
       "sha": "no-check",
       "origin": "scripts/cpp-install-receipt.py",
       "path": "anchors/always-complete.py",
-      "sha256": "83ae310d98f5257ceb16c28711e9047aa3ba435020605976680ab51011a4fc00",
+      "sha256": "957369ab30ca159eed9137cec8105bdb08c6f086b1c2a5acaf4eff75ea541e56",
       "why": "Constructed substitute retains absent/malformed status detection but its writer and summary always declare complete, ignoring persistence, exit codes and offered observations. Thus only the intended outcome/consumer blindness differs on all four BAD inputs; known GOOD and UNKNOWN cases remain identical. No historical no-receipt helper exists to vendor."
     }
   ],

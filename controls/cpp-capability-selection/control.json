@@ -99,7 +99,7 @@
       "sha": "all-components",
       "origin": "scripts/cpp-install-receipt.py",
       "path": "anchors/all-components.py",
-      "sha256": "34d865178c0d96581834a161d12009435b14e37683536f52f92abed346251854",
+      "sha256": "ddbd1ddc1b1ce09b4520edd5ad7771894f89aec087a160836df2ad5c34c449de",
       "why": "Constructed resolver preserves requested/resolved capability metadata and ordinary validations but allows all execution sections and offered step IDs, exposing the missing selection boundary on every BAD input while retaining all GOOD inputs."
     }
   ]

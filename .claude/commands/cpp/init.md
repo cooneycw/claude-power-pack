@@ -179,7 +179,7 @@ Report current state to user.
 
 ## Step 3: Select Capabilities
 
-Ask which capabilities the user wants in ONE AskUserQuestion call with multi-select questions (four options max per question): first **commands**, **scripts**, **MCP servers**, **CI/CD host checks**; then **Codex**, **Qwen**, **Gemma**, **Antigravity** (and **optional extras**). Union answers; any combination works. Codex installs commands and scripts; Qwen, Gemma, and Antigravity install commands. Optional extras enables later individual questions without consenting to writes. The commands capability includes command-family symlinks and the default project stash guard.
+Ask which capabilities the user wants in ONE AskUserQuestion call with three multi-select questions (four options max per question): (1) **commands**, **scripts**, **MCP servers**, **CI/CD host checks**; (2) **Codex**, **Qwen**, **Gemma**, **Antigravity**; (3) **optional extras**. Union answers; any combination works. Codex installs commands and scripts; Qwen, Gemma, and Antigravity install commands. Optional extras enables later individual questions without consenting to writes. The commands capability includes command-family symlinks and the default project stash guard.
 
 Offer the historical tier names as quick-start presets that preselect choices:
 
@@ -2581,7 +2581,7 @@ re-check 7c, and run `/gemma:status` for further diagnosis.
 
 Execution guard: `CPP_SECTION=antigravity`.
 
-Install Option B managed skills (`agy-skills`) and global rules (`agy-global-rules`) through the shared `scripts/cpp-host-update.py` seam (`--select antigravity`). Pass `--adopt antigravity:GEMINI.md` or `--adopt antigravity:<pkg>` only after explicit user consent. Optional AGY MCP uses `cpp_register_agy_mcp` if not already recorded by `mcp`.
+Install Option B managed skills (`agy-skills`) and global rules (`agy-global-rules`) through `scripts/cpp-host-update.py` (`--select antigravity --only-selected`, never modifying unrelated harnesses). Pass `--adopt antigravity:GEMINI.md` or `--adopt antigravity:<pkg>` only after explicit user consent. Retain the printed `CPP_INSTALL_STEP_RESULTS` JSON as `STEP_RESULTS_JSON` for Step 7. Optional AGY MCP uses `cpp_register_agy_mcp` if not already recorded by `mcp`.
 
 ```bash
 python3 "$CPP_DIR/scripts/cpp-install-receipt.py" section \
@@ -2589,7 +2589,7 @@ python3 "$CPP_DIR/scripts/cpp-install-receipt.py" section \
 # CPP_ANTIGRAVITY_EXEC_BEGIN
 AGY_REV="${CPP_AGY_REVISION:-$(git -C "$CPP_DIR" rev-parse --verify HEAD 2>/dev/null)}"
 AGY_RULES_BEFORE=$(python3 -B -c 'import sys; from pathlib import Path; sys.path.insert(0, sys.argv[1]); from lib.antigravity_global_rules import check; print(check(Path.home(), selected="yes").verdict)' "$CPP_DIR" 2>/dev/null || echo "")
-AGY_ARGS=(refresh --source-root "$CPP_DIR" --home "$HOME" --revision "$AGY_REV" --select antigravity --json)
+AGY_ARGS=(refresh --source-root "$CPP_DIR" --home "$HOME" --revision "$AGY_REV" --select antigravity --only-selected --json)
 [ "${CPP_AGY_RULES_ADOPT-}" = 1 ] && AGY_ARGS+=(--adopt antigravity:GEMINI.md)
 [ -n "${CPP_AGY_ADOPT-}" ] && AGY_ARGS+=(--adopt "$CPP_AGY_ADOPT")
 AGY_OUT=$(python3 -B "$CPP_DIR/scripts/cpp-host-update.py" "${AGY_ARGS[@]}" 2>/dev/null)
@@ -2604,11 +2604,14 @@ rc, before_v = int(sys.argv[4]), sys.argv[5]
 def sk(raw, code):
     try:
         row = next(r for r in json.loads(raw).get("results", []) if r.get("harness") == "antigravity")
-        if code == 0 and row.get("exit_code") == 0 and row.get("after", {}).get("state") == "current":
-            return {"step": "agy-skills", "outcome": "already" if row.get("action") == "unchanged" else "installed", "exit_code": 0}
+        row_rc = row.get("exit_code")
+        after = row.get("after", {})
+        if row_rc == 0 and after.get("state") == "current":
+            before_state = row.get("before", {}).get("state")
+            return {"step": "agy-skills", "outcome": "already" if before_state == "current" else "installed", "exit_code": 0}
+        return {"step": "agy-skills", "outcome": "unverified" if row_rc == 4 else "FAILED", "exit_code": None if row_rc == 4 else (row_rc or 1)}
     except Exception:
-        pass
-    return {"step": "agy-skills", "outcome": "unverified" if code == 4 else "FAILED", "exit_code": None if code == 4 else (code or 1)}
+        return {"step": "agy-skills", "outcome": "unverified" if code == 4 else "FAILED", "exit_code": None if code == 4 else (code or 1)}
 def ru(before):
     try:
         out = check_rules(Path.home(), selected="yes")
@@ -2621,6 +2624,7 @@ obs = [sk(sys.argv[3], rc), ru(before_v)]
 ids = {r["step"] for r in obs}
 print(json.dumps([r for r in rows if r.get("step") not in ids] + obs))
 ' "$CPP_DIR" "${STEP_RESULTS_JSON:-[]}" "$AGY_OUT" "$AGY_RC" "$AGY_RULES_BEFORE") || exit 1
+printf 'CPP_INSTALL_STEP_RESULTS: %s\n' "$STEP_RESULTS_JSON"
 # CPP_ANTIGRAVITY_EXEC_END
 ```
 

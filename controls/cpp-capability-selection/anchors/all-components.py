@@ -259,9 +259,11 @@ def observation(item: object) -> dict:
         raise ValueError("STEP_RESULTS outcome invalid")
     elif code:
         outcome = "FAILED"
-    refs = item.get("user_scope", STEP_REFS.get(step, []))
+    expected_refs = STEP_REFS.get(step, [])
+    refs = item.get("user_scope", expected_refs)
     if (not isinstance(refs, list)
-            or any(not isinstance(ref, str) or ref not in STEP_REFS.get(step, []) for ref in refs)):
+            or any(not isinstance(ref, str) or ref not in expected_refs for ref in refs)
+            or set(refs) != set(expected_refs)):
         raise ValueError("STEP_RESULTS reference invalid")
     return {**item, "step": step, "outcome": outcome}
 
@@ -392,8 +394,10 @@ def validate(data: object) -> dict:
                 raise ValueError("host-ci receipt exit status invalid")
         elif code is not None and (type(code) is not int or not 0 <= code <= 255 or (code and outcome != "FAILED")):
             raise ValueError("receipt exit status invalid")
+        expected_refs = STEP_REFS.get(step, [])
         if (not isinstance(item["user_scope"], list)
-                or any(not isinstance(ref, str) or ref not in STEP_REFS.get(step, []) for ref in item["user_scope"])):
+                or any(not isinstance(ref, str) or ref not in expected_refs for ref in item["user_scope"])
+                or set(item["user_scope"]) != set(expected_refs)):
             raise ValueError("receipt reference invalid")
         refs.update(item["user_scope"])
         seen.add(step)

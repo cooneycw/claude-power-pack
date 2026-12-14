@@ -678,11 +678,28 @@ if [ -n "$CPP_DIR" ] && [ -f "$CPP_DIR/scripts/antigravity-global-rules.py" ]; t
     *) echo "  [!] Antigravity global rules: ${AGY_RULES_VERDICT:-drift} (exit $AGY_RULES_RC)" ;;
   esac
 fi
-AGY_CMDS=0
-for cmd in auto exec status help; do
-  [ -f ".claude/commands/agy/${cmd}.md" ] && AGY_CMDS=$((AGY_CMDS + 1))
-done
-echo "  [x] Antigravity commands: $AGY_CMDS/4 available"
+if [ -n "$CPP_DIR" ] && [ -d "$CPP_DIR/.claude/commands/agy" ]; then
+  AGY_TOTAL=0; AGY_FOUND=0; AGY_USER=0; AGY_PROJ=0
+  for src in "$CPP_DIR/.claude/commands/agy"/*.md; do
+    [ -f "$src" ] || continue
+    cmd=$(basename "$src"); AGY_TOTAL=$((AGY_TOTAL + 1))
+    u=0; p=0
+    [ -f "$HOME/.claude/commands/agy/$cmd" ] && u=1 && AGY_USER=$((AGY_USER + 1))
+    [ -f ".claude/commands/agy/$cmd" ] && p=1 && AGY_PROJ=$((AGY_PROJ + 1))
+    [ "$u" -eq 1 ] || [ "$p" -eq 1 ] && AGY_FOUND=$((AGY_FOUND + 1))
+  done
+  if [ "$AGY_TOTAL" -eq 0 ]; then
+    echo "  [?] Antigravity commands: unknown (no shipped commands in $CPP_DIR/.claude/commands/agy)"
+  elif [ "$AGY_FOUND" -eq "$AGY_TOTAL" ]; then
+    echo "  [x] Antigravity commands: $AGY_FOUND/$AGY_TOTAL available (user=$AGY_USER, project=$AGY_PROJ)"
+  elif [ "$AGY_FOUND" -gt 0 ]; then
+    echo "  [~] Antigravity commands: $AGY_FOUND/$AGY_TOTAL available (user=$AGY_USER, project=$AGY_PROJ)"
+  else
+    echo "  [ ] Antigravity commands: 0/$AGY_TOTAL installed (user=0, project=0)"
+  fi
+else
+  echo "  [?] Antigravity commands: unknown (CPP checkout unavailable)"
+fi
 ```
 
 Report `antigravity skills` and `ANTIGRAVITY_GLOBAL_RULES` verdicts verbatim (`current`, `DRIFT`/`absent`/`stale`, `UNKNOWN`, or `not-applicable`; never collapse `UNKNOWN` into clean, #1890/#1892).

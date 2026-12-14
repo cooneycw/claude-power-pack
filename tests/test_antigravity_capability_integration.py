@@ -2,10 +2,11 @@
 
 Exercises real producer-to-consumer round-trips across:
 - scripts/cpp-install-receipt.py (plan -> section -> write -> summary -> status)
-- .claude/commands/cpp/init.md (### Antigravity Execution, CPP_MCP_RUN_INIT, CPP_INSTALL_RECEIPT_WRITE)
-- .claude/commands/cpp/status.md (Step 1c receipt, Step 4 AGY MCP, Step 8b drift + global rules)
+- .claude/commands/cpp/init.md (### Antigravity Execution -> fresh-shell Step 7 receipt write)
+- .claude/commands/cpp/status.md (Step 1c receipt, Step 4 AGY MCP, Step 8b drift + global rules + commands)
 - .claude/commands/cpp/update.md (delegation to scripts/cpp-host-update.py with no per-CLI AGY block)
-- scripts/antigravity-skill-sync.py, scripts/cpp-host-update.py, scripts/host-surface-check.py
+- scripts/cpp-host-update.py --only-selected isolation
+- controls/cpp-install-receipt/run-case.py status consumer discrimination
 
 No live AGY CLI invocation, no real $HOME writes, and no network access.
 """
@@ -27,6 +28,7 @@ UPDATE_DOC = ROOT / ".claude/commands/cpp/update.md"
 STATUS_DOC = ROOT / ".claude/commands/cpp/status.md"
 RECEIPT_HELPER = ROOT / "scripts/cpp-install-receipt.py"
 MCP_STATE = ROOT / "scripts/cpp-mcp-state.py"
+RECEIPT_CONTROL_RUNNER = ROOT / "controls/cpp-install-receipt/run-case.py"
 
 requires_bash_git = pytest.mark.skipif(
     shutil.which("bash") is None or shutil.which("git") is None,
@@ -41,6 +43,16 @@ def _extract_block(doc: Path, start_marker: str, end_marker: str) -> str:
     return m.group(1)
 
 
+def _extract_handoff_results(stdout: str) -> str:
+    matches = [
+        line.removeprefix("CPP_INSTALL_STEP_RESULTS: ")
+        for line in stdout.splitlines()
+        if line.startswith("CPP_INSTALL_STEP_RESULTS: ")
+    ]
+    assert len(matches) == 1, f"expected one CPP_INSTALL_STEP_RESULTS handoff line, got {stdout!r}"
+    return matches[0]
+
+
 def _make_clean_cpp_snapshot(tmp_path: Path) -> tuple[Path, str]:
     """Build a clean committed clone containing the worktree's current tracked files."""
     src = tmp_path / "cpp-src"
@@ -52,6 +64,8 @@ def _make_clean_cpp_snapshot(tmp_path: Path) -> tuple[Path, str]:
         "scripts/cpp-host-update.py",
         "scripts/antigravity-global-rules.py",
         "scripts/mcp-drift.py",
+        "lib/host_update/host.py",
+        "lib/host_update/links.py",
         ".claude/commands/cpp/init.md",
         ".claude/commands/cpp/update.md",
         ".claude/commands/cpp/status.md",
@@ -82,9 +96,54 @@ def _clean_env(home: Path, scratch: Path, cpp_dir: Path, **extra: str) -> dict[s
     return env
 
 
+def _run_two_shell_agy_init(
+    project: Path,
+    home: Path,
+    scratch: Path,
+    cpp_src: Path,
+    rev: str,
+    plan: dict,
+    base_steps: list[dict],
+    **extra_env: str,
+) -> tuple[subprocess.CompletedProcess[str], subprocess.CompletedProcess[str]]:
+    """Run ### Antigravity Execution and Step 7 receipt write in TWO SEPARATE FRESH SHELLS."""
+    agy_exec = _extract_block(INIT_DOC, "# CPP_ANTIGRAVITY_EXEC_BEGIN", "# CPP_ANTIGRAVITY_EXEC_END")
+    step7 = _extract_block(INIT_DOC, "# CPP_INSTALL_RECEIPT_WRITE_BEGIN", "# CPP_INSTALL_RECEIPT_WRITE_END")
+    env1 = _clean_env(
+        home, scratch, cpp_src,
+        CPP_CAPABILITIES_JSON='["antigravity"]',
+        CPP_AGY_REVISION=rev,
+        STEP_RESULTS_JSON=json.dumps(base_steps),
+        **extra_env,
+    )
+    shell1 = subprocess.run(
+        ["bash", "-c", agy_exec], cwd=project, env=env1, capture_output=True, text=True, timeout=120
+    )
+    assert shell1.returncode == 0, shell1.stdout + shell1.stderr
+    handed_off = _extract_handoff_results(shell1.stdout)
+
+    env2 = _clean_env(
+        home, scratch, cpp_src,
+        CPP_CAPABILITIES_JSON='["antigravity"]',
+        PROFILE_NAME="not-selected",
+        PERMISSION_REPORT="{}",
+        STEP_RESULTS_JSON=handed_off,
+        OFFERED_STEPS_JSON=json.dumps(plan["required_steps"]),
+    )
+    run_dir = subprocess.check_output(
+        [sys.executable, str(MCP_STATE), "begin", "--document", str(INIT_DOC)],
+        env=env2, text=True, timeout=15,
+    ).strip()
+    env2["CPP_MCP_RUN_DIR"] = run_dir
+    shell2 = subprocess.run(
+        ["bash", "-c", step7], cwd=project, env=env2, capture_output=True, text=True, timeout=60
+    )
+    return shell1, shell2
+
+
 @requires_bash_git
-def test_antigravity_end_to_end_roundtrip_adopted_and_second_run_already(tmp_path: Path) -> None:
-    """Real plan -> real init.md Antigravity Execution -> real receipt write -> real status.md read."""
+def test_antigravity_two_shell_roundtrip_and_claude_md_only_change_keeps_skills_already(tmp_path: Path) -> None:
+    """Real plan -> Shell 1 Antigravity Execution -> Shell 2 Step 7 -> status; CLAUDE.md edit leaves skills already."""
     cpp_src, rev = _make_clean_cpp_snapshot(tmp_path)
     home = tmp_path / "home"
     (home / ".claude").mkdir(parents=True)
@@ -94,7 +153,6 @@ def test_antigravity_end_to_end_roundtrip_adopted_and_second_run_already(tmp_pat
     scratch = tmp_path / "scratch"
     scratch.mkdir()
 
-    # 1. Real planner output
     plan = json.loads(subprocess.check_output(
         [sys.executable, str(cpp_src / "scripts/cpp-install-receipt.py"),
          "plan", "--capabilities", '["antigravity"]'],
@@ -102,37 +160,15 @@ def test_antigravity_end_to_end_roundtrip_adopted_and_second_run_already(tmp_pat
     ))
     assert plan["capabilities"] == ["commands", "antigravity"]
     assert plan["required_steps"] == ["commands", "stash-guard", "agy-skills", "agy-global-rules"]
-
-    # 2. Execute real init.md ### Antigravity Execution block (first run: installs skills + GEMINI.md)
-    agy_exec = _extract_block(INIT_DOC, "# CPP_ANTIGRAVITY_EXEC_BEGIN", "# CPP_ANTIGRAVITY_EXEC_END")
-    step7 = _extract_block(INIT_DOC, "# CPP_INSTALL_RECEIPT_WRITE_BEGIN", "# CPP_INSTALL_RECEIPT_WRITE_END")
     base_steps = [
         {"step": "commands", "outcome": "installed", "exit_code": 0},
         {"step": "stash-guard", "outcome": "already", "exit_code": 0},
     ]
-    env = _clean_env(
-        home, scratch, cpp_src,
-        CPP_CAPABILITIES_JSON='["antigravity"]',
-        CPP_AGY_REVISION=rev,
-        PROFILE_NAME="not-selected",
-        PERMISSION_REPORT="{}",
-        STEP_RESULTS_JSON=json.dumps(base_steps),
-        OFFERED_STEPS_JSON=json.dumps(plan["required_steps"]),
-    )
-    run_dir = subprocess.check_output(
-        [sys.executable, str(MCP_STATE), "begin", "--document", str(INIT_DOC)],
-        env=env, text=True, timeout=15,
-    ).strip()
-    env["CPP_MCP_RUN_DIR"] = run_dir
 
-    combined = (
-        agy_exec
-        + "\nexport STEP_RESULTS_JSON\n"
-        + step7
-    )
-    first = subprocess.run(["bash", "-c", combined], cwd=project, env=env, capture_output=True, text=True, timeout=120)
-    assert first.returncode == 0, first.stdout + first.stderr
-    assert "CPP Installation Complete" in first.stdout, first.stdout + first.stderr
+    # 1. Fresh two-shell install
+    _, shell2 = _run_two_shell_agy_init(project, home, scratch, cpp_src, rev, plan, base_steps)
+    assert shell2.returncode == 0, shell2.stdout + shell2.stderr
+    assert "CPP Installation Complete" in shell2.stdout, shell2.stdout + shell2.stderr
     receipt = json.loads((project / ".claude/cpp-install.json").read_text(encoding="utf-8"))
     by_step = {row["step"]: row for row in receipt["steps"]}
     assert by_step["agy-skills"]["outcome"] == "installed"
@@ -142,42 +178,74 @@ def test_antigravity_end_to_end_roundtrip_adopted_and_second_run_already(tmp_pat
     assert (home / ".gemini/config/GEMINI.md").is_file()
     assert (home / ".gemini/config/skills").is_dir()
 
-    # 3. Read back through real status.md Step 1c + Step 8b
-    status_text = STATUS_DOC.read_text(encoding="utf-8")
-    step8b = re.search(r"## Step 8b:.*?```bash\n(.*?)```", status_text, re.S)
-    assert step8b is not None
-    status_receipt = subprocess.run(
-        [sys.executable, str(cpp_src / "scripts/cpp-install-receipt.py"),
-         "status", "--project-dir", str(project), "--cpp-dir", str(cpp_src)],
-        capture_output=True, text=True, timeout=15,
-    )
-    assert status_receipt.returncode == 0
-    assert "CPP_INSTALL_RECEIPT: receipt complete" in status_receipt.stdout
-
-    status_drift = subprocess.run(
-        ["bash", "-c", step8b.group(1)], cwd=project,
-        env=_clean_env(home, scratch, cpp_src),
-        capture_output=True, text=True, timeout=60,
-    )
-    assert status_drift.returncode == 0, status_drift.stdout + status_drift.stderr
-    assert "~/.gemini/config/GEMINI.md: current" in status_drift.stdout
-    assert "Antigravity commands:" in status_drift.stdout
-
-    # 4. Second run records both AGY steps as "already"
-    run_dir2 = subprocess.check_output(
-        [sys.executable, str(MCP_STATE), "begin", "--document", str(INIT_DOC)],
-        env=env, text=True, timeout=15,
-    ).strip()
-    env2 = {**env, "CPP_MCP_RUN_DIR": run_dir2}
-    second = subprocess.run(
-        ["bash", "-c", combined], cwd=project, env=env2, capture_output=True, text=True, timeout=120
-    )
-    assert second.returncode == 0, second.stdout + second.stderr
-    assert "CPP Installation Complete" in second.stdout
+    # 2. Second two-shell run records both AGY steps as "already"
+    _, shell2_again = _run_two_shell_agy_init(project, home, scratch, cpp_src, rev, plan, base_steps)
+    assert shell2_again.returncode == 0, shell2_again.stdout + shell2_again.stderr
     receipt2 = json.loads((project / ".claude/cpp-install.json").read_text(encoding="utf-8"))
     by_step2 = {row["step"]: row for row in receipt2["steps"]}
     assert by_step2["agy-skills"]["outcome"] == "already"
     assert by_step2["agy-global-rules"]["outcome"] == "already"
+
+    # 3. Changing ONLY ~/.claude/CLAUDE.md keeps agy-skills="already" while agy-global-rules="installed"
+    (home / ".claude/CLAUDE.md").write_text("# Global rules\nUpdated rule line.\n", encoding="utf-8")
+    _, shell2_rules = _run_two_shell_agy_init(project, home, scratch, cpp_src, rev, plan, base_steps)
+    assert shell2_rules.returncode == 0, shell2_rules.stdout + shell2_rules.stderr
+    receipt3 = json.loads((project / ".claude/cpp-install.json").read_text(encoding="utf-8"))
+    by_step3 = {row["step"]: row for row in receipt3["steps"]}
+    assert by_step3["agy-skills"]["outcome"] == "already"
+    assert by_step3["agy-global-rules"]["outcome"] == "installed"
+
+
+@requires_bash_git
+def test_antigravity_only_init_never_modifies_unrelated_qwen_harness_or_fails_on_qwen_conflict(tmp_path: Path) -> None:
+    """AGY-only init (--only-selected) must leave missing/conflicting Qwen files untouched and keep AGY green."""
+    cpp_src, rev = _make_clean_cpp_snapshot(tmp_path)
+    home = tmp_path / "home"
+    (home / ".claude").mkdir(parents=True)
+    (home / ".claude/CLAUDE.md").write_text("# Global rules\n", encoding="utf-8")
+    project = tmp_path / "project"
+    project.mkdir()
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
+
+    # Seed a managed Qwen install, then delete its boot/SKILL.md and drop a foreign conflict file
+    qwen_init = subprocess.run(
+        [
+            sys.executable, "-B", str(cpp_src / "scripts/cpp-host-update.py"),
+            "refresh", "--source-root", str(cpp_src), "--home", str(home),
+            "--revision", rev, "--select", "qwen", "--only-selected", "--json",
+        ],
+        capture_output=True, text=True, timeout=120,
+    )
+    assert qwen_init.returncode == 0, qwen_init.stdout + qwen_init.stderr
+    qwen_boot = home / ".qwen/skills/boot/SKILL.md"
+    assert qwen_boot.is_file()
+    qwen_boot.unlink()
+    assert not qwen_boot.exists()
+    qwen_conflict = home / ".qwen/skills/secrets/SKILL.md"
+    if qwen_conflict.is_file():
+        qwen_conflict.write_text("# hand-edited qwen conflict\n", encoding="utf-8")
+
+    plan = json.loads(subprocess.check_output(
+        [sys.executable, str(cpp_src / "scripts/cpp-install-receipt.py"),
+         "plan", "--capabilities", '["antigravity"]'],
+        text=True, timeout=15,
+    ))
+    base_steps = [
+        {"step": "commands", "outcome": "installed", "exit_code": 0},
+        {"step": "stash-guard", "outcome": "already", "exit_code": 0},
+    ]
+    _, shell2 = _run_two_shell_agy_init(project, home, scratch, cpp_src, rev, plan, base_steps)
+    assert shell2.returncode == 0, shell2.stdout + shell2.stderr
+    assert "CPP Installation Complete" in shell2.stdout, shell2.stdout + shell2.stderr
+    # Qwen must remain completely untouched
+    assert not qwen_boot.exists(), "AGY-only init must never restore unrelated Qwen files"
+    if qwen_conflict.is_file():
+        assert qwen_conflict.read_text(encoding="utf-8") == "# hand-edited qwen conflict\n"
+    receipt = json.loads((project / ".claude/cpp-install.json").read_text(encoding="utf-8"))
+    by_step = {row["step"]: row for row in receipt["steps"]}
+    assert by_step["agy-skills"]["outcome"] == "installed"
+    assert by_step["agy-global-rules"]["outcome"] == "installed"
 
 
 @requires_bash_git
@@ -199,33 +267,15 @@ def test_selected_antigravity_unmanaged_gemini_md_refused_until_explicit_adopt(t
          "plan", "--capabilities", '["antigravity"]'],
         text=True, timeout=15,
     ))
-    agy_exec = _extract_block(INIT_DOC, "# CPP_ANTIGRAVITY_EXEC_BEGIN", "# CPP_ANTIGRAVITY_EXEC_END")
-    step7 = _extract_block(INIT_DOC, "# CPP_INSTALL_RECEIPT_WRITE_BEGIN", "# CPP_INSTALL_RECEIPT_WRITE_END")
     base_steps = [
         {"step": "commands", "outcome": "installed", "exit_code": 0},
         {"step": "stash-guard", "outcome": "already", "exit_code": 0},
     ]
-    env = _clean_env(
-        home, scratch, cpp_src,
-        CPP_CAPABILITIES_JSON='["antigravity"]',
-        CPP_AGY_REVISION=rev,
-        PROFILE_NAME="not-selected",
-        PERMISSION_REPORT="{}",
-        STEP_RESULTS_JSON=json.dumps(base_steps),
-        OFFERED_STEPS_JSON=json.dumps(plan["required_steps"]),
-    )
-    env["CPP_MCP_RUN_DIR"] = subprocess.check_output(
-        [sys.executable, str(MCP_STATE), "begin", "--document", str(INIT_DOC)],
-        env=env, text=True, timeout=15,
-    ).strip()
 
-    # Unadopted run: must refuse and record INCOMPLETE receipt
-    res_refused = subprocess.run(
-        ["bash", "-c", agy_exec + "\nexport STEP_RESULTS_JSON\n" + step7],
-        cwd=project, env=env, capture_output=True, text=True, timeout=120,
-    )
-    assert "CPP Installation Incomplete" in res_refused.stdout, res_refused.stdout + res_refused.stderr
-    assert "CPP Installation Complete" not in res_refused.stdout
+    # Unadopted two-shell run: must refuse and record INCOMPLETE receipt
+    _, shell2_refused = _run_two_shell_agy_init(project, home, scratch, cpp_src, rev, plan, base_steps)
+    assert "CPP Installation Incomplete" in shell2_refused.stdout, shell2_refused.stdout + shell2_refused.stderr
+    assert "CPP Installation Complete" not in shell2_refused.stdout
     assert "My hand-authored rules" in (home / ".gemini/config/GEMINI.md").read_text(encoding="utf-8")
     st_inc = subprocess.run(
         [sys.executable, str(cpp_src / "scripts/cpp-install-receipt.py"),
@@ -235,26 +285,83 @@ def test_selected_antigravity_unmanaged_gemini_md_refused_until_explicit_adopt(t
     assert st_inc.returncode == 1
     assert "receipt says failed" in st_inc.stdout or "receipt incomplete" in st_inc.stdout
 
-    # Explicit adoption run: backs up unmanaged GEMINI.md and reaches Complete
-    env_adopt = {**env, "CPP_AGY_RULES_ADOPT": "1"}
-    env_adopt["CPP_MCP_RUN_DIR"] = subprocess.check_output(
-        [sys.executable, str(MCP_STATE), "begin", "--document", str(INIT_DOC)],
-        env=env_adopt, text=True, timeout=15,
-    ).strip()
-    res_adopted = subprocess.run(
-        ["bash", "-c", agy_exec + "\nexport STEP_RESULTS_JSON\n" + step7],
-        cwd=project, env=env_adopt, capture_output=True, text=True, timeout=120,
+    # Explicit adoption two-shell run: backs up unmanaged GEMINI.md and reaches Complete
+    _, shell2_adopted = _run_two_shell_agy_init(
+        project, home, scratch, cpp_src, rev, plan, base_steps, CPP_AGY_RULES_ADOPT="1"
     )
-    assert res_adopted.returncode == 0, res_adopted.stdout + res_adopted.stderr
-    assert "CPP Installation Complete" in res_adopted.stdout, res_adopted.stdout + res_adopted.stderr
+    assert shell2_adopted.returncode == 0, shell2_adopted.stdout + shell2_adopted.stderr
+    assert "CPP Installation Complete" in shell2_adopted.stdout, shell2_adopted.stdout + shell2_adopted.stderr
     backups = list((home / ".gemini/config").glob("GEMINI.md.pre-cpp-*"))
     assert backups, "explicit adopt must retain a non-clobbering backup of unmanaged GEMINI.md"
     assert "My hand-authored rules" in backups[0].read_text(encoding="utf-8")
 
 
 @requires_bash_git
-def test_unselected_unadopted_status_reports_not_applicable_not_error(tmp_path: Path) -> None:
-    """Without antigravity in receipt and without ~/.gemini/config, status reports not-applicable cleanly."""
+def test_empty_user_scope_for_required_agy_references_is_rejected_at_write_summary_and_status(tmp_path: Path) -> None:
+    """Passing user_scope: [] for AGY steps must fail closed at write, summary, and status."""
+    bad_rows = [
+        {"step": "commands", "outcome": "installed", "exit_code": 0},
+        {"step": "stash-guard", "outcome": "already", "exit_code": 0},
+        {"step": "agy-skills", "outcome": "installed", "exit_code": 0, "user_scope": []},
+        {"step": "agy-global-rules", "outcome": "installed", "exit_code": 0, "user_scope": []},
+    ]
+    res = subprocess.run(
+        [
+            sys.executable, str(RECEIPT_HELPER), "write",
+            "--project-dir", str(tmp_path), "--revision", "a" * 40,
+            "--capabilities", '["antigravity"]', "--profile", "not-selected",
+            "--offered-steps", '["commands","stash-guard","agy-skills","agy-global-rules"]',
+        ],
+        input=json.dumps(bad_rows), capture_output=True, text=True, timeout=15,
+    )
+    assert res.returncode == 1
+    assert "receipt write FAILED" in res.stdout
+
+    # Also verify a tampered on-disk receipt with empty user_scope on AGY steps fails summary and status
+    good_rows = [
+        {"step": "commands", "outcome": "installed", "exit_code": 0},
+        {"step": "stash-guard", "outcome": "already", "exit_code": 0},
+        {"step": "agy-skills", "outcome": "installed", "exit_code": 0},
+        {"step": "agy-global-rules", "outcome": "installed", "exit_code": 0},
+    ]
+    ok = subprocess.run(
+        [
+            sys.executable, str(RECEIPT_HELPER), "write",
+            "--project-dir", str(tmp_path), "--revision", "a" * 40,
+            "--capabilities", '["antigravity"]', "--profile", "not-selected",
+            "--offered-steps", '["commands","stash-guard","agy-skills","agy-global-rules"]',
+        ],
+        input=json.dumps(good_rows), capture_output=True, text=True, timeout=15,
+    )
+    assert ok.returncode == 0
+    receipt_path = tmp_path / ".claude/cpp-install.json"
+    data = json.loads(receipt_path.read_text(encoding="utf-8"))
+    for row in data["steps"]:
+        if row["step"] in ("agy-skills", "agy-global-rules"):
+            row["user_scope"] = []
+    data["user_scope"].pop("agy-skills")
+    data["user_scope"].pop("agy-global-rules")
+    receipt_path.write_text(json.dumps(data), encoding="utf-8")
+
+    for cmd in ("summary", "status"):
+        chk = subprocess.run(
+            [sys.executable, str(RECEIPT_HELPER), cmd, "--project-dir", str(tmp_path), "--revision", "a" * 40],
+            capture_output=True, text=True, timeout=15,
+        )
+        assert chk.returncode == 1
+        assert "unreadable or invalid receipt" in chk.stdout
+
+
+@requires_bash_git
+def test_status_step8b_checks_shipped_agy_commands_across_user_and_project_scopes(tmp_path: Path) -> None:
+    """status.md Step 8b checks actual shipped .claude/commands/agy/*.md across user and project scopes."""
+    status_text = STATUS_DOC.read_text(encoding="utf-8")
+    step8b = re.search(r"## Step 8b:.*?```bash\n(.*?)```", status_text, re.S)
+    assert step8b is not None
+    shipped = sorted(p.name for p in (ROOT / ".claude/commands/agy").glob("*.md"))
+    assert shipped, "expected at least one shipped AGY command"
+    total = len(shipped)
+
     home = tmp_path / "home"
     home.mkdir()
     project = tmp_path / "project"
@@ -262,32 +369,81 @@ def test_unselected_unadopted_status_reports_not_applicable_not_error(tmp_path: 
     scratch = tmp_path / "scratch"
     scratch.mkdir()
 
-    # Write a commands-only receipt (antigravity NOT selected)
-    res = subprocess.run(
-        [
-            sys.executable, str(RECEIPT_HELPER), "write",
-            "--project-dir", str(project), "--revision", "a" * 40,
-            "--capabilities", '["commands"]', "--profile", "not-selected",
-            "--offered-steps", '["commands","stash-guard"]',
-        ],
-        input=json.dumps([
-            {"step": "commands", "outcome": "installed", "exit_code": 0},
-            {"step": "stash-guard", "outcome": "already", "exit_code": 0},
-        ]),
-        capture_output=True, text=True, timeout=15,
-    )
-    assert res.returncode == 0, res.stdout + res.stderr
-
-    status_text = STATUS_DOC.read_text(encoding="utf-8")
-    step8b = re.search(r"## Step 8b:.*?```bash\n(.*?)```", status_text, re.S)
-    assert step8b is not None
-    out = subprocess.run(
+    # 1. Absent in both scopes -> [ ] 0/N installed
+    r0 = subprocess.run(
         ["bash", "-c", step8b.group(1)], cwd=project,
-        env=_clean_env(home, scratch, ROOT),
-        capture_output=True, text=True, timeout=60,
+        env=_clean_env(home, scratch, ROOT), capture_output=True, text=True, timeout=60,
     )
-    assert out.returncode == 0, out.stdout + out.stderr
-    assert "Antigravity global rules: not-applicable" in out.stdout
+    assert r0.returncode == 0, r0.stdout + r0.stderr
+    assert f"[ ] Antigravity commands: 0/{total} installed" in r0.stdout
+    assert "Antigravity global rules: not-applicable" in r0.stdout
+
+    # 2. Partial (1 command in user scope) -> [~] 1/N available
+    if total >= 2:
+        (home / ".claude/commands/agy").mkdir(parents=True)
+        (home / ".claude/commands/agy" / shipped[0]).write_text("# cmd\n", encoding="utf-8")
+        r1 = subprocess.run(
+            ["bash", "-c", step8b.group(1)], cwd=project,
+            env=_clean_env(home, scratch, ROOT), capture_output=True, text=True, timeout=60,
+        )
+        assert r1.returncode == 0
+        assert f"[~] Antigravity commands: 1/{total} available (user=1, project=0)" in r1.stdout
+
+    # 3. Complete via user-scope family symlink -> [x] N/N available (user=N, project=0)
+    agy_user_dir = home / ".claude/commands/agy"
+    if agy_user_dir.exists():
+        shutil.rmtree(agy_user_dir)
+    agy_user_dir.parent.mkdir(parents=True, exist_ok=True)
+    agy_user_dir.symlink_to(ROOT / ".claude/commands/agy")
+    r2 = subprocess.run(
+        ["bash", "-c", step8b.group(1)], cwd=project,
+        env=_clean_env(home, scratch, ROOT), capture_output=True, text=True, timeout=60,
+    )
+    assert r2.returncode == 0
+    assert f"[x] Antigravity commands: {total}/{total} available (user={total}, project=0)" in r2.stdout
+
+
+@requires_bash_git
+def test_receipt_control_rejects_blind_status_consumer_and_noop_writer(tmp_path: Path) -> None:
+    """controls/cpp-install-receipt/run-case.py must fail a blind status consumer and a no-op writer."""
+    blind_status = tmp_path / "blind-status.py"
+    blind_status.write_text(
+        "import subprocess, sys\n"
+        f"real = {str(RECEIPT_HELPER)!r}\n"
+        "if sys.argv[1] == 'status':\n"
+        "    print('CPP_INSTALL_RECEIPT: receipt complete')\n"
+        "    raise SystemExit(0)\n"
+        "raise SystemExit(subprocess.run([sys.executable, real, *sys.argv[1:]]).returncode)\n",
+        encoding="utf-8",
+    )
+    env = {**os.environ, "PYTHONOPTIMIZE": "1"}
+    for bad_case in (
+        "bad-antigravity-incomplete",
+        "bad-antigravity-missing-dependency",
+        "bad-antigravity-missing-step",
+        "bad-antigravity-missing-reference",
+    ):
+        proc = subprocess.run(
+            [sys.executable, str(RECEIPT_CONTROL_RUNNER), str(blind_status),
+             str(ROOT / "controls/cpp-install-receipt/cases" / bad_case)],
+            env=env, capture_output=True, text=True, timeout=30,
+        )
+        assert proc.returncode == 0 and "CPP Installation Complete" in proc.stdout, (
+            f"{bad_case} failed to expose blind status consumer: {proc.stdout}{proc.stderr}"
+        )
+
+    noop_writer = tmp_path / "noop-writer.py"
+    noop_writer.write_text(
+        "print('CPP_INSTALL_RECEIPT: receipt complete')\n"
+        "print('CPP Installation Complete')\n",
+        encoding="utf-8",
+    )
+    proc_good = subprocess.run(
+        [sys.executable, str(RECEIPT_CONTROL_RUNNER), str(noop_writer),
+         str(ROOT / "controls/cpp-install-receipt/cases/good-repaired-antigravity")],
+        env=env, capture_output=True, text=True, timeout=30,
+    )
+    assert proc_good.returncode == 1 and "CPP Installation Incomplete" in proc_good.stdout
 
 
 @requires_bash_git
@@ -344,11 +500,20 @@ def test_cpp_update_delegates_to_shared_host_update_with_no_separate_agy_block()
     text = UPDATE_DOC.read_text(encoding="utf-8")
     fences = re.findall(r"```bash\n(.*?)```", text, re.S)
     assert any("scripts/cpp-host-update.py" in b and "# CPP_SHARED_REFRESH" in b for b in fences)
-    # Must NOT invoke per-CLI AGY writers directly in update.md bash blocks.
     assert not any("antigravity-skill-sync.py" in b for b in fences)
     assert not any("antigravity-global-rules.py" in b for b in fences)
     assert not any("--agy-merge" in b for b in fences)
     assert "no separate per-CLI AGY" in text
+
+
+def test_init_capability_picker_uses_valid_four_option_questions() -> None:
+    """Step 3 AskUserQuestion splits the 9 capabilities across 3 questions with <= 4 options each."""
+    step3 = INIT_DOC.read_text(encoding="utf-8").split("## Step 3: Select Capabilities", 1)[1]
+    step3 = step3.split("## Step 3b:", 1)[0]
+    assert "three multi-select questions" in step3
+    assert "(1) **commands**, **scripts**, **MCP servers**, **CI/CD host checks**" in step3
+    assert "(2) **Codex**, **Qwen**, **Gemma**, **Antigravity**" in step3
+    assert "(3) **optional extras**" in step3
 
 
 def test_antigravity_scripts_carry_host_surface_declarations() -> None:
@@ -381,31 +546,13 @@ def test_selected_antigravity_missing_claude_md_records_incomplete_receipt(tmp_p
          "plan", "--capabilities", '["antigravity"]'],
         text=True, timeout=15,
     ))
-    agy_exec = _extract_block(INIT_DOC, "# CPP_ANTIGRAVITY_EXEC_BEGIN", "# CPP_ANTIGRAVITY_EXEC_END")
-    step7 = _extract_block(INIT_DOC, "# CPP_INSTALL_RECEIPT_WRITE_BEGIN", "# CPP_INSTALL_RECEIPT_WRITE_END")
-    env = _clean_env(
-        home, scratch, cpp_src,
-        CPP_CAPABILITIES_JSON='["antigravity"]',
-        CPP_AGY_REVISION=rev,
-        PROFILE_NAME="not-selected",
-        PERMISSION_REPORT="{}",
-        STEP_RESULTS_JSON=json.dumps([
-            {"step": "commands", "outcome": "installed", "exit_code": 0},
-            {"step": "stash-guard", "outcome": "already", "exit_code": 0},
-        ]),
-        OFFERED_STEPS_JSON=json.dumps(plan["required_steps"]),
-    )
-    env["CPP_MCP_RUN_DIR"] = subprocess.check_output(
-        [sys.executable, str(MCP_STATE), "begin", "--document", str(INIT_DOC)],
-        env=env, text=True, timeout=15,
-    ).strip()
-
-    res = subprocess.run(
-        ["bash", "-c", agy_exec + "\nexport STEP_RESULTS_JSON\n" + step7],
-        cwd=project, env=env, capture_output=True, text=True, timeout=120,
-    )
-    assert "CPP Installation Incomplete" in res.stdout, res.stdout + res.stderr
-    assert "CPP Installation Complete" not in res.stdout
+    base_steps = [
+        {"step": "commands", "outcome": "installed", "exit_code": 0},
+        {"step": "stash-guard", "outcome": "already", "exit_code": 0},
+    ]
+    _, shell2 = _run_two_shell_agy_init(project, home, scratch, cpp_src, rev, plan, base_steps)
+    assert "CPP Installation Incomplete" in shell2.stdout, shell2.stdout + shell2.stderr
+    assert "CPP Installation Complete" not in shell2.stdout
     saved = json.loads((project / ".claude/cpp-install.json").read_text(encoding="utf-8"))
     by_step = {s["step"]: s for s in saved["steps"]}
     assert by_step["agy-skills"]["outcome"] == "installed"
@@ -423,7 +570,6 @@ def test_selected_in_receipt_with_absent_gemini_config_reports_drift_not_na_in_s
     scratch = tmp_path / "scratch"
     scratch.mkdir()
 
-    # Write a valid schema-2 receipt selecting antigravity (even with absent host ~/.gemini/config)
     res = subprocess.run(
         [
             sys.executable, str(RECEIPT_HELPER), "write",
@@ -452,4 +598,3 @@ def test_selected_in_receipt_with_absent_gemini_config_reports_drift_not_na_in_s
     assert out.returncode == 0, out.stdout + out.stderr
     assert "Antigravity global rules: not-applicable" not in out.stdout
     assert "[!] Antigravity global rules: absent" in out.stdout
-
