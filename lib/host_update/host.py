@@ -119,24 +119,38 @@ class CopyAdapter:
         raise NotImplementedError
 
     def legacy(self, scope: Scope, exclude: set[str] | None = None) -> set[str]:
+        candidates: list[str] = []
         try:
             with scope.directory(scope.root) as fd:
-                names = os.listdir(fd)
+                for name in os.listdir(fd):
+                    if name.startswith(".") or name in (exclude or set()):
+                        continue
+                    try:
+                        slug(name)
+                    except AdapterError:
+                        continue  # foreign names cannot be CPP package identifiers
+                    try:
+                        info = os.stat(name, dir_fd=fd, follow_symlinks=False)
+                    except FileNotFoundError:
+                        continue
+                    # Skip unrelated sibling symlinks and non-directories without following them;
+                    # managed/owned and expected package paths remain strictly refused in snapshot().
+                    if not stat.S_ISDIR(info.st_mode):
+                        continue
+                    candidates.append(name)
         except FileNotFoundError:
             return set()
         result = set()
-        for name in names:
-            if name.startswith(".") or name in (exclude or set()):
-                continue
+        for name in candidates:
+            pkg = scope.package(name)
             try:
-                slug(name)
-            except AdapterError:
-                continue  # foreign names cannot be CPP package identifiers
-            info = scope.stat(scope.package(name))
-            if info is None or not stat.S_ISDIR(info.st_mode):
+                with scope.directory(pkg) as pkg_fd:
+                    skill_info = os.stat("SKILL.md", dir_fd=pkg_fd, follow_symlinks=False)
+            except (FileNotFoundError, AdapterError):
                 continue
-            skill = scope.package(name) / "SKILL.md"
-            if scope.stat(skill) is not None and self.legacy_source(name, scope.read(skill)):
+            if not stat.S_ISREG(skill_info.st_mode):
+                continue
+            if self.legacy_source(name, scope.read(pkg / "SKILL.md")):
                 result.add(name)
         return result
 
@@ -236,13 +250,18 @@ def run_host(adapters: list[CopyAdapter | ClaudeLinks], request: Request, *, ver
         if isinstance(adapter, ClaudeLinks):
             rows.append(adapter.operate(request, verify_only=verify_only))
             continue
-        local = replace(request, adopt_paths=tuple(p.split(":", 1)[1] for p in request.adopt_paths
-                                                  if p.startswith(adapter.harness + ":")))
+        raw_adopts = tuple(p.split(":", 1)[1] for p in request.adopt_paths
+                           if p.startswith(adapter.harness + ":"))
+        adopt_global_rules = adapter.harness == "antigravity" and "GEMINI.md" in raw_adopts
+        skill_adopts = tuple(p for p in raw_adopts if not (adapter.harness == "antigravity" and p == "GEMINI.md"))
+        local = replace(request, adopt_paths=skill_adopts)
         try:
             policy = adapter.preflight(local)
             discovery = adapter.discover(policy, local)
             bootstrapped = False
             if discovery.selected and not verify_only:
+                if hasattr(adapter, "preflight_global_rules"):
+                    adapter.preflight_global_rules(lock_timeout=local.lock_timeout_seconds)
                 try:
                     adapter.anchor().mkdir(policy.install_root.parent)
                 except OSError as error:
@@ -257,6 +276,13 @@ def run_host(adapters: list[CopyAdapter | ClaudeLinks], request: Request, *, ver
                 row = replace(row, metadata_refreshed=True, action=Action.REFRESHED,
                               before=Inspection(State.UNKNOWN, reason="legacy ownership record was absent"),
                               reason=note)
+            if hasattr(adapter, "apply_global_rules"):
+                row = adapter.apply_global_rules(
+                    row,
+                    verify_only=verify_only,
+                    adopt=adopt_global_rules,
+                    lock_timeout=local.lock_timeout_seconds,
+                )
             rows.append(row)
         except Exception as error:
             failure = error if isinstance(error, AdapterError) else AdapterError(

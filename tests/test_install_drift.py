@@ -1817,3 +1817,768 @@ def test_a_successful_build_of_nothing_is_unexamined_not_orphaned(tmp_path: Path
     assert "generated no skills" in payload["codex_skills_expectation"]
     assert payload["verdict"] != "ok"
 
+
+# --- Antigravity Option B loose-skills drift & ownership boundaries (#1892) ---
+
+def _prepare_agy_source(source: Path, tmp_path: Path, shape: str = "regular") -> Path:
+    """Return a clean committed regular checkout or linked worktree carrying current AGY scripts."""
+    from lib.disposable_git import isolated_git_environment
+
+    def _git(repo: Path, *args: str) -> str:
+        proc = subprocess.run(
+            ["git", "-c", "core.hooksPath=/dev/null", "-c", "commit.gpgsign=false", "-C", str(repo), *args],
+            capture_output=True,
+            text=True,
+            env=isolated_git_environment(),
+            check=True,
+        )
+        return proc.stdout.strip()
+
+    dirty = False
+    for rel in ("scripts/antigravity-skill-sync.py", "scripts/install-drift.sh"):
+        src_bytes = (ROOT / rel).read_bytes()
+        dst = source / rel
+        if not dst.exists() or dst.read_bytes() != src_bytes:
+            dst.write_bytes(src_bytes)
+            dst.chmod(0o755)
+            dirty = True
+    if dirty:
+        _git(source, "add", "scripts/antigravity-skill-sync.py", "scripts/install-drift.sh")
+        _git(source, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+             "commit", "-qm", "sync agy drift scripts")
+    if shape == "linked":
+        linked = tmp_path / "linked-checkout"
+        _git(source, "worktree", "add", "--quiet", "--detach", str(linked), "HEAD")
+        return linked
+    return source
+
+
+def _install_helpers(checkout: Path, home: Path) -> None:
+    proc = subprocess.run(
+        ["bash", str(checkout / "scripts" / "flow-helpers-install.sh")],
+        env={
+            **os.environ,
+            "FLOW_HELPERS_HOME": str(home),
+            "FLOW_HELPERS_SOURCE": str(checkout / "scripts"),
+        },
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr
+
+
+def _install_agy(checkout: Path, home: Path) -> str:
+    from lib.disposable_git import isolated_git_environment
+    from lib.host_update.host import registry, run_host
+    from lib.host_update.models import Request, Revision
+
+    head = subprocess.run(
+        ["git", "-C", str(checkout), "rev-parse", "HEAD"],
+        capture_output=True,
+        text=True,
+        env=isolated_git_environment(),
+        check=True,
+    ).stdout.strip()
+    report = run_host(registry(home, ("antigravity",)), Request(Revision(head, checkout)))
+    assert report.exit_code == 0, report
+    _install_helpers(checkout, home)
+    return head
+
+
+def _run_from_cwd(checkout: Path, home: Path, cwd: Path, *args: str) -> subprocess.CompletedProcess[str]:
+    env = {
+        "PATH": os.environ.get("PATH", ""),
+        "HOME": str(home),
+        "CPP_INSTALL_DRIFT_CHECKOUT": str(checkout),
+        "CPP_INSTALL_DRIFT_HOME": str(home),
+    }
+    return subprocess.run(
+        ["bash", str(SCRIPT), *args],
+        cwd=cwd,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git is required")
+@pytest.mark.parametrize("shape", ["regular", "linked"])
+def test_agy_option_b_pristine_install_passes_and_leaves_foreign_skill_untouched(
+    source: Path, tmp_path: Path, shape: str
+) -> None:
+    """Issue #1892: pristine Option B AGY install passes across both checkout shapes & external cwd."""
+    checkout = _prepare_agy_source(source, tmp_path, shape=shape)
+    home = tmp_path / "home"
+    home.mkdir()
+    _install_agy(checkout, home)
+    foreign = home / ".gemini" / "config" / "skills" / "foreign-user-skill" / "SKILL.md"
+    foreign.parent.mkdir(parents=True)
+    foreign_bytes = b"---\nname: foreign-user-skill\ndescription: foreign\n---\nuser content\n"
+    foreign.write_bytes(foreign_bytes)
+    ext_cwd = tmp_path / "outside-cwd"
+    ext_cwd.mkdir()
+
+    json_proc = _run_from_cwd(checkout, home, ext_cwd, "--json")
+    assert json_proc.returncode == 0, json_proc.stderr
+    payload = json.loads(json_proc.stdout)
+    agy = payload["antigravity_skills"]
+    assert payload["verdict"] == "ok", payload
+    assert agy["state"] == "current", agy
+    assert agy["selected"] is True
+    assert agy["expected_packages"] > 0
+    assert agy["examined_members"] == agy["expected_members"] > 0
+    assert agy["conflicts"] == []
+
+    report_proc = _run_from_cwd(checkout, home, ext_cwd)
+    assert report_proc.returncode == 0
+    assert "INSTALL_DRIFT: ok" in report_proc.stdout
+    assert "Antigravity skill(s)" in report_proc.stdout
+    assert "foreign-user-skill" not in report_proc.stdout
+
+    quiet_proc = _run_from_cwd(checkout, home, ext_cwd, "--quiet")
+    assert quiet_proc.returncode == 0
+    assert "Antigravity skills" not in quiet_proc.stdout
+    assert foreign.read_bytes() == foreign_bytes
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git is required")
+def test_agy_option_b_absent_unselected_vs_selected_absent(source: Path, tmp_path: Path) -> None:
+    """Issue #1892: absent/unselected with foreign skill is not-applicable; selected-but-absent is drift."""
+    checkout = _prepare_agy_source(source, tmp_path)
+    home = tmp_path / "home"
+    home.mkdir()
+    _install_helpers(checkout, home)
+    foreign = home / ".gemini" / "config" / "skills" / "foreign-only" / "SKILL.md"
+    foreign.parent.mkdir(parents=True)
+    foreign_bytes = b"---\nname: foreign-only\ndescription: unrelated\n---\nkeep me\n"
+    foreign.write_bytes(foreign_bytes)
+    ext_cwd = tmp_path / "outside"
+    ext_cwd.mkdir()
+
+    unselected = json.loads(_run_from_cwd(checkout, home, ext_cwd, "--json").stdout)
+    assert unselected["verdict"] == "ok", unselected
+    assert unselected["antigravity_skills"]["state"] == "not-applicable"
+    assert unselected["antigravity_skills"]["selected"] is False
+    assert foreign.read_bytes() == foreign_bytes
+
+    selected_proc = _run_from_cwd(checkout, home, ext_cwd, "--json", "--agy-selected", "yes")
+    selected = json.loads(selected_proc.stdout)
+    assert selected["verdict"] == "drift"
+    assert selected["antigravity_skills"]["state"] == "absent"
+    assert selected["antigravity_skills"]["selected"] is True
+    assert selected["antigravity_skills"]["expected_packages"] > 0
+    assert foreign.read_bytes() == foreign_bytes
+
+    quiet = _run_from_cwd(checkout, home, ext_cwd, "--quiet", "--agy-selected", "yes").stdout
+    assert "Antigravity skills drift (absent;" in quiet
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git is required")
+def test_agy_option_b_foreign_sibling_symlink_ignored_in_default_and_unselected_modes(
+    source: Path, tmp_path: Path
+) -> None:
+    """Issue #1892: unrelated foreign sibling symlink in ~/.gemini/config/skills/ must not trigger DRIFT."""
+    checkout = _prepare_agy_source(source, tmp_path)
+    home = tmp_path / "home"
+    home.mkdir()
+    _install_helpers(checkout, home)
+    outside = tmp_path / "outside-user-kit"
+    outside.mkdir()
+    (outside / "SKILL.md").write_text("---\nname: user-kit\ndescription: user\n---\nkeep\n", encoding="utf-8")
+    skills_root = home / ".gemini" / "config" / "skills"
+    skills_root.mkdir(parents=True)
+    foreign_link = skills_root / "user-kit"
+    foreign_link.symlink_to(outside, target_is_directory=True)
+    ext_cwd = tmp_path / "ext"
+    ext_cwd.mkdir()
+
+    for extra in ((), ("--agy-selected", "no")):
+        payload = json.loads(_run_from_cwd(checkout, home, ext_cwd, "--json", *extra).stdout)
+        assert payload["verdict"] == "ok", (extra, payload)
+        assert payload["antigravity_skills"]["state"] == "not-applicable", (extra, payload)
+        assert payload["antigravity_skills"]["selected"] is False
+        assert foreign_link.is_symlink()
+
+    # Even alongside a managed CPP install, a foreign sibling symlink stays untouched and passes current.
+    home_managed = tmp_path / "home-managed"
+    home_managed.mkdir()
+    _install_agy(checkout, home_managed)
+    managed_root = home_managed / ".gemini" / "config" / "skills"
+    managed_foreign = managed_root / "user-kit"
+    managed_foreign.symlink_to(outside, target_is_directory=True)
+    payload = json.loads(_run_from_cwd(checkout, home_managed, ext_cwd, "--json").stdout)
+    assert payload["verdict"] == "ok", payload
+    assert payload["antigravity_skills"]["state"] == "current", payload
+    assert managed_foreign.is_symlink()
+
+    # Conversely, replacing an expected CPP package with a symlink MUST still fail closed as unmanaged.
+    shutil.rmtree(managed_root / "boot")
+    (managed_root / "boot").symlink_to(outside, target_is_directory=True)
+    payload = json.loads(_run_from_cwd(checkout, home_managed, ext_cwd, "--json").stdout)
+    assert payload["verdict"] == "drift", payload
+    assert payload["antigravity_skills"]["state"] == "unmanaged", payload
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git is required")
+@pytest.mark.parametrize(
+    "mutation,expected_state,expected_pkg",
+    [
+        ("altered-reference", "hand-edited", "python-packaging"),
+        ("altered-mode", "hand-edited", "boot"),
+        ("missing-package", "absent", "boot"),
+        ("stale-orphan", "stale", "retired-owned-skill"),
+    ],
+)
+def test_agy_option_b_detects_content_mode_missing_and_orphan_drift(
+    source: Path, tmp_path: Path, mutation: str, expected_state: str, expected_pkg: str
+) -> None:
+    """Issue #1892: altered reference, altered mode, missing package, and stale owned orphan all drift."""
+    import hashlib
+
+    checkout = _prepare_agy_source(source, tmp_path)
+    home = tmp_path / "home"
+    home.mkdir()
+    head = _install_agy(checkout, home)
+    skills_root = home / ".gemini" / "config" / "skills"
+    foreign = skills_root / "foreign-sibling" / "SKILL.md"
+    foreign.parent.mkdir(parents=True)
+    foreign_bytes = b"---\nname: foreign-sibling\ndescription: foreign\n---\nuntouched\n"
+    foreign.write_bytes(foreign_bytes)
+
+    if mutation == "altered-reference":
+        ref = skills_root / "python-packaging" / "references" / "docs" / "skills" / "python-packaging.md"
+        ref.write_bytes(ref.read_bytes() + b"\ntampered\n")
+    elif mutation == "altered-mode":
+        os.chmod(skills_root / "boot" / "SKILL.md", 0o755)
+    elif mutation == "missing-package":
+        shutil.rmtree(skills_root / "boot")
+    elif mutation == "stale-orphan":
+        orphan_dir = skills_root / "retired-owned-skill"
+        orphan_dir.mkdir()
+        orphan_body = b"---\nname: retired-owned-skill\ndescription: retired\n---\nold\n"
+        orphan_file = orphan_dir / "SKILL.md"
+        orphan_file.write_bytes(orphan_body)
+        os.chmod(orphan_file, 0o644)
+        ledger_path = skills_root / ".cpp-managed" / "ownership.json"
+        ledger = json.loads(ledger_path.read_text(encoding="utf-8"))
+        ledger["adapters"]["antigravity"]["retired-owned-skill"] = {
+            "source": "claude-power-pack/.claude/skills/retired-owned-skill",
+            "revision": head,
+            "members": {
+                "SKILL.md": {
+                    "sha256": hashlib.sha256(orphan_body).hexdigest(),
+                    "mode": 0o644,
+                }
+            },
+        }
+        ledger_path.write_text(json.dumps(ledger, indent=2) + "\n", encoding="utf-8")
+
+    ext_cwd = tmp_path / "ext"
+    ext_cwd.mkdir()
+    payload = json.loads(_run_from_cwd(checkout, home, ext_cwd, "--json").stdout)
+    agy = payload["antigravity_skills"]
+    assert payload["verdict"] == "drift", payload
+    assert agy["state"] == expected_state, agy
+    assert any(c["package"] == expected_pkg for c in agy["conflicts"]), agy["conflicts"]
+
+    report = _run_from_cwd(checkout, home, ext_cwd).stdout
+    assert f"DRIFT ({expected_state}):" in report
+    assert expected_pkg in report
+    if mutation == "altered-mode":
+        assert "boot/SKILL.md: hand-edited" in report, report
+    assert "INSTALL_DRIFT: drift" in report
+    assert foreign.read_bytes() == foreign_bytes
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git is required")
+def test_agy_option_b_unreadable_install_reports_unknown_never_ok(source: Path, tmp_path: Path) -> None:
+    """Issue #1892: corrupt ownership ledger or unreadable installed file reports unknown, never ok."""
+    checkout = _prepare_agy_source(source, tmp_path)
+    home = tmp_path / "home"
+    home.mkdir()
+    _install_agy(checkout, home)
+    skills_root = home / ".gemini" / "config" / "skills"
+    ext_cwd = tmp_path / "ext"
+    ext_cwd.mkdir()
+
+    # Subcase A: unreadable permissions on an owned file (non-root hosts).
+    if os.geteuid() != 0:
+        target = skills_root / "boot" / "SKILL.md"
+        os.chmod(target, 0o000)
+        try:
+            payload = json.loads(_run_from_cwd(checkout, home, ext_cwd, "--json").stdout)
+            assert payload["verdict"] != "ok", payload
+            assert payload["antigravity_skills"]["state"] == "unknown", payload
+            report = _run_from_cwd(checkout, home, ext_cwd).stdout
+            assert "UNKNOWN:" in report and "INSTALL_DRIFT: ok" not in report
+        finally:
+            os.chmod(target, 0o644)
+
+    # Subcase B: corrupt ownership ledger containing quotes/backslashes (every uid, including root in CI).
+    (skills_root / ".cpp-managed" / "ownership.json").write_text('{"bad":"\\x"}', encoding="utf-8")
+    proc = _run_from_cwd(checkout, home, ext_cwd, "--json")
+    assert proc.returncode == 0, proc.stderr
+    payload = json.loads(proc.stdout)
+    assert payload["verdict"] == "skipped", payload
+    assert payload["antigravity_skills"]["state"] == "unknown", payload
+    assert "Invalid \\escape" in payload["reason"] or "ownership unreadable" in payload["reason"]
+    quiet = _run_from_cwd(checkout, home, ext_cwd, "--quiet").stdout
+    assert "Antigravity skills NOT checked" in quiet and "unchecked, not clean" in quiet
+
+
+@pytest.mark.parametrize(
+    "case_name,payload_doc,rc,extra_args",
+    [
+        (
+            "zero-packages",
+            {
+                "exit_code": 0,
+                "coverage": "antigravity-host-unexamined",
+                "results": [
+                    {
+                        "harness": "antigravity",
+                        "selected": True,
+                        "exit_code": 0,
+                        "revision": "0" * 40,
+                        "reason": "",
+                        "after": {
+                            "state": "current",
+                            "expected_packages": 0,
+                            "expected_members": 0,
+                            "examined_members": 0,
+                            "conflicts": [],
+                        },
+                    }
+                ],
+            },
+            0,
+            (),
+        ),
+        (
+            "incomplete-members",
+            {
+                "exit_code": 0,
+                "coverage": "antigravity-host",
+                "results": [
+                    {
+                        "harness": "antigravity",
+                        "selected": True,
+                        "exit_code": 0,
+                        "revision": "0" * 40,
+                        "reason": "",
+                        "after": {
+                            "state": "current",
+                            "expected_packages": 3,
+                            "expected_members": 10,
+                            "examined_members": 9,
+                            "conflicts": [],
+                        },
+                    }
+                ],
+            },
+            0,
+            (),
+        ),
+        (
+            "empty-revision",
+            {
+                "exit_code": 0,
+                "coverage": "antigravity-host",
+                "results": [
+                    {
+                        "harness": "antigravity",
+                        "selected": True,
+                        "exit_code": 0,
+                        "revision": "",
+                        "reason": "",
+                        "after": {
+                            "state": "current",
+                            "expected_packages": 3,
+                            "expected_members": 10,
+                            "examined_members": 10,
+                            "conflicts": [],
+                        },
+                    }
+                ],
+            },
+            0,
+            (),
+        ),
+        (
+            "contradicts-selected-yes",
+            {
+                "exit_code": 5,
+                "coverage": "antigravity-host-unexamined",
+                "results": [
+                    {
+                        "harness": "antigravity",
+                        "selected": False,
+                        "exit_code": 5,
+                        "revision": "",
+                        "reason": "no managed installation selected",
+                        "after": {
+                            "state": "not-applicable",
+                            "expected_packages": 0,
+                            "expected_members": 0,
+                            "examined_members": 0,
+                            "conflicts": [],
+                        },
+                    }
+                ],
+            },
+            5,
+            ("--agy-selected", "yes"),
+        ),
+    ],
+)
+def test_agy_option_b_membership_floor_enforced_under_pythonoptimize(
+    tmp_path: Path, case_name: str, payload_doc: dict[str, object], rc: int, extra_args: tuple[str, ...]
+) -> None:
+    """Issue #1892: bad membership, empty revision, and selection contradiction fail closed under PYTHONOPTIMIZE=1."""
+    checkout = _make_checkout(tmp_path / f"checkout-{case_name}")
+    home = tmp_path / f"home-{case_name}"
+    home.mkdir()
+    fake_sync = checkout / "scripts" / "antigravity-skill-sync.py"
+    fake_sync.write_text(
+        f"import json, sys\nprint(json.dumps({payload_doc!r}))\nsys.exit({rc})\n",
+        encoding="utf-8",
+    )
+    fake_sync.chmod(0o755)
+
+    env = {
+        "PATH": os.environ["PATH"],
+        "HOME": str(home),
+        "CPP_INSTALL_DRIFT_HOME": str(home),
+        "CPP_INSTALL_DRIFT_CHECKOUT": str(checkout),
+        "PYTHONOPTIMIZE": "1",
+    }
+    json_proc = subprocess.run(
+        ["bash", str(SCRIPT), "--json", *extra_args],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert json_proc.returncode == 0, json_proc.stderr
+    payload = json.loads(json_proc.stdout)
+    assert payload["antigravity_skills"]["state"] == "unknown", (case_name, payload)
+    assert payload["verdict"] != "ok", (case_name, payload)
+
+    report_proc = subprocess.run(
+        ["bash", str(SCRIPT), *extra_args],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert "INSTALL_DRIFT: ok" not in report_proc.stdout
+
+
+def test_agy_option_b_large_conflict_payload_avoids_arg_max(tmp_path: Path) -> None:
+    """Issue #1892: 500 conflicts (~200 KB) pass cleanly via stdin/file without hitting CLI ARG_MAX."""
+    checkout = _make_checkout(tmp_path / "checkout")
+    home = tmp_path / "home"
+    home.mkdir()
+    conflicts = [
+        {
+            "package": f"pkg-{i:04d}",
+            "relative_path": f"references/sub/doc-{i:04d}.md",
+            "state": "hand-edited",
+            "reason": "x" * 320,
+        }
+        for i in range(500)
+    ]
+    fake_sync = checkout / "scripts" / "antigravity-skill-sync.py"
+    fake_sync.write_text(
+        "import json, sys\n"
+        f"conflicts = {conflicts!r}\n"
+        "print(json.dumps({'exit_code': 1, 'coverage': 'antigravity-host', 'results': [{"
+        "'harness': 'antigravity', 'selected': True, 'exit_code': 1, 'revision': 'a'*40, "
+        "'reason': 'drift', 'after': {'state': 'hand-edited', 'expected_packages': 500, "
+        "'expected_members': 500, 'examined_members': 500, 'conflicts': conflicts}}]}))\n"
+        "sys.exit(1)\n",
+        encoding="utf-8",
+    )
+    fake_sync.chmod(0o755)
+
+    payload = json.loads(_run(checkout, home, "--json").stdout)
+    assert payload["verdict"] == "drift", payload
+    assert payload["antigravity_skills"]["state"] == "hand-edited"
+    assert len(payload["antigravity_skills"]["conflicts"]) == 500
+    report = _run(checkout, home).stdout
+    assert "DRIFT (hand-edited): 500 conflict(s)" in report
+    assert "pkg-0000/references/sub/doc-0000.md: hand-edited" in report
+
+
+def test_antigravity_skill_sync_host_check_init_failures_emit_exit_4_json(tmp_path: Path) -> None:
+    """Issue #1892: missing git or looping --home symlink still obeys the exit-4 JSON unknown contract."""
+    import sys
+
+    sync_script = ROOT / "scripts" / "antigravity-skill-sync.py"
+
+    # Subcase A: looping --home symlink.
+    loop = tmp_path / "home-loop"
+    loop.symlink_to(loop)
+    proc_loop = subprocess.run(
+        [sys.executable, str(sync_script), "--host-check", "--source-root", str(ROOT), "--home", str(loop), "--json"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc_loop.returncode == 4, (proc_loop.returncode, proc_loop.stdout, proc_loop.stderr)
+    assert "AGY_SKILLS: unknown" in proc_loop.stderr
+    assert "Traceback" not in proc_loop.stderr
+    doc_loop = json.loads(proc_loop.stdout)
+    assert doc_loop["exit_code"] == 4
+    assert doc_loop["results"][0]["after"]["state"] == "unknown"
+
+    # Subcase B: git missing from PATH.
+    empty_bin = tmp_path / "empty-bin"
+    empty_bin.mkdir()
+    assert shutil.which("git", path=str(empty_bin)) is None
+    home = tmp_path / "home"
+    home.mkdir()
+    proc_nogit = subprocess.run(
+        [sys.executable, str(sync_script), "--host-check", "--source-root", str(ROOT), "--home", str(home), "--json"],
+        env={"PATH": str(empty_bin), "HOME": str(home)},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc_nogit.returncode == 4, (proc_nogit.returncode, proc_nogit.stdout, proc_nogit.stderr)
+    assert "AGY_SKILLS: unknown" in proc_nogit.stderr
+    assert "Traceback" not in proc_nogit.stderr
+    doc_nogit = json.loads(proc_nogit.stdout)
+    assert doc_nogit["exit_code"] == 4
+    assert doc_nogit["results"][0]["after"]["state"] == "unknown"
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git is required")
+def test_status_md_step_8b_preserves_env_and_detects_receipt_selection(
+    source: Path, tmp_path: Path
+) -> None:
+    """Issue #1892: Step 8b preserves CPP_INSTALL_DRIFT_AGY_SELECTED=yes and honors receipt antigravity selection."""
+    import re
+
+    text = (ROOT / ".claude" / "commands" / "cpp" / "status.md").read_text(encoding="utf-8")
+    assert "install-drift.sh" in text and "--agy-selected" in text
+    assert "antigravity skills" in text
+    section = text.split("## Step 8b:", 1)[1].split("## Step 9:", 1)[0]
+    match = re.search(r"```bash\n(.*?)```", section, re.S)
+    assert match, "Step 8b bash block not found in status.md"
+    step_block = match.group(1)
+
+    checkout = _prepare_agy_source(source, tmp_path)
+    home = tmp_path / "home"
+    home.mkdir()
+    _install_helpers(checkout, home)
+
+    # Case 1: explicit CPP_INSTALL_DRIFT_AGY_SELECTED=yes with NO receipt must NOT be overwritten to auto.
+    proj_no_receipt = tmp_path / "proj-no-receipt"
+    proj_no_receipt.mkdir()
+    env_override = {
+        "PATH": os.environ["PATH"],
+        "HOME": str(home),
+        "CPP_DIR": str(checkout),
+        "CPP_INSTALL_DRIFT_HOME": str(home),
+        "CPP_INSTALL_DRIFT_CHECKOUT": str(checkout),
+        "CPP_INSTALL_DRIFT_AGY_SELECTED": "yes",
+    }
+    proc_env = subprocess.run(
+        ["bash", "-c", step_block],
+        cwd=proj_no_receipt,
+        env=env_override,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc_env.returncode == 0, proc_env.stderr
+    assert "DRIFT (absent):" in proc_env.stdout, proc_env.stdout
+    assert "INSTALL_DRIFT: drift" in proc_env.stdout
+
+    # Case 2: receipt JSON recording antigravity selection triggers --agy-selected yes when env is unset.
+    proj_receipt = tmp_path / "proj-receipt"
+    (proj_receipt / ".claude").mkdir(parents=True)
+    (proj_receipt / ".claude" / "cpp-install.json").write_text(
+        json.dumps(
+            {"schema": 2, "selected": {"capabilities": ["commands", "antigravity"], "requested": ["antigravity"]}}
+        ),
+        encoding="utf-8",
+    )
+    env_receipt = {k: v for k, v in env_override.items() if k != "CPP_INSTALL_DRIFT_AGY_SELECTED"}
+    proc_receipt = subprocess.run(
+        ["bash", "-c", step_block],
+        cwd=proj_receipt,
+        env=env_receipt,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc_receipt.returncode == 0, proc_receipt.stderr
+    assert "DRIFT (absent):" in proc_receipt.stdout, proc_receipt.stdout
+    assert "INSTALL_DRIFT: drift" in proc_receipt.stdout
+
+    # Case 3: dict-typed and mixed-type capability containers must NOT falsely select AGY.
+    for case_slug, bad_selected in (
+        ("dict-caps", {"capabilities": {"antigravity": False}, "requested": {"antigravity": False}}),
+        ("mixed-bool", {"capabilities": ["antigravity", False], "requested": ["antigravity", False]}),
+        ("mixed-none", {"capabilities": ["antigravity", None], "requested": ["antigravity", None]}),
+    ):
+        proj_bad = tmp_path / f"proj-{case_slug}"
+        (proj_bad / ".claude").mkdir(parents=True)
+        (proj_bad / ".claude" / "cpp-install.json").write_text(
+            json.dumps({"schema": 2, "selected": bad_selected}),
+            encoding="utf-8",
+        )
+        proc_bad = subprocess.run(
+            ["bash", "-c", step_block],
+            cwd=proj_bad,
+            env=env_receipt,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert proc_bad.returncode == 0, (case_slug, proc_bad.stderr)
+        assert "not installed or unselected" in proc_bad.stdout, (case_slug, proc_bad.stdout)
+        assert "INSTALL_DRIFT: ok" in proc_bad.stdout, (case_slug, proc_bad.stdout)
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git is required")
+def test_agy_option_b_tmpdir_inside_managed_package_causes_no_false_drift(
+    source: Path, tmp_path: Path
+) -> None:
+    """Issue #1892: TMPDIR/cwd in a managed AGY package (0755/0555, mixed Codex+AGY) makes zero writes."""
+    import sys
+
+    checkout = _prepare_agy_source(source, tmp_path)
+    home = tmp_path / "home"
+    home.mkdir()
+    _install_agy(checkout, home)
+    # Also install Codex skills so the Codex mktemp -d arm exercises the mixed Codex+AGY path.
+    codex_install = subprocess.run(
+        [sys.executable, str(checkout / "scripts" / "codex-skill-sync.py"), "--install"],
+        cwd=checkout,
+        env={
+            "PATH": os.environ["PATH"],
+            "HOME": str(home),
+            "CODEX_HOME": str(home / ".codex"),
+        },
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert codex_install.returncode == 0, codex_install.stdout + codex_install.stderr
+
+    managed_pkg = home / ".gemini" / "config" / "skills" / "boot"
+    alias_tmp = tmp_path / "tmp-alias-to-boot"
+    alias_tmp.symlink_to(managed_pkg, target_is_directory=True)
+    # Symlink to a nested dir under skills/ where `alias/../boot` lexically escapes skills/
+    # (normpath collapses it to tmp_path/boot) while physically resolving to skills/boot!
+    skills_alias = tmp_path / "tmp-alias-to-skills-sub"
+    skills_alias.symlink_to(home / ".gemini" / "config" / "skills" / "python-packaging", target_is_directory=True)
+    dotdot_into_boot = f"{skills_alias}/../boot"
+    before = sorted(p.name for p in managed_pkg.iterdir())
+    before_mtime_ns = managed_pkg.stat().st_mtime_ns
+    ext_cwd = tmp_path / "ext"
+    ext_cwd.mkdir()
+
+    # Exercise BOTH writable (0755) AND read-only (0555 on non-root) modes so fallback cannot mask a write!
+    perm_modes = (0o755, 0o555) if os.geteuid() != 0 else (0o755,)
+    try:
+        for perm in perm_modes:
+            os.chmod(managed_pkg, perm)
+            before_mtime_ns = managed_pkg.stat().st_mtime_ns
+            for tmp_target, run_cwd in (
+                (managed_pkg, ext_cwd),
+                (alias_tmp, ext_cwd),
+                (dotdot_into_boot, ext_cwd),
+                (managed_pkg, managed_pkg),
+            ):
+                env = {
+                    "PATH": os.environ["PATH"],
+                    "HOME": str(home),
+                    "CODEX_HOME": str(home / ".codex"),
+                    "TMPDIR": str(tmp_target),
+                    "TEMP": str(tmp_target),
+                    "TMP": str(tmp_target),
+                    "CPP_INSTALL_DRIFT_HOME": str(home),
+                    "CPP_INSTALL_DRIFT_CHECKOUT": str(checkout),
+                }
+                for mode_args in (("--json",), ("--quiet",), ()):
+                    proc = subprocess.run(
+                        ["bash", str(SCRIPT), *mode_args],
+                        cwd=run_cwd,
+                        env=env,
+                        capture_output=True,
+                        text=True,
+                        check=False,
+                    )
+                    assert proc.returncode == 0, (perm, tmp_target, run_cwd, mode_args, proc.stderr)
+                    if mode_args == ("--json",):
+                        payload = json.loads(proc.stdout)
+                        assert payload["verdict"] == "ok", (perm, tmp_target, payload)
+                        assert payload["antigravity_skills"]["state"] == "current", payload
+                    elif mode_args == ("--quiet",):
+                        assert "Antigravity skills" not in proc.stdout, proc.stdout
+                    else:
+                        assert "INSTALL_DRIFT: ok" in proc.stdout, proc.stdout
+                    assert sorted(p.name for p in managed_pkg.iterdir()) == before
+                    assert managed_pkg.stat().st_mtime_ns == before_mtime_ns, (
+                        f"transient write mutated {managed_pkg} mtime under perm={oct(perm)} "
+                        f"TMPDIR={tmp_target} cwd={run_cwd} mode={mode_args}"
+                    )
+    finally:
+        os.chmod(managed_pkg, 0o755)
+
+    # Discriminating direct --host-check test:
+    # (a) cwd=boot + TMPDIR=alias/../boot stays clean and mutates zero bytes/mtime in boot.
+    before_mtime_ns = managed_pkg.stat().st_mtime_ns
+    sync_proc = subprocess.run(
+        [
+            sys.executable,
+            str(checkout / "scripts" / "antigravity-skill-sync.py"),
+            "--host-check",
+            "--source-root",
+            str(checkout),
+            "--home",
+            str(home),
+            "--json",
+        ],
+        cwd=managed_pkg,
+        env={"PATH": os.environ["PATH"], "HOME": str(home), "TMPDIR": dotdot_into_boot},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert sync_proc.returncode == 0, sync_proc.stderr
+    assert managed_pkg.stat().st_mtime_ns == before_mtime_ns
+
+    # (b) When NO safe system scratch fallback exists and cwd=boot, must fail closed with
+    # structured exit-4 unknown JSON WITHOUT probing cwd (boot's mtime stays unchanged).
+    sync_script_str = str(checkout / "scripts" / "antigravity-skill-sync.py")
+    fail_code = (
+        "import importlib.util, os, sys\n"
+        f"spec = importlib.util.spec_from_file_location('agy_sync', {sync_script_str!r})\n"
+        "mod = importlib.util.module_from_spec(spec)\n"
+        "spec.loader.exec_module(mod)\n"
+        "mod._SCRATCH_FALLBACKS = ()\n"
+        f"rc = mod.main(['--host-check', '--source-root', {str(checkout)!r}, '--home', {str(home)!r}, '--json'])\n"
+        "sys.exit(rc)\n"
+    )
+    fail_proc = subprocess.run(
+        [sys.executable, "-c", fail_code],
+        cwd=managed_pkg,
+        env={"PATH": os.environ["PATH"], "HOME": str(home), "TMPDIR": dotdot_into_boot},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert fail_proc.returncode == 4, (fail_proc.returncode, fail_proc.stdout, fail_proc.stderr)
+    assert "Traceback" not in fail_proc.stderr
+    fail_doc = json.loads(fail_proc.stdout)
+    assert fail_doc["exit_code"] == 4
+    assert fail_doc["results"][0]["after"]["state"] == "unknown"
+    assert managed_pkg.stat().st_mtime_ns == before_mtime_ns, "cwd=boot was probed when no safe scratch existed"
+

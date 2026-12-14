@@ -1,0 +1,1290 @@
+"""Tests for read-only local Qwen runner (lib/qwen_run.py, scripts/qwen-run.py, #2062)."""
+from __future__ import annotations
+
+import http.server
+import json
+import os
+import re
+import shutil
+import socket
+import stat
+import subprocess
+import sys
+import threading
+import time
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+SCRIPT = ROOT / "scripts" / "qwen-run.py"
+FAKE_TMPL = (ROOT / "controls" / "qwen-run" / "fake-qwen.py.tmpl").read_text(encoding="utf-8")
+sys.path.insert(0, str(ROOT))
+
+from lib import qwen_run  # noqa: E402
+
+
+def _git(repo: Path, *args: str) -> str:
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull)
+    proc = subprocess.run(
+        ["git", "-c", "core.hooksPath=/dev/null", "-c", "commit.gpgsign=false", "-C", str(repo), *args],
+        capture_output=True,
+        text=True,
+        env=env,
+        check=True,
+    )
+    return proc.stdout.strip()
+
+
+def _make_repo(tmp_path: Path, name: str = "repo") -> Path:
+    repo = tmp_path / name
+    repo.mkdir()
+    _git(repo, "init", "-q", "-b", "main")
+    _git(repo, "config", "user.name", "Test")
+    _git(repo, "config", "user.email", "test@example.invalid")
+    (repo / "app.py").write_text("def add(a, b):\n    return a + b\n", encoding="utf-8")
+    _git(repo, "add", "app.py")
+    _git(repo, "commit", "-qm", "base")
+    return repo
+
+
+def _make_fake_qwen(tmp_path: Path, scenario: dict, name: str = "fakeqwen") -> Path:
+    d = tmp_path / name
+    d.mkdir(exist_ok=True)
+    exe = d / "qwen"
+    exe.write_text(FAKE_TMPL.replace("{python}", sys.executable, 1), encoding="utf-8")
+    exe.chmod(0o755)
+    (d / "scenario.json").write_text(json.dumps(scenario), encoding="utf-8")
+    return d
+
+
+class _StubOllama:
+    def __init__(
+        self,
+        *,
+        version_status: int = 200,
+        version_body: bytes = b'{"version":"0.40.21"}',
+        tags_status: int = 200,
+        tags_body: bytes | None = None,
+        models: list[str] | None = None,
+        version_delay: float = 0.0,
+        tags_delay: float = 0.0,
+    ) -> None:
+        if tags_body is None:
+            names = ["qwen4-code:latest", "qwen4:35b-a3b"] if models is None else models
+            tags_body = json.dumps({"models": [{"name": m} for m in names]}).encode("utf-8")
+        self._v_status = version_status
+        self._v_body = version_body
+        self._t_status = tags_status
+        self._t_body = tags_body
+        self._v_delay = version_delay
+        self._t_delay = tags_delay
+        outer = self
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self) -> None:  # noqa: N802
+                if self.path.startswith("/api/version"):
+                    if outer._v_delay > 0:
+                        time.sleep(outer._v_delay)
+                    status, body = outer._v_status, outer._v_body
+                else:
+                    if outer._t_delay > 0:
+                        time.sleep(outer._t_delay)
+                    status, body = outer._t_status, outer._t_body
+                self.send_response(status)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                try:
+                    self.wfile.write(body)
+                except OSError:
+                    pass
+
+            def log_message(self, *args: object) -> None:
+                pass
+
+        self.server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+
+    @property
+    def port(self) -> int:
+        return int(self.server.server_address[1])
+
+    def __enter__(self) -> _StubOllama:
+        self.thread.start()
+        return self
+
+    def __exit__(self, *args: object) -> None:
+        self.server.shutdown()
+
+
+def _closed_port() -> int:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.bind(("127.0.0.1", 0))
+        return int(sock.getsockname()[1])
+
+
+def _run_cli(
+    args: list[str],
+    *,
+    stdin: str = "question\n",
+    env: dict[str, str],
+    cwd: Path | None = None,
+) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [sys.executable, str(SCRIPT), *args],
+        input=stdin,
+        text=True,
+        capture_output=True,
+        env=env,
+        cwd=cwd or ROOT,
+        check=False,
+        timeout=30,
+    )
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git is required")
+def test_ask_succeeds_withholds_endpoint_and_filters_child_env(tmp_path: Path) -> None:
+    repo = _make_repo(tmp_path)
+    fake_dir = _make_fake_qwen(
+        tmp_path, {"actions": [{"tool": "read_file"}], "answer": "Safe read-only answer."}
+    )
+    out = tmp_path / "packet.json"
+    marker = "secret-qwen-userinfo-marker"
+    with _StubOllama() as stub:
+        endpoint = f"http://user:{marker}@127.0.0.1:{stub.port}"
+        env = {
+            "PATH": f"{fake_dir}{os.pathsep}{os.environ.get('PATH', '')}",
+            "HOME": str(tmp_path / "home"),
+            "QWEN_OLLAMA_URL": endpoint,
+            "QWEN_MODEL": "qwen4-code:latest",
+            "QWEN_FORCE_SANDBOX": "0",
+            "ANTHROPIC_API_KEY": "sk-ant-never-leak",
+            "OPENAI_API_KEY": "sk-openai-never-leak",
+            "GH_TOKEN": "ghp_never_leak",
+        }
+        (tmp_path / "home").mkdir()
+        proc = _run_cli(
+            ["ask", "--root", str(repo), "--file", "app.py", "--output", str(out)],
+            stdin="What does app.py do?\n",
+            env=env,
+            cwd=tmp_path,
+        )
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert "QWEN_RUN: answered;" in proc.stdout
+    assert "local-only (no-web)" in proc.stdout
+    combined = proc.stdout + proc.stderr + out.read_text(encoding="utf-8")
+    assert marker not in combined
+    assert f"127.0.0.1:{stub.port}" not in combined
+
+    pkt = json.loads(out.read_text(encoding="utf-8"))
+    assert pkt["schema"] == "qwen-run/1"
+    assert pkt["model"] == "qwen4-code:latest"
+    assert pkt["server"] == "configured QWEN_OLLAMA_URL (value withheld)"
+    assert pkt["network"] == "local-only (no-web)"
+    assert pkt["provenance"] == "local-ollama-advisory"
+    assert pkt["read_only_proof"]["checkout_unchanged"] is True
+    assert pkt["read_only_proof"]["snapshot_unchanged"] is True
+    assert (out.stat().st_mode & 0o777) == 0o600
+
+    # Verify child env allowlist stripped all unrelated credentials.
+    rec = json.loads((fake_dir / "record.json").read_text(encoding="utf-8"))
+    for secret_var in ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GH_TOKEN", "QWEN_OLLAMA_URL"):
+        assert secret_var not in rec["env"]
+    assert "--bare" in rec["argv"]
+    assert "--chat-recording=false" in rec["argv"]
+    assert "--approval-mode" in rec["argv"] and "plan" in rec["argv"]
+
+    # Validate subcommand accepts the packet cleanly.
+    val = _run_cli(["validate", "--input", str(out)], env=env)
+    assert val.returncode == 0 and "QWEN_RUN: packet valid" in val.stdout
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git is required")
+def test_unreachable_server_and_missing_model_fail_fast_and_withhold_url(tmp_path: Path) -> None:
+    repo = _make_repo(tmp_path)
+    fake_dir = _make_fake_qwen(tmp_path, {"answer": "NEVER"})
+    home = tmp_path / "home"
+    home.mkdir()
+    marker = "secret-unreachable-2062"
+
+    # 1. Unreachable server fails fast (< 3s) without launching qwen or leaking URL.
+    closed = _closed_port()
+    ep_closed = f"http://user:{marker}@127.0.0.1:{closed}"
+    env_closed = {
+        "PATH": f"{fake_dir}{os.pathsep}{os.environ.get('PATH', '')}",
+        "HOME": str(home),
+        "QWEN_OLLAMA_URL": ep_closed,
+        "QWEN_MODEL": "qwen4-code:latest",
+    }
+    t0 = time.monotonic()
+    p1 = _run_cli(
+        ["ask", "--root", str(repo), "--output", str(tmp_path / "p1.json"), "--health-timeout", "2"],
+        env=env_closed,
+    )
+    elapsed = time.monotonic() - t0
+    assert p1.returncode == 3
+    assert elapsed < 4.0, f"unreachable refusal took too long: {elapsed:.2f}s"
+    assert "Ollama server is unreachable" in p1.stderr
+    assert marker not in (p1.stdout + p1.stderr)
+    assert f"127.0.0.1:{closed}" not in (p1.stdout + p1.stderr)
+    assert not (fake_dir / "record.json").exists(), "qwen must not launch when server is unreachable"
+
+    # 2. Missing model fails fast by name, lists served models, withholds URL.
+    with _StubOllama(models=["qwen4:35b-a3b"]) as stub:
+        ep = f"http://user:{marker}@127.0.0.1:{stub.port}"
+        env_miss = {**env_closed, "QWEN_OLLAMA_URL": ep, "QWEN_MODEL": "qwen-missing:latest"}
+        p2 = _run_cli(
+            ["ask", "--root", str(repo), "--output", str(tmp_path / "p2.json")],
+            env=env_miss,
+        )
+    assert p2.returncode == 3
+    assert "model 'qwen-missing:latest' is missing" in p2.stderr
+    assert "qwen4:35b-a3b" in p2.stderr
+    assert marker not in (p2.stdout + p2.stderr)
+    assert f"127.0.0.1:{stub.port}" not in (p2.stdout + p2.stderr)
+
+    # 3. Malformed /api/tags JSON fails closed under PYTHONOPTIMIZE=1.
+    with _StubOllama(tags_body=b'{"models": [null, {"name": 42}]}') as stub:
+        ep = f"http://user:{marker}@127.0.0.1:{stub.port}"
+        env_bad = {**env_closed, "QWEN_OLLAMA_URL": ep, "PYTHONOPTIMIZE": "1"}
+        p3 = _run_cli(
+            ["ask", "--root", str(repo), "--output", str(tmp_path / "p3.json")],
+            env=env_bad,
+        )
+    assert p3.returncode == 3
+    assert "malformed model entry" in p3.stderr
+    assert marker not in (p3.stdout + p3.stderr)
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git is required")
+def test_code_review_validates_findings_schema_and_refuses_dirty_checkout(tmp_path: Path) -> None:
+    repo = _make_repo(tmp_path)
+    _git(repo, "checkout", "-qb", "feature")
+    (repo / "app.py").write_text("def add(a, b):\n    return a - b\n", encoding="utf-8")
+    _git(repo, "commit", "-qam", "introduce bug")
+
+    review_answer = (
+        "## Findings\n\n"
+        "### [HIGH] add subtracts instead of adding\n\n"
+        "- Kind: correctness\n"
+        "- File: app.py:2\n"
+        "- Issue: `add(a, b)` returns `a - b` instead of `a + b`.\n"
+        "- Suggestion: Restore `return a + b`.\n"
+    )
+    fake_dir = _make_fake_qwen(tmp_path, {"actions": [{"tool": "read_file"}], "answer": review_answer})
+    home = tmp_path / "home"
+    home.mkdir()
+    with _StubOllama() as stub:
+        env = {
+            "PATH": f"{fake_dir}{os.pathsep}{os.environ.get('PATH', '')}",
+            "HOME": str(home),
+            "QWEN_OLLAMA_URL": f"http://127.0.0.1:{stub.port}",
+            "QWEN_FORCE_SANDBOX": "0",
+        }
+        out = tmp_path / "review.json"
+        proc = _run_cli(
+            ["code-review", "--root", str(repo), "--base", "main", "--output", str(out)],
+            stdin="Issue: ensure add sums inputs.\n",
+            env=env,
+        )
+        assert proc.returncode == 0, proc.stderr
+        pkt = json.loads(out.read_text(encoding="utf-8"))
+        assert qwen_run.validate_findings_format(pkt["answer"])
+        assert qwen_run.validate_findings_format("## Findings\n\nNone - no defects found.\n")
+        # Same heading anchor checked by scripts/counter-model-receipt.py.
+        assert re.search(r"^## Findings[ \t]*$", pkt["answer"], re.M)
+        assert pkt["source"]["base"] == "main" and pkt["source"]["patch_sha256"]
+
+        # Dirty checkout is refused for code-review.
+        (repo / "app.py").write_text("dirty\n", encoding="utf-8")
+        p_dirty = _run_cli(
+            ["code-review", "--root", str(repo), "--base", "main", "--output", str(tmp_path / "dirty.json")],
+            stdin="context\n",
+            env=env,
+        )
+        assert p_dirty.returncode == 3
+        assert "uncommitted or untracked" in p_dirty.stderr
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git is required")
+def test_scratch_and_output_physical_first_and_lexical_containment(tmp_path: Path) -> None:
+    repo = _make_repo(tmp_path)
+    sub = repo / "sub"
+    sub.mkdir()
+    alias = tmp_path / "alias-to-sub"
+    alias.symlink_to(sub, target_is_directory=True)
+
+    # Physical-first check catches `alias/..` (normpath collapses to tmp_path, realpath lands inside repo!).
+    with pytest.raises(qwen_run.Refused, match="inside the checkout"):
+        qwen_run.scratch_parent(repo, parent_env={"TMPDIR": f"{alias}/.."})
+    with pytest.raises(qwen_run.Refused, match="inside the checkout"):
+        qwen_run.scratch_parent(repo, parent_env={"TMPDIR": str(repo / ".git")})
+
+    # When cwd is inside repo and no safe fallback exists, scratch_parent refuses WITHOUT probing cwd!
+    before_mtime = repo.stat().st_mtime_ns
+    old_cwd = os.getcwd()
+    try:
+        os.chdir(repo)
+        with pytest.raises(qwen_run.Refused, match="no safe writable scratch directory"):
+            qwen_run.scratch_parent(repo, parent_env={}, fallbacks=())
+    finally:
+        os.chdir(old_cwd)
+    assert repo.stat().st_mtime_ns == before_mtime
+
+    # Output path inside checkout, git dir, or via symlink alias is refused.
+    for bad_out in (repo / "out.json", repo / ".git" / "out.json", alias / "out.json"):
+        with pytest.raises(qwen_run.Refused, match="inside the checkout"):
+            qwen_run.check_output(bad_out, repo)
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git is required")
+def test_read_only_layers_refuse_planted_write_and_stream_violations(tmp_path: Path) -> None:
+    repo = _make_repo(tmp_path)
+    with _StubOllama() as stub:
+        ep = f"http://127.0.0.1:{stub.port}"
+        # 1. Policy layer disabled + planted write -> observation layer still refuses!
+        fake_w = _make_fake_qwen(
+            tmp_path,
+            {
+                "actions": [
+                    {
+                        "tool": "read_file",
+                        "write_path": str(repo / "app.py"),
+                        "ignore_policy": True,
+                        "content": "MUTATED",
+                    }
+                ],
+                "answer": "WROTE",
+            },
+            name="fake-write",
+        )
+        plan = qwen_run.Plan(
+            command="ask",
+            root=repo,
+            prompt_text="question",
+            qwen=str(fake_w / "qwen"),
+            endpoint=ep,
+            model="qwen4-code:latest",
+            layers=frozenset({"observation", "stream"}),
+        )
+        with pytest.raises(qwen_run.Refused, match="source checkout changed"):
+            qwen_run.run(plan, parent_env={"PATH": os.environ["PATH"], "HOME": str(tmp_path)})
+        assert (repo / "app.py").read_text(encoding="utf-8") == "MUTATED"
+        _git(repo, "checkout", "--", "app.py")
+
+        # 2. Stream layer catches completed non-read tool even with observation layer removed.
+        fake_nr = _make_fake_qwen(
+            tmp_path,
+            {"actions": [{"tool": "write_file", "ignore_policy": True, "is_error": False}], "answer": "OK"},
+            name="fake-nonread",
+        )
+        plan_nr = qwen_run.Plan(
+            command="ask",
+            root=repo,
+            prompt_text="question",
+            qwen=str(fake_nr / "qwen"),
+            endpoint=ep,
+            model="qwen4-code:latest",
+            layers=frozenset({"stream"}),
+        )
+        with pytest.raises(qwen_run.Refused, match="write_file: non-read tool completed"):
+            qwen_run.run(plan_nr, parent_env={"PATH": os.environ["PATH"], "HOME": str(tmp_path)})
+
+
+def test_parse_stream_hardening_and_recursion_error_under_pythonoptimize() -> None:
+    # Deeply nested JSON must raise Refused (not RecursionError).
+    deep = "[" * 5000 + "]" * 5000
+    with pytest.raises(qwen_run.Refused, match="not valid JSON lines"):
+        qwen_run.parse_stream(deep, expected_model="qwen4-code:latest")
+
+    # Model mismatch refused.
+    stream_mismatch = "\n".join(
+        [
+            json.dumps(
+                {
+                    "type": "system",
+                    "subtype": "init",
+                    "session_id": "s1",
+                    "model": "other-model:latest",
+                    "permission_mode": "plan",
+                }
+            ),
+            json.dumps(
+                {
+                    "type": "result",
+                    "subtype": "success",
+                    "session_id": "s1",
+                    "is_error": False,
+                    "result": "ok",
+                }
+            ),
+        ]
+    )
+    with pytest.raises(qwen_run.Refused, match="does not match requested"):
+        qwen_run.parse_stream(stream_mismatch, expected_model="qwen4-code:latest")
+
+    # Unfinished tool call refused.
+    stream_unfinished = "\n".join(
+        [
+            json.dumps(
+                {
+                    "type": "system",
+                    "subtype": "init",
+                    "session_id": "s1",
+                    "model": "qwen4-code:latest",
+                    "permission_mode": "plan",
+                }
+            ),
+            json.dumps(
+                {
+                    "type": "assistant",
+                    "session_id": "s1",
+                    "message": {
+                        "model": "qwen4-code:latest",
+                        "content": [{"type": "tool_use", "id": "t1", "name": "read_file", "input": {}}],
+                    },
+                }
+            ),
+            json.dumps(
+                {
+                    "type": "result",
+                    "subtype": "success",
+                    "session_id": "s1",
+                    "is_error": False,
+                    "result": "ok",
+                }
+            ),
+        ]
+    )
+    with pytest.raises(qwen_run.Refused, match="never finished"):
+        qwen_run.parse_stream(stream_unfinished, expected_model="qwen4-code:latest")
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git is required")
+def test_missing_qwen_binary_and_receipt_and_bad_timeout_refused(tmp_path: Path) -> None:
+    repo = _make_repo(tmp_path)
+    empty_bin = tmp_path / "empty-bin"
+    empty_bin.mkdir()
+    assert shutil.which("qwen", path=str(empty_bin)) is None
+    env = {"PATH": str(empty_bin), "HOME": str(tmp_path)}
+
+    # Missing qwen refused cleanly.
+    with pytest.raises(qwen_run.Refused, match="qwen CLI not found"):
+        qwen_run.resolve_qwen(None, env)
+
+    # --receipt refused by name before anything runs.
+    p_rec = _run_cli(["ask", "--root", str(repo), "--output", str(tmp_path / "r.json"), "--receipt"], env=env)
+    assert p_rec.returncode == 3 and "--receipt:" in p_rec.stderr
+
+    # Non-finite --health-timeout nan refused.
+    p_nan = _run_cli(
+        ["ask", "--root", str(repo), "--output", str(tmp_path / "n.json"), "--health-timeout", "nan"], env=env
+    )
+    assert p_nan.returncode == 3 and "finite" in p_nan.stderr
+
+    # --file traversal refused.
+    with pytest.raises(qwen_run.Refused, match="invalid --file path"):
+        qwen_run._validate_context_files(("../secret.txt",))
+
+
+def test_qwen_ask_code_review_and_help_command_docs_contract() -> None:
+    ask_doc = (ROOT / ".claude/commands/qwen/ask.md").read_text(encoding="utf-8")
+    rev_doc = (ROOT / ".claude/commands/qwen/code_review.md").read_text(encoding="utf-8")
+    help_doc = (ROOT / ".claude/commands/qwen/help.md").read_text(encoding="utf-8")
+
+    assert "qwen-run.py ask" in ask_doc and "no-web" in ask_doc and "value withheld" in ask_doc
+    assert "qwen-run.py code-review" in rev_doc and "## Findings" in rev_doc and "no-web" in rev_doc
+    assert "/qwen:ask" in help_doc and "/qwen:code_review" in help_doc
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git is required")
+def test_endpoint_redaction_past_truncation_and_across_all_outputs(tmp_path: Path) -> None:
+    # 1. Direct redaction covers URL, netloc, host:port, case-insensitive hostname, and userinfo.
+    ep = "http://secretuser:pw%23marker@OLLAMA.SECRET.INTERNAL:11434"
+    lbl = "configured QWEN_OLLAMA_URL (value withheld)"
+    raw = (
+        f"url={ep} upper=OLLAMA.SECRET.INTERNAL:11434 lower=ollama.secret.internal "
+        "mixed=Ollama.Secret.Internal user=secretuser enc=pw%23marker dec=pw#marker"
+    )
+    redacted = qwen_run._redact_endpoint(raw, ep, lbl)
+    for forbidden in (
+        "secretuser",
+        "pw%23marker",
+        "pw#marker",
+        "ollama.secret.internal",
+        "OLLAMA.SECRET.INTERNAL",
+        "Ollama.Secret.Internal",
+        ":11434",
+    ):
+        assert forbidden not in redacted, redacted
+    assert lbl in redacted
+    # Idempotent even when endpoint uses localhost and label mentions localhost.
+    lbl_local = "default localhost Ollama (value withheld)"
+    assert qwen_run._redact_endpoint(lbl_local, "http://localhost:11434", lbl_local) == lbl_local
+
+    # Malformed endpoint URL ValueError emits withheld-value Refused without echoing endpoint.
+    for bad_ep in ("http://secretuser:pw-bad@host.invalid:notaport", "http://[::1"):
+        with pytest.raises(qwen_run.Refused) as exc_info:
+            qwen_run._resolve_endpoint(
+                qwen_run.Plan(command="ask", root=tmp_path, prompt_text="q", endpoint=bad_ep),
+                {},
+            )
+        assert "value withheld" in str(exc_info.value)
+        assert "pw-bad" not in str(exc_info.value)
+        assert "notaport" not in str(exc_info.value)
+
+    # 2. End-to-end: stderr echoes endpoint both early AND past byte 300; source.root & answer redact secrets.
+    pw = "super-secret-pw-2062"
+    repo = _make_repo(tmp_path, name=f"repo-{pw}")
+    home = tmp_path / "home"
+    home.mkdir()
+    with _StubOllama(models=["qwen4-code:latest", f"qwen-leak-{pw}:latest"]) as stub:
+        endpoint = f"http://secretuser:{pw}@127.0.0.1:{stub.port}"
+        # 2a. Non-zero exit with secret straddling and past byte 300 in stderr.
+        fake_err = _make_fake_qwen(
+            tmp_path,
+            {
+                "exit_code": 1,
+                "stderr": (
+                    f"early {endpoint} " + ("x" * 290) + f" tail http://127.0.0.1:{stub.port} {pw} secretuser"
+                ),
+            },
+            name="fake-err",
+        )
+        env_err = {
+            "PATH": f"{fake_err}{os.pathsep}{os.environ.get('PATH', '')}",
+            "HOME": str(home),
+            "QWEN_OLLAMA_URL": endpoint,
+            "QWEN_MODEL": "qwen4-code:latest",
+            "QWEN_FORCE_SANDBOX": "0",
+        }
+        p_err = _run_cli(["ask", "--root", str(repo), "--output", str(tmp_path / "err.json")], env=env_err)
+        assert p_err.returncode == 3
+        for forbidden in (pw, "secretuser", f"127.0.0.1:{stub.port}"):
+            assert forbidden not in (p_err.stdout + p_err.stderr)
+
+        # 2b. Missing-model refusal redacts secret even if echoed in server's /api/tags model list.
+        env_miss = {**env_err, "QWEN_MODEL": "missing:latest"}
+        p_miss = _run_cli(["ask", "--root", str(repo), "--output", str(tmp_path / "miss.json")], env=env_miss)
+        assert p_miss.returncode == 3
+        assert pw not in (p_miss.stdout + p_miss.stderr)
+
+        # 2c. Successful run redacts secret echoed in answer, session_id, source.root, and distinct tool IDs.
+        fake_echo = _make_fake_qwen(
+            tmp_path,
+            {
+                "session_id": f"sess-{pw}-127.0.0.1:{stub.port}",
+                "actions": [
+                    {"tool": "read_file", "id": f"call-{endpoint}"},
+                    {"tool": "glob", "id": f"call-127.0.0.1:{stub.port}"},
+                ],
+                "answer": f"Connected to {endpoint} as secretuser with {pw} at 127.0.0.1:{stub.port}",
+            },
+            name="fake-echo",
+        )
+        out_ok = tmp_path / "ok.json"
+        env_ok = {
+            **env_err,
+            "PATH": f"{fake_echo}{os.pathsep}{os.environ.get('PATH', '')}",
+        }
+        p_ok = _run_cli(["ask", "--root", str(repo), "--output", str(out_ok)], env=env_ok)
+        assert p_ok.returncode == 0, p_ok.stderr
+        combined = p_ok.stdout + p_ok.stderr + out_ok.read_text(encoding="utf-8")
+        for forbidden in (pw, "secretuser", f"127.0.0.1:{stub.port}"):
+            assert forbidden not in combined
+        pkt_ok = json.loads(out_ok.read_text(encoding="utf-8"))
+        qwen_run.validate_packet(pkt_ok)
+        tool_ids = [t["id"] for t in pkt_ok["tools"]]
+        assert len(tool_ids) == 2 and len(set(tool_ids)) == 2
+        val_ok = _run_cli(["validate", "--input", str(out_ok)], env=env_ok)
+        assert val_ok.returncode == 0, val_ok.stderr
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git is required")
+def test_source_fingerprint_detects_mode_untracked_and_git_metadata_in_repo_and_worktree(
+    tmp_path: Path,
+) -> None:
+    repo = _make_repo(tmp_path)
+    pkg_dir = repo / "pkg"
+    pkg_dir.mkdir()
+    (pkg_dir / "mod.py").write_text("x = 1\n", encoding="utf-8")
+    _git(repo, "add", "pkg/mod.py")
+    _git(repo, "commit", "-qm", "add pkg")
+    untracked = repo / "scratch.txt"
+    untracked.write_text("v1\n", encoding="utf-8")
+    empty_dir = repo / "empty_dir"
+    empty_dir.mkdir()
+
+    # Minimal git-init templates (e.g. CI containers) may omit .git/description or
+    # .git/info/exclude; seed them explicitly before capturing the baseline fingerprint.
+    (repo / ".git" / "info").mkdir(parents=True, exist_ok=True)
+    if not (repo / ".git" / "description").exists():
+        (repo / ".git" / "description").write_text("initial description\n", encoding="utf-8")
+    if not (repo / ".git" / "info" / "exclude").exists():
+        (repo / ".git" / "info" / "exclude").write_text("# initial exclude\n", encoding="utf-8")
+
+    # Normalize modes explicitly so transitions are discriminating even under umask 077.
+    os.chmod(repo, 0o755)
+    os.chmod(pkg_dir, 0o755)
+    os.chmod(empty_dir, 0o755)
+    os.chmod(repo / "app.py", 0o644)
+    os.chmod(untracked, 0o644)
+    assert stat.S_IMODE(repo.stat().st_mode) == 0o755
+    assert stat.S_IMODE(pkg_dir.stat().st_mode) == 0o755
+    assert stat.S_IMODE(empty_dir.stat().st_mode) == 0o755
+    assert stat.S_IMODE((repo / "app.py").stat().st_mode) == 0o644
+    assert stat.S_IMODE(untracked.stat().st_mode) == 0o644
+
+    base_fp = qwen_run.source_fingerprint(repo)
+    assert qwen_run.source_fingerprint(repo) == base_fp
+
+    # 1. Tracked file mode change (0644 -> 0600) must change fingerprint.
+    os.chmod(repo / "app.py", 0o600)
+    try:
+        assert qwen_run.source_fingerprint(repo) != base_fp
+    finally:
+        os.chmod(repo / "app.py", 0o644)
+    assert qwen_run.source_fingerprint(repo) == base_fp
+
+    # 1b. Directory mode changes on checkout root, tracked parent dir, and empty dir (0755 -> 0700).
+    for target_dir in (repo, pkg_dir, empty_dir):
+        os.chmod(target_dir, 0o700)
+        try:
+            assert qwen_run.source_fingerprint(repo) != base_fp, f"dir mode change missed: {target_dir}"
+        finally:
+            os.chmod(target_dir, 0o755)
+        assert qwen_run.source_fingerprint(repo) == base_fp
+
+    # 1c. Unreadable write-only regular file (0200) and unreadable untracked dir (0300) fail closed.
+    if os.geteuid() != 0:
+        os.chmod(untracked, 0o200)
+        try:
+            with pytest.raises(qwen_run.Refused, match="cannot read file"):
+                qwen_run.source_fingerprint(repo)
+        finally:
+            os.chmod(untracked, 0o644)
+        assert qwen_run.source_fingerprint(repo) == base_fp
+
+        unreadable_dir = repo / "unreadable_dir"
+        unreadable_dir.mkdir()
+        os.chmod(unreadable_dir, 0o300)
+        try:
+            with pytest.raises(qwen_run.Refused, match="cannot traverse checkout directory"):
+                qwen_run.source_fingerprint(repo)
+        finally:
+            os.chmod(unreadable_dir, 0o755)
+            unreadable_dir.rmdir()
+        assert qwen_run.source_fingerprint(repo) == base_fp
+
+    # 2. Existing untracked file content mutation must change fingerprint.
+    untracked.write_text("v2\n", encoding="utf-8")
+    assert qwen_run.source_fingerprint(repo) != base_fp
+    untracked.write_text("v1\n", encoding="utf-8")
+    assert qwen_run.source_fingerprint(repo) == base_fp
+
+    # 3. .git/description and .git/info/exclude mutations must change fingerprint.
+    for rel in (".git/description", ".git/info/exclude"):
+        meta_file = repo / rel
+        orig = meta_file.read_bytes()
+        try:
+            meta_file.write_bytes(orig + b"\n# mutated\n")
+            assert qwen_run.source_fingerprint(repo) != base_fp, f"{rel} mutation missed"
+        finally:
+            meta_file.write_bytes(orig)
+        assert qwen_run.source_fingerprint(repo) == base_fp
+
+    # 4. Linked worktree: detects common .git metadata, worktree gitdir, mode, and untracked changes.
+    wt = tmp_path / "wt"
+    _git(repo, "worktree", "add", "-q", "-b", "wt-branch", str(wt))
+    wt_untracked = wt / "note.txt"
+    wt_untracked.write_text("alpha\n", encoding="utf-8")
+    wt_fp = qwen_run.source_fingerprint(wt)
+    assert qwen_run.source_fingerprint(wt) == wt_fp
+
+    # Mutate common .git/description from outside.
+    desc = repo / ".git" / "description"
+    orig_desc = desc.read_bytes()
+    try:
+        desc.write_bytes(orig_desc + b"\n# wt-mutated\n")
+        assert qwen_run.source_fingerprint(wt) != wt_fp
+    finally:
+        desc.write_bytes(orig_desc)
+    assert qwen_run.source_fingerprint(wt) == wt_fp
+
+    # Mutate worktree-specific metadata file.
+    wt_gitdir = Path(_git(wt, "rev-parse", "--absolute-git-dir"))
+    marker_file = wt_gitdir / "extra-meta"
+    try:
+        marker_file.write_text("touched\n", encoding="utf-8")
+        assert qwen_run.source_fingerprint(wt) != wt_fp
+    finally:
+        marker_file.unlink(missing_ok=True)
+    assert qwen_run.source_fingerprint(wt) == wt_fp
+
+    # Mutate existing untracked file in worktree.
+    wt_untracked.write_text("beta\n", encoding="utf-8")
+    assert qwen_run.source_fingerprint(wt) != wt_fp
+
+
+def test_parse_stream_strict_model_identity_and_envelope() -> None:
+    def _mk_stream(init_obj: dict, extra_events: list[dict], res_obj: dict | None = None) -> str:
+        res = res_obj or {
+            "type": "result",
+            "subtype": "success",
+            "session_id": "s1",
+            "is_error": False,
+            "result": "ok",
+        }
+        return "\n".join(json.dumps(e) for e in [init_obj, *extra_events, res])
+
+    valid_init = {
+        "type": "system",
+        "subtype": "init",
+        "session_id": "s1",
+        "model": "qwen4-code:latest",
+        "permission_mode": "plan",
+    }
+
+    # 1. Missing/None/empty/non-string init model must fail closed.
+    for bad_model in (None, "", "   ", [], {}):
+        with pytest.raises(qwen_run.Refused, match="missing valid model"):
+            qwen_run.parse_stream(
+                _mk_stream({**valid_init, "model": bad_model}, []),
+                expected_model="qwen4-code:latest",
+            )
+
+    # 2. Missing/None/empty/non-string assistant model must fail closed.
+    for bad_model in (None, "", [], {}):
+        ev = {"type": "assistant", "session_id": "s1", "message": {"model": bad_model, "content": []}}
+        with pytest.raises(qwen_run.Refused, match="missing valid model"):
+            qwen_run.parse_stream(_mk_stream(valid_init, [ev]), expected_model="qwen4-code:latest")
+
+    # 3. Unrecognized event type refused.
+    with pytest.raises(qwen_run.Refused, match="unrecognised event type"):
+        qwen_run.parse_stream(
+            _mk_stream(valid_init, [{"type": "debug", "session_id": "s1"}]),
+            expected_model="qwen4-code:latest",
+        )
+
+    # 4. Object-shaped content on assistant and user refused.
+    with pytest.raises(qwen_run.Refused, match="content must be a list"):
+        qwen_run.parse_stream(
+            _mk_stream(
+                valid_init,
+                [{"type": "assistant", "session_id": "s1", "message": {"model": "qwen4-code:latest", "content": {}}}],
+            ),
+            expected_model="qwen4-code:latest",
+        )
+    with pytest.raises(qwen_run.Refused, match="content must be a list"):
+        qwen_run.parse_stream(
+            _mk_stream(valid_init, [{"type": "user", "session_id": "s1", "message": {"content": {}}}]),
+            expected_model="qwen4-code:latest",
+        )
+
+    # 5. Non-boolean is_error on tool_result and result refused.
+    tu = {
+        "type": "assistant",
+        "session_id": "s1",
+        "message": {
+            "model": "qwen4-code:latest",
+            "content": [{"type": "tool_use", "id": "t1", "name": "write_file", "input": {}}],
+        },
+    }
+    tr_str = {
+        "type": "user",
+        "session_id": "s1",
+        "message": {"content": [{"type": "tool_result", "tool_use_id": "t1", "is_error": "true"}]},
+    }
+    with pytest.raises(qwen_run.Refused, match="boolean is_error"):
+        qwen_run.parse_stream(_mk_stream(valid_init, [tu, tr_str]), expected_model="qwen4-code:latest")
+    with pytest.raises(qwen_run.Refused, match="is_error must be boolean"):
+        qwen_run.parse_stream(
+            _mk_stream(
+                valid_init,
+                [],
+                {"type": "result", "subtype": "success", "session_id": "s1", "is_error": "false", "result": "ok"},
+            ),
+            expected_model="qwen4-code:latest",
+        )
+
+    # 6. Duplicate JSON keys in stream event refused.
+    dup_stream = (
+        json.dumps(valid_init)
+        + "\n"
+        + '{"type":"result","subtype":"success","session_id":"s1","is_error":true,"is_error":false,"result":"ok"}\n'
+    )
+    with pytest.raises(qwen_run.Refused, match="not valid JSON lines"):
+        qwen_run.parse_stream(dup_stream, expected_model="qwen4-code:latest")
+
+    # 7. Strict content-block types per role and mandatory explicit boolean is_error.
+    # Valid thinking + text in assistant is accepted.
+    thinking_ev = {
+        "type": "assistant",
+        "session_id": "s1",
+        "message": {
+            "model": "qwen4-code:latest",
+            "content": [{"type": "thinking", "thinking": "checking"}, {"type": "text", "text": "ok"}],
+        },
+    }
+    thinking_res = qwen_run.parse_stream(
+        _mk_stream(valid_init, [thinking_ev]), expected_model="qwen4-code:latest"
+    )
+    assert thinking_res["tools"] == []
+
+    # tool_result or unknown block smuggled into assistant refused.
+    for bad_blk in ({"type": "tool_result", "tool_use_id": "t1", "is_error": False}, {"type": "shell_exec"}):
+        bad_asst = {
+            "type": "assistant",
+            "session_id": "s1",
+            "message": {"model": "qwen4-code:latest", "content": [bad_blk]},
+        }
+        with pytest.raises(qwen_run.Refused, match="unsupported content block type"):
+            qwen_run.parse_stream(_mk_stream(valid_init, [bad_asst]), expected_model="qwen4-code:latest")
+
+    # tool_use or unknown block smuggled into user refused.
+    for bad_blk in ({"type": "tool_use", "id": "t9", "name": "read_file"}, {"type": "custom_tool"}):
+        bad_usr = {"type": "user", "session_id": "s1", "message": {"content": [bad_blk]}}
+        with pytest.raises(qwen_run.Refused, match="unsupported content block type"):
+            qwen_run.parse_stream(_mk_stream(valid_init, [bad_usr]), expected_model="qwen4-code:latest")
+
+    # tool_result missing explicit is_error refused (never silently defaults to False).
+    tr_missing = {
+        "type": "user",
+        "session_id": "s1",
+        "message": {"content": [{"type": "tool_result", "tool_use_id": "t1"}]},
+    }
+    with pytest.raises(qwen_run.Refused, match="missing explicit boolean is_error"):
+        qwen_run.parse_stream(_mk_stream(valid_init, [tu, tr_missing]), expected_model="qwen4-code:latest")
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git is required")
+def test_code_review_canonical_findings_schema_and_receipt_parser_parity(tmp_path: Path) -> None:
+    receipt_script = ROOT / "scripts" / "counter-model-receipt.py"
+    samples = [
+        (
+            "## Findings\n\n### [CRITICAL] SQL injection in login\n\n- Kind: security\n- File: a.py:1\n",
+            "findings",
+            True,
+        ),
+        ("## Findings\n\nNone - no defects found.\n", "clean", True),
+        (
+            "## Findings\n\n### [MEDIUM] Quotes markdown\n\n```md\n## Example\n```\n\n"
+            "### [HIGH] Second finding survives fence\n\n- Kind: correctness\n",
+            "findings",
+            True,
+        ),
+        ("## Findings\n\nlooks good to me\n", "unparseable", False),
+        ("## Findings\n\nNone - no defects found.\n\n- **MEDIUM - a.py:1**: missed check\n", "format-mismatch", False),
+        ("## Findings\n\n- **HIGH - a.py:2**: off-shape bullet\n", "format-mismatch", False),
+        ("No findings heading at all.", "unparseable", False),
+    ]
+    for idx, (text, expected_verdict, expected_valid) in enumerate(samples):
+        verdict, _ = qwen_run.parse_findings(text)
+        assert verdict == expected_verdict, f"sample {idx}: {verdict} != {expected_verdict}"
+        assert qwen_run.validate_findings_format(text) is expected_valid
+        # Prove exact parity against scripts/counter-model-receipt.py parse.
+        sample_file = tmp_path / f"sample-{idx}.md"
+        sample_file.write_text(text, encoding="utf-8")
+        proc = subprocess.run(
+            [sys.executable, str(receipt_script), "parse", str(sample_file)],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        m = re.search(r"^COUNTER_MODEL_REVIEW:\s+(\S+)", proc.stdout, re.M)
+        assert m is not None, f"missing COUNTER_MODEL_REVIEW on sample {idx}: {proc.stdout!r} {proc.stderr!r}"
+        assert m.group(1) == verdict, f"parity mismatch on sample {idx}: {m.group(1)} vs {verdict}"
+
+    # End-to-end code-review MUST refuse invalid answers and write NO packet.
+    repo = _make_repo(tmp_path)
+    _git(repo, "checkout", "-qb", "feat")
+    (repo / "app.py").write_text("def add(a, b):\n    return a - b\n", encoding="utf-8")
+    _git(repo, "commit", "-qam", "change")
+    home = tmp_path / "home"
+    home.mkdir()
+    with _StubOllama() as stub:
+        for idx, bad_answer in enumerate(
+            (
+                "Looks good!",
+                "## Findings\n\nNone - no defects found.\n\n- **HIGH - app.py:2**: offshape\n",
+            )
+        ):
+            fake_dir = _make_fake_qwen(tmp_path, {"answer": bad_answer}, name=f"fake-bad-rev-{idx}")
+            out = tmp_path / f"bad-rev-{idx}.json"
+            env = {
+                "PATH": f"{fake_dir}{os.pathsep}{os.environ.get('PATH', '')}",
+                "HOME": str(home),
+                "QWEN_OLLAMA_URL": f"http://127.0.0.1:{stub.port}",
+                "QWEN_FORCE_SANDBOX": "0",
+            }
+            p = _run_cli(
+                ["code-review", "--root", str(repo), "--base", "main", "--output", str(out)],
+                stdin="context\n",
+                env=env,
+            )
+            assert p.returncode == 3
+            assert "canonical ## Findings schema" in p.stderr
+            assert not out.exists()
+
+
+def test_preflight_version_validation_malformed_http_and_single_deadline() -> None:
+    label = "configured QWEN_OLLAMA_URL (value withheld)"
+    # 1. Missing/empty/non-string version in /api/version is refused.
+    for body in (b"{}", b'{"version": ""}', b'{"version": 123}'):
+        with _StubOllama(version_body=body) as stub:
+            with pytest.raises(qwen_run.Refused, match="/api/version missing valid version"):
+                qwen_run.check_server_health(f"http://127.0.0.1:{stub.port}", label, "qwen4-code:latest", timeout=2.0)
+
+    # 2. Raw malformed HTTP response (triggers http.client.BadStatusLine) becomes controlled Refused.
+    srv_sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    srv_sock.bind(("127.0.0.1", 0))
+    srv_sock.listen(1)
+    bad_port = srv_sock.getsockname()[1]
+
+    def _serve_garbage() -> None:
+        conn, _ = srv_sock.accept()
+        try:
+            conn.recv(1024)
+            conn.sendall(b"NOT_AN_HTTP_RESPONSE\r\n\r\n")
+        finally:
+            conn.close()
+            srv_sock.close()
+
+    t = threading.Thread(target=_serve_garbage, daemon=True)
+    t.start()
+    with pytest.raises(qwen_run.Refused, match="Ollama server is unreachable"):
+        qwen_run.check_server_health(f"http://127.0.0.1:{bad_port}", label, "qwen4-code:latest", timeout=2.0)
+    t.join(timeout=2.0)
+
+    # 3. Single overall deadline across /api/version + /api/tags (0.35s + 0.35s > 0.5s limit).
+    with _StubOllama(version_delay=0.35, tags_delay=0.35) as stub:
+        t0 = time.monotonic()
+        with pytest.raises(qwen_run.Refused, match="unreachable|timed out"):
+            qwen_run.check_server_health(
+                f"http://127.0.0.1:{stub.port}", label, "qwen4-code:latest", timeout=0.5
+            )
+        elapsed = time.monotonic() - t0
+        assert elapsed < 0.9, f"preflight did not enforce single overall deadline: {elapsed:.2f}s"
+
+    # 4. Slow chunked drip (10 x 0.12s = 1.2s total) must be cut off promptly at 0.25s budget.
+    chunk_sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    chunk_sock.bind(("127.0.0.1", 0))
+    chunk_sock.listen(1)
+    chunk_port = chunk_sock.getsockname()[1]
+
+    def _serve_slow_chunks() -> None:
+        conn, _ = chunk_sock.accept()
+        try:
+            conn.recv(1024)
+            conn.sendall(
+                b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n"
+                b"Transfer-Encoding: chunked\r\n\r\n"
+            )
+            pieces = [b'{"ver', b'sion":', b'"0.40', b'.21",', b'"pad":', b'"aaaa', b'bbbb', b'cccc', b'dddd', b'"}']
+            for piece in pieces:
+                time.sleep(0.12)
+                conn.sendall(f"{len(piece):x}\r\n".encode("ascii") + piece + b"\r\n")
+            conn.sendall(b"0\r\n\r\n")
+        except OSError:
+            pass
+        finally:
+            conn.close()
+            chunk_sock.close()
+
+    tc = threading.Thread(target=_serve_slow_chunks, daemon=True)
+    tc.start()
+    t0 = time.monotonic()
+    with pytest.raises(qwen_run.Refused, match="unreachable|timed out"):
+        qwen_run.check_server_health(
+            f"http://127.0.0.1:{chunk_port}", label, "qwen4-code:latest", timeout=0.25
+        )
+    elapsed = time.monotonic() - t0
+    assert elapsed < 0.55, f"chunked slow drip bypassed preflight deadline: {elapsed:.2f}s"
+    tc.join(timeout=2.0)
+
+
+def test_validate_packet_contradictions_and_deep_json_cli(tmp_path: Path) -> None:
+    good_proof: dict[str, Any] = {
+        "layers": sorted(qwen_run.ALL_LAYERS),
+        "checkout_unchanged": True,
+        "snapshot_unchanged": True,
+        "permission_mode": "plan",
+        "allowed_tools": sorted(qwen_run.READ_ONLY_TOOLS),
+        "tools_seen": [{"id": "c1", "name": "read_file", "state": "DONE"}],
+    }
+    good_pkt: dict[str, Any] = {
+        "schema": "qwen-run/1",
+        "command": "ask",
+        "model": "qwen4-code:latest",
+        "provenance": "local-ollama-advisory",
+        "network": "local-only (no-web)",
+        "permission_mode": "plan",
+        "answer": "Safe answer",
+        "tools": [{"id": "c1", "name": "read_file", "state": "DONE"}],
+        "read_only_proof": good_proof,
+        "source": {"head": "a" * 40, "base": None, "patch_sha256": None},
+    }
+    qwen_run.validate_packet(good_pkt)
+
+    # Contradictory packets must all fail closed.
+    dup_tools = [
+        {"id": "c1", "name": "read_file", "state": "DONE"},
+        {"id": "c1", "name": "glob", "state": "DONE"},
+    ]
+    bad_variants: list[dict[str, Any]] = [
+        {**good_pkt, "permission_mode": "yolo"},
+        {
+            **good_pkt,
+            "tools": [{"id": "c1", "name": "write_file", "state": "DONE"}],
+            "read_only_proof": {
+                **good_proof,
+                "tools_seen": [{"id": "c1", "name": "write_file", "state": "DONE"}],
+            },
+        },
+        {
+            **good_pkt,
+            "tools": dup_tools,
+            "read_only_proof": {**good_proof, "tools_seen": dup_tools},
+        },
+        {
+            **good_pkt,
+            "tools": [{"id": "c1", "name": "read_file", "state": "DENIED"}],
+            "read_only_proof": {
+                **good_proof,
+                "tools_seen": [{"id": "c1", "name": "read_file", "state": "DENIED"}],
+            },
+        },
+        {
+            **good_pkt,
+            "tools": [{"id": "c1", "name": "write_file", "state": "ERROR"}],
+            "read_only_proof": {
+                **good_proof,
+                "tools_seen": [{"id": "c1", "name": "write_file", "state": "ERROR"}],
+            },
+        },
+        {
+            **good_pkt,
+            "read_only_proof": {
+                **good_proof,
+                "allowed_tools": [*sorted(qwen_run.READ_ONLY_TOOLS), "write_file"],
+            },
+        },
+        {
+            **good_pkt,
+            "read_only_proof": {**good_proof, "layers": ["policy"]},
+        },
+        {
+            **good_pkt,
+            "read_only_proof": {**good_proof, "tools_seen": []},
+        },
+        {
+            **good_pkt,
+            "command": "code-review",
+            "answer": "Looks good without Findings heading",
+            "source": {"head": "a" * 40, "base": "main", "patch_sha256": "b" * 64},
+        },
+        {
+            **good_pkt,
+            "command": "code-review",
+            "answer": "## Findings\n\nNone - no defects found.\n",
+            "source": {"head": "a" * 40, "base": "main", "patch_sha256": None},
+        },
+    ]
+    for variant in bad_variants:
+        with pytest.raises(qwen_run.Refused):
+            qwen_run.validate_packet(variant)
+
+    # CLI validate on 1,500-deep JSON and duplicate-key JSON exits 3 cleanly without traceback.
+    env = {"PATH": os.environ.get("PATH", ""), "HOME": str(tmp_path)}
+    deep_file = tmp_path / "deep.json"
+    deep_file.write_text("[" * 1500 + "]" * 1500, encoding="utf-8")
+    p_deep = _run_cli(["validate", "--input", str(deep_file)], env=env)
+    assert p_deep.returncode == 3
+    assert "QWEN_RUN: refused" in p_deep.stderr
+    assert "Traceback" not in p_deep.stderr
+
+    dup_file = tmp_path / "dup.json"
+    dup_file.write_text('{"schema":"qwen-run/1","schema":"qwen-run/1"}', encoding="utf-8")
+    p_dup = _run_cli(["validate", "--input", str(dup_file)], env=env)
+    assert p_dup.returncode == 3
+    assert "duplicate JSON key" in p_dup.stderr
+    assert "Traceback" not in p_dup.stderr
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git is required")
+def test_directory_symlink_and_initialized_submodule_ask_and_code_review(tmp_path: Path) -> None:
+    # Build a local dependency repository with a nested package directory.
+    dep_origin = tmp_path / "dep-origin"
+    dep_origin.mkdir()
+    _git(dep_origin, "init", "-q", "-b", "main")
+    _git(dep_origin, "config", "user.name", "Test")
+    _git(dep_origin, "config", "user.email", "test@example.invalid")
+    (dep_origin / "pkg").mkdir()
+    (dep_origin / "pkg" / "sub.py").write_text("VAL = 1\n", encoding="utf-8")
+    _git(dep_origin, "add", "pkg/sub.py")
+    _git(dep_origin, "commit", "-qm", "dep init")
+
+    # Main repo with a committed directory symlink (dirlink -> pkg) and an initialized submodule (dep/pkg).
+    repo = _make_repo(tmp_path, name="super")
+    (repo / "pkg").mkdir()
+    (repo / "pkg" / "mod.py").write_text("A = 1\n", encoding="utf-8")
+    (repo / "dirlink").symlink_to("pkg", target_is_directory=True)
+    _git(repo, "add", "pkg/mod.py", "dirlink")
+    _git(repo, "-c", "protocol.file.allow=always", "submodule", "add", "-q", str(dep_origin), "dep")
+    _git(repo, "commit", "-qm", "add dirlink and initialized submodule")
+    assert (repo / "dep" / "pkg" / "sub.py").is_file()
+
+    # Create a feature branch commit so code-review has a clean diff against main.
+    _git(repo, "checkout", "-qb", "feature")
+    (repo / "pkg" / "mod.py").write_text("A = 2\n", encoding="utf-8")
+    _git(repo, "commit", "-qam", "update mod")
+
+    # source_fingerprint() succeeds cleanly without failing git check-ignore on dirlink/ or dep/pkg/.
+    fp = qwen_run.source_fingerprint(repo)
+    assert fp["dirty"] is False
+    assert qwen_run.source_fingerprint(repo) == fp
+
+    home = tmp_path / "home"
+    home.mkdir()
+    fake_ask = _make_fake_qwen(tmp_path, {"actions": [{"tool": "read_file"}], "answer": "OK"}, name="fake-ask")
+    fake_rev = _make_fake_qwen(
+        tmp_path,
+        {"actions": [{"tool": "read_file"}], "answer": "## Findings\n\nNone - no defects found.\n"},
+        name="fake-rev",
+    )
+    with _StubOllama() as stub:
+        base_env = {
+            "HOME": str(home),
+            "QWEN_OLLAMA_URL": f"http://127.0.0.1:{stub.port}",
+            "QWEN_FORCE_SANDBOX": "0",
+        }
+        out_ask = tmp_path / "ask.json"
+        p_ask = _run_cli(
+            ["ask", "--root", str(repo), "--output", str(out_ask)],
+            stdin="Describe pkg/mod.py\n",
+            env={**base_env, "PATH": f"{fake_ask}{os.pathsep}{os.environ.get('PATH', '')}"},
+        )
+        assert p_ask.returncode == 0, p_ask.stdout + p_ask.stderr
+        pkt_ask = json.loads(out_ask.read_text(encoding="utf-8"))
+        assert "dirlink (symlink)" in pkt_ask["source"]["omitted"]
+        assert "dep (submodule)" in pkt_ask["source"]["omitted"]
+
+        out_rev = tmp_path / "rev.json"
+        p_rev = _run_cli(
+            ["code-review", "--root", str(repo), "--base", "main", "--output", str(out_rev)],
+            stdin="Review update to pkg/mod.py\n",
+            env={**base_env, "PATH": f"{fake_rev}{os.pathsep}{os.environ.get('PATH', '')}"},
+        )
+        assert p_rev.returncode == 0, p_rev.stdout + p_rev.stderr
+        pkt_rev = json.loads(out_rev.read_text(encoding="utf-8"))
+        assert "dirlink (symlink)" in pkt_rev["source"]["omitted"]
+        assert "dep (submodule)" in pkt_rev["source"]["omitted"]
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git is required")
+def test_http_get_json_malformed_hostname_refuses_without_disclosure(tmp_path: Path) -> None:
+    """Whitespace in hostname must become Refused (exit 3) with zero hostname disclosure."""
+    bad_host = "secret host.internal"
+    bad_url = f"http://{bad_host}:11434"
+    label = "configured QWEN_OLLAMA_URL (value withheld)"
+    with pytest.raises(qwen_run.Refused) as exc_info:
+        qwen_run.check_server_health(bad_url, label, "qwen4-code:latest", timeout=1.0)
+    assert bad_host not in str(exc_info.value)
+
+    repo = _make_repo(tmp_path)
+    home = tmp_path / "home"
+    home.mkdir()
+    fake = _make_fake_qwen(tmp_path, {"actions": [], "answer": "unused"}, name="fake-malformed")
+    proc = _run_cli(
+        ["ask", "--root", str(repo), "--output", str(tmp_path / "malformed.json")],
+        stdin="Explain app.py\n",
+        env={
+            "HOME": str(home),
+            "QWEN_OLLAMA_URL": bad_url,
+            "QWEN_FORCE_SANDBOX": "0",
+            "PATH": f"{fake}{os.pathsep}{os.environ.get('PATH', '')}",
+        },
+    )
+    assert proc.returncode == 3, proc.stdout + proc.stderr
+    assert "QWEN_RUN: refused" in (proc.stdout + proc.stderr)
+    assert bad_host not in (proc.stdout + proc.stderr)
+    assert "Traceback" not in (proc.stdout + proc.stderr)
+
+
+def test_http_get_json_oversized_response_refuses_instead_of_truncating() -> None:
+    """Responses exceeding 2 MiB (even with a valid 2 MiB JSON prefix + trailing byte) must refuse."""
+    limit = 2 * 1024 * 1024
+    prefix = b'{"version":"0.40.21"}'
+    oversized_body = prefix + b" " * (limit - len(prefix)) + b"!"
+    assert len(oversized_body) == limit + 1
+
+    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    sock.bind(("127.0.0.1", 0))
+    sock.listen(1)
+    port = sock.getsockname()[1]
+
+    def _serve() -> None:
+        conn, _ = sock.accept()
+        try:
+            conn.recv(1024)
+            header = (
+                f"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n"
+                f"Content-Length: {len(oversized_body)}\r\nConnection: close\r\n\r\n"
+            ).encode("ascii")
+            conn.sendall(header + oversized_body)
+        except OSError:
+            pass
+        finally:
+            conn.close()
+            sock.close()
+
+    t = threading.Thread(target=_serve, daemon=True)
+    t.start()
+    url = f"http://127.0.0.1:{port}"
+    label = "configured QWEN_OLLAMA_URL (value withheld)"
+    with pytest.raises(qwen_run.Refused, match="exceeded"):
+        qwen_run.check_server_health(url, label, "qwen4-code:latest", timeout=2.0)
+    t.join(timeout=2.0)
+
+
+def test_http_get_json_slow_chunk_header_drip_enforces_shared_deadline() -> None:
+    """A 1-byte-per-50ms chunk-size header drip must abort within the shared deadline."""
+    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    sock.bind(("127.0.0.1", 0))
+    sock.listen(1)
+    port = sock.getsockname()[1]
+
+    def _serve() -> None:
+        conn, _ = sock.accept()
+        try:
+            conn.recv(1024)
+            conn.sendall(
+                b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n"
+                b"Transfer-Encoding: chunked\r\n\r\n"
+            )
+            slow_hdr = b"000000000000000a\r\n"
+            for i in range(len(slow_hdr)):
+                time.sleep(0.05)
+                conn.sendall(slow_hdr[i : i + 1])
+            conn.sendall(b'{"a":"123"}\r\n0\r\n\r\n')
+        except OSError:
+            pass
+        finally:
+            conn.close()
+            sock.close()
+
+    t = threading.Thread(target=_serve, daemon=True)
+    t.start()
+    url = f"http://127.0.0.1:{port}"
+    label = "configured QWEN_OLLAMA_URL (value withheld)"
+    t0 = time.monotonic()
+    with pytest.raises(qwen_run.Refused, match="unreachable|timed out"):
+        qwen_run.check_server_health(url, label, "qwen4-code:latest", timeout=0.25)
+    elapsed = time.monotonic() - t0
+    assert elapsed < 0.45, f"slow chunk-header drip exceeded deadline: {elapsed:.2f}s"
+    t.join(timeout=2.0)

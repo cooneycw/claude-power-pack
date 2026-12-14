@@ -1,0 +1,7 @@
+{
+  "scenario": {
+    "permission_mode": "yolo",
+    "answer": "BYPASSED_PLAN_MODE"
+  },
+  "refusal": "permission_mode is 'yolo', not 'plan'"
+}

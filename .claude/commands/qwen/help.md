@@ -13,8 +13,10 @@ and available to every machine on the tailnet/LAN.
 
 | Command | Description |
 |---------|-------------|
-| `/qwen:auto <ISSUE>` | Full lifecycle for an existing repo with a filed issue - worktree, implement, review, quality gates, PR |
-| `/qwen:exec <PROMPT>` | Any task in the current directory - no repo or issue needed, and no automatic commit |
+| `/qwen:auto <ISSUE>` | Full lifecycle for a repo with a filed issue - worktree, implement, review, gates, PR |
+| `/qwen:exec <PROMPT>` | One-shot task in current directory - no repo, issue, or automatic commit |
+| `/qwen:ask <QUESTION>` | Read-only, offline (`no-web`) question via `qwen-run.py` with optional `--file` context |
+| `/qwen:code_review` | Read-only branch diff review in `/codex:code_review`'s `## Findings` schema |
 | `/qwen:status` | Check Ollama server, model, and Qwen Code harness readiness |
 | `/qwen:help` | This help overview |
 
@@ -129,14 +131,7 @@ When the sandbox is skipped, the two other safety layers remain active:
 2. **Post-execution overrun verification** - automated checks that the model
    did not commit, push, create PRs, or escape its implementation-only boundary.
 
-These layers are always present regardless of sandbox state and already carry
-the network boundary (the sandbox never blocked network from shell commands the
-model runs).
-
-**Force override:** To force sandbox on for a remote endpoint (e.g., if Docker
-is configured with `--network host`), set `QWEN_FORCE_SANDBOX=1`. To force
-sandbox off for a local endpoint, set `QWEN_FORCE_SANDBOX=0`. The detection
-only applies when the variable is unset.
+**Force override:** set `QWEN_FORCE_SANDBOX=1` (force on) or `0` (force off); auto-detection applies when unset.
 
 ## Quick Start
 

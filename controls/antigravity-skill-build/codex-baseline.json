@@ -1654,8 +1654,8 @@
         "255289f6fe188cdb35861ed50bbcf00096700be7dadb91fa45d60d291cf81ca7",
         420
       ],
-      "source_commit": "f20b7fcc66699f77d7d2e8c52405e0e3cb04f606",
-      "reason": "CPP #2065: bundle updated lib/copilot.py (status/exec) and scripts/flow-driver-capability.sh (copilot:auto), plus derived SHA256SUMS/PROVENANCE.md"
+      "source_commit": "45964de796280b18eb46ff99b569df5ccac5345b",
+      "reason": "CPP #2065 merge origin/main (8d8f6724): preserve #2057 AGY and #2065 Copilot entries in flow-driver-capability.sh and derived SHA256SUMS"
     },
     "flow-auto/lib/counter_model/MANIFEST.sha256": {
       "baseline": null,
@@ -1729,11 +1729,11 @@
         420
       ],
       "candidate": [
-        "22a92406aca5e373053d805ec76b46b13d4ab1589a9dbcd87608d702c1ff8dfd",
+        "9cb163e672db5fc29381eb1213d3b751a8c6f4dc03947dc40ba6986e6521e1e7",
         420
       ],
-      "source_commit": "f20b7fcc66699f77d7d2e8c52405e0e3cb04f606",
-      "reason": "CPP #2065: bundle updated lib/copilot.py (status/exec) and scripts/flow-driver-capability.sh (copilot:auto), plus derived SHA256SUMS/PROVENANCE.md"
+      "source_commit": "cdbc4f1c7a9b9706c588ecb3f505af036dfbfbe2",
+      "reason": "CPP #2065 merge origin/main (8d8f6724): preserve #2057 AGY and #2065 Copilot entries in flow-driver-capability.sh and derived SHA256SUMS"
     },
     "flow-auto/scripts/codex-child-env.sh": {
       "baseline": null,
@@ -1787,7 +1787,7 @@
         493
       ],
       "source_commit": "50fc5a1455b16fb2051de80c08d10de2489cf1f3",
-      "reason": "Issue #1886: bundle hardened lib/counter_model/agy.py, adapter.py, __init__.py, and MANIFEST.sha256"
+      "reason": "CPP #2065 merge origin/main (8d8f6724): preserve #2057 AGY and #2065 Copilot entries in flow-driver-capability.sh and derived SHA256SUMS"
     },
     "flow-auto/scripts/flow-driver-capability.sh": {
       "baseline": [
@@ -1795,11 +1795,11 @@
         493
       ],
       "candidate": [
-        "4ce939995ecba3ae4c64a8ad6b4c245b80ddd00e5e2b736e463a5cd5324ced87",
+        "ff7cdf2d929bcc892ae236c64e56e61dbc2f9fa52cbfaa16e0f731c488d452bf",
         493
       ],
-      "source_commit": "f20b7fcc66699f77d7d2e8c52405e0e3cb04f606",
-      "reason": "CPP #2065: bundle updated lib/copilot.py (status/exec) and scripts/flow-driver-capability.sh (copilot:auto), plus derived SHA256SUMS/PROVENANCE.md"
+      "source_commit": "cdbc4f1c7a9b9706c588ecb3f505af036dfbfbe2",
+      "reason": "CPP #2065 merge origin/main (8d8f6724): preserve #2057 AGY and #2065 Copilot entries in flow-driver-capability.sh and derived SHA256SUMS"
     },
     "flow-auto/scripts/flow-finish-gate.sh": {
       "baseline": [
@@ -1885,8 +1885,8 @@
         "255289f6fe188cdb35861ed50bbcf00096700be7dadb91fa45d60d291cf81ca7",
         420
       ],
-      "source_commit": "f20b7fcc66699f77d7d2e8c52405e0e3cb04f606",
-      "reason": "CPP #2065: bundle updated lib/copilot.py (status/exec) and scripts/flow-driver-capability.sh (copilot:auto), plus derived SHA256SUMS/PROVENANCE.md"
+      "source_commit": "45964de796280b18eb46ff99b569df5ccac5345b",
+      "reason": "CPP #2065 merge origin/main (8d8f6724): preserve #2057 AGY and #2065 Copilot entries in flow-driver-capability.sh and derived SHA256SUMS"
     },
     "flow-check/lib/counter_model/MANIFEST.sha256": {
       "baseline": null,
@@ -1952,7 +1952,7 @@
         420
       ],
       "source_commit": "50fc5a1455b16fb2051de80c08d10de2489cf1f3",
-      "reason": "Issue #1886: bundle hardened lib/counter_model/agy.py, adapter.py, __init__.py, and MANIFEST.sha256"
+      "reason": "CPP #2065 merge origin/main (8d8f6724): preserve #2057 AGY and #2065 Copilot entries in flow-driver-capability.sh and derived SHA256SUMS"
     },
     "flow-check/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -1973,7 +1973,7 @@
         493
       ],
       "source_commit": "50fc5a1455b16fb2051de80c08d10de2489cf1f3",
-      "reason": "Issue #1886: bundle hardened lib/counter_model/agy.py, adapter.py, __init__.py, and MANIFEST.sha256"
+      "reason": "CPP #2065 merge origin/main (8d8f6724): preserve #2057 AGY and #2065 Copilot entries in flow-driver-capability.sh and derived SHA256SUMS"
     },
     "flow-check/scripts/flow-finish-gate.sh": {
       "baseline": [
@@ -2002,11 +2002,11 @@
         420
       ],
       "candidate": [
-        "461e6b98bce01ed69cee069fe3137cbb54c15321ce3204af4b6fb2c834f3e2a9",
+        "aab62fe8922e807b04f0f702b2716a5b595fcd1f17e25a876677d6e7f3c157b9",
         420
       ],
-      "source_commit": "f20b7fcc66699f77d7d2e8c52405e0e3cb04f606",
-      "reason": "CPP #2065: bundle updated lib/copilot.py (status/exec) and scripts/flow-driver-capability.sh (copilot:auto), plus derived SHA256SUMS/PROVENANCE.md"
+      "source_commit": "263fe826d3207ad55ab12c0d11539cf70c898412",
+      "reason": "CPP #2065 merge origin/main (8d8f6724): preserve #2057 AGY and #2065 Copilot entries in flow-driver-capability.sh and derived SHA256SUMS"
     },
     "flow-cleanup/scripts/flow-driver-capability.sh": {
       "baseline": [
@@ -2014,11 +2014,11 @@
         493
       ],
       "candidate": [
-        "4ce939995ecba3ae4c64a8ad6b4c245b80ddd00e5e2b736e463a5cd5324ced87",
+        "ff7cdf2d929bcc892ae236c64e56e61dbc2f9fa52cbfaa16e0f731c488d452bf",
         493
       ],
-      "source_commit": "f20b7fcc66699f77d7d2e8c52405e0e3cb04f606",
-      "reason": "CPP #2065: bundle updated lib/copilot.py (status/exec) and scripts/flow-driver-capability.sh (copilot:auto), plus derived SHA256SUMS/PROVENANCE.md"
+      "source_commit": "cdbc4f1c7a9b9706c588ecb3f505af036dfbfbe2",
+      "reason": "CPP #2065 merge origin/main (8d8f6724): preserve #2057 AGY and #2065 Copilot entries in flow-driver-capability.sh and derived SHA256SUMS"
     },
     "flow-cleanup/scripts/flow-wave-mailbox.sh": {
       "baseline": [
@@ -2026,11 +2026,11 @@
         493
       ],
       "candidate": [
-        "b45edd48f71d390fd89d626d1d8d05a91ffbef7f8c1dfd49329c4da6af591174",
+        "e237e0d2f34a9d5cdf88c9aa0b6f87255bc478f8aae06f94c0bfe7341cd7ddd8",
         493
       ],
-      "source_commit": "9444780b46993257319a1195316c80487219c27b",
-      "reason": "Approved #2072 Codex sender-side wake: review pass-2 fixes to flow-wave-mailbox.sh/flow-wave-registry.sh and register/wave text; checksum rows derive from the same Make build."
+      "source_commit": "263fe826d3207ad55ab12c0d11539cf70c898412",
+      "reason": "Re-attribute #2057 mailbox after non-whitespace read fix"
     },
     "flow-cleanup/scripts/flow-wave-registry.sh": {
       "baseline": [
@@ -2038,11 +2038,11 @@
         493
       ],
       "candidate": [
-        "e796e63ac593a8751668a0e49bb14f16de05ac62461a83f9fb046eaffd04f17c",
+        "a1763a0ced75ec8b76fa5702dc94343a973600e0f96b1d80baf4158e3f5e5d48",
         493
       ],
-      "source_commit": "9444780b46993257319a1195316c80487219c27b",
-      "reason": "Approved #2072 Codex sender-side wake: review pass-2 fixes to flow-wave-mailbox.sh/flow-wave-registry.sh and register/wave text; checksum rows derive from the same Make build."
+      "source_commit": "5e0a8ab7cc790f01f383790f1f969c6f7d9ed9cb",
+      "reason": "Re-attribute #2057 wave helpers after -- end-of-options fix"
     },
     "flow-doctor/PROVENANCE.md": {
       "baseline": [
@@ -2062,8 +2062,8 @@
         "255289f6fe188cdb35861ed50bbcf00096700be7dadb91fa45d60d291cf81ca7",
         420
       ],
-      "source_commit": "f20b7fcc66699f77d7d2e8c52405e0e3cb04f606",
-      "reason": "CPP #2065: bundle updated lib/copilot.py (status/exec) and scripts/flow-driver-capability.sh (copilot:auto), plus derived SHA256SUMS/PROVENANCE.md"
+      "source_commit": "a3586e2c832cc4a20941e3cd98490486fcaca12e",
+      "reason": "CPP #2065 merge origin/main (8d8f6724): preserve #2057 AGY and #2065 Copilot entries in flow-driver-capability.sh and derived SHA256SUMS"
     },
     "flow-doctor/lib/counter_model/MANIFEST.sha256": {
       "baseline": null,
@@ -2129,7 +2129,7 @@
         420
       ],
       "source_commit": "50fc5a1455b16fb2051de80c08d10de2489cf1f3",
-      "reason": "Issue #1886: bundle hardened lib/counter_model/agy.py, adapter.py, __init__.py, and MANIFEST.sha256"
+      "reason": "CPP #2065 merge origin/main (8d8f6724): preserve #2057 AGY and #2065 Copilot entries in flow-driver-capability.sh and derived SHA256SUMS"
     },
     "flow-doctor/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -2147,7 +2147,7 @@
         493
       ],
       "source_commit": "50fc5a1455b16fb2051de80c08d10de2489cf1f3",
-      "reason": "Issue #1886: bundle hardened lib/counter_model/agy.py, adapter.py, __init__.py, and MANIFEST.sha256"
+      "reason": "CPP #2065 merge origin/main (8d8f6724): preserve #2057 AGY and #2065 Copilot entries in flow-driver-capability.sh and derived SHA256SUMS"
     },
     "flow-doctor/scripts/flow-helpers-install.sh": {
       "baseline": [
@@ -2191,8 +2191,8 @@
         "255289f6fe188cdb35861ed50bbcf00096700be7dadb91fa45d60d291cf81ca7",
         420
       ],
-      "source_commit": "f20b7fcc66699f77d7d2e8c52405e0e3cb04f606",
-      "reason": "CPP #2065: bundle updated lib/copilot.py (status/exec) and scripts/flow-driver-capability.sh (copilot:auto), plus derived SHA256SUMS/PROVENANCE.md"
+      "source_commit": "45964de796280b18eb46ff99b569df5ccac5345b",
+      "reason": "CPP #2065 merge origin/main (8d8f6724): preserve #2057 AGY and #2065 Copilot entries in flow-driver-capability.sh and derived SHA256SUMS"
     },
     "flow-finish/lib/counter_model/MANIFEST.sha256": {
       "baseline": null,
@@ -2258,7 +2258,7 @@
         420
       ],
       "source_commit": "50fc5a1455b16fb2051de80c08d10de2489cf1f3",
-      "reason": "Issue #1886: bundle hardened lib/counter_model/agy.py, adapter.py, __init__.py, and MANIFEST.sha256"
+      "reason": "CPP #2065 merge origin/main (8d8f6724): preserve #2057 AGY and #2065 Copilot entries in flow-driver-capability.sh and derived SHA256SUMS"
     },
     "flow-finish/scripts/codex-skill-sync.py": {
       "baseline": [
@@ -2291,7 +2291,7 @@
         493
       ],
       "source_commit": "50fc5a1455b16fb2051de80c08d10de2489cf1f3",
-      "reason": "Issue #1886: bundle hardened lib/counter_model/agy.py, adapter.py, __init__.py, and MANIFEST.sha256"
+      "reason": "CPP #2065 merge origin/main (8d8f6724): preserve #2057 AGY and #2065 Copilot entries in flow-driver-capability.sh and derived SHA256SUMS"
     },
     "flow-finish/scripts/flow-finish-gate.sh": {
       "baseline": [
@@ -2332,8 +2332,8 @@
         "255289f6fe188cdb35861ed50bbcf00096700be7dadb91fa45d60d291cf81ca7",
         420
       ],
-      "source_commit": "f20b7fcc66699f77d7d2e8c52405e0e3cb04f606",
-      "reason": "CPP #2065: bundle updated lib/copilot.py (status/exec) and scripts/flow-driver-capability.sh (copilot:auto), plus derived SHA256SUMS/PROVENANCE.md"
+      "source_commit": "45964de796280b18eb46ff99b569df5ccac5345b",
+      "reason": "CPP #2065 merge origin/main (8d8f6724): preserve #2057 AGY and #2065 Copilot entries in flow-driver-capability.sh and derived SHA256SUMS"
     },
     "flow-merge/lib/counter_model/MANIFEST.sha256": {
       "baseline": null,
@@ -2399,7 +2399,7 @@
         420
       ],
       "source_commit": "50fc5a1455b16fb2051de80c08d10de2489cf1f3",
-      "reason": "Issue #1886: bundle hardened lib/counter_model/agy.py, adapter.py, __init__.py, and MANIFEST.sha256"
+      "reason": "CPP #2065 merge origin/main (8d8f6724): preserve #2057 AGY and #2065 Copilot entries in flow-driver-capability.sh and derived SHA256SUMS"
     },
     "flow-merge/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -2420,7 +2420,7 @@
         493
       ],
       "source_commit": "50fc5a1455b16fb2051de80c08d10de2489cf1f3",
-      "reason": "Issue #1886: bundle hardened lib/counter_model/agy.py, adapter.py, __init__.py, and MANIFEST.sha256"
+      "reason": "CPP #2065 merge origin/main (8d8f6724): preserve #2057 AGY and #2065 Copilot entries in flow-driver-capability.sh and derived SHA256SUMS"
     },
     "flow-merge/scripts/flow-finish-gate.sh": {
       "baseline": [
@@ -2470,11 +2470,11 @@
         420
       ],
       "candidate": [
-        "778ccd20b80983e97dad67bdd189e342446fb9364dc63dee267a8eb4a22fcd00",
+        "6ece68c83c8a4eec29cf8bebaaff49b57453abe3b4fff161697b6141cd9f0b89",
         420
       ],
-      "source_commit": "ca05c97ba0359b4505eb6640af0afea050e9d0bc",
-      "reason": "Tighten #2072 Codex wake guidance in flow/register.md and flow/wave.md to satisfy command-docs-budget-check; checksum rows derive from the same Make build."
+      "source_commit": "cdbc4f1c7a9b9706c588ecb3f505af036dfbfbe2",
+      "reason": "Re-attribute #2057 wave helpers after merging origin/main"
     },
     "flow-register/scripts/SHA256SUMS": {
       "baseline": [
@@ -2482,11 +2482,11 @@
         420
       ],
       "candidate": [
-        "d057b705b281cd1a4fa459e2f5384dacf07b665c3d2f3b38ffe8b96e8695ad95",
+        "892834c09fb2be7405f061c970306e3340fc8d7df9702f3f51fdbf60577f56cc",
         420
       ],
-      "source_commit": "f20b7fcc66699f77d7d2e8c52405e0e3cb04f606",
-      "reason": "CPP #2065: bundle updated lib/copilot.py (status/exec) and scripts/flow-driver-capability.sh (copilot:auto), plus derived SHA256SUMS/PROVENANCE.md"
+      "source_commit": "263fe826d3207ad55ab12c0d11539cf70c898412",
+      "reason": "CPP #2065 merge origin/main (8d8f6724): preserve #2057 AGY and #2065 Copilot entries in flow-driver-capability.sh and derived SHA256SUMS"
     },
     "flow-register/scripts/flow-driver-capability.sh": {
       "baseline": [
@@ -2494,11 +2494,11 @@
         493
       ],
       "candidate": [
-        "4ce939995ecba3ae4c64a8ad6b4c245b80ddd00e5e2b736e463a5cd5324ced87",
+        "ff7cdf2d929bcc892ae236c64e56e61dbc2f9fa52cbfaa16e0f731c488d452bf",
         493
       ],
-      "source_commit": "f20b7fcc66699f77d7d2e8c52405e0e3cb04f606",
-      "reason": "CPP #2065: bundle updated lib/copilot.py (status/exec) and scripts/flow-driver-capability.sh (copilot:auto), plus derived SHA256SUMS/PROVENANCE.md"
+      "source_commit": "cdbc4f1c7a9b9706c588ecb3f505af036dfbfbe2",
+      "reason": "CPP #2065 merge origin/main (8d8f6724): preserve #2057 AGY and #2065 Copilot entries in flow-driver-capability.sh and derived SHA256SUMS"
     },
     "flow-register/scripts/flow-wave-mailbox.sh": {
       "baseline": [
@@ -2506,11 +2506,11 @@
         493
       ],
       "candidate": [
-        "b45edd48f71d390fd89d626d1d8d05a91ffbef7f8c1dfd49329c4da6af591174",
+        "e237e0d2f34a9d5cdf88c9aa0b6f87255bc478f8aae06f94c0bfe7341cd7ddd8",
         493
       ],
-      "source_commit": "9444780b46993257319a1195316c80487219c27b",
-      "reason": "Approved #2072 Codex sender-side wake: review pass-2 fixes to flow-wave-mailbox.sh/flow-wave-registry.sh and register/wave text; checksum rows derive from the same Make build."
+      "source_commit": "263fe826d3207ad55ab12c0d11539cf70c898412",
+      "reason": "Re-attribute #2057 mailbox after non-whitespace read fix"
     },
     "flow-register/scripts/flow-wave-registry.sh": {
       "baseline": [
@@ -2518,11 +2518,11 @@
         493
       ],
       "candidate": [
-        "e796e63ac593a8751668a0e49bb14f16de05ac62461a83f9fb046eaffd04f17c",
+        "a1763a0ced75ec8b76fa5702dc94343a973600e0f96b1d80baf4158e3f5e5d48",
         493
       ],
-      "source_commit": "9444780b46993257319a1195316c80487219c27b",
-      "reason": "Approved #2072 Codex sender-side wake: review pass-2 fixes to flow-wave-mailbox.sh/flow-wave-registry.sh and register/wave text; checksum rows derive from the same Make build."
+      "source_commit": "5e0a8ab7cc790f01f383790f1f969c6f7d9ed9cb",
+      "reason": "Re-attribute #2057 wave helpers after -- end-of-options fix"
     },
     "flow-repair/PROVENANCE.md": {
       "baseline": [
@@ -2542,8 +2542,8 @@
         "255289f6fe188cdb35861ed50bbcf00096700be7dadb91fa45d60d291cf81ca7",
         420
       ],
-      "source_commit": "f20b7fcc66699f77d7d2e8c52405e0e3cb04f606",
-      "reason": "CPP #2065: bundle updated lib/copilot.py (status/exec) and scripts/flow-driver-capability.sh (copilot:auto), plus derived SHA256SUMS/PROVENANCE.md"
+      "source_commit": "a3586e2c832cc4a20941e3cd98490486fcaca12e",
+      "reason": "CPP #2065 merge origin/main (8d8f6724): preserve #2057 AGY and #2065 Copilot entries in flow-driver-capability.sh and derived SHA256SUMS"
     },
     "flow-repair/lib/counter_model/MANIFEST.sha256": {
       "baseline": null,
@@ -2621,7 +2621,7 @@
         420
       ],
       "source_commit": "50fc5a1455b16fb2051de80c08d10de2489cf1f3",
-      "reason": "Issue #1886: bundle hardened lib/counter_model/agy.py, adapter.py, __init__.py, and MANIFEST.sha256"
+      "reason": "CPP #2065 merge origin/main (8d8f6724): preserve #2057 AGY and #2065 Copilot entries in flow-driver-capability.sh and derived SHA256SUMS"
     },
     "flow-repair/scripts/codex-auto-run.sh": {
       "baseline": null,
@@ -2657,7 +2657,7 @@
         493
       ],
       "source_commit": "50fc5a1455b16fb2051de80c08d10de2489cf1f3",
-      "reason": "Issue #1886: bundle hardened lib/counter_model/agy.py, adapter.py, __init__.py, and MANIFEST.sha256"
+      "reason": "CPP #2065 merge origin/main (8d8f6724): preserve #2057 AGY and #2065 Copilot entries in flow-driver-capability.sh and derived SHA256SUMS"
     },
     "flow-repair/scripts/flow-helpers-install.sh": {
       "baseline": [
@@ -2695,11 +2695,11 @@
         420
       ],
       "candidate": [
-        "ad7924a5dd02c3867fb914af23477ba73d36b44605e8cb6e4e642dc30d1d4004",
+        "ee8e8ca61e72b13c60f91065d52fd62910c749de1fca73f5867c9fcd8ebd7dc3",
         420
       ],
-      "source_commit": "ca05c97ba0359b4505eb6640af0afea050e9d0bc",
-      "reason": "Tighten #2072 Codex wake guidance in flow/register.md and flow/wave.md to satisfy command-docs-budget-check; checksum rows derive from the same Make build."
+      "source_commit": "cdbc4f1c7a9b9706c588ecb3f505af036dfbfbe2",
+      "reason": "Re-attribute #2057 wave helpers after merging origin/main"
     },
     "flow-wave/scripts/SHA256SUMS": {
       "baseline": [
@@ -2707,11 +2707,11 @@
         420
       ],
       "candidate": [
-        "fe0dc2f0b7f7099b4fbab98edf63cc2089c8b1d76a6c654bc211fcf81494b92a",
+        "f38ad899b7609a9f1222ab0d3a3aa85a890da9bd28c1de2002c82855c0119c77",
         420
       ],
-      "source_commit": "f20b7fcc66699f77d7d2e8c52405e0e3cb04f606",
-      "reason": "CPP #2065: bundle updated lib/copilot.py (status/exec) and scripts/flow-driver-capability.sh (copilot:auto), plus derived SHA256SUMS/PROVENANCE.md"
+      "source_commit": "263fe826d3207ad55ab12c0d11539cf70c898412",
+      "reason": "CPP #2065 merge origin/main (8d8f6724): preserve #2057 AGY and #2065 Copilot entries in flow-driver-capability.sh and derived SHA256SUMS"
     },
     "flow-wave/scripts/flow-driver-capability.sh": {
       "baseline": [
@@ -2719,11 +2719,11 @@
         493
       ],
       "candidate": [
-        "4ce939995ecba3ae4c64a8ad6b4c245b80ddd00e5e2b736e463a5cd5324ced87",
+        "ff7cdf2d929bcc892ae236c64e56e61dbc2f9fa52cbfaa16e0f731c488d452bf",
         493
       ],
-      "source_commit": "f20b7fcc66699f77d7d2e8c52405e0e3cb04f606",
-      "reason": "CPP #2065: bundle updated lib/copilot.py (status/exec) and scripts/flow-driver-capability.sh (copilot:auto), plus derived SHA256SUMS/PROVENANCE.md"
+      "source_commit": "cdbc4f1c7a9b9706c588ecb3f505af036dfbfbe2",
+      "reason": "CPP #2065 merge origin/main (8d8f6724): preserve #2057 AGY and #2065 Copilot entries in flow-driver-capability.sh and derived SHA256SUMS"
     },
     "flow-wave/scripts/flow-wave-mailbox.sh": {
       "baseline": [
@@ -2731,11 +2731,11 @@
         493
       ],
       "candidate": [
-        "b45edd48f71d390fd89d626d1d8d05a91ffbef7f8c1dfd49329c4da6af591174",
+        "e237e0d2f34a9d5cdf88c9aa0b6f87255bc478f8aae06f94c0bfe7341cd7ddd8",
         493
       ],
-      "source_commit": "9444780b46993257319a1195316c80487219c27b",
-      "reason": "Approved #2072 Codex sender-side wake: review pass-2 fixes to flow-wave-mailbox.sh/flow-wave-registry.sh and register/wave text; checksum rows derive from the same Make build."
+      "source_commit": "263fe826d3207ad55ab12c0d11539cf70c898412",
+      "reason": "Re-attribute #2057 mailbox after non-whitespace read fix"
     },
     "flow-wave/scripts/flow-wave-registry.sh": {
       "baseline": [
@@ -2743,11 +2743,11 @@
         493
       ],
       "candidate": [
-        "e796e63ac593a8751668a0e49bb14f16de05ac62461a83f9fb046eaffd04f17c",
+        "a1763a0ced75ec8b76fa5702dc94343a973600e0f96b1d80baf4158e3f5e5d48",
         493
       ],
-      "source_commit": "9444780b46993257319a1195316c80487219c27b",
-      "reason": "Approved #2072 Codex sender-side wake: review pass-2 fixes to flow-wave-mailbox.sh/flow-wave-registry.sh and register/wave text; checksum rows derive from the same Make build."
+      "source_commit": "5e0a8ab7cc790f01f383790f1f969c6f7d9ed9cb",
+      "reason": "Re-attribute #2057 wave helpers after -- end-of-options fix"
     },
     "monthly-create/PROVENANCE.md": {
       "baseline": [
@@ -2779,8 +2779,8 @@
         "255289f6fe188cdb35861ed50bbcf00096700be7dadb91fa45d60d291cf81ca7",
         420
       ],
-      "source_commit": "f20b7fcc66699f77d7d2e8c52405e0e3cb04f606",
-      "reason": "CPP #2065: bundle updated lib/copilot.py (status/exec) and scripts/flow-driver-capability.sh (copilot:auto), plus derived SHA256SUMS/PROVENANCE.md"
+      "source_commit": "45964de796280b18eb46ff99b569df5ccac5345b",
+      "reason": "CPP #2065 merge origin/main (8d8f6724): preserve #2057 AGY and #2065 Copilot entries in flow-driver-capability.sh and derived SHA256SUMS"
     },
     "monthly-create/lib/counter_model/MANIFEST.sha256": {
       "baseline": null,
@@ -2846,7 +2846,7 @@
         420
       ],
       "source_commit": "50fc5a1455b16fb2051de80c08d10de2489cf1f3",
-      "reason": "Issue #1886: bundle hardened lib/counter_model/agy.py, adapter.py, __init__.py, and MANIFEST.sha256"
+      "reason": "CPP #2065 merge origin/main (8d8f6724): preserve #2057 AGY and #2065 Copilot entries in flow-driver-capability.sh and derived SHA256SUMS"
     },
     "monthly-create/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -2864,7 +2864,7 @@
         493
       ],
       "source_commit": "50fc5a1455b16fb2051de80c08d10de2489cf1f3",
-      "reason": "Issue #1886: bundle hardened lib/counter_model/agy.py, adapter.py, __init__.py, and MANIFEST.sha256"
+      "reason": "CPP #2065 merge origin/main (8d8f6724): preserve #2057 AGY and #2065 Copilot entries in flow-driver-capability.sh and derived SHA256SUMS"
     },
     "monthly-create/scripts/review-yield-report.py": {
       "baseline": [

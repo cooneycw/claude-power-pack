@@ -74,10 +74,18 @@ for both the version probe (run in the private scratch directory, not the
 caller's) and the turn; the CLI has no flag that selects an executable.
 
 The runner also requires agy to be exactly the pinned version (1.5.30 since
-#2068) and `init.permission_mode` to
+#2068), verifies login state up front via `agy login --status` (#2060,
+[not-signed-in measurements](../measurements/agy-run/2026-12-14-not-signed-in-1.5.30.md)),
+and requires `init.permission_mode` to
 be `request-review`: flags can silently change agy's approval policy (measured:
 `--disable-slash-commands` cancels `--mode plan`, which is why plan mode is not
-used). The prompt tells agy not to write, run commands, search, delegate or
+used). If agy is not signed in (detected pre-flight by `agy login --status` or
+mid-run when `agy -p` emits an interactive authentication prompt or expired
+token error), the runner terminates any waiting child immediately and refuses by
+name (`agy is not signed in on this host; sign in interactively with agy, then
+retry`). Neither `agy login --status` stdout nor raw `agy` stderr is ever echoed
+in refusals; non-zero exits map only to a closed set of fixed diagnostics (or
+omit raw stderr). The prompt tells agy not to write, run commands, search, delegate or
 generate images. In live call 5 that instruction is what stopped a planted
 write, before any tool was attempted.
 
@@ -121,8 +129,9 @@ call cap. 1.5.30 was re-measured this way on 2026-12-12
 ## Credentials and environment
 
 The child environment is built from an ALLOWLIST: `PATH`, `HOME`, `LANG`, `TERM`
-and `XDG_*`, plus `AGY_CLI_DISABLE_AUTO_UPDATE=true` forced for both the version
-probe and the model request (caller values are ignored). An Anthropic key, a
+and `XDG_*`, plus `AGY_CLI_DISABLE_AUTO_UPDATE=true` forced for the version
+probe, the `agy login --status` pre-flight check, and the model request (caller
+values are ignored). An Anthropic key, a
 Google access token, a GitHub token or a proxy in the parent environment never
 reaches agy (red cases in `tests/test_agy_run.py`). agy signs in with its own
 login under the real `HOME`; CPP never reads, copies or moves that credential,
