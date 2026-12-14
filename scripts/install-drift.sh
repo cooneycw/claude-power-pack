@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #: HOST-SURFACE: none
-#  read-only reporter. Compares ~/.claude/{plugins,scripts,skills}, ~/.codex/skills and ~/.claude-power-pack
+#  read-only reporter. Compares ~/.claude/{plugins,scripts,skills}, ~/.codex/skills, ~/.gemini/config/skills and ~/.claude-power-pack
 #  against the checkout and reports; no cp, ln, mkdir, tee or rm is executed.
 
 # install-drift.sh - guard installed CPP helpers and report retired marketplace
@@ -157,19 +157,34 @@ SELF_DIR="$(cd "$(dirname "$SELF")" && pwd)"
 HOME_DIR="${CPP_INSTALL_DRIFT_HOME:-${HOME:-}}"
 
 MODE="report"
-for arg in "$@"; do
+AGY_SELECTED="${CPP_INSTALL_DRIFT_AGY_SELECTED:-auto}"
+while [ "$#" -gt 0 ]; do
+    arg="$1"
     case "$arg" in
         --check|--report|--list) MODE="report" ;;
         --quiet) MODE="quiet" ;;
         --json) MODE="json" ;;
+        --agy-selected)
+            shift
+            [ "$#" -gt 0 ] || { echo "install-drift: --agy-selected requires auto, yes, or no" >&2; exit 2; }
+            AGY_SELECTED="$1" ;;
+        --agy-selected=*)
+            AGY_SELECTED="${arg#--agy-selected=}" ;;
         -h|--help)
             sed -n '2,93p' "$SELF" | sed 's/^# \{0,1\}//'
             exit 0 ;;
         *)
-            echo "install-drift: unknown argument '$arg' (use --quiet, --json, --list)" >&2
+            echo "install-drift: unknown argument '$arg' (use --quiet, --json, --list, --agy-selected)" >&2
             exit 2 ;;
     esac
+    shift
 done
+case "$AGY_SELECTED" in
+    auto|yes|no) ;;
+    *)
+        echo "install-drift: invalid --agy-selected value '$AGY_SELECTED' (use auto, yes, or no)" >&2
+        exit 2 ;;
+esac
 
 is_checkout() {
     [ -n "$1" ] && [ -f "$1/CLAUDE.md" ] && [ -d "$1/.claude/commands" ]
@@ -200,7 +215,12 @@ emit_skip() {
     local reason="$1"
     case "$MODE" in
         quiet) : ;;
-        json) printf '{"verdict":"skipped","reason":"%s"}\n' "$reason" ;;
+        json)
+            if [ -n "${AGY_SKILLS_JSON:-}" ]; then
+                printf '{"verdict":"skipped","reason":"%s","antigravity_skills":%s}\n' "$reason" "$AGY_SKILLS_JSON"
+            else
+                printf '{"verdict":"skipped","reason":"%s"}\n' "$reason"
+            fi ;;
         *)
             echo "install-drift: $reason"
             echo "INSTALL_DRIFT: skipped" ;;
@@ -228,6 +248,134 @@ if [ -f "$CHECKOUT/scripts/pi-skill-sync.py" ] && command -v python3 >/dev/null 
     fi
 fi
 
+
+# Antigravity Option B loose-skills host drift (#1892). Read-only comparison
+# against a fresh build from the same source revision via AntigravityAdapter;
+# foreign sibling skills stay untouched and unowned; zero validated packages is
+# never current.
+#: NEGATIVE-CONTROL: controls/antigravity-install-drift
+AGY_SKILLS_DIR="${HOME_DIR:+$HOME_DIR/.gemini/config/skills}"
+AGY_SKILLS_APPLICABLE=0
+AGY_SKILLS_STATE="not-applicable"
+AGY_SKILLS_EXPECTED=0
+AGY_SKILLS_EXPECTED_MEMBERS=0
+AGY_SKILLS_EXAMINED_MEMBERS=0
+AGY_SKILLS_CONFLICTS_COUNT=0
+AGY_SKILLS_REVISION=""
+AGY_SKILLS_REASON="no managed installation selected"
+AGY_SKILLS_CONFLICT_LINES=""
+AGY_SKILLS_JSON='{"state":"not-applicable","selected":false,"root":null,"revision":"","expected_packages":0,"expected_members":0,"examined_members":0,"conflicts":[],"reason":"no managed installation selected","coverage":"antigravity-host-unexamined"}'
+if [ -n "$HOME_DIR" ] && [ -f "$CHECKOUT/scripts/antigravity-skill-sync.py" ] && command -v python3 >/dev/null 2>&1; then
+    agy_output="$(python3 -B "$CHECKOUT/scripts/antigravity-skill-sync.py" --host-check \
+        --source-root "$CHECKOUT" --home "$HOME_DIR" --selected "$AGY_SELECTED" --json 2>/dev/null)"
+    agy_rc=$?
+    agy_parsed="$(python3 -c '
+import json, sys
+raw, rc_s, root = sys.argv[1], sys.argv[2], sys.argv[3]
+rc = int(rc_s)
+valid_states = {"current", "stale", "hand-edited", "unmanaged", "absent", "not-applicable", "unknown"}
+def emit(obj):
+    lines = []
+    for c in obj["conflicts"][:20]:
+        pkg = c.get("package", "")
+        path = c.get("path", "")
+        loc = f"{pkg} [{path}]" if path else pkg
+        c_state = c.get("state", "")
+        c_reason = c.get("reason", "")
+        lines.append(f"{loc}: {c_state} - {c_reason}")
+    print(json.dumps(obj, sort_keys=True))
+    print(obj["state"])
+    print(obj["expected_packages"])
+    print(obj["expected_members"])
+    print(obj["examined_members"])
+    print(len(obj["conflicts"]))
+    print(obj["revision"])
+    print(obj["reason"].replace("\n", " "))
+    for ln in lines:
+        print("CONFLICT:" + ln)
+try:
+    doc = json.loads(raw)
+    assert isinstance(doc, dict)
+    rows = doc.get("results")
+    assert isinstance(rows, list) and len(rows) == 1
+    row = rows[0]
+    assert isinstance(row, dict) and row.get("harness") == "antigravity"
+    assert type(doc.get("exit_code")) is int and doc["exit_code"] == rc
+    assert type(row.get("exit_code")) is int and row["exit_code"] == rc
+    selected = row.get("selected")
+    assert type(selected) is bool
+    after = row.get("after")
+    assert isinstance(after, dict)
+    state = after.get("state")
+    assert state in valid_states
+    ep = after.get("expected_packages")
+    em = after.get("expected_members")
+    xm = after.get("examined_members")
+    conflicts = after.get("conflicts")
+    assert type(ep) is int and ep >= 0
+    assert type(em) is int and em >= 0
+    assert type(xm) is int and xm >= 0
+    assert isinstance(conflicts, list)
+    rev = row.get("revision") if isinstance(row.get("revision"), str) else ""
+    reason = row.get("reason") if isinstance(row.get("reason"), str) else ""
+    cov = doc.get("coverage") if isinstance(doc.get("coverage"), str) else "antigravity-host-unexamined"
+    if state == "current":
+        assert selected and rc == 0 and ep > 0 and em > 0 and xm == em and not conflicts
+    elif state == "not-applicable":
+        assert not selected and rc == 5
+    elif state == "unknown":
+        assert rc == 4
+    else:
+        assert selected and rc == 1
+    emit({
+        "state": state,
+        "selected": selected,
+        "root": root,
+        "revision": rev,
+        "expected_packages": ep,
+        "expected_members": em,
+        "examined_members": xm,
+        "conflicts": conflicts,
+        "reason": reason,
+        "coverage": cov,
+    })
+except Exception:
+    emit({
+        "state": "unknown",
+        "selected": True,
+        "root": root,
+        "revision": "",
+        "expected_packages": 0,
+        "expected_members": 0,
+        "examined_members": 0,
+        "conflicts": [],
+        "reason": f"invalid or unparseable antigravity drift output (exit {rc})",
+        "coverage": "antigravity-host-unexamined",
+    })
+' "$agy_output" "$agy_rc" "$AGY_SKILLS_DIR" 2>/dev/null || true)"
+    if [ -n "$agy_parsed" ]; then
+        AGY_SKILLS_JSON="$(printf '%s\n' "$agy_parsed" | sed -n '1p')"
+        AGY_SKILLS_STATE="$(printf '%s\n' "$agy_parsed" | sed -n '2p')"
+        AGY_SKILLS_EXPECTED="$(printf '%s\n' "$agy_parsed" | sed -n '3p')"
+        AGY_SKILLS_EXPECTED_MEMBERS="$(printf '%s\n' "$agy_parsed" | sed -n '4p')"
+        AGY_SKILLS_EXAMINED_MEMBERS="$(printf '%s\n' "$agy_parsed" | sed -n '5p')"
+        AGY_SKILLS_CONFLICTS_COUNT="$(printf '%s\n' "$agy_parsed" | sed -n '6p')"
+        AGY_SKILLS_REVISION="$(printf '%s\n' "$agy_parsed" | sed -n '7p')"
+        AGY_SKILLS_REASON="$(printf '%s\n' "$agy_parsed" | sed -n '8p')"
+        AGY_SKILLS_CONFLICT_LINES="$(printf '%s\n' "$agy_parsed" | sed -n '9,$p' | sed 's/^CONFLICT://')"
+        [ "$AGY_SKILLS_STATE" = "not-applicable" ] || AGY_SKILLS_APPLICABLE=1
+    else
+        AGY_SKILLS_STATE="unknown"
+        AGY_SKILLS_REASON="antigravity drift output parser failed"
+        AGY_SKILLS_APPLICABLE=1
+        AGY_SKILLS_JSON="{\"state\":\"unknown\",\"selected\":true,\"root\":\"$(printf '%s' "$AGY_SKILLS_DIR" | sed 's/\\/\\\\/g;s/"/\\"/g')\",\"revision\":\"\",\"expected_packages\":0,\"expected_members\":0,\"examined_members\":0,\"conflicts\":[],\"reason\":\"antigravity drift output parser failed\",\"coverage\":\"antigravity-host-unexamined\"}"
+    fi
+elif [ "$AGY_SELECTED" = "yes" ] || { [ -n "$AGY_SKILLS_DIR" ] && { [ -e "$AGY_SKILLS_DIR" ] || [ -L "$AGY_SKILLS_DIR" ]; }; }; then
+    AGY_SKILLS_STATE="unknown"
+    AGY_SKILLS_REASON="antigravity drift reader unavailable"
+    AGY_SKILLS_APPLICABLE=1
+    AGY_SKILLS_JSON="{\"state\":\"unknown\",\"selected\":true,\"root\":$([ -n "$AGY_SKILLS_DIR" ] && printf '"%s"' "$(printf '%s' "$AGY_SKILLS_DIR" | sed 's/\\/\\\\/g;s/"/\\"/g')" || printf 'null'),\"revision\":\"\",\"expected_packages\":0,\"expected_members\":0,\"examined_members\":0,\"conflicts\":[],\"reason\":\"antigravity drift reader unavailable\",\"coverage\":\"antigravity-host-unexamined\"}"
+fi
 
 PLUGINS_DIR="${HOME_DIR:+$HOME_DIR/.claude/plugins}"
 MKT="${PLUGINS_DIR:+$PLUGINS_DIR/marketplaces/cpp}"
@@ -799,7 +947,7 @@ fi
 # but holds no current/stale/missing/orphaned entries at all would otherwise
 # score zero on every other term and skip-exit, silently dropping the one
 # thing this axis exists to say about that host.
-if [ "$PI_SKILLS_APPLICABLE" -eq 0 ] && [ "$RETIRED" -eq 0 ] && [ "$HELPERS_TOTAL" -eq 0 ] && [ "$HELPERS_MISSING" -eq 0 ] \
+if [ "$PI_SKILLS_APPLICABLE" -eq 0 ] && [ "$AGY_SKILLS_APPLICABLE" -eq 0 ] && [ "$RETIRED" -eq 0 ] && [ "$HELPERS_TOTAL" -eq 0 ] && [ "$HELPERS_MISSING" -eq 0 ] \
    && [ "$HELPERS_ORPHANED" -eq 0 ] && [ "$HELPERS_UNLINKED" -eq 0 ] \
    && [ "$CODEX_SKILLS_CHECKED" -eq 0 ] && [ "$CODEX_SKILLS_UNEXAMINED" -eq 0 ] \
    && [ "$CLAUDE_SKILLS_MANAGED" -eq 0 ] \
@@ -827,6 +975,10 @@ case "$PI_SKILLS_JSON" in
     *'"fidelity": "differs"'*|*'"fidelity": "refused"'*) VERDICT="drift" ;;
     *'"fidelity": "unknown"'*) [ "$VERDICT" = "drift" ] || VERDICT="skipped" ;;
 esac
+case "$AGY_SKILLS_STATE" in
+    stale|hand-edited|absent|unmanaged) VERDICT="drift" ;;
+    unknown) [ "$VERDICT" = "drift" ] || VERDICT="skipped" ;;
+esac
 
 # --- Output ----------------------------------------------------------------
 retired_quiet_clause() {
@@ -840,6 +992,8 @@ retired_quiet_clause() {
 skipped_reason() {
     if [ "$CODEX_SKILLS_UNEXAMINED" -gt 0 ]; then
         printf 'Codex skills unexamined - %s' "$CODEX_SKILLS_EXPECTATION"
+    elif [ "$AGY_SKILLS_STATE" = "unknown" ]; then
+        printf 'Antigravity skills unknown - %s' "$AGY_SKILLS_REASON"
     elif [ "$RETIRED" -eq 1 ] && [ "$CODEX_SKILLS_ORPHANED" -gt 0 ]; then
         printf 'retired marketplace surface and orphaned Codex skills'
     elif [ "$CODEX_SKILLS_ORPHANED" -gt 0 ]; then
@@ -911,6 +1065,12 @@ if [ "$MODE" = "quiet" ]; then
         *'"fidelity": "differs"'*|*'"fidelity": "unknown"'*|*'"fidelity": "refused"'*)
             clauses+=("pi file snapshot differs or is unexamined; runtime effectiveness unknown (P1-A1)") ;;
     esac
+    case "$AGY_SKILLS_STATE" in
+        stale|hand-edited|absent|unmanaged)
+            clauses+=("Antigravity skills drift (${AGY_SKILLS_STATE}; ${AGY_SKILLS_CONFLICTS_COUNT} conflict(s)) - reconcile with cpp-host-update.py refresh") ;;
+        unknown)
+            clauses+=("Antigravity skills NOT checked (${AGY_SKILLS_REASON}) - unchecked, not clean") ;;
+    esac
     if [ "$RETIRED" -eq 1 ]; then
         clauses+=("$(retired_quiet_clause)")
     fi
@@ -939,7 +1099,7 @@ json_escape() {
 
 if [ "$MODE" = "json" ]; then
     printf '{"verdict":"%s",' "$VERDICT"
-    printf '"pi_skills":%s,"coverage":"legacy installs plus pi file snapshot; runtime effectiveness unknown",' "$PI_SKILLS_JSON"
+    printf '"pi_skills":%s,"antigravity_skills":%s,"coverage":"legacy installs plus pi file snapshot and Antigravity Option B skills; runtime effectiveness unknown",' "$PI_SKILLS_JSON" "$AGY_SKILLS_JSON"
     if [ "$VERDICT" = "skipped" ]; then
         printf '"reason":"%s",' "$(skipped_reason)"
     fi
@@ -1091,6 +1251,22 @@ if [ "${#STALE_CLAUDE_SKILLS[@]}" -gt 0 ]; then
 fi
 
 echo ""
+echo "  antigravity skills ${AGY_SKILLS_DIR:-<none>}"
+case "$AGY_SKILLS_STATE" in
+    current)
+        echo "    current: ${AGY_SKILLS_EXPECTED} expected package(s), ${AGY_SKILLS_EXAMINED_MEMBERS}/${AGY_SKILLS_EXPECTED_MEMBERS} members verified (${AGY_SKILLS_REVISION:0:8})" ;;
+    not-applicable)
+        echo "    not installed or unselected (Option B loose skills root)" ;;
+    unknown)
+        echo "    UNKNOWN: ${AGY_SKILLS_REASON:-unknown reason} (unchecked, not clean)" ;;
+    *)
+        echo "    DRIFT (${AGY_SKILLS_STATE}): ${AGY_SKILLS_CONFLICTS_COUNT} conflict(s), expected ${AGY_SKILLS_EXPECTED} package(s), examined ${AGY_SKILLS_EXAMINED_MEMBERS}/${AGY_SKILLS_EXPECTED_MEMBERS} members"
+        if [ -n "$AGY_SKILLS_CONFLICT_LINES" ]; then
+            printf '%s\n' "$AGY_SKILLS_CONFLICT_LINES" | sed 's/^/      - /'
+        fi ;;
+esac
+
+echo ""
 echo "  checkout provenance"
 case "$TOOLCHAIN_VERDICT" in
     current)
@@ -1143,6 +1319,10 @@ case "$VERDICT" in
         if [ "$CLAUDE_SKILLS_STALE" -gt 0 ]; then
             echo "Reconcile stale Claude skills by re-installing them from ${CHECKOUT}/.claude/skills."
         fi
+        case "$AGY_SKILLS_STATE" in
+            stale|hand-edited|absent|unmanaged)
+                echo "Reconcile Antigravity skills with scripts/cpp-host-update.py refresh --source-root ${CHECKOUT} --select antigravity." ;;
+        esac
         echo "INSTALL_DRIFT: drift" ;;
     ok)
         # NAME ONLY WHAT WAS ACTUALLY COMPARED. "CPP-marked Claude skills match"
@@ -1161,6 +1341,9 @@ case "$VERDICT" in
         fi
         if [ "$CLAUDE_SKILLS_MANAGED" -gt 0 ]; then
             ok_subjects="$ok_subjects and ${CLAUDE_SKILLS_MANAGED} CPP-marked Claude skill(s)"
+        fi
+        if [ "$AGY_SKILLS_STATE" = "current" ]; then
+            ok_subjects="$ok_subjects and ${AGY_SKILLS_EXPECTED} Antigravity skill(s)"
         fi
         echo "install-drift: $ok_subjects match the checkout."
         if [ "$CLAUDE_SKILLS_UNANSWERED" -eq 1 ]; then

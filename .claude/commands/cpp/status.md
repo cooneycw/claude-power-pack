@@ -262,10 +262,7 @@ else
   echo "[ ] uv: not installed"
 fi
 
-# CPP ships no local MCP server projects. The second-opinion server is external
-# (the cooneycw/mcp-second-opinion repo), registered at user scope as a
-# streamable-http client (CPP ships no .mcp.json entry for it, #1256). Browser automation is upstream @playwright/mcp (npx/stdio).
-# Tavily web search/extract/crawl/map is upstream tavily-mcp (npx/stdio).
+# External MCP wiring only (#1256).
 echo ""
 echo "MCP Server Projects:"
 echo "  [-] none bundled (second-opinion is external, user scope; playwright and tavily via npx/stdio)"
@@ -510,10 +507,7 @@ else
   echo "  [ ] OpenAI API key: not configured"
 fi
 
-# Codex's global instructions vs Claude's (issue #1441). Report-only: it never
-# writes. Anything but `current` names its own remedy on the NOTE line above the
-# verdict; relay that line, and never summarise `unknown` or `not-applicable` as
-# "in sync".
+# Codex global instructions vs Claude's (#1441; read-only, relay NOTE, never call unknown/not-applicable in sync).
 if [ -f "$CPP_DIR/scripts/codex-global-agents.py" ]; then
   GLOBAL_AGENTS_OUT=$(python3 "$CPP_DIR/scripts/codex-global-agents.py" --check 2>&1)
   GLOBAL_AGENTS_VERDICT=$(printf '%s\n' "$GLOBAL_AGENTS_OUT" | sed -n 's/^CODEX_GLOBAL_AGENTS: //p')
@@ -524,8 +518,7 @@ if [ -f "$CPP_DIR/scripts/codex-global-agents.py" ]; then
     *) echo "  [!] Codex global instructions: ${GLOBAL_AGENTS_VERDICT}"
        printf '%s\n' "$GLOBAL_AGENTS_OUT" | grep -E '^NOTE:' | sed 's/^/      /' ;;
   esac
-  # Workspace AGENTS.md files are relayed whatever the verdict: they never change
-  # it, and a `current` global file is exactly when they are easiest to miss.
+  # Always relay workspace AGENTS.md files.
   printf '%s\n' "$GLOBAL_AGENTS_OUT" | grep -E '^WORKSPACE_AGENTS_MD:' | sed 's/^/      /' || true
 else
   echo "  [?] Codex global instructions: codex-global-agents.py not in this checkout"
@@ -664,8 +657,21 @@ done
 echo "  [x] Gemma commands: $GEMMA_CMDS/4 available"
 ```
 
-For the full readiness check - including the tool-calling smoke test that
-proves the native-API path works - run `/gemma:status`.
+For the full readiness smoke test, run `/gemma:status`.
+
+## Step 8b: Check Managed Install Drift (including Antigravity Option B)
+
+```bash
+if [ -n "$CPP_DIR" ] && [ -x "$CPP_DIR/scripts/install-drift.sh" ]; then
+  AGY_SEL="auto"
+  if python3 "$CPP_DIR/scripts/cpp-install-receipt.py" status --project-dir "$PWD" --cpp-dir "$CPP_DIR" 2>/dev/null | grep -q "antigravity"; then
+    AGY_SEL="yes"
+  fi
+  "$CPP_DIR/scripts/install-drift.sh" --agy-selected "$AGY_SEL"
+fi
+```
+
+Report the `antigravity skills` verdict verbatim (`current`, `DRIFT`, `UNKNOWN`, or `not-applicable`; never collapse `UNKNOWN` into clean, #1892).
 
 ## Step 9: Summary
 

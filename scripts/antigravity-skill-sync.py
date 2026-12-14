@@ -10,9 +10,11 @@ import sys
 from dataclasses import asdict, replace
 from pathlib import Path
 
+sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).absolute().parent.parent))
 
 from lib.antigravity_skills import BuildAdapter, coverage  # noqa: E402
+from lib.host_update.antigravity import AntigravityAdapter  # noqa: E402
 from lib.host_update.driver import _source_git, run  # noqa: E402
 from lib.host_update.models import Request, Revision  # noqa: E402
 
@@ -22,22 +24,35 @@ def main(argv: list[str] | None = None) -> int:
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--write", action="store_true")
     mode.add_argument("--check", action="store_true")
+    mode.add_argument("--host-check", action="store_true")
     parser.add_argument("--source-root", type=Path, default=Path(__file__).absolute().parent.parent)
     parser.add_argument("--revision")
     parser.add_argument("--output-root", type=Path)
+    parser.add_argument("--home", type=Path, default=Path.home())
+    parser.add_argument("--selected", choices=("auto", "yes", "no"), default="auto")
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args(argv)
-    source = args.source_root.absolute()
+    if args.host_check and args.output_root is not None:
+        parser.error("--output-root cannot be combined with --host-check")
+    source = args.source_root.resolve() if args.host_check else args.source_root.absolute()
     revision = args.revision
     if revision is None:
-        result = _source_git(Revision("", source), ["rev-parse", "HEAD"])
+        result = _source_git(Revision("", source), ["rev-parse", "--verify", "--end-of-options", "HEAD^{commit}"])
         revision = result.stdout.decode().strip() if result.returncode == 0 else "unavailable"
-    output = (args.output_root or source / "antigravity/skills").absolute()
-    adapter = BuildAdapter(output)
-    report = run([adapter], Request(Revision(revision, source), selected=True),
-                 verify_only=not args.write)
-    # Claim command coverage only when commands were actually built (#2056).
-    report = replace(report, coverage=coverage(adapter.built) if adapter.built else "antigravity-build-unexamined")
+    if args.host_check:
+        selection = None if args.selected == "auto" else args.selected == "yes"
+        host_adapter = AntigravityAdapter(args.home.resolve(), selected=selection)
+        report = run([host_adapter], Request(Revision(revision, source), selected=selection),
+                     verify_only=True)
+        cov = coverage(host_adapter._build) if host_adapter._build else "antigravity-host-unexamined"
+        report = replace(report, coverage=cov)
+    else:
+        output = (args.output_root or source / "antigravity/skills").absolute()
+        adapter = BuildAdapter(output)
+        report = run([adapter], Request(Revision(revision, source), selected=True),
+                     verify_only=not args.write)
+        # Claim command coverage only when commands were actually built (#2056).
+        report = replace(report, coverage=coverage(adapter.built) if adapter.built else "antigravity-build-unexamined")
     print("AGY_SKILLS: " + {0: "current", 1: "failure", 4: "unknown", 5: "not-applicable"}[report.exit_code],
           file=sys.stderr)
     if args.json:

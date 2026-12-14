@@ -1,0 +1,69 @@
+{
+  "gate": "scripts/install-drift.sh",
+  "invocation": [
+    "python3",
+    "controls/antigravity-install-drift/run-case.py",
+    "{gate}",
+    "{case}"
+  ],
+  "good_exit": 0,
+  "good_signal": "^AGY_DRIFT_CONTROL: GOOD$",
+  "detect_signal": "^AGY_DRIFT_CONTROL: BAD$",
+  "unknown_signal": "^AGY_DRIFT_CONTROL: UNKNOWN$",
+  "unavailable_signal": "^AGY_DRIFT_CONTROL: unavailable - ",
+  "limits": "Covers the Option B Antigravity loose-skills drift arm of scripts/install-drift.sh (~/.gemini/config/skills/) against a real fresh build from the same source revision via scripts/antigravity-skill-sync.py --host-check and AntigravityAdapter (#1892). Verifies pristine installation with untouched foreign sibling skill (GOOD), absent/unselected host (GOOD), altered reference bytes (BAD), altered POSIX mode (BAD), missing expected package (BAD), stale owned orphan (BAD), selected-but-absent installation (BAD), and unreadable/corrupt ownership ledger (UNKNOWN). Cross-checks both --json and human report channels from an external cwd while verifying foreign sibling skills stay untouched. Option A plugin-cache packaging is outside this delivery. Unreadable permission-bit (chmod 000) and linked-worktree source checkout shape cases additionally live in tests/test_install_drift.py.",
+  "cases": [
+    {
+      "name": "good-pristine",
+      "input": "cases/good-pristine",
+      "expect": "GOOD"
+    },
+    {
+      "name": "good-absent-unselected",
+      "input": "cases/good-absent-unselected",
+      "expect": "GOOD"
+    },
+    {
+      "name": "bad-altered-reference",
+      "input": "cases/bad-altered-reference",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-altered-mode",
+      "input": "cases/bad-altered-mode",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-missing-package",
+      "input": "cases/bad-missing-package",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-stale-orphan",
+      "input": "cases/bad-stale-orphan",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-selected-absent",
+      "input": "cases/bad-selected-absent",
+      "expect": "BAD"
+    },
+    {
+      "name": "unknown-unreadable",
+      "input": "cases/unknown-unreadable",
+      "expect": "UNKNOWN",
+      "anchor_expect": "clean",
+      "anchor_expect_reason": "The constructed blind comparator checks only directory existence and ignores ownership/readability."
+    }
+  ],
+  "anchors": [
+    {
+      "kind": "constructed",
+      "sha": "n/a",
+      "origin": "scripts/install-drift.sh",
+      "path": "anchors/blind-comparator.sh",
+      "sha256": "4a6255b70d8bc052cb4f3b6c62d39fcae2ba02f8921cd1a351e08bf961cce517",
+      "why": "Constructed blind comparator that checks only whether ~/.gemini/config/skills exists and blindly reports current (or not-applicable when absent) without comparing file sets, bytes, POSIX modes, package membership, or ownership. It agrees on healthy/absent inputs and misses every known-bad and unknown case."
+    }
+  ]
+}
