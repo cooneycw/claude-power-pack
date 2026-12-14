@@ -1993,7 +1993,6 @@ def format_status_text(payload: dict[str, Any]) -> str:
     else:
         lines.append("[ ] Qwen Code CLI: not installed or unusable")
     lines.append(f"QWEN_STATUS: {payload['status']}")
-    lines.append(f"QWEN_RUN_EXIT={0 if payload['ready'] else 3}")
     return "\n".join(lines)
 
 

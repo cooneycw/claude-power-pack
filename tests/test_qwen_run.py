@@ -1969,11 +1969,13 @@ def test_exec_post_launch_interrupt_cleans_up_with_no_unprotected_window(
     work = tmp_path / "work"
     work.mkdir()
     gc_pid_file = tmp_path / "int-gc.pid"
+    gc_ready_file = tmp_path / "int-gc.ready"
     fake = _make_fake_qwen(
         tmp_path,
         {
             "sleep_seconds": 30,
             "spawn_grandchild_pid_file": str(gc_pid_file),
+            "grandchild_ready_file": str(gc_ready_file),
             "grandchild_ignore_sigterm": True,
         },
         name="fake-int",
@@ -1987,8 +1989,13 @@ def test_exec_post_launch_interrupt_cleans_up_with_no_unprotected_window(
         proc.stdin.write(prompt_bytes)
         proc.stdin.close()
         wait_deadline = time.monotonic() + 5.0
-        while time.monotonic() < wait_deadline and not gc_pid_file.is_file():
+        while time.monotonic() < wait_deadline and not (
+            gc_ready_file.is_file() and gc_pid_file.is_file()
+        ):
             time.sleep(0.02)
+        assert gc_ready_file.is_file(), (
+            "precondition: stubborn grandchild must install SIGTERM-ignore handler before interrupt"
+        )
         assert gc_pid_file.is_file(), "precondition: fake-qwen must spawn grandchild before interrupt"
         gc_pid = int(gc_pid_file.read_text(encoding="utf-8").strip())
         assert pid_alive(proc.pid), "precondition: parent qwen process must be alive at interrupt"

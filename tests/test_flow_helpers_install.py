@@ -73,9 +73,8 @@ def plugin_source(tmp_path: Path) -> Path:
         dest.write_bytes((ROOT / "scripts" / name).read_bytes())
         dest.chmod(0o644 if name.endswith(".json") else 0o755)
     shutil.copytree(ROOT / "lib" / "counter_model", tmp_path / "plugin" / "lib" / "counter_model")
-    (tmp_path / "plugin" / "lib" / "qwen_run.py").write_bytes(
-        (ROOT / "lib" / "qwen_run.py").read_bytes()
-    )
+    for qname in ("qwen_run.py", "qwen_run.MANIFEST.sha256"):
+        (tmp_path / "plugin" / "lib" / qname).write_bytes((ROOT / "lib" / qname).read_bytes())
     return src
 
 
@@ -116,12 +115,15 @@ def test_checkout_source_symlinks(tmp_path: Path):
     # A checkout-shaped source: CLAUDE.md + .claude/commands one level above scripts/.
     checkout = tmp_path / "cpp"
     (checkout / "scripts").mkdir(parents=True)
+    (checkout / "lib").mkdir(parents=True)
     (checkout / ".claude" / "commands").mkdir(parents=True)
     (checkout / "CLAUDE.md").write_text("# CPP\n")
     for name in HELPERS:
         dest = checkout / "scripts" / name
         dest.write_bytes((ROOT / "scripts" / name).read_bytes())
         dest.chmod(0o755)
+    for qname in ("qwen_run.py", "qwen_run.MANIFEST.sha256"):
+        (checkout / "lib" / qname).write_bytes((ROOT / "lib" / qname).read_bytes())
 
     home = tmp_path / "home"
     proc = _run(home=home, source=checkout / "scripts")
@@ -958,6 +960,7 @@ def test_checkout_install_with_tracked_modes_checks_ok(tmp_path: Path):
     # installed, then reported stale forever (#2021 counter-model review).
     checkout = tmp_path / "cpp"
     (checkout / "scripts").mkdir(parents=True)
+    (checkout / "lib").mkdir(parents=True)
     (checkout / ".claude" / "commands").mkdir(parents=True)
     (checkout / "CLAUDE.md").write_text("# CPP\n")
     for name in HELPERS:
@@ -965,6 +968,8 @@ def test_checkout_install_with_tracked_modes_checks_ok(tmp_path: Path):
         dest = checkout / "scripts" / name
         dest.write_bytes(src.read_bytes())
         dest.chmod(0o755 if os.access(src, os.X_OK) else 0o644)
+    for qname in ("qwen_run.py", "qwen_run.MANIFEST.sha256"):
+        (checkout / "lib" / qname).write_bytes((ROOT / "lib" / qname).read_bytes())
     home = tmp_path / "home"
     assert _run(home=home, source=checkout / "scripts").returncode == 0
     check = _run("--check", home=home, source=checkout / "scripts")
@@ -1149,3 +1154,35 @@ def test_plugin_source_missing_qwen_run_lib_and_check_missing_installed(
     assert failed.returncode == 2, failed.stdout + failed.stderr
     assert _verdict(failed) == "error"
     assert installed_lib.read_bytes() == original
+
+
+@pytest.mark.parametrize("missing_file", ["qwen_run.py", "qwen_run.MANIFEST.sha256"])
+def test_checkout_source_missing_qwen_run_lib_or_manifest_fails_closed(
+    tmp_path: Path, missing_file: str
+):
+    """#2079 Pass 3 #3: checkout symlink install and --check require lib/qwen_run.py and manifest."""
+    checkout = tmp_path / "cpp"
+    (checkout / "scripts").mkdir(parents=True)
+    (checkout / "lib").mkdir(parents=True)
+    (checkout / ".claude" / "commands").mkdir(parents=True)
+    (checkout / "CLAUDE.md").write_text("# CPP\n")
+    for name in HELPERS:
+        src = ROOT / "scripts" / name
+        dest = checkout / "scripts" / name
+        dest.write_bytes(src.read_bytes())
+        dest.chmod(0o755 if os.access(src, os.X_OK) else 0o644)
+    for qname in ("qwen_run.py", "qwen_run.MANIFEST.sha256"):
+        (checkout / "lib" / qname).write_bytes((ROOT / "lib" / qname).read_bytes())
+
+    (checkout / "lib" / missing_file).unlink()
+    home = tmp_path / "home"
+    proc = _run(home=home, source=checkout / "scripts")
+    assert proc.returncode == 2, proc.stdout + proc.stderr
+    assert _verdict(proc) == "error"
+    assert missing_file in proc.stderr
+    assert not (home / ".claude" / "scripts" / "qwen-run.py").exists()
+
+    checked = _run("--check", home=home, source=checkout / "scripts")
+    assert checked.returncode == 2, checked.stdout + checked.stderr
+    assert _verdict(checked) == "error"
+    assert missing_file in checked.stderr

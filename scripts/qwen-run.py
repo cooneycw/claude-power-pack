@@ -18,7 +18,9 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
+import traceback
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -107,7 +109,6 @@ def main(argv: list[str] | None = None) -> int:
         _prevalidate_timeout_flags(raw_argv)
     except qwen_run.Refused as refusal:
         print(f"QWEN_RUN: refused ({refusal})", file=sys.stderr)
-        print("QWEN_RUN_EXIT=3", file=sys.stderr)
         return 3
 
     parser = argparse.ArgumentParser(
@@ -233,7 +234,6 @@ def main(argv: list[str] | None = None) -> int:
                 f"tool_errors={exec_result.packet['tool_errors']}; "
                 f"packet={out_path.absolute()}"
             )
-            print("QWEN_RUN_EXIT=0")
             return 0
 
         root = qwen_run.repo_root(Path(args.root).absolute())
@@ -251,20 +251,42 @@ def main(argv: list[str] | None = None) -> int:
         qwen_run.write_packet(result.packet, Path(args.output), root)
     except qwen_run.Refused as refusal:
         print(f"QWEN_RUN: refused ({refusal})", file=sys.stderr)
-        print("QWEN_RUN_EXIT=3", file=sys.stderr)
         return 3
     except (OSError, ValueError) as error:
         print(f"QWEN_RUN: refused (unusable input: {error})", file=sys.stderr)
-        print("QWEN_RUN_EXIT=3", file=sys.stderr)
         return 3
     print(
         f"QWEN_RUN: answered; model={result.packet['model']}; "
         f"provenance={result.packet['provenance']}; network={result.packet['network']}; "
         f"packet={Path(args.output).absolute()}"
     )
-    print("QWEN_RUN_EXIT=0")
     return 0
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    # The exit status, on stderr, as the last line written (issue #1031); the
+    # traceback is printed BEFORE it so `2>&1 | tail -1` still shows the status.
+    _code = 1
+    try:
+        _code = main()
+    except SystemExit as _exc:          # argparse --help and argparse errors
+        _code = _exc.code if isinstance(_exc.code, int) else int(bool(_exc.code))
+    except BaseException:               # noqa: BLE001 - re-reported, then exited
+        traceback.print_exc()
+        _code = 1
+    _flush_failed = False
+    try:
+        sys.stdout.flush()
+    except BaseException:               # noqa: BLE001 - reported, then exited
+        traceback.print_exc()
+        _flush_failed = True
+        if _code == 0:
+            _code = 1
+    print(f"QWEN_RUN_EXIT={_code}", file=sys.stderr)
+    if _flush_failed:
+        try:
+            sys.stderr.flush()
+        except BaseException:           # noqa: BLE001 - nothing left to report with
+            pass
+        os._exit(_code)
+    raise SystemExit(_code)
