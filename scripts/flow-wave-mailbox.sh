@@ -902,8 +902,8 @@ registry_socket_for() {
   reg="$HOME/.claude/scripts/flow-wave-registry.sh"
   [ -x "$reg" ] || reg="$(dirname "$0")/flow-wave-registry.sh"
   [ -x "$reg" ] || return 0
-  out="$(bash "$reg" get "$1" --wave "$WAVE" 2>/dev/null | awk -F= '/^FLOW_WAVE_SOCKET=/{print $2}')"
-  case "$out" in unknown|"") return 0 ;; esac
+  out="$(bash "$reg" get --wave "$WAVE" -- "$1" 2>/dev/null | awk -F= '/^FLOW_WAVE_SOCKET=/{print $2}')"
+  case "$out" in unknown|-|"") return 0 ;; esac
   printf '%s' "$out"
 }
 
@@ -925,7 +925,7 @@ registry_codex_thread_for() {
   reg="$(dirname "$(readlink -f "$0" 2>/dev/null || echo "$0")")/flow-wave-registry.sh"
   [ -r "$reg" ] || reg="$HOME/.claude/scripts/flow-wave-registry.sh"
   [ -r "$reg" ] || return 3
-  out="$(bash "$reg" get "$1" --wave "$WAVE" 2>/dev/null)"
+  out="$(bash "$reg" get --wave "$WAVE" -- "$1" 2>/dev/null)"
   verdict="$(printf '%s\n' "$out" | sed -n 's/^FLOW_WAVE: //p' | tail -1)"
   case "$verdict" in
     free) return 0 ;;
@@ -940,6 +940,125 @@ registry_codex_thread_for() {
     unknown|'') return 3 ;;
     *) return 4 ;;
   esac
+}
+
+#: Resolve a wave ROLE to the AGY conversation id it registered from (#2057).
+#: Mirrors registry_codex_thread_for: returns 0 (printing conv id) for a live
+#: AGY role; returns 0 (empty) when not an AGY role or free; returns 3 when the
+#: registry cannot answer or liveness is unknown; returns 4 (conv id printed)
+#: when the AGY registration is released or stale.
+registry_agy_conversation_for() {
+  local reg out verdict conv
+  reg="$(dirname "$(readlink -f "$0" 2>/dev/null || echo "$0")")/flow-wave-registry.sh"
+  [ -r "$reg" ] || reg="$HOME/.claude/scripts/flow-wave-registry.sh"
+  [ -r "$reg" ] || return 3
+  out="$(bash "$reg" get --wave "$WAVE" -- "$1" 2>/dev/null)"
+  verdict="$(printf '%s\n' "$out" | sed -n 's/^FLOW_WAVE: //p' | tail -1)"
+  case "$verdict" in
+    free) return 0 ;;
+    ''|error|refused) return 3 ;;
+  esac
+  printf '%s\n' "$out" | grep -q '^FLOW_WAVE_AGY_CONVERSATION=' || return 3
+  conv="$(printf '%s\n' "$out" | sed -n 's/^FLOW_WAVE_AGY_CONVERSATION=//p' | tail -1)"
+  case "$conv" in -|"") return 0 ;; esac
+  printf '%s' "$conv"
+  case "$(printf '%s\n' "$out" | sed -n 's/^FLOW_WAVE_LIVENESS=//p' | tail -1)" in
+    live) return 0 ;;
+    unknown|'') return 3 ;;
+    *) return 4 ;;
+  esac
+}
+
+#: Check whether ROLE is registered in the wave registry as an AGY worker
+#: regardless of liveness (live, unknown/unresolved, stale, or released) (#2057).
+#: Return codes:
+#:   0 - confirmed AGY worker (prints reason token: agy:<id>, driver:<drv>, or agy:*)
+#:   1 - confirmed non-AGY (single unambiguous verdict with complete metadata)
+#:   2 - registry lookup failed, unreadable, contradictory, or incomplete
+#:       (caller MUST fail closed rather than treating unverified output as non-AGY)
+#: Used by `watch --consume` both at arm time and right before draining pending
+#: mail so external or pre-armed consuming watchers can never silently
+#: acknowledge an AGY worker's mail.
+registry_role_is_agy() {
+  local reg out rc verdict_count verdict
+  local role_count role_val wave_count wave_val
+  local conv_count conv_val drv_count drv_val drv sock_count sock_val
+  reg="$(dirname "$(readlink -f "$0" 2>/dev/null || echo "$0")")/flow-wave-registry.sh"
+  [ -r "$reg" ] || reg="$HOME/.claude/scripts/flow-wave-registry.sh"
+  if [ ! -r "$reg" ]; then
+    printf 'registry helper unavailable'
+    return 2
+  fi
+  out="$(bash "$reg" get --wave "$WAVE" -- "$1" 2>/dev/null)"
+  rc=$?
+  verdict_count="$(printf '%s\n' "$out" | grep -c '^FLOW_WAVE:' || true)"
+  verdict="$(printf '%s\n' "$out" | sed -n 's/^FLOW_WAVE: //p')"
+  if [ "$rc" -ne 0 ]; then
+    printf 'registry lookup failed (verdict=%s, exit=%d)' "${verdict:-empty}" "$rc"
+    return 2
+  fi
+  if [ "$verdict_count" -ne 1 ]; then
+    printf 'registry lookup returned %d FLOW_WAVE verdict lines (expected 1)' "$verdict_count"
+    return 2
+  fi
+  case "$verdict" in
+    free|listed) ;;
+    *)
+      printf 'registry lookup returned unexpected verdict (%s)' "${verdict:-empty}"
+      return 2
+      ;;
+  esac
+  role_count="$(printf '%s\n' "$out" | grep -c '^FLOW_WAVE_ROLE=' || true)"
+  role_val="$(printf '%s\n' "$out" | sed -n 's/^FLOW_WAVE_ROLE=//p')"
+  wave_count="$(printf '%s\n' "$out" | grep -c '^FLOW_WAVE_WAVE=' || true)"
+  wave_val="$(printf '%s\n' "$out" | sed -n 's/^FLOW_WAVE_WAVE=//p')"
+  if [ "$role_count" -ne 1 ] || [ "$role_val" != "$1" ] || [ "$wave_count" -ne 1 ] || [ "$wave_val" != "$WAVE" ]; then
+    printf 'registry lookup returned incomplete or mismatched role/wave metadata'
+    return 2
+  fi
+  conv_count="$(printf '%s\n' "$out" | grep -c '^FLOW_WAVE_AGY_CONVERSATION=' || true)"
+  conv_val="$(printf '%s\n' "$out" | sed -n 's/^FLOW_WAVE_AGY_CONVERSATION=//p')"
+  drv_count="$(printf '%s\n' "$out" | grep -c '^FLOW_WAVE_DRIVER=' || true)"
+  drv_val="$(printf '%s\n' "$out" | sed -n 's/^FLOW_WAVE_DRIVER=//p')"
+  sock_count="$(printf '%s\n' "$out" | grep -c '^FLOW_WAVE_SOCKET=' || true)"
+  sock_val="$(printf '%s\n' "$out" | sed -n 's/^FLOW_WAVE_SOCKET=//p')"
+  if [ "$verdict" = "free" ]; then
+    # A genuine `free` response carries `FLOW_WAVE_SOCKET=-`,
+    # `FLOW_WAVE_AGY_CONVERSATION=-`, and no AGY driver metadata; reject any
+    # contradictory or missing metadata instead of treating it as safe (#2057).
+    if [ "$conv_count" -ne 1 ] || [ "$conv_val" != "-" ] || [ "$sock_count" -ne 1 ] || [ "$sock_val" != "-" ]; then
+      printf 'registry lookup returned contradictory metadata with free verdict'
+      return 2
+    fi
+    if [ "$drv_count" -gt 1 ] || { [ "$drv_count" -eq 1 ] && [ "$drv_val" != "-" ]; }; then
+      printf 'registry lookup returned contradictory driver metadata with free verdict'
+      return 2
+    fi
+    return 1
+  fi
+  # `listed`: require single, non-blank/non-whitespace values for all required fields.
+  if [ "$conv_count" -ne 1 ] || [ "$drv_count" -ne 1 ] || [ "$sock_count" -ne 1 ]; then
+    printf 'registry lookup returned incomplete listed metadata'
+    return 2
+  fi
+  if [ -z "$(printf '%s' "$conv_val" | tr -d '[:space:]')" ] || \
+     [ -z "$(printf '%s' "$drv_val" | tr -d '[:space:]')" ] || \
+     [ -z "$(printf '%s' "$sock_val" | tr -d '[:space:]')" ]; then
+    printf 'registry lookup returned blank/whitespace-only listed metadata'
+    return 2
+  fi
+  case "$conv_val" in
+    -) : ;;
+    *) printf 'agy:%s' "$conv_val"; return 0 ;;
+  esac
+  drv="$(printf '%s\n' "$drv_val" | awk '{print $1}' | sed 's|^/||' | tr '[:upper:]' '[:lower:]')"
+  case "$drv" in
+    agy|agy:auto|antigravity|antigravity:auto) printf 'driver:%s' "$drv"; return 0 ;;
+  esac
+  case "$sock_val" in
+    agy:*) printf '%s' "$sock_val"; return 0 ;;
+  esac
+  return 1
 }
 
 #: Turn a transport address into the name SendMessage accepts (#971).
@@ -1727,6 +1846,61 @@ wave_root_of_pid() {
   fi
 }
 
+#: agy_peek_conv_of_pid PID -> prints valid ANTIGRAVITY_CONVERSATION_ID iff
+#: PID is a direct (non-supervise) `watch --peek` process (#2057).
+#: Rejects `--consume`, `--surfaced-state` (detached supervise daemon), missing
+#: or invalid conversation IDs (`-`, leading `-`, unsafe chars), and unreadable
+#: /proc entries so an unrelated shell or another conversation's watcher can
+#: never establish AGY wake readiness.
+agy_peek_conv_of_pid() {
+  local pid="$1" tok entry conv="" has_peek=0 has_consume=0 has_surfaced=0
+  [ -r "/proc/$pid/cmdline" ] && [ -r "/proc/$pid/environ" ] || return 0
+  while IFS= read -r -d '' tok; do
+    case "$tok" in
+      --peek) has_peek=1 ;;
+      --consume) has_consume=1 ;;
+      --surfaced-state|--surfaced-state=*) has_surfaced=1 ;;
+    esac
+  done < "/proc/$pid/cmdline" 2>/dev/null
+  [ "$has_peek" -eq 1 ] && [ "$has_consume" -eq 0 ] && [ "$has_surfaced" -eq 0 ] || return 0
+  while IFS= read -r -d '' entry; do
+    case "$entry" in
+      ANTIGRAVITY_CONVERSATION_ID=*) conv="${entry#ANTIGRAVITY_CONVERSATION_ID=}" ;;
+    esac
+  done < "/proc/$pid/environ" 2>/dev/null
+  case "$conv" in
+    ""|-*|*[!0-9A-Za-z-]*) return 0 ;;
+  esac
+  [ "${#conv}" -le 64 ] || return 0
+  printf '%s' "$conv"
+}
+
+agy_peek_convs_json_for_role() {
+  local role="$1" rline rpid rrole conv seen=" " out=""
+  if [ "$LIVE_OK" -ne 1 ] || [ ! -d /proc ]; then
+    printf 'null'
+    return 0
+  fi
+  while IFS= read -r rline; do
+    rrole="${rline%% *}"
+    [ "$rrole" = "$role" ] || continue
+    rpid="${rline#* }"
+    [ "$rpid" != "$rline" ] || continue
+    rpid="${rpid%% *}"
+    [ -n "$rpid" ] || continue
+    conv="$(agy_peek_conv_of_pid "$rpid")"
+    [ -n "$conv" ] || continue
+    case "$seen" in
+      *" $conv "*) continue ;;
+      *) seen="$seen$conv " ;;
+    esac
+    out="$out$(printf '"%s",' "$conv")"
+  done <<EOF
+$LIVE_ROLES
+EOF
+  printf '[%s]' "${out%,}"
+}
+
 watcher_roles_proc() {
   local wave="$1" pid seen=0
   local self_chain
@@ -2486,6 +2660,24 @@ case "$VERB" in
           echo "flow-wave-mailbox: ERROR - 'codex queue' to thread $CX_THREAD exited $CX_RC, so the wake is UNCONFIRMED (#2072): a timed-out or failed request may or may not have reached the daemon. The mail is stored. Wait for the worker's matching reply within your budget before relaying by hand. codex said: ${CX_ERR:-<nothing>}" >&2
         fi
       fi
+    else
+      # AGY recipient (#2057): measured on agy 1.5.30, no external `agy queue`
+      # CLI exists. Report agy-passive (or not-live) honestly - never queued or
+      # delivered. Confirmation remains the worker's explicit ack / reply.
+      AGY_CONV="$(registry_agy_conversation_for "$A_TO")"
+      AGY_LOOKUP=$?
+      if [ "$AGY_LOOKUP" -eq 4 ]; then
+        E_NOTIFY=not-live
+        E_NOTIFY_THREAD="agy:$AGY_CONV"
+        echo "flow-wave-mailbox: ERROR - '$A_TO' was registered from AGY conversation $AGY_CONV, but that registration is not live (released or stale) (#2057). The mail is stored; the role's new session must register." >&2
+      elif [ "$AGY_LOOKUP" -ne 0 ]; then
+        E_NOTIFY=unknown
+        echo "flow-wave-mailbox: ERROR - could not ask the registry whether '$A_TO' is a live AGY role (#2057). The mail is stored; relay by hand if needed." >&2
+      elif [ -n "$AGY_CONV" ]; then
+        E_NOTIFY=agy-passive
+        E_NOTIFY_THREAD="agy:$AGY_CONV"
+        echo "flow-wave-mailbox: '$A_TO' is an AGY role (agy:$AGY_CONV). agy 1.5.30 has no external queue CLI (#2057): mail is stored (not delivered) and awaits the worker's armed background 'watch --peek' + explicit 'ack', an AGY peer's native send_message to $AGY_CONV, or human relay within budget." >&2
+      fi
     fi
     emit sent
     exit 0
@@ -2692,6 +2884,33 @@ case "$VERB" in
         echo "flow-wave-mailbox: NOTE - this watch runs inside a Codex session, which its exit will NOT wake (#2072). It only peeks. Your wake is the sender's 'codex queue' via the registry." >&2
       fi
     fi
+    # An AGY session (#2057, measured on agy 1.5.30) IS woken when a background
+    # `watch --peek` task exits, but `--consume` is refused (exit 11) so a
+    # dropped notification, compaction, or external shell watcher can never
+    # silently acknowledge an unread AGY assignment. Refuse `--consume` BOTH
+    # when the caller carries ANTIGRAVITY_CONVERSATION_ID (even alongside
+    # inherited CLAUDE_CODE_SESSION_ID/CODEX_THREAD_ID) AND when the target
+    # role is registered as an AGY role in the wave registry.
+    if [ "$STATUS" -eq 0 ] && [ "$CONSUME" -eq 1 ] && [ "${FLOW_WAVE_WATCH_ALLOW_AGY:-0}" != 1 ]; then
+      AGY_WATCH_REFUSE=""
+      if [ -n "${ANTIGRAVITY_CONVERSATION_ID:-}" ]; then
+        AGY_WATCH_REFUSE="caller has ANTIGRAVITY_CONVERSATION_ID set"
+      else
+        AGY_ROLE_TAG="$(registry_role_is_agy "$ROLE")"
+        AGY_ROLE_RC=$?
+        if [ "$AGY_ROLE_RC" -eq 0 ]; then
+          AGY_WATCH_REFUSE="role '$ROLE' is registered as an AGY worker ($AGY_ROLE_TAG)"
+        elif [ "$AGY_ROLE_RC" -eq 2 ]; then
+          AGY_WATCH_REFUSE="cannot verify whether role '$ROLE' is an AGY worker ($AGY_ROLE_TAG) - failing closed"
+        fi
+      fi
+      if [ -n "$AGY_WATCH_REFUSE" ]; then
+        echo "flow-wave-mailbox: refusing to arm 'watch --consume' ($AGY_WATCH_REFUSE) - issue #2057. Use background 'watch --peek' from the registered AGY session followed by explicit 'flow-wave-mailbox.sh ack --role $ROLE --wave $WAVE --revs <rev>' once read." >&2
+        E_ROLE="$ROLE"
+        emit refused
+        exit 11
+      fi
+    fi
     if [ "$PEEK" -eq 0 ] && [ "$CONSUME" -eq 0 ]; then
       usage_fail "watch requires an explicit --peek or --consume (issue #792) - silent default consumption has marked mail read that was never shown. Use --consume to arm-then-read (mail is marked read on wake), or --peek to read-then-arm (mail is NOT consumed, so re-arming immediately would spin-fire on it)."
     fi
@@ -2789,6 +3008,24 @@ case "$VERB" in
         UNREAD="$(unread_for_role "$ROLE")"
       fi
       if [ "$UNREAD" -gt 0 ]; then
+        # Re-check AGY registration right before consuming (#2057 Pass 3):
+        # an external `watch --consume` armed BEFORE the role registered as AGY
+        # must refuse WITHOUT draining or acknowledging the AGY worker's mail.
+        if [ "$CONSUME" -eq 1 ] && [ "${FLOW_WAVE_WATCH_ALLOW_AGY:-0}" != 1 ]; then
+          AGY_ROLE_TAG="$(registry_role_is_agy "$ROLE")"
+          AGY_ROLE_RC=$?
+          if [ "$AGY_ROLE_RC" -eq 0 ]; then
+            echo "flow-wave-mailbox: refusing to consume mail on wake - role '$ROLE' is now registered as an AGY worker ($AGY_ROLE_TAG) (#2057). Mail left unread/unacked." >&2
+            E_ROLE="$ROLE"; E_UNREAD="$UNREAD"
+            emit refused
+            exit 11
+          elif [ "$AGY_ROLE_RC" -eq 2 ]; then
+            echo "flow-wave-mailbox: refusing to consume mail on wake - cannot verify whether role '$ROLE' is an AGY worker ($AGY_ROLE_TAG); failing closed (#2057). Mail left unread/unacked." >&2
+            E_ROLE="$ROLE"; E_UNREAD="$UNREAD"
+            emit refused
+            exit 11
+          fi
+        fi
         # #792 item 2: this fired on the very first poll, i.e. the mail was
         # already unread the instant this watch armed - not a fresh wake.
         # Say so up front rather than let it read as one.
@@ -3326,9 +3563,9 @@ EOF
       # respawn in progress, and #814 asks for shutdown on RELEASE, not a
       # guess about liveness this daemon has no way to confirm.
       if [ -r "$SUP_REGISTRY" ]; then
-        # flow-wave-registry.sh takes the role as a bare positional, not a
-        # --role flag - its own parser has no such option.
-        REL_LIVENESS="$(bash "$SUP_REGISTRY" get "$ROLE" --wave "$WAVE" 2>/dev/null | sed -n 's/^FLOW_WAVE_LIVENESS=//p')"
+        # flow-wave-registry.sh takes the role as a bare positional (after `--`
+        # so `--*` role names are not parsed as options).
+        REL_LIVENESS="$(bash "$SUP_REGISTRY" get --wave "$WAVE" -- "$ROLE" 2>/dev/null | sed -n 's/^FLOW_WAVE_LIVENESS=//p')"
         if [ "$REL_LIVENESS" = "released" ]; then
           log_event "role released - shutting down"
           exit 0
@@ -3550,8 +3787,9 @@ EOF
         case "$wc" in ''|*[!0-9]*) wc_json=null ;; *) wc_json="$wc" ;; esac
         wsc="$(session_watchers_for "$wr")"
         case "$wsc" in ''|*[!0-9]*) wsc_json=null ;; *) wsc_json="$wsc" ;; esac
-        WATCHES="$WATCHES$(printf '{"role":"%s","state":"%s","age_secs":%s,"watchers":%s,"session_watchers":%s}' \
-          "$wr" "$(watch_state_of "$wr" "$wc" "$wsc")" "$wa_json" "$wc_json" "$wsc_json"),"
+        agy_convs_json="$(agy_peek_convs_json_for_role "$wr")"
+        WATCHES="$WATCHES$(printf '{"role":"%s","state":"%s","age_secs":%s,"watchers":%s,"session_watchers":%s,"agy_peek_conversations":%s}' \
+          "$wr" "$(watch_state_of "$wr" "$wc" "$wsc")" "$wa_json" "$wc_json" "$wsc_json" "$agy_convs_json"),"
       done <<EOF
 $WROLES
 EOF

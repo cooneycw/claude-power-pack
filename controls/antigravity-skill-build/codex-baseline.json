@@ -1729,11 +1729,11 @@
         420
       ],
       "candidate": [
-        "99753190a3c38f9bd57711948ee07bff495df8d2ed6e48a39c8a3312476bee04",
+        "c5affff1da25ec86ecb15ab4c5c1ce1b9ace1a4921e05b9e413a1901bc7f5a6b",
         420
       ],
-      "source_commit": "50fc5a1455b16fb2051de80c08d10de2489cf1f3",
-      "reason": "Issue #1886: bundle hardened lib/counter_model/agy.py, adapter.py, __init__.py, and MANIFEST.sha256"
+      "source_commit": "cdbc4f1c7a9b9706c588ecb3f505af036dfbfbe2",
+      "reason": "Re-attribute #2057 wave helpers after merging origin/main"
     },
     "flow-auto/scripts/codex-child-env.sh": {
       "baseline": null,
@@ -1788,6 +1788,18 @@
       ],
       "source_commit": "50fc5a1455b16fb2051de80c08d10de2489cf1f3",
       "reason": "Issue #1886: bundle hardened lib/counter_model/agy.py, adapter.py, __init__.py, and MANIFEST.sha256"
+    },
+    "flow-auto/scripts/flow-driver-capability.sh": {
+      "baseline": [
+        "439d8e012be0936bee854aea7a17894d7ce2e013a2e2b1509950c062a9009d50",
+        493
+      ],
+      "candidate": [
+        "0d1fe8463892a725f30363ec7efde946db31c7c3620269538959877374c63dcf",
+        493
+      ],
+      "source_commit": "cdbc4f1c7a9b9706c588ecb3f505af036dfbfbe2",
+      "reason": "Re-attribute #2057 wave helpers after merging origin/main"
     },
     "flow-auto/scripts/flow-finish-gate.sh": {
       "baseline": [
@@ -1990,11 +2002,23 @@
         420
       ],
       "candidate": [
-        "4dc08ff11b95a3a0ef3c2fdf456aaf10a00dd26c001aaa1c3dd00fb5e619e3a8",
+        "acd70d0f91f7476f8eaa1455212b78e8797e7951c25f2fcbd549b9314d38c25e",
         420
       ],
-      "source_commit": "9444780b46993257319a1195316c80487219c27b",
-      "reason": "Approved #2072 Codex sender-side wake: review pass-2 fixes to flow-wave-mailbox.sh/flow-wave-registry.sh and register/wave text; checksum rows derive from the same Make build."
+      "source_commit": "263fe826d3207ad55ab12c0d11539cf70c898412",
+      "reason": "Re-attribute #2057 mailbox after non-whitespace read fix"
+    },
+    "flow-cleanup/scripts/flow-driver-capability.sh": {
+      "baseline": [
+        "439d8e012be0936bee854aea7a17894d7ce2e013a2e2b1509950c062a9009d50",
+        493
+      ],
+      "candidate": [
+        "0d1fe8463892a725f30363ec7efde946db31c7c3620269538959877374c63dcf",
+        493
+      ],
+      "source_commit": "cdbc4f1c7a9b9706c588ecb3f505af036dfbfbe2",
+      "reason": "Re-attribute #2057 wave helpers after merging origin/main"
     },
     "flow-cleanup/scripts/flow-wave-mailbox.sh": {
       "baseline": [
@@ -2002,11 +2026,11 @@
         493
       ],
       "candidate": [
-        "b45edd48f71d390fd89d626d1d8d05a91ffbef7f8c1dfd49329c4da6af591174",
+        "e237e0d2f34a9d5cdf88c9aa0b6f87255bc478f8aae06f94c0bfe7341cd7ddd8",
         493
       ],
-      "source_commit": "9444780b46993257319a1195316c80487219c27b",
-      "reason": "Approved #2072 Codex sender-side wake: review pass-2 fixes to flow-wave-mailbox.sh/flow-wave-registry.sh and register/wave text; checksum rows derive from the same Make build."
+      "source_commit": "263fe826d3207ad55ab12c0d11539cf70c898412",
+      "reason": "Re-attribute #2057 mailbox after non-whitespace read fix"
     },
     "flow-cleanup/scripts/flow-wave-registry.sh": {
       "baseline": [
@@ -2014,11 +2038,11 @@
         493
       ],
       "candidate": [
-        "e796e63ac593a8751668a0e49bb14f16de05ac62461a83f9fb046eaffd04f17c",
+        "a1763a0ced75ec8b76fa5702dc94343a973600e0f96b1d80baf4158e3f5e5d48",
         493
       ],
-      "source_commit": "9444780b46993257319a1195316c80487219c27b",
-      "reason": "Approved #2072 Codex sender-side wake: review pass-2 fixes to flow-wave-mailbox.sh/flow-wave-registry.sh and register/wave text; checksum rows derive from the same Make build."
+      "source_commit": "5e0a8ab7cc790f01f383790f1f969c6f7d9ed9cb",
+      "reason": "Re-attribute #2057 wave helpers after -- end-of-options fix"
     },
     "flow-doctor/PROVENANCE.md": {
       "baseline": [
@@ -2473,11 +2497,11 @@
         420
       ],
       "candidate": [
-        "778ccd20b80983e97dad67bdd189e342446fb9364dc63dee267a8eb4a22fcd00",
+        "6ece68c83c8a4eec29cf8bebaaff49b57453abe3b4fff161697b6141cd9f0b89",
         420
       ],
-      "source_commit": "ca05c97ba0359b4505eb6640af0afea050e9d0bc",
-      "reason": "Tighten #2072 Codex wake guidance in flow/register.md and flow/wave.md to satisfy command-docs-budget-check; checksum rows derive from the same Make build."
+      "source_commit": "cdbc4f1c7a9b9706c588ecb3f505af036dfbfbe2",
+      "reason": "Re-attribute #2057 wave helpers after merging origin/main"
     },
     "flow-register/scripts/SHA256SUMS": {
       "baseline": [
@@ -2485,11 +2509,23 @@
         420
       ],
       "candidate": [
-        "3a32132fe3ffef89f072655558ea5d03f5966124309263362331b4e762f1fe38",
+        "e43313081e3065a49af7946cdbb94d693f8fa722af0eb6088fa9e7cc30fe4f53",
         420
       ],
-      "source_commit": "9444780b46993257319a1195316c80487219c27b",
-      "reason": "Approved #2072 Codex sender-side wake: review pass-2 fixes to flow-wave-mailbox.sh/flow-wave-registry.sh and register/wave text; checksum rows derive from the same Make build."
+      "source_commit": "263fe826d3207ad55ab12c0d11539cf70c898412",
+      "reason": "Re-attribute #2057 mailbox after non-whitespace read fix"
+    },
+    "flow-register/scripts/flow-driver-capability.sh": {
+      "baseline": [
+        "439d8e012be0936bee854aea7a17894d7ce2e013a2e2b1509950c062a9009d50",
+        493
+      ],
+      "candidate": [
+        "0d1fe8463892a725f30363ec7efde946db31c7c3620269538959877374c63dcf",
+        493
+      ],
+      "source_commit": "cdbc4f1c7a9b9706c588ecb3f505af036dfbfbe2",
+      "reason": "Re-attribute #2057 wave helpers after merging origin/main"
     },
     "flow-register/scripts/flow-wave-mailbox.sh": {
       "baseline": [
@@ -2497,11 +2533,11 @@
         493
       ],
       "candidate": [
-        "b45edd48f71d390fd89d626d1d8d05a91ffbef7f8c1dfd49329c4da6af591174",
+        "e237e0d2f34a9d5cdf88c9aa0b6f87255bc478f8aae06f94c0bfe7341cd7ddd8",
         493
       ],
-      "source_commit": "9444780b46993257319a1195316c80487219c27b",
-      "reason": "Approved #2072 Codex sender-side wake: review pass-2 fixes to flow-wave-mailbox.sh/flow-wave-registry.sh and register/wave text; checksum rows derive from the same Make build."
+      "source_commit": "263fe826d3207ad55ab12c0d11539cf70c898412",
+      "reason": "Re-attribute #2057 mailbox after non-whitespace read fix"
     },
     "flow-register/scripts/flow-wave-registry.sh": {
       "baseline": [
@@ -2509,11 +2545,11 @@
         493
       ],
       "candidate": [
-        "e796e63ac593a8751668a0e49bb14f16de05ac62461a83f9fb046eaffd04f17c",
+        "a1763a0ced75ec8b76fa5702dc94343a973600e0f96b1d80baf4158e3f5e5d48",
         493
       ],
-      "source_commit": "9444780b46993257319a1195316c80487219c27b",
-      "reason": "Approved #2072 Codex sender-side wake: review pass-2 fixes to flow-wave-mailbox.sh/flow-wave-registry.sh and register/wave text; checksum rows derive from the same Make build."
+      "source_commit": "5e0a8ab7cc790f01f383790f1f969c6f7d9ed9cb",
+      "reason": "Re-attribute #2057 wave helpers after -- end-of-options fix"
     },
     "flow-repair/PROVENANCE.md": {
       "baseline": [
@@ -2713,11 +2749,11 @@
         420
       ],
       "candidate": [
-        "ad7924a5dd02c3867fb914af23477ba73d36b44605e8cb6e4e642dc30d1d4004",
+        "ee8e8ca61e72b13c60f91065d52fd62910c749de1fca73f5867c9fcd8ebd7dc3",
         420
       ],
-      "source_commit": "ca05c97ba0359b4505eb6640af0afea050e9d0bc",
-      "reason": "Tighten #2072 Codex wake guidance in flow/register.md and flow/wave.md to satisfy command-docs-budget-check; checksum rows derive from the same Make build."
+      "source_commit": "cdbc4f1c7a9b9706c588ecb3f505af036dfbfbe2",
+      "reason": "Re-attribute #2057 wave helpers after merging origin/main"
     },
     "flow-wave/scripts/SHA256SUMS": {
       "baseline": [
@@ -2725,11 +2761,23 @@
         420
       ],
       "candidate": [
-        "2ce435d302357631cc0650c8ed1678e92d00dcbcbfb0f0bfc3b5ef6641589c4f",
+        "079c618478a9cb8af96088a70c285a8ce7bc37e0006b66846515db5645207125",
         420
       ],
-      "source_commit": "9444780b46993257319a1195316c80487219c27b",
-      "reason": "Approved #2072 Codex sender-side wake: review pass-2 fixes to flow-wave-mailbox.sh/flow-wave-registry.sh and register/wave text; checksum rows derive from the same Make build."
+      "source_commit": "263fe826d3207ad55ab12c0d11539cf70c898412",
+      "reason": "Re-attribute #2057 mailbox after non-whitespace read fix"
+    },
+    "flow-wave/scripts/flow-driver-capability.sh": {
+      "baseline": [
+        "439d8e012be0936bee854aea7a17894d7ce2e013a2e2b1509950c062a9009d50",
+        493
+      ],
+      "candidate": [
+        "0d1fe8463892a725f30363ec7efde946db31c7c3620269538959877374c63dcf",
+        493
+      ],
+      "source_commit": "cdbc4f1c7a9b9706c588ecb3f505af036dfbfbe2",
+      "reason": "Re-attribute #2057 wave helpers after merging origin/main"
     },
     "flow-wave/scripts/flow-wave-mailbox.sh": {
       "baseline": [
@@ -2737,11 +2785,11 @@
         493
       ],
       "candidate": [
-        "b45edd48f71d390fd89d626d1d8d05a91ffbef7f8c1dfd49329c4da6af591174",
+        "e237e0d2f34a9d5cdf88c9aa0b6f87255bc478f8aae06f94c0bfe7341cd7ddd8",
         493
       ],
-      "source_commit": "9444780b46993257319a1195316c80487219c27b",
-      "reason": "Approved #2072 Codex sender-side wake: review pass-2 fixes to flow-wave-mailbox.sh/flow-wave-registry.sh and register/wave text; checksum rows derive from the same Make build."
+      "source_commit": "263fe826d3207ad55ab12c0d11539cf70c898412",
+      "reason": "Re-attribute #2057 mailbox after non-whitespace read fix"
     },
     "flow-wave/scripts/flow-wave-registry.sh": {
       "baseline": [
@@ -2749,11 +2797,11 @@
         493
       ],
       "candidate": [
-        "e796e63ac593a8751668a0e49bb14f16de05ac62461a83f9fb046eaffd04f17c",
+        "a1763a0ced75ec8b76fa5702dc94343a973600e0f96b1d80baf4158e3f5e5d48",
         493
       ],
-      "source_commit": "9444780b46993257319a1195316c80487219c27b",
-      "reason": "Approved #2072 Codex sender-side wake: review pass-2 fixes to flow-wave-mailbox.sh/flow-wave-registry.sh and register/wave text; checksum rows derive from the same Make build."
+      "source_commit": "5e0a8ab7cc790f01f383790f1f969c6f7d9ed9cb",
+      "reason": "Re-attribute #2057 wave helpers after -- end-of-options fix"
     },
     "monthly-create/PROVENANCE.md": {
       "baseline": [
