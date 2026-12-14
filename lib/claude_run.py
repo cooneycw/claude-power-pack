@@ -608,27 +608,38 @@ def _is_nested_git_repo(directory: Path) -> bool:
             return False
         raise Refused("source checkout contains unreadable directory") from None
 
+    # Never follow .git symlinks when checking nested repository boundaries.
+    if stat.S_ISLNK(st.st_mode):
+        return False
+
     if stat.S_ISDIR(st.st_mode):
+        head_path = git_entry / "HEAD"
         try:
-            head_st = os.lstat(git_entry / "HEAD")
+            head_st = os.lstat(head_path)
+            if stat.S_ISREG(head_st.st_mode):
+                with head_path.open("rb") as fh:
+                    fh.read(1)
         except FileNotFoundError:
             return False
-        except OSError:
-            raise Refused("source checkout contains unreadable directory") from None
-        return stat.S_ISREG(head_st.st_mode)
-
-    if stat.S_ISREG(st.st_mode):
+        except OSError as exc:
+            if exc.errno == errno.ENOTDIR:
+                return False
+            raise Refused("source checkout contains unreadable git metadata") from None
+        if not stat.S_ISREG(head_st.st_mode):
+            return False
+    elif stat.S_ISREG(st.st_mode):
         try:
             with git_entry.open("rb") as fh:
                 raw = fh.read(4097)
         except OSError:
-            raise Refused("source checkout contains unreadable directory") from None
-        if len(raw) > 4096 or not raw.startswith(b"gitdir:"):
+            raise Refused("source checkout contains unreadable git metadata") from None
+        if len(raw) > 4096 or not raw.startswith(b"gitdir: "):
             return False
         lines = raw.splitlines()
         if len(lines) != 1:
             return False
-        raw_target = lines[0][len(b"gitdir:") :].strip()
+        # Preserve exact path after "gitdir: " (do not strip trailing whitespace).
+        raw_target = lines[0][len(b"gitdir: ") :]
         if not raw_target or b"\x00" in raw_target:
             return False
         try:
@@ -639,14 +650,44 @@ def _is_nested_git_repo(directory: Path) -> bool:
             target_path = directory / target_path
         try:
             target_st = os.stat(target_path)
-            if not stat.S_ISDIR(target_st.st_mode):
-                return False
-            head_st = os.lstat(target_path / "HEAD")
-        except (OSError, ValueError):
+        except FileNotFoundError:
             return False
-        return stat.S_ISREG(head_st.st_mode)
+        except OSError as exc:
+            if exc.errno in (errno.ENOTDIR, errno.ENAMETOOLONG):
+                return False
+            raise Refused("source checkout contains unreadable git metadata") from None
+        if not stat.S_ISDIR(target_st.st_mode):
+            return False
+        head_path = target_path / "HEAD"
+        try:
+            head_st = os.lstat(head_path)
+            if stat.S_ISREG(head_st.st_mode):
+                with head_path.open("rb") as fh:
+                    fh.read(1)
+        except FileNotFoundError:
+            return False
+        except OSError as exc:
+            if exc.errno == errno.ENOTDIR:
+                return False
+            raise Refused("source checkout contains unreadable git metadata") from None
+        if not stat.S_ISREG(head_st.st_mode):
+            return False
+    else:
+        return False
 
-    return False
+    # Authoritatively verify via Git itself (rejects dummy HEAD-only dirs,
+    # invalid HEAD contents, and non-repo targets).
+    proc = subprocess.run(
+        ["git", *GIT_SAFE_CONFIG, "rev-parse", "--resolve-git-dir", os.path.abspath(str(git_entry))],
+        capture_output=True,
+        check=False,
+        env=_git_env(),
+    )
+    if proc.returncode != 0:
+        if b"permission denied" in proc.stderr.lower():
+            raise Refused("source checkout contains unreadable git metadata")
+        return False
+    return bool(proc.stdout.strip())
 
 
 def _non_ignored_worktree_dirs(root: Path) -> list[str]:

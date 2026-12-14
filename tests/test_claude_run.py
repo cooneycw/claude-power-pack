@@ -1540,3 +1540,83 @@ def test_dot_git_fixture_file_does_not_hide_subdir_mode_change(repo, tmp_path):
         empty.chmod(0o755)
         bogus_empty.chmod(0o755)
         sym_empty.chmod(0o755)
+
+
+def test_invalid_git_boundaries_do_not_prune_and_unreadable_metadata_fails_closed(repo, tmp_path):
+    """P5-F1 & P5-F2 (#2061): missing-space/trailing-space gitdir pointers and dummy HEAD-only dirs
+    do not prune observation; unreadable .git/HEAD or pointer target fails closed before launch."""
+    real_repo = tmp_path / "real-repo"
+    real_repo.mkdir()
+    _git(real_repo, "init", "-q", "-b", "main")
+    real_gitdir = real_repo / ".git"
+
+    # 1. Missing space in `gitdir:...`, trailing space in `gitdir: ... `, and dummy `.git/HEAD`-only dir
+    #    must ALL be rejected as Git repo boundaries so subdirectory mode changes remain observable.
+    cases: list[tuple[Path, Path]] = []
+
+    no_space = repo / "no_space_gitdir"
+    no_space.mkdir()
+    (no_space / ".git").write_text(f"gitdir:{real_gitdir}\n")
+    e1 = no_space / "empty"
+    e1.mkdir()
+    e1.chmod(0o755)
+    cases.append((no_space, e1))
+
+    trailing_space = repo / "trailing_space_gitdir"
+    trailing_space.mkdir()
+    (trailing_space / ".git").write_text(f"gitdir: {real_gitdir}   \n")
+    e2 = trailing_space / "empty"
+    e2.mkdir()
+    e2.chmod(0o755)
+    cases.append((trailing_space, e2))
+
+    dummy_head_dir = repo / "dummy_head_only"
+    (dummy_head_dir / ".git").mkdir(parents=True)
+    (dummy_head_dir / ".git" / "HEAD").write_text("ref: refs/heads/main\n")
+    e3 = dummy_head_dir / "empty"
+    e3.mkdir()
+    e3.chmod(0o755)
+    cases.append((dummy_head_dir, e3))
+
+    before = claude_run.source_fingerprint(repo)
+    try:
+        for _parent, sub in cases:
+            assert stat.S_IMODE(sub.stat().st_mode) == 0o755
+            sub.chmod(0o700)
+            after = claude_run.source_fingerprint(repo)
+            assert after["dirs"] != before["dirs"], f"mode change hidden under {_parent.name}"
+            sub.chmod(0o755)
+    finally:
+        for _parent, sub in cases:
+            sub.chmod(0o755)
+
+    # 2. Unreadable .git/HEAD, unreadable pointer target dir, and unreadable pointer target HEAD
+    #    must fail closed with Refused (never silently return False).
+    bad_head = dummy_head_dir / ".git" / "HEAD"
+    bad_head.chmod(0o000)
+    try:
+        with pytest.raises(claude_run.Refused, match="unreadable"):
+            claude_run.source_fingerprint(repo)
+    finally:
+        bad_head.chmod(0o644)
+
+    target_parent = tmp_path / "unreadable-target-parent"
+    target_dir = target_parent / "gitdir"
+    target_dir.mkdir(parents=True)
+    (target_dir / "HEAD").write_text("ref: refs/heads/main\n")
+    ptr_dir = repo / "ptr_to_unreadable"
+    ptr_dir.mkdir()
+    (ptr_dir / ".git").write_text(f"gitdir: {target_dir}\n")
+    target_parent.chmod(0o000)
+    try:
+        with pytest.raises(claude_run.Refused, match="unreadable"):
+            claude_run.source_fingerprint(repo)
+    finally:
+        target_parent.chmod(0o755)
+
+    (target_dir / "HEAD").chmod(0o000)
+    try:
+        with pytest.raises(claude_run.Refused, match="unreadable"):
+            claude_run.source_fingerprint(repo)
+    finally:
+        (target_dir / "HEAD").chmod(0o644)

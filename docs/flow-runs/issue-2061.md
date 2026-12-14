@@ -251,3 +251,44 @@ Inspected both remaining Host Codex Pass 4 findings against `1041488618ae3544759
 | CI environment | not covered - local targeted checks only until authorized gate |
 
 Reader: AGY command skills (`claude-ask`, `claude-code_review`), `scripts/flow-helpers-install.sh`, `scripts/claude-run.py`, `scripts/counter-model-receipt.py`, and `controls/claude-run` consume `lib/claude_run.py`.
+
+<!-- flow-run n=6 id=57dfe65ea8754d238c1791bcbceb3e7c -->
+## Run 6
+
+- Run-id:            57dfe65ea8754d238c1791bcbceb3e7c
+- Run-start:         368f500673b2c5f990ba7cb2fef2c8e69e828f75
+- Necessity verdict: Still needed
+- Approval: granted
+- Approver: orchestrator GO #2061 pass-6
+
+### Section B evidence
+Inspected both remaining Host Codex Pass 5 findings against `368f500673b2c5f990ba7cb2fef2c8e69e828f75` in `lib/claude_run.py` (`_is_nested_git_repo` lines 599-649) and `tests/test_claude_run.py`. Zero paid Claude calls will be made.
+
+### Section C - the approved plan
+1. `lib/claude_run.py` - harden `_is_nested_git_repo`: keep explicit `.git` symlink rejection (never follow symlinks), verify readability of `.git`, `.git/HEAD`, and pointer targets / target `HEAD` first so `PermissionError`/`EACCES` fails closed (`Refused`), require exact `"gitdir: "` prefix without trailing whitespace stripping, and verify genuine Git repository boundaries authoritatively via `git rev-parse --resolve-git-dir` (failing closed if git reports permission errors).
+2. `lib/claude_run.MANIFEST.sha256` - update tracked SHA-256 for `lib/claude_run.py`.
+3. `controls/antigravity-skill-build/codex-baseline.json` - update `attributed_input_delta` for bundled `lib/claude_run.py` and `lib/claude_run.MANIFEST.sha256` in `flow-doctor` and `flow-repair`.
+4. `tests/test_claude_run.py` - add red-on-`368f5006` regression tests verifying missing space in `gitdir:...`, trailing whitespace in `gitdir: <path> `, and dummy `.git/HEAD`-only dirs are NOT pruned (subdirectory mode change still detected), and inaccessible `.git/HEAD`, inaccessible pointer target dir, and inaccessible pointer target `HEAD` fail closed with `Refused` (and exit 3 before launch).
+
+### Lanes for this change
+
+| Lane | Disposition |
+|---|---|
+| Checkout | will test - main checkout and linked worktree fixtures (invalid `gitdir:...`/trailing-space/dummy-HEAD non-pruning, verified nested git repos, and unreadable boundary fail-closed) |
+| Harness | will test - codex install (`make codex-skills-check`, `tests/test_codex_skill_sync.py`, `tests/test_antigravity_codex_parity.py`) and AGY command skill packaging (`tests/test_antigravity_command_skills.py`); claude install not covered until live host install |
+| Driver | not applicable - no delegated auto-driver changes |
+| Coordination | not applicable - standalone runner and packaging |
+| CI provider | not covered - local targeted checks only until authorized finish gate and PR |
+| Project state | will test - a repository that has adopted a feature's file or record (persisted code-review transcripts) and one that has not (`/claude:ask`) |
+| Toolchain version | will test - the host or container's installed versions (`pytest`, `test_bandit_audit.py`, `ruff`, `mypy`, `PYTHONOPTIMIZE=1` strict controls); ci's pinned uv and python not covered until PR |
+| Clone shape | not applicable - local git repos and submodules only |
+| Run location | will test - invoked from the cpp root and from another directory |
+| Gate target | not covered - targeted checks only until authorized finish gate slot |
+| Wave role state | not applicable - no wave registry changes |
+| CI shape identity | not applicable - no CI shape changes |
+| Source permissions | will test - umask 077 empty-dir chmod and mode-0000 `.git/HEAD` / pointer target fail-closed refusal |
+| Home and temporary paths | will test - isolated HOME/XDG and self-cleaning disposable TMPDIR pytest execution |
+| Tool discovery | not applicable - uses fake claude injected on PATH |
+| CI environment | not covered - local targeted checks only until authorized gate |
+
+Reader: AGY command skills (`claude-ask`, `claude-code_review`), `scripts/flow-helpers-install.sh`, `scripts/claude-run.py`, `scripts/counter-model-receipt.py`, and `controls/claude-run` consume `lib/claude_run.py`.

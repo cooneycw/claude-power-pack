@@ -59,3 +59,15 @@
 | Run location | passed | Verified CLI execution from repo root and separate temp directories. |
 | Source permissions | passed | Verified `umask 077` empty-dir mode check with `.git` fixture file and ignored unreadable dir pruning. |
 | Home and temporary paths | passed | Verified isolated HOME/XDG and self-cleaning disposable TMPDIR pytest execution. |
+
+<!-- lanes-demonstrated run=57dfe65ea8754d238c1791bcbceb3e7c plan=65ca5513810f38aa7acd1bc372c9a3fb1f268435d52923cfe1064235f0df3150 -->
+
+| Lane | Result | Observation |
+|---|---|---|
+| Checkout | passed | Pass 6 verified invalid Git boundary non-pruning (missing space in `gitdir:...`, trailing space in `gitdir: ... `, dummy `.git/HEAD`-only dir) via `git rev-parse --resolve-git-dir` and verified unreadable `.git/HEAD` / pointer target fail-closed refusal (`test_invalid_git_boundaries_do_not_prune_and_unreadable_metadata_fails_closed`). |
+| Harness | passed | `make codex-skills-check`, `tests/test_codex_skill_sync.py`, `tests/test_antigravity_codex_parity.py`, `tests/test_antigravity_command_skills.py`, `tests/test_flow_helpers_install.py`, and `tests/test_permissions_template_link_parity.py` passed. |
+| Project state | passed | Verified persisted code-review transcripts (exact 128 accepted vs 129 refused depth) and `/claude:ask`. |
+| Toolchain version | passed | Demonstrated on host Python 3.11.16 and uv (`pytest`, `test_bandit_audit.py`, `ruff`, `mypy`, `PYTHONOPTIMIZE=1` strict `controls/claude-run`); CI pinned versions covered on PR. |
+| Run location | passed | Verified CLI execution from repo root and separate temp directories. |
+| Source permissions | passed | Verified `umask 077` empty-dir mode check and mode-0000 `.git/HEAD` / pointer-target fail-closed refusal. |
+| Home and temporary paths | passed | Verified isolated HOME/XDG and self-cleaning disposable TMPDIR pytest execution. |
