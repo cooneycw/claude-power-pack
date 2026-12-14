@@ -175,6 +175,9 @@ def main() -> int:
                 return 1
             print("AGY_DRIFT_CONTROL: unavailable - inconsistent drift output")
             return 2
+        agy_section = ""
+        if "antigravity skills" in report:
+            agy_section = report.split("antigravity skills", 1)[1].split("\n\n", 1)[0]
         if scenario == "pristine":
             if (
                 state == "current"
@@ -186,7 +189,7 @@ def main() -> int:
                 and agy.get("examined_members") == agy["expected_members"]
                 and verdict == "ok"
                 and "INSTALL_DRIFT: ok" in report
-                and "current:" in report
+                and "current:" in agy_section
             ):
                 print("AGY_DRIFT_CONTROL: GOOD")
                 return 0
@@ -194,15 +197,16 @@ def main() -> int:
             print("AGY_DRIFT_CONTROL: unavailable - pristine case did not report verified current")
             return 2
         if scenario == "absent-unselected":
-            human_ok = ("not installed or unselected" in report) if "antigravity skills" in report else True
+            human_ok = (
+                "not installed or unselected" in agy_section and "current:" not in agy_section
+            ) if agy_section else True
             if (
                 state == "not-applicable"
                 and agy.get("selected") is False
                 and verdict in ("ok", "skipped")
                 and ("INSTALL_DRIFT: ok" in report or "INSTALL_DRIFT: skipped" in report)
-                and "current:" not in report
-                and "DRIFT (" not in report
-                and "UNKNOWN:" not in report
+                and "DRIFT (" not in agy_section
+                and "UNKNOWN:" not in agy_section
                 and human_ok
             ):
                 print("AGY_DRIFT_CONTROL: GOOD")
