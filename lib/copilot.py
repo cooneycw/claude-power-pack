@@ -1286,8 +1286,9 @@ def run_exec(
         answer, records, tools = parse_exec_stream(stdout_text, run_id)
     if git_context is not None:
         tree_after = _exec_git_tree_snapshot(git_context["root"])
-        if tree_after is not None:
-            git_context["tree_after"] = tree_after
+        if tree_after is None:
+            raise CopilotUnavailable("could not snapshot post-exec git tree; no exec evidence claimed")
+        git_context["tree_after"] = tree_after
     try:
         sealed = gateway_json(parent, "/v1/receipts/" + run_id + "/seal", seal=True)
         packet = gateway_json(parent, "/v1/receipts/" + run_id)

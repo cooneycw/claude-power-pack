@@ -263,3 +263,47 @@ Inspected all 6 remaining Host Codex Pass 4 findings against `f9d0f18216435474a3
 | CI environment | not covered - local targeted checks only until authorized gate |
 
 Reader: `.claude/commands/copilot/auto.md`, `scripts/counter-model-receipt.py`, `scripts/copilot-run.py`, and `controls/copilot-run` consume these changes.
+
+<!-- flow-run n=6 id=8cde72fc59d14e5fb0a99bae0ae4f282 -->
+## Run 6
+
+- Run-id:            8cde72fc59d14e5fb0a99bae0ae4f282
+- Run-start:         40cf535a30350b17d3a0a745f9017d1df54f553e
+- Necessity verdict: Still needed
+- Approval: granted
+- Approver: orchestrator GO #2065 pass-6
+
+### Section B evidence
+Inspected all 3 remaining Host Codex Pass 5 findings against `40cf535a30350b17d3a0a745f9017d1df54f553e` in `scripts/counter-model-receipt.py`, `lib/copilot.py`, `templates/delegated-driver-values/copilot.md`, `.claude/commands/copilot/auto.md`, and `tests/test_copilot.py`. Zero live gateway calls will be made.
+
+### Section C - the approved plan
+1. `scripts/counter-model-receipt.py` - in `_validate_adapters`, require `implementer_evidence.tree_after` to match the recorded reviewed artifact `tree_observation` (`before.tree` and `after.tree`, plus `before.head` / `after.head == target_head` when no `plan_record_move` is present) so replacing `tree_after` with an unrelated 40-hex digest fails validation.
+2. `lib/copilot.py` - in `run_exec`, refuse (`CopilotUnavailable`, exit 3, no packet written) when an implementing Git checkout was established (`git_context is not None`) and `_exec_git_tree_snapshot` fails to capture `tree_after`, while preserving greenfield non-repo `exec` support.
+3. `templates/delegated-driver-values/copilot.md` - in both Step 5 pre-review (`STEP5_EMPHASIS`) and Step 5 post-review (`STEP5_RECEIPT`), fail closed with an explicit stderr message and `exit 1` when `docs/measurements/counter-model` exists (enrolled repo) and `counter-model-receipt.py` is absent at both candidate paths.
+4. `.claude/commands/copilot/auto.md` - regenerate canonical Step 5 blocks via `scripts/delegated-core-vendor.py --write`.
+5. `.claude/command-word-budgets.tsv` - update word budget for regenerated `copilot/auto.md`.
+6. `controls/antigravity-skill-build/codex-baseline.json` - refresh bundled `lib/copilot.py` and `scripts/counter-model-receipt.py` (+ derived `SHA256SUMS`) candidate digests in `attributed_input_delta`.
+7. `tests/test_copilot.py` - add red-on-`40cf535a` regression tests for all 3 findings: tampered unrelated 40-hex `implementer_evidence.tree_after` fails `validate --file --required`; failed post-exec git tree snapshot in a Git checkout exits 3 with no packet written (while greenfield non-repo `exec` still passes); and both Step 5 bash blocks exit non-zero in an enrolled repo lacking `counter-model-receipt.py`.
+
+### Lanes for this change
+
+| Lane | Disposition |
+|---|---|
+| Checkout | will test - main checkout and linked worktree fixtures (including failed git tree snapshot refusal in Git checkout vs greenfield non-repo exec) |
+| Harness | will test - codex install (`make codex-skills-check`, `tests/test_codex_skill_sync.py`, `tests/test_antigravity_codex_parity.py`) and AGY inventory (`tests/test_antigravity_command_skills.py`, `make antigravity-skills-check`); claude install not covered until live host install |
+| Driver | will test - /flow:auto and delegated drivers (`codex:auto`, `qwen:auto`, `gemma:auto`, `copilot:auto`) across `delegated-core-vendor.py` and `check-driver-parity.py` |
+| Coordination | not applicable - no wave coordination protocol changes |
+| CI provider | not covered - local targeted checks only until authorized finish gate and PR |
+| Project state | will test - a repository that has adopted a feature's file or record (tampered `tree_after` validation refusal and missing-helper enrolled-repo refusal in both Step 5 blocks) and one that has not (greenfield non-repo cwd for `exec`) |
+| Toolchain version | will test - the host or container's installed versions (`pytest`, `ruff`, `mypy`, `test_bandit_audit.py`, `PYTHONOPTIMIZE=1` strict controls); ci's pinned uv and python not covered until PR |
+| Clone shape | not applicable - local repos and temp directories only |
+| Run location | will test - invoked from the cpp root and from another directory |
+| Gate target | not covered - targeted checks only until authorized finish gate slot |
+| Wave role state | not applicable - no wave registry changes in Pass 6 |
+| CI shape identity | not applicable - no CI shape changes |
+| Source permissions | will test - private 0700 state dir and disposable GIT_INDEX_FILE tree snapshot |
+| Home and temporary paths | will test - separate-shell external state dir handoff and self-cleaning disposable TMPDIR pytest execution |
+| Tool discovery | will test - fake `claude` on PATH |
+| CI environment | not covered - local targeted checks only until authorized gate |
+
+Reader: `.claude/commands/copilot/auto.md`, `scripts/counter-model-receipt.py`, `scripts/copilot-run.py`, and `controls/copilot-run` consume these changes.

@@ -71,3 +71,17 @@
 | Source permissions | passed | Verified private 0700 state dir and disposable `GIT_INDEX_FILE` tree snapshot. |
 | Home and temporary paths | passed | Verified separate-shell external state dir handoff (`latest-exec.path`), physical+lexical TMPDIR containment, and self-cleaning disposable TMPDIR pytest execution. |
 | Tool discovery | passed | Verified fake `claude` on PATH and missing `claude` refusal. |
+
+<!-- lanes-demonstrated run=8cde72fc59d14e5fb0a99bae0ae4f282 plan=44abcb8abcc4f349acc248c3594cada8833de7dd6777ece244136622dc457769 -->
+
+| Lane | Result | Observation |
+|---|---|---|
+| Checkout | passed | Pass 6 verified `run_exec` refuses failed post-exec git tree snapshot (uninitialized nested repo) in an established Git checkout with exit 3 and no packet written while preserving greenfield non-repo `exec` (`test_exec_refuses_failed_git_tree_snapshot_while_preserving_greenfield_non_repo`). |
+| Harness | passed | `make codex-skills-check`, `tests/test_codex_skill_sync.py`, `tests/test_antigravity_codex_parity.py`, `tests/test_antigravity_command_skills.py`, and post-commit `make antigravity-skills-check` passed. |
+| Driver | passed | `scripts/delegated-core-vendor.py`, `scripts/check-driver-parity.py`, and strict `controls/flow-driver-capability`, `controls/driver-parity`, and `controls/delegated-core-vendor` passed. |
+| Project state | passed | Verified tampered unrelated 40-hex `implementer_evidence.tree_after` fails `validate --file --required` against `tree_observation`, and both Step 5 bash blocks exit nonzero when an enrolled repo lacks `counter-model-receipt.py`. |
+| Toolchain version | passed | Demonstrated on host Python 3.11.16 and uv (`pytest`, `ruff`, `mypy`, `test_bandit_audit.py`, `PYTHONOPTIMIZE=1` strict controls); CI pinned versions covered on PR. |
+| Run location | passed | Verified execution from repo root and separate temp directories. |
+| Source permissions | passed | Verified private 0700 state dir and disposable `GIT_INDEX_FILE` tree snapshot. |
+| Home and temporary paths | passed | Verified separate-shell external state dir handoff and self-cleaning disposable TMPDIR pytest execution. |
+| Tool discovery | passed | Verified fake `claude` on PATH and missing `claude` refusal. |

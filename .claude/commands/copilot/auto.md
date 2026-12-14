@@ -554,7 +554,11 @@ ISSUE_NUM=42
 COPILOT_STATE_DIR="${TMPDIR:-/tmp}/copilot-auto-issue-${ISSUE_NUM}"
 CM_RECEIPT=~/.claude/scripts/counter-model-receipt.py
 [ -f "$CM_RECEIPT" ] || CM_RECEIPT="${CLAUDE_PLUGIN_ROOT:-}/scripts/counter-model-receipt.py"
-if [ -d docs/measurements/counter-model ] && [ -f "$CM_RECEIPT" ]; then
+if [ -d docs/measurements/counter-model ]; then
+    if [ ! -f "$CM_RECEIPT" ]; then
+        echo "ERROR: counter-model-receipt.py missing in enrolled repo" >&2
+        exit 1
+    fi
     mkdir -p -m 700 "$COPILOT_STATE_DIR"
     python3 "$CM_RECEIPT" review-tree --output "${COPILOT_STATE_DIR}/review-before.json"
 fi
@@ -670,7 +674,11 @@ If review finds CRITICAL issues that Copilot cannot fix via re-prompt (e.g., fun
    COPILOT_STATE_DIR="${TMPDIR:-/tmp}/copilot-auto-issue-${ISSUE_NUM}"
    CM_RECEIPT=~/.claude/scripts/counter-model-receipt.py
    [ -f "$CM_RECEIPT" ] || CM_RECEIPT="${CLAUDE_PLUGIN_ROOT:-}/scripts/counter-model-receipt.py"
-   if [ -d docs/measurements/counter-model ] && [ -f "$CM_RECEIPT" ]; then
+   if [ -d docs/measurements/counter-model ]; then
+       if [ ! -f "$CM_RECEIPT" ]; then
+           echo "ERROR: counter-model-receipt.py missing in enrolled repo" >&2
+           exit 1
+       fi
        COPILOT_OUTPUT="$(cat "${COPILOT_STATE_DIR}/latest-exec.path")"
        REVIEW_TREE_BEFORE="${COPILOT_STATE_DIR}/review-before.json"
        REVIEW_TREE_OBS="${COPILOT_STATE_DIR}/review-tree.json"

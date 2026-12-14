@@ -1883,6 +1883,30 @@ def test_step5_copilot_implementer_gateway_log_writes_and_validates_counter_mode
     )
     assert r_dir_req.returncode != 0, "historical receipt should fail --dir --required"
 
+    # P5-F1: tampering implementer_evidence.tree_after with an unrelated 40-hex digest fails validate --required!
+    bad_tree_receipt = tmp_path / "tampered-tree-after.json"
+    tampered_tree = json.loads(new_receipts[0].read_text(encoding="utf-8"))
+    tampered_tree["implementer_evidence"]["tree_after"] = ("0" if head_tree[0] != "0" else "1") * 40
+    bad_tree_receipt.write_text(json.dumps(tampered_tree), encoding="utf-8")
+    r_bad_tree = subprocess.run(
+        [sys.executable, str(cm_script), "validate", "--file", str(bad_tree_receipt), "--required"],
+        cwd=repo, env=post_env, text=True, capture_output=True, check=False,
+    )
+    assert r_bad_tree.returncode != 0, "tampered unrelated 40-hex tree_after must fail validate --required"
+
+    # P5-F3: both Step 5 blocks must fail nonzero in an enrolled repo when counter-model-receipt.py is missing.
+    missing_home = tmp_path / "empty-home"
+    missing_home.mkdir()
+    missing_env = {**post_env, "HOME": str(missing_home), "CLAUDE_PLUGIN_ROOT": str(tmp_path / "no-plugin")}
+    r_pre_miss = subprocess.run(
+        ["bash", "-c", s5_pre], cwd=repo, env=missing_env, text=True, capture_output=True, check=False,
+    )
+    assert r_pre_miss.returncode != 0 and "counter-model-receipt.py missing" in r_pre_miss.stderr
+    r_post_miss = subprocess.run(
+        ["bash", "-c", s5_post], cwd=repo, env=missing_env, text=True, capture_output=True, check=False,
+    )
+    assert r_post_miss.returncode != 0 and "counter-model-receipt.py missing" in r_post_miss.stderr
+
     # Exec packets must still be refused as --reviewer-gateway-log.
     rt_obs = tmp_path / "copilot-auto-issue-2065" / "review-tree.json"
     r_wrong = subprocess.run(
@@ -2396,3 +2420,68 @@ def test_control_good_status_rejects_exhausted_oversized_scope_and_list_premium_
     assert res.returncode == 3, res.stdout + res.stderr
     assert "COPILOT_CONTROL: ERROR" in res.stdout
     assert "Traceback" not in res.stderr
+
+
+def test_exec_refuses_failed_git_tree_snapshot_while_preserving_greenfield_non_repo(
+    repo, fake_gateway, tmp_path,
+):
+    """P5-F2 (#2065): git tree snapshot failure in an established Git checkout exits 3 with no packet,
+    while greenfield non-repo exec still succeeds without a git source block."""
+    if shutil.which("git") is None:
+        pytest.skip("requires git")
+    cli = _make_exec_claude(
+        tmp_path,
+        "import json, os, pathlib, subprocess, sys, urllib.request\n"
+        "_ = sys.stdin.read()\n"
+        "args = sys.argv[1:]\n"
+        "model = args[args.index('--model') + 1]\n"
+        "sid = args[args.index('--session-id') + 1]\n"
+        "if pathlib.Path('.git').exists():\n"
+        "    nested = pathlib.Path('uninitialized-nested')\n"
+        "    nested.mkdir(exist_ok=True)\n"
+        "    subprocess.run(['git', '-C', str(nested), 'init', '-q', '-b', 'main'], check=True)\n"
+        "else:\n"
+        "    pathlib.Path('greenfield.txt').write_text('ok\\n')\n"
+        "base = os.environ['ANTHROPIC_BASE_URL'].rstrip('/')\n"
+        "k, v = os.environ['ANTHROPIC_CUSTOM_HEADERS'].split(':', 1)\n"
+        "req = urllib.request.Request(\n"
+        "    base + '/v1/messages',\n"
+        "    data=json.dumps({'model': model}).encode(),\n"
+        "    headers={'Authorization': 'Bearer ' + os.environ['ANTHROPIC_AUTH_TOKEN'],\n"
+        "             'Content-Type': 'application/json', k.strip(): v.strip()},\n"
+        ")\n"
+        "with urllib.request.urlopen(req, timeout=10) as r: r.read()\n"
+        "print(json.dumps({'type': 'result', 'subtype': 'success', 'is_error': False,\n"
+        "                  'session_id': sid, 'result': 'done'}))\n",
+    )
+    env = {
+        "PATH": f"{cli.parent}:{os.environ.get('PATH', os.defpath)}",
+        "TMPDIR": str(tmp_path),
+        **fake_gateway["environment"],
+    }
+    git_pkt = tmp_path / "git-failed-snapshot.packet"
+    r_git = subprocess.run(
+        [
+            sys.executable, str(COPILOT_RUN), "exec",
+            "--model", "requested-alias", "--cwd", str(repo), "--output", str(git_pkt),
+        ],
+        input="Break nested git snapshot.\n", cwd=tmp_path, env=env, text=True, capture_output=True, check=False,
+    )
+    assert r_git.returncode == 3, r_git.stdout + r_git.stderr
+    assert "COPILOT_RUN: refused" in r_git.stderr
+    assert not git_pkt.exists()
+
+    greenfield = tmp_path / "greenfield-dir"
+    greenfield.mkdir()
+    gf_pkt = tmp_path / "greenfield.packet"
+    r_gf = subprocess.run(
+        [
+            sys.executable, str(COPILOT_RUN), "exec",
+            "--model", "requested-alias", "--cwd", str(greenfield), "--output", str(gf_pkt),
+        ],
+        input="Create greenfield file.\n", cwd=tmp_path, env=env, text=True, capture_output=True, check=False,
+    )
+    assert r_gf.returncode == 0, r_gf.stdout + r_gf.stderr
+    assert gf_pkt.is_file()
+    gf_data = json.loads(gf_pkt.read_text(encoding="utf-8"))
+    assert "source" not in gf_data

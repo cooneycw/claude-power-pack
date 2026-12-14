@@ -3099,6 +3099,25 @@ def _validate_adapters(receipt: dict, source: str, implementers: list[str], revi
             observation = artifact["tree_observation"]
             bad.extend(f"{source}: {problem}" for problem in review_tree_problems(observation))
             bad.extend(f"{source}: {problem}" for problem in review_label_problems(receipt, observation))
+            implementer_evidence = receipt.get("implementer_evidence")
+            if (
+                isinstance(implementer_evidence, dict)
+                and implementer_evidence.get("kind") == "gateway_log"
+                and "plan_record_move" not in artifact
+            ):
+                sides = [
+                    observation.get(side) if isinstance(observation, dict) else None
+                    for side in ("before", "after")
+                ]
+                require(
+                    all(
+                        isinstance(side, dict)
+                        and side.get("head") == artifact.get("target_head")
+                        and side.get("tree") == implementer_evidence.get("tree_after")
+                        for side in sides
+                    ),
+                    "gateway implementer tree_after disagrees with reviewed artifact tree observation",
+                )
         if "plan_record_move" in artifact:
             # Issue #1862: commits after the reviewed head that touch only this
             # issue's plan record. Shape only - the writer derived it from git.
