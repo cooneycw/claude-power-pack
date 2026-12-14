@@ -110,6 +110,7 @@ NAMESPACES = {
     # diff stage's own cleanup trap cannot replace it (#1847).
     "codex-review-run.sh": "CODEX_REVIEW",
     "counter-model-receipt.py": "COUNTER_MODEL",
+    "agy-run.py": "AGY_RUN",
     "qwen-run.py": "QWEN_RUN",
     "cpp-commands-link.sh": "CPP_COMMANDS_LINK",
     "install-drift.sh": "INSTALL_DRIFT",
@@ -672,6 +673,27 @@ def test_counter_model_exit_reports_a_stdout_flush_failure() -> None:
     (["validate", "--input", "fixture-absent.json"], 3),
     (["exec", "--timeout", "bad", "--output", "out.json"], 3),
 ])
+def test_agy_run_exit_reports_actual_status(arguments, expected, tmp_path):
+    if arguments and arguments[0] == "validate":
+        assert not (tmp_path / arguments[2]).exists()
+    result = subprocess.run(
+        [sys.executable, str(SCRIPTS / "agy-run.py"), *arguments],
+        cwd=tmp_path, capture_output=True, text=True, check=False,
+    )
+    assert result.returncode == expected, result.stderr
+    lines = result.stderr.splitlines()
+    assert lines and lines[-1] == f"AGY_RUN_EXIT={expected}", result.stderr
+    assert result.stderr.count("AGY_RUN_EXIT=") == 1, result.stderr
+    assert "AGY_RUN_EXIT=" not in result.stdout
+
+
+@pytest.mark.parametrize(("arguments", "expected"), [
+    (["--help"], 0),
+    ([], 2),
+    (["--cpp-invalid-option"], 2),
+    (["validate", "--input", "fixture-absent.json"], 3),
+    (["exec", "--timeout", "bad", "--output", "out.json"], 3),
+])
 def test_qwen_run_exit_reports_actual_status(arguments, expected, tmp_path):
     if arguments and arguments[0] == "validate":
         assert not (tmp_path / arguments[2]).exists()
@@ -686,6 +708,17 @@ def test_qwen_run_exit_reports_actual_status(arguments, expected, tmp_path):
     assert "QWEN_RUN_EXIT=" not in result.stdout
 
 
+def test_agy_run_exit_follows_flushed_stdout() -> None:
+    result = subprocess.run(
+        [sys.executable, str(SCRIPTS / "agy-run.py"), "--help"],
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, check=False,
+    )
+    assert result.returncode == 0
+    assert "usage:" in result.stdout
+    assert result.stdout.splitlines()[-1] == "AGY_RUN_EXIT=0"
+    assert result.stdout.count("AGY_RUN_EXIT=") == 1
+
+
 def test_qwen_run_exit_follows_flushed_stdout() -> None:
     result = subprocess.run(
         [sys.executable, str(SCRIPTS / "qwen-run.py"), "--help"],
@@ -695,6 +728,26 @@ def test_qwen_run_exit_follows_flushed_stdout() -> None:
     assert "usage:" in result.stdout
     assert result.stdout.splitlines()[-1] == "QWEN_RUN_EXIT=0"
     assert result.stdout.count("QWEN_RUN_EXIT=") == 1
+
+
+def test_agy_run_exit_follows_an_exception(tmp_path: Path) -> None:
+    source = (SCRIPTS / "agy-run.py").read_text(encoding="utf-8")
+    needle = "def main(argv: list[str] | None = None) -> int:\n"
+    assert source.count(needle) == 1
+    source = source.replace(needle, needle + "    raise RuntimeError('injected-agy-exit-test')\n")
+    assert "raise RuntimeError('injected-agy-exit-test')" in source
+    scripts_dir = tmp_path / "scripts"
+    scripts_dir.mkdir()
+    lib_dir = tmp_path / "lib"
+    lib_dir.mkdir()
+    shutil.copy2(ROOT / "lib" / "agy_run.py", lib_dir / "agy_run.py")
+    driver = scripts_dir / "driver.py"
+    driver.write_text(source, encoding="utf-8")
+    result = subprocess.run([sys.executable, str(driver)], capture_output=True, text=True, check=False)
+    assert result.returncode == 1
+    assert "RuntimeError: injected-agy-exit-test" in result.stderr
+    assert result.stderr.splitlines()[-1] == "AGY_RUN_EXIT=1"
+    assert result.stderr.count("AGY_RUN_EXIT=") == 1
 
 
 def test_qwen_run_exit_follows_an_exception(tmp_path: Path) -> None:
@@ -718,6 +771,20 @@ def test_qwen_run_exit_follows_an_exception(tmp_path: Path) -> None:
 
 
 @pytest.mark.skipif(not Path("/dev/full").exists(), reason="requires /dev/full")
+def test_agy_run_exit_reports_a_stdout_flush_failure() -> None:
+    assert Path("/dev/full").exists()
+    with open("/dev/full", "w") as output:
+        result = subprocess.run(
+            [sys.executable, str(SCRIPTS / "agy-run.py"), "--help"],
+            stdout=output, stderr=subprocess.PIPE, text=True, check=False,
+        )
+    assert result.returncode == 1, result.stderr
+    assert "OSError" in result.stderr
+    assert result.stderr.splitlines()[-1] == "AGY_RUN_EXIT=1"
+    assert result.stderr.count("AGY_RUN_EXIT=") == 1
+
+
+@pytest.mark.skipif(not Path("/dev/full").exists(), reason="requires /dev/full")
 def test_qwen_run_exit_reports_a_stdout_flush_failure() -> None:
     assert Path("/dev/full").exists()
     with open("/dev/full", "w") as output:
@@ -729,6 +796,35 @@ def test_qwen_run_exit_reports_a_stdout_flush_failure() -> None:
     assert "OSError" in result.stderr
     assert result.stderr.splitlines()[-1] == "QWEN_RUN_EXIT=1"
     assert result.stderr.count("QWEN_RUN_EXIT=") == 1
+
+
+@pytest.mark.parametrize("arguments", [["--help"], ["status"]])
+def test_agy_run_exit_reports_missing_library_import_failure(
+    tmp_path: Path, arguments: list[str]
+) -> None:
+    """#2064: missing paired lib/agy_run.py must still emit AGY_RUN_EXIT=1 as the final stderr line."""
+    scripts_dir = tmp_path / "scripts"
+    scripts_dir.mkdir()
+    driver = scripts_dir / "agy-run.py"
+    shutil.copy2(SCRIPTS / "agy-run.py", driver)
+    env = {
+        k: v
+        for k, v in os.environ.items()
+        if k not in ("PYTHONPATH", "PYTHONHOME")
+    }
+    result = subprocess.run(
+        [sys.executable, str(driver), *arguments],
+        cwd=tmp_path,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 1, result.stderr
+    assert "ModuleNotFoundError" in result.stderr, result.stderr
+    assert result.stderr.splitlines()[-1] == "AGY_RUN_EXIT=1", result.stderr
+    assert result.stderr.count("AGY_RUN_EXIT=") == 1, result.stderr
+    assert "AGY_RUN_EXIT=" not in result.stdout
 
 
 @pytest.mark.parametrize("arguments", [["--help"], ["status"]])

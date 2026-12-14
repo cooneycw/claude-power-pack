@@ -1773,3 +1773,1176 @@ def test_timeout_flag_never_consumes_other_options_or_discards_earlier_invalid_v
     assert "only once" in res3.stderr
     assert not (fake3.parent / "record.json").exists()
     assert not out3.exists()
+
+
+# --- issue #2064: /agy:{status,exec,auto,help} --------------------------------
+
+
+def test_status_ready_json_and_text_without_account_echo(tmp_path):
+    """status checks CLI version pin, login state (no account echo), and #1886 AgyAdapter."""
+    fake = make_fake(
+        tmp_path,
+        login_status=0,
+        login_stdout="Signed in as secret-operator@example.invalid (Google OAuth).\n",
+    )
+    env = _fake_path_env(fake)
+    res_json = _cli("status", "--json", cwd=tmp_path, env=env)
+    assert res_json.returncode == 0, res_json.stdout + res_json.stderr
+    payload = agy_run.strict_json_loads(res_json.stdout)
+    agy_run.validate_status_payload(payload)
+    assert payload["ready"] is True
+    assert payload["status"] == "ready"
+    assert payload["cli"]["installed"] is True
+    assert payload["cli"]["version"] == agy_run.AGY_PINNED_VERSION
+    assert payload["cli"]["version_matches_pin"] is True
+    assert payload["auth"]["signed_in"] is True
+    assert payload["auth"]["state"] == "signed_in"
+    assert payload["runtime_evidence_adapter"]["available"] is True
+    assert payload["runtime_evidence_adapter"]["runtime"] == "agy"
+    assert "implementer" in payload["runtime_evidence_adapter"]["supported_roles"]
+    assert "reviewer" in payload["runtime_evidence_adapter"]["supported_roles"]
+    assert "secret-operator@example.invalid" not in res_json.stdout + res_json.stderr
+    assert res_json.stderr.splitlines()[-1] == "AGY_RUN_EXIT=0"
+
+    res_txt = _cli("status", cwd=tmp_path, env=env)
+    assert res_txt.returncode == 0, res_txt.stdout + res_txt.stderr
+    assert "AGY_STATUS: ready" in res_txt.stdout
+    assert "AGY_RUN_EXIT=" not in res_txt.stdout
+    assert "secret-operator@example.invalid" not in res_txt.stdout + res_txt.stderr
+    assert res_txt.stderr.splitlines()[-1] == "AGY_RUN_EXIT=0"
+
+
+def test_status_not_signed_in_and_version_mismatch_and_enoexec(tmp_path):
+    """status refuses unsigned-in, wrong version, and ENOEXEC cleanly with valid JSON."""
+    # Unsigned in
+    d1 = tmp_path / "unsigned"
+    d1.mkdir()
+    fake1 = make_fake(
+        d1,
+        login_status=1,
+        login_stdout="Signed in as private@example.invalid\n",
+        login_stderr="RAW_LOGIN_SECRET_LINE\n",
+    )
+    res1 = _cli("status", "--json", cwd=d1, env=_fake_path_env(fake1))
+    assert res1.returncode == 3, res1.stdout + res1.stderr
+    p1 = agy_run.strict_json_loads(res1.stdout)
+    agy_run.validate_status_payload(p1)
+    assert p1["ready"] is False
+    assert p1["auth"]["state"] == "not_signed_in"
+    assert "not signed in on this host" in p1["auth"]["error"]
+    assert "private@example.invalid" not in res1.stdout + res1.stderr
+    assert "RAW_LOGIN_SECRET_LINE" not in res1.stdout + res1.stderr
+    assert res1.stderr.splitlines()[-1] == "AGY_RUN_EXIT=3"
+
+    # Unpinned version
+    d2 = tmp_path / "wrong-ver"
+    d2.mkdir()
+    fake2 = make_fake(d2, version="9.9.9")
+    res2 = _cli("status", "--json", cwd=d2, env=_fake_path_env(fake2))
+    assert res2.returncode == 3
+    p2 = agy_run.strict_json_loads(res2.stdout)
+    assert p2["ready"] is False
+    assert p2["cli"]["version_matches_pin"] is False
+    assert "not the pinned" in p2["cli"]["error"]
+
+    # ENOEXEC binary still produces valid status --json
+    d3 = tmp_path / "enoexec"
+    d3.mkdir()
+    bad_bin = d3 / "agy"
+    bad_bin.write_bytes(b"\x7fELF\x00\x00\x00\x00bad-exec-format")
+    bad_bin.chmod(0o755)
+    env3 = {
+        "PATH": f"{d3}{os.pathsep}{os.environ.get('PATH', '')}",
+        "HOME": str(d3),
+    }
+    res3 = _cli("status", "--json", cwd=d3, env=env3)
+    assert res3.returncode == 3, res3.stdout + res3.stderr
+    p3 = agy_run.strict_json_loads(res3.stdout)
+    agy_run.validate_status_payload(p3)
+    assert p3["ready"] is False
+    assert p3["cli"]["version_matches_pin"] is False
+
+
+def test_status_reports_not_ready_when_adapter_unavailable(tmp_path, monkeypatch):
+    """status reflects #1886 AgyAdapter unavailability cleanly."""
+    fake = make_fake(tmp_path)
+    monkeypatch.setattr(
+        agy_run,
+        "check_runtime_evidence_adapter",
+        lambda: {
+            "available": False,
+            "runtime": "agy",
+            "supported_roles": [],
+            "selector_kinds": [],
+            "error": "AGY runtime-evidence adapter unavailable (RuntimeError)",
+        },
+    )
+    payload = agy_run.collect_status(_fake_path_env(fake))
+    agy_run.validate_status_payload(payload)
+    assert payload["ready"] is False
+    assert payload["status"] == "not_ready"
+    assert payload["cli"]["version_matches_pin"] is True
+    assert payload["auth"]["signed_in"] is True
+    assert payload["runtime_evidence_adapter"]["available"] is False
+
+
+def test_exec_greenfield_cwd_stdin_transport_env_scrub_and_redacted_stream(tmp_path):
+    """exec works in a greenfield non-git dir, uses stdin >128 KiB, scrubs env, redacts stream."""
+    work = tmp_path / "greenfield-empty"
+    work.mkdir()
+    fake = make_fake(
+        tmp_path,
+        response="GREENFIELD-DONE",
+        actions=[
+            {"tool": "view_file", "state": "DONE"},
+            {"tool": "search_web", "state": "DONE"},
+            {"tool": "run_command", "state": "ERROR"},
+        ],
+    )
+    out = tmp_path / "exec-packet.json"
+    stream_out = tmp_path / "exec-stream.jsonl"
+    big_prompt = "Build greenfield app:\n" + ("A" * 140_000) + "\n"
+    env = {
+        **_fake_path_env(fake),
+        "ANTHROPIC_API_KEY": "sk-" + "ant-secret-must-not-leak",
+        "GH_TOKEN": "ghp_" + "secret_must_not_leak",
+        "AGY_CLI_DISABLE_AUTO_UPDATE": "false",
+    }
+    res = _cli(
+        "exec",
+        "--cwd",
+        str(work),
+        "--output",
+        str(out),
+        "--stream-output",
+        str(stream_out),
+        cwd=tmp_path,
+        stdin=big_prompt,
+        env=env,
+    )
+    assert res.returncode == 0, res.stdout + res.stderr
+    assert res.stderr.splitlines()[-1] == "AGY_RUN_EXIT=0"
+    assert oct(out.stat().st_mode & 0o777) == "0o600"
+    assert oct(stream_out.stat().st_mode & 0o777) == "0o600"
+
+    packet = agy_run.strict_json_loads(out.read_text(encoding="utf-8"))
+    agy_run.validate_exec_packet(packet)
+    assert packet["answer"] == "GREENFIELD-DONE"
+    assert packet["cwd"] == str(work.resolve())
+    assert packet["network"] == "unrestricted (exec)"
+    assert packet["requested_mode"] == "auto"
+    assert packet["observed_permission_mode"] == "auto"
+    assert packet["tool_attempts"] == 3
+    assert packet["tool_errors"] == 1
+    assert packet["web_tools_used"] == ["search_web"]
+    assert packet["provenance"] == "unattested"
+    assert packet["model"] is None
+
+    # Exec packet is strictly rejected by read-only validate!
+    val = _cli("validate", "--input", str(out), cwd=tmp_path)
+    assert val.returncode == 3
+
+    # Verify child env scrubbing and stdin delivery (never on argv)
+    rec = json.loads((fake.parent / "record.json").read_text(encoding="utf-8"))
+    assert rec["cwd"] == str(work.resolve())
+    assert rec["stdin_bytes"] == len(big_prompt.encode("utf-8"))
+    assert "ANTHROPIC_API_KEY" not in rec["env"]
+    assert "GH_TOKEN" not in rec["env"]
+    assert rec["env"]["AGY_CLI_DISABLE_AUTO_UPDATE"] == "true"
+    assert "--input-format" in rec["argv"] and "text" in rec["argv"]
+    assert big_prompt not in rec["argv"]
+
+    # Redacted JSONL stream preserves validated discriminators/tool names and redacts payloads
+    stream_lines = [
+        agy_run.strict_json_loads(ln)
+        for ln in stream_out.read_text(encoding="utf-8").splitlines()
+        if ln.strip()
+    ]
+    assert len(stream_lines) == 5
+    assert stream_lines[0]["init"]["cwd"] == "<redacted>"
+    assert stream_lines[0]["init"]["permission_mode"] == "auto"
+    assert stream_lines[1]["step_update"]["tool_name"] == "view_file"
+    assert stream_lines[2]["step_update"]["tool_name"] == "search_web"
+    assert stream_lines[-1]["result"]["response"] == "<redacted>"
+    assert "GREENFIELD-DONE" not in stream_out.read_text(encoding="utf-8")
+
+
+def test_exec_refuses_incomplete_stdin_delivery_even_on_exit_zero(tmp_path):
+    """BrokenPipe on stdin before full prompt delivery must refuse even if child exits 0."""
+    work = tmp_path / "work"
+    work.mkdir()
+    fake = make_fake(tmp_path, skip_stdin=True, response="IGNORED-PROMPT")
+    out = tmp_path / "incomplete-stdin.json"
+    res = _cli(
+        "exec",
+        "--cwd",
+        str(work),
+        "--output",
+        str(out),
+        cwd=tmp_path,
+        stdin="B" * 200_000,
+        env=_fake_path_env(fake),
+    )
+    assert res.returncode == 3, res.stdout + res.stderr
+    assert "incomplete prompt delivery" in res.stderr
+    assert not out.exists()
+
+
+def test_exec_reaps_stubborn_grandchild_on_leader_exit_and_timeout(tmp_path):
+    """Process-group SIGTERM->SIGKILL reaps SIGTERM-ignoring grandchildren on leader exit & timeout."""
+    from tests.supervise_reap import pid_alive
+
+    # Case 1: leader exits 0 while stubborn grandchild survives
+    d1 = tmp_path / "leader-exit"
+    d1.mkdir()
+    work1 = d1 / "work"
+    work1.mkdir()
+    gc_pid_file = d1 / "gc.pid"
+    gc_ready_file = d1 / "gc.ready"
+    fake1 = make_fake(
+        d1,
+        response="LEADER-DONE",
+        spawn_grandchild_pid_file=str(gc_pid_file),
+        grandchild_ready_file=str(gc_ready_file),
+        grandchild_ignore_sigterm=True,
+    )
+    res1 = agy_run.run_exec(
+        agy_run.ExecPlan(
+            cwd=work1,
+            prompt_text="spawn grandchild",
+            output=d1 / "out1.json",
+            agy=str(fake1),
+            timeout=15,
+        ),
+        parent_env=_fake_path_env(fake1),
+    )
+    assert res1.packet["answer"] == "LEADER-DONE"
+    assert gc_ready_file.is_file() and gc_pid_file.is_file()
+    gc_pid = int(gc_pid_file.read_text(encoding="utf-8").strip())
+    deadline = time.monotonic() + 2.0
+    while time.monotonic() < deadline and pid_alive(gc_pid):
+        time.sleep(0.05)
+    assert not pid_alive(gc_pid), f"grandchild {gc_pid} survived leader-exit pgid cleanup"
+
+    # Case 2: timeout kills SIGTERM-ignoring leader + stubborn grandchild
+    d2 = tmp_path / "timeout"
+    d2.mkdir()
+    work2 = d2 / "work"
+    work2.mkdir()
+    gc2_pid_file = d2 / "gc2.pid"
+    gc2_ready_file = d2 / "gc2.ready"
+    fake2 = make_fake(
+        d2,
+        sleep_seconds=30,
+        ignore_sigterm=True,
+        spawn_grandchild_pid_file=str(gc2_pid_file),
+        grandchild_ready_file=str(gc2_ready_file),
+        grandchild_ignore_sigterm=True,
+    )
+    with pytest.raises(agy_run.Refused, match="did not finish within 1s"):
+        agy_run.run_exec(
+            agy_run.ExecPlan(
+                cwd=work2,
+                prompt_text="stall",
+                output=d2 / "out2.json",
+                agy=str(fake2),
+                timeout=1,
+            ),
+            parent_env=_fake_path_env(fake2),
+        )
+    if gc2_pid_file.is_file():
+        gc2_pid = int(gc2_pid_file.read_text(encoding="utf-8").strip())
+        deadline2 = time.monotonic() + 2.0
+        while time.monotonic() < deadline2 and pid_alive(gc2_pid):
+            time.sleep(0.05)
+        assert not pid_alive(gc2_pid), f"timed-out grandchild {gc2_pid} survived cleanup"
+
+
+def test_exec_cleans_up_process_group_on_interrupt_immediately_after_popen(tmp_path, monkeypatch):
+    """AST proves try: immediately follows Popen; KeyboardInterrupt reaps parent + stubborn grandchild."""
+    import ast
+
+    from tests.supervise_reap import pid_alive
+
+    source = (ROOT / "lib" / "agy_run.py").read_text(encoding="utf-8")
+    tree = ast.parse(source)
+    run_exec_fn = next(
+        n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name == "run_exec"
+    )
+    popen_guarded = False
+    for node in ast.walk(run_exec_fn):
+        body = getattr(node, "body", None)
+        if not isinstance(body, list):
+            continue
+        for idx, stmt in enumerate(body):
+            if (
+                isinstance(stmt, ast.Try)
+                and any(
+                    isinstance(inner, ast.Assign)
+                    and isinstance(inner.value, ast.Call)
+                    and isinstance(inner.value.func, ast.Attribute)
+                    and inner.value.func.attr == "Popen"
+                    for inner in stmt.body
+                )
+            ):
+                assert idx + 1 < len(body) and isinstance(body[idx + 1], ast.Try), (
+                    "statement immediately after Popen block must be try:"
+                )
+                popen_guarded = True
+    assert popen_guarded, "precondition: subprocess.Popen must exist in run_exec"
+
+    work = tmp_path / "work"
+    work.mkdir()
+    gc_pid_file = tmp_path / "int-gc.pid"
+    gc_ready_file = tmp_path / "int-gc.ready"
+    fake = make_fake(
+        tmp_path,
+        sleep_seconds=30,
+        spawn_grandchild_pid_file=str(gc_pid_file),
+        grandchild_ready_file=str(gc_ready_file),
+        grandchild_ignore_sigterm=True,
+    )
+    captured: dict[str, int] = {}
+
+    def _boom(proc, prompt_bytes, **_kwargs):
+        assert proc.stdin is not None
+        proc.stdin.write(prompt_bytes)
+        proc.stdin.close()
+        wait_deadline = time.monotonic() + 5.0
+        while time.monotonic() < wait_deadline and not (
+            gc_ready_file.is_file() and gc_pid_file.is_file()
+        ):
+            time.sleep(0.02)
+        assert gc_ready_file.is_file(), "precondition: grandchild must install SIG_IGN before interrupt"
+        assert gc_pid_file.is_file(), "precondition: grandchild pid file must exist"
+        gc_pid = int(gc_pid_file.read_text(encoding="utf-8").strip())
+        assert pid_alive(proc.pid)
+        assert pid_alive(gc_pid)
+        captured["parent"] = proc.pid
+        captured["grandchild"] = gc_pid
+        raise KeyboardInterrupt("injected")
+
+    monkeypatch.setattr(agy_run, "_communicate_bounded", _boom)
+    with pytest.raises(KeyboardInterrupt):
+        agy_run.run_exec(
+            agy_run.ExecPlan(
+                cwd=work,
+                prompt_text="interrupt me",
+                output=tmp_path / "int.json",
+                agy=str(fake),
+                timeout=15,
+            ),
+            parent_env=_fake_path_env(fake),
+        )
+    for role_name, pid in captured.items():
+        deadline = time.monotonic() + 2.0
+        while time.monotonic() < deadline and pid_alive(pid):
+            time.sleep(0.05)
+        assert not pid_alive(pid), f"{role_name} pid {pid} survived interrupt cleanup"
+
+
+def test_exec_bounded_stdout_and_stderr_caps_and_atomic_output_refusal(tmp_path):
+    """Oversized stdout/stderr refuses cleanly; existing/symlink/duplicate outputs refuse."""
+    work = tmp_path / "work"
+    work.mkdir()
+    d_out = tmp_path / "big-stdout"
+    d_out.mkdir()
+    fake_out = make_fake(d_out, stdout_pad_bytes=2048)
+    with pytest.raises(agy_run.Refused, match="stdout exceeded"):
+        agy_run.run_exec(
+            agy_run.ExecPlan(cwd=work, prompt_text="go", output=d_out / "p.json", agy=str(fake_out)),
+            parent_env=_fake_path_env(fake_out),
+            max_stdout_bytes=1024,
+        )
+
+    d_err = tmp_path / "big-stderr"
+    d_err.mkdir()
+    fake_err = make_fake(d_err, stderr_pad_bytes=2048)
+    with pytest.raises(agy_run.Refused, match="stderr exceeded"):
+        agy_run.run_exec(
+            agy_run.ExecPlan(cwd=work, prompt_text="go", output=d_err / "p.json", agy=str(fake_err)),
+            parent_env=_fake_path_env(fake_err),
+            max_stderr_bytes=1024,
+        )
+
+    existing = tmp_path / "existing.json"
+    existing.write_text("keep", encoding="utf-8")
+    with pytest.raises(agy_run.Refused, match="already exists"):
+        agy_run.check_exec_output(existing)
+
+    link = tmp_path / "link.json"
+    link.symlink_to(tmp_path / "target-absent.json")
+    with pytest.raises(agy_run.Refused, match="already exists"):
+        agy_run.check_exec_output(link)
+
+    d_dup = tmp_path / "dup"
+    d_dup.mkdir()
+    fake_dup = make_fake(d_dup, response="NO")
+    same_path = tmp_path / "same.json"
+    with pytest.raises(agy_run.Refused, match="distinct files"):
+        agy_run.run_exec(
+            agy_run.ExecPlan(
+                cwd=work,
+                prompt_text="go",
+                output=same_path,
+                stream_output=same_path,
+                agy=str(fake_dup),
+            ),
+            parent_env=_fake_path_env(fake_dup),
+        )
+
+
+def test_exec_timeout_flags_and_strict_json_rejection(tmp_path):
+    """exec rejects bad/duplicate/overflow/missing/flag-swallowing --timeout with unified exit 3."""
+    work = tmp_path / "work"
+    work.mkdir()
+    fake = make_fake(tmp_path, response="SHOULD-NOT-RUN")
+    env = _fake_path_env(fake)
+    out = tmp_path / "t-out.json"
+    for bad_args in [
+        ["--timeout", "nan"],
+        ["--timeout", "-inf"],
+        ["--timeout", str(10**400)],
+        ["--timeout", "5", "--timeout", "10"],
+        ["--timeout", "--receipt", "--timeout", "5"],
+        ["--timeout", "--help"],
+        ["--timeout"],
+    ]:
+        res = _cli(
+            "exec",
+            "--cwd",
+            str(work),
+            "--output",
+            str(out),
+            *bad_args,
+            cwd=tmp_path,
+            stdin="go",
+            env=env,
+        )
+        assert res.returncode == 3, (bad_args, res.stderr)
+        assert res.stderr.splitlines()[-1] == "AGY_RUN_EXIT=3"
+        assert not (fake.parent / "record.json").exists()
+        assert not out.exists()
+
+    for bad_json in (
+        '{"v": NaN}',
+        '{"v": Infinity}',
+        '{"v": -Infinity}',
+        '{"v": 1e400}',
+        '{"status": "FAILED", "status": "SUCCESS"}',
+    ):
+        with pytest.raises(ValueError):
+            agy_run.strict_json_loads(bad_json)
+
+
+def test_exec_prompt_256_kib_exact_boundary(tmp_path):
+    """Finding #10: prompt cap is exact 256 KiB (262,144 bytes accepted; 262,145 refused)."""
+    work = tmp_path / "work"
+    work.mkdir()
+    fake = make_fake(tmp_path, response="BOUNDARY-OK")
+    env = _fake_path_env(fake)
+
+    out_ok = tmp_path / "ok-256k.json"
+    res_ok = _cli(
+        "exec",
+        "--cwd",
+        str(work),
+        "--output",
+        str(out_ok),
+        cwd=tmp_path,
+        stdin="X" * 262_144,
+        env=env,
+    )
+    assert res_ok.returncode == 0, res_ok.stdout + res_ok.stderr
+    assert out_ok.is_file()
+
+    out_over = tmp_path / "over-256k.json"
+    res_over = _cli(
+        "exec",
+        "--cwd",
+        str(work),
+        "--output",
+        str(out_over),
+        cwd=tmp_path,
+        stdin="X" * 262_145,
+        env=env,
+    )
+    assert res_over.returncode == 3, res_over.stdout + res_over.stderr
+    assert "262144" in res_over.stderr
+    assert not out_over.exists()
+
+
+def test_exec_rollback_unlinks_expanded_stream_and_preserves_literal_tilde_file(tmp_path):
+    """Finding #1: rollback on packet publish failure unlinks ~/stream, never unrelated ./~/stream."""
+    work = tmp_path / "work"
+    work.mkdir()
+    fake_home = tmp_path / "fake-home"
+    fake_home.mkdir()
+    literal_tilde_dir = work / "~"
+    literal_tilde_dir.mkdir()
+    unrelated = literal_tilde_dir / "stream"
+    unrelated.write_text("UNRELATED_EXISTING_FILE\n", encoding="utf-8")
+
+    packet_target = tmp_path / "packet-collide.json"
+    fake = make_fake(
+        tmp_path,
+        response="OK-BEFORE-COLLISION",
+        create_file_on_run=str(packet_target),
+    )
+    env = {**_fake_path_env(fake), "HOME": str(fake_home)}
+    res = _cli(
+        "exec",
+        "--cwd",
+        str(work),
+        "--output",
+        str(packet_target),
+        "--stream-output",
+        "~/stream",
+        cwd=work,
+        stdin="run rollback test",
+        env=env,
+    )
+    assert res.returncode == 3, res.stdout + res.stderr
+    assert unrelated.is_file() and unrelated.read_text(encoding="utf-8") == "UNRELATED_EXISTING_FILE\n"
+    assert not (fake_home / "stream").exists(), "published ~/stream must be rolled back on packet failure"
+
+
+def test_exec_cleanup_drains_enforce_stdout_and_stderr_caps(tmp_path):
+    """Finding #2: bounded accumulators hold through cleanup drains and surviving descendants."""
+    # Subcase A: SIGTERM-ignoring child floods stdout during cleanup under a 2,048-byte cap
+    child_code = (
+        "import signal, sys, time\n"
+        "def _flood(_s, _f):\n"
+        "    sys.stdout.write('Y' * 200000)\n"
+        "    sys.stdout.flush()\n"
+        "signal.signal(signal.SIGTERM, _flood)\n"
+        "sys.stdout.write('A' * 4096)\n"
+        "sys.stdout.flush()\n"
+        "time.sleep(5)\n"
+    )
+    proc = subprocess.Popen(
+        [sys.executable, "-c", child_code],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        start_new_session=True,
+    )
+    try:
+        stdout_raw, _stderr_raw, _timed_out, stdout_overflow, _stderr_overflow, _auth, _stdin_ok = (
+            agy_run._communicate_bounded(
+                proc,
+                b"",
+                timeout=3.0,
+                max_stdout_bytes=2048,
+                max_stderr_bytes=2048,
+            )
+        )
+    finally:
+        agy_run._force_kill_group(proc)
+        for s in (proc.stdin, proc.stdout, proc.stderr):
+            if s is not None:
+                s.close()
+    assert stdout_overflow is True
+    assert len(stdout_raw) <= 2048, f"retained {len(stdout_raw)} bytes over 2048 cap"
+
+    # Subcase B: leader exits 0 while descendant writes >256 KiB to stderr -> CLI refuses (exit 3)
+    work = tmp_path / "work"
+    work.mkdir()
+    fake = make_fake(
+        tmp_path,
+        response="LEADER-EXITED-ZERO",
+        spawn_grandchild_stderr_bytes=300_000,
+    )
+    out = tmp_path / "descendant-overflow.json"
+    res = _cli(
+        "exec",
+        "--cwd",
+        str(work),
+        "--output",
+        str(out),
+        cwd=tmp_path,
+        stdin="check descendant stderr cap",
+        env=_fake_path_env(fake),
+    )
+    assert res.returncode == 3, res.stdout + res.stderr
+    assert "stderr exceeded" in res.stderr
+    assert not out.exists()
+
+
+def test_status_and_exec_suppress_arbitrary_version_stdout(tmp_path):
+    """Finding #6: malformed --version output is never interpolated into status or exec diagnostics."""
+    secret = "version-probe-secret-account@example.invalid"
+    fake = make_fake(tmp_path, version=f"Signed in as {secret}")
+    env = _fake_path_env(fake)
+
+    st_json = _cli("status", "--json", cwd=tmp_path, env=env)
+    assert st_json.returncode == 3
+    payload = agy_run.strict_json_loads(st_json.stdout)
+    agy_run.validate_status_payload(payload)
+    assert payload["ready"] is False
+    assert secret not in st_json.stdout + st_json.stderr
+
+    st_txt = _cli("status", cwd=tmp_path, env=env)
+    assert st_txt.returncode == 3
+    assert secret not in st_txt.stdout + st_txt.stderr
+
+    work = tmp_path / "work"
+    work.mkdir()
+    ex = _cli("exec", "--cwd", str(work), "--output", str(tmp_path / "p.json"), cwd=tmp_path, stdin="go", env=env)
+    assert ex.returncode == 3
+    assert secret not in ex.stdout + ex.stderr
+
+
+def test_status_json_returns_structured_payload_on_scratch_permission_error(tmp_path, monkeypatch):
+    """Finding #7: scratch TemporaryDirectory failure still returns valid agy-run-status/1 JSON."""
+    fake = make_fake(tmp_path)
+    env = _fake_path_env(fake)
+
+    def _deny(*_args, **_kwargs):
+        raise PermissionError("scratch denied")
+
+    monkeypatch.setattr(agy_run.tempfile, "TemporaryDirectory", _deny)
+    payload = agy_run.collect_status(env)
+    agy_run.validate_status_payload(payload)
+    assert payload["ready"] is False
+    assert payload["status"] == "not_ready"
+    assert "scratch directory unavailable" in payload["cli"]["error"]
+
+    # Also test via real CLI subprocess when TemporaryDirectory raises PermissionError
+    driver = tmp_path / "status-scratch-err.py"
+    driver.write_text(
+        "import runpy, sys, tempfile\n"
+        "def _deny(*_a, **_kw):\n"
+        "    raise PermissionError('scratch denied')\n"
+        "tempfile.TemporaryDirectory = _deny\n"
+        f"sys.argv = [{str(SCRIPT)!r}, 'status', '--json']\n"
+        f"runpy.run_path({str(SCRIPT)!r}, run_name='__main__')\n",
+        encoding="utf-8",
+    )
+    res = subprocess.run(
+        [sys.executable, str(driver)],
+        cwd=tmp_path,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert res.returncode == 3, res.stdout + res.stderr
+    cli_payload = agy_run.strict_json_loads(res.stdout)
+    agy_run.validate_status_payload(cli_payload)
+    assert cli_payload["ready"] is False
+    assert "scratch directory unavailable" in cli_payload["cli"]["error"]
+    assert res.stderr.splitlines()[-1] == "AGY_RUN_EXIT=3"
+
+
+def test_exec_rejects_duplicate_status_keys_and_non_finite_usage_overflow(tmp_path):
+    """Finding #8: duplicate keys and 1e400 float overflow in stream-json are refused."""
+    work = tmp_path / "work"
+    work.mkdir()
+
+    # Duplicate result status keys: FAILED then SUCCESS
+    d1 = tmp_path / "dup-key"
+    d1.mkdir()
+    raw_dup = (
+        '{"event":"init","conversation_id":"c1","init":{"permission_mode":"auto"}}\n'
+        '{"event":"result","result":{"conversation_id":"c1","status":"FAILED","status":"SUCCESS","response":"OK"}}\n'
+    )
+    fake1 = make_fake(d1, raw=raw_dup)
+    res1 = _cli(
+        "exec", "--cwd", str(work), "--output", str(d1 / "p.json"),
+        cwd=d1, stdin="go", env=_fake_path_env(fake1),
+    )
+    assert res1.returncode == 3, res1.stdout + res1.stderr
+    assert not (d1 / "p.json").exists()
+
+    # Non-finite overflow usage number 1e400
+    d2 = tmp_path / "inf-num"
+    d2.mkdir()
+    raw_inf = (
+        '{"event":"init","conversation_id":"c2","init":{"permission_mode":"auto"}}\n'
+        '{"event":"result","result":{"conversation_id":"c2","status":"SUCCESS","response":"OK",'
+        '"usage":{"input_tokens":1e400}}}\n'
+    )
+    fake2 = make_fake(d2, raw=raw_inf)
+    res2 = _cli(
+        "exec", "--cwd", str(work), "--output", str(d2 / "p.json"),
+        cwd=d2, stdin="go", env=_fake_path_env(fake2),
+    )
+    assert res2.returncode == 3, res2.stdout + res2.stderr
+    assert not (d2 / "p.json").exists()
+
+
+def test_good_controls_reject_materially_invalid_status_and_exec_packets_under_pythonoptimize(tmp_path):
+    """Finding #9: run-case.py under PYTHONOPTIMIZE=1 refuses bogus status and exec GOOD producers."""
+    run_case = ROOT / "controls" / "agy-run" / "run-case.py"
+    env = {**os.environ, "PYTHONOPTIMIZE": "1"}
+
+    # Bogus status producer: ready=True with auth.state='not_signed_in', wrong runtime, empty roles
+    bogus_status = tmp_path / "bogus-status.py"
+    bogus_status.write_text(
+        "import json\n"
+        "print(json.dumps({\n"
+        "  'schema': 'agy-run-status/1', 'ready': True, 'status': 'ready',\n"
+        "  'cli': {'installed': True, 'version': '1.5.30',\n"
+        "          'pinned_version': '1.5.30', 'version_matches_pin': True, 'error': None},\n"
+        "  'auth': {'signed_in': True, 'state': 'not_signed_in', 'error': None},\n"
+        "  'runtime_evidence_adapter': {'available': True, 'runtime': 'wrong',\n"
+        "                               'supported_roles': [], 'selector_kinds': [], 'error': None},\n"
+        "}))\n",
+        encoding="utf-8",
+    )
+    r_status = subprocess.run(
+        [sys.executable, str(run_case), str(ROOT / "controls/agy-run/cases/good-status"), str(bogus_status)],
+        capture_output=True, text=True, env=env, check=False,
+    )
+    assert r_status.returncode == 3 and "AGY_RUN_CONTROL: ERROR" in r_status.stdout, (
+        r_status.stdout + r_status.stderr
+    )
+
+    # Bogus exec producer: negative tool counts, wrong answer, missing conversation_id and tools
+    bogus_exec = tmp_path / "bogus-exec.py"
+    bogus_exec.write_text(
+        "import argparse, json\n"
+        "ap = argparse.ArgumentParser()\n"
+        "ap.add_argument('cmd'); ap.add_argument('--cwd'); ap.add_argument('--output')\n"
+        "a = ap.parse_args()\n"
+        "with open(a.output, 'w') as f:\n"
+        "  json.dump({'schema': 'agy-run-exec/1', 'command': 'exec',\n"
+        "             'provenance': 'unattested', 'model': None,\n"
+        "             'network': 'unrestricted (exec)', 'answer': 'WRONG',\n"
+        "             'tool_attempts': -1, 'tool_errors': -2, 'web_tools_used': []}, f)\n",
+        encoding="utf-8",
+    )
+    r_exec = subprocess.run(
+        [sys.executable, str(run_case), str(ROOT / "controls/agy-run/cases/good-exec"), str(bogus_exec)],
+        capture_output=True, text=True, env=env, check=False,
+    )
+    assert r_exec.returncode == 3 and "AGY_RUN_CONTROL: ERROR" in r_exec.stdout, (
+        r_exec.stdout + r_exec.stderr
+    )
+
+    # Finding #6: schema-valid exec packet that substitutes search_web for view_file must fail GOOD
+    bogus_tool = tmp_path / "bogus-tool-exec.py"
+    bogus_tool.write_text(
+        "import argparse, json\n"
+        "ap = argparse.ArgumentParser()\n"
+        "ap.add_argument('cmd'); ap.add_argument('--cwd'); ap.add_argument('--output')\n"
+        "a = ap.parse_args()\n"
+        "with open(a.output, 'w') as f:\n"
+        "  json.dump({'schema': 'agy-run-exec/1', 'command': 'exec', 'agy_version': '1.5.30',\n"
+        "             'conversation_id': 'c1', 'cwd': a.cwd, 'requested_mode': 'auto',\n"
+        "             'observed_permission_mode': 'auto', 'network': 'unrestricted (exec)',\n"
+        "             'provenance': 'unattested', 'model': None, 'receipt': 'refused',\n"
+        "             'answer': 'EXEC-OK', 'tools': [{'name': 'search_web', 'state': 'DONE', 'step': 0}],\n"
+        "             'tool_attempts': 1, 'tool_errors': 0, 'web_tools_used': ['search_web'],\n"
+        "             'usage': None}, f)\n",
+        encoding="utf-8",
+    )
+    r_tool = subprocess.run(
+        [sys.executable, str(run_case), str(ROOT / "controls/agy-run/cases/good-exec"), str(bogus_tool)],
+        capture_output=True, text=True, env=env, check=False,
+    )
+    assert r_tool.returncode == 3 and "AGY_RUN_CONTROL: ERROR" in r_tool.stdout, (
+        r_tool.stdout + r_tool.stderr
+    )
+
+
+def test_status_cleanup_permission_error_resets_ready_flags_to_valid_payload(tmp_path, monkeypatch):
+    """Pass 2 #4: PermissionError during scratch cleanup after passing probes yields valid not_ready."""
+    fake = make_fake(tmp_path)
+    env = _fake_path_env(fake)
+    real_tmpdir = agy_run.tempfile.TemporaryDirectory
+
+    class _FailOnExitTmpDir:
+        def __init__(self, *args, **kwargs):
+            self._inner = real_tmpdir(*args, **kwargs)
+
+        def __enter__(self):
+            return self._inner.__enter__()
+
+        def __exit__(self, exc_type, exc, tb):
+            self._inner.__exit__(exc_type, exc, tb)
+            raise PermissionError("cleanup permission denied")
+
+    monkeypatch.setattr(agy_run.tempfile, "TemporaryDirectory", _FailOnExitTmpDir)
+    payload = agy_run.collect_status(env)
+    agy_run.validate_status_payload(payload)
+    assert payload["ready"] is False
+    assert payload["status"] == "not_ready"
+    assert payload["cli"]["version_matches_pin"] is False
+    assert payload["auth"]["signed_in"] is False
+    assert payload["auth"]["state"] == "error"
+
+
+def test_exec_rollback_preserves_replaced_file_at_stream_path(tmp_path):
+    """Pass 2 #5: rollback unlinks only the exact published (st_dev, st_ino), never a replacement."""
+    stream_path = tmp_path / "stream.jsonl"
+    published = agy_run.write_exec_stream('{"event":"init"}\n', stream_path)
+    assert stream_path.is_file()
+
+    # Atomically replace the file at the same pathname with a new inode
+    replacement = tmp_path / "replacement.tmp"
+    replacement.write_text("REPLACEMENT_CONTENT\n", encoding="utf-8")
+    os.replace(replacement, stream_path)
+    assert agy_run.rollback_published_artifact(published) is False
+    assert stream_path.read_text(encoding="utf-8") == "REPLACEMENT_CONTENT\n"
+
+    # Non-replaced artifact IS removed cleanly
+    stream2 = tmp_path / "stream2.jsonl"
+    pub2 = agy_run.write_exec_stream('{"event":"init"}\n', stream2)
+    assert agy_run.rollback_published_artifact(pub2) is True
+    assert not stream2.exists()
+
+
+def test_stage_private_temp_collision_preserves_preexisting_file(tmp_path, monkeypatch):
+    """Pass 4 #1: O_CREAT|O_EXCL collision in _stage_private_temp must never unlink the existing file."""
+    monkeypatch.setattr(agy_run.secrets, "token_hex", lambda _n=8: "deadbeef00001111")
+    preexisting = tmp_path / ".agy-run-tmp-deadbeef00001111"
+    preexisting.write_text("KEEP_PREEXISTING\n", encoding="utf-8")
+    with pytest.raises(FileExistsError):
+        agy_run._stage_private_temp(tmp_path, "NEW_CONTENT\n")
+    assert preexisting.is_file()
+    assert preexisting.read_text(encoding="utf-8") == "KEEP_PREEXISTING\n"
+
+
+def test_publish_exec_artifacts_stages_both_before_publishing_either(tmp_path, monkeypatch):
+    """Pass 4 #2: second staging failure happens before ANY os.link() call (root-safe, discriminating)."""
+    pkt_dir = tmp_path / "pkt-dir"
+    pkt_dir.mkdir()
+    stream_dir = tmp_path / "stream-dir"
+    stream_dir.mkdir()
+    valid_packet = {
+        "schema": agy_run.EXEC_PACKET_SCHEMA,
+        "command": "exec",
+        "agy_version": agy_run.AGY_PINNED_VERSION,
+        "conversation_id": "conv-stage-1",
+        "cwd": str(tmp_path),
+        "requested_mode": "auto",
+        "observed_permission_mode": "auto",
+        "network": agy_run.EXEC_NETWORK_POSTURE,
+        "provenance": agy_run.PROVENANCE,
+        "model": None,
+        "receipt": "refused: " + agy_run.RECEIPT_REFUSAL,
+        "answer": "OK",
+        "tools": [],
+        "tool_attempts": 0,
+        "tool_errors": 0,
+        "web_tools_used": [],
+        "usage": None,
+    }
+    real_stage = agy_run._stage_private_temp
+    real_link = agy_run.os.link
+    stage_calls = 0
+    link_calls: list[tuple[object, ...]] = []
+
+    def _fail_second_stage(parent: Path, content: str):
+        nonlocal stage_calls
+        stage_calls += 1
+        if stage_calls == 2:
+            raise OSError("simulated disk full during stream staging")
+        return real_stage(parent, content)
+
+    def _spy_link(*args, **kwargs):
+        link_calls.append(args)
+        return real_link(*args, **kwargs)
+
+    monkeypatch.setattr(agy_run, "_stage_private_temp", _fail_second_stage)
+    monkeypatch.setattr(agy_run.os, "link", _spy_link)
+
+    with pytest.raises(OSError, match="simulated disk full"):
+        agy_run.publish_exec_artifacts(
+            valid_packet,
+            pkt_dir / "packet.json",
+            stream_text='{"event":"init"}\n',
+            stream_output=stream_dir / "stream.jsonl",
+        )
+    assert stage_calls == 2
+    assert link_calls == [], f"os.link must not be called before both artifacts finish staging: {link_calls}"
+    assert list(pkt_dir.iterdir()) == [], "packet target and staging temps must be absent"
+    assert list(stream_dir.iterdir()) == []
+
+
+def test_agy_exec_doc_wrapper_aborts_on_mktemp_failure_and_accepts_full_256_kib(tmp_path):
+    """Pass 2 #3 & #7: exec.md block aborts before launch on mktemp failure and passes full 262,144 B."""
+    import re
+
+    exec_doc = (ROOT / ".claude" / "commands" / "agy" / "exec.md").read_text(encoding="utf-8")
+    blocks = re.findall(r"```bash\n(.*?)```", exec_doc, re.DOTALL)
+    assert blocks, "precondition: exec.md must contain a bash block"
+    snippet = blocks[0]
+
+    work = tmp_path / "work"
+    work.mkdir()
+    fake_agy = make_fake(tmp_path, response="WRAPPER-OK")
+    fake_home = tmp_path / "home"
+    (fake_home / ".claude" / "scripts").mkdir(parents=True)
+    (fake_home / ".claude" / "scripts" / "agy-run.py").symlink_to(SCRIPT)
+
+    # Subcase A: failing mktemp aborts with exit 3 and never launches agy
+    bad_bin = tmp_path / "bad-bin"
+    bad_bin.mkdir()
+    bad_mktemp = bad_bin / "mktemp"
+    bad_mktemp.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
+    bad_mktemp.chmod(0o755)
+    env_fail = {
+        **os.environ,
+        "HOME": str(fake_home),
+        "TMPDIR": str(tmp_path),
+        "PATH": f"{bad_bin}{os.pathsep}{fake_agy.parent}{os.pathsep}{os.environ.get('PATH', '')}",
+        "PROMPT": "hello",
+    }
+    res_fail = subprocess.run(
+        ["bash", "-c", snippet],
+        cwd=work, env=env_fail, capture_output=True, text=True, check=False,
+    )
+    assert res_fail.returncode == 3, res_fail.stdout + res_fail.stderr
+    assert not (fake_agy.parent / "record.json").exists(), "mktemp failure must abort before launching agy"
+
+    # Subcase B: exact 262,144-byte PROMPT shell var succeeds without trailing-newline overflow
+    prompt_file = tmp_path / "prompt-256k.txt"
+    prompt_file.write_text("P" * 262_144, encoding="utf-8")
+    env_ok = {
+        **os.environ,
+        "HOME": str(fake_home),
+        "TMPDIR": str(tmp_path),
+        "PATH": f"{fake_agy.parent}{os.pathsep}{os.environ.get('PATH', '')}",
+    }
+    res_ok = subprocess.run(
+        ["bash", "-c", f'PROMPT="$(< {str(prompt_file)!r})"\n' + snippet],
+        cwd=work, env=env_ok, capture_output=True, text=True, check=False,
+    )
+    assert res_ok.returncode == 0, res_ok.stdout + res_ok.stderr
+    rec = json.loads((fake_agy.parent / "record.json").read_text(encoding="utf-8"))
+    assert rec["stdin_bytes"] == 262_144
+    match = re.fullmatch(
+        r"agy-run exec exited 0; packet=(.+); stream=(.+)",
+        res_ok.stdout.splitlines()[-1],
+    )
+    assert match, f"missing packet/stream paths in output: {res_ok.stdout}"
+    pkt_out = Path(match.group(1)).resolve()
+    stream_out = Path(match.group(2)).resolve()
+    assert pkt_out.is_file() and pkt_out.is_relative_to(tmp_path.resolve())
+    assert stream_out.is_file() and stream_out.is_relative_to(tmp_path.resolve())
+
+
+def test_agy_auto_step5_receipt_block_succeeds_and_fails_closed_against_real_helper(tmp_path):
+    """Pass 3 #1-#3 & #5: Step 5 runs across separate bash -e shells, handles set -e enrolment,
+    commits ONLY the receipt even with unrelated staged user.txt, and keeps TMPDIR inside tmp_path."""
+    import re
+
+    auto_doc = (ROOT / ".claude" / "commands" / "agy" / "auto.md").read_text(encoding="utf-8")
+    step5 = auto_doc[auto_doc.index("### Step 5:"):auto_doc.index("### Step 6:")]
+    blocks = re.findall(r"```bash\n(.*?)```", step5, re.DOTALL)
+    assert len(blocks) >= 3, "precondition: Step 5 must contain before, after, and write blocks"
+    before_block, after_block, write_block = blocks[0], blocks[1], blocks[2]
+
+    # Set up disposable git repo + fake HOME with symlinked counter-model-receipt.py
+    drepo = tmp_path / "repo"
+    drepo.mkdir()
+    _git(drepo, "init", "-q", "-b", "issue-2064-test")
+    _git(drepo, "config", "user.email", "t@example.invalid")
+    _git(drepo, "config", "user.name", "t")
+    (drepo / "app.py").write_text("x = 1\n", encoding="utf-8")
+    _git(drepo, "add", "app.py")
+    _git(drepo, "commit", "-qm", "base")
+    _git(drepo, "branch", "origin/main")
+    (drepo / "app.py").write_text("x = 2\n", encoding="utf-8")
+    _git(drepo, "commit", "-qam", "change")
+    head_sha = _git(drepo, "rev-parse", "HEAD")
+
+    fake_home = tmp_path / "home"
+    (fake_home / ".claude" / "scripts").mkdir(parents=True)
+    (fake_home / ".claude" / "scripts" / "counter-model-receipt.py").symlink_to(RECEIPT)
+
+    base_env = {**os.environ, "HOME": str(fake_home), "TMPDIR": str(tmp_path)}
+
+    # Subcase A0: after_block in a fresh bash -e shell before before_block must fail closed
+    res_no_before = subprocess.run(
+        ["bash", "-e", "-c", after_block],
+        cwd=drepo, env=base_env, capture_output=True, text=True, check=False,
+    )
+    assert res_no_before.returncode != 0
+    assert "missing review-tree before snapshot" in res_no_before.stderr
+
+    # Run before_block and after_block in SEPARATE fresh bash -e shells!
+    r1 = subprocess.run(
+        ["bash", "-e", "-c", before_block],
+        cwd=drepo, env=base_env, capture_output=True, text=True, check=False,
+    )
+    assert r1.returncode == 0, r1.stdout + r1.stderr
+    r2 = subprocess.run(
+        ["bash", "-e", "-c", after_block],
+        cwd=drepo, env=base_env, capture_output=True, text=True, check=False,
+    )
+    assert r2.returncode == 0, r2.stdout + r2.stderr
+    rt_dir_saved = Path((drepo / ".git" / "agy-review-tree-dir").read_text(encoding="utf-8").strip())
+    assert rt_dir_saved.parent == tmp_path, "TMPDIR must keep review-tree scratch inside tmp_path"
+    assert (rt_dir_saved / "before.json").is_file() and (rt_dir_saved / "after.json").is_file()
+
+    # Subcase A: failing write in a fresh bash -e shell commits NOTHING (stray file untouched)
+    cm_dir = drepo / "docs" / "measurements" / "counter-model"
+    cm_dir.mkdir(parents=True)
+    stray = cm_dir / "2026-01-01T000000Z-issue-2064.json"
+    stray.write_text('{"stray": true}\n', encoding="utf-8")
+    bad_write = write_block.replace("<ISSUE>", "2064").replace(
+        "<REVIEWER_ROLLOUT_PATH>", str(tmp_path / "missing-rollout.jsonl")
+    )
+    res_bad = subprocess.run(
+        ["bash", "-e", "-c", bad_write],
+        cwd=drepo,
+        env={**base_env, "ANTIGRAVITY_CONVERSATION_ID": "conv-missing"},
+        capture_output=True, text=True, check=False,
+    )
+    assert res_bad.returncode != 0, res_bad.stdout + res_bad.stderr
+    assert _git(drepo, "rev-parse", "HEAD") == head_sha, "failing receipt block must not commit"
+    stray.unlink()
+
+    # Subcase B: enrolment exit codes under bash -e (10 & 11 pass; 0 & 15 fail closed)
+    enrol_check_lines = write_block[write_block.index("ENROL_RC=0"):write_block.index("git add --")]
+    for fake_rc, expect_ok in [(10, True), (11, True), (0, False), (15, False)]:
+        stub_script = enrol_check_lines.replace(
+            'python3 ~/.claude/scripts/counter-model-receipt.py enrolment --branch "$BRANCH"',
+            f"(exit {fake_rc})",
+        )
+        r_enrol = subprocess.run(
+            ["bash", "-e", "-c", stub_script],
+            cwd=drepo, env=base_env, capture_output=True, text=True, check=False,
+        )
+        assert (r_enrol.returncode == 0) is expect_ok, (fake_rc, r_enrol.stdout, r_enrol.stderr)
+
+    # Subcase C: fresh bash -e write_block with valid AGY+Codex evidence
+    conv_id = "11111111-2222-3333-4444-555555555555"
+    brain_dir = fake_home / ".gemini" / "antigravity-cli" / "brain"
+    log_dir = brain_dir / conv_id / ".system_generated" / "logs"
+    log_dir.mkdir(parents=True)
+    (log_dir / "transcript_full.jsonl").write_text(
+        json.dumps({"type": "USER_INPUT", "content": "implement #2064"}) + "\n"
+        + json.dumps({
+            "type": "PLANNER_RESPONSE",
+            "source": "MODEL",
+            "status": "DONE",
+            "model": "gemini-3-pro",
+            "content": "implemented",
+        }) + "\n",
+        encoding="utf-8",
+    )
+    rollout = tmp_path / "codex-rollout.jsonl"
+    rollout.write_text(
+        "\n".join([
+            json.dumps({"type": "session_meta", "payload": {"id": "codex-thread-1", "originator": "codex_cli_rs"}}),
+            json.dumps({"type": "turn_context", "payload": {"model": "gpt-5.4"}}),
+            json.dumps({
+                "type": "response_item",
+                "payload": {
+                    "type": "function_call",
+                    "name": "exec_command",
+                    "call_id": "call-head-1",
+                    "arguments": json.dumps({"cmd": "git rev-parse HEAD"}),
+                },
+            }),
+            json.dumps({
+                "type": "response_item",
+                "payload": {
+                    "type": "function_call_output",
+                    "call_id": "call-head-1",
+                    "output": json.dumps({"exit_code": 0, "output": f"{head_sha}\n"}),
+                },
+            }),
+            json.dumps({
+                "type": "response_item",
+                "payload": {
+                    "type": "message",
+                    "role": "assistant",
+                    "content": [
+                        {
+                            "type": "output_text",
+                            "text": "## Findings\n\nNone - no defects found.\n\nVERDICT: APPROVE\n",
+                        }
+                    ],
+                },
+            }),
+        ]) + "\n",
+        encoding="utf-8",
+    )
+    good_write = write_block.replace("<ISSUE>", "2064").replace("<REVIEWER_ROLLOUT_PATH>", str(rollout))
+    res_good = subprocess.run(
+        ["bash", "-e", "-c", good_write],
+        cwd=drepo,
+        env={
+            **base_env,
+            "ANTIGRAVITY_CONVERSATION_ID": conv_id,
+            "AGY_BRAIN_DIR": str(brain_dir),
+        },
+        capture_output=True, text=True, check=False,
+    )
+    assert res_good.returncode == 0, res_good.stdout + res_good.stderr
+    assert _git(drepo, "rev-parse", "HEAD") != head_sha
+    committed = _git(drepo, "show", "--name-only", "--pretty=format:", "HEAD").splitlines()
+    assert len(committed) == 1 and committed[0].startswith("docs/measurements/counter-model/")
+
+    # Subcase D: concurrent pre-staged user.txt before commit --only must NOT enter receipt commit
+    (drepo / "user.txt").write_text("unrelated staged edit\n", encoding="utf-8")
+    _git(drepo, "add", "user.txt")
+    receipt2 = cm_dir / "2026-12-14T000001Z-issue-2064.json"
+    receipt2.write_text((drepo / committed[0]).read_text(encoding="utf-8"), encoding="utf-8")
+    commit_tail = write_block[write_block.index("git add --"):].replace("<ISSUE>", "2064")
+    r_only = subprocess.run(
+        ["bash", "-e", "-c", f'RECEIPT_PATH={str(receipt2.relative_to(drepo))!r}\n' + commit_tail],
+        cwd=drepo, env=base_env, capture_output=True, text=True, check=False,
+    )
+    assert r_only.returncode == 0, r_only.stdout + r_only.stderr
+    committed2 = _git(drepo, "show", "--name-only", "--pretty=format:", "HEAD").splitlines()
+    assert committed2 == [str(receipt2.relative_to(drepo))]
+    assert "user.txt" not in committed2, "pre-staged user.txt must NOT be included in receipt commit"
+    assert "A  user.txt" in _git(drepo, "status", "--porcelain")
+
+
+def test_agy_run_cli_prefers_own_root_over_competing_pythonpath(tmp_path):
+    """PYTHONPATH=<older-checkout>:<current-checkout> must still load own lib/agy_run.py."""
+    older = tmp_path / "older-checkout"
+    (older / "lib").mkdir(parents=True)
+    (older / "lib" / "agy_run.py").write_text(
+        "raise RuntimeError('shadowed-by-older-agy-checkout')\n",
+        encoding="utf-8",
+    )
+    env = {
+        k: v
+        for k, v in os.environ.items()
+        if k not in ("PYTHONPATH", "PYTHONHOME")
+    }
+    env["PYTHONPATH"] = f"{older}{os.pathsep}{ROOT}"
+    proc = subprocess.run(
+        [sys.executable, str(SCRIPT), "--help"],
+        cwd=tmp_path,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert "shadowed-by-older-agy-checkout" not in proc.stderr
+    assert proc.stderr.splitlines()[-1] == "AGY_RUN_EXIT=0"
+
+
+def test_agy_suite_command_docs_present_and_consistent():
+    """#2064: /agy:{ask,code_review,exec,auto,status,help} all exist and follow the shared contract."""
+    cmd_dir = ROOT / ".claude" / "commands" / "agy"
+    for verb in ("ask", "code_review", "exec", "auto", "status", "help"):
+        assert (cmd_dir / f"{verb}.md").is_file(), f"missing /agy:{verb} command doc"
+    status_doc = (cmd_dir / "status.md").read_text(encoding="utf-8")
+    exec_doc = (cmd_dir / "exec.md").read_text(encoding="utf-8")
+    auto_doc = (cmd_dir / "auto.md").read_text(encoding="utf-8")
+    help_doc = (cmd_dir / "help.md").read_text(encoding="utf-8")
+    assert "agy-run.py" in status_doc and "status --json" in status_doc and "AgyAdapter" in status_doc
+    assert "agy-run.py" in exec_doc and "exec" in exec_doc and "unrestricted (exec)" in exec_doc
+    assert "mktemp -d" in exec_doc and '(exit "$AGY_EXIT")' in exec_doc
+    assert "flow-driver-capability.sh show agy" in auto_doc
+    assert "--auto-approve" in auto_doc and "cannot be skipped" in auto_doc
+    assert "--implementer-agy-conversation-id" in auto_doc and "AgyAdapter" in auto_doc
+    assert "review-tree" in auto_doc and "write --required" in auto_doc
+    assert "counter-model-receipt.py validate" in auto_doc and "enrolment" in auto_doc
+    step5_onward = auto_doc[auto_doc.index("### Step 5:"):]
+    assert step5_onward.index("flow-plan-record.py compliance") < step5_onward.index("./scripts/flow-finish-gate.sh")
+    assert step5_onward.index("gh pr create") < step5_onward.index("flow-plan-record.py finish")
+    for verb in ("ask", "code_review", "exec", "auto", "status", "help"):
+        assert f"/agy:{verb}" in help_doc

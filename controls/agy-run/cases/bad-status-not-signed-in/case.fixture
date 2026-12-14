@@ -1,0 +1,1 @@
+{"case":"bad-status-not-signed-in","subcommand":"status","scenario":{"login_status":1,"login_stdout":"Signed in as private-acct@example.invalid\n","login_stderr":"SECRET_STATUS_STDERR_MARKER\n"},"status_check":["\"state\": \"not_signed_in\"","not signed in on this host"],"forbid_refusal":["private-acct@example.invalid","SECRET_STATUS_STDERR_MARKER"]}
