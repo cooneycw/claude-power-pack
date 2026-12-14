@@ -1678,10 +1678,10 @@
     "flow-auto/lib/counter_model/claude.py": {
       "baseline": null,
       "candidate": [
-        "6d70e91b1197cf90da75e1afd4fdd26fae8daaadb8e5c362f61792c50874130b",
+        "47ba0f03e3414c984e1a0cfebdedd8267a87a9f340a5cbc268b30b29786afc72",
         420
       ],
-      "source_commit": "bd9f2bb8b6a7785c65d1542c3768fd1f815cb9d8",
+      "source_commit": "32ce56f2c0b30ab2164c1db7d3b67005631f1002",
       "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and fail-closed verification"
     },
     "flow-auto/lib/counter_model/codex.py": {
@@ -1879,10 +1879,10 @@
     "flow-check/lib/counter_model/claude.py": {
       "baseline": null,
       "candidate": [
-        "6d70e91b1197cf90da75e1afd4fdd26fae8daaadb8e5c362f61792c50874130b",
+        "47ba0f03e3414c984e1a0cfebdedd8267a87a9f340a5cbc268b30b29786afc72",
         420
       ],
-      "source_commit": "bd9f2bb8b6a7785c65d1542c3768fd1f815cb9d8",
+      "source_commit": "32ce56f2c0b30ab2164c1db7d3b67005631f1002",
       "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and fail-closed verification"
     },
     "flow-check/lib/counter_model/codex.py": {
@@ -2026,10 +2026,10 @@
     "flow-doctor/lib/counter_model/claude.py": {
       "baseline": null,
       "candidate": [
-        "6d70e91b1197cf90da75e1afd4fdd26fae8daaadb8e5c362f61792c50874130b",
+        "47ba0f03e3414c984e1a0cfebdedd8267a87a9f340a5cbc268b30b29786afc72",
         420
       ],
-      "source_commit": "bd9f2bb8b6a7785c65d1542c3768fd1f815cb9d8",
+      "source_commit": "32ce56f2c0b30ab2164c1db7d3b67005631f1002",
       "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and fail-closed verification"
     },
     "flow-doctor/lib/counter_model/codex.py": {
@@ -2137,10 +2137,10 @@
     "flow-finish/lib/counter_model/claude.py": {
       "baseline": null,
       "candidate": [
-        "6d70e91b1197cf90da75e1afd4fdd26fae8daaadb8e5c362f61792c50874130b",
+        "47ba0f03e3414c984e1a0cfebdedd8267a87a9f340a5cbc268b30b29786afc72",
         420
       ],
-      "source_commit": "bd9f2bb8b6a7785c65d1542c3768fd1f815cb9d8",
+      "source_commit": "32ce56f2c0b30ab2164c1db7d3b67005631f1002",
       "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and fail-closed verification"
     },
     "flow-finish/lib/counter_model/codex.py": {
@@ -2260,10 +2260,10 @@
     "flow-merge/lib/counter_model/claude.py": {
       "baseline": null,
       "candidate": [
-        "6d70e91b1197cf90da75e1afd4fdd26fae8daaadb8e5c362f61792c50874130b",
+        "47ba0f03e3414c984e1a0cfebdedd8267a87a9f340a5cbc268b30b29786afc72",
         420
       ],
-      "source_commit": "bd9f2bb8b6a7785c65d1542c3768fd1f815cb9d8",
+      "source_commit": "32ce56f2c0b30ab2164c1db7d3b67005631f1002",
       "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and fail-closed verification"
     },
     "flow-merge/lib/counter_model/codex.py": {
@@ -2440,10 +2440,10 @@
     "flow-repair/lib/counter_model/claude.py": {
       "baseline": null,
       "candidate": [
-        "6d70e91b1197cf90da75e1afd4fdd26fae8daaadb8e5c362f61792c50874130b",
+        "47ba0f03e3414c984e1a0cfebdedd8267a87a9f340a5cbc268b30b29786afc72",
         420
       ],
-      "source_commit": "bd9f2bb8b6a7785c65d1542c3768fd1f815cb9d8",
+      "source_commit": "32ce56f2c0b30ab2164c1db7d3b67005631f1002",
       "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and fail-closed verification"
     },
     "flow-repair/lib/counter_model/codex.py": {
@@ -2647,10 +2647,10 @@
     "monthly-create/lib/counter_model/claude.py": {
       "baseline": null,
       "candidate": [
-        "6d70e91b1197cf90da75e1afd4fdd26fae8daaadb8e5c362f61792c50874130b",
+        "47ba0f03e3414c984e1a0cfebdedd8267a87a9f340a5cbc268b30b29786afc72",
         420
       ],
-      "source_commit": "bd9f2bb8b6a7785c65d1542c3768fd1f815cb9d8",
+      "source_commit": "32ce56f2c0b30ab2164c1db7d3b67005631f1002",
       "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and fail-closed verification"
     },
     "monthly-create/lib/counter_model/codex.py": {
