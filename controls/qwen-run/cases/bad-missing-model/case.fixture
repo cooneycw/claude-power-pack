@@ -1,0 +1,6 @@
+{
+  "served_models": ["qwen4-other:latest"],
+  "model": "qwen4-code:latest",
+  "scenario": {"answer": "SHOULD_NOT_RUN"},
+  "refusal": "model 'qwen4-code:latest' is missing"
+}
