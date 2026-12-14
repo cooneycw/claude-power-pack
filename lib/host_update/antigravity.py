@@ -10,6 +10,7 @@ from lib.antigravity_skills import build
 
 from .host import CopyAdapter
 from .models import Action, AdapterError, AdapterResult, Conflict, State
+from .source import home_protected_roots
 
 if TYPE_CHECKING:
     from lib.antigravity_global_rules import GlobalRulesOutcome
@@ -68,7 +69,10 @@ class AntigravityAdapter(CopyAdapter):
     def build(self, revision, policy):
         if self._build is None or self._build.revision != revision.commit:
             yaml_module(self.harness)
-            self._build = build(revision)
+            self._build = build(
+                revision,
+                protected=(revision.snapshot_root, *home_protected_roots(self.home), policy.install_root),
+            )
         return self._build
 
     def global_rules_check(
