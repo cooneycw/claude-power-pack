@@ -3054,15 +3054,15 @@ obs = [json.loads(v) for v in sys.argv[1:]]
 ids = {r["step"] for r in obs}
 print(json.dumps([r for r in rows if r.get("step") not in ids] + obs))
 ' "${CPP_MCP_RESULTS[@]}") && OFFERED_STEPS_JSON=$(printf '%s\n' "$OFFERED_STEPS_JSON" | python3 -c '
-import json, os, sys
+import json, sys
 off = json.load(sys.stdin)
 if not isinstance(off, list): raise ValueError("offered steps must be an array")
-caps = json.loads(os.environ.get("CPP_CAPABILITIES_JSON") or "[]")
-obs_ids = {json.loads(v).get("step") for v in sys.argv[1:]}
+caps = json.loads(sys.argv[1] or "[]")
+obs_ids = {json.loads(v).get("step") for v in sys.argv[2:]}
 if isinstance(caps, list) and "mcp" in caps and obs_ids & {"agy-second-opinion", "agy-playwright"}:
     off += [s for s in ("agy-second-opinion", "agy-playwright") if s not in off]
 print(json.dumps(off))
-' "${CPP_MCP_RESULTS[@]}"); then
+' "${CPP_CAPABILITIES_JSON:-[]}" "${CPP_MCP_RESULTS[@]}"); then
   :
 else
   echo "CPP Installation Incomplete"

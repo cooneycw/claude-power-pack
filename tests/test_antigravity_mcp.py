@@ -764,6 +764,11 @@ def test_live_health_rejects_jsonrpc_v1_string_is_error_and_prefix_nonce(tmp_pat
         ),
         (
             {"jsonrpc": "2.0", "id": 1, "result": {}},
+            {"jsonrpc": "2.0", "id": 2, "result": {"content": [{"type": "text", "text": "nonce=demo nonce="}]}},
+            "malformed nonce",
+        ),
+        (
+            {"jsonrpc": "2.0", "id": 1, "result": {}},
             {"jsonrpc": "2.0", "id": 2, "result": {"content": [
                 {"type": "text", "text": "nonce=demo nonce=different"},
             ]}},
@@ -1058,10 +1063,12 @@ def test_cpp_install_receipt_persists_installed_skipped_and_absent_agy_rows(tmp_
         home.mkdir()
         scratch = tmp_path / f"scratch-{mode}"
         scratch.mkdir()
-        env = {k: v for k, v in os.environ.items() if k not in ("CPP_DEFER_SURFACES", "SECOND_OPINION_URL")}
+        env = {
+            k: v for k, v in os.environ.items()
+            if k not in ("CPP_DEFER_SURFACES", "SECOND_OPINION_URL", "CPP_CAPABILITIES_JSON")
+        }
         env.update(
             HOME=str(home), CPP_DIR=str(ROOT), TMPDIR=str(scratch),
-            CPP_CAPABILITIES_JSON='["commands","mcp"]',
             PROFILE_NAME="Standard",
             PERMISSION_REPORT=perm_json,
             STEP_RESULTS_JSON=json.dumps(base_steps),
@@ -1071,21 +1078,27 @@ def test_cpp_install_receipt_persists_installed_skipped_and_absent_agy_rows(tmp_
             [sys.executable, str(MCP_STATE), "begin", "--document", str(INIT_DOC)], env=env, text=True, timeout=15
         ).strip()
         env["CPP_MCP_RUN_DIR"] = run_dir
+        # Assign CPP_CAPABILITIES_JSON as a plain non-exported shell variable (matching init.md:215).
+        shell_caps = "CPP_CAPABILITIES_JSON='[\"commands\",\"mcp\"]'\n"
         if mode == "installed":
             step3c_agy = (
-                'source "$CPP_MCP_RUN_DIR/routines.sh" || exit 1\n'
+                shell_caps
+                + 'source "$CPP_MCP_RUN_DIR/routines.sh" || exit 1\n'
                 "cpp_register_agy_mcp second-opinion || exit $?\n"
                 "cpp_register_agy_mcp playwright || exit $?\n"
             )
         else:
             step3c_agy = (
-                'source "$CPP_MCP_RUN_DIR/routines.sh" || exit 1\n'
+                shell_caps
+                + 'source "$CPP_MCP_RUN_DIR/routines.sh" || exit 1\n'
                 "cpp_mcp_record agy-second-opinion skipped || exit 1\n"
                 "cpp_mcp_record agy-playwright skipped || exit 1\n"
             )
         r3c = subprocess.run(["bash", "-c", step3c_agy], cwd=proj, env=env, capture_output=True, text=True, timeout=30)
         assert r3c.returncode == 0, r3c.stdout + r3c.stderr
-        r7 = subprocess.run(["bash", "-c", step7_block], cwd=proj, env=env, capture_output=True, text=True, timeout=30)
+        r7 = subprocess.run(
+            ["bash", "-c", shell_caps + step7_block], cwd=proj, env=env, capture_output=True, text=True, timeout=30
+        )
         assert r7.returncode == 0, r7.stdout + r7.stderr
         assert "CPP Installation Complete" in r7.stdout, r7.stdout + r7.stderr
         saved = json.loads((proj / ".claude/cpp-install.json").read_text(encoding="utf-8"))

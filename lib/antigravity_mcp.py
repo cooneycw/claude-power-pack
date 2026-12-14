@@ -1151,15 +1151,15 @@ def _extract_nonce_from_result(result: Mapping[str, Any]) -> tuple[str | None, s
                 text = item["text"].strip()
                 if not text:
                     continue
-                matches = list(re.finditer(r"(?:^|\s)nonce=(\S+)", text))
+                matches = list(re.finditer(r"(?:^|\s)nonce=(\S*)", text))
+                if len(matches) != text.count("nonce="):
+                    return None, "tools/call reply contains malformed nonce token"
                 if matches:
                     for match in matches:
                         tok = match.group(1)
                         if not re.fullmatch(r"[A-Za-z0-9_-]+", tok):
                             return None, "tools/call reply contains malformed nonce token"
                         explicit_nonces.append(tok)
-                elif "nonce=" in text:
-                    return None, "tools/call reply contains malformed nonce token"
                 else:
                     plain_blocks.append(text)
 
