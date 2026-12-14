@@ -124,6 +124,7 @@ def test_checkout_source_symlinks(tmp_path: Path):
         dest.chmod(0o755)
     for crname in ("claude_run.py", "claude_run.MANIFEST.sha256"):
         (checkout / "lib" / crname).write_bytes((ROOT / "lib" / crname).read_bytes())
+    shutil.copytree(ROOT / "lib" / "counter_model", checkout / "lib" / "counter_model")
 
     home = tmp_path / "home"
     proc = _run(home=home, source=checkout / "scripts")
@@ -970,6 +971,7 @@ def test_checkout_install_with_tracked_modes_checks_ok(tmp_path: Path):
         dest.chmod(0o755 if os.access(src, os.X_OK) else 0o644)
     for crname in ("claude_run.py", "claude_run.MANIFEST.sha256"):
         (checkout / "lib" / crname).write_bytes((ROOT / "lib" / crname).read_bytes())
+    shutil.copytree(ROOT / "lib" / "counter_model", checkout / "lib" / "counter_model")
     home = tmp_path / "home"
     assert _run(home=home, source=checkout / "scripts").returncode == 0
     check = _run("--check", home=home, source=checkout / "scripts")
@@ -1143,6 +1145,7 @@ def test_checkout_source_missing_claude_run_lib_or_manifest_fails_closed(
         dest.chmod(0o755 if os.access(src, os.X_OK) else 0o644)
     for crname in ("claude_run.py", "claude_run.MANIFEST.sha256"):
         (checkout / "lib" / crname).write_bytes((ROOT / "lib" / crname).read_bytes())
+    shutil.copytree(ROOT / "lib" / "counter_model", checkout / "lib" / "counter_model")
 
     (checkout / "lib" / missing_file).unlink()
     home = tmp_path / "home"
@@ -1178,6 +1181,7 @@ def test_checkout_check_from_intact_checkout_b_detects_broken_installed_checkout
             dest.chmod(0o755 if os.access(src, os.X_OK) else 0o644)
         for crname in ("claude_run.py", "claude_run.MANIFEST.sha256"):
             (co / "lib" / crname).write_bytes((ROOT / "lib" / crname).read_bytes())
+        shutil.copytree(ROOT / "lib" / "counter_model", co / "lib" / "counter_model")
         return co
 
     checkout_a = _make_checkout("checkout-a")
@@ -1205,3 +1209,63 @@ def test_checkout_check_from_intact_checkout_b_detects_broken_installed_checkout
     assert checked.returncode == 1, checked.stdout + checked.stderr
     assert _verdict(checked) == expected_verdict, checked.stdout + checked.stderr
     assert expected_line in checked.stdout, checked.stdout
+
+
+@pytest.mark.parametrize(
+    "defect",
+    ["missing-adapter", "missing-cm-manifest", "tampered-adapter"],
+)
+def test_checkout_check_from_intact_checkout_b_detects_broken_counter_model_in_checkout_a(
+    tmp_path: Path, defect: str
+):
+    """Codex Pass 7 HIGH (#2061): removing or mutating lib/counter_model/ in checkout A must
+    fail --check from intact checkout B (and fail checkout install preflight), never report ok."""
+
+    def _make_checkout(name: str) -> Path:
+        co = tmp_path / name
+        (co / "scripts").mkdir(parents=True)
+        (co / "lib").mkdir(parents=True)
+        (co / ".claude" / "commands").mkdir(parents=True)
+        (co / "CLAUDE.md").write_text("# CPP\n", encoding="utf-8")
+        for helper in HELPERS:
+            src = ROOT / "scripts" / helper
+            dest = co / "scripts" / helper
+            dest.write_bytes(src.read_bytes())
+            dest.chmod(0o755 if os.access(src, os.X_OK) else 0o644)
+        for crname in ("claude_run.py", "claude_run.MANIFEST.sha256"):
+            (co / "lib" / crname).write_bytes((ROOT / "lib" / crname).read_bytes())
+        shutil.copytree(ROOT / "lib" / "counter_model", co / "lib" / "counter_model")
+        return co
+
+    checkout_a = _make_checkout("checkout-a")
+    checkout_b = _make_checkout("checkout-b")
+    home = tmp_path / "home"
+    installed = _run(home=home, source=checkout_a / "scripts")
+    assert installed.returncode == 0, installed.stdout + installed.stderr
+    baseline = _run("--check", home=home, source=checkout_b / "scripts")
+    assert baseline.returncode == 0 and _verdict(baseline) == "ok", baseline.stdout + baseline.stderr
+
+    if defect == "missing-adapter":
+        (checkout_a / "lib" / "counter_model" / "adapter.py").unlink()
+        expected_verdict, expected_line = "missing", "MISSING lib/counter_model/adapter.py"
+    elif defect == "missing-cm-manifest":
+        (checkout_a / "lib" / "counter_model" / "MANIFEST.sha256").unlink()
+        expected_verdict, expected_line = "missing", "MISSING lib/counter_model/MANIFEST.sha256"
+    else:
+        (checkout_a / "lib" / "counter_model" / "adapter.py").write_text(
+            (checkout_a / "lib" / "counter_model" / "adapter.py").read_text(encoding="utf-8") + "\n# drift\n",
+            encoding="utf-8",
+        )
+        expected_verdict, expected_line = "stale", "STALE lib/counter_model/adapter.py"
+
+    checked = _run("--check", home=home, source=checkout_b / "scripts")
+    assert checked.returncode == 1, checked.stdout + checked.stderr
+    assert _verdict(checked) == expected_verdict, checked.stdout + checked.stderr
+    assert expected_line in checked.stdout, checked.stdout
+
+    # Installing directly from the broken checkout A must also fail closed before mutating target.
+    fresh_home = tmp_path / "fresh-home"
+    broken_install = _run(home=fresh_home, source=checkout_a / "scripts")
+    assert broken_install.returncode == 2, broken_install.stdout + broken_install.stderr
+    assert _verdict(broken_install) == "error", broken_install.stdout + broken_install.stderr
+    assert not (fresh_home / ".claude" / "scripts" / "claude-run.py").exists()

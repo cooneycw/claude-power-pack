@@ -559,6 +559,72 @@ elif [[ "$IS_BUNDLE" -eq 1 ]]; then
     exit 6
 fi
 
+_resolve_installed_root() {
+    local p="$1"
+    local hops=0
+    local t d resolved root
+    while [[ -L "$p" && "$hops" -lt 40 ]]; do
+        hops=$((hops + 1))
+        t="$(readlink "$p")" || return 1
+        if [[ "$t" == /* ]]; then
+            p="$t"
+        else
+            p="$(dirname "$p")/$t"
+        fi
+    done
+    [[ ! -L "$p" ]] || return 1
+    d="$(cd -P "$(dirname "$p")" 2>/dev/null && pwd -P)" || return 1
+    resolved="$d/$(basename "$p")"
+    root="$(cd -P "$(dirname "$resolved")/.." 2>/dev/null && pwd -P)" || return 1
+    printf '%s\n' "$root"
+}
+
+_verify_counter_model_dir() {
+    local cm_dir="$1"
+    local cm_manifest="$cm_dir/MANIFEST.sha256"
+    local lm_digest lm_name mod expected_digest actual_digest
+    local -A allowed=()
+    local -A recorded=()
+    for mod in "${COUNTER_MODEL_LIB_FILES[@]}"; do
+        allowed["$mod"]=1
+    done
+    if [[ ! -f "$cm_manifest" ]]; then
+        printf 'MANIFEST.sha256 missing in %s\n' "$cm_dir"
+        return 1
+    fi
+    while read -r lm_digest lm_name; do
+        case "$lm_digest" in '#'*|'') continue ;; esac
+        [[ -n "$lm_name" ]] || continue
+        if [[ -z "${allowed[$lm_name]:-}" ]]; then
+            printf 'unlisted module %s in %s\n' "$lm_name" "$cm_manifest"
+            return 2
+        fi
+        recorded["$lm_name"]="$lm_digest"
+    done < "$cm_manifest"
+    for mod in "${COUNTER_MODEL_LIB_FILES[@]}"; do
+        if [[ ! -f "$cm_dir/$mod" ]]; then
+            printf '%s missing in %s\n' "$mod" "$cm_dir"
+            return 1
+        fi
+        expected_digest="${recorded[$mod]:-}"
+        if [[ -z "$expected_digest" ]]; then
+            printf '%s absent from %s\n' "$mod" "$cm_manifest"
+            return 2
+        fi
+        if [[ "${#DIGEST_CMD[@]}" -gt 0 ]]; then
+            actual_digest="$(_digest_of "$cm_dir/$mod")" || {
+                printf 'could not hash %s in %s\n' "$mod" "$cm_dir"
+                return 2
+            }
+            if [[ "$actual_digest" != "$expected_digest" ]]; then
+                printf '%s digest mismatch (recorded %s, found %s)\n' "$mod" "${expected_digest:0:12}" "${actual_digest:0:12}"
+                return 2
+            fi
+        fi
+    done
+    return 0
+}
+
 # --- Check mode (read-only) -------------------------------------------------
 if [[ "$MODE" == "check" ]]; then
     missing=0
@@ -590,29 +656,62 @@ if [[ "$MODE" == "check" ]]; then
             echo "OK $name"
         fi
     done
-    # Paired lib/counter_model/ package for copied bundle installs (#1929, #2061).
-    if [[ "$SOURCE_KIND" != "checkout" && ( -f "$SOURCE_DIR/counter-model-receipt.py" || -f "$SOURCE_DIR/claude-run.py" ) ]]; then
+    # Paired lib/counter_model/ package completeness for checkout and copied installs (#1929, #2061).
+    if [[ -f "$SOURCE_DIR/counter-model-receipt.py" || -f "$SOURCE_DIR/claude-run.py" ]]; then
         lib_src_dir="$SOURCE_DIR/../lib/counter_model"
-        lib_dest_dir="$HOME_DIR/.claude/lib/counter_model"
-        for b in "${COUNTER_MODEL_LIB_FILES[@]}"; do
-            src="$lib_src_dir/$b"
-            dest="$lib_dest_dir/$b"
-            if [[ ! -f "$src" ]]; then
-                echo "flow-helpers-install: paired helper requires complete lib/counter_model/ ($b missing in $lib_src_dir)" >&2
-                REASON="missing-counter-model-lib"
-                emit_provenance
-                echo "FLOW_HELPERS: error"
-                exit 2
+        if ! cm_err="$(_verify_counter_model_dir "$lib_src_dir")"; then
+            echo "flow-helpers-install: paired helper requires complete lib/counter_model/ ($cm_err)" >&2
+            REASON="missing-counter-model-lib"
+            emit_provenance
+            echo "FLOW_HELPERS: error"
+            exit 2
+        fi
+        declare -a cm_roots=()
+        declare -A cm_seen_roots=()
+        cm_unresolved=0
+        for cm_helper in counter-model-receipt.py claude-run.py; do
+            [[ -f "$SOURCE_DIR/$cm_helper" ]] || continue
+            if [[ -e "$TARGET_DIR/$cm_helper" ]]; then
+                if cm_root="$(_resolve_installed_root "$TARGET_DIR/$cm_helper")"; then
+                    if [[ -z "${cm_seen_roots[$cm_root]:-}" ]]; then
+                        cm_seen_roots["$cm_root"]=1
+                        cm_roots+=("$cm_root")
+                    fi
+                else
+                    cm_unresolved=1
+                fi
+            elif [[ "$SOURCE_KIND" != "checkout" ]]; then
+                cm_root="$HOME_DIR/.claude"
+                if [[ -z "${cm_seen_roots[$cm_root]:-}" ]]; then
+                    cm_seen_roots["$cm_root"]=1
+                    cm_roots+=("$cm_root")
+                fi
             fi
+        done
+        if [[ "$cm_unresolved" -eq 1 ]]; then
             EXAMINED=$((EXAMINED + 1))
-            if [[ ! -e "$dest" ]]; then
-                echo "MISSING lib/counter_model/$b"
-                missing=$((missing + 1))
-            elif ! diff -q "$src" "$dest" >/dev/null 2>&1; then
-                echo "STALE lib/counter_model/$b (installed copy differs from source)"
+            echo "MISSING lib/counter_model/ (could not resolve installed helper root)"
+            missing=$((missing + 1))
+        fi
+        for cm_root in "${cm_roots[@]}"; do
+            lib_dest_dir="$cm_root/lib/counter_model"
+            for b in "${COUNTER_MODEL_LIB_FILES[@]}" MANIFEST.sha256; do
+                src="$lib_src_dir/$b"
+                dest="$lib_dest_dir/$b"
+                EXAMINED=$((EXAMINED + 1))
+                if [[ ! -e "$dest" ]]; then
+                    echo "MISSING lib/counter_model/$b"
+                    missing=$((missing + 1))
+                elif ! diff -q "$src" "$dest" >/dev/null 2>&1; then
+                    echo "STALE lib/counter_model/$b (installed copy differs from source)"
+                    stale=$((stale + 1))
+                else
+                    echo "OK lib/counter_model/$b"
+                fi
+            done
+            if [[ "$missing" -eq 0 && "$stale" -eq 0 ]] && ! cm_dest_err="$(_verify_counter_model_dir "$lib_dest_dir")"; then
+                echo "STALE lib/counter_model/ ($cm_dest_err)"
                 stale=$((stale + 1))
-            else
-                echo "OK lib/counter_model/$b"
             fi
         done
     fi
@@ -648,26 +747,8 @@ if [[ "$MODE" == "check" ]]; then
         crinst_root=""
         crinst_unresolved=0
         if [[ -e "$TARGET_DIR/claude-run.py" ]]; then
-            crinst_resolved="$(
-                p="$TARGET_DIR/claude-run.py"
-                hops=0
-                while [[ -L "$p" && "$hops" -lt 40 ]]; do
-                    hops=$((hops + 1))
-                    t="$(readlink "$p")" || exit 1
-                    if [[ "$t" == /* ]]; then
-                        p="$t"
-                    else
-                        p="$(dirname "$p")/$t"
-                    fi
-                done
-                [[ ! -L "$p" ]] || exit 1
-                d="$(cd -P "$(dirname "$p")" 2>/dev/null && pwd -P)" || exit 1
-                printf '%s/%s\n' "$d" "$(basename "$p")"
-            )" || crinst_resolved=""
-            if [[ -n "$crinst_resolved" ]]; then
-                crinst_root="$(cd -P "$(dirname "$crinst_resolved")/.." 2>/dev/null && pwd -P)" || crinst_root=""
-            fi
-            if [[ -z "$crinst_root" ]]; then
+            if ! crinst_root="$(_resolve_installed_root "$TARGET_DIR/claude-run.py")"; then
+                crinst_root=""
                 crinst_unresolved=1
             fi
         elif [[ "$SOURCE_KIND" != "checkout" ]]; then
@@ -727,17 +808,15 @@ fi
 
 # --- Install mode -----------------------------------------------------------
 # Verify paired lib/ completeness BEFORE mutating the target (#1929, #2061).
-if [[ "$SOURCE_KIND" != "checkout" && ( -f "$SOURCE_DIR/counter-model-receipt.py" || -f "$SOURCE_DIR/claude-run.py" ) ]]; then
+if [[ -f "$SOURCE_DIR/counter-model-receipt.py" || -f "$SOURCE_DIR/claude-run.py" ]]; then
     lib_src_dir="$SOURCE_DIR/../lib/counter_model"
-    for b in "${COUNTER_MODEL_LIB_FILES[@]}"; do
-        if [[ ! -f "$lib_src_dir/$b" ]]; then
-            echo "flow-helpers-install: paired helper requires complete lib/counter_model/ ($b missing in $lib_src_dir)" >&2
-            REASON="missing-counter-model-lib"
-            emit_provenance
-            echo "FLOW_HELPERS: error"
-            exit 2
-        fi
-    done
+    if ! cm_err="$(_verify_counter_model_dir "$lib_src_dir")"; then
+        echo "flow-helpers-install: paired helper requires complete lib/counter_model/ ($cm_err)" >&2
+        REASON="missing-counter-model-lib"
+        emit_provenance
+        echo "FLOW_HELPERS: error"
+        exit 2
+    fi
 fi
 # Verify paired lib/claude_run.py + manifest completeness BEFORE mutating the target (#2061).
 if [[ -f "$SOURCE_DIR/claude-run.py" ]]; then
@@ -833,7 +912,7 @@ if [[ "$SOURCE_KIND" != "checkout" && ( -f "$SOURCE_DIR/counter-model-receipt.py
         echo "FLOW_HELPERS: error"
         exit 2
     fi
-    for b in "${COUNTER_MODEL_LIB_FILES[@]}"; do
+    for b in "${COUNTER_MODEL_LIB_FILES[@]}" MANIFEST.sha256; do
         src="$lib_src_dir/$b"
         dest="$lib_dest_dir/$b"
         EXAMINED=$((EXAMINED + 1))

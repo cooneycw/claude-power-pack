@@ -761,11 +761,19 @@ def test_claude_run_exit_reports_missing_library_import_failure(
 
 
 def test_claude_run_prefers_paired_root_over_competing_pythonpath(tmp_path: Path) -> None:
-    """Unconditional sys.path.insert(0, str(ROOT)) must beat a competing PYTHONPATH lib (#2061)."""
+    """Paired ROOT/lib binding must defeat competing regular-package lib/__init__.py on PYTHONPATH (#2061)."""
     decoy_lib = tmp_path / "decoy" / "lib"
-    decoy_lib.mkdir(parents=True)
+    (decoy_lib / "counter_model").mkdir(parents=True)
+    (decoy_lib / "__init__.py").write_text(
+        "raise RuntimeError('decoy-regular-pkg-init-shadowed-lib')\n",
+        encoding="utf-8",
+    )
     (decoy_lib / "claude_run.py").write_text(
         "raise RuntimeError('decoy-pythonpath-shadowed-claude-run')\n",
+        encoding="utf-8",
+    )
+    (decoy_lib / "counter_model" / "__init__.py").write_text(
+        "raise RuntimeError('decoy-pythonpath-shadowed-counter-model')\n",
         encoding="utf-8",
     )
     env = dict(os.environ)
@@ -779,5 +787,25 @@ def test_claude_run_prefers_paired_root_over_competing_pythonpath(tmp_path: Path
         check=False,
     )
     assert result.returncode == 0, result.stderr
-    assert "decoy-pythonpath-shadowed-claude-run" not in result.stderr
+    assert "decoy-" not in result.stderr
     assert result.stderr.splitlines()[-1] == "CLAUDE_RUN_EXIT=0", result.stderr
+
+    # Also verify an isolated claude-run.py missing its paired lib/counter_model/ refuses
+    # rather than falling through to a competing regular package on PYTHONPATH.
+    isolated = tmp_path / "isolated"
+    (isolated / "scripts").mkdir(parents=True)
+    (isolated / "lib").mkdir(parents=True)
+    shutil.copy2(SCRIPTS / "claude-run.py", isolated / "scripts" / "claude-run.py")
+    shutil.copy2(ROOT / "lib" / "claude_run.py", isolated / "lib" / "claude_run.py")
+    missing_cm = subprocess.run(
+        [sys.executable, str(isolated / "scripts" / "claude-run.py"), "--help"],
+        cwd=tmp_path,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert missing_cm.returncode == 1, missing_cm.stderr
+    assert "ModuleNotFoundError" in missing_cm.stderr, missing_cm.stderr
+    assert "decoy-" not in missing_cm.stderr
+    assert missing_cm.stderr.splitlines()[-1] == "CLAUDE_RUN_EXIT=1", missing_cm.stderr

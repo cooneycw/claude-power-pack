@@ -9,9 +9,11 @@ Exit 2: usage error.
 from __future__ import annotations
 
 import argparse
+import importlib.machinery
 import os
 import sys
 import traceback
+import types
 from pathlib import Path
 from typing import Any
 
@@ -23,10 +25,40 @@ CLAUDE_RUN_LIB_MANIFEST = CLAUDE_RUN_ROOT / "lib" / "claude_run.MANIFEST.sha256"
 
 
 def _load_claude_run() -> Any:
-    """Import paired lib.claude_run inside the protected entry-point boundary (#2061)."""
-    sys.path.insert(0, str(ROOT))
+    """Import paired lib.claude_run strictly from ROOT/lib inside __main__ (#2061)."""
+    lib_dir = (ROOT / "lib").resolve()
+    claude_run_path = lib_dir / "claude_run.py"
+    if not claude_run_path.is_file():
+        raise ModuleNotFoundError("No module named 'lib.claude_run'", name="lib.claude_run")
+    existing_lib = sys.modules.get("lib")
+    existing_paths = [
+        Path(p).resolve() for p in (getattr(existing_lib, "__path__", None) or ())
+    ]
+    if existing_lib is None or existing_paths != [lib_dir]:
+        for key in list(sys.modules):
+            if key == "lib" or key.startswith("lib."):
+                del sys.modules[key]
+        lib_pkg = types.ModuleType("lib")
+        lib_pkg.__path__ = [str(lib_dir)]
+        lib_pkg.__package__ = "lib"
+        lib_spec = importlib.machinery.ModuleSpec("lib", loader=None, is_package=True)
+        lib_spec.submodule_search_locations = [str(lib_dir)]
+        lib_pkg.__spec__ = lib_spec
+        sys.modules["lib"] = lib_pkg
     import lib.claude_run as claude_run
 
+    loaded_file = getattr(claude_run, "__file__", None)
+    if not loaded_file or Path(loaded_file).resolve() != claude_run_path:
+        raise ImportError(f"lib.claude_run resolved outside paired root: {loaded_file!r}")
+    cm_root = (lib_dir / "counter_model").resolve()
+    for mod_name, mod in list(sys.modules.items()):
+        if mod_name == "lib.counter_model" or mod_name.startswith("lib.counter_model."):
+            mod_file = getattr(mod, "__file__", None)
+            if mod_file is None:
+                raise ImportError(f"{mod_name} missing __file__ under paired root")
+            resolved_mod = Path(mod_file).resolve()
+            if resolved_mod != cm_root and cm_root not in resolved_mod.parents:
+                raise ImportError(f"{mod_name} resolved outside paired root: {mod_file!r}")
     return claude_run
 
 
