@@ -1675,11 +1675,11 @@
         420
       ],
       "candidate": [
-        "711a3475181ff95f470fd3de957818e49f6071eb1439c075aee0f980fc3f9201",
+        "844afa24f2ea05b7f20681550a0ccc23d3a3ed630c162f4be8a394dc435fd144",
         420
       ],
-      "source_commit": "f999e6b0fa442d12d349c3b29860bbe3e51bcd4f",
-      "reason": "CPP #2036 / PR #2038: merge origin/main (#2048 gate-tmp.sh + #2036 lib/copilot.py and counter-model-receipt.py); PROVENANCE and checksum rows derive from the same Make build."
+      "source_commit": "bf0bb98fee26733ca0a099396a188e326232bd6c",
+      "reason": "Attribute #2057 AGY wave worker helper and command doc changes"
     },
     "flow-auto/scripts/codex-child-env.sh": {
       "baseline": null,
@@ -1734,6 +1734,18 @@
       ],
       "source_commit": "f999e6b0fa442d12d349c3b29860bbe3e51bcd4f",
       "reason": "CPP #2036 / PR #2038: merge origin/main (#2048 gate-tmp.sh + #2036 lib/copilot.py and counter-model-receipt.py); PROVENANCE and checksum rows derive from the same Make build."
+    },
+    "flow-auto/scripts/flow-driver-capability.sh": {
+      "baseline": [
+        "439d8e012be0936bee854aea7a17894d7ce2e013a2e2b1509950c062a9009d50",
+        493
+      ],
+      "candidate": [
+        "0d1fe8463892a725f30363ec7efde946db31c7c3620269538959877374c63dcf",
+        493
+      ],
+      "source_commit": "bf0bb98fee26733ca0a099396a188e326232bd6c",
+      "reason": "Attribute #2057 AGY wave worker helper and command doc changes"
     },
     "flow-auto/scripts/flow-finish-gate.sh": {
       "baseline": [
@@ -1882,11 +1894,23 @@
         420
       ],
       "candidate": [
-        "4dc08ff11b95a3a0ef3c2fdf456aaf10a00dd26c001aaa1c3dd00fb5e619e3a8",
+        "a0c51eed993df88805acf3172c936a37b3b8a5d1d6e3de05a811dc91b176a40b",
         420
       ],
-      "source_commit": "9444780b46993257319a1195316c80487219c27b",
-      "reason": "Approved #2072 Codex sender-side wake: review pass-2 fixes to flow-wave-mailbox.sh/flow-wave-registry.sh and register/wave text; checksum rows derive from the same Make build."
+      "source_commit": "bf0bb98fee26733ca0a099396a188e326232bd6c",
+      "reason": "Attribute #2057 AGY wave worker helper and command doc changes"
+    },
+    "flow-cleanup/scripts/flow-driver-capability.sh": {
+      "baseline": [
+        "439d8e012be0936bee854aea7a17894d7ce2e013a2e2b1509950c062a9009d50",
+        493
+      ],
+      "candidate": [
+        "0d1fe8463892a725f30363ec7efde946db31c7c3620269538959877374c63dcf",
+        493
+      ],
+      "source_commit": "bf0bb98fee26733ca0a099396a188e326232bd6c",
+      "reason": "Attribute #2057 AGY wave worker helper and command doc changes"
     },
     "flow-cleanup/scripts/flow-wave-mailbox.sh": {
       "baseline": [
@@ -1894,11 +1918,11 @@
         493
       ],
       "candidate": [
-        "b45edd48f71d390fd89d626d1d8d05a91ffbef7f8c1dfd49329c4da6af591174",
+        "f8094f10df95b833d351434e3690608a687b4776fc78794cd0aaddeda628ca34",
         493
       ],
-      "source_commit": "9444780b46993257319a1195316c80487219c27b",
-      "reason": "Approved #2072 Codex sender-side wake: review pass-2 fixes to flow-wave-mailbox.sh/flow-wave-registry.sh and register/wave text; checksum rows derive from the same Make build."
+      "source_commit": "bf0bb98fee26733ca0a099396a188e326232bd6c",
+      "reason": "Attribute #2057 AGY wave worker helper and command doc changes"
     },
     "flow-cleanup/scripts/flow-wave-registry.sh": {
       "baseline": [
@@ -1906,11 +1930,11 @@
         493
       ],
       "candidate": [
-        "e796e63ac593a8751668a0e49bb14f16de05ac62461a83f9fb046eaffd04f17c",
+        "27c17972c20ff4bc58610b6821ebcc55eb1c08e8dc3a53b4fa2a9420b1b2bc59",
         493
       ],
-      "source_commit": "9444780b46993257319a1195316c80487219c27b",
-      "reason": "Approved #2072 Codex sender-side wake: review pass-2 fixes to flow-wave-mailbox.sh/flow-wave-registry.sh and register/wave text; checksum rows derive from the same Make build."
+      "source_commit": "bf0bb98fee26733ca0a099396a188e326232bd6c",
+      "reason": "Attribute #2057 AGY wave worker helper and command doc changes"
     },
     "flow-doctor/scripts/SHA256SUMS": {
       "baseline": [
@@ -2137,11 +2161,11 @@
         420
       ],
       "candidate": [
-        "778ccd20b80983e97dad67bdd189e342446fb9364dc63dee267a8eb4a22fcd00",
+        "6ece68c83c8a4eec29cf8bebaaff49b57453abe3b4fff161697b6141cd9f0b89",
         420
       ],
-      "source_commit": "ca05c97ba0359b4505eb6640af0afea050e9d0bc",
-      "reason": "Tighten #2072 Codex wake guidance in flow/register.md and flow/wave.md to satisfy command-docs-budget-check; checksum rows derive from the same Make build."
+      "source_commit": "bf0bb98fee26733ca0a099396a188e326232bd6c",
+      "reason": "Attribute #2057 AGY wave worker helper and command doc changes"
     },
     "flow-register/scripts/SHA256SUMS": {
       "baseline": [
@@ -2149,11 +2173,23 @@
         420
       ],
       "candidate": [
-        "3a32132fe3ffef89f072655558ea5d03f5966124309263362331b4e762f1fe38",
+        "3058cc3ba9f77e1460bf244dc1f73e7d8aa43eecabc058ca696c84af1abc0f59",
         420
       ],
-      "source_commit": "9444780b46993257319a1195316c80487219c27b",
-      "reason": "Approved #2072 Codex sender-side wake: review pass-2 fixes to flow-wave-mailbox.sh/flow-wave-registry.sh and register/wave text; checksum rows derive from the same Make build."
+      "source_commit": "bf0bb98fee26733ca0a099396a188e326232bd6c",
+      "reason": "Attribute #2057 AGY wave worker helper and command doc changes"
+    },
+    "flow-register/scripts/flow-driver-capability.sh": {
+      "baseline": [
+        "439d8e012be0936bee854aea7a17894d7ce2e013a2e2b1509950c062a9009d50",
+        493
+      ],
+      "candidate": [
+        "0d1fe8463892a725f30363ec7efde946db31c7c3620269538959877374c63dcf",
+        493
+      ],
+      "source_commit": "bf0bb98fee26733ca0a099396a188e326232bd6c",
+      "reason": "Attribute #2057 AGY wave worker helper and command doc changes"
     },
     "flow-register/scripts/flow-wave-mailbox.sh": {
       "baseline": [
@@ -2161,11 +2197,11 @@
         493
       ],
       "candidate": [
-        "b45edd48f71d390fd89d626d1d8d05a91ffbef7f8c1dfd49329c4da6af591174",
+        "f8094f10df95b833d351434e3690608a687b4776fc78794cd0aaddeda628ca34",
         493
       ],
-      "source_commit": "9444780b46993257319a1195316c80487219c27b",
-      "reason": "Approved #2072 Codex sender-side wake: review pass-2 fixes to flow-wave-mailbox.sh/flow-wave-registry.sh and register/wave text; checksum rows derive from the same Make build."
+      "source_commit": "bf0bb98fee26733ca0a099396a188e326232bd6c",
+      "reason": "Attribute #2057 AGY wave worker helper and command doc changes"
     },
     "flow-register/scripts/flow-wave-registry.sh": {
       "baseline": [
@@ -2173,11 +2209,11 @@
         493
       ],
       "candidate": [
-        "e796e63ac593a8751668a0e49bb14f16de05ac62461a83f9fb046eaffd04f17c",
+        "27c17972c20ff4bc58610b6821ebcc55eb1c08e8dc3a53b4fa2a9420b1b2bc59",
         493
       ],
-      "source_commit": "9444780b46993257319a1195316c80487219c27b",
-      "reason": "Approved #2072 Codex sender-side wake: review pass-2 fixes to flow-wave-mailbox.sh/flow-wave-registry.sh and register/wave text; checksum rows derive from the same Make build."
+      "source_commit": "bf0bb98fee26733ca0a099396a188e326232bd6c",
+      "reason": "Attribute #2057 AGY wave worker helper and command doc changes"
     },
     "flow-repair/PROVENANCE.md": {
       "baseline": [
@@ -2269,11 +2305,11 @@
         420
       ],
       "candidate": [
-        "ad7924a5dd02c3867fb914af23477ba73d36b44605e8cb6e4e642dc30d1d4004",
+        "ee8e8ca61e72b13c60f91065d52fd62910c749de1fca73f5867c9fcd8ebd7dc3",
         420
       ],
-      "source_commit": "ca05c97ba0359b4505eb6640af0afea050e9d0bc",
-      "reason": "Tighten #2072 Codex wake guidance in flow/register.md and flow/wave.md to satisfy command-docs-budget-check; checksum rows derive from the same Make build."
+      "source_commit": "bf0bb98fee26733ca0a099396a188e326232bd6c",
+      "reason": "Attribute #2057 AGY wave worker helper and command doc changes"
     },
     "flow-wave/scripts/SHA256SUMS": {
       "baseline": [
@@ -2281,11 +2317,23 @@
         420
       ],
       "candidate": [
-        "2ce435d302357631cc0650c8ed1678e92d00dcbcbfb0f0bfc3b5ef6641589c4f",
+        "d534e170de29d36896322cdfb2cfd5f86877e29d0863a9aa80b6454fbfb8abe1",
         420
       ],
-      "source_commit": "9444780b46993257319a1195316c80487219c27b",
-      "reason": "Approved #2072 Codex sender-side wake: review pass-2 fixes to flow-wave-mailbox.sh/flow-wave-registry.sh and register/wave text; checksum rows derive from the same Make build."
+      "source_commit": "bf0bb98fee26733ca0a099396a188e326232bd6c",
+      "reason": "Attribute #2057 AGY wave worker helper and command doc changes"
+    },
+    "flow-wave/scripts/flow-driver-capability.sh": {
+      "baseline": [
+        "439d8e012be0936bee854aea7a17894d7ce2e013a2e2b1509950c062a9009d50",
+        493
+      ],
+      "candidate": [
+        "0d1fe8463892a725f30363ec7efde946db31c7c3620269538959877374c63dcf",
+        493
+      ],
+      "source_commit": "bf0bb98fee26733ca0a099396a188e326232bd6c",
+      "reason": "Attribute #2057 AGY wave worker helper and command doc changes"
     },
     "flow-wave/scripts/flow-wave-mailbox.sh": {
       "baseline": [
@@ -2293,11 +2341,11 @@
         493
       ],
       "candidate": [
-        "b45edd48f71d390fd89d626d1d8d05a91ffbef7f8c1dfd49329c4da6af591174",
+        "f8094f10df95b833d351434e3690608a687b4776fc78794cd0aaddeda628ca34",
         493
       ],
-      "source_commit": "9444780b46993257319a1195316c80487219c27b",
-      "reason": "Approved #2072 Codex sender-side wake: review pass-2 fixes to flow-wave-mailbox.sh/flow-wave-registry.sh and register/wave text; checksum rows derive from the same Make build."
+      "source_commit": "bf0bb98fee26733ca0a099396a188e326232bd6c",
+      "reason": "Attribute #2057 AGY wave worker helper and command doc changes"
     },
     "flow-wave/scripts/flow-wave-registry.sh": {
       "baseline": [
@@ -2305,11 +2353,11 @@
         493
       ],
       "candidate": [
-        "e796e63ac593a8751668a0e49bb14f16de05ac62461a83f9fb046eaffd04f17c",
+        "27c17972c20ff4bc58610b6821ebcc55eb1c08e8dc3a53b4fa2a9420b1b2bc59",
         493
       ],
-      "source_commit": "9444780b46993257319a1195316c80487219c27b",
-      "reason": "Approved #2072 Codex sender-side wake: review pass-2 fixes to flow-wave-mailbox.sh/flow-wave-registry.sh and register/wave text; checksum rows derive from the same Make build."
+      "source_commit": "bf0bb98fee26733ca0a099396a188e326232bd6c",
+      "reason": "Attribute #2057 AGY wave worker helper and command doc changes"
     },
     "monthly-create/PROVENANCE.md": {
       "baseline": [
