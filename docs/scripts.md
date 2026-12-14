@@ -25,6 +25,7 @@ legitimately about something other than one script is declared on the marker bel
 - `pi-host-fixture` - disposable offline pi RPC/copier trace observations and bounded RPC-pair reader; host evidence stays explicit. [reference](scripts/pi-host-fixture.md)
 - `pi-syscall-audit` - classify supplied child traces against an explicit fixture allowance with findings/unknowns. [reference](scripts/pi-syscall-audit.md)
 - `antigravity-skill-sync` - self-contained AGY topic and command packages over the neutral core; generated-output build/check only (#1888, #2056). [reference](scripts/antigravity-skill-sync.md)
+- `qwen-skill-sync` - self-contained Qwen Code topic and command packages over the neutral core; generated-output build/check only (#2078). [reference](scripts/qwen-skill-sync.md)
 - `agy-native-probe` - default-refusing gate that requires a recorded owner ruling before any native AGY step; registers no native callback yet (#1889 B2b-2a). [reference](scripts/agy-native-probe.md)
 - `agy-run` - read-only Antigravity second opinions for `/agy:ask` and `/agy:code_review`: allowlisted env, read-only snapshot, deny rules, stream tool allowlist; provenance unattested, never a receipt (#2023). [reference](scripts/agy-run.md)
 

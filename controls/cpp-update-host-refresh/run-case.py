@@ -107,7 +107,7 @@ def main():
             assert not (home / ".codex/skills/.cpp-managed/ownership.json").exists()
         elif scenario == "bad-summary":
             entry = source / "scripts/cpp-host-update.py"
-            entry.write_text("#: PRODUCTION-HOST-ENTRY: 3\nprint('malformed producer report')\n")
+            entry.write_text("#: PRODUCTION-HOST-ENTRY: 4\nprint('malformed producer report')\n")
             git("commit", "-am", "fixture malformed producer")
             assert entry.read_text().endswith("print('malformed producer report')\n")
         elif scenario == "unknown-unavailable":

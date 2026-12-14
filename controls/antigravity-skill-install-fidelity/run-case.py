@@ -74,7 +74,9 @@ def main():
         # During authoring this also commits untracked implementation inputs
         # into the fixture's own history; at a frozen head these bytes agree.
         for name in [*(f"lib/host_update/{n}.py" for n in ("links", "source", "host", "claude", "codex", "antigravity",
-                                                        "models", "driver", "store")),
+                                                        "qwen", "models", "driver", "store")),
+                     "lib/skill_command_builder.py", "lib/antigravity_commands.py", "lib/antigravity_skills.py",
+                     "lib/qwen_commands.py", "lib/qwen_skills.py",
                      "scripts/cpp-host-update.py"]:
             (source / name).write_bytes((ROOT / name).read_bytes())
         # Finish automatic maintenance before publishing this owned source or
@@ -130,7 +132,7 @@ def main():
         assert neighbor.read_bytes() == b"foreign sibling"
         if all_three and result.returncode == 0:
             report = json.loads(result.stdout)
-            assert report["schema"] == 2 and len(report["results"]) == 4
+            assert report["schema"] == 2 and len(report["results"]) == len(INCLUDED)
             assert all(r["backend"] == "copies" and r["after"]["state"] == "current"
                        for r in report["results"] if r["selected"])
             assert {r["revision"] for r in report["results"]} == {git(source, "rev-parse", "HEAD")}

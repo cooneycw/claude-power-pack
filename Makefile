@@ -228,6 +228,25 @@ antigravity-skills:
 antigravity-skills-check:
 	uv run python scripts/antigravity-skill-sync.py --check
 
+## verify-coverage: utility test-qwen-skills - Qwen topic and command builder tests; full suite owns gate
+.PHONY: test-qwen-skills qwen-skills qwen-skills-check qwen-skills-controls
+## verify-coverage: excluded qwen-skills-controls - focused subset already run by negative-controls in verify; ci: excluded duplicate-subset
+qwen-skills-controls:
+	python3 scripts/check-negative-controls.py --control controls/qwen-skill-build --strict --verify-provenance
+	uv run python scripts/check-negative-controls.py --control controls/qwen-skill-install-fidelity --strict --verify-provenance
+
+QWEN_SKILL_TESTS ?= tests/test_qwen_skill_sync.py tests/test_qwen_command_skills.py
+test-qwen-skills:
+	uv run --extra dev pytest -q $(QWEN_SKILL_TESTS)
+
+## verify-coverage: utility qwen-skills - build ignored Qwen Code topic and command output from one committed source revision
+qwen-skills:
+	uv run python scripts/qwen-skill-sync.py --write
+
+## verify-coverage: excluded qwen-skills-check - needs explicit generated output, not present in clean CI checkout; ci: excluded needs-generated-tree
+qwen-skills-check:
+	uv run python scripts/qwen-skill-sync.py --check
+
 test-host-update-core:
 	uv run --extra dev pytest -q $(HOST_UPDATE_TESTS)
 
@@ -298,6 +317,7 @@ test-host-update-ci-shape:
 ## verify-coverage: excluded host-update-adapter-controls - subset of negative-controls; ci: excluded duplicate-subset
 host-update-adapter-controls:
 	uv run python scripts/check-negative-controls.py --control controls/antigravity-skill-install-fidelity --strict --verify-provenance
+	uv run python scripts/check-negative-controls.py --control controls/qwen-skill-install-fidelity --strict --verify-provenance
 
 ## verify-coverage: utility test-host-update-lock-repeat - deterministic subprocess lock/concurrency stress; full suite owns the gate
 HOST_UPDATE_REPEAT ?= 20

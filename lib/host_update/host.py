@@ -27,9 +27,9 @@ from .models import (
 from .scope import Scope, absolute, slug
 from .store import _directories, _document, locked, read_ledger, validate_build
 
-INCLUDED = ("claude-topics", "codex", "antigravity", "claude-links")
+INCLUDED = ("claude-topics", "codex", "antigravity", "qwen", "claude-links")
 BACKENDS = {n: "links" if n == "claude-links" else "copies" for n in INCLUDED}
-DEFERRED = ("pi shared-updater enrollment", "qwen", "gemma/opencode",
+DEFERRED = ("pi shared-updater enrollment", "gemma/opencode",
             "command-derived AGY cpp-update invocation")
 
 
@@ -221,10 +221,11 @@ def registry(home: Path, selected: tuple[str, ...] = (), deferred: tuple[str, ..
     from .antigravity import AntigravityAdapter
     from .claude import ClaudeAdapter
     from .codex import CodexAdapter
+    from .qwen import QwenAdapter
 
     adapters: list[CopyAdapter | ClaudeLinks] = [
         cls(home, selected=True if cls.harness in selected else None, deferred=deferred)
-        for cls in (ClaudeAdapter, CodexAdapter, AntigravityAdapter)]
+        for cls in (ClaudeAdapter, CodexAdapter, AntigravityAdapter, QwenAdapter)]
     adapters.append(ClaudeLinks(home, source=source, selected=True if "claude-links" in selected else None,
                                 deferred=deferred))
     return adapters

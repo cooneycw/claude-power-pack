@@ -47,10 +47,14 @@ def source_template(tmp_path_factory):
                 path.chmod(0o755 if row.mode & 0o111 else 0o644)
     # Test the actual implementation being authored, committed into owned
     # history; never label dirty working-tree code as a source revision.
-    names = ["links", "source", "host", "claude", "codex", "antigravity", "models", "driver", "store"]
-    for name in [*(f"lib/host_update/{n}.py" for n in names), "lib/antigravity_skills.py",
-                 "lib/antigravity_commands.py", "scripts/cpp-host-update.py", ".claude/commands/cpp/update.md"]:
-        (source / name).write_bytes((ROOT / name).read_bytes())
+    names = ["links", "source", "host", "claude", "codex", "antigravity", "qwen", "models", "driver", "store"]
+    for name in [*(f"lib/host_update/{n}.py" for n in names), "lib/skill_command_builder.py",
+                 "lib/antigravity_skills.py", "lib/antigravity_commands.py",
+                 "lib/qwen_skills.py", "lib/qwen_commands.py",
+                 "scripts/cpp-host-update.py", ".claude/commands/cpp/update.md"]:
+        target = source / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes((ROOT / name).read_bytes())
     git(source, "init", "-q")
     git(source, "config", "user.name", "Fixture")
     git(source, "config", "user.email", "fixture@example.invalid")
@@ -452,3 +456,18 @@ def test_partial_policy_cannot_skip_cross_identity_ownership_failure(source, tmp
     assert result.exit_code == 1 and result.action == "refused"
     assert "another CPP identity" in result.reason
     assert files(home) == before
+
+
+def test_qwen_adapter_end_to_end_refresh_verify_and_foreign_preservation(source, tmp_path, install_home):
+    home = install_home
+    foreign = home / ".qwen/skills/personal/SKILL.md"
+    foreign.parent.mkdir(parents=True)
+    foreign.write_bytes(b"---\nname: personal\ndescription: user skill\n---\nPersonal.\n")
+    process, report = cli(source, home, "refresh", "--select", "qwen")
+    assert process.returncode == 0, report
+    qwen_row = next(r for r in report["results"] if r["harness"] == "qwen")
+    assert qwen_row["selected"] and qwen_row["backend"] == "copies" and qwen_row["after"]["state"] == "current"
+    assert foreign.read_bytes() == b"---\nname: personal\ndescription: user skill\n---\nPersonal.\n"
+    verify_proc, verify_report = cli(source, home, "verify")
+    assert verify_proc.returncode == 0, verify_report
+    assert next(r for r in verify_report["results"] if r["harness"] == "qwen")["after"]["state"] == "current"

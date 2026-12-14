@@ -406,6 +406,10 @@ antigravity/skills/*
 !controls/antigravity-skill-build/cases.json
 !controls/antigravity-skill-build/codex-baseline.json
 
+# Qwen Code skill packages are deterministic build output, never source (#2078, ADR 0013).
+qwen/skills/*
+!qwen/skills/README.md
+
 # Sanitized committed count-crosscheck inputs for the pi #1899 measurement.
 !docs/measurements/pi/issue-1899-b3-driver/xcheck/cases/**/*.json
 

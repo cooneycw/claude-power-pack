@@ -3,10 +3,12 @@
 #: NEGATIVE-CONTROL: controls/claude-host-links
 #: NEGATIVE-CONTROL: controls/host-update-core
 #: NEGATIVE-CONTROL: controls/antigravity-skill-install-fidelity
-#: PRODUCTION-HOST-ENTRY: 3
+#: NEGATIVE-CONTROL: controls/qwen-skill-install-fidelity
+#: PRODUCTION-HOST-ENTRY: 4
 #: HOST-SURFACE: ~/.claude/skills/<skill> owner=cpp write=copy certified=authored mode=refresh
 #: HOST-SURFACE: ~/.codex/skills/<skill> owner=cpp write=copy certified=authored mode=refresh
 #: HOST-SURFACE: ~/.gemini/config/skills/<skill> owner=cpp write=copy certified=authored mode=refresh
+#: HOST-SURFACE: ~/.qwen/skills/<skill> owner=cpp write=copy certified=authored mode=refresh
 #: HOST-SURFACE: ~/.claude owner=cpp write=mkdir certified=authored mode=refresh
 #: HOST-SURFACE: ~/.claude/skills owner=cpp write=mkdir certified=authored mode=refresh
 #: HOST-SURFACE: ~/.codex owner=cpp write=mkdir certified=authored mode=refresh
@@ -14,9 +16,12 @@
 #: HOST-SURFACE: ~/.gemini owner=cpp write=mkdir certified=authored mode=refresh
 #: HOST-SURFACE: ~/.gemini/config owner=cpp write=mkdir certified=authored mode=refresh
 #: HOST-SURFACE: ~/.gemini/config/skills owner=cpp write=mkdir certified=authored mode=refresh
+#: HOST-SURFACE: ~/.qwen owner=cpp write=mkdir certified=authored mode=refresh
+#: HOST-SURFACE: ~/.qwen/skills owner=cpp write=mkdir certified=authored mode=refresh
 #: HOST-SURFACE: ~/.claude/.cpp-skill-install.lock owner=cpp write=append certified=authored mode=refresh
 #: HOST-SURFACE: ~/.codex/.cpp-skill-install.lock owner=cpp write=append certified=authored mode=refresh
 #: HOST-SURFACE: ~/.gemini/config/.cpp-skill-install.lock owner=cpp write=append certified=authored mode=refresh
+#: HOST-SURFACE: ~/.qwen/.cpp-skill-install.lock owner=cpp write=append certified=authored mode=refresh
 #: HOST-SURFACE: ~/.claude/commands/<family> owner=cpp write=link certified=authored mode=refresh
 #: HOST-SURFACE: ~/.claude/scripts/<helper> owner=cpp write=link certified=authored mode=refresh
 #: HOST-SURFACE: note - ledger/work/coordination files stay inside skills/.cpp-managed
@@ -50,7 +55,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--pinned", help=argparse.SUPPRESS)
     parser.add_argument("--persistent-source", type=Path, help=argparse.SUPPRESS)
     parser.add_argument("--select", action="append", default=[],
-                        choices=("claude-topics", "codex", "antigravity", "claude-links"))
+                        choices=("claude-topics", "codex", "antigravity", "qwen", "claude-links"))
     parser.add_argument("--defer-surface", action="append", default=[])
     parser.add_argument("--lock-timeout", type=float, default=5.0)
     parser.add_argument("--selected", choices=("auto", "yes", "no"), default="auto")
@@ -63,7 +68,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.selected != "auto":
             parser.error("production selection uses --select HARNESS")
         for adopted in args.adopt:
-            if ":" not in adopted or adopted.split(":", 1)[0] not in ("claude-topics", "codex", "antigravity"):
+            if ":" not in adopted or adopted.split(":", 1)[0] not in ("claude-topics", "codex", "antigravity", "qwen"):
                 parser.error("production adoption requires HARNESS:PATH")
             from lib.host_update.models import AdapterError
             from lib.host_update.scope import parts
