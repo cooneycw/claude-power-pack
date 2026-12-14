@@ -2059,20 +2059,20 @@
     "flow-doctor/lib/agy_run.MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "1af196a125e57e29b16306941cc6c5ba0cb39d467dd6407faa4ab0e5123b2db5",
+        "58a7a5ddc6bac96a151f952233ff017a7ce8efac73b93b757b974677d7766e07",
         420
       ],
-      "source_commit": "ca13e5fa03f27d05f73f9c1cb733657fdffb6efd",
-      "reason": "Pass 3 inode-checked rollback and scratch cleanup reset in agy-run (#2064)"
+      "source_commit": "eca9dd0ae6c24eae69626279c0e00f265e56e9b4",
+      "reason": "Pass 4 stage-before-publish exec artifacts in agy-run (#2064)"
     },
     "flow-doctor/lib/agy_run.py": {
       "baseline": null,
       "candidate": [
-        "a751400d61ef767abb04d88aaaa9f3501cc23a92f775508d51cf36b7e0aa29c2",
+        "bd202828588a12fe11c702d8c4a259f2d017c1372e22f298fddab53e0caa87e0",
         420
       ],
-      "source_commit": "ca13e5fa03f27d05f73f9c1cb733657fdffb6efd",
-      "reason": "Pass 3 inode-checked rollback and scratch cleanup reset in agy-run (#2064)"
+      "source_commit": "eca9dd0ae6c24eae69626279c0e00f265e56e9b4",
+      "reason": "Pass 4 stage-before-publish exec artifacts in agy-run (#2064)"
     },
     "flow-doctor/lib/copilot.py": {
       "baseline": null,
@@ -2143,20 +2143,20 @@
         420
       ],
       "candidate": [
-        "572028ebe7c123667f96b599656b54e64b76879816ffa49a7e0d26435a86091c",
+        "f7f5ab281ec3103d3ee6256dd74b80fedfe9a5fa5e8281a7659df76b4a294633",
         420
       ],
-      "source_commit": "ca13e5fa03f27d05f73f9c1cb733657fdffb6efd",
-      "reason": "Pass 3 inode-checked rollback and scratch cleanup reset in agy-run (#2064)"
+      "source_commit": "eca9dd0ae6c24eae69626279c0e00f265e56e9b4",
+      "reason": "Pass 4 stage-before-publish exec artifacts in agy-run (#2064)"
     },
     "flow-doctor/scripts/agy-run.py": {
       "baseline": null,
       "candidate": [
-        "bc0287839a870069d8cf9c300d49bf74da7615866e6ffb84a242b55376666101",
+        "6c7bafb7f89006d46cc527fc3acbe8f191a678be2fbdbae2024b857e0ab1fdcf",
         493
       ],
-      "source_commit": "ca13e5fa03f27d05f73f9c1cb733657fdffb6efd",
-      "reason": "Pass 3 inode-checked rollback and scratch cleanup reset in agy-run (#2064)"
+      "source_commit": "eca9dd0ae6c24eae69626279c0e00f265e56e9b4",
+      "reason": "Pass 4 stage-before-publish exec artifacts in agy-run (#2064)"
     },
     "flow-doctor/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -2566,20 +2566,20 @@
     "flow-repair/lib/agy_run.MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "1af196a125e57e29b16306941cc6c5ba0cb39d467dd6407faa4ab0e5123b2db5",
+        "58a7a5ddc6bac96a151f952233ff017a7ce8efac73b93b757b974677d7766e07",
         420
       ],
-      "source_commit": "ca13e5fa03f27d05f73f9c1cb733657fdffb6efd",
-      "reason": "Pass 3 inode-checked rollback and scratch cleanup reset in agy-run (#2064)"
+      "source_commit": "eca9dd0ae6c24eae69626279c0e00f265e56e9b4",
+      "reason": "Pass 4 stage-before-publish exec artifacts in agy-run (#2064)"
     },
     "flow-repair/lib/agy_run.py": {
       "baseline": null,
       "candidate": [
-        "a751400d61ef767abb04d88aaaa9f3501cc23a92f775508d51cf36b7e0aa29c2",
+        "bd202828588a12fe11c702d8c4a259f2d017c1372e22f298fddab53e0caa87e0",
         420
       ],
-      "source_commit": "ca13e5fa03f27d05f73f9c1cb733657fdffb6efd",
-      "reason": "Pass 3 inode-checked rollback and scratch cleanup reset in agy-run (#2064)"
+      "source_commit": "eca9dd0ae6c24eae69626279c0e00f265e56e9b4",
+      "reason": "Pass 4 stage-before-publish exec artifacts in agy-run (#2064)"
     },
     "flow-repair/lib/copilot.py": {
       "baseline": null,
@@ -2662,20 +2662,20 @@
         420
       ],
       "candidate": [
-        "3a87bd924c49a7c2f66803ed13505da457ca3890abe70977020cc055de8bd2cc",
+        "43baafd24106976713fae5b0da7c0ce974d1ca68f259816f960f0d2ec6483ab7",
         420
       ],
-      "source_commit": "ca13e5fa03f27d05f73f9c1cb733657fdffb6efd",
-      "reason": "Pass 3 inode-checked rollback and scratch cleanup reset in agy-run (#2064)"
+      "source_commit": "eca9dd0ae6c24eae69626279c0e00f265e56e9b4",
+      "reason": "Pass 4 stage-before-publish exec artifacts in agy-run (#2064)"
     },
     "flow-repair/scripts/agy-run.py": {
       "baseline": null,
       "candidate": [
-        "bc0287839a870069d8cf9c300d49bf74da7615866e6ffb84a242b55376666101",
+        "6c7bafb7f89006d46cc527fc3acbe8f191a678be2fbdbae2024b857e0ab1fdcf",
         493
       ],
-      "source_commit": "ca13e5fa03f27d05f73f9c1cb733657fdffb6efd",
-      "reason": "Pass 3 inode-checked rollback and scratch cleanup reset in agy-run (#2064)"
+      "source_commit": "eca9dd0ae6c24eae69626279c0e00f265e56e9b4",
+      "reason": "Pass 4 stage-before-publish exec artifacts in agy-run (#2064)"
     },
     "flow-repair/scripts/codex-auto-run.sh": {
       "baseline": null,
