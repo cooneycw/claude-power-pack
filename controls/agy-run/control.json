@@ -9,7 +9,7 @@
   "good_exit": 0,
   "good_signal": "^AGY_RUN_CONTROL: GOOD$",
   "detect_signal": "^AGY_RUN_CONTROL: BAD$",
-  "limits": "Drives the actual runner against a fake agy that models the MEASURED 1.5.29 behaviour, re-measured unchanged on 1.5.30 (#2068) plus measured 1.5.30 not-signed-in signals (#2060) (deny rules turn write/command attempts into ERROR steps; tools are reported as step_update events; login --status exits 1 and agy -p emits an interactive auth prompt and hangs when unsigned in). It proves the CPP-owned refusals: version pin, missing or expired agy login refused quickly by name without raw stderr echo (#2060), generic non-zero exit without echoing raw stderr (#2060), permission_mode assertion, the stream tool allowlist (each undeniable tool, an unknown tool name), the before/after observation of a planted write by a broken agy, the incomplete stream, malformed stream records and child stderr containing EGRESS after completed search_web (#2055), TMPDIR inside linked-worktree git metadata (#2055), and --receipt refused by name. It does not prove agy enforces its own deny rules or sandbox: that is the live evidence in docs/measurements/agy-run/2026-12-12-live.md. Environment-allowlist red cases (injected Anthropic key, extracted Google token) live in tests/test_agy_run.py. The constructed blind anchor answers every input.",
+  "limits": "Drives the actual runner against a fake agy that models the MEASURED 1.5.29 behaviour, re-measured unchanged on 1.5.30 (#2068) plus measured 1.5.30 not-signed-in signals (#2060) across ask, exec, and status (#2064). It proves the CPP-owned refusals and status probes: version pin, missing or expired agy login refused quickly by name without raw stderr or account echo (#2060, #2064), generic non-zero exit without echoing raw stderr (#2060), #1886 AgyAdapter availability in status, permission_mode assertion, the stream tool allowlist (each undeniable tool, an unknown tool name), the before/after observation of a planted write by a broken agy, incomplete streams, malformed stream records and child stderr containing EGRESS after completed search_web (#2055), TMPDIR inside linked-worktree git metadata (#2055), invalid --timeout refused with exit 3, and --receipt refused by name. It does not prove agy enforces its own deny rules or sandbox: that is the live evidence in docs/measurements/agy-run/2026-12-12-live.md. Environment-allowlist, stdin delivery, bounded output, and process-group cleanup red cases live in tests/test_agy_run.py. The constructed blind anchor answers every input.",
   "cases": [
     {
       "name": "good",
@@ -105,6 +105,56 @@
       "name": "bad-generic-failure-no-raw-stderr",
       "input": "cases/generic-failure-no-raw-stderr",
       "expect": "BAD"
+    },
+    {
+      "name": "good-exec",
+      "input": "cases/good-exec",
+      "expect": "GOOD"
+    },
+    {
+      "name": "bad-exec-not-signed-in",
+      "input": "cases/bad-exec-not-signed-in",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-exec-version-mismatch",
+      "input": "cases/bad-exec-version-mismatch",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-exec-incomplete-stream",
+      "input": "cases/bad-exec-incomplete-stream",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-exec-invalid-timeout",
+      "input": "cases/bad-exec-invalid-timeout",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-exec-receipt-request",
+      "input": "cases/bad-exec-receipt-request",
+      "expect": "BAD"
+    },
+    {
+      "name": "good-status",
+      "input": "cases/good-status",
+      "expect": "GOOD"
+    },
+    {
+      "name": "bad-status-not-signed-in",
+      "input": "cases/bad-status-not-signed-in",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-status-version-mismatch",
+      "input": "cases/bad-status-version-mismatch",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-status-adapter-unavailable",
+      "input": "cases/bad-status-adapter-unavailable",
+      "expect": "BAD"
     }
   ],
   "anchors": [
@@ -113,7 +163,7 @@
       "sha": "-",
       "origin": "new read-only Antigravity runner boundary, #2023",
       "path": "anchors/blind.py",
-      "sha256": "73bf898e174304e711039f1c6e7cf25e3ce9dc1f35ad77d5aecf522f0cc6a2af",
+      "sha256": "5e8ca9c962fed4460dfeaf5d74462521e1f13ca0d4488054f1ad5c040b891963",
       "why": "Constructed layer-free runner because the agy-run gate is new. It keeps the exact answered signal and packet shape but applies no pin, deny settings, snapshot, observation or stream check, so every BAD case proves the real gate refuses what an unguarded runner would answer."
     }
   ]

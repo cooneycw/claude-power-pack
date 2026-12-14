@@ -1,33 +1,67 @@
 # agy-run
 
-`scripts/agy-run.py` (library: `lib/agy_run.py`) owns `/agy:ask` and
-`/agy:code_review` (#2023). It runs the Antigravity CLI headless (`agy -p`) as a
-read-only second opinion and writes a packet. The command family is Claude-only:
-it has no generated Codex skill.
+`scripts/agy-run.py` (library: `lib/agy_run.py`, manifest: `lib/agy_run.MANIFEST.sha256`)
+owns `/agy:ask`, `/agy:code_review` (#2023), `/agy:exec`, and `/agy:status` (#2064).
+It runs the Antigravity CLI headless (`agy -p` / `agy --print`) and writes structured
+packets or readiness JSON. The command family is Claude-only: it has no generated
+Codex skill, and `scripts/flow-helpers-install.sh` installs `agy-run.py` alongside
+`lib/agy_run.py` and `lib/agy_run.MANIFEST.sha256`.
 
 ```bash
-agy-run.py ask         --root REPO --output PACKET           < question
-agy-run.py code-review --root REPO --base REF --output PACKET < context
+agy-run.py ask         --root REPO --output PACKET                          < question
+agy-run.py code-review --root REPO --base REF --output PACKET               < context
+agy-run.py exec        [--cwd DIR] --output PACKET [--stream-output JSONL]  < prompt
+agy-run.py status      [--json]
 agy-run.py validate    --input PACKET
 ```
 
-Exit 0: answered, packet written (a new file outside the checkout, mode 0600).
-The output's parent is resolved (symlinks, `..`) and checked against the real
-checkout, its git directory and the common git directory (a linked worktree's
-metadata lives outside it) before agy runs, and the file is created relative to
-that directory.
-Exit 3: unavailable or refused (`AGY_RUN: refused (<reason>)` on stderr), nothing
-claimed. Exit 2: usage.
+Exit 0: answered/ready (packet written for `ask`/`code-review`/`exec`, mode `0600`).
+For `ask`/`code-review`, the output's parent is resolved (symlinks, `..`) and checked
+against the real checkout, its git directory and the common git directory (a linked
+worktree's metadata lives outside it) before agy runs, and the file is created relative
+to that directory. For `exec`, both the packet and optional `--stream-output` are
+staged to private `0600` sibling temp files before either target path is published
+via `os.link` (refusing existing files or symlinks), avoiding partial publication on
+validation, permission, or write errors; if a concurrent target collision fails the
+second link after the first succeeds, best-effort `(st_dev, st_ino)` dirfd-checked
+rollback removes the first artifact (POSIX cannot eliminate a concurrent replacement
+between `lstat` and `unlink` across two destinations).
+Exit 3: unavailable, not ready, or refused (`AGY_RUN: refused (<reason>)` on stderr;
+valid JSON on stdout for `status --json`), nothing claimed. Exit 2: usage. Exit 1:
+internal or import error. `AGY_RUN_EXIT=<code>` is always emitted once as the final
+line on stderr (including `--help`, usage errors, import failures, and exceptions).
 
 ## Provenance: unattested, never a receipt
 
 agy's headless stream (1.5.29, and 1.5.30 unchanged) carries no served-model identity, and its log names
 only the model it SELECTED ([live measurements](../measurements/agy-run/2026-12-12-live.md),
 call 1). Every packet therefore has `provenance: "unattested"` and `model: null`.
-`--receipt` is refused by name, and `counter-model-receipt.py write` refuses agy
-evidence (it recognises no agy harness; `tests/test_agy_run.py` pins both). The
-review is advisory and cannot satisfy the `/flow:auto` counter-model review.
-Receipt-grade Antigravity provenance is #1929, then #1886.
+`--receipt` is refused by name, and `counter-model-receipt.py write` refuses headless `agy -p` stream evidence
+(`tests/test_agy_run.py` pins both). Receipt-grade Antigravity provenance is
+provided separately for native AGY brain transcripts by `#1886`'s `AgyAdapter`
+in `lib/counter_model/agy.py` (`--implementer-agy-conversation-id` /
+`--reviewer-agy-conversation-id`), which `agy-run.py status` verifies live via
+`lib.counter_model.build_default_registry()`.
+
+## `status` and `exec` subcommands (#2064)
+
+- **`status [--json]`** (`agy-run-status/1`): probes `agy` on the allowlisted
+  `PATH`, checks the exact pinned version (`1.5.30`), runs `agy login --status`
+  (`stdout=DEVNULL`, closed non-echoing stderr markers so neither account details
+  nor raw stderr are ever printed), and verifies `#1886`'s `AgyAdapter` is
+  registered in `lib.counter_model.build_default_registry()`. Exits `0` when all
+  checks pass (`ready: true`) and `3` otherwise (`ready: false`).
+- **`exec [--cwd DIR] --output PACKET [--stream-output JSONL] [--timeout SEC]`**
+  (`agy-run-exec/1`): runs `agy --print --input-format text --output-format stream-json --mode auto --print-timeout <N>s`
+  in `--cwd` (supporting greenfield non-git directories). Delivers the prompt
+  over bounded non-blocking stdin (up to 256 KiB / 262,144 bytes, refusing incomplete
+  delivery even on exit 0), bounds stdout (16 MiB) and stderr (256 KiB), guards
+  `subprocess.Popen` immediately with `try...finally` process-group `SIGTERM`/
+  `SIGKILL` teardown independent of leader liveness, records honest exec posture
+  (`network: "unrestricted (exec)"`, `requested_mode`, `observed_permission_mode`,
+  `web_tools_used`, `tool_attempts`, `tool_errors`), and writes optional
+  structurally redacted JSONL to `--stream-output`. `validate --input` accepts
+  only read-only `agy-run/1` packets and rejects `agy-run-exec/1` packets.
 
 ## Read-only: five layers, each tested with the others removed
 

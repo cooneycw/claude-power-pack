@@ -56,6 +56,7 @@ GATE_SURFACES = (
     "codex/auto.md",
     "qwen/auto.md",
     "gemma/auto.md",
+    "agy/auto.md",
     "copilot/auto.md",
 )
 

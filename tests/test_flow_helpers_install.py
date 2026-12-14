@@ -73,10 +73,12 @@ def plugin_source(tmp_path: Path) -> Path:
         dest.write_bytes((ROOT / "scripts" / name).read_bytes())
         dest.chmod(0o644 if name.endswith(".json") else 0o755)
     shutil.copytree(ROOT / "lib" / "counter_model", tmp_path / "plugin" / "lib" / "counter_model")
-    for crname in ("claude_run.py", "claude_run.MANIFEST.sha256"):
-        shutil.copy2(ROOT / "lib" / crname, tmp_path / "plugin" / "lib" / crname)
-    for qname in ("qwen_run.py", "qwen_run.MANIFEST.sha256"):
-        (tmp_path / "plugin" / "lib" / qname).write_bytes((ROOT / "lib" / qname).read_bytes())
+    for paired in (
+        "claude_run.py", "claude_run.MANIFEST.sha256",
+        "agy_run.py", "agy_run.MANIFEST.sha256",
+        "qwen_run.py", "qwen_run.MANIFEST.sha256",
+    ):
+        shutil.copy2(ROOT / "lib" / paired, tmp_path / "plugin" / "lib" / paired)
     return src
 
 
@@ -124,11 +126,13 @@ def test_checkout_source_symlinks(tmp_path: Path):
         dest = checkout / "scripts" / name
         dest.write_bytes((ROOT / "scripts" / name).read_bytes())
         dest.chmod(0o755)
-    for crname in ("claude_run.py", "claude_run.MANIFEST.sha256"):
-        (checkout / "lib" / crname).write_bytes((ROOT / "lib" / crname).read_bytes())
+    for paired in (
+        "claude_run.py", "claude_run.MANIFEST.sha256",
+        "agy_run.py", "agy_run.MANIFEST.sha256",
+        "qwen_run.py", "qwen_run.MANIFEST.sha256",
+    ):
+        (checkout / "lib" / paired).write_bytes((ROOT / "lib" / paired).read_bytes())
     shutil.copytree(ROOT / "lib" / "counter_model", checkout / "lib" / "counter_model")
-    for qname in ("qwen_run.py", "qwen_run.MANIFEST.sha256"):
-        (checkout / "lib" / qname).write_bytes((ROOT / "lib" / qname).read_bytes())
 
     home = tmp_path / "home"
     proc = _run(home=home, source=checkout / "scripts")
@@ -542,6 +546,13 @@ def bundle_source(tmp_path: Path) -> Path:
         lib_manifest_rows.append(f"{_sha256(mod_path)}  {mod}\n")
     (lib_dest / "MANIFEST.sha256").write_text("".join(lib_manifest_rows), encoding="utf-8")
     prov_lines.append("- `lib/counter_model/MANIFEST.sha256`\n")
+    agy_lib = bundle / "lib" / "agy_run.py"
+    agy_lib.write_bytes((ROOT / "lib" / "agy_run.py").read_bytes())
+    (bundle / "lib" / "agy_run.MANIFEST.sha256").write_text(
+        f"{_sha256(agy_lib)}  agy_run.py\n", encoding="utf-8"
+    )
+    prov_lines.append("- `lib/agy_run.py`\n")
+    prov_lines.append("- `lib/agy_run.MANIFEST.sha256`\n")
     qwen_lib = bundle / "lib" / "qwen_run.py"
     qwen_lib.write_bytes((ROOT / "lib" / "qwen_run.py").read_bytes())
     (bundle / "lib" / "qwen_run.MANIFEST.sha256").write_text(
@@ -981,11 +992,13 @@ def test_checkout_install_with_tracked_modes_checks_ok(tmp_path: Path):
         dest = checkout / "scripts" / name
         dest.write_bytes(src.read_bytes())
         dest.chmod(0o755 if os.access(src, os.X_OK) else 0o644)
-    for crname in ("claude_run.py", "claude_run.MANIFEST.sha256"):
-        (checkout / "lib" / crname).write_bytes((ROOT / "lib" / crname).read_bytes())
+    for paired in (
+        "claude_run.py", "claude_run.MANIFEST.sha256",
+        "agy_run.py", "agy_run.MANIFEST.sha256",
+        "qwen_run.py", "qwen_run.MANIFEST.sha256",
+    ):
+        (checkout / "lib" / paired).write_bytes((ROOT / "lib" / paired).read_bytes())
     shutil.copytree(ROOT / "lib" / "counter_model", checkout / "lib" / "counter_model")
-    for qname in ("qwen_run.py", "qwen_run.MANIFEST.sha256"):
-        (checkout / "lib" / qname).write_bytes((ROOT / "lib" / qname).read_bytes())
     home = tmp_path / "home"
     assert _run(home=home, source=checkout / "scripts").returncode == 0
     check = _run("--check", home=home, source=checkout / "scripts")
@@ -1146,6 +1159,38 @@ def test_plugin_source_missing_claude_run_lib_and_check_missing_installed(
     "defect",
     ["missing-module", "tampered-module", "missing-manifest", "missing-provenance"],
 )
+def test_incomplete_or_tampered_agy_run_lib_in_bundle_is_refused(
+    tmp_path: Path, bundle_source: Path, defect: str
+):
+    """#2064: missing, tampered, or unmanifested lib/agy_run.py in a bundle fails closed."""
+    src = bundle_source
+    bundle = src.parent
+    lib_dir = bundle / "lib"
+    assert (lib_dir / "agy_run.py").is_file()
+    assert (lib_dir / "agy_run.MANIFEST.sha256").is_file()
+    if defect == "missing-module":
+        (lib_dir / "agy_run.py").unlink()
+    elif defect == "tampered-module":
+        (lib_dir / "agy_run.py").write_text("# tampered\n", encoding="utf-8")
+    elif defect == "missing-manifest":
+        (lib_dir / "agy_run.MANIFEST.sha256").unlink()
+    elif defect == "missing-provenance":
+        prov = (bundle / "PROVENANCE.md").read_text(encoding="utf-8")
+        (bundle / "PROVENANCE.md").write_text(
+            prov.replace("- `lib/agy_run.py`\n", ""), encoding="utf-8"
+        )
+    home = tmp_path / "home"
+    proc = _run(home=home, source=src)
+    assert proc.returncode == 5, proc.stdout + proc.stderr
+    assert _verdict(proc) == "tampered"
+    assert "TAMPERED lib/agy_run" in proc.stderr
+    assert not (home / ".claude" / "lib" / "agy_run.py").exists()
+
+
+@pytest.mark.parametrize(
+    "defect",
+    ["missing-module", "tampered-module", "missing-manifest", "missing-provenance"],
+)
 def test_incomplete_or_tampered_qwen_run_lib_in_bundle_is_refused(
     tmp_path: Path, bundle_source: Path, defect: str
 ):
@@ -1172,6 +1217,31 @@ def test_incomplete_or_tampered_qwen_run_lib_in_bundle_is_refused(
     assert _verdict(proc) == "tampered"
     assert "TAMPERED lib/qwen_run" in proc.stderr
     assert not (home / ".claude" / "lib" / "qwen_run.py").exists()
+
+
+def test_plugin_source_missing_agy_run_lib_and_check_missing_installed(
+    tmp_path: Path, plugin_source: Path
+):
+    """#2064: plugin copies lib/agy_run.py + manifest, --check flags missing, absent fails closed."""
+    home = tmp_path / "home"
+    proc = _run(home=home, source=plugin_source)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    installed_lib = home / ".claude" / "lib" / "agy_run.py"
+    assert installed_lib.is_file()
+    assert (home / ".claude" / "lib" / "agy_run.MANIFEST.sha256").is_file()
+    installed_lib.unlink()
+    checked = _run("--check", home=home, source=plugin_source)
+    assert checked.returncode == 1, checked.stdout + checked.stderr
+    assert _verdict(checked) == "missing"
+    assert "MISSING lib/agy_run.py" in checked.stdout
+
+    assert _run(home=home, source=plugin_source).returncode == 0
+    original = installed_lib.read_bytes()
+    (plugin_source.parent / "lib" / "agy_run.py").unlink()
+    failed = _run(home=home, source=plugin_source)
+    assert failed.returncode == 2, failed.stdout + failed.stderr
+    assert _verdict(failed) == "error"
+    assert installed_lib.read_bytes() == original
 
 
 def test_plugin_source_missing_qwen_run_lib_and_check_missing_installed(
@@ -1214,11 +1284,13 @@ def test_checkout_source_missing_claude_run_lib_or_manifest_fails_closed(
         dest = checkout / "scripts" / name
         dest.write_bytes(src.read_bytes())
         dest.chmod(0o755 if os.access(src, os.X_OK) else 0o644)
-    for crname in ("claude_run.py", "claude_run.MANIFEST.sha256"):
-        (checkout / "lib" / crname).write_bytes((ROOT / "lib" / crname).read_bytes())
+    for paired in (
+        "claude_run.py", "claude_run.MANIFEST.sha256",
+        "agy_run.py", "agy_run.MANIFEST.sha256",
+        "qwen_run.py", "qwen_run.MANIFEST.sha256",
+    ):
+        (checkout / "lib" / paired).write_bytes((ROOT / "lib" / paired).read_bytes())
     shutil.copytree(ROOT / "lib" / "counter_model", checkout / "lib" / "counter_model")
-    for qname in ("qwen_run.py", "qwen_run.MANIFEST.sha256"):
-        (checkout / "lib" / qname).write_bytes((ROOT / "lib" / qname).read_bytes())
 
     (checkout / "lib" / missing_file).unlink()
     home = tmp_path / "home"
@@ -1227,6 +1299,43 @@ def test_checkout_source_missing_claude_run_lib_or_manifest_fails_closed(
     assert _verdict(proc) == "error"
     assert missing_file in proc.stderr
     assert not (home / ".claude" / "scripts" / "claude-run.py").exists()
+
+    checked = _run("--check", home=home, source=checkout / "scripts")
+    assert checked.returncode == 2, checked.stdout + checked.stderr
+    assert _verdict(checked) == "error"
+    assert missing_file in checked.stderr
+
+
+@pytest.mark.parametrize("missing_file", ["agy_run.py", "agy_run.MANIFEST.sha256"])
+def test_checkout_source_missing_agy_run_lib_or_manifest_fails_closed(
+    tmp_path: Path, missing_file: str
+):
+    """#2064: checkout symlink install and --check require lib/agy_run.py and manifest."""
+    checkout = tmp_path / "cpp"
+    (checkout / "scripts").mkdir(parents=True)
+    (checkout / "lib").mkdir(parents=True)
+    (checkout / ".claude" / "commands").mkdir(parents=True)
+    (checkout / "CLAUDE.md").write_text("# CPP\n", encoding="utf-8")
+    for name in HELPERS:
+        src = ROOT / "scripts" / name
+        dest = checkout / "scripts" / name
+        dest.write_bytes(src.read_bytes())
+        dest.chmod(0o755 if os.access(src, os.X_OK) else 0o644)
+    for paired in (
+        "claude_run.py", "claude_run.MANIFEST.sha256",
+        "agy_run.py", "agy_run.MANIFEST.sha256",
+        "qwen_run.py", "qwen_run.MANIFEST.sha256",
+    ):
+        (checkout / "lib" / paired).write_bytes((ROOT / "lib" / paired).read_bytes())
+    shutil.copytree(ROOT / "lib" / "counter_model", checkout / "lib" / "counter_model")
+
+    (checkout / "lib" / missing_file).unlink()
+    home = tmp_path / "home"
+    proc = _run(home=home, source=checkout / "scripts")
+    assert proc.returncode == 2, proc.stdout + proc.stderr
+    assert _verdict(proc) == "error"
+    assert missing_file in proc.stderr
+    assert not (home / ".claude" / "scripts" / "agy-run.py").exists()
 
     checked = _run("--check", home=home, source=checkout / "scripts")
     assert checked.returncode == 2, checked.stdout + checked.stderr
@@ -1249,11 +1358,13 @@ def test_checkout_source_missing_qwen_run_lib_or_manifest_fails_closed(
         dest = checkout / "scripts" / name
         dest.write_bytes(src.read_bytes())
         dest.chmod(0o755 if os.access(src, os.X_OK) else 0o644)
-    for crname in ("claude_run.py", "claude_run.MANIFEST.sha256"):
-        (checkout / "lib" / crname).write_bytes((ROOT / "lib" / crname).read_bytes())
+    for paired in (
+        "claude_run.py", "claude_run.MANIFEST.sha256",
+        "agy_run.py", "agy_run.MANIFEST.sha256",
+        "qwen_run.py", "qwen_run.MANIFEST.sha256",
+    ):
+        (checkout / "lib" / paired).write_bytes((ROOT / "lib" / paired).read_bytes())
     shutil.copytree(ROOT / "lib" / "counter_model", checkout / "lib" / "counter_model")
-    for qname in ("qwen_run.py", "qwen_run.MANIFEST.sha256"):
-        (checkout / "lib" / qname).write_bytes((ROOT / "lib" / qname).read_bytes())
 
     (checkout / "lib" / missing_file).unlink()
     home = tmp_path / "home"
@@ -1267,6 +1378,59 @@ def test_checkout_source_missing_qwen_run_lib_or_manifest_fails_closed(
     assert checked.returncode == 2, checked.stdout + checked.stderr
     assert _verdict(checked) == "error"
     assert missing_file in checked.stderr
+
+
+@pytest.mark.parametrize("defect", ["missing-lib", "missing-manifest", "stale-lib"])
+def test_checkout_check_from_intact_checkout_b_detects_broken_installed_agy_checkout_a(
+    tmp_path: Path, defect: str
+):
+    """#2064: checking from intact checkout B inspects installed agy-run.py's resolved checkout A lib."""
+
+    def _make_checkout(name: str) -> Path:
+        co = tmp_path / name
+        (co / "scripts").mkdir(parents=True)
+        (co / "lib").mkdir(parents=True)
+        (co / ".claude" / "commands").mkdir(parents=True)
+        (co / "CLAUDE.md").write_text("# CPP\n", encoding="utf-8")
+        for helper in HELPERS:
+            src = ROOT / "scripts" / helper
+            dest = co / "scripts" / helper
+            dest.write_bytes(src.read_bytes())
+            dest.chmod(0o755 if os.access(src, os.X_OK) else 0o644)
+        for paired in (
+            "claude_run.py", "claude_run.MANIFEST.sha256",
+            "agy_run.py", "agy_run.MANIFEST.sha256",
+            "qwen_run.py", "qwen_run.MANIFEST.sha256",
+        ):
+            (co / "lib" / paired).write_bytes((ROOT / "lib" / paired).read_bytes())
+        shutil.copytree(ROOT / "lib" / "counter_model", co / "lib" / "counter_model")
+        return co
+
+    checkout_a = _make_checkout("checkout-a")
+    checkout_b = _make_checkout("checkout-b")
+    home = tmp_path / "home"
+    installed = _run(home=home, source=checkout_a / "scripts")
+    assert installed.returncode == 0, installed.stdout + installed.stderr
+    baseline = _run("--check", home=home, source=checkout_b / "scripts")
+    assert baseline.returncode == 0 and _verdict(baseline) == "ok", baseline.stdout + baseline.stderr
+
+    if defect == "missing-lib":
+        (checkout_a / "lib" / "agy_run.py").unlink()
+        expected_verdict, expected_line = "missing", "MISSING lib/agy_run.py"
+    elif defect == "missing-manifest":
+        (checkout_a / "lib" / "agy_run.MANIFEST.sha256").unlink()
+        expected_verdict, expected_line = "missing", "MISSING lib/agy_run.MANIFEST.sha256"
+    else:
+        (checkout_a / "lib" / "agy_run.py").write_text(
+            (checkout_a / "lib" / "agy_run.py").read_text(encoding="utf-8") + "\n# drift\n",
+            encoding="utf-8",
+        )
+        expected_verdict, expected_line = "stale", "STALE lib/agy_run.py"
+
+    checked = _run("--check", home=home, source=checkout_b / "scripts")
+    assert checked.returncode == 1, checked.stdout + checked.stderr
+    assert _verdict(checked) == expected_verdict, checked.stdout + checked.stderr
+    assert expected_line in checked.stdout, checked.stdout
 
 
 @pytest.mark.parametrize("runner_kind", ["claude", "qwen"])
@@ -1288,11 +1452,13 @@ def test_checkout_check_from_intact_checkout_b_detects_broken_installed_checkout
             dest = co / "scripts" / helper
             dest.write_bytes(src.read_bytes())
             dest.chmod(0o755 if os.access(src, os.X_OK) else 0o644)
-        for crname in ("claude_run.py", "claude_run.MANIFEST.sha256"):
-            (co / "lib" / crname).write_bytes((ROOT / "lib" / crname).read_bytes())
+        for paired in (
+            "claude_run.py", "claude_run.MANIFEST.sha256",
+            "agy_run.py", "agy_run.MANIFEST.sha256",
+            "qwen_run.py", "qwen_run.MANIFEST.sha256",
+        ):
+            (co / "lib" / paired).write_bytes((ROOT / "lib" / paired).read_bytes())
         shutil.copytree(ROOT / "lib" / "counter_model", co / "lib" / "counter_model")
-        for qname in ("qwen_run.py", "qwen_run.MANIFEST.sha256"):
-            (co / "lib" / qname).write_bytes((ROOT / "lib" / qname).read_bytes())
         return co
 
     checkout_a = _make_checkout("checkout-a")
@@ -1345,11 +1511,13 @@ def test_checkout_check_from_intact_checkout_b_detects_broken_counter_model_in_c
             dest = co / "scripts" / helper
             dest.write_bytes(src.read_bytes())
             dest.chmod(0o755 if os.access(src, os.X_OK) else 0o644)
-        for crname in ("claude_run.py", "claude_run.MANIFEST.sha256"):
-            (co / "lib" / crname).write_bytes((ROOT / "lib" / crname).read_bytes())
+        for paired in (
+            "claude_run.py", "claude_run.MANIFEST.sha256",
+            "agy_run.py", "agy_run.MANIFEST.sha256",
+            "qwen_run.py", "qwen_run.MANIFEST.sha256",
+        ):
+            (co / "lib" / paired).write_bytes((ROOT / "lib" / paired).read_bytes())
         shutil.copytree(ROOT / "lib" / "counter_model", co / "lib" / "counter_model")
-        for qname in ("qwen_run.py", "qwen_run.MANIFEST.sha256"):
-            (co / "lib" / qname).write_bytes((ROOT / "lib" / qname).read_bytes())
         return co
 
     checkout_a = _make_checkout("checkout-a")
@@ -1399,11 +1567,13 @@ def test_counter_model_verification_fails_closed_without_digest_tool(tmp_path: P
         dest = checkout / "scripts" / helper
         dest.write_bytes(src.read_bytes())
         dest.chmod(0o755 if os.access(src, os.X_OK) else 0o644)
-    for crname in ("claude_run.py", "claude_run.MANIFEST.sha256"):
-        (checkout / "lib" / crname).write_bytes((ROOT / "lib" / crname).read_bytes())
+    for paired in (
+        "claude_run.py", "claude_run.MANIFEST.sha256",
+        "agy_run.py", "agy_run.MANIFEST.sha256",
+        "qwen_run.py", "qwen_run.MANIFEST.sha256",
+    ):
+        (checkout / "lib" / paired).write_bytes((ROOT / "lib" / paired).read_bytes())
     shutil.copytree(ROOT / "lib" / "counter_model", checkout / "lib" / "counter_model")
-    for qname in ("qwen_run.py", "qwen_run.MANIFEST.sha256"):
-        (checkout / "lib" / qname).write_bytes((ROOT / "lib" / qname).read_bytes())
 
     # Install cleanly first while digest tools exist, then mutate adapter.py and strip digest tools.
     home = tmp_path / "home"
@@ -1459,11 +1629,13 @@ def test_external_symlinked_counter_model_dir_is_refused_by_install_and_check(tm
             dest = co / "scripts" / helper
             dest.write_bytes(src.read_bytes())
             dest.chmod(0o755 if os.access(src, os.X_OK) else 0o644)
-        for crname in ("claude_run.py", "claude_run.MANIFEST.sha256"):
-            (co / "lib" / crname).write_bytes((ROOT / "lib" / crname).read_bytes())
+        for paired in (
+            "claude_run.py", "claude_run.MANIFEST.sha256",
+            "agy_run.py", "agy_run.MANIFEST.sha256",
+            "qwen_run.py", "qwen_run.MANIFEST.sha256",
+        ):
+            (co / "lib" / paired).write_bytes((ROOT / "lib" / paired).read_bytes())
         shutil.copytree(ROOT / "lib" / "counter_model", co / "lib" / "counter_model")
-        for qname in ("qwen_run.py", "qwen_run.MANIFEST.sha256"):
-            (co / "lib" / qname).write_bytes((ROOT / "lib" / qname).read_bytes())
         return co
 
     checkout_a = _make_checkout("checkout-a")

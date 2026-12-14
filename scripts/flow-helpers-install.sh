@@ -165,6 +165,8 @@ HELPERS=(
     counter-model-receipt.py
     # The receipt writer loads its sealed data from the same directory (#2028).
     counter-model-codex-projection.json
+    # Antigravity runner for /agy:{ask,code_review,exec,status} (#2023, #2064).
+    agy-run.py
     # Local Qwen runner for /qwen:{ask,code_review,exec,status} (#2062, #2079).
     qwen-run.py
     cpp-commands-link.sh
@@ -523,6 +525,61 @@ if [[ -f "$MANIFEST_PATH" ]]; then
                 bad=$((bad + 1))
             fi
         fi
+        # Paired lib/agy_run.py integrity check for bundles carrying agy-run.py (#2064).
+        if [[ -f "$SOURCE_DIR/agy-run.py" ]]; then
+            alib_file="$SOURCE_DIR/../lib/agy_run.py"
+            alib_manifest_name="agy_run.MANIFEST.sha256"
+            alib_manifest="$SOURCE_DIR/../lib/$alib_manifest_name"
+            prov_file="$SOURCE_DIR/../PROVENANCE.md"
+            alib_expected=""
+            if [[ ! -f "$alib_manifest" ]]; then
+                echo "TAMPERED lib/$alib_manifest_name (required paired manifest absent from bundle)" >&2
+                bad=$((bad + 1))
+            else
+                while IFS= read -r lm_line; do
+                    [[ -z "$lm_line" || "$lm_line" == \#* ]] && continue
+                    lm_digest="${lm_line%%  *}"
+                    lm_name="${lm_line#*  }"
+                    [[ -n "$lm_name" ]] || continue
+                    if [[ "$lm_name" != "agy_run.py" ]]; then
+                        echo "TAMPERED lib/$lm_name (unlisted module in lib/$alib_manifest_name)" >&2
+                        bad=$((bad + 1))
+                        continue
+                    fi
+                    alib_expected="$lm_digest"
+                done < "$alib_manifest"
+            fi
+            if [[ ! -f "$alib_file" ]]; then
+                echo "TAMPERED lib/agy_run.py (required paired module absent from bundle)" >&2
+                bad=$((bad + 1))
+            else
+                if ! alib_actual="$(_digest_of "$alib_file")"; then
+                    echo "flow-helpers-install: could not compute a digest for lib/agy_run.py, so this" >&2
+                    echo "  run cannot verify the source. Nothing installed." >&2
+                    MANIFEST_STATE="digest-failed"
+                    REASON="digest-failed"
+                    emit_provenance
+                    echo "FLOW_HELPERS: unverifiable-source"
+                    exit 6
+                fi
+                if [[ -z "$alib_expected" ]]; then
+                    echo "TAMPERED lib/agy_run.py (absent from lib/$alib_manifest_name)" >&2
+                    bad=$((bad + 1))
+                elif [[ "$alib_actual" != "$alib_expected" ]]; then
+                    echo "TAMPERED lib/agy_run.py (recorded ${alib_expected:0:12}, found ${alib_actual:0:12})" >&2
+                    bad=$((bad + 1))
+                fi
+            fi
+            if [[ ! -f "$prov_file" ]] || ! grep -Fq "\`lib/agy_run.py\`" "$prov_file"; then
+                echo "TAMPERED lib/agy_run.py (absent from bundle PROVENANCE.md)" >&2
+                bad=$((bad + 1))
+            fi
+            if [[ ! -f "$prov_file" ]] || ! grep -Fq "\`lib/$alib_manifest_name\`" "$prov_file"; then
+                echo "TAMPERED lib/$alib_manifest_name (absent from bundle PROVENANCE.md)" >&2
+                bad=$((bad + 1))
+            fi
+        fi
+        # Paired lib/qwen_run.py integrity check for bundles carrying qwen-run.py (#2079).
         if [[ -f "$SOURCE_DIR/qwen-run.py" ]]; then
             qlib_dir="$SOURCE_DIR/../lib"
             qlib_manifest_name="qwen_run.MANIFEST.sha256"
@@ -1018,6 +1075,77 @@ if [[ "$MODE" == "check" ]]; then
             fi
         fi
     fi
+    # Paired lib/agy_run.py + manifest completeness for checkout and copied installs (#2064).
+    if [[ -f "$SOURCE_DIR/agy-run.py" ]]; then
+        asrc="$SOURCE_DIR/../lib/agy_run.py"
+        aman="$SOURCE_DIR/../lib/agy_run.MANIFEST.sha256"
+        if [[ ! -f "$asrc" ]]; then
+            echo "flow-helpers-install: agy-run.py requires paired lib/agy_run.py (missing in $SOURCE_DIR/../lib)" >&2
+            REASON="missing-agy-run-lib"
+            emit_provenance
+            echo "FLOW_HELPERS: error"
+            exit 2
+        fi
+        if [[ ! -f "$aman" ]]; then
+            echo "flow-helpers-install: agy-run.py requires paired lib/agy_run.MANIFEST.sha256 (missing in $SOURCE_DIR/../lib)" >&2
+            REASON="missing-agy-run-lib"
+            emit_provenance
+            echo "FLOW_HELPERS: error"
+            exit 2
+        fi
+        # Resolve the actual runtime root of the installed agy-run.py so a symlink
+        # into another checkout (whose lib/ was removed or drifted) or a copied
+        # agy-run.py (whose ~/.claude/lib/ was removed or drifted) cannot hide
+        # behind an intact SOURCE_DIR.
+        ainst_root=""
+        ainst_unresolved=0
+        if [[ -e "$TARGET_DIR/agy-run.py" ]]; then
+            ainst_resolved="$(
+                p="$TARGET_DIR/agy-run.py"
+                hops=0
+                while [[ -L "$p" && "$hops" -lt 40 ]]; do
+                    hops=$((hops + 1))
+                    t="$(readlink "$p")" || exit 1
+                    if [[ "$t" == /* ]]; then
+                        p="$t"
+                    else
+                        p="$(dirname "$p")/$t"
+                    fi
+                done
+                [[ ! -L "$p" ]] || exit 1
+                d="$(cd -P "$(dirname "$p")" 2>/dev/null && pwd -P)" || exit 1
+                printf '%s/%s\n' "$d" "$(basename "$p")"
+            )" || ainst_resolved=""
+            if [[ -n "$ainst_resolved" ]]; then
+                ainst_root="$(cd -P "$(dirname "$ainst_resolved")/.." 2>/dev/null && pwd -P)" || ainst_root=""
+            fi
+            if [[ -z "$ainst_root" ]]; then
+                ainst_unresolved=1
+            fi
+        elif [[ "$SOURCE_KIND" != "checkout" ]]; then
+            ainst_root="$HOME_DIR/.claude"
+        fi
+        if [[ "$ainst_unresolved" -eq 1 ]]; then
+            EXAMINED=$((EXAMINED + 1))
+            echo "MISSING lib/agy_run.py (could not resolve installed agy-run.py root)"
+            missing=$((missing + 1))
+        elif [[ -n "$ainst_root" ]]; then
+            for afile in agy_run.py agy_run.MANIFEST.sha256; do
+                aitem_src="$SOURCE_DIR/../lib/$afile"
+                aitem_dest="$ainst_root/lib/$afile"
+                EXAMINED=$((EXAMINED + 1))
+                if [[ ! -e "$aitem_dest" ]]; then
+                    echo "MISSING lib/$afile"
+                    missing=$((missing + 1))
+                elif ! diff -q "$aitem_src" "$aitem_dest" >/dev/null 2>&1; then
+                    echo "STALE lib/$afile (installed copy differs from source)"
+                    stale=$((stale + 1))
+                else
+                    echo "OK lib/$afile"
+                fi
+            done
+        fi
+    fi
     # Paired lib/qwen_run.py + manifest completeness for checkout and copied installs (#2079).
     if [[ -f "$SOURCE_DIR/qwen-run.py" ]]; then
         qsrc="$SOURCE_DIR/../lib/qwen_run.py"
@@ -1166,6 +1294,23 @@ if [[ "$SOURCE_KIND" != "checkout" && ( -f "$SOURCE_DIR/counter-model-receipt.py
     if ! dest_err="$(_verify_copied_dest_tree)"; then
         echo "flow-helpers-install: refusing unsafe destination ($dest_err). Nothing installed." >&2
         REASON="unsafe-destination"
+        emit_provenance
+        echo "FLOW_HELPERS: error"
+        exit 2
+    fi
+fi
+# Verify paired lib/agy_run.py + manifest completeness BEFORE mutating the target (#2064).
+if [[ -f "$SOURCE_DIR/agy-run.py" ]]; then
+    if [[ ! -f "$SOURCE_DIR/../lib/agy_run.py" ]]; then
+        echo "flow-helpers-install: agy-run.py requires paired lib/agy_run.py (missing in $SOURCE_DIR/../lib)" >&2
+        REASON="missing-agy-run-lib"
+        emit_provenance
+        echo "FLOW_HELPERS: error"
+        exit 2
+    fi
+    if [[ ! -f "$SOURCE_DIR/../lib/agy_run.MANIFEST.sha256" ]]; then
+        echo "flow-helpers-install: agy-run.py requires paired lib/agy_run.MANIFEST.sha256 (missing in $SOURCE_DIR/../lib)" >&2
+        REASON="missing-agy-run-lib"
         emit_provenance
         echo "FLOW_HELPERS: error"
         exit 2
@@ -1328,6 +1473,37 @@ if [[ "$SOURCE_KIND" != "checkout" && -f "$SOURCE_DIR/claude-run.py" ]]; then
                 changed=$((changed + 1))
             else
                 echo "flow-helpers-install: failed to copy lib/$crfile" >&2
+                REASON="copy-failed"
+                emit_provenance
+                echo "FLOW_HELPERS: error"
+                exit 2
+            fi
+        fi
+    done
+fi
+# Paired lib/agy_run.py + manifest for copied bundle/plugin installs (#2064).
+if [[ "$SOURCE_KIND" != "checkout" && -f "$SOURCE_DIR/agy-run.py" ]]; then
+    adest_dir="$HOME_DIR/.claude/lib"
+    if ! mkdir -p "$adest_dir"; then
+        echo "flow-helpers-install: cannot create $adest_dir" >&2
+        REASON="target-dir-uncreatable"
+        emit_provenance
+        echo "FLOW_HELPERS: error"
+        exit 2
+    fi
+    for afile in agy_run.py agy_run.MANIFEST.sha256; do
+        asrc="$SOURCE_DIR/../lib/$afile"
+        adest="$adest_dir/$afile"
+        EXAMINED=$((EXAMINED + 1))
+        if [[ "$FORCE" -eq 0 && -f "$adest" && ! -L "$adest" ]] && diff -q "$asrc" "$adest" >/dev/null 2>&1; then
+            echo "ok   lib/$afile (already current)"
+        else
+            rm -f "$adest"
+            if cp "$asrc" "$adest"; then
+                echo "copy lib/$afile"
+                changed=$((changed + 1))
+            else
+                echo "flow-helpers-install: failed to copy lib/$afile" >&2
                 REASON="copy-failed"
                 emit_provenance
                 echo "FLOW_HELPERS: error"

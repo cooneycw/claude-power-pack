@@ -1,0 +1,1 @@
+{"case":"bad-exec-version-mismatch","subcommand":"exec","scenario":{"version":"9.9.9"},"refusal":"not the pinned 1.5.30","witness":"no-model-run"}
