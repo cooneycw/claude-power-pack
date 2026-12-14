@@ -1813,10 +1813,16 @@ def _adapter(args: argparse.Namespace, role: str) -> tuple[list[str], dict, list
         *sorted(registry.selector_kinds()),
     )))
     selectors = [(kind, getattr(args, f"{role}_{kind}", None)) for kind in selector_order]
-    selected = [(kind, value) for kind, value in selectors if value is not None]
-    for kind, value in selected:
+    selected: list[tuple[str, Any]] = []
+    for kind, value in selectors:
+        if value is None:
+            continue
         if isinstance(value, str) and not value.strip():
+            # Built-in shell wrappers pass `--implementer-session-id ""` when the env var is empty (#1472).
+            if role == "implementer" and kind in ("session_id", "thread_id"):
+                continue
             raise EvidenceUnknown(f"{role} evidence selector {kind!r} must be non-empty")
+        selected.append((kind, value))
     if not selected and role == "implementer":
         runtime, ident, error = _implementer_source(args)
         if error:
@@ -3670,13 +3676,9 @@ def _implementer_source(args: argparse.Namespace) -> tuple[str, str, str | None]
     is refused, and the refusal names the exact flag for each side. Neither set
     is refused too: an identity is derived, never assumed.
     """
-    if args.implementer_session_id is not None:
-        if not str(args.implementer_session_id).strip():
-            return "", "", "--implementer-session-id must be non-empty"
+    if args.implementer_session_id:
         return "claude", args.implementer_session_id, None
-    if args.implementer_thread_id is not None:
-        if not str(args.implementer_thread_id).strip():
-            return "", "", "--implementer-thread-id must be non-empty"
+    if args.implementer_thread_id:
         return "codex", args.implementer_thread_id, None
     claude_id = os.environ.get("CLAUDE_CODE_SESSION_ID", "").strip()
     codex_id = os.environ.get("CODEX_THREAD_ID", "").strip()
@@ -4569,6 +4571,10 @@ def main(argv: list[str] | None = None) -> int:
                 if val is None:
                     continue
                 if isinstance(val, str) and not val.strip():
+                    # Built-in shell wrappers pass `--implementer-session-id ""` / `--implementer-thread-id ""`
+                    # when the env var is unset (#1472); registered custom & reviewer selectors never inherit env.
+                    if role == "implementer" and kind in ("session_id", "thread_id"):
+                        continue
                     ap.error(f"--{role}-{kind.replace('_', '-')} must be non-empty")
                 supplied.append(val)
             if len(supplied) > 1:
