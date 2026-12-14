@@ -2337,6 +2337,7 @@ def test_antigravity_skill_sync_host_check_init_failures_emit_exit_4_json(tmp_pa
     # Subcase B: git missing from PATH.
     empty_bin = tmp_path / "empty-bin"
     empty_bin.mkdir()
+    assert shutil.which("git", path=str(empty_bin)) is None
     home = tmp_path / "home"
     home.mkdir()
     proc_nogit = subprocess.run(
@@ -2418,4 +2419,64 @@ def test_status_md_step_8b_preserves_env_and_detects_receipt_selection(
     assert proc_receipt.returncode == 0, proc_receipt.stderr
     assert "DRIFT (absent):" in proc_receipt.stdout, proc_receipt.stdout
     assert "INSTALL_DRIFT: drift" in proc_receipt.stdout
+
+    # Case 3: dict-typed capabilities ({"antigravity": False}) must NOT falsely select AGY.
+    proj_dict_caps = tmp_path / "proj-dict-caps"
+    (proj_dict_caps / ".claude").mkdir(parents=True)
+    (proj_dict_caps / ".claude" / "cpp-install.json").write_text(
+        json.dumps(
+            {
+                "schema": 2,
+                "selected": {"capabilities": {"antigravity": False}, "requested": {"antigravity": False}},
+            }
+        ),
+        encoding="utf-8",
+    )
+    proc_dict = subprocess.run(
+        ["bash", "-c", step_block],
+        cwd=proj_dict_caps,
+        env=env_receipt,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc_dict.returncode == 0, proc_dict.stderr
+    assert "not installed or unselected" in proc_dict.stdout, proc_dict.stdout
+    assert "INSTALL_DRIFT: ok" in proc_dict.stdout, proc_dict.stdout
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git is required")
+def test_agy_option_b_tmpdir_inside_managed_package_causes_no_false_drift(
+    source: Path, tmp_path: Path
+) -> None:
+    """Issue #1892: pointing TMPDIR inside a managed AGY package writes no temp files and stays current."""
+    checkout = _prepare_agy_source(source, tmp_path)
+    home = tmp_path / "home"
+    home.mkdir()
+    _install_agy(checkout, home)
+    managed_pkg = home / ".gemini" / "config" / "skills" / "boot"
+    before = sorted(p.name for p in managed_pkg.iterdir())
+    ext_cwd = tmp_path / "ext"
+    ext_cwd.mkdir()
+
+    env = {
+        "PATH": os.environ["PATH"],
+        "HOME": str(home),
+        "TMPDIR": str(managed_pkg),
+        "CPP_INSTALL_DRIFT_HOME": str(home),
+        "CPP_INSTALL_DRIFT_CHECKOUT": str(checkout),
+    }
+    proc = subprocess.run(
+        ["bash", str(SCRIPT), "--json"],
+        cwd=ext_cwd,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr
+    payload = json.loads(proc.stdout)
+    assert payload["verdict"] == "ok", payload
+    assert payload["antigravity_skills"]["state"] == "current", payload
+    assert sorted(p.name for p in managed_pkg.iterdir()) == before
 

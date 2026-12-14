@@ -144,12 +144,10 @@ set -uo pipefail
 # removed here too: a second `trap ... EXIT` further down would REPLACE this
 # one and silently drop the exit trailer.
 CODEX_EXPECT_TMP=""
-AGY_OUTPUT_TMP=""
 # shellcheck disable=SC2317  # invoked only from the EXIT trap below
 on_exit() {
     local rc=$?
     [ -n "$CODEX_EXPECT_TMP" ] && rm -rf "$CODEX_EXPECT_TMP"
-    [ -n "$AGY_OUTPUT_TMP" ] && rm -f "$AGY_OUTPUT_TMP"
     printf "INSTALL_DRIFT_EXIT=%d\n" "$rc" >&2
 }
 trap on_exit EXIT
@@ -268,13 +266,11 @@ AGY_SKILLS_REASON="no managed installation selected"
 AGY_SKILLS_CONFLICT_LINES=""
 AGY_SKILLS_JSON='{"state":"not-applicable","selected":false,"root":null,"revision":"","expected_packages":0,"expected_members":0,"examined_members":0,"conflicts":[],"reason":"no managed installation selected","coverage":"antigravity-host-unexamined"}'
 if [ -n "$HOME_DIR" ] && [ -f "$CHECKOUT/scripts/antigravity-skill-sync.py" ] && command -v python3 >/dev/null 2>&1; then
-    AGY_OUTPUT_TMP="$(mktemp 2>/dev/null || true)"
-    if [ -n "$AGY_OUTPUT_TMP" ]; then
-        python3 -B "$CHECKOUT/scripts/antigravity-skill-sync.py" --host-check \
-            --source-root "$CHECKOUT" --home "$HOME_DIR" --selected "$AGY_SELECTED" --json \
-            >"$AGY_OUTPUT_TMP" 2>/dev/null
-        agy_rc=$?
-        agy_parsed="$(python3 -c '
+    agy_output="$(python3 -B "$CHECKOUT/scripts/antigravity-skill-sync.py" --host-check \
+        --source-root "$CHECKOUT" --home "$HOME_DIR" --selected "$AGY_SELECTED" --json 2>/dev/null)"
+    agy_rc=$?
+    # Pipe via bash builtin printf to stdin (zero temp files under TMPDIR and no CLI ARG_MAX limit).
+    agy_parsed="$(printf '%s' "$agy_output" | python3 -c '
 import json, sys
 rc = int(sys.argv[1])
 root = sys.argv[2]
@@ -362,12 +358,7 @@ except Exception:
         "reason": f"invalid or unparseable antigravity drift output (exit {rc})",
         "coverage": "antigravity-host-unexamined",
     })
-' "$agy_rc" "$AGY_SKILLS_DIR" "$AGY_SELECTED" <"$AGY_OUTPUT_TMP" 2>/dev/null || true)"
-        rm -f "$AGY_OUTPUT_TMP"
-        AGY_OUTPUT_TMP=""
-    else
-        agy_parsed=""
-    fi
+' "$agy_rc" "$AGY_SKILLS_DIR" "$AGY_SELECTED" 2>/dev/null || true)"
     if [ -n "$agy_parsed" ]; then
         AGY_SKILLS_JSON="$(printf '%s\n' "$agy_parsed" | sed -n '1p')"
         AGY_SKILLS_STATE="$(printf '%s\n' "$agy_parsed" | sed -n '2p')"

@@ -197,17 +197,16 @@ def main() -> int:
             print("AGY_DRIFT_CONTROL: unavailable - pristine case did not report verified current")
             return 2
         if scenario == "absent-unselected":
-            human_ok = (
-                "not installed or unselected" in agy_section and "current:" not in agy_section
-            ) if agy_section else True
             if (
                 state == "not-applicable"
                 and agy.get("selected") is False
                 and verdict in ("ok", "skipped")
                 and ("INSTALL_DRIFT: ok" in report or "INSTALL_DRIFT: skipped" in report)
+                and bool(agy_section)
+                and "not installed or unselected" in agy_section
+                and "current:" not in agy_section
                 and "DRIFT (" not in agy_section
                 and "UNKNOWN:" not in agy_section
-                and human_ok
             ):
                 print("AGY_DRIFT_CONTROL: GOOD")
                 return 0

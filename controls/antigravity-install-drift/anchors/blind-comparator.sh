@@ -26,7 +26,8 @@ else
     if [ "$MODE" = "json" ]; then
         printf '{"verdict":"skipped","reason":"not installed","antigravity_skills":{"state":"not-applicable","selected":false,"root":"%s","revision":"","expected_packages":0,"expected_members":0,"examined_members":0,"conflicts":[],"reason":"no managed installation selected","coverage":"blind-anchor"}}\n' "$AGY_DIR"
     else
-        echo "install-drift: no installed skills"
+        echo "  antigravity skills $AGY_DIR"
+        echo "    not installed or unselected (Option B loose skills root)"
         echo "INSTALL_DRIFT: skipped"
     fi
 fi

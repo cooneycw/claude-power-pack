@@ -62,7 +62,7 @@
       "sha": "n/a",
       "origin": "scripts/install-drift.sh",
       "path": "anchors/blind-comparator.sh",
-      "sha256": "4a6255b70d8bc052cb4f3b6c62d39fcae2ba02f8921cd1a351e08bf961cce517",
+      "sha256": "99d631cb1065ea63108dfd68facee25a35e5bad9e110a97c9f6500037e60368c",
       "why": "Constructed blind comparator that checks only whether ~/.gemini/config/skills exists and blindly reports current (or not-applicable when absent) without comparing file sets, bytes, POSIX modes, package membership, or ownership. It agrees on healthy/absent inputs and misses every known-bad and unknown case."
     }
   ]
