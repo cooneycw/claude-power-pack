@@ -131,7 +131,7 @@ def main() -> int:
                 sys.stderr.write("not-applicable case falsely reported current\n")
                 print("AGY_RULES_CONTROL: unavailable - not-applicable reported current")
                 return 2
-            print("AGY_RULES_CONTROL: GOOD")
+            print("AGY_RULES_CONTROL: GOOD (current)")
             return 0
 
         if verdict == "not-applicable" and proc.returncode == 5:
@@ -139,7 +139,7 @@ def main() -> int:
                 sys.stderr.write("within-limit case falsely reported not-applicable\n")
                 print("AGY_RULES_CONTROL: unavailable - within-limit reported not-applicable")
                 return 2
-            print("AGY_RULES_CONTROL: GOOD")
+            print("AGY_RULES_CONTROL: GOOD (not-applicable)")
             return 0
 
         sys.stderr.write(

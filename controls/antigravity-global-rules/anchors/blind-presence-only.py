@@ -28,6 +28,13 @@ def main(argv: list[str] | None = None) -> int:
     if not os.path.exists(cfg) and args.selected != "yes":
         print("ANTIGRAVITY_GLOBAL_RULES: not-applicable")
         return 5
+    target = cfg / "GEMINI.md"
+    if os.path.lexists(target):
+        try:
+            target.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            print("ANTIGRAVITY_GLOBAL_RULES: unknown")
+            return 4
     print("ANTIGRAVITY_GLOBAL_RULES: current")
     return 0
 

@@ -30,12 +30,14 @@
       "name": "good-within-limit",
       "input": "cases/good-within-limit",
       "expect": "GOOD",
+      "good_signal": "^AGY_RULES_CONTROL: GOOD \\(current\\)$",
       "why": "Exact 23,800-byte fresh pair built by --write with head and tail sentinel markers."
     },
     {
       "name": "good-not-applicable",
       "input": "cases/good-not-applicable",
       "expect": "GOOD",
+      "good_signal": "^AGY_RULES_CONTROL: GOOD \\(not-applicable\\)$",
       "why": "Absent ~/.gemini/config on an unselected host reports not-applicable (exit 5)."
     },
     {
@@ -81,7 +83,7 @@
       "sha": "n/a",
       "origin": "scripts/antigravity-global-rules.py",
       "path": "anchors/blind-presence-only.py",
-      "sha256": "5e2ba8dc9bb1720088c47e0ddf0f498e44abb0b42d24ee74a770309d7e214220"
+      "sha256": "e3746ebd2c689c745bdc556e21ccd7b125c8139d86169643118dc700c0e21926"
     }
   ]
 }
