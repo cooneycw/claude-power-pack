@@ -145,6 +145,10 @@ Answer in exactly this shape:
 class Refused(Exception):
     """The run cannot produce an answer; nothing is claimed."""
 
+    def __init__(self, message: str, *, egress_disclosed: bool = False) -> None:
+        super().__init__(message)
+        self.egress_disclosed = egress_disclosed
+
 
 @dataclass
 class RunResult:
@@ -356,10 +360,13 @@ def parse_stream(stdout: str) -> dict:
             continue
         try:
             event = json.loads(line)
-        except json.JSONDecodeError:
+        except (json.JSONDecodeError, ValueError, RecursionError):
             raise Refused("agy stream is not JSON lines") from None
-        if not isinstance(event, dict) or event.get("event") not in STREAM_EVENTS \
-                or not isinstance(event.get(event.get("event")), dict):
+        if not isinstance(event, dict):
+            raise Refused(f"agy stream has an unrecognised event: {line[:120]}")
+        kind = event.get("event")
+        if not isinstance(kind, str) or kind not in STREAM_EVENTS \
+                or not isinstance(event.get(kind), dict):
             raise Refused(f"agy stream has an unrecognised event: {line[:120]}")
         events.append(event)
     if not events or events[0]["event"] != "init":
@@ -373,7 +380,7 @@ def parse_stream(stdout: str) -> dict:
     cid = events[0].get("conversation_id")
     if not isinstance(cid, str) or not cid:
         raise Refused("agy init event names no conversation")
-    history: dict[int, list[tuple[str, object]]] = {}
+    history: dict[int, list[tuple[str, str]]] = {}
     for event in events:
         body = event[event["event"]]
         named = body.get("conversation_id", event.get("conversation_id"))
@@ -382,16 +389,21 @@ def parse_stream(stdout: str) -> dict:
         if event["event"] != "step_update":
             continue
         step_type, name = body.get("step_type"), body.get("tool_name")
-        if step_type in TEXT_STEP_TYPES and not name:
+        if not isinstance(step_type, str):
+            raise Refused(f"agy step of unrecognised type {step_type!r}")
+        if step_type in TEXT_STEP_TYPES and (name is None or name == ""):
             continue
-        if step_type not in TOOL_STEP_TYPES and not name:
+        if step_type not in TOOL_STEP_TYPES and (name is None or name == ""):
             raise Refused(f"agy step of unrecognised type {step_type!r}")
         if not isinstance(name, str) or not name:
             raise Refused(f"agy {step_type} step {body.get('step_index')!r} names no tool")
         index = body.get("step_index")
         if not isinstance(index, int) or isinstance(index, bool):
             raise Refused(f"agy tool step for {name!r} has no step index")
-        history.setdefault(index, []).append((name, body.get("state")))
+        state = body.get("state")
+        if not isinstance(state, str):
+            raise Refused(f"agy tool step for {name!r} has invalid state {state!r}")
+        history.setdefault(index, []).append((name, state))
     # EVERY terminal update is kept: a later update can never erase an earlier
     # completion, and one index cannot report two different tools.
     tools, unfinished = [], []
@@ -422,7 +434,7 @@ def observed_egress(stdout: str) -> list[str]:
     for line in stdout.splitlines():
         try:
             event = json.loads(line)
-        except (json.JSONDecodeError, ValueError):
+        except (json.JSONDecodeError, ValueError, RecursionError):
             continue
         step = event.get("step_update") if isinstance(event, dict) else None
         if isinstance(step, dict) and step.get("state") == "DONE" \
@@ -450,24 +462,63 @@ def repo_root(path: Path) -> Path:
     return Path(_git(path, "rev-parse", "--show-toplevel").strip()).resolve()
 
 
+def _protected_dirs(root: Path) -> set[Path]:
+    """Worktree top level plus its resolved git dir and common git dir (#2055).
+
+    A linked worktree's git dir and the common git dir live outside its top
+    level, and a write into any of them modifies repository state.
+    """
+    resolved = root.resolve()
+    protected = {resolved}
+    for flag in ("--absolute-git-dir", "--git-common-dir"):
+        named = Path(_git(resolved, "rev-parse", flag).strip())
+        protected.add((named if named.is_absolute() else resolved / named).resolve())
+    return protected
+
+
+def _inside_any(path: Path, guarded: set[Path]) -> bool:
+    return any(path == target or target in path.parents for target in guarded)
+
+
+def _candidate_resolutions(candidate: str) -> tuple[Path, Path]:
+    """Both physical (symlink-first) and lexical-first (tempfile abspath/normpath) targets.
+
+    Python's tempfile._candidate_tempdir_list() calls os.path.abspath() (which collapses
+    `..` lexically before resolving symlinks), while Path.resolve() resolves symlinks
+    before `..`. Checking both forms prevents a symlink+`..` candidate from slipping
+    past the guard and probing inside git metadata (#2055).
+    """
+    try:
+        physical = Path(candidate).resolve()
+        lexical = Path(os.path.realpath(os.path.normpath(os.path.abspath(candidate))))
+    except (OSError, RuntimeError) as error:
+        raise Refused(f"the temporary directory {candidate} is unusable: {error}") from None
+    return physical, lexical
+
+
 def scratch_parent(root: Path) -> Path:
-    """The temp parent, resolved, and never inside the checkout (TMPDIR may point there).
+    """The temp parent, resolved, and never inside the checkout or its git metadata.
 
     The candidates are checked BEFORE tempfile.gettempdir(), which writes a probe
     file into the first usable candidate on first use.
     """
-    def inside(path: Path) -> bool:
-        return path == root or root in path.parents
-
+    protected = _protected_dirs(root)
     candidates = [tempfile.tempdir] + [os.environ.get(n) for n in ("TMPDIR", "TEMP", "TMP")]
     for candidate in candidates:
-        if candidate and inside(Path(candidate).resolve()):
-            raise Refused(f"the temporary directory {candidate} is inside the checkout; "
-                          "set TMPDIR outside it")
+        if not candidate:
+            continue
+        for resolved in _candidate_resolutions(candidate):
+            if _inside_any(resolved, protected):
+                raise Refused(
+                    f"the temporary directory {candidate} is inside the checkout or its "
+                    "git metadata; set TMPDIR outside it"
+                )
     parent = Path(tempfile.gettempdir()).resolve()
-    if inside(parent):
-        raise Refused(f"the temporary directory {parent} is inside the checkout; "
-                      "set TMPDIR outside it")
+    if _inside_any(parent, protected):
+        raise Refused(
+            f"the temporary directory {parent} is inside the checkout or its "
+            "git metadata; set TMPDIR outside it"
+        )
     return parent
 
 
@@ -496,9 +547,13 @@ def run(plan: Plan, parent_env: dict[str, str] | None = None) -> RunResult:
         # judging) still carries a completed web search: the egress happened.
         if "stdout" not in seen:
             raise
+        egress_observed = "search_web" in observed_egress(seen["stdout"])
+        already_disclosed = isinstance(failure, Refused) and failure.egress_disclosed
         message = str(failure) if isinstance(failure, Refused) \
             else f"failed after the agy run: {failure}"
-        raise Refused(message + _egress_note(seen["stdout"], message)) from None
+        note = _egress_note(egress_observed, already_disclosed=already_disclosed)
+        raise Refused(message + note,
+                      egress_disclosed=already_disclosed or bool(note)) from None
 
 
 def _launch_and_judge(plan: Plan, agy: str, env: dict[str, str], parent: Path, root: Path,
@@ -534,8 +589,10 @@ def _launch_and_judge(plan: Plan, agy: str, env: dict[str, str], parent: Path, r
                 partial = expired.stdout or ""
                 if isinstance(partial, bytes):
                     partial = partial.decode(errors="replace")
+                egress_observed = "search_web" in observed_egress(partial)
                 raise Refused("agy did not finish within the time limit"
-                              + _egress_note(partial)) from None
+                              + _egress_note(egress_observed),
+                              egress_disclosed=egress_observed) from None
             seen["stdout"] = proc.stdout
             snap_after = tree_fingerprint(workspace)
         finally:
@@ -553,8 +610,8 @@ def _launch_and_judge(plan: Plan, agy: str, env: dict[str, str], parent: Path, r
                   version, extra, omitted)
 
 
-def _egress_note(stdout: str, already: str = "") -> str:
-    if "search_web" in observed_egress(stdout) and "EGRESS" not in already:
+def _egress_note(egress_observed: bool, *, already_disclosed: bool = False) -> str:
+    if egress_observed and not already_disclosed:
         return "; also search_web: " + UNDENIABLE_TOOLS["search_web"]
     return ""
 
@@ -577,11 +634,16 @@ def _judge(plan: Plan, proc: subprocess.CompletedProcess, root: Path, head: str,
     if mode != EXPECTED_PERMISSION_MODE:
         problems.append(f"permission_mode is {mode!r}, not {EXPECTED_PERMISSION_MODE!r} "
                         "(flags or settings changed agy's approval policy)")
+    egress_disclosed = False
     if "stream" in plan.layers:
-        problems.extend(stream_violations(facts["tools"]))
+        violations = stream_violations(facts["tools"])
+        egress_disclosed = any(t["name"] == "search_web" and t["state"] == "DONE"
+                               for t in facts["tools"])
+        problems.extend(violations)
     if problems:
         seen = ", ".join(f"{t['name']}:{t['state']}" for t in facts["tools"]) or "none"
-        raise Refused("; ".join(problems) + f" [tools seen: {seen}]")
+        raise Refused("; ".join(problems) + f" [tools seen: {seen}]",
+                      egress_disclosed=egress_disclosed)
     result = facts["result"]
     if result.get("status") != "SUCCESS":
         raise Refused(f"agy result status {result.get('status')!r}")
@@ -620,16 +682,10 @@ def check_output(output: Path, root: Path) -> tuple[Path, str]:
         parent = output.parent.resolve(strict=True)
     except OSError as error:
         raise Refused(f"--output directory is unusable: {error}") from None
-    # The worktree AND its git metadata: a linked worktree's git dir and the common
-    # git dir live outside its top level, and a write there changes git state.
-    protected = {root.resolve()}
-    for flag in ("--absolute-git-dir", "--git-common-dir"):
-        named = Path(_git(root, "rev-parse", flag).strip())
-        protected.add((named if named.is_absolute() else root / named).resolve())
-    for guarded in protected:
-        if parent == guarded or guarded in parent.parents:
-            raise Refused(f"--output {output} is inside the checkout or its git metadata; "
-                          "choose a path outside it")
+    protected = _protected_dirs(root)
+    if _inside_any(parent, protected):
+        raise Refused(f"--output {output} is inside the checkout or its git metadata; "
+                      "choose a path outside it")
     return parent, name
 
 
