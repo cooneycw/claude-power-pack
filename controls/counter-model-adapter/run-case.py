@@ -136,7 +136,7 @@ class _UnavailableAdapter:
 
 def _write_claude_fixture(base: Path, session_id: str) -> Path:
     projects = base / "claude"
-    project = projects / "-home-fixture-project"
+    project = projects / "-home-user-project"
     project.mkdir(parents=True)
     lines = [
         json.dumps({"type": "user", "message": {"role": "user", "content": "implement change"}}),

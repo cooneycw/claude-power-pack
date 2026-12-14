@@ -87,11 +87,11 @@
     "sources": [
       {
         "bytes": 737,
-        "path": "-home-fixture-project/rev-claude-1.jsonl",
+        "path": "-home-user-project/rev-claude-1.jsonl",
         "sha256": "c5835a39cf346be00f0bbbd92930cae9f3edc0b15cf646ddff205bf77d5373e7"
       }
     ],
-    "transcript": "-home-fixture-project/rev-claude-1.jsonl"
+    "transcript": "-home-user-project/rev-claude-1.jsonl"
   },
   "schema": 5,
   "scope": "full",

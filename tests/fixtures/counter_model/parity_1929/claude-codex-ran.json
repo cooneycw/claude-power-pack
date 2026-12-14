@@ -30,11 +30,11 @@
     "sources": [
       {
         "bytes": 119,
-        "path": "-home-fixture-project/impl-claude-1.jsonl",
+        "path": "-home-user-project/impl-claude-1.jsonl",
         "sha256": "fba979292608f0d951cb517dd6ab00fc3a495cac497b48923597ec51abfd940b"
       }
     ],
-    "transcript": "-home-fixture-project/impl-claude-1.jsonl"
+    "transcript": "-home-user-project/impl-claude-1.jsonl"
   },
   "issue": "1929",
   "local_credentials": "unknown",

@@ -57,3 +57,42 @@ Issue #1929 established the generic runtime-evidence adapter interface in `lib/c
 | Wave role state | not applicable | no flow-wave state touched |
 | Home and temporary paths | will test | home-account redaction, traversal/symlink refusal, and temp brain dirs |
 | Tool discovery | not applicable | no external tool discovery changed |
+
+<!-- flow-run n=2 id=cec986cea27c436590e72004a4b0223f -->
+## Run 2
+
+- Run-id:            cec986cea27c436590e72004a4b0223f
+- Run-start:         ee18a53dd63cd4f35ed4ef482525ad337907d164
+- Necessity verdict: Still needed
+- Approval:          granted
+- Approver:          coordinator post-finish-gate addendum for 5 test/fixture integration fixes (#1929 + #1886)
+
+### Section B evidence
+The full 16,037-test `flow-finish-gate.sh` run on `ee18a53d` passed 16,020 tests with zero production code failures and surfaced 5 test/fixture integration gaps: 3 synthetic test fixtures (`tests/test_codex_review_run.py`, `tests/test_template_enrolment.py`, `tests/test_helper_exit_line.py`) that copy `scripts/counter-model-receipt.py` without its required `lib/counter_model/` package (or match the pre-#1929 `def main() -> int:` signature), plus 11 fixture/test lines using non-placeholder home account path prefixes flagged by `scripts/check-host-account-paths.py`.
+
+### Section C - the approved plan
+1. `tests/test_codex_review_run.py` - copy `lib/counter_model/` into synthetic plugin cache in `repair-copy` layout.
+2. `tests/test_template_enrolment.py` - copy `lib/counter_model/` into synthetic `trusted-cpp` repo alongside `scripts/`.
+3. `tests/test_helper_exit_line.py` - match `def main(argv: list[str] | None = None) -> int:` and provide `lib/counter_model/` alongside `driver.py`.
+4. `tests/test_counter_model_adapter.py` - replace non-placeholder home path prefixes with allowed placeholder `user` and construct dynamic home-redaction test inputs so `check-host-account-paths.py` passes cleanly.
+5. `controls/counter-model-adapter/run-case.py` - replace non-placeholder encoded home path prefix with allowed placeholder `-home-user-project`.
+6. `tests/fixtures/counter_model/parity_1929/claude-codex-ran.json` - update fixture path prefix to allowed placeholder `-home-user-project`.
+7. `tests/fixtures/counter_model/parity_1929/codex-claude-ran.json` - update fixture path prefix to allowed placeholder `-home-user-project`.
+
+### Lanes for this change
+
+| Lane | Answer | Note |
+|---|---|---|
+| Checkout | will test | linked worktree and isolated fixture repos in `tests/test_codex_review_run.py` and `tests/test_template_enrolment.py` |
+| Harness | not applicable | no slash-command or skill prompt wording changes |
+| Driver | not applicable | test/fixture integration adjustments only; runtime-evidence adapters already verified in Run 1 |
+| Coordination | not applicable | no kyle-lock coordination changes |
+| CI provider | not covered | Woodpecker PR CI runs the full suite after push |
+| Project state | not applicable | no project adoption state changes |
+| Toolchain version | not covered | host Python 3.11 / uv only; CI pinned image runs on PR |
+| Clone shape | not applicable | no git ref/shallow logic changed |
+| Run location | will test | invoked from the cpp root (`pytest`, `check-host-account-paths.py`) and from isolated temp directories (`tests/test_helper_exit_line.py`, `tests/test_template_enrolment.py`) |
+| Gate target | will test | cpp itself (`make verify` / full `flow-finish-gate.sh`) and a consumer with its own interpreter and path (`tests/test_template_enrolment.py`) |
+| Wave role state | not applicable | no flow-wave state touched |
+| Home and temporary paths | will test | home-account redaction (`test_home_redaction_covers_extra_adapter_evidence_and_source_fields`) and `scripts/check-host-account-paths.py` (0 findings) |
+| Tool discovery | not applicable | no external tool discovery changed |

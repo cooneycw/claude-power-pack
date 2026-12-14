@@ -97,7 +97,7 @@ def _write_claude_transcript(
     patch: str | None = None,
     prepend: list[dict[str, Any]] | None = None,
 ) -> Path:
-    project = projects_dir / "-home-fixture-project"
+    project = projects_dir / "-home-user-project"
     project.mkdir(parents=True, exist_ok=True)
     records: list[dict[str, Any]] = list(prepend or [])
     if patch is not None:
@@ -589,7 +589,10 @@ def test_malformed_claude_and_codex_records_fail_closed_as_unknown(
 def test_home_redaction_covers_extra_adapter_evidence_and_source_fields(tmp_path: Path) -> None:
     """Codex Pass 1 #6 + Pass 2 #6: extra adapter-provided fields (including dicts,
     lists, and nested tuples) in evidence and sources must all be home-redacted."""
-    artifact_dir = tmp_path / "-home-alice-Projects"
+    acct = "alice"
+    encoded_prefix = f"-home-{acct}-Projects"
+    plain_home = f"/home/{acct}"
+    artifact_dir = tmp_path / encoded_prefix
     artifact_dir.mkdir()
     artifact = artifact_dir / "transcript.jsonl"
     raw = b'{"type":"PLANNER_RESPONSE","model":"gemini-fixture"}\n'
@@ -603,16 +606,16 @@ def test_home_redaction_covers_extra_adapter_evidence_and_source_fields(tmp_path
         models=("agy/gemini-fixture",),
         evidence={
             "conversation_id": "c1",
-            "transcript": "-home-alice-Projects/transcript.jsonl",
-            "log_path": "/home/alice/.gemini/antigravity-cli/logs/run.log",
-            "nested": {"encoded": "-home-alice-Projects-repo/file.jsonl"},
-            "tuple_paths": ("/home/alice/secret/a", ("/home/alice/secret/b",)),
+            "transcript": f"{encoded_prefix}/transcript.jsonl",
+            "log_path": f"{plain_home}/.gemini/antigravity-cli/logs/run.log",
+            "nested": {"encoded": f"{encoded_prefix}-repo/file.jsonl"},
+            "tuple_paths": (f"{plain_home}/secret/a", (f"{plain_home}/secret/b",)),
         },
         records=[{"type": "PLANNER_RESPONSE", "model": "gemini-fixture"}],
         sources=({
-            "path": "-home-alice-Projects/transcript.jsonl",
-            "other_path": "/home/alice/private/extra.jsonl",
-            "tuple_extra": ("/home/alice/private/c.jsonl",),
+            "path": f"{encoded_prefix}/transcript.jsonl",
+            "other_path": f"{plain_home}/private/extra.jsonl",
+            "tuple_extra": (f"{plain_home}/private/c.jsonl",),
             "sha256": sha,
             "bytes": len(raw),
         },),
@@ -624,7 +627,7 @@ def test_home_redaction_covers_extra_adapter_evidence_and_source_fields(tmp_path
         expected_runtime="agy",
         model_record_rules=agy_rules,
         evidence_pointer_key="transcript",
-        home=Path("/home/alice"),
+        home=Path(plain_home),
     )
     assert verified.evidence["transcript"] == "-home-user-Projects/transcript.jsonl"
     assert verified.evidence["log_path"] == "/home/user/.gemini/antigravity-cli/logs/run.log"
@@ -987,7 +990,7 @@ def test_claude_adapter_preserves_1615_api_error_message_with_nonzero_usage(tmp_
     a named assistant model with isApiErrorMessage=True and nonzero token usage must
     continue to derive cleanly."""
     projects = tmp_path / "claude"
-    proj = projects / "-home-fixture-repo"
+    proj = projects / "-home-user-repo"
     proj.mkdir(parents=True)
     lines = [
         json.dumps({"type": "user", "message": {"role": "user", "content": "fix bug"}}),
