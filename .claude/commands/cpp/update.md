@@ -701,9 +701,12 @@ Never fall back to a legacy writer after a refusal or unavailable result.
 
 The parent and pinned child use the same Python interpreter. Claude links and
 Codex require only the standard library; selected Claude topics and AGY require
-PyYAML and report their own named UNAVAILABLE result if it is absent. Keep the
-full source revision for the final summary guard. Execute the checkout entry,
-never a personal file preserved at an installed helper path.
+PyYAML and report their own named UNAVAILABLE result if it is absent. Adopted
+Antigravity Option B skills, global rules (`GEMINI.md`), and MCP checks flow
+through this single `scripts/cpp-host-update.py` entry (no separate per-CLI AGY
+update block). Keep the full source revision for the final summary guard.
+Execute the checkout entry, never a personal file preserved at an installed
+helper path.
 
 ```bash
 # CPP_SHARED_REFRESH
@@ -2081,10 +2084,11 @@ Managed skills were handled once in Step5a. This step retains the separate
 memory-harness installer and retired-surface review. Failures warn and continue
 with their own verdict; they do not replace the managed-component report.
 
-**7.9a - Read the shared Codex result.** Step5a already refreshed existing
-managed Codex copies at the bound revision. Use that row's actual state and
-counts; no separate installer runs here. A Codex executable alone does not
-select an absent install. Explicit installation remains `/cpp:init` work.
+**7.9a - Read shared Codex and Antigravity results.** Step5a already refreshed
+existing managed Codex and Antigravity copies at the bound revision. Use those
+rows' actual state and counts; no separate installer runs here. CLI presence
+alone does not select an absent install; explicit installation belongs to
+`/cpp:init`.
 
 **7.9b - Wire the common-memory harness.** `scripts/install-memory-harness.sh`
 has always advertised itself as safe to re-run from `/cpp:update`, and nothing
@@ -2329,27 +2333,14 @@ Run /cpp:status for full installation details.
 - Step 5d refreshes already-present Tier 6/7 harnesses and re-merges the Gemma
   provider and agent profile, but never installs an absent tier. The re-merge
   keeps the `gemma-implementer` mechanical fence from going stale (issue #754)
-- A harness upgrade reports the VERSION TRANSITION, never the install command's
-  exit code (issue #1022), through `scripts/npm-global-upgrade.sh`. npm resolves
-  `latest` down to the newest engine-compatible release and exits 0, so a host
-  whose node is too old installs the version it already had and the old step
-  called that "Tier 6 refreshed". The helper's five findings - `capped`,
-  `not-upgraded`, `failed`, `unknown`, and the two clean verdicts `upgraded` and
-  `current` - each carry a committed case in `controls/npm-global-upgrade/`
+- A harness upgrade reports the VERSION TRANSITION, never the install exit code
+  (issue #1022), via `scripts/npm-global-upgrade.sh` (`capped`, `not-upgraded`,
+  `failed`, `unknown`, `upgraded`, `current`; cases in `controls/npm-global-upgrade/`).
 - Retired-surface teardown is per-surface, user-confirmed, marker-gated, and
-  REVERSIBLE - files are moved to a timestamped sibling directory, never deleted
-- Step 7.10 names retired CPP marketplace cache families (#622/#662) and points
-  at `/plugin uninstall <family>@cpp`; it is informational until #663 restores
-  the canonical symlink tier
-- Orphaned legacy systemd units such as `mcp-coordination` are flagged for teardown
-- Orphaned Docker MCP infra (Step 6c/7) - a container, `mcp-<name>:*` image, or
-  `claude`/`codex mcp` registration left behind after a server is retired from CPP
-  (including the `mcp-second-opinion`/`aws-secrets-agent` containers retired in #469)
-  - is detected via the curated `.claude/deprecated-mcps.yaml` list and torn down
-  per-server with confirmation, keeping a newest-image restore point unless prune-all
-  is chosen. Driven by `scripts/mcp-drift.py`; a user's own custom MCP registration
-  (and the valid new `second-opinion` registration) is never flagged or removed
-- mcp-evaluate is recognized as deprecated and flagged for legacy teardown if installed
-  (the subproject was removed from CPP in #943; the teardown stays because a host
-  that installed its systemd unit still has one to remove)
-- Use `/cpp:init` instead if you need the full interactive setup wizard
+  REVERSIBLE (moved to a timestamped sibling directory, never deleted).
+- Step 7.10 names retired CPP marketplace cache families (#622/#662) for
+  `/plugin uninstall <family>@cpp`.
+- Orphaned legacy systemd units (`mcp-coordination`, `mcp-evaluate`) and Docker
+  MCP infra (Step 6c/7, `.claude/deprecated-mcps.yaml` via `scripts/mcp-drift.py`)
+  are flagged for user-confirmed teardown; custom registrations stay untouched.
+- Use `/cpp:init` for interactive setup.

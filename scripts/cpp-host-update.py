@@ -58,6 +58,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--persistent-source", type=Path, help=argparse.SUPPRESS)
     parser.add_argument("--select", action="append", default=[],
                         choices=("claude-topics", "codex", "antigravity", "qwen", "claude-links"))
+    parser.add_argument("--only-selected", action="store_true",
+                        help="operate only on --select/--adopt harnesses; skip auto-discovery of other harnesses")
     parser.add_argument("--defer-surface", action="append", default=[])
     parser.add_argument("--lock-timeout", type=float, default=5.0)
     parser.add_argument("--selected", choices=("auto", "yes", "no"), default="auto")
@@ -69,6 +71,12 @@ def main(argv: list[str] | None = None) -> int:
     if args.source_root:
         if args.selected != "auto":
             parser.error("production selection uses --select HARNESS")
+        if args.only_selected and not (args.select or args.adopt):
+            parser.error("--only-selected requires --select or --adopt")
+        if args.only_selected and args.select:
+            disallowed = [a for a in args.adopt if a.split(":", 1)[0] not in args.select]
+            if disallowed:
+                parser.error("--adopt harness must be in --select when --only-selected is set")
         for adopted in args.adopt:
             if ":" not in adopted or adopted.split(":", 1)[0] not in ("claude-topics", "codex", "antigravity", "qwen"):
                 parser.error("production adoption requires HARNESS:PATH")
@@ -81,6 +89,8 @@ def main(argv: list[str] | None = None) -> int:
         if args.adopt and args.operation != "refresh":
             parser.error("adoption is refresh-only")
         return production(args)
+    if args.only_selected:
+        parser.error("--only-selected requires --source-root")
     try:
         adapters, revision = load_fixture(args.fixture_root.absolute())
     except Exception as exc:
@@ -121,7 +131,8 @@ def production(args) -> int:
     bound_commit = ""
     initial = Request(Revision("", source), lock_timeout_seconds=args.lock_timeout, adopt_paths=tuple(args.adopt))
     try:
-        adapters = registry(home, selected, deferred, source=args.persistent_source or source)
+        adapters = registry(home, selected, deferred, source=args.persistent_source or source,
+                            only_selected=args.only_selected)
         selection = source_failure("source has not been bound", adapters, initial)
         if not any(r.reason == "source has not been bound" for r in selection.results):
             return render_host(selection, args.json)
@@ -136,6 +147,8 @@ def production(args) -> int:
                              "--lock-timeout", str(args.lock_timeout), "--persistent-source", str(source)]
                 for name in args.select:
                     forwarded += ["--select", name]
+                if args.only_selected:
+                    forwarded.append("--only-selected")
                 for name in args.adopt:
                     forwarded += ["--adopt", name]
                 for location in deferred:

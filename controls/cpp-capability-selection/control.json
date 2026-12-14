@@ -10,7 +10,7 @@
   "good_signal": "^CPP_CAPABILITY_CONTROL: allowed$",
   "detect_signal": "^CPP_CAPABILITY_CONTROL: refused$",
   "unavailable_signal": "^CPP_CAPABILITY_CONTROL: unavailable$",
-  "limits": "Offline section admission and persisted offered-population boundaries. Custom Codex + Gemma must include required scripts but refuse mcp and cicd execution and host-ci receipt insertion. Gemma alone refuses scripts. Explicit cicd selection repairs the CI/CD boundaries. Does not attest installation success, client reachability or arbitrary Bash content. Unit tests execute the actual wizard shell guard and structurally require the correct leading guard on every component Bash block, with committed guard-deletion fragments.",
+  "limits": "Offline section admission, real plan->write->status round-trip, and persisted offered-population boundaries. Custom Codex + Gemma must include required scripts but refuse mcp and cicd execution and host-ci receipt insertion. Gemma alone refuses scripts. Antigravity includes required commands and admits antigravity round-trip receipts while refusing unselected cicd execution; commands alone refuses antigravity section and agy-skills receipt insertion. Explicit cicd selection repairs the CI/CD boundaries. Does not attest installation success, client reachability or arbitrary Bash content. Unit tests execute the actual wizard shell guard and structurally require the correct leading guard on every component Bash block, with committed guard-deletion fragments.",
   "cases": [
     {
       "name": "good-codex",
@@ -61,6 +61,36 @@
       "name": "good-codex-required-scripts",
       "input": "cases/good-codex-required-scripts",
       "expect": "GOOD"
+    },
+    {
+      "name": "good-antigravity",
+      "input": "cases/good-antigravity",
+      "expect": "GOOD"
+    },
+    {
+      "name": "good-antigravity-required-commands",
+      "input": "cases/good-antigravity-required-commands",
+      "expect": "GOOD"
+    },
+    {
+      "name": "good-antigravity-receipt",
+      "input": "cases/good-antigravity-receipt",
+      "expect": "GOOD"
+    },
+    {
+      "name": "bad-unselected-antigravity",
+      "input": "cases/bad-unselected-antigravity",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-antigravity-unselected-cicd",
+      "input": "cases/bad-antigravity-unselected-cicd",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-unselected-antigravity-receipt",
+      "input": "cases/bad-unselected-antigravity-receipt",
+      "expect": "BAD"
     }
   ],
   "anchors": [
@@ -69,7 +99,7 @@
       "sha": "all-components",
       "origin": "scripts/cpp-install-receipt.py",
       "path": "anchors/all-components.py",
-      "sha256": "95b15705ec32c9541c6e389189a6f2a1a6942f52490a0c9a8f36e58e1ff15f5e",
+      "sha256": "ddbd1ddc1b1ce09b4520edd5ad7771894f89aec087a160836df2ad5c34c449de",
       "why": "Constructed resolver preserves requested/resolved capability metadata and ordinary validations but allows all execution sections and offered step IDs, exposing the missing selection boundary on every BAD input while retaining all GOOD inputs."
     }
   ]
