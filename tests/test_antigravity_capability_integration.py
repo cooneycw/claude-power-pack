@@ -699,3 +699,78 @@ def test_selected_in_receipt_with_absent_gemini_config_reports_drift_not_na_in_s
     assert out.returncode == 0, out.stdout + out.stderr
     assert "Antigravity global rules: not-applicable" not in out.stdout
     assert "[!] Antigravity global rules: absent" in out.stdout
+
+
+@requires_bash_git
+def test_deferred_skills_surface_records_failed_and_incomplete_receipt(tmp_path: Path) -> None:
+    """CPP_DEFER_SURFACES=~/.gemini/config/skills must refuse fallback and keep receipt incomplete."""
+    cpp_src, rev = _make_clean_cpp_snapshot(tmp_path)
+    home = tmp_path / "home"
+    (home / ".claude").mkdir(parents=True)
+    (home / ".claude/CLAUDE.md").write_text("# Global rules\n", encoding="utf-8")
+    project = tmp_path / "project"
+    project.mkdir()
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
+
+    plan = json.loads(subprocess.check_output(
+        [sys.executable, str(cpp_src / "scripts/cpp-install-receipt.py"),
+         "plan", "--capabilities", '["antigravity"]'],
+        text=True, timeout=15,
+    ))
+    base_steps = [
+        {"step": "commands", "outcome": "installed", "exit_code": 0},
+        {"step": "stash-guard", "outcome": "already", "exit_code": 0},
+    ]
+
+    # First install cleanly so skills ARE current on disk (the exact case that tricked an undeferred fallback)
+    _, ok = _run_two_shell_agy_init(project, home, scratch, cpp_src, rev, plan, base_steps)
+    assert ok.returncode == 0 and "CPP Installation Complete" in ok.stdout
+
+    # Now defer ~/.gemini/config/skills: fallback must respect CPP_DEFER_SURFACES and record FAILED -> Incomplete
+    _, deferred_run = _run_two_shell_agy_init(
+        project, home, scratch, cpp_src, rev, plan, base_steps,
+        CPP_DEFER_SURFACES="~/.gemini/config/skills",
+    )
+    assert "CPP Installation Incomplete" in deferred_run.stdout, deferred_run.stdout + deferred_run.stderr
+    assert "CPP Installation Complete" not in deferred_run.stdout
+    saved = json.loads((project / ".claude/cpp-install.json").read_text(encoding="utf-8"))
+    by_step = {s["step"]: s for s in saved["steps"]}
+    assert by_step["agy-skills"]["outcome"] == "FAILED"
+
+
+@requires_bash_git
+def test_non_mutating_preflight_failure_with_invalid_utf8_claude_md_records_skills_already(tmp_path: Path) -> None:
+    """Current skills + invalid UTF-8 CLAUDE.md (non-mutating exit 4) must record agy-skills=already."""
+    cpp_src, rev = _make_clean_cpp_snapshot(tmp_path)
+    home = tmp_path / "home"
+    (home / ".claude").mkdir(parents=True)
+    (home / ".claude/CLAUDE.md").write_text("# Global rules\n", encoding="utf-8")
+    project = tmp_path / "project"
+    project.mkdir()
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
+
+    plan = json.loads(subprocess.check_output(
+        [sys.executable, str(cpp_src / "scripts/cpp-install-receipt.py"),
+         "plan", "--capabilities", '["antigravity"]'],
+        text=True, timeout=15,
+    ))
+    base_steps = [
+        {"step": "commands", "outcome": "installed", "exit_code": 0},
+        {"step": "stash-guard", "outcome": "already", "exit_code": 0},
+    ]
+
+    # Seed current AGY skills + GEMINI.md
+    _, ok = _run_two_shell_agy_init(project, home, scratch, cpp_src, rev, plan, base_steps)
+    assert ok.returncode == 0 and "CPP Installation Complete" in ok.stdout
+
+    # Corrupt CLAUDE.md with invalid UTF-8 -> preflight fails (exit 4, action=not-attempted)
+    (home / ".claude/CLAUDE.md").write_bytes(b"\xff\xfe\xfd")
+    _, res = _run_two_shell_agy_init(project, home, scratch, cpp_src, rev, plan, base_steps)
+    assert "CPP Installation Incomplete" in res.stdout, res.stdout + res.stderr
+    assert "CPP Installation Complete" not in res.stdout
+    saved = json.loads((project / ".claude/cpp-install.json").read_text(encoding="utf-8"))
+    by_step = {s["step"]: s for s in saved["steps"]}
+    assert by_step["agy-skills"]["outcome"] == "already"
+    assert by_step["agy-global-rules"]["outcome"] in ("unverified", "FAILED")

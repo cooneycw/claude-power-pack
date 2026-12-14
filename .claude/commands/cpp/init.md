@@ -2582,7 +2582,7 @@ fi
 AGY_OUT=$(python3 -B "$CPP_DIR/scripts/cpp-host-update.py" "${AGY_ARGS[@]}" 2>/dev/null)
 AGY_RC=$?
 STEP_RESULTS_JSON=$(python3 -B -c '
-import json, sys
+import json, os, sys
 from pathlib import Path
 cpp, rev = Path(sys.argv[1]).resolve(), sys.argv[6]
 sys.path.insert(0, str(cpp))
@@ -2592,17 +2592,17 @@ from lib.host_update.driver import run as run_skills
 from lib.host_update.models import Request, Revision, State
 rows = json.loads(sys.argv[2] or "[]")
 rc, before_v = int(sys.argv[4]), sys.argv[5]
+deferred = tuple(filter(None, os.environ.get("CPP_DEFER_SURFACES", "").split(":")))
 def sk(raw, code):
-    before_state = None
     try:
         row = next(r for r in json.loads(raw).get("results", []) if r.get("harness") == "antigravity")
-        row_rc, after, before_state = row.get("exit_code"), row.get("after", {}), row.get("before", {}).get("state")
+        row_rc, after, action, before_state = row.get("exit_code"), row.get("after", {}), row.get("action"), row.get("before", {}).get("state")
         if row_rc == 0 and after.get("state") == "current":
             return {"step": "agy-skills", "outcome": "already" if before_state == "current" else "installed", "exit_code": 0}
         if rev:
-            sr = run_skills([AntigravityAdapter(Path.home().resolve(), selected=True)], Request(Revision(rev, cpp), selected=True), verify_only=True)
+            sr = run_skills([AntigravityAdapter(Path.home().resolve(), selected=True, deferred=deferred)], Request(Revision(rev, cpp), selected=True), verify_only=True)
             if sr.exit_code == 0 and sr.results and sr.results[0].after.state == State.CURRENT:
-                return {"step": "agy-skills", "outcome": "already" if before_state == "current" else "installed", "exit_code": 0}
+                return {"step": "agy-skills", "outcome": "installed" if (action == "refreshed" and before_state != "current") else "already", "exit_code": 0}
             return {"step": "agy-skills", "outcome": "unverified" if sr.exit_code == 4 else "FAILED", "exit_code": None if sr.exit_code == 4 else (sr.exit_code or 1)}
         return {"step": "agy-skills", "outcome": "unverified" if row_rc == 4 else "FAILED", "exit_code": None if row_rc == 4 else (row_rc or 1)}
     except Exception:
