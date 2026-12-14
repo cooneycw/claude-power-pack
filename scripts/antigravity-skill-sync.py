@@ -6,7 +6,9 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
+import tempfile
 from dataclasses import asdict, replace
 from pathlib import Path
 
@@ -17,6 +19,36 @@ from lib.antigravity_skills import BuildAdapter, coverage  # noqa: E402
 from lib.host_update.antigravity import AntigravityAdapter  # noqa: E402
 from lib.host_update.driver import _source_git, run  # noqa: E402
 from lib.host_update.models import Action, AdapterResult, Inspection, Request, Revision, RunReport, State  # noqa: E402
+
+
+def _inside_root(candidate: str, root: Path) -> bool:
+    for c_path, r_path in (
+        (os.path.normpath(os.path.abspath(candidate)), os.path.normpath(os.path.abspath(str(root)))),
+        (os.path.realpath(os.path.normpath(os.path.abspath(candidate))), os.path.realpath(str(root))),
+    ):
+        try:
+            if os.path.commonpath([c_path, r_path]) == r_path:
+                return True
+        except ValueError:
+            pass
+    return False
+
+
+def _isolate_scratch_tmpdir(home: Path, source: Path) -> None:
+    """Keep parser scratch directories outside the inspected AGY root and source tree (#1892)."""
+    forbidden = (home / ".gemini", source)
+    for var in ("TMPDIR", "TEMP", "TMP"):
+        val = os.environ.get(var)
+        if val and any(_inside_root(val, root) for root in forbidden):
+            os.environ.pop(var, None)
+    tempfile.tempdir = None
+    cur = tempfile.gettempdir()
+    if any(_inside_root(cur, root) for root in forbidden):
+        for fallback in ("/tmp", "/var/tmp"):
+            if os.path.isdir(fallback) and not any(_inside_root(fallback, root) for root in forbidden):
+                os.environ["TMPDIR"] = fallback
+                tempfile.tempdir = fallback
+                break
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -45,7 +77,9 @@ def main(argv: list[str] | None = None) -> int:
                     ["rev-parse", "--verify", "--end-of-options", "HEAD^{commit}"],
                 )
                 revision = result.stdout.decode().strip() if result.returncode == 0 else "unavailable"
-            host_adapter = AntigravityAdapter(args.home.resolve(), selected=selection)
+            home_resolved = args.home.resolve()
+            _isolate_scratch_tmpdir(home_resolved, source)
+            host_adapter = AntigravityAdapter(home_resolved, selected=selection)
             report = run([host_adapter], Request(Revision(revision, source), selected=selection),
                          verify_only=True)
             cov = coverage(host_adapter._build) if host_adapter._build else "antigravity-host-unexamined"

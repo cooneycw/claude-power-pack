@@ -2420,63 +2420,86 @@ def test_status_md_step_8b_preserves_env_and_detects_receipt_selection(
     assert "DRIFT (absent):" in proc_receipt.stdout, proc_receipt.stdout
     assert "INSTALL_DRIFT: drift" in proc_receipt.stdout
 
-    # Case 3: dict-typed capabilities ({"antigravity": False}) must NOT falsely select AGY.
-    proj_dict_caps = tmp_path / "proj-dict-caps"
-    (proj_dict_caps / ".claude").mkdir(parents=True)
-    (proj_dict_caps / ".claude" / "cpp-install.json").write_text(
-        json.dumps(
-            {
-                "schema": 2,
-                "selected": {"capabilities": {"antigravity": False}, "requested": {"antigravity": False}},
-            }
-        ),
-        encoding="utf-8",
-    )
-    proc_dict = subprocess.run(
-        ["bash", "-c", step_block],
-        cwd=proj_dict_caps,
-        env=env_receipt,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert proc_dict.returncode == 0, proc_dict.stderr
-    assert "not installed or unselected" in proc_dict.stdout, proc_dict.stdout
-    assert "INSTALL_DRIFT: ok" in proc_dict.stdout, proc_dict.stdout
+    # Case 3: dict-typed and mixed-type capability containers must NOT falsely select AGY.
+    for case_slug, bad_selected in (
+        ("dict-caps", {"capabilities": {"antigravity": False}, "requested": {"antigravity": False}}),
+        ("mixed-bool", {"capabilities": ["antigravity", False], "requested": ["antigravity", False]}),
+        ("mixed-none", {"capabilities": ["antigravity", None], "requested": ["antigravity", None]}),
+    ):
+        proj_bad = tmp_path / f"proj-{case_slug}"
+        (proj_bad / ".claude").mkdir(parents=True)
+        (proj_bad / ".claude" / "cpp-install.json").write_text(
+            json.dumps({"schema": 2, "selected": bad_selected}),
+            encoding="utf-8",
+        )
+        proc_bad = subprocess.run(
+            ["bash", "-c", step_block],
+            cwd=proj_bad,
+            env=env_receipt,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert proc_bad.returncode == 0, (case_slug, proc_bad.stderr)
+        assert "not installed or unselected" in proc_bad.stdout, (case_slug, proc_bad.stdout)
+        assert "INSTALL_DRIFT: ok" in proc_bad.stdout, (case_slug, proc_bad.stdout)
 
 
 @pytest.mark.skipif(shutil.which("git") is None, reason="git is required")
 def test_agy_option_b_tmpdir_inside_managed_package_causes_no_false_drift(
     source: Path, tmp_path: Path
 ) -> None:
-    """Issue #1892: pointing TMPDIR inside a managed AGY package writes no temp files and stays current."""
+    """Issue #1892: TMPDIR pointing inside a managed AGY package (even read-only) makes zero transient writes."""
     checkout = _prepare_agy_source(source, tmp_path)
     home = tmp_path / "home"
     home.mkdir()
     _install_agy(checkout, home)
     managed_pkg = home / ".gemini" / "config" / "skills" / "boot"
+    alias_tmp = tmp_path / "tmp-alias-to-boot"
+    alias_tmp.symlink_to(managed_pkg, target_is_directory=True)
     before = sorted(p.name for p in managed_pkg.iterdir())
+    before_mtime_ns = managed_pkg.stat().st_mtime_ns
     ext_cwd = tmp_path / "ext"
     ext_cwd.mkdir()
 
-    env = {
-        "PATH": os.environ["PATH"],
-        "HOME": str(home),
-        "TMPDIR": str(managed_pkg),
-        "CPP_INSTALL_DRIFT_HOME": str(home),
-        "CPP_INSTALL_DRIFT_CHECKOUT": str(checkout),
-    }
-    proc = subprocess.run(
-        ["bash", str(SCRIPT), "--json"],
-        cwd=ext_cwd,
-        env=env,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert proc.returncode == 0, proc.stderr
-    payload = json.loads(proc.stdout)
-    assert payload["verdict"] == "ok", payload
-    assert payload["antigravity_skills"]["state"] == "current", payload
-    assert sorted(p.name for p in managed_pkg.iterdir()) == before
+    # Make boot directory read-only on non-root hosts so ANY transient mkdir/write inside it fails hard.
+    locked_ro = os.geteuid() != 0
+    if locked_ro:
+        os.chmod(managed_pkg, 0o555)
+    try:
+        for tmp_target in (managed_pkg, alias_tmp):
+            env = {
+                "PATH": os.environ["PATH"],
+                "HOME": str(home),
+                "TMPDIR": str(tmp_target),
+                "TEMP": str(tmp_target),
+                "TMP": str(tmp_target),
+                "CPP_INSTALL_DRIFT_HOME": str(home),
+                "CPP_INSTALL_DRIFT_CHECKOUT": str(checkout),
+            }
+            for mode_args in (("--json",), ("--quiet",), ()):
+                proc = subprocess.run(
+                    ["bash", str(SCRIPT), *mode_args],
+                    cwd=ext_cwd,
+                    env=env,
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                assert proc.returncode == 0, (tmp_target, mode_args, proc.stderr)
+                if mode_args == ("--json",):
+                    payload = json.loads(proc.stdout)
+                    assert payload["verdict"] == "ok", payload
+                    assert payload["antigravity_skills"]["state"] == "current", payload
+                elif mode_args == ("--quiet",):
+                    assert "Antigravity skills" not in proc.stdout, proc.stdout
+                else:
+                    assert "INSTALL_DRIFT: ok" in proc.stdout, proc.stdout
+                assert sorted(p.name for p in managed_pkg.iterdir()) == before
+                assert managed_pkg.stat().st_mtime_ns == before_mtime_ns, (
+                    f"transient write mutated {managed_pkg} mtime under TMPDIR={tmp_target} mode={mode_args}"
+                )
+    finally:
+        if locked_ro:
+            os.chmod(managed_pkg, 0o755)
 
