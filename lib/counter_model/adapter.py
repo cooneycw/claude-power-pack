@@ -132,14 +132,20 @@ def _redact_value(value: Any, *, home: Path | None = None) -> Any:
     return value
 
 
-_FORBIDDEN_MODEL_RECORD_TYPES = frozenset({
+_ALLOWED_MODEL_LEAF_KEYS = frozenset({
+    "model",
+    "model_id",
+    "model_name",
+    "served_model",
+})
+_FORBIDDEN_RECORD_TYPE_TOKENS = frozenset({
     "user",
-    "user_input",
+    "human",
     "prompt",
     "input",
-    "human",
+    "request",
 })
-_FORBIDDEN_MODEL_FIELD_KEYS = frozenset({
+_FORBIDDEN_PATH_SEGMENT_TOKENS = frozenset({
     "content",
     "text",
     "prompt",
@@ -147,7 +153,14 @@ _FORBIDDEN_MODEL_FIELD_KEYS = frozenset({
     "output",
     "arguments",
     "command",
+    "cmd",
 })
+
+
+def _identifier_tokens(value: str) -> set[str]:
+    """Split snake_case, kebab-case, and camelCase identifiers into lowercase tokens."""
+    camel_split = re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", value)
+    return {tok.lower() for tok in re.split(r"[^A-Za-z0-9]+", camel_split) if tok}
 
 
 @dataclass(frozen=True)
@@ -157,6 +170,7 @@ class ModelRecordRule:
     record_type: str
     field_path: tuple[str, ...]
     exclude_truthy_keys: tuple[str, ...] = ()
+    record_filter: Callable[[dict[str, Any]], bool] | None = None
 
 
 def _validate_model_record_rules(rules: object) -> tuple[ModelRecordRule, ...]:
@@ -168,7 +182,7 @@ def _validate_model_record_rules(rules: object) -> tuple[ModelRecordRule, ...]:
             raise EvidenceRefused("adapter model_record_rules entries must be ModelRecordRule instances")
         if not isinstance(rule.record_type, str) or not rule.record_type.strip():
             raise EvidenceRefused("model_record_rules entry must declare a non-empty record_type")
-        if rule.record_type.strip().lower() in _FORBIDDEN_MODEL_RECORD_TYPES:
+        if not _identifier_tokens(rule.record_type).isdisjoint(_FORBIDDEN_RECORD_TYPE_TOKENS):
             raise EvidenceRefused(
                 f"model_record_rules may not source served models from input record type {rule.record_type!r}"
             )
@@ -177,10 +191,18 @@ def _validate_model_record_rules(rules: object) -> tuple[ModelRecordRule, ...]:
         for key in rule.field_path:
             if not isinstance(key, str) or not key.strip():
                 raise EvidenceRefused("model_record_rules field_path segments must be non-empty strings")
-            if key.strip().lower() in _FORBIDDEN_MODEL_FIELD_KEYS:
+        leaf = rule.field_path[-1].strip().lower()
+        if leaf not in _ALLOWED_MODEL_LEAF_KEYS:
+            raise EvidenceRefused(
+                f"model_record_rules leaf field {rule.field_path[-1]!r} is not an allowed model identity key"
+            )
+        for key in rule.field_path[:-1]:
+            if not _identifier_tokens(key).isdisjoint(_FORBIDDEN_PATH_SEGMENT_TOKENS):
                 raise EvidenceRefused(
-                    f"model_record_rules may not read served models from free-text/command field {key!r}"
+                    f"model_record_rules may not traverse free-text/command field {key!r}"
                 )
+        if rule.record_filter is not None and not callable(rule.record_filter):
+            raise EvidenceRefused("model_record_rules record_filter must be callable or None")
         validated.append(rule)
     return tuple(validated)
 
@@ -196,6 +218,8 @@ def _extract_structured_models(
         if rec_type != rule.record_type:
             continue
         if any(bool(record.get(flag)) for flag in rule.exclude_truthy_keys):
+            continue
+        if rule.record_filter is not None and not rule.record_filter(record):
             continue
         cursor: Any = record
         for key in rule.field_path:
@@ -286,16 +310,20 @@ class RuntimeEvidenceAdapter(Protocol):
         ...
 
 
+def is_valid_relative_posix_path(recorded: object) -> bool:
+    """Validate raw relative POSIX path syntax before Path() normalization."""
+    if not isinstance(recorded, str) or not recorded or recorded != recorded.strip():
+        return False
+    if recorded.startswith("/") or recorded.endswith("/") or "\\" in recorded or "//" in recorded:
+        return False
+    return all(seg not in ("", ".", "..") for seg in recorded.split("/"))
+
+
 def _path_matches_observed(recorded: str, observed_path: Path, *, home: Path | None = None) -> bool:
     """Confirm recorded source path is a bounded relative trailing suffix of observed_path."""
-    if "\\" in recorded or recorded.startswith("/"):
+    if not is_valid_relative_posix_path(recorded):
         return False
-    rec_path = Path(recorded)
-    if rec_path.is_absolute():
-        return False
-    rec_parts = rec_path.parts
-    if not rec_parts or any(part in ("", ".", "..") for part in rec_parts):
-        return False
+    rec_parts = tuple(recorded.split("/"))
     candidates: list[tuple[str, ...]] = []
     for base in (observed_path.as_posix(), observed_path.resolve().as_posix()):
         candidates.append(Path(base).parts)

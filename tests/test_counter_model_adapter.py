@@ -760,13 +760,147 @@ def test_registry_refuses_adapters_with_missing_or_unsafe_model_record_rules() -
         runtime = "bad-content"
         model_record_rules = (ModelRecordRule(record_type="PLANNER_RESPONSE", field_path=("content",)),)
 
+    class _UserMessageRuleAdapter(_NoRulesAdapter):
+        runtime = "bad-user-msg"
+        model_record_rules = (ModelRecordRule(record_type="USER_MESSAGE", field_path=("model",)),)
+
+    class _CmdFieldRuleAdapter(_NoRulesAdapter):
+        runtime = "bad-cmd"
+        model_record_rules = (ModelRecordRule(record_type="PLANNER_RESPONSE", field_path=("cmd",)),)
+
+    class _InputTextFieldRuleAdapter(_NoRulesAdapter):
+        runtime = "bad-input-text"
+        model_record_rules = (ModelRecordRule(record_type="PLANNER_RESPONSE", field_path=("input_text",)),)
+
     reg = AdapterRegistry()
     with pytest.raises(EvidenceRefused, match="non-empty model_record_rules"):
         reg.register(_NoRulesAdapter())  # type: ignore[arg-type]
     with pytest.raises(EvidenceRefused, match="input record type"):
         reg.register(_UserInputRuleAdapter())  # type: ignore[arg-type]
-    with pytest.raises(EvidenceRefused, match="free-text/command field"):
+    with pytest.raises(EvidenceRefused, match="input record type"):
+        reg.register(_UserMessageRuleAdapter())  # type: ignore[arg-type]
+    with pytest.raises(EvidenceRefused, match="allowed model identity key"):
         reg.register(_ContentFieldRuleAdapter())  # type: ignore[arg-type]
+    with pytest.raises(EvidenceRefused, match="allowed model identity key"):
+        reg.register(_CmdFieldRuleAdapter())  # type: ignore[arg-type]
+    with pytest.raises(EvidenceRefused, match="allowed model identity key"):
+        reg.register(_InputTextFieldRuleAdapter())  # type: ignore[arg-type]
+
+
+def test_trailing_slash_artifact_path_rejected_at_write_and_validate(tmp_path: Path) -> None:
+    """Codex Pass 4 finding #5: raw POSIX path validation must reject trailing slashes
+    (e.g. 'real.jsonl/') before Path normalization at both write and validate time."""
+    artifact = tmp_path / "real.jsonl"
+    disk_records = [{"type": "PLANNER_RESPONSE", "model": "gemini-fixture", "content": "ok"}]
+    raw = (json.dumps(disk_records[0]) + "\n").encode("utf-8")
+    artifact.write_bytes(raw)
+    sha = hashlib.sha256(raw).hexdigest()
+    req = AdapterRequest(role="implementer", selector_kind="conversation_id", selector_value="c1")
+    rules = (ModelRecordRule(record_type="PLANNER_RESPONSE", field_path=("model",)),)
+
+    trailing_slash = AdapterResult(
+        runtime="agy",
+        kind="conversation_id",
+        models=("agy/gemini-fixture",),
+        evidence={"conversation_id": "c1", "transcript": "real.jsonl/"},
+        records=disk_records,
+        sources=({"path": "real.jsonl/", "sha256": sha, "bytes": len(raw)},),
+        observed_paths=(artifact,),
+    )
+    with pytest.raises(EvidenceRefused, match="does not match observed runtime artifact"):
+        verify_adapter_result(
+            trailing_slash, req, expected_runtime="agy", model_record_rules=rules, evidence_pointer_key="transcript"
+        )
+
+    cm = _load_receipt_module()
+    bad_receipt = {
+        "schema": 5,
+        "recorded_at": "2026-12-14T00:00:00Z",
+        "issue": "1929",
+        "branch": "feature-1929",
+        "status": "ran",
+        "implementer": "claude/claude-opus-5-5",
+        "reviewer": "codex/gpt-6.2-sol",
+        "head": "a" * 40,
+        "passes": 1,
+        "counts": {"accepted": 0, "rejected": 0, "deferred": 0},
+        "red_cases": {"proposed": 0, "already_covered": 0},
+        "scope": "diff-only",
+        "network": "unverified",
+        "local_credentials": "unknown",
+        "implementer_evidence": {
+            "runtime": "claude",
+            "kind": "session_id",
+            "session_id": "s1",
+            "transcript": "real.jsonl/",
+            "models": ["claude/claude-opus-5-5"],
+            "sources": [{"path": "real.jsonl/", "sha256": sha, "bytes": len(raw)}],
+        },
+        "reviewer_evidence": {
+            "runtime": "codex",
+            "kind": "thread_id",
+            "thread_id": "t1",
+            "rollout": "rollout.jsonl",
+            "models": ["codex/gpt-6.2-sol"],
+            "sources": [{"path": "rollout.jsonl", "sha256": sha, "bytes": len(raw)}],
+        },
+        "reviewed_artifact": {
+            "report_record": 1,
+            "target_head": "a" * 40,
+            "base_sha": "b" * 40,
+            "merge_base": "b" * 40,
+            "patch_sha256": sha,
+            "patch_bytes": len(raw),
+            "review_tree": {
+                "before": {"head": "a" * 40, "tree": "c" * 40, "work_sha256": sha},
+                "after": {"head": "a" * 40, "tree": "c" * 40, "work_sha256": sha},
+            },
+        },
+    }
+    problems = cm.validate(bad_receipt, "trailing-slash")
+    assert any("source path must be relative and bounded" in p for p in problems), problems
+
+
+def test_claude_adapter_preserves_1615_api_error_message_with_nonzero_usage(tmp_path: Path) -> None:
+    """Codex Pass 4 finding #4: #1615 only skips <synthetic> zero-token error stubs;
+    a named assistant model with isApiErrorMessage=True and nonzero token usage must
+    continue to derive cleanly."""
+    projects = tmp_path / "claude"
+    proj = projects / "-home-fixture-repo"
+    proj.mkdir(parents=True)
+    lines = [
+        json.dumps({"type": "user", "message": {"role": "user", "content": "fix bug"}}),
+        json.dumps({
+            "type": "assistant",
+            "isApiErrorMessage": True,
+            "message": {
+                "model": "<synthetic>",
+                "usage": {"input_tokens": 0, "output_tokens": 0},
+                "content": [{"type": "text", "text": "rate limit"}],
+            },
+        }),
+        json.dumps({
+            "type": "assistant",
+            "isApiErrorMessage": True,
+            "message": {
+                "model": "claude-opus-5-5",
+                "usage": {"input_tokens": 12, "output_tokens": 4},
+                "content": [{"type": "text", "text": "partial answer"}],
+            },
+        }),
+    ]
+    (proj / "sess-1615.jsonl").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    registry = AdapterRegistry((ClaudeAdapter(),))
+    res = registry.derive(
+        "claude",
+        AdapterRequest(
+            role="implementer",
+            selector_kind="session_id",
+            selector_value="sess-1615",
+            options={"claude_projects_dir": projects},
+        ),
+    )
+    assert res.models == ("claude/claude-opus-5-5",)
 
 
 def test_counter_model_lib_sha256sums_matches_canonical_sources() -> None:
@@ -998,3 +1132,50 @@ def test_skipped_receipt_with_registered_implementer_selector_never_falls_back_t
     assert receipt["implementer_evidence"]["runtime"] == "agy"
     assert receipt["implementer_evidence"]["conversation_id"] == "conv-skip-1"
     assert cm.validate(receipt, str(receipt_path)) == []
+
+    # Codex Pass 4 finding #1: explicitly empty/whitespace selector must NEVER inherit env vars
+    for env_key, env_val in (
+        ("CLAUDE_CODE_SESSION_ID", "inherited-claude-sess"),
+        ("CODEX_THREAD_ID", "inherited-codex-thread"),
+    ):
+        monkeypatch.delenv("CLAUDE_CODE_SESSION_ID", raising=False)
+        monkeypatch.delenv("CODEX_THREAD_ID", raising=False)
+        monkeypatch.setenv(env_key, env_val)
+        for bad_val in ("", "   "):
+            with pytest.raises(SystemExit) as exc_info:
+                cm.main([
+                    "write",
+                    "--issue", "1929",
+                    "--branch", "feature-1929",
+                    "--status", "skipped",
+                    "--reason", "reviewer-unavailable",
+                    "--head", head,
+                    "--at", "2026-12-14T00:00:00Z",
+                    "--dir", str(out_dir),
+                    "--claude-projects-dir", str(claude_dir),
+                    "--implementer-conversation-id", bad_val,
+                ])
+            assert exc_info.value.code == 2
+
+    # Codex Pass 4 finding #2: skipped custom-adapter validation must catch all 5 mutations
+    import copy
+
+    m_models = copy.deepcopy(receipt)
+    m_models["implementer_evidence"]["models"] = ["agy/other-model"]
+    assert cm.validate(m_models, "mut-models"), "mismatched models must fail validate"
+
+    m_kind = copy.deepcopy(receipt)
+    m_kind["implementer_evidence"]["kind"] = "unsupported_kind"
+    assert cm.validate(m_kind, "mut-kind"), "unsupported kind must fail validate"
+
+    m_no_sources = copy.deepcopy(receipt)
+    m_no_sources["implementer_evidence"].pop("sources")
+    assert cm.validate(m_no_sources, "mut-no-sources"), "missing sources must fail validate"
+
+    m_bad_ptr = copy.deepcopy(receipt)
+    m_bad_ptr["implementer_evidence"]["transcript"] = "unrelated.jsonl"
+    assert cm.validate(m_bad_ptr, "mut-bad-ptr"), "unrelated pointer must fail validate"
+
+    m_no_ev = copy.deepcopy(receipt)
+    m_no_ev.pop("implementer_evidence")
+    assert cm.validate(m_no_ev, "mut-no-ev"), "removing implementer_evidence must fail validate"

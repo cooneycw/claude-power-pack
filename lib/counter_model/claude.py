@@ -117,6 +117,11 @@ def derive_implementer_from_session(
     return f"claude/{model}", None
 
 
+def _claude_eligible_model_record(record: dict[str, Any]) -> bool:
+    """Match #1109/#1615 eligibility: skip sidechain and zero-token <synthetic> error stubs only."""
+    return record.get("isSidechain") is not True and not is_harness_synthesised(record)
+
+
 class ClaudeAdapter:
     """RuntimeEvidenceAdapter for Claude Code JSONL transcripts."""
 
@@ -129,7 +134,7 @@ class ClaudeAdapter:
         ModelRecordRule(
             record_type="assistant",
             field_path=("message", "model"),
-            exclude_truthy_keys=("isApiErrorMessage",),
+            record_filter=_claude_eligible_model_record,
         ),
     )
 

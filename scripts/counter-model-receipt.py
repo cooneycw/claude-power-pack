@@ -99,6 +99,9 @@ from lib.counter_model import (  # noqa: E402
     derive_implementer_from_session as _derive_implementer_from_session,
 )
 from lib.counter_model import (  # noqa: E402
+    is_valid_relative_posix_path as _is_valid_relative_posix_path,
+)
+from lib.counter_model import (  # noqa: E402
     redact_home_account as _redact_home_account,
 )
 from lib.counter_model import (  # noqa: E402
@@ -1810,7 +1813,10 @@ def _adapter(args: argparse.Namespace, role: str) -> tuple[list[str], dict, list
         *sorted(registry.selector_kinds()),
     )))
     selectors = [(kind, getattr(args, f"{role}_{kind}", None)) for kind in selector_order]
-    selected = [(kind, value) for kind, value in selectors if value is not None and value != ""]
+    selected = [(kind, value) for kind, value in selectors if value is not None]
+    for kind, value in selected:
+        if isinstance(value, str) and not value.strip():
+            raise EvidenceUnknown(f"{role} evidence selector {kind!r} must be non-empty")
     if not selected and role == "implementer":
         runtime, ident, error = _implementer_source(args)
         if error:
@@ -2675,6 +2681,96 @@ def build(args: argparse.Namespace) -> dict:
     return receipt
 
 
+def _validate_role_adapter_evidence(
+    role: str,
+    evidence: object,
+    identities: list[object],
+    registry: AdapterRegistry,
+    source: str,
+) -> list[str]:
+    """Validate structured adapter evidence for one role (shared by schema-5 ran and custom skipped)."""
+    bad: list[str] = []
+
+    def require(ok: bool, message: str) -> None:
+        if not ok:
+            bad.append(f"{source}: {message}")
+
+    if not isinstance(evidence, dict):
+        require(False, f"missing {role}_evidence object")
+        return bad
+    runtime = evidence.get("runtime")
+    kind = evidence.get("kind")
+    registered = registry.get(runtime) if isinstance(runtime, str) and registry.has(runtime) else None
+    allowed_runtimes = set(registry.runtimes()) | {"qwen-code", "opencode"}
+    allowed_kinds = set(registry.selector_kinds()) | {"exec_log"}
+    require(
+        isinstance(runtime, str) and runtime in allowed_runtimes,
+        f"{role} has an unsupported evidence runtime",
+    )
+    require(
+        isinstance(kind, str) and kind in allowed_kinds,
+        f"{role} has an unsupported evidence kind",
+    )
+    if registered is not None:
+        require(role in registered.supported_roles, f"{role} evidence role is not supported by runtime")
+        require(kind in registered.selector_kinds, f"{role} evidence kind does not match runtime")
+    else:
+        require(
+            runtime in ("qwen-code", "opencode") and kind == "exec_log",
+            f"{role} evidence kind does not match runtime",
+        )
+    require(evidence.get("models") == identities, f"{role} evidence models disagree with receipt identities")
+    require(
+        all(isinstance(i, str) and i.startswith(f"{runtime}/") for i in identities),
+        f"{role} identities disagree with evidence runtime",
+    )
+    require(
+        all(isinstance(i, str) and bool(_model_key(i).strip())
+            and not _model_key(i).strip().startswith("<") for i in identities),
+        f"{role} requires a real nonempty model identity",
+    )
+    keys = registered.required_evidence_keys if registered is not None else ("session_id",)
+    for key in keys:
+        require(
+            isinstance(evidence.get(key), str) and bool(evidence[key].strip()), f"{role} evidence missing {key}"
+        )
+    sources = evidence.get("sources")
+    require(isinstance(sources, list) and bool(sources), f"{role} evidence requires consumed sources")
+    if isinstance(sources, list):
+        expected = 2 if kind == "exec_log" else 1
+        require(len(sources) == expected, f"{role} evidence requires {expected} consumed source(s)")
+        paths = [item.get("path") for item in sources if isinstance(item, dict)]
+        pointer = (
+            registered.evidence_pointer_key
+            if registered is not None
+            else ("database" if runtime == "opencode" else "transcript")
+        )
+        require(isinstance(evidence.get(pointer), str) and evidence[pointer] in paths,
+                f"{role} {pointer} must identify a consumed source")
+        if kind == "exec_log":
+            require(isinstance(evidence.get("exec_log"), str) and evidence["exec_log"] in paths,
+                    f"{role} exec_log must identify a consumed source")
+        if "flow_scope" in evidence:
+            require(role == "implementer" and runtime == "codex", "fresh-flow proof requires a Codex implementer")
+    for item in sources if isinstance(sources, list) else []:
+        if not isinstance(item, dict):
+            require(False, f"{role} evidence source must be an object")
+            continue
+        path = item.get("path")
+        require(
+            _is_valid_relative_posix_path(path),
+            f"{role} source path must be relative and bounded",
+        )
+        require(
+            isinstance(item.get("sha256"), str) and bool(re.fullmatch(r"[0-9a-f]{64}", item["sha256"])),
+            f"{role} source requires sha256",
+        )
+        require(
+            type(item.get("bytes")) is int and item["bytes"] > 0, f"{role} source requires positive byte length"
+        )
+    return bad
+
+
 def _validate_adapters(receipt: dict, source: str, implementers: list[str], reviewer: object) -> list[str]:
     bad = []
 
@@ -2686,7 +2782,8 @@ def _validate_adapters(receipt: dict, source: str, implementers: list[str], revi
     require(type(receipt.get("schema")) is int, "schema 5 version must be an integer")
     require("direction" not in receipt, "schema 5 selects evidence per role, not direction")
     reviewer_evidence = receipt.get("reviewer_evidence")
-    for role, identities in (("implementer", implementers), ("reviewer", [reviewer])):
+    registry = _adapter_registry()
+    for role, identities in (("implementer", list(implementers)), ("reviewer", [reviewer])):
         evidence = receipt.get(f"{role}_evidence")
         if not isinstance(evidence, dict):
             require(False, f"missing {role}_evidence object")
@@ -2696,7 +2793,7 @@ def _validate_adapters(receipt: dict, source: str, implementers: list[str], revi
         if kind == "rollout_facts":
             try:
                 _facts_require(role == "implementer", "facts evidence only describes a Codex implementer")
-                _validate_facts_evidence(evidence, receipt.get("head"), identities)
+                _validate_facts_evidence(evidence, receipt.get("head"), [str(i) for i in identities])
             except (EvidenceUnknown, EvidenceRefused) as exc:
                 require(False, str(exc))
             continue
@@ -2730,73 +2827,7 @@ def _validate_adapters(receipt: dict, source: str, implementers: list[str], revi
                     and bool(re.fullmatch(r"[0-9a-f]{64}", evidence["snapshot_sha256"])),
                     "gateway evidence requires snapshot digest")
             continue
-        registry = _adapter_registry()
-        registered = registry.get(runtime) if isinstance(runtime, str) and registry.has(runtime) else None
-        allowed_runtimes = set(registry.runtimes()) | {"qwen-code", "opencode"}
-        allowed_kinds = set(registry.selector_kinds()) | {"exec_log"}
-        require(
-            isinstance(runtime, str) and runtime in allowed_runtimes,
-            f"{role} has an unsupported evidence runtime",
-        )
-        require(
-            isinstance(kind, str) and kind in allowed_kinds,
-            f"{role} has an unsupported evidence kind",
-        )
-        if registered is not None:
-            require(role in registered.supported_roles, f"{role} evidence role is not supported by runtime")
-            require(kind in registered.selector_kinds, f"{role} evidence kind does not match runtime")
-        else:
-            require(
-                runtime in ("qwen-code", "opencode") and kind == "exec_log",
-                f"{role} evidence kind does not match runtime",
-            )
-        require(evidence.get("models") == identities, f"{role} evidence models disagree with receipt identities")
-        require(
-            all(isinstance(i, str) and i.startswith(f"{runtime}/") for i in identities),
-            f"{role} identities disagree with evidence runtime",
-        )
-        require(all(isinstance(i, str) and bool(_model_key(i).strip())
-                    and not _model_key(i).strip().startswith("<") for i in identities),
-                f"{role} requires a real nonempty model identity")
-        keys = registered.required_evidence_keys if registered is not None else ("session_id",)
-        for key in keys:
-            require(
-                isinstance(evidence.get(key), str) and bool(evidence[key].strip()), f"{role} evidence missing {key}"
-            )
-        sources = evidence.get("sources")
-        require(isinstance(sources, list) and bool(sources), f"{role} evidence requires consumed sources")
-        if isinstance(sources, list):
-            expected = 2 if kind == "exec_log" else 1
-            require(len(sources) == expected, f"{role} evidence requires {expected} consumed source(s)")
-            paths = [item.get("path") for item in sources if isinstance(item, dict)]
-            pointer = (
-                registered.evidence_pointer_key
-                if registered is not None
-                else ("database" if runtime == "opencode" else "transcript")
-            )
-            require(isinstance(evidence.get(pointer), str) and evidence[pointer] in paths,
-                    f"{role} {pointer} must identify a consumed source")
-            if kind == "exec_log":
-                require(isinstance(evidence.get("exec_log"), str) and evidence["exec_log"] in paths,
-                        f"{role} exec_log must identify a consumed source")
-            if "flow_scope" in evidence:
-                require(role == "implementer" and runtime == "codex", "fresh-flow proof requires a Codex implementer")
-        for item in sources if isinstance(sources, list) else []:
-            if not isinstance(item, dict):
-                require(False, f"{role} evidence source must be an object")
-                continue
-            path = item.get("path")
-            require(
-                isinstance(path, str) and bool(path) and not Path(path).is_absolute() and ".." not in Path(path).parts,
-                f"{role} source path must be relative and bounded",
-            )
-            require(
-                isinstance(item.get("sha256"), str) and bool(re.fullmatch(r"[0-9a-f]{64}", item["sha256"])),
-                f"{role} source requires sha256",
-            )
-            require(
-                type(item.get("bytes")) is int and item["bytes"] > 0, f"{role} source requires positive byte length"
-            )
+        bad.extend(_validate_role_adapter_evidence(role, evidence, identities, registry, source))
     if isinstance(reviewer, str):
         for implementing in implementers:
             require(
@@ -3204,14 +3235,9 @@ def validate(receipt: dict, source: str = "<receipt>", *, required: bool = False
                 else None
             )
             if registered is not None and status == "skipped":
-                if not implementers or any(not item.startswith(f"{ev_runtime}/") for item in implementers):
-                    bad.append(
-                        f"{source}: implementer does not match registered adapter runtime {ev_runtime!r}"
-                    )
-                elif not _names(evidence, (*registered.required_evidence_keys, registered.evidence_pointer_key)):
-                    bad.append(
-                        f"{source}: {ev_runtime} implementer_evidence missing required keys"
-                    )
+                bad.extend(
+                    _validate_role_adapter_evidence("implementer", evidence, list(implementers), registry, source)
+                )
             elif not implementers or any(not item.startswith("codex/") for item in implementers):
                 bad.append(
                     f"{source}: 'implementer_evidence' on the default direction is "
@@ -3222,6 +3248,19 @@ def validate(receipt: dict, source: str = "<receipt>", *, required: bool = False
                 bad.append(
                     f"{source}: a codex implementer's implementer_evidence must name a "
                     "non-empty 'thread_id' and 'rollout'"
+                )
+        elif status == "skipped":
+            registry = _adapter_registry()
+            custom_runtimes = set(registry.runtimes()) - {"claude", "codex"}
+            claimed_custom = [
+                ident.split("/", 1)[0]
+                for ident in implementers
+                if "/" in ident and ident.split("/", 1)[0] in custom_runtimes
+            ]
+            if claimed_custom:
+                bad.append(
+                    f"{source}: registered adapter runtime {claimed_custom[0]!r} requires "
+                    "implementer_evidence on skipped receipts"
                 )
     if status == "skipped":
         if receipt.get("skip_reason") not in SKIP_REASONS:
@@ -3631,9 +3670,13 @@ def _implementer_source(args: argparse.Namespace) -> tuple[str, str, str | None]
     is refused, and the refusal names the exact flag for each side. Neither set
     is refused too: an identity is derived, never assumed.
     """
-    if args.implementer_session_id:
+    if args.implementer_session_id is not None:
+        if not str(args.implementer_session_id).strip():
+            return "", "", "--implementer-session-id must be non-empty"
         return "claude", args.implementer_session_id, None
-    if args.implementer_thread_id:
+    if args.implementer_thread_id is not None:
+        if not str(args.implementer_thread_id).strip():
+            return "", "", "--implementer-thread-id must be non-empty"
         return "codex", args.implementer_thread_id, None
     claude_id = os.environ.get("CLAUDE_CODE_SESSION_ID", "").strip()
     codex_id = os.environ.get("CODEX_THREAD_ID", "").strip()
@@ -3739,7 +3782,7 @@ def cmd_write(args: argparse.Namespace) -> int:
             kind
             for kind in _role_selector_kinds(registry, "implementer")
             if kind not in ("session_id", "thread_id", "rollout", "exec_log", "facts")
-            and getattr(args, f"implementer_{kind}", None) not in (None, "")
+            and getattr(args, f"implementer_{kind}", None) is not None
         ]
         if explicit_custom:
             try:
@@ -4520,10 +4563,17 @@ def main(argv: list[str] | None = None) -> int:
     if args.cmd == "write":
         args.direction = DIRECTION_DEFAULT
         for role, kinds in (("implementer", impl_kinds), ("reviewer", rev_kinds)):
-            supplied = [getattr(args, f"{role}_{kind}", None) for kind in kinds]
-            if sum(bool(value) for value in supplied) > 1:
+            supplied: list[object] = []
+            for kind in kinds:
+                val = getattr(args, f"{role}_{kind}", None)
+                if val is None:
+                    continue
+                if isinstance(val, str) and not val.strip():
+                    ap.error(f"--{role}-{kind.replace('_', '-')} must be non-empty")
+                supplied.append(val)
+            if len(supplied) > 1:
                 ap.error(f"{role} evidence selectors cannot be combined; name exactly one source")
-        has_reviewer = any(getattr(args, f"reviewer_{kind}", None) for kind in rev_kinds)
+        has_reviewer = any(getattr(args, f"reviewer_{kind}", None) is not None for kind in rev_kinds)
         if args.implementer_exec_log and not has_reviewer:
             args.reviewer_session_id = os.environ.get("CLAUDE_CODE_SESSION_ID")
             has_reviewer = bool(args.reviewer_session_id)
@@ -4534,12 +4584,12 @@ def main(argv: list[str] | None = None) -> int:
         ap.error("--implementer-session-id (Claude) and --implementer-thread-id (Codex) "
                  "name two different implementers; pass the one that wrote the change")
     if args.cmd == "write" and args.status == "skipped":
-        if args.implementer_facts:
+        if args.implementer_facts is not None:
             ap.error("--implementer-facts requires --status ran and an explicit --head")
-        if args.implementer_rollout:
+        if args.implementer_rollout is not None:
             ap.error("--implementer-rollout requires --status ran; a Codex skip uses --implementer-thread-id")
-        if args.implementer_exec_log or any(
-            getattr(args, f"reviewer_{kind}", None)
+        if args.implementer_exec_log is not None or any(
+            getattr(args, f"reviewer_{kind}", None) is not None
             for kind in rev_kinds
             if kind != "exec_log"
         ):
