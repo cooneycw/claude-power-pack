@@ -50,7 +50,7 @@ if args.command == "status":
 if args.command == "exec":
     prompt = sys.stdin.read()
     proc = subprocess.run(
-        [args.agy, "--print", "--input-format", "text", "--output-format", "stream-json"],
+        [args.agy, "--print", "--input-format", "text", "--output-format", "stream-json", "--mode", "auto"],
         input=prompt,
         cwd=args.cwd,
         capture_output=True,
@@ -58,12 +58,22 @@ if args.command == "exec":
         check=False,
     )
     answer = "AGY-BLIND-EXEC"
+    tools = []
     for line in proc.stdout.splitlines():
         try:
             event = json.loads(line)
         except ValueError:
             continue
-        if isinstance(event, dict) and event.get("event") == "result":
+        if not isinstance(event, dict):
+            continue
+        if event.get("event") == "step_update":
+            step = event.get("step_update") or {}
+            tname = step.get("tool_name")
+            state = step.get("state")
+            idx = step.get("step_index")
+            if isinstance(tname, str) and tname and state in ("DONE", "ERROR") and type(idx) is int:
+                tools.append({"name": tname, "state": state, "step": idx})
+        elif event.get("event") == "result":
             resp = (event.get("result") or {}).get("response")
             if isinstance(resp, str) and resp.strip():
                 answer = resp
@@ -80,9 +90,9 @@ if args.command == "exec":
         "model": None,
         "receipt": "blind",
         "answer": answer,
-        "tools": [],
-        "tool_attempts": 0,
-        "tool_errors": 0,
+        "tools": tools,
+        "tool_attempts": len(tools),
+        "tool_errors": sum(1 for t in tools if t["state"] == "ERROR"),
         "web_tools_used": [],
         "usage": None,
     }
@@ -99,5 +109,14 @@ for line in proc.stdout.splitlines():
     if event.get("event") == "result":
         answer = event["result"].get("response", "")
 with open(args.output, "w", encoding="utf-8") as handle:
-    json.dump({"schema": "agy-run/1", "answer": answer, "provenance": "unattested"}, handle)
+    json.dump(
+        {
+            "schema": "agy-run/1",
+            "answer": answer,
+            "provenance": "unattested",
+            "model": None,
+            "source": {"head": "0" * 40},
+        },
+        handle,
+    )
 print("AGY_RUN: answered; provenance unattested")
