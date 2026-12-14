@@ -26,11 +26,11 @@ Measured `agy 1.5.30` (`#2057`): `scope=general`, `web=yes`, `container=yes`, `m
    - **Native AGY session (receipt-grade `#1886` `AgyAdapter`):** run inside a native AGY session and confirm `ANTIGRAVITY_CONVERSATION_ID` resolves to `<brain>/<conversation-id>/.system_generated/logs/transcript_full.jsonl` (or `transcript.jsonl`).
    - **Headless `agy-run.py exec` (advisory only):** headless `agy -p` carries `provenance: unattested` (no served model) and **cannot** feed `counter-model-receipt.py write --required`; do not use it for receipt-requiring runs unless a receipt-grade session supplies evidence or an explicit skip policy applies.
 3. Read the issue (`gh issue view <ISSUE>`) and create/claim an isolated worktree off `origin/main` (`~/.claude/scripts/flow-worktree-claim.sh` or `git worktree add`).
-4. Start the plan record inside the worktree: `python3 ~/.claude/scripts/flow-plan-record.py start <ISSUE>`.
+4. Start the append-only plan record inside the worktree: `python3 ~/.claude/scripts/flow-plan-record.py start <ISSUE>`.
 
 ### Step 2: Plan Report
 
-Present a concise plan listing:
+Inspect the relevant files and present a concise plan listing:
 
 - Necessity verdict (ELI5 check), Section B evidence, and receipt-evidence route
 - Exact files to create or modify (Section C)
