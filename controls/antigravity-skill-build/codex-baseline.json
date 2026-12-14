@@ -2119,11 +2119,11 @@
         420
       ],
       "candidate": [
-        "5110a7811712824a2052717f27105d7b26eca0ec92ddd8aba5ad6e0cd25dcc52",
+        "6cdbc1145c0817bac48f9192755b4cb4609270ab3d896e81d2007c846b89b6cd",
         420
       ],
-      "source_commit": "0033f4451a633a5b4247cc7fbe6d586c6ea81ed5",
-      "reason": "Pass 4 qwen-run exit-line contract and flow-helpers-install completeness (#2079)"
+      "source_commit": "1b4193958c00fa2323fcdd830c33edb06d59779f",
+      "reason": "Pass 5 installed qwen-run root check and protected lib import (#2079)"
     },
     "flow-doctor/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -2149,20 +2149,20 @@
         493
       ],
       "candidate": [
-        "c66b91afce252275e45d4559803abc35bc072a67d5b139dce16ecb41b02e9406",
+        "7fd5de7028ef3b767e5eef9f0935be9b7fcb4952257d9fa7b9014ba36d1d34da",
         493
       ],
-      "source_commit": "0033f4451a633a5b4247cc7fbe6d586c6ea81ed5",
-      "reason": "Pass 4 qwen-run exit-line contract and flow-helpers-install completeness (#2079)"
+      "source_commit": "1b4193958c00fa2323fcdd830c33edb06d59779f",
+      "reason": "Pass 5 installed qwen-run root check and protected lib import (#2079)"
     },
     "flow-doctor/scripts/qwen-run.py": {
       "baseline": null,
       "candidate": [
-        "ea11d2411a3431acc9e9f83b71613b973505c1a492161cb9272b6dd5ec99230a",
+        "586786a41bd20778d5141787586e7ee85411705ff2329580728ca93b7f36033c",
         493
       ],
-      "source_commit": "0033f4451a633a5b4247cc7fbe6d586c6ea81ed5",
-      "reason": "Pass 4 qwen-run exit-line contract and flow-helpers-install completeness (#2079)"
+      "source_commit": "1b4193958c00fa2323fcdd830c33edb06d59779f",
+      "reason": "Pass 5 installed qwen-run root check and protected lib import (#2079)"
     },
     "flow-finish/PROVENANCE.md": {
       "baseline": [
@@ -2626,11 +2626,11 @@
         420
       ],
       "candidate": [
-        "2ee53c44df2623cc468ec247a7266e95f96297979ff36c16cd4a9e99aa5dffa7",
+        "094efbd02875d9cb67d607694bacbef673b452bd23c49370f25bc47b453fce13",
         420
       ],
-      "source_commit": "0033f4451a633a5b4247cc7fbe6d586c6ea81ed5",
-      "reason": "Pass 4 qwen-run exit-line contract and flow-helpers-install completeness (#2079)"
+      "source_commit": "1b4193958c00fa2323fcdd830c33edb06d59779f",
+      "reason": "Pass 5 installed qwen-run root check and protected lib import (#2079)"
     },
     "flow-repair/scripts/codex-auto-run.sh": {
       "baseline": null,
@@ -2674,11 +2674,11 @@
         493
       ],
       "candidate": [
-        "c66b91afce252275e45d4559803abc35bc072a67d5b139dce16ecb41b02e9406",
+        "7fd5de7028ef3b767e5eef9f0935be9b7fcb4952257d9fa7b9014ba36d1d34da",
         493
       ],
-      "source_commit": "0033f4451a633a5b4247cc7fbe6d586c6ea81ed5",
-      "reason": "Pass 4 qwen-run exit-line contract and flow-helpers-install completeness (#2079)"
+      "source_commit": "1b4193958c00fa2323fcdd830c33edb06d59779f",
+      "reason": "Pass 5 installed qwen-run root check and protected lib import (#2079)"
     },
     "flow-repair/scripts/flow-worktree-guard.sh": {
       "baseline": null,
@@ -2701,11 +2701,11 @@
     "flow-repair/scripts/qwen-run.py": {
       "baseline": null,
       "candidate": [
-        "ea11d2411a3431acc9e9f83b71613b973505c1a492161cb9272b6dd5ec99230a",
+        "586786a41bd20778d5141787586e7ee85411705ff2329580728ca93b7f36033c",
         493
       ],
-      "source_commit": "0033f4451a633a5b4247cc7fbe6d586c6ea81ed5",
-      "reason": "Pass 4 qwen-run exit-line contract and flow-helpers-install completeness (#2079)"
+      "source_commit": "1b4193958c00fa2323fcdd830c33edb06d59779f",
+      "reason": "Pass 5 installed qwen-run root check and protected lib import (#2079)"
     },
     "flow-wave/reference.md": {
       "baseline": [
