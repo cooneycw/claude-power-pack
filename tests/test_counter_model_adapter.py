@@ -817,7 +817,7 @@ def test_record_filter_cannot_mutate_verified_record_to_fabricate_model(tmp_path
     """Codex Pass 5 finding #1: record_filter must receive a deep copy so in-place
     mutation of nested fields cannot inject a fabricated model identity."""
     artifact = tmp_path / "real.jsonl"
-    disk_records = [{"type": "PLANNER_RESPONSE", "payload": {"model": "gemini-real"}}]
+    disk_records: list[dict[str, Any]] = [{"type": "PLANNER_RESPONSE", "payload": {"model": "gemini-real"}}]
     raw = (json.dumps(disk_records[0]) + "\n").encode("utf-8")
     artifact.write_bytes(raw)
     sha = hashlib.sha256(raw).hexdigest()
