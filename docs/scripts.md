@@ -147,6 +147,7 @@ legitimately about something other than one script is declared on the marker bel
 - `pytest-workers` - resolves the pytest worker cap and refuses `auto` (#640, #1086). [reference](scripts/pytest-workers.md)
 - `qa-regression-demo` - three-arm demonstration of the QA regression export (#1291). [reference](scripts/qa-regression-demo.md)
 - `qa-regression-export` - turns a confirmed web-QA bug into a replayable Playwright test (#1291). [reference](scripts/qa-regression-export.md)
+- `qwen-global-rules` - builds Qwen Code's global instructions (`~/.qwen/QWEN.md`) from Claude's and reports drift (#2078). [reference](scripts/qwen-global-rules.md)
 - `regenerate-blind-anchor` - regenerates one constructed anchor from its origin and stored patch (#1492). [reference](scripts/regenerate-blind-anchor.md)
 - `remote-branch-sweep` - classifies remote branches and deletes only provably landed ones (#1262). [reference](scripts/remote-branch-sweep.md)
 - `retired-surface-prune` - tears down generated file surfaces CPP retired. [reference](scripts/retired-surface-prune.md)

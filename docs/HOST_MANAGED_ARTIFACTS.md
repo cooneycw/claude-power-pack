@@ -214,3 +214,24 @@ recovery evidence for review. Owner installation/undo validation remains #1897.
 Shared updater enrollment is deferred to #1900. The drift reader remains a
 read-only file snapshot. Runtime effectiveness and host RPC/syscall acceptance
 stay unknown until their separate fixture observations execute.
+
+## Qwen global rules
+
+`scripts/qwen-global-rules.py` (#2078 Slice 2) manages `~/.qwen/QWEN.md` as an
+Option B copy built from `~/.claude/CLAUDE.md` verbatim plus optional host-local
+`~/.qwen/QWEN.local.md` under a canonical generated header.
+
+- **Lock & confinement:** Acquires `~/.qwen/.cpp-skill-install.lock` (`LOCK_EX` on
+  `--write`, non-mutating `LOCK_SH` or consistent snapshot on `--check`) before
+  reading inputs or target, descending from `/` with `O_NOFOLLOW` and verifying
+  non-blocking `S_ISREG` regular files.
+- **Safety boundaries:** Never creates `~/.qwen` in `--selected auto` mode; refuses
+  `unmanaged` or `hand-edited` files (including first-line header tampering) unless
+  `--adopt` is passed, which saves `QWEN.md.pre-cpp-<UTC>` with restrictive
+  `existing_mode & 0o600` permissions first. Respects `--defer-surface` and
+  `CPP_DEFER_SURFACES` via lexical and physical overlap checks.
+- **Coexisting `AGENTS.md` & honesty:** Live measurement on Qwen `0.15.10`
+  (`docs/measurements/qwen-global-rules-2078b.md`) confirmed `~/.qwen/AGENTS.md`
+  loads alongside `~/.qwen/QWEN.md`; non-empty `~/.qwen/AGENTS.md` is flagged as an
+  informational coexistence warning. Static file checks never claim live Qwen
+  runtime effectiveness.

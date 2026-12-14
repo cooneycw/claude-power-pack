@@ -1,0 +1,69 @@
+{
+  "gate": "scripts/qwen-global-rules.py",
+  "invocation": [
+    "uv",
+    "run",
+    "python",
+    "controls/qwen-global-rules/run-case.py",
+    "{gate}",
+    "{case}"
+  ],
+  "good_exit": 0,
+  "good_signal": "^QWEN_GLOBAL_RULES: current$",
+  "detect_signal": "^QWEN_GLOBAL_RULES: (stale|hand-edited|unmanaged|absent)$",
+  "unknown_signal": "^QWEN_GLOBAL_RULES: unknown$",
+  "limits": "Real scripts/qwen-global-rules.py against isolated disposable homes covering fresh pair, atomic write preserving QWEN.local.md, stale source update, hand-edited body, hand-edited canonical header line, unmanaged file, absent target, and symlinked QWEN.md. Static file fidelity is strictly separate from live Qwen runtime loading (measured separately in docs/measurements/qwen-global-rules-2078b.md).",
+  "cases": [
+    {
+      "name": "good-fresh-pair",
+      "input": "cases/good-fresh-pair",
+      "expect": "GOOD"
+    },
+    {
+      "name": "good-write-and-preserve-local",
+      "input": "cases/good-write-and-preserve-local",
+      "expect": "GOOD"
+    },
+    {
+      "name": "bad-source-gained-a-rule",
+      "input": "cases/bad-source-gained-a-rule",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-hand-edited-body",
+      "input": "cases/bad-hand-edited-body",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-hand-edited-header",
+      "input": "cases/bad-hand-edited-header",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-unmanaged-file",
+      "input": "cases/bad-unmanaged-file",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-absent-target",
+      "input": "cases/bad-absent-target",
+      "expect": "BAD"
+    },
+    {
+      "name": "unknown-symlink-or-corrupt",
+      "input": "cases/unknown-symlink-or-corrupt",
+      "expect": "UNKNOWN",
+      "anchor_expect": "clean",
+      "anchor_expect_reason": "Constructed blind check ignores symlinks and unreadable targets."
+    }
+  ],
+  "anchors": [
+    {
+      "kind": "constructed",
+      "origin": "scripts/qwen-global-rules.py",
+      "path": "anchors/constructed-always-current.py",
+      "sha256": "69ec4856a84c239945f8337e5bfd862c6ab78f6327b7ee1d59ebecbe954c8d0d",
+      "why": "Constructed blind check always reports QWEN_GLOBAL_RULES: current on --check without inspecting CLAUDE.md, QWEN.md, canonical header integrity, or symlinks; delegates --write to the real gate for the GOOD write case."
+    }
+  ]
+}
