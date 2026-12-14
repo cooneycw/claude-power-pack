@@ -1,0 +1,4 @@
+{
+  "scenario": "unreadable",
+  "why": "Invalid UTF-8 bytes in GEMINI.md (reproducible under all uids including root in CI) must fail closed as unknown (exit 4)."
+}
