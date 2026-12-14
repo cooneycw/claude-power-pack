@@ -2002,11 +2002,11 @@
         420
       ],
       "candidate": [
-        "a26b272acb82fe3ccae189abeaa9dbc15cab8140553929acbd625fd215a7c2a9",
+        "c381632c5b742dbac0fdb1777ccc1f453fba1db4562425b4e7f71ec30854295a",
         420
       ],
-      "source_commit": "5e0a8ab7cc790f01f383790f1f969c6f7d9ed9cb",
-      "reason": "Re-attribute #2057 wave helpers after -- end-of-options fix"
+      "source_commit": "6ca09d92fbfd0c8d3048b799df5e59138882d05f",
+      "reason": "Re-attribute #2057 mailbox after -- call-site parity fix"
     },
     "flow-cleanup/scripts/flow-driver-capability.sh": {
       "baseline": [
@@ -2026,11 +2026,11 @@
         493
       ],
       "candidate": [
-        "a43fa93a7164fd207dec14ef3fcb98b93d64691613b3e94ffe401d3f79ece239",
+        "c19c9c5c7d85f058a4050301ff69116ba48fb4599d01b87db82da8c30c3afd8a",
         493
       ],
-      "source_commit": "5e0a8ab7cc790f01f383790f1f969c6f7d9ed9cb",
-      "reason": "Re-attribute #2057 wave helpers after -- end-of-options fix"
+      "source_commit": "6ca09d92fbfd0c8d3048b799df5e59138882d05f",
+      "reason": "Re-attribute #2057 mailbox after -- call-site parity fix"
     },
     "flow-cleanup/scripts/flow-wave-registry.sh": {
       "baseline": [
@@ -2482,11 +2482,11 @@
         420
       ],
       "candidate": [
-        "ec84b4614fb14194e1a784f599adcc6bddf62699932b51db1e6c18bc91db3b4b",
+        "80ef1ebc02af691442c861ee7673c270017b9bd01e45fad75b2d5d9d49abe21f",
         420
       ],
-      "source_commit": "5e0a8ab7cc790f01f383790f1f969c6f7d9ed9cb",
-      "reason": "Re-attribute #2057 wave helpers after -- end-of-options fix"
+      "source_commit": "6ca09d92fbfd0c8d3048b799df5e59138882d05f",
+      "reason": "Re-attribute #2057 mailbox after -- call-site parity fix"
     },
     "flow-register/scripts/flow-driver-capability.sh": {
       "baseline": [
@@ -2506,11 +2506,11 @@
         493
       ],
       "candidate": [
-        "a43fa93a7164fd207dec14ef3fcb98b93d64691613b3e94ffe401d3f79ece239",
+        "c19c9c5c7d85f058a4050301ff69116ba48fb4599d01b87db82da8c30c3afd8a",
         493
       ],
-      "source_commit": "5e0a8ab7cc790f01f383790f1f969c6f7d9ed9cb",
-      "reason": "Re-attribute #2057 wave helpers after -- end-of-options fix"
+      "source_commit": "6ca09d92fbfd0c8d3048b799df5e59138882d05f",
+      "reason": "Re-attribute #2057 mailbox after -- call-site parity fix"
     },
     "flow-register/scripts/flow-wave-registry.sh": {
       "baseline": [
@@ -2707,11 +2707,11 @@
         420
       ],
       "candidate": [
-        "2332c2205d8d7950406c3bc356f03b094b7ff429dca7ce42275a8ef20c326478",
+        "2d6f4481a932c3ddc6d3c5be7d000d9c0b7aca45ee96facba1dc6e526d1f8bb5",
         420
       ],
-      "source_commit": "5e0a8ab7cc790f01f383790f1f969c6f7d9ed9cb",
-      "reason": "Re-attribute #2057 wave helpers after -- end-of-options fix"
+      "source_commit": "6ca09d92fbfd0c8d3048b799df5e59138882d05f",
+      "reason": "Re-attribute #2057 mailbox after -- call-site parity fix"
     },
     "flow-wave/scripts/flow-driver-capability.sh": {
       "baseline": [
@@ -2731,11 +2731,11 @@
         493
       ],
       "candidate": [
-        "a43fa93a7164fd207dec14ef3fcb98b93d64691613b3e94ffe401d3f79ece239",
+        "c19c9c5c7d85f058a4050301ff69116ba48fb4599d01b87db82da8c30c3afd8a",
         493
       ],
-      "source_commit": "5e0a8ab7cc790f01f383790f1f969c6f7d9ed9cb",
-      "reason": "Re-attribute #2057 wave helpers after -- end-of-options fix"
+      "source_commit": "6ca09d92fbfd0c8d3048b799df5e59138882d05f",
+      "reason": "Re-attribute #2057 mailbox after -- call-site parity fix"
     },
     "flow-wave/scripts/flow-wave-registry.sh": {
       "baseline": [
