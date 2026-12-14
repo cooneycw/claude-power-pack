@@ -809,3 +809,26 @@ def test_claude_run_prefers_paired_root_over_competing_pythonpath(tmp_path: Path
     assert "ModuleNotFoundError" in missing_cm.stderr, missing_cm.stderr
     assert "decoy-" not in missing_cm.stderr
     assert missing_cm.stderr.splitlines()[-1] == "CLAUDE_RUN_EXIT=1", missing_cm.stderr
+
+
+def test_claude_run_refuses_external_symlinked_counter_model_directory(tmp_path: Path) -> None:
+    """Codex Pass 8 MEDIUM (#2061): lib/counter_model symlinked outside checkout must fail closed."""
+    checkout = tmp_path / "checkout"
+    (checkout / "scripts").mkdir(parents=True)
+    (checkout / "lib").mkdir(parents=True)
+    shutil.copy2(SCRIPTS / "claude-run.py", checkout / "scripts" / "claude-run.py")
+    shutil.copy2(ROOT / "lib" / "claude_run.py", checkout / "lib" / "claude_run.py")
+    external_cm = tmp_path / "external_counter_model"
+    shutil.copytree(ROOT / "lib" / "counter_model", external_cm)
+    (checkout / "lib" / "counter_model").symlink_to(external_cm, target_is_directory=True)
+    result = subprocess.run(
+        [sys.executable, str(checkout / "scripts" / "claude-run.py"), "--help"],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 1, result.stderr
+    assert "symlink" in result.stderr.lower() or "escapes" in result.stderr.lower(), result.stderr
+    assert result.stderr.splitlines()[-1] == "CLAUDE_RUN_EXIT=1", result.stderr
+    assert result.stderr.count("CLAUDE_RUN_EXIT=") == 1, result.stderr

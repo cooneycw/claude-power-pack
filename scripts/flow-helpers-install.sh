@@ -581,16 +581,50 @@ _resolve_installed_root() {
 
 _verify_counter_model_dir() {
     local cm_dir="$1"
-    local cm_manifest="$cm_dir/MANIFEST.sha256"
+    local lib_parent cm_manifest lib_phys cm_phys
     local lm_digest lm_name mod expected_digest actual_digest
     local -A allowed=()
     local -A recorded=()
+    lib_parent="$(dirname "$cm_dir")"
+    cm_manifest="$cm_dir/MANIFEST.sha256"
     for mod in "${COUNTER_MODEL_LIB_FILES[@]}"; do
         allowed["$mod"]=1
     done
+    if [[ -L "$lib_parent" ]]; then
+        printf 'lib directory is a symlink (%s)\n' "$lib_parent"
+        return 2
+    fi
+    if [[ -L "$cm_dir" ]]; then
+        printf 'lib/counter_model is a symlink (%s)\n' "$cm_dir"
+        return 2
+    fi
+    if [[ ! -d "$cm_dir" ]]; then
+        printf 'directory missing (%s)\n' "$cm_dir"
+        return 1
+    fi
+    lib_phys="$(cd -P "$lib_parent" 2>/dev/null && pwd -P)" || {
+        printf 'could not resolve lib parent (%s)\n' "$lib_parent"
+        return 2
+    }
+    cm_phys="$(cd -P "$cm_dir" 2>/dev/null && pwd -P)" || {
+        printf 'could not resolve lib/counter_model (%s)\n' "$cm_dir"
+        return 2
+    }
+    if [[ "$cm_phys" != "$lib_phys/counter_model" ]]; then
+        printf 'lib/counter_model escapes paired lib root (%s)\n' "$cm_phys"
+        return 2
+    fi
+    if [[ -L "$cm_manifest" ]]; then
+        printf 'MANIFEST.sha256 is a symlink in %s\n' "$cm_dir"
+        return 2
+    fi
     if [[ ! -f "$cm_manifest" ]]; then
         printf 'MANIFEST.sha256 missing in %s\n' "$cm_dir"
         return 1
+    fi
+    if [[ "${#DIGEST_CMD[@]}" -eq 0 ]]; then
+        printf 'no-digest-tool\n'
+        return 6
     fi
     while read -r lm_digest lm_name; do
         case "$lm_digest" in '#'*|'') continue ;; esac
@@ -602,6 +636,10 @@ _verify_counter_model_dir() {
         recorded["$lm_name"]="$lm_digest"
     done < "$cm_manifest"
     for mod in "${COUNTER_MODEL_LIB_FILES[@]}"; do
+        if [[ -L "$cm_dir/$mod" ]]; then
+            printf '%s is a symlink in %s\n' "$mod" "$cm_dir"
+            return 2
+        fi
         if [[ ! -f "$cm_dir/$mod" ]]; then
             printf '%s missing in %s\n' "$mod" "$cm_dir"
             return 1
@@ -611,18 +649,34 @@ _verify_counter_model_dir() {
             printf '%s absent from %s\n' "$mod" "$cm_manifest"
             return 2
         fi
-        if [[ "${#DIGEST_CMD[@]}" -gt 0 ]]; then
-            actual_digest="$(_digest_of "$cm_dir/$mod")" || {
-                printf 'could not hash %s in %s\n' "$mod" "$cm_dir"
-                return 2
-            }
-            if [[ "$actual_digest" != "$expected_digest" ]]; then
-                printf '%s digest mismatch (recorded %s, found %s)\n' "$mod" "${expected_digest:0:12}" "${actual_digest:0:12}"
-                return 2
-            fi
+        if ! actual_digest="$(_digest_of "$cm_dir/$mod")"; then
+            printf 'digest-failed:%s\n' "$mod"
+            return 6
+        fi
+        if [[ "$actual_digest" != "$expected_digest" ]]; then
+            printf '%s digest mismatch (recorded %s, found %s)\n' "$mod" "${expected_digest:0:12}" "${actual_digest:0:12}"
+            return 2
         fi
     done
     return 0
+}
+
+_fail_counter_model_unverifiable() {
+    local cm_err="$1"
+    if [[ "$cm_err" == "no-digest-tool" ]]; then
+        MANIFEST_STATE="no-digest-tool"
+        REASON="no-digest-tool"
+        echo "flow-helpers-install: lib/counter_model/MANIFEST.sha256 is present but neither sha256sum nor" >&2
+        echo "  shasum is installed, so this run CANNOT verify lib/counter_model/. Nothing installed." >&2
+    else
+        MANIFEST_STATE="digest-failed"
+        REASON="digest-failed"
+        echo "flow-helpers-install: could not compute a digest for lib/counter_model/ ($cm_err), so this" >&2
+        echo "  run cannot verify the source. Nothing installed." >&2
+    fi
+    emit_provenance
+    echo "FLOW_HELPERS: unverifiable-source"
+    exit 6
 }
 
 # --- Check mode (read-only) -------------------------------------------------
@@ -659,7 +713,11 @@ if [[ "$MODE" == "check" ]]; then
     # Paired lib/counter_model/ package completeness for checkout and copied installs (#1929, #2061).
     if [[ -f "$SOURCE_DIR/counter-model-receipt.py" || -f "$SOURCE_DIR/claude-run.py" ]]; then
         lib_src_dir="$SOURCE_DIR/../lib/counter_model"
-        if ! cm_err="$(_verify_counter_model_dir "$lib_src_dir")"; then
+        cm_rc=0
+        cm_err="$(_verify_counter_model_dir "$lib_src_dir")" || cm_rc=$?
+        if [[ "$cm_rc" -eq 6 ]]; then
+            _fail_counter_model_unverifiable "$cm_err"
+        elif [[ "$cm_rc" -ne 0 ]]; then
             echo "flow-helpers-install: paired helper requires complete lib/counter_model/ ($cm_err)" >&2
             REASON="missing-counter-model-lib"
             emit_provenance
@@ -695,11 +753,20 @@ if [[ "$MODE" == "check" ]]; then
         fi
         for cm_root in "${cm_roots[@]}"; do
             lib_dest_dir="$cm_root/lib/counter_model"
+            if [[ -L "$cm_root/lib" || -L "$lib_dest_dir" ]]; then
+                EXAMINED=$((EXAMINED + 1))
+                echo "STALE lib/counter_model/ (symlinked directory outside paired lib root)"
+                stale=$((stale + 1))
+                continue
+            fi
             for b in "${COUNTER_MODEL_LIB_FILES[@]}" MANIFEST.sha256; do
                 src="$lib_src_dir/$b"
                 dest="$lib_dest_dir/$b"
                 EXAMINED=$((EXAMINED + 1))
-                if [[ ! -e "$dest" ]]; then
+                if [[ -L "$dest" ]]; then
+                    echo "STALE lib/counter_model/$b (symlinked file)"
+                    stale=$((stale + 1))
+                elif [[ ! -e "$dest" ]]; then
                     echo "MISSING lib/counter_model/$b"
                     missing=$((missing + 1))
                 elif ! diff -q "$src" "$dest" >/dev/null 2>&1; then
@@ -709,9 +776,15 @@ if [[ "$MODE" == "check" ]]; then
                     echo "OK lib/counter_model/$b"
                 fi
             done
-            if [[ "$missing" -eq 0 && "$stale" -eq 0 ]] && ! cm_dest_err="$(_verify_counter_model_dir "$lib_dest_dir")"; then
-                echo "STALE lib/counter_model/ ($cm_dest_err)"
-                stale=$((stale + 1))
+            if [[ "$missing" -eq 0 && "$stale" -eq 0 ]]; then
+                cm_dest_rc=0
+                cm_dest_err="$(_verify_counter_model_dir "$lib_dest_dir")" || cm_dest_rc=$?
+                if [[ "$cm_dest_rc" -eq 6 ]]; then
+                    _fail_counter_model_unverifiable "$cm_dest_err"
+                elif [[ "$cm_dest_rc" -ne 0 ]]; then
+                    echo "STALE lib/counter_model/ ($cm_dest_err)"
+                    stale=$((stale + 1))
+                fi
             fi
         done
     fi
@@ -726,15 +799,15 @@ if [[ "$MODE" == "check" ]]; then
         fi
         crsrc="$SOURCE_DIR/../lib/claude_run.py"
         crman="$SOURCE_DIR/../lib/claude_run.MANIFEST.sha256"
-        if [[ ! -f "$crsrc" ]]; then
-            echo "flow-helpers-install: claude-run.py requires paired lib/claude_run.py (missing in $SOURCE_DIR/../lib)" >&2
+        if [[ -L "$SOURCE_DIR/../lib" || -L "$crsrc" || ! -f "$crsrc" ]]; then
+            echo "flow-helpers-install: claude-run.py requires paired lib/claude_run.py (missing or symlinked in $SOURCE_DIR/../lib)" >&2
             REASON="missing-claude-run-lib"
             emit_provenance
             echo "FLOW_HELPERS: error"
             exit 2
         fi
-        if [[ ! -f "$crman" ]]; then
-            echo "flow-helpers-install: claude-run.py requires paired lib/claude_run.MANIFEST.sha256 (missing in $SOURCE_DIR/../lib)" >&2
+        if [[ -L "$crman" || ! -f "$crman" ]]; then
+            echo "flow-helpers-install: claude-run.py requires paired lib/claude_run.MANIFEST.sha256 (missing or symlinked in $SOURCE_DIR/../lib)" >&2
             REASON="missing-claude-run-lib"
             emit_provenance
             echo "FLOW_HELPERS: error"
@@ -759,20 +832,29 @@ if [[ "$MODE" == "check" ]]; then
             echo "MISSING lib/claude_run.py (could not resolve installed claude-run.py root)"
             missing=$((missing + 1))
         elif [[ -n "$crinst_root" ]]; then
-            for crfile in claude_run.py claude_run.MANIFEST.sha256; do
-                critem_src="$SOURCE_DIR/../lib/$crfile"
-                critem_dest="$crinst_root/lib/$crfile"
+            if [[ -L "$crinst_root/lib" ]]; then
                 EXAMINED=$((EXAMINED + 1))
-                if [[ ! -e "$critem_dest" ]]; then
-                    echo "MISSING lib/$crfile"
-                    missing=$((missing + 1))
-                elif ! diff -q "$critem_src" "$critem_dest" >/dev/null 2>&1; then
-                    echo "STALE lib/$crfile (installed copy differs from source)"
-                    stale=$((stale + 1))
-                else
-                    echo "OK lib/$crfile"
-                fi
-            done
+                echo "STALE lib/claude_run.py (symlinked lib directory)"
+                stale=$((stale + 1))
+            else
+                for crfile in claude_run.py claude_run.MANIFEST.sha256; do
+                    critem_src="$SOURCE_DIR/../lib/$crfile"
+                    critem_dest="$crinst_root/lib/$crfile"
+                    EXAMINED=$((EXAMINED + 1))
+                    if [[ -L "$critem_dest" ]]; then
+                        echo "STALE lib/$crfile (symlinked file)"
+                        stale=$((stale + 1))
+                    elif [[ ! -e "$critem_dest" ]]; then
+                        echo "MISSING lib/$crfile"
+                        missing=$((missing + 1))
+                    elif ! diff -q "$critem_src" "$critem_dest" >/dev/null 2>&1; then
+                        echo "STALE lib/$crfile (installed copy differs from source)"
+                        stale=$((stale + 1))
+                    else
+                        echo "OK lib/$crfile"
+                    fi
+                done
+            fi
         fi
     fi
     # SCANNED NOTHING IS NOT CLEAN (#952, and this script's own new promise that
@@ -810,7 +892,11 @@ fi
 # Verify paired lib/ completeness BEFORE mutating the target (#1929, #2061).
 if [[ -f "$SOURCE_DIR/counter-model-receipt.py" || -f "$SOURCE_DIR/claude-run.py" ]]; then
     lib_src_dir="$SOURCE_DIR/../lib/counter_model"
-    if ! cm_err="$(_verify_counter_model_dir "$lib_src_dir")"; then
+    cm_rc=0
+    cm_err="$(_verify_counter_model_dir "$lib_src_dir")" || cm_rc=$?
+    if [[ "$cm_rc" -eq 6 ]]; then
+        _fail_counter_model_unverifiable "$cm_err"
+    elif [[ "$cm_rc" -ne 0 ]]; then
         echo "flow-helpers-install: paired helper requires complete lib/counter_model/ ($cm_err)" >&2
         REASON="missing-counter-model-lib"
         emit_provenance
@@ -827,15 +913,15 @@ if [[ -f "$SOURCE_DIR/claude-run.py" ]]; then
         echo "FLOW_HELPERS: error"
         exit 2
     fi
-    if [[ ! -f "$SOURCE_DIR/../lib/claude_run.py" ]]; then
-        echo "flow-helpers-install: claude-run.py requires paired lib/claude_run.py (missing in $SOURCE_DIR/../lib)" >&2
+    if [[ -L "$SOURCE_DIR/../lib" || -L "$SOURCE_DIR/../lib/claude_run.py" || ! -f "$SOURCE_DIR/../lib/claude_run.py" ]]; then
+        echo "flow-helpers-install: claude-run.py requires paired lib/claude_run.py (missing or symlinked in $SOURCE_DIR/../lib)" >&2
         REASON="missing-claude-run-lib"
         emit_provenance
         echo "FLOW_HELPERS: error"
         exit 2
     fi
-    if [[ ! -f "$SOURCE_DIR/../lib/claude_run.MANIFEST.sha256" ]]; then
-        echo "flow-helpers-install: claude-run.py requires paired lib/claude_run.MANIFEST.sha256 (missing in $SOURCE_DIR/../lib)" >&2
+    if [[ -L "$SOURCE_DIR/../lib/claude_run.MANIFEST.sha256" || ! -f "$SOURCE_DIR/../lib/claude_run.MANIFEST.sha256" ]]; then
+        echo "flow-helpers-install: claude-run.py requires paired lib/claude_run.MANIFEST.sha256 (missing or symlinked in $SOURCE_DIR/../lib)" >&2
         REASON="missing-claude-run-lib"
         emit_provenance
         echo "FLOW_HELPERS: error"

@@ -26,10 +26,26 @@ CLAUDE_RUN_LIB_MANIFEST = CLAUDE_RUN_ROOT / "lib" / "claude_run.MANIFEST.sha256"
 
 def _load_claude_run() -> Any:
     """Import paired lib.claude_run strictly from ROOT/lib inside __main__ (#2061)."""
-    lib_dir = (ROOT / "lib").resolve()
-    claude_run_path = lib_dir / "claude_run.py"
-    if not claude_run_path.is_file():
+    root_resolved = ROOT.resolve()
+    lib_dir_raw = ROOT / "lib"
+    if lib_dir_raw.is_symlink():
+        raise ImportError(f"paired lib directory must not be a symlink: {lib_dir_raw}")
+    lib_dir = lib_dir_raw.resolve()
+    if not lib_dir.is_relative_to(root_resolved):
+        raise ImportError(f"paired lib directory escapes root: {lib_dir}")
+    claude_run_raw = lib_dir / "claude_run.py"
+    if not claude_run_raw.exists() and not claude_run_raw.is_symlink():
         raise ModuleNotFoundError("No module named 'lib.claude_run'", name="lib.claude_run")
+    if claude_run_raw.is_symlink():
+        raise ImportError(f"lib/claude_run.py must not be a symlink: {claude_run_raw}")
+    claude_run_path = claude_run_raw.resolve()
+    if not claude_run_path.is_file() or not claude_run_path.is_relative_to(lib_dir):
+        raise ImportError(f"lib/claude_run.py resolved outside paired lib root: {claude_run_path}")
+    cm_expected = lib_dir / "counter_model"
+    if cm_expected.is_symlink():
+        raise ImportError(f"lib/counter_model must not be a symlink: {cm_expected}")
+    if cm_expected.exists() and not cm_expected.resolve().is_relative_to(lib_dir):
+        raise ImportError(f"lib/counter_model escapes paired lib root: {cm_expected.resolve()}")
     existing_lib = sys.modules.get("lib")
     existing_paths = [
         Path(p).resolve() for p in (getattr(existing_lib, "__path__", None) or ())
@@ -48,16 +64,20 @@ def _load_claude_run() -> Any:
     import lib.claude_run as claude_run
 
     loaded_file = getattr(claude_run, "__file__", None)
-    if not loaded_file or Path(loaded_file).resolve() != claude_run_path:
+    if (
+        not loaded_file
+        or Path(loaded_file).is_symlink()
+        or Path(loaded_file).resolve() != claude_run_path
+        or not Path(loaded_file).resolve().is_relative_to(lib_dir)
+    ):
         raise ImportError(f"lib.claude_run resolved outside paired root: {loaded_file!r}")
-    cm_root = (lib_dir / "counter_model").resolve()
     for mod_name, mod in list(sys.modules.items()):
         if mod_name == "lib.counter_model" or mod_name.startswith("lib.counter_model."):
             mod_file = getattr(mod, "__file__", None)
-            if mod_file is None:
-                raise ImportError(f"{mod_name} missing __file__ under paired root")
+            if mod_file is None or Path(mod_file).is_symlink():
+                raise ImportError(f"{mod_name} missing or symlinked under paired root: {mod_file!r}")
             resolved_mod = Path(mod_file).resolve()
-            if resolved_mod != cm_root and cm_root not in resolved_mod.parents:
+            if not resolved_mod.is_relative_to(cm_expected):
                 raise ImportError(f"{mod_name} resolved outside paired root: {mod_file!r}")
     return claude_run
 

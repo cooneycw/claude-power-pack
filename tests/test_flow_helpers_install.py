@@ -1269,3 +1269,98 @@ def test_checkout_check_from_intact_checkout_b_detects_broken_counter_model_in_c
     assert broken_install.returncode == 2, broken_install.stdout + broken_install.stderr
     assert _verdict(broken_install) == "error", broken_install.stdout + broken_install.stderr
     assert not (fresh_home / ".claude" / "scripts" / "claude-run.py").exists()
+
+
+def test_counter_model_verification_fails_closed_without_digest_tool(tmp_path: Path):
+    """Codex Pass 8 HIGH (#2061): when both sha256sum and shasum are absent from PATH, both
+    install and --check must fail closed with exit 6 (unverifiable-source), never ok."""
+    checkout = tmp_path / "cpp"
+    (checkout / "scripts").mkdir(parents=True)
+    (checkout / "lib").mkdir(parents=True)
+    (checkout / ".claude" / "commands").mkdir(parents=True)
+    (checkout / "CLAUDE.md").write_text("# CPP\n", encoding="utf-8")
+    for helper in HELPERS:
+        src = ROOT / "scripts" / helper
+        dest = checkout / "scripts" / helper
+        dest.write_bytes(src.read_bytes())
+        dest.chmod(0o755 if os.access(src, os.X_OK) else 0o644)
+    for crname in ("claude_run.py", "claude_run.MANIFEST.sha256"):
+        (checkout / "lib" / crname).write_bytes((ROOT / "lib" / crname).read_bytes())
+    shutil.copytree(ROOT / "lib" / "counter_model", checkout / "lib" / "counter_model")
+
+    # Install cleanly first while digest tools exist, then mutate adapter.py and strip digest tools.
+    home = tmp_path / "home"
+    assert _run(home=home, source=checkout / "scripts").returncode == 0
+    (checkout / "lib" / "counter_model" / "adapter.py").write_text(
+        (checkout / "lib" / "counter_model" / "adapter.py").read_text(encoding="utf-8") + "\n# drift\n",
+        encoding="utf-8",
+    )
+
+    nodigest_bin = tmp_path / "nodigest-bin"
+    nodigest_bin.mkdir()
+    for tool in (
+        "bash", "sh", "dirname", "basename", "readlink", "diff",
+        "mkdir", "cp", "rm", "ln", "chmod", "grep", "awk",
+    ):
+        found = shutil.which(tool)
+        if found:
+            (nodigest_bin / tool).symlink_to(found)
+
+    env = {
+        "HOME": str(home),
+        "PATH": str(nodigest_bin),
+        "FLOW_HELPERS_HOME": str(home),
+        "FLOW_HELPERS_SOURCE": str(checkout / "scripts"),
+    }
+    bash_path = shutil.which("bash") or "/bin/bash"
+    for extra_args in ([], ["--check"]):
+        proc = subprocess.run(
+            [bash_path, str(INSTALLER), *extra_args],
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert proc.returncode == 6, (extra_args, proc.stdout, proc.stderr)
+        assert _verdict(proc) == "unverifiable-source", (extra_args, proc.stdout, proc.stderr)
+
+
+def test_external_symlinked_counter_model_dir_is_refused_by_install_and_check(tmp_path: Path):
+    """Codex Pass 8 MEDIUM (#2061): moving lib/counter_model outside the checkout and symlinking
+    it back must be refused by both --check (stale, exit 1) and install (error, exit 2)."""
+
+    def _make_checkout(name: str) -> Path:
+        co = tmp_path / name
+        (co / "scripts").mkdir(parents=True)
+        (co / "lib").mkdir(parents=True)
+        (co / ".claude" / "commands").mkdir(parents=True)
+        (co / "CLAUDE.md").write_text("# CPP\n", encoding="utf-8")
+        for helper in HELPERS:
+            src = ROOT / "scripts" / helper
+            dest = co / "scripts" / helper
+            dest.write_bytes(src.read_bytes())
+            dest.chmod(0o755 if os.access(src, os.X_OK) else 0o644)
+        for crname in ("claude_run.py", "claude_run.MANIFEST.sha256"):
+            (co / "lib" / crname).write_bytes((ROOT / "lib" / crname).read_bytes())
+        shutil.copytree(ROOT / "lib" / "counter_model", co / "lib" / "counter_model")
+        return co
+
+    checkout_a = _make_checkout("checkout-a")
+    checkout_b = _make_checkout("checkout-b")
+    home = tmp_path / "home"
+    assert _run(home=home, source=checkout_a / "scripts").returncode == 0
+
+    external_cm = tmp_path / "external-counter-model"
+    shutil.move(str(checkout_a / "lib" / "counter_model"), str(external_cm))
+    (checkout_a / "lib" / "counter_model").symlink_to(external_cm, target_is_directory=True)
+
+    checked = _run("--check", home=home, source=checkout_b / "scripts")
+    assert checked.returncode == 1, checked.stdout + checked.stderr
+    assert _verdict(checked) == "stale", checked.stdout + checked.stderr
+    assert "symlink" in checked.stdout.lower(), checked.stdout
+
+    fresh_home = tmp_path / "fresh-home"
+    failed_install = _run(home=fresh_home, source=checkout_a / "scripts")
+    assert failed_install.returncode == 2, failed_install.stdout + failed_install.stderr
+    assert _verdict(failed_install) == "error", failed_install.stdout + failed_install.stderr
+    assert not (fresh_home / ".claude" / "scripts" / "claude-run.py").exists()
