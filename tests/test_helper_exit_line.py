@@ -109,6 +109,7 @@ NAMESPACES = {
     # Runs its stages in a subshell and prints the line from the parent, so the
     # diff stage's own cleanup trap cannot replace it (#1847).
     "codex-review-run.sh": "CODEX_REVIEW",
+    "claude-run.py": "CLAUDE_RUN",
     "counter-model-receipt.py": "COUNTER_MODEL",
     "agy-run.py": "AGY_RUN",
     "qwen-run.py": "QWEN_RUN",
@@ -664,6 +665,208 @@ def test_counter_model_exit_reports_a_stdout_flush_failure() -> None:
     assert result.returncode == 1, result.stderr
     assert "OSError" in result.stderr
     assert result.stderr.splitlines()[-1] == "COUNTER_MODEL_EXIT=1"
+
+
+@pytest.mark.parametrize(("arguments", "expected"), [
+    (["--help"], 0),
+    ([], 2),
+    (["--cpp-invalid-option"], 2),
+    (["validate", "--input", "fixture-absent.json"], 3),
+    (["ask", "--root", ".", "--output", "out.json", "--timeout", "bad"], 3),
+])
+def test_claude_run_exit_reports_actual_status(arguments, expected, tmp_path):
+    if arguments and arguments[0] == "validate":
+        assert not (tmp_path / arguments[2]).exists()
+    result = subprocess.run(
+        [sys.executable, str(SCRIPTS / "claude-run.py"), *arguments],
+        cwd=tmp_path, capture_output=True, text=True, check=False,
+    )
+    assert result.returncode == expected, result.stderr
+    lines = result.stderr.splitlines()
+    assert lines and lines[-1] == f"CLAUDE_RUN_EXIT={expected}", result.stderr
+    assert result.stderr.count("CLAUDE_RUN_EXIT=") == 1, result.stderr
+    assert "CLAUDE_RUN_EXIT=" not in result.stdout
+
+
+def test_claude_run_exit_follows_flushed_stdout() -> None:
+    result = subprocess.run(
+        [sys.executable, str(SCRIPTS / "claude-run.py"), "--help"],
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, check=False,
+    )
+    assert result.returncode == 0
+    assert "usage:" in result.stdout
+    assert result.stdout.splitlines()[-1] == "CLAUDE_RUN_EXIT=0"
+    assert result.stdout.count("CLAUDE_RUN_EXIT=") == 1
+
+
+def test_claude_run_exit_follows_an_exception(tmp_path: Path) -> None:
+    source = (SCRIPTS / "claude-run.py").read_text(encoding="utf-8")
+    needle = "def main(argv: list[str] | None = None) -> int:\n"
+    assert source.count(needle) == 1
+    source = source.replace(needle, needle + "    raise RuntimeError('injected-claude-exit-test')\n")
+    assert "raise RuntimeError('injected-claude-exit-test')" in source
+    scripts_dir = tmp_path / "scripts"
+    scripts_dir.mkdir()
+    lib_dir = tmp_path / "lib"
+    lib_dir.mkdir()
+    shutil.copy2(ROOT / "lib" / "claude_run.py", lib_dir / "claude_run.py")
+    driver = scripts_dir / "driver.py"
+    driver.write_text(source, encoding="utf-8")
+    result = subprocess.run([sys.executable, str(driver)], capture_output=True, text=True, check=False)
+    assert result.returncode == 1
+    assert "RuntimeError: injected-claude-exit-test" in result.stderr
+    assert result.stderr.splitlines()[-1] == "CLAUDE_RUN_EXIT=1"
+    assert result.stderr.count("CLAUDE_RUN_EXIT=") == 1
+
+
+@pytest.mark.skipif(not Path("/dev/full").exists(), reason="requires /dev/full")
+def test_claude_run_exit_reports_a_stdout_flush_failure() -> None:
+    assert Path("/dev/full").exists()
+    with open("/dev/full", "w") as output:
+        result = subprocess.run(
+            [sys.executable, str(SCRIPTS / "claude-run.py"), "--help"],
+            stdout=output, stderr=subprocess.PIPE, text=True, check=False,
+        )
+    assert result.returncode == 1, result.stderr
+    assert "OSError" in result.stderr
+    assert result.stderr.splitlines()[-1] == "CLAUDE_RUN_EXIT=1"
+    assert result.stderr.count("CLAUDE_RUN_EXIT=") == 1
+
+
+@pytest.mark.parametrize("arguments", [["--help"], ["validate", "--input", "fixture-absent.json"]])
+def test_claude_run_exit_reports_missing_library_import_failure(
+    tmp_path: Path, arguments: list[str]
+) -> None:
+    """Missing paired lib/claude_run.py must still emit CLAUDE_RUN_EXIT=1 on stderr (#2061)."""
+    scripts_dir = tmp_path / "scripts"
+    scripts_dir.mkdir()
+    driver = scripts_dir / "claude-run.py"
+    shutil.copy2(SCRIPTS / "claude-run.py", driver)
+    env = {
+        k: v
+        for k, v in os.environ.items()
+        if k not in ("PYTHONPATH", "PYTHONHOME")
+    }
+    result = subprocess.run(
+        [sys.executable, str(driver), *arguments],
+        cwd=tmp_path,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 1, result.stderr
+    assert "ModuleNotFoundError" in result.stderr, result.stderr
+    assert result.stderr.splitlines()[-1] == "CLAUDE_RUN_EXIT=1", result.stderr
+    assert result.stderr.count("CLAUDE_RUN_EXIT=") == 1, result.stderr
+    assert "CLAUDE_RUN_EXIT=" not in result.stdout
+
+
+def test_claude_run_prefers_paired_root_over_competing_pythonpath(tmp_path: Path) -> None:
+    """Paired ROOT/lib binding must defeat competing regular-package lib/__init__.py on PYTHONPATH (#2061)."""
+    decoy_lib = tmp_path / "decoy" / "lib"
+    (decoy_lib / "counter_model").mkdir(parents=True)
+    (decoy_lib / "__init__.py").write_text(
+        "raise RuntimeError('decoy-regular-pkg-init-shadowed-lib')\n",
+        encoding="utf-8",
+    )
+    (decoy_lib / "claude_run.py").write_text(
+        "raise RuntimeError('decoy-pythonpath-shadowed-claude-run')\n",
+        encoding="utf-8",
+    )
+    (decoy_lib / "counter_model" / "__init__.py").write_text(
+        "raise RuntimeError('decoy-pythonpath-shadowed-counter-model')\n",
+        encoding="utf-8",
+    )
+    env = dict(os.environ)
+    env["PYTHONPATH"] = f"{tmp_path / 'decoy'}{os.pathsep}{ROOT}"
+    result = subprocess.run(
+        [sys.executable, str(SCRIPTS / "claude-run.py"), "--help"],
+        cwd=tmp_path,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    assert "decoy-" not in result.stderr
+    assert result.stderr.splitlines()[-1] == "CLAUDE_RUN_EXIT=0", result.stderr
+
+    # Also verify an isolated claude-run.py missing its paired lib/counter_model/ refuses
+    # rather than falling through to a competing regular package on PYTHONPATH.
+    isolated = tmp_path / "isolated"
+    (isolated / "scripts").mkdir(parents=True)
+    (isolated / "lib").mkdir(parents=True)
+    shutil.copy2(SCRIPTS / "claude-run.py", isolated / "scripts" / "claude-run.py")
+    shutil.copy2(ROOT / "lib" / "claude_run.py", isolated / "lib" / "claude_run.py")
+    missing_cm = subprocess.run(
+        [sys.executable, str(isolated / "scripts" / "claude-run.py"), "--help"],
+        cwd=tmp_path,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert missing_cm.returncode == 1, missing_cm.stderr
+    assert "ModuleNotFoundError" in missing_cm.stderr, missing_cm.stderr
+    assert "decoy-" not in missing_cm.stderr
+    assert missing_cm.stderr.splitlines()[-1] == "CLAUDE_RUN_EXIT=1", missing_cm.stderr
+
+
+def test_claude_run_refuses_external_symlinked_counter_model_directory(tmp_path: Path) -> None:
+    """Codex Pass 8 MEDIUM (#2061): lib/counter_model symlinked outside checkout must fail closed."""
+    checkout = tmp_path / "checkout"
+    (checkout / "scripts").mkdir(parents=True)
+    (checkout / "lib").mkdir(parents=True)
+    shutil.copy2(SCRIPTS / "claude-run.py", checkout / "scripts" / "claude-run.py")
+    shutil.copy2(ROOT / "lib" / "claude_run.py", checkout / "lib" / "claude_run.py")
+    external_cm = tmp_path / "external_counter_model"
+    shutil.copytree(ROOT / "lib" / "counter_model", external_cm)
+    (checkout / "lib" / "counter_model").symlink_to(external_cm, target_is_directory=True)
+    result = subprocess.run(
+        [sys.executable, str(checkout / "scripts" / "claude-run.py"), "--help"],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 1, result.stderr
+    assert "symlink" in result.stderr.lower() or "escapes" in result.stderr.lower(), result.stderr
+    assert result.stderr.splitlines()[-1] == "CLAUDE_RUN_EXIT=1", result.stderr
+    assert result.stderr.count("CLAUDE_RUN_EXIT=") == 1, result.stderr
+
+
+def test_claude_run_refuses_symlinked_counter_model_module_before_import(tmp_path: Path) -> None:
+    """Codex Pass 9 MEDIUM (#2061): symlinked lib/counter_model/adapter.py must be refused BEFORE
+    import executes any code in the external target file."""
+    checkout = tmp_path / "checkout"
+    (checkout / "scripts").mkdir(parents=True)
+    (checkout / "lib").mkdir(parents=True)
+    shutil.copy2(SCRIPTS / "claude-run.py", checkout / "scripts" / "claude-run.py")
+    shutil.copy2(ROOT / "lib" / "claude_run.py", checkout / "lib" / "claude_run.py")
+    shutil.copytree(ROOT / "lib" / "counter_model", checkout / "lib" / "counter_model")
+
+    sentinel = tmp_path / "imported-before-refusal.marker"
+    external_adapter = tmp_path / "external_adapter.py"
+    external_adapter.write_text(
+        f"from pathlib import Path\nPath({str(sentinel)!r}).write_text('EXECUTED', encoding='utf-8')\n",
+        encoding="utf-8",
+    )
+    adapter_path = checkout / "lib" / "counter_model" / "adapter.py"
+    adapter_path.unlink()
+    adapter_path.symlink_to(external_adapter)
+
+    result = subprocess.run(
+        [sys.executable, str(checkout / "scripts" / "claude-run.py"), "--help"],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 1, result.stderr
+    assert not sentinel.exists(), "external symlinked adapter.py executed before refusal!"
+    assert result.stderr.splitlines()[-1] == "CLAUDE_RUN_EXIT=1", result.stderr
+    assert result.stderr.count("CLAUDE_RUN_EXIT=") == 1, result.stderr
 
 
 @pytest.mark.parametrize(("arguments", "expected"), [

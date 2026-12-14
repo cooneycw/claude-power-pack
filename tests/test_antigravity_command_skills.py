@@ -19,6 +19,7 @@ pytestmark = pytest.mark.skipif(not (shutil.which("git") and shutil.which("tar")
 
 #: The owner-ruled staged set (#2056). A change here is a ruling change.
 RULED = {
+    "claude/ask", "claude/code_review",
     "flow/check", "flow/cleanup", "flow/eli5", "flow/help", "flow/status", "flow/sync",
     "github/issue-close", "github/issue-create", "github/issue-list", "github/issue-update",
     "github/issue-view", "project/next", "security/quick",
@@ -244,7 +245,7 @@ def test_shared_updater_installs_command_skills_and_preserves_a_user_skill(tmp_p
 def test_readme_lists_exactly_the_packaged_commands():
     text = (ROOT / "antigravity/skills/README.md").read_text()
     block = text.split("<!-- agy-packaged:begin -->", 1)[1].split("<!-- agy-packaged:end -->", 1)[0]
-    rows = re.findall(r"^- `/([a-z-]+):([a-z0-9-]+)` - `([a-z0-9-]+)`$", block, re.M)
+    rows = re.findall(r"^- `/([a-z-]+):([a-z0-9_-]+)` - `([a-z0-9_-]+)`$", block, re.M)
     assert rows, "the README's packaged list did not parse"
     assert {f"{f}/{c}" for f, c, _ in rows} == set(commands.PACKAGED)
     assert all(name == f"{f}-{c}" for f, c, name in rows)

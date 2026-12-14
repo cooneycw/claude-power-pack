@@ -29,6 +29,7 @@ legitimately about something other than one script is declared on the marker bel
 - `qwen-skill-sync` - self-contained Qwen Code topic and command packages over the neutral core; generated-output build/check only (#2078). [reference](scripts/qwen-skill-sync.md)
 - `agy-native-probe` - default-refusing gate that requires a recorded owner ruling before any native AGY step; registers no native callback yet (#1889 B2b-2a). [reference](scripts/agy-native-probe.md)
 - `agy-run` - read-only Antigravity second opinions for `/agy:ask` and `/agy:code_review`: allowlisted env, read-only snapshot, deny rules, stream tool allowlist; provenance unattested, never a receipt (#2023). [reference](scripts/agy-run.md)
+- `claude-run` - read-only Claude Code second opinions for `/claude:ask` and `/claude:code_review` from non-Claude harnesses: allowlisted env, read-only snapshot, restricted/tool allowlist, stream verification, and receipt-grade review session persistence (#2061). [reference](scripts/claude-run.md)
 - `qwen-run` - read-only, offline (`no-web`) local Qwen second opinions for `/qwen:ask` and `/qwen:code_review`: fast Ollama/model health check, read-only snapshot, plan/tool-exclusion policy, stream inspection; advisory until #1929 (#2062). [reference](scripts/qwen-run.md)
 
 - `review-yield-report` - informational merged-fix provenance and committed review disposition report (#1865). [reference](scripts/review-yield-report.md)

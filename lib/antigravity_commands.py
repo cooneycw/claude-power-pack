@@ -73,6 +73,8 @@ _RECEIPT = ("The counter-model receipt needs implementer runtime evidence, which
 
 #: The owner-ruled staged set (#2056, 2026-12-13). Keys are `<family>/<stem>`.
 PACKAGED: dict[str, Packaged] = {
+    "claude/ask": Packaged(),
+    "claude/code_review": Packaged(),
     "flow/check": Packaged({"claude-plugin-root": _FALLBACK_ROOT}),
     "flow/cleanup": Packaged(),
     "flow/eli5": Packaged(),
