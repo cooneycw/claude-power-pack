@@ -5,6 +5,7 @@
        oscillation clean \
        bootstrap-check drift-check deploy setup-woodpecker-cli \
        codex-init codex-skills codex-skills-check codex-install codex-global-agents codex-global-agents-check \
+       qwen-global-rules qwen-global-rules-check qwen-global-rules-controls test-qwen-global-rules \
        antigravity-global-rules antigravity-global-rules-check \
        eli5-check eli5-drift eli5-revendor \
        project-next-check project-next-repin \
@@ -1252,6 +1253,25 @@ codex-global-agents:
 ## verify-coverage: excluded codex-global-agents-check - compares two HOST files, so its verdict depends on this box; reported by /cpp:status Tier 5, and its logic is gated by tests/test_codex_global_agents.py and controls/codex-global-agents
 codex-global-agents-check:
 	@python3 scripts/codex-global-agents.py --check
+
+## Qwen Code's GLOBAL instructions, built from Claude's (issue #2078 Slice 2): ~/.qwen/QWEN.md =
+## ~/.claude/CLAUDE.md verbatim + optional ~/.qwen/QWEN.local.md. Refuses to replace an unmanaged
+## or hand-edited file unless ADOPT=1, which saves a restrictive pre-adoption backup first.
+## verify-coverage: utility qwen-global-rules - writes ~/.qwen/QWEN.md from ~/.claude/CLAUDE.md; it issues no verdict
+qwen-global-rules:
+	@python3 scripts/qwen-global-rules.py --write $(if $(filter 1,$(ADOPT)),--adopt)
+
+## verify-coverage: excluded qwen-global-rules-check - compares HOST files under ~/.qwen and ~/.claude, so its verdict depends on this box; gated by tests/test_qwen_global_rules.py and controls/qwen-global-rules; ci: excluded host-state-dependent
+qwen-global-rules-check:
+	@python3 scripts/qwen-global-rules.py --check
+
+## verify-coverage: excluded qwen-global-rules-controls - focused subset already run by negative-controls in verify; ci: excluded duplicate-subset
+qwen-global-rules-controls:
+	uv run python scripts/check-negative-controls.py --control controls/qwen-global-rules --strict --verify-provenance
+
+## verify-coverage: utility test-qwen-global-rules - targeted Qwen global rules test suite; full suite owns gate
+test-qwen-global-rules:
+	uv run --extra dev pytest -q tests/test_qwen_global_rules.py
 
 ## Antigravity Option B GLOBAL rules, built from Claude's (issue #1890):
 ## ~/.gemini/config/GEMINI.md = ~/.claude/CLAUDE.md verbatim + optional ~/.gemini/config/GEMINI.local.md.
