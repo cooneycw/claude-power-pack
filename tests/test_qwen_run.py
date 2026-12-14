@@ -618,6 +618,14 @@ def test_source_fingerprint_detects_mode_untracked_and_git_metadata_in_repo_and_
     empty_dir = repo / "empty_dir"
     empty_dir.mkdir()
 
+    # Minimal git-init templates (e.g. CI containers) may omit .git/description or
+    # .git/info/exclude; seed them explicitly before capturing the baseline fingerprint.
+    (repo / ".git" / "info").mkdir(parents=True, exist_ok=True)
+    if not (repo / ".git" / "description").exists():
+        (repo / ".git" / "description").write_text("initial description\n", encoding="utf-8")
+    if not (repo / ".git" / "info" / "exclude").exists():
+        (repo / ".git" / "info" / "exclude").write_text("# initial exclude\n", encoding="utf-8")
+
     # Normalize modes explicitly so transitions are discriminating even under umask 077.
     os.chmod(repo, 0o755)
     os.chmod(pkg_dir, 0o755)
