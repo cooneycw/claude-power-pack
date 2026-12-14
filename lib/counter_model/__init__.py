@@ -21,6 +21,10 @@ from .adapter import (
     strict_records,
     verify_adapter_result,
 )
+from .agy import (
+    AgyAdapter,
+    default_agy_brain_dir,
+)
 from .claude import (
     ClaudeAdapter,
     default_claude_projects_dir,
@@ -47,8 +51,9 @@ def build_default_registry(
     codex_reviewer_model: ReviewerModelFn,
     codex_flow_scope_model: FlowScopeFn | None = None,
 ) -> AdapterRegistry:
-    """Register the built-in Claude and Codex runtime-evidence adapters."""
+    """Register the built-in AGY, Claude, and Codex runtime-evidence adapters."""
     return AdapterRegistry((
+        AgyAdapter(),
         ClaudeAdapter(),
         CodexAdapter(
             implementer_models=codex_implementer_models,
@@ -62,6 +67,7 @@ __all__ = [
     "AdapterRegistry",
     "AdapterRequest",
     "AdapterResult",
+    "AgyAdapter",
     "ClaudeAdapter",
     "CodexAdapter",
     "EvidenceRefused",
@@ -77,6 +83,7 @@ __all__ = [
     "codex_exec_command",
     "codex_exec_output",
     "codex_rollout_identity",
+    "default_agy_brain_dir",
     "default_claude_projects_dir",
     "default_codex_sessions_dir",
     "derive_implementer_from_session",

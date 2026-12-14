@@ -2508,6 +2508,7 @@ def test_flow_checks_lib_closure_is_the_three_files_it_actually_runs():
         "lib/copilot.py",
         "lib/counter_model/__init__.py",
         "lib/counter_model/adapter.py",
+        "lib/counter_model/agy.py",
         "lib/counter_model/claude.py",
         "lib/counter_model/codex.py",
     }, f"the minimal runtime closure changed shape; got {sorted(got)}"

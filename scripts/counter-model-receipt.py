@@ -36,6 +36,7 @@ Schemas 1-4 retain historical shape validation, without a corpus migration.
 #: NEGATIVE-CONTROL: controls/counter-model-facts-fetch
 #: NEGATIVE-CONTROL: controls/counter-model-gateway
 #: NEGATIVE-CONTROL: controls/counter-model-adapter
+#: NEGATIVE-CONTROL: controls/counter-model-agy
 
 WRITING, VALIDATING, AND ENROLMENT
 ---------------------------------
@@ -1827,7 +1828,12 @@ def _adapter(args: argparse.Namespace, role: str) -> tuple[list[str], dict, list
         runtime, ident, error = _implementer_source(args)
         if error:
             raise EvidenceUnknown(error)
-        selected = [("thread_id" if runtime == "codex" else "session_id", ident)]
+        selector_by_runtime = {
+            "codex": "thread_id",
+            "claude": "session_id",
+            "agy": "agy_conversation_id",
+        }
+        selected = [(selector_by_runtime[runtime], ident)]
     if len(selected) != 1:
         raise EvidenceUnknown(f"{role} requires exactly one evidence selector (thread, rollout, session or exec log)")
     kind, value = selected[0]
@@ -1865,6 +1871,7 @@ def _adapter(args: argparse.Namespace, role: str) -> tuple[list[str], dict, list
         options: dict[str, object] = {
             "claude_projects_dir": getattr(args, "claude_projects_dir", None),
             "codex_sessions_dir": getattr(args, "codex_sessions_dir", None),
+            "agy_brain_dir": getattr(args, "agy_brain_dir", None),
         }
         if role == "implementer" and getattr(args, "implementer_flow_run", None):
             options["flow_args"] = args
@@ -2739,6 +2746,13 @@ def _validate_role_adapter_evidence(
         f"{role} requires a real nonempty model identity",
     )
     keys = registered.required_evidence_keys if registered is not None else ("session_id",)
+    if (
+        registered is not None
+        and isinstance(kind, str)
+        and kind not in registry.path_selector_kinds()
+        and kind != "exec_log"
+    ):
+        keys = tuple(dict.fromkeys((*keys, kind)))
     for key in keys:
         require(
             isinstance(evidence.get(key), str) and bool(evidence[key].strip()), f"{role} evidence missing {key}"
@@ -3685,7 +3699,8 @@ def _implementer_source(args: argparse.Namespace) -> tuple[str, str, str | None]
         return "codex", args.implementer_thread_id, None
     claude_id = os.environ.get("CLAUDE_CODE_SESSION_ID", "").strip()
     codex_id = os.environ.get("CODEX_THREAD_ID", "").strip()
-    if claude_id and codex_id:
+    agy_id = os.environ.get("ANTIGRAVITY_CONVERSATION_ID", "").strip()
+    if claude_id and codex_id and not agy_id:
         return "", "", (
             "ambiguous implementer: both CLAUDE_CODE_SESSION_ID and CODEX_THREAD_ID "
             "are set (a codex process launched from a Claude session sees both). "
@@ -3693,14 +3708,30 @@ def _implementer_source(args: argparse.Namespace) -> tuple[str, str, str | None]
             '--implementer-thread-id "$CODEX_THREAD_ID" if Codex implemented, or '
             '--implementer-session-id "$CLAUDE_CODE_SESSION_ID" if Claude did'
         )
-    if claude_id:
-        return "claude", claude_id, None
-    if codex_id:
-        return "codex", codex_id, None
+    active_env = [
+        (name, rt, val)
+        for name, rt, val in (
+            ("CLAUDE_CODE_SESSION_ID", "claude", claude_id),
+            ("CODEX_THREAD_ID", "codex", codex_id),
+            ("ANTIGRAVITY_CONVERSATION_ID", "agy", agy_id),
+        )
+        if val
+    ]
+    if len(active_env) > 1:
+        names = ", ".join(name for name, _, _ in active_env)
+        return "", "", (
+            f"ambiguous implementer: multiple session variables are set ({names}). "
+            "Name the session that wrote the change explicitly with "
+            "--implementer-agy-conversation-id, --implementer-thread-id, or --implementer-session-id"
+        )
+    if len(active_env) == 1:
+        _, rt, val = active_env[0]
+        return rt, val, None
     return "", "", (
         "missing implementer identity; supply --implementer-session-id (a Claude "
-        "session) or --implementer-thread-id (a Codex session), or run where "
-        "CLAUDE_CODE_SESSION_ID or CODEX_THREAD_ID is set"
+        "session), --implementer-thread-id (a Codex session), or "
+        "--implementer-agy-conversation-id (an AGY conversation), or run where "
+        "CLAUDE_CODE_SESSION_ID, CODEX_THREAD_ID, or ANTIGRAVITY_CONVERSATION_ID is set"
     )
 
 
@@ -3801,7 +3832,14 @@ def cmd_write(args: argparse.Namespace) -> int:
             if error is not None:
                 print(f"counter-model-receipt: {error}", file=sys.stderr)
                 return EXIT_INVALID
-            if side == "codex":
+            if side == "agy":
+                try:
+                    implementing, args.implementer_evidence, _ = _adapter(args, "implementer")
+                    args.implementer = implementing[0] if len(implementing) == 1 else implementing
+                except (EvidenceUnknown, OSError, UnicodeError, ValueError, TypeError, KeyError, AttributeError) as exc:
+                    _evidence_error(exc)
+                    return EXIT_INVALID
+            elif side == "codex":
                 sessions_dir = args.codex_sessions_dir or _default_codex_sessions_dir()
                 implementer, evidence, error = _derive_codex_from_thread(
                     ident, sessions_dir, role="implementer",
@@ -3812,13 +3850,14 @@ def cmd_write(args: argparse.Namespace) -> int:
                     print(f"counter-model-receipt: implementer thread: {error}", file=sys.stderr)
                     return EXIT_INVALID
                 args.implementer_evidence = evidence
+                args.implementer = implementer
             else:
                 projects_dir = args.claude_projects_dir or _default_claude_projects_dir()
                 implementer, error = _derive_implementer_from_session(ident, projects_dir)
                 if error is not None:
                     print(f"counter-model-receipt: {error}", file=sys.stderr)
                     return EXIT_INVALID
-            args.implementer = implementer
+                args.implementer = implementer
 
     if adapters:
         try:
@@ -4414,6 +4453,12 @@ def main(argv: list[str] | None = None) -> int:
         help="Claude projects root (defaults to ~/.claude/projects)",
     )
     w.add_argument(
+        "--agy-brain-dir",
+        type=Path,
+        help="AGY brain root (defaults to $AGY_BRAIN_DIR, $ANTIGRAVITY_APP_DATA_DIR/brain, "
+             "or ~/.gemini/antigravity-cli/brain)",
+    )
+    w.add_argument(
         "--implementer-exec-log",
         type=Path,
         help="runtime exec stream resolving the implementing model through persisted evidence",
@@ -4454,12 +4499,25 @@ def main(argv: list[str] | None = None) -> int:
         "--reviewer-exec-log",
         "--reviewer-gateway-log",
     }
+    def _nonempty_path(raw: str) -> Path:
+        if not raw.strip():
+            raise argparse.ArgumentTypeError("path must be non-empty")
+        return Path(raw)
+
+    path_selector_kinds = registry.path_selector_kinds()
     for role, kind, flag in registry.cli_selector_specs():
         if flag not in builtin_selector_flags:
-            w.add_argument(
-                flag,
-                help=f"derive {role} from registered adapter selector {kind!r}",
-            )
+            if kind in path_selector_kinds:
+                w.add_argument(
+                    flag,
+                    type=_nonempty_path,
+                    help=f"derive {role} from registered adapter file selector {kind!r}",
+                )
+            else:
+                w.add_argument(
+                    flag,
+                    help=f"derive {role} from registered adapter selector {kind!r}",
+                )
     w.add_argument("--required", action="store_true",
                    help="enforce REQUIRED-review scope/network policy on this new receipt")
     w.add_argument("--review-tree", type=Path, help="before/after observations produced around this review")

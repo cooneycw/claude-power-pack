@@ -1037,7 +1037,7 @@ def test_counter_model_lib_sha256sums_matches_canonical_sources() -> None:
             continue
         digest, name = stripped.split(None, 1)
         rows[name] = digest
-    expected_modules = ("__init__.py", "adapter.py", "claude.py", "codex.py")
+    expected_modules = ("__init__.py", "adapter.py", "agy.py", "claude.py", "codex.py")
     assert tuple(sorted(rows)) == expected_modules
     for mod in expected_modules:
         actual = hashlib.sha256((pkg_dir / mod).read_bytes()).hexdigest()
@@ -1062,8 +1062,8 @@ def test_registered_custom_adapter_flows_end_to_end_through_write_and_validate(
     ]
     agy_file.write_text("\n".join(json.dumps(r) for r in agy_records) + "\n", encoding="utf-8")
 
-    class _FixtureAgyAdapter:
-        runtime = "agy"
+    class _FixtureCustomAdapter:
+        runtime = "fixture-harness"
         supported_roles = frozenset({"implementer", "reviewer"})
         selector_kinds = frozenset({"conversation_id"})
         required_evidence_keys = ("conversation_id",)
@@ -1072,7 +1072,11 @@ def test_registered_custom_adapter_flows_end_to_end_through_write_and_validate(
 
         def derive(self, request: AdapterRequest) -> AdapterResult:
             source, records, _ = request.snapshot_fn(agy_file, tmp_path)
-            models = tuple(sorted({f"agy/{r['model']}" for r in records if r.get("type") == "PLANNER_RESPONSE"}))
+            models = tuple(sorted({
+                f"{self.runtime}/{r['model']}"
+                for r in records
+                if r.get("type") == "PLANNER_RESPONSE"
+            }))
             return AdapterResult(
                 runtime=self.runtime,
                 kind=request.selector_kind,
@@ -1092,7 +1096,7 @@ def test_registered_custom_adapter_flows_end_to_end_through_write_and_validate(
         def review_report_text(self, record: dict[str, Any]) -> str:
             return record.get("content", "") if record.get("type") == "PLANNER_RESPONSE" else ""
 
-    adapter = _FixtureAgyAdapter()
+    adapter = _FixtureCustomAdapter()
     assert isinstance(adapter, RuntimeEvidenceAdapter)
 
     cm = _load_receipt_module()
@@ -1143,8 +1147,8 @@ def test_registered_custom_adapter_flows_end_to_end_through_write_and_validate(
     receipt_path, = out_dir.glob("*.json")
     receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
     assert receipt["implementer"] == "claude/claude-opus-5-5"
-    assert receipt["reviewer"] == "agy/gemini-fixture"
-    assert receipt["reviewer_evidence"]["runtime"] == "agy"
+    assert receipt["reviewer"] == "fixture-harness/gemini-fixture"
+    assert receipt["reviewer_evidence"]["runtime"] == "fixture-harness"
     assert receipt["reviewer_evidence"]["kind"] == "conversation_id"
     assert cm.validate(receipt, str(receipt_path)) == []
 
@@ -1167,8 +1171,8 @@ def test_skipped_receipt_with_registered_implementer_selector_never_falls_back_t
     ]
     agy_file.write_text("\n".join(json.dumps(r) for r in agy_records) + "\n", encoding="utf-8")
 
-    class _SkipAgyAdapter:
-        runtime = "agy"
+    class _SkipCustomAdapter:
+        runtime = "fixture-harness"
         supported_roles = frozenset({"implementer", "reviewer"})
         selector_kinds = frozenset({"conversation_id"})
         required_evidence_keys = ("conversation_id",)
@@ -1182,7 +1186,7 @@ def test_skipped_receipt_with_registered_implementer_selector_never_falls_back_t
             return AdapterResult(
                 runtime=self.runtime,
                 kind=request.selector_kind,
-                models=("agy/gemini-skip-model",),
+                models=(f"{self.runtime}/gemini-skip-model",),
                 evidence={"conversation_id": request.selector_value, "transcript": source["path"]},
                 records=records,
                 sources=(source,),
@@ -1203,7 +1207,7 @@ def test_skipped_receipt_with_registered_implementer_selector_never_falls_back_t
 
     def _extended_registry() -> AdapterRegistry:
         reg = base_registry_fn()
-        reg.register(_SkipAgyAdapter())
+        reg.register(_SkipCustomAdapter())
         return reg
 
     monkeypatch.setattr(cm, "_adapter_registry", _extended_registry)
@@ -1249,8 +1253,8 @@ def test_skipped_receipt_with_registered_implementer_selector_never_falls_back_t
 
     receipt_path, = out_dir.glob("*.json")
     receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
-    assert receipt["implementer"] == "agy/gemini-skip-model"
-    assert receipt["implementer_evidence"]["runtime"] == "agy"
+    assert receipt["implementer"] == "fixture-harness/gemini-skip-model"
+    assert receipt["implementer_evidence"]["runtime"] == "fixture-harness"
     assert receipt["implementer_evidence"]["conversation_id"] == "conv-skip-1"
     assert cm.validate(receipt, str(receipt_path)) == []
 
@@ -1282,7 +1286,7 @@ def test_skipped_receipt_with_registered_implementer_selector_never_falls_back_t
     import copy
 
     m_models = copy.deepcopy(receipt)
-    m_models["implementer_evidence"]["models"] = ["agy/other-model"]
+    m_models["implementer_evidence"]["models"] = ["fixture-harness/other-model"]
     assert cm.validate(m_models, "mut-models"), "mismatched models must fail validate"
 
     m_kind = copy.deepcopy(receipt)

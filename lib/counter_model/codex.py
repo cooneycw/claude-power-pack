@@ -126,6 +126,7 @@ class CodexAdapter:
     runtime = "codex"
     supported_roles = frozenset({"implementer", "reviewer"})
     selector_kinds = frozenset({"thread_id", "rollout", "exec_log"})
+    path_selector_kinds = frozenset({"rollout"})
     required_evidence_keys = ("thread_id", "rollout")
     evidence_pointer_key = "rollout"
     model_record_rules = (

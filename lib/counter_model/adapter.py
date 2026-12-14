@@ -411,6 +411,7 @@ def verify_adapter_result(
     expected_runtime: str | None = None,
     model_record_rules: tuple[ModelRecordRule, ...] = (),
     evidence_pointer_key: str | None = None,
+    is_path_selector: bool = False,
     home: Path | None = None,
 ) -> AdapterResult:
     """Enforce the anti-fabrication contract on every adapter output."""
@@ -480,9 +481,9 @@ def verify_adapter_result(
             f"adapter result kind {result.kind!r} disagrees with requested selector kind "
             f"{request.selector_kind!r}"
         )
-    if request.selector_kind == "rollout":
+    if is_path_selector or request.selector_kind == "rollout":
         if result.observed_paths[-1].resolve() != Path(request.selector_value).resolve():
-            raise EvidenceRefused("adapter observed rollout path disagrees with requested selector")
+            raise EvidenceRefused("adapter observed artifact path disagrees with requested selector")
     elif request.selector_kind == "exec_log":
         if evidence.get("thread_id") != request.selector_value:
             raise EvidenceRefused("adapter evidence thread_id disagrees with requested exec_log thread")
@@ -554,6 +555,12 @@ class AdapterRegistry:
             kinds.update(adapter.selector_kinds)
         return frozenset(kinds)
 
+    def path_selector_kinds(self) -> frozenset[str]:
+        kinds: set[str] = set()
+        for adapter in self._adapters.values():
+            kinds.update(getattr(adapter, "path_selector_kinds", frozenset()))
+        return frozenset(kinds)
+
     def cli_selector_specs(self) -> tuple[tuple[str, str, str], ...]:
         """Return deterministic (role, selector_kind, flag_name) specs for registered adapters."""
         seen: set[tuple[str, str]] = set()
@@ -619,5 +626,6 @@ class AdapterRegistry:
             expected_runtime=runtime,
             model_record_rules=adapter.model_record_rules,
             evidence_pointer_key=adapter.evidence_pointer_key,
+            is_path_selector=request.selector_kind in getattr(adapter, "path_selector_kinds", frozenset()),
             home=home,
         )

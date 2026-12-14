@@ -174,6 +174,7 @@ HELPERS=(
 COUNTER_MODEL_LIB_FILES=(
     __init__.py
     adapter.py
+    agy.py
     claude.py
     codex.py
 )
