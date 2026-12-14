@@ -1,0 +1,7 @@
+{
+  "command": "exec",
+  "served_models": ["qwen3-coder:30b", "llama3:8b"],
+  "model": "qwen4-code:latest",
+  "scenario": {"answer": "SHOULD_NOT_RUN"},
+  "refusal": "served: qwen3-coder:30b"
+}

@@ -1,0 +1,9 @@
+{
+  "command": "exec",
+  "served_models": ["qwen4-code:latest"],
+  "model": "qwen4-code:latest",
+  "scenario": {
+    "incomplete": true
+  },
+  "refusal": "no final result event"
+}
