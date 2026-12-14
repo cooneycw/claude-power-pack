@@ -5,65 +5,43 @@ allowed-tools: Bash(python3 ~/.claude/scripts/agy-run.py:*), Bash(python3 ~/.cla
 
 # Antigravity Auto: Full Issue Lifecycle
 
-Drive the full `/flow:auto` issue lifecycle with Antigravity (`agy`): worktree,
-plan record, non-skippable approval gate, implementation, counter-model review
-and `schema: 5` receipt, quality gates, PR creation, and plan-record closeout.
-
-Precondition: an existing git repository and a filed GitHub issue (`ISSUE`). For
-greenfield or ad-hoc tasks with no issue, use `/agy:exec`.
+Drive `/flow:auto` with Antigravity (`agy`): worktree, plan record, non-skippable approval gate, implementation, counter-model `schema: 5` receipt, quality gates, PR, and closeout. Precondition: git repo + open GitHub `ISSUE` (use `/agy:exec` otherwise).
 
 ## Capability Contract
 
-Consult the canonical driver capability declaration before building any plan:
+Check the canonical capability declaration first:
 
 ```bash
 ~/.claude/scripts/flow-driver-capability.sh show agy
 ```
 
-Measured `agy 1.5.30` capabilities (`#2057`): `scope=general`, `web=yes`,
-`container=yes`, `meta=yes`, `cannot=-`. Antigravity has no execution fence on
-research, web lookup, containers, or orchestration docs.
+Measured `agy 1.5.30` (`#2057`): `scope=general`, `web=yes`, `container=yes`, `meta=yes`, `cannot=-` (no execution fence on research, web, containers, or orchestration docs).
 
 ## Lifecycle
 
 ### Step 1: Preflight, Evidence Route, Issue Read, Worktree, and Plan Start
 
-1. Check readiness with `python3 ~/.claude/scripts/agy-run.py status --json`.
-   If exit `3` (`not_ready`), stop and report the exact CLI, login, or `#1886`
-   adapter failure.
-2. **Establish the viable receipt-evidence route BEFORE writing code:**
-   - **Native AGY session lane (required for receipt-grade `#1886` `AgyAdapter`):**
-     run inside a native Antigravity CLI session and confirm `ANTIGRAVITY_CONVERSATION_ID`
-     resolves to `<brain>/<conversation-id>/.system_generated/logs/transcript_full.jsonl`
-     (falling back to `transcript.jsonl`).
-   - **Headless `agy-run.py exec` lane (advisory only):** headless `agy -p`
-     streams carry `provenance: unattested` (no served model) and **cannot**
-     supply implementer evidence for `counter-model-receipt.py write --required`.
-     Do not start a receipt-requiring `/agy:auto` run on the headless lane unless
-     a receipt-grade implementer session supplies the evidence or an explicit
-     skip policy applies.
-3. Read the issue (`gh issue view <ISSUE>`) and claim/create an isolated
-   worktree off `origin/main` (`~/.claude/scripts/flow-worktree-claim.sh` or
-   `git worktree add`).
-4. Start the append-only plan record inside the worktree:
-   `python3 ~/.claude/scripts/flow-plan-record.py start <ISSUE>`.
+1. Run `python3 ~/.claude/scripts/agy-run.py status --json`. On exit `3` (`not_ready`), stop and report the CLI, login, or `#1886` adapter failure.
+2. **Confirm the receipt-evidence route BEFORE coding:**
+   - **Native AGY session (receipt-grade `#1886` `AgyAdapter`):** run inside a native AGY session and confirm `ANTIGRAVITY_CONVERSATION_ID` resolves to `<brain>/<conversation-id>/.system_generated/logs/transcript_full.jsonl` (or `transcript.jsonl`).
+   - **Headless `agy-run.py exec` (advisory only):** headless `agy -p` carries `provenance: unattested` (no served model) and **cannot** feed `counter-model-receipt.py write --required`; do not use it for receipt-requiring runs unless a receipt-grade session supplies evidence or an explicit skip policy applies.
+3. Read the issue (`gh issue view <ISSUE>`) and create/claim an isolated worktree off `origin/main` (`~/.claude/scripts/flow-worktree-claim.sh` or `git worktree add`).
+4. Start the plan record inside the worktree: `python3 ~/.claude/scripts/flow-plan-record.py start <ISSUE>`.
 
 ### Step 2: Plan Report
 
-Inspect the relevant files and present a concise plan listing:
+Present a concise plan listing:
 
-- Necessity verdict (ELi5 check), Section B evidence, and confirmed receipt-evidence route
+- Necessity verdict (ELI5 check), Section B evidence, and receipt-evidence route
 - Exact files to create or modify (Section C)
-- Every lane row from `.claude/lanes.md`
+- Every `.claude/lanes.md` row
 - Verification commands and negative controls
 
 ### Step 3: Approve (Non-Skippable Stop)
 
-**STOP here and wait for explicit operator approval before AGY writes any code.**
-This pause has no bypass (`#784`): if `--yes` or `--auto-approve` is passed,
-recognize the flag only to state that the approval gate cannot be skipped.
+**STOP and wait for explicit operator approval before AGY writes code.** No bypass (`#784`): if `--yes` or `--auto-approve` is passed, recognize it only to state that the approval gate cannot be skipped.
 
-After explicit approval, stamp the baseline before editing code:
+After approval, stamp the baseline before editing:
 
 ```bash
 python3 ~/.claude/scripts/flow-plan-record.py approve <ISSUE> --plan <PLAN_FILE>
@@ -73,11 +51,9 @@ Never edit `docs/flow-runs/issue-<ISSUE>.md` after approval (`PLAN_RECORD_STABIL
 
 ### Step 4: Implement via Antigravity
 
-Execute the approved plan inside the worktree using the evidence route confirmed
-in Step 1:
+Execute the approved plan in the worktree via the Step 1 evidence route:
 
-- **Native AGY session lane (receipt-grade):** implement and commit directly in
-  the native AGY session, preserving `ANTIGRAVITY_CONVERSATION_ID` for Step 5.
+- **Native AGY session (receipt-grade):** implement and commit in the native session, preserving `ANTIGRAVITY_CONVERSATION_ID` for Step 5.
 - **Advisory headless lane:** run `python3 ~/.claude/scripts/agy-run.py exec --cwd <WORKTREE> --output <PACKET> --stream-output <STREAM>`, check exit `0`, inspect `tool_errors` and `git status --short` / `git diff --stat`, and retry at most twice on gate failure.
 
 ### Step 5: Counter-Model Review, Receipt, Compliance, and Finish Gate
@@ -149,10 +125,18 @@ enrolment check fails:
 
 Once `FLOW_FINISH_GATE: ok` succeeds:
 
-1. Push with `git push -u origin <branch>` and open the PR with `gh pr create`
-   (`Closes #<ISSUE>`). Never auto-merge without explicit operator authorization.
-2. Close the plan record AFTER the PR exists (so `head-check` resolves the open
-   PR's HEAD):
+1. Push (`git push -u origin <branch>`) and open the PR (`gh pr create`, `Closes #<ISSUE>`). Never auto-merge without explicit authorization.
+2. Close the plan record AFTER the PR exists (for `head-check`):
    ```bash
    python3 ~/.claude/scripts/flow-plan-record.py finish <ISSUE>
    ```
+
+### Final Summary
+
+<!-- closing-report-surface -->
+
+Follow [the closing-report contract](../../../docs/agents/closing-report-contract.md) with three sections in order:
+
+1. `## TO-DO (owner)` - FIRST and always present (`Nothing blocking.` when none; decisions only, not FYIs).
+2. `## In plain language` - what was wrong, why it mattered, what improved (`/flow:eli5` Section A floor).
+3. `## Evidence` - status lines, red-case results, gate output, review dispositions, and CI.
