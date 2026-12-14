@@ -125,20 +125,63 @@ def _redact_value(value: Any, *, home: Path | None = None) -> Any:
         return redact_home_account(value, home=home)
     if isinstance(value, dict):
         return {k: _redact_value(v, home=home) for k, v in value.items()}
+    if isinstance(value, tuple):
+        return tuple(_redact_value(item, home=home) for item in value)
     if isinstance(value, list):
         return [_redact_value(item, home=home) for item in value]
     return value
 
 
-def _collect_strings(value: Any, out: list[str]) -> None:
-    if isinstance(value, str):
-        out.append(value)
-    elif isinstance(value, dict):
-        for v in value.values():
-            _collect_strings(v, out)
-    elif isinstance(value, list):
-        for item in value:
-            _collect_strings(item, out)
+_STRUCTURED_MODEL_KEYS = ("model", "model_id", "model_name")
+_STRUCTURED_ENVELOPE_KEYS = ("message", "payload", "metadata", "info")
+
+
+def _extract_structured_models(record: dict[str, Any]) -> list[str]:
+    """Read model tokens only from structured identity fields, never prose content."""
+    found: list[str] = []
+    for key in _STRUCTURED_MODEL_KEYS:
+        val = record.get(key)
+        if isinstance(val, str) and val.strip():
+            found.append(val.strip())
+    for env_key in _STRUCTURED_ENVELOPE_KEYS:
+        env = record.get(env_key)
+        if not isinstance(env, dict):
+            continue
+        for key in _STRUCTURED_MODEL_KEYS:
+            val = env.get(key)
+            if isinstance(val, str) and val.strip():
+                found.append(val.strip())
+        nested = env.get("info")
+        if isinstance(nested, dict):
+            for key in _STRUCTURED_MODEL_KEYS:
+                val = nested.get(key)
+                if isinstance(val, str) and val.strip():
+                    found.append(val.strip())
+    return found
+
+
+def _parse_verified_records(raw: bytes, label: str) -> list[dict[str, Any]]:
+    """Parse structured JSONL/JSON records directly from verified on-disk bytes."""
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeError as exc:
+        raise EvidenceRefused(
+            f"observed runtime artifact {label!r} is not UTF-8 structured evidence"
+        ) from exc
+    records, error = strict_records(text)
+    if error is None and records is not None:
+        return records
+    try:
+        parsed = json.loads(text)
+    except ValueError as exc:
+        raise EvidenceRefused(
+            f"observed runtime artifact {label!r} is not parseable structured records: {error}"
+        ) from exc
+    if isinstance(parsed, dict):
+        return [parsed]
+    if isinstance(parsed, list) and all(isinstance(item, dict) for item in parsed):
+        return parsed
+    raise EvidenceRefused(f"observed runtime artifact {label!r} must contain JSON object records")
 
 
 @dataclass(frozen=True)
@@ -194,7 +237,7 @@ class RuntimeEvidenceAdapter(Protocol):
         ...
 
 
-def _validate_observed_source(source: object, observed_path: object) -> dict[str, Any]:
+def _validate_observed_source(source: object, observed_path: object) -> tuple[dict[str, Any], bytes]:
     if not isinstance(source, dict):
         raise EvidenceRefused("adapter source entry must be a mapping")
     path = source.get("path")
@@ -220,7 +263,7 @@ def _validate_observed_source(source: object, observed_path: object) -> dict[str
         raise EvidenceRefused(
             f"adapter source {path!r} digest/size does not match observed runtime artifact bytes"
         )
-    return dict(source)
+    return dict(source), raw
 
 
 def _validate_identity(identity: object, runtime: str) -> str:
@@ -240,12 +283,15 @@ def _validate_identity(identity: object, runtime: str) -> str:
 
 
 def _records_ground_identity(records: list[dict[str, Any]], identity: str) -> bool:
-    """Confirm the claimed bare model string actually appears in observed records."""
+    """Confirm the claimed model token appears in a structured model field of verified disk records."""
     model_name = bare_model(identity.split("/", 1)[1])
-    seen: list[str] = []
+    full_bare = bare_model(identity)
     for record in records:
-        _collect_strings(record, seen)
-    return any(bare_model(text.strip()) == model_name for text in seen)
+        for candidate in _extract_structured_models(record):
+            normalized = bare_model(candidate)
+            if normalized == model_name or normalized == full_bare:
+                return True
+    return False
 
 
 def verify_adapter_result(
@@ -289,33 +335,48 @@ def verify_adapter_result(
         raise EvidenceRefused(
             f"adapter for {result.runtime!r} must bind every declared source to an observed artifact file"
         )
-    sources = tuple(
+    validated_pairs = [
         _validate_observed_source(src, obs)
         for src, obs in zip(result.sources, result.observed_paths, strict=True)
-    )
+    ]
+    sources = tuple(src for src, _ in validated_pairs)
+    primary_raw = validated_pairs[-1][1]
+    disk_records = _parse_verified_records(primary_raw, sources[-1]["path"])
     if not isinstance(result.records, list) or not result.records or not all(
         isinstance(r, dict) for r in result.records
     ):
         raise EvidenceRefused(
             f"adapter for {result.runtime!r} returned identity without observed runtime records"
         )
+    if not disk_records or result.records != disk_records:
+        raise EvidenceRefused(
+            f"adapter for {result.runtime!r} returned records that disagree with observed artifact bytes"
+        )
     for identity in models:
-        if not _records_ground_identity(result.records, identity):
+        if not _records_ground_identity(disk_records, identity):
             raise EvidenceRefused(
                 f"adapter for {result.runtime!r} returned identity {identity!r} "
-                "not grounded in observed runtime records"
+                "not grounded in structured model fields of observed runtime artifact"
             )
     if not isinstance(result.evidence, dict):
         raise EvidenceRefused(f"adapter for {result.runtime!r} must return an evidence mapping")
 
     evidence = dict(result.evidence)
-    if request.selector_kind == "session_id" and evidence.get("session_id") != request.selector_value:
-        raise EvidenceRefused("adapter evidence session_id disagrees with requested selector")
-    if request.selector_kind == "thread_id" and evidence.get("thread_id") != request.selector_value:
-        raise EvidenceRefused("adapter evidence thread_id disagrees with requested selector")
+    if result.kind != request.selector_kind:
+        raise EvidenceRefused(
+            f"adapter result kind {result.kind!r} disagrees with requested selector kind "
+            f"{request.selector_kind!r}"
+        )
     if request.selector_kind == "rollout":
         if result.observed_paths[-1].resolve() != Path(request.selector_value).resolve():
             raise EvidenceRefused("adapter observed rollout path disagrees with requested selector")
+    elif request.selector_kind == "exec_log":
+        if evidence.get("thread_id") != request.selector_value:
+            raise EvidenceRefused("adapter evidence thread_id disagrees with requested exec_log thread")
+    elif evidence.get(request.selector_kind) != request.selector_value:
+        raise EvidenceRefused(
+            f"adapter evidence {request.selector_kind!r} disagrees with requested selector"
+        )
     if "runtime" in evidence and evidence["runtime"] != result.runtime:
         raise EvidenceRefused("adapter evidence runtime disagrees with AdapterResult.runtime")
     if "models" in evidence and list(evidence["models"]) != list(models):
@@ -372,6 +433,20 @@ class AdapterRegistry:
         for adapter in self._adapters.values():
             kinds.update(adapter.selector_kinds)
         return frozenset(kinds)
+
+    def cli_selector_specs(self) -> tuple[tuple[str, str, str], ...]:
+        """Return deterministic (role, selector_kind, flag_name) specs for registered adapters."""
+        seen: set[tuple[str, str]] = set()
+        specs: list[tuple[str, str, str]] = []
+        for runtime in sorted(self._adapters):
+            adapter = self._adapters[runtime]
+            for role in sorted(adapter.supported_roles):
+                for kind in sorted(adapter.selector_kinds):
+                    if (role, kind) in seen:
+                        continue
+                    seen.add((role, kind))
+                    specs.append((role, kind, f"--{role}-{kind.replace('_', '-')}"))
+        return tuple(specs)
 
     def runtime_for_selector(self, selector_kind: str) -> str | None:
         owners = [

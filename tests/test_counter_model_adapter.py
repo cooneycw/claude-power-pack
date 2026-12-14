@@ -10,7 +10,6 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -399,7 +398,7 @@ def test_fabricated_model_not_present_in_observed_file_records_is_refused(tmp_pa
         observed_paths=(artifact,),
     )
     registry = AdapterRegistry((_BadAdapter(fabricated),))
-    with pytest.raises(EvidenceRefused, match="not grounded in observed runtime records"):
+    with pytest.raises(EvidenceRefused, match="not grounded in structured model fields"):
         registry.derive(
             "synthetic",
             AdapterRequest(role="implementer", selector_kind="session_id", selector_value="s1"),
@@ -585,8 +584,8 @@ def test_malformed_claude_and_codex_records_fail_closed_as_unknown(
 
 
 def test_home_redaction_covers_extra_adapter_evidence_and_source_fields(tmp_path: Path) -> None:
-    """Codex Pass 1 finding #6: extra adapter-provided fields such as evidence['log_path']
-    and sources[0]['other_path'] must also be home-redacted."""
+    """Codex Pass 1 #6 + Pass 2 #6: extra adapter-provided fields (including dicts,
+    lists, and nested tuples) in evidence and sources must all be home-redacted."""
     artifact = tmp_path / "transcript.jsonl"
     raw = b'{"type":"PLANNER_RESPONSE","model":"gemini-fixture"}\n'
     artifact.write_bytes(raw)
@@ -601,11 +600,13 @@ def test_home_redaction_covers_extra_adapter_evidence_and_source_fields(tmp_path
             "transcript": "/home/alice/.gemini/antigravity-cli/brain/c1/transcript.jsonl",
             "log_path": "/home/alice/.gemini/antigravity-cli/logs/run.log",
             "nested": {"encoded": "-home-alice-Projects-repo/file.jsonl"},
+            "tuple_paths": ("/home/alice/secret/a", ("/home/alice/secret/b",)),
         },
         records=[{"type": "PLANNER_RESPONSE", "model": "gemini-fixture"}],
         sources=({
             "path": "-home-alice-Projects/transcript.jsonl",
             "other_path": "/home/alice/private/extra.jsonl",
+            "tuple_extra": ("/home/alice/private/c.jsonl",),
             "sha256": sha,
             "bytes": len(raw),
         },),
@@ -620,8 +621,99 @@ def test_home_redaction_covers_extra_adapter_evidence_and_source_fields(tmp_path
     assert verified.evidence["transcript"] == "/home/user/.gemini/antigravity-cli/brain/c1/transcript.jsonl"
     assert verified.evidence["log_path"] == "/home/user/.gemini/antigravity-cli/logs/run.log"
     assert verified.evidence["nested"]["encoded"] == "-home-user-Projects-repo/file.jsonl"
+    assert verified.evidence["tuple_paths"] == ("/home/user/secret/a", ("/home/user/secret/b",))
     assert verified.sources[0]["path"] == "-home-user-Projects/transcript.jsonl"
     assert verified.sources[0]["other_path"] == "/home/user/private/extra.jsonl"
+    assert verified.sources[0]["tuple_extra"] == ("/home/user/private/c.jsonl",)
+
+
+def test_verify_adapter_result_rejects_fabricated_records_prose_only_model_and_selector_mismatch(
+    tmp_path: Path,
+) -> None:
+    """Codex Pass 2 finding #1: real disk bytes must match result.records, models must
+    appear in structured identity fields (not prose content), and selector_kind/value
+    must agree with the request."""
+    artifact = tmp_path / "real.jsonl"
+    disk_records = [
+        {"type": "USER_INPUT", "content": "prose mentions never-in-file only"},
+        {"type": "PLANNER_RESPONSE", "model": "gemini-fixture", "content": "never-in-file"},
+    ]
+    raw = ("\n".join(json.dumps(r) for r in disk_records) + "\n").encode("utf-8")
+    artifact.write_bytes(raw)
+    source = {"path": "real.jsonl", "sha256": hashlib.sha256(raw).hexdigest(), "bytes": len(raw)}
+    req = AdapterRequest(role="reviewer", selector_kind="conversation_id", selector_value="conv-1")
+
+    # Case A: genuine disk bytes/sha256 paired with fabricated in-memory records
+    fabricated_records = AdapterResult(
+        runtime="agy",
+        kind="conversation_id",
+        models=("agy/never-in-file",),
+        evidence={"conversation_id": "conv-1", "transcript": "real.jsonl"},
+        records=[{"type": "PLANNER_RESPONSE", "model": "never-in-file", "content": "ok"}],
+        sources=(source,),
+        observed_paths=(artifact,),
+    )
+    with pytest.raises(EvidenceRefused, match="disagree with observed artifact bytes"):
+        verify_adapter_result(fabricated_records, req, expected_runtime="agy")
+
+    # Case B: matching disk records, but claimed model only appears in free-text prose content
+    prose_only = AdapterResult(
+        runtime="agy",
+        kind="conversation_id",
+        models=("agy/never-in-file",),
+        evidence={"conversation_id": "conv-1", "transcript": "real.jsonl"},
+        records=disk_records,
+        sources=(source,),
+        observed_paths=(artifact,),
+    )
+    with pytest.raises(EvidenceRefused, match="structured model fields"):
+        verify_adapter_result(prose_only, req, expected_runtime="agy")
+
+    # Case C: mismatched result.kind
+    bad_kind = AdapterResult(
+        runtime="agy",
+        kind="session_id",
+        models=("agy/gemini-fixture",),
+        evidence={"conversation_id": "conv-1", "transcript": "real.jsonl"},
+        records=disk_records,
+        sources=(source,),
+        observed_paths=(artifact,),
+    )
+    with pytest.raises(EvidenceRefused, match="selector kind"):
+        verify_adapter_result(bad_kind, req, expected_runtime="agy")
+
+    # Case D: mismatched selector_value
+    bad_value = AdapterResult(
+        runtime="agy",
+        kind="conversation_id",
+        models=("agy/gemini-fixture",),
+        evidence={"conversation_id": "conv-OTHER", "transcript": "real.jsonl"},
+        records=disk_records,
+        sources=(source,),
+        observed_paths=(artifact,),
+    )
+    with pytest.raises(EvidenceRefused, match="disagrees with requested selector"):
+        verify_adapter_result(bad_value, req, expected_runtime="agy")
+
+
+def test_counter_model_lib_sha256sums_matches_canonical_sources() -> None:
+    """Codex Pass 2 finding #2: tracked lib/counter_model/SHA256SUMS must stay in sync
+    with all four canonical modules in lib/counter_model/."""
+    pkg_dir = ROOT / "lib" / "counter_model"
+    manifest = pkg_dir / "SHA256SUMS"
+    assert manifest.is_file(), "lib/counter_model/SHA256SUMS must exist"
+    rows: dict[str, str] = {}
+    for line in manifest.read_text(encoding="utf-8").splitlines():
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        digest, name = stripped.split(None, 1)
+        rows[name] = digest
+    expected_modules = ("__init__.py", "adapter.py", "claude.py", "codex.py")
+    assert tuple(sorted(rows)) == expected_modules
+    for mod in expected_modules:
+        actual = hashlib.sha256((pkg_dir / mod).read_bytes()).hexdigest()
+        assert rows[mod] == actual, f"lib/counter_model/SHA256SUMS drifted for {mod}"
 
 
 @requires_git
@@ -685,56 +777,36 @@ def test_registered_custom_adapter_flows_end_to_end_through_write_and_validate(
     monkeypatch.setattr(cm, "_adapter_registry", _extended_registry)
     out_dir = tmp_path / "e2e-receipts"
     out_dir.mkdir()
+    base_argv = [
+        "write",
+        "--issue", "1929",
+        "--branch", "feature-1929",
+        "--status", "ran",
+        "--passes", "1",
+        "--accepted", "0",
+        "--rejected", "0",
+        "--deferred", "0",
+        "--head", head,
+        "--at", "2026-12-14T00:00:00Z",
+        "--dir", str(out_dir),
+        "--scope", "diff-only",
+        "--network", "blocked",
+        "--review-base", "origin/main",
+        "--review-tree", str(tree_path),
+        "--implementer-session-id", "impl-claude-e2e",
+        "--claude-projects-dir", str(claude_dir),
+        "--reviewer-conversation-id", "conv-e2e-1",
+    ]
     prev_cwd = os.getcwd()
     try:
         os.chdir(repo)
-        args = SimpleNamespace(
-            issue="1929",
-            branch="feature-1929",
-            status="ran",
-            reason=None,
-            passes=1,
-            extra_pass_reason=None,
-            escalated_by=None,
-            escalation_ref=None,
-            raised_cap=None,
-            accepted=0,
-            rejected=0,
-            deferred=0,
-            red_cases_proposed=0,
-            red_cases_already_covered=0,
-            head=head,
-            at="2026-12-14T00:00:00Z",
-            dir=str(out_dir),
-            required=False,
-            review_limitation=None,
-            required_review_skip_reason=None,
-            scope="diff-only",
-            network="blocked",
-            local_credentials="unknown",
-            review_base="origin/main",
-            review_tree=tree_path,
-            review_tree_json=None,
-            implementer_session_id="impl-claude-e2e",
-            implementer_thread_id=None,
-            implementer_rollout=None,
-            implementer_exec_log=None,
-            implementer_facts=None,
-            implementer_gateway_log=None,
-            implementer_flow_run=None,
-            reviewer_session_id=None,
-            reviewer_thread_id=None,
-            reviewer_rollout=None,
-            reviewer_exec_log=None,
-            reviewer_facts=None,
-            reviewer_gateway_log=None,
-            reviewer_conversation_id="conv-e2e-1",
-            claude_projects_dir=claude_dir,
-            codex_sessions_dir=None,
-            qwen_projects_dir=None,
-            opencode_db=None,
-        )
-        rc = cm.cmd_write(args)
+        # Exclusivity driven by registry: combining registered --reviewer-conversation-id
+        # with built-in --reviewer-session-id must be rejected by CLI parsing.
+        with pytest.raises(SystemExit) as exc_info:
+            cm.main([*base_argv, "--reviewer-session-id", "conflict"])
+        assert exc_info.value.code == 2
+
+        rc = cm.main(base_argv)
         assert rc == 0
     finally:
         os.chdir(prev_cwd)

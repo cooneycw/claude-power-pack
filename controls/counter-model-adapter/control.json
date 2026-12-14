@@ -9,7 +9,7 @@
   "good_exit": 0,
   "good_signal": "^COUNTER_MODEL_ADAPTER_CONTROL: GOOD$",
   "detect_signal": "^COUNTER_MODEL_ADAPTER_CONTROL: (REFUSED|UNKNOWN)$",
-  "limits": "Offline contract control for the lib/counter_model/ runtime-evidence adapter interface (#1929) loaded through scripts/counter-model-receipt.py. Proves genuine Claude and Codex fixtures succeed through AdapterRegistry, fabricated/unobserved identities (missing sources, zero sha256, plausible nonzero sha256 with nonexistent file and empty records, or caller-supplied model option) return REFUSED (EvidenceRefused), and absent or registered-but-unavailable adapters return UNKNOWN (EvidenceUnknown), never success. Does not exercise live harness CLIs or full git enrolment (covered by sibling controls and tests/test_counter_model_adapter.py).",
+  "limits": "Offline contract control for the lib/counter_model/ runtime-evidence adapter interface (#1929) loaded through scripts/counter-model-receipt.py. Proves genuine Claude and Codex fixtures succeed through AdapterRegistry, fabricated/unobserved identities (missing sources, zero sha256, plausible nonzero sha256 with nonexistent file and empty records, real file bytes paired with fabricated records, or caller-supplied model option) return REFUSED (EvidenceRefused, expected_exit 1), and absent or registered-but-unavailable adapters return UNKNOWN (EvidenceUnknown, expected_exit 2), never success. Does not exercise live harness CLIs or full git enrolment (covered by sibling controls and tests/test_counter_model_adapter.py).",
   "cases": [
     {
       "name": "good-claude",
@@ -25,37 +25,43 @@
       "name": "bad-fabricated-no-source",
       "input": "cases/bad-fabricated-no-source",
       "expect": "BAD",
-      "detect_signal": "^COUNTER_MODEL_ADAPTER_CONTROL: REFUSED$"
+      "expected_exit": 1
     },
     {
       "name": "bad-fabricated-caller-model",
       "input": "cases/bad-fabricated-caller-model",
       "expect": "BAD",
-      "detect_signal": "^COUNTER_MODEL_ADAPTER_CONTROL: REFUSED$"
+      "expected_exit": 1
     },
     {
       "name": "bad-fabricated-zero-sha",
       "input": "cases/bad-fabricated-zero-sha",
       "expect": "BAD",
-      "detect_signal": "^COUNTER_MODEL_ADAPTER_CONTROL: REFUSED$"
+      "expected_exit": 1
     },
     {
       "name": "bad-fabricated-metadata",
       "input": "cases/bad-fabricated-metadata",
       "expect": "BAD",
-      "detect_signal": "^COUNTER_MODEL_ADAPTER_CONTROL: REFUSED$"
+      "expected_exit": 1
+    },
+    {
+      "name": "bad-fabricated-records-real-file",
+      "input": "cases/bad-fabricated-records-real-file",
+      "expect": "BAD",
+      "expected_exit": 1
     },
     {
       "name": "bad-unavailable-adapter",
       "input": "cases/bad-unavailable-adapter",
       "expect": "BAD",
-      "detect_signal": "^COUNTER_MODEL_ADAPTER_CONTROL: UNKNOWN$"
+      "expected_exit": 2
     },
     {
       "name": "bad-registered-unavailable-adapter",
       "input": "cases/bad-registered-unavailable-adapter",
       "expect": "BAD",
-      "detect_signal": "^COUNTER_MODEL_ADAPTER_CONTROL: UNKNOWN$"
+      "expected_exit": 2
     }
   ],
   "anchors": [

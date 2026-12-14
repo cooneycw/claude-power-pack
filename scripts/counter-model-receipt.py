@@ -1446,6 +1446,8 @@ CODEX_MODEL_PROJECTION_MAX_BYTES = 256 * 1024
 CODEX_MODEL_PROJECTION_REFUSAL = "codex_model_projection_mismatch"
 CODEX_MODEL_PROJECTION_ROOT = Path(__file__).resolve().parents[1]
 CODEX_MODEL_PROJECTION_PATH = CODEX_MODEL_PROJECTION_ROOT / "scripts" / "counter-model-codex-projection.json"
+COUNTER_MODEL_LIB_ROOT = Path(__file__).resolve().parents[1]
+COUNTER_MODEL_LIB_MANIFEST = COUNTER_MODEL_LIB_ROOT / "lib" / "counter_model" / "SHA256SUMS"
 FACTS_RECORDS = {
     "session_meta", "turn_context", "response_item", "world_state", "token_usage_record",
     "compacted", "event_msg", "dynamic_tools_updated", "inter_agent_communication",
@@ -4255,7 +4257,22 @@ def cmd_rollout_model(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
-def main() -> int:
+def _role_selector_kinds(registry: AdapterRegistry, role: str) -> tuple[str, ...]:
+    """Deterministic selector kinds supported on the CLI for one role (#1929)."""
+    legacy: tuple[str, ...] = ("facts",) if role == "implementer" else ("gateway_log",)
+    registered = [kind for r, kind, _ in registry.cli_selector_specs() if r == role]
+    return tuple(dict.fromkeys((
+        "thread_id",
+        "rollout",
+        "session_id",
+        "exec_log",
+        *legacy,
+        *registered,
+    )))
+
+
+def main(argv: list[str] | None = None) -> int:
+    registry = _adapter_registry()
     ap = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
@@ -4345,6 +4362,24 @@ def main() -> int:
     w.add_argument("--implementer-rollout", type=Path, help="explicit implementer Codex rollout file")
     w.add_argument("--implementer-facts", type=Path,
                    help="closed Kyle derived facts; WRITE requires authenticated immutable-record fetch and comparison")
+    builtin_selector_flags = {
+        "--implementer-thread-id",
+        "--implementer-session-id",
+        "--implementer-rollout",
+        "--implementer-exec-log",
+        "--implementer-facts",
+        "--reviewer-thread-id",
+        "--reviewer-session-id",
+        "--reviewer-rollout",
+        "--reviewer-exec-log",
+        "--reviewer-gateway-log",
+    }
+    for role, kind, flag in registry.cli_selector_specs():
+        if flag not in builtin_selector_flags:
+            w.add_argument(
+                flag,
+                help=f"derive {role} from registered adapter selector {kind!r}",
+            )
     w.add_argument("--required", action="store_true",
                    help="enforce REQUIRED-review scope/network policy on this new receipt")
     w.add_argument("--review-tree", type=Path, help="before/after observations produced around this review")
@@ -4444,25 +4479,25 @@ def main() -> int:
     rm.add_argument("--role", default="reviewer")
     rm.set_defaults(func=cmd_rollout_model)
 
-    args = ap.parse_args()
+    args = ap.parse_args(argv)
+    impl_kinds = _role_selector_kinds(registry, "implementer")
+    rev_kinds = _role_selector_kinds(registry, "reviewer")
     if args.cmd == "write" and getattr(args, "implementer_flow_run", None):
         if args.status != "ran" or not args.implementer_thread_id or args.implementer_exec_log:
             ap.error("--implementer-flow-run requires a ran default-direction Codex --implementer-thread-id")
     if args.cmd == "write":
         args.direction = DIRECTION_DEFAULT
-        for role in ("implementer", "reviewer"):
-            supplied = [getattr(args, f"{role}_{kind}", None)
-                        for kind in ("thread_id", "rollout", "session_id", "exec_log", "facts", "gateway_log")]
+        for role, kinds in (("implementer", impl_kinds), ("reviewer", rev_kinds)):
+            supplied = [getattr(args, f"{role}_{kind}", None) for kind in kinds]
             if sum(bool(value) for value in supplied) > 1:
                 ap.error(f"{role} evidence selectors cannot be combined; name exactly one source")
-        if args.implementer_exec_log and not any((args.reviewer_session_id, args.reviewer_thread_id,
-                                                args.reviewer_rollout, args.reviewer_exec_log,
-                                                args.reviewer_gateway_log)):
+        has_reviewer = any(getattr(args, f"reviewer_{kind}", None) for kind in rev_kinds)
+        if args.implementer_exec_log and not has_reviewer:
             args.reviewer_session_id = os.environ.get("CLAUDE_CODE_SESSION_ID")
-        if args.status == "ran" and not any((args.reviewer_session_id, args.reviewer_thread_id,
-                                            args.reviewer_rollout, args.reviewer_exec_log, args.reviewer_gateway_log)):
-            ap.error("--status ran requires reviewer evidence: --reviewer-exec-log, "
-                     "--reviewer-thread-id, --reviewer-rollout, --reviewer-session-id or --reviewer-gateway-log")
+            has_reviewer = bool(args.reviewer_session_id)
+        if args.status == "ran" and not has_reviewer:
+            rev_flags = ", ".join(f"--reviewer-{k.replace('_', '-')}" for k in rev_kinds)
+            ap.error(f"--status ran requires reviewer evidence: {rev_flags}")
     if args.cmd == "write" and args.implementer_session_id and args.implementer_thread_id:
         ap.error("--implementer-session-id (Claude) and --implementer-thread-id (Codex) "
                  "name two different implementers; pass the one that wrote the change")
@@ -4471,8 +4506,11 @@ def main() -> int:
             ap.error("--implementer-facts requires --status ran and an explicit --head")
         if args.implementer_rollout:
             ap.error("--implementer-rollout requires --status ran; a Codex skip uses --implementer-thread-id")
-        if any((args.implementer_exec_log, args.reviewer_session_id, args.reviewer_thread_id,
-                args.reviewer_rollout, args.reviewer_gateway_log)):
+        if args.implementer_exec_log or any(
+            getattr(args, f"reviewer_{kind}", None)
+            for kind in rev_kinds
+            if kind != "exec_log"
+        ):
             ap.error("reviewer/exec evidence requires --status ran; no review happened on a skip")
     if args.cmd == "write" and args.status == "skipped" and not args.reason:
         ap.error("--status skipped requires --reason")

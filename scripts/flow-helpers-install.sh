@@ -395,19 +395,60 @@ if [[ -f "$MANIFEST_PATH" ]]; then
         done
         if [[ -f "$SOURCE_DIR/counter-model-receipt.py" ]]; then
             lib_src_dir="$SOURCE_DIR/../lib/counter_model"
+            lib_manifest="$lib_src_dir/$MANIFEST_NAME"
             prov_file="$SOURCE_DIR/../PROVENANCE.md"
             declare -A CM_ALLOWED=()
+            declare -A CM_MANIFEST_DIGESTS=()
             for mod in "${COUNTER_MODEL_LIB_FILES[@]}"; do
                 CM_ALLOWED["$mod"]=1
+            done
+            if [[ ! -f "$lib_manifest" ]]; then
+                echo "TAMPERED lib/counter_model/$MANIFEST_NAME (required paired digest manifest absent from bundle)" >&2
+                bad=$((bad + 1))
+            else
+                while read -r lm_digest lm_name; do
+                    case "$lm_digest" in '#'*|'') continue ;; esac
+                    [[ -n "$lm_name" ]] || continue
+                    if [[ -z "${CM_ALLOWED[$lm_name]:-}" ]]; then
+                        echo "TAMPERED lib/counter_model/$lm_name (unlisted module in lib/counter_model/$MANIFEST_NAME)" >&2
+                        bad=$((bad + 1))
+                        continue
+                    fi
+                    CM_MANIFEST_DIGESTS["$lm_name"]="$lm_digest"
+                done < "$lib_manifest"
+            fi
+            for mod in "${COUNTER_MODEL_LIB_FILES[@]}"; do
                 if [[ ! -f "$lib_src_dir/$mod" ]]; then
                     echo "TAMPERED lib/counter_model/$mod (required paired module absent from bundle)" >&2
                     bad=$((bad + 1))
+                else
+                    if ! lib_actual="$(_digest_of "$lib_src_dir/$mod")"; then
+                        echo "flow-helpers-install: could not compute a digest for lib/counter_model/$mod, so this" >&2
+                        echo "  run cannot verify the source. Nothing installed." >&2
+                        MANIFEST_STATE="digest-failed"
+                        REASON="digest-failed"
+                        emit_provenance
+                        echo "FLOW_HELPERS: unverifiable-source"
+                        exit 6
+                    fi
+                    expected_digest="${CM_MANIFEST_DIGESTS[$mod]:-}"
+                    if [[ -z "$expected_digest" ]]; then
+                        echo "TAMPERED lib/counter_model/$mod (absent from lib/counter_model/$MANIFEST_NAME)" >&2
+                        bad=$((bad + 1))
+                    elif [[ "$lib_actual" != "$expected_digest" ]]; then
+                        echo "TAMPERED lib/counter_model/$mod (recorded ${expected_digest:0:12}, found ${lib_actual:0:12})" >&2
+                        bad=$((bad + 1))
+                    fi
                 fi
                 if [[ ! -f "$prov_file" ]] || ! grep -Fq "\`lib/counter_model/$mod\`" "$prov_file"; then
                     echo "TAMPERED lib/counter_model/$mod (absent from bundle PROVENANCE.md)" >&2
                     bad=$((bad + 1))
                 fi
             done
+            if [[ ! -f "$prov_file" ]] || ! grep -Fq "\`lib/counter_model/$MANIFEST_NAME\`" "$prov_file"; then
+                echo "TAMPERED lib/counter_model/$MANIFEST_NAME (absent from bundle PROVENANCE.md)" >&2
+                bad=$((bad + 1))
+            fi
             if [[ -d "$lib_src_dir" ]]; then
                 for f in "$lib_src_dir"/*.py; do
                     [[ -f "$f" ]] || continue
@@ -546,6 +587,20 @@ if [[ "$MODE" == "check" ]]; then
 fi
 
 # --- Install mode -----------------------------------------------------------
+# Verify paired lib/counter_model/ completeness BEFORE mutating the target (#1929).
+if [[ "$SOURCE_KIND" != "checkout" && -f "$SOURCE_DIR/counter-model-receipt.py" ]]; then
+    lib_src_dir="$SOURCE_DIR/../lib/counter_model"
+    for b in "${COUNTER_MODEL_LIB_FILES[@]}"; do
+        if [[ ! -f "$lib_src_dir/$b" ]]; then
+            echo "flow-helpers-install: counter-model-receipt.py requires complete lib/counter_model/ ($b missing in $lib_src_dir)" >&2
+            REASON="missing-counter-model-lib"
+            emit_provenance
+            echo "FLOW_HELPERS: error"
+            exit 2
+        fi
+    done
+fi
+
 if ! mkdir -p "$TARGET_DIR"; then
     echo "flow-helpers-install: cannot create $TARGET_DIR" >&2
     REASON="target-dir-uncreatable"
@@ -608,15 +663,6 @@ done
 if [[ "$SOURCE_KIND" != "checkout" && -f "$SOURCE_DIR/counter-model-receipt.py" ]]; then
     lib_src_dir="$SOURCE_DIR/../lib/counter_model"
     lib_dest_dir="$HOME_DIR/.claude/lib/counter_model"
-    for b in "${COUNTER_MODEL_LIB_FILES[@]}"; do
-        if [[ ! -f "$lib_src_dir/$b" ]]; then
-            echo "flow-helpers-install: counter-model-receipt.py requires complete lib/counter_model/ ($b missing in $lib_src_dir)" >&2
-            REASON="missing-counter-model-lib"
-            emit_provenance
-            echo "FLOW_HELPERS: error"
-            exit 2
-        fi
-    done
     if ! mkdir -p "$lib_dest_dir"; then
         echo "flow-helpers-install: cannot create $lib_dest_dir" >&2
         REASON="target-dir-uncreatable"

@@ -38,8 +38,9 @@ class _FabricatingAdapter:
     required_evidence_keys = ("session_id",)
     evidence_pointer_key = "transcript"
 
-    def __init__(self, mode: str) -> None:
+    def __init__(self, mode: str, real_file: Path | None = None) -> None:
         self._mode = mode
+        self._real_file = real_file
 
     def derive(self, request: AdapterRequest) -> AdapterResult:
         if self._mode == "no-source":
@@ -59,6 +60,18 @@ class _FabricatingAdapter:
                 evidence={"session_id": request.selector_value},
                 records=[],
                 sources=({"path": "fake.jsonl", "sha256": "0" * 64, "bytes": 12},),
+            )
+        if self._mode == "records-real-file":
+            assert self._real_file is not None
+            source, _, _ = request.snapshot_fn(self._real_file, self._real_file.parent)
+            return AdapterResult(
+                runtime=self.runtime,
+                kind=request.selector_kind,
+                models=("synthetic/never-in-file",),
+                evidence={"session_id": request.selector_value, "transcript": source["path"]},
+                records=[{"type": "PLANNER_RESPONSE", "model": "never-in-file", "content": "ok"}],
+                sources=(source,),
+                observed_paths=(self._real_file,),
             )
         # "metadata": plausible nonzero sha256 + positive bytes, but nonexistent file and empty records.
         return AdapterResult(
@@ -200,6 +213,19 @@ def main() -> int:
                 registry.derive(
                     "synthetic",
                     AdapterRequest(role="implementer", selector_kind="session_id", selector_value="s-meta"),
+                )
+                verdict = "GOOD"
+            elif case == "bad-fabricated-records-real-file":
+                real_file = tmp / "real-observed.jsonl"
+                real_file.write_text(
+                    json.dumps({"type": "PLANNER_RESPONSE", "model": "gemini-fixture", "content": "never-in-file"})
+                    + "\n",
+                    encoding="utf-8",
+                )
+                registry.register(_FabricatingAdapter("records-real-file", real_file=real_file))
+                registry.derive(
+                    "synthetic",
+                    AdapterRequest(role="implementer", selector_kind="session_id", selector_value="s-real"),
                 )
                 verdict = "GOOD"
             elif case == "bad-unavailable-adapter":
