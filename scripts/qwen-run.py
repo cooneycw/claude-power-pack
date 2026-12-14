@@ -22,16 +22,24 @@ import os
 import sys
 import traceback
 from pathlib import Path
+from typing import Any
 
 ROOT = Path(__file__).resolve().parent.parent
 QWEN_RUN_LIB_MANIFEST = ROOT / "lib" / "qwen_run.MANIFEST.sha256"
-sys.path.insert(0, str(ROOT))
 sys.dont_write_bytecode = True
 
-import lib.qwen_run as qwen_run  # noqa: E402
+
+def _load_qwen_run() -> Any:
+    """Import paired lib.qwen_run inside the protected entry-point boundary (#2079)."""
+    root_str = str(ROOT)
+    if root_str not in sys.path:
+        sys.path.insert(0, root_str)
+    import lib.qwen_run as qwen_run
+
+    return qwen_run
 
 
-def _read_bounded_stdin(max_bytes: int) -> str:
+def _read_bounded_stdin(max_bytes: int, qwen_run: Any) -> str:
     buf = getattr(sys.stdin, "buffer", None)
     if buf is not None:
         data = buf.read(max_bytes + 1)
@@ -47,7 +55,7 @@ def _read_bounded_stdin(max_bytes: int) -> str:
     return text
 
 
-def _prevalidate_timeout_flags(argv: list[str]) -> None:
+def _prevalidate_timeout_flags(argv: list[str], qwen_run: Any) -> None:
     """Strictly validate EVERY --timeout and --health-timeout occurrence before argparse.
 
     Rejects duplicate flags, missing values, flag-swallowing tokens (--help, --receipt,
@@ -104,9 +112,10 @@ def _prevalidate_timeout_flags(argv: list[str]) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
+    qwen_run = _load_qwen_run()
     raw_argv = list(sys.argv[1:] if argv is None else argv)
     try:
-        _prevalidate_timeout_flags(raw_argv)
+        _prevalidate_timeout_flags(raw_argv, qwen_run)
     except qwen_run.Refused as refusal:
         print(f"QWEN_RUN: refused ({refusal})", file=sys.stderr)
         return 3
@@ -213,7 +222,7 @@ def main(argv: list[str] | None = None) -> int:
                 qwen_run.check_exec_output(stream_path, flag="--stream-output")
             exec_plan = qwen_run.ExecPlan(
                 cwd=Path(args.cwd).absolute(),
-                prompt_text=_read_bounded_stdin(qwen_run.MAX_EXEC_PROMPT_BYTES),
+                prompt_text=_read_bounded_stdin(qwen_run.MAX_EXEC_PROMPT_BYTES, qwen_run),
                 output=out_path,
                 stream_output=stream_path,
                 timeout=timeout,
@@ -241,7 +250,7 @@ def main(argv: list[str] | None = None) -> int:
         plan = qwen_run.Plan(
             command=args.command,
             root=root,
-            prompt_text=_read_bounded_stdin(qwen_run.MAX_PATCH_BYTES),
+            prompt_text=_read_bounded_stdin(qwen_run.MAX_PATCH_BYTES, qwen_run),
             base=getattr(args, "base", "origin/main"),
             files=tuple(getattr(args, "files", ())),
             timeout=timeout,

@@ -1186,3 +1186,52 @@ def test_checkout_source_missing_qwen_run_lib_or_manifest_fails_closed(
     assert checked.returncode == 2, checked.stdout + checked.stderr
     assert _verdict(checked) == "error"
     assert missing_file in checked.stderr
+
+
+@pytest.mark.parametrize("defect", ["missing-lib", "missing-manifest", "stale-lib"])
+def test_checkout_check_from_intact_checkout_b_detects_broken_installed_checkout_a(
+    tmp_path: Path, defect: str
+):
+    """#2079 Pass 4 #1: checking from intact checkout B must inspect installed qwen-run.py's
+    resolved checkout A lib/qwen_run.py and manifest, never reporting ok on a broken install."""
+
+    def _make_checkout(name: str) -> Path:
+        co = tmp_path / name
+        (co / "scripts").mkdir(parents=True)
+        (co / "lib").mkdir(parents=True)
+        (co / ".claude" / "commands").mkdir(parents=True)
+        (co / "CLAUDE.md").write_text("# CPP\n", encoding="utf-8")
+        for helper in HELPERS:
+            src = ROOT / "scripts" / helper
+            dest = co / "scripts" / helper
+            dest.write_bytes(src.read_bytes())
+            dest.chmod(0o755 if os.access(src, os.X_OK) else 0o644)
+        for qname in ("qwen_run.py", "qwen_run.MANIFEST.sha256"):
+            (co / "lib" / qname).write_bytes((ROOT / "lib" / qname).read_bytes())
+        return co
+
+    checkout_a = _make_checkout("checkout-a")
+    checkout_b = _make_checkout("checkout-b")
+    home = tmp_path / "home"
+    installed = _run(home=home, source=checkout_a / "scripts")
+    assert installed.returncode == 0, installed.stdout + installed.stderr
+    baseline = _run("--check", home=home, source=checkout_b / "scripts")
+    assert baseline.returncode == 0 and _verdict(baseline) == "ok", baseline.stdout + baseline.stderr
+
+    if defect == "missing-lib":
+        (checkout_a / "lib" / "qwen_run.py").unlink()
+        expected_verdict, expected_line = "missing", "MISSING lib/qwen_run.py"
+    elif defect == "missing-manifest":
+        (checkout_a / "lib" / "qwen_run.MANIFEST.sha256").unlink()
+        expected_verdict, expected_line = "missing", "MISSING lib/qwen_run.MANIFEST.sha256"
+    else:
+        (checkout_a / "lib" / "qwen_run.py").write_text(
+            (checkout_a / "lib" / "qwen_run.py").read_text(encoding="utf-8") + "\n# drift\n",
+            encoding="utf-8",
+        )
+        expected_verdict, expected_line = "stale", "STALE lib/qwen_run.py"
+
+    checked = _run("--check", home=home, source=checkout_b / "scripts")
+    assert checked.returncode == 1, checked.stdout + checked.stderr
+    assert _verdict(checked) == expected_verdict, checked.stdout + checked.stderr
+    assert expected_line in checked.stdout, checked.stdout

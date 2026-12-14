@@ -45,6 +45,7 @@ either side moves.
 
 from __future__ import annotations
 
+import os
 import re
 import shutil
 import subprocess
@@ -728,3 +729,32 @@ def test_qwen_run_exit_reports_a_stdout_flush_failure() -> None:
     assert "OSError" in result.stderr
     assert result.stderr.splitlines()[-1] == "QWEN_RUN_EXIT=1"
     assert result.stderr.count("QWEN_RUN_EXIT=") == 1
+
+
+@pytest.mark.parametrize("arguments", [["--help"], ["status"]])
+def test_qwen_run_exit_reports_missing_library_import_failure(
+    tmp_path: Path, arguments: list[str]
+) -> None:
+    """#2079 Pass 4 #2: missing paired lib/qwen_run.py must still emit QWEN_RUN_EXIT=1 on stderr."""
+    scripts_dir = tmp_path / "scripts"
+    scripts_dir.mkdir()
+    driver = scripts_dir / "qwen-run.py"
+    shutil.copy2(SCRIPTS / "qwen-run.py", driver)
+    env = {
+        k: v
+        for k, v in os.environ.items()
+        if k not in ("PYTHONPATH", "PYTHONHOME")
+    }
+    result = subprocess.run(
+        [sys.executable, str(driver), *arguments],
+        cwd=tmp_path,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 1, result.stderr
+    assert "ModuleNotFoundError" in result.stderr, result.stderr
+    assert result.stderr.splitlines()[-1] == "QWEN_RUN_EXIT=1", result.stderr
+    assert result.stderr.count("QWEN_RUN_EXIT=") == 1, result.stderr
+    assert "QWEN_RUN_EXIT=" not in result.stdout

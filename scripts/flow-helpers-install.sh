@@ -629,10 +629,46 @@ if [[ "$MODE" == "check" ]]; then
             echo "FLOW_HELPERS: error"
             exit 2
         fi
-        if [[ "$SOURCE_KIND" != "checkout" ]]; then
+        # Resolve the actual runtime root of the installed qwen-run.py so a symlink
+        # into another checkout (whose lib/ was removed or drifted) or a copied
+        # qwen-run.py (whose ~/.claude/lib/ was removed or drifted) cannot hide
+        # behind an intact SOURCE_DIR.
+        qinst_root=""
+        qinst_unresolved=0
+        if [[ -e "$TARGET_DIR/qwen-run.py" ]]; then
+            qinst_resolved="$(
+                p="$TARGET_DIR/qwen-run.py"
+                hops=0
+                while [[ -L "$p" && "$hops" -lt 40 ]]; do
+                    hops=$((hops + 1))
+                    t="$(readlink "$p")" || exit 1
+                    if [[ "$t" == /* ]]; then
+                        p="$t"
+                    else
+                        p="$(dirname "$p")/$t"
+                    fi
+                done
+                [[ ! -L "$p" ]] || exit 1
+                d="$(cd -P "$(dirname "$p")" 2>/dev/null && pwd -P)" || exit 1
+                printf '%s/%s\n' "$d" "$(basename "$p")"
+            )" || qinst_resolved=""
+            if [[ -n "$qinst_resolved" ]]; then
+                qinst_root="$(cd -P "$(dirname "$qinst_resolved")/.." 2>/dev/null && pwd -P)" || qinst_root=""
+            fi
+            if [[ -z "$qinst_root" ]]; then
+                qinst_unresolved=1
+            fi
+        elif [[ "$SOURCE_KIND" != "checkout" ]]; then
+            qinst_root="$HOME_DIR/.claude"
+        fi
+        if [[ "$qinst_unresolved" -eq 1 ]]; then
+            EXAMINED=$((EXAMINED + 1))
+            echo "MISSING lib/qwen_run.py (could not resolve installed qwen-run.py root)"
+            missing=$((missing + 1))
+        elif [[ -n "$qinst_root" ]]; then
             for qfile in qwen_run.py qwen_run.MANIFEST.sha256; do
                 qitem_src="$SOURCE_DIR/../lib/$qfile"
-                qitem_dest="$HOME_DIR/.claude/lib/$qfile"
+                qitem_dest="$qinst_root/lib/$qfile"
                 EXAMINED=$((EXAMINED + 1))
                 if [[ ! -e "$qitem_dest" ]]; then
                     echo "MISSING lib/$qfile"
