@@ -15,6 +15,8 @@ from pathlib import Path
 sys.dont_write_bytecode = True
 
 ROOT = Path(__file__).resolve().parent.parent
+CLAUDE_RUN_ROOT = Path(__file__).resolve().parents[1]
+CLAUDE_RUN_LIB_MANIFEST = CLAUDE_RUN_ROOT / "lib" / "claude_run.MANIFEST.sha256"
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 

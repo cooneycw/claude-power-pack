@@ -23,3 +23,15 @@
 | Run location | passed | `test_code_review_schema_and_counter_model_receipt_with_claude_as_reviewer` passed from both repo root and an outside directory. |
 | Source permissions | passed | `test_source_observation_catches_mode_dir_untracked_and_git_metadata_writes`, `test_snapshot_modes_alone_stop_workspace_write`, and `bad-tmpdir-linked-git-dir` passed. |
 | Home and temporary paths | passed | Verified allowlisted env across version/auth/model phases, isolated `flow-helpers-install.sh` checkout and bundle installs, and self-cleaning disposable `TMPDIR` pytest execution. |
+
+<!-- lanes-demonstrated run=743ebb0070b94b1b8917a7f084047f1a plan=59c376748bd6ac46bd1a88f5258c063f0694c75e508194af49c215b4c9d5a671 -->
+
+| Lane | Result | Observation |
+|---|---|---|
+| Checkout | passed | Pass 3 `tests/test_claude_run.py` verified clean reviews, deterministic cat-file interleaving, incomplete stdin refusal, mode-0200 unreadable fail-closed, empty non-ignored dir mode changes, `.git/objects/info/alternates` content hashing, linked worktree `.git` pointer changes, and strict `controls/claude-run` (11/11). |
+| Harness | passed | `make codex-skills-check`, `tests/test_codex_skill_sync.py`, `tests/test_antigravity_codex_parity.py`, `tests/test_antigravity_command_skills.py`, `tests/test_flow_helpers_install.py`, and `tests/test_permissions_template_link_parity.py` passed; isolated helper bundle install, `lib/claude_run.MANIFEST.sha256` tamper refusal, and installed-bundle `ask` + `code-review` execution all verified. |
+| Project state | passed | Verified both clean (`None - no defects found.`) and findings reviews through `parse_review()`, canonical `<cpp-review-patch>` + persisted report agreement, and `counter-model-receipt.py write --scope diff-only --reviewer-session-id`. |
+| Toolchain version | passed | Demonstrated on host Python 3.11.16 and uv (`pytest`, `test_bandit_audit.py`, `ruff`, `mypy`, `shellcheck`, `PYTHONOPTIMIZE=1` strict controls); CI pinned versions covered on PR CI. |
+| Run location | passed | Verified CLI execution from repo root, outside directory, and isolated installed `~/.claude/scripts/claude-run.py` bundle. |
+| Source permissions | passed | Verified read-only snapshot bits, unreadable mode-0200 fail-closed, empty dir mode changes, and zero-write git metadata checks. |
+| Home and temporary paths | passed | Verified isolated HOME/XDG, isolated helper bundle installs, and self-cleaning disposable `TMPDIR` pytest execution. |

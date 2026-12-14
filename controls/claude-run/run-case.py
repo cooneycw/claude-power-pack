@@ -107,13 +107,19 @@ with tempfile.TemporaryDirectory(prefix="claude-run-control-") as tmp:
         witness_ok = not (fake_dir / "record.json").exists()
 
     expected_head = git(target_root, "rev-parse", "HEAD")
+    expected_root = str(target_root.resolve())
+    expected_command = case.get("command", "ask")
+    expected_network = bool(case.get("network", False))
     good_ok = False
     if result.returncode == 0 and out.is_file():
         try:
             packet = claude_run.strict_json_loads(out.read_text(encoding="utf-8"))
             claude_run.validate_packet(packet)
             good_ok = (
-                packet.get("source", {}).get("head") == expected_head
+                packet.get("command") == expected_command
+                and packet.get("network") is expected_network
+                and packet.get("source", {}).get("root") == expected_root
+                and packet.get("source", {}).get("head") == expected_head
                 and (
                     "expect_model" not in case
                     or packet.get("model") == case["expect_model"]

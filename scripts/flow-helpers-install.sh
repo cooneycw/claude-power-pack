@@ -396,7 +396,7 @@ if [[ -f "$MANIFEST_PATH" ]]; then
                 bad=$((bad + 1))
             fi
         done
-        if [[ -f "$SOURCE_DIR/counter-model-receipt.py" ]]; then
+        if [[ -f "$SOURCE_DIR/counter-model-receipt.py" || -f "$SOURCE_DIR/claude-run.py" ]]; then
             lib_src_dir="$SOURCE_DIR/../lib/counter_model"
             lib_manifest_name="MANIFEST.sha256"
             lib_manifest="$lib_src_dir/$lib_manifest_name"
@@ -462,6 +462,63 @@ if [[ -f "$MANIFEST_PATH" ]]; then
                         bad=$((bad + 1))
                     fi
                 done
+            fi
+        fi
+        if [[ -f "$SOURCE_DIR/claude-run.py" ]]; then
+            prov_file="$SOURCE_DIR/../PROVENANCE.md"
+            cr_lib="$SOURCE_DIR/../lib/claude_run.py"
+            cr_manifest_name="claude_run.MANIFEST.sha256"
+            cr_manifest="$SOURCE_DIR/../lib/$cr_manifest_name"
+            if [[ ! -f "$SOURCE_DIR/counter-model-receipt.py" ]]; then
+                echo "TAMPERED counter-model-receipt.py (required paired runtime helper for claude-run.py absent from bundle)" >&2
+                bad=$((bad + 1))
+            fi
+            cr_expected=""
+            cr_rows=0
+            if [[ ! -f "$cr_manifest" ]]; then
+                echo "TAMPERED lib/$cr_manifest_name (required paired digest manifest absent from bundle)" >&2
+                bad=$((bad + 1))
+            else
+                while read -r cr_digest cr_name; do
+                    case "$cr_digest" in '#'*|'') continue ;; esac
+                    [[ -n "$cr_name" ]] || continue
+                    cr_rows=$((cr_rows + 1))
+                    if [[ "$cr_name" != "claude_run.py" ]]; then
+                        echo "TAMPERED lib/$cr_name (unlisted module in lib/$cr_manifest_name)" >&2
+                        bad=$((bad + 1))
+                        continue
+                    fi
+                    cr_expected="$cr_digest"
+                done < "$cr_manifest"
+            fi
+            if [[ ! -f "$cr_lib" ]]; then
+                echo "TAMPERED lib/claude_run.py (required paired module absent from bundle)" >&2
+                bad=$((bad + 1))
+            else
+                if ! cr_actual="$(_digest_of "$cr_lib")"; then
+                    echo "flow-helpers-install: could not compute a digest for lib/claude_run.py, so this" >&2
+                    echo "  run cannot verify the source. Nothing installed." >&2
+                    MANIFEST_STATE="digest-failed"
+                    REASON="digest-failed"
+                    emit_provenance
+                    echo "FLOW_HELPERS: unverifiable-source"
+                    exit 6
+                fi
+                if [[ -z "$cr_expected" || "$cr_rows" -ne 1 ]]; then
+                    echo "TAMPERED lib/claude_run.py (absent or malformed entry in lib/$cr_manifest_name)" >&2
+                    bad=$((bad + 1))
+                elif [[ "$cr_actual" != "$cr_expected" ]]; then
+                    echo "TAMPERED lib/claude_run.py (recorded ${cr_expected:0:12}, found ${cr_actual:0:12})" >&2
+                    bad=$((bad + 1))
+                fi
+            fi
+            if [[ ! -f "$prov_file" ]] || ! grep -Fq "\`lib/claude_run.py\`" "$prov_file"; then
+                echo "TAMPERED lib/claude_run.py (absent from bundle PROVENANCE.md)" >&2
+                bad=$((bad + 1))
+            fi
+            if [[ ! -f "$prov_file" ]] || ! grep -Fq "\`lib/$cr_manifest_name\`" "$prov_file"; then
+                echo "TAMPERED lib/$cr_manifest_name (absent from bundle PROVENANCE.md)" >&2
+                bad=$((bad + 1))
             fi
         fi
     fi
@@ -560,6 +617,13 @@ if [[ "$MODE" == "check" ]]; then
         done
     fi
     if [[ "$SOURCE_KIND" != "checkout" && -f "$SOURCE_DIR/claude-run.py" ]]; then
+        if [[ ! -f "$SOURCE_DIR/counter-model-receipt.py" ]]; then
+            echo "flow-helpers-install: claude-run.py requires paired counter-model-receipt.py (missing in $SOURCE_DIR)" >&2
+            REASON="missing-counter-model-receipt"
+            emit_provenance
+            echo "FLOW_HELPERS: error"
+            exit 2
+        fi
         src="$SOURCE_DIR/../lib/claude_run.py"
         dest="$HOME_DIR/.claude/lib/claude_run.py"
         if [[ ! -f "$src" ]]; then
@@ -626,6 +690,13 @@ if [[ "$SOURCE_KIND" != "checkout" && ( -f "$SOURCE_DIR/counter-model-receipt.py
     done
 fi
 if [[ "$SOURCE_KIND" != "checkout" && -f "$SOURCE_DIR/claude-run.py" ]]; then
+    if [[ ! -f "$SOURCE_DIR/counter-model-receipt.py" ]]; then
+        echo "flow-helpers-install: claude-run.py requires paired counter-model-receipt.py (missing in $SOURCE_DIR)" >&2
+        REASON="missing-counter-model-receipt"
+        emit_provenance
+        echo "FLOW_HELPERS: error"
+        exit 2
+    fi
     if [[ ! -f "$SOURCE_DIR/../lib/claude_run.py" ]]; then
         echo "flow-helpers-install: claude-run.py requires lib/claude_run.py (missing in $SOURCE_DIR/../lib)" >&2
         REASON="missing-claude-run-lib"

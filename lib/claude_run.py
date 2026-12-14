@@ -131,6 +131,24 @@ MAX_TIMEOUT_SECONDS = 86_400
 _STOP_GRACE_SECONDS = 2.0
 _SAFE_TOKEN_RE = re.compile(r"\A[A-Za-z0-9_.-]{1,64}\Z")
 _CLAUDE_MODEL_RE = re.compile(r"\Aclaude-[a-z0-9][a-z0-9._-]{1,63}\Z", re.IGNORECASE)
+_PLACEHOLDER_MODEL_TOKENS = frozenset({
+    "unknown",
+    "placeholder",
+    "default",
+    "none",
+    "null",
+    "mock",
+    "fake",
+    "test",
+    "dummy",
+    "unset",
+})
+_RFC3339_RE = re.compile(
+    r"\A\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})\Z"
+)
+_LOOSE_OBJ_DIR_RE = re.compile(r"\Aobjects/[0-9a-f]{2}\Z")
+_LOOSE_OBJ_FILE_RE = re.compile(r"\A[0-9a-f]{38,62}\Z")
+_IMMUTABLE_PACK_EXTS = (".pack", ".idx", ".rev", ".bitmap", ".mtimes")
 _HEX40_RE = re.compile(r"\A[0-9a-f]{40}\Z")
 _HEX64_RE = re.compile(r"\A[0-9a-f]{64}\Z")
 
@@ -242,7 +260,7 @@ def _safe_display_token(value: object, *, fallback: str = "<unrecognised>") -> s
 
 
 def strict_json_loads(text: str) -> Any:
-    """Parse JSON while rejecting duplicate keys in any object."""
+    """Parse JSON while rejecting duplicate keys and nonstandard constants (NaN/Infinity)."""
 
     def _no_dupes(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
         obj: dict[str, Any] = {}
@@ -252,7 +270,10 @@ def strict_json_loads(text: str) -> Any:
             obj[key] = value
         return obj
 
-    return json.loads(text, object_pairs_hook=_no_dupes)
+    def _no_constant(token: str) -> Any:
+        raise ValueError(f"nonstandard JSON constant: {token!r}")
+
+    return json.loads(text, object_pairs_hook=_no_dupes, parse_constant=_no_constant)
 
 
 def _load_receipt_module() -> Any:
@@ -277,7 +298,11 @@ def validate_review_answer(answer: str) -> None:
     """Enforce the shared /codex:code_review findings schema and canonical kinds."""
     receipt_mod = _load_receipt_module()
     verdict, findings = receipt_mod.parse_review(answer)
-    if verdict not in ("none", "findings"):
+    valid_verdicts = (
+        getattr(receipt_mod, "PARSE_CLEAN", "clean"),
+        getattr(receipt_mod, "PARSE_FINDINGS", "findings"),
+    )
+    if verdict not in valid_verdicts:
         raise Refused("claude code-review answer does not match the shared ## Findings schema")
     allowed_kinds = frozenset(getattr(receipt_mod, "FINDING_KINDS", CANONICAL_FINDING_KINDS))
     for item in findings:
@@ -391,12 +416,14 @@ def _classify_stderr(stderr: str) -> str | None:
 
 
 def _validate_expiry_timestamp(value: object) -> None:
-    """Reject missing-format, unparseable, or expired loginExpiresAt values."""
+    """Reject malformed, non-RFC3339, or expired loginExpiresAt values."""
     if value is None:
         return
     if not isinstance(value, str) or not value.strip():
         raise Refused(NOT_SIGNED_IN_REFUSAL)
     raw = value.strip()
+    if not _RFC3339_RE.fullmatch(raw):
+        raise Refused(NOT_SIGNED_IN_REFUSAL)
     if raw.endswith("Z"):
         raw = raw[:-1] + "+00:00"
     try:
@@ -404,7 +431,7 @@ def _validate_expiry_timestamp(value: object) -> None:
     except ValueError:
         raise Refused(NOT_SIGNED_IN_REFUSAL) from None
     if parsed.tzinfo is None:
-        parsed = parsed.replace(tzinfo=timezone.utc)
+        raise Refused(NOT_SIGNED_IN_REFUSAL)
     if parsed <= datetime.now(timezone.utc):
         raise Refused(NOT_SIGNED_IN_REFUSAL)
 
@@ -470,67 +497,98 @@ def check_login(claude: str, env: dict[str, str], cwd: Path) -> dict[str, str | 
 
 
 def _hash_path_entry(digest: Any, label: str, path: Path) -> None:
+    """Fingerprint a path's type, mode, and full bytes/link target; fail closed on OSError."""
     digest.update(label.encode("utf-8", errors="surrogateescape") + b"\0")
     try:
         st = path.lstat()
-    except OSError:
+    except FileNotFoundError:
         digest.update(b"MISSING\0")
         return
+    except OSError:
+        raise Refused("source checkout contains unreadable file or metadata") from None
     digest.update(f"{st.st_mode}\0".encode())
     if stat.S_ISLNK(st.st_mode):
         try:
             digest.update(b"L" + os.fsencode(os.readlink(path)) + b"\0")
         except OSError:
-            digest.update(b"L?\0")
+            raise Refused("source checkout contains unreadable symlink") from None
     elif stat.S_ISREG(st.st_mode):
         try:
             digest.update(b"F" + path.read_bytes() + b"\0")
         except OSError:
-            digest.update(b"F?\0")
+            raise Refused("source checkout contains unreadable file") from None
     elif stat.S_ISDIR(st.st_mode):
         digest.update(b"D\0")
     else:
         digest.update(b"O\0")
 
 
+def _walk_fail_closed(_err: OSError) -> None:
+    raise Refused("source checkout contains unreadable directory or git metadata")
+
+
+def _is_immutable_git_object(rel_dir_posix: str, filename: str) -> bool:
+    if _LOOSE_OBJ_DIR_RE.fullmatch(rel_dir_posix) and _LOOSE_OBJ_FILE_RE.fullmatch(filename):
+        return True
+    return rel_dir_posix == "objects/pack" and filename.endswith(_IMMUTABLE_PACK_EXTS)
+
+
 def _fingerprint_git_metadata(git_dirs: tuple[Path, ...]) -> str:
-    """Hash mutable Git metadata under git-dir and common-dir (including linked worktrees)."""
+    """Hash mutable Git metadata under git-dir and common-dir (including objects/info/*)."""
     digest = hashlib.sha256()
     for gdir in git_dirs:
         digest.update(f"GITDIR:{gdir}\0".encode())
         _hash_path_entry(digest, ".", gdir)
-        for dirpath, dirnames, filenames in os.walk(gdir, followlinks=False):
+        for dirpath, dirnames, filenames in os.walk(gdir, followlinks=False, onerror=_walk_fail_closed):
             rel_dir = os.path.relpath(dirpath, gdir)
+            rel_dir_posix = rel_dir.replace(os.sep, "/")
             dirnames.sort()
             filenames.sort()
-            # Keep objects/ lightweight (filenames + sizes) while hashing all other metadata bytes.
-            if rel_dir == "objects" or rel_dir.startswith("objects" + os.sep):
-                for name in dirnames:
-                    full = Path(dirpath) / name
-                    try:
-                        st = full.lstat()
-                        digest.update(f"OBJD:{rel_dir}/{name}\0{st.st_mode}\0".encode())
-                    except OSError:
-                        digest.update(f"OBJD:{rel_dir}/{name}\0?\0".encode())
-                for name in filenames:
-                    full = Path(dirpath) / name
-                    try:
-                        st = full.lstat()
-                        digest.update(f"OBJF:{rel_dir}/{name}\0{st.st_mode}\0{st.st_size}\0".encode())
-                    except OSError:
-                        digest.update(f"OBJF:{rel_dir}/{name}\0?\0".encode())
-                continue
             for name in dirnames:
-                rel = name if rel_dir == "." else f"{rel_dir}/{name}"
+                rel = name if rel_dir == "." else f"{rel_dir_posix}/{name}"
                 _hash_path_entry(digest, f"D:{rel}", Path(dirpath) / name)
             for name in filenames:
-                rel = name if rel_dir == "." else f"{rel_dir}/{name}"
-                _hash_path_entry(digest, f"F:{rel}", Path(dirpath) / name)
+                rel = name if rel_dir == "." else f"{rel_dir_posix}/{name}"
+                full = Path(dirpath) / name
+                if _is_immutable_git_object(rel_dir_posix, name):
+                    try:
+                        st = full.lstat()
+                    except OSError:
+                        raise Refused("source checkout contains unreadable git object metadata") from None
+                    digest.update(f"OBJF:{rel}\0{st.st_mode}\0{st.st_size}\0".encode())
+                else:
+                    _hash_path_entry(digest, f"F:{rel}", full)
     return digest.hexdigest()
 
 
+def _non_ignored_worktree_dirs(root: Path) -> list[str]:
+    """Enumerate all non-ignored directories under root (including empty dirs)."""
+    candidates: list[str] = []
+    for dirpath, dirnames, _filenames in os.walk(
+        root, topdown=True, followlinks=False, onerror=_walk_fail_closed
+    ):
+        dirnames[:] = sorted(d for d in dirnames if not (dirpath == str(root) and d == ".git"))
+        for dname in dirnames:
+            full = Path(dirpath) / dname
+            candidates.append(full.relative_to(root).as_posix())
+    if not candidates:
+        return []
+    payload = b"\0".join(os.fsencode(c) for c in candidates) + b"\0"
+    proc = subprocess.run(
+        ["git", *GIT_SAFE_CONFIG, "-C", str(root), "check-ignore", "--stdin", "-z"],
+        input=payload,
+        capture_output=True,
+        check=False,
+        env=_git_env(),
+    )
+    if proc.returncode not in (0, 1):
+        raise Refused("git check-ignore failed during source checkout observation")
+    ignored = {os.fsdecode(p) for p in proc.stdout.split(b"\0") if p}
+    return [c for c in candidates if c not in ignored]
+
+
 def source_fingerprint(root: Path) -> dict[str, Any]:
-    """HEAD, refs, index, status, tracked/untracked bytes & modes, dir modes, and git metadata."""
+    """HEAD, refs, index, status, tracked/untracked bytes & modes, all non-ignored dirs, and git metadata."""
     head = _git(root, "rev-parse", "HEAD").strip()
     refs = hashlib.sha256(
         _git_bytes(root, "for-each-ref", "--format=%(objectname) %(refname)")
@@ -539,34 +597,24 @@ def source_fingerprint(root: Path) -> dict[str, Any]:
     status = _git_bytes(root, "status", "--porcelain=v1", "-z", "--untracked-files=all")
 
     tracked_digest = hashlib.sha256()
-    seen_dirs: set[Path] = {root}
     _hash_path_entry(tracked_digest, "DIR:.", root)
+    _hash_path_entry(tracked_digest, "GIT_ENTRY:.git", root / ".git")
     for rel_b in _git_bytes(root, "ls-files", "-z").split(b"\0"):
         if not rel_b:
             continue
         rel = os.fsdecode(rel_b)
-        path = root / rel
-        for parent in path.parents:
-            if parent == root or root not in parent.parents:
-                break
-            if parent not in seen_dirs:
-                seen_dirs.add(parent)
-                _hash_path_entry(tracked_digest, f"DIR:{parent.relative_to(root).as_posix()}", parent)
-        _hash_path_entry(tracked_digest, f"TRACKED:{rel}", path)
+        _hash_path_entry(tracked_digest, f"TRACKED:{rel}", root / rel)
 
     untracked_digest = hashlib.sha256()
     for rel_b in _git_bytes(root, "ls-files", "--others", "--exclude-standard", "-z").split(b"\0"):
         if not rel_b:
             continue
         rel = os.fsdecode(rel_b)
-        path = root / rel
-        for parent in path.parents:
-            if parent == root or root not in parent.parents:
-                break
-            if parent not in seen_dirs:
-                seen_dirs.add(parent)
-                _hash_path_entry(untracked_digest, f"DIR:{parent.relative_to(root).as_posix()}", parent)
-        _hash_path_entry(untracked_digest, f"UNTRACKED:{rel}", path)
+        _hash_path_entry(untracked_digest, f"UNTRACKED:{rel}", root / rel)
+
+    dir_digest = hashlib.sha256()
+    for rel_dir in _non_ignored_worktree_dirs(root):
+        _hash_path_entry(dir_digest, f"DIR:{rel_dir}", root / rel_dir)
 
     git_dirs = tuple(d for d in _protected_dirs(root) if d != root.resolve())
     git_meta = _fingerprint_git_metadata(git_dirs)
@@ -578,6 +626,7 @@ def source_fingerprint(root: Path) -> dict[str, Any]:
         "status": hashlib.sha256(status).hexdigest(),
         "tracked": tracked_digest.hexdigest(),
         "untracked": untracked_digest.hexdigest(),
+        "dirs": dir_digest.hexdigest(),
         "git_meta": git_meta,
         "dirty": bool(status),
     }
@@ -883,7 +932,13 @@ def observed_egress(stdout: str) -> list[str]:
 
 
 def _is_valid_claude_model(value: str) -> bool:
-    return bool(_CLAUDE_MODEL_RE.fullmatch(value))
+    if not _CLAUDE_MODEL_RE.fullmatch(value):
+        return False
+    suffix = value.lower().removeprefix("claude-")
+    tokens = [tok for tok in re.split(r"[-._]+", suffix) if tok]
+    if not tokens or any(tok in _PLACEHOLDER_MODEL_TOKENS for tok in tokens):
+        return False
+    return True
 
 
 def parse_stream(
@@ -967,7 +1022,17 @@ def parse_stream(
                     raise Refused("claude assistant event contains disallowed server_tool_use block")
                 if ptype not in ASSISTANT_BLOCK_TYPES:
                     raise Refused("claude assistant event contains unrecognised content block type")
-                if ptype != "tool_use":
+                if ptype == "text":
+                    if not isinstance(part.get("text"), str):
+                        raise Refused("claude assistant text block has malformed payload")
+                    continue
+                if ptype == "thinking":
+                    if not isinstance(part.get("thinking"), str):
+                        raise Refused("claude assistant thinking block has malformed payload")
+                    continue
+                if ptype == "redacted_thinking":
+                    if not isinstance(part.get("data"), str):
+                        raise Refused("claude assistant redacted_thinking block has malformed payload")
                     continue
                 cid = part.get("id")
                 name = part.get("name")
@@ -975,6 +1040,8 @@ def parse_stream(
                     raise Refused("claude tool_use event has no call id")
                 if not isinstance(name, str) or not name.strip():
                     raise Refused("claude tool_use event names no tool")
+                if "input" in part and not isinstance(part["input"], dict):
+                    raise Refused("claude tool_use event has malformed input")
                 if cid in seen_call_ids:
                     raise Refused("claude stream contains duplicate tool call id")
                 seen_call_ids.add(cid)
@@ -995,15 +1062,19 @@ def parse_stream(
                 ptype = part.get("type")
                 if not isinstance(ptype, str) or ptype not in USER_BLOCK_TYPES:
                     raise Refused("claude user event contains unrecognised content block type")
-                if ptype != "tool_result":
+                if ptype == "text":
+                    if not isinstance(part.get("text"), str):
+                        raise Refused("claude user text block has malformed payload")
                     continue
                 cid = part.get("tool_use_id")
                 if not isinstance(cid, str) or cid not in pending_calls:
                     raise Refused("claude tool_result references unknown tool_use_id")
                 name, idx = pending_calls.pop(cid)
                 is_err = part.get("is_error")
-                if is_err is not None and not isinstance(is_err, bool):
-                    raise Refused("claude tool_result has invalid is_error flag")
+                if type(is_err) is not bool:
+                    raise Refused("claude tool_result has missing or invalid boolean is_error flag")
+                if "content" in part and not isinstance(part["content"], (str, list)):
+                    raise Refused("claude tool_result has malformed content")
                 tools.append({
                     "name": name,
                     "state": "ERROR" if is_err is True else "DONE",
@@ -1266,6 +1337,7 @@ def _run_claude_process(
             sel.register(proc.stdin, selectors.EVENT_WRITE, "stdin")
         else:
             proc.stdin.close()
+        stdin_write_failed = False
         while sel.get_map():
             remaining = deadline - time.monotonic()
             if remaining <= 0:
@@ -1286,7 +1358,10 @@ def _run_claude_process(
                     except BlockingIOError:
                         continue
                     except OSError:
-                        stdin_offset = len(stdin_view)
+                        stdin_write_failed = True
+                        sel.unregister(key.fileobj)
+                        proc.stdin.close()
+                        continue
                     if stdin_offset >= len(stdin_view):
                         sel.unregister(key.fileobj)
                         proc.stdin.close()
@@ -1367,6 +1442,8 @@ def _run_claude_process(
         stdout_invalid_utf8 = True
         stdout_text = stdout_egress
     returncode = proc.returncode if proc.returncode is not None else -1
+    if returncode == 0 and (stdin_offset < len(stdin_view) or stdin_write_failed):
+        raise Refused("claude exited before receiving the full stdin prompt")
     completed = subprocess.CompletedProcess(argv, returncode, stdout_text, stderr_text)
     return completed, early_auth_refusal, stdout_invalid_utf8, stdout_egress
 
@@ -1408,15 +1485,29 @@ def _verify_persisted_review_session(
     session_id: str,
     projects_dir: str | None,
     expected_model: str,
+    *,
+    expected_patch: bytes,
+    expected_answer: str,
 ) -> str:
-    """Verify the requested review session actually persisted a usable ClaudeAdapter transcript."""
+    """Verify the persisted ClaudeAdapter transcript, canonical patch frame, and final report."""
     root = Path(projects_dir) if projects_dir else default_claude_projects_dir()
+    receipt_mod = _load_receipt_module()
+    captured_records: list[dict[str, Any]] = []
 
     def _snapshot(path: Path, base: Path) -> tuple[dict[str, Any], list[dict[str, Any]], bytes]:
         raw = path.read_bytes()
-        records = [json.loads(line) for line in raw.decode("utf-8").splitlines() if line.strip()]
+        parsed_records: list[dict[str, Any]] = []
+        for line in raw.decode("utf-8").splitlines():
+            if not line.strip():
+                continue
+            rec = strict_json_loads(line)
+            if not isinstance(rec, dict):
+                raise ValueError("non-object JSONL record")
+            parsed_records.append(rec)
+        captured_records.clear()
+        captured_records.extend(parsed_records)
         rel = path.relative_to(base).as_posix()
-        return {"path": rel, "sha256": hashlib.sha256(raw).hexdigest()}, records, raw
+        return {"path": rel, "sha256": hashlib.sha256(raw).hexdigest()}, parsed_records, raw
 
     adapter = ClaudeAdapter()
     try:
@@ -1431,12 +1522,60 @@ def _verify_persisted_review_session(
                 snapshot_fn=_snapshot,
             )
         )
-    except (EvidenceUnknown, OSError, ValueError) as exc:
-        raise Refused(
-            f"code-review session transcript could not be verified for provenance: {exc}"
-        ) from None
+    except (
+        EvidenceUnknown,
+        OSError,
+        ValueError,
+        TypeError,
+        RecursionError,
+        UnicodeDecodeError,
+        AttributeError,
+        KeyError,
+    ):
+        raise Refused("code-review session transcript could not be verified for provenance") from None
     if result.models != (expected_model,):
         raise Refused("persisted code-review transcript model disagrees with stream model")
+
+    # Verify the persisted transcript carries the exact canonical patch frame and
+    # final review report that counter-model-receipt.py will bind.
+    try:
+        start_idx, report_idx = receipt_mod._review_report_window(captured_records, "claude")
+        persisted_report = receipt_mod._review_report_text(captured_records[report_idx], "claude")
+        window_inputs = receipt_mod._review_inputs(captured_records[start_idx:report_idx], "claude")
+    except Exception:
+        raise Refused("code-review session transcript could not be verified for provenance") from None
+
+    if persisted_report.strip() != expected_answer.strip():
+        raise Refused("persisted code-review transcript report disagrees with stream answer")
+    try:
+        expected_parsed = receipt_mod.parse_review(expected_answer)
+        persisted_parsed = receipt_mod.parse_review(persisted_report)
+    except Exception:
+        raise Refused("code-review session transcript could not be verified for provenance") from None
+    if persisted_parsed != expected_parsed:
+        raise Refused("persisted code-review transcript findings disagree with stream answer")
+
+    patches: list[tuple[int, int, bytes]] = []
+    for msg_idx, text in window_inputs:
+        frames: list[tuple[int, int, bytes]] = []
+        for opening, closing in (("<stdin>\n", "</stdin>"), ("<cpp-review-patch>\n", "</cpp-review-patch>")):
+            starts = list(re.finditer(r"(?m)^" + re.escape(opening), text))
+            if not starts:
+                continue
+            ends = list(re.finditer(r"(?m)^" + re.escape(closing) + r"(?=\n|\Z)", text))
+            if len(starts) != 1 or len(ends) != 1 or ends[0].start() < starts[0].end():
+                raise Refused("persisted code-review transcript has ambiguous patch framing")
+            captured = text[starts[0].end() : ends[0].start()].encode("utf-8")
+            frames.append((msg_idx, starts[0].start(), captured))
+        if len(frames) > 1:
+            raise Refused("persisted code-review transcript has competing patch frames")
+        patches.extend(frames)
+    if not patches:
+        raise Refused("persisted code-review transcript is missing canonical <cpp-review-patch> frame")
+    latest_patch = max(patches, key=lambda frame: (frame[0], frame[1]))[2]
+    if latest_patch != expected_patch:
+        raise Refused("persisted code-review transcript patch disagrees with reviewed diff")
+
     return str(root)
 
 
@@ -1626,8 +1765,13 @@ def _judge(
     verified_projects_dir: str | None = None
     if plan.command == "code-review":
         validate_review_answer(answer)
+        expected_patch = extra.get(f"{INPUT_DIR}/patch.diff", b"")
         verified_projects_dir = _verify_persisted_review_session(
-            facts["session_id"], projects_dir, facts["model"]
+            facts["session_id"],
+            projects_dir,
+            facts["model"],
+            expected_patch=expected_patch,
+            expected_answer=answer,
         )
 
     packet: dict[str, Any] = {
@@ -1758,6 +1902,9 @@ def validate_packet(packet: object) -> None:
             or step < 0
         ):
             raise Refused("claude-run packet contains malformed tool record")
+    steps = [entry["step"] for entry in tools]
+    if sorted(steps) != list(range(len(tools))):
+        raise Refused("claude-run packet tool step indices must be unique and contiguous 0..N-1")
     violations = stream_violations(tools, allow_network=network)
     if violations:
         raise Refused("claude-run packet records disallowed tool completion: " + "; ".join(violations))

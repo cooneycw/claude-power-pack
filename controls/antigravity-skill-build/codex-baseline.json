@@ -2026,20 +2026,29 @@
         420
       ],
       "candidate": [
-        "b9657ee7aa628eff51ee29dc9504c927c1d5a1f87101f412594e12323fd67e3c",
+        "052949180fb3d251851efdc8025ce873e7733b80651df5642a356779f2d67a4e",
         420
       ],
-      "source_commit": "9d0d588ef143d12bd8caa362aa44daebff1c1b2e",
-      "reason": "Issue #2061: install claude-run.py and paired lib/claude_run.py via flow-helpers-install.sh"
+      "source_commit": "04b1ff510e3ba696a788a8d7dd5a4c35a9ac52b1",
+      "reason": "CPP #2061 Pass 3: bundle hardened lib/claude_run.py, lib/claude_run.MANIFEST.sha256, scripts/claude-run.py, and scripts/flow-helpers-install.sh with derived PROVENANCE.md/SHA256SUMS"
+    },
+    "flow-doctor/lib/claude_run.MANIFEST.sha256": {
+      "baseline": null,
+      "candidate": [
+        "188a5e1be01c74b82b02f0442ca47e5dc428801905c8b591c3b486545ded9ea8",
+        420
+      ],
+      "source_commit": "04b1ff510e3ba696a788a8d7dd5a4c35a9ac52b1",
+      "reason": "CPP #2061 Pass 3: bundle hardened lib/claude_run.py, lib/claude_run.MANIFEST.sha256, scripts/claude-run.py, and scripts/flow-helpers-install.sh with derived PROVENANCE.md/SHA256SUMS"
     },
     "flow-doctor/lib/claude_run.py": {
       "baseline": null,
       "candidate": [
-        "eee1ff9a631a091e56ca4180e01542698e0aca7f194c1c5ed97862ba7a77b980",
+        "4c16070c42b3d4c1f61df7d3156d703608ce7225d002df055355af1458f49ba7",
         420
       ],
-      "source_commit": "9d0d588ef143d12bd8caa362aa44daebff1c1b2e",
-      "reason": "Issue #2061: install claude-run.py and paired lib/claude_run.py via flow-helpers-install.sh"
+      "source_commit": "04b1ff510e3ba696a788a8d7dd5a4c35a9ac52b1",
+      "reason": "CPP #2061 Pass 3: bundle hardened lib/claude_run.py, lib/claude_run.MANIFEST.sha256, scripts/claude-run.py, and scripts/flow-helpers-install.sh with derived PROVENANCE.md/SHA256SUMS"
     },
     "flow-doctor/lib/copilot.py": {
       "baseline": null,
@@ -2110,20 +2119,20 @@
         420
       ],
       "candidate": [
-        "4485a9dfd3775fbf65e2743f9027747d92f32fe885d459a34ad91de94ad56c6a",
+        "cdb44f5fec0c3c5fd5b5b839071ca39328e8ca4e17c5b827bf27fa85c8358661",
         420
       ],
-      "source_commit": "9d0d588ef143d12bd8caa362aa44daebff1c1b2e",
-      "reason": "Issue #2061: install claude-run.py and paired lib/claude_run.py via flow-helpers-install.sh"
+      "source_commit": "04b1ff510e3ba696a788a8d7dd5a4c35a9ac52b1",
+      "reason": "CPP #2061 Pass 3: bundle hardened lib/claude_run.py, lib/claude_run.MANIFEST.sha256, scripts/claude-run.py, and scripts/flow-helpers-install.sh with derived PROVENANCE.md/SHA256SUMS"
     },
     "flow-doctor/scripts/claude-run.py": {
       "baseline": null,
       "candidate": [
-        "4b833d74cb3e0d9c5ebc1ffb58bf9cb1acbcafcac3450315bbd4643b152d35dd",
+        "fe699cc5c4c4fc77276042a63bcf5fa30f0fd0cc1d698c362c55d715698fdb2d",
         493
       ],
-      "source_commit": "9d0d588ef143d12bd8caa362aa44daebff1c1b2e",
-      "reason": "Issue #2061: install claude-run.py and paired lib/claude_run.py via flow-helpers-install.sh"
+      "source_commit": "04b1ff510e3ba696a788a8d7dd5a4c35a9ac52b1",
+      "reason": "CPP #2061 Pass 3: bundle hardened lib/claude_run.py, lib/claude_run.MANIFEST.sha256, scripts/claude-run.py, and scripts/flow-helpers-install.sh with derived PROVENANCE.md/SHA256SUMS"
     },
     "flow-doctor/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -2149,11 +2158,11 @@
         493
       ],
       "candidate": [
-        "ed54526d2ff56ab60406f6909186685ec9477603c828c449fb1d1485477c5d0c",
+        "2866f68dc6931b50ed0a41dc85001a68cda8aa8826e59828adf230c44aa18d18",
         493
       ],
-      "source_commit": "9d0d588ef143d12bd8caa362aa44daebff1c1b2e",
-      "reason": "Issue #2061: install claude-run.py and paired lib/claude_run.py via flow-helpers-install.sh"
+      "source_commit": "04b1ff510e3ba696a788a8d7dd5a4c35a9ac52b1",
+      "reason": "CPP #2061 Pass 3: bundle hardened lib/claude_run.py, lib/claude_run.MANIFEST.sha256, scripts/claude-run.py, and scripts/flow-helpers-install.sh with derived PROVENANCE.md/SHA256SUMS"
     },
     "flow-finish/PROVENANCE.md": {
       "baseline": [
@@ -2512,20 +2521,29 @@
         420
       ],
       "candidate": [
-        "21416e01aa9ddaf42563bc9565ca55eed62913585964feca8ecb66d11ae19e4f",
+        "a5483ea2928664e5b1cd4958aedb700738b3dbb101eff5535d47550aec2c2461",
         420
       ],
-      "source_commit": "9d0d588ef143d12bd8caa362aa44daebff1c1b2e",
-      "reason": "Issue #2061: install claude-run.py and paired lib/claude_run.py via flow-helpers-install.sh"
+      "source_commit": "04b1ff510e3ba696a788a8d7dd5a4c35a9ac52b1",
+      "reason": "CPP #2061 Pass 3: bundle hardened lib/claude_run.py, lib/claude_run.MANIFEST.sha256, scripts/claude-run.py, and scripts/flow-helpers-install.sh with derived PROVENANCE.md/SHA256SUMS"
+    },
+    "flow-repair/lib/claude_run.MANIFEST.sha256": {
+      "baseline": null,
+      "candidate": [
+        "188a5e1be01c74b82b02f0442ca47e5dc428801905c8b591c3b486545ded9ea8",
+        420
+      ],
+      "source_commit": "04b1ff510e3ba696a788a8d7dd5a4c35a9ac52b1",
+      "reason": "CPP #2061 Pass 3: bundle hardened lib/claude_run.py, lib/claude_run.MANIFEST.sha256, scripts/claude-run.py, and scripts/flow-helpers-install.sh with derived PROVENANCE.md/SHA256SUMS"
     },
     "flow-repair/lib/claude_run.py": {
       "baseline": null,
       "candidate": [
-        "eee1ff9a631a091e56ca4180e01542698e0aca7f194c1c5ed97862ba7a77b980",
+        "4c16070c42b3d4c1f61df7d3156d703608ce7225d002df055355af1458f49ba7",
         420
       ],
-      "source_commit": "9d0d588ef143d12bd8caa362aa44daebff1c1b2e",
-      "reason": "Issue #2061: install claude-run.py and paired lib/claude_run.py via flow-helpers-install.sh"
+      "source_commit": "04b1ff510e3ba696a788a8d7dd5a4c35a9ac52b1",
+      "reason": "CPP #2061 Pass 3: bundle hardened lib/claude_run.py, lib/claude_run.MANIFEST.sha256, scripts/claude-run.py, and scripts/flow-helpers-install.sh with derived PROVENANCE.md/SHA256SUMS"
     },
     "flow-repair/lib/copilot.py": {
       "baseline": null,
@@ -2608,20 +2626,20 @@
         420
       ],
       "candidate": [
-        "1883684ae94765075a25a5eb1f3ae8803f7bec9a7501f0843be81d359579b733",
+        "0b55840b8a174977897c8ca5f3d451fdcca7b46bf7881ecdbc003c452484785b",
         420
       ],
-      "source_commit": "9d0d588ef143d12bd8caa362aa44daebff1c1b2e",
-      "reason": "Issue #2061: install claude-run.py and paired lib/claude_run.py via flow-helpers-install.sh"
+      "source_commit": "04b1ff510e3ba696a788a8d7dd5a4c35a9ac52b1",
+      "reason": "CPP #2061 Pass 3: bundle hardened lib/claude_run.py, lib/claude_run.MANIFEST.sha256, scripts/claude-run.py, and scripts/flow-helpers-install.sh with derived PROVENANCE.md/SHA256SUMS"
     },
     "flow-repair/scripts/claude-run.py": {
       "baseline": null,
       "candidate": [
-        "4b833d74cb3e0d9c5ebc1ffb58bf9cb1acbcafcac3450315bbd4643b152d35dd",
+        "fe699cc5c4c4fc77276042a63bcf5fa30f0fd0cc1d698c362c55d715698fdb2d",
         493
       ],
-      "source_commit": "9d0d588ef143d12bd8caa362aa44daebff1c1b2e",
-      "reason": "Issue #2061: install claude-run.py and paired lib/claude_run.py via flow-helpers-install.sh"
+      "source_commit": "04b1ff510e3ba696a788a8d7dd5a4c35a9ac52b1",
+      "reason": "CPP #2061 Pass 3: bundle hardened lib/claude_run.py, lib/claude_run.MANIFEST.sha256, scripts/claude-run.py, and scripts/flow-helpers-install.sh with derived PROVENANCE.md/SHA256SUMS"
     },
     "flow-repair/scripts/codex-auto-run.sh": {
       "baseline": null,
@@ -2665,11 +2683,11 @@
         493
       ],
       "candidate": [
-        "ed54526d2ff56ab60406f6909186685ec9477603c828c449fb1d1485477c5d0c",
+        "2866f68dc6931b50ed0a41dc85001a68cda8aa8826e59828adf230c44aa18d18",
         493
       ],
-      "source_commit": "9d0d588ef143d12bd8caa362aa44daebff1c1b2e",
-      "reason": "Issue #2061: install claude-run.py and paired lib/claude_run.py via flow-helpers-install.sh"
+      "source_commit": "04b1ff510e3ba696a788a8d7dd5a4c35a9ac52b1",
+      "reason": "CPP #2061 Pass 3: bundle hardened lib/claude_run.py, lib/claude_run.MANIFEST.sha256, scripts/claude-run.py, and scripts/flow-helpers-install.sh with derived PROVENANCE.md/SHA256SUMS"
     },
     "flow-repair/scripts/flow-worktree-guard.sh": {
       "baseline": null,

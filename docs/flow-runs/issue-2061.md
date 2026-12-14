@@ -123,3 +123,49 @@ Same Codex Pass 1 review findings on `9d0d588ef143d12bd8caa362aa44daebff1c1b2e`,
 | CI environment | not covered - local targeted checks only until authorized gate |
 
 Reader: AGY command skills (`claude-ask`, `claude-code_review`), `scripts/flow-helpers-install.sh`, `scripts/claude-run.py`, `scripts/counter-model-receipt.py`, and `controls/claude-run` consume `lib/claude_run.py`.
+
+<!-- flow-run n=3 id=743ebb0070b94b1b8917a7f084047f1a -->
+## Run 3
+
+- Run-id:            743ebb0070b94b1b8917a7f084047f1a
+- Run-start:         04b1ff510e3ba696a788a8d7dd5a4c35a9ac52b1
+- Necessity verdict: Still needed
+- Approval: granted
+- Approver: orchestrator GO #2061 pass-3
+
+### Section B evidence
+Inspected Host Codex Pass 2 review findings (11 findings) against `04b1ff510e3ba696a788a8d7dd5a4c35a9ac52b1` in `lib/claude_run.py`, `scripts/claude-run.py`, `scripts/counter-model-receipt.py`, `scripts/flow-helpers-install.sh`, `controls/claude-run/run-case.py`, `controls/claude-run/fake-claude.py.tmpl`, `tests/test_claude_run.py`, `tests/test_flow_helpers_install.py`, and `controls/antigravity-skill-build/codex-baseline.json`. Confirmed `parse_review()` returns `PARSE_CLEAN` (`"clean"`), `_ROOT_DATA_PATH` in byte-frozen `scripts/codex-skill-sync.py` auto-bundles `lib/claude_run.MANIFEST.sha256` when declared on `scripts/claude-run.py`, and all 11 findings map directly to concrete code/test/control fixes with zero paid Claude calls.
+
+### Section C - the approved plan
+1. `lib/claude_run.py` - address Pass 2 findings 1, 2, 3, 4, 5, 6, 8, 10: accept `PARSE_CLEAN` and `PARSE_FINDINGS` in `validate_review_answer`; preserve actual stdin bytes written and refuse incomplete prompt delivery on exit 0; verify persisted transcript patch frame and final review report agreement using strict unique-key JSONL and fixed diagnostics; fail closed on unreadable checkout/git-metadata entries, walk non-ignored directories for empty-dir modes, content-hash mutable git metadata (`objects/info/*`, non-object files) and linked worktree `.git` pointer; enforce strict `tool_result.is_error` boolean, strict content block payload schemas, and placeholder model rejection (`claude-unknown`, etc.); require unique contiguous `0..N-1` tool step indices in `validate_packet`; reject `NaN`/`Infinity` via `parse_constant` in `strict_json_loads` and enforce strict RFC3339 separator regex in `_validate_expiry_timestamp`.
+2. `lib/claude_run.MANIFEST.sha256` - tracked SHA-256 manifest for `lib/claude_run.py` bundled alongside `claude-run.py` and verified by `scripts/flow-helpers-install.sh`.
+3. `scripts/claude-run.py` - declare `CLAUDE_RUN_ROOT` and `CLAUDE_RUN_LIB_MANIFEST` so byte-frozen `codex-skill-sync.py` auto-bundles `lib/claude_run.MANIFEST.sha256`.
+4. `scripts/flow-helpers-install.sh` - require full runtime dependency set (`counter-model-receipt.py`, `lib/claude_run.py`, `lib/claude_run.MANIFEST.sha256`, `lib/counter_model/*`) when `claude-run.py` is bundled, and verify `lib/claude_run.py` digest + `PROVENANCE.md` presence in bundle verification and `--check`.
+5. `controls/claude-run/run-case.py` - pin resolved `source.root`, requested `command`, and expected `network` flag on `GOOD` verdicts under `PYTHONOPTIMIZE=1`.
+6. `controls/claude-run/fake-claude.py.tmpl` - support Pass 3 test scenarios (immediate stdin close for incomplete prompt delivery, transcript tampering/malformation).
+7. `controls/antigravity-skill-build/codex-baseline.json` - update `attributed_input_delta` for bundled `flow-doctor` and `flow-repair` files (`lib/claude_run.py`, `lib/claude_run.MANIFEST.sha256`, `scripts/claude-run.py`, `scripts/flow-helpers-install.sh`, `PROVENANCE.md`, `SHA256SUMS`).
+8. `tests/test_claude_run.py` - add red-on-`04b1ff51` regression tests for all 11 Pass 2 findings, deterministic pipe-deadlock test, manifest drift test, and installed-bundle `ask` + `code-review` + tamper verification.
+9. `tests/test_flow_helpers_install.py` - update `bundle_source` fixture to write `lib/claude_run.MANIFEST.sha256` and its `PROVENANCE.md` entry.
+
+### Lanes for this change
+
+| Lane | Disposition |
+|---|---|
+| Checkout | will test - standalone temp repos, empty non-ignored dir mode changes, unreadable untracked files, mutable `.git/objects/info/*`, and linked worktree `.git` pointer fixtures |
+| Harness | will test - codex install (`make codex-skills-check`, `tests/test_codex_skill_sync.py`, `tests/test_antigravity_codex_parity.py`) and AGY command skill packaging (`tests/test_antigravity_command_skills.py`, `scripts/flow-helpers-install.sh`); claude install not covered until live host install |
+| Driver | not applicable - no delegated auto-driver changes |
+| Coordination | not applicable - standalone runner and packaging |
+| CI provider | not covered - local targeted checks only until authorized finish gate and PR |
+| Project state | will test - a repository that has adopted a feature's file or record (counter-model receipt written via `--reviewer-session-id` for both clean and findings reviews) and one that has not (`/claude:ask` with no receipt) |
+| Toolchain version | will test - the host or container's installed versions (`pytest`, `test_bandit_audit.py`, `ruff`, `mypy`, `shellcheck`, `PYTHONOPTIMIZE=1` strict controls); ci's pinned uv and python not covered until PR |
+| Clone shape | not applicable - local git repos and linked worktrees only |
+| Run location | will test - invoked from the cpp root and from another directory (including installed isolated bundle) |
+| Gate target | not covered - targeted checks only until authorized finish gate slot |
+| Wave role state | not applicable - no wave registry changes |
+| CI shape identity | not applicable - no CI shape changes |
+| Source permissions | will test - read-only snapshot mode bits, unreadable mode-0200 checkout files, empty dir mode changes, and zero-write git metadata checks |
+| Home and temporary paths | will test - isolated HOME/XDG, isolated helper bundle installs, and self-cleaning disposable TMPDIR pytest execution |
+| Tool discovery | not applicable - uses fake claude injected on PATH |
+| CI environment | not covered - local targeted checks only until authorized gate |
+
+Reader: AGY command skills (`claude-ask`, `claude-code_review`), `scripts/flow-helpers-install.sh`, `scripts/claude-run.py`, `scripts/counter-model-receipt.py`, and `controls/claude-run` consume `lib/claude_run.py`.

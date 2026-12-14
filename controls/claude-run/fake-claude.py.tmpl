@@ -41,7 +41,9 @@ if "--session-id" in argv:
     session_id = argv[argv.index("--session-id") + 1]
 
 prompt_text = ""
-if "-p" in argv:
+if scenario.get("close_stdin_immediately"):
+    sys.stdin.close()
+elif "-p" in argv:
     idx = argv.index("-p")
     if idx + 1 < len(argv) and not argv[idx + 1].startswith("-"):
         prompt_text = argv[idx + 1]
@@ -138,9 +140,27 @@ transcript.append(final_asst)
 if "--no-session-persistence" not in argv and scenario.get("persist_session", True):
     pdir = Path(scenario.get("projects_dir") or (here / "claude-projects")) / "proj"
     pdir.mkdir(parents=True, exist_ok=True)
-    (pdir / f"{{session_id}}.jsonl").write_text(
-        "\n".join(json.dumps(r) for r in transcript) + "\n"
-    )
+    tamper = scenario.get("tamper_transcript")
+    if isinstance(tamper, dict):
+        if "raw_lines" in tamper:
+            (pdir / f"{{session_id}}.jsonl").write_text("\n".join(tamper["raw_lines"]) + "\n")
+        else:
+            mod_t = list(transcript)
+            if tamper.get("drop_patch") and mod_t:
+                mod_t[0] = {{"type": "user", "message": {{"role": "user", "content": "patch stripped"}}}}
+            if "swap_report" in tamper and mod_t:
+                mod_t[-1] = {{
+                    "type": "assistant", "session_id": session_id,
+                    "message": {{"role": "assistant", "model": model,
+                                "content": [{{"type": "text", "text": tamper["swap_report"]}}]}},
+                }}
+            (pdir / f"{{session_id}}.jsonl").write_text(
+                "\n".join(json.dumps(r) for r in mod_t) + "\n"
+            )
+    else:
+        (pdir / f"{{session_id}}.jsonl").write_text(
+            "\n".join(json.dumps(r) for r in transcript) + "\n"
+        )
 
 if not scenario.get("omit_result"):
     res_obj = {{

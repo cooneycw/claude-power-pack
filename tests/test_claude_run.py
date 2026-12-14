@@ -634,8 +634,105 @@ def test_code_review_delivers_large_diff_over_stdin_above_max_arg_strlen(repo, t
     assert all(len(arg) < 1024 for arg in rec["argv"]), "prompt must never live in argv"
 
 
-def test_flow_helpers_install_ships_claude_run_and_paired_libs(tmp_path):
-    """P1-F4 (#2061): flow-helpers-install.sh installs claude-run.py in checkout and bundle modes."""
+def test_materialize_snapshot_interleaves_each_blob_before_next_write(repo, tmp_path, monkeypatch):
+    """P2-F11 (#2061): deterministic interleaving check (fails on batch-all-then-read 9d0d588e)."""
+    real_popen = subprocess.Popen
+    queued_oids = 0
+    read_blobs = 0
+
+    class StrictInterleavingPipe:
+        def __init__(self, inner):
+            self._inner = inner
+
+        @property
+        def stdin(self):
+            outer = self
+
+            class StdinProxy:
+                def write(self, data: bytes) -> int:
+                    nonlocal queued_oids
+                    queued_oids += data.count(b"\n")
+                    if queued_oids - read_blobs > 1:
+                        raise AssertionError(
+                            f"pipe deadlock risk: queued {queued_oids} OIDs with only {read_blobs} read"
+                        )
+                    return outer._inner.stdin.write(data)
+
+                def flush(self):
+                    return outer._inner.stdin.flush()
+
+                def close(self):
+                    return outer._inner.stdin.close()
+
+                @property
+                def closed(self):
+                    return outer._inner.stdin.closed
+
+            return StdinProxy()
+
+        @property
+        def stdout(self):
+            outer = self
+
+            class StdoutProxy:
+                def readline(self) -> bytes:
+                    return outer._inner.stdout.readline()
+
+                def read(self, n: int = -1) -> bytes:
+                    nonlocal read_blobs
+                    out = outer._inner.stdout.read(n)
+                    if n == 1 and out == b"\n":
+                        read_blobs += 1
+                    return out
+
+                def close(self):
+                    return outer._inner.stdout.close()
+
+                @property
+                def closed(self):
+                    return outer._inner.stdout.closed
+
+            return StdoutProxy()
+
+        @property
+        def stderr(self):
+            return self._inner.stderr
+
+        def wait(self, *a, **kw):
+            return self._inner.wait(*a, **kw)
+
+        def poll(self):
+            return self._inner.poll()
+
+        @property
+        def returncode(self):
+            return self._inner.returncode
+
+        def kill(self):
+            return self._inner.kill()
+
+    def _wrapped_popen(cmd, *a, **kw):
+        proc = real_popen(cmd, *a, **kw)
+        if isinstance(cmd, list) and "cat-file" in cmd and "--batch" in cmd:
+            return StrictInterleavingPipe(proc)
+        return proc
+
+    monkeypatch.setattr(claude_run.subprocess, "Popen", _wrapped_popen)
+    dest = tmp_path / "snap-interleaved"
+    dest.mkdir()
+    omitted = claude_run.materialize_snapshot(repo, dest, False, {}, "HEAD")
+    assert omitted == []
+    assert read_blobs >= 2
+
+
+def test_flow_helpers_install_ships_claude_run_and_paired_libs(repo, tmp_path):
+    """P1-F4 & P2-F7 (#2061): checkout + real bundle install, manifest/tamper checks,
+    and running both ask and code-review from the isolated installed bundle."""
+    import hashlib
+
+    def _sha(p: Path) -> str:
+        return hashlib.sha256(p.read_bytes()).hexdigest()
+
     installer = ROOT / "scripts" / "flow-helpers-install.sh"
     home_checkout = tmp_path / "home-checkout"
     home_checkout.mkdir()
@@ -645,26 +742,78 @@ def test_flow_helpers_install_ships_claude_run_and_paired_libs(tmp_path):
     installed = home_checkout / ".claude" / "scripts" / "claude-run.py"
     assert installed.is_symlink() and installed.resolve() == SCRIPT.resolve()
 
-    # Non-checkout bundle copy mode must copy claude-run.py + lib/claude_run.py + lib/counter_model/
+    # Build a full verified skill bundle (SKILL.md + SHA256SUMS + PROVENANCE.md + manifests).
     bundle = tmp_path / "bundle"
     (bundle / "scripts").mkdir(parents=True)
     (bundle / "lib" / "counter_model").mkdir(parents=True)
-    shutil.copy2(installer, bundle / "scripts" / "flow-helpers-install.sh")
-    shutil.copy2(SCRIPT, bundle / "scripts" / "claude-run.py")
+    (bundle / "SKILL.md").write_text("# bundle\n")
+    for sname in ("flow-helpers-install.sh", "claude-run.py", "counter-model-receipt.py"):
+        shutil.copy2(ROOT / "scripts" / sname, bundle / "scripts" / sname)
     shutil.copy2(ROOT / "lib" / "claude_run.py", bundle / "lib" / "claude_run.py")
-    for mod in ("__init__.py", "adapter.py", "agy.py", "claude.py", "codex.py"):
+    shutil.copy2(ROOT / "lib" / "claude_run.MANIFEST.sha256", bundle / "lib" / "claude_run.MANIFEST.sha256")
+    for mod in ("__init__.py", "adapter.py", "agy.py", "claude.py", "codex.py", "MANIFEST.sha256"):
         shutil.copy2(ROOT / "lib" / "counter_model" / mod, bundle / "lib" / "counter_model" / mod)
+    manifest_rows = [
+        f"{_sha(bundle / 'scripts' / n)}  {n}\n"
+        for n in ("claude-run.py", "counter-model-receipt.py", "flow-helpers-install.sh")
+    ]
+    (bundle / "scripts" / "SHA256SUMS").write_text("".join(manifest_rows))
+    prov_lines = [
+        "# Mirror provenance\n\n",
+        "- `lib/claude_run.py`\n",
+        "- `lib/claude_run.MANIFEST.sha256`\n",
+        "- `lib/counter_model/MANIFEST.sha256`\n",
+        *[f"- `lib/counter_model/{m}`\n" for m in ("__init__.py", "adapter.py", "agy.py", "claude.py", "codex.py")],
+    ]
+    (bundle / "PROVENANCE.md").write_text("".join(prov_lines))
+
     home_bundle = tmp_path / "home-bundle"
     home_bundle.mkdir()
-    env_b = dict(os.environ, HOME=str(home_bundle), FLOW_HELPERS_ALLOW_UNVERIFIED_BUNDLE="1")
+    env_b = dict(os.environ, HOME=str(home_bundle))
     r2 = subprocess.run(
         [str(bundle / "scripts" / "flow-helpers-install.sh")],
-        cwd=bundle, env=env_b, text=True, capture_output=True,
+        cwd=tmp_path, env=env_b, text=True, capture_output=True,
     )
     assert r2.returncode == 0, r2.stdout + r2.stderr
-    assert (home_bundle / ".claude" / "scripts" / "claude-run.py").is_file()
+    assert "FLOW_HELPERS_MANIFEST: verified" in r2.stdout
+    installed_cr = home_bundle / ".claude" / "scripts" / "claude-run.py"
+    assert installed_cr.is_file()
+    assert (home_bundle / ".claude" / "scripts" / "counter-model-receipt.py").is_file()
     assert (home_bundle / ".claude" / "lib" / "claude_run.py").is_file()
     assert (home_bundle / ".claude" / "lib" / "counter_model" / "claude.py").is_file()
+
+    # Execute BOTH ask and code-review directly from the isolated installed bundle.
+    fake_dir = tmp_path / "bundle-fake"
+    fake_dir.mkdir()
+    fake = make_fake(fake_dir, actions=[{"tool": "Read"}], response=REVIEW_FINDINGS_ANSWER)
+    run_env = _fake_path_env(fake)
+    ask_out = tmp_path / "bundle-ask.json"
+    r_ask = subprocess.run(
+        [sys.executable, str(installed_cr), "ask", "--root", str(repo), "--output", str(ask_out)],
+        input="From bundle?\n", cwd=tmp_path, env=run_env, text=True, capture_output=True, check=False,
+    )
+    assert r_ask.returncode == 0, r_ask.stdout + r_ask.stderr
+    rev_out = tmp_path / "bundle-review.json"
+    r_rev = subprocess.run(
+        [
+            sys.executable, str(installed_cr), "code-review",
+            "--root", str(repo), "--base", "base", "--output", str(rev_out),
+        ],
+        input="Review from bundle.\n", cwd=tmp_path, env=run_env, text=True, capture_output=True, check=False,
+    )
+    assert r_rev.returncode == 0, r_rev.stdout + r_rev.stderr
+
+    # Tampering with lib/claude_run.py must fail BOTH --check and install with exit 5.
+    (bundle / "lib" / "claude_run.py").write_bytes(
+        (bundle / "lib" / "claude_run.py").read_bytes() + b"\n# tampered\n"
+    )
+    r_tamper_chk = subprocess.run(
+        [str(bundle / "scripts" / "flow-helpers-install.sh"), "--check"],
+        cwd=tmp_path, env=env_b, text=True, capture_output=True,
+    )
+    assert r_tamper_chk.returncode == 5, r_tamper_chk.stdout + r_tamper_chk.stderr
+    assert "FLOW_HELPERS: tampered" in r_tamper_chk.stdout
+    assert "FLOW_HELPERS_MANIFEST: mismatch" in r_tamper_chk.stdout
 
 
 def test_source_observation_catches_mode_dir_untracked_and_git_metadata_writes(repo, tmp_path):
@@ -698,10 +847,55 @@ def test_source_observation_catches_mode_dir_untracked_and_git_metadata_writes(r
         (
             _stream(
                 INIT,
-                {**ASST_OK, "message": {"role": "assistant", "model": "claude-sonnet-4-6", "content": "not-a-list"}},
+                {
+                    **ASST_OK,
+                    "message": {
+                        "role": "assistant",
+                        "model": "claude-sonnet-4-6",
+                        "content": [{"type": "text", "text": ["not-a-string"]}],
+                    },
+                },
                 RES_OK,
             ),
-            "malformed content",
+            "malformed payload",
+        ),
+        (
+            _stream(
+                INIT,
+                {
+                    **ASST_OK,
+                    "message": {
+                        "role": "assistant",
+                        "model": "claude-sonnet-4-6",
+                        "content": [{"type": "tool_use", "id": "u1", "name": "Read", "input": {}}],
+                    },
+                },
+                {
+                    "type": "user",
+                    "session_id": "11111111-2222-3333-4444-555555555555",
+                    "message": {
+                        "role": "user",
+                        "content": [{"type": "tool_result", "tool_use_id": "u1", "content": "ok"}],
+                    },
+                },
+                RES_OK,
+            ),
+            "missing or invalid boolean is_error",
+        ),
+        (
+            _stream(
+                INIT,
+                {
+                    **ASST_OK,
+                    "message": {
+                        "role": "assistant",
+                        "model": "claude-unknown",
+                        "content": [{"type": "text", "text": "x"}],
+                    },
+                },
+                RES_OK,
+            ),
+            "unrecognised model",
         ),
         (
             _stream(
@@ -757,7 +951,9 @@ def test_source_observation_catches_mode_dir_untracked_and_git_metadata_writes(r
         ),
     ],
     ids=[
-        "malformed-content",
+        "malformed-text-block",
+        "missing-tool-result-is-error",
+        "placeholder-claude-unknown",
         "tool-result-in-assistant",
         "missing-session-id",
         "duplicate-json-keys",
@@ -883,3 +1079,233 @@ def test_control_runner_rejects_schema_only_good_packet_under_pythonoptimize(tmp
     )
     assert res.returncode == 3, res.stdout + res.stderr
     assert "CLAUDE_RUN_CONTROL: ERROR" in res.stdout
+
+
+# --------------------------------------------------------------------------- #
+# Pass 3 regression tests (P2-F1..P2-F11)
+# --------------------------------------------------------------------------- #
+
+
+def test_code_review_accepts_clean_review_verdict(repo, tmp_path):
+    """P2-F1 (#2061): clean review ('None - no defects found.') must be accepted."""
+    clean_answer = "## Findings\n\nNone - no defects found.\n"
+    fake = make_fake(tmp_path, actions=[{"tool": "Read"}], response=clean_answer)
+    res = claude_run.run(plan(repo, fake, command="code-review", text="review clean"), ENV)
+    assert res.packet["provenance"] == "session-persisted"
+    assert res.packet["answer"] == clean_answer
+
+
+def test_incomplete_stdin_prompt_delivery_refuses_even_on_exit_0(repo, tmp_path):
+    """P2-F2 (#2061): closing child stdin before receiving full prompt refuses even if exit 0."""
+    big_file = repo / "pkg" / "huge.py"
+    big_file.write_text("".join(f"Y_{i:05d} = {i}  # {'b' * 60}\n" for i in range(3200)))
+    _git(repo, "add", "pkg/huge.py")
+    _git(repo, "commit", "-qm", "huge diff")
+    fake = make_fake(
+        tmp_path,
+        actions=[],
+        response=REVIEW_FINDINGS_ANSWER,
+        close_stdin_immediately=True,
+    )
+    with pytest.raises(claude_run.Refused, match="full stdin prompt"):
+        claude_run.run(plan(repo, fake, command="code-review", text="review"), ENV)
+
+
+@pytest.mark.parametrize(
+    "tamper",
+    [
+        {"drop_patch": True},
+        {"swap_report": "## Findings\n\nNone - no defects found.\n"},
+    ],
+    ids=["missing-patch-frame", "swapped-report"],
+)
+def test_persisted_review_session_verifies_patch_and_report_agreement(repo, tmp_path, tamper):
+    """P2-F3 (#2061): missing <cpp-review-patch> or disagreed persisted report refuses."""
+    fake = make_fake(
+        tmp_path,
+        actions=[{"tool": "Read"}],
+        response=REVIEW_FINDINGS_ANSWER,
+        tamper_transcript=tamper,
+    )
+    with pytest.raises(claude_run.Refused, match="persisted code-review transcript"):
+        claude_run.run(plan(repo, fake, command="code-review", text="review"), ENV)
+
+
+def test_source_observation_fails_closed_on_unreadable_empty_dir_alternates_and_worktree(repo, tmp_path):
+    """P2-F4 (#2061): mode-0200 unreadable untracked file, empty non-ignored dir mode change,
+    same-length .git/objects/info/alternates edit, and linked worktree .git pointer edit."""
+    # 1. Mode-0200 unreadable untracked file fails closed.
+    unreadable = repo / "secret-0200.txt"
+    unreadable.write_text("before\n")
+    unreadable.chmod(0o200)
+    try:
+        with pytest.raises(claude_run.Refused, match="unreadable"):
+            claude_run.source_fingerprint(repo)
+    finally:
+        unreadable.chmod(0o644)
+        unreadable.unlink()
+
+    # 2. Empty non-ignored directory mode change is detected.
+    empty_dir = repo / "empty_dir"
+    empty_dir.mkdir(mode=0o755)
+    c1 = tmp_path / "empty-dir"
+    c1.mkdir()
+    fake1 = make_fake(c1, mutate_path=str(empty_dir), mutate_chmod=0o700)
+    try:
+        with pytest.raises(claude_run.Refused, match="source checkout changed"):
+            claude_run.run(plan(repo, fake1), ENV)
+    finally:
+        empty_dir.chmod(0o755)
+        empty_dir.rmdir()
+
+    # 3. Same-length edit to .git/objects/info/alternates is detected.
+    alt = repo / ".git" / "objects" / "info" / "alternates"
+    alt.parent.mkdir(parents=True, exist_ok=True)
+    alt.write_text("/tmp/aaa\n")
+    c2 = tmp_path / "alternates"
+    c2.mkdir()
+    fake2 = make_fake(c2, mutate_path=str(alt), mutate_text="/tmp/bbb\n")
+    try:
+        with pytest.raises(claude_run.Refused, match="source checkout changed"):
+            claude_run.run(plan(repo, fake2), ENV)
+    finally:
+        alt.unlink(missing_ok=True)
+
+    # 4. Linked worktree .git pointer file edit is detected.
+    wt = tmp_path / "linked-wt"
+    _git(repo, "worktree", "add", "-q", "-b", "wt-ptr-test", str(wt))
+    git_ptr = wt / ".git"
+    orig_ptr = git_ptr.read_text()
+    c3 = tmp_path / "wt-ptr"
+    c3.mkdir()
+    fake3 = make_fake(c3, mutate_path=str(git_ptr), mutate_text=orig_ptr + "\n")
+    try:
+        with pytest.raises(claude_run.Refused, match="source checkout changed"):
+            claude_run.run(plan(wt, fake3), ENV)
+    finally:
+        git_ptr.write_text(orig_ptr)
+
+
+@pytest.mark.parametrize(
+    "raw_lines",
+    [
+        ["123"],
+        ["[" * 1500 + "]" * 1500],
+        [
+            '{"type":"assistant","message":{"role":"assistant","model":"claude-sonnet-4-6",'
+            '"model":"PLANTED_RAW_MODEL_LEAK","content":[{"type":"text","text":"x"}]}}'
+        ],
+    ],
+    ids=["non-object-line", "deep-nested", "duplicate-model-key"],
+)
+def test_malformed_persisted_transcripts_fail_closed_with_fixed_diagnostic(repo, tmp_path, raw_lines):
+    """P2-F6 (#2061): malformed/deep/duplicate-key persisted JSONL refuses cleanly without raw echo."""
+    fake = make_fake(
+        tmp_path,
+        actions=[{"tool": "Read"}],
+        response=REVIEW_FINDINGS_ANSWER,
+        tamper_transcript={"raw_lines": raw_lines},
+    )
+    with pytest.raises(claude_run.Refused) as exc_info:
+        claude_run.run(plan(repo, fake, command="code-review", text="review"), ENV)
+    msg = str(exc_info.value)
+    assert "code-review session transcript could not be verified for provenance" in msg
+    assert "PLANTED_RAW_MODEL_LEAK" not in msg
+
+
+def test_claude_run_manifest_sha256_matches_tracked_module():
+    """P2-F7 (#2061): tracked lib/claude_run.MANIFEST.sha256 stays in sync with lib/claude_run.py."""
+    import hashlib
+
+    manifest = ROOT / "lib" / "claude_run.MANIFEST.sha256"
+    assert manifest.is_file()
+    rows = {}
+    for line in manifest.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        digest, name = line.split()
+        rows[name] = digest
+    assert list(rows) == ["claude_run.py"]
+    actual = hashlib.sha256((ROOT / "lib" / "claude_run.py").read_bytes()).hexdigest()
+    assert rows["claude_run.py"] == actual
+
+
+@pytest.mark.parametrize(
+    "bad_tools",
+    [
+        [{"name": "Read", "state": "DONE", "step": 0}, {"name": "Glob", "state": "DONE", "step": 0}],
+        [{"name": "Read", "state": "DONE", "step": 88}],
+    ],
+    ids=["duplicate-step", "non-contiguous-step"],
+)
+def test_validate_packet_rejects_duplicate_or_non_contiguous_tool_steps(bad_tools):
+    """P2-F8 (#2061): packet tool steps must be unique and contiguous 0..N-1."""
+    pkt = {
+        "schema": "claude-run/1",
+        "command": "ask",
+        "cli_version": "2.1.322 (Claude Code)",
+        "session_id": "11111111-2222-3333-4444-555555555555",
+        "claude_projects_dir": None,
+        "model": "claude/claude-sonnet-4-6",
+        "provenance": "stream-verified",
+        "network": False,
+        "read_only_layers": sorted(claude_run.ALL_LAYERS),
+        "answer": "ok",
+        "tools": bad_tools,
+        "source": {"root": "/tmp/r", "head": "a" * 40, "base": None, "patch_sha256": None, "omitted": []},
+    }
+    with pytest.raises(claude_run.Refused, match="contiguous"):
+        claude_run.validate_packet(pkt)
+
+
+@pytest.mark.parametrize("tamper_field", ["source_root", "network_true"])
+def test_control_runner_good_pins_source_root_command_and_network(tmp_path, tamper_field):
+    """P2-F9 (#2061): GOOD control rejects altered source.root or network=True when unrequested."""
+    run_case = ROOT / "controls" / "claude-run" / "run-case.py"
+    good_case = ROOT / "controls" / "claude-run" / "cases" / "good"
+    gate = tmp_path / f"tamper-{tamper_field}.py"
+    gate.write_text(
+        "import argparse, json, subprocess\n"
+        "p = argparse.ArgumentParser()\n"
+        "p.add_argument('cmd'); p.add_argument('--root'); p.add_argument('--output')\n"
+        "args, _ = p.parse_known_args()\n"
+        "head = subprocess.check_output(['git', '-C', args.root, 'rev-parse', 'HEAD'], text=True).strip()\n"
+        "pkt = {\n"
+        "    'schema': 'claude-run/1', 'command': 'ask', 'cli_version': '2.1.322',\n"
+        "    'session_id': '11111111-2222-3333-4444-555555555555', 'claude_projects_dir': None,\n"
+        "    'model': 'claude/claude-sonnet-4-6', 'provenance': 'stream-verified',\n"
+        f"    'network': {tamper_field == 'network_true'!r},\n"
+        "    'read_only_layers': ['env', 'observation', 'restricted', 'snapshot', 'stream', 'tools'],\n"
+        "    'answer': 'CLAUDE-ANSWER', 'tools': [{'name': 'Read', 'state': 'DONE', 'step': 0}],\n"
+        "    'source': {\n"
+        f"        'root': {'/tmp/wrong-root' if tamper_field == 'source_root' else ''!r} or args.root,\n"
+        "        'head': head, 'base': None, 'patch_sha256': None, 'omitted': [],\n"
+        "    },\n"
+        "}\n"
+        "with open(args.output, 'w') as f: json.dump(pkt, f)\n"
+    )
+    res = subprocess.run(
+        [sys.executable, "-O", str(run_case), str(good_case), str(gate)],
+        cwd=ROOT, text=True, capture_output=True,
+        env=dict(os.environ, PYTHONOPTIMIZE="1"), check=False,
+    )
+    assert res.returncode == 3, res.stdout + res.stderr
+    assert "CLAUDE_RUN_CONTROL: ERROR" in res.stdout
+
+
+@pytest.mark.parametrize(
+    "auth_stdout",
+    [
+        '{"loggedIn": true, "extra": NaN}',
+        '{"loggedIn": true, "extra": Infinity}',
+        '{"loggedIn": true, "loginExpiresAt": "2099-01-01X12:34:56Z"}',
+    ],
+    ids=["nan-constant", "infinity-constant", "bad-expiry-separator"],
+)
+def test_strict_auth_json_rejects_nan_infinity_and_bad_expiry_separator(repo, tmp_path, auth_stdout):
+    """P2-F10 (#2061): reject NaN/Infinity constants and non-RFC3339 separator in loginExpiresAt."""
+    fake = make_fake(tmp_path, auth_exit=0, auth_stdout=auth_stdout)
+    with pytest.raises(claude_run.Refused):
+        claude_run.run(plan(repo, fake), ENV)
+    assert not (fake.parent / "record.json").exists()
