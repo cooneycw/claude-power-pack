@@ -37,6 +37,7 @@ import json
 import math
 import os
 import re
+import secrets
 import selectors
 import shutil
 import signal
@@ -46,11 +47,38 @@ import tempfile
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 AGY_PINNED_VERSION = "1.5.30"  # re-measured from 1.5.29, unchanged (#2068)
 PACKET_SCHEMA = "agy-run/1"
+EXEC_PACKET_SCHEMA = "agy-run-exec/1"
+STATUS_SCHEMA = "agy-run-status/1"
 EXPECTED_PERMISSION_MODE = "request-review"
+EXEC_REQUESTED_MODE = "auto"
+EXEC_NETWORK_POSTURE = "unrestricted (exec)"
 PROVENANCE = "unattested"
+DEFAULT_EXEC_TIMEOUT_SECONDS = 900
+MAX_EXEC_PROMPT_BYTES = 256_000
+MAX_EXEC_STDOUT_BYTES = 16 * 1024 * 1024
+MAX_EXEC_STDERR_BYTES = 256 * 1024
+WEB_TOOLS = frozenset({
+    "search_web",
+    "read_url_content",
+    "open_browser_url",
+    "read_browser_page",
+    "browser_get_network_request",
+    "browser_list_network_requests",
+    "execute_browser_javascript",
+    "browser_subagent",
+})
+_ALLOWED_PERMISSION_MODES = frozenset({
+    "request-review",
+    "accept-edits",
+    "auto",
+    "plan",
+    "yolo",
+    "default",
+})
 RECEIPT_REFUSAL = (
     "Antigravity provenance is unattested (agy reports no served model), so no "
     "counter-model receipt can be written from this run (#2023; see #1929, #1886)"
@@ -219,6 +247,33 @@ class RunResult:
 
 
 @dataclass
+class ExecPlan:
+    cwd: Path
+    prompt_text: str
+    output: Path
+    stream_output: Path | None = None
+    agy: str | None = None
+    timeout: int = DEFAULT_EXEC_TIMEOUT_SECONDS
+    mode: str = EXEC_REQUESTED_MODE
+
+
+@dataclass
+class ExecResult:
+    packet: dict
+    stream_text: str = ""
+    stderr: str = ""
+
+
+def _reject_non_standard_json_constant(token: str) -> Any:
+    raise ValueError(f"non-standard JSON constant {token!r}")
+
+
+def strict_json_loads(raw: str) -> Any:
+    """Decode strict RFC 8259 JSON, rejecting NaN/Infinity/-Infinity."""
+    return json.loads(raw, parse_constant=_reject_non_standard_json_constant)
+
+
+@dataclass
 class Plan:
     command: str                      # "ask" | "code-review"
     root: Path
@@ -271,14 +326,16 @@ def resolve_agy(requested: str | None, env: dict[str, str]) -> str:
 
 def check_version(agy: str, env: dict[str, str], cwd: Path) -> str:
     try:
-        out = subprocess.run([agy, "--version"], capture_output=True, text=True,
+        out = subprocess.run([agy, "--version"], capture_output=True,
                              env=env, timeout=60, check=False, cwd=cwd,
                              stdin=subprocess.DEVNULL)
     except FileNotFoundError:
         raise Refused(f"agy not found ({agy}); Antigravity is unavailable here") from None
     except subprocess.TimeoutExpired:
         raise Refused("agy --version timed out") from None
-    version = out.stdout.strip()
+    except OSError:
+        raise Refused("agy --version could not be executed") from None
+    version = (out.stdout or b"").decode("utf-8", errors="replace").strip()
     if out.returncode != 0 or version != AGY_PINNED_VERSION:
         raise Refused(f"agy version {version or '<none>'!r} is not the pinned "
                       f"{AGY_PINNED_VERSION}; refusing an unmeasured CLI")
@@ -354,6 +411,8 @@ def check_login(agy: str, env: dict[str, str], cwd: Path) -> None:
         raise Refused(f"agy not found ({agy}); Antigravity is unavailable here") from None
     except subprocess.TimeoutExpired:
         raise Refused("agy login --status timed out") from None
+    except OSError:
+        raise Refused("agy login --status could not be executed") from None
     if out.returncode == 0:
         return
     stderr_text = (out.stderr or b"").decode("utf-8", errors="replace")
@@ -501,7 +560,7 @@ def parse_stream(stdout: str) -> dict:
         if not line:
             continue
         try:
-            event = json.loads(line)
+            event = strict_json_loads(line)
         except (json.JSONDecodeError, ValueError, RecursionError):
             raise Refused("agy stream is not JSON lines") from None
         if not isinstance(event, dict):
@@ -1178,3 +1237,637 @@ def validate_packet(packet: dict) -> None:
         raise Refused("packet has no answer")
     if not re.fullmatch(r"[0-9a-f]{40,64}", str((packet.get("source") or {}).get("head"))):
         raise Refused("packet has no source head")
+
+
+def check_runtime_evidence_adapter() -> dict[str, Any]:
+    """Verify the #1886 AGY runtime-evidence adapter is registered in lib.counter_model."""
+    try:
+        from lib.counter_model import build_default_registry
+
+        def _noop_impl(_path: Path) -> set[str]:
+            return set()
+
+        def _noop_rev(_path: Path, _head: str | None) -> tuple[str | None, int]:
+            return (None, 0)
+
+        registry = build_default_registry(
+            codex_implementer_models=_noop_impl,
+            codex_reviewer_model=_noop_rev,
+        )
+        adapter = registry.get("agy")
+        return {
+            "available": True,
+            "runtime": adapter.runtime,
+            "supported_roles": sorted(adapter.supported_roles),
+            "selector_kinds": sorted(adapter.selector_kinds),
+            "error": None,
+        }
+    except Exception as exc:  # noqa: BLE001 - fail closed into status payload
+        return {
+            "available": False,
+            "runtime": "agy",
+            "supported_roles": [],
+            "selector_kinds": [],
+            "error": f"AGY runtime-evidence adapter unavailable ({type(exc).__name__})",
+        }
+
+
+def collect_status(
+    parent_env: dict[str, str] | None = None,
+    *,
+    agy: str | None = None,
+) -> dict[str, Any]:
+    """Probe agy install/version pin, login state (refused by name), and #1886 AgyAdapter."""
+    env = child_env(dict(os.environ if parent_env is None else parent_env))
+    cli_info: dict[str, Any] = {
+        "installed": False,
+        "version": None,
+        "pinned_version": AGY_PINNED_VERSION,
+        "version_matches_pin": False,
+        "error": None,
+    }
+    auth_info: dict[str, Any] = {
+        "signed_in": False,
+        "state": "unavailable",
+        "error": None,
+    }
+    resolved_agy: str | None = None
+    try:
+        resolved_agy = resolve_agy(agy, env)
+        cli_info["installed"] = True
+    except Refused as refusal:
+        cli_info["error"] = str(refusal)
+        auth_info["error"] = "agy CLI is not installed"
+
+    if resolved_agy is not None:
+        with tempfile.TemporaryDirectory(prefix="agy-status-") as probe_tmp:
+            probe_dir = Path(probe_tmp)
+            os.chmod(probe_dir, 0o700)
+            try:
+                version = check_version(resolved_agy, env, probe_dir)
+                cli_info["version"] = version
+                cli_info["version_matches_pin"] = True
+            except Refused as refusal:
+                cli_info["error"] = str(refusal)
+            try:
+                check_login(resolved_agy, env, probe_dir)
+                auth_info["signed_in"] = True
+                auth_info["state"] = "signed_in"
+            except Refused as refusal:
+                msg = str(refusal)
+                auth_info["error"] = msg
+                if msg == PLAN_SELECTION_REFUSAL:
+                    auth_info["state"] = "plan_selection_required"
+                elif msg == NOT_SIGNED_IN_REFUSAL:
+                    auth_info["state"] = "not_signed_in"
+                else:
+                    auth_info["state"] = "error"
+
+    adapter_info = check_runtime_evidence_adapter()
+    ready = bool(
+        cli_info["installed"]
+        and cli_info["version_matches_pin"]
+        and auth_info["signed_in"]
+        and adapter_info["available"]
+    )
+    return {
+        "schema": STATUS_SCHEMA,
+        "ready": ready,
+        "status": "ready" if ready else "not_ready",
+        "cli": cli_info,
+        "auth": auth_info,
+        "runtime_evidence_adapter": adapter_info,
+    }
+
+
+def validate_status_payload(payload: dict[str, Any]) -> None:
+    if not isinstance(payload, dict) or payload.get("schema") != STATUS_SCHEMA:
+        raise Refused("not an agy-run status payload")
+    if type(payload.get("ready")) is not bool:
+        raise Refused("status payload missing boolean ready")
+    expected_status = "ready" if payload["ready"] else "not_ready"
+    if payload.get("status") != expected_status:
+        raise Refused("status payload status disagrees with ready")
+    for key in ("cli", "auth", "runtime_evidence_adapter"):
+        if not isinstance(payload.get(key), dict):
+            raise Refused(f"status payload missing {key}")
+    cli = payload["cli"]
+    auth = payload["auth"]
+    adapter = payload["runtime_evidence_adapter"]
+    if type(cli.get("installed")) is not bool or type(cli.get("version_matches_pin")) is not bool:
+        raise Refused("status payload cli flags must be booleans")
+    if type(auth.get("signed_in")) is not bool:
+        raise Refused("status payload auth.signed_in must be boolean")
+    if type(adapter.get("available")) is not bool:
+        raise Refused("status payload runtime_evidence_adapter.available must be boolean")
+
+
+def format_status_text(payload: dict[str, Any]) -> str:
+    """Format human-readable status summary without echoing raw stderr or account identity."""
+    lines: list[str] = []
+    cli = payload["cli"]
+    auth = payload["auth"]
+    adapter = payload["runtime_evidence_adapter"]
+    if cli["installed"] and cli["version_matches_pin"]:
+        lines.append(f"[x] Antigravity CLI: {cli['version']} (matches pin {cli['pinned_version']})")
+    elif cli["installed"]:
+        lines.append(f"[ ] Antigravity CLI: {cli['error']}")
+    else:
+        lines.append(f"[ ] Antigravity CLI: {cli['error'] or 'not installed'}")
+    if auth["signed_in"]:
+        lines.append("[x] Antigravity login: signed in")
+    else:
+        lines.append(f"[ ] Antigravity login: {auth['error'] or auth['state']}")
+    if adapter["available"]:
+        roles = ", ".join(adapter["supported_roles"])
+        lines.append(f"[x] Runtime-evidence adapter (#1886): available (runtime={adapter['runtime']}, roles={roles})")
+    else:
+        lines.append(f"[ ] Runtime-evidence adapter (#1886): {adapter['error'] or 'unavailable'}")
+    lines.append(f"AGY_STATUS: {payload['status']}")
+    return "\n".join(lines)
+
+
+def check_exec_output(output: Path, *, flag: str = "--output") -> tuple[Path, str]:
+    """Validate a new non-symlink output file path for exec artifacts."""
+    raw = str(output)
+    if not raw.strip():
+        raise Refused(f"{flag} names no file")
+    expanded = Path(os.path.expanduser(raw))
+    if not expanded.is_absolute():
+        expanded = Path.cwd() / expanded
+    name = expanded.name
+    if not name or name in (".", ".."):
+        raise Refused(f"{flag} {output} names no file")
+    if os.path.lexists(expanded):
+        raise Refused(f"{flag} already exists: {output}")
+    try:
+        parent = Path(os.path.realpath(str(expanded.parent)))
+        if not parent.is_dir():
+            raise Refused(f"{flag} directory does not exist: {expanded.parent}")
+    except OSError as error:
+        raise Refused(f"{flag} directory is unusable: {error}") from None
+    if os.path.lexists(parent / name):
+        raise Refused(f"{flag} already exists: {output}")
+    return parent, name
+
+
+def _write_new_private_file(parent: Path, name: str, content: str) -> None:
+    """Atomically write a private 0600 file via sibling temp + os.link (no partial/overwrite/symlink)."""
+    dir_fd = os.open(parent, os.O_RDONLY | os.O_DIRECTORY | getattr(os, "O_NOFOLLOW", 0))
+    tmp_name = f".agy-run-tmp-{secrets.token_hex(8)}"
+    tmp_created = False
+    try:
+        fd = os.open(
+            tmp_name,
+            os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0),
+            0o600,
+            dir_fd=dir_fd,
+        )
+        tmp_created = True
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(content)
+            handle.flush()
+        try:
+            os.link(tmp_name, name, src_dir_fd=dir_fd, dst_dir_fd=dir_fd)
+        except FileExistsError:
+            raise Refused(f"output already exists: {parent / name}") from None
+    finally:
+        if tmp_created:
+            try:
+                os.unlink(tmp_name, dir_fd=dir_fd)
+            except OSError:
+                pass
+        os.close(dir_fd)
+
+
+def validate_exec_packet(packet: dict[str, Any]) -> None:
+    if not isinstance(packet, dict) or packet.get("schema") != EXEC_PACKET_SCHEMA:
+        raise Refused("not an agy-run exec packet")
+    if packet.get("command") != "exec":
+        raise Refused("exec packet command must be 'exec'")
+    if packet.get("provenance") != PROVENANCE or packet.get("model") is not None:
+        raise Refused("exec packet must be provenance 'unattested' with no model")
+    if packet.get("network") != EXEC_NETWORK_POSTURE:
+        raise Refused("exec packet must record honest exec network posture")
+    if not isinstance(packet.get("answer"), str) or not packet["answer"].strip():
+        raise Refused("exec packet has no answer")
+    if not isinstance(packet.get("conversation_id"), str) or not packet["conversation_id"]:
+        raise Refused("exec packet has no conversation_id")
+    if type(packet.get("tool_attempts")) is not int or packet["tool_attempts"] < 0:
+        raise Refused("exec packet tool_attempts must be a non-negative integer")
+    if type(packet.get("tool_errors")) is not int or packet["tool_errors"] < 0:
+        raise Refused("exec packet tool_errors must be a non-negative integer")
+    if not isinstance(packet.get("tools"), list):
+        raise Refused("exec packet tools must be a list")
+    if not isinstance(packet.get("web_tools_used"), list):
+        raise Refused("exec packet web_tools_used must be a list")
+
+
+def write_exec_packet(packet: dict[str, Any], output: Path) -> None:
+    validate_exec_packet(packet)
+    parent, name = check_exec_output(output, flag="--output")
+    _write_new_private_file(parent, name, json.dumps(packet, indent=2) + "\n")
+
+
+def write_exec_stream(stream_text: str, stream_output: Path) -> None:
+    parent, name = check_exec_output(stream_output, flag="--stream-output")
+    _write_new_private_file(parent, name, stream_text)
+
+
+def _redact_tool_name(name: object) -> str:
+    if isinstance(name, str) and (name in MEASURED_TOOLS or name in READ_ONLY_TOOLS):
+        return name
+    return "<redacted>"
+
+
+def _redact_stream_event(event: dict[str, Any]) -> dict[str, Any]:
+    """Structurally redact a stream-json event, preserving only validated schema discriminators."""
+    kind = event.get("event")
+    out: dict[str, Any] = {
+        "event": kind if isinstance(kind, str) and kind in STREAM_EVENTS else "<redacted>",
+    }
+    if "conversation_id" in event:
+        cid = event["conversation_id"]
+        out["conversation_id"] = cid if isinstance(cid, str) and _SAFE_TOKEN_RE.fullmatch(cid) else "<redacted>"
+    body = event.get(kind) if isinstance(kind, str) else None
+    if not isinstance(body, dict):
+        return out
+    redacted_body: dict[str, Any] = {}
+    if kind == "init":
+        mode = body.get("permission_mode")
+        if mode is not None:
+            redacted_body["permission_mode"] = (
+                mode if isinstance(mode, str) and mode in _ALLOWED_PERMISSION_MODES else "<redacted>"
+            )
+        if "tools" in body and isinstance(body["tools"], list):
+            redacted_body["tools"] = [_redact_tool_name(item) for item in body["tools"]]
+        if "cwd" in body:
+            redacted_body["cwd"] = "<redacted>"
+    elif kind == "step_update":
+        step_index = body.get("step_index")
+        if type(step_index) is int:
+            redacted_body["step_index"] = step_index
+        step_type = body.get("step_type")
+        if step_type is not None:
+            redacted_body["step_type"] = (
+                step_type
+                if isinstance(step_type, str) and step_type in (TEXT_STEP_TYPES | TOOL_STEP_TYPES)
+                else "<redacted>"
+            )
+        if "tool_name" in body and body["tool_name"] is not None:
+            redacted_body["tool_name"] = _redact_tool_name(body["tool_name"])
+        state = body.get("state")
+        if state is not None:
+            redacted_body["state"] = (
+                state if isinstance(state, str) and state in KNOWN_STEP_STATES else "<redacted>"
+            )
+    elif kind == "result":
+        status = body.get("status")
+        if status is not None:
+            redacted_body["status"] = (
+                status if isinstance(status, str) and status in KNOWN_RESULT_STATUSES else "<redacted>"
+            )
+        num_turns = body.get("num_turns")
+        if type(num_turns) is int:
+            redacted_body["num_turns"] = num_turns
+        if "response" in body:
+            redacted_body["response"] = "<redacted>"
+        if "error" in body and body["error"] is not None:
+            redacted_body["error"] = "<redacted>"
+        if "usage" in body and body["usage"] is not None:
+            redacted_body["usage"] = "<redacted>"
+    for extra_key in body:
+        if extra_key not in redacted_body and extra_key != "conversation_id":
+            redacted_body["<redacted_key>"] = "<redacted>"
+    out[out["event"]] = redacted_body
+    return out
+
+
+def _serialize_redacted_jsonl(stdout_text: str) -> str:
+    redacted_lines: list[str] = []
+    for raw in stdout_text.splitlines():
+        line = raw.strip()
+        if not line:
+            continue
+        event = strict_json_loads(line)
+        if isinstance(event, dict):
+            redacted_lines.append(json.dumps(_redact_stream_event(event), sort_keys=True))
+    return ("\n".join(redacted_lines) + "\n") if redacted_lines else ""
+
+
+def _communicate_bounded(
+    proc: subprocess.Popen[bytes],
+    prompt_bytes: bytes,
+    *,
+    timeout: float,
+    max_stdout_bytes: int = MAX_EXEC_STDOUT_BYTES,
+    max_stderr_bytes: int = MAX_EXEC_STDERR_BYTES,
+) -> tuple[bytes, bytes, bool, bool, bool, str | None, bool]:
+    """Multiplex non-blocking stdin delivery with bounded stdout/stderr drain and auth detection.
+
+    Returns ``(stdout_raw, stderr_raw, timed_out, stdout_overflow, stderr_overflow,
+    early_auth_refusal, stdin_complete)``.
+    """
+    if proc.stdin is None or proc.stdout is None or proc.stderr is None:
+        raise RuntimeError("subprocess pipes were not created")
+    sel = selectors.DefaultSelector()
+    stdout_chunks: list[bytes] = []
+    stderr_chunks: list[bytes] = []
+    stdout_bytes = 0
+    stderr_bytes = 0
+    stdout_overflow = False
+    stderr_overflow = False
+    timed_out = False
+    early_auth_refusal: str | None = None
+    stderr_decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
+    stderr_pending = ""
+    bytes_written = 0
+    stdin_open = True
+    try:
+        os.set_blocking(proc.stdin.fileno(), False)
+        os.set_blocking(proc.stdout.fileno(), False)
+        os.set_blocking(proc.stderr.fileno(), False)
+        sel.register(proc.stdout, selectors.EVENT_READ, "stdout")
+        sel.register(proc.stderr, selectors.EVENT_READ, "stderr")
+        if prompt_bytes:
+            sel.register(proc.stdin, selectors.EVENT_WRITE, "stdin")
+        else:
+            try:
+                proc.stdin.close()
+            except OSError:
+                pass
+            stdin_open = False
+
+        deadline = time.monotonic() + timeout
+        while sel.get_map():
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                timed_out = True
+                break
+            events = sel.select(timeout=min(0.1, remaining))
+            if not events:
+                if proc.poll() is not None and not stdin_open:
+                    _drain_pipes(sel, stdout_chunks, stderr_chunks, timeout=0.2, proc=proc)
+                    break
+                continue
+            for key, _ in events:
+                if key.data == "stdin":
+                    try:
+                        n = os.write(proc.stdin.fileno(), prompt_bytes[bytes_written : bytes_written + 65536])
+                        bytes_written += n
+                    except BlockingIOError:
+                        continue
+                    except (BrokenPipeError, OSError):
+                        sel.unregister(proc.stdin)
+                        try:
+                            proc.stdin.close()
+                        except OSError:
+                            pass
+                        stdin_open = False
+                        continue
+                    if bytes_written >= len(prompt_bytes):
+                        sel.unregister(proc.stdin)
+                        try:
+                            proc.stdin.close()
+                        except OSError:
+                            pass
+                        stdin_open = False
+                    continue
+
+                fd = key.fileobj.fileno() if hasattr(key.fileobj, "fileno") else int(key.fileobj)
+                try:
+                    chunk = os.read(fd, 65536)
+                except BlockingIOError:
+                    continue
+                except OSError:
+                    chunk = b""
+                if not chunk:
+                    sel.unregister(key.fileobj)
+                    continue
+                if key.data == "stdout":
+                    stdout_bytes += len(chunk)
+                    if stdout_bytes > max_stdout_bytes:
+                        stdout_overflow = True
+                        break
+                    stdout_chunks.append(chunk)
+                else:
+                    stderr_bytes += len(chunk)
+                    if stderr_bytes > max_stderr_bytes:
+                        stderr_overflow = True
+                        break
+                    stderr_chunks.append(chunk)
+                    stderr_pending += stderr_decoder.decode(chunk)
+                    while "\n" in stderr_pending:
+                        line, stderr_pending = stderr_pending.split("\n", 1)
+                        early_auth_refusal = _classify_auth_prompt(line)
+                        if early_auth_refusal is not None:
+                            break
+                    if early_auth_refusal is None and stderr_pending:
+                        early_auth_refusal = _classify_auth_prompt(stderr_pending)
+                        if len(stderr_pending) > 4096:
+                            stderr_pending = stderr_pending[-1024:]
+                    if early_auth_refusal is not None:
+                        break
+            if stdout_overflow or stderr_overflow or early_auth_refusal is not None:
+                break
+
+        if stdin_open:
+            try:
+                sel.unregister(proc.stdin)
+            except (KeyError, ValueError):
+                pass
+            try:
+                proc.stdin.close()
+            except OSError:
+                pass
+            stdin_open = False
+
+        if early_auth_refusal is None and not stdout_overflow and not stderr_overflow:
+            tail = stderr_pending + stderr_decoder.decode(b"", final=True)
+            if tail:
+                early_auth_refusal = _classify_auth_prompt(tail)
+
+        if timed_out or stdout_overflow or stderr_overflow or early_auth_refusal is not None:
+            _stop_and_drain(proc, sel, stdout_chunks, stderr_chunks)
+        else:
+            remaining = max(0.0, deadline - time.monotonic())
+            try:
+                proc.wait(timeout=remaining)
+            except subprocess.TimeoutExpired:
+                timed_out = True
+                _stop_and_drain(proc, sel, stdout_chunks, stderr_chunks)
+            else:
+                if _process_group_alive(proc.pid):
+                    _stop_and_drain(proc, sel, stdout_chunks, stderr_chunks)
+    finally:
+        sel.close()
+    stdin_complete = bytes_written == len(prompt_bytes)
+    return (
+        b"".join(stdout_chunks),
+        b"".join(stderr_chunks),
+        timed_out,
+        stdout_overflow,
+        stderr_overflow,
+        early_auth_refusal,
+        stdin_complete,
+    )
+
+
+def run_exec(
+    plan: ExecPlan,
+    parent_env: dict[str, str] | None = None,
+    *,
+    max_stdout_bytes: int = MAX_EXEC_STDOUT_BYTES,
+    max_stderr_bytes: int = MAX_EXEC_STDERR_BYTES,
+) -> ExecResult:
+    """Run one-shot agy exec in cwd (greenfield non-git supported) with bounded I/O and cleanup."""
+    _validate_timeout(plan.timeout)
+    if plan.mode not in _ALLOWED_PERMISSION_MODES:
+        raise Refused(f"unsupported exec mode {plan.mode!r}")
+    cwd = Path(os.path.expanduser(str(plan.cwd)))
+    if not cwd.is_absolute():
+        cwd = Path.cwd() / cwd
+    if not cwd.is_dir():
+        raise Refused(f"--cwd does not exist or is not a directory: {plan.cwd}")
+    prompt = plan.prompt_text
+    if not prompt.strip():
+        raise Refused("empty exec prompt")
+    prompt_bytes = prompt.encode("utf-8")
+    if len(prompt_bytes) > MAX_EXEC_PROMPT_BYTES:
+        raise Refused(f"exec prompt exceeds {MAX_EXEC_PROMPT_BYTES} byte limit")
+
+    out_parent, out_name = check_exec_output(plan.output, flag="--output")
+    if plan.stream_output is not None:
+        s_parent, s_name = check_exec_output(plan.stream_output, flag="--stream-output")
+        if (out_parent, out_name) == (s_parent, s_name):
+            raise Refused("--output and --stream-output must name distinct files")
+
+    env = child_env(dict(os.environ if parent_env is None else parent_env))
+    agy = resolve_agy(plan.agy, env)
+    with tempfile.TemporaryDirectory(prefix="agy-exec-probe-") as probe_tmp:
+        probe_dir = Path(probe_tmp)
+        os.chmod(probe_dir, 0o700)
+        version = check_version(agy, env, probe_dir)
+        check_login(agy, env, probe_dir)
+
+    argv = [
+        agy,
+        "--print",
+        "--input-format",
+        "text",
+        "--output-format",
+        "stream-json",
+        "--mode",
+        plan.mode,
+        "--print-timeout",
+        f"{plan.timeout}s",
+    ]
+    try:
+        proc = subprocess.Popen(
+            argv,
+            cwd=cwd,
+            env=env,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            start_new_session=True,
+        )
+    except FileNotFoundError:
+        raise Refused(f"agy not found ({agy}); Antigravity is unavailable here") from None
+    except OSError:
+        raise Refused("agy exec could not be launched") from None
+    try:
+        (
+            stdout_raw,
+            stderr_raw,
+            timed_out,
+            stdout_overflow,
+            stderr_overflow,
+            early_auth_refusal,
+            stdin_complete,
+        ) = _communicate_bounded(
+            proc,
+            prompt_bytes,
+            timeout=float(plan.timeout),
+            max_stdout_bytes=max_stdout_bytes,
+            max_stderr_bytes=max_stderr_bytes,
+        )
+    finally:
+        try:
+            _force_kill_group(proc)
+        finally:
+            for stream in (proc.stdin, proc.stdout, proc.stderr):
+                if stream is not None:
+                    try:
+                        stream.close()
+                    except OSError:
+                        pass
+
+    if timed_out:
+        raise Refused(f"agy exec did not finish within {plan.timeout}s")
+    if stdout_overflow:
+        raise Refused(f"agy exec stdout exceeded {max_stdout_bytes} byte cap")
+    if stderr_overflow:
+        raise Refused(f"agy exec stderr exceeded {max_stderr_bytes} byte cap")
+    if early_auth_refusal is not None:
+        raise Refused(early_auth_refusal)
+
+    stderr_text = stderr_raw.decode("utf-8", errors="replace")
+    stdout_egress = stdout_raw.decode("utf-8", errors="replace")
+    stream_auth = _classify_stream_auth_error(stdout_egress)
+    returncode = proc.returncode if proc.returncode is not None else -1
+    if returncode != 0:
+        auth_diag = _classify_auth_text(stderr_text) or stream_auth
+        if auth_diag is not None:
+            raise Refused(auth_diag)
+        diagnostic = _classify_stderr(stderr_text)
+        if diagnostic is not None:
+            raise Refused(f"agy exec exited {returncode} ({diagnostic})")
+        raise Refused(f"agy exec exited {returncode} (raw stderr omitted)")
+    if stream_auth is not None:
+        raise Refused(stream_auth)
+    if not stdin_complete:
+        raise Refused("incomplete prompt delivery to agy stdin")
+    try:
+        stdout_text = stdout_raw.decode("utf-8")
+    except UnicodeDecodeError:
+        raise Refused("agy stream is not valid UTF-8") from None
+
+    facts = parse_stream(stdout_text)
+    result = facts["result"]
+    result_auth = _classify_auth_text(result.get("error"))
+    if result_auth is not None:
+        raise Refused(result_auth)
+    status = result.get("status")
+    if status != "SUCCESS":
+        if isinstance(status, str) and status in KNOWN_RESULT_STATUSES:
+            raise Refused(f"agy result status {status!r}")
+        raise Refused("agy result status is invalid or unrecognised")
+
+    tools = facts["tools"]
+    web_tools_used = sorted(
+        {t["name"] for t in tools if t["name"] in WEB_TOOLS and t["state"] == "DONE"}
+    )
+    tool_errors = sum(1 for t in tools if t["state"] == "ERROR")
+    packet = {
+        "schema": EXEC_PACKET_SCHEMA,
+        "command": "exec",
+        "agy_version": version,
+        "conversation_id": result.get("conversation_id"),
+        "cwd": str(cwd.resolve()),
+        "requested_mode": plan.mode,
+        "observed_permission_mode": facts["init"].get("permission_mode"),
+        "network": EXEC_NETWORK_POSTURE,
+        "provenance": PROVENANCE,
+        "model": None,
+        "receipt": "refused: " + RECEIPT_REFUSAL,
+        "answer": result["response"],
+        "tools": tools,
+        "tool_attempts": len(tools),
+        "tool_errors": tool_errors,
+        "web_tools_used": web_tools_used,
+        "usage": result.get("usage"),
+    }
+    validate_exec_packet(packet)
+    redacted_stream = _serialize_redacted_jsonl(stdout_text)
+    return ExecResult(packet=packet, stream_text=redacted_stream, stderr=stderr_text)

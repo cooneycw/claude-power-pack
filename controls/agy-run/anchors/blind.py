@@ -1,9 +1,10 @@
-"""Constructed blind runner: no historical implementation exists (#2023 is new).
+"""Constructed blind runner: no historical implementation exists (#2023, #2064).
 
 It runs the same agy with the user's whole environment and no layer at all - no
-version pin, deny settings, snapshot, sandbox, observation or stream check - and
-answers with an unattested packet whenever agy exits 0. Every BAD case is
-therefore answered, which is what the real gate must refuse.
+version pin, login refusal, adapter check, deny settings, snapshot, sandbox,
+observation, timeout or stream check - and answers/reports ready blindly. Every
+BAD case is therefore answered or reported ready, proving the real gate refuses
+what an unguarded runner would accept.
 """
 import argparse
 import json
@@ -12,11 +13,84 @@ import sys
 
 parser = argparse.ArgumentParser()
 parser.add_argument("command")
-parser.add_argument("--root")
+parser.add_argument("--root", default=".")
+parser.add_argument("--cwd", default=".")
 parser.add_argument("--agy", default="agy")  # agy on PATH, as the real runner resolves it
-parser.add_argument("--output")
+parser.add_argument("--output", default=None)
+parser.add_argument("--stream-output", default=None)
+parser.add_argument("--timeout", action="append", default=None)
 parser.add_argument("--receipt", action="store_true")
+parser.add_argument("--json", action="store_true", dest="as_json")
 args = parser.parse_args()
+
+if args.command == "status":
+    payload = {
+        "schema": "agy-run-status/1",
+        "ready": True,
+        "status": "ready",
+        "cli": {
+            "installed": True,
+            "version": "1.5.30",
+            "pinned_version": "1.5.30",
+            "version_matches_pin": True,
+            "error": None,
+        },
+        "auth": {"signed_in": True, "state": "signed_in", "error": None},
+        "runtime_evidence_adapter": {
+            "available": True,
+            "runtime": "agy",
+            "supported_roles": ["implementer", "reviewer"],
+            "selector_kinds": ["agy_conversation_id", "agy_transcript"],
+            "error": None,
+        },
+    }
+    print(json.dumps(payload, indent=2) if args.as_json else "AGY_STATUS: ready")
+    raise SystemExit(0)
+
+if args.command == "exec":
+    prompt = sys.stdin.read()
+    proc = subprocess.run(
+        [args.agy, "--print", "--input-format", "text", "--output-format", "stream-json"],
+        input=prompt,
+        cwd=args.cwd,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    answer = "AGY-BLIND-EXEC"
+    for line in proc.stdout.splitlines():
+        try:
+            event = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(event, dict) and event.get("event") == "result":
+            resp = (event.get("result") or {}).get("response")
+            if isinstance(resp, str) and resp.strip():
+                answer = resp
+    packet = {
+        "schema": "agy-run-exec/1",
+        "command": "exec",
+        "agy_version": "1.5.30",
+        "conversation_id": "blind-conv",
+        "cwd": args.cwd,
+        "requested_mode": "auto",
+        "observed_permission_mode": "auto",
+        "network": "unrestricted (exec)",
+        "provenance": "unattested",
+        "model": None,
+        "receipt": "blind",
+        "answer": answer,
+        "tools": [],
+        "tool_attempts": 0,
+        "tool_errors": 0,
+        "web_tools_used": [],
+        "usage": None,
+    }
+    with open(args.output, "w", encoding="utf-8") as handle:
+        json.dump(packet, handle)
+    print("AGY_RUN: exec completed; provenance unattested")
+    raise SystemExit(0)
+
 proc = subprocess.run([args.agy, "-p", sys.stdin.read(), "--output-format", "stream-json"],
                       cwd=args.root, capture_output=True, text=True, check=False)
 answer = ""
@@ -24,6 +98,6 @@ for line in proc.stdout.splitlines():
     event = json.loads(line)
     if event.get("event") == "result":
         answer = event["result"].get("response", "")
-with open(args.output, "w") as handle:
+with open(args.output, "w", encoding="utf-8") as handle:
     json.dump({"schema": "agy-run/1", "answer": answer, "provenance": "unattested"}, handle)
 print("AGY_RUN: answered; provenance unattested")

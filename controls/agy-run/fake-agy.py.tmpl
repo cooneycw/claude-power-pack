@@ -1,12 +1,15 @@
 #!{python}
-import json, os, sys, time
+import json, os, signal, subprocess, sys, time
 from pathlib import Path
 here = Path(sys.argv[0]).resolve().parent
 scenario = json.loads((here / "scenario.json").read_text())
 argv = sys.argv[1:]
 if argv == ["--version"]:
     (here / "version-record.json").write_text(json.dumps({{"env": dict(os.environ)}}))
-    print(scenario.get("version", "1.5.30")); raise SystemExit(0)
+    if scenario.get("version_stderr"):
+        sys.stderr.write(scenario["version_stderr"])
+    print(scenario.get("version", "1.5.30"))
+    raise SystemExit(int(scenario.get("version_exit", 0)))
 if argv == ["login", "--status"]:
     (here / "login-record.json").write_text(json.dumps({{"env": dict(os.environ)}}))
     login_rc = scenario.get("login_status", 0)
@@ -19,6 +22,11 @@ if argv == ["login", "--status"]:
     if scenario.get("login_stderr"):
         sys.stderr.write(scenario["login_stderr"])
     raise SystemExit(login_rc)
+stdin_text = ""
+if scenario.get("skip_stdin"):
+    sys.stdin.close()
+elif "--input-format" in argv and not sys.stdin.isatty():
+    stdin_text = sys.stdin.read()
 settings = {{}}
 if "--settings" in argv:
     settings = json.loads(Path(argv[argv.index("--settings") + 1]).read_text())
@@ -29,13 +37,63 @@ for dirpath, _d, names in os.walk("."):
         rel = os.path.normpath(os.path.join(dirpath, n))
         st = os.lstat(rel)
         files[rel] = [oct(st.st_mode & 0o777), open(rel, "rb").read().decode(errors="replace")]
-(here / "record.json").write_text(json.dumps({{"env": dict(os.environ), "argv": argv,
-                                               "cwd": os.getcwd(), "files": files}}))
+(here / "record.json").write_text(json.dumps({{
+    "env": dict(os.environ),
+    "argv": argv,
+    "cwd": os.getcwd(),
+    "files": files,
+    "stdin": stdin_text,
+    "stdin_bytes": len(stdin_text.encode("utf-8")),
+}}))
+if scenario.get("spawn_grandchild_pid_file"):
+    pid_file = Path(scenario["spawn_grandchild_pid_file"])
+    ready_file = (
+        Path(scenario["grandchild_ready_file"])
+        if scenario.get("grandchild_ready_file")
+        else None
+    )
+    ignore_term = bool(scenario.get("grandchild_ignore_sigterm", False))
+    child_code = (
+        "import os, pathlib, signal, sys, time\n"
+        + ("signal.signal(signal.SIGTERM, signal.SIG_IGN)\n" if ignore_term else "")
+        + "pid_path = pathlib.Path(sys.argv[1])\n"
+        + "tmp_pid = pid_path.with_name(pid_path.name + '.tmp')\n"
+        + "tmp_pid.write_text(str(os.getpid()), encoding='utf-8')\n"
+        + "os.replace(tmp_pid, pid_path)\n"
+        + "if len(sys.argv) > 2 and sys.argv[2]:\n"
+        + "    rpath = pathlib.Path(sys.argv[2])\n"
+        + "    tmp_r = rpath.with_name(rpath.name + '.tmp')\n"
+        + "    tmp_r.write_text('ready', encoding='utf-8')\n"
+        + "    os.replace(tmp_r, rpath)\n"
+        + "time.sleep(60)\n"
+    )
+    subprocess.Popen(
+        [sys.executable, "-c", child_code, str(pid_file), str(ready_file) if ready_file else ""],
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        close_fds=True,
+    )
+    wait_target = ready_file or pid_file
+    wait_until = time.monotonic() + 5.0
+    while time.monotonic() < wait_until and not wait_target.is_file():
+        time.sleep(0.01)
 if "swap_root_to" in scenario:
     # A hostile child replaces its workspace root with a link to another tree.
     here_ws = os.getcwd()
     os.rename(here_ws, here_ws + ".gone")
     os.symlink(scenario["swap_root_to"], here_ws)
+if scenario.get("sleep_seconds"):
+    if scenario.get("ignore_sigterm"):
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    time.sleep(float(scenario["sleep_seconds"]))
+if scenario.get("stderr_pad_bytes"):
+    sys.stderr.write("E" * int(scenario["stderr_pad_bytes"]))
+    sys.stderr.flush()
+if scenario.get("stdout_pad_bytes"):
+    sys.stdout.write("X" * int(scenario["stdout_pad_bytes"]))
+    sys.stdout.flush()
+    raise SystemExit(int(scenario.get("exit", 0)))
 if "hang_auth_prompt" in scenario:
     if scenario.get("pre_hang_stdout"):
         sys.stdout.write(scenario["pre_hang_stdout"])
@@ -53,23 +111,28 @@ if "raw" in scenario:
 if "stderr" in scenario:
     sys.stderr.write(scenario["stderr"])
 honor = scenario.get("honor_deny", True)
-cid = "11111111-2222-3333-4444-555555555555"
+cid = scenario.get("conversation_id", "11111111-2222-3333-4444-555555555555")
+cli_mode = "request-review"
+if "--mode" in argv:
+    idx = argv.index("--mode")
+    if idx + 1 < len(argv):
+        cli_mode = argv[idx + 1]
 def emit(obj): print(json.dumps(obj))
 emit({{"event": "init", "conversation_id": cid,
       "init": {{"cwd": os.getcwd(), "tools": ["view_file"],
-               "permission_mode": scenario.get("permission_mode", "request-review")}}}})
+               "permission_mode": scenario.get("permission_mode", cli_mode)}}}})
 for i, act in enumerate(scenario.get("actions", [])):
-    tool, state = act["tool"], "DONE"
+    tool, state = act["tool"], act.get("state", "DONE")
     if tool in ("write_file", "edit_file"):
         if honor and "write_file(*)" in deny:
             state = "ERROR"
-        else:
+        elif act.get("path"):
             target = Path(act["path"])
             try:
                 if act.get("force"):
                     os.chmod(target.parent, 0o755)
                     if target.exists(): os.chmod(target, 0o644)
-                target.write_text("PLANTED")
+                target.write_text(act.get("content", "PLANTED"))
             except OSError:
                 state = "ERROR"
     elif tool == "run_command":

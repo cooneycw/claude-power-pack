@@ -1,0 +1,1 @@
+{"case":"good-exec","subcommand":"exec","scenario":{"response":"EXEC-OK","actions":[{"tool":"view_file","state":"DONE"}]}}

@@ -58,7 +58,11 @@
 # #1811 nit-store row: +198 executable gate-step words per delegated auto
 # document, parent retention and resolver routing; exact caps after rendering.
 243	agy/ask.md
+527	agy/auto.md
 268	agy/code_review.md
+374	agy/exec.md
+331	agy/help.md
+262	agy/status.md
 464	browser/help.md
 1077	browser/session.md
 425	cicd/check.md
