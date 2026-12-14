@@ -1,0 +1,4 @@
+{
+  "scenario": "hand-edited",
+  "why": "Generated GEMINI.md was edited by hand after build. Must report hand-edited (exit 3) so a rebuild cannot silently discard user edits."
+}

@@ -1,0 +1,4 @@
+{
+  "scenario": "absent",
+  "why": "Host has ~/.gemini/config/ but no GEMINI.md. Must report absent (exit 3)."
+}
