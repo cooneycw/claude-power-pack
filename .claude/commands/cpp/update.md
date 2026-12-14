@@ -1105,23 +1105,20 @@ if $QWEN_LANE_PRESENT; then
   QWEN_MODEL="${QWEN_MODEL:-qwen4-code:latest}"
 
   if curl -sf --max-time 5 "$QWEN_ENDPOINT/api/version" > /dev/null; then
-    echo "[x] Ollama reachable at $QWEN_ENDPOINT"
-    # Only judge model presence after a readable endpoint/model list (#1263).
+    echo "[x] Ollama reachable at configured QWEN_OLLAMA_URL (value withheld)"
+    # Only judge model presence after a readable /api/tags JSON models list (#1263, #2045).
     if TAGS=$(curl -sf --max-time 5 "$QWEN_ENDPOINT/api/tags" 2>/dev/null) \
-     && echo "$TAGS" | grep -q '"models"'; then
-      if echo "$TAGS" | grep -qF "\"$QWEN_MODEL\""; then
+     && OUT=$(printf %s "$TAGS" | python3 -c 'import json,sys;d=json.load(sys.stdin);ms=d.get("models") if isinstance(d,dict) else None;ns=[m["name"] for m in ms] if isinstance(ms,list) and all(isinstance(m,dict) and isinstance(m.get("name"),str) and m["name"] for m in ms) else sys.exit(1);t=sys.argv[1];q=[n for n in ns if "qwen" in n.lower()];print("PRESENT" if t in ns else "MISSING "+(", ".join(q or ns) or "(none)"))' "$QWEN_MODEL" 2>/dev/null); then
+      if [ "$OUT" = PRESENT ]; then
         echo "[x] Model present: $QWEN_MODEL"
       else
-        echo "[ ] Model '$QWEN_MODEL' missing"
-        echo "    On the serving machine:"
-        echo "      ollama pull qwen4:35b-a3b"
-        echo "      printf 'FROM qwen4:35b-a3b\nPARAMETER num_ctx 262144\n' | ollama create qwen4-code -f -"
+        echo "[ ] Model '$QWEN_MODEL' missing; served: ${OUT#MISSING } (set QWEN_MODEL=<one of these>; see /qwen:help)"
       fi
     else
-      echo "[?] Model '$QWEN_MODEL' unknown (the model list could not be read from $QWEN_ENDPOINT)"
+      echo "[?] Model '$QWEN_MODEL' unknown (the model list could not be read from configured QWEN_OLLAMA_URL (value withheld))"
     fi
   else
-    echo "[ ] Ollama NOT reachable at $QWEN_ENDPOINT"
+    echo "[ ] Ollama NOT reachable at configured QWEN_OLLAMA_URL (value withheld)"
     echo "    Serving machine: install and start Ollama (brew install ollama on macOS),"
     echo "    bind to the network with OLLAMA_HOST=0.0.0.0:11434 for LAN/tailnet use."
     echo "    Consumer machine: set QWEN_OLLAMA_URL=http://<serving-ip>:11434"

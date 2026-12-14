@@ -350,8 +350,12 @@ longer evidence about the watch at all. Read the two columns instead:
   will not touch it. Ask the worker directly.
 
 Codex roles (#2072) have no shell watch: read `wake=codex-queue`/`wake=PASSIVE`
-and `FLOW_MAILBOX_NOTIFY=`. Failed/unavailable notify or missing/stale/wrong-worker
-reply means unconfirmed; relay by hand (supervisor ack is insufficient).
+and `FLOW_MAILBOX_NOTIFY=`. AGY roles (#2057, `agy 1.5.30`, `--driver agy`)
+have no external queue CLI: `send` reports `agy-passive` (not delivered);
+confirm via explicit `ack` after AGY's background `watch --peek` or AGY-peer
+`send_message` (`wake=agy-watch`/`wake=PASSIVE`). Failed/unavailable notify or
+missing/stale/wrong-worker reply means unconfirmed; relay by hand (supervisor
+ack is insufficient).
 
 ## Setup: the transition lexicon (consume #701, do not reimplement)
 

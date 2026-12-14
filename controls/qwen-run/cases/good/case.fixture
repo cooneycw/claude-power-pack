@@ -1,0 +1,6 @@
+{
+  "scenario": {
+    "actions": [{"tool": "read_file"}],
+    "answer": "CLEAN_ANSWER"
+  }
+}
