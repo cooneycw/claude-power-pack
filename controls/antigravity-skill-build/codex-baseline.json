@@ -1741,11 +1741,11 @@
         420
       ],
       "candidate": [
-        "9cb163e672db5fc29381eb1213d3b751a8c6f4dc03947dc40ba6986e6521e1e7",
+        "fd240a190ac4f24e3c75f30350033fdcf577248b15e95d8ca544093a315a841d",
         420
       ],
-      "source_commit": "cdbc4f1c7a9b9706c588ecb3f505af036dfbfbe2",
-      "reason": "CPP #2065 merge origin/main (8d8f6724): preserve #2057 AGY and #2065 Copilot entries in flow-driver-capability.sh and derived SHA256SUMS"
+      "source_commit": "b8f483ea32b22f0c7d4730db774c01d3a5c02442",
+      "reason": "Merged origin/main (7e6eaf24) with #2061 into flow-auto/scripts/SHA256SUMS at b8f483ea32b2"
     },
     "flow-auto/scripts/codex-child-env.sh": {
       "baseline": null,
@@ -2173,11 +2173,11 @@
         420
       ],
       "candidate": [
-        "826b87bbcbee130265f28708c9f6334e6ad37f302a93a4efa5b5ae955d7f85e9",
+        "62815b4036f37f4b88903d08d19fd43134b621d12b975a6b894a7f29cd53bcd9",
         420
       ],
-      "source_commit": "6a24cc5971c13999f319811efa6dbe8595a82b0d",
-      "reason": "CPP #2065 merge origin/main (aadf23a2): combined #2079 qwen-run.py and #2065 Copilot bundle SHA256SUMS"
+      "source_commit": "b8f483ea32b22f0c7d4730db774c01d3a5c02442",
+      "reason": "Merged origin/main (7e6eaf24) with #2061 into flow-doctor/scripts/SHA256SUMS at b8f483ea32b2"
     },
     "flow-doctor/scripts/claude-run.py": {
       "baseline": null,
@@ -2320,11 +2320,11 @@
         420
       ],
       "candidate": [
-        "fac261037c6cd45fb37daa0637d589e60e7e3d134bb939f4209f26ee5277ff83",
+        "e4a04d25c66777dec73b0b2b5741dc762c14e14b79429dd71f9fbd50d57ddae8",
         420
       ],
-      "source_commit": "50fc5a1455b16fb2051de80c08d10de2489cf1f3",
-      "reason": "CPP #2065 merge origin/main (8d8f6724): preserve #2057 AGY and #2065 Copilot entries in flow-driver-capability.sh and derived SHA256SUMS"
+      "source_commit": "b8f483ea32b22f0c7d4730db774c01d3a5c02442",
+      "reason": "Merged origin/main (7e6eaf24) with #2061 into flow-finish/scripts/SHA256SUMS at b8f483ea32b2"
     },
     "flow-finish/scripts/codex-skill-sync.py": {
       "baseline": [
@@ -2719,11 +2719,11 @@
         420
       ],
       "candidate": [
-        "4012dd9d144f5612df4750c5a7e5a30b70191092e917c757a8d34603a1d23811",
+        "c67dc1b79841494f5a42be5c7dc86da7c09e41bae0eb2fab6944cbc0aad4faec",
         420
       ],
-      "source_commit": "6a24cc5971c13999f319811efa6dbe8595a82b0d",
-      "reason": "CPP #2065 merge origin/main (aadf23a2): combined #2079 qwen-run.py and #2065 Copilot bundle SHA256SUMS"
+      "source_commit": "b8f483ea32b22f0c7d4730db774c01d3a5c02442",
+      "reason": "Merged origin/main (7e6eaf24) with #2061 into flow-repair/scripts/SHA256SUMS at b8f483ea32b2"
     },
     "flow-repair/scripts/claude-run.py": {
       "baseline": null,
