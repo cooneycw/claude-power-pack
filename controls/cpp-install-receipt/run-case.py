@@ -19,6 +19,13 @@ AGY_SCENARIOS = {
     "antigravity-missing-step",
     "antigravity-missing-reference",
 }
+QWEN_SCENARIOS = {
+    "qwen-incomplete",
+    "qwen-missing-dependency",
+    "qwen-missing-step",
+    "qwen-missing-reference",
+}
+ROUNDTRIP_SCENARIOS = AGY_SCENARIOS | QWEN_SCENARIOS
 
 
 def _require(condition: bool, message: str) -> None:
@@ -76,6 +83,28 @@ def run(gate: Path, case: Path) -> int:
             _require("agy-global-rules" not in {row["step"] for row in observations},
                      "antigravity-incomplete precondition failed")
         elif scenario != "antigravity-incomplete":
+            agy_mutation = scenario
+    elif scenario in QWEN_SCENARIOS:
+        plan = _real_plan(["qwen"])
+        capabilities = plan["requested"]
+        offered = list(plan["required_steps"])
+        _require(
+            {"commands", "stash-guard", "qwen-cli", "qwen-model", "qwen-skills", "qwen-global-rules"} <= set(offered),
+            "real qwen plan missing required steps",
+        )
+        observations = [
+            {"step": "commands", "outcome": "installed", "exit_code": 0},
+            {"step": "stash-guard", "outcome": "already", "exit_code": 0},
+            {"step": "qwen-cli", "outcome": "already", "exit_code": 0},
+            {"step": "qwen-model", "outcome": "already", "exit_code": 0},
+            {"step": "qwen-skills", "outcome": "installed", "exit_code": 0},
+            {"step": "qwen-global-rules", "outcome": "installed", "exit_code": 0},
+        ]
+        if scenario == "qwen-incomplete" and not repair:
+            observations = [row for row in observations if row["step"] != "qwen-global-rules"]
+            _require("qwen-global-rules" not in {row["step"] for row in observations},
+                     "qwen-incomplete precondition failed")
+        elif scenario != "qwen-incomplete":
             agy_mutation = scenario
     elif scenario not in {"complete", "old-green-write-fails", "summary-unreadable", "absent", "invalid"}:
         raise ValueError("unknown fixture scenario")
@@ -158,6 +187,22 @@ def run(gate: Path, case: Path) -> int:
                 "                    if row.get('step') == 'agy-skills':\n"
                 "                        row['user_scope'] = []\n"
                 "                del data['user_scope']['agy-skills']\n"
+                "            elif mutation == 'qwen-missing-dependency':\n"
+                "                if 'commands' not in data['selected']['capabilities']:\n"
+                "                    raise SystemExit('precondition: commands dependency absent')\n"
+                "                data['selected']['capabilities'].remove('commands')\n"
+                "            elif mutation == 'qwen-missing-step':\n"
+                "                if 'qwen-global-rules' not in data['offered_steps']:\n"
+                "                    raise SystemExit('precondition: qwen-global-rules absent')\n"
+                "                data['offered_steps'].remove('qwen-global-rules')\n"
+                "                data['steps'] = [s for s in data['steps'] if s['step'] != 'qwen-global-rules']\n"
+                "            elif mutation == 'qwen-missing-reference':\n"
+                "                if 'qwen-skills' not in data['user_scope']:\n"
+                "                    raise SystemExit('precondition: qwen-skills reference absent')\n"
+                "                for row in data['steps']:\n"
+                "                    if row.get('step') == 'qwen-skills':\n"
+                "                        row['user_scope'] = []\n"
+                "                del data['user_scope']['qwen-skills']\n"
                 "            receipt.write_text(json.dumps(data))\n"
                 "raise SystemExit(result.returncode)\n"
             )
@@ -187,7 +232,7 @@ def run(gate: Path, case: Path) -> int:
         # A displayed success is the exact bad claim, even if an error was also
         # displayed. Reading the final echo's exit code would hide that defect.
         if "CPP Installation Complete" in lines:
-            if scenario in AGY_SCENARIOS and repair:
+            if scenario in ROUNDTRIP_SCENARIOS and repair:
                 # Repaired GOOD must persist a real receipt and pass status verification.
                 if not path.is_file():
                     print("CPP Installation Incomplete")
@@ -202,11 +247,11 @@ def run(gate: Path, case: Path) -> int:
                     return 1
             return 0
         if "CPP Installation Incomplete" in lines:
-            if scenario in AGY_SCENARIOS and not repair:
-                # BAD AGY cases must also verify status rejects the persisted receipt;
+            if scenario in ROUNDTRIP_SCENARIOS and not repair:
+                # BAD round-trip cases must also verify status rejects the persisted receipt;
                 # a blind status consumer that claims complete must fail the control.
                 if not path.is_file():
-                    print("CPP_INSTALL_CONTROL: unknown - AGY BAD receipt not persisted")
+                    print("CPP_INSTALL_CONTROL: unknown - roundtrip BAD receipt not persisted")
                     return 2
                 st = subprocess.run(
                     [sys.executable, str(gate), "status", "--project-dir", str(project),
@@ -218,7 +263,7 @@ def run(gate: Path, case: Path) -> int:
                     return 0
                 expected_diag = (
                     "CPP_INSTALL_RECEIPT: receipt incomplete"
-                    if scenario == "antigravity-incomplete"
+                    if scenario in {"antigravity-incomplete", "qwen-incomplete"}
                     else "CPP_INSTALL_RECEIPT: unreadable or invalid receipt"
                 )
                 if st.returncode != 1 or expected_diag not in st.stdout:

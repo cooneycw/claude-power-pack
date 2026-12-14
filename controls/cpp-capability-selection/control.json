@@ -91,6 +91,36 @@
       "name": "bad-unselected-antigravity-receipt",
       "input": "cases/bad-unselected-antigravity-receipt",
       "expect": "BAD"
+    },
+    {
+      "name": "good-qwen",
+      "input": "cases/good-qwen",
+      "expect": "GOOD"
+    },
+    {
+      "name": "good-qwen-required-commands",
+      "input": "cases/good-qwen-required-commands",
+      "expect": "GOOD"
+    },
+    {
+      "name": "good-qwen-receipt",
+      "input": "cases/good-qwen-receipt",
+      "expect": "GOOD"
+    },
+    {
+      "name": "bad-unselected-qwen",
+      "input": "cases/bad-unselected-qwen",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-qwen-unselected-cicd",
+      "input": "cases/bad-qwen-unselected-cicd",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-unselected-qwen-receipt",
+      "input": "cases/bad-unselected-qwen-receipt",
+      "expect": "BAD"
     }
   ],
   "anchors": [
@@ -99,7 +129,7 @@
       "sha": "all-components",
       "origin": "scripts/cpp-install-receipt.py",
       "path": "anchors/all-components.py",
-      "sha256": "ddbd1ddc1b1ce09b4520edd5ad7771894f89aec087a160836df2ad5c34c449de",
+      "sha256": "8a12ce6779656a7954f017c1907b74d7bc50908da26689fdcada8db83b7df614",
       "why": "Constructed resolver preserves requested/resolved capability metadata and ordinary validations but allows all execution sections and offered step IDs, exposing the missing selection boundary on every BAD input while retaining all GOOD inputs."
     }
   ]

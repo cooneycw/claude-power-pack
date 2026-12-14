@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from lib.antigravity_mcp import AgyMcpReport
+    from lib.qwen_mcp import QwenMcpReport
 
 from .driver import _error_result, _validate_revision, inspect, refresh
 from .links import ClaudeLinks
@@ -368,8 +369,79 @@ def _merge_agy_mcp_into_row(
     return replace(row, action=new_action, after=new_after, exit_code=new_exit, reason=new_reason, remedy=new_remedy)
 
 
+def _merge_qwen_mcp_into_row(
+    row: AdapterResult,
+    mcp_report: QwenMcpReport,
+    *,
+    preflight_blocked: bool = False,
+) -> AdapterResult:
+    """Attach Qwen global MCP drift/unknown status to a selected QwenAdapter row.
+
+    Leaves skills-only installations untouched when neither `~/.qwen/settings.json`
+    nor its ownership ledger exists (exit 5 not-applicable). Preserves `HostReport`
+    schema 2 action/exit-code invariants and honors `--defer-surface`.
+    """
+    if mcp_report.exit_code in (0, 5):
+        return row
+    state_map = {
+        "unknown": State.UNKNOWN,
+        "unmanaged": State.UNMANAGED,
+        "hand-edited": State.HAND_EDITED,
+        "stale": State.STALE,
+        "absent": State.ABSENT,
+        "unsupported-transport": State.STALE,
+    }
+    mcp_state = state_map.get(mcp_report.verdict, State.UNKNOWN)
+    mcp_conflicts = tuple(
+        Conflict(
+            package=f"mcp:{srv.name}",
+            relative_path="settings.json",
+            state=state_map.get(srv.state, mcp_state),
+            reason=srv.reason or f"Qwen MCP server {srv.name}: {srv.state}",
+        )
+        for srv in mcp_report.servers
+        if srv.state != "current"
+    )
+    if not mcp_conflicts:
+        mcp_conflicts = (
+            Conflict(
+                package="settings.json",
+                relative_path="settings.json",
+                state=mcp_state,
+                reason=mcp_report.reason or f"Qwen MCP check: {mcp_report.verdict}",
+            ),
+        )
+    detail = f"Qwen MCP: {mcp_report.reason or mcp_report.verdict}"
+    new_after = replace(
+        row.after,
+        state=mcp_state if (preflight_blocked or row.exit_code == 0) else row.after.state,
+        conflicts=row.after.conflicts + mcp_conflicts,
+        reason=f"{row.after.reason}; {detail}" if row.after.reason else detail,
+    )
+    if preflight_blocked:
+        new_action = Action.REFUSED if mcp_report.exit_code == 1 else Action.NOT_ATTEMPTED
+        new_exit = mcp_report.exit_code
+    elif row.action == Action.REFRESHED:
+        new_action = Action.FAILED
+        new_exit = 1
+    elif row.action == Action.UNCHANGED:
+        new_action = Action.REFUSED if mcp_report.exit_code == 1 else Action.NOT_ATTEMPTED
+        new_exit = mcp_report.exit_code
+    else:
+        new_action = row.action
+        new_exit = (
+            1 if 1 in (row.exit_code, mcp_report.exit_code)
+            else 4 if 4 in (row.exit_code, mcp_report.exit_code)
+            else row.exit_code
+        )
+    new_reason = f"{row.reason}; {detail}" if row.reason else detail
+    new_remedy = row.remedy or "inspect ~/.qwen/settings.json with scripts/qwen-mcp.py --check"
+    return replace(row, action=new_action, after=new_after, exit_code=new_exit, reason=new_reason, remedy=new_remedy)
+
+
 def run_host(adapters: list[CopyAdapter | ClaudeLinks], request: Request, *, verify_only: bool = False) -> HostReport:
     from .antigravity import AntigravityAdapter
+    from .qwen import QwenAdapter
 
     rows = []
     for adapter in adapters:
@@ -383,8 +455,17 @@ def run_host(adapters: list[CopyAdapter | ClaudeLinks], request: Request, *, ver
             continue
         raw_adopts = tuple(p.split(":", 1)[1] for p in request.adopt_paths
                            if p.startswith(adapter.harness + ":"))
-        adopt_global_rules = adapter.harness == "antigravity" and "GEMINI.md" in raw_adopts
-        skill_adopts = tuple(p for p in raw_adopts if not (adapter.harness == "antigravity" and p == "GEMINI.md"))
+        adopt_global_rules = (
+            (adapter.harness == "antigravity" and "GEMINI.md" in raw_adopts)
+            or (adapter.harness == "qwen" and "QWEN.md" in raw_adopts)
+        )
+        skill_adopts = tuple(
+            p for p in raw_adopts
+            if not (
+                (adapter.harness == "antigravity" and p == "GEMINI.md")
+                or (adapter.harness == "qwen" and p == "QWEN.md")
+            )
+        )
         local = replace(request, adopt_paths=skill_adopts)
         try:
             policy = adapter.preflight(local)
@@ -394,6 +475,12 @@ def run_host(adapters: list[CopyAdapter | ClaudeLinks], request: Request, *, ver
                 if mcp_pre.exit_code not in (0, 5):
                     row = inspect(adapter, local)
                     rows.append(_merge_agy_mcp_into_row(row, mcp_pre, preflight_blocked=True))
+                    continue
+            if isinstance(adapter, QwenAdapter) and discovery.selected and not verify_only:
+                mcp_pre_q = adapter.mcp_check(selected=False, lock_timeout=local.lock_timeout_seconds)
+                if mcp_pre_q.exit_code not in (0, 5):
+                    row = inspect(adapter, local)
+                    rows.append(_merge_qwen_mcp_into_row(row, mcp_pre_q, preflight_blocked=True))
                     continue
             bootstrapped = False
             if discovery.selected and not verify_only:
@@ -423,6 +510,9 @@ def run_host(adapters: list[CopyAdapter | ClaudeLinks], request: Request, *, ver
             if isinstance(adapter, AntigravityAdapter) and row.selected:
                 mcp_post = adapter.mcp_check(selected=False, lock_timeout=local.lock_timeout_seconds)
                 row = _merge_agy_mcp_into_row(row, mcp_post)
+            if isinstance(adapter, QwenAdapter) and row.selected:
+                mcp_post_q = adapter.mcp_check(selected=False, lock_timeout=local.lock_timeout_seconds)
+                row = _merge_qwen_mcp_into_row(row, mcp_post_q)
             rows.append(row)
         except Exception as error:
             failure = error if isinstance(error, AdapterError) else AdapterError(
