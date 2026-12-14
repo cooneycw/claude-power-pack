@@ -2594,13 +2594,23 @@ def test_exec_rollback_preserves_replaced_file_at_stream_path(tmp_path):
     assert not stream2.exists()
 
 
-def test_publish_exec_artifacts_stages_both_before_publishing_either(tmp_path):
-    """Pass 3 #4: staging failure on stream leaves packet target and temp files clean."""
+def test_stage_private_temp_collision_preserves_preexisting_file(tmp_path, monkeypatch):
+    """Pass 4 #1: O_CREAT|O_EXCL collision in _stage_private_temp must never unlink the existing file."""
+    monkeypatch.setattr(agy_run.secrets, "token_hex", lambda _n=8: "deadbeef00001111")
+    preexisting = tmp_path / ".agy-run-tmp-deadbeef00001111"
+    preexisting.write_text("KEEP_PREEXISTING\n", encoding="utf-8")
+    with pytest.raises(FileExistsError):
+        agy_run._stage_private_temp(tmp_path, "NEW_CONTENT\n")
+    assert preexisting.is_file()
+    assert preexisting.read_text(encoding="utf-8") == "KEEP_PREEXISTING\n"
+
+
+def test_publish_exec_artifacts_stages_both_before_publishing_either(tmp_path, monkeypatch):
+    """Pass 4 #2: second staging failure happens before ANY os.link() call (root-safe, discriminating)."""
     pkt_dir = tmp_path / "pkt-dir"
     pkt_dir.mkdir()
-    ro_stream_dir = tmp_path / "ro-stream-dir"
-    ro_stream_dir.mkdir()
-    ro_stream_dir.chmod(0o500)
+    stream_dir = tmp_path / "stream-dir"
+    stream_dir.mkdir()
     valid_packet = {
         "schema": agy_run.EXEC_PACKET_SCHEMA,
         "command": "exec",
@@ -2620,18 +2630,36 @@ def test_publish_exec_artifacts_stages_both_before_publishing_either(tmp_path):
         "web_tools_used": [],
         "usage": None,
     }
-    try:
-        with pytest.raises(PermissionError):
-            agy_run.publish_exec_artifacts(
-                valid_packet,
-                pkt_dir / "packet.json",
-                stream_text='{"event":"init"}\n',
-                stream_output=ro_stream_dir / "stream.jsonl",
-            )
-    finally:
-        ro_stream_dir.chmod(0o700)
-    assert list(pkt_dir.iterdir()) == [], "packet target and staging temps must be absent on stream staging error"
-    assert list(ro_stream_dir.iterdir()) == []
+    real_stage = agy_run._stage_private_temp
+    real_link = agy_run.os.link
+    stage_calls = 0
+    link_calls: list[tuple[object, ...]] = []
+
+    def _fail_second_stage(parent: Path, content: str):
+        nonlocal stage_calls
+        stage_calls += 1
+        if stage_calls == 2:
+            raise OSError("simulated disk full during stream staging")
+        return real_stage(parent, content)
+
+    def _spy_link(*args, **kwargs):
+        link_calls.append(args)
+        return real_link(*args, **kwargs)
+
+    monkeypatch.setattr(agy_run, "_stage_private_temp", _fail_second_stage)
+    monkeypatch.setattr(agy_run.os, "link", _spy_link)
+
+    with pytest.raises(OSError, match="simulated disk full"):
+        agy_run.publish_exec_artifacts(
+            valid_packet,
+            pkt_dir / "packet.json",
+            stream_text='{"event":"init"}\n',
+            stream_output=stream_dir / "stream.jsonl",
+        )
+    assert stage_calls == 2
+    assert link_calls == [], f"os.link must not be called before both artifacts finish staging: {link_calls}"
+    assert list(pkt_dir.iterdir()) == [], "packet target and staging temps must be absent"
+    assert list(stream_dir.iterdir()) == []
 
 
 def test_agy_exec_doc_wrapper_aborts_on_mktemp_failure_and_accepts_full_256_kib(tmp_path):
@@ -2686,6 +2714,12 @@ def test_agy_exec_doc_wrapper_aborts_on_mktemp_failure_and_accepts_full_256_kib(
     assert res_ok.returncode == 0, res_ok.stdout + res_ok.stderr
     rec = json.loads((fake_agy.parent / "record.json").read_text(encoding="utf-8"))
     assert rec["stdin_bytes"] == 262_144
+    match = re.search(r"packet=([^;]+); stream=(\S+)", res_ok.stdout)
+    assert match, f"missing packet/stream paths in output: {res_ok.stdout}"
+    pkt_out = Path(match.group(1)).resolve()
+    stream_out = Path(match.group(2)).resolve()
+    assert pkt_out.is_file() and pkt_out.is_relative_to(tmp_path.resolve())
+    assert stream_out.is_file() and stream_out.is_relative_to(tmp_path.resolve())
 
 
 def test_agy_auto_step5_receipt_block_succeeds_and_fails_closed_against_real_helper(tmp_path):

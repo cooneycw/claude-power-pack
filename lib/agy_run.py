@@ -1581,6 +1581,7 @@ def _stage_private_temp(parent: Path, content: str) -> tuple[int, str, int, int]
     """Create, write, and flush a private 0600 sibling temp file without publishing it."""
     dir_fd = os.open(parent, os.O_RDONLY | os.O_DIRECTORY | getattr(os, "O_NOFOLLOW", 0))
     tmp_name = f".agy-run-tmp-{secrets.token_hex(8)}"
+    created = False
     try:
         fd = os.open(
             tmp_name,
@@ -1588,16 +1589,18 @@ def _stage_private_temp(parent: Path, content: str) -> tuple[int, str, int, int]
             0o600,
             dir_fd=dir_fd,
         )
+        created = True
         st = os.fstat(fd)
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
             handle.write(content)
             handle.flush()
         return dir_fd, tmp_name, st.st_dev, st.st_ino
     except BaseException:
-        try:
-            os.unlink(tmp_name, dir_fd=dir_fd)
-        except OSError:
-            pass
+        if created:
+            try:
+                os.unlink(tmp_name, dir_fd=dir_fd)
+            except OSError:
+                pass
         os.close(dir_fd)
         raise
 
