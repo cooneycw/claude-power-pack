@@ -158,6 +158,7 @@ HOME_DIR="${CPP_INSTALL_DRIFT_HOME:-${HOME:-}}"
 
 MODE="report"
 AGY_SELECTED="${CPP_INSTALL_DRIFT_AGY_SELECTED:-auto}"
+QWEN_SELECTED="${CPP_INSTALL_DRIFT_QWEN_SELECTED:-auto}"
 while [ "$#" -gt 0 ]; do
     arg="$1"
     case "$arg" in
@@ -170,11 +171,17 @@ while [ "$#" -gt 0 ]; do
             AGY_SELECTED="$1" ;;
         --agy-selected=*)
             AGY_SELECTED="${arg#--agy-selected=}" ;;
+        --qwen-selected)
+            shift
+            [ "$#" -gt 0 ] || { echo "install-drift: --qwen-selected requires auto, yes, or no" >&2; exit 2; }
+            QWEN_SELECTED="$1" ;;
+        --qwen-selected=*)
+            QWEN_SELECTED="${arg#--qwen-selected=}" ;;
         -h|--help)
             sed -n '2,93p' "$SELF" | sed 's/^# \{0,1\}//'
             exit 0 ;;
         *)
-            echo "install-drift: unknown argument '$arg' (use --quiet, --json, --list, --agy-selected)" >&2
+            echo "install-drift: unknown argument '$arg' (use --quiet, --json, --list, --agy-selected, --qwen-selected)" >&2
             exit 2 ;;
     esac
     shift
@@ -183,6 +190,12 @@ case "$AGY_SELECTED" in
     auto|yes|no) ;;
     *)
         echo "install-drift: invalid --agy-selected value '$AGY_SELECTED' (use auto, yes, or no)" >&2
+        exit 2 ;;
+esac
+case "$QWEN_SELECTED" in
+    auto|yes|no) ;;
+    *)
+        echo "install-drift: invalid --qwen-selected value '$QWEN_SELECTED' (use auto, yes, or no)" >&2
         exit 2 ;;
 esac
 
@@ -216,7 +229,9 @@ emit_skip() {
     case "$MODE" in
         quiet) : ;;
         json)
-            if [ -n "${AGY_SKILLS_JSON:-}" ]; then
+            if [ -n "${AGY_SKILLS_JSON:-}" ] && [ -n "${QWEN_SKILLS_JSON:-}" ]; then
+                printf '{"verdict":"skipped","reason":"%s","antigravity_skills":%s,"qwen_skills":%s}\n' "$reason" "$AGY_SKILLS_JSON" "$QWEN_SKILLS_JSON"
+            elif [ -n "${AGY_SKILLS_JSON:-}" ]; then
                 printf '{"verdict":"skipped","reason":"%s","antigravity_skills":%s}\n' "$reason" "$AGY_SKILLS_JSON"
             else
                 printf '{"verdict":"skipped","reason":"%s"}\n' "$reason"
@@ -240,6 +255,7 @@ import os, sys
 home, checkout = sys.argv[1], sys.argv[2]
 roots = [r for r in (
     os.path.join(home, ".gemini") if home else "",
+    os.path.join(home, ".qwen") if home else "",
     os.path.join(home, ".codex") if home else "",
     os.path.join(home, ".claude") if home else "",
     checkout,
@@ -423,6 +439,137 @@ elif [ "$AGY_SELECTED" = "yes" ] || { [ -n "$AGY_SKILLS_DIR" ] && { [ -e "$AGY_S
     AGY_SKILLS_REASON="antigravity drift reader unavailable"
     AGY_SKILLS_APPLICABLE=1
     AGY_SKILLS_JSON="{\"state\":\"unknown\",\"selected\":true,\"root\":$([ -n "$AGY_SKILLS_DIR" ] && printf '"%s"' "$(printf '%s' "$AGY_SKILLS_DIR" | sed 's/\\/\\\\/g;s/"/\\"/g')" || printf 'null'),\"revision\":\"\",\"expected_packages\":0,\"expected_members\":0,\"examined_members\":0,\"conflicts\":[],\"reason\":\"antigravity drift reader unavailable\",\"coverage\":\"antigravity-host-unexamined\"}"
+fi
+
+# Qwen Code Option B loose-skills host drift (#2078). Read-only comparison
+# against a fresh build from the same source revision via QwenAdapter; foreign
+# sibling skills stay untouched and unowned; zero validated packages is never current.
+QWEN_SKILLS_DIR="${HOME_DIR:+$HOME_DIR/.qwen/skills}"
+QWEN_SKILLS_APPLICABLE=0
+QWEN_SKILLS_STATE="not-applicable"
+QWEN_SKILLS_EXPECTED=0
+QWEN_SKILLS_EXPECTED_MEMBERS=0
+QWEN_SKILLS_EXAMINED_MEMBERS=0
+QWEN_SKILLS_CONFLICTS_COUNT=0
+QWEN_SKILLS_REVISION=""
+QWEN_SKILLS_REASON="no managed installation selected"
+QWEN_SKILLS_CONFLICT_LINES=""
+QWEN_SKILLS_JSON='{"state":"not-applicable","selected":false,"root":null,"revision":"","expected_packages":0,"expected_members":0,"examined_members":0,"conflicts":[],"reason":"no managed installation selected","coverage":"qwen-host-unexamined"}'
+if [ -n "$HOME_DIR" ] && [ -f "$CHECKOUT/scripts/qwen-skill-sync.py" ] && command -v python3 >/dev/null 2>&1; then
+    qwen_output="$(python3 -B "$CHECKOUT/scripts/qwen-skill-sync.py" --host-check \
+        --source-root "$CHECKOUT" --home "$HOME_DIR" --selected "$QWEN_SELECTED" --json 2>/dev/null)"
+    qwen_rc=$?
+    qwen_parsed="$(printf '%s' "$qwen_output" | python3 -c '
+import json, sys
+rc = int(sys.argv[1])
+root = sys.argv[2]
+req_sel = sys.argv[3]
+raw = sys.stdin.read()
+valid_states = {"current", "stale", "hand-edited", "unmanaged", "absent", "not-applicable", "unknown"}
+def require(cond):
+    if not cond:
+        raise ValueError("invalid qwen drift payload")
+def emit(obj):
+    lines = []
+    for c in obj["conflicts"][:20]:
+        pkg = c.get("package", "")
+        path = c.get("relative_path") or c.get("path") or ""
+        loc = f"{pkg}/{path}" if (pkg and path) else (pkg or path)
+        c_state = c.get("state", "")
+        c_reason = c.get("reason", "")
+        lines.append(f"{loc}: {c_state} - {c_reason}")
+    print(json.dumps(obj, sort_keys=True))
+    print(obj["state"])
+    print(obj["expected_packages"])
+    print(obj["expected_members"])
+    print(obj["examined_members"])
+    print(len(obj["conflicts"]))
+    print(obj["revision"])
+    print(obj["reason"].replace("\n", " "))
+    for ln in lines:
+        print("CONFLICT:" + ln)
+try:
+    doc = json.loads(raw)
+    require(isinstance(doc, dict))
+    rows = doc.get("results")
+    require(isinstance(rows, list) and len(rows) == 1)
+    row = rows[0]
+    require(isinstance(row, dict) and row.get("harness") == "qwen")
+    require(type(doc.get("exit_code")) is int and doc["exit_code"] == rc)
+    require(type(row.get("exit_code")) is int and row["exit_code"] == rc)
+    selected = row.get("selected")
+    require(type(selected) is bool)
+    after = row.get("after")
+    require(isinstance(after, dict))
+    state = after.get("state")
+    require(state in valid_states)
+    ep = after.get("expected_packages")
+    em = after.get("expected_members")
+    xm = after.get("examined_members")
+    conflicts = after.get("conflicts")
+    require(type(ep) is int and ep >= 0)
+    require(type(em) is int and em >= 0)
+    require(type(xm) is int and xm >= 0)
+    require(isinstance(conflicts, list))
+    rev = row.get("revision") if isinstance(row.get("revision"), str) else ""
+    reason = row.get("reason") if isinstance(row.get("reason"), str) else ""
+    cov = doc.get("coverage") if isinstance(doc.get("coverage"), str) else "qwen-host-unexamined"
+    if state == "current":
+        require(selected and rc == 0 and ep > 0 and em > 0 and xm == em and not conflicts and bool(rev.strip()))
+    elif state == "not-applicable":
+        require(not selected and rc == 5 and req_sel != "yes")
+    elif state == "unknown":
+        require(rc == 4)
+    else:
+        require(selected and rc == 1)
+    emit({
+        "state": state,
+        "selected": selected,
+        "root": root,
+        "revision": rev,
+        "expected_packages": ep,
+        "expected_members": em,
+        "examined_members": xm,
+        "conflicts": conflicts,
+        "reason": reason,
+        "coverage": cov,
+    })
+except Exception:
+    emit({
+        "state": "unknown",
+        "selected": True,
+        "root": root,
+        "revision": "",
+        "expected_packages": 0,
+        "expected_members": 0,
+        "examined_members": 0,
+        "conflicts": [],
+        "reason": f"invalid or unparseable qwen drift output (exit {rc})",
+        "coverage": "qwen-host-unexamined",
+    })
+' "$qwen_rc" "$QWEN_SKILLS_DIR" "$QWEN_SELECTED" 2>/dev/null || true)"
+    if [ -n "$qwen_parsed" ]; then
+        QWEN_SKILLS_JSON="$(printf '%s\n' "$qwen_parsed" | sed -n '1p')"
+        QWEN_SKILLS_STATE="$(printf '%s\n' "$qwen_parsed" | sed -n '2p')"
+        QWEN_SKILLS_EXPECTED="$(printf '%s\n' "$qwen_parsed" | sed -n '3p')"
+        QWEN_SKILLS_EXPECTED_MEMBERS="$(printf '%s\n' "$qwen_parsed" | sed -n '4p')"
+        QWEN_SKILLS_EXAMINED_MEMBERS="$(printf '%s\n' "$qwen_parsed" | sed -n '5p')"
+        QWEN_SKILLS_CONFLICTS_COUNT="$(printf '%s\n' "$qwen_parsed" | sed -n '6p')"
+        QWEN_SKILLS_REVISION="$(printf '%s\n' "$qwen_parsed" | sed -n '7p')"
+        QWEN_SKILLS_REASON="$(printf '%s\n' "$qwen_parsed" | sed -n '8p')"
+        QWEN_SKILLS_CONFLICT_LINES="$(printf '%s\n' "$qwen_parsed" | sed -n '9,$p' | sed 's/^CONFLICT://')"
+        [ "$QWEN_SKILLS_STATE" = "not-applicable" ] || QWEN_SKILLS_APPLICABLE=1
+    else
+        QWEN_SKILLS_STATE="unknown"
+        QWEN_SKILLS_REASON="qwen drift output parser failed"
+        QWEN_SKILLS_APPLICABLE=1
+        QWEN_SKILLS_JSON="{\"state\":\"unknown\",\"selected\":true,\"root\":\"$(printf '%s' "$QWEN_SKILLS_DIR" | sed 's/\\/\\\\/g;s/"/\\"/g')\",\"revision\":\"\",\"expected_packages\":0,\"expected_members\":0,\"examined_members\":0,\"conflicts\":[],\"reason\":\"qwen drift output parser failed\",\"coverage\":\"qwen-host-unexamined\"}"
+    fi
+elif [ "$QWEN_SELECTED" = "yes" ] || { [ -n "$QWEN_SKILLS_DIR" ] && { [ -e "$QWEN_SKILLS_DIR" ] || [ -L "$QWEN_SKILLS_DIR" ]; }; }; then
+    QWEN_SKILLS_STATE="unknown"
+    QWEN_SKILLS_REASON="qwen drift reader unavailable"
+    QWEN_SKILLS_APPLICABLE=1
+    QWEN_SKILLS_JSON="{\"state\":\"unknown\",\"selected\":true,\"root\":$([ -n "$QWEN_SKILLS_DIR" ] && printf '"%s"' "$(printf '%s' "$QWEN_SKILLS_DIR" | sed 's/\\/\\\\/g;s/"/\\"/g')" || printf 'null'),\"revision\":\"\",\"expected_packages\":0,\"expected_members\":0,\"examined_members\":0,\"conflicts\":[],\"reason\":\"qwen drift reader unavailable\",\"coverage\":\"qwen-host-unexamined\"}"
 fi
 
 PLUGINS_DIR="${HOME_DIR:+$HOME_DIR/.claude/plugins}"
@@ -998,7 +1145,7 @@ fi
 # but holds no current/stale/missing/orphaned entries at all would otherwise
 # score zero on every other term and skip-exit, silently dropping the one
 # thing this axis exists to say about that host.
-if [ "$PI_SKILLS_APPLICABLE" -eq 0 ] && [ "$AGY_SKILLS_APPLICABLE" -eq 0 ] && [ "$RETIRED" -eq 0 ] && [ "$HELPERS_TOTAL" -eq 0 ] && [ "$HELPERS_MISSING" -eq 0 ] \
+if [ "$PI_SKILLS_APPLICABLE" -eq 0 ] && [ "$AGY_SKILLS_APPLICABLE" -eq 0 ] && [ "$QWEN_SKILLS_APPLICABLE" -eq 0 ] && [ "$RETIRED" -eq 0 ] && [ "$HELPERS_TOTAL" -eq 0 ] && [ "$HELPERS_MISSING" -eq 0 ] \
    && [ "$HELPERS_ORPHANED" -eq 0 ] && [ "$HELPERS_UNLINKED" -eq 0 ] \
    && [ "$CODEX_SKILLS_CHECKED" -eq 0 ] && [ "$CODEX_SKILLS_UNEXAMINED" -eq 0 ] \
    && [ "$CLAUDE_SKILLS_MANAGED" -eq 0 ] \
@@ -1030,6 +1177,10 @@ case "$AGY_SKILLS_STATE" in
     stale|hand-edited|absent|unmanaged) VERDICT="drift" ;;
     unknown) [ "$VERDICT" = "drift" ] || VERDICT="skipped" ;;
 esac
+case "$QWEN_SKILLS_STATE" in
+    stale|hand-edited|absent|unmanaged) VERDICT="drift" ;;
+    unknown) [ "$VERDICT" = "drift" ] || VERDICT="skipped" ;;
+esac
 
 # --- Output ----------------------------------------------------------------
 retired_quiet_clause() {
@@ -1045,6 +1196,8 @@ skipped_reason() {
         printf 'Codex skills unexamined - %s' "$CODEX_SKILLS_EXPECTATION"
     elif [ "$AGY_SKILLS_STATE" = "unknown" ]; then
         printf 'Antigravity skills unknown - %s' "$AGY_SKILLS_REASON"
+    elif [ "$QWEN_SKILLS_STATE" = "unknown" ]; then
+        printf 'Qwen skills unknown - %s' "$QWEN_SKILLS_REASON"
     elif [ "$RETIRED" -eq 1 ] && [ "$CODEX_SKILLS_ORPHANED" -gt 0 ]; then
         printf 'retired marketplace surface and orphaned Codex skills'
     elif [ "$CODEX_SKILLS_ORPHANED" -gt 0 ]; then
@@ -1122,6 +1275,12 @@ if [ "$MODE" = "quiet" ]; then
         unknown)
             clauses+=("Antigravity skills NOT checked (${AGY_SKILLS_REASON}) - unchecked, not clean") ;;
     esac
+    case "$QWEN_SKILLS_STATE" in
+        stale|hand-edited|absent|unmanaged)
+            clauses+=("Qwen skills drift (${QWEN_SKILLS_STATE}; ${QWEN_SKILLS_CONFLICTS_COUNT} conflict(s)) - reconcile with cpp-host-update.py refresh") ;;
+        unknown)
+            clauses+=("Qwen skills NOT checked (${QWEN_SKILLS_REASON}) - unchecked, not clean") ;;
+    esac
     if [ "$RETIRED" -eq 1 ]; then
         clauses+=("$(retired_quiet_clause)")
     fi
@@ -1150,7 +1309,7 @@ json_escape() {
 
 if [ "$MODE" = "json" ]; then
     printf '{"verdict":"%s",' "$VERDICT"
-    printf '"pi_skills":%s,"antigravity_skills":%s,"coverage":"legacy installs plus pi file snapshot and Antigravity Option B skills; runtime effectiveness unknown",' "$PI_SKILLS_JSON" "$AGY_SKILLS_JSON"
+    printf '"pi_skills":%s,"antigravity_skills":%s,"qwen_skills":%s,"coverage":"legacy installs plus pi file snapshot, Antigravity and Qwen Option B skills; runtime effectiveness unknown",' "$PI_SKILLS_JSON" "$AGY_SKILLS_JSON" "$QWEN_SKILLS_JSON"
     if [ "$VERDICT" = "skipped" ]; then
         printf '"reason":"%s",' "$(json_escape "$(skipped_reason)")"
     fi
@@ -1318,6 +1477,22 @@ case "$AGY_SKILLS_STATE" in
 esac
 
 echo ""
+echo "  qwen skills ${QWEN_SKILLS_DIR:-<none>}"
+case "$QWEN_SKILLS_STATE" in
+    current)
+        echo "    current: ${QWEN_SKILLS_EXPECTED} expected package(s), ${QWEN_SKILLS_EXAMINED_MEMBERS}/${QWEN_SKILLS_EXPECTED_MEMBERS} members verified (${QWEN_SKILLS_REVISION:0:8})" ;;
+    not-applicable)
+        echo "    not installed or unselected (Option B loose skills root)" ;;
+    unknown)
+        echo "    UNKNOWN: ${QWEN_SKILLS_REASON:-unknown reason} (unchecked, not clean)" ;;
+    *)
+        echo "    DRIFT (${QWEN_SKILLS_STATE}): ${QWEN_SKILLS_CONFLICTS_COUNT} conflict(s), expected ${QWEN_SKILLS_EXPECTED} package(s), examined ${QWEN_SKILLS_EXAMINED_MEMBERS}/${QWEN_SKILLS_EXPECTED_MEMBERS} members"
+        if [ -n "$QWEN_SKILLS_CONFLICT_LINES" ]; then
+            printf '%s\n' "$QWEN_SKILLS_CONFLICT_LINES" | sed 's/^/      - /'
+        fi ;;
+esac
+
+echo ""
 echo "  checkout provenance"
 case "$TOOLCHAIN_VERDICT" in
     current)
@@ -1374,6 +1549,10 @@ case "$VERDICT" in
             stale|hand-edited|absent|unmanaged)
                 echo "Reconcile Antigravity skills with scripts/cpp-host-update.py refresh --source-root ${CHECKOUT} --select antigravity." ;;
         esac
+        case "$QWEN_SKILLS_STATE" in
+            stale|hand-edited|absent|unmanaged)
+                echo "Reconcile Qwen skills with scripts/cpp-host-update.py refresh --source-root ${CHECKOUT} --select qwen." ;;
+        esac
         echo "INSTALL_DRIFT: drift" ;;
     ok)
         # NAME ONLY WHAT WAS ACTUALLY COMPARED. "CPP-marked Claude skills match"
@@ -1395,6 +1574,9 @@ case "$VERDICT" in
         fi
         if [ "$AGY_SKILLS_STATE" = "current" ]; then
             ok_subjects="$ok_subjects and ${AGY_SKILLS_EXPECTED} Antigravity skill(s)"
+        fi
+        if [ "$QWEN_SKILLS_STATE" = "current" ]; then
+            ok_subjects="$ok_subjects and ${QWEN_SKILLS_EXPECTED} Qwen skill(s)"
         fi
         echo "install-drift: $ok_subjects match the checkout."
         if [ "$CLAUDE_SKILLS_UNANSWERED" -eq 1 ]; then

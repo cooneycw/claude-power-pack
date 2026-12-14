@@ -1835,17 +1835,29 @@ def _prepare_agy_source(source: Path, tmp_path: Path, shape: str = "regular") ->
         return proc.stdout.strip()
 
     dirty = False
-    for rel in ("scripts/antigravity-skill-sync.py", "scripts/install-drift.sh"):
+    for rel, mode in (
+        ("scripts/antigravity-skill-sync.py", 0o755),
+        ("scripts/qwen-skill-sync.py", 0o755),
+        ("scripts/install-drift.sh", 0o755),
+        ("lib/host_update/qwen.py", 0o644),
+    ):
         src_bytes = (ROOT / rel).read_bytes()
         dst = source / rel
         if not dst.exists() or dst.read_bytes() != src_bytes:
             dst.write_bytes(src_bytes)
-            dst.chmod(0o755)
+            dst.chmod(mode)
             dirty = True
     if dirty:
-        _git(source, "add", "scripts/antigravity-skill-sync.py", "scripts/install-drift.sh")
+        _git(
+            source,
+            "add",
+            "scripts/antigravity-skill-sync.py",
+            "scripts/qwen-skill-sync.py",
+            "scripts/install-drift.sh",
+            "lib/host_update/qwen.py",
+        )
         _git(source, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
-             "commit", "-qm", "sync agy drift scripts")
+             "commit", "-qm", "sync agy and qwen drift scripts")
     if shape == "linked":
         linked = tmp_path / "linked-checkout"
         _git(source, "worktree", "add", "--quiet", "--detach", str(linked), "HEAD")
@@ -2582,3 +2594,83 @@ def test_agy_option_b_tmpdir_inside_managed_package_causes_no_false_drift(
     assert fail_doc["results"][0]["after"]["state"] == "unknown"
     assert managed_pkg.stat().st_mtime_ns == before_mtime_ns, "cwd=boot was probed when no safe scratch existed"
 
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git is required")
+def test_qwen_skills_arm_reports_not_applicable_absent_current_hand_edited_and_unknown(
+    source: Path, tmp_path: Path
+):
+    """#2078 Slice 3: install-drift.sh Qwen Option B skills arm matches AGY drift semantics."""
+    checkout = _prepare_agy_source(source, tmp_path)
+    home = tmp_path / "home"
+    home.mkdir()
+    _install_helpers(checkout, home)
+    ext_cwd = tmp_path / "outside"
+    ext_cwd.mkdir()
+
+    # 1. Unselected & absent -> not-applicable
+    unselected = _run_from_cwd(checkout, home, ext_cwd, "--json")
+    assert unselected.returncode == 0, unselected.stderr
+    unselected_doc = json.loads(unselected.stdout)
+    assert unselected_doc["verdict"] == "ok", unselected_doc
+    assert unselected_doc["qwen_skills"]["state"] == "not-applicable"
+    assert unselected_doc["qwen_skills"]["selected"] is False
+
+    # 2. Explicitly selected while absent -> drift (absent)
+    selected = _run_from_cwd(checkout, home, ext_cwd, "--json", "--qwen-selected", "yes")
+    assert selected.returncode == 0, selected.stderr
+    selected_doc = json.loads(selected.stdout)
+    assert selected_doc["verdict"] == "drift"
+    assert selected_doc["qwen_skills"]["state"] == "absent"
+    assert selected_doc["qwen_skills"]["selected"] is True
+    assert selected_doc["qwen_skills"]["expected_packages"] > 0
+
+    # 3. Refresh Qwen skills via QwenAdapter -> install-drift reports current & ok
+    from lib.disposable_git import isolated_git_environment
+    from lib.host_update.host import run_host
+    from lib.host_update.models import Request, Revision
+    from lib.host_update.qwen import QwenAdapter
+
+    head = subprocess.run(
+        ["git", "-C", str(checkout), "rev-parse", "HEAD"],
+        capture_output=True,
+        text=True,
+        env=isolated_git_environment(),
+        check=True,
+    ).stdout.strip()
+    report = run_host((QwenAdapter(home=home, selected=True),), Request(Revision(head, checkout)))
+    assert report.exit_code == 0, report
+
+    current = _run_from_cwd(checkout, home, ext_cwd, "--json")
+    assert current.returncode == 0, current.stderr
+    current_doc = json.loads(current.stdout)
+    assert current_doc["verdict"] == "ok", current_doc
+    assert current_doc["qwen_skills"]["state"] == "current"
+    assert current_doc["qwen_skills"]["expected_packages"] > 0
+    assert (
+        current_doc["qwen_skills"]["examined_members"]
+        == current_doc["qwen_skills"]["expected_members"]
+    )
+
+    report_proc = _run_from_cwd(checkout, home, ext_cwd)
+    assert report_proc.returncode == 0
+    assert "INSTALL_DRIFT: ok" in report_proc.stdout
+    assert "Qwen skill(s)" in report_proc.stdout
+
+    # 4. Hand-edit a managed Qwen skill -> install-drift reports drift (hand-edited)
+    edited_skill = home / ".qwen" / "skills" / "boot" / "SKILL.md"
+    assert edited_skill.is_file()
+    edited_skill.write_text(
+        edited_skill.read_text(encoding="utf-8") + "\n# hand edit\n",
+        encoding="utf-8",
+    )
+    drifted = _run_from_cwd(checkout, home, ext_cwd, "--json")
+    assert drifted.returncode == 0, drifted.stderr
+    drifted_doc = json.loads(drifted.stdout)
+    assert drifted_doc["verdict"] == "drift", drifted_doc
+    assert drifted_doc["qwen_skills"]["state"] == "hand-edited"
+    assert len(drifted_doc["qwen_skills"]["conflicts"]) >= 1
+
+    # 5. Quiet output names Qwen skills drift
+    quiet_proc = _run_from_cwd(checkout, home, ext_cwd, "--quiet")
+    assert quiet_proc.returncode == 0
+    assert "Qwen skills drift (hand-edited" in quiet_proc.stdout

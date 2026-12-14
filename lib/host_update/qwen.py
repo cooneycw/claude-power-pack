@@ -6,11 +6,16 @@ access, O_NOFOLLOW prefix confinement, and foreign sibling preservation.
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping
+from typing import TYPE_CHECKING, Any
 
 from .antigravity import yaml_module
 from .host import CopyAdapter
 from .models import AdapterError, State
 from .source import home_protected_roots
+
+if TYPE_CHECKING:
+    from lib.qwen_mcp import QwenMcpReport
 
 
 class QwenAdapter(CopyAdapter):
@@ -64,3 +69,42 @@ class QwenAdapter(CopyAdapter):
                 protected=(revision.snapshot_root, *home_protected_roots(self.home), policy.install_root),
             )
         return self._build
+
+    def mcp_check(
+        self,
+        *,
+        desired: Mapping[str, Mapping[str, Any]] | None = None,
+        selected: bool | None = None,
+        lock_timeout: float = 5.0,
+    ) -> QwenMcpReport:
+        """Read-only Qwen global MCP config drift check under the adapter's home and deferrals."""
+        from lib.qwen_mcp import check_qwen_mcp, default_desired_servers
+
+        specs = default_desired_servers() if desired is None else desired
+        is_selected = bool(self.selected) if selected is None else selected
+        return check_qwen_mcp(
+            self.home,
+            specs,
+            selected=is_selected,
+            deferred=self.deferred,
+            lock_timeout=lock_timeout,
+        )
+
+    def mcp_merge(
+        self,
+        *,
+        desired: Mapping[str, Mapping[str, Any]] | None = None,
+        adopt: frozenset[str] = frozenset(),
+        lock_timeout: float = 5.0,
+    ) -> QwenMcpReport:
+        """Option B key-scoped Qwen global MCP merge under the adapter's home and deferrals."""
+        from lib.qwen_mcp import default_desired_servers, merge_qwen_mcp
+
+        specs = default_desired_servers() if desired is None else desired
+        return merge_qwen_mcp(
+            self.home,
+            specs,
+            adopt=frozenset(adopt),
+            deferred=self.deferred,
+            lock_timeout=lock_timeout,
+        )
