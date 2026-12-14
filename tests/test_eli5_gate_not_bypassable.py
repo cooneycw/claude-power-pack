@@ -56,6 +56,7 @@ GATE_SURFACES = (
     "codex/auto.md",
     "qwen/auto.md",
     "gemma/auto.md",
+    "agy/auto.md",
 )
 
 #: Every removed channel, as it would appear if someone reinstated it.
