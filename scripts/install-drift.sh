@@ -460,12 +460,14 @@ if [ -n "$HOME_DIR" ] && [ -f "$CHECKOUT/scripts/qwen-skill-sync.py" ] && comman
         --source-root "$CHECKOUT" --home "$HOME_DIR" --selected "$QWEN_SELECTED" --json 2>/dev/null)"
     qwen_rc=$?
     qwen_parsed="$(printf '%s' "$qwen_output" | python3 -c '
-import json, math, sys
+import json, math, re, sys
 rc = int(sys.argv[1])
 root = sys.argv[2]
 req_sel = sys.argv[3]
 raw = sys.stdin.read()
 valid_states = {"current", "stale", "hand-edited", "unmanaged", "absent", "not-applicable", "unknown"}
+valid_verified_cov = {"qwen-topic-and-command-build", "qwen-topic-build-only"}
+hex_rev_re = re.compile(r"^[0-9a-fA-F]{7,64}$")
 def require(cond):
     if not cond:
         raise ValueError("invalid qwen drift payload")
@@ -533,6 +535,7 @@ try:
     require(type(xm) is int and xm >= 0)
     require(isinstance(conflicts, list))
     require(all(isinstance(c, dict) for c in conflicts))
+    top_rev = doc.get("revision")
     rev = row.get("revision") if isinstance(row.get("revision"), str) else ""
     reason = row.get("reason") if isinstance(row.get("reason"), str) else ""
     cov = doc.get("coverage") if isinstance(doc.get("coverage"), str) else "qwen-host-unexamined"
@@ -541,7 +544,18 @@ try:
     elif req_sel == "no":
         require(state in ("not-applicable", "unknown") and (state == "unknown" or selected is False))
     if state == "current":
-        require(selected and rc == 0 and ep > 0 and em >= ep and xm == em and not conflicts and bool(rev.strip()))
+        require(
+            selected
+            and rc == 0
+            and ep > 0
+            and em >= ep
+            and xm == em
+            and not conflicts
+            and isinstance(top_rev, str)
+            and top_rev == rev
+            and hex_rev_re.fullmatch(rev) is not None
+            and cov in valid_verified_cov
+        )
     elif state == "not-applicable":
         require(not selected and rc == 5 and req_sel != "yes")
     elif state == "unknown":
@@ -563,7 +577,7 @@ try:
 except Exception:
     emit({
         "state": "unknown",
-        "selected": True,
+        "selected": req_sel != "no",
         "root": root,
         "revision": "",
         "expected_packages": 0,
@@ -586,12 +600,14 @@ except Exception:
         QWEN_SKILLS_CONFLICT_LINES="$(printf '%s\n' "$qwen_parsed" | sed -n '9,$p' | sed 's/^CONFLICT://')"
         [ "$QWEN_SKILLS_STATE" = "not-applicable" ] || QWEN_SKILLS_APPLICABLE=1
     else
+        qwen_fallback_sel="true"
+        [ "$QWEN_SELECTED" = "no" ] && qwen_fallback_sel="false"
         QWEN_SKILLS_STATE="unknown"
         QWEN_SKILLS_REASON="qwen drift output parser failed"
         QWEN_SKILLS_APPLICABLE=1
-        QWEN_SKILLS_JSON="{\"state\":\"unknown\",\"selected\":true,\"root\":\"$(printf '%s' "$QWEN_SKILLS_DIR" | sed 's/\\/\\\\/g;s/"/\\"/g')\",\"revision\":\"\",\"expected_packages\":0,\"expected_members\":0,\"examined_members\":0,\"conflicts\":[],\"reason\":\"qwen drift output parser failed\",\"coverage\":\"qwen-host-unexamined\"}"
+        QWEN_SKILLS_JSON="{\"state\":\"unknown\",\"selected\":${qwen_fallback_sel},\"root\":\"$(printf '%s' "$QWEN_SKILLS_DIR" | sed 's/\\/\\\\/g;s/"/\\"/g')\",\"revision\":\"\",\"expected_packages\":0,\"expected_members\":0,\"examined_members\":0,\"conflicts\":[],\"reason\":\"qwen drift output parser failed\",\"coverage\":\"qwen-host-unexamined\"}"
     fi
-elif [ "$QWEN_SELECTED" = "yes" ] || { [ -n "$QWEN_SKILLS_DIR" ] && { [ -e "$QWEN_SKILLS_DIR" ] || [ -L "$QWEN_SKILLS_DIR" ]; }; }; then
+elif [ "$QWEN_SELECTED" != "no" ] && { [ "$QWEN_SELECTED" = "yes" ] || { [ -n "$QWEN_SKILLS_DIR" ] && { [ -e "$QWEN_SKILLS_DIR" ] || [ -L "$QWEN_SKILLS_DIR" ]; }; }; }; then
     QWEN_SKILLS_STATE="unknown"
     QWEN_SKILLS_REASON="qwen drift reader unavailable"
     QWEN_SKILLS_APPLICABLE=1

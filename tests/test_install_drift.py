@@ -2684,7 +2684,8 @@ def test_qwen_skills_arm_reports_not_applicable_absent_current_hand_edited_and_u
             json.dumps(
                 {
                     "exit_code": 0,
-                    "coverage": "qwen-host-verified",
+                    "revision": "abc1234",
+                    "coverage": "qwen-topic-and-command-build",
                     "results": [
                         {
                             "harness": "qwen",
@@ -2709,7 +2710,7 @@ def test_qwen_skills_arm_reports_not_applicable_absent_current_hand_edited_and_u
         (
             "duplicate-contradictory-state",
             (
-                '{"exit_code": 0, "coverage": "qwen-host-verified", "results": [{'
+                '{"exit_code": 0, "revision": "abc1234", "coverage": "qwen-topic-and-command-build", "results": [{'
                 '"harness": "qwen", "selected": true, "exit_code": 0, "revision": "abc1234", "reason": "", '
                 '"after": {"state": "hand-edited", "state": "current", '
                 '"expected_packages": 31, "expected_members": 45, "examined_members": 45, "conflicts": []}}]}'
@@ -2720,7 +2721,8 @@ def test_qwen_skills_arm_reports_not_applicable_absent_current_hand_edited_and_u
         (
             "non-standard-nan",
             (
-                '{"exit_code": 0, "coverage": "qwen-host-verified", "extra": NaN, "results": [{'
+                '{"exit_code": 0, "revision": "abc1234", "coverage": "qwen-topic-and-command-build", '
+                '"extra": NaN, "results": [{'
                 '"harness": "qwen", "selected": true, "exit_code": 0, "revision": "abc1234", "reason": "", '
                 '"after": {"state": "current", '
                 '"expected_packages": 31, "expected_members": 45, "examined_members": 45, "conflicts": []}}]}'
@@ -2733,7 +2735,8 @@ def test_qwen_skills_arm_reports_not_applicable_absent_current_hand_edited_and_u
             json.dumps(
                 {
                     "exit_code": 0,
-                    "coverage": "qwen-host-verified",
+                    "revision": "abc1234",
+                    "coverage": "qwen-topic-and-command-build",
                     "results": [
                         {
                             "harness": "qwen",
@@ -2755,12 +2758,68 @@ def test_qwen_skills_arm_reports_not_applicable_absent_current_hand_edited_and_u
             0,
             ("--qwen-selected", "no"),
         ),
+        (
+            "contradictory-top-vs-row-revision",
+            json.dumps(
+                {
+                    "exit_code": 0,
+                    "revision": "1111111",
+                    "coverage": "qwen-topic-and-command-build",
+                    "results": [
+                        {
+                            "harness": "qwen",
+                            "selected": True,
+                            "exit_code": 0,
+                            "revision": "2222222",
+                            "reason": "",
+                            "after": {
+                                "state": "current",
+                                "expected_packages": 31,
+                                "expected_members": 45,
+                                "examined_members": 45,
+                                "conflicts": [],
+                            },
+                        }
+                    ],
+                }
+            ),
+            0,
+            (),
+        ),
+        (
+            "unexamined-coverage-with-current",
+            json.dumps(
+                {
+                    "exit_code": 0,
+                    "revision": "abc1234",
+                    "coverage": "qwen-host-unexamined",
+                    "results": [
+                        {
+                            "harness": "qwen",
+                            "selected": True,
+                            "exit_code": 0,
+                            "revision": "abc1234",
+                            "reason": "",
+                            "after": {
+                                "state": "current",
+                                "expected_packages": 31,
+                                "expected_members": 45,
+                                "examined_members": 45,
+                                "conflicts": [],
+                            },
+                        }
+                    ],
+                }
+            ),
+            0,
+            (),
+        ),
     ],
 )
 def test_qwen_option_b_invalid_evidence_fails_closed_under_pythonoptimize(
     tmp_path: Path, case_name: str, raw_json: str, rc: int, extra_args: tuple[str, ...]
 ) -> None:
-    """Codex Pass 1 F2: under PYTHONOPTIMIZE=1, bad counts, duplicate keys, NaN, and selection conflict fail closed."""
+    """Codex Pass 1 F2 + Pass 2 F3: bad counts, duplicate keys, NaN, rev mismatch, unexamined cov fail closed."""
     checkout = _make_checkout(tmp_path / f"checkout-{case_name}")
     home = tmp_path / f"home-{case_name}"
     home.mkdir()
@@ -2798,3 +2857,56 @@ def test_qwen_option_b_invalid_evidence_fails_closed_under_pythonoptimize(
         check=False,
     )
     assert "INSTALL_DRIFT: ok" not in report_proc.stdout
+
+
+def test_qwen_explicit_deselection_preserved_on_reader_unavailable_and_malformed_output(
+    tmp_path: Path,
+) -> None:
+    """Codex Pass 2 F4: --qwen-selected no never flips to selected=true on reader absence or malformed output."""
+    # 1. Existing ~/.qwen/skills + reader unavailable + --qwen-selected no -> not-applicable, selected=false
+    checkout_missing = _make_checkout(tmp_path / "checkout-missing")
+    home_missing = tmp_path / "home-missing"
+    (home_missing / ".qwen" / "skills").mkdir(parents=True)
+    env_missing = {
+        "PATH": os.environ["PATH"],
+        "HOME": str(home_missing),
+        "CPP_INSTALL_DRIFT_HOME": str(home_missing),
+        "CPP_INSTALL_DRIFT_CHECKOUT": str(checkout_missing),
+    }
+    proc_missing = subprocess.run(
+        ["bash", str(SCRIPT), "--json", "--qwen-selected", "no"],
+        env=env_missing,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc_missing.returncode == 0, proc_missing.stderr
+    doc_missing = json.loads(proc_missing.stdout)
+    assert doc_missing["qwen_skills"]["state"] == "not-applicable", doc_missing
+    assert doc_missing["qwen_skills"]["selected"] is False, doc_missing
+    assert doc_missing["verdict"] == "ok", doc_missing
+
+    # 2. Reader present but returns malformed JSON + --qwen-selected no -> selected stays False
+    checkout_bad = _make_checkout(tmp_path / "checkout-bad")
+    home_bad = tmp_path / "home-bad"
+    (home_bad / ".qwen" / "skills").mkdir(parents=True)
+    fake_sync = checkout_bad / "scripts" / "qwen-skill-sync.py"
+    fake_sync.write_text("import sys\nprint('{not-json')\nsys.exit(1)\n", encoding="utf-8")
+    fake_sync.chmod(0o755)
+    env_bad = {
+        "PATH": os.environ["PATH"],
+        "HOME": str(home_bad),
+        "CPP_INSTALL_DRIFT_HOME": str(home_bad),
+        "CPP_INSTALL_DRIFT_CHECKOUT": str(checkout_bad),
+    }
+    proc_bad = subprocess.run(
+        ["bash", str(SCRIPT), "--json", "--qwen-selected", "no"],
+        env=env_bad,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc_bad.returncode == 0, proc_bad.stderr
+    doc_bad = json.loads(proc_bad.stdout)
+    assert doc_bad["qwen_skills"]["state"] == "unknown", doc_bad
+    assert doc_bad["qwen_skills"]["selected"] is False, doc_bad

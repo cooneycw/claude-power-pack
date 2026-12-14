@@ -590,3 +590,80 @@ def test_merge_preserves_foreign_high_precision_and_subnormal_floats(tmp_path: P
     assert '"foreignTiny": 1e-400' in raw_after
     assert '"customWeight": 0.1234567890123456789' in raw_after
     assert '"customEpsilon": 1e-400' in raw_after
+
+
+def test_contradictory_ownership_transport_fails_closed_before_any_merge_mutation(tmp_path: Path):
+    """Codex Pass 2 F1: contradictory ledger transport aborts merge with ZERO writes to settings or ledger."""
+    desired = default_desired_servers(env={})
+
+    for case_name, updated_desired in (
+        (
+            "changed-second-opinion",
+            {
+                **desired,
+                "second-opinion": {"httpUrl": "https://updated.example.invalid/mcp"},
+            },
+        ),
+        (
+            "changed-playwright",
+            {
+                **desired,
+                "playwright": {"command": "npx", "args": ["-y", "@playwright/mcp@2.0.0"]},
+            },
+        ),
+    ):
+        home = tmp_path / case_name
+        home.mkdir()
+        init_res = merge_qwen_mcp(home, desired)
+        assert init_res.exit_code == EXIT_CURRENT
+
+        settings_path = home / ".qwen" / "settings.json"
+        ledger_path = home / ".qwen" / ".cpp-managed" / "mcp-ownership.json"
+        ledger_doc = json.loads(ledger_path.read_text(encoding="utf-8"))
+        ledger_doc["entries"]["playwright"]["transport"] = "streamable-http"
+        ledger_path.write_text(json.dumps(ledger_doc, sort_keys=True, indent=2) + "\n", encoding="utf-8")
+        ledger_path.chmod(0o600)
+
+        before_settings = settings_path.read_bytes()
+        before_ledger = ledger_path.read_bytes()
+
+        res = merge_qwen_mcp(home, updated_desired)
+        assert res.exit_code == EXIT_UNKNOWN, (case_name, res)
+        assert res.verdict == "unknown", (case_name, res)
+        assert settings_path.read_bytes() == before_settings, f"{case_name}: settings.json mutated!"
+        assert ledger_path.read_bytes() == before_ledger, f"{case_name}: mcp-ownership.json mutated!"
+
+
+def test_large_integer_server_timeout_returns_structured_refusal_without_traceback(tmp_path: Path):
+    """Codex Pass 2 F2: 10**400 server timeout produces structured exit-1 JSON report with no OverflowError."""
+    huge_int = "1" + ("0" * 400)
+
+    # 1. Huge integer timeout in existing settings.json -> check returns structured exit 1, zero traceback
+    home_cfg = tmp_path / "home-cfg"
+    (home_cfg / ".qwen").mkdir(parents=True)
+    (home_cfg / ".qwen" / "settings.json").write_text(
+        '{"$version": 4, "mcpServers": {"second-opinion": {"httpUrl": "http://127.0.0.1:8080/mcp", "timeout": '
+        + huge_int
+        + '}}}\n',
+        encoding="utf-8",
+    )
+    chk = _run_cli("--check", "--home", str(home_cfg), "--json")
+    assert chk.returncode == EXIT_DRIFT, chk.stdout + chk.stderr
+    assert "Traceback" not in chk.stderr
+    assert "OverflowError" not in chk.stderr
+    assert json.loads(chk.stdout)["verdict"] == "unsupported-transport"
+
+    # 2. Huge integer timeout in --spec-json -> merge returns structured exit 1, zero traceback, zero FS writes
+    home_spec = tmp_path / "home-spec"
+    home_spec.mkdir()
+    spec_file = tmp_path / "huge-timeout-spec.json"
+    spec_file.write_text(
+        '{"second-opinion": {"httpUrl": "http://127.0.0.1:8080/mcp", "timeout": ' + huge_int + "}}\n",
+        encoding="utf-8",
+    )
+    mrg = _run_cli("--merge", "--home", str(home_spec), "--spec-json", str(spec_file), "--json")
+    assert mrg.returncode == EXIT_DRIFT, mrg.stdout + mrg.stderr
+    assert "Traceback" not in mrg.stderr
+    assert "OverflowError" not in mrg.stderr
+    assert json.loads(mrg.stdout)["verdict"] == "unsupported-transport"
+    assert not (home_spec / ".qwen").exists()

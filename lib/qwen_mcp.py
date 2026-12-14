@@ -45,6 +45,7 @@ EXIT_NOT_APPLICABLE = 5
 MAX_CONFIG_BYTES = 4 * 1024 * 1024
 MAX_JSON_DEPTH = 64
 MAX_LOCK_TIMEOUT = 3600.0
+MAX_SERVER_TIMEOUT = 86_400_000
 
 DEFAULT_SECOND_OPINION_URL = "http://127.0.0.1:8080"
 _SAFE_CMD = re.compile(r"[A-Za-z0-9._-]+")
@@ -374,19 +375,22 @@ def redact_server_entry(entry: object) -> str:
 def _validate_optional_common_fields(entry: Mapping[str, Any]) -> str | None:
     timeout = entry.get("timeout")
     if timeout is not None:
+        if isinstance(timeout, bool):
+            return "'timeout' must be a positive finite number"
         if isinstance(timeout, _RawJsonFloat):
-            if not timeout.value.is_finite() or timeout.value <= 0:
-                return "'timeout' must be a positive number"
+            if not timeout.value.is_finite() or timeout.value <= 0 or timeout.value > MAX_SERVER_TIMEOUT:
+                return "'timeout' must be a positive finite number"
         elif isinstance(timeout, Decimal):
-            if not timeout.is_finite() or timeout <= 0:
-                return "'timeout' must be a positive number"
-        elif (
-            isinstance(timeout, bool)
-            or not isinstance(timeout, (int, float))
-            or not math.isfinite(timeout)
-            or timeout <= 0
-        ):
-            return "'timeout' must be a positive number"
+            if not timeout.is_finite() or timeout <= 0 or timeout > MAX_SERVER_TIMEOUT:
+                return "'timeout' must be a positive finite number"
+        elif isinstance(timeout, int):
+            if timeout <= 0 or timeout > MAX_SERVER_TIMEOUT:
+                return "'timeout' must be a positive finite number"
+        elif isinstance(timeout, float):
+            if not math.isfinite(timeout) or timeout <= 0 or timeout > MAX_SERVER_TIMEOUT:
+                return "'timeout' must be a positive finite number"
+        else:
+            return "'timeout' must be a positive finite number"
     trust = entry.get("trust")
     if trust is not None and not isinstance(trust, bool):
         return "'trust' must be a boolean"
@@ -895,6 +899,25 @@ def _write_backup(config_fd: int, raw: bytes, *, source_mode: int | None = None)
         os.close(managed_fd)
 
 
+def _validate_existing_ownership_consistency(
+    actual_servers: Mapping[str, Any],
+    owned: Mapping[str, Mapping[str, str]],
+) -> None:
+    """Fail closed before any mutation if the ownership ledger disagrees with settings.json."""
+    for name, entry in owned.items():
+        if name not in actual_servers:
+            continue
+        actual = actual_servers[name]
+        if not isinstance(actual, dict):
+            continue
+        actual_transport, _ = classify_transport(actual)
+        if actual_transport == "unsupported-transport":
+            continue
+        actual_sha = canonical_entry_sha256(actual)
+        if actual_sha == entry["sha256"] and entry["transport"] != actual_transport:
+            raise McpConfigUnknown("mcp-ownership.json: recorded transport disagrees with settings.json")
+
+
 def _extract_mcp_servers(doc: Mapping[str, Any]) -> tuple[dict[str, Any], int]:
     foreign_top_count = sum(1 for k in doc if k != "mcpServers")
     if "mcpServers" not in doc:
@@ -1092,6 +1115,7 @@ def check_qwen_mcp(
                 )
             doc: dict[str, Any] = {} if raw_cfg is None else _parse_json_object(raw_cfg, "settings.json")
             actual_servers, foreign_top_count = _extract_mcp_servers(doc)
+            _validate_existing_ownership_consistency(actual_servers, owned)
             statuses, foreign_count = _evaluate_servers(actual_servers, desired, owned)
             verdict, code = _aggregate_verdict(statuses)
             return QwenMcpReport(
@@ -1147,6 +1171,7 @@ def merge_qwen_mcp(
                 owned = _read_ownership(config_fd)
                 doc = {} if raw_cfg is None else _parse_json_object(raw_cfg, "settings.json")
                 actual_servers, foreign_top_count = _extract_mcp_servers(doc)
+                _validate_existing_ownership_consistency(actual_servers, owned)
 
                 new_servers = dict(actual_servers)
                 new_owned = dict(owned)
