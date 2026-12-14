@@ -58,9 +58,17 @@ EXEC_REQUESTED_MODE = "auto"
 EXEC_NETWORK_POSTURE = "unrestricted (exec)"
 PROVENANCE = "unattested"
 DEFAULT_EXEC_TIMEOUT_SECONDS = 900
-MAX_EXEC_PROMPT_BYTES = 256_000
+MAX_EXEC_PROMPT_BYTES = 256 * 1024  # 256 KiB (262,144 bytes)
 MAX_EXEC_STDOUT_BYTES = 16 * 1024 * 1024
 MAX_EXEC_STDERR_BYTES = 256 * 1024
+_VERSION_TOKEN_RE = re.compile(r"\A[0-9]+(?:\.[0-9]+){1,3}(?:[-+][A-Za-z0-9.-]{1,32})?\Z")
+_VALID_AUTH_STATES = frozenset({
+    "signed_in",
+    "not_signed_in",
+    "plan_selection_required",
+    "unavailable",
+    "error",
+})
 WEB_TOOLS = frozenset({
     "search_web",
     "read_url_content",
@@ -268,9 +276,30 @@ def _reject_non_standard_json_constant(token: str) -> Any:
     raise ValueError(f"non-standard JSON constant {token!r}")
 
 
+def _strict_parse_float(token: str) -> float:
+    value = float(token)
+    if not math.isfinite(value):
+        raise ValueError(f"non-finite JSON float {token!r}")
+    return value
+
+
+def _strict_object_pairs_hook(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    obj: dict[str, Any] = {}
+    for key, val in pairs:
+        if key in obj:
+            raise ValueError(f"duplicate JSON object key {key!r}")
+        obj[key] = val
+    return obj
+
+
 def strict_json_loads(raw: str) -> Any:
-    """Decode strict RFC 8259 JSON, rejecting NaN/Infinity/-Infinity."""
-    return json.loads(raw, parse_constant=_reject_non_standard_json_constant)
+    """Decode strict RFC 8259 JSON, rejecting NaN/Infinity, overflow floats, and duplicate keys."""
+    return json.loads(
+        raw,
+        parse_constant=_reject_non_standard_json_constant,
+        parse_float=_strict_parse_float,
+        object_pairs_hook=_strict_object_pairs_hook,
+    )
 
 
 @dataclass
@@ -336,10 +365,17 @@ def check_version(agy: str, env: dict[str, str], cwd: Path) -> str:
     except OSError:
         raise Refused("agy --version could not be executed") from None
     version = (out.stdout or b"").decode("utf-8", errors="replace").strip()
-    if out.returncode != 0 or version != AGY_PINNED_VERSION:
-        raise Refused(f"agy version {version or '<none>'!r} is not the pinned "
-                      f"{AGY_PINNED_VERSION}; refusing an unmeasured CLI")
-    return version
+    if out.returncode == 0 and version == AGY_PINNED_VERSION:
+        return version
+    if _VERSION_TOKEN_RE.fullmatch(version):
+        raise Refused(
+            f"agy version {version!r} is not the pinned {AGY_PINNED_VERSION}; "
+            "refusing an unmeasured CLI"
+        )
+    raise Refused(
+        f"agy --version output is malformed or unrecognised "
+        f"(expected pinned {AGY_PINNED_VERSION}; raw output omitted)"
+    )
 
 
 def _classify_auth_prompt(text: str) -> str | None:
@@ -828,10 +864,34 @@ def _signal_process_group(proc: subprocess.Popen[bytes], sig: int) -> None:
         pass
 
 
+@dataclass
+class _BoundedPipeBuffer:
+    """Bounded byte accumulator that drains excess bytes without retaining them."""
+
+    limit: int | None = None
+    chunks: list[bytes] = field(default_factory=list)
+    total_bytes: int = 0
+    overflow: bool = False
+
+    def append(self, chunk: bytes) -> bool:
+        """Record chunk if within cap; return False on overflow (bytes are dropped)."""
+        if self.overflow:
+            return False
+        if self.limit is not None and self.total_bytes + len(chunk) > self.limit:
+            self.overflow = True
+            return False
+        self.total_bytes += len(chunk)
+        self.chunks.append(chunk)
+        return True
+
+    def getvalue(self) -> bytes:
+        return b"".join(self.chunks)
+
+
 def _drain_pipes(
     sel: selectors.BaseSelector,
-    stdout_chunks: list[bytes],
-    stderr_chunks: list[bytes],
+    stdout_chunks: list[bytes] | _BoundedPipeBuffer,
+    stderr_chunks: list[bytes] | _BoundedPipeBuffer,
     *,
     timeout: float,
     proc: subprocess.Popen[bytes] | None = None,
@@ -860,10 +920,8 @@ def _drain_pipes(
             if not chunk:
                 sel.unregister(key.fileobj)
                 continue
-            if key.data == "stdout":
-                stdout_chunks.append(chunk)
-            else:
-                stderr_chunks.append(chunk)
+            target = stdout_chunks if key.data == "stdout" else stderr_chunks
+            target.append(chunk)
 
 
 def _wait_group_exit(proc: subprocess.Popen[bytes], timeout: float) -> None:
@@ -883,8 +941,8 @@ def _wait_group_exit(proc: subprocess.Popen[bytes], timeout: float) -> None:
 def _stop_and_drain(
     proc: subprocess.Popen[bytes],
     sel: selectors.BaseSelector,
-    stdout_chunks: list[bytes],
-    stderr_chunks: list[bytes],
+    stdout_chunks: list[bytes] | _BoundedPipeBuffer,
+    stderr_chunks: list[bytes] | _BoundedPipeBuffer,
 ) -> None:
     # Signal the entire process group regardless of leader liveness so surviving
     # grandchildren that ignore SIGTERM cannot outlive the runner.
@@ -1224,7 +1282,7 @@ def write_packet(packet: dict, output: Path, root: Path) -> None:
     finally:
         os.close(dir_fd)
     with os.fdopen(fd, "w") as handle:
-        json.dump(packet, handle, indent=2)
+        json.dump(packet, handle, indent=2, allow_nan=False)
         handle.write("\n")
 
 
@@ -1300,28 +1358,33 @@ def collect_status(
         auth_info["error"] = "agy CLI is not installed"
 
     if resolved_agy is not None:
-        with tempfile.TemporaryDirectory(prefix="agy-status-") as probe_tmp:
-            probe_dir = Path(probe_tmp)
-            os.chmod(probe_dir, 0o700)
-            try:
-                version = check_version(resolved_agy, env, probe_dir)
-                cli_info["version"] = version
-                cli_info["version_matches_pin"] = True
-            except Refused as refusal:
-                cli_info["error"] = str(refusal)
-            try:
-                check_login(resolved_agy, env, probe_dir)
-                auth_info["signed_in"] = True
-                auth_info["state"] = "signed_in"
-            except Refused as refusal:
-                msg = str(refusal)
-                auth_info["error"] = msg
-                if msg == PLAN_SELECTION_REFUSAL:
-                    auth_info["state"] = "plan_selection_required"
-                elif msg == NOT_SIGNED_IN_REFUSAL:
-                    auth_info["state"] = "not_signed_in"
-                else:
-                    auth_info["state"] = "error"
+        try:
+            with tempfile.TemporaryDirectory(prefix="agy-status-") as probe_tmp:
+                probe_dir = Path(probe_tmp)
+                os.chmod(probe_dir, 0o700)
+                try:
+                    version = check_version(resolved_agy, env, probe_dir)
+                    cli_info["version"] = version
+                    cli_info["version_matches_pin"] = True
+                except Refused as refusal:
+                    cli_info["error"] = str(refusal)
+                try:
+                    check_login(resolved_agy, env, probe_dir)
+                    auth_info["signed_in"] = True
+                    auth_info["state"] = "signed_in"
+                except Refused as refusal:
+                    msg = str(refusal)
+                    auth_info["error"] = msg
+                    if msg == PLAN_SELECTION_REFUSAL:
+                        auth_info["state"] = "plan_selection_required"
+                    elif msg == NOT_SIGNED_IN_REFUSAL:
+                        auth_info["state"] = "not_signed_in"
+                    else:
+                        auth_info["state"] = "error"
+        except OSError as exc:
+            cli_info["error"] = f"status scratch directory unavailable ({type(exc).__name__})"
+            auth_info["state"] = "error"
+            auth_info["error"] = "agy login status probe skipped (scratch directory unavailable)"
 
     adapter_info = check_runtime_evidence_adapter()
     ready = bool(
@@ -1356,10 +1419,38 @@ def validate_status_payload(payload: dict[str, Any]) -> None:
     adapter = payload["runtime_evidence_adapter"]
     if type(cli.get("installed")) is not bool or type(cli.get("version_matches_pin")) is not bool:
         raise Refused("status payload cli flags must be booleans")
+    if cli.get("pinned_version") != AGY_PINNED_VERSION:
+        raise Refused("status payload cli.pinned_version mismatch")
+    if cli["version_matches_pin"]:
+        if not cli["installed"] or cli.get("version") != AGY_PINNED_VERSION:
+            raise Refused("status payload cli.version_matches_pin disagrees with installed/version")
     if type(auth.get("signed_in")) is not bool:
         raise Refused("status payload auth.signed_in must be boolean")
+    auth_state = auth.get("state")
+    if not isinstance(auth_state, str) or auth_state not in _VALID_AUTH_STATES:
+        raise Refused("status payload auth.state is invalid")
+    if auth["signed_in"] != (auth_state == "signed_in"):
+        raise Refused("status payload auth.signed_in disagrees with auth.state")
     if type(adapter.get("available")) is not bool:
         raise Refused("status payload runtime_evidence_adapter.available must be boolean")
+    if adapter.get("runtime") != "agy":
+        raise Refused("status payload runtime_evidence_adapter.runtime must be 'agy'")
+    roles = adapter.get("supported_roles")
+    selectors_list = adapter.get("selector_kinds")
+    if not isinstance(roles, list) or not all(isinstance(r, str) for r in roles):
+        raise Refused("status payload runtime_evidence_adapter.supported_roles must be a list of strings")
+    if not isinstance(selectors_list, list) or not all(isinstance(s, str) for s in selectors_list):
+        raise Refused("status payload runtime_evidence_adapter.selector_kinds must be a list of strings")
+    if adapter["available"]:
+        if not {"implementer", "reviewer"}.issubset(roles):
+            raise Refused("status payload available adapter missing required roles")
+        if not {"agy_conversation_id", "agy_transcript"}.issubset(selectors_list):
+            raise Refused("status payload available adapter missing required selector kinds")
+    expected_ready = bool(
+        cli["installed"] and cli["version_matches_pin"] and auth["signed_in"] and adapter["available"]
+    )
+    if payload["ready"] != expected_ready:
+        raise Refused("status payload ready disagrees with component readiness")
 
 
 def format_status_text(payload: dict[str, Any]) -> str:
@@ -1445,6 +1536,12 @@ def validate_exec_packet(packet: dict[str, Any]) -> None:
         raise Refused("not an agy-run exec packet")
     if packet.get("command") != "exec":
         raise Refused("exec packet command must be 'exec'")
+    if packet.get("agy_version") != AGY_PINNED_VERSION:
+        raise Refused("exec packet agy_version must match pinned version")
+    if not isinstance(packet.get("cwd"), str) or not packet["cwd"].strip():
+        raise Refused("exec packet missing cwd")
+    if packet.get("requested_mode") not in _ALLOWED_PERMISSION_MODES:
+        raise Refused("exec packet requested_mode is invalid")
     if packet.get("provenance") != PROVENANCE or packet.get("model") is not None:
         raise Refused("exec packet must be provenance 'unattested' with no model")
     if packet.get("network") != EXEC_NETWORK_POSTURE:
@@ -1457,21 +1554,39 @@ def validate_exec_packet(packet: dict[str, Any]) -> None:
         raise Refused("exec packet tool_attempts must be a non-negative integer")
     if type(packet.get("tool_errors")) is not int or packet["tool_errors"] < 0:
         raise Refused("exec packet tool_errors must be a non-negative integer")
-    if not isinstance(packet.get("tools"), list):
+    tools = packet.get("tools")
+    if not isinstance(tools, list):
         raise Refused("exec packet tools must be a list")
-    if not isinstance(packet.get("web_tools_used"), list):
-        raise Refused("exec packet web_tools_used must be a list")
+    for item in tools:
+        if (
+            not isinstance(item, dict)
+            or not isinstance(item.get("name"), str)
+            or not item["name"]
+            or item.get("state") not in TERMINAL_STATES
+            or type(item.get("step")) is not int
+        ):
+            raise Refused("exec packet tools contains malformed tool record")
+    if packet["tool_attempts"] != len(tools):
+        raise Refused("exec packet tool_attempts disagrees with tools length")
+    expected_errors = sum(1 for t in tools if t["state"] == "ERROR")
+    if packet["tool_errors"] != expected_errors:
+        raise Refused("exec packet tool_errors disagrees with ERROR tool count")
+    expected_web = sorted({t["name"] for t in tools if t["name"] in WEB_TOOLS and t["state"] == "DONE"})
+    if not isinstance(packet.get("web_tools_used"), list) or packet["web_tools_used"] != expected_web:
+        raise Refused("exec packet web_tools_used disagrees with observed web tools")
 
 
-def write_exec_packet(packet: dict[str, Any], output: Path) -> None:
+def write_exec_packet(packet: dict[str, Any], output: Path) -> Path:
     validate_exec_packet(packet)
     parent, name = check_exec_output(output, flag="--output")
-    _write_new_private_file(parent, name, json.dumps(packet, indent=2) + "\n")
+    _write_new_private_file(parent, name, json.dumps(packet, indent=2, allow_nan=False) + "\n")
+    return parent / name
 
 
-def write_exec_stream(stream_text: str, stream_output: Path) -> None:
+def write_exec_stream(stream_text: str, stream_output: Path) -> Path:
     parent, name = check_exec_output(stream_output, flag="--stream-output")
     _write_new_private_file(parent, name, stream_text)
+    return parent / name
 
 
 def _redact_tool_name(name: object) -> str:
@@ -1551,7 +1666,7 @@ def _serialize_redacted_jsonl(stdout_text: str) -> str:
             continue
         event = strict_json_loads(line)
         if isinstance(event, dict):
-            redacted_lines.append(json.dumps(_redact_stream_event(event), sort_keys=True))
+            redacted_lines.append(json.dumps(_redact_stream_event(event), sort_keys=True, allow_nan=False))
     return ("\n".join(redacted_lines) + "\n") if redacted_lines else ""
 
 
@@ -1571,12 +1686,8 @@ def _communicate_bounded(
     if proc.stdin is None or proc.stdout is None or proc.stderr is None:
         raise RuntimeError("subprocess pipes were not created")
     sel = selectors.DefaultSelector()
-    stdout_chunks: list[bytes] = []
-    stderr_chunks: list[bytes] = []
-    stdout_bytes = 0
-    stderr_bytes = 0
-    stdout_overflow = False
-    stderr_overflow = False
+    stdout_buf = _BoundedPipeBuffer(limit=max_stdout_bytes)
+    stderr_buf = _BoundedPipeBuffer(limit=max_stderr_bytes)
     timed_out = False
     early_auth_refusal: str | None = None
     stderr_decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
@@ -1607,7 +1718,7 @@ def _communicate_bounded(
             events = sel.select(timeout=min(0.1, remaining))
             if not events:
                 if proc.poll() is not None and not stdin_open:
-                    _drain_pipes(sel, stdout_chunks, stderr_chunks, timeout=0.2, proc=proc)
+                    _drain_pipes(sel, stdout_buf, stderr_buf, timeout=0.2, proc=proc)
                     break
                 continue
             for key, _ in events:
@@ -1645,17 +1756,11 @@ def _communicate_bounded(
                     sel.unregister(key.fileobj)
                     continue
                 if key.data == "stdout":
-                    stdout_bytes += len(chunk)
-                    if stdout_bytes > max_stdout_bytes:
-                        stdout_overflow = True
+                    if not stdout_buf.append(chunk):
                         break
-                    stdout_chunks.append(chunk)
                 else:
-                    stderr_bytes += len(chunk)
-                    if stderr_bytes > max_stderr_bytes:
-                        stderr_overflow = True
+                    if not stderr_buf.append(chunk):
                         break
-                    stderr_chunks.append(chunk)
                     stderr_pending += stderr_decoder.decode(chunk)
                     while "\n" in stderr_pending:
                         line, stderr_pending = stderr_pending.split("\n", 1)
@@ -1668,7 +1773,7 @@ def _communicate_bounded(
                             stderr_pending = stderr_pending[-1024:]
                     if early_auth_refusal is not None:
                         break
-            if stdout_overflow or stderr_overflow or early_auth_refusal is not None:
+            if stdout_buf.overflow or stderr_buf.overflow or early_auth_refusal is not None:
                 break
 
         if stdin_open:
@@ -1682,32 +1787,32 @@ def _communicate_bounded(
                 pass
             stdin_open = False
 
-        if early_auth_refusal is None and not stdout_overflow and not stderr_overflow:
+        if early_auth_refusal is None and not stdout_buf.overflow and not stderr_buf.overflow:
             tail = stderr_pending + stderr_decoder.decode(b"", final=True)
             if tail:
                 early_auth_refusal = _classify_auth_prompt(tail)
 
-        if timed_out or stdout_overflow or stderr_overflow or early_auth_refusal is not None:
-            _stop_and_drain(proc, sel, stdout_chunks, stderr_chunks)
+        if timed_out or stdout_buf.overflow or stderr_buf.overflow or early_auth_refusal is not None:
+            _stop_and_drain(proc, sel, stdout_buf, stderr_buf)
         else:
             remaining = max(0.0, deadline - time.monotonic())
             try:
                 proc.wait(timeout=remaining)
             except subprocess.TimeoutExpired:
                 timed_out = True
-                _stop_and_drain(proc, sel, stdout_chunks, stderr_chunks)
+                _stop_and_drain(proc, sel, stdout_buf, stderr_buf)
             else:
-                if _process_group_alive(proc.pid):
-                    _stop_and_drain(proc, sel, stdout_chunks, stderr_chunks)
+                if _process_group_alive(proc.pid) or sel.get_map():
+                    _stop_and_drain(proc, sel, stdout_buf, stderr_buf)
     finally:
         sel.close()
     stdin_complete = bytes_written == len(prompt_bytes)
     return (
-        b"".join(stdout_chunks),
-        b"".join(stderr_chunks),
+        stdout_buf.getvalue(),
+        stderr_buf.getvalue(),
         timed_out,
-        stdout_overflow,
-        stderr_overflow,
+        stdout_buf.overflow,
+        stderr_buf.overflow,
         early_auth_refusal,
         stdin_complete,
     )

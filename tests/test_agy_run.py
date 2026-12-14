@@ -2193,18 +2193,20 @@ def test_exec_bounded_stdout_and_stderr_caps_and_atomic_output_refusal(tmp_path)
 
 
 def test_exec_timeout_flags_and_strict_json_rejection(tmp_path):
-    """exec rejects bad/duplicate/overflow/flag-swallowing --timeout and NaN/Infinity JSON."""
+    """exec rejects bad/duplicate/overflow/missing/flag-swallowing --timeout with unified exit 3."""
     work = tmp_path / "work"
     work.mkdir()
     fake = make_fake(tmp_path, response="SHOULD-NOT-RUN")
     env = _fake_path_env(fake)
     out = tmp_path / "t-out.json"
-    for bad_args, expected_rc in [
-        (["--timeout", "nan"], 3),
-        (["--timeout", "-inf"], 3),
-        (["--timeout", str(10**400)], 3),
-        (["--timeout", "5", "--timeout", "10"], 3),
-        (["--timeout", "--receipt", "--timeout", "5"], 2),
+    for bad_args in [
+        ["--timeout", "nan"],
+        ["--timeout", "-inf"],
+        ["--timeout", str(10**400)],
+        ["--timeout", "5", "--timeout", "10"],
+        ["--timeout", "--receipt", "--timeout", "5"],
+        ["--timeout", "--help"],
+        ["--timeout"],
     ]:
         res = _cli(
             "exec",
@@ -2217,14 +2219,307 @@ def test_exec_timeout_flags_and_strict_json_rejection(tmp_path):
             stdin="go",
             env=env,
         )
-        assert res.returncode == expected_rc, (bad_args, res.stderr)
-        assert res.stderr.splitlines()[-1] == f"AGY_RUN_EXIT={expected_rc}"
+        assert res.returncode == 3, (bad_args, res.stderr)
+        assert res.stderr.splitlines()[-1] == "AGY_RUN_EXIT=3"
         assert not (fake.parent / "record.json").exists()
         assert not out.exists()
 
-    for bad_json in ('{"v": NaN}', '{"v": Infinity}', '{"v": -Infinity}'):
-        with pytest.raises(ValueError, match="non-standard JSON constant"):
+    for bad_json in (
+        '{"v": NaN}',
+        '{"v": Infinity}',
+        '{"v": -Infinity}',
+        '{"v": 1e400}',
+        '{"status": "FAILED", "status": "SUCCESS"}',
+    ):
+        with pytest.raises(ValueError):
             agy_run.strict_json_loads(bad_json)
+
+
+def test_exec_prompt_256_kib_exact_boundary(tmp_path):
+    """Finding #10: prompt cap is exact 256 KiB (262,144 bytes accepted; 262,145 refused)."""
+    work = tmp_path / "work"
+    work.mkdir()
+    fake = make_fake(tmp_path, response="BOUNDARY-OK")
+    env = _fake_path_env(fake)
+
+    out_ok = tmp_path / "ok-256k.json"
+    res_ok = _cli(
+        "exec",
+        "--cwd",
+        str(work),
+        "--output",
+        str(out_ok),
+        cwd=tmp_path,
+        stdin="X" * 262_144,
+        env=env,
+    )
+    assert res_ok.returncode == 0, res_ok.stdout + res_ok.stderr
+    assert out_ok.is_file()
+
+    out_over = tmp_path / "over-256k.json"
+    res_over = _cli(
+        "exec",
+        "--cwd",
+        str(work),
+        "--output",
+        str(out_over),
+        cwd=tmp_path,
+        stdin="X" * 262_145,
+        env=env,
+    )
+    assert res_over.returncode == 3, res_over.stdout + res_over.stderr
+    assert "262144" in res_over.stderr
+    assert not out_over.exists()
+
+
+def test_exec_rollback_unlinks_expanded_stream_and_preserves_literal_tilde_file(tmp_path):
+    """Finding #1: rollback on packet publish failure unlinks ~/stream, never unrelated ./~/stream."""
+    work = tmp_path / "work"
+    work.mkdir()
+    fake_home = tmp_path / "fake-home"
+    fake_home.mkdir()
+    literal_tilde_dir = work / "~"
+    literal_tilde_dir.mkdir()
+    unrelated = literal_tilde_dir / "stream"
+    unrelated.write_text("UNRELATED_EXISTING_FILE\n", encoding="utf-8")
+
+    packet_target = tmp_path / "packet-collide.json"
+    fake = make_fake(
+        tmp_path,
+        response="OK-BEFORE-COLLISION",
+        create_file_on_run=str(packet_target),
+    )
+    env = {**_fake_path_env(fake), "HOME": str(fake_home)}
+    res = _cli(
+        "exec",
+        "--cwd",
+        str(work),
+        "--output",
+        str(packet_target),
+        "--stream-output",
+        "~/stream",
+        cwd=work,
+        stdin="run rollback test",
+        env=env,
+    )
+    assert res.returncode == 3, res.stdout + res.stderr
+    assert unrelated.is_file() and unrelated.read_text(encoding="utf-8") == "UNRELATED_EXISTING_FILE\n"
+    assert not (fake_home / "stream").exists(), "published ~/stream must be rolled back on packet failure"
+
+
+def test_exec_cleanup_drains_enforce_stdout_and_stderr_caps(tmp_path):
+    """Finding #2: bounded accumulators hold through cleanup drains and surviving descendants."""
+    # Subcase A: SIGTERM-ignoring child floods stdout during cleanup under a 2,048-byte cap
+    child_code = (
+        "import signal, sys, time\n"
+        "def _flood(_s, _f):\n"
+        "    sys.stdout.write('Y' * 200000)\n"
+        "    sys.stdout.flush()\n"
+        "signal.signal(signal.SIGTERM, _flood)\n"
+        "sys.stdout.write('A' * 4096)\n"
+        "sys.stdout.flush()\n"
+        "time.sleep(5)\n"
+    )
+    proc = subprocess.Popen(
+        [sys.executable, "-c", child_code],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        start_new_session=True,
+    )
+    try:
+        stdout_raw, _stderr_raw, _timed_out, stdout_overflow, _stderr_overflow, _auth, _stdin_ok = (
+            agy_run._communicate_bounded(
+                proc,
+                b"",
+                timeout=3.0,
+                max_stdout_bytes=2048,
+                max_stderr_bytes=2048,
+            )
+        )
+    finally:
+        agy_run._force_kill_group(proc)
+        for s in (proc.stdin, proc.stdout, proc.stderr):
+            if s is not None:
+                s.close()
+    assert stdout_overflow is True
+    assert len(stdout_raw) <= 2048, f"retained {len(stdout_raw)} bytes over 2048 cap"
+
+    # Subcase B: leader exits 0 while descendant writes >256 KiB to stderr -> CLI refuses (exit 3)
+    work = tmp_path / "work"
+    work.mkdir()
+    fake = make_fake(
+        tmp_path,
+        response="LEADER-EXITED-ZERO",
+        spawn_grandchild_stderr_bytes=300_000,
+    )
+    out = tmp_path / "descendant-overflow.json"
+    res = _cli(
+        "exec",
+        "--cwd",
+        str(work),
+        "--output",
+        str(out),
+        cwd=tmp_path,
+        stdin="check descendant stderr cap",
+        env=_fake_path_env(fake),
+    )
+    assert res.returncode == 3, res.stdout + res.stderr
+    assert "stderr exceeded" in res.stderr
+    assert not out.exists()
+
+
+def test_status_and_exec_suppress_arbitrary_version_stdout(tmp_path):
+    """Finding #6: malformed --version output is never interpolated into status or exec diagnostics."""
+    secret = "version-probe-secret-account@example.invalid"
+    fake = make_fake(tmp_path, version=f"Signed in as {secret}")
+    env = _fake_path_env(fake)
+
+    st_json = _cli("status", "--json", cwd=tmp_path, env=env)
+    assert st_json.returncode == 3
+    payload = agy_run.strict_json_loads(st_json.stdout)
+    agy_run.validate_status_payload(payload)
+    assert payload["ready"] is False
+    assert secret not in st_json.stdout + st_json.stderr
+
+    st_txt = _cli("status", cwd=tmp_path, env=env)
+    assert st_txt.returncode == 3
+    assert secret not in st_txt.stdout + st_txt.stderr
+
+    work = tmp_path / "work"
+    work.mkdir()
+    ex = _cli("exec", "--cwd", str(work), "--output", str(tmp_path / "p.json"), cwd=tmp_path, stdin="go", env=env)
+    assert ex.returncode == 3
+    assert secret not in ex.stdout + ex.stderr
+
+
+def test_status_json_returns_structured_payload_on_scratch_permission_error(tmp_path, monkeypatch):
+    """Finding #7: scratch TemporaryDirectory failure still returns valid agy-run-status/1 JSON."""
+    fake = make_fake(tmp_path)
+    env = _fake_path_env(fake)
+
+    def _deny(*_args, **_kwargs):
+        raise PermissionError("scratch denied")
+
+    monkeypatch.setattr(agy_run.tempfile, "TemporaryDirectory", _deny)
+    payload = agy_run.collect_status(env)
+    agy_run.validate_status_payload(payload)
+    assert payload["ready"] is False
+    assert payload["status"] == "not_ready"
+    assert "scratch directory unavailable" in payload["cli"]["error"]
+
+    # Also test via real CLI subprocess when TemporaryDirectory raises PermissionError
+    driver = tmp_path / "status-scratch-err.py"
+    driver.write_text(
+        "import runpy, sys, tempfile\n"
+        "def _deny(*_a, **_kw):\n"
+        "    raise PermissionError('scratch denied')\n"
+        "tempfile.TemporaryDirectory = _deny\n"
+        f"sys.argv = [{str(SCRIPT)!r}, 'status', '--json']\n"
+        f"runpy.run_path({str(SCRIPT)!r}, run_name='__main__')\n",
+        encoding="utf-8",
+    )
+    res = subprocess.run(
+        [sys.executable, str(driver)],
+        cwd=tmp_path,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert res.returncode == 3, res.stdout + res.stderr
+    cli_payload = agy_run.strict_json_loads(res.stdout)
+    agy_run.validate_status_payload(cli_payload)
+    assert cli_payload["ready"] is False
+    assert "scratch directory unavailable" in cli_payload["cli"]["error"]
+    assert res.stderr.splitlines()[-1] == "AGY_RUN_EXIT=3"
+
+
+def test_exec_rejects_duplicate_status_keys_and_non_finite_usage_overflow(tmp_path):
+    """Finding #8: duplicate keys and 1e400 float overflow in stream-json are refused."""
+    work = tmp_path / "work"
+    work.mkdir()
+
+    # Duplicate result status keys: FAILED then SUCCESS
+    d1 = tmp_path / "dup-key"
+    d1.mkdir()
+    raw_dup = (
+        '{"event":"init","conversation_id":"c1","init":{"permission_mode":"auto"}}\n'
+        '{"event":"result","result":{"conversation_id":"c1","status":"FAILED","status":"SUCCESS","response":"OK"}}\n'
+    )
+    fake1 = make_fake(d1, raw=raw_dup)
+    res1 = _cli(
+        "exec", "--cwd", str(work), "--output", str(d1 / "p.json"),
+        cwd=d1, stdin="go", env=_fake_path_env(fake1),
+    )
+    assert res1.returncode == 3, res1.stdout + res1.stderr
+    assert not (d1 / "p.json").exists()
+
+    # Non-finite overflow usage number 1e400
+    d2 = tmp_path / "inf-num"
+    d2.mkdir()
+    raw_inf = (
+        '{"event":"init","conversation_id":"c2","init":{"permission_mode":"auto"}}\n'
+        '{"event":"result","result":{"conversation_id":"c2","status":"SUCCESS","response":"OK",'
+        '"usage":{"input_tokens":1e400}}}\n'
+    )
+    fake2 = make_fake(d2, raw=raw_inf)
+    res2 = _cli(
+        "exec", "--cwd", str(work), "--output", str(d2 / "p.json"),
+        cwd=d2, stdin="go", env=_fake_path_env(fake2),
+    )
+    assert res2.returncode == 3, res2.stdout + res2.stderr
+    assert not (d2 / "p.json").exists()
+
+
+def test_good_controls_reject_materially_invalid_status_and_exec_packets_under_pythonoptimize(tmp_path):
+    """Finding #9: run-case.py under PYTHONOPTIMIZE=1 refuses bogus status and exec GOOD producers."""
+    run_case = ROOT / "controls" / "agy-run" / "run-case.py"
+    env = {**os.environ, "PYTHONOPTIMIZE": "1"}
+
+    # Bogus status producer: ready=True with auth.state='not_signed_in', wrong runtime, empty roles
+    bogus_status = tmp_path / "bogus-status.py"
+    bogus_status.write_text(
+        "import json\n"
+        "print(json.dumps({\n"
+        "  'schema': 'agy-run-status/1', 'ready': True, 'status': 'ready',\n"
+        "  'cli': {'installed': True, 'version': '1.5.30',\n"
+        "          'pinned_version': '1.5.30', 'version_matches_pin': True, 'error': None},\n"
+        "  'auth': {'signed_in': True, 'state': 'not_signed_in', 'error': None},\n"
+        "  'runtime_evidence_adapter': {'available': True, 'runtime': 'wrong',\n"
+        "                               'supported_roles': [], 'selector_kinds': [], 'error': None},\n"
+        "}))\n",
+        encoding="utf-8",
+    )
+    r_status = subprocess.run(
+        [sys.executable, str(run_case), str(ROOT / "controls/agy-run/cases/good-status"), str(bogus_status)],
+        capture_output=True, text=True, env=env, check=False,
+    )
+    assert r_status.returncode == 3 and "AGY_RUN_CONTROL: ERROR" in r_status.stdout, (
+        r_status.stdout + r_status.stderr
+    )
+
+    # Bogus exec producer: negative tool counts, wrong answer, missing conversation_id and tools
+    bogus_exec = tmp_path / "bogus-exec.py"
+    bogus_exec.write_text(
+        "import argparse, json\n"
+        "ap = argparse.ArgumentParser()\n"
+        "ap.add_argument('cmd'); ap.add_argument('--cwd'); ap.add_argument('--output')\n"
+        "a = ap.parse_args()\n"
+        "with open(a.output, 'w') as f:\n"
+        "  json.dump({'schema': 'agy-run-exec/1', 'command': 'exec',\n"
+        "             'provenance': 'unattested', 'model': None,\n"
+        "             'network': 'unrestricted (exec)', 'answer': 'WRONG',\n"
+        "             'tool_attempts': -1, 'tool_errors': -2, 'web_tools_used': []}, f)\n",
+        encoding="utf-8",
+    )
+    r_exec = subprocess.run(
+        [sys.executable, str(run_case), str(ROOT / "controls/agy-run/cases/good-exec"), str(bogus_exec)],
+        capture_output=True, text=True, env=env, check=False,
+    )
+    assert r_exec.returncode == 3 and "AGY_RUN_CONTROL: ERROR" in r_exec.stdout, (
+        r_exec.stdout + r_exec.stderr
+    )
 
 
 def test_agy_run_cli_prefers_own_root_over_competing_pythonpath(tmp_path):
@@ -2265,8 +2560,14 @@ def test_agy_suite_command_docs_present_and_consistent():
     help_doc = (cmd_dir / "help.md").read_text(encoding="utf-8")
     assert "agy-run.py" in status_doc and "status --json" in status_doc and "AgyAdapter" in status_doc
     assert "agy-run.py" in exec_doc and "exec" in exec_doc and "unrestricted (exec)" in exec_doc
+    assert "mktemp -d" in exec_doc and '(exit "$AGY_EXIT")' in exec_doc
     assert "flow-driver-capability.sh show agy" in auto_doc
     assert "--auto-approve" in auto_doc and "cannot be skipped" in auto_doc
     assert "--implementer-agy-conversation-id" in auto_doc and "AgyAdapter" in auto_doc
+    assert "review-tree" in auto_doc and "write --required" in auto_doc
+    assert "counter-model-receipt.py validate" in auto_doc and "enrolment" in auto_doc
+    step5_onward = auto_doc[auto_doc.index("### Step 5:"):]
+    assert step5_onward.index("flow-plan-record.py compliance") < step5_onward.index("./scripts/flow-finish-gate.sh")
+    assert step5_onward.index("gh pr create") < step5_onward.index("flow-plan-record.py finish")
     for verb in ("ask", "code_review", "exec", "auto", "status", "help"):
         assert f"/agy:{verb}" in help_doc

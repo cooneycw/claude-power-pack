@@ -45,6 +45,21 @@ for dirpath, _d, names in os.walk("."):
     "stdin": stdin_text,
     "stdin_bytes": len(stdin_text.encode("utf-8")),
 }}))
+if scenario.get("create_file_on_run"):
+    Path(scenario["create_file_on_run"]).write_text("COLLISION\n", encoding="utf-8")
+if scenario.get("spawn_grandchild_stderr_bytes"):
+    gc_err_code = (
+        "import sys, time\n"
+        "time.sleep(0.05)\n"
+        "sys.stderr.write('Z' * int(sys.argv[1]))\n"
+        "sys.stderr.flush()\n"
+    )
+    subprocess.Popen(
+        [sys.executable, "-c", gc_err_code, str(int(scenario["spawn_grandchild_stderr_bytes"]))],
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        close_fds=False,
+    )
 if scenario.get("spawn_grandchild_pid_file"):
     pid_file = Path(scenario["spawn_grandchild_pid_file"])
     ready_file = (

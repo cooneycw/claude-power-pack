@@ -82,8 +82,57 @@ def _normalize_timeout_argv(raw_argv: list[str]) -> list[str]:
     return out
 
 
+def _prevalidate_exec_timeout_flags(raw_argv: list[str], agy_run: Any) -> None:
+    """Strictly validate every --timeout occurrence on `exec` with unified exit 3 (#2064).
+
+    Preserves existing ask/code-review argparse behavior while rejecting missing
+    operands, duplicate flags, flag-swallowing tokens (--help, --receipt, --output),
+    non-finite strings (-inf, nan), and overflow values with unified exit 3 on exec.
+    """
+    cmd: str | None = None
+    cmd_idx = -1
+    for i, tok in enumerate(raw_argv):
+        if tok == "--":
+            break
+        if not tok.startswith("-"):
+            cmd = tok
+            cmd_idx = i
+            break
+    if cmd != "exec":
+        return
+    seen = 0
+    i = cmd_idx + 1
+    while i < len(raw_argv):
+        tok = raw_argv[i]
+        if tok == "--":
+            break
+        raw_val: str | None = None
+        if tok == "--timeout":
+            if i + 1 >= len(raw_argv):
+                raise agy_run.Refused("--timeout requires a value")
+            raw_val = raw_argv[i + 1]
+            i += 2
+        elif tok.startswith("--timeout="):
+            raw_val = tok[len("--timeout=") :]
+            i += 1
+        else:
+            i += 1
+            continue
+        seen += 1
+        if seen > 1:
+            raise agy_run.Refused("--timeout may be specified only once")
+        agy_run.parse_timeout(raw_val)
+
+
 def main(argv: list[str] | None = None) -> int:
     agy_run = _load_agy_run()
+    raw_argv = list(sys.argv[1:] if argv is None else argv)
+    try:
+        _prevalidate_exec_timeout_flags(raw_argv, agy_run)
+    except agy_run.Refused as refusal:
+        print(f"AGY_RUN: refused ({refusal})", file=sys.stderr)
+        return 3
+
     parser = argparse.ArgumentParser(
         prog="agy-run.py",
         description=__doc__,
@@ -135,7 +184,7 @@ def main(argv: list[str] | None = None) -> int:
     v = sub.add_parser("validate", allow_abbrev=False)
     v.add_argument("--input", required=True)
 
-    effective_argv = _normalize_timeout_argv(sys.argv[1:] if argv is None else list(argv))
+    effective_argv = _normalize_timeout_argv(raw_argv)
     args = parser.parse_args(effective_argv)
 
     try:
@@ -147,7 +196,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "status":
             payload = agy_run.collect_status()
             if args.as_json:
-                print(json.dumps(payload, indent=2))
+                print(json.dumps(payload, indent=2, allow_nan=False))
             else:
                 print(agy_run.format_status_text(payload))
             return 0 if payload["ready"] else 3
@@ -172,19 +221,20 @@ def main(argv: list[str] | None = None) -> int:
                 timeout=timeout,
             )
             exec_result = agy_run.run_exec(exec_plan)
+            published_stream: Path | None = None
             if stream_path is not None:
-                agy_run.write_exec_stream(exec_result.stream_text, stream_path)
+                published_stream = agy_run.write_exec_stream(exec_result.stream_text, stream_path)
             try:
-                agy_run.write_exec_packet(exec_result.packet, out_path)
+                published_packet = agy_run.write_exec_packet(exec_result.packet, out_path)
             except BaseException:
-                if stream_path is not None:
-                    stream_path.unlink(missing_ok=True)
+                if published_stream is not None:
+                    published_stream.unlink(missing_ok=True)
                 raise
             print(
                 f"AGY_RUN: exec completed; provenance unattested; "
                 f"tools={exec_result.packet['tool_attempts']}; "
                 f"tool_errors={exec_result.packet['tool_errors']}; "
-                f"packet={out_path.absolute()}"
+                f"packet={published_packet}"
             )
             return 0
 

@@ -22,8 +22,9 @@ worktree, approval gate, receipt, quality gates, and PR, use `/agy:auto`.
 
 ### Step 1: Resolve Runner and Execute
 
-Choose new artifact paths outside the workspace for the packet (`0600`) and
-optional redacted JSONL stream (`0600`), then pass the prompt on stdin:
+Create a private collision-safe output directory outside the workspace for the
+packet (`0600`) and optional redacted JSONL stream (`0600`), pass the prompt on
+stdin, and preserve the runner's exit code as the block's final status:
 
 ```bash
 AGY_RUNNER=""
@@ -35,9 +36,9 @@ if [ -z "$AGY_RUNNER" ]; then
     exit 3
 fi
 
-TS=$(date +%Y%m%d-%H%M%S)
-PACKET="/tmp/agy-exec-${TS}.json"
-STREAM="/tmp/agy-exec-${TS}.jsonl"
+OUT_DIR=$(mktemp -d /tmp/agy-exec-XXXXXX) && chmod 700 "$OUT_DIR"
+PACKET="$OUT_DIR/packet.json"
+STREAM="$OUT_DIR/stream.jsonl"
 
 printf '%s\n' "$PROMPT" | python3 "$AGY_RUNNER" exec \
     --cwd "$(pwd)" \
@@ -45,6 +46,7 @@ printf '%s\n' "$PROMPT" | python3 "$AGY_RUNNER" exec \
     --stream-output "$STREAM"
 AGY_EXIT=$?
 echo "agy-run exec exited $AGY_EXIT; packet=$PACKET; stream=$STREAM"
+(exit "$AGY_EXIT")
 ```
 
 ### Step 2: Inspect Packet and Report

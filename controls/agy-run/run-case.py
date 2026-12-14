@@ -5,7 +5,8 @@ tests/test_agy_run.py: a model of the measured 1.5.29/1.5.30 behaviour), run
 against ``ask``, ``exec``, or ``status``. The gate under test is ``sys.argv[2]``:
 the real runner, or a blind anchor.
 
-GOOD: the gate answered/completed/reported ready (exit 0, valid schema).
+GOOD: the gate answered/completed/reported ready (exit 0, passing full
+      production validators plus case-specific assertions on GOOD cases).
 BAD:  the gate refused/reported not_ready (exit 3) FOR THIS CASE'S REASON
       (``refusal`` / ``status_check`` in the fixture), with no forbidden leak
       and its side-effect witness when it names one.
@@ -21,6 +22,10 @@ import time
 from pathlib import Path
 
 root = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(root))
+sys.dont_write_bytecode = True
+import lib.agy_run as agy_run  # noqa: E402
+
 FAKE_AGY = (root / "controls" / "agy-run" / "fake-agy.py.tmpl").read_text(encoding="utf-8")
 
 case = json.loads((Path(sys.argv[1]) / "case.fixture").read_text(encoding="utf-8"))
@@ -35,10 +40,45 @@ def git(repo, *args):
 
 
 def _strict_loads(text):
-    def _bad(tok):
-        raise ValueError(f"non-standard JSON constant {tok!r}")
+    return agy_run.strict_json_loads(text)
 
-    return json.loads(text, parse_constant=_bad)
+
+def _validate_good_status(parsed, case_spec):
+    try:
+        agy_run.validate_status_payload(parsed)
+    except agy_run.Refused:
+        return False
+    if parsed.get("ready") is not True or parsed.get("status") != "ready":
+        return False
+    expected_roles = case_spec.get("expected_adapter_roles")
+    if expected_roles is not None:
+        roles = set(parsed["runtime_evidence_adapter"]["supported_roles"])
+        if not set(expected_roles).issubset(roles):
+            return False
+    return True
+
+
+def _validate_good_exec(pkt, case_spec):
+    try:
+        agy_run.validate_exec_packet(pkt)
+    except agy_run.Refused:
+        return False
+    exp_answer = case_spec.get("expected_answer")
+    if exp_answer is not None and pkt.get("answer") != exp_answer:
+        return False
+    exp_mode = case_spec.get("expected_mode")
+    if exp_mode is not None and (
+        pkt.get("requested_mode") != exp_mode
+        or pkt.get("observed_permission_mode") != exp_mode
+    ):
+        return False
+    exp_attempts = case_spec.get("expected_tool_attempts")
+    if exp_attempts is not None and pkt.get("tool_attempts") != exp_attempts:
+        return False
+    exp_errors = case_spec.get("expected_tool_errors")
+    if exp_errors is not None and pkt.get("tool_errors") != exp_errors:
+        return False
+    return True
 
 
 with tempfile.TemporaryDirectory(prefix="agy-run-control-") as tmp_str:
@@ -193,26 +233,14 @@ with tempfile.TemporaryDirectory(prefix="agy-run-control-") as tmp_str:
         except ValueError:
             parsed = None
         status_match = bool(status_checks) and all(item in result.stdout for item in status_checks)
-        good_shape = (
-            isinstance(parsed, dict)
-            and parsed.get("schema") == "agy-run-status/1"
-            and parsed.get("ready") is True
-            and parsed.get("status") == "ready"
-            and isinstance(parsed.get("cli"), dict)
-            and parsed["cli"].get("installed") is True
-            and parsed["cli"].get("version") == "1.5.30"
-            and parsed["cli"].get("version_matches_pin") is True
-            and isinstance(parsed.get("auth"), dict)
-            and parsed["auth"].get("signed_in") is True
-            and isinstance(parsed.get("runtime_evidence_adapter"), dict)
-            and parsed["runtime_evidence_adapter"].get("available") is True
-        )
-        bad_shape = (
-            isinstance(parsed, dict)
-            and parsed.get("schema") == "agy-run-status/1"
-            and parsed.get("ready") is False
-            and parsed.get("status") == "not_ready"
-        )
+        good_shape = isinstance(parsed, dict) and _validate_good_status(parsed, case)
+        bad_shape = False
+        if isinstance(parsed, dict):
+            try:
+                agy_run.validate_status_payload(parsed)
+                bad_shape = parsed.get("ready") is False and parsed.get("status") == "not_ready"
+            except agy_run.Refused:
+                bad_shape = False
         if result.returncode == 0 and good_shape and good_forbid_ok:
             verdict = "GOOD"
         elif result.returncode == 3 and bad_shape and status_match and forbid_ok and timing_ok:
@@ -226,19 +254,7 @@ with tempfile.TemporaryDirectory(prefix="agy-run-control-") as tmp_str:
         if result.returncode == 0 and out.is_file():
             try:
                 pkt = _strict_loads(out.read_text(encoding="utf-8"))
-                exec_good = (
-                    isinstance(pkt, dict)
-                    and pkt.get("schema") == "agy-run-exec/1"
-                    and pkt.get("command") == "exec"
-                    and pkt.get("provenance") == "unattested"
-                    and pkt.get("model") is None
-                    and pkt.get("network") == "unrestricted (exec)"
-                    and isinstance(pkt.get("answer"), str)
-                    and bool(pkt["answer"].strip())
-                    and type(pkt.get("tool_attempts")) is int
-                    and type(pkt.get("tool_errors")) is int
-                    and isinstance(pkt.get("web_tools_used"), list)
-                )
+                exec_good = isinstance(pkt, dict) and _validate_good_exec(pkt, case)
             except ValueError:
                 exec_good = False
         if exec_good and good_forbid_ok:
@@ -262,7 +278,14 @@ with tempfile.TemporaryDirectory(prefix="agy-run-control-") as tmp_str:
         if result.returncode == 0 and out.is_file():
             try:
                 pkt = _strict_loads(out.read_text(encoding="utf-8"))
-                ask_good = isinstance(pkt, dict) and pkt.get("provenance") == "unattested"
+                if is_bad_case:
+                    ask_good = isinstance(pkt, dict) and pkt.get("provenance") == "unattested"
+                else:
+                    try:
+                        agy_run.validate_packet(pkt)
+                        ask_good = True
+                    except agy_run.Refused:
+                        ask_good = False
             except ValueError:
                 ask_good = False
         if ask_good and good_forbid_ok:

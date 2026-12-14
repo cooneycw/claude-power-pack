@@ -1,1 +1,1 @@
-{"case":"good-exec","subcommand":"exec","scenario":{"response":"EXEC-OK","actions":[{"tool":"view_file","state":"DONE"}]}}
+{"case":"good-exec","subcommand":"exec","scenario":{"response":"EXEC-OK","actions":[{"tool":"view_file","state":"DONE"}]},"expected_answer":"EXEC-OK","expected_mode":"auto","expected_tool_attempts":1,"expected_tool_errors":0}

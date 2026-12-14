@@ -49,7 +49,7 @@ in `lib/counter_model/agy.py` (`--implementer-agy-conversation-id` /
 - **`exec [--cwd DIR] --output PACKET [--stream-output JSONL] [--timeout SEC]`**
   (`agy-run-exec/1`): runs `agy --print --input-format text --output-format stream-json --mode auto --print-timeout <N>s`
   in `--cwd` (supporting greenfield non-git directories). Delivers the prompt
-  over bounded non-blocking stdin (up to 256,000 bytes, refusing incomplete
+  over bounded non-blocking stdin (up to 256 KiB / 262,144 bytes, refusing incomplete
   delivery even on exit 0), bounds stdout (16 MiB) and stderr (256 KiB), guards
   `subprocess.Popen` immediately with `try...finally` process-group `SIGTERM`/
   `SIGKILL` teardown independent of leader liveness, records honest exec posture

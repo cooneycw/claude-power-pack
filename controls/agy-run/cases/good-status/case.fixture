@@ -1,1 +1,1 @@
-{"case":"good-status","subcommand":"status","scenario":{"login_status":0,"login_stdout":"Signed in as private-acct@example.invalid (Google OAuth).\n"},"forbid_refusal":["private-acct@example.invalid"]}
+{"case":"good-status","subcommand":"status","scenario":{"login_status":0,"login_stdout":"Signed in as private-acct@example.invalid (Google OAuth).\n"},"forbid_refusal":["private-acct@example.invalid"],"expected_adapter_roles":["implementer","reviewer"]}
