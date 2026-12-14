@@ -91,14 +91,19 @@ def _judge_status(
         return "ERROR"
 
     expected_status = case.get("expected_status", "ready")
+    expected_model = case.get("model", "qwen4-code:latest")
     if expected_status == "ready":
         if (
             result.returncode == 0
             and payload["status"] == "ready"
             and payload["ready"] is True
             and payload["ollama"]["reachable"] is True
+            and payload["ollama"]["version"] == "0.40.21"
+            and payload["model"]["configured"] == expected_model
             and payload["model"]["state"] == "present"
+            and expected_model in payload["model"]["served_models"]
             and payload["cli"]["installed"] is True
+            and payload["cli"]["version"] == "0.15.10"
             and payload["cli"]["stream_json_supported"] is True
         ):
             return "GOOD"
@@ -166,12 +171,30 @@ def _judge_exec(
         rec_path = fake_dir / "record.json"
         rec = json.loads(rec_path.read_text(encoding="utf-8")) if rec_path.is_file() else {}
         expected_model = case.get("model", "qwen4-code:latest")
+        expected_tools = [
+            (act["tool"], "ERROR" if act.get("is_error") else "DONE")
+            for act in scenario.get("actions", [])
+        ]
+        actual_tools = [
+            (t.get("name"), t.get("state"))
+            for t in pkt.get("tools", [])
+            if isinstance(t, dict)
+        ]
         if (
             pkt.get("schema") == qwen_run.EXEC_PACKET_SCHEMA
             and pkt.get("command") == "exec"
+            and pkt.get("qwen_version") == "0.15.10"
+            and pkt.get("ollama_version") == "0.40.21"
+            and pkt.get("session_id") == scenario.get("session_id", "sess-qwen-test-001")
+            and pkt.get("server") == "configured QWEN_OLLAMA_URL (value withheld)"
+            and pkt.get("network") == qwen_run.EXEC_NETWORK_POSTURE
+            and isinstance(pkt.get("receipt"), str)
+            and pkt["receipt"].startswith("refused: ")
             and pkt.get("model") == expected_model
             and pkt.get("answer") == scenario.get("answer")
-            and pkt.get("approval_mode") == qwen_run.EXEC_APPROVAL_MODE
+            and pkt.get("requested_approval_mode") == qwen_run.EXEC_APPROVAL_MODE
+            and pkt.get("observed_permission_mode") == qwen_run.EXEC_APPROVAL_MODE
+            and actual_tools == expected_tools
             and rec.get("stdin", "").strip() == "exec task prompt"
         ):
             return "GOOD"

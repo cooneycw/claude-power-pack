@@ -36,6 +36,7 @@ import json
 import math
 import os
 import re
+import secrets
 import selectors
 import shutil
 import signal
@@ -68,7 +69,9 @@ DEFAULT_EXEC_TIMEOUT_SECONDS = 1800
 PROCESS_GROUP_TERM_GRACE_SECONDS = 0.5
 MAX_CONTEXT_FILES = 20
 INPUT_DIR = ".qwen-run-input"
-API_ERROR_RE = re.compile(r"\[API Error:", re.IGNORECASE)
+API_ERROR_RE = re.compile(r"^\s*\[API Error(?::|\b)", re.IGNORECASE)
+WEB_TOOLS = frozenset({"web_fetch", "web_search"})
+EXEC_NETWORK_POSTURE = "unrestricted (exec)"
 
 RECEIPT_REFUSAL = (
     "Qwen second-opinion packets are advisory (no Qwen runtime-evidence adapter is "
@@ -201,7 +204,10 @@ def parse_timeout_arg(
     text = raw.strip()
     if not text or not re.fullmatch(r"[+-]?\d+", text):
         raise Refused(f"{flag} must be an integer between 1 and {max_seconds} seconds")
-    value = int(text)
+    try:
+        value = int(text)
+    except ValueError:
+        raise Refused(f"{flag} must be an integer between 1 and {max_seconds} seconds") from None
     if value <= 0 or value > max_seconds:
         raise Refused(f"{flag} must be an integer between 1 and {max_seconds} seconds")
     return value
@@ -216,13 +222,37 @@ def parse_health_timeout_arg(
         raise Refused(f"{flag} must be finite and between 0 and {max_seconds:g} seconds")
     try:
         value = float(text)
-    except ValueError:
+    except (ValueError, OverflowError):
         raise Refused(
             f"{flag} must be finite and between 0 and {max_seconds:g} seconds"
         ) from None
     if not math.isfinite(value) or value <= 0 or value > max_seconds:
         raise Refused(f"{flag} must be finite and between 0 and {max_seconds:g} seconds")
     return value
+
+
+def _validate_timeout_int(
+    value: Any, *, flag: str = "--timeout", max_seconds: int = MAX_EXEC_TIMEOUT_SECONDS
+) -> int:
+    if type(value) is not int or value <= 0 or value > max_seconds:
+        raise Refused(f"{flag} must be an integer between 1 and {max_seconds} seconds")
+    return value
+
+
+def _validate_health_timeout_num(
+    value: Any, *, flag: str = "--health-timeout", max_seconds: float = 60.0
+) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise Refused(f"{flag} must be finite and between 0 and {max_seconds:g} seconds")
+    try:
+        fval = float(value)
+    except OverflowError:
+        raise Refused(
+            f"{flag} must be finite and between 0 and {max_seconds:g} seconds"
+        ) from None
+    if not math.isfinite(fval) or fval <= 0 or fval > max_seconds:
+        raise Refused(f"{flag} must be finite and between 0 and {max_seconds:g} seconds")
+    return fval
 
 
 @dataclass
@@ -366,10 +396,18 @@ def _no_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     return obj
 
 
+def _reject_json_constant(token: str) -> Any:
+    raise ValueError(f"non-standard JSON constant {token!r}")
+
+
 def strict_json_loads(raw: str, *, max_depth: int = MAX_JSON_DEPTH) -> Any:
-    """Parse JSON with iterative nesting bound and strict duplicate-key rejection."""
+    """Parse JSON with iterative nesting bound, duplicate-key rejection, and strict RFC 8259 numbers."""
     _check_json_depth(raw, max_depth)
-    return json.loads(raw, object_pairs_hook=_no_duplicate_keys)
+    return json.loads(
+        raw,
+        object_pairs_hook=_no_duplicate_keys,
+        parse_constant=_reject_json_constant,
+    )
 
 
 class _DeadlineSocket:
@@ -535,14 +573,17 @@ def check_server_health(
     return {"ollama_version": ollama_version.strip(), "served_count": len(names)}
 
 
-def check_qwen_version(qwen: str, env: dict[str, str], cwd: Path) -> str:
+def check_qwen_version(
+    qwen: str, env: dict[str, str], cwd: Path, *, timeout: float = 15.0
+) -> str:
+    if timeout <= 0:
+        raise Refused("qwen --version timed out within shared deadline")
     try:
         out = subprocess.run(
             [qwen, "--version"],
             capture_output=True,
-            text=True,
             env=env,
-            timeout=15,
+            timeout=timeout,
             check=False,
             cwd=cwd,
             stdin=subprocess.DEVNULL,
@@ -551,7 +592,8 @@ def check_qwen_version(qwen: str, env: dict[str, str], cwd: Path) -> str:
         raise Refused(f"qwen CLI not found ({qwen}); local Qwen is unavailable here") from None
     except subprocess.TimeoutExpired:
         raise Refused("qwen --version timed out") from None
-    version = out.stdout.strip().splitlines()[0].strip() if out.stdout.strip() else ""
+    stdout_text = out.stdout.decode("utf-8", errors="replace") if out.stdout else ""
+    version = stdout_text.strip().splitlines()[0].strip() if stdout_text.strip() else ""
     if out.returncode != 0 or not version:
         raise Refused(f"qwen --version failed (exit {out.returncode})")
     return version
@@ -1160,19 +1202,7 @@ def check_output(output: Path, root: Path) -> tuple[Path, str]:
 
 def write_packet(packet: dict[str, Any], output: Path, root: Path) -> None:
     parent, name = check_output(output, root)
-    dir_fd = os.open(parent, os.O_RDONLY | os.O_DIRECTORY | getattr(os, "O_NOFOLLOW", 0))
-    try:
-        fd = os.open(
-            name,
-            os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0),
-            0o600,
-            dir_fd=dir_fd,
-        )
-    finally:
-        os.close(dir_fd)
-    with os.fdopen(fd, "w", encoding="utf-8") as handle:
-        json.dump(packet, handle, indent=2)
-        handle.write("\n")
+    _write_new_private_file(parent, name, json.dumps(packet, indent=2) + "\n")
 
 
 def validate_packet(packet: dict[str, Any]) -> None:
@@ -1260,6 +1290,8 @@ def validate_packet(packet: dict[str, Any]) -> None:
 def run(plan: Plan, parent_env: dict[str, str] | None = None) -> RunResult:
     if plan.command not in ("ask", "code-review"):
         raise Refused(f"unknown command {plan.command!r}")
+    _validate_timeout_int(plan.timeout)
+    health_timeout = _validate_health_timeout_num(plan.health_timeout)
     raw_env = dict(os.environ if parent_env is None else parent_env)
     env = child_env(raw_env)
     endpoint, server_label = _resolve_endpoint(plan, raw_env)
@@ -1270,7 +1302,7 @@ def run(plan: Plan, parent_env: dict[str, str] | None = None) -> RunResult:
         parent = scratch_parent(root, parent_env=raw_env)
 
         # Fast fail-closed server & model presence check BEFORE materializing snapshot or invoking qwen.
-        health = check_server_health(endpoint, server_label, model, timeout=plan.health_timeout)
+        health = check_server_health(endpoint, server_label, model, timeout=health_timeout)
 
         head = _git(root, "rev-parse", "--verify", "HEAD^{commit}").strip()
         before = source_fingerprint(root)
@@ -1641,22 +1673,32 @@ def _sandbox_mode_label(endpoint: str, parent_env: dict[str, str]) -> str:
     return "enabled" if _is_loopback_endpoint(endpoint) else "skipped-remote"
 
 
-def _check_qwen_stream_json_support(qwen: str, env: dict[str, str], cwd: Path) -> bool:
+def _check_qwen_stream_json_support(
+    qwen: str, env: dict[str, str], cwd: Path, *, timeout: float = 15.0
+) -> tuple[bool, str | None]:
+    """Require affirmative --output-format capability on stdout (exit 0) within timeout."""
+    if timeout <= 0:
+        return False, "qwen --help timed out within shared deadline"
     try:
         out = subprocess.run(
             [qwen, "--help"],
             capture_output=True,
-            text=True,
             env=env,
-            timeout=15,
+            timeout=timeout,
             check=False,
             cwd=cwd,
             stdin=subprocess.DEVNULL,
         )
-    except (FileNotFoundError, subprocess.TimeoutExpired, OSError):
-        return False
-    combined = (out.stdout or "") + "\n" + (out.stderr or "")
-    return out.returncode == 0 and "--output-format" in combined
+    except FileNotFoundError:
+        return False, "qwen CLI not found"
+    except subprocess.TimeoutExpired:
+        return False, "qwen --help timed out within shared deadline"
+    except OSError:
+        return False, "qwen --help could not be executed"
+    stdout_text = out.stdout.decode("utf-8", errors="replace") if out.stdout else ""
+    if out.returncode == 0 and "--output-format" in stdout_text:
+        return True, None
+    return False, "--output-format is not supported by the installed qwen CLI"
 
 
 def collect_status(
@@ -1668,6 +1710,8 @@ def collect_status(
     health_timeout: float = HEALTH_TIMEOUT_SECONDS,
 ) -> dict[str, Any]:
     """Collect structured local Qwen health, /api/tags model availability, and CLI readiness."""
+    validated_timeout = _validate_health_timeout_num(health_timeout)
+    deadline = time.monotonic() + validated_timeout
     raw_env = dict(os.environ if parent_env is None else parent_env)
     env = child_env(raw_env)
 
@@ -1703,10 +1747,13 @@ def collect_status(
         ollama_error = str(exc)
 
     if raw_endpoint:
-        deadline = time.monotonic() + health_timeout
         try:
             ver_doc = _http_get_json(
-                f"{raw_endpoint}/api/version", deadline, health_timeout, server_label, "/api/version"
+                f"{raw_endpoint}/api/version",
+                deadline,
+                validated_timeout,
+                server_label,
+                "/api/version",
             )
             if not isinstance(ver_doc, dict):
                 raise Refused(f"Ollama /api/version returned non-object JSON at {server_label}")
@@ -1721,7 +1768,11 @@ def collect_status(
         if ollama_reachable and not model_error:
             try:
                 tags_doc = _http_get_json(
-                    f"{raw_endpoint}/api/tags", deadline, health_timeout, server_label, "/api/tags"
+                    f"{raw_endpoint}/api/tags",
+                    deadline,
+                    validated_timeout,
+                    server_label,
+                    "/api/tags",
                 )
                 if not isinstance(tags_doc, dict):
                     raise Refused(f"Ollama /api/tags returned non-object JSON at {server_label}")
@@ -1761,12 +1812,26 @@ def collect_status(
         with tempfile.TemporaryDirectory(prefix="qwen-status-") as scratch:
             scratch_path = Path(scratch)
             os.chmod(scratch_path, 0o700)
+            rem_ver = deadline - time.monotonic()
+            if rem_ver <= 0:
+                raise Refused(
+                    f"qwen CLI check timed out within shared health deadline ({validated_timeout:g}s)"
+                )
             cli_version = _redact_endpoint(
-                check_qwen_version(qwen_bin, env, scratch_path), raw_endpoint, server_label
+                check_qwen_version(qwen_bin, env, scratch_path, timeout=rem_ver),
+                raw_endpoint,
+                server_label,
             )
-            stream_json_supported = _check_qwen_stream_json_support(qwen_bin, env, scratch_path)
+            rem_help = deadline - time.monotonic()
+            if rem_help <= 0:
+                raise Refused(
+                    f"qwen CLI check timed out within shared health deadline ({validated_timeout:g}s)"
+                )
+            stream_json_supported, help_err = _check_qwen_stream_json_support(
+                qwen_bin, env, scratch_path, timeout=rem_help
+            )
             if not stream_json_supported:
-                cli_error = "--output-format is not supported by the installed qwen CLI"
+                cli_error = help_err or "--output-format is not supported by the installed qwen CLI"
     except Refused as exc:
         cli_error = _redact_endpoint(str(exc), raw_endpoint, server_label)
 
@@ -1838,16 +1903,33 @@ def validate_status_payload(payload: dict[str, Any]) -> None:
     ollama = payload.get("ollama")
     if not isinstance(ollama, dict) or type(ollama.get("reachable")) is not bool:
         raise Refused("status payload missing valid ollama block")
+    if ollama["reachable"]:
+        if not isinstance(ollama.get("version"), str) or not ollama["version"].strip():
+            raise Refused("status payload reachable ollama block missing version string")
+        if ollama.get("error") is not None:
+            raise Refused("status payload reachable ollama block must have null error")
     model = payload.get("model")
     if (
         not isinstance(model, dict)
+        or not isinstance(model.get("configured"), str)
         or model.get("state") not in ("present", "missing", "unknown")
         or not isinstance(model.get("served_models"), list)
         or not isinstance(model.get("suggested_models"), list)
+        or not all(isinstance(m, str) and m.strip() for m in model["served_models"])
+        or not all(isinstance(m, str) and m.strip() for m in model["suggested_models"])
     ):
         raise Refused("status payload missing valid model block")
     if not ollama["reachable"] and model["state"] != "unknown":
         raise Refused("status payload must report model state 'unknown' when Ollama is unreachable")
+    if model["state"] == "present":
+        if not model["configured"].strip():
+            raise Refused("status payload model state 'present' requires non-empty configured model")
+        if model["configured"] not in model["served_models"]:
+            raise Refused(
+                "status payload model state 'present' requires configured model in served_models"
+            )
+        if model.get("error") is not None:
+            raise Refused("status payload model state 'present' must have null error")
     cli = payload.get("cli")
     if (
         not isinstance(cli, dict)
@@ -1860,7 +1942,7 @@ def validate_status_payload(payload: dict[str, Any]) -> None:
         and model["state"] == "present"
         and cli["installed"]
         and isinstance(cli.get("version"), str)
-        and bool(cli["version"])
+        and bool(cli["version"].strip())
         and cli["stream_json_supported"]
     )
     if payload["ready"] != expected_ready:
@@ -1931,18 +2013,29 @@ def check_exec_output(output: Path, *, flag: str = "--output") -> tuple[Path, st
 
 
 def _write_new_private_file(parent: Path, name: str, content: str) -> None:
+    """Atomically write a private 0600 file via sibling temp + os.link (no partial/overwrite/symlink)."""
     dir_fd = os.open(parent, os.O_RDONLY | os.O_DIRECTORY | getattr(os, "O_NOFOLLOW", 0))
+    tmp_name = f".qwen-run-tmp-{secrets.token_hex(8)}"
+    tmp_created = False
     try:
         fd = os.open(
-            name,
+            tmp_name,
             os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0),
             0o600,
             dir_fd=dir_fd,
         )
+        tmp_created = True
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(content)
+            handle.flush()
+        os.link(tmp_name, name, src_dir_fd=dir_fd, dst_dir_fd=dir_fd)
     finally:
+        if tmp_created:
+            try:
+                os.unlink(tmp_name, dir_fd=dir_fd)
+            except OSError:
+                pass
         os.close(dir_fd)
-    with os.fdopen(fd, "w", encoding="utf-8") as handle:
-        handle.write(content)
 
 
 def write_exec_packet(packet: dict[str, Any], output: Path) -> None:
@@ -2007,7 +2100,7 @@ def _communicate_bounded(
     timeout: int,
     max_stdout_bytes: int,
     max_stderr_bytes: int,
-) -> tuple[bytes, bytes, bool, bool, bool]:
+) -> tuple[bytes, bytes, bool, bool, bool, int]:
     """Feed prompt over stdin and drain stdout/stderr with hard byte caps and wall-clock deadline."""
     deadline = time.monotonic() + float(timeout)
     sel = selectors.DefaultSelector()
@@ -2056,14 +2149,17 @@ def _communicate_bounded(
                 fileobj = key.fileobj
                 fd = key.fd
                 if tag == "stdin":
+                    close_stdin = False
                     try:
                         written = os.write(fd, in_view[in_offset : in_offset + 65536])
                         in_offset += written
+                        if in_offset >= len(in_view):
+                            close_stdin = True
                     except BlockingIOError:
                         continue
                     except (BrokenPipeError, OSError):
-                        in_offset = len(in_view)
-                    if in_offset >= len(in_view):
+                        close_stdin = True
+                    if close_stdin:
                         sel.unregister(fileobj)
                         if stdin_pipe is not None:
                             try:
@@ -2122,7 +2218,14 @@ def _communicate_bounded(
                 except OSError:
                     pass
 
-    return b"".join(stdout_chunks), b"".join(stderr_chunks), timed_out, stdout_overflow, stderr_overflow
+    return (
+        b"".join(stdout_chunks),
+        b"".join(stderr_chunks),
+        timed_out,
+        stdout_overflow,
+        stderr_overflow,
+        in_offset,
+    )
 
 
 def parse_exec_stream(stdout: str, *, expected_model: str) -> dict[str, Any]:
@@ -2254,7 +2357,71 @@ def parse_exec_stream(stdout: str, *, expected_model: str) -> dict[str, Any]:
     if API_ERROR_RE.search(answer):
         raise Refused("qwen exec stream reported an API error despite exit 0")
 
-    return {"init": init, "result": result, "tools": tools}
+    perm_mode = init.get("permission_mode")
+    if not isinstance(perm_mode, str) or not perm_mode.strip():
+        raise Refused("qwen exec init event missing valid permission_mode")
+
+    return {"init": init, "result": result, "tools": tools, "events": events}
+
+
+def _redact_json_values_only(value: Any, endpoint: str, label: str) -> Any:
+    """Recursively redact endpoint markers from string values while preserving dict keys intact."""
+    if isinstance(value, str):
+        return _redact_endpoint(value, endpoint, label)
+    if isinstance(value, list):
+        return [_redact_json_values_only(item, endpoint, label) for item in value]
+    if isinstance(value, dict):
+        return {k: _redact_json_values_only(v, endpoint, label) for k, v in value.items()}
+    return value
+
+
+def _redact_stream_event(event: dict[str, Any], endpoint: str, label: str) -> dict[str, Any]:
+    """Structurally redact a parsed stream event while preserving JSON keys and discriminator fields."""
+    structural_top = {"type", "subtype", "is_error", "permission_mode"}
+    out: dict[str, Any] = {}
+    for key, val in event.items():
+        if key in structural_top:
+            out[key] = val
+        elif key == "message" and isinstance(val, dict):
+            msg_out: dict[str, Any] = {}
+            for mkey, mval in val.items():
+                if mkey in ("role", "type"):
+                    msg_out[mkey] = mval
+                elif mkey == "content" and isinstance(mval, list):
+                    blocks_out: list[Any] = []
+                    for blk in mval:
+                        if not isinstance(blk, dict):
+                            blocks_out.append(_redact_json_values_only(blk, endpoint, label))
+                            continue
+                        b_out: dict[str, Any] = {}
+                        for bkey, bval in blk.items():
+                            if bkey in ("type", "is_error"):
+                                b_out[bkey] = bval
+                            elif bkey in ("id", "tool_use_id") and isinstance(bval, str):
+                                b_out[bkey] = _redact_tool_id(bval, endpoint, label)
+                            else:
+                                b_out[bkey] = _redact_json_values_only(bval, endpoint, label)
+                        blocks_out.append(b_out)
+                    msg_out[mkey] = blocks_out
+                else:
+                    msg_out[mkey] = _redact_json_values_only(mval, endpoint, label)
+            out[key] = msg_out
+        else:
+            out[key] = _redact_json_values_only(val, endpoint, label)
+    return out
+
+
+def _serialize_redacted_jsonl(
+    events: list[dict[str, Any]], endpoint: str, label: str
+) -> str:
+    """Structurally redact events, serialize to JSONL, and verify every line parses cleanly."""
+    lines: list[str] = []
+    for event in events:
+        redacted = _redact_stream_event(event, endpoint, label)
+        serialized = json.dumps(redacted, ensure_ascii=False)
+        strict_json_loads(serialized)
+        lines.append(serialized)
+    return "\n".join(lines) + ("\n" if lines else "")
 
 
 def validate_exec_packet(packet: dict[str, Any]) -> None:
@@ -2265,15 +2432,28 @@ def validate_exec_packet(packet: dict[str, Any]) -> None:
         raise Refused(f"qwen-run-exec packet has invalid command {packet.get('command')!r}")
     if packet.get("provenance") != PROVENANCE:
         raise Refused(f"qwen-run-exec packet must have provenance {PROVENANCE!r}")
+    for req_str in ("qwen_version", "ollama_version", "server", "session_id", "cwd"):
+        val = packet.get(req_str)
+        if not isinstance(val, str) or not val.strip():
+            raise Refused(f"qwen-run-exec packet missing valid {req_str}")
+    receipt = packet.get("receipt")
+    if not isinstance(receipt, str) or not receipt.startswith("refused: "):
+        raise Refused("qwen-run-exec packet missing receipt refusal marker")
+    if packet.get("network") != EXEC_NETWORK_POSTURE:
+        raise Refused(f"qwen-run-exec packet network must be {EXEC_NETWORK_POSTURE!r}")
     model = packet.get("model")
     if not isinstance(model, str) or not model.strip() or any(ch.isspace() for ch in model):
         raise Refused("qwen-run-exec packet has no valid model tag")
-    if packet.get("approval_mode") != EXEC_APPROVAL_MODE:
-        raise Refused(f"qwen-run-exec packet approval_mode must be {EXEC_APPROVAL_MODE!r}")
+    if packet.get("requested_approval_mode") != EXEC_APPROVAL_MODE:
+        raise Refused(
+            f"qwen-run-exec packet requested_approval_mode must be {EXEC_APPROVAL_MODE!r}"
+        )
+    if packet.get("observed_permission_mode") != EXEC_APPROVAL_MODE:
+        raise Refused(
+            f"qwen-run-exec packet observed_permission_mode must be {EXEC_APPROVAL_MODE!r}"
+        )
     if type(packet.get("sandbox_enabled")) is not bool:
         raise Refused("qwen-run-exec packet sandbox_enabled must be boolean")
-    if not isinstance(packet.get("cwd"), str) or not packet["cwd"]:
-        raise Refused("qwen-run-exec packet missing cwd")
     answer = packet.get("answer")
     if not isinstance(answer, str) or not answer.strip():
         raise Refused("qwen-run-exec packet has no answer")
@@ -2284,6 +2464,7 @@ def validate_exec_packet(packet: dict[str, Any]) -> None:
         raise Refused("qwen-run-exec packet tools must be a list")
     seen_ids: set[str] = set()
     err_count = 0
+    observed_web: list[str] = []
     for entry in tools:
         if (
             not isinstance(entry, dict)
@@ -2299,8 +2480,22 @@ def validate_exec_packet(packet: dict[str, Any]) -> None:
         seen_ids.add(entry["id"])
         if entry["state"] == "ERROR":
             err_count += 1
-    if packet.get("tool_attempts") != len(tools) or packet.get("tool_errors") != err_count:
+        if entry["name"] in WEB_TOOLS and entry["name"] not in observed_web:
+            observed_web.append(entry["name"])
+    if (
+        type(packet.get("tool_attempts")) is not int
+        or type(packet.get("tool_errors")) is not int
+        or packet["tool_attempts"] != len(tools)
+        or packet["tool_errors"] != err_count
+    ):
         raise Refused("qwen-run-exec packet tool counts do not match tools list")
+    web_used = packet.get("web_tools_used")
+    if (
+        not isinstance(web_used, list)
+        or not all(isinstance(w, str) and w for w in web_used)
+        or sorted(web_used) != sorted(observed_web)
+    ):
+        raise Refused("qwen-run-exec packet web_tools_used does not match observed tools")
     if type(packet.get("stdout_bytes")) is not int or packet["stdout_bytes"] < 0:
         raise Refused("qwen-run-exec packet missing valid stdout_bytes")
     if packet.get("truncated") is not False:
@@ -2314,18 +2509,15 @@ def run_exec(plan: ExecPlan, parent_env: dict[str, str] | None = None) -> ExecRe
     endpoint, server_label, _url_configured = _resolve_endpoint_values(plan.endpoint, raw_env)
     try:
         model = _resolve_model_value(plan.model, raw_env)
-        if plan.timeout <= 0 or plan.timeout > MAX_EXEC_TIMEOUT_SECONDS:
-            raise Refused(
-                f"--timeout must be an integer between 1 and {MAX_EXEC_TIMEOUT_SECONDS} seconds"
-            )
+        timeout = _validate_timeout_int(plan.timeout)
+        health_timeout = _validate_health_timeout_num(plan.health_timeout)
         if (
-            not math.isfinite(plan.health_timeout)
-            or plan.health_timeout <= 0
-            or plan.health_timeout > 60
+            type(plan.max_stdout_bytes) is not int
+            or plan.max_stdout_bytes <= 0
+            or type(plan.max_stderr_bytes) is not int
+            or plan.max_stderr_bytes <= 0
         ):
-            raise Refused("--health-timeout must be finite and between 0 and 60 seconds")
-        if plan.max_stdout_bytes <= 0 or plan.max_stderr_bytes <= 0:
-            raise Refused("output byte limits must be positive")
+            raise Refused("output byte limits must be positive integers")
         prompt_text = plan.prompt_text
         if not prompt_text.strip():
             raise Refused("empty prompt")
@@ -2347,7 +2539,7 @@ def run_exec(plan: ExecPlan, parent_env: dict[str, str] | None = None) -> ExecRe
                 raise Refused("--output and --stream-output must name distinct files")
 
         qwen = resolve_qwen(plan.qwen, env)
-        health = check_server_health(endpoint, server_label, model, timeout=plan.health_timeout)
+        health = check_server_health(endpoint, server_label, model, timeout=health_timeout)
         use_sandbox = _should_sandbox(endpoint, raw_env, frozenset({"sandbox"}))
 
         with tempfile.TemporaryDirectory(prefix="qwen-exec-") as scratch:
@@ -2385,22 +2577,26 @@ def run_exec(plan: ExecPlan, parent_env: dict[str, str] | None = None) -> ExecRe
                 start_new_session=True,
                 close_fds=True,
             )
-            pgid = proc.pid
             try:
-                stdout_bytes, stderr_bytes, timed_out, stdout_overflow, stderr_overflow = (
-                    _communicate_bounded(
-                        proc,
-                        prompt_bytes,
-                        timeout=plan.timeout,
-                        max_stdout_bytes=plan.max_stdout_bytes,
-                        max_stderr_bytes=plan.max_stderr_bytes,
-                    )
+                (
+                    stdout_bytes,
+                    stderr_bytes,
+                    timed_out,
+                    stdout_overflow,
+                    stderr_overflow,
+                    bytes_written,
+                ) = _communicate_bounded(
+                    proc,
+                    prompt_bytes,
+                    timeout=timeout,
+                    max_stdout_bytes=plan.max_stdout_bytes,
+                    max_stderr_bytes=plan.max_stderr_bytes,
                 )
             finally:
-                _terminate_process_group(pgid, proc)
+                _terminate_process_group(proc.pid, proc)
 
         if timed_out:
-            raise Refused(f"qwen exec did not finish within {plan.timeout}s")
+            raise Refused(f"qwen exec did not finish within {timeout}s")
         if stdout_overflow:
             raise Refused(f"qwen exec stdout exceeded {plan.max_stdout_bytes} byte limit")
         if stderr_overflow:
@@ -2409,23 +2605,35 @@ def run_exec(plan: ExecPlan, parent_env: dict[str, str] | None = None) -> ExecRe
             raise Refused(
                 f"qwen exec failed (exit {proc.returncode}; stderr_bytes={len(stderr_bytes)})"
             )
+        if bytes_written < len(prompt_bytes):
+            raise Refused(
+                f"qwen exec closed stdin before consuming the full prompt "
+                f"({bytes_written}/{len(prompt_bytes)} bytes written)"
+            )
         try:
             stdout_text = stdout_bytes.decode("utf-8")
         except UnicodeDecodeError:
             raise Refused("qwen exec stream is not valid UTF-8") from None
 
         facts = parse_exec_stream(stdout_text, expected_model=model)
+        observed_mode = str(facts["init"].get("permission_mode", "")).strip()
+        if observed_mode != EXEC_APPROVAL_MODE:
+            raise Refused(
+                f"qwen exec observed permission_mode {observed_mode!r}, "
+                f"not requested {EXEC_APPROVAL_MODE!r}"
+            )
         result = facts["result"]
         redacted_answer = _redact_endpoint(result["result"], endpoint, server_label)
         redacted_tools = [
             {
                 "id": _redact_tool_id(t["id"], endpoint, server_label),
-                "name": t["name"],
+                "name": _redact_endpoint(t["name"], endpoint, server_label),
                 "state": t["state"],
             }
             for t in facts["tools"]
         ]
         tool_errors = sum(1 for t in redacted_tools if t["state"] == "ERROR")
+        web_tools_used = sorted({t["name"] for t in redacted_tools if t["name"] in WEB_TOOLS})
         packet: dict[str, Any] = {
             "schema": EXEC_PACKET_SCHEMA,
             "command": "exec",
@@ -2433,25 +2641,27 @@ def run_exec(plan: ExecPlan, parent_env: dict[str, str] | None = None) -> ExecRe
             "ollama_version": _redact_endpoint(health["ollama_version"], endpoint, server_label),
             "model": _redact_endpoint(model, endpoint, server_label),
             "server": server_label,
-            "network": "local-only (no-web)",
+            "network": EXEC_NETWORK_POSTURE,
             "session_id": _redact_endpoint(
                 str(facts["init"].get("session_id", "")), endpoint, server_label
             ),
-            "approval_mode": EXEC_APPROVAL_MODE,
+            "requested_approval_mode": EXEC_APPROVAL_MODE,
+            "observed_permission_mode": observed_mode,
             "sandbox_enabled": use_sandbox,
             "cwd": _redact_endpoint(str(cwd_resolved), endpoint, server_label),
             "answer": redacted_answer,
             "tools": redacted_tools,
             "tool_attempts": len(redacted_tools),
             "tool_errors": tool_errors,
-            "usage": _redact_value(result.get("usage"), endpoint, server_label),
+            "web_tools_used": web_tools_used,
+            "usage": _redact_json_values_only(result.get("usage"), endpoint, server_label),
             "stdout_bytes": len(stdout_bytes),
             "truncated": False,
             "provenance": PROVENANCE,
             "receipt": "refused: " + RECEIPT_REFUSAL,
         }
         validate_exec_packet(packet)
-        redacted_stream = _redact_endpoint(stdout_text, endpoint, server_label)
+        redacted_stream = _serialize_redacted_jsonl(facts["events"], endpoint, server_label)
         return ExecResult(packet=packet, stream_text=redacted_stream)
     except Refused as exc:
         raise Refused(_redact_endpoint(str(exc), endpoint, server_label)) from None

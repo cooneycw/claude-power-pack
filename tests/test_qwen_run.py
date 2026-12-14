@@ -1541,7 +1541,10 @@ def test_exec_greenfield_non_git_dir_scrubs_env_and_uses_stdin(tmp_path: Path) -
         qwen_run.validate_exec_packet(pkt)
         assert pkt["schema"] == qwen_run.EXEC_PACKET_SCHEMA
         assert pkt["command"] == "exec"
-        assert pkt["approval_mode"] == "yolo"
+        assert pkt["requested_approval_mode"] == "yolo"
+        assert pkt["observed_permission_mode"] == "yolo"
+        assert pkt["network"] == qwen_run.EXEC_NETWORK_POSTURE
+        assert pkt["web_tools_used"] == []
         assert pkt["answer"] == "CREATED_FILES_OK"
         assert pkt["tool_attempts"] == 2
         assert pkt["tool_errors"] == 1
@@ -1801,7 +1804,8 @@ def test_cli_allow_abbrev_false_and_no_flag_swallowing(tmp_path: Path) -> None:
         stdin="hello",
         env={"HOME": str(tmp_path)},
     )
-    assert proc_swallow.returncode == 2
+    assert proc_swallow.returncode == 3
+    assert "QWEN_RUN: refused" in proc_swallow.stderr
     assert not out_pkt.exists()
 
 
@@ -1877,21 +1881,580 @@ def test_exec_existing_or_duplicate_output_refused_before_launch(tmp_path: Path)
 
 
 def test_qwen_suite_command_docs_contract() -> None:
-    """#2079: qwen/{exec,status,help}.md wire qwen-run.py, withhold URLs, and preserve safety contracts."""
+    """#2079: qwen/{exec,status,help}.md resolve qwen-run.py, withhold URLs, and preserve safety contracts."""
     exec_doc = (ROOT / ".claude" / "commands" / "qwen" / "exec.md").read_text(encoding="utf-8")
     status_doc = (ROOT / ".claude" / "commands" / "qwen" / "status.md").read_text(encoding="utf-8")
     help_doc = (ROOT / ".claude" / "commands" / "qwen" / "help.md").read_text(encoding="utf-8")
 
-    assert "scripts/qwen-run.py exec" in exec_doc
+    assert 'python3 "$QWEN_RUNNER" exec' in exec_doc
+    assert "qwen-run.py" in exec_doc
     assert "via $QWEN_ENDPOINT" not in exec_doc
     assert "at $QWEN_ENDPOINT" not in exec_doc
     assert "configured QWEN_OLLAMA_URL (value withheld)" in exec_doc
     assert "~/.claude/scripts/delegated-run-check.sh" in exec_doc
     assert "-eq 124" not in exec_doc
 
-    assert "scripts/qwen-run.py status" in status_doc
-    assert "scripts/qwen-run.py status --json" in status_doc
+    assert 'python3 "$QWEN_RUNNER" status --json' in status_doc
     assert "lane-serveability-check.sh" in status_doc
 
     for cmd in ("/qwen:auto", "/qwen:exec", "/qwen:ask", "/qwen:code_review", "/qwen:status", "/qwen:help"):
         assert cmd in help_doc
+
+
+# --- #2079 Pass 2 regressions (all 11 Codex Pass 1 findings) ---
+
+
+def test_exec_incomplete_stdin_delivery_refuses(tmp_path: Path) -> None:
+    """Finding 1: child closing stdin before consuming the full prompt must refuse, never succeed."""
+    home = tmp_path / "home"
+    home.mkdir()
+    work = tmp_path / "work"
+    work.mkdir()
+    fake = _make_fake_qwen(
+        tmp_path,
+        {"skip_stdin": True, "answer": "FALSE_SUCCESS_WITHOUT_PROMPT"},
+        name="fake-skip-stdin",
+    )
+    out_pkt = tmp_path / "incomplete-stdin.json"
+    big_prompt = "P" * 200_000
+    with _StubOllama(models=["qwen4-code:latest"]) as srv:
+        proc = _run_cli(
+            ["exec", "--cwd", str(work), "--output", str(out_pkt), "--health-timeout", "2"],
+            stdin=big_prompt,
+            env={
+                "HOME": str(home),
+                "QWEN_OLLAMA_URL": f"http://127.0.0.1:{srv.port}",
+                "QWEN_FORCE_SANDBOX": "0",
+                "PATH": f"{fake}{os.pathsep}{os.environ.get('PATH', '')}",
+            },
+        )
+        assert proc.returncode == 3, proc.stdout + proc.stderr
+        assert "closed stdin before consuming the full prompt" in proc.stderr
+        assert not out_pkt.exists()
+
+
+def test_exec_post_launch_interrupt_cleans_up_with_no_unprotected_window(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Finding 2: try: immediately follows Popen() and interrupts still reap the child process group."""
+    import ast
+
+    from tests.supervise_reap import pid_alive
+
+    src = (ROOT / "lib" / "qwen_run.py").read_text(encoding="utf-8")
+    tree = ast.parse(src)
+    run_exec_fn = next(
+        n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name == "run_exec"
+    )
+    popen_guarded = False
+    for node in ast.walk(run_exec_fn):
+        body = getattr(node, "body", None)
+        if not isinstance(body, list):
+            continue
+        for idx, stmt in enumerate(body):
+            if (
+                isinstance(stmt, ast.Assign)
+                and isinstance(stmt.value, ast.Call)
+                and isinstance(stmt.value.func, ast.Attribute)
+                and stmt.value.func.attr == "Popen"
+            ):
+                assert idx + 1 < len(body) and isinstance(body[idx + 1], ast.Try), (
+                    "statement immediately after subprocess.Popen must be try:"
+                )
+                popen_guarded = True
+    assert popen_guarded, "precondition: subprocess.Popen must exist in run_exec"
+
+    home = tmp_path / "home"
+    home.mkdir()
+    work = tmp_path / "work"
+    work.mkdir()
+    gc_pid_file = tmp_path / "int-gc.pid"
+    fake = _make_fake_qwen(
+        tmp_path,
+        {
+            "sleep_seconds": 30,
+            "spawn_grandchild_pid_file": str(gc_pid_file),
+            "grandchild_ignore_sigterm": True,
+        },
+        name="fake-int",
+    )
+
+    def _boom(*_args: Any, **_kwargs: Any) -> Any:
+        time.sleep(0.15)
+        raise KeyboardInterrupt("injected")
+
+    monkeypatch.setattr(qwen_run, "_communicate_bounded", _boom)
+    with _StubOllama(models=["qwen4-code:latest"]) as srv:
+        plan = qwen_run.ExecPlan(
+            cwd=work,
+            prompt_text="interrupt me",
+            output=tmp_path / "int.json",
+            qwen=str(fake / "qwen"),
+            endpoint=f"http://127.0.0.1:{srv.port}",
+            timeout=15,
+            health_timeout=2.0,
+        )
+        with pytest.raises(KeyboardInterrupt):
+            qwen_run.run_exec(
+                plan,
+                parent_env={
+                    "HOME": str(home),
+                    "QWEN_FORCE_SANDBOX": "0",
+                    "PATH": f"{fake}{os.pathsep}{os.environ.get('PATH', '')}",
+                },
+            )
+    if gc_pid_file.is_file():
+        gc_pid = int(gc_pid_file.read_text(encoding="utf-8").strip())
+        deadline = time.monotonic() + 2.0
+        while time.monotonic() < deadline and pid_alive(gc_pid):
+            time.sleep(0.05)
+        assert not pid_alive(gc_pid)
+
+
+@pytest.mark.parametrize("bad_json", ['{"v": NaN}', '{"v": Infinity}', '{"v": -Infinity}'])
+def test_strict_json_loads_rejects_non_standard_constants(bad_json: str) -> None:
+    """Finding 3: NaN/Infinity/-Infinity are rejected by strict_json_loads and /api/tags."""
+    with pytest.raises(ValueError, match="non-standard JSON constant"):
+        qwen_run.strict_json_loads(bad_json)
+
+
+def test_status_rejects_nan_in_api_tags(tmp_path: Path) -> None:
+    """Finding 3: /api/tags containing NaN must resolve to unknown/not_ready."""
+    home = tmp_path / "home"
+    home.mkdir()
+    fake = _make_fake_qwen(tmp_path, {"version": "0.15.10"}, name="fake-nan")
+    with _StubOllama(
+        tags_body=b'{"models": [{"name": "qwen4-code:latest", "size": NaN}]}'
+    ) as srv:
+        payload = qwen_run.collect_status(
+            {
+                "HOME": str(home),
+                "QWEN_OLLAMA_URL": f"http://127.0.0.1:{srv.port}",
+                "QWEN_MODEL": "qwen4-code:latest",
+                "PATH": f"{fake}{os.pathsep}{os.environ.get('PATH', '')}",
+            },
+            health_timeout=2.0,
+        )
+        assert payload["ollama"]["reachable"] is True
+        assert payload["model"]["state"] == "unknown"
+        assert payload["ready"] is False
+
+
+def test_exec_redacts_tool_names_and_preserves_jsonl_with_one_char_username(
+    tmp_path: Path,
+) -> None:
+    """Finding 4: tool names are redacted and 1-char credentials never corrupt JSONL types."""
+    home = tmp_path / "home"
+    home.mkdir()
+    work = tmp_path / "work"
+    work.mkdir()
+    out_pkt = tmp_path / "redact-pkt.json"
+    out_stream = tmp_path / "redact-stream.jsonl"
+    secret_pw = "secret-tool-cred-99"
+    fake = _make_fake_qwen(
+        tmp_path,
+        {
+            "actions": [{"tool": f"custom_{secret_pw}_tool", "is_error": False}],
+            "answer": f"used {secret_pw} ok",
+        },
+        name="fake-redact",
+    )
+    with _StubOllama(models=["qwen4-code:latest"]) as srv:
+        # 1-char username "u" appears inside `"user"` event type - structural redaction must preserve it!
+        endpoint = f"http://u:{secret_pw}@127.0.0.1:{srv.port}"
+        proc = _run_cli(
+            [
+                "exec",
+                "--cwd",
+                str(work),
+                "--output",
+                str(out_pkt),
+                "--stream-output",
+                str(out_stream),
+                "--health-timeout",
+                "2",
+            ],
+            stdin="redact check",
+            env={
+                "HOME": str(home),
+                "QWEN_OLLAMA_URL": endpoint,
+                "QWEN_FORCE_SANDBOX": "0",
+                "PATH": f"{fake}{os.pathsep}{os.environ.get('PATH', '')}",
+            },
+        )
+        assert proc.returncode == 0, proc.stdout + proc.stderr
+        raw_pkt = out_pkt.read_text(encoding="utf-8")
+        raw_stream = out_stream.read_text(encoding="utf-8")
+        assert secret_pw not in raw_pkt
+        assert secret_pw not in raw_stream
+        assert secret_pw not in (proc.stdout + proc.stderr)
+        pkt = qwen_run.strict_json_loads(raw_pkt)
+        assert "<withheld>" in pkt["tools"][0]["name"]
+        assert secret_pw not in pkt["tools"][0]["name"]
+        # Every line of stream output must remain valid JSONL with structural "user" type intact!
+        parsed_events = [qwen_run.strict_json_loads(ln) for ln in raw_stream.splitlines() if ln.strip()]
+        assert any(ev.get("type") == "user" for ev in parsed_events)
+        assert parsed_events[0]["type"] == "system" and parsed_events[0]["subtype"] == "init"
+        assert parsed_events[-1]["type"] == "result"
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="bash required to run documented snippets")
+def test_documented_exec_and_status_invocations_work_in_greenfield_non_git_dir(
+    tmp_path: Path,
+) -> None:
+    """Finding 5: documented qwen/{exec,status}.md runner blocks work in an empty non-Git dir."""
+    home = tmp_path / "home"
+    home.mkdir()
+    greenfield = tmp_path / "empty-non-git"
+    greenfield.mkdir()
+    fake = _make_fake_qwen(tmp_path, {"answer": "GREENFIELD_DOC_OK"}, name="fake-doc-gf")
+
+    exec_doc = (ROOT / ".claude" / "commands" / "qwen" / "exec.md").read_text(encoding="utf-8")
+    status_doc = (ROOT / ".claude" / "commands" / "qwen" / "status.md").read_text(encoding="utf-8")
+    exec_block = next(
+        b for b in re.findall(r"```bash\n(.*?)```", exec_doc, re.S) if 'python3 "$QWEN_RUNNER" exec' in b
+    )
+    status_block = next(
+        b
+        for b in re.findall(r"```bash\n(.*?)```", status_doc, re.S)
+        if 'python3 "$QWEN_RUNNER" status --json' in b
+    )
+    # Redirect /tmp output paths inside the extracted exec block into tmp_path so the test stays isolated.
+    exec_block_isolated = exec_block.replace("/tmp/qwen-exec-", f"{tmp_path}/qwen-exec-")
+
+    with _StubOllama(models=["qwen4-code:latest"]) as srv:
+        env = {
+            **os.environ,
+            "HOME": str(home),
+            "CPP_DIR": str(ROOT),
+            "QWEN_OLLAMA_URL": f"http://127.0.0.1:{srv.port}",
+            "QWEN_MODEL": "qwen4-code:latest",
+            "QWEN_FORCE_SANDBOX": "0",
+            "PROMPT": "greenfield task",
+            "PATH": f"{fake}{os.pathsep}{os.environ.get('PATH', '')}",
+        }
+        env.pop("CLAUDE_PLUGIN_ROOT", None)
+        p_status = subprocess.run(
+            ["bash", "-c", status_block],
+            cwd=greenfield,
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        assert p_status.returncode == 0, p_status.stdout + p_status.stderr
+        assert qwen_run.strict_json_loads(p_status.stdout)["ready"] is True
+
+        p_exec = subprocess.run(
+            ["bash", "-c", exec_block_isolated],
+            cwd=greenfield,
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        assert p_exec.returncode == 0, p_exec.stdout + p_exec.stderr
+        assert "qwen-run exec exited 0" in p_exec.stdout
+
+
+def test_exec_refuses_permission_mode_mismatch_and_reports_honest_network_and_web_tools(
+    tmp_path: Path,
+) -> None:
+    """Finding 6: exec refuses mismatched observed permission_mode and honestly reports network/web tools."""
+    home = tmp_path / "home"
+    home.mkdir()
+    work = tmp_path / "work"
+    work.mkdir()
+    with _StubOllama(models=["qwen4-code:latest"]) as srv:
+        fake_plan = _make_fake_qwen(
+            tmp_path, {"permission_mode": "plan", "answer": "WRONG_MODE"}, name="fake-wrong-mode"
+        )
+        out_bad = tmp_path / "wrong-mode.json"
+        p_bad = _run_cli(
+            ["exec", "--cwd", str(work), "--output", str(out_bad), "--health-timeout", "2"],
+            stdin="task",
+            env={
+                "HOME": str(home),
+                "QWEN_OLLAMA_URL": f"http://127.0.0.1:{srv.port}",
+                "QWEN_FORCE_SANDBOX": "0",
+                "PATH": f"{fake_plan}{os.pathsep}{os.environ.get('PATH', '')}",
+            },
+        )
+        assert p_bad.returncode == 3
+        assert "observed permission_mode 'plan'" in p_bad.stderr
+        assert not out_bad.exists()
+
+        fake_web = _make_fake_qwen(
+            tmp_path,
+            {"actions": [{"tool": "web_search", "is_error": False}], "answer": "WEB_USED"},
+            name="fake-web-exec",
+        )
+        out_web = tmp_path / "web-exec.json"
+        p_web = _run_cli(
+            ["exec", "--cwd", str(work), "--output", str(out_web), "--health-timeout", "2"],
+            stdin="search",
+            env={
+                "HOME": str(home),
+                "QWEN_OLLAMA_URL": f"http://127.0.0.1:{srv.port}",
+                "QWEN_FORCE_SANDBOX": "0",
+                "PATH": f"{fake_web}{os.pathsep}{os.environ.get('PATH', '')}",
+            },
+        )
+        assert p_web.returncode == 0, p_web.stdout + p_web.stderr
+        pkt = qwen_run.strict_json_loads(out_web.read_text(encoding="utf-8"))
+        assert pkt["network"] == "unrestricted (exec)"
+        assert pkt["web_tools_used"] == ["web_search"]
+        assert pkt["requested_approval_mode"] == "yolo"
+        assert pkt["observed_permission_mode"] == "yolo"
+
+
+@pytest.mark.parametrize(
+    "bad_args",
+    [
+        ["--timeout", "nan", "--timeout", "5"],
+        ["--timeout", "5", "--timeout", "10"],
+        ["--health-timeout", "0", "--health-timeout", "2"],
+        ["--timeout", "-inf"],
+        ["--timeout", "--help"],
+        ["--timeout", "--receipt"],
+    ],
+)
+def test_exec_cli_duplicate_and_flag_timeout_args_all_exit_3(
+    bad_args: list[str], tmp_path: Path
+) -> None:
+    """Finding 7: duplicate, non-finite, and flag-swallowing timeout args all exit 3."""
+    out_pkt = tmp_path / "timeout-edge.json"
+    proc = _run_cli(
+        ["exec", "--cwd", str(tmp_path), "--output", str(out_pkt), *bad_args],
+        stdin="hello",
+        env={"HOME": str(tmp_path)},
+    )
+    assert proc.returncode == 3, proc.stdout + proc.stderr
+    assert "QWEN_RUN: refused" in proc.stderr
+    assert not out_pkt.exists()
+
+
+def test_library_timeout_validation_rejects_nan_bool_and_overflow(tmp_path: Path) -> None:
+    """Finding 7: library entrypoints raise Refused (never OverflowError) on nan/bool/10**400."""
+    for bad_t in (float("nan"), True, False, 0, -1):
+        plan = qwen_run.ExecPlan(
+            cwd=tmp_path,
+            prompt_text="x",
+            output=tmp_path / "x.json",
+            timeout=bad_t,  # type: ignore[arg-type]
+        )
+        with pytest.raises(qwen_run.Refused, match="--timeout"):
+            qwen_run.run_exec(plan, parent_env={"HOME": str(tmp_path)})
+
+    for bad_ht in (10**400, float("inf"), float("nan"), True):
+        plan = qwen_run.ExecPlan(
+            cwd=tmp_path,
+            prompt_text="x",
+            output=tmp_path / "y.json",
+            health_timeout=bad_ht,  # type: ignore[arg-type]
+        )
+        with pytest.raises(qwen_run.Refused, match="--health-timeout"):
+            qwen_run.run_exec(plan, parent_env={"HOME": str(tmp_path)})
+        with pytest.raises(qwen_run.Refused, match="--health-timeout"):
+            qwen_run.collect_status({"HOME": str(tmp_path)}, health_timeout=bad_ht)  # type: ignore[arg-type]
+
+
+def test_status_stderr_only_flag_invalid_utf8_and_shared_deadline(tmp_path: Path) -> None:
+    """Finding 8: stderr-only --output-format is rejected, invalid UTF-8 keeps JSON, shared deadline applies to CLI."""
+    home = tmp_path / "home"
+    home.mkdir()
+    with _StubOllama(models=["qwen4-code:latest"]) as srv:
+        # 1. stderr says "unknown flag: --output-format" with exit 0 -> NOT ready!
+        fake_err_flag = _make_fake_qwen(
+            tmp_path, {"version": "0.15.10", "help_stderr_only_flag": True}, name="fake-err-flag"
+        )
+        p1 = qwen_run.collect_status(
+            {
+                "HOME": str(home),
+                "QWEN_OLLAMA_URL": f"http://127.0.0.1:{srv.port}",
+                "PATH": f"{fake_err_flag}{os.pathsep}{os.environ.get('PATH', '')}",
+            },
+            health_timeout=2.0,
+        )
+        assert p1["cli"]["stream_json_supported"] is False
+        assert p1["ready"] is False
+
+        # 2. Invalid UTF-8 bytes on --version stderr still yields valid JSON in status --json
+        fake_bad_utf8 = _make_fake_qwen(
+            tmp_path,
+            {"version": "0.15.10", "version_raw_stderr_hex": "fffe80"},
+            name="fake-bad-utf8",
+        )
+        proc_utf8 = _run_cli(
+            ["status", "--json", "--health-timeout", "2"],
+            env={
+                "HOME": str(home),
+                "QWEN_OLLAMA_URL": f"http://127.0.0.1:{srv.port}",
+                "PATH": f"{fake_bad_utf8}{os.pathsep}{os.environ.get('PATH', '')}",
+            },
+        )
+        assert proc_utf8.returncode == 0, proc_utf8.stdout + proc_utf8.stderr
+        assert qwen_run.strict_json_loads(proc_utf8.stdout)["ready"] is True
+
+        # 3. Slow CLI check exceeding shared health deadline -> not_ready within deadline
+        fake_slow_cli = _make_fake_qwen(
+            tmp_path,
+            {"version": "0.15.10", "version_sleep_seconds": 0.6},
+            name="fake-slow-cli",
+        )
+        t0 = time.monotonic()
+        p_slow = qwen_run.collect_status(
+            {
+                "HOME": str(home),
+                "QWEN_OLLAMA_URL": f"http://127.0.0.1:{srv.port}",
+                "PATH": f"{fake_slow_cli}{os.pathsep}{os.environ.get('PATH', '')}",
+            },
+            health_timeout=0.15,
+        )
+        elapsed = time.monotonic() - t0
+        assert p_slow["ready"] is False
+        assert p_slow["status"] == "not_ready"
+        assert elapsed < 0.55
+
+
+def test_atomic_write_leaves_no_partial_artifact_on_write_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Finding 9: failed write leaves neither target artifact nor leftover temp files."""
+    out_dir = tmp_path / "artifacts"
+    out_dir.mkdir()
+    target = out_dir / "packet.json"
+
+    real_fdopen = os.fdopen
+
+    class _FailingHandle:
+        def __init__(self, real: Any) -> None:
+            self._real = real
+
+        def write(self, data: str) -> int:
+            self._real.write(data[:20])
+            self._real.flush()
+            raise OSError("simulated RLIMIT_FSIZE / ENOSPC")
+
+        def flush(self) -> None:
+            self._real.flush()
+
+        def __enter__(self) -> _FailingHandle:
+            return self
+
+        def __exit__(self, *args: Any) -> None:
+            self._real.close()
+
+    monkeypatch.setattr(
+        os, "fdopen", lambda fd, *a, **kw: _FailingHandle(real_fdopen(fd, *a, **kw))
+    )
+    with pytest.raises(OSError, match="simulated RLIMIT_FSIZE"):
+        qwen_run._write_new_private_file(out_dir, target.name, "X" * 1000)
+
+    assert not target.exists()
+    assert list(out_dir.iterdir()) == []
+
+
+def test_validators_reject_incomplete_status_and_exec_packets_and_bool_counts() -> None:
+    """Finding 10: validators reject missing versions/catalogue/identities and bool counts."""
+    bad_status_ver: dict[str, Any] = {
+        "schema": qwen_run.STATUS_SCHEMA,
+        "status": "ready",
+        "ready": True,
+        "server": "configured QWEN_OLLAMA_URL (value withheld)",
+        "url_configured": True,
+        "sandbox_mode": "forced-off",
+        "ollama": {"reachable": True, "version": "", "error": None},
+        "model": {
+            "configured": "qwen4-code:latest",
+            "state": "present",
+            "served_models": ["qwen4-code:latest"],
+            "suggested_models": ["qwen4-code:latest"],
+            "error": None,
+        },
+        "cli": {"installed": True, "version": "0.15.10", "stream_json_supported": True, "error": None},
+        "provenance": qwen_run.PROVENANCE,
+        "network": "local-only (no-web)",
+    }
+    with pytest.raises(qwen_run.Refused, match="missing version"):
+        qwen_run.validate_status_payload(bad_status_ver)
+
+    bad_status_cat = json.loads(json.dumps(bad_status_ver))
+    bad_status_cat["ollama"]["version"] = "0.40.21"
+    bad_status_cat["model"]["served_models"] = []
+    with pytest.raises(qwen_run.Refused, match="served_models"):
+        qwen_run.validate_status_payload(bad_status_cat)
+
+    base_exec: dict[str, Any] = {
+        "schema": qwen_run.EXEC_PACKET_SCHEMA,
+        "command": "exec",
+        "qwen_version": "0.15.10",
+        "ollama_version": "0.40.21",
+        "model": "qwen4-code:latest",
+        "server": "configured QWEN_OLLAMA_URL (value withheld)",
+        "network": qwen_run.EXEC_NETWORK_POSTURE,
+        "session_id": "sess-1",
+        "requested_approval_mode": "yolo",
+        "observed_permission_mode": "yolo",
+        "sandbox_enabled": False,
+        "cwd": "/work",
+        "answer": "ok",
+        "tools": [{"id": "c1", "name": "write_file", "state": "DONE"}],
+        "tool_attempts": True,  # bool masquerading as int 1!
+        "tool_errors": False,  # bool masquerading as int 0!
+        "web_tools_used": [],
+        "stdout_bytes": 100,
+        "truncated": False,
+        "provenance": qwen_run.PROVENANCE,
+        "receipt": "refused: advisory",
+    }
+    with pytest.raises(qwen_run.Refused, match="tool counts"):
+        qwen_run.validate_exec_packet(base_exec)
+
+    missing_sid = dict(base_exec, tool_attempts=1, tool_errors=0, session_id="")
+    with pytest.raises(qwen_run.Refused, match="session_id"):
+        qwen_run.validate_exec_packet(missing_sid)
+
+
+def test_exec_allows_prose_discussing_api_error_while_refusing_banner(tmp_path: Path) -> None:
+    """Finding 11: prose quoting [API Error: ...] succeeds; terminal banner starting with [API Error refuses."""
+    home = tmp_path / "home"
+    home.mkdir()
+    work = tmp_path / "work"
+    work.mkdir()
+    with _StubOllama(models=["qwen4-code:latest"]) as srv:
+        prose = "The issue happens when the CLI emits [API Error: timeout] on an offline server."
+        fake_prose = _make_fake_qwen(tmp_path, {"answer": prose}, name="fake-prose-api")
+        out_ok = tmp_path / "prose-ok.json"
+        p_ok = _run_cli(
+            ["exec", "--cwd", str(work), "--output", str(out_ok), "--health-timeout", "2"],
+            stdin="explain bug",
+            env={
+                "HOME": str(home),
+                "QWEN_OLLAMA_URL": f"http://127.0.0.1:{srv.port}",
+                "QWEN_FORCE_SANDBOX": "0",
+                "PATH": f"{fake_prose}{os.pathsep}{os.environ.get('PATH', '')}",
+            },
+        )
+        assert p_ok.returncode == 0, p_ok.stdout + p_ok.stderr
+        assert qwen_run.strict_json_loads(out_ok.read_text(encoding="utf-8"))["answer"] == prose
+
+        fake_banner = _make_fake_qwen(
+            tmp_path,
+            {"answer": "  [API Error: Request timeout after 154s]"},
+            name="fake-banner-api",
+        )
+        out_bad = tmp_path / "banner-bad.json"
+        p_bad = _run_cli(
+            ["exec", "--cwd", str(work), "--output", str(out_bad), "--health-timeout", "2"],
+            stdin="run",
+            env={
+                "HOME": str(home),
+                "QWEN_OLLAMA_URL": f"http://127.0.0.1:{srv.port}",
+                "QWEN_FORCE_SANDBOX": "0",
+                "PATH": f"{fake_banner}{os.pathsep}{os.environ.get('PATH', '')}",
+            },
+        )
+        assert p_bad.returncode == 3
+        assert "API error despite exit 0" in p_bad.stderr
+        assert not out_bad.exists()

@@ -53,11 +53,15 @@ existing directory, including empty non-git directories):
   `finally`, independent of leader liveness.
 - **Bounded output and artifacts** - selector-drained stdout (`16 MiB` cap) and
   stderr (`256 KiB` cap), closed non-echoing stderr diagnostics (reports byte
-  count only, never raw child stderr), hidden `[API Error: ...]` stream
-  detection (#798), and atomic `0600` `O_NOFOLLOW | O_EXCL` writes for
-  `--output` (`qwen-run-exec/1`) and optional redacted `--stream-output`.
-- **Strict packet isolation** - `qwen-run-exec/1` packets are validated by
-  `validate_exec_packet()` and explicitly rejected by read-only
+  count only, never raw child stderr), incomplete stdin delivery refusal,
+  anchored terminal `[API Error...]` stream detection (#798), structural JSONL
+  redaction (preserving JSON keys/types), and atomic `0600` (`O_NOFOLLOW | O_EXCL`
+  via sibling temp + `os.link`) writes for `--output` (`qwen-run-exec/1`) and
+  optional redacted `--stream-output`.
+- **Honest execution posture and strict packet isolation** - `qwen-run-exec/1`
+  records both `requested_approval_mode` and `observed_permission_mode`,
+  declares `network: "unrestricted (exec)"` (plus `web_tools_used`), is
+  validated by `validate_exec_packet()`, and is rejected by read-only
   `qwen-run.py validate` (`validate_packet()` accepts only `qwen-run/1`).
 
 ## Read-only (`ask` and `code-review`): five independent layers
@@ -85,8 +89,10 @@ existing directory, including empty non-git directories):
 
 ## Provenance and Gemma scope
 
-Every packet carries `provenance: "local-ollama-advisory"`,
-`network: "local-only (no-web)"`, and the verified `model` tag.
+Every read-only packet (`ask`, `code-review`) and `status` payload carries
+`provenance: "local-ollama-advisory"` and `network: "local-only (no-web)"`;
+`exec` packets carry `provenance: "local-ollama-advisory"` and
+`network: "unrestricted (exec)"` because `exec` does not fence shell/web egress.
 `/qwen:code_review` uses `/codex:code_review`'s exact `## Findings` schema,
 while `--receipt` is refused by name until a Qwen runtime-evidence adapter
 lands under #1929. Gemma (`/gemma:ask`, `/gemma:code_review`) uses OpenCode

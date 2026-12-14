@@ -1,6 +1,6 @@
 ---
 description: Check local Qwen serving stack - Ollama server, model, and Qwen Code harness readiness
-allowed-tools: Bash(qwen:*), Bash(ollama:*), Bash(command -v:*), Bash(ls:*), Bash(cat:*), Bash(grep:*), Bash(curl:*), Bash(python3:*), Bash(test:*), Bash(head:*), Bash(launchctl:*)
+allowed-tools: Bash(python3 ~/.claude/scripts/qwen-run.py:*), Bash(python3 scripts/qwen-run.py:*), Bash(qwen:*), Bash(ollama:*), Bash(command -v:*), Bash(ls:*), Bash(cat:*), Bash(grep:*), Bash(curl:*), Bash(python3:*), Bash(test:*), Bash(head:*), Bash(launchctl:*)
 ---
 
 # Qwen Status: Check Local Qwen Stack Readiness
@@ -11,11 +11,14 @@ CLI harness that `/qwen:auto` and `/qwen:exec` depend on.
 ## Instructions
 
 For a single structured readiness check (exit `0` ready, exit `3` not ready,
-`QWEN_OLLAMA_URL` withheld):
+`QWEN_OLLAMA_URL` withheld), resolve `qwen-run.py` independently of `cwd`:
 
 ```bash
-python3 scripts/qwen-run.py status          # human-readable
-python3 scripts/qwen-run.py status --json   # JSON (qwen-run-status/1)
+QWEN_RUNNER=""
+for cand in "$HOME/.claude/scripts/qwen-run.py" "${CLAUDE_PLUGIN_ROOT:+${CLAUDE_PLUGIN_ROOT}/scripts/qwen-run.py}" "${CPP_DIR:+${CPP_DIR}/scripts/qwen-run.py}" "scripts/qwen-run.py"; do
+    [ -n "$cand" ] && [ -f "$cand" ] && { QWEN_RUNNER="$cand"; break; }
+done
+[ -n "$QWEN_RUNNER" ] && python3 "$QWEN_RUNNER" status --json
 ```
 
 For full diagnostics (host launchd binding, `ollama ps`, and live serveability
@@ -130,13 +133,8 @@ CPP-checkout copy, and tell the user to run **`/flow:repair`**. If no copy
 exists, leave `SERVE_EXIT` unset: Step 5 then reports the lane as UNVERIFIED
 rather than READY, because a probe that did not run is unchecked, not clean.)
 
-Report the verdict, and on `serving` also report throughput from the elapsed
-time. `LANE_SERVE_DETAIL` carries the server's own words on a failure - print
-them verbatim rather than paraphrasing, because they are what distinguishes a
-reaped loader (`signal: killed`, a host memory ceiling) from a model name that
-does not exist.
-
-**Why this replaced the earlier latency probe:** that probe discarded failures while Step 5 still printed `Status: READY` from `command -v qwen` and `/api/version` alone. The serveability verdict must gate `READY`.
+Report the verdict and `LANE_SERVE_DETAIL` verbatim on failure (distinguishes
+loader OOM `signal: killed` from missing model). The probe verdict gates `READY`.
 
 ### Step 5: Summary
 

@@ -44,7 +44,71 @@ def _read_bounded_stdin(max_bytes: int) -> str:
     return text
 
 
+def _prevalidate_timeout_flags(argv: list[str]) -> None:
+    """Strictly validate EVERY --timeout and --health-timeout occurrence before argparse.
+
+    Rejects duplicate flags, missing values, flag-swallowing tokens (--help, --receipt,
+    --output), non-finite strings (-inf, nan), and overflow values with unified exit 3.
+    """
+    cmd: str | None = None
+    cmd_idx = -1
+    for i, tok in enumerate(argv):
+        if tok == "--":
+            break
+        if not tok.startswith("-"):
+            cmd = tok
+            cmd_idx = i
+            break
+    if cmd not in ("ask", "code-review", "exec", "status"):
+        return
+
+    allowed_flags = (
+        {"--health-timeout"} if cmd == "status" else {"--timeout", "--health-timeout"}
+    )
+    seen: dict[str, int] = {}
+    i = cmd_idx + 1
+    while i < len(argv):
+        tok = argv[i]
+        if tok == "--":
+            break
+        flag: str | None = None
+        raw_val: str | None = None
+        if tok in allowed_flags:
+            flag = tok
+            if i + 1 >= len(argv):
+                raise qwen_run.Refused(f"{flag} requires a value")
+            raw_val = argv[i + 1]
+            i += 2
+        else:
+            for cand in allowed_flags:
+                prefix = cand + "="
+                if tok.startswith(prefix):
+                    flag = cand
+                    raw_val = tok[len(prefix) :]
+                    break
+            i += 1
+        if flag is None:
+            continue
+        seen[flag] = seen.get(flag, 0) + 1
+        if seen[flag] > 1:
+            raise qwen_run.Refused(f"{flag} may only be specified once")
+        if raw_val is None:
+            raise qwen_run.Refused(f"{flag} requires a value")
+        if flag == "--timeout":
+            qwen_run.parse_timeout_arg(raw_val, flag="--timeout")
+        else:
+            qwen_run.parse_health_timeout_arg(raw_val, flag="--health-timeout")
+
+
 def main(argv: list[str] | None = None) -> int:
+    raw_argv = list(sys.argv[1:] if argv is None else argv)
+    try:
+        _prevalidate_timeout_flags(raw_argv)
+    except qwen_run.Refused as refusal:
+        print(f"QWEN_RUN: refused ({refusal})", file=sys.stderr)
+        print("QWEN_RUN_EXIT=3", file=sys.stderr)
+        return 3
+
     parser = argparse.ArgumentParser(
         prog="qwen-run.py",
         description=__doc__,
@@ -116,7 +180,7 @@ def main(argv: list[str] | None = None) -> int:
 
     v = sub.add_parser("validate", allow_abbrev=False)
     v.add_argument("--input", required=True)
-    args = parser.parse_args(argv)
+    args = parser.parse_args(raw_argv)
 
     try:
         if args.command == "validate":

@@ -1,6 +1,6 @@
 ---
 description: One-shot local Qwen execution in current directory via qwen-run.py with env scrubbing and JSONL monitoring
-allowed-tools: Bash(python3:*), Bash(qwen:*), Bash(ollama:*), Bash(git:*), Bash(ls:*), Bash(cat:*), Bash(grep:*), Bash(curl:*), Bash(head:*), Bash(tail:*), Bash(wc:*), Bash(test:*), Bash(pwd), Bash(~/.claude/scripts/delegated-run-check.sh:*)
+allowed-tools: Bash(python3 ~/.claude/scripts/qwen-run.py:*), Bash(python3 scripts/qwen-run.py:*), Bash(python3:*), Bash(qwen:*), Bash(ollama:*), Bash(git:*), Bash(ls:*), Bash(cat:*), Bash(grep:*), Bash(curl:*), Bash(head:*), Bash(tail:*), Bash(wc:*), Bash(test:*), Bash(pwd), Bash(~/.claude/scripts/delegated-run-check.sh:*)
 ---
 
 # Qwen Exec: One-Shot Local Qwen Execution
@@ -35,9 +35,9 @@ When the user invokes `/qwen:exec <PROMPT>`, perform these steps:
 
 ### Step 1: Verify Availability
 
-Run the structured check (`python3 scripts/qwen-run.py status`) or verify the
-harness, Ollama endpoint, and served `/api/tags` model list directly without
-echoing `QWEN_OLLAMA_URL`:
+Run the structured check (`qwen-run.py status`) or verify the harness, Ollama
+endpoint, and served `/api/tags` model list directly without echoing
+`QWEN_OLLAMA_URL`:
 
 ```bash
 if ! command -v qwen &>/dev/null; then
@@ -87,11 +87,24 @@ Keep the invocation and `QWEN_EXIT=$?` capture in ONE fenced block with no pipe
 (issue #798 - a pipeline masks the runner's exit code):
 
 ```bash
+QWEN_RUNNER=""
+for cand in \
+    "$HOME/.claude/scripts/qwen-run.py" \
+    "${CLAUDE_PLUGIN_ROOT:+${CLAUDE_PLUGIN_ROOT}/scripts/qwen-run.py}" \
+    "${CPP_DIR:+${CPP_DIR}/scripts/qwen-run.py}" \
+    "scripts/qwen-run.py"; do
+    [ -n "$cand" ] && [ -f "$cand" ] && { QWEN_RUNNER="$cand"; break; }
+done
+if [ -z "$QWEN_RUNNER" ]; then
+    echo "ERROR: qwen-run.py not found (install helpers with /flow:repair or set CPP_DIR)"
+    exit 3
+fi
+
 TIMESTAMP=$(date +%Y%m%d-%H%M%S)
 PACKET_FILE="/tmp/qwen-exec-${TIMESTAMP}.json"
 OUTPUT_FILE="/tmp/qwen-exec-${TIMESTAMP}.jsonl"
 
-printf '%s\n' "$PROMPT" | python3 scripts/qwen-run.py exec \
+printf '%s\n' "$PROMPT" | python3 "$QWEN_RUNNER" exec \
     --cwd . \
     --output "$PACKET_FILE" \
     --stream-output "$OUTPUT_FILE" \

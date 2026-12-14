@@ -15,26 +15,38 @@ scenario = json.loads((here / "scenario.json").read_text(encoding="utf-8"))
 argv = sys.argv[1:]
 
 if "--version" in argv:
+    if scenario.get("version_sleep_seconds"):
+        time.sleep(float(scenario["version_sleep_seconds"]))
     (here / "version-record.json").write_text(
         json.dumps({"argv": argv, "cwd": os.getcwd(), "env": dict(os.environ)}, sort_keys=True),
         encoding="utf-8",
     )
+    if scenario.get("version_raw_stderr_hex"):
+        sys.stderr.buffer.write(bytes.fromhex(scenario["version_raw_stderr_hex"]))
+        sys.stderr.buffer.flush()
     if scenario.get("version_stderr"):
         sys.stderr.write(scenario["version_stderr"])
     print(scenario.get("version", "0.15.10"))
     raise SystemExit(int(scenario.get("version_exit", 0)))
 
 if "--help" in argv or "-h" in argv:
+    if scenario.get("help_sleep_seconds"):
+        time.sleep(float(scenario["help_sleep_seconds"]))
     if scenario.get("help_stderr"):
         sys.stderr.write(scenario["help_stderr"])
-    if not scenario.get("no_output_format_help", False):
+    if scenario.get("help_stderr_only_flag"):
+        sys.stderr.write("unknown flag: --output-format\n")
+        print("Usage: qwen [options]")
+    elif not scenario.get("no_output_format_help", False):
         print("  -o, --output-format  The format of the CLI output [text, json, stream-json]")
     else:
         print("Usage: qwen [options]")
     raise SystemExit(int(scenario.get("help_exit", 0)))
 
 stdin_text = ""
-if not sys.stdin.isatty():
+if scenario.get("skip_stdin"):
+    sys.stdin.close()
+elif not sys.stdin.isatty():
     stdin_text = sys.stdin.read()
 
 (here / "record.json").write_text(
