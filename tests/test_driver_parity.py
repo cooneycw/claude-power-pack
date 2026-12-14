@@ -72,7 +72,7 @@ def test_uncovered_main_verbs_name_all_fifteen_pairs(tmp_path: Path) -> None:
     root = tree(tmp_path, "main-gap")
     result = outcome(root)
     assert result.returncode == 1
-    assert result.stdout.count("DRIVER_PARITY_MISSING:") == 15
+    assert result.stdout.count("DRIVER_PARITY_MISSING:") == 5 * len(parity.DRIVERS)
     for driver in parity.DRIVERS:
         for verb in ("approve", "compliance", "reconcile", "read-issue", "begin-run"):
             assert f"driver={driver} gate=flow-plan-record.py {verb}\n" in result.stdout
@@ -616,11 +616,11 @@ def test_plain_approve_is_not_the_composite() -> None:
         "flow-plan-record.py begin-run", "flow-plan-record.py approve"}
 
 
-@pytest.mark.parametrize("driver", ("codex", "qwen", "gemma"))
+@pytest.mark.parametrize("driver", ("codex", "qwen", "gemma", "copilot"))
 def test_speckit_row_requires_the_call_and_names_its_missing_driver(tmp_path: Path, driver: str) -> None:
     actual = json.loads((ROOT / "docs/agents/driver-parity.json").read_text())
     entries = [entry for entry in actual["entries"] if entry["gate"] == "speckit-context.py"]
-    assert len(entries) == 3 and all(entry["disposition"] == "run" for entry in entries)
+    assert len(entries) == len(parity.DRIVERS) and all(entry["disposition"] == "run" for entry in entries)
     root = tree(tmp_path)
     call = '~/.claude/scripts/speckit-context.py check --body-file "$BODY_FILE" --root .'
     assert "speckit-context.py" in parity.inventory((root / parity.FLOW).read_text())
@@ -640,12 +640,12 @@ def test_speckit_row_requires_the_call_and_names_its_missing_driver(tmp_path: Pa
     assert f"driver={driver} gate=speckit-context.py" in done.stdout
 
 
-@pytest.mark.parametrize("driver", ("codex", "qwen", "gemma"))
+@pytest.mark.parametrize("driver", ("codex", "qwen", "gemma", "copilot"))
 @pytest.mark.parametrize("helper", ("flow-live-driver-guard.sh", "flow-worktree-claim.sh", "flow-stale-check.sh"))
 def test_pre_child_rows_require_each_actual_driver_call(tmp_path: Path, driver: str, helper: str) -> None:
     actual = json.loads((ROOT / "docs/agents/driver-parity.json").read_text())
     entries = [entry for entry in actual["entries"] if entry["gate"] == helper]
-    assert len(entries) == 3 and all(entry["disposition"] == "run" for entry in entries)
+    assert len(entries) == len(parity.DRIVERS) and all(entry["disposition"] == "run" for entry in entries)
     root = tree(tmp_path)
     suffix = {"flow-live-driver-guard.sh": " /path/to/worktree",
               "flow-worktree-claim.sh": " check /path/to/worktree",

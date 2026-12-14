@@ -69,3 +69,64 @@ Inspected `lib/copilot.py`, `scripts/copilot-run.py`, `scripts/flow-driver-capab
 | CI environment | not covered - local targeted checks only until authorized gate |
 
 Reader: `.claude/commands/copilot/{ask,code_review,exec,auto,status,help}.md`, `scripts/copilot-run.py`, `scripts/flow-driver-capability.sh`, `scripts/flow-wave-registry.sh`, `scripts/counter-model-receipt.py`, and `controls/copilot-run` consume `lib/copilot.py` and `scripts/flow-driver-capability.sh`.
+
+<!-- flow-run n=2 id=c2523f996157484782c7738a0d0b4739 -->
+## Run 2
+
+- Run-id:            c2523f996157484782c7738a0d0b4739
+- Run-start:         96aa194e8a313815d6e30e3215b8d88b03dbd16a
+- Necessity verdict: Still needed
+- Approval: granted
+- Approver: orchestrator GO #2065 pass-2
+
+### Section B evidence
+Inspected all 9 Host Codex Pass 1 review findings against `96aa194e8a313815d6e30e3215b8d88b03dbd16a` in `lib/copilot.py`, `scripts/copilot-run.py`, `scripts/delegated-core-vendor.py`, `scripts/check-driver-parity.py`, `templates/delegated-driver-values/codex.md`, `docs/agents/driver-parity.json`, `.claude/commands/copilot/auto.md`, `controls/copilot-run/{run-case.py,anchors/blind.py,control.json}`, `controls/delegated-core-vendor/`, `controls/driver-parity/`, `tests/test_copilot.py`, `tests/test_driver_capability.py`, and `tests/test_driver_parity.py`. Zero live gateway calls will be made.
+
+### Section C - the approved plan
+1. `lib/copilot.py` - address Pass 1 findings 1, 2, 4, 5, 8: restrict `premium.state` to closed vocabulary (`{"known", "unknown", "exhausted"}`), enforce closed event and content-block allowlists rejecting `web_search_tool_result`/`web_fetch_tool_result`/object-valued types in `parse_exec_stream` and `parse_child_stream`, catch `OverflowError` in `validate_timeout`, inspect raw candidate temp env vars (`TMPDIR`/`TEMP`/`TMP`/`tempfile.tempdir`) lexically and physically BEFORE probing any directory in `private_temporary`, and bound all quota/scope integer fields and sums before formatting or serialization.
+2. `scripts/copilot-run.py` - set `allow_abbrev=False` on every parser, unify `--timeout` validation (catching `--timeout --help` as exit 3), and enforce credential-free status output.
+3. `scripts/delegated-core-vendor.py` - enroll `copilot` in `DRIVERS`.
+4. `scripts/check-driver-parity.py` - enroll `copilot` in `DRIVERS`.
+5. `templates/delegated-driver-values/copilot.md` - Copilot slot values for canonical delegated lifecycle rendering (`reconcile` -> `read-issue` -> `begin-run` -> `approve`, `copilot-run.py exec`, gateway-log receipt, quality gates).
+6. `.claude/commands/copilot/auto.md` - rendered from `templates/delegated-driver-core.md` + `templates/delegated-driver-values/copilot.md` so plan approval and full 8-step parity hold.
+7. `.claude/command-word-budgets.tsv` - update word budget for rendered `copilot/auto.md`.
+8. `docs/agents/driver-parity.json` - add all 24 `copilot` parity entries matching the canonical lifecycle.
+9. `controls/copilot-run/run-case.py` - enforce full type-sensitive `copilot-status/1` projection (rejecting bool-as-int and missing keys) and full `copilot-exec/1` version/records/stream/tool/answer agreement on `GOOD` verdicts under `PYTHONOPTIMIZE=1`.
+10. `controls/copilot-run/anchors/blind.py` - emit matching `records` in constructed blind exec output so it agrees on `good-exec` while missing all `BAD` cases.
+11. `controls/copilot-run/control.json` - update constructed anchor SHA-256.
+12. `controls/delegated-core-vendor/cases/good-matching/templates/delegated-driver-values/copilot.md` - add `copilot` miniature fixture values for good control.
+13. `controls/delegated-core-vendor/cases/good-matching/.claude/commands/copilot/auto.md` - add `copilot` miniature fixture doc for good control.
+14. `controls/delegated-core-vendor/cases/bad-drifted/templates/delegated-driver-values/copilot.md` - add `copilot` miniature fixture values for bad control.
+15. `controls/delegated-core-vendor/cases/bad-drifted/.claude/commands/copilot/auto.md` - add `copilot` miniature fixture doc for bad control.
+16. `controls/driver-parity/run-case.py` - include `copilot` in `DRIVERS`.
+17. `controls/driver-parity/base-tree/.claude/commands/copilot/auto.md` - add `copilot` fixture doc in driver-parity base tree.
+18. `controls/driver-parity/base-tree/docs/agents/driver-parity.json` - add `copilot` fixture entries in driver-parity base tree.
+19. `controls/driver-parity/base-tree/scripts/delegated-core-vendor.py` - include `copilot` in base-tree `DRIVERS`.
+20. `controls/driver-parity/base-tree/scripts/codex-skill-sync.py` - include `copilot` in base-tree `UNPACKAGED_FAMILIES`.
+21. `controls/antigravity-skill-build/codex-baseline.json` - refresh bundled `lib/copilot.py` hashes in `attributed_input_delta`.
+22. `tests/test_copilot.py` - add Pass 2 regression tests for all findings (closed `premium.state`, web-result block refusal, executable `/copilot:auto` plan-approval lifecycle sequence, `--time` / `--timeout --help` / `10**400` overflow, zero-probe `TMPDIR` `st_mtime_ns` preservation, GOOD control strictness under `PYTHONOPTIMIZE=1`, oversized 4300-digit quota refusal).
+23. `tests/test_driver_capability.py` - tighten `test_copilot_driver_spellings_canonicalize` to require `FLOW_DRIVER: known` and expected capability fields.
+24. `tests/test_driver_parity.py` - include `copilot` in explicit parametrized driver tests.
+
+### Lanes for this change
+
+| Lane | Disposition |
+|---|---|
+| Checkout | will test - standalone temp repos, non-repo cwd for exec, zero-probe TMPDIR in protected git worktrees, and linked worktree fixtures |
+| Harness | will test - codex install (`make codex-skills-check`, `tests/test_codex_skill_sync.py`, `tests/test_antigravity_codex_parity.py`) and AGY inventory (`tests/test_antigravity_command_skills.py`, `make antigravity-skills-check`); claude install not covered until live host install |
+| Driver | will test - /flow:auto and delegated drivers (`codex:auto`, `qwen:auto`, `gemma:auto`, `copilot:auto`) across `flow-driver-capability.sh`, `delegated-core-vendor.py`, and `check-driver-parity.py` |
+| Coordination | not applicable - no wave coordination protocol changes |
+| CI provider | not covered - local targeted checks only until authorized finish gate and PR |
+| Project state | will test - a repository that has adopted a feature's file or record (git checkout with flow-plan-record + Copilot fixtures) and one that has not (greenfield non-repo cwd for `exec`) |
+| Toolchain version | will test - the host or container's installed versions (`pytest`, `ruff`, `mypy`, `shellcheck`, `test_bandit_audit.py`, `PYTHONOPTIMIZE=1` strict controls); ci's pinned uv and python not covered until PR |
+| Clone shape | not applicable - local repos and temp directories only |
+| Run location | will test - invoked from the cpp root and from another directory |
+| Gate target | not covered - targeted checks only until authorized finish gate slot |
+| Wave role state | will test - a fresh role registered with `--driver copilot:auto` in `flow-wave-registry.sh`; a released role returning to work not covered here |
+| CI shape identity | not applicable - no CI shape changes |
+| Source permissions | will test - private 0700 temp home, zero-probe git metadata mtime preservation, and read-only snapshot controls |
+| Home and temporary paths | will test - env-scrubbed private temp home, lexical+physical TMPDIR refusal before probe, and self-cleaning disposable TMPDIR pytest execution |
+| Tool discovery | will test - fake `claude` on PATH and missing `claude` refusal |
+| CI environment | not covered - local targeted checks only until authorized gate |
+
+Reader: `.claude/commands/copilot/{ask,code_review,exec,auto,status,help}.md`, `scripts/copilot-run.py`, `scripts/flow-driver-capability.sh`, `scripts/delegated-core-vendor.py`, `scripts/check-driver-parity.py`, `controls/copilot-run`, `controls/driver-parity`, and `controls/delegated-core-vendor` consume these changes.

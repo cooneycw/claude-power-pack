@@ -14,3 +14,18 @@
 | Source permissions | passed | Verified private 0700 temp home (`test_private_temporary_is_0700_and_removed`) and read-only snapshot controls remain intact. |
 | Home and temporary paths | passed | Verified env-scrubbed private temp home, `TMPDIR` inside git worktree refusal, and self-cleaning disposable `TMPDIR` pytest execution. |
 | Tool discovery | passed | Verified fake `claude` on `PATH` and missing `claude` refusal (`test_status_refuses_missing_env_and_missing_cli`). |
+
+<!-- lanes-demonstrated run=c2523f996157484782c7738a0d0b4739 plan=c8f6d0b5a203aef11febba79f19a1374caa6c52786852768fcce5882906de3fe -->
+
+| Lane | Result | Observation |
+|---|---|---|
+| Checkout | passed | Pass 2 verified zero-probe `TMPDIR` `st_mtime_ns` preservation inside checkouts and `.git/objects` (`test_private_temporary_never_probes_or_mutates_protected_git_tmpdir`) plus all `controls/copilot-run` cases (28/28 strict). |
+| Harness | passed | `make codex-skills-check`, `tests/test_codex_skill_sync.py`, `tests/test_antigravity_codex_parity.py`, `tests/test_antigravity_command_skills.py`, and `make antigravity-skills-check` passed; claude install and live Kyle `#3009` capture stay deferred. |
+| Driver | passed | Enrolled `copilot` in `delegated-core-vendor.py` (4/4 canonical), `check-driver-parity.py` (96/96 canonical pairs), `controls/delegated-core-vendor`, `controls/driver-parity`, `controls/flow-driver-capability`, `tests/test_driver_capability.py`, `tests/test_driver_parity.py`, and `tests/test_delegated_core_vendor.py`. |
+| Project state | passed | Verified executable `/copilot:auto` plan-approval lifecycle (`reconcile` -> `begin-run` -> plan write -> `approve`) and greenfield non-repo cwd `exec`. |
+| Toolchain version | passed | Demonstrated on host Python 3.11.16 and uv (`pytest`, `ruff`, `mypy`, `shellcheck`, `test_bandit_audit.py`, `PYTHONOPTIMIZE=1` strict controls); CI pinned versions covered on PR. |
+| Run location | passed | Verified invocations from repo root and separate temp working directories. |
+| Wave role state | passed | `test_roster_annotates_copilot_auto_fence` verified fresh role `--driver copilot:auto` roster annotation. |
+| Source permissions | passed | Verified private 0700 temp home and zero-probe git metadata mtime preservation. |
+| Home and temporary paths | passed | Verified lexical + physical `TMPDIR` refusal before probing and self-cleaning disposable `TMPDIR` pytest execution. |
+| Tool discovery | passed | Verified fake `claude` on `PATH` and missing `claude` refusal. |

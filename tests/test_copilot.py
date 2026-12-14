@@ -1402,3 +1402,271 @@ def test_exec_refuses_disallowed_web_tools_and_server_tool_use(bad_tool):
     ])
     with pytest.raises(copilot.CopilotUnavailable, match="disallowed web tool"):
         copilot.parse_exec_stream(srv_stream, sid)
+
+
+# --------------------------------------------------------------------------- #
+# #2065 Pass 2 regression tests (P1-F1..P1-F9)
+# --------------------------------------------------------------------------- #
+
+
+@pytest.mark.parametrize(
+    "bad_premium_state",
+    [
+        "fixture-session-key",
+        " exhausted ",
+        "EXHAUSTED",
+        "unexpected-state",
+        "",
+    ],
+    ids=["token-echo", "whitespace-exhausted", "uppercase", "unknown-word", "empty"],
+)
+def test_status_rejects_unrecognised_premium_state_and_never_echoes_token(
+    fake_gateway, tmp_path, bad_premium_state,
+):
+    """P1-F1 (#2065): premium.state must belong to the closed vocabulary; never echo credentials."""
+    cli = _make_exec_claude(tmp_path, "raise SystemExit(0)")
+    fake_gateway["body"] = {
+        **fake_gateway["body"],
+        "premium": {"state": bad_premium_state},
+    }
+    env = {
+        "PATH": f"{cli.parent}:{os.environ.get('PATH', os.defpath)}",
+        "TMPDIR": str(tmp_path),
+        **fake_gateway["environment"],
+    }
+    res = subprocess.run(
+        [sys.executable, str(COPILOT_RUN), "status", "--json"],
+        cwd=tmp_path, env=env, text=True, capture_output=True, check=False,
+    )
+    assert res.returncode == 3, res.stdout + res.stderr
+    assert "unrecognised premium state" in res.stderr
+    assert fake_gateway["environment"]["ANTHROPIC_AUTH_TOKEN"] not in (res.stdout + res.stderr)
+
+
+@pytest.mark.parametrize(
+    "bad_block",
+    [
+        {"type": "web_search_tool_result", "content": []},
+        {"type": "web_fetch_tool_result", "content": []},
+        {"type": {"nested": "object"}},
+        {"type": "unknown_block_kind"},
+    ],
+    ids=["web-search-result", "web-fetch-result", "object-type", "unknown-block"],
+)
+def test_exec_stream_rejects_web_result_and_unrecognised_blocks(bad_block):
+    """P1-F2 (#2065): parse_exec_stream rejects web-result blocks and non-allowlisted types."""
+    sid = "11111111-2222-3333-4444-555555555555"
+    stream = "\n".join([
+        json.dumps({
+            "type": "assistant", "session_id": sid,
+            "message": {"role": "assistant", "content": [bad_block]},
+        }),
+        json.dumps({"type": "result", "subtype": "success", "is_error": False, "session_id": sid, "result": "ok"}),
+    ])
+    with pytest.raises(copilot.CopilotUnavailable):
+        copilot.parse_exec_stream(stream, sid)
+
+
+def test_copilot_auto_documented_plan_approval_sequence_succeeds(tmp_path):
+    """P1-F3 (#2065): /copilot:auto documents the full reconcile -> begin-run -> approve sequence."""
+    root = Path(__file__).resolve().parents[1]
+    auto_doc = (root / ".claude/commands/copilot/auto.md").read_text(encoding="utf-8")
+    for verb in ("reconcile", "read-issue", "begin-run", "approve", "compliance"):
+        assert f"flow-plan-record.py {verb}" in auto_doc, f"missing {verb} in copilot/auto.md"
+    if shutil.which("git") is None:
+        pytest.skip("requires git")
+    repo_dir = tmp_path / "plan-repo"
+    repo_dir.mkdir()
+    for args in (
+        ("init", "-q", "-b", "main"),
+        ("config", "user.name", "Fixture"),
+        ("config", "user.email", "fixture@example.invalid"),
+    ):
+        subprocess.run(["git", "-C", str(repo_dir), *args], check=True, capture_output=True)
+    (repo_dir / "README.md").write_text("# fixture\n")
+    subprocess.run(["git", "-C", str(repo_dir), "add", "."], check=True)
+    subprocess.run(["git", "-C", str(repo_dir), "commit", "-qm", "init"], check=True)
+    subprocess.run(["git", "-C", str(repo_dir), "checkout", "-qb", "issue-99-test"], check=True)
+
+    fake_bin = tmp_path / "fake-gh-bin"
+    fake_bin.mkdir()
+    fake_gh = fake_bin / "gh"
+    fake_gh.write_text(
+        f"#!{sys.executable}\n"
+        "import json\n"
+        "print(json.dumps({'number': 99, 'title': 'Fixture issue', 'body': 'Fixture body.',\n"
+        "                  'state': 'OPEN', 'updatedAt': '2026-12-14T00:00:00Z', 'comments': []}))\n",
+        encoding="utf-8",
+    )
+    fake_gh.chmod(0o700)
+    plan_script = root / "scripts/flow-plan-record.py"
+    env = dict(
+        os.environ,
+        CLAUDE_CODE_SESSION_ID="copilot-auto-lifecycle-test",
+        PATH=f"{fake_bin}:{os.environ.get('PATH', os.defpath)}",
+    )
+    r_rec = subprocess.run(
+        [sys.executable, str(plan_script), "reconcile", "99"],
+        cwd=repo_dir, env=env, text=True, capture_output=True, check=False,
+    )
+    assert r_rec.returncode == 0, r_rec.stdout + r_rec.stderr
+    r_read = subprocess.run(
+        [sys.executable, str(plan_script), "read-issue", "99"],
+        cwd=repo_dir, env=env, text=True, capture_output=True, check=False,
+    )
+    assert r_read.returncode == 0, r_read.stdout + r_read.stderr
+    r_beg = subprocess.run(
+        [sys.executable, str(plan_script), "begin-run", "99"],
+        cwd=repo_dir, env=env, text=True, capture_output=True, check=False,
+    )
+    assert r_beg.returncode == 0, r_beg.stdout + r_beg.stderr
+    plan_file = repo_dir / "docs/flow-runs/issue-99.md"
+    assert plan_file.is_file()
+    base_text = plan_file.read_text(encoding="utf-8")
+    plan_file.write_text(
+        base_text
+        + "\n### Section B evidence\nInspected README.md.\n\n"
+        + "### Section C - the approved plan\n1. `README.md` - update.\n",
+        encoding="utf-8",
+    )
+    r_app = subprocess.run(
+        [sys.executable, str(plan_script), "approve", "99"],
+        cwd=repo_dir, env=env, text=True, capture_output=True, check=False,
+    )
+    assert r_app.returncode == 0, r_app.stdout + r_app.stderr
+
+
+def test_timeout_no_abbrev_help_swallow_and_overflow(fake_gateway, tmp_path):
+    """P1-F4 (#2065): reject abbreviated --time, --timeout --help (exit 3), and 10**400 overflow."""
+    with pytest.raises(copilot.CopilotUnavailable, match="timeout"):
+        copilot.validate_timeout(10**400)
+
+    marker = tmp_path / "launched"
+    cli = _make_exec_claude(tmp_path, f"import pathlib; pathlib.Path({str(marker)!r}).write_text('ran')")
+    env = {
+        "PATH": f"{cli.parent}:{os.environ.get('PATH', os.defpath)}",
+        "TMPDIR": str(tmp_path),
+        **fake_gateway["environment"],
+    }
+    r_abbrev = subprocess.run(
+        [sys.executable, str(COPILOT_RUN), "exec", "--model", "requested-alias", "--time", "nan"],
+        input="hi\n", cwd=tmp_path, env=env, text=True, capture_output=True, check=False,
+    )
+    assert r_abbrev.returncode == 2, r_abbrev.stdout + r_abbrev.stderr
+    assert not marker.exists()
+
+    r_abbrev_dup = subprocess.run(
+        [
+            sys.executable, str(COPILOT_RUN), "exec",
+            "--model", "requested-alias", "--time", "-1", "--timeout", "2",
+        ],
+        input="hi\n", cwd=tmp_path, env=env, text=True, capture_output=True, check=False,
+    )
+    assert r_abbrev_dup.returncode == 2, r_abbrev_dup.stdout + r_abbrev_dup.stderr
+    assert not marker.exists()
+
+    r_help = subprocess.run(
+        [sys.executable, str(COPILOT_RUN), "exec", "--model", "requested-alias", "--timeout", "--help"],
+        input="hi\n", cwd=tmp_path, env=env, text=True, capture_output=True, check=False,
+    )
+    assert r_help.returncode == 3, r_help.stdout + r_help.stderr
+    assert "COPILOT_RUN: refused;" in r_help.stderr
+    assert not marker.exists()
+
+
+def test_private_temporary_never_probes_or_mutates_protected_git_tmpdir(repo, tmp_path):
+    """P1-F5 (#2065): TMPDIR inside checkout or .git is refused without changing st_mtime_ns."""
+    root = Path(__file__).resolve().parents[1]
+    probe_code = (
+        "import sys; sys.path.insert(0, sys.argv[1]); from lib import copilot\n"
+        "try:\n"
+        "    with copilot.private_temporary('cpp-zero-probe-'): pass\n"
+        "    sys.exit(0)\n"
+        "except copilot.CopilotUnavailable:\n"
+        "    sys.exit(3)\n"
+    )
+    for target in (repo / "scratch", repo / ".git" / "objects"):
+        target.mkdir(exist_ok=True)
+        before_mtime = target.stat().st_mtime_ns
+        env = {k: v for k, v in os.environ.items() if k not in ("TMPDIR", "TEMP", "TMP")}
+        env["TMPDIR"] = str(target)
+        res = subprocess.run(
+            [sys.executable, "-c", probe_code, str(root)],
+            env=env, capture_output=True, text=True, check=False,
+        )
+        assert res.returncode == 3, res.stdout + res.stderr
+        assert target.stat().st_mtime_ns == before_mtime
+
+
+def test_control_good_rejects_bool_as_int_and_empty_exec_records_under_pythonoptimize(tmp_path):
+    """P1-F6 (#2065): GOOD controls reject bool-as-int status and version=99/empty-records exec."""
+    root = Path(__file__).resolve().parents[1]
+    run_case = root / "controls/copilot-run/run-case.py"
+    status_gate = tmp_path / "bool-status-gate.py"
+    status_gate.write_text(
+        "import json\n"
+        "print(json.dumps({'schema': 'copilot-status/1', 'ready': True, 'environment': 'dev',\n"
+        "                  'session_id': 17, 'generation': 3,\n"
+        "                  'registration_id': '44444444-4444-4444-8444-444444444444',\n"
+        "                  'used_requests': True, 'remaining_requests': 3, 'limit_requests': 4,\n"
+        "                  'premium_state': None, 'cli_available': True}))\n"
+    )
+    r_stat = subprocess.run(
+        [sys.executable, "-O", str(run_case), str(root / "controls/copilot-run/cases/good-status"), str(status_gate)],
+        cwd=root, text=True, capture_output=True, env=dict(os.environ, PYTHONOPTIMIZE="1"), check=False,
+    )
+    assert r_stat.returncode == 3 and "COPILOT_CONTROL: ERROR" in r_stat.stdout
+
+    exec_gate = tmp_path / "empty-rec-exec-gate.py"
+    exec_gate.write_text(
+        "import json, sys\nfrom pathlib import Path\n"
+        "args = sys.argv[1:]\n"
+        "out = Path(args[args.index('--output') + 1])\n"
+        "cwd = str(Path(args[args.index('--cwd') + 1]).resolve())\n"
+        "run_id = '11111111-1111-4111-8111-111111111111'\n"
+        "reg_id = '44444444-4444-4444-8444-444444444444'\n"
+        "out.write_text(json.dumps({\n"
+        "    'schema': 'copilot-exec/1', 'version': 99, 'verb': 'exec', 'run_id': run_id,\n"
+        "    'requested_model': 'requested-alias', 'identity': 'claude/actual-upstream',\n"
+        "    'cwd': cwd, 'answer': 'control exec ok', 'tools': ['Edit'], 'records': [],\n"
+        "    'gateway_status_before': {'environment': 'dev', 'session_id': 17, 'generation': 3,\n"
+        "                              'registration_id': reg_id, 'usedRequests': 1, 'remainingRequests': 3},\n"
+        "    'gateway_evidence': {'schema_version': 1, 'run_id': run_id, 'environment': 'dev',\n"
+        "                         'session_id': 17, 'generation': 3, 'registration_id': reg_id,\n"
+        "                         'state': 'sealed', 'pending_requests': 0,\n"
+        "                         'requests': [{'request_id': '22222222-2222-4222-8222-222222222222',\n"
+        "                                       'provider': 'github-copilot', 'requested_model': 'requested-alias',\n"
+        "                                       'upstream_model': 'actual-upstream',\n"
+        "                                       'response_model': 'actual-upstream',\n"
+        "                                       'initiator': 'user', 'attempts': 1, 'outcome': 'ok'}],\n"
+        "                         'allowance': {'used': 2, 'limit': 4, 'remaining': 2}},\n"
+        "}))\n"
+    )
+    r_exec = subprocess.run(
+        [sys.executable, "-O", str(run_case), str(root / "controls/copilot-run/cases/good-exec"), str(exec_gate)],
+        cwd=root, text=True, capture_output=True, env=dict(os.environ, PYTHONOPTIMIZE="1"), check=False,
+    )
+    assert r_exec.returncode == 3 and "COPILOT_CONTROL: ERROR" in r_exec.stdout
+
+
+def test_status_refuses_oversized_4300_digit_quota_integers_without_traceback(fake_gateway, tmp_path):
+    """P1-F8 (#2065): huge quota integers refuse with exit 3 and zero int-to-str traceback."""
+    cli = _make_exec_claude(tmp_path, "raise SystemExit(0)")
+    huge = "9" * 4300
+    raw_body = (
+        f'{{"remainingRequests":{huge},"usedRequests":{huge},"environment":"dev",'
+        f'"session_id":17,"generation":3,"registration_id":"44444444-4444-4444-8444-444444444444"}}'
+    ).encode("utf-8")
+    fake_gateway["body"] = raw_body
+    env = {
+        "PATH": f"{cli.parent}:{os.environ.get('PATH', os.defpath)}",
+        "TMPDIR": str(tmp_path),
+        **fake_gateway["environment"],
+    }
+    res = subprocess.run(
+        [sys.executable, str(COPILOT_RUN), "status", "--json"],
+        cwd=tmp_path, env=env, text=True, capture_output=True, check=False,
+    )
+    assert res.returncode == 3, res.stdout + res.stderr
+    assert "COPILOT_STATUS: refused;" in res.stderr
+    assert "Traceback" not in res.stderr

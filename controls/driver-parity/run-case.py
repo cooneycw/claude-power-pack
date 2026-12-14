@@ -10,7 +10,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-DRIVERS = ("codex", "qwen", "gemma")
+DRIVERS = ("codex", "qwen", "gemma", "copilot")
 EXTRA = "parity-invented-gate.sh"
 CALL = f"~/.claude/scripts/{EXTRA} check"
 

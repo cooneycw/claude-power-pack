@@ -1,13 +1,13 @@
 ---
 description: Full issue lifecycle delegated through the Copilot gateway with capability fence and gates
-allowed-tools: Bash(python3 ~/.claude/scripts/copilot-run.py:*), Bash(python3 ~/.claude/scripts/flow-plan-record.py:*), Bash(~/.claude/scripts/flow-driver-capability.sh:*), Bash(~/.claude/scripts/flow-finish-gate.sh:*), Bash(git:*), Bash(gh:*), Read
+allowed-tools: Bash(python3 ~/.claude/scripts/copilot-run.py:*), Bash(python3 ~/.claude/scripts/flow-plan-record.py:*), Bash(python3 ~/.claude/scripts/counter-model-receipt.py:*), Bash(~/.claude/scripts/flow-driver-capability.sh:*), Bash(~/.claude/scripts/flow-finish-gate.sh:*), Bash(~/.claude/scripts/flow-start-resolve.sh:*), Bash(~/.claude/scripts/flow-live-driver-guard.sh:*), Bash(~/.claude/scripts/flow-stale-check.sh:*), Bash(~/.claude/scripts/flow-worktree-claim.sh:*), Bash(~/.claude/scripts/flow-worktree-guard.sh:*), Bash(~/.claude/scripts/check-ignored-additions.sh:*), Bash(~/.claude/scripts/friction-log.sh:*), Bash(~/.claude/scripts/nit-store-resolve.sh:*), Bash(git:*), Bash(gh:*), Read
 ---
 
 # Copilot Auto: Delegated Lifecycle Driver
 
 Carry a filed GitHub issue from worktree creation through planning, Step 3
-approval, gateway-backed Copilot implementation, cross-model review, quality
-gates, and PR creation.
+approval, gateway-backed Copilot implementation (`scripts/copilot-run.py exec`),
+cross-model review, quality gates, and PR creation.
 
 ## Arguments
 
@@ -31,46 +31,450 @@ Route `research`, live source lookups, container work, or CPP-meta work to
 
 ```bash
 ~/.claude/scripts/flow-driver-capability.sh show copilot:auto
+~/.claude/scripts/flow-driver-capability.sh check copilot:auto --needs research
 ```
 
+<!-- delegated-core:begin A (canonical: templates/delegated-driver-core.md) -->
 ## Instructions
 
-### Step 1: Start - Worktree and Status Preflight
+When the user invokes `/copilot:auto <ISSUE>`, perform these steps sequentially. Stop immediately if any step fails.
 
-Verify gateway readiness (`python3 ~/.claude/scripts/copilot-run.py status`),
-create the issue worktree and branch from `origin/main`, and initialize run
-bookkeeping with `python3 ~/.claude/scripts/flow-plan-record.py reconcile ISSUE`
-and `read-issue ISSUE`.
+Report at the start:
 
-### Step 2: Analyze - Capability Preflight and Prompt Construction
+```
+Copilot Auto: Issue #<ISSUE> - Full Lifecycle
 
-Before building any prompt, declare the issue's needs and run the capability
-gate. Check whether the work must read or edit `.claude/commands/**` or
-`.claude/skills/**` (`meta`): if yes, do not seek a carve-out to read them "as
-data" - route the issue to `/flow:auto`.
+Step 1/8: Start (create worktree and branch)
+Step 2/8: Analyze (understand issue, build Copilot prompt)
+Step 3/8: Approve (pre-implementation gate - stop and wait)
+Step 4/8: Execute Copilot (delegate implementation via copilot-run.py exec)
+Step 5/8: Review (Claude reviews Copilot's diff)
+Step 6/8: Quality Gates (lint, test, security - with fix loop)
+Step 7/8: Finish (commit, push, create PR)
+Step 8/8: Cleanup (optional merge + worktree removal)
 
-```bash
-~/.claude/scripts/flow-driver-capability.sh check copilot:auto --needs implementation
-# Add `,meta` when touching .claude/commands/** or .claude/skills/**:
-# ~/.claude/scripts/flow-driver-capability.sh check copilot:auto --needs implementation,meta
+Proceeding...
 ```
 
-Require `FLOW_DRIVER_CHECK: fit`. On `mismatch` (exit 1), stop immediately and
-route the work to `/flow:auto`.
+---
 
-Build the implementation prompt from the issue acceptance criteria, relevant
-files, conventions, and test commands.
+### Friction Capture (always-on, fail-open)
+
+Parent: follow [/flow:auto](../flow/auto.md)'s Friction Capture (always-on) section
+every step, before STOP. Classes: gate-failure, red-output, manual-intervention;
+never log permission-prompt by hand. Missing helper: continue.
+
+```bash
+~/.claude/scripts/friction-log.sh --class <class> --signal "<signal>" --run "copilot:auto #42" --step "<N/8 Name>"
+```
+
+Substitute assigned issue for 42. Capture only; retro fixes.
+
+---
+
+### Step 1: Start - Create Worktree
+
+This step has two preconditions: the current directory is an existing git
+checkout, and `<ISSUE>` is the number of an OPEN GitHub issue in that
+repository.
+
+**CRITICAL: You MUST create or enter a worktree before proceeding. NEVER implement changes directly on main/master.**
+
+Step 1's plumbing - issue fetch and state check, branch derivation,
+existing-work triage and worktree creation - is the SAME audited helper
+`/flow:auto` uses (issue #1261). Do NOT hand-build the worktree:
+
+```bash
+~/.claude/scripts/flow-start-resolve.sh 42 --session-cwd /home/user/Projects/my-repo
+```
+
+Substitute the literal issue number, and pass the session's working directory
+VERBATIM as `--session-cwd` - never `$(pwd)`, which drifts on any earlier `cd`
+(issue #592).
+
+The resolver creates the branch `--no-track` and sets its upstream to its OWN
+name (issue #1261). Hand-building it from `origin/main` risks suggesting a push
+onto main (#1221). Step 4's overrun check and Step 7's backstop must use an
+explicit, recorded base, never `@{u}`: before the first push it does not resolve,
+and an unresolved ref must never be read as zero.
+
+Act on the helper's `key=value` contract exactly as `/flow:auto` Step 1b does:
+
+- `FLOW_START_RESOLVE: error` - **STOP** and report the `ERROR=` line.
+- `CLAIM=held`, or any `CONFIRM_REQUIRED=1` (a closed issue, an open PR on the
+  issue branch, a suspected live driver) - **STOP** and ask; re-run with the
+  flag the helper names (`--allow-closed`, `--allow-pickup`) only on a yes.
+- Every lane, INCLUDING `LANE=current-branch`: `cd <WT_PATH>` before the
+  verification gate. On the current-branch lane `WT_PATH` is the session
+  checkout's own top level; entering it anyway is what keeps the gate below from
+  verifying - and renaming a branch in - whatever repository an earlier `cd`
+  left the shell in (counter-model review, #1261). Never `EnterWorktree`.
+
+#### Verification Gate (MANDATORY)
+
+From INSIDE the worktree, bare, with the literal values from the contract:
+
+```bash
+~/.claude/scripts/flow-start-resolve.sh --verify 42 issue-42-fix-login
+```
+
+`FLOW_START_VERIFY: fail` (still on main/master) is a **STOP**. On `ok` it also
+stakes this run's claim on the worktree (`CLAIM=self`).
+
+```bash
+echo "Verified: on branch '$(git branch --show-current)' in $(pwd)"
+```
+
+Initialize the plan from the verified target worktree on every start/resume;
+replace example 42 with the literal assigned issue number:
+
+```bash
+~/.claude/scripts/flow-plan-record.py reconcile 42
+~/.claude/scripts/flow-plan-record.py read-issue 42
+```
+
+On exit 127 try `${CLAUDE_PLUGIN_ROOT}/scripts/flow-plan-record.py`, then the
+CPP-checkout copy; no usable helper means STOP. The parent orchestration
+session owns the run, not the delegated exec thread. Relay `read-issue` exit 4
+as unresolved; an already-fetched exact body may use `--body-file`.
+
+Write this shared evidence definition in the worktree git directory; both
+product guards must load it, never duplicate or broaden the exclusions.
+
+```bash
+# Write one evidence definition for all product checks.
+if ! EVIDENCE_GIT_DIR=$(git rev-parse --absolute-git-dir); then
+    echo "STOP: cannot locate the evidence definition's worktree git directory"
+    exit 1
+fi
+if ! cat > "$EVIDENCE_GIT_DIR/delegated-product-evidence.sh" <<'EVIDENCE'
+delegated_product_paths() {
+    case "${1:-}" in
+        ''|*[!0-9]*) echo "Invalid issue number for product evidence" >&2; return 1 ;;
+    esac
+    DELEGATED_PRODUCT_PATHS=(
+        .
+        ":(top,exclude,literal)docs/flow-runs/issue-$1.md"
+        ":(top,exclude,literal)docs/flow-runs/issue-$1.as-read.md"
+        ":(top,exclude,literal)docs/flow-runs/issue-$1.lanes-demonstrated.md"
+        ":(top,exclude,glob)docs/measurements/counter-model/*-issue-$1.json"
+    )
+}
+EVIDENCE
+then
+    echo "STOP: cannot write the shared evidence definition"
+    exit 1
+fi
+```
+
+Report: `Step 1/8: Start complete - worktree at {path}, on branch {branch}`
+
+---
+
+### Step 2: Analyze - Build Copilot Prompt
+
+Working from the worktree, analyze the issue and build a comprehensive prompt for Copilot.
+
+**Spec context (parent, before planning):**
+
+```bash
+BODY_FILE="$(mktemp -t delegated-body-XXXXXX.md)" || exit 1
+if ! gh issue view 42 --json body --jq .body > "$BODY_FILE"; then
+    echo "STOP: issue fetch failed; context unchecked."
+    exit 1
+fi
+if [ -x ~/.claude/scripts/speckit-context.py ]; then
+    ~/.claude/scripts/speckit-context.py check --body-file "$BODY_FILE" --root .
+else
+    echo "Context unchecked: checker unavailable; read the source directly."
+fi
+```
+
+Substitute the assigned issue for 42. Follow the
+[context states](../../../docs/scripts/speckit-context.md): `absent` is ordinary;
+otherwise read the reference source before building the prompt. Exit 3 reports
+a state; changed bytes alone never change acceptance. Missing checker is
+explicitly unchecked, never absent.
+
+**0. Capability pre-flight (issue #783) - before building any prompt.** Having
+read the issue body, decide what the work actually NEEDS and check it against the
+capability contract above. Two questions, both answerable from the issue:
+
+- Is the deliverable a **source diff**, or a finding/recommendation? A finding is
+  `research`, and this driver cannot produce one.
+- Does closing it require consulting a **live source** - current terms, an
+  upstream changelog, a present-day API or price? That is `web`, and
+  `copilot-run.py exec` denies `WebFetch` and `WebSearch`.
+
+- Does the deliverable include editing **this repository's own orchestration
+  documents** - `.claude/commands/**` or `.claude/skills/**`? That is `meta`, and
+  this driver's execution fence forbids it from even READING those files, which
+  is a harder block than the others: it cannot be prompted around, because
+  editing such a document correctly requires understanding it (issue #877).
+  You are the ORCHESTRATING session, not the fenced model, so answering this
+  question is something you can do and it is not.
+
+  **If the answer is yes, this issue does not belong to this driver at all.** Do
+  not seek a carve-out that lets the model read the files "as data for this
+  task" - the fence works by a bright line precisely so no agent has to hold a
+  subtle distinction under task pressure, and an exception reinstates the
+  distinction the line exists to remove. Route it to `/flow:auto`.
+
+```bash
+# Declare what the work needs; the helper judges the fit. Needs are DECLARED,
+# never inferred from the issue text - a guess at prose would invent mismatches.
+~/.claude/scripts/flow-driver-capability.sh check copilot:auto --needs implementation
+#   ...and add `,meta` when the answer above was yes:
+#   ...check copilot:auto --needs implementation,meta   -> mismatch, exit 1
+```
+
+`FLOW_DRIVER_CHECK: fit` -> continue. `mismatch` (exit 1) -> **STOP before
+building the prompt.** Report which need is unmet and why, and say what to do
+instead (`/flow:auto` for research or live sources). Do not delegate anyway and
+let Step 5 review a diff that should never have existed - the whole cost of this
+mis-route is paid before the gate is ever reached.
+
+1. **Parse the issue body:**
+   - Extract acceptance criteria (checkbox items `- [ ]`)
+   - Identify referenced files, components, or areas
+   - Note any dependencies or constraints
+
+2. **Explore the codebase:**
+   - Read files referenced in the issue
+   - Understand existing patterns and conventions
+   - Identify all files that need to be created or modified
+
+3. **Build the Copilot prompt:**
+   Construct a detailed prompt that includes:
+   - Issue title and full body
+   - Acceptance criteria (extracted)
+   - Project conventions from CLAUDE.md (if present)
+   - Relevant file paths and their current content summaries
+   - Testing expectations (from Makefile targets)
+   - Specific instructions: "Implement the changes described in the issue. Follow existing code conventions. Create or modify only the files necessary."
+   - If `.claude/lanes.md` exists, present its lane list and a
+     `### Lanes for this change` table answering every lane: `will test`,
+     `will refuse`, `not applicable`, or `not covered`, with how/why; a
+     `will test` row names the lane-file values it tests. Settle a
+     lane needing a decision with the owner before approval.
+     No lane file means no table/question; unreadable/malformed is not absent.
+     Reuse `project_lanes`/`lanes_refusal`; no second parser. Preserve the
+     visible reasoned `Lanes: none - <reason>` waiver for nonbehavioural work.
+   - Present Base SHA, necessity, Section B evidence (or none), numbered
+     per-file changes, scope and risks for the approved record.
+
+4. **Report the prompt to the user:**
+
+```
+Step 2/8: Analysis Complete
+
+Issue #42: "Fix login redirect loop"
+
+Acceptance Criteria:
+  - [ ] Login redirects to dashboard after auth
+  - [ ] Invalid sessions redirect to /login
+  - [ ] Tests pass
+
+Copilot Prompt Summary:
+  - Context: 3 files referenced, CLAUDE.md conventions included
+  - Scope: Modify src/auth/login.py, tests/test_auth.py, config/routes.py
+  - Testing: make lint + make test available
+
+Awaiting approval (Step 3/8) - reply approve, revise, or abandon.
+```
+
+Report: `Step 2/8: Analyze complete - Copilot prompt built ({N} files referenced)`
+
+---
 
 ### Step 3: Approve - Pre-Implementation Gate
 
-Present the file plan, Section B evidence, and lanes table to the user and wait
-for explicit approval before launching the child. This gate is never skippable.
-Record approval with `python3 ~/.claude/scripts/flow-plan-record.py approve ISSUE`.
+**STOP HERE. This step ends the turn.**
 
-### Step 4: Execute Copilot - Delegated Implementation
+Step 2 printed the plan: the issue, its acceptance criteria, the files in scope,
+and the testing expectations. That report is not a checkpoint on its own - a
+report becomes a checkpoint only when something waits on it. Present it, then
+WAIT. Do not run the env-scrubbed `copilot-run.py exec` runner, do not begin Step 4, and do not read "the
+plan looks right" as approval you are entitled to grant yourself.
 
-Prepend this mandatory fence verbatim to the stdin prompt passed to
-`copilot-run.py exec`:
+This is the only gate before code exists. Step 5 (Review) inspects a diff, which
+means Copilot has already written it - a plan corrected here costs nothing, while
+a plan corrected there costs a rewrite. `/flow:auto` pauses at the equivalent
+boundary (its Step 3/7 ELI5 gate); this driver now matches it.
+
+Ask the reviewer for one of:
+
+- **approve** - proceed to Step 4 and invoke Copilot.
+- **revise** - amend the plan or the prompt, re-report, and gate again.
+- **abandon** - stop the run; the worktree is left in place for inspection.
+
+**Under an orchestrator, the approval request is a MESSAGE, not a pane print
+(issue #1261).** The prompt above is addressed to whoever watches this session's
+terminal. In a fleet or `/flow:wave` run nobody does: the deciding party is
+another session, reachable only by mailbox, and a worker waiting at a printed
+prompt looks exactly like one thinking between tool calls - no process, no
+commits, no dirty paths. Measured: two workers on one brief, one mailed its plan
+and was approved in ~90s, the other printed it and sat ~6 minutes undetected.
+
+So if this run was assigned by an orchestrator - the assignment arrived by
+mailbox, this session registered a wave role (`/flow:register`), or its brief
+names an orchestrator - SEND the Step 2 report to that orchestrator before
+waiting, through the mailbox the assignment came from. For a `/flow:wave` role:
+
+```bash
+~/.claude/scripts/flow-wave-mailbox.sh send --to orchestrator --from <your-role> --wave <wave> --body-file <step-2-report-file> --awaiting-reply
+```
+
+Then wait for the reply exactly as you would for a typed one; its verdict is the
+approve/revise/abandon above. This routes the gate, it does not bypass it: the
+orchestrator approves the plan it was sent, after the plan exists. A standalone
+session with a human at the terminal keeps the printed prompt.
+
+**Send a still-waiting check-in if the reply takes a while (Nit Store #864,
+absorbed into #1499).** A worker waiting at a mailed plan with no reply looks
+identical to one thinking between tool calls - no process, no commits, no
+dirty paths - so an orchestrator with its own backlog cannot tell "still
+reviewing" from "never saw it arrive". If you have sent the Step 2 report and
+have not heard back after roughly 10-15 minutes of this session's own elapsed
+time, send one short follow-up naming what you are waiting on:
+
+```bash
+~/.claude/scripts/flow-wave-mailbox.sh send --to orchestrator --from <your-role> --wave <wave> --body "Still waiting on Step 3 approval for <issue/role>, sent at <time>."
+```
+
+Then keep waiting for the real verdict; this is a visibility check-in, not a
+timeout that proceeds on its own - nothing here grants approval, and the gate
+below still has no bypass. **This is a documented habit for the session to
+follow, not an automated timer**: nothing in this template or the mailbox
+scripts currently tracks elapsed wall-clock time or fires this message on its
+own, so it only helps if the session itself notices the wait and chooses to
+send it. A true automated still-waiting signal - a background check that
+fires without the waiting session having to remember to - needs runtime
+machinery this template does not have; that gap is tracked as a follow-up
+rather than built here.
+
+**The gate has no bypass (issue #784).** No flag, trailer, marker, environment
+variable, or governance tier lets this step proceed without a reviewer approving
+the Step 2 plan, and none may be added. Every such channel grants approval
+*before the plan report exists*, so it is not an approval of the plan - only
+standing consent to whatever plan the run later produces.
+
+- `--yes` / `--auto-approve`: recognized, and refused. If a caller passes one,
+  say the gate is not skippable and pause anyway - never honor it silently and
+  never ignore it silently.
+- An `eli5: auto-approve`-style trailer in the issue body or a commit message:
+  **never read**. It is written by whoever filed the issue or merged last, not by
+  whoever is running the command, so one merged commit would disarm the gate for
+  every later run branched from that tip (issue #775).
+
+Unattended runs are not an exception: hand the Step 2 report to the orchestrator
+or reviewer and wait, rather than approving on their behalf. This driver matched
+`/flow:auto` when its gate shipped in #774; #775 then removed every bypass from
+that gate, and #784 closes the split standard this left behind.
+
+**Only after the real approval**, before Step 4, begin this run's record.
+Revise/abandon writes no approval; substitute the literal issue number:
+
+```bash
+~/.claude/scripts/flow-plan-record.py begin-run 42
+```
+
+**Adopting preserved work (parent only).** Only if you explicitly preserved
+pre-existing dirty work, commit it unmodified as its own ancestor checkpoint.
+The parent, never the child, owns that commit. Never infer salvage from history.
+After `begin-run`, before `approve`, declare it; no preserved work means no call.
+Set the SHA below only to that explicit preservation commit; otherwise leave empty.
+
+```bash
+SALVAGE_SHA=""
+if [ -n "$SALVAGE_SHA" ]; then
+    ~/.claude/scripts/flow-plan-record.py declare-salvage 42 "$SALVAGE_SHA" --reason "<why>"
+    SALVAGE_EXIT=$?
+    [ "$SALVAGE_EXIT" -eq 0 ] || exit "$SALVAGE_EXIT"
+fi
+```
+
+Non-zero: STOP; correct the SHA/reason before approval. Declaring after the
+stamp changes the approved plan.
+
+Append the EXACT approved fields below its header in
+`docs/flow-runs/issue-42.md`, never overwriting an earlier run:
+
+```markdown
+- Issue:             #42
+- Base SHA:          <planning SHA>
+- Necessity verdict: <Still needed | Partially addressed | Needs reframing>
+- Approval:          granted
+- Approver:          <actual approver>
+- Recorded at:       <ISO 8601 UTC>
+
+### Section B evidence
+<existing commits/PRs/duplicates, or none>
+
+### Section C - the approved plan
+1. `src/path.py` - <approved change>
+Scope: <approved scope>
+Risks: <approved risks>
+
+### Lanes for this change
+| Lane | Answer | How, or why not |
+|---|---|---|
+| <exact lane> | <approved answer> | <approved evidence plan> |
+```
+
+Omit the lane table when not owed. Section C is one numbered source-file path
+per line; exclude record/snapshot/demonstrated evidence/receipt and ignored generated mirrors.
+The orchestrator writes metadata; pass the approved plan/lanes into Step 4.
+The implementation model must not edit the approved record.
+
+```bash
+~/.claude/scripts/flow-plan-record.py approve 42
+```
+
+Relay status/stdout/stderr. Exit 0 stamps the baseline and writes
+`docs/flow-runs/issue-42.as-read.md`. Exit 4 stamps but reports `AS_READ:
+unresolved`, never clean. Exit 1 is STOP: do not invoke Copilot; the
+refusal names omitted lanes. Other errors are STOP too. Revise/reapprove
+instead of silently repairing the approved plan. Scratch stays in the
+worktree git directory. [Context](../../../docs/agents/delegated-plan-lanes.md).
+
+Report: `Step 3/8: Approve - {approved|revised|abandoned}`
+
+There is deliberately no auto-approved outcome: a value that can still be produced means something can still skip the gate (issue #784).
+
+### Pre-child checkpoints (parent)
+
+After Step 3 approval, immediately before Step 4's first invocation, run these
+checks with the recorded literal `WT_PATH`, never an inferred cwd. Substitute
+that path for `/path/to/worktree`; verify emitted paths name this checkout:
+
+```bash
+~/.claude/scripts/flow-live-driver-guard.sh /path/to/worktree
+~/.claude/scripts/flow-worktree-claim.sh check /path/to/worktree
+~/.claude/scripts/flow-stale-check.sh origin/main /path/to/worktree
+```
+
+- Live `clear`: proceed. `suspected`: **STOP and ask** before invoking the child.
+- Claim `self`: healthy. `held` or `foreign`: **STOP**; never steal. For `free` or
+  `stale`, repeat Step 1's verified acquisition and recheck. Uncertain ownership
+  requires confirmation before the child; never infer ownership from freshness.
+- Missing helpers or `unknown` are reported as unchecked, never clear.
+- Stale `current`, or `moved-clean` without overlap: proceed. A `collision`, or
+  an intended file named as changed upstream: checkpoint only confirmed own work,
+  merge `origin/main` on a clean tree and resolve conflicts first; never stash.
+
+<!-- delegated-core:end A -->
+
+---
+
+### Step 4: Execute Copilot - Delegate Implementation
+
+Verify gateway readiness first with `/copilot:status` (`python3 ~/.claude/scripts/copilot-run.py status`).
+Never invoke `claude` directly or bypass `copilot-run.py exec`.
+
+**Build the prompt with the mandatory execution fence (issue #735).** The fence
+MUST appear at the TOP of every prompt sent to Copilot in this step and in the
+Step 6 fix loop:
 
 ```
 EXECUTION FENCE - MANDATORY CONSTRAINTS
@@ -93,23 +497,589 @@ run linters or formatters locally, and read documentation for understanding
 ========================================
 ```
 
-Invoke the env-scrubbed gateway helper with the prompt on stdin and a unique
+Pass the fenced prompt on stdin to the env-scrubbed gateway helper with a unique
 output path outside the worktree:
 
 ```bash
-python3 ~/.claude/scripts/copilot-run.py exec --model MODEL --cwd WORKTREE --output /tmp/copilot-exec-UNIQUE.packet
+python3 ~/.claude/scripts/copilot-run.py exec --model MODEL --cwd WORKTREE --output /tmp/copilot-exec-UNIQUE.packet < /tmp/copilot-prompt-UNIQUE.md
 ```
 
-Refuse on nonzero exit; never fall back to a raw `claude` invocation or echo
-credentials.
+Require exit zero and validate the retained packet (`python3 ~/.claude/scripts/copilot-run.py validate --input /tmp/copilot-exec-UNIQUE.packet`).
+Check that `git status --porcelain` is non-empty; an empty diff is a failed run.
 
-### Step 5: Review and Quality Gates
+Report: `Step 4/8: Execute Copilot complete`
 
-Inspect `git diff`, verify the retained packet's gateway `identity`, run project
-tests and linters, obtain a counter-model review from a different upstream model
-class, and run `flow-plan-record.py compliance ISSUE`.
+---
 
-### Step 6: Finish
+<!-- delegated-core:begin B (canonical: templates/delegated-driver-core.md) -->
+### Step 5: Review - Claude Reviews Copilot's Diff
 
-Run the repository's finish gate (`flow-finish-gate.sh`) before pushing or
-opening a pull request. Never bypass required checks.
+Parent, immediately after the Step 4 child returns, before reviewing or committing:
+
+```bash
+~/.claude/scripts/flow-worktree-guard.sh --strict
+case $? in
+    0) ;;
+    3) echo "STOP: leaked edits; inspect and attribute before reverting main"; exit 3 ;;
+    4|5) echo "Report the guard verdict above; no clean-main claim" ;;
+    *) echo "STOP: worktree guard failed"; exit 1 ;;
+esac
+
+~/.claude/scripts/check-ignored-additions.sh
+case $? in
+    0) ;;
+    3) echo "STOP: inspect ignored additions before committing"; exit 3 ;;
+    *) echo "STOP: ignored-additions check failed"; exit 1 ;;
+esac
+```
+
+Cross-model review: Claude Code reviews what Copilot wrote.
+
+**Before reviewing**, run this product-change refusal before committing the
+checkpoint. Replace 42 with the assigned issue number:
+
+```bash
+# Load the single evidence definition written at Step 1.
+if ! TARGET_ROOT=$(git rev-parse --show-toplevel); then
+    echo "DELEGATED_PRODUCT_CHANGE: fail - target checkout is unknown"
+    exit 1
+fi
+EVIDENCE_LIBRARY="$(git -C "$TARGET_ROOT" rev-parse --absolute-git-dir)/delegated-product-evidence.sh"
+if [ ! -f "$EVIDENCE_LIBRARY" ] || ! source "$EVIDENCE_LIBRARY" || ! delegated_product_paths 42; then
+    echo "DELEGATED_PRODUCT_CHANGE: fail - shared evidence definition unavailable; repeat Step 1"
+    exit 1
+fi
+if ! PRODUCT_STATUS=$(git -C "$TARGET_ROOT" status --porcelain --untracked-files=all -- "${DELEGATED_PRODUCT_PATHS[@]}"); then
+    echo "DELEGATED_PRODUCT_CHANGE: fail - could not examine product changes"
+    exit 1
+fi
+if [ -z "$PRODUCT_STATUS" ]; then
+    echo "DELEGATED_PRODUCT_CHANGE: fail - no product changes; approval evidence is not implementation"
+    exit 1
+fi
+echo "DELEGATED_PRODUCT_CHANGE: ok - product changes exist"
+```
+
+Evidence-only runs STOP; staged/untracked product files count.
+
+1. **Commit the implementation checkpoint, then bind the review artifact.**
+   Stage only this issue's owned changes and commit them before reviewing. A
+   receipt-bound review identifies a commit, so uncommitted work cannot stand
+   in for its final artifact. If review fixes change it, commit and review the
+   new checkpoint before writing the receipt.
+
+   In this reviewing Claude session, execute this exact command as a separate
+   Bash tool call BEFORE inspecting the change:
+
+   ```bash
+   git rev-parse HEAD
+   ```
+
+   Keep its genuine runtime tool call and result. Startup metadata, a pasted
+   SHA or a tool-call argument without the successful result cannot bind it.
+   Then read the full committed diff against the current merge-base:
+
+   ```bash
+   git diff "$(git merge-base origin/main HEAD)" HEAD
+   ```
+
+   Binding establishes WHICH artifact was reviewed, not how thoroughly.
+
+2. **Review for:**
+   - Correctness: Does the implementation match the issue requirements?
+   - Conventions: Does it follow the project's coding style?
+   - Security: Any injection, XSS, or other vulnerabilities?
+   - Completeness: Are all acceptance criteria addressed?
+   - Test coverage: Are tests updated or added?
+   - Lanes: give THIS Claude reviewer the project lane file and approved plan.
+     If a LANE LIST exists and behaviour changes, report each `will test`
+     lane that no test in the diff exercises.
+     With no LANE LIST, skip this question.
+     Missing tables/rows are no defect for Tier 1/standalone review.
+     Preserve Claude's independent direction; never ask Codex to review itself.
+   - Detector claims: if the diff adds or changes a check, gate, guard, tripwire
+     or allowlist, ask the two questions from
+     [the detector contracts](../../../docs/agents/detector-contracts.md) - does
+     its success message claim more than its input population supports, and can a
+     finding tell our thing from a neighbour's - and require the answer as a test.
+
+3. **Report review findings:**
+
+Emit `## Findings` as an actual assistant Markdown heading outside code fences,
+followed by structured severity findings or `None - no defects found.`. The
+receipt binds this runtime report. Each new report needs a fresh HEAD probe
+after the previous report; it cannot inherit another review's tool result.
+
+```
+## Findings
+
+None - no defects found.
+
+## Review summary
+
+Step 5/8: Review Complete
+
+Copilot Diff Review:
+  Files changed: 3
+  Correctness: PASS - all acceptance criteria addressed
+  Conventions: PASS - matches existing code style
+  Security: PASS - no vulnerabilities detected
+  Completeness: PASS - tests included
+
+Issues found: 0
+
+Proceeding to quality gates...
+```
+
+If review finds CRITICAL issues that Copilot cannot fix via re-prompt (e.g., fundamentally wrong approach), STOP and report. Offer to either re-prompt Copilot or hand off to manual implementation.
+
+4. **Record the review as a counter-model receipt (issue #1383, #2065).** This review
+   IS the cross-model review for this lane when the Copilot gateway's sealed
+   upstream model differs from the reviewing session's model - and the finish
+   gate refuses a PR whose branch carries no receipt. Only in a repository that
+   already keeps receipts - writing one elsewhere would enrol it:
+
+   ```bash
+   CM_RECEIPT=~/.claude/scripts/counter-model-receipt.py
+   [ -f "$CM_RECEIPT" ] || CM_RECEIPT="${CLAUDE_PLUGIN_ROOT}/scripts/counter-model-receipt.py"
+   if [ -d docs/measurements/counter-model ] && [ -f "$CM_RECEIPT" ]; then
+       python3 "$CM_RECEIPT" write --dir docs/measurements/counter-model \
+           --issue "$ISSUE_NUM" --branch "$(git branch --show-current)" --status ran \
+           --reviewer-session-id "$CLAUDE_CODE_SESSION_ID" \
+           --scope full --review-base origin/main \
+           --network unverified --local-credentials unknown \
+           --accepted <findings fixed> --rejected <n> --deferred <n>
+       git add docs/measurements/counter-model/*.json
+   fi
+   ```
+
+   A refusal (non-zero, no file) means an identity could not be derived - say
+   so in the PR body; do not hand-write a receipt to get past the gate.
+   On the approver's ruling only, a valid finding left unfixed may be an [accepted limitation](../../../docs/agents/issue-contract.md#supported-scope-and-proportional-prevention).
+
+The parent retains supplemental findings, including deferred review findings,
+for Step 7 routing: file:line or command, defect, consequence, and source issue
+or PR. Do not widen this change or drop them. The child never writes to GitHub.
+
+Report: `Step 5/8: Review complete - {PASS|N issues found}`
+
+---
+
+### Step 6: Quality Gates - Lint, Test, Security (with Fix Loop)
+
+At Step 6 start, repeat the stale check and its pre-child dispositions:
+
+```bash
+~/.claude/scripts/flow-stale-check.sh origin/main /path/to/worktree
+```
+
+If a merge changes the reviewed artifact, return to Step 5: commit the new
+checkpoint, repeat independent review and derive a new receipt before finish.
+
+Step 5 must finish first: in an enrolled repository, its current-artifact review
+receipt must exist. Missing or refused receipt: STOP; repeat Step 5, never skip
+enrolment or manufacture evidence. Commit the reviewed checkpoint and receipt.
+If the project's gate requires a pushed head, push that checkpoint first:
+`git push -u origin "$BRANCH"`. This prerequisite applies again after fixes.
+
+Run quality gates: the audited wrapper owns counter-model enrolment, runner,
+Makefile fallback, resume and coordination admission. Invoke BARE:
+
+```bash
+~/.claude/scripts/flow-finish-gate.sh
+```
+
+Read the actual `FLOW_FINISH_GATE:` verdict AND exit status before proceeding:
+require one unambiguous verdict record, never prefixed lookalikes or conflicting lines.
+
+- Missing verdict, even exit 0 or only `FLOW_FINISH_GATE_EXIT=`: STOP; the gate
+  supplied no usable result. An invoked wrapper without a verdict is indeterminate:
+  STOP; follow interruption, admission and resume remedies before any retry.
+  Try another copy only when the executable could not launch: plugin-root
+  scripts, then CPP-checkout, each bare. No verdict from any copy: report unavailable; never ship.
+- `ok` / 0: proceed; the gates ran successfully.
+- `warn` / 3: proceed with limitations. Repeat warning lines and counts
+  verbatim; zero tests or zero coverage proved nothing about that part.
+  Relay `RERUN_PASSED:` ids; never call a rerun a clean pass. Report skipped
+  gates and carried, unverified results. Name missing prerequisites and offer
+  fuller targets for load-bearing skips; never claim "tests passed".
+- `fail` / 1: STOP and report the failed step. Only a diagnosed, authorized
+  implementation defect enters the bounded fix loop below.
+- `skipped` / 4: warn, then proceed: no runnable gates, no evidence; never pass.
+- Unknown verdict, mismatched exit, interruption or admission refusal: STOP;
+  relay the remedy. Non-zero alone never authorizes retry. Follow wrapper
+  resume instructions without bypassing admission or stale-result checks.
+
+**Fix Loop (max 2 retries):**
+
+If quality gates fail:
+
+Before each fix invocation, rerun the live guard with the same literal path:
+
+```bash
+~/.claude/scripts/flow-live-driver-guard.sh /path/to/worktree
+```
+
+Attribute dirt only against this run's recorded checkpoint and child's result.
+Checkpoint ONLY confirmed-own changes, then rerun the guard on a CLEAN tree;
+never bypass `suspected`. Unexplained dirt, even beside own edits, or persistent
+`suspected`: STOP and ask; never stage or commit foreign changes. When
+ownership is uncertain, recheck; `held` or `foreign` STOPs the fix:
+
+```bash
+~/.claude/scripts/flow-worktree-claim.sh check /path/to/worktree
+```
+
+1. **Extract the error output** from the failed step.
+2. **Build a fix prompt** for Copilot with the error context. **The execution
+   fence from Step 4 MUST appear at the top of every fix prompt** (issue #735):
+   ```
+   EXECUTION FENCE - MANDATORY CONSTRAINTS
+   ========================================
+   You are an IMPLEMENTATION-ONLY agent. Your SOLE job is to write and modify
+   source files in the working tree. You MUST NOT:
+   1. Run git commit, git push, or any git command that modifies history or refs.
+   2. Run gh pr create, gh pr merge, or any GitHub CLI command.
+   3. Read, open, or follow instructions in .claude/commands/**, .claude/skills/**,
+      or any repository workflow/automation files.
+   4. Attempt to run CI, deploy, merge, or perform any lifecycle operation.
+   5. Run make deploy, make docker-up, or any infrastructure command.
+   You MAY: create files, modify files, delete files, read source code and tests,
+   run linters or formatters locally.
+   ========================================
+
+   The following quality gate failed after your implementation:
+
+   [ERROR OUTPUT]
+
+   Fix the issues while preserving the original implementation intent.
+   Only change what is necessary to make the quality gates pass.
+
+   If the gate failure shows the approach itself is wrong rather than merely
+   incomplete, you may change the approach, provided the outcome, the stated
+   constraints and your permissions still hold. If fixing it properly would change
+   promised behaviour or cross a stated constraint, and that change is not in the
+   AUTHORIZED CHANGES section, leave that boundary UNCHANGED pending agreement:
+   report the conflict, the evidence and a concrete alternative in your final
+   message, and continue only with independent authorized work. Do not implement
+   part of the boundary change to make the gate pass.
+   ```
+3. **Re-execute Copilot** through `copilot-run.py exec` with the fix prompt on
+   stdin and a new unique output path outside the checkout:
+
+   ```bash
+   python3 ~/.claude/scripts/copilot-run.py exec --model MODEL --cwd /path/to/worktree --output /tmp/copilot-fix-42-1.packet < /path/to/fix-prompt.md
+   ```
+
+   Follow Step 4's exit handling and verify exit zero, retained packet
+   `identity`, and `tools`.
+   ```bash
+   python3 ~/.claude/scripts/copilot-run.py validate --input /tmp/copilot-fix-42-1.packet
+   ```
+   On `DELEGATED_RUN_STATUS: failure`, **STOP** the fix loop and report the
+   signals - the retry did not run, so re-running the gate only re-reports the
+   same failure and consumes a retry that fixed nothing.
+4. **Invalidate the prior receipt after any implementation fix.** Do not
+re-gate yet: return to Step 5, commit the new checkpoint, repeat independent
+review, derive and commit a fresh receipt. The earlier receipt describes an
+earlier artifact and cannot authorize this head. Repeat pushed-head
+prerequisites when required. Re-run quality gates through the wrapper; read its verdict.
+5. At most two implementation fix attempts; still failing: STOP and report.
+
+Report: `Step 6/8: FLOW_FINISH_GATE: {ok|warn|skipped} (exit {0|3|4})`,
+with the limitations above. Never collapse these into "quality gates passed".
+
+---
+
+### Step 7: Finish - Commit, Push, Create PR
+
+Parent, before any shipping commit, repeat both checks:
+
+```bash
+~/.claude/scripts/flow-worktree-guard.sh --strict
+case $? in
+    0) ;;
+    3) echo "STOP: leaked edits; inspect and attribute before reverting main"; exit 3 ;;
+    4|5) echo "Report the guard verdict above; no clean-main claim" ;;
+    *) echo "STOP: worktree guard failed"; exit 1 ;;
+esac
+
+~/.claude/scripts/check-ignored-additions.sh
+case $? in
+    0) ;;
+    3) echo "STOP: inspect ignored additions before committing"; exit 3 ;;
+    *) echo "STOP: ignored-additions check failed"; exit 1 ;;
+esac
+```
+
+**Last empty-diff backstop (issue #798).** Step 4 already fails closed on an
+empty diff, and this repeats the check at the boundary that actually ships,
+because the fix loop in Step 6 can also leave the tree unchanged:
+
+```bash
+BRANCH=$(git branch --show-current)
+ISSUE_NUM=$(echo "$BRANCH" | grep -oP 'issue-\K[0-9]+' || echo "")
+
+# EXPLICIT BASE, never `@{u}` (issue #1261). The worktree tracks its own
+# not-yet-pushed name, so `@{u}` does not resolve here, and the old
+# `2>/dev/null || echo 0` turned that into "nothing ahead" - an empty-diff STOP
+# on a branch full of commits, or silence on the check it existed to make.
+#
+# CONTENT, not commit count (counter-model review, #1261): a change followed by
+# its exact revert - committed OR still pending in the working tree - is commits
+# ahead with an EMPTY PR diff. So compare what WILL be committed (the working
+# tree's tracked content, plus any untracked file) against the merge base, and
+# treat a failed comparison as a STOP.
+git fetch origin --quiet || true
+DEFAULT_BRANCH=$(git symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null | sed 's|^origin/||')
+if [ -z "$DEFAULT_BRANCH" ]; then
+    for b in main master; do
+        git rev-parse --verify -q "refs/remotes/origin/$b" >/dev/null && { DEFAULT_BRANCH=$b; break; }
+    done
+fi
+if [ -z "$DEFAULT_BRANCH" ] || ! MERGE_BASE=$(git merge-base HEAD "origin/$DEFAULT_BRANCH"); then
+    echo "STOP: could not resolve a merge base with origin/${DEFAULT_BRANCH:-<default branch>} - the empty-diff backstop cannot run, so it cannot pass."
+    exit 1
+fi
+if ! TARGET_ROOT=$(git rev-parse --show-toplevel); then
+    echo "DELEGATED_PRODUCT_CHANGE: fail - target checkout is unknown"
+    exit 1
+fi
+EVIDENCE_LIBRARY="$(git -C "$TARGET_ROOT" rev-parse --absolute-git-dir)/delegated-product-evidence.sh"
+if [ ! -f "$EVIDENCE_LIBRARY" ] || ! source "$EVIDENCE_LIBRARY" || ! delegated_product_paths 42; then
+    echo "DELEGATED_PRODUCT_CHANGE: fail - shared evidence definition unavailable; repeat Step 1"
+    exit 1
+fi
+git -C "$TARGET_ROOT" diff --quiet "$MERGE_BASE" -- "${DELEGATED_PRODUCT_PATHS[@]}"
+CONTENT_RC=$?
+if [ "$CONTENT_RC" -gt 1 ] || ! UNTRACKED=$(git -C "$TARGET_ROOT" ls-files --others --exclude-standard -- "${DELEGATED_PRODUCT_PATHS[@]}"); then
+    echo "STOP: could not compare the working tree with $MERGE_BASE - the empty-diff backstop cannot run, so it cannot pass."
+    exit 1
+fi
+if [ "$CONTENT_RC" -eq 0 ] && [ -z "$UNTRACKED" ]; then
+    echo "DELEGATED_PRODUCT_CHANGE: fail - no content change outside this issue's evidence; refusing an empty product diff"
+    exit 1
+fi
+echo "DELEGATED_PRODUCT_CHANGE: ok - final product changes exist"
+# Keep this call in THIS shell block: MERGE_BASE is not shared across tool calls.
+~/.claude/scripts/flow-plan-record.py compliance 42 --base "$MERGE_BASE"
+```
+
+**Record actual lane evidence and relay compliance before the closing reference.**
+For each `will test` or `will refuse` lane, write a row (`Lane` / `Result`
+`passed`, `failed`, `not run` or `refused as expected` / `Evidence`; only a
+referenced pass or refusal counts) in
+`docs/flow-runs/issue-42.lanes-demonstrated.md`, below this run's marker line as
+the compliance note prints it. No lane file at approval, or no `will
+test`/`will refuse`, owes no file/question. Never fill rows merely because a
+test was promised.
+
+The compliance call stays in the SAME shell block as `MERGE_BASE`. After
+writing evidence, rerun that full block. Relay stdout/stderr/status into PR
+and closing evidence: agreement 0, divergence/stability finding 3, unknown 4
+(never agreement). This is reporting, not a new blocking quality gate. Relay
+`LANES NOT DEMONSTRATED` counts/names and `LANES NOT CHECKED` reasons; follow
+the stderr remedy. Never discard output/status or edit the approved promise.
+Commit record/snapshot/owed evidence. Missing reports never establish
+`ACCEPTANCE_COMPLETE=yes`.
+
+Both product guards use the SAME Step-1 exclusions. Everything else, including
+another issue's records/receipts, is product. The final check covers committed,
+pending and untracked work, refusing evidence-only reverts and receipt-only
+diffs.
+
+1. **Commit** the changes:
+   - Conventional commit format using the selected reference:
+     `type(scope): Description (${ISSUE_REF})`
+   ```bash
+   # Reference selection (issue #860). Default to a NON-closing reference; a closing one
+   # is used only after your own acceptance accounting for THIS issue. Reset it here
+   # rather than inheriting a value from an earlier run.
+   ACCEPTANCE_COMPLETE=""     # "yes" only when every material item is demonstrated,
+                              # revised with evidence, or resolved by a recorded transfer
+   ISSUE_REF="Refs #${ISSUE_NUM}"
+   if [[ "$ACCEPTANCE_COMPLETE" == "yes" ]]; then
+       ISSUE_REF="Closes #${ISSUE_NUM}"
+   fi
+   ```
+
+   `$ISSUE_REF` then feeds the commit message, the PR title and the PR body, so an
+   incomplete accounting cannot publish a closing reference anywhere.
+
+   Account for every material acceptance item in the PR body as ordinary prose
+   before selecting a closing reference: demonstrated, revised with evidence,
+   or resolved by a recorded transfer. Record deferred items too. Unresolved work uses `Refs #N` in commit
+   messages, PR title and body; partial delivery remains mergeable but never
+   closes the issue. Never print an incidental closing keyword beside an issue
+   number, even as an illustration: the merge helper refuses it (exits 5 and 7).
+   Inspect earlier branch commits (`git log origin/main..HEAD --format=%B`)
+   and PR text yourself. The squash may derive from them; `gh-pr-merge.sh`
+   supplies the PR subject/body (#655), so check the sources
+   before assuming a rewrite is needed. Rule:
+   docs/agents/issue-contract.md.
+   - Include a `Co-Authored-By: <name> <noreply@anthropic.com>` trailer naming
+     the current session's own assistant model - never copy a model+version
+     literal from this document, which goes stale every time the assistant
+     model changes and was already wrong in 8 places at once (issue #1037)
+   - Note Copilot gateway model (`identity`) as implementer in the commit body
+
+2. **Push** the branch:
+   ```bash
+   git push -u origin "$BRANCH"
+   ```
+
+3. **Create PR** if no PR exists:
+   ```bash
+   gh pr create --title "type(scope): Description (${ISSUE_REF})" --body "..."
+   ```
+   - PR body includes:
+     - Summary of changes
+     - Note that implementation was delegated via `copilot-run.py exec`
+     - Claude Code review findings
+     - Test plan
+     - `${ISSUE_REF}` - the selected reference, non-closing unless the
+       accounting is complete
+
+4. **Close the plan record after push and PR creation:**
+   ```bash
+   ~/.claude/scripts/flow-plan-record.py finish 42
+   ```
+   Read every verdict, not only the combined exit. `ISSUE_DRIFT: clean` means
+   unchanged; `drift` prints changed issue bytes: resolve under existing
+   authority and explain in the PR. `unresolved` means unchecked, never clean.
+   Relay compliance/stability and lane verdicts as above; never rewrite approval
+   to match the diff. `FLOW_PLAN_RECORD: present` proceeds; `absent` STOP:
+   commit/push this run's record, rerun. `unverified` STOP: check authentication
+   and network, rerun. Neither permits cleanup/merge. Existing early compliance
+   stays in its merge-base shell block; `finish` checks the published PR head.
+
+5. **Route supplemental findings (parent only), before reporting or cleanup:**
+   Apply [/flow:auto Step 5b](../flow/auto.md#step-5b-route-supplemental-findings-to-the-nit-store)
+   to every retained finding, including deferred review findings. Resolve bare:
+
+   ```bash
+   ~/.claude/scripts/nit-store-resolve.sh
+   ```
+
+   Act on `NIT_STORE_STATUS`: `ok` means post one finding per comment to the
+   returned store in its returned repository:
+   `gh issue comment <NIT_STORE> --repo <NIT_STORE_REPO> --body "<one finding>"`.
+   `none` (exit 1) means file a normal issue instead, with explicit `--repo`.
+   `unknown` (exit 3), or a missing helper: post nowhere; report the finding as
+   unrouted and carry it verbatim in the closing report. `unknown` is not `none`.
+   Each record states file:line or command, defect, why it matters, and source
+   issue or PR; it must stand alone. Live correctness, security, or data-loss
+   problems get their own issue. The store is an inbox; recording is disposition,
+   not a fix. The closing report names each finding with its comment/issue link,
+   and discloses `NIT_STORE_SOURCE=search`. Nothing to store is ordinary; say so.
+   GitHub writes belong to the parent, never the child.
+
+Report: `Step 7/8: Finish complete - PR #{N} created`
+
+---
+
+### Step 8: Cleanup (Optional)
+
+Ask the user if they want to merge and clean up now, or leave the PR for review:
+
+```
+PR #{N} created. What would you like to do?
+
+  1. Merge now (squash-merge, clean up worktree)
+  2. Leave for review (keep worktree, manual merge later)
+```
+
+If merge now, follow the same merge/cleanup pattern as `/flow:auto` Step 6:
+
+1. Squash-merge the PR
+2. Update local main
+3. **cd to main repo BEFORE removing worktree** (critical)
+4. Release only this run's confirmed self claim, before removing the worktree:
+   ```bash
+   ~/.claude/scripts/flow-worktree-claim.sh check /path/to/worktree
+   ~/.claude/scripts/flow-worktree-claim.sh release /path/to/worktree
+   ```
+   A foreign claim means STOP; never --force or release another owner's claim.
+5. Remove worktree and branch
+6. Close issue if still open
+
+Leave for review keeps the worktree and claim; report their location and PR URL.
+
+Report: `Step 8/8: Cleanup complete - PR merged, worktree removed` or `Step 8/8: PR #{N} left for review`
+
+---
+
+### Final Summary
+
+<!-- closing-report-surface -->
+
+**This report follows [the closing-report contract](../../../docs/agents/closing-report-contract.md).**
+Three sections, in this order, and the order is the content:
+
+1. `## TO-DO (owner)` - FIRST and always present. Numbered; each item names the
+   DECISION, not its background. When there is nothing, say `Nothing blocking.`
+   explicitly - an omitted block reads as forgotten, not as none. An FYI is not
+   a TO-DO. The qualifying test and the deliberate exclusions live in the
+   contract; do not restate them here.
+2. `## In plain language` - what was wrong, why it mattered, what is better now,
+   under `/flow:eli5` Section A's EXISTING depth floor. One plain-language
+   standard in this repo, applied at the other end of the run.
+3. `## Evidence` - the status lines below, plus red-case results, gate output,
+   review dispositions and CI. Demoted, never deleted.
+
+
+```
+Copilot Auto Complete
+
+  Issue:       #{N} - {title}
+  Implementer: Copilot gateway (`copilot-run.py exec`)
+  Reviewer:    Claude Code (cross-model review)
+  Changes:     Modified {N} files ({summary})
+  Fix Loop:    {N} retry(s) needed / no retries needed
+  PR:          #{N} (created / squash-merged)
+  Branch:      issue-{N}-{slug} (active / deleted)
+  Worktree:    {path} (active / removed)
+  Location:    {current working directory}
+```
+
+---
+
+## Error Handling
+
+At each step, if something fails:
+
+```
+Copilot Auto stopped at Step N/8: {Step Name}
+
+  Failed: [description of what failed]
+  Fix:    [actionable suggestion]
+
+  To resume manually:
+    /flow:start {ISSUE}      (if step 1 failed)
+    [investigate]            (if step 2 failed)
+    [approve or revise]      (if step 3 failed)
+    /copilot:exec "<prompt>"   (if step 4 failed)
+    [review diff manually]   (if step 5 failed)
+    /flow:check              (if step 6 failed)
+    /flow:finish             (if step 7 failed)
+    /flow:merge              (if step 8 failed)
+```
+
+Key failure scenarios:
+- **Greenfield or missing issue:** If there is no git repository, no issue
+  number, or `gh issue view` fails because the issue does not exist, stop. This
+  is not a repair of `/copilot:auto`; run
+  `/copilot:exec "<what you wanted to build>"` in the target directory instead
+- **Gateway not ready or quota exhausted:** Stop at step 4, run `/copilot:status`
+- **Copilot execution fails (exit 3):** Stop at step 4, inspect closed refusal reason
+- **Copilot makes no changes:** Stop at step 4, suggest reviewing the prompt
+- **Review finds critical issues:** Stop at step 5, offer to re-prompt or hand off
+- **Quality gates fail after retries:** Stop at step 6, show error output
+- **Push/PR fails:** Stop at step 7, suggest manual resolution
+<!-- delegated-core:end B -->
+
+## Notes
+
+- All Copilot runs go through `scripts/copilot-run.py` with env-scrubbed child isolation (`env -i` allowlist), bounded stdin prompt transport, process-group `SIGTERM`/`SIGKILL` cleanup, and sealed gateway-log upstream model evidence.
+- Live `/v1/status` and exec qualification remain pending owner-enabled Kyle #3009 gateway access.
+- To ask a read-only question instead of delegating implementation, use `/copilot:ask`.

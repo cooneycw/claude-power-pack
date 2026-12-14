@@ -99,11 +99,10 @@ def _extract_timeout(raw_argv: list[str]) -> tuple[list[str], float]:
     """
     if not raw_argv or raw_argv[0] not in ("ask", "code-review", "exec"):
         return raw_argv, float(copilot.DEFAULT_TIMEOUT)
-    if "-h" in raw_argv or "--help" in raw_argv:
-        return raw_argv, float(copilot.DEFAULT_TIMEOUT)
     value_flags = {"--model", "--root", "--output", "--base", "--cwd"}
     cleaned: list[str] = [raw_argv[0]]
     seen: list[str] = []
+    saw_help = False
     i = 1
     after_double_dash = False
     while i < len(raw_argv):
@@ -131,6 +130,8 @@ def _extract_timeout(raw_argv: list[str]) -> tuple[list[str], float]:
                 i += 1
             seen.append(val_str)
             continue
+        if not after_double_dash and tok in ("-h", "--help"):
+            saw_help = True
         cleaned.append(tok)
         i += 1
     if not seen:
@@ -138,18 +139,22 @@ def _extract_timeout(raw_argv: list[str]) -> tuple[list[str], float]:
     if len(seen) > 1:
         raise copilot.CopilotUnavailable("duplicate --timeout flags are not allowed")
     raw_val = seen[0].strip()
-    if not raw_val or raw_val.startswith("--"):
+    if not raw_val or raw_val.startswith("-"):
         raise copilot.CopilotUnavailable("timeout must be a finite number between 1 and 3600 seconds")
     try:
         parsed = float(raw_val)
-    except ValueError:
+    except (ValueError, OverflowError):
         raise copilot.CopilotUnavailable("timeout must be a finite number between 1 and 3600 seconds") from None
-    return cleaned, copilot.validate_timeout(parsed)
+    validated = copilot.validate_timeout(parsed)
+    if saw_help:
+        return raw_argv, validated
+    return cleaned, validated
 
 
 def _run_status(as_json: bool) -> int:
+    env = dict(os.environ)
     try:
-        info = copilot.check_status(dict(os.environ))
+        info = copilot.check_status(env)
     except copilot.CopilotUnavailable as exc:
         print(f"COPILOT_STATUS: refused; {exc}", file=sys.stderr)
         return 3
@@ -157,16 +162,24 @@ def _run_status(as_json: bool) -> int:
         print("COPILOT_STATUS: refused; status check unavailable", file=sys.stderr)
         return 3
     if as_json:
-        print(json.dumps(info, indent=2))
+        rendered = json.dumps(info, indent=2)
     else:
-        print(f"environment: {info['environment']}")
-        print(f"session_id: {info['session_id']}")
-        print(f"generation: {info['generation']}")
-        print(f"requests: used={info['used_requests']} remaining={info['remaining_requests']} "
-              f"limit={info['limit_requests']}")
+        lines = [
+            f"environment: {info['environment']}",
+            f"session_id: {info['session_id']}",
+            f"generation: {info['generation']}",
+            f"requests: used={info['used_requests']} remaining={info['remaining_requests']} "
+            f"limit={info['limit_requests']}",
+        ]
         if info["premium_state"] is not None:
-            print(f"premium_state: {info['premium_state']}")
-        print("COPILOT_STATUS: ready")
+            lines.append(f"premium_state: {info['premium_state']}")
+        lines.append("COPILOT_STATUS: ready")
+        rendered = "\n".join(lines)
+    token = env.get("ANTHROPIC_AUTH_TOKEN", "")
+    if token and token in rendered:
+        print("COPILOT_STATUS: refused; gateway status output carried credential", file=sys.stderr)
+        return 3
+    print(rendered)
     return 0
 
 
@@ -182,24 +195,24 @@ def main(argv: list[str] | None = None) -> int:
                   file=sys.stderr)
         return 3
 
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     sub = parser.add_subparsers(dest="verb", required=True)
     for verb in ("ask", "code-review"):
-        run = sub.add_parser(verb)
+        run = sub.add_parser(verb, allow_abbrev=False)
         run.add_argument("--model", required=True)
         run.add_argument("--root", type=Path, default=Path.cwd())
         run.add_argument("--output", type=Path, required=True)
         run.add_argument("--timeout", type=float, default=copilot.DEFAULT_TIMEOUT)
         if verb == "code-review":
             run.add_argument("--base", default="origin/main")
-    exec_p = sub.add_parser("exec")
+    exec_p = sub.add_parser("exec", allow_abbrev=False)
     exec_p.add_argument("--model", required=True)
     exec_p.add_argument("--cwd", type=Path, default=Path.cwd())
     exec_p.add_argument("--output", type=Path, default=None)
     exec_p.add_argument("--timeout", type=float, default=copilot.DEFAULT_TIMEOUT)
-    status_p = sub.add_parser("status")
+    status_p = sub.add_parser("status", allow_abbrev=False)
     status_p.add_argument("--json", action="store_true", dest="as_json")
-    validate = sub.add_parser("validate")
+    validate = sub.add_parser("validate", allow_abbrev=False)
     validate.add_argument("--input", type=Path, required=True)
     args = parser.parse_args(filtered_argv)
 

@@ -41,7 +41,23 @@ elif verb == "exec":
                 "cwd": cwd,
                 "answer": "control exec ok",
                 "tools": ["Edit"],
-                "records": [],
+                "records": [
+                    {
+                        "type": "assistant",
+                        "session_id": run_id,
+                        "message": {
+                            "role": "assistant",
+                            "content": [{"type": "tool_use", "id": "t1", "name": "Edit", "input": {}}],
+                        },
+                    },
+                    {
+                        "type": "result",
+                        "subtype": "success",
+                        "is_error": False,
+                        "session_id": run_id,
+                        "result": "control exec ok",
+                    },
+                ],
                 "gateway_status_before": {
                     "environment": "dev",
                     "session_id": 17,

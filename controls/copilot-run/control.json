@@ -160,7 +160,7 @@
       "sha": "-",
       "origin": "new Copilot retained-evidence boundary, #2036",
       "path": "anchors/blind.py",
-      "sha256": "aa3e987ce2a506528365b980ea0a030ff33e3933b46f57704a3f1ee44258f875",
+      "sha256": "447b17f1c8ab20cbaa5d08777bb0ba54d4472d58365e5695d26374ddfc396e9a",
       "why": "Constructed no-check validator because the Copilot verb is new. It preserves the exact success signal but ignores identity/scope/completeness, so bad inputs prove the real boundary can refuse and the blind one cannot."
     }
   ],

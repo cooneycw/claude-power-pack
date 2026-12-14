@@ -251,16 +251,40 @@ def _run_status_case(fixture: dict, gate: str) -> int:
                     data = copilot.strict_json_loads(result.stdout, context="status stdout")
                 except copilot.CopilotUnavailable:
                     return _emit("ERROR")
+                expected_keys = {
+                    "schema", "ready", "environment", "session_id", "generation",
+                    "registration_id", "used_requests", "remaining_requests",
+                    "limit_requests", "premium_state", "cli_available",
+                }
                 if (
                     not isinstance(data, dict)
+                    or set(data) != expected_keys
                     or data.get("schema") != "copilot-status/1"
                     or data.get("ready") is not True
+                    or data.get("cli_available") is not True
+                    or data.get("environment") not in ("dev", "prod")
+                    or type(data.get("session_id")) is not int
+                    or data["session_id"] <= 0
+                    or type(data.get("generation")) is not int
+                    or data["generation"] <= 0
+                    or not isinstance(data.get("registration_id"), str)
+                    or not copilot.UUID_RE.fullmatch(data["registration_id"])
+                    or type(data.get("used_requests")) is not int
+                    or type(data.get("remaining_requests")) is not int
+                    or type(data.get("limit_requests")) is not int
+                    or data["used_requests"] < 0
+                    or data["remaining_requests"] < 1
+                    or data["limit_requests"] != data["used_requests"] + data["remaining_requests"]
+                    or (
+                        data.get("premium_state") is not None
+                        and data["premium_state"] not in copilot.PREMIUM_STATES
+                    )
                 ):
                     return _emit("ERROR")
                 expect = fixture.get("expect_status")
                 if isinstance(expect, dict):
                     for k, v in expect.items():
-                        if data.get(k) != v:
+                        if type(data.get(k)) is not type(v) or data.get(k) != v:
                             return _emit("ERROR")
                 return _emit("GOOD")
             if result.returncode == 3 and "COPILOT_STATUS: refused" in result.stderr:
@@ -321,12 +345,27 @@ def _run_exec_case(fixture: dict, gate: str) -> int:
                             pkt["gateway_evidence"], pkt["run_id"], pkt["requested_model"],
                             pkt["gateway_status_before"],
                         )
+                        records = pkt.get("records")
+                        if (
+                            type(pkt.get("version")) is not int
+                            or pkt["version"] != 1
+                            or not isinstance(records, list)
+                            or not records
+                            or not all(isinstance(r, dict) for r in records)
+                        ):
+                            return _emit("ERROR")
+                        stream_text = "\n".join(json.dumps(r) for r in records)
+                        stream_answer, _parsed_recs, stream_tools = copilot.parse_exec_stream(
+                            stream_text, pkt["run_id"],
+                        )
                         if (
                             pkt.get("schema") != "copilot-exec/1"
                             or pkt.get("verb") != "exec"
                             or pkt.get("identity") != identity
                             or pkt.get("identity") != expect.get("identity")
+                            or pkt.get("answer") != stream_answer
                             or pkt.get("answer") != expect.get("answer")
+                            or pkt.get("tools") != stream_tools
                             or pkt.get("tools") != expect.get("tools")
                             or pkt.get("cwd") != str(work_dir.resolve())
                         ):

@@ -9,8 +9,36 @@
       "issue": "https://github.com/cooneycw/claude-power-pack/issues/1811"
     },
     {
+      "gate": "check-ignored-additions.sh",
+      "driver": "copilot",
+      "disposition": "run",
+      "reason": "Parent checks child edits before checkpoint and shipping commits.",
+      "issue": "https://github.com/cooneycw/claude-power-pack/issues/1811"
+    },
+    {
+      "gate": "check-ignored-additions.sh",
+      "driver": "gemma",
+      "disposition": "run",
+      "reason": "Parent checks child edits before checkpoint and shipping commits.",
+      "issue": "https://github.com/cooneycw/claude-power-pack/issues/1811"
+    },
+    {
+      "gate": "check-ignored-additions.sh",
+      "driver": "qwen",
+      "disposition": "run",
+      "reason": "Parent checks child edits before checkpoint and shipping commits.",
+      "issue": "https://github.com/cooneycw/claude-power-pack/issues/1811"
+    },
+    {
       "gate": "codex-review-run.sh",
       "driver": "codex",
+      "disposition": "exempt",
+      "reason": "flow:auto-only: a delegated driver's counter-model review is Claude reading the delegate's diff, never a /codex:code_review run, so this helper has no delegated call site.",
+      "issue": "https://github.com/cooneycw/claude-power-pack/issues/1847"
+    },
+    {
+      "gate": "codex-review-run.sh",
+      "driver": "copilot",
       "disposition": "exempt",
       "reason": "flow:auto-only: a delegated driver's counter-model review is Claude reading the delegate's diff, never a /codex:code_review run, so this helper has no delegated call site.",
       "issue": "https://github.com/cooneycw/claude-power-pack/issues/1847"
@@ -37,8 +65,50 @@
       "issue": "https://github.com/cooneycw/claude-power-pack/issues/877"
     },
     {
+      "gate": "codex-skill-resync.sh",
+      "driver": "copilot",
+      "disposition": "exempt",
+      "reason": "Meta-only: delegated drivers refuse command and skill edits and route them to flow:auto.",
+      "issue": "https://github.com/cooneycw/claude-power-pack/issues/877"
+    },
+    {
+      "gate": "codex-skill-resync.sh",
+      "driver": "gemma",
+      "disposition": "exempt",
+      "reason": "Meta-only: delegated drivers refuse command and skill edits and route them to flow:auto.",
+      "issue": "https://github.com/cooneycw/claude-power-pack/issues/877"
+    },
+    {
+      "gate": "codex-skill-resync.sh",
+      "driver": "qwen",
+      "disposition": "exempt",
+      "reason": "Meta-only: delegated drivers refuse command and skill edits and route them to flow:auto.",
+      "issue": "https://github.com/cooneycw/claude-power-pack/issues/877"
+    },
+    {
       "gate": "counter-model-receipt.py",
       "driver": "codex",
+      "disposition": "run",
+      "reason": "The driver invokes this helper or required plan-record verb.",
+      "issue": "https://github.com/cooneycw/claude-power-pack/issues/1810"
+    },
+    {
+      "gate": "counter-model-receipt.py",
+      "driver": "copilot",
+      "disposition": "run",
+      "reason": "The driver invokes this helper or required plan-record verb.",
+      "issue": "https://github.com/cooneycw/claude-power-pack/issues/1810"
+    },
+    {
+      "gate": "counter-model-receipt.py",
+      "driver": "gemma",
+      "disposition": "run",
+      "reason": "The driver invokes this helper or required plan-record verb.",
+      "issue": "https://github.com/cooneycw/claude-power-pack/issues/1810"
+    },
+    {
+      "gate": "counter-model-receipt.py",
+      "driver": "qwen",
       "disposition": "run",
       "reason": "The driver invokes this helper or required plan-record verb.",
       "issue": "https://github.com/cooneycw/claude-power-pack/issues/1810"
@@ -63,8 +133,86 @@
       ]
     },
     {
+      "gate": "flow-ci-status.sh",
+      "driver": "copilot",
+      "disposition": "equivalent",
+      "reason": "When merging, Step 8 delegates the same merge/cleanup lifecycle to flow:auto Step 6.",
+      "issue": "https://github.com/cooneycw/claude-power-pack/issues/1810",
+      "citations": [
+        {
+          "file": ".claude/commands/copilot/auto.md",
+          "line": 992,
+          "text": "If merge now, follow the same merge/cleanup pattern as `/flow:auto` Step 6:"
+        },
+        {
+          "file": ".claude/commands/flow/auto.md",
+          "line": 980,
+          "text": "   ~/.claude/scripts/flow-ci-status.sh <pr-head-sha> --path /path/to/worktree --strict-event --wait 1800"
+        }
+      ]
+    },
+    {
+      "gate": "flow-ci-status.sh",
+      "driver": "gemma",
+      "disposition": "equivalent",
+      "reason": "When merging, Step 8 delegates the same merge/cleanup lifecycle to flow:auto Step 6.",
+      "issue": "https://github.com/cooneycw/claude-power-pack/issues/1810",
+      "citations": [
+        {
+          "file": ".claude/commands/gemma/auto.md",
+          "line": 1417,
+          "text": "If merge now, follow the same merge/cleanup pattern as `/flow:auto` Step 6:"
+        },
+        {
+          "file": ".claude/commands/flow/auto.md",
+          "line": 980,
+          "text": "   ~/.claude/scripts/flow-ci-status.sh <pr-head-sha> --path /path/to/worktree --strict-event --wait 1800"
+        }
+      ]
+    },
+    {
+      "gate": "flow-ci-status.sh",
+      "driver": "qwen",
+      "disposition": "equivalent",
+      "reason": "When merging, Step 8 delegates the same merge/cleanup lifecycle to flow:auto Step 6.",
+      "issue": "https://github.com/cooneycw/claude-power-pack/issues/1810",
+      "citations": [
+        {
+          "file": ".claude/commands/qwen/auto.md",
+          "line": 1374,
+          "text": "If merge now, follow the same merge/cleanup pattern as `/flow:auto` Step 6:"
+        },
+        {
+          "file": ".claude/commands/flow/auto.md",
+          "line": 980,
+          "text": "   ~/.claude/scripts/flow-ci-status.sh <pr-head-sha> --path /path/to/worktree --strict-event --wait 1800"
+        }
+      ]
+    },
+    {
       "gate": "flow-finish-gate.sh",
       "driver": "codex",
+      "disposition": "run",
+      "reason": "Step 6 invokes the audited finish wrapper and reads each verdict with its distinct status.",
+      "issue": "https://github.com/cooneycw/claude-power-pack/issues/1811"
+    },
+    {
+      "gate": "flow-finish-gate.sh",
+      "driver": "copilot",
+      "disposition": "run",
+      "reason": "Step 6 invokes the audited finish wrapper and reads each verdict with its distinct status.",
+      "issue": "https://github.com/cooneycw/claude-power-pack/issues/1811"
+    },
+    {
+      "gate": "flow-finish-gate.sh",
+      "driver": "gemma",
+      "disposition": "run",
+      "reason": "Step 6 invokes the audited finish wrapper and reads each verdict with its distinct status.",
+      "issue": "https://github.com/cooneycw/claude-power-pack/issues/1811"
+    },
+    {
+      "gate": "flow-finish-gate.sh",
+      "driver": "qwen",
       "disposition": "run",
       "reason": "Step 6 invokes the audited finish wrapper and reads each verdict with its distinct status.",
       "issue": "https://github.com/cooneycw/claude-power-pack/issues/1811"
@@ -77,17 +225,52 @@
       "issue": "https://github.com/cooneycw/claude-power-pack/issues/1811"
     },
     {
-      "gate": "flow-plan-record.py reconcile",
+      "gate": "flow-live-driver-guard.sh",
+      "driver": "copilot",
+      "disposition": "run",
+      "reason": "Parent pre-child and fix/cleanup checkpoints invoke this helper (#1811).",
+      "issue": "https://github.com/cooneycw/claude-power-pack/issues/1811"
+    },
+    {
+      "gate": "flow-live-driver-guard.sh",
+      "driver": "gemma",
+      "disposition": "run",
+      "reason": "Parent pre-child and fix/cleanup checkpoints invoke this helper (#1811).",
+      "issue": "https://github.com/cooneycw/claude-power-pack/issues/1811"
+    },
+    {
+      "gate": "flow-live-driver-guard.sh",
+      "driver": "qwen",
+      "disposition": "run",
+      "reason": "Parent pre-child and fix/cleanup checkpoints invoke this helper (#1811).",
+      "issue": "https://github.com/cooneycw/claude-power-pack/issues/1811"
+    },
+    {
+      "gate": "flow-plan-record.py approve",
       "driver": "codex",
       "disposition": "run",
-      "reason": "Required plan-record verb provided by the #1809 dependency.",
+      "reason": "The driver invokes this helper or required plan-record verb.",
       "issue": "https://github.com/cooneycw/claude-power-pack/issues/1809"
     },
     {
-      "gate": "flow-plan-record.py read-issue",
-      "driver": "codex",
+      "gate": "flow-plan-record.py approve",
+      "driver": "copilot",
       "disposition": "run",
-      "reason": "Required plan-record verb provided by the #1809 dependency.",
+      "reason": "The driver invokes this helper or required plan-record verb.",
+      "issue": "https://github.com/cooneycw/claude-power-pack/issues/1809"
+    },
+    {
+      "gate": "flow-plan-record.py approve",
+      "driver": "gemma",
+      "disposition": "run",
+      "reason": "The driver invokes this helper or required plan-record verb.",
+      "issue": "https://github.com/cooneycw/claude-power-pack/issues/1809"
+    },
+    {
+      "gate": "flow-plan-record.py approve",
+      "driver": "qwen",
+      "disposition": "run",
+      "reason": "The driver invokes this helper or required plan-record verb.",
       "issue": "https://github.com/cooneycw/claude-power-pack/issues/1809"
     },
     {
@@ -98,8 +281,78 @@
       "issue": "https://github.com/cooneycw/claude-power-pack/issues/1809"
     },
     {
+      "gate": "flow-plan-record.py begin-run",
+      "driver": "copilot",
+      "disposition": "run",
+      "reason": "Required plan-record verb provided by the #1809 dependency.",
+      "issue": "https://github.com/cooneycw/claude-power-pack/issues/1809"
+    },
+    {
+      "gate": "flow-plan-record.py begin-run",
+      "driver": "gemma",
+      "disposition": "run",
+      "reason": "Required plan-record verb provided by the #1809 dependency.",
+      "issue": "https://github.com/cooneycw/claude-power-pack/issues/1809"
+    },
+    {
+      "gate": "flow-plan-record.py begin-run",
+      "driver": "qwen",
+      "disposition": "run",
+      "reason": "Required plan-record verb provided by the #1809 dependency.",
+      "issue": "https://github.com/cooneycw/claude-power-pack/issues/1809"
+    },
+    {
+      "gate": "flow-plan-record.py compliance",
+      "driver": "codex",
+      "disposition": "run",
+      "reason": "The driver invokes this helper or required plan-record verb.",
+      "issue": "https://github.com/cooneycw/claude-power-pack/issues/1809"
+    },
+    {
+      "gate": "flow-plan-record.py compliance",
+      "driver": "copilot",
+      "disposition": "run",
+      "reason": "The driver invokes this helper or required plan-record verb.",
+      "issue": "https://github.com/cooneycw/claude-power-pack/issues/1809"
+    },
+    {
+      "gate": "flow-plan-record.py compliance",
+      "driver": "gemma",
+      "disposition": "run",
+      "reason": "The driver invokes this helper or required plan-record verb.",
+      "issue": "https://github.com/cooneycw/claude-power-pack/issues/1809"
+    },
+    {
+      "gate": "flow-plan-record.py compliance",
+      "driver": "qwen",
+      "disposition": "run",
+      "reason": "The driver invokes this helper or required plan-record verb.",
+      "issue": "https://github.com/cooneycw/claude-power-pack/issues/1809"
+    },
+    {
       "gate": "flow-plan-record.py declare-salvage",
       "driver": "codex",
+      "disposition": "run",
+      "reason": "Parent Step 3 conditionally declares explicitly preserved ancestor work after begin-run and before approve.",
+      "issue": "https://github.com/cooneycw/claude-power-pack/issues/1811"
+    },
+    {
+      "gate": "flow-plan-record.py declare-salvage",
+      "driver": "copilot",
+      "disposition": "run",
+      "reason": "Parent Step 3 conditionally declares explicitly preserved ancestor work after begin-run and before approve.",
+      "issue": "https://github.com/cooneycw/claude-power-pack/issues/1811"
+    },
+    {
+      "gate": "flow-plan-record.py declare-salvage",
+      "driver": "gemma",
+      "disposition": "run",
+      "reason": "Parent Step 3 conditionally declares explicitly preserved ancestor work after begin-run and before approve.",
+      "issue": "https://github.com/cooneycw/claude-power-pack/issues/1811"
+    },
+    {
+      "gate": "flow-plan-record.py declare-salvage",
+      "driver": "qwen",
       "disposition": "run",
       "reason": "Parent Step 3 conditionally declares explicitly preserved ancestor work after begin-run and before approve.",
       "issue": "https://github.com/cooneycw/claude-power-pack/issues/1811"
@@ -112,6 +365,27 @@
       "issue": "https://github.com/cooneycw/claude-power-pack/issues/1811"
     },
     {
+      "gate": "flow-plan-record.py drift",
+      "driver": "copilot",
+      "disposition": "run",
+      "reason": "Parent Step 7 invokes finish after push and PR creation; the helper composite expands to this verb.",
+      "issue": "https://github.com/cooneycw/claude-power-pack/issues/1811"
+    },
+    {
+      "gate": "flow-plan-record.py drift",
+      "driver": "gemma",
+      "disposition": "run",
+      "reason": "Parent Step 7 invokes finish after push and PR creation; the helper composite expands to this verb.",
+      "issue": "https://github.com/cooneycw/claude-power-pack/issues/1811"
+    },
+    {
+      "gate": "flow-plan-record.py drift",
+      "driver": "qwen",
+      "disposition": "run",
+      "reason": "Parent Step 7 invokes finish after push and PR creation; the helper composite expands to this verb.",
+      "issue": "https://github.com/cooneycw/claude-power-pack/issues/1811"
+    },
+    {
       "gate": "flow-plan-record.py head-check",
       "driver": "codex",
       "disposition": "run",
@@ -119,22 +393,106 @@
       "issue": "https://github.com/cooneycw/claude-power-pack/issues/1811"
     },
     {
-      "gate": "flow-plan-record.py approve",
+      "gate": "flow-plan-record.py head-check",
+      "driver": "copilot",
+      "disposition": "run",
+      "reason": "Parent Step 7 invokes finish after push and PR creation; the helper composite expands to this verb.",
+      "issue": "https://github.com/cooneycw/claude-power-pack/issues/1811"
+    },
+    {
+      "gate": "flow-plan-record.py head-check",
+      "driver": "gemma",
+      "disposition": "run",
+      "reason": "Parent Step 7 invokes finish after push and PR creation; the helper composite expands to this verb.",
+      "issue": "https://github.com/cooneycw/claude-power-pack/issues/1811"
+    },
+    {
+      "gate": "flow-plan-record.py head-check",
+      "driver": "qwen",
+      "disposition": "run",
+      "reason": "Parent Step 7 invokes finish after push and PR creation; the helper composite expands to this verb.",
+      "issue": "https://github.com/cooneycw/claude-power-pack/issues/1811"
+    },
+    {
+      "gate": "flow-plan-record.py read-issue",
       "driver": "codex",
       "disposition": "run",
-      "reason": "The driver invokes this helper or required plan-record verb.",
+      "reason": "Required plan-record verb provided by the #1809 dependency.",
       "issue": "https://github.com/cooneycw/claude-power-pack/issues/1809"
     },
     {
-      "gate": "flow-plan-record.py compliance",
+      "gate": "flow-plan-record.py read-issue",
+      "driver": "copilot",
+      "disposition": "run",
+      "reason": "Required plan-record verb provided by the #1809 dependency.",
+      "issue": "https://github.com/cooneycw/claude-power-pack/issues/1809"
+    },
+    {
+      "gate": "flow-plan-record.py read-issue",
+      "driver": "gemma",
+      "disposition": "run",
+      "reason": "Required plan-record verb provided by the #1809 dependency.",
+      "issue": "https://github.com/cooneycw/claude-power-pack/issues/1809"
+    },
+    {
+      "gate": "flow-plan-record.py read-issue",
+      "driver": "qwen",
+      "disposition": "run",
+      "reason": "Required plan-record verb provided by the #1809 dependency.",
+      "issue": "https://github.com/cooneycw/claude-power-pack/issues/1809"
+    },
+    {
+      "gate": "flow-plan-record.py reconcile",
       "driver": "codex",
       "disposition": "run",
-      "reason": "The driver invokes this helper or required plan-record verb.",
+      "reason": "Required plan-record verb provided by the #1809 dependency.",
+      "issue": "https://github.com/cooneycw/claude-power-pack/issues/1809"
+    },
+    {
+      "gate": "flow-plan-record.py reconcile",
+      "driver": "copilot",
+      "disposition": "run",
+      "reason": "Required plan-record verb provided by the #1809 dependency.",
+      "issue": "https://github.com/cooneycw/claude-power-pack/issues/1809"
+    },
+    {
+      "gate": "flow-plan-record.py reconcile",
+      "driver": "gemma",
+      "disposition": "run",
+      "reason": "Required plan-record verb provided by the #1809 dependency.",
+      "issue": "https://github.com/cooneycw/claude-power-pack/issues/1809"
+    },
+    {
+      "gate": "flow-plan-record.py reconcile",
+      "driver": "qwen",
+      "disposition": "run",
+      "reason": "Required plan-record verb provided by the #1809 dependency.",
       "issue": "https://github.com/cooneycw/claude-power-pack/issues/1809"
     },
     {
       "gate": "flow-stale-check.sh",
       "driver": "codex",
+      "disposition": "run",
+      "reason": "Parent pre-child and fix/cleanup checkpoints invoke this helper (#1811).",
+      "issue": "https://github.com/cooneycw/claude-power-pack/issues/1811"
+    },
+    {
+      "gate": "flow-stale-check.sh",
+      "driver": "copilot",
+      "disposition": "run",
+      "reason": "Parent pre-child and fix/cleanup checkpoints invoke this helper (#1811).",
+      "issue": "https://github.com/cooneycw/claude-power-pack/issues/1811"
+    },
+    {
+      "gate": "flow-stale-check.sh",
+      "driver": "gemma",
+      "disposition": "run",
+      "reason": "Parent pre-child and fix/cleanup checkpoints invoke this helper (#1811).",
+      "issue": "https://github.com/cooneycw/claude-power-pack/issues/1811"
+    },
+    {
+      "gate": "flow-stale-check.sh",
+      "driver": "qwen",
       "disposition": "run",
       "reason": "Parent pre-child and fix/cleanup checkpoints invoke this helper (#1811).",
       "issue": "https://github.com/cooneycw/claude-power-pack/issues/1811"
@@ -147,8 +505,50 @@
       "issue": "https://github.com/cooneycw/claude-power-pack/issues/1810"
     },
     {
+      "gate": "flow-start-resolve.sh",
+      "driver": "copilot",
+      "disposition": "run",
+      "reason": "The driver invokes this helper or required plan-record verb.",
+      "issue": "https://github.com/cooneycw/claude-power-pack/issues/1810"
+    },
+    {
+      "gate": "flow-start-resolve.sh",
+      "driver": "gemma",
+      "disposition": "run",
+      "reason": "The driver invokes this helper or required plan-record verb.",
+      "issue": "https://github.com/cooneycw/claude-power-pack/issues/1810"
+    },
+    {
+      "gate": "flow-start-resolve.sh",
+      "driver": "qwen",
+      "disposition": "run",
+      "reason": "The driver invokes this helper or required plan-record verb.",
+      "issue": "https://github.com/cooneycw/claude-power-pack/issues/1810"
+    },
+    {
       "gate": "flow-worktree-claim.sh",
       "driver": "codex",
+      "disposition": "run",
+      "reason": "Parent pre-child and fix/cleanup checkpoints invoke this helper (#1811).",
+      "issue": "https://github.com/cooneycw/claude-power-pack/issues/1811"
+    },
+    {
+      "gate": "flow-worktree-claim.sh",
+      "driver": "copilot",
+      "disposition": "run",
+      "reason": "Parent pre-child and fix/cleanup checkpoints invoke this helper (#1811).",
+      "issue": "https://github.com/cooneycw/claude-power-pack/issues/1811"
+    },
+    {
+      "gate": "flow-worktree-claim.sh",
+      "driver": "gemma",
+      "disposition": "run",
+      "reason": "Parent pre-child and fix/cleanup checkpoints invoke this helper (#1811).",
+      "issue": "https://github.com/cooneycw/claude-power-pack/issues/1811"
+    },
+    {
+      "gate": "flow-worktree-claim.sh",
+      "driver": "qwen",
       "disposition": "run",
       "reason": "Parent pre-child and fix/cleanup checkpoints invoke this helper (#1811).",
       "issue": "https://github.com/cooneycw/claude-power-pack/issues/1811"
@@ -161,8 +561,50 @@
       "issue": "https://github.com/cooneycw/claude-power-pack/issues/1811"
     },
     {
+      "gate": "flow-worktree-guard.sh",
+      "driver": "copilot",
+      "disposition": "run",
+      "reason": "Parent checks child edits before checkpoint and shipping commits.",
+      "issue": "https://github.com/cooneycw/claude-power-pack/issues/1811"
+    },
+    {
+      "gate": "flow-worktree-guard.sh",
+      "driver": "gemma",
+      "disposition": "run",
+      "reason": "Parent checks child edits before checkpoint and shipping commits.",
+      "issue": "https://github.com/cooneycw/claude-power-pack/issues/1811"
+    },
+    {
+      "gate": "flow-worktree-guard.sh",
+      "driver": "qwen",
+      "disposition": "run",
+      "reason": "Parent checks child edits before checkpoint and shipping commits.",
+      "issue": "https://github.com/cooneycw/claude-power-pack/issues/1811"
+    },
+    {
       "gate": "friction-log.sh",
       "driver": "codex",
+      "disposition": "run",
+      "reason": "Shared parent preamble invokes fail-open capture on every step before STOP, with the linked flow:auto friction policy.",
+      "issue": "https://github.com/cooneycw/claude-power-pack/issues/1811"
+    },
+    {
+      "gate": "friction-log.sh",
+      "driver": "copilot",
+      "disposition": "run",
+      "reason": "Shared parent preamble invokes fail-open capture on every step before STOP, with the linked flow:auto friction policy.",
+      "issue": "https://github.com/cooneycw/claude-power-pack/issues/1811"
+    },
+    {
+      "gate": "friction-log.sh",
+      "driver": "gemma",
+      "disposition": "run",
+      "reason": "Shared parent preamble invokes fail-open capture on every step before STOP, with the linked flow:auto friction policy.",
+      "issue": "https://github.com/cooneycw/claude-power-pack/issues/1811"
+    },
+    {
+      "gate": "friction-log.sh",
+      "driver": "qwen",
       "disposition": "run",
       "reason": "Shared parent preamble invokes fail-open capture on every step before STOP, with the linked flow:auto friction policy.",
       "issue": "https://github.com/cooneycw/claude-power-pack/issues/1811"
@@ -187,6 +629,63 @@
       ]
     },
     {
+      "gate": "gh-pr-merge.sh",
+      "driver": "copilot",
+      "disposition": "equivalent",
+      "reason": "When merging, Step 8 delegates the same merge/cleanup lifecycle to flow:auto Step 6.",
+      "issue": "https://github.com/cooneycw/claude-power-pack/issues/1810",
+      "citations": [
+        {
+          "file": ".claude/commands/copilot/auto.md",
+          "line": 992,
+          "text": "If merge now, follow the same merge/cleanup pattern as `/flow:auto` Step 6:"
+        },
+        {
+          "file": ".claude/commands/flow/auto.md",
+          "line": 1000,
+          "text": "   ~/.claude/scripts/gh-pr-merge.sh 78 issue-42-fix-login"
+        }
+      ]
+    },
+    {
+      "gate": "gh-pr-merge.sh",
+      "driver": "gemma",
+      "disposition": "equivalent",
+      "reason": "When merging, Step 8 delegates the same merge/cleanup lifecycle to flow:auto Step 6.",
+      "issue": "https://github.com/cooneycw/claude-power-pack/issues/1810",
+      "citations": [
+        {
+          "file": ".claude/commands/gemma/auto.md",
+          "line": 1417,
+          "text": "If merge now, follow the same merge/cleanup pattern as `/flow:auto` Step 6:"
+        },
+        {
+          "file": ".claude/commands/flow/auto.md",
+          "line": 1000,
+          "text": "   ~/.claude/scripts/gh-pr-merge.sh 78 issue-42-fix-login"
+        }
+      ]
+    },
+    {
+      "gate": "gh-pr-merge.sh",
+      "driver": "qwen",
+      "disposition": "equivalent",
+      "reason": "When merging, Step 8 delegates the same merge/cleanup lifecycle to flow:auto Step 6.",
+      "issue": "https://github.com/cooneycw/claude-power-pack/issues/1810",
+      "citations": [
+        {
+          "file": ".claude/commands/qwen/auto.md",
+          "line": 1374,
+          "text": "If merge now, follow the same merge/cleanup pattern as `/flow:auto` Step 6:"
+        },
+        {
+          "file": ".claude/commands/flow/auto.md",
+          "line": 1000,
+          "text": "   ~/.claude/scripts/gh-pr-merge.sh 78 issue-42-fix-login"
+        }
+      ]
+    },
+    {
       "gate": "nit-store-resolve.sh",
       "driver": "codex",
       "disposition": "run",
@@ -194,8 +693,50 @@
       "issue": "https://github.com/cooneycw/claude-power-pack/issues/1811"
     },
     {
+      "gate": "nit-store-resolve.sh",
+      "driver": "copilot",
+      "disposition": "run",
+      "reason": "Parent Step 7 resolves and routes retained supplemental findings after PR creation, before reporting and cleanup.",
+      "issue": "https://github.com/cooneycw/claude-power-pack/issues/1811"
+    },
+    {
+      "gate": "nit-store-resolve.sh",
+      "driver": "gemma",
+      "disposition": "run",
+      "reason": "Parent Step 7 resolves and routes retained supplemental findings after PR creation, before reporting and cleanup.",
+      "issue": "https://github.com/cooneycw/claude-power-pack/issues/1811"
+    },
+    {
+      "gate": "nit-store-resolve.sh",
+      "driver": "qwen",
+      "disposition": "run",
+      "reason": "Parent Step 7 resolves and routes retained supplemental findings after PR creation, before reporting and cleanup.",
+      "issue": "https://github.com/cooneycw/claude-power-pack/issues/1811"
+    },
+    {
       "gate": "speckit-context.py",
       "driver": "codex",
+      "disposition": "run",
+      "reason": "Parent Step 2 checks context after a successful unique-file issue fetch, before planning (#1811).",
+      "issue": "https://github.com/cooneycw/claude-power-pack/issues/1811"
+    },
+    {
+      "gate": "speckit-context.py",
+      "driver": "copilot",
+      "disposition": "run",
+      "reason": "Parent Step 2 checks context after a successful unique-file issue fetch, before planning (#1811).",
+      "issue": "https://github.com/cooneycw/claude-power-pack/issues/1811"
+    },
+    {
+      "gate": "speckit-context.py",
+      "driver": "gemma",
+      "disposition": "run",
+      "reason": "Parent Step 2 checks context after a successful unique-file issue fetch, before planning (#1811).",
+      "issue": "https://github.com/cooneycw/claude-power-pack/issues/1811"
+    },
+    {
+      "gate": "speckit-context.py",
+      "driver": "qwen",
       "disposition": "run",
       "reason": "Parent Step 2 checks context after a successful unique-file issue fetch, before planning (#1811).",
       "issue": "https://github.com/cooneycw/claude-power-pack/issues/1811"
@@ -220,193 +761,15 @@
       ]
     },
     {
-      "gate": "check-ignored-additions.sh",
-      "driver": "qwen",
-      "disposition": "run",
-      "reason": "Parent checks child edits before checkpoint and shipping commits.",
-      "issue": "https://github.com/cooneycw/claude-power-pack/issues/1811"
-    },
-    {
-      "gate": "codex-skill-resync.sh",
-      "driver": "qwen",
-      "disposition": "exempt",
-      "reason": "Meta-only: delegated drivers refuse command and skill edits and route them to flow:auto.",
-      "issue": "https://github.com/cooneycw/claude-power-pack/issues/877"
-    },
-    {
-      "gate": "counter-model-receipt.py",
-      "driver": "qwen",
-      "disposition": "run",
-      "reason": "The driver invokes this helper or required plan-record verb.",
-      "issue": "https://github.com/cooneycw/claude-power-pack/issues/1810"
-    },
-    {
-      "gate": "flow-ci-status.sh",
-      "driver": "qwen",
-      "disposition": "equivalent",
-      "reason": "When merging, Step 8 delegates the same merge/cleanup lifecycle to flow:auto Step 6.",
-      "issue": "https://github.com/cooneycw/claude-power-pack/issues/1810",
-      "citations": [
-        {
-          "file": ".claude/commands/qwen/auto.md",
-          "line": 1374,
-          "text": "If merge now, follow the same merge/cleanup pattern as `/flow:auto` Step 6:"
-        },
-        {
-          "file": ".claude/commands/flow/auto.md",
-          "line": 980,
-          "text": "   ~/.claude/scripts/flow-ci-status.sh <pr-head-sha> --path /path/to/worktree --strict-event --wait 1800"
-        }
-      ]
-    },
-    {
-      "gate": "flow-finish-gate.sh",
-      "driver": "qwen",
-      "disposition": "run",
-      "reason": "Step 6 invokes the audited finish wrapper and reads each verdict with its distinct status.",
-      "issue": "https://github.com/cooneycw/claude-power-pack/issues/1811"
-    },
-    {
-      "gate": "flow-live-driver-guard.sh",
-      "driver": "qwen",
-      "disposition": "run",
-      "reason": "Parent pre-child and fix/cleanup checkpoints invoke this helper (#1811).",
-      "issue": "https://github.com/cooneycw/claude-power-pack/issues/1811"
-    },
-    {
-      "gate": "flow-plan-record.py reconcile",
-      "driver": "qwen",
-      "disposition": "run",
-      "reason": "Required plan-record verb provided by the #1809 dependency.",
-      "issue": "https://github.com/cooneycw/claude-power-pack/issues/1809"
-    },
-    {
-      "gate": "flow-plan-record.py read-issue",
-      "driver": "qwen",
-      "disposition": "run",
-      "reason": "Required plan-record verb provided by the #1809 dependency.",
-      "issue": "https://github.com/cooneycw/claude-power-pack/issues/1809"
-    },
-    {
-      "gate": "flow-plan-record.py begin-run",
-      "driver": "qwen",
-      "disposition": "run",
-      "reason": "Required plan-record verb provided by the #1809 dependency.",
-      "issue": "https://github.com/cooneycw/claude-power-pack/issues/1809"
-    },
-    {
-      "gate": "flow-plan-record.py declare-salvage",
-      "driver": "qwen",
-      "disposition": "run",
-      "reason": "Parent Step 3 conditionally declares explicitly preserved ancestor work after begin-run and before approve.",
-      "issue": "https://github.com/cooneycw/claude-power-pack/issues/1811"
-    },
-    {
-      "gate": "flow-plan-record.py drift",
-      "driver": "qwen",
-      "disposition": "run",
-      "reason": "Parent Step 7 invokes finish after push and PR creation; the helper composite expands to this verb.",
-      "issue": "https://github.com/cooneycw/claude-power-pack/issues/1811"
-    },
-    {
-      "gate": "flow-plan-record.py head-check",
-      "driver": "qwen",
-      "disposition": "run",
-      "reason": "Parent Step 7 invokes finish after push and PR creation; the helper composite expands to this verb.",
-      "issue": "https://github.com/cooneycw/claude-power-pack/issues/1811"
-    },
-    {
-      "gate": "flow-plan-record.py approve",
-      "driver": "qwen",
-      "disposition": "run",
-      "reason": "The driver invokes this helper or required plan-record verb.",
-      "issue": "https://github.com/cooneycw/claude-power-pack/issues/1809"
-    },
-    {
-      "gate": "flow-plan-record.py compliance",
-      "driver": "qwen",
-      "disposition": "run",
-      "reason": "The driver invokes this helper or required plan-record verb.",
-      "issue": "https://github.com/cooneycw/claude-power-pack/issues/1809"
-    },
-    {
-      "gate": "flow-stale-check.sh",
-      "driver": "qwen",
-      "disposition": "run",
-      "reason": "Parent pre-child and fix/cleanup checkpoints invoke this helper (#1811).",
-      "issue": "https://github.com/cooneycw/claude-power-pack/issues/1811"
-    },
-    {
-      "gate": "flow-start-resolve.sh",
-      "driver": "qwen",
-      "disposition": "run",
-      "reason": "The driver invokes this helper or required plan-record verb.",
-      "issue": "https://github.com/cooneycw/claude-power-pack/issues/1810"
-    },
-    {
-      "gate": "flow-worktree-claim.sh",
-      "driver": "qwen",
-      "disposition": "run",
-      "reason": "Parent pre-child and fix/cleanup checkpoints invoke this helper (#1811).",
-      "issue": "https://github.com/cooneycw/claude-power-pack/issues/1811"
-    },
-    {
-      "gate": "flow-worktree-guard.sh",
-      "driver": "qwen",
-      "disposition": "run",
-      "reason": "Parent checks child edits before checkpoint and shipping commits.",
-      "issue": "https://github.com/cooneycw/claude-power-pack/issues/1811"
-    },
-    {
-      "gate": "friction-log.sh",
-      "driver": "qwen",
-      "disposition": "run",
-      "reason": "Shared parent preamble invokes fail-open capture on every step before STOP, with the linked flow:auto friction policy.",
-      "issue": "https://github.com/cooneycw/claude-power-pack/issues/1811"
-    },
-    {
-      "gate": "gh-pr-merge.sh",
-      "driver": "qwen",
-      "disposition": "equivalent",
-      "reason": "When merging, Step 8 delegates the same merge/cleanup lifecycle to flow:auto Step 6.",
-      "issue": "https://github.com/cooneycw/claude-power-pack/issues/1810",
-      "citations": [
-        {
-          "file": ".claude/commands/qwen/auto.md",
-          "line": 1374,
-          "text": "If merge now, follow the same merge/cleanup pattern as `/flow:auto` Step 6:"
-        },
-        {
-          "file": ".claude/commands/flow/auto.md",
-          "line": 1000,
-          "text": "   ~/.claude/scripts/gh-pr-merge.sh 78 issue-42-fix-login"
-        }
-      ]
-    },
-    {
-      "gate": "nit-store-resolve.sh",
-      "driver": "qwen",
-      "disposition": "run",
-      "reason": "Parent Step 7 resolves and routes retained supplemental findings after PR creation, before reporting and cleanup.",
-      "issue": "https://github.com/cooneycw/claude-power-pack/issues/1811"
-    },
-    {
-      "gate": "speckit-context.py",
-      "driver": "qwen",
-      "disposition": "run",
-      "reason": "Parent Step 2 checks context after a successful unique-file issue fetch, before planning (#1811).",
-      "issue": "https://github.com/cooneycw/claude-power-pack/issues/1811"
-    },
-    {
       "gate": "worktree-remove.sh",
-      "driver": "qwen",
+      "driver": "copilot",
       "disposition": "equivalent",
       "reason": "When merging, Step 8 delegates the same merge/cleanup lifecycle to flow:auto Step 6.",
       "issue": "https://github.com/cooneycw/claude-power-pack/issues/1810",
       "citations": [
         {
-          "file": ".claude/commands/qwen/auto.md",
-          "line": 1374,
+          "file": ".claude/commands/copilot/auto.md",
+          "line": 992,
           "text": "If merge now, follow the same merge/cleanup pattern as `/flow:auto` Step 6:"
         },
         {
@@ -417,184 +780,6 @@
       ]
     },
     {
-      "gate": "check-ignored-additions.sh",
-      "driver": "gemma",
-      "disposition": "run",
-      "reason": "Parent checks child edits before checkpoint and shipping commits.",
-      "issue": "https://github.com/cooneycw/claude-power-pack/issues/1811"
-    },
-    {
-      "gate": "codex-skill-resync.sh",
-      "driver": "gemma",
-      "disposition": "exempt",
-      "reason": "Meta-only: delegated drivers refuse command and skill edits and route them to flow:auto.",
-      "issue": "https://github.com/cooneycw/claude-power-pack/issues/877"
-    },
-    {
-      "gate": "counter-model-receipt.py",
-      "driver": "gemma",
-      "disposition": "run",
-      "reason": "The driver invokes this helper or required plan-record verb.",
-      "issue": "https://github.com/cooneycw/claude-power-pack/issues/1810"
-    },
-    {
-      "gate": "flow-ci-status.sh",
-      "driver": "gemma",
-      "disposition": "equivalent",
-      "reason": "When merging, Step 8 delegates the same merge/cleanup lifecycle to flow:auto Step 6.",
-      "issue": "https://github.com/cooneycw/claude-power-pack/issues/1810",
-      "citations": [
-        {
-          "file": ".claude/commands/gemma/auto.md",
-          "line": 1417,
-          "text": "If merge now, follow the same merge/cleanup pattern as `/flow:auto` Step 6:"
-        },
-        {
-          "file": ".claude/commands/flow/auto.md",
-          "line": 980,
-          "text": "   ~/.claude/scripts/flow-ci-status.sh <pr-head-sha> --path /path/to/worktree --strict-event --wait 1800"
-        }
-      ]
-    },
-    {
-      "gate": "flow-finish-gate.sh",
-      "driver": "gemma",
-      "disposition": "run",
-      "reason": "Step 6 invokes the audited finish wrapper and reads each verdict with its distinct status.",
-      "issue": "https://github.com/cooneycw/claude-power-pack/issues/1811"
-    },
-    {
-      "gate": "flow-live-driver-guard.sh",
-      "driver": "gemma",
-      "disposition": "run",
-      "reason": "Parent pre-child and fix/cleanup checkpoints invoke this helper (#1811).",
-      "issue": "https://github.com/cooneycw/claude-power-pack/issues/1811"
-    },
-    {
-      "gate": "flow-plan-record.py reconcile",
-      "driver": "gemma",
-      "disposition": "run",
-      "reason": "Required plan-record verb provided by the #1809 dependency.",
-      "issue": "https://github.com/cooneycw/claude-power-pack/issues/1809"
-    },
-    {
-      "gate": "flow-plan-record.py read-issue",
-      "driver": "gemma",
-      "disposition": "run",
-      "reason": "Required plan-record verb provided by the #1809 dependency.",
-      "issue": "https://github.com/cooneycw/claude-power-pack/issues/1809"
-    },
-    {
-      "gate": "flow-plan-record.py begin-run",
-      "driver": "gemma",
-      "disposition": "run",
-      "reason": "Required plan-record verb provided by the #1809 dependency.",
-      "issue": "https://github.com/cooneycw/claude-power-pack/issues/1809"
-    },
-    {
-      "gate": "flow-plan-record.py declare-salvage",
-      "driver": "gemma",
-      "disposition": "run",
-      "reason": "Parent Step 3 conditionally declares explicitly preserved ancestor work after begin-run and before approve.",
-      "issue": "https://github.com/cooneycw/claude-power-pack/issues/1811"
-    },
-    {
-      "gate": "flow-plan-record.py drift",
-      "driver": "gemma",
-      "disposition": "run",
-      "reason": "Parent Step 7 invokes finish after push and PR creation; the helper composite expands to this verb.",
-      "issue": "https://github.com/cooneycw/claude-power-pack/issues/1811"
-    },
-    {
-      "gate": "flow-plan-record.py head-check",
-      "driver": "gemma",
-      "disposition": "run",
-      "reason": "Parent Step 7 invokes finish after push and PR creation; the helper composite expands to this verb.",
-      "issue": "https://github.com/cooneycw/claude-power-pack/issues/1811"
-    },
-    {
-      "gate": "flow-plan-record.py approve",
-      "driver": "gemma",
-      "disposition": "run",
-      "reason": "The driver invokes this helper or required plan-record verb.",
-      "issue": "https://github.com/cooneycw/claude-power-pack/issues/1809"
-    },
-    {
-      "gate": "flow-plan-record.py compliance",
-      "driver": "gemma",
-      "disposition": "run",
-      "reason": "The driver invokes this helper or required plan-record verb.",
-      "issue": "https://github.com/cooneycw/claude-power-pack/issues/1809"
-    },
-    {
-      "gate": "flow-stale-check.sh",
-      "driver": "gemma",
-      "disposition": "run",
-      "reason": "Parent pre-child and fix/cleanup checkpoints invoke this helper (#1811).",
-      "issue": "https://github.com/cooneycw/claude-power-pack/issues/1811"
-    },
-    {
-      "gate": "flow-start-resolve.sh",
-      "driver": "gemma",
-      "disposition": "run",
-      "reason": "The driver invokes this helper or required plan-record verb.",
-      "issue": "https://github.com/cooneycw/claude-power-pack/issues/1810"
-    },
-    {
-      "gate": "flow-worktree-claim.sh",
-      "driver": "gemma",
-      "disposition": "run",
-      "reason": "Parent pre-child and fix/cleanup checkpoints invoke this helper (#1811).",
-      "issue": "https://github.com/cooneycw/claude-power-pack/issues/1811"
-    },
-    {
-      "gate": "flow-worktree-guard.sh",
-      "driver": "gemma",
-      "disposition": "run",
-      "reason": "Parent checks child edits before checkpoint and shipping commits.",
-      "issue": "https://github.com/cooneycw/claude-power-pack/issues/1811"
-    },
-    {
-      "gate": "friction-log.sh",
-      "driver": "gemma",
-      "disposition": "run",
-      "reason": "Shared parent preamble invokes fail-open capture on every step before STOP, with the linked flow:auto friction policy.",
-      "issue": "https://github.com/cooneycw/claude-power-pack/issues/1811"
-    },
-    {
-      "gate": "gh-pr-merge.sh",
-      "driver": "gemma",
-      "disposition": "equivalent",
-      "reason": "When merging, Step 8 delegates the same merge/cleanup lifecycle to flow:auto Step 6.",
-      "issue": "https://github.com/cooneycw/claude-power-pack/issues/1810",
-      "citations": [
-        {
-          "file": ".claude/commands/gemma/auto.md",
-          "line": 1417,
-          "text": "If merge now, follow the same merge/cleanup pattern as `/flow:auto` Step 6:"
-        },
-        {
-          "file": ".claude/commands/flow/auto.md",
-          "line": 1000,
-          "text": "   ~/.claude/scripts/gh-pr-merge.sh 78 issue-42-fix-login"
-        }
-      ]
-    },
-    {
-      "gate": "nit-store-resolve.sh",
-      "driver": "gemma",
-      "disposition": "run",
-      "reason": "Parent Step 7 resolves and routes retained supplemental findings after PR creation, before reporting and cleanup.",
-      "issue": "https://github.com/cooneycw/claude-power-pack/issues/1811"
-    },
-    {
-      "gate": "speckit-context.py",
-      "driver": "gemma",
-      "disposition": "run",
-      "reason": "Parent Step 2 checks context after a successful unique-file issue fetch, before planning (#1811).",
-      "issue": "https://github.com/cooneycw/claude-power-pack/issues/1811"
-    },
-    {
       "gate": "worktree-remove.sh",
       "driver": "gemma",
       "disposition": "equivalent",
@@ -604,6 +789,25 @@
         {
           "file": ".claude/commands/gemma/auto.md",
           "line": 1417,
+          "text": "If merge now, follow the same merge/cleanup pattern as `/flow:auto` Step 6:"
+        },
+        {
+          "file": ".claude/commands/flow/auto.md",
+          "line": 1093,
+          "text": "   ~/.claude/scripts/worktree-remove.sh /path/to/worktree --force --delete-branch"
+        }
+      ]
+    },
+    {
+      "gate": "worktree-remove.sh",
+      "driver": "qwen",
+      "disposition": "equivalent",
+      "reason": "When merging, Step 8 delegates the same merge/cleanup lifecycle to flow:auto Step 6.",
+      "issue": "https://github.com/cooneycw/claude-power-pack/issues/1810",
+      "citations": [
+        {
+          "file": ".claude/commands/qwen/auto.md",
+          "line": 1374,
           "text": "If merge now, follow the same merge/cleanup pattern as `/flow:auto` Step 6:"
         },
         {

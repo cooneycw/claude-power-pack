@@ -1128,8 +1128,15 @@ def test_copilot_web_and_container_bases_are_honest() -> None:
     ["copilot", "copilot:auto", "/copilot:auto", "copilot:auto (claude-sonnet-4-6)"],
 )
 def test_copilot_driver_spellings_canonicalize(spelling: str) -> None:
-    fields = _fields(_run("show", spelling).stdout)
+    proc = _run("show", spelling)
+    assert proc.returncode == 0, proc.stderr
+    assert _verdict(proc.stdout, "FLOW_DRIVER") == "known", proc.stdout
+    fields = _fields(proc.stdout)
     assert fields["FLOW_DRIVER"] == "copilot:auto", f"{spelling!r} did not resolve"
+    assert fields["FLOW_DRIVER_SCOPE"] == "implementation-only"
+    assert fields["FLOW_DRIVER_WEB"] == "no"
+    assert fields["FLOW_DRIVER_CONTAINER"] == "no"
+    assert fields["FLOW_DRIVER_META"] == "no"
 
 
 @requires_bash

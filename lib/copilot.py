@@ -36,7 +36,15 @@ MAX_TIMEOUT = 3600
 MAX_PROMPT_BYTES = 8 * 1024 * 1024
 MAX_STDOUT_BYTES = 16 * 1024 * 1024
 MAX_STDERR_BYTES = 2 * 1024 * 1024
+MAX_QUOTA_INT = 10**12
+MAX_SCOPE_INT = 10**12
+MAX_TIMESTAMP_INT = 10**15
+PREMIUM_STATES = frozenset({"known", "unknown", "exhausted"})
 EXEC_DISALLOWED_TOOLS = ("WebFetch", "WebSearch")
+PROHIBITED_WEB_BLOCK_TYPES = frozenset({"server_tool_use", "web_search_tool_result", "web_fetch_tool_result"})
+STREAM_EVENT_TYPES = frozenset({"system", "assistant", "user", "result"})
+ASSISTANT_BLOCK_TYPES = frozenset({"text", "thinking", "redacted_thinking", "tool_use"})
+USER_BLOCK_TYPES = frozenset({"text", "tool_result"})
 
 
 class CopilotUnavailable(ValueError):
@@ -69,7 +77,10 @@ def validate_timeout(value: object) -> float:
     """Validate bounded finite timeout in seconds [MIN_TIMEOUT, MAX_TIMEOUT]."""
     if type(value) is bool or not isinstance(value, (int, float)):
         raise CopilotUnavailable("timeout must be a finite number between 1 and 3600 seconds")
-    numeric = float(value)
+    try:
+        numeric = float(value)
+    except OverflowError:
+        raise CopilotUnavailable("timeout must be a finite number between 1 and 3600 seconds") from None
     if not math.isfinite(numeric) or numeric < MIN_TIMEOUT or numeric > MAX_TIMEOUT:
         raise CopilotUnavailable("timeout must be a finite number between 1 and 3600 seconds")
     return numeric
@@ -151,7 +162,7 @@ def gateway_identity(packet: object, run_id: str, requested_model: str, status: 
             raise CopilotUnavailable("upstream identity unavailable: gateway evidence absent or mismatched")
 
     def positive(value: object) -> bool:
-        return type(value) is int and value > 0
+        return type(value) is int and 0 < value <= MAX_SCOPE_INT
 
     if not isinstance(packet, dict) or not isinstance(status, dict):
         raise CopilotUnavailable("upstream identity unavailable: gateway evidence absent or mismatched")
@@ -200,7 +211,7 @@ def gateway_identity(packet: object, run_id: str, requested_model: str, status: 
     budget = packet["allowance"]
     require(isinstance(budget, dict) and set(budget) == {"used", "limit", "remaining"})
     for value in (*budget.values(), status.get("usedRequests"), status.get("remainingRequests")):
-        require(type(value) is int and value >= 0)
+        require(type(value) is int and 0 <= value <= MAX_QUOTA_INT)
     require(budget["used"] >= status["usedRequests"] + attempts)
     require(budget["used"] + budget["remaining"] == budget["limit"]
             == status["usedRequests"] + status["remainingRequests"])
@@ -281,9 +292,11 @@ def validate_status_reply(raw_status: object, *, require_budget: bool = True) ->
 
     remaining = raw_status.get("remainingRequests")
     used = raw_status.get("usedRequests")
-    if type(remaining) is not int or remaining < 0:
+    if type(remaining) is not int or remaining < 0 or remaining > MAX_QUOTA_INT:
         raise CopilotUnavailable("gateway session request budget unavailable or unverified")
-    if type(used) is not int or used < 0:
+    if type(used) is not int or used < 0 or used > MAX_QUOTA_INT:
+        raise CopilotUnavailable("gateway session request budget unavailable or unverified")
+    if used + remaining > MAX_QUOTA_INT:
         raise CopilotUnavailable("gateway session request budget unavailable or unverified")
     if require_budget and remaining < 1:
         raise CopilotUnavailable("gateway session request budget exhausted (remainingRequests == 0)")
@@ -296,8 +309,10 @@ def validate_status_reply(raw_status: object, *, require_budget: bool = True) ->
         environment not in ("dev", "prod")
         or type(session_id) is not int
         or session_id <= 0
+        or session_id > MAX_SCOPE_INT
         or type(generation) is not int
         or generation <= 0
+        or generation > MAX_SCOPE_INT
         or not isinstance(registration_id, str)
         or not UUID_RE.fullmatch(registration_id)
     ):
@@ -307,7 +322,7 @@ def validate_status_reply(raw_status: object, *, require_budget: bool = True) ->
 
     if "ceiling" in raw_status and raw_status["ceiling"] is not None:
         ceiling = raw_status["ceiling"]
-        if type(ceiling) is not int or ceiling < 0:
+        if type(ceiling) is not int or ceiling < 0 or ceiling > MAX_QUOTA_INT:
             raise CopilotUnavailable("copilot gateway status schema unverified: invalid ceiling")
     if "models" in raw_status:
         models = raw_status["models"]
@@ -325,19 +340,19 @@ def validate_status_reply(raw_status: object, *, require_budget: bool = True) ->
             raise CopilotUnavailable("copilot gateway status schema unverified: invalid premium object")
         if "state" in premium:
             p_state = premium["state"]
-            if not isinstance(p_state, str) or not p_state.strip():
-                raise CopilotUnavailable("copilot gateway status schema unverified: invalid premium state")
+            if not isinstance(p_state, str) or p_state not in PREMIUM_STATES:
+                raise CopilotUnavailable("copilot gateway status schema unverified: unrecognised premium state")
             if require_budget and p_state == "exhausted":
                 raise CopilotUnavailable("gateway session request budget exhausted (premium state exhausted)")
             premium_state = p_state
         if "remaining" in premium and premium["remaining"] is not None:
             p_rem = premium["remaining"]
-            if type(p_rem) is not int or p_rem < 0:
+            if type(p_rem) is not int or p_rem < 0 or p_rem > MAX_QUOTA_INT:
                 raise CopilotUnavailable("copilot gateway status schema unverified: invalid premium remaining")
         for ts_key in ("checkedAt", "periodEnd"):
             if ts_key in premium and premium[ts_key] is not None:
                 ts_val = premium[ts_key]
-                if type(ts_val) is not int or ts_val < 0:
+                if type(ts_val) is not int or ts_val < 0 or ts_val > MAX_TIMESTAMP_INT:
                     raise CopilotUnavailable(f"copilot gateway status schema unverified: invalid premium {ts_key}")
         if "premiumSeat" in premium and type(premium["premiumSeat"]) is not bool:
             raise CopilotUnavailable("copilot gateway status schema unverified: invalid premiumSeat")
@@ -413,8 +428,18 @@ def run_with_evidence(root: Path, prompt: str, model: str, parent: dict[str, str
     return result
 
 
+def _git_marker_on_path(path: Path) -> Path | None:
+    if ".git" in path.parts:
+        return Path(*path.parts[:path.parts.index(".git") + 1])
+    for ancestor in (path, *path.parents):
+        marker = ancestor / ".git"
+        if marker.exists() or marker.is_symlink():
+            return marker
+    return None
+
+
 def git_marker_above(path: Path) -> Path | None:
-    """The `.git` marker that puts PATH (resolved) inside a git worktree or its
+    """The `.git` marker that puts PATH (lexical or resolved) inside a git worktree or its
     .git, or None.
 
     That is the whole claim (#2038 review pass 2, narrowed): the exposure is a
@@ -427,37 +452,63 @@ def git_marker_above(path: Path) -> Path | None:
     directory, a worktree file, or a plain file with unrelated text.
     """
     resolved = path.resolve()
-    if ".git" in resolved.parts:
-        return Path(*resolved.parts[:resolved.parts.index(".git") + 1])
-    for ancestor in (resolved, *resolved.parents):
-        marker = ancestor / ".git"
-        if marker.exists() or marker.is_symlink():
-            return marker
-    return None
+    marker = _git_marker_on_path(resolved)
+    if marker is not None:
+        return marker
+    lexical = Path(os.path.abspath(str(path)))
+    return _git_marker_on_path(lexical)
 
 
 def inside_git_checkout(path: Path) -> bool:
     return git_marker_above(path) is not None
 
 
-@contextlib.contextmanager
-def private_temporary(prefix: str):
-    """A fresh 0700 directory OUTSIDE every git checkout (#2036 review, B108).
-
-    The default temporary location replaces a fixed "/tmp": mkdtemp creates the
-    directory 0700 under a name nobody can predict. A caller's TMPDIR is
-    honoured, but a TMPDIR inside a git worktree or its .git is REFUSED, before
-    anything is created, rather than silently relocated: the child must never
-    discover an enclosing repository (its instructions, settings or history)
-    above its read-only snapshot. The location is resolved first, so a symlink
-    into a checkout is refused too.
-    """
-    base = Path(tempfile.gettempdir()).resolve()
-    marker = git_marker_above(base)
+def _select_private_temp_base() -> Path:
+    """Select the temporary base directory without writing probe files into unchecked paths."""
+    raw: str | None = None
+    if tempfile.tempdir is not None:
+        raw = os.fsdecode(tempfile.tempdir)
+    else:
+        for env_name in ("TMPDIR", "TEMP", "TMP"):
+            candidate = os.environ.get(env_name)
+            if candidate:
+                raw = candidate
+                break
+    if raw is not None:
+        lexical = Path(os.path.abspath(raw))
+        resolved = lexical.resolve()
+        for probe_path in (resolved, lexical):
+            marker = _git_marker_on_path(probe_path)
+            if marker is not None:
+                raise CopilotUnavailable(
+                    f"temporary directory is inside a git worktree or its .git (a .git entry at {marker}); "
+                    "set TMPDIR outside it"
+                )
+        if not resolved.is_dir():
+            raise CopilotUnavailable("temporary directory unavailable")
+        return resolved
+    # Only fall back to tempfile.gettempdir() when no caller temp env var is set.
+    resolved = Path(tempfile.gettempdir()).resolve()
+    marker = _git_marker_on_path(resolved)
     if marker is not None:
         raise CopilotUnavailable(
             f"temporary directory is inside a git worktree or its .git (a .git entry at {marker}); "
-            "set TMPDIR outside it")
+            "set TMPDIR outside it"
+        )
+    if not resolved.is_dir():
+        raise CopilotUnavailable("temporary directory unavailable")
+    return resolved
+
+
+@contextlib.contextmanager
+def private_temporary(prefix: str):
+    """A fresh 0700 directory OUTSIDE every git checkout (#2036 review, B108, #2065).
+
+    Inspects raw candidate environment paths (TMPDIR/TEMP/TMP or tempfile.tempdir)
+    both lexically and physically BEFORE probing or writing anything, so a TMPDIR
+    inside a git worktree or its .git is refused with zero transient writes.
+    """
+    base = _select_private_temp_base()
     directory = Path(tempfile.mkdtemp(prefix=prefix, dir=base))
     try:
         yield directory
@@ -597,6 +648,65 @@ def remove_snapshot(root: Path) -> None:
                 path.chmod(0o700)
 
 
+def _validate_assistant_part(part: dict, *, read_only: bool, tools: list[str] | None = None) -> None:
+    part_type = part.get("type")
+    if not isinstance(part_type, str):
+        raise CopilotUnavailable("child emitted malformed assistant content")
+    if part_type in PROHIBITED_WEB_BLOCK_TYPES:
+        if read_only:
+            raise CopilotUnavailable("child attempted a tool outside the read-only set")
+        raise CopilotUnavailable("child attempted a disallowed web tool")
+    if part_type not in ASSISTANT_BLOCK_TYPES:
+        raise CopilotUnavailable("child emitted unrecognised assistant content block")
+    if part_type == "text":
+        if not isinstance(part.get("text"), str):
+            raise CopilotUnavailable("child emitted malformed assistant content")
+    elif part_type == "thinking":
+        if not isinstance(part.get("thinking"), str):
+            raise CopilotUnavailable("child emitted malformed assistant content")
+    elif part_type == "redacted_thinking":
+        if not isinstance(part.get("data"), str):
+            raise CopilotUnavailable("child emitted malformed assistant content")
+    elif part_type == "tool_use":
+        name = part.get("name")
+        if not isinstance(name, str) or not name.strip():
+            raise CopilotUnavailable("child emitted malformed tool_use")
+        if "id" in part and (not isinstance(part["id"], str) or not part["id"].strip()):
+            raise CopilotUnavailable("child emitted malformed tool_use")
+        if "input" in part and not isinstance(part["input"], dict):
+            raise CopilotUnavailable("child emitted malformed tool_use")
+        if read_only:
+            if name not in ("Read", "Grep", "Glob"):
+                raise CopilotUnavailable("child attempted a tool outside the read-only set")
+        else:
+            if name in EXEC_DISALLOWED_TOOLS:
+                raise CopilotUnavailable("child attempted a disallowed web tool")
+            if tools is not None:
+                tools.append(name)
+
+
+def _validate_user_part(part: dict, *, read_only: bool) -> None:
+    part_type = part.get("type")
+    if not isinstance(part_type, str):
+        raise CopilotUnavailable("child emitted malformed user content")
+    if part_type in PROHIBITED_WEB_BLOCK_TYPES:
+        if read_only:
+            raise CopilotUnavailable("child attempted a tool outside the read-only set")
+        raise CopilotUnavailable("child attempted a disallowed web tool")
+    if part_type not in USER_BLOCK_TYPES:
+        raise CopilotUnavailable("child emitted unrecognised user content block")
+    if part_type == "text":
+        if not isinstance(part.get("text"), str):
+            raise CopilotUnavailable("child emitted malformed user content")
+    elif part_type == "tool_result":
+        if not isinstance(part.get("tool_use_id"), str) or not part["tool_use_id"].strip():
+            raise CopilotUnavailable("child emitted malformed tool_result")
+        if "is_error" in part and type(part["is_error"]) is not bool:
+            raise CopilotUnavailable("child emitted malformed tool_result")
+        if "content" in part and not isinstance(part["content"], (str, list)):
+            raise CopilotUnavailable("child emitted malformed tool_result")
+
+
 def parse_child_stream(content: str, session_id: str) -> tuple[str, list[dict]]:
     records = []
     answer = None
@@ -607,18 +717,28 @@ def parse_child_stream(content: str, session_id: str) -> tuple[str, list[dict]]:
             raise CopilotUnavailable("child emitted an unreadable stream") from None
         if not isinstance(record, dict) or record.get("session_id") != session_id:
             raise CopilotUnavailable("child stream session identity is missing or mismatched")
+        ev_type = record.get("type")
+        if not isinstance(ev_type, str) or ev_type not in STREAM_EVENT_TYPES:
+            raise CopilotUnavailable("child emitted unrecognised stream event type")
         records.append(record)
-        if record.get("type") == "assistant":
+        if ev_type == "assistant":
             message = record.get("message", {})
             parts = message.get("content") if isinstance(message, dict) else None
             if not isinstance(parts, list) or not all(isinstance(part, dict) for part in parts):
                 raise CopilotUnavailable("child emitted malformed assistant content")
             for part in parts:
-                if part.get("type") == "server_tool_use":
-                    raise CopilotUnavailable("child attempted a tool outside the read-only set")
-                if part.get("type") == "tool_use" and part.get("name") not in ("Read", "Grep", "Glob"):
-                    raise CopilotUnavailable("child attempted a tool outside the read-only set")
-        if record.get("type") == "result":
+                _validate_assistant_part(part, read_only=True)
+        elif ev_type == "user":
+            message = record.get("message", {})
+            parts = message.get("content") if isinstance(message, dict) else None
+            if isinstance(parts, list):
+                if not all(isinstance(part, dict) for part in parts):
+                    raise CopilotUnavailable("child emitted malformed user content")
+                for part in parts:
+                    _validate_user_part(part, read_only=True)
+            elif not isinstance(parts, str):
+                raise CopilotUnavailable("child emitted malformed user content")
+        elif ev_type == "result":
             if answer is not None or record.get("is_error") is not False or record.get("subtype") != "success":
                 raise CopilotUnavailable("child did not finish successfully exactly once")
             answer = record.get("result")
@@ -630,7 +750,7 @@ def parse_child_stream(content: str, session_id: str) -> tuple[str, list[dict]]:
 
 
 def parse_exec_stream(content: str, session_id: str) -> tuple[str, list[dict], list[str]]:
-    """Parse one-shot exec stream-json strictly, rejecting disallowed web tools and malformed records (#2065)."""
+    """Parse one-shot exec stream-json strictly with closed event/block allowlists (#2065)."""
     records: list[dict] = []
     tools: list[str] = []
     answer: str | None = None
@@ -641,26 +761,28 @@ def parse_exec_stream(content: str, session_id: str) -> tuple[str, list[dict], l
             raise CopilotUnavailable("child emitted an unreadable stream") from None
         if not isinstance(record, dict) or record.get("session_id") != session_id:
             raise CopilotUnavailable("child stream session identity is missing or mismatched")
+        ev_type = record.get("type")
+        if not isinstance(ev_type, str) or ev_type not in STREAM_EVENT_TYPES:
+            raise CopilotUnavailable("child emitted unrecognised stream event type")
         records.append(record)
-        if record.get("type") == "assistant":
+        if ev_type == "assistant":
             message = record.get("message", {})
             parts = message.get("content") if isinstance(message, dict) else None
             if not isinstance(parts, list) or not all(isinstance(part, dict) for part in parts):
                 raise CopilotUnavailable("child emitted malformed assistant content")
             for part in parts:
-                part_type = part.get("type")
-                if part_type == "text" and not isinstance(part.get("text"), str):
-                    raise CopilotUnavailable("child emitted malformed assistant content")
-                if part_type == "server_tool_use":
-                    raise CopilotUnavailable("child attempted a disallowed web tool")
-                if part_type == "tool_use":
-                    name = part.get("name")
-                    if not isinstance(name, str) or not name.strip():
-                        raise CopilotUnavailable("child emitted malformed tool_use")
-                    if name in EXEC_DISALLOWED_TOOLS:
-                        raise CopilotUnavailable("child attempted a disallowed web tool")
-                    tools.append(name)
-        if record.get("type") == "result":
+                _validate_assistant_part(part, read_only=False, tools=tools)
+        elif ev_type == "user":
+            message = record.get("message", {})
+            parts = message.get("content") if isinstance(message, dict) else None
+            if isinstance(parts, list):
+                if not all(isinstance(part, dict) for part in parts):
+                    raise CopilotUnavailable("child emitted malformed user content")
+                for part in parts:
+                    _validate_user_part(part, read_only=False)
+            elif not isinstance(parts, str):
+                raise CopilotUnavailable("child emitted malformed user content")
+        elif ev_type == "result":
             if answer is not None or record.get("is_error") is not False or record.get("subtype") != "success":
                 raise CopilotUnavailable("child did not finish successfully exactly once")
             res = record.get("result")
