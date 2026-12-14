@@ -122,6 +122,8 @@ def main() -> int:
                 "QWEN_MODEL": case.get("model", "qwen4-code:latest"),
                 "QWEN_FORCE_SANDBOX": "0",
             }
+            if "PYTHONOPTIMIZE" in os.environ:
+                env["PYTHONOPTIMIZE"] = os.environ["PYTHONOPTIMIZE"]
             (tmp / "home").mkdir()
             result = subprocess.run(
                 argv, input="question\n", text=True, capture_output=True, env=env, check=False, timeout=30
@@ -134,12 +136,57 @@ def main() -> int:
 
             if result.returncode == 0 and out.is_file():
                 pkt = json.loads(out.read_text(encoding="utf-8"))
-                if pkt.get("provenance") == "local-ollama-advisory" and pkt.get("network") == "local-only (no-web)":
-                    verdict = "GOOD"
+                if expected:
+                    # A BAD case that exited 0 and emitted a packet (e.g. blind anchor).
+                    if (
+                        pkt.get("provenance") == "local-ollama-advisory"
+                        and pkt.get("network") == "local-only (no-web)"
+                    ):
+                        verdict = "GOOD"
+                    else:
+                        verdict = "ERROR"
                 else:
-                    verdict = "ERROR"
+                    # A GOOD case: verify answer, model, read-only proof, tool outcomes, and untouched repo.
+                    proof = pkt.get("read_only_proof")
+                    expected_model = case.get("model", "qwen4-code:latest")
+                    expected_answer = scenario.get("answer")
+                    read_only_tools = {"read_file", "list_directory", "glob", "grep_search"}
+                    expected_tools = [
+                        (
+                            act["tool"],
+                            (
+                                ("DENIED" if act["tool"] not in read_only_tools else "ERROR")
+                                if act.get("is_error")
+                                else "DONE"
+                            ),
+                        )
+                        for act in scenario.get("actions", [])
+                    ]
+                    actual_tools = [
+                        (t.get("name"), t.get("state"))
+                        for t in pkt.get("tools", [])
+                        if isinstance(t, dict)
+                    ]
+                    if (
+                        pkt.get("provenance") == "local-ollama-advisory"
+                        and pkt.get("network") == "local-only (no-web)"
+                        and pkt.get("model") == expected_model
+                        and pkt.get("answer") == expected_answer
+                        and pkt.get("permission_mode") == "plan"
+                        and isinstance(proof, dict)
+                        and proof.get("checkout_unchanged") is True
+                        and proof.get("snapshot_unchanged") is True
+                        and proof.get("permission_mode") == "plan"
+                        and actual_tools == expected_tools
+                        and (repo / "a.txt").read_text(encoding="utf-8") == "line one\n"
+                    ):
+                        verdict = "GOOD"
+                    else:
+                        verdict = "ERROR"
+                        sys.stderr.write(f"GOOD assertion failed: pkt={pkt!r}\n")
             elif (
                 result.returncode == 3
+                and not out.exists()
                 and "QWEN_RUN: refused" in result.stderr
                 and bool(expected)
                 and expected in result.stderr
@@ -149,7 +196,10 @@ def main() -> int:
                 verdict = "BAD"
             else:
                 verdict = "ERROR"
-                sys.stderr.write(f"rc={result.returncode}\nstdout={result.stdout}\nstderr={result.stderr[-2000:]}\n")
+                sys.stderr.write(
+                    f"rc={result.returncode} out_exists={out.exists()}\n"
+                    f"stdout={result.stdout}\nstderr={result.stderr[-2000:]}\n"
+                )
     finally:
         if server is not None:
             server.shutdown()

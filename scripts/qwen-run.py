@@ -15,7 +15,6 @@ See docs/scripts/qwen-run.md.
 from __future__ import annotations
 
 import argparse
-import json
 import math
 import sys
 from pathlib import Path
@@ -66,7 +65,7 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         if args.command == "validate":
-            packet = json.loads(Path(args.input).read_text(encoding="utf-8"))
+            packet = qwen_run.strict_json_loads(Path(args.input).read_text(encoding="utf-8"))
             qwen_run.validate_packet(packet)
             print(
                 f"QWEN_RUN: packet valid; model={packet['model']}; "

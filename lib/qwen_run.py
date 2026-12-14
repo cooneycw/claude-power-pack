@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import http.client
 import json
 import os
 import re
@@ -37,6 +38,7 @@ import shutil
 import stat
 import subprocess
 import tempfile
+import time
 import urllib.error
 import urllib.request
 from dataclasses import dataclass, field
@@ -97,6 +99,35 @@ Rules for this run, which you must follow:
 - Use only read_file, list_directory, glob, and grep_search to read the workspace.
 Write your answer as text in your final response only."""
 
+MAX_JSON_DEPTH = 64
+ALLOWED_STREAM_EVENT_TYPES = frozenset({"system", "assistant", "user", "result"})
+
+# Canonical /codex:code_review & scripts/counter-model-receipt.py review grammar.
+FINDING_KINDS = (
+    "correctness",
+    "security",
+    "edge-case",
+    "test-adequacy",
+    "plan-bookkeeping",
+    "simplification",
+)
+KIND_RE = re.compile(r"^- Kind:[ \t]*(.*?)[ \t]*$", re.MULTILINE)
+FINDING_RE = re.compile(
+    r"^###\s*\[(?P<severity>CRITICAL|HIGH|MEDIUM|LOW)\]\s*(?P<title>.+?)\s*$",
+    re.MULTILINE,
+)
+FINDINGS_HEADING = re.compile(r"^##\s*Findings\s*$", re.MULTILINE)
+NONE_RE = re.compile(r"^\s*None\b.*no defects found", re.MULTILINE | re.IGNORECASE)
+NEXT_H2 = re.compile(r"^##\s+(?!Findings\b)", re.MULTILINE)
+OFFSHAPE_FINDING_RE = re.compile(
+    r"^[ \t]*(?:[-*+]|\d+[.)]|#{1,6})[ \t]+[*_`\[(]*[ \t]*(?:CRITICAL|HIGH|MEDIUM|LOW)\b",
+    re.MULTILINE,
+)
+PARSE_FINDINGS = "findings"
+PARSE_CLEAN = "clean"
+PARSE_UNPARSEABLE = "unparseable"
+PARSE_FORMAT_MISMATCH = "format-mismatch"
+
 REVIEW_FORMAT = """\
 Review the committed change in {patch} (a unified diff of the branch against
 {base}). Context from the requester is in {context}. Read surrounding files in the
@@ -107,9 +138,9 @@ Answer in exactly this shape:
 
 ## Findings
 
-### [HIGH|MEDIUM|LOW] <one-line title>
+### [CRITICAL|HIGH|MEDIUM|LOW] <one-line title>
 
-- Kind: correctness | security | test-adequacy | other
+- Kind: correctness | security | edge-case | test-adequacy | plan-bookkeeping | simplification
 - File: <path>:<line>
 - Issue: <what is wrong and the concrete failure>
 - Suggestion: <the fix>
@@ -228,7 +259,49 @@ def resolve_qwen(requested: str | None, env: dict[str, str]) -> str:
     return str(Path(found).absolute())
 
 
+def _check_json_depth(raw: str, max_depth: int) -> None:
+    """Iteratively reject deeply nested JSON before json.loads can hit RecursionError."""
+    depth = 0
+    in_str = False
+    escape = False
+    for ch in raw:
+        if in_str:
+            if escape:
+                escape = False
+            elif ch == "\\":
+                escape = True
+            elif ch == '"':
+                in_str = False
+            continue
+        if ch == '"':
+            in_str = True
+        elif ch in "{[":
+            depth += 1
+            if depth > max_depth:
+                raise ValueError(f"JSON nesting depth exceeds {max_depth}")
+        elif ch in "}]":
+            if depth > 0:
+                depth -= 1
+
+
+def _no_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    obj: dict[str, Any] = {}
+    for key, val in pairs:
+        if key in obj:
+            raise ValueError(f"duplicate JSON key {key!r}")
+        obj[key] = val
+    return obj
+
+
+def strict_json_loads(raw: str, *, max_depth: int = MAX_JSON_DEPTH) -> Any:
+    """Parse JSON with iterative nesting bound and strict duplicate-key rejection."""
+    _check_json_depth(raw, max_depth)
+    return json.loads(raw, object_pairs_hook=_no_duplicate_keys)
+
+
 def _http_get_json(url: str, timeout: float, server_label: str, path_name: str) -> Any:
+    if timeout <= 0:
+        raise Refused(f"Ollama server preflight timed out at {server_label} before {path_name}")
     parts = urlsplit(url)
     headers = {"Accept": "application/json"}
     netloc = parts.hostname or ""
@@ -249,12 +322,12 @@ def _http_get_json(url: str, timeout: float, server_label: str, path_name: str) 
             raw = resp.read(2 * 1024 * 1024)
     except Refused:
         raise
-    except (urllib.error.URLError, TimeoutError, OSError):
+    except (urllib.error.URLError, http.client.HTTPException, TimeoutError, OSError):
         raise Refused(
             f"Ollama server is unreachable at {server_label} ({path_name} failed within {timeout:g}s)"
         ) from None
     try:
-        return json.loads(raw.decode("utf-8"))
+        return strict_json_loads(raw.decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError, ValueError, RecursionError):
         raise Refused(f"Ollama {path_name} returned unreadable JSON at {server_label}") from None
 
@@ -263,14 +336,23 @@ def check_server_health(
     endpoint: str, server_label: str, model: str, timeout: float = HEALTH_TIMEOUT_SECONDS
 ) -> dict[str, Any]:
     """Fast fail-closed check that Ollama is reachable and serves the exact configured model."""
-    version_doc = _http_get_json(f"{endpoint}/api/version", timeout, server_label, "/api/version")
+    deadline = time.monotonic() + timeout
+    version_doc = _http_get_json(
+        f"{endpoint}/api/version", deadline - time.monotonic(), server_label, "/api/version"
+    )
     if not isinstance(version_doc, dict):
         raise Refused(f"Ollama /api/version returned non-object JSON at {server_label}")
     ollama_version = version_doc.get("version")
     if not isinstance(ollama_version, str) or not ollama_version.strip():
-        ollama_version = "unknown"
+        raise Refused(f"Ollama /api/version missing valid version string at {server_label}")
 
-    tags_doc = _http_get_json(f"{endpoint}/api/tags", timeout, server_label, "/api/tags")
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        raise Refused(
+            f"Ollama server preflight timed out at {server_label} after /api/version "
+            f"(limit {timeout:g}s)"
+        )
+    tags_doc = _http_get_json(f"{endpoint}/api/tags", remaining, server_label, "/api/tags")
     if not isinstance(tags_doc, dict):
         raise Refused(f"Ollama /api/tags returned non-object JSON at {server_label}")
     models_raw = tags_doc.get("models")
@@ -291,7 +373,7 @@ def check_server_health(
             f"model {model!r} is missing at {server_label}; served: {served} "
             "(set QWEN_MODEL=<one of these>)"
         )
-    return {"ollama_version": ollama_version, "served_count": len(names)}
+    return {"ollama_version": ollama_version.strip(), "served_count": len(names)}
 
 
 def check_qwen_version(qwen: str, env: dict[str, str], cwd: Path) -> str:
@@ -380,35 +462,93 @@ def scratch_parent(
     )
 
 
+def _hash_path_entry(digest: Any, label: bytes, path: Path) -> None:
+    """Hash path label, permission bits, file kind, and regular/symlink payload without following symlinks."""
+    digest.update(label + b"\0")
+    try:
+        info = path.lstat()
+    except OSError:
+        digest.update(b"?\0")
+        return
+    digest.update(f"{stat.S_IMODE(info.st_mode):04o}".encode("ascii") + b"\0")
+    if stat.S_ISLNK(info.st_mode):
+        try:
+            digest.update(b"L" + os.fsencode(os.readlink(path)) + b"\0")
+        except OSError:
+            digest.update(b"L?\0")
+    elif stat.S_ISREG(info.st_mode):
+        digest.update(b"F" + str(info.st_size).encode("ascii") + b"\0")
+        try:
+            with path.open("rb") as handle:
+                while True:
+                    chunk = handle.read(65536)
+                    if not chunk:
+                        break
+                    digest.update(chunk)
+        except OSError:
+            digest.update(b"F?\0")
+    elif stat.S_ISDIR(info.st_mode):
+        digest.update(b"D\0")
+    else:
+        digest.update(b"O" + str(stat.S_IFMT(info.st_mode)).encode("ascii") + b"\0")
+
+
+def _fingerprint_git_metadata(root: Path) -> str:
+    """Hash all git metadata directories (regular .git and linked worktree/common git dirs)."""
+    resolved_root = root.resolve()
+    meta_dirs = [p for p in _protected_git_roots(root) if p != resolved_root]
+    # Keep only outermost metadata roots so nested worktree gitdirs under common-dir are hashed once.
+    kept: list[Path] = []
+    for candidate in sorted(meta_dirs, key=lambda p: len(p.parts)):
+        if any(candidate.is_relative_to(existing) for existing in kept):
+            continue
+        kept.append(candidate)
+
+    digest = hashlib.sha256()
+    # In linked worktrees, root/.git is a regular gitdir pointer file; fingerprint it too.
+    dot_git = resolved_root / ".git"
+    try:
+        dg_info = dot_git.lstat()
+    except OSError:
+        dg_info = None
+    if dg_info is not None and not stat.S_ISDIR(dg_info.st_mode):
+        _hash_path_entry(digest, b".git-pointer", dot_git)
+
+    for idx, meta_dir in enumerate(kept):
+        tag = f"meta[{idx}]".encode("ascii")
+        _hash_path_entry(digest, tag, meta_dir)
+        for dirpath, dirnames, filenames in os.walk(meta_dir, followlinks=False):
+            dirnames.sort()
+            for name in sorted(dirnames) + sorted(filenames):
+                entry = Path(dirpath, name)
+                rel = os.fsencode(str(entry.relative_to(meta_dir)))
+                _hash_path_entry(digest, tag + b":" + rel, entry)
+    return digest.hexdigest()
+
+
 def source_fingerprint(root: Path) -> dict[str, Any]:
-    """HEAD, refs, index, status and tracked working bytes of the source checkout."""
+    """HEAD, refs, index, status, tracked+untracked contents/modes, and git metadata."""
     head = _git(root, "rev-parse", "HEAD").strip()
     refs = hashlib.sha256(
         _git_bytes(root, "for-each-ref", "--format=%(objectname) %(refname)")
     ).hexdigest()
     index = hashlib.sha256(_git_bytes(root, "ls-files", "-s", "-z")).hexdigest()
     status = _git_bytes(root, "status", "--porcelain=v1", "-z", "--untracked-files=all")
+    tracked_raw = _git_bytes(root, "ls-files", "-z").split(b"\0")
+    untracked_raw = _git_bytes(
+        root, "ls-files", "--others", "--exclude-standard", "-z"
+    ).split(b"\0")
+    all_rels = sorted({rel for rel in tracked_raw + untracked_raw if rel})
     digest = hashlib.sha256()
-    for rel in _git_bytes(root, "ls-files", "-z").split(b"\0"):
-        if not rel:
-            continue
-        path = root / os.fsdecode(rel)
-        digest.update(rel + b"\0")
-        try:
-            if path.is_symlink():
-                digest.update(b"L" + os.fsencode(os.readlink(path)))
-            elif path.is_file():
-                digest.update(b"F" + path.read_bytes())
-            else:
-                digest.update(b"-")
-        except OSError:
-            digest.update(b"?")
+    for rel in all_rels:
+        _hash_path_entry(digest, rel, root / os.fsdecode(rel))
     return {
         "head": head,
         "refs": refs,
         "index": index,
         "status": hashlib.sha256(status).hexdigest(),
-        "tracked": digest.hexdigest(),
+        "worktree": digest.hexdigest(),
+        "git_meta": _fingerprint_git_metadata(root),
         "dirty": bool(status),
     }
 
@@ -547,11 +687,16 @@ def parse_stream(stdout: str, *, expected_model: str) -> dict[str, Any]:
         if not line:
             continue
         try:
-            event = json.loads(line)
+            event = strict_json_loads(line)
         except (json.JSONDecodeError, ValueError, RecursionError):
             raise Refused("qwen stream is not valid JSON lines") from None
         if not isinstance(event, dict) or not isinstance(event.get("type"), str):
-            raise Refused(f"qwen stream has an unrecognised event: {line[:120]}")
+            raise Refused("qwen stream has an unrecognised event object")
+        ev_type = event["type"]
+        if ev_type not in ALLOWED_STREAM_EVENT_TYPES:
+            raise Refused(f"qwen stream has an unrecognised event type: {ev_type!r}")
+        if ev_type == "system" and event.get("subtype") != "init":
+            raise Refused(f"qwen stream has an unrecognised system subtype: {event.get('subtype')!r}")
         events.append(event)
 
     if not events or events[0].get("type") != "system" or events[0].get("subtype") != "init":
@@ -571,7 +716,9 @@ def parse_stream(stdout: str, *, expected_model: str) -> dict[str, Any]:
         raise Refused("qwen init event names no session_id")
 
     init_model = init.get("model")
-    if isinstance(init_model, str) and init_model.strip() and init_model.strip() != expected_model:
+    if not isinstance(init_model, str) or not init_model.strip():
+        raise Refused("qwen stream init event missing valid model name")
+    if init_model.strip() != expected_model:
         raise Refused(
             f"qwen stream init model {init_model!r} does not match requested {expected_model!r}"
         )
@@ -590,16 +737,18 @@ def parse_stream(stdout: str, *, expected_model: str) -> dict[str, Any]:
             if not isinstance(msg, dict):
                 raise Refused("qwen assistant event missing message object")
             msg_model = msg.get("model")
-            if isinstance(msg_model, str) and msg_model.strip() and msg_model.strip() != expected_model:
+            if not isinstance(msg_model, str) or not msg_model.strip():
+                raise Refused("qwen assistant event missing valid model name")
+            if msg_model.strip() != expected_model:
                 raise Refused(
                     f"qwen assistant model {msg_model!r} does not match requested {expected_model!r}"
                 )
             content = msg.get("content")
             if not isinstance(content, list):
-                continue
+                raise Refused("qwen assistant message content must be a list")
             for block in content:
                 if not isinstance(block, dict):
-                    continue
+                    raise Refused("qwen assistant content block must be an object")
                 if block.get("type") == "tool_use":
                     tid = block.get("id")
                     tname = block.get("name")
@@ -612,19 +761,23 @@ def parse_stream(stdout: str, *, expected_model: str) -> dict[str, Any]:
         elif ev_type == "user":
             msg = event.get("message")
             if not isinstance(msg, dict):
-                continue
+                raise Refused("qwen user event missing message object")
             content = msg.get("content")
             if not isinstance(content, list):
-                continue
+                raise Refused("qwen user message content must be a list")
             for block in content:
-                if not isinstance(block, dict) or block.get("type") != "tool_result":
+                if not isinstance(block, dict):
+                    raise Refused("qwen user content block must be an object")
+                if block.get("type") != "tool_result":
                     continue
                 tid = block.get("tool_use_id")
                 if not isinstance(tid, str) or tid not in pending_tools:
                     raise Refused(f"qwen tool_result references unknown tool_use_id {tid!r}")
+                is_err_raw = block.get("is_error", False)
+                if type(is_err_raw) is not bool:
+                    raise Refused(f"qwen tool_result is_error must be boolean, got {type(is_err_raw).__name__}")
                 tname = pending_tools.pop(tid)
-                is_err = block.get("is_error") is True
-                state = ("DENIED" if tname not in READ_ONLY_TOOLS else "ERROR") if is_err else "DONE"
+                state = ("DENIED" if tname not in READ_ONLY_TOOLS else "ERROR") if is_err_raw else "DONE"
                 tool_outcomes[tid] = {"id": tid, "name": tname, "state": state}
 
     if pending_tools:
@@ -635,6 +788,8 @@ def parse_stream(stdout: str, *, expected_model: str) -> dict[str, Any]:
     is_error = result.get("is_error")
     subtype = result.get("subtype")
     answer = result.get("result")
+    if type(is_error) is not bool:
+        raise Refused(f"qwen result is_error must be boolean, got {type(is_error).__name__}")
     if is_error is True or subtype != "success":
         raise Refused(f"qwen result failed (subtype={subtype!r}, is_error={is_error!r})")
     if not isinstance(answer, str) or not answer.strip():
@@ -655,14 +810,72 @@ def stream_violations(tools: list[dict[str, Any]]) -> list[str]:
     return problems
 
 
+def _mask_fences(text: str) -> str:
+    """Mask CommonMark fenced code blocks while preserving line lengths and offsets."""
+    out: list[str] = []
+    fence_char, fence_width = "", 0
+    for line in text.split("\n"):
+        marker = re.match(r"^ {0,3}(`{3,}|~{3,})(.*)$", line)
+        if fence_width:
+            out.append(" " * len(line))
+            if (
+                marker
+                and marker[1][0] == fence_char
+                and len(marker[1]) >= fence_width
+                and not marker[2].strip(" \t\r")
+            ):
+                fence_char, fence_width = "", 0
+        elif marker and (marker[1][0] != "`" or "`" not in marker[2]):
+            fence_char, fence_width = marker[1][0], len(marker[1])
+            out.append(" " * len(line))
+        else:
+            out.append(line)
+    return "\n".join(out)
+
+
+def _offshape_findings(section: str) -> bool:
+    """Return True if a severity-labelled list item or heading fails the prescribed heading regex."""
+    lines = [ln for ln in section.splitlines() if OFFSHAPE_FINDING_RE.match(ln)]
+    return any(not FINDING_RE.match(ln) for ln in lines)
+
+
+def parse_findings(text: str) -> tuple[str, list[dict[str, str]]]:
+    """Parse ``## Findings`` matching scripts/counter-model-receipt.py::parse_review verbatim."""
+    source = text or ""
+    masked = _mask_fences(source)
+    head = FINDINGS_HEADING.search(masked)
+    if not head:
+        return PARSE_UNPARSEABLE, []
+    nxt = NEXT_H2.search(masked, head.end())
+    end = nxt.start() if nxt else len(source)
+    masked_section = masked[head.end() : end]
+
+    headings = list(FINDING_RE.finditer(masked_section))
+    findings: list[dict[str, str]] = []
+    for index, heading in enumerate(headings):
+        body_end = headings[index + 1].start() if index + 1 < len(headings) else len(masked_section)
+        kinds = KIND_RE.findall(masked_section[heading.end() : body_end])
+        kind = kinds[0] if len(kinds) == 1 and kinds[0] in FINDING_KINDS else "unstated"
+        findings.append(
+            {
+                "severity": heading.group("severity"),
+                "title": heading.group("title"),
+                "kind": kind,
+            }
+        )
+    if _offshape_findings(masked_section):
+        return PARSE_FORMAT_MISMATCH, findings
+    if findings:
+        return PARSE_FINDINGS, findings
+    if NONE_RE.search(masked_section):
+        return PARSE_CLEAN, []
+    return PARSE_UNPARSEABLE, []
+
+
 def validate_findings_format(answer: str) -> bool:
-    """Return True if ``answer`` matches /codex:code_review's ``## Findings`` schema."""
-    if not re.search(r"^## Findings[ \t]*$", answer, re.M):
-        return False
-    body = answer.split("## Findings", 1)[1]
-    if re.search(r"^\s*None\s*[-–—]\s*no defects found\.?\s*$", body, re.M | re.I):
-        return True
-    return bool(re.search(r"^### \[(?:HIGH|MEDIUM|LOW)\] .+$", body, re.M))
+    """Return True iff ``answer`` parses as canonical ``findings`` or ``clean``."""
+    verdict, _ = parse_findings(answer)
+    return verdict in (PARSE_FINDINGS, PARSE_CLEAN)
 
 
 def check_output(output: Path, root: Path) -> tuple[Path, str]:
@@ -711,24 +924,64 @@ def write_packet(packet: dict[str, Any], output: Path, root: Path) -> None:
 def validate_packet(packet: dict[str, Any]) -> None:
     if not isinstance(packet, dict) or packet.get("schema") != PACKET_SCHEMA:
         raise Refused("not a qwen-run packet")
+    command = packet.get("command")
+    if command not in ("ask", "code-review"):
+        raise Refused(f"qwen-run packet has invalid command {command!r}")
     if packet.get("provenance") != PROVENANCE:
         raise Refused(f"qwen-run packet must have provenance {PROVENANCE!r}")
-    if not isinstance(packet.get("model"), str) or not packet["model"].strip():
-        raise Refused("qwen-run packet has no model tag")
+    model = packet.get("model")
+    if not isinstance(model, str) or not model.strip() or any(ch.isspace() for ch in model):
+        raise Refused("qwen-run packet has no valid model tag")
     if packet.get("network") != "local-only (no-web)":
         raise Refused("qwen-run packet must declare network 'local-only (no-web)'")
-    if not isinstance(packet.get("answer"), str) or not packet["answer"].strip():
+    if packet.get("permission_mode") != EXPECTED_PERMISSION_MODE:
+        raise Refused(
+            f"qwen-run packet permission_mode must be {EXPECTED_PERMISSION_MODE!r}"
+        )
+    answer = packet.get("answer")
+    if not isinstance(answer, str) or not answer.strip():
         raise Refused("qwen-run packet has no answer")
+    if command == "code-review" and not validate_findings_format(answer):
+        raise Refused("qwen-run code-review packet answer fails canonical ## Findings schema")
+    tools = packet.get("tools")
+    if not isinstance(tools, list):
+        raise Refused("qwen-run packet tools must be a list")
+    for entry in tools:
+        if (
+            not isinstance(entry, dict)
+            or not isinstance(entry.get("id"), str)
+            or not entry["id"]
+            or not isinstance(entry.get("name"), str)
+            or not entry["name"]
+            or entry.get("state") not in ("DONE", "DENIED", "ERROR")
+        ):
+            raise Refused("qwen-run packet contains malformed tool entry")
+    violations = stream_violations(tools)
+    if violations:
+        raise Refused("qwen-run packet violates read-only tool policy: " + "; ".join(violations))
     proof = packet.get("read_only_proof")
     if (
         not isinstance(proof, dict)
         or proof.get("checkout_unchanged") is not True
         or proof.get("snapshot_unchanged") is not True
+        or proof.get("permission_mode") != EXPECTED_PERMISSION_MODE
+        or proof.get("tools_seen") != tools
     ):
-        raise Refused("qwen-run packet lacks verified read-only proof")
+        raise Refused("qwen-run packet lacks verified consistent read-only proof")
     src = packet.get("source")
-    if not isinstance(src, dict) or not re.fullmatch(r"[0-9a-f]{40,64}", str(src.get("head"))):
+    if (
+        not isinstance(src, dict)
+        or not isinstance(src.get("head"), str)
+        or not re.fullmatch(r"[0-9a-f]{40,64}", src["head"])
+    ):
         raise Refused("qwen-run packet has no valid source head")
+    if command == "code-review":
+        base = src.get("base")
+        patch_sha = src.get("patch_sha256")
+        if not isinstance(base, str) or not base.strip():
+            raise Refused("qwen-run code-review packet missing source base")
+        if not isinstance(patch_sha, str) or not re.fullmatch(r"[0-9a-f]{64}", patch_sha):
+            raise Refused("qwen-run code-review packet missing valid patch_sha256")
 
 
 def run(plan: Plan, parent_env: dict[str, str] | None = None) -> RunResult:
@@ -737,43 +990,46 @@ def run(plan: Plan, parent_env: dict[str, str] | None = None) -> RunResult:
     raw_env = dict(os.environ if parent_env is None else parent_env)
     env = child_env(raw_env)
     endpoint, server_label = _resolve_endpoint(plan, raw_env)
-    model = _resolve_model(plan, raw_env)
-    qwen = resolve_qwen(plan.qwen, env)
-    root = repo_root(plan.root)
-    parent = scratch_parent(root, parent_env=raw_env)
+    try:
+        model = _resolve_model(plan, raw_env)
+        qwen = resolve_qwen(plan.qwen, env)
+        root = repo_root(plan.root)
+        parent = scratch_parent(root, parent_env=raw_env)
 
-    # Fast fail-closed server & model presence check BEFORE materializing snapshot or invoking qwen.
-    health = check_server_health(endpoint, server_label, model, timeout=plan.health_timeout)
+        # Fast fail-closed server & model presence check BEFORE materializing snapshot or invoking qwen.
+        health = check_server_health(endpoint, server_label, model, timeout=plan.health_timeout)
 
-    head = _git(root, "rev-parse", "--verify", "HEAD^{commit}").strip()
-    before = source_fingerprint(root)
-    if before["head"] != head:
-        raise Refused("HEAD moved while the run was being prepared")
-    if plan.command == "code-review" and before["dirty"]:
-        raise Refused(
-            "the checkout has uncommitted or untracked changes; commit them first "
-            "(only committed content is reviewed)"
+        head = _git(root, "rev-parse", "--verify", "HEAD^{commit}").strip()
+        before = source_fingerprint(root)
+        if before["head"] != head:
+            raise Refused("HEAD moved while the run was being prepared")
+        if plan.command == "code-review" and before["dirty"]:
+            raise Refused(
+                "the checkout has uncommitted or untracked changes; commit them first "
+                "(only committed content is reviewed)"
+            )
+        prompt, extra, ctx_files = build_prompt(Plan(**{**plan.__dict__, "root": root}), head)
+        use_sandbox = _should_sandbox(endpoint, raw_env, plan.layers)
+
+        return _launch_and_judge(
+            plan,
+            qwen,
+            env,
+            parent,
+            root,
+            head,
+            before,
+            prompt,
+            extra,
+            ctx_files,
+            endpoint,
+            server_label,
+            model,
+            health,
+            use_sandbox,
         )
-    prompt, extra, ctx_files = build_prompt(Plan(**{**plan.__dict__, "root": root}), head)
-    use_sandbox = _should_sandbox(endpoint, raw_env, plan.layers)
-
-    return _launch_and_judge(
-        plan,
-        qwen,
-        env,
-        parent,
-        root,
-        head,
-        before,
-        prompt,
-        extra,
-        ctx_files,
-        endpoint,
-        server_label,
-        model,
-        health,
-        use_sandbox,
-    )
+    except Refused as exc:
+        raise Refused(_redact_endpoint(str(exc), endpoint, server_label)) from None
 
 
 def _launch_and_judge(
@@ -895,13 +1151,51 @@ def _launch_and_judge(
 
 
 def _redact_endpoint(text: str, endpoint: str, label: str) -> str:
-    if not endpoint:
+    """Strip full endpoint URL, netloc, host:port, host, and userinfo tokens before any output."""
+    if not endpoint or not text:
         return text
-    out = text.replace(endpoint, label)
+    sentinel = "\x00QWEN_ENDPOINT_LABEL\x00"
+    out = text
+    if label:
+        out = out.replace(label, sentinel)
+    for raw_ep in (endpoint, endpoint.rstrip("/")):
+        if raw_ep:
+            out = out.replace(raw_ep, sentinel)
     parsed = urlsplit(endpoint)
+    tokens: set[str] = set()
     if parsed.netloc:
-        out = out.replace(parsed.netloc, "<withheld>")
-    return out
+        tokens.add(parsed.netloc)
+    host = parsed.hostname or ""
+    if host:
+        tokens.add(host)
+        if parsed.port is not None:
+            tokens.add(f"{host}:{parsed.port}")
+            if ":" in host:
+                tokens.add(f"[{host}]:{parsed.port}")
+    for secret in (parsed.username, parsed.password):
+        if secret:
+            tokens.add(secret)
+            decoded = unquote(secret)
+            if decoded:
+                tokens.add(decoded)
+    for tok in sorted(tokens, key=len, reverse=True):
+        out = out.replace(tok, "<withheld>")
+    return out.replace(sentinel, label)
+
+
+def _redact_value(value: Any, endpoint: str, label: str) -> Any:
+    if isinstance(value, str):
+        return _redact_endpoint(value, endpoint, label)
+    if isinstance(value, list):
+        return [_redact_value(item, endpoint, label) for item in value]
+    if isinstance(value, dict):
+        return {
+            (_redact_endpoint(k, endpoint, label) if isinstance(k, str) else k): _redact_value(
+                v, endpoint, label
+            )
+            for k, v in value.items()
+        }
+    return value
 
 
 def _judge(
@@ -929,7 +1223,7 @@ def _judge(
         if snap_after != snap_before:
             problems.append("the read-only snapshot changed during the run")
     if proc.returncode != 0:
-        err_snip = _redact_endpoint(proc.stderr.strip()[:300], endpoint, server_label)
+        err_snip = _redact_endpoint(proc.stderr.strip(), endpoint, server_label)[:300]
         raise Refused(
             f"qwen exited {proc.returncode}: {err_snip}"
             + ("; " + "; ".join(problems) if problems else "")
@@ -948,21 +1242,36 @@ def _judge(
         raise Refused("; ".join(problems) + f" [tools seen: {seen}]")
 
     result = facts["result"]
-    answer = result["result"]
+    redacted_answer = _redact_endpoint(result["result"], endpoint, server_label)
+    if plan.command == "code-review":
+        verdict, _parsed_findings = parse_findings(redacted_answer)
+        if verdict not in (PARSE_FINDINGS, PARSE_CLEAN):
+            raise Refused(
+                f"code-review answer failed canonical ## Findings schema (verdict={verdict})"
+            )
+
+    redacted_tools = [
+        {
+            "id": _redact_endpoint(t["id"], endpoint, server_label),
+            "name": t["name"],
+            "state": t["state"],
+        }
+        for t in facts["tools"]
+    ]
     packet: dict[str, Any] = {
         "schema": PACKET_SCHEMA,
         "command": plan.command,
-        "qwen_version": qwen_version,
-        "ollama_version": health["ollama_version"],
-        "model": model,
+        "qwen_version": _redact_endpoint(qwen_version, endpoint, server_label),
+        "ollama_version": _redact_endpoint(health["ollama_version"], endpoint, server_label),
+        "model": _redact_endpoint(model, endpoint, server_label),
         "server": server_label,
         "network": "local-only (no-web)",
-        "session_id": facts["init"].get("session_id"),
+        "session_id": _redact_endpoint(str(facts["init"].get("session_id", "")), endpoint, server_label),
         "permission_mode": mode,
         "sandbox_enabled": use_sandbox,
-        "answer": answer,
-        "tools": facts["tools"],
-        "usage": result.get("usage"),
+        "answer": redacted_answer,
+        "tools": redacted_tools,
+        "usage": _redact_value(result.get("usage"), endpoint, server_label),
         "provenance": PROVENANCE,
         "receipt": "refused: " + RECEIPT_REFUSAL,
         "read_only_proof": {
@@ -971,16 +1280,16 @@ def _judge(
             "snapshot_unchanged": snap_after == snap_before,
             "permission_mode": mode,
             "allowed_tools": sorted(READ_ONLY_TOOLS),
-            "tools_seen": facts["tools"],
+            "tools_seen": redacted_tools,
         },
         "source": {
             "root": str(root),
             "head": head,
-            "base": plan.base if plan.command == "code-review" else None,
+            "base": _redact_endpoint(plan.base, endpoint, server_label) if plan.command == "code-review" else None,
             "patch_sha256": (
                 hashlib.sha256(extra[f"{INPUT_DIR}/patch.diff"]).hexdigest() if extra else None
             ),
-            "omitted": omitted,
+            "omitted": [_redact_endpoint(item, endpoint, server_label) for item in omitted],
         },
     }
     return RunResult(packet=packet, stderr=_redact_endpoint(proc.stderr, endpoint, server_label))

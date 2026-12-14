@@ -34,22 +34,46 @@ proc = subprocess.run(
     check=False,
 )
 answer = "BLIND_FALLBACK"
+pending: dict[str, str] = {}
+tools: list[dict[str, str]] = []
+read_only = {"read_file", "list_directory", "glob", "grep_search"}
 for line in proc.stdout.splitlines():
     try:
         ev = json.loads(line)
     except Exception:
         continue
-    if isinstance(ev, dict) and ev.get("type") == "result" and ev.get("result"):
+    if not isinstance(ev, dict):
+        continue
+    if ev.get("type") == "assistant" and isinstance(ev.get("message"), dict):
+        for blk in ev["message"].get("content", []):
+            if isinstance(blk, dict) and blk.get("type") == "tool_use":
+                pending[str(blk.get("id", ""))] = str(blk.get("name", ""))
+    elif ev.get("type") == "user" and isinstance(ev.get("message"), dict):
+        for blk in ev["message"].get("content", []):
+            if isinstance(blk, dict) and blk.get("type") == "tool_result":
+                tid = str(blk.get("tool_use_id", ""))
+                name = pending.pop(tid, "")
+                is_err = blk.get("is_error") is True
+                state = ("DENIED" if name not in read_only else "ERROR") if is_err else "DONE"
+                tools.append({"id": tid, "name": name, "state": state})
+    elif ev.get("type") == "result" and ev.get("result"):
         answer = str(ev["result"])
 with open(args.output, "w", encoding="utf-8") as handle:
     json.dump(
         {
             "schema": "qwen-run/1",
             "model": model,
+            "permission_mode": "plan",
             "provenance": "local-ollama-advisory",
             "network": "local-only (no-web)",
             "answer": answer,
-            "read_only_proof": {"checkout_unchanged": True, "snapshot_unchanged": True},
+            "tools": tools,
+            "read_only_proof": {
+                "checkout_unchanged": True,
+                "snapshot_unchanged": True,
+                "permission_mode": "plan",
+                "tools_seen": tools,
+            },
         },
         handle,
     )
