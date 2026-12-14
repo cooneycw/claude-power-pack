@@ -3099,16 +3099,19 @@ def _validate_adapters(receipt: dict, source: str, implementers: list[str], revi
             observation = artifact["tree_observation"]
             bad.extend(f"{source}: {problem}" for problem in review_tree_problems(observation))
             bad.extend(f"{source}: {problem}" for problem in review_label_problems(receipt, observation))
-            implementer_evidence = receipt.get("implementer_evidence")
-            if (
-                isinstance(implementer_evidence, dict)
-                and implementer_evidence.get("kind") == "gateway_log"
-                and "plan_record_move" not in artifact
-            ):
-                sides = [
-                    observation.get(side) if isinstance(observation, dict) else None
-                    for side in ("before", "after")
-                ]
+        implementer_evidence = receipt.get("implementer_evidence")
+        if (
+            isinstance(implementer_evidence, dict)
+            and implementer_evidence.get("kind") == "gateway_log"
+            and "plan_record_move" not in artifact
+        ):
+            observation = artifact.get("tree_observation")
+            require(
+                isinstance(observation, dict),
+                "gateway implementer receipt requires tree_observation matching tree_after",
+            )
+            if isinstance(observation, dict):
+                sides = [observation.get(side) for side in ("before", "after")]
                 require(
                     all(
                         isinstance(side, dict)

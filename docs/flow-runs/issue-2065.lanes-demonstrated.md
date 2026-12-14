@@ -85,3 +85,15 @@
 | Source permissions | passed | Verified private 0700 state dir and disposable `GIT_INDEX_FILE` tree snapshot. |
 | Home and temporary paths | passed | Verified separate-shell external state dir handoff and self-cleaning disposable TMPDIR pytest execution. |
 | Tool discovery | passed | Verified fake `claude` on PATH and missing `claude` refusal. |
+
+<!-- lanes-demonstrated run=258fe014a0d94a0aba2294084e323eb8 plan=48c7c08ebdcf5972b7b29d315efdee852215c9a5525e44882414bf8fd7453b25 -->
+
+| Lane | Result | Observation |
+|---|---|---|
+| Checkout | passed | Pass 7 verified ordinary `validate --file` (without `--required`) refuses a gateway implementer receipt with stripped `tree_observation` and tampered `tree_after`. |
+| Harness | passed | `make codex-skills-check`, `tests/test_antigravity_codex_parity.py`, and post-commit `make antigravity-skills-check` passed. |
+| Project state | passed | Verified `counter-model-receipt.py validate --dir docs/measurements/counter-model` passes across all committed historical receipts while rejecting stripped `tree_observation` on gateway implementer receipts. |
+| Toolchain version | passed | Demonstrated on host Python 3.11.16 and uv (`pytest`, `ruff`, `mypy`, `validate --dir`); CI pinned versions covered on PR. |
+| Run location | passed | Verified execution from repo root and temp directories. |
+| Home and temporary paths | passed | Verified self-cleaning disposable TMPDIR pytest execution. |
+| Tool discovery | passed | Verified fake `claude` on PATH. |

@@ -307,3 +307,43 @@ Inspected all 3 remaining Host Codex Pass 5 findings against `40cf535a30350b17d3
 | CI environment | not covered - local targeted checks only until authorized gate |
 
 Reader: `.claude/commands/copilot/auto.md`, `scripts/counter-model-receipt.py`, `scripts/copilot-run.py`, and `controls/copilot-run` consume these changes.
+
+<!-- flow-run n=7 id=258fe014a0d94a0aba2294084e323eb8 -->
+## Run 7
+
+- Run-id:            258fe014a0d94a0aba2294084e323eb8
+- Run-start:         61d58e14eec5ac65a13707fcd68f288726fe406a
+- Necessity verdict: Still needed
+- Approval: granted
+- Approver: orchestrator GO #2065 pass-7
+
+### Section B evidence
+Inspected the single remaining Host Codex Pass 6 finding against `61d58e14eec5ac65a13707fcd68f288726fe406a` in `scripts/counter-model-receipt.py` (`_validate_adapters` lines 3098-3120). Zero live gateway calls will be made.
+
+### Section C - the approved plan
+1. `scripts/counter-model-receipt.py` - move the gateway implementer `tree_after` vs `tree_observation` check outside `if "tree_observation" in artifact:` so `tree_observation` matching `target_head` and `tree_after` is unconditionally required on gateway implementer receipts without `plan_record_move` in both required and non-required `validate`.
+2. `controls/antigravity-skill-build/codex-baseline.json` - refresh bundled `scripts/counter-model-receipt.py` (+ derived `SHA256SUMS`) candidate digests in `attributed_input_delta`.
+3. `tests/test_copilot.py` - add a red-on-`61d58e14` regression case stripping `tree_observation` and substituting an unrelated 40-hex `tree_after`, asserting ordinary `validate --file` (without `--required`) fails nonzero.
+
+### Lanes for this change
+
+| Lane | Disposition |
+|---|---|
+| Checkout | will test - main checkout and linked worktree fixtures |
+| Harness | will test - codex install (`make codex-skills-check`, `tests/test_antigravity_codex_parity.py`) and AGY inventory (`make antigravity-skills-check`); claude install not covered until live host install |
+| Driver | not applicable - no delegated driver template changes in Pass 7 |
+| Coordination | not applicable - no wave coordination protocol changes |
+| CI provider | not covered - local targeted checks only until authorized finish gate and PR |
+| Project state | will test - a repository that has adopted a feature's file or record (`validate --dir docs/measurements/counter-model` across all committed historical receipts plus non-required `validate --file` refusal when `tree_observation` is stripped) and one that has not |
+| Toolchain version | will test - the host or container's installed versions (`pytest`, `ruff`, `mypy`, `validate --dir`); ci's pinned uv and python not covered until PR |
+| Clone shape | not applicable - local repos and temp directories only |
+| Run location | will test - invoked from the cpp root and from another directory |
+| Gate target | not covered - targeted checks only until authorized finish gate slot |
+| Wave role state | not applicable - no wave registry changes |
+| CI shape identity | not applicable - no CI shape changes |
+| Source permissions | not applicable - no file permission changes |
+| Home and temporary paths | will test - self-cleaning disposable TMPDIR pytest execution |
+| Tool discovery | will test - fake `claude` on PATH |
+| CI environment | not covered - local targeted checks only until authorized gate |
+
+Reader: `scripts/counter-model-receipt.py` and `.claude/commands/copilot/auto.md` consume these changes.

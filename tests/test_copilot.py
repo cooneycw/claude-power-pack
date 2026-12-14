@@ -1883,7 +1883,7 @@ def test_step5_copilot_implementer_gateway_log_writes_and_validates_counter_mode
     )
     assert r_dir_req.returncode != 0, "historical receipt should fail --dir --required"
 
-    # P5-F1: tampering implementer_evidence.tree_after with an unrelated 40-hex digest fails validate --required!
+    # P5-F1 & P6-F1: tampering tree_after (with OR without tree_observation stripped) fails validate!
     bad_tree_receipt = tmp_path / "tampered-tree-after.json"
     tampered_tree = json.loads(new_receipts[0].read_text(encoding="utf-8"))
     tampered_tree["implementer_evidence"]["tree_after"] = ("0" if head_tree[0] != "0" else "1") * 40
@@ -1893,6 +1893,18 @@ def test_step5_copilot_implementer_gateway_log_writes_and_validates_counter_mode
         cwd=repo, env=post_env, text=True, capture_output=True, check=False,
     )
     assert r_bad_tree.returncode != 0, "tampered unrelated 40-hex tree_after must fail validate --required"
+
+    stripped_obs_receipt = tmp_path / "stripped-tree-obs.json"
+    stripped = json.loads(new_receipts[0].read_text(encoding="utf-8"))
+    stripped["reviewed_artifact"].pop("tree_observation", None)
+    stripped.pop("review_limitations", None)
+    stripped["implementer_evidence"]["tree_after"] = ("0" if head_tree[0] != "0" else "1") * 40
+    stripped_obs_receipt.write_text(json.dumps(stripped), encoding="utf-8")
+    r_stripped = subprocess.run(
+        [sys.executable, str(cm_script), "validate", "--file", str(stripped_obs_receipt)],
+        cwd=repo, env=post_env, text=True, capture_output=True, check=False,
+    )
+    assert r_stripped.returncode != 0, "stripped tree_observation + tampered tree_after must fail ordinary validate"
 
     # P5-F3: both Step 5 blocks must fail nonzero in an enrolled repo when counter-model-receipt.py is missing.
     missing_home = tmp_path / "empty-home"
