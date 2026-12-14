@@ -87,8 +87,10 @@ enrolment check fails:
 
 1. **Snapshot review tree before independent review (run inside the worktree):**
    ```bash
-   RT_DIR="$(mktemp -d /tmp/agy-review-tree-XXXXXX)" || exit 1
+   GIT_DIR="$(git rev-parse --git-dir)" || exit 1
+   RT_DIR="$(mktemp -d "${TMPDIR:-/tmp}/agy-review-tree-XXXXXX")" || exit 1
    chmod 700 "$RT_DIR" || exit 1
+   printf '%s\n' "$RT_DIR" > "$GIT_DIR/agy-review-tree-dir" || exit 1
    python3 ~/.claude/scripts/counter-model-receipt.py review-tree \
        --output "$RT_DIR/before.json" || exit $?
    ```
@@ -97,14 +99,20 @@ enrolment check fails:
    model family, e.g. `/codex:code_review origin/main`), retaining the reviewer's
    session/rollout/transcript evidence and ensuring the reviewer verifies exact
    `git rev-parse HEAD`.
-3. **Snapshot review tree after review (run inside the worktree):**
+3. **Snapshot review tree after review (fresh shell inside the worktree):**
    ```bash
+   GIT_DIR="$(git rev-parse --git-dir)" || exit 1
+   RT_DIR="$(cat "$GIT_DIR/agy-review-tree-dir" 2>/dev/null || true)"
+   [ -n "$RT_DIR" ] && [ -f "$RT_DIR/before.json" ] || { echo "ERROR: missing review-tree before snapshot" >&2; exit 1; }
    python3 ~/.claude/scripts/counter-model-receipt.py review-tree \
        --before "$RT_DIR/before.json" --scope full --network unverified \
        --output "$RT_DIR/after.json" || exit $?
    ```
-4. **Write, validate, check enrolment, and commit ONLY the newly generated `schema: 5` receipt:**
+4. **Write, validate, check enrolment, and commit ONLY the newly generated `schema: 5` receipt (fresh shell):**
    ```bash
+   GIT_DIR="$(git rev-parse --git-dir)" || exit 1
+   RT_DIR="$(cat "$GIT_DIR/agy-review-tree-dir" 2>/dev/null || true)"
+   [ -n "$RT_DIR" ] && [ -f "$RT_DIR/after.json" ] || { echo "ERROR: missing review-tree after snapshot" >&2; exit 1; }
    HEAD_SHA="$(git rev-parse HEAD)" || exit $?
    BRANCH="$(git rev-parse --abbrev-ref HEAD)" || exit $?
    WRITE_OUT="$(python3 ~/.claude/scripts/counter-model-receipt.py write --required \
@@ -117,14 +125,14 @@ enrolment check fails:
    RECEIPT_PATH="$(printf '%s\n' "$WRITE_OUT" | sed -n 's/^COUNTER_MODEL_RECEIPT: //p' | tail -1)"
    [ -n "$RECEIPT_PATH" ] && [ -f "$RECEIPT_PATH" ] || exit 1
    python3 ~/.claude/scripts/counter-model-receipt.py validate || exit $?
-   python3 ~/.claude/scripts/counter-model-receipt.py enrolment --branch "$BRANCH"
-   ENROL_RC=$?
+   ENROL_RC=0
+   python3 ~/.claude/scripts/counter-model-receipt.py enrolment --branch "$BRANCH" || ENROL_RC=$?
    if [ "$ENROL_RC" -ne 10 ] && [ "$ENROL_RC" -ne 11 ]; then
        echo "ERROR: counter-model enrolment failed (exit $ENROL_RC)" >&2
        exit 1
    fi
    git add -- "$RECEIPT_PATH" || exit $?
-   git commit -m "chore(receipt): record counter-model review receipt (Refs #<ISSUE>)" || exit $?
+   git commit --only -m "chore(receipt): record counter-model review receipt (Refs #<ISSUE>)" -- "$RECEIPT_PATH" || exit $?
    ```
    (Pass `--implementer-agy-transcript <PATH>` when supplying an explicit native
    transcript file instead of `--implementer-agy-conversation-id`.)

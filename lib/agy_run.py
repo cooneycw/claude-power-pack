@@ -274,7 +274,7 @@ class ExecResult:
 
 @dataclass(frozen=True)
 class PublishedArtifact:
-    """Identity of a newly created output file so rollback never deletes a replacement."""
+    """Identity of a newly created output file for best-effort inode-checked rollback."""
 
     path: Path
     st_dev: int
@@ -1548,7 +1548,12 @@ def _write_new_private_file(parent: Path, name: str, content: str) -> PublishedA
 
 
 def rollback_published_artifact(artifact: PublishedArtifact) -> bool:
-    """Unlink artifact only if its path still resolves to the exact (st_dev, st_ino) published."""
+    """Best-effort rollback: unlink only if lstat still matches (st_dev, st_ino).
+
+    POSIX cannot eliminate a concurrent replacement between lstat() and unlink(),
+    so callers stage all artifacts before publishing any target to avoid rollback
+    on validation, write, permission, or disk-space errors.
+    """
     try:
         dir_fd = os.open(
             artifact.path.parent,
@@ -1570,6 +1575,100 @@ def rollback_published_artifact(artifact: PublishedArtifact) -> bool:
             return False
     finally:
         os.close(dir_fd)
+
+
+def _stage_private_temp(parent: Path, content: str) -> tuple[int, str, int, int]:
+    """Create, write, and flush a private 0600 sibling temp file without publishing it."""
+    dir_fd = os.open(parent, os.O_RDONLY | os.O_DIRECTORY | getattr(os, "O_NOFOLLOW", 0))
+    tmp_name = f".agy-run-tmp-{secrets.token_hex(8)}"
+    try:
+        fd = os.open(
+            tmp_name,
+            os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0),
+            0o600,
+            dir_fd=dir_fd,
+        )
+        st = os.fstat(fd)
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(content)
+            handle.flush()
+        return dir_fd, tmp_name, st.st_dev, st.st_ino
+    except BaseException:
+        try:
+            os.unlink(tmp_name, dir_fd=dir_fd)
+        except OSError:
+            pass
+        os.close(dir_fd)
+        raise
+
+
+def publish_exec_artifacts(
+    packet: dict[str, Any],
+    output: Path,
+    *,
+    stream_text: str | None = None,
+    stream_output: Path | None = None,
+) -> tuple[PublishedArtifact, PublishedArtifact | None]:
+    """Stage both exec packet and optional stream to private 0600 temps before publishing either.
+
+    All validation, serialization, directory/permission checks, and disk writes complete
+    before either target path is linked, eliminating rollback on staging failures. If a
+    concurrent collision causes the second os.link() to fail after the first succeeds,
+    best-effort inode-checked rollback removes the first published artifact.
+    """
+    validate_exec_packet(packet)
+    packet_content = json.dumps(packet, indent=2, allow_nan=False) + "\n"
+    out_parent, out_name = check_exec_output(output, flag="--output")
+    stream_parent: Path | None = None
+    stream_name: str | None = None
+    if stream_output is not None:
+        stream_parent, stream_name = check_exec_output(stream_output, flag="--stream-output")
+        if (out_parent, out_name) == (stream_parent, stream_name):
+            raise Refused("--output and --stream-output must name distinct files")
+
+    out_stage: tuple[int, str, int, int] | None = None
+    stream_stage: tuple[int, str, int, int] | None = None
+    published_first: PublishedArtifact | None = None
+    try:
+        out_stage = _stage_private_temp(out_parent, packet_content)
+        if stream_parent is not None and stream_name is not None:
+            stream_stage = _stage_private_temp(stream_parent, stream_text or "")
+
+        out_dir_fd, out_tmp, out_dev, out_ino = out_stage
+        try:
+            os.link(out_tmp, out_name, src_dir_fd=out_dir_fd, dst_dir_fd=out_dir_fd)
+        except FileExistsError:
+            raise Refused(f"output already exists: {out_parent / out_name}") from None
+        published_packet = PublishedArtifact(
+            path=out_parent / out_name, st_dev=out_dev, st_ino=out_ino
+        )
+        published_first = published_packet
+
+        published_stream: PublishedArtifact | None = None
+        if stream_stage is not None and stream_parent is not None and stream_name is not None:
+            s_dir_fd, s_tmp, s_dev, s_ino = stream_stage
+            try:
+                os.link(s_tmp, stream_name, src_dir_fd=s_dir_fd, dst_dir_fd=s_dir_fd)
+            except FileExistsError:
+                raise Refused(f"output already exists: {stream_parent / stream_name}") from None
+            published_stream = PublishedArtifact(
+                path=stream_parent / stream_name, st_dev=s_dev, st_ino=s_ino
+            )
+        published_first = None
+        return published_packet, published_stream
+    except BaseException:
+        if published_first is not None:
+            rollback_published_artifact(published_first)
+        raise
+    finally:
+        for stage in (stream_stage, out_stage):
+            if stage is not None:
+                dir_fd, tmp_name, _dev, _ino = stage
+                try:
+                    os.unlink(tmp_name, dir_fd=dir_fd)
+                except OSError:
+                    pass
+                os.close(dir_fd)
 
 
 def validate_exec_packet(packet: dict[str, Any]) -> None:

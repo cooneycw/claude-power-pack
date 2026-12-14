@@ -2594,6 +2594,46 @@ def test_exec_rollback_preserves_replaced_file_at_stream_path(tmp_path):
     assert not stream2.exists()
 
 
+def test_publish_exec_artifacts_stages_both_before_publishing_either(tmp_path):
+    """Pass 3 #4: staging failure on stream leaves packet target and temp files clean."""
+    pkt_dir = tmp_path / "pkt-dir"
+    pkt_dir.mkdir()
+    ro_stream_dir = tmp_path / "ro-stream-dir"
+    ro_stream_dir.mkdir()
+    ro_stream_dir.chmod(0o500)
+    valid_packet = {
+        "schema": agy_run.EXEC_PACKET_SCHEMA,
+        "command": "exec",
+        "agy_version": agy_run.AGY_PINNED_VERSION,
+        "conversation_id": "conv-stage-1",
+        "cwd": str(tmp_path),
+        "requested_mode": "auto",
+        "observed_permission_mode": "auto",
+        "network": agy_run.EXEC_NETWORK_POSTURE,
+        "provenance": agy_run.PROVENANCE,
+        "model": None,
+        "receipt": "refused: " + agy_run.RECEIPT_REFUSAL,
+        "answer": "OK",
+        "tools": [],
+        "tool_attempts": 0,
+        "tool_errors": 0,
+        "web_tools_used": [],
+        "usage": None,
+    }
+    try:
+        with pytest.raises(PermissionError):
+            agy_run.publish_exec_artifacts(
+                valid_packet,
+                pkt_dir / "packet.json",
+                stream_text='{"event":"init"}\n',
+                stream_output=ro_stream_dir / "stream.jsonl",
+            )
+    finally:
+        ro_stream_dir.chmod(0o700)
+    assert list(pkt_dir.iterdir()) == [], "packet target and staging temps must be absent on stream staging error"
+    assert list(ro_stream_dir.iterdir()) == []
+
+
 def test_agy_exec_doc_wrapper_aborts_on_mktemp_failure_and_accepts_full_256_kib(tmp_path):
     """Pass 2 #3 & #7: exec.md block aborts before launch on mktemp failure and passes full 262,144 B."""
     import re
@@ -2619,6 +2659,7 @@ def test_agy_exec_doc_wrapper_aborts_on_mktemp_failure_and_accepts_full_256_kib(
     env_fail = {
         **os.environ,
         "HOME": str(fake_home),
+        "TMPDIR": str(tmp_path),
         "PATH": f"{bad_bin}{os.pathsep}{fake_agy.parent}{os.pathsep}{os.environ.get('PATH', '')}",
         "PROMPT": "hello",
     }
@@ -2635,6 +2676,7 @@ def test_agy_exec_doc_wrapper_aborts_on_mktemp_failure_and_accepts_full_256_kib(
     env_ok = {
         **os.environ,
         "HOME": str(fake_home),
+        "TMPDIR": str(tmp_path),
         "PATH": f"{fake_agy.parent}{os.pathsep}{os.environ.get('PATH', '')}",
     }
     res_ok = subprocess.run(
@@ -2647,7 +2689,8 @@ def test_agy_exec_doc_wrapper_aborts_on_mktemp_failure_and_accepts_full_256_kib(
 
 
 def test_agy_auto_step5_receipt_block_succeeds_and_fails_closed_against_real_helper(tmp_path):
-    """Pass 2 #1 & #2: auto.md Step 5 commands work with counter-model-receipt.py and fail closed."""
+    """Pass 3 #1-#3 & #5: Step 5 runs across separate bash -e shells, handles set -e enrolment,
+    commits ONLY the receipt even with unrelated staged user.txt, and keeps TMPDIR inside tmp_path."""
     import re
 
     auto_doc = (ROOT / ".claude" / "commands" / "agy" / "auto.md").read_text(encoding="utf-8")
@@ -2674,32 +2717,63 @@ def test_agy_auto_step5_receipt_block_succeeds_and_fails_closed_against_real_hel
     (fake_home / ".claude" / "scripts").mkdir(parents=True)
     (fake_home / ".claude" / "scripts" / "counter-model-receipt.py").symlink_to(RECEIPT)
 
-    # Plant an unrelated same-issue JSON file that must NEVER be committed on failure or success
+    base_env = {**os.environ, "HOME": str(fake_home), "TMPDIR": str(tmp_path)}
+
+    # Subcase A0: after_block in a fresh bash -e shell before before_block must fail closed
+    res_no_before = subprocess.run(
+        ["bash", "-e", "-c", after_block],
+        cwd=drepo, env=base_env, capture_output=True, text=True, check=False,
+    )
+    assert res_no_before.returncode != 0
+    assert "missing review-tree before snapshot" in res_no_before.stderr
+
+    # Run before_block and after_block in SEPARATE fresh bash -e shells!
+    r1 = subprocess.run(
+        ["bash", "-e", "-c", before_block],
+        cwd=drepo, env=base_env, capture_output=True, text=True, check=False,
+    )
+    assert r1.returncode == 0, r1.stdout + r1.stderr
+    r2 = subprocess.run(
+        ["bash", "-e", "-c", after_block],
+        cwd=drepo, env=base_env, capture_output=True, text=True, check=False,
+    )
+    assert r2.returncode == 0, r2.stdout + r2.stderr
+    rt_dir_saved = Path((drepo / ".git" / "agy-review-tree-dir").read_text(encoding="utf-8").strip())
+    assert rt_dir_saved.parent == tmp_path, "TMPDIR must keep review-tree scratch inside tmp_path"
+    assert (rt_dir_saved / "before.json").is_file() and (rt_dir_saved / "after.json").is_file()
+
+    # Subcase A: failing write in a fresh bash -e shell commits NOTHING (stray file untouched)
     cm_dir = drepo / "docs" / "measurements" / "counter-model"
     cm_dir.mkdir(parents=True)
     stray = cm_dir / "2026-01-01T000000Z-issue-2064.json"
     stray.write_text('{"stray": true}\n', encoding="utf-8")
-
-    # Subcase A: failing write/enrolment must exit non-zero and commit NOTHING
-    bad_script = (
-        before_block
-        + "\n"
-        + after_block
-        + "\n"
-        + write_block.replace("<ISSUE>", "2064").replace(
-            "<REVIEWER_ROLLOUT_PATH>", str(tmp_path / "missing-rollout.jsonl")
-        )
+    bad_write = write_block.replace("<ISSUE>", "2064").replace(
+        "<REVIEWER_ROLLOUT_PATH>", str(tmp_path / "missing-rollout.jsonl")
     )
     res_bad = subprocess.run(
-        ["bash", "-c", bad_script],
+        ["bash", "-e", "-c", bad_write],
         cwd=drepo,
-        env={**os.environ, "HOME": str(fake_home), "ANTIGRAVITY_CONVERSATION_ID": "conv-missing"},
+        env={**base_env, "ANTIGRAVITY_CONVERSATION_ID": "conv-missing"},
         capture_output=True, text=True, check=False,
     )
     assert res_bad.returncode != 0, res_bad.stdout + res_bad.stderr
     assert _git(drepo, "rev-parse", "HEAD") == head_sha, "failing receipt block must not commit"
+    stray.unlink()
 
-    # Subcase B: valid AGY implementer transcript + Codex reviewer rollout succeeds and commits ONLY new receipt
+    # Subcase B: enrolment exit codes under bash -e (10 & 11 pass; 0 & 15 fail closed)
+    enrol_check_lines = write_block[write_block.index("ENROL_RC=0"):write_block.index("git add --")]
+    for fake_rc, expect_ok in [(10, True), (11, True), (0, False), (15, False)]:
+        stub_script = enrol_check_lines.replace(
+            'python3 ~/.claude/scripts/counter-model-receipt.py enrolment --branch "$BRANCH"',
+            f"(exit {fake_rc})",
+        )
+        r_enrol = subprocess.run(
+            ["bash", "-e", "-c", stub_script],
+            cwd=drepo, env=base_env, capture_output=True, text=True, check=False,
+        )
+        assert (r_enrol.returncode == 0) is expect_ok, (fake_rc, r_enrol.stdout, r_enrol.stderr)
+
+    # Subcase C: fresh bash -e write_block with valid AGY+Codex evidence
     conv_id = "11111111-2222-3333-4444-555555555555"
     brain_dir = fake_home / ".gemini" / "antigravity-cli" / "brain"
     log_dir = brain_dir / conv_id / ".system_generated" / "logs"
@@ -2753,21 +2827,12 @@ def test_agy_auto_step5_receipt_block_succeeds_and_fails_closed_against_real_hel
         ]) + "\n",
         encoding="utf-8",
     )
-    # Remove stray before testing clean validate (validate checks all JSON files in dir)
-    stray.unlink()
-    good_script = (
-        before_block
-        + "\n"
-        + after_block
-        + "\n"
-        + write_block.replace("<ISSUE>", "2064").replace("<REVIEWER_ROLLOUT_PATH>", str(rollout))
-    )
+    good_write = write_block.replace("<ISSUE>", "2064").replace("<REVIEWER_ROLLOUT_PATH>", str(rollout))
     res_good = subprocess.run(
-        ["bash", "-c", good_script],
+        ["bash", "-e", "-c", good_write],
         cwd=drepo,
         env={
-            **os.environ,
-            "HOME": str(fake_home),
+            **base_env,
             "ANTIGRAVITY_CONVERSATION_ID": conv_id,
             "AGY_BRAIN_DIR": str(brain_dir),
         },
@@ -2777,6 +2842,22 @@ def test_agy_auto_step5_receipt_block_succeeds_and_fails_closed_against_real_hel
     assert _git(drepo, "rev-parse", "HEAD") != head_sha
     committed = _git(drepo, "show", "--name-only", "--pretty=format:", "HEAD").splitlines()
     assert len(committed) == 1 and committed[0].startswith("docs/measurements/counter-model/")
+
+    # Subcase D: concurrent pre-staged user.txt before commit --only must NOT enter receipt commit
+    (drepo / "user.txt").write_text("unrelated staged edit\n", encoding="utf-8")
+    _git(drepo, "add", "user.txt")
+    receipt2 = cm_dir / "2026-12-14T000001Z-issue-2064.json"
+    receipt2.write_text((drepo / committed[0]).read_text(encoding="utf-8"), encoding="utf-8")
+    commit_tail = write_block[write_block.index("git add --"):].replace("<ISSUE>", "2064")
+    r_only = subprocess.run(
+        ["bash", "-e", "-c", f'RECEIPT_PATH={str(receipt2.relative_to(drepo))!r}\n' + commit_tail],
+        cwd=drepo, env=base_env, capture_output=True, text=True, check=False,
+    )
+    assert r_only.returncode == 0, r_only.stdout + r_only.stderr
+    committed2 = _git(drepo, "show", "--name-only", "--pretty=format:", "HEAD").splitlines()
+    assert committed2 == [str(receipt2.relative_to(drepo))]
+    assert "user.txt" not in committed2, "pre-staged user.txt must NOT be included in receipt commit"
+    assert "A  user.txt" in _git(drepo, "status", "--porcelain")
 
 
 def test_agy_run_cli_prefers_own_root_over_competing_pythonpath(tmp_path):

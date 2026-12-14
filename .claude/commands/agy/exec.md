@@ -36,7 +36,7 @@ if [ -z "$AGY_RUNNER" ]; then
     exit 3
 fi
 
-OUT_DIR="$(mktemp -d /tmp/agy-exec-XXXXXX)" || exit 3
+OUT_DIR="$(mktemp -d "${TMPDIR:-/tmp}/agy-exec-XXXXXX")" || exit 3
 chmod 700 "$OUT_DIR" || exit 3
 PACKET="$OUT_DIR/packet.json"
 STREAM="$OUT_DIR/stream.jsonl"

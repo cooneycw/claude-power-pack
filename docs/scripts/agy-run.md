@@ -19,8 +19,13 @@ Exit 0: answered/ready (packet written for `ask`/`code-review`/`exec`, mode `060
 For `ask`/`code-review`, the output's parent is resolved (symlinks, `..`) and checked
 against the real checkout, its git directory and the common git directory (a linked
 worktree's metadata lives outside it) before agy runs, and the file is created relative
-to that directory. For `exec`, outputs are written atomically (`0600` sibling temp +
-`os.link`, refusing existing files or symlinks).
+to that directory. For `exec`, both the packet and optional `--stream-output` are
+staged to private `0600` sibling temp files before either target path is published
+via `os.link` (refusing existing files or symlinks), avoiding partial publication on
+validation, permission, or write errors; if a concurrent target collision fails the
+second link after the first succeeds, best-effort `(st_dev, st_ino)` dirfd-checked
+rollback removes the first artifact (POSIX cannot eliminate a concurrent replacement
+between `lstat` and `unlink` across two destinations).
 Exit 3: unavailable, not ready, or refused (`AGY_RUN: refused (<reason>)` on stderr;
 valid JSON on stdout for `status --json`), nothing claimed. Exit 2: usage. Exit 1:
 internal or import error. `AGY_RUN_EXIT=<code>` is always emitted once as the final
