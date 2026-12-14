@@ -122,6 +122,8 @@ class ClaudeAdapter:
     runtime = "claude"
     supported_roles = frozenset({"implementer", "reviewer"})
     selector_kinds = frozenset({"session_id"})
+    required_evidence_keys = ("session_id",)
+    evidence_pointer_key = "transcript"
 
     def derive(self, request: AdapterRequest) -> AdapterResult:
         session_id = request.selector_value
@@ -134,6 +136,7 @@ class ClaudeAdapter:
         )
         source, records, _ = request.snapshot_fn(path, Path(root))
         sources = (*request.pre_sources, source)
+        observed_paths = (*request.pre_observed_paths, path)
         models: set[str] = set()
         for record in records:
             if record.get("type") != "assistant":
@@ -165,13 +168,18 @@ class ClaudeAdapter:
             evidence=evidence,
             records=records,
             sources=sources,
+            observed_paths=observed_paths,
         )
 
     def review_inputs(self, records: list[dict[str, Any]]) -> list[tuple[int, str]]:
         inputs: list[tuple[int, str]] = []
         for index, r in enumerate(records):
-            message = r.get("message", {}) if r.get("type") == "user" else {}
-            if not isinstance(message, dict) or message.get("role") != "user":
+            if r.get("type") != "user":
+                continue
+            message = r.get("message", {})
+            if not isinstance(message, dict):
+                raise EvidenceUnknown("malformed Claude user record: message must be an object")
+            if message.get("role") != "user":
                 continue
             content = message.get("content", [])
             if isinstance(content, str):
@@ -185,6 +193,8 @@ class ClaudeAdapter:
                     and isinstance(c.get("text"), str)
                 )
                 inputs.append((index, text))
+            elif content is not None:
+                raise EvidenceUnknown("malformed Claude user record: content must be string or list")
         return inputs
 
     def review_commands(self, records: list[dict[str, Any]]) -> list[tuple[str, str]]:
@@ -202,7 +212,9 @@ class ClaudeAdapter:
 
         for r in records:
             message = r.get("message", {})
-            content_list = message.get("content", []) if isinstance(message, dict) else []
+            if not isinstance(message, dict):
+                raise EvidenceUnknown("malformed Claude record: message must be an object")
+            content_list = message.get("content", [])
             if not isinstance(content_list, list):
                 continue
             for part in content_list:
@@ -213,7 +225,10 @@ class ClaudeAdapter:
                     and part.get("type") == "tool_use"
                     and part.get("name") in ("Bash", "run_shell_command")
                 ):
-                    remember(part.get("id"), part.get("input", {}).get("command"))
+                    tool_input = part.get("input", {})
+                    if not isinstance(tool_input, dict):
+                        raise EvidenceUnknown("malformed Claude tool_use input: expected object")
+                    remember(part.get("id"), tool_input.get("command"))
                 elif (
                     r.get("type") == "user"
                     and part.get("type") == "tool_result"
@@ -226,8 +241,12 @@ class ClaudeAdapter:
         return commands
 
     def review_report_text(self, record: dict[str, Any]) -> str:
-        message = record.get("message", {}) if record.get("type") == "assistant" else {}
-        content = message.get("content", []) if isinstance(message, dict) else []
+        if record.get("type") != "assistant":
+            return ""
+        message = record.get("message", {})
+        if not isinstance(message, dict):
+            raise EvidenceUnknown("malformed Claude assistant record: message must be an object")
+        content = message.get("content", [])
         if not isinstance(content, list):
             return ""
         return "".join(

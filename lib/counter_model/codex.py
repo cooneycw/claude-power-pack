@@ -125,6 +125,8 @@ class CodexAdapter:
     runtime = "codex"
     supported_roles = frozenset({"implementer", "reviewer"})
     selector_kinds = frozenset({"thread_id", "rollout", "exec_log"})
+    required_evidence_keys = ("thread_id", "rollout")
+    evidence_pointer_key = "rollout"
 
     def __init__(
         self,
@@ -159,6 +161,7 @@ class CodexAdapter:
             codex_rollout_identity(records, thread_id)
 
         sources = (*request.pre_sources, source)
+        observed_paths = (*request.pre_observed_paths, path)
         flow_scope: dict[str, Any] | None = None
         flow_args = request.options.get("flow_args")
         if request.role == "implementer" and flow_args is not None:
@@ -187,13 +190,18 @@ class CodexAdapter:
             evidence=evidence,
             records=records,
             sources=sources,
+            observed_paths=observed_paths,
         )
 
     def review_inputs(self, records: list[dict[str, Any]]) -> list[tuple[int, str]]:
         inputs: list[tuple[int, str]] = []
         for index, r in enumerate(records):
-            message = r.get("payload", {}) if r.get("type") == "response_item" else {}
-            if not isinstance(message, dict) or message.get("role") != "user":
+            if r.get("type") != "response_item":
+                continue
+            message = r.get("payload", {})
+            if not isinstance(message, dict):
+                raise EvidenceUnknown("malformed Codex response_item: payload must be an object")
+            if message.get("role") != "user":
                 continue
             content = message.get("content", [])
             if isinstance(content, str):
@@ -207,6 +215,8 @@ class CodexAdapter:
                     and isinstance(c.get("text"), str)
                 )
                 inputs.append((index, text))
+            elif content is not None:
+                raise EvidenceUnknown("malformed Codex user record: content must be string or list")
         return inputs
 
     def review_commands(self, records: list[dict[str, Any]]) -> list[tuple[str, str]]:
@@ -226,7 +236,7 @@ class CodexAdapter:
         for r in records:
             p = r.get("payload", {})
             if not isinstance(p, dict):
-                continue
+                raise EvidenceUnknown("malformed Codex record: payload must be an object")
             if r.get("type") == "response_item" and p.get("type") == "custom_tool_call":
                 command = codex_exec_command(p.get("input")) if p.get("name") == "exec" else None
                 call_id = p.get("call_id")
@@ -250,6 +260,8 @@ class CodexAdapter:
                     arg = json.loads(p["arguments"])
                 except (KeyError, ValueError, TypeError):
                     continue
+                if not isinstance(arg, dict):
+                    raise EvidenceUnknown("malformed Codex function_call arguments: expected object")
                 remember(p.get("call_id"), arg.get("cmd", arg.get("command")))
             elif (
                 r.get("type") == "response_item"
@@ -273,7 +285,7 @@ class CodexAdapter:
             elif r.get("type") == "event_msg":
                 item = p.get("item", {})
                 if not isinstance(item, dict):
-                    continue
+                    raise EvidenceUnknown("malformed Codex event_msg: item must be an object")
                 argv = item.get("command")
                 if (
                     item.get("type") == "CommandExecution"
@@ -287,8 +299,12 @@ class CodexAdapter:
         return commands
 
     def review_report_text(self, record: dict[str, Any]) -> str:
-        message = record.get("payload", {}) if record.get("type") == "response_item" else {}
-        content = message.get("content", []) if isinstance(message, dict) and message.get("role") == "assistant" else []
+        if record.get("type") != "response_item":
+            return ""
+        message = record.get("payload", {})
+        if not isinstance(message, dict):
+            raise EvidenceUnknown("malformed Codex response_item: payload must be an object")
+        content = message.get("content", []) if message.get("role") == "assistant" else []
         if not isinstance(content, list):
             return ""
         return "".join(

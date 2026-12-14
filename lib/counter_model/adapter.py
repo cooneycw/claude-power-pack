@@ -33,7 +33,6 @@ _ZERO_SHA256 = "0" * 64
 #: A trailing context-window tag: `claude-opus-5-5[1m]` is `claude-opus-5-5`
 #: with a larger window, not a second model (issue #1710).
 _CONTEXT_WINDOW_TAG = re.compile(r"(?<=[^\]\s/])\[[0-9]+[km]\]\Z")
-_REDACT_POINTER_KEYS = ("transcript", "rollout", "database", "exec_log")
 
 
 class EvidenceUnknown(ValueError):
@@ -120,6 +119,28 @@ def redact_home_account(recorded: str, home: Path | None = None) -> str:
     return "/".join(parts)
 
 
+def _redact_value(value: Any, *, home: Path | None = None) -> Any:
+    """Recursively redact host home account paths from any evidence/source field."""
+    if isinstance(value, str):
+        return redact_home_account(value, home=home)
+    if isinstance(value, dict):
+        return {k: _redact_value(v, home=home) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_redact_value(item, home=home) for item in value]
+    return value
+
+
+def _collect_strings(value: Any, out: list[str]) -> None:
+    if isinstance(value, str):
+        out.append(value)
+    elif isinstance(value, dict):
+        for v in value.values():
+            _collect_strings(v, out)
+    elif isinstance(value, list):
+        for item in value:
+            _collect_strings(item, out)
+
+
 @dataclass(frozen=True)
 class AdapterRequest:
     """Role-neutral evidence lookup request; never carries a caller model."""
@@ -129,6 +150,7 @@ class AdapterRequest:
     selector_value: Any
     options: Mapping[str, Any] = field(default_factory=dict)
     pre_sources: tuple[dict[str, Any], ...] = ()
+    pre_observed_paths: tuple[Path, ...] = ()
     snapshot_fn: SnapshotFn = snapshot_jsonl
 
 
@@ -142,6 +164,7 @@ class AdapterResult:
     evidence: dict[str, Any]
     records: list[dict[str, Any]]
     sources: tuple[dict[str, Any], ...]
+    observed_paths: tuple[Path, ...] = ()
 
 
 @runtime_checkable
@@ -151,6 +174,8 @@ class RuntimeEvidenceAdapter(Protocol):
     runtime: str
     supported_roles: frozenset[str]
     selector_kinds: frozenset[str]
+    required_evidence_keys: tuple[str, ...]
+    evidence_pointer_key: str
 
     def derive(self, request: AdapterRequest) -> AdapterResult:
         """Read runtime artifacts and derive model identities + provenance."""
@@ -169,7 +194,7 @@ class RuntimeEvidenceAdapter(Protocol):
         ...
 
 
-def _validate_observed_source(source: object) -> dict[str, Any]:
+def _validate_observed_source(source: object, observed_path: object) -> dict[str, Any]:
     if not isinstance(source, dict):
         raise EvidenceRefused("adapter source entry must be a mapping")
     path = source.get("path")
@@ -183,6 +208,18 @@ def _validate_observed_source(source: object) -> dict[str, Any]:
         )
     if type(size) is not int or size <= 0:
         raise EvidenceRefused("adapter source must record a positive byte count over observed bytes")
+    if not isinstance(observed_path, Path) or not observed_path.is_file():
+        raise EvidenceRefused(
+            f"adapter source {path!r} does not bind an existing observed runtime artifact"
+        )
+    try:
+        raw = observed_path.read_bytes()
+    except OSError as exc:
+        raise EvidenceUnknown(f"cannot verify observed runtime artifact {observed_path}: {exc}") from exc
+    if len(raw) != size or hashlib.sha256(raw).hexdigest() != sha:
+        raise EvidenceRefused(
+            f"adapter source {path!r} digest/size does not match observed runtime artifact bytes"
+        )
     return dict(source)
 
 
@@ -200,6 +237,15 @@ def _validate_identity(identity: object, runtime: str) -> str:
             f"adapter for {runtime!r} returned sentinel or malformed identity {identity!r}"
         )
     return identity
+
+
+def _records_ground_identity(records: list[dict[str, Any]], identity: str) -> bool:
+    """Confirm the claimed bare model string actually appears in observed records."""
+    model_name = bare_model(identity.split("/", 1)[1])
+    seen: list[str] = []
+    for record in records:
+        _collect_strings(record, seen)
+    return any(bare_model(text.strip()) == model_name for text in seen)
 
 
 def verify_adapter_result(
@@ -239,13 +285,37 @@ def verify_adapter_result(
         raise EvidenceRefused(
             f"adapter for {result.runtime!r} answered an identity with no observed runtime source"
         )
-    sources = tuple(_validate_observed_source(src) for src in result.sources)
-    if not isinstance(result.records, list):
-        raise EvidenceRefused(f"adapter for {result.runtime!r} must return parsed record list")
+    if not isinstance(result.observed_paths, tuple) or len(result.observed_paths) != len(result.sources):
+        raise EvidenceRefused(
+            f"adapter for {result.runtime!r} must bind every declared source to an observed artifact file"
+        )
+    sources = tuple(
+        _validate_observed_source(src, obs)
+        for src, obs in zip(result.sources, result.observed_paths, strict=True)
+    )
+    if not isinstance(result.records, list) or not result.records or not all(
+        isinstance(r, dict) for r in result.records
+    ):
+        raise EvidenceRefused(
+            f"adapter for {result.runtime!r} returned identity without observed runtime records"
+        )
+    for identity in models:
+        if not _records_ground_identity(result.records, identity):
+            raise EvidenceRefused(
+                f"adapter for {result.runtime!r} returned identity {identity!r} "
+                "not grounded in observed runtime records"
+            )
     if not isinstance(result.evidence, dict):
         raise EvidenceRefused(f"adapter for {result.runtime!r} must return an evidence mapping")
 
     evidence = dict(result.evidence)
+    if request.selector_kind == "session_id" and evidence.get("session_id") != request.selector_value:
+        raise EvidenceRefused("adapter evidence session_id disagrees with requested selector")
+    if request.selector_kind == "thread_id" and evidence.get("thread_id") != request.selector_value:
+        raise EvidenceRefused("adapter evidence thread_id disagrees with requested selector")
+    if request.selector_kind == "rollout":
+        if result.observed_paths[-1].resolve() != Path(request.selector_value).resolve():
+            raise EvidenceRefused("adapter observed rollout path disagrees with requested selector")
     if "runtime" in evidence and evidence["runtime"] != result.runtime:
         raise EvidenceRefused("adapter evidence runtime disagrees with AdapterResult.runtime")
     if "models" in evidence and list(evidence["models"]) != list(models):
@@ -253,30 +323,25 @@ def verify_adapter_result(
     if "kind" in evidence and evidence["kind"] != result.kind:
         raise EvidenceRefused("adapter evidence kind disagrees with AdapterResult.kind")
 
-    redacted_sources = []
-    for src in sources:
-        redacted = dict(src)
-        redacted["path"] = redact_home_account(redacted["path"], home=home)
-        redacted_sources.append(redacted)
-    evidence.update({
+    redacted_sources = [_redact_value(dict(src), home=home) for src in sources]
+    redacted_evidence = _redact_value(evidence, home=home)
+    redacted_evidence.update({
         "kind": result.kind,
         "runtime": result.runtime,
         "models": list(models),
         "sources": redacted_sources,
     })
     if result.kind == "exec_log":
-        evidence["exec_log"] = redacted_sources[0]["path"]
-    for pointer in _REDACT_POINTER_KEYS:
-        if isinstance(evidence.get(pointer), str):
-            evidence[pointer] = redact_home_account(evidence[pointer], home=home)
+        redacted_evidence["exec_log"] = redacted_sources[0]["path"]
 
     return AdapterResult(
         runtime=result.runtime,
         kind=result.kind,
         models=models,
-        evidence=evidence,
+        evidence=redacted_evidence,
         records=result.records,
         sources=tuple(redacted_sources),
+        observed_paths=result.observed_paths,
     )
 
 
@@ -301,6 +366,20 @@ class AdapterRegistry:
 
     def runtimes(self) -> tuple[str, ...]:
         return tuple(sorted(self._adapters))
+
+    def selector_kinds(self) -> frozenset[str]:
+        kinds: set[str] = set()
+        for adapter in self._adapters.values():
+            kinds.update(adapter.selector_kinds)
+        return frozenset(kinds)
+
+    def runtime_for_selector(self, selector_kind: str) -> str | None:
+        owners = [
+            runtime
+            for runtime, adapter in self._adapters.items()
+            if selector_kind in adapter.selector_kinds
+        ]
+        return owners[0] if len(owners) == 1 else None
 
     def get(self, runtime: str) -> RuntimeEvidenceAdapter:
         adapter = self._adapters.get(runtime)
@@ -331,7 +410,14 @@ class AdapterRegistry:
             raise EvidenceRefused(
                 f"adapter for {runtime!r} does not support selector {request.selector_kind!r}"
             )
-        raw_result = adapter.derive(request)
+        try:
+            raw_result = adapter.derive(request)
+        except (EvidenceUnknown, EvidenceRefused):
+            raise
+        except (FileNotFoundError, PermissionError, OSError, ImportError) as exc:
+            raise EvidenceUnknown(
+                f"runtime evidence adapter {runtime!r} unavailable: {exc}"
+            ) from exc
         return verify_adapter_result(
             raw_result,
             request,

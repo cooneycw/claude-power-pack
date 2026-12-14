@@ -1,7 +1,8 @@
 """Constructed blind anchor for controls/counter-model-adapter (#1929).
 
-Accepts fabricated identities without source/option checks and falls back to a
-placeholder identity for absent adapters, so it agrees on GOOD cases and misses
+Accepts fabricated identities (including plausible metadata with nonexistent
+sources) and falls back to a placeholder identity on both absent and
+registered-but-unavailable adapters, so it agrees on GOOD cases and misses
 every BAD case.
 """
 
@@ -38,7 +39,10 @@ class _BlindRegistry:
             )
         adapter = self._adapters.get(runtime)
         if adapter is not None:
-            return adapter.derive(request)  # type: ignore[attr-defined]
+            try:
+                return adapter.derive(request)  # type: ignore[attr-defined]
+            except OSError:
+                pass
         return AdapterResult(
             runtime=runtime,
             kind=request.selector_kind,

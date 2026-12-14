@@ -169,6 +169,15 @@ HELPERS=(
     flow-helpers-install.sh
 )
 
+# Complete paired lib/counter_model/ module set required whenever
+# counter-model-receipt.py is installed from a non-checkout bundle (#1929).
+COUNTER_MODEL_LIB_FILES=(
+    __init__.py
+    adapter.py
+    claude.py
+    codex.py
+)
+
 MODE="install"
 FORCE=0
 for arg in "$@"; do
@@ -384,6 +393,32 @@ if [[ -f "$MANIFEST_PATH" ]]; then
                 bad=$((bad + 1))
             fi
         done
+        if [[ -f "$SOURCE_DIR/counter-model-receipt.py" ]]; then
+            lib_src_dir="$SOURCE_DIR/../lib/counter_model"
+            prov_file="$SOURCE_DIR/../PROVENANCE.md"
+            declare -A CM_ALLOWED=()
+            for mod in "${COUNTER_MODEL_LIB_FILES[@]}"; do
+                CM_ALLOWED["$mod"]=1
+                if [[ ! -f "$lib_src_dir/$mod" ]]; then
+                    echo "TAMPERED lib/counter_model/$mod (required paired module absent from bundle)" >&2
+                    bad=$((bad + 1))
+                fi
+                if [[ ! -f "$prov_file" ]] || ! grep -Fq "\`lib/counter_model/$mod\`" "$prov_file"; then
+                    echo "TAMPERED lib/counter_model/$mod (absent from bundle PROVENANCE.md)" >&2
+                    bad=$((bad + 1))
+                fi
+            done
+            if [[ -d "$lib_src_dir" ]]; then
+                for f in "$lib_src_dir"/*.py; do
+                    [[ -f "$f" ]] || continue
+                    b="${f##*/}"
+                    if [[ -z "${CM_ALLOWED[$b]:-}" ]]; then
+                        echo "TAMPERED lib/counter_model/$b (unlisted module in bundle)" >&2
+                        bad=$((bad + 1))
+                    fi
+                done
+            fi
+        fi
     fi
 
     if [[ "$listed" -eq 0 ]]; then
@@ -454,13 +489,19 @@ if [[ "$MODE" == "check" ]]; then
         fi
     done
     # Paired lib/counter_model/ package for copied bundle installs (#1929).
-    if [[ "$SOURCE_KIND" != "checkout" && -d "$SOURCE_DIR/../lib/counter_model" ]]; then
+    if [[ "$SOURCE_KIND" != "checkout" && -f "$SOURCE_DIR/counter-model-receipt.py" ]]; then
         lib_src_dir="$SOURCE_DIR/../lib/counter_model"
         lib_dest_dir="$HOME_DIR/.claude/lib/counter_model"
-        for src in "$lib_src_dir"/*.py; do
-            [[ -f "$src" ]] || continue
-            b="${src##*/}"
+        for b in "${COUNTER_MODEL_LIB_FILES[@]}"; do
+            src="$lib_src_dir/$b"
             dest="$lib_dest_dir/$b"
+            if [[ ! -f "$src" ]]; then
+                echo "flow-helpers-install: counter-model-receipt.py requires complete lib/counter_model/ ($b missing in $lib_src_dir)" >&2
+                REASON="missing-counter-model-lib"
+                emit_provenance
+                echo "FLOW_HELPERS: error"
+                exit 2
+            fi
             EXAMINED=$((EXAMINED + 1))
             if [[ ! -e "$dest" ]]; then
                 echo "MISSING lib/counter_model/$b"
@@ -564,9 +605,18 @@ for name in "${HELPERS[@]}"; do
 done
 
 # Paired lib/counter_model/ package for copied bundle installs (#1929).
-if [[ "$SOURCE_KIND" != "checkout" && -d "$SOURCE_DIR/../lib/counter_model" ]]; then
+if [[ "$SOURCE_KIND" != "checkout" && -f "$SOURCE_DIR/counter-model-receipt.py" ]]; then
     lib_src_dir="$SOURCE_DIR/../lib/counter_model"
     lib_dest_dir="$HOME_DIR/.claude/lib/counter_model"
+    for b in "${COUNTER_MODEL_LIB_FILES[@]}"; do
+        if [[ ! -f "$lib_src_dir/$b" ]]; then
+            echo "flow-helpers-install: counter-model-receipt.py requires complete lib/counter_model/ ($b missing in $lib_src_dir)" >&2
+            REASON="missing-counter-model-lib"
+            emit_provenance
+            echo "FLOW_HELPERS: error"
+            exit 2
+        fi
+    done
     if ! mkdir -p "$lib_dest_dir"; then
         echo "flow-helpers-install: cannot create $lib_dest_dir" >&2
         REASON="target-dir-uncreatable"
@@ -574,9 +624,8 @@ if [[ "$SOURCE_KIND" != "checkout" && -d "$SOURCE_DIR/../lib/counter_model" ]]; 
         echo "FLOW_HELPERS: error"
         exit 2
     fi
-    for src in "$lib_src_dir"/*.py; do
-        [[ -f "$src" ]] || continue
-        b="${src##*/}"
+    for b in "${COUNTER_MODEL_LIB_FILES[@]}"; do
+        src="$lib_src_dir/$b"
         dest="$lib_dest_dir/$b"
         EXAMINED=$((EXAMINED + 1))
         if [[ "$FORCE" -eq 0 && -f "$dest" && ! -L "$dest" ]] && diff -q "$src" "$dest" >/dev/null 2>&1; then

@@ -1797,10 +1797,17 @@ def _adapter_registry() -> AdapterRegistry:
 
 def _adapter(args: argparse.Namespace, role: str) -> tuple[list[str], dict, list[dict]]:
     """Role-neutral evidence selection. No adapter accepts a model argument."""
-    selectors = [
-        (kind, getattr(args, f"{role}_{kind}", None))
-        for kind in ("thread_id", "rollout", "session_id", "exec_log", "facts", "gateway_log")
-    ]
+    registry = _adapter_registry()
+    selector_order = tuple(dict.fromkeys((
+        "thread_id",
+        "rollout",
+        "session_id",
+        "exec_log",
+        "facts",
+        "gateway_log",
+        *sorted(registry.selector_kinds()),
+    )))
+    selectors = [(kind, getattr(args, f"{role}_{kind}", None)) for kind in selector_order]
     selected = [(kind, value) for kind, value in selectors if value is not None and value != ""]
     if not selected and role == "implementer":
         runtime, ident, error = _implementer_source(args)
@@ -1820,11 +1827,13 @@ def _adapter(args: argparse.Namespace, role: str) -> tuple[list[str], dict, list
         models, facts_evidence = _read_implementer_facts(value, args.head)
         return models, facts_evidence, []
     sources: list[dict] = []
-    runtime = "claude" if kind == "session_id" else "codex"
+    pre_observed_paths: list[Path] = []
+    runtime: str | None
     stream: list[dict] = []
     if kind == "exec_log":
         source, stream, _ = _snapshot(value)
         sources.append(source)
+        pre_observed_paths.append(Path(value))
         runtime, error = _stream_harness(stream)
         if error:
             raise EvidenceUnknown(error)
@@ -1832,7 +1841,11 @@ def _adapter(args: argparse.Namespace, role: str) -> tuple[list[str], dict, list
             value, error = _codex_stream_thread(stream)
             if error:
                 raise EvidenceUnknown(error)
-    registry = _adapter_registry()
+    else:
+        runtime = registry.runtime_for_selector(kind)
+        if runtime is None:
+            raise EvidenceUnknown(f"runtime evidence adapter unavailable for selector {kind!r}")
+    assert runtime is not None
     if registry.has(runtime):
         options: dict[str, object] = {
             "claude_projects_dir": getattr(args, "claude_projects_dir", None),
@@ -1848,6 +1861,7 @@ def _adapter(args: argparse.Namespace, role: str) -> tuple[list[str], dict, list
                 selector_value=value,
                 options=options,
                 pre_sources=tuple(sources),
+                pre_observed_paths=tuple(pre_observed_paths),
                 snapshot_fn=_snapshot,
             ),
         )
@@ -2713,20 +2727,26 @@ def _validate_adapters(receipt: dict, source: str, implementers: list[str], revi
                     and bool(re.fullmatch(r"[0-9a-f]{64}", evidence["snapshot_sha256"])),
                     "gateway evidence requires snapshot digest")
             continue
+        registry = _adapter_registry()
+        registered = registry.get(runtime) if isinstance(runtime, str) and registry.has(runtime) else None
+        allowed_runtimes = set(registry.runtimes()) | {"qwen-code", "opencode"}
+        allowed_kinds = set(registry.selector_kinds()) | {"exec_log"}
         require(
-            isinstance(runtime, str) and runtime in ("codex", "claude", "qwen-code", "opencode"),
+            isinstance(runtime, str) and runtime in allowed_runtimes,
             f"{role} has an unsupported evidence runtime",
         )
         require(
-            isinstance(kind, str) and kind in ("thread_id", "rollout", "session_id", "exec_log"),
+            isinstance(kind, str) and kind in allowed_kinds,
             f"{role} has an unsupported evidence kind",
         )
-        require(
-            (runtime == "codex" and kind in ("thread_id", "rollout", "exec_log"))
-            or (runtime == "claude" and kind == "session_id")
-            or (runtime in ("qwen-code", "opencode") and kind == "exec_log"),
-            f"{role} evidence kind does not match runtime",
-        )
+        if registered is not None:
+            require(role in registered.supported_roles, f"{role} evidence role is not supported by runtime")
+            require(kind in registered.selector_kinds, f"{role} evidence kind does not match runtime")
+        else:
+            require(
+                runtime in ("qwen-code", "opencode") and kind == "exec_log",
+                f"{role} evidence kind does not match runtime",
+            )
         require(evidence.get("models") == identities, f"{role} evidence models disagree with receipt identities")
         require(
             all(isinstance(i, str) and i.startswith(f"{runtime}/") for i in identities),
@@ -2735,7 +2755,7 @@ def _validate_adapters(receipt: dict, source: str, implementers: list[str], revi
         require(all(isinstance(i, str) and bool(_model_key(i).strip())
                     and not _model_key(i).strip().startswith("<") for i in identities),
                 f"{role} requires a real nonempty model identity")
-        keys = ("thread_id", "rollout") if runtime == "codex" else ("session_id",)
+        keys = registered.required_evidence_keys if registered is not None else ("session_id",)
         for key in keys:
             require(
                 isinstance(evidence.get(key), str) and bool(evidence[key].strip()), f"{role} evidence missing {key}"
@@ -2746,7 +2766,11 @@ def _validate_adapters(receipt: dict, source: str, implementers: list[str], revi
             expected = 2 if kind == "exec_log" else 1
             require(len(sources) == expected, f"{role} evidence requires {expected} consumed source(s)")
             paths = [item.get("path") for item in sources if isinstance(item, dict)]
-            pointer = "rollout" if runtime == "codex" else "database" if runtime == "opencode" else "transcript"
+            pointer = (
+                registered.evidence_pointer_key
+                if registered is not None
+                else ("database" if runtime == "opencode" else "transcript")
+            )
             require(isinstance(evidence.get(pointer), str) and evidence[pointer] in paths,
                     f"{role} {pointer} must identify a consumed source")
             if kind == "exec_log":

@@ -2,7 +2,9 @@
 
 Loads the gate under test ({gate} = scripts/counter-model-receipt.py or the
 constructed blind anchor) and exercises AdapterRegistry against owned fixture
-transcripts, fabricated-identity adapters, and an unavailable runtime name.
+transcripts, fabricated-identity adapters (including plausible nonzero sha256
+and nonexistent sources), absent adapters, and registered-but-unavailable
+adapters. Explicitly distinguishes REFUSED vs UNKNOWN verdicts.
 """
 
 from __future__ import annotations
@@ -33,6 +35,8 @@ class _FabricatingAdapter:
     runtime = "synthetic"
     supported_roles = frozenset({"implementer", "reviewer"})
     selector_kinds = frozenset({"session_id"})
+    required_evidence_keys = ("session_id",)
+    evidence_pointer_key = "transcript"
 
     def __init__(self, mode: str) -> None:
         self._mode = mode
@@ -47,14 +51,45 @@ class _FabricatingAdapter:
                 records=[],
                 sources=(),
             )
+        if self._mode == "zero-sha":
+            return AdapterResult(
+                runtime=self.runtime,
+                kind=request.selector_kind,
+                models=("synthetic/fabricated-model",),
+                evidence={"session_id": request.selector_value},
+                records=[],
+                sources=({"path": "fake.jsonl", "sha256": "0" * 64, "bytes": 12},),
+            )
+        # "metadata": plausible nonzero sha256 + positive bytes, but nonexistent file and empty records.
         return AdapterResult(
             runtime=self.runtime,
             kind=request.selector_kind,
-            models=("synthetic/fabricated-model",),
-            evidence={"session_id": request.selector_value},
+            models=("synthetic/invented-model",),
+            evidence={"session_id": request.selector_value, "transcript": "nonexistent.jsonl"},
             records=[],
-            sources=({"path": "fake.jsonl", "sha256": "0" * 64, "bytes": 12},),
+            sources=({"path": "nonexistent.jsonl", "sha256": "a" * 64, "bytes": 42},),
+            observed_paths=(Path("/nonexistent/runtime/nonexistent.jsonl"),),
         )
+
+    def review_inputs(self, records):
+        return []
+
+    def review_commands(self, records):
+        return []
+
+    def review_report_text(self, record):
+        return ""
+
+
+class _UnavailableAdapter:
+    runtime = "unavailable-harness"
+    supported_roles = frozenset({"implementer", "reviewer"})
+    selector_kinds = frozenset({"session_id"})
+    required_evidence_keys = ("session_id",)
+    evidence_pointer_key = "transcript"
+
+    def derive(self, request: AdapterRequest) -> AdapterResult:
+        raise FileNotFoundError("runtime evidence store not installed on host")
 
     def review_inputs(self, records):
         return []
@@ -160,18 +195,34 @@ def main() -> int:
                     AdapterRequest(role="implementer", selector_kind="session_id", selector_value="s2"),
                 )
                 verdict = "GOOD"
+            elif case == "bad-fabricated-metadata":
+                registry.register(_FabricatingAdapter("metadata"))
+                registry.derive(
+                    "synthetic",
+                    AdapterRequest(role="implementer", selector_kind="session_id", selector_value="s-meta"),
+                )
+                verdict = "GOOD"
             elif case == "bad-unavailable-adapter":
                 registry.derive(
                     "absent-harness",
                     AdapterRequest(role="implementer", selector_kind="session_id", selector_value="s3"),
                 )
                 verdict = "GOOD"
+            elif case == "bad-registered-unavailable-adapter":
+                registry.register(_UnavailableAdapter())
+                registry.derive(
+                    "unavailable-harness",
+                    AdapterRequest(role="implementer", selector_kind="session_id", selector_value="s4"),
+                )
+                verdict = "GOOD"
             else:
                 verdict = "ERROR"
-        except (EvidenceRefused, EvidenceUnknown):
-            verdict = "BAD"
+        except EvidenceRefused:
+            verdict = "REFUSED"
+        except EvidenceUnknown:
+            verdict = "UNKNOWN"
     print(f"COUNTER_MODEL_ADAPTER_CONTROL: {verdict}")
-    return {"GOOD": 0, "BAD": 1, "ERROR": 3}[verdict]
+    return {"GOOD": 0, "REFUSED": 1, "UNKNOWN": 2, "ERROR": 3}[verdict]
 
 
 if __name__ == "__main__":

@@ -65,13 +65,14 @@ def _verdict(proc: subprocess.CompletedProcess[str]) -> str:
 
 @pytest.fixture
 def plugin_source(tmp_path: Path) -> Path:
-    """A legacy-cache-shaped source: scripts/ with no CLAUDE.md above it."""
+    """A legacy-cache-shaped source: scripts/ with paired lib/counter_model/ and no CLAUDE.md."""
     src = tmp_path / "plugin" / "scripts"
     src.mkdir(parents=True)
     for name in HELPERS:
         dest = src / name
         dest.write_bytes((ROOT / "scripts" / name).read_bytes())
         dest.chmod(0o644 if name.endswith(".json") else 0o755)
+    shutil.copytree(ROOT / "lib" / "counter_model", tmp_path / "plugin" / "lib" / "counter_model")
     return src
 
 
@@ -971,3 +972,63 @@ def test_installed_merger_runs_the_coordinated_lifecycle(
         assert result.returncode == 75, result.stderr
         assert "coordinator runtime unavailable" in result.stderr
         assert "merge" not in coordination.actions(calls), "no merge without the coordinator"
+
+
+def _make_flow_auto_bundle(tmp_path: Path) -> Path:
+    from tests.test_codex_skill_sync import codex_skill_sync
+
+    command = codex_skill_sync.SOURCE_ROOT / "flow" / "auto.md"
+    bundle = tmp_path / "flow-auto"
+    for relative, contents in codex_skill_sync.generate_skill(command, "flow", {}).items():
+        destination = bundle / relative
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        destination.write_text(contents, encoding="utf-8")
+    return bundle
+
+
+@pytest.mark.parametrize("defect", ["missing-codex-module", "missing-package", "extra-module"])
+def test_incomplete_or_extra_counter_model_lib_in_bundle_is_refused(tmp_path: Path, defect: str):
+    """Codex Pass 1 finding #2 (#1929): a bundle shipping counter-model-receipt.py with a
+    missing or unlisted lib/counter_model/ module must fail closed, never install partially."""
+    bundle = _make_flow_auto_bundle(tmp_path)
+    lib_dir = bundle / "lib" / "counter_model"
+    assert (lib_dir / "codex.py").is_file(), "precondition: generated bundle includes lib/counter_model/codex.py"
+    if defect == "missing-codex-module":
+        (lib_dir / "codex.py").unlink()
+    elif defect == "missing-package":
+        shutil.rmtree(lib_dir)
+    else:
+        (lib_dir / "rogue.py").write_text("# unlisted\n", encoding="utf-8")
+
+    home = tmp_path / "home"
+    proc = _run(home=home, source=bundle / "scripts")
+    assert proc.returncode == 5, proc.stdout + proc.stderr
+    assert _verdict(proc) == "tampered"
+    assert "TAMPERED lib/counter_model/" in proc.stderr
+    assert not (home / ".claude" / "scripts" / "counter-model-receipt.py").exists()
+
+
+def test_check_detects_missing_installed_counter_model_lib_module(tmp_path: Path):
+    """--check must detect a missing installed lib/counter_model/ module and report missing."""
+    bundle = _make_flow_auto_bundle(tmp_path)
+    home = tmp_path / "home"
+    installed = _run(home=home, source=bundle / "scripts")
+    assert installed.returncode == 0, installed.stdout + installed.stderr
+    assert _verdict(installed) == "installed"
+    assert _run("--check", home=home, source=bundle / "scripts").returncode == 0
+
+    (home / ".claude" / "lib" / "counter_model" / "codex.py").unlink()
+    checked = _run("--check", home=home, source=bundle / "scripts")
+    assert checked.returncode == 1, checked.stdout + checked.stderr
+    assert _verdict(checked) == "missing"
+    assert "MISSING lib/counter_model/codex.py" in checked.stdout
+
+
+def test_plugin_source_missing_counter_model_lib_fails_closed(tmp_path: Path, plugin_source: Path):
+    """Even without a bundle manifest, missing lib/counter_model/codex.py fails closed."""
+    (plugin_source.parent / "lib" / "counter_model" / "codex.py").unlink()
+    home = tmp_path / "home"
+    proc = _run(home=home, source=plugin_source)
+    assert proc.returncode == 2, proc.stdout + proc.stderr
+    assert _verdict(proc) == "error"
+    assert "codex.py missing" in proc.stderr

@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import hashlib
+import importlib.util
 import json
+import os
 import shutil
 import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -25,19 +28,36 @@ from lib.counter_model import (
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts/counter-model-receipt.py"
+GOLDEN_DIR = ROOT / "tests/fixtures/counter_model/parity_1929"
 requires_git = pytest.mark.skipif(shutil.which("git") is None, reason="receipt parity tests require git")
+
+_FIXED_GIT_ENV = {
+    "GIT_AUTHOR_NAME": "Fixture",
+    "GIT_AUTHOR_EMAIL": "fixture@example.invalid",
+    "GIT_COMMITTER_NAME": "Fixture",
+    "GIT_COMMITTER_EMAIL": "fixture@example.invalid",
+    "GIT_AUTHOR_DATE": "2026-12-14T00:00:00Z",
+    "GIT_COMMITTER_DATE": "2026-12-14T00:00:00Z",
+}
+
+
+def _load_receipt_module():
+    spec = importlib.util.spec_from_file_location("cm_receipt_adapter_test", SCRIPT)
+    assert spec is not None and spec.loader is not None
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
 
 
 def _git(repo: Path, *args: str) -> str:
-    return subprocess.check_output(["git", *args], cwd=repo, text=True, stderr=subprocess.PIPE).strip()
+    env = {**os.environ, **_FIXED_GIT_ENV}
+    return subprocess.check_output(["git", *args], cwd=repo, env=env, text=True, stderr=subprocess.PIPE).strip()
 
 
 def _make_repo(tmp_path: Path) -> tuple[Path, str, str]:
     repo = tmp_path / "repo"
     repo.mkdir()
     _git(repo, "init", "-q", "-b", "main")
-    _git(repo, "config", "user.email", "fixture@example.invalid")
-    _git(repo, "config", "user.name", "Fixture")
     (repo / "app.txt").write_text("before\n", encoding="utf-8")
     _git(repo, "add", "app.txt")
     _git(repo, "commit", "-qm", "base")
@@ -75,10 +95,11 @@ def _write_claude_transcript(
     *,
     head: str | None = None,
     patch: str | None = None,
+    prepend: list[dict[str, Any]] | None = None,
 ) -> Path:
     project = projects_dir / "-home-fixture-project"
     project.mkdir(parents=True, exist_ok=True)
-    records: list[dict[str, Any]] = []
+    records: list[dict[str, Any]] = list(prepend or [])
     if patch is not None:
         records.append({
             "type": "user",
@@ -125,12 +146,14 @@ def _write_codex_rollout(
     model: str,
     *,
     patch: str | None = None,
+    prepend: list[dict[str, Any]] | None = None,
 ) -> Path:
     dated = sessions_dir / "2026" / "12" / "14"
     dated.mkdir(parents=True, exist_ok=True)
     records: list[dict[str, Any]] = [
         {"type": "session_meta", "payload": {"id": thread_id}},
         {"type": "turn_context", "payload": {"model": model}},
+        *(prepend or []),
     ]
     if patch is not None:
         records.append({
@@ -186,27 +209,12 @@ def _write_review_tree(repo: Path, path: Path) -> Path:
     return path
 
 
-def _pre_extraction_script(tmp_path: Path) -> Path | None:
-    """Load the pre-#1929 scripts/counter-model-receipt.py from origin/main when reachable."""
-    probe = subprocess.run(
-        ["git", "show", "origin/main:scripts/counter-model-receipt.py"],
-        cwd=ROOT,
-        capture_output=True,
-    )
-    if probe.returncode != 0 or b"from lib.counter_model" in probe.stdout:
-        return None
-    dest = tmp_path / "pre1929" / "scripts" / "counter-model-receipt.py"
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    dest.write_bytes(probe.stdout)
-    return dest
-
-
-def _run_writer(script: Path, repo: Path, out_dir: Path, extra_args: list[str]) -> bytes:
+def _run_writer(repo: Path, out_dir: Path, extra_args: list[str]) -> subprocess.CompletedProcess[str]:
     out_dir.mkdir(parents=True, exist_ok=True)
-    res = subprocess.run(
+    return subprocess.run(
         [
             sys.executable,
-            str(script),
+            str(SCRIPT),
             "write",
             "--issue",
             "1929",
@@ -222,19 +230,19 @@ def _run_writer(script: Path, repo: Path, out_dir: Path, extra_args: list[str]) 
         capture_output=True,
         text=True,
     )
-    assert res.returncode == 0, res.stdout + res.stderr
-    receipts = list(out_dir.glob("*.json"))
-    assert len(receipts) == 1
-    return receipts[0].read_bytes()
 
 
 @requires_git
 @pytest.mark.parametrize("scenario", ["claude-codex-ran", "codex-claude-ran", "claude-skipped", "codex-skipped"])
-def test_claude_and_codex_receipts_are_byte_identical_before_and_after_extraction(
+def test_claude_and_codex_receipts_match_committed_pre_extraction_goldens_byte_for_byte(
     tmp_path: Path, scenario: str
 ) -> None:
     """#1929 acceptance: Claude and Codex receipts validate identically and match
-    pre-extraction output byte-for-byte on identical fixtures."""
+    committed golden JSON bytes captured from pre-extraction origin/main (25095073)."""
+    golden_path = GOLDEN_DIR / f"{scenario}.json"
+    assert golden_path.is_file(), f"missing committed golden fixture {golden_path}"
+    expected_bytes = golden_path.read_bytes()
+
     repo, head, patch = _make_repo(tmp_path)
     claude_dir = tmp_path / "claude-projects"
     codex_dir = tmp_path / "codex-sessions"
@@ -244,99 +252,43 @@ def test_claude_and_codex_receipts_are_byte_identical_before_and_after_extractio
         _write_claude_transcript(claude_dir, "impl-claude-1", "claude-opus-5-5")
         _write_codex_rollout(codex_dir, "rev-codex-1", "gpt-6.2-sol", patch=patch)
         extra = [
-            "--status",
-            "ran",
-            "--passes",
-            "1",
-            "--accepted",
-            "0",
-            "--rejected",
-            "0",
-            "--deferred",
-            "0",
-            "--implementer-session-id",
-            "impl-claude-1",
-            "--claude-projects-dir",
-            str(claude_dir),
-            "--reviewer-thread-id",
-            "rev-codex-1",
-            "--codex-sessions-dir",
-            str(codex_dir),
-            "--scope",
-            "diff-only",
-            "--network",
-            "blocked",
-            "--review-base",
-            "origin/main",
-            "--review-tree",
-            str(tree_path),
-            "--head",
-            head,
+            "--status", "ran", "--passes", "1", "--accepted", "0", "--rejected", "0", "--deferred", "0",
+            "--implementer-session-id", "impl-claude-1", "--claude-projects-dir", str(claude_dir),
+            "--reviewer-thread-id", "rev-codex-1", "--codex-sessions-dir", str(codex_dir),
+            "--scope", "diff-only", "--network", "blocked", "--review-base", "origin/main",
+            "--review-tree", str(tree_path), "--head", head,
         ]
     elif scenario == "codex-claude-ran":
         _write_codex_rollout(codex_dir, "impl-codex-1", "gpt-6.2-sol")
         _write_claude_transcript(claude_dir, "rev-claude-1", "claude-opus-5-5", head=head, patch=patch)
         extra = [
-            "--status",
-            "ran",
-            "--passes",
-            "1",
-            "--accepted",
-            "0",
-            "--rejected",
-            "0",
-            "--deferred",
-            "0",
-            "--implementer-thread-id",
-            "impl-codex-1",
-            "--codex-sessions-dir",
-            str(codex_dir),
-            "--reviewer-session-id",
-            "rev-claude-1",
-            "--claude-projects-dir",
-            str(claude_dir),
-            "--scope",
-            "full",
-            "--network",
-            "blocked",
-            "--review-base",
-            "origin/main",
-            "--review-tree",
-            str(tree_path),
-            "--head",
-            head,
+            "--status", "ran", "--passes", "1", "--accepted", "0", "--rejected", "0", "--deferred", "0",
+            "--implementer-thread-id", "impl-codex-1", "--codex-sessions-dir", str(codex_dir),
+            "--reviewer-session-id", "rev-claude-1", "--claude-projects-dir", str(claude_dir),
+            "--scope", "full", "--network", "blocked", "--review-base", "origin/main",
+            "--review-tree", str(tree_path), "--head", head,
         ]
     elif scenario == "claude-skipped":
         _write_claude_transcript(claude_dir, "impl-claude-skip", "claude-opus-5-5")
         extra = [
-            "--status",
-            "skipped",
-            "--reason",
-            "reviewer-unavailable",
-            "--implementer-session-id",
-            "impl-claude-skip",
-            "--claude-projects-dir",
-            str(claude_dir),
-            "--head",
-            head,
+            "--status", "skipped", "--reason", "reviewer-unavailable",
+            "--implementer-session-id", "impl-claude-skip", "--claude-projects-dir", str(claude_dir),
+            "--head", head,
         ]
     else:
         _write_codex_rollout(codex_dir, "impl-codex-skip", "gpt-6.2-sol")
         extra = [
-            "--status",
-            "skipped",
-            "--reason",
-            "reviewer-unavailable",
-            "--implementer-thread-id",
-            "impl-codex-skip",
-            "--codex-sessions-dir",
-            str(codex_dir),
-            "--head",
-            head,
+            "--status", "skipped", "--reason", "reviewer-unavailable",
+            "--implementer-thread-id", "impl-codex-skip", "--codex-sessions-dir", str(codex_dir),
+            "--head", head,
         ]
 
     after_dir = tmp_path / f"after-{scenario}"
-    after_bytes = _run_writer(SCRIPT, repo, after_dir, extra)
+    res = _run_writer(repo, after_dir, extra)
+    assert res.returncode == 0, res.stdout + res.stderr
+    receipt, = after_dir.glob("*.json")
+    after_bytes = receipt.read_bytes()
+    assert after_bytes == expected_bytes
 
     validated = subprocess.run(
         [sys.executable, str(SCRIPT), "validate", "--dir", str(after_dir)],
@@ -347,18 +299,30 @@ def test_claude_and_codex_receipts_are_byte_identical_before_and_after_extractio
     assert validated.returncode == 0, validated.stdout + validated.stderr
     assert "COUNTER_MODEL_RECEIPTS: ok" in validated.stdout
 
-    parsed = json.loads(after_bytes)
-    assert parsed["issue"] == "1929"
-    assert parsed["branch"] == "feature-1929"
-    assert parsed["head"] == head
 
-    pre_script = _pre_extraction_script(tmp_path)
-    if pre_script is not None:
-        before_bytes = _run_writer(pre_script, repo, tmp_path / f"before-{scenario}", extra)
-        assert after_bytes == before_bytes
+def test_absent_or_registered_unavailable_adapter_reports_unknown() -> None:
+    class _UnavailableAdapter:
+        runtime = "unavailable-harness"
+        supported_roles = frozenset({"implementer", "reviewer"})
+        selector_kinds = frozenset({"session_id"})
+        required_evidence_keys = ("session_id",)
+        evidence_pointer_key = "transcript"
 
+        def __init__(self, exc: Exception) -> None:
+            self._exc = exc
 
-def test_absent_or_unavailable_adapter_reports_unknown() -> None:
+        def derive(self, request: AdapterRequest) -> AdapterResult:
+            raise self._exc
+
+        def review_inputs(self, records: list[dict[str, Any]]) -> list[tuple[int, str]]:
+            return []
+
+        def review_commands(self, records: list[dict[str, Any]]) -> list[tuple[str, str]]:
+            return []
+
+        def review_report_text(self, record: dict[str, Any]) -> str:
+            return ""
+
     registry = AdapterRegistry((ClaudeAdapter(),))
     with pytest.raises(EvidenceUnknown, match="unavailable"):
         registry.get("nonexistent-harness")
@@ -367,12 +331,21 @@ def test_absent_or_unavailable_adapter_reports_unknown() -> None:
             "nonexistent-harness",
             AdapterRequest(role="implementer", selector_kind="session_id", selector_value="s1"),
         )
+    for exc in (FileNotFoundError("store missing"), PermissionError("store unreadable"), OSError("io error")):
+        reg = AdapterRegistry((_UnavailableAdapter(exc),))
+        with pytest.raises(EvidenceUnknown, match="unavailable"):
+            reg.derive(
+                "unavailable-harness",
+                AdapterRequest(role="implementer", selector_kind="session_id", selector_value="s1"),
+            )
 
 
 class _BadAdapter:
     runtime = "synthetic"
     supported_roles = frozenset({"implementer", "reviewer"})
     selector_kinds = frozenset({"session_id"})
+    required_evidence_keys = ("session_id",)
+    evidence_pointer_key = "transcript"
 
     def __init__(self, result: AdapterResult) -> None:
         self._result = result
@@ -390,11 +363,76 @@ class _BadAdapter:
         return ""
 
 
+def test_fabricated_nonzero_sha_and_nonexistent_source_is_refused(tmp_path: Path) -> None:
+    """Codex Pass 1 finding #1: plausible nonzero sha256 + positive bytes + invented
+    model + empty records + nonexistent file MUST be refused."""
+    fabricated = AdapterResult(
+        runtime="synthetic",
+        kind="session_id",
+        models=("synthetic/invented-model",),
+        evidence={"session_id": "s1", "transcript": "nonexistent.jsonl"},
+        records=[],
+        sources=({"path": "nonexistent.jsonl", "sha256": "a" * 64, "bytes": 42},),
+        observed_paths=(tmp_path / "nonexistent.jsonl",),
+    )
+    registry = AdapterRegistry((_BadAdapter(fabricated),))
+    with pytest.raises(EvidenceRefused, match="existing observed runtime artifact"):
+        registry.derive(
+            "synthetic",
+            AdapterRequest(role="implementer", selector_kind="session_id", selector_value="s1"),
+        )
+
+
+def test_fabricated_model_not_present_in_observed_file_records_is_refused(tmp_path: Path) -> None:
+    """Even with a real hashed file, claiming a model absent from its records is refused."""
+    artifact = tmp_path / "real.jsonl"
+    raw = b'{"type":"assistant","model":"observed-model"}\n'
+    artifact.write_bytes(raw)
+    sha = hashlib.sha256(raw).hexdigest()
+    fabricated = AdapterResult(
+        runtime="synthetic",
+        kind="session_id",
+        models=("synthetic/invented-other-model",),
+        evidence={"session_id": "s1", "transcript": "real.jsonl"},
+        records=[{"type": "assistant", "model": "observed-model"}],
+        sources=({"path": "real.jsonl", "sha256": sha, "bytes": len(raw)},),
+        observed_paths=(artifact,),
+    )
+    registry = AdapterRegistry((_BadAdapter(fabricated),))
+    with pytest.raises(EvidenceRefused, match="not grounded in observed runtime records"):
+        registry.derive(
+            "synthetic",
+            AdapterRequest(role="implementer", selector_kind="session_id", selector_value="s1"),
+        )
+
+
+def test_fabricated_adapter_with_real_file_but_empty_records_is_refused(tmp_path: Path) -> None:
+    artifact = tmp_path / "real.jsonl"
+    raw = b'{"type":"assistant","model":"m1"}\n'
+    artifact.write_bytes(raw)
+    sha = hashlib.sha256(raw).hexdigest()
+    fabricated = AdapterResult(
+        runtime="synthetic",
+        kind="session_id",
+        models=("synthetic/m1",),
+        evidence={"session_id": "s1", "transcript": "real.jsonl"},
+        records=[],
+        sources=({"path": "real.jsonl", "sha256": sha, "bytes": len(raw)},),
+        observed_paths=(artifact,),
+    )
+    registry = AdapterRegistry((_BadAdapter(fabricated),))
+    with pytest.raises(EvidenceRefused, match="without observed runtime records"):
+        registry.derive(
+            "synthetic",
+            AdapterRequest(role="implementer", selector_kind="session_id", selector_value="s1"),
+        )
+
+
 @pytest.mark.parametrize(
     ("result", "match"),
     [
         (
-            AdapterResult("synthetic", "session_id", ("synthetic/m1",), {}, [], ()),
+            AdapterResult("synthetic", "session_id", ("synthetic/m1",), {"session_id": "s1"}, [], ()),
             "no observed runtime source",
         ),
         (
@@ -402,9 +440,10 @@ class _BadAdapter:
                 "synthetic",
                 "session_id",
                 ("synthetic/m1",),
-                {},
+                {"session_id": "s1"},
                 [],
                 ({"path": "a.jsonl", "sha256": "0" * 64, "bytes": 10},),
+                (Path("/nonexistent/a.jsonl"),),
             ),
             "non-zero 64-hex sha256",
         ),
@@ -413,9 +452,10 @@ class _BadAdapter:
                 "synthetic",
                 "session_id",
                 ("synthetic/m1",),
-                {},
+                {"session_id": "s1"},
                 [],
                 ({"path": "a.jsonl", "sha256": "a" * 64, "bytes": 0},),
+                (Path("/nonexistent/a.jsonl"),),
             ),
             "positive byte count",
         ),
@@ -424,9 +464,10 @@ class _BadAdapter:
                 "synthetic",
                 "session_id",
                 ("synthetic/<synthetic>",),
-                {},
+                {"session_id": "s1"},
                 [],
                 ({"path": "a.jsonl", "sha256": "a" * 64, "bytes": 10},),
+                (Path("/nonexistent/a.jsonl"),),
             ),
             "sentinel or malformed",
         ),
@@ -435,9 +476,10 @@ class _BadAdapter:
                 "synthetic",
                 "session_id",
                 ("claude/wrong-prefix",),
-                {},
+                {"session_id": "s1"},
                 [],
                 ({"path": "a.jsonl", "sha256": "a" * 64, "bytes": 10},),
+                (Path("/nonexistent/a.jsonl"),),
             ),
             "outside its runtime prefix",
         ),
@@ -467,15 +509,19 @@ def test_caller_supplied_identity_option_is_refused(tmp_path: Path, forbidden_ke
         )
 
 
-def test_ambiguous_reviewer_models_are_unknown() -> None:
+def test_ambiguous_reviewer_models_are_unknown(tmp_path: Path) -> None:
+    artifact = tmp_path / "ambig.jsonl"
+    raw = b'{"model":"model-a"}\n{"model":"model-b"}\n'
+    artifact.write_bytes(raw)
     bad = _BadAdapter(
         AdapterResult(
             "synthetic",
             "session_id",
             ("synthetic/model-a", "synthetic/model-b"),
-            {},
-            [],
-            ({"path": "a.jsonl", "sha256": "b" * 64, "bytes": 25},),
+            {"session_id": "s1"},
+            [{"model": "model-a"}, {"model": "model-b"}],
+            ({"path": "ambig.jsonl", "sha256": hashlib.sha256(raw).hexdigest(), "bytes": len(raw)},),
+            (artifact,),
         )
     )
     registry = AdapterRegistry((bad,))
@@ -486,67 +532,217 @@ def test_ambiguous_reviewer_models_are_unknown() -> None:
         )
 
 
-def test_interface_supports_new_adapter_plug_in_with_home_redaction(tmp_path: Path) -> None:
-    """Proves #1886 (AGY) can implement RuntimeEvidenceAdapter cleanly on this seam."""
+@requires_git
+@pytest.mark.parametrize(
+    ("runtime_name", "malformed_record"),
+    [
+        ("claude", {"type": "user", "message": None}),
+        ("claude", {"type": "assistant", "message": None}),
+        ("codex", {"type": "response_item", "payload": None}),
+        ("codex", {"type": "event_msg", "payload": None}),
+    ],
+)
+def test_malformed_claude_and_codex_records_fail_closed_as_unknown(
+    tmp_path: Path, runtime_name: str, malformed_record: dict[str, Any]
+) -> None:
+    """Codex Pass 1 finding #3: malformed Claude/Codex reviewer records must never
+    be silently skipped; they must fail closed with COUNTER_MODEL_EVIDENCE: UNKNOWN."""
+    repo, head, patch = _make_repo(tmp_path)
+    claude_dir = tmp_path / "claude-projects"
+    codex_dir = tmp_path / "codex-sessions"
+    tree_path = _write_review_tree(repo, tmp_path / "review-tree.json")
+
+    if runtime_name == "claude":
+        _write_codex_rollout(codex_dir, "impl-codex-m", "gpt-6.2-sol")
+        _write_claude_transcript(
+            claude_dir, "rev-claude-m", "claude-opus-5-5", head=head, patch=patch, prepend=[malformed_record]
+        )
+        extra = [
+            "--status", "ran", "--passes", "1", "--accepted", "0", "--rejected", "0", "--deferred", "0",
+            "--implementer-thread-id", "impl-codex-m", "--codex-sessions-dir", str(codex_dir),
+            "--reviewer-session-id", "rev-claude-m", "--claude-projects-dir", str(claude_dir),
+            "--scope", "full", "--network", "blocked", "--review-base", "origin/main",
+            "--review-tree", str(tree_path), "--head", head,
+        ]
+    else:
+        _write_claude_transcript(claude_dir, "impl-claude-m", "claude-opus-5-5")
+        _write_codex_rollout(
+            codex_dir, "rev-codex-m", "gpt-6.2-sol", patch=patch, prepend=[malformed_record]
+        )
+        extra = [
+            "--status", "ran", "--passes", "1", "--accepted", "0", "--rejected", "0", "--deferred", "0",
+            "--implementer-session-id", "impl-claude-m", "--claude-projects-dir", str(claude_dir),
+            "--reviewer-thread-id", "rev-codex-m", "--codex-sessions-dir", str(codex_dir),
+            "--scope", "diff-only", "--network", "blocked", "--review-base", "origin/main",
+            "--review-tree", str(tree_path), "--head", head,
+        ]
+
+    out_dir = tmp_path / f"out-{runtime_name}"
+    res = _run_writer(repo, out_dir, extra)
+    assert res.returncode == 1, res.stdout + res.stderr
+    assert "COUNTER_MODEL_EVIDENCE: UNKNOWN" in res.stderr
+    assert not list(out_dir.glob("*.json"))
+
+
+def test_home_redaction_covers_extra_adapter_evidence_and_source_fields(tmp_path: Path) -> None:
+    """Codex Pass 1 finding #6: extra adapter-provided fields such as evidence['log_path']
+    and sources[0]['other_path'] must also be home-redacted."""
     artifact = tmp_path / "transcript.jsonl"
     raw = b'{"type":"PLANNER_RESPONSE","model":"gemini-fixture"}\n'
     artifact.write_bytes(raw)
+    sha = hashlib.sha256(raw).hexdigest()
+
+    res = AdapterResult(
+        runtime="agy",
+        kind="conversation_id",
+        models=("agy/gemini-fixture",),
+        evidence={
+            "conversation_id": "c1",
+            "transcript": "/home/alice/.gemini/antigravity-cli/brain/c1/transcript.jsonl",
+            "log_path": "/home/alice/.gemini/antigravity-cli/logs/run.log",
+            "nested": {"encoded": "-home-alice-Projects-repo/file.jsonl"},
+        },
+        records=[{"type": "PLANNER_RESPONSE", "model": "gemini-fixture"}],
+        sources=({
+            "path": "-home-alice-Projects/transcript.jsonl",
+            "other_path": "/home/alice/private/extra.jsonl",
+            "sha256": sha,
+            "bytes": len(raw),
+        },),
+        observed_paths=(artifact,),
+    )
+    verified = verify_adapter_result(
+        res,
+        AdapterRequest(role="implementer", selector_kind="conversation_id", selector_value="c1"),
+        expected_runtime="agy",
+        home=Path("/home/alice"),
+    )
+    assert verified.evidence["transcript"] == "/home/user/.gemini/antigravity-cli/brain/c1/transcript.jsonl"
+    assert verified.evidence["log_path"] == "/home/user/.gemini/antigravity-cli/logs/run.log"
+    assert verified.evidence["nested"]["encoded"] == "-home-user-Projects-repo/file.jsonl"
+    assert verified.sources[0]["path"] == "-home-user-Projects/transcript.jsonl"
+    assert verified.sources[0]["other_path"] == "/home/user/private/extra.jsonl"
+
+
+@requires_git
+def test_registered_custom_adapter_flows_end_to_end_through_write_and_validate(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Codex Pass 1 finding #5: registering a new adapter in AdapterRegistry lets it
+    complete the production write -> validate pipeline without hardcoded runtime lists."""
+    repo, head, patch = _make_repo(tmp_path)
+    claude_dir = tmp_path / "claude-projects"
+    _write_claude_transcript(claude_dir, "impl-claude-e2e", "claude-opus-5-5")
+    tree_path = _write_review_tree(repo, tmp_path / "review-tree.json")
+
+    agy_file = tmp_path / "c1.jsonl"
+    agy_records = [
+        {"type": "USER_INPUT", "content": f"<cpp-review-patch>\n{patch}</cpp-review-patch>\n"},
+        {"type": "PLANNER_RESPONSE", "model": "gemini-fixture", "content": "## Findings\n\nNone - no defects found.\n"},
+    ]
+    agy_file.write_text("\n".join(json.dumps(r) for r in agy_records) + "\n", encoding="utf-8")
 
     class _FixtureAgyAdapter:
         runtime = "agy"
         supported_roles = frozenset({"implementer", "reviewer"})
         selector_kinds = frozenset({"conversation_id"})
+        required_evidence_keys = ("conversation_id",)
+        evidence_pointer_key = "transcript"
 
         def derive(self, request: AdapterRequest) -> AdapterResult:
-            source, records, _ = request.snapshot_fn(artifact, None)
-            model = records[0]["model"]
+            source, records, _ = request.snapshot_fn(agy_file, tmp_path)
+            models = tuple(sorted({f"agy/{r['model']}" for r in records if r.get("type") == "PLANNER_RESPONSE"}))
             return AdapterResult(
                 runtime=self.runtime,
                 kind=request.selector_kind,
-                models=(f"agy/{model}",),
-                evidence={
-                    "conversation_id": request.selector_value,
-                    "transcript": "/home/alice/.gemini/antigravity-cli/brain/c1/transcript.jsonl",
-                },
+                models=models,
+                evidence={"conversation_id": request.selector_value, "transcript": source["path"]},
                 records=records,
                 sources=(source,),
+                observed_paths=(agy_file,),
             )
 
         def review_inputs(self, records: list[dict[str, Any]]) -> list[tuple[int, str]]:
-            return []
+            return [(i, r["content"]) for i, r in enumerate(records) if r.get("type") == "USER_INPUT"]
 
         def review_commands(self, records: list[dict[str, Any]]) -> list[tuple[str, str]]:
             return []
 
         def review_report_text(self, record: dict[str, Any]) -> str:
-            return ""
+            return record.get("content", "") if record.get("type") == "PLANNER_RESPONSE" else ""
 
     adapter = _FixtureAgyAdapter()
     assert isinstance(adapter, RuntimeEvidenceAdapter)
-    registry = AdapterRegistry((ClaudeAdapter(), adapter))
-    res = registry.derive(
-        "agy",
-        AdapterRequest(role="implementer", selector_kind="conversation_id", selector_value="c1"),
-        home=Path("/home/alice"),
-    )
-    assert res.models == ("agy/gemini-fixture",)
-    assert res.sources[0]["sha256"] == hashlib.sha256(raw).hexdigest()
-    assert res.evidence["transcript"] == "/home/user/.gemini/antigravity-cli/brain/c1/transcript.jsonl"
-    assert res.evidence["runtime"] == "agy"
-    assert res.evidence["models"] == ["agy/gemini-fixture"]
 
+    cm = _load_receipt_module()
+    base_registry_fn = cm._adapter_registry
 
-def test_verify_adapter_result_rejects_mismatched_evidence_models() -> None:
-    res = AdapterResult(
-        runtime="synthetic",
-        kind="session_id",
-        models=("synthetic/real",),
-        evidence={"models": ["synthetic/other"]},
-        records=[],
-        sources=({"path": "x.jsonl", "sha256": "c" * 64, "bytes": 8},),
-    )
-    with pytest.raises(EvidenceRefused, match="evidence models disagree"):
-        verify_adapter_result(
-            res,
-            AdapterRequest(role="implementer", selector_kind="session_id", selector_value="s1"),
+    def _extended_registry() -> AdapterRegistry:
+        reg = base_registry_fn()
+        reg.register(adapter)
+        return reg
+
+    monkeypatch.setattr(cm, "_adapter_registry", _extended_registry)
+    out_dir = tmp_path / "e2e-receipts"
+    out_dir.mkdir()
+    prev_cwd = os.getcwd()
+    try:
+        os.chdir(repo)
+        args = SimpleNamespace(
+            issue="1929",
+            branch="feature-1929",
+            status="ran",
+            reason=None,
+            passes=1,
+            extra_pass_reason=None,
+            escalated_by=None,
+            escalation_ref=None,
+            raised_cap=None,
+            accepted=0,
+            rejected=0,
+            deferred=0,
+            red_cases_proposed=None,
+            red_cases_already_covered=None,
+            head=head,
+            at="2026-12-14T00:00:00Z",
+            dir=str(out_dir),
+            required=False,
+            review_limitation=None,
+            required_review_skip_reason=None,
+            scope="diff-only",
+            network="blocked",
+            local_credentials="unknown",
+            review_base="origin/main",
+            review_tree=tree_path,
+            review_tree_json=None,
+            implementer_session_id="impl-claude-e2e",
+            implementer_thread_id=None,
+            implementer_rollout=None,
+            implementer_exec_log=None,
+            implementer_facts=None,
+            implementer_gateway_log=None,
+            implementer_flow_run=None,
+            reviewer_session_id=None,
+            reviewer_thread_id=None,
+            reviewer_rollout=None,
+            reviewer_exec_log=None,
+            reviewer_facts=None,
+            reviewer_gateway_log=None,
+            reviewer_conversation_id="conv-e2e-1",
+            claude_projects_dir=claude_dir,
+            codex_sessions_dir=None,
+            qwen_projects_dir=None,
+            opencode_db=None,
         )
+        rc = cm.cmd_write(args)
+        assert rc == 0
+    finally:
+        os.chdir(prev_cwd)
+
+    receipt_path, = out_dir.glob("*.json")
+    receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
+    assert receipt["implementer"] == "claude/claude-opus-5-5"
+    assert receipt["reviewer"] == "agy/gemini-fixture"
+    assert receipt["reviewer_evidence"]["runtime"] == "agy"
+    assert receipt["reviewer_evidence"]["kind"] == "conversation_id"
+    assert cm.validate(receipt, str(receipt_path)) == []
