@@ -1624,15 +1624,6 @@
   "parser_path": "reference/check-md-relative-links.py",
   "parser_sha256": "e807b3bb918ab46fed38e27a979956896fa0f5543221798ad80c75d9c05698cd",
   "attributed_input_delta": {
-    "README.md": {
-      "baseline": null,
-      "candidate": [
-        "96f99e829d39b472df5216b89a4aa56e63d6d5c525a2f73f01f57863b6ad41ba",
-        420
-      ],
-      "source_commit": "885eb84a8a67bc1e374c5cf87265d47e959f24de",
-      "reason": "CPP #2061 merge origin/main (885eb84a)"
-    },
     "flow-auto/PROVENANCE.md": {
       "baseline": [
         "528e04066c6ad7db491a2d6eb3585e4ecf4d843a0ef3d368cc8f8e6648545973",
