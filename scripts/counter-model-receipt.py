@@ -1758,40 +1758,187 @@ def _copilot_library():
     return copilot
 
 
-def _gateway_adapter(args: argparse.Namespace, path: Path) -> tuple[list[str], dict, list[dict]]:
-    """#2036 own-key endpoint; committed producer qualification is pending."""
+def _valid_relative_posix_cwd(value: object) -> bool:
+    """Bounded relative POSIX worktree path (no leading '/', no '..', no backslashes or drive letters)."""
+    if not isinstance(value, str) or not value:
+        return False
+    if value == ".":
+        return True
+    if value.startswith("/") or "\\" in value or ":" in value or "\x00" in value:
+        return False
+    parts = value.split("/")
+    return all(bool(p) and p not in (".", "..") for p in parts)
+
+
+def _gateway_implementer_checkout_binding(
+    args: argparse.Namespace, packet: dict,
+) -> tuple[str, str, str]:
+    """Bind a copilot-exec/1 implementer packet to the implementing git worktree and artifact tree."""
+    top = subprocess.run(
+        ["git", "rev-parse", "--show-toplevel"],
+        text=True, capture_output=True, check=False,
+    )
+    if top.returncode != 0 or not top.stdout.strip():
+        raise EvidenceRefused("gateway implementer receipt requires a git checkout")
+    try:
+        checkout_root = Path(top.stdout.strip()).resolve(strict=True)
+    except (RuntimeError, OSError) as exc:
+        raise EvidenceRefused("implementing checkout root could not be resolved") from exc
+
+    receipt_dir = getattr(args, "dir", None)
+    if receipt_dir:
+        dir_path = Path(receipt_dir)
+        probe_dir = dir_path if dir_path.is_dir() else dir_path.parent
+        if probe_dir.is_dir():
+            dir_top = subprocess.run(
+                ["git", "-C", str(probe_dir), "rev-parse", "--show-toplevel"],
+                text=True, capture_output=True, check=False,
+            )
+            if dir_top.returncode == 0 and dir_top.stdout.strip():
+                try:
+                    if Path(dir_top.stdout.strip()).resolve(strict=True) != checkout_root:
+                        raise EvidenceRefused(
+                            "gateway implementer receipt directory disagrees with implementing checkout"
+                        )
+                except (RuntimeError, OSError) as exc:
+                    raise EvidenceRefused("receipt directory checkout could not be resolved") from exc
+
+    raw_cwd = packet.get("cwd")
+    if not isinstance(raw_cwd, str) or not raw_cwd or not Path(raw_cwd).is_absolute():
+        raise EvidenceRefused("gateway exec packet requires an absolute cwd")
+    try:
+        packet_cwd = Path(raw_cwd).resolve(strict=True)
+    except (RuntimeError, OSError) as exc:
+        raise EvidenceRefused("gateway exec packet cwd does not exist or could not be resolved") from exc
+    if not packet_cwd.is_dir():
+        raise EvidenceRefused("gateway exec packet cwd must be an existing directory")
+    if not packet_cwd.is_relative_to(checkout_root):
+        raise EvidenceRefused("gateway exec packet cwd is outside the implementing checkout")
+    in_wt = subprocess.run(
+        ["git", "-C", str(packet_cwd), "rev-parse", "--is-inside-work-tree"],
+        text=True, capture_output=True, check=False,
+    )
+    if in_wt.returncode != 0 or in_wt.stdout.strip() != "true":
+        raise EvidenceRefused("gateway exec packet cwd is not inside a git worktree")
+    cwd_top = subprocess.run(
+        ["git", "-C", str(packet_cwd), "rev-parse", "--show-toplevel"],
+        text=True, capture_output=True, check=False,
+    )
+    if cwd_top.returncode != 0 or not cwd_top.stdout.strip():
+        raise EvidenceRefused("gateway exec packet cwd does not belong to this git checkout")
+    try:
+        if Path(cwd_top.stdout.strip()).resolve(strict=True) != checkout_root:
+            raise EvidenceRefused("gateway exec packet cwd belongs to a different git checkout")
+    except (RuntimeError, OSError) as exc:
+        raise EvidenceRefused("gateway exec packet checkout root could not be resolved") from exc
+
+    source = packet.get("source")
+    if not isinstance(source, dict):
+        raise EvidenceRefused("gateway exec packet is missing git source binding")
+    src_root = source.get("root")
+    head_before = source.get("head_before")
+    tree_after = source.get("tree_after")
+    if not isinstance(src_root, str) or not src_root or not Path(src_root).is_absolute():
+        raise EvidenceRefused("gateway exec packet source root is missing or invalid")
+    try:
+        if Path(src_root).resolve(strict=False) != checkout_root:
+            raise EvidenceRefused("gateway exec packet source root disagrees with implementing checkout")
+    except (RuntimeError, OSError) as exc:
+        raise EvidenceRefused("gateway exec packet source root could not be resolved") from exc
+    if not isinstance(head_before, str) or not re.fullmatch(r"[0-9a-f]{40}", head_before):
+        raise EvidenceRefused("gateway exec packet source head_before is missing or invalid")
+    if not isinstance(tree_after, str) or not re.fullmatch(r"[0-9a-f]{40}", tree_after):
+        raise EvidenceRefused("gateway exec packet source tree_after is missing or invalid")
+
+    target_head = getattr(args, "head", None) or "HEAD"
+    if not isinstance(target_head, str) or target_head.startswith("-"):
+        raise EvidenceRefused("reviewed head is invalid")
+    anc = subprocess.run(
+        ["git", "-C", str(checkout_root), "merge-base", "--is-ancestor", "--", head_before, target_head],
+        text=True, capture_output=True, check=False,
+    )
+    if anc.returncode != 0:
+        raise EvidenceRefused("gateway exec packet head_before is not an ancestor of the reviewed commit")
+    target_tree = subprocess.run(
+        ["git", "-C", str(checkout_root), "rev-parse", "--verify", f"{target_head}^{{tree}}"],
+        text=True, capture_output=True, check=False,
+    )
+    if target_tree.returncode != 0 or target_tree.stdout.strip() != tree_after:
+        raise EvidenceRefused("gateway exec packet tree_after disagrees with the reviewed commit tree")
+
+    cwd_rel = packet_cwd.relative_to(checkout_root).as_posix()
+    if not _valid_relative_posix_cwd(cwd_rel):
+        raise EvidenceRefused("gateway exec packet relative cwd is invalid")
+    return cwd_rel, head_before, tree_after
+
+
+def _gateway_adapter(
+    args: argparse.Namespace, path: Path, *, role: str = "reviewer",
+) -> tuple[list[str], dict, list[dict]]:
+    """#2036/#2065 own-key endpoint; committed producer qualification is pending."""
     copilot = _copilot_library()
     raw = path.read_bytes()
     if len(raw) > 16 * 1024 * 1024:
         raise EvidenceUnknown("gateway run packet exceeds its size budget")
-    packet = json.loads(raw)
     try:
-        run_id = str(uuid.UUID(packet["run_id"]))
-        if (run_id != packet["run_id"] or packet.get("verb") != "code-review"
+        packet = copilot.strict_json_loads(raw, context="gateway run packet")
+    except copilot.CopilotUnavailable as exc:
+        raise EvidenceUnknown("gateway run packet is malformed or exceeds safety limits") from exc
+    if not isinstance(packet, dict):
+        raise EvidenceUnknown("gateway run packet must be a JSON object")
+    expected_verb = "code-review" if role == "reviewer" else "exec"
+    try:
+        raw_run_id = packet.get("run_id")
+        if not isinstance(raw_run_id, str):
+            raise EvidenceUnknown(f"gateway {role} requires a canonical run id and {expected_verb} packet")
+        run_id = str(uuid.UUID(raw_run_id))
+        if (run_id != raw_run_id or packet.get("verb") != expected_verb
                 or type(packet.get("version")) is not int or packet["version"] != 1):
-            raise EvidenceUnknown("gateway review requires a canonical run id and code-review packet")
+            raise EvidenceUnknown(f"gateway {role} requires a canonical run id and {expected_verb} packet")
+        if role == "implementer" and packet.get("schema") != "copilot-exec/1":
+            raise EvidenceUnknown("gateway implementer requires a copilot-exec/1 packet")
         identity = copilot.gateway_identity(packet["gateway_evidence"], run_id, packet["requested_model"],
                                            packet["gateway_status_before"])
+        if role == "implementer" and packet.get("identity") != identity:
+            raise EvidenceRefused("gateway exec packet identity disagrees with authenticated gateway record")
         # Authoritative at WRITE only. Retained validation is structural and
         # never claims to authenticate a hand-written or modified receipt.
         live = copilot.gateway_json(dict(os.environ), "/v1/receipts/" + run_id)
         if not copilot.same_json(live, packet["gateway_evidence"]):
             raise EvidenceRefused("gateway run evidence differs from its authenticated record")
-        answer, records = copilot.parse_child_stream(
-            "\n".join(json.dumps(record) for record in packet["records"]), run_id,
-        )
-        if answer != packet.get("answer"):
-            raise EvidenceRefused("gateway review answer disagrees with its retained child stream")
+        raw_records = packet.get("records")
+        if not isinstance(raw_records, list) or not raw_records or not all(isinstance(r, dict) for r in raw_records):
+            raise EvidenceUnknown("gateway run packet records are missing or malformed")
+        try:
+            stream_text = "\n".join(json.dumps(record) for record in raw_records)
+        except (TypeError, ValueError, RecursionError) as exc:
+            raise EvidenceUnknown("gateway run packet records could not be serialized") from exc
+        if role == "reviewer":
+            answer, records = copilot.parse_child_stream(stream_text, run_id)
+            if answer != packet.get("answer"):
+                raise EvidenceRefused("gateway review answer disagrees with its retained child stream")
+        else:
+            answer, records, tools = copilot.parse_exec_stream(stream_text, run_id)
+            if answer != packet.get("answer") or tools != packet.get("tools"):
+                raise EvidenceRefused("gateway exec output disagrees with its retained child stream")
     except copilot.CopilotUnavailable as exc:
         raise EvidenceUnknown("upstream identity unavailable; no receipt claimed") from exc
-    args.gateway_review_packet = packet
     source = {"path": path.name, "sha256": hashlib.sha256(raw).hexdigest(), "bytes": len(raw)}
     evidence = {
         "runtime": "claude", "kind": "gateway_log", "session_id": run_id,
         "gateway_log": path.name, "models": [identity], "sources": [source],
         "gateway_evidence": packet["gateway_evidence"], "gateway_status_before": packet["gateway_status_before"],
-        "requested_model": packet["requested_model"], "snapshot_sha256": packet["snapshot_sha256"],
+        "requested_model": packet["requested_model"],
     }
+    if role == "reviewer":
+        args.gateway_review_packet = packet
+        evidence["snapshot_sha256"] = packet["snapshot_sha256"]
+    else:
+        cwd_rel, head_before, tree_after = _gateway_implementer_checkout_binding(args, packet)
+        evidence["verb"] = "exec"
+        evidence["cwd_rel"] = cwd_rel
+        evidence["head_before"] = head_before
+        evidence["tree_after"] = tree_after
     return [identity], evidence, records
 
 
@@ -1841,9 +1988,9 @@ def _adapter(args: argparse.Namespace, role: str) -> tuple[list[str], dict, list
         raise EvidenceUnknown(f"{role} requires exactly one evidence selector (thread, rollout, session or exec log)")
     kind, value = selected[0]
     if kind == "gateway_log":
-        if role != "reviewer":
-            raise EvidenceRefused("gateway evidence describes only a read-only reviewer")
-        return _gateway_adapter(args, value)
+        if role not in ("reviewer", "implementer"):
+            raise EvidenceRefused("gateway evidence describes only a reviewer or implementer")
+        return _gateway_adapter(args, value, role=role)
     if kind == "facts":
         if role != "implementer":
             raise EvidenceRefused("facts evidence only describes a Codex implementer")
@@ -2861,7 +3008,8 @@ def _validate_adapters(receipt: dict, source: str, implementers: list[str], revi
                 require(False, str(exc))
             continue
         if kind == "gateway_log":
-            require(role == "reviewer" and runtime == "claude", "gateway evidence is a Claude reviewer only")
+            require(role in ("reviewer", "implementer") and runtime == "claude",
+                    "gateway evidence is a Claude gateway role only")
             require(evidence.get("models") == identities, "gateway evidence models disagree with receipt identities")
             try:
                 copilot = _copilot_library()
@@ -2886,9 +3034,27 @@ def _validate_adapters(receipt: dict, source: str, implementers: list[str], revi
                 require(type(item.get("bytes")) is int and item["bytes"] > 0, "gateway source requires byte length")
             else:
                 require(False, "gateway evidence source must be an object")
-            require(isinstance(evidence.get("snapshot_sha256"), str)
-                    and bool(re.fullmatch(r"[0-9a-f]{64}", evidence["snapshot_sha256"])),
-                    "gateway evidence requires snapshot digest")
+            if role == "reviewer":
+                require(isinstance(evidence.get("snapshot_sha256"), str)
+                        and bool(re.fullmatch(r"[0-9a-f]{64}", evidence["snapshot_sha256"])),
+                        "gateway evidence requires snapshot digest")
+            else:
+                require(evidence.get("verb") == "exec", "gateway implementer evidence requires exec verb")
+                cwd_rel = evidence.get("cwd_rel")
+                require(
+                    _valid_relative_posix_cwd(cwd_rel),
+                    "gateway implementer evidence requires bounded relative POSIX cwd",
+                )
+                require(
+                    isinstance(evidence.get("head_before"), str)
+                    and bool(re.fullmatch(r"[0-9a-f]{40}", evidence["head_before"])),
+                    "gateway implementer evidence requires head_before commit digest",
+                )
+                require(
+                    isinstance(evidence.get("tree_after"), str)
+                    and bool(re.fullmatch(r"[0-9a-f]{40}", evidence["tree_after"])),
+                    "gateway implementer evidence requires tree_after tree digest",
+                )
             continue
         bad.extend(_validate_role_adapter_evidence(role, evidence, identities, registry, source))
     if isinstance(reviewer, str):
@@ -2933,6 +3099,28 @@ def _validate_adapters(receipt: dict, source: str, implementers: list[str], revi
             observation = artifact["tree_observation"]
             bad.extend(f"{source}: {problem}" for problem in review_tree_problems(observation))
             bad.extend(f"{source}: {problem}" for problem in review_label_problems(receipt, observation))
+        implementer_evidence = receipt.get("implementer_evidence")
+        if (
+            isinstance(implementer_evidence, dict)
+            and implementer_evidence.get("kind") == "gateway_log"
+            and "plan_record_move" not in artifact
+        ):
+            observation = artifact.get("tree_observation")
+            require(
+                isinstance(observation, dict),
+                "gateway implementer receipt requires tree_observation matching tree_after",
+            )
+            if isinstance(observation, dict):
+                sides = [observation.get(side) for side in ("before", "after")]
+                require(
+                    all(
+                        isinstance(side, dict)
+                        and side.get("head") == artifact.get("target_head")
+                        and side.get("tree") == implementer_evidence.get("tree_after")
+                        for side in sides
+                    ),
+                    "gateway implementer tree_after disagrees with reviewed artifact tree observation",
+                )
         if "plan_record_move" in artifact:
             # Issue #1862: commits after the reviewed head that touch only this
             # issue's plan record. Shape only - the writer derived it from git.
@@ -4144,7 +4332,11 @@ def cmd_render(args: argparse.Namespace) -> int:
 
 
 def cmd_validate(args: argparse.Namespace) -> int:
-    paths = sorted(Path(args.dir).glob("*.json"))
+    single = getattr(args, "file", None)
+    if single is not None:
+        paths = [Path(single)]
+    else:
+        paths = sorted(Path(args.dir).glob("*.json"))
     if not paths:
         # AN EMPTY DIRECTORY IS NOT A CLEAN RESULT. "No receipts" and "no runs
         # with problems" are different facts; conflating them is how the
@@ -4427,7 +4619,7 @@ def cmd_rollout_model(args: argparse.Namespace) -> int:
 
 def _role_selector_kinds(registry: AdapterRegistry, role: str) -> tuple[str, ...]:
     """Deterministic selector kinds supported on the CLI for one role (#1929)."""
-    legacy: tuple[str, ...] = ("facts",) if role == "implementer" else ("gateway_log",)
+    legacy: tuple[str, ...] = ("facts", "gateway_log") if role == "implementer" else ("gateway_log",)
     registered = [kind for r, kind, _ in registry.cli_selector_specs() if r == role]
     return tuple(dict.fromkeys((
         "thread_id",
@@ -4538,6 +4730,8 @@ def main(argv: list[str] | None = None) -> int:
     w.add_argument("--reviewer-rollout", type=Path, help="explicit reviewer Codex rollout file")
     w.add_argument("--reviewer-gateway-log", type=Path,
                    help="read-only Copilot run packet; WRITE re-fetches own-session gateway evidence")
+    w.add_argument("--implementer-gateway-log", type=Path,
+                   help="Copilot exec run packet; WRITE re-fetches own-session gateway evidence")
     w.add_argument("--implementer-rollout", type=Path, help="explicit implementer Codex rollout file")
     w.add_argument("--implementer-facts", type=Path,
                    help="closed Kyle derived facts; WRITE requires authenticated immutable-record fetch and comparison")
@@ -4547,6 +4741,7 @@ def main(argv: list[str] | None = None) -> int:
         "--implementer-rollout",
         "--implementer-exec-log",
         "--implementer-facts",
+        "--implementer-gateway-log",
         "--reviewer-thread-id",
         "--reviewer-session-id",
         "--reviewer-rollout",
@@ -4634,6 +4829,7 @@ def main(argv: list[str] | None = None) -> int:
 
     v = sub.add_parser("validate", help="check the shape of every committed receipt")
     v.add_argument("--dir", default=str(RECEIPT_DIR))
+    v.add_argument("--file", type=Path, help="validate a single receipt file instead of scanning --dir")
     v.add_argument("--required", action="store_true", help="also enforce REQUIRED-review scope/network policy")
     v.set_defaults(func=cmd_validate)
 
