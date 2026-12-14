@@ -717,3 +717,202 @@ def test_agy_driver_requires_non_empty_valid_conversation_id(tmp_path: Path) -> 
         p_bad = _run(REG, "register", "worker-empty", "--wave", "w2057p3d", "--driver", "agy", env=bad_env)
         assert p_bad.returncode == 2, f"{bad_val!r}: {p_bad.stdout} {p_bad.stderr}"
         assert "ANTIGRAVITY_CONVERSATION_ID" in p_bad.stderr
+
+
+@requires_wave_tools
+def test_agy_watch_consume_fails_closed_on_unreadable_registry(tmp_path: Path) -> None:
+    # (a) Arm-time: corrupt registry.json must fail closed (exit 11) and leave mail unacked.
+    orch_env = _base_env(tmp_path, CLAUDE_PID="76000", FLOW_WAVE_LIVE_PIDS="76000")
+    reg_dir = tmp_path / "reg"
+    reg_dir.mkdir(parents=True, exist_ok=True)
+    (reg_dir / "registry.json").write_text("{ not valid json", encoding="utf-8")
+
+    sent = _run(
+        MBOX, "send", "--to", "worker-corrupt", "--from", "orchestrator", "--wave", "w2057p4a",
+        "--body", "Keep unread on corrupt registry", env=orch_env,
+    )
+    assert sent.returncode == 0, sent.stderr
+
+    refused = _run(
+        MBOX, "watch", "--role", "worker-corrupt", "--wave", "w2057p4a", "--timeout", "5", "--consume",
+        env=orch_env,
+    )
+    assert refused.returncode == 11, refused.stdout + refused.stderr
+    assert "FLOW_MAILBOX: refused" in refused.stdout
+    assert "failing closed" in refused.stderr
+    mb = _json_prefix(_run(MBOX, "list", "--wave", "w2057p4a", "--json", env=orch_env).stdout)
+    box = next(b for b in mb["boxes"] if b["reader"] == "worker-corrupt")
+    assert box["acked"] == 0 and box["unread"] == 1
+
+    # (b) Pre-drain: arm watch --consume while registry is valid/free, then corrupt registry
+    #     before mail arrives -> watcher must refuse (exit 11) without consuming/acking mail.
+    reg_dir_b = tmp_path / "reg-b"
+    orch_b = _base_env(
+        tmp_path,
+        FLOW_WAVE_REGISTRY_DIR=str(reg_dir_b),
+        FLOW_WAVE_MAILBOX_DIR=str(tmp_path / "mbox-b"),
+        CLAUDE_PID="76001",
+        FLOW_WAVE_LIVE_PIDS="76001",
+    )
+    watcher = subprocess.Popen(
+        [
+            "bash", str(MBOX), "watch", "--role", "worker-corrupt-late", "--wave", "w2057p4b",
+            "--timeout", "15", "--interval", "1", "--consume",
+        ],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        env=orch_b,
+    )
+    try:
+        hb = tmp_path / "mbox-b" / "w2057p4b" / ".watch-worker-corrupt-late"
+        deadline = time.monotonic() + 5.0
+        while not hb.exists() and time.monotonic() < deadline:
+            time.sleep(0.1)
+        assert hb.exists(), "pre-armed watch did not stamp heartbeat"
+        reg_dir_b.mkdir(parents=True, exist_ok=True)
+        (reg_dir_b / "registry.json").write_text("{ corrupt later", encoding="utf-8")
+        assert _run(
+            MBOX, "send", "--to", "worker-corrupt-late", "--from", "orchestrator", "--wave", "w2057p4b",
+            "--body", "Must stay unread when registry corrupts mid-watch", env=orch_b,
+        ).returncode == 0
+        out, err = watcher.communicate(timeout=10)
+        assert watcher.returncode == 11, f"rc={watcher.returncode}\nout={out}\nerr={err}"
+        assert "FLOW_MAILBOX: refused" in out
+        assert "failing closed" in err
+        mb_b = _json_prefix(_run(MBOX, "list", "--wave", "w2057p4b", "--json", env=orch_b).stdout)
+        box_b = next(b for b in mb_b["boxes"] if b["reader"] == "worker-corrupt-late")
+        assert box_b["acked"] == 0 and box_b["unread"] == 1
+    finally:
+        if watcher.poll() is None:
+            watcher.kill()
+            watcher.wait(timeout=5)
+
+
+@requires_wave_tools
+def test_agy_non_agy_codex_register_sharing_host_pid_cannot_overwrite_live_agy(
+    tmp_path: Path,
+) -> None:
+    agy_env = _base_env(
+        tmp_path,
+        ANTIGRAVITY_CONVERSATION_ID="conv-live-pid-76",
+        FLOW_WAVE_AGY_ANCESTOR_PID="76100",
+        FLOW_WAVE_LIVE_PIDS="76100:76200",
+    )
+    assert _run(REG, "register", "worker-pid", "--wave", "w2057p4c", "--driver", "agy", env=agy_env).returncode == 0
+
+    # Codex caller sharing the exact same host+PID (SELF_SESSION=-) must NOT overwrite without --force.
+    codex_same_pid = _base_env(
+        tmp_path,
+        CODEX_THREAD_ID="00000000-2057-7000-8000-00000000c0de",
+        CLAUDE_PID="76100",
+        FLOW_WAVE_LIVE_PIDS="76100:76200",
+    )
+    overwrite = _run(
+        REG, "register", "worker-pid", "--wave", "w2057p4c", "--driver", "codex:auto", env=codex_same_pid,
+    )
+    assert overwrite.returncode == 1, overwrite.stdout + overwrite.stderr
+    assert "FLOW_WAVE: refused" in overwrite.stdout
+
+    # Reverse: live Codex registration on PID 76200 must NOT be overwritten by an AGY caller sharing PID 76200.
+    codex_owner = _base_env(
+        tmp_path,
+        CODEX_THREAD_ID="00000000-2057-7000-8000-00000000c0df",
+        CLAUDE_PID="76200",
+        FLOW_WAVE_LIVE_PIDS="76100:76200",
+    )
+    assert _run(
+        REG, "register", "worker-cx-live", "--wave", "w2057p4c", "--driver", "codex:auto", env=codex_owner,
+    ).returncode == 0
+    agy_same_pid = _base_env(
+        tmp_path,
+        ANTIGRAVITY_CONVERSATION_ID="conv-other-76",
+        FLOW_WAVE_AGY_ANCESTOR_PID="76200",
+        FLOW_WAVE_LIVE_PIDS="76100:76200",
+    )
+    rev_overwrite = _run(
+        REG, "register", "worker-cx-live", "--wave", "w2057p4c", "--driver", "agy", env=agy_same_pid,
+    )
+    assert rev_overwrite.returncode == 1, rev_overwrite.stdout + rev_overwrite.stderr
+    assert "FLOW_WAVE: refused" in rev_overwrite.stdout
+
+
+@requires_wave_tools
+def test_claude_takeover_after_agy_release_clears_driver_and_allows_watch_consume(
+    tmp_path: Path,
+) -> None:
+    agy_env = _base_env(
+        tmp_path,
+        ANTIGRAVITY_CONVERSATION_ID="conv-rel-77",
+        FLOW_WAVE_AGY_ANCESTOR_PID="77100",
+        FLOW_WAVE_LIVE_PIDS="77100:77200",
+    )
+    claude_env = _base_env(
+        tmp_path,
+        CLAUDE_CODE_SESSION_ID="claude-sess-77",
+        CLAUDE_PID="77200",
+        FLOW_WAVE_LIVE_PIDS="77100:77200",
+    )
+    assert _run(REG, "register", "worker-hand", "--wave", "w2057p4d", "--driver", "agy", env=agy_env).returncode == 0
+    assert _run(REG, "release", "worker-hand", "--wave", "w2057p4d", env=agy_env).returncode == 0
+
+    # Claude takes over the released AGY role WITHOUT passing --driver.
+    take = _run(REG, "register", "worker-hand", "--wave", "w2057p4d", env=claude_env)
+    assert take.returncode == 0, take.stdout + take.stderr
+    take_kv = _kv(take.stdout, "FLOW_WAVE_")
+    assert take_kv["FLOW_WAVE_DRIVER"] == "-"
+    assert take_kv["FLOW_WAVE_AGY_CONVERSATION"] == "-"
+    assert not take_kv["FLOW_WAVE_SOCKET"].startswith("agy:")
+
+    # Legitimate Claude watch --consume on the taken-over role must succeed and consume mail.
+    assert _run(
+        MBOX, "send", "--to", "worker-hand", "--from", "orchestrator", "--wave", "w2057p4d",
+        "--body", "Claude takeover mail", env=claude_env,
+    ).returncode == 0
+    consumed = _run(
+        MBOX, "watch", "--role", "worker-hand", "--wave", "w2057p4d", "--timeout", "5", "--consume",
+        env=claude_env,
+    )
+    assert consumed.returncode == 0, consumed.stdout + consumed.stderr
+    assert "Claude takeover mail" in consumed.stdout
+    assert "FLOW_MAILBOX: mail" in consumed.stdout
+
+
+@requires_wave_tools
+def test_agy_contradictory_explicit_driver_and_socket_pairs_refused(tmp_path: Path) -> None:
+    claude_env = _base_env(
+        tmp_path, CLAUDE_CODE_SESSION_ID="claude-78", CLAUDE_PID="78000", FLOW_WAVE_LIVE_PIDS="78000"
+    )
+    codex_env = _base_env(
+        tmp_path,
+        CODEX_THREAD_ID="00000000-2057-7000-8000-00000000c0e0",
+        CLAUDE_PID="78001",
+        FLOW_WAVE_LIVE_PIDS="78001",
+    )
+    agy_env = _base_env(
+        tmp_path,
+        ANTIGRAVITY_CONVERSATION_ID="conv-match-78",
+        FLOW_WAVE_AGY_ANCESTOR_PID="78002",
+        FLOW_WAVE_LIVE_PIDS="78002",
+    )
+
+    for label, drv, sock, env in (
+        ("flow+agy-sock", "flow:auto", "agy:conv-a", claude_env),
+        ("codex+agy-sock", "codex:auto", "agy:conv-a", codex_env),
+        ("agy+uds-sock", "agy", "uds:/tmp/not-agy.sock", agy_env),
+        ("agy+wrong-agy-sock", "agy", "agy:conv-different-78", agy_env),
+    ):
+        res = _run(
+            REG, "register", f"worker-{label}", "--wave", "w2057p4e",
+            "--driver", drv, "--socket", sock, env=env,
+        )
+        assert res.returncode == 2, f"{label}: rc={res.returncode}\nout={res.stdout}\nerr={res.stderr}"
+        assert "contradictory --driver" in res.stderr
+
+    # Matching --driver agy + --socket agy:<same-conv> succeeds cleanly.
+    ok = _run(
+        REG, "register", "worker-agy-ok", "--wave", "w2057p4e",
+        "--driver", "agy", "--socket", "agy:conv-match-78", env=agy_env,
+    )
+    assert ok.returncode == 0, ok.stdout + ok.stderr
+    assert _kv(ok.stdout, "FLOW_WAVE_")["FLOW_WAVE_SOCKET"] == "agy:conv-match-78"

@@ -971,20 +971,36 @@ registry_agy_conversation_for() {
 
 #: Check whether ROLE is registered in the wave registry as an AGY worker
 #: regardless of liveness (live, unknown/unresolved, stale, or released) (#2057).
-#: Returns 0 (printing reason token) if the stored entry carries a non-empty
-#: FLOW_WAVE_AGY_CONVERSATION, an `agy:*` socket, or an `agy` driver; returns 1
-#: otherwise. Used by `watch --consume` both at arm time and right before
-#: draining pending mail so external or pre-armed consuming watchers can never
-#: silently acknowledge an AGY worker's mail.
+#: Return codes:
+#:   0 - confirmed AGY worker (prints reason token: agy:<id>, driver:<drv>, or agy:*)
+#:   1 - confirmed non-AGY (role is free or registered without AGY markers)
+#:   2 - registry lookup failed / unreadable / malformed verdict (caller MUST
+#:       fail closed rather than treating an unreadable registry as non-AGY)
+#: Used by `watch --consume` both at arm time and right before draining pending
+#: mail so external or pre-armed consuming watchers can never silently
+#: acknowledge an AGY worker's mail.
 registry_role_is_agy() {
-  local reg out verdict conv drv sock
+  local reg out rc verdict conv drv sock
   reg="$(dirname "$(readlink -f "$0" 2>/dev/null || echo "$0")")/flow-wave-registry.sh"
   [ -r "$reg" ] || reg="$HOME/.claude/scripts/flow-wave-registry.sh"
-  [ -r "$reg" ] || return 1
+  if [ ! -r "$reg" ]; then
+    printf 'registry helper unavailable'
+    return 2
+  fi
   out="$(bash "$reg" get "$1" --wave "$WAVE" 2>/dev/null)"
+  rc=$?
   verdict="$(printf '%s\n' "$out" | sed -n 's/^FLOW_WAVE: //p' | tail -1)"
+  if [ "$rc" -ne 0 ]; then
+    printf 'registry lookup failed (verdict=%s, exit=%d)' "${verdict:-empty}" "$rc"
+    return 2
+  fi
   case "$verdict" in
-    free|''|error|refused) return 1 ;;
+    free) return 1 ;;
+    listed) ;;
+    *)
+      printf 'registry lookup returned unexpected verdict (%s)' "${verdict:-empty}"
+      return 2
+      ;;
   esac
   conv="$(printf '%s\n' "$out" | sed -n 's/^FLOW_WAVE_AGY_CONVERSATION=//p' | tail -1)"
   case "$conv" in
@@ -2832,8 +2848,14 @@ case "$VERB" in
       AGY_WATCH_REFUSE=""
       if [ -n "${ANTIGRAVITY_CONVERSATION_ID:-}" ]; then
         AGY_WATCH_REFUSE="caller has ANTIGRAVITY_CONVERSATION_ID set"
-      elif AGY_ROLE_TAG="$(registry_role_is_agy "$ROLE")"; then
-        AGY_WATCH_REFUSE="role '$ROLE' is registered as an AGY worker ($AGY_ROLE_TAG)"
+      else
+        AGY_ROLE_TAG="$(registry_role_is_agy "$ROLE")"
+        AGY_ROLE_RC=$?
+        if [ "$AGY_ROLE_RC" -eq 0 ]; then
+          AGY_WATCH_REFUSE="role '$ROLE' is registered as an AGY worker ($AGY_ROLE_TAG)"
+        elif [ "$AGY_ROLE_RC" -eq 2 ]; then
+          AGY_WATCH_REFUSE="cannot verify whether role '$ROLE' is an AGY worker ($AGY_ROLE_TAG) - failing closed"
+        fi
       fi
       if [ -n "$AGY_WATCH_REFUSE" ]; then
         echo "flow-wave-mailbox: refusing to arm 'watch --consume' ($AGY_WATCH_REFUSE) - issue #2057. Use background 'watch --peek' from the registered AGY session followed by explicit 'flow-wave-mailbox.sh ack --role $ROLE --wave $WAVE --revs <rev>' once read." >&2
@@ -2943,8 +2965,15 @@ case "$VERB" in
         # an external `watch --consume` armed BEFORE the role registered as AGY
         # must refuse WITHOUT draining or acknowledging the AGY worker's mail.
         if [ "$CONSUME" -eq 1 ] && [ "${FLOW_WAVE_WATCH_ALLOW_AGY:-0}" != 1 ]; then
-          if AGY_ROLE_TAG="$(registry_role_is_agy "$ROLE")"; then
+          AGY_ROLE_TAG="$(registry_role_is_agy "$ROLE")"
+          AGY_ROLE_RC=$?
+          if [ "$AGY_ROLE_RC" -eq 0 ]; then
             echo "flow-wave-mailbox: refusing to consume mail on wake - role '$ROLE' is now registered as an AGY worker ($AGY_ROLE_TAG) (#2057). Mail left unread/unacked." >&2
+            E_ROLE="$ROLE"; E_UNREAD="$UNREAD"
+            emit refused
+            exit 11
+          elif [ "$AGY_ROLE_RC" -eq 2 ]; then
+            echo "flow-wave-mailbox: refusing to consume mail on wake - cannot verify whether role '$ROLE' is an AGY worker ($AGY_ROLE_TAG); failing closed (#2057). Mail left unread/unacked." >&2
             E_ROLE="$ROLE"; E_UNREAD="$UNREAD"
             emit refused
             exit 11

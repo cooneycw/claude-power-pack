@@ -906,13 +906,26 @@ agy_wake_of() {
   esac
 }
 
-#: Ownership identity check (#2057): when BOTH the stored registration and the
-#: caller carry authoritative session IDs, session equality is decisive - two
-#: distinct AGY conversations sharing one `agy` ancestor PID are NEVER the same
-#: owner. Falls back to same-host PID equality only when either side has no
-#: session ID.
+#: Ownership identity check (#2057): an AGY-owned registration (`session=agy:*`)
+#: is owned ONLY by the exact same AGY conversation - a non-AGY caller (including
+#: codex with SELF_SESSION=-) or another AGY conversation sharing one host+PID is
+#: NEVER the same owner, and conversely an AGY caller does not own a non-AGY
+#: registration via shared PID. For non-AGY registrations, session equality is
+#: decisive when both sides carry a session ID, falling back to same-host PID
+#: equality otherwise.
 is_same_owner() {
   local cur_sess="$1" cur_pid="$2" cur_host="$3"
+  case "$cur_sess" in
+    agy:*)
+      [ "$SELF_SESSION" = "$cur_sess" ]
+      return $?
+      ;;
+  esac
+  case "$SELF_SESSION" in
+    agy:*)
+      return 1
+      ;;
+  esac
   if [ -n "$cur_sess" ] && [ "$cur_sess" != "-" ] && [ -n "$SELF_SESSION" ] && [ "$SELF_SESSION" != "-" ]; then
     [ "$cur_sess" = "$SELF_SESSION" ]
     return $?
@@ -3212,6 +3225,30 @@ case "$VERB" in
     KEEP_VERIFIED=false
     KEEP_FILLED=false
     KEEP_MISMATCH=false
+    if [ -n "$SOCK" ] && [ -n "${P_DRIVER:-}" ]; then
+      _drv_sock_head="$(printf '%s' "$P_DRIVER" | awk '{print $1}' | sed 's|^/||' | tr '[:upper:]' '[:lower:]')"
+      case "$_drv_sock_head" in
+        agy|agy:auto|antigravity|antigravity:auto)
+          case "$SOCK" in
+            "agy:$REG_AGY_CONV") ;;
+            agy:*)
+              usage_fail "contradictory --driver '$P_DRIVER' and --socket '$SOCK': does not match ANTIGRAVITY_CONVERSATION_ID 'agy:$REG_AGY_CONV' (#2057)"
+              ;;
+            *)
+              usage_fail "contradictory --driver '$P_DRIVER' and --socket '$SOCK': --driver agy requires an agy:<conversation-id> address (#2057)"
+              ;;
+          esac
+          ;;
+        flow|flow:auto|codex|codex:auto|qwen|qwen:auto|gemma|gemma:auto)
+          case "$SOCK" in
+            agy:*)
+              usage_fail "contradictory --driver '$P_DRIVER' and --socket '$SOCK': non-AGY driver cannot register an agy:* transport address (#2057)"
+              ;;
+          esac
+          ;;
+      esac
+      unset _drv_sock_head
+    fi
     if [ -z "$SOCK" ]; then
       if [ "$ACTIVE_RUNTIME" = "agy" ]; then
         SOCK="agy:$REG_AGY_CONV"
@@ -3434,6 +3471,18 @@ case "$VERB" in
       (if $issue_set == "1" then $issue elif $was_released then "" else ($prev.issue // "") end) as $effective_issue |
       (if $repo_set == "1" then $repo else ($prev.repo // "") end) as $effective_repo |
       ($was_released or ($prev.issue // "") != $effective_issue or ($prev.repo // "") != $effective_repo) as $moved |
+      # Clear incompatible inherited driver on ownership change (#2057 Pass 4)
+      # so e.g. a Claude worker taking over a released/stale AGY role without
+      # --driver does not inherit driver=agy and get watch --consume refused.
+      ((($prev.driver // "") | split(" ")[0] // "") | sub("^/"; "") | ascii_downcase) as $prev_drv_head |
+      (
+        $same_owner == "0" and (
+          (($prev_drv_head == "agy" or $prev_drv_head == "agy:auto" or $prev_drv_head == "antigravity" or $prev_drv_head == "antigravity:auto") and $runtime != "agy")
+          or ($runtime == "agy" and $prev_drv_head != "" and $prev_drv_head != "agy" and $prev_drv_head != "agy:auto" and $prev_drv_head != "antigravity" and $prev_drv_head != "antigravity:auto")
+          or (($prev_drv_head == "codex" or $prev_drv_head == "codex:auto") and $runtime == "claude")
+          or (($prev_drv_head == "flow" or $prev_drv_head == "flow:auto") and ($runtime == "codex" or $runtime == "codex_legacy"))
+        )
+      ) as $clear_drv |
       .[$w].roles[$r] = {
         socket: $sock, self_socket: $selfsock, pid: ($pid | tonumber? // $pid),
         pid_started: $pidstarted,
@@ -3445,7 +3494,7 @@ case "$VERB" in
         permission_mode: (if $perm_set  == "1" then $perm  else ($prev.permission_mode // "") end),
         files:           (if $files_set == "1" then $files elif $moved then "" else ($prev.files // "") end),
         capacity:        (if $cap_set   == "1" then $cap   else ($prev.capacity // "") end),
-        driver:          (if $drv_set   == "1" then $drv   else ($prev.driver // "") end),
+        driver:          (if $drv_set   == "1" then $drv elif $clear_drv then "" else ($prev.driver // "") end),
         #: MEASURED EVERY REGISTRATION, never preserved from $prev (#959). The
         #: role-level facts above are preserved because they describe a GRANT
         #: the session was given; this describes WHERE THE PROCESS IS, and a
@@ -3518,6 +3567,7 @@ case "$VERB" in
       --arg cap "$A_CAPACITY" --arg cap_set "$A_CAPACITY_SET" \
       --arg pr "$A_PR" --arg base "$A_BASE" --arg diff "$A_DIFF" --arg obs "$A_OBS" \
       --arg drv "$P_DRIVER" --arg drv_set "$P_DRIVER_SET" \
+      --arg same_owner "${SAME_OWNER:-0}" --arg runtime "$ACTIVE_RUNTIME" \
       --arg vantage "$V_VANTAGE" --arg vsource "$V_SOURCE" --arg vbasis "$V_BASIS" \
       --arg polrev "$POL_REV" --arg codexthread "$REG_CODEX_THREAD" \
       --arg agyconv "$REG_AGY_CONV" --arg agyancestry "$REG_AGY_ANCESTRY" \
