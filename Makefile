@@ -228,6 +228,15 @@ antigravity-skills:
 antigravity-skills-check:
 	uv run python scripts/antigravity-skill-sync.py --check
 
+## verify-coverage: utility test-antigravity-mcp - Antigravity MCP key-scoped merge, drift, and nonce-backed health tests; full suite owns gate
+.PHONY: test-antigravity-mcp antigravity-mcp-controls
+test-antigravity-mcp:
+	uv run --extra dev pytest -q tests/test_antigravity_mcp.py
+
+## verify-coverage: excluded antigravity-mcp-controls - focused subset already run by negative-controls in verify; ci: excluded duplicate-subset
+antigravity-mcp-controls:
+	python3 scripts/check-negative-controls.py --control controls/antigravity-mcp --strict --verify-provenance
+
 test-host-update-core:
 	uv run --extra dev pytest -q $(HOST_UPDATE_TESTS)
 

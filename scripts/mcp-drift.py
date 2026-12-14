@@ -1,6 +1,13 @@
 #!/usr/bin/env python3
-#: HOST-SURFACE: none
-#  no $HOME reference. Reaches outside $HOME via docker and sudo, so it is NOT observation-certified.
+#: NEGATIVE-CONTROL: controls/antigravity-mcp
+#: HOST-SURFACE: ~/.gemini owner=cpp write=mkdir certified=authored mode=--agy-merge
+#: HOST-SURFACE: ~/.gemini/config owner=cpp write=mkdir certified=authored mode=--agy-merge
+#: HOST-SURFACE: ~/.gemini/config/mcp_config.json owner=cpp write=replace certified=authored mode=--agy-merge
+#: HOST-SURFACE: ~/.gemini/config/.cpp-skill-install.lock owner=cpp write=append certified=authored mode=--agy-merge
+#: HOST-SURFACE: ~/.gemini/config/.cpp-managed owner=cpp write=mkdir certified=authored mode=--agy-merge
+#: HOST-SURFACE: ~/.gemini/config/.cpp-managed/<file> owner=cpp write=replace certified=authored mode=--agy-merge
+#: HOST-SURFACE: note - ownership ledger and --agy-adopt 0600 backups stay inside ~/.gemini/config/.cpp-managed
+#: HOST-SURFACE: note - --agy-home overrides the home anchor; Docker teardown modes reach outside $HOME via docker/sudo
 
 """mcp-drift.py - Detect and tear down orphaned Docker MCP infrastructure.
 
@@ -89,6 +96,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import json
+import math
 import os
 import re
 import shutil
@@ -1307,7 +1315,72 @@ def main(argv: list[str] | None = None) -> int:
                         help="Skip the localhost port probe behind NAME COLLISION")
     parser.add_argument("--deprecated-file", default=None)
     parser.add_argument("--compose-file", default=None)
+    parser.add_argument("--antigravity", action="store_true",
+                        help="Check or key-scoped merge ~/.gemini/config/mcp_config.json (#1891)")
+    parser.add_argument("--agy-merge", action="store_true",
+                        help="Perform Option B key-scoped merge into ~/.gemini/config/mcp_config.json")
+    parser.add_argument("--agy-home", default=None,
+                        help="Override home directory for --antigravity (default: Path.home())")
+    parser.add_argument("--agy-select", action="store_true",
+                        help="Treat absent AGY config as drift (absent, exit 1) instead of not-applicable (exit 5)")
+    parser.add_argument("--agy-server", action="append", default=[],
+                        help="Restrict default CPP server catalog to named server(s) (repeatable)")
+    parser.add_argument("--agy-spec-json", default=None,
+                        help="Path to JSON file defining desired {name: spec} map for --antigravity")
+    parser.add_argument("--agy-adopt", action="append", default=[],
+                        help="Explicitly adopt colliding or hand-edited server name(s) with 0600 backup")
+    parser.add_argument("--agy-defer-surface", action="append", default=[],
+                        help="Defer matching surface path(s) (in addition to CPP_DEFER_SURFACES)")
+    parser.add_argument("--agy-lock-timeout", type=float, default=5.0,
+                        help="Advisory lock timeout in seconds for --antigravity (default: 5.0)")
     args = parser.parse_args(argv)
+
+    if args.antigravity or args.agy_merge:
+        if not math.isfinite(args.agy_lock_timeout) or not 0 <= args.agy_lock_timeout <= 3600:
+            parser.error("--agy-lock-timeout must be finite and between 0 and 3600")
+        if args.agy_adopt and not args.agy_merge:
+            parser.error("--agy-adopt requires --agy-merge")
+        if str(REPO_ROOT) not in sys.path:
+            sys.path.insert(0, str(REPO_ROOT))
+        from lib.antigravity_mcp import (
+            EXIT_UNKNOWN,
+            McpConfigRefused,
+            McpConfigUnknown,
+            _parse_json_object,
+            check_agy_mcp,
+            default_desired_servers,
+            merge_agy_mcp,
+            render_report,
+        )
+
+        home = Path(args.agy_home).absolute() if args.agy_home else Path.home()
+        deferred = tuple(args.agy_defer_surface) + tuple(
+            filter(None, os.environ.get("CPP_DEFER_SURFACES", "").split(":"))
+        )
+        try:
+            if args.agy_spec_json:
+                desired = _parse_json_object(Path(args.agy_spec_json).read_bytes(), "--agy-spec-json")
+            else:
+                names = tuple(args.agy_server) if args.agy_server else None
+                desired = default_desired_servers(names, env=os.environ)
+        except (OSError, ValueError, McpConfigUnknown, McpConfigRefused) as exc:
+            print(f"AGY_MCP: unknown ({exc})", file=sys.stderr)
+            return EXIT_UNKNOWN
+
+        if args.agy_merge:
+            agy_report = merge_agy_mcp(
+                home, desired, adopt=frozenset(args.agy_adopt), deferred=deferred, lock_timeout=args.agy_lock_timeout,
+            )
+        else:
+            agy_report = check_agy_mcp(
+                home, desired, selected=args.agy_select, deferred=deferred, lock_timeout=args.agy_lock_timeout,
+            )
+        print(f"AGY_MCP: {agy_report.verdict}", file=sys.stderr)
+        if args.json:
+            print(json.dumps(agy_report.to_dict(), sort_keys=True, indent=2))
+        else:
+            print(render_report(agy_report))
+        return agy_report.exit_code
 
     if args.scope_check:
         # Pure file reads: no docker, no `claude` call, nothing removed.

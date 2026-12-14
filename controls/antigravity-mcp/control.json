@@ -1,0 +1,64 @@
+{
+  "gate": "scripts/mcp-drift.py",
+  "invocation": [
+    "uv",
+    "run",
+    "python",
+    "controls/antigravity-mcp/run-case.py",
+    "{gate}",
+    "{case}"
+  ],
+  "good_exit": 0,
+  "good_signal": "^AGY_MCP: current$",
+  "detect_signal": "^AGY_MCP: (unsupported-transport|stale|hand-edited|unmanaged|absent)$",
+  "unknown_signal": "^AGY_MCP: unknown$",
+  "limits": "Real scripts/mcp-drift.py --antigravity against disposable homes covering valid stdio + Streamable HTTP registrations, foreign neighbor and top-level key preservation, legacy /sse transport rejection, missing owned key, hand-edit protection, unowned collision protection, and symlinked mcp_config.json. Static config fidelity is strictly separate from live server health (tested separately via local loopback nonce-backed JSON-RPC probes in tests/test_antigravity_mcp.py).",
+  "cases": [
+    {
+      "name": "good-valid-registration",
+      "input": "cases/good-valid-registration",
+      "expect": "GOOD"
+    },
+    {
+      "name": "good-merge-preserves-foreign",
+      "input": "cases/good-merge-preserves-foreign",
+      "expect": "GOOD"
+    },
+    {
+      "name": "bad-stale-sse-transport",
+      "input": "cases/bad-stale-sse-transport",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-missing-owned-key",
+      "input": "cases/bad-missing-owned-key",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-hand-edited",
+      "input": "cases/bad-hand-edited",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-foreign-collision",
+      "input": "cases/bad-foreign-collision",
+      "expect": "BAD"
+    },
+    {
+      "name": "unknown-corrupt-or-symlink",
+      "input": "cases/unknown-corrupt-or-symlink",
+      "expect": "UNKNOWN",
+      "anchor_expect": "clean",
+      "anchor_expect_reason": "Constructed blind verifier ignores symlinks and corrupt mcp_config.json."
+    }
+  ],
+  "anchors": [
+    {
+      "kind": "constructed",
+      "origin": "scripts/mcp-drift.py",
+      "path": "anchors/constructed-always-current.py",
+      "sha256": "11ef9b65509e50f9bf074f6926f504e7961b63b4ed77a9a9e9b6e48364e6cdeb",
+      "why": "Constructed blind check always reports AGY_MCP: current without examining mcp_config.json, ownership, transport, or symlinks; delegates --agy-merge to real gate for the GOOD merge case."
+    }
+  ]
+}

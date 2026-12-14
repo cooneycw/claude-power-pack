@@ -18,7 +18,7 @@ from pathlib import Path
 #: HOST-SURFACE: none - transient private run artifacts under TMPDIR only.
 #: NEGATIVE-CONTROL: controls/cpp-mcp-state
 STEPS = {"second-opinion", "playwright", "tavily", "sequential-thinking", "browser-pool",
-         "codex-second-opinion", "codex-playwright"}
+         "codex-second-opinion", "codex-playwright", "agy-second-opinion", "agy-playwright"}
 OUTCOMES = {"installed", "already", "skipped", "declined", "FAILED", "unverified"}
 
 

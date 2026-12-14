@@ -214,3 +214,16 @@ recovery evidence for review. Owner installation/undo validation remains #1897.
 Shared updater enrollment is deferred to #1900. The drift reader remains a
 read-only file snapshot. Runtime effectiveness and host RPC/syscall acceptance
 stay unknown until their separate fixture observations execute.
+
+## Antigravity global MCP configuration (#1891)
+
+`scripts/mcp-drift.py --antigravity` (backed by `lib/antigravity_mcp.py`) manages
+CPP-owned MCP server keys inside `~/.gemini/config/mcp_config.json` using Option B
+key-scoped merges under `~/.gemini/config/.cpp-skill-install.lock`. Ownership
+digests and pre-adoption `0600` backups live under `~/.gemini/config/.cpp-managed/`.
+
+Foreign top-level keys and unrelated `mcpServers` entries are preserved untouched.
+Only measured `agy 1.5.30` transports (`stdio` and Streamable HTTP `serverUrl`)
+are accepted; legacy `/sse` and legacy `url` entries report `unsupported-transport`
+(exit 1). Static config fidelity (`current`, exit 0) never implies live server
+health; live health requires a separate nonce-backed JSON-RPC tool call.

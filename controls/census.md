@@ -75,7 +75,7 @@ resolve structurally; declared external subjects must remain explicit.
 | 46 | `install-drift.sh` | `INSTALL_DRIFT` | `/cpp:update`, `/cpp:status`, the SessionStart message | G |
 | 47 | `drift-detect.sh` | drift / none | `make drift-check`; the deploy path | G |
 | 48 | `bootstrap-check.sh` (`lib.cicd` bootstrap) | blocking checks exit 0; `controls/bootstrap-wrapper` checks unmet/satisfied blocking dependencies with the real wrapper/checker and names missing imports/PyYAML unavailable | `make bootstrap-check` invokes the wrapper; the runner deploy plan calls the Python module directly | G |
-| 49 | `mcp-drift.py` | orphaned infrastructure found / none | teardown | G |
+| 49 | `mcp-drift.py` (`controls/antigravity-mcp`) | orphaned Docker MCP infrastructure found / none + AGY key-scoped `~/.gemini/config/mcp_config.json` fidelity (`current` 0, `stale`/`unsupported-transport`/`hand-edited`/`unmanaged`/`absent` 1, `unknown` 4, `not-applicable` 5) | teardown & AGY MCP drift/merge readers; static config fidelity stays strictly separate from nonce-backed live health | G, X |
 | 50 | `branch-protection.sh check` | live protection matches posture, including app bindings (`controls/branch-protection-app-identity`, historical name-only anchor) and explicit declaration app intent before apply (`controls/branch-protection-app-declaration`, historical ambiguous-PUT anchor) | whether protection is re-applied (ADR 0004) | G |
 | 51 | `commands-mirror-sync.sh` | mirror drift | refresh of an out-of-repo command mirror | G |
 | 52 | `retired-surface-prune.py --check` | retired surfaces present / none | `make host-surfaces-check`; prune | G |
