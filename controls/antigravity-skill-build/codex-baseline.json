@@ -1720,10 +1720,10 @@
         420
       ],
       "candidate": [
-        "41da4e344e722d1e5d2cf9fe649d291b2ca10faa8b4b373c29928e01e903c46e",
+        "da006c6a790ebd1cea2d5d22752eb3093e8349ff5a02abb66b3e5226301da24a",
         420
       ],
-      "source_commit": "75eb18846eb8393b4baa96f4032957835e6945bd",
+      "source_commit": "baba08ea47600ea8660e5edf7f06c3676511f125",
       "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
     },
     "flow-auto/scripts/codex-child-env.sh": {
@@ -1774,10 +1774,10 @@
         493
       ],
       "candidate": [
-        "6607217a27c985eb50c82fa4cc01e6bf13a56caf817427eccd38b7329a0d884e",
+        "82ebc39a63a854d6ec2db105029a4070d3f28cb8d19bc3120981a2edf12f1420",
         493
       ],
-      "source_commit": "75eb18846eb8393b4baa96f4032957835e6945bd",
+      "source_commit": "baba08ea47600ea8660e5edf7f06c3676511f125",
       "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
     },
     "flow-auto/scripts/flow-finish-gate.sh": {
@@ -1918,10 +1918,10 @@
         420
       ],
       "candidate": [
-        "45e3b1c64f1320699ef91e99d78bb6f811de7fcd65a4a6dced17d7a447619938",
+        "a8fdf2c5ed695fe66ee3ff60a5152db8fae42bb43726199b77e89e3f5628d922",
         420
       ],
-      "source_commit": "75eb18846eb8393b4baa96f4032957835e6945bd",
+      "source_commit": "baba08ea47600ea8660e5edf7f06c3676511f125",
       "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
     },
     "flow-check/scripts/counter-model-codex-projection.json": {
@@ -1939,10 +1939,10 @@
         493
       ],
       "candidate": [
-        "6607217a27c985eb50c82fa4cc01e6bf13a56caf817427eccd38b7329a0d884e",
+        "82ebc39a63a854d6ec2db105029a4070d3f28cb8d19bc3120981a2edf12f1420",
         493
       ],
-      "source_commit": "75eb18846eb8393b4baa96f4032957835e6945bd",
+      "source_commit": "baba08ea47600ea8660e5edf7f06c3676511f125",
       "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
     },
     "flow-check/scripts/flow-finish-gate.sh": {
@@ -2074,10 +2074,10 @@
         420
       ],
       "candidate": [
-        "6538dbd2552e5c50768d1c37a4509583620307eaca69575886e841e61c6b9452",
+        "109b58227e866733784388cdde22e30e2829a15824590a3bf42b20ca51c445e1",
         420
       ],
-      "source_commit": "75eb18846eb8393b4baa96f4032957835e6945bd",
+      "source_commit": "baba08ea47600ea8660e5edf7f06c3676511f125",
       "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
     },
     "flow-doctor/scripts/counter-model-codex-projection.json": {
@@ -2092,10 +2092,10 @@
     "flow-doctor/scripts/counter-model-receipt.py": {
       "baseline": null,
       "candidate": [
-        "6607217a27c985eb50c82fa4cc01e6bf13a56caf817427eccd38b7329a0d884e",
+        "82ebc39a63a854d6ec2db105029a4070d3f28cb8d19bc3120981a2edf12f1420",
         493
       ],
-      "source_commit": "75eb18846eb8393b4baa96f4032957835e6945bd",
+      "source_commit": "baba08ea47600ea8660e5edf7f06c3676511f125",
       "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
     },
     "flow-doctor/scripts/flow-helpers-install.sh": {
@@ -2194,10 +2194,10 @@
         420
       ],
       "candidate": [
-        "8b585f670bd12b7853a3a6c45775fb8bda85714181e5c697434a71f00778f1fa",
+        "957765e54ebbc9b682d3d88a9db551c8865d3e533f99b626cca1521bdf003d70",
         420
       ],
-      "source_commit": "75eb18846eb8393b4baa96f4032957835e6945bd",
+      "source_commit": "baba08ea47600ea8660e5edf7f06c3676511f125",
       "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
     },
     "flow-finish/scripts/codex-skill-sync.py": {
@@ -2227,10 +2227,10 @@
         493
       ],
       "candidate": [
-        "6607217a27c985eb50c82fa4cc01e6bf13a56caf817427eccd38b7329a0d884e",
+        "82ebc39a63a854d6ec2db105029a4070d3f28cb8d19bc3120981a2edf12f1420",
         493
       ],
-      "source_commit": "75eb18846eb8393b4baa96f4032957835e6945bd",
+      "source_commit": "baba08ea47600ea8660e5edf7f06c3676511f125",
       "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
     },
     "flow-finish/scripts/flow-finish-gate.sh": {
@@ -2326,10 +2326,10 @@
         420
       ],
       "candidate": [
-        "db588327601f7f2deb69291d35c20b9dec4d991a7f11a7f29e849b40a59d984e",
+        "935521d150bf840d65c2f503c4c24e643e342d332eb4129a1f77bd6cc2a9e900",
         420
       ],
-      "source_commit": "75eb18846eb8393b4baa96f4032957835e6945bd",
+      "source_commit": "baba08ea47600ea8660e5edf7f06c3676511f125",
       "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
     },
     "flow-merge/scripts/counter-model-codex-projection.json": {
@@ -2347,10 +2347,10 @@
         493
       ],
       "candidate": [
-        "6607217a27c985eb50c82fa4cc01e6bf13a56caf817427eccd38b7329a0d884e",
+        "82ebc39a63a854d6ec2db105029a4070d3f28cb8d19bc3120981a2edf12f1420",
         493
       ],
-      "source_commit": "75eb18846eb8393b4baa96f4032957835e6945bd",
+      "source_commit": "baba08ea47600ea8660e5edf7f06c3676511f125",
       "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
     },
     "flow-merge/scripts/flow-finish-gate.sh": {
@@ -2527,10 +2527,10 @@
         420
       ],
       "candidate": [
-        "079a414df44ce3ea065a4cfa2d22777b7af08077a3d0a0400246942ce6b22b23",
+        "4924c18e29d721da8ceb692f79e7bd008e96f2195f6b54bff3a52ebe6d2d01fc",
         420
       ],
-      "source_commit": "75eb18846eb8393b4baa96f4032957835e6945bd",
+      "source_commit": "baba08ea47600ea8660e5edf7f06c3676511f125",
       "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
     },
     "flow-repair/scripts/codex-auto-run.sh": {
@@ -2563,10 +2563,10 @@
     "flow-repair/scripts/counter-model-receipt.py": {
       "baseline": null,
       "candidate": [
-        "6607217a27c985eb50c82fa4cc01e6bf13a56caf817427eccd38b7329a0d884e",
+        "82ebc39a63a854d6ec2db105029a4070d3f28cb8d19bc3120981a2edf12f1420",
         493
       ],
-      "source_commit": "75eb18846eb8393b4baa96f4032957835e6945bd",
+      "source_commit": "baba08ea47600ea8660e5edf7f06c3676511f125",
       "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
     },
     "flow-repair/scripts/flow-helpers-install.sh": {
@@ -2731,10 +2731,10 @@
         420
       ],
       "candidate": [
-        "fb00f5ae8169994a830c966e9c4c7d934bf4cebc9242f2e33ac25a159edd3309",
+        "04d18eea5d1676631e64f09d4dc8d0cdbac9243daf1175b7f0afd0bb4d4017fd",
         420
       ],
-      "source_commit": "75eb18846eb8393b4baa96f4032957835e6945bd",
+      "source_commit": "baba08ea47600ea8660e5edf7f06c3676511f125",
       "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
     },
     "monthly-create/scripts/counter-model-codex-projection.json": {
@@ -2749,10 +2749,10 @@
     "monthly-create/scripts/counter-model-receipt.py": {
       "baseline": null,
       "candidate": [
-        "6607217a27c985eb50c82fa4cc01e6bf13a56caf817427eccd38b7329a0d884e",
+        "82ebc39a63a854d6ec2db105029a4070d3f28cb8d19bc3120981a2edf12f1420",
         493
       ],
-      "source_commit": "75eb18846eb8393b4baa96f4032957835e6945bd",
+      "source_commit": "baba08ea47600ea8660e5edf7f06c3676511f125",
       "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
     },
     "monthly-create/scripts/review-yield-report.py": {
