@@ -1813,7 +1813,7 @@ def _adapter(args: argparse.Namespace, role: str) -> tuple[list[str], dict, list
         *sorted(registry.selector_kinds()),
     )))
     selectors = [(kind, getattr(args, f"{role}_{kind}", None)) for kind in selector_order]
-    selected: list[tuple[str, Any]] = []
+    selected: list[tuple[str, object]] = []
     for kind, value in selectors:
         if value is None:
             continue
