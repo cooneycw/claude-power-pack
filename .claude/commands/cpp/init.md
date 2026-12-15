@@ -2648,6 +2648,7 @@ else
   case "$COPILOT_ENDPOINT" in
     "COPILOT_ENDPOINT: https "*|"COPILOT_ENDPOINT: loopback "*)
       python3 "$HOME/.claude/scripts/copilot-run.py" status >/dev/null 2>&1 && COPILOT_STATUS=installed ;;
+    "COPILOT_ENDPOINT: unset") ;;
     *) printf 'COPILOT_ENDPOINT_CONFIRM: ask before probing %s\n' "${COPILOT_ENDPOINT#COPILOT_ENDPOINT: * }" ;;
   esac
   STEP_RESULTS_JSON=$(cpp_step_merge copilot-gateway already copilot-status "$COPILOT_STATUS") || exit 1

@@ -211,3 +211,13 @@ def test_copilot_canaries_never_reach_probe_output_or_receipt(tmp_path):
     seen += write.stdout + write.stderr + (project / ".claude/cpp-install.json").read_text()
     for canary in (URL_CANARY, QUERY_CANARY, TOKEN_CANARY):
         assert canary not in seen
+
+
+def test_init_copilot_block_with_an_empty_base_url_skips_status_without_asking(tmp_path):
+    env, calls = _copilot_block_env(tmp_path, "")
+    result = _run_copilot_block(env)
+    output = result.stdout + result.stderr
+    assert result.returncode == 0, output
+    assert not calls.exists()
+    assert "COPILOT_ENDPOINT_CONFIRM" not in output
+    assert '"copilot-status", "outcome": "skipped"' in output

@@ -5,6 +5,11 @@
 # #1811 executable gate step: spec-context adds 99 words per driver.
 # Owner ruling: https://github.com/cooneycw/claude-power-pack/issues/1811#issuecomment-7065030917
 # Existing headroom absorbs 20/22/22 words; caps rise 79/77/77 to exact new counts.
+# #2111 makes every harness an optional, evidence-backed choice in cpp/init.md: an agy-cli
+# probe and status step, a Copilot Execution section with its endpoint guard, the absent
+# outcome rule, two disclosure rows and presets 8/9 (+362 words; the probe logic itself
+# lives in scripts/cpp-harness-probe.py). cpp/help.md lists the two presets (+17).
+# Caps rise to the exact new counts. Other caps unchanged.
 # Word budgets for command documents (issue #1669). One document per line:
 # <words><TAB><path under .claude/commands>. Checked by
 # `make command-docs-budget-check` (scripts/check-claude-md-budget.py --commands).
@@ -95,8 +100,8 @@
 537	codex/status.md
 786	cpp/dockers.md
 220	cpp/happy-check.md
-1148	cpp/help.md
-19467	cpp/init.md
+1165	cpp/help.md
+19829	cpp/init.md
 206	cpp/load-best-practices.md
 245	cpp/load-mcp-docs.md
 3817	cpp/status.md
