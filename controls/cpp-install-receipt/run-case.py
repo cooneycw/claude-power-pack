@@ -248,7 +248,8 @@ def run(gate: Path, case: Path) -> int:
                      "agy-absent precondition: agy presence on the writer's PATH")
         result = subprocess.run(
             ["bash", "-c", script], cwd=project, capture_output=True, text=True, timeout=15,
-            env=dict(os.environ, PATH=run_path, CPP_MCP_RUN_DIR=run_paths[0], CPP_RECEIPT_CONTROL_GATE=str(command_gate),
+            env=dict(os.environ, PATH=run_path, CPP_MCP_RUN_DIR=run_paths[0],
+                     CPP_RECEIPT_CONTROL_GATE=str(command_gate),
                      CPP_RECEIPT_CONTROL_REVISION=REVISION,
                      CPP_CAPABILITIES_JSON=json.dumps(capabilities), PROFILE_NAME="not-selected",
                      PERMISSION_REPORT="{}",

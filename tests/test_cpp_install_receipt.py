@@ -540,7 +540,8 @@ def test_presets_8_and_9_require_the_probe_backed_step():
 def test_preset_9_cannot_complete_on_an_absent_claim_while_the_gateway_is_set(tmp_path):
     env = _harness_env(tmp_path, "copilot", True)
     plan = _module().capability_plan(preset=9)
-    steps = [{"step": s, "outcome": "absent" if s == "copilot-gateway" else "installed"} for s in plan["required_steps"]]
+    steps = [{"step": s, "outcome": "absent" if s == "copilot-gateway" else "installed"}
+             for s in plan["required_steps"]]
     project = tmp_path / "project"
     write = subprocess.run(  # binary-guard: allow explicit --revision bypasses git
         [sys.executable, str(HELPER), "write", "--project-dir", str(project), "--revision", REVISION,
