@@ -1712,6 +1712,23 @@ def test_rate_limit_info_refuses_text_outside_named_status_keys(info):
     assert "RL-SECRET" not in str(exc.value)
 
 
+def test_parse_stream_refuses_an_unknown_event_type():
+    """#2105 pass 3 red case: widening the allow-list to rate_limit_event admits nothing else."""
+    raw = _stream(INIT, ASST_OK, {"type": "unknown_event", "session_id": "11111111-2222-3333-4444-555555555555"},
+                  RES_OK)
+    with pytest.raises(claude_run.Refused, match="unrecognised event"):
+        claude_run.parse_stream(raw)
+
+
+def test_parse_stream_refuses_a_whitespace_rate_limit_uuid():
+    raw = _stream(INIT, ASST_OK, {
+        "type": "rate_limit_event", "rate_limit_info": {"status": "allowed"},
+        "session_id": "11111111-2222-3333-4444-555555555555", "uuid": "   ",
+    }, RES_OK)
+    with pytest.raises(claude_run.Refused, match="malformed uuid"):
+        claude_run.parse_stream(raw)
+
+
 def test_rate_limit_info_depth_limit_is_three():
     """#2105 pass 3: the same token leaf is accepted at depth 3 and refused at depth 4,
     so only the depth limit separates the two."""
