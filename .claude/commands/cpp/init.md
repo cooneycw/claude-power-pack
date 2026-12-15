@@ -3075,13 +3075,17 @@ import json, sys
 off = json.load(sys.stdin)
 if not isinstance(off, list): raise ValueError("offered steps must be an array")
 caps = json.loads(sys.argv[1] or "[]")
-obs_ids = {json.loads(v).get("step") for v in sys.argv[2:]}
+obs_ids = {json.loads(v).get("step") for v in sys.argv[3:]}
 if isinstance(caps, list) and ({"mcp", "antigravity"} & set(caps)) and obs_ids & {"agy-second-opinion", "agy-playwright"}:
     off += [s for s in ("agy-second-opinion", "agy-playwright") if s not in off]
 if isinstance(caps, list) and ({"mcp", "qwen"} & set(caps)) and obs_ids & {"qwen-second-opinion", "qwen-playwright"}:
     off += [s for s in ("qwen-second-opinion", "qwen-playwright") if s not in off]
+seen = {r.get("step") for r in json.loads(sys.argv[2] or "[]") if isinstance(r, dict)}
+for cap, step in (("antigravity", "agy-status"), ("copilot", "copilot-status"), ("qwen", "qwen-status"), ("gemma", "gemma-status")):
+    if isinstance(caps, list) and cap in caps and step in seen and step not in off:
+        off.append(step)
 print(json.dumps(off))
-' "${CPP_CAPABILITIES_JSON:-[]}" "${CPP_MCP_RESULTS[@]}"); then
+' "${CPP_CAPABILITIES_JSON:-[]}" "$STEP_RESULTS_JSON" "${CPP_MCP_RESULTS[@]}"); then
   :
 else
   echo "CPP Installation Incomplete"

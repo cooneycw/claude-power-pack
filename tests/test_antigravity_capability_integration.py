@@ -164,7 +164,7 @@ def test_antigravity_two_shell_roundtrip_and_claude_md_only_change_keeps_skills_
         text=True, timeout=15,
     ))
     assert plan["capabilities"] == ["commands", "antigravity"]
-    assert plan["required_steps"] == ["commands", "stash-guard", "agy-skills", "agy-global-rules"]
+    assert plan["required_steps"] == ["commands", "stash-guard", "agy-cli", "agy-skills", "agy-global-rules"]
     base_steps = [
         {"step": "commands", "outcome": "installed", "exit_code": 0},
         {"step": "stash-guard", "outcome": "already", "exit_code": 0},

@@ -326,7 +326,7 @@ def test_antigravity_resolves_commands_dependency_without_scripts_mcp_or_cicd():
     assert plan["requested"] == ["antigravity"]
     assert plan["capabilities"] == ["commands", "antigravity"]
     assert plan["sections"] == ["commands", "antigravity"]
-    assert plan["required_steps"] == ["commands", "stash-guard", "agy-skills", "agy-global-rules"]
+    assert plan["required_steps"] == ["commands", "stash-guard", "agy-cli", "agy-skills", "agy-global-rules"]
     assert set(plan["allowed_steps"]) == {
         "commands",
         "stash-guard",
