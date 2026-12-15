@@ -232,7 +232,7 @@ def test_registered_control_keeps_its_bad_and_repaired_cases():
     """The control's end-to-end PASS - every bad case BAD and missed by the
     blind anchor, every repaired case GOOD - is the maintained
     `negative-controls` gate's job (#2041). This pins that it stays registered
-    on this script and still declares exactly its twelve cases, each with its
+    on this script and still declares exactly its cases, each with its
     expectation and its own `cases/<name>` input."""
     assert_structure("controls/cpp-install-receipt", "scripts/cpp-install-receipt.py", good_signal=True, cases={
         **dict.fromkeys(("bad-nonzero", "bad-missing-offered", "bad-old-green-write-fails",
@@ -240,10 +240,10 @@ def test_registered_control_keeps_its_bad_and_repaired_cases():
                          "bad-antigravity-missing-dependency", "bad-antigravity-missing-step",
                          "bad-antigravity-missing-reference", "bad-qwen-incomplete",
                          "bad-qwen-missing-dependency", "bad-qwen-missing-step",
-                         "bad-qwen-missing-reference"), "BAD"),
+                         "bad-qwen-missing-reference", "bad-claimed-absent-agy"), "BAD"),
         **dict.fromkeys(("good-complete", "good-declined", "good-repaired-nonzero", "good-repaired-offered",
                          "good-repaired-write", "good-repaired-summary", "good-repaired-antigravity",
-                         "good-repaired-qwen"), "GOOD"),
+                         "good-repaired-qwen", "good-absent-agy"), "GOOD"),
         **dict.fromkeys(("unknown-absent", "unknown-invalid"), "UNKNOWN"),
     })
 

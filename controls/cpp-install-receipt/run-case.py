@@ -42,6 +42,23 @@ def _real_plan(requested: list[str]) -> dict:
     return json.loads(proc.stdout)
 
 
+def _absent_rows_ok(path: Path, observations: list[dict]) -> bool:
+    """The BAD agy-absent case is attributed to the CLI row itself (#2111
+    review): agy-cli persists FAILED with no probe evidence and every other
+    step keeps its observed outcome, so an unrelated failure cannot satisfy
+    BAD. GOOD is not row-checked here: the constructed blind anchor writes no
+    rows and must still agree on GOOD; the absent row and its probe line are
+    pinned by tests/test_cpp_install_receipt.py."""
+    try:
+        rows = {row["step"]: row for row in json.loads(path.read_text())["steps"]}
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+    cli = rows.get("agy-cli", {})
+    return (cli.get("outcome") == "FAILED" and "probe" not in cli
+            and all(rows.get(o["step"], {}).get("outcome") == o["outcome"]
+                    for o in observations if o["step"] != "agy-cli"))
+
+
 def run(gate: Path, case: Path) -> int:
     specification = json.loads((case / "case.json").read_text())
     scenario = specification["scenario"]
@@ -299,6 +316,9 @@ def run(gate: Path, case: Path) -> int:
                 )
                 if st.returncode != 1 or expected_diag not in st.stdout:
                     print(f"CPP_INSTALL_CONTROL: unknown - unexpected status output (exit {st.returncode})")
+                    return 2
+                if scenario == "agy-absent" and not _absent_rows_ok(path, observations):
+                    print("CPP_INSTALL_CONTROL: unknown - failure not attributed to the agy-cli absent claim")
                     return 2
             return 1
         print("CPP_INSTALL_CONTROL: unknown - no final summary")

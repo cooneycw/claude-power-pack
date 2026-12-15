@@ -30,13 +30,13 @@ PINS = {
 SIGNAL_PINS = {
     **dict.fromkeys(("good-complete", "good-declined", "good-repaired-nonzero", "good-repaired-offered",
                      "good-repaired-write", "good-repaired-summary", "good-repaired-antigravity",
-                     "good-repaired-qwen"), "GOOD"),
+                     "good-repaired-qwen", "good-absent-agy"), "GOOD"),
     **dict.fromkeys(("bad-nonzero", "bad-missing-offered", "bad-old-green-write-fails",
                      "bad-summary-read", "bad-antigravity-incomplete",
                      "bad-antigravity-missing-dependency", "bad-antigravity-missing-step",
                      "bad-antigravity-missing-reference", "bad-qwen-incomplete",
                      "bad-qwen-missing-dependency", "bad-qwen-missing-step",
-                     "bad-qwen-missing-reference"), "BAD"),
+                     "bad-qwen-missing-reference", "bad-claimed-absent-agy"), "BAD"),
     **dict.fromkeys(("unknown-absent", "unknown-invalid"), "UNKNOWN"),
 }
 
