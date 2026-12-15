@@ -11,7 +11,6 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
-import time
 from pathlib import Path
 
 import pytest
@@ -46,20 +45,27 @@ def _fixture_repo(root: Path) -> str:
 
 
 def _slow_checkout_shim(bin_dir: Path) -> Path:
+    """A `git` that sleeps before `checkout` and records the delay it really took.
+
+    Paths reach the shim through the environment, never through its source.
+    """
     bin_dir.mkdir()
-    marker = bin_dir / "checkout-delayed"
     shim = bin_dir / "git"
     shim.write_text(
         "#!" + str(BASH) + "\n"
         "for a in \"$@\"; do\n"
         "  if [ \"$a\" = checkout ]; then\n"
-        f"    : > \"{marker}\"; sleep \"$SLOW_CHECKOUT_SECONDS\"; break\n"
+        "    [ -n \"$EPOCHREALTIME\" ] || exit 98\n"
+        "    start=$EPOCHREALTIME\n"
+        "    sleep \"$SLOW_CHECKOUT_SECONDS\" || exit 97\n"
+        "    printf '%s %s\\n' \"$start\" \"$EPOCHREALTIME\" > \"$SLOW_CHECKOUT_MARKER\"\n"
+        "    break\n"
         "  fi\n"
         "done\n"
-        f"exec \"{GIT}\" \"$@\"\n"
+        "exec \"$SLOW_CHECKOUT_REAL_GIT\" \"$@\"\n"
     )
     shim.chmod(0o755)
-    return marker
+    return bin_dir / "checkout-delay"
 
 
 def test_pinned_source_survives_a_checkout_slower_than_ten_seconds(tmp_path: Path, monkeypatch) -> None:
@@ -68,15 +74,18 @@ def test_pinned_source_survives_a_checkout_slower_than_ten_seconds(tmp_path: Pat
     marker = _slow_checkout_shim(tmp_path / "bin")
     monkeypatch.setenv("PATH", f"{tmp_path / 'bin'}{os.pathsep}{os.environ['PATH']}")
     monkeypatch.setenv("SLOW_CHECKOUT_SECONDS", str(SLOW_CHECKOUT_SECONDS))
+    monkeypatch.setenv("SLOW_CHECKOUT_MARKER", str(marker))
+    monkeypatch.setenv("SLOW_CHECKOUT_REAL_GIT", str(GIT))
     assert shutil.which("git") == str(tmp_path / "bin" / "git"), "precondition: the shim is the git on PATH"
+    assert not marker.exists()
 
-    started = time.monotonic()
     with pinned_source(source) as revision:
-        elapsed = time.monotonic() - started
         assert marker.exists(), "precondition: the snapshot checkout went through the shim"
-        assert elapsed > FORMER_BOUND_SECONDS, (
-            f"precondition: the checkout was really delayed past the former {FORMER_BOUND_SECONDS} s bound "
-            f"({elapsed:.1f}s)"
+        start, end = (float(value) for value in marker.read_text().split())
+        delayed = end - start
+        assert delayed > FORMER_BOUND_SECONDS, (
+            f"precondition: the checkout itself was delayed past the former {FORMER_BOUND_SECONDS} s bound "
+            f"({delayed:.1f}s)"
         )
         assert revision.commit == commit
         assert (revision.snapshot_root / "README.md").read_text() == "fixture\n"
