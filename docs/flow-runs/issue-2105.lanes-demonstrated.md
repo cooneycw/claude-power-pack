@@ -1,0 +1,32 @@
+# Lanes demonstrated - issue #2105
+
+The implementation commits (2c2bc489, d380ad7a) are an Antigravity (Gemini)
+session's; the review-fix commits after the plan record are a Claude session's.
+Live rows were measured against claude 2.1.322 on the code after the second
+counter-model pass (shape allowlist for `rate_limit_info`). No credential,
+account, host name or answer text is recorded here; values are recorded as
+their types.
+
+<!-- lanes-demonstrated run=a77554e79ccf4945a2e2d3b3f36d3e53 plan=b24dad7b02eed2df5ac97fff0fface4058a8186f978166d04bdeeab9e0a8e055 -->
+
+| Lane | What was demonstrated |
+|---|---|
+| Checkout | passed - linked worktree: the `good-rate-limit-event` control case runs with `linked_worktree: true` and an emission witness (`expect_rate_limit_events: 1`); with its frames removed the case reports ERROR, not GOOD. The live `ask` below also ran from a linked worktree. Main checkout: not covered (no install path changes). |
+| Harness | passed - Claude install: live `claude-run.py ask --root .` exited 0 (`CLAUDE_RUN: answered; model claude/claude-opus-5-5; provenance stream-verified`, tools `Read DONE`), and `claude-run.py validate` on that packet exited 0 (`CLAUDE_RUN: valid`). A direct `claude -p --output-format stream-json --verbose` run of the same CLI emitted `system x4, assistant, rate_limit_event, result`; the event's keys were `rate_limit_info, session_id, type, uuid` and its info shape was `status:str, resetsAt:int, rateLimitType:str, overageStatus:str, overageDisabledReason:str, isUsingOverage:bool, unifiedWindows:{seven_day:{utilization:float, resetsAt:int, status:str}}`, which `_rate_limit_info_ok` accepts. Codex install: not covered - no skill text changes. |
+| Toolchain version | passed - the host's installed Python and uv ran `tests/test_claude_run.py` (87 passed) and the `claude-run` negative control (PASS). CI's pinned uv and Python: not covered until PR CI. |
+| Run location | passed - every command above was invoked from the CPP root of the linked worktree. Another directory: not covered (no path resolution changes). |
+
+## Readers of the changed output
+
+Searched with `grep -rln "parse_stream\|stream_violations\|claude_run\b\|claude-run.py"` over `scripts/ lib/ tests/ controls/ .claude/commands/`; it finds the known readers `scripts/claude-run.py` and the two `/claude:*` command documents. The hits in `lib/agy_run.py`, `lib/qwen_run.py` and `lib/host_update/probe_native.py` are their own same-named parsers and do not import `claude_run`.
+
+| Reader | Answer |
+|---|---|
+| Reader: `_judge()` / `stream_violations()` in `lib/claude_run.py` (consume the parser's tool facts) | tested against real output - `test_parse_stream_omitted_tool_result_is_error_defaults_to_done` feeds `parse_stream` facts to `stream_violations` (Read passes, Bash violates) |
+| Reader: `validate_packet()` and the `claude-run.py` CLI (`ask`, `validate`) | tested against real output - the live `ask` and `validate` rows above; the `claude-run` control drives the real CLI against the fake |
+| Reader: `/claude:ask` and `/claude:code_review` command documents (branch on `CLAUDE_RUN:` answered/refused) | reader unchanged - the verdict lines and exit codes are the same; only which streams reach `answered` widened |
+| Reader: `controls/claude-run/run-case.py` | tested against real output - the control runs the real runner; its new emission witness is shown failing with zero frames |
+| Reader: `scripts/flow-helpers-install.sh` (bundles `lib/claude_run.py` and checks `claude_run.MANIFEST.sha256`) | tested against real output - `tests/test_claude_run.py` installs the bundle and checks the re-pinned digest |
+| Reader: `scripts/codex-skill-sync.py`, `tests/test_antigravity_codex_parity.py` (codex baseline attribution of the changed bundle) | not covered here - re-attributed in `controls/antigravity-skill-build/codex-baseline.json`; the antigravity-skill-build control and parity test run at the finish gate |
+| Reader: `tests/test_host_update_command.py` (host update copies the bundle) | reader unchanged - it copies the file by name; passes under umask 022 |
+| Reader: `tests/test_helper_exit_line.py` (the `CLAUDE_RUN_EXIT=` line) | reader unchanged - the exit line is not touched |

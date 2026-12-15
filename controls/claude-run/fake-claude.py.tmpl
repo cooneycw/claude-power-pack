@@ -167,6 +167,11 @@ for rl in scenario.get("rate_limit_events", []):
     if ev.get("session_id") == "@session_id":
         ev["session_id"] = session_id
     emit(ev)
+    # Emission witness: run-case.py checks expect_rate_limit_events against it,
+    # so a positive case cannot pass with its rate-limit frames removed.
+    witness = here / "rate-limit-emitted.json"
+    count = json.loads(witness.read_text())["count"] if witness.exists() else 0
+    witness.write_text(json.dumps({{"count": count + 1}}))
 
 if not scenario.get("omit_result"):
     res_obj = {{

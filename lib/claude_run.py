@@ -261,26 +261,32 @@ class RunResult:
     stderr: str
 
 
-# rate_limit_info is metadata: string keys, scalar leaves, dicts nested at most
-# RATE_LIMIT_INFO_MAX_DEPTH deep (live claude 2.1.322 nests unifiedWindows.<window>),
-# no lists, and no key that names a message, content or tool payload (#2105).
+# rate_limit_info is metadata, checked by shape rather than by a list of payload
+# names (#2105): identifier keys, dicts nested at most RATE_LIMIT_INFO_MAX_DEPTH
+# deep (live claude 2.1.322 nests unifiedWindows.<window>), no lists, numeric,
+# boolean or null leaves under any key, and string leaves only under the named
+# status keys, as short tokens. Text under any other key - content, thinking,
+# data or a name nobody listed - is refused without being named here.
 RATE_LIMIT_INFO_MAX_DEPTH = 3
-RATE_LIMIT_INFO_FORBIDDEN_KEYS = frozenset({
-    "message", "content", "text", "type", "role", "tool_use", "tool_result",
-    "server_tool_use", "input", "name", "id", "tool_use_id",
+RATE_LIMIT_INFO_TEXT_KEYS = frozenset({
+    "status", "rateLimitType", "overageStatus", "overageDisabledReason",
 })
+_RATE_LIMIT_KEY_RE = re.compile(r"\A[A-Za-z][A-Za-z0-9_]{0,63}\Z")
 
 
 def _rate_limit_info_ok(value: object, depth: int = 1) -> bool:
     if not isinstance(value, dict) or depth > RATE_LIMIT_INFO_MAX_DEPTH:
         return False
     for key, item in value.items():
-        if not isinstance(key, str) or key in RATE_LIMIT_INFO_FORBIDDEN_KEYS:
+        if not isinstance(key, str) or not _RATE_LIMIT_KEY_RE.fullmatch(key):
             return False
         if isinstance(item, dict):
             if not _rate_limit_info_ok(item, depth + 1):
                 return False
-        elif item is not None and type(item) not in (str, int, float, bool):
+        elif isinstance(item, str):
+            if key not in RATE_LIMIT_INFO_TEXT_KEYS or not _SAFE_TOKEN_RE.fullmatch(item):
+                return False
+        elif item is not None and type(item) not in (int, float, bool):
             return False
     return True
 

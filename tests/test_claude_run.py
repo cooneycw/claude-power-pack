@@ -1549,7 +1549,7 @@ def test_parse_stream_accepts_valid_rate_limit_event():
         (
             {
                 "type": "rate_limit_event",
-                "rate_limit_info": {"status": "allowed", "secret": "RL-SECRET-MISMATCH"},
+                "rate_limit_info": {"status": "RL-SECRET-MISMATCH"},
                 "session_id": "99999999-2222-3333-4444-555555555555",
                 "uuid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
             },
@@ -1575,7 +1575,7 @@ def test_parse_stream_accepts_valid_rate_limit_event():
         (
             {
                 "type": "rate_limit_event",
-                "rate_limit_info": {"status": "allowed", "secret": "RL-SECRET-BAD-UUID"},
+                "rate_limit_info": {"status": "RL-SECRET-BAD-UUID"},
                 "session_id": "11111111-2222-3333-4444-555555555555",
                 "uuid": "",
             },
@@ -1584,7 +1584,7 @@ def test_parse_stream_accepts_valid_rate_limit_event():
         (
             {
                 "type": "rate_limit_event",
-                "rate_limit_info": {"status": "allowed", "secret": "RL-SECRET-TOOL"},
+                "rate_limit_info": {"status": "RL-SECRET-TOOL"},
                 "session_id": "11111111-2222-3333-4444-555555555555",
                 "uuid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
                 "message": {"role": "assistant", "content": [{"type": "tool_use", "name": "Bash"}]},
@@ -1594,7 +1594,7 @@ def test_parse_stream_accepts_valid_rate_limit_event():
         (
             {
                 "type": "rate_limit_event",
-                "rate_limit_info": {"status": "allowed", "secret": "RL-SECRET-EXTRA"},
+                "rate_limit_info": {"status": "RL-SECRET-EXTRA"},
                 "session_id": "11111111-2222-3333-4444-555555555555",
                 "uuid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
                 "content": [{"type": "text", "text": "smuggled"}],
@@ -1604,7 +1604,7 @@ def test_parse_stream_accepts_valid_rate_limit_event():
         (
             {
                 "type": "rate_limit_event",
-                "rate_limit_info": {"status": "allowed", "secret": "RL-SECRET-NO-UUID"},
+                "rate_limit_info": {"status": "RL-SECRET-NO-UUID"},
                 "session_id": "11111111-2222-3333-4444-555555555555",
             },
             "RL-SECRET-NO-UUID",
@@ -1655,6 +1655,42 @@ def test_parse_stream_refuses_malformed_or_smuggled_rate_limit_event(bad_event, 
         claude_run.parse_stream(raw)
     if secret_marker is not None:
         assert secret_marker not in str(exc.value)
+
+
+def _rate_limit_stream(info):
+    return _stream(INIT, ASST_OK, {
+        "type": "rate_limit_event", "rate_limit_info": info,
+        "session_id": "11111111-2222-3333-4444-555555555555",
+        "uuid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+    }, RES_OK)
+
+
+@pytest.mark.parametrize(
+    "info",
+    [
+        {"status": "allowed", "content": "RL-SECRET-CONTENT"},
+        {"status": "allowed", "thinking": "RL-SECRET-THINKING"},
+        {"status": "allowed", "data": "RL-SECRET-DATA"},
+        {"status": "allowed", "unreviewedField": "RL-SECRET-UNNAMED"},
+        {"status": "allowed", "unifiedWindows": {"w": {"tool_result": "RL-SECRET-NESTED"}}},
+        {"status": "RL-SECRET text with spaces"},
+        {"status": "allowed", "RL-SECRET key": 1},
+    ],
+)
+def test_rate_limit_info_refuses_text_outside_named_status_keys(info):
+    """#2105 pass 2: each case is otherwise valid metadata, so only the shape allowlist can refuse it."""
+    with pytest.raises(claude_run.Refused) as exc:
+        claude_run.parse_stream(_rate_limit_stream(info))
+    assert "malformed rate_limit_info" in str(exc.value)
+    assert "RL-SECRET" not in str(exc.value)
+
+
+def test_rate_limit_info_tolerates_new_numeric_and_boolean_fields():
+    """A CLI that adds a counter or flag is not refused; only text is held to the status keys."""
+    info = {"status": "allowed", "newCounter": 3, "newRatio": 0.5, "newFlag": True, "newNull": None,
+            "unifiedWindows": {"one_day": {"utilization": 0.1, "status": "allowed_warning"}}}
+    facts = claude_run.parse_stream(_rate_limit_stream(info))
+    assert facts["session_id"] == "11111111-2222-3333-4444-555555555555"
 
 
 def test_dot_git_fixture_file_does_not_hide_subdir_mode_change(repo, tmp_path):
