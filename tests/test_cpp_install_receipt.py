@@ -342,3 +342,212 @@ def test_selected_antigravity_with_incomplete_required_step_cannot_be_complete(t
     assert status.returncode == 1
     expected_status = "receipt says failed" if incomplete_outcome == "FAILED" else "receipt incomplete"
     assert expected_status in status.stdout
+
+
+# --- #2111: evidence-backed `absent` for harness CLI/gateway steps -------------------------
+
+# capability -> (its CLI/gateway step, the binary the writer's probe looks for, probe absent label)
+HARNESS_STEPS = {
+    "codex": ("codex-cli", "codex", "codex"),
+    "qwen": ("qwen-cli", "qwen", "qwen"),
+    "gemma": ("gemma-cli", "opencode", "opencode"),
+    "antigravity": ("agy-cli", "agy", "agy"),
+    "copilot": ("copilot-gateway", "claude", "copilot-gateway"),
+}
+
+
+def _plan(capability):
+    result = subprocess.run(  # binary-guard: allow plan is a pure helper call
+        [sys.executable, str(HELPER), "plan", "--capabilities", json.dumps([capability])],
+        capture_output=True, text=True, timeout=10,
+    )
+    assert result.returncode == 0, result.stdout
+    return json.loads(result.stdout)
+
+
+def _harness_env(tmp_path, capability, present):
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir(exist_ok=True)
+    env = {"PATH": str(bin_dir), "HOME": str(tmp_path / "home"), "LANG": "C.UTF-8"}
+    binary = HARNESS_STEPS[capability][1]
+    if present:
+        (bin_dir / binary).write_text("#!/bin/sh\necho 1.0.0\n")
+        (bin_dir / binary).chmod(0o755)
+        if capability == "copilot":
+            env.update(ANTHROPIC_BASE_URL="https://gw.example.invalid", ANTHROPIC_AUTH_TOKEN="x")
+    assert (bin_dir / binary).exists() is present, "precondition: harness presence on the writer's PATH"
+    return env
+
+
+def _write_harness(tmp_path, capability, overrides, env):
+    plan = _plan(capability)
+    steps = [{"step": step, "outcome": overrides.get(step, "installed")} for step in plan["required_steps"]]
+    project = tmp_path / "project"
+    write = subprocess.run(  # binary-guard: allow explicit --revision bypasses git
+        [sys.executable, str(HELPER), "write", "--project-dir", str(project), "--revision", REVISION,
+         "--capabilities", json.dumps([capability]), "--profile", "Standard",
+         "--offered-steps", json.dumps([item["step"] for item in steps])],
+        input=json.dumps(steps), env=env, capture_output=True, text=True, timeout=20,
+    )
+    return write, project
+
+
+def _summary(project):
+    return run(project, "summary")
+
+
+@pytest.mark.parametrize("capability", sorted(HARNESS_STEPS))
+def test_absent_harness_with_no_binary_on_writer_path_completes_as_absent(tmp_path, capability):
+    """G1: absent is a supported outcome only when the writer's own probe agrees."""
+    cli = HARNESS_STEPS[capability][0]
+    plan = _plan(capability)
+    own = [s for s in plan["required_steps"] if s != cli and s in _module().CAPABILITY_REQUIRED[capability]]
+    overrides = {cli: "absent", **{step: "skipped" for step in own}}
+    write, project = _write_harness(tmp_path, capability, overrides, _harness_env(tmp_path, capability, False))
+    assert write.returncode == 0, write.stdout + write.stderr
+    receipt = json.loads((project / ".claude/cpp-install.json").read_text())
+    row = next(item for item in receipt["steps"] if item["step"] == cli)
+    assert row["outcome"] == "absent"
+    assert row["probe"] == f"HARNESS_PROBE: absent {HARNESS_STEPS[capability][2]}"
+    summary = _summary(project)
+    assert summary.returncode == 0, summary.stdout
+    assert f"{capability}: absent (supported)" in summary.stdout
+
+
+@pytest.mark.parametrize("capability", sorted(HARNESS_STEPS))
+def test_claimed_absent_with_the_binary_on_writer_path_is_failed(tmp_path, capability):
+    """R1: a self-asserted absent is overruled by the writer's own probe."""
+    cli = HARNESS_STEPS[capability][0]
+    own = [s for s in _module().CAPABILITY_REQUIRED[capability] if s != cli]
+    overrides = {cli: "absent", **{step: "skipped" for step in own}}
+    write, project = _write_harness(tmp_path, capability, overrides, _harness_env(tmp_path, capability, True))
+    assert write.returncode == 0, write.stdout + write.stderr
+    receipt = json.loads((project / ".claude/cpp-install.json").read_text())
+    row = next(item for item in receipt["steps"] if item["step"] == cli)
+    assert row["outcome"] == "FAILED" and "probe" not in row
+    summary = _summary(project)
+    assert summary.returncode != 0 and "CPP Installation Complete" not in summary.stdout
+
+
+def test_absent_on_a_step_outside_the_closed_list_is_rejected(tmp_path):
+    write, project = _write_harness(tmp_path, "antigravity", {"agy-skills": "absent"},
+                                    _harness_env(tmp_path, "antigravity", False))
+    assert write.returncode != 0
+    assert "receipt write FAILED" in write.stdout
+    assert not (project / ".claude/cpp-install.json").exists()
+
+
+def test_absent_probe_line_must_name_that_steps_harness(tmp_path):
+    """Steward note 1: agy-cli carrying codex's absent line is not evidence for agy."""
+    write, project = _write_harness(tmp_path, "antigravity",
+                                    {"agy-cli": "absent", "agy-skills": "skipped", "agy-global-rules": "skipped"},
+                                    _harness_env(tmp_path, "antigravity", False))
+    assert write.returncode == 0, write.stdout
+    path = project / ".claude/cpp-install.json"
+    receipt = json.loads(path.read_text())
+    row = next(item for item in receipt["steps"] if item["step"] == "agy-cli")
+    assert row["probe"] == "HARNESS_PROBE: absent agy"
+    row["probe"] = "HARNESS_PROBE: absent codex"
+    path.write_text(json.dumps(receipt))
+    status = run(project, "status")
+    assert status.returncode != 0
+    assert "receipt complete" not in status.stdout
+
+
+def test_hand_written_absent_without_probe_line_is_invalid(tmp_path):
+    write, project = _write_harness(tmp_path, "antigravity",
+                                    {"agy-cli": "absent", "agy-skills": "skipped", "agy-global-rules": "skipped"},
+                                    _harness_env(tmp_path, "antigravity", False))
+    assert write.returncode == 0, write.stdout
+    path = project / ".claude/cpp-install.json"
+    receipt = json.loads(path.read_text())
+    row = next(item for item in receipt["steps"] if item["step"] == "agy-cli")
+    del row["probe"]
+    path.write_text(json.dumps(receipt))
+    assert "receipt complete" not in run(project, "status").stdout
+
+
+def _module():
+    spec = importlib.util.spec_from_file_location("cpp_install_receipt_2111", HELPER)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _r2_receipt(tmp_path, capability, outcome_for_one):
+    cli = HARNESS_STEPS[capability][0]
+    own = [s for s in _module().CAPABILITY_REQUIRED[capability] if s != cli]
+    assert own, f"{capability} must have a required step besides {cli}"
+    write, project = _write_harness(tmp_path, capability, {cli: "installed", own[0]: outcome_for_one},
+                                    _harness_env(tmp_path, capability, True))
+    assert write.returncode == 0, write.stdout
+    return json.loads((project / ".claude/cpp-install.json").read_text()), project
+
+
+R2_CAPABILITIES = ["codex", "qwen", "gemma", "antigravity", "copilot"]
+
+
+@pytest.mark.parametrize("capability", R2_CAPABILITIES)
+def test_installed_cli_with_a_skipped_required_step_stays_incomplete(tmp_path, capability):
+    """R2: the absent relaxation never applies while the CLI/gateway is present."""
+    if capability == "copilot":
+        # copilot's only required step is the gateway; exercise its required dependency instead.
+        write, project = _write_harness(tmp_path, capability, {"copilot-gateway": "installed", "scripts": "skipped"},
+                                        _harness_env(tmp_path, capability, True))
+        assert write.returncode == 0, write.stdout
+        receipt = json.loads((project / ".claude/cpp-install.json").read_text())
+    else:
+        receipt, project = _r2_receipt(tmp_path, capability, "skipped")
+    module = _module()
+    assert not module.complete(module.validate(receipt))
+    assert _summary(project).returncode != 0
+
+
+@pytest.mark.parametrize("capability", R2_CAPABILITIES)
+def test_installed_cli_with_every_required_step_installed_is_complete(tmp_path, capability):
+    """G2: the other direction - nothing absent, nothing skipped."""
+    write, project = _write_harness(tmp_path, capability, {}, _harness_env(tmp_path, capability, True))
+    assert write.returncode == 0, write.stdout
+    assert _summary(project).returncode == 0
+
+
+@pytest.mark.parametrize("capability", R2_CAPABILITIES)
+def test_r2_goes_red_against_a_mutant_that_relaxes_every_skipped_step(tmp_path, capability):
+    """The R2 cases can fail: a complete() that accepts any skipped step calls them complete."""
+    module = _module()
+    if capability == "copilot":
+        write, project = _write_harness(tmp_path, capability, {"copilot-gateway": "installed", "scripts": "skipped"},
+                                        _harness_env(tmp_path, capability, True))
+        receipt = json.loads((project / ".claude/cpp-install.json").read_text())
+    else:
+        receipt, _ = _r2_receipt(tmp_path, capability, "skipped")
+
+    def mutant(data):
+        return all(item["outcome"] in {"installed", "already", "absent", "skipped", "declined"}
+                   or (item["step"] == "host-ci" and item["outcome"] == "written") for item in data["steps"])
+
+    data = module.validate(receipt)
+    assert mutant(data), "the mutant must accept this receipt, or the case proves nothing"
+    assert not module.complete(data)
+
+
+def test_presets_8_and_9_require_the_probe_backed_step():
+    module = _module()
+    assert "agy-cli" in module.capability_plan(preset=8)["required_steps"]
+    assert "copilot-gateway" in module.capability_plan(preset=9)["required_steps"]
+
+
+def test_preset_9_cannot_complete_on_an_absent_claim_while_the_gateway_is_set(tmp_path):
+    env = _harness_env(tmp_path, "copilot", True)
+    plan = _module().capability_plan(preset=9)
+    steps = [{"step": s, "outcome": "absent" if s == "copilot-gateway" else "installed"} for s in plan["required_steps"]]
+    project = tmp_path / "project"
+    write = subprocess.run(  # binary-guard: allow explicit --revision bypasses git
+        [sys.executable, str(HELPER), "write", "--project-dir", str(project), "--revision", REVISION,
+         "--preset", "9", "--profile", "Standard", "--offered-steps", json.dumps([s["step"] for s in steps])],
+        input=json.dumps(steps), env=env, capture_output=True, text=True, timeout=20,
+    )
+    assert write.returncode == 0, write.stdout
+    receipt = json.loads((project / ".claude/cpp-install.json").read_text())
+    assert next(i for i in receipt["steps"] if i["step"] == "copilot-gateway")["outcome"] == "FAILED"
+    assert run(project, "summary").returncode != 0

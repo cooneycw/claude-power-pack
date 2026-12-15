@@ -92,7 +92,12 @@ def _clean_env(home: Path, scratch: Path, cpp_dir: Path, **extra: str) -> dict[s
         if k not in ("CPP_DEFER_SURFACES", "SECOND_OPINION_URL", "CPP_CAPABILITIES_JSON",
                      "CPP_INSTALL_DRIFT_AGY_SELECTED", "CPP_AGY_RULES_ADOPT", "CPP_AGY_ADOPT")
     }
-    env.update(HOME=str(home), TMPDIR=str(scratch), CPP_DIR=str(cpp_dir), **extra)
+    # Hermetic per #2110: hide any host `agy` so the probe never measures this machine.
+    # These cases exercise the skills install, so they opt into skills-only explicitly.
+    path = os.pathsep.join(d for d in env.get("PATH", "").split(os.pathsep)
+                           if d and not (Path(d) / "agy").exists())
+    env.update(HOME=str(home), TMPDIR=str(scratch), CPP_DIR=str(cpp_dir), PATH=path, CPP_AGY_SKILLS_ONLY="1")
+    env.update(extra)
     return env
 
 
@@ -544,7 +549,7 @@ def test_cpp_update_delegates_to_shared_host_update_with_no_separate_agy_block()
 
 
 def test_init_capability_picker_uses_valid_four_option_questions() -> None:
-    """Step 3 AskUserQuestion splits the 9 capabilities across 3 questions with 2-4 options each."""
+    """Step 3 AskUserQuestion splits the 10 capabilities across 3 questions with 2-4 options each."""
     step3 = INIT_DOC.read_text(encoding="utf-8").split("## Step 3: Select Capabilities", 1)[1]
     step3 = step3.split("## Step 3b:", 1)[0]
     assert "three multi-select questions" in step3
@@ -557,7 +562,7 @@ def test_init_capability_picker_uses_valid_four_option_questions() -> None:
         all_opts.extend(opts)
     assert set(all_opts) == {
         "commands", "scripts", "MCP servers", "CI/CD host checks",
-        "Codex", "Qwen", "Gemma", "Antigravity", "optional extras",
+        "Codex", "Qwen", "Gemma", "Antigravity", "Copilot", "optional extras",
     }
     status_text = STATUS_DOC.read_text(encoding="utf-8")
     assert "Antigravity: [x] skills, GEMINI.md, MCP, {FOUND}/{TOTAL} commands" in status_text
@@ -774,3 +779,44 @@ def test_non_mutating_preflight_failure_with_invalid_utf8_claude_md_records_skil
     by_step = {s["step"]: s for s in saved["steps"]}
     assert by_step["agy-skills"]["outcome"] == "already"
     assert by_step["agy-global-rules"]["outcome"] in ("unverified", "FAILED")
+
+
+def _agy_block_rows(tmp_path: Path, *, fake_agy: bool, skills_only: bool) -> tuple[list[dict], Path]:
+    home = tmp_path / "home"
+    home.mkdir()
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
+    cpp_src, rev = _make_clean_cpp_snapshot(tmp_path)
+    env = _clean_env(home, scratch, cpp_src, CPP_CAPABILITIES_JSON='["antigravity"]', CPP_AGY_REVISION=rev)
+    if not skills_only:
+        env.pop("CPP_AGY_SKILLS_ONLY")
+    if fake_agy:
+        bin_dir = tmp_path / "bin"
+        bin_dir.mkdir()
+        (bin_dir / "agy").write_text("#!/bin/sh\n[ \"$1\" = --version ] && echo 1.5.30 && exit 0\nexit 9\n")
+        (bin_dir / "agy").chmod(0o755)
+        env["PATH"] = f"{bin_dir}{os.pathsep}{env['PATH']}"
+    block = _extract_block(INIT_DOC, "# CPP_ANTIGRAVITY_EXEC_BEGIN", "# CPP_ANTIGRAVITY_EXEC_END")
+    result = subprocess.run(["bash", "-c", block], env=env, cwd=tmp_path, capture_output=True, text=True, timeout=300)
+    assert result.returncode == 0, result.stdout + result.stderr
+    return json.loads(_extract_handoff_results(result.stdout)), home
+
+
+@requires_bash_git
+def test_absent_agy_without_skills_only_records_absent_and_writes_nothing(tmp_path: Path) -> None:
+    """#2111: absent agy is a supported outcome; skills need an explicit skills-only choice."""
+    rows, home = _agy_block_rows(tmp_path, fake_agy=False, skills_only=False)
+    by_step = {row["step"]: row["outcome"] for row in rows}
+    assert by_step == {"agy-cli": "absent", "agy-skills": "skipped", "agy-global-rules": "skipped",
+                       "agy-status": "skipped"}
+    assert not (home / ".gemini").exists()
+
+
+@requires_bash_git
+def test_present_agy_records_cli_already_and_a_status_verdict(tmp_path: Path) -> None:
+    """#2111: a fake agy on PATH reads present; agy-status reflects agy-run.py status, never init failure."""
+    rows, _ = _agy_block_rows(tmp_path, fake_agy=True, skills_only=False)
+    by_step = {row["step"]: row["outcome"] for row in rows}
+    assert by_step["agy-cli"] == "already"
+    assert by_step["agy-status"] in {"installed", "skipped"}
+    assert by_step["agy-skills"] in {"installed", "already"}

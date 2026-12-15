@@ -673,6 +673,7 @@ Codex: [x] CLI, doctor, auth, MCP, 4/4 commands (Complete)
 Qwen: [x] harness, Ollama, model, skills, QWEN.md, MCP, {FOUND}/{TOTAL} commands (or [-] not-applicable)
 Gemma: [x] harness, Ollama, model, provider/fence, 4/4 commands (Complete)
 Antigravity: [x] skills, GEMINI.md, MCP, {FOUND}/{TOTAL} commands (or [-] not-applicable when unadopted)
+Copilot: [x] gateway, status (or [-] absent - a supported install; from the receipt, not a live probe)
 ---------------------------------
 Install receipt: {literal receipt verdict(s) from Step 1c}
 Selected capabilities: {requested/resolved capabilities from the receipt, or unknown}

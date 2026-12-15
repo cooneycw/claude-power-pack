@@ -179,7 +179,7 @@ Report current state to user.
 
 ## Step 3: Select Capabilities
 
-Ask which capabilities the user wants in ONE AskUserQuestion call with three multi-select questions (2-4 options each): (1) **commands**, **scripts**, **MCP servers**; (2) **CI/CD host checks**, **Codex**, **Qwen**; (3) **Gemma**, **Antigravity**, **optional extras**. Union answers; any combination works. Codex installs commands and scripts; Qwen, Gemma, and Antigravity install commands. Optional extras enables later individual questions without consenting to writes. The commands capability includes command-family symlinks and the default project stash guard.
+Ask which capabilities the user wants in ONE AskUserQuestion call with three multi-select questions (2-4 options each): (1) **commands**, **scripts**, **MCP servers**; (2) **CI/CD host checks**, **Codex**, **Qwen**; (3) **Gemma**, **Antigravity**, **Copilot**, **optional extras**. Union answers; any combination works. Codex and Copilot install commands and scripts; Qwen, Gemma, and Antigravity install commands. Every harness is optional: an absent CLI or gateway is a supported outcome that never fails init. Optional extras enables later individual questions without consenting to writes. The commands capability includes command-family symlinks and the default project stash guard.
 
 Offer the historical tier names as quick-start presets that preselect choices:
 
@@ -192,6 +192,8 @@ Offer the historical tier names as quick-start presets that preselect choices:
 | 5 | Codex | commands, scripts, mcp, cicd, codex, extras |
 | 6 | Local Qwen | commands, qwen, extras |
 | 7 | Local Gemma | commands, gemma, extras |
+| 8 | Antigravity | commands, antigravity, extras |
+| 9 | Copilot | commands, scripts, copilot, extras |
 
 The Codex preset preserves its historical contents, including CI/CD. A custom
 **Codex + Gemma** choice resolves to **commands, scripts, codex, gemma** and does
@@ -494,7 +496,8 @@ Show only rows for resolved capabilities before Proceed; resolve paths read-only
 | cicd | Probe every registered provider independently. Ask once for the projects folder (default: CPP main-checkout parent). Write only `<projects>/.claude/cpp-host.json` through the defer-aware seam; uv uses `~/.cache/claude-power-pack/host-ci/{venv,uv}` and disables project bytecode writes. No project generation. | Persist only verdicts, controlled reasons, timestamp and numeric versions; credentials never enter argv, output or the record. |
 | codex | Optional global npm Codex CLI installation; optional MCP registration updates `${CODEX_HOME:-$HOME/.codex}/config.toml`. CPP skills install under `$HOME/.codex/skills/` even when CODEX_HOME differs, with managed entries refreshed or pruned and lock `~/.codex/.cpp-skill-install.lock`. Common-memory harness links `~/.local/bin/cpp-memory` and copies `~/.codex/prompts/cpp-memory.md`. | The auth check reads existing auth state. `codex login` is advice, not an init credential write. A separately invoked login has its own credential storage. |
 | qwen/gemma | Preserve `~/.claude/scripts/cpp-host-write.sh`. Qwen installs Option B skills (`~/.qwen/skills/`), global rules (`~/.qwen/QWEN.md`), lock `~/.qwen/.cpp-skill-install.lock`, and optional key-scoped MCP (`~/.qwen/settings.json`, foreign entries preserved). Optional npm Qwen Code/OpenCode uses its global prefix/cache; optional endpoint adds `QWEN_OLLAMA_URL`/`GEMMA_OLLAMA_URL` to shell RC; Gemma merges `~/.config/opencode/opencode.json`. Optional smoke tests write vendor cache/logs; Ollama pulls stay manual. | Local Ollama needs no cloud API key; never print embedded endpoint credentials. |
-| antigravity | Option B managed skills under `~/.gemini/config/skills/`, global rules `~/.gemini/config/GEMINI.md` (and `--adopt` backup `GEMINI.md.pre-cpp-<ts>`), lock `~/.gemini/config/.cpp-skill-install.lock`, and ledger `.cpp-managed/` via `scripts/cpp-host-update.py`; optional key-scoped MCP merge into `~/.gemini/config/mcp_config.json` (foreign entries preserved). | None; reads no native AGY credentials. |
+| antigravity | `scripts/cpp-harness-probe.py detect agy` checks `agy` on this run's PATH; absent shows vendor guidance and never runs an installer, and skills install only with explicit `CPP_AGY_SKILLS_ONLY=1`. Option B managed skills under `~/.gemini/config/skills/`, global rules `~/.gemini/config/GEMINI.md` (and `--adopt` backup `GEMINI.md.pre-cpp-<ts>`), lock `~/.gemini/config/.cpp-skill-install.lock`, and ledger `.cpp-managed/` via `scripts/cpp-host-update.py`; optional key-scoped MCP merge into `~/.gemini/config/mcp_config.json` (foreign entries preserved). | None; reads no native AGY credentials. |
+| copilot | None: detects `claude` plus the variable NAMES `ANTHROPIC_BASE_URL`/`ANTHROPIC_AUTH_TOKEN`, then runs `copilot-run.py status` automatically only for an https or loopback base URL; any other host is shown and asked first. | Values are never read into output, disclosure or the receipt. |
 | extras | Enables the later individual choices for Sequential Thinking, Codex MCP registration, workstation tuning and the common-memory backend. Show each selected tool's destinations and undo instructions again at its own question; no optional write is authorized by this row alone. | Repeat the credential name and storage scope at each applicable choice, never the value. |
 
 For every credential supplied to a selected optional tool, name its environment
@@ -800,7 +803,7 @@ returns 3 before its body; it adds no offered steps or observations. An invalid
 selection stops the run. Record command outcomes from the body, never from
 the guard's successful selection check.
 
-Keep observed `{STEP_RESULTS}` as `STEP_RESULTS_JSON` for both receipt and display (one outcome record, never derived from selected tier). Update after each step/skip/decline: nonzero exit -> `FAILED`, unreadable -> `unverified`, verified existing -> `already`, succeeded/failed/deferred -> `installed`/`FAILED`/`skipped`, optional decline -> `declined`.
+Keep observed `{STEP_RESULTS}` as `STEP_RESULTS_JSON` for both receipt and display (one outcome record, never derived from selected tier). Update after each step/skip/decline: nonzero exit -> `FAILED`, unreadable -> `unverified`, verified existing -> `already`, succeeded/failed/deferred -> `installed`/`FAILED`/`skipped`, optional decline -> `declined`. A harness CLI/gateway that is absent or whose install the user declines (`codex-cli`, `qwen-cli`, `gemma-cli`, `agy-cli`, `copilot-gateway` only) -> `absent`, and that capability's other required steps -> `skipped`. The receipt writer re-runs `cpp-harness-probe.py` under its own PATH and keeps `absent` only when the probe agrees; a contradicted claim records `FAILED`. The probe sees only that PATH, so a CLI installed outside it reads as absent.
 
 Maintain `OFFERED_STEPS_JSON` from `required_steps` (plus AGY/Qwen MCP IDs when `mcp` is selected); add optional IDs **before** offering choices. Missing observations become `unverified`; Only IDs in the plan's `allowed_steps` may enter the receipt.
 
@@ -817,9 +820,10 @@ offered; do not add unrelated tiers):
 | Tier 3 uv / Claude, AGY, Qwen MCP / optional pool | `uv`, `second-opinion`, `playwright`, `tavily`, `agy-second-opinion`, `agy-playwright`, `qwen-second-opinion`, `qwen-playwright`, `browser-pool` |
 | Tier 4 host CI capability record | `host-ci` |
 | Tier 5 CLI / doctor / auth / MCPs / skills / memory harness | `codex-cli`, `codex-doctor`, `codex-auth`, `codex-second-opinion`, `codex-playwright`, `codex-tavily`, `codex-skills`, `memory-harness` |
-| Tier 6 Qwen CLI / model / Option B skills & rules / optional MCP, endpoint, smoke, always-on | `qwen-cli`, `qwen-model`, `qwen-skills`, `qwen-global-rules`, `qwen-second-opinion`, `qwen-playwright`, `qwen-endpoint`, `qwen-smoke`, `qwen-always-on` |
-| Tier 7 CLI / model / endpoint / provider / smoke | `gemma-cli`, `gemma-model`, `gemma-endpoint`, `gemma-provider`, `gemma-smoke` |
-| Antigravity Option B skills / global rules / optional MCP | `agy-skills`, `agy-global-rules`, `agy-second-opinion`, `agy-playwright` |
+| Tier 6 Qwen CLI / model / Option B skills & rules / optional MCP, endpoint, smoke, always-on | `qwen-cli`, `qwen-model`, `qwen-skills`, `qwen-global-rules`, `qwen-second-opinion`, `qwen-playwright`, `qwen-endpoint`, `qwen-smoke`, `qwen-always-on`, `qwen-status` |
+| Tier 7 CLI / model / endpoint / provider / smoke | `gemma-cli`, `gemma-model`, `gemma-endpoint`, `gemma-provider`, `gemma-smoke`, `gemma-status` |
+| Antigravity CLI / Option B skills / global rules / optional MCP / status | `agy-cli`, `agy-skills`, `agy-global-rules`, `agy-second-opinion`, `agy-playwright`, `agy-status` |
+| Copilot gateway / status | `copilot-gateway`, `copilot-status` |
 | Extras | `sequential-thinking`, `codex-second-opinion`, `codex-playwright`, `codex-tavily`, `workstation-tuning`, `memory-store` |
 | Optional memory service start / recorded backend ping | `memory-store-start`, `memory-store-ping` |
 
@@ -2550,12 +2554,24 @@ re-check 7c, and run `/gemma:status` for further diagnosis.
 
 Execution guard: `CPP_SECTION=antigravity`.
 
-Install Option B managed skills (`agy-skills`) and global rules (`agy-global-rules`) via `scripts/cpp-host-update.py` (`--select antigravity --only-selected`, never modifying other harnesses). Pass `--adopt` only after explicit consent (`antigravity:` targets only). Bind printed `CPP_INSTALL_STEP_RESULTS` as `STEP_RESULTS_JSON` in Step 7. Optional AGY MCP uses `cpp_register_agy_mcp` if not already recorded by `mcp`.
+The block first probes `agy`. Absent: show the probe's `HARNESS_INSTALL:` guidance (never run a vendor installer), record `agy-cli` absent and the rest skipped, unless the user chose skills only (`CPP_AGY_SKILLS_ONLY=1`). Present: `agy-status` records `agy-run.py status` (ready -> installed, otherwise skipped). Install Option B managed skills (`agy-skills`) and global rules (`agy-global-rules`) via `scripts/cpp-host-update.py` (`--select antigravity --only-selected`, never modifying other harnesses). Pass `--adopt` only after explicit consent (`antigravity:` targets only). Bind printed `CPP_INSTALL_STEP_RESULTS` as `STEP_RESULTS_JSON` in Step 7. Optional AGY MCP uses `cpp_register_agy_mcp` if not already recorded by `mcp`.
 
 ```bash
 python3 "$CPP_DIR/scripts/cpp-install-receipt.py" section \
   --capabilities "${CPP_CAPABILITIES_JSON-}" --section antigravity || exit $?
 # CPP_ANTIGRAVITY_EXEC_BEGIN
+cpp_step_merge() { python3 -B -c 'import json, sys; a = sys.argv[2:]; new = [{"step": s, "outcome": o} for s, o in zip(a[::2], a[1::2])]; ids = {r["step"] for r in new}; print(json.dumps([r for r in json.loads(sys.argv[1] or "[]") if r.get("step") not in ids] + new))' "${STEP_RESULTS_JSON:-[]}" "$@"; }
+AGY_PROBE=$(python3 "$CPP_DIR/scripts/cpp-harness-probe.py" detect agy) || exit 1
+printf '%s\n' "$AGY_PROBE"
+AGY_CLI=already
+if [[ "$AGY_PROBE" == *"HARNESS_PROBE: absent agy"* ]]; then
+  AGY_CLI=absent
+  if [ "${CPP_AGY_SKILLS_ONLY-}" != 1 ]; then
+    STEP_RESULTS_JSON=$(cpp_step_merge agy-cli absent agy-skills skipped agy-global-rules skipped agy-status skipped) || exit 1
+    printf 'CPP_INSTALL_STEP_RESULTS: %s\n' "$STEP_RESULTS_JSON"
+    exit 0
+  fi
+fi
 AGY_REV="${CPP_AGY_REVISION:-$(git -C "$CPP_DIR" rev-parse --verify HEAD 2>/dev/null)}"
 AGY_RULES_BEFORE=$(python3 -B -c 'import sys; from pathlib import Path; sys.path.insert(0, sys.argv[1]); from lib.antigravity_global_rules import check; print(check(Path.home(), selected="yes").verdict)' "$CPP_DIR" 2>/dev/null || echo "")
 AGY_ARGS=(refresh --source-root "$CPP_DIR" --home "$HOME" --revision "$AGY_REV" --select antigravity --only-selected --json)
@@ -2603,8 +2619,41 @@ obs = [sk(sys.argv[3], rc), ru(before_v)]
 ids = {r["step"] for r in obs}
 print(json.dumps([r for r in rows if r.get("step") not in ids] + obs))
 ' "$CPP_DIR" "${STEP_RESULTS_JSON:-[]}" "$AGY_OUT" "$AGY_RC" "$AGY_RULES_BEFORE" "$AGY_REV") || exit 1
+AGY_STATUS=skipped
+[ "$AGY_CLI" = already ] && python3 "$CPP_DIR/scripts/agy-run.py" status --json >/dev/null 2>&1 && AGY_STATUS=installed
+STEP_RESULTS_JSON=$(cpp_step_merge agy-cli "$AGY_CLI" agy-status "$AGY_STATUS") || exit 1
 printf 'CPP_INSTALL_STEP_RESULTS: %s\n' "$STEP_RESULTS_JSON"
 # CPP_ANTIGRAVITY_EXEC_END
+```
+
+### Copilot Execution
+
+Execution guard: `CPP_SECTION=copilot`.
+
+CPP cannot install a Copilot gateway; absent shows the probe's guidance. On `COPILOT_ENDPOINT_CONFIRM`, show that host and ask before probing it; on yes run `python3 ~/.claude/scripts/copilot-run.py status` and record `copilot-status` installed when ready, else skipped.
+
+```bash
+python3 "$CPP_DIR/scripts/cpp-install-receipt.py" section \
+  --capabilities "${CPP_CAPABILITIES_JSON-}" --section copilot || exit $?
+# CPP_COPILOT_EXEC_BEGIN
+cpp_step_merge() { python3 -B -c 'import json, sys; a = sys.argv[2:]; new = [{"step": s, "outcome": o} for s, o in zip(a[::2], a[1::2])]; ids = {r["step"] for r in new}; print(json.dumps([r for r in json.loads(sys.argv[1] or "[]") if r.get("step") not in ids] + new))' "${STEP_RESULTS_JSON:-[]}" "$@"; }
+COPILOT_PROBE=$(python3 "$CPP_DIR/scripts/cpp-harness-probe.py" detect copilot) || exit 1
+printf '%s\n' "$COPILOT_PROBE"
+if [[ "$COPILOT_PROBE" == *"HARNESS_PROBE: absent copilot-gateway"* ]]; then
+  STEP_RESULTS_JSON=$(cpp_step_merge copilot-gateway absent copilot-status skipped) || exit 1
+else
+  COPILOT_ENDPOINT=$(python3 "$CPP_DIR/scripts/cpp-harness-probe.py" copilot-endpoint) || exit 1
+  printf '%s\n' "$COPILOT_ENDPOINT"
+  COPILOT_STATUS=skipped
+  case "$COPILOT_ENDPOINT" in
+    "COPILOT_ENDPOINT: https "*|"COPILOT_ENDPOINT: loopback "*)
+      python3 "$HOME/.claude/scripts/copilot-run.py" status >/dev/null 2>&1 && COPILOT_STATUS=installed ;;
+    *) printf 'COPILOT_ENDPOINT_CONFIRM: ask before probing %s\n' "${COPILOT_ENDPOINT#COPILOT_ENDPOINT: * }" ;;
+  esac
+  STEP_RESULTS_JSON=$(cpp_step_merge copilot-gateway already copilot-status "$COPILOT_STATUS") || exit 1
+fi
+printf 'CPP_INSTALL_STEP_RESULTS: %s\n' "$STEP_RESULTS_JSON"
+# CPP_COPILOT_EXEC_END
 ```
 
 ---

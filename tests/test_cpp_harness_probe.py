@@ -1,0 +1,213 @@
+"""Hermetic present/absent cases for cpp-harness-probe.py (#2111, #2110).
+
+Presence comes only from fake binaries on a private PATH and named
+environment variables; nothing here reads what the test host has installed.
+"""
+
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+PROBE = ROOT / "scripts" / "cpp-harness-probe.py"
+INIT_DOC = ROOT / ".claude/commands/cpp/init.md"
+
+# harness -> (binary the probe looks for, the name its absent line carries)
+HARNESSES = {
+    "codex": ("codex", "codex"),
+    "qwen": ("qwen", "qwen"),
+    "gemma": ("opencode", "opencode"),
+    "agy": ("agy", "agy"),
+    "copilot": ("claude", "copilot-gateway"),
+}
+URL_CANARY = "PATHCANARY7f3a"
+QUERY_CANARY = "QUERYCANARY91bc"
+TOKEN_CANARY = "TOKENCANARY55de"
+
+
+def fake_bin(directory: Path, name: str, version: str = "1.2.3") -> Path:
+    directory.mkdir(parents=True, exist_ok=True)
+    path = directory / name
+    path.write_text(f"#!/bin/sh\necho '{name} {version}'\n")
+    path.chmod(0o755)
+    return path
+
+
+def hermetic_env(tmp_path: Path, bin_dir: Path, **extra: str) -> dict[str, str]:
+    bin_dir.mkdir(parents=True, exist_ok=True)
+    env = {"PATH": str(bin_dir), "HOME": str(tmp_path / "home"), "LANG": "C.UTF-8"}
+    env.update(extra)
+    return env
+
+
+def probe(env: dict[str, str], *args: str) -> subprocess.CompletedProcess:
+    return subprocess.run(  # binary-guard: allow runs the repo probe with sys.executable only
+        [sys.executable, str(PROBE), *args], env=env, capture_output=True, text=True, timeout=20,
+    )
+
+
+@pytest.mark.parametrize("harness", sorted(HARNESSES))
+def test_absent_harness_is_a_clean_supported_outcome(tmp_path, harness):
+    binary, label = HARNESSES[harness]
+    bin_dir = tmp_path / "bin"
+    env = hermetic_env(tmp_path, bin_dir)
+    assert not (bin_dir / binary).exists(), "precondition: the harness binary must be absent"
+    result = probe(env, "detect", harness)
+    assert result.returncode == 0, result.stdout + result.stderr
+    lines = result.stdout.splitlines()
+    assert f"HARNESS_PROBE: absent {label}" in lines
+    assert any(line.startswith("HARNESS_INSTALL: ") for line in lines)
+
+
+def test_absent_agy_shows_guidance_and_never_runs_an_installer(tmp_path):
+    bin_dir = tmp_path / "bin"
+    marker = tmp_path / "installer-ran"
+    for tool in ("curl", "wget", "npm", "sh", "bash"):
+        fake = bin_dir / tool
+        bin_dir.mkdir(parents=True, exist_ok=True)
+        fake.write_text(f"#!/bin/sh\ntouch '{marker}'\n")
+        fake.chmod(0o755)
+    env = hermetic_env(tmp_path, bin_dir)
+    assert not (bin_dir / "agy").exists()
+    result = probe(env, "detect", "agy")
+    assert "HARNESS_PROBE: absent agy" in result.stdout.splitlines()
+    assert "AGY_INSTALL_GUIDANCE" in result.stdout, "placeholder must stay visibly named until the owner's text lands"
+    assert not marker.exists(), "the probe must never run a vendor installer"
+
+
+@pytest.mark.parametrize("harness", sorted(HARNESSES))
+def test_present_harness_reports_present_from_a_fake_binary(tmp_path, harness):
+    binary, label = HARNESSES[harness]
+    bin_dir = tmp_path / "bin"
+    fake_bin(bin_dir, binary)
+    extra = {}
+    if harness == "copilot":
+        extra = {"ANTHROPIC_BASE_URL": "https://gateway.example.invalid", "ANTHROPIC_AUTH_TOKEN": "x"}
+    result = probe(hermetic_env(tmp_path, bin_dir, **extra), "detect", harness)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert any(line.startswith(f"HARNESS_PROBE: present {label}") for line in result.stdout.splitlines())
+
+
+@pytest.mark.parametrize("missing", ["ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN", "claude"])
+def test_copilot_gateway_needs_claude_and_both_names(tmp_path, missing):
+    bin_dir = tmp_path / "bin"
+    if missing != "claude":
+        fake_bin(bin_dir, "claude")
+    extra = {"ANTHROPIC_BASE_URL": "https://gateway.example.invalid", "ANTHROPIC_AUTH_TOKEN": "x"}
+    extra.pop(missing, None)
+    result = probe(hermetic_env(tmp_path, bin_dir, **extra), "detect", "copilot")
+    assert "HARNESS_PROBE: absent copilot-gateway" in result.stdout.splitlines()
+
+
+def test_copilot_set_but_empty_names_still_count_as_present(tmp_path):
+    """Presence is `name in os.environ`; the probe never inspects a value."""
+    bin_dir = tmp_path / "bin"
+    fake_bin(bin_dir, "claude")
+    env = hermetic_env(tmp_path, bin_dir, ANTHROPIC_BASE_URL="", ANTHROPIC_AUTH_TOKEN="")
+    result = probe(env, "detect", "copilot")
+    assert any(line.startswith("HARNESS_PROBE: present copilot-gateway") for line in result.stdout.splitlines())
+
+
+@pytest.mark.parametrize("url,verdict,host", [
+    ("https://api.example.invalid/v1", "https", "api.example.invalid"),
+    ("http://localhost:4141", "loopback", "localhost"),
+    ("http://127.0.0.1:8080/x", "loopback", "127.0.0.1"),
+    ("http://127.9.9.9", "loopback", "127.9.9.9"),
+    ("http://[::1]:9000", "loopback", "::1"),
+    ("http://localhost.example.invalid", "other", "localhost.example.invalid"),
+    ("http://127.0.0.1.example.invalid", "other", "127.0.0.1.example.invalid"),
+    ("http://10.0.0.5:80", "other", "10.0.0.5"),
+    ("ftp://localhost", "other", "localhost"),
+])
+def test_copilot_endpoint_classification_uses_no_dns(tmp_path, url, verdict, host):
+    result = probe(hermetic_env(tmp_path, tmp_path / "bin", ANTHROPIC_BASE_URL=url), "copilot-endpoint")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert result.stdout.splitlines() == [f"COPILOT_ENDPOINT: {verdict} host={host}"]
+
+
+def test_copilot_endpoint_unset_is_named(tmp_path):
+    result = probe(hermetic_env(tmp_path, tmp_path / "bin"), "copilot-endpoint")
+    assert result.stdout.splitlines() == ["COPILOT_ENDPOINT: unset"]
+
+
+def _extract(start: str, end: str) -> str:
+    text = INIT_DOC.read_text()
+    assert start in text and end in text, f"init.md must carry {start}..{end}"
+    return text.split(start, 1)[1].split(end, 1)[0]
+
+
+def _copilot_block_env(tmp_path: Path, url: str) -> tuple[dict[str, str], Path]:
+    bin_dir = tmp_path / "bin"
+    fake_bin(bin_dir, "claude")
+    for tool in ("python3", "sh", "cat", "touch", "printf", "echo"):
+        found = next((Path(p) / tool for p in os.environ.get("PATH", "").split(os.pathsep)
+                      if (Path(p) / tool).is_file()), None)
+        if found is not None and not (bin_dir / tool).exists():
+            (bin_dir / tool).symlink_to(found)
+    home = tmp_path / "home"
+    scripts = home / ".claude/scripts"
+    scripts.mkdir(parents=True)
+    calls = tmp_path / "status-calls"
+    (scripts / "copilot-run.py").write_text(
+        "import sys\n"
+        f"open({str(calls)!r}, 'a').write(' '.join(sys.argv[1:]) + '\\n')\n"
+        "print('COPILOT_STATUS: ready')\n"
+    )
+    env = hermetic_env(tmp_path, bin_dir, ANTHROPIC_BASE_URL=url, ANTHROPIC_AUTH_TOKEN=TOKEN_CANARY,
+                       CPP_DIR=str(ROOT), CPP_CAPABILITIES_JSON=json.dumps(["copilot"]))
+    env["HOME"] = str(home)
+    return env, calls
+
+
+def _run_copilot_block(env: dict[str, str]) -> subprocess.CompletedProcess:
+    block = _extract("# CPP_COPILOT_EXEC_BEGIN", "# CPP_COPILOT_EXEC_END")
+    return subprocess.run(  # binary-guard: allow bash runs the extracted init block
+        ["/bin/bash", "-c", block], env=env, capture_output=True, text=True, timeout=30,
+    )
+
+
+@pytest.mark.parametrize("url,probed", [
+    ("https://gw.example.invalid/" + URL_CANARY + "?k=" + QUERY_CANARY, True),
+    ("http://127.0.0.1:4141/" + URL_CANARY, True),
+    ("http://gw.example.invalid/" + URL_CANARY + "?k=" + QUERY_CANARY, False),
+])
+def test_init_copilot_block_probes_only_https_or_loopback_and_never_echoes_values(tmp_path, url, probed):
+    env, calls = _copilot_block_env(tmp_path, url)
+    result = _run_copilot_block(env)
+    output = result.stdout + result.stderr
+    assert result.returncode == 0, output
+    assert calls.exists() is probed, output
+    if not probed:
+        assert "COPILOT_ENDPOINT_CONFIRM: ask before probing host=gw.example.invalid" in output
+    for canary in (URL_CANARY, QUERY_CANARY, TOKEN_CANARY):
+        assert canary not in output
+    rows = json.loads(next(line.split(": ", 1)[1] for line in output.splitlines()
+                           if line.startswith("CPP_INSTALL_STEP_RESULTS: ")))
+    by_step = {row["step"]: row["outcome"] for row in rows}
+    assert by_step["copilot-gateway"] == "already"
+    assert by_step["copilot-status"] == ("installed" if probed else "skipped")
+
+
+def test_copilot_canaries_never_reach_probe_output_or_receipt(tmp_path):
+    bin_dir = tmp_path / "bin"
+    fake_bin(bin_dir, "claude")
+    url = "https://gw.example.invalid/" + URL_CANARY + "?k=" + QUERY_CANARY
+    env = hermetic_env(tmp_path, bin_dir, ANTHROPIC_BASE_URL=url, ANTHROPIC_AUTH_TOKEN=TOKEN_CANARY)
+    seen = probe(env, "detect", "copilot").stdout + probe(env, "copilot-endpoint").stdout
+    project = tmp_path / "project"
+    steps = [{"step": s, "outcome": "installed"} for s in
+             ("commands", "stash-guard", "scripts", "permission-profile", "copilot-gateway")]
+    write = subprocess.run(  # binary-guard: allow explicit --revision bypasses git
+        [sys.executable, str(ROOT / "scripts/cpp-install-receipt.py"), "write", "--project-dir", str(project),
+         "--revision", "a" * 40, "--capabilities", json.dumps(["copilot"]), "--profile", "Standard",
+         "--offered-steps", json.dumps([s["step"] for s in steps])],
+        input=json.dumps(steps), env=env, capture_output=True, text=True, timeout=20,
+    )
+    assert write.returncode == 0, write.stdout + write.stderr
+    seen += write.stdout + write.stderr + (project / ".claude/cpp-install.json").read_text()
+    for canary in (URL_CANARY, QUERY_CANARY, TOKEN_CANARY):
+        assert canary not in seen

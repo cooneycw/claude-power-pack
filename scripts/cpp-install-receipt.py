@@ -24,7 +24,20 @@ from pathlib import Path
 
 HOST_CI_OUTCOMES = {"written", "deferred", "failed", "unknown"}
 LEGACY_TIER4_STEPS = {"framework-makefile", "cicd-config"}
-OUTCOMES = {"installed", "already", "skipped", "declined", "FAILED", "unverified"}
+OUTCOMES = {"installed", "already", "skipped", "declined", "FAILED", "unverified", "absent"}
+# The CLOSED list of steps that may read `absent` (#2111). The writer confirms each
+# claim with its own probe under its own PATH and stores the probe's verdict line;
+# a claim the probe contradicts, or cannot confirm, is recorded FAILED.
+ABSENT_PROBES = {
+    "codex-cli": ("codex", "HARNESS_PROBE: absent codex"),
+    "qwen-cli": ("qwen", "HARNESS_PROBE: absent qwen"),
+    "gemma-cli": ("gemma", "HARNESS_PROBE: absent opencode"),
+    "agy-cli": ("agy", "HARNESS_PROBE: absent agy"),
+    "copilot-gateway": ("copilot", "HARNESS_PROBE: absent copilot-gateway"),
+}
+HARNESS_STEP = {"codex": "codex-cli", "qwen": "qwen-cli", "gemma": "gemma-cli",
+                "antigravity": "agy-cli", "copilot": "copilot-gateway"}
+PROBE = Path(__file__).resolve().parent / "cpp-harness-probe.py"
 PROFILES = {"Cautious", "Standard", "Trusted", "YOLO", "Custom", "not-selected"}
 REFERENCES = {
     "host-ci-record": "<projects>/.claude/cpp-host.json (recorded host capability snapshot)",
@@ -103,19 +116,22 @@ OPTIONAL_STEPS = {
     "workstation-tuning", "memory-store",
     "stash-guard", "tavily", "user-flow-allowlist", "permission-census", "session-reminders", "tmux-autostart",
     "happy-cli", "spec-kit-cli", "memory-store-start", "memory-store-ping",
+    "agy-status", "copilot-status", "qwen-status", "gemma-status",
 }
 # Installation capabilities are independent. Only real prerequisites belong in
 # this graph; the historical tier ladder survives exclusively as preset data.
-CAPABILITY_ORDER = ("commands", "scripts", "mcp", "cicd", "codex", "qwen", "gemma", "antigravity", "extras")
+CAPABILITY_ORDER = ("commands", "scripts", "mcp", "cicd", "codex", "qwen", "gemma", "antigravity", "copilot",
+                    "extras")
 CAPABILITY_DEPENDENCIES = {
     "commands": (), "scripts": (), "mcp": (), "cicd": (),
     "codex": ("commands", "scripts"), "qwen": ("commands",), "gemma": ("commands",),
-    "antigravity": ("commands",), "extras": (),
+    "antigravity": ("commands",), "copilot": ("commands", "scripts"), "extras": (),
 }
 CAPABILITY_REQUIRED = {
     **{TIER_CAPABILITIES[number]: tuple(steps) for number, steps in TIER_STEPS.items()},
     "qwen": ("qwen-cli", "qwen-model", "qwen-skills", "qwen-global-rules"),
-    "antigravity": ("agy-skills", "agy-global-rules"),
+    "antigravity": ("agy-cli", "agy-skills", "agy-global-rules"),
+    "copilot": ("copilot-gateway",),
     "extras": (),
 }
 STEPS = set().union(*CAPABILITY_REQUIRED.values(), OPTIONAL_STEPS, LEGACY_TIER4_STEPS)
@@ -126,9 +142,11 @@ CAPABILITY_OPTIONAL = {
     "mcp": ("browser-pool", "agy-second-opinion", "agy-playwright", "qwen-second-opinion", "qwen-playwright"),
     "cicd": (),
     "codex": ("codex-second-opinion", "codex-playwright", "codex-tavily"),
-    "qwen": ("qwen-endpoint", "qwen-smoke", "qwen-always-on", "qwen-second-opinion", "qwen-playwright"),
-    "gemma": ("gemma-endpoint", "gemma-smoke"),
-    "antigravity": ("agy-second-opinion", "agy-playwright"),
+    "qwen": ("qwen-endpoint", "qwen-smoke", "qwen-always-on", "qwen-second-opinion", "qwen-playwright",
+             "qwen-status"),
+    "gemma": ("gemma-endpoint", "gemma-smoke", "gemma-status"),
+    "antigravity": ("agy-second-opinion", "agy-playwright", "agy-status"),
+    "copilot": ("copilot-status",),
     "extras": ("sequential-thinking", "codex-second-opinion", "codex-playwright", "codex-tavily",
                "workstation-tuning", "memory-store", "memory-store-start", "memory-store-ping"),
 }
@@ -136,6 +154,10 @@ CAPABILITY_PRESETS = {
     number: tuple(TIER_CAPABILITIES[tier] for tier in (range(1, number + 1) if number <= 5 else (1, number)))
     + ("extras",) for number in TIER_STEPS
 }
+# Harness presets beyond the historical tiers; each one's required steps include
+# its probe-backed CLI/gateway step, so it cannot complete on an absent claim alone.
+CAPABILITY_PRESETS[8] = ("commands", "antigravity", "extras")
+CAPABILITY_PRESETS[9] = ("commands", "scripts", "copilot", "extras")
 
 
 def capability_plan(requested: object = None, *, preset: int | None = None) -> dict:
@@ -266,7 +288,7 @@ def observation(item: object) -> dict:
     if step == "host-ci":
         if not host_ci_valid(outcome, code):
             raise ValueError("host-ci outcome does not match observed write status")
-    elif outcome not in OUTCOMES:
+    elif outcome not in OUTCOMES or (outcome == "absent" and step not in ABSENT_PROBES):
         raise ValueError("STEP_RESULTS outcome invalid")
     elif code:
         outcome = "FAILED"
@@ -301,6 +323,32 @@ def host_ci_results(raw: str, code: int, previous: object) -> list[dict]:
     return [*preserved, {"step": "host-ci", "outcome": outcome, "exit_code": code}]
 
 
+def probe_absent(step: str) -> str | None:
+    """Return the probe's own absent line for this step's harness, or None.
+
+    Runs under the writer's environment, so the verdict is about the PATH the
+    receipt is written from; a CLI outside that PATH reads as absent.
+    """
+    harness, expected = ABSENT_PROBES[step]
+    try:
+        result = subprocess.run([sys.executable, str(PROBE), "detect", harness],
+                                capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return expected if result.returncode == 0 and expected in result.stdout.splitlines() else None
+
+
+def absent_ok(item: dict) -> bool:
+    return (item["outcome"] == "absent" and item["step"] in ABSENT_PROBES
+            and item.get("probe") == ABSENT_PROBES[item["step"]][1])
+
+
+def absent_capabilities(data: dict) -> list[str]:
+    rows = {item["step"]: item for item in data["steps"]}
+    return [cap for cap, step in HARNESS_STEP.items()
+            if step in rows and absent_ok(rows[step]) and cap in data["selected"]["capabilities"]]
+
+
 def make_receipt(args: argparse.Namespace, cpp_revision: str) -> dict:
     data = json.load(sys.stdin)
     if not isinstance(data, list):
@@ -332,8 +380,15 @@ def make_receipt(args: argparse.Namespace, cpp_revision: str) -> dict:
         exit_code = item.get("exit_code")
         refs = item.get("user_scope", STEP_REFS.get(step, []))
         seen.add(step)
-        steps.append({"step": step, "outcome": outcome, "recorded_at": now,
-                      "exit_code": exit_code, "user_scope": sorted(set(refs))})
+        row = {"step": step, "outcome": outcome, "recorded_at": now,
+               "exit_code": exit_code, "user_scope": sorted(set(refs))}
+        if outcome == "absent":
+            line = probe_absent(step)
+            if line is None:
+                row["outcome"] = "FAILED"
+            else:
+                row["probe"] = line
+        steps.append(row)
     for step in offered:
         if step not in seen:
             steps.append({"step": step, "outcome": "unverified", "recorded_at": now,
@@ -391,8 +446,11 @@ def validate(data: object) -> dict:
     seen = set()
     refs = set()
     for item in data["steps"]:
-        if not isinstance(item, dict) or set(item) != {"step", "outcome", "recorded_at", "user_scope", "exit_code"}:
+        base = {"step", "outcome", "recorded_at", "user_scope", "exit_code"}
+        if not isinstance(item, dict) or set(item) != (base | {"probe"} if item.get("outcome") == "absent" else base):
             raise ValueError("receipt outcome shape invalid")
+        if item["outcome"] == "absent" and not absent_ok(item):
+            raise ValueError("receipt absent outcome lacks its own harness probe")
         step, outcome = item["step"], item["outcome"]
         if not isinstance(step, str) or step not in STEPS or step in seen:
             raise ValueError("receipt step invalid")
@@ -422,9 +480,12 @@ def validate(data: object) -> dict:
 
 
 def complete(data: dict) -> bool:
+    """Skipped required steps count only for a capability whose own CLI/gateway
+    step is probe-confirmed absent; a present CLI never relaxes anything."""
+    relaxed = {step for cap in absent_capabilities(data) for step in CAPABILITY_REQUIRED[cap]}
     return all((item["step"] == "host-ci" and item["outcome"] == "written")
-               or item["outcome"] in {"installed", "already"} or (
-        item["step"] in OPTIONAL_STEPS and item["outcome"] in {"skipped", "declined"}
+               or item["outcome"] in {"installed", "already"} or absent_ok(item) or (
+        (item["step"] in OPTIONAL_STEPS or item["step"] in relaxed) and item["outcome"] in {"skipped", "declined"}
     ) for item in data["steps"])
 
 
@@ -453,6 +514,8 @@ def report(path: Path, current: str, summary: bool) -> int:
             print(f"Selected preset: {data['selected']['preset'] or 'custom'}; "
                   f"selected profile: {data['selected']['profile']}")
         print("Selected capabilities: " + ", ".join(data["selected"]["capabilities"]))
+        for cap in absent_capabilities(data):
+            print(f"{cap}: absent (supported)")
         print(f"Recorded outcomes for {len(data['offered_steps'])} offered steps (not live health probes):")
         for item in data["steps"]:
             print(f"  {item['step']}: {item['outcome']} ({item['recorded_at']})")
@@ -490,7 +553,7 @@ def main() -> int:
     parser.add_argument("--revision", help="explicit CPP revision (otherwise read local checkout HEAD)")
     parser.add_argument("--tier", type=int, choices=range(1, 8))
     parser.add_argument("--capabilities", help="JSON array of independent capability names")
-    parser.add_argument("--preset", type=int, choices=range(1, 8))
+    parser.add_argument("--preset", type=int, choices=range(1, 10))
     parser.add_argument("--section", help="capability section identifier (section command only)")
     parser.add_argument("--profile", choices=sorted(PROFILES))
     parser.add_argument("--offered-steps", help="JSON array of fixed step IDs offered by this run; required for write")
