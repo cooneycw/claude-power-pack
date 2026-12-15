@@ -1835,17 +1835,29 @@ def _prepare_agy_source(source: Path, tmp_path: Path, shape: str = "regular") ->
         return proc.stdout.strip()
 
     dirty = False
-    for rel in ("scripts/antigravity-skill-sync.py", "scripts/install-drift.sh"):
+    for rel, mode in (
+        ("scripts/antigravity-skill-sync.py", 0o755),
+        ("scripts/qwen-skill-sync.py", 0o755),
+        ("scripts/install-drift.sh", 0o755),
+        ("lib/host_update/qwen.py", 0o644),
+    ):
         src_bytes = (ROOT / rel).read_bytes()
         dst = source / rel
         if not dst.exists() or dst.read_bytes() != src_bytes:
             dst.write_bytes(src_bytes)
-            dst.chmod(0o755)
+            dst.chmod(mode)
             dirty = True
     if dirty:
-        _git(source, "add", "scripts/antigravity-skill-sync.py", "scripts/install-drift.sh")
+        _git(
+            source,
+            "add",
+            "scripts/antigravity-skill-sync.py",
+            "scripts/qwen-skill-sync.py",
+            "scripts/install-drift.sh",
+            "lib/host_update/qwen.py",
+        )
         _git(source, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
-             "commit", "-qm", "sync agy drift scripts")
+             "commit", "-qm", "sync agy and qwen drift scripts")
     if shape == "linked":
         linked = tmp_path / "linked-checkout"
         _git(source, "worktree", "add", "--quiet", "--detach", str(linked), "HEAD")
@@ -2582,3 +2594,368 @@ def test_agy_option_b_tmpdir_inside_managed_package_causes_no_false_drift(
     assert fail_doc["results"][0]["after"]["state"] == "unknown"
     assert managed_pkg.stat().st_mtime_ns == before_mtime_ns, "cwd=boot was probed when no safe scratch existed"
 
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git is required")
+def test_qwen_skills_arm_reports_not_applicable_absent_current_hand_edited_and_unknown(
+    source: Path, tmp_path: Path
+):
+    """#2078 Slice 3: install-drift.sh Qwen Option B skills arm matches AGY drift semantics."""
+    checkout = _prepare_agy_source(source, tmp_path)
+    home = tmp_path / "home"
+    home.mkdir()
+    _install_helpers(checkout, home)
+    ext_cwd = tmp_path / "outside"
+    ext_cwd.mkdir()
+
+    # 1. Unselected & absent -> not-applicable
+    unselected = _run_from_cwd(checkout, home, ext_cwd, "--json")
+    assert unselected.returncode == 0, unselected.stderr
+    unselected_doc = json.loads(unselected.stdout)
+    assert unselected_doc["verdict"] == "ok", unselected_doc
+    assert unselected_doc["qwen_skills"]["state"] == "not-applicable"
+    assert unselected_doc["qwen_skills"]["selected"] is False
+
+    # 2. Explicitly selected while absent -> drift (absent)
+    selected = _run_from_cwd(checkout, home, ext_cwd, "--json", "--qwen-selected", "yes")
+    assert selected.returncode == 0, selected.stderr
+    selected_doc = json.loads(selected.stdout)
+    assert selected_doc["verdict"] == "drift"
+    assert selected_doc["qwen_skills"]["state"] == "absent"
+    assert selected_doc["qwen_skills"]["selected"] is True
+    assert selected_doc["qwen_skills"]["expected_packages"] > 0
+
+    # 3. Refresh Qwen skills via QwenAdapter -> install-drift reports current & ok
+    from lib.disposable_git import isolated_git_environment
+    from lib.host_update.host import run_host
+    from lib.host_update.models import Request, Revision
+    from lib.host_update.qwen import QwenAdapter
+
+    head = subprocess.run(
+        ["git", "-C", str(checkout), "rev-parse", "HEAD"],
+        capture_output=True,
+        text=True,
+        env=isolated_git_environment(),
+        check=True,
+    ).stdout.strip()
+    report = run_host((QwenAdapter(home=home, selected=True),), Request(Revision(head, checkout)))
+    assert report.exit_code == 0, report
+
+    current = _run_from_cwd(checkout, home, ext_cwd, "--json")
+    assert current.returncode == 0, current.stderr
+    current_doc = json.loads(current.stdout)
+    assert current_doc["verdict"] == "ok", current_doc
+    assert current_doc["qwen_skills"]["state"] == "current"
+    assert current_doc["qwen_skills"]["expected_packages"] > 0
+    assert (
+        current_doc["qwen_skills"]["examined_members"]
+        == current_doc["qwen_skills"]["expected_members"]
+    )
+
+    report_proc = _run_from_cwd(checkout, home, ext_cwd)
+    assert report_proc.returncode == 0
+    assert "INSTALL_DRIFT: ok" in report_proc.stdout
+    assert "Qwen skill(s)" in report_proc.stdout
+
+    # 4. Hand-edit a managed Qwen skill -> install-drift reports drift (hand-edited)
+    edited_skill = home / ".qwen" / "skills" / "boot" / "SKILL.md"
+    assert edited_skill.is_file()
+    edited_skill.write_text(
+        edited_skill.read_text(encoding="utf-8") + "\n# hand edit\n",
+        encoding="utf-8",
+    )
+    drifted = _run_from_cwd(checkout, home, ext_cwd, "--json")
+    assert drifted.returncode == 0, drifted.stderr
+    drifted_doc = json.loads(drifted.stdout)
+    assert drifted_doc["verdict"] == "drift", drifted_doc
+    assert drifted_doc["qwen_skills"]["state"] == "hand-edited"
+    assert len(drifted_doc["qwen_skills"]["conflicts"]) >= 1
+
+    # 5. Quiet output names Qwen skills drift
+    quiet_proc = _run_from_cwd(checkout, home, ext_cwd, "--quiet")
+    assert quiet_proc.returncode == 0
+    assert "Qwen skills drift (hand-edited" in quiet_proc.stdout
+
+
+@pytest.mark.parametrize(
+    ("case_name", "raw_json", "rc", "extra_args"),
+    [
+        (
+            "members-below-packages",
+            json.dumps(
+                {
+                    "exit_code": 0,
+                    "revision": "abc1234",
+                    "coverage": "qwen-topic-and-command-build",
+                    "results": [
+                        {
+                            "harness": "qwen",
+                            "selected": True,
+                            "exit_code": 0,
+                            "revision": "abc1234",
+                            "reason": "",
+                            "after": {
+                                "state": "current",
+                                "expected_packages": 31,
+                                "expected_members": 1,
+                                "examined_members": 1,
+                                "conflicts": [],
+                            },
+                        }
+                    ],
+                }
+            ),
+            0,
+            (),
+        ),
+        (
+            "duplicate-contradictory-state",
+            (
+                '{"exit_code": 0, "revision": "abc1234", "coverage": "qwen-topic-and-command-build", "results": [{'
+                '"harness": "qwen", "selected": true, "exit_code": 0, "revision": "abc1234", "reason": "", '
+                '"after": {"state": "hand-edited", "state": "current", '
+                '"expected_packages": 31, "expected_members": 45, "examined_members": 45, "conflicts": []}}]}'
+            ),
+            0,
+            (),
+        ),
+        (
+            "non-standard-nan",
+            (
+                '{"exit_code": 0, "revision": "abc1234", "coverage": "qwen-topic-and-command-build", '
+                '"extra": NaN, "results": [{'
+                '"harness": "qwen", "selected": true, "exit_code": 0, "revision": "abc1234", "reason": "", '
+                '"after": {"state": "current", '
+                '"expected_packages": 31, "expected_members": 45, "examined_members": 45, "conflicts": []}}]}'
+            ),
+            0,
+            (),
+        ),
+        (
+            "selection-disagreement-no-current",
+            json.dumps(
+                {
+                    "exit_code": 0,
+                    "revision": "abc1234",
+                    "coverage": "qwen-topic-and-command-build",
+                    "results": [
+                        {
+                            "harness": "qwen",
+                            "selected": True,
+                            "exit_code": 0,
+                            "revision": "abc1234",
+                            "reason": "",
+                            "after": {
+                                "state": "current",
+                                "expected_packages": 31,
+                                "expected_members": 45,
+                                "examined_members": 45,
+                                "conflicts": [],
+                            },
+                        }
+                    ],
+                }
+            ),
+            0,
+            ("--qwen-selected", "no"),
+        ),
+        (
+            "contradictory-top-vs-row-revision",
+            json.dumps(
+                {
+                    "exit_code": 0,
+                    "revision": "1111111",
+                    "coverage": "qwen-topic-and-command-build",
+                    "results": [
+                        {
+                            "harness": "qwen",
+                            "selected": True,
+                            "exit_code": 0,
+                            "revision": "2222222",
+                            "reason": "",
+                            "after": {
+                                "state": "current",
+                                "expected_packages": 31,
+                                "expected_members": 45,
+                                "examined_members": 45,
+                                "conflicts": [],
+                            },
+                        }
+                    ],
+                }
+            ),
+            0,
+            (),
+        ),
+        (
+            "unexamined-coverage-with-current",
+            json.dumps(
+                {
+                    "exit_code": 0,
+                    "revision": "abc1234",
+                    "coverage": "qwen-host-unexamined",
+                    "results": [
+                        {
+                            "harness": "qwen",
+                            "selected": True,
+                            "exit_code": 0,
+                            "revision": "abc1234",
+                            "reason": "",
+                            "after": {
+                                "state": "current",
+                                "expected_packages": 31,
+                                "expected_members": 45,
+                                "examined_members": 45,
+                                "conflicts": [],
+                            },
+                        }
+                    ],
+                }
+            ),
+            0,
+            (),
+        ),
+    ],
+)
+def test_qwen_option_b_invalid_evidence_fails_closed_under_pythonoptimize(
+    tmp_path: Path, case_name: str, raw_json: str, rc: int, extra_args: tuple[str, ...]
+) -> None:
+    """Codex Pass 1 F2 + Pass 2 F3: bad counts, duplicate keys, NaN, rev mismatch, unexamined cov fail closed."""
+    checkout = _make_checkout(tmp_path / f"checkout-{case_name}")
+    home = tmp_path / f"home-{case_name}"
+    home.mkdir()
+    fake_sync = checkout / "scripts" / "qwen-skill-sync.py"
+    fake_sync.write_text(
+        f"import sys\nsys.stdout.write({raw_json!r} + '\\n')\nsys.exit({rc})\n",
+        encoding="utf-8",
+    )
+    fake_sync.chmod(0o755)
+
+    env = {
+        "PATH": os.environ["PATH"],
+        "HOME": str(home),
+        "CPP_INSTALL_DRIFT_HOME": str(home),
+        "CPP_INSTALL_DRIFT_CHECKOUT": str(checkout),
+        "PYTHONOPTIMIZE": "1",
+    }
+    json_proc = subprocess.run(
+        ["bash", str(SCRIPT), "--json", *extra_args],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert json_proc.returncode == 0, json_proc.stderr
+    payload = json.loads(json_proc.stdout)
+    assert payload["qwen_skills"]["state"] == "unknown", (case_name, payload)
+    assert payload["verdict"] != "ok", (case_name, payload)
+
+    report_proc = subprocess.run(
+        ["bash", str(SCRIPT), *extra_args],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert "INSTALL_DRIFT: ok" not in report_proc.stdout
+
+
+def test_qwen_explicit_deselection_preserved_on_reader_unavailable_and_malformed_output(
+    tmp_path: Path,
+) -> None:
+    """Codex Pass 2 F4: --qwen-selected no never flips to selected=true on reader absence or malformed output."""
+    # 1. Existing ~/.qwen/skills + reader unavailable + --qwen-selected no -> not-applicable, selected=false
+    checkout_missing = _make_checkout(tmp_path / "checkout-missing")
+    home_missing = tmp_path / "home-missing"
+    (home_missing / ".qwen" / "skills").mkdir(parents=True)
+    env_missing = {
+        "PATH": os.environ["PATH"],
+        "HOME": str(home_missing),
+        "CPP_INSTALL_DRIFT_HOME": str(home_missing),
+        "CPP_INSTALL_DRIFT_CHECKOUT": str(checkout_missing),
+    }
+    proc_missing = subprocess.run(
+        ["bash", str(SCRIPT), "--json", "--qwen-selected", "no"],
+        env=env_missing,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc_missing.returncode == 0, proc_missing.stderr
+    doc_missing = json.loads(proc_missing.stdout)
+    assert doc_missing["qwen_skills"]["state"] == "not-applicable", doc_missing
+    assert doc_missing["qwen_skills"]["selected"] is False, doc_missing
+    assert doc_missing["verdict"] == "ok", doc_missing
+
+    # 2. Reader present but returns malformed JSON + --qwen-selected no -> selected stays False
+    checkout_bad = _make_checkout(tmp_path / "checkout-bad")
+    home_bad = tmp_path / "home-bad"
+    (home_bad / ".qwen" / "skills").mkdir(parents=True)
+    fake_sync = checkout_bad / "scripts" / "qwen-skill-sync.py"
+    fake_sync.write_text("import sys\nprint('{not-json')\nsys.exit(1)\n", encoding="utf-8")
+    fake_sync.chmod(0o755)
+    env_bad = {
+        "PATH": os.environ["PATH"],
+        "HOME": str(home_bad),
+        "CPP_INSTALL_DRIFT_HOME": str(home_bad),
+        "CPP_INSTALL_DRIFT_CHECKOUT": str(checkout_bad),
+    }
+    proc_bad = subprocess.run(
+        ["bash", str(SCRIPT), "--json", "--qwen-selected", "no"],
+        env=env_bad,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc_bad.returncode == 0, proc_bad.stderr
+    doc_bad = json.loads(proc_bad.stdout)
+    assert doc_bad["qwen_skills"]["state"] == "unknown", doc_bad
+    assert doc_bad["qwen_skills"]["selected"] is False, doc_bad
+
+    # 3. Reader emits state=unknown, exit_code=4, selected=true under --qwen-selected no -> selected stays False
+    checkout_unk = _make_checkout(tmp_path / "checkout-unk")
+    home_unk = tmp_path / "home-unk"
+    (home_unk / ".qwen" / "skills").mkdir(parents=True)
+    unk_payload = json.dumps(
+        {
+            "exit_code": 4,
+            "revision": "abc1234",
+            "coverage": "qwen-host-unexamined",
+            "results": [
+                {
+                    "harness": "qwen",
+                    "selected": True,
+                    "exit_code": 4,
+                    "revision": "abc1234",
+                    "reason": "synthetic unknown",
+                    "after": {
+                        "state": "unknown",
+                        "expected_packages": 0,
+                        "expected_members": 0,
+                        "examined_members": 0,
+                        "conflicts": [],
+                    },
+                }
+            ],
+        }
+    )
+    fake_unk = checkout_unk / "scripts" / "qwen-skill-sync.py"
+    fake_unk.write_text(f"import sys\nprint({unk_payload!r})\nsys.exit(4)\n", encoding="utf-8")
+    fake_unk.chmod(0o755)
+    env_unk = {
+        "PATH": os.environ["PATH"],
+        "HOME": str(home_unk),
+        "CPP_INSTALL_DRIFT_HOME": str(home_unk),
+        "CPP_INSTALL_DRIFT_CHECKOUT": str(checkout_unk),
+        "PYTHONOPTIMIZE": "1",
+    }
+    proc_unk = subprocess.run(
+        ["bash", str(SCRIPT), "--json", "--qwen-selected", "no"],
+        env=env_unk,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc_unk.returncode == 0, proc_unk.stderr
+    doc_unk = json.loads(proc_unk.stdout)
+    assert doc_unk["qwen_skills"]["state"] == "unknown", doc_unk
+    assert doc_unk["qwen_skills"]["selected"] is False, doc_unk

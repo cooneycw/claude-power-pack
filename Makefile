@@ -258,6 +258,28 @@ qwen-skills:
 qwen-skills-check:
 	uv run python scripts/qwen-skill-sync.py --check
 
+## verify-coverage: utility qwen-mcp - key-scoped merge of CPP-owned mcpServers entries in ~/.qwen/settings.json; pass ADOPT_SERVERS="second-opinion playwright" (or ADOPT="second-opinion") to adopt specific server keys; it issues no CI verdict
+.PHONY: qwen-mcp qwen-mcp-check test-qwen-mcp qwen-mcp-controls
+ADOPT_SERVERS ?= $(filter-out 0 1,$(ADOPT))
+qwen-mcp:
+	@if [ "$(ADOPT)" = "1" ] && [ -z "$(strip $(ADOPT_SERVERS))" ]; then \
+		echo "qwen-mcp: pass explicit server name(s), e.g. make qwen-mcp ADOPT_SERVERS='second-opinion playwright' (or ADOPT=second-opinion)" >&2; \
+		exit 2; \
+	fi
+	@python3 scripts/qwen-mcp.py --merge $(foreach s,$(ADOPT_SERVERS),--adopt '$(s)')
+
+## verify-coverage: excluded qwen-mcp-check - compares HOST ~/.qwen/settings.json mcpServers state, so its verdict depends on this box; gated by tests/test_qwen_mcp.py and controls/qwen-mcp; ci: excluded host-state-dependent
+qwen-mcp-check:
+	@python3 scripts/qwen-mcp.py --check
+
+## verify-coverage: utility test-qwen-mcp - Qwen MCP key-scoped merge and drift tests; full suite owns gate
+test-qwen-mcp:
+	uv run --extra dev pytest -q tests/test_qwen_mcp.py
+
+## verify-coverage: excluded qwen-mcp-controls - focused subset already run by negative-controls in verify; ci: excluded duplicate-subset
+qwen-mcp-controls:
+	python3 scripts/check-negative-controls.py --control controls/qwen-mcp --strict --verify-provenance
+
 test-host-update-core:
 	uv run --extra dev pytest -q $(HOST_UPDATE_TESTS)
 

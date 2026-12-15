@@ -1,0 +1,1 @@
+{"mode": "receipt", "requested": ["commands"], "section": null, "offered_steps": ["qwen-skills"], "payload": [{"step": "qwen-skills", "outcome": "installed", "exit_code": 0}]}

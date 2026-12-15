@@ -2084,8 +2084,8 @@ Managed skills were handled once in Step5a. This step retains the separate
 memory-harness installer and retired-surface review. Failures warn and continue
 with their own verdict; they do not replace the managed-component report.
 
-**7.9a - Read shared Codex and Antigravity results.** Step5a already refreshed
-existing managed Codex and Antigravity copies at the bound revision. Use those
+**7.9a - Read shared Codex, Antigravity, and Qwen results.** Step5a already refreshed
+existing managed Codex, Antigravity, and Qwen copies at the bound revision. Use those
 rows' actual state and counts; no separate installer runs here. CLI presence
 alone does not select an absent install; explicit installation belongs to
 `/cpp:init`.

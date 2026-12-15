@@ -318,3 +318,18 @@ Option B copy built from `~/.claude/CLAUDE.md` verbatim plus optional host-local
   loads alongside `~/.qwen/QWEN.md`; non-empty `~/.qwen/AGENTS.md` is flagged as an
   informational coexistence warning. Static file checks never claim live Qwen
   runtime effectiveness.
+
+## Qwen global MCP configuration (#2078)
+
+`scripts/qwen-mcp.py` (backed by `lib/qwen_mcp.py`) manages CPP-owned MCP server
+keys inside `~/.qwen/settings.json` using Option B key-scoped merges under
+`~/.qwen/.cpp-skill-install.lock`. Ownership digests and restrictive `0600` (or
+`existing_mode & 0o600`) pre-adoption backups live under `~/.qwen/.cpp-managed/`.
+
+Foreign top-level keys (`$version`, auth, telemetry, theme, model settings) and
+unrelated `mcpServers` entries are preserved untouched. Only measured `qwen 0.15.10`
+transports (`stdio` and Streamable HTTP `httpUrl`) are accepted for CPP-owned keys;
+legacy SSE (`url` / `/sse`) and Antigravity `serverUrl` entries report
+`unsupported-transport` (exit `1`). Secret env values, HTTP headers, and endpoint
+URLs are redacted in output. Static config fidelity (`current`, exit `0`) never
+implies live MCP server health.

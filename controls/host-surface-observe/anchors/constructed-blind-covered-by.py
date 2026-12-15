@@ -146,6 +146,7 @@ INVOCATIONS: dict[str, list[list[str]]] = {
     "ci-provider-advisory.sh": [[]],
     "install-drift.sh": [[]],
     "prompt-context.sh": [[]],
+    "qwen-mcp.py": [["--merge", "--home", "{HOME}"]],
     "retired-surface-prune.py": [["--dry-run"]],
     "stash-worktree-guard.sh": [["status"]],
 }

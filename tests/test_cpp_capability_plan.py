@@ -64,7 +64,11 @@ PRESETS = [
             "memory-harness",
         ],
     ),
-    (6, ["commands", "qwen", "extras"], ["commands", "stash-guard", "qwen-cli", "qwen-model"]),
+    (
+        6,
+        ["commands", "qwen", "extras"],
+        ["commands", "stash-guard", "qwen-cli", "qwen-model", "qwen-skills", "qwen-global-rules"],
+    ),
     (7, ["commands", "gemma", "extras"], ["commands", "stash-guard", "gemma-cli", "gemma-model", "gemma-provider"]),
 ]
 OPTIONAL_CONTENTS = {
@@ -78,10 +82,10 @@ OPTIONAL_CONTENTS = {
         "happy-cli",
         "spec-kit-cli",
     },
-    "mcp": {"browser-pool", "agy-second-opinion", "agy-playwright"},
+    "mcp": {"browser-pool", "agy-second-opinion", "agy-playwright", "qwen-second-opinion", "qwen-playwright"},
     "cicd": set(),
     "codex": {"codex-second-opinion", "codex-playwright", "codex-tavily"},
-    "qwen": {"qwen-endpoint", "qwen-smoke", "qwen-always-on"},
+    "qwen": {"qwen-endpoint", "qwen-smoke", "qwen-always-on", "qwen-second-opinion", "qwen-playwright"},
     "gemma": {"gemma-endpoint", "gemma-smoke"},
     "antigravity": {"agy-second-opinion", "agy-playwright"},
     "extras": {
@@ -333,4 +337,35 @@ def test_antigravity_resolves_commands_dependency_without_scripts_mcp_or_cicd():
         "agy-playwright",
     }
     for excluded in ("scripts", "host-ci", "second-opinion", "codex-skills"):
+        assert excluded not in plan["allowed_steps"]
+
+
+def test_qwen_resolves_commands_dependency_without_scripts_mcp_or_cicd():
+    plan = receipt.capability_plan(["qwen"])
+    assert plan["requested"] == ["qwen"]
+    assert plan["capabilities"] == ["commands", "qwen"]
+    assert plan["sections"] == ["commands", "local-seam", "qwen"]
+    assert plan["required_steps"] == [
+        "commands",
+        "stash-guard",
+        "qwen-cli",
+        "qwen-model",
+        "qwen-skills",
+        "qwen-global-rules",
+    ]
+    assert set(plan["allowed_steps"]) == {
+        "commands",
+        "stash-guard",
+        "project-commands",
+        "qwen-cli",
+        "qwen-model",
+        "qwen-skills",
+        "qwen-global-rules",
+        "qwen-endpoint",
+        "qwen-smoke",
+        "qwen-always-on",
+        "qwen-second-opinion",
+        "qwen-playwright",
+    }
+    for excluded in ("scripts", "host-ci", "second-opinion", "codex-skills", "agy-skills"):
         assert excluded not in plan["allowed_steps"]

@@ -45,6 +45,10 @@ REFERENCES = {
     "codex-skills": "~/.codex/skills (CPP managed skills)",
     "memory-harness": "~/.local/bin/cpp-memory (CPP harness link)",
     "qwen-config": "Qwen Code and user shell configuration (references only)",
+    "qwen-skills": "~/.qwen/skills (CPP managed skills)",
+    "qwen-global-rules": "~/.qwen/QWEN.md (Qwen global rules)",
+    "qwen-second-opinion": "Qwen global MCP registration: second-opinion",
+    "qwen-playwright": "Qwen global MCP registration: playwright",
     "gemma-config": "OpenCode and user shell configuration (references only)",
     "sequential-thinking": "Claude user-scope MCP registration: sequential-thinking",
     "workstation-tuning": "user workstation tuning (bash-prep)",
@@ -68,6 +72,8 @@ STEP_REFS = {
     "codex-second-opinion": ["codex-second-opinion"],
     "codex-playwright": ["codex-playwright"], "codex-tavily": ["codex-tavily"],
     "codex-skills": ["codex-skills"], "memory-harness": ["memory-harness"],
+    "qwen-skills": ["qwen-skills"], "qwen-global-rules": ["qwen-global-rules"],
+    "qwen-second-opinion": ["qwen-second-opinion"], "qwen-playwright": ["qwen-playwright"],
     "qwen-endpoint": ["qwen-config"], "qwen-always-on": ["qwen-config"],
     "gemma-endpoint": ["gemma-config"], "gemma-provider": ["gemma-config"],
     "sequential-thinking": ["sequential-thinking"],
@@ -90,6 +96,7 @@ TIER_CAPABILITIES = {1: "commands", 2: "scripts", 3: "mcp", 4: "cicd", 5: "codex
 OPTIONAL_STEPS = {
     "project-commands", "shell-prompt", "generic-makefile", "browser-pool",
     "agy-second-opinion", "agy-playwright",
+    "qwen-second-opinion", "qwen-playwright",
     "health-config", "pipeline", "containers", "codex-second-opinion",
     "codex-playwright", "codex-tavily", "qwen-endpoint", "qwen-smoke",
     "qwen-always-on", "gemma-endpoint", "gemma-smoke", "sequential-thinking",
@@ -107,6 +114,7 @@ CAPABILITY_DEPENDENCIES = {
 }
 CAPABILITY_REQUIRED = {
     **{TIER_CAPABILITIES[number]: tuple(steps) for number, steps in TIER_STEPS.items()},
+    "qwen": ("qwen-cli", "qwen-model", "qwen-skills", "qwen-global-rules"),
     "antigravity": ("agy-skills", "agy-global-rules"),
     "extras": (),
 }
@@ -115,10 +123,10 @@ CAPABILITY_OPTIONAL = {
     "commands": ("project-commands",),
     "scripts": ("shell-prompt", "user-flow-allowlist", "permission-census", "session-reminders",
                 "tmux-autostart", "happy-cli", "spec-kit-cli"),
-    "mcp": ("browser-pool", "agy-second-opinion", "agy-playwright"),
+    "mcp": ("browser-pool", "agy-second-opinion", "agy-playwright", "qwen-second-opinion", "qwen-playwright"),
     "cicd": (),
     "codex": ("codex-second-opinion", "codex-playwright", "codex-tavily"),
-    "qwen": ("qwen-endpoint", "qwen-smoke", "qwen-always-on"),
+    "qwen": ("qwen-endpoint", "qwen-smoke", "qwen-always-on", "qwen-second-opinion", "qwen-playwright"),
     "gemma": ("gemma-endpoint", "gemma-smoke"),
     "antigravity": ("agy-second-opinion", "agy-playwright"),
     "extras": ("sequential-thinking", "codex-second-opinion", "codex-playwright", "codex-tavily",

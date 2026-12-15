@@ -14,7 +14,7 @@ import tempfile
 from pathlib import Path
 
 PATHS = [".claude", "docs", "scripts/check-md-relative-links.py", "scripts/c4-mermaid.py"]
-EXPECTED_QWEN_PACKAGES = 31
+EXPECTED_QWEN_PACKAGES = 33
 
 
 def require(condition: bool, message: str) -> None:
@@ -111,6 +111,8 @@ def main():
             )
             require((output / "python-packaging/SKILL.md").is_file(), "missing python-packaging/SKILL.md on disk")
             require((output / "flow-status/SKILL.md").is_file(), "missing flow-status/SKILL.md on disk")
+            require((output / "cpp-init/SKILL.md").is_file(), "missing cpp-init/SKILL.md on disk")
+            require((output / "cpp-update/SKILL.md").is_file(), "missing cpp-update/SKILL.md on disk")
         print(result.stdout, end="")
         print(result.stderr, end="", file=sys.stderr)
         return result.returncode

@@ -18,6 +18,8 @@ Each command skill needs a CPP host install (`~/.claude/scripts/` from
 Packaged:
 
 <!-- qwen-packaged:begin -->
+- `/cpp:init` - `cpp-init`
+- `/cpp:update` - `cpp-update`
 - `/flow:check` - `flow-check`
 - `/flow:cleanup` - `flow-cleanup`
 - `/flow:eli5` - `flow-eli5`
@@ -42,9 +44,8 @@ Not available in Qwen Code (Slice 1), and why:
   wave also use `SendMessage`, `Monitor`, `run_in_background`, and `/clear`.
 - `/flow:deploy`, `/flow:doctor`, `/flow:repair` - outside the Stage 1 starter
   set, or Claude-specific (hooks, native worktrees, Claude helper install).
-- `/cpp:init`, `/cpp:update` - await measured Qwen tool mappings and
-  cross-platform host refresh in `#2078` Slice 3; `/cpp:status` inspects
-  Claude hooks and settings.
+- `/cpp:status` - inspects Claude hooks and settings, which a Qwen session
+  does not have.
 - `qwen:*` - orchestrates the Qwen Code CLI from another harness; circular
   inside Qwen.
 - Every other family - decided in later `#2078` slices (`agy`, `codex`,

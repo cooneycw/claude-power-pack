@@ -97,6 +97,31 @@
       "name": "good-repaired-antigravity",
       "input": "cases/good-repaired-antigravity",
       "expect": "GOOD"
+    },
+    {
+      "name": "bad-qwen-incomplete",
+      "input": "cases/bad-qwen-incomplete",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-qwen-missing-dependency",
+      "input": "cases/bad-qwen-missing-dependency",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-qwen-missing-step",
+      "input": "cases/bad-qwen-missing-step",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-qwen-missing-reference",
+      "input": "cases/bad-qwen-missing-reference",
+      "expect": "BAD"
+    },
+    {
+      "name": "good-repaired-qwen",
+      "input": "cases/good-repaired-qwen",
+      "expect": "GOOD"
     }
   ],
   "anchors": [

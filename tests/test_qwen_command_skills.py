@@ -24,8 +24,9 @@ ROOT = Path(__file__).resolve().parents[1]
 pytestmark = pytest.mark.skipif(not (shutil.which("git") and shutil.which("tar")),
                                 reason="git and tar required for pinned source")
 
-#: Stage 1 starter set (#2078 Slice 1, matching #2056).
+#: Packaged Qwen command skills (#2078 Slice 1 starter set + Slice 3 cpp/init & cpp/update).
 STARTER_SET = {
+    "cpp/init", "cpp/update",
     "flow/check", "flow/cleanup", "flow/eli5", "flow/help", "flow/status", "flow/sync",
     "github/issue-close", "github/issue-create", "github/issue-list", "github/issue-update",
     "github/issue-view", "project/next", "security/quick",
@@ -76,7 +77,7 @@ def test_real_qwen_inventory_packages_exact_starter_set_and_declares_every_other
     unavailable = dict(commands.unavailable_table(keys))
     assert set(unavailable) == keys - STARTER_SET
     assert all(reason.strip() for reason in unavailable.values())
-    for key in ("flow/auto", "flow/register", "flow/wave", "cpp/init", "cpp/update", "cpp/status"):
+    for key in ("flow/auto", "flow/register", "flow/wave", "cpp/status"):
         assert key in unavailable, key
     # Circular qwen:* inside Qwen must be explicitly declared unavailable
     qwen_keys = [k for k in keys if k.startswith("qwen/")]

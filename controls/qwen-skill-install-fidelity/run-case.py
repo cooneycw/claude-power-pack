@@ -22,7 +22,7 @@ from lib.host_update.store import lock_paths  # noqa: E402
 from tests.install_home import scratch_home  # noqa: E402
 
 CONTROL_HOME_FLOOR = 32 * 1024 ** 2
-EXPECTED_QWEN_PACKAGES = 31
+EXPECTED_QWEN_PACKAGES = 33
 
 
 def require(condition: bool, message: str) -> None:

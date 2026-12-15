@@ -66,15 +66,34 @@ PROFILE = HarnessProfile(
 
 _FALLBACK_ROOT = ("Only the second link of the missing-helper fallback chain; the host "
                   "`~/.claude/scripts/` path is tried first, and an unset variable skips this link.")
+_CPP_CROSS_HARNESS_PROMPT = (
+    "Interactive confirmations adapt to the host harness's native prompt or plain-text user confirmation."
+)
+_CPP_CLAUDE_SECTION_SCOPED = (
+    "Claude-specific settings, hook, tool, or MCP checks are scoped to optional Claude sections; "
+    "cross-harness installs and updates run through scripts/cpp-host-update.py and scripts/mcp-drift.py."
+)
 _LIFECYCLE = ("The issue lifecycle on AGY (driver fence, worktree entry, delivery route) is "
               "#2057; not packaged until that lands.")
 _RECEIPT = ("The counter-model receipt needs implementer runtime evidence, which AGY cannot "
             "supply until #1886; also part of the #2057 lifecycle.")
 
-#: The owner-ruled staged set (#2056, 2026-12-13). Keys are `<family>/<stem>`.
+#: Packaged AGY command skills (#2056 starter + #2061 claude/* + #2078 cpp/{init,update}).
 PACKAGED: dict[str, Packaged] = {
     "claude/ask": Packaged(),
     "claude/code_review": Packaged(),
+    "cpp/init": Packaged({
+        "ask-user-question": _CPP_CROSS_HARNESS_PROMPT,
+        "claude-hook-event": _CPP_CLAUDE_SECTION_SCOPED,
+        "claude-settings": _CPP_CLAUDE_SECTION_SCOPED,
+        "claude-tool-name": _CPP_CLAUDE_SECTION_SCOPED,
+        "mcp-tool": _CPP_CLAUDE_SECTION_SCOPED,
+    }),
+    "cpp/update": Packaged({
+        "ask-user-question": _CPP_CROSS_HARNESS_PROMPT,
+        "claude-hook-event": _CPP_CLAUDE_SECTION_SCOPED,
+        "claude-settings": _CPP_CLAUDE_SECTION_SCOPED,
+    }),
     "flow/check": Packaged({"claude-plugin-root": _FALLBACK_ROOT}),
     "flow/cleanup": Packaged(),
     "flow/eli5": Packaged(),
@@ -105,7 +124,6 @@ UNAVAILABLE: dict[str, Unavailable] = {
                                "doctor needs its own checks."),
     "flow/repair": Unavailable("Installs the Claude-side helper family into ~/.claude/scripts/; the AGY "
                                "install path is the shared updater (/cpp:update), not this command."),
-    "cpp/update": Unavailable("Uses AskUserQuestion, with no measured AGY equivalent."),
     "cpp/status": Unavailable("Inspects Claude hooks and settings, which an AGY session does not have."),
 }
 
