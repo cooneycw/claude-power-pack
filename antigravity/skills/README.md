@@ -19,12 +19,18 @@ Packaged:
 <!-- agy-packaged:begin -->
 - `/claude:ask` - `claude-ask`
 - `/claude:code_review` - `claude-code_review`
+- `/codex:ask` - `codex-ask`
+- `/codex:code_review` - `codex-code_review`
 - `/cpp:init` - `cpp-init`
 - `/cpp:update` - `cpp-update`
+- `/flow:auto` - `flow-auto`
 - `/flow:check` - `flow-check`
 - `/flow:cleanup` - `flow-cleanup`
 - `/flow:eli5` - `flow-eli5`
+- `/flow:finish` - `flow-finish`
 - `/flow:help` - `flow-help`
+- `/flow:merge` - `flow-merge`
+- `/flow:start` - `flow-start`
 - `/flow:status` - `flow-status`
 - `/flow:sync` - `flow-sync`
 - `/github:issue-close` - `github-issue-close`
@@ -38,17 +44,18 @@ Packaged:
 
 Not available in AGY, and why:
 
-- `/flow:auto`, `/flow:finish` - the counter-model receipt needs implementer
-  runtime evidence that AGY cannot supply until #1886.
-- `/flow:start`, `/flow:merge`, `/flow:register`, `/flow:wave` - the AGY issue
-  lifecycle and wave workers are #2057; register and wave also use
-  SendMessage, Monitor, run_in_background and /clear.
-- `/flow:deploy`, `/flow:doctor`, `/flow:repair` - outside the first set, or
+- `/flow:register`, `/flow:wave` - wave registration and orchestration use
+  SendMessage, Monitor, run_in_background and /clear, with no measured AGY
+  equivalent.
+- `/flow:deploy`, `/flow:doctor`, `/flow:repair` - outside the packaged set, or
   Claude-specific (hooks, native worktrees, the Claude helper install).
 - `/cpp:status` - inspects Claude hooks and settings, which an AGY session
   does not have.
-- Every other family - a later stage decides it; `agy`, `codex`, `copilot`,
-  `qwen` and `gemma` orchestrate other harnesses and are not AGY workflows.
+- `/codex:auto`, `/codex:exec`, `/codex:status`, `/codex:help` - delegated
+  Codex execution commands remain Claude-side; only `/codex:ask` and
+  `/codex:code_review` are packaged on AGY.
+- Every other family - a later stage decides it; `agy`, `copilot`, `qwen` and
+  `gemma` orchestrate other harnesses and are not AGY workflows.
 
 The authoritative list, with each reason, is the inventory in
 `lib/antigravity_commands.py`; a test keeps this page's packaged list equal

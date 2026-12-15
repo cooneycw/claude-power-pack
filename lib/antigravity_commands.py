@@ -66,6 +66,12 @@ PROFILE = HarnessProfile(
 
 _FALLBACK_ROOT = ("Only the second link of the missing-helper fallback chain; the host "
                   "`~/.claude/scripts/` path is tried first, and an unset variable skips this link.")
+_GIT_WORKTREE_ONLY = ("Command explicitly forbids Claude Code's native EnterWorktree/ExitWorktree tools "
+                      "(ADR 0003) and uses git worktree helpers instead.")
+_CLAUDE_SESSION_BRANCH = ("Claude-session branch of counter-model-receipt.py; native AGY sessions supply "
+                          "--implementer-agy-conversation-id (#1886 AgyAdapter).")
+_WEB_CAPABILITY_ROW = ("Capability-table prose naming Claude WebFetch/WebSearch for live lookups; "
+                       "AGY sessions use their native search_web tool.")
 _CPP_CROSS_HARNESS_PROMPT = (
     "Interactive confirmations adapt to the host harness's native prompt or plain-text user confirmation."
 )
@@ -73,15 +79,13 @@ _CPP_CLAUDE_SECTION_SCOPED = (
     "Claude-specific settings, hook, tool, or MCP checks are scoped to optional Claude sections; "
     "cross-harness installs and updates run through scripts/cpp-host-update.py and scripts/mcp-drift.py."
 )
-_LIFECYCLE = ("The issue lifecycle on AGY (driver fence, worktree entry, delivery route) is "
-              "#2057; not packaged until that lands.")
-_RECEIPT = ("The counter-model receipt needs implementer runtime evidence, which AGY cannot "
-            "supply until #1886; also part of the #2057 lifecycle.")
 
-#: Packaged AGY command skills (#2056 starter + #2061 claude/* + #2078 cpp/{init,update}).
+#: Packaged AGY command skills (#2056 starter + #2061 claude/* + #2078 cpp/* + #2109 flow/codex).
 PACKAGED: dict[str, Packaged] = {
     "claude/ask": Packaged(),
     "claude/code_review": Packaged(),
+    "codex/ask": Packaged({"claude-plugin-root": _FALLBACK_ROOT}),
+    "codex/code_review": Packaged(),
     "cpp/init": Packaged({
         "ask-user-question": _CPP_CROSS_HARNESS_PROMPT,
         "claude-hook-event": _CPP_CLAUDE_SECTION_SCOPED,
@@ -94,10 +98,25 @@ PACKAGED: dict[str, Packaged] = {
         "claude-hook-event": _CPP_CLAUDE_SECTION_SCOPED,
         "claude-settings": _CPP_CLAUDE_SECTION_SCOPED,
     }),
+    "flow/auto": Packaged({
+        "claude-plugin-root": _FALLBACK_ROOT,
+        "claude-session-id": _CLAUDE_SESSION_BRANCH,
+        "claude-tool-name": _WEB_CAPABILITY_ROW,
+        "native-worktree": _GIT_WORKTREE_ONLY,
+    }),
     "flow/check": Packaged({"claude-plugin-root": _FALLBACK_ROOT}),
     "flow/cleanup": Packaged(),
     "flow/eli5": Packaged(),
+    "flow/finish": Packaged({
+        "claude-plugin-root": _FALLBACK_ROOT,
+        "claude-session-id": _CLAUDE_SESSION_BRANCH,
+    }),
     "flow/help": Packaged(),
+    "flow/merge": Packaged({
+        "claude-plugin-root": _FALLBACK_ROOT,
+        "native-worktree": _GIT_WORKTREE_ONLY,
+    }),
+    "flow/start": Packaged({"native-worktree": _GIT_WORKTREE_ONLY}),
     "flow/status": Packaged(),
     "flow/sync": Packaged(),
     "github/issue-close": Packaged(),
@@ -111,10 +130,6 @@ PACKAGED: dict[str, Packaged] = {
 
 #: Per-command reasons. They take precedence over FAMILY_UNAVAILABLE.
 UNAVAILABLE: dict[str, Unavailable] = {
-    "flow/auto": Unavailable(_RECEIPT),
-    "flow/finish": Unavailable(_RECEIPT),
-    "flow/start": Unavailable(_LIFECYCLE),
-    "flow/merge": Unavailable(_LIFECYCLE),
     "flow/register": Unavailable("Wave registration uses SendMessage, Monitor, run_in_background and "
                                  "/clear, with no measured AGY equivalent; AGY wave workers are #2057."),
     "flow/wave": Unavailable("Wave orchestration uses SendMessage, run_in_background and /clear, with "
@@ -136,7 +151,8 @@ FAMILY_UNAVAILABLE: dict[str, str] = {
 }
 FAMILY_UNAVAILABLE.update({
     "agy": "Orchestrates the agy CLI from another harness; circular inside AGY.",
-    "codex": "Claude-side Codex orchestration; not an AGY workflow.",
+    "codex": "Delegated Codex execution/status/help commands remain Claude-side; only codex/ask and "
+             "codex/code_review are packaged on AGY.",
     "copilot": "Claude-side Copilot orchestration; not an AGY workflow.",
     "qwen": "Claude-supervised local-model lane; not an AGY workflow.",
     "gemma": "Claude-supervised local-model lane; not an AGY workflow.",
