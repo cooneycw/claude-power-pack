@@ -1630,11 +1630,11 @@
         420
       ],
       "candidate": [
-        "ff80dd33172cda256d3cc978450de6982e0dc97723a31a7f6e653c4a7a6cf3ed",
+        "f8bb78e44a750940328662e883d771d63e11517734e41bdd999941ed41f31710",
         420
       ],
-      "source_commit": "c0518d9c49467e59d4772cc4c3894f110ae728fc",
-      "reason": "cpp/help.md Antigravity capability integration (#1893)"
+      "source_commit": "2703a4e150ec80882fbab6571951ad9462f2f278",
+      "reason": "#2111: /cpp:help gains preset rows 8 and 9, changing the generated cpp-help reference"
     },
     "flow-auto/PROVENANCE.md": {
       "baseline": [
