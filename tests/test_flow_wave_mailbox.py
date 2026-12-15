@@ -2314,29 +2314,40 @@ def _stand_in_child(tmp_path: Path, argv0: str, timeout: float = 10.0) -> int:
 
 
 @requires_bash
-def test_stand_in_child_waits_out_a_slow_exec(tmp_path: Path) -> None:
+def test_stand_in_child_waits_out_a_slow_exec(tmp_path: Path, monkeypatch) -> None:
     """Red case for issue #2107: the fork-to-exec window, held open on purpose.
 
     The child cannot exec `sleep` until `go` exists, so when its pid is read
-    it is still `bash` - deterministically, not by losing a race. A reader
-    that checks argv0 at once fails here every time; `_stand_in_child` must
-    wait for the exec that a timer releases."""
+    it is still `bash` - deterministically, not by losing a race. The gate is
+    released only by the helper's OWN first look at the held child, never by
+    a timer, so a reader that checks argv0 once has always seen `bash` and
+    fails here every time, however the host schedules the test."""
     go = tmp_path / "go"
     parent = _daemon_stand_in(
         tmp_path, f'{{ until [ -e "{go}" ]; do sleep 0.05; done; exec sleep 60; }}'
     )
-    release = threading.Timer(0.3, go.touch)
     try:
         held = _pid_from(tmp_path / "stand-in-child.pid", timeout=10)
-        assert _cmdline(held)[:1] == ["bash"], "precondition: the exec is held open"
-        release.start()
+        real_cmdline = _cmdline
+        assert real_cmdline(held)[:1] == ["bash"], "precondition: the exec is held open"
+        observed_held: list[list[str]] = []
+
+        def _observe_then_release(pid: int) -> list[str]:
+            argv = real_cmdline(pid)
+            if pid == held and argv[:1] == ["bash"] and not observed_held:
+                observed_held.append(argv)
+                go.touch()
+            return argv
+
+        monkeypatch.setattr(sys.modules[__name__], "_cmdline", _observe_then_release)
         child = _stand_in_child(tmp_path, "sleep")
+        monkeypatch.undo()
+        assert observed_held, "precondition: the helper saw the child before its exec"
         assert child == held, "the pid is the same process before and after its exec"
+        assert real_cmdline(child)[:1] == ["sleep"], "the child has really exec'd sleep"
         assert _children_of(parent.pid) == [child]
     finally:
-        release.cancel()
-        if release.ident is not None:
-            release.join(timeout=10)
+        go.touch()
         _reap_stand_in(parent)
 
 
@@ -2350,6 +2361,7 @@ def test_daemon_cycles_never_count_a_process_that_is_not_an_inner_watch(tmp_path
         # fork/exec under CI load (issue #2107).
         child = _stand_in_child(tmp_path, "sleep")
         assert _children_of(parent.pid) == [child], "precondition: one direct child"
+        assert _cmdline(child)[:1] == ["sleep"], "precondition: the child is not a watch"
         assert _flag(_cmdline(parent.pid), "--role") == "1", "precondition: daemon-shaped argv"
         assert _await_daemon_cycles(parent.pid, 1, timeout=0.5) == 0
         assert _await_daemon_cycles(parent.pid, 1, after_trigger=True, timeout=0.5) == 0
