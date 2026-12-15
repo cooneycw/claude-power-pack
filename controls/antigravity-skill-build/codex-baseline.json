@@ -2089,20 +2089,20 @@
     "flow-doctor/lib/claude_run.MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "77c0d6bd8399e89267416fc51b6d451a07d75a3d588afe28fac7fdfa7cf54755",
+        "9dfd6d82dba3a2f88f0489c079f5728d634530775601d71ceb9b79a516b94b04",
         420
       ],
-      "source_commit": "039b9c7695edcba19002e6f19c11cf525ad983cc",
-      "reason": "Merge origin/main (8b681665, #2064) into #2061 preserving claude-run, agy-run, and qwen-run bundles (#2061)"
+      "source_commit": "2c2bc4897d6f390d0a058c2870749f80673a893d",
+      "reason": "Updated bundled claude_run.py / manifest / SHA256SUMS for #2105 at 2c2bc4897d6f"
     },
     "flow-doctor/lib/claude_run.py": {
       "baseline": null,
       "candidate": [
-        "5920834b3115653a528167ad490cfadd73f72459dd13555f730299b50509bdcd",
+        "4544f0fb73da78e0de09d64e18104ef335497a52c6d16c9898dfaaa8241c62d8",
         420
       ],
-      "source_commit": "039b9c7695edcba19002e6f19c11cf525ad983cc",
-      "reason": "Merge origin/main (8b681665, #2064) into #2061 preserving claude-run, agy-run, and qwen-run bundles (#2061)"
+      "source_commit": "2c2bc4897d6f390d0a058c2870749f80673a893d",
+      "reason": "Updated bundled claude_run.py / manifest / SHA256SUMS for #2105 at 2c2bc4897d6f"
     },
     "flow-doctor/lib/copilot.py": {
       "baseline": null,
@@ -2650,20 +2650,20 @@
     "flow-repair/lib/claude_run.MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "77c0d6bd8399e89267416fc51b6d451a07d75a3d588afe28fac7fdfa7cf54755",
+        "9dfd6d82dba3a2f88f0489c079f5728d634530775601d71ceb9b79a516b94b04",
         420
       ],
-      "source_commit": "039b9c7695edcba19002e6f19c11cf525ad983cc",
-      "reason": "Merge origin/main (8b681665, #2064) into #2061 preserving claude-run, agy-run, and qwen-run bundles (#2061)"
+      "source_commit": "2c2bc4897d6f390d0a058c2870749f80673a893d",
+      "reason": "Updated bundled claude_run.py / manifest / SHA256SUMS for #2105 at 2c2bc4897d6f"
     },
     "flow-repair/lib/claude_run.py": {
       "baseline": null,
       "candidate": [
-        "5920834b3115653a528167ad490cfadd73f72459dd13555f730299b50509bdcd",
+        "4544f0fb73da78e0de09d64e18104ef335497a52c6d16c9898dfaaa8241c62d8",
         420
       ],
-      "source_commit": "039b9c7695edcba19002e6f19c11cf525ad983cc",
-      "reason": "Merge origin/main (8b681665, #2064) into #2061 preserving claude-run, agy-run, and qwen-run bundles (#2061)"
+      "source_commit": "2c2bc4897d6f390d0a058c2870749f80673a893d",
+      "reason": "Updated bundled claude_run.py / manifest / SHA256SUMS for #2105 at 2c2bc4897d6f"
     },
     "flow-repair/lib/copilot.py": {
       "baseline": null,
