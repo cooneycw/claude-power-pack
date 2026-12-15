@@ -94,6 +94,13 @@ answer = scenario.get("response", "CLAUDE-ANSWER")
 
 def emit(obj):
     print(json.dumps(obj))
+    # Emission witness: run-case.py checks expect_rate_limit_events against it.
+    # Only a frame actually emitted as rate_limit_event counts, so a positive
+    # case cannot pass with its frames removed or retyped.
+    if obj.get("type") == "rate_limit_event":
+        witness = here / "rate-limit-emitted.json"
+        count = json.loads(witness.read_text())["count"] if witness.exists() else 0
+        witness.write_text(json.dumps({{"count": count + 1}}))
 
 transcript = []
 emit({{"type": "system", "subtype": "init", "session_id": session_id,
@@ -167,11 +174,6 @@ for rl in scenario.get("rate_limit_events", []):
     if ev.get("session_id") == "@session_id":
         ev["session_id"] = session_id
     emit(ev)
-    # Emission witness: run-case.py checks expect_rate_limit_events against it,
-    # so a positive case cannot pass with its rate-limit frames removed.
-    witness = here / "rate-limit-emitted.json"
-    count = json.loads(witness.read_text())["count"] if witness.exists() else 0
-    witness.write_text(json.dumps({{"count": count + 1}}))
 
 if not scenario.get("omit_result"):
     res_obj = {{

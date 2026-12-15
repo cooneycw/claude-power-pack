@@ -1270,6 +1270,33 @@ def test_validate_packet_rejects_duplicate_or_non_contiguous_tool_steps(bad_tool
         claude_run.validate_packet(pkt)
 
 
+@pytest.mark.skipif(shutil.which("git") is None, reason="run-case.py builds its fixture repo with git")
+@pytest.mark.parametrize(
+    ("mutation", "verdict"),
+    [("intact", "GOOD"), ("retyped-system", "ERROR"), ("removed", "ERROR")],
+)
+def test_rate_limit_control_witness_counts_only_emitted_rate_limit_frames(tmp_path, mutation, verdict):
+    """#2105 pass 3: the positive rate-limit case is GOOD only when a frame was emitted AS
+    rate_limit_event; the same case with its frame retyped to system or removed is ERROR."""
+    run_case = ROOT / "controls" / "claude-run" / "run-case.py"
+    source = ROOT / "controls" / "claude-run" / "cases" / "good-rate-limit-event" / "case.fixture"
+    case = json.loads(source.read_text())
+    assert case["expect_rate_limit_events"] == 1 and len(case["scenario"]["rate_limit_events"]) == 1
+    if mutation == "retyped-system":
+        case["scenario"]["rate_limit_events"][0]["type"] = "system"
+    elif mutation == "removed":
+        case["scenario"]["rate_limit_events"] = []
+    case_dir = tmp_path / "case"
+    case_dir.mkdir()
+    (case_dir / "case.fixture").write_text(json.dumps(case))
+    res = subprocess.run(  # binary-guard: allow skipif guards git; the runner is sys.executable
+        [sys.executable, "-O", str(run_case), str(case_dir), str(ROOT / "scripts" / "claude-run.py")],
+        cwd=ROOT, text=True, capture_output=True,
+        env=dict(os.environ, PYTHONOPTIMIZE="1"), check=False, timeout=120,
+    )
+    assert f"CLAUDE_RUN_CONTROL: {verdict}" in res.stdout, res.stdout + res.stderr[-1000:]
+
+
 @pytest.mark.parametrize("tamper_field", ["source_root", "network_true"])
 def test_control_runner_good_pins_source_root_command_and_network(tmp_path, tamper_field):
     """P2-F9 & P3-F6 (#2061): baseline fixture returns GOOD; altered source.root or network=True returns ERROR."""
@@ -1640,7 +1667,7 @@ def test_parse_stream_accepts_valid_rate_limit_event():
         (
             {
                 "type": "rate_limit_event",
-                "rate_limit_info": {"a": {"b": {"c": {"d": "RL-SECRET-TOO-DEEP"}}}},
+                "rate_limit_info": {"a": {"b": {"c": {"status": "RL-SECRET-TOO-DEEP"}}}},
                 "session_id": "11111111-2222-3333-4444-555555555555",
                 "uuid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
             },
@@ -1683,6 +1710,15 @@ def test_rate_limit_info_refuses_text_outside_named_status_keys(info):
         claude_run.parse_stream(_rate_limit_stream(info))
     assert "malformed rate_limit_info" in str(exc.value)
     assert "RL-SECRET" not in str(exc.value)
+
+
+def test_rate_limit_info_depth_limit_is_three():
+    """#2105 pass 3: the same token leaf is accepted at depth 3 and refused at depth 4,
+    so only the depth limit separates the two."""
+    claude_run.parse_stream(_rate_limit_stream({"a": {"b": {"status": "allowed"}}}))
+    with pytest.raises(claude_run.Refused) as exc:
+        claude_run.parse_stream(_rate_limit_stream({"a": {"b": {"c": {"status": "allowed"}}}}))
+    assert "malformed rate_limit_info" in str(exc.value)
 
 
 def test_rate_limit_info_tolerates_new_numeric_and_boolean_fields():
