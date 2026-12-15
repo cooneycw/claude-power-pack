@@ -261,6 +261,30 @@ class RunResult:
     stderr: str
 
 
+# rate_limit_info is metadata: string keys, scalar leaves, dicts nested at most
+# RATE_LIMIT_INFO_MAX_DEPTH deep (live claude 2.1.322 nests unifiedWindows.<window>),
+# no lists, and no key that names a message, content or tool payload (#2105).
+RATE_LIMIT_INFO_MAX_DEPTH = 3
+RATE_LIMIT_INFO_FORBIDDEN_KEYS = frozenset({
+    "message", "content", "text", "type", "role", "tool_use", "tool_result",
+    "server_tool_use", "input", "name", "id", "tool_use_id",
+})
+
+
+def _rate_limit_info_ok(value: object, depth: int = 1) -> bool:
+    if not isinstance(value, dict) or depth > RATE_LIMIT_INFO_MAX_DEPTH:
+        return False
+    for key, item in value.items():
+        if not isinstance(key, str) or key in RATE_LIMIT_INFO_FORBIDDEN_KEYS:
+            return False
+        if isinstance(item, dict):
+            if not _rate_limit_info_ok(item, depth + 1):
+                return False
+        elif item is not None and type(item) not in (str, int, float, bool):
+            return False
+    return True
+
+
 def _safe_display_token(value: object, *, fallback: str = "<unrecognised>") -> str:
     if isinstance(value, str) and _SAFE_TOKEN_RE.fullmatch(value):
         return value
@@ -1226,12 +1250,11 @@ def parse_stream(
         elif etype == "rate_limit_event":
             if not set(event).issubset(RATE_LIMIT_EVENT_ALLOWED_KEYS):
                 raise Refused("claude rate_limit_event carries unexpected fields")
-            if not isinstance(event.get("rate_limit_info"), dict):
+            if not _rate_limit_info_ok(event.get("rate_limit_info")):
                 raise Refused("claude rate_limit_event has malformed rate_limit_info")
-            if "uuid" in event:
-                ev_uuid = event.get("uuid")
-                if not isinstance(ev_uuid, str) or not ev_uuid.strip():
-                    raise Refused("claude rate_limit_event has malformed uuid")
+            ev_uuid = event.get("uuid")
+            if not isinstance(ev_uuid, str) or not ev_uuid.strip():
+                raise Refused("claude rate_limit_event has malformed uuid")
 
     if pending_calls:
         unfinished = ", ".join(

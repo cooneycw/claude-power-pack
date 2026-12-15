@@ -1487,8 +1487,13 @@ def test_parse_stream_accepts_valid_input_text_user_block():
     assert facts["model"] == "claude/claude-sonnet-4-6"
 
 
-def test_parse_stream_omitted_tool_result_is_error_defaults_to_done():
-    """#2105: live claude 2.1.322 omits is_error on successful tool_result blocks; defaults to DONE."""
+@pytest.mark.parametrize(("tool", "violates"), [("Read", False), ("Bash", True)])
+def test_parse_stream_omitted_tool_result_is_error_defaults_to_done(tool, violates):
+    """#2105: live claude 2.1.322 omits is_error on successful tool_result blocks; defaults to DONE.
+
+    The parser's own output feeds stream_violations, so an omitted flag on a
+    disallowed tool must still read as a completed (violating) call.
+    """
     raw = _stream(
         INIT,
         {
@@ -1496,7 +1501,7 @@ def test_parse_stream_omitted_tool_result_is_error_defaults_to_done():
             "message": {
                 "role": "assistant",
                 "model": "claude-sonnet-4-6",
-                "content": [{"type": "tool_use", "id": "u1", "name": "Read", "input": {}}],
+                "content": [{"type": "tool_use", "id": "u1", "name": tool, "input": {}}],
             },
         },
         {
@@ -1511,11 +1516,8 @@ def test_parse_stream_omitted_tool_result_is_error_defaults_to_done():
         RES_OK,
     )
     facts = claude_run.parse_stream(raw)
-    assert facts["tools"] == [{"name": "Read", "state": "DONE", "step": 0}]
-    # Fail-closed check: omitted is_error on a disallowed tool still counts as DONE (refused).
-    assert claude_run.stream_violations(
-        [{"name": "Bash", "state": "DONE", "step": 0}], allow_network=False
-    )
+    assert facts["tools"] == [{"name": tool, "state": "DONE", "step": 0}]
+    assert bool(claude_run.stream_violations(facts["tools"], allow_network=False)) is violates
 
 
 def test_parse_stream_accepts_valid_rate_limit_event():
@@ -1525,7 +1527,12 @@ def test_parse_stream_accepts_valid_rate_limit_event():
         ASST_OK,
         {
             "type": "rate_limit_event",
-            "rate_limit_info": {"status": "allowed", "resetsAt": 1799999999, "rateLimitType": "five_hour"},
+            "rate_limit_info": {
+                "status": "allowed", "resetsAt": 1799999999, "rateLimitType": "five_hour",
+                "overageStatus": "rejected", "overageDisabledReason": "org_level_disabled",
+                "isUsingOverage": False,
+                "unifiedWindows": {"seven_day": {"utilization": 0.25, "resetsAt": 1799999999, "status": "allowed"}},
+            },
             "session_id": "11111111-2222-3333-4444-555555555555",
             "uuid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
         },
@@ -1593,6 +1600,51 @@ def test_parse_stream_accepts_valid_rate_limit_event():
                 "content": [{"type": "text", "text": "smuggled"}],
             },
             "RL-SECRET-EXTRA",
+        ),
+        (
+            {
+                "type": "rate_limit_event",
+                "rate_limit_info": {"status": "allowed", "secret": "RL-SECRET-NO-UUID"},
+                "session_id": "11111111-2222-3333-4444-555555555555",
+            },
+            "RL-SECRET-NO-UUID",
+        ),
+        (
+            {
+                "type": "rate_limit_event",
+                "rate_limit_info": {"content": [{"type": "text", "text": "RL-SECRET-NESTED-CONTENT"}]},
+                "session_id": "11111111-2222-3333-4444-555555555555",
+                "uuid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+            },
+            "RL-SECRET-NESTED-CONTENT",
+        ),
+        (
+            {
+                "type": "rate_limit_event",
+                "rate_limit_info": {"status": "allowed", "unifiedWindows": {"w": {
+                    "message": {"role": "assistant", "content": "RL-SECRET-NESTED-TOOL"}}}},
+                "session_id": "11111111-2222-3333-4444-555555555555",
+                "uuid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+            },
+            "RL-SECRET-NESTED-TOOL",
+        ),
+        (
+            {
+                "type": "rate_limit_event",
+                "rate_limit_info": {"status": "allowed", "windows": ["RL-SECRET-LIST"]},
+                "session_id": "11111111-2222-3333-4444-555555555555",
+                "uuid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+            },
+            "RL-SECRET-LIST",
+        ),
+        (
+            {
+                "type": "rate_limit_event",
+                "rate_limit_info": {"a": {"b": {"c": {"d": "RL-SECRET-TOO-DEEP"}}}},
+                "session_id": "11111111-2222-3333-4444-555555555555",
+                "uuid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+            },
+            "RL-SECRET-TOO-DEEP",
         ),
     ],
 )
