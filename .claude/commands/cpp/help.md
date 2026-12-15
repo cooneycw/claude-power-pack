@@ -45,6 +45,8 @@ Historical tier names remain quick-start presets:
 | 5 | Codex | commands, scripts, mcp, cicd, codex, extras |
 | 6 | Local Qwen | commands, qwen, extras |
 | 7 | Local Gemma | commands, gemma, extras |
+| 8 | Antigravity | commands, antigravity, extras |
+| 9 | Copilot | commands, scripts, copilot, extras |
 
 The `cicd` capability records host CI capabilities. Project build files,
 pipelines and containers belong to `/project:init` or `/cicd:init`.

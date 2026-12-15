@@ -511,6 +511,8 @@ def test_antigravity_without_mcp_merges_optional_agy_mcp_into_receipt(tmp_path: 
         STEP_RESULTS_JSON=json.dumps([
             {"step": "commands", "outcome": "installed", "exit_code": 0},
             {"step": "stash-guard", "outcome": "already", "exit_code": 0},
+            # agy is hidden from this PATH, so the writer's own probe confirms absent (#2111).
+            {"step": "agy-cli", "outcome": "absent"},
             {"step": "agy-skills", "outcome": "installed", "exit_code": 0},
             {"step": "agy-global-rules", "outcome": "installed", "exit_code": 0},
         ]),

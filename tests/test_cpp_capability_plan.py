@@ -70,6 +70,10 @@ PRESETS = [
         ["commands", "stash-guard", "qwen-cli", "qwen-model", "qwen-skills", "qwen-global-rules"],
     ),
     (7, ["commands", "gemma", "extras"], ["commands", "stash-guard", "gemma-cli", "gemma-model", "gemma-provider"]),
+    (8, ["commands", "antigravity", "extras"],
+     ["commands", "stash-guard", "agy-cli", "agy-skills", "agy-global-rules"]),
+    (9, ["commands", "scripts", "copilot", "extras"],
+     ["commands", "stash-guard", "scripts", "permission-profile", "copilot-gateway"]),
 ]
 OPTIONAL_CONTENTS = {
     "commands": {"project-commands"},
@@ -85,9 +89,11 @@ OPTIONAL_CONTENTS = {
     "mcp": {"browser-pool", "agy-second-opinion", "agy-playwright", "qwen-second-opinion", "qwen-playwright"},
     "cicd": set(),
     "codex": {"codex-second-opinion", "codex-playwright", "codex-tavily"},
-    "qwen": {"qwen-endpoint", "qwen-smoke", "qwen-always-on", "qwen-second-opinion", "qwen-playwright"},
-    "gemma": {"gemma-endpoint", "gemma-smoke"},
-    "antigravity": {"agy-second-opinion", "agy-playwright"},
+    "qwen": {"qwen-endpoint", "qwen-smoke", "qwen-always-on", "qwen-second-opinion", "qwen-playwright",
+             "qwen-status"},
+    "gemma": {"gemma-endpoint", "gemma-smoke", "gemma-status"},
+    "antigravity": {"agy-second-opinion", "agy-playwright", "agy-status"},
+    "copilot": {"copilot-status"},
     "extras": {
         "sequential-thinking",
         "codex-second-opinion",
@@ -208,6 +214,7 @@ def test_every_live_component_names_its_execution_guard():
         "Qwen": "qwen",
         "Gemma": "gemma",
         "Antigravity": "antigravity",
+        "Copilot": "copilot",
     }
     for name, cap in components.items():
         section = text.split("### " + name + " Execution", 1)[1].split("```", 1)[0]
@@ -225,6 +232,7 @@ COMPONENT_HEADINGS = {
     "### Qwen Execution": "qwen",
     "### Gemma Execution": "gemma",
     "### Antigravity Execution": "antigravity",
+    "### Copilot Execution": "copilot",
     "## Step 6: Optional Extras": "extras",
     "## Error Handling": None,
     "## Step 7:": None,
@@ -274,8 +282,8 @@ def test_selection_errors_do_not_claim_revision_failure(tmp_path):
 def test_public_help_and_status_describe_selection_instead_of_a_level():
     for document in ("init.md", "help.md"):
         text = (ROOT / ".claude/commands/cpp" / document).read_text()
-        rows = re.findall(r"^\| ([1-7]) \| [^|]+ \| ([a-z, ]+) \|$", text, re.M)
-        assert len(rows) == 7, "every preset must have one visible capability row"
+        rows = re.findall(r"^\| ([1-9]) \| [^|]+ \| ([a-z, ]+) \|$", text, re.M)
+        assert len(rows) == 9, "every preset must have one visible capability row"
         assert {int(number): contents.split(", ") for number, contents in rows} == {
             number: capabilities for number, capabilities, _ in PRESETS
         }
@@ -332,9 +340,11 @@ def test_antigravity_resolves_commands_dependency_without_scripts_mcp_or_cicd():
         "stash-guard",
         "project-commands",
         "agy-skills",
+        "agy-cli",
         "agy-global-rules",
         "agy-second-opinion",
         "agy-playwright",
+        "agy-status",
     }
     for excluded in ("scripts", "host-ci", "second-opinion", "codex-skills"):
         assert excluded not in plan["allowed_steps"]
@@ -366,6 +376,7 @@ def test_qwen_resolves_commands_dependency_without_scripts_mcp_or_cicd():
         "qwen-always-on",
         "qwen-second-opinion",
         "qwen-playwright",
+        "qwen-status",
     }
     for excluded in ("scripts", "host-ci", "second-opinion", "codex-skills", "agy-skills"):
         assert excluded not in plan["allowed_steps"]

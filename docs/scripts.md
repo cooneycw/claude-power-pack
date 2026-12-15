@@ -87,6 +87,7 @@ legitimately about something other than one script is declared on the marker bel
 - `cpp-commands-link` - links command families into `~/.claude/commands`. [reference](scripts/cpp-commands-link.md)
 - `cpp-host-update` - shared PARTIAL Claude-topic/Codex/AGY copy and existing Claude-link refresh/verification, retaining fixture mode (#1889). [reference](scripts/cpp-host-update.md)
 - `cpp-host-write` - the one audited host-write helper for `/cpp:init` and `/cpp:update`. [reference](scripts/cpp-host-write.md)
+- `cpp-harness-probe` - detects an optional harness CLI or Copilot gateway as present or absent, never installing (#2111). [reference](scripts/cpp-harness-probe.md)
 - `cpp-install-receipt` - persists cpp:init's observed step results. [reference](scripts/cpp-install-receipt.md)
 - `cpp-mcp-state` - private temporary run state for cpp:init across harness shells (#1587). [reference](scripts/cpp-mcp-state.md)
 - `cpp-memory` - harness-neutral entry point to the common-memory ledger. [reference](scripts/cpp-memory.md)

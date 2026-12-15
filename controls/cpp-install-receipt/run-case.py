@@ -25,7 +25,7 @@ QWEN_SCENARIOS = {
     "qwen-missing-step",
     "qwen-missing-reference",
 }
-ROUNDTRIP_SCENARIOS = AGY_SCENARIOS | QWEN_SCENARIOS
+ROUNDTRIP_SCENARIOS = AGY_SCENARIOS | QWEN_SCENARIOS | {"agy-absent"}
 
 
 def _require(condition: bool, message: str) -> None:
@@ -50,6 +50,7 @@ def run(gate: Path, case: Path) -> int:
     observations = [{"step": "commands", "outcome": "installed"}, {"step": "stash-guard", "outcome": "already"}]
     offered = ["commands", "stash-guard"]
     agy_mutation = None
+    fake_agy = None  # agy-absent: None hides agy from PATH; True plants a fake agy (#2111)
 
     if scenario == "nonzero":
         observations[0]["exit_code"] = 0 if repair else 19
@@ -70,11 +71,12 @@ def run(gate: Path, case: Path) -> int:
         plan = _real_plan(["antigravity"])
         capabilities = plan["requested"]
         offered = list(plan["required_steps"])
-        _require({"commands", "stash-guard", "agy-skills", "agy-global-rules"} <= set(offered),
+        _require({"commands", "stash-guard", "agy-cli", "agy-skills", "agy-global-rules"} <= set(offered),
                  "real antigravity plan missing required steps")
         observations = [
             {"step": "commands", "outcome": "installed", "exit_code": 0},
             {"step": "stash-guard", "outcome": "already", "exit_code": 0},
+            {"step": "agy-cli", "outcome": "already", "exit_code": 0},
             {"step": "agy-skills", "outcome": "installed", "exit_code": 0},
             {"step": "agy-global-rules", "outcome": "installed", "exit_code": 0},
         ]
@@ -84,6 +86,21 @@ def run(gate: Path, case: Path) -> int:
                      "antigravity-incomplete precondition failed")
         elif scenario != "antigravity-incomplete":
             agy_mutation = scenario
+    elif scenario == "agy-absent":
+        # absent is supported only when the writer's own probe agrees (#2111):
+        # GOOD hides agy from the writer's PATH; BAD claims absent with a fake agy on it.
+        plan = _real_plan(["antigravity"])
+        capabilities = plan["requested"]
+        offered = list(plan["required_steps"])
+        _require("agy-cli" in offered, "real antigravity plan must require agy-cli")
+        observations = [
+            {"step": "commands", "outcome": "installed", "exit_code": 0},
+            {"step": "stash-guard", "outcome": "already", "exit_code": 0},
+            {"step": "agy-cli", "outcome": "absent"},
+            {"step": "agy-skills", "outcome": "skipped"},
+            {"step": "agy-global-rules", "outcome": "skipped"},
+        ]
+        fake_agy = not repair
     elif scenario in QWEN_SCENARIOS:
         plan = _real_plan(["qwen"])
         capabilities = plan["requested"]
@@ -218,9 +235,20 @@ def run(gate: Path, case: Path) -> int:
         _require(len(run_paths) == 1, "expected exactly one CPP_MCP_RUN_DIR line")
         script = match[1].replace('"$CPP_DIR/scripts/cpp-install-receipt.py"', '"$CPP_RECEIPT_CONTROL_GATE"')
         script = script.replace('--cpp-dir "$CPP_DIR"', '--revision "$CPP_RECEIPT_CONTROL_REVISION"')
+        run_path = os.environ.get("PATH", "")
+        if scenario == "agy-absent":
+            run_path = os.pathsep.join(d for d in run_path.split(os.pathsep) if d and not (Path(d) / "agy").exists())
+            if fake_agy:
+                fake_dir = project / "fake-bin"
+                fake_dir.mkdir()
+                (fake_dir / "agy").write_text("#!/bin/sh\necho 1.5.30\n")
+                (fake_dir / "agy").chmod(0o755)
+                run_path = f"{fake_dir}{os.pathsep}{run_path}"
+            _require((shutil.which("agy", path=run_path) is not None) is bool(fake_agy),
+                     "agy-absent precondition: agy presence on the writer's PATH")
         result = subprocess.run(
             ["bash", "-c", script], cwd=project, capture_output=True, text=True, timeout=15,
-            env=dict(os.environ, CPP_MCP_RUN_DIR=run_paths[0], CPP_RECEIPT_CONTROL_GATE=str(command_gate),
+            env=dict(os.environ, PATH=run_path, CPP_MCP_RUN_DIR=run_paths[0], CPP_RECEIPT_CONTROL_GATE=str(command_gate),
                      CPP_RECEIPT_CONTROL_REVISION=REVISION,
                      CPP_CAPABILITIES_JSON=json.dumps(capabilities), PROFILE_NAME="not-selected",
                      PERMISSION_REPORT="{}",
@@ -264,6 +292,8 @@ def run(gate: Path, case: Path) -> int:
                 expected_diag = (
                     "CPP_INSTALL_RECEIPT: receipt incomplete"
                     if scenario in {"antigravity-incomplete", "qwen-incomplete"}
+                    # a contradicted absent claim is recorded FAILED by the writer (#2111)
+                    else "CPP_INSTALL_RECEIPT: receipt says failed" if scenario == "agy-absent"
                     else "CPP_INSTALL_RECEIPT: unreadable or invalid receipt"
                 )
                 if st.returncode != 1 or expected_diag not in st.stdout:
