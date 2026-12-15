@@ -2347,7 +2347,25 @@ def test_stand_in_child_waits_out_a_slow_exec(tmp_path: Path, monkeypatch) -> No
         assert real_cmdline(child)[:1] == ["sleep"], "the child has really exec'd sleep"
         assert _children_of(parent.pid) == [child]
     finally:
-        go.touch()
+        _reap_stand_in(parent)
+
+
+@requires_bash
+def test_stand_in_child_fails_naming_a_child_that_never_execs(tmp_path: Path) -> None:
+    """The helper's deadline branch (issue #2107): a child whose exec is never
+    released must fail the precondition, naming the argv0 it is stuck at,
+    rather than hand back a pid the caller would trust as `sleep`."""
+    go = tmp_path / "go"
+    parent = _daemon_stand_in(
+        tmp_path, f'{{ until [ -e "{go}" ]; do sleep 0.05; done; exec sleep 60; }}'
+    )
+    try:
+        held = _pid_from(tmp_path / "stand-in-child.pid", timeout=10)
+        assert _cmdline(held)[:1] == ["bash"], "precondition: the exec is held open"
+        assert not go.exists(), "precondition: nothing ever releases the exec"
+        with pytest.raises(AssertionError, match=r"its argv0 is \['bash'\]"):
+            _stand_in_child(tmp_path, "sleep", timeout=1)
+    finally:
         _reap_stand_in(parent)
 
 
