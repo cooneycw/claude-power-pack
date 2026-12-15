@@ -2089,20 +2089,20 @@
     "flow-doctor/lib/claude_run.MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "8c7462fb1462bc90ea5ffb43d3226bd96a1bdabc4d1c96c09a8fcb0c9dfaef39",
+        "fd25324b320a97023eb3d148594923ab6ffaf645981152197d1d041c0da28025",
         420
       ],
-      "source_commit": "551ede06e6d464e0f30c538e3a43e1277154c9a8",
-      "reason": "Updated bundled claude_run.py / manifest for #2105 review fixes at 551ede06e6d4"
+      "source_commit": "71ec8e828dc33faa611fb709e466b742588bddfd",
+      "reason": "#2105 pass-2: claude_run rate_limit_info shape allowlist changes the bundled lib/claude_run.py"
     },
     "flow-doctor/lib/claude_run.py": {
       "baseline": null,
       "candidate": [
-        "1232475c36e69bbc5a14700604e01fd0a5ee4accab988f5e8de94112738feb24",
+        "fb73a50b5461280cf30239eb295e20f7e8455ce442d1280452999fea283ba82d",
         420
       ],
-      "source_commit": "551ede06e6d464e0f30c538e3a43e1277154c9a8",
-      "reason": "Updated bundled claude_run.py / manifest for #2105 review fixes at 551ede06e6d4"
+      "source_commit": "71ec8e828dc33faa611fb709e466b742588bddfd",
+      "reason": "#2105 pass-2: claude_run rate_limit_info shape allowlist changes the bundled lib/claude_run.py"
     },
     "flow-doctor/lib/copilot.py": {
       "baseline": null,
@@ -2650,20 +2650,20 @@
     "flow-repair/lib/claude_run.MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "8c7462fb1462bc90ea5ffb43d3226bd96a1bdabc4d1c96c09a8fcb0c9dfaef39",
+        "fd25324b320a97023eb3d148594923ab6ffaf645981152197d1d041c0da28025",
         420
       ],
-      "source_commit": "551ede06e6d464e0f30c538e3a43e1277154c9a8",
-      "reason": "Updated bundled claude_run.py / manifest for #2105 review fixes at 551ede06e6d4"
+      "source_commit": "71ec8e828dc33faa611fb709e466b742588bddfd",
+      "reason": "#2105 pass-2: claude_run rate_limit_info shape allowlist changes the bundled lib/claude_run.py"
     },
     "flow-repair/lib/claude_run.py": {
       "baseline": null,
       "candidate": [
-        "1232475c36e69bbc5a14700604e01fd0a5ee4accab988f5e8de94112738feb24",
+        "fb73a50b5461280cf30239eb295e20f7e8455ce442d1280452999fea283ba82d",
         420
       ],
-      "source_commit": "551ede06e6d464e0f30c538e3a43e1277154c9a8",
-      "reason": "Updated bundled claude_run.py / manifest for #2105 review fixes at 551ede06e6d4"
+      "source_commit": "71ec8e828dc33faa611fb709e466b742588bddfd",
+      "reason": "#2105 pass-2: claude_run rate_limit_info shape allowlist changes the bundled lib/claude_run.py"
     },
     "flow-repair/lib/copilot.py": {
       "baseline": null,
