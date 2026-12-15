@@ -1,3 +1,3 @@
 # sha256 of lib/claude_run.py bundled with claude-run.py (#2061).
 # Verified by scripts/flow-helpers-install.sh on bundle install and --check.
-5920834b3115653a528167ad490cfadd73f72459dd13555f730299b50509bdcd  claude_run.py
+4544f0fb73da78e0de09d64e18104ef335497a52c6d16c9898dfaaa8241c62d8  claude_run.py

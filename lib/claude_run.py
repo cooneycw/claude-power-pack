@@ -111,7 +111,8 @@ EGRESS_TOOLS = {
 }
 
 ALL_LAYERS = frozenset({"tools", "restricted", "snapshot", "observation", "stream"})
-STREAM_TYPES = frozenset({"system", "assistant", "user", "result"})
+STREAM_TYPES = frozenset({"system", "assistant", "user", "rate_limit_event", "result"})
+RATE_LIMIT_EVENT_ALLOWED_KEYS = frozenset({"type", "rate_limit_info", "session_id", "uuid"})
 ASSISTANT_BLOCK_TYPES = frozenset({"text", "thinking", "redacted_thinking", "tool_use"})
 USER_BLOCK_TYPES = frozenset({"text", "input_text", "tool_result"})
 KNOWN_RESULT_SUBTYPES = frozenset({
@@ -1206,9 +1207,15 @@ def parse_stream(
                 if not isinstance(cid, str) or cid not in pending_calls:
                     raise Refused("claude tool_result references unknown tool_use_id")
                 name, idx = pending_calls.pop(cid)
-                is_err = part.get("is_error")
-                if type(is_err) is not bool:
-                    raise Refused("claude tool_result has missing or invalid boolean is_error flag")
+                if "is_error" in part:
+                    is_err = part["is_error"]
+                    if type(is_err) is not bool:
+                        raise Refused("claude tool_result has invalid boolean is_error flag")
+                else:
+                    # Anthropic Messages API (live claude 2.1.322) omits is_error on
+                    # successful tool calls; defaulting to False (DONE) is fail-closed
+                    # because any disallowed tool is treated as completed.
+                    is_err = False
                 if "content" in part and not isinstance(part["content"], (str, list)):
                     raise Refused("claude tool_result has malformed content")
                 tools.append({
@@ -1216,6 +1223,15 @@ def parse_stream(
                     "state": "ERROR" if is_err is True else "DONE",
                     "step": idx,
                 })
+        elif etype == "rate_limit_event":
+            if not set(event).issubset(RATE_LIMIT_EVENT_ALLOWED_KEYS):
+                raise Refused("claude rate_limit_event carries unexpected fields")
+            if not isinstance(event.get("rate_limit_info"), dict):
+                raise Refused("claude rate_limit_event has malformed rate_limit_info")
+            if "uuid" in event:
+                ev_uuid = event.get("uuid")
+                if not isinstance(ev_uuid, str) or not ev_uuid.strip():
+                    raise Refused("claude rate_limit_event has malformed uuid")
 
     if pending_calls:
         unfinished = ", ".join(

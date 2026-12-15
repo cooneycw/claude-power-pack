@@ -162,6 +162,12 @@ if "--no-session-persistence" not in argv and scenario.get("persist_session", Tr
             "\n".join(json.dumps(r) for r in transcript) + "\n"
         )
 
+for rl in scenario.get("rate_limit_events", []):
+    ev = dict(rl)
+    if ev.get("session_id") == "@session_id":
+        ev["session_id"] = session_id
+    emit(ev)
+
 if not scenario.get("omit_result"):
     res_obj = {{
         "type": "result",

@@ -876,12 +876,14 @@ def test_source_observation_catches_mode_dir_untracked_and_git_metadata_writes(r
                     "session_id": "11111111-2222-3333-4444-555555555555",
                     "message": {
                         "role": "user",
-                        "content": [{"type": "tool_result", "tool_use_id": "u1", "content": "ok"}],
+                        "content": [
+                            {"type": "tool_result", "tool_use_id": "u1", "is_error": "false", "content": "ok"}
+                        ],
                     },
                 },
                 RES_OK,
             ),
-            "missing or invalid boolean is_error",
+            "invalid boolean is_error",
         ),
         (
             _stream(
@@ -1483,6 +1485,124 @@ def test_parse_stream_accepts_valid_input_text_user_block():
     )
     facts = claude_run.parse_stream(raw)
     assert facts["model"] == "claude/claude-sonnet-4-6"
+
+
+def test_parse_stream_omitted_tool_result_is_error_defaults_to_done():
+    """#2105: live claude 2.1.322 omits is_error on successful tool_result blocks; defaults to DONE."""
+    raw = _stream(
+        INIT,
+        {
+            **ASST_OK,
+            "message": {
+                "role": "assistant",
+                "model": "claude-sonnet-4-6",
+                "content": [{"type": "tool_use", "id": "u1", "name": "Read", "input": {}}],
+            },
+        },
+        {
+            "type": "user",
+            "session_id": "11111111-2222-3333-4444-555555555555",
+            "message": {
+                "role": "user",
+                "content": [{"type": "tool_result", "tool_use_id": "u1", "content": "ok"}],
+            },
+        },
+        ASST_OK,
+        RES_OK,
+    )
+    facts = claude_run.parse_stream(raw)
+    assert facts["tools"] == [{"name": "Read", "state": "DONE", "step": 0}]
+    # Fail-closed check: omitted is_error on a disallowed tool still counts as DONE (refused).
+    assert claude_run.stream_violations(
+        [{"name": "Bash", "state": "DONE", "step": 0}], allow_network=False
+    )
+
+
+def test_parse_stream_accepts_valid_rate_limit_event():
+    """#2105: live claude 2.1.322 emits rate_limit_event before result; accept valid schema."""
+    raw = _stream(
+        INIT,
+        ASST_OK,
+        {
+            "type": "rate_limit_event",
+            "rate_limit_info": {"status": "allowed", "resetsAt": 1799999999, "rateLimitType": "five_hour"},
+            "session_id": "11111111-2222-3333-4444-555555555555",
+            "uuid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+        },
+        RES_OK,
+    )
+    facts = claude_run.parse_stream(raw)
+    assert facts["model"] == "claude/claude-sonnet-4-6"
+    assert facts["session_id"] == "11111111-2222-3333-4444-555555555555"
+
+
+@pytest.mark.parametrize(
+    ("bad_event", "secret_marker"),
+    [
+        (
+            {
+                "type": "rate_limit_event",
+                "rate_limit_info": {"status": "allowed", "secret": "RL-SECRET-MISMATCH"},
+                "session_id": "99999999-2222-3333-4444-555555555555",
+                "uuid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+            },
+            "RL-SECRET-MISMATCH",
+        ),
+        (
+            {
+                "type": "rate_limit_event",
+                "rate_limit_info": "RL-SECRET-NON-DICT",
+                "session_id": "11111111-2222-3333-4444-555555555555",
+                "uuid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+            },
+            "RL-SECRET-NON-DICT",
+        ),
+        (
+            {
+                "type": "rate_limit_event",
+                "session_id": "11111111-2222-3333-4444-555555555555",
+                "uuid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+            },
+            None,
+        ),
+        (
+            {
+                "type": "rate_limit_event",
+                "rate_limit_info": {"status": "allowed", "secret": "RL-SECRET-BAD-UUID"},
+                "session_id": "11111111-2222-3333-4444-555555555555",
+                "uuid": "",
+            },
+            "RL-SECRET-BAD-UUID",
+        ),
+        (
+            {
+                "type": "rate_limit_event",
+                "rate_limit_info": {"status": "allowed", "secret": "RL-SECRET-TOOL"},
+                "session_id": "11111111-2222-3333-4444-555555555555",
+                "uuid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+                "message": {"role": "assistant", "content": [{"type": "tool_use", "name": "Bash"}]},
+            },
+            "RL-SECRET-TOOL",
+        ),
+        (
+            {
+                "type": "rate_limit_event",
+                "rate_limit_info": {"status": "allowed", "secret": "RL-SECRET-EXTRA"},
+                "session_id": "11111111-2222-3333-4444-555555555555",
+                "uuid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+                "content": [{"type": "text", "text": "smuggled"}],
+            },
+            "RL-SECRET-EXTRA",
+        ),
+    ],
+)
+def test_parse_stream_refuses_malformed_or_smuggled_rate_limit_event(bad_event, secret_marker):
+    """#2105: malformed/mismatched/payload-bearing rate_limit_event fails closed without echoing raw info."""
+    raw = _stream(INIT, ASST_OK, bad_event, RES_OK)
+    with pytest.raises(claude_run.Refused) as exc:
+        claude_run.parse_stream(raw)
+    if secret_marker is not None:
+        assert secret_marker not in str(exc.value)
 
 
 def test_dot_git_fixture_file_does_not_hide_subdir_mode_change(repo, tmp_path):
