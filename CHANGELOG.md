@@ -2,7 +2,7 @@
 
 ## [Unreleased]
 
-## [16.0.0] - 2026-12-13
+## [16.0.0] - 2026-12-15
 
 ### Required action for finish-gate consumers
 
@@ -17,9 +17,11 @@
    (`CPP_GATE_TMP_BUDGET_GIB`) and 1,000,000 inodes
    (`CPP_GATE_TMP_INODE_BUDGET`). The gate refuses to start if either runs short.
 
-Seventeen delivery PRs since v15.1.0 (`#2044`, `#2046`, `#2047`, `#2049`,
+Thirty-six delivery PRs since v15.1.0 (`#2044`, `#2046`, `#2047`, `#2049`,
 `#2050`, `#2053`, `#2054`, `#2058`, `#2059`, `#2069`, `#2070`, `#2074`,
-`#2076`, `#2077`, `#2038`, `#2082`, `#2083`).
+`#2076`, `#2077`, `#2038`, `#2082`, `#2083`, `#2085`, `#2086`, `#2087`,
+`#2088`, `#2089`, `#2090`, `#2091`, `#2092`, `#2093`, `#2094`, `#2095`,
+`#2096`, `#2098`, `#2099`, `#2100`, `#2101`, `#2102`, `#2103`, `#2104`).
 
 ### Added
 
@@ -36,29 +38,56 @@ Seventeen delivery PRs since v15.1.0 (`#2044`, `#2046`, `#2047`, `#2049`,
   without it), committed control `controls/gate-tmp`, and isolated scratch
   parents/budgets for nested fixture gates and `MODE=gate` negative controls
   (#2073, PR #2074).
-- **Read-only Antigravity commands (`/agy:ask`, `/agy:code_review`)** (#2023,
-  PR #2058; #2068, PR #2069; #2071, PR #2083). Second opinions from the pinned
-  Antigravity CLI (`agy 1.5.30`) through `scripts/agy-run.py`. The child
-  environment is built from an allowlist (`PATH`, `HOME`, `LANG`, `TERM`,
-  `XDG_*`) plus unconditionally forced `AGY_CLI_DISABLE_AUTO_UPDATE=true`
-  (caller values ignored) for both the version probe and the model call. agy
-  runs in a read-only snapshot of committed files under per-run deny rules;
-  runs are refused on checkout/snapshot changes, non-read or unknown tool
-  completion (`search_web` is named as egress), version mismatch, or unexpected
-  permission mode. Answers are attributed as "model unattested" and `--receipt`
-  is refused until #1929 and #1886 land. Committed control `controls/agy-run`
-  and measurements under `docs/measurements/agy-run/`.
-- **Antigravity command-skill packaging** (#2056, PR #2082). Packages CPP
-  commands from a declared inventory as managed Antigravity skills alongside
-  topic skills, with negative control `controls/antigravity-command-skill-build`
-  and host-update ownership integration.
-- **Antigravity native probe gate and ruling verification** (#1889 B2b-2a,
-  PR #2044; B2b-2b, PR #2077). Adds a default-refusing native probe gate,
-  ruling comment verification, and ambient native probe step registration.
-- **Read-only Copilot commands with gateway model evidence** (#2036, PR #2038).
-  Adds `/copilot:ask` and `/copilot:code_review` backed by
-  `scripts/copilot-run.py` and `lib/copilot.py`, with committed controls
-  `controls/copilot-run` and `controls/counter-model-gateway`.
+- **Generic counter-model runtime adapter & native Antigravity (AGY) evidence**
+  (#1929, #1886, PR #2085). Introduces `lib/counter_model/` (`adapter.py`,
+  `claude.py`, `codex.py`, `agy.py`) with verified manifest digests so native
+  Antigravity sessions emit receipt-grade `schema: 5` counter-model evidence
+  alongside Claude and Codex.
+- **Full Antigravity (AGY) host integration** (#2056, PR #2082; #1889 B2b-2a/2b,
+  PR #2044, #2077; #1890, PR #2090; #1891, PR #2095; #1892, PR #2089; #1893,
+  PR #2099; #1894, PR #2102; #2057, PR #2092). Adds Option B copied command
+  and topic skills (`scripts/antigravity-skill-sync.py`, 35 packages including
+  `cpp-init` and `cpp-update`), global rules (`scripts/antigravity-global-rules.py`
+  for `~/.gemini/config/GEMINI.md` with size-cap and ownership checks),
+  key-scoped global MCP merge and drift checks (`~/.gemini/config/mcp_config.json`
+  with nonce-backed health), `scripts/install-drift.sh` Option B skill drift
+  detection, `/cpp:{init,update,status}` capability planning and install
+  receipts, `flow-wave` AGY worker wake support (`watch --peek`), and
+  `docs/ANTIGRAVITY_SETUP.md` with an executable bounded walkthrough
+  (`tests/test_antigravity_docs_1894.py`).
+- **Full Qwen Code host integration & unified 4-harness `cpp:{init,update,status}`**
+  (#2078, PR #2093, #2096, #2104). Adds shared command-skill builder
+  (`lib/skill_command_builder.py`), Qwen Code skill sync (`scripts/qwen-skill-sync.py`,
+  33 packages including `cpp-init` and `cpp-update`), Qwen global rules
+  (`scripts/qwen-global-rules.py` for `~/.qwen/QWEN.md`), Qwen key-scoped global
+  MCP merge and drift checks (`scripts/qwen-mcp.py` for `~/.qwen/settings.json`),
+  Qwen `install-drift.sh` arm, and unified 4-harness `cpp-host-update.py` /
+  `cpp-install-receipt.py` / `/cpp:{init,update,status}` across Claude, Codex,
+  Antigravity, and Qwen.
+- **Cross-model command suites (`/agy:*`, `/copilot:*`, `/qwen:*`, `/claude:*`)**:
+  - **Antigravity (`/agy:{ask,code_review,exec,auto,status,help}`)** (#2023,
+    PR #2058; #2068, PR #2069; #2071, PR #2083; #2055, PR #2087; #2060,
+    PR #2094; #2064, PR #2101). Full command suite backed by `scripts/agy-run.py`
+    and `lib/agy_run.py` pinned to `agy 1.5.30`, with allowlisted child
+    environment, unconditionally forced `AGY_CLI_DISABLE_AUTO_UPDATE=true`,
+    hardened scratch containment, fast not-signed-in refusal, non-echoing
+    failure diagnostics, `flow-helpers-install.sh` packaging, and committed
+    control `controls/agy-run`.
+  - **Copilot (`/copilot:{ask,code_review,exec,auto,status,help}`)** (#2036,
+    PR #2038; #2065, PR #2100). Full command suite backed by
+    `scripts/copilot-run.py` and `lib/copilot.py` with gateway model evidence,
+    status/exec/auto flows, and committed controls `controls/copilot-run` and
+    `controls/counter-model-gateway`.
+  - **Qwen (`/qwen:{ask,code_review,exec,auto,status,help}`)** (#2045, PR #2088;
+    #2062, PR #2091; #2079, PR #2098). Dynamic `/api/tags` model discovery,
+    read-only `/qwen:{ask,code_review}`, managed `/qwen:{exec,auto,status,help}`,
+    `flow-helpers-install.sh` packaging, and committed control `controls/qwen-run`.
+  - **Claude read-only (`/claude:{ask,code_review}`)** (#2061, PR #2103).
+    Read-only Claude CLI runner (`scripts/claude-run.py`, `lib/claude_run.py`)
+    and `flow-helpers-install.sh` integration so non-Claude harnesses can call
+    Claude for second opinions and code review, with committed control
+    `controls/claude-run` (note: live `claude 2.1.322` `rate_limit_event`
+    handling is tracked in follow-up #2105).
 - **Codex wave-worker wake via `codex queue`** (#2072, PR #2076). Host Codex
   wave workers can now be woken from idle sessions via `codex queue` in
   `flow-wave-mailbox.sh`, with updated registration and wave documentation in
@@ -74,6 +103,8 @@ Seventeen delivery PRs since v15.1.0 (`#2044`, `#2046`, `#2047`, `#2049`,
 
 ### Fixed
 
+- **`/cpp:update` side-branch release tag fetch** (#2011, PR #2086). Fetches
+  release tags reliably when running `/cpp:update` from side branches.
 - **`/flow:repair` merge coordinator installation** (#2021, PR #2053). Installs
   the `gh-pr-merge` coordinator beside the merger.
 - **`cpp-host-write` deferred surfaces** (#1939, PR #2050). Deferred surface
