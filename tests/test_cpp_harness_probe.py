@@ -66,13 +66,18 @@ def test_absent_harness_is_a_clean_supported_outcome(tmp_path, harness):
 def test_absent_agy_shows_guidance_and_never_runs_an_installer(tmp_path):
     bin_dir = tmp_path / "bin"
     marker = tmp_path / "installer-ran"
-    for tool in ("curl", "wget", "npm", "sh", "bash"):
+    for tool in ("curl", "wget", "npm", "npx", "sh", "bash"):
         fake = bin_dir / tool
         bin_dir.mkdir(parents=True, exist_ok=True)
-        fake.write_text(f"#!/bin/sh\ntouch '{marker}'\n")
+        # Shell redirection, not `touch`: the private PATH holds only these fakes.
+        fake.write_text(f"#!/bin/sh\n: > '{marker}'\n")
         fake.chmod(0o755)
     env = hermetic_env(tmp_path, bin_dir)
     assert not (bin_dir / "agy").exists()
+    # Precondition: a fake installer, once invoked, does leave the marker.
+    subprocess.run([str(bin_dir / "npm")], env=env, check=True)  # binary-guard: allow runs a fixture-owned fake
+    assert marker.exists(), "the marker fixture must be able to record an invocation"
+    marker.unlink()
     result = probe(env, "detect", "agy")
     assert "HARNESS_PROBE: absent agy" in result.stdout.splitlines()
     assert "AGY_INSTALL_GUIDANCE" in result.stdout, "placeholder must stay visibly named until the owner's text lands"
@@ -90,6 +95,20 @@ def test_present_harness_reports_present_from_a_fake_binary(tmp_path, harness):
     result = probe(hermetic_env(tmp_path, bin_dir, **extra), "detect", harness)
     assert result.returncode == 0, result.stdout + result.stderr
     assert any(line.startswith(f"HARNESS_PROBE: present {label}") for line in result.stdout.splitlines())
+
+
+def test_present_harness_reports_its_version_and_survives_undecodable_output(tmp_path):
+    bin_dir = tmp_path / "bin"
+    fake_bin(bin_dir, "codex", "9.8.7")
+    bad = bin_dir / "qwen"
+    bad.write_bytes(b"#!/bin/sh\nprintf '\\377\\376 qwen\\n'\n")
+    bad.chmod(0o755)
+    env = hermetic_env(tmp_path, bin_dir)
+    env["PATH"] = f"{bin_dir}{os.pathsep}/usr/bin{os.pathsep}/bin"
+    assert probe(env, "detect", "codex").stdout.splitlines()[0] == "HARNESS_PROBE: present codex codex 9.8.7"
+    result = probe(env, "detect", "qwen")
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.splitlines()[0].startswith("HARNESS_PROBE: present qwen ")
 
 
 @pytest.mark.parametrize("missing", ["ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN", "claude"])
@@ -122,6 +141,9 @@ def test_copilot_set_but_empty_names_still_count_as_present(tmp_path):
     ("http://127.0.0.1.example.invalid", "other", "127.0.0.1.example.invalid"),
     ("http://10.0.0.5:80", "other", "10.0.0.5"),
     ("ftp://localhost", "other", "localhost"),
+    ("http://local_host:4141", "other", "unprintable"),
+    ("http://local%20host", "other", "unprintable"),
+    ("https://gw_x.example.invalid", "other", "unprintable"),
 ])
 def test_copilot_endpoint_classification_uses_no_dns(tmp_path, url, verdict, host):
     result = probe(hermetic_env(tmp_path, tmp_path / "bin", ANTHROPIC_BASE_URL=url), "copilot-endpoint")

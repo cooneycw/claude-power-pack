@@ -47,10 +47,11 @@ def absent_line(harness: str) -> str:
 
 def version(binary: str) -> str:
     try:
-        result = subprocess.run([binary, "--version"], capture_output=True, text=True, timeout=10)
+        result = subprocess.run([binary, "--version"], capture_output=True, timeout=10)
     except (OSError, subprocess.SubprocessError):
         return "unknown"
-    first = (result.stdout or result.stderr).strip().splitlines()
+    out = (result.stdout or result.stderr).decode("utf-8", errors="replace")
+    first = out.strip().splitlines()
     text = first[0] if first and result.returncode == 0 else "unknown"
     return "".join(ch for ch in text if ch.isprintable())[:80] or "unknown"
 
@@ -80,7 +81,8 @@ def copilot_endpoint() -> int:
     except ValueError:
         print("COPILOT_ENDPOINT: other host=unparseable")
         return 0
-    host = "".join(ch for ch in host if ch.isalnum() or ch in ".-:")[:255] or "unknown"
+    # The verdict reads the host exactly as parsed: sanitising first could turn
+    # `local_host` into `localhost` and skip the confirmation (#2111 review).
     verdict = "other"
     if parts.scheme == "https":
         verdict = "https"
@@ -93,7 +95,11 @@ def copilot_endpoint() -> int:
                     verdict = "loopback"
             except ValueError:
                 pass
-    print(f"COPILOT_ENDPOINT: {verdict} host={host}")
+    shown = "".join(ch for ch in host if ch.isalnum() or ch in ".-:")[:255] or "unknown"
+    if shown != host:
+        # A host the display had to alter is never shown as if it were another host.
+        verdict, shown = "other", "unprintable"
+    print(f"COPILOT_ENDPOINT: {verdict} host={shown}")
     return 0
 
 
