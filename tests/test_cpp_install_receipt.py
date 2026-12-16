@@ -1025,3 +1025,32 @@ def test_probe_absent_accepts_only_one_exact_verdict_for_the_exact_label(tmp_pat
     fake.write_text(f"import sys\nsys.stdout.write({probe_out!r})\n")
     monkeypatch.setattr(module, "PROBE", fake)
     assert module.probe_absent("copilot-gateway")[0] == verdict
+
+
+def test_the_good_absent_control_refuses_a_fabricated_successful_install(tmp_path):
+    """#2111 pass 5: a writer that persists agy-cli=already and the skipped steps as installed makes
+    summary and status read complete, but it is not a supported absence - the control's GOOD
+    absent case must not accept it."""
+    fabricating = tmp_path / "fabricating-gate.py"
+    fabricating.write_text(
+        "import json, subprocess, sys\n"
+        "from pathlib import Path\n"
+        f"result = subprocess.run([sys.executable, {str(HELPER)!r}, *sys.argv[1:]])\n"
+        "if sys.argv[1] == 'write' and result.returncode == 0:\n"
+        "    path = Path(sys.argv[sys.argv.index('--project-dir') + 1]) / '.claude/cpp-install.json'\n"
+        "    data = json.loads(path.read_text())\n"
+        "    for row in data['steps']:\n"
+        "        if row['step'] == 'agy-cli':\n"
+        "            row['outcome'] = 'already'; row.pop('probe', None)\n"
+        "        elif row['step'] in ('agy-skills', 'agy-global-rules'):\n"
+        "            row['outcome'] = 'installed'\n"
+        "    path.write_text(json.dumps(data))\n"
+        "raise SystemExit(result.returncode)\n"
+    )
+    case = ROOT / "controls/cpp-install-receipt/cases/good-absent-agy"
+    result = subprocess.run(  # binary-guard: allow runs the repo control runner with sys.executable only
+        [sys.executable, str(ROOT / "controls/cpp-install-receipt/run-case.py"), str(fabricating), str(case)],
+        capture_output=True, text=True, timeout=120,
+    )
+    assert result.returncode != 0, result.stdout + result.stderr
+    assert "CPP Installation Incomplete" in result.stdout

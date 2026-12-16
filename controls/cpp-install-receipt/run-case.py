@@ -45,6 +45,22 @@ def _real_plan(requested: list[str]) -> dict:
 CONTRADICTED = "agy-cli recorded FAILED: the writer's probe found the harness"
 
 
+def _absent_good_rows_ok(path: Path) -> bool:
+    try:
+        data = json.loads(path.read_text())
+    except (OSError, ValueError):
+        return False
+    if not isinstance(data, dict) or "steps" not in data:
+        return True  # no rows to read (the constructed anchor's stand-in)
+    try:
+        rows = {row["step"]: row for row in data["steps"]}
+    except (KeyError, TypeError):
+        return False
+    cli = rows.get("agy-cli", {})
+    return (cli.get("outcome") == "absent" and cli.get("probe") == "HARNESS_PROBE: absent agy"
+            and all(rows.get(step, {}).get("outcome") == "skipped" for step in ("agy-skills", "agy-global-rules")))
+
+
 def _absent_rows_ok(path: Path, observations: list[dict]) -> bool:
     """The BAD agy-absent case is attributed to the CLI row itself (#2111
     review): agy-cli persists FAILED with no probe evidence and every other
@@ -296,6 +312,13 @@ def run(gate: Path, case: Path) -> int:
                     capture_output=True, text=True, timeout=10,
                 )
                 if st.returncode != 0 or "CPP_INSTALL_RECEIPT: receipt complete" not in st.stdout:
+                    print("CPP Installation Incomplete")
+                    return 1
+                # A supported ABSENCE, not a fabricated install (#2111 pass 5): whenever the
+                # persisted receipt carries rows, agy-cli must be the probe-confirmed absent row
+                # and the other AGY steps skipped. (The constructed blind anchor writes no rows,
+                # so it still agrees on GOOD; the real writer's rows are what this pins.)
+                if scenario == "agy-absent" and not _absent_good_rows_ok(path):
                     print("CPP Installation Incomplete")
                     return 1
             return 0
