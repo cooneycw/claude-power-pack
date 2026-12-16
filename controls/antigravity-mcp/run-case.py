@@ -246,7 +246,8 @@ def main() -> int:
             require(report["foreign_entries_preserved"] == 0 and report["foreign_top_level_keys"] == [],
                     f"an empty file has nothing to preserve: {report}")
             on_disk = json.loads(cfg_path.read_text(encoding="utf-8"))
-            require(on_disk == {"mcpServers": desired}, f"merge into an empty file wrote more than CPP's entries: {on_disk}")
+            require(on_disk == {"mcpServers": desired},
+                    f"merge into an empty file wrote more than CPP's entries: {on_disk}")
 
         if scenario == "invalid-json":
             require(cfg_path.read_bytes() == b'{"mcpServers":', "a check rewrote an invalid config")
