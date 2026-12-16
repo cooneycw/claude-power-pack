@@ -406,3 +406,59 @@ def test_init_verdict_and_promise_match_the_narrowed_absent_rule():
     assert "an absent CLI or gateway is a supported outcome" not in text
     assert "Codex, Qwen and Gemma absent/declined handling is #2116" in text
     assert "Codex, Antigravity and Copilot install commands and scripts" in text
+
+
+DISCLOSURE_CLAUSES = {
+    "antigravity": (
+        "`scripts/cpp-harness-probe.py detect agy` checks `agy` on this run's PATH",
+        "absent shows vendor guidance and never runs an installer",
+        "skills install only with explicit `CPP_AGY_SKILLS_ONLY=1`",
+        "`~/.gemini/config/skills/`",
+        "`~/.gemini/config/GEMINI.md`",
+        "`~/.gemini/config/mcp_config.json`",
+        "reads no native AGY credentials",
+    ),
+    "copilot": (
+        "the variable NAMES `ANTHROPIC_BASE_URL`/`ANTHROPIC_AUTH_TOKEN`",
+        "the CPP checkout's `scripts/copilot-run.py status`",
+        "automatically only for an https or loopback base URL",
+        "any other host is shown and asked first, and a yes covers only that host",
+        "Absent records `copilot-gateway` absent; CPP never installs a gateway",
+        "Values are never read into output, disclosure or the receipt",
+    ),
+}
+
+
+def _disclosure_rows(text: str) -> dict[str, str]:
+    section = text.split("### Applicable write and credential inventory", 1)[1].split("\n### ", 1)[0]
+    return {m.group(1): m.group(0) for m in re.finditer(r"^\| (antigravity|copilot) \|.*$", section, re.M)}
+
+
+def assert_disclosures(text: str) -> None:
+    rows = _disclosure_rows(text)
+    for cap, clauses in DISCLOSURE_CLAUSES.items():
+        assert cap in rows, f"no pre-confirmation disclosure row for {cap}"
+        for clause in clauses:
+            assert clause in rows[cap], (cap, clause)
+
+
+def test_agy_and_copilot_disclosure_rows_state_their_consent_terms():
+    """#2111 pass 2 (h): each new inventory row, read before Proceed, states absence behaviour,
+    skills-only consent, endpoint confirmation, credential handling and its destinations."""
+    assert_disclosures((ROOT / ".claude/commands/cpp/init.md").read_text())
+
+
+@pytest.mark.parametrize("mutation", ["drop-copilot-row", "drop-skills-only", "drop-endpoint-ask",
+                                      "drop-credential-clause"])
+def test_disclosure_assertions_fail_on_deletions(mutation):
+    text = (ROOT / ".claude/commands/cpp/init.md").read_text()
+    rows = _disclosure_rows(text)
+    cut = {
+        "drop-copilot-row": (rows["copilot"] + "\n", ""),
+        "drop-skills-only": (", and skills install only with explicit `CPP_AGY_SKILLS_ONLY=1`", ""),
+        "drop-endpoint-ask": ("; any other host is shown and asked first, and a yes covers only that host", ""),
+        "drop-credential-clause": ("Values are never read into output, disclosure or the receipt.", ""),
+    }[mutation]
+    assert cut[0] in text, f"precondition: {mutation} target present"
+    with pytest.raises(AssertionError):
+        assert_disclosures(text.replace(cut[0], cut[1], 1))
