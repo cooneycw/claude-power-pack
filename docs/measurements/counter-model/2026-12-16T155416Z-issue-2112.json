@@ -1,0 +1,111 @@
+{
+  "branch": "issue-2112-agy-empty-mcp-config",
+  "counts": {
+    "accepted": 27,
+    "deferred": 12,
+    "rejected": 0
+  },
+  "counts_by_kind": {
+    "kinds": {
+      "correctness": 0,
+      "edge-case": 1,
+      "plan-bookkeeping": 1,
+      "security": 0,
+      "simplification": 0,
+      "test-adequacy": 1,
+      "unstated": 0
+    },
+    "report_record": 125,
+    "scope": "selected_report"
+  },
+  "escalation": {
+    "raised_cap": 7,
+    "reference": "orchestrator rulings for #2112, 2026-12-16 (escalated passes; (a) revert the recheck, concurrency deferred to #2125; clarified stop rule), Kyle master job K1385",
+    "ruled_by": "kyle-cli-helper_v4"
+  },
+  "extra_passes_reason": "pass 3 raised a HIGH in test hermeticity; passes 4-7 escalated by the orchestrator so the receipt binds the final head (the pass-5 concurrent-writer finding is deferred to #2125, documented as a known limitation)",
+  "head": "405d14aa5b5e616a51f60c476bbfc59f8317b607",
+  "implementer": "claude/claude-opus-5-5",
+  "implementer_evidence": {
+    "kind": "session_id",
+    "models": [
+      "claude/claude-opus-5-5"
+    ],
+    "runtime": "claude",
+    "session_id": "616a0514-e6bd-44a6-a5d8-71eb28d39feb",
+    "sources": [
+      {
+        "bytes": 20169363,
+        "path": "-home-user-Projects/616a0514-e6bd-44a6-a5d8-71eb28d39feb.jsonl",
+        "sha256": "fd29c13a343aaea3012dc44f83c0a340b65a8766c0f901187c5f85301f60c415"
+      }
+    ],
+    "transcript": "-home-user-Projects/616a0514-e6bd-44a6-a5d8-71eb28d39feb.jsonl"
+  },
+  "issue": "2112",
+  "local_credentials": "absent",
+  "network": "blocked",
+  "passes": 7,
+  "recorded_at": "2026-12-16T15:54:16Z",
+  "red_cases": {
+    "already_covered": 8,
+    "proposed": 9
+  },
+  "reviewed_artifact": {
+    "base_sha": "aadba1bc31fb703dc4e373d93642253048917757",
+    "merge_base": "2079b9ebd99632ddf4a48e74673fdd626c794bbc",
+    "method": "runtime-head",
+    "patch_sha256": "9d41793b498f01480c8450f26f7f070438f58811565ff3ffd598076ab76e9bdf",
+    "report_record": 125,
+    "target_head": "405d14aa5b5e616a51f60c476bbfc59f8317b607",
+    "tree_observation": {
+      "after": {
+        "clean": true,
+        "content_hash": "c755ac8c69b68f6ffb052fa231887cb2e1491dc4dd6e345a9f1b1afea9e3a1ab",
+        "head": "405d14aa5b5e616a51f60c476bbfc59f8317b607",
+        "paths": 6360,
+        "tree": "936583cc579d426adb5f72828262b20047e4075b"
+      },
+      "before": {
+        "clean": true,
+        "content_hash": "c755ac8c69b68f6ffb052fa231887cb2e1491dc4dd6e345a9f1b1afea9e3a1ab",
+        "head": "405d14aa5b5e616a51f60c476bbfc59f8317b607",
+        "paths": 6360,
+        "tree": "936583cc579d426adb5f72828262b20047e4075b"
+      },
+      "measurements": {
+        "exec_log_sha256": "304b9de11e0c518d12d6646f34fccaf9fbf15620f8a5ff7d553676f88a160f2d",
+        "network": "blocked",
+        "network_source": "sandbox-probe-proxy",
+        "scope": "full"
+      },
+      "version": 1
+    }
+  },
+  "reviewer": "codex/gpt-6.3-astra",
+  "reviewer_evidence": {
+    "exec_log": "codex-review-stream.XudqBK",
+    "kind": "exec_log",
+    "models": [
+      "codex/gpt-6.3-astra"
+    ],
+    "rollout": "2026/12/16/rollout-2026-12-16T10-47-17-01a27f89-56c7-7a40-89e0-34fb7ecb24c7.jsonl",
+    "runtime": "codex",
+    "sources": [
+      {
+        "bytes": 234315,
+        "path": "codex-review-stream.XudqBK",
+        "sha256": "304b9de11e0c518d12d6646f34fccaf9fbf15620f8a5ff7d553676f88a160f2d"
+      },
+      {
+        "bytes": 834510,
+        "path": "2026/12/16/rollout-2026-12-16T10-47-17-01a27f89-56c7-7a40-89e0-34fb7ecb24c7.jsonl",
+        "sha256": "0af8414dcb38d514ab3ec80c368e2bc917f4a613cdb49e01951a40ac6d17181f"
+      }
+    ],
+    "thread_id": "01a27f89-56c7-7a40-89e0-34fb7ecb24c7"
+  },
+  "schema": 5,
+  "scope": "full",
+  "status": "ran"
+}
