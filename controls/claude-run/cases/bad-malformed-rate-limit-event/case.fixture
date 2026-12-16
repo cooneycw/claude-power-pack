@@ -1,0 +1,1 @@
+{"case":"bad-malformed-rate-limit-event","scenario":{"actions":[{"tool":"Read"}],"rate_limit_events":[{"type":"rate_limit_event","rate_limit_info":"PLANTED-RATE-LIMIT-SECRET","session_id":"@session_id","uuid":"aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"}]},"refusal":"malformed rate_limit_info","forbid_refusal":["PLANTED-RATE-LIMIT-SECRET"]}
