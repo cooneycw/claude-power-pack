@@ -1729,13 +1729,39 @@ def test_parse_stream_refuses_a_whitespace_rate_limit_uuid():
         claude_run.parse_stream(raw)
 
 
-def test_rate_limit_info_depth_limit_is_three():
-    """#2105 pass 3: the same token leaf is accepted at depth 3 and refused at depth 4,
-    so only the depth limit separates the two."""
-    claude_run.parse_stream(_rate_limit_stream({"a": {"b": {"status": "allowed"}}}))
+def test_rate_limit_info_nests_only_under_the_named_window_container():
+    """#2105 pass 3/4: the same token leaf is accepted one window deep under unifiedWindows and
+    refused one level deeper, so only the window shape separates the two."""
+    claude_run.parse_stream(_rate_limit_stream({"unifiedWindows": {"w": {"status": "allowed"}}}))
     with pytest.raises(claude_run.Refused) as exc:
-        claude_run.parse_stream(_rate_limit_stream({"a": {"b": {"c": {"status": "allowed"}}}}))
+        claude_run.parse_stream(_rate_limit_stream({"unifiedWindows": {"w": {"x": {"status": "allowed"}}}}))
     assert "malformed rate_limit_info" in str(exc.value)
+
+
+@pytest.mark.parametrize("info", [
+    {"tool_result": {"content": {"status": "RL-SECRET"}}},
+    {"message": {"content": {"status": "RL-SECRET"}}},
+    {"a": {"b": {"status": "allowed"}}},
+    {"unifiedWindows": {"w": {"status": "allowed"}}, "windows": {"w": {"status": "allowed"}}},
+    {"unifiedWindows": {"w": "allowed"}},
+], ids=["tool-result-container", "message-container", "unnamed-container", "second-container",
+        "window-not-a-dict"])
+def test_rate_limit_info_refuses_containers_outside_the_window_allowlist(info):
+    """#2105 pass 4 MEDIUM: an otherwise valid status token inside a payload-shaped container is
+    refused, because only unifiedWindows.<window> may nest - no reserved key is named."""
+    with pytest.raises(claude_run.Refused) as exc:
+        claude_run.parse_stream(_rate_limit_stream(info))
+    assert "malformed rate_limit_info" in str(exc.value)
+
+
+def test_rate_limit_info_accepts_the_live_2_1_322_shape():
+    """The shape recorded from a live claude 2.1.322 run (types only; values are fixture tokens)."""
+    info = {"status": "allowed", "resetsAt": 1700000000, "rateLimitType": "seven_day",
+            "overageStatus": "rejected", "overageDisabledReason": "org_level_disabled",
+            "isUsingOverage": False,
+            "unifiedWindows": {"seven_day": {"utilization": 0.42, "resetsAt": 1700000000, "status": "allowed"}}}
+    facts = claude_run.parse_stream(_rate_limit_stream(info))
+    assert facts["session_id"] == "11111111-2222-3333-4444-555555555555"
 
 
 def test_rate_limit_info_tolerates_new_numeric_and_boolean_fields():

@@ -262,31 +262,45 @@ class RunResult:
 
 
 # rate_limit_info is metadata, checked by shape rather than by a list of payload
-# names (#2105): identifier keys, dicts nested at most RATE_LIMIT_INFO_MAX_DEPTH
-# deep (live claude 2.1.322 nests unifiedWindows.<window>), no lists, numeric,
-# boolean or null leaves under any key, and string leaves only under the named
-# status keys, as short tokens. Text under any other key - content, thinking,
-# data or a name nobody listed - is refused without being named here.
-RATE_LIMIT_INFO_MAX_DEPTH = 3
+# names (#2105): identifier keys, no lists, numeric, boolean or null leaves under
+# any key, and string leaves only under the named status keys, as short tokens.
+# Nesting is allowed only where live claude 2.1.322 nests: the named container
+# (unifiedWindows) holds one level of windows (unifiedWindows.<window>), and a
+# window holds leaves only. Text under any other key, and a dict under any key
+# other than a named container - content, message, tool_result, or a name
+# nobody listed - is refused without being named here.
 RATE_LIMIT_INFO_TEXT_KEYS = frozenset({
     "status", "rateLimitType", "overageStatus", "overageDisabledReason",
 })
+RATE_LIMIT_INFO_CONTAINER_KEYS = frozenset({"unifiedWindows"})
 _RATE_LIMIT_KEY_RE = re.compile(r"\A[A-Za-z][A-Za-z0-9_]{0,63}\Z")
 
 
-def _rate_limit_info_ok(value: object, depth: int = 1) -> bool:
-    if not isinstance(value, dict) or depth > RATE_LIMIT_INFO_MAX_DEPTH:
+def _rate_limit_leaf_ok(key: object, item: object) -> bool:
+    if not isinstance(key, str) or not _RATE_LIMIT_KEY_RE.fullmatch(key):
+        return False
+    if isinstance(item, str):
+        return key in RATE_LIMIT_INFO_TEXT_KEYS and bool(_SAFE_TOKEN_RE.fullmatch(item))
+    return item is None or type(item) in (int, float, bool)
+
+
+def _rate_limit_window_ok(window: object) -> bool:
+    return isinstance(window, dict) and all(_rate_limit_leaf_ok(k, v) for k, v in window.items())
+
+
+def _rate_limit_info_ok(value: object) -> bool:
+    if not isinstance(value, dict):
         return False
     for key, item in value.items():
-        if not isinstance(key, str) or not _RATE_LIMIT_KEY_RE.fullmatch(key):
-            return False
         if isinstance(item, dict):
-            if not _rate_limit_info_ok(item, depth + 1):
+            if key not in RATE_LIMIT_INFO_CONTAINER_KEYS:
                 return False
-        elif isinstance(item, str):
-            if key not in RATE_LIMIT_INFO_TEXT_KEYS or not _SAFE_TOKEN_RE.fullmatch(item):
-                return False
-        elif item is not None and type(item) not in (int, float, bool):
+            for name, window in item.items():
+                if not isinstance(name, str) or not _RATE_LIMIT_KEY_RE.fullmatch(name):
+                    return False
+                if not _rate_limit_window_ok(window):
+                    return False
+        elif not _rate_limit_leaf_ok(key, item):
             return False
     return True
 
