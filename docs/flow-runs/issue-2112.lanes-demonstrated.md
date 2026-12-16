@@ -85,3 +85,11 @@ Pass 5 found 1 MEDIUM and 4 LOW. The orchestrator ruled (b).
 - **LOW, control:** the empty-merge GOOD control checks the ledger header (schema, producer, harness).
 - **LOW, setup guide:** it no longer says valid JSON exits 4, and the wording test is updated.
 - **Deferred to the Nit Store:** the mutant-ordering LOW and the plan-rows LOW.
+
+## Review pass 6 and the concurrency guard (orchestrator ruling (a))
+
+- **The guard is reverted.** The recheck-before-commit added for pass 5's MEDIUM opened three further races (pass 6, three MEDIUMs). By the orchestrator's ruling the library is back to pass-5 behaviour.
+- **The concurrency problem moves to #2125**, marked a data-loss risk with a narrow window. It carries pass 5's MEDIUM, pass 6's three MEDIUMs with their reproductions, and the design for a real fix.
+- **The docs state the limitation plainly** and link #2125.
+- **Under the clarified stop rule this finding is deferred**, because it is filed as its own issue, documented in the shipped docs, and recorded in the receipt with the issue link.
+- **Kept from 5fbd57a3:** the ledger-header check in the empty-merge control, and the corrected setup-guide wording.
