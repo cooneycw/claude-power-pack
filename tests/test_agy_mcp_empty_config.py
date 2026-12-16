@@ -299,5 +299,32 @@ def test_setup_guidance_does_not_send_an_empty_config_to_merge():
     operator is not told to register servers they never selected."""
     text = " ".join((ROOT / "docs/ANTIGRAVITY_SETUP.md").read_text().split())
     assert "already exists with content but without CPP's MCP keys, and the preflight reports drift" in text
-    assert "An empty or whitespace-only file with no CPP-owned entries needs nothing" in text
+    assert ("An empty file, or one holding only JSON whitespace (space, tab, CR, LF) within the 4 MiB read limit, "
+            "with no CPP-owned entries needs nothing") in text
+    assert "a vertical tab or form feed, or a file over the limit is still refused (exit 4)" in text
     assert "already exists without CPP's MCP keys, run" not in text
+
+
+def test_the_empty_merge_control_refuses_a_registration_without_ownership(tmp_path):
+    """#2112 pass 4 LOW: a gate that writes CPP's entries into the empty stub but records no ledger
+    and reports no server rows - exit 0, 'current' - must not satisfy the GOOD empty-merge case."""
+    mutant = tmp_path / "mutant-gate.py"
+    mutant.write_text(
+        "import json, sys\n"
+        "from pathlib import Path\n"
+        f"sys.path.insert(0, {str(ROOT)!r})\n"
+        "from lib.antigravity_mcp import default_desired_servers\n"
+        "home = Path(sys.argv[sys.argv.index('--agy-home') + 1])\n"
+        "cfg = home / '.gemini/config/mcp_config.json'\n"
+        "cfg.write_text(json.dumps({'mcpServers': default_desired_servers(env={})}))\n"
+        "print(json.dumps({'operation': 'merge', 'verdict': 'current', 'exit_code': 0, 'servers': [],\n"
+        "                  'foreign_entries_preserved': 0, 'foreign_top_level_keys': []}))\n"
+        "print('AGY_MCP: current', file=sys.stderr)\n"
+    )
+    case = ROOT / "controls/antigravity-mcp/cases/good-merge-into-empty-config"
+    assert json.loads((case / "case.json").read_text())["scenario"] == "merge-into-empty", "precondition"
+    result = subprocess.run(  # binary-guard: allow runs the repo control runner with sys.executable only
+        [sys.executable, str(ROOT / "controls/antigravity-mcp/run-case.py"), str(mutant), str(case)],
+        capture_output=True, text=True, timeout=60, env=_env(tmp_path),
+    )
+    assert result.returncode != 0 and "RuntimeError" in result.stderr, result.stdout + result.stderr

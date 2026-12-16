@@ -245,9 +245,24 @@ def main() -> int:
             require(report["operation"] == "merge" and report["verdict"] == "current", f"not current: {report}")
             require(report["foreign_entries_preserved"] == 0 and report["foreign_top_level_keys"] == [],
                     f"an empty file has nothing to preserve: {report}")
+            require(report["exit_code"] == 0, f"report exit_code disagrees with the process: {report}")
             on_disk = json.loads(cfg_path.read_text(encoding="utf-8"))
             require(on_disk == {"mcpServers": desired},
                     f"merge into an empty file wrote more than CPP's entries: {on_disk}")
+            # The registration is complete only with its ownership: both servers reported owned and
+            # current, and a ledger whose digests match what was written (#2112 pass 4).
+            by_name = {s["name"]: s for s in report["servers"]}
+            require(set(by_name) == {"second-opinion", "playwright"}, f"unexpected server rows: {by_name}")
+            require(all(s["state"] == "current" and s["owned"] for s in by_name.values()),
+                    f"servers not owned/current: {by_name}")
+            ledger_path = managed_dir / "mcp-ownership.json"
+            require(ledger_path.is_file() and not ledger_path.is_symlink(), "ownership ledger missing")
+            entries = json.loads(ledger_path.read_text(encoding="utf-8")).get("entries")
+            require(isinstance(entries, dict) and set(entries) == {"second-opinion", "playwright"},
+                    f"bad ownership ledger entries: {entries}")
+            for name in ("second-opinion", "playwright"):
+                require(entries[name]["sha256"] == canonical_entry_sha256(on_disk["mcpServers"][name]),
+                        f"ledger sha256 mismatch for {name}")
 
         if scenario == "invalid-json":
             require(cfg_path.read_bytes() == b'{"mcpServers":', "a check rewrote an invalid config")
