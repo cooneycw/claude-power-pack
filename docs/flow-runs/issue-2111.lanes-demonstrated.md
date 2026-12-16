@@ -38,7 +38,7 @@ records how the run delivers against it.
 | Toolchain version | passed - the host's installed Python and uv ran the tests and controls listed here. CI's pinned uv and Python: not covered until PR CI. |
 | Run location | passed - invoked from the CPP root of the linked worktree. Another directory: not covered. |
 | Home and temporary paths | passed - the probe, receipt and integration tests run with a private HOME under the test's temporary directory. A foreign `copilot-run.py` placed under that HOME is never executed. Only TMPDIR was tested directly. |
-| Tool discovery | passed (narrowed) - the probe and the receipt writer run on a hermetic PATH that holds only the fake harness binaries and the fake installers (`curl`, `wget`, `npm`, `npx`, `sh`, `bash`). The writer's own probe decides absent under that PATH. A minimal runtime PATH with staged Git and Make: not covered - the integration fixture filters the inherited PATH instead. |
+| Tool discovery | partly passed - the probe and the receipt writer run on a hermetic PATH that holds only the fake harness binaries and the fake installers (`curl`, `wget`, `npm`, `npx`, `sh`, `bash`), and the writer's own probe decides absent under that PATH. Staged Git/Make not run: the approved row promised a minimal runtime PATH with staged Git and Make for the wizard-to-receipt path, and no such run was made. The AGY integration fixture filters inherited PATH directories instead, which can also drop unrelated tools installed beside `agy`. |
 
 ## Readers of the changed output
 
@@ -56,6 +56,26 @@ Searched with `git grep -ln "cpp-install-receipt.py\|cpp-harness-probe\|cpp-inst
 | Reader: `tests/test_negative_control_structure.py` (pins control case populations) | tested against real output - 13 passed with the two new cases pinned |
 | Reader: `lib/cicd/enrolment.py` (reads the receipt's CPP revision) | reader unchanged - the revision field is untouched; `tests/test_template_enrolment.py` (42) and `tests/test_enrolment_main_provenance.py` (26) passed |
 | Reader: executable Antigravity walkthrough (`docs/measurements/antigravity-walkthrough-1894.md`) | tested against real output - `tests/test_antigravity_docs_1894.py` (4 passed) runs its blocks, which now observe `agy-cli` |
-| Reader: Codex skill generator and parity check (bundle the changed `cpp/help.md` and `cpp/init.md`) | tested against real output - re-attributed in `controls/antigravity-skill-build/codex-baseline.json` (a34bbdd9); `tests/test_antigravity_codex_parity.py` 37 passed |
+| Reader: Codex skill generator and parity check (bundles the changed `cpp/help.md`; `scripts/codex-skill-sync.py` excludes `cpp/init.md`) | tested against real output - re-attributed in `controls/antigravity-skill-build/codex-baseline.json`; `tests/test_antigravity_codex_parity.py` passed. It is no evidence for the generated init procedures (an earlier version of this row said it bundled both documents, which was wrong) |
+| Reader: AGY command-skill builder (`lib/antigravity_commands.py` packages `cpp/init` and `cpp/help` as AGY skills) | tested against real output - `tests/test_antigravity_command_skills.py` builds the real changed documents into packages (36 passed) |
+| Reader: Qwen command-skill builder (`lib/qwen_commands.py` packages `cpp/init`) | tested against real output - `tests/test_qwen_command_skills.py` builds the real changed document (11 passed) |
 | Reader: `scripts/check-claude-md-budget.py --commands` (word caps) | tested against real output - `ok - 116 command documents within their declared budgets` after the cap rise |
 | Reader: AGY MCP registration (`tests/test_antigravity_mcp.py`, Step 3c gate) | tested against real output - 45 passed, including the gate matrix in `tests/test_cpp_harness_probe.py` |
+
+## Pass 2 fixes (Codex pass 2, 5 HIGH, 8 MEDIUM, 3 LOW; fixed in place by the orchestrator's ruling)
+
+Each fix carries its red/green in its commit message. This file changes for
+two findings:
+- (g): the Tool discovery row above now records staged Git/Make as not run,
+  instead of marking the lane passed.
+- LOW: the Codex reader row is corrected, and the AGY and Qwen command-skill
+  builders, the real init packagers, are added.
+
+By the orchestrator's ruling, (c) adds `scripts` as a prerequisite of
+`antigravity`, as Copilot already has, because the installed `/agy:*`
+commands run `~/.claude/scripts/agy-run.py`. Receipts written before #2111
+are still read under the commands-only graph. Pass 2 also made the host
+surfaces reachable from init explicit:
+- `agy-run.py` and `copilot-run.py` now carry HOST-SURFACE declarations.
+- The observer classifies them and the probe.
+- `make host-surface-check` and `host-surface-observe.py` both report ok.

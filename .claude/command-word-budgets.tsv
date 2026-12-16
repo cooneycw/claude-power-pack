@@ -12,7 +12,11 @@
 # The Codex review fixes add the presets 8/9 consent composition, the verified-checkout
 # Copilot runner, the Step 3c AGY MCP gate and the narrowed absent list (+46 more,
 # 19467 -> 19875 in all), and cpp/help.md names Copilot as its own choice (+3 more,
-# 1148 -> 1168). Caps rise to the exact new counts. Other caps unchanged.
+# 1148 -> 1168). Codex pass 2 adds the probe-based Step 3c gate, one Copilot runner
+# with per-host confirmation, the narrowed Step 3/Step 7 absent wording and the
+# fuller Copilot disclosure row (+140, 19875 -> 20015), and cpp/help.md lists
+# Antigravity with the scripts prerequisite (+1, 1168 -> 1169). Caps rise to the
+# exact new counts. Other caps unchanged.
 # Word budgets for command documents (issue #1669). One document per line:
 # <words><TAB><path under .claude/commands>. Checked by
 # `make command-docs-budget-check` (scripts/check-claude-md-budget.py --commands).
@@ -103,8 +107,8 @@
 537	codex/status.md
 786	cpp/dockers.md
 220	cpp/happy-check.md
-1168	cpp/help.md
-19875	cpp/init.md
+1169	cpp/help.md
+20015	cpp/init.md
 206	cpp/load-best-practices.md
 245	cpp/load-mcp-docs.md
 3817	cpp/status.md
