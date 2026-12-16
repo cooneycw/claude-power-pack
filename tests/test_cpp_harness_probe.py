@@ -559,3 +559,20 @@ def test_copilot_block_hands_off_through_step_7_into_the_receipt(tmp_path, fake_
     for canary in (URL_CANARY, QUERY_CANARY, TOKEN_CANARY, fake_gateway["environment"].get("ANTHROPIC_AUTH_TOKEN", "")):
         assert not canary or canary not in output + receipt_text
     assert not Path(env["FOREIGN_MARKER"]).exists()
+
+
+def test_agy_version_survives_a_relative_path_entry(tmp_path):
+    """#2111 pass 3 LOW: shutil.which() can return `bin/agy` for PATH=bin; the probe must resolve
+    it before running agy from its private cwd, or a working pinned CLI reads `unknown`."""
+    bin_dir = tmp_path / "bin"
+    _recording_agy(bin_dir, tmp_path / "rec", "1.5.30\n")
+    env = hermetic_env(tmp_path, bin_dir)
+    env["PATH"] = f"bin{os.pathsep}/usr/bin{os.pathsep}/bin"
+    assert env["PATH"].split(os.pathsep)[0] == "bin" and (tmp_path / "bin/agy").is_file(), \
+        "precondition: agy is reachable only through a relative PATH entry"
+    result = subprocess.run(  # binary-guard: allow runs the repo probe with sys.executable only
+        [sys.executable, str(PROBE), "detect", "agy"], env=env, cwd=tmp_path,
+        capture_output=True, text=True, timeout=20,
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.splitlines()[0] == "HARNESS_PROBE: present agy 1.5.30", result.stdout

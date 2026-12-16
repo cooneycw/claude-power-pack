@@ -110,6 +110,8 @@ def detect(harness: str) -> int:
         # Names only: a value is never read, compared or printed.
         present = present and all(name in os.environ for name in COPILOT_NAMES)
     elif found is not None:
+        # Absolute before agy_version() changes into its private cwd: PATH may be relative.
+        found = str(Path(found).absolute())
         detail = f" {agy_version(found) if harness == 'agy' else version(found)}"
     print(f"HARNESS_PROBE: {'present' if present else 'absent'} {label}{detail}")
     if not present:
