@@ -1630,11 +1630,11 @@
         420
       ],
       "candidate": [
-        "0ff209f03e9a31c4d10316d52a93aeb0e449fcae5310cbeba32b928a394f7c1d",
+        "14d0d3b5f46bbb0f97ba6c06729c141d8e36944d0938d5c79ec0f42279a565a5",
         420
       ],
-      "source_commit": "1320ca7c1ebd2bd0c1468ec47479e7e52b2c8978",
-      "reason": "issue #2111: cpp/help.md and cpp/init.md review fixes (Copilot choice, narrowed absent list, agy install text)"
+      "source_commit": "b33b466c74a95649a22c866f70a0e56d81173175",
+      "reason": "issue #2111 pass 2: cpp/help.md lists Antigravity with the scripts prerequisite"
     },
     "flow-auto/PROVENANCE.md": {
       "baseline": [
@@ -2191,20 +2191,20 @@
         420
       ],
       "candidate": [
-        "67c483d7c1b42bd34d07d94e2e8207f80232f680ffec937a0558939be1b81736",
+        "1b9f13cfd1d1b2fa089062e403268d79724a86cad1e74c8f48ea1fdaa5e92985",
         420
       ],
-      "source_commit": "039b9c7695edcba19002e6f19c11cf525ad983cc",
-      "reason": "Merge origin/main (8b681665, #2064) into #2061 preserving claude-run, agy-run, and qwen-run bundles (#2061)"
+      "source_commit": "b33b466c74a95649a22c866f70a0e56d81173175",
+      "reason": "issue #2111 pass 2: cpp/help.md lists Antigravity with the scripts prerequisite"
     },
     "flow-doctor/scripts/agy-run.py": {
       "baseline": null,
       "candidate": [
-        "6c7bafb7f89006d46cc527fc3acbe8f191a678be2fbdbae2024b857e0ab1fdcf",
+        "b3fd08385ac4859cf80d3a8de911576205caa3cca0a210c33963800764af1823",
         493
       ],
-      "source_commit": "5a89738e78212c3a4f8e5eee2cd47e9568b6efb1",
-      "reason": "Merge origin/main (7e6eaf24, #2065) into #2064 preserving agy-run and copilot bundles (#2064)"
+      "source_commit": "b33b466c74a95649a22c866f70a0e56d81173175",
+      "reason": "issue #2111 pass 2: cpp/help.md lists Antigravity with the scripts prerequisite"
     },
     "flow-doctor/scripts/claude-run.py": {
       "baseline": null,
@@ -2764,20 +2764,20 @@
         420
       ],
       "candidate": [
-        "1304138b2e2ea608b2b0730c02656b8b3c4dd8be925133d6e1984bff66b3a16a",
+        "775d30a95d480dc8e4435c85ef501df9604fcdaa5df6096a461ee9596d406562",
         420
       ],
-      "source_commit": "039b9c7695edcba19002e6f19c11cf525ad983cc",
-      "reason": "Merge origin/main (8b681665, #2064) into #2061 preserving claude-run, agy-run, and qwen-run bundles (#2061)"
+      "source_commit": "b33b466c74a95649a22c866f70a0e56d81173175",
+      "reason": "issue #2111 pass 2: cpp/help.md lists Antigravity with the scripts prerequisite"
     },
     "flow-repair/scripts/agy-run.py": {
       "baseline": null,
       "candidate": [
-        "6c7bafb7f89006d46cc527fc3acbe8f191a678be2fbdbae2024b857e0ab1fdcf",
+        "b3fd08385ac4859cf80d3a8de911576205caa3cca0a210c33963800764af1823",
         493
       ],
-      "source_commit": "5a89738e78212c3a4f8e5eee2cd47e9568b6efb1",
-      "reason": "Merge origin/main (7e6eaf24, #2065) into #2064 preserving agy-run and copilot bundles (#2064)"
+      "source_commit": "b33b466c74a95649a22c866f70a0e56d81173175",
+      "reason": "issue #2111 pass 2: cpp/help.md lists Antigravity with the scripts prerequisite"
     },
     "flow-repair/scripts/claude-run.py": {
       "baseline": null,
