@@ -1634,7 +1634,7 @@
         420
       ],
       "source_commit": "b33b466c74a95649a22c866f70a0e56d81173175",
-      "reason": "issue #2111 pass 2: cpp/help.md lists Antigravity with the scripts prerequisite"
+      "reason": "issue #2111 pass 2: scripts/agy-run.py gained its HOST-SURFACE declaration (the bundled runner and its SHA256SUMS)"
     },
     "flow-auto/PROVENANCE.md": {
       "baseline": [
@@ -2195,7 +2195,7 @@
         420
       ],
       "source_commit": "b33b466c74a95649a22c866f70a0e56d81173175",
-      "reason": "issue #2111 pass 2: cpp/help.md lists Antigravity with the scripts prerequisite"
+      "reason": "issue #2111 pass 2: scripts/agy-run.py gained its HOST-SURFACE declaration (the bundled runner and its SHA256SUMS)"
     },
     "flow-doctor/scripts/agy-run.py": {
       "baseline": null,
@@ -2204,7 +2204,7 @@
         493
       ],
       "source_commit": "b33b466c74a95649a22c866f70a0e56d81173175",
-      "reason": "issue #2111 pass 2: cpp/help.md lists Antigravity with the scripts prerequisite"
+      "reason": "issue #2111 pass 2: scripts/agy-run.py gained its HOST-SURFACE declaration (the bundled runner and its SHA256SUMS)"
     },
     "flow-doctor/scripts/claude-run.py": {
       "baseline": null,
@@ -2777,7 +2777,7 @@
         493
       ],
       "source_commit": "b33b466c74a95649a22c866f70a0e56d81173175",
-      "reason": "issue #2111 pass 2: cpp/help.md lists Antigravity with the scripts prerequisite"
+      "reason": "issue #2111 pass 2: scripts/agy-run.py gained its HOST-SURFACE declaration (the bundled runner and its SHA256SUMS)"
     },
     "flow-repair/scripts/claude-run.py": {
       "baseline": null,
