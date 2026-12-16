@@ -589,6 +589,11 @@ def test_agy_version_survives_a_relative_path_entry(tmp_path):
 UNVERDICTED_PROBES = {
     "empty": "import sys\nsys.exit(0)\n",
     "unexpected": "print('HARNESS_PROBE: maybe agy and copilot-gateway')\nprint('HARNESS_INSTALL: ?')\n",
+    # #2111 pass 5: a neighbouring label and contradictory verdicts are no answer either.
+    "neighbouring-agy": "print('HARNESS_PROBE: present agy-other 1.5.30')\n",
+    "neighbouring-copilot": "print('HARNESS_PROBE: present copilot-gateway-other')\n",
+    "contradictory": "print('HARNESS_PROBE: present agy 1.5.30')\nprint('HARNESS_PROBE: absent agy')\n"
+                     "print('HARNESS_PROBE: present copilot-gateway')\nprint('HARNESS_PROBE: absent copilot-gateway')\n",
 }
 
 

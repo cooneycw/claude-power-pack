@@ -1007,3 +1007,21 @@ def test_an_unavailable_probe_never_satisfies_the_contradicted_absent_bad_case(t
     assert "could not check it" in result.stdout, "precondition: the writer's probe was unavailable"
     assert result.returncode == 2, result.stdout + result.stderr
     assert "the writer's probe did not find agy" in result.stdout
+
+
+@pytest.mark.parametrize(("probe_out", "verdict"), [
+    ("HARNESS_PROBE: absent copilot-gateway\n", "absent"),
+    ("HARNESS_PROBE: present copilot-gateway\n", "present"),
+    ("HARNESS_PROBE: present copilot-gateway\nHARNESS_PROBE: absent copilot-gateway\n", "unavailable"),
+    ("HARNESS_PROBE: present copilot-gateway-other\n", "unavailable"),
+    ("HARNESS_PROBE: absent copilot-gateway-other\n", "unavailable"),
+    ("", "unavailable"),
+], ids=["absent", "present", "contradictory", "neighbouring-present", "neighbouring-absent", "empty"])
+def test_probe_absent_accepts_only_one_exact_verdict_for_the_exact_label(tmp_path, monkeypatch, probe_out, verdict):
+    """#2111 pass 5: the writer's own probe verdict is one whole-line answer for exactly this label;
+    contradictory output or a neighbouring label never confirms (or refutes) an absent claim."""
+    module = _module()
+    fake = tmp_path / "probe.py"
+    fake.write_text(f"import sys\nsys.stdout.write({probe_out!r})\n")
+    monkeypatch.setattr(module, "PROBE", fake)
+    assert module.probe_absent("copilot-gateway")[0] == verdict

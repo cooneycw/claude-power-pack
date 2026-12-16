@@ -342,10 +342,15 @@ def probe_absent(step: str) -> tuple[str, str | None]:
                                 capture_output=True, text=True, timeout=30)
     except (OSError, subprocess.SubprocessError):
         return "unavailable", None
-    lines = result.stdout.splitlines() if result.returncode == 0 else []
-    if expected in lines:
+    # Exactly one verdict line, for exactly this label (#2111 pass 5): contradictory output
+    # (present and absent) or a neighbouring label such as `agy-other` is no answer at all.
+    verdicts = [line for line in result.stdout.splitlines() if line.startswith("HARNESS_PROBE: ")]
+    if result.returncode != 0 or len(verdicts) != 1:
+        return "unavailable", None
+    label = expected.removeprefix("HARNESS_PROBE: absent ")
+    if verdicts[0] == expected:
         return "absent", expected
-    if any(line.startswith(expected.replace("absent", "present", 1)) for line in lines):
+    if re.fullmatch(rf"HARNESS_PROBE: present {re.escape(label)}( .*)?", verdicts[0]):
         return "present", None
     return "unavailable", None
 

@@ -1769,9 +1769,14 @@ if cpp_register_claude_mcp tavily; then :; else echo "WARNING: tavily setup inco
 # absent, AGY MCP is written only on the explicit skills-only choice (#2111).
 # A probe that fails or prints no verdict is NOT an absence: its rows are unverified.
 AGY_MCP_PROBE=$(python3 "$CPP_DIR/scripts/cpp-harness-probe.py" detect agy 2>/dev/null); AGY_MCP_PROBE_RC=$?
-case "$AGY_MCP_PROBE_RC:$AGY_MCP_PROBE" in
-  "0:HARNESS_PROBE: present agy"*) AGY_MCP=register ;;
-  "0:HARNESS_PROBE: absent agy"*)
+# Exactly one verdict line, for exactly this label; contradictory or neighbouring output is none.
+AGY_MCP_VERDICT=""; cpp_n=0
+while IFS= read -r cpp_line; do case "$cpp_line" in "HARNESS_PROBE: "*) cpp_n=$((cpp_n + 1)); AGY_MCP_VERDICT=$cpp_line ;; esac; done <<<"$AGY_MCP_PROBE"
+[ "$cpp_n" = 1 ] || AGY_MCP_VERDICT=""
+[ "$AGY_MCP_PROBE_RC" = 0 ] || AGY_MCP_VERDICT=""
+case "$AGY_MCP_VERDICT" in
+  "HARNESS_PROBE: present agy"|"HARNESS_PROBE: present agy "*) AGY_MCP=register ;;
+  "HARNESS_PROBE: absent agy")
     if [ "${CPP_AGY_SKILLS_ONLY-}" = 1 ] && [ -d "$HOME/.gemini/config" ]; then AGY_MCP=register; else AGY_MCP=skipped; fi ;;
   *) AGY_MCP=unverified; echo "WARNING: agy probe gave no verdict; AGY MCP not registered (unverified)" ;;
 esac
@@ -2591,9 +2596,13 @@ python3 "$CPP_DIR/scripts/cpp-install-receipt.py" section \
 cpp_step_merge() { python3 -B -c 'import json, sys; a = sys.argv[2:]; new = [{"step": s, "outcome": o} for s, o in zip(a[::2], a[1::2])]; ids = {r["step"] for r in new}; print(json.dumps([r for r in json.loads(sys.argv[1] or "[]") if r.get("step") not in ids] + new))' "${STEP_RESULTS_JSON:-[]}" "$@"; }
 AGY_PROBE=$(python3 "$CPP_DIR/scripts/cpp-harness-probe.py" detect agy) || exit 1
 printf '%s\n' "$AGY_PROBE"
-# Only an explicit verdict on the first line counts; empty or unexpected output installs nothing.
-case "${AGY_PROBE%%$'\n'*}" in
-  "HARNESS_PROBE: present agy"*) AGY_CLI=already ;;
+# Only one explicit verdict line for exactly this label counts; empty, contradictory or neighbouring
+# output installs nothing.
+AGY_VERDICT=""; cpp_n=0
+while IFS= read -r cpp_line; do case "$cpp_line" in "HARNESS_PROBE: "*) cpp_n=$((cpp_n + 1)); AGY_VERDICT=$cpp_line ;; esac; done <<<"$AGY_PROBE"
+[ "$cpp_n" = 1 ] || AGY_VERDICT=""
+case "$AGY_VERDICT" in
+  "HARNESS_PROBE: present agy"|"HARNESS_PROBE: present agy "*) AGY_CLI=already ;;
   "HARNESS_PROBE: absent agy") AGY_CLI=absent ;;
   *) echo "WARNING: agy probe gave no verdict; nothing installed (agy-cli unverified)"
      STEP_RESULTS_JSON=$(cpp_step_merge agy-cli unverified agy-skills skipped agy-global-rules skipped agy-status skipped) || exit 1
@@ -2675,7 +2684,10 @@ python3 "$CPP_DIR/scripts/cpp-install-receipt.py" section \
 cpp_step_merge() { python3 -B -c 'import json, sys; a = sys.argv[2:]; new = [{"step": s, "outcome": o} for s, o in zip(a[::2], a[1::2])]; ids = {r["step"] for r in new}; print(json.dumps([r for r in json.loads(sys.argv[1] or "[]") if r.get("step") not in ids] + new))' "${STEP_RESULTS_JSON:-[]}" "$@"; }
 COPILOT_PROBE=$(python3 "$CPP_DIR/scripts/cpp-harness-probe.py" detect copilot) || exit 1
 printf '%s\n' "$COPILOT_PROBE"
-case "${COPILOT_PROBE%%$'\n'*}" in
+COPILOT_VERDICT=""; cpp_n=0
+while IFS= read -r cpp_line; do case "$cpp_line" in "HARNESS_PROBE: "*) cpp_n=$((cpp_n + 1)); COPILOT_VERDICT=$cpp_line ;; esac; done <<<"$COPILOT_PROBE"
+[ "$cpp_n" = 1 ] || COPILOT_VERDICT=""
+case "$COPILOT_VERDICT" in
   "HARNESS_PROBE: present copilot-gateway") COPILOT_GATEWAY=already ;;
   "HARNESS_PROBE: absent copilot-gateway") COPILOT_GATEWAY=absent ;;
   *) COPILOT_GATEWAY=unverified; echo "WARNING: Copilot probe gave no verdict; status not run (copilot-gateway unverified)" ;;
