@@ -109,7 +109,10 @@ Each fix carries its red/green in its commit message.
 Each fix carries its red/green in its commit message.
 - HIGH: test fixtures keep CI's staged git through `tests.isolated_env.ISOLATED_PATH`. A CI-shaped PATH test shows the writer resolves the revision only when the staged git is present.
 - MEDIUM (1): the AGY and Copilot blocks fail closed without an explicit probe verdict.
-- MEDIUM (2): by the approved design, an absent receipt judges the shared HOME whenever CPP ownership evidence exists there.
+- MEDIUM (2): implemented the orchestrator-approved design for the shared HOME, with one approved variation.
+  - With any CPP ownership evidence in the HOME, the live checkers run in `auto` and judge drift from the HOME: the skills ledger `~/.gemini/config/skills/.cpp-managed/ownership.json`, the MCP ledger `~/.gemini/config/.cpp-managed/mcp-ownership.json`, or a CPP-managed `GEMINI.md`.
+  - Variation: with no such evidence the harness reads `no` rather than `auto`. Nothing CPP-managed exists there to drift, and the global-rules reader in `auto` still reports a leftover empty config directory as drift.
+  - Both reds are kept: project B's damaged managed `GEMINI.md` is reported from project A, and an empty directory with no evidence stays quiet.
 - MEDIUM (3): harness lines let a status row refine only a present CLI.
 - MEDIUM (4): tier receipts refuse the #2111 steps.
 - MEDIUM (5): the contradicted-absent control case requires the writer's "found the harness" message.
