@@ -575,6 +575,8 @@ HARNESS_REPORT = {
 def harness_lines(data: dict) -> list[str]:
     """One `CPP_INSTALL_HARNESS: <cap> <state> managed=<yes|no|n/a>` line per
     harness, from a VALIDATED receipt: unselected, absent (probe-confirmed),
+    failed (its CLI/gateway row is FAILED or unverified - this outranks any
+    status outcome, so a contradicted absence claim is never shown as skipped),
     verified (its status step passed), skipped (its status step was skipped or
     declined), present (CLI recorded, no status step), or unknown. `managed`
     says whether its CPP-managed files were recorded installed, which is what
@@ -588,6 +590,8 @@ def harness_lines(data: dict) -> list[str]:
             state = "unselected"
         elif cap in absent:
             state = "absent"
+        elif rows.get(cli) in {"FAILED", "unverified"}:
+            state = "failed"
         elif status_step is not None and rows.get(status_step) in {"installed", "already"}:
             state = "verified"
         elif status_step is not None and rows.get(status_step) in {"skipped", "declined"}:

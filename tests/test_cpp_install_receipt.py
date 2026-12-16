@@ -658,6 +658,37 @@ BASE_STEPS = [{"step": "commands", "outcome": "installed"}, {"step": "stash-guar
 SCRIPT_STEPS = [{"step": "scripts", "outcome": "installed"}, {"step": "permission-profile", "outcome": "installed"}]
 
 
+def _harness_out(project):
+    return subprocess.run(  # binary-guard: allow runs the repo helper with sys.executable
+        [sys.executable, str(HELPER), "harness", "--project-dir", str(project)],
+        capture_output=True, text=True, timeout=10,
+    ).stdout.splitlines()
+
+
+@pytest.mark.parametrize(("name", "steps", "expected"), [
+    ("r1-claimed-absent-overruled", [{"step": "copilot-gateway", "outcome": "absent"},
+                                     {"step": "copilot-status", "outcome": "skipped"}], "failed managed=n/a"),
+    ("failed-gateway-installed-status", [{"step": "copilot-gateway", "outcome": "FAILED"},
+                                         {"step": "copilot-status", "outcome": "installed"}], "failed managed=n/a"),
+])
+def test_harness_lines_put_a_failed_cli_row_before_any_status_outcome(tmp_path, name, steps, expected):
+    """#2111 pass 2 (b): the real writer turns a contradicted absence claim into FAILED; the
+    harness line must say failed, not the status step's skipped or installed."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    (bin_dir / "python3").symlink_to(sys.executable)
+    (bin_dir / "claude").write_text("#!/bin/sh\necho 1.0.0\n")
+    (bin_dir / "claude").chmod(0o755)
+    env = dict(os.environ, PATH=str(bin_dir), ANTHROPIC_BASE_URL="https://gw.example.invalid",
+               ANTHROPIC_AUTH_TOKEN="x")
+    project = tmp_path / "project"
+    assert _write_with_env(project, ["copilot"], BASE_STEPS + SCRIPT_STEPS + steps, env).returncode == 0
+    receipt = json.loads((project / ".claude/cpp-install.json").read_text())
+    assert next(r for r in receipt["steps"] if r["step"] == "copilot-gateway")["outcome"] == "FAILED"
+    got = {line.split()[1]: " ".join(line.split()[2:]) for line in _harness_out(project)}
+    assert got["copilot"] == expected, got
+
+
 @pytest.mark.parametrize(("name", "capabilities", "extra", "expected"), [
     ("copilot-verified", ["copilot"], [{"step": "copilot-gateway", "outcome": "already"},
                                        {"step": "copilot-status", "outcome": "installed"}],
