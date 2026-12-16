@@ -156,7 +156,15 @@ def test_bounded_walkthrough_executes_actual_fenced_blocks_and_rejects_failures(
     }
     env["GIT_CONFIG_NOSYSTEM"] = "1"
     env["GIT_CONFIG_GLOBAL"] = os.devnull
-    env["PATH"] = f"{Path(sys.executable).parent}{os.pathsep}{env.get('PATH', '')}"
+    # Hermetic agy (#2111 pass 3 LOW): never the host's real vendor CLI. Directories holding an
+    # `agy` are dropped and a fixture-owned one that prints the pinned version is put first.
+    fake_bin = tmp_path / "fake-agy-bin"
+    fake_bin.mkdir()
+    (fake_bin / "agy").write_text("#!/bin/sh\necho 1.5.30\n")
+    (fake_bin / "agy").chmod(0o755)
+    inherited = [d for d in env.get("PATH", "").split(os.pathsep) if d and not (Path(d) / "agy").exists()]
+    env["PATH"] = os.pathsep.join([str(fake_bin), str(Path(sys.executable).parent), *inherited])
+    assert shutil.which("agy", path=env["PATH"]) == str(fake_bin / "agy"), "precondition: only the fixture agy"
     env["HOME"] = str(home)
     env["TMPDIR"] = str(tmp_path)
     env["TMP"] = str(tmp_path)
@@ -231,6 +239,8 @@ def test_bounded_walkthrough_executes_actual_fenced_blocks_and_rejects_failures(
     assert stash_step["outcome"] in {"installed", "already"} and stash_step["exit_code"] == 0
     # #2111: the scripts step is what puts agy-run.py where /agy:* commands look for it.
     assert (home / ".claude/scripts/agy-run.py").is_symlink()
+    agy_cli = next(s for s in receipt["steps"] if s["step"] == "agy-cli")
+    assert agy_cli["outcome"] == "already", "the fixture agy was detected, not the host's"
     scripts_step = next(s for s in receipt["steps"] if s["step"] == "scripts")
     assert scripts_step["outcome"] == "installed" and scripts_step["exit_code"] == 0
 
