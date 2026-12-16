@@ -1,0 +1,111 @@
+{
+  "branch": "issue-2111-cpp-init-harness-paths",
+  "counts": {
+    "accepted": 77,
+    "deferred": 26,
+    "rejected": 0
+  },
+  "counts_by_kind": {
+    "kinds": {
+      "correctness": 0,
+      "edge-case": 0,
+      "plan-bookkeeping": 0,
+      "security": 0,
+      "simplification": 0,
+      "test-adequacy": 0,
+      "unstated": 0
+    },
+    "report_record": 49,
+    "scope": "selected_report"
+  },
+  "escalation": {
+    "raised_cap": 9,
+    "reference": "orchestrator rulings for #2111, 2026-12-16 (escalated passes 4-9; narrowings after passes 5 and 6; owner ruling 'ship as is, defer 8' after pass 7; gate-fix delta passes 8 and 9 binding the final head), Kyle master job K1385",
+    "ruled_by": "kyle-cli-helper_v4"
+  },
+  "extra_passes_reason": "passes 1-5 raised HIGHs; passes 4-7 escalated by the orchestrator with two narrowings; the owner ruled to ship as is and defer pass 7's 8 MEDIUMs (#2128-#2131, documented as known limitations in docs/scripts/cpp-harness-probe.md); gate fix 2ebb1b8a (anchor regeneration, echo rewording) cleared by delta pass 8; its rewording put cpp/init.md 2 words over budget, fixed in 80b9654a and cleared by delta pass 9 (base c4447d04)",
+  "head": "80b9654abf4f996de802d41ca617030508fe77c7",
+  "implementer": "claude/claude-opus-5-5",
+  "implementer_evidence": {
+    "kind": "session_id",
+    "models": [
+      "claude/claude-opus-5-5"
+    ],
+    "runtime": "claude",
+    "session_id": "616a0514-e6bd-44a6-a5d8-71eb28d39feb",
+    "sources": [
+      {
+        "bytes": 26365666,
+        "path": "-home-user-Projects/616a0514-e6bd-44a6-a5d8-71eb28d39feb.jsonl",
+        "sha256": "90be6487728589e49f6ab15d050370f25d043b5da9460e8398c4ab9dd1cd6cd8"
+      }
+    ],
+    "transcript": "-home-user-Projects/616a0514-e6bd-44a6-a5d8-71eb28d39feb.jsonl"
+  },
+  "issue": "2111",
+  "local_credentials": "absent",
+  "network": "blocked",
+  "passes": 9,
+  "recorded_at": "2026-12-16T22:44:28Z",
+  "red_cases": {
+    "already_covered": 10,
+    "proposed": 16
+  },
+  "reviewed_artifact": {
+    "base_sha": "c4447d043cf83cdb1336fbc724b25d499591bf68",
+    "merge_base": "c4447d043cf83cdb1336fbc724b25d499591bf68",
+    "method": "runtime-head",
+    "patch_sha256": "2820d1ecbaf3aef8e0c0a6fa3e85be01657ab1708ff2188a42d2e582a820fc63",
+    "report_record": 49,
+    "target_head": "80b9654abf4f996de802d41ca617030508fe77c7",
+    "tree_observation": {
+      "after": {
+        "clean": true,
+        "content_hash": "47821c734f86b785d0bce04f607279b491a83334428950a667506d2b1cc016d7",
+        "head": "80b9654abf4f996de802d41ca617030508fe77c7",
+        "paths": 6390,
+        "tree": "0969e561652764e1445ffae3f48d677236aff213"
+      },
+      "before": {
+        "clean": true,
+        "content_hash": "47821c734f86b785d0bce04f607279b491a83334428950a667506d2b1cc016d7",
+        "head": "80b9654abf4f996de802d41ca617030508fe77c7",
+        "paths": 6390,
+        "tree": "0969e561652764e1445ffae3f48d677236aff213"
+      },
+      "measurements": {
+        "exec_log_sha256": "5daa6730ee6bf80fc89be012eb31e112f767a0a39b635d3ff2ad2cb6aba7b13d",
+        "network": "blocked",
+        "network_source": "sandbox-probe-proxy",
+        "scope": "full"
+      },
+      "version": 1
+    }
+  },
+  "reviewer": "codex/gpt-6.3-astra",
+  "reviewer_evidence": {
+    "exec_log": "codex-review-stream.ib8o3y",
+    "kind": "exec_log",
+    "models": [
+      "codex/gpt-6.3-astra"
+    ],
+    "rollout": "2026/12/16/rollout-2026-12-16T17-43-43-01a28106-9aae-7481-8c85-e48f336d784e.jsonl",
+    "runtime": "codex",
+    "sources": [
+      {
+        "bytes": 35925,
+        "path": "codex-review-stream.ib8o3y",
+        "sha256": "5daa6730ee6bf80fc89be012eb31e112f767a0a39b635d3ff2ad2cb6aba7b13d"
+      },
+      {
+        "bytes": 195191,
+        "path": "2026/12/16/rollout-2026-12-16T17-43-43-01a28106-9aae-7481-8c85-e48f336d784e.jsonl",
+        "sha256": "dd80f6e8f20f77c17f6c98653421650e5e175b867008a06d0f6d3402a146ef12"
+      }
+    ],
+    "thread_id": "01a28106-9aae-7481-8c85-e48f336d784e"
+  },
+  "schema": 5,
+  "scope": "full",
+  "status": "ran"
+}
