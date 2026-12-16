@@ -45,3 +45,9 @@ The Codex pass-4 MEDIUM: `rate_limit_info` accepted a dict under any identifier 
 - After the fix: passed.
 
 The live 2.1.322 shape still passes, both in `test_rate_limit_info_accepts_the_live_2_1_322_shape` and against the captured frame. The codex baseline is re-attributed (4 rows). The pass-4 LOW is answered by the two reader rows above.
+
+## Final-head pass (orchestrator-escalated) fixes
+
+Codex's final-head pass at d3bbf63f found two LOW and nothing MEDIUM or above. By the orchestrator's ruling both are answered here, and a further pass binds the receipt to the new head.
+- **LOW, schema tests:** no test refused an invalid window name or a scalar window. `test_rate_limit_window_names_and_window_objects_are_validated` now does, and each case has an accepted twin that differs only in that property. Red: a validator relaxed to skip window-name checks and non-object windows passes both refused shapes, and both tests fail.
+- **LOW, bookkeeping deviation:** the reader rows for `tests/test_claude_run.py` (fixture fields) and the Makefile `claude-run-check` smoke were added after approval. They are not in the approved plan's table, which is digest-pinned and append-only. This record lists them; it cannot show they were considered at approval time.

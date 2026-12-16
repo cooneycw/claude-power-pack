@@ -1943,3 +1943,18 @@ def test_rate_limit_info_refuses_a_nested_container_under_any_other_key(key):
         claude_run.parse_stream(_rate_limit_stream(nested))
     assert "malformed rate_limit_info" in str(exc.value)
     claude_run.parse_stream(_rate_limit_stream({"unifiedWindows": {"w": {"status": "allowed"}}}))
+
+
+@pytest.mark.parametrize(("refused", "accepted"), [
+    ({"unifiedWindows": {"bad name": {"status": "allowed"}}},
+     {"unifiedWindows": {"bad_name": {"status": "allowed"}}}),
+    ({"unifiedWindows": {"seven_day": 1}},
+     {"unifiedWindows": {"seven_day": {"utilization": 1}}}),
+], ids=["invalid-window-name", "scalar-window"])
+def test_rate_limit_window_names_and_window_objects_are_validated(refused, accepted):
+    """#2105 final-head pass LOW: a window name must be an identifier and a window must be an
+    object of leaves; each refusal has an accepted twin that differs only in that property."""
+    with pytest.raises(claude_run.Refused) as exc:
+        claude_run.parse_stream(_rate_limit_stream(refused))
+    assert "malformed rate_limit_info" in str(exc.value)
+    claude_run.parse_stream(_rate_limit_stream(accepted))
