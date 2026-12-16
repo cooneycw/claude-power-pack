@@ -804,7 +804,7 @@ returns 3 before its body; it adds no offered steps or observations. An invalid
 selection stops the run. Record command outcomes from the body, never from
 the guard's successful selection check.
 
-Keep observed `{STEP_RESULTS}` as `STEP_RESULTS_JSON` for both receipt and display (one outcome record, never derived from selected tier). Update after each step/skip/decline: nonzero exit -> `FAILED`, unreadable -> `unverified`, verified existing -> `already`, succeeded/failed/deferred -> `installed`/`FAILED`/`skipped`, optional decline -> `declined`. A harness CLI/gateway that is absent or whose install the user declines (`codex-cli`, `qwen-cli`, `gemma-cli`, `agy-cli`, `copilot-gateway` only) -> `absent`, and that capability's other required steps -> `skipped`. The receipt writer re-runs `cpp-harness-probe.py` under its own PATH and keeps `absent` only when the probe agrees; a contradicted claim records `FAILED`. The probe sees only that PATH, so a CLI installed outside it reads as absent.
+Keep observed `{STEP_RESULTS}` as `STEP_RESULTS_JSON` for both receipt and display (one outcome record, never derived from selected tier). Update after each step/skip/decline: nonzero exit -> `FAILED`, unreadable -> `unverified`, verified existing -> `already`, succeeded/failed/deferred -> `installed`/`FAILED`/`skipped`, optional decline -> `declined`. A harness CLI/gateway that is absent or whose install the user declines (`agy-cli`, `copilot-gateway` only; Codex, Qwen and Gemma are #2116) -> `absent`, and that capability's other required steps -> `skipped`. The receipt writer re-runs `cpp-harness-probe.py` under its own PATH and keeps `absent` only when the probe agrees; a contradicted claim records `FAILED`. The probe sees only that PATH, so a CLI installed outside it reads as absent.
 
 Maintain `OFFERED_STEPS_JSON` from `required_steps` (plus AGY/Qwen MCP IDs when `mcp` is selected); add optional IDs **before** offering choices. Missing observations become `unverified`; Only IDs in the plan's `allowed_steps` may enter the receipt.
 
@@ -821,8 +821,8 @@ offered; do not add unrelated tiers):
 | Tier 3 uv / Claude, AGY, Qwen MCP / optional pool | `uv`, `second-opinion`, `playwright`, `tavily`, `agy-second-opinion`, `agy-playwright`, `qwen-second-opinion`, `qwen-playwright`, `browser-pool` |
 | Tier 4 host CI capability record | `host-ci` |
 | Tier 5 CLI / doctor / auth / MCPs / skills / memory harness | `codex-cli`, `codex-doctor`, `codex-auth`, `codex-second-opinion`, `codex-playwright`, `codex-tavily`, `codex-skills`, `memory-harness` |
-| Tier 6 Qwen CLI / model / Option B skills & rules / optional MCP, endpoint, smoke, always-on | `qwen-cli`, `qwen-model`, `qwen-skills`, `qwen-global-rules`, `qwen-second-opinion`, `qwen-playwright`, `qwen-endpoint`, `qwen-smoke`, `qwen-always-on`, `qwen-status` |
-| Tier 7 CLI / model / endpoint / provider / smoke | `gemma-cli`, `gemma-model`, `gemma-endpoint`, `gemma-provider`, `gemma-smoke`, `gemma-status` |
+| Tier 6 Qwen CLI / model / Option B skills & rules / optional MCP, endpoint, smoke, always-on | `qwen-cli`, `qwen-model`, `qwen-skills`, `qwen-global-rules`, `qwen-second-opinion`, `qwen-playwright`, `qwen-endpoint`, `qwen-smoke`, `qwen-always-on` |
+| Tier 7 CLI / model / endpoint / provider / smoke | `gemma-cli`, `gemma-model`, `gemma-endpoint`, `gemma-provider`, `gemma-smoke` |
 | Antigravity CLI / Option B skills / global rules / optional MCP / status | `agy-cli`, `agy-skills`, `agy-global-rules`, `agy-second-opinion`, `agy-playwright`, `agy-status` |
 | Copilot gateway / status | `copilot-gateway`, `copilot-status` |
 | Extras | `sequential-thinking`, `codex-second-opinion`, `codex-playwright`, `codex-tavily`, `workstation-tuning`, `memory-store` |
@@ -3088,7 +3088,7 @@ if isinstance(caps, list) and ({"mcp", "antigravity"} & set(caps)) and obs_ids &
 if isinstance(caps, list) and ({"mcp", "qwen"} & set(caps)) and obs_ids & {"qwen-second-opinion", "qwen-playwright"}:
     off += [s for s in ("qwen-second-opinion", "qwen-playwright") if s not in off]
 seen = {r.get("step") for r in json.loads(sys.argv[2] or "[]") if isinstance(r, dict)}
-for cap, step in (("antigravity", "agy-status"), ("copilot", "copilot-status"), ("qwen", "qwen-status"), ("gemma", "gemma-status")):
+for cap, step in (("antigravity", "agy-status"), ("copilot", "copilot-status")):
     if isinstance(caps, list) and cap in caps and step in seen and step not in off:
         off.append(step)
 print(json.dumps(off))

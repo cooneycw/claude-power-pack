@@ -40,8 +40,9 @@ and stale records remain distinct. A stale failed receipt reports both facts.
 This is recorded installation evidence, not a live readiness/connection check or
 a tamper-proof attestation. The receipt's UTC stamps are recording times.
 
-Since #2111, `absent` is a supported outcome for a harness CLI or gateway step
-only when the writer's own `cpp-harness-probe.py` agrees under the writer's
+Since #2111, `absent` is a supported outcome for the `agy-cli` and
+`copilot-gateway` steps only (the Codex, Qwen and Gemma blocks gain absent
+branches in #2116), and only when the writer's own `cpp-harness-probe.py` agrees under the writer's
 PATH (otherwise the row is FAILED), and `harness` prints one
 `CPP_INSTALL_HARNESS: <cap> <state> managed=<yes|no|n/a>` line per harness for
 `/cpp:status` (unselected, absent, verified, skipped, present, unknown). A

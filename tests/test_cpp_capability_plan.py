@@ -89,9 +89,8 @@ OPTIONAL_CONTENTS = {
     "mcp": {"browser-pool", "agy-second-opinion", "agy-playwright", "qwen-second-opinion", "qwen-playwright"},
     "cicd": set(),
     "codex": {"codex-second-opinion", "codex-playwright", "codex-tavily"},
-    "qwen": {"qwen-endpoint", "qwen-smoke", "qwen-always-on", "qwen-second-opinion", "qwen-playwright",
-             "qwen-status"},
-    "gemma": {"gemma-endpoint", "gemma-smoke", "gemma-status"},
+    "qwen": {"qwen-endpoint", "qwen-smoke", "qwen-always-on", "qwen-second-opinion", "qwen-playwright"},
+    "gemma": {"gemma-endpoint", "gemma-smoke"},
     "antigravity": {"agy-second-opinion", "agy-playwright", "agy-status"},
     "copilot": {"copilot-status"},
     "extras": {
@@ -376,7 +375,6 @@ def test_qwen_resolves_commands_dependency_without_scripts_mcp_or_cicd():
         "qwen-always-on",
         "qwen-second-opinion",
         "qwen-playwright",
-        "qwen-status",
     }
     for excluded in ("scripts", "host-ci", "second-opinion", "codex-skills", "agy-skills"):
         assert excluded not in plan["allowed_steps"]

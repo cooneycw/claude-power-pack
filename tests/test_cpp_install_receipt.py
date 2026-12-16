@@ -396,7 +396,29 @@ def _summary(project):
     return run(project, "summary")
 
 
-@pytest.mark.parametrize("capability", sorted(HARNESS_STEPS))
+# absent is narrowed to the two harnesses #2111 installs; Codex, Qwen and Gemma are #2116.
+ABSENT_CAPABILITIES = ["antigravity", "copilot"]
+NOT_ABSENT_CAPABILITIES = ["codex", "gemma", "qwen"]
+
+
+def test_absent_capabilities_partition_the_harnesses():
+    assert sorted(ABSENT_CAPABILITIES + NOT_ABSENT_CAPABILITIES) == sorted(HARNESS_STEPS)
+
+
+@pytest.mark.parametrize("capability", NOT_ABSENT_CAPABILITIES)
+def test_absent_claim_for_a_harness_without_an_absent_branch_is_rejected(tmp_path, capability):
+    """#2111 HIGH-3 narrowing: codex/qwen/gemma blocks still write after a declined CLI, so their
+    CLI step may not read absent even when the writer's probe would agree."""
+    cli = HARNESS_STEPS[capability][0]
+    own = [s for s in _module().CAPABILITY_REQUIRED[capability] if s != cli]
+    overrides = {cli: "absent", **{step: "skipped" for step in own}}
+    write, project = _write_harness(tmp_path, capability, overrides, _harness_env(tmp_path, capability, False))
+    assert write.returncode != 0
+    assert "receipt write FAILED" in write.stdout
+    assert not (project / ".claude/cpp-install.json").exists()
+
+
+@pytest.mark.parametrize("capability", ABSENT_CAPABILITIES)
 def test_absent_harness_with_no_binary_on_writer_path_completes_as_absent(tmp_path, capability):
     """G1: absent is a supported outcome only when the writer's own probe agrees."""
     cli = HARNESS_STEPS[capability][0]
@@ -414,7 +436,7 @@ def test_absent_harness_with_no_binary_on_writer_path_completes_as_absent(tmp_pa
     assert f"{capability}: absent (supported)" in summary.stdout
 
 
-@pytest.mark.parametrize("capability", sorted(HARNESS_STEPS))
+@pytest.mark.parametrize("capability", ABSENT_CAPABILITIES)
 def test_claimed_absent_with_the_binary_on_writer_path_is_failed(tmp_path, capability):
     """R1: a self-asserted absent is overruled by the writer's own probe."""
     cli = HARNESS_STEPS[capability][0]

@@ -28,10 +28,9 @@ OUTCOMES = {"installed", "already", "skipped", "declined", "FAILED", "unverified
 # The CLOSED list of steps that may read `absent` (#2111). The writer confirms each
 # claim with its own probe under its own PATH and stores the probe's verdict line;
 # a claim the probe contradicts, or cannot confirm, is recorded FAILED.
+# Narrowed to the two harnesses #2111 installs: the Codex, Qwen and Gemma
+# blocks have no executable absent/declined branch yet (#2116).
 ABSENT_PROBES = {
-    "codex-cli": ("codex", "HARNESS_PROBE: absent codex"),
-    "qwen-cli": ("qwen", "HARNESS_PROBE: absent qwen"),
-    "gemma-cli": ("gemma", "HARNESS_PROBE: absent opencode"),
     "agy-cli": ("agy", "HARNESS_PROBE: absent agy"),
     "copilot-gateway": ("copilot", "HARNESS_PROBE: absent copilot-gateway"),
 }
@@ -116,7 +115,7 @@ OPTIONAL_STEPS = {
     "workstation-tuning", "memory-store",
     "stash-guard", "tavily", "user-flow-allowlist", "permission-census", "session-reminders", "tmux-autostart",
     "happy-cli", "spec-kit-cli", "memory-store-start", "memory-store-ping",
-    "agy-status", "copilot-status", "qwen-status", "gemma-status",
+    "agy-status", "copilot-status",
 }
 # Installation capabilities are independent. Only real prerequisites belong in
 # this graph; the historical tier ladder survives exclusively as preset data.
@@ -142,9 +141,8 @@ CAPABILITY_OPTIONAL = {
     "mcp": ("browser-pool", "agy-second-opinion", "agy-playwright", "qwen-second-opinion", "qwen-playwright"),
     "cicd": (),
     "codex": ("codex-second-opinion", "codex-playwright", "codex-tavily"),
-    "qwen": ("qwen-endpoint", "qwen-smoke", "qwen-always-on", "qwen-second-opinion", "qwen-playwright",
-             "qwen-status"),
-    "gemma": ("gemma-endpoint", "gemma-smoke", "gemma-status"),
+    "qwen": ("qwen-endpoint", "qwen-smoke", "qwen-always-on", "qwen-second-opinion", "qwen-playwright"),
+    "gemma": ("gemma-endpoint", "gemma-smoke"),
     "antigravity": ("agy-second-opinion", "agy-playwright", "agy-status"),
     "copilot": ("copilot-status",),
     "extras": ("sequential-thinking", "codex-second-opinion", "codex-playwright", "codex-tavily",
@@ -410,8 +408,7 @@ def make_receipt(args: argparse.Namespace, cpp_revision: str) -> dict:
 # writes without that observation still records agy-cli unverified.
 # (Selecting copilot or recording an absent outcome needs a step from this set,
 # so those are refused by the population checks without a clause here.)
-STEPS_ADDED_IN_2111 = frozenset({"agy-cli", "agy-status", "copilot-gateway", "copilot-status",
-                                 "qwen-status", "gemma-status"})
+STEPS_ADDED_IN_2111 = frozenset({"agy-cli", "agy-status", "copilot-gateway", "copilot-status"})
 PRESETS_ADDED_IN_2111 = frozenset({8, 9})
 
 
@@ -570,7 +567,7 @@ def write(path: Path, data: dict) -> None:
 # The harness capabilities /cpp:status reports one by one (#2111 review), each
 # with its optional status step and the step that installs its managed files.
 HARNESS_REPORT = {
-    "codex": (None, None), "qwen": ("qwen-status", "qwen-skills"), "gemma": ("gemma-status", None),
+    "codex": (None, None), "qwen": (None, "qwen-skills"), "gemma": (None, None),
     "antigravity": ("agy-status", "agy-skills"), "copilot": ("copilot-status", None),
 }
 
