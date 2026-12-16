@@ -17,27 +17,51 @@ Exit 2 means a usage error; it is never a harness verdict.
 
 from __future__ import annotations
 
-import ast
+import importlib.util
 import ipaddress
 import os
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 from urllib.parse import urlsplit
 
 AGY_RUN = Path(__file__).resolve().parent.parent / "lib" / "agy_run.py"
 
 
+def _agy_run():
+    """lib/agy_run.py, the module the agy status check uses: its pin, its version-token
+    pattern and its restricted child environment are the probe's too (one definition)."""
+    spec = importlib.util.spec_from_file_location("cpp_probe_agy_run", AGY_RUN)
+    if spec is None or spec.loader is None:  # pragma: no cover - defensive
+        raise RuntimeError(f"cannot load {AGY_RUN}")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module  # dataclasses resolve their module by name
+    spec.loader.exec_module(module)
+    return module
+
+
 def agy_pinned_version() -> str:
-    """`AGY_PINNED_VERSION` from lib/agy_run.py, the pin the agy status check uses: one
-    source of truth, read with `ast` so the probe imports nothing from the runner."""
-    for node in ast.parse(AGY_RUN.read_text(encoding="utf-8")).body:
-        if (isinstance(node, ast.Assign) and len(node.targets) == 1
-                and isinstance(node.targets[0], ast.Name) and node.targets[0].id == "AGY_PINNED_VERSION"
-                and isinstance(node.value, ast.Constant) and isinstance(node.value.value, str)):
-            return node.value.value
-    raise RuntimeError(f"AGY_PINNED_VERSION not found in {AGY_RUN.name}")
+    return _agy_run().AGY_PINNED_VERSION
+
+
+def agy_version(binary: str) -> str:
+    """`agy --version` as agy-run observes it: the restricted child environment with
+    automatic updates disabled, a private empty cwd, no stdin, and only a lone
+    recognised version token on stdout; anything else reads `unknown`."""
+    agy_run = _agy_run()
+    try:
+        with tempfile.TemporaryDirectory(prefix="cpp-probe-agy-") as cwd:
+            result = subprocess.run([binary, "--version"], capture_output=True, timeout=10,
+                                    env=agy_run.child_env(dict(os.environ)), cwd=cwd,
+                                    stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.SubprocessError):
+        return "unknown"
+    text = (result.stdout or b"").decode("utf-8", errors="replace").strip()
+    if result.returncode != 0 or not agy_run._VERSION_TOKEN_RE.fullmatch(text):
+        return "unknown"
+    return text
 
 
 # The owner's install text (#2111 Q1), verbatim. CPP only prints it when the probe
@@ -67,7 +91,8 @@ def absent_line(harness: str) -> str:
 
 def version(binary: str) -> str:
     try:
-        result = subprocess.run([binary, "--version"], capture_output=True, timeout=10)
+        result = subprocess.run([binary, "--version"], capture_output=True, timeout=10,
+                                stdin=subprocess.DEVNULL)
     except (OSError, subprocess.SubprocessError):
         return "unknown"
     out = (result.stdout or result.stderr).decode("utf-8", errors="replace")
@@ -85,7 +110,7 @@ def detect(harness: str) -> int:
         # Names only: a value is never read, compared or printed.
         present = present and all(name in os.environ for name in COPILOT_NAMES)
     elif found is not None:
-        detail = f" {version(found)}"
+        detail = f" {agy_version(found) if harness == 'agy' else version(found)}"
     print(f"HARNESS_PROBE: {'present' if present else 'absent'} {label}{detail}")
     if not present:
         # Install guidance is shown only for an absent harness. Its first line carries the

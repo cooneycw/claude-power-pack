@@ -369,3 +369,46 @@ def test_present_harness_prints_no_install_guidance(tmp_path, harness):
     result = probe(hermetic_env(tmp_path, bin_dir, **extra), "detect", harness)
     assert result.returncode == 0
     assert "HARNESS_INSTALL:" not in result.stdout
+
+
+SECRET_CANARY = "PROBEENVCANARY3e9d"
+
+
+def _recording_agy(bin_dir: Path, record: Path, stdout: str) -> Path:
+    """A fake agy that records its environment, cwd and stdin, then prints `stdout`."""
+    bin_dir.mkdir(parents=True, exist_ok=True)
+    agy = bin_dir / "agy"
+    agy.write_text(
+        "#!/bin/sh\n"
+        f"env > '{record}.env'\n"
+        f"pwd > '{record}.cwd'\n"
+        f"if [ -t 0 ]; then echo tty > '{record}.stdin'; else cat > '{record}.stdin'; fi\n"
+        f"printf '%s' '{stdout}'\n"
+    )
+    agy.chmod(0o755)
+    return agy
+
+
+@pytest.mark.parametrize("stdout, shown", [
+    ("1.5.30\n", "1.5.30"),
+    ("agy 1.5.30\n", "unknown"),
+    ("1.5.30\nupdate available: 1.6.0\n", "unknown"),
+    ("PROMPT: sign in\n", "unknown"),
+], ids=["token", "prefixed", "extra-line", "junk"])
+def test_agy_version_uses_the_agy_run_child_env_and_only_a_recognised_token(tmp_path, stdout, shown):
+    """#2111 pass 2 H4: the probe observes agy as agy-run does - restricted env with automatic
+    updates disabled, a private cwd, no stdin - and prints only a lone version token."""
+    bin_dir = tmp_path / "bin"
+    record = tmp_path / "agy-record"
+    _recording_agy(bin_dir, record, stdout)
+    env = hermetic_env(tmp_path, bin_dir, CPP_PROBE_SECRET=SECRET_CANARY, AGY_CLI_DISABLE_AUTO_UPDATE="false")
+    env["PATH"] = f"{bin_dir}{os.pathsep}/usr/bin{os.pathsep}/bin"
+    result = probe(env, "detect", "agy")
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.splitlines()[0] == f"HARNESS_PROBE: present agy {shown}"
+    child_env = record.with_suffix(".env").read_text()
+    assert SECRET_CANARY not in child_env, "the probe must not hand agy its whole environment"
+    assert "AGY_CLI_DISABLE_AUTO_UPDATE=true" in child_env.splitlines()
+    assert Path(record.with_suffix(".cwd").read_text().strip()) != Path.cwd()
+    assert record.with_suffix(".stdin").read_text() == ""
+    assert "update available" not in result.stdout and "PROMPT" not in result.stdout
