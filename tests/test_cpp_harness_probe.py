@@ -487,3 +487,57 @@ def test_init_copilot_confirmed_branch_runs_the_checkout_runner_only(tmp_path, c
     assert ("COPILOT_ENDPOINT_CONFIRM" in output) is (not probed)
     assert _block_rows(result) == {"copilot-gateway": "already",
                                    "copilot-status": "installed" if probed else "skipped"}
+
+
+MCP_STATE_HELPER = ROOT / "scripts" / "cpp-mcp-state.py"
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git required for the receipt revision")
+@pytest.mark.parametrize(("case", "expected_status", "complete"), [
+    ("ready", "installed", True),
+    ("refused", "skipped", True),
+    ("absent", "skipped", True),
+])
+def test_copilot_block_hands_off_through_step_7_into_the_receipt(tmp_path, fake_gateway, case,  # noqa: F811
+                                                                 expected_status, complete):
+    """#2111 pass 2 (e): the real Copilot block (real checkout runner, local fake gateway) in one
+    shell, its handoff fed to the real Step 7 in a fresh shell; the persisted rows, the summary and
+    the absence of every canary are read back from the receipt."""
+    fake_gateway["status"] = 500 if case == "refused" else 200
+    env, _ = _copilot_block_env(tmp_path, fake_gateway["environment"]["ANTHROPIC_BASE_URL"], real_checkout=True)
+    env["ANTHROPIC_AUTH_TOKEN"] = fake_gateway["environment"]["ANTHROPIC_AUTH_TOKEN"]
+    if case == "absent":
+        del env["ANTHROPIC_AUTH_TOKEN"]
+    env["PATH"] = f"{env['PATH']}{os.pathsep}/usr/bin{os.pathsep}/bin"
+    project = tmp_path / "project"
+    project.mkdir()
+    base = [{"step": s, "outcome": "installed", "exit_code": 0}
+            for s in ("commands", "stash-guard", "scripts", "permission-profile")]
+    shell1 = subprocess.run(  # binary-guard: allow bash runs the extracted init block
+        ["/bin/bash", "-c", _extract("# CPP_COPILOT_EXEC_BEGIN", "# CPP_COPILOT_EXEC_END")],
+        cwd=project, env=dict(env, STEP_RESULTS_JSON=json.dumps(base)), capture_output=True, text=True, timeout=60,
+    )
+    assert shell1.returncode == 0, shell1.stdout + shell1.stderr
+    handoff = next(line.split(": ", 1)[1] for line in shell1.stdout.splitlines()
+                   if line.startswith("CPP_INSTALL_STEP_RESULTS: "))
+    plan = json.loads(subprocess.check_output(  # binary-guard: allow runs the repo helper with sys.executable
+        [sys.executable, str(ROOT / "scripts/cpp-install-receipt.py"), "plan", "--capabilities", '["copilot"]'],
+        text=True, timeout=15))
+    env2 = dict(env, STEP_RESULTS_JSON=handoff, OFFERED_STEPS_JSON=json.dumps(plan["required_steps"]),
+                PROFILE_NAME="not-selected", PERMISSION_REPORT="{}")
+    env2["CPP_MCP_RUN_DIR"] = subprocess.check_output(  # binary-guard: allow runs the repo helper
+        [sys.executable, str(MCP_STATE_HELPER), "begin", "--document", str(INIT_DOC)],
+        env=env2, text=True, timeout=15).strip()
+    shell2 = subprocess.run(  # binary-guard: allow bash runs the extracted init block
+        ["/bin/bash", "-c", _extract("# CPP_INSTALL_RECEIPT_WRITE_BEGIN", "# CPP_INSTALL_RECEIPT_WRITE_END")],
+        cwd=project, env=env2, capture_output=True, text=True, timeout=60,
+    )
+    output = shell1.stdout + shell1.stderr + shell2.stdout + shell2.stderr
+    receipt_text = (project / ".claude/cpp-install.json").read_text()
+    rows = {r["step"]: r["outcome"] for r in json.loads(receipt_text)["steps"]}
+    assert rows["copilot-gateway"] == ("absent" if case == "absent" else "already"), output
+    assert rows["copilot-status"] == expected_status, output
+    assert ("CPP Installation Complete" in shell2.stdout) is complete, output
+    for canary in (URL_CANARY, QUERY_CANARY, TOKEN_CANARY, fake_gateway["environment"].get("ANTHROPIC_AUTH_TOKEN", "")):
+        assert not canary or canary not in output + receipt_text
+    assert not Path(env["FOREIGN_MARKER"]).exists()
