@@ -95,19 +95,22 @@ MEASURED_MAX_CHECKOUT_SECONDS = 12.22
 
 
 def test_source_git_keeps_a_finite_measured_hang_guard(tmp_path: Path, monkeypatch) -> None:
-    """The bound stays a hang guard: finite, well above the measured max, at most 120 s."""
-    seen: list[object] = []
-    real_run = subprocess.run
-
-    def recording_run(*args, **kwargs):
-        seen.append(kwargs.get("timeout"))
-        return real_run(*args, **kwargs)
-
-    monkeypatch.setattr(driver.subprocess, "run", recording_run)
+    """The snapshot checkout keeps a hang guard: finite, well above the measured max, at most 120 s."""
     source = tmp_path / "source"
     _fixture_repo(source)
-    answer = driver._source_git(driver.Revision("", source), ["rev-parse", "HEAD"])
-    assert answer.returncode == 0 and seen, "precondition: the call went through subprocess.run"
-    timeout = seen[-1]
-    assert isinstance(timeout, (int, float)), f"source git has no finite bound ({timeout!r})"
+    calls: list[tuple[list[str], object]] = []
+    real_run = subprocess.run
+
+    def recording_run(argv, *args, **kwargs):
+        calls.append((list(argv), kwargs.get("timeout")))
+        return real_run(argv, *args, **kwargs)
+
+    # Installed after fixture setup, so only pinned_source's own Git calls are seen.
+    monkeypatch.setattr(driver.subprocess, "run", recording_run)
+    with pinned_source(source):
+        pass
+    checkouts = [timeout for argv, timeout in calls if "checkout" in argv and "--detach" in argv]
+    assert len(checkouts) == 1, f"precondition: pinned_source ran one snapshot checkout ({calls!r})"
+    timeout = checkouts[0]
+    assert isinstance(timeout, (int, float)), f"the snapshot checkout has no finite bound ({timeout!r})"
     assert 5 * MEASURED_MAX_CHECKOUT_SECONDS <= timeout <= 120, timeout
