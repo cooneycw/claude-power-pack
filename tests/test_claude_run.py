@@ -1922,3 +1922,24 @@ def test_unreadable_git_boundary_metadata_fails_closed(repo, tmp_path):
             claude_run.source_fingerprint(repo)
     finally:
         (target_dir / "HEAD").chmod(0o644)
+
+
+# Every key a live or plausible frame could carry, plus the allowed text keys themselves:
+# a dict under ANY of them is refused, so only unifiedWindows may nest (#2105, orchestrator).
+_NON_CONTAINER_KEYS = sorted({
+    "status", "rateLimitType", "overageStatus", "overageDisabledReason", "resetsAt", "isUsingOverage",
+    "content", "message", "tool_result", "tool_use", "thinking", "text", "data", "input", "result",
+    "windows", "unified_windows", "UnifiedWindows", "unifiedwindows", "seven_day", "a", "x",
+})
+
+
+@pytest.mark.parametrize("key", _NON_CONTAINER_KEYS)
+def test_rate_limit_info_refuses_a_nested_container_under_any_other_key(key):
+    """A nested container under any key except the named window container is refused, with an
+    otherwise valid status token inside; the same shape under unifiedWindows is accepted."""
+    assert key != "unifiedWindows", "precondition: the probed key is not the allowed container"
+    nested = {key: {"w": {"status": "allowed"}}}
+    with pytest.raises(claude_run.Refused) as exc:
+        claude_run.parse_stream(_rate_limit_stream(nested))
+    assert "malformed rate_limit_info" in str(exc.value)
+    claude_run.parse_stream(_rate_limit_stream({"unifiedWindows": {"w": {"status": "allowed"}}}))
