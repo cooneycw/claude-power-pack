@@ -348,13 +348,15 @@ def _scripts_fence() -> str:
     return section.split("```bash\n", 1)[1].split("```", 1)[0]
 
 
-def _run_scripts_fence(tmp_path, fence: str, prepare=None):
+def _run_scripts_fence(tmp_path, fence: str, prepare=None, cpp_dir: Path = ROOT, defer: str | None = None):
     home = tmp_path / "home"
     home.mkdir()
     if prepare is not None:
         prepare(home)
     env = {k: v for k, v in os.environ.items() if k != "CPP_DEFER_SURFACES"}
-    env.update(HOME=str(home), CPP_DIR=str(ROOT), CPP_CAPABILITIES_JSON='["antigravity"]')
+    env.update(HOME=str(home), CPP_DIR=str(cpp_dir), CPP_CAPABILITIES_JSON='["antigravity"]')
+    if defer is not None:
+        env["CPP_DEFER_SURFACES"] = defer
     result = subprocess.run(["bash", "-c", fence], cwd=tmp_path, env=env,  # binary-guard: allow skipif guards bash
                             capture_output=True, text=True, timeout=120)
     return result, home / ".claude/scripts"
@@ -404,6 +406,64 @@ def test_a_stale_or_dangling_runner_link_fails_the_scripts_step(tmp_path, runner
     result, scripts = _run_scripts_fence(tmp_path, _scripts_fence(), prepare)
     assert result.returncode == 1, result.stdout + result.stderr
     assert f"~/.claude/scripts/{runner} does not resolve to this checkout" in result.stdout
+
+
+def _checkout_copy(tmp_path: Path) -> Path:
+    """A private copy of the checkout parts the fence runs, so a runner can be removed or made
+    non-executable without touching the real tree."""
+    copy = tmp_path / "checkout"
+    for part in ("scripts", "lib"):
+        shutil.copytree(ROOT / part, copy / part, symlinks=True,
+                        ignore=shutil.ignore_patterns("__pycache__"))
+    return copy
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="the shipped fence is bash")
+@pytest.mark.parametrize("runner", RUNNERS)
+@pytest.mark.parametrize("kind", ["missing-in-checkout", "not-executable"])
+def test_a_runner_link_to_a_missing_or_non_executable_checkout_runner_fails(tmp_path, runner, kind):
+    """#2111 fresh-eyes M2: `readlink -f` canonicalises a dangling final component, so a link to
+    this checkout's own path compared equal even when the runner there was missing; and a
+    non-executable runner passed. Both must fail the step."""
+    checkout = _checkout_copy(tmp_path)
+    target = checkout / "scripts" / runner
+    if kind == "missing-in-checkout":
+        target.unlink()
+    else:
+        target.chmod(0o644)
+
+    def prepare(home):
+        _stale_link(home, runner, target)
+        link = home / ".claude/scripts" / runner
+        assert link.is_symlink() and os.readlink(link) == str(target), "precondition: the planted link"
+        if kind == "missing-in-checkout":
+            assert not link.exists(), "precondition: dangling into the checkout"
+        else:
+            assert link.exists() and not os.access(link, os.X_OK), "precondition: not executable"
+
+    result, _ = _run_scripts_fence(tmp_path, _scripts_fence(), prepare, cpp_dir=checkout)
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert f"~/.claude/scripts/{runner} does not resolve to this checkout" in result.stdout
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="the shipped fence is bash")
+def test_a_deferred_scripts_surface_is_reported_deferred_not_failed(tmp_path):
+    """#2111 fresh-eyes M3: with ~/.claude/scripts deferred by CPP_DEFER_SURFACES the seam writes
+    nothing, so a pre-existing stale runner link is not this step's failure: it reports the
+    surface deferred and records no failure."""
+    old = tmp_path / "old-checkout/scripts"
+    old.mkdir(parents=True)
+    (old / "agy-run.py").write_text("# an obsolete runner\n")
+
+    def prepare(home):
+        _stale_link(home, "agy-run.py", old / "agy-run.py")
+        assert (home / ".claude/scripts/agy-run.py").exists(), "precondition: a stale link"
+
+    result, _ = _run_scripts_fence(tmp_path, _scripts_fence(), prepare, defer="~/.claude/scripts")
+    assert "0 linked/skipped" in result.stdout and " 0 failed/preserved conflicts" in result.stdout, result.stdout
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "does not resolve to this checkout" not in result.stdout
+    assert "record the scripts step as skipped (deferred), not FAILED" in result.stdout
 
 
 @pytest.mark.skipif(shutil.which("bash") is None, reason="the shipped fence is bash")

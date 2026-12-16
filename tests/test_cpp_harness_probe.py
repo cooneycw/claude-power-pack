@@ -236,6 +236,38 @@ def test_init_copilot_block_probes_only_https_or_loopback_and_never_echoes_value
     assert by_step["copilot-status"] == ("installed" if probed else "skipped")
 
 
+@pytest.mark.parametrize("canned", [
+    "COPILOT_ENDPOINT: https host=gw.example.invalid\nCOPILOT_ENDPOINT: other host=gw.example.invalid\n",
+    "",
+    "COPILOT_ENDPOINT: maybe host=gw.example.invalid\n",
+    "COPILOT_ENDPOINT: https\n",
+], ids=["contradictory", "empty", "unknown-verdict", "no-host"])
+def test_an_unverifiable_endpoint_verdict_runs_nothing_and_records_unverified(tmp_path, canned):
+    """#2111 fresh-eyes M1: the endpoint verdict must be exactly one whole line. Contradictory,
+    empty or unknown output must not authorize the runner and is recorded unverified, not skipped."""
+    env, calls = _copilot_block_env(tmp_path, "https://gw.example.invalid/")
+    probe_path = Path(env["CPP_DIR"]) / "scripts/cpp-harness-probe.py"
+    real = probe_path.with_name("cpp-harness-probe-real.py")
+    probe_path.rename(real)
+    probe_path.write_text(
+        "import os, runpy, sys\n"
+        "if sys.argv[1:2] == ['copilot-endpoint']:\n"
+        "    sys.stdout.write(os.environ['CANNED_ENDPOINT'])\n"
+        "    sys.exit(0)\n"
+        f"runpy.run_path({str(real)!r}, run_name='__main__')\n"
+    )
+    env["CANNED_ENDPOINT"] = canned
+    assert canned.count("COPILOT_ENDPOINT: ") != 1 or "host=" not in canned or " maybe " in canned, \
+        "precondition: no single recognised verdict line"
+    result = _run_copilot_block(env)
+    output = result.stdout + result.stderr
+    assert result.returncode == 0, output
+    assert not calls.exists(), "an unverifiable verdict must not run the runner"
+    assert not Path(env["FOREIGN_MARKER"]).exists()
+    assert "Copilot endpoint check gave no verdict" in output
+    assert '"copilot-status", "outcome": "unverified"' in output, output
+
+
 def test_copilot_canaries_never_reach_probe_output_or_receipt(tmp_path):
     bin_dir = tmp_path / "bin"
     fake_bin(bin_dir, "claude")
@@ -354,7 +386,9 @@ def test_step_3c_writes_agy_mcp_only_for_a_present_cli_or_explicit_skills_only(t
     if config_dir:
         (home / ".gemini/config").mkdir(parents=True)
     stage_python3(bin_dir)
-    path = f"{bin_dir}{os.pathsep}{ISOLATED_PATH}"
+    # Only the fixture directory (#2111 fresh-eyes LOW): a host agy on a shared PATH entry must not
+    # stand in for "absent".
+    path = str(bin_dir)
     on_path = shutil.which("agy", path=path)
     assert (on_path is not None) is (agy == "executable"), "precondition: agy executability on PATH"
     if agy == "probe-fails":
@@ -639,7 +673,7 @@ def test_agy_block_installs_nothing_without_an_explicit_probe_verdict(tmp_path, 
     bin_dir.mkdir()
     stage_python3(bin_dir)
     env = hermetic_env(tmp_path, bin_dir, CPP_DIR=str(checkout), CPP_AGY_SKILLS_ONLY="1")
-    env["PATH"] = f"{bin_dir}{os.pathsep}{ISOLATED_PATH}"
+    env["PATH"] = str(bin_dir)  # only the fixture directory (#2111 fresh-eyes LOW)
     assert shutil.which("agy", path=env["PATH"]) is None, "precondition: no agy at all, only the probe's answer"
     block = _extract("# CPP_ANTIGRAVITY_EXEC_BEGIN", "# CPP_ANTIGRAVITY_EXEC_END")
     result = subprocess.run(  # binary-guard: allow bash runs the extracted init block

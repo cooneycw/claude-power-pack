@@ -1212,15 +1212,22 @@ for script in "$CPP_DIR"/scripts/*; do
 done
 # The runners the /agy:* and /copilot:* commands call must resolve to THIS checkout; the seam
 # skips an existing link, so a stale or dangling one would otherwise pass as installed (#2111).
-for runner in agy-run.py copilot-run.py; do
-  link="$HOME/.claude/scripts/$runner"
-  { [ -L "$link" ] || [ "$SEAM_DEFERRED" -eq 0 ]; } || continue
-  if [ "$(readlink -f "$link" 2>/dev/null)" != "$(readlink -f "$CPP_DIR/scripts/$runner")" ]; then
-    echo "  WARNING: ~/.claude/scripts/$runner does not resolve to this checkout (stale, dangling or missing)"
-    SEAM_FAILED=$((SEAM_FAILED + 1))
-  fi
-done
+# readlink -e resolves every component and fails on a dangling link; a deferred surface is not
+# verified here (it was deliberately not written) and is reported as deferred, not failed.
+if [ "$SEAM_DEFERRED" -eq 0 ]; then
+  for runner in agy-run.py copilot-run.py; do
+    link="$HOME/.claude/scripts/$runner"
+    expected=$(readlink -e "$CPP_DIR/scripts/$runner" 2>/dev/null)
+    actual=$(readlink -e "$link" 2>/dev/null)
+    if [ -z "$expected" ] || [ "$actual" != "$expected" ] || [ ! -x "$link" ]; then
+      echo "  WARNING: ~/.claude/scripts/$runner does not resolve to this checkout's executable runner (stale, dangling, missing or not executable)"
+      SEAM_FAILED=$((SEAM_FAILED + 1))
+    fi
+  done
+fi
 echo "→ Helper scripts: $SEAM_OK linked/skipped, $SEAM_DEFERRED deferred, $SEAM_FAILED failed/preserved conflicts"
+[ "$SEAM_DEFERRED" -gt 0 ] && [ "$SEAM_FAILED" -eq 0 ] \
+  && echo "  Deferred by CPP_DEFER_SURFACES: record the scripts step as skipped (deferred), not FAILED."
 # The block's exit status is its verdict (#2111): 0 when every helper is in place, 1 on any failure.
 if [ "$SEAM_FAILED" -gt 0 ]; then
   echo "  WARNING: $SEAM_FAILED script(s) failed or were preserved as conflicts; see diagnostics. Treat these paths as unavailable."
@@ -2700,13 +2707,19 @@ else
   COPILOT_ENDPOINT=$(python3 "$CPP_DIR/scripts/cpp-harness-probe.py" copilot-endpoint) || exit 1
   printf '%s\n' "$COPILOT_ENDPOINT"
   COPILOT_STATUS=skipped
-  # Only an https or loopback endpoint is probed, by the verified checkout's runner
-  # (never a copy under HOME). Any other endpoint is shown and skipped: no runner call.
-  case "$COPILOT_ENDPOINT" in
-    "COPILOT_ENDPOINT: https "*|"COPILOT_ENDPOINT: loopback "*)
+  # Exactly one endpoint line, matched whole: contradictory, empty or unknown output is
+  # unverified and runs nothing. Only an https or loopback endpoint is probed, by the
+  # verified checkout's runner (never a copy under HOME); any other is shown and skipped.
+  COPILOT_EP=""; cpp_n=0
+  while IFS= read -r cpp_line; do case "$cpp_line" in "COPILOT_ENDPOINT: "*) cpp_n=$((cpp_n + 1)); COPILOT_EP=$cpp_line ;; esac; done <<<"$COPILOT_ENDPOINT"
+  [ "$cpp_n" = 1 ] || COPILOT_EP=""
+  case "$COPILOT_EP" in
+    "COPILOT_ENDPOINT: https host="*|"COPILOT_ENDPOINT: loopback host="*)
       python3 "$CPP_DIR/scripts/copilot-run.py" status >/dev/null 2>&1 && COPILOT_STATUS=installed ;;
     "COPILOT_ENDPOINT: unset") ;;
-    *) printf 'COPILOT_ENDPOINT_SKIPPED: not https or loopback (%s); status not run\n' "${COPILOT_ENDPOINT#COPILOT_ENDPOINT: * }" ;;
+    "COPILOT_ENDPOINT: other host="*)
+      printf 'COPILOT_ENDPOINT_SKIPPED: not https or loopback (%s); status not run\n' "${COPILOT_EP#COPILOT_ENDPOINT: other }" ;;
+    *) COPILOT_STATUS=unverified; echo "WARNING: Copilot endpoint check gave no verdict; status not run (copilot-status unverified)" ;;
   esac
   STEP_RESULTS_JSON=$(cpp_step_merge copilot-gateway already copilot-status "$COPILOT_STATUS") || exit 1
 fi

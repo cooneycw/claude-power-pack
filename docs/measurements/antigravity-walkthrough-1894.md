@@ -172,11 +172,16 @@ python3 -B "$CPP_SRC/scripts/antigravity-skill-sync.py" --host-check \
 rc_rules=0
 python3 -B "$CPP_SRC/scripts/antigravity-global-rules.py" --check \
   --home "$TMP_HOME" --selected yes --json >/dev/null || rc_rules=$?
-# agy-cli became a required step in #2111: observe it with the probe, never by hand.
-agy_line="$(python3 "$CPP_SRC/scripts/cpp-harness-probe.py" detect agy | head -n 1)"
+# agy-cli became a required step in #2111: observe it with the probe, never by hand. Exactly one
+# whole verdict line for the exact label; anything else is unverified, never absent or present.
+agy_probe="$(python3 "$CPP_SRC/scripts/cpp-harness-probe.py" detect agy)"
+agy_line=""; agy_n=0
+while IFS= read -r line; do case "$line" in "HARNESS_PROBE: "*) agy_n=$((agy_n + 1)); agy_line=$line ;; esac; done <<<"$agy_probe"
+[ "$agy_n" = 1 ] || agy_line=""
 case "$agy_line" in
-  "HARNESS_PROBE: present agy"*) agy_outcome="already" ;;
-  *) agy_outcome="absent" ;;
+  "HARNESS_PROBE: present agy"|"HARNESS_PROBE: present agy "*) agy_outcome="already" ;;
+  "HARNESS_PROBE: absent agy") agy_outcome="absent" ;;
+  *) agy_outcome="unverified" ;;
 esac
 python3 -c 'import json, sys; print(json.dumps([
   {"step": "commands", "outcome": "installed" if int(sys.argv[1]) == 0 else "FAILED", "exit_code": int(sys.argv[1])},

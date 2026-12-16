@@ -259,3 +259,37 @@ def test_bounded_walkthrough_executes_actual_fenced_blocks_and_rejects_failures(
     r13 = _run_bash_block(blocks[12], cwd=tmp_path, env=env)
     assert r13.returncode == 1, r13.stdout + r13.stderr
     assert "COUNTER_MODEL_RECEIPTS: invalid" in r13.stdout
+
+
+def _walkthrough_agy_parse() -> str:
+    text = WALKTHROUGH_DOC.read_text()
+    start = text.index('agy_probe="$(python3 "$CPP_SRC/scripts/cpp-harness-probe.py" detect agy)"')
+    end = text.index("\nesac\n", start) + len("\nesac")
+    return text[start:end]
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="the walkthrough block is bash")
+@pytest.mark.parametrize(("canned", "expected"), [
+    ("HARNESS_PROBE: present agy 1.5.30\n", "already"),
+    ("HARNESS_PROBE: present agy\n", "already"),
+    ("HARNESS_PROBE: absent agy\nAntigravity CLI (agy) is not installed.\n", "absent"),
+    ("HARNESS_PROBE: present agy 1.5.30\nHARNESS_PROBE: absent agy\n", "unverified"),
+    ("", "unverified"),
+    ("HARNESS_PROBE: present agy-other 1.0\n", "unverified"),
+    ("HARNESS_PROBE: absent agy-other\n", "unverified"),
+], ids=["present", "present-no-version", "absent", "contradictory", "empty", "other-present", "other-absent"])
+def test_the_walkthrough_agy_parse_takes_one_exact_verdict(tmp_path, canned, expected):
+    """#2111 fresh-eyes LOW: the walkthrough's agy-cli observation uses the same exact,
+    single-verdict parse as /cpp:init and fails closed to unverified."""
+    src = tmp_path / "src/scripts"
+    src.mkdir(parents=True)
+    (src / "cpp-harness-probe.py").write_text(
+        "import os, sys\nsys.stdout.write(os.environ['CANNED'])\n")
+    script = _walkthrough_agy_parse() + '\nprintf "%s" "$agy_outcome"\n'
+    result = subprocess.run(  # binary-guard: allow skipif guards bash
+        ["bash", "-c", script], env={"PATH": os.environ.get("PATH", ""), "CANNED": canned,
+                                     "CPP_SRC": str(tmp_path / "src")},
+        capture_output=True, text=True, timeout=30)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == expected
+
