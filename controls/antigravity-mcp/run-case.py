@@ -75,7 +75,7 @@ def main() -> int:
             },
         }
 
-        is_merge = scenario == "merge-preserves-foreign"
+        is_merge = scenario in ("merge-preserves-foreign", "merge-into-empty")
         if scenario == "valid":
             cfg_path.write_text(json.dumps({
                 "userPrefs": {"theme": "dark"},
@@ -138,6 +138,14 @@ def main() -> int:
             }, sort_keys=True, indent=2) + "\n", encoding="utf-8")
             cfg_path.chmod(0o600)
             write_ownership({"playwright": full_owned["playwright"]})
+        elif scenario == "merge-into-empty":
+            # #2112: the AGY CLI can leave a 0-byte file; it means "no MCP configured".
+            cfg_path.write_bytes(b"")
+            require(cfg_path.stat().st_size == 0, "0-byte config precondition failed")
+        elif scenario == "invalid-json":
+            # #2112: a truncated document is still invalid JSON, never "empty".
+            cfg_path.write_bytes(b'{"mcpServers":')
+            require(cfg_path.read_bytes().strip() != b"", "non-empty invalid config precondition failed")
         elif scenario == "corrupt-or-symlink":
             outside = base / "outside.json"
             outside.write_text(json.dumps({"mcpServers": desired}) + "\n", encoding="utf-8")
@@ -231,6 +239,44 @@ def main() -> int:
                     entries[name]["transport"] == by_name[name]["transport"],
                     f"ledger transport disagrees with report for {name}",
                 )
+
+        if scenario == "merge-into-empty" and result.returncode == 0:
+            report = json.loads(result.stdout)
+            require(report["operation"] == "merge" and report["verdict"] == "current", f"not current: {report}")
+            require(report["foreign_entries_preserved"] == 0 and report["foreign_top_level_keys"] == [],
+                    f"an empty file has nothing to preserve: {report}")
+            require(report["exit_code"] == 0, f"report exit_code disagrees with the process: {report}")
+            on_disk = json.loads(cfg_path.read_text(encoding="utf-8"))
+            require(on_disk == {"mcpServers": desired},
+                    f"merge into an empty file wrote more than CPP's entries: {on_disk}")
+            # The registration is complete only with its ownership: both servers reported owned and
+            # current, and a ledger whose digests match what was written (#2112 pass 4).
+            by_name = {s["name"]: s for s in report["servers"]}
+            require(set(by_name) == {"second-opinion", "playwright"}, f"unexpected server rows: {by_name}")
+            require(all(s["state"] == "current" and s["owned"] for s in by_name.values()),
+                    f"servers not owned/current: {by_name}")
+            ledger_path = managed_dir / "mcp-ownership.json"
+            require(ledger_path.is_file() and not ledger_path.is_symlink(), "ownership ledger missing")
+            ledger = json.loads(ledger_path.read_text(encoding="utf-8"))
+            require(ledger.get("schema") == 1 and ledger.get("producer") == "claude-power-pack"
+                    and ledger.get("harness") == "antigravity", f"bad ownership ledger header: {ledger}")
+            entries = ledger.get("entries")
+            require(isinstance(entries, dict) and set(entries) == {"second-opinion", "playwright"},
+                    f"bad ownership ledger entries: {entries}")
+            for name in ("second-opinion", "playwright"):
+                require(entries[name]["sha256"] == canonical_entry_sha256(on_disk["mcpServers"][name]),
+                        f"ledger sha256 mismatch for {name}")
+
+        if scenario == "invalid-json":
+            require(cfg_path.read_bytes() == b'{"mcpServers":', "a check rewrote an invalid config")
+            if result.returncode != 0:
+                # A nonzero answer must be THIS one: exit 4, verdict unknown, for invalid JSON.
+                # (Exit 0 stays open for the constructed blind anchor, which the harness classifies.)
+                require(result.returncode == 4, f"invalid JSON must exit 4, got {result.returncode}")
+                report = json.loads(result.stdout)
+                require(report["verdict"] == "unknown" and report["exit_code"] == 4, f"wrong report: {report}")
+                require(report["reason"].startswith("mcp_config.json: invalid JSON"),
+                        f"unknown for the wrong reason or the wrong file: {report}")
 
         if scenario in ("stale-sse", "missing-owned", "hand-edited", "foreign-collision") and result.returncode == 1:
             report = json.loads(result.stdout)
