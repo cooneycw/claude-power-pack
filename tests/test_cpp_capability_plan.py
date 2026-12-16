@@ -342,13 +342,53 @@ def test_antigravity_resolves_commands_and_scripts_without_mcp_or_cicd():
         assert excluded not in plan["allowed_steps"]
 
 
-def test_the_scripts_step_installs_the_agy_runner_the_agy_commands_need():
-    """The prerequisite is only real if the scripts step ships agy-run.py and the /agy:*
-    commands read it from ~/.claude/scripts."""
-    bundle = (ROOT / "scripts/flow-helpers-install.sh").read_text()
-    assert "    agy-run.py\n" in bundle
-    ask = (ROOT / ".claude/commands/agy/ask.md").read_text()
-    assert "~/.claude/scripts/agy-run.py" in ask
+def _scripts_fence() -> str:
+    text = (ROOT / ".claude/commands/cpp/init.md").read_text()
+    section = text.split("### Scripts Execution", 1)[1]
+    return section.split("```bash\n", 1)[1].split("```", 1)[0]
+
+
+def _run_scripts_fence(tmp_path, fence: str):
+    home = tmp_path / "home"
+    home.mkdir()
+    env = {k: v for k, v in os.environ.items() if k != "CPP_DEFER_SURFACES"}
+    env.update(HOME=str(home), CPP_DIR=str(ROOT), CPP_CAPABILITIES_JSON='["antigravity"]')
+    result = subprocess.run(["bash", "-c", fence], cwd=tmp_path, env=env,  # binary-guard: allow skipif guards bash
+                            capture_output=True, text=True, timeout=120)
+    return result, home / ".claude/scripts"
+
+
+RUNNERS = ("agy-run.py", "copilot-run.py")
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="the shipped fence is bash")
+def test_the_scripts_step_installs_the_runners_the_agy_and_copilot_commands_need(tmp_path):
+    """#2111 pass 4 MEDIUM (8): run init's own Scripts Execution fence (not flow-helpers-install.sh)
+    against a private HOME; both stable runner paths the /agy:* and /copilot:* commands call
+    resolve to this checkout. The commands read them from ~/.claude/scripts."""
+    for runner, doc in (("agy-run.py", "agy/ask.md"), ("copilot-run.py", "copilot/ask.md")):
+        assert f"~/.claude/scripts/{runner}" in (ROOT / ".claude/commands" / doc).read_text(), doc
+    result, scripts = _run_scripts_fence(tmp_path, _scripts_fence())
+    # The fence's last statement is `[ "$SEAM_FAILED" -gt 0 ] && echo ...`, so its exit status is not
+    # the verdict; its own summary line is.
+    assert "deferred, 0 failed/preserved conflicts" in result.stdout, result.stdout + result.stderr
+    for runner in RUNNERS:
+        link = scripts / runner
+        assert link.is_symlink() and link.resolve() == (ROOT / "scripts" / runner).resolve(), runner
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="the shipped fence is bash")
+@pytest.mark.parametrize("omitted", RUNNERS)
+def test_a_scripts_fence_that_omits_a_runner_is_caught(tmp_path, omitted):
+    """The check above can fail: a fence whose loop skips one runner leaves that path missing."""
+    fence = _scripts_fence()
+    loop = '  name=$(basename "$script")\n'
+    assert fence.count(loop) == 1, "precondition: the fence's link loop"
+    mutated = fence.replace(loop, loop + f'  [ "$name" = {omitted} ] && continue\n')
+    result, scripts = _run_scripts_fence(tmp_path, mutated)
+    assert "deferred, 0 failed/preserved conflicts" in result.stdout, result.stdout + result.stderr
+    assert not (scripts / omitted).exists()
+    assert all((scripts / r).is_symlink() for r in RUNNERS if r != omitted)
 
 
 def test_qwen_resolves_commands_dependency_without_scripts_mcp_or_cicd():
