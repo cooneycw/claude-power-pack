@@ -172,6 +172,19 @@ def _parse_json_object(raw: bytes, label: str) -> dict[str, Any]:
     return parsed
 
 
+def _config_bytes(raw: bytes | None) -> bytes | None:
+    """`mcp_config.json` with nothing in it means "no MCP configured" (#2112).
+
+    The AGY CLI can leave a 0-byte or whitespace-only file; that is the same
+    state as an absent file, never invalid JSON. Only JSON's own whitespace
+    counts as empty: any other content, including a truncated object, is still
+    parsed and still refused as invalid.
+    """
+    if raw is not None and not raw.strip(b" \t\r\n"):
+        return None
+    return raw
+
+
 def _serialize_and_validate_json(doc: Mapping[str, Any], label: str) -> bytes:
     if _exceeds_json_depth(doc):
         raise McpConfigUnknown(f"{label}: serialized JSON nesting exceeds limit ({MAX_JSON_DEPTH})")
@@ -923,6 +936,7 @@ def check_agy_mcp(
                     reason="no AGY installation or managed MCP ledger present",
                 )
             raw_cfg, owned = _read_consistent_state(config_fd, lock_timeout=lock_timeout)
+            raw_cfg = _config_bytes(raw_cfg)
             if raw_cfg is None and not owned and not selected:
                 return AgyMcpReport(
                     schema=1, harness="antigravity", operation="check", verdict="not-applicable",
@@ -983,6 +997,7 @@ def merge_agy_mcp(
                 raise McpConfigUnknown("cannot open or create ~/.gemini/config")
             with _coordination_lock(config_fd, write=True, timeout=lock_timeout):
                 raw_cfg, existing_mode = _read_regular_file(config_fd, "mcp_config.json", "mcp_config.json")
+                raw_cfg = _config_bytes(raw_cfg)
                 owned = _read_ownership(config_fd)
                 doc = {} if raw_cfg is None else _parse_json_object(raw_cfg, "mcp_config.json")
                 actual_servers, foreign_top = _extract_mcp_servers(doc)

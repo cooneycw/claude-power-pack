@@ -75,7 +75,7 @@ def main() -> int:
             },
         }
 
-        is_merge = scenario == "merge-preserves-foreign"
+        is_merge = scenario in ("merge-preserves-foreign", "merge-into-empty")
         if scenario == "valid":
             cfg_path.write_text(json.dumps({
                 "userPrefs": {"theme": "dark"},
@@ -138,6 +138,14 @@ def main() -> int:
             }, sort_keys=True, indent=2) + "\n", encoding="utf-8")
             cfg_path.chmod(0o600)
             write_ownership({"playwright": full_owned["playwright"]})
+        elif scenario == "merge-into-empty":
+            # #2112: the AGY CLI can leave a 0-byte file; it means "no MCP configured".
+            cfg_path.write_bytes(b"")
+            require(cfg_path.stat().st_size == 0, "0-byte config precondition failed")
+        elif scenario == "invalid-json":
+            # #2112: a truncated document is still invalid JSON, never "empty".
+            cfg_path.write_bytes(b'{"mcpServers":')
+            require(cfg_path.read_bytes().strip() != b"", "non-empty invalid config precondition failed")
         elif scenario == "corrupt-or-symlink":
             outside = base / "outside.json"
             outside.write_text(json.dumps({"mcpServers": desired}) + "\n", encoding="utf-8")
@@ -231,6 +239,19 @@ def main() -> int:
                     entries[name]["transport"] == by_name[name]["transport"],
                     f"ledger transport disagrees with report for {name}",
                 )
+
+        if scenario == "merge-into-empty" and result.returncode == 0:
+            report = json.loads(result.stdout)
+            require(report["operation"] == "merge" and report["verdict"] == "current", f"not current: {report}")
+            require(report["foreign_entries_preserved"] == 0 and report["foreign_top_level_keys"] == [],
+                    f"an empty file has nothing to preserve: {report}")
+            on_disk = json.loads(cfg_path.read_text(encoding="utf-8"))
+            require(on_disk == {"mcpServers": desired}, f"merge into an empty file wrote more than CPP's entries: {on_disk}")
+
+        if scenario == "invalid-json":
+            require(cfg_path.read_bytes() == b'{"mcpServers":', "a check rewrote an invalid config")
+            if result.returncode == 4:
+                require("invalid JSON" in result.stdout, f"unknown for the wrong reason: {result.stdout}")
 
         if scenario in ("stale-sse", "missing-owned", "hand-edited", "foreign-collision") and result.returncode == 1:
             report = json.loads(result.stdout)
