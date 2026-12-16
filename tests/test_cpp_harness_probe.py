@@ -296,3 +296,29 @@ def test_init_copilot_block_records_an_absent_gateway(tmp_path):
     assert "HARNESS_PROBE: absent copilot-gateway" in result.stdout
     assert _block_rows(result) == {"copilot-gateway": "absent", "copilot-status": "skipped"}
     assert not calls.exists() and not Path(env["FOREIGN_MARKER"]).exists()
+
+
+@pytest.mark.parametrize(("agy_on_path", "config_dir", "skills_only", "wanted"), [
+    (True, False, False, True),
+    (False, True, False, False),
+    (False, True, True, True),
+    (False, False, True, False),
+    (False, False, False, False),
+])
+def test_step_3c_writes_agy_mcp_only_for_a_present_cli_or_explicit_skills_only(tmp_path, agy_on_path, config_dir,
+                                                                               skills_only, wanted):
+    """#2111 review: a leftover ~/.gemini/config with agy absent must not get AGY MCP writes."""
+    gate = _extract("# CPP_MCP_AGY_GATE_BEGIN", "# CPP_MCP_AGY_GATE_END")
+    bin_dir = tmp_path / "bin"
+    if agy_on_path:
+        fake_bin(bin_dir, "agy")
+    env = hermetic_env(tmp_path, bin_dir)
+    if config_dir:
+        (tmp_path / "home/.gemini/config").mkdir(parents=True)
+    if skills_only:
+        env["CPP_AGY_SKILLS_ONLY"] = "1"
+    result = subprocess.run(  # binary-guard: allow bash runs the extracted init gate
+        ["/bin/bash", "-c", gate + "\ncpp_agy_mcp_wanted && echo WANTED || echo NOT-WANTED"],
+        env=env, capture_output=True, text=True, timeout=10,
+    )
+    assert result.stdout.strip() == ("WANTED" if wanted else "NOT-WANTED"), result.stdout + result.stderr
