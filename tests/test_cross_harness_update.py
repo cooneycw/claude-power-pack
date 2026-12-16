@@ -124,6 +124,15 @@ def clean_source(tmp_path_factory: pytest.TempPathFactory) -> Path:
         ("qwen", {"QWEN_CODE": "1"}),
     ],
 )
+# Measured bound, a hang guard (issue #2108). Each case runs cpp-host-update
+# refresh + verify over four harnesses. Main/PR CI call durations (s), 2026-12-16:
+#   pipeline   claude  codex  antigravity  qwen
+#   4345       108.0*  91.4   75.5         47.1   (slow runner; suite 26:59)
+#   4344       44.3    32.2   44.0         40.1
+#   4340       63.9    56.2   59.6         50.1
+# * the call phase when the default 120 s (setup + call) timed out on 4345.
+# 300 s is about 2.5x that, and the same bound as the antigravity e2e mark.
+@pytest.mark.timeout(300)
 def test_cpp_host_update_refreshes_and_verifies_all_four_harnesses_uniformly(
     clean_source: Path,
     tmp_path: Path,
