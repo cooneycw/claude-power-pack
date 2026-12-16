@@ -219,7 +219,8 @@ def test_bounded_walkthrough_executes_actual_fenced_blocks_and_rejects_failures(
     assert r9.returncode == 1, r9.stdout + r9.stderr
     assert json.loads(r9.stdout)["verdict"] == "unsupported-transport"
 
-    # Block 10: Real prerequisite steps (commands, stash-guard, agy-skills, agy-global-rules) -> receipt write -> status
+    # Block 10: Real prerequisite steps (commands, stash-guard, scripts, permission-profile, agy-cli,
+    # agy-skills, agy-global-rules) -> receipt write -> status
     r10 = _run_bash_block(blocks[9], cwd=tmp_path, env=env)
     assert r10.returncode == 0, r10.stdout + r10.stderr
     assert "CPP_INSTALL_RECEIPT: receipt complete" in r10.stdout
@@ -228,6 +229,10 @@ def test_bounded_walkthrough_executes_actual_fenced_blocks_and_rejects_failures(
     receipt = json.loads((unrelated / ".claude/cpp-install.json").read_text(encoding="utf-8"))
     stash_step = next(s for s in receipt["steps"] if s["step"] == "stash-guard")
     assert stash_step["outcome"] in {"installed", "already"} and stash_step["exit_code"] == 0
+    # #2111: the scripts step is what puts agy-run.py where /agy:* commands look for it.
+    assert (home / ".claude/scripts/agy-run.py").is_symlink()
+    scripts_step = next(s for s in receipt["steps"] if s["step"] == "scripts")
+    assert scripts_step["outcome"] == "installed" and scripts_step["exit_code"] == 0
 
     # Block 11: Incomplete AGY install receipt negative (omitting agy-global-rules -> exit 1)
     r11 = _run_bash_block(blocks[10], cwd=tmp_path, env=env)

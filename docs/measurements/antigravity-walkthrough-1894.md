@@ -131,7 +131,7 @@ python3 -B "$CPP_SRC/scripts/mcp-drift.py" --antigravity \
 
 ### 6. Receipt-backed install and counter-model flow
 
-1. **Install receipt (`plan -> real prerequisite steps -> write -> status`):** Runs every required step for `["antigravity"]` (`commands`, `stash-guard`, `agy-skills`, `agy-global-rules`), pipes the real observed exit codes on stdin to `cpp-install-receipt.py write`, and verifies `status`:
+1. **Install receipt (`plan -> real prerequisite steps -> write -> status`):** Runs every required step for `["antigravity"]` (`commands`, `stash-guard`, `scripts`, `permission-profile`, `agy-cli`, `agy-skills`, `agy-global-rules`; since #2111 antigravity needs `scripts`, which links the `agy-run.py` the `/agy:*` commands call), pipes the real observed exit codes on stdin to `cpp-install-receipt.py write`, and verifies `status`:
 
 ```bash
 cd "$UNRELATED"
@@ -151,6 +151,21 @@ else
   stash_outcome="FAILED"
   [ "$rc_stash" -eq 0 ] && rc_stash=1
 fi
+# scripts: link every executable helper through the declaring seam, as Step 3 does.
+rc_scripts=0
+mkdir -p "$TMP_HOME/.claude/scripts"
+for script in "$CPP_SRC"/scripts/*; do
+  [ -f "$script" ] && [ -x "$script" ] || continue
+  HOME="$TMP_HOME" bash "$CPP_SRC/scripts/cpp-host-write.sh" link-into "$script" \
+    "$TMP_HOME/.claude/scripts" "$(basename "$script")" >/dev/null 2>&1 || rc_scripts=1
+done
+[ -L "$TMP_HOME/.claude/scripts/agy-run.py" ] || rc_scripts=1
+# permission-profile: the Cautious profile into the project's settings.local.json (Step 3b).
+rc_profile=0
+mkdir -p .claude
+[ -e .claude/settings.local.json ] || printf '%s\n' \
+  '{"permissions": {"allow": ["Read", "Glob", "Grep"], "deny": ["Bash(rm -rf:*)", "Bash(git push --force:*)"]}}' \
+  > .claude/settings.local.json || rc_profile=$?
 rc_skills=0
 python3 -B "$CPP_SRC/scripts/antigravity-skill-sync.py" --host-check \
   --source-root "$CPP_SRC" --revision "$SNAP_REV" --home "$TMP_HOME" --selected yes --json >/dev/null || rc_skills=$?
@@ -166,30 +181,35 @@ esac
 python3 -c 'import json, sys; print(json.dumps([
   {"step": "commands", "outcome": "installed" if int(sys.argv[1]) == 0 else "FAILED", "exit_code": int(sys.argv[1])},
   {"step": "stash-guard", "outcome": sys.argv[2], "exit_code": int(sys.argv[3])},
+  {"step": "scripts", "outcome": "installed" if int(sys.argv[7]) == 0 else "FAILED", "exit_code": int(sys.argv[7])},
+  {"step": "permission-profile", "outcome": "installed" if int(sys.argv[8]) == 0 else "FAILED",
+   "exit_code": int(sys.argv[8])},
   {"step": "agy-cli", "outcome": sys.argv[6]},
   {"step": "agy-skills", "outcome": "already" if int(sys.argv[4]) == 0 else "FAILED", "exit_code": int(sys.argv[4])},
   {"step": "agy-global-rules", "outcome": "already" if int(sys.argv[5]) == 0 else "FAILED", "exit_code": int(sys.argv[5])},
-]))' "$rc_commands" "$stash_outcome" "$rc_stash" "$rc_skills" "$rc_rules" "$agy_outcome" \
+]))' "$rc_commands" "$stash_outcome" "$rc_stash" "$rc_skills" "$rc_rules" "$agy_outcome" "$rc_scripts" "$rc_profile" \
   | python3 "$CPP_SRC/scripts/cpp-install-receipt.py" write --project-dir "$UNRELATED" \
-      --revision "$SNAP_REV" --capabilities '["antigravity"]' --profile not-selected \
-      --offered-steps '["commands","stash-guard","agy-cli","agy-skills","agy-global-rules"]'
+      --revision "$SNAP_REV" --capabilities '["antigravity"]' --profile Cautious \
+      --offered-steps '["commands","stash-guard","scripts","permission-profile","agy-cli","agy-skills","agy-global-rules"]'
 python3 "$CPP_SRC/scripts/cpp-install-receipt.py" status --project-dir "$UNRELATED" --revision "$SNAP_REV"
 ```
 
 - **Observed positive:** `exit=0`, `CPP_INSTALL_RECEIPT: receipt complete`.
 
-2. **Demonstrated failure input (incomplete AGY install receipt):** Omitting `agy-global-rules` from observed steps on stdin causes `status` to fail closed (since #2111 the block also observes `agy-cli`, so `agy-global-rules` is the only missing step):
+2. **Demonstrated failure input (incomplete AGY install receipt):** Omitting `agy-global-rules` from observed steps on stdin causes `status` to fail closed (since #2111 the block also observes `agy-cli`, `scripts` and `permission-profile`, so `agy-global-rules` is the only missing step):
 
 ```bash
 mkdir -p "$TMP/unrelated-incomplete"
 printf '%s\n' '[
   {"step": "commands", "outcome": "installed", "exit_code": 0},
   {"step": "stash-guard", "outcome": "installed", "exit_code": 0},
+  {"step": "scripts", "outcome": "installed", "exit_code": 0},
+  {"step": "permission-profile", "outcome": "installed", "exit_code": 0},
   {"step": "agy-cli", "outcome": "already"},
   {"step": "agy-skills", "outcome": "already", "exit_code": 0}
 ]' | python3 "$CPP_SRC/scripts/cpp-install-receipt.py" write --project-dir "$TMP/unrelated-incomplete" \
-    --revision "$SNAP_REV" --capabilities '["antigravity"]' --profile not-selected \
-    --offered-steps '["commands","stash-guard","agy-cli","agy-skills","agy-global-rules"]'
+    --revision "$SNAP_REV" --capabilities '["antigravity"]' --profile Cautious \
+    --offered-steps '["commands","stash-guard","scripts","permission-profile","agy-cli","agy-skills","agy-global-rules"]'
 python3 "$CPP_SRC/scripts/cpp-install-receipt.py" status --project-dir "$TMP/unrelated-incomplete" --revision "$SNAP_REV"
 ```
 
