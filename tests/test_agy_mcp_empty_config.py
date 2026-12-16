@@ -142,15 +142,18 @@ def test_an_empty_config_with_an_ownership_ledger_reports_missing_owned_entries(
         assert json.loads(result.stdout)["verdict"] == "stale", result.stdout
 
 
-@pytest.mark.skipif(shutil.which("git") is None, reason="git required for a clean source snapshot")
-def test_host_refresh_and_init_routines_proceed_over_a_zero_byte_config(tmp_path):
-    """Readers: the real host updater refreshes AGY over a pre-existing 0-byte config, and the real
-    /cpp:init AGY MCP routine registers into it."""
-    src = tmp_path / "src"
-    git_env = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+def _git_env() -> dict[str, str]:
+    """Fixture git env: every inherited GIT_* variable stripped (as lib/host_update/driver.py
+    does), so a caller's GIT_DIR / GIT_WORK_TREE / GIT_INDEX_FILE can never redirect it."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    env.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
+    return env
 
+
+def _clean_snapshot(src: Path) -> Path:
+    """A clean committed clone of this checkout carrying the worktree's updater files."""
     def git(*args: str) -> str:
-        return subprocess.run(["git", *args], env=git_env, check=True, capture_output=True, text=True).stdout
+        return subprocess.run(["git", *args], env=_git_env(), check=True, capture_output=True, text=True).stdout
 
     git("clone", "-q", "--shared", str(ROOT), str(src))
     for rel in ("lib/antigravity_mcp.py", "lib/host_update/antigravity.py", "lib/host_update/host.py"):
@@ -159,6 +162,44 @@ def test_host_refresh_and_init_routines_proceed_over_a_zero_byte_config(tmp_path
         git("-C", str(src), "add", "-A")
         git("-C", str(src), "-c", "user.name=Test", "-c", "user.email=test@example.invalid",
             "commit", "-q", "--no-verify", "-m", "snapshot")
+    return src
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git required for a decoy repository")
+def test_the_snapshot_fixture_never_touches_a_repository_named_by_inherited_git_variables(tmp_path, monkeypatch):
+    """#2112 pass 3 HIGH: with GIT_DIR, GIT_WORK_TREE and GIT_INDEX_FILE pointing at a decoy repo that
+    has staged changes, building the snapshot leaves the decoy's index and HEAD byte-for-byte unchanged."""
+    decoy = tmp_path / "decoy"
+    base = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    base.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
+
+    def decoy_git(*args: str) -> str:
+        return subprocess.run(["git", "-C", str(decoy), *args], env=base, check=True,
+                              capture_output=True, text=True).stdout
+
+    decoy.mkdir()
+    decoy_git("init", "-q", "-b", "main")
+    (decoy / "tracked.txt").write_text("v1\n")
+    decoy_git("add", "tracked.txt")
+    decoy_git("-c", "user.name=Decoy", "-c", "user.email=decoy@example.invalid", "commit", "-q", "-m", "decoy")
+    (decoy / "tracked.txt").write_text("v2 staged\n")
+    decoy_git("add", "tracked.txt")
+    index = decoy / ".git/index"
+    before = (index.read_bytes(), decoy_git("rev-parse", "HEAD"), decoy_git("diff", "--cached", "--name-only"))
+    assert before[2].strip() == "tracked.txt", "precondition: the decoy has a staged change"
+    monkeypatch.setenv("GIT_DIR", str(decoy / ".git"))
+    monkeypatch.setenv("GIT_WORK_TREE", str(decoy))
+    monkeypatch.setenv("GIT_INDEX_FILE", str(index))
+    _clean_snapshot(tmp_path / "src")
+    after = (index.read_bytes(), decoy_git("rev-parse", "HEAD"), decoy_git("diff", "--cached", "--name-only"))
+    assert after == before, "the snapshot fixture wrote into the decoy repository"
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git required for a clean source snapshot")
+def test_host_refresh_and_init_routines_proceed_over_a_zero_byte_config(tmp_path):
+    """Readers: the real host updater refreshes AGY over a pre-existing 0-byte config, and the real
+    /cpp:init AGY MCP routine registers into it."""
+    src = _clean_snapshot(tmp_path / "src")
     home, path = _home(tmp_path, b"")
     refresh = subprocess.run(  # binary-guard: allow runs the repo updater with sys.executable only
         [sys.executable, str(src / "scripts/cpp-host-update.py"), "refresh", "--source-root", str(src),
@@ -236,3 +277,27 @@ def test_the_host_adapter_merge_populates_a_zero_byte_config(tmp_path):
     assert report is not None and report.exit_code == EXIT_OK, report
     assert json.loads(path.read_text()) == {"mcpServers": default_desired_servers(env={})}
     assert stat.S_IMODE(path.stat().st_mode) == 0o600
+
+
+@pytest.mark.parametrize(("size", "expected"), [
+    (agy_mcp.MAX_CONFIG_BYTES, EXIT_NA),
+    (agy_mcp.MAX_CONFIG_BYTES + 1, EXIT_UNKNOWN),
+], ids=["at-limit", "over-limit"])
+def test_whitespace_only_config_obeys_the_existing_read_limit(tmp_path, size, expected):
+    """#2112 pass 3 LOW: empty-by-whitespace holds within the 4 MiB read cap; one byte over is still
+    refused by the size guard (exit 4). The cap is kept."""
+    home, path = _home(tmp_path, b" " * size)
+    assert path.stat().st_size == size, "precondition: the planted size"
+    result = _drift(home)
+    assert result.returncode == expected, result.stdout[-500:]
+    if expected == EXIT_UNKNOWN:
+        assert "exceeds maximum supported size" in json.loads(result.stdout)["reason"]
+
+
+def test_setup_guidance_does_not_send_an_empty_config_to_merge():
+    """#2112 pass 3 MEDIUM: the setup doc's merge-first instruction exempts empty configs, so an
+    operator is not told to register servers they never selected."""
+    text = " ".join((ROOT / "docs/ANTIGRAVITY_SETUP.md").read_text().split())
+    assert "already exists with content but without CPP's MCP keys, and the preflight reports drift" in text
+    assert "An empty or whitespace-only file with no CPP-owned entries needs nothing" in text
+    assert "already exists without CPP's MCP keys, run" not in text

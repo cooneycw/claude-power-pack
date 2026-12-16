@@ -19,7 +19,7 @@ Searched with `git grep -ln "antigravity_mcp\|agy_mcp\|mcp-drift.py --antigravit
 | Reader: `merge_agy_mcp` (writes the merged config) | tested against real output - a merge into a 0-byte or whitespace file writes `{"mcpServers": <CPP entries>}` only, and the `good-merge-into-empty-config` control case checks it; truncated JSON is never overwritten |
 | Reader: host updater check path (`AntigravityAdapter.mcp_check`, the refresh preflight, `_merge_agy_mcp_into_row`) | tested against real output - `test_host_refresh_and_init_routines_proceed_over_a_zero_byte_config` runs the real `cpp-host-update.py refresh --select antigravity` over a pre-existing 0-byte config: it exits 0 and leaves the file untouched |
 | Reader: host updater merge path (`AntigravityAdapter.mcp_merge` via `merge_antigravity_mcp`) | tested against real output - `test_the_host_adapter_merge_populates_a_zero_byte_config` calls it directly on a 0-byte config: exit 0, the exact CPP document, mode 0600 |
-| Reader: `/cpp:update` shared refresh (reads the host report and its exit code) | tested against real output through the same `cpp-host-update.py refresh` run; `/cpp:update` adds no MCP-specific branch of its own, so an empty config no longer becomes a manual follow-up item |
+| Reader: `/cpp:update` shared refresh (`update.md` `CPP_SHARED_REFRESH` block: discovery, report and revision validation, operator status) | tested against real output - `tests/test_agy_mcp_update_refresh.py` runs the real maintained block (via `run_maintained`) over an adopted Antigravity install whose `mcp_config.json` is 0 bytes or whitespace: antigravity reads `current` (exit 0), no `mcp_config.json` follow-up is printed, and the file is untouched. With `origin/main`'s library the same block reports `UNAVAILABLE` (an earlier version of this row cited a direct `cpp-host-update.py` call instead of this block) |
 | Reader: `/cpp:status` AGY MCP block (`status.md`, branches on exit 0/1/4/5) | reader unchanged - its exit-code branches are the same; an empty config now takes the not-applicable branch instead of `UNKNOWN` |
 | Reader: `/cpp:init` `cpp_register_agy_mcp` (`init.md`, check then merge) | tested against real output - the same test runs the real init routines (via `cpp-mcp-state.py begin`) into the 0-byte config and both CPP servers are registered |
 | Reader: `controls/antigravity-mcp` | tested against real output - PASS, with the empty-merge GOOD case and the invalid-JSON case. It reads BLIND on the unchanged library. Its invalid-json case requires exit 4 with an invalid-JSON reason; a wrong-exit mutant is refused |
@@ -56,3 +56,11 @@ The approved plan has no `Reader:` rows. This record lists them instead and leav
   - the concurrency limit is documented in `docs/scripts/mcp-drift.md`.
 
 Deviation: the approved plan named no `Reader:` rows at approval. This record supplies them afterwards and cannot show which readers were considered at approval time.
+
+## Review pass 3 fixes
+
+The orchestrator approved these as proposed. Each fix has red/green in its commit message.
+- HIGH: the snapshot fixture strips every inherited `GIT_*` variable. With `GIT_DIR`, `GIT_WORK_TREE` and `GIT_INDEX_FILE` pointing at a decoy repo that has a staged change, the decoy's index, HEAD and staged diff stay unchanged. Red: an inheriting helper fails.
+- MEDIUM: the real `/cpp:update` `CPP_SHARED_REFRESH` block is exercised (row above).
+- MEDIUM: `ANTIGRAVITY_SETUP.md` no longer sends an empty config to `--agy-merge`, and a test pins that wording.
+- LOW: the 4 MiB read limit is documented, and a boundary test reads exit 5 at the limit and exit 4 one byte over.

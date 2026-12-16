@@ -57,7 +57,7 @@ python3 -B "$CPP_DIR/scripts/mcp-drift.py" --antigravity --agy-merge --json
 
 > **Prerequisites and scope:** The direct CLI commands above manage only `~/.gemini/config/` Option B surfaces. They do **not** replace `/cpp:init`'s prerequisite steps: linking command families (`scripts/cpp-commands-link.sh`), configuring the project stash guard (`scripts/stash-worktree-guard.sh`), or writing `<project>/.claude/cpp-install.json` (`scripts/cpp-install-receipt.py`).
 >
-> **Pre-existing `mcp_config.json`:** `cpp-host-update.py` preflight checks an existing `~/.gemini/config/mcp_config.json` for missing, drifted, or deferred CPP MCP entries and fails closed (exit 1, `action=refused`; `examined_members=0` when preflight blocks a fresh install, or `examined_members=45` on an existing install with MCP deferred). If `~/.gemini/config/mcp_config.json` already exists without CPP's MCP keys, run `scripts/mcp-drift.py --antigravity --agy-merge` first.
+> **Pre-existing `mcp_config.json`:** `cpp-host-update.py` preflight checks an existing `~/.gemini/config/mcp_config.json` for missing, drifted, or deferred CPP MCP entries and fails closed (exit 1, `action=refused`; `examined_members=0` when preflight blocks a fresh install, or `examined_members=45` on an existing install with MCP deferred). If `~/.gemini/config/mcp_config.json` already exists with content but without CPP's MCP keys, and the preflight reports drift, run `scripts/mcp-drift.py --antigravity --agy-merge` first. An empty or whitespace-only file with no CPP-owned entries needs nothing. It means "no MCP configured" (#2112), a skills-only install proceeds over it, and merging would register servers you may not have selected.
 
 ### Host-local rule additions
 
