@@ -12,7 +12,7 @@
   "good_signal": "^AGY_MCP: current$",
   "detect_signal": "^AGY_MCP: (unsupported-transport|stale|hand-edited|unmanaged|absent)$",
   "unknown_signal": "^AGY_MCP: unknown$",
-  "limits": "Real scripts/mcp-drift.py --antigravity against disposable homes covering valid stdio + Streamable HTTP registrations, foreign neighbor and top-level key preservation, legacy /sse transport rejection, missing owned key, hand-edit protection, unowned collision protection, and symlinked mcp_config.json. Static config fidelity is strictly separate from live server health (tested separately via local loopback nonce-backed JSON-RPC probes in tests/test_antigravity_mcp.py).",
+  "limits": "Real scripts/mcp-drift.py --antigravity against disposable homes covering valid stdio + Streamable HTTP registrations, foreign neighbor and top-level key preservation, legacy /sse transport rejection, missing owned key, hand-edit protection, unowned collision protection, symlinked mcp_config.json, a merge into a 0-byte mcp_config.json (no MCP configured, #2112), and a truncated document that stays invalid JSON (exit 4). Static config fidelity is strictly separate from live server health (tested separately via local loopback nonce-backed JSON-RPC probes in tests/test_antigravity_mcp.py).",
   "cases": [
     {
       "name": "good-valid-registration",
@@ -50,6 +50,18 @@
       "expect": "UNKNOWN",
       "anchor_expect": "clean",
       "anchor_expect_reason": "Constructed blind verifier ignores symlinks and corrupt mcp_config.json."
+    },
+    {
+      "name": "good-merge-into-empty-config",
+      "input": "cases/good-merge-into-empty-config",
+      "expect": "GOOD"
+    },
+    {
+      "name": "unknown-invalid-json",
+      "input": "cases/unknown-invalid-json",
+      "expect": "UNKNOWN",
+      "anchor_expect": "clean",
+      "anchor_expect_reason": "Constructed blind verifier never parses mcp_config.json, so a truncated document reads current."
     }
   ],
   "anchors": [
