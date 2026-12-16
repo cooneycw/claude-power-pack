@@ -1,0 +1,61 @@
+# Lanes demonstrated - issue #2111
+
+The implementation commits before the plan record are an Antigravity (Gemini)
+session's; the review-fix commits after it are a Claude session's.
+
+## Plan supplement, Run 1 (orchestrator ruling on review HIGH-3)
+
+The Codex review (pass 1, gpt-6.3-astra, scope full) found that the Codex 5f,
+Qwen 6f and Gemma 7a/7c execution blocks still write after a declined or
+absent CLI, and that Gemma 7a runs npm. An `absent` receipt row for those
+harnesses would therefore claim a skip the blocks do not perform. This PR
+covers agy and Copilot. By the orchestrator's (kyle-cli-helper_v4) ruling, the
+run is narrowed. The approved Run 1 section is unchanged; this supplement
+records how the run delivers against it.
+
+- Section C item 2: the closed absent list holds only `agy-cli` and
+  `copilot-gateway`. `qwen-status` and `gemma-status` are dropped because no
+  block produces them. The probe still detects every harness, ready for #2116.
+- Section C item 3: the absent rule names `agy-cli` and `copilot-gateway`
+  only, and points the rest to #2116. The "absent recording for the
+  codex/qwen/gemma CLI steps" part of this item is not delivered here.
+- Section C item 7: G1 and R1 run for antigravity and copilot. A new test
+  refuses an absent claim for codex, qwen and gemma even when the probe would
+  agree. On the previous writer it fails 3 of 3.
+- #2116 carries the Codex, Qwen and Gemma absent/declined branches (no writes
+  and no npm on decline) and the pre-existing Qwen Step 3c `~/.qwen` branch.
+- The placeholder risk named in the plan is closed. The owner's agy install
+  text replaces `AGY_INSTALL_GUIDANCE` verbatim (9ae1e4b1). Its qualified
+  version is formatted in from `AGY_PINNED_VERSION` in `lib/agy_run.py`.
+
+<!-- lanes-demonstrated run=0ec9e40c2d14496b9b08a14bc6977058 plan=a3018e6ea6c815df9e29af2386c0c37c55af8d560ff88c92e3149c21f15fc7b7 -->
+
+| Lane | What was demonstrated |
+|---|---|
+| Checkout | passed - every test, control and extracted init.md block below ran from a linked worktree. Installing CPP into a linked-worktree target project: not covered - the integration fixture installs into an ordinary clone. Main checkout: not covered. |
+| Harness | passed - Claude install: `tests/test_antigravity_capability_integration.py` (18 passed) runs the real Antigravity block. agy present with a signed-in status records `installed`; signed out records `skipped`; agy absent records `absent` and leaves the managed skills unwritten. `tests/test_cpp_harness_probe.py` (50 passed) runs the real Copilot block against the existing fake gateway, using the verified checkout's runner and never a copy under HOME. Codex install: not covered beyond the parity check of the changed help content. |
+| Project state | passed - adopted state: a schema-2 antigravity receipt written by the pre-2111 writer (`tests/fixtures/cpp-install-receipt/pre-2111-antigravity.json`) is read without `agy-cli`, and five bounded mutations of it are refused. Not adopted: `no receipt` is reported for a project without one. Both are in `tests/test_cpp_install_receipt.py` (80 passed). |
+| Toolchain version | passed - the host's installed Python and uv ran the tests and controls listed here. CI's pinned uv and Python: not covered until PR CI. |
+| Run location | passed - invoked from the CPP root of the linked worktree. Another directory: not covered. |
+| Home and temporary paths | passed - the probe, receipt and integration tests run with a private HOME under the test's temporary directory. A foreign `copilot-run.py` placed under that HOME is never executed. Only TMPDIR was tested directly. |
+| Tool discovery | passed (narrowed) - the probe and the receipt writer run on a hermetic PATH that holds only the fake harness binaries and the fake installers (`curl`, `wget`, `npm`, `npx`, `sh`, `bash`). The writer's own probe decides absent under that PATH. A minimal runtime PATH with staged Git and Make: not covered - the integration fixture filters the inherited PATH instead. |
+
+## Readers of the changed output
+
+Searched with `git grep -ln "cpp-install-receipt.py\|cpp-harness-probe\|cpp-install.json\|CPP_INSTALL_HARNESS"` over `scripts/ lib/ .claude/ tests/ controls/ Makefile`, then grouped the hits by what each one consumes.
+
+| Reader | Answer |
+|---|---|
+| Reader: Antigravity and Copilot execution blocks in `cpp/init.md` (consume `HARNESS_PROBE:`/`HARNESS_INSTALL:` lines) | tested against real output - extracted and run by `tests/test_antigravity_capability_integration.py` and `tests/test_cpp_harness_probe.py` |
+| Reader: `probe_absent()` in `scripts/cpp-install-receipt.py` (consumes the probe's verdict line) | tested against real output - the G1/R1 tests run the real probe under the writer's PATH |
+| Reader: `validate()`, `complete()`, `report()`, `summary` and `harness` in `scripts/cpp-install-receipt.py` (consume receipts) | tested against real output - `tests/test_cpp_install_receipt.py`, including the pre-2111 fixture and the six harness-line states |
+| Reader: `/cpp:status` Steps 1c and 8b (consume `harness` lines and the receipt verdict) | tested against real output - the status drift-selection test feeds real `harness` output to the 8b block; a probe-confirmed absent harness with `managed=no` is not drift |
+| Reader: Step 7 receipt hand-off and the offered-steps merge in `cpp/init.md` (consume `STEP_RESULTS_JSON`) | tested against real output - the integration tests write a real receipt through the Step 7 block |
+| Reader: capability wizard and `plan` JSON consumers (`cpp/init.md` Step 4, the `cpp-capability-selection` control) | tested against real output - `tests/test_cpp_capability_plan.py` (37 passed); the control reported PASS |
+| Reader: `controls/cpp-install-receipt`, `controls/cpp-host-install-receipt`, `controls/cpp-init-promises` | tested against real output - all three report PASS under `--strict`; the absent-agy BAD case requires a FAILED `agy-cli` with no probe line and the other rows unchanged |
+| Reader: `tests/test_negative_control_structure.py` (pins control case populations) | tested against real output - 13 passed with the two new cases pinned |
+| Reader: `lib/cicd/enrolment.py` (reads the receipt's CPP revision) | reader unchanged - the revision field is untouched; `tests/test_template_enrolment.py` (42) and `tests/test_enrolment_main_provenance.py` (26) passed |
+| Reader: executable Antigravity walkthrough (`docs/measurements/antigravity-walkthrough-1894.md`) | tested against real output - `tests/test_antigravity_docs_1894.py` (4 passed) runs its blocks, which now observe `agy-cli` |
+| Reader: Codex skill generator and parity check (bundle the changed `cpp/help.md` and `cpp/init.md`) | tested against real output - re-attributed in `controls/antigravity-skill-build/codex-baseline.json` (a34bbdd9); `tests/test_antigravity_codex_parity.py` 37 passed |
+| Reader: `scripts/check-claude-md-budget.py --commands` (word caps) | tested against real output - `ok - 116 command documents within their declared budgets` after the cap rise |
+| Reader: AGY MCP registration (`tests/test_antigravity_mcp.py`, Step 3c gate) | tested against real output - 45 passed, including the gate matrix in `tests/test_cpp_harness_probe.py` |
