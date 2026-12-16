@@ -61,6 +61,9 @@ Searched with `git grep -ln "cpp-install-receipt.py\|cpp-harness-probe\|cpp-inst
 | Reader: `scripts/flow-helpers-install.sh` (verifies the bundled helpers against the generated `SHA256SUMS`, which changed with `agy-run.py`) | tested against real output - `tests/test_flow_helpers_install.py` (89 passed) installs the real bundle and checks its sums |
 | Reader: full Step 3c consumers `tests/test_cpp_init_verdicts.py` and `tests/test_mcp_json_override.py` | tested against real output - 81 passed with the host's `agy` made unreachable (`tests.isolated_env.path_without`), so the changed Step 3c probe runs hermetically |
 | Reader: `tests/test_cpp_init_consent.py` (reads the changed consent fixture) | tested against real output - 44 passed |
+| Reader: `scripts/check-cpp-init-cicd-args.py`, `scripts/check-cpp-host-writes.py` (scan the changed wizard fences and helper references) | tested against real output - both exit 0 on this tree |
+| Reader: `scripts/verify-coverage-check.py`, `scripts/instrument-census-check.py` (consume the changed coverage manifest and census) | tested against real output - both exit 0 |
+| Reader: `tests/test_qwen_capability_integration.py`, `tests/test_cpp_init_mcp_registration.py`, `tests/test_cpp_host_link_preservation.py`, `tests/test_cpp_host_write_defer_coverage.py`, `tests/test_cpp_host_writes.py` (read receipts, the Step 3c fence or the scripts loop) | tested against real output - 8, 61, 11, 14 and 44 passed |
 | Reader: `scripts/host-surface-check.py` (reads the new `HOST-SURFACE` declarations and derives the scripts reachable from init) | tested against real output - `make host-surface-check` reports all 26 reachable scripts declared; at HEAD before the fix it failed with `agy-run.py` and `copilot-run.py` undeclared |
 | Reader: `scripts/host-surface-observe.py` (consumes that population and the declarations) | tested against real output - the observer ran with no UNCLASSIFIED member. It observes the probe's name-only `detect copilot` and `copilot-endpoint`. The two runners are classified as escaping via their CLI child (`agy`, `claude`); the vendor-running detections (`detect agy` and the other CLIs' `--version`) are left to their own tests, not observed |
 | Reader: Qwen command-skill builder (`lib/qwen_commands.py` packages `cpp/init`) | tested against real output - `tests/test_qwen_command_skills.py` builds the real changed document (11 passed) |
@@ -124,3 +127,14 @@ Each fix carries its red/green in its commit message.
   - the reader rows above;
   - the baseline reasons corrected.
 - The relative-PATH and walkthrough LOWs were already fixed in the pass-3 round.
+
+## Pass 5 and the narrowing (orchestrator plan, with a fresh reviewer to follow)
+
+Pass 5 found 1 HIGH, 8 MEDIUM and 7 LOW. Every round since pass 3 had produced new MEDIUMs in the lines the previous fixes added, so the orchestrator narrowed the slice.
+- **Dropped:** (2), the receipt-driven shared-HOME drift selection, together with its earlier pass-2 (a) and pass-3 M7 forwarding. `/cpp:status` Step 8b is byte-identical to `main`'s again. The design and its three open MEDIUMs, plus the original pass-1 drift finding, are #2124. Step 1c's exit-code fix and the harness lines stay.
+- **Kept:** (c), `scripts` as an `antigravity` prerequisite. Its HIGH is fixed at the source: the Scripts Execution fence ended with `[ ... ] && echo`, so success exited 1 and a preserved conflict exited 0. It now ends with an explicit `if`/`exit 1`. It also fails when the `agy-run.py` or `copilot-run.py` link does not resolve to this checkout, whether stale or dangling. The (8) test's exit-code workaround is removed.
+- **Fixed in scope:**
+  - one exact, whole-line probe verdict for the exact label, in the writer and in every gate (no prefix match, no absent-anywhere);
+  - the GOOD absent control checks that absence was persisted;
+  - the in-scope LOWs.
+- **Still deferred:** M5 (staged Git/Make, recorded as not run) and #2120's (6) and (7), by Codex's own reading.

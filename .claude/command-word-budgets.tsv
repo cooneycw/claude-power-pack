@@ -20,8 +20,10 @@
 # (+36, 20015 -> 20051), and cpp/status.md keeps the Step 1c exit code and forwards
 # an explicit drift selection (+18, 3817 -> 3835). Codex pass 4 adds the fail-closed
 # probe-verdict parse in the AGY and Copilot blocks (+100, 20051 -> 20151) and the
-# shared-HOME ownership check in /cpp:status Step 8b (+59, 3835 -> 3894). Caps rise
-# to the exact new counts. Other caps unchanged.
+# shared-HOME ownership check in /cpp:status Step 8b (+59, 3835 -> 3894). Pass 5's
+# narrowing returns Step 8b to main's (cpp/status.md back to main's 3817 cap) and adds
+# the scripts fence's exit verdict and runner-link check plus the exact single-verdict
+# parsing in three gates (+224, 20151 -> 20375). Caps at the exact new counts.
 # Word budgets for command documents (issue #1669). One document per line:
 # <words><TAB><path under .claude/commands>. Checked by
 # `make command-docs-budget-check` (scripts/check-claude-md-budget.py --commands).
@@ -113,10 +115,10 @@
 786	cpp/dockers.md
 220	cpp/happy-check.md
 1169	cpp/help.md
-20151	cpp/init.md
+20375	cpp/init.md
 206	cpp/load-best-practices.md
 245	cpp/load-mcp-docs.md
-3894	cpp/status.md
+3817	cpp/status.md
 14666	cpp/update.md
 1123	documentation/c4.md
 290	documentation/help.md
