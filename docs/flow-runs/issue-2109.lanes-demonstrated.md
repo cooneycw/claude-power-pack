@@ -98,12 +98,13 @@ Searched with `grep -rln "antigravity_commands"` over `scripts/ lib/ tests/ cont
 | Reader: `lib/skill_command_builder.py` (generic builder: turns `PACKAGED`/`UNAVAILABLE` into the packages and every command's availability list) | tested against real output - every real build above goes through it, and `test_real_build_is_deterministic_and_marks_provenance` checks its output |
 | Reader: `lib/host_update/store.py` (validates and reconciles the built packages into the ownership ledger) | tested against real output - `test_shared_updater_installs_command_skills_and_preserves_a_user_skill` reconciles the real packages into a fresh fixture home |
 | Reader: `lib/host_update/host.py` legacy-ownership migration (package membership decides what an unowned existing directory may be adopted as) | tested against real output - `tests/test_host_update_adapters.py` (`test_legacy_exact_match_bootstrap_or_stale_unknown`, around line 182) installs the real inventory, deletes the ownership ledger and runs legacy bootstrap over every installed package; 20 passed on the one-skill set after pass 3 (an earlier version of this row said no test covered it, which was wrong) |
-| Reader: `lib/host_update/models.py` `build_manifest_sha256` (hashes the expected package membership, bytes and modes) | tested against real output - computed over the real one-skill build by the install and adapter tests above |
-| Reader: `tests/test_antigravity_skill_sync.py` (thin CLI over the whole AGY package population) | tested against real output - 19 passed on the one-skill set |
+| Reader: `lib/host_update/models.py` `build_manifest_sha256` (hashes the expected package membership, bytes and modes) | tested against real output - `test_the_manifest_digest_covers_the_packaged_command_skill` shows the real build's digest changes when `codex-code_review` is dropped or its bytes change. Red: a digest that skips the package fails it. Both installer sides share this function, so their agreement alone could not show this |
+| Reader: `tests/test_antigravity_skill_sync.py` (build and manifest over the AGY package population) | tested against real output for build and manifest coverage only - 19 passed. Its real-inventory test skips command packages during member validation, so it is no evidence that `codex-code_review` is included. CLI coverage of command members is `test_cli_check_covers_command_members` (an earlier version of this row overstated it) |
 | Reader: `tests/test_host_update_integration.py` (end-to-end host update over the real packages) | tested against real output - 2 passed on the one-skill set |
 | Reader: `tests/test_host_update_adapter_transactions.py` (compares complete installed bytes across transactions) | tested against real output - 10 passed on the one-skill set |
 | Reader: every generated skill's preamble (lists the packaged AGY commands a session may route to) | tested against real output - `test_every_generated_preamble_lists_exactly_the_ruled_skills` parses each preamble's list against `RULED`; a renderer substituting `codex-ask` fails it |
 | Reader: `antigravity/skills/README.md` (packaged list) | tested against real output - `test_readme_lists_exactly_the_packaged_commands` |
+| Reader: `unavailable_table` consumers (the inventory tests and each generated skill's unavailable notes) | tested against real output - `test_wave_command_reasons_state_the_measured_capability_and_the_missing_mapping` requires both wave reasons to cite the #2057 measurement and the missing mapping. Red: the obsolete reasons fail it |
 | Reader: native AGY skill loader | not run - no native model run of the new skills |
 
 ## Post-pass-3 fixes (accepted by the orchestrator, kyle-cli-helper_v4)
@@ -130,3 +131,11 @@ check compared only the backticked names as a set, so an unquoted extra
 captured list string, and the known-bad inputs now include both. Red: the
 c35dc406 helper fails the strengthened test. That one-line test tightening
 comes after the advisory and has no further review.
+
+## Final-head pass fixes (orchestrator ruling: fix once, then bind)
+
+The final-head pass found 4 LOW, fixed once. The next pass binds the receipt if it is LOW-only.
+- **Preamble check:** now reads only the generated preamble, from the marker through `render_preamble`'s fixed last bullet. A body example quoting the sentence neither breaks an intact preamble nor stands in for a missing one. Red: the whole-file search fails.
+- **Digest-change test:** a test now changes the package and checks the digest changes (row above). Red: a digest that skips the package.
+- **Skill-sync row:** relabelled to what it covers.
+- **Wave reasons:** both wave reasons are asserted, with a new reader row. Red: the obsolete reasons.
