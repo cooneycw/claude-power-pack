@@ -2351,6 +2351,36 @@ def test_stand_in_child_waits_out_a_slow_exec(tmp_path: Path, monkeypatch) -> No
 
 
 @requires_bash
+def test_stand_in_child_treats_an_empty_cmdline_as_not_yet(tmp_path: Path, monkeypatch) -> None:
+    """Red case for issue #2107, the earlier instant: main push pipeline 4344
+    read `/proc/<pid>/cmdline` EMPTY (`assert [] == ['sleep']`), before the
+    forked child had any argv at all. An empty read is "not yet", not "not
+    bash": a readiness check of `argv0 != bash` would accept it and hand back
+    a pid the caller trusts as `sleep`. The first reads of the child are served
+    empty on purpose; the helper must keep polling until the real argv."""
+    parent = _daemon_stand_in(tmp_path, "sleep 60")
+    try:
+        held = _pid_from(tmp_path / "stand-in-child.pid", timeout=10)
+        real_cmdline = _cmdline
+        empty_reads: list[int] = []
+
+        def _empty_first(pid: int) -> list[str]:
+            if pid == held and len(empty_reads) < 5:
+                empty_reads.append(pid)
+                return []
+            return real_cmdline(pid)
+
+        monkeypatch.setattr(sys.modules[__name__], "_cmdline", _empty_first)
+        child = _stand_in_child(tmp_path, "sleep")
+        monkeypatch.undo()
+        assert len(empty_reads) == 5, "precondition: the helper was served the empty reads"
+        assert child == held
+        assert real_cmdline(child)[:1] == ["sleep"], "the child has really exec'd sleep"
+    finally:
+        _reap_stand_in(parent)
+
+
+@requires_bash
 def test_stand_in_child_fails_naming_a_child_that_never_execs(tmp_path: Path) -> None:
     """The helper's deadline branch (issue #2107): a child whose exec is never
     released must fail the precondition, naming the argv0 it is stuck at,
