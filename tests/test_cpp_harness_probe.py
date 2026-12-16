@@ -7,6 +7,7 @@ environment variables; nothing here reads what the test host has installed.
 import importlib.util
 import json
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -299,30 +300,69 @@ def test_init_copilot_block_records_an_absent_gateway(tmp_path):
     assert not calls.exists() and not Path(env["FOREIGN_MARKER"]).exists()
 
 
-@pytest.mark.parametrize(("agy_on_path", "config_dir", "skills_only", "wanted"), [
-    (True, False, False, True),
-    (False, True, False, False),
-    (False, True, True, True),
-    (False, False, True, False),
-    (False, False, False, False),
+MCP_STATE = ROOT / "scripts" / "cpp-mcp-state.py"
+
+
+@pytest.mark.parametrize(("agy", "config_dir", "skills_only", "wanted"), [
+    ("executable", False, False, True),
+    ("non-executable", False, False, False),
+    ("absent", True, False, False),
+    ("absent", True, True, True),
+    ("absent", False, True, False),
+    ("absent", False, False, False),
 ])
-def test_step_3c_writes_agy_mcp_only_for_a_present_cli_or_explicit_skills_only(tmp_path, agy_on_path, config_dir,
+def test_step_3c_writes_agy_mcp_only_for_a_present_cli_or_explicit_skills_only(tmp_path, agy, config_dir,
                                                                                skills_only, wanted):
-    """#2111 review: a leftover ~/.gemini/config with agy absent must not get AGY MCP writes."""
-    gate = _extract("# CPP_MCP_AGY_GATE_BEGIN", "# CPP_MCP_AGY_GATE_END")
-    bin_dir = tmp_path / "bin"
-    if agy_on_path:
-        fake_bin(bin_dir, "agy")
-    env = hermetic_env(tmp_path, bin_dir)
+    """#2111 review: the whole production Step 3c AGY branch, run with the real MCP routines and a
+    private HOME. A leftover ~/.gemini/config with agy absent gets no AGY MCP writes, and "agy
+    present" is the probe's definition: a non-executable `agy` on PATH reads absent (pass 2 H5)."""
+    branch = _extract("# CPP_MCP_AGY_GATE_BEGIN", "# CPP_MCP_AGY_GATE_END")
+    assert "if cpp_agy_mcp_wanted; then" in branch and "command -v agy" not in branch
+    home, bin_dir, scratch = tmp_path / "home", tmp_path / "bin", tmp_path / "mcp-tmp"
+    home.mkdir()
+    scratch.mkdir()
+    bin_dir.mkdir()
+    if agy != "absent":
+        fake = fake_bin(bin_dir, "agy")
+        if agy == "non-executable":
+            fake.chmod(0o644)
     if config_dir:
-        (tmp_path / "home/.gemini/config").mkdir(parents=True)
+        (home / ".gemini/config").mkdir(parents=True)
+    path = f"{bin_dir}{os.pathsep}/usr/bin{os.pathsep}/bin"
+    on_path = shutil.which("agy", path=path)
+    assert (on_path is not None) is (agy == "executable"), "precondition: agy executability on PATH"
+    if agy == "non-executable":
+        assert (bin_dir / "agy").exists(), "precondition: a non-executable agy entry sits on PATH"
+    env = {k: v for k, v in os.environ.items() if k not in ("CPP_DEFER_SURFACES", "SECOND_OPINION_URL")}
+    env.update(HOME=str(home), CPP_DIR=str(ROOT), TMPDIR=str(scratch), PATH=path, PYTHONOPTIMIZE="1")
+    env.pop("CPP_AGY_SKILLS_ONLY", None)
     if skills_only:
         env["CPP_AGY_SKILLS_ONLY"] = "1"
-    result = subprocess.run(  # binary-guard: allow bash runs the extracted init gate
-        ["/bin/bash", "-c", gate + "\ncpp_agy_mcp_wanted && echo WANTED || echo NOT-WANTED"],
-        env=env, capture_output=True, text=True, timeout=10,
-    )
-    assert result.stdout.strip() == ("WANTED" if wanted else "NOT-WANTED"), result.stdout + result.stderr
+    run_dir = subprocess.check_output(  # binary-guard: allow runs the repo state helper with sys.executable
+        [sys.executable, str(MCP_STATE), "begin", "--document", str(INIT_DOC)], env=env, text=True, timeout=15,
+    ).strip()
+    try:
+        result = subprocess.run(  # binary-guard: allow bash runs the extracted init branch
+            ["/bin/bash", "-c", 'source "$CPP_MCP_RUN_DIR/routines.sh" || exit 3\n' + branch],
+            cwd=tmp_path, env=dict(env, CPP_MCP_RUN_DIR=run_dir), capture_output=True, text=True, timeout=60,
+        )
+        assert result.returncode == 0, result.stdout + result.stderr
+        loaded = subprocess.check_output(  # binary-guard: allow runs the repo state helper with sys.executable
+            [sys.executable, str(MCP_STATE), "load", "--run-dir", run_dir], env=env, text=True, timeout=15,
+        )
+    finally:
+        subprocess.run([sys.executable, str(MCP_STATE), "cleanup", "--run-dir", run_dir],  # binary-guard: allow
+                       env=env, timeout=15)
+    rows = {line.split("\t", 1)[0]: json.loads(line.split("\t", 1)[1])["outcome"]
+            for line in loaded.splitlines() if line}
+    config = home / ".gemini/config/mcp_config.json"
+    ownership = home / ".gemini/config/.cpp-managed/mcp-ownership.json"
+    if wanted:
+        assert rows["agy-second-opinion"] == "installed" and rows["agy-playwright"] == "installed", rows
+        assert config.is_file()
+    else:
+        assert rows["agy-second-opinion"] == "skipped" and rows["agy-playwright"] == "skipped", rows
+        assert not config.exists() and not ownership.exists(), "no AGY MCP write without consent"
 
 
 def assert_real_agy_guidance(stdout: str) -> None:

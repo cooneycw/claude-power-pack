@@ -1750,10 +1750,13 @@ if cpp_register_claude_mcp second-opinion; then :; else echo "WARNING: second-op
 if cpp_register_claude_mcp playwright; then :; else echo "WARNING: playwright setup incomplete"; fi
 if cpp_register_claude_mcp tavily; then :; else echo "WARNING: tavily setup incomplete"; fi
 # CPP_MCP_AGY_GATE_BEGIN
-# A leftover ~/.gemini/config alone is not consent: with agy absent, AGY MCP is
-# written only on the explicit skills-only choice (#2111).
-cpp_agy_mcp_wanted() { command -v agy >/dev/null 2>&1 || { [ "${CPP_AGY_SKILLS_ONLY-}" = 1 ] && [ -d "$HOME/.gemini/config" ]; }; }
-# CPP_MCP_AGY_GATE_END
+# "agy present" has ONE definition: the probe the Antigravity block and receipt use
+# (an executable on PATH). A leftover ~/.gemini/config alone is not consent: with agy
+# absent, AGY MCP is written only on the explicit skills-only choice (#2111).
+cpp_agy_mcp_wanted() {
+  python3 "$CPP_DIR/scripts/cpp-harness-probe.py" detect agy 2>/dev/null | grep -q '^HARNESS_PROBE: present agy' \
+    || { [ "${CPP_AGY_SKILLS_ONLY-}" = 1 ] && [ -d "$HOME/.gemini/config" ]; }
+}
 if cpp_agy_mcp_wanted; then
   if cpp_register_agy_mcp second-opinion; then :; else echo "WARNING: AGY second-opinion setup incomplete"; fi
   if cpp_register_agy_mcp playwright; then :; else echo "WARNING: AGY playwright setup incomplete"; fi
@@ -1761,6 +1764,7 @@ else
   cpp_mcp_record agy-second-opinion skipped || exit 1
   cpp_mcp_record agy-playwright skipped || exit 1
 fi
+# CPP_MCP_AGY_GATE_END
 if command -v qwen &>/dev/null || [ -d "$HOME/.qwen" ]; then
   if cpp_register_qwen_mcp second-opinion; then :; else echo "WARNING: Qwen second-opinion setup incomplete"; fi
   if cpp_register_qwen_mcp playwright; then :; else echo "WARNING: Qwen playwright setup incomplete"; fi
