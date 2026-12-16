@@ -29,9 +29,9 @@ top-level files (issue #582) so plugin and Codex-skill packaging deliver them;
 ## Installation Capabilities and Presets
 
 `/cpp:init` selects commands, scripts, MCP servers, CI/CD host checks, Codex,
-Qwen, Gemma, Antigravity and optional extras independently. The resolver adds
-prerequisites: Codex needs commands and scripts; Qwen, Gemma and Antigravity
-need commands. Custom Codex + Gemma includes commands and scripts without Claude
+Qwen, Gemma, Antigravity, Copilot and optional extras independently. The
+resolver adds prerequisites: Codex and Copilot need commands and scripts; Qwen,
+Gemma and Antigravity need commands. Custom Codex + Gemma includes commands and scripts without Claude
 MCP servers or CI/CD setup. Each optional extra has its own consent question.
 
 Historical tier names remain quick-start presets:

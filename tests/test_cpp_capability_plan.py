@@ -380,3 +380,12 @@ def test_qwen_resolves_commands_dependency_without_scripts_mcp_or_cicd():
     }
     for excluded in ("scripts", "host-ci", "second-opinion", "codex-skills", "agy-skills"):
         assert excluded not in plan["allowed_steps"]
+
+
+def test_public_help_names_every_harness_capability_and_its_prerequisites():
+    """#2111 review: Copilot is an independent choice, not only a preset row."""
+    help_text = " ".join((ROOT / ".claude/commands/cpp/help.md").read_text().split())
+    overview = help_text.split("`/cpp:init` selects", 1)[1].split("independently", 1)[0]
+    for label in ("Codex", "Qwen", "Gemma", "Antigravity", "Copilot"):
+        assert label in overview, label
+    assert "Codex and Copilot need commands and scripts" in help_text
