@@ -732,23 +732,43 @@ STATUS_DOC = ROOT / ".claude/commands/cpp/status.md"
 
 
 @pytest.mark.skipif(shutil.which("bash") is None, reason="bash not on PATH")
-@pytest.mark.parametrize(("skills", "selected"), [("skipped", "auto"), ("installed", "yes")])
-def test_status_drift_selection_skips_a_supported_agy_absence(tmp_path, skills, selected):
-    """Step 8b: absent agy with nothing managed installed expects no managed files (not drift);
-    skills-only, where the skills WERE installed, still expects them."""
+@pytest.mark.parametrize(("skills", "selected", "rules_line"), [
+    ("skipped", "no", "[-] Antigravity global rules: not-applicable"),
+    ("installed", "yes", "[!] Antigravity global rules:"),
+], ids=["absent-nothing-managed", "skills-only"])
+def test_status_drift_selection_skips_a_supported_agy_absence(tmp_path, skills, selected, rules_line):
+    """Step 8b, run through the real global-rules reader: absent agy with nothing managed is
+    explicitly unselected, so a leftover empty ~/.gemini/config and a readable ~/.claude/CLAUDE.md
+    give not-applicable, never drift (#2111 pass 2 (a)); skills-only, where the managed files WERE
+    recorded installed, still expects them and reports the missing rules."""
     text = STATUS_DOC.read_text()
-    block = "AGY_SELECTED=auto" + text.split("AGY_SELECTED=auto", 1)[1].split("# CPP_STATUS_HARNESS_SELECTED_END", 1)[0]
+    start = "AGY_SELECTED=auto"
+    stop = 'if [ -n "$CPP_DIR" ] && [ -f "$CPP_DIR/scripts/qwen-global-rules.py" ]; then'
+    block = start + text.split(start, 1)[1].split(stop, 1)[0]
+    assert "# CPP_STATUS_HARNESS_SELECTED_END" in block and "antigravity-global-rules.py" in block
     project = tmp_path / "project"
-    steps = BASE_STEPS + [{"step": "agy-cli", "outcome": "absent"}, {"step": "agy-skills", "outcome": skills},
-                          {"step": "agy-global-rules", "outcome": skills}]
-    env = dict(os.environ, PATH=_no_harness_path(tmp_path) + os.pathsep + "/usr/bin" + os.pathsep + "/bin")
+    home = tmp_path / "home"
+    (home / ".gemini/config").mkdir(parents=True)
+    (home / ".claude").mkdir(parents=True)
+    (home / ".claude/CLAUDE.md").write_text("# Global rules\n", encoding="utf-8")
+    assert not any((home / ".gemini/config").iterdir()), "precondition: a leftover EMPTY config directory"
+    steps = BASE_STEPS + SCRIPT_STEPS + [{"step": "agy-cli", "outcome": "absent"},
+                                         {"step": "agy-skills", "outcome": skills},
+                                         {"step": "agy-global-rules", "outcome": skills}]
+    env = dict(os.environ, PATH=_no_harness_path(tmp_path) + os.pathsep + "/usr/bin" + os.pathsep + "/bin",
+               HOME=str(home), CPP_INSTALL_DRIFT_AGY_SELECTED="skip", CPP_INSTALL_DRIFT_QWEN_SELECTED="skip")
     assert shutil.which("agy", path=env["PATH"]) is None, "precondition: agy must be absent"
     assert _write_with_env(project, ["antigravity"], steps, env).returncode == 0
     result = subprocess.run(  # binary-guard: allow skipif guards bash
-        ["bash", "-c", block + '\nprintf "AGY_SELECTED=%s\\n" "$AGY_SELECTED"'],
-        cwd=project, env=dict(env, CPP_DIR=str(ROOT)), capture_output=True, text=True, timeout=30,
+        ["bash", "-c", block.replace('"$CPP_DIR/scripts/install-drift.sh" "${DRIFT_ARGS[@]}"', ":")
+         + '\nprintf "AGY_SELECTED=%s\\n" "$AGY_SELECTED"'],
+        cwd=project, env=dict(env, CPP_DIR=str(ROOT)), capture_output=True, text=True, timeout=60,
     )
-    assert f"AGY_SELECTED={selected}" in result.stdout, result.stdout + result.stderr
+    out = result.stdout + result.stderr
+    assert f"AGY_SELECTED={selected}" in out, out
+    assert rules_line in out, out
+    if selected == "no":
+        assert "[!] Antigravity global rules" not in out, out
 
 
 def _write_preset(project, preset, steps, env):

@@ -600,11 +600,13 @@ AGY_SELECTED=auto; QWEN_SELECTED=auto
 _cap_sel() { [ -f ".claude/cpp-install.json" ] && python3 -c 'import json,sys;d=json.load(open(sys.argv[1],encoding="utf-8"));L=lambda o,k:o.get(k) if isinstance(o,dict) and isinstance(o.get(k),list) and all(isinstance(x,str) for x in o.get(k)) else [];s=d.get("selected") if isinstance(d,dict) else None;c=d.get("capabilities") if isinstance(d,dict) else None;v={x for a in (L(s,"capabilities"),L(s,"requested"),L(c,"resolved"),L(c,"requested")) for x in a};sys.exit(0 if sys.argv[2] in v else 1)' ".claude/cpp-install.json" "$1" 2>/dev/null; }
 # CPP_STATUS_HARNESS_SELECTED_BEGIN
 # A probe-confirmed absent harness expects no managed files unless the receipt
-# records them installed (skills-only), so it is not drift (#2111).
+# records them installed (skills-only), so it is not drift (#2111). It is then
+# explicitly unselected (`no`), never `auto`: auto discovery would treat a
+# leftover config directory as a set-up harness and report missing rules.
 HARNESS_OUT=""; [ -n "$CPP_DIR" ] && HARNESS_OUT=$(python3 "$CPP_DIR/scripts/cpp-install-receipt.py" harness --project-dir "$PWD" 2>/dev/null)
 _expects_managed() { printf '%s\n' "$HARNESS_OUT" | grep -q "^CPP_INSTALL_HARNESS: $1 absent managed=no$" && return 1; return 0; }
-_cap_sel antigravity && _expects_managed antigravity && AGY_SELECTED=yes
-_cap_sel qwen && _expects_managed qwen && QWEN_SELECTED=yes
+if _cap_sel antigravity; then if _expects_managed antigravity; then AGY_SELECTED=yes; else AGY_SELECTED=no; fi; fi
+if _cap_sel qwen; then if _expects_managed qwen; then QWEN_SELECTED=yes; else QWEN_SELECTED=no; fi; fi
 # CPP_STATUS_HARNESS_SELECTED_END
 if [ -n "$CPP_DIR" ] && [ -x "$CPP_DIR/scripts/install-drift.sh" ]; then
   DRIFT_ARGS=()
