@@ -221,7 +221,7 @@ def test_init_copilot_block_probes_only_https_or_loopback_and_never_echoes_value
     assert calls.exists() is probed, output
     assert not Path(env["FOREIGN_MARKER"]).exists(), "a runner under HOME must never be executed"
     if not probed:
-        assert "COPILOT_ENDPOINT_CONFIRM: ask before probing host=gw.example.invalid" in output
+        assert "COPILOT_ENDPOINT_SKIPPED: not https or loopback (host=gw.example.invalid); status not run" in output
     for canary in (URL_CANARY, QUERY_CANARY, TOKEN_CANARY):
         assert canary not in output
     rows = json.loads(next(line.split(": ", 1)[1] for line in output.splitlines()
@@ -258,7 +258,7 @@ def test_init_copilot_block_with_an_empty_base_url_skips_status_without_asking(t
     output = result.stdout + result.stderr
     assert result.returncode == 0, output
     assert not calls.exists()
-    assert "COPILOT_ENDPOINT_CONFIRM" not in output
+    assert "COPILOT_ENDPOINT_SKIPPED" not in output
     assert '"copilot-status", "outcome": "skipped"' in output
 
 
@@ -458,35 +458,36 @@ FORBIDDEN_RUNNER = "~/.claude/scripts/copilot-run.py"
 
 
 def test_copilot_section_names_one_runner_and_never_the_home_copy():
-    """#2111 pass 2 H3: both Copilot branches use the checkout runner defined once."""
+    """#2111: the block runs the checkout runner, defined once, and never the HOME copy."""
     text = INIT_DOC.read_text()
     section = text.split("### Copilot Execution", 1)[1].split("\n## ", 1)[0]
     assert FORBIDDEN_RUNNER not in section and "$HOME/.claude/scripts/copilot-run.py" not in section
     block = _extract("# CPP_COPILOT_EXEC_BEGIN", "# CPP_COPILOT_EXEC_END")
-    assert block.count("copilot-run.py") == 1, "the runner path must be derived in one place"
-    assert 'COPILOT_RUN="$CPP_DIR/scripts/copilot-run.py"' in block
+    assert block.count("copilot-run.py") == 1, "the runner path must appear in one place"
+    assert '"$CPP_DIR/scripts/copilot-run.py" status' in block
+    for gone in ("CPP_COPILOT_CONFIRMED_HOST", "COPILOT_ENDPOINT_CONFIRM"):
+        assert gone not in text, f"per-host confirmation was removed (#2111 pass 3): {gone}"
 
 
-@pytest.mark.parametrize(("confirmed", "probed"), [
-    ("gw.example.invalid", True),
-    (None, False),
-    ("other.example.invalid", False),
-], ids=["yes-this-host", "not-confirmed", "confirmed-another-host"])
-def test_init_copilot_confirmed_branch_runs_the_checkout_runner_only(tmp_path, confirmed, probed):
-    """#2111 pass 2 H3: the approved non-loopback http branch runs the same checkout runner as
-    the automatic branch; a foreign runner under HOME never runs, and a confirmation for a
-    different host is not consent for this one."""
-    env, calls = _copilot_block_env(tmp_path, "http://gw.example.invalid/" + URL_CANARY)
-    if confirmed is not None:
-        env["CPP_COPILOT_CONFIRMED_HOST"] = confirmed
+@pytest.mark.parametrize("url", [
+    "http://gw.example.invalid/" + URL_CANARY,
+    "http://gw_one.example.invalid/" + URL_CANARY,
+    "http://gw_two.example.invalid/" + URL_CANARY,
+], ids=["plain-host", "unprintable-host-a", "unprintable-host-b"])
+@pytest.mark.parametrize("stale_confirmation", [None, "gw.example.invalid", "unprintable"])
+def test_non_https_non_loopback_endpoint_never_invokes_the_runner(tmp_path, url, stale_confirmation):
+    """#2111 pass 3 H1: per-host confirmation is gone. Such an endpoint is shown and skipped and the
+    runner is never called - whatever confirmation-shaped variable the environment carries."""
+    env, calls = _copilot_block_env(tmp_path, url)
+    if stale_confirmation is not None:
+        env["CPP_COPILOT_CONFIRMED_HOST"] = stale_confirmation
     result = _run_copilot_block(env)
     output = result.stdout + result.stderr
     assert result.returncode == 0, output
-    assert calls.exists() is probed, output
-    assert not Path(env["FOREIGN_MARKER"]).exists(), "a runner under HOME must never be executed"
-    assert ("COPILOT_ENDPOINT_CONFIRM" in output) is (not probed)
-    assert _block_rows(result) == {"copilot-gateway": "already",
-                                   "copilot-status": "installed" if probed else "skipped"}
+    assert not calls.exists(), "the runner must never be invoked for this endpoint"
+    assert not Path(env["FOREIGN_MARKER"]).exists()
+    assert "COPILOT_ENDPOINT_SKIPPED: not https or loopback" in output
+    assert _block_rows(result) == {"copilot-gateway": "already", "copilot-status": "skipped"}
 
 
 MCP_STATE_HELPER = ROOT / "scripts" / "cpp-mcp-state.py"

@@ -497,7 +497,7 @@ Show only rows for resolved capabilities before Proceed; resolve paths read-only
 | codex | Optional global npm Codex CLI installation; optional MCP registration updates `${CODEX_HOME:-$HOME/.codex}/config.toml`. CPP skills install under `$HOME/.codex/skills/` even when CODEX_HOME differs, with managed entries refreshed or pruned and lock `~/.codex/.cpp-skill-install.lock`. Common-memory harness links `~/.local/bin/cpp-memory` and copies `~/.codex/prompts/cpp-memory.md`. | The auth check reads existing auth state. `codex login` is advice, not an init credential write. A separately invoked login has its own credential storage. |
 | qwen/gemma | Preserve `~/.claude/scripts/cpp-host-write.sh`. Qwen installs Option B skills (`~/.qwen/skills/`), global rules (`~/.qwen/QWEN.md`), lock `~/.qwen/.cpp-skill-install.lock`, and optional key-scoped MCP (`~/.qwen/settings.json`, foreign entries preserved). Optional npm Qwen Code/OpenCode uses its global prefix/cache; optional endpoint adds `QWEN_OLLAMA_URL`/`GEMMA_OLLAMA_URL` to shell RC; Gemma merges `~/.config/opencode/opencode.json`. Optional smoke tests write vendor cache/logs; Ollama pulls stay manual. | Local Ollama needs no cloud API key; never print embedded endpoint credentials. |
 | antigravity | `scripts/cpp-harness-probe.py detect agy` checks `agy` on this run's PATH; absent shows vendor guidance and never runs an installer, and skills install only with explicit `CPP_AGY_SKILLS_ONLY=1`. Option B managed skills under `~/.gemini/config/skills/`, global rules `~/.gemini/config/GEMINI.md` (and `--adopt` backup `GEMINI.md.pre-cpp-<ts>`), lock `~/.gemini/config/.cpp-skill-install.lock`, and ledger `.cpp-managed/` via `scripts/cpp-host-update.py`; optional key-scoped MCP merge into `~/.gemini/config/mcp_config.json` (foreign entries preserved). | None; reads no native AGY credentials. |
-| copilot | None: detects `claude` plus the variable NAMES `ANTHROPIC_BASE_URL`/`ANTHROPIC_AUTH_TOKEN`, then runs the CPP checkout's `scripts/copilot-run.py status` automatically only for an https or loopback base URL; any other host is shown and asked first, and a yes covers only that host. Absent records `copilot-gateway` absent; CPP never installs a gateway. | Values are never read into output, disclosure or the receipt. |
+| copilot | None: detects `claude` plus the variable NAMES `ANTHROPIC_BASE_URL`/`ANTHROPIC_AUTH_TOKEN`, then runs the CPP checkout's `scripts/copilot-run.py status` only for an https or loopback base URL; any other endpoint is shown (host only) and its status is skipped, never probed. Absent records `copilot-gateway` absent; CPP never installs a gateway. | Values are never read into output, disclosure or the receipt. |
 | extras | Enables the later individual choices for Sequential Thinking, Codex MCP registration, workstation tuning and the common-memory backend. Show each selected tool's destinations and undo instructions again at its own question; no optional write is authorized by this row alone. | Repeat the credential name and storage scope at each applicable choice, never the value. |
 
 For every credential supplied to a selected optional tool, name its environment
@@ -2640,7 +2640,7 @@ printf 'CPP_INSTALL_STEP_RESULTS: %s\n' "$STEP_RESULTS_JSON"
 
 Execution guard: `CPP_SECTION=copilot`.
 
-CPP cannot install a Copilot gateway; absent shows the probe's guidance. On `COPILOT_ENDPOINT_CONFIRM`, show that host and ask before probing it. On yes, re-run this block with `CPP_COPILOT_CONFIRMED_HOST` set to that host: it runs the same checkout runner (`$COPILOT_RUN`) and records `copilot-status` installed when ready, else skipped. On no, keep the skipped row.
+CPP cannot install a Copilot gateway; absent shows the probe's guidance. Status runs only for an https or loopback base URL. Any other endpoint is shown (host only) and records `copilot-status` skipped without running the status check; to verify it, point `ANTHROPIC_BASE_URL` at an https or loopback gateway and re-run.
 
 ```bash
 python3 "$CPP_DIR/scripts/cpp-install-receipt.py" section \
@@ -2655,18 +2655,13 @@ else
   COPILOT_ENDPOINT=$(python3 "$CPP_DIR/scripts/cpp-harness-probe.py" copilot-endpoint) || exit 1
   printf '%s\n' "$COPILOT_ENDPOINT"
   COPILOT_STATUS=skipped
-  # The ONE runner both branches use: the verified checkout's, never a copy under HOME.
-  COPILOT_RUN="$CPP_DIR/scripts/copilot-run.py"
-  cpp_copilot_status() { python3 "$COPILOT_RUN" status >/dev/null 2>&1 && COPILOT_STATUS=installed; }
+  # Only an https or loopback endpoint is probed, by the verified checkout's runner
+  # (never a copy under HOME). Any other endpoint is shown and skipped: no runner call.
   case "$COPILOT_ENDPOINT" in
-    "COPILOT_ENDPOINT: https "*|"COPILOT_ENDPOINT: loopback "*) cpp_copilot_status ;;
+    "COPILOT_ENDPOINT: https "*|"COPILOT_ENDPOINT: loopback "*)
+      python3 "$CPP_DIR/scripts/copilot-run.py" status >/dev/null 2>&1 && COPILOT_STATUS=installed ;;
     "COPILOT_ENDPOINT: unset") ;;
-    *) COPILOT_HOST="${COPILOT_ENDPOINT#COPILOT_ENDPOINT: * }"
-       if [ -n "${CPP_COPILOT_CONFIRMED_HOST-}" ] && [ "host=$CPP_COPILOT_CONFIRMED_HOST" = "$COPILOT_HOST" ]; then
-         cpp_copilot_status
-       else
-         printf 'COPILOT_ENDPOINT_CONFIRM: ask before probing %s\n' "$COPILOT_HOST"
-       fi ;;
+    *) printf 'COPILOT_ENDPOINT_SKIPPED: not https or loopback (%s); status not run\n' "${COPILOT_ENDPOINT#COPILOT_ENDPOINT: * }" ;;
   esac
   STEP_RESULTS_JSON=$(cpp_step_merge copilot-gateway already copilot-status "$COPILOT_STATUS") || exit 1
 fi

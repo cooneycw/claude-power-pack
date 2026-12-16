@@ -421,8 +421,8 @@ DISCLOSURE_CLAUSES = {
     "copilot": (
         "the variable NAMES `ANTHROPIC_BASE_URL`/`ANTHROPIC_AUTH_TOKEN`",
         "the CPP checkout's `scripts/copilot-run.py status`",
-        "automatically only for an https or loopback base URL",
-        "any other host is shown and asked first, and a yes covers only that host",
+        "only for an https or loopback base URL",
+        "any other endpoint is shown (host only) and its status is skipped, never probed",
         "Absent records `copilot-gateway` absent; CPP never installs a gateway",
         "Values are never read into output, disclosure or the receipt",
     ),
@@ -456,7 +456,8 @@ def test_disclosure_assertions_fail_on_deletions(mutation):
     cut = {
         "drop-copilot-row": (rows["copilot"] + "\n", ""),
         "drop-skills-only": (", and skills install only with explicit `CPP_AGY_SKILLS_ONLY=1`", ""),
-        "drop-endpoint-ask": ("; any other host is shown and asked first, and a yes covers only that host", ""),
+        "drop-endpoint-ask": ("; any other endpoint is shown (host only) and its status is skipped, never probed",
+                              ""),
         "drop-credential-clause": ("Values are never read into output, disclosure or the receipt.", ""),
     }[mutation]
     assert cut[0] in text, f"precondition: {mutation} target present"
