@@ -17,10 +17,10 @@ ROOT = Path(__file__).resolve().parents[1]
 pytestmark = pytest.mark.skipif(not (shutil.which("git") and shutil.which("tar")),
                                 reason="git and tar required for pinned source")
 
-#: Packaged AGY command skills (#2056 staged + #2061 claude/* + #2078 cpp/* + #2109 codex/{ask,code_review}).
+#: Packaged AGY command skills (#2056 staged + #2061 claude/* + #2078 cpp/* + #2109 codex/code_review).
 RULED = {
     "claude/ask", "claude/code_review",
-    "codex/ask", "codex/code_review",
+    "codex/code_review",
     "cpp/init", "cpp/update",
     "flow/check", "flow/cleanup", "flow/eli5", "flow/help", "flow/status", "flow/sync",
     "github/issue-close", "github/issue-create", "github/issue-list", "github/issue-update",
@@ -73,10 +73,11 @@ def test_real_inventory_packages_exactly_the_ruled_set_and_declares_every_other_
     assert all(reason.strip() for reason in unavailable.values())
     # The commands that remain unavailable are each answered, not silently absent.
     for key in ("flow/auto", "flow/start", "flow/finish", "flow/merge", "flow/register",
-                "flow/wave", "cpp/status", "codex/exec", "codex/auto", "codex/status", "codex/help"):
+                "flow/wave", "cpp/status", "codex/ask", "codex/exec", "codex/auto", "codex/status", "codex/help"):
         assert key in unavailable, key
     for key in ("flow/auto", "flow/start", "flow/finish", "flow/merge"):
         assert "#2115" in unavailable[key], key
+    assert "#2117" in unavailable["codex/ask"]
     assert "#2057" in unavailable["flow/register"]
     assert commands.MAPPINGS == {}  # nothing has been measured yet
 
@@ -241,6 +242,7 @@ def test_shared_updater_installs_command_skills_and_preserves_a_user_skill(tmp_p
     assert not (installed / "flow-auto").exists()
     assert not (installed / "flow-register").exists()
     assert not (installed / "codex-auto").exists()
+    assert not (installed / "codex-ask").exists()
     assert neighbour.read_bytes() == b"---\nname: my-own-skill\ndescription: mine\n---\nmine\n"
     assert inspect(adapter, request).exit_code == 0
     edited = installed / "flow-status/SKILL.md"

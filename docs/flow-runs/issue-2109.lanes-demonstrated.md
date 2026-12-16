@@ -43,19 +43,47 @@ Red/green: on the pre-narrowing inventory (6fb34714's
 `lib/antigravity_commands.py`), the narrowed `tests/test_antigravity_command_skills.py`
 reports 4 failed and 32 passed. On 57857875 it reports 36 passed.
 
+## Second narrowing amendment, Run 1 (orchestrator ruling after Codex pass 2)
+
+Codex pass 2 (gpt-6.3-astra, scope full) of 76218e37 found two MEDIUM defects
+in `codex/ask`:
+- Its procedure cannot attribute the answering model. The default `codex exec`
+  captures no `--json` stream, yet the attribution step reads `$STREAM`.
+- Its `claude-plugin-root` acknowledgement exempts every `CLAUDE_PLUGIN_ROOT`
+  use, and the fallback at `ask.md:123` expands an unset root to
+  `/scripts/counter-model-receipt.py`.
+
+The first amendment above was wrong to say the class-wide acknowledgement
+finding lapsed: `codex/ask` still carried one. By the orchestrator's ruling,
+this run is narrowed again, to `codex/code_review` only:
+- `codex/ask` is unavailable on AGY with a reason that names #2117. That issue
+  is the canonical-procedure defect, which Claude-side `/codex:ask` also has.
+- The class-wide acknowledgement granularity is in the Nit Store:
+  https://github.com/cooneycw/claude-power-pack/issues/1957#issuecomment-7768885636
+- Red/green: on 57857875's inventory, the narrowed
+  `tests/test_antigravity_command_skills.py` reports 4 failed and 32 passed.
+  After the narrowing it reports 36 passed. The command-build control reports
+  PASS.
+- The pass-2 LOW findings are answered in the reader table: the three Qwen
+  modules are separated by what each one shows, and rows are added for the
+  builder, the store and legacy migration.
+
+The rows below were measured on the two-skill set and re-run on the one-skill
+set. They hold for `codex-code_review`; `codex-ask` is no longer installed.
+
 <!-- lanes-demonstrated run=902ab467e5df46f4b25d4f0305f65b78 plan=7c97559ca343893e58b01f3f721298996bd4ff1d2b1d88d2ddf5c7d816eb256c -->
 
 | Lane | What was demonstrated |
 |---|---|
 | Checkout | passed - linked worktree: `tests/test_antigravity_command_skills.py` (36 passed) and the `antigravity-command-skill-build` control (PASS) ran from it. Main checkout: not covered (no install path changes). |
-| Harness | passed - AGY packaging: the real build packages `codex-ask` and `codex-code_review`, and the shared updater installs them under a fixture home without `flow-auto`, `flow-register` or `codex-auto`. Codex install: not covered - no Codex mirror change. Claude install: not covered - AGY packaging only. Native AGY invocation of the new skills: not run. |
+| Harness | passed - AGY packaging: the real build packages `codex-code_review`, and the shared updater installs it under a fixture home without `codex-ask`, `flow-auto`, `flow-register` or `codex-auto`. Codex install: not covered - no Codex mirror change. Claude install: not covered - AGY packaging only. Native AGY invocation of the new skills: not run. |
 | Toolchain version | passed - the host's installed Python and uv ran the tests and controls above. CI's pinned uv and Python: not covered until PR CI. |
 | Run location | passed - every command above was invoked from the CPP root of the linked worktree. Another directory: not covered. |
 | Source permissions | passed - the tests and controls ran under umask 022. umask 000: not covered. |
 
 ## Readers of the changed output
 
-Searched with `grep -rln "antigravity_commands"` over `scripts/ lib/ tests/ controls/ Makefile .claude/`, and checked `scripts/install-drift.sh` for its AGY skills directory.
+Searched with `grep -rln "antigravity_commands"` over `scripts/ lib/ tests/ controls/ Makefile .claude/`, and checked `scripts/install-drift.sh` for its AGY skills directory. Codex pass 2 added the generic consumers that never name the module: the command-skill builder, the host-update store and the legacy-migration path in the host adapter.
 
 | Reader | Answer |
 |---|---|
@@ -64,6 +92,11 @@ Searched with `grep -rln "antigravity_commands"` over `scripts/ lib/ tests/ cont
 | Reader: `lib/host_update/antigravity.py` (shared installer) | tested against real output - `test_shared_updater_installs_command_skills_and_preserves_a_user_skill` installs the real packages; the `antigravity-skill-install-fidelity` control reported PASS |
 | Reader: `scripts/install-drift.sh` (installed AGY skills drift reporter) | tested against real output - the `antigravity-install-drift` control reported PASS |
 | Reader: `tests/test_cross_harness_update.py`, `tests/test_host_update_ci_shape.py` (cross-harness update over the built packages) | tested against real output - 7 passed and 26 passed |
-| Reader: `tests/test_qwen_command_skills.py`, `tests/test_qwen_skill_sync.py`, `tests/test_qwen_capability_integration.py` (import the AGY inventory to compare dispositions) | tested against real output - 11, 21 and 8 passed |
+| Reader: `tests/test_qwen_command_skills.py` (imports the AGY inventory and compares dispositions with Qwen's) | tested against real output - 11 passed against the narrowed inventory |
+| Reader: `tests/test_qwen_skill_sync.py` (combined AGY, Codex and Qwen install; compares Qwen's own inventory) | tested against real output for the combined install only - 21 passed; it does not compare the AGY dispositions |
+| Reader: `tests/test_qwen_capability_integration.py` (copies the AGY module into a fixture but selects Qwen alone) | reader unchanged - a Qwen-only isolation test; 8 passed, but it would pass with the two new AGY entries missing, so it is no evidence for them |
+| Reader: `lib/skill_command_builder.py` (generic builder: turns `PACKAGED`/`UNAVAILABLE` into the packages and every command's availability list) | tested against real output - every real build above goes through it, and `test_real_build_is_deterministic_and_marks_provenance` checks its output |
+| Reader: `lib/host_update/store.py` (validates and reconciles the built packages into the ownership ledger) | tested against real output - `test_shared_updater_installs_command_skills_and_preserves_a_user_skill` reconciles the real packages into a fresh fixture home |
+| Reader: `lib/host_update/host.py` legacy-ownership migration (package membership decides what an unowned existing directory may be adopted as) | not run - no test migrates a legacy `codex-code_review` directory; only fresh installation is covered |
 | Reader: `antigravity/skills/README.md` (packaged list) | tested against real output - `test_readme_lists_exactly_the_packaged_commands` |
 | Reader: native AGY skill loader | not run - no native model run of the new skills |

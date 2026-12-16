@@ -19,7 +19,6 @@ Packaged:
 <!-- agy-packaged:begin -->
 - `/claude:ask` - `claude-ask`
 - `/claude:code_review` - `claude-code_review`
-- `/codex:ask` - `codex-ask`
 - `/codex:code_review` - `codex-code_review`
 - `/cpp:init` - `cpp-init`
 - `/cpp:update` - `cpp-update`
@@ -50,9 +49,10 @@ Not available in AGY, and why:
   Claude-specific (hooks, native worktrees, the Claude helper install).
 - `/cpp:status` - inspects Claude hooks and settings, which an AGY session
   does not have.
+- `/codex:ask` - its procedure cannot yet attribute the answering model; #2117.
 - `/codex:auto`, `/codex:exec`, `/codex:status`, `/codex:help` - delegated
-  Codex execution commands remain Claude-side; only `/codex:ask` and
-  `/codex:code_review` are packaged on AGY.
+  Codex execution commands remain Claude-side; only `/codex:code_review` is
+  packaged on AGY.
 - Every other family - a later stage decides it; `agy`, `copilot`, `qwen` and
   `gemma` orchestrate other harnesses and are not AGY workflows.
 
