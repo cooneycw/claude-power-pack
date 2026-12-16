@@ -44,12 +44,13 @@ Last line is the verdict: `current` (`[x]`), `behind N` (`[~]`, suggest `/cpp:up
 ```bash
 if [ -n "$CPP_DIR" ]; then
   python3 "$CPP_DIR/scripts/cpp-install-receipt.py" status --project-dir "$PWD" --cpp-dir "$CPP_DIR"
+  python3 "$CPP_DIR/scripts/cpp-install-receipt.py" harness --project-dir "$PWD"
 else
   echo "CPP_INSTALL_RECEIPT: unverified - CPP checkout unavailable"
 fi
 ```
 
-Report the receipt verdict verbatim and separately from live checks (read-only status never rewrites it): `no receipt` (suggest `/cpp:init`), `unreadable or invalid receipt`, `receipt says failed`, `receipt stale (CPP revision differs)` (retain alongside other outcomes), or `receipt incomplete`/`receipt complete` (recorded outcomes only, not live connectivity). Keep the receipt verdict in the final summary alongside live probes.
+Each `CPP_INSTALL_HARNESS: <cap> <state> managed=...` line gives that harness's recorded state - `unselected`, `absent` (probe-confirmed, a supported install), `verified`, `skipped`, `present` or `unknown` - and is reported as is in the summary rows. Report the receipt verdict verbatim and separately from live checks (read-only status never rewrites it): `no receipt` (suggest `/cpp:init`), `unreadable or invalid receipt`, `receipt says failed`, `receipt stale (CPP revision differs)` (retain alongside other outcomes), or `receipt incomplete`/`receipt complete` (recorded outcomes only, not live connectivity). Keep the receipt verdict in the final summary alongside live probes.
 
 ## Step 2: Check Commands capability (Minimal)
 
@@ -597,8 +598,14 @@ For the full readiness smoke test, run `/gemma:status`.
 ```bash
 AGY_SELECTED=auto; QWEN_SELECTED=auto
 _cap_sel() { [ -f ".claude/cpp-install.json" ] && python3 -c 'import json,sys;d=json.load(open(sys.argv[1],encoding="utf-8"));L=lambda o,k:o.get(k) if isinstance(o,dict) and isinstance(o.get(k),list) and all(isinstance(x,str) for x in o.get(k)) else [];s=d.get("selected") if isinstance(d,dict) else None;c=d.get("capabilities") if isinstance(d,dict) else None;v={x for a in (L(s,"capabilities"),L(s,"requested"),L(c,"resolved"),L(c,"requested")) for x in a};sys.exit(0 if sys.argv[2] in v else 1)' ".claude/cpp-install.json" "$1" 2>/dev/null; }
-_cap_sel antigravity && AGY_SELECTED=yes
-_cap_sel qwen && QWEN_SELECTED=yes
+# CPP_STATUS_HARNESS_SELECTED_BEGIN
+# A probe-confirmed absent harness expects no managed files unless the receipt
+# records them installed (skills-only), so it is not drift (#2111).
+HARNESS_OUT=""; [ -n "$CPP_DIR" ] && HARNESS_OUT=$(python3 "$CPP_DIR/scripts/cpp-install-receipt.py" harness --project-dir "$PWD" 2>/dev/null)
+_expects_managed() { printf '%s\n' "$HARNESS_OUT" | grep -q "^CPP_INSTALL_HARNESS: $1 absent managed=no$" && return 1; return 0; }
+_cap_sel antigravity && _expects_managed antigravity && AGY_SELECTED=yes
+_cap_sel qwen && _expects_managed qwen && QWEN_SELECTED=yes
+# CPP_STATUS_HARNESS_SELECTED_END
 if [ -n "$CPP_DIR" ] && [ -x "$CPP_DIR/scripts/install-drift.sh" ]; then
   DRIFT_ARGS=()
   [ -z "${CPP_INSTALL_DRIFT_AGY_SELECTED:-}" ] && [ "$AGY_SELECTED" = yes ] && DRIFT_ARGS+=(--agy-selected yes)
@@ -673,7 +680,7 @@ Codex: [x] CLI, doctor, auth, MCP, 4/4 commands (Complete)
 Qwen: [x] harness, Ollama, model, skills, QWEN.md, MCP, {FOUND}/{TOTAL} commands (or [-] not-applicable)
 Gemma: [x] harness, Ollama, model, provider/fence, 4/4 commands (Complete)
 Antigravity: [x] skills, GEMINI.md, MCP, {FOUND}/{TOTAL} commands (or [-] not-applicable when unadopted)
-Copilot: [x] gateway, status (or [-] absent - a supported install; from the receipt, not a live probe)
+Copilot: {state from `CPP_INSTALL_HARNESS: copilot`: verified, skipped, absent (supported), present, unknown, or [-] unselected; from the receipt, not a live probe}
 ---------------------------------
 Install receipt: {literal receipt verdict(s) from Step 1c}
 Selected capabilities: {requested/resolved capabilities from the receipt, or unknown}

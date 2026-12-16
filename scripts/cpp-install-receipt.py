@@ -567,9 +567,48 @@ def write(path: Path, data: dict) -> None:
             temporary.unlink(missing_ok=True)
 
 
+# The harness capabilities /cpp:status reports one by one (#2111 review), each
+# with its optional status step and the step that installs its managed files.
+HARNESS_REPORT = {
+    "codex": (None, None), "qwen": ("qwen-status", "qwen-skills"), "gemma": ("gemma-status", None),
+    "antigravity": ("agy-status", "agy-skills"), "copilot": ("copilot-status", None),
+}
+
+
+def harness_lines(data: dict) -> list[str]:
+    """One `CPP_INSTALL_HARNESS: <cap> <state> managed=<yes|no|n/a>` line per
+    harness, from a VALIDATED receipt: unselected, absent (probe-confirmed),
+    verified (its status step passed), skipped (its status step was skipped or
+    declined), present (CLI recorded, no status step), or unknown. `managed`
+    says whether its CPP-managed files were recorded installed, which is what
+    a drift check may expect even when the CLI is absent (skills-only)."""
+    rows = {item["step"]: item["outcome"] for item in data["steps"]}
+    absent = set(absent_capabilities(data))
+    lines = []
+    for cap, (status_step, managed_step) in HARNESS_REPORT.items():
+        cli = HARNESS_STEP[cap]
+        if cap not in data["selected"]["capabilities"]:
+            state = "unselected"
+        elif cap in absent:
+            state = "absent"
+        elif status_step is not None and rows.get(status_step) in {"installed", "already"}:
+            state = "verified"
+        elif status_step is not None and rows.get(status_step) in {"skipped", "declined"}:
+            state = "skipped"
+        elif rows.get(cli) in {"installed", "already"}:
+            state = "present"
+        else:
+            state = "unknown"
+        managed = "n/a" if managed_step is None else (
+            "yes" if rows.get(managed_step) in {"installed", "already"} else "no")
+        lines.append(f"CPP_INSTALL_HARNESS: {cap} {state} managed={managed}")
+    return lines
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=("write", "summary", "status", "host-ci-outcome", "plan", "section"))
+    parser.add_argument("command", choices=("write", "summary", "status", "host-ci-outcome", "plan", "section",
+                                            "harness"))
     parser.add_argument("--project-dir", type=Path, default=Path.cwd())
     parser.add_argument("--cpp-dir", type=Path, default=Path(__file__).resolve().parents[1])
     parser.add_argument("--revision", help="explicit CPP revision (otherwise read local checkout HEAD)")
@@ -599,6 +638,14 @@ def main() -> int:
                 raise ValueError("observed exit status required")
             print(json.dumps(host_ci_results(sys.stdin.read(), args.exit_code, json.loads(args.steps_json))))
             return 0
+        if args.command == "harness":
+            try:
+                data = validate(json.loads(path.read_text()))
+            except FileNotFoundError:
+                print("CPP_INSTALL_HARNESS: unknown - no receipt")
+                return 1
+            print("\n".join(harness_lines(data)))
+            return 0
         current = revision(args)
         if args.command == "write":
             if (args.profile is None or (args.tier is None and args.capabilities is None and args.preset is None)
@@ -617,6 +664,8 @@ def main() -> int:
             print("CPP_INSTALL_HOST_CI: unverified - observation metadata invalid")
         elif args.command in {"plan", "section"}:
             print("CPP_INSTALL_SELECTION: invalid capability selection or section")
+        elif args.command == "harness":
+            print("CPP_INSTALL_HARNESS: unknown - unreadable or invalid receipt")
         else:
             print("CPP_INSTALL_RECEIPT: unverified - CPP revision unavailable or receipt could not be examined")
         return 1

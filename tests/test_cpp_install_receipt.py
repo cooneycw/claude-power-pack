@@ -613,3 +613,86 @@ def test_a_current_receipt_missing_its_cli_observation_is_incomplete(tmp_path):
     assert rows["agy-cli"] == "unverified"
     result = run(project, "status")
     assert result.returncode == 1 and "CPP_INSTALL_RECEIPT: receipt incomplete" in result.stdout
+
+
+def _no_harness_path(tmp_path):
+    """A PATH with python3 but none of the harness CLIs, so an absent claim is confirmed."""
+    bin_dir = tmp_path / "nobin"
+    bin_dir.mkdir(exist_ok=True)
+    (bin_dir / "python3").symlink_to(sys.executable)
+    return str(bin_dir)
+
+
+def _write_with_env(project, capabilities, steps, env):
+    return subprocess.run(  # binary-guard: allow explicit --revision bypasses git
+        [sys.executable, str(HELPER), "write", "--project-dir", str(project), "--revision", REVISION,
+         "--capabilities", json.dumps(capabilities), "--profile", "Standard",
+         "--offered-steps", json.dumps([s["step"] for s in steps])],
+        input=json.dumps(steps), env=env, capture_output=True, text=True, timeout=30,
+    )
+
+
+BASE_STEPS = [{"step": "commands", "outcome": "installed"}, {"step": "stash-guard", "outcome": "already"}]
+SCRIPT_STEPS = [{"step": "scripts", "outcome": "installed"}, {"step": "permission-profile", "outcome": "installed"}]
+
+
+@pytest.mark.parametrize(("name", "capabilities", "extra", "expected"), [
+    ("copilot-verified", ["copilot"], [{"step": "copilot-gateway", "outcome": "already"},
+                                       {"step": "copilot-status", "outcome": "installed"}],
+     {"copilot": "verified managed=n/a", "antigravity": "unselected managed=no"}),
+    ("copilot-skipped", ["copilot"], [{"step": "copilot-gateway", "outcome": "already"},
+                                      {"step": "copilot-status", "outcome": "skipped"}],
+     {"copilot": "skipped managed=n/a"}),
+    ("copilot-absent", ["copilot"], [{"step": "copilot-gateway", "outcome": "absent"},
+                                     {"step": "copilot-status", "outcome": "skipped"}],
+     {"copilot": "absent managed=n/a"}),
+    ("agy-absent", ["antigravity"], [{"step": "agy-cli", "outcome": "absent"},
+                                     {"step": "agy-skills", "outcome": "skipped"},
+                                     {"step": "agy-global-rules", "outcome": "skipped"}],
+     {"antigravity": "absent managed=no", "copilot": "unselected managed=n/a"}),
+    ("agy-absent-skills-only", ["antigravity"], [{"step": "agy-cli", "outcome": "absent"},
+                                                 {"step": "agy-skills", "outcome": "installed"},
+                                                 {"step": "agy-global-rules", "outcome": "installed"}],
+     {"antigravity": "absent managed=yes"}),
+    ("agy-present-no-status", ["antigravity"], [{"step": "agy-cli", "outcome": "already"},
+                                                {"step": "agy-skills", "outcome": "installed"},
+                                                {"step": "agy-global-rules", "outcome": "installed"}],
+     {"antigravity": "present managed=yes"}),
+])
+def test_harness_lines_distinguish_each_recorded_state(tmp_path, name, capabilities, extra, expected):
+    """#2111 review: /cpp:status reads these lines; one aggregate verdict could not tell them apart."""
+    steps = BASE_STEPS + (SCRIPT_STEPS if "copilot" in capabilities else []) + extra
+    env = dict(os.environ, PATH=_no_harness_path(tmp_path))
+    project = tmp_path / "project"
+    assert _write_with_env(project, capabilities, steps, env).returncode == 0
+    out = subprocess.run(  # binary-guard: allow runs the repo helper with sys.executable
+        [sys.executable, str(HELPER), "harness", "--project-dir", str(project)],
+        capture_output=True, text=True, timeout=10,
+    ).stdout.splitlines()
+    got = {line.split()[1]: " ".join(line.split()[2:]) for line in out}
+    assert set(got) == {"codex", "qwen", "gemma", "antigravity", "copilot"}
+    for cap, value in expected.items():
+        assert got[cap] == value, (cap, got)
+
+
+STATUS_DOC = ROOT / ".claude/commands/cpp/status.md"
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="bash not on PATH")
+@pytest.mark.parametrize(("skills", "selected"), [("skipped", "auto"), ("installed", "yes")])
+def test_status_drift_selection_skips_a_supported_agy_absence(tmp_path, skills, selected):
+    """Step 8b: absent agy with nothing managed installed expects no managed files (not drift);
+    skills-only, where the skills WERE installed, still expects them."""
+    text = STATUS_DOC.read_text()
+    block = "AGY_SELECTED=auto" + text.split("AGY_SELECTED=auto", 1)[1].split("# CPP_STATUS_HARNESS_SELECTED_END", 1)[0]
+    project = tmp_path / "project"
+    steps = BASE_STEPS + [{"step": "agy-cli", "outcome": "absent"}, {"step": "agy-skills", "outcome": skills},
+                          {"step": "agy-global-rules", "outcome": skills}]
+    env = dict(os.environ, PATH=_no_harness_path(tmp_path) + os.pathsep + "/usr/bin" + os.pathsep + "/bin")
+    assert shutil.which("agy", path=env["PATH"]) is None, "precondition: agy must be absent"
+    assert _write_with_env(project, ["antigravity"], steps, env).returncode == 0
+    result = subprocess.run(  # binary-guard: allow skipif guards bash
+        ["bash", "-c", block + '\nprintf "AGY_SELECTED=%s\\n" "$AGY_SELECTED"'],
+        cwd=project, env=dict(env, CPP_DIR=str(ROOT)), capture_output=True, text=True, timeout=30,
+    )
+    assert f"AGY_SELECTED={selected}" in result.stdout, result.stdout + result.stderr
