@@ -13,6 +13,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from tests.isolated_env import ISOLATED_PATH
 from tests.negative_control_structure import assert_structure
 from tests.test_cpp_init_mcp_registration import initialize_mcp
 
@@ -762,7 +763,7 @@ def test_status_drift_selection_skips_a_supported_agy_absence(tmp_path, skills, 
                                          {"step": "agy-global-rules", "outcome": skills}]
     env = {k: v for k, v in os.environ.items()
            if k not in ("CPP_INSTALL_DRIFT_AGY_SELECTED", "CPP_INSTALL_DRIFT_QWEN_SELECTED")}
-    env.update(PATH=_no_harness_path(tmp_path) + os.pathsep + "/usr/bin" + os.pathsep + "/bin", HOME=str(home))
+    env.update(PATH=_no_harness_path(tmp_path) + os.pathsep + ISOLATED_PATH, HOME=str(home))
     assert shutil.which("agy", path=env["PATH"]) is None, "precondition: agy must be absent"
     assert _write_with_env(project, ["antigravity"], steps, env).returncode == 0
     result = subprocess.run(  # binary-guard: allow skipif guards bash
@@ -938,3 +939,36 @@ def test_the_pre_2111_reader_refuses_a_preset_8_receipt_missing_only_agy_cli(tmp
     result = run(project, "status")
     assert result.returncode == 1
     assert "unreadable or invalid receipt" in result.stdout, result.stdout
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git required to stage a CI-shaped toolchain")
+@pytest.mark.parametrize("git_staged", [True, False], ids=["ci-bin-git", "no-git"])
+def test_writer_resolves_the_revision_under_a_ci_shaped_path(tmp_path, git_staged):
+    """#2111 pass 4 HIGH: CI's image has no system git; .woodpecker.yml stages one in .ci-bin. A fixture
+    PATH must carry that staged directory, and the real writer then resolves the checkout revision
+    from it. Without git on PATH the writer cannot, which is what the old /usr/bin:/bin fixtures hit."""
+    tools = tmp_path / "tools"
+    tools.mkdir()
+    (tools / "python3").symlink_to(sys.executable)
+    ci_bin = tmp_path / ".ci-bin"
+    ci_bin.mkdir()
+    if git_staged:
+        (ci_bin / "git").symlink_to(shutil.which("git"))
+    path = os.pathsep.join([str(tools), str(ci_bin)])
+    assert (shutil.which("git", path=path) is not None) is git_staged, "precondition: git only where staged"
+    assert shutil.which("python3", path=path) == str(tools / "python3")
+    project = tmp_path / "project"
+    steps = BASE_STEPS + SCRIPT_STEPS + [{"step": "copilot-gateway", "outcome": "already"}]
+    write = subprocess.run(  # binary-guard: allow runs the repo helper with sys.executable only
+        [sys.executable, str(HELPER), "write", "--project-dir", str(project), "--cpp-dir", str(ROOT),
+         "--capabilities", '["copilot"]', "--profile", "Standard",
+         "--offered-steps", json.dumps([s["step"] for s in steps])],
+        input=json.dumps(steps), env=dict(os.environ, PATH=path), capture_output=True, text=True, timeout=30,
+    )
+    head = subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
+    if git_staged:
+        assert write.returncode == 0, write.stdout + write.stderr
+        receipt = json.loads((project / ".claude/cpp-install.json").read_text())
+        assert receipt["cpp_revision"] == head
+    else:
+        assert write.returncode != 0 and not (project / ".claude/cpp-install.json").exists(), write.stdout

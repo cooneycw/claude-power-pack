@@ -14,6 +14,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.isolated_env import ISOLATED_PATH, stage_python3
 from tests.test_copilot import fake_gateway  # noqa: F401,F811 - pytest fixture
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -108,7 +109,7 @@ def test_present_harness_reports_its_version_and_survives_undecodable_output(tmp
     bad.write_bytes(b"#!/bin/sh\nprintf '\\377\\376 qwen\\n'\n")
     bad.chmod(0o755)
     env = hermetic_env(tmp_path, bin_dir)
-    env["PATH"] = f"{bin_dir}{os.pathsep}/usr/bin{os.pathsep}/bin"
+    env["PATH"] = f"{bin_dir}{os.pathsep}{ISOLATED_PATH}"
     assert probe(env, "detect", "codex").stdout.splitlines()[0] == "HARNESS_PROBE: present codex codex 9.8.7"
     result = probe(env, "detect", "qwen")
     assert result.returncode == 0, result.stderr
@@ -337,7 +338,8 @@ def test_step_3c_writes_agy_mcp_only_for_a_present_cli_or_explicit_skills_only(t
             fake.chmod(0o644)
     if config_dir:
         (home / ".gemini/config").mkdir(parents=True)
-    path = f"{bin_dir}{os.pathsep}/usr/bin{os.pathsep}/bin"
+    stage_python3(bin_dir)
+    path = f"{bin_dir}{os.pathsep}{ISOLATED_PATH}"
     on_path = shutil.which("agy", path=path)
     assert (on_path is not None) is (agy == "executable"), "precondition: agy executability on PATH"
     if agy == "probe-fails":
@@ -459,7 +461,7 @@ def test_agy_version_uses_the_agy_run_child_env_and_only_a_recognised_token(tmp_
     record = tmp_path / "agy-record"
     _recording_agy(bin_dir, record, stdout)
     env = hermetic_env(tmp_path, bin_dir, CPP_PROBE_SECRET=SECRET_CANARY, AGY_CLI_DISABLE_AUTO_UPDATE="false")
-    env["PATH"] = f"{bin_dir}{os.pathsep}/usr/bin{os.pathsep}/bin"
+    env["PATH"] = f"{bin_dir}{os.pathsep}{ISOLATED_PATH}"
     result = probe(env, "detect", "agy")
     assert result.returncode == 0, result.stderr
     assert result.stdout.splitlines()[0] == f"HARNESS_PROBE: present agy {shown}"
@@ -526,7 +528,7 @@ def test_copilot_block_hands_off_through_step_7_into_the_receipt(tmp_path, fake_
     env["ANTHROPIC_AUTH_TOKEN"] = fake_gateway["environment"]["ANTHROPIC_AUTH_TOKEN"]
     if case == "absent":
         del env["ANTHROPIC_AUTH_TOKEN"]
-    env["PATH"] = f"{env['PATH']}{os.pathsep}/usr/bin{os.pathsep}/bin"
+    env["PATH"] = f"{env['PATH']}{os.pathsep}{ISOLATED_PATH}"
     project = tmp_path / "project"
     project.mkdir()
     base = [{"step": s, "outcome": "installed", "exit_code": 0}
@@ -567,7 +569,7 @@ def test_agy_version_survives_a_relative_path_entry(tmp_path):
     bin_dir = tmp_path / "bin"
     _recording_agy(bin_dir, tmp_path / "rec", "1.5.30\n")
     env = hermetic_env(tmp_path, bin_dir)
-    env["PATH"] = f"bin{os.pathsep}/usr/bin{os.pathsep}/bin"
+    env["PATH"] = f"bin{os.pathsep}{ISOLATED_PATH}"
     assert env["PATH"].split(os.pathsep)[0] == "bin" and (tmp_path / "bin/agy").is_file(), \
         "precondition: agy is reachable only through a relative PATH entry"
     result = subprocess.run(  # binary-guard: allow runs the repo probe with sys.executable only
