@@ -218,7 +218,9 @@ def offered_steps(raw: object, tier: int) -> list[str]:
         raise ValueError("offered step population required")
     values = json.loads(raw)
     if (not isinstance(values, list) or any(not isinstance(step, str) or step not in STEPS for step in values)
-            or len(set(values)) != len(values)):
+            or len(set(values)) != len(values)
+            # No historical tier offered a #2111 harness step; the tier interface keeps its population.
+            or STEPS_ADDED_IN_2111 & set(values)):
         raise ValueError("offered step population invalid")
     return list(dict.fromkeys([*required_steps(tier), *values]))
 
@@ -485,7 +487,9 @@ def validate(data: object) -> dict:
     if plan is not None and pre_2111_population(data):
         required = [step for step in required if step != "agy-cli"]
     if (not set(required) <= set(offered)
-            or (plan is not None and not set(offered) <= set(plan["allowed_steps"]))):
+            or (plan is not None and not set(offered) <= set(plan["allowed_steps"]))
+            # A tier (schema-1) selection never owns a #2111 harness step.
+            or (plan is None and STEPS_ADDED_IN_2111 & set(offered))):
         raise ValueError("receipt offered population invalid")
     if not isinstance(data["steps"], list) or not data["steps"]:
         raise ValueError("receipt outcomes absent")

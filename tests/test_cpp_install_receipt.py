@@ -994,3 +994,32 @@ def test_harness_state_never_claims_more_than_the_cli_row_supports(tmp_path, gat
     assert write.returncode == 0, write.stdout + write.stderr
     got = {line.split()[1]: line.split()[2] for line in _harness_out(project)}
     assert got["copilot"] == expected, got
+
+
+@pytest.mark.parametrize("extra", [
+    [{"step": "copilot-gateway", "outcome": "absent"}, {"step": "copilot-status", "outcome": "skipped"}],
+    [{"step": "agy-cli", "outcome": "already"}],
+    [{"step": "agy-status", "outcome": "skipped"}],
+], ids=["copilot", "agy-cli", "agy-status"])
+def test_tier_receipts_refuse_the_new_harness_steps(tmp_path, extra):
+    """#2111 pass 4 MEDIUM (4): no historical tier selected Copilot or the new AGY CLI steps, so the
+    schema-1 tier interface refuses them at write and a planted tier receipt carrying them is invalid."""
+    data = [{"step": "commands", "outcome": "installed"}, {"step": "stash-guard", "outcome": "already"},
+            {"step": "scripts", "outcome": "installed"}, {"step": "permission-profile", "outcome": "installed"}]
+    write = run(tmp_path / "w", "write", "--tier", "2", "--profile", "Standard", data=data + extra)
+    assert write.returncode != 0 and not (tmp_path / "w/.claude/cpp-install.json").exists(), write.stdout
+    ok = run(tmp_path / "p", "write", "--tier", "2", "--profile", "Standard", data=data)
+    assert ok.returncode == 0, ok.stdout
+    path = tmp_path / "p/.claude/cpp-install.json"
+    receipt = json.loads(path.read_text())
+    assert receipt["schema"] == 1, "precondition: a genuine tier receipt"
+    template = receipt["steps"][0]
+    for row in extra:
+        receipt["offered_steps"].append(row["step"])
+        receipt["steps"].append({**template, "step": row["step"], "outcome": row["outcome"],
+                                 "exit_code": None, "user_scope": []})
+        if row["outcome"] == "absent":
+            receipt["steps"][-1]["probe"] = "HARNESS_PROBE: absent copilot-gateway"
+    path.write_text(json.dumps(receipt))
+    status = run(tmp_path / "p", "status")
+    assert status.returncode == 1 and "unreadable or invalid receipt" in status.stdout, status.stdout
