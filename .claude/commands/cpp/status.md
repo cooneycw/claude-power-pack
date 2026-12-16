@@ -42,12 +42,17 @@ Last line is the verdict: `current` (`[x]`), `behind N` (`[~]`, suggest `/cpp:up
 ## Step 1c: Read this project's install receipt
 
 ```bash
+# CPP_STATUS_RECEIPT_BEGIN
 if [ -n "$CPP_DIR" ]; then
   python3 "$CPP_DIR/scripts/cpp-install-receipt.py" status --project-dir "$PWD" --cpp-dir "$CPP_DIR"
+  CPP_RECEIPT_RC=$?
+  # The harness lines are informational; the block keeps the status verdict's exit code.
   python3 "$CPP_DIR/scripts/cpp-install-receipt.py" harness --project-dir "$PWD"
+  (exit "$CPP_RECEIPT_RC")
 else
   echo "CPP_INSTALL_RECEIPT: unverified - CPP checkout unavailable"
 fi
+# CPP_STATUS_RECEIPT_END
 ```
 
 Each `CPP_INSTALL_HARNESS: <cap> <state> managed=...` line gives that harness's recorded state - `unselected`, `absent` (probe-confirmed, a supported install), `failed` (its CLI/gateway row is FAILED or unverified), `verified`, `skipped`, `present` or `unknown` - and is reported as is in the summary rows. Report the receipt verdict verbatim and separately from live checks (read-only status never rewrites it): `no receipt` (suggest `/cpp:init`), `unreadable or invalid receipt`, `receipt says failed`, `receipt stale (CPP revision differs)` (retain alongside other outcomes), or `receipt incomplete`/`receipt complete` (recorded outcomes only, not live connectivity). Keep the receipt verdict in the final summary alongside live probes.

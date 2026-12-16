@@ -853,3 +853,34 @@ def test_a_writer_marker_on_a_schema_1_or_with_another_value_is_refused(tmp_path
     for bad in ({**data, "writer": "1999"}, {**data, "schema": 1, "writer": data["writer"]}):
         with pytest.raises(ValueError):
             module.validate(bad)
+
+
+@pytest.mark.skipif(shutil.which("bash") is None or shutil.which("git") is None, reason="bash and git required")
+@pytest.mark.parametrize(("case", "expected_rc"), [("complete", 0), ("failed", 1), ("incomplete", 1),
+                                                   ("stale", 1)])
+def test_status_step_1c_keeps_the_receipt_verdict_exit_code(tmp_path, case, expected_rc):
+    """#2111 pass 3 M2: Step 1c prints the harness lines after the status verdict, but the block
+    exits with the verdict's code - a failed, incomplete or stale receipt never reads as success."""
+    text = STATUS_DOC.read_text()
+    block = text.split("# CPP_STATUS_RECEIPT_BEGIN", 1)[1].split("# CPP_STATUS_RECEIPT_END", 1)[0]
+    head = subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
+    steps = BASE_STEPS + [{"step": "copilot-gateway", "outcome": "already"}] + SCRIPT_STEPS
+    if case == "failed":
+        steps = [dict(s, outcome="FAILED", exit_code=1) if s["step"] == "scripts" else s for s in steps]
+    elif case == "incomplete":
+        steps = [s for s in steps if s["step"] != "scripts"]
+    project = tmp_path / "project"
+    write = subprocess.run(  # binary-guard: allow explicit --revision bypasses git
+        [sys.executable, str(HELPER), "write", "--project-dir", str(project),
+         "--revision", "b" * 40 if case == "stale" else head, "--capabilities", '["copilot"]',
+         "--profile", "Standard", "--offered-steps", json.dumps([s["step"] for s in BASE_STEPS + SCRIPT_STEPS]
+                                                               + ["copilot-gateway"])],
+        input=json.dumps(steps), capture_output=True, text=True, timeout=30,
+    )
+    assert write.returncode == 0, write.stdout + write.stderr
+    result = subprocess.run(  # binary-guard: allow skipif guards bash
+        ["bash", "-c", block], cwd=project, env=dict(os.environ, CPP_DIR=str(ROOT)),
+        capture_output=True, text=True, timeout=30,
+    )
+    assert result.returncode == expected_rc, result.stdout + result.stderr
+    assert "CPP_INSTALL_HARNESS: copilot " in result.stdout, "the harness lines are still printed"
