@@ -876,12 +876,14 @@ def test_source_observation_catches_mode_dir_untracked_and_git_metadata_writes(r
                     "session_id": "11111111-2222-3333-4444-555555555555",
                     "message": {
                         "role": "user",
-                        "content": [{"type": "tool_result", "tool_use_id": "u1", "content": "ok"}],
+                        "content": [
+                            {"type": "tool_result", "tool_use_id": "u1", "is_error": "false", "content": "ok"}
+                        ],
                     },
                 },
                 RES_OK,
             ),
-            "missing or invalid boolean is_error",
+            "invalid boolean is_error",
         ),
         (
             _stream(
@@ -1268,6 +1270,33 @@ def test_validate_packet_rejects_duplicate_or_non_contiguous_tool_steps(bad_tool
         claude_run.validate_packet(pkt)
 
 
+@pytest.mark.skipif(shutil.which("git") is None, reason="run-case.py builds its fixture repo with git")
+@pytest.mark.parametrize(
+    ("mutation", "verdict"),
+    [("intact", "GOOD"), ("retyped-system", "ERROR"), ("removed", "ERROR")],
+)
+def test_rate_limit_control_witness_counts_only_emitted_rate_limit_frames(tmp_path, mutation, verdict):
+    """#2105 pass 3: the positive rate-limit case is GOOD only when a frame was emitted AS
+    rate_limit_event; the same case with its frame retyped to system or removed is ERROR."""
+    run_case = ROOT / "controls" / "claude-run" / "run-case.py"
+    source = ROOT / "controls" / "claude-run" / "cases" / "good-rate-limit-event" / "case.fixture"
+    case = json.loads(source.read_text())
+    assert case["expect_rate_limit_events"] == 1 and len(case["scenario"]["rate_limit_events"]) == 1
+    if mutation == "retyped-system":
+        case["scenario"]["rate_limit_events"][0]["type"] = "system"
+    elif mutation == "removed":
+        case["scenario"]["rate_limit_events"] = []
+    case_dir = tmp_path / "case"
+    case_dir.mkdir()
+    (case_dir / "case.fixture").write_text(json.dumps(case))
+    res = subprocess.run(  # binary-guard: allow skipif guards git; the runner is sys.executable
+        [sys.executable, "-O", str(run_case), str(case_dir), str(ROOT / "scripts" / "claude-run.py")],
+        cwd=ROOT, text=True, capture_output=True,
+        env=dict(os.environ, PYTHONOPTIMIZE="1"), check=False, timeout=120,
+    )
+    assert f"CLAUDE_RUN_CONTROL: {verdict}" in res.stdout, res.stdout + res.stderr[-1000:]
+
+
 @pytest.mark.parametrize("tamper_field", ["source_root", "network_true"])
 def test_control_runner_good_pins_source_root_command_and_network(tmp_path, tamper_field):
     """P2-F9 & P3-F6 (#2061): baseline fixture returns GOOD; altered source.root or network=True returns ERROR."""
@@ -1485,6 +1514,264 @@ def test_parse_stream_accepts_valid_input_text_user_block():
     assert facts["model"] == "claude/claude-sonnet-4-6"
 
 
+@pytest.mark.parametrize(("tool", "violates"), [("Read", False), ("Bash", True)])
+def test_parse_stream_omitted_tool_result_is_error_defaults_to_done(tool, violates):
+    """#2105: live claude 2.1.322 omits is_error on successful tool_result blocks; defaults to DONE.
+
+    The parser's own output feeds stream_violations, so an omitted flag on a
+    disallowed tool must still read as a completed (violating) call.
+    """
+    raw = _stream(
+        INIT,
+        {
+            **ASST_OK,
+            "message": {
+                "role": "assistant",
+                "model": "claude-sonnet-4-6",
+                "content": [{"type": "tool_use", "id": "u1", "name": tool, "input": {}}],
+            },
+        },
+        {
+            "type": "user",
+            "session_id": "11111111-2222-3333-4444-555555555555",
+            "message": {
+                "role": "user",
+                "content": [{"type": "tool_result", "tool_use_id": "u1", "content": "ok"}],
+            },
+        },
+        ASST_OK,
+        RES_OK,
+    )
+    facts = claude_run.parse_stream(raw)
+    assert facts["tools"] == [{"name": tool, "state": "DONE", "step": 0}]
+    assert bool(claude_run.stream_violations(facts["tools"], allow_network=False)) is violates
+
+
+def test_parse_stream_accepts_valid_rate_limit_event():
+    """#2105: live claude 2.1.322 emits rate_limit_event before result; accept valid schema."""
+    raw = _stream(
+        INIT,
+        ASST_OK,
+        {
+            "type": "rate_limit_event",
+            "rate_limit_info": {
+                "status": "allowed", "resetsAt": 1799999999, "rateLimitType": "five_hour",
+                "overageStatus": "rejected", "overageDisabledReason": "org_level_disabled",
+                "isUsingOverage": False,
+                "unifiedWindows": {"seven_day": {"utilization": 0.25, "resetsAt": 1799999999, "status": "allowed"}},
+            },
+            "session_id": "11111111-2222-3333-4444-555555555555",
+            "uuid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+        },
+        RES_OK,
+    )
+    facts = claude_run.parse_stream(raw)
+    assert facts["model"] == "claude/claude-sonnet-4-6"
+    assert facts["session_id"] == "11111111-2222-3333-4444-555555555555"
+
+
+@pytest.mark.parametrize(
+    ("bad_event", "secret_marker"),
+    [
+        (
+            {
+                "type": "rate_limit_event",
+                "rate_limit_info": {"status": "RL-SECRET-MISMATCH"},
+                "session_id": "99999999-2222-3333-4444-555555555555",
+                "uuid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+            },
+            "RL-SECRET-MISMATCH",
+        ),
+        (
+            {
+                "type": "rate_limit_event",
+                "rate_limit_info": "RL-SECRET-NON-DICT",
+                "session_id": "11111111-2222-3333-4444-555555555555",
+                "uuid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+            },
+            "RL-SECRET-NON-DICT",
+        ),
+        (
+            {
+                "type": "rate_limit_event",
+                "session_id": "11111111-2222-3333-4444-555555555555",
+                "uuid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+            },
+            None,
+        ),
+        (
+            {
+                "type": "rate_limit_event",
+                "rate_limit_info": {"status": "RL-SECRET-BAD-UUID"},
+                "session_id": "11111111-2222-3333-4444-555555555555",
+                "uuid": "",
+            },
+            "RL-SECRET-BAD-UUID",
+        ),
+        (
+            {
+                "type": "rate_limit_event",
+                "rate_limit_info": {"status": "RL-SECRET-TOOL"},
+                "session_id": "11111111-2222-3333-4444-555555555555",
+                "uuid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+                "message": {"role": "assistant", "content": [{"type": "tool_use", "name": "Bash"}]},
+            },
+            "RL-SECRET-TOOL",
+        ),
+        (
+            {
+                "type": "rate_limit_event",
+                "rate_limit_info": {"status": "RL-SECRET-EXTRA"},
+                "session_id": "11111111-2222-3333-4444-555555555555",
+                "uuid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+                "content": [{"type": "text", "text": "smuggled"}],
+            },
+            "RL-SECRET-EXTRA",
+        ),
+        (
+            {
+                "type": "rate_limit_event",
+                "rate_limit_info": {"status": "RL-SECRET-NO-UUID"},
+                "session_id": "11111111-2222-3333-4444-555555555555",
+            },
+            "RL-SECRET-NO-UUID",
+        ),
+        (
+            {
+                "type": "rate_limit_event",
+                "rate_limit_info": {"content": [{"type": "text", "text": "RL-SECRET-NESTED-CONTENT"}]},
+                "session_id": "11111111-2222-3333-4444-555555555555",
+                "uuid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+            },
+            "RL-SECRET-NESTED-CONTENT",
+        ),
+        (
+            {
+                "type": "rate_limit_event",
+                "rate_limit_info": {"status": "allowed", "unifiedWindows": {"w": {
+                    "message": {"role": "assistant", "content": "RL-SECRET-NESTED-TOOL"}}}},
+                "session_id": "11111111-2222-3333-4444-555555555555",
+                "uuid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+            },
+            "RL-SECRET-NESTED-TOOL",
+        ),
+        (
+            {
+                "type": "rate_limit_event",
+                "rate_limit_info": {"status": "allowed", "windows": ["RL-SECRET-LIST"]},
+                "session_id": "11111111-2222-3333-4444-555555555555",
+                "uuid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+            },
+            "RL-SECRET-LIST",
+        ),
+        (
+            {
+                "type": "rate_limit_event",
+                "rate_limit_info": {"a": {"b": {"c": {"status": "RL-SECRET-TOO-DEEP"}}}},
+                "session_id": "11111111-2222-3333-4444-555555555555",
+                "uuid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+            },
+            "RL-SECRET-TOO-DEEP",
+        ),
+    ],
+)
+def test_parse_stream_refuses_malformed_or_smuggled_rate_limit_event(bad_event, secret_marker):
+    """#2105: malformed/mismatched/payload-bearing rate_limit_event fails closed without echoing raw info."""
+    raw = _stream(INIT, ASST_OK, bad_event, RES_OK)
+    with pytest.raises(claude_run.Refused) as exc:
+        claude_run.parse_stream(raw)
+    if secret_marker is not None:
+        assert secret_marker not in str(exc.value)
+
+
+def _rate_limit_stream(info):
+    return _stream(INIT, ASST_OK, {
+        "type": "rate_limit_event", "rate_limit_info": info,
+        "session_id": "11111111-2222-3333-4444-555555555555",
+        "uuid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+    }, RES_OK)
+
+
+@pytest.mark.parametrize(
+    "info",
+    [
+        {"status": "allowed", "content": "RL-SECRET-CONTENT"},
+        {"status": "allowed", "thinking": "RL-SECRET-THINKING"},
+        {"status": "allowed", "data": "RL-SECRET-DATA"},
+        {"status": "allowed", "unreviewedField": "RL-SECRET-UNNAMED"},
+        {"status": "allowed", "unifiedWindows": {"w": {"tool_result": "RL-SECRET-NESTED"}}},
+        {"status": "RL-SECRET text with spaces"},
+        {"status": "allowed", "RL-SECRET key": 1},
+    ],
+)
+def test_rate_limit_info_refuses_text_outside_named_status_keys(info):
+    """#2105 pass 2: each case is otherwise valid metadata, so only the shape allowlist can refuse it."""
+    with pytest.raises(claude_run.Refused) as exc:
+        claude_run.parse_stream(_rate_limit_stream(info))
+    assert "malformed rate_limit_info" in str(exc.value)
+    assert "RL-SECRET" not in str(exc.value)
+
+
+def test_parse_stream_refuses_an_unknown_event_type():
+    """#2105 pass 3 red case: widening the allow-list to rate_limit_event admits nothing else."""
+    raw = _stream(INIT, ASST_OK, {"type": "unknown_event", "session_id": "11111111-2222-3333-4444-555555555555"},
+                  RES_OK)
+    with pytest.raises(claude_run.Refused, match="unrecognised event"):
+        claude_run.parse_stream(raw)
+
+
+def test_parse_stream_refuses_a_whitespace_rate_limit_uuid():
+    raw = _stream(INIT, ASST_OK, {
+        "type": "rate_limit_event", "rate_limit_info": {"status": "allowed"},
+        "session_id": "11111111-2222-3333-4444-555555555555", "uuid": "   ",
+    }, RES_OK)
+    with pytest.raises(claude_run.Refused, match="malformed uuid"):
+        claude_run.parse_stream(raw)
+
+
+def test_rate_limit_info_nests_only_under_the_named_window_container():
+    """#2105 pass 3/4: the same token leaf is accepted one window deep under unifiedWindows and
+    refused one level deeper, so only the window shape separates the two."""
+    claude_run.parse_stream(_rate_limit_stream({"unifiedWindows": {"w": {"status": "allowed"}}}))
+    with pytest.raises(claude_run.Refused) as exc:
+        claude_run.parse_stream(_rate_limit_stream({"unifiedWindows": {"w": {"x": {"status": "allowed"}}}}))
+    assert "malformed rate_limit_info" in str(exc.value)
+
+
+@pytest.mark.parametrize("info", [
+    {"tool_result": {"content": {"status": "RL-SECRET"}}},
+    {"message": {"content": {"status": "RL-SECRET"}}},
+    {"a": {"b": {"status": "allowed"}}},
+    {"unifiedWindows": {"w": {"status": "allowed"}}, "windows": {"w": {"status": "allowed"}}},
+    {"unifiedWindows": {"w": "allowed"}},
+], ids=["tool-result-container", "message-container", "unnamed-container", "second-container",
+        "window-not-a-dict"])
+def test_rate_limit_info_refuses_containers_outside_the_window_allowlist(info):
+    """#2105 pass 4 MEDIUM: an otherwise valid status token inside a payload-shaped container is
+    refused, because only unifiedWindows.<window> may nest - no reserved key is named."""
+    with pytest.raises(claude_run.Refused) as exc:
+        claude_run.parse_stream(_rate_limit_stream(info))
+    assert "malformed rate_limit_info" in str(exc.value)
+
+
+def test_rate_limit_info_accepts_the_live_2_1_322_shape():
+    """The shape recorded from a live claude 2.1.322 run (types only; values are fixture tokens)."""
+    info = {"status": "allowed", "resetsAt": 1700000000, "rateLimitType": "seven_day",
+            "overageStatus": "rejected", "overageDisabledReason": "org_level_disabled",
+            "isUsingOverage": False,
+            "unifiedWindows": {"seven_day": {"utilization": 0.42, "resetsAt": 1700000000, "status": "allowed"}}}
+    facts = claude_run.parse_stream(_rate_limit_stream(info))
+    assert facts["session_id"] == "11111111-2222-3333-4444-555555555555"
+
+
+def test_rate_limit_info_tolerates_new_numeric_and_boolean_fields():
+    """A CLI that adds a counter or flag is not refused; only text is held to the status keys."""
+    info = {"status": "allowed", "newCounter": 3, "newRatio": 0.5, "newFlag": True, "newNull": None,
+            "unifiedWindows": {"one_day": {"utilization": 0.1, "status": "allowed_warning"}}}
+    facts = claude_run.parse_stream(_rate_limit_stream(info))
+    assert facts["session_id"] == "11111111-2222-3333-4444-555555555555"
+
+
 def test_dot_git_fixture_file_does_not_hide_subdir_mode_change(repo, tmp_path):
     """P4-F1 (#2061): arbitrary .git fixture files do not prune directory observation; real nested git repos do."""
     fixture_dir = repo / "fixture_pkg"
@@ -1635,3 +1922,39 @@ def test_unreadable_git_boundary_metadata_fails_closed(repo, tmp_path):
             claude_run.source_fingerprint(repo)
     finally:
         (target_dir / "HEAD").chmod(0o644)
+
+
+# Every key a live or plausible frame could carry, plus the allowed text keys themselves:
+# a dict under ANY of them is refused, so only unifiedWindows may nest (#2105, orchestrator).
+_NON_CONTAINER_KEYS = sorted({
+    "status", "rateLimitType", "overageStatus", "overageDisabledReason", "resetsAt", "isUsingOverage",
+    "content", "message", "tool_result", "tool_use", "thinking", "text", "data", "input", "result",
+    "windows", "unified_windows", "UnifiedWindows", "unifiedwindows", "seven_day", "a", "x",
+})
+
+
+@pytest.mark.parametrize("key", _NON_CONTAINER_KEYS)
+def test_rate_limit_info_refuses_a_nested_container_under_any_other_key(key):
+    """A nested container under any key except the named window container is refused, with an
+    otherwise valid status token inside; the same shape under unifiedWindows is accepted."""
+    assert key != "unifiedWindows", "precondition: the probed key is not the allowed container"
+    nested = {key: {"w": {"status": "allowed"}}}
+    with pytest.raises(claude_run.Refused) as exc:
+        claude_run.parse_stream(_rate_limit_stream(nested))
+    assert "malformed rate_limit_info" in str(exc.value)
+    claude_run.parse_stream(_rate_limit_stream({"unifiedWindows": {"w": {"status": "allowed"}}}))
+
+
+@pytest.mark.parametrize(("refused", "accepted"), [
+    ({"unifiedWindows": {"bad name": {"status": "allowed"}}},
+     {"unifiedWindows": {"bad_name": {"status": "allowed"}}}),
+    ({"unifiedWindows": {"seven_day": 1}},
+     {"unifiedWindows": {"seven_day": {"utilization": 1}}}),
+], ids=["invalid-window-name", "scalar-window"])
+def test_rate_limit_window_names_and_window_objects_are_validated(refused, accepted):
+    """#2105 final-head pass LOW: a window name must be an identifier and a window must be an
+    object of leaves; each refusal has an accepted twin that differs only in that property."""
+    with pytest.raises(claude_run.Refused) as exc:
+        claude_run.parse_stream(_rate_limit_stream(refused))
+    assert "malformed rate_limit_info" in str(exc.value)
+    claude_run.parse_stream(_rate_limit_stream(accepted))

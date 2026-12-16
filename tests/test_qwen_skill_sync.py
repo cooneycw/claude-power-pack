@@ -328,17 +328,20 @@ def test_readonly_verify_never_writes_scratch_into_protected_tmpdir(tmp_path: Pa
     source, revision = clean_checkout(tmp_path)
     out = tmp_path / "qwen-out"
     home = tmp_path / "home"
-    # 1. Seed standalone build output & host install cleanly
-    assert subprocess.run(
+    # 1. Seed standalone build output & host install cleanly. A failed seed
+    # names its reason (issue #2108: CI kept only a truncated exit 4).
+    built = subprocess.run(
         [sys.executable, str(CLI), "--write", "--source-root", str(source),
          "--revision", revision.commit, "--output-root", str(out)],
         capture_output=True, text=True, timeout=120,
-    ).returncode == 0
-    assert subprocess.run(
+    )
+    assert built.returncode == 0, f"qwen-skill-sync --write seed failed: {built.stdout}\n{built.stderr}"
+    seeded = subprocess.run(
         [sys.executable, str(HOST_CLI), "refresh", "--source-root", str(source),
          "--home", str(home), "--select", "qwen", "--json"],
         capture_output=True, text=True, timeout=120,
-    ).returncode == 0
+    )
+    assert seeded.returncode == 0, f"cpp-host-update refresh seed failed: {seeded.stdout}\n{seeded.stderr}"
 
     for label, cmd, boot_dir in (
         (

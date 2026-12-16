@@ -529,7 +529,11 @@ def test_json_output_external_cwd_and_antigravity_adapter_integration(tmp_path: 
 
 
 @pytest.mark.skipif(shutil.which("git") is None, reason="git is required")
-@pytest.mark.timeout(240)
+# Measured bound, a hang guard (issue #2108). CI call durations (s), 2026-12-16:
+# 191.3 on pipeline 4345 (slow runner; suite 26:59), 133.7 on 4340, 107.1 on
+# 4344. 191.3 s used 80% of the former 240 s mark; 300 s is about 1.6x that
+# worst run and 2.8x the 107.1 s of a normal-load run.
+@pytest.mark.timeout(300)
 def test_cpp_host_update_end_to_end_verifies_and_refreshes_antigravity_global_rules(tmp_path: Path) -> None:
     """Production cpp-host-update.py verify/refresh integrates AGY global rules while preserving HostReport schema 2."""
     from lib.disposable_git import isolated_git_environment
