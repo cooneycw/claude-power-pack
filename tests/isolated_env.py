@@ -50,3 +50,14 @@ def stage_python3(directory: Path) -> None:
     if not link.is_symlink() or link.readlink() != executable:
         link.symlink_to(executable)
     assert shutil.which("python3", path=str(directory)) == str(link), "fixture must find its staged Python"
+
+
+def path_without(binary: str, path: str) -> str:
+    """`path` minus every directory that holds `binary` (#2111): a fixture that runs a fence which
+    probes `binary` must never reach the developer's real one. Assert the absence where it matters."""
+    import os
+
+    kept = [d for d in path.split(os.pathsep) if d and not (Path(d) / binary).exists()]
+    result = os.pathsep.join(kept)
+    assert shutil.which(binary, path=result) is None, f"{binary} still reachable"
+    return result

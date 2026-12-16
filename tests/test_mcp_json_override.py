@@ -31,6 +31,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.isolated_env import path_without
 from tests.test_cpp_init_mcp_registration import initialize_mcp
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -242,7 +243,7 @@ def _run_3c(
         (tmp_path / ".claude.json").write_text(json.dumps({"mcpServers": home_servers}))
     log = tmp_path / "claude.log"
     env = {
-        "PATH": f"{bindir}:{os.environ['PATH']}",
+        "PATH": f"{bindir}:{path_without('agy', os.environ['PATH'])}",
         "HOME": str(tmp_path),
         "CLAUDE_CONFIG_DIR": str(cfg),
         "CPP_DIR": str(cpp),
@@ -365,7 +366,7 @@ def _run_migration(
         (cfg / ".claude.json").write_text(json.dumps({"mcpServers": user_servers}))
     log = tmp_path / "claude.log"
     env = {
-        "PATH": f"{bindir}:{os.environ['PATH']}",
+        "PATH": f"{bindir}:{path_without('agy', os.environ['PATH'])}",
         "HOME": str(tmp_path),
         "CLAUDE_CONFIG_DIR": str(cfg),
         "STUB_LOG": str(log),
@@ -443,7 +444,7 @@ def test_doctor_reports_user_scope_registration(tmp_path: Path, raw: str | None,
     cfg.mkdir()
     if raw is not None:
         (cfg / ".claude.json").write_text(raw)
-    env = {"PATH": os.environ["PATH"], "HOME": str(tmp_path), "CLAUDE_CONFIG_DIR": str(cfg)}
+    env = {"PATH": path_without("agy", os.environ["PATH"]), "HOME": str(tmp_path), "CLAUDE_CONFIG_DIR": str(cfg)}
     out = subprocess.run(["bash", "-c", _doctor_block()], env=env, capture_output=True, text=True, timeout=60)
     assert expected in out.stdout, out.stdout + out.stderr
 
@@ -467,7 +468,7 @@ def test_update_registers_nothing_when_the_profile_is_inaccessible(tmp_path: Pat
         with pytest.raises(PermissionError):
             (cfg / ".claude.json").read_text()
         log = tmp_path / "claude.log"
-        env = {"PATH": f"{bindir}:{os.environ['PATH']}", "HOME": str(tmp_path),
+        env = {"PATH": f"{bindir}:{path_without('agy', os.environ['PATH'])}", "HOME": str(tmp_path),
                "CLAUDE_CONFIG_DIR": str(cfg), "STUB_LOG": str(log)}
         block = _update_migration_block() + '\necho "SO_REGISTRATION_STATUS=$SO_REGISTRATION_STATUS"'
         out = subprocess.run(["bash", "-c", block], env=env, capture_output=True, text=True, timeout=60)
