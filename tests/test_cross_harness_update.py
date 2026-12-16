@@ -77,6 +77,19 @@ def _make_clean_source_repo(tmp_path: Path) -> Path:
     return repo
 
 
+# Per-call bound for one cpp-host-update run, a hang guard (issue #2108).
+# PR CI 4350 (2026-12-16; suite 36:17 with 3 pipelines overlapping on the
+# agent) timed out the FIRST four-harness refresh at the former 120 s, where
+# the whole four-harness case took 32-64 s on main (4344, 4340).
+UPDATER_CALL_TIMEOUT_SECONDS = 240
+# Each test's pytest mark must exceed its updater calls x the per-call bound,
+# plus fixture setup, so a slow call reports its own TimeoutExpired instead of
+# being pre-empted by the test-wide limit.
+SETUP_HEADROOM_SECONDS = 120
+TWO_CALL_TEST_TIMEOUT = 2 * UPDATER_CALL_TIMEOUT_SECONDS + SETUP_HEADROOM_SECONDS
+ONE_CALL_TEST_TIMEOUT = UPDATER_CALL_TIMEOUT_SECONDS + SETUP_HEADROOM_SECONDS
+
+
 def _run_updater(
     source_repo: Path,
     home: Path,
@@ -105,7 +118,7 @@ def _run_updater(
         env=env,
         capture_output=True,
         text=True,
-        timeout=120,
+        timeout=UPDATER_CALL_TIMEOUT_SECONDS,
         check=False,
     )
 
@@ -124,6 +137,17 @@ def clean_source(tmp_path_factory: pytest.TempPathFactory) -> Path:
         ("qwen", {"QWEN_CODE": "1"}),
     ],
 )
+# Measured bound, a hang guard (issue #2108). Each case runs cpp-host-update
+# refresh + verify over four harnesses. Main/PR CI call durations (s), 2026-12-16:
+#   pipeline   claude  codex  antigravity  qwen
+#   4345       108.0*  91.4   75.5         47.1   (slow runner; suite 26:59)
+#   4344       44.3    32.2   44.0         40.1
+#   4340       63.9    56.2   59.6         50.1
+# * the call phase when the default 120 s (setup + call) timed out on 4345.
+# On 4350 (suite 36:17) codex took 125.2 s and qwen 129.9 s. Two updater calls,
+# so the mark is TWO_CALL_TEST_TIMEOUT (600 s), not a lower figure that could
+# pre-empt the per-call bound.
+@pytest.mark.timeout(TWO_CALL_TEST_TIMEOUT)
 def test_cpp_host_update_refreshes_and_verifies_all_four_harnesses_uniformly(
     clean_source: Path,
     tmp_path: Path,
@@ -167,6 +191,7 @@ def test_cpp_host_update_refreshes_and_verifies_all_four_harnesses_uniformly(
         assert ver_by_harness[h]["after"]["state"] == "current", (caller_harness, h, ver_by_harness[h])
 
 
+@pytest.mark.timeout(TWO_CALL_TEST_TIMEOUT)
 def test_cpp_host_update_skips_uninstalled_harnesses_cleanly_from_qwen_env(
     clean_source: Path, tmp_path: Path
 ) -> None:
@@ -198,6 +223,7 @@ def test_cpp_host_update_skips_uninstalled_harnesses_cleanly_from_qwen_env(
     assert not (home / ".gemini").exists()
 
 
+@pytest.mark.timeout(TWO_CALL_TEST_TIMEOUT)
 def test_qwen_skills_global_rules_and_mcp_coexist_under_shared_lock(
     clean_source: Path, tmp_path: Path
 ) -> None:
@@ -233,6 +259,7 @@ def test_qwen_skills_global_rules_and_mcp_coexist_under_shared_lock(
     assert by_harness["qwen"]["after"]["state"] == "current"
 
 
+@pytest.mark.timeout(ONE_CALL_TEST_TIMEOUT)
 def test_cpp_init_and_update_command_surfaces_accounted_across_all_four_harnesses(
     clean_source: Path, tmp_path: Path
 ) -> None:

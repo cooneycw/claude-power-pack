@@ -111,7 +111,8 @@ EGRESS_TOOLS = {
 }
 
 ALL_LAYERS = frozenset({"tools", "restricted", "snapshot", "observation", "stream"})
-STREAM_TYPES = frozenset({"system", "assistant", "user", "result"})
+STREAM_TYPES = frozenset({"system", "assistant", "user", "rate_limit_event", "result"})
+RATE_LIMIT_EVENT_ALLOWED_KEYS = frozenset({"type", "rate_limit_info", "session_id", "uuid"})
 ASSISTANT_BLOCK_TYPES = frozenset({"text", "thinking", "redacted_thinking", "tool_use"})
 USER_BLOCK_TYPES = frozenset({"text", "input_text", "tool_result"})
 KNOWN_RESULT_SUBTYPES = frozenset({
@@ -258,6 +259,50 @@ class Plan:
 class RunResult:
     packet: dict[str, Any]
     stderr: str
+
+
+# rate_limit_info is metadata, checked by shape rather than by a list of payload
+# names (#2105): identifier keys, no lists, numeric, boolean or null leaves under
+# any key, and string leaves only under the named status keys, as short tokens.
+# Nesting is allowed only where live claude 2.1.322 nests: the named container
+# (unifiedWindows) holds one level of windows (unifiedWindows.<window>), and a
+# window holds leaves only. Text under any other key, and a dict under any key
+# other than a named container - content, message, tool_result, or a name
+# nobody listed - is refused without being named here.
+RATE_LIMIT_INFO_TEXT_KEYS = frozenset({
+    "status", "rateLimitType", "overageStatus", "overageDisabledReason",
+})
+RATE_LIMIT_INFO_CONTAINER_KEYS = frozenset({"unifiedWindows"})
+_RATE_LIMIT_KEY_RE = re.compile(r"\A[A-Za-z][A-Za-z0-9_]{0,63}\Z")
+
+
+def _rate_limit_leaf_ok(key: object, item: object) -> bool:
+    if not isinstance(key, str) or not _RATE_LIMIT_KEY_RE.fullmatch(key):
+        return False
+    if isinstance(item, str):
+        return key in RATE_LIMIT_INFO_TEXT_KEYS and bool(_SAFE_TOKEN_RE.fullmatch(item))
+    return item is None or type(item) in (int, float, bool)
+
+
+def _rate_limit_window_ok(window: object) -> bool:
+    return isinstance(window, dict) and all(_rate_limit_leaf_ok(k, v) for k, v in window.items())
+
+
+def _rate_limit_info_ok(value: object) -> bool:
+    if not isinstance(value, dict):
+        return False
+    for key, item in value.items():
+        if isinstance(item, dict):
+            if key not in RATE_LIMIT_INFO_CONTAINER_KEYS:
+                return False
+            for name, window in item.items():
+                if not isinstance(name, str) or not _RATE_LIMIT_KEY_RE.fullmatch(name):
+                    return False
+                if not _rate_limit_window_ok(window):
+                    return False
+        elif not _rate_limit_leaf_ok(key, item):
+            return False
+    return True
 
 
 def _safe_display_token(value: object, *, fallback: str = "<unrecognised>") -> str:
@@ -1206,9 +1251,15 @@ def parse_stream(
                 if not isinstance(cid, str) or cid not in pending_calls:
                     raise Refused("claude tool_result references unknown tool_use_id")
                 name, idx = pending_calls.pop(cid)
-                is_err = part.get("is_error")
-                if type(is_err) is not bool:
-                    raise Refused("claude tool_result has missing or invalid boolean is_error flag")
+                if "is_error" in part:
+                    is_err = part["is_error"]
+                    if type(is_err) is not bool:
+                        raise Refused("claude tool_result has invalid boolean is_error flag")
+                else:
+                    # Anthropic Messages API (live claude 2.1.322) omits is_error on
+                    # successful tool calls; defaulting to False (DONE) is fail-closed
+                    # because any disallowed tool is treated as completed.
+                    is_err = False
                 if "content" in part and not isinstance(part["content"], (str, list)):
                     raise Refused("claude tool_result has malformed content")
                 tools.append({
@@ -1216,6 +1267,14 @@ def parse_stream(
                     "state": "ERROR" if is_err is True else "DONE",
                     "step": idx,
                 })
+        elif etype == "rate_limit_event":
+            if not set(event).issubset(RATE_LIMIT_EVENT_ALLOWED_KEYS):
+                raise Refused("claude rate_limit_event carries unexpected fields")
+            if not _rate_limit_info_ok(event.get("rate_limit_info")):
+                raise Refused("claude rate_limit_event has malformed rate_limit_info")
+            ev_uuid = event.get("uuid")
+            if not isinstance(ev_uuid, str) or not ev_uuid.strip():
+                raise Refused("claude rate_limit_event has malformed uuid")
 
     if pending_calls:
         unfinished = ", ".join(
