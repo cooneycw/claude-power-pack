@@ -394,3 +394,15 @@ def test_public_help_names_every_harness_capability_and_its_prerequisites():
         assert set(receipt.CAPABILITY_DEPENDENCIES[cap]) == {"commands", "scripts"}, cap
     for cap in ("qwen", "gemma"):
         assert receipt.CAPABILITY_DEPENDENCIES[cap] == ("commands",), cap
+
+
+def test_init_verdict_and_promise_match_the_narrowed_absent_rule():
+    """#2111 pass 2 (d): Step 7 defers to the helper's summary and names the absent exception;
+    Step 3 promises a supported absence only for agy and Copilot (Codex/Qwen/Gemma are #2116)."""
+    text = " ".join((ROOT / ".claude/commands/cpp/init.md").read_text().split())
+    assert "The verdict is the helper's persisted summary, printed above; never re-derive it." in text
+    assert "a probe-confirmed `absent` agy CLI or Copilot gateway leaves that harness's other required" in text
+    assert "An absent agy CLI or Copilot gateway is a supported outcome that never fails init" in text
+    assert "an absent CLI or gateway is a supported outcome" not in text
+    assert "Codex, Qwen and Gemma absent/declined handling is #2116" in text
+    assert "Codex, Antigravity and Copilot install commands and scripts" in text

@@ -179,7 +179,7 @@ Report current state to user.
 
 ## Step 3: Select Capabilities
 
-Ask which capabilities the user wants in ONE AskUserQuestion call with three multi-select questions (2-4 options each): (1) **commands**, **scripts**, **MCP servers**; (2) **CI/CD host checks**, **Codex**, **Qwen**; (3) **Gemma**, **Antigravity**, **Copilot**, **optional extras**. Union answers; any combination works. Codex and Copilot install commands and scripts; Qwen, Gemma, and Antigravity install commands. Every harness is optional: an absent CLI or gateway is a supported outcome that never fails init. Optional extras enables later individual questions without consenting to writes. The commands capability includes command-family symlinks and the default project stash guard.
+Ask which capabilities the user wants in ONE AskUserQuestion call with three multi-select questions (2-4 options each): (1) **commands**, **scripts**, **MCP servers**; (2) **CI/CD host checks**, **Codex**, **Qwen**; (3) **Gemma**, **Antigravity**, **Copilot**, **optional extras**. Union answers; any combination works. Codex, Antigravity and Copilot install commands and scripts; Qwen and Gemma install commands. Every harness is optional to select. An absent agy CLI or Copilot gateway is a supported outcome that never fails init; Codex, Qwen and Gemma absent/declined handling is #2116. Optional extras enables later individual questions without consenting to writes. The commands capability includes command-family symlinks and the default project stash guard.
 
 Offer the historical tier names as quick-start presets that preselect choices:
 
@@ -3143,7 +3143,7 @@ Writing the receipt reports persistence only; `summary` reads back the saved rec
 
 The helper output is authoritative (`{STEP_RESULTS}`, `{MCP_RESULTS}`, `PERMISSION_REPORT`). Never rebuild fields from shell variables after persistence.
 
-Use `CPP Installation Complete` only when every selected/offered step succeeded, verified as existing, or was explicitly declined; otherwise use `CPP Installation Incomplete`.
+The verdict is the helper's persisted summary, printed above; never re-derive it. It reads `CPP Installation Complete` only when every selected/offered step succeeded, verified as existing, or was explicitly declined, or when a probe-confirmed `absent` agy CLI or Copilot gateway leaves that harness's other required steps skipped; otherwise `CPP Installation Incomplete`.
 
 ```
 =================================
