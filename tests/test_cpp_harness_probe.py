@@ -12,6 +12,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.test_copilot import fake_gateway  # noqa: F401,F811 - pytest fixture
+
 ROOT = Path(__file__).resolve().parents[1]
 PROBE = ROOT / "scripts" / "cpp-harness-probe.py"
 INIT_DOC = ROOT / ".claude/commands/cpp/init.md"
@@ -162,7 +164,10 @@ def _extract(start: str, end: str) -> str:
     return text.split(start, 1)[1].split(end, 1)[0]
 
 
-def _copilot_block_env(tmp_path: Path, url: str) -> tuple[dict[str, str], Path]:
+def _copilot_block_env(tmp_path: Path, url: str, *, real_checkout: bool = False) -> tuple[dict[str, str], Path]:
+    """The block runs the checkout's own copilot-run.py (#2111 review), never a
+    copy under HOME. A fixture checkout holds the real probe and a call-recording
+    stand-in runner; HOME holds a foreign runner that must never be executed."""
     bin_dir = tmp_path / "bin"
     fake_bin(bin_dir, "claude")
     for tool in ("python3", "sh", "cat", "touch", "printf", "echo"):
@@ -171,17 +176,26 @@ def _copilot_block_env(tmp_path: Path, url: str) -> tuple[dict[str, str], Path]:
         if found is not None and not (bin_dir / tool).exists():
             (bin_dir / tool).symlink_to(found)
     home = tmp_path / "home"
-    scripts = home / ".claude/scripts"
-    scripts.mkdir(parents=True)
+    foreign = home / ".claude/scripts"
+    foreign.mkdir(parents=True)
+    foreign_marker = tmp_path / "foreign-runner-ran"
+    (foreign / "copilot-run.py").write_text(f"open({str(foreign_marker)!r}, 'w').write('ran')\n")
     calls = tmp_path / "status-calls"
-    (scripts / "copilot-run.py").write_text(
-        "import sys\n"
-        f"open({str(calls)!r}, 'a').write(' '.join(sys.argv[1:]) + '\\n')\n"
-        "print('COPILOT_STATUS: ready')\n"
-    )
+    if real_checkout:
+        checkout = ROOT
+    else:
+        checkout = tmp_path / "checkout"
+        (checkout / "scripts").mkdir(parents=True)
+        (checkout / "scripts/cpp-harness-probe.py").write_text(PROBE.read_text())
+        (checkout / "scripts/copilot-run.py").write_text(
+            "import sys\n"
+            f"open({str(calls)!r}, 'a').write(' '.join(sys.argv[1:]) + '\\n')\n"
+            "print('COPILOT_STATUS: ready')\n"
+        )
     env = hermetic_env(tmp_path, bin_dir, ANTHROPIC_BASE_URL=url, ANTHROPIC_AUTH_TOKEN=TOKEN_CANARY,
-                       CPP_DIR=str(ROOT), CPP_CAPABILITIES_JSON=json.dumps(["copilot"]))
+                       CPP_DIR=str(checkout), CPP_CAPABILITIES_JSON=json.dumps(["copilot"]))
     env["HOME"] = str(home)
+    env["FOREIGN_MARKER"] = str(foreign_marker)
     return env, calls
 
 
@@ -203,6 +217,7 @@ def test_init_copilot_block_probes_only_https_or_loopback_and_never_echoes_value
     output = result.stdout + result.stderr
     assert result.returncode == 0, output
     assert calls.exists() is probed, output
+    assert not Path(env["FOREIGN_MARKER"]).exists(), "a runner under HOME must never be executed"
     if not probed:
         assert "COPILOT_ENDPOINT_CONFIRM: ask before probing host=gw.example.invalid" in output
     for canary in (URL_CANARY, QUERY_CANARY, TOKEN_CANARY):
@@ -243,3 +258,41 @@ def test_init_copilot_block_with_an_empty_base_url_skips_status_without_asking(t
     assert not calls.exists()
     assert "COPILOT_ENDPOINT_CONFIRM" not in output
     assert '"copilot-status", "outcome": "skipped"' in output
+
+
+def _block_rows(result: subprocess.CompletedProcess) -> dict[str, str]:
+    output = result.stdout + result.stderr
+    rows = json.loads(next(line.split(": ", 1)[1] for line in output.splitlines()
+                           if line.startswith("CPP_INSTALL_STEP_RESULTS: ")))
+    return {row["step"]: row["outcome"] for row in rows}
+
+
+@pytest.mark.parametrize(("gateway_status", "query", "expected"), [
+    (200, "", "installed"),
+    (500, "", "skipped"),
+    (200, "?k=" + QUERY_CANARY, "skipped"),
+])
+def test_init_copilot_block_round_trips_the_real_status_runner(tmp_path, fake_gateway, gateway_status, query,  # noqa: F811
+                                                               expected):
+    """The real scripts/copilot-run.py against the local fake gateway: ready is
+    installed; a refused status, or a base URL the real runner rejects, is skipped."""
+    fake_gateway["status"] = gateway_status
+    url = fake_gateway["environment"]["ANTHROPIC_BASE_URL"] + query
+    env, _ = _copilot_block_env(tmp_path, url, real_checkout=True)
+    env["ANTHROPIC_AUTH_TOKEN"] = fake_gateway["environment"]["ANTHROPIC_AUTH_TOKEN"]
+    result = _run_copilot_block(env)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "COPILOT_ENDPOINT: loopback host=127.0.0.1" in result.stdout
+    assert _block_rows(result) == {"copilot-gateway": "already", "copilot-status": expected}
+    reached = [r["path"] for r in fake_gateway["requests"]]
+    assert reached == ([] if query else ["/v1/status"]), reached
+    assert not Path(env["FOREIGN_MARKER"]).exists()
+
+
+def test_init_copilot_block_records_an_absent_gateway(tmp_path):
+    env, calls = _copilot_block_env(tmp_path, "https://gw.example.invalid")
+    del env["ANTHROPIC_AUTH_TOKEN"]
+    result = _run_copilot_block(env)
+    assert "HARNESS_PROBE: absent copilot-gateway" in result.stdout
+    assert _block_rows(result) == {"copilot-gateway": "absent", "copilot-status": "skipped"}
+    assert not calls.exists() and not Path(env["FOREIGN_MARKER"]).exists()

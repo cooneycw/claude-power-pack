@@ -2648,7 +2648,7 @@ else
   COPILOT_STATUS=skipped
   case "$COPILOT_ENDPOINT" in
     "COPILOT_ENDPOINT: https "*|"COPILOT_ENDPOINT: loopback "*)
-      python3 "$HOME/.claude/scripts/copilot-run.py" status >/dev/null 2>&1 && COPILOT_STATUS=installed ;;
+      python3 "$CPP_DIR/scripts/copilot-run.py" status >/dev/null 2>&1 && COPILOT_STATUS=installed ;;
     "COPILOT_ENDPOINT: unset") ;;
     *) printf 'COPILOT_ENDPOINT_CONFIRM: ask before probing %s\n' "${COPILOT_ENDPOINT#COPILOT_ENDPOINT: * }" ;;
   esac
