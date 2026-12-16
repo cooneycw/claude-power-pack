@@ -17,12 +17,29 @@ Searched with `git grep -ln "antigravity_mcp\|agy_mcp\|mcp-drift.py --antigravit
 |---|---|
 | Reader: `scripts/mcp-drift.py --antigravity` (prints the `AgyMcpReport` verdict and exit code) | tested against real output - the case table runs the real CLI for absent, 0 bytes, whitespace, `{}`, valid and invalid, with and without `--agy-select` |
 | Reader: `merge_agy_mcp` (writes the merged config) | tested against real output - a merge into a 0-byte or whitespace file writes `{"mcpServers": <CPP entries>}` only, and the `good-merge-into-empty-config` control case checks it; truncated JSON is never overwritten |
-| Reader: `lib/host_update/host.py` `_merge_agy_mcp_into_row` (treats exit 0/5 as clean, anything else as a conflict row) | tested against real output - it consumes the fixed report unchanged; `tests/test_host_update_adapters.py` (20 passed) and `tests/test_host_update_command.py` (44 passed) |
+| Reader: host updater (`AntigravityAdapter.mcp_check`/`mcp_merge`, the refresh preflight, `_merge_agy_mcp_into_row`) | tested against real output - `test_host_refresh_and_init_routines_proceed_over_a_zero_byte_config` runs the real `cpp-host-update.py refresh --select antigravity` over a pre-existing 0-byte config: it exits 0 and leaves the file untouched |
 | Reader: `/cpp:status` AGY MCP block (`status.md`, branches on exit 0/1/4/5) | reader unchanged - its exit-code branches are the same; an empty config now takes the not-applicable branch instead of `UNKNOWN` |
-| Reader: `/cpp:init` `cpp_register_agy_mcp` (`init.md`, check then merge) | tested against real output - `tests/test_antigravity_capability_integration.py` (15 passed) and `tests/test_antigravity_mcp.py` (45 passed) run the real routines |
-| Reader: `controls/antigravity-mcp`, `controls/cpp-update-host-refresh`, `controls/claude-host-links` | tested against real output - all PASS under `--strict`; `antigravity-mcp` reads BLIND on the unchanged library (the new GOOD case observed UNKNOWN) |
-| Reader: `tests/test_qwen_mcp.py` (reuses the AGY control runner as a mutant harness) | tested against real output - 21 passed |
+| Reader: `/cpp:init` `cpp_register_agy_mcp` (`init.md`, check then merge) | tested against real output - the same test runs the real init routines (via `cpp-mcp-state.py begin`) into the 0-byte config and both CPP servers are registered |
+| Reader: `controls/antigravity-mcp` | tested against real output - PASS, with the empty-merge GOOD case and the invalid-JSON case. It reads BLIND on the unchanged library. Its invalid-json case requires exit 4 with an invalid-JSON reason; a wrong-exit mutant is refused |
+| Reader: `controls/cpp-update-host-refresh`, `controls/claude-host-links` | reader unchanged - both PASS, but neither plants an empty config, so they are no evidence for this change |
+| Reader: `tests/test_qwen_mcp.py` | not a reader - it drives `controls/qwen-mcp/run-case.py`, not the AGY runner (an earlier version of this row said otherwise); 21 passed, unrelated |
 
 ## AGY CLI and the empty file
 
 On 2026-12-16, `agy` 1.5.31 run with `--version` or `--help` in an empty HOME created no `~/.gemini` at all. Whether an interactive or headless session start creates the empty file the owner saw is not confirmed. That needs a signed-in session, and this run made no live model call.
+
+## Review pass 1 fixes
+
+The Codex pass-1 findings and how each was answered:
+- HIGH (mode): a merge into an empty stub is written at `existing & 0600`.
+- MEDIUM (rollback): a failed ledger commit restores the original empty bytes.
+- MEDIUM (control): the invalid-json control case requires exit 4.
+- MEDIUM (hermetic): the case table runs with `CPP_DEFER_SURFACES` and `SECOND_OPINION_URL` removed and HOME set to the fixture.
+- LOWs:
+  - the vertical-tab and form-feed boundary cases;
+  - the exact merged document;
+  - an accurate "is empty" reason;
+  - the empty-config-with-ledger case;
+  - these reader rows.
+
+The approved plan has no `Reader:` rows. This record lists them instead and leaves the digest-pinned plan unchanged. Each fix's red/green is in its commit message.

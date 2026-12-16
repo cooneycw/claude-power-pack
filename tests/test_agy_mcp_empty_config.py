@@ -4,11 +4,17 @@ private HOME."""
 from __future__ import annotations
 
 import json
+import os
+import shutil
+import stat
 import subprocess
 import sys
 from pathlib import Path
 
 import pytest
+
+import lib.antigravity_mcp as agy_mcp
+from lib.antigravity_mcp import default_desired_servers
 
 ROOT = Path(__file__).resolve().parents[1]
 MCP_DRIFT = ROOT / "scripts" / "mcp-drift.py"
@@ -16,10 +22,17 @@ EXIT_OK, EXIT_DRIFT, EXIT_UNKNOWN, EXIT_NA = 0, 1, 4, 5
 VALID = {"mcpServers": {"foreign-tool": {"command": "echo", "args": ["mine"]}}}
 
 
+def _env(home: Path) -> dict[str, str]:
+    """Hermetic child env: no host defer list or endpoint override can change a verdict."""
+    env = {k: v for k, v in os.environ.items() if k not in ("CPP_DEFER_SURFACES", "SECOND_OPINION_URL")}
+    env["HOME"] = str(home)
+    return env
+
+
 def _drift(home: Path, *args: str) -> subprocess.CompletedProcess:
     return subprocess.run(  # binary-guard: allow runs the repo checker with sys.executable only
         [sys.executable, str(MCP_DRIFT), "--antigravity", "--agy-home", str(home), "--json", *args],
-        capture_output=True, text=True, timeout=60,
+        capture_output=True, text=True, timeout=60, env=_env(home),
     )
 
 
@@ -42,6 +55,9 @@ CASES = [
     ("empty-object", b"{}", EXIT_DRIFT, EXIT_DRIFT),
     ("valid-with-servers", json.dumps(VALID).encode(), EXIT_DRIFT, EXIT_DRIFT),
     ("invalid", b'{"mcpServers":', EXIT_UNKNOWN, EXIT_UNKNOWN),
+    # Only JSON whitespace (space, tab, CR, LF) is empty: Python's wider strip set is not.
+    ("vertical-tab", b"\x0b", EXIT_UNKNOWN, EXIT_UNKNOWN),
+    ("form-feed", b"\x0c", EXIT_UNKNOWN, EXIT_UNKNOWN),
 ]
 
 
@@ -55,8 +71,10 @@ def test_agy_mcp_config_case_table(tmp_path, case, content, unselected, selected
         if case in {"absent", "zero-bytes", "whitespace"}:
             assert verdict == ("absent" if args else "not-applicable"), (case, args, verdict)
             assert "invalid JSON" not in result.stdout
-        if case == "invalid":
+        if case in {"invalid", "vertical-tab", "form-feed"}:
             assert verdict == "unknown" and "invalid JSON" in result.stdout, result.stdout
+        if case == "zero-bytes" and not args:
+            assert "is empty (no MCP configured)" in json.loads(result.stdout)["reason"], result.stdout
     if content is not None:
         assert path.read_bytes() == content, "a check never rewrites the config"
 
@@ -66,13 +84,125 @@ def test_merge_into_an_empty_config_writes_valid_json_with_only_cpp_entries(tmp_
     home, path = _home(tmp_path, content)
     merged = _drift(home, "--agy-merge")
     assert merged.returncode == EXIT_OK, merged.stdout + merged.stderr
-    doc = json.loads(path.read_text())
-    assert set(doc) == {"mcpServers"} and doc["mcpServers"], doc
+    assert json.loads(path.read_text()) == {"mcpServers": default_desired_servers(env={})}
     assert _drift(home, "--agy-select").returncode == EXIT_OK
 
 
-def test_merge_never_overwrites_genuinely_invalid_json(tmp_path):
-    home, path = _home(tmp_path, b'{"mcpServers":')
+@pytest.mark.parametrize("content", [b'{"mcpServers":', b"\x0b", b"\x0c"], ids=["truncated", "vt", "ff"])
+def test_merge_never_overwrites_genuinely_invalid_json(tmp_path, content):
+    home, path = _home(tmp_path, content)
     merged = _drift(home, "--agy-merge")
     assert merged.returncode == EXIT_UNKNOWN, merged.stdout + merged.stderr
-    assert path.read_bytes() == b'{"mcpServers":'
+    assert path.read_bytes() == content
+
+
+@pytest.mark.parametrize("mode", [0o644, 0o640, 0o600])
+def test_merge_into_an_empty_stub_never_widens_access_beyond_owner(tmp_path, mode):
+    """#2112 review HIGH: a world-readable empty stub held nothing; what CPP writes into it may be
+    private, so it is written at existing & 0600 - never left at the stub's 0644."""
+    home, path = _home(tmp_path, b"")
+    path.chmod(mode)
+    assert stat.S_IMODE(path.stat().st_mode) == mode, "precondition: the stub's mode"
+    assert _drift(home, "--agy-merge").returncode == EXIT_OK
+    assert stat.S_IMODE(path.stat().st_mode) == mode & 0o600
+
+
+@pytest.mark.parametrize("content", [b"", b" \r\n"], ids=["zero-bytes", "whitespace"])
+def test_a_failed_ledger_commit_restores_the_original_empty_bytes(tmp_path, monkeypatch, content):
+    """#2112 review: rollback restores what was on disk, so an empty stub survives a failed ledger
+    commit unchanged instead of being unlinked as if it had never existed."""
+    home, path = _home(tmp_path, content)
+    real_commit = agy_mcp._commit_staged_file
+    committed: list[str] = []
+
+    def failing_commit(dir_fd, tmp_name, name):
+        committed.append(name)
+        if name == "mcp-ownership.json":
+            raise OSError("simulated ledger commit failure")
+        return real_commit(dir_fd, tmp_name, name)
+
+    monkeypatch.setattr(agy_mcp, "_commit_staged_file", failing_commit)
+    report = agy_mcp.merge_agy_mcp(home, default_desired_servers(env={}))
+    assert committed[:2] == ["mcp_config.json", "mcp-ownership.json"], "precondition: config committed, ledger failed"
+    assert report.exit_code == EXIT_UNKNOWN, report
+    assert path.exists() and path.read_bytes() == content
+
+
+def test_an_empty_config_with_an_ownership_ledger_reports_missing_owned_entries(tmp_path):
+    """The empty file is an absent config, not a clean one: owned entries are still expected."""
+    home, path = _home(tmp_path, b"")
+    assert _drift(home, "--agy-merge").returncode == EXIT_OK
+    ledger = home / ".gemini/config/.cpp-managed/mcp-ownership.json"
+    assert ledger.is_file(), "precondition: CPP owns entries"
+    path.write_bytes(b"")
+    for args in ((), ("--agy-select",)):
+        result = _drift(home, *args)
+        assert result.returncode == EXIT_DRIFT, result.stdout
+        assert json.loads(result.stdout)["verdict"] == "stale", result.stdout
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git required for a clean source snapshot")
+def test_host_refresh_and_init_routines_proceed_over_a_zero_byte_config(tmp_path):
+    """Readers: the real host updater refreshes AGY over a pre-existing 0-byte config, and the real
+    /cpp:init AGY MCP routine registers into it."""
+    src = tmp_path / "src"
+    git_env = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+
+    def git(*args: str) -> str:
+        return subprocess.run(["git", *args], env=git_env, check=True, capture_output=True, text=True).stdout
+
+    git("clone", "-q", "--shared", str(ROOT), str(src))
+    for rel in ("lib/antigravity_mcp.py", "lib/host_update/antigravity.py", "lib/host_update/host.py"):
+        (src / rel).write_bytes((ROOT / rel).read_bytes())
+    if git("-C", str(src), "status", "--porcelain").strip():
+        git("-C", str(src), "add", "-A")
+        git("-C", str(src), "-c", "user.name=Test", "-c", "user.email=test@example.invalid",
+            "commit", "-q", "--no-verify", "-m", "snapshot")
+    home, path = _home(tmp_path, b"")
+    refresh = subprocess.run(  # binary-guard: allow runs the repo updater with sys.executable only
+        [sys.executable, str(src / "scripts/cpp-host-update.py"), "refresh", "--source-root", str(src),
+         "--home", str(home), "--select", "antigravity", "--json"],
+        env=_env(home), capture_output=True, text=True, timeout=120,
+    )
+    assert refresh.returncode == 0, refresh.stdout + refresh.stderr
+    assert path.read_bytes() == b"", "a skills refresh leaves the empty MCP config alone"
+    scratch = tmp_path / "mcp-tmp"
+    scratch.mkdir()
+    env = dict(_env(home), CPP_DIR=str(ROOT), TMPDIR=str(scratch), PYTHONOPTIMIZE="1")
+    run_dir = subprocess.check_output(  # binary-guard: allow runs the repo helper with sys.executable only
+        [sys.executable, str(ROOT / "scripts/cpp-mcp-state.py"), "begin", "--document",
+         str(ROOT / ".claude/commands/cpp/init.md")], env=env, text=True, timeout=15,
+    ).strip()
+    try:
+        init = subprocess.run(  # binary-guard: allow bash runs the real init routines
+            ["bash", "-c", 'source "$CPP_MCP_RUN_DIR/routines.sh" || exit 3\n'
+             "cpp_register_agy_mcp second-opinion || exit $?\ncpp_register_agy_mcp playwright || exit $?\n"],
+            cwd=tmp_path, env=dict(env, CPP_MCP_RUN_DIR=run_dir), capture_output=True, text=True, timeout=60,
+        )
+    finally:
+        subprocess.run([sys.executable, str(ROOT / "scripts/cpp-mcp-state.py"), "cleanup",  # binary-guard: allow
+                        "--run-dir", run_dir], env=env, timeout=15)
+    assert init.returncode == 0, init.stdout + init.stderr
+    assert set(json.loads(path.read_text())["mcpServers"]) == {"second-opinion", "playwright"}
+
+
+@pytest.mark.parametrize(("exit_code", "reason"), [(3, "mcp_config.json: invalid JSON (x)"), (4, "something else")],
+                         ids=["wrong-exit", "wrong-reason"])
+def test_the_invalid_json_control_refuses_a_wrong_unknown(tmp_path, exit_code, reason):
+    """#2112 review: the control's invalid-json case accepts only exit 4 for invalid JSON, not any
+    nonzero exit that prints the unknown signal."""
+    mutant = tmp_path / "mutant-gate.py"
+    report = {"verdict": "unknown", "exit_code": exit_code, "reason": reason}
+    mutant.write_text(
+        "import json, sys\n"
+        f"print(json.dumps({report!r}))\n"
+        "print('AGY_MCP: unknown', file=sys.stderr)\n"
+        f"sys.exit({exit_code})\n"
+    )
+    case = ROOT / "controls/antigravity-mcp/cases/unknown-invalid-json"
+    assert json.loads((case / "case.json").read_text())["scenario"] == "invalid-json", "precondition: the case"
+    result = subprocess.run(  # binary-guard: allow runs the repo control runner with sys.executable only
+        [sys.executable, str(ROOT / "controls/antigravity-mcp/run-case.py"), str(mutant), str(case)],
+        capture_output=True, text=True, timeout=60,
+    )
+    assert result.returncode != 0 and "RuntimeError" in result.stderr, result.stdout + result.stderr

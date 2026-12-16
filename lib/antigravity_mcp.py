@@ -935,14 +935,15 @@ def check_agy_mcp(
                     servers=(), foreign_entries_preserved=0, foreign_top_level_keys=(),
                     reason="no AGY installation or managed MCP ledger present",
                 )
-            raw_cfg, owned = _read_consistent_state(config_fd, lock_timeout=lock_timeout)
-            raw_cfg = _config_bytes(raw_cfg)
+            on_disk, owned = _read_consistent_state(config_fd, lock_timeout=lock_timeout)
+            raw_cfg = _config_bytes(on_disk)
             if raw_cfg is None and not owned and not selected:
+                config_state = "is absent" if on_disk is None else "is empty (no MCP configured)"
                 return AgyMcpReport(
                     schema=1, harness="antigravity", operation="check", verdict="not-applicable",
                     exit_code=EXIT_NOT_APPLICABLE, config_path=config_rel, health=health_note,
                     servers=(), foreign_entries_preserved=0, foreign_top_level_keys=(),
-                    reason="mcp_config.json and CPP MCP ledger are absent",
+                    reason=f"mcp_config.json {config_state} and the CPP MCP ledger is absent",
                 )
             doc: dict[str, Any] = {} if raw_cfg is None else _parse_json_object(raw_cfg, "mcp_config.json")
             actual_servers, foreign_top = _extract_mcp_servers(doc)
@@ -996,8 +997,11 @@ def merge_agy_mcp(
             if config_fd is None:
                 raise McpConfigUnknown("cannot open or create ~/.gemini/config")
             with _coordination_lock(config_fd, write=True, timeout=lock_timeout):
-                raw_cfg, existing_mode = _read_regular_file(config_fd, "mcp_config.json", "mcp_config.json")
-                raw_cfg = _config_bytes(raw_cfg)
+                # original_cfg is what is on disk (restored byte-for-byte on rollback); raw_cfg
+                # is what gets parsed, with an empty stub read as absent (#2112).
+                original_cfg, existing_mode = _read_regular_file(config_fd, "mcp_config.json", "mcp_config.json")
+                raw_cfg = _config_bytes(original_cfg)
+                empty_stub = original_cfg is not None and raw_cfg is None
                 owned = _read_ownership(config_fd)
                 doc = {} if raw_cfg is None else _parse_json_object(raw_cfg, "mcp_config.json")
                 actual_servers, foreign_top = _extract_mcp_servers(doc)
@@ -1072,7 +1076,14 @@ def merge_agy_mcp(
                             raise McpConfigUnknown("cannot create .cpp-managed directory")
                         ledger_tmp = _stage_temp_file(managed_fd, "mcp-ownership.json", ledger_payload, mode=0o600)
                     if cfg_payload is not None:
-                        target_mode = (existing_mode & 0o644) if existing_mode is not None else 0o600
+                        if existing_mode is None:
+                            target_mode = 0o600
+                        elif empty_stub:
+                            # An empty stub held nothing private; what CPP writes into it may, so it
+                            # never gains more than owner access (#2112 review).
+                            target_mode = existing_mode & 0o600
+                        else:
+                            target_mode = existing_mode & 0o644
                         cfg_tmp = _stage_temp_file(config_fd, "mcp_config.json", cfg_payload, mode=target_mode)
 
                     if cfg_tmp is not None:
@@ -1086,13 +1097,14 @@ def merge_agy_mcp(
                         except Exception as commit_exc:
                             if config_committed:
                                 try:
-                                    if raw_cfg is None:
+                                    if original_cfg is None:
                                         os.unlink("mcp_config.json", dir_fd=config_fd)
                                     else:
                                         restore_mode = (
                                             (existing_mode & 0o644) if existing_mode is not None else 0o600
                                         )
-                                        _write_atomic_file(config_fd, "mcp_config.json", raw_cfg, mode=restore_mode)
+                                        _write_atomic_file(config_fd, "mcp_config.json", original_cfg,
+                                                           mode=restore_mode)
                                 except Exception as rb_exc:
                                     raise McpConfigUnknown(
                                         f"partial commit: ledger commit failed ({commit_exc}); "

@@ -251,8 +251,13 @@ def main() -> int:
 
         if scenario == "invalid-json":
             require(cfg_path.read_bytes() == b'{"mcpServers":', "a check rewrote an invalid config")
-            if result.returncode == 4:
-                require("invalid JSON" in result.stdout, f"unknown for the wrong reason: {result.stdout}")
+            if result.returncode != 0:
+                # A nonzero answer must be THIS one: exit 4, verdict unknown, for invalid JSON.
+                # (Exit 0 stays open for the constructed blind anchor, which the harness classifies.)
+                require(result.returncode == 4, f"invalid JSON must exit 4, got {result.returncode}")
+                report = json.loads(result.stdout)
+                require(report["verdict"] == "unknown" and report["exit_code"] == 4, f"wrong report: {report}")
+                require("invalid JSON" in report["reason"], f"unknown for the wrong reason: {report}")
 
         if scenario in ("stale-sse", "missing-owned", "hand-edited", "foreign-collision") and result.returncode == 1:
             report = json.loads(result.stdout)
