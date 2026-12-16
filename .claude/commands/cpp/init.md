@@ -497,7 +497,7 @@ Show only rows for resolved capabilities before Proceed; resolve paths read-only
 | codex | Optional global npm Codex CLI installation; optional MCP registration updates `${CODEX_HOME:-$HOME/.codex}/config.toml`. CPP skills install under `$HOME/.codex/skills/` even when CODEX_HOME differs, with managed entries refreshed or pruned and lock `~/.codex/.cpp-skill-install.lock`. Common-memory harness links `~/.local/bin/cpp-memory` and copies `~/.codex/prompts/cpp-memory.md`. | The auth check reads existing auth state. `codex login` is advice, not an init credential write. A separately invoked login has its own credential storage. |
 | qwen/gemma | Preserve `~/.claude/scripts/cpp-host-write.sh`. Qwen installs Option B skills (`~/.qwen/skills/`), global rules (`~/.qwen/QWEN.md`), lock `~/.qwen/.cpp-skill-install.lock`, and optional key-scoped MCP (`~/.qwen/settings.json`, foreign entries preserved). Optional npm Qwen Code/OpenCode uses its global prefix/cache; optional endpoint adds `QWEN_OLLAMA_URL`/`GEMMA_OLLAMA_URL` to shell RC; Gemma merges `~/.config/opencode/opencode.json`. Optional smoke tests write vendor cache/logs; Ollama pulls stay manual. | Local Ollama needs no cloud API key; never print embedded endpoint credentials. |
 | antigravity | `scripts/cpp-harness-probe.py detect agy` checks `agy` on this run's PATH; absent shows vendor guidance and never runs an installer, and skills install only with explicit `CPP_AGY_SKILLS_ONLY=1`. Option B managed skills under `~/.gemini/config/skills/`, global rules `~/.gemini/config/GEMINI.md` (and `--adopt` backup `GEMINI.md.pre-cpp-<ts>`), lock `~/.gemini/config/.cpp-skill-install.lock`, and ledger `.cpp-managed/` via `scripts/cpp-host-update.py`; optional key-scoped MCP merge into `~/.gemini/config/mcp_config.json` (foreign entries preserved). | None; reads no native AGY credentials. |
-| copilot | None: detects `claude` plus the variable NAMES `ANTHROPIC_BASE_URL`/`ANTHROPIC_AUTH_TOKEN`, then runs the CPP checkout's `scripts/copilot-run.py status` only for an https or loopback base URL; any other endpoint is shown (host only) and its status is skipped, never probed. Absent records `copilot-gateway` absent; CPP never installs a gateway. | Values are never read into output, disclosure or the receipt. |
+| copilot | None: detects `claude` plus the variable NAMES `ANTHROPIC_BASE_URL`/`ANTHROPIC_AUTH_TOKEN`, and never contacts the gateway: `copilot-status` is recorded skipped (verify with `/copilot:status`). Absent records `copilot-gateway` absent; CPP never installs a gateway. | Values are never read into output, disclosure or the receipt. |
 | extras | Enables the later individual choices for Sequential Thinking, Codex MCP registration, workstation tuning and the common-memory backend. Show each selected tool's destinations and undo instructions again at its own question; no optional write is authorized by this row alone. | Repeat the credential name and storage scope at each applicable choice, never the value. |
 
 For every credential supplied to a selected optional tool, name its environment
@@ -1212,18 +1212,12 @@ for script in "$CPP_DIR"/scripts/*; do
 done
 # The runners the /agy:* and /copilot:* commands call must resolve to THIS checkout; the seam
 # skips an existing link, so a stale or dangling one would otherwise pass as installed (#2111).
-# readlink -e resolves every component and fails on a dangling link; a deferred surface is not
-# verified here (it was deliberately not written) and is reported as deferred, not failed.
+# One check, shared with the #1894 walkthrough: the probe resolves both sides strictly in Python
+# (no GNU readlink, so macOS's native readlink is never asked) and requires an executable runner.
+# A deferred surface is not verified here (it was deliberately not written): it reports deferred.
 if [ "$SEAM_DEFERRED" -eq 0 ]; then
-  for runner in agy-run.py copilot-run.py; do
-    link="$HOME/.claude/scripts/$runner"
-    expected=$(readlink -e "$CPP_DIR/scripts/$runner" 2>/dev/null)
-    actual=$(readlink -e "$link" 2>/dev/null)
-    if [ -z "$expected" ] || [ "$actual" != "$expected" ] || [ ! -x "$link" ]; then
-      echo "  WARNING: ~/.claude/scripts/$runner does not resolve to this checkout's executable runner (stale, dangling, missing or not executable)"
-      SEAM_FAILED=$((SEAM_FAILED + 1))
-    fi
-  done
+  python3 "$CPP_DIR/scripts/cpp-harness-probe.py" runner-links --cpp-dir "$CPP_DIR" \
+    || SEAM_FAILED=$((SEAM_FAILED + 1))
 fi
 echo "→ Helper scripts: $SEAM_OK linked/skipped, $SEAM_DEFERRED deferred, $SEAM_FAILED failed/preserved conflicts"
 [ "$SEAM_DEFERRED" -gt 0 ] && [ "$SEAM_FAILED" -eq 0 ] \
@@ -1254,7 +1248,10 @@ python3 "$CPP_DIR/scripts/cpp-install-receipt.py" section \
 # Generate settings.local.json based on selected profile
 # (The profile JSON content is determined by user selection in Step 3b)
 
+# permission-profile is a prerequisite step (#2111): its exit status is its verdict. A fresh
+# project may have no .claude/ yet (the project command symlink is optional), so create it.
 if [ ! -f ".claude/settings.local.json" ]; then
+  mkdir -p .claude || { echo "WARNING: cannot create .claude/; no permission profile written"; exit 1; }
   # Write the selected profile to settings.local.json
   if cat > .claude/settings.local.json << 'SETTINGS_EOF'
 {PROFILE_JSON_CONTENT}
@@ -1263,6 +1260,7 @@ SETTINGS_EOF
     echo "✓ Permission profile configured: {PROFILE_NAME}"
   else
     echo "WARNING: configuration write failed (exit $?)."
+    exit 1
   fi
 else
   echo "→ settings.local.json exists (skipped)"
@@ -1279,6 +1277,7 @@ if [ -f ".gitignore" ]; then
     fi
   fi
 fi
+[ -s ".claude/settings.local.json" ] || { echo "WARNING: no permission profile at .claude/settings.local.json"; exit 1; }
 ```
 
 Add `.claude/friction.jsonl` and `.claude/friction/` to the target `.gitignore`
@@ -1775,15 +1774,13 @@ if cpp_register_claude_mcp tavily; then :; else echo "WARNING: tavily setup inco
 # (an executable on PATH). A leftover ~/.gemini/config alone is not consent: with agy
 # absent, AGY MCP is written only on the explicit skills-only choice (#2111).
 # A probe that fails or prints no verdict is NOT an absence: its rows are unverified.
-AGY_MCP_PROBE=$(python3 "$CPP_DIR/scripts/cpp-harness-probe.py" detect agy 2>/dev/null); AGY_MCP_PROBE_RC=$?
-# Exactly one verdict line, for exactly this label; contradictory or neighbouring output is none.
-AGY_MCP_VERDICT=""; cpp_n=0
-while IFS= read -r cpp_line; do case "$cpp_line" in "HARNESS_PROBE: "*) cpp_n=$((cpp_n + 1)); AGY_MCP_VERDICT=$cpp_line ;; esac; done <<<"$AGY_MCP_PROBE"
-[ "$cpp_n" = 1 ] || AGY_MCP_VERDICT=""
-[ "$AGY_MCP_PROBE_RC" = 0 ] || AGY_MCP_VERDICT=""
+# One grammar for every verdict reader: the probe's own `classify` (#2111 pass 6).
+AGY_MCP_PROBE=$(python3 "$CPP_DIR/scripts/cpp-harness-probe.py" detect agy 2>/dev/null) \
+  && AGY_MCP_VERDICT=$(printf '%s\n' "$AGY_MCP_PROBE" | python3 "$CPP_DIR/scripts/cpp-harness-probe.py" classify agy) \
+  || AGY_MCP_VERDICT=unverified
 case "$AGY_MCP_VERDICT" in
-  "HARNESS_PROBE: present agy"|"HARNESS_PROBE: present agy "*) AGY_MCP=register ;;
-  "HARNESS_PROBE: absent agy")
+  present) AGY_MCP=register ;;
+  absent)
     if [ "${CPP_AGY_SKILLS_ONLY-}" = 1 ] && [ -d "$HOME/.gemini/config" ]; then AGY_MCP=register; else AGY_MCP=skipped; fi ;;
   *) AGY_MCP=unverified; echo "WARNING: agy probe gave no verdict; AGY MCP not registered (unverified)" ;;
 esac
@@ -2601,16 +2598,15 @@ python3 "$CPP_DIR/scripts/cpp-install-receipt.py" section \
   --capabilities "${CPP_CAPABILITIES_JSON-}" --section antigravity || exit $?
 # CPP_ANTIGRAVITY_EXEC_BEGIN
 cpp_step_merge() { python3 -B -c 'import json, sys; a = sys.argv[2:]; new = [{"step": s, "outcome": o} for s, o in zip(a[::2], a[1::2])]; ids = {r["step"] for r in new}; print(json.dumps([r for r in json.loads(sys.argv[1] or "[]") if r.get("step") not in ids] + new))' "${STEP_RESULTS_JSON:-[]}" "$@"; }
-AGY_PROBE=$(python3 "$CPP_DIR/scripts/cpp-harness-probe.py" detect agy) || exit 1
+# Only the probe's own grammar (`classify`) counts; a failed probe, or empty, contradictory,
+# malformed or neighbouring output, installs nothing and is recorded unverified.
+AGY_PROBE=$(python3 "$CPP_DIR/scripts/cpp-harness-probe.py" detect agy) \
+  && AGY_VERDICT=$(printf '%s\n' "$AGY_PROBE" | python3 "$CPP_DIR/scripts/cpp-harness-probe.py" classify agy) \
+  || AGY_VERDICT=unverified
 printf '%s\n' "$AGY_PROBE"
-# Only one explicit verdict line for exactly this label counts; empty, contradictory or neighbouring
-# output installs nothing.
-AGY_VERDICT=""; cpp_n=0
-while IFS= read -r cpp_line; do case "$cpp_line" in "HARNESS_PROBE: "*) cpp_n=$((cpp_n + 1)); AGY_VERDICT=$cpp_line ;; esac; done <<<"$AGY_PROBE"
-[ "$cpp_n" = 1 ] || AGY_VERDICT=""
 case "$AGY_VERDICT" in
-  "HARNESS_PROBE: present agy"|"HARNESS_PROBE: present agy "*) AGY_CLI=already ;;
-  "HARNESS_PROBE: absent agy") AGY_CLI=absent ;;
+  present) AGY_CLI=already ;;
+  absent) AGY_CLI=absent ;;
   *) echo "WARNING: agy probe gave no verdict; nothing installed (agy-cli unverified)"
      STEP_RESULTS_JSON=$(cpp_step_merge agy-cli unverified agy-skills skipped agy-global-rules skipped agy-status skipped) || exit 1
      printf 'CPP_INSTALL_STEP_RESULTS: %s\n' "$STEP_RESULTS_JSON"
@@ -2682,47 +2678,26 @@ printf 'CPP_INSTALL_STEP_RESULTS: %s\n' "$STEP_RESULTS_JSON"
 
 Execution guard: `CPP_SECTION=copilot`.
 
-CPP cannot install a Copilot gateway; absent shows the probe's guidance. Status runs only for an https or loopback base URL. Any other endpoint is shown (host only) and records `copilot-status` skipped without running the status check; to verify it, point `ANTHROPIC_BASE_URL` at an https or loopback gateway and re-run.
+CPP cannot install a Copilot gateway; absent shows the probe's guidance. `/cpp:init` never runs the gateway's status check: `copilot-status` is recorded skipped, and `/copilot:status` verifies a configured gateway.
 
 ```bash
 python3 "$CPP_DIR/scripts/cpp-install-receipt.py" section \
   --capabilities "${CPP_CAPABILITIES_JSON-}" --section copilot || exit $?
 # CPP_COPILOT_EXEC_BEGIN
 cpp_step_merge() { python3 -B -c 'import json, sys; a = sys.argv[2:]; new = [{"step": s, "outcome": o} for s, o in zip(a[::2], a[1::2])]; ids = {r["step"] for r in new}; print(json.dumps([r for r in json.loads(sys.argv[1] or "[]") if r.get("step") not in ids] + new))' "${STEP_RESULTS_JSON:-[]}" "$@"; }
-COPILOT_PROBE=$(python3 "$CPP_DIR/scripts/cpp-harness-probe.py" detect copilot) || exit 1
+COPILOT_PROBE=$(python3 "$CPP_DIR/scripts/cpp-harness-probe.py" detect copilot) \
+  && COPILOT_VERDICT=$(printf '%s\n' "$COPILOT_PROBE" | python3 "$CPP_DIR/scripts/cpp-harness-probe.py" classify copilot) \
+  || COPILOT_VERDICT=unverified
 printf '%s\n' "$COPILOT_PROBE"
-COPILOT_VERDICT=""; cpp_n=0
-while IFS= read -r cpp_line; do case "$cpp_line" in "HARNESS_PROBE: "*) cpp_n=$((cpp_n + 1)); COPILOT_VERDICT=$cpp_line ;; esac; done <<<"$COPILOT_PROBE"
-[ "$cpp_n" = 1 ] || COPILOT_VERDICT=""
+# /cpp:init never runs the gateway's status check (#2111 narrowing): copilot-status is always
+# skipped here, and /copilot:status is how the user verifies a configured gateway.
 case "$COPILOT_VERDICT" in
-  "HARNESS_PROBE: present copilot-gateway") COPILOT_GATEWAY=already ;;
-  "HARNESS_PROBE: absent copilot-gateway") COPILOT_GATEWAY=absent ;;
-  *) COPILOT_GATEWAY=unverified; echo "WARNING: Copilot probe gave no verdict; status not run (copilot-gateway unverified)" ;;
+  present) COPILOT_GATEWAY=already
+    echo "Copilot gateway configured; run /copilot:status to check it (not run by /cpp:init)." ;;
+  absent) COPILOT_GATEWAY=absent ;;
+  *) COPILOT_GATEWAY=unverified; echo "WARNING: Copilot probe gave no verdict (copilot-gateway unverified)" ;;
 esac
-if [ "$COPILOT_GATEWAY" = absent ]; then
-  STEP_RESULTS_JSON=$(cpp_step_merge copilot-gateway absent copilot-status skipped) || exit 1
-elif [ "$COPILOT_GATEWAY" = unverified ]; then
-  STEP_RESULTS_JSON=$(cpp_step_merge copilot-gateway unverified copilot-status skipped) || exit 1
-else
-  COPILOT_ENDPOINT=$(python3 "$CPP_DIR/scripts/cpp-harness-probe.py" copilot-endpoint) || exit 1
-  printf '%s\n' "$COPILOT_ENDPOINT"
-  COPILOT_STATUS=skipped
-  # Exactly one endpoint line, matched whole: contradictory, empty or unknown output is
-  # unverified and runs nothing. Only an https or loopback endpoint is probed, by the
-  # verified checkout's runner (never a copy under HOME); any other is shown and skipped.
-  COPILOT_EP=""; cpp_n=0
-  while IFS= read -r cpp_line; do case "$cpp_line" in "COPILOT_ENDPOINT: "*) cpp_n=$((cpp_n + 1)); COPILOT_EP=$cpp_line ;; esac; done <<<"$COPILOT_ENDPOINT"
-  [ "$cpp_n" = 1 ] || COPILOT_EP=""
-  case "$COPILOT_EP" in
-    "COPILOT_ENDPOINT: https host="*|"COPILOT_ENDPOINT: loopback host="*)
-      python3 "$CPP_DIR/scripts/copilot-run.py" status >/dev/null 2>&1 && COPILOT_STATUS=installed ;;
-    "COPILOT_ENDPOINT: unset") ;;
-    "COPILOT_ENDPOINT: other host="*)
-      printf 'COPILOT_ENDPOINT_SKIPPED: not https or loopback (%s); status not run\n' "${COPILOT_EP#COPILOT_ENDPOINT: other }" ;;
-    *) COPILOT_STATUS=unverified; echo "WARNING: Copilot endpoint check gave no verdict; status not run (copilot-status unverified)" ;;
-  esac
-  STEP_RESULTS_JSON=$(cpp_step_merge copilot-gateway already copilot-status "$COPILOT_STATUS") || exit 1
-fi
+STEP_RESULTS_JSON=$(cpp_step_merge copilot-gateway "$COPILOT_GATEWAY" copilot-status skipped) || exit 1
 printf 'CPP_INSTALL_STEP_RESULTS: %s\n' "$STEP_RESULTS_JSON"
 # CPP_COPILOT_EXEC_END
 ```

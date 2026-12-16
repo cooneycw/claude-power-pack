@@ -348,7 +348,8 @@ def _scripts_fence() -> str:
     return section.split("```bash\n", 1)[1].split("```", 1)[0]
 
 
-def _run_scripts_fence(tmp_path, fence: str, prepare=None, cpp_dir: Path = ROOT, defer: str | None = None):
+def _run_scripts_fence(tmp_path, fence: str, prepare=None, cpp_dir: Path = ROOT, defer: str | None = None,
+                       path_prefix: Path | None = None):
     home = tmp_path / "home"
     home.mkdir()
     if prepare is not None:
@@ -357,6 +358,8 @@ def _run_scripts_fence(tmp_path, fence: str, prepare=None, cpp_dir: Path = ROOT,
     env.update(HOME=str(home), CPP_DIR=str(cpp_dir), CPP_CAPABILITIES_JSON='["antigravity"]')
     if defer is not None:
         env["CPP_DEFER_SURFACES"] = defer
+    if path_prefix is not None:
+        env["PATH"] = f"{path_prefix}{os.pathsep}{env.get('PATH', '')}"
     result = subprocess.run(["bash", "-c", fence], cwd=tmp_path, env=env,  # binary-guard: allow skipif guards bash
                             capture_output=True, text=True, timeout=120)
     return result, home / ".claude/scripts"
@@ -380,6 +383,60 @@ def test_the_scripts_step_installs_the_runners_and_exits_zero_on_success(tmp_pat
         assert link.is_symlink() and link.resolve() == (ROOT / "scripts" / runner).resolve(), runner
 
 
+@pytest.mark.skipif(shutil.which("bash") is None, reason="the shipped fence is bash")
+def test_the_scripts_step_needs_no_gnu_readlink(tmp_path):
+    """#2111 pass 6 HIGH: macOS's native readlink has no -e or -f. With a readlink that refuses
+    every option first on PATH, a correct install still exits 0 with both runners verified."""
+    shim = tmp_path / "bsd-readlink"
+    shim.mkdir()
+    (shim / "readlink").write_text(
+        '#!/bin/sh\ncase "$1" in -*) echo "readlink: illegal option -- ${1#-}" >&2; exit 1 ;; esac\n'
+        'exec /bin/ls -l "$1" >/dev/null\n')
+    (shim / "readlink").chmod(0o755)
+    probe = subprocess.run(  # binary-guard: allow the fixture's own shim
+        [str(shim / "readlink"), "-e", "/"], capture_output=True, text=True, timeout=10)
+    assert probe.returncode == 1, "precondition: the shim refuses -e like macOS readlink"
+    assert shutil.which("readlink", path=f"{shim}{os.pathsep}{os.environ.get('PATH', '')}") == str(shim / "readlink"), \
+        "precondition: the shim is the readlink on PATH"
+    result, scripts = _run_scripts_fence(tmp_path, _scripts_fence(), path_prefix=shim)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "does not resolve to this checkout" not in result.stdout
+    for runner in RUNNERS:
+        assert (scripts / runner).resolve() == (ROOT / "scripts" / runner).resolve(), runner
+
+
+def _profile_fence() -> str:
+    text = (ROOT / ".claude/commands/cpp/init.md").read_text()
+    section = text.split("**Permission Profile Configuration**", 1)[1]
+    fence = section.split("```bash\n", 1)[1].split("```", 1)[0]
+    return fence.replace("{PROFILE_JSON_CONTENT}", '{"permissions": {"allow": ["Read"]}}').replace(
+        "{PROFILE_NAME}", "Cautious")
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="the shipped fence is bash")
+@pytest.mark.parametrize("state", ["fresh-project", "unwritable-claude-dir"])
+def test_the_permission_profile_step_reports_its_outcome(tmp_path, state):
+    """#2111 pass 6 (d): permission-profile is a prerequisite. On a fresh project with no .claude/
+    (the optional command symlink declined) it creates the directory and writes the profile; when
+    the profile cannot be written the step exits nonzero, so the wizard records FAILED."""
+    project = tmp_path / "project"
+    project.mkdir()
+    if state == "unwritable-claude-dir":
+        (project / ".claude").write_text("a file where the directory belongs\n")
+    else:
+        assert not (project / ".claude").exists(), "precondition: no .claude/ yet"
+    env = dict(os.environ, CPP_DIR=str(ROOT), CPP_CAPABILITIES_JSON='["antigravity"]')
+    result = subprocess.run(  # binary-guard: allow skipif guards bash
+        ["bash", "-c", _profile_fence()], cwd=project, env=env, capture_output=True, text=True, timeout=60)
+    profile = project / ".claude/settings.local.json"
+    if state == "fresh-project":
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert json.loads(profile.read_text()) == {"permissions": {"allow": ["Read"]}}
+    else:
+        assert result.returncode != 0, result.stdout + result.stderr
+        assert not profile.exists()
+
+
 def _stale_link(home: Path, runner: str, target: Path) -> None:
     scripts = home / ".claude/scripts"
     scripts.mkdir(parents=True, exist_ok=True)
@@ -395,13 +452,18 @@ def test_a_stale_or_dangling_runner_link_fails_the_scripts_step(tmp_path, runner
     old = tmp_path / "old-checkout/scripts"
     old.mkdir(parents=True)
     if kind == "stale-checkout":
-        (old / runner).write_text("# an obsolete runner\n")
+        # Executable (#2111 pass 6): only the checkout-identity comparison can refuse it.
+        (old / runner).write_text("#!/bin/sh\n# an obsolete runner\n")
+        (old / runner).chmod(0o755)
     target = old / runner
 
     def prepare(home):
         _stale_link(home, runner, target)
-        assert (home / ".claude/scripts" / runner).is_symlink(), "precondition: the planted link"
-        assert (home / ".claude/scripts" / runner).exists() is (kind == "stale-checkout")
+        link = home / ".claude/scripts" / runner
+        assert link.is_symlink(), "precondition: the planted link"
+        assert link.exists() is (kind == "stale-checkout")
+        if kind == "stale-checkout":
+            assert os.access(link, os.X_OK), "precondition: an executable runner from another checkout"
 
     result, scripts = _run_scripts_fence(tmp_path, _scripts_fence(), prepare)
     assert result.returncode == 1, result.stdout + result.stderr
@@ -562,9 +624,7 @@ DISCLOSURE_CLAUSES = {
     ),
     "copilot": (
         "the variable NAMES `ANTHROPIC_BASE_URL`/`ANTHROPIC_AUTH_TOKEN`",
-        "the CPP checkout's `scripts/copilot-run.py status`",
-        "only for an https or loopback base URL",
-        "any other endpoint is shown (host only) and its status is skipped, never probed",
+        "never contacts the gateway: `copilot-status` is recorded skipped (verify with `/copilot:status`)",
         "Absent records `copilot-gateway` absent; CPP never installs a gateway",
         "Values are never read into output, disclosure or the receipt",
     ),
@@ -586,11 +646,11 @@ def assert_disclosures(text: str) -> None:
 
 def test_agy_and_copilot_disclosure_rows_state_their_consent_terms():
     """#2111 pass 2 (h): each new inventory row, read before Proceed, states absence behaviour,
-    skills-only consent, endpoint confirmation, credential handling and its destinations."""
+    skills-only consent, that /cpp:init never contacts a Copilot gateway, credential handling and its destinations."""
     assert_disclosures((ROOT / ".claude/commands/cpp/init.md").read_text())
 
 
-@pytest.mark.parametrize("mutation", ["drop-copilot-row", "drop-skills-only", "drop-endpoint-ask",
+@pytest.mark.parametrize("mutation", ["drop-copilot-row", "drop-skills-only", "drop-no-contact",
                                       "drop-credential-clause"])
 def test_disclosure_assertions_fail_on_deletions(mutation):
     text = (ROOT / ".claude/commands/cpp/init.md").read_text()
@@ -598,8 +658,8 @@ def test_disclosure_assertions_fail_on_deletions(mutation):
     cut = {
         "drop-copilot-row": (rows["copilot"] + "\n", ""),
         "drop-skills-only": (", and skills install only with explicit `CPP_AGY_SKILLS_ONLY=1`", ""),
-        "drop-endpoint-ask": ("; any other endpoint is shown (host only) and its status is skipped, never probed",
-                              ""),
+        "drop-no-contact": (" and never contacts the gateway: `copilot-status` is recorded skipped "
+                            "(verify with `/copilot:status`)", ""),
         "drop-credential-clause": ("Values are never read into output, disclosure or the receipt.", ""),
     }[mutation]
     assert cut[0] in text, f"precondition: {mutation} target present"

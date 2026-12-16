@@ -159,7 +159,8 @@ for script in "$CPP_SRC"/scripts/*; do
   HOME="$TMP_HOME" bash "$CPP_SRC/scripts/cpp-host-write.sh" link-into "$script" \
     "$TMP_HOME/.claude/scripts" "$(basename "$script")" >/dev/null 2>&1 || rc_scripts=1
 done
-[ -L "$TMP_HOME/.claude/scripts/agy-run.py" ] || rc_scripts=1
+# The same runner verification the Step 3 fence runs (one implementation, #2111 pass 6).
+HOME="$TMP_HOME" python3 "$CPP_SRC/scripts/cpp-harness-probe.py" runner-links --cpp-dir "$CPP_SRC" || rc_scripts=1
 # permission-profile: the Cautious profile into the project's settings.local.json (Step 3b).
 rc_profile=0
 mkdir -p .claude
@@ -172,15 +173,14 @@ python3 -B "$CPP_SRC/scripts/antigravity-skill-sync.py" --host-check \
 rc_rules=0
 python3 -B "$CPP_SRC/scripts/antigravity-global-rules.py" --check \
   --home "$TMP_HOME" --selected yes --json >/dev/null || rc_rules=$?
-# agy-cli became a required step in #2111: observe it with the probe, never by hand. Exactly one
-# whole verdict line for the exact label; anything else is unverified, never absent or present.
-agy_probe="$(python3 "$CPP_SRC/scripts/cpp-harness-probe.py" detect agy)"
-agy_line=""; agy_n=0
-while IFS= read -r line; do case "$line" in "HARNESS_PROBE: "*) agy_n=$((agy_n + 1)); agy_line=$line ;; esac; done <<<"$agy_probe"
-[ "$agy_n" = 1 ] || agy_line=""
-case "$agy_line" in
-  "HARNESS_PROBE: present agy"|"HARNESS_PROBE: present agy "*) agy_outcome="already" ;;
-  "HARNESS_PROBE: absent agy") agy_outcome="absent" ;;
+# agy-cli became a required step in #2111: observe it with the probe and read the verdict with
+# the probe's own grammar (`classify`), as /cpp:init does. A failed probe is unverified.
+agy_probe="$(python3 "$CPP_SRC/scripts/cpp-harness-probe.py" detect agy)" \
+  && agy_verdict="$(printf '%s\n' "$agy_probe" | python3 "$CPP_SRC/scripts/cpp-harness-probe.py" classify agy)" \
+  || agy_verdict=unverified
+case "$agy_verdict" in
+  present) agy_outcome="already" ;;
+  absent) agy_outcome="absent" ;;
   *) agy_outcome="unverified" ;;
 esac
 python3 -c 'import json, sys; print(json.dumps([

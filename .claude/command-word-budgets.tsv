@@ -26,7 +26,8 @@
 # parsing in three gates (+224, 20151 -> 20375). The fresh-eyes review adds the exact
 # Copilot endpoint parse with its unverified default, readlink -e plus executability on
 # the runner links, and the deferred-surface note (+130, 20375 -> 20505). Caps at the
-# exact new counts.
+# exact new counts. Pass 6's narrowing removes the Copilot endpoint auto-probe (#2127) and
+# moves verdict parsing and the runner check into the probe (-205, 20505 -> 20300).
 # Word budgets for command documents (issue #1669). One document per line:
 # <words><TAB><path under .claude/commands>. Checked by
 # `make command-docs-budget-check` (scripts/check-claude-md-budget.py --commands).
@@ -118,7 +119,7 @@
 786	cpp/dockers.md
 220	cpp/happy-check.md
 1169	cpp/help.md
-20505	cpp/init.md
+20300	cpp/init.md
 206	cpp/load-best-practices.md
 245	cpp/load-mcp-docs.md
 3817	cpp/status.md

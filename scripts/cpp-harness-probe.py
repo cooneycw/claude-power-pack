@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-#: HOST-SURFACE: none - reads PATH and environment-variable NAMES only; writes nothing
+#: HOST-SURFACE: none - reads PATH, environment-variable NAMES and the two runner links only; writes nothing
 """Detect an optional harness for /cpp:init without installing anything (#2111).
 
 `detect <harness>` prints exactly one `HARNESS_PROBE: present|absent <label>`
@@ -8,9 +8,16 @@ several lines), and exits 0 in both states:
 an absent harness is a supported install, never an error. It looks only on
 the caller's PATH, so a CLI installed outside that PATH reads as absent.
 
-`copilot-endpoint` classifies ANTHROPIC_BASE_URL as https, loopback or other
-without DNS resolution and prints only the host, never the path, query or
-any credential. Copilot presence checks variable NAMES, never their values.
+`classify <harness>` reads `detect` output on stdin and prints exactly one of
+`present`, `absent` or `unverified`: the one grammar every reader of a verdict
+uses (/cpp:init's gates, the receipt writer, the #1894 walkthrough). Anything
+but a single verdict line in the producer's own form is `unverified`.
+
+`runner-links --cpp-dir DIR` checks that ~/.claude/scripts/{agy,copilot}-run.py
+resolve (every component, strictly) to DIR's own executable runners; exit 1
+names each that does not. It is the one check /cpp:init and the walkthrough run.
+
+Copilot presence checks variable NAMES, never their values.
 
 Exit 2 means a usage error; it is never a harness verdict.
 """
@@ -18,14 +25,13 @@ Exit 2 means a usage error; it is never a harness verdict.
 from __future__ import annotations
 
 import importlib.util
-import ipaddress
 import os
+import re
 import shutil
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
-from urllib.parse import urlsplit
 
 AGY_RUN = Path(__file__).resolve().parent.parent / "lib" / "agy_run.py"
 
@@ -123,44 +129,62 @@ def detect(harness: str) -> int:
     return 0
 
 
-def copilot_endpoint() -> int:
-    if "ANTHROPIC_BASE_URL" not in os.environ or not os.environ["ANTHROPIC_BASE_URL"]:
-        print("COPILOT_ENDPOINT: unset")
-        return 0
-    try:
-        parts = urlsplit(os.environ["ANTHROPIC_BASE_URL"])
-        host = parts.hostname or ""
-    except ValueError:
-        print("COPILOT_ENDPOINT: other host=unparseable")
-        return 0
-    # The verdict reads the host exactly as parsed: sanitising first could turn
-    # `local_host` into `localhost` and skip the confirmation (#2111 review).
-    verdict = "other"
-    if parts.scheme == "https":
-        verdict = "https"
-    elif parts.scheme == "http":
-        if host == "localhost":
-            verdict = "loopback"
-        else:
-            try:
-                if ipaddress.ip_address(host).is_loopback:
-                    verdict = "loopback"
-            except ValueError:
-                pass
-    shown = "".join(ch for ch in host if ch.isalnum() or ch in ".-:")[:255] or "unknown"
-    if shown != host:
-        # A host the display had to alter is never shown as if it were another host.
-        verdict, shown = "other", "unprintable"
-    print(f"COPILOT_ENDPOINT: {verdict} host={shown}")
-    return 0
+def verdict_grammar(harness: str) -> re.Pattern[str]:
+    """The producer's own verdict forms for `harness`, as one pattern (#2111 pass 6)."""
+    label = HARNESSES[harness][1]
+    if harness == "agy":
+        token = _agy_run()._VERSION_TOKEN_RE.pattern.removeprefix(r"\A").removesuffix(r"\Z")
+        present = rf"present {re.escape(label)} (?:unknown|{token})"
+    elif harness == "copilot":
+        present = rf"present {re.escape(label)}"
+    else:
+        present = rf"present {re.escape(label)} [^\n]+"
+    return re.compile(rf"HARNESS_PROBE: (?:(?P<present>{present})|(?P<absent>absent {re.escape(label)}))")
+
+
+def classify(harness: str, text: str) -> str:
+    """`present`, `absent` or `unverified`: exactly one verdict line, matched whole."""
+    verdicts = [line for line in text.splitlines() if line.startswith("HARNESS_PROBE: ")]
+    if len(verdicts) != 1:
+        return "unverified"
+    match = verdict_grammar(harness).fullmatch(verdicts[0])
+    if match is None:
+        return "unverified"
+    return "present" if match.group("present") else "absent"
+
+
+RUNNERS = ("agy-run.py", "copilot-run.py")
+
+
+def runner_links(cpp_dir: str) -> int:
+    """Each runner link must resolve strictly to this checkout's executable runner (#2111)."""
+    failed = 0
+    scripts = Path.home() / ".claude" / "scripts"
+    for runner in RUNNERS:
+        try:
+            expected = (Path(cpp_dir) / "scripts" / runner).resolve(strict=True)
+            actual = (scripts / runner).resolve(strict=True)
+        except (OSError, RuntimeError):
+            expected = actual = None
+        ok = (expected is not None and actual == expected and expected.is_file()
+              and os.access(scripts / runner, os.X_OK))
+        if not ok:
+            print(f"  WARNING: ~/.claude/scripts/{runner} does not resolve to this checkout's executable "
+                  "runner (stale, dangling, missing or not executable)")
+            failed += 1
+    return 1 if failed else 0
 
 
 def main(argv: list[str]) -> int:
     if len(argv) == 2 and argv[0] == "detect" and argv[1] in HARNESSES:
         return detect(argv[1])
-    if argv == ["copilot-endpoint"]:
-        return copilot_endpoint()
-    print("usage: cpp-harness-probe.py detect <" + "|".join(HARNESSES) + "> | copilot-endpoint", file=sys.stderr)
+    if len(argv) == 2 and argv[0] == "classify" and argv[1] in HARNESSES:
+        print(classify(argv[1], sys.stdin.read()))
+        return 0
+    if len(argv) == 3 and argv[0] == "runner-links" and argv[1] == "--cpp-dir" and argv[2]:
+        return runner_links(argv[2])
+    usage = "detect <" + "|".join(HARNESSES) + "> | classify <harness> | runner-links --cpp-dir DIR"
+    print("usage: cpp-harness-probe.py " + usage, file=sys.stderr)
     return 2
 
 

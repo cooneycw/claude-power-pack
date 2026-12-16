@@ -34,6 +34,8 @@ ABSENT_PROBES = {
 HARNESS_STEP = {"codex": "codex-cli", "qwen": "qwen-cli", "gemma": "gemma-cli",
                 "antigravity": "agy-cli", "copilot": "copilot-gateway"}
 PROBE = Path(__file__).resolve().parent / "cpp-harness-probe.py"
+#: The verdict grammar's one definition, loaded from this checkout's probe (#2111 pass 6).
+CLASSIFIER = Path(__file__).resolve().parent / "cpp-harness-probe.py"
 PROFILES = {"Cautious", "Standard", "Trusted", "YOLO", "Custom", "not-selected"}
 REFERENCES = {
     "host-ci-record": "<projects>/.claude/cpp-host.json (recorded host capability snapshot)",
@@ -327,12 +329,27 @@ def probe_absent(step: str) -> tuple[str, str | None]:
                                 capture_output=True, text=True, timeout=30)
     except (OSError, subprocess.SubprocessError):
         return "unavailable", None
-    lines = result.stdout.splitlines() if result.returncode == 0 else []
-    if expected in lines:
+    if result.returncode != 0:
+        return "unavailable", None
+    # The probe's own grammar (#2111 pass 6), the one every verdict reader uses: exactly one
+    # verdict line in the producer's form; anything else is no answer at all.
+    verdict = _probe_module().classify(harness, result.stdout)
+    if verdict == "absent":
         return "absent", expected
-    if any(line.startswith(expected.replace("absent", "present", 1)) for line in lines):
+    if verdict == "present":
         return "present", None
     return "unavailable", None
+
+
+def _probe_module():
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("cpp_receipt_harness_probe", CLASSIFIER)
+    if spec is None or spec.loader is None:  # pragma: no cover - defensive
+        raise RuntimeError(f"cannot load {CLASSIFIER}")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
 def absent_ok(item: dict) -> bool:
@@ -688,7 +705,7 @@ def main() -> int:
                 why = {"present": "the writer's probe found the harness",
                        "unavailable": "the writer's probe could not check it"}
                 notes = "; ".join(f"{step} recorded FAILED: {why[verdict]}" for step, verdict in overruled)
-                print(f"CPP_INSTALL_RECEIPT: saved .claude/cpp-install.json ({notes}; every other outcome unchanged)")
+                print(f"CPP_INSTALL_RECEIPT: saved .claude/cpp-install.json ({notes})")
             else:
                 print("CPP_INSTALL_RECEIPT: saved .claude/cpp-install.json (step outcomes unchanged)")
             return 0

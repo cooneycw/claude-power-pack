@@ -140,31 +140,6 @@ def test_copilot_set_but_empty_names_still_count_as_present(tmp_path):
     assert any(line.startswith("HARNESS_PROBE: present copilot-gateway") for line in result.stdout.splitlines())
 
 
-@pytest.mark.parametrize("url,verdict,host", [
-    ("https://api.example.invalid/v1", "https", "api.example.invalid"),
-    ("http://localhost:4141", "loopback", "localhost"),
-    ("http://127.0.0.1:8080/x", "loopback", "127.0.0.1"),
-    ("http://127.9.9.9", "loopback", "127.9.9.9"),
-    ("http://[::1]:9000", "loopback", "::1"),
-    ("http://localhost.example.invalid", "other", "localhost.example.invalid"),
-    ("http://127.0.0.1.example.invalid", "other", "127.0.0.1.example.invalid"),
-    ("http://10.0.0.5:80", "other", "10.0.0.5"),
-    ("ftp://localhost", "other", "localhost"),
-    ("http://local_host:4141", "other", "unprintable"),
-    ("http://local%20host", "other", "unprintable"),
-    ("https://gw_x.example.invalid", "other", "unprintable"),
-])
-def test_copilot_endpoint_classification_uses_no_dns(tmp_path, url, verdict, host):
-    result = probe(hermetic_env(tmp_path, tmp_path / "bin", ANTHROPIC_BASE_URL=url), "copilot-endpoint")
-    assert result.returncode == 0, result.stdout + result.stderr
-    assert result.stdout.splitlines() == [f"COPILOT_ENDPOINT: {verdict} host={host}"]
-
-
-def test_copilot_endpoint_unset_is_named(tmp_path):
-    result = probe(hermetic_env(tmp_path, tmp_path / "bin"), "copilot-endpoint")
-    assert result.stdout.splitlines() == ["COPILOT_ENDPOINT: unset"]
-
-
 def _extract(start: str, end: str) -> str:
     text = INIT_DOC.read_text()
     assert start in text and end in text, f"init.md must carry {start}..{end}"
@@ -213,59 +188,25 @@ def _run_copilot_block(env: dict[str, str]) -> subprocess.CompletedProcess:
     )
 
 
-@pytest.mark.parametrize("url,probed", [
-    ("https://gw.example.invalid/" + URL_CANARY + "?k=" + QUERY_CANARY, True),
-    ("http://127.0.0.1:4141/" + URL_CANARY, True),
-    ("http://gw.example.invalid/" + URL_CANARY + "?k=" + QUERY_CANARY, False),
-])
-def test_init_copilot_block_probes_only_https_or_loopback_and_never_echoes_values(tmp_path, url, probed):
+@pytest.mark.parametrize("url", [
+    "https://gw.example.invalid/" + URL_CANARY + "?k=" + QUERY_CANARY,
+    "http://127.0.0.1:4141/" + URL_CANARY,
+    "http://gw.example.invalid/" + URL_CANARY + "?k=" + QUERY_CANARY,
+], ids=["https", "loopback", "other"])
+def test_init_copilot_block_never_contacts_the_gateway(tmp_path, url):
+    """#2111 narrowing (pass 6): /cpp:init records a configured gateway as present and
+    copilot-status as skipped, whatever the endpoint; no runner (checkout or HOME copy) is run and
+    no value is echoed. /copilot:status is how the user verifies the gateway."""
     env, calls = _copilot_block_env(tmp_path, url)
     result = _run_copilot_block(env)
     output = result.stdout + result.stderr
     assert result.returncode == 0, output
-    assert calls.exists() is probed, output
+    assert not calls.exists(), "/cpp:init must not run the gateway status check"
     assert not Path(env["FOREIGN_MARKER"]).exists(), "a runner under HOME must never be executed"
-    if not probed:
-        assert "COPILOT_ENDPOINT_SKIPPED: not https or loopback (host=gw.example.invalid); status not run" in output
+    assert "run /copilot:status to check it" in output
     for canary in (URL_CANARY, QUERY_CANARY, TOKEN_CANARY):
         assert canary not in output
-    rows = json.loads(next(line.split(": ", 1)[1] for line in output.splitlines()
-                           if line.startswith("CPP_INSTALL_STEP_RESULTS: ")))
-    by_step = {row["step"]: row["outcome"] for row in rows}
-    assert by_step["copilot-gateway"] == "already"
-    assert by_step["copilot-status"] == ("installed" if probed else "skipped")
-
-
-@pytest.mark.parametrize("canned", [
-    "COPILOT_ENDPOINT: https host=gw.example.invalid\nCOPILOT_ENDPOINT: other host=gw.example.invalid\n",
-    "",
-    "COPILOT_ENDPOINT: maybe host=gw.example.invalid\n",
-    "COPILOT_ENDPOINT: https\n",
-], ids=["contradictory", "empty", "unknown-verdict", "no-host"])
-def test_an_unverifiable_endpoint_verdict_runs_nothing_and_records_unverified(tmp_path, canned):
-    """#2111 fresh-eyes M1: the endpoint verdict must be exactly one whole line. Contradictory,
-    empty or unknown output must not authorize the runner and is recorded unverified, not skipped."""
-    env, calls = _copilot_block_env(tmp_path, "https://gw.example.invalid/")
-    probe_path = Path(env["CPP_DIR"]) / "scripts/cpp-harness-probe.py"
-    real = probe_path.with_name("cpp-harness-probe-real.py")
-    probe_path.rename(real)
-    probe_path.write_text(
-        "import os, runpy, sys\n"
-        "if sys.argv[1:2] == ['copilot-endpoint']:\n"
-        "    sys.stdout.write(os.environ['CANNED_ENDPOINT'])\n"
-        "    sys.exit(0)\n"
-        f"runpy.run_path({str(real)!r}, run_name='__main__')\n"
-    )
-    env["CANNED_ENDPOINT"] = canned
-    assert canned.count("COPILOT_ENDPOINT: ") != 1 or "host=" not in canned or " maybe " in canned, \
-        "precondition: no single recognised verdict line"
-    result = _run_copilot_block(env)
-    output = result.stdout + result.stderr
-    assert result.returncode == 0, output
-    assert not calls.exists(), "an unverifiable verdict must not run the runner"
-    assert not Path(env["FOREIGN_MARKER"]).exists()
-    assert "Copilot endpoint check gave no verdict" in output
-    assert '"copilot-status", "outcome": "unverified"' in output, output
+    assert _block_rows(result) == {"copilot-gateway": "already", "copilot-status": "skipped"}
 
 
 def test_copilot_canaries_never_reach_probe_output_or_receipt(tmp_path):
@@ -273,7 +214,7 @@ def test_copilot_canaries_never_reach_probe_output_or_receipt(tmp_path):
     fake_bin(bin_dir, "claude")
     url = "https://gw.example.invalid/" + URL_CANARY + "?k=" + QUERY_CANARY
     env = hermetic_env(tmp_path, bin_dir, ANTHROPIC_BASE_URL=url, ANTHROPIC_AUTH_TOKEN=TOKEN_CANARY)
-    seen = probe(env, "detect", "copilot").stdout + probe(env, "copilot-endpoint").stdout
+    seen = probe(env, "detect", "copilot").stdout
     project = tmp_path / "project"
     steps = [{"step": s, "outcome": "installed"} for s in
              ("commands", "stash-guard", "scripts", "permission-profile", "copilot-gateway")]
@@ -304,39 +245,6 @@ def _block_rows(result: subprocess.CompletedProcess) -> dict[str, str]:
     rows = json.loads(next(line.split(": ", 1)[1] for line in output.splitlines()
                            if line.startswith("CPP_INSTALL_STEP_RESULTS: ")))
     return {row["step"]: row["outcome"] for row in rows}
-
-
-def _skip_on_host_managed_policy():
-    """lib/copilot.py reads the platform-wide managed-settings file, which no fixture can redirect;
-    with one present, the real runner's verdict is about the host's policy, not this change."""
-    from lib.copilot import MANAGED_SETTINGS_PATHS
-
-    present = [str(p) for p in MANAGED_SETTINGS_PATHS if p.exists()]
-    if present:
-        pytest.skip(f"host managed Claude settings present ({present}); real-runner Copilot status unexaminable")
-
-
-@pytest.mark.parametrize(("gateway_status", "query", "expected"), [
-    (200, "", "installed"),
-    (500, "", "skipped"),
-    (200, "?k=" + QUERY_CANARY, "skipped"),
-])
-def test_init_copilot_block_round_trips_the_real_status_runner(tmp_path, fake_gateway, gateway_status, query,  # noqa: F811
-                                                               expected):
-    """The real scripts/copilot-run.py against the local fake gateway: ready is
-    installed; a refused status, or a base URL the real runner rejects, is skipped."""
-    _skip_on_host_managed_policy()
-    fake_gateway["status"] = gateway_status
-    url = fake_gateway["environment"]["ANTHROPIC_BASE_URL"] + query
-    env, _ = _copilot_block_env(tmp_path, url, real_checkout=True)
-    env["ANTHROPIC_AUTH_TOKEN"] = fake_gateway["environment"]["ANTHROPIC_AUTH_TOKEN"]
-    result = _run_copilot_block(env)
-    assert result.returncode == 0, result.stdout + result.stderr
-    assert "COPILOT_ENDPOINT: loopback host=127.0.0.1" in result.stdout
-    assert _block_rows(result) == {"copilot-gateway": "already", "copilot-status": expected}
-    reached = [r["path"] for r in fake_gateway["requests"]]
-    assert reached == ([] if query else ["/v1/status"]), reached
-    assert not Path(env["FOREIGN_MARKER"]).exists()
 
 
 def test_init_copilot_block_records_an_absent_gateway(tmp_path):
@@ -527,36 +435,15 @@ FORBIDDEN_RUNNER = "~/.claude/scripts/copilot-run.py"
 
 
 def test_copilot_section_names_one_runner_and_never_the_home_copy():
-    """#2111: the block runs the checkout runner, defined once, and never the HOME copy."""
+    """#2111 narrowing: the Copilot section runs no Copilot runner at all - neither the checkout's
+    nor the HOME copy - and parses no endpoint."""
     text = INIT_DOC.read_text()
     section = text.split("### Copilot Execution", 1)[1].split("\n## ", 1)[0]
     assert FORBIDDEN_RUNNER not in section and "$HOME/.claude/scripts/copilot-run.py" not in section
     block = _extract("# CPP_COPILOT_EXEC_BEGIN", "# CPP_COPILOT_EXEC_END")
-    assert block.count("copilot-run.py") == 1, "the runner path must appear in one place"
-    assert '"$CPP_DIR/scripts/copilot-run.py" status' in block
+    assert "copilot-run.py" not in block and "copilot-endpoint" not in block and "COPILOT_ENDPOINT" not in block
     for gone in ("CPP_COPILOT_CONFIRMED_HOST", "COPILOT_ENDPOINT_CONFIRM"):
         assert gone not in text, f"per-host confirmation was removed (#2111 pass 3): {gone}"
-
-
-@pytest.mark.parametrize("url", [
-    "http://gw.example.invalid/" + URL_CANARY,
-    "http://gw_one.example.invalid/" + URL_CANARY,
-    "http://gw_two.example.invalid/" + URL_CANARY,
-], ids=["plain-host", "unprintable-host-a", "unprintable-host-b"])
-@pytest.mark.parametrize("stale_confirmation", [None, "gw.example.invalid", "unprintable"])
-def test_non_https_non_loopback_endpoint_never_invokes_the_runner(tmp_path, url, stale_confirmation):
-    """#2111 pass 3 H1: per-host confirmation is gone. Such an endpoint is shown and skipped and the
-    runner is never called - whatever confirmation-shaped variable the environment carries."""
-    env, calls = _copilot_block_env(tmp_path, url)
-    if stale_confirmation is not None:
-        env["CPP_COPILOT_CONFIRMED_HOST"] = stale_confirmation
-    result = _run_copilot_block(env)
-    output = result.stdout + result.stderr
-    assert result.returncode == 0, output
-    assert not calls.exists(), "the runner must never be invoked for this endpoint"
-    assert not Path(env["FOREIGN_MARKER"]).exists()
-    assert "COPILOT_ENDPOINT_SKIPPED: not https or loopback" in output
-    assert _block_rows(result) == {"copilot-gateway": "already", "copilot-status": "skipped"}
 
 
 MCP_STATE_HELPER = ROOT / "scripts" / "cpp-mcp-state.py"
@@ -564,17 +451,14 @@ MCP_STATE_HELPER = ROOT / "scripts" / "cpp-mcp-state.py"
 
 @pytest.mark.skipif(shutil.which("git") is None, reason="git required for the receipt revision")
 @pytest.mark.parametrize(("case", "expected_status", "complete"), [
-    ("ready", "installed", True),
-    ("refused", "skipped", True),
+    ("configured", "skipped", True),
     ("absent", "skipped", True),
 ])
 def test_copilot_block_hands_off_through_step_7_into_the_receipt(tmp_path, fake_gateway, case,  # noqa: F811
                                                                  expected_status, complete):
-    """#2111 pass 2 (e): the real Copilot block (real checkout runner, local fake gateway) in one
-    shell, its handoff fed to the real Step 7 in a fresh shell; the persisted rows, the summary and
-    the absence of every canary are read back from the receipt."""
-    _skip_on_host_managed_policy()
-    fake_gateway["status"] = 500 if case == "refused" else 200
+    """#2111 pass 2 (e): the real Copilot block (real checkout) in one shell, its handoff fed to the
+    real Step 7 in a fresh shell; the persisted rows, the summary and the absence of every supplied
+    value are read back from the receipt. The block never contacts the gateway (pass 6)."""
     env, _ = _copilot_block_env(tmp_path, fake_gateway["environment"]["ANTHROPIC_BASE_URL"], real_checkout=True)
     env["ANTHROPIC_AUTH_TOKEN"] = fake_gateway["environment"]["ANTHROPIC_AUTH_TOKEN"]
     if case == "absent":
@@ -647,6 +531,14 @@ UNVERDICTED_PROBES = {
     "contradictory": "print('HARNESS_PROBE: present agy 1.5.30')\nprint('HARNESS_PROBE: absent agy')\n"
                      "print('HARNESS_PROBE: present copilot-gateway')\n"
                      "print('HARNESS_PROBE: absent copilot-gateway')\n",
+    # #2111 pass 6 (b): outside the producer's grammar - a malformed suffix, or a bare agy line.
+    # One line each, so only the grammar (not the line count) can refuse it.
+    "malformed-agy": "print('HARNESS_PROBE: present agy invalid verdict')\n",
+    "malformed-copilot": "print('HARNESS_PROBE: present copilot-gateway extra')\n",
+    "bare-agy": "print('HARNESS_PROBE: present agy')\n",
+    # #2111 pass 6 (c): a well-formed verdict from a probe that then fails is no answer.
+    "failing-probe": "import sys\nprint('HARNESS_PROBE: present agy 1.5.30')\n"
+                     "print('HARNESS_PROBE: present copilot-gateway')\nsys.exit(3)\n",
 }
 
 
@@ -655,7 +547,13 @@ def _fixture_checkout_with_probe(tmp_path: Path, probe_code: str) -> tuple[Path,
     stand-ins for every install the blocks could reach. Nothing of the real checkout runs."""
     checkout = tmp_path / "unverdicted-checkout"
     (checkout / "scripts").mkdir(parents=True)
-    (checkout / "scripts/cpp-harness-probe.py").write_text(probe_code)
+    # `classify` is the real probe's (the one grammar); only `detect` answers are canned.
+    (checkout / "scripts/cpp-harness-probe.py").write_text(
+        "import runpy, sys\n"
+        "if sys.argv[1:2] == ['classify']:\n"
+        f"    sys.argv[0] = {str(PROBE)!r}\n"
+        f"    runpy.run_path({str(PROBE)!r}, run_name='__main__')\n"
+        + probe_code)
     calls = tmp_path / "install-calls"
     for name in ("cpp-host-update.py", "agy-run.py", "copilot-run.py"):
         (checkout / "scripts" / name).write_text(

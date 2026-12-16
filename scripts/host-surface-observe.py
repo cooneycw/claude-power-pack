@@ -196,9 +196,10 @@ INVOCATIONS: dict[str, list[list[str]]] = {
     # receipt write/atomicity are covered by its owned-project tests/controls.
     "cpp-mcp-state.py": [["load", "--run-dir", "{HOME}"]],
     "cpp-install-receipt.py": [["status", "--project-dir", "{HOME}", "--revision", "a" * 40]],
-    # #2111: name checks only. `detect copilot` runs no binary; the agy/codex/qwen/gemma
-    # detections run a CLI's --version and are left to their own tests.
-    "cpp-harness-probe.py": [["detect", "copilot"], ["copilot-endpoint"]],
+    # #2111: name checks and the read-only runner-link check. `detect copilot` runs no
+    # binary; the agy/codex/qwen/gemma detections run a CLI's --version and are left to
+    # their own tests. `runner-links` only resolves links under HOME (exit 1 there: none).
+    "cpp-harness-probe.py": [["detect", "copilot"], ["runner-links", "--cpp-dir", "{HOME}"]],
     "codex-skill-sync.py": [["--install"]],
     "install-memory-harness.sh": [[]],
     "commands-mirror-sync.sh": [[]],

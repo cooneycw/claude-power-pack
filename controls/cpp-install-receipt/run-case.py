@@ -45,13 +45,20 @@ def _real_plan(requested: list[str]) -> dict:
 CONTRADICTED = "agy-cli recorded FAILED: the writer's probe found the harness"
 
 
-def _absent_good_rows_ok(path: Path) -> bool:
+#: The one helper exempt from the absent GOOD row check: the constructed blind anchor writes
+#: no rows. Named exactly, so a production writer that persists `{}` is not exempt (#2111 pass 6).
+ROWLESS_ANCHOR = ROOT / "controls/cpp-install-receipt/anchors/always-complete.py"
+
+
+def _absent_good_rows_ok(path: Path, gate: Path) -> bool:
+    if Path(gate).resolve() == ROWLESS_ANCHOR.resolve():
+        return True
     try:
         data = json.loads(path.read_text())
     except (OSError, ValueError):
         return False
-    if not isinstance(data, dict) or "steps" not in data:
-        return True  # no rows to read (the constructed anchor's stand-in)
+    if not isinstance(data, dict) or not isinstance(data.get("steps"), list):
+        return False
     try:
         rows = {row["step"]: row for row in data["steps"]}
     except (KeyError, TypeError):
@@ -316,9 +323,9 @@ def run(gate: Path, case: Path) -> int:
                     return 1
                 # A supported ABSENCE, not a fabricated install (#2111 pass 5): whenever the
                 # persisted receipt carries rows, agy-cli must be the probe-confirmed absent row
-                # and the other AGY steps skipped. (The constructed blind anchor writes no rows,
-                # so it still agrees on GOOD; the real writer's rows are what this pins.)
-                if scenario == "agy-absent" and not _absent_good_rows_ok(path):
+                # and the other AGY steps skipped. Only the named constructed anchor, which writes
+                # no rows, is exempt; any other helper must persist the rows.
+                if scenario == "agy-absent" and not _absent_good_rows_ok(path, gate):
                     print("CPP Installation Incomplete")
                     return 1
             return 0

@@ -18,11 +18,23 @@ installer; its qualified version is formatted in from `AGY_PINNED_VERSION` in
 PATH and the variable NAMES `ANTHROPIC_BASE_URL` and `ANTHROPIC_AUTH_TOKEN`
 are set; their values are never read into output.
 
-`copilot-endpoint` prints `COPILOT_ENDPOINT: https|loopback|other host=<host>`
-or `COPILOT_ENDPOINT: unset`. Loopback is the literal `localhost` or an IP
-literal whose `ipaddress` form is loopback; there is no DNS resolution, so
-`localhost.example.invalid` and `127.0.0.1.example.invalid` read as other. Only
-the host is printed, never the path, query or credential.
+`classify <harness>` reads `detect` output on stdin and prints `present`,
+`absent` or `unverified`. It is the one verdict grammar: `/cpp:init`'s gates,
+the receipt writer and the #1894 walkthrough all call it. Exactly one
+`HARNESS_PROBE:` line in the producer's own form counts:
+- `present agy` followed by `unknown` or a version token;
+- a bare `present copilot-gateway`;
+- `absent <label>`.
+
+Anything else, and a probe that exits nonzero, is `unverified`.
+
+`runner-links --cpp-dir DIR` checks that `~/.claude/scripts/agy-run.py` and
+`copilot-run.py` resolve strictly (every component, in Python, with no GNU
+`readlink`) to DIR's own executable runners. It exits 1 and names each one
+that does not. The scripts step and the walkthrough both run it.
+
+`/cpp:init` no longer contacts a Copilot gateway: the endpoint auto-probe
+(`copilot-endpoint`) was removed from #2111's slice and is tracked as #2127.
 
 The receipt writer runs `detect` itself for every `absent` claim and records
 the claim `FAILED` unless the probe's own absent line names that step's

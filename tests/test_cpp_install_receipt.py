@@ -1020,7 +1020,14 @@ def test_an_unavailable_probe_never_satisfies_the_contradicted_absent_bad_case(t
     ("HARNESS_PROBE: present copilot-gateway-other\n", "unavailable"),
     ("HARNESS_PROBE: absent copilot-gateway-other\n", "unavailable"),
     ("", "unavailable"),
-], ids=["absent", "present", "contradictory", "neighbouring-present", "neighbouring-absent", "empty"])
+    ("HARNESS_PROBE: present copilot-gateway extra\n", "unavailable"),
+    ("HARNESS_PROBE: present agy invalid verdict\n", "unavailable"),
+    ("HARNESS_PROBE: present agy\n", "unavailable"),
+    ("HARNESS_PROBE: present agy 1.5.30\n", "present"),
+    ("HARNESS_PROBE: present agy unknown\n", "present"),
+    ("HARNESS_PROBE: absent agy\n", "absent"),
+], ids=["absent", "present", "contradictory", "neighbouring-present", "neighbouring-absent", "empty",
+        "copilot-suffix", "agy-malformed-suffix", "agy-bare", "agy-version", "agy-unknown", "agy-absent"])
 def test_probe_absent_accepts_only_one_exact_verdict_for_the_exact_label(tmp_path, monkeypatch, probe_out, verdict):
     """#2111 pass 5: the writer's own probe verdict is one whole-line answer for exactly this label;
     contradictory output or a neighbouring label never confirms (or refutes) an absent claim."""
@@ -1028,7 +1035,25 @@ def test_probe_absent_accepts_only_one_exact_verdict_for_the_exact_label(tmp_pat
     fake = tmp_path / "probe.py"
     fake.write_text(f"import sys\nsys.stdout.write({probe_out!r})\n")
     monkeypatch.setattr(module, "PROBE", fake)
-    assert module.probe_absent("copilot-gateway")[0] == verdict
+    step = "agy-cli" if " agy" in probe_out else "copilot-gateway"
+    assert module.probe_absent(step)[0] == verdict
+
+
+def test_the_good_absent_control_exempts_only_the_named_rowless_anchor(tmp_path):
+    """#2111 pass 6: a writer that persists no rows (`{}`-like) and reports complete is not a
+    supported absence. Only the named constructed anchor is exempt; the same code at any other
+    path - a production candidate - must be refused."""
+    anchor = ROOT / "controls/cpp-install-receipt/anchors/always-complete.py"
+    rowless = tmp_path / "rowless-gate.py"
+    rowless.write_text(anchor.read_text())
+    assert rowless.resolve() != anchor.resolve(), "precondition: not the named anchor"
+    case = ROOT / "controls/cpp-install-receipt/cases/good-absent-agy"
+    result = subprocess.run(  # binary-guard: allow runs the repo control runner with sys.executable only
+        [sys.executable, str(ROOT / "controls/cpp-install-receipt/run-case.py"), str(rowless), str(case)],
+        capture_output=True, text=True, timeout=120,
+    )
+    assert result.returncode != 0, result.stdout + result.stderr
+    assert "CPP Installation Incomplete" in result.stdout
 
 
 def test_the_good_absent_control_refuses_a_fabricated_successful_install(tmp_path):

@@ -34,7 +34,7 @@ ADR 0014 selects **Option B: self-contained managed loose copies with no symlink
     - **Fresh install with `GEMINI.md` deferred:** exits **1**, `action=refreshed`, **45** skill members examined, and `GEMINI.md` left untouched.
     - **Existing install with `mcp_config.json` deferred:** exits **1**, `action=refused`, **45** skill members examined.
     - **Preflight-blocked deferral on skills:** exits **1**, `action=refused`, `examined_members=0`.
-    - **Already-current install with `mcp_config.json` or `GEMINI.md` deferred:** `/cpp:init` can still report `receipt complete` when all required receipt observations (`commands`, `stash-guard`, `agy-cli`, `agy-skills`, `agy-global-rules`) verify current (an `agy-cli` recorded `absent` and confirmed by the writer's own probe completes the capability without its skills and rules); missing or failed required observations record `receipt incomplete` or `receipt says failed`.
+    - **Already-current install with `mcp_config.json` or `GEMINI.md` deferred:** `/cpp:init` can still report `receipt complete` when all required receipt observations (`commands`, `stash-guard`, `scripts`, `permission-profile`, `agy-cli`, `agy-skills`, `agy-global-rules`) verify current (an `agy-cli` recorded `absent` and confirmed by the writer's own probe completes the capability without its skills and rules); missing or failed required observations record `receipt incomplete` or `receipt says failed`.
 
 ## 3. Install, Update, Status, and Local Additions
 

@@ -271,20 +271,32 @@ def _walkthrough_agy_parse() -> str:
 @pytest.mark.skipif(shutil.which("bash") is None, reason="the walkthrough block is bash")
 @pytest.mark.parametrize(("canned", "expected"), [
     ("HARNESS_PROBE: present agy 1.5.30\n", "already"),
-    ("HARNESS_PROBE: present agy\n", "already"),
+    ("HARNESS_PROBE: present agy\n", "unverified"),
     ("HARNESS_PROBE: absent agy\nAntigravity CLI (agy) is not installed.\n", "absent"),
     ("HARNESS_PROBE: present agy 1.5.30\nHARNESS_PROBE: absent agy\n", "unverified"),
     ("", "unverified"),
     ("HARNESS_PROBE: present agy-other 1.0\n", "unverified"),
     ("HARNESS_PROBE: absent agy-other\n", "unverified"),
-], ids=["present", "present-no-version", "absent", "contradictory", "empty", "other-present", "other-absent"])
+    ("HARNESS_PROBE: present agy invalid verdict\n", "unverified"),
+    ("HARNESS_PROBE: present agy unknown\n", "already"),
+    ("FAIL:HARNESS_PROBE: present agy 1.5.30\n", "unverified"),
+], ids=["present", "present-no-version", "absent", "contradictory", "empty", "other-present", "other-absent",
+        "malformed-suffix", "present-unknown", "probe-fails"])
 def test_the_walkthrough_agy_parse_takes_one_exact_verdict(tmp_path, canned, expected):
-    """#2111 fresh-eyes LOW: the walkthrough's agy-cli observation uses the same exact,
-    single-verdict parse as /cpp:init and fails closed to unverified."""
+    """#2111 fresh-eyes LOW and pass 6: the walkthrough's agy-cli observation calls the probe's own
+    `classify`, as /cpp:init does, and a failed probe or malformed verdict is unverified."""
     src = tmp_path / "src/scripts"
     src.mkdir(parents=True)
+    # `classify` is the real probe's (the one grammar); `detect` is canned, and a FAIL: prefix makes
+    # the canned probe print its verdict and then exit 3.
     (src / "cpp-harness-probe.py").write_text(
-        "import os, sys\nsys.stdout.write(os.environ['CANNED'])\n")
+        "import os, runpy, sys\n"
+        "if sys.argv[1:2] == ['classify']:\n"
+        f"    sys.argv[0] = {str(ROOT / 'scripts/cpp-harness-probe.py')!r}\n"
+        f"    runpy.run_path({str(ROOT / 'scripts/cpp-harness-probe.py')!r}, run_name='__main__')\n"
+        "out = os.environ['CANNED']\n"
+        "sys.stdout.write(out.removeprefix('FAIL:'))\n"
+        "sys.exit(3 if out.startswith('FAIL:') else 0)\n")
     script = _walkthrough_agy_parse() + '\nprintf "%s" "$agy_outcome"\n'
     result = subprocess.run(  # binary-guard: allow skipif guards bash
         ["bash", "-c", script], env={"PATH": os.environ.get("PATH", ""), "CANNED": canned,
@@ -293,3 +305,18 @@ def test_the_walkthrough_agy_parse_takes_one_exact_verdict(tmp_path, canned, exp
     assert result.returncode == 0, result.stderr
     assert result.stdout == expected
 
+
+
+def test_the_walkthrough_and_the_scripts_fence_call_one_runner_verification():
+    """#2111 pass 6 (g): the walkthrough's scripts step and /cpp:init's Scripts Execution fence run
+    the same runner check (`cpp-harness-probe.py runner-links`), not two copies; neither keeps a
+    hand-written symlink or readlink test for the runners. The check's own behaviour (stale,
+    dangling, non-executable, another checkout) is pinned by tests/test_cpp_capability_plan.py."""
+    call = 'cpp-harness-probe.py" runner-links --cpp-dir'
+    walkthrough = WALKTHROUGH_DOC.read_text()
+    init = (ROOT / ".claude/commands/cpp/init.md").read_text()
+    fence = init.split("### Scripts Execution", 1)[1].split("```bash\n", 1)[1].split("```", 1)[0]
+    assert call in walkthrough and call in fence
+    for text in (walkthrough, fence):
+        assert '-L "$TMP_HOME/.claude/scripts/agy-run.py"' not in text
+        assert "readlink -" not in text

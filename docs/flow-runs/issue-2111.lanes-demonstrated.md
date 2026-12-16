@@ -49,10 +49,12 @@ Searched with `git grep -ln "cpp-install-receipt.py\|cpp-harness-probe\|cpp-inst
 | Reader: Antigravity and Copilot execution blocks in `cpp/init.md` (consume `HARNESS_PROBE:`/`HARNESS_INSTALL:` lines) | tested against real output - extracted and run by `tests/test_antigravity_capability_integration.py` and `tests/test_cpp_harness_probe.py` |
 | Reader: `probe_absent()` in `scripts/cpp-install-receipt.py` (consumes the probe's verdict line) | tested against real output - the G1/R1 tests run the real probe under the writer's PATH |
 | Reader: `validate()`, `complete()`, `report()`, `summary` and `harness` in `scripts/cpp-install-receipt.py` (consume receipts) | tested against real output - `tests/test_cpp_install_receipt.py`, including the pre-2111 fixture and the six harness-line states |
-| Reader: `/cpp:status` Steps 1c and 8b (consume `harness` lines and the receipt verdict) | tested against real output - the status drift-selection test feeds real `harness` output to the 8b block; a probe-confirmed absent harness with `managed=no` is not drift |
+| Reader: `/cpp:status` Steps 1c and 8b (consume `harness` lines and the receipt verdict) | Step 1c: tested against real output - the status exit-code tests read the real receipt verdict. Step 8b: reader unchanged - the narrowing left it byte-identical to `main`; the drift-selection test that fed it real `harness` output was removed with that change (now #2124) |
 | Reader: Step 7 receipt hand-off and the offered-steps merge in `cpp/init.md` (consume `STEP_RESULTS_JSON`) | tested against real output - the integration tests write a real receipt through the Step 7 block |
 | Reader: capability wizard and `plan` JSON consumers (`cpp/init.md` Step 4, the `cpp-capability-selection` control) | tested against real output - `tests/test_cpp_capability_plan.py` (37 passed); the control reported PASS |
 | Reader: `controls/cpp-install-receipt`, `controls/cpp-host-install-receipt`, `controls/cpp-init-promises` | tested against real output - all three report PASS under `--strict`; the absent-agy BAD case requires a FAILED `agy-cli` with no probe line and the other rows unchanged |
+| Reader: `tests/test_cpp_host_install_receipt.py` (compares the changed writer with the `cpp-host-install-receipt` anchor; only `host_ci_results` may differ) | tested against real output - 33 passed after the anchor was regenerated; it failed at b17703c1, when the anchor still held the pre-pass-5 parser (pass 6 HIGH) |
+| Reader: `tests/test_cpp_init_no_makefile.py` (reads a receipt the writer produces) | tested against real output - see the per-file counts in the pass 6 record below |
 | Reader: `tests/test_negative_control_structure.py` (pins control case populations) | tested against real output - 13 passed with the two new cases pinned |
 | Reader: `lib/cicd/enrolment.py` (reads the receipt's CPP revision) | reader unchanged - the revision field is untouched; `tests/test_template_enrolment.py` (42) and `tests/test_enrolment_main_provenance.py` (26) passed |
 | Reader: executable Antigravity walkthrough (`docs/measurements/antigravity-walkthrough-1894.md`) | tested against real output - `tests/test_antigravity_docs_1894.py` (4 passed) runs its blocks, which now observe `agy-cli` |
@@ -65,7 +67,7 @@ Searched with `git grep -ln "cpp-install-receipt.py\|cpp-harness-probe\|cpp-inst
 | Reader: `scripts/verify-coverage-check.py`, `scripts/instrument-census-check.py` (consume the changed coverage manifest and census) | tested against real output - both exit 0 |
 | Reader: `tests/test_qwen_capability_integration.py`, `tests/test_cpp_init_mcp_registration.py`, `tests/test_cpp_host_link_preservation.py`, `tests/test_cpp_host_write_defer_coverage.py`, `tests/test_cpp_host_writes.py` (read receipts, the Step 3c fence or the scripts loop) | tested against real output - 8, 61, 11, 14 and 44 passed |
 | Reader: `scripts/host-surface-check.py` (reads the new `HOST-SURFACE` declarations and derives the scripts reachable from init) | tested against real output - `make host-surface-check` reports all 26 reachable scripts declared; at HEAD before the fix it failed with `agy-run.py` and `copilot-run.py` undeclared |
-| Reader: `scripts/host-surface-observe.py` (consumes that population and the declarations) | tested against real output - the observer ran with no UNCLASSIFIED member. It observes the probe's name-only `detect copilot` and `copilot-endpoint`. The two runners are classified as escaping via their CLI child (`agy`, `claude`); the vendor-running detections (`detect agy` and the other CLIs' `--version`) are left to their own tests, not observed |
+| Reader: `scripts/host-surface-observe.py` (consumes that population and the declarations) | tested against real output - the observer ran with no UNCLASSIFIED member. It observes the probe's name-only `detect copilot` and the read-only `runner-links` (`copilot-endpoint` was removed in the pass-6 narrowing) |
 | Reader: Qwen command-skill builder (`lib/qwen_commands.py` packages `cpp/init`) | tested against real output - `tests/test_qwen_command_skills.py` builds the real changed document (11 passed) |
 | Reader: `scripts/check-claude-md-budget.py --commands` (word caps) | tested against real output - `ok - 116 command documents within their declared budgets` after the cap rise |
 | Reader: AGY MCP registration (`tests/test_antigravity_mcp.py`, Step 3c gate) | tested against real output - 45 passed, including the gate matrix in `tests/test_cpp_harness_probe.py` |
@@ -146,3 +148,32 @@ The orchestrator ran `/agy:code_review` at 0bb99747. It is advisory, not a recei
 - **M2, the runner links:** they use `readlink -e` and require executability.
 - **M3, a deferred scripts surface:** it reports deferred, not FAILED.
 - **The LOWs:** the agy-absent fixtures use the fixture bin alone, and the #1894 walkthrough uses the exact parse.
+
+## Review pass 6 (escalated) and the second narrowing
+
+Pass 6 found 2 HIGH, 7 MEDIUM and 4 LOW. Two of the new MEDIUMs, and HIGH 2, sat in lines the fresh-eyes fixes had added. The orchestrator narrowed the slice again and made pass 7 the last escalated pass. Each fix has red/green in its commit.
+
+**Narrowed out:** the Copilot endpoint auto-probe.
+- `/cpp:init` no longer contacts a Copilot gateway: `copilot-status` is recorded skipped, and the user runs `/copilot:status`.
+- `cpp-harness-probe.py copilot-endpoint` is removed.
+- The auto-probe, with pass 6's endpoint MEDIUM, its no-DNS LOW and the fresh-eyes M1, is #2127.
+
+**HIGH 1, anchor parity:**
+- The `cpp-host-install-receipt` anchor was not regenerated after the pass-5 writer edits. `tests/test_cpp_host_install_receipt.py` failed its parity case at b17703c1; it is regenerated now.
+- The earlier "28 files passed" report missed this failure. Its filter dropped every summary line containing ` passed in `, which includes `1 failed, 32 passed in`. Test results are now reported as per-file failed/error counts.
+
+**HIGH 2, macOS:**
+- The runner check is now one Python implementation, `cpp-harness-probe.py runner-links`, which uses `Path.resolve(strict=True)` on both sides, a non-empty expected path, and executability. It does not depend on GNU `readlink`.
+- Red: with a readlink that refuses `-e`, as macOS's does, first on PATH, the previous fence failed a correct install.
+
+**MEDIUM fixes:**
+- **(b) and (c), one verdict grammar:** `cpp-harness-probe.py classify` reads `detect` output and accepts only the producer's own forms: `present agy unknown` or `present agy <version token>`, a bare `present copilot-gateway`, and `absent <label>`. Step 3c, the AGY and Copilot blocks, the receipt writer and the walkthrough all call it. A probe that exits nonzero is `unverified`, and the block continues to its step-results handoff.
+- **(d), permission profile:** the step creates `.claude/` on a fresh project, and exits nonzero when the profile cannot be written or is missing.
+- **(e), absent control:** only the named `always-complete` anchor is exempt from the row check. The same code at another path, standing in for a production writer, is refused.
+- **(f), stale-runner test:** the stale runner is executable, so only the checkout-identity comparison can refuse it.
+- **(g), walkthrough:** it calls the same `runner-links` check as the fence, and a test pins that both call it.
+
+**LOWs:**
+- `path_without` dropping neighbouring tools is in the Nit Store.
+- The no-DNS LOW went to #2127 with the endpoint code.
+- The reader rows, `docs/ANTIGRAVITY_SETUP.md` and `README.md` are corrected in place.
