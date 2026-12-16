@@ -35,8 +35,11 @@ def _fixture_repo(root: Path) -> str:
     root.mkdir()
     (root / "README.md").write_text("fixture\n")
 
+    git_bin = GIT
+    assert git_bin is not None, "precondition: git is on PATH (the module skips otherwise)"
+
     def git(*args: str) -> str:
-        return subprocess.run([GIT, "-C", str(root), *args], env=env, check=True,
+        return subprocess.run([git_bin, "-C", str(root), *args], env=env, check=True,
                               capture_output=True, text=True).stdout.strip()
 
     git("init", "-q")
