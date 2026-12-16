@@ -9,7 +9,10 @@
 # probe and status step, a Copilot Execution section with its endpoint guard, the absent
 # outcome rule, two disclosure rows and presets 8/9 (+362 words; the probe logic itself
 # lives in scripts/cpp-harness-probe.py). cpp/help.md lists the two presets (+17).
-# Caps rise to the exact new counts. Other caps unchanged.
+# The Codex review fixes add the presets 8/9 consent composition, the verified-checkout
+# Copilot runner, the Step 3c AGY MCP gate and the narrowed absent list (+46 more,
+# 19467 -> 19875 in all), and cpp/help.md names Copilot as its own choice (+3 more,
+# 1148 -> 1168). Caps rise to the exact new counts. Other caps unchanged.
 # Word budgets for command documents (issue #1669). One document per line:
 # <words><TAB><path under .claude/commands>. Checked by
 # `make command-docs-budget-check` (scripts/check-claude-md-budget.py --commands).
@@ -100,8 +103,8 @@
 537	codex/status.md
 786	cpp/dockers.md
 220	cpp/happy-check.md
-1165	cpp/help.md
-19829	cpp/init.md
+1168	cpp/help.md
+19875	cpp/init.md
 206	cpp/load-best-practices.md
 245	cpp/load-mcp-docs.md
 3817	cpp/status.md
