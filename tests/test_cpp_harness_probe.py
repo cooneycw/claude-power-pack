@@ -46,6 +46,9 @@ def hermetic_env(tmp_path: Path, bin_dir: Path, **extra: str) -> dict[str, str]:
     bin_dir.mkdir(parents=True, exist_ok=True)
     env = {"PATH": str(bin_dir), "HOME": str(tmp_path / "home"), "LANG": "C.UTF-8"}
     env.update(extra)
+    # Precondition: no harness binary is reachable except one the fixture itself planted.
+    assert all(shutil.which(name, path=env["PATH"]) in (None, str(bin_dir / name))
+               for name in ("agy", "codex", "qwen", "opencode", "claude")), "only fixture harness binaries"
     return env
 
 
@@ -110,6 +113,7 @@ def test_present_harness_reports_its_version_and_survives_undecodable_output(tmp
     bad.chmod(0o755)
     env = hermetic_env(tmp_path, bin_dir)
     env["PATH"] = f"{bin_dir}{os.pathsep}{ISOLATED_PATH}"
+    assert shutil.which("codex", path=env["PATH"]) == str(bin_dir / "codex"), "precondition: the fixture codex"
     assert probe(env, "detect", "codex").stdout.splitlines()[0] == "HARNESS_PROBE: present codex codex 9.8.7"
     result = probe(env, "detect", "qwen")
     assert result.returncode == 0, result.stderr
@@ -462,6 +466,7 @@ def test_agy_version_uses_the_agy_run_child_env_and_only_a_recognised_token(tmp_
     _recording_agy(bin_dir, record, stdout)
     env = hermetic_env(tmp_path, bin_dir, CPP_PROBE_SECRET=SECRET_CANARY, AGY_CLI_DISABLE_AUTO_UPDATE="false")
     env["PATH"] = f"{bin_dir}{os.pathsep}{ISOLATED_PATH}"
+    assert shutil.which("agy", path=env["PATH"]) == str(bin_dir / "agy"), "precondition: the recording agy"
     result = probe(env, "detect", "agy")
     assert result.returncode == 0, result.stderr
     assert result.stdout.splitlines()[0] == f"HARNESS_PROBE: present agy {shown}"
@@ -572,6 +577,7 @@ def test_agy_version_survives_a_relative_path_entry(tmp_path):
     env["PATH"] = f"bin{os.pathsep}{ISOLATED_PATH}"
     assert env["PATH"].split(os.pathsep)[0] == "bin" and (tmp_path / "bin/agy").is_file(), \
         "precondition: agy is reachable only through a relative PATH entry"
+    assert shutil.which("agy", path=str(bin_dir)) == str(bin_dir / "agy"), "precondition: the fixture agy"
     result = subprocess.run(  # binary-guard: allow runs the repo probe with sys.executable only
         [sys.executable, str(PROBE), "detect", "agy"], env=env, cwd=tmp_path,
         capture_output=True, text=True, timeout=20,
@@ -610,6 +616,7 @@ def test_agy_block_installs_nothing_without_an_explicit_probe_verdict(tmp_path, 
     stage_python3(bin_dir)
     env = hermetic_env(tmp_path, bin_dir, CPP_DIR=str(checkout), CPP_AGY_SKILLS_ONLY="1")
     env["PATH"] = f"{bin_dir}{os.pathsep}{ISOLATED_PATH}"
+    assert shutil.which("agy", path=env["PATH"]) is None, "precondition: no agy at all, only the probe's answer"
     block = _extract("# CPP_ANTIGRAVITY_EXEC_BEGIN", "# CPP_ANTIGRAVITY_EXEC_END")
     result = subprocess.run(  # binary-guard: allow bash runs the extracted init block
         ["/bin/bash", "-c", block], env=env, capture_output=True, text=True, timeout=30,

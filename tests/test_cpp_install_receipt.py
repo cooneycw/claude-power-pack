@@ -384,7 +384,8 @@ def _harness_env(tmp_path, capability, present):
         (bin_dir / binary).chmod(0o755)
         if capability == "copilot":
             env.update(ANTHROPIC_BASE_URL="https://gw.example.invalid", ANTHROPIC_AUTH_TOKEN="x")
-    assert (bin_dir / binary).exists() is present, "precondition: harness presence on the writer's PATH"
+    assert (shutil.which(binary, path=env["PATH"]) is not None) is present, \
+        "precondition: harness presence on the writer's PATH"
     return env
 
 
