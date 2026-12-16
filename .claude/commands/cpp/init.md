@@ -507,11 +507,12 @@ vendor cache/config areas above are vendor-managed; this inventory lists CPP's
 controlled destinations and relevant vendor areas, not every file a vendor may
 create at runtime.
 
-For an unchanged preset, show its historical disclosure below. For a custom
-choice, compose the disclosure solely from the applicable inventory rows above,
-show the selected component destinations and undo instructions, and ask
+For an unchanged preset 1-7, show its historical disclosure below. For presets
+8 and 9 (no historical disclosure) or a custom choice, compose the disclosure
+solely from the applicable inventory rows above, show the selected component
+destinations and undo instructions, and ask
 **Proceed with these capabilities? [y/N]** once. Do not show cumulative preset
-disclosures for a custom choice. In either case, refusal makes no installation
+disclosures for a composed choice. In either case, refusal makes no installation
 writes. Optional choices still require their own later consent.
 
 ### Tier 1 Disclosure (Minimal)
