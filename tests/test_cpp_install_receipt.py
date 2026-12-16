@@ -552,3 +552,64 @@ def test_preset_9_cannot_complete_on_an_absent_claim_while_the_gateway_is_set(tm
     receipt = json.loads((project / ".claude/cpp-install.json").read_text())
     assert next(i for i in receipt["steps"] if i["step"] == "copilot-gateway")["outcome"] == "FAILED"
     assert run(project, "summary").returncode != 0
+
+
+PRE_2111 = ROOT / "tests/fixtures/cpp-install-receipt/pre-2111-antigravity.json"
+
+
+def _plant(tmp_path, data):
+    project = tmp_path / "project"
+    (project / ".claude").mkdir(parents=True)
+    (project / ".claude/cpp-install.json").write_text(json.dumps(data))
+    return project
+
+
+def test_a_genuine_pre_2111_antigravity_receipt_still_reads_complete(tmp_path):
+    """#2111 review: the fixture was written by the writer as of the base commit
+    (before agy-cli was required); its recorded outcomes stand, no CLI row is invented."""
+    data = json.loads(PRE_2111.read_text())
+    assert data["schema"] == 2 and "agy-cli" not in data["offered_steps"], "precondition: a pre-#2111 receipt"
+    project = _plant(tmp_path, data)
+    result = run(project, "status")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "CPP_INSTALL_RECEIPT: receipt complete" in result.stdout
+    assert "agy-cli" not in (project / ".claude/cpp-install.json").read_text()
+
+
+@pytest.mark.parametrize("mutation", ["offers-agy-status", "selects-copilot", "preset-8", "drops-agy-skills",
+                                      "carries-absent"])
+def test_the_pre_2111_reader_is_bounded(tmp_path, mutation):
+    """Only the agy-cli requirement is waived, and only for a receipt carrying nothing #2111 added."""
+    data = json.loads(PRE_2111.read_text())
+    if mutation == "offers-agy-status":
+        data["offered_steps"].append("agy-status")
+        data["steps"].append({**data["steps"][-1], "step": "agy-status", "outcome": "skipped",
+                              "exit_code": None, "user_scope": []})
+    elif mutation == "selects-copilot":
+        data["selected"]["requested"].append("copilot")
+        data["selected"]["capabilities"].append("copilot")
+    elif mutation == "preset-8":
+        # A selection that is valid in every other respect: only the preset bound refuses it.
+        data["selected"].update(preset=8, requested=["commands", "antigravity", "extras"],
+                                capabilities=["commands", "antigravity", "extras"])
+    elif mutation == "carries-absent":
+        data["steps"][2]["outcome"] = "absent"
+        data["steps"][2]["probe"] = "HARNESS_PROBE: absent agy"
+    else:
+        data["offered_steps"].remove("agy-skills")
+        data["steps"] = [s for s in data["steps"] if s["step"] != "agy-skills"]
+    result = run(_plant(tmp_path, data), "status")
+    assert result.returncode == 1
+    assert "unreadable or invalid receipt" in result.stdout
+
+
+def test_a_current_receipt_missing_its_cli_observation_is_incomplete(tmp_path):
+    steps = [{"step": s, "outcome": "installed", "exit_code": 0}
+             for s in ("commands", "stash-guard", "agy-skills", "agy-global-rules")]
+    project = tmp_path / "project"
+    write = run(project, "write", "--capabilities", '["antigravity"]', "--profile", "Standard", data=steps)
+    assert write.returncode == 0, write.stdout + write.stderr
+    rows = {r["step"]: r["outcome"] for r in json.loads((project / ".claude/cpp-install.json").read_text())["steps"]}
+    assert rows["agy-cli"] == "unverified"
+    result = run(project, "status")
+    assert result.returncode == 1 and "CPP_INSTALL_RECEIPT: receipt incomplete" in result.stdout

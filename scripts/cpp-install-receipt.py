@@ -403,6 +403,26 @@ def make_receipt(args: argparse.Namespace, cpp_revision: str) -> dict:
     }
 
 
+# Steps that #2111 introduced. A schema-2 receipt carrying none of them was
+# written before agy-cli became required, so its antigravity population is
+# read without agy-cli: the recorded outcomes stand, and no CLI evidence is
+# invented for it. A current writer always offers agy-cli, so a receipt it
+# writes without that observation still records agy-cli unverified.
+# (Selecting copilot or recording an absent outcome needs a step from this set,
+# so those are refused by the population checks without a clause here.)
+STEPS_ADDED_IN_2111 = frozenset({"agy-cli", "agy-status", "copilot-gateway", "copilot-status",
+                                 "qwen-status", "gemma-status"})
+PRESETS_ADDED_IN_2111 = frozenset({8, 9})
+
+
+def pre_2111_population(data: dict) -> bool:
+    selected = data["selected"]
+    return (data["schema"] == 2
+            and "antigravity" in selected["capabilities"]
+            and selected["preset"] not in PRESETS_ADDED_IN_2111
+            and not STEPS_ADDED_IN_2111 & set(data["offered_steps"]))
+
+
 def validate(data: object) -> dict:
     if not isinstance(data, dict) or set(data) != {
         "schema", "cpp_revision", "recorded_at", "selected", "offered_steps", "steps", "user_scope", "permissions",
@@ -438,6 +458,8 @@ def validate(data: object) -> dict:
     legacy = (data["schema"] == 1 and selected["tier"] in {4, 5} and "host-ci" not in offered
               and LEGACY_TIER4_STEPS <= set(offered))
     required = plan["required_steps"] if plan is not None else required_steps(selected["tier"], legacy=legacy)
+    if plan is not None and pre_2111_population(data):
+        required = [step for step in required if step != "agy-cli"]
     if (not set(required) <= set(offered)
             or (plan is not None and not set(offered) <= set(plan["allowed_steps"]))):
         raise ValueError("receipt offered population invalid")
