@@ -105,6 +105,32 @@ def test_real_build_is_deterministic_and_marks_provenance():
             assert target.startswith(("https://", "#")), (name, target)
 
 
+_PACKAGED_LIST_RE = re.compile(r"CPP commands packaged for AGY: (.+?)\. Every other CPP command")
+
+
+def assert_preamble_lists_exactly(text: str, expected: set[str]) -> None:
+    """Every generated preamble names the packaged skills an AGY session may route to."""
+    found = _PACKAGED_LIST_RE.findall(text)
+    assert len(found) == 1, "one packaged-command list per preamble"
+    assert set(re.findall(r"`([^`]+)`", found[0])) == expected
+
+
+def test_every_generated_preamble_lists_exactly_the_ruled_skills():
+    """#2109 pass 3 LOW: the availability list each AGY skill shows is the narrowed set, so a
+    session is never routed to an excluded command such as codex-ask."""
+    expected = {commands.skill_name(k) for k in RULED}
+    assert "codex-ask" not in expected
+    packages = [p for p in build(head()).packages if p.canonical_source.startswith(commands.SOURCE_PREFIX)]
+    assert packages
+    for package in packages:
+        assert_preamble_lists_exactly(package.members["SKILL.md"].content.decode(), expected)
+    # Known-bad: the same real preamble with codex-ask substituted must be refused.
+    text = packages[0].members["SKILL.md"].content.decode()
+    assert "`codex-code_review`" in text, "precondition: the real list carries codex-code_review"
+    with pytest.raises(AssertionError):
+        assert_preamble_lists_exactly(text.replace("`codex-code_review`", "`codex-ask`"), expected)
+
+
 # --- construct policy (the issue's negative control, at unit level) ----------
 
 def test_unmapped_claude_construct_refuses_the_build(tmp_path):

@@ -117,9 +117,11 @@ UNAVAILABLE: dict[str, Unavailable] = {
     "flow/start": Unavailable(_AGY_IDENTITY),
     "flow/merge": Unavailable(_AGY_IDENTITY),
     "flow/register": Unavailable("Wave registration uses SendMessage, Monitor, run_in_background and "
-                                 "/clear, with no measured AGY equivalent; AGY wave workers are #2057."),
-    "flow/wave": Unavailable("Wave orchestration uses SendMessage, run_in_background and /clear, with "
-                             "no measured AGY equivalent; AGY wave workers are #2057."),
+                                 "/clear; #2057 measured AGY messaging and background run_command, but no "
+                                 "approved AGY mapping of the wave procedure exists yet."),
+    "flow/wave": Unavailable("Wave orchestration uses SendMessage, run_in_background and /clear; #2057 "
+                             "measured AGY messaging and background run_command, but no approved AGY "
+                             "mapping of the wave procedure exists yet."),
     "flow/deploy": Unavailable("Not in the owner-ruled first set (#2056); deploys stay on Claude/Codex."),
     "flow/doctor": Unavailable("Diagnoses Claude hooks, native worktrees and plugin paths; an AGY "
                                "doctor needs its own checks."),

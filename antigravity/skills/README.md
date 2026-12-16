@@ -43,8 +43,9 @@ Not available in AGY, and why:
   helpers (preflight harness detection, worktree claims, plan-record run
   identity) do not recognise an AGY session yet; #2115.
 - `/flow:register`, `/flow:wave` - wave registration and orchestration use
-  SendMessage, Monitor, run_in_background and /clear, with no measured AGY
-  equivalent.
+  SendMessage, Monitor, run_in_background and /clear. #2057 measured AGY peer
+  messaging and background `run_command` wakeups, but no approved AGY mapping
+  of the complete wave procedures exists yet.
 - `/flow:deploy`, `/flow:doctor`, `/flow:repair` - outside the packaged set, or
   Claude-specific (hooks, native worktrees, the Claude helper install).
 - `/cpp:status` - inspects Claude hooks and settings, which an AGY session
