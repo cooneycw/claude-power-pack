@@ -2296,13 +2296,118 @@ def _reap_stand_in(parent: subprocess.Popen) -> None:
     parent.wait(timeout=10)
 
 
+def _stand_in_child(tmp_path: Path, argv0: str, timeout: float = 10.0) -> int:
+    """The stand-in's child pid, once that child has EXEC'D `argv0` (issue #2107).
+
+    `cmd & echo $! > file` writes the pid of a forked bash subshell, which only
+    becomes `cmd` when it execs. A reader that checks `/proc/<pid>/cmdline` as
+    soon as the pid is written can land between the fork and the exec and see
+    `bash`: that redded main push pipelines 4269 and 4317 under load. The
+    readiness condition is the exec itself, so this waits for it, bounded, and
+    a child that never becomes `argv0` fails here naming what it was.
+    """
+    child = _pid_from(tmp_path / "stand-in-child.pid", timeout=timeout)
+    assert _wait_for(lambda: _cmdline(child)[:1] == [argv0], timeout=timeout, interval=0.02), (
+        f"precondition: the stand-in child exec'd {argv0!r}; its argv0 is {_cmdline(child)[:1]}"
+    )
+    return child
+
+
+@requires_bash
+def test_stand_in_child_waits_out_a_slow_exec(tmp_path: Path, monkeypatch) -> None:
+    """Red case for issue #2107: the fork-to-exec window, held open on purpose.
+
+    The child cannot exec `sleep` until `go` exists, so when its pid is read
+    it is still `bash` - deterministically, not by losing a race. The gate is
+    released only by the helper's OWN first look at the held child, never by
+    a timer, so a reader that checks argv0 once has always seen `bash` and
+    fails here every time, however the host schedules the test."""
+    go = tmp_path / "go"
+    parent = _daemon_stand_in(
+        tmp_path, f'{{ until [ -e "{go}" ]; do sleep 0.05; done; exec sleep 60; }}'
+    )
+    try:
+        held = _pid_from(tmp_path / "stand-in-child.pid", timeout=10)
+        real_cmdline = _cmdline
+        assert real_cmdline(held)[:1] == ["bash"], "precondition: the exec is held open"
+        observed_held: list[list[str]] = []
+
+        def _observe_then_release(pid: int) -> list[str]:
+            argv = real_cmdline(pid)
+            if pid == held and argv[:1] == ["bash"] and not observed_held:
+                observed_held.append(argv)
+                go.touch()
+            return argv
+
+        monkeypatch.setattr(sys.modules[__name__], "_cmdline", _observe_then_release)
+        child = _stand_in_child(tmp_path, "sleep")
+        monkeypatch.undo()
+        assert observed_held, "precondition: the helper saw the child before its exec"
+        assert child == held, "the pid is the same process before and after its exec"
+        assert real_cmdline(child)[:1] == ["sleep"], "the child has really exec'd sleep"
+        assert _children_of(parent.pid) == [child]
+    finally:
+        _reap_stand_in(parent)
+
+
+@requires_bash
+def test_stand_in_child_treats_an_empty_cmdline_as_not_yet(tmp_path: Path, monkeypatch) -> None:
+    """Red case for issue #2107, the earlier instant: main push pipeline 4344
+    read `/proc/<pid>/cmdline` EMPTY (`assert [] == ['sleep']`), before the
+    forked child had any argv at all. An empty read is "not yet", not "not
+    bash": a readiness check of `argv0 != bash` would accept it and hand back
+    a pid the caller trusts as `sleep`. The first reads of the child are served
+    empty on purpose; the helper must keep polling until the real argv."""
+    parent = _daemon_stand_in(tmp_path, "sleep 60")
+    try:
+        held = _pid_from(tmp_path / "stand-in-child.pid", timeout=10)
+        real_cmdline = _cmdline
+        empty_reads: list[int] = []
+
+        def _empty_first(pid: int) -> list[str]:
+            if pid == held and len(empty_reads) < 5:
+                empty_reads.append(pid)
+                return []
+            return real_cmdline(pid)
+
+        monkeypatch.setattr(sys.modules[__name__], "_cmdline", _empty_first)
+        child = _stand_in_child(tmp_path, "sleep")
+        monkeypatch.undo()
+        assert len(empty_reads) == 5, "precondition: the helper was served the empty reads"
+        assert child == held
+        assert real_cmdline(child)[:1] == ["sleep"], "the child has really exec'd sleep"
+    finally:
+        _reap_stand_in(parent)
+
+
+@requires_bash
+def test_stand_in_child_fails_naming_a_child_that_never_execs(tmp_path: Path) -> None:
+    """The helper's deadline branch (issue #2107): a child whose exec is never
+    released must fail the precondition, naming the argv0 it is stuck at,
+    rather than hand back a pid the caller would trust as `sleep`."""
+    go = tmp_path / "go"
+    parent = _daemon_stand_in(
+        tmp_path, f'{{ until [ -e "{go}" ]; do sleep 0.05; done; exec sleep 60; }}'
+    )
+    try:
+        held = _pid_from(tmp_path / "stand-in-child.pid", timeout=10)
+        assert _cmdline(held)[:1] == ["bash"], "precondition: the exec is held open"
+        assert not go.exists(), "precondition: nothing ever releases the exec"
+        with pytest.raises(AssertionError, match=r"its argv0 is \['bash'\]"):
+            _stand_in_child(tmp_path, "sleep", timeout=1)
+    finally:
+        _reap_stand_in(parent)
+
+
 @requires_bash
 def test_daemon_cycles_never_count_a_process_that_is_not_an_inner_watch(tmp_path: Path) -> None:
     """Wrong process: a parent with a live child that is not `bash <mailbox>
     watch` has run no supervise cycle, so the count stays 0 until the deadline."""
     parent = _daemon_stand_in(tmp_path, "sleep 60")
     try:
-        child = _pid_from(tmp_path / "stand-in-child.pid", timeout=10)
+        # Waits for the exec: reading argv0 straight off the pid file raced
+        # fork/exec under CI load (issue #2107).
+        child = _stand_in_child(tmp_path, "sleep")
         assert _children_of(parent.pid) == [child], "precondition: one direct child"
         assert _cmdline(child)[:1] == ["sleep"], "precondition: the child is not a watch"
         assert _flag(_cmdline(parent.pid), "--role") == "1", "precondition: daemon-shaped argv"
