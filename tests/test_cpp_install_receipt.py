@@ -760,20 +760,28 @@ def test_status_drift_selection_skips_a_supported_agy_absence(tmp_path, skills, 
     steps = BASE_STEPS + SCRIPT_STEPS + [{"step": "agy-cli", "outcome": "absent"},
                                          {"step": "agy-skills", "outcome": skills},
                                          {"step": "agy-global-rules", "outcome": skills}]
-    env = dict(os.environ, PATH=_no_harness_path(tmp_path) + os.pathsep + "/usr/bin" + os.pathsep + "/bin",
-               HOME=str(home), CPP_INSTALL_DRIFT_AGY_SELECTED="skip", CPP_INSTALL_DRIFT_QWEN_SELECTED="skip")
+    env = {k: v for k, v in os.environ.items()
+           if k not in ("CPP_INSTALL_DRIFT_AGY_SELECTED", "CPP_INSTALL_DRIFT_QWEN_SELECTED")}
+    env.update(PATH=_no_harness_path(tmp_path) + os.pathsep + "/usr/bin" + os.pathsep + "/bin", HOME=str(home))
     assert shutil.which("agy", path=env["PATH"]) is None, "precondition: agy must be absent"
     assert _write_with_env(project, ["antigravity"], steps, env).returncode == 0
     result = subprocess.run(  # binary-guard: allow skipif guards bash
-        ["bash", "-c", block.replace('"$CPP_DIR/scripts/install-drift.sh" "${DRIFT_ARGS[@]}"', ":")
-         + '\nprintf "AGY_SELECTED=%s\\n" "$AGY_SELECTED"'],
-        cwd=project, env=dict(env, CPP_DIR=str(ROOT)), capture_output=True, text=True, timeout=60,
+        ["bash", "-c", block + '\nprintf "AGY_SELECTED=%s DRIFT_ARGS=%s\\n" "$AGY_SELECTED" "${DRIFT_ARGS[*]}"'],
+        cwd=project, env=dict(env, CPP_DIR=str(ROOT)), capture_output=True, text=True, timeout=120,
     )
     out = result.stdout + result.stderr
-    assert f"AGY_SELECTED={selected}" in out, out
+    # The real install-drift.sh ran (no stub) and received the explicit selection.
+    assert f"AGY_SELECTED={selected} DRIFT_ARGS=--agy-selected {selected}" in out, out
+    assert "antigravity skills " in out, "precondition: the real skills checker reported"
+    agy_section = out.split("antigravity skills ", 1)[1].split("\n\n", 1)[0]
     assert rules_line in out, out
     if selected == "no":
         assert "[!] Antigravity global rules" not in out, out
+        assert "not installed or unselected" in agy_section, agy_section
+        assert "Reconcile Antigravity skills" not in out, out
+    else:
+        # skills-only: the checker examines the managed root (drift, or UNKNOWN on a dirty snapshot).
+        assert "not installed or unselected" not in agy_section, agy_section
 
 
 def _write_preset(project, preset, steps, env):

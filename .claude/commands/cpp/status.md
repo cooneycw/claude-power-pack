@@ -615,8 +615,9 @@ if _cap_sel qwen; then if _expects_managed qwen; then QWEN_SELECTED=yes; else QW
 # CPP_STATUS_HARNESS_SELECTED_END
 if [ -n "$CPP_DIR" ] && [ -x "$CPP_DIR/scripts/install-drift.sh" ]; then
   DRIFT_ARGS=()
-  [ -z "${CPP_INSTALL_DRIFT_AGY_SELECTED:-}" ] && [ "$AGY_SELECTED" = yes ] && DRIFT_ARGS+=(--agy-selected yes)
-  [ -z "${CPP_INSTALL_DRIFT_QWEN_SELECTED:-}" ] && [ "$QWEN_SELECTED" = yes ] && DRIFT_ARGS+=(--qwen-selected yes)
+  # Forward an explicit yes or no; auto stays the checker's own default.
+  [ -z "${CPP_INSTALL_DRIFT_AGY_SELECTED:-}" ] && [ "$AGY_SELECTED" != auto ] && DRIFT_ARGS+=(--agy-selected "$AGY_SELECTED")
+  [ -z "${CPP_INSTALL_DRIFT_QWEN_SELECTED:-}" ] && [ "$QWEN_SELECTED" != auto ] && DRIFT_ARGS+=(--qwen-selected "$QWEN_SELECTED")
   "$CPP_DIR/scripts/install-drift.sh" "${DRIFT_ARGS[@]}"
 fi
 if [ -n "$CPP_DIR" ] && [ -f "$CPP_DIR/scripts/antigravity-global-rules.py" ]; then
