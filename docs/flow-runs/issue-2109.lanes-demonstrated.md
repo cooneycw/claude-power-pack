@@ -1,0 +1,69 @@
+# Lanes demonstrated - issue #2109
+
+The implementation commit (87b674a7) is an Antigravity (Gemini) session's; the
+commits after the plan record are a Claude session's.
+
+## Scope narrowing amendment, Run 1 (orchestrator ruling)
+
+The Codex review (pass 1, gpt-6.3-astra, scope full) of 6fb34714 found four
+HIGH defects that come from the shared flow helpers, not from the packaging:
+`flow-preflight --harness auto`, `flow-worktree-claim.sh` and
+`flow-plan-record.py` `run_identity()` do not recognise an AGY session. A
+packaged `flow-auto` therefore fails its mandatory preflight, its worktree
+claim reads stale at once, and a resume can delete an approved, uncommitted
+plan section. By the orchestrator's (kyle-cli-helper_v4) ruling, this run is
+narrowed. The approved Run 1 section is unchanged; this amendment records what
+the run delivers against it.
+
+- Section C item 1 delivers `codex/ask` and `codex/code_review` only.
+  `flow/auto`, `flow/start` and `flow/finish` stay unavailable, with a reason
+  that names #2115, which carries the four findings verbatim.
+- `flow/merge` stays unavailable too. Its first step releases the worktree
+  claim through `flow-worktree-claim.sh`, which cannot tell that an AGY session
+  owns a claim, so it has the same identity dependency.
+- Section C item 2 lists the two Codex skills and explains why the four flow
+  commands are absent.
+- Section C item 3 asserts the narrowed set. Every unavailable flow command
+  must name #2115, and the install test refuses a `flow-auto` package.
+- Section C item 4 is dropped. Only `flow/auto` links `charters/`, so the
+  control snapshot needs no new path and its `PATHS` edit is reverted.
+- Two review findings no longer apply because they concern only the
+  `flow/auto` acknowledgements (TodoWrite, EnterWorktree, WebFetch/WebSearch)
+  and the missing AGY web capability: MEDIUM 1 (class-wide construct
+  acknowledgements) and MEDIUM 2 (AGY web capability not in the generated
+  skill). Neither packaged Codex skill carries those constructs. `codex/ask`
+  keeps only the existing `claude-plugin-root` fallback acknowledgement, the
+  same one `flow/check` already carries.
+- LOW 1 (the command-build control's topic-only GOOD signal) is a limit of the
+  existing control, and this run no longer changes that control. It is
+  recorded in the Nit Store rather than fixed here.
+- LOW 2 (readers) is answered by the reader rows below.
+
+Red/green: on the pre-narrowing inventory (6fb34714's
+`lib/antigravity_commands.py`), the narrowed `tests/test_antigravity_command_skills.py`
+reports 4 failed and 32 passed. On 57857875 it reports 36 passed.
+
+<!-- lanes-demonstrated run=902ab467e5df46f4b25d4f0305f65b78 plan=7c97559ca343893e58b01f3f721298996bd4ff1d2b1d88d2ddf5c7d816eb256c -->
+
+| Lane | What was demonstrated |
+|---|---|
+| Checkout | passed - linked worktree: `tests/test_antigravity_command_skills.py` (36 passed) and the `antigravity-command-skill-build` control (PASS) ran from it. Main checkout: not covered (no install path changes). |
+| Harness | passed - AGY packaging: the real build packages `codex-ask` and `codex-code_review`, and the shared updater installs them under a fixture home without `flow-auto`, `flow-register` or `codex-auto`. Codex install: not covered - no Codex mirror change. Claude install: not covered - AGY packaging only. Native AGY invocation of the new skills: not run. |
+| Toolchain version | passed - the host's installed Python and uv ran the tests and controls above. CI's pinned uv and Python: not covered until PR CI. |
+| Run location | passed - every command above was invoked from the CPP root of the linked worktree. Another directory: not covered. |
+| Source permissions | passed - the tests and controls ran under umask 022. umask 000: not covered. |
+
+## Readers of the changed output
+
+Searched with `grep -rln "antigravity_commands"` over `scripts/ lib/ tests/ controls/ Makefile .claude/`, and checked `scripts/install-drift.sh` for its AGY skills directory.
+
+| Reader | Answer |
+|---|---|
+| Reader: `lib/antigravity_skills.py` (build/check adapter that reads `PACKAGED`/`UNAVAILABLE`) | tested against real output - `tests/test_antigravity_command_skills.py` builds the real inventory deterministically (36 passed) |
+| Reader: `scripts/antigravity-skill-sync.py` (thin CLI gate) | tested against real output - the `antigravity-command-skill-build` control drives it on the real inventory: PASS, BAD cases still refused |
+| Reader: `lib/host_update/antigravity.py` (shared installer) | tested against real output - `test_shared_updater_installs_command_skills_and_preserves_a_user_skill` installs the real packages; the `antigravity-skill-install-fidelity` control reported PASS |
+| Reader: `scripts/install-drift.sh` (installed AGY skills drift reporter) | tested against real output - the `antigravity-install-drift` control reported PASS |
+| Reader: `tests/test_cross_harness_update.py`, `tests/test_host_update_ci_shape.py` (cross-harness update over the built packages) | tested against real output - 7 passed and 26 passed |
+| Reader: `tests/test_qwen_command_skills.py`, `tests/test_qwen_skill_sync.py`, `tests/test_qwen_capability_integration.py` (import the AGY inventory to compare dispositions) | tested against real output - 11, 21 and 8 passed |
+| Reader: `antigravity/skills/README.md` (packaged list) | tested against real output - `test_readme_lists_exactly_the_packaged_commands` |
+| Reader: native AGY skill loader | not run - no native model run of the new skills |
