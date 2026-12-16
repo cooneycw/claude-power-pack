@@ -16,7 +16,7 @@ ADR 0014 selects **Option B: self-contained managed loose copies with no symlink
 | Global MCP config | `~/.gemini/config/mcp_config.json` | `scripts/mcp-drift.py --antigravity --agy-merge` (`lib/antigravity_mcp.py`) | Key-scoped merge for CPP-owned `second-opinion` (Streamable HTTP `serverUrl`) and `playwright` (`stdio`). Preserves foreign top-level keys and foreign `mcpServers` entries. |
 | MCP ownership ledger and backups | `~/.gemini/config/.cpp-managed/` | `scripts/mcp-drift.py --antigravity` | `mcp-ownership.json` digests and pre-adoption backups (`existing_mode & 0600`, e.g. `0400` preserved) under `.cpp-managed/backups/mcp_config.<timestamp>.<suffix>.json`. |
 | Coordination advisory lock | `~/.gemini/config/.cpp-skill-install.lock` | Shared across AGY skills, rules, and MCP | Serializes cooperating CPP mutations under `LOCK_EX` (read-only checks use `LOCK_SH` / consistent snapshots). |
-| Project install receipt | `<project>/.claude/cpp-install.json` | `scripts/cpp-install-receipt.py` | Schema-2 project receipt recording `antigravity` selection (`commands` prerequisite), `agy-skills`, `agy-global-rules`, optional `agy-second-opinion`/`agy-playwright`, and fixed user-scope reference IDs (no secrets or settings values). |
+| Project install receipt | `<project>/.claude/cpp-install.json` | `scripts/cpp-install-receipt.py` | Schema-2 project receipt recording `antigravity` selection (`commands` prerequisite), `agy-cli`, `agy-skills`, `agy-global-rules`, optional `agy-status`/`agy-second-opinion`/`agy-playwright`, and fixed user-scope reference IDs (no secrets or settings values). |
 
 ## 2. Ownership, Opt-In, and Explicit Adoption
 
@@ -34,13 +34,13 @@ ADR 0014 selects **Option B: self-contained managed loose copies with no symlink
     - **Fresh install with `GEMINI.md` deferred:** exits **1**, `action=refreshed`, **45** skill members examined, and `GEMINI.md` left untouched.
     - **Existing install with `mcp_config.json` deferred:** exits **1**, `action=refused`, **45** skill members examined.
     - **Preflight-blocked deferral on skills:** exits **1**, `action=refused`, `examined_members=0`.
-    - **Already-current install with `mcp_config.json` or `GEMINI.md` deferred:** `/cpp:init` can still report `receipt complete` when all required receipt observations (`commands`, `stash-guard`, `agy-skills`, `agy-global-rules`) verify current; missing or failed required observations record `receipt incomplete` or `receipt says failed`.
+    - **Already-current install with `mcp_config.json` or `GEMINI.md` deferred:** `/cpp:init` can still report `receipt complete` when all required receipt observations (`commands`, `stash-guard`, `agy-cli`, `agy-skills`, `agy-global-rules`) verify current (an `agy-cli` recorded `absent` and confirmed by the writer's own probe completes the capability without its skills and rules); missing or failed required observations record `receipt incomplete` or `receipt says failed`.
 
 ## 3. Install, Update, Status, and Local Additions
 
 ### First-time installation (`/cpp:init`)
 
-1. Run `/cpp:init` in the target repository and select `antigravity` in the capability chooser. `scripts/cpp-install-receipt.py plan --capabilities '["antigravity"]'` resolves the `commands` prerequisite and required steps (`commands`, `stash-guard`, `agy-skills`, `agy-global-rules`), plus optional `agy-second-opinion` and `agy-playwright`.
+1. Run `/cpp:init` in the target repository and select `antigravity` in the capability chooser. `scripts/cpp-install-receipt.py plan --capabilities '["antigravity"]'` resolves the `commands` prerequisite and required steps (`commands`, `stash-guard`, `agy-cli`, `agy-skills`, `agy-global-rules`), plus optional `agy-status`, `agy-second-opinion` and `agy-playwright`.
 2. Direct CLI equivalent for the Option B host surfaces alone (clean committed CPP checkout at `<CPP_DIR>`):
 
 ```bash

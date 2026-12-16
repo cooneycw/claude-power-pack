@@ -157,31 +157,39 @@ python3 -B "$CPP_SRC/scripts/antigravity-skill-sync.py" --host-check \
 rc_rules=0
 python3 -B "$CPP_SRC/scripts/antigravity-global-rules.py" --check \
   --home "$TMP_HOME" --selected yes --json >/dev/null || rc_rules=$?
+# agy-cli became a required step in #2111: observe it with the probe, never by hand.
+agy_line="$(python3 "$CPP_SRC/scripts/cpp-harness-probe.py" detect agy | head -n 1)"
+case "$agy_line" in
+  "HARNESS_PROBE: present agy"*) agy_outcome="already" ;;
+  *) agy_outcome="absent" ;;
+esac
 python3 -c 'import json, sys; print(json.dumps([
   {"step": "commands", "outcome": "installed" if int(sys.argv[1]) == 0 else "FAILED", "exit_code": int(sys.argv[1])},
   {"step": "stash-guard", "outcome": sys.argv[2], "exit_code": int(sys.argv[3])},
+  {"step": "agy-cli", "outcome": sys.argv[6]},
   {"step": "agy-skills", "outcome": "already" if int(sys.argv[4]) == 0 else "FAILED", "exit_code": int(sys.argv[4])},
   {"step": "agy-global-rules", "outcome": "already" if int(sys.argv[5]) == 0 else "FAILED", "exit_code": int(sys.argv[5])},
-]))' "$rc_commands" "$stash_outcome" "$rc_stash" "$rc_skills" "$rc_rules" \
+]))' "$rc_commands" "$stash_outcome" "$rc_stash" "$rc_skills" "$rc_rules" "$agy_outcome" \
   | python3 "$CPP_SRC/scripts/cpp-install-receipt.py" write --project-dir "$UNRELATED" \
       --revision "$SNAP_REV" --capabilities '["antigravity"]' --profile not-selected \
-      --offered-steps '["commands","stash-guard","agy-skills","agy-global-rules"]'
+      --offered-steps '["commands","stash-guard","agy-cli","agy-skills","agy-global-rules"]'
 python3 "$CPP_SRC/scripts/cpp-install-receipt.py" status --project-dir "$UNRELATED" --revision "$SNAP_REV"
 ```
 
 - **Observed positive:** `exit=0`, `CPP_INSTALL_RECEIPT: receipt complete`.
 
-2. **Demonstrated failure input (incomplete AGY install receipt):** Omitting `agy-global-rules` from observed steps on stdin causes `status` to fail closed:
+2. **Demonstrated failure input (incomplete AGY install receipt):** Omitting `agy-global-rules` from observed steps on stdin causes `status` to fail closed (since #2111 the block also observes `agy-cli`, so `agy-global-rules` is the only missing step):
 
 ```bash
 mkdir -p "$TMP/unrelated-incomplete"
 printf '%s\n' '[
   {"step": "commands", "outcome": "installed", "exit_code": 0},
   {"step": "stash-guard", "outcome": "installed", "exit_code": 0},
+  {"step": "agy-cli", "outcome": "already"},
   {"step": "agy-skills", "outcome": "already", "exit_code": 0}
 ]' | python3 "$CPP_SRC/scripts/cpp-install-receipt.py" write --project-dir "$TMP/unrelated-incomplete" \
     --revision "$SNAP_REV" --capabilities '["antigravity"]' --profile not-selected \
-    --offered-steps '["commands","stash-guard","agy-skills","agy-global-rules"]'
+    --offered-steps '["commands","stash-guard","agy-cli","agy-skills","agy-global-rules"]'
 python3 "$CPP_SRC/scripts/cpp-install-receipt.py" status --project-dir "$TMP/unrelated-incomplete" --revision "$SNAP_REV"
 ```
 
