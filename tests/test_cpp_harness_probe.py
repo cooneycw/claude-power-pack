@@ -593,7 +593,8 @@ UNVERDICTED_PROBES = {
     "neighbouring-agy": "print('HARNESS_PROBE: present agy-other 1.5.30')\n",
     "neighbouring-copilot": "print('HARNESS_PROBE: present copilot-gateway-other')\n",
     "contradictory": "print('HARNESS_PROBE: present agy 1.5.30')\nprint('HARNESS_PROBE: absent agy')\n"
-                     "print('HARNESS_PROBE: present copilot-gateway')\nprint('HARNESS_PROBE: absent copilot-gateway')\n",
+                     "print('HARNESS_PROBE: present copilot-gateway')\n"
+                     "print('HARNESS_PROBE: absent copilot-gateway')\n",
 }
 
 
