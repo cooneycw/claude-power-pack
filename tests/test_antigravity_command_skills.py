@@ -17,9 +17,10 @@ ROOT = Path(__file__).resolve().parents[1]
 pytestmark = pytest.mark.skipif(not (shutil.which("git") and shutil.which("tar")),
                                 reason="git and tar required for pinned source")
 
-#: Packaged AGY command skills (#2056 staged + #2061 claude/* + #2078 cpp/{init,update}).
+#: Packaged AGY command skills (#2056 staged + #2061 claude/* + #2078 cpp/* + #2109 codex/code_review).
 RULED = {
     "claude/ask", "claude/code_review",
+    "codex/code_review",
     "cpp/init", "cpp/update",
     "flow/check", "flow/cleanup", "flow/eli5", "flow/help", "flow/status", "flow/sync",
     "github/issue-close", "github/issue-create", "github/issue-list", "github/issue-update",
@@ -70,10 +71,14 @@ def test_real_inventory_packages_exactly_the_ruled_set_and_declares_every_other_
     unavailable = dict(commands.unavailable_table(keys))
     assert set(unavailable) == keys - RULED
     assert all(reason.strip() for reason in unavailable.values())
-    # The commands the issue named are each answered, not silently absent.
-    for key in ("flow/auto", "flow/register", "flow/wave", "cpp/status"):
+    # The commands that remain unavailable are each answered, not silently absent.
+    for key in ("flow/auto", "flow/start", "flow/finish", "flow/merge", "flow/register",
+                "flow/wave", "cpp/status", "codex/ask", "codex/exec", "codex/auto", "codex/status", "codex/help"):
         assert key in unavailable, key
-    assert "#1886" in unavailable["flow/auto"] and "#2057" in unavailable["flow/register"]
+    for key in ("flow/auto", "flow/start", "flow/finish", "flow/merge"):
+        assert "#2115" in unavailable[key], key
+    assert "#2117" in unavailable["codex/ask"]
+    assert "#2057" in unavailable["flow/register"]
     assert commands.MAPPINGS == {}  # nothing has been measured yet
 
 
@@ -98,6 +103,54 @@ def test_real_build_is_deterministic_and_marks_provenance():
         # No relative link survives: the installed copy has no checkout beside it.
         for _line, target in parser.links_in(text):
             assert target.startswith(("https://", "#")), (name, target)
+
+
+_PACKAGED_LIST_RE = re.compile(r"CPP commands packaged for AGY: (.+?)\. Every other CPP command")
+
+
+_PREAMBLE_LAST_LINE = "- Ask the user directly in the conversation wherever the text asks for a decision.\n"
+
+
+def _preamble(text: str) -> str:
+    """The generated preamble only: from the generated marker through render_preamble's fixed last
+    bullet. A command body that quotes the availability sentence is not the preamble (#2109)."""
+    start = text.index(commands.GENERATED_MARKER)
+    return text[start:text.index(_PREAMBLE_LAST_LINE, start) + len(_PREAMBLE_LAST_LINE)]
+
+
+def assert_preamble_lists_exactly(text: str, expected: set[str]) -> None:
+    """Every generated preamble names the packaged skills an AGY session may route to."""
+    found = _PACKAGED_LIST_RE.findall(_preamble(text))
+    assert len(found) == 1, "one packaged-command list per preamble"
+    # The whole captured list, not its backticked members: an unquoted extra or a duplicate fails.
+    assert found[0] == ", ".join(f"`{name}`" for name in sorted(expected)), found[0]
+
+
+def test_every_generated_preamble_lists_exactly_the_ruled_skills():
+    """#2109 pass 3 LOW: the availability list each AGY skill shows is the narrowed set, so a
+    session is never routed to an excluded command such as codex-ask."""
+    expected = {commands.skill_name(k) for k in RULED}
+    assert "codex-ask" not in expected
+    packages = [p for p in build(head()).packages if p.canonical_source.startswith(commands.SOURCE_PREFIX)]
+    assert packages
+    for package in packages:
+        assert_preamble_lists_exactly(package.members["SKILL.md"].content.decode(), expected)
+    # Known-bad: the same real preamble with codex-ask substituted must be refused.
+    text = packages[0].members["SKILL.md"].content.decode()
+    assert "`codex-code_review`" in text, "precondition: the real list carries codex-code_review"
+    for bad in (text.replace("`codex-code_review`", "`codex-ask`"),
+                text.replace("`codex-code_review`", "`codex-code_review`, codex-ask"),
+                text.replace("`codex-code_review`", "`codex-code_review`, `codex-code_review`")):
+        with pytest.raises(AssertionError):
+            assert_preamble_lists_exactly(bad, expected)
+    # A body example quoting the sentence is ignored either way: it neither breaks an intact
+    # preamble nor stands in for a preamble whose own sentence was removed.
+    example = ("\n```\nCPP commands packaged for AGY: `codex-ask`. Every other CPP command is not available.\n"
+               "```\n")
+    assert_preamble_lists_exactly(text + example, expected)
+    sentence = _PACKAGED_LIST_RE.search(_preamble(text)).group(0)
+    with pytest.raises(AssertionError):
+        assert_preamble_lists_exactly(text.replace(sentence, "", 1) + example, expected)
 
 
 # --- construct policy (the issue's negative control, at unit level) ----------
@@ -235,6 +288,9 @@ def test_shared_updater_installs_command_skills_and_preserves_a_user_skill(tmp_p
     for key in RULED:
         assert (installed / commands.skill_name(key) / "SKILL.md").is_file(), key
     assert not (installed / "flow-auto").exists()
+    assert not (installed / "flow-register").exists()
+    assert not (installed / "codex-auto").exists()
+    assert not (installed / "codex-ask").exists()
     assert neighbour.read_bytes() == b"---\nname: my-own-skill\ndescription: mine\n---\nmine\n"
     assert inspect(adapter, request).exit_code == 0
     edited = installed / "flow-status/SKILL.md"
@@ -330,3 +386,33 @@ def test_retained_description_is_scanned_but_discarded_frontmatter_is_not(tmp_pa
     revision = source(tmp_path / "second", {".claude/commands/fam/a.md": dropped})
     text = fixture_build(revision, {"fam/a": Packaged()}).packages[1].members["SKILL.md"].content.decode()
     assert "mcp__" not in text  # never shipped, so never a dependency
+
+
+def test_the_manifest_digest_covers_the_packaged_command_skill():
+    """#2109 final-head LOW: both installer sides share build_manifest_sha256, so it must itself
+    change when codex-code_review is dropped or its bytes change - otherwise an omission is invisible."""
+    from dataclasses import replace
+
+    from lib.host_update.models import ExpectedMember, build_manifest_sha256
+
+    built = build(head())
+    packages = list(built.packages)
+    assert built.manifest_sha256 == build_manifest_sha256(built.revision, packages), "precondition: real digest"
+    target = next(p for p in packages if p.name == "codex-code_review")
+    without = [p for p in packages if p.name != "codex-code_review"]
+    assert build_manifest_sha256(built.revision, without) != built.manifest_sha256
+    skill = target.members["SKILL.md"]
+    edited = replace(target, members={**target.members,
+                                      "SKILL.md": ExpectedMember(skill.content + b"\n", skill.mode)})
+    assert build_manifest_sha256(built.revision, [*without, edited]) != built.manifest_sha256
+
+
+def test_wave_command_reasons_state_the_measured_capability_and_the_missing_mapping():
+    """#2109 final-head LOW: the unavailable-table reader gets both wave reasons with the #2057
+    measurement and the remaining limitation, not the obsolete 'no measured AGY equivalent'."""
+    table = dict(commands.unavailable_table(commands.command_keys(Snapshot(head()).files)))
+    for key in ("flow/register", "flow/wave"):
+        reason = table[key]
+        assert "#2057 measured AGY messaging and background run_command" in reason, reason
+        assert "no approved AGY mapping" in reason, reason
+        assert "no measured AGY equivalent" not in reason, reason
