@@ -23,14 +23,10 @@ Packaged:
 - `/codex:code_review` - `codex-code_review`
 - `/cpp:init` - `cpp-init`
 - `/cpp:update` - `cpp-update`
-- `/flow:auto` - `flow-auto`
 - `/flow:check` - `flow-check`
 - `/flow:cleanup` - `flow-cleanup`
 - `/flow:eli5` - `flow-eli5`
-- `/flow:finish` - `flow-finish`
 - `/flow:help` - `flow-help`
-- `/flow:merge` - `flow-merge`
-- `/flow:start` - `flow-start`
 - `/flow:status` - `flow-status`
 - `/flow:sync` - `flow-sync`
 - `/github:issue-close` - `github-issue-close`
@@ -44,6 +40,9 @@ Packaged:
 
 Not available in AGY, and why:
 
+- `/flow:auto`, `/flow:start`, `/flow:finish`, `/flow:merge` - the shared flow
+  helpers (preflight harness detection, worktree claims, plan-record run
+  identity) do not recognise an AGY session yet; #2115.
 - `/flow:register`, `/flow:wave` - wave registration and orchestration use
   SendMessage, Monitor, run_in_background and /clear, with no measured AGY
   equivalent.

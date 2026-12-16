@@ -14,7 +14,7 @@ import tarfile
 import tempfile
 from pathlib import Path
 
-PATHS = [".claude", "charters", "docs", "scripts/check-md-relative-links.py", "scripts/c4-mermaid.py"]
+PATHS = [".claude", "docs", "scripts/check-md-relative-links.py", "scripts/c4-mermaid.py"]
 
 
 def main():
