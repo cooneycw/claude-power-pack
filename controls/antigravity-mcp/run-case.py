@@ -257,7 +257,8 @@ def main() -> int:
                 require(result.returncode == 4, f"invalid JSON must exit 4, got {result.returncode}")
                 report = json.loads(result.stdout)
                 require(report["verdict"] == "unknown" and report["exit_code"] == 4, f"wrong report: {report}")
-                require("invalid JSON" in report["reason"], f"unknown for the wrong reason: {report}")
+                require(report["reason"].startswith("mcp_config.json: invalid JSON"),
+                        f"unknown for the wrong reason or the wrong file: {report}")
 
         if scenario in ("stale-sse", "missing-owned", "hand-edited", "foreign-collision") and result.returncode == 1:
             report = json.loads(result.stdout)

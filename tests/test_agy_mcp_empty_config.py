@@ -72,7 +72,8 @@ def test_agy_mcp_config_case_table(tmp_path, case, content, unselected, selected
             assert verdict == ("absent" if args else "not-applicable"), (case, args, verdict)
             assert "invalid JSON" not in result.stdout
         if case in {"invalid", "vertical-tab", "form-feed"}:
-            assert verdict == "unknown" and "invalid JSON" in result.stdout, result.stdout
+            reason = json.loads(result.stdout)["reason"]
+            assert verdict == "unknown" and reason.startswith("mcp_config.json: invalid JSON"), result.stdout
         if case == "zero-bytes" and not args:
             assert "is empty (no MCP configured)" in json.loads(result.stdout)["reason"], result.stdout
     if content is not None:
@@ -96,7 +97,7 @@ def test_merge_never_overwrites_genuinely_invalid_json(tmp_path, content):
     assert path.read_bytes() == content
 
 
-@pytest.mark.parametrize("mode", [0o644, 0o640, 0o600])
+@pytest.mark.parametrize("mode", [0o644, 0o640, 0o600, 0o400])
 def test_merge_into_an_empty_stub_never_widens_access_beyond_owner(tmp_path, mode):
     """#2112 review HIGH: a world-readable empty stub held nothing; what CPP writes into it may be
     private, so it is written at existing & 0600 - never left at the stub's 0644."""
@@ -186,8 +187,9 @@ def test_host_refresh_and_init_routines_proceed_over_a_zero_byte_config(tmp_path
     assert set(json.loads(path.read_text())["mcpServers"]) == {"second-opinion", "playwright"}
 
 
-@pytest.mark.parametrize(("exit_code", "reason"), [(3, "mcp_config.json: invalid JSON (x)"), (4, "something else")],
-                         ids=["wrong-exit", "wrong-reason"])
+@pytest.mark.parametrize(("exit_code", "reason"), [(3, "mcp_config.json: invalid JSON (x)"), (4, "something else"),
+                                               (4, "mcp-ownership.json: invalid JSON (x)")],
+                         ids=["wrong-exit", "wrong-reason", "wrong-file"])
 def test_the_invalid_json_control_refuses_a_wrong_unknown(tmp_path, exit_code, reason):
     """#2112 review: the control's invalid-json case accepts only exit 4 for invalid JSON, not any
     nonzero exit that prints the unknown signal."""
@@ -206,3 +208,31 @@ def test_the_invalid_json_control_refuses_a_wrong_unknown(tmp_path, exit_code, r
         capture_output=True, text=True, timeout=60,
     )
     assert result.returncode != 0 and "RuntimeError" in result.stderr, result.stdout + result.stderr
+
+
+def test_an_empty_config_with_an_empty_ledger_says_cpp_owns_nothing(tmp_path):
+    """#2112 review: a valid ledger with no entries is not an absent ledger; the reason claims only
+    what the check established."""
+    home, _ = _home(tmp_path, b"")
+    managed = home / ".gemini/config/.cpp-managed"
+    managed.mkdir()
+    (managed / "mcp-ownership.json").write_text(json.dumps(
+        {"schema": 1, "producer": "claude-power-pack", "harness": "antigravity", "entries": {}}) + "\n")
+    (managed / "mcp-ownership.json").chmod(0o600)
+    result = _drift(home)
+    assert result.returncode == EXIT_NA, result.stdout
+    reason = json.loads(result.stdout)["reason"]
+    assert reason == "mcp_config.json is empty (no MCP configured) and CPP owns no MCP entries", reason
+    assert "ledger is absent" not in reason
+
+
+def test_the_host_adapter_merge_populates_a_zero_byte_config(tmp_path):
+    """Reader: AntigravityAdapter.mcp_merge via the host updater's merge_antigravity_mcp, not the
+    mcp-drift CLI, merges into a pre-existing 0-byte config."""
+    from lib.host_update.host import merge_antigravity_mcp, registry
+
+    home, path = _home(tmp_path, b"")
+    report = merge_antigravity_mcp(registry(home), desired=default_desired_servers(env={}))
+    assert report is not None and report.exit_code == EXIT_OK, report
+    assert json.loads(path.read_text()) == {"mcpServers": default_desired_servers(env={})}
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600

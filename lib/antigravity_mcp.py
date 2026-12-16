@@ -943,7 +943,7 @@ def check_agy_mcp(
                     schema=1, harness="antigravity", operation="check", verdict="not-applicable",
                     exit_code=EXIT_NOT_APPLICABLE, config_path=config_rel, health=health_note,
                     servers=(), foreign_entries_preserved=0, foreign_top_level_keys=(),
-                    reason=f"mcp_config.json {config_state} and the CPP MCP ledger is absent",
+                    reason=f"mcp_config.json {config_state} and CPP owns no MCP entries",
                 )
             doc: dict[str, Any] = {} if raw_cfg is None else _parse_json_object(raw_cfg, "mcp_config.json")
             actual_servers, foreign_top = _extract_mcp_servers(doc)
