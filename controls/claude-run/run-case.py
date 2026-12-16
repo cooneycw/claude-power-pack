@@ -24,6 +24,11 @@ case = json.loads((Path(sys.argv[1]) / "case.fixture").read_text())
 gate = sys.argv[2]
 
 
+def rate_limit_emitted(fake_dir):
+    witness = fake_dir / "rate-limit-emitted.json"
+    return json.loads(witness.read_text())["count"] if witness.is_file() else 0
+
+
 def git(repo, *args):
     return subprocess.run(
         ["git", "-C", str(repo), *args], check=True, text=True, capture_output=True
@@ -127,6 +132,10 @@ with tempfile.TemporaryDirectory(prefix="claude-run-control-") as tmp:
                 and (
                     "expect_answer" not in case
                     or packet.get("answer") == case["expect_answer"]
+                )
+                and (
+                    "expect_rate_limit_events" not in case
+                    or rate_limit_emitted(fake_dir) == case["expect_rate_limit_events"]
                 )
                 and (
                     "expect_tools" not in case

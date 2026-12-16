@@ -2089,20 +2089,20 @@
     "flow-doctor/lib/claude_run.MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "77c0d6bd8399e89267416fc51b6d451a07d75a3d588afe28fac7fdfa7cf54755",
+        "218feb8543bf75eedac3bc53162a98c118210d81a99b687120cf1275fe3c10cd",
         420
       ],
-      "source_commit": "039b9c7695edcba19002e6f19c11cf525ad983cc",
-      "reason": "Merge origin/main (8b681665, #2064) into #2061 preserving claude-run, agy-run, and qwen-run bundles (#2061)"
+      "source_commit": "5281415a37a4853ae216b38ee400b02b0d0578fd",
+      "reason": "issue #2105 post-pass-4: rate_limit_info nests only under unifiedWindows.<window> in lib/claude_run.py"
     },
     "flow-doctor/lib/claude_run.py": {
       "baseline": null,
       "candidate": [
-        "5920834b3115653a528167ad490cfadd73f72459dd13555f730299b50509bdcd",
+        "d329f111ea115aa58be986a374755d58fcd95bb9e0893731dd22c6c1ddb07bb2",
         420
       ],
-      "source_commit": "039b9c7695edcba19002e6f19c11cf525ad983cc",
-      "reason": "Merge origin/main (8b681665, #2064) into #2061 preserving claude-run, agy-run, and qwen-run bundles (#2061)"
+      "source_commit": "5281415a37a4853ae216b38ee400b02b0d0578fd",
+      "reason": "issue #2105 post-pass-4: rate_limit_info nests only under unifiedWindows.<window> in lib/claude_run.py"
     },
     "flow-doctor/lib/copilot.py": {
       "baseline": null,
@@ -2650,20 +2650,20 @@
     "flow-repair/lib/claude_run.MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "77c0d6bd8399e89267416fc51b6d451a07d75a3d588afe28fac7fdfa7cf54755",
+        "218feb8543bf75eedac3bc53162a98c118210d81a99b687120cf1275fe3c10cd",
         420
       ],
-      "source_commit": "039b9c7695edcba19002e6f19c11cf525ad983cc",
-      "reason": "Merge origin/main (8b681665, #2064) into #2061 preserving claude-run, agy-run, and qwen-run bundles (#2061)"
+      "source_commit": "5281415a37a4853ae216b38ee400b02b0d0578fd",
+      "reason": "issue #2105 post-pass-4: rate_limit_info nests only under unifiedWindows.<window> in lib/claude_run.py"
     },
     "flow-repair/lib/claude_run.py": {
       "baseline": null,
       "candidate": [
-        "5920834b3115653a528167ad490cfadd73f72459dd13555f730299b50509bdcd",
+        "d329f111ea115aa58be986a374755d58fcd95bb9e0893731dd22c6c1ddb07bb2",
         420
       ],
-      "source_commit": "039b9c7695edcba19002e6f19c11cf525ad983cc",
-      "reason": "Merge origin/main (8b681665, #2064) into #2061 preserving claude-run, agy-run, and qwen-run bundles (#2061)"
+      "source_commit": "5281415a37a4853ae216b38ee400b02b0d0578fd",
+      "reason": "issue #2105 post-pass-4: rate_limit_info nests only under unifiedWindows.<window> in lib/claude_run.py"
     },
     "flow-repair/lib/copilot.py": {
       "baseline": null,

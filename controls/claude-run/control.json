@@ -22,6 +22,16 @@
       "expect": "GOOD"
     },
     {
+      "name": "good-rate-limit-event",
+      "input": "cases/good-rate-limit-event",
+      "expect": "GOOD"
+    },
+    {
+      "name": "bad-malformed-rate-limit-event",
+      "input": "cases/bad-malformed-rate-limit-event",
+      "expect": "BAD"
+    },
+    {
       "name": "bad-planted-write",
       "input": "cases/planted-write",
       "expect": "BAD"

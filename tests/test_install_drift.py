@@ -2457,9 +2457,26 @@ def test_status_md_step_8b_preserves_env_and_detects_receipt_selection(
         assert "INSTALL_DRIFT: ok" in proc_bad.stdout, (case_slug, proc_bad.stdout)
 
 
+# Split by permission mode AND TMPDIR/cwd target (issue #2108). One test ran
+# every install-drift invocation: 24 for a non-root user (about 84 s idle),
+# 12 as root, where 0555 is skipped; both outran the 120 s per-test timeout
+# under parallel CI load, and CI runs as root. Each test now runs the 3
+# output modes for one (mode, target) pair; the cases are unchanged.
+@pytest.mark.parametrize(
+    "target",
+    ["tmpdir-managed", "tmpdir-alias", "tmpdir-dotdot-into-managed", "cwd-and-tmpdir-managed"],
+)
+@pytest.mark.parametrize(
+    "perm",
+    [
+        pytest.param(0o755, id="0755"),
+        pytest.param(0o555, id="0555", marks=pytest.mark.skipif(
+            os.geteuid() == 0, reason="root ignores 0555, so the read-only arm cannot be exercised")),
+    ],
+)
 @pytest.mark.skipif(shutil.which("git") is None, reason="git is required")
 def test_agy_option_b_tmpdir_inside_managed_package_causes_no_false_drift(
-    source: Path, tmp_path: Path
+    source: Path, tmp_path: Path, perm: int, target: str
 ) -> None:
     """Issue #1892: TMPDIR/cwd in a managed AGY package (0755/0555, mixed Codex+AGY) makes zero writes."""
     import sys
@@ -2496,53 +2513,54 @@ def test_agy_option_b_tmpdir_inside_managed_package_causes_no_false_drift(
     ext_cwd = tmp_path / "ext"
     ext_cwd.mkdir()
 
-    # Exercise BOTH writable (0755) AND read-only (0555 on non-root) modes so fallback cannot mask a write!
-    perm_modes = (0o755, 0o555) if os.geteuid() != 0 else (0o755,)
+    # The perm parameter covers writable (0755) AND read-only (0555 on non-root) so fallback cannot mask a write.
     try:
-        for perm in perm_modes:
-            os.chmod(managed_pkg, perm)
-            before_mtime_ns = managed_pkg.stat().st_mtime_ns
-            for tmp_target, run_cwd in (
-                (managed_pkg, ext_cwd),
-                (alias_tmp, ext_cwd),
-                (dotdot_into_boot, ext_cwd),
-                (managed_pkg, managed_pkg),
-            ):
-                env = {
-                    "PATH": os.environ["PATH"],
-                    "HOME": str(home),
-                    "CODEX_HOME": str(home / ".codex"),
-                    "TMPDIR": str(tmp_target),
-                    "TEMP": str(tmp_target),
-                    "TMP": str(tmp_target),
-                    "CPP_INSTALL_DRIFT_HOME": str(home),
-                    "CPP_INSTALL_DRIFT_CHECKOUT": str(checkout),
-                }
-                for mode_args in (("--json",), ("--quiet",), ()):
-                    proc = subprocess.run(
-                        ["bash", str(SCRIPT), *mode_args],
-                        cwd=run_cwd,
-                        env=env,
-                        capture_output=True,
-                        text=True,
-                        check=False,
-                    )
-                    assert proc.returncode == 0, (perm, tmp_target, run_cwd, mode_args, proc.stderr)
-                    if mode_args == ("--json",):
-                        payload = json.loads(proc.stdout)
-                        assert payload["verdict"] == "ok", (perm, tmp_target, payload)
-                        assert payload["antigravity_skills"]["state"] == "current", payload
-                    elif mode_args == ("--quiet",):
-                        assert "Antigravity skills" not in proc.stdout, proc.stdout
-                    else:
-                        assert "INSTALL_DRIFT: ok" in proc.stdout, proc.stdout
-                    assert sorted(p.name for p in managed_pkg.iterdir()) == before
-                    assert managed_pkg.stat().st_mtime_ns == before_mtime_ns, (
-                        f"transient write mutated {managed_pkg} mtime under perm={oct(perm)} "
-                        f"TMPDIR={tmp_target} cwd={run_cwd} mode={mode_args}"
-                    )
+        os.chmod(managed_pkg, perm)
+        before_mtime_ns = managed_pkg.stat().st_mtime_ns
+        tmp_target, run_cwd = {
+            "tmpdir-managed": (managed_pkg, ext_cwd),
+            "tmpdir-alias": (alias_tmp, ext_cwd),
+            "tmpdir-dotdot-into-managed": (dotdot_into_boot, ext_cwd),
+            "cwd-and-tmpdir-managed": (managed_pkg, managed_pkg),
+        }[target]
+        env = {
+            "PATH": os.environ["PATH"],
+            "HOME": str(home),
+            "CODEX_HOME": str(home / ".codex"),
+            "TMPDIR": str(tmp_target),
+            "TEMP": str(tmp_target),
+            "TMP": str(tmp_target),
+            "CPP_INSTALL_DRIFT_HOME": str(home),
+            "CPP_INSTALL_DRIFT_CHECKOUT": str(checkout),
+        }
+        for mode_args in (("--json",), ("--quiet",), ()):
+            proc = subprocess.run(
+                ["bash", str(SCRIPT), *mode_args],
+                cwd=run_cwd,
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            assert proc.returncode == 0, (perm, tmp_target, run_cwd, mode_args, proc.stderr)
+            if mode_args == ("--json",):
+                payload = json.loads(proc.stdout)
+                assert payload["verdict"] == "ok", (perm, tmp_target, payload)
+                assert payload["antigravity_skills"]["state"] == "current", payload
+            elif mode_args == ("--quiet",):
+                assert "Antigravity skills" not in proc.stdout, proc.stdout
+            else:
+                assert "INSTALL_DRIFT: ok" in proc.stdout, proc.stdout
+            assert sorted(p.name for p in managed_pkg.iterdir()) == before
+            assert managed_pkg.stat().st_mtime_ns == before_mtime_ns, (
+                f"transient write mutated {managed_pkg} mtime under perm={oct(perm)} "
+                f"TMPDIR={tmp_target} cwd={run_cwd} mode={mode_args}"
+            )
     finally:
         os.chmod(managed_pkg, 0o755)
+
+    if (perm, target) != (0o755, "tmpdir-managed"):
+        return  # the --host-check arm below ran once before the split; keep it once
 
     # Discriminating direct --host-check test:
     # (a) cwd=boot + TMPDIR=alias/../boot stays clean and mutates zero bytes/mtime in boot.
