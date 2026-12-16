@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-#: HOST-SURFACE: none - writes only the caller-named --output packet and private TMPDIR scratch; the agy CLI child it launches keeps its own ~/.gemini state, which CPP does not manage
+#: HOST-SURFACE: none - writes the caller-named --output packet and TMPDIR scratch; agy keeps its own ~/.gemini state
 """agy-run.py - Antigravity runner for /agy:{ask,code_review,exec,status} (#2023, #2064).
 
     agy-run.py ask         --root REPO --output PACKET                   < question
