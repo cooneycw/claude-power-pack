@@ -152,6 +152,11 @@ ESCAPES: dict[str, str] = {
     "mcp-drift.py": "docker, sudo",
     "memories-db-setup.sh": "apt, apt-get, curl",
     "npm-global-upgrade.sh": "npm install -g, sudo",
+    # #2111: /cpp:init now runs the two runners' `status` checks. agy keeps its own
+    # ~/.gemini state and reaches its vendor; the claude child talks to the session's
+    # Copilot gateway under a private HOME. Neither is sandboxed by a redirected HOME.
+    "agy-run.py": "agy",
+    "copilot-run.py": "claude",
 }
 
 #: How to actually EXERCISE each observable member. `[]` means the script does
@@ -191,6 +196,9 @@ INVOCATIONS: dict[str, list[list[str]]] = {
     # receipt write/atomicity are covered by its owned-project tests/controls.
     "cpp-mcp-state.py": [["load", "--run-dir", "{HOME}"]],
     "cpp-install-receipt.py": [["status", "--project-dir", "{HOME}", "--revision", "a" * 40]],
+    # #2111: name checks only. `detect copilot` runs no binary; the agy/codex/qwen/gemma
+    # detections run a CLI's --version and are left to their own tests.
+    "cpp-harness-probe.py": [["detect", "copilot"], ["copilot-endpoint"]],
     "codex-skill-sync.py": [["--install"]],
     "install-memory-harness.sh": [[]],
     "commands-mirror-sync.sh": [[]],

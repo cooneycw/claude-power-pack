@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+#: HOST-SURFACE: none - writes only the caller-named --output packet and private TMPDIR scratch; the claude child runs under a private temporary HOME
 """Run a Claude child through the session's own Copilot gateway (#2036, #2065).
 
 Supports read-only `ask` / `code-review`, gateway/readiness `status`, one-shot
