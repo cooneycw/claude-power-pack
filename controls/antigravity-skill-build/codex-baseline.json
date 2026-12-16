@@ -2089,20 +2089,20 @@
     "flow-doctor/lib/claude_run.MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "fd25324b320a97023eb3d148594923ab6ffaf645981152197d1d041c0da28025",
+        "218feb8543bf75eedac3bc53162a98c118210d81a99b687120cf1275fe3c10cd",
         420
       ],
-      "source_commit": "71ec8e828dc33faa611fb709e466b742588bddfd",
-      "reason": "#2105 pass-2: claude_run rate_limit_info shape allowlist changes the bundled lib/claude_run.py"
+      "source_commit": "5281415a37a4853ae216b38ee400b02b0d0578fd",
+      "reason": "issue #2105 post-pass-4: rate_limit_info nests only under unifiedWindows.<window> in lib/claude_run.py"
     },
     "flow-doctor/lib/claude_run.py": {
       "baseline": null,
       "candidate": [
-        "fb73a50b5461280cf30239eb295e20f7e8455ce442d1280452999fea283ba82d",
+        "d329f111ea115aa58be986a374755d58fcd95bb9e0893731dd22c6c1ddb07bb2",
         420
       ],
-      "source_commit": "71ec8e828dc33faa611fb709e466b742588bddfd",
-      "reason": "#2105 pass-2: claude_run rate_limit_info shape allowlist changes the bundled lib/claude_run.py"
+      "source_commit": "5281415a37a4853ae216b38ee400b02b0d0578fd",
+      "reason": "issue #2105 post-pass-4: rate_limit_info nests only under unifiedWindows.<window> in lib/claude_run.py"
     },
     "flow-doctor/lib/copilot.py": {
       "baseline": null,
@@ -2650,20 +2650,20 @@
     "flow-repair/lib/claude_run.MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "fd25324b320a97023eb3d148594923ab6ffaf645981152197d1d041c0da28025",
+        "218feb8543bf75eedac3bc53162a98c118210d81a99b687120cf1275fe3c10cd",
         420
       ],
-      "source_commit": "71ec8e828dc33faa611fb709e466b742588bddfd",
-      "reason": "#2105 pass-2: claude_run rate_limit_info shape allowlist changes the bundled lib/claude_run.py"
+      "source_commit": "5281415a37a4853ae216b38ee400b02b0d0578fd",
+      "reason": "issue #2105 post-pass-4: rate_limit_info nests only under unifiedWindows.<window> in lib/claude_run.py"
     },
     "flow-repair/lib/claude_run.py": {
       "baseline": null,
       "candidate": [
-        "fb73a50b5461280cf30239eb295e20f7e8455ce442d1280452999fea283ba82d",
+        "d329f111ea115aa58be986a374755d58fcd95bb9e0893731dd22c6c1ddb07bb2",
         420
       ],
-      "source_commit": "71ec8e828dc33faa611fb709e466b742588bddfd",
-      "reason": "#2105 pass-2: claude_run rate_limit_info shape allowlist changes the bundled lib/claude_run.py"
+      "source_commit": "5281415a37a4853ae216b38ee400b02b0d0578fd",
+      "reason": "issue #2105 post-pass-4: rate_limit_info nests only under unifiedWindows.<window> in lib/claude_run.py"
     },
     "flow-repair/lib/copilot.py": {
       "baseline": null,

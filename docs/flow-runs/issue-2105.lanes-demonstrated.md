@@ -12,7 +12,7 @@ their types.
 | Lane | What was demonstrated |
 |---|---|
 | Checkout | passed - linked worktree: the `good-rate-limit-event` control case runs with `linked_worktree: true` and an emission witness (`expect_rate_limit_events: 1`); with its frames removed the case reports ERROR, not GOOD. The live `ask` below also ran from a linked worktree. Main checkout: not covered (no install path changes). |
-| Harness | passed - Claude install: live `claude-run.py ask --root .` exited 0 (`CLAUDE_RUN: answered; model claude/claude-opus-5-5; provenance stream-verified`, tools `Read DONE`), and `claude-run.py validate` on that packet exited 0 (`CLAUDE_RUN: valid`). A direct `claude -p --output-format stream-json --verbose` run of the same CLI emitted `system x4, assistant, rate_limit_event, result`; the event's keys were `rate_limit_info, session_id, type, uuid` and its info shape was `status:str, resetsAt:int, rateLimitType:str, overageStatus:str, overageDisabledReason:str, isUsingOverage:bool, unifiedWindows:{seven_day:{utilization:float, resetsAt:int, status:str}}`, which `_rate_limit_info_ok` accepts. Codex install: not covered - no skill text changes. |
+| Harness | passed - Claude install: live `claude-run.py ask --root .` exited 0 (`CLAUDE_RUN: answered; model claude/claude-opus-5-5; provenance stream-verified`, tools `Read DONE`), and `claude-run.py validate` on that packet exited 0 (`CLAUDE_RUN: valid`). A direct `claude -p --output-format stream-json --verbose` run of the same CLI emitted `system x4, assistant, rate_limit_event, result`; the event's keys were `rate_limit_info, session_id, type, uuid` and its info shape was `status:str, resetsAt:int, rateLimitType:str, overageStatus:str, overageDisabledReason:str, isUsingOverage:bool, unifiedWindows:{seven_day:{utilization:float, resetsAt:int, status:str}}`, which `_rate_limit_info_ok` accepts (re-checked against the captured frame after the post-pass-4 window-container fix). Codex install: not covered - no skill text changes. |
 | Toolchain version | passed - the host's installed Python and uv ran `tests/test_claude_run.py` (87 passed) and the `claude-run` negative control (PASS). CI's pinned uv and Python: not covered until PR CI. |
 | Run location | passed - every command above was invoked from the CPP root of the linked worktree. Another directory: not covered (no path resolution changes). |
 
@@ -34,3 +34,14 @@ Searched with `grep -rln "parse_stream\|stream_violations\|claude_run\b\|claude-
 | Reader: `tests/test_flow_helpers_install.py` (installs the bundle with `lib/claude_run.py` and `claude_run.MANIFEST.sha256`) | tested against real output - it copies the changed module and checks the re-pinned manifest; passed |
 | Reader: `controls/antigravity-skill-build/tools/attribute-input-delta.py` (reads the baseline's candidate rows and the built members) | tested against real output - it derived the 4 changed rows from the real build at each `lib/claude_run.py` change and wrote them |
 | Reader: `tests/test_helper_exit_line.py` (the `CLAUDE_RUN_EXIT=` line) | reader unchanged - the exit line is not touched |
+| Reader: `tests/test_claude_run.py` (mutates the `good-rate-limit-event` fixture's `rate_limit_events` and `expect_rate_limit_events` fields) | tested against real output - `test_rate_limit_control_witness_counts_only_emitted_rate_limit_frames` reads the committed fixture, asserts its fields, and runs the real control on GOOD, retyped and removed variants |
+| Reader: `Makefile` `claude-run-check` smoke (branches on `CLAUDE_RUN: refused (` and exit 3) | reader unchanged - the smoke drives the inside-checkout refusal, which is raised before any stream is parsed, so the rate-limit path never reaches it; its verdict line and exit code are untouched |
+
+## Post-pass-4 fix (accepted by the orchestrator, kyle-cli-helper_v4)
+
+The Codex pass-4 MEDIUM: `rate_limit_info` accepted a dict under any identifier key. It is fixed in 5281415a, so dicts may nest only under `unifiedWindows.<window>`, and a window holds leaves only. Red/green for `test_rate_limit_info_refuses_containers_outside_the_window_allowlist`:
+- On 6b30cdad's validator: 4 failed. These are `{"tool_result":{"content":{"status":...}}}`, `{"message":{"content":{"status":...}}}`, an unnamed container, and a second container.
+- On a mutant without the container-name check: 4 failed.
+- After the fix: passed.
+
+The live 2.1.322 shape still passes, both in `test_rate_limit_info_accepts_the_live_2_1_322_shape` and against the captured frame. The codex baseline is re-attributed (4 rows). The pass-4 LOW is answered by the two reader rows above.
