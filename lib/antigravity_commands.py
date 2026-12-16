@@ -73,15 +73,14 @@ _CPP_CLAUDE_SECTION_SCOPED = (
     "Claude-specific settings, hook, tool, or MCP checks are scoped to optional Claude sections; "
     "cross-harness installs and updates run through scripts/cpp-host-update.py and scripts/mcp-drift.py."
 )
-_LIFECYCLE = ("The issue lifecycle on AGY (driver fence, worktree entry, delivery route) is "
-              "#2057; not packaged until that lands.")
-_RECEIPT = ("The counter-model receipt needs implementer runtime evidence, which AGY cannot "
-            "supply until #1886; also part of the #2057 lifecycle.")
+_AGY_IDENTITY = ("The shared flow helpers (flow-preflight --harness auto, flow-worktree-claim.sh, "
+                 "flow-plan-record.py run_identity) do not recognise an AGY session yet; #2115.")
 
-#: Packaged AGY command skills (#2056 starter + #2061 claude/* + #2078 cpp/{init,update}).
+#: Packaged AGY command skills (#2056 starter + #2061 claude/* + #2078 cpp/* + #2109 codex/code_review).
 PACKAGED: dict[str, Packaged] = {
     "claude/ask": Packaged(),
     "claude/code_review": Packaged(),
+    "codex/code_review": Packaged(),
     "cpp/init": Packaged({
         "ask-user-question": _CPP_CROSS_HARNESS_PROMPT,
         "claude-hook-event": _CPP_CLAUDE_SECTION_SCOPED,
@@ -111,14 +110,18 @@ PACKAGED: dict[str, Packaged] = {
 
 #: Per-command reasons. They take precedence over FAMILY_UNAVAILABLE.
 UNAVAILABLE: dict[str, Unavailable] = {
-    "flow/auto": Unavailable(_RECEIPT),
-    "flow/finish": Unavailable(_RECEIPT),
-    "flow/start": Unavailable(_LIFECYCLE),
-    "flow/merge": Unavailable(_LIFECYCLE),
+    "codex/ask": Unavailable("The procedure cannot attribute its answering model (no --json stream for "
+                             "rollout-model) and its CLAUDE_PLUGIN_ROOT fallback expands when unset; #2117."),
+    "flow/auto": Unavailable(_AGY_IDENTITY),
+    "flow/finish": Unavailable(_AGY_IDENTITY),
+    "flow/start": Unavailable(_AGY_IDENTITY),
+    "flow/merge": Unavailable(_AGY_IDENTITY),
     "flow/register": Unavailable("Wave registration uses SendMessage, Monitor, run_in_background and "
-                                 "/clear, with no measured AGY equivalent; AGY wave workers are #2057."),
-    "flow/wave": Unavailable("Wave orchestration uses SendMessage, run_in_background and /clear, with "
-                             "no measured AGY equivalent; AGY wave workers are #2057."),
+                                 "/clear; #2057 measured AGY messaging and background run_command, but no "
+                                 "approved AGY mapping of the wave procedure exists yet."),
+    "flow/wave": Unavailable("Wave orchestration uses SendMessage, run_in_background and /clear; #2057 "
+                             "measured AGY messaging and background run_command, but no approved AGY "
+                             "mapping of the wave procedure exists yet."),
     "flow/deploy": Unavailable("Not in the owner-ruled first set (#2056); deploys stay on Claude/Codex."),
     "flow/doctor": Unavailable("Diagnoses Claude hooks, native worktrees and plugin paths; an AGY "
                                "doctor needs its own checks."),
@@ -136,7 +139,8 @@ FAMILY_UNAVAILABLE: dict[str, str] = {
 }
 FAMILY_UNAVAILABLE.update({
     "agy": "Orchestrates the agy CLI from another harness; circular inside AGY.",
-    "codex": "Claude-side Codex orchestration; not an AGY workflow.",
+    "codex": "Delegated Codex execution/status/help commands remain Claude-side; only codex/code_review "
+             "is packaged on AGY.",
     "copilot": "Claude-side Copilot orchestration; not an AGY workflow.",
     "qwen": "Claude-supervised local-model lane; not an AGY workflow.",
     "gemma": "Claude-supervised local-model lane; not an AGY workflow.",
