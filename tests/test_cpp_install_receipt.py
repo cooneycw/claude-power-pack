@@ -1023,3 +1023,22 @@ def test_tier_receipts_refuse_the_new_harness_steps(tmp_path, extra):
     path.write_text(json.dumps(receipt))
     status = run(tmp_path / "p", "status")
     assert status.returncode == 1 and "unreadable or invalid receipt" in status.stdout, status.stdout
+
+
+def test_an_unavailable_probe_never_satisfies_the_contradicted_absent_bad_case(tmp_path):
+    """#2111 pass 4 MEDIUM (5): the control's bad-claimed-absent-agy case is a CONTRADICTED claim.
+    A writer whose own probe cannot run still records agy-cli FAILED with no probe line - the same
+    rows - but its message says it could not check, so the control must answer unknown, not BAD."""
+    gate_dir = tmp_path / "gate"
+    gate_dir.mkdir()
+    gate = gate_dir / "cpp-install-receipt.py"
+    gate.write_text(HELPER.read_text())
+    assert not (gate_dir / "cpp-harness-probe.py").exists(), "precondition: no probe beside the writer"
+    case = ROOT / "controls/cpp-install-receipt/cases/bad-claimed-absent-agy"
+    result = subprocess.run(  # binary-guard: allow runs the repo control runner with sys.executable only
+        [sys.executable, str(ROOT / "controls/cpp-install-receipt/run-case.py"), str(gate), str(case)],
+        capture_output=True, text=True, timeout=120,
+    )
+    assert "could not check it" in result.stdout, "precondition: the writer's probe was unavailable"
+    assert result.returncode == 2, result.stdout + result.stderr
+    assert "the writer's probe did not find agy" in result.stdout

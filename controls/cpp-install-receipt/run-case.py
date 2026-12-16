@@ -42,6 +42,9 @@ def _real_plan(requested: list[str]) -> dict:
     return json.loads(proc.stdout)
 
 
+CONTRADICTED = "agy-cli recorded FAILED: the writer's probe found the harness"
+
+
 def _absent_rows_ok(path: Path, observations: list[dict]) -> bool:
     """The BAD agy-absent case is attributed to the CLI row itself (#2111
     review): agy-cli persists FAILED with no probe evidence and every other
@@ -323,6 +326,11 @@ def run(gate: Path, case: Path) -> int:
                     return 2
                 if scenario == "agy-absent" and not _absent_rows_ok(path, observations):
                     print("CPP_INSTALL_CONTROL: unknown - failure not attributed to the agy-cli absent claim")
+                    return 2
+                # A contradicted claim, not a broken probe (#2111 pass 4): the writer must say its
+                # own probe FOUND the harness. "could not check it" is not this BAD case.
+                if scenario == "agy-absent" and CONTRADICTED not in result.stdout:
+                    print("CPP_INSTALL_CONTROL: unknown - the writer's probe did not find agy (unavailable probe?)")
                     return 2
             return 1
         print("CPP_INSTALL_CONTROL: unknown - no final summary")
