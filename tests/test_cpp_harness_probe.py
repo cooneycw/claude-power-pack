@@ -578,3 +578,56 @@ def test_agy_version_survives_a_relative_path_entry(tmp_path):
     )
     assert result.returncode == 0, result.stderr
     assert result.stdout.splitlines()[0] == "HARNESS_PROBE: present agy 1.5.30", result.stdout
+
+
+UNVERDICTED_PROBES = {
+    "empty": "import sys\nsys.exit(0)\n",
+    "unexpected": "print('HARNESS_PROBE: maybe agy and copilot-gateway')\nprint('HARNESS_INSTALL: ?')\n",
+}
+
+
+def _fixture_checkout_with_probe(tmp_path: Path, probe_code: str) -> tuple[Path, Path]:
+    """A fixture checkout whose probe exits 0 without an explicit verdict, beside call-recording
+    stand-ins for every install the blocks could reach. Nothing of the real checkout runs."""
+    checkout = tmp_path / "unverdicted-checkout"
+    (checkout / "scripts").mkdir(parents=True)
+    (checkout / "scripts/cpp-harness-probe.py").write_text(probe_code)
+    calls = tmp_path / "install-calls"
+    for name in ("cpp-host-update.py", "agy-run.py", "copilot-run.py"):
+        (checkout / "scripts" / name).write_text(
+            f"import sys\nopen({str(calls)!r}, 'a').write({name!r} + ' ' + ' '.join(sys.argv[1:]) + '\\n')\n")
+    return checkout, calls
+
+
+@pytest.mark.parametrize("probe", sorted(UNVERDICTED_PROBES))
+def test_agy_block_installs_nothing_without_an_explicit_probe_verdict(tmp_path, probe):
+    """#2111 pass 4 MEDIUM (1): an empty or unexpected probe answer is not presence. The block
+    records agy-cli unverified, skips every AGY step and never reaches the installer - even with
+    skills-only set."""
+    checkout, calls = _fixture_checkout_with_probe(tmp_path, UNVERDICTED_PROBES[probe])
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    stage_python3(bin_dir)
+    env = hermetic_env(tmp_path, bin_dir, CPP_DIR=str(checkout), CPP_AGY_SKILLS_ONLY="1")
+    env["PATH"] = f"{bin_dir}{os.pathsep}{ISOLATED_PATH}"
+    block = _extract("# CPP_ANTIGRAVITY_EXEC_BEGIN", "# CPP_ANTIGRAVITY_EXEC_END")
+    result = subprocess.run(  # binary-guard: allow bash runs the extracted init block
+        ["/bin/bash", "-c", block], env=env, capture_output=True, text=True, timeout=30,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert _block_rows(result) == {"agy-cli": "unverified", "agy-skills": "skipped",
+                                   "agy-global-rules": "skipped", "agy-status": "skipped"}
+    assert not calls.exists(), "no installer or runner may run without a verdict"
+
+
+@pytest.mark.parametrize("probe", sorted(UNVERDICTED_PROBES))
+def test_copilot_block_runs_nothing_without_an_explicit_probe_verdict(tmp_path, probe):
+    """#2111 pass 4 MEDIUM (1): the same for Copilot: the gateway row is unverified, never
+    already, and the status runner is not called."""
+    checkout, calls = _fixture_checkout_with_probe(tmp_path, UNVERDICTED_PROBES[probe])
+    env, _ = _copilot_block_env(tmp_path, "https://gw.example.invalid")
+    env["CPP_DIR"] = str(checkout)
+    result = _run_copilot_block(env)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert _block_rows(result) == {"copilot-gateway": "unverified", "copilot-status": "skipped"}
+    assert not calls.exists() and not Path(env["FOREIGN_MARKER"]).exists()

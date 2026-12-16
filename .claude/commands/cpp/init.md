@@ -2577,8 +2577,16 @@ python3 "$CPP_DIR/scripts/cpp-install-receipt.py" section \
 cpp_step_merge() { python3 -B -c 'import json, sys; a = sys.argv[2:]; new = [{"step": s, "outcome": o} for s, o in zip(a[::2], a[1::2])]; ids = {r["step"] for r in new}; print(json.dumps([r for r in json.loads(sys.argv[1] or "[]") if r.get("step") not in ids] + new))' "${STEP_RESULTS_JSON:-[]}" "$@"; }
 AGY_PROBE=$(python3 "$CPP_DIR/scripts/cpp-harness-probe.py" detect agy) || exit 1
 printf '%s\n' "$AGY_PROBE"
-AGY_CLI=already
-if [[ "$AGY_PROBE" == *"HARNESS_PROBE: absent agy"* ]]; then
+# Only an explicit verdict on the first line counts; empty or unexpected output installs nothing.
+case "${AGY_PROBE%%$'\n'*}" in
+  "HARNESS_PROBE: present agy"*) AGY_CLI=already ;;
+  "HARNESS_PROBE: absent agy") AGY_CLI=absent ;;
+  *) echo "WARNING: agy probe gave no verdict; nothing installed (agy-cli unverified)"
+     STEP_RESULTS_JSON=$(cpp_step_merge agy-cli unverified agy-skills skipped agy-global-rules skipped agy-status skipped) || exit 1
+     printf 'CPP_INSTALL_STEP_RESULTS: %s\n' "$STEP_RESULTS_JSON"
+     exit 0 ;;
+esac
+if [ "$AGY_CLI" = absent ]; then
   AGY_CLI=absent
   if [ "${CPP_AGY_SKILLS_ONLY-}" != 1 ]; then
     STEP_RESULTS_JSON=$(cpp_step_merge agy-cli absent agy-skills skipped agy-global-rules skipped agy-status skipped) || exit 1
@@ -2653,8 +2661,15 @@ python3 "$CPP_DIR/scripts/cpp-install-receipt.py" section \
 cpp_step_merge() { python3 -B -c 'import json, sys; a = sys.argv[2:]; new = [{"step": s, "outcome": o} for s, o in zip(a[::2], a[1::2])]; ids = {r["step"] for r in new}; print(json.dumps([r for r in json.loads(sys.argv[1] or "[]") if r.get("step") not in ids] + new))' "${STEP_RESULTS_JSON:-[]}" "$@"; }
 COPILOT_PROBE=$(python3 "$CPP_DIR/scripts/cpp-harness-probe.py" detect copilot) || exit 1
 printf '%s\n' "$COPILOT_PROBE"
-if [[ "$COPILOT_PROBE" == *"HARNESS_PROBE: absent copilot-gateway"* ]]; then
+case "${COPILOT_PROBE%%$'\n'*}" in
+  "HARNESS_PROBE: present copilot-gateway") COPILOT_GATEWAY=already ;;
+  "HARNESS_PROBE: absent copilot-gateway") COPILOT_GATEWAY=absent ;;
+  *) COPILOT_GATEWAY=unverified; echo "WARNING: Copilot probe gave no verdict; status not run (copilot-gateway unverified)" ;;
+esac
+if [ "$COPILOT_GATEWAY" = absent ]; then
   STEP_RESULTS_JSON=$(cpp_step_merge copilot-gateway absent copilot-status skipped) || exit 1
+elif [ "$COPILOT_GATEWAY" = unverified ]; then
+  STEP_RESULTS_JSON=$(cpp_step_merge copilot-gateway unverified copilot-status skipped) || exit 1
 else
   COPILOT_ENDPOINT=$(python3 "$CPP_DIR/scripts/cpp-harness-probe.py" copilot-endpoint) || exit 1
   printf '%s\n' "$COPILOT_ENDPOINT"
