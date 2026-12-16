@@ -15,8 +15,11 @@
 # 1148 -> 1168). Codex pass 2 adds the probe-based Step 3c gate, one Copilot runner
 # with per-host confirmation, the narrowed Step 3/Step 7 absent wording and the
 # fuller Copilot disclosure row (+140, 19875 -> 20015), and cpp/help.md lists
-# Antigravity with the scripts prerequisite (+1, 1168 -> 1169). Caps rise to the
-# exact new counts. Other caps unchanged.
+# Antigravity with the scripts prerequisite (+1, 1168 -> 1169). Codex pass 3 adds
+# the probe-verdict parse in Step 3c and the plain skipped Copilot endpoint path
+# (+36, 20015 -> 20051), and cpp/status.md keeps the Step 1c exit code and forwards
+# an explicit drift selection (+18, 3817 -> 3835). Caps rise to the exact new
+# counts. Other caps unchanged.
 # Word budgets for command documents (issue #1669). One document per line:
 # <words><TAB><path under .claude/commands>. Checked by
 # `make command-docs-budget-check` (scripts/check-claude-md-budget.py --commands).
@@ -108,10 +111,10 @@
 786	cpp/dockers.md
 220	cpp/happy-check.md
 1169	cpp/help.md
-20015	cpp/init.md
+20051	cpp/init.md
 206	cpp/load-best-practices.md
 245	cpp/load-mcp-docs.md
-3817	cpp/status.md
+3835	cpp/status.md
 14666	cpp/update.md
 1123	documentation/c4.md
 290	documentation/help.md

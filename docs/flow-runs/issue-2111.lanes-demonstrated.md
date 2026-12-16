@@ -57,7 +57,9 @@ Searched with `git grep -ln "cpp-install-receipt.py\|cpp-harness-probe\|cpp-inst
 | Reader: `lib/cicd/enrolment.py` (reads the receipt's CPP revision) | reader unchanged - the revision field is untouched; `tests/test_template_enrolment.py` (42) and `tests/test_enrolment_main_provenance.py` (26) passed |
 | Reader: executable Antigravity walkthrough (`docs/measurements/antigravity-walkthrough-1894.md`) | tested against real output - `tests/test_antigravity_docs_1894.py` (4 passed) runs its blocks, which now observe `agy-cli` |
 | Reader: Codex skill generator and parity check (bundles the changed `cpp/help.md`; `scripts/codex-skill-sync.py` excludes `cpp/init.md`) | tested against real output - re-attributed in `controls/antigravity-skill-build/codex-baseline.json`; `tests/test_antigravity_codex_parity.py` passed. It is no evidence for the generated init procedures (an earlier version of this row said it bundled both documents, which was wrong) |
-| Reader: AGY command-skill builder (`lib/antigravity_commands.py` packages `cpp/init` and `cpp/help` as AGY skills) | tested against real output - `tests/test_antigravity_command_skills.py` builds the real changed documents into packages (36 passed) |
+| Reader: AGY command-skill builder (`lib/antigravity_commands.py` packages `cpp/init`; `cpp/help` falls under the unavailable `cpp` family, so it is not AGY-packaged) | tested against real output - `tests/test_antigravity_command_skills.py` builds the real changed `cpp/init` into its package (36 passed) |
+| Reader: `scripts/host-surface-check.py` (reads the new `HOST-SURFACE` declarations and derives the scripts reachable from init) | tested against real output - `make host-surface-check` reports all 26 reachable scripts declared; at HEAD before the fix it failed with `agy-run.py` and `copilot-run.py` undeclared |
+| Reader: `scripts/host-surface-observe.py` (consumes that population and the declarations) | tested against real output - the observer ran with no UNCLASSIFIED member. It observes the probe's name-only `detect copilot` and `copilot-endpoint`. The two runners are classified as escaping via their CLI child (`agy`, `claude`); the vendor-running detections (`detect agy` and the other CLIs' `--version`) are left to their own tests, not observed |
 | Reader: Qwen command-skill builder (`lib/qwen_commands.py` packages `cpp/init`) | tested against real output - `tests/test_qwen_command_skills.py` builds the real changed document (11 passed) |
 | Reader: `scripts/check-claude-md-budget.py --commands` (word caps) | tested against real output - `ok - 116 command documents within their declared budgets` after the cap rise |
 | Reader: AGY MCP registration (`tests/test_antigravity_mcp.py`, Step 3c gate) | tested against real output - 45 passed, including the gate matrix in `tests/test_cpp_harness_probe.py` |
@@ -79,3 +81,22 @@ surfaces reachable from init explicit:
 - `agy-run.py` and `copilot-run.py` now carry HOST-SURFACE declarations.
 - The observer classifies them and the probe.
 - `make host-surface-check` and `host-surface-observe.py` both report ok.
+
+## Pass 3 fixes (Codex pass 3, 2 HIGH, 8 MEDIUM, 4 LOW; orchestrator ruling A)
+
+Each fix carries its red/green in its commit message.
+- H1: Copilot per-host confirmation is deleted, not patched. A non-https,
+  non-loopback endpoint is shown and records `copilot-status` skipped; the
+  runner is never called.
+- H2: every schema-2 receipt from the current writer carries
+  `"writer": "2111"`. The historical reader applies only to unmarked
+  receipts and is never inferred from missing steps.
+- M1: a failed Step 3c probe records unverified. M2: Step 1c keeps the
+  status exit code. M4: the writer says contradicted or unchecked. M6: the
+  preset-8 negative starts from a real preset-8 receipt. M7: Step 8b forwards
+  an explicit selection and is tested with the real drift checker.
+- M3 (skills-only consent before Step 3c) and M8 (present-agy Step 7 round
+  trip) move to #2120.
+- M5 (staged Git/Make) is recorded as not run, as in the Tool discovery row.
+- LOWs: the relative agy path, the hermetic walkthrough, and the two reader
+  rows above.
