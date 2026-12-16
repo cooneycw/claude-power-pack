@@ -603,32 +603,12 @@ For the full readiness smoke test, run `/gemma:status`.
 ```bash
 AGY_SELECTED=auto; QWEN_SELECTED=auto
 _cap_sel() { [ -f ".claude/cpp-install.json" ] && python3 -c 'import json,sys;d=json.load(open(sys.argv[1],encoding="utf-8"));L=lambda o,k:o.get(k) if isinstance(o,dict) and isinstance(o.get(k),list) and all(isinstance(x,str) for x in o.get(k)) else [];s=d.get("selected") if isinstance(d,dict) else None;c=d.get("capabilities") if isinstance(d,dict) else None;v={x for a in (L(s,"capabilities"),L(s,"requested"),L(c,"resolved"),L(c,"requested")) for x in a};sys.exit(0 if sys.argv[2] in v else 1)' ".claude/cpp-install.json" "$1" 2>/dev/null; }
-# CPP_STATUS_HARNESS_SELECTED_BEGIN
-# A probe-confirmed absent harness expects no managed files unless the receipt
-# records them installed (skills-only), so it is not drift (#2111). The receipt
-# only describes THIS project's run, never the shared HOME: if the HOME holds any
-# CPP ownership evidence for AGY (another project installed into it), the live
-# checkers judge drift from the HOME (`auto`). Only with no such evidence is the
-# harness unselected (`no`), so a leftover empty config directory stays quiet.
-HARNESS_OUT=""; [ -n "$CPP_DIR" ] && HARNESS_OUT=$(python3 "$CPP_DIR/scripts/cpp-install-receipt.py" harness --project-dir "$PWD" 2>/dev/null)
-_expects_managed() { printf '%s\n' "$HARNESS_OUT" | grep -q "^CPP_INSTALL_HARNESS: $1 absent managed=no$" && return 1; return 0; }
-_home_has_cpp_agy() {
-  [ -e "$HOME/.gemini/config/skills/.cpp-managed/ownership.json" ] \
-    || [ -e "$HOME/.gemini/config/.cpp-managed/mcp-ownership.json" ] \
-    || head -n 1 "$HOME/.gemini/config/GEMINI.md" 2>/dev/null | grep -q "cpp-antigravity-global-rules"
-}
-if _cap_sel antigravity; then
-  if _expects_managed antigravity; then AGY_SELECTED=yes
-  elif _home_has_cpp_agy; then AGY_SELECTED=auto
-  else AGY_SELECTED=no; fi
-fi
-if _cap_sel qwen; then if _expects_managed qwen; then QWEN_SELECTED=yes; else QWEN_SELECTED=no; fi; fi
-# CPP_STATUS_HARNESS_SELECTED_END
+_cap_sel antigravity && AGY_SELECTED=yes
+_cap_sel qwen && QWEN_SELECTED=yes
 if [ -n "$CPP_DIR" ] && [ -x "$CPP_DIR/scripts/install-drift.sh" ]; then
   DRIFT_ARGS=()
-  # Forward an explicit yes or no; auto stays the checker's own default.
-  [ -z "${CPP_INSTALL_DRIFT_AGY_SELECTED:-}" ] && [ "$AGY_SELECTED" != auto ] && DRIFT_ARGS+=(--agy-selected "$AGY_SELECTED")
-  [ -z "${CPP_INSTALL_DRIFT_QWEN_SELECTED:-}" ] && [ "$QWEN_SELECTED" != auto ] && DRIFT_ARGS+=(--qwen-selected "$QWEN_SELECTED")
+  [ -z "${CPP_INSTALL_DRIFT_AGY_SELECTED:-}" ] && [ "$AGY_SELECTED" = yes ] && DRIFT_ARGS+=(--agy-selected yes)
+  [ -z "${CPP_INSTALL_DRIFT_QWEN_SELECTED:-}" ] && [ "$QWEN_SELECTED" = yes ] && DRIFT_ARGS+=(--qwen-selected yes)
   "$CPP_DIR/scripts/install-drift.sh" "${DRIFT_ARGS[@]}"
 fi
 if [ -n "$CPP_DIR" ] && [ -f "$CPP_DIR/scripts/antigravity-global-rules.py" ]; then

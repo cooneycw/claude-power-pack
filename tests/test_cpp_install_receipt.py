@@ -13,7 +13,6 @@ from types import SimpleNamespace
 
 import pytest
 
-from tests.isolated_env import ISOLATED_PATH
 from tests.negative_control_structure import assert_structure
 from tests.test_cpp_init_mcp_registration import initialize_mcp
 
@@ -740,54 +739,6 @@ def test_harness_lines_distinguish_each_recorded_state(tmp_path, name, capabilit
 STATUS_DOC = ROOT / ".claude/commands/cpp/status.md"
 
 
-@pytest.mark.skipif(shutil.which("bash") is None, reason="bash not on PATH")
-@pytest.mark.parametrize(("skills", "selected", "rules_line"), [
-    ("skipped", "no", "[-] Antigravity global rules: not-applicable"),
-    ("installed", "yes", "[!] Antigravity global rules:"),
-], ids=["absent-nothing-managed", "skills-only"])
-def test_status_drift_selection_skips_a_supported_agy_absence(tmp_path, skills, selected, rules_line):
-    """Step 8b, run through the real global-rules reader: absent agy with nothing managed is
-    explicitly unselected, so a leftover empty ~/.gemini/config and a readable ~/.claude/CLAUDE.md
-    give not-applicable, never drift (#2111 pass 2 (a)); skills-only, where the managed files WERE
-    recorded installed, still expects them and reports the missing rules."""
-    text = STATUS_DOC.read_text()
-    start = "AGY_SELECTED=auto"
-    stop = 'if [ -n "$CPP_DIR" ] && [ -f "$CPP_DIR/scripts/qwen-global-rules.py" ]; then'
-    block = start + text.split(start, 1)[1].split(stop, 1)[0]
-    assert "# CPP_STATUS_HARNESS_SELECTED_END" in block and "antigravity-global-rules.py" in block
-    project = tmp_path / "project"
-    home = tmp_path / "home"
-    (home / ".gemini/config").mkdir(parents=True)
-    (home / ".claude").mkdir(parents=True)
-    (home / ".claude/CLAUDE.md").write_text("# Global rules\n", encoding="utf-8")
-    assert not any((home / ".gemini/config").iterdir()), "precondition: a leftover EMPTY config directory"
-    steps = BASE_STEPS + SCRIPT_STEPS + [{"step": "agy-cli", "outcome": "absent"},
-                                         {"step": "agy-skills", "outcome": skills},
-                                         {"step": "agy-global-rules", "outcome": skills}]
-    env = {k: v for k, v in os.environ.items()
-           if k not in ("CPP_INSTALL_DRIFT_AGY_SELECTED", "CPP_INSTALL_DRIFT_QWEN_SELECTED")}
-    env.update(PATH=_no_harness_path(tmp_path) + os.pathsep + ISOLATED_PATH, HOME=str(home))
-    assert shutil.which("agy", path=env["PATH"]) is None, "precondition: agy must be absent"
-    assert _write_with_env(project, ["antigravity"], steps, env).returncode == 0
-    result = subprocess.run(  # binary-guard: allow skipif guards bash
-        ["bash", "-c", block + '\nprintf "AGY_SELECTED=%s DRIFT_ARGS=%s\\n" "$AGY_SELECTED" "${DRIFT_ARGS[*]}"'],
-        cwd=project, env=dict(env, CPP_DIR=str(ROOT)), capture_output=True, text=True, timeout=120,
-    )
-    out = result.stdout + result.stderr
-    # The real install-drift.sh ran (no stub) and received the explicit selection.
-    assert f"AGY_SELECTED={selected} DRIFT_ARGS=--agy-selected {selected}" in out, out
-    assert "antigravity skills " in out, "precondition: the real skills checker reported"
-    agy_section = out.split("antigravity skills ", 1)[1].split("\n\n", 1)[0]
-    assert rules_line in out, out
-    if selected == "no":
-        assert "[!] Antigravity global rules" not in out, out
-        assert "not installed or unselected" in agy_section, agy_section
-        assert "Reconcile Antigravity skills" not in out, out
-    else:
-        # skills-only: the checker examines the managed root (drift, or UNKNOWN on a dirty snapshot).
-        assert "not installed or unselected" not in agy_section, agy_section
-
-
 def _write_preset(project, preset, steps, env):
     return subprocess.run(  # binary-guard: allow explicit --revision bypasses git
         [sys.executable, str(HELPER), "write", "--project-dir", str(project), "--revision", REVISION,
@@ -1056,46 +1007,3 @@ def test_an_unavailable_probe_never_satisfies_the_contradicted_absent_bad_case(t
     assert "could not check it" in result.stdout, "precondition: the writer's probe was unavailable"
     assert result.returncode == 2, result.stdout + result.stderr
     assert "the writer's probe did not find agy" in result.stdout
-
-
-def _status_8b(home, project, env):
-    text = STATUS_DOC.read_text()
-    start = "AGY_SELECTED=auto"
-    stop = 'if [ -n "$CPP_DIR" ] && [ -f "$CPP_DIR/scripts/qwen-global-rules.py" ]; then'
-    block = start + text.split(start, 1)[1].split(stop, 1)[0]
-    result = subprocess.run(  # binary-guard: allow skipif guards bash
-        ["bash", "-c", block + '\nprintf "AGY_SELECTED=%s\\n" "$AGY_SELECTED"'],
-        cwd=project, env=dict(env, CPP_DIR=str(ROOT)), capture_output=True, text=True, timeout=120,
-    )
-    return result.stdout + result.stderr
-
-
-@pytest.mark.skipif(shutil.which("bash") is None, reason="bash not on PATH")
-def test_an_absent_receipt_never_hides_drift_another_project_installed_into_the_home(tmp_path):
-    """#2111 pass 4 MEDIUM (2): project A recorded agy absent with nothing managed; project B then
-    installed CPP's managed GEMINI.md into the same HOME, and it was later damaged. Status from A
-    must judge the HOME (auto) and report the drift - the receipt describes A's run, not the HOME."""
-    home = tmp_path / "home"
-    (home / ".gemini/config").mkdir(parents=True)
-    (home / ".claude").mkdir(parents=True)
-    (home / ".claude/CLAUDE.md").write_text("# Global rules\nKeep edits scoped.\n", encoding="utf-8")
-    env = {k: v for k, v in os.environ.items()
-           if k not in ("CPP_INSTALL_DRIFT_AGY_SELECTED", "CPP_INSTALL_DRIFT_QWEN_SELECTED")}
-    env.update(PATH=_no_harness_path(tmp_path) + os.pathsep + ISOLATED_PATH, HOME=str(home))
-    project_a = tmp_path / "project-a"
-    steps = BASE_STEPS + SCRIPT_STEPS + [{"step": "agy-cli", "outcome": "absent"},
-                                         {"step": "agy-skills", "outcome": "skipped"},
-                                         {"step": "agy-global-rules", "outcome": "skipped"}]
-    assert _write_with_env(project_a, ["antigravity"], steps, env).returncode == 0
-    # Project B: the real writer installs CPP's managed GEMINI.md into the shared HOME.
-    written = subprocess.run(  # binary-guard: allow runs the repo helper with sys.executable only
-        [sys.executable, "-B", str(ROOT / "scripts/antigravity-global-rules.py"), "--write", "--selected", "yes",
-         "--home", str(home)], env=env, capture_output=True, text=True, timeout=60)
-    assert written.returncode == 0, written.stdout + written.stderr
-    rules = home / ".gemini/config/GEMINI.md"
-    assert "cpp-antigravity-global-rules" in rules.read_text().splitlines()[0], "precondition: CPP-managed"
-    assert "[x] ~/.gemini/config/GEMINI.md: current" in _status_8b(home, project_a, env), "precondition: current"
-    rules.write_text(rules.read_text() + "\nhand edit after install\n")
-    out = _status_8b(home, project_a, env)
-    assert "AGY_SELECTED=auto" in out, out
-    assert "[!] Antigravity global rules:" in out and "not-applicable" not in out, out
