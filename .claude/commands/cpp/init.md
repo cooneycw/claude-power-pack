@@ -1251,7 +1251,7 @@ python3 "$CPP_DIR/scripts/cpp-install-receipt.py" section \
 # permission-profile is a prerequisite step (#2111): its exit status is its verdict. A fresh
 # project may have no .claude/ yet (the project command symlink is optional), so create it.
 if [ ! -f ".claude/settings.local.json" ]; then
-  mkdir -p .claude || { echo "WARNING: cannot create .claude/; no permission profile written"; exit 1; }
+  mkdir -p .claude || { echo "WARNING: .claude/ could not be made; no permission profile written"; exit 1; }
   # Write the selected profile to settings.local.json
   if cat > .claude/settings.local.json << 'SETTINGS_EOF'
 {PROFILE_JSON_CONTENT}
