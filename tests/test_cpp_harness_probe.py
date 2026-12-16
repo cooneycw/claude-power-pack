@@ -452,3 +452,38 @@ def test_agy_version_uses_the_agy_run_child_env_and_only_a_recognised_token(tmp_
     assert Path(record.with_suffix(".cwd").read_text().strip()) != Path.cwd()
     assert record.with_suffix(".stdin").read_text() == ""
     assert "update available" not in result.stdout and "PROMPT" not in result.stdout
+
+
+FORBIDDEN_RUNNER = "~/.claude/scripts/copilot-run.py"
+
+
+def test_copilot_section_names_one_runner_and_never_the_home_copy():
+    """#2111 pass 2 H3: both Copilot branches use the checkout runner defined once."""
+    text = INIT_DOC.read_text()
+    section = text.split("### Copilot Execution", 1)[1].split("\n## ", 1)[0]
+    assert FORBIDDEN_RUNNER not in section and "$HOME/.claude/scripts/copilot-run.py" not in section
+    block = _extract("# CPP_COPILOT_EXEC_BEGIN", "# CPP_COPILOT_EXEC_END")
+    assert block.count("copilot-run.py") == 1, "the runner path must be derived in one place"
+    assert 'COPILOT_RUN="$CPP_DIR/scripts/copilot-run.py"' in block
+
+
+@pytest.mark.parametrize(("confirmed", "probed"), [
+    ("gw.example.invalid", True),
+    (None, False),
+    ("other.example.invalid", False),
+], ids=["yes-this-host", "not-confirmed", "confirmed-another-host"])
+def test_init_copilot_confirmed_branch_runs_the_checkout_runner_only(tmp_path, confirmed, probed):
+    """#2111 pass 2 H3: the approved non-loopback http branch runs the same checkout runner as
+    the automatic branch; a foreign runner under HOME never runs, and a confirmation for a
+    different host is not consent for this one."""
+    env, calls = _copilot_block_env(tmp_path, "http://gw.example.invalid/" + URL_CANARY)
+    if confirmed is not None:
+        env["CPP_COPILOT_CONFIRMED_HOST"] = confirmed
+    result = _run_copilot_block(env)
+    output = result.stdout + result.stderr
+    assert result.returncode == 0, output
+    assert calls.exists() is probed, output
+    assert not Path(env["FOREIGN_MARKER"]).exists(), "a runner under HOME must never be executed"
+    assert ("COPILOT_ENDPOINT_CONFIRM" in output) is (not probed)
+    assert _block_rows(result) == {"copilot-gateway": "already",
+                                   "copilot-status": "installed" if probed else "skipped"}

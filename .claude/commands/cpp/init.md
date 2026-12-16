@@ -2640,7 +2640,7 @@ printf 'CPP_INSTALL_STEP_RESULTS: %s\n' "$STEP_RESULTS_JSON"
 
 Execution guard: `CPP_SECTION=copilot`.
 
-CPP cannot install a Copilot gateway; absent shows the probe's guidance. On `COPILOT_ENDPOINT_CONFIRM`, show that host and ask before probing it; on yes run `python3 ~/.claude/scripts/copilot-run.py status` and record `copilot-status` installed when ready, else skipped.
+CPP cannot install a Copilot gateway; absent shows the probe's guidance. On `COPILOT_ENDPOINT_CONFIRM`, show that host and ask before probing it. On yes, re-run this block with `CPP_COPILOT_CONFIRMED_HOST` set to that host: it runs the same checkout runner (`$COPILOT_RUN`) and records `copilot-status` installed when ready, else skipped. On no, keep the skipped row.
 
 ```bash
 python3 "$CPP_DIR/scripts/cpp-install-receipt.py" section \
@@ -2655,11 +2655,18 @@ else
   COPILOT_ENDPOINT=$(python3 "$CPP_DIR/scripts/cpp-harness-probe.py" copilot-endpoint) || exit 1
   printf '%s\n' "$COPILOT_ENDPOINT"
   COPILOT_STATUS=skipped
+  # The ONE runner both branches use: the verified checkout's, never a copy under HOME.
+  COPILOT_RUN="$CPP_DIR/scripts/copilot-run.py"
+  cpp_copilot_status() { python3 "$COPILOT_RUN" status >/dev/null 2>&1 && COPILOT_STATUS=installed; }
   case "$COPILOT_ENDPOINT" in
-    "COPILOT_ENDPOINT: https "*|"COPILOT_ENDPOINT: loopback "*)
-      python3 "$CPP_DIR/scripts/copilot-run.py" status >/dev/null 2>&1 && COPILOT_STATUS=installed ;;
+    "COPILOT_ENDPOINT: https "*|"COPILOT_ENDPOINT: loopback "*) cpp_copilot_status ;;
     "COPILOT_ENDPOINT: unset") ;;
-    *) printf 'COPILOT_ENDPOINT_CONFIRM: ask before probing %s\n' "${COPILOT_ENDPOINT#COPILOT_ENDPOINT: * }" ;;
+    *) COPILOT_HOST="${COPILOT_ENDPOINT#COPILOT_ENDPOINT: * }"
+       if [ -n "${CPP_COPILOT_CONFIRMED_HOST-}" ] && [ "host=$CPP_COPILOT_CONFIRMED_HOST" = "$COPILOT_HOST" ]; then
+         cpp_copilot_status
+       else
+         printf 'COPILOT_ENDPOINT_CONFIRM: ask before probing %s\n' "$COPILOT_HOST"
+       fi ;;
   esac
   STEP_RESULTS_JSON=$(cpp_step_merge copilot-gateway already copilot-status "$COPILOT_STATUS") || exit 1
 fi
