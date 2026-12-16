@@ -456,7 +456,7 @@ def test_claimed_absent_with_the_binary_on_writer_path_is_failed(tmp_path, capab
     receipt = json.loads((project / ".claude/cpp-install.json").read_text())
     row = next(item for item in receipt["steps"] if item["step"] == cli)
     assert row["outcome"] == "FAILED" and "probe" not in row
-    assert "step outcomes unchanged" not in write.stdout, write.stdout
+    assert "step outcomes unchanged" not in write.stdout and "every other outcome" not in write.stdout, write.stdout
     assert f"{cli} recorded FAILED: the writer's probe found the harness" in write.stdout, write.stdout
     summary = _summary(project)
     assert summary.returncode != 0 and "CPP Installation Complete" not in summary.stdout
@@ -626,6 +626,10 @@ def test_the_pre_2111_reader_is_bounded(tmp_path, mutation):
     else:
         data["offered_steps"].remove("agy-skills")
         data["steps"] = [s for s in data["steps"] if s["step"] != "agy-skills"]
+        # Remove its reference too, so only the historical reader's skills requirement can refuse
+        # it - not an orphaned user_scope entry (#2111 pass 5).
+        data["user_scope"].pop("agy-skills", None)
+        assert "agy-skills" not in data["user_scope"], "precondition: no orphaned reference"
     result = run(_plant(tmp_path, data), "status")
     assert result.returncode == 1
     assert "unreadable or invalid receipt" in result.stdout

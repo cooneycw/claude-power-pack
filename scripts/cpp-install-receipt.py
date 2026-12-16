@@ -708,7 +708,7 @@ def main() -> int:
                 why = {"present": "the writer's probe found the harness",
                        "unavailable": "the writer's probe could not check it"}
                 notes = "; ".join(f"{step} recorded FAILED: {why[verdict]}" for step, verdict in overruled)
-                print(f"CPP_INSTALL_RECEIPT: saved .claude/cpp-install.json ({notes}; every other outcome unchanged)")
+                print(f"CPP_INSTALL_RECEIPT: saved .claude/cpp-install.json ({notes})")
             else:
                 print("CPP_INSTALL_RECEIPT: saved .claude/cpp-install.json (step outcomes unchanged)")
             return 0

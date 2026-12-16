@@ -52,12 +52,16 @@ def stage_python3(directory: Path) -> None:
     assert shutil.which("python3", path=str(directory)) == str(link), "fixture must find its staged Python"
 
 
-def path_without(binary: str, path: str) -> str:
+def path_without(binary: str, path: str, keep: tuple[str, ...] = ("git", "bash", "python3")) -> str:
     """`path` minus every directory that holds `binary` (#2111): a fixture that runs a fence which
-    probes `binary` must never reach the developer's real one. Assert the absence where it matters."""
+    probes `binary` must never reach the developer's real one. Dropping a whole directory can also
+    drop a neighbouring tool, so every `keep` tool reachable before must still be reachable after;
+    a host where that fails is reported as such rather than as a failure of the code under test."""
     import os
 
     kept = [d for d in path.split(os.pathsep) if d and not (Path(d) / binary).exists()]
     result = os.pathsep.join(kept)
     assert shutil.which(binary, path=result) is None, f"{binary} still reachable"
+    lost = [tool for tool in keep if shutil.which(tool, path=path) and not shutil.which(tool, path=result)]
+    assert not lost, f"removing {binary}'s directories also removed {lost}; stage them explicitly"
     return result

@@ -22,6 +22,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.isolated_env import path_without
+
 ROOT = Path(__file__).resolve().parents[1]
 INIT_DOC = ROOT / ".claude/commands/cpp/init.md"
 UPDATE_DOC = ROOT / ".claude/commands/cpp/update.md"
@@ -94,8 +96,7 @@ def _clean_env(home: Path, scratch: Path, cpp_dir: Path, **extra: str) -> dict[s
     }
     # Hermetic per #2110: hide any host `agy` so the probe never measures this machine.
     # These cases exercise the skills install, so they opt into skills-only explicitly.
-    path = os.pathsep.join(d for d in env.get("PATH", "").split(os.pathsep)
-                           if d and not (Path(d) / "agy").exists())
+    path = path_without("agy", env.get("PATH", ""))
     env.update(HOME=str(home), TMPDIR=str(scratch), CPP_DIR=str(cpp_dir), PATH=path, CPP_AGY_SKILLS_ONLY="1")
     env.update(extra)
     return env

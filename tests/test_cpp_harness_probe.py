@@ -274,6 +274,16 @@ def _block_rows(result: subprocess.CompletedProcess) -> dict[str, str]:
     return {row["step"]: row["outcome"] for row in rows}
 
 
+def _skip_on_host_managed_policy():
+    """lib/copilot.py reads the platform-wide managed-settings file, which no fixture can redirect;
+    with one present, the real runner's verdict is about the host's policy, not this change."""
+    from lib.copilot import MANAGED_SETTINGS_PATHS
+
+    present = [str(p) for p in MANAGED_SETTINGS_PATHS if p.exists()]
+    if present:
+        pytest.skip(f"host managed Claude settings present ({present}); real-runner Copilot status unexaminable")
+
+
 @pytest.mark.parametrize(("gateway_status", "query", "expected"), [
     (200, "", "installed"),
     (500, "", "skipped"),
@@ -283,6 +293,7 @@ def test_init_copilot_block_round_trips_the_real_status_runner(tmp_path, fake_ga
                                                                expected):
     """The real scripts/copilot-run.py against the local fake gateway: ready is
     installed; a refused status, or a base URL the real runner rejects, is skipped."""
+    _skip_on_host_managed_policy()
     fake_gateway["status"] = gateway_status
     url = fake_gateway["environment"]["ANTHROPIC_BASE_URL"] + query
     env, _ = _copilot_block_env(tmp_path, url, real_checkout=True)
@@ -528,6 +539,7 @@ def test_copilot_block_hands_off_through_step_7_into_the_receipt(tmp_path, fake_
     """#2111 pass 2 (e): the real Copilot block (real checkout runner, local fake gateway) in one
     shell, its handoff fed to the real Step 7 in a fresh shell; the persisted rows, the summary and
     the absence of every canary are read back from the receipt."""
+    _skip_on_host_managed_policy()
     fake_gateway["status"] = 500 if case == "refused" else 200
     env, _ = _copilot_block_env(tmp_path, fake_gateway["environment"]["ANTHROPIC_BASE_URL"], real_checkout=True)
     env["ANTHROPIC_AUTH_TOKEN"] = fake_gateway["environment"]["ANTHROPIC_AUTH_TOKEN"]
@@ -563,8 +575,14 @@ def test_copilot_block_hands_off_through_step_7_into_the_receipt(tmp_path, fake_
     assert rows["copilot-gateway"] == ("absent" if case == "absent" else "already"), output
     assert rows["copilot-status"] == expected_status, output
     assert ("CPP Installation Complete" in shell2.stdout) is complete, output
-    for canary in (URL_CANARY, QUERY_CANARY, TOKEN_CANARY, fake_gateway["environment"].get("ANTHROPIC_AUTH_TOKEN", "")):
-        assert not canary or canary not in output + receipt_text
+    # The values this run actually supplied (#2111 pass 5): the full gateway URL (only its host may
+    # appear) and the real token must reach neither the output nor the receipt.
+    supplied = [fake_gateway["environment"]["ANTHROPIC_BASE_URL"].rstrip("/")]
+    if case != "absent":
+        supplied.append(fake_gateway["environment"]["ANTHROPIC_AUTH_TOKEN"])
+    assert all(value and value in str(env.values()) for value in supplied), "precondition: values were supplied"
+    for value in supplied:
+        assert value not in output + receipt_text, value
     assert not Path(env["FOREIGN_MARKER"]).exists()
 
 
