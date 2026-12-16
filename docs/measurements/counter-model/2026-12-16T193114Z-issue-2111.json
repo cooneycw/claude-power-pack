@@ -1,0 +1,111 @@
+{
+  "branch": "issue-2111-cpp-init-harness-paths",
+  "counts": {
+    "accepted": 77,
+    "deferred": 26,
+    "rejected": 0
+  },
+  "counts_by_kind": {
+    "kinds": {
+      "correctness": 5,
+      "edge-case": 0,
+      "plan-bookkeeping": 2,
+      "security": 0,
+      "simplification": 0,
+      "test-adequacy": 5,
+      "unstated": 0
+    },
+    "report_record": 180,
+    "scope": "selected_report"
+  },
+  "escalation": {
+    "raised_cap": 7,
+    "reference": "orchestrator rulings for #2111, 2026-12-16 (escalated passes 4-7; narrowings after passes 5 and 6; owner ruling 'ship as is, defer 8' after pass 7), Kyle master job K1385",
+    "ruled_by": "kyle-cli-helper_v4"
+  },
+  "extra_passes_reason": "passes 1-5 raised HIGHs; passes 4-7 escalated by the orchestrator with two narrowings, pass 7 the last; the owner ruled to ship as is and defer pass 7's 8 MEDIUMs, filed as #2128-#2131 and documented as known limitations in docs/scripts/cpp-harness-probe.md",
+  "head": "d8601ae4f2896a09e68f17199d30e97b544d78c6",
+  "implementer": "claude/claude-opus-5-5",
+  "implementer_evidence": {
+    "kind": "session_id",
+    "models": [
+      "claude/claude-opus-5-5"
+    ],
+    "runtime": "claude",
+    "session_id": "616a0514-e6bd-44a6-a5d8-71eb28d39feb",
+    "sources": [
+      {
+        "bytes": 25157369,
+        "path": "-home-user-Projects/616a0514-e6bd-44a6-a5d8-71eb28d39feb.jsonl",
+        "sha256": "f9c5de631bbff7e1ac6fec9c1cf3522f13240f42c2a0be7edf7cd23a7f01e433"
+      }
+    ],
+    "transcript": "-home-user-Projects/616a0514-e6bd-44a6-a5d8-71eb28d39feb.jsonl"
+  },
+  "issue": "2111",
+  "local_credentials": "absent",
+  "network": "blocked",
+  "passes": 7,
+  "recorded_at": "2026-12-16T19:31:14Z",
+  "red_cases": {
+    "already_covered": 10,
+    "proposed": 16
+  },
+  "reviewed_artifact": {
+    "base_sha": "80df0a96f0840d3b7bc677a3a9c68004d1c7c943",
+    "merge_base": "5d2182fccd0b645004639c3eb838713ca288fe81",
+    "method": "runtime-head",
+    "patch_sha256": "dbd867279e8c272fcc2ddd2b6cd970d23741b2240ff09c8c889fa0c72a3458e4",
+    "report_record": 180,
+    "target_head": "d8601ae4f2896a09e68f17199d30e97b544d78c6",
+    "tree_observation": {
+      "after": {
+        "clean": true,
+        "content_hash": "3963951bfba6cb7d83f1bd55e7f313bb8297fd88639149087697475420d71447",
+        "head": "d8601ae4f2896a09e68f17199d30e97b544d78c6",
+        "paths": 6376,
+        "tree": "d7e23e11bba4a64e2daa5043d4536eeb9e33b1c5"
+      },
+      "before": {
+        "clean": true,
+        "content_hash": "3963951bfba6cb7d83f1bd55e7f313bb8297fd88639149087697475420d71447",
+        "head": "d8601ae4f2896a09e68f17199d30e97b544d78c6",
+        "paths": 6376,
+        "tree": "d7e23e11bba4a64e2daa5043d4536eeb9e33b1c5"
+      },
+      "measurements": {
+        "exec_log_sha256": "e32ec0ce8fe9d86d8351b768d993c73142eb4bd9490c6a5ab82cadcab776edac",
+        "network": "blocked",
+        "network_source": "sandbox-probe-proxy",
+        "scope": "full"
+      },
+      "version": 1
+    }
+  },
+  "reviewer": "codex/gpt-6.3-astra",
+  "reviewer_evidence": {
+    "exec_log": "codex-review-stream.dtAh8J",
+    "kind": "exec_log",
+    "models": [
+      "codex/gpt-6.3-astra"
+    ],
+    "rollout": "2026/12/16/rollout-2026-12-16T12-24-20-01a27fe2-3198-7f83-8961-179f99f4ba65.jsonl",
+    "runtime": "codex",
+    "sources": [
+      {
+        "bytes": 448636,
+        "path": "codex-review-stream.dtAh8J",
+        "sha256": "e32ec0ce8fe9d86d8351b768d993c73142eb4bd9490c6a5ab82cadcab776edac"
+      },
+      {
+        "bytes": 1699947,
+        "path": "2026/12/16/rollout-2026-12-16T12-24-20-01a27fe2-3198-7f83-8961-179f99f4ba65.jsonl",
+        "sha256": "f2f4c1beaf290f794b4892acef665fa113ec7979dd11a727c4ec06fbe038e714"
+      }
+    ],
+    "thread_id": "01a27fe2-3198-7f83-8961-179f99f4ba65"
+  },
+  "schema": 5,
+  "scope": "full",
+  "status": "ran"
+}
