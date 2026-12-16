@@ -972,3 +972,25 @@ def test_writer_resolves_the_revision_under_a_ci_shaped_path(tmp_path, git_stage
         assert receipt["cpp_revision"] == head
     else:
         assert write.returncode != 0 and not (project / ".claude/cpp-install.json").exists(), write.stdout
+
+
+
+@pytest.mark.parametrize(("gateway", "status", "expected"), [
+    ("skipped", "installed", "skipped"),
+    ("declined", "installed", "skipped"),
+    ("already", "FAILED", "failed"),
+    ("already", "unverified", "failed"),
+    ("already", "installed", "verified"),
+    ("already", "skipped", "skipped"),
+], ids=["skipped-cli-installed-status", "declined-cli-installed-status", "present-cli-failed-status",
+        "present-cli-unverified-status", "present-cli-verified", "present-cli-skipped-status"])
+def test_harness_state_never_claims_more_than_the_cli_row_supports(tmp_path, gateway, status, expected):
+    """#2111 pass 4 MEDIUM (3): a status row can only refine a present CLI - a skipped gateway with an
+    installed status is not verified, and a present gateway with a FAILED status is not present."""
+    steps = BASE_STEPS + SCRIPT_STEPS + [{"step": "copilot-gateway", "outcome": gateway},
+                                         {"step": "copilot-status", "outcome": status}]
+    project = tmp_path / "project"
+    write = _write_with_env(project, ["copilot"], steps, dict(os.environ))
+    assert write.returncode == 0, write.stdout + write.stderr
+    got = {line.split()[1]: line.split()[2] for line in _harness_out(project)}
+    assert got["copilot"] == expected, got

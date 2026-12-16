@@ -75,7 +75,7 @@
     {
       "kind": "constructed",
       "path": "anchors/assume-host-written.py",
-      "sha256": "6f3d5a55df44b7b34775dfcebcfad5e1e68cbbab7e2b852682553817eb4af030",
+      "sha256": "df72b39703074a15587f8c4a5676a40dbd4ca26d8e712fb3f395c9fdb72a6de8",
       "why": "Treat every actual host write outcome as written+0 while retaining the real writer, required steps and historical reader."
     }
   ]

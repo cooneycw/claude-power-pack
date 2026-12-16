@@ -586,32 +586,45 @@ HARNESS_REPORT = {
 
 def harness_lines(data: dict) -> list[str]:
     """One `CPP_INSTALL_HARNESS: <cap> <state> managed=<yes|no|n/a>` line per
-    harness, from a VALIDATED receipt: unselected, absent (probe-confirmed),
-    failed (its CLI/gateway row is FAILED or unverified - this outranks any
-    status outcome, so a contradicted absence claim is never shown as skipped),
-    verified (its status step passed), skipped (its status step was skipped or
-    declined), present (CLI recorded, no status step), or unknown. `managed`
-    says whether its CPP-managed files were recorded installed, which is what
-    a drift check may expect even when the CLI is absent (skills-only)."""
+    harness, from a VALIDATED receipt. The CLI/gateway row decides first; a status
+    step can only refine a present CLI, never stand in for one (#2111 pass 4):
+
+    - unselected: the capability was not selected.
+    - absent: probe-confirmed absence (a supported install).
+    - failed: the CLI/gateway row is FAILED or unverified, or the CLI is present
+      but its status step FAILED or is unverified.
+    - skipped: the CLI/gateway step itself was skipped or declined, or the CLI is
+      present and its status step was skipped or declined.
+    - verified: the CLI is present and its status step passed.
+    - present: the CLI is present and there is no status step to consult.
+    - unknown: no usable CLI/gateway row (for example an older receipt without one).
+
+    `managed` says whether its CPP-managed files were recorded installed, which is
+    what a drift check may expect even when the CLI is absent (skills-only)."""
     rows = {item["step"]: item["outcome"] for item in data["steps"]}
     absent = set(absent_capabilities(data))
+    ok, unusable, not_run = {"installed", "already"}, {"FAILED", "unverified"}, {"skipped", "declined"}
     lines = []
     for cap, (status_step, managed_step) in HARNESS_REPORT.items():
-        cli = HARNESS_STEP[cap]
+        cli, status = rows.get(HARNESS_STEP[cap]), rows.get(status_step) if status_step else None
         if cap not in data["selected"]["capabilities"]:
             state = "unselected"
         elif cap in absent:
             state = "absent"
-        elif rows.get(cli) in {"FAILED", "unverified"}:
+        elif cli in unusable:
             state = "failed"
-        elif status_step is not None and rows.get(status_step) in {"installed", "already"}:
-            state = "verified"
-        elif status_step is not None and rows.get(status_step) in {"skipped", "declined"}:
+        elif cli in not_run:
             state = "skipped"
-        elif rows.get(cli) in {"installed", "already"}:
-            state = "present"
-        else:
+        elif cli not in ok:
             state = "unknown"
+        elif status in unusable:
+            state = "failed"
+        elif status in ok:
+            state = "verified"
+        elif status in not_run:
+            state = "skipped"
+        else:
+            state = "present"
         managed = "n/a" if managed_step is None else (
             "yes" if rows.get(managed_step) in {"installed", "already"} else "no")
         lines.append(f"CPP_INSTALL_HARNESS: {cap} {state} managed={managed}")
