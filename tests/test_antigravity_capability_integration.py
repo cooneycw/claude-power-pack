@@ -783,7 +783,8 @@ def test_non_mutating_preflight_failure_with_invalid_utf8_claude_md_records_skil
     assert by_step["agy-global-rules"]["outcome"] in ("unverified", "FAILED")
 
 
-def _agy_block_rows(tmp_path: Path, *, fake_agy: bool, skills_only: bool) -> tuple[list[dict], Path]:
+def _agy_block_rows(tmp_path: Path, *, fake_agy: bool, skills_only: bool,
+                    login_rc: int = 9) -> tuple[list[dict], Path]:
     home = tmp_path / "home"
     home.mkdir()
     scratch = tmp_path / "scratch"
@@ -795,7 +796,13 @@ def _agy_block_rows(tmp_path: Path, *, fake_agy: bool, skills_only: bool) -> tup
     if fake_agy:
         bin_dir = tmp_path / "bin"
         bin_dir.mkdir()
-        (bin_dir / "agy").write_text("#!/bin/sh\n[ \"$1\" = --version ] && echo 1.5.30 && exit 0\nexit 9\n")
+        calls = tmp_path / "agy-calls"
+        (bin_dir / "agy").write_text(
+            "#!/bin/sh\n"
+            f"printf '%s\\n' \"$*\" >> '{calls}'\n"
+            "[ \"$1\" = --version ] && echo 1.5.30 && exit 0\n"
+            f"[ \"$1 $2\" = 'login --status' ] && exit {login_rc}\n"
+            "exit 9\n")
         (bin_dir / "agy").chmod(0o755)
         env["PATH"] = f"{bin_dir}{os.pathsep}{env['PATH']}"
     block = _extract_block(INIT_DOC, "# CPP_ANTIGRAVITY_EXEC_BEGIN", "# CPP_ANTIGRAVITY_EXEC_END")
@@ -815,10 +822,15 @@ def test_absent_agy_without_skills_only_records_absent_and_writes_nothing(tmp_pa
 
 
 @requires_bash_git
-def test_present_agy_records_cli_already_and_a_status_verdict(tmp_path: Path) -> None:
-    """#2111: a fake agy on PATH reads present; agy-status reflects agy-run.py status, never init failure."""
-    rows, _ = _agy_block_rows(tmp_path, fake_agy=True, skills_only=False)
+@pytest.mark.parametrize(("login_rc", "status"), [(0, "installed"), (9, "skipped")],
+                         ids=["signed-in", "not-signed-in"])
+def test_present_agy_records_cli_already_and_its_exact_status_verdict(tmp_path: Path, login_rc: int,
+                                                                       status: str) -> None:
+    """#2111: a fake agy (pinned version) on PATH reads present, and agy-status is the real
+    agy-run.py status verdict: signed in -> installed, refused login -> skipped, never init failure."""
+    rows, _ = _agy_block_rows(tmp_path, fake_agy=True, skills_only=False, login_rc=login_rc)
     by_step = {row["step"]: row["outcome"] for row in rows}
     assert by_step["agy-cli"] == "already"
-    assert by_step["agy-status"] in {"installed", "skipped"}
+    assert by_step["agy-status"] == status
     assert by_step["agy-skills"] in {"installed", "already"}
+    assert "login --status" in (tmp_path / "agy-calls").read_text().splitlines(), "status must probe login"
