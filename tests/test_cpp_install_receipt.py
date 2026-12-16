@@ -811,3 +811,45 @@ def test_preset_8_without_the_scripts_step_cannot_complete(tmp_path):
     assert _write_preset(done, 8, BASE_STEPS + SCRIPT_STEPS + agy_steps, env).returncode == 0
     complete = run(done, "summary")
     assert complete.returncode == 0 and "CPP Installation Complete" in complete.stdout, complete.stdout
+
+
+@pytest.mark.parametrize("strip", [("agy-cli",), ("agy-cli", "agy-status")], ids=["cli", "cli-and-status"])
+def test_a_current_receipt_stripped_of_its_agy_rows_never_reads_as_pre_2111(tmp_path, strip):
+    """#2111 pass 3 H2: the historical reader keys off a persisted writer marker, never off which
+    steps are missing. A current custom ["scripts","antigravity"] receipt whose agy-cli FAILED,
+    with agy-cli (and agy-status) stripped from both populations, must not read complete."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    (bin_dir / "python3").symlink_to(sys.executable)
+    env = dict(os.environ, PATH=str(bin_dir))
+    steps = BASE_STEPS + SCRIPT_STEPS + [
+        {"step": "agy-cli", "outcome": "FAILED", "exit_code": 1},
+        {"step": "agy-status", "outcome": "skipped"},
+        {"step": "agy-skills", "outcome": "installed"},
+        {"step": "agy-global-rules", "outcome": "installed"},
+    ]
+    project = tmp_path / "project"
+    assert _write_with_env(project, ["scripts", "antigravity"], steps, env).returncode == 0
+    path = project / ".claude/cpp-install.json"
+    data = json.loads(path.read_text())
+    assert data["writer"] == _module().RECEIPT_WRITER, "precondition: the current writer marks its receipts"
+    data["offered_steps"] = [s for s in data["offered_steps"] if s not in strip]
+    data["steps"] = [row for row in data["steps"] if row["step"] not in strip]
+    assert not set(strip) & {row["step"] for row in data["steps"]}, "precondition: rows stripped"
+    path.write_text(json.dumps(data))
+    summary = run(project, "summary")
+    assert summary.returncode != 0 and "CPP Installation Complete" not in summary.stdout, summary.stdout
+    module = _module()
+    assert not module.pre_2111_population(data)
+
+
+def test_a_writer_marker_on_a_schema_1_or_with_another_value_is_refused(tmp_path):
+    module = _module()
+    project = tmp_path / "project"
+    assert _write_with_env(project, ["scripts", "antigravity"], BASE_STEPS + SCRIPT_STEPS,
+                           dict(os.environ)).returncode == 0
+    data = json.loads((project / ".claude/cpp-install.json").read_text())
+    module.validate(json.loads(json.dumps(data)))
+    for bad in ({**data, "writer": "1999"}, {**data, "schema": 1, "writer": data["writer"]}):
+        with pytest.raises(ValueError):
+            module.validate(bad)

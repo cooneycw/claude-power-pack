@@ -400,29 +400,35 @@ def make_receipt(args: argparse.Namespace, cpp_revision: str) -> dict:
                           "exit_code": None, "user_scope": STEP_REFS.get(step, [])})
     refs = sorted({ref for step in steps for ref in step["user_scope"]})
     args.overruled = overruled  # absent claims the writer's own probe contradicted
-    return {
+    receipt = {
         "schema": 2 if custom else 1, "cpp_revision": cpp_revision, "recorded_at": now,
         "selected": selection,
         "offered_steps": offered, "steps": steps,
         "user_scope": {ref: REFERENCES[ref] for ref in refs},
         "permissions": permissions(json.loads(args.permission_report)),
     }
+    if custom:
+        receipt["writer"] = RECEIPT_WRITER
+    return receipt
 
 
-# Steps that #2111 introduced. A schema-2 receipt carrying none of them was
-# written before agy-cli became required, so its antigravity population is
-# read without agy-cli: the recorded outcomes stand, and no CLI evidence is
-# invented for it. A current writer always offers agy-cli, so a receipt it
-# writes without that observation still records agy-cli unverified.
-# (Selecting copilot or recording an absent outcome needs a step from this set,
-# so those are refused by the population checks without a clause here.)
+# Every schema-2 receipt this writer produces carries `"writer": RECEIPT_WRITER`
+# (#2111 pass 3). The historical reader below applies ONLY to a receipt without
+# that marker: it is never inferred from which steps are missing, so stripping
+# agy-cli or agy-status from a current receipt cannot make it read as old.
+RECEIPT_WRITER = "2111"
+# Steps that #2111 introduced. An unmarked schema-2 receipt carrying none of
+# them was written before agy-cli became required, so its antigravity population
+# is read without agy-cli: the recorded outcomes stand, and no CLI evidence is
+# invented for it. (Selecting copilot or recording an absent outcome needs a step
+# from this set, so those are refused by the population checks without a clause.)
 STEPS_ADDED_IN_2111 = frozenset({"agy-cli", "agy-status", "copilot-gateway", "copilot-status"})
 PRESETS_ADDED_IN_2111 = frozenset({8, 9})
 
 
 def pre_2111_population(data: dict) -> bool:
     selected = data["selected"]
-    return (data["schema"] == 2 and isinstance(selected.get("capabilities"), list)
+    return (data["schema"] == 2 and "writer" not in data and isinstance(selected.get("capabilities"), list)
             and isinstance(data.get("offered_steps"), list)
             and "antigravity" in selected["capabilities"]
             and selected["preset"] not in PRESETS_ADDED_IN_2111
@@ -430,12 +436,15 @@ def pre_2111_population(data: dict) -> bool:
 
 
 def validate(data: object) -> dict:
-    if not isinstance(data, dict) or set(data) != {
+    base_keys = {
         "schema", "cpp_revision", "recorded_at", "selected", "offered_steps", "steps", "user_scope", "permissions",
-    }:
+    }
+    if not isinstance(data, dict) or set(data) not in (base_keys, base_keys | {"writer"}):
         raise ValueError("receipt shape invalid")
     if type(data["schema"]) is not int or data["schema"] not in {1, 2} or not valid_time(data["recorded_at"]):
         raise ValueError("receipt version or timestamp invalid")
+    if "writer" in data and (data["schema"] != 2 or data["writer"] != RECEIPT_WRITER):
+        raise ValueError("receipt writer marker invalid")
     if (not isinstance(data["cpp_revision"], str)
             or not re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", data["cpp_revision"])):
         raise ValueError("receipt revision invalid")
