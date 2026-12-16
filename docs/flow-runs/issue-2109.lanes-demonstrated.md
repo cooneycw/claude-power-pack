@@ -122,3 +122,11 @@ it is not a receipt.
 - LOW 3: the README and the `flow/register` and `flow/wave` reasons now say
   that #2057 measured AGY messaging and background `run_command`, but no
   approved AGY mapping of the wave procedures exists yet.
+
+The advisory (`/codex:ask`, gpt-6.3-astra, `git diff 854999c2..c35dc406`) found
+all three LOW closed and one new LOW, nothing MEDIUM or above. The preamble
+check compared only the backticked names as a set, so an unquoted extra
+`codex-ask` or a duplicate passed. The following commit compares the whole
+captured list string, and the known-bad inputs now include both. Red: the
+c35dc406 helper fails the strengthened test. That one-line test tightening
+comes after the advisory and has no further review.

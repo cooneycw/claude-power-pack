@@ -112,7 +112,8 @@ def assert_preamble_lists_exactly(text: str, expected: set[str]) -> None:
     """Every generated preamble names the packaged skills an AGY session may route to."""
     found = _PACKAGED_LIST_RE.findall(text)
     assert len(found) == 1, "one packaged-command list per preamble"
-    assert set(re.findall(r"`([^`]+)`", found[0])) == expected
+    # The whole captured list, not its backticked members: an unquoted extra or a duplicate fails.
+    assert found[0] == ", ".join(f"`{name}`" for name in sorted(expected)), found[0]
 
 
 def test_every_generated_preamble_lists_exactly_the_ruled_skills():
@@ -127,8 +128,11 @@ def test_every_generated_preamble_lists_exactly_the_ruled_skills():
     # Known-bad: the same real preamble with codex-ask substituted must be refused.
     text = packages[0].members["SKILL.md"].content.decode()
     assert "`codex-code_review`" in text, "precondition: the real list carries codex-code_review"
-    with pytest.raises(AssertionError):
-        assert_preamble_lists_exactly(text.replace("`codex-code_review`", "`codex-ask`"), expected)
+    for bad in (text.replace("`codex-code_review`", "`codex-ask`"),
+                text.replace("`codex-code_review`", "`codex-code_review`, codex-ask"),
+                text.replace("`codex-code_review`", "`codex-code_review`, `codex-code_review`")):
+        with pytest.raises(AssertionError):
+            assert_preamble_lists_exactly(bad, expected)
 
 
 # --- construct policy (the issue's negative control, at unit level) ----------
