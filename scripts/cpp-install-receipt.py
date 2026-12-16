@@ -326,8 +326,10 @@ def host_ci_results(raw: str, code: int, previous: object) -> list[dict]:
     return [*preserved, {"step": "host-ci", "outcome": outcome, "exit_code": code}]
 
 
-def probe_absent(step: str) -> str | None:
-    """Return the probe's own absent line for this step's harness, or None.
+def probe_absent(step: str) -> tuple[str, str | None]:
+    """The writer's own verdict on an absent claim: ("absent", its line), ("present", None)
+    when the probe found the harness, or ("unavailable", None) when the probe could not
+    answer (timeout, invocation error, nonzero exit, no verdict line).
 
     Runs under the writer's environment, so the verdict is about the PATH the
     receipt is written from; a CLI outside that PATH reads as absent.
@@ -337,8 +339,13 @@ def probe_absent(step: str) -> str | None:
         result = subprocess.run([sys.executable, str(PROBE), "detect", harness],
                                 capture_output=True, text=True, timeout=30)
     except (OSError, subprocess.SubprocessError):
-        return None
-    return expected if result.returncode == 0 and expected in result.stdout.splitlines() else None
+        return "unavailable", None
+    lines = result.stdout.splitlines() if result.returncode == 0 else []
+    if expected in lines:
+        return "absent", expected
+    if any(line.startswith(expected.replace("absent", "present", 1)) for line in lines):
+        return "present", None
+    return "unavailable", None
 
 
 def absent_ok(item: dict) -> bool:
@@ -387,10 +394,10 @@ def make_receipt(args: argparse.Namespace, cpp_revision: str) -> dict:
         row = {"step": step, "outcome": outcome, "recorded_at": now,
                "exit_code": exit_code, "user_scope": sorted(set(refs))}
         if outcome == "absent":
-            line = probe_absent(step)
+            verdict, line = probe_absent(step)
             if line is None:
                 row["outcome"] = "FAILED"
-                overruled.append(step)
+                overruled.append((step, verdict))
             else:
                 row["probe"] = line
         steps.append(row)
@@ -676,8 +683,10 @@ def main() -> int:
             write(path, data)
             overruled = getattr(args, "overruled", [])
             if overruled:
-                print("CPP_INSTALL_RECEIPT: saved .claude/cpp-install.json (recorded FAILED, the writer's probe "
-                      f"found the harness: {', '.join(overruled)}; every other outcome unchanged)")
+                why = {"present": "the writer's probe found the harness",
+                       "unavailable": "the writer's probe could not check it"}
+                notes = "; ".join(f"{step} recorded FAILED: {why[verdict]}" for step, verdict in overruled)
+                print(f"CPP_INSTALL_RECEIPT: saved .claude/cpp-install.json ({notes}; every other outcome unchanged)")
             else:
                 print("CPP_INSTALL_RECEIPT: saved .claude/cpp-install.json (step outcomes unchanged)")
             return 0

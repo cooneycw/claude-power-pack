@@ -456,7 +456,7 @@ def test_claimed_absent_with_the_binary_on_writer_path_is_failed(tmp_path, capab
     row = next(item for item in receipt["steps"] if item["step"] == cli)
     assert row["outcome"] == "FAILED" and "probe" not in row
     assert "step outcomes unchanged" not in write.stdout, write.stdout
-    assert f"recorded FAILED, the writer's probe found the harness: {cli}" in write.stdout, write.stdout
+    assert f"{cli} recorded FAILED: the writer's probe found the harness" in write.stdout, write.stdout
     summary = _summary(project)
     assert summary.returncode != 0 and "CPP Installation Complete" not in summary.stdout
 
@@ -884,3 +884,26 @@ def test_status_step_1c_keeps_the_receipt_verdict_exit_code(tmp_path, case, expe
     )
     assert result.returncode == expected_rc, result.stdout + result.stderr
     assert "CPP_INSTALL_HARNESS: copilot " in result.stdout, "the harness lines are still printed"
+
+
+def test_an_absent_claim_the_probe_cannot_check_says_so(tmp_path):
+    """#2111 pass 3 M4: a probe that cannot answer is not evidence the harness was found. The row is
+    still FAILED (conservative), but the message says the claim could not be checked."""
+    checkout = tmp_path / "cpp"
+    (checkout / "scripts").mkdir(parents=True)
+    (checkout / "scripts/cpp-install-receipt.py").write_text(HELPER.read_text())
+    (checkout / "scripts/cpp-harness-probe.py").write_text("import sys\nsys.exit(3)\n")
+    project = tmp_path / "project"
+    steps = BASE_STEPS + SCRIPT_STEPS + [{"step": "copilot-gateway", "outcome": "absent"}]
+    write = subprocess.run(  # binary-guard: allow explicit --revision bypasses git
+        [sys.executable, str(checkout / "scripts/cpp-install-receipt.py"), "write", "--project-dir", str(project),
+         "--revision", REVISION, "--capabilities", '["copilot"]', "--profile", "Standard",
+         "--offered-steps", json.dumps([s["step"] for s in steps])],
+        input=json.dumps(steps), capture_output=True, text=True, timeout=30,
+    )
+    assert write.returncode == 0, write.stdout + write.stderr
+    row = next(r for r in json.loads((project / ".claude/cpp-install.json").read_text())["steps"]
+               if r["step"] == "copilot-gateway")
+    assert row["outcome"] == "FAILED" and "probe" not in row
+    assert "copilot-gateway recorded FAILED: the writer's probe could not check it" in write.stdout, write.stdout
+    assert "found the harness" not in write.stdout
