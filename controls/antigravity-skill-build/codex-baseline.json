@@ -1630,11 +1630,11 @@
         420
       ],
       "candidate": [
-        "f8bb78e44a750940328662e883d771d63e11517734e41bdd999941ed41f31710",
+        "0ff209f03e9a31c4d10316d52a93aeb0e449fcae5310cbeba32b928a394f7c1d",
         420
       ],
-      "source_commit": "2703a4e150ec80882fbab6571951ad9462f2f278",
-      "reason": "#2111: /cpp:help gains preset rows 8 and 9, changing the generated cpp-help reference"
+      "source_commit": "1320ca7c1ebd2bd0c1468ec47479e7e52b2c8978",
+      "reason": "issue #2111: cpp/help.md and cpp/init.md review fixes (Copilot choice, narrowed absent list, agy install text)"
     },
     "flow-auto/PROVENANCE.md": {
       "baseline": [
