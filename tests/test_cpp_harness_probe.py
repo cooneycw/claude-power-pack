@@ -305,6 +305,7 @@ MCP_STATE = ROOT / "scripts" / "cpp-mcp-state.py"
 
 @pytest.mark.parametrize(("agy", "config_dir", "skills_only", "wanted"), [
     ("executable", False, False, True),
+    ("probe-fails", True, True, "unverified"),
     ("non-executable", False, False, False),
     ("absent", True, False, False),
     ("absent", True, True, True),
@@ -317,12 +318,20 @@ def test_step_3c_writes_agy_mcp_only_for_a_present_cli_or_explicit_skills_only(t
     private HOME. A leftover ~/.gemini/config with agy absent gets no AGY MCP writes, and "agy
     present" is the probe's definition: a non-executable `agy` on PATH reads absent (pass 2 H5)."""
     branch = _extract("# CPP_MCP_AGY_GATE_BEGIN", "# CPP_MCP_AGY_GATE_END")
-    assert "if cpp_agy_mcp_wanted; then" in branch and "command -v agy" not in branch
+    assert 'if [ "$AGY_MCP" = register ]; then' in branch and "command -v agy" not in branch
     home, bin_dir, scratch = tmp_path / "home", tmp_path / "bin", tmp_path / "mcp-tmp"
     home.mkdir()
     scratch.mkdir()
     bin_dir.mkdir()
-    if agy != "absent":
+    cpp_dir = ROOT
+    if agy == "probe-fails":
+        # A checkout whose probe exits nonzero with no verdict, beside the real Step 3c inputs.
+        cpp_dir = tmp_path / "broken-cpp"
+        shutil.copytree(ROOT / "scripts", cpp_dir / "scripts", symlinks=True,
+                        ignore=shutil.ignore_patterns("__pycache__"))
+        shutil.copytree(ROOT / "lib", cpp_dir / "lib", symlinks=True, ignore=shutil.ignore_patterns("__pycache__"))
+        (cpp_dir / "scripts/cpp-harness-probe.py").write_text("import sys\nsys.exit(3)\n")
+    if agy not in ("absent", "probe-fails"):
         fake = fake_bin(bin_dir, "agy")
         if agy == "non-executable":
             fake.chmod(0o644)
@@ -331,10 +340,15 @@ def test_step_3c_writes_agy_mcp_only_for_a_present_cli_or_explicit_skills_only(t
     path = f"{bin_dir}{os.pathsep}/usr/bin{os.pathsep}/bin"
     on_path = shutil.which("agy", path=path)
     assert (on_path is not None) is (agy == "executable"), "precondition: agy executability on PATH"
+    if agy == "probe-fails":
+        broken = cpp_dir / "scripts/cpp-harness-probe.py"
+        probe_run = subprocess.run(  # binary-guard: allow runs the fixture probe with sys.executable
+            [sys.executable, str(broken), "detect", "agy"], capture_output=True, text=True, timeout=10)
+        assert probe_run.returncode != 0 and "HARNESS_PROBE" not in probe_run.stdout, "precondition: no verdict"
     if agy == "non-executable":
         assert (bin_dir / "agy").exists(), "precondition: a non-executable agy entry sits on PATH"
     env = {k: v for k, v in os.environ.items() if k not in ("CPP_DEFER_SURFACES", "SECOND_OPINION_URL")}
-    env.update(HOME=str(home), CPP_DIR=str(ROOT), TMPDIR=str(scratch), PATH=path, PYTHONOPTIMIZE="1")
+    env.update(HOME=str(home), CPP_DIR=str(cpp_dir), TMPDIR=str(scratch), PATH=path, PYTHONOPTIMIZE="1")
     env.pop("CPP_AGY_SKILLS_ONLY", None)
     if skills_only:
         env["CPP_AGY_SKILLS_ONLY"] = "1"
@@ -357,7 +371,10 @@ def test_step_3c_writes_agy_mcp_only_for_a_present_cli_or_explicit_skills_only(t
             for line in loaded.splitlines() if line}
     config = home / ".gemini/config/mcp_config.json"
     ownership = home / ".gemini/config/.cpp-managed/mcp-ownership.json"
-    if wanted:
+    if wanted == "unverified":
+        assert rows["agy-second-opinion"] == "unverified" and rows["agy-playwright"] == "unverified", rows
+        assert not config.exists() and not ownership.exists(), "no AGY MCP write on a failed probe"
+    elif wanted:
         assert rows["agy-second-opinion"] == "installed" and rows["agy-playwright"] == "installed", rows
         assert config.is_file()
     else:
