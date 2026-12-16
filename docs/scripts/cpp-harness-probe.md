@@ -8,12 +8,13 @@ A mode-0644 checkout helper called with `python3` by `cpp:init` and by
 `cpp-install-receipt.py write`. It is not linked into `~/.claude/scripts`.
 
 `detect <codex|qwen|gemma|agy|copilot>` prints one
-`HARNESS_PROBE: present|absent <label>` line and one `HARNESS_INSTALL:` line,
-and exits 0 in both states: an absent harness is a supported install. It looks
+`HARNESS_PROBE: present|absent <label>` line and, only when absent,
+`HARNESS_INSTALL:` guidance, and exits 0 in both states: an absent harness is a supported install. It looks
 only on the caller's PATH, so a CLI installed outside that PATH reads as
-absent. For `agy` it shows guidance and never runs a vendor installer; the
-guidance is the named placeholder `AGY_INSTALL_GUIDANCE` until the owner
-supplies the vendor's documented path. Copilot is present when `claude` is on
+absent. For `agy` it shows the owner's install text (Google's official installer for
+macOS/Linux, the Windows docs URL, the sign-in step) and never runs an
+installer; its qualified version is formatted in from `AGY_PINNED_VERSION` in
+`lib/agy_run.py`, the pin the agy status check uses. Copilot is present when `claude` is on
 PATH and the variable NAMES `ANTHROPIC_BASE_URL` and `ANTHROPIC_AUTH_TOKEN`
 are set; their values are never read into output.
 

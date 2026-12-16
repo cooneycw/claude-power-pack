@@ -3,7 +3,8 @@
 """Detect an optional harness for /cpp:init without installing anything (#2111).
 
 `detect <harness>` prints exactly one `HARNESS_PROBE: present|absent <label>`
-line and one `HARNESS_INSTALL:` guidance line, and exits 0 in both states:
+line and, only when absent, `HARNESS_INSTALL:` guidance (the agy text spans
+several lines), and exits 0 in both states:
 an absent harness is a supported install, never an error. It looks only on
 the caller's PATH, so a CLI installed outside that PATH reads as absent.
 
@@ -16,18 +17,37 @@ Exit 2 means a usage error; it is never a harness verdict.
 
 from __future__ import annotations
 
+import ast
 import ipaddress
 import os
 import shutil
 import subprocess
 import sys
+from pathlib import Path
 from urllib.parse import urlsplit
 
-# The owner supplies the vendor's documented agy install path (#2111 Q1).
-# Until then this placeholder stays visibly named, and the PR cannot merge.
+AGY_RUN = Path(__file__).resolve().parent.parent / "lib" / "agy_run.py"
+
+
+def agy_pinned_version() -> str:
+    """`AGY_PINNED_VERSION` from lib/agy_run.py, the pin the agy status check uses: one
+    source of truth, read with `ast` so the probe imports nothing from the runner."""
+    for node in ast.parse(AGY_RUN.read_text(encoding="utf-8")).body:
+        if (isinstance(node, ast.Assign) and len(node.targets) == 1
+                and isinstance(node.targets[0], ast.Name) and node.targets[0].id == "AGY_PINNED_VERSION"
+                and isinstance(node.value, ast.Constant) and isinstance(node.value.value, str)):
+            return node.value.value
+    raise RuntimeError(f"AGY_PINNED_VERSION not found in {AGY_RUN.name}")
+
+
+# The owner's install text (#2111 Q1), verbatim. CPP only prints it when the probe
+# reads agy absent; it never runs the installer.
 AGY_INSTALL_GUIDANCE = (
-    "AGY_INSTALL_GUIDANCE placeholder - install Antigravity (agy) from the vendor's "
-    "documentation; CPP never runs the vendor installer"
+    "Antigravity CLI (agy) is not installed. Install it with Google's official installer:\n"
+    "   macOS/Linux:  curl -fsSL https://antigravity.google/cli/install.sh | bash\n"
+    "   Windows:      see https://antigravity.google/docs/cli/overview\n"
+    "Then run `agy` once to sign in (Google Sign-In; on SSH it prints a login URL), and re-run /cpp:init.\n"
+    "CPP is qualified against agy {version}."
 )
 COPILOT_NAMES = ("ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN")
 # harness -> (binary on PATH, label in the verdict line, install guidance)
@@ -67,7 +87,12 @@ def detect(harness: str) -> int:
     elif found is not None:
         detail = f" {version(found)}"
     print(f"HARNESS_PROBE: {'present' if present else 'absent'} {label}{detail}")
-    print(f"HARNESS_INSTALL: {guidance}")
+    if not present:
+        # Install guidance is shown only for an absent harness. Its first line carries the
+        # HARNESS_INSTALL: prefix; any further lines follow it verbatim.
+        if harness == "agy":
+            guidance = guidance.format(version=agy_pinned_version())
+        print(f"HARNESS_INSTALL: {guidance}")
     return 0
 
 

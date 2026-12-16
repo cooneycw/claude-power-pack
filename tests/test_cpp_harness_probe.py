@@ -4,6 +4,7 @@ Presence comes only from fake binaries on a private PATH and named
 environment variables; nothing here reads what the test host has installed.
 """
 
+import importlib.util
 import json
 import os
 import subprocess
@@ -82,7 +83,7 @@ def test_absent_agy_shows_guidance_and_never_runs_an_installer(tmp_path):
     marker.unlink()
     result = probe(env, "detect", "agy")
     assert "HARNESS_PROBE: absent agy" in result.stdout.splitlines()
-    assert "AGY_INSTALL_GUIDANCE" in result.stdout, "placeholder must stay visibly named until the owner's text lands"
+    assert_real_agy_guidance(result.stdout)
     assert not marker.exists(), "the probe must never run a vendor installer"
 
 
@@ -322,3 +323,49 @@ def test_step_3c_writes_agy_mcp_only_for_a_present_cli_or_explicit_skills_only(t
         env=env, capture_output=True, text=True, timeout=10,
     )
     assert result.stdout.strip() == ("WANTED" if wanted else "NOT-WANTED"), result.stdout + result.stderr
+
+
+def assert_real_agy_guidance(stdout: str) -> None:
+    """The owner's install text (#2111 Q1), not a placeholder."""
+    assert "placeholder" not in stdout and "AGY_INSTALL_GUIDANCE" not in stdout
+    lines = stdout.splitlines()
+    assert ("HARNESS_INSTALL: Antigravity CLI (agy) is not installed. Install it with Google's official installer:"
+            in lines)
+    assert "   macOS/Linux:  curl -fsSL https://antigravity.google/cli/install.sh | bash" in lines
+    assert "   Windows:      see https://antigravity.google/docs/cli/overview" in lines
+    assert "Then run `agy` once to sign in (Google Sign-In; on SSH it prints a login URL), and re-run /cpp:init." \
+        in stdout
+
+
+def test_agy_guidance_names_the_pin_the_status_check_uses(tmp_path):
+    spec = importlib.util.spec_from_file_location("agy_run_pin", ROOT / "lib" / "agy_run.py")
+    agy_run = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = agy_run  # dataclasses resolve their module by name
+    try:
+        spec.loader.exec_module(agy_run)
+    finally:
+        sys.modules.pop(spec.name, None)
+    pinned = agy_run.AGY_PINNED_VERSION
+    result = probe(hermetic_env(tmp_path, tmp_path / "bin"), "detect", "agy")
+    assert f"CPP is qualified against agy {pinned}." in result.stdout.splitlines()
+    assert "{version}" not in result.stdout
+
+
+def test_old_placeholder_text_fails_the_guidance_assertion():
+    old = ("HARNESS_PROBE: absent agy\nHARNESS_INSTALL: AGY_INSTALL_GUIDANCE placeholder - install Antigravity "
+           "(agy) from the vendor's documentation; CPP never runs the vendor installer\n")
+    with pytest.raises(AssertionError):
+        assert_real_agy_guidance(old)
+
+
+@pytest.mark.parametrize("harness", sorted(HARNESSES))
+def test_present_harness_prints_no_install_guidance(tmp_path, harness):
+    binary, _ = HARNESSES[harness]
+    bin_dir = tmp_path / "bin"
+    fake_bin(bin_dir, binary)
+    extra = {}
+    if harness == "copilot":
+        extra = {"ANTHROPIC_BASE_URL": "https://gateway.example.invalid", "ANTHROPIC_AUTH_TOKEN": "x"}
+    result = probe(hermetic_env(tmp_path, bin_dir, **extra), "detect", harness)
+    assert result.returncode == 0
+    assert "HARNESS_INSTALL:" not in result.stdout
