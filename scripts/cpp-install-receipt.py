@@ -372,6 +372,7 @@ def make_receipt(args: argparse.Namespace, cpp_revision: str) -> dict:
         offered = offered_steps(args.offered_steps, args.tier)
         selection = {"tier": args.tier, "profile": args.profile, "capabilities": selected_capabilities(args.tier)}
     steps: list[dict] = []
+    overruled: list[str] = []
     seen = set()
     for item in data:
         item = observation(item)
@@ -389,6 +390,7 @@ def make_receipt(args: argparse.Namespace, cpp_revision: str) -> dict:
             line = probe_absent(step)
             if line is None:
                 row["outcome"] = "FAILED"
+                overruled.append(step)
             else:
                 row["probe"] = line
         steps.append(row)
@@ -397,6 +399,7 @@ def make_receipt(args: argparse.Namespace, cpp_revision: str) -> dict:
             steps.append({"step": step, "outcome": "unverified", "recorded_at": now,
                           "exit_code": None, "user_scope": STEP_REFS.get(step, [])})
     refs = sorted({ref for step in steps for ref in step["user_scope"]})
+    args.overruled = overruled  # absent claims the writer's own probe contradicted
     return {
         "schema": 2 if custom else 1, "cpp_revision": cpp_revision, "recorded_at": now,
         "selected": selection,
@@ -662,7 +665,12 @@ def main() -> int:
                 raise ValueError("one selection and profile required")
             data = validate(make_receipt(args, current))
             write(path, data)
-            print("CPP_INSTALL_RECEIPT: saved .claude/cpp-install.json (step outcomes unchanged)")
+            overruled = getattr(args, "overruled", [])
+            if overruled:
+                print("CPP_INSTALL_RECEIPT: saved .claude/cpp-install.json (recorded FAILED, the writer's probe "
+                      f"found the harness: {', '.join(overruled)}; every other outcome unchanged)")
+            else:
+                print("CPP_INSTALL_RECEIPT: saved .claude/cpp-install.json (step outcomes unchanged)")
             return 0
         return report(path, current, args.command == "summary")
     except (OSError, ValueError, TypeError, subprocess.SubprocessError):

@@ -316,9 +316,14 @@ def test_failed_summary_read_always_emits_incomplete_verdict(tmp_path, fault):
 
 @pytest.mark.parametrize("incomplete_outcome", ["FAILED", "unverified", "skipped", "declined"])
 def test_selected_antigravity_with_incomplete_required_step_cannot_be_complete(tmp_path, incomplete_outcome):
+    """Only the global-rules row is incomplete: the CLI and every other required step are
+    recorded, so the verdict cannot come from an unrelated missing row (#2111 pass 2 LOW)."""
     rows = [
         {"step": "commands", "outcome": "installed", "exit_code": 0},
         {"step": "stash-guard", "outcome": "already", "exit_code": 0},
+        {"step": "scripts", "outcome": "installed", "exit_code": 0},
+        {"step": "permission-profile", "outcome": "installed", "exit_code": 0},
+        {"step": "agy-cli", "outcome": "already", "exit_code": 0},
         {"step": "agy-skills", "outcome": "installed", "exit_code": 0},
         {"step": "agy-global-rules", "outcome": incomplete_outcome},
     ]
@@ -330,10 +335,13 @@ def test_selected_antigravity_with_incomplete_required_step_cannot_be_complete(t
         "--profile",
         "not-selected",
         "--offered-steps",
-        json.dumps(["commands", "stash-guard", "agy-skills", "agy-global-rules"]),
+        json.dumps([row["step"] for row in rows]),
         data=rows,
     )
     assert res.returncode == 0, res.stdout + res.stderr
+    receipt = json.loads((tmp_path / ".claude/cpp-install.json").read_text())
+    incomplete = [r["step"] for r in receipt["steps"] if r["outcome"] not in {"installed", "already"}]
+    assert incomplete == ["agy-global-rules"], incomplete
     summary = run(tmp_path, "summary")
     assert summary.returncode == 1
     assert "CPP Installation Incomplete" in summary.stdout
@@ -447,6 +455,8 @@ def test_claimed_absent_with_the_binary_on_writer_path_is_failed(tmp_path, capab
     receipt = json.loads((project / ".claude/cpp-install.json").read_text())
     row = next(item for item in receipt["steps"] if item["step"] == cli)
     assert row["outcome"] == "FAILED" and "probe" not in row
+    assert "step outcomes unchanged" not in write.stdout, write.stdout
+    assert f"recorded FAILED, the writer's probe found the harness: {cli}" in write.stdout, write.stdout
     summary = _summary(project)
     assert summary.returncode != 0 and "CPP Installation Complete" not in summary.stdout
 
