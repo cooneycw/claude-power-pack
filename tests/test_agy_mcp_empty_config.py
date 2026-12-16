@@ -301,7 +301,8 @@ def test_setup_guidance_does_not_send_an_empty_config_to_merge():
     assert "already exists with content but without CPP's MCP keys, and the preflight reports drift" in text
     assert ("An empty file, or one holding only JSON whitespace (space, tab, CR, LF) within the 4 MiB read limit, "
             "with no CPP-owned entries needs nothing") in text
-    assert "a vertical tab or form feed, or a file over the limit is still refused (exit 4)" in text
+    assert ("Invalid JSON (including a vertical tab or form feed on its own) and a file over the limit are still "
+            "refused (exit 4); valid JSON is checked as usual") in text
     assert "already exists without CPP's MCP keys, run" not in text
 
 
@@ -328,3 +329,43 @@ def test_the_empty_merge_control_refuses_a_registration_without_ownership(tmp_pa
         capture_output=True, text=True, timeout=60, env=_env(tmp_path),
     )
     assert result.returncode != 0 and "RuntimeError" in result.stderr, result.stdout + result.stderr
+
+
+AGY_REFILL = json.dumps({"mcpServers": {"agy-own": {"command": "echo", "args": ["agy"]}}}).encode()
+
+
+@pytest.mark.parametrize("replace_file", [False, True], ids=["refilled-in-place", "replaced-by-rename"])
+def test_a_concurrent_refill_between_read_and_commit_is_never_overwritten(tmp_path, monkeypatch, replace_file):
+    """#2112 pass 5: agy writes this file itself. If it refills the empty stub after CPP read it and
+    before CPP commits, the merge refuses (exit 4) and agy's bytes survive - in place or by rename."""
+    home, path = _home(tmp_path, b"")
+    real_stage = agy_mcp._stage_temp_file
+    refilled: list[str] = []
+
+    def stage_then_agy_writes(dir_fd, name, content, mode=0o600):
+        staged = real_stage(dir_fd, name, content, mode)
+        if name == "mcp_config.json":
+            if replace_file:
+                other = path.with_name("agy-tmp")
+                other.write_bytes(AGY_REFILL)
+                os.replace(other, path)
+            else:
+                path.write_bytes(AGY_REFILL)
+            refilled.append(name)
+        return staged
+
+    monkeypatch.setattr(agy_mcp, "_stage_temp_file", stage_then_agy_writes)
+    report = agy_mcp.merge_agy_mcp(home, default_desired_servers(env={}))
+    assert refilled == ["mcp_config.json"], "precondition: agy wrote between CPP's read and its commit"
+    assert report.exit_code == EXIT_UNKNOWN and "changed while CPP was merging" in report.reason, report
+    assert path.read_bytes() == AGY_REFILL, "agy's concurrent write must survive"
+    assert not (home / ".gemini/config/.cpp-managed/mcp-ownership.json").exists(), "no ledger for a refused merge"
+    assert not [p for p in path.parent.iterdir() if ".cpp-tmp-" in p.name], "no staged temp left behind"
+
+
+def test_an_unchanged_config_still_merges_through_the_recheck(tmp_path):
+    """The recheck refuses only a real change: an untouched empty stub merges as before."""
+    home, path = _home(tmp_path, b"")
+    report = agy_mcp.merge_agy_mcp(home, default_desired_servers(env={}))
+    assert report.exit_code == EXIT_OK, report
+    assert json.loads(path.read_text()) == {"mcpServers": default_desired_servers(env={})}

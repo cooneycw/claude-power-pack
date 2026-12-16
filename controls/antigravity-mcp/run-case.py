@@ -257,7 +257,10 @@ def main() -> int:
                     f"servers not owned/current: {by_name}")
             ledger_path = managed_dir / "mcp-ownership.json"
             require(ledger_path.is_file() and not ledger_path.is_symlink(), "ownership ledger missing")
-            entries = json.loads(ledger_path.read_text(encoding="utf-8")).get("entries")
+            ledger = json.loads(ledger_path.read_text(encoding="utf-8"))
+            require(ledger.get("schema") == 1 and ledger.get("producer") == "claude-power-pack"
+                    and ledger.get("harness") == "antigravity", f"bad ownership ledger header: {ledger}")
+            entries = ledger.get("entries")
             require(isinstance(entries, dict) and set(entries) == {"second-opinion", "playwright"},
                     f"bad ownership ledger entries: {entries}")
             for name in ("second-opinion", "playwright"):

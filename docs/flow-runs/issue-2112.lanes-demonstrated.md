@@ -77,3 +77,11 @@ Pass 4 found 1 HIGH, 1 MEDIUM and 3 LOW, and the orchestrator ruled.
 - **LOW, control:** the empty-merge GOOD case now also requires two things: both servers reported owned and current, and a ledger whose digests match what was written. Red: a gate that writes the config with no ledger and no server rows passed the previous runner.
 - **LOW, setup guide:** it names the JSON-whitespace and 4 MiB bounds, and its wording test pins them.
 - **LOW, reader row:** the init `CPP_ANTIGRAVITY_EXEC` block has a row above, honestly marked.
+
+## Review pass 5 (escalated) fixes
+
+Pass 5 found 1 MEDIUM and 4 LOW. The orchestrator ruled (b).
+- **MEDIUM, concurrent refill:** a concurrent agy refill was overwritten. Before committing, `merge_agy_mcp` now re-reads `mcp_config.json`'s identity (device, inode) and bytes. If either changed since its read, it refuses (exit 4, "changed while CPP was merging") and leaves the file, the ledger and no staged temp behind. Red: the refill test fails on 467d4e0b, for an in-place refill and for a replace-by-rename. The documented limitation now names only the remaining race, a rename between the recheck and the commit.
+- **LOW, control:** the empty-merge GOOD control checks the ledger header (schema, producer, harness).
+- **LOW, setup guide:** it no longer says valid JSON exits 4, and the wording test is updated.
+- **Deferred to the Nit Store:** the mutant-ordering LOW and the plan-rows LOW.

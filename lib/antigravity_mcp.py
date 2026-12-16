@@ -172,6 +172,30 @@ def _parse_json_object(raw: bytes, label: str) -> dict[str, Any]:
     return parsed
 
 
+def _config_identity(config_fd: int) -> tuple[int, int] | None:
+    """(st_dev, st_ino) of mcp_config.json without following a symlink; None when absent."""
+    try:
+        info = os.stat("mcp_config.json", dir_fd=config_fd, follow_symlinks=False)
+    except FileNotFoundError:
+        return None
+    return (info.st_dev, info.st_ino)
+
+
+def _refuse_if_config_changed(config_fd: int, identity: tuple[int, int] | None, original: bytes | None) -> None:
+    """Re-read mcp_config.json just before CPP replaces it (#2112). The CPP lock serialises only
+    cooperating writers; the agy CLI writes this file itself (it creates an empty stub on first
+    use). If the file's identity or bytes changed since CPP read it, refuse and keep it as it is,
+    so a concurrent write is never overwritten. A rename landing between this check and the
+    commit remains possible; that window is the documented limitation."""
+    now_identity = _config_identity(config_fd)
+    now_bytes, _mode = _read_regular_file(config_fd, "mcp_config.json", "mcp_config.json")
+    if now_identity != identity or now_bytes != original:
+        raise McpConfigUnknown(
+            "mcp_config.json changed while CPP was merging (another writer, such as the agy CLI); "
+            "refused and left as it is - re-run the merge"
+        )
+
+
 def _config_bytes(raw: bytes | None) -> bytes | None:
     """`mcp_config.json` with nothing in it means "no MCP configured" (#2112).
 
@@ -1000,6 +1024,7 @@ def merge_agy_mcp(
                 # original_cfg is what is on disk (restored byte-for-byte on rollback); raw_cfg
                 # is what gets parsed, with an empty stub read as absent (#2112).
                 original_cfg, existing_mode = _read_regular_file(config_fd, "mcp_config.json", "mcp_config.json")
+                original_identity = _config_identity(config_fd)
                 raw_cfg = _config_bytes(original_cfg)
                 empty_stub = original_cfg is not None and raw_cfg is None
                 owned = _read_ownership(config_fd)
@@ -1087,6 +1112,7 @@ def merge_agy_mcp(
                         cfg_tmp = _stage_temp_file(config_fd, "mcp_config.json", cfg_payload, mode=target_mode)
 
                     if cfg_tmp is not None:
+                        _refuse_if_config_changed(config_fd, original_identity, original_cfg)
                         _commit_staged_file(config_fd, cfg_tmp, "mcp_config.json")
                         cfg_tmp = None
                         config_committed = True
