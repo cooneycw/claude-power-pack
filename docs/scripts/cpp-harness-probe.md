@@ -36,6 +36,20 @@ that does not. The scripts step and the walkthrough both run it.
 `/cpp:init` no longer contacts a Copilot gateway: the endpoint auto-probe
 (`copilot-endpoint`) was removed from #2111's slice and is tracked as #2127.
 
+Known limitations, shipped with #2111 and tracked separately:
+- #2128: the one-verdict rule counts only lines that begin `HARNESS_PROBE: `
+  with the space, so a contradictory line written `HARNESS_PROBE:absent` or
+  with a tab is not counted. Bash command substitution drops NUL bytes before
+  `classify` sees the output. A name-only Copilot detection is reported as
+  "configured".
+- #2129: some harness-probe tests cannot fail for the reason they name. They
+  call `/bin/bash` directly, the failing-probe fixture prints no valid verdict,
+  and the no-contact test never inspects the fake gateway's requests.
+- #2130: the permission-profile step accepts an existing non-empty
+  `.claude/settings.local.json` that is not valid JSON.
+- #2131: Step 7 builds its offered steps from the status rows it observed, so
+  a lost `agy-status` or `copilot-status` row goes unnoticed.
+
 The receipt writer runs `detect` itself for every `absent` claim and records
 the claim `FAILED` unless the probe's own absent line names that step's
 harness. `controls/cpp-install-receipt` holds the claimed-absent BAD case and

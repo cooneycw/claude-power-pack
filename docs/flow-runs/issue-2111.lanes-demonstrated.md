@@ -177,3 +177,13 @@ Pass 6 found 2 HIGH, 7 MEDIUM and 4 LOW. Two of the new MEDIUMs, and HIGH 2, sat
 - `path_without` dropping neighbouring tools is in the Nit Store.
 - The no-DNS LOW went to #2127 with the endpoint code.
 - The reader rows, `docs/ANTIGRAVITY_SETUP.md` and `README.md` are corrected in place.
+
+## Review pass 7 (the last pass) - shipped with known limitations
+
+Pass 7 found 0 HIGH, 8 MEDIUM and 4 LOW at d8601ae4. The owner ruled "ship as is, defer 8" (relayed by kyle-cli-helper_v4), so nothing after d8601ae4 changes code. The MEDIUMs are filed, grouped, and named in `docs/scripts/cpp-harness-probe.md`:
+- #2128, probe-grammar hardening: findings 1 (a marker without its space hides a contradictory verdict), 2 (command substitution drops NUL bytes) and 5 (the Copilot "configured" wording);
+- #2129, test isolation: findings 6 (`/bin/bash`), 7 (the failing-probe fixture) and 8 (gateway traffic is never checked);
+- #2130, finding 3: Step 7 accepts an invalid `settings.local.json`;
+- #2131, finding 4: Step 7's offered steps depend on the observed status rows.
+
+The four LOWs, including the stale endpoint text in `.claude/verify-coverage.json` and this file's reader inventory, are in the Nit Store (#1957).
