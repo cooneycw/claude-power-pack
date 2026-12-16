@@ -121,8 +121,12 @@ CAPABILITY_ORDER = ("commands", "scripts", "mcp", "cicd", "codex", "qwen", "gemm
 CAPABILITY_DEPENDENCIES = {
     "commands": (), "scripts": (), "mcp": (), "cicd": (),
     "codex": ("commands", "scripts"), "qwen": ("commands",), "gemma": ("commands",),
-    "antigravity": ("commands",), "copilot": ("commands", "scripts"), "extras": (),
+    "antigravity": ("commands", "scripts"), "copilot": ("commands", "scripts"), "extras": (),
 }
+# Before #2111, antigravity needed commands only. The installed /agy:* commands run
+# ~/.claude/scripts/agy-run.py, so #2111 adds scripts; a receipt written before that
+# is still read under the graph it was written with (see pre_2111_population).
+PRE_2111_DEPENDENCIES = {**CAPABILITY_DEPENDENCIES, "antigravity": ("commands",)}
 CAPABILITY_REQUIRED = {
     **{TIER_CAPABILITIES[number]: tuple(steps) for number, steps in TIER_STEPS.items()},
     "qwen": ("qwen-cli", "qwen-model", "qwen-skills", "qwen-global-rules"),
@@ -151,11 +155,12 @@ CAPABILITY_PRESETS = {
 }
 # Harness presets beyond the historical tiers; each one's required steps include
 # its probe-backed CLI/gateway step, so it cannot complete on an absent claim alone.
-CAPABILITY_PRESETS[8] = ("commands", "antigravity", "extras")
+CAPABILITY_PRESETS[8] = ("commands", "scripts", "antigravity", "extras")
 CAPABILITY_PRESETS[9] = ("commands", "scripts", "copilot", "extras")
 
 
-def capability_plan(requested: object = None, *, preset: int | None = None) -> dict:
+def capability_plan(requested: object = None, *, preset: int | None = None,
+                    dependencies: dict | None = None) -> dict:
     """Resolve a validated selection in dependency order, without host writes."""
     if preset is not None:
         if type(preset) is not int or preset not in CAPABILITY_PRESETS or requested is not None:
@@ -173,7 +178,7 @@ def capability_plan(requested: object = None, *, preset: int | None = None) -> d
         if cap in selected:
             return
         visiting.add(cap)
-        for dependency in CAPABILITY_DEPENDENCIES[cap]:
+        for dependency in (dependencies or CAPABILITY_DEPENDENCIES)[cap]:
             include(dependency)
         visiting.remove(cap)
         selected.add(cap)
@@ -399,7 +404,8 @@ PRESETS_ADDED_IN_2111 = frozenset({8, 9})
 
 def pre_2111_population(data: dict) -> bool:
     selected = data["selected"]
-    return (data["schema"] == 2
+    return (data["schema"] == 2 and isinstance(selected.get("capabilities"), list)
+            and isinstance(data.get("offered_steps"), list)
             and "antigravity" in selected["capabilities"]
             and selected["preset"] not in PRESETS_ADDED_IN_2111
             and not STEPS_ADDED_IN_2111 & set(data["offered_steps"]))
@@ -429,7 +435,9 @@ def validate(data: object) -> dict:
         if set(selected) != {"preset", "requested", "profile", "capabilities"}:
             raise ValueError("receipt selection invalid")
         preset = selected["preset"]
-        plan = capability_plan(preset=preset) if preset is not None else capability_plan(selected["requested"])
+        graph = PRE_2111_DEPENDENCIES if pre_2111_population(data) else None
+        plan = (capability_plan(preset=preset, dependencies=graph) if preset is not None
+                else capability_plan(selected["requested"], dependencies=graph))
         if selected["requested"] != plan["requested"] or selected["capabilities"] != plan["capabilities"]:
             raise ValueError("receipt selected capabilities invalid")
     offered = data["offered_steps"]

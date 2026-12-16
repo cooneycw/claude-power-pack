@@ -88,11 +88,13 @@ def run(gate: Path, case: Path) -> int:
         plan = _real_plan(["antigravity"])
         capabilities = plan["requested"]
         offered = list(plan["required_steps"])
-        _require({"commands", "stash-guard", "agy-cli", "agy-skills", "agy-global-rules"} <= set(offered),
-                 "real antigravity plan missing required steps")
+        _require({"commands", "stash-guard", "scripts", "permission-profile", "agy-cli", "agy-skills",
+                  "agy-global-rules"} <= set(offered), "real antigravity plan missing required steps")
         observations = [
             {"step": "commands", "outcome": "installed", "exit_code": 0},
             {"step": "stash-guard", "outcome": "already", "exit_code": 0},
+            {"step": "scripts", "outcome": "installed", "exit_code": 0},
+            {"step": "permission-profile", "outcome": "installed", "exit_code": 0},
             {"step": "agy-cli", "outcome": "already", "exit_code": 0},
             {"step": "agy-skills", "outcome": "installed", "exit_code": 0},
             {"step": "agy-global-rules", "outcome": "installed", "exit_code": 0},
@@ -113,6 +115,8 @@ def run(gate: Path, case: Path) -> int:
         observations = [
             {"step": "commands", "outcome": "installed", "exit_code": 0},
             {"step": "stash-guard", "outcome": "already", "exit_code": 0},
+            {"step": "scripts", "outcome": "installed", "exit_code": 0},
+            {"step": "permission-profile", "outcome": "installed", "exit_code": 0},
             {"step": "agy-cli", "outcome": "absent"},
             {"step": "agy-skills", "outcome": "skipped"},
             {"step": "agy-global-rules", "outcome": "skipped"},

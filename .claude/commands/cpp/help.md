@@ -30,8 +30,8 @@ top-level files (issue #582) so plugin and Codex-skill packaging deliver them;
 
 `/cpp:init` selects commands, scripts, MCP servers, CI/CD host checks, Codex,
 Qwen, Gemma, Antigravity, Copilot and optional extras independently. The
-resolver adds prerequisites: Codex and Copilot need commands and scripts; Qwen,
-Gemma and Antigravity need commands. Custom Codex + Gemma includes commands and scripts without Claude
+resolver adds prerequisites: Codex, Antigravity and Copilot need commands and
+scripts; Qwen and Gemma need commands. Custom Codex + Gemma includes commands and scripts without Claude
 MCP servers or CI/CD setup. Each optional extra has its own consent question.
 
 Historical tier names remain quick-start presets:
@@ -45,7 +45,7 @@ Historical tier names remain quick-start presets:
 | 5 | Codex | commands, scripts, mcp, cicd, codex, extras |
 | 6 | Local Qwen | commands, qwen, extras |
 | 7 | Local Gemma | commands, gemma, extras |
-| 8 | Antigravity | commands, antigravity, extras |
+| 8 | Antigravity | commands, scripts, antigravity, extras |
 | 9 | Copilot | commands, scripts, copilot, extras |
 
 The `cicd` capability records host CI capabilities. Project build files,

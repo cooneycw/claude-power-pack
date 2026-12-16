@@ -163,11 +163,14 @@ def test_antigravity_two_shell_roundtrip_and_claude_md_only_change_keeps_skills_
          "plan", "--capabilities", '["antigravity"]'],
         text=True, timeout=15,
     ))
-    assert plan["capabilities"] == ["commands", "antigravity"]
-    assert plan["required_steps"] == ["commands", "stash-guard", "agy-cli", "agy-skills", "agy-global-rules"]
+    assert plan["capabilities"] == ["commands", "scripts", "antigravity"]
+    assert plan["required_steps"] == ["commands", "stash-guard", "scripts", "permission-profile", "agy-cli",
+                                      "agy-skills", "agy-global-rules"]
     base_steps = [
         {"step": "commands", "outcome": "installed", "exit_code": 0},
         {"step": "stash-guard", "outcome": "already", "exit_code": 0},
+        {"step": "scripts", "outcome": "installed", "exit_code": 0},
+        {"step": "permission-profile", "outcome": "installed", "exit_code": 0},
     ]
 
     # 1. Fresh two-shell install
@@ -239,6 +242,8 @@ def test_antigravity_only_init_never_modifies_unrelated_qwen_harness_or_fails_on
     base_steps = [
         {"step": "commands", "outcome": "installed", "exit_code": 0},
         {"step": "stash-guard", "outcome": "already", "exit_code": 0},
+        {"step": "scripts", "outcome": "installed", "exit_code": 0},
+        {"step": "permission-profile", "outcome": "installed", "exit_code": 0},
     ]
     _, shell2 = _run_two_shell_agy_init(project, home, scratch, cpp_src, rev, plan, base_steps)
     assert shell2.returncode == 0, shell2.stdout + shell2.stderr
@@ -275,6 +280,8 @@ def test_selected_antigravity_unmanaged_gemini_md_refused_until_explicit_adopt(t
     base_steps = [
         {"step": "commands", "outcome": "installed", "exit_code": 0},
         {"step": "stash-guard", "outcome": "already", "exit_code": 0},
+        {"step": "scripts", "outcome": "installed", "exit_code": 0},
+        {"step": "permission-profile", "outcome": "installed", "exit_code": 0},
     ]
 
     # Unadopted two-shell run: must refuse GEMINI.md and record INCOMPLETE receipt,
@@ -320,6 +327,8 @@ def test_empty_user_scope_for_required_agy_references_is_rejected_at_write_summa
     bad_rows = [
         {"step": "commands", "outcome": "installed", "exit_code": 0},
         {"step": "stash-guard", "outcome": "already", "exit_code": 0},
+        {"step": "scripts", "outcome": "installed", "exit_code": 0},
+        {"step": "permission-profile", "outcome": "installed", "exit_code": 0},
         {"step": "agy-skills", "outcome": "installed", "exit_code": 0, "user_scope": []},
         {"step": "agy-global-rules", "outcome": "installed", "exit_code": 0, "user_scope": []},
     ]
@@ -339,6 +348,8 @@ def test_empty_user_scope_for_required_agy_references_is_rejected_at_write_summa
     good_rows = [
         {"step": "commands", "outcome": "installed", "exit_code": 0},
         {"step": "stash-guard", "outcome": "already", "exit_code": 0},
+        {"step": "scripts", "outcome": "installed", "exit_code": 0},
+        {"step": "permission-profile", "outcome": "installed", "exit_code": 0},
         {"step": "agy-skills", "outcome": "installed", "exit_code": 0},
         {"step": "agy-global-rules", "outcome": "installed", "exit_code": 0},
     ]
@@ -511,6 +522,8 @@ def test_antigravity_without_mcp_merges_optional_agy_mcp_into_receipt(tmp_path: 
         STEP_RESULTS_JSON=json.dumps([
             {"step": "commands", "outcome": "installed", "exit_code": 0},
             {"step": "stash-guard", "outcome": "already", "exit_code": 0},
+            {"step": "scripts", "outcome": "installed", "exit_code": 0},
+            {"step": "permission-profile", "outcome": "installed", "exit_code": 0},
             # agy is hidden from this PATH, so the writer's own probe confirms absent (#2111).
             {"step": "agy-cli", "outcome": "absent"},
             {"step": "agy-skills", "outcome": "installed", "exit_code": 0},
@@ -657,6 +670,8 @@ def test_selected_antigravity_missing_claude_md_records_incomplete_receipt(tmp_p
     base_steps = [
         {"step": "commands", "outcome": "installed", "exit_code": 0},
         {"step": "stash-guard", "outcome": "already", "exit_code": 0},
+        {"step": "scripts", "outcome": "installed", "exit_code": 0},
+        {"step": "permission-profile", "outcome": "installed", "exit_code": 0},
     ]
     _, shell2 = _run_two_shell_agy_init(project, home, scratch, cpp_src, rev, plan, base_steps)
     assert "CPP Installation Incomplete" in shell2.stdout, shell2.stdout + shell2.stderr
@@ -688,6 +703,8 @@ def test_selected_in_receipt_with_absent_gemini_config_reports_drift_not_na_in_s
         input=json.dumps([
             {"step": "commands", "outcome": "installed", "exit_code": 0},
             {"step": "stash-guard", "outcome": "already", "exit_code": 0},
+            {"step": "scripts", "outcome": "installed", "exit_code": 0},
+            {"step": "permission-profile", "outcome": "installed", "exit_code": 0},
             {"step": "agy-skills", "outcome": "installed", "exit_code": 0},
             {"step": "agy-global-rules", "outcome": "installed", "exit_code": 0},
         ]),
@@ -728,6 +745,8 @@ def test_deferred_skills_surface_records_failed_and_incomplete_receipt(tmp_path:
     base_steps = [
         {"step": "commands", "outcome": "installed", "exit_code": 0},
         {"step": "stash-guard", "outcome": "already", "exit_code": 0},
+        {"step": "scripts", "outcome": "installed", "exit_code": 0},
+        {"step": "permission-profile", "outcome": "installed", "exit_code": 0},
     ]
 
     # First install cleanly so skills ARE current on disk (the exact case that tricked an undeferred fallback)
@@ -766,6 +785,8 @@ def test_non_mutating_preflight_failure_with_invalid_utf8_claude_md_records_skil
     base_steps = [
         {"step": "commands", "outcome": "installed", "exit_code": 0},
         {"step": "stash-guard", "outcome": "already", "exit_code": 0},
+        {"step": "scripts", "outcome": "installed", "exit_code": 0},
+        {"step": "permission-profile", "outcome": "installed", "exit_code": 0},
     ]
 
     # Seed current AGY skills + GEMINI.md

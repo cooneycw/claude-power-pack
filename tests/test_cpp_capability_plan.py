@@ -70,8 +70,8 @@ PRESETS = [
         ["commands", "stash-guard", "qwen-cli", "qwen-model", "qwen-skills", "qwen-global-rules"],
     ),
     (7, ["commands", "gemma", "extras"], ["commands", "stash-guard", "gemma-cli", "gemma-model", "gemma-provider"]),
-    (8, ["commands", "antigravity", "extras"],
-     ["commands", "stash-guard", "agy-cli", "agy-skills", "agy-global-rules"]),
+    (8, ["commands", "scripts", "antigravity", "extras"],
+     ["commands", "stash-guard", "scripts", "permission-profile", "agy-cli", "agy-skills", "agy-global-rules"]),
     (9, ["commands", "scripts", "copilot", "extras"],
      ["commands", "stash-guard", "scripts", "permission-profile", "copilot-gateway"]),
 ]
@@ -328,25 +328,27 @@ def test_custom_codex_gemma_never_enters_actual_host_ci_procedure(tmp_path):
     assert result.returncode == 3, result.stdout + result.stderr
 
 
-def test_antigravity_resolves_commands_dependency_without_scripts_mcp_or_cicd():
+def test_antigravity_resolves_commands_and_scripts_without_mcp_or_cicd():
+    """#2111 pass 2 (c): installed /agy:* commands run ~/.claude/scripts/agy-run.py, which the
+    scripts step installs, so antigravity needs scripts as copilot does."""
     plan = receipt.capability_plan(["antigravity"])
     assert plan["requested"] == ["antigravity"]
-    assert plan["capabilities"] == ["commands", "antigravity"]
-    assert plan["sections"] == ["commands", "antigravity"]
-    assert plan["required_steps"] == ["commands", "stash-guard", "agy-cli", "agy-skills", "agy-global-rules"]
-    assert set(plan["allowed_steps"]) == {
-        "commands",
-        "stash-guard",
-        "project-commands",
-        "agy-skills",
-        "agy-cli",
-        "agy-global-rules",
-        "agy-second-opinion",
-        "agy-playwright",
-        "agy-status",
-    }
-    for excluded in ("scripts", "host-ci", "second-opinion", "codex-skills"):
+    assert plan["capabilities"] == ["commands", "scripts", "antigravity"]
+    assert plan["required_steps"] == ["commands", "stash-guard", "scripts", "permission-profile", "agy-cli",
+                                      "agy-skills", "agy-global-rules"]
+    assert {"agy-skills", "agy-cli", "agy-global-rules", "agy-second-opinion", "agy-playwright",
+            "agy-status"} <= set(plan["allowed_steps"])
+    for excluded in ("host-ci", "second-opinion", "codex-skills"):
         assert excluded not in plan["allowed_steps"]
+
+
+def test_the_scripts_step_installs_the_agy_runner_the_agy_commands_need():
+    """The prerequisite is only real if the scripts step ships agy-run.py and the /agy:*
+    commands read it from ~/.claude/scripts."""
+    bundle = (ROOT / "scripts/flow-helpers-install.sh").read_text()
+    assert "    agy-run.py\n" in bundle
+    ask = (ROOT / ".claude/commands/agy/ask.md").read_text()
+    assert "~/.claude/scripts/agy-run.py" in ask
 
 
 def test_qwen_resolves_commands_dependency_without_scripts_mcp_or_cicd():
@@ -386,4 +388,9 @@ def test_public_help_names_every_harness_capability_and_its_prerequisites():
     overview = help_text.split("`/cpp:init` selects", 1)[1].split("independently", 1)[0]
     for label in ("Codex", "Qwen", "Gemma", "Antigravity", "Copilot"):
         assert label in overview, label
-    assert "Codex and Copilot need commands and scripts" in help_text
+    assert "Codex, Antigravity and Copilot need commands and scripts" in help_text
+    assert "Qwen and Gemma need commands" in help_text
+    for cap in ("codex", "antigravity", "copilot"):
+        assert set(receipt.CAPABILITY_DEPENDENCIES[cap]) == {"commands", "scripts"}, cap
+    for cap in ("qwen", "gemma"):
+        assert receipt.CAPABILITY_DEPENDENCIES[cap] == ("commands",), cap

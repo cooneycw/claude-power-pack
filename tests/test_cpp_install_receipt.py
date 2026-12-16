@@ -749,3 +749,35 @@ def test_status_drift_selection_skips_a_supported_agy_absence(tmp_path, skills, 
         cwd=project, env=dict(env, CPP_DIR=str(ROOT)), capture_output=True, text=True, timeout=30,
     )
     assert f"AGY_SELECTED={selected}" in result.stdout, result.stdout + result.stderr
+
+
+def _write_preset(project, preset, steps, env):
+    return subprocess.run(  # binary-guard: allow explicit --revision bypasses git
+        [sys.executable, str(HELPER), "write", "--project-dir", str(project), "--revision", REVISION,
+         "--preset", str(preset), "--profile", "Standard", "--offered-steps", json.dumps([s["step"] for s in steps])],
+        input=json.dumps(steps), env=env, capture_output=True, text=True, timeout=30,
+    )
+
+
+def test_preset_8_without_the_scripts_step_cannot_complete(tmp_path):
+    """#2111 pass 2 (c): on a fresh host the scripts step is what installs ~/.claude/scripts/agy-run.py,
+    which /agy:ask and /agy:status run. A preset-8 install that never ran it is not complete."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    (bin_dir / "python3").symlink_to(sys.executable)
+    (bin_dir / "agy").write_text("#!/bin/sh\necho 1.5.30\n")
+    (bin_dir / "agy").chmod(0o755)
+    env = dict(os.environ, PATH=str(bin_dir))
+    agy_steps = [{"step": "agy-cli", "outcome": "already"}, {"step": "agy-skills", "outcome": "installed"},
+                 {"step": "agy-global-rules", "outcome": "installed"}]
+    project = tmp_path / "fresh"
+    write = _write_preset(project, 8, BASE_STEPS + agy_steps, env)
+    assert write.returncode == 0, write.stdout + write.stderr
+    receipt = json.loads((project / ".claude/cpp-install.json").read_text())
+    assert "scripts" not in {row["step"] for row in receipt["steps"] if row["outcome"] in {"installed", "already"}}
+    summary = run(project, "summary")
+    assert summary.returncode != 0 and "CPP Installation Complete" not in summary.stdout, summary.stdout
+    done = tmp_path / "with-scripts"
+    assert _write_preset(done, 8, BASE_STEPS + SCRIPT_STEPS + agy_steps, env).returncode == 0
+    complete = run(done, "summary")
+    assert complete.returncode == 0 and "CPP Installation Complete" in complete.stdout, complete.stdout

@@ -192,7 +192,7 @@ Offer the historical tier names as quick-start presets that preselect choices:
 | 5 | Codex | commands, scripts, mcp, cicd, codex, extras |
 | 6 | Local Qwen | commands, qwen, extras |
 | 7 | Local Gemma | commands, gemma, extras |
-| 8 | Antigravity | commands, antigravity, extras |
+| 8 | Antigravity | commands, scripts, antigravity, extras |
 | 9 | Copilot | commands, scripts, copilot, extras |
 
 The Codex preset preserves its historical contents, including CI/CD. A custom
