@@ -632,12 +632,14 @@ def test_the_pre_2111_reader_is_bounded(tmp_path, mutation):
 
 
 def test_a_current_receipt_missing_its_cli_observation_is_incomplete(tmp_path):
+    """Every other required step is recorded, so agy-cli is the sole incomplete row (#2111 pass 4)."""
     steps = [{"step": s, "outcome": "installed", "exit_code": 0}
-             for s in ("commands", "stash-guard", "agy-skills", "agy-global-rules")]
+             for s in ("commands", "stash-guard", "scripts", "permission-profile", "agy-skills", "agy-global-rules")]
     project = tmp_path / "project"
     write = run(project, "write", "--capabilities", '["antigravity"]', "--profile", "Standard", data=steps)
     assert write.returncode == 0, write.stdout + write.stderr
     rows = {r["step"]: r["outcome"] for r in json.loads((project / ".claude/cpp-install.json").read_text())["steps"]}
+    assert [s for s, o in rows.items() if o not in {"installed", "already"}] == ["agy-cli"], rows
     assert rows["agy-cli"] == "unverified"
     result = run(project, "status")
     assert result.returncode == 1 and "CPP_INSTALL_RECEIPT: receipt incomplete" in result.stdout
@@ -805,10 +807,12 @@ def test_preset_8_without_the_scripts_step_cannot_complete(tmp_path):
     agy_steps = [{"step": "agy-cli", "outcome": "already"}, {"step": "agy-skills", "outcome": "installed"},
                  {"step": "agy-global-rules", "outcome": "installed"}]
     project = tmp_path / "fresh"
-    write = _write_preset(project, 8, BASE_STEPS + agy_steps, env)
+    profile_only = [{"step": "permission-profile", "outcome": "installed"}]
+    write = _write_preset(project, 8, BASE_STEPS + profile_only + agy_steps, env)
     assert write.returncode == 0, write.stdout + write.stderr
     receipt = json.loads((project / ".claude/cpp-install.json").read_text())
-    assert "scripts" not in {row["step"] for row in receipt["steps"] if row["outcome"] in {"installed", "already"}}
+    incomplete = [r["step"] for r in receipt["steps"] if r["outcome"] not in {"installed", "already"}]
+    assert incomplete == ["scripts"], f"scripts must be the sole missing step (#2111 pass 4): {incomplete}"
     summary = run(project, "summary")
     assert summary.returncode != 0 and "CPP Installation Complete" not in summary.stdout, summary.stdout
     done = tmp_path / "with-scripts"
@@ -854,9 +858,18 @@ def test_a_writer_marker_on_a_schema_1_or_with_another_value_is_refused(tmp_path
                            dict(os.environ)).returncode == 0
     data = json.loads((project / ".claude/cpp-install.json").read_text())
     module.validate(json.loads(json.dumps(data)))
-    for bad in ({**data, "writer": "1999"}, {**data, "schema": 1, "writer": data["writer"]}):
-        with pytest.raises(ValueError):
-            module.validate(bad)
+    with pytest.raises(ValueError, match="writer marker"):
+        module.validate({**data, "writer": "1999"})
+    # A GENUINE schema-1 tier receipt, valid as written, refused only for carrying the marker.
+    tier = tmp_path / "tier"
+    assert run(tier, "write", "--tier", "1", "--profile", "not-selected",
+               data=[{"step": "commands", "outcome": "installed"},
+                     {"step": "stash-guard", "outcome": "already"}]).returncode == 0
+    legacy = json.loads((tier / ".claude/cpp-install.json").read_text())
+    assert legacy["schema"] == 1 and "writer" not in legacy
+    module.validate(json.loads(json.dumps(legacy)))
+    with pytest.raises(ValueError, match="writer marker"):
+        module.validate({**legacy, "writer": module.RECEIPT_WRITER})
 
 
 @pytest.mark.skipif(shutil.which("bash") is None or shutil.which("git") is None, reason="bash and git required")
