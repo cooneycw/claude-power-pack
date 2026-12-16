@@ -1210,8 +1210,22 @@ for script in "$CPP_DIR"/scripts/*; do
     *) SEAM_FAILED=$((SEAM_FAILED + 1)) ;;
   esac
 done
+# The runners the /agy:* and /copilot:* commands call must resolve to THIS checkout; the seam
+# skips an existing link, so a stale or dangling one would otherwise pass as installed (#2111).
+for runner in agy-run.py copilot-run.py; do
+  link="$HOME/.claude/scripts/$runner"
+  { [ -L "$link" ] || [ "$SEAM_DEFERRED" -eq 0 ]; } || continue
+  if [ "$(readlink -f "$link" 2>/dev/null)" != "$(readlink -f "$CPP_DIR/scripts/$runner")" ]; then
+    echo "  WARNING: ~/.claude/scripts/$runner does not resolve to this checkout (stale, dangling or missing)"
+    SEAM_FAILED=$((SEAM_FAILED + 1))
+  fi
+done
 echo "→ Helper scripts: $SEAM_OK linked/skipped, $SEAM_DEFERRED deferred, $SEAM_FAILED failed/preserved conflicts"
-[ "$SEAM_FAILED" -gt 0 ] && echo "  WARNING: $SEAM_FAILED script(s) failed or were preserved as conflicts; see diagnostics. Treat these paths as unavailable."
+# The block's exit status is its verdict (#2111): 0 when every helper is in place, 1 on any failure.
+if [ "$SEAM_FAILED" -gt 0 ]; then
+  echo "  WARNING: $SEAM_FAILED script(s) failed or were preserved as conflicts; see diagnostics. Treat these paths as unavailable."
+  exit 1
+fi
 
 # NO HOOKS ARE INSTALLED HERE (issue #1206). CPP used to copy
 # .claude/hooks.json into every initialised project. Claude Code never loads
