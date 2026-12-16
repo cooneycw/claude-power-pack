@@ -28,7 +28,11 @@ Searched with `git grep -ln "antigravity_mcp\|agy_mcp\|mcp-drift.py --antigravit
 
 ## AGY CLI and the empty file
 
-On 2026-12-16, `agy` 1.5.31 run with `--version` or `--help` in an empty HOME created no `~/.gemini` at all. Whether an interactive or headless session start creates the empty file the owner saw is not confirmed. That needs a signed-in session, and this run made no live model call.
+Measured by the orchestrator (kyle-cli-helper_v4) with the pinned `agy` 1.5.30, in a fresh HOME with no model call (https://github.com/cooneycw/claude-power-pack/issues/2112#issuecomment-7773428880):
+- On first use, `agy agents` creates `~/.gemini/config/mcp_config.json` as a 0-byte file, mode 0644.
+- An existing `{}` is left byte-identical, and an existing 0-byte file stays 0 bytes.
+
+This replaces this record's earlier "not confirmed". It shows the empty file is agy's own default. The 0644 stub is the case behind the pass-1 HIGH fix: a merge into it writes at most 0600.
 
 ## Review pass 1 fixes
 
