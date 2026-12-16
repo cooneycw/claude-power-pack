@@ -58,6 +58,9 @@ Searched with `git grep -ln "cpp-install-receipt.py\|cpp-harness-probe\|cpp-inst
 | Reader: executable Antigravity walkthrough (`docs/measurements/antigravity-walkthrough-1894.md`) | tested against real output - `tests/test_antigravity_docs_1894.py` (4 passed) runs its blocks, which now observe `agy-cli` |
 | Reader: Codex skill generator and parity check (bundles the changed `cpp/help.md`; `scripts/codex-skill-sync.py` excludes `cpp/init.md`) | tested against real output - re-attributed in `controls/antigravity-skill-build/codex-baseline.json`; `tests/test_antigravity_codex_parity.py` passed. It is no evidence for the generated init procedures (an earlier version of this row said it bundled both documents, which was wrong) |
 | Reader: AGY command-skill builder (`lib/antigravity_commands.py` packages `cpp/init`; `cpp/help` falls under the unavailable `cpp` family, so it is not AGY-packaged) | tested against real output - `tests/test_antigravity_command_skills.py` builds the real changed `cpp/init` into its package (36 passed) |
+| Reader: `scripts/flow-helpers-install.sh` (verifies the bundled helpers against the generated `SHA256SUMS`, which changed with `agy-run.py`) | tested against real output - `tests/test_flow_helpers_install.py` (89 passed) installs the real bundle and checks its sums |
+| Reader: full Step 3c consumers `tests/test_cpp_init_verdicts.py` and `tests/test_mcp_json_override.py` | tested against real output - 81 passed with the host's `agy` made unreachable (`tests.isolated_env.path_without`), so the changed Step 3c probe runs hermetically |
+| Reader: `tests/test_cpp_init_consent.py` (reads the changed consent fixture) | tested against real output - 44 passed |
 | Reader: `scripts/host-surface-check.py` (reads the new `HOST-SURFACE` declarations and derives the scripts reachable from init) | tested against real output - `make host-surface-check` reports all 26 reachable scripts declared; at HEAD before the fix it failed with `agy-run.py` and `copilot-run.py` undeclared |
 | Reader: `scripts/host-surface-observe.py` (consumes that population and the declarations) | tested against real output - the observer ran with no UNCLASSIFIED member. It observes the probe's name-only `detect copilot` and `copilot-endpoint`. The two runners are classified as escaping via their CLI child (`agy`, `claude`); the vendor-running detections (`detect agy` and the other CLIs' `--version`) are left to their own tests, not observed |
 | Reader: Qwen command-skill builder (`lib/qwen_commands.py` packages `cpp/init`) | tested against real output - `tests/test_qwen_command_skills.py` builds the real changed document (11 passed) |
@@ -100,3 +103,21 @@ Each fix carries its red/green in its commit message.
 - M5 (staged Git/Make) is recorded as not run, as in the Tool discovery row.
 - LOWs: the relative agy path, the hermetic walkthrough, and the two reader
   rows above.
+
+## Pass 4 fixes (escalated pass 4: 1 HIGH, 8 MEDIUM, 5 LOW; the owner held v16.0.1 for #2111)
+
+Each fix carries its red/green in its commit message.
+- HIGH: test fixtures keep CI's staged git through `tests.isolated_env.ISOLATED_PATH`. A CI-shaped PATH test shows the writer resolves the revision only when the staged git is present.
+- MEDIUM (1): the AGY and Copilot blocks fail closed without an explicit probe verdict.
+- MEDIUM (2): by the approved design, an absent receipt judges the shared HOME whenever CPP ownership evidence exists there.
+- MEDIUM (3): harness lines let a status row refine only a present CLI.
+- MEDIUM (4): tier receipts refuse the #2111 steps.
+- MEDIUM (5): the contradicted-absent control case requires the writer's "found the harness" message.
+- MEDIUM (8): the scripts prerequisite is tested through init's own Scripts Execution fence.
+- MEDIUM (6) and (7) remain in #2120, by Codex's own reading. The fail-closed fix for (1) does not make them trivial: (6) needs a consent question before Step 3c, and (7) needs a present-agy Step 7 round trip.
+- LOWs:
+  - negatives isolated to their named condition;
+  - older Step 3c tests made hermetic;
+  - the reader rows above;
+  - the baseline reasons corrected.
+- The relative-PATH and walkthrough LOWs were already fixed in the pass-3 round.
