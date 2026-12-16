@@ -138,3 +138,11 @@ Pass 5 found 1 HIGH, 8 MEDIUM and 7 LOW. Every round since pass 3 had produced n
   - the GOOD absent control checks that absence was persisted;
   - the in-scope LOWs.
 - **Still deferred:** M5 (staged Git/Make, recorded as not run) and #2120's (6) and (7), by Codex's own reading.
+
+## Advisory fresh-eyes review (Antigravity, unattested)
+
+The orchestrator ran `/agy:code_review` at 0bb99747. It is advisory, not a receipt. The orchestrator agreed with its three MEDIUMs and two LOWs, all in the narrowed scope, and each is fixed with red/green in 1018cd26:
+- **M1, the Copilot endpoint:** the verdict takes exactly one whole line, and an unknown verdict records `unverified` without running the runner.
+- **M2, the runner links:** they use `readlink -e` and require executability.
+- **M3, a deferred scripts surface:** it reports deferred, not FAILED.
+- **The LOWs:** the agy-absent fixtures use the fixture bin alone, and the #1894 walkthrough uses the exact parse.
