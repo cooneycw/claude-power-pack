@@ -608,8 +608,7 @@ def test_a_genuine_pre_2111_antigravity_receipt_still_reads_complete(tmp_path):
     assert "agy-cli" not in (project / ".claude/cpp-install.json").read_text()
 
 
-@pytest.mark.parametrize("mutation", ["offers-agy-status", "selects-copilot", "preset-8", "drops-agy-skills",
-                                      "carries-absent"])
+@pytest.mark.parametrize("mutation", ["offers-agy-status", "selects-copilot", "drops-agy-skills", "carries-absent"])
 def test_the_pre_2111_reader_is_bounded(tmp_path, mutation):
     """Only the agy-cli requirement is waived, and only for a receipt carrying nothing #2111 added."""
     data = json.loads(PRE_2111.read_text())
@@ -620,10 +619,6 @@ def test_the_pre_2111_reader_is_bounded(tmp_path, mutation):
     elif mutation == "selects-copilot":
         data["selected"]["requested"].append("copilot")
         data["selected"]["capabilities"].append("copilot")
-    elif mutation == "preset-8":
-        # A selection that is valid in every other respect: only the preset bound refuses it.
-        data["selected"].update(preset=8, requested=["commands", "antigravity", "extras"],
-                                capabilities=["commands", "antigravity", "extras"])
     elif mutation == "carries-absent":
         data["steps"][2]["outcome"] = "absent"
         data["steps"][2]["probe"] = "HARNESS_PROBE: absent agy"
@@ -907,3 +902,31 @@ def test_an_absent_claim_the_probe_cannot_check_says_so(tmp_path):
     assert row["outcome"] == "FAILED" and "probe" not in row
     assert "copilot-gateway recorded FAILED: the writer's probe could not check it" in write.stdout, write.stdout
     assert "found the harness" not in write.stdout
+
+
+def test_the_pre_2111_reader_refuses_a_preset_8_receipt_missing_only_agy_cli(tmp_path):
+    """#2111 pass 3 M6: start from a REAL preset-8 receipt with every prerequisite installed, drop the
+    writer marker (as a hand-made or pre-marker file would lack it) and remove only agy-cli. The
+    selection itself stays valid, so only the preset bound in the historical reader refuses it."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    (bin_dir / "python3").symlink_to(sys.executable)
+    (bin_dir / "agy").write_text("#!/bin/sh\necho 1.5.30\n")
+    (bin_dir / "agy").chmod(0o755)
+    steps = BASE_STEPS + SCRIPT_STEPS + [{"step": "agy-cli", "outcome": "already"},
+                                         {"step": "agy-skills", "outcome": "installed"},
+                                         {"step": "agy-global-rules", "outcome": "installed"}]
+    project = tmp_path / "project"
+    assert _write_preset(project, 8, steps, dict(os.environ, PATH=str(bin_dir))).returncode == 0
+    path = project / ".claude/cpp-install.json"
+    data = json.loads(path.read_text())
+    assert data["selected"]["preset"] == 8 and "scripts" in data["selected"]["capabilities"]
+    del data["writer"]
+    data["offered_steps"].remove("agy-cli")
+    data["steps"] = [row for row in data["steps"] if row["step"] != "agy-cli"]
+    assert not {"agy-status", "copilot-gateway", "copilot-status"} & set(data["offered_steps"]), \
+        "precondition: nothing else #2111 added remains, so only the preset bound can refuse it"
+    path.write_text(json.dumps(data))
+    result = run(project, "status")
+    assert result.returncode == 1
+    assert "unreadable or invalid receipt" in result.stdout, result.stdout
