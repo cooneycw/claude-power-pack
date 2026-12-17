@@ -527,6 +527,12 @@
    "count": 1
   },
   {
+   "slug": "bash-0082-harness-impl",
+   "needle": "\"${IMPL[@]}\" \\",
+   "kind": "bash-line",
+   "count": 1
+  },
+  {
    "slug": "bash-0083",
    "needle": "--passes 2 --accepted 3 --rejected 1 --deferred 0 \\",
    "kind": "bash-line",
@@ -1856,6 +1862,7 @@
   "bash-0152": "#1850 G3-1 owner ruling: /flow:auto's marker-file refusal hand-off withdrawn as an accepted limitation; a missing worktree-remove.sh now STOPs; /flow:merge keeps the hand-off",
   "bash-0005": "Owner-approved #1857 plan: /flow:auto renumbered to seven steps (retired Step 5 removed, Steps 8 and 9 folded into Step 7); the same line now names the new step number; replaced by bash-0005-renumbered; original baseline retained.",
   "bash-0051": "Owner-approved #1857 plan: /flow:auto renumbered to seven steps (retired Step 5 removed, Steps 8 and 9 folded into Step 7); the same line now names the new step number; replaced by bash-0051-renumbered; original baseline retained.",
-  "bash-0122": "Owner-approved #1857 plan: /flow:auto renumbered to seven steps (retired Step 5 removed, Steps 8 and 9 folded into Step 7); the same line now names the new step number; replaced by bash-0122-renumbered; original baseline retained."
+  "bash-0122": "Owner-approved #1857 plan: /flow:auto renumbered to seven steps (retired Step 5 removed, Steps 8 and 9 folded into Step 7); the same line now names the new step number; replaced by bash-0122-renumbered; original baseline retained.",
+  "bash-0082": "Owner-approved #2115 plan: /flow:auto Step 5.1d derives IMPL across AGY, Codex, and Claude active session identities instead of hardcoding --implementer-session-id; replaced by bash-0082-harness-impl; original baseline retained."
  }
 }
