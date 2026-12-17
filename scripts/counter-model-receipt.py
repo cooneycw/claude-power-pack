@@ -4618,8 +4618,10 @@ def cmd_rollout_model(args: argparse.Namespace) -> int:
 
 
 def _extract_error_message(obj: object) -> str | None:
-    if isinstance(obj, str) and obj.strip():
-        return " ".join(obj.split())
+    if isinstance(obj, str):
+        cleaned = " ".join(obj.replace("\u2028", " ").replace("\u2029", " ").split())
+        if cleaned:
+            return cleaned
     if isinstance(obj, dict):
         for key in ("message", "error", "detail"):
             nested = _extract_error_message(obj.get(key))
@@ -4631,10 +4633,14 @@ def _extract_error_message(obj: object) -> str | None:
 def extract_codex_stream_errors(
     exec_text: str, *, max_items: int = 20, max_chars: int = 4096
 ) -> list[str]:
-    """Extract bounded top-level structured error messages from a Codex JSONL stream (#2117)."""
+    """Extract bounded top-level structured error messages from a Codex JSONL stream (#2117).
+
+    Splits strictly on ``\\n`` (matching ``_strict_records``) so valid JSON string
+    literals containing U+2028 or U+2029 are never broken across pseudo-lines.
+    """
     seen: dict[str, None] = {}
-    for raw_line in exec_text.splitlines():
-        line = raw_line.strip()
+    for raw_line in exec_text.split("\n"):
+        line = raw_line.strip("\r \t")
         if not line:
             continue
         try:
@@ -4672,55 +4678,151 @@ def extract_codex_stream_errors(
     return out
 
 
-def cmd_stream_thread(args: argparse.Namespace) -> int:
-    """Print the unique top-level Codex thread_id from one --json exec stream (#2117)."""
+_ASK_KNOWN_FILES = (".codex-ask-owner", "answer.txt", "stream.jsonl", "stderr.txt", "exit")
+
+
+def _read_regular_capture_file(path: Path, label: str) -> tuple[str | None, str | None]:
+    """Read an optional regular non-symlink capture file without following symlinks or FIFOs."""
     try:
-        exec_text = args.exec_log.read_text(encoding="utf-8")
-    except (OSError, UnicodeError) as exc:
-        print(
-            f"counter-model-receipt: cannot read exec log {args.exec_log}: {exc}",
-            file=sys.stderr,
-        )
-        return EXIT_INVALID
-    records, error = _strict_records(exec_text)
-    if error:
-        print(f"counter-model-receipt: exec log {args.exec_log}: {error}", file=sys.stderr)
-        return EXIT_INVALID
-    thread_id, error = _codex_stream_thread(records)
-    if error or not thread_id:
-        print(f"counter-model-receipt: exec log {args.exec_log}: {error}", file=sys.stderr)
-        return EXIT_INVALID
-    if any(ch.isspace() or not ch.isprintable() for ch in thread_id):
-        print(
-            f"counter-model-receipt: exec log {args.exec_log}: invalid thread_id whitespace",
-            file=sys.stderr,
-        )
-        return EXIT_INVALID
-    print(thread_id)
-    return EXIT_OK
+        st = os.lstat(path)
+    except FileNotFoundError:
+        return None, None
+    except OSError as exc:
+        return None, f"cannot stat capture file {label}: {exc.strerror or exc}"
+    if stat.S_ISLNK(st.st_mode) or not stat.S_ISREG(st.st_mode):
+        return None, f"refusing non-regular or symlinked capture file {label}"
+    try:
+        return path.read_text(encoding="utf-8", errors="replace"), None
+    except OSError as exc:
+        return None, f"cannot read capture file {label}: {exc.strerror or exc}"
 
 
-def cmd_stream_errors(args: argparse.Namespace) -> int:
-    """Print bounded structured JSONL errors and bounded stderr lines for a failed run (#2117)."""
-    if args.exec_log is not None and args.exec_log.is_file() and not args.exec_log.is_symlink():
+def cmd_codex_ask_relay(args: argparse.Namespace) -> int:
+    """Validate an owned `/codex:ask` capture directory, relay its attributed result, and clean up (#2117)."""
+    home_raw = os.environ.get("HOME", "").strip()
+    if not home_raw:
+        print("ERROR: HOME is unset or missing", file=sys.stderr)
+        return EXIT_INVALID
+    home_dir = Path(home_raw)
+    ask_root = home_dir / ".cache" / "cpp-codex-ask"
+    ask_dir: Path = args.ask_dir
+    try:
+        root_st = os.lstat(ask_root)
+        dir_st = os.lstat(ask_dir)
+    except OSError:
+        print("ERROR: ASK_DIR is missing or not an owned codex-ask capture directory", file=sys.stderr)
+        return EXIT_INVALID
+    if (
+        not stat.S_ISDIR(root_st.st_mode)
+        or stat.S_ISLNK(dir_st.st_mode)
+        or not stat.S_ISDIR(dir_st.st_mode)
+    ):
+        print("ERROR: ASK_DIR is missing or not an owned codex-ask capture directory", file=sys.stderr)
+        return EXIT_INVALID
+    try:
+        if ask_dir.parent.resolve(strict=True) != ask_root.resolve(strict=True):
+            print("ERROR: ASK_DIR is missing or not an owned codex-ask capture directory", file=sys.stderr)
+            return EXIT_INVALID
+    except OSError:
+        print("ERROR: ASK_DIR is missing or not an owned codex-ask capture directory", file=sys.stderr)
+        return EXIT_INVALID
+    owner_marker = ask_dir / ".codex-ask-owner"
+    try:
+        owner_st = os.lstat(owner_marker)
+    except OSError:
+        print("ERROR: ASK_DIR is missing or not an owned codex-ask capture directory", file=sys.stderr)
+        return EXIT_INVALID
+    if stat.S_ISLNK(owner_st.st_mode) or not stat.S_ISREG(owner_st.st_mode):
+        print("ERROR: ASK_DIR is missing or not an owned codex-ask capture directory", file=sys.stderr)
+        return EXIT_INVALID
+
+    for name in ("exit", "stream.jsonl", "stderr.txt", "answer.txt"):
+        candidate = ask_dir / name
         try:
-            exec_text = args.exec_log.read_text(encoding="utf-8", errors="replace")
-        except OSError:
-            exec_text = ""
-        for msg in extract_codex_stream_errors(exec_text):
-            print(f"stream error: {msg}")
-    if args.stderr is not None and args.stderr.is_file() and not args.stderr.is_symlink():
+            cst = os.lstat(candidate)
+        except FileNotFoundError:
+            continue
+        except OSError as exc:
+            print(f"ERROR: cannot inspect capture file {name}: {exc.strerror or exc}", file=sys.stderr)
+            return EXIT_INVALID
+        if stat.S_ISLNK(cst.st_mode):
+            print(f"ERROR: refusing symlinked capture file {name}", file=sys.stderr)
+            return EXIT_INVALID
+        if not stat.S_ISREG(cst.st_mode):
+            print(f"ERROR: refusing non-regular capture file {name}", file=sys.stderr)
+            return EXIT_INVALID
+
+    def _clean_capture() -> None:
+        for fname in _ASK_KNOWN_FILES:
+            fpath = ask_dir / fname
+            try:
+                fst = os.lstat(fpath)
+                if not stat.S_ISLNK(fst.st_mode) and stat.S_ISREG(fst.st_mode):
+                    fpath.unlink()
+            except OSError:
+                pass
         try:
-            err_text = args.stderr.read_text(encoding="utf-8", errors="replace")
+            ask_dir.rmdir()
         except OSError:
-            err_text = ""
-        used = 0
-        for idx, line in enumerate(err_text.splitlines()):
-            if idx >= 40 or used >= 4096:
-                break
-            clipped = line[: max(0, 4096 - used)]
-            print(clipped)
-            used += len(clipped) + 1
+            pass
+
+    exit_text, exit_err = _read_regular_capture_file(ask_dir / "exit", "exit")
+    stream_text, stream_err = _read_regular_capture_file(ask_dir / "stream.jsonl", "stream.jsonl")
+    stderr_text, stderr_err = _read_regular_capture_file(ask_dir / "stderr.txt", "stderr.txt")
+    answer_text, answer_err = _read_regular_capture_file(ask_dir / "answer.txt", "answer.txt")
+
+    read_errors = [err for err in (exit_err, stream_err, stderr_err, answer_err) if err is not None]
+    raw_exit = (exit_text or "").strip()
+    codex_exit = int(raw_exit) if raw_exit and raw_exit.isascii() and raw_exit.isdigit() else 1
+
+    if codex_exit != 0 or read_errors or answer_text is None:
+        fail_code = codex_exit if (codex_exit != 0 and 1 <= codex_exit <= 125) else EXIT_INVALID
+        if codex_exit != 0:
+            print(f"ERROR: Codex exited {codex_exit}", file=sys.stderr)
+        elif read_errors:
+            print("ERROR: failed to read codex-ask capture artifacts", file=sys.stderr)
+        else:
+            print("ERROR: Codex exited 0 without producing answer.txt", file=sys.stderr)
+        for rerr in read_errors:
+            print(f"capture error: {rerr}", file=sys.stderr)
+        if stream_text:
+            for msg in extract_codex_stream_errors(stream_text):
+                print(f"stream error: {msg}", file=sys.stderr)
+        if stderr_text:
+            used = 0
+            for idx, line in enumerate(stderr_text.split("\n")):
+                line_clean = line.rstrip("\r")
+                if idx == 0 and not line_clean and stderr_text == "":
+                    break
+                if idx >= 40 or used >= 4096:
+                    break
+                if line_clean or idx < len(stderr_text.split("\n")) - 1:
+                    clipped = line_clean[: max(0, 4096 - used)]
+                    print(clipped, file=sys.stderr)
+                    used += len(clipped) + 1
+        _clean_capture()
+        return fail_code
+
+    thread_id = ""
+    model = ""
+    if stream_text is not None:
+        records, rec_err = _strict_records(stream_text)
+        if not rec_err:
+            tid, tid_err = _codex_stream_thread(records)
+            if not tid_err and tid and not any(ch.isspace() or not ch.isprintable() for ch in tid):
+                thread_id = tid
+                sessions_dir = args.sessions_dir or _default_codex_sessions_dir()
+                derived, _ev, m_err = _derive_codex_from_thread(
+                    thread_id, sessions_dir, "reviewer"
+                )
+                if not m_err and isinstance(derived, str):
+                    model = derived
+
+    print(f"CODEX_ASK_THREAD={thread_id}")
+    print(f"===== Codex ({model or 'model unverified'}) answer =====")
+    if answer_text:
+        sys.stdout.write(answer_text if answer_text.endswith("\n") else answer_text + "\n")
+    _clean_capture()
     return EXIT_OK
 
 
@@ -4969,20 +5071,13 @@ def main(argv: list[str] | None = None) -> int:
     rm.add_argument("--role", default="reviewer")
     rm.set_defaults(func=cmd_rollout_model)
 
-    st = sub.add_parser(
-        "stream-thread",
-        help="print the unique top-level Codex thread_id from one --json exec stream (#2117)",
+    relay = sub.add_parser(
+        "codex-ask-relay",
+        help="validate an owned /codex:ask capture directory, relay attributed output, and clean up (#2117)",
     )
-    st.add_argument("--exec-log", type=Path, required=True)
-    st.set_defaults(func=cmd_stream_thread)
-
-    se = sub.add_parser(
-        "stream-errors",
-        help="print bounded structured JSONL errors and bounded stderr diagnostics (#2117)",
-    )
-    se.add_argument("--exec-log", type=Path)
-    se.add_argument("--stderr", type=Path)
-    se.set_defaults(func=cmd_stream_errors)
+    relay.add_argument("--ask-dir", type=Path, required=True)
+    relay.add_argument("--sessions-dir", type=Path)
+    relay.set_defaults(func=cmd_codex_ask_relay)
 
     args = ap.parse_args(argv)
     impl_kinds = _role_selector_kinds(registry, "implementer")

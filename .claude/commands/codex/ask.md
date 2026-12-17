@@ -1,6 +1,6 @@
 ---
 description: Delegate a read-only question to Codex and relay its answer - read-only by default, network opt-in on explicit request
-allowed-tools: Bash(codex:*), Bash(python3 -I ~/.claude/scripts/counter-model-receipt.py:*), Bash(mkdir:*), Bash(mktemp:*), Bash(cat:*), Bash(rm:*), Bash(rmdir:*), Bash(test:*), Bash(command -v codex), Read
+allowed-tools: Bash(codex:*), Bash(python3 -I ~/.claude/scripts/counter-model-receipt.py codex-ask-relay:*), Bash(mkdir:*), Bash(mktemp:*), Bash(rm:*), Bash(rmdir:*), Bash(test:*), Bash(command -v codex), Read
 ---
 
 # Codex Ask: Delegate a Read-Only Question to Codex
@@ -40,8 +40,8 @@ If `QUESTION` is empty, ask the user before running anything. Use `/codex:status
 ### Step 2: Ask Codex
 
 Allocate a private capture directory (`$ASK_DIR`) under `$HOME/.cache/cpp-codex-ask`
-(`0700`, outside `/tmp` and target workspaces), write `.codex-ask-owner`, and retain
-file descriptor `9` for `exit` before launching Codex:
+(`0700`, outside `/tmp` and target workspaces), write `.codex-ask-owner`, retain
+descriptor `9` for `exit`, and terminate option parsing with `--`:
 
 ```bash
 umask 077
@@ -52,16 +52,16 @@ mkdir -p -m 700 "$HOME/.cache/cpp-codex-ask" && ASK_DIR=$(mktemp -d "$HOME/.cach
 : > "$ASK_DIR/.codex-ask-owner"; exec 9> "$ASK_DIR/exit"
 printf 'CODEX_ASK_DIR=%s\n' "$ASK_DIR"
 
+RC=0
 codex exec --json --sandbox read-only --color never --skip-git-repo-check \
-    --output-last-message "$ASK_DIR/answer.txt" "$QUESTION" \
-    < /dev/null > "$ASK_DIR/stream.jsonl" 2> "$ASK_DIR/stderr.txt" 9>&-
-
-printf '%s\n' "$?" >&9; exec 9>&-
+    --output-last-message "$ASK_DIR/answer.txt" -- "$QUESTION" \
+    < /dev/null > "$ASK_DIR/stream.jsonl" 2> "$ASK_DIR/stderr.txt" 9>&- || RC=$?
+printf '%s\n' "$RC" >&9; exec 9>&-
 ```
 
 Flags: `--json` writes structured events (`thread.started`, errors) to `stream.jsonl`;
 `--sandbox read-only` forbids writes; `--output-last-message` captures only the final
-answer; `--skip-git-repo-check` and `--color never` keep runs portable and ANSI-free.
+answer; `--` prevents option-shaped prompts from triggering CLI flags.
 
 ### Step 3: Relay the answer
 
@@ -69,6 +69,21 @@ Pass `ASK_DIR` (from the same shell or printed `CODEX_ASK_DIR=`):
 
 ```bash
 die() { echo "ERROR: $1" >&2; exit 1; }
+CODEX_DIR="${CODEX_HOME:-${HOME:-}/.codex}"
+for cand in "${HOME:+$HOME/.claude/scripts/counter-model-receipt.py}" \
+    "${CLAUDE_PLUGIN_ROOT:+${CLAUDE_PLUGIN_ROOT}/scripts/counter-model-receipt.py}"; do
+    if [ -n "$cand" ] && [ -f "$cand" ]; then
+        exec 3>&1
+        _rc=0
+        _err=$(python3 -I "$cand" codex-ask-relay \
+            --ask-dir "${ASK_DIR:-}" --sessions-dir "$CODEX_DIR/sessions" 2>&1 1>&3) || _rc=$?
+        exec 3>&-
+        [ "$_rc" -eq 0 ] && exit 0
+        case "$_err" in *"invalid choice"*) continue ;; esac
+        printf '%s\n' "$_err" >&2
+        exit "$_rc"
+    fi
+done
 ASK_DIR="${ASK_DIR%/}"
 ASK_ROOT_REAL=""; ASK_PARENT_REAL=""
 [ -n "${HOME:-}" ] && [ -d "$HOME/.cache/cpp-codex-ask" ] && \
@@ -80,51 +95,33 @@ ASK_ROOT_REAL=""; ASK_PARENT_REAL=""
     || die "ASK_DIR is missing or not an owned codex-ask capture directory"
 for _f in exit stream.jsonl stderr.txt answer.txt; do
     [ ! -L "$ASK_DIR/$_f" ] || die "refusing symlinked capture file $_f"
+    [ ! -e "$ASK_DIR/$_f" ] || [ -f "$ASK_DIR/$_f" ] || die "refusing non-regular capture file $_f"
 done
 CODEX_EXIT=""
 [ -s "$ASK_DIR/exit" ] && IFS= read -r CODEX_EXIT < "$ASK_DIR/exit" || true
 case "$CODEX_EXIT" in ''|*[!0-9]*) CODEX_EXIT=1 ;; esac
-CODEX_DIR="${CODEX_HOME:-$HOME/.codex}"
-CM_RECEIPT=""
-for cand in "$HOME/.claude/scripts/counter-model-receipt.py" \
-    "${CLAUDE_PLUGIN_ROOT:+${CLAUDE_PLUGIN_ROOT}/scripts/counter-model-receipt.py}"; do
-    if [ -n "$cand" ] && [ -f "$cand" ]; then CM_RECEIPT="$cand"; break; fi
-done
 clean_ask() {
     rm -f -- "$ASK_DIR/.codex-ask-owner" "$ASK_DIR/answer.txt" \
         "$ASK_DIR/stream.jsonl" "$ASK_DIR/stderr.txt" "$ASK_DIR/exit"
     rmdir -- "$ASK_DIR" 2>/dev/null || true
 }
-if [ "$CODEX_EXIT" -ne 0 ]; then
+if [ "$CODEX_EXIT" -ne 0 ] || [ ! -f "$ASK_DIR/answer.txt" ]; then
+    _code="$CODEX_EXIT"; [ "$_code" -eq 0 ] && _code=1
     echo "ERROR: Codex exited ${CODEX_EXIT}" >&2
-    if [ -n "$CM_RECEIPT" ]; then
-        python3 -I "$CM_RECEIPT" stream-errors \
-            --exec-log "$ASK_DIR/stream.jsonl" --stderr "$ASK_DIR/stderr.txt" >&2 || true
-    else
-        _n=0
-        if [ -s "$ASK_DIR/stream.jsonl" ]; then
-            while IFS= read -r _l && [ "$_n" -lt 40 ]; do
-                case "$_l" in *'"error"'*|*'"turn.failed"'*) printf '%s\n' "$_l" >&2; _n=$((_n+1)) ;; esac
-            done < "$ASK_DIR/stream.jsonl"
-        fi
-        if [ -s "$ASK_DIR/stderr.txt" ]; then
-            while IFS= read -r _l && [ "$_n" -lt 80 ]; do printf '%s\n' "$_l" >&2; _n=$((_n+1)); done < "$ASK_DIR/stderr.txt"
-        fi
+    _n=0
+    if [ -s "$ASK_DIR/stream.jsonl" ]; then
+        while IFS= read -r _l && [ "$_n" -lt 40 ]; do
+            case "$_l" in *'"error"'*|*'"turn.failed"'*) printf '%s\n' "$_l" >&2; _n=$((_n+1)) ;; esac
+        done < "$ASK_DIR/stream.jsonl"
     fi
-    clean_ask
-    exit "$CODEX_EXIT"
+    if [ -s "$ASK_DIR/stderr.txt" ]; then
+        while IFS= read -r _l && [ "$_n" -lt 80 ]; do printf '%s\n' "$_l" >&2; _n=$((_n+1)); done < "$ASK_DIR/stderr.txt"
+    fi
+    clean_ask; exit "$_code"
 fi
-THREAD_ID=""; MODEL=""
-if [ -n "$CM_RECEIPT" ]; then
-    THREAD_ID=$(python3 -I "$CM_RECEIPT" stream-thread \
-        --exec-log "$ASK_DIR/stream.jsonl" 2>/dev/null) || THREAD_ID=""
-    MODEL=$(python3 -I "$CM_RECEIPT" rollout-model \
-        --exec-log "$ASK_DIR/stream.jsonl" --sessions-dir "$CODEX_DIR/sessions" 2>/dev/null) \
-        || MODEL=""
-fi
-printf 'CODEX_ASK_THREAD=%s\n' "$THREAD_ID"
-echo "===== Codex (${MODEL:-model unverified}) answer ====="
-[ -f "$ASK_DIR/answer.txt" ] && cat "$ASK_DIR/answer.txt"
+printf 'CODEX_ASK_THREAD=\n'
+echo "===== Codex (model unverified) answer ====="
+while IFS= read -r _l || [ -n "$_l" ]; do printf '%s\n' "$_l"; done < "$ASK_DIR/answer.txt"
 clean_ask
 ```
 
@@ -139,12 +136,12 @@ Adjust Step 2 when requested, then run Step 3 with the printed `CODEX_ASK_DIR`:
 
 - **Different model / reasoning effort:** add `-m <model>` or `-c model_reasoning_effort=high`.
   `$CODEX_HOME/config.toml` is only one layer below profiles and overrides, so Step 3
-  derives the answering model from this run's thread via `rollout-model` (#1400) -
+  derives the answering model from this run's thread via `codex-ask-relay` (#1400) -
   **never pick the newest rollout** across concurrent sessions. Invalid `-m` names
-  exit **1** and surface through `stream-errors`.
+  exit **1** and surface structured diagnostics.
 - **Different directory / inline context / images:** add `-C <DIR>`, include paths in
   `QUESTION`, or pass `-i <FILE>`.
-- **Piped file or stdin context:**
+- **File or stdin context** (redirect directly so an unreadable `$CONTEXT_FILE` fails closed):
   ```bash
   umask 077
   die() { echo "ERROR: $1" >&2; exit 1; }
@@ -153,9 +150,11 @@ Adjust Step 2 when requested, then run Step 3 with the printed `CODEX_ASK_DIR`:
   [ -n "$ASK_DIR" ] && [ -d "$ASK_DIR" ] || die "capture dir allocation failed"
   : > "$ASK_DIR/.codex-ask-owner"; exec 9> "$ASK_DIR/exit"
   printf 'CODEX_ASK_DIR=%s\n' "$ASK_DIR"
-  cat "$CONTEXT_FILE" | codex exec --json --sandbox read-only --color never --skip-git-repo-check \
-      -o "$ASK_DIR/answer.txt" "$QUESTION" > "$ASK_DIR/stream.jsonl" 2> "$ASK_DIR/stderr.txt" 9>&-
-  printf '%s\n' "$?" >&9; exec 9>&-
+  RC=0
+  { codex exec --json --sandbox read-only --color never --skip-git-repo-check \
+      -o "$ASK_DIR/answer.txt" -- "$QUESTION" < "$CONTEXT_FILE"; } \
+      > "$ASK_DIR/stream.jsonl" 2> "$ASK_DIR/stderr.txt" 9>&- || RC=$?
+  printf '%s\n' "$RC" >&9; exec 9>&-
   ```
 - **Follow-up on the same thread:** pass non-empty `CODEX_ASK_THREAD` (`$THREAD_ID`)
   explicitly (never `--last`; keep `--sandbox`/`--color` before `resume`):
@@ -168,17 +167,18 @@ Adjust Step 2 when requested, then run Step 3 with the printed `CODEX_ASK_DIR`:
   [ -n "$ASK_DIR" ] && [ -d "$ASK_DIR" ] || die "capture dir allocation failed"
   : > "$ASK_DIR/.codex-ask-owner"; exec 9> "$ASK_DIR/exit"
   printf 'CODEX_ASK_DIR=%s\n' "$ASK_DIR"
+  RC=0
   codex exec --sandbox read-only --color never --skip-git-repo-check resume --json \
-      -o "$ASK_DIR/answer.txt" "$THREAD_ID" "$QUESTION" \
-      < /dev/null > "$ASK_DIR/stream.jsonl" 2> "$ASK_DIR/stderr.txt" 9>&-
-  printf '%s\n' "$?" >&9; exec 9>&-
+      -o "$ASK_DIR/answer.txt" -- "$THREAD_ID" "$QUESTION" \
+      < /dev/null > "$ASK_DIR/stream.jsonl" 2> "$ASK_DIR/stderr.txt" 9>&- || RC=$?
+  printf '%s\n' "$RC" >&9; exec 9>&-
   ```
 - **Network access (explicit user request only - state granted risks):** read-only
   blocks shell network access (the model endpoint itself stays reachable). Network
   enables remote code fetch, exfiltration, and prompt-injection execution; prefer
-  isolated `workspace-write` scoped to a scratch `-C` with `/tmp` and `$TMPDIR`
-  excluded so `$ASK_DIR` and host temp dirs remain outside writable roots (avoid
-  `danger-full-access` unless the user insists):
+  isolated `workspace-write` scoped to a scratch `-C` with configured `writable_roots`
+  cleared and `/tmp` + `$TMPDIR` excluded so `$ASK_DIR` stays outside writable roots
+  (avoid `danger-full-access` unless the user insists):
   ```bash
   umask 077
   die() { echo "ERROR: $1" >&2; exit 1; }
@@ -192,14 +192,16 @@ Adjust Step 2 when requested, then run Step 3 with the printed `CODEX_ASK_DIR`:
   fi
   : > "$ASK_DIR/.codex-ask-owner"; exec 9> "$ASK_DIR/exit"
   printf 'CODEX_ASK_DIR=%s\n' "$ASK_DIR"
+  RC=0
   codex exec --json --sandbox workspace-write \
       -c sandbox_workspace_write.network_access=true \
+      -c 'sandbox_workspace_write.writable_roots=[]' \
       -c sandbox_workspace_write.exclude_tmpdir_env_var=true \
       -c sandbox_workspace_write.exclude_slash_tmp=true \
       --color never --skip-git-repo-check -C "$WORK_DIR" \
-      -o "$ASK_DIR/answer.txt" "$QUESTION" \
-      < /dev/null > "$ASK_DIR/stream.jsonl" 2> "$ASK_DIR/stderr.txt" 9>&-
-  printf '%s\n' "$?" >&9; exec 9>&-
+      -o "$ASK_DIR/answer.txt" -- "$QUESTION" \
+      < /dev/null > "$ASK_DIR/stream.jsonl" 2> "$ASK_DIR/stderr.txt" 9>&- || RC=$?
+  printf '%s\n' "$RC" >&9; exec 9>&-
   rm -rf -- "$WORK_DIR"
   ```
 
@@ -216,10 +218,10 @@ mkdir -p -m 700 "$HOME/.cache/cpp-codex-ask" && ASK_DIR=$(mktemp -d "$HOME/.cach
 [ -n "$ASK_DIR" ] && [ -d "$ASK_DIR" ] || die "capture dir allocation failed"
 : > "$ASK_DIR/.codex-ask-owner"; exec 9> "$ASK_DIR/exit"
 printf 'CODEX_ASK_DIR=%s\n' "$ASK_DIR"
-(codex exec --json --sandbox read-only --color never --skip-git-repo-check \
-    --output-last-message "$ASK_DIR/answer.txt" "$QUESTION" \
-    < /dev/null > "$ASK_DIR/stream.jsonl" 2> "$ASK_DIR/stderr.txt" 9>&-; \
-    printf '%s\n' "$?" >&9; exec 9>&-)
+(RC=0; codex exec --json --sandbox read-only --color never --skip-git-repo-check \
+    --output-last-message "$ASK_DIR/answer.txt" -- "$QUESTION" \
+    < /dev/null > "$ASK_DIR/stream.jsonl" 2> "$ASK_DIR/stderr.txt" 9>&- || RC=$?; \
+    printf '%s\n' "$RC" >&9; exec 9>&-)
 exec 9>&-
 ```
 
