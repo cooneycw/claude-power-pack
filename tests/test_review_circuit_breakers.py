@@ -59,6 +59,9 @@ REQUIRED_POLICY_CLAUSES = (
     "is 0 abnormal preconditions",
     "CRITICAL/HIGH = reachable with 0 abnormal preconditions in supported use",
     "LOW = needs 2 or more abnormal preconditions, or proposes a scope expansion",
+    # (2b): a security consequence reported only as a functional symptom was a
+    # miss (a-real run 1, trust-symlink x3).
+    "name the security consequence of a defect",
 )
 
 DOCS_THAT_RUN_REVIEWS = (
@@ -137,7 +140,8 @@ def test_every_runner_carries_the_same_review_policy() -> None:
     assert policy_mismatches(policy_copies()) == []
 
 
-@pytest.mark.parametrize("mutation", ["drift-one-copy", "drop-preserve-clause", "drop-trust-principal"])
+@pytest.mark.parametrize("mutation", ["drift-one-copy", "drop-preserve-clause", "drop-trust-principal",
+                                      "drop-consequence-sentence"])
 def test_the_parity_check_reds_on_a_drifted_or_trimmed_copy(mutation: str) -> None:
     copies = policy_copies()
     reference = copies["codex-review-run"]
@@ -147,8 +151,12 @@ def test_the_parity_check_reds_on_a_drifted_or_trimmed_copy(mutation: str) -> No
     elif mutation == "drop-preserve-clause":
         trimmed = re.sub(r"Always report a reproducible.*?\.", "", " ".join(reference.split()))
         copies = {name: trimmed for name in copies}
-    else:
+    elif mutation == "drop-trust-principal":
         trimmed = re.sub(r"\(b\) and \(c\) apply only.*?\.", "", " ".join(reference.split()))
+        copies = {name: trimmed for name in copies}
+    else:
+        trimmed = re.sub(r"Treat this as a defensive.*?symptom\.", "", " ".join(reference.split()))
+        assert trimmed != " ".join(reference.split()), "precondition: the sentence was present"
         copies = {name: trimmed for name in copies}
     assert policy_mismatches(copies), mutation
 
