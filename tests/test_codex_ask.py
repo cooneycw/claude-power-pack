@@ -304,7 +304,13 @@ def _evaluate_shell_expr(expr_unquoted: str) -> tuple[bool, bool]:
     first_branch_guards = False
     for b_idx, branch in enumerate(or_branches):
         guarded_in_chain = False
-        for raw_part in branch.split("&&"):
+        b_stripped = branch.strip()
+        raw_parts = (
+            _atomic_terms_from_and_part(b_stripped)
+            if (b_stripped.startswith("[[") and b_stripped.endswith("]]"))
+            else branch.split("&&")
+        )
+        for raw_part in raw_parts:
             for term in _atomic_terms_from_and_part(raw_part):
                 if _POSITIVE_NONEMPTY_PREDICATE_RE.match(term):
                     guarded_in_chain = True
@@ -2441,11 +2447,12 @@ def prov_two_commit_fixture(
     fix_env = _isolated_no_fetch_git_env(init_disposable_repository(fix_repo))
     if not _extract_commit_inputs_batch(ROOT, "HEAD", fix_repo):
         return None
+    orig_check_md = (ROOT / ".claude/commands/flow/check.md").read_text(encoding="utf-8")
     _replace_regular_fixture_file(
         fix_repo, "scripts/counter-model-receipt.py", "#!/usr/bin/env python3\n# fixture v1\n", 0o755
     )
     _replace_regular_fixture_file(
-        fix_repo, ".claude/commands/flow/check.md", "---\ndescription: v1\n---\n# Check v1\n", 0o644
+        fix_repo, ".claude/commands/flow/check.md", orig_check_md + "\n<!-- fixture v1 -->\n", 0o644
     )
     subprocess.run(["git", "-C", str(fix_repo), "add", "."], env=fix_env, check=True)
     subprocess.run(["git", "-C", str(fix_repo), "commit", "-qm", "v1"], env=fix_env, check=True)
@@ -2457,7 +2464,7 @@ def prov_two_commit_fixture(
         fix_repo, "scripts/counter-model-receipt.py", "#!/usr/bin/env python3\n# fixture v2\n", 0o755
     )
     _replace_regular_fixture_file(
-        fix_repo, ".claude/commands/flow/check.md", "---\ndescription: v2\n---\n# Check v2\n", 0o644
+        fix_repo, ".claude/commands/flow/check.md", orig_check_md + "\n<!-- fixture v2 -->\n", 0o644
     )
     subprocess.run(
         [
