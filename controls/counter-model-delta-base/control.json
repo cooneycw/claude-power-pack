@@ -1,0 +1,41 @@
+{
+  "gate": "scripts/counter-model-receipt.py",
+  "invocation": [
+    "python3",
+    "controls/counter-model-delta-base/run-case.py",
+    "{case}",
+    "{gate}"
+  ],
+  "good_exit": 0,
+  "good_signal": "^CM_DELTA_BASE: GOOD$",
+  "detect_signal": "^CM_DELTA_BASE: BAD$",
+  "unavailable_signal": "^CM_DELTA_BASE: unavailable",
+  "limits": "Offline contract control for #2137 delta (--since) review-base scope enforcement in scripts/counter-model-receipt.py. Exercises the real receipt writer, validate --required, and finish/CI enrolment against a two-commit feature branch off origin/main using one shared AGY implementer transcript and one shared Codex reviewer rollout + exec stream: a delta-base (--since C1) write claiming --scope full is refused with zero receipts emitted, whereas the exact same review re-bound to origin/main is accepted, and a delta-base write with --scope unverified plus an honest skip reason is accepted.",
+  "cases": [
+    {
+      "name": "good-default-base-full-scope",
+      "input": "cases/good-default-base-full-scope",
+      "expect": "GOOD"
+    },
+    {
+      "name": "good-delta-base-honest-skip",
+      "input": "cases/good-delta-base-honest-skip",
+      "expect": "GOOD"
+    },
+    {
+      "name": "bad-delta-base-full-scope",
+      "input": "cases/bad-delta-base-full-scope",
+      "expect": "BAD",
+      "expected_exit": 1
+    }
+  ],
+  "anchors": [
+    {
+      "kind": "historical",
+      "sha": "8770aa8ffff741703758c88a23aee6ebfbe76f36",
+      "origin": "scripts/counter-model-receipt.py",
+      "path": "anchors/pre-2137-counter-model-receipt.py",
+      "sha256": "f43f50146ae8f9551569aacaa94a60037a8dbbcdfbbfa8063106a3f01d5c2a26"
+    }
+  ]
+}

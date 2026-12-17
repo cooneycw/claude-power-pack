@@ -33,6 +33,7 @@ Schemas 1-4 retain historical shape validation, without a corpus migration.
 #: NEGATIVE-CONTROL: controls/counter-model-required-review
 #: NEGATIVE-CONTROL: controls/counter-model-honest-labels
 #: NEGATIVE-CONTROL: controls/counter-model-facts
+#: NEGATIVE-CONTROL: controls/counter-model-delta-base
 #: NEGATIVE-CONTROL: controls/counter-model-facts-fetch
 #: NEGATIVE-CONTROL: controls/counter-model-gateway
 #: NEGATIVE-CONTROL: controls/counter-model-adapter
@@ -2451,6 +2452,23 @@ def gateway_claim(receipt: dict) -> bool:
           and receipt["reviewed_artifact"].get("method") == "read-only-snapshot")
 
 
+def _delta_scope_problems(receipt: dict) -> list[str]:
+    """Refuse full-scope claims bound to a delta (--since) review base (#2137)."""
+    artifact = receipt.get("reviewed_artifact")
+    if not isinstance(artifact, dict) or "review_delta" not in artifact:
+        return []
+    flag = artifact["review_delta"]
+    if type(flag) is not bool:
+        return ["required review: reviewed_artifact.review_delta must be a boolean"]
+    if flag and receipt.get("scope") == "full":
+        base_sha = artifact.get("base_sha", "<unknown>")
+        return [
+            f"required review refuses scope=full on a delta (--since) review base "
+            f"(base_sha {base_sha} is not the default-branch merge-base)"
+        ]
+    return []
+
+
 def required_review_problems(receipt: dict) -> list[str]:
     """Contextual enrolment policy; standalone historical shape is unchanged."""
     limitation_problems = review_limitation_problems(receipt)
@@ -2458,6 +2476,9 @@ def required_review_problems(receipt: dict) -> list[str]:
         return limitation_problems
     if receipt.get("status") != "ran":
         return []
+    delta_problems = _delta_scope_problems(receipt)
+    if delta_problems:
+        return delta_problems
     if gateway_claim(receipt) or any(
             isinstance(receipt.get(f"{role}_evidence"), dict)
             and receipt[f"{role}_evidence"].get("kind") == "rollout_facts"
@@ -2516,13 +2537,69 @@ def cmd_review_tree(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
-def _git_artifact(base_ref: str, target_ref: str = "HEAD") -> tuple[dict, bytes]:
+def _default_branch_merge_base(target: str) -> str:
+    """Resolve merge-base(<default-branch>, target) for delta-base detection (#2137)."""
+    sym = subprocess.run(
+        ["git", "symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    default_ref: str | None = None
+    if sym.returncode == 0 and sym.stdout.strip():
+        default_ref = sym.stdout.strip()
+    elif sym.returncode not in (0, 1):
+        raise EvidenceUnknown("default-branch symbolic-ref could not be read")
+    else:
+        for candidate in (
+            "refs/remotes/origin/main",
+            "refs/remotes/origin/master",
+            "refs/heads/main",
+            "refs/heads/master",
+        ):
+            present = subprocess.run(
+                ["git", "show-ref", "--verify", "--quiet", candidate],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            if present.returncode == 0:
+                default_ref = candidate
+                break
+            if present.returncode != 1:
+                raise EvidenceUnknown(f"default-branch reference {candidate} could not be read")
+    if default_ref is None:
+        raise EvidenceUnknown(
+            "cannot determine default-branch merge-base for delta check "
+            "(expected origin/HEAD, origin/main, origin/master, main, or master)"
+        )
+    mb = subprocess.run(
+        ["git", "merge-base", default_ref, target],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    merge_base_sha = mb.stdout.strip()
+    if mb.returncode != 0 or not re.fullmatch(r"[0-9a-f]{40}", merge_base_sha):
+        raise EvidenceUnknown(
+            f"cannot compute default-branch merge-base between {default_ref} and {target}"
+        )
+    return merge_base_sha
+
+
+def _git_artifact(
+    base_ref: str, target_ref: str = "HEAD", *, require_default_branch: bool = True
+) -> tuple[dict, bytes]:
     def git(*argv: str) -> bytes:
         return subprocess.check_output(["git", *argv], stderr=subprocess.PIPE)
 
     target = git("rev-parse", "--verify", f"{target_ref}^{{commit}}").decode().strip()
     base = git("rev-parse", "--verify", f"{base_ref}^{{commit}}").decode().strip()
     merge_base = git("merge-base", base, target).decode().strip()
+    review_delta: bool | None = None
+    if require_default_branch:
+        default_merge_base = _default_branch_merge_base(target)
+        review_delta = merge_base != default_merge_base
     # Fixed flags make the exact artifact independent of host git presentation
     # config (external diff, colour, prefixes, quotePath and rename detection).
     patch = git(
@@ -2543,12 +2620,14 @@ def _git_artifact(base_ref: str, target_ref: str = "HEAD") -> tuple[dict, bytes]
         target,
         "--",
     )
-    binding = {
+    binding: dict[str, object] = {
         "target_head": target,
         "base_sha": base,
         "merge_base": merge_base,
         "patch_sha256": hashlib.sha256(patch).hexdigest(),
     }
+    if review_delta is not None:
+        binding["review_delta"] = review_delta
     return binding, patch
 
 
@@ -3085,6 +3164,8 @@ def _validate_adapters(receipt: dict, source: str, implementers: list[str], revi
         method = ("read-only-snapshot" if gateway else "runtime-head"
                   if receipt.get("scope") == "full" else "captured-patch")
         require(artifact.get("method") == method, "reviewed artifact method disagrees with review scope")
+        for delta_problem in _delta_scope_problems(receipt):
+            require(False, delta_problem)
         if gateway and isinstance(reviewer_evidence, dict):
             require(receipt.get("scope") == "full", "gateway snapshot review requires full scope")
             require(artifact.get("snapshot_sha256") == reviewer_evidence.get("snapshot_sha256"),
@@ -4222,7 +4303,7 @@ def cmd_review_patch(args: argparse.Namespace) -> int:
         if dirty:
             raise EvidenceRefused("commit the issue's implementation checkpoint "
                                   "before producing a receipt-bound review patch")
-        _, patch = _git_artifact(args.base, args.head or "HEAD")
+        _, patch = _git_artifact(args.base, args.head or "HEAD", require_default_branch=False)
     except (EvidenceUnknown, EvidenceRefused, OSError, subprocess.SubprocessError) as exc:
         _evidence_error(exc)
         return EXIT_INVALID
