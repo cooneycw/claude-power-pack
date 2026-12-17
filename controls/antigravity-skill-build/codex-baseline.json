@@ -1753,11 +1753,11 @@
         420
       ],
       "candidate": [
-        "ff4796512aeeb9d2ba3dcaeb51e667e6c3128992cf88c32e25f8b158bc01c1a0",
+        "1da532fe4c26f71fe02ac2c22d6fceefc82bc0652dba90f749dc0671a4b260dc",
         420
       ],
-      "source_commit": "71faf6e1833c8002c3875f135d5208bf331f63d1",
-      "reason": "#2136 Codex final-pass fixes: reviewer limit on every verdict, clean re-review counts, escalation flags, evidence-procedure pass rules"
+      "source_commit": "0efb88285510d0c381ff08f94f0a4f29d7a9aebd",
+      "reason": "CPP #2115 Pass-1 fixes: active-harness selector in flow/auto.md Step 5.1d and PID-1/ps ancestor walk + empty-AGY-var isolation in flow-worktree-claim.sh."
     },
     "flow-auto/scripts/SHA256SUMS": {
       "baseline": [
@@ -1765,11 +1765,11 @@
         420
       ],
       "candidate": [
-        "4aa13a586e18386c6b55e15a0af0effd12b3d0f2e24df43100813c09eb6873d5",
+        "fc61611579b10ba5d021b81b13313d4008bbb6d5a6c0737742f611acf575929f",
         420
       ],
-      "source_commit": "41dff1a0a6b4c0e443d30a0776ee9883f01f2438",
-      "reason": "#2136 Codex final-pass fixes: reviewer limit on every verdict, clean re-review counts, escalation flags, evidence-procedure pass rules"
+      "source_commit": "0efb88285510d0c381ff08f94f0a4f29d7a9aebd",
+      "reason": "CPP #2115 Pass-1 fixes: active-harness selector in flow/auto.md Step 5.1d and PID-1/ps ancestor walk + empty-AGY-var isolation in flow-worktree-claim.sh."
     },
     "flow-auto/scripts/codex-child-env.sh": {
       "baseline": null,
@@ -1855,11 +1855,35 @@
         493
       ],
       "candidate": [
-        "905c4b6c4359104f1cd45e87458d4e80d1bdcffc0ca07cfe5469d61e8295611a",
+        "de1fa13f9842702b027c4f701e56598835fe9715f0728460688f4c3e1d3616ba",
         493
       ],
-      "source_commit": "315b7ca427c21ffd12a3825c26e37876384e5678",
-      "reason": "R3e #1877 optional closing-text provenance validation changes the bundled flow-plan-record helper and its manifest. Exact input-byte attribution only; the historical member population, pins, generator and parser remain unchanged."
+      "source_commit": "0a049f86daac796385e95d46aee8e705014e0559",
+      "reason": "CPP #2115: AGY session identity in flow helpers and AGY review/receipt instructions in flow/auto.md and flow/finish.md."
+    },
+    "flow-auto/scripts/flow-preflight.py": {
+      "baseline": [
+        "7f19b3a4e171180dced1742d54be8e09f6399d82bdcfba611c5ded634e00a0f3",
+        493
+      ],
+      "candidate": [
+        "1d9f3990508b40f405f006da39795d763bde25bf68eaf08077f8362b6c75dc9b",
+        493
+      ],
+      "source_commit": "0a049f86daac796385e95d46aee8e705014e0559",
+      "reason": "CPP #2115: AGY session identity in flow helpers and AGY review/receipt instructions in flow/auto.md and flow/finish.md."
+    },
+    "flow-auto/scripts/flow-worktree-claim.sh": {
+      "baseline": [
+        "f19d52a9e3479545df31cc371f356f06b03583df404659396cf43b51f13f4629",
+        493
+      ],
+      "candidate": [
+        "6365312eb060bda76fa9969eed6a00a70642858bc71412476d02f25b28a56309",
+        493
+      ],
+      "source_commit": "0efb88285510d0c381ff08f94f0a4f29d7a9aebd",
+      "reason": "CPP #2115 Pass-1 fixes: active-harness selector in flow/auto.md Step 5.1d and PID-1/ps ancestor walk + empty-AGY-var isolation in flow-worktree-claim.sh."
     },
     "flow-auto/scripts/gate-tmp.sh": {
       "baseline": null,
@@ -2038,11 +2062,11 @@
         420
       ],
       "candidate": [
-        "aab62fe8922e807b04f0f702b2716a5b595fcd1f17e25a876677d6e7f3c157b9",
+        "8906991e8da8b688cca1d5bd92ae65b7355ab7fd44d07b1d8bb587ea29f50bf9",
         420
       ],
-      "source_commit": "263fe826d3207ad55ab12c0d11539cf70c898412",
-      "reason": "CPP #2065 merge origin/main (8d8f6724): preserve #2057 AGY and #2065 Copilot entries in flow-driver-capability.sh and derived SHA256SUMS"
+      "source_commit": "0efb88285510d0c381ff08f94f0a4f29d7a9aebd",
+      "reason": "CPP #2115 Pass-1 fixes: active-harness selector in flow/auto.md Step 5.1d and PID-1/ps ancestor walk + empty-AGY-var isolation in flow-worktree-claim.sh."
     },
     "flow-cleanup/scripts/flow-driver-capability.sh": {
       "baseline": [
@@ -2079,6 +2103,18 @@
       ],
       "source_commit": "5e0a8ab7cc790f01f383790f1f969c6f7d9ed9cb",
       "reason": "Re-attribute #2057 wave helpers after -- end-of-options fix"
+    },
+    "flow-cleanup/scripts/flow-worktree-claim.sh": {
+      "baseline": [
+        "f19d52a9e3479545df31cc371f356f06b03583df404659396cf43b51f13f4629",
+        493
+      ],
+      "candidate": [
+        "6365312eb060bda76fa9969eed6a00a70642858bc71412476d02f25b28a56309",
+        493
+      ],
+      "source_commit": "0efb88285510d0c381ff08f94f0a4f29d7a9aebd",
+      "reason": "CPP #2115 Pass-1 fixes: active-harness selector in flow/auto.md Step 5.1d and PID-1/ps ancestor walk + empty-AGY-var isolation in flow-worktree-claim.sh."
     },
     "flow-doctor/PROVENANCE.md": {
       "baseline": [
@@ -2215,11 +2251,11 @@
         420
       ],
       "candidate": [
-        "1b9f13cfd1d1b2fa089062e403268d79724a86cad1e74c8f48ea1fdaa5e92985",
+        "38e956fe20caf0e6daa6081a59b75cb22bca284ae9aa1d7131d3e61df03597d9",
         420
       ],
-      "source_commit": "b33b466c74a95649a22c866f70a0e56d81173175",
-      "reason": "issue #2111 pass 2: scripts/agy-run.py gained its HOST-SURFACE declaration (the bundled runner and its SHA256SUMS)"
+      "source_commit": "0efb88285510d0c381ff08f94f0a4f29d7a9aebd",
+      "reason": "CPP #2115 Pass-1 fixes: active-harness selector in flow/auto.md Step 5.1d and PID-1/ps ancestor walk + empty-AGY-var isolation in flow-worktree-claim.sh."
     },
     "flow-doctor/scripts/agy-run.py": {
       "baseline": null,
@@ -2268,6 +2304,30 @@
       ],
       "source_commit": "039b9c7695edcba19002e6f19c11cf525ad983cc",
       "reason": "Merge origin/main (8b681665, #2064) into #2061 preserving claude-run, agy-run, and qwen-run bundles (#2061)"
+    },
+    "flow-doctor/scripts/flow-preflight.py": {
+      "baseline": [
+        "7f19b3a4e171180dced1742d54be8e09f6399d82bdcfba611c5ded634e00a0f3",
+        493
+      ],
+      "candidate": [
+        "1d9f3990508b40f405f006da39795d763bde25bf68eaf08077f8362b6c75dc9b",
+        493
+      ],
+      "source_commit": "0a049f86daac796385e95d46aee8e705014e0559",
+      "reason": "CPP #2115: AGY session identity in flow helpers and AGY review/receipt instructions in flow/auto.md and flow/finish.md."
+    },
+    "flow-doctor/scripts/flow-worktree-claim.sh": {
+      "baseline": [
+        "f19d52a9e3479545df31cc371f356f06b03583df404659396cf43b51f13f4629",
+        493
+      ],
+      "candidate": [
+        "6365312eb060bda76fa9969eed6a00a70642858bc71412476d02f25b28a56309",
+        493
+      ],
+      "source_commit": "0efb88285510d0c381ff08f94f0a4f29d7a9aebd",
+      "reason": "CPP #2115 Pass-1 fixes: active-harness selector in flow/auto.md Step 5.1d and PID-1/ps ancestor walk + empty-AGY-var isolation in flow-worktree-claim.sh."
     },
     "flow-doctor/scripts/qwen-run.py": {
       "baseline": null,
@@ -2388,6 +2448,18 @@
       ],
       "source_commit": "2ad81ca8b263098a33aff472dd26cd3a1315d6cb",
       "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
+    },
+    "flow-finish/reference.md": {
+      "baseline": [
+        "443852d1b063cdfe796b3a174d51435a81509809b889ad4e30976e3112223ffd",
+        420
+      ],
+      "candidate": [
+        "f39899b9516e7221a5f24a17622b778040ec831d270382bfeeb2b87eb79b84de",
+        420
+      ],
+      "source_commit": "0a049f86daac796385e95d46aee8e705014e0559",
+      "reason": "CPP #2115: AGY session identity in flow helpers and AGY review/receipt instructions in flow/auto.md and flow/finish.md."
     },
     "flow-finish/scripts/SHA256SUMS": {
       "baseline": [
@@ -2548,11 +2620,11 @@
         420
       ],
       "candidate": [
-        "e0675c2a6670c7a88a53a8a0d1875978cb1d9980e3a93c0c54e936ab312fca29",
+        "cb172dc28007d6285a0b98e93da72869acb26ef52acfa0d6b7775afb18951425",
         420
       ],
-      "source_commit": "50fc5a1455b16fb2051de80c08d10de2489cf1f3",
-      "reason": "CPP #2065 merge origin/main (8d8f6724): preserve #2057 AGY and #2065 Copilot entries in flow-driver-capability.sh and derived SHA256SUMS"
+      "source_commit": "0efb88285510d0c381ff08f94f0a4f29d7a9aebd",
+      "reason": "CPP #2115 Pass-1 fixes: active-harness selector in flow/auto.md Step 5.1d and PID-1/ps ancestor walk + empty-AGY-var isolation in flow-worktree-claim.sh."
     },
     "flow-merge/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -2586,6 +2658,18 @@
       ],
       "source_commit": "7ab5c541f995750a5a3c5e622f8ad19078759130",
       "reason": "Approved #2048 AFTER-gate fixes F1-F3: gate-tmp.sh required in gate mode only; unmanaged no-python path restored; checksum rows derive from the same Make build."
+    },
+    "flow-merge/scripts/flow-worktree-claim.sh": {
+      "baseline": [
+        "f19d52a9e3479545df31cc371f356f06b03583df404659396cf43b51f13f4629",
+        493
+      ],
+      "candidate": [
+        "6365312eb060bda76fa9969eed6a00a70642858bc71412476d02f25b28a56309",
+        493
+      ],
+      "source_commit": "0efb88285510d0c381ff08f94f0a4f29d7a9aebd",
+      "reason": "CPP #2115 Pass-1 fixes: active-harness selector in flow/auto.md Step 5.1d and PID-1/ps ancestor walk + empty-AGY-var isolation in flow-worktree-claim.sh."
     },
     "flow-merge/scripts/gate-tmp.sh": {
       "baseline": null,
@@ -2824,11 +2908,11 @@
         420
       ],
       "candidate": [
-        "775d30a95d480dc8e4435c85ef501df9604fcdaa5df6096a461ee9596d406562",
+        "d913a28095bc71ff05ab94912cc41a66bb4b0d0fcc067ef1ed0d74b189eebffd",
         420
       ],
-      "source_commit": "b33b466c74a95649a22c866f70a0e56d81173175",
-      "reason": "issue #2111 pass 2: scripts/agy-run.py gained its HOST-SURFACE declaration (the bundled runner and its SHA256SUMS)"
+      "source_commit": "0a049f86daac796385e95d46aee8e705014e0559",
+      "reason": "CPP #2115: AGY session identity in flow helpers and AGY review/receipt instructions in flow/auto.md and flow/finish.md."
     },
     "flow-repair/scripts/agy-run.py": {
       "baseline": null,
@@ -2896,6 +2980,18 @@
       "source_commit": "039b9c7695edcba19002e6f19c11cf525ad983cc",
       "reason": "Merge origin/main (8b681665, #2064) into #2061 preserving claude-run, agy-run, and qwen-run bundles (#2061)"
     },
+    "flow-repair/scripts/flow-preflight.py": {
+      "baseline": [
+        "7f19b3a4e171180dced1742d54be8e09f6399d82bdcfba611c5ded634e00a0f3",
+        493
+      ],
+      "candidate": [
+        "1d9f3990508b40f405f006da39795d763bde25bf68eaf08077f8362b6c75dc9b",
+        493
+      ],
+      "source_commit": "0a049f86daac796385e95d46aee8e705014e0559",
+      "reason": "CPP #2115: AGY session identity in flow helpers and AGY review/receipt instructions in flow/auto.md and flow/finish.md."
+    },
     "flow-repair/scripts/flow-worktree-guard.sh": {
       "baseline": null,
       "candidate": [
@@ -2923,6 +3019,42 @@
       "source_commit": "aa410a4f97ebdbcbf3769dab834f39b46c60124d",
       "reason": "Pass 6 unconditional sys.path.insert(0) in qwen-run.py (#2079)"
     },
+    "flow-start/scripts/SHA256SUMS": {
+      "baseline": [
+        "9538f5dd8fd0ac00fbef2f216e90929789e91d674831c6bb0b3f7ed2389124ff",
+        420
+      ],
+      "candidate": [
+        "34bbacc94a86eae43d142afa1682b344bb3b016b2eed601c19df218f2e0a2078",
+        420
+      ],
+      "source_commit": "0efb88285510d0c381ff08f94f0a4f29d7a9aebd",
+      "reason": "CPP #2115 Pass-1 fixes: active-harness selector in flow/auto.md Step 5.1d and PID-1/ps ancestor walk + empty-AGY-var isolation in flow-worktree-claim.sh."
+    },
+    "flow-start/scripts/flow-preflight.py": {
+      "baseline": [
+        "7f19b3a4e171180dced1742d54be8e09f6399d82bdcfba611c5ded634e00a0f3",
+        493
+      ],
+      "candidate": [
+        "1d9f3990508b40f405f006da39795d763bde25bf68eaf08077f8362b6c75dc9b",
+        493
+      ],
+      "source_commit": "0a049f86daac796385e95d46aee8e705014e0559",
+      "reason": "CPP #2115: AGY session identity in flow helpers and AGY review/receipt instructions in flow/auto.md and flow/finish.md."
+    },
+    "flow-start/scripts/flow-worktree-claim.sh": {
+      "baseline": [
+        "f19d52a9e3479545df31cc371f356f06b03583df404659396cf43b51f13f4629",
+        493
+      ],
+      "candidate": [
+        "6365312eb060bda76fa9969eed6a00a70642858bc71412476d02f25b28a56309",
+        493
+      ],
+      "source_commit": "0efb88285510d0c381ff08f94f0a4f29d7a9aebd",
+      "reason": "CPP #2115 Pass-1 fixes: active-harness selector in flow/auto.md Step 5.1d and PID-1/ps ancestor walk + empty-AGY-var isolation in flow-worktree-claim.sh."
+    },
     "flow-wave/reference.md": {
       "baseline": [
         "84b649bc16e9193b005522a38312421ea62aa783f9bb92278eb03e0c9e962892",
@@ -2941,11 +3073,11 @@
         420
       ],
       "candidate": [
-        "f38ad899b7609a9f1222ab0d3a3aa85a890da9bd28c1de2002c82855c0119c77",
+        "dabf1ffca721bd1f17cdea68ceacf751c127513f346361d17238ac78aa5cb1a3",
         420
       ],
-      "source_commit": "263fe826d3207ad55ab12c0d11539cf70c898412",
-      "reason": "CPP #2065 merge origin/main (8d8f6724): preserve #2057 AGY and #2065 Copilot entries in flow-driver-capability.sh and derived SHA256SUMS"
+      "source_commit": "0efb88285510d0c381ff08f94f0a4f29d7a9aebd",
+      "reason": "CPP #2115 Pass-1 fixes: active-harness selector in flow/auto.md Step 5.1d and PID-1/ps ancestor walk + empty-AGY-var isolation in flow-worktree-claim.sh."
     },
     "flow-wave/scripts/flow-driver-capability.sh": {
       "baseline": [
@@ -2982,6 +3114,18 @@
       ],
       "source_commit": "5e0a8ab7cc790f01f383790f1f969c6f7d9ed9cb",
       "reason": "Re-attribute #2057 wave helpers after -- end-of-options fix"
+    },
+    "flow-wave/scripts/flow-worktree-claim.sh": {
+      "baseline": [
+        "f19d52a9e3479545df31cc371f356f06b03583df404659396cf43b51f13f4629",
+        493
+      ],
+      "candidate": [
+        "6365312eb060bda76fa9969eed6a00a70642858bc71412476d02f25b28a56309",
+        493
+      ],
+      "source_commit": "0efb88285510d0c381ff08f94f0a4f29d7a9aebd",
+      "reason": "CPP #2115 Pass-1 fixes: active-harness selector in flow/auto.md Step 5.1d and PID-1/ps ancestor walk + empty-AGY-var isolation in flow-worktree-claim.sh."
     },
     "github-issue-create/docs/agents/issue-contract.md": {
       "baseline": [
@@ -3159,6 +3303,30 @@
       ],
       "source_commit": "200ec30ae07210a4e55f3e1afb566a2b123e0a92",
       "reason": "R3c #1926 adds scope-less conventional fix: and fix!: titles through one shared collection/rendering predicate. This extends R3b #1925 exact-commit receipt archive input evolution. Exact input-byte attribution only; pinned generator, parser, historical members and attribution row set remain unchanged."
+    },
+    "project-next/scripts/SHA256SUMS": {
+      "baseline": [
+        "65dfdedb1637696b4a2dc9aa243bf16ae2a05e6b5b9912bc3d2bed132bb8abe0",
+        420
+      ],
+      "candidate": [
+        "3f59959b2264252c2f4f874838cb5ca2904ef96277957022ae318e3293f1104f",
+        420
+      ],
+      "source_commit": "0a049f86daac796385e95d46aee8e705014e0559",
+      "reason": "CPP #2115: AGY session identity in flow helpers and AGY review/receipt instructions in flow/auto.md and flow/finish.md."
+    },
+    "project-next/scripts/flow-preflight.py": {
+      "baseline": [
+        "7f19b3a4e171180dced1742d54be8e09f6399d82bdcfba611c5ded634e00a0f3",
+        493
+      ],
+      "candidate": [
+        "1d9f3990508b40f405f006da39795d763bde25bf68eaf08077f8362b6c75dc9b",
+        493
+      ],
+      "source_commit": "0a049f86daac796385e95d46aee8e705014e0559",
+      "reason": "CPP #2115: AGY session identity in flow helpers and AGY review/receipt instructions in flow/auto.md and flow/finish.md."
     },
     "secrets-get/SKILL.md": {
       "baseline": [

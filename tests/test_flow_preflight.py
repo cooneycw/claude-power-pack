@@ -723,3 +723,46 @@ def test_invalid_only_managed_candidate_is_unknown(observer, monkeypatch, tmp_pa
     monkeypatch.setattr(module.shutil, "which", lambda name: None)
     monkeypatch.setattr(module, "run", lambda *argv: (0, "not a Python version\n", ""))
     assert module.python_check(Path(args.repo), home)["status"] == "unknown"
+
+
+def test_agy_auto_harness_resolves_host_engine_even_with_passive_codex_home(observer, monkeypatch, tmp_path):
+    """#2115 H1: AGY-only env (both pure conversation-ID-only and with passive CODEX_HOME) passes --harness auto."""
+    module, args, home, _ = observer
+    monkeypatch.delenv("CLAUDE_CODE_SESSION_ID", raising=False)
+    monkeypatch.delenv("CODEX_THREAD_ID", raising=False)
+    monkeypatch.delenv("CODEX_HOME", raising=False)
+    monkeypatch.delenv("ANTIGRAVITY_AGENT", raising=False)
+    monkeypatch.setenv("ANTIGRAVITY_CONVERSATION_ID", "1c5f7992-a5cf-4c87-9df7-b8522de5e371")
+
+    pure = module.engine_check("auto", None, home)
+    assert pure["status"] == "ok" and pure["evidence"]["harness"] == "agy"
+
+    monkeypatch.setenv("ANTIGRAVITY_AGENT", "1")
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path / "passive-codex-home"))
+
+    args.harness = "auto"
+    args.checks = module.CHECK_IDS
+    report, code = module.observe(args)
+    assert code == 0 and report["status"] == "ready"
+    assert module.validate_report(json.dumps(report), code, args.checks) == report
+    engine_obs = next(c for c in report["checks"] if c["id"] == "engine")
+    assert engine_obs["status"] == "ok" and engine_obs["evidence"]["harness"] == "agy"
+
+    explicit = module.engine_check("agy", None, home)
+    assert explicit["status"] == "ok" and explicit["evidence"]["harness"] == "agy"
+
+
+@pytest.mark.parametrize("bad_id", ["   ", "-leading-dash", "../escape", "has space", "a" * 65])
+def test_agy_ambiguous_or_invalid_conversation_id_stays_unknown(observer, monkeypatch, bad_id):
+    module, _, home, _ = observer
+    monkeypatch.delenv("CLAUDE_CODE_SESSION_ID", raising=False)
+    monkeypatch.delenv("CODEX_THREAD_ID", raising=False)
+    monkeypatch.setenv("ANTIGRAVITY_CONVERSATION_ID", bad_id)
+    assert module.engine_check("auto", None, home)["status"] == "unknown"
+
+    monkeypatch.setenv("ANTIGRAVITY_CONVERSATION_ID", "1c5f7992-a5cf-4c87-9df7-b8522de5e371")
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "claude-active")
+    assert module.engine_check("auto", None, home)["status"] == "unknown"
+    monkeypatch.delenv("CLAUDE_CODE_SESSION_ID")
+    monkeypatch.setenv("CODEX_THREAD_ID", "codex-active")
+    assert module.engine_check("auto", None, home)["status"] == "unknown"

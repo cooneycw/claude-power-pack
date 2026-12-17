@@ -526,13 +526,22 @@ def test_the_real_flow_auto_fixture_is_substantial_and_satisfied() -> None:
         "bash-0051": ("re-run Step 6.", "re-run Step 5."),
         "bash-0122": ("resume Step 7.", "resume Step 6."),
     }
+    harness_impl_retirements = {
+        "bash-0082": "bash-0082-harness-impl",
+    }
     assert set(retirements) == {
         "bash-0195", "bash-0201", *marker_retirements, *relay_retirements, *run_verb_retirements,
-        *withdrawal_retirements, *renumber_retirements,
+        *withdrawal_retirements, *renumber_retirements, *harness_impl_retirements,
     }
     mapping = dict(steps)
     raw = json.loads((root / behavior.COMMAND_STEP_FIXTURES[_STEP_DOC]).read_text())
     entries = {item["slug"]: item for item in raw["obligations"]}
+    for slug, replacement in harness_impl_retirements.items():
+        reason = retirements.pop(slug)
+        assert "#2115" in reason and f"replaced by {replacement};" in reason, reason
+        assert "original baseline retained" in reason
+        assert entries[replacement]["kind"] == "bash-line"
+        assert "IMPL" in mapping[replacement]
     for slug, test_file in relay_retirements.items():
         reason = retirements.pop(slug)
         assert "#1848" in reason and test_file in reason, reason
