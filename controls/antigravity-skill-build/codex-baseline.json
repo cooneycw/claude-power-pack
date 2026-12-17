@@ -1769,7 +1769,7 @@
         420
       ],
       "reason": "#2117 guards unset/empty CLAUDE_PLUGIN_ROOT fallback expansions across commands and helpers",
-      "source_commit": "defa81fba0f98a95493f7c8ca3258042b2f6be9d"
+      "source_commit": "a5115e4475add34575613e9d131bd54a66b0aced"
     },
     "flow-auto/scripts/codex-child-env.sh": {
       "baseline": null,
@@ -1790,7 +1790,7 @@
         493
       ],
       "reason": "#2117 guards unset/empty CLAUDE_PLUGIN_ROOT fallback expansions across commands and helpers",
-      "source_commit": "defa81fba0f98a95493f7c8ca3258042b2f6be9d"
+      "source_commit": "a5115e4475add34575613e9d131bd54a66b0aced"
     },
     "flow-auto/scripts/codex-skill-sync.py": {
       "baseline": [
@@ -1847,7 +1847,7 @@
         493
       ],
       "reason": "#2117 guards unset/empty CLAUDE_PLUGIN_ROOT fallback expansions across commands and helpers",
-      "source_commit": "defa81fba0f98a95493f7c8ca3258042b2f6be9d"
+      "source_commit": "a5115e4475add34575613e9d131bd54a66b0aced"
     },
     "flow-auto/scripts/flow-plan-record.py": {
       "baseline": [
@@ -2012,7 +2012,7 @@
         420
       ],
       "reason": "#2117 guards unset/empty CLAUDE_PLUGIN_ROOT fallback expansions across commands and helpers",
-      "source_commit": "defa81fba0f98a95493f7c8ca3258042b2f6be9d"
+      "source_commit": "a5115e4475add34575613e9d131bd54a66b0aced"
     },
     "flow-check/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -2045,7 +2045,7 @@
         493
       ],
       "reason": "#2117 guards unset/empty CLAUDE_PLUGIN_ROOT fallback expansions across commands and helpers",
-      "source_commit": "defa81fba0f98a95493f7c8ca3258042b2f6be9d"
+      "source_commit": "a5115e4475add34575613e9d131bd54a66b0aced"
     },
     "flow-check/scripts/gate-tmp.sh": {
       "baseline": null,
@@ -2255,7 +2255,7 @@
         420
       ],
       "reason": "#2117 guards unset/empty CLAUDE_PLUGIN_ROOT fallback expansions across commands and helpers",
-      "source_commit": "defa81fba0f98a95493f7c8ca3258042b2f6be9d"
+      "source_commit": "a5115e4475add34575613e9d131bd54a66b0aced"
     },
     "flow-doctor/scripts/SHA256SUMS": {
       "baseline": [
@@ -2483,7 +2483,7 @@
         420
       ],
       "reason": "#2117 guards unset/empty CLAUDE_PLUGIN_ROOT fallback expansions across commands and helpers",
-      "source_commit": "defa81fba0f98a95493f7c8ca3258042b2f6be9d"
+      "source_commit": "a5115e4475add34575613e9d131bd54a66b0aced"
     },
     "flow-finish/scripts/codex-skill-sync.py": {
       "baseline": [
@@ -2528,7 +2528,7 @@
         493
       ],
       "reason": "#2117 guards unset/empty CLAUDE_PLUGIN_ROOT fallback expansions across commands and helpers",
-      "source_commit": "defa81fba0f98a95493f7c8ca3258042b2f6be9d"
+      "source_commit": "a5115e4475add34575613e9d131bd54a66b0aced"
     },
     "flow-finish/scripts/gate-tmp.sh": {
       "baseline": null,
@@ -2636,7 +2636,7 @@
         420
       ],
       "reason": "#2117 guards unset/empty CLAUDE_PLUGIN_ROOT fallback expansions across commands and helpers",
-      "source_commit": "defa81fba0f98a95493f7c8ca3258042b2f6be9d"
+      "source_commit": "a5115e4475add34575613e9d131bd54a66b0aced"
     },
     "flow-merge/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -2669,7 +2669,7 @@
         493
       ],
       "reason": "#2117 guards unset/empty CLAUDE_PLUGIN_ROOT fallback expansions across commands and helpers",
-      "source_commit": "defa81fba0f98a95493f7c8ca3258042b2f6be9d"
+      "source_commit": "a5115e4475add34575613e9d131bd54a66b0aced"
     },
     "flow-merge/scripts/flow-worktree-claim.sh": {
       "baseline": [
@@ -2912,7 +2912,7 @@
         420
       ],
       "reason": "#2117 guards unset/empty CLAUDE_PLUGIN_ROOT fallback expansions across commands and helpers",
-      "source_commit": "defa81fba0f98a95493f7c8ca3258042b2f6be9d"
+      "source_commit": "a5115e4475add34575613e9d131bd54a66b0aced"
     },
     "flow-repair/scripts/SHA256SUMS": {
       "baseline": [
