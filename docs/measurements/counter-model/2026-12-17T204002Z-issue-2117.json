@@ -1,0 +1,117 @@
+{
+  "branch": "issue-2117-codex-ask-stream-attribution",
+  "counts": {
+    "accepted": 91,
+    "deferred": 5,
+    "rejected": 3
+  },
+  "counts_by_kind": {
+    "kinds": {
+      "correctness": 2,
+      "edge-case": 1,
+      "plan-bookkeeping": 1,
+      "security": 0,
+      "simplification": 0,
+      "test-adequacy": 5,
+      "unstated": 0
+    },
+    "report_record": 203,
+    "scope": "selected_report"
+  },
+  "escalation": {
+    "raised_cap": 10,
+    "reference": "owner CPP AGY wave authorization (#2115/#2117/#2109/#2137/#2138) in AGY conv 1c5f7992-a5cf-4c87-9df7-b8522de5e371",
+    "ruled_by": "owner"
+  },
+  "extra_passes_reason": "Hardened /codex:ask capture isolation, literal allowed-tools relay prefix, shipped resume header parser, conditional driver parity, Unicode whitespace/UTF-8 clipping, baseline provenance controls, and reader reconciliation across iterative counter-model passes",
+  "head": "e404847b3b468f8bf213558e092a58e9591f1012",
+  "implementer": "agy/gemini-4-carbon-high",
+  "implementer_evidence": {
+    "agy_conversation_id": "1c5f7992-a5cf-4c87-9df7-b8522de5e371",
+    "kind": "agy_conversation_id",
+    "models": [
+      "agy/gemini-4-carbon-high"
+    ],
+    "runtime": "agy",
+    "sources": [
+      {
+        "bytes": 7123047,
+        "path": "1c5f7992-a5cf-4c87-9df7-b8522de5e371/.system_generated/logs/transcript_full.jsonl",
+        "sha256": "9084a0931be0d0beae33e276afbbcef2f613167fdbd0aff2a3265ea98caa9026"
+      }
+    ],
+    "transcript": "1c5f7992-a5cf-4c87-9df7-b8522de5e371/.system_generated/logs/transcript_full.jsonl"
+  },
+  "issue": "2117",
+  "local_credentials": "absent",
+  "network": "blocked",
+  "passes": 10,
+  "recorded_at": "2026-12-17T20:40:02Z",
+  "red_cases": {
+    "already_covered": 15,
+    "proposed": 17
+  },
+  "reviewed_artifact": {
+    "base_sha": "6221a709d677681361bd4fc0aec6bcd175559d22",
+    "merge_base": "6221a709d677681361bd4fc0aec6bcd175559d22",
+    "method": "runtime-head",
+    "patch_sha256": "48a3d352e2a283e82ab8f257d9f27e5f579d2ca48b42b8ad562c45cdb8a436b7",
+    "plan_record_move": {
+      "head": "c45326bc96e9ad4cad293fbc046f294984c2e7d2",
+      "paths": [
+        "docs/flow-runs/issue-2117.lanes-demonstrated.md"
+      ]
+    },
+    "report_record": 203,
+    "target_head": "e404847b3b468f8bf213558e092a58e9591f1012",
+    "tree_observation": {
+      "after": {
+        "clean": true,
+        "content_hash": "29e67543b9cdcae9b312c6e50b9cc646eecaa12e9dc7afd2b8863ddd74c52de1",
+        "head": "e404847b3b468f8bf213558e092a58e9591f1012",
+        "paths": 6518,
+        "tree": "b05b8b0dce4654b19305eebbe570c5a72ab34715"
+      },
+      "before": {
+        "clean": true,
+        "content_hash": "29e67543b9cdcae9b312c6e50b9cc646eecaa12e9dc7afd2b8863ddd74c52de1",
+        "head": "e404847b3b468f8bf213558e092a58e9591f1012",
+        "paths": 6518,
+        "tree": "b05b8b0dce4654b19305eebbe570c5a72ab34715"
+      },
+      "measurements": {
+        "exec_log_sha256": "4212bdddeef1769dc96fd2042db32f3faf4695bb14efadf9100911a31223e3fe",
+        "network": "blocked",
+        "network_source": "sandbox-probe-proxy",
+        "scope": "full"
+      },
+      "version": 1
+    }
+  },
+  "reviewer": "codex/gpt-6.3-astra",
+  "reviewer_evidence": {
+    "exec_log": "codex-review-stream.HPlNhM",
+    "kind": "exec_log",
+    "models": [
+      "codex/gpt-6.3-astra"
+    ],
+    "rollout": "2026/12/17/rollout-2026-12-17T15-30-43-01a285b3-2ab4-7730-ab67-4996a909e808.jsonl",
+    "runtime": "codex",
+    "sources": [
+      {
+        "bytes": 354548,
+        "path": "codex-review-stream.HPlNhM",
+        "sha256": "4212bdddeef1769dc96fd2042db32f3faf4695bb14efadf9100911a31223e3fe"
+      },
+      {
+        "bytes": 1569769,
+        "path": "2026/12/17/rollout-2026-12-17T15-30-43-01a285b3-2ab4-7730-ab67-4996a909e808.jsonl",
+        "sha256": "4877e2a062dc824ce11db8aaa7827084e4f1cfd639909a9d8d1a93d419114974"
+      }
+    ],
+    "thread_id": "01a285b3-2ab4-7730-ab67-4996a909e808"
+  },
+  "schema": 5,
+  "scope": "full",
+  "status": "ran"
+}

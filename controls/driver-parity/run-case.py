@@ -44,6 +44,30 @@ def materialize(root: Path, mode: str) -> None:
                 '"$REC" approve 42',
             )
         )
+    elif mode == "conditional-plus-fallback-good":
+        path = root / ".claude/commands/codex/auto.md"
+        old = "~/.claude/scripts/flow-plan-record.py approve 42"
+        assert old in path.read_text()
+        path.write_text(
+            path.read_text().replace(
+                old,
+                'REC=~/.claude/scripts/flow-plan-record.py\n'
+                '[ -f "$REC" ] || REC="${CLAUDE_PLUGIN_ROOT:+$CLAUDE_PLUGIN_ROOT/scripts/flow-plan-record.py}"\n'
+                '"$REC" approve 42',
+            )
+        )
+    elif mode == "conditional-plus-fallback-mismatch":
+        path = root / ".claude/commands/codex/auto.md"
+        old = "~/.claude/scripts/flow-plan-record.py approve 42"
+        assert old in path.read_text()
+        path.write_text(
+            path.read_text().replace(
+                old,
+                'REC=~/.claude/scripts/flow-plan-record.py\n'
+                '[ -f "$REC" ] || REC="${CLAUDE_PLUGIN_ROOT:+$CLAUDE_PLUGIN_ROOT/scripts/counter-model-receipt.py}"\n'
+                '"$REC" approve 42',
+            )
+        )
     elif mode == "glob-probe":
         append(flow, "[ -f /tmp/*/scripts/probe.sh ]")
     elif mode.startswith("closed-"):

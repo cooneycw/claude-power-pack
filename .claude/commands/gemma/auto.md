@@ -194,7 +194,7 @@ replace example 42 with the literal assigned issue number:
 ~/.claude/scripts/flow-plan-record.py read-issue 42
 ```
 
-On exit 127 try `${CLAUDE_PLUGIN_ROOT}/scripts/flow-plan-record.py`, then the
+On exit 127 try `${CLAUDE_PLUGIN_ROOT:+$CLAUDE_PLUGIN_ROOT/scripts/flow-plan-record.py}`, then the
 CPP-checkout copy; no usable helper means STOP. The parent orchestration
 session owns the run, not the delegated exec thread. Relay `read-issue` exit 4
 as unresolved; an already-fetched exact body may use `--body-file`.
@@ -620,7 +620,7 @@ and ages this verdict before it does. Carry them as literals, like a PR number;
 a shell variable does not survive to Step 6.
 
 (Exit 127 - the helper family is not installed: fall back to
-`${CLAUDE_PLUGIN_ROOT}/scripts/lane-serveability-check.sh`, else the
+`${CLAUDE_PLUGIN_ROOT:+$CLAUDE_PLUGIN_ROOT/scripts/lane-serveability-check.sh}`, else the
 CPP-checkout copy; either may prompt once. Tell the user to run **`/flow:repair`**
 to restore the prompt-free lane. If no copy exists at all, say the lane was NOT
 verified as serveable rather than proceeding silently.)
@@ -840,7 +840,7 @@ block above printed, exactly as Step 1's verify gate does:
 ```
 
 (Exit 127 - the helper family is not installed: fall back to
-`${CLAUDE_PLUGIN_ROOT}/scripts/delegated-run-check.sh`, else the CPP-checkout
+`${CLAUDE_PLUGIN_ROOT:+$CLAUDE_PLUGIN_ROOT/scripts/delegated-run-check.sh}`, else the CPP-checkout
 copy (either may prompt once); tell the user to run **`/flow:repair`** to
 restore the prompt-free lane. If NO copy exists anywhere, treat the run as
 UNASSESSABLE and stop - do NOT fall back to the exit code alone. On this lane
@@ -1118,15 +1118,14 @@ after triage and the receipt-binding final pass (full scope, final head):
    Claude session reviewed - and the finish gate refuses a PR whose branch
    carries no receipt. Select independent per-role evidence (schema 5): the writer derives
    the implementer from the Step 4 OpenCode stream and its own database (`~/.local/share/opencode/opencode.db`, read-only), and the reviewer
-   from this session's transcript. It refuses rather than guesses when the
-   stream, the record or the schema is not the one it measured. Never record it
-   as a skip, and never as a `/codex:code_review` run. Only in a repository that
-   already keeps receipts:
+   from this session's transcript. It refuses rather than guesses on mismatched
+   stream, record, or schema. Never record as a skip or `/codex:code_review` run.
+   Only in an enrolled repository:
 
    ```bash
    CM_RECEIPT=~/.claude/scripts/counter-model-receipt.py
-   [ -f "$CM_RECEIPT" ] || CM_RECEIPT="${CLAUDE_PLUGIN_ROOT}/scripts/counter-model-receipt.py"
-   if [ -d docs/measurements/counter-model ] && [ -f "$CM_RECEIPT" ]; then
+   [ -f "$CM_RECEIPT" ] || CM_RECEIPT="${CLAUDE_PLUGIN_ROOT:+$CLAUDE_PLUGIN_ROOT/scripts/counter-model-receipt.py}"
+   if [ -d docs/measurements/counter-model ] && [ -n "$CM_RECEIPT" ] && [ -f "$CM_RECEIPT" ]; then
        python3 "$CM_RECEIPT" write --dir docs/measurements/counter-model \
            --issue "$ISSUE_NUM" --branch "$(git branch --show-current)" --status ran \
            --implementer-exec-log "$GEMMA_OUTPUT" \

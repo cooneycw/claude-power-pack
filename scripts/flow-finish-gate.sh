@@ -235,8 +235,8 @@ trap '_gate_on_exit "$?" "$BASH_COMMAND"' EXIT
 # them, and it can only follow a source whose target it can see.
 _gate_lib_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd)"
 [[ -f "$_gate_lib_dir/gate-lib.sh" ]] || _gate_lib_dir="$HOME/.claude/scripts"
-[[ -f "$_gate_lib_dir/gate-lib.sh" ]] || _gate_lib_dir="${CLAUDE_PLUGIN_ROOT:-}/scripts"
-_gate_lib="$_gate_lib_dir/gate-lib.sh"
+[[ -f "$_gate_lib_dir/gate-lib.sh" ]] || _gate_lib_dir="${CLAUDE_PLUGIN_ROOT:+$CLAUDE_PLUGIN_ROOT/scripts}"
+_gate_lib="${_gate_lib_dir:+$_gate_lib_dir/gate-lib.sh}"
 
 # A MISSING LIBRARY IS FATAL, AND THAT IS THE WHOLE POINT OF THIS BLOCK.
 # `set -e` is deliberately NOT in force in this file, so a bare `. "$missing"`
@@ -814,6 +814,11 @@ cm_enrolment_evaluate() {
         CM_ENROLMENT_LINE="not-enrolled: this repository carries no counter-model receipts directory"
         return
     fi
+    if [[ -z "$CM_RECEIPT_HELPER" || ! -f "$CM_RECEIPT_HELPER" ]]; then
+        CM_ENROLMENT_STATE=unknown
+        CM_ENROLMENT_LINE="unknown: the receipt helper is missing, failed, or returned no declared enrolment answer"
+        return
+    fi
     [[ -n "$CM_BRANCH_OVERRIDE" ]] && _cm_args+=(--branch "$CM_BRANCH_OVERRIDE")
     _cm_answer=$(python3 "$CM_RECEIPT_HELPER" enrolment --root "$root" --mode "$MODE" "${_cm_args[@]}")
     _cm_code=$?
@@ -868,8 +873,8 @@ if [[ -z "${CM_RECEIPT_HELPER:-}" ]]; then
     _cm_self_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd)"
     CM_RECEIPT_HELPER="${_cm_self_dir}/counter-model-receipt.py"
     [[ -f "$CM_RECEIPT_HELPER" ]] || CM_RECEIPT_HELPER="$HOME/.claude/scripts/counter-model-receipt.py"
-    [[ -f "$CM_RECEIPT_HELPER" ]] || CM_RECEIPT_HELPER="${CLAUDE_PLUGIN_ROOT:-}/scripts/counter-model-receipt.py"
-    [[ -f "$CM_RECEIPT_HELPER" ]] || CM_RECEIPT_HELPER="$CPP_DIR/scripts/counter-model-receipt.py"
+    [[ -f "$CM_RECEIPT_HELPER" ]] || CM_RECEIPT_HELPER="${CLAUDE_PLUGIN_ROOT:+$CLAUDE_PLUGIN_ROOT/scripts/counter-model-receipt.py}"
+    [[ -f "$CM_RECEIPT_HELPER" ]] || CM_RECEIPT_HELPER="${CPP_DIR:+$CPP_DIR/scripts/counter-model-receipt.py}"
 fi
 
 # `--plan check` IS THE SECOND /flow:check EXCLUSION (issue #1366), for the

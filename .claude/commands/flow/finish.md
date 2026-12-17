@@ -131,7 +131,7 @@ the inline shape prompts on every run. Invoke it BARE (#581 discipline):
 ```
 
 (Exit 127 - helper not installed: fall back to
-`${CLAUDE_PLUGIN_ROOT}/scripts/flow-finish-gate.sh` (bundled with the plugin,
+`${CLAUDE_PLUGIN_ROOT:+$CLAUDE_PLUGIN_ROOT/scripts/flow-finish-gate.sh}` (bundled with the plugin,
 #590), else the CPP-checkout copy; either may prompt once - tell the user to
 run **`/flow:repair`** to restore the prompt-free lane.)
 

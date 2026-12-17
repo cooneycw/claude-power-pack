@@ -58,7 +58,7 @@ an allowlist rule, issue #613):
 ```
 
 (Exit 127 - helper not installed: suggest `/flow:repair` and fall back to
-`${CLAUDE_PLUGIN_ROOT}/scripts/flow-finish-gate.sh`, else the CPP-checkout copy.
+`${CLAUDE_PLUGIN_ROOT:+$CLAUDE_PLUGIN_ROOT/scripts/flow-finish-gate.sh}`, else the CPP-checkout copy.
 Exit 2 with `unknown argument: --evidence` means the installed helper predates
 #1366: re-run without `--evidence flow-check` and report that no record was
 written.) With no `FLOW_FINISH_GATE:` verdict line from any copy, the gate did

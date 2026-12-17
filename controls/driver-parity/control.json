@@ -247,6 +247,20 @@
       "why": "Pass3 reviewer reproduction violates approved literal-path rules D/G; unsupported syntax must block the gate.",
       "anchor_expect": "clean",
       "anchor_expect_reason": "Fixed helper-list anchor does not classify dynamic alias fallback paths or globbed test operands."
+    },
+    {
+      "name": "good-conditional-plus-fallback",
+      "input": "cases/good-conditional-plus-fallback",
+      "expect": "GOOD",
+      "why": "Closed ${VAR:+$VAR/scripts/<same-helper>} conditional fallback preserves same-helper alias identity while skipping empty plugin roots (#2117)."
+    },
+    {
+      "name": "bad-conditional-plus-mismatched-helper",
+      "input": "cases/bad-conditional-plus-mismatched-helper",
+      "expect": "UNKNOWN",
+      "why": "A ${VAR:+$VAR/scripts/<other-helper>} conditional fallback changes alias identity and must remain UNKNOWN (#2117).",
+      "anchor_expect": "clean",
+      "anchor_expect_reason": "Fixed helper-list anchor does not classify conditional alias fallback reassignments."
     }
   ],
   "anchors": [

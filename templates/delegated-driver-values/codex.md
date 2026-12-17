@@ -46,8 +46,8 @@ If review finds CRITICAL issues that Codex cannot fix via re-prompt (e.g., funda
 
    ```bash
    CM_RECEIPT=~/.claude/scripts/counter-model-receipt.py
-   [ -f "$CM_RECEIPT" ] || CM_RECEIPT="${CLAUDE_PLUGIN_ROOT}/scripts/counter-model-receipt.py"
-   if [ -d docs/measurements/counter-model ] && [ -f "$CM_RECEIPT" ]; then
+   [ -f "$CM_RECEIPT" ] || CM_RECEIPT="${CLAUDE_PLUGIN_ROOT:+$CLAUDE_PLUGIN_ROOT/scripts/counter-model-receipt.py}"
+   if [ -d docs/measurements/counter-model ] && [ -n "$CM_RECEIPT" ] && [ -f "$CM_RECEIPT" ]; then
        python3 "$CM_RECEIPT" write --dir docs/measurements/counter-model \
            --issue "$ISSUE_NUM" --branch "$(git branch --show-current)" --status ran \
            --implementer-exec-log "$CODEX_OUTPUT" \

@@ -41,9 +41,9 @@ set -euo pipefail
 ISSUE_NUM=42
 COPILOT_STATE_DIR="${TMPDIR:-/tmp}/copilot-auto-issue-${ISSUE_NUM}"
 CM_RECEIPT=~/.claude/scripts/counter-model-receipt.py
-[ -f "$CM_RECEIPT" ] || CM_RECEIPT="${CLAUDE_PLUGIN_ROOT:-}/scripts/counter-model-receipt.py"
+[ -f "$CM_RECEIPT" ] || CM_RECEIPT="${CLAUDE_PLUGIN_ROOT:+$CLAUDE_PLUGIN_ROOT/scripts/counter-model-receipt.py}"
 if [ -d docs/measurements/counter-model ]; then
-    if [ ! -f "$CM_RECEIPT" ]; then
+    if [ -z "$CM_RECEIPT" ] || [ ! -f "$CM_RECEIPT" ]; then
         echo "ERROR: counter-model-receipt.py missing in enrolled repo" >&2
         exit 1
     fi
@@ -53,22 +53,21 @@ fi
 ```
 <!-- slot: STEP5_REVIEW_EXTRA -->
 <!-- slot: STEP5_CRITICAL -->
-If review finds CRITICAL issues that Copilot cannot fix via re-prompt (e.g., fundamentally wrong approach), STOP and report. Offer to either re-prompt Copilot or hand off to manual implementation.
+If review finds CRITICAL issues Copilot cannot fix via re-prompt (e.g., wrong approach), STOP and report. Offer to re-prompt Copilot or hand off manually.
 <!-- slot: STEP5_RECEIPT -->
 4. **Record the review as a counter-model receipt (issue #1383, #2065).** This review
    IS the cross-model review for this lane when the Copilot gateway's sealed
    upstream model differs from the reviewing session's model - and the finish
-   gate refuses a PR whose branch carries no receipt. Only in a repository that
-   already keeps receipts - writing one elsewhere would enrol it:
+   gate refuses a PR without a receipt. Only in an enrolled repository (writing one elsewhere enrols it):
 
    ```bash
    set -euo pipefail
    ISSUE_NUM=42
    COPILOT_STATE_DIR="${TMPDIR:-/tmp}/copilot-auto-issue-${ISSUE_NUM}"
    CM_RECEIPT=~/.claude/scripts/counter-model-receipt.py
-   [ -f "$CM_RECEIPT" ] || CM_RECEIPT="${CLAUDE_PLUGIN_ROOT:-}/scripts/counter-model-receipt.py"
+   [ -f "$CM_RECEIPT" ] || CM_RECEIPT="${CLAUDE_PLUGIN_ROOT:+$CLAUDE_PLUGIN_ROOT/scripts/counter-model-receipt.py}"
    if [ -d docs/measurements/counter-model ]; then
-       if [ ! -f "$CM_RECEIPT" ]; then
+       if [ -z "$CM_RECEIPT" ] || [ ! -f "$CM_RECEIPT" ]; then
            echo "ERROR: counter-model-receipt.py missing in enrolled repo" >&2
            exit 1
        fi

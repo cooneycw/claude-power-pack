@@ -153,6 +153,9 @@ def literal_path(value: str) -> re.Match[str] | None:
     """Closed literal segments/parameter expansions ending in a literal helper."""
     if any(marker in value for marker in ("$(", "`", "*", "?", "[", "]")):
         return None
+    m_cond = re.fullmatch(r"\$\{([A-Za-z_]\w*):\+\$(?:\1|\{\1\})(/[^{}$`]+)\}", value)
+    if m_cond is not None:
+        value = f"${{{m_cond.group(1)}}}{m_cond.group(2)}"
     remainder = re.sub(r"\$\{[A-Za-z_]\w*(?::-[^{}$`]*|)\}|\$[A-Za-z_]\w*", "ENV", value)
     if any(character in remainder for character in "$(){}"):
         return None

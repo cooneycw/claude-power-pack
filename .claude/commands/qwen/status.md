@@ -15,7 +15,7 @@ For a single structured readiness check (exit `0` ready, exit `3` not ready,
 
 ```bash
 QWEN_RUNNER=""
-for cand in "$HOME/.claude/scripts/qwen-run.py" "${CLAUDE_PLUGIN_ROOT:+${CLAUDE_PLUGIN_ROOT}/scripts/qwen-run.py}" "${CPP_DIR:+${CPP_DIR}/scripts/qwen-run.py}" "scripts/qwen-run.py"; do
+for cand in "$HOME/.claude/scripts/qwen-run.py" "${CLAUDE_PLUGIN_ROOT:+$CLAUDE_PLUGIN_ROOT/scripts/qwen-run.py}" "${CPP_DIR:+${CPP_DIR}/scripts/qwen-run.py}" "scripts/qwen-run.py"; do
     [ -n "$cand" ] && [ -f "$cand" ] && { QWEN_RUNNER="$cand"; break; }
 done
 [ -n "$QWEN_RUNNER" ] && python3 "$QWEN_RUNNER" status --json
@@ -128,7 +128,7 @@ SERVE_EXIT=$?
 ```
 
 (Exit 127 - not installed: fall back to
-`${CLAUDE_PLUGIN_ROOT}/scripts/lane-serveability-check.sh`, else the
+`${CLAUDE_PLUGIN_ROOT:+$CLAUDE_PLUGIN_ROOT/scripts/lane-serveability-check.sh}`, else the
 CPP-checkout copy, and tell the user to run **`/flow:repair`**. If no copy
 exists, leave `SERVE_EXIT` unset: Step 5 then reports the lane as UNVERIFIED
 rather than READY, because a probe that did not run is unchecked, not clean.)

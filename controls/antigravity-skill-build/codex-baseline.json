@@ -1753,11 +1753,11 @@
         420
       ],
       "candidate": [
-        "1da532fe4c26f71fe02ac2c22d6fceefc82bc0652dba90f749dc0671a4b260dc",
+        "ba125f6cda15665c8fe8509c2884dd56a7bf82f95f615ec7821aad7a2abfa811",
         420
       ],
-      "source_commit": "0efb88285510d0c381ff08f94f0a4f29d7a9aebd",
-      "reason": "CPP #2115 Pass-1 fixes: active-harness selector in flow/auto.md Step 5.1d and PID-1/ps ancestor walk + empty-AGY-var isolation in flow-worktree-claim.sh."
+      "source_commit": "e66b8eea4cbdc968b99caadcf8c181640b283f7d",
+      "reason": "CPP #2117: /codex:ask stream attribution, codex-ask-relay subcommand in counter-model-receipt.py, and CLAUDE_PLUGIN_ROOT:+ fallback guards."
     },
     "flow-auto/scripts/SHA256SUMS": {
       "baseline": [
@@ -1765,11 +1765,11 @@
         420
       ],
       "candidate": [
-        "fc61611579b10ba5d021b81b13313d4008bbb6d5a6c0737742f611acf575929f",
+        "5edb65ce7185f97c56553121ea39d59381bc1ea09c343367f19f35c462270794",
         420
       ],
-      "source_commit": "0efb88285510d0c381ff08f94f0a4f29d7a9aebd",
-      "reason": "CPP #2115 Pass-1 fixes: active-harness selector in flow/auto.md Step 5.1d and PID-1/ps ancestor walk + empty-AGY-var isolation in flow-worktree-claim.sh."
+      "source_commit": "e66b8eea4cbdc968b99caadcf8c181640b283f7d",
+      "reason": "CPP #2117: /codex:ask stream attribution, codex-ask-relay subcommand in counter-model-receipt.py, and CLAUDE_PLUGIN_ROOT:+ fallback guards."
     },
     "flow-auto/scripts/codex-child-env.sh": {
       "baseline": null,
@@ -1786,11 +1786,11 @@
         493
       ],
       "candidate": [
-        "d4a144b04bda292b1438d9e3d341130d1a0d5aafa33086d03341fdbb4e3475fd",
+        "a77fbecbdb91dea95f4960291f96c6f5333e614e774c228654c92bb905438dcb",
         493
       ],
-      "source_commit": "41dff1a0a6b4c0e443d30a0776ee9883f01f2438",
-      "reason": "#2136 Codex final-pass fixes: reviewer limit on every verdict, clean re-review counts, escalation flags, evidence-procedure pass rules"
+      "source_commit": "e66b8eea4cbdc968b99caadcf8c181640b283f7d",
+      "reason": "CPP #2117: /codex:ask stream attribution, codex-ask-relay subcommand in counter-model-receipt.py, and CLAUDE_PLUGIN_ROOT:+ fallback guards."
     },
     "flow-auto/scripts/codex-skill-sync.py": {
       "baseline": [
@@ -1819,11 +1819,11 @@
         493
       ],
       "candidate": [
-        "f43f50146ae8f9551569aacaa94a60037a8dbbcdfbbfa8063106a3f01d5c2a26",
+        "737626b8e9b7348f2ccdc3628f266943d50205900f05f3e22a6e692173a53bce",
         493
       ],
-      "source_commit": "50fc5a1455b16fb2051de80c08d10de2489cf1f3",
-      "reason": "CPP #2065 merge origin/main (8d8f6724): preserve #2057 AGY and #2065 Copilot entries in flow-driver-capability.sh and derived SHA256SUMS"
+      "source_commit": "e66b8eea4cbdc968b99caadcf8c181640b283f7d",
+      "reason": "CPP #2117: /codex:ask stream attribution, codex-ask-relay subcommand in counter-model-receipt.py, and CLAUDE_PLUGIN_ROOT:+ fallback guards."
     },
     "flow-auto/scripts/flow-driver-capability.sh": {
       "baseline": [
@@ -1843,11 +1843,11 @@
         493
       ],
       "candidate": [
-        "9e69b5c3a1d43060e4b23f90164d425b2eb22688923c0a0fe24a3d4a15ea0d17",
+        "437d3b89f27263e19714c4ebf0e6f0b7ffd6890632cae9a470f5160545f24d99",
         493
       ],
-      "source_commit": "7ab5c541f995750a5a3c5e622f8ad19078759130",
-      "reason": "Approved #2048 AFTER-gate fixes F1-F3: gate-tmp.sh required in gate mode only; unmanaged no-python path restored; checksum rows derive from the same Make build."
+      "source_commit": "e66b8eea4cbdc968b99caadcf8c181640b283f7d",
+      "reason": "CPP #2117: /codex:ask stream attribution, codex-ask-relay subcommand in counter-model-receipt.py, and CLAUDE_PLUGIN_ROOT:+ fallback guards."
     },
     "flow-auto/scripts/flow-plan-record.py": {
       "baseline": [
@@ -2002,17 +2002,29 @@
       "source_commit": "2ad81ca8b263098a33aff472dd26cd3a1315d6cb",
       "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
     },
+    "flow-check/reference.md": {
+      "baseline": [
+        "47ffce93a9fc10648b1df943e47f3d77daeb4cf412a7e4b1ba9009e6f3412289",
+        420
+      ],
+      "candidate": [
+        "33009756d1f9af0c3eb92e191fba1fb9db22415b0eae4443e62ff993aaa50605",
+        420
+      ],
+      "source_commit": "e66b8eea4cbdc968b99caadcf8c181640b283f7d",
+      "reason": "CPP #2117: /codex:ask stream attribution, codex-ask-relay subcommand in counter-model-receipt.py, and CLAUDE_PLUGIN_ROOT:+ fallback guards."
+    },
     "flow-check/scripts/SHA256SUMS": {
       "baseline": [
         "df278ca11dcc327a74451d04fd03ce2e1b0987eaa7f3c74bb1d5b5506de7d344",
         420
       ],
       "candidate": [
-        "493497a1f0613b6291343580f1dddaf08d95848fbe877444749bdc42d79591e5",
+        "468bb037bc77df3d302cb60db043f3ad566c251bc5a68a9e0f2ddb5e48447555",
         420
       ],
-      "source_commit": "50fc5a1455b16fb2051de80c08d10de2489cf1f3",
-      "reason": "CPP #2065 merge origin/main (8d8f6724): preserve #2057 AGY and #2065 Copilot entries in flow-driver-capability.sh and derived SHA256SUMS"
+      "source_commit": "e66b8eea4cbdc968b99caadcf8c181640b283f7d",
+      "reason": "CPP #2117: /codex:ask stream attribution, codex-ask-relay subcommand in counter-model-receipt.py, and CLAUDE_PLUGIN_ROOT:+ fallback guards."
     },
     "flow-check/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -2029,11 +2041,11 @@
         493
       ],
       "candidate": [
-        "f43f50146ae8f9551569aacaa94a60037a8dbbcdfbbfa8063106a3f01d5c2a26",
+        "737626b8e9b7348f2ccdc3628f266943d50205900f05f3e22a6e692173a53bce",
         493
       ],
-      "source_commit": "50fc5a1455b16fb2051de80c08d10de2489cf1f3",
-      "reason": "CPP #2065 merge origin/main (8d8f6724): preserve #2057 AGY and #2065 Copilot entries in flow-driver-capability.sh and derived SHA256SUMS"
+      "source_commit": "e66b8eea4cbdc968b99caadcf8c181640b283f7d",
+      "reason": "CPP #2117: /codex:ask stream attribution, codex-ask-relay subcommand in counter-model-receipt.py, and CLAUDE_PLUGIN_ROOT:+ fallback guards."
     },
     "flow-check/scripts/flow-finish-gate.sh": {
       "baseline": [
@@ -2041,11 +2053,11 @@
         493
       ],
       "candidate": [
-        "9e69b5c3a1d43060e4b23f90164d425b2eb22688923c0a0fe24a3d4a15ea0d17",
+        "437d3b89f27263e19714c4ebf0e6f0b7ffd6890632cae9a470f5160545f24d99",
         493
       ],
-      "source_commit": "7ab5c541f995750a5a3c5e622f8ad19078759130",
-      "reason": "Approved #2048 AFTER-gate fixes F1-F3: gate-tmp.sh required in gate mode only; unmanaged no-python path restored; checksum rows derive from the same Make build."
+      "source_commit": "e66b8eea4cbdc968b99caadcf8c181640b283f7d",
+      "reason": "CPP #2117: /codex:ask stream attribution, codex-ask-relay subcommand in counter-model-receipt.py, and CLAUDE_PLUGIN_ROOT:+ fallback guards."
     },
     "flow-check/scripts/gate-tmp.sh": {
       "baseline": null,
@@ -2245,17 +2257,29 @@
       "source_commit": "62a144c46cb0eee673c788041d7895af80e6a346",
       "reason": "Issue #2136 (2b): REVIEW_POLICY sentence naming a defect's security consequence, in codex-review-run.sh and the review runners (manifests refreshed)"
     },
+    "flow-doctor/reference.md": {
+      "baseline": [
+        "c689d05509809e2d3705cf4fb0cbc45177f9011dee21f47d8d3c23ea8829c885",
+        420
+      ],
+      "candidate": [
+        "0dacaaa068a18fc636ec7eb8ededff27bf5e9ef5b834c235d6327b65aee7ac51",
+        420
+      ],
+      "source_commit": "e66b8eea4cbdc968b99caadcf8c181640b283f7d",
+      "reason": "CPP #2117: /codex:ask stream attribution, codex-ask-relay subcommand in counter-model-receipt.py, and CLAUDE_PLUGIN_ROOT:+ fallback guards."
+    },
     "flow-doctor/scripts/SHA256SUMS": {
       "baseline": [
         "a542ff27db5b1ce855fac8a9ce1931dbabf25b0246c9e0ef82e24eb4b21e46d2",
         420
       ],
       "candidate": [
-        "38e956fe20caf0e6daa6081a59b75cb22bca284ae9aa1d7131d3e61df03597d9",
+        "cf68a91d959906823abc39170be8ee74c0d56c3c31f03ea472539d2b15241f30",
         420
       ],
-      "source_commit": "0efb88285510d0c381ff08f94f0a4f29d7a9aebd",
-      "reason": "CPP #2115 Pass-1 fixes: active-harness selector in flow/auto.md Step 5.1d and PID-1/ps ancestor walk + empty-AGY-var isolation in flow-worktree-claim.sh."
+      "source_commit": "e66b8eea4cbdc968b99caadcf8c181640b283f7d",
+      "reason": "CPP #2117: /codex:ask stream attribution, codex-ask-relay subcommand in counter-model-receipt.py, and CLAUDE_PLUGIN_ROOT:+ fallback guards."
     },
     "flow-doctor/scripts/agy-run.py": {
       "baseline": null,
@@ -2287,11 +2311,11 @@
     "flow-doctor/scripts/counter-model-receipt.py": {
       "baseline": null,
       "candidate": [
-        "f43f50146ae8f9551569aacaa94a60037a8dbbcdfbbfa8063106a3f01d5c2a26",
+        "737626b8e9b7348f2ccdc3628f266943d50205900f05f3e22a6e692173a53bce",
         493
       ],
-      "source_commit": "50fc5a1455b16fb2051de80c08d10de2489cf1f3",
-      "reason": "CPP #2065 merge origin/main (8d8f6724): preserve #2057 AGY and #2065 Copilot entries in flow-driver-capability.sh and derived SHA256SUMS"
+      "source_commit": "e66b8eea4cbdc968b99caadcf8c181640b283f7d",
+      "reason": "CPP #2117: /codex:ask stream attribution, codex-ask-relay subcommand in counter-model-receipt.py, and CLAUDE_PLUGIN_ROOT:+ fallback guards."
     },
     "flow-doctor/scripts/flow-helpers-install.sh": {
       "baseline": [
@@ -2455,11 +2479,11 @@
         420
       ],
       "candidate": [
-        "f39899b9516e7221a5f24a17622b778040ec831d270382bfeeb2b87eb79b84de",
+        "3527743d24999752c7789d63e9da1da85cd29f5d16104f71326fa9b667cb8263",
         420
       ],
-      "source_commit": "0a049f86daac796385e95d46aee8e705014e0559",
-      "reason": "CPP #2115: AGY session identity in flow helpers and AGY review/receipt instructions in flow/auto.md and flow/finish.md."
+      "source_commit": "e66b8eea4cbdc968b99caadcf8c181640b283f7d",
+      "reason": "CPP #2117: /codex:ask stream attribution, codex-ask-relay subcommand in counter-model-receipt.py, and CLAUDE_PLUGIN_ROOT:+ fallback guards."
     },
     "flow-finish/scripts/SHA256SUMS": {
       "baseline": [
@@ -2467,11 +2491,11 @@
         420
       ],
       "candidate": [
-        "e4a04d25c66777dec73b0b2b5741dc762c14e14b79429dd71f9fbd50d57ddae8",
+        "dd5e48e17652af80b5195347c9b88dbb56007d445200d491cf6abff56399bc19",
         420
       ],
-      "source_commit": "039b9c7695edcba19002e6f19c11cf525ad983cc",
-      "reason": "Merge origin/main (8b681665, #2064) into #2061 preserving claude-run, agy-run, and qwen-run bundles (#2061)"
+      "source_commit": "e66b8eea4cbdc968b99caadcf8c181640b283f7d",
+      "reason": "CPP #2117: /codex:ask stream attribution, codex-ask-relay subcommand in counter-model-receipt.py, and CLAUDE_PLUGIN_ROOT:+ fallback guards."
     },
     "flow-finish/scripts/codex-skill-sync.py": {
       "baseline": [
@@ -2500,11 +2524,11 @@
         493
       ],
       "candidate": [
-        "f43f50146ae8f9551569aacaa94a60037a8dbbcdfbbfa8063106a3f01d5c2a26",
+        "737626b8e9b7348f2ccdc3628f266943d50205900f05f3e22a6e692173a53bce",
         493
       ],
-      "source_commit": "50fc5a1455b16fb2051de80c08d10de2489cf1f3",
-      "reason": "CPP #2065 merge origin/main (8d8f6724): preserve #2057 AGY and #2065 Copilot entries in flow-driver-capability.sh and derived SHA256SUMS"
+      "source_commit": "e66b8eea4cbdc968b99caadcf8c181640b283f7d",
+      "reason": "CPP #2117: /codex:ask stream attribution, codex-ask-relay subcommand in counter-model-receipt.py, and CLAUDE_PLUGIN_ROOT:+ fallback guards."
     },
     "flow-finish/scripts/flow-finish-gate.sh": {
       "baseline": [
@@ -2512,11 +2536,11 @@
         493
       ],
       "candidate": [
-        "9e69b5c3a1d43060e4b23f90164d425b2eb22688923c0a0fe24a3d4a15ea0d17",
+        "437d3b89f27263e19714c4ebf0e6f0b7ffd6890632cae9a470f5160545f24d99",
         493
       ],
-      "source_commit": "7ab5c541f995750a5a3c5e622f8ad19078759130",
-      "reason": "Approved #2048 AFTER-gate fixes F1-F3: gate-tmp.sh required in gate mode only; unmanaged no-python path restored; checksum rows derive from the same Make build."
+      "source_commit": "e66b8eea4cbdc968b99caadcf8c181640b283f7d",
+      "reason": "CPP #2117: /codex:ask stream attribution, codex-ask-relay subcommand in counter-model-receipt.py, and CLAUDE_PLUGIN_ROOT:+ fallback guards."
     },
     "flow-finish/scripts/gate-tmp.sh": {
       "baseline": null,
@@ -2620,11 +2644,11 @@
         420
       ],
       "candidate": [
-        "cb172dc28007d6285a0b98e93da72869acb26ef52acfa0d6b7775afb18951425",
+        "9072b4657f276a7a79db35d6042f6387ff25701a80438f5423fcd5dcf5dfecdf",
         420
       ],
-      "source_commit": "0efb88285510d0c381ff08f94f0a4f29d7a9aebd",
-      "reason": "CPP #2115 Pass-1 fixes: active-harness selector in flow/auto.md Step 5.1d and PID-1/ps ancestor walk + empty-AGY-var isolation in flow-worktree-claim.sh."
+      "source_commit": "e66b8eea4cbdc968b99caadcf8c181640b283f7d",
+      "reason": "CPP #2117: /codex:ask stream attribution, codex-ask-relay subcommand in counter-model-receipt.py, and CLAUDE_PLUGIN_ROOT:+ fallback guards."
     },
     "flow-merge/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -2641,11 +2665,11 @@
         493
       ],
       "candidate": [
-        "f43f50146ae8f9551569aacaa94a60037a8dbbcdfbbfa8063106a3f01d5c2a26",
+        "737626b8e9b7348f2ccdc3628f266943d50205900f05f3e22a6e692173a53bce",
         493
       ],
-      "source_commit": "50fc5a1455b16fb2051de80c08d10de2489cf1f3",
-      "reason": "CPP #2065 merge origin/main (8d8f6724): preserve #2057 AGY and #2065 Copilot entries in flow-driver-capability.sh and derived SHA256SUMS"
+      "source_commit": "e66b8eea4cbdc968b99caadcf8c181640b283f7d",
+      "reason": "CPP #2117: /codex:ask stream attribution, codex-ask-relay subcommand in counter-model-receipt.py, and CLAUDE_PLUGIN_ROOT:+ fallback guards."
     },
     "flow-merge/scripts/flow-finish-gate.sh": {
       "baseline": [
@@ -2653,11 +2677,11 @@
         493
       ],
       "candidate": [
-        "9e69b5c3a1d43060e4b23f90164d425b2eb22688923c0a0fe24a3d4a15ea0d17",
+        "437d3b89f27263e19714c4ebf0e6f0b7ffd6890632cae9a470f5160545f24d99",
         493
       ],
-      "source_commit": "7ab5c541f995750a5a3c5e622f8ad19078759130",
-      "reason": "Approved #2048 AFTER-gate fixes F1-F3: gate-tmp.sh required in gate mode only; unmanaged no-python path restored; checksum rows derive from the same Make build."
+      "source_commit": "e66b8eea4cbdc968b99caadcf8c181640b283f7d",
+      "reason": "CPP #2117: /codex:ask stream attribution, codex-ask-relay subcommand in counter-model-receipt.py, and CLAUDE_PLUGIN_ROOT:+ fallback guards."
     },
     "flow-merge/scripts/flow-worktree-claim.sh": {
       "baseline": [
@@ -2707,11 +2731,11 @@
         420
       ],
       "candidate": [
-        "6ece68c83c8a4eec29cf8bebaaff49b57453abe3b4fff161697b6141cd9f0b89",
+        "931ee7eccb99839a3cb0c395d01fd0b15c00483e294a1565bebcd10a979fec19",
         420
       ],
-      "source_commit": "cdbc4f1c7a9b9706c588ecb3f505af036dfbfbe2",
-      "reason": "Re-attribute #2057 wave helpers after merging origin/main"
+      "source_commit": "e66b8eea4cbdc968b99caadcf8c181640b283f7d",
+      "reason": "CPP #2117: /codex:ask stream attribution, codex-ask-relay subcommand in counter-model-receipt.py, and CLAUDE_PLUGIN_ROOT:+ fallback guards."
     },
     "flow-register/scripts/SHA256SUMS": {
       "baseline": [
@@ -2896,11 +2920,11 @@
         420
       ],
       "candidate": [
-        "c48e7cb2900fced84c4be443397b7c93f8ba09acd6c923a892fd7c556bf88733",
+        "ee37dc6f59307d7225c8760e65cddbb33caef5a40242c64f5e4afd03ba80f89b",
         420
       ],
-      "source_commit": "2720480d6e68654ad254f13f0000a9a045d70705",
-      "reason": "Earlier branch attribution commit: 7fc1bd1cf78feef34cee0197590891a0120c1d5b. CPP #2024/#2025 changed the bundled review environment and added codex-auto-run.sh with its paired guard to the flow-repair package. Earlier branch attribution commit: 1a7420f69c9848da97286a8ecdc11c8ee82a6db0. The flow-repair reference names the auto runner within the command word budget. CPP #2024/#2025: The flow-repair reference mirrors the new runner mention in .claude/commands/flow/repair.md."
+      "source_commit": "e66b8eea4cbdc968b99caadcf8c181640b283f7d",
+      "reason": "CPP #2117: /codex:ask stream attribution, codex-ask-relay subcommand in counter-model-receipt.py, and CLAUDE_PLUGIN_ROOT:+ fallback guards."
     },
     "flow-repair/scripts/SHA256SUMS": {
       "baseline": [
@@ -2908,11 +2932,11 @@
         420
       ],
       "candidate": [
-        "d913a28095bc71ff05ab94912cc41a66bb4b0d0fcc067ef1ed0d74b189eebffd",
+        "a58a90b3c5433b9d5cf482065ff10abbc217a0b1b2c682105f80337e254f96da",
         420
       ],
-      "source_commit": "0a049f86daac796385e95d46aee8e705014e0559",
-      "reason": "CPP #2115: AGY session identity in flow helpers and AGY review/receipt instructions in flow/auto.md and flow/finish.md."
+      "source_commit": "e66b8eea4cbdc968b99caadcf8c181640b283f7d",
+      "reason": "CPP #2117: /codex:ask stream attribution, codex-ask-relay subcommand in counter-model-receipt.py, and CLAUDE_PLUGIN_ROOT:+ fallback guards."
     },
     "flow-repair/scripts/agy-run.py": {
       "baseline": null,
@@ -2962,11 +2986,11 @@
     "flow-repair/scripts/counter-model-receipt.py": {
       "baseline": null,
       "candidate": [
-        "f43f50146ae8f9551569aacaa94a60037a8dbbcdfbbfa8063106a3f01d5c2a26",
+        "737626b8e9b7348f2ccdc3628f266943d50205900f05f3e22a6e692173a53bce",
         493
       ],
-      "source_commit": "50fc5a1455b16fb2051de80c08d10de2489cf1f3",
-      "reason": "CPP #2065 merge origin/main (8d8f6724): preserve #2057 AGY and #2065 Copilot entries in flow-driver-capability.sh and derived SHA256SUMS"
+      "source_commit": "e66b8eea4cbdc968b99caadcf8c181640b283f7d",
+      "reason": "CPP #2117: /codex:ask stream attribution, codex-ask-relay subcommand in counter-model-receipt.py, and CLAUDE_PLUGIN_ROOT:+ fallback guards."
     },
     "flow-repair/scripts/flow-helpers-install.sh": {
       "baseline": [
@@ -3268,11 +3292,11 @@
         420
       ],
       "candidate": [
-        "4c6a8a37535d8cc2afb5bdf4ae8d01cad3c8baa2e41d0edd5bd357b467101452",
+        "b478a8b7e065b8b5428524b8e953d186a04be103911eaa281825edba0c9aa734",
         420
       ],
-      "source_commit": "50fc5a1455b16fb2051de80c08d10de2489cf1f3",
-      "reason": "CPP #2065 merge origin/main (8d8f6724): preserve #2057 AGY and #2065 Copilot entries in flow-driver-capability.sh and derived SHA256SUMS"
+      "source_commit": "e66b8eea4cbdc968b99caadcf8c181640b283f7d",
+      "reason": "CPP #2117: /codex:ask stream attribution, codex-ask-relay subcommand in counter-model-receipt.py, and CLAUDE_PLUGIN_ROOT:+ fallback guards."
     },
     "monthly-create/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -3286,11 +3310,11 @@
     "monthly-create/scripts/counter-model-receipt.py": {
       "baseline": null,
       "candidate": [
-        "f43f50146ae8f9551569aacaa94a60037a8dbbcdfbbfa8063106a3f01d5c2a26",
+        "737626b8e9b7348f2ccdc3628f266943d50205900f05f3e22a6e692173a53bce",
         493
       ],
-      "source_commit": "50fc5a1455b16fb2051de80c08d10de2489cf1f3",
-      "reason": "CPP #2065 merge origin/main (8d8f6724): preserve #2057 AGY and #2065 Copilot entries in flow-driver-capability.sh and derived SHA256SUMS"
+      "source_commit": "e66b8eea4cbdc968b99caadcf8c181640b283f7d",
+      "reason": "CPP #2117: /codex:ask stream attribution, codex-ask-relay subcommand in counter-model-receipt.py, and CLAUDE_PLUGIN_ROOT:+ fallback guards."
     },
     "monthly-create/scripts/review-yield-report.py": {
       "baseline": [
