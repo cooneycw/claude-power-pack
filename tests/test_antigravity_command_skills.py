@@ -460,14 +460,25 @@ def test_flow_auto_and_finish_render_agy_review_and_receipt_instructions_and_ove
     assert "Claude sessions only" not in auto_skill
     assert "Claude or AGY sessions" in auto_skill
     assert '--implementer-agy-conversation-id "$ANTIGRAVITY_CONVERSATION_ID"' in auto_skill
+    assert 'if [ -n "${ANTIGRAVITY_CONVERSATION_ID:-}" ]; then IMPL=(--implementer-agy-conversation-id "$ANTIGRAVITY_CONVERSATION_ID")' in auto_skill
+    assert '"${IMPL[@]}"' in auto_skill
+    assert "codex-review-run.sh" in finish_skill
     assert '--implementer-agy-conversation-id "$ANTIGRAVITY_CONVERSATION_ID"' in finish_skill
 
-    # Exercise counter-model-receipt.py write in a mixed-harness environment (inherited Claude ID + AGY ID).
+    # Exercise counter-model-receipt.py write (both skipped and ran) in a mixed-harness environment.
     repo = tmp_path / "repo"
     repo.mkdir()
     git(repo, "init", "-q", "-b", "issue-2115-mixed")
-    git(repo, "-c", "user.name=T", "-c", "user.email=t@e.invalid", "commit", "-q", "--allow-empty", "-m", "init")
+    git(repo, "-c", "user.name=T", "-c", "user.email=t@e.invalid", "commit", "-q", "--allow-empty", "-m", "base")
+    git(repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+    (repo / "a.txt").write_text("change\n", encoding="utf-8")
+    git(repo, "add", "a.txt")
+    git(repo, "-c", "user.name=T", "-c", "user.email=t@e.invalid", "commit", "-q", "-m", "change")
     head_sha = subprocess.check_output(["git", "-C", str(repo), "rev-parse", "HEAD"], text=True).strip()
+    patch_bytes = subprocess.check_output(
+        [sys.executable, str(ROOT / "scripts/counter-model-receipt.py"), "review-patch", "--base", "origin/main"],
+        cwd=repo,
+    ).decode("utf-8")
 
     brain = tmp_path / "brain"
     conv_id = "1c5f7992-a5cf-4c87-9df7-b8522de5e371"
@@ -483,13 +494,32 @@ def test_flow_auto_and_finish_render_agy_review_and_receipt_instructions_and_ove
         json.dumps({"type": "assistant", "message": {"role": "assistant", "model": "claude-opus-4-6", "content": []}}) + "\n",
         encoding="utf-8",
     )
+    codex_sessions = tmp_path / "codex-sessions" / "2026" / "12" / "17"
+    codex_sessions.mkdir(parents=True)
+    (codex_sessions / "rollout-rev-2115.jsonl").write_text(
+        "\n".join([
+            json.dumps({"type": "session_meta", "payload": {"id": "rev-2115"}}),
+            json.dumps({"type": "turn_context", "payload": {"model": "gpt-6.3-astra"}}),
+            json.dumps({"type": "response_item", "payload": {"role": "user", "content": patch_bytes}}),
+            json.dumps({"type": "response_item", "payload": {"role": "assistant", "content": [{"type": "output_text", "text": "## Findings\n\nNone - no defects found.\n"}]}}),
+        ]) + "\n",
+        encoding="utf-8",
+    )
+    exec_log = tmp_path / "rev-exec.jsonl"
+    exec_log.write_text(
+        "\n".join([
+            json.dumps({"type": "thread.started", "thread_id": "rev-2115"}),
+            json.dumps({"type": "item.completed", "item": {"type": "agent_message", "text": "## Findings\n\nNone - no defects found.\n"}}),
+        ]) + "\n",
+        encoding="utf-8",
+    )
 
     mixed_env = {
         **os.environ,
         "CLAUDE_CODE_SESSION_ID": "inherited-claude",
         "ANTIGRAVITY_CONVERSATION_ID": conv_id,
     }
-    out_dir = repo / "docs" / "measurements" / "counter-model"
+    out_dir = tmp_path / "out-skipped"
     out_dir.mkdir(parents=True)
     proc = subprocess.run(
         [
@@ -502,7 +532,40 @@ def test_flow_auto_and_finish_render_agy_review_and_receipt_instructions_and_ove
         cwd=repo, env=mixed_env, capture_output=True, text=True, check=False,
     )
     assert proc.returncode == 0, proc.stdout + proc.stderr
-    written = list(out_dir.glob("*.json"))
+    written = sorted(out_dir.glob("*.json"))
     assert len(written) == 1
-    receipt = json.loads(written[0].read_text(encoding="utf-8"))
-    assert receipt["implementer"] == "agy/gemini-4-carbon"
+    assert json.loads(written[0].read_text(encoding="utf-8"))["implementer"] == "agy/gemini-4-carbon"
+
+    before_obs = tmp_path / "tree-before.json"
+    after_obs = tmp_path / "tree-after.json"
+    subprocess.run(
+        [sys.executable, str(ROOT / "scripts/counter-model-receipt.py"), "review-tree", "--output", str(before_obs)],
+        cwd=repo, check=True,
+    )
+    subprocess.run(
+        [
+            sys.executable, str(ROOT / "scripts/counter-model-receipt.py"), "review-tree",
+            "--before", str(before_obs), "--output", str(after_obs),
+            "--scope", "diff-only", "--network", "unverified", "--exec-log", str(exec_log),
+        ],
+        cwd=repo, check=True,
+    )
+    out_ran = tmp_path / "out-ran"
+    out_ran.mkdir()
+    proc_ran = subprocess.run(
+        [
+            sys.executable, str(ROOT / "scripts/counter-model-receipt.py"), "write",
+            "--dir", str(out_ran), "--issue", "2115", "--branch", "issue-2115-mixed",
+            "--status", "ran", "--head", head_sha, "--review-base", "origin/main",
+            "--reviewer-exec-log", str(exec_log), "--codex-sessions-dir", str(codex_sessions.parents[2]),
+            "--scope", "diff-only", "--network", "unverified", "--local-credentials", "unknown",
+            "--review-tree", str(after_obs),
+            "--agy-brain-dir", str(brain), "--claude-projects-dir", str(claude_proj.parent),
+            "--implementer-agy-conversation-id", conv_id,
+        ],
+        cwd=repo, env=mixed_env, capture_output=True, text=True, check=False,
+    )
+    assert proc_ran.returncode == 0, proc_ran.stdout + proc_ran.stderr
+    ran_receipt = json.loads(next(out_ran.glob("*.json")).read_text(encoding="utf-8"))
+    assert ran_receipt["implementer"] == "agy/gemini-4-carbon"
+    assert ran_receipt["reviewer"] == "codex/gpt-6.3-astra"

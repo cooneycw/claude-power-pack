@@ -709,11 +709,54 @@ def test_an_agy_claim_names_the_agy_ancestor_and_holds_across_separate_commands(
     }
     refused_claude = _helper(CLAIM, "claim", str(wt), "--issue", "42", env=same_raw_claude)
     assert refused_claude.returncode == 1 and _verdict(refused_claude) == "held"
+    same_raw_codex = {
+        "CODEX_THREAD_ID": conv_a,
+        "FLOW_CLAIM_PROC_ROOT": str(proc),
+        "FLOW_CLAIM_LIVE_PIDS": AGY_PID,
+    }
+    refused_codex = _helper(CLAIM, "claim", str(wt), "--issue", "42", env=same_raw_codex)
+    assert refused_codex.returncode == 1 and _verdict(refused_codex) == "held"
 
-    # Malformed ANTIGRAVITY_CONVERSATION_ID never adopts a session-less claim on shared AGY_PID.
-    _git(main, "worktree", "unlock", str(wt))
-    _git(main, "worktree", "lock", "--reason",
-         f"flow-claim issue=42 pid={AGY_PID} session=- host=testhost ts=1700000000 start={AGY_START}",
-         str(wt))
-    malformed = dict(owner, ANTIGRAVITY_CONVERSATION_ID="-malformed")
+    # Container PID-1 `agy` ancestor is also discovered before terminating the walk.
+    proc_pid1 = tmp_path / "proc-pid1"
+    me = str(os.getpid())
+    _stat(proc_pid1, me, "bash", "1")
+    _stat(proc_pid1, "1", "agy", "0", start="919191")
+    assert _git(main, "worktree", "unlock", str(wt)).returncode == 0
+    pid1_claim = _helper(CLAIM, "claim", str(wt), "--issue", "42", env={
+        "ANTIGRAVITY_CONVERSATION_ID": conv_a,
+        "FLOW_CLAIM_PROC_ROOT": str(proc_pid1),
+        "FLOW_CLAIM_LIVE_PIDS": "1",
+    })
+    assert pid1_claim.returncode == 0
+    assert "pid=1 " in _reason(main, wt) and "start=919191" in _reason(main, wt)
+
+    # Malformed ANTIGRAVITY_CONVERSATION_ID never adopts a session-less claim matching the caller's fallback PID.
+    assert _git(main, "worktree", "unlock", str(wt)).returncode == 0
+    assert _git(
+        main, "worktree", "lock", "--reason",
+        f"flow-claim issue=42 pid={me} session=- host=testhost ts=1700000000 start=1",
+        str(wt),
+    ).returncode == 0
+    malformed = {
+        "ANTIGRAVITY_CONVERSATION_ID": "-malformed",
+        "FLOW_CLAIM_PROC_ROOT": str(proc),
+        "FLOW_CLAIM_LIVE_PIDS": me,
+    }
     assert _verdict(_helper(CLAIM, "check", str(wt), env=malformed)) == "held"
+
+    # Empty ANTIGRAVITY_CONVERSATION_ID="" does NOT disable Claude's session-less PID fallback.
+    assert _git(main, "worktree", "unlock", str(wt)).returncode == 0
+    assert _git(
+        main, "worktree", "lock", "--reason",
+        "flow-claim issue=42 pid=4242 session=- host=testhost ts=1700000000 start=1",
+        str(wt),
+    ).returncode == 0
+    _stat(proc, "4242", "claude", "1", start="1")
+    empty_agy_claude = {
+        "CLAUDE_PID": "4242",
+        "ANTIGRAVITY_CONVERSATION_ID": "",
+        "FLOW_CLAIM_PROC_ROOT": str(proc),
+        "FLOW_CLAIM_LIVE_PIDS": "4242",
+    }
+    assert _verdict(_helper(CLAIM, "check", str(wt), env=empty_agy_claude)) == "self"

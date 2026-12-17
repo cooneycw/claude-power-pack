@@ -717,18 +717,19 @@ is written voids it. Pick up a moved base with `git merge`.
 
    - **Reviewer (issue #1048):** derived from the codex exec stream.
      On a skip, pass no reviewer evidence (#1046).
-   - **Implementer (issue #1047):** `--implementer-session-id
-     "$CLAUDE_CODE_SESSION_ID"`, **on the skip path too**. In a CODEX session
-     (#1453) pass `--implementer-thread-id "$CODEX_THREAD_ID"`; in an AGY session
-     (#2115) pass `--implementer-agy-conversation-id "$ANTIGRAVITY_CONVERSATION_ID"`
-     explicitly (including on skips); with multiple ids visible and no flag, the
-     writer refuses. Delegated exec uses `--implementer-exec-log`.
-   - **`--scope`** (REQUIRED on a Codex-exec `ran` write, #1400/#1461),
-     **`--network`** (#1450), **`--local-credentials`** (#1459) and the stream:
-     read from the transcript, not by hand.
+   - **Implementer (issue #1047):** pass `--implementer-session-id "$CLAUDE_CODE_SESSION_ID"`,
+     `--implementer-thread-id "$CODEX_THREAD_ID"` (#1453), or
+     `--implementer-agy-conversation-id "$ANTIGRAVITY_CONVERSATION_ID"` (#2115),
+     **on skips too**; multiple visible ids without a flag refuse. Delegated exec:
+     `--implementer-exec-log`.
+   - **`--scope`** (REQUIRED on Codex-exec `ran`, #1400/#1461), **`--network`** (#1450),
+     **`--local-credentials`** (#1459) and stream: read from the transcript.
 
    ```bash
    m() { sed -n "s/^CODEX_REVIEW_$1: //p" /path/to/transcript.md; }
+   if [ -n "${ANTIGRAVITY_CONVERSATION_ID:-}" ]; then IMPL=(--implementer-agy-conversation-id "$ANTIGRAVITY_CONVERSATION_ID")
+   elif [ -n "${CODEX_THREAD_ID:-}" ]; then IMPL=(--implementer-thread-id "$CODEX_THREAD_ID")
+   else IMPL=(--implementer-session-id "$CLAUDE_CODE_SESSION_ID"); fi
    python3 "$CM_RECEIPT" write --dir "$(git rev-parse --show-toplevel)/docs/measurements/counter-model" \
        --issue "$ISSUE_NUM" --branch "$BRANCH" \
        --status ran --reviewer-exec-log "$(m STREAM)" --scope "$(m SCOPE)" \
@@ -736,7 +737,7 @@ is written voids it. Pick up a moved base with `git merge`.
        --review-base "$(m BASE)" --network "$(m NETWORK)" \
        --review-tree-json "$(m TREE_STATE)" \
        --local-credentials "$(m LOCAL_CREDENTIALS)" \
-       --implementer-session-id "$CLAUDE_CODE_SESSION_ID" \
+       "${IMPL[@]}" \
        --passes 2 --accepted 3 --rejected 1 --deferred 0 \
        --red-cases-proposed 4 --red-cases-already-covered 3
    ```

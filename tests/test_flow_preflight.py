@@ -726,11 +726,17 @@ def test_invalid_only_managed_candidate_is_unknown(observer, monkeypatch, tmp_pa
 
 
 def test_agy_auto_harness_resolves_host_engine_even_with_passive_codex_home(observer, monkeypatch, tmp_path):
-    """#2115 H1: AGY-only env (including passive CODEX_HOME + ANTIGRAVITY_AGENT=1) passes --harness auto."""
+    """#2115 H1: AGY-only env (both pure conversation-ID-only and with passive CODEX_HOME) passes --harness auto."""
     module, args, home, _ = observer
     monkeypatch.delenv("CLAUDE_CODE_SESSION_ID", raising=False)
     monkeypatch.delenv("CODEX_THREAD_ID", raising=False)
+    monkeypatch.delenv("CODEX_HOME", raising=False)
+    monkeypatch.delenv("ANTIGRAVITY_AGENT", raising=False)
     monkeypatch.setenv("ANTIGRAVITY_CONVERSATION_ID", "1c5f7992-a5cf-4c87-9df7-b8522de5e371")
+
+    pure = module.engine_check("auto", None, home)
+    assert pure["status"] == "ok" and pure["evidence"]["harness"] == "agy"
+
     monkeypatch.setenv("ANTIGRAVITY_AGENT", "1")
     monkeypatch.setenv("CODEX_HOME", str(tmp_path / "passive-codex-home"))
 

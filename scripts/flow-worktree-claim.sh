@@ -170,15 +170,25 @@ valid_agy_conversation_id() {
 owner_pid_by_comm() {
   local target="$1" pid="$PPID" hops=0 line comm rest
   while [ -n "$pid" ] && [ "$hops" -lt 20 ]; do
-    case "$pid" in *[!0-9]* | "" | 0 | 1) return 0 ;; esac
-    line="$(cat "$PROC_ROOT/$pid/stat" 2>/dev/null)" || return 0
-    case "$line" in *"("*") "*) : ;; *) return 0 ;; esac
-    comm="${line#*(}"; comm="${comm%)*}"
-    if [ "$comm" = "$target" ]; then printf '%s' "$pid"; return 0; fi
-    rest="${line##*) }"
-    # shellcheck disable=SC2086
-    set -- $rest
-    pid="${2:-}"
+    case "$pid" in *[!0-9]* | "" | 0) return 0 ;; esac
+    if line="$(cat "$PROC_ROOT/$pid/stat" 2>/dev/null)"; then
+      case "$line" in *"("*") "*) : ;; *) return 0 ;; esac
+      comm="${line#*(}"; comm="${comm%)*}"
+      if [ "$comm" = "$target" ]; then printf '%s' "$pid"; return 0; fi
+      [ "$pid" = 1 ] && return 0
+      rest="${line##*) }"
+      # shellcheck disable=SC2086
+      set -- $rest
+      pid="${2:-}"
+    elif [ "$PROC_ROOT" = /proc ]; then
+      comm="$(ps -o comm= -p "$pid" 2>/dev/null | tr -d ' ')" || return 0
+      [ -n "$comm" ] || return 0
+      if [ "$comm" = "$target" ]; then printf '%s' "$pid"; return 0; fi
+      [ "$pid" = 1 ] && return 0
+      pid="$(ps -o ppid= -p "$pid" 2>/dev/null | tr -d ' ')" || return 0
+    else
+      return 0
+    fi
     hops=$((hops + 1))
   done
   return 0
@@ -195,7 +205,8 @@ SELF_PID_SHARED=0
 SELF_AGY_CONV=""
 if valid_agy_conversation_id "${ANTIGRAVITY_CONVERSATION_ID:-}"; then
   SELF_AGY_CONV="$ANTIGRAVITY_CONVERSATION_ID"
-elif [ "${ANTIGRAVITY_CONVERSATION_ID+set}" = set ]; then
+elif [ -n "${ANTIGRAVITY_CONVERSATION_ID:-}" ] &&
+     [ -z "${CLAUDE_PID:-}" ] && [ -z "${CLAUDE_CODE_SESSION_ID:-}" ] && [ -z "${CODEX_THREAD_ID:-}" ]; then
   SELF_PID_SHARED=1
 fi
 if [ -n "${CLAUDE_PID:-}" ]; then
