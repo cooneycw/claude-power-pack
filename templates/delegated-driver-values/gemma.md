@@ -75,7 +75,7 @@ wrong approach), STOP and report. Offer to re-prompt Gemma, escalate to
 
    ```bash
    CM_RECEIPT=~/.claude/scripts/counter-model-receipt.py
-   [ -f "$CM_RECEIPT" ] || CM_RECEIPT="${CLAUDE_PLUGIN_ROOT:+$CLAUDE_PLUGIN_ROOT/scripts/counter-model-receipt.py}"
+   [ -f "$CM_RECEIPT" ] || CM_RECEIPT="${CLAUDE_PLUGIN_ROOT:-/nonexistent}/scripts/counter-model-receipt.py"
    if [ -d docs/measurements/counter-model ] && [ -f "$CM_RECEIPT" ]; then
        python3 "$CM_RECEIPT" write --dir docs/measurements/counter-model \
            --issue "$ISSUE_NUM" --branch "$(git branch --show-current)" --status ran \

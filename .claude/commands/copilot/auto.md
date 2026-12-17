@@ -553,7 +553,7 @@ set -euo pipefail
 ISSUE_NUM=42
 COPILOT_STATE_DIR="${TMPDIR:-/tmp}/copilot-auto-issue-${ISSUE_NUM}"
 CM_RECEIPT=~/.claude/scripts/counter-model-receipt.py
-[ -f "$CM_RECEIPT" ] || CM_RECEIPT="${CLAUDE_PLUGIN_ROOT:+$CLAUDE_PLUGIN_ROOT/scripts/counter-model-receipt.py}"
+[ -f "$CM_RECEIPT" ] || CM_RECEIPT="${CLAUDE_PLUGIN_ROOT:-/nonexistent}/scripts/counter-model-receipt.py"
 if [ -d docs/measurements/counter-model ]; then
     if [ ! -f "$CM_RECEIPT" ]; then
         echo "ERROR: counter-model-receipt.py missing in enrolled repo" >&2
@@ -683,7 +683,7 @@ after triage and the receipt-binding final pass (full scope, final head):
    ISSUE_NUM=42
    COPILOT_STATE_DIR="${TMPDIR:-/tmp}/copilot-auto-issue-${ISSUE_NUM}"
    CM_RECEIPT=~/.claude/scripts/counter-model-receipt.py
-   [ -f "$CM_RECEIPT" ] || CM_RECEIPT="${CLAUDE_PLUGIN_ROOT:+$CLAUDE_PLUGIN_ROOT/scripts/counter-model-receipt.py}"
+   [ -f "$CM_RECEIPT" ] || CM_RECEIPT="${CLAUDE_PLUGIN_ROOT:-/nonexistent}/scripts/counter-model-receipt.py"
    if [ -d docs/measurements/counter-model ]; then
        if [ ! -f "$CM_RECEIPT" ]; then
            echo "ERROR: counter-model-receipt.py missing in enrolled repo" >&2

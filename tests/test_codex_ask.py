@@ -38,8 +38,14 @@ UNGUARDED_PLUGIN_ROOT_RE = re.compile(
 ACTIONABLE_PROSE_RE = re.compile(
     r"\b(?:try|use|run|invoke|execute|call|pass|source|then)\b"
     r"|\bfall\s+back\b"
+    r"|\bfallback\s*:"
     r"|\bon\s+exit\s+127\b"
     r"|,\s*else\b",
+    re.IGNORECASE,
+)
+
+HISTORICAL_PROSE_RE = re.compile(
+    r"\b(?:old|legacy|retired|historical|uninstalled|formerly|previously|used|referenced)\b",
     re.IGNORECASE,
 )
 
@@ -86,7 +92,8 @@ def _parse_header_ask_thread(relay_stdout: str) -> str:
     return header_line[len("CODEX_ASK_THREAD=") :]
 
 
-def _unpermitted_tools_in_markdown(markdown: str) -> list[str]:
+def _allowed_tools_inventory_problems(markdown: str) -> tuple[list[str], list[str]]:
+    """Return `(unexpected_or_duplicate, missing)` against `PERMITTED_ASK_ALLOWED_TOOLS`."""
     meta, _body = split_frontmatter(markdown)
     raw = meta.get("allowed-tools")
     if isinstance(raw, str):
@@ -94,10 +101,17 @@ def _unpermitted_tools_in_markdown(markdown: str) -> list[str]:
     elif isinstance(raw, list):
         entries = [str(item).strip() for item in raw if str(item).strip()]
     else:
-        return ["<missing-or-invalid-allowed-tools>"]
+        return ["<missing-or-invalid-allowed-tools>"], sorted(PERMITTED_ASK_ALLOWED_TOOLS)
     if not entries:
-        return ["<empty>"]
-    return [entry for entry in entries if entry not in PERMITTED_ASK_ALLOWED_TOOLS]
+        return ["<empty>"], sorted(PERMITTED_ASK_ALLOWED_TOOLS)
+    seen: set[str] = set()
+    unexpected: list[str] = []
+    for entry in entries:
+        if entry not in PERMITTED_ASK_ALLOWED_TOOLS or entry in seen:
+            unexpected.append(entry)
+        seen.add(entry)
+    missing = sorted(PERMITTED_ASK_ALLOWED_TOOLS - seen)
+    return unexpected, missing
 
 
 def _section_bash_blocks(markdown: str, heading: str) -> list[str]:
@@ -195,7 +209,11 @@ def _prose_paragraph_offenders(rel: str, para_lines: list[tuple[int, str]]) -> l
         orig_clause = joined[c_start:c_end]
         if not UNGUARDED_PLUGIN_ROOT_RE.search(orig_clause):
             continue
-        if not ACTIONABLE_PROSE_RE.search(masked_clause):
+        # Default-deny in prose: an unguarded reference is permitted ONLY inside a clause
+        # explicitly describing historical/retired behavior with zero actionable/fallback cues.
+        if HISTORICAL_PROSE_RE.search(masked_clause) and not ACTIONABLE_PROSE_RE.search(
+            masked_clause
+        ):
             continue
         for m in UNGUARDED_PLUGIN_ROOT_RE.finditer(orig_clause):
             abs_pos = c_start + m.start()
@@ -280,47 +298,123 @@ _POSITIVE_NONEMPTY_PREDICATE_RE = re.compile(
 )
 
 
-def _atomic_terms_from_and_part(part: str) -> list[str]:
-    """Expand unnegated `[[ A && B ]]` compound terms into atomic test terms."""
-    s = part.strip()
-    if s.startswith("[[") and s.endswith("]]") and "||" not in s and " -o " not in s:
+def _split_shell_and_or(expr: str) -> list[tuple[str | None, str]]:
+    """Split a single-quote-stripped shell command list into `(op, cmd)` pairs left-to-right,
+    preserving double quotes and `[[ ... ]]` boundaries so `[[ A && B ]]` stays one conditional
+    command while `[[ A ]] && [[ B ]]` splits into two commands with equal-precedence list ops."""
+    items: list[tuple[str | None, str]] = []
+    buf: list[str] = []
+    op: str | None = None
+    in_double = False
+    escaped = False
+    bracket_depth = 0
+    i = 0
+    n = len(expr)
+    while i < n:
+        ch = expr[i]
+        if escaped:
+            buf.append(ch)
+            escaped = False
+            i += 1
+            continue
+        if ch == "\\":
+            buf.append(ch)
+            escaped = True
+            i += 1
+            continue
+        if ch == '"':
+            in_double = not in_double
+            buf.append(ch)
+            i += 1
+            continue
+        if not in_double:
+            if (
+                expr.startswith("[[", i)
+                and (i == 0 or expr[i - 1].isspace())
+                and (i + 2 == n or expr[i + 2].isspace())
+            ):
+                bracket_depth += 1
+                buf.append("[[")
+                i += 2
+                continue
+            if (
+                bracket_depth > 0
+                and expr.startswith("]]", i)
+                and (i == 0 or expr[i - 1].isspace())
+                and (i + 2 == n or expr[i + 2].isspace() or expr[i + 2] in ";&|)")
+            ):
+                bracket_depth -= 1
+                buf.append("]]")
+                i += 2
+                continue
+            if bracket_depth == 0 and (expr.startswith("&&", i) or expr.startswith("||", i)):
+                items.append((op, "".join(buf).strip()))
+                op = expr[i : i + 2]
+                buf = []
+                i += 2
+                continue
+        buf.append(ch)
+        i += 1
+    items.append((op, "".join(buf).strip()))
+    return items
+
+
+def _eval_single_shell_cmd(cmd: str, env_guarded: bool) -> tuple[bool, bool]:
+    """Return `(guarantees_nonempty_on_zero_exit, has_unguarded_expansion)` for one command."""
+    s = cmd.strip()
+    if not s:
+        return env_guarded, False
+    if s.startswith("[[") and s.endswith("]]"):
         inner = s[2:-2].strip()
-        if not inner.startswith("!"):
-            return [f"[[ {sub.strip()} ]]" for sub in inner.split("&&")]
-    return [s]
+        if (
+            inner.startswith("!")
+            or "||" in inner
+            or " -o " in inner
+            or "(" in inner
+            or ")" in inner
+        ):
+            return False, (not env_guarded) and bool(UNGUARDED_PLUGIN_ROOT_RE.search(s))
+        g = env_guarded
+        bad = False
+        for sub in inner.split("&&"):
+            term = f"[[ {sub.strip()} ]]"
+            if UNGUARDED_PLUGIN_ROOT_RE.search(term) and not g:
+                bad = True
+            if _POSITIVE_NONEMPTY_PREDICATE_RE.match(term):
+                g = True
+        return g, bad
+    if " -o " in s or s.startswith("!"):
+        return False, (not env_guarded) and bool(UNGUARDED_PLUGIN_ROOT_RE.search(s))
+    bad = (not env_guarded) and bool(UNGUARDED_PLUGIN_ROOT_RE.search(s))
+    g = env_guarded or bool(_POSITIVE_NONEMPTY_PREDICATE_RE.match(s))
+    return g, bad
 
 
 def _evaluate_shell_expr(expr_unquoted: str) -> tuple[bool, bool]:
-    """Evaluate short-circuit `||` / `&&` relationships on an unquoted shell expression.
+    """Evaluate Bash left-to-right equal-precedence `&&` / `||` command lists.
 
-    Returns `(establishes_positive_guard, has_unguarded_expansion)`.
-    Negated predicates (`! [ -n ... ]`, `[[ ! -n ... ]]`) never match `_POSITIVE_NONEMPTY_PREDICATE_RE`,
-    and a positive `-n` test only protects subsequent terms in the SAME `&&` chain.
+    Returns `(establishes_positive_guard, has_unguarded_expansion)`:
+    - after `&&`, the RHS executes only when the prefix exited 0 (`env_guarded=prefix_guarantees`);
+    - after `||`, the RHS executes when the prefix failed (`env_guarded=False`), and the combined
+      prefix guarantees non-empty on exit 0 iff BOTH sides guarantee non-empty.
     """
-    if " -o " in expr_unquoted:
-        return False, bool(UNGUARDED_PLUGIN_ROOT_RE.search(expr_unquoted))
-    or_branches = expr_unquoted.split("||")
+    items = _split_shell_and_or(expr_unquoted)
+    prefix_guarantees = False
     has_unguarded = False
-    first_branch_guards = False
-    for b_idx, branch in enumerate(or_branches):
-        guarded_in_chain = False
-        b_stripped = branch.strip()
-        raw_parts = (
-            _atomic_terms_from_and_part(b_stripped)
-            if (b_stripped.startswith("[[") and b_stripped.endswith("]]"))
-            else branch.split("&&")
-        )
-        for raw_part in raw_parts:
-            for term in _atomic_terms_from_and_part(raw_part):
-                if _POSITIVE_NONEMPTY_PREDICATE_RE.match(term):
-                    guarded_in_chain = True
-                    continue
-                if UNGUARDED_PLUGIN_ROOT_RE.search(term) and not guarded_in_chain:
-                    has_unguarded = True
-        if b_idx == 0:
-            first_branch_guards = guarded_in_chain
-    establishes_guard = len(or_branches) == 1 and first_branch_guards and not has_unguarded
-    return establishes_guard, has_unguarded
+    for idx, (op, cmd) in enumerate(items):
+        if idx == 0 or op is None:
+            g, bad = _eval_single_shell_cmd(cmd, env_guarded=False)
+            prefix_guarantees = g
+            has_unguarded = has_unguarded or bad
+        elif op == "&&":
+            g, bad = _eval_single_shell_cmd(cmd, env_guarded=prefix_guarantees)
+            prefix_guarantees = g
+            has_unguarded = has_unguarded or bad
+        else:
+            g, bad = _eval_single_shell_cmd(cmd, env_guarded=False)
+            prefix_guarantees = prefix_guarantees and g
+            has_unguarded = has_unguarded or bad
+    return (prefix_guarantees and not has_unguarded), has_unguarded
 
 
 def _scan_shell_script_lines(rel: str, text: str) -> list[str]:
@@ -830,12 +924,17 @@ def _assert_two_call_handoff_and_attribution(
     assert p3_danger.returncode == 2
     assert "expected --sandbox read-only" in p3_danger.stderr
 
-    # Zero-exit invocation with missing, 0-byte, newline-only, or spaces-only answer.txt MUST fail Step 3.
+    # Zero-exit invocation with missing, 0-byte, ASCII whitespace, or Unicode whitespace
+    # (U+00A0, U+202F, U+2003, with or without terminating newline) MUST fail Step 3.
     for extra_env in (
         {"FAKE_CODEX_SKIP_ANSWER": "1"},
         {"FAKE_CODEX_ANSWER_TEXT": ""},
         {"FAKE_CODEX_ANSWER_TEXT": "\n"},
         {"FAKE_CODEX_ANSWER_TEXT": "   \n\t "},
+        {"FAKE_CODEX_ANSWER_TEXT": "\u00a0"},
+        {"FAKE_CODEX_ANSWER_TEXT": "\u00a0\n"},
+        {"FAKE_CODEX_ANSWER_TEXT": "\u202f"},
+        {"FAKE_CODEX_ANSWER_TEXT": "\u2003"},
     ):
         p2_empty = subprocess.run(
             ["bash", "-e", "-c", 'QUESTION="No answer"\n' + step2[0]],
@@ -865,7 +964,7 @@ def _assert_two_call_handoff_and_attribution(
 
 def test_ask_allowed_tools_exact_inventory(tmp_path: Path) -> None:  # binary-guard: allow no git call
     markdown = ASK_MD.read_text(encoding="utf-8")
-    assert _unpermitted_tools_in_markdown(markdown) == []
+    assert _allowed_tools_inventory_problems(markdown) == ([], [])
 
     for forbidden_rule in (
         "Bash(*)",
@@ -889,7 +988,26 @@ def test_ask_allowed_tools_exact_inventory(tmp_path: Path) -> None:  # binary-gu
             count=1,
             flags=re.MULTILINE,
         )
-        assert _unpermitted_tools_in_markdown(single_line_doc) == [forbidden_rule]
+        assert _allowed_tools_inventory_problems(single_line_doc) == ([forbidden_rule], [])
+
+    for required_rule in (
+        "Bash(codex:*)",
+        "Bash(python3 -I ~/.claude/scripts/counter-model-receipt.py codex-ask-relay:*)",
+        "Bash(mktemp:*)",
+    ):
+        dropped_doc = markdown.replace(f"{required_rule}, ", "")
+        assert dropped_doc != markdown
+        assert _allowed_tools_inventory_problems(dropped_doc) == ([], [required_rule])
+
+    read_only_doc = re.sub(
+        r"^allowed-tools:.*$",
+        "allowed-tools: Read",
+        markdown,
+        count=1,
+        flags=re.MULTILINE,
+    )
+    unexp_ro, miss_ro = _allowed_tools_inventory_problems(read_only_doc)
+    assert unexp_ro == [] and "Bash(codex:*)" in miss_ro and len(miss_ro) == 8
 
     multiline_continuation_doc = re.sub(
         r"^(allowed-tools:.*)$",
@@ -898,7 +1016,7 @@ def test_ask_allowed_tools_exact_inventory(tmp_path: Path) -> None:  # binary-gu
         count=1,
         flags=re.MULTILINE,
     )
-    assert _unpermitted_tools_in_markdown(multiline_continuation_doc) == ["Bash(cat:*)"]
+    assert _allowed_tools_inventory_problems(multiline_continuation_doc) == (["Bash(cat:*)"], [])
 
     yaml_list_doc = re.sub(
         r"^allowed-tools:.*$",
@@ -907,7 +1025,8 @@ def test_ask_allowed_tools_exact_inventory(tmp_path: Path) -> None:  # binary-gu
         count=1,
         flags=re.MULTILINE,
     )
-    assert _unpermitted_tools_in_markdown(yaml_list_doc) == ["Bash(cat:*)"]
+    unexp_yaml, miss_yaml = _allowed_tools_inventory_problems(yaml_list_doc)
+    assert unexp_yaml == ["Bash(cat:*)"] and len(miss_yaml) == 8
 
     readme_first_line = (ROOT / "README.md").read_text(encoding="utf-8").splitlines()[0]
     for bad_target in (ROOT / "README.md", ROOT):
@@ -1049,19 +1168,45 @@ def test_codex_ask_isolates_imports_stale_helper_reroutes_and_utf8_no_helper_dia
             "CODEX_ASK_THREAD=t1\nCODEX_ASK_THREAD=t2\n===== Codex (m) answer =====\nhi\n"
         )
 
-    # Zero-byte, newline-only, and spaces-only answer.txt in no-helper fallback MUST all fail (exit 1).
-    for blank_ans in ("", "\n", "   \n\t "):
-        proc_zero_no_helper = subprocess.run(
-            ["bash", "-e", "-c", 'QUESTION="Empty ans"\n' + step2[0] + "\n" + step3[0]],
+    # Zero-byte, ASCII whitespace, and Unicode whitespace (U+00A0, U+202F, U+2003, with and
+    # without terminating newline) in no-helper fallback MUST fail under both C and C.UTF-8,
+    # while leading Unicode whitespace followed by visible text without a newline succeeds.
+    for loc in ("C", "C.UTF-8"):
+        for blank_ans in (
+            "",
+            "\n",
+            "   \n\t ",
+            "\u00a0",
+            "\u00a0\n",
+            "\u202f",
+            "\u202f\n",
+            "\u2003",
+            "\u2003\n",
+            "\u0085\u1680\u2028\u2029\u205f\u3000",
+        ):
+            proc_zero_no_helper = subprocess.run(
+                ["bash", "-e", "-c", 'QUESTION="Empty ans"\n' + step2[0] + "\n" + step3[0]],
+                cwd=untrusted_repo,
+                env={**env_no_helper, "LC_ALL": loc, "FAKE_CODEX_ANSWER_TEXT": blank_ans},
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            assert proc_zero_no_helper.returncode == 1, (loc, blank_ans)
+            assert "non-empty answer.txt" in proc_zero_no_helper.stderr
+            assert "===== Codex" not in proc_zero_no_helper.stdout
+
+        proc_visible_no_nl = subprocess.run(
+            ["bash", "-e", "-c", 'QUESTION="Visible"\n' + step2[0] + "\n" + step3[0]],
             cwd=untrusted_repo,
-            env={**env_no_helper, "FAKE_CODEX_ANSWER_TEXT": blank_ans},
+            env={**env_no_helper, "LC_ALL": loc, "FAKE_CODEX_ANSWER_TEXT": "\u00a0ok"},
             capture_output=True,
             text=True,
             check=False,
         )
-        assert proc_zero_no_helper.returncode == 1
-        assert "non-empty answer.txt" in proc_zero_no_helper.stderr
-        assert "===== Codex" not in proc_zero_no_helper.stdout
+        assert proc_visible_no_nl.returncode == 0, loc
+        assert "===== Codex (model unverified) answer =====" in proc_visible_no_nl.stdout
+        assert "ok" in proc_visible_no_nl.stdout
 
     stale_home = tmp_path / "stale-home"
     (stale_home / ".claude" / "scripts").mkdir(parents=True)
@@ -2007,27 +2152,30 @@ def test_unset_or_empty_claude_plugin_root_skips_root_lookup_across_commands_and
         driver_lines = [
             line.strip()
             for line in (ROOT / driver_rel).read_text(encoding="utf-8").splitlines()
-            if 'CM_RECEIPT="${CLAUDE_PLUGIN_ROOT:+' in line
+            if 'CM_RECEIPT="${CLAUDE_PLUGIN_ROOT:-/nonexistent}/scripts/counter-model-receipt.py"'
+            in line
         ]
         assert driver_lines, driver_rel
         for snippet in driver_lines:
-            r_unset = subprocess.run(
-                [
-                    "bash",
-                    "-c",
-                    probe_guard + 'CM_RECEIPT="$HOME/.claude/scripts/counter-model-receipt.py"\n'
-                    + snippet
-                    + '\nprintf "CM=%s\\n" "$CM_RECEIPT"\n',
-                ],
-                cwd=tmp_path,
-                env=env,
-                capture_output=True,
-                text=True,
-                check=False,
-            )
-            assert r_unset.returncode == 0
-            assert "PROBED_ROOT" not in r_unset.stderr
-            assert "CM=\n" in r_unset.stdout
+            for unset_or_empty in (env, {**env, "CLAUDE_PLUGIN_ROOT": ""}):
+                r_unset = subprocess.run(
+                    [
+                        "bash",
+                        "-c",
+                        probe_guard
+                        + 'CM_RECEIPT="$HOME/.claude/scripts/counter-model-receipt.py"\n'
+                        + snippet
+                        + '\nprintf "CM=%s\\n" "$CM_RECEIPT"\n',
+                    ],
+                    cwd=tmp_path,
+                    env=unset_or_empty,
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                assert r_unset.returncode == 0
+                assert "PROBED_ROOT" not in r_unset.stderr
+                assert "CM=/nonexistent/scripts/counter-model-receipt.py\n" in r_unset.stdout
 
             r_set = subprocess.run(
                 [
@@ -2195,6 +2343,7 @@ def test_no_executable_or_inline_fallback_expands_unset_claude_plugin_root_to_ro
         "Try ~/.claude/scripts/x.py then ${CLAUDE_PLUGIN_ROOT}/scripts/x.py.\n\n"
         "Try `~/.claude/scripts/x.py`, then `${CLAUDE_PLUGIN_ROOT}/scripts/x.py`.\n\n"
         "Check (`${CLAUDE_PLUGIN_ROOT}/scripts/`, then the CPP checkout).\n\n"
+        "Fallback: `${CLAUDE_PLUGIN_ROOT}/scripts/fallback-label.sh`\n\n"
         "```text\n${CLAUDE_PLUGIN_ROOT}/scripts/not-bash-fence.py\n```\n\n"
         "```bash\necho '$CLAUDE_PLUGIN_ROOT/scripts/literal.sh'\n"
         'X="${CLAUDE_PLUGIN_ROOT:-}/scripts/bad-bash.py"\n```\n',
@@ -2206,6 +2355,8 @@ def test_no_executable_or_inline_fallback_expands_unset_claude_plugin_root_to_ro
         'if [[ -n "${CLAUDE_PLUGIN_ROOT:-}" ]]; then echo ok; fi # $CLAUDE_PLUGIN_ROOT/scripts/comment.sh\n'
         "echo '$CLAUDE_PLUGIN_ROOT/scripts/single-quoted.sh'\n"
         '[ -n "${CLAUDE_PLUGIN_ROOT:-}" ] && "$CLAUDE_PLUGIN_ROOT/scripts/safe-and.sh"\n'
+        '[[ -n "${CLAUDE_PLUGIN_ROOT:-}" ]] && [[ -f "$CLAUDE_PLUGIN_ROOT/scripts/two-brackets-safe.sh" ]]\n'
+        'true || [ -n "${CLAUDE_PLUGIN_ROOT:-}" ] && "$CLAUDE_PLUGIN_ROOT/scripts/mixed-unsafe.sh"\n'
         'Z="$CLAUDE_PLUGIN_ROOT/scripts/after-oneline-if.py"\n'
         'if [[ -n "${CLAUDE_PLUGIN_ROOT:-}" ]]; then true; else E="$CLAUDE_PLUGIN_ROOT/scripts/in-else.sh"; fi\n'
         'if [[ -n "${CLAUDE_PLUGIN_ROOT:-}" || -f "$CLAUDE_PLUGIN_ROOT/scripts/disj.sh" ]]; then :; fi\n'
@@ -2223,19 +2374,21 @@ def test_no_executable_or_inline_fallback_expands_unset_claude_plugin_root_to_ro
         ".claude/commands/fam/bad.md:11: Try ~/.claude/scripts/x.py then ${CLAUDE_PLUGIN_ROOT}/scripts/x.py.",
         ".claude/commands/fam/bad.md:13: Try `~/.claude/scripts/x.py`, then `${CLAUDE_PLUGIN_ROOT}/scripts/x.py`.",
         ".claude/commands/fam/bad.md:15: Check (`${CLAUDE_PLUGIN_ROOT}/scripts/`, then the CPP checkout).",
-        '.claude/commands/fam/bad.md:23: X="${CLAUDE_PLUGIN_ROOT:-}/scripts/bad-bash.py"',
+        ".claude/commands/fam/bad.md:17: Fallback: `${CLAUDE_PLUGIN_ROOT}/scripts/fallback-label.sh`",
+        '.claude/commands/fam/bad.md:25: X="${CLAUDE_PLUGIN_ROOT:-}/scripts/bad-bash.py"',
         'scripts/bad.sh:2: [[ -f "$_gate_lib_dir/gate-lib.sh" ]] || _gate_lib_dir="${CLAUDE_PLUGIN_ROOT:-}/scripts"',
-        'scripts/bad.sh:6: Z="$CLAUDE_PLUGIN_ROOT/scripts/after-oneline-if.py"',
+        'scripts/bad.sh:7: true || [ -n "${CLAUDE_PLUGIN_ROOT:-}" ] && "$CLAUDE_PLUGIN_ROOT/scripts/mixed-unsafe.sh"',
+        'scripts/bad.sh:8: Z="$CLAUDE_PLUGIN_ROOT/scripts/after-oneline-if.py"',
         (
-            'scripts/bad.sh:7: if [[ -n "${CLAUDE_PLUGIN_ROOT:-}" ]]; then true; '
+            'scripts/bad.sh:9: if [[ -n "${CLAUDE_PLUGIN_ROOT:-}" ]]; then true; '
             'else E="$CLAUDE_PLUGIN_ROOT/scripts/in-else.sh"; fi'
         ),
         (
-            'scripts/bad.sh:8: if [[ -n "${CLAUDE_PLUGIN_ROOT:-}" || '
+            'scripts/bad.sh:10: if [[ -n "${CLAUDE_PLUGIN_ROOT:-}" || '
             '-f "$CLAUDE_PLUGIN_ROOT/scripts/disj.sh" ]]; then :; fi'
         ),
-        'scripts/bad.sh:9: if ! [ -n "${CLAUDE_PLUGIN_ROOT:-}" ]; then "$CLAUDE_PLUGIN_ROOT/scripts/neg.sh"; fi',
-        'scripts/bad.sh:11: Y="$CLAUDE_PLUGIN_ROOT/scripts/still-unguarded.py"',
+        'scripts/bad.sh:11: if ! [ -n "${CLAUDE_PLUGIN_ROOT:-}" ]; then "$CLAUDE_PLUGIN_ROOT/scripts/neg.sh"; fi',
+        'scripts/bad.sh:13: Y="$CLAUDE_PLUGIN_ROOT/scripts/still-unguarded.py"',
     ]
 
 
@@ -2315,9 +2468,9 @@ def _extract_commit_inputs_batch(
     repo_root: Path, commit_sha: str, dest: Path, prefixes: tuple[str, ...] = _PROVENANCE_PREFIXES
 ) -> bool:
     """Materialize tracked files at `commit_sha` via ONE `git cat-file --batch` call with
-    `GIT_NO_LAZY_FETCH=1`, `protocol.allow=never`, and normalized 0644/0755 modes."""
-    if _is_promisor_partial_clone(repo_root):
-        return False
+    `GIT_NO_LAZY_FETCH=1`, `protocol.allow=never`, and normalized 0644/0755 modes.
+    Locally present commits in partial clones materialize; commits with missing promised blobs
+    emit `<oid> missing` without invoking lazy fetch transport and return `False`."""
     git_env = _isolated_no_fetch_git_env()
     git_base = [
         "git",
@@ -2445,6 +2598,11 @@ def prov_two_commit_fixture(
     base_dir = tmp_path_factory.mktemp("prov-shared")
     fix_repo = base_dir / "repo"
     fix_env = _isolated_no_fetch_git_env(init_disposable_repository(fix_repo))
+    subprocess.run(
+        ["git", "-C", str(fix_repo), "config", "uploadpack.allowFilter", "true"],
+        env=fix_env,
+        check=True,
+    )
     if not _extract_commit_inputs_batch(ROOT, "HEAD", fix_repo):
         return None
     orig_check_md = (ROOT / ".claude/commands/flow/check.md").read_text(encoding="utf-8")
@@ -2546,7 +2704,110 @@ def test_generated_flow_repair_bundle_installs_relay_and_rejects_tampered_helper
         text=True,
         check=False,
     )
-    assert r_tamp.returncode != 0
+    assert r_tamp.returncode == 5
+    assert "FLOW_HELPERS: tampered" in r_tamp.stdout
+    assert "TAMPERED counter-model-receipt.py" in r_tamp.stderr
+    assert not (tampered_home / ".claude" / "scripts" / "counter-model-receipt.py").exists()
+
+
+def _qualify_branch_baseline_provenance(
+    repo_root: Path,
+    attr: dict[str, dict[str, object]],
+    work_dir: Path,
+    tag: str,
+    base_ref: str | None = None,
+    baseline_relpath: str = "controls/antigravity-skill-build/codex-baseline.json",
+) -> tuple[str, list[str], int, int]:
+    """Qualify changed `codex-baseline.json` rows against an explicit or resolved base ref.
+
+    Returns `(status, problems, examined_commits, unavailable_commits)` where `status` is:
+    - `'base-unavailable'`: comparison ref, merge-base, or baseline blob could not be read
+      (never silently treated as verified or empty-delta);
+    - `'empty-delta'`: merge-base baseline read succeeded and zero attribution rows changed;
+    - `'verified'`: changed rows were identified, checked for HEAD ancestry, and reproduced.
+    """
+    git_env = _isolated_no_fetch_git_env()
+    git_base = ["git", "-c", f"safe.directory={repo_root}", "-C", str(repo_root)]
+
+    candidates: list[str] = []
+    if base_ref is not None:
+        candidates.append(base_ref)
+    else:
+        candidates.extend(["refs/remotes/origin/main", "refs/heads/main"])
+        rem_refs = subprocess.run(
+            [*git_base, "for-each-ref", "--format=%(refname)", "refs/remotes/*/main"],
+            env=git_env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if rem_refs.returncode == 0:
+            for rline in rem_refs.stdout.splitlines():
+                ref = rline.strip()
+                if ref and ref not in candidates:
+                    candidates.append(ref)
+
+    resolved_ref: str | None = None
+    for cand in candidates:
+        chk = subprocess.run(
+            [*git_base, "rev-parse", "--verify", "--quiet", f"{cand}^{{commit}}"],
+            env=git_env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if chk.returncode == 0 and chk.stdout.strip():
+            resolved_ref = cand
+            break
+    if resolved_ref is None:
+        return "base-unavailable", [], 0, 0
+
+    mb_proc = subprocess.run(
+        [*git_base, "merge-base", resolved_ref, "HEAD"],
+        env=git_env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if mb_proc.returncode != 0 or not mb_proc.stdout.strip():
+        return "base-unavailable", [], 0, 0
+    mb_sha = mb_proc.stdout.strip()
+
+    base_blob = subprocess.run(
+        [*git_base, "show", f"{mb_sha}:{baseline_relpath}"],
+        env=git_env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if base_blob.returncode != 0:
+        return "base-unavailable", [], 0, 0
+    try:
+        base_attr = json.loads(base_blob.stdout).get("attributed_input_delta", {})
+    except json.JSONDecodeError:
+        return "base-unavailable", [], 0, 0
+
+    branch_changed_rows = {
+        path: row for path, row in attr.items() if base_attr.get(path) != row
+    }
+    if not branch_changed_rows:
+        return "empty-delta", [], 0, 0
+
+    branch_commits = sorted({str(row["source_commit"]) for row in branch_changed_rows.values()})
+    ancestry_problems: list[str] = []
+    for b_sha in branch_commits:
+        anc = subprocess.run(
+            [*git_base, "merge-base", "--is-ancestor", b_sha, "HEAD"],
+            env=git_env,
+            capture_output=True,
+            check=False,
+        )
+        if anc.returncode != 0:
+            ancestry_problems.append(f"{b_sha} is not an ancestor of HEAD")
+    probs_br, exam_br, unavail_br = _verify_baseline_provenance(
+        repo_root, branch_changed_rows, branch_commits, work_dir, tag
+    )
+    return "verified", ancestry_problems + probs_br, exam_br, unavail_br
 
 
 @requires_git
@@ -2662,43 +2923,134 @@ def test_codex_baseline_attribution_reproduces_reachable_commits_and_catches_sta
             assert probs_sh == []
             assert exam_sh == 1 and unavail_sh == 1
 
-            # Non-`origin` promisor remote (`remote.upstream.promisor=true`) is detected and skipped
-            # without invoking remote fetch transport.
+            # Genuine `--filter=blob:none` partial clone of `fix_repo` with remote renamed from
+            # `origin` to `upstream`, present historical commit `sha_v1`, absent historical blob
+            # `v1_blob`, and a `remote.upstream.uploadpack` spy observing any attempted transport.
             promisor_dir = tmp_path / "renamed-promisor"
-            init_disposable_repository(promisor_dir)
+            file_clone_env = {**clone_env, "GIT_ALLOW_PROTOCOL": "file"}
             subprocess.run(
-                ["git", "-C", str(promisor_dir), "config", "remote.upstream.promisor", "true"],
+                [
+                    "git",
+                    "clone",
+                    "-q",
+                    "--no-local",
+                    "--filter=blob:none",
+                    f"file://{fix_repo}",
+                    str(promisor_dir),
+                ],
+                env=file_clone_env,
+                check=True,
+            )
+            subprocess.run(
+                ["git", "-C", str(promisor_dir), "remote", "rename", "origin", "upstream"],
                 env=clone_env,
                 check=True,
             )
+            no_fetch_env = _isolated_no_fetch_git_env()
+            v1_blob = subprocess.check_output(
+                ["git", "-C", str(fix_repo), "rev-parse", f"{sha_v1}:scripts/counter-model-receipt.py"],
+                env=no_fetch_env,
+                text=True,
+            ).strip()
+            t_commit = subprocess.run(
+                ["git", "-C", str(promisor_dir), "cat-file", "-t", sha_v1],
+                env=no_fetch_env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            e_blob = subprocess.run(
+                ["git", "-C", str(promisor_dir), "cat-file", "-e", v1_blob],
+                env=no_fetch_env,
+                capture_output=True,
+                check=False,
+            )
+            assert t_commit.returncode == 0 and t_commit.stdout.strip() == "commit"
+            assert e_blob.returncode != 0  # historical blob genuinely absent locally
+
             fetch_sentinel = tmp_path / "fetch-attempted.sentinel"
+            spy_uploadpack = tmp_path / "spy-upload-pack.sh"
+            spy_uploadpack.write_text(
+                f"#!/usr/bin/env bash\ntouch {str(fetch_sentinel)!r}\nexit 1\n",
+                encoding="utf-8",
+            )
+            spy_uploadpack.chmod(0o755)
             subprocess.run(
                 [
                     "git",
                     "-C",
                     str(promisor_dir),
                     "config",
-                    "remote.upstream.url",
-                    f"ext::sh -c 'touch {fetch_sentinel}'",
+                    "remote.upstream.uploadpack",
+                    str(spy_uploadpack),
                 ],
                 env=clone_env,
                 check=True,
             )
             assert _is_promisor_partial_clone(promisor_dir) is True
             probs_pr, exam_pr, unavail_pr = _verify_baseline_provenance(
-                promisor_dir, valid_rows, [sha_v2], tmp_path, "promisor"
+                promisor_dir, mixed_rows, [sha_v1, sha_v2], tmp_path, "promisor"
             )
             assert probs_pr == []
-            assert exam_pr == 0 and unavail_pr == 1
+            assert exam_pr == 1 and unavail_pr == 1
             assert not fetch_sentinel.exists()
 
-        # 5. Real repository qualification: HEAD reproduces every attributed candidate, and on any
-        # pre-merge branch modifying `codex-baseline.json` relative to `origin/main` (full history),
-        # EVERY attribution row changed on the branch (independent of filename, including
-        # `flow-check/reference.md`) must name a reachable ancestor of HEAD (`unavail == 0`,
-        # `examined >= 1`) and reproduce byte-for-byte. Post-squash `main` clones have no unmerged
-        # branch delta against `origin/main` (measured: 0/33 historical `source_commit`s on `main`
-        # remain ancestors after squash-merge), so `main` relies on HEAD parity + fixture controls.
+            # Detector control: without `GIT_NO_LAZY_FETCH=1` and with `file` transport allowed,
+            # reading the absent blob DOES invoke `remote.upstream.uploadpack` and creates sentinel.
+            lazy_probe = subprocess.run(
+                ["git", "-C", str(promisor_dir), "cat-file", "-p", v1_blob],
+                env=file_clone_env,
+                capture_output=True,
+                check=False,
+            )
+            assert lazy_probe.returncode != 0 and fetch_sentinel.exists()
+
+            # Missing-base vs empty-delta vs bogus-attribution controls on `_qualify_branch_baseline_provenance`:
+            bogus_branch_rows: dict[str, dict[str, object]] = {
+                helper_key: {"source_commit": bogus_sha, "candidate": inv_v2[helper_key]},
+            }
+            st_missing, pr_missing, ex_missing, un_missing = _qualify_branch_baseline_provenance(
+                fix_repo,
+                bogus_branch_rows,
+                tmp_path,
+                "missing_base",
+                base_ref="refs/remotes/nonexistent/main",
+            )
+            assert st_missing == "base-unavailable" and ex_missing == 0 and un_missing == 0
+
+            # When `fix_repo` has `sha_v1` as comparison base, bogus `source_commit` fails closed
+            # with ancestry + unavailable-commit findings; when base is `sha_v2` with matching
+            # baseline rows, status is `'empty-delta'` (distinct from `'base-unavailable'`).
+            st_bogus, pr_bogus, ex_bogus, un_bogus = _qualify_branch_baseline_provenance(
+                fix_repo, bogus_branch_rows, tmp_path, "bogus_base", base_ref=sha_v1
+            )
+            assert st_bogus == "verified"
+            assert any("not an ancestor of HEAD" in item for item in pr_bogus)
+            assert ex_bogus == 0 and un_bogus == 1
+
+            base_snap = json.loads(
+                subprocess.check_output(
+                    [
+                        "git",
+                        "-C",
+                        str(fix_repo),
+                        "show",
+                        f"{sha_v2}:controls/antigravity-skill-build/codex-baseline.json",
+                    ],
+                    env=no_fetch_env,
+                    text=True,
+                )
+            )["attributed_input_delta"]
+            st_empty, pr_empty, ex_empty, un_empty = _qualify_branch_baseline_provenance(
+                fix_repo, base_snap, tmp_path, "empty_delta", base_ref=sha_v2
+            )
+            assert st_empty == "empty-delta" and pr_empty == [] and ex_empty == 0 and un_empty == 0
+
+        # 5. Real repository qualification: HEAD reproduces every attributed candidate (168 rows),
+        # and on a full-history checkout every row modified relative to the `main` merge-base
+        # must name a reachable ancestor of HEAD (`unavail == 0`, `examined >= 1`) and reproduce
+        # byte-for-byte. Unavailable comparison bases skip explicitly as unexamined rather than
+        # silently passing alongside `empty-delta`.
         data = json.loads((CONTROL / "codex-baseline.json").read_text(encoding="utf-8"))
         attr: dict[str, dict[str, object]] = data["attributed_input_delta"]
         head_tree = tmp_path / f"repo-head-{ambient_mask}"
@@ -2714,70 +3066,14 @@ def test_codex_baseline_attribution_reproduces_reachable_commits_and_catches_sta
             and not _is_promisor_partial_clone(ROOT)
             and not _is_shallow_clone(ROOT)
         ):
-            git_env = _isolated_no_fetch_git_env()
-            mb_proc = subprocess.run(
-                [
-                    "git",
-                    "-c",
-                    f"safe.directory={ROOT}",
-                    "-C",
-                    str(ROOT),
-                    "merge-base",
-                    "origin/main",
-                    "HEAD",
-                ],
-                env=git_env,
-                capture_output=True,
-                text=True,
-                check=False,
+            st_repo, probs_br, exam_br, unavail_br = _qualify_branch_baseline_provenance(
+                ROOT, attr, tmp_path, "branch_prov"
             )
-            if mb_proc.returncode == 0 and mb_proc.stdout.strip():
-                mb_sha = mb_proc.stdout.strip()
-                base_blob = subprocess.run(
-                    [
-                        "git",
-                        "-c",
-                        f"safe.directory={ROOT}",
-                        "-C",
-                        str(ROOT),
-                        "show",
-                        f"{mb_sha}:controls/antigravity-skill-build/codex-baseline.json",
-                    ],
-                    env=git_env,
-                    capture_output=True,
-                    text=True,
-                    check=False,
-                )
-                if base_blob.returncode == 0:
-                    base_attr = json.loads(base_blob.stdout).get("attributed_input_delta", {})
-                    branch_changed_rows = {
-                        path: row for path, row in attr.items() if base_attr.get(path) != row
-                    }
-                    if branch_changed_rows:
-                        branch_commits = sorted({
-                            str(row["source_commit"]) for row in branch_changed_rows.values()
-                        })
-                        for b_sha in branch_commits:
-                            anc = subprocess.run(
-                                [
-                                    "git",
-                                    "-c",
-                                    f"safe.directory={ROOT}",
-                                    "-C",
-                                    str(ROOT),
-                                    "merge-base",
-                                    "--is-ancestor",
-                                    b_sha,
-                                    "HEAD",
-                                ],
-                                env=git_env,
-                                check=False,
-                            )
-                            assert anc.returncode == 0, f"{b_sha} is not an ancestor of HEAD"
-                        probs_br, exam_br, unavail_br = _verify_baseline_provenance(
-                            ROOT, branch_changed_rows, branch_commits, tmp_path, "branch_prov"
-                        )
-                        assert probs_br == []
-                        assert unavail_br == 0 and exam_br == len(branch_commits) >= 1
+            if st_repo == "base-unavailable":
+                pytest.skip("comparison base ref unavailable for branch-delta provenance qualification")
+            assert st_repo in ("verified", "empty-delta")
+            assert probs_br == []
+            if st_repo == "verified":
+                assert unavail_br == 0 and exam_br >= 1
     finally:
         os.umask(outer_prev)

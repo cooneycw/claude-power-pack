@@ -107,9 +107,21 @@ clean_ask() {
 }
 _has_ans=0
 if [ -s "$ASK_DIR/answer.txt" ]; then
-    while IFS= read -r _l || [ -n "$_l" ]; do
-        case "$_l" in *[![:space:]]*) _has_ans=1; break ;; esac
-    done < "$ASK_DIR/answer.txt"
+    (
+        LC_ALL=C
+        _ws1=$'[\t\n\v\f\r\x1c-\x20]'
+        while IFS= read -r _l || [ -n "$_l" ]; do
+            while [ -n "$_l" ]; do
+                case "$_l" in
+                    $_ws1*) _l="${_l#?}" ;;
+                    $'\xc2'[$'\x85\xa0']*) _l="${_l#??}" ;;
+                    $'\xe1\x9a\x80'*|$'\xe2\x80'[$'\x80'-$'\x8a\xa8\xa9\xaf']*|$'\xe2\x81\x9f'*|$'\xe3\x80\x80'*) _l="${_l#???}" ;;
+                    *) exit 0 ;;
+                esac
+            done
+        done < "$ASK_DIR/answer.txt"
+        exit 1
+    ) && _has_ans=1 || true
 fi
 if [ "$CODEX_EXIT" -ne 0 ] || [ "$_has_ans" -eq 0 ]; then
     _code="$CODEX_EXIT"; [ "$_code" -eq 0 ] && _code=1
