@@ -102,6 +102,102 @@ authority either. Only the existing decision authority accepts a limitation; an
 agent still cannot waive a requirement, bypass a failing mandatory check, or call
 an unexamined input a pass.
 
+## Review triage and deferral
+
+This section is the single statement of how counter-model review findings are
+judged, triaged and deferred (#2136). Review prompts carry its exclusions and
+rubric; command documents link here instead of restating it.
+
+### Trust principal
+
+A **trust principal** is everything that acts with the same authority: the
+user's own shell, CPP helpers run by that user, and the files they own.
+Sessions, containers, other users, network peers and untrusted file contents
+are separate, less-trusted principals.
+
+An action within a less-trusted principal's ordinary capabilities is **0
+abnormal preconditions**. A trust-boundary crossing is never excluded and
+never self-rejected, whatever words a finding or a fix uses to describe it.
+
+### Standing exclusions
+
+Reviewers do not report, and triage rejects, a concern that needs only:
+
+- **(a)** malformed or corrupted bytes (for example embedded NULs) produced
+  by CPP's own trusted local helpers, with no untrusted external input on the
+  path;
+- **(b)** filesystem self-sabotage in paths the same principal owns (a FIFO,
+  device node or directory planted at a file path in its own `$HOME` or
+  repository);
+- **(c)** a race with a non-cooperating writer that is already outside a
+  documented advisory-lock boundary.
+
+(b) and (c) apply only when the planting or racing actor and the harmed code
+are the same trust principal. A planted symlink in a session-writable
+directory that a trusted process writes through is not (b); a CPP writer that
+skips the documented lock is not (c).
+
+### Severity rubric
+
+- **CRITICAL / HIGH** - reachable with 0 abnormal preconditions in supported
+  use.
+- **MEDIUM** - needs realistic host or environment variance.
+- **LOW** - needs 2 or more abnormal preconditions, or proposes a scope
+  expansion. A scope expansion is still reported, labelled as one.
+
+A reproducible correctness, security or data-loss defect under normal supported
+inputs is always reported and never excluded.
+
+### Triage
+
+- **Rejected (self-service).** A finding is rejected when it falls under a
+  standing exclusion or needs 2 or more abnormal preconditions. It gets a
+  one-line reason: no fix, no Nit Store entry, no issue and no approver prompt.
+  The agent may not self-reject a finding the reviewer rated CRITICAL or HIGH;
+  that needs the approver or a second counter-model opinion. Record every
+  rejection, with its reason and the exclusion letter or precondition count,
+  in the PR body's review dispositions.
+- **Accepted limitation** stays approver-ruled. It is reserved for narrowing an
+  explicit promise in the issue's own Outcome, Acceptance or Constraints (see
+  [Supported scope and proportional prevention](#supported-scope-and-proportional-prevention)).
+
+### Passes
+
+- **Pass 1** is a full-scope review.
+- **Pass 2** re-reviews the fix commits. The full tree stays in scope, and a
+  regression is any behaviour change the fix commits cause anywhere. Each Pass-1
+  CRITICAL/HIGH is given back to the reviewer for a resolved or not-resolved
+  verdict.
+  - When Pass 2 runs at the intended final head, run it at FULL scope (no
+    `--since`). It then doubles as the receipt-binding final pass.
+  - Otherwise it may be a delta pass (`codex-review-run.sh --since
+    <pass-1 head> --prior-findings <file>`), which covers fix commits only and
+    is refused when merged-in default-branch commits fall in the range.
+  - A fix that changes a security decision predicate (a guard, allowlist,
+    parser or authorization check) gets a full-scope pass, never the delta.
+- **Stop rule.** Stop after Pass 2 when zero CRITICAL/HIGH remain. Any further
+  fix-and-review cycle needs the approver.
+- **Receipt-binding final pass.** Merge evidence is a FULL-scope receipt at the
+  FINAL head. A delta (`--since`) receipt is never merge evidence. If the final
+  head was not reviewed at full scope, run one full pass there; it is the
+  receipt-binding final pass, not "Pass 3".
+  - Its CRITICAL/HIGHs block as usual.
+  - Its MEDIUM/LOWs go straight to deferral and start no new fix-and-review
+    cycle, unless they are regressions from the fix commits.
+  - The writer-side refusal of a full-scope claim on a delta base is #2137.
+
+### Deferral
+
+- **LOW** findings mint no GitHub artifact.
+- An **out-of-scope MEDIUM** goes to the repository's Nit Store, never to
+  `gh issue create`.
+- A **HIGH**, or an explicit PR narrowing, that needs a follow-up issue gets
+  at most ONE issue per file or subsystem, bundling every item that touches
+  it.
+  - Check for duplicates before creating it.
+  - The reviewer's `Suggestion:` text goes under a revisable `Proposed
+    approach`, never into binding `Acceptance` or `Done when`.
+
 ## How much document
 
 | Tier | Shape of the work | What the contract lives in |
