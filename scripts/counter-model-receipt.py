@@ -4617,6 +4617,113 @@ def cmd_rollout_model(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def _extract_error_message(obj: object) -> str | None:
+    if isinstance(obj, str) and obj.strip():
+        return " ".join(obj.split())
+    if isinstance(obj, dict):
+        for key in ("message", "error", "detail"):
+            nested = _extract_error_message(obj.get(key))
+            if nested:
+                return nested
+    return None
+
+
+def extract_codex_stream_errors(
+    exec_text: str, *, max_items: int = 20, max_chars: int = 4096
+) -> list[str]:
+    """Extract bounded top-level structured error messages from a Codex JSONL stream (#2117)."""
+    seen: dict[str, None] = {}
+    for raw_line in exec_text.splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        try:
+            rec = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(rec, dict):
+            continue
+        rtype = rec.get("type")
+        msg: str | None = None
+        if rtype in ("error", "turn.failed"):
+            msg = _extract_error_message(rec.get("error")) or _extract_error_message(
+                rec.get("message")
+            )
+        elif rtype == "item.completed":
+            item = rec.get("item")
+            if isinstance(item, dict) and item.get("type") == "error":
+                msg = _extract_error_message(item.get("message")) or _extract_error_message(
+                    item.get("error")
+                )
+        if msg:
+            seen.setdefault(msg, None)
+            if len(seen) >= max_items:
+                break
+    out: list[str] = []
+    used = 0
+    for item_msg in seen:
+        clipped = item_msg[: max(0, max_chars - used)]
+        if not clipped:
+            break
+        out.append(clipped)
+        used += len(clipped) + 1
+        if used >= max_chars:
+            break
+    return out
+
+
+def cmd_stream_thread(args: argparse.Namespace) -> int:
+    """Print the unique top-level Codex thread_id from one --json exec stream (#2117)."""
+    try:
+        exec_text = args.exec_log.read_text(encoding="utf-8")
+    except (OSError, UnicodeError) as exc:
+        print(
+            f"counter-model-receipt: cannot read exec log {args.exec_log}: {exc}",
+            file=sys.stderr,
+        )
+        return EXIT_INVALID
+    records, error = _strict_records(exec_text)
+    if error:
+        print(f"counter-model-receipt: exec log {args.exec_log}: {error}", file=sys.stderr)
+        return EXIT_INVALID
+    thread_id, error = _codex_stream_thread(records)
+    if error or not thread_id:
+        print(f"counter-model-receipt: exec log {args.exec_log}: {error}", file=sys.stderr)
+        return EXIT_INVALID
+    if any(ch.isspace() or not ch.isprintable() for ch in thread_id):
+        print(
+            f"counter-model-receipt: exec log {args.exec_log}: invalid thread_id whitespace",
+            file=sys.stderr,
+        )
+        return EXIT_INVALID
+    print(thread_id)
+    return EXIT_OK
+
+
+def cmd_stream_errors(args: argparse.Namespace) -> int:
+    """Print bounded structured JSONL errors and bounded stderr lines for a failed run (#2117)."""
+    if args.exec_log is not None and args.exec_log.is_file() and not args.exec_log.is_symlink():
+        try:
+            exec_text = args.exec_log.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            exec_text = ""
+        for msg in extract_codex_stream_errors(exec_text):
+            print(f"stream error: {msg}")
+    if args.stderr is not None and args.stderr.is_file() and not args.stderr.is_symlink():
+        try:
+            err_text = args.stderr.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            err_text = ""
+        used = 0
+        for idx, line in enumerate(err_text.splitlines()):
+            if idx >= 40 or used >= 4096:
+                break
+            clipped = line[: max(0, 4096 - used)]
+            print(clipped)
+            used += len(clipped) + 1
+    return EXIT_OK
+
+
 def _role_selector_kinds(registry: AdapterRegistry, role: str) -> tuple[str, ...]:
     """Deterministic selector kinds supported on the CLI for one role (#1929)."""
     legacy: tuple[str, ...] = ("facts", "gateway_log") if role == "implementer" else ("gateway_log",)
@@ -4861,6 +4968,21 @@ def main(argv: list[str] | None = None) -> int:
     rm.add_argument("--sessions-dir", type=Path)
     rm.add_argument("--role", default="reviewer")
     rm.set_defaults(func=cmd_rollout_model)
+
+    st = sub.add_parser(
+        "stream-thread",
+        help="print the unique top-level Codex thread_id from one --json exec stream (#2117)",
+    )
+    st.add_argument("--exec-log", type=Path, required=True)
+    st.set_defaults(func=cmd_stream_thread)
+
+    se = sub.add_parser(
+        "stream-errors",
+        help="print bounded structured JSONL errors and bounded stderr diagnostics (#2117)",
+    )
+    se.add_argument("--exec-log", type=Path)
+    se.add_argument("--stderr", type=Path)
+    se.set_defaults(func=cmd_stream_errors)
 
     args = ap.parse_args(argv)
     impl_kinds = _role_selector_kinds(registry, "implementer")

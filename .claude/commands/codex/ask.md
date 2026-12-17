@@ -1,32 +1,29 @@
 ---
 description: Delegate a read-only question to Codex and relay its answer - read-only by default, network opt-in on explicit request
-allowed-tools: Bash(codex:*), Bash(python3 -I ~/.claude/scripts/counter-model-receipt.py:*), Bash(mktemp:*), Bash(cat:*), Bash(awk:*), Bash(rm:*), Bash(test:*), Bash(command -v codex), Read
+allowed-tools: Bash(codex:*), Bash(python3 -I ~/.claude/scripts/counter-model-receipt.py:*), Bash(mkdir:*), Bash(mktemp:*), Bash(cat:*), Bash(rm:*), Bash(rmdir:*), Bash(test:*), Bash(command -v codex), Read
 ---
 
 # Codex Ask: Delegate a Read-Only Question to Codex
 
-Send a question (or read-only analysis task) to OpenAI Codex through the
-`codex` CLI and relay its answer back, clearly attributed. **Which model answers
-is host configuration, not a property of this command** - see Options below, and
-name the model you actually ran rather than one read from here. Codex runs **read-only**:
-it may read files in the current directory to answer questions about the codebase,
-but it cannot modify anything.
+Send a read-only question or analysis task to OpenAI Codex via `codex` and relay
+its answer back, clearly attributed. **Which model answers is host configuration,
+not a property of this command** - name the model derived in Step 3 rather than
+guessing. Codex runs **read-only** by default: it reads repository files without
+modifying anything.
 
-This is the question / second-opinion counterpart to the code-mutating Codex commands:
-
-- **`/codex:ask`** (this) - ask Codex a question, get an answer. Read-only, no changes.
-- **`/codex:exec`** - hand Codex a coding task in the current dir (writes files, `danger-full-access`).
-- **`/codex:auto`** - full issue lifecycle delegated to Codex (worktree, PR, quality gates).
-- **`/second-opinion:start`** - code review via *other* external LLMs through the MCP server.
+Counterparts:
+- **`/codex:ask`** (this) - read-only question and attributed answer.
+- **`/codex:exec`** - one-shot coding task (`danger-full-access`).
+- **`/codex:auto`** - full issue lifecycle delegated to Codex.
+- **`/second-opinion:start`** - review via other external LLMs over MCP.
 
 ## Arguments
 
-- `QUESTION` (required): What to ask Codex. Take it from the slash-command arguments,
-  or from whatever question the user phrased when they asked you to delegate to Codex.
+- `QUESTION` (required): Question from slash-command arguments or user prompt.
 
 ## Instructions
 
-When the user invokes `/codex:ask <QUESTION>` (or asks you to delegate/ask Codex):
+When the user invokes `/codex:ask <QUESTION>` (or asks to delegate to Codex):
 
 ### Step 1: Preflight
 
@@ -38,183 +35,199 @@ fi
 codex --version
 ```
 
-If the question is empty, ask the user what they want to delegate before running anything.
-For a fuller readiness check (login, config, MCP registrations), run `/codex:status`.
+If `QUESTION` is empty, ask the user before running anything. Use `/codex:status` for full readiness checks.
 
 ### Step 2: Ask Codex
 
-Allocate a private per-invocation directory (`$ASK_DIR`) under `${TMPDIR:-/tmp}`
-so Codex's final answer (`answer.txt`), `--json` event stream (`stream.jsonl`),
-stderr (`stderr.txt`), and exit code (`exit`) stay isolated and addressable across
-separate shell calls.
+Allocate a private capture directory (`$ASK_DIR`) under `$HOME/.cache/cpp-codex-ask`
+(`0700`, outside `/tmp` and target workspaces), write `.codex-ask-owner`, and retain
+file descriptor `9` for `exit` before launching Codex:
 
 ```bash
-ASK_DIR=$(mktemp -d "${TMPDIR:-/tmp}/codex-ask.XXXXXX")
+umask 077
+die() { echo "ERROR: $1" >&2; exit 1; }
+[ -n "${HOME:-}" ] && [ -d "$HOME" ] || die "HOME missing"
+mkdir -p -m 700 "$HOME/.cache/cpp-codex-ask" && ASK_DIR=$(mktemp -d "$HOME/.cache/cpp-codex-ask/ask.XXXXXX") || ASK_DIR=""
+[ -n "$ASK_DIR" ] && [ -d "$ASK_DIR" ] || die "capture dir allocation failed"
+: > "$ASK_DIR/.codex-ask-owner"; exec 9> "$ASK_DIR/exit"
 printf 'CODEX_ASK_DIR=%s\n' "$ASK_DIR"
 
-codex exec \
-    --json \
-    --sandbox read-only \
-    --color never \
-    --skip-git-repo-check \
-    --output-last-message "$ASK_DIR/answer.txt" \
-    "$QUESTION" < /dev/null > "$ASK_DIR/stream.jsonl" 2> "$ASK_DIR/stderr.txt"
+codex exec --json --sandbox read-only --color never --skip-git-repo-check \
+    --output-last-message "$ASK_DIR/answer.txt" "$QUESTION" \
+    < /dev/null > "$ASK_DIR/stream.jsonl" 2> "$ASK_DIR/stderr.txt" 9>&-
 
-printf '%s\n' "$?" > "$ASK_DIR/exit"
+printf '%s\n' "$?" >&9; exec 9>&-
 ```
 
-Notes on the flags:
-- `--json` (`> "$ASK_DIR/stream.jsonl"`) - writes the structured JSONL event stream
-  (including `thread.started`) for Step 3 `rollout-model` attribution, keeping
-  stderr warnings in `stderr.txt`.
-- `--sandbox read-only` - Codex can read files / run read-only commands, never writes.
-- `--output-last-message "$ASK_DIR/answer.txt"` - writes ONLY Codex's final answer.
-- `--skip-git-repo-check` - lets it run anywhere, not just inside a git repo.
-- `--color never` - avoids ANSI codes in captured text.
-
-While it runs, `$ASK_DIR/stream.jsonl` records Codex's progress - surface anything
-notable to the user.
+Flags: `--json` writes structured events (`thread.started`, errors) to `stream.jsonl`;
+`--sandbox read-only` forbids writes; `--output-last-message` captures only the final
+answer; `--skip-git-repo-check` and `--color never` keep runs portable and ANSI-free.
 
 ### Step 3: Relay the answer
 
-Pass `ASK_DIR` (set in the same shell or from Step 2 / background `CODEX_ASK_DIR=`):
+Pass `ASK_DIR` (from the same shell or printed `CODEX_ASK_DIR=`):
 
 ```bash
-if [ -z "${ASK_DIR:-}" ] || [ ! -d "$ASK_DIR" ]; then
-    echo "ERROR: ASK_DIR is missing or not a directory" >&2
-    exit 1
-fi
+die() { echo "ERROR: $1" >&2; exit 1; }
+ASK_DIR="${ASK_DIR%/}"
+ASK_ROOT_REAL=""; ASK_PARENT_REAL=""
+[ -n "${HOME:-}" ] && [ -d "$HOME/.cache/cpp-codex-ask" ] && \
+    ASK_ROOT_REAL=$(cd "$HOME/.cache/cpp-codex-ask" 2>/dev/null && pwd -P) || true
+[ -n "${ASK_DIR:-}" ] && [ ! -L "$ASK_DIR" ] && [ -d "$ASK_DIR" ] && \
+    ASK_PARENT_REAL=$(cd "${ASK_DIR%/*}" 2>/dev/null && pwd -P) || true
+[ -n "$ASK_ROOT_REAL" ] && [ "$ASK_PARENT_REAL" = "$ASK_ROOT_REAL" ] \
+    && [ -f "$ASK_DIR/.codex-ask-owner" ] && [ ! -L "$ASK_DIR/.codex-ask-owner" ] \
+    || die "ASK_DIR is missing or not an owned codex-ask capture directory"
+for _f in exit stream.jsonl stderr.txt answer.txt; do
+    [ ! -L "$ASK_DIR/$_f" ] || die "refusing symlinked capture file $_f"
+done
 CODEX_EXIT=""
-[ -s "$ASK_DIR/exit" ] && CODEX_EXIT=$(cat "$ASK_DIR/exit")
+[ -s "$ASK_DIR/exit" ] && IFS= read -r CODEX_EXIT < "$ASK_DIR/exit" || true
 case "$CODEX_EXIT" in ''|*[!0-9]*) CODEX_EXIT=1 ;; esac
 CODEX_DIR="${CODEX_HOME:-$HOME/.codex}"
 CM_RECEIPT=""
 for cand in "$HOME/.claude/scripts/counter-model-receipt.py" \
     "${CLAUDE_PLUGIN_ROOT:+${CLAUDE_PLUGIN_ROOT}/scripts/counter-model-receipt.py}"; do
-    if [ -n "$cand" ] && [ -f "$cand" ]; then
-        CM_RECEIPT="$cand"
-        break
-    fi
+    if [ -n "$cand" ] && [ -f "$cand" ]; then CM_RECEIPT="$cand"; break; fi
 done
-THREAD_ID=$(awk '
-    /"type"[[:space:]]*:[[:space:]]*"thread\.started"/ && match($0, /"thread_id"[[:space:]]*:[[:space:]]*"[^"]+"/) {
-        s = substr($0, RSTART, RLENGTH); sub(/^.*"thread_id"[[:space:]]*:[[:space:]]*"/, "", s); sub(/"$/, "", s)
-        id = s; n++
-    }
-    END { if (n == 1) print id }
-' "$ASK_DIR/stream.jsonl")
-MODEL=""
+clean_ask() {
+    rm -f -- "$ASK_DIR/.codex-ask-owner" "$ASK_DIR/answer.txt" \
+        "$ASK_DIR/stream.jsonl" "$ASK_DIR/stderr.txt" "$ASK_DIR/exit"
+    rmdir -- "$ASK_DIR" 2>/dev/null || true
+}
+if [ "$CODEX_EXIT" -ne 0 ]; then
+    echo "ERROR: Codex exited ${CODEX_EXIT}" >&2
+    if [ -n "$CM_RECEIPT" ]; then
+        python3 -I "$CM_RECEIPT" stream-errors \
+            --exec-log "$ASK_DIR/stream.jsonl" --stderr "$ASK_DIR/stderr.txt" >&2 || true
+    else
+        _n=0
+        if [ -s "$ASK_DIR/stream.jsonl" ]; then
+            while IFS= read -r _l && [ "$_n" -lt 40 ]; do
+                case "$_l" in *'"error"'*|*'"turn.failed"'*) printf '%s\n' "$_l" >&2; _n=$((_n+1)) ;; esac
+            done < "$ASK_DIR/stream.jsonl"
+        fi
+        if [ -s "$ASK_DIR/stderr.txt" ]; then
+            while IFS= read -r _l && [ "$_n" -lt 80 ]; do printf '%s\n' "$_l" >&2; _n=$((_n+1)); done < "$ASK_DIR/stderr.txt"
+        fi
+    fi
+    clean_ask
+    exit "$CODEX_EXIT"
+fi
+THREAD_ID=""; MODEL=""
 if [ -n "$CM_RECEIPT" ]; then
+    THREAD_ID=$(python3 -I "$CM_RECEIPT" stream-thread \
+        --exec-log "$ASK_DIR/stream.jsonl" 2>/dev/null) || THREAD_ID=""
     MODEL=$(python3 -I "$CM_RECEIPT" rollout-model \
         --exec-log "$ASK_DIR/stream.jsonl" --sessions-dir "$CODEX_DIR/sessions" 2>/dev/null) \
         || MODEL=""
 fi
-if [ "$CODEX_EXIT" -ne 0 ]; then
-    echo "ERROR: Codex exited ${CODEX_EXIT}" >&2
-    [ -s "$ASK_DIR/stderr.txt" ] && cat "$ASK_DIR/stderr.txt" >&2 || true
-    rm -rf -- "$ASK_DIR"
-    exit "$CODEX_EXIT"
-fi
 printf 'CODEX_ASK_THREAD=%s\n' "$THREAD_ID"
 echo "===== Codex (${MODEL:-model unverified}) answer ====="
-cat "$ASK_DIR/answer.txt"
-rm -rf -- "$ASK_DIR"
+[ -f "$ASK_DIR/answer.txt" ] && cat "$ASK_DIR/answer.txt"
+clean_ask
 ```
 
-Retain the printed `CODEX_ASK_THREAD` value in conversation context if the user
-may ask a same-thread follow-up (refusing same-thread resume if `CODEX_ASK_THREAD`
-is empty). Present Codex's answer **attributed to `$MODEL` (or noting
-`model unverified` if lookup failed closed)** - never pass it off as your own or
-guess a model. Keep Codex's answer and your own take separated.
-
-If `CODEX_EXIT` is non-zero, report the failure and diagnostics; do not fabricate an answer.
+Retain `CODEX_ASK_THREAD` for same-thread follow-ups (refusing resume if empty).
+Present Codex's answer **attributed to `$MODEL` (or `model unverified` if lookup
+failed closed)** - never guess a model or blend your own commentary into Codex's
+answer. On non-zero exit, report diagnostics and never fabricate an answer.
 
 ## Options
 
-Adjust the Step 2 command when the user asks for any of these:
+Adjust Step 2 when requested, then run Step 3 with the printed `CODEX_ASK_DIR`:
 
-- **Different model / reasoning effort:** add `-m <model>` (e.g.
-  `-m gpt-6-astra`) or `-c model_reasoning_effort=high`. With neither flag the
-  invocation inherits from the layered configuration described below.
-
-  **The user config file is ONE LAYER, not the resolved model.** Profiles
-  (`--profile`), `-c model=...` overrides, repository config, and managed
-  defaults layer above or beside `$CODEX_HOME/config.toml`, so reading the file
-  only predicts:
-
+- **Different model / reasoning effort:** add `-m <model>` or `-c model_reasoning_effort=high`.
+  `$CODEX_HOME/config.toml` is only one layer below profiles and overrides, so Step 3
+  derives the answering model from this run's thread via `rollout-model` (#1400) -
+  **never pick the newest rollout** across concurrent sessions. Invalid `-m` names
+  exit **1** and surface through `stream-errors`.
+- **Different directory / inline context / images:** add `-C <DIR>`, include paths in
+  `QUESTION`, or pass `-i <FILE>`.
+- **Piped file or stdin context:**
   ```bash
-  CODEX_DIR="${CODEX_HOME:-$HOME/.codex}"
-  grep -E '^(model|model_reasoning_effort)' "$CODEX_DIR/config.toml"   # predicts
+  umask 077
+  die() { echo "ERROR: $1" >&2; exit 1; }
+  [ -n "${HOME:-}" ] && [ -d "$HOME" ] || die "HOME missing"
+  mkdir -p -m 700 "$HOME/.cache/cpp-codex-ask" && ASK_DIR=$(mktemp -d "$HOME/.cache/cpp-codex-ask/ask.XXXXXX") || ASK_DIR=""
+  [ -n "$ASK_DIR" ] && [ -d "$ASK_DIR" ] || die "capture dir allocation failed"
+  : > "$ASK_DIR/.codex-ask-owner"; exec 9> "$ASK_DIR/exit"
+  printf 'CODEX_ASK_DIR=%s\n' "$ASK_DIR"
+  cat "$CONTEXT_FILE" | codex exec --json --sandbox read-only --color never --skip-git-repo-check \
+      -o "$ASK_DIR/answer.txt" "$QUESTION" > "$ASK_DIR/stream.jsonl" 2> "$ASK_DIR/stderr.txt" 9>&-
+  printf '%s\n' "$?" >&9; exec 9>&-
   ```
-
-  **Step 3 establishes what actually answered from this run's own thread.**
-  `codex exec --json` emits `thread.started` (without a model name), and Step 3
-  passes `$ASK_DIR/stream.jsonl` to `python3 -I "$CM_RECEIPT" rollout-model`
-  (#1400) so model attribution fails closed rather than guessing. **Never take
-  the NEWEST rollout instead:** concurrent sessions share `$CODEX_DIR/sessions`,
-  so the newest rollout belongs to whoever finished last.
-
-  **An unrecognized `-m` value does fail, and the caller does see it.** It warns
-  `Model metadata for <name> not found. Defaulting to fallback metadata` and then
-  errors; measured 2026-09-19, the process exits **1** where a valid model exits
-  0. So check the captured exit status rather than scanning the transcript for
-  the warning - and note that no amount of reading the configured default
-  validates the spelling of a DIFFERENT model passed with `-m`.
-
-- **Ask about a different directory:** add `-C <DIR>` (alias `--cd`) so Codex reads that
-  project instead of the current one.
-- **Attach a file or piped context:** pipe it on stdin - it is appended as a `<stdin>` block:
-  `cat notes.md | codex exec --json --sandbox read-only --color never -o "$ASK_DIR/answer.txt" "Summarize this:" > "$ASK_DIR/stream.jsonl" 2> "$ASK_DIR/stderr.txt"`.
-  Attach images with `-i <FILE>`.
-- **Attach repo context inline:** include the relevant snippet / path in the QUESTION text;
-  the read-only sandbox also lets Codex open files itself.
-- **Follow-up on the same thread:** allocate a fresh `$ASK_DIR` and pass the non-empty `CODEX_ASK_THREAD` (`$THREAD_ID`) emitted by Step 3 explicitly (never `--last`, and keep `--sandbox`/`--color` before `resume`):
-  `codex exec --sandbox read-only --color never --skip-git-repo-check resume --json -o "$ASK_DIR/answer.txt" "$THREAD_ID" "<follow-up>" < /dev/null > "$ASK_DIR/stream.jsonl" 2> "$ASK_DIR/stderr.txt"`.
-- **Let Codex reach the network (fetch repos, browse, curl):** read-only blocks network for
-  the commands Codex runs. To allow it, escalate the sandbox - network access is bundled with
-  write access in Codex, so there are two opt-in levels. **Only do this when the user explicitly
-  asks**, and tell them what you are granting:
-  - Network + scratch writes (preferred): `--sandbox workspace-write -c sandbox_workspace_write.network_access=true`
-    Codex can `git clone` / `curl` and write under the working dir + `/tmp`, but not elsewhere.
-    Point `-C` at a throwaway dir (e.g. `mktemp -d`) so it does not litter a real project.
-  - Full access: `--sandbox danger-full-access` - network + writes anywhere. Maximum risk; avoid
-    unless the user insists.
-  - Safety: with network on, a model-generated command can fetch and run arbitrary code, exfiltrate
-    files it can read, or act on a prompt-injection embedded in a file or page. Never enable it
-    silently, and prefer the workspace-write level scoped to a scratch dir.
-  - Note: Codex always reaches OpenAI to run the model itself; the sandbox only governs the
-    network access of the *shell commands* it executes. "No network" means it cannot fetch
-    external sources, not that the model is offline.
-- **Let Codex actually DO something (write files in your repo):** that is no longer "delegate a
-  question" - use `/codex:exec` (one-shot) or `/codex:auto` (full lifecycle) instead, which run
-  with write access and JSONL monitoring.
+- **Follow-up on the same thread:** pass non-empty `CODEX_ASK_THREAD` (`$THREAD_ID`)
+  explicitly (never `--last`; keep `--sandbox`/`--color` before `resume`):
+  ```bash
+  umask 077
+  die() { echo "ERROR: $1" >&2; exit 1; }
+  [ -n "${THREAD_ID:-}" ] || die "missing CODEX_ASK_THREAD"
+  [ -n "${HOME:-}" ] && [ -d "$HOME" ] || die "HOME missing"
+  mkdir -p -m 700 "$HOME/.cache/cpp-codex-ask" && ASK_DIR=$(mktemp -d "$HOME/.cache/cpp-codex-ask/ask.XXXXXX") || ASK_DIR=""
+  [ -n "$ASK_DIR" ] && [ -d "$ASK_DIR" ] || die "capture dir allocation failed"
+  : > "$ASK_DIR/.codex-ask-owner"; exec 9> "$ASK_DIR/exit"
+  printf 'CODEX_ASK_DIR=%s\n' "$ASK_DIR"
+  codex exec --sandbox read-only --color never --skip-git-repo-check resume --json \
+      -o "$ASK_DIR/answer.txt" "$THREAD_ID" "$QUESTION" \
+      < /dev/null > "$ASK_DIR/stream.jsonl" 2> "$ASK_DIR/stderr.txt" 9>&-
+  printf '%s\n' "$?" >&9; exec 9>&-
+  ```
+- **Network access (explicit user request only - state granted risks):** read-only
+  blocks shell network access (the model endpoint itself stays reachable). Network
+  enables remote code fetch, exfiltration, and prompt-injection execution; prefer
+  isolated `workspace-write` scoped to a scratch `-C` with `/tmp` and `$TMPDIR`
+  excluded so `$ASK_DIR` and host temp dirs remain outside writable roots (avoid
+  `danger-full-access` unless the user insists):
+  ```bash
+  umask 077
+  die() { echo "ERROR: $1" >&2; exit 1; }
+  [ -n "${HOME:-}" ] && [ -d "$HOME" ] || die "HOME missing"
+  mkdir -p -m 700 "$HOME/.cache/cpp-codex-ask" && ASK_DIR=$(mktemp -d "$HOME/.cache/cpp-codex-ask/ask.XXXXXX") || ASK_DIR=""
+  WORK_DIR=$(mktemp -d "${TMPDIR:-/tmp}/codex-work.XXXXXX") || WORK_DIR=""
+  if [ -z "$ASK_DIR" ] || [ ! -d "$ASK_DIR" ] || [ -z "$WORK_DIR" ] || [ ! -d "$WORK_DIR" ]; then
+      [ -n "$ASK_DIR" ] && rmdir -- "$ASK_DIR" 2>/dev/null || true
+      [ -n "$WORK_DIR" ] && rmdir -- "$WORK_DIR" 2>/dev/null || true
+      die "capture or scratch dir allocation failed"
+  fi
+  : > "$ASK_DIR/.codex-ask-owner"; exec 9> "$ASK_DIR/exit"
+  printf 'CODEX_ASK_DIR=%s\n' "$ASK_DIR"
+  codex exec --json --sandbox workspace-write \
+      -c sandbox_workspace_write.network_access=true \
+      -c sandbox_workspace_write.exclude_tmpdir_env_var=true \
+      -c sandbox_workspace_write.exclude_slash_tmp=true \
+      --color never --skip-git-repo-check -C "$WORK_DIR" \
+      -o "$ASK_DIR/answer.txt" "$QUESTION" \
+      < /dev/null > "$ASK_DIR/stream.jsonl" 2> "$ASK_DIR/stderr.txt" 9>&-
+  printf '%s\n' "$?" >&9; exec 9>&-
+  rm -rf -- "$WORK_DIR"
+  ```
 
 ## Long-running delegations
 
-Deep questions at `xhigh` over a real repo can take many minutes and will blow past a normal
-foreground command timeout. For anything non-trivial:
+For deep `xhigh` questions that exceed foreground timeouts, run in the background
+printing `CODEX_ASK_DIR` immediately:
 
-- **Run it in the background** so it is not bound by the tool timeout, printing `CODEX_ASK_DIR`
-  immediately so later polling and Step 3 calls know the exact directory:
-  ```bash
-  ASK_DIR=$(mktemp -d "${TMPDIR:-/tmp}/codex-ask.XXXXXX")
-  printf 'CODEX_ASK_DIR=%s\n' "$ASK_DIR"
-  (codex exec --json --sandbox read-only --color never --skip-git-repo-check \
-      --output-last-message "$ASK_DIR/answer.txt" "$QUESTION" \
-      < /dev/null > "$ASK_DIR/stream.jsonl" 2> "$ASK_DIR/stderr.txt"; \
-      printf '%s\n' "$?" > "$ASK_DIR/exit")
-  ```
-  Inspect `$ASK_DIR/stream.jsonl` and `$ASK_DIR/stderr.txt` with `Read` for progress; once `$ASK_DIR/exit` is non-empty, set `ASK_DIR=<printed CODEX_ASK_DIR>` and run Step 3.
-- To keep latency tractable instead, lower effort with `-c model_reasoning_effort=high` (or
-  `medium`) - faster, slightly less thorough than the `xhigh` default.
-- Scope tightly: target the smallest relevant dir with `-C`, and name the key files / paths in
-  the question so Codex does not crawl an entire monorepo.
+```bash
+umask 077
+die() { echo "ERROR: $1" >&2; exit 1; }
+[ -n "${HOME:-}" ] && [ -d "$HOME" ] || die "HOME missing"
+mkdir -p -m 700 "$HOME/.cache/cpp-codex-ask" && ASK_DIR=$(mktemp -d "$HOME/.cache/cpp-codex-ask/ask.XXXXXX") || ASK_DIR=""
+[ -n "$ASK_DIR" ] && [ -d "$ASK_DIR" ] || die "capture dir allocation failed"
+: > "$ASK_DIR/.codex-ask-owner"; exec 9> "$ASK_DIR/exit"
+printf 'CODEX_ASK_DIR=%s\n' "$ASK_DIR"
+(codex exec --json --sandbox read-only --color never --skip-git-repo-check \
+    --output-last-message "$ASK_DIR/answer.txt" "$QUESTION" \
+    < /dev/null > "$ASK_DIR/stream.jsonl" 2> "$ASK_DIR/stderr.txt" 9>&-; \
+    printf '%s\n' "$?" >&9; exec 9>&-)
+exec 9>&-
+```
+
+Inspect `$ASK_DIR/stream.jsonl` and `$ASK_DIR/stderr.txt` with `Read` while running;
+once `$ASK_DIR/exit` is non-empty, pass `ASK_DIR` to Step 3. Lower latency with
+`-c model_reasoning_effort=high` (or `medium`) and narrow `-C` / file paths.
 
 ## Notes
 
-- Uses the user's **Codex account** (real quota / billing on each call). Keep delegated
-  questions purposeful; do not loop unattended.
-- Read-only by design: safe to run inside any project without risking edits. Network and write
-  access are explicit opt-ins (see Options) - never escalate without the user asking.
-- The per-invocation capture directory lives under `${TMPDIR:-/tmp}` and is removed after attribution and relaying.
-- For code CHANGES, use `/codex:exec` (one-shot) or `/codex:auto` (full issue lifecycle) instead.
+- Uses the user's **Codex account** (real quota / billing per call); do not loop unattended.
+- For code modifications in a repository, use `/codex:exec` or `/codex:auto`.

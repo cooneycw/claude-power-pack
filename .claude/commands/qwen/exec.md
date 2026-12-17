@@ -90,7 +90,7 @@ Keep the invocation and `QWEN_EXIT=$?` capture in ONE fenced block with no pipe
 QWEN_RUNNER=""
 for cand in \
     "$HOME/.claude/scripts/qwen-run.py" \
-    "${CLAUDE_PLUGIN_ROOT:+${CLAUDE_PLUGIN_ROOT:+$CLAUDE_PLUGIN_ROOT/scripts/qwen-run.py}}" \
+    "${CLAUDE_PLUGIN_ROOT:+$CLAUDE_PLUGIN_ROOT/scripts/qwen-run.py}" \
     "${CPP_DIR:+${CPP_DIR}/scripts/qwen-run.py}" \
     "scripts/qwen-run.py"; do
     [ -n "$cand" ] && [ -f "$cand" ] && { QWEN_RUNNER="$cand"; break; }
