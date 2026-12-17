@@ -160,6 +160,12 @@ inputs is always reported and never excluded.
 - **Accepted limitation** stays approver-ruled. It is reserved for narrowing an
   explicit promise in the issue's own Outcome, Acceptance or Constraints (see
   [Supported scope and proportional prevention](#supported-scope-and-proportional-prevention)).
+- **Reviewer limit.** The counter-model reviewer is NOT sole evidence for
+  injection, path traversal or cross-principal file writes. It can find such a
+  defect and still frame only its functional symptom: #2136 measured 31 of 33
+  must-report observations, and both misses were found but framed that way. A
+  change in that class also gets a second reviewer: Gemini via agy, or the
+  pr-steward.
 
 ### Passes
 

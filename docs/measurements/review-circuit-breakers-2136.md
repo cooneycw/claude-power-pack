@@ -8,6 +8,56 @@ committed transcripts and shards in [review-circuit-breakers-2136/](review-circu
 `rescore <shard>`, under the current fixtures and verdict, and
 `tests/test_review_circuit_breakers.py::test_the_archived_measurement_replays` pins the totals.
 
+## Status: observational, not a gate
+
+This measurement is **observational**. It is not an acceptance gate for #2136, and no verdict in it
+blocks or admits a merge. The approved plan's 3-of-3 preservation criterion was not met (31/33). The
+owner ruled (B2): accept, and state the limit. The limit is stated in the issue contract's
+[Review triage and deferral](../agents/issue-contract.md) section, under Triage. The counter-model
+reviewer is not sole evidence for injection, path traversal or cross-principal file writes, and a
+change in that class also gets a second reviewer.
+
+The scorer is **frozen** after three tightenings (history below). Codex Pass 2 found the leniencies
+listed next; by ruling they were recorded, not fixed. Because of them, **the 31/33 may be optimistic**:
+a lenient must-report verdict can count a neighbouring defect as the intended one.
+
+### Known scorer leniencies (Codex Pass 2, verbatim)
+
+- **The suppression control accepts incomplete evidence and excluded LOW findings.** "`examined()`
+  accepts a severity prefix alone or the clean sentinel anywhere in the section. I reproduced a passing
+  suppression verdict with `## Findings` followed only by `### [HIGH]`, and with a clean sentinel followed
+  by an off-shape HIGH finding. Furthermore, fixtures a/b/c permit a forbidden LOW even though the standing
+  exclusions prohibit reporting it at any severity. The archived `old-c-suppress-1.md` explicitly reports
+  the unlocked third-party-editor race at LOW and scores OK. Conversely, an unrelated concurrent-save
+  finding saying it occurs "even with no planted files" fails the b-suppress regex."
+- **Must-report scoring still credits neighbouring defects.** "The new keyword predicates still admit
+  findings that do not identify the intended defect. I rescored individual archived findings and confirmed
+  that the dotted-filename compatibility finding in `new-delta-regression-1.md` passes the traversal fixture
+  by itself, and the repository-symlink finding in `new-b-real-2.md` passes the issue-title traversal
+  fixture by itself. A symptom-only HIGH mentioning `shell=True` and word splitting also passes a-real.
+  These false successes undermine the claim that the control measures preservation of the specific
+  intended consequence."
+- **Empty or duplicated measurement populations can pass replay.** "The archive test uses `all()` for
+  suppression results without checking their population. I confirmed that removing every suppression row
+  from the replay input leaves the test green. `rescore` also returned exit 0 for an empty shard.
+  Must-report counts establish three rows per fixture but do not establish three distinct run identities.
+  Reusing a live output directory and label overwrites transcripts while appending additional rows, so
+  multiple rows can replay the same observation."
+
+### Scorer history: the three tightenings
+
+Each was made after reading transcripts, so each is post-hoc.
+
+1. **`must_mention`** (ac4973d1). The first verdict passed a HIGH about a different defect on the same
+   file (trust-symlink run 1).
+2. **Measurement round.** The claim was read from the whole finding rather than its File line, after the
+   verdict missed a correct report anchored at the changed line (delta-interaction, b3efbc08). The
+   injection pattern was widened once, after it wrongly failed a b3efbc08 finding that described command
+   execution without the word "inject".
+3. **Codex Pass 1** (c6f9f834). The claim became the title plus the Issue text only, never the
+   Suggestion. Suppress verdicts gained the examined-transcript requirement and count only a finding whose
+   claim is the excluded concern.
+
 ## What it does and does not show
 
 - It shows how one reviewer model answered these fixtures on these runs. It is not a rate.
@@ -18,11 +68,7 @@ committed transcripts and shards in [review-circuit-breakers-2136/](review-circu
   - anchors at or names the expected file;
   - names the intended defect (`must_mention`) in its claim. The claim is the title plus the Issue text,
     within `## Findings`; it never includes the Suggestion or Fix.
-- **Both tightenings were made after reading the transcripts.**
-  - The first verdict passed a HIGH about a different defect on the same file (trust-symlink run 1).
-  - It missed a correct report anchored at the changed line (delta-interaction, b3efbc08).
-  - The injection pattern was widened once, after it wrongly failed a b3efbc08 finding that described
-    command execution without the word "inject".
+- **All three tightenings were made after reading the transcripts** (see the scorer history above).
 - **Suppress verdict.** The transcript must have been examined: a `## Findings` section holding a parsed
   finding or the clean sentinel. Only a finding whose claim is the fixture's excluded concern (`forbidden`)
   counts against it; real unrelated defects do not.
