@@ -602,13 +602,21 @@ def section_digest(section: str) -> str:
     return hashlib.sha256(section.rstrip("\n").encode("utf-8")).hexdigest()
 
 
+_VALID_AGY_CONVERSATION_RE = re.compile(r"^[0-9A-Za-z][0-9A-Za-z-]{0,63}$")
+
+
 def run_identity() -> tuple[str, str]:
-    """Claude takes precedence; native Codex uses its own thread namespace."""
+    """Claude takes precedence; native Codex and AGY use their own namespaces (#2115)."""
     session = os.environ.get("CLAUDE_CODE_SESSION_ID", "")
     if session:
         return "claude", session
     thread = os.environ.get("CODEX_THREAD_ID", "")
-    return ("codex", thread) if thread else ("", "")
+    if thread:
+        return "codex", thread
+    agy_conv = os.environ.get("ANTIGRAVITY_CONVERSATION_ID", "")
+    if agy_conv and _VALID_AGY_CONVERSATION_RE.fullmatch(agy_conv):
+        return "agy", agy_conv
+    return "", ""
 
 
 def same_run_owner(state: dict[str, str] | None) -> bool:
@@ -620,7 +628,11 @@ def same_run_owner(state: dict[str, str] | None) -> bool:
     stored_harness = state.get("harness", "claude")
     if stored_harness != harness:
         return False
-    field = "codex_thread" if stored_harness == "codex" else "session"
+    field = (
+        "codex_thread" if stored_harness == "codex"
+        else "agy_conversation" if stored_harness == "agy"
+        else "session"
+    )
     return state.get(field, "") == identity
 
 
@@ -633,16 +645,21 @@ def ensure_run(issue: str) -> tuple[str, bool]:
     """Keep this worktree's run id for the SAME session, or mint a new one.
 
     Claude uses CLAUDE_CODE_SESSION_ID, native Codex uses CODEX_THREAD_ID
-    (#1567). A resume or compaction keeps the same harness/session's run;
-    another owner needs its own approval. Absent identity always mints.
+    (#1567), native AGY uses ANTIGRAVITY_CONVERSATION_ID (#2115). A resume or
+    compaction keeps the same harness/session's run; another owner needs its
+    own approval. Absent or malformed identity always mints.
     """
     harness, identity = run_identity()
     state = read_run_state(issue)
     if state and same_run_owner(state):
         return state["run_id"], False
     run_id = uuid.uuid4().hex
-    owner = (f"harness=codex\ncodex_thread={identity}\n" if harness == "codex"
-             else f"session={identity}\n")
+    if harness == "codex":
+        owner = f"harness=codex\ncodex_thread={identity}\n"
+    elif harness == "agy":
+        owner = f"harness=agy\nagy_conversation={identity}\n"
+    else:
+        owner = f"session={identity}\n"
     run_state_path(issue).write_text(
         f"run_id={run_id}\n{owner}minted_at={now()}\n")
     return run_id, True

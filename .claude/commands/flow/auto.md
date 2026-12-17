@@ -678,7 +678,7 @@ is written voids it. Pick up a moved base with `git merge`.
    review) yourself and state its reviewer and verdict in the PR body alongside
    the skip (#1513 was declined); its free-form response is not a receipt.
 
-   **1b. Run the review** (Claude sessions only - a Codex lane takes the skip
+   **1b. Run the review** (Claude or AGY sessions - a Codex lane takes the skip
    above) - `/codex:code_review` is one bare call (#1847): 1a's BASE, a transcript
    OUTSIDE the checkout. Accepted: the Codex child has Claude-session trust (owner
    2026-12-10); child env is scrubbed. Its `CODEX_REVIEW:` line decides: parse only `ran`;
@@ -719,9 +719,10 @@ is written voids it. Pick up a moved base with `git merge`.
      On a skip, pass no reviewer evidence (#1046).
    - **Implementer (issue #1047):** `--implementer-session-id
      "$CLAUDE_CODE_SESSION_ID"`, **on the skip path too**. In a CODEX session
-     (issue #1453) pass `--implementer-thread-id "$CODEX_THREAD_ID"` explicitly;
-     with both ids visible and neither flag, the writer refuses. The delegated
-     exec selector is `--implementer-exec-log`.
+     (#1453) pass `--implementer-thread-id "$CODEX_THREAD_ID"`; in an AGY session
+     (#2115) pass `--implementer-agy-conversation-id "$ANTIGRAVITY_CONVERSATION_ID"`
+     explicitly (including on skips); with multiple ids visible and no flag, the
+     writer refuses. Delegated exec uses `--implementer-exec-log`.
    - **`--scope`** (REQUIRED on a Codex-exec `ran` write, #1400/#1461),
      **`--network`** (#1450), **`--local-credentials`** (#1459) and the stream:
      read from the transcript, not by hand.

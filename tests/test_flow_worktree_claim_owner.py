@@ -89,6 +89,7 @@ def _codex_tree(root: Path, *, session_comm: str = "codex") -> Path:
 def _helper(script: Path, *args: str, env: dict[str, str]) -> subprocess.CompletedProcess[str]:
     base = {k: v for k, v in os.environ.items()
             if k not in ("CLAUDE_PID", "CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID",
+                         "ANTIGRAVITY_CONVERSATION_ID",
                          "FLOW_CLAIM_PROC_ROOT", "FLOW_CLAIM_LIVE_PIDS", "FLOW_CLAIM_NOW",
                          "FLOW_CLAIM_MAX_AGE_HOURS")}
     base["FLOW_CLAIM_HOST"] = "testhost"
@@ -653,3 +654,66 @@ exec {real} "$@"
     assert "git worktree unlock failed" in failed.stderr
     ok = _helper(CLAIM, "release", str(wt), env=env)
     assert "released claim" in ok.stderr
+
+
+AGY_PID = "6100"
+AGY_START = "888888"
+
+
+def _agy_tree(root: Path, *, session_comm: str = "agy") -> Path:
+    """Measured live AGY CLI tree (#2057, #2115): tool bash -> agy -> login bash -> init."""
+    me = str(os.getpid())
+    _stat(root, me, "bash", AGY_PID)
+    _stat(root, AGY_PID, session_comm, "7000", start=AGY_START)
+    _stat(root, "7000", "bash", "1")
+    return root
+
+
+def test_an_agy_claim_names_the_agy_ancestor_and_holds_across_separate_commands(tmp_path, repo) -> None:
+    """#2115 H3: AGY worktree claim records long-lived `agy` ancestor + `agy:<conv>`, holds across
+    tool-shell exits for the same conversation, and refuses competing AGY/Claude/Codex callers."""
+    main, wt = repo
+    proc = _agy_tree(tmp_path / "proc")
+    conv_a = "1c5f7992-a5cf-4c87-9df7-b8522de5e371"
+    owner = {
+        "ANTIGRAVITY_CONVERSATION_ID": conv_a,
+        "FLOW_CLAIM_PROC_ROOT": str(proc),
+        "FLOW_CLAIM_LIVE_PIDS": AGY_PID,
+    }
+    claimed = _helper(CLAIM, "claim", str(wt), "--issue", "42", env=owner)
+    assert claimed.returncode == 0, claimed.stderr
+    reason = _reason(main, wt)
+    assert f"pid={AGY_PID} " in reason, reason
+    assert f"start={AGY_START}" in reason, reason
+    assert f"session=agy:{conv_a} " in reason, reason
+    assert f"pid={os.getpid()} " not in reason
+
+    # Tool shell exited (only AGY_PID is in FLOW_CLAIM_LIVE_PIDS): same conversation still sees `self`.
+    checked_self = _helper(CLAIM, "check", str(wt), env=owner)
+    assert _verdict(checked_self) == "self"
+    assert _field(checked_self, "OWNER_SESSION") == f"agy:{conv_a}"
+
+    # Competing AGY conversation sharing the same `agy` server PID is refused.
+    competing_agy = dict(owner, ANTIGRAVITY_CONVERSATION_ID="22222222-bbbb-4ccc-8ddd-eeeeeeeeeeee")
+    assert _verdict(_helper(CLAIM, "check", str(wt), env=competing_agy)) == "held"
+    refused_agy = _helper(CLAIM, "claim", str(wt), "--issue", "42", env=competing_agy)
+    assert refused_agy.returncode == 1
+    assert _verdict(refused_agy) == "held"
+
+    # Competing Claude or Codex caller carrying the raw string `conv_a` never matches `agy:<conv_a>`.
+    same_raw_claude = {
+        "CLAUDE_PID": AGY_PID,
+        "CLAUDE_CODE_SESSION_ID": conv_a,
+        "FLOW_CLAIM_PROC_ROOT": str(proc),
+        "FLOW_CLAIM_LIVE_PIDS": AGY_PID,
+    }
+    refused_claude = _helper(CLAIM, "claim", str(wt), "--issue", "42", env=same_raw_claude)
+    assert refused_claude.returncode == 1 and _verdict(refused_claude) == "held"
+
+    # Malformed ANTIGRAVITY_CONVERSATION_ID never adopts a session-less claim on shared AGY_PID.
+    _git(main, "worktree", "unlock", str(wt))
+    _git(main, "worktree", "lock", "--reason",
+         f"flow-claim issue=42 pid={AGY_PID} session=- host=testhost ts=1700000000 start={AGY_START}",
+         str(wt))
+    malformed = dict(owner, ANTIGRAVITY_CONVERSATION_ID="-malformed")
+    assert _verdict(_helper(CLAIM, "check", str(wt), env=malformed)) == "held"

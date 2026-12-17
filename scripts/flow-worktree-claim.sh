@@ -94,13 +94,14 @@
 #
 # Env:
 #   CLAUDE_PID              owning process id (Claude Code sets it). Unset in a
-#                           Codex session (CODEX_THREAD_ID set): the nearest
-#                           ancestor process named `codex`, because $PPID there
-#                           is a tool shell that lives for one command (issue
-#                           #1709). Otherwise, and when no such ancestor is
-#                           found, $PPID
+#                           Codex session (CODEX_THREAD_ID set) or AGY session
+#                           (ANTIGRAVITY_CONVERSATION_ID set): the nearest
+#                           ancestor process named `codex` or `agy`, because
+#                           $PPID there is a tool shell that lives for one
+#                           command (issues #1709, #2115). Otherwise, and when
+#                           no such ancestor is found, $PPID
 #   CLAUDE_CODE_SESSION_ID  owning session id; falls back to CODEX_THREAD_ID,
-#                           then to '-'
+#                           then to `agy:$ANTIGRAVITY_CONVERSATION_ID`, then '-'
 #   FLOW_CLAIM_MAX_AGE_HOURS  a claim whose process identity could NOT be
 #                           established - another host, or no readable witness -
 #                           is treated as stale once older than this (default
@@ -157,14 +158,23 @@ PROC_ROOT="${FLOW_CLAIM_PROC_ROOT:-/proc}"
 # comm is read from between the FIRST '(' and the LAST ')' of the stat line and
 # the parent from after that last ')' - the comm field may itself contain
 # spaces and parentheses (see start_time_of).
-codex_owner_pid() {
-  local pid="$PPID" hops=0 line comm rest
+valid_agy_conversation_id() {
+  local v="${1:-}"
+  case "$v" in
+    ""|-*|*[!0-9A-Za-z-]*) return 1 ;;
+  esac
+  [ "${#v}" -le 64 ] || return 1
+  return 0
+}
+
+owner_pid_by_comm() {
+  local target="$1" pid="$PPID" hops=0 line comm rest
   while [ -n "$pid" ] && [ "$hops" -lt 20 ]; do
     case "$pid" in *[!0-9]* | "" | 0 | 1) return 0 ;; esac
     line="$(cat "$PROC_ROOT/$pid/stat" 2>/dev/null)" || return 0
     case "$line" in *"("*") "*) : ;; *) return 0 ;; esac
     comm="${line#*(}"; comm="${comm%)*}"
-    if [ "$comm" = codex ]; then printf '%s' "$pid"; return 0; fi
+    if [ "$comm" = "$target" ]; then printf '%s' "$pid"; return 0; fi
     rest="${line##*) }"
     # shellcheck disable=SC2086
     set -- $rest
@@ -174,21 +184,42 @@ codex_owner_pid() {
   return 0
 }
 
+codex_owner_pid() { owner_pid_by_comm codex; }
+agy_owner_pid() { owner_pid_by_comm agy; }
+
 # SELF_PID_SHARED=1 when the pid above was found by the walk. One `codex
-# app-server` hosts several threads, so that pid can name MANY sessions and a
-# pid match alone is then no evidence of ownership (see classify).
+# app-server` or `agy` process can host several threads/conversations, so that
+# pid can name MANY sessions and a pid match alone is then no evidence of
+# ownership (see classify).
 SELF_PID_SHARED=0
+SELF_AGY_CONV=""
+if valid_agy_conversation_id "${ANTIGRAVITY_CONVERSATION_ID:-}"; then
+  SELF_AGY_CONV="$ANTIGRAVITY_CONVERSATION_ID"
+elif [ "${ANTIGRAVITY_CONVERSATION_ID+set}" = set ]; then
+  SELF_PID_SHARED=1
+fi
 if [ -n "${CLAUDE_PID:-}" ]; then
   SELF_PID="$CLAUDE_PID"
 elif [ -n "${CODEX_THREAD_ID:-}" ]; then
   SELF_PID="$(codex_owner_pid)"
   if [ -n "$SELF_PID" ]; then SELF_PID_SHARED=1; else SELF_PID="$PPID"; fi
+elif [ -n "$SELF_AGY_CONV" ]; then
+  SELF_PID="$(agy_owner_pid)"
+  if [ -n "$SELF_PID" ]; then SELF_PID_SHARED=1; else SELF_PID="$PPID"; fi
 else
   SELF_PID="$PPID"
 fi
-# Claude's id wins when both are set (a Codex child of a Claude session works
-# for that session), the precedence flow-plan-record.py already uses.
-SELF_SESSION="${CLAUDE_CODE_SESSION_ID:-${CODEX_THREAD_ID:-}}"
+# Claude's id wins when both are set (a Codex/AGY child of a Claude session
+# works for that session), matching flow-plan-record.py's precedence (#2115).
+if [ -n "${CLAUDE_CODE_SESSION_ID:-}" ]; then
+  SELF_SESSION="$CLAUDE_CODE_SESSION_ID"
+elif [ -n "${CODEX_THREAD_ID:-}" ]; then
+  SELF_SESSION="$CODEX_THREAD_ID"
+elif [ -n "$SELF_AGY_CONV" ]; then
+  SELF_SESSION="agy:$SELF_AGY_CONV"
+else
+  SELF_SESSION=""
+fi
 SELF_HOST="${FLOW_CLAIM_HOST:-${HOSTNAME:-$(hostname 2>/dev/null || echo unknown)}}"
 NOW="${FLOW_CLAIM_NOW:-$(date +%s)}"
 
