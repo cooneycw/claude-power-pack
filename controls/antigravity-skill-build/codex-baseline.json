@@ -1642,11 +1642,11 @@
         420
       ],
       "candidate": [
-        "36fbbf09e59b40ca4d546a35e443a5ad2256b1ebb1679fc64e6390d437c3e082",
+        "f8708b990877ba5670d96f88e682b51421e7911f75adf795a250220b2efb5648",
         420
       ],
-      "source_commit": "7e23e3b89c198b87d4670b4a848d29a32806e097",
-      "reason": "Issue #2136: shared REVIEW_POLICY in codex-review-run.sh and the review runners (manifests refreshed), --since delta review, and triage routing to issue-contract.md in the flow and delegated drivers"
+      "source_commit": "c6f9f83435554ba617d64fad85e19f3ea71cf0b7",
+      "reason": "Issue #2136 Codex Pass 1 fixes: delta relay/admission/filter in codex-review-run.sh, agy_run CRITICAL shape (manifest refreshed), canonical deferral routing and receipt accounting in issue-contract.md and the flow drivers"
     },
     "flow-auto/PROVENANCE.md": {
       "baseline": [
@@ -1678,11 +1678,11 @@
         420
       ],
       "candidate": [
-        "1765f30bfcf94be27b026a4244524f2d83ca864e9ff0eb68e8e33717c4891ada",
+        "f6a13d3baaeaaad8c19c26bdf6088b64092c0be868e077732289f972bd204523",
         420
       ],
-      "source_commit": "7e23e3b89c198b87d4670b4a848d29a32806e097",
-      "reason": "Issue #2136: shared REVIEW_POLICY in codex-review-run.sh and the review runners (manifests refreshed), --since delta review, and triage routing to issue-contract.md in the flow and delegated drivers"
+      "source_commit": "c6f9f83435554ba617d64fad85e19f3ea71cf0b7",
+      "reason": "Issue #2136 Codex Pass 1 fixes: delta relay/admission/filter in codex-review-run.sh, agy_run CRITICAL shape (manifest refreshed), canonical deferral routing and receipt accounting in issue-contract.md and the flow drivers"
     },
     "flow-auto/lib/copilot.py": {
       "baseline": null,
@@ -1753,11 +1753,11 @@
         420
       ],
       "candidate": [
-        "df7c0836b829a476f571fed543c5cdf909079ab1547c006f239ab650054fe3ef",
+        "f6463b14cc9b69493ea5bb40356ab8819b7d690dc063d0dd503e2f33c460f793",
         420
       ],
-      "source_commit": "7e23e3b89c198b87d4670b4a848d29a32806e097",
-      "reason": "Issue #2136: shared REVIEW_POLICY in codex-review-run.sh and the review runners (manifests refreshed), --since delta review, and triage routing to issue-contract.md in the flow and delegated drivers"
+      "source_commit": "c6f9f83435554ba617d64fad85e19f3ea71cf0b7",
+      "reason": "Issue #2136 Codex Pass 1 fixes: delta relay/admission/filter in codex-review-run.sh, agy_run CRITICAL shape (manifest refreshed), canonical deferral routing and receipt accounting in issue-contract.md and the flow drivers"
     },
     "flow-auto/scripts/SHA256SUMS": {
       "baseline": [
@@ -1765,11 +1765,11 @@
         420
       ],
       "candidate": [
-        "797b4d686433a423b4291a4970246a109ebf7713cc64e7ee0cfa27bb78eb58cc",
+        "120cd22b804f67df9eb1bc0df0018ee0ee3ba39c35434d44c62ce3a4c5d6edd5",
         420
       ],
-      "source_commit": "62a144c46cb0eee673c788041d7895af80e6a346",
-      "reason": "Issue #2136 (2b): REVIEW_POLICY sentence naming a defect's security consequence, in codex-review-run.sh and the review runners (manifests refreshed)"
+      "source_commit": "c6f9f83435554ba617d64fad85e19f3ea71cf0b7",
+      "reason": "Issue #2136 Codex Pass 1 fixes: delta relay/admission/filter in codex-review-run.sh, agy_run CRITICAL shape (manifest refreshed), canonical deferral routing and receipt accounting in issue-contract.md and the flow drivers"
     },
     "flow-auto/scripts/codex-child-env.sh": {
       "baseline": null,
@@ -1786,11 +1786,11 @@
         493
       ],
       "candidate": [
-        "2d89c40e947788a0f0331678a478383e27385994b49bda425a4a76043ba549e5",
+        "6ab626c345587c6f96eb19df99d50e1aed29fd192fe978acc16591b6d67ee992",
         493
       ],
-      "source_commit": "62a144c46cb0eee673c788041d7895af80e6a346",
-      "reason": "Issue #2136 (2b): REVIEW_POLICY sentence naming a defect's security consequence, in codex-review-run.sh and the review runners (manifests refreshed)"
+      "source_commit": "c6f9f83435554ba617d64fad85e19f3ea71cf0b7",
+      "reason": "Issue #2136 Codex Pass 1 fixes: delta relay/admission/filter in codex-review-run.sh, agy_run CRITICAL shape (manifest refreshed), canonical deferral routing and receipt accounting in issue-contract.md and the flow drivers"
     },
     "flow-auto/scripts/codex-skill-sync.py": {
       "baseline": [
@@ -2095,20 +2095,20 @@
     "flow-doctor/lib/agy_run.MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "2ebf6ac0123c30e9ec207a6be8bbfac8ef729c91c08def687765360628745752",
+        "796ab45a81a2d66264e4557039ebc513379217dd980dcf52b9e4e171a56f50a3",
         420
       ],
-      "source_commit": "62a144c46cb0eee673c788041d7895af80e6a346",
-      "reason": "Issue #2136 (2b): REVIEW_POLICY sentence naming a defect's security consequence, in codex-review-run.sh and the review runners (manifests refreshed)"
+      "source_commit": "c6f9f83435554ba617d64fad85e19f3ea71cf0b7",
+      "reason": "Issue #2136 Codex Pass 1 fixes: delta relay/admission/filter in codex-review-run.sh, agy_run CRITICAL shape (manifest refreshed), canonical deferral routing and receipt accounting in issue-contract.md and the flow drivers"
     },
     "flow-doctor/lib/agy_run.py": {
       "baseline": null,
       "candidate": [
-        "14666694d2a45bef989062c0881fd3374c63d619024e9b7d5c7696ab14aefe37",
+        "43f4694193d7edb808e5067eb31fc6c5c61ba5bfad5af0d05494d905acaf10f9",
         420
       ],
-      "source_commit": "62a144c46cb0eee673c788041d7895af80e6a346",
-      "reason": "Issue #2136 (2b): REVIEW_POLICY sentence naming a defect's security consequence, in codex-review-run.sh and the review runners (manifests refreshed)"
+      "source_commit": "c6f9f83435554ba617d64fad85e19f3ea71cf0b7",
+      "reason": "Issue #2136 Codex Pass 1 fixes: delta relay/admission/filter in codex-review-run.sh, agy_run CRITICAL shape (manifest refreshed), canonical deferral routing and receipt accounting in issue-contract.md and the flow drivers"
     },
     "flow-doctor/lib/claude_run.MANIFEST.sha256": {
       "baseline": null,
@@ -2284,11 +2284,11 @@
         420
       ],
       "candidate": [
-        "1765f30bfcf94be27b026a4244524f2d83ca864e9ff0eb68e8e33717c4891ada",
+        "f6a13d3baaeaaad8c19c26bdf6088b64092c0be868e077732289f972bd204523",
         420
       ],
-      "source_commit": "7e23e3b89c198b87d4670b4a848d29a32806e097",
-      "reason": "Issue #2136: shared REVIEW_POLICY in codex-review-run.sh and the review runners (manifests refreshed), --since delta review, and triage routing to issue-contract.md in the flow and delegated drivers"
+      "source_commit": "c6f9f83435554ba617d64fad85e19f3ea71cf0b7",
+      "reason": "Issue #2136 Codex Pass 1 fixes: delta relay/admission/filter in codex-review-run.sh, agy_run CRITICAL shape (manifest refreshed), canonical deferral routing and receipt accounting in issue-contract.md and the flow drivers"
     },
     "flow-finish/PROVENANCE.md": {
       "baseline": [
@@ -2320,11 +2320,11 @@
         420
       ],
       "candidate": [
-        "1765f30bfcf94be27b026a4244524f2d83ca864e9ff0eb68e8e33717c4891ada",
+        "f6a13d3baaeaaad8c19c26bdf6088b64092c0be868e077732289f972bd204523",
         420
       ],
-      "source_commit": "7e23e3b89c198b87d4670b4a848d29a32806e097",
-      "reason": "Issue #2136: shared REVIEW_POLICY in codex-review-run.sh and the review runners (manifests refreshed), --since delta review, and triage routing to issue-contract.md in the flow and delegated drivers"
+      "source_commit": "c6f9f83435554ba617d64fad85e19f3ea71cf0b7",
+      "reason": "Issue #2136 Codex Pass 1 fixes: delta relay/admission/filter in codex-review-run.sh, agy_run CRITICAL shape (manifest refreshed), canonical deferral routing and receipt accounting in issue-contract.md and the flow drivers"
     },
     "flow-finish/lib/copilot.py": {
       "baseline": null,
@@ -2473,11 +2473,11 @@
         420
       ],
       "candidate": [
-        "1765f30bfcf94be27b026a4244524f2d83ca864e9ff0eb68e8e33717c4891ada",
+        "f6a13d3baaeaaad8c19c26bdf6088b64092c0be868e077732289f972bd204523",
         420
       ],
-      "source_commit": "7e23e3b89c198b87d4670b4a848d29a32806e097",
-      "reason": "Issue #2136: shared REVIEW_POLICY in codex-review-run.sh and the review runners (manifests refreshed), --since delta review, and triage routing to issue-contract.md in the flow and delegated drivers"
+      "source_commit": "c6f9f83435554ba617d64fad85e19f3ea71cf0b7",
+      "reason": "Issue #2136 Codex Pass 1 fixes: delta relay/admission/filter in codex-review-run.sh, agy_run CRITICAL shape (manifest refreshed), canonical deferral routing and receipt accounting in issue-contract.md and the flow drivers"
     },
     "flow-merge/lib/copilot.py": {
       "baseline": null,
@@ -2692,20 +2692,20 @@
     "flow-repair/lib/agy_run.MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "2ebf6ac0123c30e9ec207a6be8bbfac8ef729c91c08def687765360628745752",
+        "796ab45a81a2d66264e4557039ebc513379217dd980dcf52b9e4e171a56f50a3",
         420
       ],
-      "source_commit": "62a144c46cb0eee673c788041d7895af80e6a346",
-      "reason": "Issue #2136 (2b): REVIEW_POLICY sentence naming a defect's security consequence, in codex-review-run.sh and the review runners (manifests refreshed)"
+      "source_commit": "c6f9f83435554ba617d64fad85e19f3ea71cf0b7",
+      "reason": "Issue #2136 Codex Pass 1 fixes: delta relay/admission/filter in codex-review-run.sh, agy_run CRITICAL shape (manifest refreshed), canonical deferral routing and receipt accounting in issue-contract.md and the flow drivers"
     },
     "flow-repair/lib/agy_run.py": {
       "baseline": null,
       "candidate": [
-        "14666694d2a45bef989062c0881fd3374c63d619024e9b7d5c7696ab14aefe37",
+        "43f4694193d7edb808e5067eb31fc6c5c61ba5bfad5af0d05494d905acaf10f9",
         420
       ],
-      "source_commit": "62a144c46cb0eee673c788041d7895af80e6a346",
-      "reason": "Issue #2136 (2b): REVIEW_POLICY sentence naming a defect's security consequence, in codex-review-run.sh and the review runners (manifests refreshed)"
+      "source_commit": "c6f9f83435554ba617d64fad85e19f3ea71cf0b7",
+      "reason": "Issue #2136 Codex Pass 1 fixes: delta relay/admission/filter in codex-review-run.sh, agy_run CRITICAL shape (manifest refreshed), canonical deferral routing and receipt accounting in issue-contract.md and the flow drivers"
     },
     "flow-repair/lib/claude_run.MANIFEST.sha256": {
       "baseline": null,
@@ -2989,11 +2989,11 @@
         420
       ],
       "candidate": [
-        "36fbbf09e59b40ca4d546a35e443a5ad2256b1ebb1679fc64e6390d437c3e082",
+        "f8708b990877ba5670d96f88e682b51421e7911f75adf795a250220b2efb5648",
         420
       ],
-      "source_commit": "7e23e3b89c198b87d4670b4a848d29a32806e097",
-      "reason": "Issue #2136: shared REVIEW_POLICY in codex-review-run.sh and the review runners (manifests refreshed), --since delta review, and triage routing to issue-contract.md in the flow and delegated drivers"
+      "source_commit": "c6f9f83435554ba617d64fad85e19f3ea71cf0b7",
+      "reason": "Issue #2136 Codex Pass 1 fixes: delta relay/admission/filter in codex-review-run.sh, agy_run CRITICAL shape (manifest refreshed), canonical deferral routing and receipt accounting in issue-contract.md and the flow drivers"
     },
     "lane-create/docs/agents/issue-contract.md": {
       "baseline": [
@@ -3001,11 +3001,11 @@
         420
       ],
       "candidate": [
-        "36fbbf09e59b40ca4d546a35e443a5ad2256b1ebb1679fc64e6390d437c3e082",
+        "f8708b990877ba5670d96f88e682b51421e7911f75adf795a250220b2efb5648",
         420
       ],
-      "source_commit": "7e23e3b89c198b87d4670b4a848d29a32806e097",
-      "reason": "Issue #2136: shared REVIEW_POLICY in codex-review-run.sh and the review runners (manifests refreshed), --since delta review, and triage routing to issue-contract.md in the flow and delegated drivers"
+      "source_commit": "c6f9f83435554ba617d64fad85e19f3ea71cf0b7",
+      "reason": "Issue #2136 Codex Pass 1 fixes: delta relay/admission/filter in codex-review-run.sh, agy_run CRITICAL shape (manifest refreshed), canonical deferral routing and receipt accounting in issue-contract.md and the flow drivers"
     },
     "lane-update/docs/agents/issue-contract.md": {
       "baseline": [
@@ -3013,11 +3013,11 @@
         420
       ],
       "candidate": [
-        "36fbbf09e59b40ca4d546a35e443a5ad2256b1ebb1679fc64e6390d437c3e082",
+        "f8708b990877ba5670d96f88e682b51421e7911f75adf795a250220b2efb5648",
         420
       ],
-      "source_commit": "7e23e3b89c198b87d4670b4a848d29a32806e097",
-      "reason": "Issue #2136: shared REVIEW_POLICY in codex-review-run.sh and the review runners (manifests refreshed), --since delta review, and triage routing to issue-contract.md in the flow and delegated drivers"
+      "source_commit": "c6f9f83435554ba617d64fad85e19f3ea71cf0b7",
+      "reason": "Issue #2136 Codex Pass 1 fixes: delta relay/admission/filter in codex-review-run.sh, agy_run CRITICAL shape (manifest refreshed), canonical deferral routing and receipt accounting in issue-contract.md and the flow drivers"
     },
     "monthly-create/PROVENANCE.md": {
       "baseline": [
@@ -3049,11 +3049,11 @@
         420
       ],
       "candidate": [
-        "1765f30bfcf94be27b026a4244524f2d83ca864e9ff0eb68e8e33717c4891ada",
+        "f6a13d3baaeaaad8c19c26bdf6088b64092c0be868e077732289f972bd204523",
         420
       ],
-      "source_commit": "7e23e3b89c198b87d4670b4a848d29a32806e097",
-      "reason": "Issue #2136: shared REVIEW_POLICY in codex-review-run.sh and the review runners (manifests refreshed), --since delta review, and triage routing to issue-contract.md in the flow and delegated drivers"
+      "source_commit": "c6f9f83435554ba617d64fad85e19f3ea71cf0b7",
+      "reason": "Issue #2136 Codex Pass 1 fixes: delta relay/admission/filter in codex-review-run.sh, agy_run CRITICAL shape (manifest refreshed), canonical deferral routing and receipt accounting in issue-contract.md and the flow drivers"
     },
     "monthly-create/lib/copilot.py": {
       "baseline": null,
