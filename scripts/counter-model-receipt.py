@@ -4682,8 +4682,13 @@ _ASK_KNOWN_FILES = (".codex-ask-owner", "answer.txt", "stream.jsonl", "stderr.tx
 _REROUTE_ARROW_RE = re.compile(r"model\s+rerouted\s*:.*?->\s*([^\s,;)\"']+)", re.IGNORECASE)
 
 
+def _unprefixed_codex_model(value: str) -> str:
+    stripped = value.strip()
+    return stripped.split("/", 1)[1] if stripped.startswith("codex/") else stripped
+
+
 def _stream_rerouted_targets(records: list[dict]) -> set[str]:
-    """Return bare target model names from any `model rerouted` notices in `records` (#2117)."""
+    """Return unprefixed target model names from any `model rerouted` notices in `records` (#2117)."""
     targets: set[str] = set()
     for rec in records:
         rtype = rec.get("type")
@@ -4691,7 +4696,7 @@ def _stream_rerouted_targets(records: list[dict]) -> set[str]:
             for key in ("to_model", "target_model", "rerouted_model", "model"):
                 val = rec.get(key)
                 if isinstance(val, str) and val.strip():
-                    targets.add(_bare_model(val.strip()))
+                    targets.add(_unprefixed_codex_model(val))
                     break
             else:
                 targets.add("<ambiguous-reroute>")
@@ -4702,7 +4707,7 @@ def _stream_rerouted_targets(records: list[dict]) -> set[str]:
                 if isinstance(msg, str) and "model rerouted" in msg.lower():
                     m = _REROUTE_ARROW_RE.search(msg)
                     if m:
-                        targets.add(_bare_model(m.group(1)))
+                        targets.add(_unprefixed_codex_model(m.group(1)))
                     else:
                         targets.add("<ambiguous-reroute>")
     return targets
@@ -4844,7 +4849,7 @@ def cmd_codex_ask_relay(args: argparse.Namespace) -> int:
                 )
                 if not m_err and isinstance(derived, str):
                     reroutes = _stream_rerouted_targets(records)
-                    if not reroutes or reroutes == {_bare_model(derived)}:
+                    if not reroutes or reroutes == {_unprefixed_codex_model(derived)}:
                         model = derived
 
     print(f"CODEX_ASK_THREAD={thread_id}")
