@@ -1765,11 +1765,11 @@
         420
       ],
       "candidate": [
-        "1260bdd1364eaaf4da1330e8078b647ba601faf3e7da60f4418d6811899280f2",
+        "797b4d686433a423b4291a4970246a109ebf7713cc64e7ee0cfa27bb78eb58cc",
         420
       ],
-      "source_commit": "7e23e3b89c198b87d4670b4a848d29a32806e097",
-      "reason": "Issue #2136: shared REVIEW_POLICY in codex-review-run.sh and the review runners (manifests refreshed), --since delta review, and triage routing to issue-contract.md in the flow and delegated drivers"
+      "source_commit": "62a144c46cb0eee673c788041d7895af80e6a346",
+      "reason": "Issue #2136 (2b): REVIEW_POLICY sentence naming a defect's security consequence, in codex-review-run.sh and the review runners (manifests refreshed)"
     },
     "flow-auto/scripts/codex-child-env.sh": {
       "baseline": null,
@@ -1786,11 +1786,11 @@
         493
       ],
       "candidate": [
-        "13afd6f507a34dfbdf0d18c7ea66735e6fd408a7d187ad02430140d504f010c1",
+        "2d89c40e947788a0f0331678a478383e27385994b49bda425a4a76043ba549e5",
         493
       ],
-      "source_commit": "7e23e3b89c198b87d4670b4a848d29a32806e097",
-      "reason": "Issue #2136: shared REVIEW_POLICY in codex-review-run.sh and the review runners (manifests refreshed), --since delta review, and triage routing to issue-contract.md in the flow and delegated drivers"
+      "source_commit": "62a144c46cb0eee673c788041d7895af80e6a346",
+      "reason": "Issue #2136 (2b): REVIEW_POLICY sentence naming a defect's security consequence, in codex-review-run.sh and the review runners (manifests refreshed)"
     },
     "flow-auto/scripts/codex-skill-sync.py": {
       "baseline": [
@@ -2095,38 +2095,38 @@
     "flow-doctor/lib/agy_run.MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "c4f775e0f5d34d3c05bfbf57416dd83b7305213e6eefe071dc9acc71653525c9",
+        "2ebf6ac0123c30e9ec207a6be8bbfac8ef729c91c08def687765360628745752",
         420
       ],
-      "source_commit": "7e23e3b89c198b87d4670b4a848d29a32806e097",
-      "reason": "Issue #2136: shared REVIEW_POLICY in codex-review-run.sh and the review runners (manifests refreshed), --since delta review, and triage routing to issue-contract.md in the flow and delegated drivers"
+      "source_commit": "62a144c46cb0eee673c788041d7895af80e6a346",
+      "reason": "Issue #2136 (2b): REVIEW_POLICY sentence naming a defect's security consequence, in codex-review-run.sh and the review runners (manifests refreshed)"
     },
     "flow-doctor/lib/agy_run.py": {
       "baseline": null,
       "candidate": [
-        "d106c0fb22716d23a8394cf1cf8a6f00efb3790ccd4db9f25f191be8fd540a3c",
+        "14666694d2a45bef989062c0881fd3374c63d619024e9b7d5c7696ab14aefe37",
         420
       ],
-      "source_commit": "7e23e3b89c198b87d4670b4a848d29a32806e097",
-      "reason": "Issue #2136: shared REVIEW_POLICY in codex-review-run.sh and the review runners (manifests refreshed), --since delta review, and triage routing to issue-contract.md in the flow and delegated drivers"
+      "source_commit": "62a144c46cb0eee673c788041d7895af80e6a346",
+      "reason": "Issue #2136 (2b): REVIEW_POLICY sentence naming a defect's security consequence, in codex-review-run.sh and the review runners (manifests refreshed)"
     },
     "flow-doctor/lib/claude_run.MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "ff73831ab7687a98484b25f932898497d80310c817f28cd85bfffdf176abfa5c",
+        "840228b15389e0716ee7d87883705d2118137194795dc54c99a7c1b81a57a3d5",
         420
       ],
-      "source_commit": "7e23e3b89c198b87d4670b4a848d29a32806e097",
-      "reason": "Issue #2136: shared REVIEW_POLICY in codex-review-run.sh and the review runners (manifests refreshed), --since delta review, and triage routing to issue-contract.md in the flow and delegated drivers"
+      "source_commit": "62a144c46cb0eee673c788041d7895af80e6a346",
+      "reason": "Issue #2136 (2b): REVIEW_POLICY sentence naming a defect's security consequence, in codex-review-run.sh and the review runners (manifests refreshed)"
     },
     "flow-doctor/lib/claude_run.py": {
       "baseline": null,
       "candidate": [
-        "4779a20be5c5d640777ed0558eb01e5d299fe7289ccdeb2518bca7a375e1caed",
+        "fb449ed5147ae8f3464bc300b22f81751c5a04378abbdc02f86686ad680f1baa",
         420
       ],
-      "source_commit": "7e23e3b89c198b87d4670b4a848d29a32806e097",
-      "reason": "Issue #2136: shared REVIEW_POLICY in codex-review-run.sh and the review runners (manifests refreshed), --since delta review, and triage routing to issue-contract.md in the flow and delegated drivers"
+      "source_commit": "62a144c46cb0eee673c788041d7895af80e6a346",
+      "reason": "Issue #2136 (2b): REVIEW_POLICY sentence naming a defect's security consequence, in codex-review-run.sh and the review runners (manifests refreshed)"
     },
     "flow-doctor/lib/copilot.py": {
       "baseline": null,
@@ -2194,20 +2194,20 @@
     "flow-doctor/lib/qwen_run.MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "c1565d8e4d5f063545a98181d6da410adde5c2651045322667d5a52fb19aee94",
+        "fd5cc52b5c7016b0ae198125b6a2c70d41c94b2a0c2f48392d681c29d32f6c9b",
         420
       ],
-      "source_commit": "7e23e3b89c198b87d4670b4a848d29a32806e097",
-      "reason": "Issue #2136: shared REVIEW_POLICY in codex-review-run.sh and the review runners (manifests refreshed), --since delta review, and triage routing to issue-contract.md in the flow and delegated drivers"
+      "source_commit": "62a144c46cb0eee673c788041d7895af80e6a346",
+      "reason": "Issue #2136 (2b): REVIEW_POLICY sentence naming a defect's security consequence, in codex-review-run.sh and the review runners (manifests refreshed)"
     },
     "flow-doctor/lib/qwen_run.py": {
       "baseline": null,
       "candidate": [
-        "918be132c1d99afd6514698fe3deaa56360666919d09dd5e590e03aa9a5cabd5",
+        "1487478f1000c7b7154c24cbeb3f534efabba498777427105fdb70a841b0d4fc",
         420
       ],
-      "source_commit": "7e23e3b89c198b87d4670b4a848d29a32806e097",
-      "reason": "Issue #2136: shared REVIEW_POLICY in codex-review-run.sh and the review runners (manifests refreshed), --since delta review, and triage routing to issue-contract.md in the flow and delegated drivers"
+      "source_commit": "62a144c46cb0eee673c788041d7895af80e6a346",
+      "reason": "Issue #2136 (2b): REVIEW_POLICY sentence naming a defect's security consequence, in codex-review-run.sh and the review runners (manifests refreshed)"
     },
     "flow-doctor/scripts/SHA256SUMS": {
       "baseline": [
@@ -2692,38 +2692,38 @@
     "flow-repair/lib/agy_run.MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "c4f775e0f5d34d3c05bfbf57416dd83b7305213e6eefe071dc9acc71653525c9",
+        "2ebf6ac0123c30e9ec207a6be8bbfac8ef729c91c08def687765360628745752",
         420
       ],
-      "source_commit": "7e23e3b89c198b87d4670b4a848d29a32806e097",
-      "reason": "Issue #2136: shared REVIEW_POLICY in codex-review-run.sh and the review runners (manifests refreshed), --since delta review, and triage routing to issue-contract.md in the flow and delegated drivers"
+      "source_commit": "62a144c46cb0eee673c788041d7895af80e6a346",
+      "reason": "Issue #2136 (2b): REVIEW_POLICY sentence naming a defect's security consequence, in codex-review-run.sh and the review runners (manifests refreshed)"
     },
     "flow-repair/lib/agy_run.py": {
       "baseline": null,
       "candidate": [
-        "d106c0fb22716d23a8394cf1cf8a6f00efb3790ccd4db9f25f191be8fd540a3c",
+        "14666694d2a45bef989062c0881fd3374c63d619024e9b7d5c7696ab14aefe37",
         420
       ],
-      "source_commit": "7e23e3b89c198b87d4670b4a848d29a32806e097",
-      "reason": "Issue #2136: shared REVIEW_POLICY in codex-review-run.sh and the review runners (manifests refreshed), --since delta review, and triage routing to issue-contract.md in the flow and delegated drivers"
+      "source_commit": "62a144c46cb0eee673c788041d7895af80e6a346",
+      "reason": "Issue #2136 (2b): REVIEW_POLICY sentence naming a defect's security consequence, in codex-review-run.sh and the review runners (manifests refreshed)"
     },
     "flow-repair/lib/claude_run.MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "ff73831ab7687a98484b25f932898497d80310c817f28cd85bfffdf176abfa5c",
+        "840228b15389e0716ee7d87883705d2118137194795dc54c99a7c1b81a57a3d5",
         420
       ],
-      "source_commit": "7e23e3b89c198b87d4670b4a848d29a32806e097",
-      "reason": "Issue #2136: shared REVIEW_POLICY in codex-review-run.sh and the review runners (manifests refreshed), --since delta review, and triage routing to issue-contract.md in the flow and delegated drivers"
+      "source_commit": "62a144c46cb0eee673c788041d7895af80e6a346",
+      "reason": "Issue #2136 (2b): REVIEW_POLICY sentence naming a defect's security consequence, in codex-review-run.sh and the review runners (manifests refreshed)"
     },
     "flow-repair/lib/claude_run.py": {
       "baseline": null,
       "candidate": [
-        "4779a20be5c5d640777ed0558eb01e5d299fe7289ccdeb2518bca7a375e1caed",
+        "fb449ed5147ae8f3464bc300b22f81751c5a04378abbdc02f86686ad680f1baa",
         420
       ],
-      "source_commit": "7e23e3b89c198b87d4670b4a848d29a32806e097",
-      "reason": "Issue #2136: shared REVIEW_POLICY in codex-review-run.sh and the review runners (manifests refreshed), --since delta review, and triage routing to issue-contract.md in the flow and delegated drivers"
+      "source_commit": "62a144c46cb0eee673c788041d7895af80e6a346",
+      "reason": "Issue #2136 (2b): REVIEW_POLICY sentence naming a defect's security consequence, in codex-review-run.sh and the review runners (manifests refreshed)"
     },
     "flow-repair/lib/copilot.py": {
       "baseline": null,
@@ -2791,20 +2791,20 @@
     "flow-repair/lib/qwen_run.MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "c1565d8e4d5f063545a98181d6da410adde5c2651045322667d5a52fb19aee94",
+        "fd5cc52b5c7016b0ae198125b6a2c70d41c94b2a0c2f48392d681c29d32f6c9b",
         420
       ],
-      "source_commit": "7e23e3b89c198b87d4670b4a848d29a32806e097",
-      "reason": "Issue #2136: shared REVIEW_POLICY in codex-review-run.sh and the review runners (manifests refreshed), --since delta review, and triage routing to issue-contract.md in the flow and delegated drivers"
+      "source_commit": "62a144c46cb0eee673c788041d7895af80e6a346",
+      "reason": "Issue #2136 (2b): REVIEW_POLICY sentence naming a defect's security consequence, in codex-review-run.sh and the review runners (manifests refreshed)"
     },
     "flow-repair/lib/qwen_run.py": {
       "baseline": null,
       "candidate": [
-        "918be132c1d99afd6514698fe3deaa56360666919d09dd5e590e03aa9a5cabd5",
+        "1487478f1000c7b7154c24cbeb3f534efabba498777427105fdb70a841b0d4fc",
         420
       ],
-      "source_commit": "7e23e3b89c198b87d4670b4a848d29a32806e097",
-      "reason": "Issue #2136: shared REVIEW_POLICY in codex-review-run.sh and the review runners (manifests refreshed), --since delta review, and triage routing to issue-contract.md in the flow and delegated drivers"
+      "source_commit": "62a144c46cb0eee673c788041d7895af80e6a346",
+      "reason": "Issue #2136 (2b): REVIEW_POLICY sentence naming a defect's security consequence, in codex-review-run.sh and the review runners (manifests refreshed)"
     },
     "flow-repair/reference.md": {
       "baseline": [
