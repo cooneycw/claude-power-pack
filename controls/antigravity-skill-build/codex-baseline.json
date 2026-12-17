@@ -1636,6 +1636,18 @@
       "source_commit": "b33b466c74a95649a22c866f70a0e56d81173175",
       "reason": "issue #2111 pass 2: cpp/help.md lists Antigravity with the scripts prerequisite"
     },
+    "evaluate-issue/docs/agents/issue-contract.md": {
+      "baseline": [
+        "f9d7c9136869adfcd66a07c8a53518556f8f7d70be218ce6cfb1b9193cd30b58",
+        420
+      ],
+      "candidate": [
+        "36fbbf09e59b40ca4d546a35e443a5ad2256b1ebb1679fc64e6390d437c3e082",
+        420
+      ],
+      "source_commit": "7e23e3b89c198b87d4670b4a848d29a32806e097",
+      "reason": "Issue #2136: shared REVIEW_POLICY in codex-review-run.sh and the review runners (manifests refreshed), --since delta review, and triage routing to issue-contract.md in the flow and delegated drivers"
+    },
     "flow-auto/PROVENANCE.md": {
       "baseline": [
         "528e04066c6ad7db491a2d6eb3585e4ecf4d843a0ef3d368cc8f8e6648545973",
@@ -1659,6 +1671,18 @@
       ],
       "source_commit": "45143a22f876bfaf5e58705ae4898ed7a0510430",
       "reason": "docs/agents/counter-model-evidence.md offline vs write-time validation clarification (#1894)"
+    },
+    "flow-auto/docs/agents/issue-contract.md": {
+      "baseline": [
+        "b05cf3e2942d766df1eea844ac560f7c5549eb2530f4ac641649d1f05175dd1f",
+        420
+      ],
+      "candidate": [
+        "1765f30bfcf94be27b026a4244524f2d83ca864e9ff0eb68e8e33717c4891ada",
+        420
+      ],
+      "source_commit": "7e23e3b89c198b87d4670b4a848d29a32806e097",
+      "reason": "Issue #2136: shared REVIEW_POLICY in codex-review-run.sh and the review runners (manifests refreshed), --since delta review, and triage routing to issue-contract.md in the flow and delegated drivers"
     },
     "flow-auto/lib/copilot.py": {
       "baseline": null,
@@ -1729,11 +1753,11 @@
         420
       ],
       "candidate": [
-        "0fc921de710e4daadaf9dfef2fc39878b2dad4b597079529c23a4637422045e5",
+        "df7c0836b829a476f571fed543c5cdf909079ab1547c006f239ab650054fe3ef",
         420
       ],
-      "source_commit": "d52002b465bb179a63e60386fabfe3bad436b105",
-      "reason": "Approved #2013/#2015 review capture, branch admission and honest limitation inputs; checksum rows derive from the same Make build. Earlier attribution commit: f15d5ef38a5c4ded2264286639c8125fd69a48d7. CPP #2029: flow/auto Step 5 states the accepted Codex-child trust (owner 2026-12-10). launcher dropped, owner 2026-12-10"
+      "source_commit": "7e23e3b89c198b87d4670b4a848d29a32806e097",
+      "reason": "Issue #2136: shared REVIEW_POLICY in codex-review-run.sh and the review runners (manifests refreshed), --since delta review, and triage routing to issue-contract.md in the flow and delegated drivers"
     },
     "flow-auto/scripts/SHA256SUMS": {
       "baseline": [
@@ -1741,11 +1765,11 @@
         420
       ],
       "candidate": [
-        "fd240a190ac4f24e3c75f30350033fdcf577248b15e95d8ca544093a315a841d",
+        "1260bdd1364eaaf4da1330e8078b647ba601faf3e7da60f4418d6811899280f2",
         420
       ],
-      "source_commit": "039b9c7695edcba19002e6f19c11cf525ad983cc",
-      "reason": "Merge origin/main (8b681665, #2064) into #2061 preserving claude-run, agy-run, and qwen-run bundles (#2061)"
+      "source_commit": "7e23e3b89c198b87d4670b4a848d29a32806e097",
+      "reason": "Issue #2136: shared REVIEW_POLICY in codex-review-run.sh and the review runners (manifests refreshed), --since delta review, and triage routing to issue-contract.md in the flow and delegated drivers"
     },
     "flow-auto/scripts/codex-child-env.sh": {
       "baseline": null,
@@ -1762,11 +1786,11 @@
         493
       ],
       "candidate": [
-        "070650d8fac0093bafcc404d6a239f91bd5abe413975bc33434955582cec986f",
+        "13afd6f507a34dfbdf0d18c7ea66735e6fd408a7d187ad02430140d504f010c1",
         493
       ],
-      "source_commit": "d3d8349f35e43b33eb3dfa33d3857341ef6bbefb",
-      "reason": "Approved #2013/#2015 review capture, branch admission and honest limitation inputs; checksum rows derive from the same Make build. Earlier attribution commit: f15d5ef38a5c4ded2264286639c8125fd69a48d7. Earlier branch attribution commit: 7fc1bd1cf78feef34cee0197590891a0120c1d5b. CPP #2024/#2025 changed the bundled review environment and added codex-auto-run.sh with its paired guard to the flow-repair package. CPP #2024/#2025: The flow-auto bundle copies the managed review changes in scripts/codex-review-run.sh. Earlier attribution commit: fac8d04466d5f400a4245be816312a8dc6e5164f. CPP #2026: The bundled review runner refuses unusable dedicated logins before launching Codex. Earlier attribution commit: ac5b8e406b421c9e34744b6e3870d097389ebf57. CPP #2029 strict follow-up: The flow-auto bundle copies the review runner with config admission and one Git reset environment for all Codex calls. Earlier attribution commit: e0e8f38c413f2c735bbc0cc2ad93f7507bf0a072. CPP #2029 managed child home: The review runner uses a private child home and resolves receipts in the original history. Earlier attribution commit: a687b94f6cda8eb66830bf968cf0281a9b3d9979. CPP #2029 final placement and cleanup: The review runner uses the stable allocator and creates its execution credential after its interruptible probes. Earlier attribution commit: 649c4f6a4e9e61332425dba9e74de5e0c8e1fd2f. CPP #2029 preflight base integrity and bounded reap: The review runner captures version-probe output before relaying it. Earlier attribution commit: a1741af63df65373a771676ef02efb4253290649. CPP #2029 capture admission: The reviewer checks capture creation and cleans partial admission before preparing its execution credential. Earlier attribution commit: 0f0c7646935c7d221505eecbefbb70b2df49e930. CPP #2029 strict environment follow-up: The review launcher removes its private credential copy without terminal confirmation. Earlier attribution commit: e9e2083dde8d602cd3808f385bb28aca5b7fe99b. CPP #2029: close inherited nonstandard file descriptors in Codex review invocations."
+      "source_commit": "7e23e3b89c198b87d4670b4a848d29a32806e097",
+      "reason": "Issue #2136: shared REVIEW_POLICY in codex-review-run.sh and the review runners (manifests refreshed), --since delta review, and triage routing to issue-contract.md in the flow and delegated drivers"
     },
     "flow-auto/scripts/codex-skill-sync.py": {
       "baseline": [
@@ -2071,38 +2095,38 @@
     "flow-doctor/lib/agy_run.MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "7555fe8cef917447ca005b36425c664d4db4f01f9c3f8639b2bee55041246a45",
+        "c4f775e0f5d34d3c05bfbf57416dd83b7305213e6eefe071dc9acc71653525c9",
         420
       ],
-      "source_commit": "5a89738e78212c3a4f8e5eee2cd47e9568b6efb1",
-      "reason": "Merge origin/main (7e6eaf24, #2065) into #2064 preserving agy-run and copilot bundles (#2064)"
+      "source_commit": "7e23e3b89c198b87d4670b4a848d29a32806e097",
+      "reason": "Issue #2136: shared REVIEW_POLICY in codex-review-run.sh and the review runners (manifests refreshed), --since delta review, and triage routing to issue-contract.md in the flow and delegated drivers"
     },
     "flow-doctor/lib/agy_run.py": {
       "baseline": null,
       "candidate": [
-        "399c022ce4a78f57aef69141ccc5ada3295a4d8ff7907a3e1f09e7df9f993514",
+        "d106c0fb22716d23a8394cf1cf8a6f00efb3790ccd4db9f25f191be8fd540a3c",
         420
       ],
-      "source_commit": "5a89738e78212c3a4f8e5eee2cd47e9568b6efb1",
-      "reason": "Merge origin/main (7e6eaf24, #2065) into #2064 preserving agy-run and copilot bundles (#2064)"
+      "source_commit": "7e23e3b89c198b87d4670b4a848d29a32806e097",
+      "reason": "Issue #2136: shared REVIEW_POLICY in codex-review-run.sh and the review runners (manifests refreshed), --since delta review, and triage routing to issue-contract.md in the flow and delegated drivers"
     },
     "flow-doctor/lib/claude_run.MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "218feb8543bf75eedac3bc53162a98c118210d81a99b687120cf1275fe3c10cd",
+        "ff73831ab7687a98484b25f932898497d80310c817f28cd85bfffdf176abfa5c",
         420
       ],
-      "source_commit": "5281415a37a4853ae216b38ee400b02b0d0578fd",
-      "reason": "issue #2105 post-pass-4: rate_limit_info nests only under unifiedWindows.<window> in lib/claude_run.py"
+      "source_commit": "7e23e3b89c198b87d4670b4a848d29a32806e097",
+      "reason": "Issue #2136: shared REVIEW_POLICY in codex-review-run.sh and the review runners (manifests refreshed), --since delta review, and triage routing to issue-contract.md in the flow and delegated drivers"
     },
     "flow-doctor/lib/claude_run.py": {
       "baseline": null,
       "candidate": [
-        "d329f111ea115aa58be986a374755d58fcd95bb9e0893731dd22c6c1ddb07bb2",
+        "4779a20be5c5d640777ed0558eb01e5d299fe7289ccdeb2518bca7a375e1caed",
         420
       ],
-      "source_commit": "5281415a37a4853ae216b38ee400b02b0d0578fd",
-      "reason": "issue #2105 post-pass-4: rate_limit_info nests only under unifiedWindows.<window> in lib/claude_run.py"
+      "source_commit": "7e23e3b89c198b87d4670b4a848d29a32806e097",
+      "reason": "Issue #2136: shared REVIEW_POLICY in codex-review-run.sh and the review runners (manifests refreshed), --since delta review, and triage routing to issue-contract.md in the flow and delegated drivers"
     },
     "flow-doctor/lib/copilot.py": {
       "baseline": null,
@@ -2170,20 +2194,20 @@
     "flow-doctor/lib/qwen_run.MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "4added5e588e844a7d2701ee14029393b9f73b76f844b684a8c78882f50aa36e",
+        "c1565d8e4d5f063545a98181d6da410adde5c2651045322667d5a52fb19aee94",
         420
       ],
-      "source_commit": "0033f4451a633a5b4247cc7fbe6d586c6ea81ed5",
-      "reason": "Pass 4 qwen-run exit-line contract and flow-helpers-install completeness (#2079)"
+      "source_commit": "7e23e3b89c198b87d4670b4a848d29a32806e097",
+      "reason": "Issue #2136: shared REVIEW_POLICY in codex-review-run.sh and the review runners (manifests refreshed), --since delta review, and triage routing to issue-contract.md in the flow and delegated drivers"
     },
     "flow-doctor/lib/qwen_run.py": {
       "baseline": null,
       "candidate": [
-        "161cd01628c04889e61e046c179f23ff029d62c224bfb586788950e9556af739",
+        "918be132c1d99afd6514698fe3deaa56360666919d09dd5e590e03aa9a5cabd5",
         420
       ],
-      "source_commit": "0033f4451a633a5b4247cc7fbe6d586c6ea81ed5",
-      "reason": "Pass 4 qwen-run exit-line contract and flow-helpers-install completeness (#2079)"
+      "source_commit": "7e23e3b89c198b87d4670b4a848d29a32806e097",
+      "reason": "Issue #2136: shared REVIEW_POLICY in codex-review-run.sh and the review runners (manifests refreshed), --since delta review, and triage routing to issue-contract.md in the flow and delegated drivers"
     },
     "flow-doctor/scripts/SHA256SUMS": {
       "baseline": [
@@ -2254,6 +2278,18 @@
       "source_commit": "aa410a4f97ebdbcbf3769dab834f39b46c60124d",
       "reason": "Pass 6 unconditional sys.path.insert(0) in qwen-run.py (#2079)"
     },
+    "flow-eli5/docs/agents/issue-contract.md": {
+      "baseline": [
+        "b05cf3e2942d766df1eea844ac560f7c5549eb2530f4ac641649d1f05175dd1f",
+        420
+      ],
+      "candidate": [
+        "1765f30bfcf94be27b026a4244524f2d83ca864e9ff0eb68e8e33717c4891ada",
+        420
+      ],
+      "source_commit": "7e23e3b89c198b87d4670b4a848d29a32806e097",
+      "reason": "Issue #2136: shared REVIEW_POLICY in codex-review-run.sh and the review runners (manifests refreshed), --since delta review, and triage routing to issue-contract.md in the flow and delegated drivers"
+    },
     "flow-finish/PROVENANCE.md": {
       "baseline": [
         "8879f3922b0450e36e5b23c0e00701058dad8543fb85519df03b864262ab4efe",
@@ -2277,6 +2313,18 @@
       ],
       "source_commit": "45143a22f876bfaf5e58705ae4898ed7a0510430",
       "reason": "docs/agents/counter-model-evidence.md offline vs write-time validation clarification (#1894)"
+    },
+    "flow-finish/docs/agents/issue-contract.md": {
+      "baseline": [
+        "b05cf3e2942d766df1eea844ac560f7c5549eb2530f4ac641649d1f05175dd1f",
+        420
+      ],
+      "candidate": [
+        "1765f30bfcf94be27b026a4244524f2d83ca864e9ff0eb68e8e33717c4891ada",
+        420
+      ],
+      "source_commit": "7e23e3b89c198b87d4670b4a848d29a32806e097",
+      "reason": "Issue #2136: shared REVIEW_POLICY in codex-review-run.sh and the review runners (manifests refreshed), --since delta review, and triage routing to issue-contract.md in the flow and delegated drivers"
     },
     "flow-finish/lib/copilot.py": {
       "baseline": null,
@@ -2418,6 +2466,18 @@
       ],
       "source_commit": "d2fbe78821c6e3ad48117668ae7c02d9de68d576",
       "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
+    },
+    "flow-merge/docs/agents/issue-contract.md": {
+      "baseline": [
+        "b05cf3e2942d766df1eea844ac560f7c5549eb2530f4ac641649d1f05175dd1f",
+        420
+      ],
+      "candidate": [
+        "1765f30bfcf94be27b026a4244524f2d83ca864e9ff0eb68e8e33717c4891ada",
+        420
+      ],
+      "source_commit": "7e23e3b89c198b87d4670b4a848d29a32806e097",
+      "reason": "Issue #2136: shared REVIEW_POLICY in codex-review-run.sh and the review runners (manifests refreshed), --since delta review, and triage routing to issue-contract.md in the flow and delegated drivers"
     },
     "flow-merge/lib/copilot.py": {
       "baseline": null,
@@ -2632,38 +2692,38 @@
     "flow-repair/lib/agy_run.MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "7555fe8cef917447ca005b36425c664d4db4f01f9c3f8639b2bee55041246a45",
+        "c4f775e0f5d34d3c05bfbf57416dd83b7305213e6eefe071dc9acc71653525c9",
         420
       ],
-      "source_commit": "5a89738e78212c3a4f8e5eee2cd47e9568b6efb1",
-      "reason": "Merge origin/main (7e6eaf24, #2065) into #2064 preserving agy-run and copilot bundles (#2064)"
+      "source_commit": "7e23e3b89c198b87d4670b4a848d29a32806e097",
+      "reason": "Issue #2136: shared REVIEW_POLICY in codex-review-run.sh and the review runners (manifests refreshed), --since delta review, and triage routing to issue-contract.md in the flow and delegated drivers"
     },
     "flow-repair/lib/agy_run.py": {
       "baseline": null,
       "candidate": [
-        "399c022ce4a78f57aef69141ccc5ada3295a4d8ff7907a3e1f09e7df9f993514",
+        "d106c0fb22716d23a8394cf1cf8a6f00efb3790ccd4db9f25f191be8fd540a3c",
         420
       ],
-      "source_commit": "5a89738e78212c3a4f8e5eee2cd47e9568b6efb1",
-      "reason": "Merge origin/main (7e6eaf24, #2065) into #2064 preserving agy-run and copilot bundles (#2064)"
+      "source_commit": "7e23e3b89c198b87d4670b4a848d29a32806e097",
+      "reason": "Issue #2136: shared REVIEW_POLICY in codex-review-run.sh and the review runners (manifests refreshed), --since delta review, and triage routing to issue-contract.md in the flow and delegated drivers"
     },
     "flow-repair/lib/claude_run.MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "218feb8543bf75eedac3bc53162a98c118210d81a99b687120cf1275fe3c10cd",
+        "ff73831ab7687a98484b25f932898497d80310c817f28cd85bfffdf176abfa5c",
         420
       ],
-      "source_commit": "5281415a37a4853ae216b38ee400b02b0d0578fd",
-      "reason": "issue #2105 post-pass-4: rate_limit_info nests only under unifiedWindows.<window> in lib/claude_run.py"
+      "source_commit": "7e23e3b89c198b87d4670b4a848d29a32806e097",
+      "reason": "Issue #2136: shared REVIEW_POLICY in codex-review-run.sh and the review runners (manifests refreshed), --since delta review, and triage routing to issue-contract.md in the flow and delegated drivers"
     },
     "flow-repair/lib/claude_run.py": {
       "baseline": null,
       "candidate": [
-        "d329f111ea115aa58be986a374755d58fcd95bb9e0893731dd22c6c1ddb07bb2",
+        "4779a20be5c5d640777ed0558eb01e5d299fe7289ccdeb2518bca7a375e1caed",
         420
       ],
-      "source_commit": "5281415a37a4853ae216b38ee400b02b0d0578fd",
-      "reason": "issue #2105 post-pass-4: rate_limit_info nests only under unifiedWindows.<window> in lib/claude_run.py"
+      "source_commit": "7e23e3b89c198b87d4670b4a848d29a32806e097",
+      "reason": "Issue #2136: shared REVIEW_POLICY in codex-review-run.sh and the review runners (manifests refreshed), --since delta review, and triage routing to issue-contract.md in the flow and delegated drivers"
     },
     "flow-repair/lib/copilot.py": {
       "baseline": null,
@@ -2731,20 +2791,20 @@
     "flow-repair/lib/qwen_run.MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "4added5e588e844a7d2701ee14029393b9f73b76f844b684a8c78882f50aa36e",
+        "c1565d8e4d5f063545a98181d6da410adde5c2651045322667d5a52fb19aee94",
         420
       ],
-      "source_commit": "0033f4451a633a5b4247cc7fbe6d586c6ea81ed5",
-      "reason": "Pass 4 qwen-run exit-line contract and flow-helpers-install completeness (#2079)"
+      "source_commit": "7e23e3b89c198b87d4670b4a848d29a32806e097",
+      "reason": "Issue #2136: shared REVIEW_POLICY in codex-review-run.sh and the review runners (manifests refreshed), --since delta review, and triage routing to issue-contract.md in the flow and delegated drivers"
     },
     "flow-repair/lib/qwen_run.py": {
       "baseline": null,
       "candidate": [
-        "161cd01628c04889e61e046c179f23ff029d62c224bfb586788950e9556af739",
+        "918be132c1d99afd6514698fe3deaa56360666919d09dd5e590e03aa9a5cabd5",
         420
       ],
-      "source_commit": "0033f4451a633a5b4247cc7fbe6d586c6ea81ed5",
-      "reason": "Pass 4 qwen-run exit-line contract and flow-helpers-install completeness (#2079)"
+      "source_commit": "7e23e3b89c198b87d4670b4a848d29a32806e097",
+      "reason": "Issue #2136: shared REVIEW_POLICY in codex-review-run.sh and the review runners (manifests refreshed), --since delta review, and triage routing to issue-contract.md in the flow and delegated drivers"
     },
     "flow-repair/reference.md": {
       "baseline": [
@@ -2923,6 +2983,42 @@
       "source_commit": "5e0a8ab7cc790f01f383790f1f969c6f7d9ed9cb",
       "reason": "Re-attribute #2057 wave helpers after -- end-of-options fix"
     },
+    "github-issue-create/docs/agents/issue-contract.md": {
+      "baseline": [
+        "f9d7c9136869adfcd66a07c8a53518556f8f7d70be218ce6cfb1b9193cd30b58",
+        420
+      ],
+      "candidate": [
+        "36fbbf09e59b40ca4d546a35e443a5ad2256b1ebb1679fc64e6390d437c3e082",
+        420
+      ],
+      "source_commit": "7e23e3b89c198b87d4670b4a848d29a32806e097",
+      "reason": "Issue #2136: shared REVIEW_POLICY in codex-review-run.sh and the review runners (manifests refreshed), --since delta review, and triage routing to issue-contract.md in the flow and delegated drivers"
+    },
+    "lane-create/docs/agents/issue-contract.md": {
+      "baseline": [
+        "f9d7c9136869adfcd66a07c8a53518556f8f7d70be218ce6cfb1b9193cd30b58",
+        420
+      ],
+      "candidate": [
+        "36fbbf09e59b40ca4d546a35e443a5ad2256b1ebb1679fc64e6390d437c3e082",
+        420
+      ],
+      "source_commit": "7e23e3b89c198b87d4670b4a848d29a32806e097",
+      "reason": "Issue #2136: shared REVIEW_POLICY in codex-review-run.sh and the review runners (manifests refreshed), --since delta review, and triage routing to issue-contract.md in the flow and delegated drivers"
+    },
+    "lane-update/docs/agents/issue-contract.md": {
+      "baseline": [
+        "f9d7c9136869adfcd66a07c8a53518556f8f7d70be218ce6cfb1b9193cd30b58",
+        420
+      ],
+      "candidate": [
+        "36fbbf09e59b40ca4d546a35e443a5ad2256b1ebb1679fc64e6390d437c3e082",
+        420
+      ],
+      "source_commit": "7e23e3b89c198b87d4670b4a848d29a32806e097",
+      "reason": "Issue #2136: shared REVIEW_POLICY in codex-review-run.sh and the review runners (manifests refreshed), --since delta review, and triage routing to issue-contract.md in the flow and delegated drivers"
+    },
     "monthly-create/PROVENANCE.md": {
       "baseline": [
         "2800fd24a63298a389664e3b17905c4f98c3cefa158f9bc1c669cd1b6ab451eb",
@@ -2946,6 +3042,18 @@
       ],
       "source_commit": "14eaf192bd8036dc111203582aa81351a11763ac",
       "reason": "Compact the literal monthly kind-reader dependency note to stay within the existing command word budget; helper payload and scope remain unchanged."
+    },
+    "monthly-create/docs/agents/issue-contract.md": {
+      "baseline": [
+        "b05cf3e2942d766df1eea844ac560f7c5549eb2530f4ac641649d1f05175dd1f",
+        420
+      ],
+      "candidate": [
+        "1765f30bfcf94be27b026a4244524f2d83ca864e9ff0eb68e8e33717c4891ada",
+        420
+      ],
+      "source_commit": "7e23e3b89c198b87d4670b4a848d29a32806e097",
+      "reason": "Issue #2136: shared REVIEW_POLICY in codex-review-run.sh and the review runners (manifests refreshed), --since delta review, and triage routing to issue-contract.md in the flow and delegated drivers"
     },
     "monthly-create/lib/copilot.py": {
       "baseline": null,
