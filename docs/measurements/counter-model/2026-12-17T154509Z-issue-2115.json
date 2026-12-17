@@ -1,0 +1,112 @@
+{
+  "branch": "issue-2115-agy-session-identity",
+  "counts": {
+    "accepted": 3,
+    "deferred": 5,
+    "rejected": 5
+  },
+  "counts_by_kind": {
+    "kinds": {
+      "correctness": 3,
+      "edge-case": 1,
+      "plan-bookkeeping": 2,
+      "security": 0,
+      "simplification": 0,
+      "test-adequacy": 3,
+      "unstated": 0
+    },
+    "report_record": 200,
+    "scope": "selected_report"
+  },
+  "escalation": {
+    "raised_cap": 4,
+    "reference": "owner CPP AGY wave authorization (#2115/#2117/#2109/#2137/#2138) in AGY conv 1c5f7992-a5cf-4c87-9df7-b8522de5e371",
+    "ruled_by": "owner"
+  },
+  "extra_passes_reason": "Pass 3 receipted 1cc6230f after 5-line ruff E501 wrap; Pass 4 receipts the flow-command-steps.fixture bash-0082 retirement at 4b07ee13.",
+  "head": "4b07ee13e4d4ab7554c17e25274216dc4e14d60c",
+  "implementer": "agy/gemini-4-carbon-high",
+  "implementer_evidence": {
+    "agy_conversation_id": "1c5f7992-a5cf-4c87-9df7-b8522de5e371",
+    "kind": "agy_conversation_id",
+    "models": [
+      "agy/gemini-4-carbon-high"
+    ],
+    "runtime": "agy",
+    "sources": [
+      {
+        "bytes": 3788873,
+        "path": "1c5f7992-a5cf-4c87-9df7-b8522de5e371/.system_generated/logs/transcript_full.jsonl",
+        "sha256": "a251f41fc43dbba750276c898e5a38fc2a9fca76d86c8cd6c3eb85e12d416472"
+      }
+    ],
+    "transcript": "1c5f7992-a5cf-4c87-9df7-b8522de5e371/.system_generated/logs/transcript_full.jsonl"
+  },
+  "issue": "2115",
+  "local_credentials": "absent",
+  "network": "blocked",
+  "passes": 4,
+  "recorded_at": "2026-12-17T15:45:09Z",
+  "red_cases": {
+    "already_covered": 0,
+    "proposed": 0
+  },
+  "required_review_skip_reason": "False read-denial marker downgrade (#1461): 0 sandbox launch failures across 25 reviewer commands; READ_DENIAL_MARKERS matched literal 'Permission denied' prose read inside .claude/commands/flow/finish.md, and full-scope review already ran cleanly at 1cc6230f before the flow-command-steps.fixture retirement at 4b07ee13.",
+  "reviewed_artifact": {
+    "base_sha": "8770aa8ffff741703758c88a23aee6ebfbe76f36",
+    "merge_base": "8770aa8ffff741703758c88a23aee6ebfbe76f36",
+    "method": "captured-patch",
+    "patch_sha256": "8c4b34a61cb69a4635ec1240b6b00d600d01efad219c290619ea69b545f00648",
+    "report_record": 200,
+    "target_head": "4b07ee13e4d4ab7554c17e25274216dc4e14d60c",
+    "tree_observation": {
+      "after": {
+        "clean": true,
+        "content_hash": "05af0b97bfeffcaa415e686748328e77798c48cc82419b544b63df9956b8617e",
+        "head": "4b07ee13e4d4ab7554c17e25274216dc4e14d60c",
+        "paths": 6511,
+        "tree": "f2408dc8fefd48b9cb506151ab7875ed4467c0a2"
+      },
+      "before": {
+        "clean": true,
+        "content_hash": "05af0b97bfeffcaa415e686748328e77798c48cc82419b544b63df9956b8617e",
+        "head": "4b07ee13e4d4ab7554c17e25274216dc4e14d60c",
+        "paths": 6511,
+        "tree": "f2408dc8fefd48b9cb506151ab7875ed4467c0a2"
+      },
+      "measurements": {
+        "exec_log_sha256": "6299b188cc2ecaff127ba749650cf390d2ea46364f89034e40c37ea786dd43bd",
+        "network": "blocked",
+        "network_source": "sandbox-probe-proxy",
+        "scope": "unverified"
+      },
+      "version": 1
+    }
+  },
+  "reviewer": "codex/gpt-6.3-astra",
+  "reviewer_evidence": {
+    "exec_log": "codex-review-stream.HzQlYq",
+    "kind": "exec_log",
+    "models": [
+      "codex/gpt-6.3-astra"
+    ],
+    "rollout": "2026/12/17/rollout-2026-12-17T10-39-02-01a284a8-242f-7df1-9d7c-62bcaa374a9f.jsonl",
+    "runtime": "codex",
+    "sources": [
+      {
+        "bytes": 400822,
+        "path": "codex-review-stream.HzQlYq",
+        "sha256": "6299b188cc2ecaff127ba749650cf390d2ea46364f89034e40c37ea786dd43bd"
+      },
+      {
+        "bytes": 1203727,
+        "path": "2026/12/17/rollout-2026-12-17T10-39-02-01a284a8-242f-7df1-9d7c-62bcaa374a9f.jsonl",
+        "sha256": "1322c89f616a8200173cfdb9b85c8061a2d118bff6eaf1510445fd61d8f033e8"
+      }
+    ],
+    "thread_id": "01a284a8-242f-7df1-9d7c-62bcaa374a9f"
+  },
+  "schema": 5,
+  "scope": "unverified",
+  "status": "ran"
+}
