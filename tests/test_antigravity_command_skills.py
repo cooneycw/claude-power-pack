@@ -580,18 +580,46 @@ def _assert_codex_ask_body_contract(ask_skill: str) -> None:
     assert "Bash(python3 -I ~/.claude/scripts/counter-model-receipt.py" not in body_only
     assert "via `Read`" not in body_only
     assert "WaitMsBeforeAsync" in body_only and "NotificationTimeoutSeconds" in body_only
-    assert "recommend `/flow:repair` (not available on AGY; refresh" in body_only
+    assert "via `scripts/flow-helpers-install.sh`" not in body_only
+    assert "verified CPP checkout" in body_only and "never a relative `scripts/` path" in body_only
 
 
-def test_real_packaged_codex_ask_skill_renders_agy_readiness_relay_and_background_wakeup():
-    """#2109 Pass 1 L3 + Pass 2 H2/L1: verify real default-inventory codex-ask/SKILL.md adapts Claude-only
-    readiness/permission/Read-polling instructions to AGY and preserves body-level repair guidance."""
+def test_real_packaged_codex_ask_skill_renders_agy_readiness_relay_and_background_wakeup(tmp_path):
+    """#2109 Pass 1 L3 + Pass 2 H2/L1 + Pass 3 H5/M3: verify real default-inventory codex-ask/SKILL.md
+    adapts Claude-only instructions, rejects relative target-repo installers, and executes its Step 3
+    fallback cleanly when both ~/.claude/scripts/counter-model-receipt.py and CLAUDE_PLUGIN_ROOT are absent."""
+    import subprocess
+
     built_pkgs = {p.name: p.members["SKILL.md"].content.decode("utf-8") for p in build(head()).packages}
     ask_skill = built_pkgs["codex-ask"]
     _assert_codex_ask_body_contract(ask_skill)
-    mutated = ask_skill.replace("recommend `/flow:repair` (not available on AGY; refresh", "run fallback (refresh")
+    mutated = ask_skill.replace("verified CPP checkout", "target repo")
     with pytest.raises(AssertionError):
         _assert_codex_ask_body_contract(mutated)
+
+    # Execute the generated Step 3 fallback fence with NO installed helper and NO CLAUDE_PLUGIN_ROOT (Pass 3 M3).
+    fences = re.findall(r"^[ \t]*```bash\n(.*?)\n[ \t]*```[ \t]*$", ask_skill, flags=re.M | re.S)
+    fallback_block = next(b for b in fences if "clean_ask()" in b and "CODEX_ASK_THREAD=" in b)
+    clean_home = tmp_path / "clean-home"
+    ask_dir = clean_home / ".cache/cpp-codex-ask/ask.123456"
+    ask_dir.mkdir(parents=True)
+    (clean_home / ".cache/cpp-codex-ask").chmod(0o700)
+    ask_dir.chmod(0o700)
+    (ask_dir / ".codex-ask-owner").write_text("", encoding="utf-8")
+    (ask_dir / "answer.txt").write_text("42 is the answer.\n", encoding="utf-8")
+    (ask_dir / "exit").write_text("0\n", encoding="utf-8")
+    fb_env = {
+        k: v for k, v in isolated_git_environment().items()
+        if not k.startswith(("CLAUDE_", "CODEX_"))
+    }
+    fb_env["HOME"] = str(clean_home)
+    fb_env["ASK_DIR"] = str(ask_dir)
+    fb_proc = subprocess.run(["bash", "-euo", "pipefail", "-c", fallback_block], env=fb_env,
+                             capture_output=True, text=True, check=False)
+    assert fb_proc.returncode == 0, fb_proc.stdout + fb_proc.stderr
+    assert "===== Codex (model unverified) answer =====" in fb_proc.stdout
+    assert "42 is the answer." in fb_proc.stdout
+    assert not ask_dir.exists()
 
 
 def test_disposable_git_helpers_ignore_caller_git_routing(tmp_path, monkeypatch):
@@ -614,9 +642,15 @@ def test_disposable_git_helpers_ignore_caller_git_routing(tmp_path, monkeypatch)
 
 
 def test_flow_auto_and_merge_generated_blocks_execute_across_fresh_subshells_and_mixed_env(tmp_path):
-    """#2109 Pass 2 H1 + M1: generated flow-auto and flow-merge procedures carry self-contained shell
-    blocks that work across fresh Bash subshells (no persistent cwd or shell variables) and normalize
-    mixed-harness environments so --harness auto preflight/claim/plan/receipt all succeed."""
+    """#2109 Pass 2 H1/M1 + Pass 3 H1/H2/H3/H4/H6/M1/M2/L1: generated flow-auto, flow-start,
+    flow-finish, and flow-merge procedures carry self-contained shell blocks that:
+    - work on a bare CI runner HOME without relying on host ~/.claude/scripts/,
+    - clear CLAUDE_PID alongside CLAUDE_CODE_SESSION_ID and CODEX_THREAD_ID,
+    - extract only the leading issue number from branches like issue-42-fix-issue-17,
+    - ignore conflicting exported BRANCH=main,
+    - print PR lookup results to stdout across separate shells,
+    - verify worktree entry starting from main_checkout cwd without contradicting invocation rules, and
+    - isolate flow-host preflight imports from consumer decoy lib/cicd.py packages."""
     import json
     import sys
 
@@ -624,66 +658,120 @@ def test_flow_auto_and_merge_generated_blocks_execute_across_fresh_subshells_and
     for flow_pkg in ("flow-auto", "flow-start", "flow-finish", "flow-merge"):
         text = built_pkgs[flow_pkg]
         assert "fresh Bash session" in text, flow_pkg
-        assert "env -u CLAUDE_CODE_SESSION_ID -u CODEX_THREAD_ID" in text, flow_pkg
+        assert "env -u CLAUDE_CODE_SESSION_ID -u CODEX_THREAD_ID -u CLAUDE_PID" in text, flow_pkg
 
     auto_text = built_pkgs["flow-auto"]
+    start_text = built_pkgs["flow-start"]
+    finish_text = built_pkgs["flow-finish"]
     merge_text = built_pkgs["flow-merge"]
+    assert "plain relative paths from the session cwd" not in start_text
+    assert "never chained with `&&`" not in auto_text
+    assert "never chained with `&&`" not in start_text
 
-    # 1. Mixed-harness AGY environment: normalizing inherited CLAUDE_CODE_SESSION_ID allows
-    #    flow-preflight (--harness auto), flow-worktree-claim, and flow-plan-record to succeed.
+    # Populate hermetic fake_home via real flow-helpers-install.sh BEFORE any preflight runs (Pass 3 H4).
+    empty_home = tmp_path / "empty-home"
+    empty_home.mkdir()
+    fake_home = tmp_path / "home"
+    fake_home.mkdir()
+    base_env = {
+        k: v for k, v in isolated_git_environment().items()
+        if not k.startswith(("ANTIGRAVITY_", "AGY_", "CLAUDE_", "CODEX_"))
+        and k not in ("BRANCH", "ISSUE_NUM", "CM_RECEIPT", "WORKTREE_PATH", "MAIN_REPO", "PR_NUMBER", "PR_JSON")
+    }
+    install_proc = subprocess.run(
+        ["bash", str(ROOT / "scripts/flow-helpers-install.sh")],
+        cwd=ROOT, env={**base_env, "HOME": str(fake_home)}, capture_output=True, text=True, check=False,
+    )
+    assert install_proc.returncode == 0, install_proc.stdout + install_proc.stderr
+
+    # Create a bare remote + target main repo + linked worktree on branch issue-42-fix-issue-17 (Pass 3 H3/L1).
+    bare_remote = tmp_path / "origin.git"
+    subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(bare_remote)],
+                   env=isolated_git_environment(), check=True)
     target = tmp_path / "target-repo"
     target.mkdir()
     (target / "README.md").write_text("# Target\n", encoding="utf-8")
     init_and_commit(target, "target")
-    wt = tmp_path / "target-repo-issue-42-demo"
-    git(target, "worktree", "add", "-q", "-b", "issue-42-demo", str(wt), "HEAD")
-    git(wt, "update-ref", "refs/remotes/origin/main", "HEAD")
+    git(target, "branch", "-M", "main")
+    git(target, "remote", "add", "origin", str(bare_remote))
+    git(target, "push", "-q", "-u", "origin", "main")
+
+    wt = tmp_path / "target-repo-issue-42-fix-issue-17"
+    git(target, "worktree", "add", "-q", "-b", "issue-42-fix-issue-17", str(wt), "HEAD")
 
     conv_id = "42424242-bbbb-4ccc-8ddd-eeeeeeee4242"
-    base_env = {
-        k: v for k, v in isolated_git_environment().items()
-        if not k.startswith(("ANTIGRAVITY_", "AGY_", "CLAUDE_", "CODEX_"))
-    }
     mixed_env = {
         **base_env,
+        "HOME": str(fake_home),
+        "BRANCH": "main",  # conflicting ambient BRANCH must not override checkout branch (Pass 3 M1)
         "CLAUDE_CODE_SESSION_ID": "inherited-claude-session",
+        "CLAUDE_PID": "999999",  # inherited Claude PID must be cleared on AGY claims (Pass 3 M2)
         "CODEX_THREAD_ID": "inherited-codex-thread",
         "ANTIGRAVITY_CONVERSATION_ID": conv_id,
         "ANTIGRAVITY_AGENT": "1",
     }
-    raw_preflight = subprocess.run(
-        ["bash", str(ROOT / "scripts/flow-preflight.sh"), "--json", "--repo", str(wt), "--harness", "auto"],
-        env=mixed_env, capture_output=True, text=True, check=False,
-    )
-    raw_engine = next(c for c in json.loads(raw_preflight.stdout)["checks"] if c["id"] == "engine")
-    assert raw_engine["status"] == "unknown"
 
-    norm_prefix = "env -u CLAUDE_CODE_SESSION_ID -u CODEX_THREAD_ID"
-    preflight_cmd = f'{norm_prefix} bash "{ROOT / "scripts/flow-preflight.sh"}" --json --repo "{wt}" --harness auto'
-    preflight_proc = subprocess.run(
-        ["bash", "-c", preflight_cmd],
+    # Empty home reports engine missing; raw mixed_env reports engine unknown; extracted normalization reports ok.
+    empty_pf_env = {k: v for k, v in mixed_env.items() if k not in ("CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID")}
+    empty_pf_env["HOME"] = str(empty_home)
+    empty_pf = subprocess.run(
+        ["bash", str(ROOT / "scripts/flow-preflight.sh"), "--json", "--repo", str(wt),
+         "--harness", "auto", "--checks", "engine"],
+        env=empty_pf_env, capture_output=True, text=True, check=False,
+    )
+    assert next(c for c in json.loads(empty_pf.stdout)["checks"] if c["id"] == "engine")["status"] == "missing"
+
+    raw_preflight = subprocess.run(
+        ["bash", str(ROOT / "scripts/flow-preflight.sh"), "--json", "--repo", str(wt),
+         "--harness", "auto", "--checks", "engine"],
         env=mixed_env, capture_output=True, text=True, check=False,
     )
-    preflight_data = json.loads(preflight_proc.stdout)
-    harness_obs = next(c for c in preflight_data["checks"] if c["id"] == "engine")
+    assert next(c for c in json.loads(raw_preflight.stdout)["checks"] if c["id"] == "engine")["status"] == "unknown"
+
+    # Extract the actual env -u prefix from the generated flow-auto Step 1a fence (Pass 3 L1).
+    auto_fences = re.findall(r"^[ \t]*```bash\n(.*?)\n[ \t]*```[ \t]*$", auto_text, flags=re.M | re.S)
+    step1a_line = next(b.splitlines()[0] for b in auto_fences if "--require-preflight" in b)
+    extracted_prefix = step1a_line.split("~/.claude/scripts/flow-start-resolve.sh", 1)[0].strip()
+    assert extracted_prefix == "env -u CLAUDE_CODE_SESSION_ID -u CODEX_THREAD_ID -u CLAUDE_PID"
+
+    preflight_proc = subprocess.run(
+        ["bash", "-c",
+         f'{extracted_prefix} bash "{fake_home / ".claude/scripts/flow-preflight.sh"}" '
+         f'--json --repo "{wt}" --harness auto --checks engine'],
+        env=mixed_env, capture_output=True, text=True, check=False,
+    )
+    harness_obs = next(c for c in json.loads(preflight_proc.stdout)["checks"] if c["id"] == "engine")
     assert harness_obs["status"] == "ok" and "agy" in json.dumps(harness_obs).lower()
 
-    plan_proc = subprocess.run(
-        ["bash", "-c", f'{norm_prefix} "{sys.executable}" "{ROOT / "scripts/flow-plan-record.py"}" reconcile 42'],
-        cwd=wt, env=mixed_env, capture_output=True, text=True, check=False,
+    # Execute generated flow-start Step 3 --verify block starting from main checkout cwd=target (Pass 3 H2/M2).
+    start_fences = re.findall(r"^[ \t]*```bash\n(.*?)\n[ \t]*```[ \t]*$", start_text, flags=re.M | re.S)
+    verify_cmd = (
+        next(b for b in start_fences if "--verify 42" in b)
+        .replace("/path/to/worktree", str(wt))
+        .replace("issue-42-fix-login", "issue-42-fix-issue-17")
     )
-    assert plan_proc.returncode == 0, plan_proc.stdout + plan_proc.stderr
-    assert "FLOW_PLAN_RUN: minted" in plan_proc.stdout
-
-    claim_proc = subprocess.run(
-        ["bash", "-c", f'{norm_prefix} bash "{ROOT / "scripts/flow-worktree-claim.sh"}" claim "{wt}" --issue 42'],
+    verify_proc = subprocess.run(
+        ["bash", "-euo", "pipefail", "-c", verify_cmd],
+        cwd=target, env=mixed_env, capture_output=True, text=True, check=False,
+    )
+    assert verify_proc.returncode == 0, verify_proc.stdout + verify_proc.stderr
+    assert "BRANCH=issue-42-fix-issue-17" in verify_proc.stdout
+    claim_helper = fake_home / ".claude/scripts/flow-worktree-claim.sh"
+    claim_status = subprocess.run(
+        ["bash", "-c", f'{extracted_prefix} bash "{claim_helper}" check "{wt}"'],
         env=mixed_env, capture_output=True, text=True, check=False,
     )
-    assert claim_proc.returncode == 0, claim_proc.stdout + claim_proc.stderr
-    assert f"agy:{conv_id}" in claim_proc.stdout
+    assert f"agy:{conv_id}" in claim_status.stdout
+    assert "FLOW_CLAIM_OWNER_PID=999999" not in claim_status.stdout
 
-    # 2. Extract generated flow-auto Step 5.1c (parse) and Step 5.1d (write) blocks and run each in
-    #    its OWN fresh Bash process with NO pre-set CM_RECEIPT, BRANCH, or ISSUE_NUM.
+    plan_proc = subprocess.run(
+        ["bash", "-c", f'{extracted_prefix} "{sys.executable}" "{ROOT / "scripts/flow-plan-record.py"}" reconcile 42'],
+        cwd=wt, env=mixed_env, capture_output=True, text=True, check=False,
+    )
+    assert plan_proc.returncode == 0 and "FLOW_PLAN_RUN: minted" in plan_proc.stdout
+
+    # 2. Extract generated flow-auto Step 5.1c (parse) and Step 5.1d (write) blocks on branch
+    #    issue-42-fix-issue-17 with conflicting ambient BRANCH=main (Pass 3 H3 + M1).
     (wt / "change.txt").write_text("hello\n", encoding="utf-8")
     git(wt, "add", "change.txt")
     git(wt, "-c", "user.name=T", "-c", "user.email=t@e.invalid", "commit", "-qm", "feat: demo")
@@ -692,19 +780,12 @@ def test_flow_auto_and_merge_generated_blocks_execute_across_fresh_subshells_and
         cwd=wt, env=isolated_git_environment(),
     ).decode("utf-8")
 
-    fake_home = tmp_path / "home"
-    (fake_home / ".claude/scripts").mkdir(parents=True)
-    shutil.copy2(ROOT / "scripts/counter-model-receipt.py", fake_home / ".claude/scripts/counter-model-receipt.py")
-    shutil.copytree(ROOT / "lib", fake_home / ".claude/lib")
-
     brain = fake_home / ".gemini/antigravity-cli/brain"
     logs = brain / conv_id / ".system_generated/logs"
     logs.mkdir(parents=True)
     agy_rec = {"type": "PLANNER_RESPONSE", "source": "MODEL", "status": "DONE", "model": "gemini-4-carbon"}
-    (logs / "transcript_full.jsonl").write_text(
-        json.dumps(agy_rec) + "\n",
-        encoding="utf-8",
-    )
+    (logs / "transcript_full.jsonl").write_text(json.dumps(agy_rec) + "\n", encoding="utf-8")
+
     wt_head = git(wt, "rev-parse", "HEAD").decode().strip()
     codex_sessions = fake_home / ".codex/sessions/2026/12/17"
     codex_sessions.mkdir(parents=True)
@@ -784,22 +865,21 @@ def test_flow_auto_and_merge_generated_blocks_execute_across_fresh_subshells_and
         encoding="utf-8",
     )
 
-    fences = re.findall(r"^[ \t]*```bash\n(.*?)\n[ \t]*```[ \t]*$", auto_text, flags=re.M | re.S)
-    parse_block = next(b for b in fences if "parse /path/to/transcript.md" in b).replace(
+    parse_block = next(b for b in auto_fences if "parse /path/to/transcript.md" in b).replace(
         "/path/to/transcript.md", str(transcript)
     )
     sample_counts = (
         "--passes 2 --accepted 3 --rejected 1 --deferred 0 \\\n"
         "       --red-cases-proposed 4 --red-cases-already-covered 3"
     )
-    write_block = next(b for b in fences if "--review-tree-json" in b).replace(
+    write_block = next(b for b in auto_fences if "--review-tree-json" in b).replace(
         "/path/to/transcript.md", str(transcript)
     ).replace(
         sample_counts,
         "--passes 1 --accepted 0 --rejected 0 --deferred 0",
     )
 
-    subshell_env = {**mixed_env, "HOME": str(fake_home), "CODEX_HOME": str(fake_home / ".codex")}
+    subshell_env = {**mixed_env, "CODEX_HOME": str(fake_home / ".codex")}
     p_parse = subprocess.run(["bash", "-euo", "pipefail", "-c", parse_block], cwd=wt, env=subshell_env,
                              capture_output=True, text=True, check=False)
     assert p_parse.returncode == 0 and "COUNTER_MODEL_REVIEW: clean" in p_parse.stdout, p_parse.stdout + p_parse.stderr
@@ -809,19 +889,89 @@ def test_flow_auto_and_merge_generated_blocks_execute_across_fresh_subshells_and
                              capture_output=True, text=True, check=False)
     assert p_write.returncode == 0, p_write.stdout + p_write.stderr
     emitted = json.loads(next((wt / "docs/measurements/counter-model").glob("*.json")).read_text(encoding="utf-8"))
-    assert emitted["implementer"] == "agy/gemini-4-carbon" and str(emitted["issue"]) == "42"
+    assert emitted["implementer"] == "agy/gemini-4-carbon"
+    assert emitted["issue"] == "42"
+    assert emitted["branch"] == "issue-42-fix-issue-17"
 
-    # 3. Extract generated flow-merge Step 4 block and run in a fresh Bash process (no IS_WORKTREE set):
-    #    it must still detect the linked worktree (.git file) and derive MAIN_REPO as target, not wt.
-    merge_fences = re.findall(r"```bash\n(.*?)\n```", merge_text, flags=re.S)
+    # 3. PR lookup + closing-text blocks across separate shells with stubbed gh (Pass 3 H1):
+    #    both existing-PR and empty-PR outcomes must print distinct stdout and derive PR_NUMBER.
+    fake_bin = tmp_path / "fake-gh-bin"
+    fake_bin.mkdir()
+    (fake_bin / "gh").write_text(
+        '#!/usr/bin/env bash\n'
+        'if [[ "${FAKE_GH_FAIL:-0}" == "1" ]]; then echo "gh auth failed" >&2; exit 1; fi\n'
+        'if [[ "$1 $2" == "pr list" ]]; then\n'
+        '  if [[ "${FAKE_GH_EMPTY:-0}" == "1" ]]; then exit 0; fi\n'
+        '  if [[ "$*" == *"number,url"* ]]; then\n'
+        '    echo \'{"number":99,"url":"https://example.test/pr/99"}\'; exit 0\n'
+        '  fi\n'
+        '  if [[ "$*" == *"--jq .[0].number"* ]]; then echo "99"; exit 0; fi\n'
+        '  echo \'{"number":99,"state":"OPEN"}\'; exit 0\n'
+        'fi\n'
+        'if [[ "$1 $2" == "pr view" ]]; then echo "PR-99-$3"; exit 0; fi\n'
+        'exit 1\n',
+        encoding="utf-8",
+    )
+    (fake_bin / "gh").chmod(0o755)
+    gh_env = {**subshell_env, "PATH": f"{fake_bin}:{subshell_env.get('PATH', '')}"}
+
+    finish_fences = re.findall(r"^[ \t]*```bash\n(.*?)\n[ \t]*```[ \t]*$", finish_text, flags=re.M | re.S)
+    finish_pr_block = next(b for b in finish_fences if "EXISTING_PR=" in b)
+    r_fin_found = subprocess.run(["bash", "-euo", "pipefail", "-c", finish_pr_block], cwd=wt, env=gh_env,
+                                 capture_output=True, text=True, check=False)
+    r_fin_empty = subprocess.run(["bash", "-euo", "pipefail", "-c", finish_pr_block], cwd=wt,
+                                 env={**gh_env, "FAKE_GH_EMPTY": "1"}, capture_output=True, text=True, check=False)
+    r_fin_fail = subprocess.run(["bash", "-euo", "pipefail", "-c", finish_pr_block], cwd=wt,
+                                env={**gh_env, "FAKE_GH_FAIL": "1"}, capture_output=True, text=True, check=False)
+    assert r_fin_found.returncode == 0 and '"number":99' in r_fin_found.stdout
+    assert r_fin_empty.returncode == 0 and r_fin_empty.stdout.strip() == "EXISTING_PR=null"
+    assert r_fin_fail.returncode != 0
+
+    merge_fences = re.findall(r"^[ \t]*```bash\n(.*?)\n[ \t]*```[ \t]*$", merge_text, flags=re.M | re.S)
+    merge_step2 = next(b for b in merge_fences if "PR_JSON=" in b and "gh pr list" in b)
+    merge_closing_check = next(b for b in merge_fences if "git log origin/main..HEAD --format=%B" in b)
+    r_m2_found = subprocess.run(["bash", "-euo", "pipefail", "-c", merge_step2], cwd=wt, env=gh_env,
+                                capture_output=True, text=True, check=False)
+    r_m2_empty = subprocess.run(["bash", "-euo", "pipefail", "-c", merge_step2], cwd=wt,
+                                env={**gh_env, "FAKE_GH_EMPTY": "1"}, capture_output=True, text=True, check=False)
+    r_m_close = subprocess.run(["bash", "-euo", "pipefail", "-c", merge_closing_check], cwd=wt, env=gh_env,
+                               capture_output=True, text=True, check=False)
+    assert r_m2_found.returncode == 0 and '"number":99' in r_m2_found.stdout
+    assert r_m2_empty.returncode == 0 and r_m2_empty.stdout.strip() == "PR_JSON=null"
+    assert r_m_close.returncode == 0 and "PR-99-99" in r_m_close.stdout
+
+    # 4. Consumer decoy lib/cicd.py must NOT be imported by generated flow-finish Step 1c (Pass 3 H6).
+    (wt / "lib").mkdir()
+    (wt / "lib/__init__.py").write_text("", encoding="utf-8")
+    (wt / "lib/cicd.py").write_text("raise SystemExit(99)\n", encoding="utf-8")
+    (fake_home / "Projects").mkdir()
+    (fake_home / "Projects/claude-power-pack").symlink_to(ROOT)
+    step1c_block = next(b for b in finish_fences if "lib.cicd" in b).replace("/path/to/worktree", str(wt))
+    step1c_proc = subprocess.run(
+        ["bash", "-euo", "pipefail", "-c", step1c_block],
+        cwd=wt,
+        env={**subshell_env, "UV_PROJECT_ENVIRONMENT": str(Path(sys.executable).resolve().parents[1])},
+        capture_output=True, text=True, check=False,
+    )
+    assert step1c_proc.returncode != 99, "consumer decoy lib/cicd.py was imported!"
+    assert (
+        "FLOW_CI_HOST" in step1c_proc.stdout
+        or "FLOW_CI_SELECTION" in step1c_proc.stdout
+        or step1c_proc.returncode in (0, 2)
+    )
+
+    # 5. Execute full generated flow-merge Step 4 block (including git checkout/pull against bare origin)
+    #    and verify it prints MAIN_REPO pointing to target, never wt (Pass 3 L1).
+    git(wt, "checkout", "--", ".")
+    shutil.rmtree(wt / "lib")
+    shutil.rmtree(wt / "docs")
     step4_block = next(b for b in merge_fences if "MAIN_REPO=" in b and "gitdir:" in b)
-    step4_probe = "\n".join(line for line in step4_block.splitlines() if not line.strip().startswith("git -C"))
     p_step4 = subprocess.run(
-        ["bash", "-euo", "pipefail", "-c", step4_probe + '\nprintf "%s" "$MAIN_REPO"'],
+        ["bash", "-euo", "pipefail", "-c", step4_block],
         cwd=wt, env=isolated_git_environment(), capture_output=True, text=True, check=False,
     )
-    assert p_step4.returncode == 0, p_step4.stderr
-    assert Path(p_step4.stdout).resolve() == target.resolve()
+    assert p_step4.returncode == 0, p_step4.stdout + p_step4.stderr
+    assert f"MAIN_REPO={target}" in p_step4.stdout
 
 
 def test_setup_doc_package_and_member_counts_match_real_build_and_deferred_mcp_upgrade_semantics(tmp_path):

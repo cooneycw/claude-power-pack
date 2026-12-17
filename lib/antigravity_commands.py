@@ -160,13 +160,14 @@ _PREAMBLE_ANCHOR = "- Ask the user directly in the conversation wherever the tex
 
 _AGY_FLOW_RUNTIME_NOTE = (
     "> **Antigravity (`run_command`) execution rules (#2057, #2115):** Each `run_command` call runs in a "
-    "fresh Bash session — `cd` and shell variables do **not** persist across calls. Prefix every worktree "
-    "command with `cd <literal-worktree-path> &&` (and post-merge main-checkout commands with "
-    "`cd <literal-main-repo-path> &&`), and substitute literal values or re-derive shell variables inside "
-    "each call. If the host shell exposes inherited `CLAUDE_CODE_SESSION_ID` or `CODEX_THREAD_ID` alongside "
-    "`ANTIGRAVITY_CONVERSATION_ID`, prefix `--harness auto` flow helpers (`flow-start-resolve.sh`, "
+    "fresh Bash session — `cd` and shell variables do **not** persist across calls, and AGY has no Claude "
+    "`Bash(...)` prefix-allowlist rule. Start every worktree shell call with `cd <literal-worktree-path> &&` "
+    "(and post-merge main-checkout calls with `cd <literal-main-repo-path> &&`), use absolute file paths "
+    "rooted under the verified worktree `WT_ROOT` for file read/edit tools, and derive or print needed "
+    "values explicitly inside each shell call. If the host shell exposes inherited Claude/Codex variables "
+    "alongside `ANTIGRAVITY_CONVERSATION_ID`, prefix `--harness auto` flow helpers (`flow-start-resolve.sh`, "
     "`flow-preflight.sh`, `flow-worktree-claim.sh`, `flow-plan-record.py`) with "
-    "`env -u CLAUDE_CODE_SESSION_ID -u CODEX_THREAD_ID`.\n\n"
+    "`env -u CLAUDE_CODE_SESSION_ID -u CODEX_THREAD_ID -u CLAUDE_PID`.\n\n"
 )
 
 _FLOW_AUTO_AGY_REPLACEMENTS: tuple[tuple[str, str], ...] = (
@@ -197,16 +198,43 @@ _FLOW_AUTO_AGY_REPLACEMENTS: tuple[tuple[str, str], ...] = (
         "```",
     ),
     (
+        "**Invocation discipline (issue #581):** call flow helpers BARE, with literal\n"
+        "argument values - never wrapped in `if [ -x ... ]`, never chained with `&&` or\n"
+        "`;`, never followed by `echo $?`. Helpers print their own status markers and\n"
+        "exit codes carry the result. This applies to every flow helper in this file.",
+        "**Invocation discipline (issue #581, adapted for AGY #2057):** pass literal\n"
+        "argument values — never wrap helpers in `if [ -x ... ]` or swallow exit codes with\n"
+        "`; echo $?`. Because each AGY `run_command` starts a fresh Bash session in the\n"
+        "workspace root (with no Claude `Bash(...)` prefix-allowlist constraint), prefix\n"
+        "worktree helper calls with `cd <literal-WT_PATH> &&` and `--harness auto` helpers\n"
+        "with `env -u CLAUDE_CODE_SESSION_ID -u CODEX_THREAD_ID -u CLAUDE_PID`.",
+    ),
+    (
         "```bash\n"
         "~/.claude/scripts/flow-start-resolve.sh 42 --require-preflight --session-cwd /home/user/Projects/my-repo\n"
         "~/.claude/scripts/flow-start-resolve.sh 42 my-project --require-preflight "
         "--session-cwd /home/user/Projects/my-repo\n"
         "```",
         "```bash\n"
-        "env -u CLAUDE_CODE_SESSION_ID -u CODEX_THREAD_ID ~/.claude/scripts/flow-start-resolve.sh 42 "
-        "--require-preflight --session-cwd /home/user/Projects/my-repo\n"
-        "env -u CLAUDE_CODE_SESSION_ID -u CODEX_THREAD_ID ~/.claude/scripts/flow-start-resolve.sh 42 "
-        "my-project --require-preflight --session-cwd /home/user/Projects/my-repo\n"
+        "env -u CLAUDE_CODE_SESSION_ID -u CODEX_THREAD_ID -u CLAUDE_PID "
+        "~/.claude/scripts/flow-start-resolve.sh 42 --require-preflight --session-cwd /home/user/Projects/my-repo\n"
+        "env -u CLAUDE_CODE_SESSION_ID -u CODEX_THREAD_ID -u CLAUDE_PID "
+        "~/.claude/scripts/flow-start-resolve.sh 42 my-project --require-preflight "
+        "--session-cwd /home/user/Projects/my-repo\n"
+        "```",
+    ),
+    (
+        "```bash\n~/.claude/scripts/flow-start-resolve.sh --verify 42 issue-42-fix-login\n```",
+        "```bash\n"
+        "cd /path/to/worktree && env -u CLAUDE_CODE_SESSION_ID -u CODEX_THREAD_ID -u CLAUDE_PID "
+        "~/.claude/scripts/flow-start-resolve.sh --verify 42 issue-42-fix-login\n"
+        "```",
+    ),
+    (
+        "```bash\n~/.claude/scripts/flow-plan-record.py start 42\n```",
+        "```bash\n"
+        "cd /path/to/worktree && env -u CLAUDE_CODE_SESSION_ID -u CODEX_THREAD_ID -u CLAUDE_PID "
+        "~/.claude/scripts/flow-plan-record.py start 42\n"
         "```",
     ),
     (
@@ -223,6 +251,18 @@ _FLOW_AUTO_AGY_REPLACEMENTS: tuple[tuple[str, str], ...] = (
         "remedy: run `cpp-init` (or `cpp-update`), or on a Codex install `codex-skill-sync.py --install`.",
     ),
     (
+        "```bash\n"
+        "git log origin/main..HEAD --format=%B\n"
+        'gh pr view "$PR_NUMBER" --json title,body --jq \'.title, .body\' 2>/dev/null\n'
+        "```",
+        "```bash\n"
+        'BRANCH="$(git branch --show-current)"\n'
+        'PR_NUMBER="$(gh pr list --head "$BRANCH" --json number --jq \'.[0].number // empty\')" || PR_NUMBER=""\n'
+        "git log origin/main..HEAD --format=%B\n"
+        'if [[ -n "$PR_NUMBER" ]]; then gh pr view "$PR_NUMBER" --json title,body --jq \'.title, .body\'; fi\n'
+        "```",
+    ),
+    (
         "   ```bash\n"
         '   python3 "$CM_RECEIPT" parse /path/to/transcript.md\n'
         "   ```",
@@ -236,9 +276,51 @@ _FLOW_AUTO_AGY_REPLACEMENTS: tuple[tuple[str, str], ...] = (
         '   m() { sed -n "s/^CODEX_REVIEW_$1: //p" /path/to/transcript.md; }',
         "   ```bash\n"
         '   CM_RECEIPT="${CM_RECEIPT:-$HOME/.claude/scripts/counter-model-receipt.py}"\n'
-        '   BRANCH="${BRANCH:-$(git branch --show-current)}"\n'
-        '   ISSUE_NUM="${ISSUE_NUM:-$(printf \'%s\\n\' "$BRANCH" | grep -oP \'issue-\\K[0-9]+\' || true)}"\n'
+        '   BRANCH="$(git branch --show-current)"\n'
+        '   if [[ "$BRANCH" =~ ^issue-([0-9]+)(-|$) ]]; then ISSUE_NUM="${BASH_REMATCH[1]}"; '
+        'else echo "ERROR: cannot derive ISSUE_NUM from branch $BRANCH" >&2; exit 1; fi\n'
         '   m() { sed -n "s/^CODEX_REVIEW_$1: //p" /path/to/transcript.md; }',
+    ),
+)
+
+_FLOW_START_AGY_REPLACEMENTS: tuple[tuple[str, str], ...] = (
+    (
+        "**Invocation discipline (issue #581):** call the helper BARE, with the literal\n"
+        "issue number - never wrapped in `if [ -x ... ]`, never chained with `&&` or\n"
+        "`;`, never followed by `echo $?`. A compound invocation defeats the allowlist\n"
+        "prefix rule; the helper prints its own status markers.",
+        "**Invocation discipline (issue #581, adapted for AGY #2057):** pass literal\n"
+        "arguments — never wrap the helper in `if [ -x ... ]` or swallow its exit code\n"
+        "with `; echo $?`. Because each AGY `run_command` starts a fresh shell in the\n"
+        "workspace root (with no Claude `Bash(...)` prefix-allowlist rule), prefix\n"
+        "worktree calls with `cd <literal-WT_PATH> &&` and `--harness auto` calls with\n"
+        "`env -u CLAUDE_CODE_SESSION_ID -u CODEX_THREAD_ID -u CLAUDE_PID`.",
+    ),
+    (
+        "```bash\n~/.claude/scripts/flow-start-resolve.sh 42 --session-cwd /home/user/Projects/my-repo\n```",
+        "```bash\n"
+        "env -u CLAUDE_CODE_SESSION_ID -u CODEX_THREAD_ID -u CLAUDE_PID "
+        "~/.claude/scripts/flow-start-resolve.sh 42 --session-cwd /home/user/Projects/my-repo\n"
+        "```",
+    ),
+    (
+        "```bash\n~/.claude/scripts/flow-start-resolve.sh --verify 42 issue-42-fix-login\n```",
+        "```bash\n"
+        "cd /path/to/worktree && env -u CLAUDE_CODE_SESSION_ID -u CODEX_THREAD_ID -u CLAUDE_PID "
+        "~/.claude/scripts/flow-start-resolve.sh --verify 42 issue-42-fix-login\n"
+        "```",
+    ),
+    (
+        "when you edit files from\n"
+        "here, resolve paths from the worktree root - `git rev-parse --show-toplevel` - or\n"
+        "use plain relative paths from the session cwd; never hand-build an absolute path\n"
+        "into another checkout, which has been observed to land the edit in the MAIN repo\n"
+        "working tree instead.",
+        "when you edit files from\n"
+        "here in AGY, always pass absolute paths rooted under `WT_ROOT` (the verified\n"
+        "worktree path printed by Step 3) — never use paths relative to the session cwd\n"
+        "(which stays at the initial workspace across fresh `run_command` calls) and never\n"
+        "build a path into the MAIN repo working tree.",
     ),
 )
 
@@ -249,24 +331,31 @@ _FLOW_FINISH_AGY_REPLACEMENTS: tuple[tuple[str, str], ...] = (
         "python -m lib.cicd flow-host --path /path/to/worktree\n"
         "```",
         "```bash\n"
-        'if [ -z "${CPP_DIR:-}" ]; then\n'
-        "  for dir in ~/Projects/claude-power-pack /opt/claude-power-pack ~/.claude-power-pack; do\n"
-        '    [ -d "$dir" ] && [ -f "$dir/CLAUDE.md" ] && { CPP_DIR="$dir"; break; }\n'
-        "  done\n"
-        "fi\n"
-        'PYTHONPATH="$CPP_DIR:${PYTHONPATH:-}" uv run --project "$CPP_DIR" '
-        "python -m lib.cicd flow-host --path /path/to/worktree\n"
+        'CPP_DIR=""\n'
+        "for dir in ~/Projects/claude-power-pack /opt/claude-power-pack ~/.claude-power-pack; do\n"
+        '  if [ -d "$dir" ] && [ -f "$dir/pyproject.toml" ] '
+        '&& grep -Fq \'name = "claude-power-pack"\' "$dir/pyproject.toml"; then\n'
+        '    CPP_DIR="$dir"\n'
+        "    break\n"
+        "  fi\n"
+        "done\n"
+        '[ -n "$CPP_DIR" ] || { echo "ERROR: verified claude-power-pack checkout not found" >&2; exit 1; }\n'
+        '(cd "$CPP_DIR" && PYTHONSAFEPATH=1 PYTHONPATH="$CPP_DIR" '
+        'uv run --project "$CPP_DIR" python -P -m lib.cicd flow-host --path /path/to/worktree)\n'
         "```",
     ),
     (
         "```bash\n# Push with tracking\ngit push -u origin \"$BRANCH\"\n```",
-        "```bash\n# Push with tracking\nBRANCH=\"${BRANCH:-$(git branch --show-current)}\"\n"
+        "```bash\n# Push with tracking\nBRANCH=\"$(git branch --show-current)\"\n"
         "git push -u origin \"$BRANCH\"\n```",
     ),
     (
         "```bash\nEXISTING_PR=$(gh pr list --head \"$BRANCH\" --json number,url --jq '.[0]' 2>/dev/null)\n```",
-        "```bash\nBRANCH=\"${BRANCH:-$(git branch --show-current)}\"\n"
-        "EXISTING_PR=$(gh pr list --head \"$BRANCH\" --json number,url --jq '.[0]' 2>/dev/null)\n```",
+        "```bash\n"
+        'BRANCH="$(git branch --show-current)"\n'
+        "EXISTING_PR=\"$(gh pr list --head \"$BRANCH\" --json number,url --jq '.[0]')\" || exit $?\n"
+        "printf 'EXISTING_PR=%s\\n' \"${EXISTING_PR:-null}\"\n"
+        "```",
     ),
 )
 
@@ -277,31 +366,58 @@ _FLOW_MERGE_AGY_REPLACEMENTS: tuple[tuple[str, str], ...] = (
         "statusCheckRollup --jq '.[0]')\n"
         "```",
         "```bash\n"
-        'BRANCH="${BRANCH:-$(git branch --show-current)}"\n'
-        "PR_JSON=$(gh pr list --head \"$BRANCH\" --json number,state,mergeable,reviewDecision,"
-        "statusCheckRollup --jq '.[0]')\n"
+        'BRANCH="$(git branch --show-current)"\n'
+        "PR_JSON=\"$(gh pr list --head \"$BRANCH\" --json number,state,mergeable,reviewDecision,"
+        "statusCheckRollup --jq '.[0]')\" || exit $?\n"
+        "printf 'PR_JSON=%s\\n' \"${PR_JSON:-null}\"\n"
         "```",
     ),
     (
         "```bash\ngit push origin \"$BRANCH\"\n```",
-        "```bash\nBRANCH=\"${BRANCH:-$(git branch --show-current)}\"\ngit push origin \"$BRANCH\"\n```",
+        "```bash\nBRANCH=\"$(git branch --show-current)\"\ngit push origin \"$BRANCH\"\n```",
+    ),
+    (
+        "```bash\n"
+        "git log origin/main..HEAD --format=%B\n"
+        'gh pr view "$PR_NUMBER" --json title,body --jq \'.title, .body\'\n'
+        "```",
+        "```bash\n"
+        'BRANCH="$(git branch --show-current)"\n'
+        'PR_NUMBER="$(gh pr list --head "$BRANCH" --json number --jq \'.[0].number // empty\')" || exit $?\n'
+        '[[ -n "$PR_NUMBER" ]] || { echo "ERROR: no open PR found for branch $BRANCH" >&2; exit 1; }\n'
+        "git log origin/main..HEAD --format=%B\n"
+        'gh pr view "$PR_NUMBER" --json title,body --jq \'.title, .body\'\n'
+        "```",
     ),
     (
         "PR_NUMBER=$(echo \"$PR_JSON\" | jq -r '.number')",
-        'BRANCH="${BRANCH:-$(git branch --show-current)}"\n'
-        'if [[ -n "${PR_JSON:-}" ]]; then\n'
-        "    PR_NUMBER=$(printf '%s\\n' \"$PR_JSON\" | jq -r '.number')\n"
-        "else\n"
-        "    PR_NUMBER=$(gh pr list --head \"$BRANCH\" --json number --jq '.[0].number')\n"
-        "fi",
+        'BRANCH="$(git branch --show-current)"\n'
+        'PR_NUMBER="$(gh pr list --head "$BRANCH" --json number --jq \'.[0].number // empty\')" || exit $?\n'
+        '[[ "$PR_NUMBER" =~ ^[0-9]+$ ]] || { echo "ERROR: no PR number resolved for branch $BRANCH" >&2; exit 1; }',
     ),
     (
-        "```bash\nif [[ \"$IS_WORKTREE\" == true ]]; then",
         "```bash\n"
-        'if [[ -z "${IS_WORKTREE:-}" ]]; then\n'
-        '    [[ -f ".git" ]] && IS_WORKTREE=true || IS_WORKTREE=false\n'
+        "if [[ \"$IS_WORKTREE\" == true ]]; then\n"
+        "    # Get main repo path from worktree .git file\n"
+        "    MAIN_REPO=$(cat .git | sed 's/gitdir: //' | sed 's|/.git/worktrees/.*||')\n"
+        "else\n"
+        "    MAIN_REPO=$(pwd)\n"
+        "fi\n\n"
+        "# Pull latest main\n"
+        "git -C \"$MAIN_REPO\" checkout main\n"
+        "git -C \"$MAIN_REPO\" pull origin main\n"
+        "```",
+        "```bash\n"
+        'if [[ -f ".git" ]]; then\n'
+        "    MAIN_REPO=$(cat .git | sed 's/gitdir: //' | sed 's|/.git/worktrees/.*||')\n"
+        "else\n"
+        "    MAIN_REPO=$(pwd)\n"
         "fi\n"
-        "if [[ \"$IS_WORKTREE\" == true ]]; then",
+        "printf 'MAIN_REPO=%s\\n' \"$MAIN_REPO\"\n\n"
+        "# Pull latest main\n"
+        "git -C \"$MAIN_REPO\" checkout main\n"
+        "git -C \"$MAIN_REPO\" pull origin main\n"
+        "```",
     ),
 )
 
@@ -319,8 +435,10 @@ _CODEX_ASK_AGY_REPLACEMENTS: tuple[tuple[str, str], ...] = (
     ),
     (
         "If absent or pre-`codex-ask-relay` (recommend `/flow:repair`), run the fallback with `ASK_DIR`:",
-        "If absent or pre-`codex-ask-relay` (recommend `/flow:repair` (not available on AGY; refresh "
-        "`~/.claude/scripts/` via `scripts/flow-helpers-install.sh`)), run the fallback with literal `ASK_DIR`:",
+        "If absent or pre-`codex-ask-relay` (recommend refreshing `~/.claude/scripts/` from a verified CPP "
+        "checkout such as `~/Projects/claude-power-pack/scripts/flow-helpers-install.sh`, never a relative "
+        "`scripts/` path in the target project; `/flow:repair` is not available on AGY), run the fallback "
+        "with literal `ASK_DIR`:",
     ),
     (
         "Poll `$ASK_DIR/stream.jsonl` and `$ASK_DIR/stderr.txt` via `Read`; once `$ASK_DIR/exit`\n"
@@ -343,6 +461,7 @@ _PACKAGE_REPLACEMENTS: dict[str, tuple[tuple[str, str], ...]] = {
     "flow-auto": _FLOW_AUTO_AGY_REPLACEMENTS,
     "flow-finish": _FLOW_FINISH_AGY_REPLACEMENTS,
     "flow-merge": _FLOW_MERGE_AGY_REPLACEMENTS,
+    "flow-start": _FLOW_START_AGY_REPLACEMENTS,
 }
 
 #: Packaged AGY command skills (#2056 starter + #2061 claude/* + #2078 cpp/* + #2109 codex/* & flow lifecycle).
