@@ -1,6 +1,6 @@
 # Claude Power Pack
 
-**v16.0.1** - `/cpp:init` installs Antigravity and gains a Copilot capability with probe-checked absent harnesses, plus fixes for claude-run `rate_limit_event` frames, empty Antigravity MCP config, and source-snapshot git timeouts, for [Claude Code](https://docs.anthropic.com/en/docs/claude-code), Codex, and Antigravity.
+**v16.0.1** - `/cpp:init` gains an Antigravity install path (CPP integration, install guidance when `agy` is absent) and a Copilot capability with probe-checked absent harnesses, plus fixes for claude-run `rate_limit_event` frames, empty Antigravity MCP config, and source-snapshot git timeouts, for [Claude Code](https://docs.anthropic.com/en/docs/claude-code), Codex, and Antigravity.
 
 ## What It Does
 

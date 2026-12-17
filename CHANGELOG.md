@@ -6,12 +6,14 @@
 
 Six delivery PRs since v16.0.0 (`#2118`, `#2119`, `#2121`, `#2126`, `#2132`,
 `#2134`). No required action for existing installs: re-run `/cpp:update`
-(or `cpp-host-update.py refresh`) to pick up the changed helpers.
+(or `make host-update-refresh` from an updated checkout) to pick up the changed
+helpers.
 
 ### Added
 
-- **`/cpp:init` installs Antigravity and gains a Copilot capability** (#2111,
-  PR #2134).
+- **`/cpp:init` gains an Antigravity install path and a Copilot capability**
+  (#2111, PR #2134). It installs CPP's Antigravity integration; it never runs a
+  vendor installer, and when `agy` is absent it shows install guidance.
   - **Probe:** a new probe, `scripts/cpp-harness-probe.py`, detects each
     harness CLI by name on the caller's PATH. Its `classify` subcommand is the
     one verdict grammar that the wizard, the receipt writer and the #1894
@@ -42,8 +44,8 @@ Six delivery PRs since v16.0.0 (`#2118`, `#2119`, `#2121`, `#2126`, `#2132`,
   PR #2119). The private source snapshot's git calls no longer hit a hard 10 s
   limit under load. Measured: 34 of 48 seed refreshes timed out at 10 s under
   2x oversubscription, and 48 of 48 passed with the limit lifted under the same load.
-- **An empty or whitespace-only `~/.gemini/config/mcp_config.json` means no
-  MCP configured** (#2112, PR #2126). agy creates that 0-byte file on first
+- **An empty or JSON-whitespace-only `~/.gemini/config/mcp_config.json` means
+  no MCP configured** (#2112, PR #2126), within the existing 4 MiB read limit. agy creates that 0-byte file on first
   use. `mcp-drift.py --antigravity` no longer reports it as invalid JSON, and a
   CPP merge into it writes at most mode 0600. Known limitation: #2125 (a
   concurrent agy write during a CPP merge).
