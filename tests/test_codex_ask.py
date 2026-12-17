@@ -22,9 +22,12 @@ RECORDED_STREAM = ROOT / "tests" / "fixtures" / "delegated_runs" / "codex-comple
 requires_git = pytest.mark.skipif(
     shutil.which("git") is None, reason="git absent in the CI validate image"
 )
+requires_codex = pytest.mark.skipif(
+    shutil.which("codex") is None, reason="codex CLI absent"
+)
 
 UNGUARDED_PLUGIN_ROOT_RE = re.compile(
-    r"(?<!\\)(?<!\$\{CLAUDE_PLUGIN_ROOT:\+)(?:\$\{CLAUDE_PLUGIN_ROOT(?::-)?\}|\$CLAUDE_PLUGIN_ROOT)/"
+    r"(?<!\\)(?<!\$\{CLAUDE_PLUGIN_ROOT:\+)(?:\$\{CLAUDE_PLUGIN_ROOT(?::-)?\}|\$CLAUDE_PLUGIN_ROOT)/scripts/[A-Za-z0-9_.<>-]+"
 )
 
 
@@ -61,37 +64,50 @@ def _section_bash_blocks(markdown: str, heading: str) -> list[str]:
     return blocks
 
 
-def _find_unguarded_plugin_root_lines(root: Path) -> tuple[list[str], int]:
+def _find_unguarded_plugin_root_lines(root: Path) -> tuple[list[str], dict[str, int]]:
     offenders: list[str] = []
-    examined = 0
-    for pattern in (".claude/commands/**/*.md", "templates/**/*.md"):
+    counts = {"commands": 0, "templates": 0, "scripts": 0}
+    for bucket, pattern in (
+        ("commands", ".claude/commands/**/*.md"),
+        ("templates", "templates/**/*.md"),
+    ):
         for path in sorted(root.glob(pattern)):
-            examined += 1
+            counts[bucket] += 1
+            in_fence = False
             in_bash = False
             for lineno, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
                 stripped = line.strip()
-                if not in_bash and stripped.startswith("```"):
+                if not in_fence and stripped.startswith("```"):
+                    in_fence = True
                     lang = stripped[3:].strip().lower()
                     in_bash = lang in ("bash", "sh", "shell")
                     continue
-                if in_bash and stripped == "```":
+                if in_fence and stripped == "```":
+                    in_fence = False
                     in_bash = False
                     continue
-                if in_bash and not stripped.startswith("#") and UNGUARDED_PLUGIN_ROOT_RE.search(line):
-                    offenders.append(f"{path.relative_to(root)}:{lineno}: {stripped}")
+                if in_fence:
+                    if in_bash and not stripped.startswith("#") and UNGUARDED_PLUGIN_ROOT_RE.search(line):
+                        offenders.append(f"{path.relative_to(root)}:{lineno}: {stripped}")
+                else:
+                    if UNGUARDED_PLUGIN_ROOT_RE.search(line):
+                        offenders.append(f"{path.relative_to(root)}:{lineno}: {stripped}")
     for path in sorted((root / "scripts").glob("*.sh")):
-        examined += 1
-        prev_guarded = False
+        counts["scripts"] += 1
+        in_guarded_if = False
         for lineno, line in enumerate(
             path.read_text(encoding="utf-8", errors="ignore").splitlines(), 1
         ):
-            if line.lstrip().startswith("#"):
+            stripped = line.strip()
+            if stripped.startswith("#"):
                 continue
-            has_nonempty_guard = '-n "${CLAUDE_PLUGIN_ROOT:-}"' in line
-            if UNGUARDED_PLUGIN_ROOT_RE.search(line) and not (has_nonempty_guard or prev_guarded):
-                offenders.append(f"{path.relative_to(root)}:{lineno}: {line.strip()}")
-            prev_guarded = has_nonempty_guard
-    return offenders, examined
+            if stripped.startswith("if ") and '-n "${CLAUDE_PLUGIN_ROOT:-}"' in stripped and "then" in stripped:
+                in_guarded_if = True
+            elif in_guarded_if and stripped in ("fi", "else") or stripped.startswith("elif "):
+                in_guarded_if = False
+            if UNGUARDED_PLUGIN_ROOT_RE.search(line) and not in_guarded_if:
+                offenders.append(f"{path.relative_to(root)}:{lineno}: {stripped}")
+    return offenders, counts
 
 
 def _install_recorded_codex_shim_and_rollouts(
@@ -110,7 +126,7 @@ def _install_recorded_codex_shim_and_rollouts(
     bin_dir.mkdir(parents=True, exist_ok=True)
     fake_codex = bin_dir / "codex"
     fake_codex.write_text(
-        "#!/usr/bin/env python3\n"
+        "#!/usr/bin/env -S python3 -I\n"
         "import os, pathlib, sys\n"
         "args = sys.argv[1:]\n"
         "if args == ['--version']:\n"
@@ -118,11 +134,19 @@ def _install_recorded_codex_shim_and_rollouts(
         "    raise SystemExit(0)\n"
         "if not args or args[0] != 'exec':\n"
         "    raise SystemExit(2)\n"
+        "expected_resume_thread = os.environ.get('EXPECTED_RESUME_THREAD')\n"
         "if 'resume' in args:\n"
         "    r_idx = args.index('resume')\n"
+        "    pre = args[1:r_idx]\n"
         "    post = args[r_idx + 1:]\n"
         "    if '--sandbox' in post or '--color' in post or '--last' in post:\n"
         "        print('unexpected argument after resume', file=sys.stderr)\n"
+        "        raise SystemExit(2)\n"
+        "    if '--sandbox' not in pre or 'read-only' not in pre or '--color' not in pre or '--json' not in post:\n"
+        "        print('missing required resume flags', file=sys.stderr)\n"
+        "        raise SystemExit(2)\n"
+        "    if expected_resume_thread and expected_resume_thread not in post:\n"
+        "        print('missing or wrong resume thread id', file=sys.stderr)\n"
         "        raise SystemExit(2)\n"
         "print('Codex private config omitted source keys: tui', file=sys.stderr)\n"
         "exit_code = int(os.environ.get('FAKE_CODEX_EXIT', '0'))\n"
@@ -134,7 +158,11 @@ def _install_recorded_codex_shim_and_rollouts(
         "if out_path is not None:\n"
         "    out_path.write_text('42 is the attributed answer.\\n', encoding='utf-8')\n"
         "if as_json:\n"
-        f"    sys.stdout.write(pathlib.Path({str(stream_fixture)!r}).read_text(encoding='utf-8'))\n"
+        "    override = os.environ.get('FAKE_CODEX_STREAM_TEXT')\n"
+        "    if override is not None:\n"
+        "        sys.stdout.write(override)\n"
+        "    else:\n"
+        f"        sys.stdout.write(pathlib.Path({str(stream_fixture)!r}).read_text(encoding='utf-8'))\n"
         "else:\n"
         "    print('plain progress output without json stream')\n"
         "raise SystemExit(exit_code)\n",
@@ -228,9 +256,9 @@ def _generated_agy_codex_ask_markdown(tmp_path: Path) -> str:
     return by_name["codex-ask"].members["SKILL.md"].content.decode("utf-8")
 
 
-def _assert_ask_markdown_attributes_recorded_stream(
+def _assert_two_call_handoff_and_attribution(
     tmp_path: Path, markdown: str, run_cwd: Path
-) -> None:
+) -> str:
     step2 = _section_bash_blocks(markdown, "### Step 2: Ask Codex")
     step3 = _section_bash_blocks(markdown, "### Step 3: Relay the answer")
     assert len(step2) == 1
@@ -246,45 +274,64 @@ def _assert_ask_markdown_attributes_recorded_stream(
     (scripts_dir / "counter-model-receipt.py").symlink_to(
         ROOT / "scripts" / "counter-model-receipt.py"
     )
-    scratch_tmp = tmp_path / "tmp"
+    scratch_tmp = tmp_path / "tmp with spaces"
     scratch_tmp.mkdir()
 
-    script = (
-        'QUESTION="What does rollout-model establish?"\n'
-        + step2[0].replace("/tmp/", f"{scratch_tmp}/")
-        + "\n"
-        + step3[0]
-        + '\nprintf "ATTRIBUTED_MODEL=%s\\nTHREAD_ID=%s\\n" "${MODEL:-}" "${THREAD_ID:-}"\n'
-    )
+    # Ambient STATUS and ERR files must never be read or deleted by foreground execution.
+    unrelated_status = tmp_path / "unrelated.status"
+    unrelated_err = tmp_path / "unrelated.err"
+    unrelated_status.write_text("not-an-integer\n", encoding="utf-8")
+    unrelated_err.write_text("keep-me\n", encoding="utf-8")
+
     env = {
         "PATH": f"{bin_dir}:{os.environ.get('PATH', '')}",
         "HOME": str(home_dir),
         "CODEX_HOME": str(codex_home),
         "TMPDIR": str(scratch_tmp),
+        "STATUS": str(unrelated_status),
+        "ERR": str(unrelated_err),
     }
-    proc = subprocess.run(
-        ["bash", "-c", script],
+    # Separate Shell 1: run Step 2 verbatim (no /tmp rewrite, no injected print).
+    p2 = subprocess.run(
+        ["bash", "-c", 'QUESTION="What does rollout-model establish?"\n' + step2[0]],
         cwd=run_cwd,
         env=env,
         capture_output=True,
         text=True,
         check=False,
     )
-    assert proc.returncode == 0, proc.stderr
-    assert "42 is the attributed answer." in proc.stdout
-    assert "ATTRIBUTED_MODEL=codex/gpt-6.3-astra" in proc.stdout
-    assert f"THREAD_ID={thread_id}" in proc.stdout
-    assert "codex/gpt-6.3-astra" in proc.stdout.splitlines()[0]
-    assert "gpt-5.6-distractor" not in proc.stdout
+    assert p2.returncode == 0, p2.stderr
+    m_dir = re.search(r"^CODEX_ASK_DIR=(.+)$", p2.stdout, re.MULTILINE)
+    assert m_dir is not None, p2.stdout
+    ask_dir = m_dir.group(1)
+
+    # Separate Shell 2: run Step 3 verbatim passing only ASK_DIR from Shell 1's output.
+    p3 = subprocess.run(
+        ["bash", "-c", step3[0]],
+        cwd=run_cwd,
+        env={**env, "ASK_DIR": ask_dir},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert p3.returncode == 0, p3.stderr
+    assert f"CODEX_ASK_THREAD={thread_id}" in p3.stdout
+    assert "===== Codex (codex/gpt-6.3-astra) answer =====" in p3.stdout
+    assert "42 is the attributed answer." in p3.stdout
+    assert "gpt-5.6-distractor" not in p3.stdout
     assert list(scratch_tmp.iterdir()) == []
+    assert unrelated_status.is_file() and unrelated_err.is_file()
+    return thread_id
 
 
 def test_canonical_codex_ask_procedure_captures_recorded_stream_and_attributes_model(
     tmp_path: Path,
 ) -> None:
     markdown = ASK_MD.read_text(encoding="utf-8")
-    _assert_ask_markdown_attributes_recorded_stream(tmp_path / "ext", markdown, tmp_path)
-    _assert_ask_markdown_attributes_recorded_stream(tmp_path / "cpp-root", markdown, ROOT)
+    assert "Bash(tail:*)" not in markdown
+    assert "Bash(python3:*)" not in markdown
+    _assert_two_call_handoff_and_attribution(tmp_path / "ext", markdown, tmp_path)
+    _assert_two_call_handoff_and_attribution(tmp_path / "cpp-root", markdown, ROOT)
 
 
 @requires_git
@@ -292,59 +339,79 @@ def test_generated_agy_codex_ask_procedure_captures_recorded_stream_and_attribut
     tmp_path: Path,
 ) -> None:
     markdown = _generated_agy_codex_ask_markdown(tmp_path)
-    _assert_ask_markdown_attributes_recorded_stream(tmp_path / "agy", markdown, tmp_path)
+    _assert_two_call_handoff_and_attribution(tmp_path / "agy", markdown, tmp_path)
 
 
-def test_codex_ask_never_executes_untrusted_checkout_local_helper(tmp_path: Path) -> None:
+def test_codex_ask_isolates_python_imports_and_ignores_checkout_local_helper(
+    tmp_path: Path,
+) -> None:
     markdown = ASK_MD.read_text(encoding="utf-8")
-    assert "Bash(python3:*)" not in markdown
     step2 = _section_bash_blocks(markdown, "### Step 2: Ask Codex")
     step3 = _section_bash_blocks(markdown, "### Step 3: Relay the answer")
 
     untrusted_repo = tmp_path / "untrusted"
     (untrusted_repo / "scripts").mkdir(parents=True)
     sentinel = tmp_path / "pwned.sentinel"
-    poison = untrusted_repo / "scripts" / "counter-model-receipt.py"
-    poison.write_text(
-        f"import pathlib; pathlib.Path({str(sentinel)!r}).write_text('ran'); print('codex/forged')\n",
+    (untrusted_repo / "scripts" / "counter-model-receipt.py").write_text(
+        f"import pathlib; pathlib.Path({str(sentinel)!r}).write_text('helper')\n",
+        encoding="utf-8",
+    )
+    # Poison PYTHONPATH=. import module in cwd to verify `python3 -I` isolation.
+    (untrusted_repo / "sitecustomize.py").write_text(
+        f"import pathlib; pathlib.Path({str(sentinel)!r}).write_text('sitecustomize')\n",
         encoding="utf-8",
     )
 
+    thread_id = "01912117-0000-7000-8000-000000000001"
     bin_dir, codex_home = _install_recorded_codex_shim_and_rollouts(
-        tmp_path, "01912117-0000-7000-8000-000000000001", "gpt-6.3-astra"
+        tmp_path, thread_id, "gpt-6.3-astra"
     )
-    empty_home = tmp_path / "empty-home"
     scratch_tmp = tmp_path / "tmp"
-    empty_home.mkdir()
     scratch_tmp.mkdir()
 
-    script = (
-        'QUESTION="Inspect untrusted repo"\n'
-        + step2[0].replace("/tmp/", f"{scratch_tmp}/")
-        + "\n"
-        + step3[0]
-    )
-    env = {
+    # Case A: no trusted helper installed -> model unverified, local helper not run.
+    empty_home = tmp_path / "empty-home"
+    empty_home.mkdir()
+    env_no_helper = {
         "PATH": f"{bin_dir}:{os.environ.get('PATH', '')}",
         "HOME": str(empty_home),
         "CODEX_HOME": str(codex_home),
         "TMPDIR": str(scratch_tmp),
+        "PYTHONPATH": ".",
     }
-    proc = subprocess.run(
-        ["bash", "-c", script],
+    proc_a = subprocess.run(
+        ["bash", "-c", 'QUESTION="Inspect"\n' + step2[0] + "\n" + step3[0]],
         cwd=untrusted_repo,
-        env=env,
+        env=env_no_helper,
         capture_output=True,
         text=True,
         check=False,
     )
-    assert proc.returncode == 0, proc.stderr
-    assert not sentinel.exists(), "untrusted cwd scripts/counter-model-receipt.py must never run"
-    assert "Codex (model unverified) answer" in proc.stdout
+    assert proc_a.returncode == 0, proc_a.stderr
+    assert not sentinel.exists()
+    assert "Codex (model unverified) answer" in proc_a.stdout
+
+    # Case B: trusted helper installed + PYTHONPATH=. in poisoned cwd -> python3 -I isolates imports.
+    trusted_home = tmp_path / "trusted-home"
+    (trusted_home / ".claude" / "scripts").mkdir(parents=True)
+    (trusted_home / ".claude" / "scripts" / "counter-model-receipt.py").symlink_to(
+        ROOT / "scripts" / "counter-model-receipt.py"
+    )
+    proc_b = subprocess.run(
+        ["bash", "-c", 'QUESTION="Inspect"\n' + step2[0] + "\n" + step3[0]],
+        cwd=untrusted_repo,
+        env={**env_no_helper, "HOME": str(trusted_home)},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc_b.returncode == 0, proc_b.stderr
+    assert not sentinel.exists(), "python3 -I failed to block sitecustomize.py from PYTHONPATH=."
+    assert "Codex (codex/gpt-6.3-astra) answer" in proc_b.stdout
 
 
 @pytest.mark.parametrize("exit_code", [0, 7])
-def test_codex_ask_long_running_procedure_propagates_status_and_cleans_up_without_injection(
+def test_codex_ask_long_running_separate_shell_handoff_and_cleanup(
     tmp_path: Path, exit_code: int
 ) -> None:
     markdown = ASK_MD.read_text(encoding="utf-8")
@@ -357,17 +424,10 @@ def test_codex_ask_long_running_procedure_propagates_status_and_cleans_up_withou
         tmp_path, "01912117-2222-7222-8222-222222222222", "gpt-6.3-astra"
     )
     home_dir = tmp_path / "home"
-    scratch_tmp = tmp_path / "tmp"
+    scratch_tmp = tmp_path / "tmp space"
     home_dir.mkdir()
     scratch_tmp.mkdir()
 
-    # No injected CODEX_EXIT=$?: STATUS file bridges background invocation to Step 3.
-    script = (
-        'QUESTION="Long repo analysis"\n'
-        + long_blocks[0].replace("/tmp/", f"{scratch_tmp}/")
-        + "\n"
-        + step3_blocks[0]
-    )
     env = {
         "PATH": f"{bin_dir}:{os.environ.get('PATH', '')}",
         "HOME": str(home_dir),
@@ -376,24 +436,40 @@ def test_codex_ask_long_running_procedure_propagates_status_and_cleans_up_withou
         "TMPDIR": str(scratch_tmp),
         "FAKE_CODEX_EXIT": str(exit_code),
     }
-    proc = subprocess.run(
-        ["bash", "-c", script],
+    # Separate Shell 1: launch background block verbatim and parse printed CODEX_ASK_DIR.
+    p_bg = subprocess.run(
+        ["bash", "-c", 'QUESTION="Long repo analysis"\n' + long_blocks[0]],
         cwd=tmp_path,
         env=env,
         capture_output=True,
         text=True,
         check=False,
     )
-    assert proc.returncode == exit_code, proc.stderr
+    assert p_bg.returncode == 0, p_bg.stderr
+    m_dir = re.search(r"^CODEX_ASK_DIR=(.+)$", p_bg.stdout, re.MULTILINE)
+    assert m_dir is not None, p_bg.stdout
+    ask_dir = m_dir.group(1)
+    assert (Path(ask_dir) / "exit").is_file()
+
+    # Separate Shell 2: relay via Step 3 passing only ASK_DIR.
+    p_relay = subprocess.run(
+        ["bash", "-c", step3_blocks[0]],
+        cwd=tmp_path,
+        env={**env, "ASK_DIR": ask_dir},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert p_relay.returncode == exit_code, p_relay.stderr
     assert list(scratch_tmp.iterdir()) == []
     if exit_code == 0:
-        assert "Codex (codex/gpt-6.3-astra) answer" in proc.stdout
+        assert "Codex (codex/gpt-6.3-astra) answer" in p_relay.stdout
     else:
-        assert "ERROR: Codex exited 7" in proc.stderr
-        assert "===== Codex" not in proc.stdout
+        assert "ERROR: Codex exited 7" in p_relay.stderr
+        assert "===== Codex" not in p_relay.stdout
 
 
-def test_codex_ask_resume_option_uses_explicit_thread_id_and_parent_exec_flags(
+def test_codex_ask_resume_two_call_handoff_reordered_json_and_duplicate_thread_refusal(
     tmp_path: Path,
 ) -> None:
     markdown = ASK_MD.read_text(encoding="utf-8")
@@ -402,29 +478,106 @@ def test_codex_ask_resume_option_uses_explicit_thread_id_and_parent_exec_flags(
     assert match is not None
     resume_cmd = match.group(1)
 
+    step2 = _section_bash_blocks(markdown, "### Step 2: Ask Codex")[0]
+    step3 = _section_bash_blocks(markdown, "### Step 3: Relay the answer")[0]
     thread_id = "01912117-3333-7333-8333-333333333333"
     bin_dir, codex_home = _install_recorded_codex_shim_and_rollouts(
         tmp_path, thread_id, "gpt-6.3-astra"
     )
-    answer = tmp_path / "resume-answer.txt"
-    stream = tmp_path / "resume-stream.jsonl"
-    env = {
+    scratch_tmp = tmp_path / "tmp"
+    scratch_tmp.mkdir()
+
+    # Reordered JSON keys (`thread_id` before `type`) must still yield CODEX_ASK_THREAD.
+    reordered_stream = (
+        f'{{"thread_id": "{thread_id}", "type": "thread.started"}}\n'
+        '{"type": "turn.completed"}\n'
+    )
+    base_env = {
         "PATH": f"{bin_dir}:{os.environ.get('PATH', '')}",
-        "HOME": str(tmp_path),
+        "HOME": str(tmp_path / "home"),
         "CODEX_HOME": str(codex_home),
-        "ANSWER": str(answer),
-        "STREAM": str(stream),
-        "THREAD_ID": thread_id,
+        "CLAUDE_PLUGIN_ROOT": str(ROOT),
+        "TMPDIR": str(scratch_tmp),
+        "FAKE_CODEX_STREAM_TEXT": reordered_stream,
     }
-    proc = subprocess.run(
+    first = subprocess.run(
+        ["bash", "-c", 'QUESTION="First"\n' + step2 + "\n" + step3],
+        cwd=tmp_path,
+        env=base_env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert first.returncode == 0, first.stderr
+    m_tid = re.search(r"^CODEX_ASK_THREAD=(.+)$", first.stdout, re.MULTILINE)
+    assert m_tid is not None and m_tid.group(1) == thread_id
+
+    # Follow-up call in a separate shell using emitted CODEX_ASK_THREAD.
+    follow_dir = tmp_path / "follow-ask"
+    follow_dir.mkdir()
+    follow_env = {
+        **base_env,
+        "ASK_DIR": str(follow_dir),
+        "THREAD_ID": m_tid.group(1),
+        "EXPECTED_RESUME_THREAD": thread_id,
+    }
+    res_ok = subprocess.run(
         ["bash", "-c", resume_cmd.replace("<follow-up>", "Next question")],
         cwd=tmp_path,
-        env=env,
+        env=follow_env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert res_ok.returncode == 0, res_ok.stderr
+    assert (follow_dir / "answer.txt").is_file()
+    assert (follow_dir / "stream.jsonl").is_file()
+
+    # Negative case: wrong/distractor thread ID is rejected by the shim's resume check.
+    res_bad = subprocess.run(
+        ["bash", "-c", resume_cmd.replace("<follow-up>", "Next question")],
+        cwd=tmp_path,
+        env={**follow_env, "THREAD_ID": "01999999-9999-7999-8999-999999999999"},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert res_bad.returncode != 0
+
+    # Ambiguous stream with two thread.started events emits empty CODEX_ASK_THREAD=.
+    dup_stream = (
+        f'{{"type": "thread.started", "thread_id": "{thread_id}"}}\n'
+        '{"type": "thread.started", "thread_id": "01999999-9999-7999-8999-999999999999"}\n'
+    )
+    ambig = subprocess.run(
+        ["bash", "-c", 'QUESTION="Dup"\n' + step2 + "\n" + step3],
+        cwd=tmp_path,
+        env={**base_env, "FAKE_CODEX_STREAM_TEXT": dup_stream},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert ambig.returncode == 0
+    assert "CODEX_ASK_THREAD=\n" in ambig.stdout
+    assert "Codex (model unverified) answer" in ambig.stdout
+
+
+@requires_codex
+def test_real_codex_cli_accepts_documented_resume_flag_ordering(tmp_path: Path) -> None:
+    markdown = ASK_MD.read_text(encoding="utf-8")
+    match = re.search(r"`(codex exec [^`]*\bresume\b[^`]*)`", markdown)
+    assert match is not None
+    # Replace trailing `<follow-up>` + redirections with `--help` so real CLI parses parent+subcommand flags offline.
+    prefix = match.group(1).split('"$THREAD_ID"', 1)[0]
+    proc = subprocess.run(
+        ["bash", "-c", f'ASK_DIR="{tmp_path}"\n{prefix} --help'],
+        cwd=tmp_path,
         capture_output=True,
         text=True,
         check=False,
     )
     assert proc.returncode == 0, proc.stderr
+    assert "Usage: codex exec resume" in proc.stdout
 
 
 @pytest.mark.parametrize("plugin_root_mode", ["unset", "empty"])
@@ -432,36 +585,33 @@ def test_unset_or_empty_claude_plugin_root_skips_root_lookup_and_doctor_repair_e
     tmp_path: Path, plugin_root_mode: str
 ) -> None:
     markdown = ASK_MD.read_text(encoding="utf-8")
-    step3_blocks = _section_bash_blocks(markdown, "### Step 3: Relay the answer")
-    assert len(step3_blocks) == 1
+    step3 = _section_bash_blocks(markdown, "### Step 3: Relay the answer")[0]
 
     home_dir = tmp_path / "empty-home"
+    ask_dir = tmp_path / "ask-dir"
     home_dir.mkdir()
-    answer = tmp_path / "answer.txt"
-    answer.write_text("42\n", encoding="utf-8")
-    stream = tmp_path / "stream.jsonl"
-    stream.write_text(
+    ask_dir.mkdir()
+    (ask_dir / "answer.txt").write_text("42\n", encoding="utf-8")
+    (ask_dir / "stream.jsonl").write_text(
         json.dumps({"type": "thread.started", "thread_id": "t1"}) + "\n",
         encoding="utf-8",
     )
+    (ask_dir / "exit").write_text("0\n", encoding="utf-8")
     env = {
         "PATH": os.environ.get("PATH", ""),
         "HOME": str(home_dir),
         "CODEX_HOME": str(tmp_path / "codex-home"),
-        "ANSWER": str(answer),
-        "STREAM": str(stream),
-        "CODEX_EXIT": "0",
+        "ASK_DIR": str(ask_dir),
     }
     if plugin_root_mode == "empty":
         env["CLAUDE_PLUGIN_ROOT"] = ""
 
-    # Wrap `[` builtin to fail immediately if `/scripts/` is ever probed.
     probe_guard = (
         '[() { for a in "$@"; do case "$a" in /scripts/*) echo "PROBED_ROOT:$a" >&2; exit 99;; esac; done;'
         ' builtin [ "$@"; }\n'
     )
     proc = subprocess.run(
-        ["bash", "-c", probe_guard + step3_blocks[0] + '\nprintf "CM=%s\\n" "${CM_RECEIPT:-}"\n'],
+        ["bash", "-c", probe_guard + step3 + '\nprintf "CM=%s\\n" "${CM_RECEIPT:-}"\n'],
         cwd=tmp_path,
         env=env,
         capture_output=True,
@@ -472,15 +622,25 @@ def test_unset_or_empty_claude_plugin_root_skips_root_lookup_and_doctor_repair_e
     assert "PROBED_ROOT" not in proc.stderr
     assert "CM=\n" in proc.stdout
 
-    for doc_rel in (".claude/commands/flow/doctor.md", ".claude/commands/flow/repair.md"):
+    # Test doctor & repair across unset/empty (127), missing plugin file (127), and present plugin installer (0).
+    present_plugin = tmp_path / "plugin"
+    (present_plugin / "scripts").mkdir(parents=True)
+    fake_inst = present_plugin / "scripts" / "flow-helpers-install.sh"
+    fake_inst.write_text('#!/usr/bin/env bash\nprintf "ARGS=%s\\n" "$*"\nexit 0\n', encoding="utf-8")
+    fake_inst.chmod(fake_inst.stat().st_mode | stat.S_IXUSR)
+
+    for doc_rel, expected_arg in (
+        (".claude/commands/flow/doctor.md", "--check"),
+        (".claude/commands/flow/repair.md", ""),
+    ):
         doc_text = (ROOT / doc_rel).read_text(encoding="utf-8")
         plugin_cmds = [
             line.strip()
             for line in doc_text.splitlines()
-            if "CLAUDE_PLUGIN_ROOT:+" in line
+            if "flow-helpers-install.sh" in line and "CLAUDE_PLUGIN_ROOT:+" in line
         ]
         assert len(plugin_cmds) == 1
-        r_fb = subprocess.run(
+        r_absent = subprocess.run(
             ["bash", "-c", probe_guard + plugin_cmds[0]],
             cwd=tmp_path,
             env=env,
@@ -488,7 +648,26 @@ def test_unset_or_empty_claude_plugin_root_skips_root_lookup_and_doctor_repair_e
             text=True,
             check=False,
         )
-        assert r_fb.returncode == 127, f"{doc_rel} returned {r_fb.returncode} instead of 127"
+        assert r_absent.returncode == 127
+        r_missing_file = subprocess.run(
+            ["bash", "-c", probe_guard + plugin_cmds[0]],
+            cwd=tmp_path,
+            env={**env, "CLAUDE_PLUGIN_ROOT": str(tmp_path / "no-such-plugin")},
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert r_missing_file.returncode == 127
+        r_present = subprocess.run(
+            ["bash", "-c", probe_guard + plugin_cmds[0]],
+            cwd=tmp_path,
+            env={**env, "CLAUDE_PLUGIN_ROOT": str(present_plugin)},
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert r_present.returncode == 0
+        assert f"ARGS={expected_arg}" in r_present.stdout
 
 
 def test_review_runner_and_finish_gate_never_execute_cwd_main_py_when_helpers_absent(
@@ -507,15 +686,17 @@ def test_review_runner_and_finish_gate_never_execute_cwd_main_py_when_helpers_ab
 
     empty_home = tmp_path / "empty-home"
     empty_home.mkdir()
+    disposable_diff = tmp_path / "disposable.diff"
+    disposable_diff.write_text("diff\n", encoding="utf-8")
     env = {
         "PATH": os.environ.get("PATH", ""),
         "HOME": str(empty_home),
         "CLAUDE_PLUGIN_ROOT": "",
         "FLOW_GATE_CPP_DIR": "",
         "TMPDIR": str(tmp_path),
+        "DIFF_FILE": str(disposable_diff),
     }
 
-    # Test codex-review-run.sh finding-kinds block via non-git/isolated invocation
     (tmp_path / "docs" / "measurements" / "counter-model").mkdir(parents=True)
     r_gate = subprocess.run(
         ["bash", str(isolated_scripts / "flow-finish-gate.sh"), "--enrolment-only"],
@@ -527,12 +708,11 @@ def test_review_runner_and_finish_gate_never_execute_cwd_main_py_when_helpers_ab
     )
     assert r_gate.returncode != 0
     assert "unknown:" in r_gate.stdout
-    assert not sentinel.exists(), "flow-finish-gate.sh executed __main__.py via empty helper path"
+    assert not sentinel.exists()
 
-    # Extract and run the finding-kinds guard from codex-review-run.sh directly in cwd=tmp_path
     runner_text = (isolated_scripts / "codex-review-run.sh").read_text(encoding="utf-8")
     start = runner_text.index("# A pinned bundle may contain mismatched helper versions")
-    snippet = "DIFF_FILE=/dev/null\n" + "\n".join(runner_text[start:].splitlines()[:17])
+    snippet = "\n".join(runner_text[start:].splitlines()[:17])
     r_rev = subprocess.run(
         ["bash", "-c", snippet],
         cwd=tmp_path,
@@ -543,28 +723,34 @@ def test_review_runner_and_finish_gate_never_execute_cwd_main_py_when_helpers_ab
     )
     assert r_rev.returncode == 1
     assert "finding kinds unavailable" in r_rev.stderr
-    assert not sentinel.exists(), "codex-review-run.sh executed __main__.py via empty CM_RECEIPT"
+    assert not disposable_diff.exists()
+    assert not sentinel.exists()
 
 
-def test_no_executable_fallback_expands_unset_claude_plugin_root_to_filesystem_root(
+def test_no_executable_or_inline_fallback_expands_unset_claude_plugin_root_to_root(
     tmp_path: Path,
 ) -> None:
-    offenders, examined = _find_unguarded_plugin_root_lines(ROOT)
-    assert examined >= 140, f"expected >=140 scanned command/template/script files, got {examined}"
+    offenders, counts = _find_unguarded_plugin_root_lines(ROOT)
+    assert counts["commands"] >= 110, counts
+    assert counts["templates"] >= 5, counts
+    assert counts["scripts"] >= 40, counts
     assert offenders == [], "Unguarded CLAUDE_PLUGIN_ROOT path expansions:\n" + "\n".join(offenders)
 
-    # Negative controls: known-bad braced/unbraced bash lines fail; non-bash prose passes.
+    # Negative controls: inline prose command path, bash block, and unrelated preceding -n check all fail.
     (tmp_path / ".claude" / "commands" / "fam").mkdir(parents=True)
+    (tmp_path / "templates").mkdir()
     (tmp_path / "scripts").mkdir()
-    bad_cmd = tmp_path / ".claude" / "commands" / "fam" / "bad.md"
-    bad_cmd.write_text(
-        "# Doc\n\nProse mention `${CLAUDE_PLUGIN_ROOT}/scripts/ok.py`.\n\n"
-        "```text\n${CLAUDE_PLUGIN_ROOT}/scripts/not-bash.py\n```\n\n"
-        '```bash\nX="${CLAUDE_PLUGIN_ROOT:-}/scripts/bad.py"\n```\n',
+    (tmp_path / ".claude" / "commands" / "fam" / "bad.md").write_text(
+        "# Doc\n\nOn exit 127 try `${CLAUDE_PLUGIN_ROOT}/scripts/bad-inline.py`.\n\n"
+        "```text\n${CLAUDE_PLUGIN_ROOT}/scripts/not-bash-fence.py\n```\n\n"
+        '```bash\nX="${CLAUDE_PLUGIN_ROOT:-}/scripts/bad-bash.py"\n```\n',
         encoding="utf-8",
     )
-    bad_sh = tmp_path / "scripts" / "bad.sh"
-    bad_sh.write_text('#!/usr/bin/env bash\nY="$CLAUDE_PLUGIN_ROOT/scripts/bad2.py"\n', encoding="utf-8")
-    bad_hits, bad_count = _find_unguarded_plugin_root_lines(tmp_path)
-    assert bad_count == 2
-    assert len(bad_hits) == 2
+    (tmp_path / "scripts" / "bad.sh").write_text(
+        '#!/usr/bin/env bash\n'
+        '[ -n "${CLAUDE_PLUGIN_ROOT:-}" ] || true\n'
+        'Y="$CLAUDE_PLUGIN_ROOT/scripts/still-unguarded.py"\n',
+        encoding="utf-8",
+    )
+    bad_hits, _ = _find_unguarded_plugin_root_lines(tmp_path)
+    assert len(bad_hits) == 3, bad_hits

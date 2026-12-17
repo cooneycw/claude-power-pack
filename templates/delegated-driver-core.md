@@ -124,7 +124,7 @@ replace example 42 with the literal assigned issue number:
 ~/.claude/scripts/flow-plan-record.py read-issue 42
 ```
 
-On exit 127 try `${CLAUDE_PLUGIN_ROOT}/scripts/flow-plan-record.py`, then the
+On exit 127 try `${CLAUDE_PLUGIN_ROOT:+$CLAUDE_PLUGIN_ROOT/scripts/flow-plan-record.py}`, then the
 CPP-checkout copy; no usable helper means STOP. The parent orchestration
 session owns the run, not the delegated exec thread. Relay `read-issue` exit 4
 as unresolved; an already-fetched exact body may use `--body-file`.

@@ -51,7 +51,7 @@ When the user invokes `/flow:auto <ISSUE> [PROJECT]`, perform these steps sequen
 
 **Two rules for every helper in this file (#590, #1848):**
 
-- **Missing helper (exit 127):** try `${CLAUDE_PLUGIN_ROOT}/scripts/<name>`,
+- **Missing helper (exit 127):** try `${CLAUDE_PLUGIN_ROOT:+$CLAUDE_PLUGIN_ROOT/scripts/<name>}`,
   then the CPP-checkout copy, and tell the user to run **`/flow:repair`**. With
   no copy, **STOP** and report it, unless the call site names another outcome.
 - **A helper that stops the run says why and what next.** Relay its lines
@@ -630,7 +630,7 @@ is written voids it. Pick up a moved base with `git merge`.
    fixed in the worktree, and the gates must see those fixes.
 
    **1a. Resolve the receipt helper** under the missing-helper rule (then
-   `${CLAUDE_PLUGIN_ROOT}/scripts/`, then the CPP checkout); with no copy, say
+   `${CLAUDE_PLUGIN_ROOT:+$CLAUDE_PLUGIN_ROOT/scripts/}`, then the CPP checkout); with no copy, say
    in the PR body that the review is NOT receipted:
 
    ```bash

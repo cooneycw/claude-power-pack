@@ -90,7 +90,7 @@ Keep the invocation and `QWEN_EXIT=$?` capture in ONE fenced block with no pipe
 QWEN_RUNNER=""
 for cand in \
     "$HOME/.claude/scripts/qwen-run.py" \
-    "${CLAUDE_PLUGIN_ROOT:+${CLAUDE_PLUGIN_ROOT}/scripts/qwen-run.py}" \
+    "${CLAUDE_PLUGIN_ROOT:+${CLAUDE_PLUGIN_ROOT:+$CLAUDE_PLUGIN_ROOT/scripts/qwen-run.py}}" \
     "${CPP_DIR:+${CPP_DIR}/scripts/qwen-run.py}" \
     "scripts/qwen-run.py"; do
     [ -n "$cand" ] && [ -f "$cand" ] && { QWEN_RUNNER="$cand"; break; }
@@ -136,7 +136,7 @@ exit code printed above - no shell variables):
 ~/.claude/scripts/delegated-run-check.sh /tmp/qwen-exec-20260907-120000.jsonl 0 --lane qwen
 ```
 
-(Exit 127 - fall back to `${CLAUDE_PLUGIN_ROOT}/scripts/delegated-run-check.sh`,
+(Exit 127 - fall back to `${CLAUDE_PLUGIN_ROOT:+$CLAUDE_PLUGIN_ROOT/scripts/delegated-run-check.sh}`,
 else the CPP-checkout copy, and tell the user to run **`/flow:repair`**. If no
 copy exists, treat the run as UNASSESSABLE and stop.)
 

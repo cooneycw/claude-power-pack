@@ -168,7 +168,7 @@ replace example 42 with the literal assigned issue number:
 ~/.claude/scripts/flow-plan-record.py read-issue 42
 ```
 
-On exit 127 try `${CLAUDE_PLUGIN_ROOT}/scripts/flow-plan-record.py`, then the
+On exit 127 try `${CLAUDE_PLUGIN_ROOT:+$CLAUDE_PLUGIN_ROOT/scripts/flow-plan-record.py}`, then the
 CPP-checkout copy; no usable helper means STOP. The parent orchestration
 session owns the run, not the delegated exec thread. Relay `read-issue` exit 4
 as unresolved; an already-fetched exact body may use `--body-file`.
@@ -638,7 +638,7 @@ and the helper's allowlist prefix can match (#798).
 ```
 
 (Exit 127 - the helper family is not installed: fall back to
-`${CLAUDE_PLUGIN_ROOT}/scripts/delegated-run-check.sh`, else the CPP-checkout
+`${CLAUDE_PLUGIN_ROOT:+$CLAUDE_PLUGIN_ROOT/scripts/delegated-run-check.sh}`, else the CPP-checkout
 copy (either may prompt once); tell the user to run **`/flow:repair`** to
 restore the prompt-free lane. If NO copy exists anywhere, treat the run as
 UNASSESSABLE and stop - do NOT fall back to the exit code alone. On this lane

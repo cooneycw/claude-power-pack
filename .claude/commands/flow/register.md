@@ -404,7 +404,7 @@ or followed by `echo $?`):
 ```
 
 (Exit 127 - helper not installed: fall back to
-`${CLAUDE_PLUGIN_ROOT}/scripts/flow-wave-registry.sh`, else the CPP-checkout
+`${CLAUDE_PLUGIN_ROOT:+$CLAUDE_PLUGIN_ROOT/scripts/flow-wave-registry.sh}`, else the CPP-checkout
 copy; tell the user to run `/flow:repair` to restore the prompt-free lane.)
 
 The registry is a host-level file OUTSIDE any repo and outside transcripts
@@ -729,7 +729,7 @@ was read as a CITATION (fenced, or behind a `>`), and the
 `FLOW_LEXICON_CITATION=` lines above name each one's line and context (#980).
 
 (Exit 127 - helper not installed: fall back to
-`${CLAUDE_PLUGIN_ROOT}/scripts/flow-wave-lexicon.sh`, else the CPP-checkout
+`${CLAUDE_PLUGIN_ROOT:+$CLAUDE_PLUGIN_ROOT/scripts/flow-wave-lexicon.sh}`, else the CPP-checkout
 copy; tell the user to run `/flow:repair`. The validator FAILS OPEN by design -
 `send` delivers unvalidated rather than blocking when the helper is missing or
 itself broken, since a wave stalling on its own linter is the #676 failure in a
@@ -1150,7 +1150,7 @@ this value could go today.
 ```
 
 (Exit 127 - helper not installed: fall back to
-`${CLAUDE_PLUGIN_ROOT}/scripts/flow-wave-mailbox.sh`, else the CPP-checkout
+`${CLAUDE_PLUGIN_ROOT:+$CLAUDE_PLUGIN_ROOT/scripts/flow-wave-mailbox.sh}`, else the CPP-checkout
 copy; tell the user to run `/flow:repair`.)
 
 - Orchestrator writes to a worker: `outbox-<role>.md`. Worker writes back:

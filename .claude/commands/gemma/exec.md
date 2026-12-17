@@ -176,7 +176,7 @@ block above printed, exactly as Step 1's verify gate does:
 ```
 
 (Exit 127 - the helper family is not installed: fall back to
-`${CLAUDE_PLUGIN_ROOT}/scripts/delegated-run-check.sh`, else the CPP-checkout
+`${CLAUDE_PLUGIN_ROOT:+$CLAUDE_PLUGIN_ROOT/scripts/delegated-run-check.sh}`, else the CPP-checkout
 copy (either may prompt once); tell the user to run **`/flow:repair`** to
 restore the prompt-free lane. If NO copy exists anywhere, treat the run as
 UNASSESSABLE and stop - do NOT fall back to the exit code alone. On this lane
