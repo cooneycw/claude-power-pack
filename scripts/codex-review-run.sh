@@ -625,6 +625,15 @@ Severity is one of CRITICAL, HIGH, MEDIUM, LOW. Order findings most severe first
 
 For each instrument this change adds or modifies (a check, gate, guard, tripwire or allowlist), name the concrete input that would make that instrument report the OTHER verdict - name the input, not the intention. If the change modifies no instrument, write exactly 'None - no instrument changed.' so an absent section is distinguishable from a considered zero."
 
+# The prompt is one argv string (Linux caps one at 131072 bytes) and its share of
+# Codex's input is the margin above: an oversized prompt is refused with its
+# size, never launched into a failure the caller reads as reviewer unavailable.
+REVIEW_PROMPT_BYTES=$(printf '%s' "$REVIEW_PROMPT" | wc -c)
+if [ "$REVIEW_PROMPT_BYTES" -gt "$REVIEW_INPUT_MARGIN" ]; then
+    echo "CODEX_REVIEW: blocked (review prompt too large: $REVIEW_PROMPT_BYTES bytes; limit $REVIEW_INPUT_MARGIN. Shorten the review context or the prior findings)" >&2
+    exit 1
+fi
+
 codex_run_child "$PWD" "$DIFF_FILE" "$STREAM" "" --close-fds env -i "${review_env[@]}" codex exec \
     --sandbox "$REVIEW_SANDBOX" \
     "${CODEX_CHILD_CONFIG[@]}" \
@@ -755,7 +764,13 @@ review_since_check() {
     fi
     # A delta covers committed fix commits only: a dirty tree would add
     # uncommitted bytes to (or hide a regression from) the delta patch.
-    if [ -n "$(git status --porcelain --untracked-files=normal)" ]; then
+    # Each observation's exit status is checked before its output is read: a
+    # failed command's empty stdout is not a clean tree or a merge-free range.
+    local status merges advertised default_oid fetched_oid
+    if ! status=$(git status --porcelain --untracked-files=normal); then
+        echo "codex-review-run: --since could not read the working tree status" >&2; return 2
+    fi
+    if [ -n "$status" ]; then
         echo "codex-review-run: --since needs a clean tree; commit or set aside local changes first" >&2; return 2
     fi
     # The default branch comes from origin, not from --base or $BASE, and the
@@ -764,13 +779,27 @@ review_since_check() {
         echo "codex-review-run: --since could not refresh origin (git fetch exited ${REVIEW_FETCH_RC:-unknown}); run a full-scope pass instead" >&2
         return 2
     fi
-    default_name=$(git ls-remote --symref origin HEAD 2>/dev/null | sed -n 's#^ref: refs/heads/\([^[:space:]]*\)[[:space:]]*HEAD$#\1#p')
+    # The tracking ref must equal the tip origin advertises now: a fetch that
+    # succeeded under a restricted refspec can leave origin/<default> stale.
+    if ! advertised=$(git ls-remote --symref origin HEAD 2>/dev/null); then
+        echo "codex-review-run: --since cannot ask origin for its default branch" >&2; return 2
+    fi
+    default_name=$(printf '%s\n' "$advertised" | sed -n 's#^ref: refs/heads/\([^[:space:]]*\)[[:space:]]*HEAD$#\1#p')
+    default_oid=$(printf '%s\n' "$advertised" | sed -n 's#^\([0-9a-f]\{40,64\}\)[[:space:]]*HEAD$#\1#p')
     default_ref="refs/remotes/origin/$default_name"
-    if [ -z "$default_name" ] || ! git rev-parse --verify --quiet "$default_ref^{commit}" >/dev/null; then
+    if [ -z "$default_name" ] || [ -z "$default_oid" ] \
+        || ! fetched_oid=$(git rev-parse --verify --quiet "$default_ref^{commit}"); then
         echo "codex-review-run: --since cannot establish origin's default branch to exclude merged-in commits" >&2
         return 2
     fi
-    if [ -n "$(git rev-list --merges "$sha..HEAD")" ]; then
+    if [ "$fetched_oid" != "$default_oid" ]; then
+        echo "codex-review-run: --since: $default_ref is not origin's advertised tip (the fetch did not update it); fetch it or run a full-scope pass instead" >&2
+        return 2
+    fi
+    if ! merges=$(git rev-list --merges "$sha..HEAD"); then
+        echo "codex-review-run: --since could not list the merges in $sha..HEAD" >&2; return 2
+    fi
+    if [ -n "$merges" ]; then
         echo "codex-review-run: --since $sha: the range holds a merge commit; run a full-scope pass instead" >&2; return 2
     fi
     if ! all=$(git rev-list --count "$sha..HEAD") || ! off=$(git rev-list --count "$sha..HEAD" "^$default_ref"); then
@@ -858,6 +887,12 @@ codex_review_main() {
     if [ -n "$prior" ]; then
         if [ ! -f "$prior" ] || [ ! -r "$prior" ] || ! PRIOR_FINDINGS_TEXT=$(cat -- "$prior"); then
             echo "codex-review-run: --prior-findings '$prior' is not a readable file" >&2; return 2
+        fi
+        # The prior findings ride in the prompt, one argv string: cap them well
+        # under the prompt margin so a long report is refused here, not seen
+        # later as reviewer unavailability.
+        if [ "$(printf '%s' "$PRIOR_FINDINGS_TEXT" | wc -c)" -gt 32768 ]; then
+            echo "codex-review-run: --prior-findings '$prior' is over 32768 bytes; pass only the prior CRITICAL/HIGH findings" >&2; return 2
         fi
     fi
     REVIEW_SINCE="$since"

@@ -107,7 +107,7 @@ PROBES = (
     ("a comment is a disposition", re.compile(r"disposition, not a fix")),
     (
         "a live defect still gets its own issue",
-        re.compile(r"correctness, security,? or data-loss.+(own issue|gets an issue)", re.S),
+        re.compile(r"correctness, security,?\s+or\s+data-loss.+(own issue|gets an issue)", re.S),
     ),
     (
         "names what was stored in the closing report",

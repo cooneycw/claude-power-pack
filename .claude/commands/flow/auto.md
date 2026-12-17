@@ -697,10 +697,10 @@ is written voids it. Pick up a moved base with `git merge`.
    - `COUNTER_MODEL_REVIEW: findings` - first ask of each finding whether the
      exposure is frequent or severe enough within supported use to justify a fix
      ([proportionality](../../../docs/agents/issue-contract.md)).
-     Then triage each as accepted (fix it now, under the Step-4 rules), or
-     rejected, deferred or an approver-ruled limitation under the
-     [review triage rules](../../../docs/agents/issue-contract.md#review-triage-and-deferral),
-     which govern Pass 2. Stop after Pass 2 when zero CRITICAL/HIGH remain.
+     Then triage each: accept (fix now, per Step 4), or reject, defer or
+     limit (approver-ruled) per the issue contract's
+     [Review triage and deferral](../../../docs/agents/issue-contract.md) rules.
+     Stop after Pass 2 when zero CRITICAL/HIGH remain.
      Merge evidence is the receipt-binding final pass; never receipt unreviewed commits or false counts.
    - `COUNTER_MODEL_REVIEW: clean` - record `ran` with zero counts.
    - `COUNTER_MODEL_REVIEW: unparseable` (non-zero) - **This is not a clean
@@ -889,9 +889,9 @@ Report: `Step 5/7: Finish complete - PR #XX created`
 ### Step 5b: Route Supplemental Findings to the Nit Store
 
 A supplemental finding is anything true and worth fixing that you discovered
-while doing something else. Review findings route by the
-[review triage rules](../../../docs/agents/issue-contract.md#review-triage-and-deferral)
-first: post no LOW or rejected one. Do not widen this change, and do not drop it.
+while doing something else. Review findings route by the issue contract's
+[Review triage and deferral](../../../docs/agents/issue-contract.md) rules
+first: post no LOW or rejected one. Never widen this change or drop it.
 
 Resolve the repository's nit store with the shared resolver, bare:
 
@@ -917,12 +917,13 @@ Missing helper: handle it as `unknown`.
 - **One finding per comment.** State the file and line (or the command), what is
   wrong, why it matters, and which issue or PR you were working. The comment is
   the whole record; it is read later without your context.
-- **Not a place to hide a ticket.** A live correctness, security or data-loss
-  defect gets an issue - one per file or subsystem, bundled, after a duplicate check.
+- **Not a place to hide a ticket.** A review HIGH, or a live correctness, security
+  or data-loss defect found outside review, gets an issue - one per file or
+  subsystem, bundled, after a duplicate check. A review MEDIUM never does.
 - **The store is an inbox, not a backlog.** A comment is a disposition, not a fix.
 - **Name what you stored, with the comment link, in the closing report.**
 
-Having nothing to store is an ordinary outcome. Do not manufacture a finding.
+Nothing to store is an ordinary outcome. Never manufacture a finding.
 
 ---
 

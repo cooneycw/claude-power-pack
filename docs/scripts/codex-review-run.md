@@ -71,13 +71,16 @@ On the managed Kyle workers, bubblewrap is absent and the lane runs
   `lib/claude_run.py`, `lib/agy_run.py`, `lib/qwen_run.py` and
   `scripts/copilot-run.py`, and `tests/test_review_circuit_breakers.py` reds
   on any drift. The rules it applies are canonical in
-  [the issue contract](../agents/issue-contract.md#review-triage-and-deferral).
+  [the issue contract](../agents/issue-contract.md), section Review triage and deferral.
 - **`--since SHA`.** A Pass-2 delta review of the fix commits since the
   previously reviewed head. It is refused (exit 2, before any review) when:
   - SHA is not a commit;
   - SHA is not an ancestor of HEAD;
+  - the tree is not clean, or `git status` itself fails;
+  - the fetch failed, or `origin/<default>` is not the tip origin advertises
+    (a fetch restricted by its refspec can leave it stale);
   - the range holds a merge commit or a commit reachable from the fetched
-    default-branch base.
+    default-branch base, or the merge listing itself fails.
 
   Otherwise the patch is `SHA..HEAD`, `CODEX_REVIEW_BASE` and
   `CODEX_REVIEW_DELTA` carry SHA, and `CODEX_REVIEW_SCOPE` is relayed as
@@ -85,4 +88,5 @@ On the managed Kyle workers, bubblewrap is absent and the lane runs
   merge evidence; the writer-side refusal of a full-scope claim is #2137.
 - **`--prior-findings FILE`.** It gives the reviewer the earlier
   CRITICAL/HIGH findings, each to be answered resolved or not resolved. An
-  unreadable FILE is refused with exit 2.
+  unreadable FILE, or one over 32768 bytes, is refused with exit 2. A review
+  prompt over the 65536-byte margin is blocked (exit 1) before launch.

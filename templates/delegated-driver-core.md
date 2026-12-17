@@ -578,13 +578,13 @@ Proceeding to quality gates...
 
 {{STEP5_CRITICAL}}
 
-{{STEP5_RECEIPT}}
+Triage under the issue contract's [Review triage and deferral](../../../docs/agents/issue-contract.md)
+rules; only the approver rejects a CRITICAL/HIGH or accepts a limitation.
+Stop after Pass 2 when zero CRITICAL/HIGH remain. Write the receipt below once,
+after triage and the receipt-binding final pass (full scope, final head):
+`--passes` counts every review; past 2 add `--extra-pass-reason`.
 
-Triage under the [review triage rules](../../../docs/agents/issue-contract.md#review-triage-and-deferral):
-self-service rejection never covers a reviewer-rated CRITICAL/HIGH, and each
-rejection's reason goes in the PR body; an accepted limitation needs the
-approver's ruling. Stop after Pass 2 when zero CRITICAL/HIGH remain. Merge
-evidence is the receipt-binding final pass, at full scope on the final head.
+{{STEP5_RECEIPT}}
 
 The parent retains supplemental findings, including deferred review findings,
 for Step 7 routing: file:line or command, defect, consequence, and source issue
@@ -875,8 +875,8 @@ diffs.
 
 5. **Route supplemental findings (parent only), before reporting or cleanup:**
    Apply [/flow:auto Step 5b](../flow/auto.md#step-5b-route-supplemental-findings-to-the-nit-store)
-   to every retained finding. Review findings route by the [review triage rules](../../../docs/agents/issue-contract.md#review-triage-and-deferral)
-   first: post no LOW or rejected one. Resolve bare:
+   to every retained finding. Review findings route by the issue contract's [Review triage and deferral](../../../docs/agents/issue-contract.md)
+   rules first: post no LOW or rejected one. Resolve bare:
 
    ```bash
    ~/.claude/scripts/nit-store-resolve.sh
@@ -890,9 +890,9 @@ diffs.
    `unknown` (exit 3), or a missing helper: post nowhere; report the finding as
    unrouted and carry it verbatim in the closing report. `unknown` is not `none`.
    Each record states file:line or command, defect, why it matters, and source
-   issue or PR; it must stand alone. Live correctness, security, or data-loss
-   problems get an issue - one per file or subsystem, bundled, after a duplicate
-   check. The store is an inbox; recording is disposition,
+   issue or PR; it must stand alone. A review HIGH, or a live correctness, security,
+   or data-loss defect found outside review, gets an issue - one per file or
+   subsystem, bundled, after a duplicate check. A review MEDIUM never does. The store is an inbox; recording is disposition,
    not a fix. The closing report names each finding with its comment/issue link,
    and discloses `NIT_STORE_SOURCE=search`. Nothing to store is ordinary; say so.
    GitHub writes belong to the parent, never the child.

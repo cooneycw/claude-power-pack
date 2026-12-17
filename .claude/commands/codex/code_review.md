@@ -207,7 +207,8 @@ fabricate findings from whatever the transcript holds.
 ### Step 4: Route Deferred Findings to the Nit Store
 
 A finding you triaged **defer** - real, but out of scope for this branch - is a
-supplemental finding, routed by the [review triage rules](../../../docs/agents/issue-contract.md#review-triage-and-deferral): a LOW or rejected finding is never
+supplemental finding, routed by the issue contract's [Review triage and deferral](../../../docs/agents/issue-contract.md)
+rules: a LOW or rejected finding is never
 posted. This command does not fix it, and the triage line is not a
 record: it scrolls out of the caller's context and is gone. Do not widen the
 change to fix it, and do not drop it. Record it.
@@ -249,9 +250,10 @@ in the CPP checkout (it may prompt once), and tell the user to run
   relay above does. A later reader weighs a cross-model finding differently from
   your own.
 - **The store is an inbox, not a backlog.** A comment is a disposition, not a fix.
-- **It is not a place to hide a defect that warrants a ticket now.** A HIGH or
-  other live correctness, security, or data-loss finding gets an issue - at most
-  one per file or subsystem, bundled, after a duplicate check.
+- **Not a place to hide a ticket.** A review
+  HIGH, or a live correctness, security, or data-loss defect found outside
+  review, gets an issue - at most one per file or subsystem, bundled, after a
+  duplicate check. A review MEDIUM never does.
 - **Name what you stored, with the comment link, in your closing report.**
 
 A review with nothing deferred stores nothing. That is an ordinary outcome, not a
@@ -270,10 +272,9 @@ gap to fill.
   [readers](../../../docs/agents/changed-output-readers.md).
 - Uses the user's **Codex account** (real quota/billing per call). Stop after
   Pass 2 when zero CRITICAL/HIGH remain - never loop. Pass 2 may run `--since
-  <pass-1 head> --prior-findings <file>`; a delta receipt is never merge
-  evidence, which is the receipt-binding final pass at full scope on the final
-  head. Triage and deferral follow the
-  [review triage rules](../../../docs/agents/issue-contract.md#review-triage-and-deferral).
+  <pass-1 head> --prior-findings <file>`; only the receipt-binding final pass
+  (full scope, final head) is merge evidence. Triage follows the issue contract's
+  [Review triage and deferral](../../../docs/agents/issue-contract.md) rules.
 - Read-only sandbox prevents tree writes. Network fencing is measured, not
   promised: report `CODEX_REVIEW_NETWORK`. Ordinary credentials are withdrawn;
   repository credentials are measured. Absolute-path files remain readable.

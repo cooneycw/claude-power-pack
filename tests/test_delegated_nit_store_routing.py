@@ -80,7 +80,9 @@ def routing_contract(text: str) -> bool:
         "unrouted and carry it verbatim in the closing report",
         "`unknown` is not `none`",
         "file:line or command, defect, why it matters, and source issue or PR",
-        "Live correctness, security, or data-loss problems get an issue - one per file or subsystem, bundled",
+        # #2136 Codex Pass 2 H2: scoped to review HIGHs and defects found outside review.
+        "or data-loss defect found outside review, gets an issue - one per file or subsystem, bundled",
+        "A review MEDIUM never does.",
         "post no LOW or rejected one",
         "closing report names each finding with its comment/issue link",
         "NIT_STORE_SOURCE=search", "Nothing to store is ordinary",

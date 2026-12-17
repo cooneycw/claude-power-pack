@@ -37,6 +37,11 @@
 # (H2) makes the Nit Store routing steps follow the canonical deferral rule (no LOW,
 # no issue for a review MEDIUM, one bundled issue per subsystem): gemma 11661 -> 11693,
 # copilot 7154 -> 7186, code_review 2617 -> 2629; flow/auto falls to 9125.
+# Codex Pass 2 (H2, H3, H9): review MEDIUMs never become issues, the delegated
+# drivers triage before writing the receipt and pass --passes, and section links
+# drop their fragment so the Codex skill build maps them to the bundled copy:
+# gemma 11693 -> 11713, copilot 7186 -> 7206, qwen 11001 -> 11019; code_review
+# stays within 2629 and flow/auto within 9132 by trimming.
 # Word budgets for command documents (issue #1669). One document per line:
 # <words><TAB><path under .claude/commands>. Checked by
 # `make command-docs-budget-check` (scripts/check-claude-md-budget.py --commands).
@@ -115,7 +120,7 @@
 1396	claude-md/lint.md
 1613	codex/ask.md
 395	copilot/ask.md
-7186	copilot/auto.md
+7206	copilot/auto.md
 465	copilot/code_review.md
 265	copilot/exec.md
 299	copilot/help.md
@@ -156,7 +161,7 @@
 450	flow/status.md
 386	flow/sync.md
 11837	flow/wave.md
-11693	gemma/auto.md
+11713	gemma/auto.md
 1779	gemma/exec.md
 1859	gemma/help.md
 1831	gemma/status.md
@@ -178,7 +183,7 @@
 2443	project/next.md
 499	qa/help.md
 1279	qa/test.md
-11001	qwen/auto.md
+11019	qwen/auto.md
 300	qwen/ask.md
 320	qwen/code_review.md
 1554	qwen/exec.md

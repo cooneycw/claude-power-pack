@@ -42,7 +42,10 @@ REPO = Path(__file__).resolve().parent.parent
 HELPER = REPO / "scripts" / "codex-review-run.sh"
 CONTRACT = REPO / "docs" / "agents" / "issue-contract.md"
 FIXTURES = REPO / "tests" / "fixtures" / "review-circuit-breakers"
-ANCHOR = "issue-contract.md#review-triage-and-deferral"
+# Codex Pass 2 H9: the Codex skill build maps an unfragmented docs link to the
+# bundled copy but sends a fragment-bearing one to GitHub, so the link carries no
+# fragment and the link text names the section.
+ANCHOR = "[Review triage and deferral](../../../docs/agents/issue-contract.md)"
 
 PYTHON_COPIES = {
     "claude_run": REPO / "lib" / "claude_run.py",
@@ -87,6 +90,9 @@ REQUIRED_CONTRACT_CLAUSES = (
     "Its MEDIUM/LOWs go straight to deferral",
     "run it at FULL scope (no\n    `--since`)",
     "**LOW** findings mint no GitHub artifact",
+    # Owner ruling B2 on #2136: the measured limit is stated, not hidden.
+    "The counter-model reviewer is NOT sole evidence for\n  injection, path traversal or cross-principal file writes",
+    "A\n  change in that class also gets a second reviewer: Gemini via agy, or the\n  pr-steward",
     "at most ONE issue per file or subsystem",
     "#2137",
 )
@@ -266,7 +272,8 @@ def test_the_same_review_without_since_keeps_full_scope_and_no_delta_marker(tmp_
 @pytest.mark.parametrize("case", ["invalid-ref", "not-a-commit", "not-an-ancestor", "merge-in-range",
                                   "default-branch-commit-in-range", "unreadable-prior-findings",
                                   "stale-explicit-base", "fetch-fails", "dirty-tree", "empty-since",
-                                  "empty-prior-findings"])
+                                  "empty-prior-findings", "stale-tracking-ref", "status-fails",
+                                  "merge-list-fails", "oversized-prior-findings"])
 def test_since_refuses_before_any_review(tmp_path: Path, case: str) -> None:
     from tests.test_codex_review_run import _calls, _git, _review
     work, env, pass1 = _delta_fixture(tmp_path)
@@ -315,6 +322,44 @@ def test_since_refuses_before_any_review(tmp_path: Path, case: str) -> None:
         _git("add", "f.txt", cwd=work, env=env)
         _git("commit", "-qm", "fix on fresh main", cwd=work, env=env)
         args = ["--since", base, "--base", base]
+    elif case == "stale-tracking-ref":
+        # Codex Pass 2 M1: a fetch restricted to a topic refspec succeeds and
+        # leaves origin/main at an older tip, so a new main commit in the range
+        # passed the exclusion.
+        base = _rev(work, "origin/main")
+        _git("push", "-q", "origin", "main:topic", cwd=work, env=env)
+        _git("checkout", "-q", "-b", "fresh", "origin/main", cwd=work, env=env)
+        (work / "e.txt").write_text("main moved\n", encoding="utf-8")
+        _git("add", "e.txt", cwd=work, env=env)
+        _git("commit", "-qm", "main moved", cwd=work, env=env)
+        _git("push", "-q", "origin", "fresh:main", cwd=work, env=env)
+        (work / "f.txt").write_text("fix\n", encoding="utf-8")
+        _git("add", "f.txt", cwd=work, env=env)
+        _git("commit", "-qm", "fix on fresh main", cwd=work, env=env)
+        _git("config", "remote.origin.fetch", "+refs/heads/topic:refs/remotes/origin/topic", cwd=work, env=env)
+        _git("update-ref", "refs/remotes/origin/main", base, cwd=work, env=env)
+        _git("fetch", "-q", "origin", cwd=work, env=env)
+        advertised = subprocess.run(["git", "ls-remote", "origin", "refs/heads/main"], cwd=work, env=env,
+                                    capture_output=True, text=True, check=True).stdout.split()[0]
+        assert _rev(work, "origin/main") == base != advertised, "precondition: tracking ref not stale"
+        args = ["--since", base]
+    elif case in ("status-fails", "merge-list-fails"):
+        # Codex Pass 2 M2: a failed observation's empty stdout read as clean.
+        real = shutil.which("git")
+        assert real, "git required"
+        probe = ("status --porcelain --untracked-files=normal" if case == "status-fails"
+                 else "rev-list --merges")
+        shim = Path(env["PATH"].split(os.pathsep)[0]) / "git"
+        shim.write_text(f'#!/bin/sh\ncase "$*" in "{probe}"*) exit 128 ;; esac\nexec {real} "$@"\n',
+                        encoding="utf-8")
+        shim.chmod(0o755)
+        failed = subprocess.run(["git", *probe.split(), *(["HEAD"] if case == "merge-list-fails" else [])],
+                                cwd=work, env=env, capture_output=True, text=True)
+        assert failed.returncode == 128 and failed.stdout == "", "precondition: shim does not fail the probe"
+    elif case == "oversized-prior-findings":
+        big = tmp_path / "big.md"
+        big.write_text("### [HIGH] prior\n" + "x" * 33000 + "\n", encoding="utf-8")
+        args += ["--prior-findings", str(big)]
     elif case == "fetch-fails":
         _git("remote", "set-url", "origin", str(tmp_path / "no-such-remote.git"), cwd=work, env=env)
     elif case == "dirty-tree":
@@ -340,9 +385,48 @@ def test_since_refuses_before_any_review(tmp_path: Path, case: str) -> None:
     assert proc.returncode == 2, out
     assert "codex-review-run: --since" in proc.stderr or "codex-review-run: --prior-findings" in proc.stderr, out
     assert "unknown argument" not in proc.stderr, out
+    expected = {"stale-tracking-ref": "is not origin's advertised tip",
+                "status-fails": "could not read the working tree status",
+                "merge-list-fails": "could not list the merges",
+                "oversized-prior-findings": "is over 32768 bytes"}.get(case)
+    assert expected is None or expected in proc.stderr, out
     assert "exec" not in _calls(env), f"{case}: the reviewer was launched"
 
 
+@requires_git
+def test_the_live_driver_resolves_relative_out_and_helper_against_the_caller(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Codex Pass 2 H8: relative paths were resolved inside the fixture checkout."""
+    recorder = tmp_path / "rec.sh"
+    recorder.write_text('#!/bin/bash\nwhile [ $# -gt 0 ]; do [ "$1" = --transcript ] && t=$2; shift; done\n'
+                        'printf "## Findings\\n\\nNone - no defects found.\\n" > "$t"\n'
+                        'echo "CODEX_REVIEW: ran"\n', encoding="utf-8")
+    recorder.chmod(0o755)
+    monkeypatch.chdir(tmp_path)
+    name = sorted(load_fixtures())[0]
+    live(["--helper", "rec.sh", "--out", "results", "--label", "rel", name])
+    assert (tmp_path / "results" / f"rel-{name}-1.md").is_file()
+    rows = [json.loads(line) for line in (tmp_path / "results" / "results.jsonl").read_text().splitlines()]
+    assert [r["ran"] for r in rows] == [True], rows
+
+
+@requires_git
+def test_an_oversized_review_prompt_is_refused_with_its_size(tmp_path: Path) -> None:
+    """Codex Pass 2 M3: the prompt is one argv string; an oversized one must be
+    refused as blocked, never launched into a reviewer-unavailable failure."""
+    from tests.test_codex_review_run import _calls, _cleanup_stream, _review
+    work, env, _pass1 = _delta_fixture(tmp_path)
+    proc, _ = _review(work, env, "--context", "c" * 70000)
+    out = proc.stdout + proc.stderr
+    assert proc.returncode == 1, out
+    assert "CODEX_REVIEW: blocked (review prompt too large" in proc.stderr, out
+    assert "exec" not in _calls(env), out
+    small, _ = _review(work, env, "--context", "c" * 1000)
+    assert small.returncode == 0, small.stdout + small.stderr
+    _cleanup_stream(small.stdout)
+
+
+@requires_git
 def test_a_prior_findings_section_does_not_disturb_the_receipt_parser(tmp_path: Path) -> None:
     """Codex Pass 1 M3: prior verdicts live outside ## Findings, so a clean
     delta with every prior finding resolved still parses clean."""
@@ -404,6 +488,65 @@ def test_each_routing_step_applies_the_canonical_deferral_rule(doc: str) -> None
     assert "MEDIUM unrouted in the closing report" in flat, doc
     assert "one per file or subsystem, bundled, after a duplicate check" in flat, doc
     assert [r for r in RETIRED_ROUTING if r in flat] == [], doc
+
+
+@pytest.mark.parametrize("doc", sorted(ROUTING_SECTIONS))
+def test_a_review_medium_never_reaches_the_live_defect_issue_rule(doc: str) -> None:
+    """Codex Pass 2 H2: "a live correctness defect gets an issue" also captured an
+    out-of-scope review MEDIUM. Every sentence in a routing step that mints an
+    issue must be scoped to a review HIGH or to a defect found outside review."""
+    text = (REPO / doc).read_text(encoding="utf-8")
+    begin, end = ROUTING_SECTIONS[doc]
+    flat = " ".join(text[text.index(begin):text.index(end, text.index(begin))].split())
+    minting = [s for s in re.split(r"(?<=[.;])\s", flat) if re.search(r"\bgets? (an|its own) issue\b", s)]
+    assert minting, f"{doc}: no issue-minting sentence found - the probe cannot see the rule"
+    unscoped = [s for s in minting if "found outside review" not in s]
+    assert unscoped == [], f"{doc}: {unscoped}"
+    assert "A review MEDIUM never does." in flat, doc
+
+
+DELEGATED_DRIVERS = tuple(f".claude/commands/{d}/auto.md" for d in ("codex", "qwen", "gemma", "copilot"))
+
+
+@pytest.mark.parametrize("doc", DELEGATED_DRIVERS)
+def test_delegated_receipts_follow_triage_and_count_every_pass(doc: str) -> None:
+    """Codex Pass 2 H3: the receipt was written before triage and without
+    --passes, so a Pass-1 fix plus a full Pass 2 recorded one pass."""
+    text = (REPO / doc).read_text(encoding="utf-8")
+    step5 = text[text.index("### Step 5:"):text.index("### Step 6")]
+    triage = step5.index("Triage under the issue contract's")
+    writes = [m.start() for m in re.finditer(r'"\$CM_RECEIPT" write\b', step5)]
+    assert writes, f"{doc}: Step 5 writes no receipt - the probe cannot see it"
+    assert all(triage < w for w in writes), f"{doc}: a receipt is written before triage"
+    for w in writes:
+        command = step5[w:step5.index("```", w)]
+        assert re.search(r"--passes <n>", command), f"{doc}: receipt write lacks --passes"
+    assert "--extra-pass-reason" in step5[triage:writes[0]], doc
+
+
+def _skill_sync():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("codex_skill_sync_2136", REPO / "scripts" / "codex-skill-sync.py")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+@pytest.mark.parametrize("doc", DOCS_THAT_RUN_REVIEWS)
+def test_the_generated_codex_skill_keeps_the_triage_link_bundled(doc: str) -> None:
+    """Codex Pass 2 H9: a fragment-bearing link was rewritten to GitHub blob/main,
+    so an installed skill read a different (or no) version of the rules."""
+    sync = _skill_sync()
+    source = REPO / doc
+    family = source.parent.name
+    out = sync.generate_skill(source, family, sync.generated_names([family]))
+    generated = "".join(v for k, v in out.items() if k.endswith(".md") and not k.startswith("docs/"))
+    assert "[Review triage and deferral](docs/agents/issue-contract.md)" in generated, doc
+    # The older #supported-scope... fragment link predates #2136 (Nit Store #1957).
+    assert not re.search(r"\[Review triage and deferral\]\(https?:", generated), doc
+    assert "review-triage-and-deferral" not in generated, doc
+    assert "docs/agents/issue-contract.md" in out, f"{doc}: the contract is not bundled"
 
 
 def test_flow_auto_no_longer_asks_the_approver_before_every_further_pass() -> None:
@@ -766,6 +909,9 @@ def live(argv: list[str]) -> int:
     if args.runs < 1 or unknown or not LABEL_RE.fullmatch(args.label):
         parser.error(f"--runs must be >= 1, names must be fixtures (unknown: {unknown}), "
                      "and --label a plain name")
+    # Codex Pass 2 H8: the helper runs with the fixture as its cwd, so a
+    # relative --out or --helper must be resolved against the caller first.
+    args.out, args.helper = args.out.resolve(), args.helper.resolve()
     args.out.mkdir(parents=True, exist_ok=True)
     failed = 0
     for name in names:
