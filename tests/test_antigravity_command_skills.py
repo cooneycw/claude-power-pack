@@ -10,6 +10,7 @@ import yaml
 from lib import antigravity_commands as commands
 from lib.antigravity_commands import Packaged, Unavailable
 from lib.antigravity_skills import Snapshot, build, coverage, link_parser
+from lib.disposable_git import init_disposable_repository, isolated_git_environment
 from lib.host_update.driver import inspect, refresh
 from lib.host_update.models import AdapterError, Request, Revision
 
@@ -30,11 +31,20 @@ RULED = {
 
 
 def git(root, *args):
-    return subprocess.check_output(["git", "-C", str(root), *args])
+    return subprocess.check_output(
+        ["git", "-c", "core.hooksPath=/dev/null", "-c", "commit.gpgsign=false", "-C", str(root), *args],
+        env=isolated_git_environment(),
+    )
 
 
 def head():
     return Revision(git(ROOT, "rev-parse", "HEAD").decode().strip(), ROOT)
+
+
+def init_and_commit(root: Path, message: str = "source") -> None:
+    init_disposable_repository(root)
+    git(root, "add", ".")
+    git(root, "commit", "-qm", message)
 
 
 def source(tmp_path, files):
@@ -49,10 +59,7 @@ def source(tmp_path, files):
         path = root / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(content)
-    git(root, "init", "-q")
-    git(root, "add", ".")
-    git(root, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false",
-        "commit", "-qm", "source")
+    init_and_commit(root, "source")
     return Revision(git(root, "rev-parse", "HEAD").decode().strip(), root)
 
 
@@ -276,12 +283,11 @@ def test_shared_updater_installs_command_skills_and_preserves_a_user_skill(tmp_p
     # this checkout's HEAD (the test_host_update_adapters fixture's method).
     clean = tmp_path / "source"
     clean.mkdir()
-    archive = subprocess.run(["git", "-C", str(ROOT), "archive", "HEAD"], capture_output=True, check=True).stdout
+    archive = subprocess.run(
+        ["git", "-C", str(ROOT), "archive", "HEAD"], capture_output=True, check=True, env=isolated_git_environment(),
+    ).stdout
     subprocess.run(["tar", "-x", "-C", str(clean)], input=archive, check=True)
-    git(clean, "init", "-q")
-    git(clean, "add", ".")
-    git(clean, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false",
-        "commit", "-qm", "clean source")
+    init_and_commit(clean, "clean source")
     adapter = AntigravityAdapter(home, selected=True)
     request = Request(Revision(git(clean, "rev-parse", "HEAD").decode().strip(), clean), selected=True)
     assert refresh(adapter, request).exit_code == 0
@@ -350,12 +356,11 @@ def test_cli_check_covers_command_members(tmp_path):
 
     clean = tmp_path / "source"
     clean.mkdir()
-    archive = subprocess.run(["git", "-C", str(ROOT), "archive", "HEAD"], capture_output=True, check=True).stdout
+    archive = subprocess.run(
+        ["git", "-C", str(ROOT), "archive", "HEAD"], capture_output=True, check=True, env=isolated_git_environment(),
+    ).stdout
     subprocess.run(["tar", "-x", "-C", str(clean)], input=archive, check=True)
-    git(clean, "init", "-q")
-    git(clean, "add", ".")
-    git(clean, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false",
-        "commit", "-qm", "clean source")
+    init_and_commit(clean, "clean source")
     output = tmp_path / "output"
     base = [sys.executable, str(ROOT / "scripts/antigravity-skill-sync.py"), "--source-root", str(clean),
             "--output-root", str(output), "--json"]
@@ -494,10 +499,11 @@ def test_promoted_commands_enforce_occurrence_bounds_in_production_and_reject_mi
             commands.PACKAGED["flow/finish"], finish_desc,
         )
     )
-    # 6. Full build_commands path also refuses a description-only tool instruction (exit 1).
-    bad_auto = (
-        b"---\ndescription: Use TodoWrite to log tasks.\n---\n"
-        + (ROOT / ".claude/commands/flow/auto.md").read_bytes()
+    # 6. Duplicate standalone Web capability row in flow/auto must refuse (Pass 2 M2).
+    dup_web = auto_body + "\n| **Web** | **yes** - WebFetch / WebSearch are available for live sources |\n"
+    assert any(
+        "claude-tool-name" in err
+        for err in commands.construct_errors("flow/auto", dup_web, commands.PACKAGED["flow/auto"], auto_desc)
     )
     snap_base = Snapshot(head())
     wt_files = {
@@ -505,6 +511,29 @@ def test_promoted_commands_enforce_occurrence_bounds_in_production_and_reject_mi
         for rel in snap_base.files
         if rel.startswith((".claude/commands/", "docs/", "scripts/", "charters/")) and (ROOT / rel).is_file()
     }
+    dup_files = {**wt_files, ".claude/commands/flow/auto.md": dup_web.encode("utf-8")}
+    dup_rev = source(tmp_path / "dup-web", dup_files)
+    with pytest.raises(AdapterError) as dup_exc:
+        commands.build_commands(Snapshot(dup_rev), dup_rev.commit, link_parser(Snapshot(dup_rev)))
+    assert dup_exc.value.exit_code == 1 and "claude-tool-name" in str(dup_exc.value)
+
+    # 7. Mandatory plugin-only call using :+ syntax outside an approved fallback site must refuse (Pass 2 M3).
+    mandatory_plugin = ask_body + '\npython3 "${CLAUDE_PLUGIN_ROOT:+$CLAUDE_PLUGIN_ROOT/scripts/required.py}"\n'
+    assert any(
+        "claude-plugin-root" in err
+        for err in commands.construct_errors("codex/ask", mandatory_plugin, commands.PACKAGED["codex/ask"], ask_desc)
+    )
+    mand_files = {**wt_files, ".claude/commands/codex/ask.md": mandatory_plugin.encode("utf-8")}
+    mand_rev = source(tmp_path / "mand-plug", mand_files)
+    with pytest.raises(AdapterError) as mand_exc:
+        commands.build_commands(Snapshot(mand_rev), mand_rev.commit, link_parser(Snapshot(mand_rev)))
+    assert mand_exc.value.exit_code == 1 and "claude-plugin-root" in str(mand_exc.value)
+
+    # 8. Full build_commands path also refuses a description-only tool instruction (exit 1).
+    bad_auto = (
+        b"---\ndescription: Use TodoWrite to log tasks.\n---\n"
+        + (ROOT / ".claude/commands/flow/auto.md").read_bytes()
+    )
     wt_files[".claude/commands/flow/auto.md"] = bad_auto
     rev = source(tmp_path / "bad-auto-desc", wt_files)
     with pytest.raises(AdapterError) as exc_info:
@@ -513,14 +542,15 @@ def test_promoted_commands_enforce_occurrence_bounds_in_production_and_reject_mi
 
 
 def test_generated_flow_auto_renders_agy_capabilities_scope_and_eli5_lookup_and_fails_on_anchor_drift(tmp_path):
-    """#2109 Pass 1 M1 + L1: generated flow-auto/SKILL.md renders AGY's #2057-measured search_web and
-    run_command capabilities, show agy, Claude/Codex/AGY scope, and ~/.gemini/config/skills/flow-eli5/SKILL.md."""
+    """#2109 Pass 1 M1/L1 + Pass 2 L2: generated flow-auto/SKILL.md renders AGY's #2057-measured
+    search_web and docker version probe, show agy, reconciled charter scope, and flow-eli5 Option B lookup."""
     built_pkgs = {p.name: p.members["SKILL.md"].content.decode("utf-8") for p in build(head()).packages}
     auto_skill = built_pkgs["flow-auto"]
-    assert "driven from a Claude,\nCodex, or Antigravity (AGY) session" in auto_skill
+    assert "Antigravity (AGY) session (#2109 extends Option B runtime support" in auto_skill
     assert "WebFetch / WebSearch are available for live sources" not in auto_skill
     assert "AGY native `search_web` is available for live sources (measured in `agy 1.5.30`, #2057)" in auto_skill
-    assert "AGY `run_command` reaches docker/kubectl/terraform directly" in auto_skill
+    assert "`docker version` probe measured in `agy 1.5.30`, #2057" in auto_skill
+    assert "reaches docker/kubectl/terraform directly" not in auto_skill
     assert "~/.claude/scripts/flow-driver-capability.sh show agy" in auto_skill
     assert "1. an Antigravity Option B install: `~/.gemini/config/skills/flow-eli5/SKILL.md`" in auto_skill
 
@@ -541,19 +571,267 @@ def test_generated_flow_auto_renders_agy_capabilities_scope_and_eli5_lookup_and_
     assert exc_info.value.exit_code == 4
 
 
-def test_real_packaged_codex_ask_skill_renders_stream_capture_and_guarded_relay():
-    """#2109 Pass 1 L3: verify the real default-inventory codex-ask package directly."""
+def _assert_codex_ask_body_contract(ask_skill: str) -> None:
+    body_only = ask_skill.split(_PREAMBLE_LAST_LINE, 1)[1]
+    assert "--json" in body_only and "stream.jsonl" in body_only
+    assert "codex-ask-relay" in body_only
+    assert '${CLAUDE_PLUGIN_ROOT:+${CLAUDE_PLUGIN_ROOT}/scripts/counter-model-receipt.py}' in body_only
+    assert "Use `/codex:status` for readiness checks" not in body_only
+    assert "Bash(python3 -I ~/.claude/scripts/counter-model-receipt.py" not in body_only
+    assert "via `Read`" not in body_only
+    assert "WaitMsBeforeAsync" in body_only and "NotificationTimeoutSeconds" in body_only
+    assert "recommend `/flow:repair` (not available on AGY; refresh" in body_only
+
+
+def test_real_packaged_codex_ask_skill_renders_agy_readiness_relay_and_background_wakeup():
+    """#2109 Pass 1 L3 + Pass 2 H2/L1: verify real default-inventory codex-ask/SKILL.md adapts Claude-only
+    readiness/permission/Read-polling instructions to AGY and preserves body-level repair guidance."""
     built_pkgs = {p.name: p.members["SKILL.md"].content.decode("utf-8") for p in build(head()).packages}
     ask_skill = built_pkgs["codex-ask"]
-    assert "--json" in ask_skill and "stream.jsonl" in ask_skill
-    assert "codex-ask-relay" in ask_skill
-    assert '${CLAUDE_PLUGIN_ROOT:+${CLAUDE_PLUGIN_ROOT}/scripts/counter-model-receipt.py}' in ask_skill
-    assert "/flow:repair (not available on AGY)" in ask_skill or "`/flow:repair`" in ask_skill
+    _assert_codex_ask_body_contract(ask_skill)
+    mutated = ask_skill.replace("recommend `/flow:repair` (not available on AGY; refresh", "run fallback (refresh")
+    with pytest.raises(AssertionError):
+        _assert_codex_ask_body_contract(mutated)
+
+
+def test_disposable_git_helpers_ignore_caller_git_routing(tmp_path, monkeypatch):
+    """#2109 Pass 2 M4: source() and git() isolate GIT_DIR, GIT_WORK_TREE, and GIT_INDEX_FILE."""
+    decoy = tmp_path / "decoy"
+    decoy.mkdir()
+    (decoy / "keep.txt").write_text("untouched\n", encoding="utf-8")
+    init_and_commit(decoy, "decoy")
+    decoy_head = git(decoy, "rev-parse", "HEAD").decode().strip()
+
+    monkeypatch.setenv("GIT_DIR", str(decoy / ".git"))
+    monkeypatch.setenv("GIT_WORK_TREE", str(decoy))
+    monkeypatch.setenv("GIT_INDEX_FILE", str(decoy / ".git/index"))
+
+    rev = source(tmp_path / "isolated", {".claude/commands/fam/a.md": b"# A\n\nAlpha.\n"})
+    assert rev.commit != decoy_head
+    assert git(decoy, "rev-parse", "HEAD").decode().strip() == decoy_head
+    assert git(decoy, "status", "--porcelain").decode().strip() == ""
+    assert (decoy / "keep.txt").read_text(encoding="utf-8") == "untouched\n"
+
+
+def test_flow_auto_and_merge_generated_blocks_execute_across_fresh_subshells_and_mixed_env(tmp_path):
+    """#2109 Pass 2 H1 + M1: generated flow-auto and flow-merge procedures carry self-contained shell
+    blocks that work across fresh Bash subshells (no persistent cwd or shell variables) and normalize
+    mixed-harness environments so --harness auto preflight/claim/plan/receipt all succeed."""
+    import json
+    import sys
+
+    built_pkgs = {p.name: p.members["SKILL.md"].content.decode("utf-8") for p in build(head()).packages}
+    for flow_pkg in ("flow-auto", "flow-start", "flow-finish", "flow-merge"):
+        text = built_pkgs[flow_pkg]
+        assert "fresh Bash session" in text, flow_pkg
+        assert "env -u CLAUDE_CODE_SESSION_ID -u CODEX_THREAD_ID" in text, flow_pkg
+
+    auto_text = built_pkgs["flow-auto"]
+    merge_text = built_pkgs["flow-merge"]
+
+    # 1. Mixed-harness AGY environment: normalizing inherited CLAUDE_CODE_SESSION_ID allows
+    #    flow-preflight (--harness auto), flow-worktree-claim, and flow-plan-record to succeed.
+    target = tmp_path / "target-repo"
+    target.mkdir()
+    (target / "README.md").write_text("# Target\n", encoding="utf-8")
+    init_and_commit(target, "target")
+    wt = tmp_path / "target-repo-issue-42-demo"
+    git(target, "worktree", "add", "-q", "-b", "issue-42-demo", str(wt), "HEAD")
+    git(wt, "update-ref", "refs/remotes/origin/main", "HEAD")
+
+    conv_id = "42424242-bbbb-4ccc-8ddd-eeeeeeee4242"
+    base_env = {
+        k: v for k, v in isolated_git_environment().items()
+        if not k.startswith(("ANTIGRAVITY_", "AGY_", "CLAUDE_", "CODEX_"))
+    }
+    mixed_env = {
+        **base_env,
+        "CLAUDE_CODE_SESSION_ID": "inherited-claude-session",
+        "CODEX_THREAD_ID": "inherited-codex-thread",
+        "ANTIGRAVITY_CONVERSATION_ID": conv_id,
+        "ANTIGRAVITY_AGENT": "1",
+    }
+    raw_preflight = subprocess.run(
+        ["bash", str(ROOT / "scripts/flow-preflight.sh"), "--json", "--repo", str(wt), "--harness", "auto"],
+        env=mixed_env, capture_output=True, text=True, check=False,
+    )
+    raw_engine = next(c for c in json.loads(raw_preflight.stdout)["checks"] if c["id"] == "engine")
+    assert raw_engine["status"] == "unknown"
+
+    norm_prefix = "env -u CLAUDE_CODE_SESSION_ID -u CODEX_THREAD_ID"
+    preflight_cmd = f'{norm_prefix} bash "{ROOT / "scripts/flow-preflight.sh"}" --json --repo "{wt}" --harness auto'
+    preflight_proc = subprocess.run(
+        ["bash", "-c", preflight_cmd],
+        env=mixed_env, capture_output=True, text=True, check=False,
+    )
+    preflight_data = json.loads(preflight_proc.stdout)
+    harness_obs = next(c for c in preflight_data["checks"] if c["id"] == "engine")
+    assert harness_obs["status"] == "ok" and "agy" in json.dumps(harness_obs).lower()
+
+    plan_proc = subprocess.run(
+        ["bash", "-c", f'{norm_prefix} "{sys.executable}" "{ROOT / "scripts/flow-plan-record.py"}" reconcile 42'],
+        cwd=wt, env=mixed_env, capture_output=True, text=True, check=False,
+    )
+    assert plan_proc.returncode == 0, plan_proc.stdout + plan_proc.stderr
+    assert "FLOW_PLAN_RUN: minted" in plan_proc.stdout
+
+    claim_proc = subprocess.run(
+        ["bash", "-c", f'{norm_prefix} bash "{ROOT / "scripts/flow-worktree-claim.sh"}" claim "{wt}" --issue 42'],
+        env=mixed_env, capture_output=True, text=True, check=False,
+    )
+    assert claim_proc.returncode == 0, claim_proc.stdout + claim_proc.stderr
+    assert f"agy:{conv_id}" in claim_proc.stdout
+
+    # 2. Extract generated flow-auto Step 5.1c (parse) and Step 5.1d (write) blocks and run each in
+    #    its OWN fresh Bash process with NO pre-set CM_RECEIPT, BRANCH, or ISSUE_NUM.
+    (wt / "change.txt").write_text("hello\n", encoding="utf-8")
+    git(wt, "add", "change.txt")
+    git(wt, "-c", "user.name=T", "-c", "user.email=t@e.invalid", "commit", "-qm", "feat: demo")
+    patch_bytes = subprocess.check_output(
+        [sys.executable, str(ROOT / "scripts/counter-model-receipt.py"), "review-patch", "--base", "origin/main"],
+        cwd=wt, env=isolated_git_environment(),
+    ).decode("utf-8")
+
+    fake_home = tmp_path / "home"
+    (fake_home / ".claude/scripts").mkdir(parents=True)
+    shutil.copy2(ROOT / "scripts/counter-model-receipt.py", fake_home / ".claude/scripts/counter-model-receipt.py")
+    shutil.copytree(ROOT / "lib", fake_home / ".claude/lib")
+
+    brain = fake_home / ".gemini/antigravity-cli/brain"
+    logs = brain / conv_id / ".system_generated/logs"
+    logs.mkdir(parents=True)
+    agy_rec = {"type": "PLANNER_RESPONSE", "source": "MODEL", "status": "DONE", "model": "gemini-4-carbon"}
+    (logs / "transcript_full.jsonl").write_text(
+        json.dumps(agy_rec) + "\n",
+        encoding="utf-8",
+    )
+    wt_head = git(wt, "rev-parse", "HEAD").decode().strip()
+    codex_sessions = fake_home / ".codex/sessions/2026/12/17"
+    codex_sessions.mkdir(parents=True)
+    clean_findings = "## Findings\n\nNone - no defects found.\n\n## Red cases\n\nNone - no instrument changed.\n"
+    (codex_sessions / "rollout-rev-42.jsonl").write_text(
+        "\n".join([
+            json.dumps({"type": "session_meta", "payload": {"id": "rev-42"}}),
+            json.dumps({"type": "turn_context", "payload": {"model": "gpt-6.3-astra"}}),
+            json.dumps({"type": "response_item", "payload": {"role": "user", "content": patch_bytes}}),
+            json.dumps({
+                "type": "response_item",
+                "payload": {
+                    "type": "function_call",
+                    "name": "exec_command",
+                    "call_id": "call-1",
+                    "arguments": json.dumps({"cmd": "git rev-parse HEAD"}),
+                },
+            }),
+            json.dumps({
+                "type": "response_item",
+                "payload": {
+                    "type": "function_call_output",
+                    "call_id": "call-1",
+                    "output": json.dumps({"exit_code": 0, "output": f"{wt_head}\n"}),
+                },
+            }),
+            json.dumps({
+                "type": "response_item",
+                "payload": {"role": "assistant", "content": [{"type": "output_text", "text": clean_findings}]},
+            }),
+        ]) + "\n",
+        encoding="utf-8",
+    )
+    exec_log = tmp_path / "exec-42.jsonl"
+    exec_log.write_text(
+        "\n".join([
+            json.dumps({"type": "thread.started", "thread_id": "rev-42"}),
+            json.dumps({
+                "type": "item.completed",
+                "item": {
+                    "type": "command_execution",
+                    "command": "git rev-parse HEAD",
+                    "aggregated_output": wt_head + "\n",
+                    "exit_code": 0,
+                    "status": "completed",
+                },
+            }),
+            json.dumps({"type": "item.completed", "item": {"type": "agent_message", "text": clean_findings}}),
+        ]) + "\n",
+        encoding="utf-8",
+    )
+    before_obs = tmp_path / "tb.json"
+    after_obs = tmp_path / "ta.json"
+    subprocess.run(
+        [sys.executable, str(ROOT / "scripts/counter-model-receipt.py"), "review-tree", "--output", str(before_obs)],
+        cwd=wt, env=isolated_git_environment(), check=True,
+    )
+    subprocess.run(
+        [
+            sys.executable, str(ROOT / "scripts/counter-model-receipt.py"), "review-tree",
+            "--before", str(before_obs), "--output", str(after_obs),
+            "--scope", "full", "--network", "blocked", "--exec-log", str(exec_log),
+        ],
+        cwd=wt, env=isolated_git_environment(), check=True,
+    )
+    tree_json = json.dumps(json.loads(after_obs.read_text(encoding="utf-8")), separators=(",", ":"))
+    transcript = tmp_path / "transcript-42.md"
+    transcript.write_text(
+        f"CODEX_REVIEW_BASE: origin/main\n"
+        f"CODEX_REVIEW_STREAM: {exec_log}\n"
+        f"CODEX_REVIEW_TREE_STATE: {tree_json}\n"
+        f"CODEX_REVIEW_MODEL: codex/gpt-6.3-astra\n"
+        f"CODEX_REVIEW_SCOPE: full\n"
+        f"CODEX_REVIEW_NETWORK: blocked\n"
+        f"CODEX_REVIEW_LOCAL_CREDENTIALS: absent\n"
+        f"===== Codex review =====\n{clean_findings}",
+        encoding="utf-8",
+    )
+
+    fences = re.findall(r"^[ \t]*```bash\n(.*?)\n[ \t]*```[ \t]*$", auto_text, flags=re.M | re.S)
+    parse_block = next(b for b in fences if "parse /path/to/transcript.md" in b).replace(
+        "/path/to/transcript.md", str(transcript)
+    )
+    sample_counts = (
+        "--passes 2 --accepted 3 --rejected 1 --deferred 0 \\\n"
+        "       --red-cases-proposed 4 --red-cases-already-covered 3"
+    )
+    write_block = next(b for b in fences if "--review-tree-json" in b).replace(
+        "/path/to/transcript.md", str(transcript)
+    ).replace(
+        sample_counts,
+        "--passes 1 --accepted 0 --rejected 0 --deferred 0",
+    )
+
+    subshell_env = {**mixed_env, "HOME": str(fake_home), "CODEX_HOME": str(fake_home / ".codex")}
+    p_parse = subprocess.run(["bash", "-euo", "pipefail", "-c", parse_block], cwd=wt, env=subshell_env,
+                             capture_output=True, text=True, check=False)
+    assert p_parse.returncode == 0 and "COUNTER_MODEL_REVIEW: clean" in p_parse.stdout, p_parse.stdout + p_parse.stderr
+
+    (wt / "docs/measurements/counter-model").mkdir(parents=True)
+    p_write = subprocess.run(["bash", "-euo", "pipefail", "-c", write_block], cwd=wt, env=subshell_env,
+                             capture_output=True, text=True, check=False)
+    assert p_write.returncode == 0, p_write.stdout + p_write.stderr
+    emitted = json.loads(next((wt / "docs/measurements/counter-model").glob("*.json")).read_text(encoding="utf-8"))
+    assert emitted["implementer"] == "agy/gemini-4-carbon" and str(emitted["issue"]) == "42"
+
+    # 3. Extract generated flow-merge Step 4 block and run in a fresh Bash process (no IS_WORKTREE set):
+    #    it must still detect the linked worktree (.git file) and derive MAIN_REPO as target, not wt.
+    merge_fences = re.findall(r"```bash\n(.*?)\n```", merge_text, flags=re.S)
+    step4_block = next(b for b in merge_fences if "MAIN_REPO=" in b and "gitdir:" in b)
+    step4_probe = "\n".join(line for line in step4_block.splitlines() if not line.strip().startswith("git -C"))
+    p_step4 = subprocess.run(
+        ["bash", "-euo", "pipefail", "-c", step4_probe + '\nprintf "%s" "$MAIN_REPO"'],
+        cwd=wt, env=isolated_git_environment(), capture_output=True, text=True, check=False,
+    )
+    assert p_step4.returncode == 0, p_step4.stderr
+    assert Path(p_step4.stdout).resolve() == target.resolve()
 
 
 def test_setup_doc_package_and_member_counts_match_real_build_and_deferred_mcp_upgrade_semantics(tmp_path):
-    """#2109 Pass 1 M3 + L4: docs/ANTIGRAVITY_SETUP.md matches real build counts and accurately
-    distinguishes examined_members on an already-current install vs a prior-inventory upgrade when MCP is deferred."""
+    """#2109 Pass 1 M3/L4 + Pass 2 M5: docs/ANTIGRAVITY_SETUP.md matches real build counts and a
+    genuine 36-package prior-revision installation (with 18-command preambles) preserves all installed
+    bytes and ownership.json while reporting examined_members=50 against expected_members=55 on deferred MCP."""
+    import hashlib
+    import json
+    import sys
+
     from lib.host_update.antigravity import AntigravityAdapter
 
     built = build(head())
@@ -571,27 +849,61 @@ def test_setup_doc_package_and_member_counts_match_real_build_and_deferred_mcp_u
     assert f"({total_pkgs} packages, {total_members} members;" in setup_text
     assert "prior installed member count" in setup_text and f"expected_members={total_members}" in setup_text
 
-    # Seed a pre-#2109 36-package (50-member) install, then defer mcp_config.json during upgrade to 41/55.
+    # Build a clean disposable repository at prior_rev first, install the genuine 36-package pre-#2109
+    # inventory at prior_rev into home2, then advance clean to cur_rev (41 packages, 55 members).
     clean = tmp_path / "source"
     clean.mkdir()
-    archive = subprocess.run(["git", "-C", str(ROOT), "archive", "HEAD"], capture_output=True, check=True).stdout
+    archive = subprocess.run(
+        ["git", "-C", str(ROOT), "archive", "HEAD"], capture_output=True, check=True, env=isolated_git_environment(),
+    ).stdout
     subprocess.run(["tar", "-x", "-C", str(clean)], input=archive, check=True)
-    git(clean, "init", "-q")
-    git(clean, "add", ".")
-    git(clean, "-c", "user.name=F", "-c", "user.email=f@e.invalid", "-c", "commit.gpgsign=false",
-        "commit", "-qm", "cur")
+    init_and_commit(clean, "prior")
+    prior_rev = Revision(git(clean, "rev-parse", "HEAD").decode().strip(), clean)
+
+    promoted_5 = {"codex/ask", "flow/auto", "flow/finish", "flow/merge", "flow/start"}
+    prior_packaged = {k: v for k, v in commands.PACKAGED.items() if k not in promoted_5}
+    prior_unavailable = {
+        **commands.UNAVAILABLE,
+        **{k: Unavailable("pre-#2109 fixture") for k in promoted_5},
+    }
+
+    class PriorAntigravityAdapter(AntigravityAdapter):
+        def build(self, revision, policy):
+            return build(
+                revision,
+                commands={
+                    "packaged": prior_packaged,
+                    "unavailable": prior_unavailable,
+                    "families": commands.FAMILY_UNAVAILABLE,
+                },
+            )
+
+    home2 = tmp_path / "home2"
+    (home2 / ".gemini/config").mkdir(parents=True)
+    prior_adapter = PriorAntigravityAdapter(home2, selected=True)
+    assert prior_adapter.mcp_merge().exit_code == 0
+    assert refresh(prior_adapter, Request(prior_rev, selected=True)).exit_code == 0
+
+    (clean / "docs/ANTIGRAVITY_SETUP.md").write_bytes(
+        (clean / "docs/ANTIGRAVITY_SETUP.md").read_bytes() + b"\n"
+    )
+    git(clean, "add", "docs/ANTIGRAVITY_SETUP.md")
+    git(clean, "-c", "user.name=F", "-c", "user.email=f@e.invalid", "commit", "-qm", "cur")
     cur_rev = Revision(git(clean, "rev-parse", "HEAD").decode().strip(), clean)
+    assert prior_rev.commit != cur_rev.commit
 
     home = tmp_path / "home"
     (home / ".gemini/config").mkdir(parents=True)
-    adapter = AntigravityAdapter(home, selected=True)
-    assert adapter.mcp_merge().exit_code == 0
-    assert refresh(adapter, Request(cur_rev, selected=True)).exit_code == 0
-    import json
-    import os
-    import sys
+    env = {
+        **isolated_git_environment(),
+        "HOME": str(home),
+        "CPP_DEFER_SURFACES": "~/.gemini/config/mcp_config.json",
+    }
 
-    env = {**os.environ, "HOME": str(home), "CPP_DEFER_SURFACES": "~/.gemini/config/mcp_config.json"}
+    # 1. Verify current 41-package install with MCP deferred examines 55/55.
+    cur_adapter = AntigravityAdapter(home, selected=True)
+    assert cur_adapter.mcp_merge().exit_code == 0
+    assert refresh(cur_adapter, Request(cur_rev, selected=True)).exit_code == 0
     cur_proc = subprocess.run(
         [
             sys.executable, str(ROOT / "scripts/cpp-host-update.py"), "refresh",
@@ -606,29 +918,32 @@ def test_setup_doc_package_and_member_counts_match_real_build_and_deferred_mcp_u
     assert cur_row["after"]["expected_members"] == total_members == 55
     assert cur_row["after"]["examined_members"] == 55
 
-    # Remove the 5 newly promoted packages from disk + ownership ledger to simulate an existing 36-package install.
-    skills_dir = home / ".gemini/config/skills"
-    ledger_path = skills_dir / ".cpp-managed/ownership.json"
-    ledger = json.loads(ledger_path.read_text(encoding="utf-8"))
-    for pkg_name in ("codex-ask", "flow-auto", "flow-finish", "flow-merge", "flow-start"):
-        shutil.rmtree(skills_dir / pkg_name)
-        ledger["adapters"]["antigravity"].pop(pkg_name)
-    ledger_path.write_text(json.dumps(ledger), encoding="utf-8")
+    # 2. Verify deferred-MCP upgrade on home2 examines 50/55 and preserves prior installed bytes + ledger.
+    skills2 = home2 / ".gemini/config/skills"
+    assert "`codex-ask`" not in (skills2 / "flow-status/SKILL.md").read_text(encoding="utf-8")
 
-    # Deferring mcp_config.json on the 36-package install examines 50 present members against 55 expected.
-    proc = subprocess.run(
+    def snapshot_tree(root_dir: Path) -> dict[str, str]:
+        return {
+            p.relative_to(root_dir).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
+            for p in sorted(root_dir.rglob("*")) if p.is_file()
+        }
+
+    before_tree = snapshot_tree(skills2)
+    env2 = {**env, "HOME": str(home2)}
+    upg_proc = subprocess.run(
         [
             sys.executable, str(ROOT / "scripts/cpp-host-update.py"), "refresh",
-            "--source-root", str(clean), "--home", str(home), "--revision", cur_rev.commit,
+            "--source-root", str(clean), "--home", str(home2), "--revision", cur_rev.commit,
             "--select", "antigravity", "--only-selected", "--json",
         ],
-        env=env, capture_output=True, text=True, timeout=120,
+        env=env2, capture_output=True, text=True, timeout=120,
     )
-    assert proc.returncode == 1, proc.stdout + proc.stderr
-    agy_row = next(r for r in json.loads(proc.stdout)["results"] if r["harness"] == "antigravity")
-    assert agy_row["action"] == "refused"
-    assert agy_row["after"]["expected_members"] == total_members == 55
-    assert agy_row["after"]["examined_members"] == 50
+    assert upg_proc.returncode == 1, upg_proc.stdout + upg_proc.stderr
+    upg_row = next(r for r in json.loads(upg_proc.stdout)["results"] if r["harness"] == "antigravity")
+    assert upg_row["action"] == "refused"
+    assert upg_row["after"]["expected_members"] == total_members == 55
+    assert upg_row["after"]["examined_members"] == 50
+    assert snapshot_tree(skills2) == before_tree, "deferred MCP refusal must preserve prior installed bytes and ledger"
 
 
 def test_flow_auto_and_finish_render_agy_review_and_receipt_instructions_and_override_inherited_claude_env(tmp_path):

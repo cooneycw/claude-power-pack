@@ -95,10 +95,24 @@ _FLOW_AUTO_CAPABILITY_TABLE = (
 _APPROVED_OCCURRENCE_PATTERNS: dict[tuple[str, str], tuple[re.Pattern[str], ...]] = {
     ("claude-plugin-root", _FALLBACK_ROOT): (
         re.compile(
-            r"\$\{CLAUDE_PLUGIN_ROOT:\+(?:\$CLAUDE_PLUGIN_ROOT|\$\{CLAUDE_PLUGIN_ROOT\})/scripts/[A-Za-z0-9._<>/-]*\}"
+            r"- \*\*Missing helper \(exit 127\):\*\* try "
+            r"`\$\{CLAUDE_PLUGIN_ROOT:\+\$CLAUDE_PLUGIN_ROOT/scripts/<name>\}`,\s+then the CPP-checkout copy"
         ),
         re.compile(
-            r'\[ -x "\$GH_PR_MERGE" \] \|\| '
+            r"under the missing-helper rule \(then\s+"
+            r"`\$\{CLAUDE_PLUGIN_ROOT:\+\$CLAUDE_PLUGIN_ROOT/scripts/\}`, then the CPP checkout\)"
+        ),
+        re.compile(
+            r"fall back to\s+`\$\{CLAUDE_PLUGIN_ROOT:\+\$CLAUDE_PLUGIN_ROOT/scripts/flow-finish-gate\.sh\}`"
+            r"(?:\s+\(bundled with the plugin,\s+#590\))?,\s+else the CPP-checkout copy"
+        ),
+        re.compile(
+            r'_plug="\$\{CLAUDE_PLUGIN_ROOT:\+\$\{CLAUDE_PLUGIN_ROOT\}/scripts/counter-model-receipt\.py\}"\n'
+            r'\s*if \[ -n "\$_plug" \] && \[ -f "\$_plug" \]'
+        ),
+        re.compile(
+            r"GH_PR_MERGE=~/.claude/scripts/gh-pr-merge\.sh\n"
+            r'\s*\[ -x "\$GH_PR_MERGE" \] \|\| '
             r'GH_PR_MERGE="\$\{CLAUDE_PLUGIN_ROOT:-/nonexistent\}/scripts/gh-pr-merge\.sh"'
         ),
     ),
@@ -134,14 +148,32 @@ _APPROVED_OCCURRENCE_PATTERNS: dict[tuple[str, str], tuple[re.Pattern[str], ...]
         re.compile(r"`ExitWorktree` is\s+never involved"),
     ),
     ("claude-tool-name", _FLOW_AUTO_CAPABILITY_TABLE): (
-        re.compile(r"(?m)^\| \*\*Web\*\* \| \*\*yes\*\* - WebFetch / WebSearch are available for live sources \|$"),
+        re.compile(
+            r"(?m)^\| \*\*Web\*\* \| \*\*yes\*\* - WebFetch / WebSearch are available for live sources \|\n"
+            r"\| \*\*Container\*\* \| \*\*yes\*\* - the Bash tool reaches docker/kubectl/terraform directly, "
+            r"no sandbox denial \(issue #835\) \|$"
+        ),
     ),
 }
+
+_PREAMBLE_ANCHOR = "- Ask the user directly in the conversation wherever the text asks for a decision.\n\n"
+
+_AGY_FLOW_RUNTIME_NOTE = (
+    "> **Antigravity (`run_command`) execution rules (#2057, #2115):** Each `run_command` call runs in a "
+    "fresh Bash session — `cd` and shell variables do **not** persist across calls. Prefix every worktree "
+    "command with `cd <literal-worktree-path> &&` (and post-merge main-checkout commands with "
+    "`cd <literal-main-repo-path> &&`), and substitute literal values or re-derive shell variables inside "
+    "each call. If the host shell exposes inherited `CLAUDE_CODE_SESSION_ID` or `CODEX_THREAD_ID` alongside "
+    "`ANTIGRAVITY_CONVERSATION_ID`, prefix `--harness auto` flow helpers (`flow-start-resolve.sh`, "
+    "`flow-preflight.sh`, `flow-worktree-claim.sh`, `flow-plan-record.py`) with "
+    "`env -u CLAUDE_CODE_SESSION_ID -u CODEX_THREAD_ID`.\n\n"
+)
 
 _FLOW_AUTO_AGY_REPLACEMENTS: tuple[tuple[str, str], ...] = (
     (
         "driven from a Claude or\nCodex session, implemented in a worktree.",
-        "driven from a Claude,\nCodex, or Antigravity (AGY) session, implemented in a worktree.",
+        "driven from a Claude,\nCodex, or Antigravity (AGY) session (#2109 extends Option B runtime support "
+        "beyond the linked historical Claude/Codex charter), implemented in a worktree.",
     ),
     (
         "| **Web** | **yes** - WebFetch / WebSearch are available for live sources |\n"
@@ -149,8 +181,8 @@ _FLOW_AUTO_AGY_REPLACEMENTS: tuple[tuple[str, str], ...] = (
         "no sandbox denial (issue #835) |",
         "| **Web** | **yes** - AGY native `search_web` is available for live sources "
         "(measured in `agy 1.5.30`, #2057) |\n"
-        "| **Container** | **yes** - AGY `run_command` reaches docker/kubectl/terraform directly, "
-        "no sandbox denial (issue #835; measured in `agy 1.5.30`, #2057) |",
+        "| **Container** | **yes** - AGY `run_command` reaches host container/CLI tools directly with "
+        "no sandbox denial (issue #835; `docker version` probe measured in `agy 1.5.30`, #2057) |",
     ),
     (
         "In a `/flow:wave`, register with `--driver flow:auto`.\n\n"
@@ -162,6 +194,19 @@ _FLOW_AUTO_AGY_REPLACEMENTS: tuple[tuple[str, str], ...] = (
         "```bash\n"
         "~/.claude/scripts/flow-driver-capability.sh list          # the whole matrix\n"
         "~/.claude/scripts/flow-driver-capability.sh show agy\n"
+        "```",
+    ),
+    (
+        "```bash\n"
+        "~/.claude/scripts/flow-start-resolve.sh 42 --require-preflight --session-cwd /home/user/Projects/my-repo\n"
+        "~/.claude/scripts/flow-start-resolve.sh 42 my-project --require-preflight "
+        "--session-cwd /home/user/Projects/my-repo\n"
+        "```",
+        "```bash\n"
+        "env -u CLAUDE_CODE_SESSION_ID -u CODEX_THREAD_ID ~/.claude/scripts/flow-start-resolve.sh 42 "
+        "--require-preflight --session-cwd /home/user/Projects/my-repo\n"
+        "env -u CLAUDE_CODE_SESSION_ID -u CODEX_THREAD_ID ~/.claude/scripts/flow-start-resolve.sh 42 "
+        "my-project --require-preflight --session-cwd /home/user/Projects/my-repo\n"
         "```",
     ),
     (
@@ -177,7 +222,128 @@ _FLOW_AUTO_AGY_REPLACEMENTS: tuple[tuple[str, str], ...] = (
         "**If none of them resolves, STOP** and report `ELI5 spec not found` with the\n"
         "remedy: run `cpp-init` (or `cpp-update`), or on a Codex install `codex-skill-sync.py --install`.",
     ),
+    (
+        "   ```bash\n"
+        '   python3 "$CM_RECEIPT" parse /path/to/transcript.md\n'
+        "   ```",
+        "   ```bash\n"
+        '   CM_RECEIPT="${CM_RECEIPT:-$HOME/.claude/scripts/counter-model-receipt.py}"\n'
+        '   python3 "$CM_RECEIPT" parse /path/to/transcript.md\n'
+        "   ```",
+    ),
+    (
+        "   ```bash\n"
+        '   m() { sed -n "s/^CODEX_REVIEW_$1: //p" /path/to/transcript.md; }',
+        "   ```bash\n"
+        '   CM_RECEIPT="${CM_RECEIPT:-$HOME/.claude/scripts/counter-model-receipt.py}"\n'
+        '   BRANCH="${BRANCH:-$(git branch --show-current)}"\n'
+        '   ISSUE_NUM="${ISSUE_NUM:-$(printf \'%s\\n\' "$BRANCH" | grep -oP \'issue-\\K[0-9]+\' || true)}"\n'
+        '   m() { sed -n "s/^CODEX_REVIEW_$1: //p" /path/to/transcript.md; }',
+    ),
 )
+
+_FLOW_FINISH_AGY_REPLACEMENTS: tuple[tuple[str, str], ...] = (
+    (
+        "```bash\n"
+        'PYTHONPATH="$CPP_DIR:$PYTHONPATH" uv run --project "$CPP_DIR" '
+        "python -m lib.cicd flow-host --path /path/to/worktree\n"
+        "```",
+        "```bash\n"
+        'if [ -z "${CPP_DIR:-}" ]; then\n'
+        "  for dir in ~/Projects/claude-power-pack /opt/claude-power-pack ~/.claude-power-pack; do\n"
+        '    [ -d "$dir" ] && [ -f "$dir/CLAUDE.md" ] && { CPP_DIR="$dir"; break; }\n'
+        "  done\n"
+        "fi\n"
+        'PYTHONPATH="$CPP_DIR:${PYTHONPATH:-}" uv run --project "$CPP_DIR" '
+        "python -m lib.cicd flow-host --path /path/to/worktree\n"
+        "```",
+    ),
+    (
+        "```bash\n# Push with tracking\ngit push -u origin \"$BRANCH\"\n```",
+        "```bash\n# Push with tracking\nBRANCH=\"${BRANCH:-$(git branch --show-current)}\"\n"
+        "git push -u origin \"$BRANCH\"\n```",
+    ),
+    (
+        "```bash\nEXISTING_PR=$(gh pr list --head \"$BRANCH\" --json number,url --jq '.[0]' 2>/dev/null)\n```",
+        "```bash\nBRANCH=\"${BRANCH:-$(git branch --show-current)}\"\n"
+        "EXISTING_PR=$(gh pr list --head \"$BRANCH\" --json number,url --jq '.[0]' 2>/dev/null)\n```",
+    ),
+)
+
+_FLOW_MERGE_AGY_REPLACEMENTS: tuple[tuple[str, str], ...] = (
+    (
+        "```bash\n"
+        "PR_JSON=$(gh pr list --head \"$BRANCH\" --json number,state,mergeable,reviewDecision,"
+        "statusCheckRollup --jq '.[0]')\n"
+        "```",
+        "```bash\n"
+        'BRANCH="${BRANCH:-$(git branch --show-current)}"\n'
+        "PR_JSON=$(gh pr list --head \"$BRANCH\" --json number,state,mergeable,reviewDecision,"
+        "statusCheckRollup --jq '.[0]')\n"
+        "```",
+    ),
+    (
+        "```bash\ngit push origin \"$BRANCH\"\n```",
+        "```bash\nBRANCH=\"${BRANCH:-$(git branch --show-current)}\"\ngit push origin \"$BRANCH\"\n```",
+    ),
+    (
+        "PR_NUMBER=$(echo \"$PR_JSON\" | jq -r '.number')",
+        'BRANCH="${BRANCH:-$(git branch --show-current)}"\n'
+        'if [[ -n "${PR_JSON:-}" ]]; then\n'
+        "    PR_NUMBER=$(printf '%s\\n' \"$PR_JSON\" | jq -r '.number')\n"
+        "else\n"
+        "    PR_NUMBER=$(gh pr list --head \"$BRANCH\" --json number --jq '.[0].number')\n"
+        "fi",
+    ),
+    (
+        "```bash\nif [[ \"$IS_WORKTREE\" == true ]]; then",
+        "```bash\n"
+        'if [[ -z "${IS_WORKTREE:-}" ]]; then\n'
+        '    [[ -f ".git" ]] && IS_WORKTREE=true || IS_WORKTREE=false\n'
+        "fi\n"
+        "if [[ \"$IS_WORKTREE\" == true ]]; then",
+    ),
+)
+
+_CODEX_ASK_AGY_REPLACEMENTS: tuple[tuple[str, str], ...] = (
+    (
+        "Ask first if `QUESTION` is empty. Use `/codex:status` for readiness checks.",
+        "Ask first if `QUESTION` is empty. Step 1's `command -v codex && codex --version` preflight "
+        "is the AGY readiness check (`/codex:status` is Claude-only and not packaged on AGY).",
+    ),
+    (
+        "Invoke BARE with the literal `CODEX_ASK_DIR` path to match\n"
+        "`Bash(python3 -I ~/.claude/scripts/counter-model-receipt.py codex-ask-relay:*)`:",
+        "Invoke with the literal `CODEX_ASK_DIR` path printed by Step 2 "
+        "(each AGY `run_command` runs in a fresh shell, so `$ASK_DIR` does not persist across calls):",
+    ),
+    (
+        "If absent or pre-`codex-ask-relay` (recommend `/flow:repair`), run the fallback with `ASK_DIR`:",
+        "If absent or pre-`codex-ask-relay` (recommend `/flow:repair` (not available on AGY; refresh "
+        "`~/.claude/scripts/` via `scripts/flow-helpers-install.sh`)), run the fallback with literal `ASK_DIR`:",
+    ),
+    (
+        "Poll `$ASK_DIR/stream.jsonl` and `$ASK_DIR/stderr.txt` via `Read`; once `$ASK_DIR/exit`\n"
+        "is non-empty, run Step 3. Reduce latency with `-c model_reasoning_effort=high` and narrow `-C`.",
+        "Launch via AGY `run_command` with `WaitMsBeforeAsync` and `NotificationTimeoutSeconds` (#2057) "
+        "and wait for the reactive completion notification (do not poll in a loop); once `$ASK_DIR/exit` "
+        "is non-empty, run Step 3 with the literal `CODEX_ASK_DIR` path. Reduce latency with "
+        "`-c model_reasoning_effort=high` and narrow `-C`.",
+    ),
+    (
+        "- For repository edits, use `/codex:exec` or `/codex:auto`.",
+        "- `codex-ask` is read-only; delegated edit commands (`/codex:exec`, `/codex:auto`) are "
+        "Claude-side and not available on AGY.",
+    ),
+)
+
+_FLOW_RUNTIME_NOTE_PACKAGES = frozenset({"flow-auto", "flow-start", "flow-finish", "flow-merge"})
+_PACKAGE_REPLACEMENTS: dict[str, tuple[tuple[str, str], ...]] = {
+    "codex-ask": _CODEX_ASK_AGY_REPLACEMENTS,
+    "flow-auto": _FLOW_AUTO_AGY_REPLACEMENTS,
+    "flow-finish": _FLOW_FINISH_AGY_REPLACEMENTS,
+    "flow-merge": _FLOW_MERGE_AGY_REPLACEMENTS,
+}
 
 #: Packaged AGY command skills (#2056 starter + #2061 claude/* + #2078 cpp/* + #2109 codex/* & flow lifecycle).
 PACKAGED: dict[str, Packaged] = {
@@ -282,8 +448,9 @@ def _bounded_acknowledgement_errors(key: str, body: str, entry: Packaged, descri
                 f"{key}: Claude-only construct '{cname}' (description) exceeds its body-only AGY acknowledgement"
             )
         scrubbed = body
+        pattern_limit = 1 if cname in ("claude-tool-name", "claude-plugin-root") else 0
         for pat in patterns:
-            scrubbed = pat.sub(lambda m: " " * len(m.group(0)), scrubbed)
+            scrubbed = pat.sub(lambda m: " " * len(m.group(0)), scrubbed, count=pattern_limit)
         residual = CONSTRUCTS[cname].search(scrubbed)
         if residual is not None:
             line = body.count("\n", 0, residual.start()) + 1
@@ -293,16 +460,37 @@ def _bounded_acknowledgement_errors(key: str, body: str, entry: Packaged, descri
     return errors
 
 
-def _adapt_flow_auto_package(package: ExpectedPackage) -> ExpectedPackage:
+def _should_adapt_package(pkg_name: str, packaged: Mapping[str, Packaged]) -> bool:
+    key = pkg_name.replace("-", "/", 1)
+    if key not in packaged or key not in PACKAGED:
+        return False
+    return packaged[key] == PACKAGED[key]
+
+
+def _adapt_agy_package(package: ExpectedPackage) -> ExpectedPackage:
     member = package.members["SKILL.md"]
     text = member.content.decode("utf-8")
-    for source_anchor, agy_replacement in _FLOW_AUTO_AGY_REPLACEMENTS:
+    if package.name in _FLOW_RUNTIME_NOTE_PACKAGES:
+        if text.count(_PREAMBLE_ANCHOR) != 1:
+            raise AdapterError(f"{package.name} AGY preamble anchor missing or ambiguous", exit_code=4)
+        text = text.replace(_PREAMBLE_ANCHOR, _PREAMBLE_ANCHOR + _AGY_FLOW_RUNTIME_NOTE, 1)
+    for source_anchor, agy_replacement in _PACKAGE_REPLACEMENTS.get(package.name, ()):
         if text.count(source_anchor) != 1:
             raise AdapterError(
-                f"flow/auto AGY adaptation anchor missing or ambiguous: {source_anchor.splitlines()[0]}",
+                f"{package.name} AGY adaptation anchor missing or ambiguous: {source_anchor.splitlines()[0]}",
                 exit_code=4,
             )
         text = text.replace(source_anchor, agy_replacement, 1)
+    if package.name == "flow-auto":
+        rendered_body = text.split(_PREAMBLE_ANCHOR, 1)[1]
+        residual_tool = CONSTRUCTS["claude-tool-name"].search(rendered_body)
+        if residual_tool is not None:
+            raise AdapterError(
+                "AGY command packaging refused: flow/auto: Claude-only construct 'claude-tool-name' "
+                "survived AGY rendering",
+                exit_code=1,
+                state=State.UNMANAGED,
+            )
     return ExpectedPackage(
         package.name,
         package.canonical_source,
@@ -355,12 +543,10 @@ def build_commands(snapshot: Snapshot, revision: str, parser, *,
         )
     out: list[ExpectedPackage] = []
     for pkg in packages:
-        if (
-            pkg.name == "flow-auto"
-            and "flow/auto" in packaged
-            and (packaged["flow/auto"].acknowledged or {}).get("claude-tool-name") == _FLOW_AUTO_CAPABILITY_TABLE
+        if (pkg.name in _FLOW_RUNTIME_NOTE_PACKAGES or pkg.name in _PACKAGE_REPLACEMENTS) and _should_adapt_package(
+            pkg.name, packaged
         ):
-            pkg = _adapt_flow_auto_package(pkg)
+            pkg = _adapt_agy_package(pkg)
         out.append(pkg)
     return out
 
