@@ -166,7 +166,7 @@ if [ -d "$GIT_ROOT/docs/measurements/counter-model" ]; then
     [ -f "$CM_RECEIPT" ] || CM_RECEIPT="$HOME/.claude/scripts/counter-model-receipt.py"
     [ -f "$CM_RECEIPT" ] || CM_RECEIPT="${CLAUDE_PLUGIN_ROOT:+$CLAUDE_PLUGIN_ROOT/scripts/counter-model-receipt.py}"
 fi
-    if [ ! -f "$CM_RECEIPT" ] || ! "${CM_PYTHON:-python3}" "$CM_RECEIPT" review-patch --base "$BASE" > "$DIFF_FILE"; then
+    if [ -z "$CM_RECEIPT" ] || [ ! -f "$CM_RECEIPT" ] || ! "${CM_PYTHON:-python3}" "$CM_RECEIPT" review-patch --base "$BASE" > "$DIFF_FILE"; then
         echo "CODEX_REVIEW: blocked (commit the implementation checkpoint, then produce the canonical review patch)" >&2
         exit 1
     fi
@@ -515,7 +515,8 @@ if [ "${CM_RECEIPT+x}" != x ]; then
     [ -f "$CM_RECEIPT" ] || CM_RECEIPT="$HOME/.claude/scripts/counter-model-receipt.py"
     [ -f "$CM_RECEIPT" ] || CM_RECEIPT="${CLAUDE_PLUGIN_ROOT:+$CLAUDE_PLUGIN_ROOT/scripts/counter-model-receipt.py}"
 fi
-if ! CM_PYTHON=$(command -v "${CM_PYTHON:-python3}") \
+if [ -z "$CM_RECEIPT" ] || [ ! -f "$CM_RECEIPT" ] \
+    || ! CM_PYTHON=$(command -v "${CM_PYTHON:-python3}") \
     || ! REVIEW_KINDS=$("$CM_PYTHON" "$CM_RECEIPT" finding-kinds) || [ -z "$REVIEW_KINDS" ] \
     || ! [[ "$REVIEW_KINDS" =~ ^[a-z]+(-[a-z]+)*($'\n'[a-z]+(-[a-z]+)*)*$ ]]; then
     echo "CODEX_REVIEW: blocked (finding kinds unavailable)" >&2
@@ -674,7 +675,7 @@ fi
 # this document never called back into the fix. `rollout-model` is now the
 # one implementation both this document and `/codex:ask` call, so a second
 # fix is never needed for a third copy.
-if [ -f "$CM_RECEIPT" ]; then
+if [ -n "$CM_RECEIPT" ] && [ -f "$CM_RECEIPT" ]; then
     REVIEW_MODEL=$("${CM_PYTHON:-python3}" "$CM_RECEIPT" rollout-model \
         --exec-log "$STREAM" --sessions-dir "$CODEX_DIR/sessions" 2>/dev/null) \
         || REVIEW_MODEL=""

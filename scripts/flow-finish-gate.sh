@@ -814,6 +814,11 @@ cm_enrolment_evaluate() {
         CM_ENROLMENT_LINE="not-enrolled: this repository carries no counter-model receipts directory"
         return
     fi
+    if [[ -z "$CM_RECEIPT_HELPER" || ! -f "$CM_RECEIPT_HELPER" ]]; then
+        CM_ENROLMENT_STATE=unknown
+        CM_ENROLMENT_LINE="unknown: the receipt helper is missing, failed, or returned no declared enrolment answer"
+        return
+    fi
     [[ -n "$CM_BRANCH_OVERRIDE" ]] && _cm_args+=(--branch "$CM_BRANCH_OVERRIDE")
     _cm_answer=$(python3 "$CM_RECEIPT_HELPER" enrolment --root "$root" --mode "$MODE" "${_cm_args[@]}")
     _cm_code=$?
@@ -869,7 +874,7 @@ if [[ -z "${CM_RECEIPT_HELPER:-}" ]]; then
     CM_RECEIPT_HELPER="${_cm_self_dir}/counter-model-receipt.py"
     [[ -f "$CM_RECEIPT_HELPER" ]] || CM_RECEIPT_HELPER="$HOME/.claude/scripts/counter-model-receipt.py"
     [[ -f "$CM_RECEIPT_HELPER" ]] || CM_RECEIPT_HELPER="${CLAUDE_PLUGIN_ROOT:+$CLAUDE_PLUGIN_ROOT/scripts/counter-model-receipt.py}"
-    [[ -f "$CM_RECEIPT_HELPER" ]] || CM_RECEIPT_HELPER="$CPP_DIR/scripts/counter-model-receipt.py"
+    [[ -f "$CM_RECEIPT_HELPER" ]] || CM_RECEIPT_HELPER="${CPP_DIR:+$CPP_DIR/scripts/counter-model-receipt.py}"
 fi
 
 # `--plan check` IS THE SECOND /flow:check EXCLUSION (issue #1366), for the

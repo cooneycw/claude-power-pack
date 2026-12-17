@@ -1,6 +1,6 @@
 ---
 description: Delegate a read-only question to Codex and relay its answer - read-only by default, network opt-in on explicit request
-allowed-tools: Bash(codex:*), Bash(python3:*), Bash(mktemp:*), Bash(cat:*), Bash(tail:*), Bash(rm:*), Bash(test:*), Bash(command -v codex), Read
+allowed-tools: Bash(codex:*), Bash(python3 ~/.claude/scripts/counter-model-receipt.py:*), Bash(mktemp:*), Bash(cat:*), Bash(tail:*), Bash(rm:*), Bash(test:*), Bash(command -v codex), Read
 ---
 
 # Codex Ask: Delegate a Read-Only Question to Codex
@@ -82,16 +82,21 @@ While it runs (especially in background mode), `$STREAM` records Codex's progres
 ### Step 3: Relay the answer
 
 ```bash
+if [ -n "${STATUS:-}" ]; then
+    if [ -s "$STATUS" ]; then CODEX_EXIT=$(cat "$STATUS"); else CODEX_EXIT=1; fi
+elif [ "${CODEX_EXIT+x}" != x ]; then
+    CODEX_EXIT=1
+fi
 CODEX_DIR="${CODEX_HOME:-$HOME/.codex}"
 CM_RECEIPT=""
 for cand in "$HOME/.claude/scripts/counter-model-receipt.py" \
-    "${CLAUDE_PLUGIN_ROOT:+${CLAUDE_PLUGIN_ROOT}/scripts/counter-model-receipt.py}" \
-    "scripts/counter-model-receipt.py"; do
+    "${CLAUDE_PLUGIN_ROOT:+${CLAUDE_PLUGIN_ROOT}/scripts/counter-model-receipt.py}"; do
     if [ -n "$cand" ] && [ -f "$cand" ]; then
         CM_RECEIPT="$cand"
         break
     fi
 done
+THREAD_ID=$(sed -n 's/.*"type"[[:space:]]*:[[:space:]]*"thread\.started".*"thread_id"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$STREAM" | head -n 1)
 if [ -n "$CM_RECEIPT" ]; then
     MODEL=$(python3 "$CM_RECEIPT" rollout-model \
         --exec-log "$STREAM" --sessions-dir "$CODEX_DIR/sessions" 2>/dev/null) \
@@ -99,24 +104,21 @@ if [ -n "$CM_RECEIPT" ]; then
 else
     MODEL=""
 fi
-if [ "${CODEX_EXIT:-0}" -ne 0 ]; then
+if [ "$CODEX_EXIT" -ne 0 ]; then
     echo "ERROR: Codex exited ${CODEX_EXIT}" >&2
+    [ -n "${ERR:-}" ] && [ -f "${ERR:-}" ] && tail -n 20 "$ERR" >&2 || true
     tail -n 20 "$STREAM" >&2 || true
-    rm -f "$ANSWER" "$STREAM"
+    rm -f "$ANSWER" "$STREAM" ${ERR:+"$ERR"} ${STATUS:+"$STATUS"}
     exit "$CODEX_EXIT"
 fi
 echo "===== Codex (${MODEL:-model unverified}) answer ====="
 cat "$ANSWER"
-rm -f "$ANSWER" "$STREAM"
+rm -f "$ANSWER" "$STREAM" ${ERR:+"$ERR"} ${STATUS:+"$STATUS"}
 ```
 
-Then present Codex's answer to the user, **attributed to the resolved Codex model (`$MODEL`, or explicitly noting `model unverified` if lookup failed closed)** - do not silently pass it
-off as your own or guess a model name. Keep Codex's answer and any take of your own clearly separated. If the
-user asked you to compare or sanity-check it, add your own assessment in a labeled section
-after relaying Codex's answer verbatim.
+Then present Codex's answer to the user, **attributed to `$MODEL` (or noting `model unverified` if lookup failed closed)** - never pass it off as your own or guess a model. Keep Codex's answer and your own take separated.
 
-If `CODEX_EXIT` is non-zero, report the failure and the tail of `$STREAM` (and stderr); do not fabricate
-an answer.
+If `CODEX_EXIT` is non-zero, report the failure and stream/stderr tail; do not fabricate an answer.
 
 ## Options
 
@@ -157,8 +159,8 @@ Adjust the Step 2 command when the user asks for any of these:
   Attach images with `-i <FILE>`.
 - **Attach repo context inline:** include the relevant snippet / path in the QUESTION text;
   the read-only sandbox also lets Codex open files itself.
-- **Follow-up on the same thread:** continue the previous session with
-  `codex exec resume --last --json --sandbox read-only --color never -o "$ANSWER" "<follow-up>" < /dev/null > "$STREAM"`.
+- **Follow-up on the same thread:** pass the `$THREAD_ID` captured in Step 3 explicitly (never `--last`, which can pick another concurrent session, and keep `--sandbox`/`--color` before `resume`):
+  `codex exec --sandbox read-only --color never --skip-git-repo-check resume --json -o "$ANSWER" "$THREAD_ID" "<follow-up>" < /dev/null > "$STREAM"`.
 - **Let Codex reach the network (fetch repos, browse, curl):** read-only blocks network for
   the commands Codex runs. To allow it, escalate the sandbox - network access is bundled with
   write access in Codex, so there are two opt-in levels. **Only do this when the user explicitly
@@ -183,16 +185,17 @@ Adjust the Step 2 command when the user asks for any of these:
 Deep questions at `xhigh` over a real repo can take many minutes and will blow past a normal
 foreground command timeout. For anything non-trivial:
 
-- **Run it in the background** so it is not bound by the tool timeout, capturing the JSONL event
-  stream to `$STREAM` (for Step 3 `rollout-model` attribution) and stderr separately to `$ERR`:
+- **Run it in the background** so it is not bound by the tool timeout, capturing the JSONL
+  stream to `$STREAM`, stderr to `$ERR`, and exit status to `$STATUS`:
   ```bash
   ANSWER=$(mktemp /tmp/codex-ask.XXXXXX.txt)
   STREAM=$(mktemp /tmp/codex-ask.XXXXXX.jsonl)
   ERR=$(mktemp /tmp/codex-ask.XXXXXX.err)
-  codex exec --json --sandbox read-only --color never --skip-git-repo-check \
-      --output-last-message "$ANSWER" "$QUESTION" < /dev/null > "$STREAM" 2> "$ERR"   # launch in background (stdin EOF'd so it never blocks on stdin read)
+  STATUS=$(mktemp /tmp/codex-ask.XXXXXX.exit)
+  (codex exec --json --sandbox read-only --color never --skip-git-repo-check \
+      --output-last-message "$ANSWER" "$QUESTION" < /dev/null > "$STREAM" 2> "$ERR"; printf '%s\n' "$?" > "$STATUS")
   ```
-  Poll `tail -n 20 "$STREAM" "$ERR"` for progress; once it exits, run Step 3 to attribute `$MODEL` from `$STREAM`, relay `$ANSWER`, and `rm -f "$ANSWER" "$STREAM" "$ERR"`.
+  Poll `tail -n 20 "$STREAM" "$ERR"` for progress; once `$STATUS` is non-empty, run Step 3 (which reads `$STATUS`, attributes `$MODEL`, and cleans up all four temp files).
 - To keep latency tractable instead, lower effort with `-c model_reasoning_effort=high` (or
   `medium`) - faster, slightly less thorough than the `xhigh` default.
 - Scope tightly: target the smallest relevant dir with `-C`, and name the key files / paths in
