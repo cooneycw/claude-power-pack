@@ -83,7 +83,7 @@ wrong approach), STOP and report. Offer to re-prompt Gemma, escalate to
            --reviewer-session-id "$CLAUDE_CODE_SESSION_ID" \
            --scope full --review-base origin/main \
            --network unverified --local-credentials unknown \
-           --accepted <findings fixed> --rejected <n> --deferred <n>
+           --passes <n> --accepted <findings fixed> --rejected <n> --deferred <n>
        git add docs/measurements/counter-model/*.json
    fi
    ```

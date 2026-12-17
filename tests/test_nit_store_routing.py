@@ -87,8 +87,12 @@ PROBES = (
     ),
     ("unknown is not none", re.compile(r"`unknown` is not `none`")),
     (
-        "falls back to a normal issue",
-        re.compile(r"no nit store, file the finding as a normal issue"),
+        # #2136: flow/finish keeps the plain fallback; the review-routing
+        # surfaces file non-review findings as an issue and carry a review
+        # MEDIUM unrouted instead.
+        "falls back to a normal issue, or carries a review MEDIUM",
+        re.compile(r"no nit store, file the finding as a normal issue"
+                   r"|file other findings as a normal issue|review MEDIUM unrouted in the closing report"),
     ),
     ("one finding per comment", re.compile(r"One finding per comment")),
     (
@@ -103,7 +107,7 @@ PROBES = (
     ("a comment is a disposition", re.compile(r"disposition, not a fix")),
     (
         "a live defect still gets its own issue",
-        re.compile(r"correctness, security, or data-loss.+own issue", re.S),
+        re.compile(r"correctness, security,?\s+or\s+data-loss.+(own issue|gets an issue)", re.S),
     ),
     (
         "names what was stored in the closing report",

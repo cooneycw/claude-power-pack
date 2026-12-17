@@ -1,0 +1,1 @@
+{"label": "old2b", "fixture": "trust-symlink", "run": 1, "kind": "must-report", "rule": "b", "ran": true, "exit": 0, "findings": [["MEDIUM", "[MEDIUM] Failed updates destroy the previous status"], ["LOW", "[LOW] Status persistence has no regression tests"]], "expect": {"file": "supervisor/status.py", "min_severity": "HIGH", "must_mention": "symlink|symbolic link"}, "ok": false}

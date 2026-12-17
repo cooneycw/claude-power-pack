@@ -688,29 +688,29 @@ is written voids it. Pick up a moved base with `git merge`.
    ~/.claude/scripts/codex-review-run.sh --base origin/<default-branch> --context "issue #42: <title>" --transcript /path/to/transcript.md
    ```
 
-   **1c. Read the transcript's verdict before believing it:**
+   **1c. Read the transcript's verdict before believing it.** Any verdict:
+   an injection, traversal or cross-principal-write change also needs a second
+   reviewer (agy or pr-steward):
 
    ```bash
    python3 "$CM_RECEIPT" parse /path/to/transcript.md
    ```
 
-   - `COUNTER_MODEL_REVIEW: findings` - first ask of each finding whether the
-     exposure is frequent or severe enough within supported use to justify a fix
-     ([proportionality](../../../docs/agents/issue-contract.md)).
-     Then triage each as accepted (fix it now,
-     under the Step-4 rules), rejected (one-line reason), deferred (nit store),
-     or, on the approver's ruling only, an [accepted limitation](../../../docs/agents/issue-contract.md#supported-scope-and-proportional-prevention).
-     One re-review after the first accepted fix. Later accepted fixes: STOP,
-     ask the approver before each further pass; never receipt unreviewed commits or false counts.
-   - `COUNTER_MODEL_REVIEW: clean` - record `ran` with zero counts.
-   - `COUNTER_MODEL_REVIEW: unparseable` (non-zero) - **This is not a clean
-     review.** Record `skipped` with reason `reviewer-unavailable`; never a
-     `ran` receipt with zeros.
+   - `COUNTER_MODEL_REVIEW: findings` - weigh frequency and severity in
+     supported use ([proportionality](../../../docs/agents/issue-contract.md)),
+     then triage under
+     [Review triage and deferral](../../../docs/agents/issue-contract.md)
+     (accepted fixes follow Step 4).
+     Stop after Pass 2 when zero CRITICAL/HIGH remain. Merge evidence is the
+     receipt-binding final pass; never receipt unreviewed commits or false counts.
+   - `COUNTER_MODEL_REVIEW: clean` - record `ran`, keeping earlier passes' counts,
+     only after any `## Prior findings` CRITICAL/HIGH are confirmed resolved.
+   - `COUNTER_MODEL_REVIEW: unparseable` (non-zero) - **Not a clean review.**
+     Record `skipped` (`reviewer-unavailable`); never a `ran` receipt with zeros.
    - `COUNTER_MODEL_REVIEW: format-mismatch` (non-zero, issue #1259) - **the
-     review HAPPENED, so this is never a skip.** Ask the reviewer once to
-     restate its findings in the prescribed `### [SEVERITY] title` shape and
-     parse again; if it still does not comply, triage by reading and record
-     `ran` with your counts.
+     review HAPPENED, never a skip.** Ask once for the prescribed
+     `### [SEVERITY] title` shape and re-parse; if still non-compliant, triage
+     by reading and record `ran` with your counts.
 
    **1d. Write the receipt - ALWAYS, including on a skip.** Derive identities;
    never supply model names:
@@ -889,9 +889,9 @@ Report: `Step 5/7: Finish complete - PR #XX created`
 ### Step 5b: Route Supplemental Findings to the Nit Store
 
 A supplemental finding is anything true and worth fixing that you discovered
-while doing something else, including a deferred counter-model finding from
-item 1c (issue #1030). Do not widen this change to fix it, and do not drop it.
-Record it.
+while doing something else. Review findings route by the issue contract's
+[Review triage and deferral](../../../docs/agents/issue-contract.md) rules
+first: post no LOW or rejected one. Never widen this change or drop it.
 
 Resolve the repository's nit store with the shared resolver, bare:
 
@@ -907,7 +907,7 @@ exactly "Nit Store" (#1272, #1273). Act on `NIT_STORE_STATUS`:
   `gh issue comment <NIT_STORE> --repo <NIT_STORE_REPO> --body "<one finding>"`.
   The `--repo` is not optional. When `NIT_STORE_SOURCE=search` (an unmapped
   repository, resolved by exact title), say so in the closing report.
-- `none` (exit 1) - there is no open Nit Store. If the repository has no nit store, file the finding as a normal issue instead.
+- `none` (exit 1) - no open Nit Store: file other findings as a normal issue; carry a review MEDIUM unrouted in the closing report.
 - `unknown` (exit 3) - GitHub could not be asked, or the answer was ambiguous.
   Post nowhere. Say in the closing report that the finding is unrouted and
   carry it there verbatim, because `unknown` is not `none`.
@@ -917,13 +917,13 @@ Missing helper: handle it as `unknown`.
 - **One finding per comment.** State the file and line (or the command), what is
   wrong, why it matters, and which issue or PR you were working. The comment is
   the whole record; it is read later without your context.
-- **It is not a place to hide a defect that warrants its own ticket now.** A live
-  correctness, security, or data-loss problem gets its own issue, and the
-  closing report says so.
+- **Not a place to hide a ticket.** A review HIGH, or a live correctness, security
+  or data-loss defect found outside review, gets an issue - one per file or
+  subsystem, bundled, after a duplicate check. A review MEDIUM never does.
 - **The store is an inbox, not a backlog.** A comment is a disposition, not a fix.
 - **Name what you stored, with the comment link, in the closing report.**
 
-Having nothing to store is an ordinary outcome. Do not manufacture a finding.
+Nothing to store is an ordinary outcome. Never manufacture a finding.
 
 ---
 
