@@ -17,12 +17,13 @@ ROOT = Path(__file__).resolve().parents[1]
 pytestmark = pytest.mark.skipif(not (shutil.which("git") and shutil.which("tar")),
                                 reason="git and tar required for pinned source")
 
-#: Packaged AGY command skills (#2056 staged + #2061 claude/* + #2078 cpp/* + #2109 codex/code_review).
+#: Packaged AGY command skills (#2056 staged + #2061 claude/* + #2078 cpp/* + #2109 codex/* & flow lifecycle).
 RULED = {
     "claude/ask", "claude/code_review",
-    "codex/code_review",
+    "codex/ask", "codex/code_review",
     "cpp/init", "cpp/update",
-    "flow/check", "flow/cleanup", "flow/eli5", "flow/help", "flow/status", "flow/sync",
+    "flow/auto", "flow/check", "flow/cleanup", "flow/eli5", "flow/finish", "flow/help",
+    "flow/merge", "flow/start", "flow/status", "flow/sync",
     "github/issue-close", "github/issue-create", "github/issue-list", "github/issue-update",
     "github/issue-view", "project/next", "security/quick",
 }
@@ -72,12 +73,11 @@ def test_real_inventory_packages_exactly_the_ruled_set_and_declares_every_other_
     assert set(unavailable) == keys - RULED
     assert all(reason.strip() for reason in unavailable.values())
     # The commands that remain unavailable are each answered, not silently absent.
-    for key in ("flow/auto", "flow/start", "flow/finish", "flow/merge", "flow/register",
-                "flow/wave", "cpp/status", "codex/ask", "codex/exec", "codex/auto", "codex/status", "codex/help"):
+    for key in ("flow/register", "flow/wave", "flow/deploy", "flow/doctor", "flow/repair",
+                "cpp/status", "codex/exec", "codex/auto", "codex/status", "codex/help"):
         assert key in unavailable, key
-    for key in ("flow/auto", "flow/start", "flow/finish", "flow/merge"):
-        assert "#2115" in unavailable[key], key
-    assert "#2117" in unavailable["codex/ask"]
+    for key in ("codex/exec", "codex/auto", "codex/status", "codex/help"):
+        assert "codex/ask and codex/code_review" in unavailable[key], key
     assert "#2057" in unavailable["flow/register"]
     assert commands.MAPPINGS == {}  # nothing has been measured yet
 
@@ -127,25 +127,26 @@ def assert_preamble_lists_exactly(text: str, expected: set[str]) -> None:
 
 
 def test_every_generated_preamble_lists_exactly_the_ruled_skills():
-    """#2109 pass 3 LOW: the availability list each AGY skill shows is the narrowed set, so a
-    session is never routed to an excluded command such as codex-ask."""
+    """#2109: the availability list each AGY skill shows is the exact packaged set, including
+    codex-ask and flow-{auto,start,finish,merge}, while still refusing excluded skills such as codex-exec."""
     expected = {commands.skill_name(k) for k in RULED}
-    assert "codex-ask" not in expected
+    assert {"codex-ask", "flow-auto", "flow-start", "flow-finish", "flow-merge"} <= expected
+    assert "codex-exec" not in expected and "flow-register" not in expected
     packages = [p for p in build(head()).packages if p.canonical_source.startswith(commands.SOURCE_PREFIX)]
     assert packages
     for package in packages:
         assert_preamble_lists_exactly(package.members["SKILL.md"].content.decode(), expected)
-    # Known-bad: the same real preamble with codex-ask substituted must be refused.
+    # Known-bad: the same real preamble with excluded codex-exec substituted must be refused.
     text = packages[0].members["SKILL.md"].content.decode()
     assert "`codex-code_review`" in text, "precondition: the real list carries codex-code_review"
-    for bad in (text.replace("`codex-code_review`", "`codex-ask`"),
-                text.replace("`codex-code_review`", "`codex-code_review`, codex-ask"),
+    for bad in (text.replace("`codex-code_review`", "`codex-exec`"),
+                text.replace("`codex-code_review`", "`codex-code_review`, codex-exec"),
                 text.replace("`codex-code_review`", "`codex-code_review`, `codex-code_review`")):
         with pytest.raises(AssertionError):
             assert_preamble_lists_exactly(bad, expected)
     # A body example quoting the sentence is ignored either way: it neither breaks an intact
     # preamble nor stands in for a preamble whose own sentence was removed.
-    example = ("\n```\nCPP commands packaged for AGY: `codex-ask`. Every other CPP command is not available.\n"
+    example = ("\n```\nCPP commands packaged for AGY: `codex-exec`. Every other CPP command is not available.\n"
                "```\n")
     assert_preamble_lists_exactly(text + example, expected)
     sentence = _PACKAGED_LIST_RE.search(_preamble(text)).group(0)
@@ -287,10 +288,10 @@ def test_shared_updater_installs_command_skills_and_preserves_a_user_skill(tmp_p
     installed = home / ".gemini/config/skills"
     for key in RULED:
         assert (installed / commands.skill_name(key) / "SKILL.md").is_file(), key
-    assert not (installed / "flow-auto").exists()
     assert not (installed / "flow-register").exists()
+    assert not (installed / "flow-wave").exists()
     assert not (installed / "codex-auto").exists()
-    assert not (installed / "codex-ask").exists()
+    assert not (installed / "codex-exec").exists()
     assert neighbour.read_bytes() == b"---\nname: my-own-skill\ndescription: mine\n---\nmine\n"
     assert inspect(adapter, request).exit_code == 0
     edited = installed / "flow-status/SKILL.md"
@@ -388,9 +389,17 @@ def test_retained_description_is_scanned_but_discarded_frontmatter_is_not(tmp_pa
     assert "mcp__" not in text  # never shipped, so never a dependency
 
 
-def test_the_manifest_digest_covers_the_packaged_command_skill():
+@pytest.mark.parametrize("package_name", [
+    "codex-code_review",
+    "codex-ask",
+    "flow-auto",
+    "flow-start",
+    "flow-finish",
+    "flow-merge",
+])
+def test_the_manifest_digest_covers_the_packaged_command_skill(package_name):
     """#2109 final-head LOW: both installer sides share build_manifest_sha256, so it must itself
-    change when codex-code_review is dropped or its bytes change - otherwise an omission is invisible."""
+    change when any #2109 packaged command skill is dropped or its bytes change."""
     from dataclasses import replace
 
     from lib.host_update.models import ExpectedMember, build_manifest_sha256
@@ -398,8 +407,8 @@ def test_the_manifest_digest_covers_the_packaged_command_skill():
     built = build(head())
     packages = list(built.packages)
     assert built.manifest_sha256 == build_manifest_sha256(built.revision, packages), "precondition: real digest"
-    target = next(p for p in packages if p.name == "codex-code_review")
-    without = [p for p in packages if p.name != "codex-code_review"]
+    target = next(p for p in packages if p.name == package_name)
+    without = [p for p in packages if p.name != package_name]
     assert build_manifest_sha256(built.revision, without) != built.manifest_sha256
     skill = target.members["SKILL.md"]
     edited = replace(target, members={**target.members,
@@ -418,10 +427,56 @@ def test_wave_command_reasons_state_the_measured_capability_and_the_missing_mapp
         assert "no measured AGY equivalent" not in reason, reason
 
 
+def _assert_promoted_construct_sites_are_bounded(key: str, body: str) -> None:
+    """Guard against class-wide construct acknowledgements silently swallowing new unmapped uses."""
+    if key == "flow/auto":
+        tools = {m.group(0) for m in commands.CONSTRUCTS["claude-tool-name"].finditer(body)}
+        assert tools == {"WebFetch", "WebSearch"}, f"unexpected claude-tool-name in flow/auto: {tools}"
+        for line in body.splitlines():
+            if "WebFetch" in line or "WebSearch" in line:
+                assert "**Web**" in line and "available for live sources" in line, line
+    for line in body.splitlines():
+        if "CLAUDE_PLUGIN_ROOT" not in line:
+            continue
+        assert (
+            "${CLAUDE_PLUGIN_ROOT:+" in line
+            or '${CLAUDE_PLUGIN_ROOT:-/nonexistent}/scripts/gh-pr-merge.sh' in line
+        ), f"{key}: unguarded CLAUDE_PLUGIN_ROOT expansion: {line}"
+    if key in ("flow/auto", "flow/finish"):
+        assert "ANTIGRAVITY_CONVERSATION_ID" in body, f"{key}: missing AGY session flag alongside CLAUDE_CODE_SESSION_ID"
+    if key in ("flow/auto", "flow/start", "flow/merge"):
+        for paragraph in body.split("\n\n"):
+            if commands.CONSTRUCTS["native-worktree"].search(paragraph):
+                lowered = " ".join(paragraph.lower().split())
+                assert any(tok in lowered for tok in ("never", "do not", "cannot", "retired", "not configurable")), (
+                    f"{key}: native-worktree mention is not a retirement/prohibition note: {paragraph}"
+                )
+
+
+def test_promoted_commands_pin_exact_acknowledged_construct_sites():
+    """#2109: class-wide acknowledgements on the 5 promoted commands cannot mask a newly added
+    Claude-only tool call (e.g. TodoWrite) or an unguarded ${CLAUDE_PLUGIN_ROOT}/ expansion."""
+    for key in ("codex/ask", "flow/auto", "flow/start", "flow/finish", "flow/merge"):
+        assert key in commands.PACKAGED, key
+        _meta, body = commands.split_frontmatter((ROOT / f".claude/commands/{key}.md").read_text(encoding="utf-8"))
+        _assert_promoted_construct_sites_are_bounded(key, body)
+
+    auto_body = commands.split_frontmatter((ROOT / ".claude/commands/flow/auto.md").read_text(encoding="utf-8"))[1]
+    with pytest.raises(AssertionError, match="unexpected claude-tool-name"):
+        _assert_promoted_construct_sites_are_bounded("flow/auto", auto_body + "\nUse TodoWrite to track progress.\n")
+    with pytest.raises(AssertionError, match="unguarded CLAUDE_PLUGIN_ROOT"):
+        _assert_promoted_construct_sites_are_bounded(
+            "codex/ask",
+            '# Bad\npython3 "${CLAUDE_PLUGIN_ROOT}/scripts/counter-model-receipt.py"\n',
+        )
+    with pytest.raises(AssertionError, match="not a retirement/prohibition note"):
+        _assert_promoted_construct_sites_are_bounded("flow/start", "# Bad\nCall EnterWorktree now.\n")
+
+
 def test_flow_auto_and_finish_render_agy_review_and_receipt_instructions_and_override_inherited_claude_env(tmp_path):
-    """#2115 H2: generated flow-auto and flow-finish SKILL.md files include AGY review/receipt
-    instructions with --implementer-agy-conversation-id, and that flag selects AGY over inherited
-    CLAUDE_CODE_SESSION_ID in counter-model-receipt.py write."""
+    """#2115 H2 + #2109: real commands.PACKAGED builds flow-auto and flow-finish SKILL.md files with
+    AGY review/receipt instructions (--implementer-agy-conversation-id), and that flag selects AGY over
+    inherited CLAUDE_CODE_SESSION_ID in counter-model-receipt.py write."""
     import json
     import os
     import sys
@@ -434,26 +489,12 @@ def test_flow_auto_and_finish_render_agy_review_and_receipt_instructions_and_ove
     }
     rev = source(tmp_path / "wt-src", wt_files)
     snap = Snapshot(rev)
-    ack = {
-        "native-worktree": "git worktree lane is default",
-        "claude-tool-name": "cross-harness equivalent",
-        "claude-session-id": "harness-specific implementer flags documented inline",
-        "claude-plugin-root": "second fallback link only",
-    }
-    packaged = {
-        **commands.PACKAGED,
-        "flow/auto": Packaged(ack),
-        "flow/finish": Packaged({"claude-session-id": ack["claude-session-id"],
-                                 "claude-plugin-root": ack["claude-plugin-root"]}),
-    }
-    unavailable = {k: v for k, v in commands.UNAVAILABLE.items() if k not in ("flow/auto", "flow/finish")}
     built_pkgs = {
         p.name: p.members["SKILL.md"].content.decode("utf-8")
-        for p in commands.build_commands(
-            snap, rev.commit, link_parser(snap),
-            packaged=packaged, unavailable=unavailable, families=commands.FAMILY_UNAVAILABLE,
-        )
+        for p in commands.build_commands(snap, rev.commit, link_parser(snap))
     }
+    for required_pkg in ("codex-ask", "flow-auto", "flow-start", "flow-finish", "flow-merge"):
+        assert required_pkg in built_pkgs, required_pkg
 
     auto_skill = built_pkgs["flow-auto"]
     finish_skill = built_pkgs["flow-finish"]

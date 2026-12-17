@@ -64,8 +64,11 @@ PROFILE = HarnessProfile(
     mappings=MAPPINGS,
 )
 
-_FALLBACK_ROOT = ("Only the second link of the missing-helper fallback chain; the host "
-                  "`~/.claude/scripts/` path is tried first, and an unset variable skips this link.")
+_FALLBACK_ROOT = (
+    "Only the second link of the missing-helper fallback chain; the host `~/.claude/scripts/` "
+    "path is tried first, and an unset variable either skips this link (`:+`) or fails `-x` on "
+    "`/nonexistent/...` and falls through to the CPP checkout."
+)
 _CPP_CROSS_HARNESS_PROMPT = (
     "Interactive confirmations adapt to the host harness's native prompt or plain-text user confirmation."
 )
@@ -73,13 +76,26 @@ _CPP_CLAUDE_SECTION_SCOPED = (
     "Claude-specific settings, hook, tool, or MCP checks are scoped to optional Claude sections; "
     "cross-harness installs and updates run through scripts/cpp-host-update.py and scripts/mcp-drift.py."
 )
-_AGY_IDENTITY = ("The shared flow helpers (flow-preflight --harness auto, flow-worktree-claim.sh, "
-                 "flow-plan-record.py run_identity) do not recognise an AGY session yet; #2115.")
+_HARNESS_SESSION_ID = (
+    "Paired inline with `ANTIGRAVITY_CONVERSATION_ID` (`--implementer-agy-conversation-id`) and "
+    "`CODEX_THREAD_ID`; AGY sessions select the explicit AGY flag rather than `CLAUDE_CODE_SESSION_ID`."
+)
+_RETIRED_NATIVE_WORKTREE = (
+    "Prohibition/retirement note only (ADR 0003, #627): every worktree enters and cleans up on the "
+    "git-worktree lane (`flow-start-resolve.sh`, `cd`, `worktree-remove.sh`), never calling "
+    "`EnterWorktree` or `ExitWorktree`."
+)
+_FLOW_AUTO_CAPABILITY_TABLE = (
+    "Descriptive #783 capability-matrix row contrasting live host sessions with offline delegated "
+    "drivers (naming Claude's WebFetch/WebSearch examples); no step invokes those tools by name, "
+    "and AGY sessions use their native web/search tools when live sources are needed."
+)
 
-#: Packaged AGY command skills (#2056 starter + #2061 claude/* + #2078 cpp/* + #2109 codex/code_review).
+#: Packaged AGY command skills (#2056 starter + #2061 claude/* + #2078 cpp/* + #2109 codex/* & flow lifecycle).
 PACKAGED: dict[str, Packaged] = {
     "claude/ask": Packaged(),
     "claude/code_review": Packaged(),
+    "codex/ask": Packaged({"claude-plugin-root": _FALLBACK_ROOT}),
     "codex/code_review": Packaged(),
     "cpp/init": Packaged({
         "ask-user-question": _CPP_CROSS_HARNESS_PROMPT,
@@ -93,10 +109,25 @@ PACKAGED: dict[str, Packaged] = {
         "claude-hook-event": _CPP_CLAUDE_SECTION_SCOPED,
         "claude-settings": _CPP_CLAUDE_SECTION_SCOPED,
     }),
+    "flow/auto": Packaged({
+        "claude-plugin-root": _FALLBACK_ROOT,
+        "claude-session-id": _HARNESS_SESSION_ID,
+        "claude-tool-name": _FLOW_AUTO_CAPABILITY_TABLE,
+        "native-worktree": _RETIRED_NATIVE_WORKTREE,
+    }),
     "flow/check": Packaged({"claude-plugin-root": _FALLBACK_ROOT}),
     "flow/cleanup": Packaged(),
     "flow/eli5": Packaged(),
+    "flow/finish": Packaged({
+        "claude-plugin-root": _FALLBACK_ROOT,
+        "claude-session-id": _HARNESS_SESSION_ID,
+    }),
     "flow/help": Packaged(),
+    "flow/merge": Packaged({
+        "claude-plugin-root": _FALLBACK_ROOT,
+        "native-worktree": _RETIRED_NATIVE_WORKTREE,
+    }),
+    "flow/start": Packaged({"native-worktree": _RETIRED_NATIVE_WORKTREE}),
     "flow/status": Packaged(),
     "flow/sync": Packaged(),
     "github/issue-close": Packaged(),
@@ -110,12 +141,6 @@ PACKAGED: dict[str, Packaged] = {
 
 #: Per-command reasons. They take precedence over FAMILY_UNAVAILABLE.
 UNAVAILABLE: dict[str, Unavailable] = {
-    "codex/ask": Unavailable("The procedure cannot attribute its answering model (no --json stream for "
-                             "rollout-model) and its CLAUDE_PLUGIN_ROOT fallback expands when unset; #2117."),
-    "flow/auto": Unavailable(_AGY_IDENTITY),
-    "flow/finish": Unavailable(_AGY_IDENTITY),
-    "flow/start": Unavailable(_AGY_IDENTITY),
-    "flow/merge": Unavailable(_AGY_IDENTITY),
     "flow/register": Unavailable("Wave registration uses SendMessage, Monitor, run_in_background and "
                                  "/clear; #2057 measured AGY messaging and background run_command, but no "
                                  "approved AGY mapping of the wave procedure exists yet."),
@@ -139,8 +164,8 @@ FAMILY_UNAVAILABLE: dict[str, str] = {
 }
 FAMILY_UNAVAILABLE.update({
     "agy": "Orchestrates the agy CLI from another harness; circular inside AGY.",
-    "codex": "Delegated Codex execution/status/help commands remain Claude-side; only codex/code_review "
-             "is packaged on AGY.",
+    "codex": "Delegated Codex execution/status/help commands remain Claude-side; only codex/ask and "
+             "codex/code_review are packaged on AGY.",
     "copilot": "Claude-side Copilot orchestration; not an AGY workflow.",
     "qwen": "Claude-supervised local-model lane; not an AGY workflow.",
     "gemma": "Claude-supervised local-model lane; not an AGY workflow.",
