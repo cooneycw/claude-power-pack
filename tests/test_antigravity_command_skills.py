@@ -460,7 +460,11 @@ def test_flow_auto_and_finish_render_agy_review_and_receipt_instructions_and_ove
     assert "Claude sessions only" not in auto_skill
     assert "Claude or AGY sessions" in auto_skill
     assert '--implementer-agy-conversation-id "$ANTIGRAVITY_CONVERSATION_ID"' in auto_skill
-    assert 'if [ -n "${ANTIGRAVITY_CONVERSATION_ID:-}" ]; then IMPL=(--implementer-agy-conversation-id "$ANTIGRAVITY_CONVERSATION_ID")' in auto_skill
+    expected_selector = (
+        'if [ -n "${ANTIGRAVITY_CONVERSATION_ID:-}" ]; then '
+        'IMPL=(--implementer-agy-conversation-id "$ANTIGRAVITY_CONVERSATION_ID")'
+    )
+    assert expected_selector in auto_skill
     assert '"${IMPL[@]}"' in auto_skill
     assert "codex-review-run.sh" in finish_skill
     assert '--implementer-agy-conversation-id "$ANTIGRAVITY_CONVERSATION_ID"' in finish_skill
@@ -484,24 +488,24 @@ def test_flow_auto_and_finish_render_agy_review_and_receipt_instructions_and_ove
     conv_id = "1c5f7992-a5cf-4c87-9df7-b8522de5e371"
     logs = brain / conv_id / ".system_generated" / "logs"
     logs.mkdir(parents=True)
-    (logs / "transcript_full.jsonl").write_text(
-        json.dumps({"type": "PLANNER_RESPONSE", "source": "MODEL", "status": "DONE", "model": "gemini-4-carbon"}) + "\n",
-        encoding="utf-8",
-    )
+    agy_rec = {"type": "PLANNER_RESPONSE", "source": "MODEL", "status": "DONE", "model": "gemini-4-carbon"}
+    (logs / "transcript_full.jsonl").write_text(json.dumps(agy_rec) + "\n", encoding="utf-8")
     claude_proj = tmp_path / "claude-projects" / "proj"
     claude_proj.mkdir(parents=True)
-    (claude_proj / "inherited-claude.jsonl").write_text(
-        json.dumps({"type": "assistant", "message": {"role": "assistant", "model": "claude-opus-4-6", "content": []}}) + "\n",
-        encoding="utf-8",
-    )
+    claude_rec = {"type": "assistant", "message": {"role": "assistant", "model": "claude-opus-4-6", "content": []}}
+    (claude_proj / "inherited-claude.jsonl").write_text(json.dumps(claude_rec) + "\n", encoding="utf-8")
     codex_sessions = tmp_path / "codex-sessions" / "2026" / "12" / "17"
     codex_sessions.mkdir(parents=True)
+    clean_findings = "## Findings\n\nNone - no defects found.\n"
     (codex_sessions / "rollout-rev-2115.jsonl").write_text(
         "\n".join([
             json.dumps({"type": "session_meta", "payload": {"id": "rev-2115"}}),
             json.dumps({"type": "turn_context", "payload": {"model": "gpt-6.3-astra"}}),
             json.dumps({"type": "response_item", "payload": {"role": "user", "content": patch_bytes}}),
-            json.dumps({"type": "response_item", "payload": {"role": "assistant", "content": [{"type": "output_text", "text": "## Findings\n\nNone - no defects found.\n"}]}}),
+            json.dumps({
+                "type": "response_item",
+                "payload": {"role": "assistant", "content": [{"type": "output_text", "text": clean_findings}]},
+            }),
         ]) + "\n",
         encoding="utf-8",
     )
@@ -509,7 +513,7 @@ def test_flow_auto_and_finish_render_agy_review_and_receipt_instructions_and_ove
     exec_log.write_text(
         "\n".join([
             json.dumps({"type": "thread.started", "thread_id": "rev-2115"}),
-            json.dumps({"type": "item.completed", "item": {"type": "agent_message", "text": "## Findings\n\nNone - no defects found.\n"}}),
+            json.dumps({"type": "item.completed", "item": {"type": "agent_message", "text": clean_findings}}),
         ]) + "\n",
         encoding="utf-8",
     )
