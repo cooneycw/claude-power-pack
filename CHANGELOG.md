@@ -2,6 +2,78 @@
 
 ## [Unreleased]
 
+## [16.0.1] - 2026-12-16
+
+Six delivery PRs since v16.0.0 (`#2118`, `#2119`, `#2121`, `#2126`, `#2132`,
+`#2134`). No required action for existing installs: re-run `/cpp:update`
+(or `cpp-host-update.py refresh`) to pick up the changed helpers.
+
+### Added
+
+- **`/cpp:init` installs Antigravity and gains a Copilot capability** (#2111,
+  PR #2134).
+  - **Probe:** a new probe, `scripts/cpp-harness-probe.py`, detects each
+    harness CLI by name on the caller's PATH. Its `classify` subcommand is the
+    one verdict grammar that the wizard, the receipt writer and the #1894
+    walkthrough all use.
+  - **Steps and presets:** new steps `agy-cli`, `agy-status`,
+    `copilot-gateway` and `copilot-status`, and presets 8 (Antigravity) and 9
+    (Copilot).
+  - **Absent harnesses:** an absent `agy` or Copilot gateway is a supported
+    install. The receipt writer runs the probe itself before it accepts an
+    `absent` claim.
+  - **No gateway contact:** `/cpp:init` never contacts a Copilot gateway. It
+    records `copilot-status` skipped and points to `/copilot:status`.
+  - **Known limitations,** tracked separately: #2128 (probe-grammar
+    hardening), #2129 (test isolation), #2130 (an invalid existing
+    `settings.local.json` is accepted) and #2131 (Step 7's offered status
+    steps).
+- **`codex-code_review` packaged as an Antigravity command skill** (#2109,
+  PR #2121). `/codex:ask` and the `/flow:{auto,start,finish,merge}` family stay
+  unavailable on AGY, with their reasons named (#2117, #2115).
+
+### Fixed
+
+- **claude-run accepts `rate_limit_event` frames** (#2105, PR #2118). The
+  stream-json parser accepts the frame claude 2.1.322 emits between the
+  assistant and result frames, under a strict shape allowlist. Any other text
+  or event type is still refused.
+- **`cpp-host-update` source git bound sized from measurement** (#2108,
+  PR #2119). The private source snapshot's git calls no longer hit a hard 10 s
+  limit under load. Measured: 34 of 48 seed refreshes timed out at 10 s under
+  2x oversubscription, and 48 of 48 passed with the limit lifted under the same load.
+- **An empty or whitespace-only `~/.gemini/config/mcp_config.json` means no
+  MCP configured** (#2112, PR #2126). agy creates that 0-byte file on first
+  use. `mcp-drift.py --antigravity` no longer reports it as invalid JSON, and a
+  CPP merge into it writes at most mode 0600. Known limitation: #2125 (a
+  concurrent agy write during a CPP merge).
+- **flow-wave mailbox test race** (#2107, PR #2132). The daemon stand-in test
+  waits, with a bound, for its child to exec before reading its argv. This
+  removes the `['bash'] == ['sleep']` and `[] == ['sleep']` failures on loaded
+  runners. The change is test-only.
+
+### Known limitations
+
+- #2125: a concurrent agy write to `mcp_config.json` during a CPP merge can be
+  overwritten (the CPP lock serialises cooperating writers only).
+- #2128: the probe verdict grammar does not count a marker line written
+  without its space, Bash command substitution drops NUL bytes before
+  `classify`, and a name-only Copilot detection reads "configured".
+- #2129: some harness-probe tests cannot fail for the reason they name.
+- #2130: `/cpp:init`'s permission-profile step accepts an existing invalid
+  `settings.local.json`.
+- #2131: Step 7's offered steps depend on the status rows it observed.
+
+### Follow-ups
+
+- #2124: receipt-driven shared-HOME drift selection for `/cpp:status`
+  (narrowed out of #2111).
+- #2127: optional Copilot gateway status auto-probe in `/cpp:init` (narrowed
+  out of #2111).
+- #2133: the `gh-pr-merge-coordination` negative control's `good-held` case
+  depends on undeclared host state (reads BAD on a host with a configured
+  kyle-lock client).
+
 ## [16.0.0] - 2026-12-15
 
 ### Required action for finish-gate consumers

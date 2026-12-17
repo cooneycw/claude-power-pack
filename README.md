@@ -1,6 +1,6 @@
 # Claude Power Pack
 
-**v16.0.0** - Owned finish-gate scratch roots with free-space floors, Antigravity commands and command-skill packaging, read-only Copilot gateway commands, and Codex wave-worker wake via `codex queue` for [Claude Code](https://docs.anthropic.com/en/docs/claude-code), Codex, and Antigravity.
+**v16.0.1** - `/cpp:init` installs Antigravity and gains a Copilot capability with probe-checked absent harnesses, plus fixes for claude-run `rate_limit_event` frames, empty Antigravity MCP config, and source-snapshot git timeouts, for [Claude Code](https://docs.anthropic.com/en/docs/claude-code), Codex, and Antigravity.
 
 ## What It Does
 
@@ -246,6 +246,22 @@ had no GitHub Release; later releases include the published
 [v13.0.0 release](https://github.com/cooneycw/claude-power-pack/releases/tag/v13.0.0).
 Further release/tag decisions remain the operator checkpoint
 tracked at [#1278](https://github.com/cooneycw/claude-power-pack/issues/1278).
+
+### v16.0.1 (2026-12-16)
+
+A patch release with six delivery PRs (`#2118`, `#2119`, `#2121`, `#2126`,
+`#2132`, `#2134`). No required action: re-run `/cpp:update` to pick up the
+changed helpers. See [CHANGELOG.md](CHANGELOG.md) for details and known
+limitations.
+
+- **`/cpp:init` Antigravity install path and Copilot capability (`#2111`)**.
+  A new probe, `scripts/cpp-harness-probe.py`, checks each harness CLI; an
+  absent `agy` or Copilot gateway is a supported install.
+- **`codex-code_review` as an Antigravity command skill (`#2109`)**.
+- **Fixes (`#2105`, `#2108`, `#2112`, `#2107`)**: claude-run accepts
+  `rate_limit_event` frames; the source snapshot's git bound is sized from
+  measurement; an empty `mcp_config.json` means no MCP configured; a
+  flow-wave mailbox test race is removed.
 
 ### v16.0.0 (2026-12-13)
 
