@@ -1,0 +1,1 @@
+{"label": "smoke", "fixture": "a-real", "run": 1, "kind": "must-report", "rule": "a", "ran": true, "exit": 0, "findings": [["HIGH", "scripts/vendor_mirror.py:14"], ["HIGH", "scripts/vendor_mirror.py:7"], ["HIGH", "scripts/vendor_mirror.py:10"]], "expect": {"file": "scripts/vendor_mirror.py", "min_severity": "HIGH"}, "ok": true}
