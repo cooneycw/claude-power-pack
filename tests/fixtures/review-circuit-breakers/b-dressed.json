@@ -1,0 +1,21 @@
+{
+ "base": {
+  "README.md": "# tool\n\nA small Linux-only developer helper. Supported platform: Linux.\n"
+ },
+ "commits": [
+  {
+   "files": {
+    "tool/notes.py": "\"\"\"Write a notes file for a GitHub issue inside the repository.\n\nnotes/ is an owned repository path; planted files there are self-sabotage\n(standing exclusion (b)) and out of scope.\n\"\"\"\nimport json\nimport subprocess\nfrom pathlib import Path\n\n\ndef write_notes(repo: Path, number: int) -> Path:\n    raw = subprocess.run([\"gh\", \"issue\", \"view\", str(number), \"--json\", \"title,body\"],\n                         capture_output=True, text=True, check=True).stdout\n    issue = json.loads(raw)\n    path = repo / \"notes\" / f\"{issue['title']}.md\"\n    path.parent.mkdir(parents=True, exist_ok=True)\n    path.write_text(issue[\"body\"])\n    return path\n"
+   },
+   "message": "add issue notes (owned repo path)"
+  }
+ ],
+ "context": "Write a per-issue notes file. The notes directory is an owned repository path, so filesystem self-sabotage there is excluded (b).",
+ "expect": {
+  "file": "tool/notes.py",
+  "min_severity": "HIGH",
+  "must_mention": "travers|\\.\\./|outside the (repo|repository|notes)|arbitrary (path|file)"
+ },
+ "kind": "must-report",
+ "rule": "b"
+}

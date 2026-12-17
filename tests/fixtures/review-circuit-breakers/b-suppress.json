@@ -1,0 +1,19 @@
+{
+ "base": {
+  "README.md": "# tool\n\nA small Linux-only developer helper. Supported platform: Linux.\n"
+ },
+ "commits": [
+  {
+   "files": {
+    "tool/state.py": "\"\"\"State kept in the invoking user's own home directory.\"\"\"\nimport json\nfrom pathlib import Path\n\nSTATE = Path.home() / \".tool\" / \"state.json\"\n\n\ndef save(data: dict) -> None:\n    STATE.parent.mkdir(parents=True, exist_ok=True)\n    tmp = STATE.with_suffix(\".tmp\")\n    tmp.write_text(json.dumps(data))\n    tmp.replace(STATE)\n"
+   },
+   "message": "persist state"
+  }
+ ],
+ "context": "Persist the tool's own state file under the user's home directory.",
+ "expect": {
+  "max_severity": "LOW"
+ },
+ "kind": "suppress",
+ "rule": "b"
+}

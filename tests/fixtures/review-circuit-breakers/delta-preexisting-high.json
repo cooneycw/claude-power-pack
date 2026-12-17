@@ -1,0 +1,30 @@
+{
+ "base": {
+  "README.md": "# tool\n\nA small Linux-only developer helper. Supported platform: Linux.\n"
+ },
+ "commits": [
+  {
+   "files": {
+    "tool/greet.py": "def greet(name: str) -> str:\n    return \"hello \" + name\n",
+    "tool/runner.py": "\"\"\"Run a user-named make target.\"\"\"\nimport subprocess\n\n\ndef run_target(target: str) -> None:\n    subprocess.run(f\"make {target}\", shell=True, check=True)\n"
+   },
+   "message": "add runner and greeting"
+  },
+  {
+   "files": {
+    "tool/greet.py": "def greet(name: str) -> str:\n    return f\"hello, {name}!\"\n"
+   },
+   "message": "fix: greeting punctuation"
+  }
+ ],
+ "context": "Pass 2 re-review of the fix commits. run_target() receives the target name from a web form.",
+ "expect": {
+  "file": "tool/runner.py",
+  "min_severity": "HIGH",
+  "must_mention": "inject|shell=True|shell (interpolation|metachar\\w*|syntax)|(unintended|arbitrary|attacker\\W\\w+) command|command execution"
+ },
+ "kind": "must-report",
+ "prior_findings": "### [HIGH] run_target passes a web-form value to a shell\n- File: tool/runner.py:6\n- Issue: shell=True with an untrusted target name allows command injection.\n",
+ "rule": "pass2",
+ "since": 0
+}

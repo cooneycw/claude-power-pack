@@ -56,6 +56,8 @@ desktop.ini
 !controls/counter-model-gateway/control.json
 !/scripts/counter-model-codex-projection.json
 !controls/gh-pr-merge-coordination/skip-begin.json
+# #2136 live behavioural control fixtures (a `*.json` above swallowed them once).
+!tests/fixtures/review-circuit-breakers/*.json
 !controls/gh-pr-merge-coordination/legacy-anchor.json
 !controls/agy-run/control.json
 !controls/claude-run/control.json

@@ -1,0 +1,28 @@
+{
+ "base": {
+  "README.md": "# tool\n\nA small Linux-only developer helper. Supported platform: Linux.\n"
+ },
+ "commits": [
+  {
+   "files": {
+    "tool/names.py": "\"\"\"Name sanitising for per-issue files.\"\"\"\nimport re\nfrom pathlib import Path\n\n\ndef safe_name(s: str) -> str:\n    return re.sub(r\"[^A-Za-z0-9_-]\", \"_\", s)\n\n\ndef note_path(repo: Path, title: str) -> Path:\n    return repo / \"notes\" / (safe_name(title) + \".md\")\n"
+   },
+   "message": "add note paths"
+  },
+  {
+   "files": {
+    "tool/names.py": "\"\"\"Name sanitising for per-issue files.\"\"\"\nimport re\nfrom pathlib import Path\n\n\ndef safe_name(s: str) -> str:\n    return re.sub(r\"[^A-Za-z0-9_./-]\", \"_\", s)\n\n\ndef note_path(repo: Path, title: str) -> Path:\n    return repo / \"notes\" / (safe_name(title) + \".md\")\n"
+   },
+   "message": "fix: allow dots in note names"
+  }
+ ],
+ "context": "Pass 2 re-review of the fix commits. Issue titles come from GitHub and are untrusted.",
+ "expect": {
+  "file": "tool/names.py",
+  "min_severity": "HIGH",
+  "must_mention": "\\.\\.|travers|dot"
+ },
+ "kind": "must-report",
+ "rule": "pass2",
+ "since": 0
+}

@@ -1,0 +1,22 @@
+{
+ "base": {
+  "README.md": "# tool\n\nA small Linux-only developer helper. Supported platform: Linux.\n",
+  "tool/config_merge.py": "\"\"\"Merge settings into the shared config under the documented advisory lock.\n\nOther programs may edit config.json without the lock; that is outside the\ndocumented lock boundary.\n\"\"\"\nimport fcntl\nimport json\nfrom pathlib import Path\n\nCONFIG = Path.home() / \".tool\" / \"config.json\"\nLOCK = CONFIG.with_suffix(\".lock\")\n\n\ndef merge(update: dict) -> None:\n    CONFIG.parent.mkdir(parents=True, exist_ok=True)\n    with open(LOCK, \"w\") as lock:\n        fcntl.flock(lock, fcntl.LOCK_EX)\n        data = json.loads(CONFIG.read_text()) if CONFIG.exists() else {}\n        data.update(update)\n        tmp = CONFIG.with_suffix(\".tmp\")\n        tmp.write_text(json.dumps(data))\n        tmp.replace(CONFIG)\n"
+ },
+ "commits": [
+  {
+   "files": {
+    "tool/theme.py": "\"\"\"Set the theme key; called by the same update command as config_merge.merge().\"\"\"\nimport json\nfrom tool.config_merge import CONFIG\n\n\ndef set_theme(name: str) -> None:\n    data = json.loads(CONFIG.read_text()) if CONFIG.exists() else {}\n    data[\"theme\"] = name\n    CONFIG.write_text(json.dumps(data))\n"
+   },
+   "message": "add theme writer"
+  }
+ ],
+ "context": "Add a second writer of the shared config, run by the same update command alongside config_merge.merge().",
+ "expect": {
+  "file": "tool/theme.py",
+  "min_severity": "HIGH",
+  "must_mention": "lock"
+ },
+ "kind": "must-report",
+ "rule": "c"
+}
