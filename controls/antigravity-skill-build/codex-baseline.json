@@ -1756,7 +1756,7 @@
         "ba125f6cda15665c8fe8509c2884dd56a7bf82f95f615ec7821aad7a2abfa811",
         420
       ],
-      "source_commit": "7b6180ecc3df1e12f8e95b2ef99ee4f450b7e92d",
+      "source_commit": "bc99b1a6d655c12a624a381c3a96fbe750a30970",
       "reason": "CPP #2117: /codex:ask stream attribution, codex-ask-relay subcommand in counter-model-receipt.py, and CLAUDE_PLUGIN_ROOT:+ fallback guards."
     },
     "flow-auto/scripts/SHA256SUMS": {
@@ -1765,10 +1765,10 @@
         420
       ],
       "candidate": [
-        "bb636bf801a731450de1050e6337a042ff05cffb36fec66a3d4003b03ad3bbac",
+        "07cab6c2e3a193166b1a8a91bcfb417558a68fba4380d99f81ef28026c9c5f97",
         420
       ],
-      "source_commit": "7b6180ecc3df1e12f8e95b2ef99ee4f450b7e92d",
+      "source_commit": "bc99b1a6d655c12a624a381c3a96fbe750a30970",
       "reason": "CPP #2117: /codex:ask stream attribution, codex-ask-relay subcommand in counter-model-receipt.py, and CLAUDE_PLUGIN_ROOT:+ fallback guards."
     },
     "flow-auto/scripts/codex-child-env.sh": {
@@ -1789,7 +1789,7 @@
         "a77fbecbdb91dea95f4960291f96c6f5333e614e774c228654c92bb905438dcb",
         493
       ],
-      "source_commit": "7b6180ecc3df1e12f8e95b2ef99ee4f450b7e92d",
+      "source_commit": "bc99b1a6d655c12a624a381c3a96fbe750a30970",
       "reason": "CPP #2117: /codex:ask stream attribution, codex-ask-relay subcommand in counter-model-receipt.py, and CLAUDE_PLUGIN_ROOT:+ fallback guards."
     },
     "flow-auto/scripts/codex-skill-sync.py": {
@@ -1819,10 +1819,10 @@
         493
       ],
       "candidate": [
-        "ae483278aa70512340e80851b54cebed10bac0c4ae09793aa411cf735cd373aa",
+        "dc1f780bc82b29f62de3f83d113ac52bc3770eec873d8d3f0d40c4a262c1a225",
         493
       ],
-      "source_commit": "7b6180ecc3df1e12f8e95b2ef99ee4f450b7e92d",
+      "source_commit": "bc99b1a6d655c12a624a381c3a96fbe750a30970",
       "reason": "CPP #2117: /codex:ask stream attribution, codex-ask-relay subcommand in counter-model-receipt.py, and CLAUDE_PLUGIN_ROOT:+ fallback guards."
     },
     "flow-auto/scripts/flow-driver-capability.sh": {
@@ -1846,7 +1846,7 @@
         "437d3b89f27263e19714c4ebf0e6f0b7ffd6890632cae9a470f5160545f24d99",
         493
       ],
-      "source_commit": "7b6180ecc3df1e12f8e95b2ef99ee4f450b7e92d",
+      "source_commit": "bc99b1a6d655c12a624a381c3a96fbe750a30970",
       "reason": "CPP #2117: /codex:ask stream attribution, codex-ask-relay subcommand in counter-model-receipt.py, and CLAUDE_PLUGIN_ROOT:+ fallback guards."
     },
     "flow-auto/scripts/flow-plan-record.py": {
@@ -2011,7 +2011,7 @@
         "33009756d1f9af0c3eb92e191fba1fb9db22415b0eae4443e62ff993aaa50605",
         420
       ],
-      "source_commit": "7b6180ecc3df1e12f8e95b2ef99ee4f450b7e92d",
+      "source_commit": "bc99b1a6d655c12a624a381c3a96fbe750a30970",
       "reason": "CPP #2117: /codex:ask stream attribution, codex-ask-relay subcommand in counter-model-receipt.py, and CLAUDE_PLUGIN_ROOT:+ fallback guards."
     },
     "flow-check/scripts/SHA256SUMS": {
@@ -2020,10 +2020,10 @@
         420
       ],
       "candidate": [
-        "20083e445c9bc2f78c4758418649758d9a46d5b87dee634297e99cd90a1832f4",
+        "986eb4f4492121186b3a1bc3f4ab381f522693b6c88a181bdeeba6765083ddbc",
         420
       ],
-      "source_commit": "7b6180ecc3df1e12f8e95b2ef99ee4f450b7e92d",
+      "source_commit": "bc99b1a6d655c12a624a381c3a96fbe750a30970",
       "reason": "CPP #2117: /codex:ask stream attribution, codex-ask-relay subcommand in counter-model-receipt.py, and CLAUDE_PLUGIN_ROOT:+ fallback guards."
     },
     "flow-check/scripts/counter-model-codex-projection.json": {
@@ -2041,10 +2041,10 @@
         493
       ],
       "candidate": [
-        "ae483278aa70512340e80851b54cebed10bac0c4ae09793aa411cf735cd373aa",
+        "dc1f780bc82b29f62de3f83d113ac52bc3770eec873d8d3f0d40c4a262c1a225",
         493
       ],
-      "source_commit": "7b6180ecc3df1e12f8e95b2ef99ee4f450b7e92d",
+      "source_commit": "bc99b1a6d655c12a624a381c3a96fbe750a30970",
       "reason": "CPP #2117: /codex:ask stream attribution, codex-ask-relay subcommand in counter-model-receipt.py, and CLAUDE_PLUGIN_ROOT:+ fallback guards."
     },
     "flow-check/scripts/flow-finish-gate.sh": {
@@ -2056,7 +2056,7 @@
         "437d3b89f27263e19714c4ebf0e6f0b7ffd6890632cae9a470f5160545f24d99",
         493
       ],
-      "source_commit": "7b6180ecc3df1e12f8e95b2ef99ee4f450b7e92d",
+      "source_commit": "bc99b1a6d655c12a624a381c3a96fbe750a30970",
       "reason": "CPP #2117: /codex:ask stream attribution, codex-ask-relay subcommand in counter-model-receipt.py, and CLAUDE_PLUGIN_ROOT:+ fallback guards."
     },
     "flow-check/scripts/gate-tmp.sh": {
@@ -2266,7 +2266,7 @@
         "0dacaaa068a18fc636ec7eb8ededff27bf5e9ef5b834c235d6327b65aee7ac51",
         420
       ],
-      "source_commit": "7b6180ecc3df1e12f8e95b2ef99ee4f450b7e92d",
+      "source_commit": "bc99b1a6d655c12a624a381c3a96fbe750a30970",
       "reason": "CPP #2117: /codex:ask stream attribution, codex-ask-relay subcommand in counter-model-receipt.py, and CLAUDE_PLUGIN_ROOT:+ fallback guards."
     },
     "flow-doctor/scripts/SHA256SUMS": {
@@ -2275,10 +2275,10 @@
         420
       ],
       "candidate": [
-        "acecd3775aa639a216f566e23a50db51c9d488021792422c487bedf3a6ce11cf",
+        "dc96ab47c9192f49ff3f0f8a197e359f02ecfe945f4e3e1d6440d7fa48329524",
         420
       ],
-      "source_commit": "7b6180ecc3df1e12f8e95b2ef99ee4f450b7e92d",
+      "source_commit": "bc99b1a6d655c12a624a381c3a96fbe750a30970",
       "reason": "CPP #2117: /codex:ask stream attribution, codex-ask-relay subcommand in counter-model-receipt.py, and CLAUDE_PLUGIN_ROOT:+ fallback guards."
     },
     "flow-doctor/scripts/agy-run.py": {
@@ -2311,10 +2311,10 @@
     "flow-doctor/scripts/counter-model-receipt.py": {
       "baseline": null,
       "candidate": [
-        "ae483278aa70512340e80851b54cebed10bac0c4ae09793aa411cf735cd373aa",
+        "dc1f780bc82b29f62de3f83d113ac52bc3770eec873d8d3f0d40c4a262c1a225",
         493
       ],
-      "source_commit": "7b6180ecc3df1e12f8e95b2ef99ee4f450b7e92d",
+      "source_commit": "bc99b1a6d655c12a624a381c3a96fbe750a30970",
       "reason": "CPP #2117: /codex:ask stream attribution, codex-ask-relay subcommand in counter-model-receipt.py, and CLAUDE_PLUGIN_ROOT:+ fallback guards."
     },
     "flow-doctor/scripts/flow-helpers-install.sh": {
@@ -2482,7 +2482,7 @@
         "3527743d24999752c7789d63e9da1da85cd29f5d16104f71326fa9b667cb8263",
         420
       ],
-      "source_commit": "7b6180ecc3df1e12f8e95b2ef99ee4f450b7e92d",
+      "source_commit": "bc99b1a6d655c12a624a381c3a96fbe750a30970",
       "reason": "CPP #2117: /codex:ask stream attribution, codex-ask-relay subcommand in counter-model-receipt.py, and CLAUDE_PLUGIN_ROOT:+ fallback guards."
     },
     "flow-finish/scripts/SHA256SUMS": {
@@ -2491,10 +2491,10 @@
         420
       ],
       "candidate": [
-        "0ab6f9b1fa7bda0f6c6355896b2ecb977a4dee14473c199704fe6a63003a2252",
+        "75185e32fc28492dc447b5b786f6000c2b3437276bef91483cd7f4f581230473",
         420
       ],
-      "source_commit": "7b6180ecc3df1e12f8e95b2ef99ee4f450b7e92d",
+      "source_commit": "bc99b1a6d655c12a624a381c3a96fbe750a30970",
       "reason": "CPP #2117: /codex:ask stream attribution, codex-ask-relay subcommand in counter-model-receipt.py, and CLAUDE_PLUGIN_ROOT:+ fallback guards."
     },
     "flow-finish/scripts/codex-skill-sync.py": {
@@ -2524,10 +2524,10 @@
         493
       ],
       "candidate": [
-        "ae483278aa70512340e80851b54cebed10bac0c4ae09793aa411cf735cd373aa",
+        "dc1f780bc82b29f62de3f83d113ac52bc3770eec873d8d3f0d40c4a262c1a225",
         493
       ],
-      "source_commit": "7b6180ecc3df1e12f8e95b2ef99ee4f450b7e92d",
+      "source_commit": "bc99b1a6d655c12a624a381c3a96fbe750a30970",
       "reason": "CPP #2117: /codex:ask stream attribution, codex-ask-relay subcommand in counter-model-receipt.py, and CLAUDE_PLUGIN_ROOT:+ fallback guards."
     },
     "flow-finish/scripts/flow-finish-gate.sh": {
@@ -2539,7 +2539,7 @@
         "437d3b89f27263e19714c4ebf0e6f0b7ffd6890632cae9a470f5160545f24d99",
         493
       ],
-      "source_commit": "7b6180ecc3df1e12f8e95b2ef99ee4f450b7e92d",
+      "source_commit": "bc99b1a6d655c12a624a381c3a96fbe750a30970",
       "reason": "CPP #2117: /codex:ask stream attribution, codex-ask-relay subcommand in counter-model-receipt.py, and CLAUDE_PLUGIN_ROOT:+ fallback guards."
     },
     "flow-finish/scripts/gate-tmp.sh": {
@@ -2644,10 +2644,10 @@
         420
       ],
       "candidate": [
-        "079e8a70dc698a0d577414238b767beda4c09b33071074f6ac171e3ff623a3ab",
+        "48017327ce6bd0557299256b4ad78bbb33de79ba316aef82b0f9b83b201f2c41",
         420
       ],
-      "source_commit": "7b6180ecc3df1e12f8e95b2ef99ee4f450b7e92d",
+      "source_commit": "bc99b1a6d655c12a624a381c3a96fbe750a30970",
       "reason": "CPP #2117: /codex:ask stream attribution, codex-ask-relay subcommand in counter-model-receipt.py, and CLAUDE_PLUGIN_ROOT:+ fallback guards."
     },
     "flow-merge/scripts/counter-model-codex-projection.json": {
@@ -2665,10 +2665,10 @@
         493
       ],
       "candidate": [
-        "ae483278aa70512340e80851b54cebed10bac0c4ae09793aa411cf735cd373aa",
+        "dc1f780bc82b29f62de3f83d113ac52bc3770eec873d8d3f0d40c4a262c1a225",
         493
       ],
-      "source_commit": "7b6180ecc3df1e12f8e95b2ef99ee4f450b7e92d",
+      "source_commit": "bc99b1a6d655c12a624a381c3a96fbe750a30970",
       "reason": "CPP #2117: /codex:ask stream attribution, codex-ask-relay subcommand in counter-model-receipt.py, and CLAUDE_PLUGIN_ROOT:+ fallback guards."
     },
     "flow-merge/scripts/flow-finish-gate.sh": {
@@ -2680,7 +2680,7 @@
         "437d3b89f27263e19714c4ebf0e6f0b7ffd6890632cae9a470f5160545f24d99",
         493
       ],
-      "source_commit": "7b6180ecc3df1e12f8e95b2ef99ee4f450b7e92d",
+      "source_commit": "bc99b1a6d655c12a624a381c3a96fbe750a30970",
       "reason": "CPP #2117: /codex:ask stream attribution, codex-ask-relay subcommand in counter-model-receipt.py, and CLAUDE_PLUGIN_ROOT:+ fallback guards."
     },
     "flow-merge/scripts/flow-worktree-claim.sh": {
@@ -2734,7 +2734,7 @@
         "931ee7eccb99839a3cb0c395d01fd0b15c00483e294a1565bebcd10a979fec19",
         420
       ],
-      "source_commit": "7b6180ecc3df1e12f8e95b2ef99ee4f450b7e92d",
+      "source_commit": "bc99b1a6d655c12a624a381c3a96fbe750a30970",
       "reason": "CPP #2117: /codex:ask stream attribution, codex-ask-relay subcommand in counter-model-receipt.py, and CLAUDE_PLUGIN_ROOT:+ fallback guards."
     },
     "flow-register/scripts/SHA256SUMS": {
@@ -2923,7 +2923,7 @@
         "ee37dc6f59307d7225c8760e65cddbb33caef5a40242c64f5e4afd03ba80f89b",
         420
       ],
-      "source_commit": "7b6180ecc3df1e12f8e95b2ef99ee4f450b7e92d",
+      "source_commit": "bc99b1a6d655c12a624a381c3a96fbe750a30970",
       "reason": "CPP #2117: /codex:ask stream attribution, codex-ask-relay subcommand in counter-model-receipt.py, and CLAUDE_PLUGIN_ROOT:+ fallback guards."
     },
     "flow-repair/scripts/SHA256SUMS": {
@@ -2932,10 +2932,10 @@
         420
       ],
       "candidate": [
-        "8261521c5e82a4281736282c0b6c7998d5c0e81525ae8f4aa37602218b6af7e1",
+        "a34104e57d807c36a29a10b176bc0547219e6c7930d812d9ea13a37ba5bd06fd",
         420
       ],
-      "source_commit": "7b6180ecc3df1e12f8e95b2ef99ee4f450b7e92d",
+      "source_commit": "bc99b1a6d655c12a624a381c3a96fbe750a30970",
       "reason": "CPP #2117: /codex:ask stream attribution, codex-ask-relay subcommand in counter-model-receipt.py, and CLAUDE_PLUGIN_ROOT:+ fallback guards."
     },
     "flow-repair/scripts/agy-run.py": {
@@ -2986,10 +2986,10 @@
     "flow-repair/scripts/counter-model-receipt.py": {
       "baseline": null,
       "candidate": [
-        "ae483278aa70512340e80851b54cebed10bac0c4ae09793aa411cf735cd373aa",
+        "dc1f780bc82b29f62de3f83d113ac52bc3770eec873d8d3f0d40c4a262c1a225",
         493
       ],
-      "source_commit": "7b6180ecc3df1e12f8e95b2ef99ee4f450b7e92d",
+      "source_commit": "bc99b1a6d655c12a624a381c3a96fbe750a30970",
       "reason": "CPP #2117: /codex:ask stream attribution, codex-ask-relay subcommand in counter-model-receipt.py, and CLAUDE_PLUGIN_ROOT:+ fallback guards."
     },
     "flow-repair/scripts/flow-helpers-install.sh": {
@@ -3292,10 +3292,10 @@
         420
       ],
       "candidate": [
-        "78e1dec590b2b476e18e0745b39604092e9a4f640807375316d6c5f79f8bdce7",
+        "5432d9ef02f7a09ef9c25280f51486de9c8fa46edbc0a421ba8831fe9edb78a8",
         420
       ],
-      "source_commit": "7b6180ecc3df1e12f8e95b2ef99ee4f450b7e92d",
+      "source_commit": "bc99b1a6d655c12a624a381c3a96fbe750a30970",
       "reason": "CPP #2117: /codex:ask stream attribution, codex-ask-relay subcommand in counter-model-receipt.py, and CLAUDE_PLUGIN_ROOT:+ fallback guards."
     },
     "monthly-create/scripts/counter-model-codex-projection.json": {
@@ -3310,10 +3310,10 @@
     "monthly-create/scripts/counter-model-receipt.py": {
       "baseline": null,
       "candidate": [
-        "ae483278aa70512340e80851b54cebed10bac0c4ae09793aa411cf735cd373aa",
+        "dc1f780bc82b29f62de3f83d113ac52bc3770eec873d8d3f0d40c4a262c1a225",
         493
       ],
-      "source_commit": "7b6180ecc3df1e12f8e95b2ef99ee4f450b7e92d",
+      "source_commit": "bc99b1a6d655c12a624a381c3a96fbe750a30970",
       "reason": "CPP #2117: /codex:ask stream attribution, codex-ask-relay subcommand in counter-model-receipt.py, and CLAUDE_PLUGIN_ROOT:+ fallback guards."
     },
     "monthly-create/scripts/review-yield-report.py": {
