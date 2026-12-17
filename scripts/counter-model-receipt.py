@@ -4699,7 +4699,7 @@ def _read_regular_capture_file(path: Path, label: str) -> tuple[str | None, str 
 
 def cmd_codex_ask_relay(args: argparse.Namespace) -> int:
     """Validate an owned `/codex:ask` capture directory, relay its attributed result, and clean up (#2117)."""
-    home_raw = os.environ.get("HOME", "").strip()
+    home_raw = os.environ.get("HOME", "")
     if not home_raw:
         print("ERROR: HOME is unset or missing", file=sys.stderr)
         return EXIT_INVALID

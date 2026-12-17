@@ -72,14 +72,14 @@ die() { echo "ERROR: $1" >&2; exit 1; }
 CODEX_DIR="${CODEX_HOME:-${HOME:-}/.codex}"
 for cand in "${HOME:+$HOME/.claude/scripts/counter-model-receipt.py}" \
     "${CLAUDE_PLUGIN_ROOT:+${CLAUDE_PLUGIN_ROOT}/scripts/counter-model-receipt.py}"; do
-    if [ -n "$cand" ] && [ -f "$cand" ]; then
+    if [ -n "$cand" ] && [ -f "$cand" ] \
+        && python3 -I "$cand" codex-ask-relay --help >/dev/null 2>&1; then
         exec 3>&1
         _rc=0
         _err=$(python3 -I "$cand" codex-ask-relay \
             --ask-dir "${ASK_DIR:-}" --sessions-dir "$CODEX_DIR/sessions" 2>&1 1>&3) || _rc=$?
         exec 3>&-
         [ "$_rc" -eq 0 ] && exit 0
-        case "$_err" in *"invalid choice"*) continue ;; esac
         printf '%s\n' "$_err" >&2
         exit "$_rc"
     fi
@@ -108,14 +108,13 @@ clean_ask() {
 if [ "$CODEX_EXIT" -ne 0 ] || [ ! -f "$ASK_DIR/answer.txt" ]; then
     _code="$CODEX_EXIT"; [ "$_code" -eq 0 ] && _code=1
     echo "ERROR: Codex exited ${CODEX_EXIT}" >&2
-    _n=0
-    if [ -s "$ASK_DIR/stream.jsonl" ]; then
-        while IFS= read -r _l && [ "$_n" -lt 40 ]; do
-            case "$_l" in *'"error"'*|*'"turn.failed"'*) printf '%s\n' "$_l" >&2; _n=$((_n+1)) ;; esac
-        done < "$ASK_DIR/stream.jsonl"
-    fi
+    [ -s "$ASK_DIR/stream.jsonl" ] && \
+        echo "note: counter-model-receipt.py unavailable; structured stream.jsonl diagnostics omitted" >&2 || true
     if [ -s "$ASK_DIR/stderr.txt" ]; then
-        while IFS= read -r _l && [ "$_n" -lt 80 ]; do printf '%s\n' "$_l" >&2; _n=$((_n+1)); done < "$ASK_DIR/stderr.txt"
+        _n=0
+        while [ "$_n" -lt 40 ] && { IFS= read -r _l || [ -n "$_l" ]; }; do
+            printf '%.200s\n' "$_l" >&2; _n=$((_n+1))
+        done < "$ASK_DIR/stderr.txt"
     fi
     clean_ask; exit "$_code"
 fi
