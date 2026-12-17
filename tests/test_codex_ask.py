@@ -63,12 +63,16 @@ def _isolated_no_fetch_git_env(base_env: dict[str, str] | None = None) -> dict[s
 
 
 def _parse_header_ask_thread(relay_stdout: str) -> str:
-    """Parse `CODEX_ASK_THREAD=` from line 1 before the `===== Codex ... =====` banner only."""
-    lines = relay_stdout.split("\n", 2)
-    assert len(lines) >= 2, f"missing relay header lines: {relay_stdout!r}"
-    assert lines[0].startswith("CODEX_ASK_THREAD="), f"bad header line 1: {lines[0]!r}"
-    assert lines[1].startswith("===== Codex ("), f"bad banner line 2: {lines[1]!r}"
-    return lines[0][len("CODEX_ASK_THREAD=") :]
+    """Parse `CODEX_ASK_THREAD=` strictly from the pre-banner metadata header (never the answer body)."""
+    lines = relay_stdout.split("\n")
+    banner_idx = next(
+        (idx for idx, line in enumerate(lines) if line.startswith("===== Codex (")),
+        None,
+    )
+    assert banner_idx is not None and banner_idx >= 1, f"missing relay banner: {relay_stdout!r}"
+    header_line = lines[banner_idx - 1]
+    assert header_line.startswith("CODEX_ASK_THREAD="), f"bad header line: {header_line!r}"
+    return header_line[len("CODEX_ASK_THREAD=") :]
 
 
 def _unpermitted_tools_in_markdown(markdown: str) -> list[str]:
