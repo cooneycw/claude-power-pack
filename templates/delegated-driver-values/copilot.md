@@ -98,7 +98,6 @@ If review finds CRITICAL issues that Copilot cannot fix via re-prompt (e.g., fun
 
    A refusal (non-zero, no file) means an identity could not be derived - say
    so in the PR body; do not hand-write a receipt to get past the gate.
-   On the approver's ruling only, a valid finding left unfixed may be an [accepted limitation](../../../docs/agents/issue-contract.md#supported-scope-and-proportional-prevention).
 <!-- slot: FIX_REEXEC -->
 3. **Re-execute Copilot** through `copilot-run.py exec` with the fix prompt on
    stdin and a new unique output path outside the checkout:

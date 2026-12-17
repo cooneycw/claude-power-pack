@@ -705,7 +705,12 @@ If review finds CRITICAL issues that Copilot cannot fix via re-prompt (e.g., fun
 
    A refusal (non-zero, no file) means an identity could not be derived - say
    so in the PR body; do not hand-write a receipt to get past the gate.
-   On the approver's ruling only, a valid finding left unfixed may be an [accepted limitation](../../../docs/agents/issue-contract.md#supported-scope-and-proportional-prevention).
+
+Triage under the [review triage rules](../../../docs/agents/issue-contract.md#review-triage-and-deferral):
+self-service rejection never covers a reviewer-rated CRITICAL/HIGH, and each
+rejection's reason goes in the PR body; an accepted limitation needs the
+approver's ruling. Stop after Pass 2 when zero CRITICAL/HIGH remain. Merge
+evidence is the receipt-binding final pass, at full scope on the final head.
 
 The parent retains supplemental findings, including deferred review findings,
 for Step 7 routing: file:line or command, defect, consequence, and source issue

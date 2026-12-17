@@ -697,11 +697,11 @@ is written voids it. Pick up a moved base with `git merge`.
    - `COUNTER_MODEL_REVIEW: findings` - first ask of each finding whether the
      exposure is frequent or severe enough within supported use to justify a fix
      ([proportionality](../../../docs/agents/issue-contract.md)).
-     Then triage each as accepted (fix it now,
-     under the Step-4 rules), rejected (one-line reason), deferred (nit store),
-     or, on the approver's ruling only, an [accepted limitation](../../../docs/agents/issue-contract.md#supported-scope-and-proportional-prevention).
-     One re-review after the first accepted fix. Later accepted fixes: STOP,
-     ask the approver before each further pass; never receipt unreviewed commits or false counts.
+     Then triage each as accepted (fix it now, under the Step-4 rules), or
+     rejected, deferred or an approver-ruled limitation under the
+     [review triage rules](../../../docs/agents/issue-contract.md#review-triage-and-deferral),
+     which govern Pass 2. Stop after Pass 2 when zero CRITICAL/HIGH remain.
+     Merge evidence is the receipt-binding final pass; never receipt unreviewed commits or false counts.
    - `COUNTER_MODEL_REVIEW: clean` - record `ran` with zero counts.
    - `COUNTER_MODEL_REVIEW: unparseable` (non-zero) - **This is not a clean
      review.** Record `skipped` with reason `reviewer-unavailable`; never a

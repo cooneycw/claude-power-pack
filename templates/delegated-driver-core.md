@@ -580,6 +580,12 @@ Proceeding to quality gates...
 
 {{STEP5_RECEIPT}}
 
+Triage under the [review triage rules](../../../docs/agents/issue-contract.md#review-triage-and-deferral):
+self-service rejection never covers a reviewer-rated CRITICAL/HIGH, and each
+rejection's reason goes in the PR body; an accepted limitation needs the
+approver's ruling. Stop after Pass 2 when zero CRITICAL/HIGH remain. Merge
+evidence is the receipt-binding final pass, at full scope on the final head.
+
 The parent retains supplemental findings, including deferred review findings,
 for Step 7 routing: file:line or command, defect, consequence, and source issue
 or PR. Do not widen this change or drop them. The child never writes to GitHub.

@@ -267,8 +267,12 @@ gap to fill.
   when triaging a detector finding in Step 3. These are inline
   likewise: [lanes](../../../docs/agents/lanes.md),
   [readers](../../../docs/agents/changed-output-readers.md).
-- Uses the user's **Codex account** (real quota/billing per call). One review
-  pass plus at most one re-review is the intended cadence - never loop.
+- Uses the user's **Codex account** (real quota/billing per call). Stop after
+  Pass 2 when zero CRITICAL/HIGH remain - never loop. Pass 2 may run `--since
+  <pass-1 head> --prior-findings <file>`; a delta receipt is never merge
+  evidence, which is the receipt-binding final pass at full scope on the final
+  head. Triage and deferral follow the
+  [review triage rules](../../../docs/agents/issue-contract.md#review-triage-and-deferral).
 - Read-only sandbox prevents tree writes. Network fencing is measured, not
   promised: report `CODEX_REVIEW_NETWORK`. Ordinary credentials are withdrawn;
   repository credentials are measured. Absolute-path files remain readable.
