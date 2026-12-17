@@ -443,7 +443,9 @@ def _assert_promoted_construct_sites_are_bounded(key: str, body: str) -> None:
             or '${CLAUDE_PLUGIN_ROOT:-/nonexistent}/scripts/gh-pr-merge.sh' in line
         ), f"{key}: unguarded CLAUDE_PLUGIN_ROOT expansion: {line}"
     if key in ("flow/auto", "flow/finish"):
-        assert "ANTIGRAVITY_CONVERSATION_ID" in body, f"{key}: missing AGY session flag alongside CLAUDE_CODE_SESSION_ID"
+        assert "ANTIGRAVITY_CONVERSATION_ID" in body, (
+            f"{key}: missing AGY session flag alongside CLAUDE_CODE_SESSION_ID"
+        )
     if key in ("flow/auto", "flow/start", "flow/merge"):
         for paragraph in body.split("\n\n"):
             if commands.CONSTRUCTS["native-worktree"].search(paragraph):
