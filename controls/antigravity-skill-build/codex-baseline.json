@@ -1642,11 +1642,11 @@
         420
       ],
       "candidate": [
-        "f8708b990877ba5670d96f88e682b51421e7911f75adf795a250220b2efb5648",
+        "26979430f994fa3783d84123e6cb1948b1f11293517a4e20c5a6ee640d03fd5d",
         420
       ],
-      "source_commit": "c6f9f83435554ba617d64fad85e19f3ea71cf0b7",
-      "reason": "Issue #2136 Codex Pass 1 fixes: delta relay/admission/filter in codex-review-run.sh, agy_run CRITICAL shape (manifest refreshed), canonical deferral routing and receipt accounting in issue-contract.md and the flow drivers"
+      "source_commit": "ce32e6c1988e14a3d671efe6bdd2470cf450d251",
+      "reason": "#2136 Codex Pass 2 fixes: review-MEDIUM routing, delegated receipt ordering and --passes, unfragmented triage links, --since freshness and exit-status checks"
     },
     "flow-auto/PROVENANCE.md": {
       "baseline": [
@@ -1678,11 +1678,11 @@
         420
       ],
       "candidate": [
-        "f6a13d3baaeaaad8c19c26bdf6088b64092c0be868e077732289f972bd204523",
+        "98ea1131941cef739e11547ea6c6f2187801189a36ae55019dc7265f14e6ca79",
         420
       ],
-      "source_commit": "c6f9f83435554ba617d64fad85e19f3ea71cf0b7",
-      "reason": "Issue #2136 Codex Pass 1 fixes: delta relay/admission/filter in codex-review-run.sh, agy_run CRITICAL shape (manifest refreshed), canonical deferral routing and receipt accounting in issue-contract.md and the flow drivers"
+      "source_commit": "ce32e6c1988e14a3d671efe6bdd2470cf450d251",
+      "reason": "#2136 Codex Pass 2 fixes: review-MEDIUM routing, delegated receipt ordering and --passes, unfragmented triage links, --since freshness and exit-status checks"
     },
     "flow-auto/lib/copilot.py": {
       "baseline": null,
@@ -1753,11 +1753,11 @@
         420
       ],
       "candidate": [
-        "f6463b14cc9b69493ea5bb40356ab8819b7d690dc063d0dd503e2f33c460f793",
+        "8c34c9c781646a4be8dbdf8d4abca03dc718d63de71f4ae85b99fc9033c384ad",
         420
       ],
-      "source_commit": "c6f9f83435554ba617d64fad85e19f3ea71cf0b7",
-      "reason": "Issue #2136 Codex Pass 1 fixes: delta relay/admission/filter in codex-review-run.sh, agy_run CRITICAL shape (manifest refreshed), canonical deferral routing and receipt accounting in issue-contract.md and the flow drivers"
+      "source_commit": "ce32e6c1988e14a3d671efe6bdd2470cf450d251",
+      "reason": "#2136 Codex Pass 2 fixes: review-MEDIUM routing, delegated receipt ordering and --passes, unfragmented triage links, --since freshness and exit-status checks"
     },
     "flow-auto/scripts/SHA256SUMS": {
       "baseline": [
@@ -1765,11 +1765,11 @@
         420
       ],
       "candidate": [
-        "120cd22b804f67df9eb1bc0df0018ee0ee3ba39c35434d44c62ce3a4c5d6edd5",
+        "3bd47cf5ff6277ca3570de975bb662d0e04536382f67280fb5403372ebb43bb2",
         420
       ],
-      "source_commit": "c6f9f83435554ba617d64fad85e19f3ea71cf0b7",
-      "reason": "Issue #2136 Codex Pass 1 fixes: delta relay/admission/filter in codex-review-run.sh, agy_run CRITICAL shape (manifest refreshed), canonical deferral routing and receipt accounting in issue-contract.md and the flow drivers"
+      "source_commit": "ce32e6c1988e14a3d671efe6bdd2470cf450d251",
+      "reason": "#2136 Codex Pass 2 fixes: review-MEDIUM routing, delegated receipt ordering and --passes, unfragmented triage links, --since freshness and exit-status checks"
     },
     "flow-auto/scripts/codex-child-env.sh": {
       "baseline": null,
@@ -1786,11 +1786,11 @@
         493
       ],
       "candidate": [
-        "6ab626c345587c6f96eb19df99d50e1aed29fd192fe978acc16591b6d67ee992",
+        "b8985644efc87d552aa2ed0c169799078e8dc66ac869c563079b7b20a37987b8",
         493
       ],
-      "source_commit": "c6f9f83435554ba617d64fad85e19f3ea71cf0b7",
-      "reason": "Issue #2136 Codex Pass 1 fixes: delta relay/admission/filter in codex-review-run.sh, agy_run CRITICAL shape (manifest refreshed), canonical deferral routing and receipt accounting in issue-contract.md and the flow drivers"
+      "source_commit": "ce32e6c1988e14a3d671efe6bdd2470cf450d251",
+      "reason": "#2136 Codex Pass 2 fixes: review-MEDIUM routing, delegated receipt ordering and --passes, unfragmented triage links, --since freshness and exit-status checks"
     },
     "flow-auto/scripts/codex-skill-sync.py": {
       "baseline": [
@@ -2284,11 +2284,11 @@
         420
       ],
       "candidate": [
-        "f6a13d3baaeaaad8c19c26bdf6088b64092c0be868e077732289f972bd204523",
+        "98ea1131941cef739e11547ea6c6f2187801189a36ae55019dc7265f14e6ca79",
         420
       ],
-      "source_commit": "c6f9f83435554ba617d64fad85e19f3ea71cf0b7",
-      "reason": "Issue #2136 Codex Pass 1 fixes: delta relay/admission/filter in codex-review-run.sh, agy_run CRITICAL shape (manifest refreshed), canonical deferral routing and receipt accounting in issue-contract.md and the flow drivers"
+      "source_commit": "ce32e6c1988e14a3d671efe6bdd2470cf450d251",
+      "reason": "#2136 Codex Pass 2 fixes: review-MEDIUM routing, delegated receipt ordering and --passes, unfragmented triage links, --since freshness and exit-status checks"
     },
     "flow-finish/PROVENANCE.md": {
       "baseline": [
@@ -2320,11 +2320,11 @@
         420
       ],
       "candidate": [
-        "f6a13d3baaeaaad8c19c26bdf6088b64092c0be868e077732289f972bd204523",
+        "98ea1131941cef739e11547ea6c6f2187801189a36ae55019dc7265f14e6ca79",
         420
       ],
-      "source_commit": "c6f9f83435554ba617d64fad85e19f3ea71cf0b7",
-      "reason": "Issue #2136 Codex Pass 1 fixes: delta relay/admission/filter in codex-review-run.sh, agy_run CRITICAL shape (manifest refreshed), canonical deferral routing and receipt accounting in issue-contract.md and the flow drivers"
+      "source_commit": "ce32e6c1988e14a3d671efe6bdd2470cf450d251",
+      "reason": "#2136 Codex Pass 2 fixes: review-MEDIUM routing, delegated receipt ordering and --passes, unfragmented triage links, --since freshness and exit-status checks"
     },
     "flow-finish/lib/copilot.py": {
       "baseline": null,
@@ -2473,11 +2473,11 @@
         420
       ],
       "candidate": [
-        "f6a13d3baaeaaad8c19c26bdf6088b64092c0be868e077732289f972bd204523",
+        "98ea1131941cef739e11547ea6c6f2187801189a36ae55019dc7265f14e6ca79",
         420
       ],
-      "source_commit": "c6f9f83435554ba617d64fad85e19f3ea71cf0b7",
-      "reason": "Issue #2136 Codex Pass 1 fixes: delta relay/admission/filter in codex-review-run.sh, agy_run CRITICAL shape (manifest refreshed), canonical deferral routing and receipt accounting in issue-contract.md and the flow drivers"
+      "source_commit": "ce32e6c1988e14a3d671efe6bdd2470cf450d251",
+      "reason": "#2136 Codex Pass 2 fixes: review-MEDIUM routing, delegated receipt ordering and --passes, unfragmented triage links, --since freshness and exit-status checks"
     },
     "flow-merge/lib/copilot.py": {
       "baseline": null,
@@ -2989,11 +2989,11 @@
         420
       ],
       "candidate": [
-        "f8708b990877ba5670d96f88e682b51421e7911f75adf795a250220b2efb5648",
+        "26979430f994fa3783d84123e6cb1948b1f11293517a4e20c5a6ee640d03fd5d",
         420
       ],
-      "source_commit": "c6f9f83435554ba617d64fad85e19f3ea71cf0b7",
-      "reason": "Issue #2136 Codex Pass 1 fixes: delta relay/admission/filter in codex-review-run.sh, agy_run CRITICAL shape (manifest refreshed), canonical deferral routing and receipt accounting in issue-contract.md and the flow drivers"
+      "source_commit": "ce32e6c1988e14a3d671efe6bdd2470cf450d251",
+      "reason": "#2136 Codex Pass 2 fixes: review-MEDIUM routing, delegated receipt ordering and --passes, unfragmented triage links, --since freshness and exit-status checks"
     },
     "lane-create/docs/agents/issue-contract.md": {
       "baseline": [
@@ -3001,11 +3001,11 @@
         420
       ],
       "candidate": [
-        "f8708b990877ba5670d96f88e682b51421e7911f75adf795a250220b2efb5648",
+        "26979430f994fa3783d84123e6cb1948b1f11293517a4e20c5a6ee640d03fd5d",
         420
       ],
-      "source_commit": "c6f9f83435554ba617d64fad85e19f3ea71cf0b7",
-      "reason": "Issue #2136 Codex Pass 1 fixes: delta relay/admission/filter in codex-review-run.sh, agy_run CRITICAL shape (manifest refreshed), canonical deferral routing and receipt accounting in issue-contract.md and the flow drivers"
+      "source_commit": "ce32e6c1988e14a3d671efe6bdd2470cf450d251",
+      "reason": "#2136 Codex Pass 2 fixes: review-MEDIUM routing, delegated receipt ordering and --passes, unfragmented triage links, --since freshness and exit-status checks"
     },
     "lane-update/docs/agents/issue-contract.md": {
       "baseline": [
@@ -3013,11 +3013,11 @@
         420
       ],
       "candidate": [
-        "f8708b990877ba5670d96f88e682b51421e7911f75adf795a250220b2efb5648",
+        "26979430f994fa3783d84123e6cb1948b1f11293517a4e20c5a6ee640d03fd5d",
         420
       ],
-      "source_commit": "c6f9f83435554ba617d64fad85e19f3ea71cf0b7",
-      "reason": "Issue #2136 Codex Pass 1 fixes: delta relay/admission/filter in codex-review-run.sh, agy_run CRITICAL shape (manifest refreshed), canonical deferral routing and receipt accounting in issue-contract.md and the flow drivers"
+      "source_commit": "ce32e6c1988e14a3d671efe6bdd2470cf450d251",
+      "reason": "#2136 Codex Pass 2 fixes: review-MEDIUM routing, delegated receipt ordering and --passes, unfragmented triage links, --since freshness and exit-status checks"
     },
     "monthly-create/PROVENANCE.md": {
       "baseline": [
@@ -3049,11 +3049,11 @@
         420
       ],
       "candidate": [
-        "f6a13d3baaeaaad8c19c26bdf6088b64092c0be868e077732289f972bd204523",
+        "98ea1131941cef739e11547ea6c6f2187801189a36ae55019dc7265f14e6ca79",
         420
       ],
-      "source_commit": "c6f9f83435554ba617d64fad85e19f3ea71cf0b7",
-      "reason": "Issue #2136 Codex Pass 1 fixes: delta relay/admission/filter in codex-review-run.sh, agy_run CRITICAL shape (manifest refreshed), canonical deferral routing and receipt accounting in issue-contract.md and the flow drivers"
+      "source_commit": "ce32e6c1988e14a3d671efe6bdd2470cf450d251",
+      "reason": "#2136 Codex Pass 2 fixes: review-MEDIUM routing, delegated receipt ordering and --passes, unfragmented triage links, --since freshness and exit-status checks"
     },
     "monthly-create/lib/copilot.py": {
       "baseline": null,
