@@ -631,6 +631,7 @@ For each instrument this change adds or modifies (a check, gate, guard, tripwire
 REVIEW_PROMPT_BYTES=$(printf '%s' "$REVIEW_PROMPT" | wc -c)
 if [ "$REVIEW_PROMPT_BYTES" -gt "$REVIEW_INPUT_MARGIN" ]; then
     echo "CODEX_REVIEW: blocked (review prompt too large: $REVIEW_PROMPT_BYTES bytes; limit $REVIEW_INPUT_MARGIN. Shorten the review context or the prior findings)" >&2
+    rm -f -- "$STREAM" "$FINDINGS" "${REVIEW_TREE_BEFORE:-}" "${REVIEW_TREE_STATE:-}"
     exit 1
 fi
 
@@ -885,14 +886,18 @@ codex_review_main() {
     fi
 
     if [ -n "$prior" ]; then
-        if [ ! -f "$prior" ] || [ ! -r "$prior" ] || ! PRIOR_FINDINGS_TEXT=$(cat -- "$prior"); then
+        # The prior findings ride in the prompt, one argv string: cap the bytes
+        # ON DISK before reading, so a long report is refused here, not seen
+        # later as reviewer unavailability.
+        local prior_bytes
+        if [ ! -f "$prior" ] || [ ! -r "$prior" ] || ! prior_bytes=$(wc -c < "$prior"); then
             echo "codex-review-run: --prior-findings '$prior' is not a readable file" >&2; return 2
         fi
-        # The prior findings ride in the prompt, one argv string: cap them well
-        # under the prompt margin so a long report is refused here, not seen
-        # later as reviewer unavailability.
-        if [ "$(printf '%s' "$PRIOR_FINDINGS_TEXT" | wc -c)" -gt 32768 ]; then
+        if [ "$prior_bytes" -gt 32768 ]; then
             echo "codex-review-run: --prior-findings '$prior' is over 32768 bytes; pass only the prior CRITICAL/HIGH findings" >&2; return 2
+        fi
+        if ! PRIOR_FINDINGS_TEXT=$(cat -- "$prior"); then
+            echo "codex-review-run: --prior-findings '$prior' is not a readable file" >&2; return 2
         fi
     fi
     REVIEW_SINCE="$since"

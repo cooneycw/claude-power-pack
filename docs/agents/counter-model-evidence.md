@@ -341,26 +341,29 @@ and a named authority may raise it mid-run for that run.
 
 ### Asking for a further pass, and what happens on a refusal
 
-The first accepted fix earns one re-review. From then on, every further pass is
-asked for before it is run. The approver is whoever approved the plan at Step
-3: the user, or in a wave the orchestrator.
+When to stop is canonical in the issue contract's
+[Review triage and deferral](issue-contract.md) rules (#2136): stop after Pass 2
+when zero CRITICAL/HIGH remain; any further fix-and-review cycle needs the
+approver. The approver is whoever approved the plan at Step 3: the user, or in
+a wave the orchestrator. The receipt-binding final pass, at full scope on the
+final head, is not a further cycle: it runs whenever the final head was not
+reviewed at full scope.
 
-If the approver declines, the receipt is written for the LAST REVIEWED head
-with its true count, and the approver chooses what happens to the fix made
-after it:
+If the approver declines a further cycle, the receipt never covers an
+unreviewed head, and the approver chooses what happens to the fix made after
+the last reviewed head:
 
-1. It is backed out, and the finding goes to its own issue.
-2. It stays as a commit after the receipt, and the PR names it, in words, as
-   not reviewed by the second model.
+1. It is backed out, and the finding is deferred under the canonical deferral
+   rules.
+2. It stays, and the receipt-binding final pass reviews the final head with
+   it. That pass starts no new cycle.
 3. It is backed out, or was never made, and the finding is
    [accepted as a limitation](issue-contract.md#supported-scope-and-proportional-prevention):
    no successor issue, and no fix promised. The PR records the approver's
    ruling and its reason.
 
-A finding of medium severity or higher takes the first route unless the
-approver reads the fix themselves and says so in the PR, or accepts the
-limitation in their own words. There is never a receipt for the unreviewed
-head, never a false count, and never silence.
+There is never a receipt for an unreviewed head, never a false count, and
+never silence.
 
 **An accepted limitation is not a clean review and not a rejected finding.**
 The receipt has no count of its own for one, so it is counted under

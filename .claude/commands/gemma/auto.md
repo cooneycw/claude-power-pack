@@ -1105,9 +1105,12 @@ wrong approach), STOP and report. Offer to re-prompt Gemma, escalate to
 
 Triage under the issue contract's [Review triage and deferral](../../../docs/agents/issue-contract.md)
 rules; only the approver rejects a CRITICAL/HIGH or accepts a limitation.
+Any verdict: an injection, traversal or cross-principal-write change also
+needs a second reviewer (agy or pr-steward).
 Stop after Pass 2 when zero CRITICAL/HIGH remain. Write the receipt below once,
 after triage and the receipt-binding final pass (full scope, final head):
-`--passes` counts every review; past 2 add `--extra-pass-reason`.
+`--passes` counts every review; past 2 add `--extra-pass-reason`, past 3 also
+`--escalated-by`, `--escalation-ref` and `--raised-cap`.
 
 4. **Record the review as a counter-model receipt (issues #1383, #1454).** This
    review IS the cross-model review for this lane - OpenCode implemented, this

@@ -357,8 +357,11 @@ def test_since_refuses_before_any_review(tmp_path: Path, case: str) -> None:
                                 cwd=work, env=env, capture_output=True, text=True)
         assert failed.returncode == 128 and failed.stdout == "", "precondition: shim does not fail the probe"
     elif case == "oversized-prior-findings":
+        # Codex final-pass H7: 32768 bytes plus a trailing newline is 32769 on
+        # disk; command substitution strips the newline, so measure the file.
         big = tmp_path / "big.md"
-        big.write_text("### [HIGH] prior\n" + "x" * 33000 + "\n", encoding="utf-8")
+        big.write_bytes(b"x" * 32768 + b"\n")
+        assert big.stat().st_size == 32769, "precondition: one byte over the cap"
         args += ["--prior-findings", str(big)]
     elif case == "fetch-fails":
         _git("remote", "set-url", "origin", str(tmp_path / "no-such-remote.git"), cwd=work, env=env)
@@ -411,16 +414,36 @@ def test_the_live_driver_resolves_relative_out_and_helper_against_the_caller(
 
 
 @requires_git
+def test_prior_findings_exactly_at_the_cap_are_admitted(tmp_path: Path) -> None:
+    """The paired green of oversized-prior-findings: 32768 bytes on disk pass."""
+    from tests.test_codex_review_run import _cleanup_stream, _review
+    work, env, pass1 = _delta_fixture(tmp_path)
+    prior = tmp_path / "prior.md"
+    prior.write_bytes(b"x" * 32767 + b"\n")
+    assert prior.stat().st_size == 32768
+    proc, _ = _review(work, env, "--since", pass1, "--prior-findings", str(prior))
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    _cleanup_stream(proc.stdout)
+
+
+@requires_git
 def test_an_oversized_review_prompt_is_refused_with_its_size(tmp_path: Path) -> None:
     """Codex Pass 2 M3: the prompt is one argv string; an oversized one must be
     refused as blocked, never launched into a reviewer-unavailable failure."""
     from tests.test_codex_review_run import _calls, _cleanup_stream, _review
     work, env, _pass1 = _delta_fixture(tmp_path)
-    proc, _ = _review(work, env, "--context", "c" * 70000)
+    tmpdir = tmp_path / "tmpdir"
+    tmpdir.mkdir()
+    captures = ("codex-review-findings.*", "codex-review-stream.*")
+    before = {p for g in captures for p in Path("/tmp").glob(g)}
+    proc, _ = _review(work, env, "--context", "c" * 70000, TMPDIR=str(tmpdir))
     out = proc.stdout + proc.stderr
     assert proc.returncode == 1, out
     assert "CODEX_REVIEW: blocked (review prompt too large" in proc.stderr, out
     assert "exec" not in _calls(env), out
+    # Codex final-pass H8: the refusal left its four capture files behind.
+    leaked = {p for g in captures for p in Path("/tmp").glob(g)} - before
+    assert leaked == set() and sorted(tmpdir.glob("cm-*")) == [], (leaked, sorted(tmpdir.iterdir()))
     small, _ = _review(work, env, "--context", "c" * 1000)
     assert small.returncode == 0, small.stdout + small.stderr
     _cleanup_stream(small.stdout)
@@ -490,19 +513,59 @@ def test_each_routing_step_applies_the_canonical_deferral_rule(doc: str) -> None
     assert [r for r in RETIRED_ROUTING if r in flat] == [], doc
 
 
+#: The one issue-minting rule a routing step may carry (#2136). Its review
+#: alternative names HIGH only; the live-defect alternative is non-review.
+CANON_MINTING = re.compile(r"A review HIGH, or a live correctness, security,? or data-loss defect found outside "
+                           r"review, gets an issue")
+
+
+def routing_violations(flat: str) -> list[str]:
+    """Every way a routing step's text could send a review MEDIUM to an issue."""
+    sentences = re.split(r"(?<=[.;])\s", flat)
+    bad = [s for s in sentences if re.search(r"\bgets? (an|its own) issue\b", s) and not CANON_MINTING.search(s)]
+    if not CANON_MINTING.search(flat):
+        bad.append("<no canonical issue-minting sentence>")
+    if "A review MEDIUM never does." not in flat:
+        bad.append("<no review-MEDIUM exclusion>")
+    # The `none` branch: only non-review findings become a normal issue.
+    bad += [s for s in re.split(r"(?<=\.)\s", flat) if "as a normal issue" in s
+            and not ("other findings" in s and "review MEDIUM unrouted in the closing report" in s)]
+    return bad
+
+
+def _routing_flat(doc: str) -> str:
+    text = (REPO / doc).read_text(encoding="utf-8")
+    begin, end = ROUTING_SECTIONS[doc]
+    return " ".join(text[text.index(begin):text.index(end, text.index(begin))].split())
+
+
 @pytest.mark.parametrize("doc", sorted(ROUTING_SECTIONS))
 def test_a_review_medium_never_reaches_the_live_defect_issue_rule(doc: str) -> None:
     """Codex Pass 2 H2: "a live correctness defect gets an issue" also captured an
-    out-of-scope review MEDIUM. Every sentence in a routing step that mints an
-    issue must be scoped to a review HIGH or to a defect found outside review."""
-    text = (REPO / doc).read_text(encoding="utf-8")
-    begin, end = ROUTING_SECTIONS[doc]
-    flat = " ".join(text[text.index(begin):text.index(end, text.index(begin))].split())
-    minting = [s for s in re.split(r"(?<=[.;])\s", flat) if re.search(r"\bgets? (an|its own) issue\b", s)]
-    assert minting, f"{doc}: no issue-minting sentence found - the probe cannot see the rule"
-    unscoped = [s for s in minting if "found outside review" not in s]
-    assert unscoped == [], f"{doc}: {unscoped}"
-    assert "A review MEDIUM never does." in flat, doc
+    out-of-scope review MEDIUM. A routing step may mint an issue only for a review
+    HIGH or a defect found outside review, in the ok, none and unknown branches."""
+    assert routing_violations(_routing_flat(doc)) == [], doc
+
+
+#: Negative controls: each reintroduces review-MEDIUM issue routing. The first
+#: is the final pass's demonstrated mutation, which the earlier detector passed.
+ROUTING_MUTATIONS = {
+    "medium-in-review-alternative": ("A review HIGH, or a live", "A review HIGH or MEDIUM, or a live"),
+    "exclusion-dropped": ("A review MEDIUM never does.", ""),
+    "unscoped-live-defect": ("defect found outside review, gets an issue", "defect gets an issue"),
+    "none-files-everything": ("file other findings as a normal issue", "file the finding as a normal issue"),
+}
+
+
+@pytest.mark.parametrize("doc", sorted(ROUTING_SECTIONS))
+@pytest.mark.parametrize("mutation", sorted(ROUTING_MUTATIONS))
+def test_the_routing_detector_rejects_each_mutation(doc: str, mutation: str) -> None:
+    flat = _routing_flat(doc)
+    old, new = ROUTING_MUTATIONS[mutation]
+    if mutation == "none-files-everything" and old not in flat:
+        pytest.skip(f"{doc} has no `none` normal-issue branch")
+    assert old in flat, f"precondition: {mutation} does not apply to {doc}"
+    assert routing_violations(flat.replace(old, new)) != [], f"{doc}: {mutation} passed the detector"
 
 
 DELEGATED_DRIVERS = tuple(f".claude/commands/{d}/auto.md" for d in ("codex", "qwen", "gemma", "copilot"))
@@ -522,6 +585,42 @@ def test_delegated_receipts_follow_triage_and_count_every_pass(doc: str) -> None
         command = step5[w:step5.index("```", w)]
         assert re.search(r"--passes <n>", command), f"{doc}: receipt write lacks --passes"
     assert "--extra-pass-reason" in step5[triage:writes[0]], doc
+    # Codex final pass H5: a fourth approved pass also needs the escalation flags.
+    for flag in ("--escalated-by", "--escalation-ref", "--raised-cap"):
+        assert flag in step5[triage:writes[0]], f"{doc}: no {flag} before the receipt write"
+    # Codex final pass H3: the second-reviewer rule applies on every verdict.
+    assert "second reviewer" in step5[:writes[0]], f"{doc}: no second-reviewer rule before the receipt"
+
+
+def test_flow_auto_applies_the_reviewer_limit_before_branching_on_the_verdict() -> None:
+    """Codex final pass H3: the B2 second-reviewer rule sat only on the findings
+    branch, so a clean review of an injection change skipped it."""
+    text = (REPO / ".claude/commands/flow/auto.md").read_text(encoding="utf-8")
+    head = " ".join(text[text.index("**1c."):text.index("- `COUNTER_MODEL_REVIEW: findings`")].split())
+    assert "Any verdict" in head and "second reviewer" in head, head
+    assert all(w in head for w in ("injection", "traversal", "cross-principal")), head
+
+
+def test_a_clean_re_review_keeps_earlier_pass_counts() -> None:
+    """Codex final pass H2: "clean - record ran with zero counts" dropped Pass-1 dispositions."""
+    flat = " ".join((REPO / ".claude/commands/flow/auto.md").read_text(encoding="utf-8").split())
+    assert "`COUNTER_MODEL_REVIEW: clean` - record `ran` with zero counts" not in flat
+    assert "`COUNTER_MODEL_REVIEW: clean` - record `ran`, keeping earlier passes' counts" in flat
+
+
+def test_the_evidence_procedure_defers_to_the_canonical_pass_rules() -> None:
+    """Codex final pass H4: counter-model-evidence.md still asked before every
+    further pass and sent a declined MEDIUM to its own issue."""
+    text = (REPO / "docs/agents/counter-model-evidence.md").read_text(encoding="utf-8")
+    section = text[text.index("### Asking for a further pass"):text.index("**An accepted limitation is not")]
+    flat = " ".join(section.split())
+    for retired in ("The first accepted fix earns one re-review", "every further pass is asked for before it is run",
+                    "the finding goes to its own issue", "It stays as a commit after the receipt",
+                    "A finding of medium severity or higher takes the first route"):
+        assert retired not in flat, retired
+    assert "[Review triage and deferral](issue-contract.md)" in flat
+    assert "Stop after Pass 2" in flat or "stop after Pass 2" in flat
+    assert "receipt-binding final pass" in flat and "is not a further cycle" in flat
 
 
 def _skill_sync():

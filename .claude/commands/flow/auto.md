@@ -688,21 +688,23 @@ is written voids it. Pick up a moved base with `git merge`.
    ~/.claude/scripts/codex-review-run.sh --base origin/<default-branch> --context "issue #42: <title>" --transcript /path/to/transcript.md
    ```
 
-   **1c. Read the transcript's verdict before believing it:**
+   **1c. Read the transcript's verdict before believing it.** Any verdict:
+   an injection, traversal or cross-principal-write change also needs a second
+   reviewer (agy or pr-steward):
 
    ```bash
    python3 "$CM_RECEIPT" parse /path/to/transcript.md
    ```
 
-   - `COUNTER_MODEL_REVIEW: findings` - first ask of each finding whether the
-     exposure is frequent or severe enough within supported use to justify a fix
-     ([proportionality](../../../docs/agents/issue-contract.md)).
-     Then triage each: accept (fix now, per Step 4), or reject, defer or
-     limit (approver-ruled) per the issue contract's
-     [Review triage and deferral](../../../docs/agents/issue-contract.md) rules.
-     Stop after Pass 2 when zero CRITICAL/HIGH remain.
-     Merge evidence is the receipt-binding final pass; never receipt unreviewed commits or false counts.
-   - `COUNTER_MODEL_REVIEW: clean` - record `ran` with zero counts.
+   - `COUNTER_MODEL_REVIEW: findings` - weigh each finding's frequency and
+     severity in supported use
+     ([proportionality](../../../docs/agents/issue-contract.md)), then triage it
+     by the issue contract's
+     [Review triage and deferral](../../../docs/agents/issue-contract.md) rules
+     (accepted fixes follow Step 4).
+     Stop after Pass 2 when zero CRITICAL/HIGH remain. Merge evidence is the
+     receipt-binding final pass; never receipt unreviewed commits or false counts.
+   - `COUNTER_MODEL_REVIEW: clean` - record `ran`, keeping earlier passes' counts.
    - `COUNTER_MODEL_REVIEW: unparseable` (non-zero) - **This is not a clean
      review.** Record `skipped` with reason `reviewer-unavailable`; never a
      `ran` receipt with zeros.
