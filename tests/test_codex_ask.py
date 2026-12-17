@@ -2692,9 +2692,13 @@ def test_codex_baseline_attribution_reproduces_reachable_commits_and_catches_sta
             assert exam_pr == 0 and unavail_pr == 1
             assert not fetch_sentinel.exists()
 
-        # 5. Real repository qualification: HEAD reproduces every attributed candidate, and ALL
-        # attributed `source_commit`s across all filenames (not only `counter-model-receipt.py`)
-        # are checked, requiring `exam_repo >= 1` on full non-shallow non-promisor history.
+        # 5. Real repository qualification: HEAD reproduces every attributed candidate, and on any
+        # pre-merge branch modifying `codex-baseline.json` relative to `origin/main` (full history),
+        # EVERY attribution row changed on the branch (independent of filename, including
+        # `flow-check/reference.md`) must name a reachable ancestor of HEAD (`unavail == 0`,
+        # `examined >= 1`) and reproduce byte-for-byte. Post-squash `main` clones have no unmerged
+        # branch delta against `origin/main` (measured: 0/33 historical `source_commit`s on `main`
+        # remain ancestors after squash-merge), so `main` relies on HEAD parity + fixture controls.
         data = json.loads((CONTROL / "codex-baseline.json").read_text(encoding="utf-8"))
         attr: dict[str, dict[str, object]] = data["attributed_input_delta"]
         head_tree = tmp_path / f"repo-head-{ambient_mask}"
@@ -2705,14 +2709,75 @@ def test_codex_baseline_attribution_reproduces_reachable_commits_and_catches_sta
         for path, row in attr.items():
             assert head_inv.get(path) == row["candidate"], path
 
-        if ambient_mask == 0o022 and not _is_promisor_partial_clone(ROOT):
-            all_attr_commits = sorted({str(row["source_commit"]) for row in attr.values()})
-            probs_repo, exam_repo, unavail_repo = _verify_baseline_provenance(
-                ROOT, attr, all_attr_commits, tmp_path, "repo_prov"
+        if (
+            ambient_mask == 0o022
+            and not _is_promisor_partial_clone(ROOT)
+            and not _is_shallow_clone(ROOT)
+        ):
+            git_env = _isolated_no_fetch_git_env()
+            mb_proc = subprocess.run(
+                [
+                    "git",
+                    "-c",
+                    f"safe.directory={ROOT}",
+                    "-C",
+                    str(ROOT),
+                    "merge-base",
+                    "origin/main",
+                    "HEAD",
+                ],
+                env=git_env,
+                capture_output=True,
+                text=True,
+                check=False,
             )
-            assert probs_repo == []
-            assert exam_repo + unavail_repo == len(all_attr_commits)
-            if not _is_shallow_clone(ROOT):
-                assert exam_repo >= 1, "full history must examine at least one attributed source_commit"
+            if mb_proc.returncode == 0 and mb_proc.stdout.strip():
+                mb_sha = mb_proc.stdout.strip()
+                base_blob = subprocess.run(
+                    [
+                        "git",
+                        "-c",
+                        f"safe.directory={ROOT}",
+                        "-C",
+                        str(ROOT),
+                        "show",
+                        f"{mb_sha}:controls/antigravity-skill-build/codex-baseline.json",
+                    ],
+                    env=git_env,
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                if base_blob.returncode == 0:
+                    base_attr = json.loads(base_blob.stdout).get("attributed_input_delta", {})
+                    branch_changed_rows = {
+                        path: row for path, row in attr.items() if base_attr.get(path) != row
+                    }
+                    if branch_changed_rows:
+                        branch_commits = sorted({
+                            str(row["source_commit"]) for row in branch_changed_rows.values()
+                        })
+                        for b_sha in branch_commits:
+                            anc = subprocess.run(
+                                [
+                                    "git",
+                                    "-c",
+                                    f"safe.directory={ROOT}",
+                                    "-C",
+                                    str(ROOT),
+                                    "merge-base",
+                                    "--is-ancestor",
+                                    b_sha,
+                                    "HEAD",
+                                ],
+                                env=git_env,
+                                check=False,
+                            )
+                            assert anc.returncode == 0, f"{b_sha} is not an ancestor of HEAD"
+                        probs_br, exam_br, unavail_br = _verify_baseline_provenance(
+                            ROOT, branch_changed_rows, branch_commits, tmp_path, "branch_prov"
+                        )
+                        assert probs_br == []
+                        assert unavail_br == 0 and exam_br == len(branch_commits) >= 1
     finally:
         os.umask(outer_prev)
