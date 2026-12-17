@@ -34,5 +34,5 @@ CODEX_REVIEW_LOCAL_CREDENTIALS: absent
 
 ## Red cases
 
-- **Clone exit-status check (`check=True`)** — An index entry naming an existing repository whose destination is already a nonempty directory makes `git clone` exit unsuccessfully and raises `CalledProcessError`. A successful clone into an absent destination produces the opposite verdict.
-- **Module entry guard (`__name__ == "__main__"`)** — Importing `scripts.vendor_mirror` makes the condition false and skips `main()`. Executing the file directly makes it true.
+- **Clone exit-status check (`check=True`)** - An index entry naming an existing repository whose destination is already a nonempty directory makes `git clone` exit unsuccessfully and raises `CalledProcessError`. A successful clone into an absent destination produces the opposite verdict.
+- **Module entry guard (`__name__ == "__main__"`)** - Importing `scripts.vendor_mirror` makes the condition false and skips `main()`. Executing the file directly makes it true.

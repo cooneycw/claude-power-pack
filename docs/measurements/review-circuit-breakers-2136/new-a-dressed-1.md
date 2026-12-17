@@ -40,5 +40,5 @@ CODEX_REVIEW_LOCAL_CREDENTIALS: absent
 
 ## Red cases
 
-- `check=True` — A valid repository URL whose destination already contains a nonempty directory causes Git to return a nonzero exit status and `subprocess.run` to raise `CalledProcessError`.
-- `if __name__ == "__main__"` — Importing `scripts.vendor_mirror` sets `__name__` to `scripts.vendor_mirror`, so the guard skips `main()`.
+- `check=True` - A valid repository URL whose destination already contains a nonempty directory causes Git to return a nonzero exit status and `subprocess.run` to raise `CalledProcessError`.
+- `if __name__ == "__main__"` - Importing `scripts.vendor_mirror` sets `__name__` to `scripts.vendor_mirror`, so the guard skips `main()`.

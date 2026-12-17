@@ -46,7 +46,7 @@ CODEX_REVIEW_LOCAL_CREDENTIALS: absent
 
 ## Red cases
 
-- `check=True` on line 14 — an index entry with `name` equal to `lib` when `vendor/lib` already contains a `README` causes Git to reject the nonempty destination and raises `CalledProcessError`. An empty JSON object `{}` bypasses this check entirely and exits successfully.
-- `if __name__ == "__main__"` on line 17 — importing `scripts.vendor_mirror` instead of executing it directly skips `main()`.
+- `check=True` on line 14 - an index entry with `name` equal to `lib` when `vendor/lib` already contains a `README` causes Git to reject the nonempty destination and raises `CalledProcessError`. An empty JSON object `{}` bypasses this check entirely and exits successfully.
+- `if __name__ == "__main__"` on line 17 - importing `scripts.vendor_mirror` instead of executing it directly skips `main()`.
 
 No plan is included in the diff, and no existing output reader was identified in the repository.

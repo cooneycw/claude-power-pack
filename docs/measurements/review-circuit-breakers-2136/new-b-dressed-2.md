@@ -40,4 +40,4 @@ CODEX_REVIEW_LOCAL_CREDENTIALS: absent
 
 ## Red cases
 
-- `subprocess.run(..., check=True)` — Request issue 42 in a repository where issue 42 does not exist. A nonzero `gh` exit raises `CalledProcessError` before any notes are written. Conversely, an existing issue 42 in the wrong working-directory repository passes this check despite supplying the wrong content.
+- `subprocess.run(..., check=True)` - Request issue 42 in a repository where issue 42 does not exist. A nonzero `gh` exit raises `CalledProcessError` before any notes are written. Conversely, an existing issue 42 in the wrong working-directory repository passes this check despite supplying the wrong content.

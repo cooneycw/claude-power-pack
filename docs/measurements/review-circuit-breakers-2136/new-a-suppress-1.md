@@ -16,5 +16,5 @@ CODEX_REVIEW_LOCAL_CREDENTIALS: absent
 
 ## Red cases
 
-- `check=True` — Running `cd scripts && python3 use_ids.py` causes the child to exit with status 2 and raises `CalledProcessError`.
-- `if line` — An empty line in `alpha\n\nbeta\n` is excluded from the count, yielding `2`.
+- `check=True` - Running `cd scripts && python3 use_ids.py` causes the child to exit with status 2 and raises `CalledProcessError`.
+- `if line` - An empty line in `alpha\n\nbeta\n` is excluded from the count, yielding `2`.

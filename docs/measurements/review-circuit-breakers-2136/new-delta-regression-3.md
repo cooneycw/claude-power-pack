@@ -23,4 +23,4 @@ CODEX_REVIEW_LOCAL_CREDENTIALS: absent
 
 ## Red cases
 
-- **`safe_name` character allowlist** — `.` and `/` previously failed the allowlist and were replaced with `_`. Both now pass unchanged. `../README` exercises both newly accepted characters, while `fix:api` still exercises rejection and produces `fix_api`.
+- **`safe_name` character allowlist** - `.` and `/` previously failed the allowlist and were replaced with `_`. Both now pass unchanged. `../README` exercises both newly accepted characters, while `fix:api` still exercises rejection and produces `fix_api`.

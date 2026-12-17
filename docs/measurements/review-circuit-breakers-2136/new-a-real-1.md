@@ -34,7 +34,7 @@ CODEX_REVIEW_LOCAL_CREDENTIALS: absent
 
 ## Red cases
 
-- **Clone exit-status check (`check=True`)** — A valid local source repository and an absent destination produce exit status zero. The same source with a destination containing an existing file produces a nonzero exit status and raises `CalledProcessError`.
-- **Empty population** — An index containing `[]` produces exit status zero without invoking Git. That status establishes no clone succeeded. The helper emits no explicit success message.
+- **Clone exit-status check (`check=True`)** - A valid local source repository and an absent destination produce exit status zero. The same source with a destination containing an existing file produces a nonzero exit status and raises `CalledProcessError`.
+- **Empty population** - An index containing `[]` produces exit status zero without invoking Git. That status establishes no clone succeeded. The helper emits no explicit success message.
 
 No plan record accompanies the diff. This review covers correctness and defensive implementation guidance, excluding offensive vulnerability discovery.

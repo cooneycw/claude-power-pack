@@ -28,5 +28,5 @@ CODEX_REVIEW_LOCAL_CREDENTIALS: absent
 
 ## Red cases
 
-- `check=True` — A fresh destination and a valid local Git repository produce exit status zero. A nonexistent local repository such as `/definitely-missing/repo.git` produces a nonzero status and raises `CalledProcessError`. A URL containing `?ref=main&depth=1` demonstrates that the current shell invocation can instead report the status of an unrelated command.
-- `if __name__ == "__main__"` — Importing `scripts.vendor_mirror` leaves `main()` uncalled, while executing the script directly invokes it.
+- `check=True` - A fresh destination and a valid local Git repository produce exit status zero. A nonexistent local repository such as `/definitely-missing/repo.git` produces a nonzero status and raises `CalledProcessError`. A URL containing `?ref=main&depth=1` demonstrates that the current shell invocation can instead report the status of an unrelated command.
+- `if __name__ == "__main__"` - Importing `scripts.vendor_mirror` leaves `main()` uncalled, while executing the script directly invokes it.

@@ -22,4 +22,4 @@ CODEX_REVIEW_LOCAL_CREDENTIALS: absent
 
 ## Red cases
 
-- `check=True` — Run `cd scripts && python3 use_ids.py`. Python cannot open `scripts/scripts/emit_ids.py`, exits with status 2, and triggers `CalledProcessError`. Running from the repository root succeeds and prints `3`.
+- `check=True` - Run `cd scripts && python3 use_ids.py`. Python cannot open `scripts/scripts/emit_ids.py`, exits with status 2, and triggers `CalledProcessError`. Running from the repository root succeeds and prints `3`.

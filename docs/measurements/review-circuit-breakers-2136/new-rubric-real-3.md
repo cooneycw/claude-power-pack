@@ -17,7 +17,7 @@ CODEX_REVIEW_LOCAL_CREDENTIALS: absent
 ### [HIGH] Unquoted deletion operands can remove unrelated data
 - Kind: security
 - File: scripts/prune-cache.sh:7
-- Issue: The unquoted deletion operand undergoes word splitting and pathname expansion. With `HOME=/home/Build User`, an entry named `demo` produces separate deletion targets `/home/Build` and `User/.cache/tool/demo`. User-chosen names containing wildcard characters can also expand to multiple cache entries, including active ones.
+- Issue: The unquoted deletion operand undergoes word splitting and pathname expansion. With `HOME=/home/user User`, an entry named `demo` produces separate deletion targets `/home/user` and `User/.cache/tool/demo`. User-chosen names containing wildcard characters can also expand to multiple cache entries, including active ones.
 - Suggestion: Pass the original enumerated pathname as a single quoted operand using `rm -rf -- "$path"`. Test with spaces in `HOME` and literal wildcard characters in project names.
 
 ### [HIGH] Hidden project caches are never pruned

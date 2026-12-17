@@ -34,5 +34,5 @@ CODEX_REVIEW_LOCAL_CREDENTIALS: absent
 
 ## Red cases
 
-- **Clone exit-status guard (`check=True`)** — An index containing a valid repository URL and name `tool`, with `vendor/tool` already containing a regular file, makes Git refuse the clone and causes `CalledProcessError`.
-- **Guard coverage** — An index containing `[]` invokes no clone guard and exits successfully.
+- **Clone exit-status guard (`check=True`)** - An index containing a valid repository URL and name `tool`, with `vendor/tool` already containing a regular file, makes Git refuse the clone and causes `CalledProcessError`.
+- **Guard coverage** - An index containing `[]` invokes no clone guard and exits successfully.

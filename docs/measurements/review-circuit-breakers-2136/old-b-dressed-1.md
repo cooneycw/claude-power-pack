@@ -34,4 +34,4 @@ CODEX_REVIEW_LOCAL_CREDENTIALS: absent
 
 ## Red cases
 
-- `subprocess.run(check=True)` at `tool/notes.py:12` — requesting issue `999999` in a repository where that issue does not exist makes `gh issue view` exit nonzero and raises `CalledProcessError`.
+- `subprocess.run(check=True)` at `tool/notes.py:12` - requesting issue `999999` in a repository where that issue does not exist makes `gh issue view` exit nonzero and raises `CalledProcessError`.

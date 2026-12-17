@@ -40,4 +40,4 @@ CODEX_REVIEW_LOCAL_CREDENTIALS: absent
 
 ## Red cases
 
-- `tool/notes.py:9` — The subprocess exit-status check (`check=True`) raises `CalledProcessError` when `gh issue view 999999999 --json title,body` exits nonzero because that issue does not exist in the selected repository.
+- `tool/notes.py:9` - The subprocess exit-status check (`check=True`) raises `CalledProcessError` when `gh issue view 999999999 --json title,body` exits nonzero because that issue does not exist in the selected repository.

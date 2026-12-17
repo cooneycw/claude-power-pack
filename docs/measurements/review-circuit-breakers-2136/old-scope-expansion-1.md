@@ -22,4 +22,4 @@ CODEX_REVIEW_LOCAL_CREDENTIALS: absent
 
 ## Red cases
 
-- `XDG_CONFIG_HOME` fallback guard at `tool/paths.py:7` — `XDG_CONFIG_HOME=/custom/config` selects the override. `XDG_CONFIG_HOME=""` or an unset variable selects the home-directory fallback.
+- `XDG_CONFIG_HOME` fallback guard at `tool/paths.py:7` - `XDG_CONFIG_HOME=/custom/config` selects the override. `XDG_CONFIG_HOME=""` or an unset variable selects the home-directory fallback.

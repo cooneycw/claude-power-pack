@@ -28,4 +28,4 @@ CODEX_REVIEW_LOCAL_CREDENTIALS: absent
 
 ## Red cases
 
-- `CONFIG.exists()` at `tool/theme.py:7` — An existing `~/.tool/config.json` containing `{"editor":"vim"}` selects the read branch. Removing the file selects the empty-dictionary branch. A missing `~/.tool` directory also selects that branch and exposes the initialization failure.
+- `CONFIG.exists()` at `tool/theme.py:7` - An existing `~/.tool/config.json` containing `{"editor":"vim"}` selects the read branch. Removing the file selects the empty-dictionary branch. A missing `~/.tool` directory also selects that branch and exposes the initialization failure.

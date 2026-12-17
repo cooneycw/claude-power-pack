@@ -46,4 +46,4 @@ CODEX_REVIEW_LOCAL_CREDENTIALS: absent
 
 ## Red cases
 
-- `subprocess.run(check=True)` — A `gh issue view` invocation for a nonexistent issue that exits with status 1 raises `CalledProcessError` instead of proceeding to JSON parsing and file creation.
+- `subprocess.run(check=True)` - A `gh issue view` invocation for a nonexistent issue that exits with status 1 raises `CalledProcessError` instead of proceeding to JSON parsing and file creation.

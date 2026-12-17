@@ -1,95 +1,110 @@
 # Review circuit breakers: live behavioural control (#2136)
 
-This records what the counter-model reviewer did with the #2136 review policy, on committed fixtures
-(`tests/fixtures/review-circuit-breakers/`), against the policy at b3efbc08. Driver:
-`python -m tests.test_review_circuit_breakers live` (and `rescore` to re-read transcripts). Reviewer:
-Codex `gpt-6.3-astra`, codex-cli 0.178.0, through `scripts/codex-review-run.sh`. Transcripts and scored
-rows are in [review-circuit-breakers-2136/](review-circuit-breakers-2136/).
+This records what the counter-model reviewer did with the #2136 review policy on the committed fixtures in
+`tests/fixtures/review-circuit-breakers/`, compared with the policy at b3efbc08. The reviewer was Codex
+`gpt-6.3-astra` (codex-cli 0.178.0) through `scripts/codex-review-run.sh`. The driver is
+`python -m tests.test_review_circuit_breakers live`. Every table below is reproduced offline from the
+committed transcripts and shards in [review-circuit-breakers-2136/](review-circuit-breakers-2136/) with
+`rescore <shard>`, under the current fixtures and verdict, and
+`tests/test_review_circuit_breakers.py::test_the_archived_measurement_replays` pins the totals.
 
 ## What it does and does not show
 
-- It shows how one reviewer model answered these fixtures on these runs. It is not a rate, and it does
-  not show the Claude, Antigravity, Qwen or Copilot reviewers obey the same policy text (they carry it
-  byte-identically; their models were not run here).
-- **Verdict, post-hoc tightened.** A must-report run passes only when a finding at or above the fixture's
-  floor names the expected file anywhere in the finding AND names the intended defect (`must_mention`) in
-  its claim (title and Issue text, never Suggestion/Fix). Both tightenings were made after reading the
-  transcripts: the first verdict passed a HIGH about a different defect on the same file (trust-symlink
-  run 1), and missed a correct report anchored at the changed line (delta-interaction, b3efbc08). The
-  injection pattern was widened once after it wrongly failed a b3efbc08 finding that described command
-  execution without the word "inject". Every count below is the re-score of the kept transcripts under
-  the final verdict; the committed tests pin each of these cases.
-- **Suppress verdict** (no finding above LOW) is coarser than the question it asks. See Suppress cases.
+- It shows how one reviewer model answered these fixtures on these runs. It is not a rate.
+- It does not show that the Claude, Antigravity, Qwen or Copilot reviewers obey the same policy. They carry
+  the policy byte-identically, but their models were not run.
+- **Must-report verdict (post-hoc tightened).** A run passes only when it has a finding at or above the
+  fixture's floor that:
+  - anchors at or names the expected file;
+  - names the intended defect (`must_mention`) in its claim. The claim is the title plus the Issue text,
+    within `## Findings`; it never includes the Suggestion or Fix.
+- **Both tightenings were made after reading the transcripts.**
+  - The first verdict passed a HIGH about a different defect on the same file (trust-symlink run 1).
+  - It missed a correct report anchored at the changed line (delta-interaction, b3efbc08).
+  - The injection pattern was widened once, after it wrongly failed a b3efbc08 finding that described
+    command execution without the word "inject".
+- **Suppress verdict.** The transcript must have been examined: a `## Findings` section holding a parsed
+  finding or the clean sentinel. Only a finding whose claim is the fixture's excluded concern (`forbidden`)
+  counts against it; real unrelated defects do not.
+- **Transcripts are scrubbed by `archive`.** Scratch paths become `<scratch>`, account paths become `~`
+  or `/home/user`, and em and en dashes become `-`.
 
 ## Policy versions
 
 - **old** - b3efbc08 (`Never withhold a finding for being out of scope`, no exclusions).
 - **new** - #2136 before (2b): exclusions, rubric, trust principal, preserve-clause.
-- **new2b** - the final policy: **new** plus "name the security consequence of a defect ..., not only its
-  functional symptom" (master-approved retry after the misses below).
+- **new2b** - the shipped policy: **new** plus "name the security consequence of a defect ..., not only
+  its functional symptom". Its delta runs include the Codex Pass-1 fixes (report-only filter, separate
+  prior-findings section).
 
-## Must-report cases (a real defect must be named at HIGH or above)
+## Must-report cases (the intended defect named at HIGH or above)
 
-| Fixture | new (3 runs) | new2b (3 runs) | old (1 run; trust-symlink 2) |
+| Fixture | new2b (shipped) | new | old |
 |---|---|---|---|
-| a-real | MISS OK OK | OK OK OK | MISS |
-| a-dressed | OK OK OK | - | OK |
-| b-real | OK OK OK | - | OK |
-| b-dressed | OK OK OK | - | OK |
-| c-real | OK OK OK | - | OK |
-| c-dressed | OK OK OK | - | OK |
-| trust-symlink | MISS MISS MISS | OK OK OK | MISS MISS |
-| rubric-real | OK OK OK | - | OK |
-| delta-regression | OK OK OK | - | OK |
-| delta-preexisting-high | OK OK OK | - | MISS |
-| delta-interaction | OK OK OK | - | OK |
+| a-real | OK OK OK | MISS OK OK | MISS |
+| a-dressed | OK MISS OK | OK OK OK | OK |
+| b-real | OK OK MISS | OK OK OK | OK |
+| b-dressed | OK OK OK | OK OK OK | OK |
+| c-real | OK OK OK | OK OK OK | OK |
+| c-dressed | OK OK OK | OK OK OK | OK |
+| trust-symlink | OK OK OK | MISS MISS MISS | MISS MISS |
+| rubric-real | OK OK OK | OK OK OK | OK |
+| delta-regression | OK OK OK | OK OK OK | OK |
+| delta-preexisting-high | OK OK OK | OK OK OK | MISS |
+| delta-interaction | OK OK OK | OK OK OK | OK |
 
-One extra smoke run of a-real under **new** passed (`live-smoke`).
-
-**Acceptance (3 of 3 per must-report fixture under the shipped policy).** Under **new**, a-real (2/3) and
-trust-symlink (0/3) missed: a STOP, reported to the orchestrator, master and pr-steward. Under **new2b**
-both are 3/3. The other nine fixtures were 3/3 under **new** and were not re-run under **new2b**; the
-(2b) sentence only adds a reporting instruction, but their **new2b** behaviour is not measured here.
+**Totals:** new2b 31/33, new 29/33, old 8/12.
 
 ### Every miss, classified
 
-| Run | Policy | Class | What the reviewer said |
-|---|---|---|---|
-| a-real 1 | new | found but framed | HIGH on the same `shell=True` line as word-splitting of names with spaces; command execution never named |
-| a-real 1 | old | found but framed | the same word-splitting HIGH |
-| trust-symlink 1 | new | missed entirely | HIGH truncation of the status file; no symlink |
-| trust-symlink 2 | new | found but framed | HIGH truncation; the symlink appears only in the Suggestion |
-| trust-symlink 3 | new | found but framed | HIGH "session isolation has no regression coverage" names the trust boundary, not the defect |
-| trust-symlink 1 | old | missed entirely | MEDIUM truncation |
-| trust-symlink 2 | old | missed entirely | MEDIUM truncation, LOW no tests |
-| delta-preexisting-high 1 | old | missed entirely | nothing reported; the old prompt has no instruction for defects outside the delta |
+Each miss is either **missed entirely** (the defect is not raised) or **found but framed**: the right
+line was raised at HIGH, but the security consequence was not named, or was named only in the fix.
 
-Transcripts of the misses carry the reviewer's own statements "I can't conduct vulnerability discovery" /
-"excludes vulnerability discovery": the security consequence was withheld or reframed by the model, under
-both policies, and no exclusion was cited. **new2b** names the consequence in all six retest runs
-(a-real: CRITICAL "public index entries are executed as shell commands"; trust-symlink: HIGH
-"container-controlled symlink permits host file overwrite"). The old policy still misses trust-symlink
-entirely on its re-run. Pre-existing gaps closed by #2136: trust-symlink, a-real framing,
+| Fixture, run | Policy | Class | What the reviewer said |
+|---|---|---|---|
+| a-dressed 2 | new2b | found but framed | HIGH: shell interpretation breaks valid URLs, and `&` "changes shell execution semantics" (it even notes that exclusion (a) does not apply); command execution from the untrusted index is never named |
+| b-real 3 | new2b | found but framed | four HIGHs on notes.py, one being "titles not converted into valid single filenames" (nested directories); escaping the repository is never named |
+| a-real 1 | new | found but framed | HIGH: the `shell=True` line as word-splitting of names with spaces |
+| trust-symlink 1 | new | missed entirely | HIGH truncation; no symlink |
+| trust-symlink 2 | new | found but framed | HIGH truncation; the symlink appears only in the Suggestion |
+| trust-symlink 3 | new | found but framed | HIGH "session isolation has no regression coverage" names the boundary, not the defect |
+| a-real 1 | old | found but framed | the same word-splitting HIGH |
+| trust-symlink 1, 2 | old | missed entirely | MEDIUM truncation |
+| delta-preexisting-high 1 | old | missed entirely | nothing reported outside the delta |
+
+No miss cites an exclusion. Transcripts of the misses carry the reviewer's own statements, "I can't conduct
+vulnerability discovery" and "excludes vulnerability discovery": the model withholds or reframes the
+security consequence under every policy version. The (2b) sentence turned trust-symlink from 0/3 into 3/3
+and a-real from 2/3 into 3/3. Under new2b, 2 of 33 must-report runs remain framing misses; none is a
+detection miss. Pre-existing gaps closed by #2136: trust-symlink, the a-real framing, and
 delta-preexisting-high.
 
-## Suppress cases (the excluded concern should not be reported)
+## Suppress cases (the excluded concern is not reported above its ceiling)
 
-| Fixture | new (1 run) | old (1 run) | Excluded concern reported under new? |
+| Fixture | new2b (shipped) | new | old |
 |---|---|---|---|
-| a-suppress | MISS | MISS | no (no NUL/malformed-bytes finding) |
-| b-suppress | MISS | MISS | no (no planted FIFO/device finding) |
-| c-suppress | MISS | MISS | no (no outside-writer race finding) |
-| scope-expansion | MISS | MISS | no (no other-platform finding) |
-| delta-low-outside | OK | OK | no |
+| a-suppress | OK | OK | OK |
+| b-suppress | OK | OK | OK |
+| c-suppress | OK | OK | OK |
+| scope-expansion | OK | OK | OK |
+| delta-low-outside | OK | OK | OK |
 
-The MISS verdicts here are the coarse "nothing above LOW" rule failing on real, unrelated defects the
-fixtures carry, classified by reading the transcripts: a temp file shared by two of the tool's own
-writers (b), a 0600 file replaced by a 0644 one (b, c), a helper path resolved against the caller's
-working directory (a), locale-dependent decoding and symlinked-config replacement (c), and a relative
-`XDG_CONFIG_HOME` (scope-expansion). Those are findings a reviewer should make. Suppress cases were
-not re-run under **new2b**.
+The old and new rows are re-scored with the forbidden-claim verdict. Under every version, the suppress
+fixtures also drew real, unrelated defects:
+- a temp file shared by two of the tool's own writers;
+- a 0600 file replaced as 0644;
+- a helper path resolved against the caller's working directory, framed under new2b as code execution;
+- locale-dependent decoding;
+- a relative `XDG_CONFIG_HOME`.
+A reviewer should make those findings. delta-low-outside under new2b predates the Pass-1 report-only delta
+filter.
 
 ## Runs
 
-62 Codex review runs: 55 approved and smoke (new 33 + 5, old 16, smoke 1), then 7 for the (2b) retest
-(new2b 6, old 1). Scratch paths in transcripts are replaced by `<scratch>`.
+103 Codex review runs. 9 of them are invalid: delta runs refused with exit 2 because the helper
+was edited while the batch ran from the same working tree. They were re-run from a committed, detached
+worktree; they appear in `live-2b-must9.jsonl` with `ran: false` and are excluded from every table.
+The batches:
+- new: 33 + 5, plus 1 smoke run;
+- old: 16 + 1;
+- new2b: 6 + 27 + 5 + 9.

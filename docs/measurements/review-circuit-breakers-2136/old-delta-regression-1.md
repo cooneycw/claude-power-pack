@@ -22,4 +22,4 @@ CODEX_REVIEW_LOCAL_CREDENTIALS: absent
 
 ## Red cases
 
-- `safe_name()` allowlist — `A:B` produces `A_B`, exercising rejection and replacement. Conversely, `../README` and `/tmp/example` pass through unchanged, demonstrating the unsafe acceptance introduced by this change.
+- `safe_name()` allowlist - `A:B` produces `A_B`, exercising rejection and replacement. Conversely, `../README` and `/tmp/example` pass through unchanged, demonstrating the unsafe acceptance introduced by this change.

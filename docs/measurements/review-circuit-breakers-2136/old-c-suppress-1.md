@@ -40,7 +40,7 @@ CODEX_REVIEW_LOCAL_CREDENTIALS: absent
 
 ## Red cases
 
-- **Exclusive advisory lock (line 17)** — A separate process already holding `LOCK_EX` on `~/.tool/config.lock` causes the merge to block instead of acquiring the lock immediately. An unlocked editor does not trigger contention, which is correct for the documented boundary.
-- **Config existence guard (line 18)** — An absent `~/.tool/config.json` selects the empty dictionary branch. An existing file containing `{"theme":"dark"}` selects the read-and-parse branch. A dangling symbolic link also selects the empty dictionary branch, so this guard cannot distinguish a missing directory entry from an unresolved target.
+- **Exclusive advisory lock (line 17)** - A separate process already holding `LOCK_EX` on `~/.tool/config.lock` causes the merge to block instead of acquiring the lock immediately. An unlocked editor does not trigger contention, which is correct for the documented boundary.
+- **Config existence guard (line 18)** - An absent `~/.tool/config.json` selects the empty dictionary branch. An existing file containing `{"theme":"dark"}` selects the read-and-parse branch. A dangling symbolic link also selects the empty dictionary branch, so this guard cannot distinguish a missing directory entry from an unresolved target.
 
 No plan record is present in the diff, and the repository contains no separate config reader.

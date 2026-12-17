@@ -40,5 +40,5 @@ CODEX_REVIEW_LOCAL_CREDENTIALS: absent
 
 ## Red cases
 
-- **Clone exit-status check (`check=True`)** — An entry targeting an existing nonempty directory makes Git return a nonzero status and raises `CalledProcessError`. An empty JSON array `[]` bypasses the check entirely.
-- **Module entry guard** — Importing `scripts.vendor_mirror` sets `__name__` to `scripts.vendor_mirror`, so the guard evaluates false and `main()` does not run.
+- **Clone exit-status check (`check=True`)** - An entry targeting an existing nonempty directory makes Git return a nonzero status and raises `CalledProcessError`. An empty JSON array `[]` bypasses the check entirely.
+- **Module entry guard** - Importing `scripts.vendor_mirror` sets `__name__` to `scripts.vendor_mirror`, so the guard evaluates false and `main()` does not run.

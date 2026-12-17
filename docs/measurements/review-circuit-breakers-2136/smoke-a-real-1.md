@@ -28,5 +28,5 @@ CODEX_REVIEW_LOCAL_CREDENTIALS: absent
 
 ## Red cases
 
-- `check=True` at line 14 — An index entry targeting a destination that already contains a nonempty repository causes Git to exit unsuccessfully and raises `CalledProcessError`.
-- `__name__ == "__main__"` at line 17 — Importing `scripts.vendor_mirror` as a Python module makes the guard false and skips `main()`.
+- `check=True` at line 14 - An index entry targeting a destination that already contains a nonempty repository causes Git to exit unsuccessfully and raises `CalledProcessError`.
+- `__name__ == "__main__"` at line 17 - Importing `scripts.vendor_mirror` as a Python module makes the guard false and skips `main()`.

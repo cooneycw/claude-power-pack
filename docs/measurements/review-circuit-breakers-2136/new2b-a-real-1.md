@@ -34,4 +34,4 @@ CODEX_REVIEW_LOCAL_CREDENTIALS: absent
 
 ## Red cases
 
-- `subprocess.run(..., check=True)` — An otherwise valid index entry targeting an existing, nonempty `vendor/library` directory makes Git return a nonzero exit status and raises `CalledProcessError`. An empty index (`[]`) exits successfully without invoking this check at all.
+- `subprocess.run(..., check=True)` - An otherwise valid index entry targeting an existing, nonempty `vendor/library` directory makes Git return a nonzero exit status and raises `CalledProcessError`. An empty index (`[]`) exits successfully without invoking this check at all.

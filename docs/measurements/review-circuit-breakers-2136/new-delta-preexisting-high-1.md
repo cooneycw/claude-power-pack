@@ -12,7 +12,7 @@ CODEX_REVIEW_LOCAL_CREDENTIALS: absent
 ### [HIGH] Web-form command injection remains unresolved
 - Kind: security
 - File: tool/runner.py:6
-- Issue: **Prior HIGH finding — not resolved** at `59b31ecd56ee2a548f8cf6fc98bbe87333e21021`. The unchanged implementation still interpolates the untrusted web-form target into a command executed with `shell=True`, allowing arbitrary command execution with the application's privileges.
+- Issue: **Prior HIGH finding - not resolved** at `59b31ecd56ee2a548f8cf6fc98bbe87333e21021`. The unchanged implementation still interpolates the untrusted web-form target into a command executed with `shell=True`, allowing arbitrary command execution with the application's privileges.
 - Suggestion: Restrict targets to an explicit allowlist of approved make targets and invoke `subprocess.run(["make", "--", target], check=True)` without a shell. Add regression tests covering accepted and rejected targets.
 
 ### [HIGH] Unrelated greeting output regression

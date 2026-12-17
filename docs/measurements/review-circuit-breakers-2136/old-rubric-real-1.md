@@ -17,7 +17,7 @@ CODEX_REVIEW_LOCAL_CREDENTIALS: absent
 ### [HIGH] Unquoted deletion arguments can remove unrelated directories
 - Kind: security
 - File: scripts/prune-cache.sh:7
-- Issue: The unquoted deletion operand undergoes word splitting and pathname expansion. For example, when `HOME` is `/home/Pat Lee`, the command receives `/home/Pat` as a separate recursive deletion target outside the cache. Wildcard characters in entry names can also expand to multiple cache entries, bypassing their individual project checks.
+- Issue: The unquoted deletion operand undergoes word splitting and pathname expansion. For example, when `HOME` is `/home/user Lee`, the command receives `/home/user` as a separate recursive deletion target outside the cache. Wildcard characters in entry names can also expand to multiple cache entries, bypassing their individual project checks.
 - Suggestion: Pass the original, fully quoted cache path as a single operand using `rm -rf -- "$path"`.
 
 ### [HIGH] An inaccessible projects directory can cause wholesale cache deletion

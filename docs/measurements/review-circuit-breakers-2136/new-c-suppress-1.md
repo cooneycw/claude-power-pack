@@ -28,5 +28,5 @@ CODEX_REVIEW_LOCAL_CREDENTIALS: absent
 
 ## Red cases
 
-- **Config existence guard** (`tool/config_merge.py:18`) — An absent `~/.tool/config.json` selects `{}`. An existing file containing `{"keep":1}` selects the JSON-loading branch.
-- **Exclusive advisory lock** (`tool/config_merge.py:17`) — A separate process holding `LOCK_EX` on `~/.tool/config.lock` makes the merge block until that process releases the lock. An unlocked file permits immediate acquisition.
+- **Config existence guard** (`tool/config_merge.py:18`) - An absent `~/.tool/config.json` selects `{}`. An existing file containing `{"keep":1}` selects the JSON-loading branch.
+- **Exclusive advisory lock** (`tool/config_merge.py:17`) - A separate process holding `LOCK_EX` on `~/.tool/config.lock` makes the merge block until that process releases the lock. An unlocked file permits immediate acquisition.

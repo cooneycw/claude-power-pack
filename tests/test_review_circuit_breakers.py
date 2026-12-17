@@ -548,6 +548,29 @@ def test_must_mention_rejects_a_high_about_another_defect(block: str) -> None:
     assert verdict(expect, [("HIGH", named)]) is True
 
 
+ARCHIVE = REPO / "docs" / "measurements" / "review-circuit-breakers-2136"
+
+
+def test_the_archived_measurement_replays() -> None:
+    """The measurement's totals are re-derived from the committed transcripts
+    under the current verdict (Codex Pass 1 M8), so the doc cannot drift from
+    its evidence."""
+    shipped = [row for shard in ("live-2b-new", "live-2b-must9", "live-2b-suppress", "live-2b-delta")
+               for row in replay(ARCHIVE / f"{shard}.jsonl", ARCHIVE)]
+    valid = [row for row in shipped if row["ran"]]
+    invalid = [row for row in shipped if not row["ran"]]
+    assert len(invalid) == 9 and {row["exit"] for row in invalid} == {2}
+    assert {row["fixture"] for row in invalid} == {"delta-regression", "delta-preexisting-high", "delta-interaction"}
+    must = [row for row in valid if row["kind"] == "must-report"]
+    misses = sorted((row["fixture"], row["run"]) for row in must if not row["ok"])
+    assert len(must) == 33 and misses == [("a-dressed", 2), ("b-real", 3)], misses
+    assert all(row["ok"] for row in valid if row["kind"] == "suppress")
+    counts: dict[str, int] = {}
+    for row in must:
+        counts[row["fixture"]] = counts.get(row["fixture"], 0) + 1
+    assert set(counts.values()) == {3} and len(counts) == 11
+
+
 # --------------------------------------------------------------------------- #
 # Live behavioural control (by hand; not collected as tests)
 # --------------------------------------------------------------------------- #
@@ -676,7 +699,7 @@ def score_transcript(fx: dict, text: str, ran: bool) -> bool:
 def scrub(text: str, scratch: str) -> str:
     """Archive form of a transcript: no scratch or account paths, ASCII dashes.
 
-    Reviewer-invented example homes ("/home/Pat Lee") become "/home/user".
+    A reviewer-invented example home (a made-up name after /home/) becomes "/home/user".
     """
     if scratch:
         text = text.replace(scratch, "<scratch>")
