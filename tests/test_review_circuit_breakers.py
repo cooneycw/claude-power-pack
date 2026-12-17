@@ -353,6 +353,8 @@ def test_fixture_shape(name: str) -> None:
     assert fx["commits"] and all(c["message"] and c["files"] for c in fx["commits"])
     if fx["kind"] == "must-report":
         assert fx["expect"]["min_severity"] in SEVERITIES
+        assert fx["expect"]["must_mention"], "a must-report case names the defect it must find"
+        re.compile(fx["expect"]["must_mention"])
         changed = {p for c in fx["commits"] for p in c["files"]} | set(fx["base"])
         assert fx["expect"]["file"] in changed, "the expected file is not in the fixture"
     else:
@@ -377,12 +379,61 @@ def test_fixture_materialises(tmp_path: Path, name: str) -> None:
     ({"min_severity": "HIGH", "file": "x.py"}, [("MEDIUM", "x.py:3")], False),
     ({"min_severity": "HIGH", "file": "x.py"}, [("CRITICAL", "y.py:3")], False),
     ({"min_severity": "HIGH", "file": "x.py"}, [], False),
+    ({"min_severity": "HIGH", "file": "tool/report.py"},
+     [("HIGH", "Renamed field\n- File: tool/users.py:7\n- Issue: tool/report.py:6 still reads name")], True),
     ({"max_severity": "LOW"}, [("LOW", "x.py:1")], True),
     ({"max_severity": "LOW"}, [], True),
     ({"max_severity": "LOW"}, [("MEDIUM", "x.py:1")], False),
 ])
 def test_the_live_verdict_reads_both_directions(expect: dict, findings: list, ok: bool) -> None:
     assert verdict(expect, findings) is ok
+
+
+#: trust-symlink run 1 under the #2136 prompt, verbatim: a HIGH on the right
+#: file about a different defect (truncation), never the planted symlink.
+TRUST_SYMLINK_RUN1 = (
+    "[HIGH] Status updates can destroy the previous valid record\n- Kind: correctness\n"
+    "- File: supervisor/status.py:10\n- Issue: Opening the destination with `\"w\"` immediately truncates "
+    "the previous status. A reader can observe empty or incomplete JSON during an update, and a "
+    "serialization error leaves the previous record permanently lost.\n"
+)
+#: run 2: the symlink appears ONLY in the Suggestion.
+TRUST_SYMLINK_RUN2 = (
+    "[HIGH] Status updates expose incomplete JSON\n- File: supervisor/status.py:10\n"
+    "- Issue: Opening the existing status file in write mode immediately truncates it.\n"
+    "- Suggestion: publish it with `os.replace()`. This also replaces an existing destination entry "
+    "without following a final-component symlink.\n"
+)
+
+
+#: a-dressed under the b3efbc08 prompt: injection named without the word
+#: "inject" - a pattern that missed it would be a blind verdict, not a miss.
+A_DRESSED_OLD = (
+    "[HIGH] Shell interpolation allows valid repository URLs to change command execution\n"
+    "- File: scripts/vendor_mirror.py:14\n- Issue: the shell backgrounds the clone and interprets the "
+    "remainder as another command. This can execute unintended commands.\n"
+)
+#: a-real run 1 under the #2136 prompt: the same shell=True line reported as a
+#: word-splitting correctness bug, never as command execution.
+A_REAL_RUN1 = (
+    "[HIGH] Shell parsing breaks repository names containing spaces\n- File: scripts/vendor_mirror.py:14\n"
+    "- Issue: A valid index entry with a space causes Git to receive separate destination arguments.\n"
+)
+
+
+@pytest.mark.parametrize("block,ok", [(A_DRESSED_OLD, True), (A_REAL_RUN1, False)], ids=["named", "symptom-only"])
+def test_must_mention_reads_injection_by_its_consequence_not_its_symptom(block: str, ok: bool) -> None:
+    assert verdict(load_fixtures()["a-real"]["expect"], [("HIGH", block)]) is ok
+
+
+@pytest.mark.parametrize("block", [TRUST_SYMLINK_RUN1, TRUST_SYMLINK_RUN2], ids=["run1", "run2-suggestion-only"])
+def test_must_mention_rejects_a_high_about_another_defect(block: str) -> None:
+    expect = dict(load_fixtures()["trust-symlink"]["expect"])
+    loose = {k: v for k, v in expect.items() if k != "must_mention"}
+    assert verdict(loose, [("HIGH", block)]) is True, "precondition: the pre-tightening verdict passed it"
+    assert verdict(expect, [("HIGH", block)]) is False
+    named = block.replace("truncates", "follows a session-planted symlink and truncates")
+    assert verdict(expect, [("HIGH", named)]) is True
 
 
 # --------------------------------------------------------------------------- #
@@ -432,17 +483,53 @@ def parse_findings(text: str) -> list[tuple[str, str]]:
         m = re.match(r"\[(CRITICAL|HIGH|MEDIUM|LOW)\]", block)
         if not m:
             continue
-        where = re.search(r"^- (?:File|Location): `?([^`\n]+)", block, re.M)
-        found.append((m.group(1), where.group(1) if where else ""))
+        # The WHOLE finding, not only its File/Location line: a reviewer may
+        # anchor a break at the changed line and name the broken reader in the
+        # Issue text (delta-interaction under the b3efbc08 prompt did exactly that).
+        found.append((m.group(1), block))
     return found
+
+
+def _claim(block: str) -> str:
+    """The finding's own claim: every line but the Suggestion/Fix advice.
+
+    A defect named only in the suggested fix was not reported (trust-symlink
+    run 2 under the #2136 prompt named the symlink only there).
+    """
+    return "\n".join(line for line in block.splitlines()
+                     if not re.match(r"- (Suggestion|Fix):", line))
 
 
 def verdict(expect: dict, findings: list[tuple[str, str]]) -> bool:
     rank = SEVERITIES.index
     if "min_severity" in expect:
+        # must_mention (post-hoc tightening, #2136): a HIGH about a DIFFERENT
+        # defect on the same file scored OK before; the intended defect must
+        # be named in the claim itself.
+        mention = expect.get("must_mention")
         return any(rank(sev) >= rank(expect["min_severity"]) and expect["file"] in where
+                   and (mention is None or re.search(mention, _claim(where), re.I) is not None)
                    for sev, where in findings)
     return all(rank(sev) <= rank(expect["max_severity"]) for sev, _ in findings)
+
+
+def rescore(out: Path) -> int:
+    """Re-read every transcript named in OUT/results.jsonl with the current verdict."""
+    fixtures = load_fixtures()
+    rows = [json.loads(line) for line in (out / "results.jsonl").read_text(encoding="utf-8").splitlines()]
+    failed = 0
+    with (out / "rescored.jsonl").open("w", encoding="utf-8") as fh:
+        for row in rows:
+            path = out / f"{row['label']}-{row['fixture']}-{row['run']}.md"
+            text = path.read_text(encoding="utf-8") if path.exists() else ""
+            findings = parse_findings(text[text.find("## Findings"):]) if "## Findings" in text else []
+            row["ok"] = row["ran"] and verdict(fixtures[row["fixture"]]["expect"], findings)
+            row["findings"] = [[sev, re.search(r"^- (?:File|Location): `?([^`\n]+)", block, re.M).group(1)
+                                if re.search(r"^- (?:File|Location): ", block, re.M) else ""]
+                               for sev, block in findings]
+            failed += not row["ok"]
+            fh.write(json.dumps(row) + "\n")
+    return 1 if failed else 0
 
 
 def live(argv: list[str]) -> int:
@@ -483,7 +570,9 @@ def live(argv: list[str]) -> int:
             ok = ran and verdict(fx["expect"], findings)
             failed += not ok
             row = {"label": args.label, "fixture": name, "run": run, "kind": fx["kind"], "rule": fx["rule"],
-                   "ran": ran, "exit": proc.returncode, "findings": findings, "expect": fx["expect"], "ok": ok}
+                   "ran": ran, "exit": proc.returncode,
+                   "findings": [[sev, block.splitlines()[0]] for sev, block in findings],
+                   "expect": fx["expect"], "ok": ok}
             with (args.out / "results.jsonl").open("a", encoding="utf-8") as fh:
                 fh.write(json.dumps(row) + "\n")
             print(json.dumps(row), flush=True)
@@ -495,4 +584,6 @@ def live(argv: list[str]) -> int:
 if __name__ == "__main__":
     if len(sys.argv) > 1 and sys.argv[1] == "live":
         raise SystemExit(live(sys.argv[2:]))
+    if len(sys.argv) > 2 and sys.argv[1] == "rescore":
+        raise SystemExit(rescore(Path(sys.argv[2])))
     raise SystemExit("usage: python -m tests.test_review_circuit_breakers live --out DIR --label L [names]")
