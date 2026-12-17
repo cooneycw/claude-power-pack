@@ -4679,6 +4679,33 @@ def extract_codex_stream_errors(
 
 
 _ASK_KNOWN_FILES = (".codex-ask-owner", "answer.txt", "stream.jsonl", "stderr.txt", "exit")
+_REROUTE_ARROW_RE = re.compile(r"model\s+rerouted\s*:.*?->\s*([^\s,;)\"']+)", re.IGNORECASE)
+
+
+def _stream_rerouted_targets(records: list[dict]) -> set[str]:
+    """Return bare target model names from any `model rerouted` notices in `records` (#2117)."""
+    targets: set[str] = set()
+    for rec in records:
+        rtype = rec.get("type")
+        if rtype in ("model.rerouted", "model_rerouted"):
+            for key in ("to_model", "target_model", "rerouted_model", "model"):
+                val = rec.get(key)
+                if isinstance(val, str) and val.strip():
+                    targets.add(_bare_model(val.strip()))
+                    break
+            else:
+                targets.add("<ambiguous-reroute>")
+        elif rtype == "item.completed":
+            item = rec.get("item")
+            if isinstance(item, dict) and item.get("type") == "error":
+                msg = item.get("message")
+                if isinstance(msg, str) and "model rerouted" in msg.lower():
+                    m = _REROUTE_ARROW_RE.search(msg)
+                    if m:
+                        targets.add(_bare_model(m.group(1)))
+                    else:
+                        targets.add("<ambiguous-reroute>")
+    return targets
 
 
 def _read_regular_capture_file(path: Path, label: str) -> tuple[str | None, str | None]:
@@ -4775,14 +4802,14 @@ def cmd_codex_ask_relay(args: argparse.Namespace) -> int:
     raw_exit = (exit_text or "").strip()
     codex_exit = int(raw_exit) if raw_exit and raw_exit.isascii() and raw_exit.isdigit() else 1
 
-    if codex_exit != 0 or read_errors or answer_text is None:
+    if codex_exit != 0 or read_errors or not answer_text or not answer_text.strip():
         fail_code = codex_exit if (codex_exit != 0 and 1 <= codex_exit <= 125) else EXIT_INVALID
         if codex_exit != 0:
             print(f"ERROR: Codex exited {codex_exit}", file=sys.stderr)
         elif read_errors:
             print("ERROR: failed to read codex-ask capture artifacts", file=sys.stderr)
         else:
-            print("ERROR: Codex exited 0 without producing answer.txt", file=sys.stderr)
+            print("ERROR: Codex exited 0 without producing a non-empty answer.txt", file=sys.stderr)
         for rerr in read_errors:
             print(f"capture error: {rerr}", file=sys.stderr)
         if stream_text:
@@ -4816,7 +4843,9 @@ def cmd_codex_ask_relay(args: argparse.Namespace) -> int:
                     thread_id, sessions_dir, "reviewer"
                 )
                 if not m_err and isinstance(derived, str):
-                    model = derived
+                    reroutes = _stream_rerouted_targets(records)
+                    if not reroutes or reroutes == {_bare_model(derived)}:
+                        model = derived
 
     print(f"CODEX_ASK_THREAD={thread_id}")
     print(f"===== Codex ({model or 'model unverified'}) answer =====")

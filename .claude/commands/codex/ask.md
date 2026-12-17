@@ -105,7 +105,7 @@ clean_ask() {
         "$ASK_DIR/stream.jsonl" "$ASK_DIR/stderr.txt" "$ASK_DIR/exit"
     rmdir -- "$ASK_DIR" 2>/dev/null || true
 }
-if [ "$CODEX_EXIT" -ne 0 ] || [ ! -f "$ASK_DIR/answer.txt" ]; then
+if [ "$CODEX_EXIT" -ne 0 ] || [ ! -s "$ASK_DIR/answer.txt" ]; then
     _code="$CODEX_EXIT"; [ "$_code" -eq 0 ] && _code=1
     echo "ERROR: Codex exited ${CODEX_EXIT}" >&2
     [ -s "$ASK_DIR/stream.jsonl" ] && \
@@ -113,7 +113,9 @@ if [ "$CODEX_EXIT" -ne 0 ] || [ ! -f "$ASK_DIR/answer.txt" ]; then
     if [ -s "$ASK_DIR/stderr.txt" ]; then
         _n=0
         while [ "$_n" -lt 40 ] && { IFS= read -r _l || [ -n "$_l" ]; }; do
-            printf '%.200s\n' "$_l" >&2; _n=$((_n+1))
+            (LC_ALL=C.UTF-8; printf '%s\n' "${_l:0:200}") >&2 2>/dev/null \
+                || printf '%s\n' "${_l:0:200}" >&2
+            _n=$((_n+1))
         done < "$ASK_DIR/stderr.txt"
     fi
     clean_ask; exit "$_code"
@@ -124,7 +126,8 @@ while IFS= read -r _l || [ -n "$_l" ]; do printf '%s\n' "$_l"; done < "$ASK_DIR/
 clean_ask
 ```
 
-Retain `CODEX_ASK_THREAD` for same-thread follow-ups (refusing resume if empty).
+Read `CODEX_ASK_THREAD` from line 1 only (before the `===== Codex ... =====`
+banner; never scan the answer body), refusing resume if line 1's value is empty.
 Present Codex's answer **attributed to `$MODEL` (or `model unverified` if lookup
 failed closed)** - never guess a model or blend your own commentary into Codex's
 answer. On non-zero exit, report diagnostics and never fabricate an answer.
