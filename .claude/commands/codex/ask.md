@@ -105,9 +105,19 @@ clean_ask() {
         "$ASK_DIR/stream.jsonl" "$ASK_DIR/stderr.txt" "$ASK_DIR/exit"
     rmdir -- "$ASK_DIR" 2>/dev/null || true
 }
-if [ "$CODEX_EXIT" -ne 0 ] || [ ! -s "$ASK_DIR/answer.txt" ]; then
+_has_ans=0
+if [ -s "$ASK_DIR/answer.txt" ]; then
+    while IFS= read -r _l || [ -n "$_l" ]; do
+        case "$_l" in *[![:space:]]*) _has_ans=1; break ;; esac
+    done < "$ASK_DIR/answer.txt"
+fi
+if [ "$CODEX_EXIT" -ne 0 ] || [ "$_has_ans" -eq 0 ]; then
     _code="$CODEX_EXIT"; [ "$_code" -eq 0 ] && _code=1
-    echo "ERROR: Codex exited ${CODEX_EXIT}" >&2
+    if [ "$CODEX_EXIT" -ne 0 ]; then
+        echo "ERROR: Codex exited ${CODEX_EXIT}" >&2
+    else
+        echo "ERROR: Codex exited 0 without producing a non-empty answer.txt" >&2
+    fi
     [ -s "$ASK_DIR/stream.jsonl" ] && \
         echo "note: counter-model-receipt.py unavailable; structured stream.jsonl diagnostics omitted" >&2 || true
     if [ -s "$ASK_DIR/stderr.txt" ]; then
@@ -126,11 +136,14 @@ while IFS= read -r _l || [ -n "$_l" ]; do printf '%s\n' "$_l"; done < "$ASK_DIR/
 clean_ask
 ```
 
-Read `CODEX_ASK_THREAD` from line 1 only (before the `===== Codex ... =====`
-banner; never scan the answer body), refusing resume if line 1's value is empty.
-Present Codex's answer **attributed to `$MODEL` (or `model unverified` if lookup
-failed closed)** - never guess a model or blend your own commentary into Codex's
-answer. On non-zero exit, report diagnostics and never fabricate an answer.
+Before the `===== Codex ... =====` banner, stdout contains at most one leading
+`CODEX_ASK_DIR=<path>` line (when Step 2 and Step 3 share one shell) followed by
+exactly one `CODEX_ASK_THREAD=<id>` line immediately before the banner. Parse
+only that pre-banner prefix (never scan the answer body), refusing resume if
+`CODEX_ASK_THREAD` is empty or duplicated. Present Codex's answer **attributed to
+`$MODEL` (or `model unverified` if lookup failed closed)** - never guess a model
+or blend your own commentary into Codex's answer. On non-zero exit, report
+diagnostics and never fabricate an answer.
 
 ## Options
 

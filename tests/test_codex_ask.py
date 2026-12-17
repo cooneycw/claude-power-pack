@@ -36,10 +36,10 @@ UNGUARDED_PLUGIN_ROOT_RE = re.compile(
 )
 
 ACTIONABLE_PROSE_RE = re.compile(
-    r"\b(?:try|use|run|invoke|execute|call|pass|source)\b"
+    r"\b(?:try|use|run|invoke|execute|call|pass|source|then)\b"
     r"|\bfall\s+back\b"
     r"|\bon\s+exit\s+127\b"
-    r"|,\s*(?:then|else)\b",
+    r"|,\s*else\b",
     re.IGNORECASE,
 )
 
@@ -59,17 +59,28 @@ PERMITTED_ASK_ALLOWED_TOOLS = frozenset({
 def _isolated_no_fetch_git_env(base_env: dict[str, str] | None = None) -> dict[str, str]:
     env = isolated_git_environment(base_env)
     env["GIT_NO_LAZY_FETCH"] = "1"
+    env["GIT_ALLOW_PROTOCOL"] = ""
     return env
 
 
 def _parse_header_ask_thread(relay_stdout: str) -> str:
-    """Parse `CODEX_ASK_THREAD=` strictly from the pre-banner metadata header (never the answer body)."""
+    """Parse `CODEX_ASK_THREAD=` from the unified pre-banner prefix:
+    either `[CODEX_ASK_THREAD=<id>]` (separate shell) or
+    `[CODEX_ASK_DIR=<path>, CODEX_ASK_THREAD=<id>]` (same shell).
+    Duplicate or unexpected pre-banner lines are rejected; the answer body is never scanned.
+    """
     lines = relay_stdout.split("\n")
     banner_idx = next(
         (idx for idx, line in enumerate(lines) if line.startswith("===== Codex (")),
         None,
     )
-    assert banner_idx is not None and banner_idx >= 1, f"missing relay banner: {relay_stdout!r}"
+    assert banner_idx is not None and banner_idx in (1, 2), (
+        f"invalid pre-banner header line count ({banner_idx}): {relay_stdout!r}"
+    )
+    if banner_idx == 2:
+        assert lines[0].startswith("CODEX_ASK_DIR="), (
+            f"expected leading CODEX_ASK_DIR= on same-shell line 1, got {lines[0]!r}"
+        )
     header_line = lines[banner_idx - 1]
     assert header_line.startswith("CODEX_ASK_THREAD="), f"bad header line: {header_line!r}"
     return header_line[len("CODEX_ASK_THREAD=") :]
@@ -174,15 +185,19 @@ def _prose_paragraph_offenders(rel: str, para_lines: list[tuple[int, str]]) -> l
         return "\x01" * (e - s)
 
     masked = re.sub(r"`[^`]+`", _mask_code, joined)
-    # Split sentences on `.`, `!`, `?` followed by whitespace/end, and independent clauses on `;`.
-    for clause_match in re.finditer(r"[^.!?;]+(?:[.!?;]+|$)", masked):
+    # Only treat `.`, `!`, `?` followed by whitespace/end (never `.py` inside unbackticked paths)
+    # or `;` as clause boundaries; match actionable cues against `masked_clause` so action words
+    # inside inline code (e.g. ``The retired `run` subcommand ...``) do not misclassify history.
+    clause_re = re.compile(r"(?:[^.!?;]|[.!?](?!\s|$))+(?:[.!?;]+(?=\s|$)|$)")
+    for clause_match in clause_re.finditer(masked):
         c_start, c_end = clause_match.span()
-        clause = joined[c_start:c_end]
-        if not UNGUARDED_PLUGIN_ROOT_RE.search(clause):
+        masked_clause = masked[c_start:c_end]
+        orig_clause = joined[c_start:c_end]
+        if not UNGUARDED_PLUGIN_ROOT_RE.search(orig_clause):
             continue
-        if not ACTIONABLE_PROSE_RE.search(clause):
+        if not ACTIONABLE_PROSE_RE.search(masked_clause):
             continue
-        for m in UNGUARDED_PLUGIN_ROOT_RE.finditer(clause):
+        for m in UNGUARDED_PLUGIN_ROOT_RE.finditer(orig_clause):
             abs_pos = c_start + m.start()
             for seg_start, seg_end, lineno, stripped in segments:
                 if seg_start <= abs_pos < seg_end:
@@ -259,27 +274,47 @@ def _strip_shell_comment_and_split_clauses(line: str) -> list[str]:
     return clauses
 
 
-def _condition_establishes_positive_guard(cond_unquoted: str) -> tuple[bool, bool]:
-    """Return `(then_branch_is_guarded, condition_itself_has_unguarded_hit)`.
+_POSITIVE_NONEMPTY_PREDICATE_RE = re.compile(
+    r"^(?:\[\s*-n\s+\"\$(?:\{CLAUDE_PLUGIN_ROOT(?::-)?\}|CLAUDE_PLUGIN_ROOT)\"\s*\]"
+    r"|\[\[\s*-n\s+\"\$(?:\{CLAUDE_PLUGIN_ROOT(?::-)?\}|CLAUDE_PLUGIN_ROOT)\"\s*\]\])$"
+)
 
-    A condition establishes a positive guard ONLY when it contains `-n` on
-    `CLAUDE_PLUGIN_ROOT` with NO `||` or ` -o ` disjunction, and any unguarded
-    `$CLAUDE_PLUGIN_ROOT/scripts` reference inside the condition appears strictly
-    AFTER that `-n` check across `&&`.
+
+def _atomic_terms_from_and_part(part: str) -> list[str]:
+    """Expand unnegated `[[ A && B ]]` compound terms into atomic test terms."""
+    s = part.strip()
+    if s.startswith("[[") and s.endswith("]]") and "||" not in s and " -o " not in s:
+        inner = s[2:-2].strip()
+        if not inner.startswith("!"):
+            return [f"[[ {sub.strip()} ]]" for sub in inner.split("&&")]
+    return [s]
+
+
+def _evaluate_shell_expr(expr_unquoted: str) -> tuple[bool, bool]:
+    """Evaluate short-circuit `||` / `&&` relationships on an unquoted shell expression.
+
+    Returns `(establishes_positive_guard, has_unguarded_expansion)`.
+    Negated predicates (`! [ -n ... ]`, `[[ ! -n ... ]]`) never match `_POSITIVE_NONEMPTY_PREDICATE_RE`,
+    and a positive `-n` test only protects subsequent terms in the SAME `&&` chain.
     """
-    guard_markers = ('-n "${CLAUDE_PLUGIN_ROOT:-}"', '-n "$CLAUDE_PLUGIN_ROOT"')
-    if "||" in cond_unquoted or " -o " in cond_unquoted:
-        return False, bool(UNGUARDED_PLUGIN_ROOT_RE.search(cond_unquoted))
-    parts = cond_unquoted.split("&&")
-    seen_guard = False
-    cond_has_unguarded = False
-    for part in parts:
-        if any(marker in part for marker in guard_markers):
-            seen_guard = True
-            continue
-        if UNGUARDED_PLUGIN_ROOT_RE.search(part) and not seen_guard:
-            cond_has_unguarded = True
-    return seen_guard and not cond_has_unguarded, cond_has_unguarded
+    if " -o " in expr_unquoted:
+        return False, bool(UNGUARDED_PLUGIN_ROOT_RE.search(expr_unquoted))
+    or_branches = expr_unquoted.split("||")
+    has_unguarded = False
+    first_branch_guards = False
+    for b_idx, branch in enumerate(or_branches):
+        guarded_in_chain = False
+        for raw_part in branch.split("&&"):
+            for term in _atomic_terms_from_and_part(raw_part):
+                if _POSITIVE_NONEMPTY_PREDICATE_RE.match(term):
+                    guarded_in_chain = True
+                    continue
+                if UNGUARDED_PLUGIN_ROOT_RE.search(term) and not guarded_in_chain:
+                    has_unguarded = True
+        if b_idx == 0:
+            first_branch_guards = guarded_in_chain
+    establishes_guard = len(or_branches) == 1 and first_branch_guards and not has_unguarded
+    return establishes_guard, has_unguarded
 
 
 def _scan_shell_script_lines(rel: str, text: str) -> list[str]:
@@ -298,7 +333,7 @@ def _scan_shell_script_lines(rel: str, text: str) -> list[str]:
                     kw, rest = m.group(1), (m.group(2) or "").strip()
                     if kw == "if":
                         rest_clean = _strip_single_quotes(rest)
-                        has_guard, cond_bad = _condition_establishes_positive_guard(rest_clean)
+                        has_guard, cond_bad = _evaluate_shell_expr(rest_clean)
                         stack.append([has_guard, "cond"])
                         if cond_bad:
                             line_flagged = True
@@ -315,7 +350,7 @@ def _scan_shell_script_lines(rel: str, text: str) -> list[str]:
                     if kw == "elif":
                         if stack:
                             rest_clean = _strip_single_quotes(rest)
-                            has_guard, cond_bad = _condition_establishes_positive_guard(rest_clean)
+                            has_guard, cond_bad = _evaluate_shell_expr(rest_clean)
                             stack[-1] = [has_guard, "elif_cond"]
                             if cond_bad:
                                 line_flagged = True
@@ -336,8 +371,10 @@ def _scan_shell_script_lines(rel: str, text: str) -> list[str]:
                     for frame in stack
                 )
                 pending_clean = _strip_single_quotes(pending)
-                if not is_guarded and UNGUARDED_PLUGIN_ROOT_RE.search(pending_clean):
-                    line_flagged = True
+                if not is_guarded:
+                    _cmd_guards, cmd_bad = _evaluate_shell_expr(pending_clean)
+                    if cmd_bad:
+                        line_flagged = True
                 pending = None
         if line_flagged:
             offenders.append(f"{rel}:{lineno}: {raw_line.strip()}")
@@ -787,8 +824,13 @@ def _assert_two_call_handoff_and_attribution(
     assert p3_danger.returncode == 2
     assert "expected --sandbox read-only" in p3_danger.stderr
 
-    # Zero-exit invocation with missing OR existing empty (0-byte) answer.txt MUST fail Step 3.
-    for extra_env in ({"FAKE_CODEX_SKIP_ANSWER": "1"}, {"FAKE_CODEX_ANSWER_TEXT": ""}):
+    # Zero-exit invocation with missing, 0-byte, newline-only, or spaces-only answer.txt MUST fail Step 3.
+    for extra_env in (
+        {"FAKE_CODEX_SKIP_ANSWER": "1"},
+        {"FAKE_CODEX_ANSWER_TEXT": ""},
+        {"FAKE_CODEX_ANSWER_TEXT": "\n"},
+        {"FAKE_CODEX_ANSWER_TEXT": "   \n\t "},
+    ):
         p2_empty = subprocess.run(
             ["bash", "-e", "-c", 'QUESTION="No answer"\n' + step2[0]],
             cwd=run_cwd,
@@ -988,17 +1030,32 @@ def test_codex_ask_isolates_imports_stale_helper_reroutes_and_utf8_no_helper_dia
     assert p_forged_res.returncode == 1
     assert "missing CODEX_ASK_THREAD" in p_forged_res.stderr
 
-    # Zero-byte answer.txt in no-helper fallback MUST also be rejected (exit 1).
-    proc_zero_no_helper = subprocess.run(
-        ["bash", "-e", "-c", 'QUESTION="Empty ans"\n' + step2[0] + "\n" + step3[0]],
-        cwd=untrusted_repo,
-        env={**env_no_helper, "FAKE_CODEX_ANSWER_TEXT": ""},
-        capture_output=True,
-        text=True,
-        check=False,
+    # Unified pre-banner header protocol negative controls:
+    assert _parse_header_ask_thread("CODEX_ASK_THREAD=t1\n===== Codex (m) answer =====\nhi\n") == "t1"
+    assert (
+        _parse_header_ask_thread(
+            "CODEX_ASK_DIR=/d\nCODEX_ASK_THREAD=t1\n===== Codex (m) answer =====\nhi\n"
+        )
+        == "t1"
     )
-    assert proc_zero_no_helper.returncode == 1
-    assert "===== Codex" not in proc_zero_no_helper.stdout
+    with pytest.raises(AssertionError):
+        _parse_header_ask_thread(
+            "CODEX_ASK_THREAD=t1\nCODEX_ASK_THREAD=t2\n===== Codex (m) answer =====\nhi\n"
+        )
+
+    # Zero-byte, newline-only, and spaces-only answer.txt in no-helper fallback MUST all fail (exit 1).
+    for blank_ans in ("", "\n", "   \n\t "):
+        proc_zero_no_helper = subprocess.run(
+            ["bash", "-e", "-c", 'QUESTION="Empty ans"\n' + step2[0] + "\n" + step3[0]],
+            cwd=untrusted_repo,
+            env={**env_no_helper, "FAKE_CODEX_ANSWER_TEXT": blank_ans},
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert proc_zero_no_helper.returncode == 1
+        assert "non-empty answer.txt" in proc_zero_no_helper.stderr
+        assert "===== Codex" not in proc_zero_no_helper.stdout
 
     stale_home = tmp_path / "stale-home"
     (stale_home / ".claude" / "scripts").mkdir(parents=True)
@@ -1838,25 +1895,68 @@ def test_unset_or_empty_claude_plugin_root_skips_root_lookup_across_commands_and
     assert proc.returncode == 0, proc.stderr
     assert "PROBED_ROOT" not in proc.stderr
 
-    # Verify `commands-mirror-sync.sh` reader against the changed `.claude/commands/` tree.
-    if plugin_root_mode == "unset":
+    # Verify `commands-mirror-sync.sh` against an isolated tracked `.claude/commands/` tree
+    # (immune to concurrent transient untracked files) plus byte-match and drift refusal.
+    if plugin_root_mode == "unset" and shutil.which("git") is not None:
+        iso_repo = tmp_path / "iso-mirror-repo"
+        (iso_repo / "scripts").mkdir(parents=True)
+        shutil.copy2(
+            ROOT / "scripts" / "commands-mirror-sync.sh",
+            iso_repo / "scripts" / "commands-mirror-sync.sh",
+        )
+        tracked_cmds = subprocess.check_output(
+            [
+                "git",
+                "-c",
+                "core.fsmonitor=false",
+                "-c",
+                f"safe.directory={ROOT}",
+                "-C",
+                str(ROOT),
+                "ls-files",
+                "-z",
+                "--",
+                ".claude/commands",
+            ],
+            env=_isolated_no_fetch_git_env(),
+            text=True,
+        )
+        for rel_cmd in tracked_cmds.split("\0"):
+            if not rel_cmd:
+                continue
+            dst_cmd = iso_repo / rel_cmd
+            dst_cmd.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(ROOT / rel_cmd, dst_cmd)
         mirror_dir = tmp_path / "commands-mirror"
         r_sync_w = subprocess.run(
-            ["bash", str(ROOT / "scripts" / "commands-mirror-sync.sh"), "--write", str(mirror_dir)],
+            ["bash", str(iso_repo / "scripts" / "commands-mirror-sync.sh"), "--write", str(mirror_dir)],
             cwd=tmp_path,
             capture_output=True,
             text=True,
             check=False,
         )
         assert r_sync_w.returncode == 0, r_sync_w.stderr
+        assert (mirror_dir / "codex" / "ask.md").is_file()
+        assert (mirror_dir / "codex" / "ask.md").read_bytes() == ASK_MD.read_bytes()
         r_sync_c = subprocess.run(
-            ["bash", str(ROOT / "scripts" / "commands-mirror-sync.sh"), "--check", str(mirror_dir)],
+            ["bash", str(iso_repo / "scripts" / "commands-mirror-sync.sh"), "--check", str(mirror_dir)],
             cwd=tmp_path,
             capture_output=True,
             text=True,
             check=False,
         )
         assert r_sync_c.returncode == 0, r_sync_c.stderr
+        assert "mirror in sync" in r_sync_c.stdout
+        (mirror_dir / "codex" / "ask.md").write_text("drifted\n", encoding="utf-8")
+        r_sync_drift = subprocess.run(
+            ["bash", str(iso_repo / "scripts" / "commands-mirror-sync.sh"), "--check", str(mirror_dir)],
+            cwd=tmp_path,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert r_sync_drift.returncode == 1
+        assert "DRIFT" in r_sync_drift.stdout
 
     present_plugin = tmp_path / "plugin"
     (present_plugin / "scripts").mkdir(parents=True)
@@ -2083,8 +2183,10 @@ def test_no_executable_or_inline_fallback_expands_unset_claude_plugin_root_to_ro
     (fix_root / ".claude" / "commands" / "fam" / "bad.md").write_text(
         "# Doc\n\n"
         "The old fallback used $CLAUDE_PLUGIN_ROOT/scripts/foo.sh.\n\n"
+        "The retired `run` subcommand referenced `${CLAUDE_PLUGIN_ROOT}/scripts/x.py`.\n\n"
         "Legacy caches bundle `${CLAUDE_PLUGIN_ROOT}/scripts/foo.sh` until uninstalled; run the health check.\n\n"
         "Use $CLAUDE_PLUGIN_ROOT/scripts/use-on-127.sh on exit 127.\n\n"
+        "Try ~/.claude/scripts/x.py then ${CLAUDE_PLUGIN_ROOT}/scripts/x.py.\n\n"
         "Try `~/.claude/scripts/x.py`, then `${CLAUDE_PLUGIN_ROOT}/scripts/x.py`.\n\n"
         "Check (`${CLAUDE_PLUGIN_ROOT}/scripts/`, then the CPP checkout).\n\n"
         "```text\n${CLAUDE_PLUGIN_ROOT}/scripts/not-bash-fence.py\n```\n\n"
@@ -2097,9 +2199,11 @@ def test_no_executable_or_inline_fallback_expands_unset_claude_plugin_root_to_ro
         '[[ -f "$_gate_lib_dir/gate-lib.sh" ]] || _gate_lib_dir="${CLAUDE_PLUGIN_ROOT:-}/scripts"\n'
         'if [[ -n "${CLAUDE_PLUGIN_ROOT:-}" ]]; then echo ok; fi # $CLAUDE_PLUGIN_ROOT/scripts/comment.sh\n'
         "echo '$CLAUDE_PLUGIN_ROOT/scripts/single-quoted.sh'\n"
+        '[ -n "${CLAUDE_PLUGIN_ROOT:-}" ] && "$CLAUDE_PLUGIN_ROOT/scripts/safe-and.sh"\n'
         'Z="$CLAUDE_PLUGIN_ROOT/scripts/after-oneline-if.py"\n'
         'if [[ -n "${CLAUDE_PLUGIN_ROOT:-}" ]]; then true; else E="$CLAUDE_PLUGIN_ROOT/scripts/in-else.sh"; fi\n'
         'if [[ -n "${CLAUDE_PLUGIN_ROOT:-}" || -f "$CLAUDE_PLUGIN_ROOT/scripts/disj.sh" ]]; then :; fi\n'
+        'if ! [ -n "${CLAUDE_PLUGIN_ROOT:-}" ]; then "$CLAUDE_PLUGIN_ROOT/scripts/neg.sh"; fi\n'
         '[ -n "${CLAUDE_PLUGIN_ROOT:-}" ] || true\n'
         'Y="$CLAUDE_PLUGIN_ROOT/scripts/still-unguarded.py"\n',
         encoding="utf-8",
@@ -2109,21 +2213,23 @@ def test_no_executable_or_inline_fallback_expands_unset_claude_plugin_root_to_ro
         [".claude/commands/fam/bad.md", "scripts/bad.sh"],
     )
     assert bad_hits == [
-        ".claude/commands/fam/bad.md:7: Use $CLAUDE_PLUGIN_ROOT/scripts/use-on-127.sh on exit 127.",
-        ".claude/commands/fam/bad.md:9: Try `~/.claude/scripts/x.py`, then `${CLAUDE_PLUGIN_ROOT}/scripts/x.py`.",
-        ".claude/commands/fam/bad.md:11: Check (`${CLAUDE_PLUGIN_ROOT}/scripts/`, then the CPP checkout).",
-        '.claude/commands/fam/bad.md:19: X="${CLAUDE_PLUGIN_ROOT:-}/scripts/bad-bash.py"',
+        ".claude/commands/fam/bad.md:9: Use $CLAUDE_PLUGIN_ROOT/scripts/use-on-127.sh on exit 127.",
+        ".claude/commands/fam/bad.md:11: Try ~/.claude/scripts/x.py then ${CLAUDE_PLUGIN_ROOT}/scripts/x.py.",
+        ".claude/commands/fam/bad.md:13: Try `~/.claude/scripts/x.py`, then `${CLAUDE_PLUGIN_ROOT}/scripts/x.py`.",
+        ".claude/commands/fam/bad.md:15: Check (`${CLAUDE_PLUGIN_ROOT}/scripts/`, then the CPP checkout).",
+        '.claude/commands/fam/bad.md:23: X="${CLAUDE_PLUGIN_ROOT:-}/scripts/bad-bash.py"',
         'scripts/bad.sh:2: [[ -f "$_gate_lib_dir/gate-lib.sh" ]] || _gate_lib_dir="${CLAUDE_PLUGIN_ROOT:-}/scripts"',
-        'scripts/bad.sh:5: Z="$CLAUDE_PLUGIN_ROOT/scripts/after-oneline-if.py"',
+        'scripts/bad.sh:6: Z="$CLAUDE_PLUGIN_ROOT/scripts/after-oneline-if.py"',
         (
-            'scripts/bad.sh:6: if [[ -n "${CLAUDE_PLUGIN_ROOT:-}" ]]; then true; '
+            'scripts/bad.sh:7: if [[ -n "${CLAUDE_PLUGIN_ROOT:-}" ]]; then true; '
             'else E="$CLAUDE_PLUGIN_ROOT/scripts/in-else.sh"; fi'
         ),
         (
-            'scripts/bad.sh:7: if [[ -n "${CLAUDE_PLUGIN_ROOT:-}" || '
+            'scripts/bad.sh:8: if [[ -n "${CLAUDE_PLUGIN_ROOT:-}" || '
             '-f "$CLAUDE_PLUGIN_ROOT/scripts/disj.sh" ]]; then :; fi'
         ),
-        'scripts/bad.sh:9: Y="$CLAUDE_PLUGIN_ROOT/scripts/still-unguarded.py"',
+        'scripts/bad.sh:9: if ! [ -n "${CLAUDE_PLUGIN_ROOT:-}" ]; then "$CLAUDE_PLUGIN_ROOT/scripts/neg.sh"; fi',
+        'scripts/bad.sh:11: Y="$CLAUDE_PLUGIN_ROOT/scripts/still-unguarded.py"',
     ]
 
 
@@ -2131,37 +2237,93 @@ _PROVENANCE_PREFIXES = (".claude/commands", "scripts", "docs", "charters", "lib"
 
 
 def _is_promisor_partial_clone(repo_root: Path) -> bool:
+    """Detect ANY configured promisor remote (not only `origin`) or `extensions.partialclone`."""
     git_env = _isolated_no_fetch_git_env()
-    for key in ("remote.origin.promisor", "extensions.partialclone"):
-        res = subprocess.run(
-            ["git", "-c", f"safe.directory={repo_root}", "-C", str(repo_root), "config", "--get", key],
-            env=git_env,
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        if res.returncode == 0 and res.stdout.strip():
-            return True
-    return False
-
-
-def _extract_commit_inputs_batch(
-    repo_root: Path, commit_sha: str, dest: Path, prefixes: tuple[str, ...] = _PROVENANCE_PREFIXES
-) -> bool:
-    """Materialize tracked files at `commit_sha` via ONE `git cat-file --batch` call with
-    `GIT_NO_LAZY_FETCH=1` and normalized 0644/0755 modes; returns False if unavailable."""
-    git_env = _isolated_no_fetch_git_env()
-    chk = subprocess.run(
+    res = subprocess.run(
         [
             "git",
             "-c",
             f"safe.directory={repo_root}",
             "-C",
             str(repo_root),
-            "cat-file",
-            "-e",
-            f"{commit_sha}^{{tree}}",
+            "config",
+            "--get-regexp",
+            r"^(remote\..*\.promisor|extensions\.partialclone)$",
         ],
+        env=git_env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return res.returncode == 0 and bool(res.stdout.strip())
+
+
+def _is_shallow_clone(repo_root: Path) -> bool:
+    git_env = _isolated_no_fetch_git_env()
+    res = subprocess.run(
+        [
+            "git",
+            "-c",
+            f"safe.directory={repo_root}",
+            "-C",
+            str(repo_root),
+            "rev-parse",
+            "--is-shallow-repository",
+        ],
+        env=git_env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return res.returncode != 0 or res.stdout.strip() == "true"
+
+
+def _replace_regular_fixture_file(repo_root: Path, rel_path: str, content: str, mode: int) -> None:
+    """Safely replace a file inside `repo_root` without following symlinks or modifying targets."""
+    parts = Path(rel_path).parts
+    cur = repo_root
+    root_st = os.lstat(cur)
+    if stat.S_ISLNK(root_st.st_mode) or not stat.S_ISDIR(root_st.st_mode):
+        raise ValueError(f"non-regular fixture root {cur}")
+    for part in parts[:-1]:
+        cur = cur / part
+        st = os.lstat(cur)
+        if stat.S_ISLNK(st.st_mode) or not stat.S_ISDIR(st.st_mode):
+            raise ValueError(f"refusing symlinked or non-directory ancestor {cur}")
+    target = cur / parts[-1]
+    try:
+        os.lstat(target)
+        target.unlink()
+    except FileNotFoundError:
+        pass
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+    fd = os.open(target, flags, mode)
+    try:
+        os.write(fd, content.encode("utf-8"))
+        os.fchmod(fd, mode)
+    finally:
+        os.close(fd)
+
+
+def _extract_commit_inputs_batch(
+    repo_root: Path, commit_sha: str, dest: Path, prefixes: tuple[str, ...] = _PROVENANCE_PREFIXES
+) -> bool:
+    """Materialize tracked files at `commit_sha` via ONE `git cat-file --batch` call with
+    `GIT_NO_LAZY_FETCH=1`, `protocol.allow=never`, and normalized 0644/0755 modes."""
+    if _is_promisor_partial_clone(repo_root):
+        return False
+    git_env = _isolated_no_fetch_git_env()
+    git_base = [
+        "git",
+        "-c",
+        "protocol.allow=never",
+        "-c",
+        f"safe.directory={repo_root}",
+        "-C",
+        str(repo_root),
+    ]
+    chk = subprocess.run(
+        [*git_base, "cat-file", "-e", f"{commit_sha}^{{tree}}"],
         env=git_env,
         capture_output=True,
         text=True,
@@ -2170,19 +2332,7 @@ def _extract_commit_inputs_batch(
     if chk.returncode != 0:
         return False
     listing = subprocess.run(
-        [
-            "git",
-            "-c",
-            f"safe.directory={repo_root}",
-            "-C",
-            str(repo_root),
-            "ls-tree",
-            "-r",
-            "-z",
-            commit_sha,
-            "--",
-            *prefixes,
-        ],
+        [*git_base, "ls-tree", "-r", "-z", commit_sha, "--", *prefixes],
         env=git_env,
         capture_output=True,
         check=False,
@@ -2202,15 +2352,7 @@ def _extract_commit_inputs_batch(
 
     batch_input = "".join(f"{oid}\n" for _mode, oid, _rel in parsed).encode("ascii")
     batch = subprocess.run(
-        [
-            "git",
-            "-c",
-            f"safe.directory={repo_root}",
-            "-C",
-            str(repo_root),
-            "cat-file",
-            "--batch",
-        ],
+        [*git_base, "cat-file", "--batch"],
         env=git_env,
         input=batch_input,
         capture_output=True,
@@ -2299,22 +2441,33 @@ def prov_two_commit_fixture(
     fix_env = _isolated_no_fetch_git_env(init_disposable_repository(fix_repo))
     if not _extract_commit_inputs_batch(ROOT, "HEAD", fix_repo):
         return None
-    (fix_repo / "scripts" / "counter-model-receipt.py").write_text(
-        "#!/usr/bin/env python3\n# fixture v1\n", encoding="utf-8"
+    _replace_regular_fixture_file(
+        fix_repo, "scripts/counter-model-receipt.py", "#!/usr/bin/env python3\n# fixture v1\n", 0o755
     )
-    (fix_repo / "scripts" / "counter-model-receipt.py").chmod(0o755)
+    _replace_regular_fixture_file(
+        fix_repo, ".claude/commands/flow/check.md", "---\ndescription: v1\n---\n# Check v1\n", 0o644
+    )
     subprocess.run(["git", "-C", str(fix_repo), "add", "."], env=fix_env, check=True)
     subprocess.run(["git", "-C", str(fix_repo), "commit", "-qm", "v1"], env=fix_env, check=True)
     sha_v1 = subprocess.check_output(
         ["git", "-C", str(fix_repo), "rev-parse", "HEAD"], env=fix_env, text=True
     ).strip()
 
-    (fix_repo / "scripts" / "counter-model-receipt.py").write_text(
-        "#!/usr/bin/env python3\n# fixture v2\n", encoding="utf-8"
+    _replace_regular_fixture_file(
+        fix_repo, "scripts/counter-model-receipt.py", "#!/usr/bin/env python3\n# fixture v2\n", 0o755
     )
-    (fix_repo / "scripts" / "counter-model-receipt.py").chmod(0o755)
+    _replace_regular_fixture_file(
+        fix_repo, ".claude/commands/flow/check.md", "---\ndescription: v2\n---\n# Check v2\n", 0o644
+    )
     subprocess.run(
-        ["git", "-C", str(fix_repo), "add", "scripts/counter-model-receipt.py"],
+        [
+            "git",
+            "-C",
+            str(fix_repo),
+            "add",
+            "scripts/counter-model-receipt.py",
+            ".claude/commands/flow/check.md",
+        ],
         env=fix_env,
         check=True,
     )
@@ -2327,6 +2480,66 @@ def prov_two_commit_fixture(
     assert _extract_commit_inputs_batch(fix_repo, sha_v2, v2_tree)
     inv_v2 = _build_codex_inventory_under_022(v2_tree, base_dir / "v2-out", "shared_v2")
     return fix_repo, sha_v1, sha_v2, inv_v2
+
+
+@requires_git
+def test_generated_flow_repair_bundle_installs_relay_and_rejects_tampered_helper(
+    tmp_path: Path,
+    prov_two_commit_fixture: tuple[Path, str, str, dict[str, list[object]]] | None,
+) -> None:
+    if prov_two_commit_fixture is None:
+        pytest.skip("partial/promisor clone cannot materialize full HEAD fixture")
+    head_src = tmp_path / "head-src"
+    assert _extract_commit_inputs_batch(ROOT, "HEAD", head_src)
+    built_skills = tmp_path / "codex-skills"
+    _build_codex_inventory_under_022(head_src, built_skills, "flow_repair_bundle")
+
+    installer = built_skills / "flow-repair" / "scripts" / "flow-helpers-install.sh"
+    bundled_cm = built_skills / "flow-repair" / "scripts" / "counter-model-receipt.py"
+    assert installer.is_file() and bundled_cm.is_file()
+
+    iso_home = tmp_path / "install-home"
+    iso_home.mkdir()
+    install_env = {
+        "PATH": os.environ.get("PATH", ""),
+        "HOME": str(iso_home),
+        "TMPDIR": str(tmp_path),
+    }
+    r_ok = subprocess.run(
+        ["bash", str(installer)],
+        cwd=tmp_path,
+        env=install_env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert r_ok.returncode == 0, r_ok.stdout + r_ok.stderr
+    installed_cm = iso_home / ".claude" / "scripts" / "counter-model-receipt.py"
+    assert installed_cm.is_file()
+    r_relay_help = subprocess.run(
+        ["python3", "-I", str(installed_cm), "codex-ask-relay", "--help"],
+        cwd=tmp_path,
+        env=install_env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert r_relay_help.returncode == 0
+
+    # Negative control: mutating 1 byte of bundled `counter-model-receipt.py` without updating
+    # `SHA256SUMS` MUST be refused by `flow-helpers-install.sh`.
+    bundled_cm.write_text(bundled_cm.read_text(encoding="utf-8") + "\n# tampered\n", encoding="utf-8")
+    tampered_home = tmp_path / "tampered-home"
+    tampered_home.mkdir()
+    r_tamp = subprocess.run(
+        ["bash", str(installer)],
+        cwd=tmp_path,
+        env={**install_env, "HOME": str(tampered_home)},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert r_tamp.returncode != 0
 
 
 @requires_git
@@ -2343,13 +2556,31 @@ def test_codex_baseline_attribution_reproduces_reachable_commits_and_catches_sta
     fix_repo, sha_v1, sha_v2, inv_v2 = prov_two_commit_fixture
     helper_key = "flow-auto/scripts/counter-model-receipt.py"
     sums_key = "flow-auto/scripts/SHA256SUMS"
+    ref_key = "flow-check/reference.md"
 
     outer_prev = os.umask(ambient_mask)
     try:
-        # 1. Valid attribution of v2 candidate digests to `sha_v2` passes `_verify_baseline_provenance`.
+        # 0. Tracked-symlink external sentinel safety: `_replace_regular_fixture_file` must unlink
+        # a symlink without truncating or chmod-ing its external target.
+        if ambient_mask == 0o022:
+            ext_sentinel = tmp_path / "external-target.py"
+            ext_sentinel.write_text("EXTERNAL_INTACT\n", encoding="utf-8")
+            ext_sentinel.chmod(0o600)
+            sym_repo = tmp_path / "sym-repo"
+            (sym_repo / "scripts").mkdir(parents=True)
+            (sym_repo / "scripts" / "counter-model-receipt.py").symlink_to(ext_sentinel)
+            _replace_regular_fixture_file(
+                sym_repo, "scripts/counter-model-receipt.py", "REPLACED\n", 0o755
+            )
+            assert ext_sentinel.read_text(encoding="utf-8") == "EXTERNAL_INTACT\n"
+            assert (ext_sentinel.stat().st_mode & 0o777) == 0o600
+            assert not (sym_repo / "scripts" / "counter-model-receipt.py").is_symlink()
+
+        # 1. Valid attribution of v2 candidate digests (both helper and reference.md) passes.
         valid_rows: dict[str, dict[str, object]] = {
             helper_key: {"source_commit": sha_v2, "candidate": inv_v2[helper_key]},
             sums_key: {"source_commit": sha_v2, "candidate": inv_v2[sums_key]},
+            ref_key: {"source_commit": sha_v2, "candidate": inv_v2[ref_key]},
         }
         probs_ok, exam_ok, unavail_ok = _verify_baseline_provenance(
             fix_repo, valid_rows, [sha_v2], tmp_path, f"ok_{ambient_mask}"
@@ -2357,18 +2588,20 @@ def test_codex_baseline_attribution_reproduces_reachable_commits_and_catches_sta
         assert probs_ok == []
         assert exam_ok == 1 and unavail_ok == 0
 
-        # 2. Negative control A: attributing v2's candidate digest to `sha_v1` (stale commit!)
-        # is REJECTED by the exact same `_verify_baseline_provenance` comparison.
-        stale_rows: dict[str, dict[str, object]] = {
-            helper_key: {"source_commit": sha_v1, "candidate": inv_v2[helper_key]},
-        }
-        probs_stale, exam_stale, unavail_stale = _verify_baseline_provenance(
-            fix_repo, stale_rows, [sha_v1], tmp_path, f"stale_{ambient_mask}"
-        )
-        assert len(probs_stale) == 1 and helper_key in probs_stale[0]
-        assert exam_stale == 1 and unavail_stale == 0
+        # 2. Negative control A: attributing v2's helper OR `flow-check/reference.md` digest to `sha_v1`
+        # (stale commit!) is REJECTED independently of filename.
+        for stale_key in (helper_key, ref_key):
+            stale_rows: dict[str, dict[str, object]] = {
+                stale_key: {"source_commit": sha_v1, "candidate": inv_v2[stale_key]},
+            }
+            probs_stale, exam_stale, unavail_stale = _verify_baseline_provenance(
+                fix_repo, stale_rows, [sha_v1], tmp_path, f"stale_{stale_key[:6]}_{ambient_mask}"
+            )
+            assert len(probs_stale) == 1 and stale_key in probs_stale[0]
+            assert exam_stale == 1 and unavail_stale == 0
 
-        # 3. Negative control B: altering 1 hex digit of `candidate` at `sha_v2` is REJECTED.
+        # 3. Negative control B: altering 1 hex digit of `candidate` at `sha_v2` is REJECTED, and
+        # an entirely unavailable commit population yields `examined == 0` (failing the `exam >= 1` floor).
         orig_digest = str(inv_v2[helper_key][0])
         flipped = ("0" if orig_digest[0] != "0" else "1") + orig_digest[1:]
         tampered_rows: dict[str, dict[str, object]] = {
@@ -2379,23 +2612,24 @@ def test_codex_baseline_attribution_reproduces_reachable_commits_and_catches_sta
         )
         assert len(probs_tamp) == 1 and exam_tamp == 1
 
-        # 4. Restricted `--depth 1` shallow clone with remote disabled (`GIT_NO_LAZY_FETCH=1`):
-        # `sha_v1` is reported separately under `unavailable_commits == 1` without fetching or failing,
-        # while `sha_v2` at shallow HEAD is still examined and verified.
+        bogus_sha = "f" * 40
+        _, exam_none, unavail_all = _verify_baseline_provenance(
+            fix_repo,
+            {helper_key: {"source_commit": bogus_sha, "candidate": inv_v2[helper_key]}},
+            [bogus_sha],
+            tmp_path,
+            f"unavail_{ambient_mask}",
+        )
+        assert exam_none == 0 and unavail_all == 1
+
+        # 4. Restricted `--depth 1` shallow clone AND renamed-remote (`upstream`) promisor partial
+        # clone with missing historical blobs and disabled transports: zero fetch attempts occur.
         if ambient_mask == 0o022:
             shallow_dir = tmp_path / "shallow-clone"
-            git_env = _isolated_no_fetch_git_env()
+            clone_env = isolated_git_environment()
             subprocess.run(
-                [
-                    "git",
-                    "clone",
-                    "-q",
-                    "--depth",
-                    "1",
-                    f"file://{fix_repo}",
-                    str(shallow_dir),
-                ],
-                env=git_env,
+                ["git", "clone", "-q", "--depth", "1", f"file://{fix_repo}", str(shallow_dir)],
+                env=clone_env,
                 check=True,
             )
             subprocess.run(
@@ -2408,7 +2642,7 @@ def test_codex_baseline_attribution_reproduces_reachable_commits_and_catches_sta
                     "origin",
                     str(tmp_path / "disabled-remote"),
                 ],
-                env=git_env,
+                env=clone_env,
                 check=True,
             )
             mixed_rows: dict[str, dict[str, object]] = {
@@ -2421,9 +2655,39 @@ def test_codex_baseline_attribution_reproduces_reachable_commits_and_catches_sta
             assert probs_sh == []
             assert exam_sh == 1 and unavail_sh == 1
 
-        # 5. Real repository qualification: HEAD reproduces every attributed candidate, and any
-        # locally reachable helper `source_commit` (including pre-merge qualification on this branch)
-        # passes `_verify_baseline_provenance`.
+            # Non-`origin` promisor remote (`remote.upstream.promisor=true`) is detected and skipped
+            # without invoking remote fetch transport.
+            promisor_dir = tmp_path / "renamed-promisor"
+            init_disposable_repository(promisor_dir)
+            subprocess.run(
+                ["git", "-C", str(promisor_dir), "config", "remote.upstream.promisor", "true"],
+                env=clone_env,
+                check=True,
+            )
+            fetch_sentinel = tmp_path / "fetch-attempted.sentinel"
+            subprocess.run(
+                [
+                    "git",
+                    "-C",
+                    str(promisor_dir),
+                    "config",
+                    "remote.upstream.url",
+                    f"ext::sh -c 'touch {fetch_sentinel}'",
+                ],
+                env=clone_env,
+                check=True,
+            )
+            assert _is_promisor_partial_clone(promisor_dir) is True
+            probs_pr, exam_pr, unavail_pr = _verify_baseline_provenance(
+                promisor_dir, valid_rows, [sha_v2], tmp_path, "promisor"
+            )
+            assert probs_pr == []
+            assert exam_pr == 0 and unavail_pr == 1
+            assert not fetch_sentinel.exists()
+
+        # 5. Real repository qualification: HEAD reproduces every attributed candidate, and ALL
+        # attributed `source_commit`s across all filenames (not only `counter-model-receipt.py`)
+        # are checked, requiring `exam_repo >= 1` on full non-shallow non-promisor history.
         data = json.loads((CONTROL / "codex-baseline.json").read_text(encoding="utf-8"))
         attr: dict[str, dict[str, object]] = data["attributed_input_delta"]
         head_tree = tmp_path / f"repo-head-{ambient_mask}"
@@ -2435,15 +2699,13 @@ def test_codex_baseline_attribution_reproduces_reachable_commits_and_catches_sta
             assert head_inv.get(path) == row["candidate"], path
 
         if ambient_mask == 0o022 and not _is_promisor_partial_clone(ROOT):
-            helper_commits = sorted({
-                str(row["source_commit"])
-                for path, row in attr.items()
-                if path.endswith("/counter-model-receipt.py")
-            })
+            all_attr_commits = sorted({str(row["source_commit"]) for row in attr.values()})
             probs_repo, exam_repo, unavail_repo = _verify_baseline_provenance(
-                ROOT, attr, helper_commits, tmp_path, "repo_prov"
+                ROOT, attr, all_attr_commits, tmp_path, "repo_prov"
             )
             assert probs_repo == []
-            assert exam_repo + unavail_repo == len(helper_commits)
+            assert exam_repo + unavail_repo == len(all_attr_commits)
+            if not _is_shallow_clone(ROOT):
+                assert exam_repo >= 1, "full history must examine at least one attributed source_commit"
     finally:
         os.umask(outer_prev)
