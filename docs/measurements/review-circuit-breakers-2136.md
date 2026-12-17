@@ -143,14 +143,17 @@ fixtures also drew real, unrelated defects:
 - locale-dependent decoding;
 - a relative `XDG_CONFIG_HOME`.
 A reviewer should make those findings. delta-low-outside under new2b predates the Pass-1 report-only delta
-filter.
+filter. One further run (label `final`, `live-final-delta.jsonl`), at the Codex Pass 2 fix head with the
+final delta filter, returned a clean `## Findings` with `CODEX_REVIEW_SCOPE: unverified` and the delta
+marker. It is observational: one run, under the frozen scorer.
 
 ## Runs
 
-103 Codex review runs. 9 of them are invalid: delta runs refused with exit 2 because the helper
+104 Codex review runs. 9 of them are invalid: delta runs refused with exit 2 because the helper
 was edited while the batch ran from the same working tree. They were re-run from a committed, detached
 worktree; they appear in `live-2b-must9.jsonl` with `ran: false` and are excluded from every table.
 The batches:
 - new: 33 + 5, plus 1 smoke run;
 - old: 16 + 1;
-- new2b: 6 + 27 + 5 + 9.
+- new2b: 6 + 27 + 5 + 9;
+- final: 1 (delta-low-outside, at the Codex Pass 2 fix head).
