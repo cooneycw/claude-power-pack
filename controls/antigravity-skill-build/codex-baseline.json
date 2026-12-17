@@ -1753,11 +1753,11 @@
         420
       ],
       "candidate": [
-        "1da532fe4c26f71fe02ac2c22d6fceefc82bc0652dba90f749dc0671a4b260dc",
+        "ba125f6cda15665c8fe8509c2884dd56a7bf82f95f615ec7821aad7a2abfa811",
         420
       ],
-      "source_commit": "0efb88285510d0c381ff08f94f0a4f29d7a9aebd",
-      "reason": "CPP #2115 Pass-1 fixes: active-harness selector in flow/auto.md Step 5.1d and PID-1/ps ancestor walk + empty-AGY-var isolation in flow-worktree-claim.sh."
+      "reason": "#2117 Pass-2 fixes: guard inline operational CLAUDE_PLUGIN_ROOT/scripts fallbacks in flow commands",
+      "source_commit": "796709e7a14027069a50ab5fb0a6d382e8428b77"
     },
     "flow-auto/scripts/SHA256SUMS": {
       "baseline": [
@@ -2001,6 +2001,18 @@
       ],
       "source_commit": "2ad81ca8b263098a33aff472dd26cd3a1315d6cb",
       "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
+    },
+    "flow-check/reference.md": {
+      "baseline": [
+        "47ffce93a9fc10648b1df943e47f3d77daeb4cf412a7e4b1ba9009e6f3412289",
+        420
+      ],
+      "candidate": [
+        "33009756d1f9af0c3eb92e191fba1fb9db22415b0eae4443e62ff993aaa50605",
+        420
+      ],
+      "reason": "#2117 Pass-2 fixes: guard inline operational CLAUDE_PLUGIN_ROOT/scripts fallbacks in flow commands",
+      "source_commit": "796709e7a14027069a50ab5fb0a6d382e8428b77"
     },
     "flow-check/scripts/SHA256SUMS": {
       "baseline": [
@@ -2467,11 +2479,11 @@
         420
       ],
       "candidate": [
-        "f39899b9516e7221a5f24a17622b778040ec831d270382bfeeb2b87eb79b84de",
+        "3527743d24999752c7789d63e9da1da85cd29f5d16104f71326fa9b667cb8263",
         420
       ],
-      "source_commit": "0a049f86daac796385e95d46aee8e705014e0559",
-      "reason": "CPP #2115: AGY session identity in flow helpers and AGY review/receipt instructions in flow/auto.md and flow/finish.md."
+      "reason": "#2117 Pass-2 fixes: guard inline operational CLAUDE_PLUGIN_ROOT/scripts fallbacks in flow commands",
+      "source_commit": "796709e7a14027069a50ab5fb0a6d382e8428b77"
     },
     "flow-finish/scripts/SHA256SUMS": {
       "baseline": [
@@ -2719,11 +2731,11 @@
         420
       ],
       "candidate": [
-        "6ece68c83c8a4eec29cf8bebaaff49b57453abe3b4fff161697b6141cd9f0b89",
+        "931ee7eccb99839a3cb0c395d01fd0b15c00483e294a1565bebcd10a979fec19",
         420
       ],
-      "source_commit": "cdbc4f1c7a9b9706c588ecb3f505af036dfbfbe2",
-      "reason": "Re-attribute #2057 wave helpers after merging origin/main"
+      "reason": "#2117 Pass-2 fixes: guard inline operational CLAUDE_PLUGIN_ROOT/scripts fallbacks in flow commands",
+      "source_commit": "796709e7a14027069a50ab5fb0a6d382e8428b77"
     },
     "flow-register/scripts/SHA256SUMS": {
       "baseline": [
