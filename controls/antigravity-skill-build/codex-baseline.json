@@ -1765,11 +1765,11 @@
         420
       ],
       "candidate": [
-        "f440fb5c4bb197729c143cfc6172d2244caf6ccaa09b9693707234f4771124f3",
+        "5c55cbe7aec8c17d6ebe0060b4ccfa3812b0d12c6dd48dda4d4e355ab527bf0c",
         420
       ],
-      "reason": "#2117 guards unset/empty CLAUDE_PLUGIN_ROOT fallback expansions across commands and helpers",
-      "source_commit": "a5115e4475add34575613e9d131bd54a66b0aced"
+      "reason": "#2117 Pass-1 fixes: non-empty CM_RECEIPT/CPP_DIR guards and exit-127 plugin-root fallback in doctor/repair",
+      "source_commit": "6e19760ba7b6554fd048244675c6413d0051333e"
     },
     "flow-auto/scripts/codex-child-env.sh": {
       "baseline": null,
@@ -1786,11 +1786,11 @@
         493
       ],
       "candidate": [
-        "f3128a4431022b892735ac516298408b51b9ccac9ad74fcd785303a961d4b3d2",
+        "a77fbecbdb91dea95f4960291f96c6f5333e614e774c228654c92bb905438dcb",
         493
       ],
-      "reason": "#2117 guards unset/empty CLAUDE_PLUGIN_ROOT fallback expansions across commands and helpers",
-      "source_commit": "a5115e4475add34575613e9d131bd54a66b0aced"
+      "reason": "#2117 Pass-1 fixes: non-empty CM_RECEIPT/CPP_DIR guards and exit-127 plugin-root fallback in doctor/repair",
+      "source_commit": "6e19760ba7b6554fd048244675c6413d0051333e"
     },
     "flow-auto/scripts/codex-skill-sync.py": {
       "baseline": [
@@ -1843,11 +1843,11 @@
         493
       ],
       "candidate": [
-        "35ccbc91bc27fb91c05e1bc40fda988ccffe0496516685e22abe1c3974cd51e7",
+        "437d3b89f27263e19714c4ebf0e6f0b7ffd6890632cae9a470f5160545f24d99",
         493
       ],
-      "reason": "#2117 guards unset/empty CLAUDE_PLUGIN_ROOT fallback expansions across commands and helpers",
-      "source_commit": "a5115e4475add34575613e9d131bd54a66b0aced"
+      "reason": "#2117 Pass-1 fixes: non-empty CM_RECEIPT/CPP_DIR guards and exit-127 plugin-root fallback in doctor/repair",
+      "source_commit": "6e19760ba7b6554fd048244675c6413d0051333e"
     },
     "flow-auto/scripts/flow-plan-record.py": {
       "baseline": [
@@ -2008,11 +2008,11 @@
         420
       ],
       "candidate": [
-        "0241ec7f07f98d153f5a4b43108b18c167e6f8ab047dddf9a19a6628ec016042",
+        "3d74ce1985aa2d2911aef56f88b060925c85f5c34718a6f1684ddd4cc182ba09",
         420
       ],
-      "reason": "#2117 guards unset/empty CLAUDE_PLUGIN_ROOT fallback expansions across commands and helpers",
-      "source_commit": "a5115e4475add34575613e9d131bd54a66b0aced"
+      "reason": "#2117 Pass-1 fixes: non-empty CM_RECEIPT/CPP_DIR guards and exit-127 plugin-root fallback in doctor/repair",
+      "source_commit": "6e19760ba7b6554fd048244675c6413d0051333e"
     },
     "flow-check/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -2041,11 +2041,11 @@
         493
       ],
       "candidate": [
-        "35ccbc91bc27fb91c05e1bc40fda988ccffe0496516685e22abe1c3974cd51e7",
+        "437d3b89f27263e19714c4ebf0e6f0b7ffd6890632cae9a470f5160545f24d99",
         493
       ],
-      "reason": "#2117 guards unset/empty CLAUDE_PLUGIN_ROOT fallback expansions across commands and helpers",
-      "source_commit": "a5115e4475add34575613e9d131bd54a66b0aced"
+      "reason": "#2117 Pass-1 fixes: non-empty CM_RECEIPT/CPP_DIR guards and exit-127 plugin-root fallback in doctor/repair",
+      "source_commit": "6e19760ba7b6554fd048244675c6413d0051333e"
     },
     "flow-check/scripts/gate-tmp.sh": {
       "baseline": null,
@@ -2251,11 +2251,11 @@
         420
       ],
       "candidate": [
-        "f97d092c566476d1e3b1ef5e1c63a10a276529587b7bb17db9dc972c5ff2e0ce",
+        "0dacaaa068a18fc636ec7eb8ededff27bf5e9ef5b834c235d6327b65aee7ac51",
         420
       ],
-      "reason": "#2117 guards unset/empty CLAUDE_PLUGIN_ROOT fallback expansions across commands and helpers",
-      "source_commit": "a5115e4475add34575613e9d131bd54a66b0aced"
+      "reason": "#2117 Pass-1 fixes: non-empty CM_RECEIPT/CPP_DIR guards and exit-127 plugin-root fallback in doctor/repair",
+      "source_commit": "6e19760ba7b6554fd048244675c6413d0051333e"
     },
     "flow-doctor/scripts/SHA256SUMS": {
       "baseline": [
@@ -2479,11 +2479,11 @@
         420
       ],
       "candidate": [
-        "7fa7f4e0a55f5e994045721ff2b18c023b6e24204e76f9d743492a769b31820c",
+        "bb82a3a72a62ba52256f669eabe2548bed7bbb7be80faa53da221b168c95b180",
         420
       ],
-      "reason": "#2117 guards unset/empty CLAUDE_PLUGIN_ROOT fallback expansions across commands and helpers",
-      "source_commit": "a5115e4475add34575613e9d131bd54a66b0aced"
+      "reason": "#2117 Pass-1 fixes: non-empty CM_RECEIPT/CPP_DIR guards and exit-127 plugin-root fallback in doctor/repair",
+      "source_commit": "6e19760ba7b6554fd048244675c6413d0051333e"
     },
     "flow-finish/scripts/codex-skill-sync.py": {
       "baseline": [
@@ -2524,11 +2524,11 @@
         493
       ],
       "candidate": [
-        "35ccbc91bc27fb91c05e1bc40fda988ccffe0496516685e22abe1c3974cd51e7",
+        "437d3b89f27263e19714c4ebf0e6f0b7ffd6890632cae9a470f5160545f24d99",
         493
       ],
-      "reason": "#2117 guards unset/empty CLAUDE_PLUGIN_ROOT fallback expansions across commands and helpers",
-      "source_commit": "a5115e4475add34575613e9d131bd54a66b0aced"
+      "reason": "#2117 Pass-1 fixes: non-empty CM_RECEIPT/CPP_DIR guards and exit-127 plugin-root fallback in doctor/repair",
+      "source_commit": "6e19760ba7b6554fd048244675c6413d0051333e"
     },
     "flow-finish/scripts/gate-tmp.sh": {
       "baseline": null,
@@ -2632,11 +2632,11 @@
         420
       ],
       "candidate": [
-        "513bae1b30785f4188b9bdadfc380e7a3099b08b7333bf39dfb8824f7a87f9d7",
+        "456ecf056f4f183bc4df48968f0fa45a5124d515a9dbbc0d34623ce568c70e66",
         420
       ],
-      "reason": "#2117 guards unset/empty CLAUDE_PLUGIN_ROOT fallback expansions across commands and helpers",
-      "source_commit": "a5115e4475add34575613e9d131bd54a66b0aced"
+      "reason": "#2117 Pass-1 fixes: non-empty CM_RECEIPT/CPP_DIR guards and exit-127 plugin-root fallback in doctor/repair",
+      "source_commit": "6e19760ba7b6554fd048244675c6413d0051333e"
     },
     "flow-merge/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -2665,11 +2665,11 @@
         493
       ],
       "candidate": [
-        "35ccbc91bc27fb91c05e1bc40fda988ccffe0496516685e22abe1c3974cd51e7",
+        "437d3b89f27263e19714c4ebf0e6f0b7ffd6890632cae9a470f5160545f24d99",
         493
       ],
-      "reason": "#2117 guards unset/empty CLAUDE_PLUGIN_ROOT fallback expansions across commands and helpers",
-      "source_commit": "a5115e4475add34575613e9d131bd54a66b0aced"
+      "reason": "#2117 Pass-1 fixes: non-empty CM_RECEIPT/CPP_DIR guards and exit-127 plugin-root fallback in doctor/repair",
+      "source_commit": "6e19760ba7b6554fd048244675c6413d0051333e"
     },
     "flow-merge/scripts/flow-worktree-claim.sh": {
       "baseline": [
@@ -2908,11 +2908,11 @@
         420
       ],
       "candidate": [
-        "75a74c40e7289a957d4b744ea46a145aff33176cc231a43e221ad41ae51eff93",
+        "ee37dc6f59307d7225c8760e65cddbb33caef5a40242c64f5e4afd03ba80f89b",
         420
       ],
-      "reason": "#2117 guards unset/empty CLAUDE_PLUGIN_ROOT fallback expansions across commands and helpers",
-      "source_commit": "a5115e4475add34575613e9d131bd54a66b0aced"
+      "reason": "#2117 Pass-1 fixes: non-empty CM_RECEIPT/CPP_DIR guards and exit-127 plugin-root fallback in doctor/repair",
+      "source_commit": "6e19760ba7b6554fd048244675c6413d0051333e"
     },
     "flow-repair/scripts/SHA256SUMS": {
       "baseline": [
