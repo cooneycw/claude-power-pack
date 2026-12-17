@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shlex
 import shutil
 import stat
 import subprocess
@@ -390,20 +391,30 @@ def _eval_single_shell_cmd(cmd: str, env_guarded: bool) -> tuple[bool, bool]:
     return g, bad
 
 
-def _evaluate_shell_expr(expr_unquoted: str) -> tuple[bool, bool]:
+def _evaluate_shell_expr(
+    expr_unquoted: str, *, initial_guarded: bool = False
+) -> tuple[bool, bool]:
     """Evaluate Bash left-to-right equal-precedence `&&` / `||` command lists.
 
     Returns `(establishes_positive_guard, has_unguarded_expansion)`:
+    - `initial_guarded` reflects an enclosing `then`/`elif_then` block whose condition already
+      established a non-empty `CLAUDE_PLUGIN_ROOT` (unless cleared inside `expr_unquoted`);
     - after `&&`, the RHS executes only when the prefix exited 0 (`env_guarded=prefix_guarantees`);
-    - after `||`, the RHS executes when the prefix failed (`env_guarded=False`), and the combined
-      prefix guarantees non-empty on exit 0 iff BOTH sides guarantee non-empty.
+    - after `||`, the RHS executes when the prefix failed (`env_guarded=effective_initial`), and
+      the combined prefix guarantees non-empty on exit 0 iff BOTH sides guarantee non-empty.
     """
+    effective_initial = initial_guarded and not bool(
+        re.search(
+            r"\bunset\s+CLAUDE_PLUGIN_ROOT\b|\bCLAUDE_PLUGIN_ROOT=(?:\"\"|'')?(?:\s|$)",
+            expr_unquoted,
+        )
+    )
     items = _split_shell_and_or(expr_unquoted)
-    prefix_guarantees = False
+    prefix_guarantees = effective_initial
     has_unguarded = False
     for idx, (op, cmd) in enumerate(items):
         if idx == 0 or op is None:
-            g, bad = _eval_single_shell_cmd(cmd, env_guarded=False)
+            g, bad = _eval_single_shell_cmd(cmd, env_guarded=effective_initial)
             prefix_guarantees = g
             has_unguarded = has_unguarded or bad
         elif op == "&&":
@@ -411,10 +422,60 @@ def _evaluate_shell_expr(expr_unquoted: str) -> tuple[bool, bool]:
             prefix_guarantees = g
             has_unguarded = has_unguarded or bad
         else:
-            g, bad = _eval_single_shell_cmd(cmd, env_guarded=False)
+            g, bad = _eval_single_shell_cmd(cmd, env_guarded=effective_initial)
             prefix_guarantees = prefix_guarantees and g
             has_unguarded = has_unguarded or bad
     return (prefix_guarantees and not has_unguarded), has_unguarded
+
+
+def _logical_shell_lines(text: str) -> list[tuple[int, str, str]]:
+    """Join unescaped trailing-backslash shell continuation lines outside single quotes and `#` comments."""
+    raw_lines = text.splitlines()
+    out: list[tuple[int, str, str]] = []
+    idx = 0
+    while idx < len(raw_lines):
+        start_ln = idx + 1
+        first_raw = raw_lines[idx]
+        parts = [first_raw]
+        while True:
+            cur = parts[-1]
+            in_s = False
+            in_d = False
+            esc = False
+            in_c = False
+            last_unescaped_bs = False
+            for c_idx, ch in enumerate(cur):
+                if esc:
+                    esc = False
+                    last_unescaped_bs = False
+                    continue
+                if ch == "\\" and not in_s:
+                    esc = True
+                    last_unescaped_bs = True
+                    continue
+                last_unescaped_bs = False
+                if ch == "'" and not in_d:
+                    in_s = not in_s
+                elif ch == '"' and not in_s:
+                    in_d = not in_d
+                elif not in_s and not in_d and ch == "#" and (
+                    c_idx == 0 or cur[c_idx - 1].isspace() or cur[c_idx - 1] == ";"
+                ):
+                    in_c = True
+                    break
+            if not in_c and last_unescaped_bs and idx + 1 < len(raw_lines):
+                parts[-1] = cur[:-1] + " "
+                idx += 1
+                parts.append(raw_lines[idx])
+            else:
+                break
+        out.append((start_ln, "".join(parts), first_raw))
+        idx += 1
+    return out
+
+
+def _enclosing_then_guarded(frames: list[list[object]]) -> bool:
+    return any(bool(frame[0]) and frame[1] in ("then", "elif_then") for frame in frames)
 
 
 def _scan_shell_script_lines(rel: str, text: str) -> list[str]:
@@ -422,8 +483,8 @@ def _scan_shell_script_lines(rel: str, text: str) -> list[str]:
     stack: list[list[object]] = []
     kw_re = re.compile(r"^(if|then|elif|else|fi)(?:\s+(.*))?$")
 
-    for lineno, raw_line in enumerate(text.splitlines(), 1):
-        clauses = _strip_shell_comment_and_split_clauses(raw_line)
+    for lineno, logical_line, first_raw in _logical_shell_lines(text):
+        clauses = _strip_shell_comment_and_split_clauses(logical_line)
         line_flagged = False
         for clause in clauses:
             pending: str | None = clause
@@ -432,8 +493,11 @@ def _scan_shell_script_lines(rel: str, text: str) -> list[str]:
                 if m:
                     kw, rest = m.group(1), (m.group(2) or "").strip()
                     if kw == "if":
+                        outer_g = _enclosing_then_guarded(stack)
                         rest_clean = _strip_single_quotes(rest)
-                        has_guard, cond_bad = _evaluate_shell_expr(rest_clean)
+                        has_guard, cond_bad = _evaluate_shell_expr(
+                            rest_clean, initial_guarded=outer_g
+                        )
                         stack.append([has_guard, "cond"])
                         if cond_bad:
                             line_flagged = True
@@ -449,8 +513,11 @@ def _scan_shell_script_lines(rel: str, text: str) -> list[str]:
                         continue
                     if kw == "elif":
                         if stack:
+                            outer_g = _enclosing_then_guarded(stack[:-1])
                             rest_clean = _strip_single_quotes(rest)
-                            has_guard, cond_bad = _evaluate_shell_expr(rest_clean)
+                            has_guard, cond_bad = _evaluate_shell_expr(
+                                rest_clean, initial_guarded=outer_g
+                            )
                             stack[-1] = [has_guard, "elif_cond"]
                             if cond_bad:
                                 line_flagged = True
@@ -466,18 +533,18 @@ def _scan_shell_script_lines(rel: str, text: str) -> list[str]:
                             stack.pop()
                         pending = rest or None
                         continue
-                is_guarded = any(
-                    bool(frame[0]) and frame[1] in ("cond", "then", "elif_cond", "elif_then")
-                    for frame in stack
-                )
+                outer_g = _enclosing_then_guarded(stack)
                 pending_clean = _strip_single_quotes(pending)
-                if not is_guarded:
-                    _cmd_guards, cmd_bad = _evaluate_shell_expr(pending_clean)
-                    if cmd_bad:
-                        line_flagged = True
+                cmd_guards, cmd_bad = _evaluate_shell_expr(
+                    pending_clean, initial_guarded=outer_g
+                )
+                if cmd_bad:
+                    line_flagged = True
+                if stack and stack[-1][1] in ("cond", "elif_cond"):
+                    stack[-1][0] = cmd_guards
                 pending = None
         if line_flagged:
-            offenders.append(f"{rel}:{lineno}: {raw_line.strip()}")
+            offenders.append(f"{rel}:{lineno}: {first_raw.strip()}")
     return offenders
 
 
@@ -839,7 +906,8 @@ def _assert_two_call_handoff_and_attribution(
     step2 = _section_bash_blocks(markdown, "### Step 2: Ask Codex")
     step3 = _section_bash_blocks(markdown, "### Step 3: Relay the answer")
     assert len(step2) == 1
-    assert len(step3) == 1
+    assert len(step3) == 2
+    assert "/path/from/CODEX_ASK_DIR" in step3[0]
 
     thread_id = "01912117-2117-7117-8117-211721172117"
     bin_dir, codex_home = _install_recorded_codex_shim_and_rollouts(
@@ -882,16 +950,19 @@ def _assert_two_call_handoff_and_attribution(
     assert Path(ask_dir).resolve().is_relative_to((home_dir / ".cache" / "cpp-codex-ask").resolve())
     assert list(scratch_tmp.iterdir()) == []
 
+    # Primary bare Step 3 block (`step3[0]`) executes directly via the literal `~/.claude/scripts/...`
+    # prefix permitted by `allowed-tools` without prompting.
+    literal_step3_cmd = step3[0].replace("/path/from/CODEX_ASK_DIR", shlex.quote(ask_dir))
     p3 = subprocess.run(
-        ["bash", "-e", "-c", step3[0]],
+        ["bash", "-e", "-c", literal_step3_cmd],
         cwd=run_cwd,
-        env={**env, "ASK_DIR": ask_dir},
+        env=env,
         capture_output=True,
         text=True,
         check=False,
     )
     assert p3.returncode == 0, p3.stderr
-    assert p3.stderr == ""
+    assert p3.stderr == "COUNTER_MODEL_EXIT=0\n"
     assert _parse_header_ask_thread(p3.stdout) == thread_id
     assert "===== Codex (codex/gpt-6.3-astra) answer =====" in p3.stdout
     assert "42 is the attributed answer." in p3.stdout
@@ -900,7 +971,7 @@ def _assert_two_call_handoff_and_attribution(
     assert unrelated_status.is_file() and unrelated_err.is_file()
 
     # Negative control for default read-only sandbox: replacing `--sandbox read-only` with
-    # `--sandbox danger-full-access` MUST be rejected by the shim and fail relay.
+    # `--sandbox danger-full-access` MUST be rejected by the shim and fail relay (`step3[-1]`).
     mutated_danger = step2[0].replace("--sandbox read-only", "--sandbox danger-full-access", 1)
     p2_danger = subprocess.run(
         ["bash", "-e", "-c", 'QUESTION="Danger?"\n' + mutated_danger],
@@ -914,7 +985,7 @@ def _assert_two_call_handoff_and_attribution(
     m_danger = re.search(r"^CODEX_ASK_DIR=(.+)$", p2_danger.stdout, re.MULTILINE)
     assert m_danger is not None
     p3_danger = subprocess.run(
-        ["bash", "-e", "-c", step3[0]],
+        ["bash", "-e", "-c", step3[-1]],
         cwd=run_cwd,
         env={**env, "ASK_DIR": m_danger.group(1)},
         capture_output=True,
@@ -948,7 +1019,7 @@ def _assert_two_call_handoff_and_attribution(
         m_empty = re.search(r"^CODEX_ASK_DIR=(.+)$", p2_empty.stdout, re.MULTILINE)
         assert m_empty is not None
         p3_empty = subprocess.run(
-            ["bash", "-e", "-c", step3[0]],
+            ["bash", "-e", "-c", step3[-1]],
             cwd=run_cwd,
             env={**env, "ASK_DIR": m_empty.group(1)},
             capture_output=True,
@@ -965,6 +1036,33 @@ def _assert_two_call_handoff_and_attribution(
 def test_ask_allowed_tools_exact_inventory(tmp_path: Path) -> None:  # binary-guard: allow no git call
     markdown = ASK_MD.read_text(encoding="utf-8")
     assert _allowed_tools_inventory_problems(markdown) == ([], [])
+
+    # Check that the primary Step 3 invocation (`step3[0]`) literally matches the declared
+    # `Bash(python3 -I ~/.claude/scripts/counter-model-receipt.py codex-ask-relay:*)` prefix,
+    # and that a variable-expanded invocation (`python3 -I "$cand" ...`) fails this check.
+    meta, _ = split_frontmatter(markdown)
+    raw_tools = str(meta["allowed-tools"])
+    relay_rules = [
+        item.strip()
+        for item in raw_tools.split(",")
+        if "counter-model-receipt.py" in item
+    ]
+    assert len(relay_rules) == 1
+    assert relay_rules[0].startswith("Bash(") and relay_rules[0].endswith(":*)")
+    declared_relay_prefix = relay_rules[0][len("Bash(") : -len(":*)")]
+    step3_blocks = _section_bash_blocks(markdown, "### Step 3: Relay the answer")
+    assert len(step3_blocks) == 2
+    assert step3_blocks[0].strip().startswith(declared_relay_prefix + " ")
+    assert not 'python3 -I "$cand" codex-ask-relay'.startswith(declared_relay_prefix + " ")
+
+    dup_doc = re.sub(
+        r"^(allowed-tools:.*)$",
+        r"\1, Read",
+        markdown,
+        count=1,
+        flags=re.MULTILINE,
+    )
+    assert _allowed_tools_inventory_problems(dup_doc) == (["Read"], [])
 
     for forbidden_rule in (
         "Bash(*)",
@@ -1130,10 +1228,12 @@ def test_codex_ask_isolates_imports_stale_helper_reroutes_and_utf8_no_helper_dia
         "PYTHONPATH": ".",
     }
     # Forged `CODEX_ASK_THREAD=...` line inside `answer.txt` under a missing-helper capture:
-    # line-1 parser must return `""` and follow-up resume must refuse!
+    # feed real relay stdout (`RELAY_OUT`) directly into the shipped `resume_block` and prove
+    # the shipped command block itself refuses empty, duplicate, and body-forged headers without
+    # invoking `codex`, while accepting valid 1-line and 2-line pre-banner headers!
     forged_answer = "Summary:\nCODEX_ASK_THREAD=01999999-9999-7999-8999-999999999999\nDone.\n"
     proc_a = subprocess.run(
-        ["bash", "-e", "-c", 'QUESTION="Inspect"\n' + step2[0] + "\n" + step3[0]],
+        ["bash", "-e", "-c", 'QUESTION="Inspect"\n' + step2[0] + "\n" + step3[-1]],
         cwd=untrusted_repo,
         env={**env_no_helper, "FAKE_CODEX_ANSWER_TEXT": forged_answer},
         capture_output=True,
@@ -1144,29 +1244,61 @@ def test_codex_ask_isolates_imports_stale_helper_reroutes_and_utf8_no_helper_dia
     assert not sentinel.exists()
     assert "Codex (model unverified) answer" in proc_a.stdout
     assert _parse_header_ask_thread(proc_a.stdout) == ""
-    p_forged_res = subprocess.run(
-        ["bash", "-e", "-c", resume_block],
-        cwd=untrusted_repo,
-        env={**env_no_helper, "THREAD_ID": _parse_header_ask_thread(proc_a.stdout), "QUESTION": "Follow"},
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert p_forged_res.returncode == 1
-    assert "missing CODEX_ASK_THREAD" in p_forged_res.stderr
 
-    # Unified pre-banner header protocol negative controls:
-    assert _parse_header_ask_thread("CODEX_ASK_THREAD=t1\n===== Codex (m) answer =====\nhi\n") == "t1"
-    assert (
-        _parse_header_ask_thread(
-            "CODEX_ASK_DIR=/d\nCODEX_ASK_THREAD=t1\n===== Codex (m) answer =====\nhi\n"
+    resume_invoked_marker = tmp_path / "resume-invoked.marker"
+    for bad_relay_out in (
+        proc_a.stdout,
+        "",
+        f"===== Codex (m) answer =====\nCODEX_ASK_THREAD={thread_id}\n",
+        (
+            f"CODEX_ASK_THREAD={thread_id}\n"
+            "CODEX_ASK_THREAD=01999999-9999-7999-8999-999999999999\n"
+            "===== Codex (m) answer =====\nhi\n"
+        ),
+        f"CODEX_ASK_DIR=/a\nCODEX_ASK_DIR=/b\nCODEX_ASK_THREAD={thread_id}\n===== Codex (m) answer =====\nhi\n",
+    ):
+        p_bad_res = subprocess.run(
+            ["bash", "-e", "-c", resume_block],
+            cwd=untrusted_repo,
+            env={
+                **env_no_helper,
+                "RELAY_OUT": bad_relay_out,
+                "THREAD_ID": thread_id,  # must NOT leak through when `RELAY_OUT` is set!
+                "QUESTION": "Follow",
+                "FAKE_CODEX_INVOKED_MARKER": str(resume_invoked_marker),
+            },
+            capture_output=True,
+            text=True,
+            check=False,
         )
-        == "t1"
-    )
-    with pytest.raises(AssertionError):
-        _parse_header_ask_thread(
-            "CODEX_ASK_THREAD=t1\nCODEX_ASK_THREAD=t2\n===== Codex (m) answer =====\nhi\n"
+        assert p_bad_res.returncode == 1, bad_relay_out
+        assert not resume_invoked_marker.exists(), bad_relay_out
+
+    for good_relay_out in (
+        (
+            f"CODEX_ASK_THREAD={thread_id}\n"
+            "===== Codex (codex/gpt-6.3-astra) answer =====\nCODEX_ASK_THREAD=forged-body\n"
+        ),
+        (
+            f"CODEX_ASK_DIR=/tmp/d\nCODEX_ASK_THREAD={thread_id}\n"
+            "===== Codex (codex/gpt-6.3-astra) answer =====\nCODEX_ASK_THREAD=forged-body\n"
+        ),
+    ):
+        p_good_res = subprocess.run(
+            ["bash", "-e", "-c", resume_block],
+            cwd=untrusted_repo,
+            env={
+                **env_no_helper,
+                "RELAY_OUT": good_relay_out,
+                "QUESTION": "Follow-up ok",
+                "EXPECTED_RESUME_THREAD": thread_id,
+                "EXPECTED_RESUME_PROMPT": "Follow-up ok",
+            },
+            capture_output=True,
+            text=True,
+            check=False,
         )
+        assert p_good_res.returncode == 0, p_good_res.stderr
 
     # Zero-byte, ASCII whitespace, and Unicode whitespace (U+00A0, U+202F, U+2003, with and
     # without terminating newline) in no-helper fallback MUST fail under both C and C.UTF-8,
@@ -1185,7 +1317,7 @@ def test_codex_ask_isolates_imports_stale_helper_reroutes_and_utf8_no_helper_dia
             "\u0085\u1680\u2028\u2029\u205f\u3000",
         ):
             proc_zero_no_helper = subprocess.run(
-                ["bash", "-e", "-c", 'QUESTION="Empty ans"\n' + step2[0] + "\n" + step3[0]],
+                ["bash", "-e", "-c", 'QUESTION="Empty ans"\n' + step2[0] + "\n" + step3[-1]],
                 cwd=untrusted_repo,
                 env={**env_no_helper, "LC_ALL": loc, "FAKE_CODEX_ANSWER_TEXT": blank_ans},
                 capture_output=True,
@@ -1197,7 +1329,7 @@ def test_codex_ask_isolates_imports_stale_helper_reroutes_and_utf8_no_helper_dia
             assert "===== Codex" not in proc_zero_no_helper.stdout
 
         proc_visible_no_nl = subprocess.run(
-            ["bash", "-e", "-c", 'QUESTION="Visible"\n' + step2[0] + "\n" + step3[0]],
+            ["bash", "-e", "-c", 'QUESTION="Visible"\n' + step2[0] + "\n" + step3[-1]],
             cwd=untrusted_repo,
             env={**env_no_helper, "LC_ALL": loc, "FAKE_CODEX_ANSWER_TEXT": "\u00a0ok"},
             capture_output=True,
@@ -1219,7 +1351,7 @@ def test_codex_ask_isolates_imports_stale_helper_reroutes_and_utf8_no_helper_dia
         encoding="utf-8",
     )
     proc_stale_ok = subprocess.run(
-        ["bash", "-e", "-c", 'QUESTION="Inspect"\n' + step2[0] + "\n" + step3[0]],
+        ["bash", "-e", "-c", 'QUESTION="Inspect"\n' + step2[0] + "\n" + step3[-1]],
         cwd=untrusted_repo,
         env={**env_no_helper, "HOME": str(stale_home), "CLAUDE_PLUGIN_ROOT": str(ROOT)},
         capture_output=True,
@@ -1247,7 +1379,7 @@ def test_codex_ask_isolates_imports_stale_helper_reroutes_and_utf8_no_helper_dia
         + "\n"
     )
     proc_reroute_mismatch = subprocess.run(
-        ["bash", "-e", "-c", 'QUESTION="Reroute mismatch"\n' + step2[0] + "\n" + step3[0]],
+        ["bash", "-e", "-c", 'QUESTION="Reroute mismatch"\n' + step2[0] + "\n" + step3[-1]],
         cwd=untrusted_repo,
         env={
             **env_no_helper,
@@ -1267,7 +1399,7 @@ def test_codex_ask_isolates_imports_stale_helper_reroutes_and_utf8_no_helper_dia
         "gpt-6.3-astra -> gpt-5.5", "gpt-5.5-codex -> gpt-6.3-astra"
     )
     proc_reroute_agree = subprocess.run(
-        ["bash", "-e", "-c", 'QUESTION="Reroute agree"\n' + step2[0] + "\n" + step3[0]],
+        ["bash", "-e", "-c", 'QUESTION="Reroute agree"\n' + step2[0] + "\n" + step3[-1]],
         cwd=untrusted_repo,
         env={
             **env_no_helper,
@@ -1283,7 +1415,7 @@ def test_codex_ask_isolates_imports_stale_helper_reroutes_and_utf8_no_helper_dia
     assert "Codex (codex/gpt-6.3-astra) answer" in proc_reroute_agree.stdout
 
     proc_invalid_choice_diag = subprocess.run(
-        ["bash", "-e", "-c", 'QUESTION="Trigger invalid choice error"\n' + step2[0] + "\n" + step3[0]],
+        ["bash", "-e", "-c", 'QUESTION="Trigger invalid choice error"\n' + step2[0] + "\n" + step3[-1]],
         cwd=untrusted_repo,
         env={
             **env_no_helper,
@@ -1304,41 +1436,46 @@ def test_codex_ask_isolates_imports_stale_helper_reroutes_and_utf8_no_helper_dia
     assert "stream error: invalid choice: 'bad_mode' in schema" in proc_invalid_choice_diag.stderr
     assert "not an owned codex-ask capture directory" not in proc_invalid_choice_diag.stderr
 
-    # No-helper failure with multibyte UTF-8 `é` crossing byte 200 (199 ASCII + `é` + extra)
-    # under `LC_ALL=C` and no trailing newline: must emit valid UTF-8 without splitting `é`!
-    multibyte_stderr = ("a" * 199) + "é" + ("z" * 30)
-    proc_no_helper_fail = subprocess.run(
-        ["bash", "-e", "-c", 'QUESTION="No helper fail"\n' + step2[0] + "\n" + step3[0]],
-        cwd=untrusted_repo,
-        env={
-            **env_no_helper,
-            "HOME": str(stale_home),
-            "LC_ALL": "C",
-            "FAKE_CODEX_EXIT": "5",
-            "FAKE_CODEX_STDERR": multibyte_stderr,
-            "FAKE_CODEX_STREAM_TEXT": (
-                json.dumps({
-                    "type": "item.completed",
-                    "item": {
-                        "type": "mcp_tool_call",
-                        "error": None,
-                        "result": "SECRET_MCP_TOOL_RESULT_PAYLOAD",
-                    },
-                })
-                + "\n"
-            ),
-        },
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        check=False,
-    )
-    assert proc_no_helper_fail.returncode == 5
-    assert "SECRET_MCP_TOOL_RESULT_PAYLOAD" not in proc_no_helper_fail.stdout
-    assert "SECRET_MCP_TOOL_RESULT_PAYLOAD" not in proc_no_helper_fail.stderr
-    assert "structured stream.jsonl diagnostics omitted" in proc_no_helper_fail.stderr
-    assert (("a" * 199) + "é") in proc_no_helper_fail.stderr
-    assert "z" not in proc_no_helper_fail.stderr
+    # No-helper failure with multibyte UTF-8 `é` crossing byte 200 (199 ASCII + `é` + extra, and
+    # 198 ASCII + `é` + extra) under both `LC_ALL=C` and an unavailable locale (`no_such_locale.UTF-8`):
+    # byte-bounded clipping must preserve valid UTF-8 sequences without emitting a lone `0xc3` byte!
+    for test_loc in ("C", "no_such_locale.UTF-8"):
+        for raw_err, expected_clipped in (
+            (("a" * 199) + "é" + ("z" * 30), "a" * 199),
+            (("a" * 198) + "é" + ("z" * 30), ("a" * 198) + "é"),
+        ):
+            proc_no_helper_fail = subprocess.run(
+                ["bash", "-e", "-c", 'QUESTION="No helper fail"\n' + step2[0] + "\n" + step3[-1]],
+                cwd=untrusted_repo,
+                env={
+                    **env_no_helper,
+                    "HOME": str(stale_home),
+                    "LC_ALL": test_loc,
+                    "FAKE_CODEX_EXIT": "5",
+                    "FAKE_CODEX_STDERR": raw_err,
+                    "FAKE_CODEX_STREAM_TEXT": (
+                        json.dumps({
+                            "type": "item.completed",
+                            "item": {
+                                "type": "mcp_tool_call",
+                                "error": None,
+                                "result": "SECRET_MCP_TOOL_RESULT_PAYLOAD",
+                            },
+                        })
+                        + "\n"
+                    ),
+                },
+                capture_output=True,
+                check=False,
+            )
+            assert proc_no_helper_fail.returncode == 5
+            decoded_out = proc_no_helper_fail.stdout.decode("utf-8")
+            decoded_err = proc_no_helper_fail.stderr.decode("utf-8")
+            assert "SECRET_MCP_TOOL_RESULT_PAYLOAD" not in decoded_out
+            assert "SECRET_MCP_TOOL_RESULT_PAYLOAD" not in decoded_err
+            assert "structured stream.jsonl diagnostics omitted" in decoded_err
+            assert f"\n{expected_clipped}\n" in decoded_err
+            assert "z" not in decoded_err
 
 
 @pytest.mark.parametrize("variant", ["canonical", "generated_agy"])
@@ -1350,7 +1487,7 @@ def test_codex_ask_long_running_live_polling_errexit_unicode_diagnostics_and_han
     long_blocks = _section_bash_blocks(markdown, "## Long-running delegations")
     step3_blocks = _section_bash_blocks(markdown, "### Step 3: Relay the answer")
     assert len(long_blocks) == 1
-    assert len(step3_blocks) == 1
+    assert len(step3_blocks) == 2
 
     thread_id = "01912117-2222-7222-8222-222222222222"
     bin_dir, codex_home = _install_recorded_codex_shim_and_rollouts(
@@ -1430,7 +1567,7 @@ def test_codex_ask_long_running_live_polling_errexit_unicode_diagnostics_and_han
     assert (Path(ask_dir) / "exit").read_text(encoding="utf-8").strip() == str(exit_code)
 
     p_relay = subprocess.run(
-        ["bash", "-e", "-c", step3_blocks[0]],
+        ["bash", "-e", "-c", step3_blocks[-1]],
         cwd=tmp_path,
         env={**env, "ASK_DIR": ask_dir},
         capture_output=True,
@@ -1450,7 +1587,7 @@ def test_codex_ask_long_running_live_polling_errexit_unicode_diagnostics_and_han
             if k not in ("PAUSE_READY_FILE", "PAUSE_RELEASE_FILE")
         }
         res_env.update({
-            "THREAD_ID": emitted_tid,
+            "RELAY_OUT": p_relay.stdout,
             "QUESTION": "Follow-up after polled background run",
             "EXPECTED_RESUME_THREAD": thread_id,
             "EXPECTED_RESUME_PROMPT": "Follow-up after polled background run",
@@ -1467,7 +1604,7 @@ def test_codex_ask_long_running_live_polling_errexit_unicode_diagnostics_and_han
         m_res_dir = re.search(r"^CODEX_ASK_DIR=(.+)$", p_res.stdout, re.MULTILINE)
         assert m_res_dir is not None
         p_res_relay = subprocess.run(
-            ["bash", "-e", "-c", step3_blocks[0]],
+            ["bash", "-e", "-c", step3_blocks[-1]],
             cwd=tmp_path,
             env={**res_env, "ASK_DIR": m_res_dir.group(1)},
             capture_output=True,
@@ -1495,7 +1632,7 @@ def test_codex_ask_long_running_live_polling_errexit_unicode_diagnostics_and_han
         fg_dir = re.search(r"^CODEX_ASK_DIR=(.+)$", p_fg.stdout, re.MULTILINE)
         assert fg_dir is not None
         p_fg_relay = subprocess.run(
-            ["bash", "-e", "-c", step3_blocks[0]],
+            ["bash", "-e", "-c", step3_blocks[-1]],
             cwd=tmp_path,
             env={**fg_env, "ASK_DIR": fg_dir.group(1)},
             capture_output=True,
@@ -1513,7 +1650,7 @@ def test_codex_ask_options_nested_json_context_redirection_resume_and_workspace_
     markdown = _resolve_procedure_markdown(variant, agy_generated_ask_md)
     assert "resume --last" not in markdown
     step2 = _section_bash_blocks(markdown, "### Step 2: Ask Codex")[0]
-    step3 = _section_bash_blocks(markdown, "### Step 3: Relay the answer")[0]
+    step3 = _section_bash_blocks(markdown, "### Step 3: Relay the answer")[-1]
     option_blocks = _section_bash_blocks(markdown, "## Options")
     assert len(option_blocks) == 3
     context_block, resume_block, ws_write_block = option_blocks
@@ -1801,7 +1938,7 @@ def test_codex_ask_failed_allocation_unreadable_artifacts_and_cleanup_safety(
 ) -> None:
     markdown = ASK_MD.read_text(encoding="utf-8")
     step2 = _section_bash_blocks(markdown, "### Step 2: Ask Codex")[0]
-    step3 = _section_bash_blocks(markdown, "### Step 3: Relay the answer")[0]
+    step3 = _section_bash_blocks(markdown, "### Step 3: Relay the answer")[-1]
     long_block = _section_bash_blocks(markdown, "## Long-running delegations")[0]
 
     bin_dir, codex_home = _install_recorded_codex_shim_and_rollouts(
@@ -2010,7 +2147,7 @@ def test_unset_or_empty_claude_plugin_root_skips_root_lookup_across_commands_and
     tmp_path: Path, plugin_root_mode: str
 ) -> None:
     markdown = ASK_MD.read_text(encoding="utf-8")
-    step3 = _section_bash_blocks(markdown, "### Step 3: Relay the answer")[0]
+    step3 = _section_bash_blocks(markdown, "### Step 3: Relay the answer")[-1]
 
     home_dir = tmp_path / "empty-home"
     ask_dir = home_dir / ".cache" / "cpp-codex-ask" / "ask.manual"
@@ -2152,7 +2289,7 @@ def test_unset_or_empty_claude_plugin_root_skips_root_lookup_across_commands_and
         driver_lines = [
             line.strip()
             for line in (ROOT / driver_rel).read_text(encoding="utf-8").splitlines()
-            if 'CM_RECEIPT="${CLAUDE_PLUGIN_ROOT:-/nonexistent}/scripts/counter-model-receipt.py"'
+            if 'CM_RECEIPT="${CLAUDE_PLUGIN_ROOT:+$CLAUDE_PLUGIN_ROOT/scripts/counter-model-receipt.py}"'
             in line
         ]
         assert driver_lines, driver_rel
@@ -2175,7 +2312,7 @@ def test_unset_or_empty_claude_plugin_root_skips_root_lookup_across_commands_and
                 )
                 assert r_unset.returncode == 0
                 assert "PROBED_ROOT" not in r_unset.stderr
-                assert "CM=/nonexistent/scripts/counter-model-receipt.py\n" in r_unset.stdout
+                assert "CM=\n" in r_unset.stdout
 
             r_set = subprocess.run(
                 [
@@ -2356,6 +2493,11 @@ def test_no_executable_or_inline_fallback_expands_unset_claude_plugin_root_to_ro
         "echo '$CLAUDE_PLUGIN_ROOT/scripts/single-quoted.sh'\n"
         '[ -n "${CLAUDE_PLUGIN_ROOT:-}" ] && "$CLAUDE_PLUGIN_ROOT/scripts/safe-and.sh"\n'
         '[[ -n "${CLAUDE_PLUGIN_ROOT:-}" ]] && [[ -f "$CLAUDE_PLUGIN_ROOT/scripts/two-brackets-safe.sh" ]]\n'
+        '[ -n "${CLAUDE_PLUGIN_ROOT:-}" ] && \\\n'
+        '    "$CLAUDE_PLUGIN_ROOT/scripts/cont-safe.sh"\n'
+        'if [ -n "${CLAUDE_PLUGIN_ROOT:-}" ]; then '
+        'if [ -f "$CLAUDE_PLUGIN_ROOT/scripts/nested-safe.sh" ]; then :; fi; fi\n'
+        'if [ -n "${CLAUDE_PLUGIN_ROOT:-}" ]; true; then X="$CLAUDE_PLUGIN_ROOT/scripts/cond-reset-unsafe.sh"; fi\n'
         'true || [ -n "${CLAUDE_PLUGIN_ROOT:-}" ] && "$CLAUDE_PLUGIN_ROOT/scripts/mixed-unsafe.sh"\n'
         'Z="$CLAUDE_PLUGIN_ROOT/scripts/after-oneline-if.py"\n'
         'if [[ -n "${CLAUDE_PLUGIN_ROOT:-}" ]]; then true; else E="$CLAUDE_PLUGIN_ROOT/scripts/in-else.sh"; fi\n'
@@ -2377,18 +2519,22 @@ def test_no_executable_or_inline_fallback_expands_unset_claude_plugin_root_to_ro
         ".claude/commands/fam/bad.md:17: Fallback: `${CLAUDE_PLUGIN_ROOT}/scripts/fallback-label.sh`",
         '.claude/commands/fam/bad.md:25: X="${CLAUDE_PLUGIN_ROOT:-}/scripts/bad-bash.py"',
         'scripts/bad.sh:2: [[ -f "$_gate_lib_dir/gate-lib.sh" ]] || _gate_lib_dir="${CLAUDE_PLUGIN_ROOT:-}/scripts"',
-        'scripts/bad.sh:7: true || [ -n "${CLAUDE_PLUGIN_ROOT:-}" ] && "$CLAUDE_PLUGIN_ROOT/scripts/mixed-unsafe.sh"',
-        'scripts/bad.sh:8: Z="$CLAUDE_PLUGIN_ROOT/scripts/after-oneline-if.py"',
         (
-            'scripts/bad.sh:9: if [[ -n "${CLAUDE_PLUGIN_ROOT:-}" ]]; then true; '
+            'scripts/bad.sh:10: if [ -n "${CLAUDE_PLUGIN_ROOT:-}" ]; true; '
+            'then X="$CLAUDE_PLUGIN_ROOT/scripts/cond-reset-unsafe.sh"; fi'
+        ),
+        'scripts/bad.sh:11: true || [ -n "${CLAUDE_PLUGIN_ROOT:-}" ] && "$CLAUDE_PLUGIN_ROOT/scripts/mixed-unsafe.sh"',
+        'scripts/bad.sh:12: Z="$CLAUDE_PLUGIN_ROOT/scripts/after-oneline-if.py"',
+        (
+            'scripts/bad.sh:13: if [[ -n "${CLAUDE_PLUGIN_ROOT:-}" ]]; then true; '
             'else E="$CLAUDE_PLUGIN_ROOT/scripts/in-else.sh"; fi'
         ),
         (
-            'scripts/bad.sh:10: if [[ -n "${CLAUDE_PLUGIN_ROOT:-}" || '
+            'scripts/bad.sh:14: if [[ -n "${CLAUDE_PLUGIN_ROOT:-}" || '
             '-f "$CLAUDE_PLUGIN_ROOT/scripts/disj.sh" ]]; then :; fi'
         ),
-        'scripts/bad.sh:11: if ! [ -n "${CLAUDE_PLUGIN_ROOT:-}" ]; then "$CLAUDE_PLUGIN_ROOT/scripts/neg.sh"; fi',
-        'scripts/bad.sh:13: Y="$CLAUDE_PLUGIN_ROOT/scripts/still-unguarded.py"',
+        'scripts/bad.sh:15: if ! [ -n "${CLAUDE_PLUGIN_ROOT:-}" ]; then "$CLAUDE_PLUGIN_ROOT/scripts/neg.sh"; fi',
+        'scripts/bad.sh:17: Y="$CLAUDE_PLUGIN_ROOT/scripts/still-unguarded.py"',
     ]
 
 
@@ -2465,7 +2611,11 @@ def _replace_regular_fixture_file(repo_root: Path, rel_path: str, content: str, 
 
 
 def _extract_commit_inputs_batch(
-    repo_root: Path, commit_sha: str, dest: Path, prefixes: tuple[str, ...] = _PROVENANCE_PREFIXES
+    repo_root: Path,
+    commit_sha: str,
+    dest: Path,
+    prefixes: tuple[str, ...] = _PROVENANCE_PREFIXES,
+    diag: list[str] | None = None,
 ) -> bool:
     """Materialize tracked files at `commit_sha` via ONE `git cat-file --batch` call with
     `GIT_NO_LAZY_FETCH=1`, `protocol.allow=never`, and normalized 0644/0755 modes.
@@ -2489,6 +2639,8 @@ def _extract_commit_inputs_batch(
         check=False,
     )
     if chk.returncode != 0:
+        if diag is not None:
+            diag.append(f"cat-file -e {commit_sha}^{{tree}} rc={chk.returncode}: {chk.stderr.strip()}")
         return False
     listing = subprocess.run(
         [*git_base, "ls-tree", "-r", "-z", commit_sha, "--", *prefixes],
@@ -2497,6 +2649,8 @@ def _extract_commit_inputs_batch(
         check=False,
     )
     if listing.returncode != 0:
+        if diag is not None:
+            diag.append(f"ls-tree {commit_sha} rc={listing.returncode}")
         return False
     parsed: list[tuple[str, str, str]] = []
     for entry in listing.stdout.split(b"\0"):
@@ -2507,6 +2661,8 @@ def _extract_commit_inputs_batch(
         if obj_type == "blob":
             parsed.append((mode_str, oid, rel_bytes.decode("utf-8")))
     if not parsed:
+        if diag is not None:
+            diag.append(f"ls-tree {commit_sha} returned zero blobs")
         return False
 
     batch_input = "".join(f"{oid}\n" for _mode, oid, _rel in parsed).encode("ascii")
@@ -2518,6 +2674,8 @@ def _extract_commit_inputs_batch(
         check=False,
     )
     if batch.returncode != 0:
+        if diag is not None:
+            diag.append(f"cat-file --batch rc={batch.returncode}")
         return False
 
     buf = memoryview(batch.stdout)
@@ -2525,10 +2683,14 @@ def _extract_commit_inputs_batch(
     for mode_str, oid, rel in parsed:
         nl = batch.stdout.find(b"\n", pos)
         if nl < 0:
+            if diag is not None:
+                diag.append(f"truncated cat-file header for {rel} ({oid})")
             return False
         header = bytes(buf[pos:nl]).decode("ascii", errors="replace").split()
         pos = nl + 1
         if len(header) < 3 or header[0] != oid or header[1] != "blob":
+            if diag is not None:
+                diag.append(f"missing/non-blob object for {rel}: {' '.join(header)}")
             return False
         size = int(header[2])
         content = bytes(buf[pos : pos + size])
@@ -2603,8 +2765,12 @@ def prov_two_commit_fixture(
         env=fix_env,
         check=True,
     )
-    if not _extract_commit_inputs_batch(ROOT, "HEAD", fix_repo):
-        return None
+    # Reserve `None` strictly for absent `git` or confirmed promisor partial clones; on any
+    # non-promisor checkout, a HEAD extraction failure is a real failure and surfaces its diagnostic.
+    head_diag: list[str] = []
+    assert _extract_commit_inputs_batch(ROOT, "HEAD", fix_repo, diag=head_diag), (
+        f"HEAD extraction failed on non-promisor checkout: {head_diag}"
+    )
     orig_check_md = (ROOT / ".claude/commands/flow/check.md").read_text(encoding="utf-8")
     _replace_regular_fixture_file(
         fix_repo, "scripts/counter-model-receipt.py", "#!/usr/bin/env python3\n# fixture v1\n", 0o755
@@ -2710,6 +2876,12 @@ def test_generated_flow_repair_bundle_installs_relay_and_rejects_tampered_helper
     assert not (tampered_home / ".claude" / "scripts" / "counter-model-receipt.py").exists()
 
 
+def _git_version_tuple() -> tuple[int, int]:
+    out = subprocess.check_output(["git", "--version"], text=True).strip()
+    m = re.search(r"(\d+)\.(\d+)", out)
+    return (int(m.group(1)), int(m.group(2))) if m else (0, 0)
+
+
 def _qualify_branch_baseline_provenance(
     repo_root: Path,
     attr: dict[str, dict[str, object]],
@@ -2717,15 +2889,23 @@ def _qualify_branch_baseline_provenance(
     tag: str,
     base_ref: str | None = None,
     baseline_relpath: str = "controls/antigravity-skill-build/codex-baseline.json",
+    head_inv: dict[str, list[object]] | None = None,
+    baseline_members: dict[str, list[object]] | None = None,
 ) -> tuple[str, list[str], int, int]:
     """Qualify changed `codex-baseline.json` rows against an explicit or resolved base ref.
 
     Returns `(status, problems, examined_commits, unavailable_commits)` where `status` is:
     - `'base-unavailable'`: comparison ref, merge-base, or baseline blob could not be read
       (never silently treated as verified or empty-delta);
-    - `'empty-delta'`: merge-base baseline read succeeded and zero attribution rows changed;
-    - `'verified'`: changed rows were identified, checked for HEAD ancestry, and reproduced.
+    - `'empty-delta'`: merge-base baseline read succeeded and zero keys were added, modified,
+      or removed across `base_attr.keys() | attr.keys()`;
+    - `'verified'`: non-empty delta fully examined with zero problems and `unavailable_commits == 0`;
+    - `'failed'`: empty attribution population, removed rows not reverted to baseline `members`,
+      non-ancestor `source_commit`, unavailable commit objects, or reproduction mismatch.
     """
+    if not attr:
+        return "failed", ["attributed_input_delta is empty"], 0, 0
+
     git_env = _isolated_no_fetch_git_env()
     git_base = ["git", "-c", f"safe.directory={repo_root}", "-C", str(repo_root)]
 
@@ -2783,31 +2963,53 @@ def _qualify_branch_baseline_provenance(
     if base_blob.returncode != 0:
         return "base-unavailable", [], 0, 0
     try:
-        base_attr = json.loads(base_blob.stdout).get("attributed_input_delta", {})
+        base_doc = json.loads(base_blob.stdout)
+        base_attr: dict[str, dict[str, object]] = base_doc.get("attributed_input_delta", {})
+        base_members: dict[str, list[object]] = (
+            baseline_members if baseline_members is not None else base_doc.get("members", {})
+        )
     except json.JSONDecodeError:
         return "base-unavailable", [], 0, 0
 
+    removed_keys = sorted(set(base_attr.keys()) - set(attr.keys()))
     branch_changed_rows = {
-        path: row for path, row in attr.items() if base_attr.get(path) != row
+        path: attr[path] for path in sorted(attr.keys()) if base_attr.get(path) != attr[path]
     }
-    if not branch_changed_rows:
+    if not removed_keys and not branch_changed_rows:
         return "empty-delta", [], 0, 0
 
-    branch_commits = sorted({str(row["source_commit"]) for row in branch_changed_rows.values()})
-    ancestry_problems: list[str] = []
-    for b_sha in branch_commits:
-        anc = subprocess.run(
-            [*git_base, "merge-base", "--is-ancestor", b_sha, "HEAD"],
-            env=git_env,
-            capture_output=True,
-            check=False,
+    problems: list[str] = []
+    for rk in removed_keys:
+        if head_inv is None or head_inv.get(rk) != base_members.get(rk):
+            problems.append(
+                f"removed attribution row {rk} without reverting generated output to baseline members"
+            )
+
+    exam_br = 0
+    unavail_br = 0
+    if branch_changed_rows:
+        branch_commits = sorted({str(row["source_commit"]) for row in branch_changed_rows.values()})
+        for b_sha in branch_commits:
+            anc = subprocess.run(
+                [*git_base, "merge-base", "--is-ancestor", b_sha, "HEAD"],
+                env=git_env,
+                capture_output=True,
+                check=False,
+            )
+            if anc.returncode != 0:
+                problems.append(f"{b_sha} is not an ancestor of HEAD")
+        probs_rep, exam_br, unavail_br = _verify_baseline_provenance(
+            repo_root, branch_changed_rows, branch_commits, work_dir, tag
         )
-        if anc.returncode != 0:
-            ancestry_problems.append(f"{b_sha} is not an ancestor of HEAD")
-    probs_br, exam_br, unavail_br = _verify_baseline_provenance(
-        repo_root, branch_changed_rows, branch_commits, work_dir, tag
-    )
-    return "verified", ancestry_problems + probs_br, exam_br, unavail_br
+        problems.extend(probs_rep)
+        if unavail_br > 0 or exam_br != len(branch_commits):
+            problems.append(
+                f"incomplete commit examination: examined={exam_br}, unavailable={unavail_br}"
+            )
+
+    if problems:
+        return "failed", problems, exam_br, unavail_br
+    return "verified", [], exam_br, unavail_br
 
 
 @requires_git
@@ -2995,8 +3197,29 @@ def test_codex_baseline_attribution_reproduces_reachable_commits_and_catches_sta
             assert exam_pr == 1 and unavail_pr == 1
             assert not fetch_sentinel.exists()
 
-            # Detector control: without `GIT_NO_LAZY_FETCH=1` and with `file` transport allowed,
-            # reading the absent blob DOES invoke `remote.upstream.uploadpack` and creates sentinel.
+            # Single-variable isolation controls:
+            # 1) `protocol.allow=never` ALONE (with no `GIT_NO_LAZY_FETCH` and no `GIT_ALLOW_PROTOCOL`
+            #    env override) suppresses transport across all Git versions (including < 2.36).
+            proto_only_probe = subprocess.run(
+                ["git", "-c", "protocol.allow=never", "-C", str(promisor_dir), "cat-file", "-p", v1_blob],
+                env=clone_env,
+                capture_output=True,
+                check=False,
+            )
+            assert proto_only_probe.returncode != 0 and not fetch_sentinel.exists()
+
+            # 2) On Git >= 2.36 (where `GIT_NO_LAZY_FETCH` exists), holding `GIT_ALLOW_PROTOCOL=file`
+            #    constant with NO `protocol.allow=never`, `GIT_NO_LAZY_FETCH=1` ALONE prevents the
+            #    upload-pack spy from running, while removing ONLY `GIT_NO_LAZY_FETCH` fires the spy.
+            if _git_version_tuple() >= (2, 36):
+                nlf_only_probe = subprocess.run(
+                    ["git", "-C", str(promisor_dir), "cat-file", "-p", v1_blob],
+                    env={**file_clone_env, "GIT_NO_LAZY_FETCH": "1"},
+                    capture_output=True,
+                    check=False,
+                )
+                assert nlf_only_probe.returncode != 0 and not fetch_sentinel.exists()
+
             lazy_probe = subprocess.run(
                 ["git", "-C", str(promisor_dir), "cat-file", "-p", v1_blob],
                 env=file_clone_env,
@@ -3005,10 +3228,15 @@ def test_codex_baseline_attribution_reproduces_reachable_commits_and_catches_sta
             )
             assert lazy_probe.returncode != 0 and fetch_sentinel.exists()
 
-            # Missing-base vs empty-delta vs bogus-attribution controls on `_qualify_branch_baseline_provenance`:
+            # Missing-base, empty-population, deletion-only, empty-delta, and bogus-attribution controls:
             bogus_branch_rows: dict[str, dict[str, object]] = {
                 helper_key: {"source_commit": bogus_sha, "candidate": inv_v2[helper_key]},
             }
+            st_empty_pop, pr_empty_pop, _, _ = _qualify_branch_baseline_provenance(
+                fix_repo, {}, tmp_path, "empty_pop", base_ref=sha_v2
+            )
+            assert st_empty_pop == "failed" and pr_empty_pop == ["attributed_input_delta is empty"]
+
             st_missing, pr_missing, ex_missing, un_missing = _qualify_branch_baseline_provenance(
                 fix_repo,
                 bogus_branch_rows,
@@ -3018,17 +3246,14 @@ def test_codex_baseline_attribution_reproduces_reachable_commits_and_catches_sta
             )
             assert st_missing == "base-unavailable" and ex_missing == 0 and un_missing == 0
 
-            # When `fix_repo` has `sha_v1` as comparison base, bogus `source_commit` fails closed
-            # with ancestry + unavailable-commit findings; when base is `sha_v2` with matching
-            # baseline rows, status is `'empty-delta'` (distinct from `'base-unavailable'`).
             st_bogus, pr_bogus, ex_bogus, un_bogus = _qualify_branch_baseline_provenance(
                 fix_repo, bogus_branch_rows, tmp_path, "bogus_base", base_ref=sha_v1
             )
-            assert st_bogus == "verified"
+            assert st_bogus == "failed"
             assert any("not an ancestor of HEAD" in item for item in pr_bogus)
             assert ex_bogus == 0 and un_bogus == 1
 
-            base_snap = json.loads(
+            base_snap_doc = json.loads(
                 subprocess.check_output(
                     [
                         "git",
@@ -3040,21 +3265,48 @@ def test_codex_baseline_attribution_reproduces_reachable_commits_and_catches_sta
                     env=no_fetch_env,
                     text=True,
                 )
-            )["attributed_input_delta"]
+            )
+            base_snap: dict[str, dict[str, object]] = base_snap_doc["attributed_input_delta"]
+            assert len(base_snap) >= 2
             st_empty, pr_empty, ex_empty, un_empty = _qualify_branch_baseline_provenance(
-                fix_repo, base_snap, tmp_path, "empty_delta", base_ref=sha_v2
+                fix_repo,
+                base_snap,
+                tmp_path,
+                "empty_delta",
+                base_ref=sha_v2,
+                head_inv=inv_v2,
+                baseline_members=base_snap_doc["members"],
             )
             assert st_empty == "empty-delta" and pr_empty == [] and ex_empty == 0 and un_empty == 0
 
-        # 5. Real repository qualification: HEAD reproduces every attributed candidate (168 rows),
-        # and on a full-history checkout every row modified relative to the `main` merge-base
-        # must name a reachable ancestor of HEAD (`unavail == 0`, `examined >= 1`) and reproduce
-        # byte-for-byte. Unavailable comparison bases skip explicitly as unexamined rather than
-        # silently passing alongside `empty-delta`.
+            deleted_one = dict(base_snap)
+            dropped_key = next(iter(deleted_one))
+            del deleted_one[dropped_key]
+            st_del, pr_del, _, _ = _qualify_branch_baseline_provenance(
+                fix_repo,
+                deleted_one,
+                tmp_path,
+                "deletion_only",
+                base_ref=sha_v2,
+                head_inv=inv_v2,
+                baseline_members=base_snap_doc["members"],
+            )
+            assert st_del == "failed" and any(
+                f"removed attribution row {dropped_key}" in item for item in pr_del
+            )
+
+        # 5. Real repository qualification: non-empty attribution population (168 rows), HEAD
+        # reproduces every attributed candidate, and on a full-history checkout every row added,
+        # modified, or removed relative to the `main` merge-base must pass `HEAD` ancestry and
+        # byte-for-byte commit reproduction (`status == 'verified'` or `'empty-delta'`).
         data = json.loads((CONTROL / "codex-baseline.json").read_text(encoding="utf-8"))
         attr: dict[str, dict[str, object]] = data["attributed_input_delta"]
+        assert len(attr) >= 1
         head_tree = tmp_path / f"repo-head-{ambient_mask}"
-        assert _extract_commit_inputs_batch(ROOT, "HEAD", head_tree)
+        head_repo_diag: list[str] = []
+        assert _extract_commit_inputs_batch(ROOT, "HEAD", head_tree, diag=head_repo_diag), (
+            head_repo_diag
+        )
         head_inv = _build_codex_inventory_under_022(
             head_tree, tmp_path / f"repo-head-out-{ambient_mask}", f"repo_head_{ambient_mask}"
         )
@@ -3067,11 +3319,16 @@ def test_codex_baseline_attribution_reproduces_reachable_commits_and_catches_sta
             and not _is_shallow_clone(ROOT)
         ):
             st_repo, probs_br, exam_br, unavail_br = _qualify_branch_baseline_provenance(
-                ROOT, attr, tmp_path, "branch_prov"
+                ROOT,
+                attr,
+                tmp_path,
+                "branch_prov",
+                head_inv=head_inv,
+                baseline_members=data.get("members", {}),
             )
             if st_repo == "base-unavailable":
                 pytest.skip("comparison base ref unavailable for branch-delta provenance qualification")
-            assert st_repo in ("verified", "empty-delta")
+            assert st_repo in ("verified", "empty-delta"), (st_repo, probs_br)
             assert probs_br == []
             if st_repo == "verified":
                 assert unavail_br == 0 and exam_br >= 1

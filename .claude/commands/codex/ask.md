@@ -5,25 +5,18 @@ allowed-tools: Bash(codex:*), Bash(python3 -I ~/.claude/scripts/counter-model-re
 
 # Codex Ask: Delegate a Read-Only Question to Codex
 
-Send a read-only question or analysis task to OpenAI Codex via `codex` and relay
-its answer back, clearly attributed. **Which model answers is host configuration,
-not a property of this command** - name the model derived in Step 3 rather than
-guessing. Codex runs **read-only** by default: it reads repository files without
-modifying anything.
+Send a read-only question to OpenAI Codex via `codex` and relay its attributed
+answer. **The answering model is host configuration, not a command constant** -
+report the model Step 3 derives, never a guess. Default sandbox is **read-only**.
 
-Counterparts:
-- **`/codex:ask`** (this) - read-only question and attributed answer.
-- **`/codex:exec`** - one-shot coding task (`danger-full-access`).
-- **`/codex:auto`** - full issue lifecycle delegated to Codex.
-- **`/second-opinion:start`** - review via other external LLMs over MCP.
+Counterparts: `/codex:ask` (read-only), `/codex:exec` (coding task),
+`/codex:auto` (full lifecycle), `/second-opinion:start` (MCP review).
 
 ## Arguments
 
-- `QUESTION` (required): Question from slash-command arguments or user prompt.
+- `QUESTION` (required): Question text.
 
 ## Instructions
-
-When the user invokes `/codex:ask <QUESTION>` (or asks to delegate to Codex):
 
 ### Step 1: Preflight
 
@@ -35,13 +28,12 @@ fi
 codex --version
 ```
 
-If `QUESTION` is empty, ask the user before running anything. Use `/codex:status` for full readiness checks.
+Ask first if `QUESTION` is empty. Use `/codex:status` for readiness checks.
 
 ### Step 2: Ask Codex
 
-Allocate a private capture directory (`$ASK_DIR`) under `$HOME/.cache/cpp-codex-ask`
-(`0700`, outside `/tmp` and target workspaces), write `.codex-ask-owner`, retain
-descriptor `9` for `exit`, and terminate option parsing with `--`:
+Allocate `$ASK_DIR` under `$HOME/.cache/cpp-codex-ask` (`0700`, outside `/tmp` and
+workspaces), write `.codex-ask-owner`, keep fd `9` for `exit`, and pass `--`:
 
 ```bash
 umask 077
@@ -59,31 +51,34 @@ codex exec --json --sandbox read-only --color never --skip-git-repo-check \
 printf '%s\n' "$RC" >&9; exec 9>&-
 ```
 
-Flags: `--json` writes structured events (`thread.started`, errors) to `stream.jsonl`;
-`--sandbox read-only` forbids writes; `--output-last-message` captures only the final
-answer; `--` prevents option-shaped prompts from triggering CLI flags.
+`--json` writes events to `stream.jsonl`; `--sandbox read-only` forbids writes;
+`--output-last-message` captures only the final answer; `--` guards option-shaped prompts.
 
 ### Step 3: Relay the answer
 
-Pass `ASK_DIR` (from the same shell or printed `CODEX_ASK_DIR=`):
+Invoke BARE with the literal `CODEX_ASK_DIR` path to match
+`Bash(python3 -I ~/.claude/scripts/counter-model-receipt.py codex-ask-relay:*)`:
+
+```bash
+python3 -I ~/.claude/scripts/counter-model-receipt.py codex-ask-relay --ask-dir /path/from/CODEX_ASK_DIR
+```
+
+If absent or pre-`codex-ask-relay` (recommend `/flow:repair`), run the fallback with `ASK_DIR`:
 
 ```bash
 die() { echo "ERROR: $1" >&2; exit 1; }
 CODEX_DIR="${CODEX_HOME:-${HOME:-}/.codex}"
-for cand in "${HOME:+$HOME/.claude/scripts/counter-model-receipt.py}" \
-    "${CLAUDE_PLUGIN_ROOT:+${CLAUDE_PLUGIN_ROOT}/scripts/counter-model-receipt.py}"; do
-    if [ -n "$cand" ] && [ -f "$cand" ] \
-        && python3 -I "$cand" codex-ask-relay --help >/dev/null 2>&1; then
-        exec 3>&1
-        _rc=0
-        _err=$(python3 -I "$cand" codex-ask-relay \
-            --ask-dir "${ASK_DIR:-}" --sessions-dir "$CODEX_DIR/sessions" 2>&1 1>&3) || _rc=$?
-        exec 3>&-
-        [ "$_rc" -eq 0 ] && exit 0
-        printf '%s\n' "$_err" >&2
-        exit "$_rc"
-    fi
-done
+if [ -f ~/.claude/scripts/counter-model-receipt.py ] \
+    && python3 -I ~/.claude/scripts/counter-model-receipt.py codex-ask-relay --help >/dev/null 2>&1; then
+    exec python3 -I ~/.claude/scripts/counter-model-receipt.py codex-ask-relay \
+        --ask-dir "${ASK_DIR:-}" --sessions-dir "$CODEX_DIR/sessions"
+fi
+_plug="${CLAUDE_PLUGIN_ROOT:+${CLAUDE_PLUGIN_ROOT}/scripts/counter-model-receipt.py}"
+if [ -n "$_plug" ] && [ -f "$_plug" ] \
+    && python3 -I "$_plug" codex-ask-relay --help >/dev/null 2>&1; then
+    exec python3 -I "$_plug" codex-ask-relay \
+        --ask-dir "${ASK_DIR:-}" --sessions-dir "$CODEX_DIR/sessions"
+fi
 ASK_DIR="${ASK_DIR%/}"
 ASK_ROOT_REAL=""; ASK_PARENT_REAL=""
 [ -n "${HOME:-}" ] && [ -d "$HOME/.cache/cpp-codex-ask" ] && \
@@ -135,8 +130,15 @@ if [ "$CODEX_EXIT" -ne 0 ] || [ "$_has_ans" -eq 0 ]; then
     if [ -s "$ASK_DIR/stderr.txt" ]; then
         _n=0
         while [ "$_n" -lt 40 ] && { IFS= read -r _l || [ -n "$_l" ]; }; do
-            (LC_ALL=C.UTF-8; printf '%s\n' "${_l:0:200}") >&2 2>/dev/null \
-                || printf '%s\n' "${_l:0:200}" >&2
+            (
+                LC_ALL=C; _c="${_l:0:200}"
+                case "${_l:200:1}" in
+                    [$'\x80'-$'\xbf'])
+                        while [[ "$_c" == *[$'\x80'-$'\xbf'] ]]; do _c="${_c%?}"; done
+                        [[ "$_c" == *[$'\xc0'-$'\xf7'] ]] && _c="${_c%?}" || true ;;
+                esac
+                printf '%s\n' "$_c"
+            ) >&2
             _n=$((_n+1))
         done < "$ASK_DIR/stderr.txt"
     fi
@@ -148,27 +150,21 @@ while IFS= read -r _l || [ -n "$_l" ]; do printf '%s\n' "$_l"; done < "$ASK_DIR/
 clean_ask
 ```
 
-Before the `===== Codex ... =====` banner, stdout contains at most one leading
-`CODEX_ASK_DIR=<path>` line (when Step 2 and Step 3 share one shell) followed by
-exactly one `CODEX_ASK_THREAD=<id>` line immediately before the banner. Parse
-only that pre-banner prefix (never scan the answer body), refusing resume if
-`CODEX_ASK_THREAD` is empty or duplicated. Present Codex's answer **attributed to
-`$MODEL` (or `model unverified` if lookup failed closed)** - never guess a model
-or blend your own commentary into Codex's answer. On non-zero exit, report
-diagnostics and never fabricate an answer.
+Before `===== Codex ... =====`, stdout carries at most one `CODEX_ASK_DIR=<path>`
+line (same-shell runs) plus one `CODEX_ASK_THREAD=<id>` line. Parse only that prefix
+(never the body), refusing resume if `CODEX_ASK_THREAD` is empty or duplicated.
+Present the answer **attributed to `$MODEL` (or `model unverified`)** without blending
+your commentary; on failure report diagnostics without fabricating an answer.
 
 ## Options
 
-Adjust Step 2 when requested, then run Step 3 with the printed `CODEX_ASK_DIR`:
+Run the chosen Step 2 variant, then Step 3:
 
-- **Different model / reasoning effort:** add `-m <model>` or `-c model_reasoning_effort=high`.
-  `$CODEX_HOME/config.toml` is only one layer below profiles and overrides, so Step 3
-  derives the answering model from this run's thread via `codex-ask-relay` (#1400) -
-  **never pick the newest rollout** across concurrent sessions. Invalid `-m` names
-  exit **1** and surface structured diagnostics.
-- **Different directory / inline context / images:** add `-C <DIR>`, include paths in
-  `QUESTION`, or pass `-i <FILE>`.
-- **File or stdin context** (redirect directly so an unreadable `$CONTEXT_FILE` fails closed):
+- **Model / effort:** `-m <model>` or `-c model_reasoning_effort=high`. Step 3 derives
+  the model from this run's thread via `codex-ask-relay` (#1400) - **never pick the
+  newest rollout**. Invalid `-m` names exit **1** with diagnostics.
+- **Directory / paths / images:** `-C <DIR>`, paths in `QUESTION`, or `-i <FILE>`.
+- **File / stdin context** (redirect directly so missing `$CONTEXT_FILE` fails closed):
   ```bash
   umask 077
   die() { echo "ERROR: $1" >&2; exit 1; }
@@ -183,12 +179,26 @@ Adjust Step 2 when requested, then run Step 3 with the printed `CODEX_ASK_DIR`:
       > "$ASK_DIR/stream.jsonl" 2> "$ASK_DIR/stderr.txt" 9>&- || RC=$?
   printf '%s\n' "$RC" >&9; exec 9>&-
   ```
-- **Follow-up on the same thread:** pass non-empty `CODEX_ASK_THREAD` (`$THREAD_ID`)
-  explicitly (never `--last`; keep `--sandbox`/`--color` before `resume`):
+- **Follow-up on the same thread:** parse `THREAD_ID` strictly from Step 3's
+  pre-banner prefix (`RELAY_OUT`, refusing empty or duplicate headers and never
+  scanning the answer body) or pass validated `$THREAD_ID` (never `--last`; keep
+  `--sandbox`/`--color` before `resume`):
   ```bash
   umask 077
   die() { echo "ERROR: $1" >&2; exit 1; }
-  [ -n "${THREAD_ID:-}" ] || die "missing CODEX_ASK_THREAD"
+  if [ -n "${RELAY_OUT+x}" ]; then
+      THREAD_ID=""; _n=0; _b=0
+      while IFS= read -r _l || [ -n "$_l" ]; do
+          case "$_l" in "===== Codex ("*) _b=1; break ;; esac
+          _n=$((_n+1))
+          if [ "$_n" -eq 1 ] && [ "${_l#CODEX_ASK_DIR=}" != "$_l" ]; then continue; fi
+          [ "${_l#CODEX_ASK_THREAD=}" != "$_l" ] && [ -z "$THREAD_ID" ] || die "invalid pre-banner header"
+          THREAD_ID="${_l#CODEX_ASK_THREAD=}"
+          [ -n "$THREAD_ID" ] || die "empty CODEX_ASK_THREAD"
+      done <<< "$RELAY_OUT"
+      [ "$_b" -eq 1 ] && [ -n "$THREAD_ID" ] || die "missing CODEX_ASK_THREAD header"
+  fi
+  [ -n "${THREAD_ID:-}" ] && [[ ! "$THREAD_ID" =~ [[:space:]] ]] || die "missing CODEX_ASK_THREAD"
   [ -n "${HOME:-}" ] && [ -d "$HOME" ] || die "HOME missing"
   mkdir -p -m 700 "$HOME/.cache/cpp-codex-ask" && ASK_DIR=$(mktemp -d "$HOME/.cache/cpp-codex-ask/ask.XXXXXX") || ASK_DIR=""
   [ -n "$ASK_DIR" ] && [ -d "$ASK_DIR" ] || die "capture dir allocation failed"
@@ -200,12 +210,10 @@ Adjust Step 2 when requested, then run Step 3 with the printed `CODEX_ASK_DIR`:
       < /dev/null > "$ASK_DIR/stream.jsonl" 2> "$ASK_DIR/stderr.txt" 9>&- || RC=$?
   printf '%s\n' "$RC" >&9; exec 9>&-
   ```
-- **Network access (explicit user request only - state granted risks):** read-only
-  blocks shell network access (the model endpoint itself stays reachable). Network
-  enables remote code fetch, exfiltration, and prompt-injection execution; prefer
-  isolated `workspace-write` scoped to a scratch `-C` with configured `writable_roots`
-  cleared and `/tmp` + `$TMPDIR` excluded so `$ASK_DIR` stays outside writable roots
-  (avoid `danger-full-access` unless the user insists):
+- **Network access (explicit user request only - state risks):** read-only blocks shell
+  network (model endpoint stays reachable). Network enables fetch/exfiltration/injection
+  risks; use isolated `workspace-write` on scratch `-C` with `writable_roots=[]` and
+  `/tmp` + `$TMPDIR` excluded so `$ASK_DIR` stays read-only (avoid `danger-full-access`):
   ```bash
   umask 077
   die() { echo "ERROR: $1" >&2; exit 1; }
@@ -234,8 +242,7 @@ Adjust Step 2 when requested, then run Step 3 with the printed `CODEX_ASK_DIR`:
 
 ## Long-running delegations
 
-For deep `xhigh` questions that exceed foreground timeouts, run in the background
-printing `CODEX_ASK_DIR` immediately:
+For `xhigh` questions exceeding foreground timeouts, launch in background:
 
 ```bash
 umask 077
@@ -252,11 +259,10 @@ printf 'CODEX_ASK_DIR=%s\n' "$ASK_DIR"
 exec 9>&-
 ```
 
-Inspect `$ASK_DIR/stream.jsonl` and `$ASK_DIR/stderr.txt` with `Read` while running;
-once `$ASK_DIR/exit` is non-empty, pass `ASK_DIR` to Step 3. Lower latency with
-`-c model_reasoning_effort=high` (or `medium`) and narrow `-C` / file paths.
+Poll `$ASK_DIR/stream.jsonl` and `$ASK_DIR/stderr.txt` via `Read`; once `$ASK_DIR/exit`
+is non-empty, run Step 3. Reduce latency with `-c model_reasoning_effort=high` and narrow `-C`.
 
 ## Notes
 
-- Uses the user's **Codex account** (real quota / billing per call); do not loop unattended.
-- For code modifications in a repository, use `/codex:exec` or `/codex:auto`.
+- Uses the user's **Codex account** (quota/billing per call); never loop unattended.
+- For repository edits, use `/codex:exec` or `/codex:auto`.

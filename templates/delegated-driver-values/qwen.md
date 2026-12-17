@@ -56,15 +56,14 @@ wrong approach), STOP and report. Offer to re-prompt Qwen, escalate to
    Claude session reviewed - and the finish gate refuses a PR whose branch
    carries no receipt. Select independent per-role evidence (schema 5): the writer derives
    the implementer from the Step 4 Qwen Code stream and its own transcript (`~/.qwen/projects/<slug>/chats/<session_id>.jsonl`), and the reviewer
-   from this session's transcript. It refuses rather than guesses when the
-   stream, the record or the schema is not the one it measured. Never record it
-   as a skip, and never as a `/codex:code_review` run. Only in a repository that
-   already keeps receipts:
+   from this session's transcript. It refuses rather than guesses on mismatched
+   stream, record, or schema. Never record as a skip or `/codex:code_review` run.
+   Only in an enrolled repository:
 
    ```bash
    CM_RECEIPT=~/.claude/scripts/counter-model-receipt.py
-   [ -f "$CM_RECEIPT" ] || CM_RECEIPT="${CLAUDE_PLUGIN_ROOT:-/nonexistent}/scripts/counter-model-receipt.py"
-   if [ -d docs/measurements/counter-model ] && [ -f "$CM_RECEIPT" ]; then
+   [ -f "$CM_RECEIPT" ] || CM_RECEIPT="${CLAUDE_PLUGIN_ROOT:+$CLAUDE_PLUGIN_ROOT/scripts/counter-model-receipt.py}"
+   if [ -d docs/measurements/counter-model ] && [ -n "$CM_RECEIPT" ] && [ -f "$CM_RECEIPT" ]; then
        python3 "$CM_RECEIPT" write --dir docs/measurements/counter-model \
            --issue "$ISSUE_NUM" --branch "$(git branch --show-current)" --status ran \
            --implementer-exec-log "$QWEN_OUTPUT" \
