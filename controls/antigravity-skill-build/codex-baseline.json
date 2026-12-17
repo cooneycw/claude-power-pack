@@ -1753,10 +1753,10 @@
         420
       ],
       "candidate": [
-        "0755714e723b3ebea9e50ff4bf01cfbd0c1d80f120a8996474f80ea7256be7e5",
+        "ff4796512aeeb9d2ba3dcaeb51e667e6c3128992cf88c32e25f8b158bc01c1a0",
         420
       ],
-      "source_commit": "41dff1a0a6b4c0e443d30a0776ee9883f01f2438",
+      "source_commit": "71faf6e1833c8002c3875f135d5208bf331f63d1",
       "reason": "#2136 Codex final-pass fixes: reviewer limit on every verdict, clean re-review counts, escalation flags, evidence-procedure pass rules"
     },
     "flow-auto/scripts/SHA256SUMS": {
