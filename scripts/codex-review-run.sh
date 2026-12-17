@@ -835,6 +835,8 @@ codex_review_main() {
         return 0
     fi
     local transcript="" since="" prior=""
+    REVIEW_DELTA=""
+    PRIOR_FINDINGS_TEXT=""
     while [ "$#" -gt 0 ]; do
         case "$1" in
             --base) [ "$#" -ge 2 ] || { codex_review_usage; return 2; }; BASE="$2"; shift 2 ;;

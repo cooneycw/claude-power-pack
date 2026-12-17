@@ -696,23 +696,21 @@ is written voids it. Pick up a moved base with `git merge`.
    python3 "$CM_RECEIPT" parse /path/to/transcript.md
    ```
 
-   - `COUNTER_MODEL_REVIEW: findings` - weigh each finding's frequency and
-     severity in supported use
-     ([proportionality](../../../docs/agents/issue-contract.md)), then triage it
-     by the issue contract's
-     [Review triage and deferral](../../../docs/agents/issue-contract.md) rules
+   - `COUNTER_MODEL_REVIEW: findings` - weigh frequency and severity in
+     supported use ([proportionality](../../../docs/agents/issue-contract.md)),
+     then triage under
+     [Review triage and deferral](../../../docs/agents/issue-contract.md)
      (accepted fixes follow Step 4).
      Stop after Pass 2 when zero CRITICAL/HIGH remain. Merge evidence is the
      receipt-binding final pass; never receipt unreviewed commits or false counts.
-   - `COUNTER_MODEL_REVIEW: clean` - record `ran`, keeping earlier passes' counts.
-   - `COUNTER_MODEL_REVIEW: unparseable` (non-zero) - **This is not a clean
-     review.** Record `skipped` with reason `reviewer-unavailable`; never a
-     `ran` receipt with zeros.
+   - `COUNTER_MODEL_REVIEW: clean` - record `ran`, keeping earlier passes' counts,
+     only after any `## Prior findings` CRITICAL/HIGH are confirmed resolved.
+   - `COUNTER_MODEL_REVIEW: unparseable` (non-zero) - **Not a clean review.**
+     Record `skipped` (`reviewer-unavailable`); never `ran` with zeros.
    - `COUNTER_MODEL_REVIEW: format-mismatch` (non-zero, issue #1259) - **the
-     review HAPPENED, so this is never a skip.** Ask the reviewer once to
-     restate its findings in the prescribed `### [SEVERITY] title` shape and
-     parse again; if it still does not comply, triage by reading and record
-     `ran` with your counts.
+     review HAPPENED, never a skip.** Ask once for the prescribed
+     `### [SEVERITY] title` shape and re-parse; if still non-compliant, triage
+     by reading and record `ran` with your counts.
 
    **1d. Write the receipt - ALWAYS, including on a skip.** Derive identities;
    never supply model names:

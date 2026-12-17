@@ -567,3 +567,37 @@ def test_the_generated_codex_skill_keeps_the_triage_link_bundled(doc: str) -> No
 def test_flow_auto_no_longer_asks_the_approver_before_every_further_pass() -> None:
     text = " ".join((REPO / ".claude/commands/flow/auto.md").read_text(encoding="utf-8").split())
     assert "Later accepted fixes: STOP, ask the approver before each further pass" not in text
+
+
+@requires_git
+def test_ambient_delta_env_cannot_downgrade_an_ordinary_full_review(tmp_path: Path) -> None:
+    """Ambient REVIEW_DELTA / PRIOR_FINDINGS_TEXT must not turn a full review into delta mode."""
+    from tests.test_codex_review_run import _cleanup_stream, _review
+    work, env, pass1 = _delta_fixture(tmp_path)
+    env = {**env, "REVIEW_DELTA": pass1, "PRIOR_FINDINGS_TEXT": "injected-prior-finding"}
+    proc, transcript = _review(work, env)
+    try:
+        assert proc.returncode == 0, proc.stdout + proc.stderr
+        text = transcript.read_text(encoding="utf-8")
+        assert re.findall(r"^CODEX_REVIEW_SCOPE: (\S+)$", text, re.M) == ["full"], text
+        assert "CODEX_REVIEW_DELTA:" not in text
+        assert "injected-prior-finding" not in _args_seen(env)
+    finally:
+        _cleanup_stream(proc.stdout)
+
+
+def test_flow_auto_clean_verdict_reconciles_prior_findings_highs() -> None:
+    """A clean ## Findings section on Pass 2 still requires ## Prior findings CRITICAL/HIGH resolution."""
+    flat = " ".join((REPO / ".claude/commands/flow/auto.md").read_text(encoding="utf-8").split())
+    assert "`COUNTER_MODEL_REVIEW: clean` - record `ran`, keeping earlier passes' counts" in flat
+    assert "## Prior findings" in flat and "CRITICAL/HIGH" in flat
+
+
+def test_codex_code_review_step3_applies_canonical_self_service_rejection() -> None:
+    """Step 3 must apply Review triage and deferral directly, not send all scope expansions to the approver."""
+    text = (REPO / ".claude/commands/codex/code_review.md").read_text(encoding="utf-8")
+    step3 = " ".join(text[text.index("### Step 3:"):text.index("### Step 4:")].split())
+    assert "[Review triage and deferral](../../../docs/agents/issue-contract.md)" in step3
+    assert "self-rejecting standing exclusions" in step3
+    assert "CRITICAL/HIGH rejection" in step3
+    assert "whether it becomes a requirement, or ends as an accepted limitation, is decided" not in step3

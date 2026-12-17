@@ -172,14 +172,14 @@ See [runtime evidence](../../../docs/agents/counter-model-evidence.md).
 
 Show the transcript's banner and findings.
 Present the findings **attributed to Codex** - never silently merged into your
-own assessment. Then, standalone, add your own labeled triage: for each finding,
-agree (worth fixing), disagree (with the reason), or defer (real but out of
-scope). Do not apply fixes in this command - it is read-only by design; fixing
-is the caller's decision (`/flow:auto` Step 5 item 1c does exactly that).
-A finding the reviewer marks as a proposed scope expansion is still a finding:
-whether it becomes a requirement, or ends as an accepted limitation, is decided
-under [the issue contract](../../../docs/agents/issue-contract.md#supported-scope-and-proportional-prevention),
-by the approver.
+own assessment. Then, standalone, add your own labeled triage under
+[Review triage and deferral](../../../docs/agents/issue-contract.md): agree
+(worth fixing), disagree (self-rejecting standing exclusions and
+`>=2`-precondition MEDIUM/LOWs with the reason; CRITICAL/HIGH rejection needs
+the approver or a second reviewer), or defer (real, out of scope). Do not
+apply fixes here - this command is read-only; fixing belongs to the caller
+(`/flow:auto` Step 5 item 1c). Non-rejected scope expansions follow
+[proportionality](../../../docs/agents/issue-contract.md#supported-scope-and-proportional-prevention).
 
 State the `CODEX_REVIEW_SCOPE`, `CODEX_REVIEW_NETWORK` and
 `CODEX_REVIEW_LOCAL_CREDENTIALS` with the findings.

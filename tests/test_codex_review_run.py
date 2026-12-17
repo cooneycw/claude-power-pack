@@ -207,6 +207,9 @@ def review_stage(name: str) -> str:
     # real paired parser and running test interpreter; no copied vocabulary.
     prefix = f'CM_RECEIPT="${{CM_RECEIPT:-{RECEIPT}}}"\n' if name == "review_run" else ""
     if name == "review_run":
+        eff_match = re.search(r"^review_effective_scope\(\) \{\n.*?^\}\n", text, re.S | re.M)
+        assert eff_match, f"{HELPER.name} defines no stage 'review_effective_scope'"
+        prefix += eff_match.group(0)
         prefix += f'CM_PYTHON="${{CM_PYTHON:-{sys.executable}}}"\n'
         prefix += f"CODEX_REVIEW_RUNNER_PATH={shlex.quote(str(HELPER.resolve()))}\n"
         # These are isolated preflight/network stage tests. The actual tree
