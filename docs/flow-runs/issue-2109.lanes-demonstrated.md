@@ -139,3 +139,32 @@ The final-head pass found 4 LOW, fixed once. The next pass binds the receipt if 
 - **Digest-change test:** a test now changes the package and checks the digest changes (row above). Red: a digest that skips the package.
 - **Skill-sync row:** relabelled to what it covers.
 - **Wave reasons:** both wave reasons are asserted, with a new reader row. Red: the obsolete reasons.
+
+## Run 2 - full promotion after #2115 and #2117 landed on `main`
+
+With `#2115` (`6221a709`, PR `#2142`: AGY session identity across `flow-preflight`, `flow-worktree-claim.sh`, `flow-plan-record.py`, and explicit `--implementer-agy-conversation-id`) and `#2117` (`ed311600`, PR `#2143`: stream-attributed `codex-ask-relay` and closed `${CLAUDE_PLUGIN_ROOT:+...}` fallbacks) merged on `main`, Run 2 promotes `codex/ask`, `flow/auto`, `flow/start`, `flow/finish`, and `flow/merge` to `PACKAGED` (41 AGY packages: 18 topic + 23 command-derived, 55 members).
+
+Red/green demonstrations:
+- `tests/test_antigravity_command_skills.py`: **11 failed, 35 passed** on `ed311600`'s pre-promotion inventory; **46 passed** after promoting the 5 commands (`73df1dc4`), including `test_promoted_commands_pin_exact_acknowledged_construct_sites` (known-bad injected `TodoWrite`, unguarded `${CLAUDE_PLUGIN_ROOT}/`, and non-prohibition `EnterWorktree` each fail closed).
+- `controls/antigravity-command-skill-build`: **RED (`UNSIGNALLED`, exit 4)** at `73df1dc4` before adding `"charters"` to `PATHS` in `controls/antigravity-command-skill-build/run-case.py` (`good-real-inventory` failed resolving `../../../charters/flow/auto/CHARTER.md`); **GREEN (`NEGATIVE_CONTROL_VERDICT: PASS`)** at `b1257138` after adding `"charters"`, with `bad-unmapped-background`, `bad-unmapped-ask-user`, and `unknown-undeclared-command` still detected and missed by `anchors/constructed-always-current.py`.
+
+<!-- lanes-demonstrated run=4d9b975799d04ef0ab43460b30b3a223 plan=e042778c515bfa130b0e9bf7aa755f40b300c35f56ebc8a08cedef245bab2f85 -->
+
+| Lane | Result | Evidence |
+|---|---|---|
+| Checkout | passed | Linked worktree (`claude-power-pack-issue-2109-agy-flow-and-codex-ask-skills`): `make antigravity-skills && make antigravity-skills-check` (`AGY_SKILLS: current; expected=41`), `tests/test_antigravity_command_skills.py` (46 passed), and all 4 AGY controls (`PASS`). |
+| Harness | passed | Antigravity Option B build/install packages all 23 command skills + 18 topic skills (41 packages, 55 members); Claude and Codex parity verified unaffected via `tests/test_antigravity_codex_parity.py`, `tests/test_cross_harness_update.py`, and `tests/test_qwen_skill_sync.py`. |
+| Driver | passed | `/flow:auto` packaged as `flow-auto` alongside `flow-start`, `flow-finish`, `flow-merge`, and `codex-ask` (`test_flow_auto_and_finish_render_agy_review_and_receipt_instructions_and_override_inherited_claude_env`, `test_every_generated_preamble_lists_exactly_the_ruled_skills`); delegated `*/auto` drivers remain unpackaged (`codex-auto`, `codex-exec` verified absent). |
+| Project state | passed | Fresh and already-adopted `~/.gemini/config/skills/` trees verified in `test_shared_updater_installs_command_skills_and_preserves_a_user_skill`, `tests/test_host_update_adapters.py`, and `tests/test_antigravity_docs_1894.py`. |
+| Toolchain version | passed | Host Python 3.11.16, Git, tar, and shared project venv ran all 4 AGY controls and 278 reader tests cleanly. |
+| Clone shape | passed | Full clone/worktree tested directly; isolated archive/shallow/filtered clone shapes exercised by `tests/test_host_update_ci_shape.py` and pre-review `make ci-shape-check CI_SHAPE_TIER=local` (`depth-1` and `depth-1-tree-0`). |
+| Run location | passed | Invoked from CPP linked-worktree root and from an unrelated scratch git repository in `tests/test_antigravity_docs_1894.py::test_bounded_walkthrough_executes_actual_fenced_blocks_and_rejects_failures`. |
+| Gate target | passed | CPP itself via `scripts/antigravity-skill-sync.py` against `controls/antigravity-command-skill-build` (`PASS`) and `controls/antigravity-skill-build` (`PASS`). |
+| CI shape identity | passed | Non-root local identity exercised across `tests/test_host_update_ci_shape.py` and `make ci-shape-check CI_SHAPE_TIER=local` (`codex-review-run.sh` pre-review qualification). |
+| Source permissions | passed | `tests/test_antigravity_command_skills.py` passed under both `umask 0022` (46 passed) and `umask 0002` (46 passed); checkout `umask 000` covered by `ci-shape-check`. |
+| Home and temporary paths | passed | Hermetic `tmp_path` `HOME` and scratch output directories in `tests/test_antigravity_command_skills.py`, `tests/test_antigravity_docs_1894.py`, and `controls/antigravity-skill-install-fidelity` (`PASS`). |
+| Reader: `lib/antigravity_skills.py` and `scripts/antigravity-skill-sync.py` | passed | `make antigravity-skills && make antigravity-skills-check` (`expected=41`), `tests/test_antigravity_command_skills.py` (46 passed), `tests/test_antigravity_skill_sync.py`, `controls/antigravity-command-skill-build` (`PASS`), and `controls/antigravity-skill-build` (`PASS`). |
+| Reader: `lib/host_update/antigravity.py` and `lib/host_update/store.py` | passed | `tests/test_host_update_adapters.py` (including legacy-ownership bootstrap), `tests/test_host_update_adapter_transactions.py`, `tests/test_host_update_integration.py`, `tests/test_host_update_command.py`, `tests/test_cross_harness_update.py`, `tests/test_host_update_ci_shape.py`, `controls/antigravity-skill-install-fidelity` (`PASS`), and `controls/antigravity-install-drift` (`PASS`). |
+| Reader: `antigravity/skills/README.md` | passed | `test_readme_lists_exactly_the_packaged_commands` verified exact 23-command equality with `commands.PACKAGED`. |
+| Reader: `docs/ANTIGRAVITY_SETUP.md` and `docs/measurements/antigravity-walkthrough-1894.md` | passed | `tests/test_antigravity_docs_1894.py` (all 13 walkthrough blocks + setup assertions passed on the 41-package / 55-member build) and `scripts/check-md-relative-links.py` (`608` links across `419` files ok). |
+| Reader: `tests/test_codex_ask.py` and `tests/test_antigravity_codex_parity.py` | passed | Both pytest suites plus `tests/test_qwen_command_skills.py` and `tests/test_qwen_skill_sync.py` passed (`232 passed` across the 12 reader suites, `0 failed`). |
