@@ -77,11 +77,10 @@ a host where the installer can find a checkout is a host where this chain can
 too. Running the CHECKOUT's installer is the point: it is the one whose
 allowlist is current.
 
-**2. Retired plugin cache** (exit 127 above). This compatibility fallback stays
-until #663 migrates hosts; the plugin root exists only for a cached command:
+**2. Retired plugin cache** (exit 127 above; stays until #663 migrates cached plugin hosts):
 
 ```bash
-${CLAUDE_PLUGIN_ROOT}/scripts/flow-helpers-install.sh
+[ -n "${CLAUDE_PLUGIN_ROOT:-}" ] && "${CLAUDE_PLUGIN_ROOT:+$CLAUDE_PLUGIN_ROOT/scripts/flow-helpers-install.sh}"
 ```
 
 **3. Already installed** (exit 127 above) - the only path left when no source of

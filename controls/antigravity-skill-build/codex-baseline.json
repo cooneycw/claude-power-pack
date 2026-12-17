@@ -1765,11 +1765,11 @@
         420
       ],
       "candidate": [
-        "fc61611579b10ba5d021b81b13313d4008bbb6d5a6c0737742f611acf575929f",
+        "f440fb5c4bb197729c143cfc6172d2244caf6ccaa09b9693707234f4771124f3",
         420
       ],
-      "source_commit": "0efb88285510d0c381ff08f94f0a4f29d7a9aebd",
-      "reason": "CPP #2115 Pass-1 fixes: active-harness selector in flow/auto.md Step 5.1d and PID-1/ps ancestor walk + empty-AGY-var isolation in flow-worktree-claim.sh."
+      "reason": "#2117 guards unset/empty CLAUDE_PLUGIN_ROOT fallback expansions across commands and helpers",
+      "source_commit": "defa81fba0f98a95493f7c8ca3258042b2f6be9d"
     },
     "flow-auto/scripts/codex-child-env.sh": {
       "baseline": null,
@@ -1786,11 +1786,11 @@
         493
       ],
       "candidate": [
-        "d4a144b04bda292b1438d9e3d341130d1a0d5aafa33086d03341fdbb4e3475fd",
+        "f3128a4431022b892735ac516298408b51b9ccac9ad74fcd785303a961d4b3d2",
         493
       ],
-      "source_commit": "41dff1a0a6b4c0e443d30a0776ee9883f01f2438",
-      "reason": "#2136 Codex final-pass fixes: reviewer limit on every verdict, clean re-review counts, escalation flags, evidence-procedure pass rules"
+      "reason": "#2117 guards unset/empty CLAUDE_PLUGIN_ROOT fallback expansions across commands and helpers",
+      "source_commit": "defa81fba0f98a95493f7c8ca3258042b2f6be9d"
     },
     "flow-auto/scripts/codex-skill-sync.py": {
       "baseline": [
@@ -1843,11 +1843,11 @@
         493
       ],
       "candidate": [
-        "9e69b5c3a1d43060e4b23f90164d425b2eb22688923c0a0fe24a3d4a15ea0d17",
+        "35ccbc91bc27fb91c05e1bc40fda988ccffe0496516685e22abe1c3974cd51e7",
         493
       ],
-      "source_commit": "7ab5c541f995750a5a3c5e622f8ad19078759130",
-      "reason": "Approved #2048 AFTER-gate fixes F1-F3: gate-tmp.sh required in gate mode only; unmanaged no-python path restored; checksum rows derive from the same Make build."
+      "reason": "#2117 guards unset/empty CLAUDE_PLUGIN_ROOT fallback expansions across commands and helpers",
+      "source_commit": "defa81fba0f98a95493f7c8ca3258042b2f6be9d"
     },
     "flow-auto/scripts/flow-plan-record.py": {
       "baseline": [
@@ -2008,11 +2008,11 @@
         420
       ],
       "candidate": [
-        "493497a1f0613b6291343580f1dddaf08d95848fbe877444749bdc42d79591e5",
+        "0241ec7f07f98d153f5a4b43108b18c167e6f8ab047dddf9a19a6628ec016042",
         420
       ],
-      "source_commit": "50fc5a1455b16fb2051de80c08d10de2489cf1f3",
-      "reason": "CPP #2065 merge origin/main (8d8f6724): preserve #2057 AGY and #2065 Copilot entries in flow-driver-capability.sh and derived SHA256SUMS"
+      "reason": "#2117 guards unset/empty CLAUDE_PLUGIN_ROOT fallback expansions across commands and helpers",
+      "source_commit": "defa81fba0f98a95493f7c8ca3258042b2f6be9d"
     },
     "flow-check/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -2041,11 +2041,11 @@
         493
       ],
       "candidate": [
-        "9e69b5c3a1d43060e4b23f90164d425b2eb22688923c0a0fe24a3d4a15ea0d17",
+        "35ccbc91bc27fb91c05e1bc40fda988ccffe0496516685e22abe1c3974cd51e7",
         493
       ],
-      "source_commit": "7ab5c541f995750a5a3c5e622f8ad19078759130",
-      "reason": "Approved #2048 AFTER-gate fixes F1-F3: gate-tmp.sh required in gate mode only; unmanaged no-python path restored; checksum rows derive from the same Make build."
+      "reason": "#2117 guards unset/empty CLAUDE_PLUGIN_ROOT fallback expansions across commands and helpers",
+      "source_commit": "defa81fba0f98a95493f7c8ca3258042b2f6be9d"
     },
     "flow-check/scripts/gate-tmp.sh": {
       "baseline": null,
@@ -2244,6 +2244,18 @@
       ],
       "source_commit": "62a144c46cb0eee673c788041d7895af80e6a346",
       "reason": "Issue #2136 (2b): REVIEW_POLICY sentence naming a defect's security consequence, in codex-review-run.sh and the review runners (manifests refreshed)"
+    },
+    "flow-doctor/reference.md": {
+      "baseline": [
+        "c689d05509809e2d3705cf4fb0cbc45177f9011dee21f47d8d3c23ea8829c885",
+        420
+      ],
+      "candidate": [
+        "f97d092c566476d1e3b1ef5e1c63a10a276529587b7bb17db9dc972c5ff2e0ce",
+        420
+      ],
+      "reason": "#2117 guards unset/empty CLAUDE_PLUGIN_ROOT fallback expansions across commands and helpers",
+      "source_commit": "defa81fba0f98a95493f7c8ca3258042b2f6be9d"
     },
     "flow-doctor/scripts/SHA256SUMS": {
       "baseline": [
@@ -2467,11 +2479,11 @@
         420
       ],
       "candidate": [
-        "e4a04d25c66777dec73b0b2b5741dc762c14e14b79429dd71f9fbd50d57ddae8",
+        "7fa7f4e0a55f5e994045721ff2b18c023b6e24204e76f9d743492a769b31820c",
         420
       ],
-      "source_commit": "039b9c7695edcba19002e6f19c11cf525ad983cc",
-      "reason": "Merge origin/main (8b681665, #2064) into #2061 preserving claude-run, agy-run, and qwen-run bundles (#2061)"
+      "reason": "#2117 guards unset/empty CLAUDE_PLUGIN_ROOT fallback expansions across commands and helpers",
+      "source_commit": "defa81fba0f98a95493f7c8ca3258042b2f6be9d"
     },
     "flow-finish/scripts/codex-skill-sync.py": {
       "baseline": [
@@ -2512,11 +2524,11 @@
         493
       ],
       "candidate": [
-        "9e69b5c3a1d43060e4b23f90164d425b2eb22688923c0a0fe24a3d4a15ea0d17",
+        "35ccbc91bc27fb91c05e1bc40fda988ccffe0496516685e22abe1c3974cd51e7",
         493
       ],
-      "source_commit": "7ab5c541f995750a5a3c5e622f8ad19078759130",
-      "reason": "Approved #2048 AFTER-gate fixes F1-F3: gate-tmp.sh required in gate mode only; unmanaged no-python path restored; checksum rows derive from the same Make build."
+      "reason": "#2117 guards unset/empty CLAUDE_PLUGIN_ROOT fallback expansions across commands and helpers",
+      "source_commit": "defa81fba0f98a95493f7c8ca3258042b2f6be9d"
     },
     "flow-finish/scripts/gate-tmp.sh": {
       "baseline": null,
@@ -2620,11 +2632,11 @@
         420
       ],
       "candidate": [
-        "cb172dc28007d6285a0b98e93da72869acb26ef52acfa0d6b7775afb18951425",
+        "513bae1b30785f4188b9bdadfc380e7a3099b08b7333bf39dfb8824f7a87f9d7",
         420
       ],
-      "source_commit": "0efb88285510d0c381ff08f94f0a4f29d7a9aebd",
-      "reason": "CPP #2115 Pass-1 fixes: active-harness selector in flow/auto.md Step 5.1d and PID-1/ps ancestor walk + empty-AGY-var isolation in flow-worktree-claim.sh."
+      "reason": "#2117 guards unset/empty CLAUDE_PLUGIN_ROOT fallback expansions across commands and helpers",
+      "source_commit": "defa81fba0f98a95493f7c8ca3258042b2f6be9d"
     },
     "flow-merge/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -2653,11 +2665,11 @@
         493
       ],
       "candidate": [
-        "9e69b5c3a1d43060e4b23f90164d425b2eb22688923c0a0fe24a3d4a15ea0d17",
+        "35ccbc91bc27fb91c05e1bc40fda988ccffe0496516685e22abe1c3974cd51e7",
         493
       ],
-      "source_commit": "7ab5c541f995750a5a3c5e622f8ad19078759130",
-      "reason": "Approved #2048 AFTER-gate fixes F1-F3: gate-tmp.sh required in gate mode only; unmanaged no-python path restored; checksum rows derive from the same Make build."
+      "reason": "#2117 guards unset/empty CLAUDE_PLUGIN_ROOT fallback expansions across commands and helpers",
+      "source_commit": "defa81fba0f98a95493f7c8ca3258042b2f6be9d"
     },
     "flow-merge/scripts/flow-worktree-claim.sh": {
       "baseline": [
@@ -2896,11 +2908,11 @@
         420
       ],
       "candidate": [
-        "c48e7cb2900fced84c4be443397b7c93f8ba09acd6c923a892fd7c556bf88733",
+        "75a74c40e7289a957d4b744ea46a145aff33176cc231a43e221ad41ae51eff93",
         420
       ],
-      "source_commit": "2720480d6e68654ad254f13f0000a9a045d70705",
-      "reason": "Earlier branch attribution commit: 7fc1bd1cf78feef34cee0197590891a0120c1d5b. CPP #2024/#2025 changed the bundled review environment and added codex-auto-run.sh with its paired guard to the flow-repair package. Earlier branch attribution commit: 1a7420f69c9848da97286a8ecdc11c8ee82a6db0. The flow-repair reference names the auto runner within the command word budget. CPP #2024/#2025: The flow-repair reference mirrors the new runner mention in .claude/commands/flow/repair.md."
+      "reason": "#2117 guards unset/empty CLAUDE_PLUGIN_ROOT fallback expansions across commands and helpers",
+      "source_commit": "defa81fba0f98a95493f7c8ca3258042b2f6be9d"
     },
     "flow-repair/scripts/SHA256SUMS": {
       "baseline": [

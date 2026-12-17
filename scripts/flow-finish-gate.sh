@@ -235,8 +235,8 @@ trap '_gate_on_exit "$?" "$BASH_COMMAND"' EXIT
 # them, and it can only follow a source whose target it can see.
 _gate_lib_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd)"
 [[ -f "$_gate_lib_dir/gate-lib.sh" ]] || _gate_lib_dir="$HOME/.claude/scripts"
-[[ -f "$_gate_lib_dir/gate-lib.sh" ]] || _gate_lib_dir="${CLAUDE_PLUGIN_ROOT:-}/scripts"
-_gate_lib="$_gate_lib_dir/gate-lib.sh"
+[[ -f "$_gate_lib_dir/gate-lib.sh" ]] || _gate_lib_dir="${CLAUDE_PLUGIN_ROOT:+$CLAUDE_PLUGIN_ROOT/scripts}"
+_gate_lib="${_gate_lib_dir:+$_gate_lib_dir/gate-lib.sh}"
 
 # A MISSING LIBRARY IS FATAL, AND THAT IS THE WHOLE POINT OF THIS BLOCK.
 # `set -e` is deliberately NOT in force in this file, so a bare `. "$missing"`
@@ -868,7 +868,7 @@ if [[ -z "${CM_RECEIPT_HELPER:-}" ]]; then
     _cm_self_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd)"
     CM_RECEIPT_HELPER="${_cm_self_dir}/counter-model-receipt.py"
     [[ -f "$CM_RECEIPT_HELPER" ]] || CM_RECEIPT_HELPER="$HOME/.claude/scripts/counter-model-receipt.py"
-    [[ -f "$CM_RECEIPT_HELPER" ]] || CM_RECEIPT_HELPER="${CLAUDE_PLUGIN_ROOT:-}/scripts/counter-model-receipt.py"
+    [[ -f "$CM_RECEIPT_HELPER" ]] || CM_RECEIPT_HELPER="${CLAUDE_PLUGIN_ROOT:+$CLAUDE_PLUGIN_ROOT/scripts/counter-model-receipt.py}"
     [[ -f "$CM_RECEIPT_HELPER" ]] || CM_RECEIPT_HELPER="$CPP_DIR/scripts/counter-model-receipt.py"
 fi
 

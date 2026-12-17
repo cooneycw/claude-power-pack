@@ -184,11 +184,10 @@ symlinks that follow `git pull`. `--check` compares content and never writes:
 ~/.claude/scripts/flow-helpers-install.sh --check
 ```
 
-If that exits 127, the family is not installed at all - try the bundled copy
-(present only on a plugin install; `CLAUDE_PLUGIN_ROOT` is unset in a checkout):
+If that exits 127, try the bundled plugin copy (`CLAUDE_PLUGIN_ROOT` is unset in a checkout):
 
 ```bash
-${CLAUDE_PLUGIN_ROOT}/scripts/flow-helpers-install.sh --check
+[ -n "${CLAUDE_PLUGIN_ROOT:-}" ] && "${CLAUDE_PLUGIN_ROOT:+$CLAUDE_PLUGIN_ROOT/scripts/flow-helpers-install.sh}" --check
 ```
 
 Verdict line: `FLOW_HELPERS: ok` (a comparison happened and found nothing to

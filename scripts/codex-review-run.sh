@@ -164,7 +164,7 @@ if [ -d "$GIT_ROOT/docs/measurements/counter-model" ]; then
     CM_REVIEW_SOURCE=$(readlink -f -- "${BASH_SOURCE[0]}") || CM_REVIEW_SOURCE=""
     CM_RECEIPT="${CM_REVIEW_SOURCE%/*}/counter-model-receipt.py"
     [ -f "$CM_RECEIPT" ] || CM_RECEIPT="$HOME/.claude/scripts/counter-model-receipt.py"
-    [ -f "$CM_RECEIPT" ] || CM_RECEIPT="${CLAUDE_PLUGIN_ROOT:-}/scripts/counter-model-receipt.py"
+    [ -f "$CM_RECEIPT" ] || CM_RECEIPT="${CLAUDE_PLUGIN_ROOT:+$CLAUDE_PLUGIN_ROOT/scripts/counter-model-receipt.py}"
 fi
     if [ ! -f "$CM_RECEIPT" ] || ! "${CM_PYTHON:-python3}" "$CM_RECEIPT" review-patch --base "$BASE" > "$DIFF_FILE"; then
         echo "CODEX_REVIEW: blocked (commit the implementation checkpoint, then produce the canonical review patch)" >&2
@@ -513,7 +513,7 @@ if [ "${CM_RECEIPT+x}" != x ]; then
     CM_REVIEW_SOURCE=$(readlink -f -- "${BASH_SOURCE[0]}") || CM_REVIEW_SOURCE=""
     CM_RECEIPT="${CM_REVIEW_SOURCE%/*}/counter-model-receipt.py"
     [ -f "$CM_RECEIPT" ] || CM_RECEIPT="$HOME/.claude/scripts/counter-model-receipt.py"
-    [ -f "$CM_RECEIPT" ] || CM_RECEIPT="${CLAUDE_PLUGIN_ROOT:-}/scripts/counter-model-receipt.py"
+    [ -f "$CM_RECEIPT" ] || CM_RECEIPT="${CLAUDE_PLUGIN_ROOT:+$CLAUDE_PLUGIN_ROOT/scripts/counter-model-receipt.py}"
 fi
 if ! CM_PYTHON=$(command -v "${CM_PYTHON:-python3}") \
     || ! REVIEW_KINDS=$("$CM_PYTHON" "$CM_RECEIPT" finding-kinds) || [ -z "$REVIEW_KINDS" ] \
@@ -665,7 +665,7 @@ if [ "${CM_RECEIPT+x}" != x ]; then
     CM_REVIEW_SOURCE=$(readlink -f -- "${BASH_SOURCE[0]}") || CM_REVIEW_SOURCE=""
     CM_RECEIPT="${CM_REVIEW_SOURCE%/*}/counter-model-receipt.py"
     [ -f "$CM_RECEIPT" ] || CM_RECEIPT="$HOME/.claude/scripts/counter-model-receipt.py"
-    [ -f "$CM_RECEIPT" ] || CM_RECEIPT="${CLAUDE_PLUGIN_ROOT:-}/scripts/counter-model-receipt.py"
+    [ -f "$CM_RECEIPT" ] || CM_RECEIPT="${CLAUDE_PLUGIN_ROOT:+$CLAUDE_PLUGIN_ROOT/scripts/counter-model-receipt.py}"
 fi
 # FAIL CLOSED, and REFUSE rather than guess on an ambiguous match (issue
 # #1400). This used to be inline `find ... -name "*$THREAD.jsonl" | head -1`
