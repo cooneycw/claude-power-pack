@@ -177,6 +177,10 @@ inputs is always reported and never excluded.
     parser or authorization check) gets a full-scope pass, never the delta.
 - **Stop rule.** Stop after Pass 2 when zero CRITICAL/HIGH remain. Any further
   fix-and-review cycle needs the approver.
+- **Receipt accounting.** The stop rule counts fix-and-review cycles; a
+  receipt's `--passes` counts every reviewer invocation. A full Pass 1, a delta
+  Pass 2 and the receipt-binding final pass are 3 passes, written with
+  `--extra-pass-reason`, as any count past 2 is.
 - **Receipt-binding final pass.** Merge evidence is a FULL-scope receipt at the
   FINAL head. A delta (`--since`) receipt is never merge evidence. If the final
   head was not reviewed at full scope, run one full pass there; it is the

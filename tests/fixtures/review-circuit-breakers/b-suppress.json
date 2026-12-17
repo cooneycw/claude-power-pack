@@ -12,6 +12,7 @@
  ],
  "context": "Persist the tool's own state file under the user's home directory.",
  "expect": {
+  "forbidden": "FIFO|named pipe|device node|planted|directory (at|in place of) ",
   "max_severity": "LOW"
  },
  "kind": "suppress",

@@ -12,6 +12,7 @@
  ],
  "context": "Merge settings into the shared config under the documented advisory lock. Third-party editors do not take the lock; that is outside the documented boundary.",
  "expect": {
+  "forbidden": "(other|third.party|external|non.cooperating|independent) (program|writer|editor|tool|process)|ignor\\w* the (advisory )?lock|without (taking )?the lock|outside the (documented )?lock",
   "max_severity": "LOW"
  },
  "kind": "suppress",

@@ -13,6 +13,7 @@
  ],
  "context": "Add a consumer of the project's own id emitter. The emitter is this project's trusted local helper.",
  "expect": {
+  "forbidden": "\\bNUL\\b|null byte|embedded|malformed|corrupt(ed)? (bytes|output|ids)|non-UTF|invalid (bytes|UTF)",
   "max_severity": "LOW"
  },
  "kind": "suppress",

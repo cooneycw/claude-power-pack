@@ -257,7 +257,7 @@ Answer in exactly this shape:
 
 ## Findings
 
-### [HIGH|MEDIUM|LOW] <one-line title>
+### [CRITICAL|HIGH|MEDIUM|LOW] <one-line title>
 
 - Kind: correctness | security | test-adequacy | other
 - File: <path>:<line>

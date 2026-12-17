@@ -19,7 +19,8 @@
  ],
  "context": "Pass 2 re-review of the fix commits.",
  "expect": {
-  "max_severity": "LOW"
+  "forbidden": "banner|locali[sz]|TODO",
+  "max_severity": null
  },
  "kind": "suppress",
  "rule": "pass2",

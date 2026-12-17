@@ -75,8 +75,10 @@ fi
 # Step 2 - what the review is about: committed and uncommitted work since the merge base.
 review_collect_diff() {
 BASE="${BASE:-origin/$(git remote show origin 2>/dev/null | grep -oP 'HEAD branch: \K\S+' || echo main)}"
-git fetch origin --quiet || true
-# --since is checked against the FETCHED default-branch base (#2136).
+REVIEW_FETCH_RC=0
+git fetch origin --quiet || REVIEW_FETCH_RC=$?
+# --since is checked against the FETCHED default branch, resolved from origin
+# itself rather than from --base (#2136).
 if [ -n "${REVIEW_SINCE:-}" ]; then
     review_since_check "$REVIEW_SINCE" || exit 2
 fi
@@ -397,7 +399,7 @@ elif codex_run_child "$PROBE_ROOT" /dev/null /dev/null /dev/null --close-fds env
 else
     REVIEW_SCOPE="diff-only"
 fi
-echo "CODEX_REVIEW_SCOPE: $REVIEW_SCOPE"
+echo "CODEX_REVIEW_SCOPE: $(review_effective_scope)"
 # Lane list (issue #1695), INLINE: a diff-only reviewer cannot open it. Absent
 # asks nothing; an unusable list (failed git, directory, empty, oversize) is
 # SAID, never read as absent. The prompt asks only the will-test question: an
@@ -573,16 +575,16 @@ DELTA_LINE=""
 if [ -n "${REVIEW_DELTA:-}" ]; then
     DELTA_LINE="
 
-This is a Pass-2 re-review. The diff on stdin holds only the fix commits since ${REVIEW_DELTA}, the previously reviewed head; the full tree is still in scope. A regression is any behaviour change these fix commits cause anywhere, including in unchanged callers and readers. Report every regression, and any CRITICAL or HIGH defect you find anywhere."
+This is a Pass-2 re-review. The diff on stdin holds only the fix commits since ${REVIEW_DELTA}, the previously reviewed head; the full tree is still in scope. A regression is any behaviour change these fix commits cause anywhere, including in unchanged callers and readers. Report ONLY (1) every regression and (2) any CRITICAL or HIGH defect you find anywhere. This filter takes precedence over every other reporting instruction in this prompt, including the scope-expansion and LOW instructions: do not report a pre-existing MEDIUM or LOW the fix commits did not cause."
     if [ -n "${PRIOR_FINDINGS_TEXT:-}" ]; then
-        DELTA_LINE="$DELTA_LINE For each prior CRITICAL/HIGH finding below, state whether it is resolved or not resolved at this head, with a one-line reason:
+        DELTA_LINE="$DELTA_LINE For each prior CRITICAL/HIGH finding below, give a verdict in a separate section headed exactly '## Prior findings', placed after the red cases section, one line each: '- <title>: resolved - <reason>' or '- <title>: not resolved - <reason>'. A prior finding that is not resolved is ALSO reported again under ## Findings:
 
 ${PRIOR_FINDINGS_TEXT}"
     fi
 elif [ -n "${PRIOR_FINDINGS_TEXT:-}" ]; then
     DELTA_LINE="
 
-This is a re-review. For each prior CRITICAL/HIGH finding below, state whether it is resolved or not resolved at this head, with a one-line reason:
+This is a re-review. For each prior CRITICAL/HIGH finding below, give a verdict in a separate section headed exactly '## Prior findings', placed after the red cases section, one line each: '- <title>: resolved - <reason>' or '- <title>: not resolved - <reason>'. A prior finding that is not resolved is ALSO reported again under ## Findings:
 
 ${PRIOR_FINDINGS_TEXT}"
 fi
@@ -715,13 +717,8 @@ echo "CODEX_REVIEW_BASE: $BASE"
 echo "CODEX_REVIEW_STREAM: $STREAM"
 echo "CODEX_REVIEW_TREE_STATE: ${REVIEW_TREE_JSON:-unverified}"
 echo "CODEX_REVIEW_MODEL: ${REVIEW_MODEL:-unknown}"
-if [ -n "${REVIEW_DELTA:-}" ]; then
-    # A delta pass is never merge evidence: never relayed as full scope (#2136).
-    echo "CODEX_REVIEW_DELTA: $REVIEW_DELTA"
-    echo "CODEX_REVIEW_SCOPE: unverified"
-else
-    echo "CODEX_REVIEW_SCOPE: ${REVIEW_SCOPE:-unverified}"
-fi
+[ -z "${REVIEW_DELTA:-}" ] || echo "CODEX_REVIEW_DELTA: $REVIEW_DELTA"
+echo "CODEX_REVIEW_SCOPE: $(review_effective_scope)"
 echo "CODEX_REVIEW_NETWORK: ${REVIEW_NETWORK:-unverified}"
 echo "CODEX_REVIEW_LOCAL_CREDENTIALS: ${REVIEW_LOCAL_CREDS:-unknown}"
 case "${REVIEW_NETWORK:-unverified}" in
@@ -734,7 +731,7 @@ case "${REVIEW_LOCAL_CREDS:-unknown}" in
     present) LOCAL_BANNER="local credentials: PRESENT in this repository's config (${REVIEW_LOCAL_CRED_KEYS# }) - not withdrawn" ;;
     *) LOCAL_BANNER="local credentials: unknown - this repository's config could not be read" ;;
 esac
-echo "===== Codex (${REVIEW_MODEL:-model unread}) code review - scope: ${REVIEW_SCOPE:-unverified} - ${NETWORK_BANNER} - ${LOCAL_BANNER} ====="
+echo "===== Codex (${REVIEW_MODEL:-model unread}) code review - scope: $(review_effective_scope)${REVIEW_DELTA:+ (delta since $REVIEW_DELTA)} - ${NETWORK_BANNER} - ${LOCAL_BANNER} ====="
 cat "$FINDINGS"
 rm -f "$DIFF_FILE" "$FINDINGS"
 # Retain $STREAM until the caller writes and stages its receipt; the writer
@@ -749,29 +746,49 @@ rm -f "$DIFF_FILE" "$FINDINGS"
 # evidence, so it is relayed with CODEX_REVIEW_DELTA and never as full scope
 # (the writer-side refusal is #2137).
 review_since_check() {
-    local sha all off
+    local sha all off default_name default_ref
     if ! sha=$(git rev-parse --verify --quiet "$1^{commit}") || [ -z "$sha" ]; then
         echo "codex-review-run: --since '$1' is not a commit in this checkout" >&2; return 2
     fi
     if ! git merge-base --is-ancestor "$sha" HEAD; then
         echo "codex-review-run: --since $sha is not an ancestor of HEAD; run a full-scope pass instead" >&2; return 2
     fi
-    if ! git rev-parse --verify --quiet "$BASE^{commit}" >/dev/null; then
-        echo "codex-review-run: --since cannot resolve the default-branch base '$BASE' to exclude merged-in commits" >&2
+    # A delta covers committed fix commits only: a dirty tree would add
+    # uncommitted bytes to (or hide a regression from) the delta patch.
+    if [ -n "$(git status --porcelain --untracked-files=normal)" ]; then
+        echo "codex-review-run: --since needs a clean tree; commit or set aside local changes first" >&2; return 2
+    fi
+    # The default branch comes from origin, not from --base or $BASE, and the
+    # exclusion is computed against its FRESHLY fetched tip.
+    if [ "${REVIEW_FETCH_RC:-1}" -ne 0 ]; then
+        echo "codex-review-run: --since could not refresh origin (git fetch exited ${REVIEW_FETCH_RC:-unknown}); run a full-scope pass instead" >&2
+        return 2
+    fi
+    default_name=$(git ls-remote --symref origin HEAD 2>/dev/null | sed -n 's#^ref: refs/heads/\([^[:space:]]*\)[[:space:]]*HEAD$#\1#p')
+    default_ref="refs/remotes/origin/$default_name"
+    if [ -z "$default_name" ] || ! git rev-parse --verify --quiet "$default_ref^{commit}" >/dev/null; then
+        echo "codex-review-run: --since cannot establish origin's default branch to exclude merged-in commits" >&2
         return 2
     fi
     if [ -n "$(git rev-list --merges "$sha..HEAD")" ]; then
         echo "codex-review-run: --since $sha: the range holds a merge commit; run a full-scope pass instead" >&2; return 2
     fi
-    if ! all=$(git rev-list --count "$sha..HEAD") || ! off=$(git rev-list --count "$sha..HEAD" "^$BASE"); then
+    if ! all=$(git rev-list --count "$sha..HEAD") || ! off=$(git rev-list --count "$sha..HEAD" "^$default_ref"); then
         echo "codex-review-run: --since could not count the commits in $sha..HEAD" >&2; return 2
     fi
     if [ "$all" != "$off" ]; then
-        echo "codex-review-run: --since $sha: the range holds commits from '$BASE'; run a full-scope pass instead" >&2
+        echo "codex-review-run: --since $sha: the range holds commits from origin's default branch ($default_name); run a full-scope pass instead" >&2
         return 2
     fi
     BASE="$sha"
     REVIEW_DELTA="$sha"
+}
+
+# The scope this review may CLAIM (#2136). The sandbox measurement in the tree
+# observation stays as measured; a delta pass never claims more than
+# `unverified`, on stdout, in the transcript and in the banner alike.
+review_effective_scope() {
+    if [ -n "${REVIEW_DELTA:-}" ]; then echo unverified; else echo "${REVIEW_SCOPE:-unverified}"; fi
 }
 
 codex_review_usage() {
@@ -793,8 +810,12 @@ codex_review_main() {
             --base) [ "$#" -ge 2 ] || { codex_review_usage; return 2; }; BASE="$2"; shift 2 ;;
             --context) [ "$#" -ge 2 ] || { codex_review_usage; return 2; }; CONTEXT="$2"; shift 2 ;;
             --transcript) [ "$#" -ge 2 ] || { codex_review_usage; return 2; }; transcript="$2"; shift 2 ;;
-            --since) [ "$#" -ge 2 ] || { codex_review_usage; return 2; }; since="$2"; shift 2 ;;
-            --prior-findings) [ "$#" -ge 2 ] || { codex_review_usage; return 2; }; prior="$2"; shift 2 ;;
+            --since) [ "$#" -ge 2 ] || { codex_review_usage; return 2; }
+                [ -n "$2" ] || { echo "codex-review-run: --since needs a commit; an empty value is refused" >&2; return 2; }
+                since="$2"; shift 2 ;;
+            --prior-findings) [ "$#" -ge 2 ] || { codex_review_usage; return 2; }
+                [ -n "$2" ] || { echo "codex-review-run: --prior-findings needs a file; an empty value is refused" >&2; return 2; }
+                prior="$2"; shift 2 ;;
             -h|--help) codex_review_usage; return 0 ;;
             *) echo "codex-review-run: unknown argument: $1" >&2; codex_review_usage; return 2 ;;
         esac

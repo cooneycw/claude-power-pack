@@ -33,7 +33,10 @@
 # and final-pass rule in each review-running document; the rules themselves are not
 # restated). gemma/auto.md 11610 -> 11661, copilot/auto.md 7118 -> 7154,
 # codex/code_review.md 2593 -> 2617; codex and qwen absorb theirs, and flow/auto.md
-# stays inside the owner's 9,133 pin by replacing its old triage lines.
+# stays inside the owner's 9,133 pin by replacing its old triage lines. Codex Pass 1
+# (H2) makes the Nit Store routing steps follow the canonical deferral rule (no LOW,
+# no issue for a review MEDIUM, one bundled issue per subsystem): gemma 11661 -> 11693,
+# copilot 7154 -> 7186, code_review 2617 -> 2629; flow/auto falls to 9125.
 # Word budgets for command documents (issue #1669). One document per line:
 # <words><TAB><path under .claude/commands>. Checked by
 # `make command-docs-budget-check` (scripts/check-claude-md-budget.py --commands).
@@ -112,13 +115,13 @@
 1396	claude-md/lint.md
 1613	codex/ask.md
 395	copilot/ask.md
-7154	copilot/auto.md
+7186	copilot/auto.md
 465	copilot/code_review.md
 265	copilot/exec.md
 299	copilot/help.md
 219	copilot/status.md
 9789	codex/auto.md
-2617	codex/code_review.md
+2629	codex/code_review.md
 1134	codex/exec.md
 640	codex/help.md
 537	codex/status.md
@@ -153,7 +156,7 @@
 450	flow/status.md
 386	flow/sync.md
 11837	flow/wave.md
-11661	gemma/auto.md
+11693	gemma/auto.md
 1779	gemma/exec.md
 1859	gemma/help.md
 1831	gemma/status.md

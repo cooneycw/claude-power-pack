@@ -207,7 +207,8 @@ fabricate findings from whatever the transcript holds.
 ### Step 4: Route Deferred Findings to the Nit Store
 
 A finding you triaged **defer** - real, but out of scope for this branch - is a
-supplemental finding. This command does not fix it, and the triage line is not a
+supplemental finding, routed by the [review triage rules](../../../docs/agents/issue-contract.md#review-triage-and-deferral): a LOW or rejected finding is never
+posted. This command does not fix it, and the triage line is not a
 record: it scrolls out of the caller's context and is gone. Do not widen the
 change to fix it, and do not drop it. Record it.
 
@@ -232,7 +233,7 @@ Act on `NIT_STORE_STATUS`:
   `NIT_STORE_SOURCE=search` (an unmapped repository, resolved by exact title),
   say so in the closing report.
 - `none` (exit 1) - GitHub was asked and there is no open Nit Store, or the
-  mapped one is closed or retitled. If the repository has no nit store, file the finding as a normal issue instead.
+  mapped one is closed or retitled. Carry a review MEDIUM unrouted in the closing report; never an issue.
 - `unknown` (exit 3) - GitHub could not be asked, or the answer was ambiguous.
   Post nowhere. Say in the closing report that the finding is unrouted and
   carry it there verbatim, because `unknown` is not `none`.
@@ -248,9 +249,9 @@ in the CPP checkout (it may prompt once), and tell the user to run
   relay above does. A later reader weighs a cross-model finding differently from
   your own.
 - **The store is an inbox, not a backlog.** A comment is a disposition, not a fix.
-- **It is not a place to hide a defect that warrants its own ticket now.** A live
-  correctness, security, or data-loss finding gets its own issue, whatever its
-  scope - `defer` is a scope judgement, not a severity one.
+- **It is not a place to hide a defect that warrants a ticket now.** A HIGH or
+  other live correctness, security, or data-loss finding gets an issue - at most
+  one per file or subsystem, bundled, after a duplicate check.
 - **Name what you stored, with the comment link, in your closing report.**
 
 A review with nothing deferred stores nothing. That is an ordinary outcome, not a

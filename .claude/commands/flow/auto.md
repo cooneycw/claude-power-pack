@@ -889,9 +889,9 @@ Report: `Step 5/7: Finish complete - PR #XX created`
 ### Step 5b: Route Supplemental Findings to the Nit Store
 
 A supplemental finding is anything true and worth fixing that you discovered
-while doing something else, including a deferred counter-model finding from
-item 1c (issue #1030). Do not widen this change to fix it, and do not drop it.
-Record it.
+while doing something else. Review findings route by the
+[review triage rules](../../../docs/agents/issue-contract.md#review-triage-and-deferral)
+first: post no LOW or rejected one. Do not widen this change, and do not drop it.
 
 Resolve the repository's nit store with the shared resolver, bare:
 
@@ -907,7 +907,7 @@ exactly "Nit Store" (#1272, #1273). Act on `NIT_STORE_STATUS`:
   `gh issue comment <NIT_STORE> --repo <NIT_STORE_REPO> --body "<one finding>"`.
   The `--repo` is not optional. When `NIT_STORE_SOURCE=search` (an unmapped
   repository, resolved by exact title), say so in the closing report.
-- `none` (exit 1) - there is no open Nit Store. If the repository has no nit store, file the finding as a normal issue instead.
+- `none` (exit 1) - no open Nit Store: file other findings as a normal issue; carry a review MEDIUM unrouted in the closing report.
 - `unknown` (exit 3) - GitHub could not be asked, or the answer was ambiguous.
   Post nowhere. Say in the closing report that the finding is unrouted and
   carry it there verbatim, because `unknown` is not `none`.
@@ -917,9 +917,8 @@ Missing helper: handle it as `unknown`.
 - **One finding per comment.** State the file and line (or the command), what is
   wrong, why it matters, and which issue or PR you were working. The comment is
   the whole record; it is read later without your context.
-- **It is not a place to hide a defect that warrants its own ticket now.** A live
-  correctness, security, or data-loss problem gets its own issue, and the
-  closing report says so.
+- **Not a place to hide a ticket.** A live correctness, security or data-loss
+  defect gets an issue - one per file or subsystem, bundled, after a duplicate check.
 - **The store is an inbox, not a backlog.** A comment is a disposition, not a fix.
 - **Name what you stored, with the comment link, in the closing report.**
 

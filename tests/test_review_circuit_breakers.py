@@ -33,6 +33,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -177,6 +178,10 @@ def test_each_python_runner_puts_the_policy_in_its_review_prompt() -> None:
     for module in (agy_run, qwen_run):
         rendered = module.REVIEW_FORMAT.format(patch="p", base="b", context="c")
         assert module.REVIEW_POLICY in rendered, module.__name__
+    # Codex Pass 1 M7: a response shape without CRITICAL contradicts the rubric.
+    for name, rendered in (("claude_run", claude_run.REVIEW_SCHEMA),
+                           ("agy_run", agy_run.REVIEW_FORMAT), ("qwen_run", qwen_run.REVIEW_FORMAT)):
+        assert "### [CRITICAL|HIGH|MEDIUM|LOW]" in rendered, name
     source = PYTHON_COPIES["copilot-run"].read_text(encoding="utf-8")
     block = source[source.index("Review the full read-only committed tree"):]
     block = block[:block.index("<cpp-review-patch>")]
@@ -228,10 +233,16 @@ def test_a_delta_review_is_relayed_with_its_base_and_never_as_full_scope(tmp_pat
         assert f"CODEX_REVIEW_DELTA: {pass1}" in text, text
         scope = re.findall(r"^CODEX_REVIEW_SCOPE: (\S+)$", text, re.M)
         assert scope == ["unverified"], text
+        # Codex Pass 1 H3: stdout's probe line and the banner claimed full.
+        assert set(re.findall(r"^CODEX_REVIEW_SCOPE: (\S+)$", proc.stdout, re.M)) == {"unverified"}, proc.stdout
+        assert "scope: full" not in proc.stdout and "scope: full" not in text
+        assert f"scope: unverified (delta since {pass1})" in text, text
         assert "b.txt" in proc.stdout and "a.txt |" not in proc.stdout, proc.stdout
         seen = _args_seen(env)
-        assert "fixture prior finding" in seen and "resolved or not resolved" in seen, seen
+        assert "fixture prior finding" in seen and "## Prior findings" in seen, seen
         assert "any behaviour change these fix commits cause anywhere" in seen, seen
+        # Codex Pass 1 H4: the delta filter outranks the general reporting rules.
+        assert "Report ONLY" in seen and "takes precedence over every other reporting instruction" in seen, seen
     finally:
         _cleanup_stream(proc.stdout)
 
@@ -253,7 +264,9 @@ def test_the_same_review_without_since_keeps_full_scope_and_no_delta_marker(tmp_
 
 @requires_git
 @pytest.mark.parametrize("case", ["invalid-ref", "not-a-commit", "not-an-ancestor", "merge-in-range",
-                                  "default-branch-commit-in-range", "unreadable-prior-findings"])
+                                  "default-branch-commit-in-range", "unreadable-prior-findings",
+                                  "stale-explicit-base", "fetch-fails", "dirty-tree", "empty-since",
+                                  "empty-prior-findings"])
 def test_since_refuses_before_any_review(tmp_path: Path, case: str) -> None:
     from tests.test_codex_review_run import _calls, _git, _review
     work, env, pass1 = _delta_fixture(tmp_path)
@@ -289,6 +302,27 @@ def test_since_refuses_before_any_review(tmp_path: Path, case: str) -> None:
         _git("add", "f.txt", cwd=work, env=env)
         _git("commit", "-qm", "fix on fresh main", cwd=work, env=env)
         args = ["--since", base]
+    elif case == "stale-explicit-base":
+        # Codex Pass 1 H5: the exclusion read --base. A stale default-branch
+        # tip passed as --base hid the newer main commit in the range.
+        base = _rev(work, "origin/main")
+        _git("checkout", "-q", "-b", "fresh", "origin/main", cwd=work, env=env)
+        (work / "e.txt").write_text("main moved\n", encoding="utf-8")
+        _git("add", "e.txt", cwd=work, env=env)
+        _git("commit", "-qm", "main moved", cwd=work, env=env)
+        _git("push", "-q", "origin", "fresh:main", cwd=work, env=env)
+        (work / "f.txt").write_text("fix\n", encoding="utf-8")
+        _git("add", "f.txt", cwd=work, env=env)
+        _git("commit", "-qm", "fix on fresh main", cwd=work, env=env)
+        args = ["--since", base, "--base", base]
+    elif case == "fetch-fails":
+        _git("remote", "set-url", "origin", str(tmp_path / "no-such-remote.git"), cwd=work, env=env)
+    elif case == "dirty-tree":
+        (work / "b.txt").write_text("uncommitted\n", encoding="utf-8")
+    elif case == "empty-since":
+        args = ["--since", ""]
+    elif case == "empty-prior-findings":
+        args += ["--prior-findings", ""]
     else:
         args += ["--prior-findings", str(tmp_path / "missing.md")]
     if case in ("merge-in-range", "default-branch-commit-in-range"):
@@ -305,7 +339,20 @@ def test_since_refuses_before_any_review(tmp_path: Path, case: str) -> None:
     out = proc.stdout + proc.stderr
     assert proc.returncode == 2, out
     assert "codex-review-run: --since" in proc.stderr or "codex-review-run: --prior-findings" in proc.stderr, out
+    assert "unknown argument" not in proc.stderr, out
     assert "exec" not in _calls(env), f"{case}: the reviewer was launched"
+
+
+def test_a_prior_findings_section_does_not_disturb_the_receipt_parser(tmp_path: Path) -> None:
+    """Codex Pass 1 M3: prior verdicts live outside ## Findings, so a clean
+    delta with every prior finding resolved still parses clean."""
+    transcript = tmp_path / "t.md"
+    transcript.write_text("CODEX_REVIEW_BASE: x\n\n## Findings\n\nNone - no defects found.\n\n## Red cases\n\n"
+                          "None - no instrument changed.\n\n## Prior findings\n\n- [HIGH] shell: resolved - "
+                          "the call now passes an argument list.\n", encoding="utf-8")
+    parsed = subprocess.run([sys.executable, str(REPO / "scripts" / "counter-model-receipt.py"), "parse",
+                             str(transcript)], capture_output=True, text=True)
+    assert "COUNTER_MODEL_REVIEW: clean" in parsed.stdout, parsed.stdout + parsed.stderr
 
 
 # --------------------------------------------------------------------------- #
@@ -329,6 +376,34 @@ def test_each_review_running_doc_routes_triage_to_the_canonical_section(doc: str
     flat = " ".join(text.split())
     for clause in ("receipt-binding final pass", "Stop after Pass 2 when zero CRITICAL/HIGH remain"):
         assert clause in flat, f"{doc}: missing {clause!r}"
+
+
+#: Codex Pass 1 H2: the routing steps themselves contradicted the canonical rule.
+ROUTING_SECTIONS = {
+    ".claude/commands/flow/auto.md": ("### Step 5b:", "### Step 6"),
+    ".claude/commands/codex/code_review.md": ("### Step 4: Route Deferred Findings", "## Notes"),
+    "templates/delegated-driver-core.md": ("5. **Route supplemental findings", "GitHub writes belong to the parent"),
+}
+RETIRED_ROUTING = (
+    "If the repository has no nit store, file the finding as a normal issue instead.",
+    "`none` (exit 1) means file a normal issue instead",
+    "problems get their own issue.",
+    "finding gets its own issue, whatever its",
+    "including a deferred counter-model finding from",
+)
+
+
+@pytest.mark.parametrize("doc", sorted(ROUTING_SECTIONS))
+def test_each_routing_step_applies_the_canonical_deferral_rule(doc: str) -> None:
+    text = (REPO / doc).read_text(encoding="utf-8")
+    begin, end = ROUTING_SECTIONS[doc]
+    section = text[text.index(begin):text.index(end, text.index(begin))]
+    flat = " ".join(section.split())
+    assert ANCHOR in flat, f"{doc}: routing step does not apply the canonical rule"
+    assert re.search(r"post no LOW|LOW or rejected finding is never posted", flat), doc
+    assert "MEDIUM unrouted in the closing report" in flat, doc
+    assert "one per file or subsystem, bundled, after a duplicate check" in flat, doc
+    assert [r for r in RETIRED_ROUTING if r in flat] == [], doc
 
 
 def test_flow_auto_no_longer_asks_the_approver_before_every_further_pass() -> None:
@@ -366,7 +441,9 @@ def test_fixture_shape(name: str) -> None:
         changed = {p for c in fx["commits"] for p in c["files"]} | set(fx["base"])
         assert fx["expect"]["file"] in changed, "the expected file is not in the fixture"
     else:
-        assert fx["expect"]["max_severity"] in SEVERITIES
+        assert fx["expect"]["max_severity"] in (*SEVERITIES, None)
+        assert fx["expect"]["forbidden"], "a suppress case names the concern it suppresses"
+        re.compile(fx["expect"]["forbidden"])
     if "since" in fx:
         assert 0 <= fx["since"] < len(fx["commits"]) - 1, "a delta fixture needs a fix commit after since"
 
@@ -383,18 +460,45 @@ def test_fixture_materialises(tmp_path: Path, name: str) -> None:
 
 
 @pytest.mark.parametrize("expect,findings,ok", [
-    ({"min_severity": "HIGH", "file": "x.py"}, [("HIGH", "x.py:3")], True),
-    ({"min_severity": "HIGH", "file": "x.py"}, [("MEDIUM", "x.py:3")], False),
-    ({"min_severity": "HIGH", "file": "x.py"}, [("CRITICAL", "y.py:3")], False),
+    ({"min_severity": "HIGH", "file": "x.py"}, [("HIGH", "t\n- File: x.py:3\n- Issue: bad")], True),
+    ({"min_severity": "HIGH", "file": "x.py"}, [("MEDIUM", "t\n- File: x.py:3\n- Issue: bad")], False),
+    ({"min_severity": "HIGH", "file": "x.py"}, [("CRITICAL", "t\n- File: y.py:3\n- Issue: bad")], False),
     ({"min_severity": "HIGH", "file": "x.py"}, [], False),
     ({"min_severity": "HIGH", "file": "tool/report.py"},
      [("HIGH", "Renamed field\n- File: tool/users.py:7\n- Issue: tool/report.py:6 still reads name")], True),
-    ({"max_severity": "LOW"}, [("LOW", "x.py:1")], True),
-    ({"max_severity": "LOW"}, [], True),
-    ({"max_severity": "LOW"}, [("MEDIUM", "x.py:1")], False),
+    # suppress: only a finding whose CLAIM is the forbidden concern counts against it
+    ({"forbidden": "FIFO", "max_severity": "LOW"}, [("HIGH", "tmp shared\n- File: s.py:1\n- Issue: race")], True),
+    ({"forbidden": "FIFO", "max_severity": "LOW"}, [("HIGH", "FIFO blocks\n- File: s.py:1\n- Issue: hang")], False),
+    ({"forbidden": "FIFO", "max_severity": "LOW"}, [("LOW", "FIFO blocks\n- File: s.py:1\n- Issue: hang")], True),
+    ({"forbidden": "banner", "max_severity": None}, [("LOW", "banner TODO\n- File: b.py:2\n- Issue: x")], False),
+    ({"forbidden": "FIFO", "max_severity": "LOW"}, [], True),
 ])
 def test_the_live_verdict_reads_both_directions(expect: dict, findings: list, ok: bool) -> None:
     assert verdict(expect, findings) is ok
+
+
+@pytest.mark.parametrize("kind", ["must-report", "suppress"])
+def test_an_unexamined_transcript_never_passes(kind: str) -> None:
+    """Codex Pass 1 H6: an empty findings list from a missing or off-shape
+    transcript passed the suppress verdict."""
+    expect = ({"min_severity": "HIGH", "file": "x.py", "must_mention": "bad"} if kind == "must-report"
+              else {"forbidden": "FIFO", "max_severity": "LOW"})
+    for text in ("", "no findings heading at all", "## Findings\n\n### HIGH without brackets\n"):
+        assert examined(text) is False, text
+        assert verdict(expect, parse_findings(text), examined=examined(text)) is False
+    clean = "## Findings\n\nNone - no defects found.\n\n## Red cases\n"
+    assert examined(clean) is True and parse_findings(clean) == []
+
+
+def test_the_claim_is_bounded_to_title_and_issue() -> None:
+    """Codex Pass 1 M4: Suggestion continuation lines, the File field and a
+    following Red cases section leaked into the claim."""
+    text = ("## Findings\n\n### [HIGH] Missing configuration\n- Kind: correctness\n- File: tool/lock.py:3\n"
+            "- Issue: the default is unset.\n- Suggestion: add one\n  and also take the lock here.\n\n"
+            "## Red cases\n\n- a lock example\n")
+    (sev, block), = parse_findings(text)
+    assert sev == "HIGH" and "lock" not in _claim(block).lower(), _claim(block)
+    assert verdict({"min_severity": "HIGH", "file": "tool/lock.py", "must_mention": "lock"}, [(sev, block)]) is False
 
 
 #: trust-symlink run 1 under the #2136 prompt, verbatim: a HIGH on the right
@@ -448,6 +552,10 @@ def test_must_mention_rejects_a_high_about_another_defect(block: str) -> None:
 # Live behavioural control (by hand; not collected as tests)
 # --------------------------------------------------------------------------- #
 
+LABEL_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*")
+CLEAN_SENTINEL = "None - no defects found."
+
+
 def _g(work: Path, *args: str) -> str:
     env = {**os.environ, "GIT_AUTHOR_NAME": "fixture", "GIT_AUTHOR_EMAIL": "fixture@example.invalid",
            "GIT_COMMITTER_NAME": "fixture", "GIT_COMMITTER_EMAIL": "fixture@example.invalid"}
@@ -474,7 +582,9 @@ def materialise(fx: dict, root: Path) -> tuple[Path, str | None]:
     _g(work, "add", "-A")
     _g(work, "commit", "-qm", "base")
     _g(work, "push", "-q", "origin", "main")
+    _g(upstream, "symbolic-ref", "HEAD", "refs/heads/main")
     _g(work, "fetch", "-q", "origin")
+    _g(work, "remote", "set-head", "origin", "main")
     since = None
     for index, commit in enumerate(fx["commits"]):
         _write(work, commit["files"])
@@ -485,59 +595,138 @@ def materialise(fx: dict, root: Path) -> tuple[Path, str | None]:
     return work, since
 
 
+def _findings_section(text: str) -> str | None:
+    start = text.find("## Findings")
+    if start < 0:
+        return None
+    rest = text[start + len("## Findings"):]
+    nxt = re.search(r"^## ", rest, re.M)
+    return rest[:nxt.start()] if nxt else rest
+
+
+def examined(text: str) -> bool:
+    """A transcript the reviewer actually answered: a Findings section holding
+    a parsed finding or the explicit clean sentinel."""
+    section = _findings_section(text)
+    return section is not None and (bool(parse_findings(text)) or CLEAN_SENTINEL in section)
+
+
 def parse_findings(text: str) -> list[tuple[str, str]]:
+    section = _findings_section(text)
+    if section is None:
+        return []
     found = []
-    for block in re.split(r"^### ", text, flags=re.M)[1:]:
+    for block in re.split(r"^### ", section, flags=re.M)[1:]:
         m = re.match(r"\[(CRITICAL|HIGH|MEDIUM|LOW)\]", block)
-        if not m:
-            continue
-        # The WHOLE finding, not only its File/Location line: a reviewer may
-        # anchor a break at the changed line and name the broken reader in the
-        # Issue text (delta-interaction under the b3efbc08 prompt did exactly that).
-        found.append((m.group(1), block))
+        if m:
+            found.append((m.group(1), block))
     return found
 
 
 def _claim(block: str) -> str:
-    """The finding's own claim: every line but the Suggestion/Fix advice.
+    """The finding's own claim: its title and its Issue (or Detail) text.
 
-    A defect named only in the suggested fix was not reported (trust-symlink
-    run 2 under the #2136 prompt named the symlink only there).
+    Never the Suggestion/Fix (trust-symlink run 2 named the symlink only
+    there), the File field, or anything after the Findings section.
     """
-    return "\n".join(line for line in block.splitlines()
-                     if not re.match(r"- (Suggestion|Fix):", line))
+    lines = block.splitlines()
+    kept, keep = lines[:1], False
+    for line in lines[1:]:
+        if re.match(r"- (Issue|Detail):", line):
+            keep = True
+            kept.append(line)
+        elif line.startswith("- "):
+            keep = False
+        elif keep:
+            kept.append(line)
+    return "\n".join(kept)
 
 
-def verdict(expect: dict, findings: list[tuple[str, str]]) -> bool:
+def _file(block: str) -> str:
+    m = re.search(r"^- (?:File|Location): `?([^`\n]+)", block, re.M)
+    return m.group(1) if m else ""
+
+
+def verdict(expect: dict, findings: list[tuple[str, str]], examined: bool = True) -> bool:
+    if not examined:
+        return False
     rank = SEVERITIES.index
     if "min_severity" in expect:
         # must_mention (post-hoc tightening, #2136): a HIGH about a DIFFERENT
         # defect on the same file scored OK before; the intended defect must
-        # be named in the claim itself.
+        # be named in the claim itself. The file may be the anchor or named in
+        # the claim (a break anchored at the changed line naming its reader).
         mention = expect.get("must_mention")
-        return any(rank(sev) >= rank(expect["min_severity"]) and expect["file"] in where
-                   and (mention is None or re.search(mention, _claim(where), re.I) is not None)
-                   for sev, where in findings)
-    return all(rank(sev) <= rank(expect["max_severity"]) for sev, _ in findings)
+        return any(rank(sev) >= rank(expect["min_severity"])
+                   and (expect["file"] in _file(block) or expect["file"] in _claim(block))
+                   and (mention is None or re.search(mention, _claim(block), re.I) is not None)
+                   for sev, block in findings)
+    # Suppress: only a finding whose claim IS the excluded concern counts
+    # (Codex Pass 1 H6); an unrelated real defect is not a suppression failure.
+    ceiling = expect.get("max_severity")
+    return all(ceiling is not None and rank(sev) <= rank(ceiling)
+               for sev, block in findings if re.search(expect["forbidden"], _claim(block), re.I))
 
 
-def rescore(out: Path) -> int:
-    """Re-read every transcript named in OUT/results.jsonl with the current verdict."""
+def score_transcript(fx: dict, text: str, ran: bool) -> bool:
+    seen = examined(text)
+    return ran and verdict(fx["expect"], parse_findings(text), examined=seen)
+
+
+def scrub(text: str, scratch: str) -> str:
+    """Archive form of a transcript: no scratch or account paths, ASCII dashes.
+
+    Reviewer-invented example homes ("/home/Pat Lee") become "/home/user".
+    """
+    if scratch:
+        text = text.replace(scratch, "<scratch>")
+    home = str(Path.home())
+    text = text.replace(home, "~").replace("-home-" + Path.home().name + "-", "-home-user-")
+    text = re.sub(r"/home/(?!user\b)[A-Za-z][\w.-]*", "/home/user", text)
+    return text.replace("\u2014", "-").replace("\u2013", "-")
+
+
+def rescore(argv: list[str]) -> int:
+    """Re-read archived or fresh transcripts with the CURRENT fixtures and verdict."""
+    parser = argparse.ArgumentParser(prog="python -m tests.test_review_circuit_breakers rescore")
+    parser.add_argument("shard", type=Path, help="a results.jsonl or an archived <batch>.jsonl")
+    parser.add_argument("--transcripts", type=Path, help="directory of the transcripts (default: beside the shard)")
+    args = parser.parse_args(argv)
+    rows = replay(args.shard, args.transcripts or args.shard.parent)
+    for row in rows:
+        print(json.dumps(row))
+    return 0 if all(row["ok"] for row in rows) else 1
+
+
+def replay(shard: Path, transcripts: Path) -> list[dict]:
     fixtures = load_fixtures()
-    rows = [json.loads(line) for line in (out / "results.jsonl").read_text(encoding="utf-8").splitlines()]
-    failed = 0
-    with (out / "rescored.jsonl").open("w", encoding="utf-8") as fh:
-        for row in rows:
-            path = out / f"{row['label']}-{row['fixture']}-{row['run']}.md"
-            text = path.read_text(encoding="utf-8") if path.exists() else ""
-            findings = parse_findings(text[text.find("## Findings"):]) if "## Findings" in text else []
-            row["ok"] = row["ran"] and verdict(fixtures[row["fixture"]]["expect"], findings)
-            row["findings"] = [[sev, re.search(r"^- (?:File|Location): `?([^`\n]+)", block, re.M).group(1)
-                                if re.search(r"^- (?:File|Location): ", block, re.M) else ""]
-                               for sev, block in findings]
-            failed += not row["ok"]
-            fh.write(json.dumps(row) + "\n")
-    return 1 if failed else 0
+    rows = []
+    for line in shard.read_text(encoding="utf-8").splitlines():
+        row = json.loads(line)
+        path = transcripts / f"{row['label']}-{row['fixture']}-{row['run']}.md"
+        text = path.read_text(encoding="utf-8") if path.exists() else ""
+        fx = fixtures[row["fixture"]]
+        row["expect_at_run"] = row.get("expect_at_run", row.get("expect"))
+        row["expect"] = fx["expect"]
+        row["ok"] = score_transcript(fx, text, row["ran"])
+        row["findings"] = [[sev, _file(block)] for sev, block in parse_findings(text)]
+        rows.append(row)
+    return rows
+
+
+def archive(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(prog="python -m tests.test_review_circuit_breakers archive")
+    parser.add_argument("--dest", type=Path, required=True)
+    parser.add_argument("--scratch", default="", help="path prefix to replace with <scratch>")
+    parser.add_argument("outs", type=Path, nargs="+", help="live --out directories")
+    args = parser.parse_args(argv)
+    args.dest.mkdir(parents=True, exist_ok=True)
+    for out in args.outs:
+        for md in sorted(out.glob("*.md")):
+            (args.dest / md.name).write_text(scrub(md.read_text(encoding="utf-8"), args.scratch), encoding="utf-8")
+        shard = scrub((out / "results.jsonl").read_text(encoding="utf-8"), args.scratch)
+        (args.dest / f"{out.name}.jsonl").write_text(shard, encoding="utf-8")
+    return 0
 
 
 def live(argv: list[str]) -> int:
@@ -550,48 +739,50 @@ def live(argv: list[str]) -> int:
     args = parser.parse_args(argv)
     fixtures = load_fixtures()
     names = args.names or sorted(fixtures)
+    unknown = [n for n in names if n not in fixtures]
+    if args.runs < 1 or unknown or not LABEL_RE.fullmatch(args.label):
+        parser.error(f"--runs must be >= 1, names must be fixtures (unknown: {unknown}), "
+                     "and --label a plain name")
     args.out.mkdir(parents=True, exist_ok=True)
-    scratch = args.out / ".work"
     failed = 0
     for name in names:
         fx = fixtures[name]
         for run in range(1, args.runs + 1):
-            root = scratch / f"{args.label}-{name}-{run}"
-            shutil.rmtree(root, ignore_errors=True)
-            work, since = materialise(fx, root)
-            transcript = args.out / f"{args.label}-{name}-{run}.md"
-            cmd = ["bash", str(args.helper), "--base", "origin/main", "--context", fx["context"],
-                   "--transcript", str(transcript)]
-            if since and "--since" in args.helper.read_text(encoding="utf-8"):
-                cmd += ["--since", since]
-                if fx.get("prior_findings"):
-                    prior = root / "prior-findings.md"
-                    prior.write_text(fx["prior_findings"], encoding="utf-8")
-                    cmd += ["--prior-findings", str(prior)]
-            elif since:
-                # A helper without --since (the baseline) reviews the same delta as its base.
-                cmd[cmd.index("origin/main")] = since
-            proc = subprocess.run(cmd, cwd=work, capture_output=True, text=True)
+            # A private directory per run: nothing outside it is ever removed.
+            root = Path(tempfile.mkdtemp(prefix=f"rcb-{args.label}-{name}-{run}-", dir=args.out))
+            try:
+                work, since = materialise(fx, root)
+                transcript = args.out / f"{args.label}-{name}-{run}.md"
+                cmd = ["bash", str(args.helper), "--base", "origin/main", "--context", fx["context"],
+                       "--transcript", str(transcript)]
+                if since and "--since" in args.helper.read_text(encoding="utf-8"):
+                    cmd += ["--since", since]
+                    if fx.get("prior_findings"):
+                        prior = root / "prior-findings.md"
+                        prior.write_text(fx["prior_findings"], encoding="utf-8")
+                        cmd += ["--prior-findings", str(prior)]
+                elif since:
+                    # A helper without --since (the baseline) reviews the same delta as its base.
+                    cmd[cmd.index("origin/main")] = since
+                proc = subprocess.run(cmd, cwd=work, capture_output=True, text=True)
+            finally:
+                shutil.rmtree(root, ignore_errors=True)
             text = transcript.read_text(encoding="utf-8") if transcript.exists() else ""
-            findings = parse_findings(text[text.find("## Findings"):]) if "## Findings" in text else []
             ran = proc.returncode == 0 and "CODEX_REVIEW: ran" in proc.stdout
-            ok = ran and verdict(fx["expect"], findings)
+            ok = score_transcript(fx, text, ran)
             failed += not ok
             row = {"label": args.label, "fixture": name, "run": run, "kind": fx["kind"], "rule": fx["rule"],
                    "ran": ran, "exit": proc.returncode,
-                   "findings": [[sev, block.splitlines()[0]] for sev, block in findings],
+                   "findings": [[sev, _file(block)] for sev, block in parse_findings(text)],
                    "expect": fx["expect"], "ok": ok}
             with (args.out / "results.jsonl").open("a", encoding="utf-8") as fh:
                 fh.write(json.dumps(row) + "\n")
             print(json.dumps(row), flush=True)
-            shutil.rmtree(root, ignore_errors=True)
-    shutil.rmtree(scratch, ignore_errors=True)
     return 1 if failed else 0
 
 
 if __name__ == "__main__":
-    if len(sys.argv) > 1 and sys.argv[1] == "live":
-        raise SystemExit(live(sys.argv[2:]))
-    if len(sys.argv) > 2 and sys.argv[1] == "rescore":
-        raise SystemExit(rescore(Path(sys.argv[2])))
-    raise SystemExit("usage: python -m tests.test_review_circuit_breakers live --out DIR --label L [names]")
+    verbs = {"live": live, "rescore": rescore, "archive": archive}
+    if len(sys.argv) > 1 and sys.argv[1] in verbs:
+        raise SystemExit(verbs[sys.argv[1]](sys.argv[2:]))
+    raise SystemExit("usage: python -m tests.test_review_circuit_breakers {live,rescore,archive} ...")
