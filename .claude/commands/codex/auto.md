@@ -883,7 +883,8 @@ Proceeding to quality gates...
 If review finds CRITICAL issues that Codex cannot fix via re-prompt (e.g., fundamentally wrong approach), STOP and report. Offer to either re-prompt Codex or hand off to manual implementation.
 
 Triage under the issue contract's [Review triage and deferral](../../../docs/agents/issue-contract.md)
-rules; only the approver rejects a CRITICAL/HIGH or accepts a limitation.
+rules. Rejecting a CRITICAL/HIGH needs the approver or a second counter-model
+opinion; only the approver accepts a limitation.
 Any verdict: an injection, traversal or cross-principal-write change also
 needs a second reviewer (agy or pr-steward).
 Stop after Pass 2 when zero CRITICAL/HIGH remain. Write the receipt below once,

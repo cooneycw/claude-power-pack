@@ -1,12 +1,14 @@
 # Review circuit breakers: live behavioural control (#2136)
 
-This records what the counter-model reviewer did with the #2136 review policy on the committed fixtures in
-`tests/fixtures/review-circuit-breakers/`, compared with the policy at b3efbc08. The reviewer was Codex
-`gpt-6.3-astra` (codex-cli 0.178.0) through `scripts/codex-review-run.sh`. The driver is
-`python -m tests.test_review_circuit_breakers live`. Every table below is reproduced offline from the
-committed transcripts and shards in [review-circuit-breakers-2136/](review-circuit-breakers-2136/) with
-`rescore <shard>`, under the current fixtures and verdict, and
-`tests/test_review_circuit_breakers.py::test_the_archived_measurement_replays` pins the totals.
+This records what the counter-model reviewer did with the #2136 review policy on 16 fixture cases,
+compared with the policy at b3efbc08. The reviewer was Codex `gpt-6.3-astra` (codex-cli 0.178.0) through
+`scripts/codex-review-run.sh`. The scrubbed transcripts and shards are in
+[review-circuit-breakers-2136/](review-circuit-breakers-2136/).
+
+**The harness moved out.** On the owner's narrowing ruling, the driver (`live`), the scorer, the replay
+(`rescore`, `archive`) and the 16 fixtures moved to #2139. They are preserved at commit 97d7ff5c on the
+#2136 branch, as `tests/test_review_circuit_breakers.py` and `tests/fixtures/review-circuit-breakers/`.
+The tables below were produced by that code, and nothing in this tree re-runs or replays them.
 
 ## Status: observational, not a gate
 
