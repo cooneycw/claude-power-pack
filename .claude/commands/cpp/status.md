@@ -42,14 +42,20 @@ Last line is the verdict: `current` (`[x]`), `behind N` (`[~]`, suggest `/cpp:up
 ## Step 1c: Read this project's install receipt
 
 ```bash
+# CPP_STATUS_RECEIPT_BEGIN
 if [ -n "$CPP_DIR" ]; then
   python3 "$CPP_DIR/scripts/cpp-install-receipt.py" status --project-dir "$PWD" --cpp-dir "$CPP_DIR"
+  CPP_RECEIPT_RC=$?
+  # The harness lines are informational; the block keeps the status verdict's exit code.
+  python3 "$CPP_DIR/scripts/cpp-install-receipt.py" harness --project-dir "$PWD"
+  (exit "$CPP_RECEIPT_RC")
 else
   echo "CPP_INSTALL_RECEIPT: unverified - CPP checkout unavailable"
 fi
+# CPP_STATUS_RECEIPT_END
 ```
 
-Report the receipt verdict verbatim and separately from live checks (read-only status never rewrites it): `no receipt` (suggest `/cpp:init`), `unreadable or invalid receipt`, `receipt says failed`, `receipt stale (CPP revision differs)` (retain alongside other outcomes), or `receipt incomplete`/`receipt complete` (recorded outcomes only, not live connectivity). Keep the receipt verdict in the final summary alongside live probes.
+Each `CPP_INSTALL_HARNESS: <cap> <state> managed=...` line gives that harness's recorded state - `unselected`, `absent` (probe-confirmed, a supported install), `failed` (its CLI/gateway row is FAILED or unverified), `verified`, `skipped`, `present` or `unknown` - and is reported as is in the summary rows. Report the receipt verdict verbatim and separately from live checks (read-only status never rewrites it): `no receipt` (suggest `/cpp:init`), `unreadable or invalid receipt`, `receipt says failed`, `receipt stale (CPP revision differs)` (retain alongside other outcomes), or `receipt incomplete`/`receipt complete` (recorded outcomes only, not live connectivity). Keep the receipt verdict in the final summary alongside live probes.
 
 ## Step 2: Check Commands capability (Minimal)
 
@@ -673,6 +679,7 @@ Codex: [x] CLI, doctor, auth, MCP, 4/4 commands (Complete)
 Qwen: [x] harness, Ollama, model, skills, QWEN.md, MCP, {FOUND}/{TOTAL} commands (or [-] not-applicable)
 Gemma: [x] harness, Ollama, model, provider/fence, 4/4 commands (Complete)
 Antigravity: [x] skills, GEMINI.md, MCP, {FOUND}/{TOTAL} commands (or [-] not-applicable when unadopted)
+Copilot: {state from `CPP_INSTALL_HARNESS: copilot`: verified, skipped, absent (supported), failed, present, unknown, or [-] unselected; from the receipt, not a live probe}
 ---------------------------------
 Install receipt: {literal receipt verdict(s) from Step 1c}
 Selected capabilities: {requested/resolved capabilities from the receipt, or unknown}

@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.isolated_env import path_without
 from tests.test_cpp_init_mcp_registration import initialize_mcp
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -81,7 +82,7 @@ exit "$STEP_RC"
         os.environ,
         HOME=str(home), CPP_CAPABILITIES_JSON='["commands","scripts","mcp","cicd","codex","extras"]',
         CLAUDE_CONFIG_DIR=str(home),
-        PATH=f"{bindir}:{os.environ['PATH']}",
+        PATH=f"{bindir}:{path_without('agy', os.environ['PATH'])}",
         CPP_DIR=str(tmp_path / "empty-cpp") if success.endswith("with defaults") else str(ROOT),
         STEP_RC=str(step_rc),
         LIST_RC=str(list_rc),
@@ -146,7 +147,7 @@ def test_host_record_verdict_never_claims_persistence_without_a_receipt(tmp_path
     uv = bindir / "uv"
     uv.write_text('#!/bin/bash\nprintf "HOST_CI_RECORD: %s\\n" "$RECORD_STATE"\nexit "$STEP_RC"\n')
     uv.chmod(0o755)
-    env = dict(os.environ, PATH=f"{bindir}:{os.environ['PATH']}", CPP_DIR=str(ROOT),
+    env = dict(os.environ, PATH=f"{bindir}:{path_without('agy', os.environ['PATH'])}", CPP_DIR=str(ROOT),
                CPP_CAPABILITIES_JSON='["cicd"]', CPP_PROJECTS_ROOT=str(tmp_path / "projects"),
                HOME=str(tmp_path / "home"),
                STEP_RC=str(step_rc), RECORD_STATE=state)

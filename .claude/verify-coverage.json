@@ -423,6 +423,11 @@
       "consumer": "tests/test_coordination_admission.py",
       "reason": "Shared rollout signal sourced by flow-finish-gate.sh and gh-pr-merge.sh; the module named here runs it directly and sourced, and the callers' decisions under each flag state are driven by test_flow_finish_gate.py and test_gh_pr_merge.py."
     },
+    "cpp-harness-probe.py": {
+      "class": "tested",
+      "consumer": "tests/test_cpp_harness_probe.py",
+      "reason": "Detects an optional harness CLI or Copilot gateway for cpp:init and confirms absent claims for cpp-install-receipt.py write; hermetic fake-binary present and empty-PATH absent cases per harness, a Copilot value canary and no-DNS endpoint classification are in the named test, and controls/cpp-install-receipt holds the claimed-absent BAD and hidden-agy GOOD cases (#2111)."
+    },
     "cpp-install-receipt.py": {
       "class": "tested",
       "consumer": "tests/test_cpp_install_receipt.py",

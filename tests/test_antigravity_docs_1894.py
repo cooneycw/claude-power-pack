@@ -156,7 +156,15 @@ def test_bounded_walkthrough_executes_actual_fenced_blocks_and_rejects_failures(
     }
     env["GIT_CONFIG_NOSYSTEM"] = "1"
     env["GIT_CONFIG_GLOBAL"] = os.devnull
-    env["PATH"] = f"{Path(sys.executable).parent}{os.pathsep}{env.get('PATH', '')}"
+    # Hermetic agy (#2111 pass 3 LOW): never the host's real vendor CLI. Directories holding an
+    # `agy` are dropped and a fixture-owned one that prints the pinned version is put first.
+    fake_bin = tmp_path / "fake-agy-bin"
+    fake_bin.mkdir()
+    (fake_bin / "agy").write_text("#!/bin/sh\necho 1.5.30\n")
+    (fake_bin / "agy").chmod(0o755)
+    inherited = [d for d in env.get("PATH", "").split(os.pathsep) if d and not (Path(d) / "agy").exists()]
+    env["PATH"] = os.pathsep.join([str(fake_bin), str(Path(sys.executable).parent), *inherited])
+    assert shutil.which("agy", path=env["PATH"]) == str(fake_bin / "agy"), "precondition: only the fixture agy"
     env["HOME"] = str(home)
     env["TMPDIR"] = str(tmp_path)
     env["TMP"] = str(tmp_path)
@@ -219,7 +227,8 @@ def test_bounded_walkthrough_executes_actual_fenced_blocks_and_rejects_failures(
     assert r9.returncode == 1, r9.stdout + r9.stderr
     assert json.loads(r9.stdout)["verdict"] == "unsupported-transport"
 
-    # Block 10: Real prerequisite steps (commands, stash-guard, agy-skills, agy-global-rules) -> receipt write -> status
+    # Block 10: Real prerequisite steps (commands, stash-guard, scripts, permission-profile, agy-cli,
+    # agy-skills, agy-global-rules) -> receipt write -> status
     r10 = _run_bash_block(blocks[9], cwd=tmp_path, env=env)
     assert r10.returncode == 0, r10.stdout + r10.stderr
     assert "CPP_INSTALL_RECEIPT: receipt complete" in r10.stdout
@@ -228,6 +237,12 @@ def test_bounded_walkthrough_executes_actual_fenced_blocks_and_rejects_failures(
     receipt = json.loads((unrelated / ".claude/cpp-install.json").read_text(encoding="utf-8"))
     stash_step = next(s for s in receipt["steps"] if s["step"] == "stash-guard")
     assert stash_step["outcome"] in {"installed", "already"} and stash_step["exit_code"] == 0
+    # #2111: the scripts step is what puts agy-run.py where /agy:* commands look for it.
+    assert (home / ".claude/scripts/agy-run.py").is_symlink()
+    agy_cli = next(s for s in receipt["steps"] if s["step"] == "agy-cli")
+    assert agy_cli["outcome"] == "already", "the fixture agy was detected, not the host's"
+    scripts_step = next(s for s in receipt["steps"] if s["step"] == "scripts")
+    assert scripts_step["outcome"] == "installed" and scripts_step["exit_code"] == 0
 
     # Block 11: Incomplete AGY install receipt negative (omitting agy-global-rules -> exit 1)
     r11 = _run_bash_block(blocks[10], cwd=tmp_path, env=env)
@@ -244,3 +259,64 @@ def test_bounded_walkthrough_executes_actual_fenced_blocks_and_rejects_failures(
     r13 = _run_bash_block(blocks[12], cwd=tmp_path, env=env)
     assert r13.returncode == 1, r13.stdout + r13.stderr
     assert "COUNTER_MODEL_RECEIPTS: invalid" in r13.stdout
+
+
+def _walkthrough_agy_parse() -> str:
+    text = WALKTHROUGH_DOC.read_text()
+    start = text.index('agy_probe="$(python3 "$CPP_SRC/scripts/cpp-harness-probe.py" detect agy)"')
+    end = text.index("\nesac\n", start) + len("\nesac")
+    return text[start:end]
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="the walkthrough block is bash")
+@pytest.mark.parametrize(("canned", "expected"), [
+    ("HARNESS_PROBE: present agy 1.5.30\n", "already"),
+    ("HARNESS_PROBE: present agy\n", "unverified"),
+    ("HARNESS_PROBE: absent agy\nAntigravity CLI (agy) is not installed.\n", "absent"),
+    ("HARNESS_PROBE: present agy 1.5.30\nHARNESS_PROBE: absent agy\n", "unverified"),
+    ("", "unverified"),
+    ("HARNESS_PROBE: present agy-other 1.0\n", "unverified"),
+    ("HARNESS_PROBE: absent agy-other\n", "unverified"),
+    ("HARNESS_PROBE: present agy invalid verdict\n", "unverified"),
+    ("HARNESS_PROBE: present agy unknown\n", "already"),
+    ("FAIL:HARNESS_PROBE: present agy 1.5.30\n", "unverified"),
+], ids=["present", "present-no-version", "absent", "contradictory", "empty", "other-present", "other-absent",
+        "malformed-suffix", "present-unknown", "probe-fails"])
+def test_the_walkthrough_agy_parse_takes_one_exact_verdict(tmp_path, canned, expected):
+    """#2111 fresh-eyes LOW and pass 6: the walkthrough's agy-cli observation calls the probe's own
+    `classify`, as /cpp:init does, and a failed probe or malformed verdict is unverified."""
+    src = tmp_path / "src/scripts"
+    src.mkdir(parents=True)
+    # `classify` is the real probe's (the one grammar); `detect` is canned, and a FAIL: prefix makes
+    # the canned probe print its verdict and then exit 3.
+    (src / "cpp-harness-probe.py").write_text(
+        "import os, runpy, sys\n"
+        "if sys.argv[1:2] == ['classify']:\n"
+        f"    sys.argv[0] = {str(ROOT / 'scripts/cpp-harness-probe.py')!r}\n"
+        f"    runpy.run_path({str(ROOT / 'scripts/cpp-harness-probe.py')!r}, run_name='__main__')\n"
+        "out = os.environ['CANNED']\n"
+        "sys.stdout.write(out.removeprefix('FAIL:'))\n"
+        "sys.exit(3 if out.startswith('FAIL:') else 0)\n")
+    script = _walkthrough_agy_parse() + '\nprintf "%s" "$agy_outcome"\n'
+    result = subprocess.run(  # binary-guard: allow skipif guards bash
+        ["bash", "-c", script], env={"PATH": os.environ.get("PATH", ""), "CANNED": canned,
+                                     "CPP_SRC": str(tmp_path / "src")},
+        capture_output=True, text=True, timeout=30)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == expected
+
+
+
+def test_the_walkthrough_and_the_scripts_fence_call_one_runner_verification():
+    """#2111 pass 6 (g): the walkthrough's scripts step and /cpp:init's Scripts Execution fence run
+    the same runner check (`cpp-harness-probe.py runner-links`), not two copies; neither keeps a
+    hand-written symlink or readlink test for the runners. The check's own behaviour (stale,
+    dangling, non-executable, another checkout) is pinned by tests/test_cpp_capability_plan.py."""
+    call = 'cpp-harness-probe.py" runner-links --cpp-dir'
+    walkthrough = WALKTHROUGH_DOC.read_text()
+    init = (ROOT / ".claude/commands/cpp/init.md").read_text()
+    fence = init.split("### Scripts Execution", 1)[1].split("```bash\n", 1)[1].split("```", 1)[0]
+    assert call in walkthrough and call in fence
+    for text in (walkthrough, fence):
+        assert '-L "$TMP_HOME/.claude/scripts/agy-run.py"' not in text
+        assert "readlink -" not in text

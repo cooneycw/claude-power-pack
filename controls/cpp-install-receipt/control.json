@@ -11,7 +11,7 @@
   "detect_signal": "^CPP Installation Incomplete$",
   "unknown_signal": "\\ACPP_INSTALL_RECEIPT: (?:no receipt|unreadable or invalid receipt)[^\\n]*\\n?\\Z|^CPP_INSTALL_CONTROL: unknown - ",
   "unavailable_signal": "^CPP_INSTALL_CONTROL: unavailable - ",
-  "limits": "Exercises the actual wizard persistence/summary branch in an owned temporary project, substituting only the helper path and explicit fixture revision. Fixed metadata only; no model, installer, real credentials, host writes or network. BAD inputs are a nonzero exit mislabeled installed, an offered step without an observation, an old green receipt behind a destination symlink which the real writer refuses, a summary read fault, and real Antigravity plan->write->summary->status round-trips covering incomplete setup, missing dependency, missing required step, and missing user-scope reference. Each has a committed repaired GOOD case. UNKNOWN status cases distinguish absent and malformed records. Recorded state is historical evidence, not current connectivity. The always-complete anchor is constructed, not a historical pre-fix artifact.",
+  "limits": "Exercises the actual wizard persistence/summary branch in an owned temporary project, substituting only the helper path and explicit fixture revision. Fixed metadata only; no model, installer, real credentials, host writes or network. BAD inputs are a nonzero exit mislabeled installed, an offered step without an observation, an old green receipt behind a destination symlink which the real writer refuses, a summary read fault, and real Antigravity plan->write->summary->status round-trips covering incomplete setup, missing dependency, missing required step, and missing user-scope reference. Each has a committed repaired GOOD case. UNKNOWN status cases distinguish absent and malformed records. Recorded state is historical evidence, not current connectivity. The always-complete anchor is constructed, not a historical pre-fix artifact. An absent harness claim is BAD when a fake agy is on the writer's PATH and GOOD when agy is hidden from it (#2111); the writer's own probe, not the claim, decides.",
   "cases": [
     {
       "name": "good-complete",
@@ -121,6 +121,16 @@
     {
       "name": "good-repaired-qwen",
       "input": "cases/good-repaired-qwen",
+      "expect": "GOOD"
+    },
+    {
+      "name": "bad-claimed-absent-agy",
+      "input": "cases/bad-claimed-absent-agy",
+      "expect": "BAD"
+    },
+    {
+      "name": "good-absent-agy",
+      "input": "cases/good-absent-agy",
       "expect": "GOOD"
     }
   ],

@@ -22,6 +22,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.isolated_env import path_without
+
 ROOT = Path(__file__).resolve().parents[1]
 INIT_DOC = ROOT / ".claude/commands/cpp/init.md"
 UPDATE_DOC = ROOT / ".claude/commands/cpp/update.md"
@@ -92,7 +94,11 @@ def _clean_env(home: Path, scratch: Path, cpp_dir: Path, **extra: str) -> dict[s
         if k not in ("CPP_DEFER_SURFACES", "SECOND_OPINION_URL", "CPP_CAPABILITIES_JSON",
                      "CPP_INSTALL_DRIFT_AGY_SELECTED", "CPP_AGY_RULES_ADOPT", "CPP_AGY_ADOPT")
     }
-    env.update(HOME=str(home), TMPDIR=str(scratch), CPP_DIR=str(cpp_dir), **extra)
+    # Hermetic per #2110: hide any host `agy` so the probe never measures this machine.
+    # These cases exercise the skills install, so they opt into skills-only explicitly.
+    path = path_without("agy", env.get("PATH", ""))
+    env.update(HOME=str(home), TMPDIR=str(scratch), CPP_DIR=str(cpp_dir), PATH=path, CPP_AGY_SKILLS_ONLY="1")
+    env.update(extra)
     return env
 
 
@@ -158,11 +164,14 @@ def test_antigravity_two_shell_roundtrip_and_claude_md_only_change_keeps_skills_
          "plan", "--capabilities", '["antigravity"]'],
         text=True, timeout=15,
     ))
-    assert plan["capabilities"] == ["commands", "antigravity"]
-    assert plan["required_steps"] == ["commands", "stash-guard", "agy-skills", "agy-global-rules"]
+    assert plan["capabilities"] == ["commands", "scripts", "antigravity"]
+    assert plan["required_steps"] == ["commands", "stash-guard", "scripts", "permission-profile", "agy-cli",
+                                      "agy-skills", "agy-global-rules"]
     base_steps = [
         {"step": "commands", "outcome": "installed", "exit_code": 0},
         {"step": "stash-guard", "outcome": "already", "exit_code": 0},
+        {"step": "scripts", "outcome": "installed", "exit_code": 0},
+        {"step": "permission-profile", "outcome": "installed", "exit_code": 0},
     ]
 
     # 1. Fresh two-shell install
@@ -234,6 +243,8 @@ def test_antigravity_only_init_never_modifies_unrelated_qwen_harness_or_fails_on
     base_steps = [
         {"step": "commands", "outcome": "installed", "exit_code": 0},
         {"step": "stash-guard", "outcome": "already", "exit_code": 0},
+        {"step": "scripts", "outcome": "installed", "exit_code": 0},
+        {"step": "permission-profile", "outcome": "installed", "exit_code": 0},
     ]
     _, shell2 = _run_two_shell_agy_init(project, home, scratch, cpp_src, rev, plan, base_steps)
     assert shell2.returncode == 0, shell2.stdout + shell2.stderr
@@ -270,6 +281,8 @@ def test_selected_antigravity_unmanaged_gemini_md_refused_until_explicit_adopt(t
     base_steps = [
         {"step": "commands", "outcome": "installed", "exit_code": 0},
         {"step": "stash-guard", "outcome": "already", "exit_code": 0},
+        {"step": "scripts", "outcome": "installed", "exit_code": 0},
+        {"step": "permission-profile", "outcome": "installed", "exit_code": 0},
     ]
 
     # Unadopted two-shell run: must refuse GEMINI.md and record INCOMPLETE receipt,
@@ -315,6 +328,8 @@ def test_empty_user_scope_for_required_agy_references_is_rejected_at_write_summa
     bad_rows = [
         {"step": "commands", "outcome": "installed", "exit_code": 0},
         {"step": "stash-guard", "outcome": "already", "exit_code": 0},
+        {"step": "scripts", "outcome": "installed", "exit_code": 0},
+        {"step": "permission-profile", "outcome": "installed", "exit_code": 0},
         {"step": "agy-skills", "outcome": "installed", "exit_code": 0, "user_scope": []},
         {"step": "agy-global-rules", "outcome": "installed", "exit_code": 0, "user_scope": []},
     ]
@@ -334,6 +349,8 @@ def test_empty_user_scope_for_required_agy_references_is_rejected_at_write_summa
     good_rows = [
         {"step": "commands", "outcome": "installed", "exit_code": 0},
         {"step": "stash-guard", "outcome": "already", "exit_code": 0},
+        {"step": "scripts", "outcome": "installed", "exit_code": 0},
+        {"step": "permission-profile", "outcome": "installed", "exit_code": 0},
         {"step": "agy-skills", "outcome": "installed", "exit_code": 0},
         {"step": "agy-global-rules", "outcome": "installed", "exit_code": 0},
     ]
@@ -506,6 +523,10 @@ def test_antigravity_without_mcp_merges_optional_agy_mcp_into_receipt(tmp_path: 
         STEP_RESULTS_JSON=json.dumps([
             {"step": "commands", "outcome": "installed", "exit_code": 0},
             {"step": "stash-guard", "outcome": "already", "exit_code": 0},
+            {"step": "scripts", "outcome": "installed", "exit_code": 0},
+            {"step": "permission-profile", "outcome": "installed", "exit_code": 0},
+            # agy is hidden from this PATH, so the writer's own probe confirms absent (#2111).
+            {"step": "agy-cli", "outcome": "absent"},
             {"step": "agy-skills", "outcome": "installed", "exit_code": 0},
             {"step": "agy-global-rules", "outcome": "installed", "exit_code": 0},
         ]),
@@ -544,7 +565,7 @@ def test_cpp_update_delegates_to_shared_host_update_with_no_separate_agy_block()
 
 
 def test_init_capability_picker_uses_valid_four_option_questions() -> None:
-    """Step 3 AskUserQuestion splits the 9 capabilities across 3 questions with 2-4 options each."""
+    """Step 3 AskUserQuestion splits the 10 capabilities across 3 questions with 2-4 options each."""
     step3 = INIT_DOC.read_text(encoding="utf-8").split("## Step 3: Select Capabilities", 1)[1]
     step3 = step3.split("## Step 3b:", 1)[0]
     assert "three multi-select questions" in step3
@@ -557,7 +578,7 @@ def test_init_capability_picker_uses_valid_four_option_questions() -> None:
         all_opts.extend(opts)
     assert set(all_opts) == {
         "commands", "scripts", "MCP servers", "CI/CD host checks",
-        "Codex", "Qwen", "Gemma", "Antigravity", "optional extras",
+        "Codex", "Qwen", "Gemma", "Antigravity", "Copilot", "optional extras",
     }
     status_text = STATUS_DOC.read_text(encoding="utf-8")
     assert "Antigravity: [x] skills, GEMINI.md, MCP, {FOUND}/{TOTAL} commands" in status_text
@@ -650,6 +671,8 @@ def test_selected_antigravity_missing_claude_md_records_incomplete_receipt(tmp_p
     base_steps = [
         {"step": "commands", "outcome": "installed", "exit_code": 0},
         {"step": "stash-guard", "outcome": "already", "exit_code": 0},
+        {"step": "scripts", "outcome": "installed", "exit_code": 0},
+        {"step": "permission-profile", "outcome": "installed", "exit_code": 0},
     ]
     _, shell2 = _run_two_shell_agy_init(project, home, scratch, cpp_src, rev, plan, base_steps)
     assert "CPP Installation Incomplete" in shell2.stdout, shell2.stdout + shell2.stderr
@@ -681,6 +704,8 @@ def test_selected_in_receipt_with_absent_gemini_config_reports_drift_not_na_in_s
         input=json.dumps([
             {"step": "commands", "outcome": "installed", "exit_code": 0},
             {"step": "stash-guard", "outcome": "already", "exit_code": 0},
+            {"step": "scripts", "outcome": "installed", "exit_code": 0},
+            {"step": "permission-profile", "outcome": "installed", "exit_code": 0},
             {"step": "agy-skills", "outcome": "installed", "exit_code": 0},
             {"step": "agy-global-rules", "outcome": "installed", "exit_code": 0},
         ]),
@@ -721,6 +746,8 @@ def test_deferred_skills_surface_records_failed_and_incomplete_receipt(tmp_path:
     base_steps = [
         {"step": "commands", "outcome": "installed", "exit_code": 0},
         {"step": "stash-guard", "outcome": "already", "exit_code": 0},
+        {"step": "scripts", "outcome": "installed", "exit_code": 0},
+        {"step": "permission-profile", "outcome": "installed", "exit_code": 0},
     ]
 
     # First install cleanly so skills ARE current on disk (the exact case that tricked an undeferred fallback)
@@ -759,6 +786,8 @@ def test_non_mutating_preflight_failure_with_invalid_utf8_claude_md_records_skil
     base_steps = [
         {"step": "commands", "outcome": "installed", "exit_code": 0},
         {"step": "stash-guard", "outcome": "already", "exit_code": 0},
+        {"step": "scripts", "outcome": "installed", "exit_code": 0},
+        {"step": "permission-profile", "outcome": "installed", "exit_code": 0},
     ]
 
     # Seed current AGY skills + GEMINI.md
@@ -774,3 +803,56 @@ def test_non_mutating_preflight_failure_with_invalid_utf8_claude_md_records_skil
     by_step = {s["step"]: s for s in saved["steps"]}
     assert by_step["agy-skills"]["outcome"] == "already"
     assert by_step["agy-global-rules"]["outcome"] in ("unverified", "FAILED")
+
+
+def _agy_block_rows(tmp_path: Path, *, fake_agy: bool, skills_only: bool,
+                    login_rc: int = 9) -> tuple[list[dict], Path]:
+    home = tmp_path / "home"
+    home.mkdir()
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
+    cpp_src, rev = _make_clean_cpp_snapshot(tmp_path)
+    env = _clean_env(home, scratch, cpp_src, CPP_CAPABILITIES_JSON='["antigravity"]', CPP_AGY_REVISION=rev)
+    if not skills_only:
+        env.pop("CPP_AGY_SKILLS_ONLY")
+    if fake_agy:
+        bin_dir = tmp_path / "bin"
+        bin_dir.mkdir()
+        calls = tmp_path / "agy-calls"
+        (bin_dir / "agy").write_text(
+            "#!/bin/sh\n"
+            f"printf '%s\\n' \"$*\" >> '{calls}'\n"
+            "[ \"$1\" = --version ] && echo 1.5.30 && exit 0\n"
+            f"[ \"$1 $2\" = 'login --status' ] && exit {login_rc}\n"
+            "exit 9\n")
+        (bin_dir / "agy").chmod(0o755)
+        env["PATH"] = f"{bin_dir}{os.pathsep}{env['PATH']}"
+    block = _extract_block(INIT_DOC, "# CPP_ANTIGRAVITY_EXEC_BEGIN", "# CPP_ANTIGRAVITY_EXEC_END")
+    result = subprocess.run(["bash", "-c", block], env=env, cwd=tmp_path, capture_output=True, text=True, timeout=300)
+    assert result.returncode == 0, result.stdout + result.stderr
+    return json.loads(_extract_handoff_results(result.stdout)), home
+
+
+@requires_bash_git
+def test_absent_agy_without_skills_only_records_absent_and_writes_nothing(tmp_path: Path) -> None:
+    """#2111: absent agy is a supported outcome; skills need an explicit skills-only choice."""
+    rows, home = _agy_block_rows(tmp_path, fake_agy=False, skills_only=False)
+    by_step = {row["step"]: row["outcome"] for row in rows}
+    assert by_step == {"agy-cli": "absent", "agy-skills": "skipped", "agy-global-rules": "skipped",
+                       "agy-status": "skipped"}
+    assert not (home / ".gemini").exists()
+
+
+@requires_bash_git
+@pytest.mark.parametrize(("login_rc", "status"), [(0, "installed"), (9, "skipped")],
+                         ids=["signed-in", "not-signed-in"])
+def test_present_agy_records_cli_already_and_its_exact_status_verdict(tmp_path: Path, login_rc: int,
+                                                                       status: str) -> None:
+    """#2111: a fake agy (pinned version) on PATH reads present, and agy-status is the real
+    agy-run.py status verdict: signed in -> installed, refused login -> skipped, never init failure."""
+    rows, _ = _agy_block_rows(tmp_path, fake_agy=True, skills_only=False, login_rc=login_rc)
+    by_step = {row["step"]: row["outcome"] for row in rows}
+    assert by_step["agy-cli"] == "already"
+    assert by_step["agy-status"] == status
+    assert by_step["agy-skills"] in {"installed", "already"}
+    assert "login --status" in (tmp_path / "agy-calls").read_text().splitlines(), "status must probe login"

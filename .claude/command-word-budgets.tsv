@@ -5,6 +5,29 @@
 # #1811 executable gate step: spec-context adds 99 words per driver.
 # Owner ruling: https://github.com/cooneycw/claude-power-pack/issues/1811#issuecomment-7065030917
 # Existing headroom absorbs 20/22/22 words; caps rise 79/77/77 to exact new counts.
+# #2111 makes every harness an optional, evidence-backed choice in cpp/init.md: an agy-cli
+# probe and status step, a Copilot Execution section with its endpoint guard, the absent
+# outcome rule, two disclosure rows and presets 8/9 (+362 words; the probe logic itself
+# lives in scripts/cpp-harness-probe.py). cpp/help.md lists the two presets (+17).
+# The Codex review fixes add the presets 8/9 consent composition, the verified-checkout
+# Copilot runner, the Step 3c AGY MCP gate and the narrowed absent list (+46 more,
+# 19467 -> 19875 in all), and cpp/help.md names Copilot as its own choice (+3 more,
+# 1148 -> 1168). Codex pass 2 adds the probe-based Step 3c gate, one Copilot runner
+# with per-host confirmation, the narrowed Step 3/Step 7 absent wording and the
+# fuller Copilot disclosure row (+140, 19875 -> 20015), and cpp/help.md lists
+# Antigravity with the scripts prerequisite (+1, 1168 -> 1169). Codex pass 3 adds
+# the probe-verdict parse in Step 3c and the plain skipped Copilot endpoint path
+# (+36, 20015 -> 20051), and cpp/status.md keeps the Step 1c exit code and forwards
+# an explicit drift selection (+18, 3817 -> 3835). Codex pass 4 adds the fail-closed
+# probe-verdict parse in the AGY and Copilot blocks (+100, 20051 -> 20151) and the
+# shared-HOME ownership check in /cpp:status Step 8b (+59, 3835 -> 3894). Pass 5's
+# narrowing returns Step 8b to main's (cpp/status.md back to main's 3817 cap) and adds
+# the scripts fence's exit verdict and runner-link check plus the exact single-verdict
+# parsing in three gates (+224, 20151 -> 20375). The fresh-eyes review adds the exact
+# Copilot endpoint parse with its unverified default, readlink -e plus executability on
+# the runner links, and the deferred-surface note (+130, 20375 -> 20505). Caps at the
+# exact new counts. Pass 6's narrowing removes the Copilot endpoint auto-probe (#2127) and
+# moves verdict parsing and the runner check into the probe (-205, 20505 -> 20300).
 # Word budgets for command documents (issue #1669). One document per line:
 # <words><TAB><path under .claude/commands>. Checked by
 # `make command-docs-budget-check` (scripts/check-claude-md-budget.py --commands).
@@ -95,8 +118,8 @@
 537	codex/status.md
 786	cpp/dockers.md
 220	cpp/happy-check.md
-1148	cpp/help.md
-19467	cpp/init.md
+1169	cpp/help.md
+20300	cpp/init.md
 206	cpp/load-best-practices.md
 245	cpp/load-mcp-docs.md
 3817	cpp/status.md

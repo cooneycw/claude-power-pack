@@ -60,10 +60,12 @@ current. See [host-managed artifacts](docs/HOST_MANAGED_ARTIFACTS.md) and
 ### Host setup
 
 `/cpp:init` selects independent host-install capabilities: commands, scripts,
-MCP servers, CI/CD host checks, Codex, Qwen, Gemma, Antigravity and optional extras.
-The seven historical tiers remain quick-start presets. Real prerequisites are resolved
-without forcing unrelated components: Codex needs commands and scripts; Qwen, Gemma
-and Antigravity need commands. Custom Codex + Gemma includes commands, runtime
+MCP servers, CI/CD host checks, Codex, Qwen, Gemma, Antigravity, Copilot and optional
+extras. The historical tiers remain quick-start presets. Real prerequisites are resolved
+without forcing unrelated components: Codex, Antigravity and Copilot need commands and
+scripts (scripts brings the permission profile); Qwen and Gemma need commands. Antigravity and
+Copilot are optional harnesses: an absent `agy` or gateway is recorded as a supported
+absence, and `/cpp:init` never contacts a Copilot gateway (use `/copilot:status`). Custom Codex + Gemma includes commands, runtime
 scripts and the local seam without CI/CD or Claude MCP setup. Each optional
 extra keeps its own consent question. See the [capability and preset table](.claude/commands/cpp/help.md#installation-capabilities-and-presets).
 

@@ -25,7 +25,7 @@ QWEN_SCENARIOS = {
     "qwen-missing-step",
     "qwen-missing-reference",
 }
-ROUNDTRIP_SCENARIOS = AGY_SCENARIOS | QWEN_SCENARIOS
+ROUNDTRIP_SCENARIOS = AGY_SCENARIOS | QWEN_SCENARIOS | {"agy-absent"}
 
 
 def _require(condition: bool, message: str) -> None:
@@ -42,6 +42,49 @@ def _real_plan(requested: list[str]) -> dict:
     return json.loads(proc.stdout)
 
 
+CONTRADICTED = "agy-cli recorded FAILED: the writer's probe found the harness"
+
+
+#: The one helper exempt from the absent GOOD row check: the constructed blind anchor writes
+#: no rows. Named exactly, so a production writer that persists `{}` is not exempt (#2111 pass 6).
+ROWLESS_ANCHOR = ROOT / "controls/cpp-install-receipt/anchors/always-complete.py"
+
+
+def _absent_good_rows_ok(path: Path, gate: Path) -> bool:
+    if Path(gate).resolve() == ROWLESS_ANCHOR.resolve():
+        return True
+    try:
+        data = json.loads(path.read_text())
+    except (OSError, ValueError):
+        return False
+    if not isinstance(data, dict) or not isinstance(data.get("steps"), list):
+        return False
+    try:
+        rows = {row["step"]: row for row in data["steps"]}
+    except (KeyError, TypeError):
+        return False
+    cli = rows.get("agy-cli", {})
+    return (cli.get("outcome") == "absent" and cli.get("probe") == "HARNESS_PROBE: absent agy"
+            and all(rows.get(step, {}).get("outcome") == "skipped" for step in ("agy-skills", "agy-global-rules")))
+
+
+def _absent_rows_ok(path: Path, observations: list[dict]) -> bool:
+    """The BAD agy-absent case is attributed to the CLI row itself (#2111
+    review): agy-cli persists FAILED with no probe evidence and every other
+    step keeps its observed outcome, so an unrelated failure cannot satisfy
+    BAD. GOOD is not row-checked here: the constructed blind anchor writes no
+    rows and must still agree on GOOD; the absent row and its probe line are
+    pinned by tests/test_cpp_install_receipt.py."""
+    try:
+        rows = {row["step"]: row for row in json.loads(path.read_text())["steps"]}
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+    cli = rows.get("agy-cli", {})
+    return (cli.get("outcome") == "FAILED" and "probe" not in cli
+            and all(rows.get(o["step"], {}).get("outcome") == o["outcome"]
+                    for o in observations if o["step"] != "agy-cli"))
+
+
 def run(gate: Path, case: Path) -> int:
     specification = json.loads((case / "case.json").read_text())
     scenario = specification["scenario"]
@@ -50,6 +93,7 @@ def run(gate: Path, case: Path) -> int:
     observations = [{"step": "commands", "outcome": "installed"}, {"step": "stash-guard", "outcome": "already"}]
     offered = ["commands", "stash-guard"]
     agy_mutation = None
+    fake_agy = None  # agy-absent: None hides agy from PATH; True plants a fake agy (#2111)
 
     if scenario == "nonzero":
         observations[0]["exit_code"] = 0 if repair else 19
@@ -70,11 +114,14 @@ def run(gate: Path, case: Path) -> int:
         plan = _real_plan(["antigravity"])
         capabilities = plan["requested"]
         offered = list(plan["required_steps"])
-        _require({"commands", "stash-guard", "agy-skills", "agy-global-rules"} <= set(offered),
-                 "real antigravity plan missing required steps")
+        _require({"commands", "stash-guard", "scripts", "permission-profile", "agy-cli", "agy-skills",
+                  "agy-global-rules"} <= set(offered), "real antigravity plan missing required steps")
         observations = [
             {"step": "commands", "outcome": "installed", "exit_code": 0},
             {"step": "stash-guard", "outcome": "already", "exit_code": 0},
+            {"step": "scripts", "outcome": "installed", "exit_code": 0},
+            {"step": "permission-profile", "outcome": "installed", "exit_code": 0},
+            {"step": "agy-cli", "outcome": "already", "exit_code": 0},
             {"step": "agy-skills", "outcome": "installed", "exit_code": 0},
             {"step": "agy-global-rules", "outcome": "installed", "exit_code": 0},
         ]
@@ -84,6 +131,23 @@ def run(gate: Path, case: Path) -> int:
                      "antigravity-incomplete precondition failed")
         elif scenario != "antigravity-incomplete":
             agy_mutation = scenario
+    elif scenario == "agy-absent":
+        # absent is supported only when the writer's own probe agrees (#2111):
+        # GOOD hides agy from the writer's PATH; BAD claims absent with a fake agy on it.
+        plan = _real_plan(["antigravity"])
+        capabilities = plan["requested"]
+        offered = list(plan["required_steps"])
+        _require("agy-cli" in offered, "real antigravity plan must require agy-cli")
+        observations = [
+            {"step": "commands", "outcome": "installed", "exit_code": 0},
+            {"step": "stash-guard", "outcome": "already", "exit_code": 0},
+            {"step": "scripts", "outcome": "installed", "exit_code": 0},
+            {"step": "permission-profile", "outcome": "installed", "exit_code": 0},
+            {"step": "agy-cli", "outcome": "absent"},
+            {"step": "agy-skills", "outcome": "skipped"},
+            {"step": "agy-global-rules", "outcome": "skipped"},
+        ]
+        fake_agy = not repair
     elif scenario in QWEN_SCENARIOS:
         plan = _real_plan(["qwen"])
         capabilities = plan["requested"]
@@ -218,9 +282,21 @@ def run(gate: Path, case: Path) -> int:
         _require(len(run_paths) == 1, "expected exactly one CPP_MCP_RUN_DIR line")
         script = match[1].replace('"$CPP_DIR/scripts/cpp-install-receipt.py"', '"$CPP_RECEIPT_CONTROL_GATE"')
         script = script.replace('--cpp-dir "$CPP_DIR"', '--revision "$CPP_RECEIPT_CONTROL_REVISION"')
+        run_path = os.environ.get("PATH", "")
+        if scenario == "agy-absent":
+            run_path = os.pathsep.join(d for d in run_path.split(os.pathsep) if d and not (Path(d) / "agy").exists())
+            if fake_agy:
+                fake_dir = project / "fake-bin"
+                fake_dir.mkdir()
+                (fake_dir / "agy").write_text("#!/bin/sh\necho 1.5.30\n")
+                (fake_dir / "agy").chmod(0o755)
+                run_path = f"{fake_dir}{os.pathsep}{run_path}"
+            _require((shutil.which("agy", path=run_path) is not None) is bool(fake_agy),
+                     "agy-absent precondition: agy presence on the writer's PATH")
         result = subprocess.run(
             ["bash", "-c", script], cwd=project, capture_output=True, text=True, timeout=15,
-            env=dict(os.environ, CPP_MCP_RUN_DIR=run_paths[0], CPP_RECEIPT_CONTROL_GATE=str(command_gate),
+            env=dict(os.environ, PATH=run_path, CPP_MCP_RUN_DIR=run_paths[0],
+                     CPP_RECEIPT_CONTROL_GATE=str(command_gate),
                      CPP_RECEIPT_CONTROL_REVISION=REVISION,
                      CPP_CAPABILITIES_JSON=json.dumps(capabilities), PROFILE_NAME="not-selected",
                      PERMISSION_REPORT="{}",
@@ -245,6 +321,13 @@ def run(gate: Path, case: Path) -> int:
                 if st.returncode != 0 or "CPP_INSTALL_RECEIPT: receipt complete" not in st.stdout:
                     print("CPP Installation Incomplete")
                     return 1
+                # A supported ABSENCE, not a fabricated install (#2111 pass 5): whenever the
+                # persisted receipt carries rows, agy-cli must be the probe-confirmed absent row
+                # and the other AGY steps skipped. Only the named constructed anchor, which writes
+                # no rows, is exempt; any other helper must persist the rows.
+                if scenario == "agy-absent" and not _absent_good_rows_ok(path, gate):
+                    print("CPP Installation Incomplete")
+                    return 1
             return 0
         if "CPP Installation Incomplete" in lines:
             if scenario in ROUNDTRIP_SCENARIOS and not repair:
@@ -264,10 +347,20 @@ def run(gate: Path, case: Path) -> int:
                 expected_diag = (
                     "CPP_INSTALL_RECEIPT: receipt incomplete"
                     if scenario in {"antigravity-incomplete", "qwen-incomplete"}
+                    # a contradicted absent claim is recorded FAILED by the writer (#2111)
+                    else "CPP_INSTALL_RECEIPT: receipt says failed" if scenario == "agy-absent"
                     else "CPP_INSTALL_RECEIPT: unreadable or invalid receipt"
                 )
                 if st.returncode != 1 or expected_diag not in st.stdout:
                     print(f"CPP_INSTALL_CONTROL: unknown - unexpected status output (exit {st.returncode})")
+                    return 2
+                if scenario == "agy-absent" and not _absent_rows_ok(path, observations):
+                    print("CPP_INSTALL_CONTROL: unknown - failure not attributed to the agy-cli absent claim")
+                    return 2
+                # A contradicted claim, not a broken probe (#2111 pass 4): the writer must say its
+                # own probe FOUND the harness. "could not check it" is not this BAD case.
+                if scenario == "agy-absent" and CONTRADICTED not in result.stdout:
+                    print("CPP_INSTALL_CONTROL: unknown - the writer's probe did not find agy (unavailable probe?)")
                     return 2
             return 1
         print("CPP_INSTALL_CONTROL: unknown - no final summary")
