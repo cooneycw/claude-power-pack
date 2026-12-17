@@ -6,10 +6,11 @@ byte-identical AGY output.
 """
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
 from typing import TYPE_CHECKING
 
-from lib.host_update.models import ExpectedPackage
+from lib.host_update.models import AdapterError, ExpectedMember, ExpectedPackage, State
 from lib.skill_command_builder import (
     COMMANDS_PREFIX,
     CONSTRUCTS,
@@ -86,9 +87,96 @@ _RETIRED_NATIVE_WORKTREE = (
     "`EnterWorktree` or `ExitWorktree`."
 )
 _FLOW_AUTO_CAPABILITY_TABLE = (
-    "Descriptive #783 capability-matrix row contrasting live host sessions with offline delegated "
-    "drivers (naming Claude's WebFetch/WebSearch examples); no step invokes those tools by name, "
-    "and AGY sessions use their native web/search tools when live sources are needed."
+    "Source #783 capability-matrix row contrasting live host sessions with offline delegated "
+    "drivers; build_commands rewrites generated flow-auto/SKILL.md to AGY's #2057-measured "
+    "`search_web`, `run_command`, and `flow-driver-capability.sh show agy` contract."
+)
+
+_APPROVED_OCCURRENCE_PATTERNS: dict[tuple[str, str], tuple[re.Pattern[str], ...]] = {
+    ("claude-plugin-root", _FALLBACK_ROOT): (
+        re.compile(
+            r"\$\{CLAUDE_PLUGIN_ROOT:\+(?:\$CLAUDE_PLUGIN_ROOT|\$\{CLAUDE_PLUGIN_ROOT\})/scripts/[A-Za-z0-9._<>/-]*\}"
+        ),
+        re.compile(
+            r'\[ -x "\$GH_PR_MERGE" \] \|\| '
+            r'GH_PR_MERGE="\$\{CLAUDE_PLUGIN_ROOT:-/nonexistent\}/scripts/gh-pr-merge\.sh"'
+        ),
+    ),
+    ("claude-session-id", _HARNESS_SESSION_ID): (
+        re.compile(
+            r'`--implementer-session-id "\$CLAUDE_CODE_SESSION_ID"`,\s+'
+            r'`--implementer-thread-id "\$CODEX_THREAD_ID"` \(#1453\), or\s+'
+            r'`--implementer-agy-conversation-id "\$ANTIGRAVITY_CONVERSATION_ID"`'
+        ),
+        re.compile(
+            r'if \[ -n "\$\{ANTIGRAVITY_CONVERSATION_ID:-\}" \]; then '
+            r'IMPL=\(--implementer-agy-conversation-id "\$ANTIGRAVITY_CONVERSATION_ID"\)\s+'
+            r'elif \[ -n "\$\{CODEX_THREAD_ID:-\}" \]; then '
+            r'IMPL=\(--implementer-thread-id "\$CODEX_THREAD_ID"\)\s+'
+            r'else IMPL=\(--implementer-session-id "\$CLAUDE_CODE_SESSION_ID"\); fi'
+        ),
+        re.compile(
+            r'multiple session IDs \(`CLAUDE_CODE_SESSION_ID`, `CODEX_THREAD_ID`,\s+'
+            r'`ANTIGRAVITY_CONVERSATION_ID`\)'
+        ),
+    ),
+    ("native-worktree", _RETIRED_NATIVE_WORKTREE): (
+        re.compile(r"(?i)\b(?:never|do not) call `EnterWorktree`"),
+        re.compile(r"enter\s+with `cd`, never\s+`EnterWorktree`"),
+        re.compile(r"outside the repo, `cd`-entered,\s+never\s+`EnterWorktree`"),
+        re.compile(r"cannot ride Claude Code's native\s+`EnterWorktree`(?:/`ExitWorktree`)? tools?"),
+        re.compile(r"native `EnterWorktree` tool's base dir is not\s+configurable"),
+        re.compile(
+            r"(?:out-of-repo )?`EnterWorktree\(path=\.\.\.\)`(?:\s+outside the repo)?\s+triggers\s+"
+            r"an\s+(?:unsuppressable )?approval prompt"
+        ),
+        re.compile(r"native\s+`(?:EnterWorktree` fresh|ExitWorktree`) lane is retired"),
+        re.compile(r"`ExitWorktree` is\s+never involved"),
+    ),
+    ("claude-tool-name", _FLOW_AUTO_CAPABILITY_TABLE): (
+        re.compile(r"(?m)^\| \*\*Web\*\* \| \*\*yes\*\* - WebFetch / WebSearch are available for live sources \|$"),
+    ),
+}
+
+_FLOW_AUTO_AGY_REPLACEMENTS: tuple[tuple[str, str], ...] = (
+    (
+        "driven from a Claude or\nCodex session, implemented in a worktree.",
+        "driven from a Claude,\nCodex, or Antigravity (AGY) session, implemented in a worktree.",
+    ),
+    (
+        "| **Web** | **yes** - WebFetch / WebSearch are available for live sources |\n"
+        "| **Container** | **yes** - the Bash tool reaches docker/kubectl/terraform directly, "
+        "no sandbox denial (issue #835) |",
+        "| **Web** | **yes** - AGY native `search_web` is available for live sources "
+        "(measured in `agy 1.5.30`, #2057) |\n"
+        "| **Container** | **yes** - AGY `run_command` reaches docker/kubectl/terraform directly, "
+        "no sandbox denial (issue #835; measured in `agy 1.5.30`, #2057) |",
+    ),
+    (
+        "In a `/flow:wave`, register with `--driver flow:auto`.\n\n"
+        "```bash\n"
+        "~/.claude/scripts/flow-driver-capability.sh list          # the whole matrix\n"
+        "~/.claude/scripts/flow-driver-capability.sh show flow:auto\n"
+        "```",
+        "In a `/flow:wave` (not available on AGY), the AGY capability entry is `--driver agy`.\n\n"
+        "```bash\n"
+        "~/.claude/scripts/flow-driver-capability.sh list          # the whole matrix\n"
+        "~/.claude/scripts/flow-driver-capability.sh show agy\n"
+        "```",
+    ),
+    (
+        "1. the user-scope command link: `~/.claude/commands/flow/eli5.md`\n"
+        "2. a Codex install: `~/.codex/skills/flow-eli5/SKILL.md`\n"
+        "3. inside the CPP repo itself: `.claude/commands/flow/eli5.md`\n\n"
+        "**If none of them resolves, STOP** and report `ELI5 spec not found` with the\n"
+        "remedy: run `/cpp:init`, or on a Codex install `codex-skill-sync.py --install`.",
+        "1. an Antigravity Option B install: `~/.gemini/config/skills/flow-eli5/SKILL.md`\n"
+        "2. the user-scope command link: `~/.claude/commands/flow/eli5.md`\n"
+        "3. a Codex install: `~/.codex/skills/flow-eli5/SKILL.md`\n"
+        "4. inside the CPP repo itself: `.claude/commands/flow/eli5.md`\n\n"
+        "**If none of them resolves, STOP** and report `ELI5 spec not found` with the\n"
+        "remedy: run `cpp-init` (or `cpp-update`), or on a Codex install `codex-skill-sync.py --install`.",
+    ),
 )
 
 #: Packaged AGY command skills (#2056 starter + #2061 claude/* + #2078 cpp/* + #2109 codex/* & flow lifecycle).
@@ -177,8 +265,55 @@ def inventory_errors(keys: set[str], packaged: Mapping[str, Packaged],
     return _inventory_errors(keys, packaged, unavailable, families, short_name=PROFILE.short_name)
 
 
+def _bounded_acknowledgement_errors(key: str, body: str, entry: Packaged, description: str = "") -> list[str]:
+    """Verify every occurrence in a bounded AGY acknowledgement class matches an approved site,
+    and refuse any Claude-only construct in a retained description even when acknowledged for body."""
+    acknowledged = dict(entry.acknowledged or {})
+    if not acknowledged:
+        return []
+    errors: list[str] = []
+    desc_hits = detect(description)
+    for cname, reason in sorted(acknowledged.items()):
+        patterns = _APPROVED_OCCURRENCE_PATTERNS.get((cname, reason))
+        if patterns is None:
+            continue
+        if cname in desc_hits and cname not in MAPPINGS:
+            errors.append(
+                f"{key}: Claude-only construct '{cname}' (description) exceeds its body-only AGY acknowledgement"
+            )
+        scrubbed = body
+        for pat in patterns:
+            scrubbed = pat.sub(lambda m: " " * len(m.group(0)), scrubbed)
+        residual = CONSTRUCTS[cname].search(scrubbed)
+        if residual is not None:
+            line = body.count("\n", 0, residual.start()) + 1
+            errors.append(
+                f"{key}: Claude-only construct '{cname}' (body line {line}) exceeds its bounded AGY acknowledgement"
+            )
+    return errors
+
+
+def _adapt_flow_auto_package(package: ExpectedPackage) -> ExpectedPackage:
+    member = package.members["SKILL.md"]
+    text = member.content.decode("utf-8")
+    for source_anchor, agy_replacement in _FLOW_AUTO_AGY_REPLACEMENTS:
+        if text.count(source_anchor) != 1:
+            raise AdapterError(
+                f"flow/auto AGY adaptation anchor missing or ambiguous: {source_anchor.splitlines()[0]}",
+                exit_code=4,
+            )
+        text = text.replace(source_anchor, agy_replacement, 1)
+    return ExpectedPackage(
+        package.name,
+        package.canonical_source,
+        {"SKILL.md": ExpectedMember(text.encode("utf-8"), member.mode)},
+    )
+
+
 def construct_errors(key: str, body: str, entry: Packaged, description: str = "") -> list[str]:
-    return _construct_errors(key, body, entry, description, mappings=MAPPINGS, short_name=PROFILE.short_name)
+    errors = _construct_errors(key, body, entry, description, mappings=MAPPINGS, short_name=PROFILE.short_name)
+    errors.extend(_bounded_acknowledgement_errors(key, body, entry, description))
+    return errors
 
 
 def rewrite_slash(body: str, packaged_keys: set[str], all_keys: set[str], parser) -> str:
@@ -200,8 +335,34 @@ def build_commands(snapshot: Snapshot, revision: str, parser, *,
         generated_marker=GENERATED_MARKER,
         mappings=MAPPINGS,
     )
-    return _build_commands(snapshot, revision, parser, profile,
-                           packaged=packaged, unavailable=unavailable, families=families)
+    packages = _build_commands(snapshot, revision, parser, profile,
+                               packaged=packaged, unavailable=unavailable, families=families)
+    if not packages:
+        return []
+    violations: list[str] = []
+    for key in sorted(packaged):
+        source = f"{COMMANDS_PREFIX}{key}.md"
+        meta, body = split_frontmatter(snapshot.read(source).content.decode("utf-8"))
+        description = description_of(meta, body)
+        violations.extend(_bounded_acknowledgement_errors(key, body, packaged[key], description))
+    if violations:
+        raise AdapterError(
+            f"{PROFILE.short_name} command packaging refused: " + "; ".join(violations),
+            exit_code=1,
+            state=State.UNMANAGED,
+            remedy="declare the command unavailable on AGY, update the bounded occurrence rule, "
+                   "or record a measured mapping",
+        )
+    out: list[ExpectedPackage] = []
+    for pkg in packages:
+        if (
+            pkg.name == "flow-auto"
+            and "flow/auto" in packaged
+            and (packaged["flow/auto"].acknowledged or {}).get("claude-tool-name") == _FLOW_AUTO_CAPABILITY_TABLE
+        ):
+            pkg = _adapt_flow_auto_package(pkg)
+        out.append(pkg)
+    return out
 
 
 def unavailable_table(keys: set[str]) -> list[tuple[str, str]]:

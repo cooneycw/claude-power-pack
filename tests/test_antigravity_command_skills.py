@@ -366,6 +366,9 @@ def test_cli_check_covers_command_members(tmp_path):
 
     code, report = run("--write")
     assert code == 0 and report["coverage"] == "antigravity-topic-and-command-build"
+    assert report["results"][0]["after"]["expected_packages"] == len(build(head()).packages)
+    for promoted in ("codex-ask", "flow-auto", "flow-start", "flow-finish", "flow-merge"):
+        assert (output / promoted / "SKILL.md").is_file(), promoted
     assert run("--check")[0] == 0
     member = output / "flow-status/SKILL.md"
     original = member.read_bytes()
@@ -427,52 +430,205 @@ def test_wave_command_reasons_state_the_measured_capability_and_the_missing_mapp
         assert "no measured AGY equivalent" not in reason, reason
 
 
-def _assert_promoted_construct_sites_are_bounded(key: str, body: str) -> None:
-    """Guard against class-wide construct acknowledgements silently swallowing new unmapped uses."""
-    if key == "flow/auto":
-        tools = {m.group(0) for m in commands.CONSTRUCTS["claude-tool-name"].finditer(body)}
-        assert tools == {"WebFetch", "WebSearch"}, f"unexpected claude-tool-name in flow/auto: {tools}"
-        for line in body.splitlines():
-            if "WebFetch" in line or "WebSearch" in line:
-                assert "**Web**" in line and "available for live sources" in line, line
-    for line in body.splitlines():
-        if "CLAUDE_PLUGIN_ROOT" not in line:
-            continue
-        assert (
-            "${CLAUDE_PLUGIN_ROOT:+" in line
-            or '${CLAUDE_PLUGIN_ROOT:-/nonexistent}/scripts/gh-pr-merge.sh' in line
-        ), f"{key}: unguarded CLAUDE_PLUGIN_ROOT expansion: {line}"
-    if key in ("flow/auto", "flow/finish"):
-        assert "ANTIGRAVITY_CONVERSATION_ID" in body, (
-            f"{key}: missing AGY session flag alongside CLAUDE_CODE_SESSION_ID"
+def test_promoted_commands_enforce_occurrence_bounds_in_production_and_reject_mixed_injections(tmp_path):
+    """#2109 Pass 1 M2: production construct_errors and build_commands enforce individual occurrence
+    bounds on acknowledged construct classes, including retained descriptions and mixed safe/unsafe lines."""
+    for key in ("codex/ask", "flow/auto", "flow/check", "flow/start", "flow/finish", "flow/merge"):
+        meta, body = commands.split_frontmatter((ROOT / f".claude/commands/{key}.md").read_text(encoding="utf-8"))
+        desc = commands.description_of(meta, body)
+        assert commands.construct_errors(key, body, commands.PACKAGED[key], desc) == []
+
+    def load_cmd(key: str) -> tuple[str, str]:
+        meta, body = commands.split_frontmatter((ROOT / f".claude/commands/{key}.md").read_text(encoding="utf-8"))
+        return body, commands.description_of(meta, body)
+
+    auto_body, auto_desc = load_cmd("flow/auto")
+    start_body, start_desc = load_cmd("flow/start")
+    finish_body, finish_desc = load_cmd("flow/finish")
+    ask_body, ask_desc = load_cmd("codex/ask")
+
+    # 1. Retained description carrying a Claude tool name on flow/auto must refuse even though
+    #    claude-tool-name is acknowledged for the #783 capability row in body.
+    assert any(
+        "claude-tool-name" in err and "description" in err
+        for err in commands.construct_errors("flow/auto", auto_body, commands.PACKAGED["flow/auto"],
+                                             "Use TodoWrite to log tasks.")
+    )
+    # 2. Additional tool instruction or moved WebSearch outside the capability row must refuse.
+    assert any(
+        "claude-tool-name" in err
+        for err in commands.construct_errors("flow/auto", auto_body + "\nUse TodoWrite to track progress.\n",
+                                             commands.PACKAGED["flow/auto"], auto_desc)
+    )
+    moved_web = auto_body.replace(
+        "| **Web** | **yes** - WebFetch / WebSearch are available for live sources |",
+        "| **Web** | **yes** - WebFetch is available |\n\nCall WebSearch directly.",
+    )
+    assert any(
+        "claude-tool-name" in err
+        for err in commands.construct_errors("flow/auto", moved_web, commands.PACKAGED["flow/auto"], auto_desc)
+    )
+    # 3. Unguarded CLAUDE_PLUGIN_ROOT sharing a line with a guarded expansion must refuse.
+    mixed_plugin_line = ask_body.replace(
+        '_plug="${CLAUDE_PLUGIN_ROOT:+${CLAUDE_PLUGIN_ROOT}/scripts/counter-model-receipt.py}"',
+        '_plug="${CLAUDE_PLUGIN_ROOT:+${CLAUDE_PLUGIN_ROOT}/scripts/counter-model-receipt.py}"; '
+        'python3 "${CLAUDE_PLUGIN_ROOT}/scripts/counter-model-receipt.py"',
+    )
+    assert any(
+        "claude-plugin-root" in err
+        for err in commands.construct_errors("codex/ask", mixed_plugin_line, commands.PACKAGED["codex/ask"], ask_desc)
+    )
+    # 4. Unrelated prohibition followed by EnterWorktree in the same paragraph must refuse.
+    assert any(
+        "native-worktree" in err
+        for err in commands.construct_errors(
+            "flow/start", start_body + "\n\nNever edit main. Call EnterWorktree now.\n",
+            commands.PACKAGED["flow/start"], start_desc,
         )
-    if key in ("flow/auto", "flow/start", "flow/merge"):
-        for paragraph in body.split("\n\n"):
-            if commands.CONSTRUCTS["native-worktree"].search(paragraph):
-                lowered = " ".join(paragraph.lower().split())
-                assert any(tok in lowered for tok in ("never", "do not", "cannot", "retired", "not configurable")), (
-                    f"{key}: native-worktree mention is not a retirement/prohibition note: {paragraph}"
-                )
-
-
-def test_promoted_commands_pin_exact_acknowledged_construct_sites():
-    """#2109: class-wide acknowledgements on the 5 promoted commands cannot mask a newly added
-    Claude-only tool call (e.g. TodoWrite) or an unguarded ${CLAUDE_PLUGIN_ROOT}/ expansion."""
-    for key in ("codex/ask", "flow/auto", "flow/start", "flow/finish", "flow/merge"):
-        assert key in commands.PACKAGED, key
-        _meta, body = commands.split_frontmatter((ROOT / f".claude/commands/{key}.md").read_text(encoding="utf-8"))
-        _assert_promoted_construct_sites_are_bounded(key, body)
-
-    auto_body = commands.split_frontmatter((ROOT / ".claude/commands/flow/auto.md").read_text(encoding="utf-8"))[1]
-    with pytest.raises(AssertionError, match="unexpected claude-tool-name"):
-        _assert_promoted_construct_sites_are_bounded("flow/auto", auto_body + "\nUse TodoWrite to track progress.\n")
-    with pytest.raises(AssertionError, match="unguarded CLAUDE_PLUGIN_ROOT"):
-        _assert_promoted_construct_sites_are_bounded(
-            "codex/ask",
-            '# Bad\npython3 "${CLAUDE_PLUGIN_ROOT}/scripts/counter-model-receipt.py"\n',
+    )
+    # 5. Unconditional $CLAUDE_CODE_SESSION_ID added alongside existing AGY paragraph must refuse.
+    assert any(
+        "claude-session-id" in err
+        for err in commands.construct_errors(
+            "flow/finish", finish_body + '\nPass --implementer-session-id "$CLAUDE_CODE_SESSION_ID" always.\n',
+            commands.PACKAGED["flow/finish"], finish_desc,
         )
-    with pytest.raises(AssertionError, match="not a retirement/prohibition note"):
-        _assert_promoted_construct_sites_are_bounded("flow/start", "# Bad\nCall EnterWorktree now.\n")
+    )
+    # 6. Full build_commands path also refuses a description-only tool instruction (exit 1).
+    bad_auto = (
+        b"---\ndescription: Use TodoWrite to log tasks.\n---\n"
+        + (ROOT / ".claude/commands/flow/auto.md").read_bytes()
+    )
+    snap_base = Snapshot(head())
+    wt_files = {
+        rel: (ROOT / rel).read_bytes()
+        for rel in snap_base.files
+        if rel.startswith((".claude/commands/", "docs/", "scripts/", "charters/")) and (ROOT / rel).is_file()
+    }
+    wt_files[".claude/commands/flow/auto.md"] = bad_auto
+    rev = source(tmp_path / "bad-auto-desc", wt_files)
+    with pytest.raises(AdapterError) as exc_info:
+        commands.build_commands(Snapshot(rev), rev.commit, link_parser(Snapshot(rev)))
+    assert exc_info.value.exit_code == 1 and "claude-tool-name" in str(exc_info.value)
+
+
+def test_generated_flow_auto_renders_agy_capabilities_scope_and_eli5_lookup_and_fails_on_anchor_drift(tmp_path):
+    """#2109 Pass 1 M1 + L1: generated flow-auto/SKILL.md renders AGY's #2057-measured search_web and
+    run_command capabilities, show agy, Claude/Codex/AGY scope, and ~/.gemini/config/skills/flow-eli5/SKILL.md."""
+    built_pkgs = {p.name: p.members["SKILL.md"].content.decode("utf-8") for p in build(head()).packages}
+    auto_skill = built_pkgs["flow-auto"]
+    assert "driven from a Claude,\nCodex, or Antigravity (AGY) session" in auto_skill
+    assert "WebFetch / WebSearch are available for live sources" not in auto_skill
+    assert "AGY native `search_web` is available for live sources (measured in `agy 1.5.30`, #2057)" in auto_skill
+    assert "AGY `run_command` reaches docker/kubectl/terraform directly" in auto_skill
+    assert "~/.claude/scripts/flow-driver-capability.sh show agy" in auto_skill
+    assert "1. an Antigravity Option B install: `~/.gemini/config/skills/flow-eli5/SKILL.md`" in auto_skill
+
+    # Anchor drift must fail closed (exit 4) rather than silently shipping unadapted Claude capability prose.
+    snap_base = Snapshot(head())
+    wt_files = {
+        rel: (ROOT / rel).read_bytes()
+        for rel in snap_base.files
+        if rel.startswith((".claude/commands/", "docs/", "scripts/", "charters/")) and (ROOT / rel).is_file()
+    }
+    wt_files[".claude/commands/flow/auto.md"] = wt_files[".claude/commands/flow/auto.md"].replace(
+        b"~/.claude/scripts/flow-driver-capability.sh show flow:auto",
+        b"~/.claude/scripts/flow-driver-capability.sh show drifted-target",
+    )
+    rev = source(tmp_path / "drifted-auto", wt_files)
+    with pytest.raises(AdapterError) as exc_info:
+        commands.build_commands(Snapshot(rev), rev.commit, link_parser(Snapshot(rev)))
+    assert exc_info.value.exit_code == 4
+
+
+def test_real_packaged_codex_ask_skill_renders_stream_capture_and_guarded_relay():
+    """#2109 Pass 1 L3: verify the real default-inventory codex-ask package directly."""
+    built_pkgs = {p.name: p.members["SKILL.md"].content.decode("utf-8") for p in build(head()).packages}
+    ask_skill = built_pkgs["codex-ask"]
+    assert "--json" in ask_skill and "stream.jsonl" in ask_skill
+    assert "codex-ask-relay" in ask_skill
+    assert '${CLAUDE_PLUGIN_ROOT:+${CLAUDE_PLUGIN_ROOT}/scripts/counter-model-receipt.py}' in ask_skill
+    assert "/flow:repair (not available on AGY)" in ask_skill or "`/flow:repair`" in ask_skill
+
+
+def test_setup_doc_package_and_member_counts_match_real_build_and_deferred_mcp_upgrade_semantics(tmp_path):
+    """#2109 Pass 1 M3 + L4: docs/ANTIGRAVITY_SETUP.md matches real build counts and accurately
+    distinguishes examined_members on an already-current install vs a prior-inventory upgrade when MCP is deferred."""
+    from lib.host_update.antigravity import AntigravityAdapter
+
+    built = build(head())
+    total_pkgs = len(built.packages)
+    cmd_pkgs = sum(1 for p in built.packages if p.canonical_source.startswith(commands.SOURCE_PREFIX))
+    topic_pkgs = total_pkgs - cmd_pkgs
+    total_members = sum(len(p.members) for p in built.packages)
+
+    setup_text = (ROOT / "docs/ANTIGRAVITY_SETUP.md").read_text(encoding="utf-8")
+    expected_phrase = (
+        f"{total_pkgs} packages ({topic_pkgs} topic skills + {cmd_pkgs} command-derived skills, "
+        f"{total_members} members)"
+    )
+    assert expected_phrase in setup_text
+    assert f"({total_pkgs} packages, {total_members} members;" in setup_text
+    assert "prior installed member count" in setup_text and f"expected_members={total_members}" in setup_text
+
+    # Seed a pre-#2109 36-package (50-member) install, then defer mcp_config.json during upgrade to 41/55.
+    clean = tmp_path / "source"
+    clean.mkdir()
+    archive = subprocess.run(["git", "-C", str(ROOT), "archive", "HEAD"], capture_output=True, check=True).stdout
+    subprocess.run(["tar", "-x", "-C", str(clean)], input=archive, check=True)
+    git(clean, "init", "-q")
+    git(clean, "add", ".")
+    git(clean, "-c", "user.name=F", "-c", "user.email=f@e.invalid", "-c", "commit.gpgsign=false",
+        "commit", "-qm", "cur")
+    cur_rev = Revision(git(clean, "rev-parse", "HEAD").decode().strip(), clean)
+
+    home = tmp_path / "home"
+    (home / ".gemini/config").mkdir(parents=True)
+    adapter = AntigravityAdapter(home, selected=True)
+    assert adapter.mcp_merge().exit_code == 0
+    assert refresh(adapter, Request(cur_rev, selected=True)).exit_code == 0
+    import json
+    import os
+    import sys
+
+    env = {**os.environ, "HOME": str(home), "CPP_DEFER_SURFACES": "~/.gemini/config/mcp_config.json"}
+    cur_proc = subprocess.run(
+        [
+            sys.executable, str(ROOT / "scripts/cpp-host-update.py"), "refresh",
+            "--source-root", str(clean), "--home", str(home), "--revision", cur_rev.commit,
+            "--select", "antigravity", "--only-selected", "--json",
+        ],
+        env=env, capture_output=True, text=True, timeout=120,
+    )
+    assert cur_proc.returncode == 1, cur_proc.stdout + cur_proc.stderr
+    cur_row = next(r for r in json.loads(cur_proc.stdout)["results"] if r["harness"] == "antigravity")
+    assert cur_row["action"] == "refused"
+    assert cur_row["after"]["expected_members"] == total_members == 55
+    assert cur_row["after"]["examined_members"] == 55
+
+    # Remove the 5 newly promoted packages from disk + ownership ledger to simulate an existing 36-package install.
+    skills_dir = home / ".gemini/config/skills"
+    ledger_path = skills_dir / ".cpp-managed/ownership.json"
+    ledger = json.loads(ledger_path.read_text(encoding="utf-8"))
+    for pkg_name in ("codex-ask", "flow-auto", "flow-finish", "flow-merge", "flow-start"):
+        shutil.rmtree(skills_dir / pkg_name)
+        ledger["adapters"]["antigravity"].pop(pkg_name)
+    ledger_path.write_text(json.dumps(ledger), encoding="utf-8")
+
+    # Deferring mcp_config.json on the 36-package install examines 50 present members against 55 expected.
+    proc = subprocess.run(
+        [
+            sys.executable, str(ROOT / "scripts/cpp-host-update.py"), "refresh",
+            "--source-root", str(clean), "--home", str(home), "--revision", cur_rev.commit,
+            "--select", "antigravity", "--only-selected", "--json",
+        ],
+        env=env, capture_output=True, text=True, timeout=120,
+    )
+    assert proc.returncode == 1, proc.stdout + proc.stderr
+    agy_row = next(r for r in json.loads(proc.stdout)["results"] if r["harness"] == "antigravity")
+    assert agy_row["action"] == "refused"
+    assert agy_row["after"]["expected_members"] == total_members == 55
+    assert agy_row["after"]["examined_members"] == 50
 
 
 def test_flow_auto_and_finish_render_agy_review_and_receipt_instructions_and_override_inherited_claude_env(tmp_path):
