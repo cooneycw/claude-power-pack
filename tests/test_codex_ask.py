@@ -624,7 +624,7 @@ def _assert_two_call_handoff_and_attribution(
     return thread_id
 
 
-def test_codex_ask_allowed_tools_enforces_exact_narrow_inventory(tmp_path: Path) -> None:
+def test_ask_allowed_tools_exact_inventory(tmp_path: Path) -> None:  # binary-guard: allow no git call
     markdown = ASK_MD.read_text(encoding="utf-8")
     allowed = _extract_frontmatter_allowed_tools(markdown)
     assert _find_unpermitted_ask_tools(allowed) == []
@@ -1682,11 +1682,11 @@ def test_no_executable_or_inline_fallback_expands_unset_claude_plugin_root_to_ro
     assert disp_offenders == []
 
     # Negative controls covering:
-    # - descriptive historical prose followed by an unrelated imperative sentence (`Run the health check.`) -> MUST stay clean
-    # - actionable prose (both filename-bearing and directory-only) -> MUST fail
-    # - non-shell fence -> MUST stay clean
-    # - bash fence -> MUST fail
-    # - complete one-line `if [[ -n "${CLAUDE_PLUGIN_ROOT:-}" ]]; then echo ok; fi` followed by unguarded assignment -> MUST fail
+    # - descriptive historical prose + unrelated imperative sentence -> stays clean
+    # - actionable prose (both filename-bearing and directory-only) -> fails
+    # - non-shell fence -> stays clean
+    # - bash fence -> fails
+    # - complete one-line `-n` guard followed by unguarded assignment -> fails
     fix_root = tmp_path / "neg-fixture"
     (fix_root / ".claude" / "commands" / "fam").mkdir(parents=True)
     (fix_root / "scripts").mkdir()
