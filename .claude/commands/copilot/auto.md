@@ -703,7 +703,7 @@ after triage and the receipt-binding final pass (full scope, final head):
            --scope full --review-base origin/main \
            --network unverified --review-limitation network-unprobed \
            --local-credentials unknown --required \
-           --passes <n> --accepted <findings fixed> --rejected <n> --deferred <n> \
+           --passes "${PASSES:-1}" --accepted <findings fixed> --rejected <n> --deferred <n> \
            > "${COPILOT_STATE_DIR}/write-receipt.out"
        NEW_RECEIPT="$(sed -n 's/^COUNTER_MODEL_RECEIPT: //p' "${COPILOT_STATE_DIR}/write-receipt.out")"
        [ -n "$NEW_RECEIPT" ]

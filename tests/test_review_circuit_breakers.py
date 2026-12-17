@@ -491,7 +491,7 @@ def test_delegated_receipts_follow_triage_and_count_every_pass(doc: str) -> None
     assert all(triage < w for w in writes), f"{doc}: a receipt is written before triage"
     for w in writes:
         command = step5[w:step5.index("```", w)]
-        assert re.search(r"--passes <n>", command), f"{doc}: receipt write lacks --passes"
+        assert re.search(r'--passes (<n>|"\$\{PASSES:-1\}")', command), f"{doc}: receipt write lacks --passes"
     assert "--extra-pass-reason" in step5[triage:writes[0]], doc
     # Codex final pass H3: the second-reviewer rule applies on every verdict.
     assert "second reviewer" in step5[:writes[0]], f"{doc}: no second-reviewer rule before the receipt"

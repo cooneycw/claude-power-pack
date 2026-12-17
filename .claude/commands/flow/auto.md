@@ -706,7 +706,7 @@ is written voids it. Pick up a moved base with `git merge`.
    - `COUNTER_MODEL_REVIEW: clean` - record `ran`, keeping earlier passes' counts,
      only after any `## Prior findings` CRITICAL/HIGH are confirmed resolved.
    - `COUNTER_MODEL_REVIEW: unparseable` (non-zero) - **Not a clean review.**
-     Record `skipped` (`reviewer-unavailable`); never `ran` with zeros.
+     Record `skipped` (`reviewer-unavailable`); never a `ran` receipt with zeros.
    - `COUNTER_MODEL_REVIEW: format-mismatch` (non-zero, issue #1259) - **the
      review HAPPENED, never a skip.** Ask once for the prescribed
      `### [SEVERITY] title` shape and re-parse; if still non-compliant, triage
