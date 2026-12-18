@@ -4,25 +4,28 @@
 
 | Lane | Result | What was demonstrated |
 |---|---|---|
-| Checkout | passed | Exercised in the linked worktree `claude-power-pack-issue-2137-receipt-refuse-delta-full-scope` and disposable `tmp_path` git repositories (`test_counter_model_delta_base.py`, `controls/counter-model-delta-base`). |
-| Harness | passed | Direct CLI and AGY + Codex runtime transcripts exercised in `test_counter_model_delta_base.py` and `controls/counter-model-delta-base`; Codex skill mirror parity verified in `test_antigravity_codex_parity.py`. |
-| Driver | passed | Counter-model receipt writer, `validate --required`, and `enrolment --mode gate` verified across delta and default-branch review bases. |
-| Project state | passed | Exercised repositories and receipts with `review_delta` recorded (True and False) vs pre-#2137 historical receipts without `review_delta`, plus repos missing default-branch refs (fail-closed refusal). |
-| Toolchain version | passed | Host Python 3.11, Git, `ruff`, and `mypy` verified all modified and added files. |
-| Clone shape | passed | Full clone with `origin/main` and feature branch commits exercised in unit and control suites; `ci-shape-check` runs `depth-1` and `depth-1-tree-0` clone lanes during review. |
-| Run location | passed | Invoked from the CPP root (`check-negative-controls.py`) and from another directory (`cwd=fx.repo` inside `tmp_path`). |
-| Gate target | passed | Exercised on CPP itself (`check-negative-controls.py --verify-provenance --control controls/counter-model-delta-base` `PASS`, `compared=1` against `8770aa8f`). |
-| CI shape identity | passed | Non-root local `ci-shape-check` runs during review. |
-| Source permissions | passed | Executed under `umask 0022` and `0002` parity checks. |
-| Home and temporary paths | passed | Private `tmp_path` `HOME`, `TMPDIR`, `AGY_BRAIN_DIR`, and `CODEX_SESSIONS` directories exercised in `test_counter_model_delta_base.py` and `controls/counter-model-delta-base`. |
-| Tool discovery | passed | Real `git` and Python interpreter on `PATH` exercised across all cases. |
+| Checkout | passed | Exercised both disposable `tmp_path` Git checkouts and a linked Git worktree (`git worktree add`, `test_write_refuses_full_scope_on_delta_base_and_accepts_same_review_on_default_base`), plus live worktree execution of `controls/counter-model-delta-base`; main checkout not covered separately. |
+| Harness | passed | Direct CLI execution of `scripts/counter-model-receipt.py` and `scripts/flow-finish-gate.sh` with AGY + Codex runtime transcripts and gateway packets (`test_counter_model_delta_base.py`, `test_copilot.py`, `controls/counter-model-delta-base`), plus Codex skill mirror byte parity (`test_antigravity_codex_parity.py`); installed `~/.claude/scripts` copy not exercised separately until post-merge refresh. |
+| Driver | passed | Exercised direct receipt writer/validator/renderer/enrolment CLI, `scripts/flow-finish-gate.sh --enrolment-only`, and `scripts/copilot-run.py code-review` -> `counter-model-receipt.py write` (`test_copilot.py`); Markdown driver prose relay in `/flow:auto` not re-executed end-to-end inside the unit suite. |
+| Project state | passed | Exercised receipts with `review_delta` (`true`, `false`, non-boolean `"false"`/`0`/`1`/`null`, and deleted/historical omission), repositories with `main` vs non-`main` (`develop`) defaults, competing conventional refs (`origin/develop` + retained `origin/main`), stale `origin/HEAD` against a local bare `origin`, and missing default-branch refs (fail-closed). |
+| Toolchain version | passed | Host Python 3.11, Git, Bash, `ruff`, and `mypy` verified all modified and added files. |
+| Clone shape | passed | Full clone history with remote-tracking and local refs exercised in `test_counter_model_delta_base.py` and `controls/counter-model-delta-base`; `codex-review-run.sh` runs `ci-shape-check` (`depth-1` and `depth-1-tree-0` profiles over `ci_shape_check.py`'s fixed selector set, which does not include `test_counter_model_delta_base.py`). |
+| Run location | passed | Exercised `check-negative-controls.py` from the CPP root and `validate --required` / `enrolment --root` from an external working directory (`cwd=tmp_path` outside `fx.repo`) as well as inside `fx.repo` and `linked-wt`. |
+| Gate target | passed | Exercised on CPP itself via `check-negative-controls.py --verify-provenance --control controls/counter-model-delta-base` (`PASS`, `compared=1` against `8770aa8f`) and writer-bypass discrimination test (`test_negative_control_rejects_writer_that_emits_forbidden_receipt_even_if_validator_refuses`). |
+| CI shape identity | passed | Non-root local `ci-shape-check` qualification ran during `codex-review-run.sh` over `ci_shape_check.py`'s fixed selector set. |
+| Source permissions | passed | Executed under `umask 0022` and verified mode-independent parity checks (`test_antigravity_codex_parity.py`); receipt guard logic reads Git refs/objects rather than file permission bits. |
+| Home and temporary paths | passed | Isolated `HOME`, `TMPDIR`, `AGY_BRAIN_DIR`, `CODEX_SESSIONS`, and `lib.disposable_git` environments verified immune to inherited `GIT_DIR`, `GIT_INDEX_FILE`, and `GIT_WORK_TREE` (`test_fixture_and_control_ignore_inherited_git_dir_and_index_env`). |
+| Tool discovery | passed | Real `git`, `bash`, and Python interpreter on `PATH` exercised across unit tests and negative control cases. |
 
 ## Readers of the changed output
 
-Reader search: `grep -rn "reviewed_artifact\|_git_artifact" scripts/ lib/ tests/`.
+Reader search: `grep -rn "reviewed_artifact\|_git_artifact\|enrolment" scripts/ lib/ tests/ .claude/commands/`.
 
 | Reader | Answer |
 |---|---|
-| Reader: `scripts/copilot-run.py` | reader unchanged - calls `helper._git_artifact(args.base, before["head"])` and stores the returned dict in `packet["reviewed_artifact"]`, matching `_gateway_artifact_binding` |
-| Reader: `scripts/counter-model-receipt.py` (`validate` & `evaluate_enrolment`) | tested against real output - `test_counter_model_delta_base.py` and `controls/counter-model-delta-base` exercise `write`, `validate --required`, and `enrolment --mode gate` on real and forged delta-base receipts |
+| Reader: `scripts/copilot-run.py` | tested against real output - `test_actual_launcher_output_feeds_receipt_writer_and_validator` in `tests/test_copilot.py` exercises `copilot-run.py code-review` -> `counter-model-receipt.py write` and `validate --required` on both default (`review_delta=False`, accepted) and delta (`review_delta=True`, refused for `scope=full`) bases |
+| Reader: `scripts/counter-model-receipt.py` (`validate`, `required_review_problems`, `evaluate_enrolment`, `render_receipt`) | tested against real output - `test_counter_model_delta_base.py` and `controls/counter-model-delta-base` exercise `write`, `validate` (plain and `--required`), `render --required`, and `enrolment` (`gate` and `enrolment` modes) on honest receipts and `true` / `false` / deleted / non-boolean forgeries |
+| Reader: `scripts/flow-finish-gate.sh` | tested against real output - `test_delta_receipt_refuses_true_false_missing_and_non_boolean_forgeries_across_all_readers` executes `bash scripts/flow-finish-gate.sh --enrolment-only` against a forged `review_delta=False` delta-base receipt and verifies `FLOW_FINISH_GATE: fail (counter-model line unknown)` (exit 1) |
 | Reader: `scripts/review-yield-report.py` | reader unchanged - reads `reviewed_artifact.report_record` only |
+| Reader: `tests/test_counter_model_adapter.py` | updated and tested against real output - asserts `reviewed_artifact.review_delta is False` on default-base `ran` scenarios while preserving byte-for-byte comparison against committed pre-extraction `#1929` golden fixtures (planned post-review reader update) |
+| Reader: `.claude/commands/{flow,agy,codex,qwen,gemma,copilot}/auto.md` | reader unchanged - command documents already pass `--scope` from `review_effective_scope()` (`unverified` on `--since` passes, `#2136`) and `--review-base "$CODEX_REVIEW_BASE"` to `counter-model-receipt.py write`, which `#2137` now enforces mechanically |

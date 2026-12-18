@@ -10,22 +10,16 @@ import tempfile
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from lib.disposable_git import init_disposable_repository, isolated_git_environment  # noqa: E402
 
 
-def _git(repo: Path, *args: str) -> str:
+def _git(repo: Path, env: dict[str, str], *args: str) -> str:
     return subprocess.check_output(
-        [
-            "git",
-            "-C",
-            str(repo),
-            "-c",
-            "user.name=Fixture",
-            "-c",
-            "user.email=fixture@example.invalid",
-            "-c",
-            "commit.gpgsign=false",
-            *args,
-        ],
+        ["git", "-C", str(repo), *args],
+        env=env,
         stderr=subprocess.PIPE,
         text=True,
     ).strip()
@@ -40,38 +34,39 @@ def main() -> int:
     gate = str(Path(sys.argv[2]).resolve())
     spec = json.loads((case_dir / "case.json").read_text(encoding="utf-8"))
 
-    with tempfile.TemporaryDirectory(prefix="cm-delta-base-") as raw_tmp:
+    with tempfile.TemporaryDirectory(prefix="cm-db-ctrl-") as raw_tmp:
         tmp = Path(raw_tmp)
         home = tmp / "home"
         scratch = tmp / "tmp"
         home.mkdir()
         scratch.mkdir()
-        env = {
+        base_env = isolated_git_environment({
             "PATH": os.environ.get("PATH", ""),
             "HOME": str(home),
             "TMPDIR": str(scratch),
             "PYTHONPATH": str(REPO_ROOT),
-        }
+        })
 
         repo = tmp / "repo"
-        repo.mkdir()
-        _git(repo, "init", "-q", "-b", "main")
+        env = init_disposable_repository(
+            repo, initial_branch="main", environment=base_env
+        )
         (repo / "mod.py").write_text("VALUE = 0\n", encoding="utf-8")
-        _git(repo, "add", "mod.py")
-        _git(repo, "commit", "-qm", "base M0")
-        m0 = _git(repo, "rev-parse", "HEAD")
-        _git(repo, "update-ref", "refs/remotes/origin/main", m0)
+        _git(repo, env, "add", "mod.py")
+        _git(repo, env, "commit", "-qm", "base M0")
+        m0 = _git(repo, env, "rev-parse", "HEAD")
+        _git(repo, env, "update-ref", "refs/remotes/origin/main", m0)
 
-        _git(repo, "checkout", "-qb", "issue-2137-control")
+        _git(repo, env, "checkout", "-qb", "issue-2137-control")
         (repo / "mod.py").write_text("VALUE = 1\n", encoding="utf-8")
-        _git(repo, "add", "mod.py")
-        _git(repo, "commit", "-qm", "commit C1")
-        c1 = _git(repo, "rev-parse", "HEAD")
+        _git(repo, env, "add", "mod.py")
+        _git(repo, env, "commit", "-qm", "commit C1")
+        c1 = _git(repo, env, "rev-parse", "HEAD")
 
         (repo / "mod.py").write_text("VALUE = 2\n", encoding="utf-8")
-        _git(repo, "add", "mod.py")
-        _git(repo, "commit", "-qm", "commit C2")
-        c2 = _git(repo, "rev-parse", "HEAD")
+        _git(repo, env, "add", "mod.py")
+        _git(repo, env, "commit", "-qm", "commit C2")
+        c2 = _git(repo, env, "rev-parse", "HEAD")
 
         brain = tmp / "agy-brain"
         conv_id = "21370000-1111-4222-8333-444444442137"
@@ -230,7 +225,12 @@ def main() -> int:
         write_res = subprocess.run(cmd, cwd=repo, env=env, capture_output=True, text=True, check=False)
         if write_res.returncode != 0:
             emitted = list(out_dir.glob("*.json")) if out_dir.exists() else []
-            if not emitted and "delta" in (write_res.stdout + write_res.stderr).lower():
+            if (
+                write_res.returncode == 1
+                and not emitted
+                and "refuses scope=full on a delta (--since) review base" in write_res.stderr
+                and c1 in write_res.stderr
+            ):
                 print("CM_DELTA_BASE: BAD")
                 return 1
             print("CM_DELTA_BASE: UNKNOWN")
@@ -259,8 +259,9 @@ def main() -> int:
         if val_res.returncode == 0 and enrol_res.returncode == 10:
             print("CM_DELTA_BASE: GOOD")
             return 0
-        print("CM_DELTA_BASE: BAD")
-        return 1
+        # A write that succeeded and emitted a receipt must never be credited as a write-time refusal.
+        print("CM_DELTA_BASE: UNKNOWN")
+        return 2
 
 
 if __name__ == "__main__":

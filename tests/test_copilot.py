@@ -440,6 +440,8 @@ def test_gateway_identity_refuses_duplicate_request_id():
 def review_run(repo, tmp_path, fake_gateway, gateway_child):
     if shutil.which("git") is None:
         pytest.skip("review binding requires git")
+    subprocess.run(["git", "-C", str(repo), "branch", "-M", "main"], check=True)
+    subprocess.run(["git", "-C", str(repo), "checkout", "-qb", "fixture"], check=True)
     (repo / "source.py").write_text("answer = 43\n")
     subprocess.run(["git", "-C", str(repo), "commit", "-qam", "change"], check=True)
     fake_gateway["answer"] = "## Findings\n\nNone - no defects found."
@@ -495,12 +497,38 @@ def test_actual_launcher_output_feeds_receipt_writer_and_validator(review_run):
     assert receipt["reviewer"] == "claude/actual-upstream"
     assert receipt["reviewer_evidence"]["kind"] == "gateway_log"
     assert receipt["reviewed_artifact"]["method"] == "read-only-snapshot"
+    assert receipt["reviewed_artifact"]["review_delta"] is False
     checked = subprocess.run(
         [sys.executable, str(e["root"] / "scripts/counter-model-receipt.py"),
          "validate", "--required", "--dir", str(receipts)],
         cwd=e["repo"], env=e["env"], text=True, capture_output=True,
     )
     assert checked.returncode == 0, checked.stderr + checked.stdout
+
+    # Second commit on branch `fixture` reviewed against HEAD^ is a delta base and is refused for scope=full (#2137).
+    (e["repo"] / "source.py").write_text("answer = 44\n")
+    subprocess.run(["git", "-C", str(e["repo"]), "commit", "-qam", "delta change"], check=True)
+    delta_packet_path = e["tmp"] / "review-delta.packet"
+    delta_launch = subprocess.run(
+        [sys.executable, str(COPILOT_RUN), "code-review", "--model", "requested-alias",
+         "--root", str(e["repo"]), "--base", "HEAD^", "--output", str(delta_packet_path)],
+        input="Inspect the delta change", text=True, capture_output=True, env=e["env"],
+    )
+    assert delta_launch.returncode == 0, delta_launch.stderr
+    delta_packet = json.loads(delta_packet_path.read_text())
+    assert delta_packet["reviewed_artifact"]["review_delta"] is True
+    delta_receipts = e["tmp"] / "delta-receipts"
+    delta_cmd = [
+        arg if arg != str(e["output"]) else str(delta_packet_path)
+        for arg in writer_command(e)
+    ]
+    delta_cmd[delta_cmd.index("--dir") + 1] = str(delta_receipts)
+    delta_write = subprocess.run(
+        delta_cmd, cwd=e["repo"], env=e["env"], text=True, capture_output=True,
+    )
+    assert delta_write.returncode != 0, delta_write.stdout
+    assert "refuses scope=full on a delta" in delta_write.stderr
+    assert not delta_receipts.exists() or list(delta_receipts.glob("*.json")) == []
 
 
 @pytest.mark.parametrize("case", ["missing-evidence", "foreign-request", "response-mismatch", "forged-snapshot",

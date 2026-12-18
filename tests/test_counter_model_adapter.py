@@ -288,7 +288,13 @@ def test_claude_and_codex_receipts_match_committed_pre_extraction_goldens_byte_f
     assert res.returncode == 0, res.stdout + res.stderr
     receipt, = after_dir.glob("*.json")
     after_bytes = receipt.read_bytes()
-    assert after_bytes == expected_bytes
+    if scenario.endswith("-ran"):
+        after_obj = json.loads(after_bytes.decode("utf-8"))
+        assert after_obj["reviewed_artifact"].pop("review_delta") is False
+        comparable_bytes = (json.dumps(after_obj, indent=2, sort_keys=True) + "\n").encode("utf-8")
+        assert comparable_bytes == expected_bytes
+    else:
+        assert after_bytes == expected_bytes
 
     validated = subprocess.run(
         [sys.executable, str(SCRIPT), "validate", "--dir", str(after_dir)],
