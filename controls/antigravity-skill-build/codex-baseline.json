@@ -1765,11 +1765,11 @@
         420
       ],
       "candidate": [
-        "affb5f3c4f8fc700c869659e82828f24b3844e647efbc9931f93f38804190ac6",
+        "11fdcd685a935a8d965dba9a89368d3be2d92196a054f651c8769f210a4ad722",
         420
       ],
-      "source_commit": "1cca98cc8940d5af97a50d99485ec5eb6b2ddb17",
-      "reason": "Approved #2137 delta review-base scope=full refusal and live merge-base verification in scripts/counter-model-receipt.py; checksum rows derive from the same Make build."
+      "source_commit": "5bf2a54770eabab13328e79804285d2d7a31c357",
+      "reason": "Approved #2137 delta review-base scope=full refusal and fail-closed live merge-base/patch verification in scripts/counter-model-receipt.py; checksum rows derive from the same Make build."
     },
     "flow-auto/scripts/codex-child-env.sh": {
       "baseline": null,
@@ -1819,11 +1819,11 @@
         493
       ],
       "candidate": [
-        "cb6c7f570365ab1d464d1a2464403543eab9d2967d58fc14eda6abd0817a7e26",
+        "f7336795ae688246276808e64a84c36f61c616afdd9de0ad30999eac403dd4ed",
         493
       ],
-      "source_commit": "1cca98cc8940d5af97a50d99485ec5eb6b2ddb17",
-      "reason": "Approved #2137 delta review-base scope=full refusal and live merge-base verification in scripts/counter-model-receipt.py; checksum rows derive from the same Make build."
+      "source_commit": "5bf2a54770eabab13328e79804285d2d7a31c357",
+      "reason": "Approved #2137 delta review-base scope=full refusal and fail-closed live merge-base/patch verification in scripts/counter-model-receipt.py; checksum rows derive from the same Make build."
     },
     "flow-auto/scripts/flow-driver-capability.sh": {
       "baseline": [
@@ -2020,11 +2020,11 @@
         420
       ],
       "candidate": [
-        "90053b549218a9be537940d4d60e75a9384007e4870ee31052cfceb7516276f9",
+        "7adc2779a242e25645fb929fa252c5c59a1b708eebf8f86517822e5162754095",
         420
       ],
-      "source_commit": "1cca98cc8940d5af97a50d99485ec5eb6b2ddb17",
-      "reason": "Approved #2137 delta review-base scope=full refusal and live merge-base verification in scripts/counter-model-receipt.py; checksum rows derive from the same Make build."
+      "source_commit": "5bf2a54770eabab13328e79804285d2d7a31c357",
+      "reason": "Approved #2137 delta review-base scope=full refusal and fail-closed live merge-base/patch verification in scripts/counter-model-receipt.py; checksum rows derive from the same Make build."
     },
     "flow-check/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -2041,11 +2041,11 @@
         493
       ],
       "candidate": [
-        "cb6c7f570365ab1d464d1a2464403543eab9d2967d58fc14eda6abd0817a7e26",
+        "f7336795ae688246276808e64a84c36f61c616afdd9de0ad30999eac403dd4ed",
         493
       ],
-      "source_commit": "1cca98cc8940d5af97a50d99485ec5eb6b2ddb17",
-      "reason": "Approved #2137 delta review-base scope=full refusal and live merge-base verification in scripts/counter-model-receipt.py; checksum rows derive from the same Make build."
+      "source_commit": "5bf2a54770eabab13328e79804285d2d7a31c357",
+      "reason": "Approved #2137 delta review-base scope=full refusal and fail-closed live merge-base/patch verification in scripts/counter-model-receipt.py; checksum rows derive from the same Make build."
     },
     "flow-check/scripts/flow-finish-gate.sh": {
       "baseline": [
@@ -2275,11 +2275,11 @@
         420
       ],
       "candidate": [
-        "aa243286cfacfa8fc5d8af4effb33c5262e8006894722425f9d7272b4eb45706",
+        "d924b5eafbe70f4018254ff0b3100969536a53306273ebe31f34ffe8ee80a5e5",
         420
       ],
-      "source_commit": "1cca98cc8940d5af97a50d99485ec5eb6b2ddb17",
-      "reason": "Approved #2137 delta review-base scope=full refusal and live merge-base verification in scripts/counter-model-receipt.py; checksum rows derive from the same Make build."
+      "source_commit": "5bf2a54770eabab13328e79804285d2d7a31c357",
+      "reason": "Approved #2137 delta review-base scope=full refusal and fail-closed live merge-base/patch verification in scripts/counter-model-receipt.py; checksum rows derive from the same Make build."
     },
     "flow-doctor/scripts/agy-run.py": {
       "baseline": null,
@@ -2311,11 +2311,11 @@
     "flow-doctor/scripts/counter-model-receipt.py": {
       "baseline": null,
       "candidate": [
-        "cb6c7f570365ab1d464d1a2464403543eab9d2967d58fc14eda6abd0817a7e26",
+        "f7336795ae688246276808e64a84c36f61c616afdd9de0ad30999eac403dd4ed",
         493
       ],
-      "source_commit": "1cca98cc8940d5af97a50d99485ec5eb6b2ddb17",
-      "reason": "Approved #2137 delta review-base scope=full refusal and live merge-base verification in scripts/counter-model-receipt.py; checksum rows derive from the same Make build."
+      "source_commit": "5bf2a54770eabab13328e79804285d2d7a31c357",
+      "reason": "Approved #2137 delta review-base scope=full refusal and fail-closed live merge-base/patch verification in scripts/counter-model-receipt.py; checksum rows derive from the same Make build."
     },
     "flow-doctor/scripts/flow-helpers-install.sh": {
       "baseline": [
@@ -2491,11 +2491,11 @@
         420
       ],
       "candidate": [
-        "fef5633a5e92b08270355927a1383d48b1d2ec91686d8c117c27761c299e5e9d",
+        "31acaa5239997756cfcc73556cf69c2f804b11ba9a0a48feca5366e33ecb746f",
         420
       ],
-      "source_commit": "1cca98cc8940d5af97a50d99485ec5eb6b2ddb17",
-      "reason": "Approved #2137 delta review-base scope=full refusal and live merge-base verification in scripts/counter-model-receipt.py; checksum rows derive from the same Make build."
+      "source_commit": "5bf2a54770eabab13328e79804285d2d7a31c357",
+      "reason": "Approved #2137 delta review-base scope=full refusal and fail-closed live merge-base/patch verification in scripts/counter-model-receipt.py; checksum rows derive from the same Make build."
     },
     "flow-finish/scripts/codex-skill-sync.py": {
       "baseline": [
@@ -2524,11 +2524,11 @@
         493
       ],
       "candidate": [
-        "cb6c7f570365ab1d464d1a2464403543eab9d2967d58fc14eda6abd0817a7e26",
+        "f7336795ae688246276808e64a84c36f61c616afdd9de0ad30999eac403dd4ed",
         493
       ],
-      "source_commit": "1cca98cc8940d5af97a50d99485ec5eb6b2ddb17",
-      "reason": "Approved #2137 delta review-base scope=full refusal and live merge-base verification in scripts/counter-model-receipt.py; checksum rows derive from the same Make build."
+      "source_commit": "5bf2a54770eabab13328e79804285d2d7a31c357",
+      "reason": "Approved #2137 delta review-base scope=full refusal and fail-closed live merge-base/patch verification in scripts/counter-model-receipt.py; checksum rows derive from the same Make build."
     },
     "flow-finish/scripts/flow-finish-gate.sh": {
       "baseline": [
@@ -2644,11 +2644,11 @@
         420
       ],
       "candidate": [
-        "42408192b3c1487da709035844825c2d55406529b78db4f55b5410caca0f6268",
+        "2b1015d32830e92fad3fa7fc7705d34157fb8cc13e6b6c0b5c834d7125b0db1e",
         420
       ],
-      "source_commit": "1cca98cc8940d5af97a50d99485ec5eb6b2ddb17",
-      "reason": "Approved #2137 delta review-base scope=full refusal and live merge-base verification in scripts/counter-model-receipt.py; checksum rows derive from the same Make build."
+      "source_commit": "5bf2a54770eabab13328e79804285d2d7a31c357",
+      "reason": "Approved #2137 delta review-base scope=full refusal and fail-closed live merge-base/patch verification in scripts/counter-model-receipt.py; checksum rows derive from the same Make build."
     },
     "flow-merge/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -2665,11 +2665,11 @@
         493
       ],
       "candidate": [
-        "cb6c7f570365ab1d464d1a2464403543eab9d2967d58fc14eda6abd0817a7e26",
+        "f7336795ae688246276808e64a84c36f61c616afdd9de0ad30999eac403dd4ed",
         493
       ],
-      "source_commit": "1cca98cc8940d5af97a50d99485ec5eb6b2ddb17",
-      "reason": "Approved #2137 delta review-base scope=full refusal and live merge-base verification in scripts/counter-model-receipt.py; checksum rows derive from the same Make build."
+      "source_commit": "5bf2a54770eabab13328e79804285d2d7a31c357",
+      "reason": "Approved #2137 delta review-base scope=full refusal and fail-closed live merge-base/patch verification in scripts/counter-model-receipt.py; checksum rows derive from the same Make build."
     },
     "flow-merge/scripts/flow-finish-gate.sh": {
       "baseline": [
@@ -2932,11 +2932,11 @@
         420
       ],
       "candidate": [
-        "ef906ec566c2e2ae285f502aa465c8cdffe84c4bbb9a62e4896c0f4d0b03474a",
+        "ef81f459f3595cac910981a5ef64637dedc3141a1bca609ece0286154ff0b99a",
         420
       ],
-      "source_commit": "1cca98cc8940d5af97a50d99485ec5eb6b2ddb17",
-      "reason": "Approved #2137 delta review-base scope=full refusal and live merge-base verification in scripts/counter-model-receipt.py; checksum rows derive from the same Make build."
+      "source_commit": "5bf2a54770eabab13328e79804285d2d7a31c357",
+      "reason": "Approved #2137 delta review-base scope=full refusal and fail-closed live merge-base/patch verification in scripts/counter-model-receipt.py; checksum rows derive from the same Make build."
     },
     "flow-repair/scripts/agy-run.py": {
       "baseline": null,
@@ -2986,11 +2986,11 @@
     "flow-repair/scripts/counter-model-receipt.py": {
       "baseline": null,
       "candidate": [
-        "cb6c7f570365ab1d464d1a2464403543eab9d2967d58fc14eda6abd0817a7e26",
+        "f7336795ae688246276808e64a84c36f61c616afdd9de0ad30999eac403dd4ed",
         493
       ],
-      "source_commit": "1cca98cc8940d5af97a50d99485ec5eb6b2ddb17",
-      "reason": "Approved #2137 delta review-base scope=full refusal and live merge-base verification in scripts/counter-model-receipt.py; checksum rows derive from the same Make build."
+      "source_commit": "5bf2a54770eabab13328e79804285d2d7a31c357",
+      "reason": "Approved #2137 delta review-base scope=full refusal and fail-closed live merge-base/patch verification in scripts/counter-model-receipt.py; checksum rows derive from the same Make build."
     },
     "flow-repair/scripts/flow-helpers-install.sh": {
       "baseline": [
@@ -3292,11 +3292,11 @@
         420
       ],
       "candidate": [
-        "db39a8d093d1d77c2d6b1033d8ed15409f9ae15d417514955306ef6834c37597",
+        "e78ecc91cb11efa3f758344cbece1dcbeff2e664f091e0168a22bfd2a6715bc2",
         420
       ],
-      "source_commit": "1cca98cc8940d5af97a50d99485ec5eb6b2ddb17",
-      "reason": "Approved #2137 delta review-base scope=full refusal and live merge-base verification in scripts/counter-model-receipt.py; checksum rows derive from the same Make build."
+      "source_commit": "5bf2a54770eabab13328e79804285d2d7a31c357",
+      "reason": "Approved #2137 delta review-base scope=full refusal and fail-closed live merge-base/patch verification in scripts/counter-model-receipt.py; checksum rows derive from the same Make build."
     },
     "monthly-create/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -3310,11 +3310,11 @@
     "monthly-create/scripts/counter-model-receipt.py": {
       "baseline": null,
       "candidate": [
-        "cb6c7f570365ab1d464d1a2464403543eab9d2967d58fc14eda6abd0817a7e26",
+        "f7336795ae688246276808e64a84c36f61c616afdd9de0ad30999eac403dd4ed",
         493
       ],
-      "source_commit": "1cca98cc8940d5af97a50d99485ec5eb6b2ddb17",
-      "reason": "Approved #2137 delta review-base scope=full refusal and live merge-base verification in scripts/counter-model-receipt.py; checksum rows derive from the same Make build."
+      "source_commit": "5bf2a54770eabab13328e79804285d2d7a31c357",
+      "reason": "Approved #2137 delta review-base scope=full refusal and fail-closed live merge-base/patch verification in scripts/counter-model-receipt.py; checksum rows derive from the same Make build."
     },
     "monthly-create/scripts/review-yield-report.py": {
       "baseline": [
