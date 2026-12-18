@@ -2452,7 +2452,29 @@ def gateway_claim(receipt: dict) -> bool:
           and receipt["reviewed_artifact"].get("method") == "read-only-snapshot")
 
 
-REVIEW_DELTA_REQUIRED_FROM = "2026-12-17T00:00:00Z"
+_MODERN_ARTIFACT_BINDING_KEYS = frozenset({
+    "review_delta",
+    "target_head",
+    "base_sha",
+    "merge_base",
+    "patch_sha256",
+    "method",
+    "report_record",
+    "snapshot_sha256",
+    "plan_record_move",
+    "default_ref",
+})
+_CONVENTIONAL_DEFAULT_BRANCHES = ("main", "master", "develop", "trunk")
+
+
+def _offline_git_env() -> dict[str, str]:
+    return {
+        **os.environ,
+        "GIT_NO_LAZY_FETCH": "1",
+        "GIT_ALLOW_PROTOCOL": "",
+        "GIT_TERMINAL_PROMPT": "0",
+        "GIT_OPTIONAL_LOCKS": "0",
+    }
 
 
 def _delta_scope_problems(receipt: dict) -> list[str]:
@@ -2475,8 +2497,9 @@ def _delta_scope_problems(receipt: dict) -> list[str]:
 def _git_is_repo(cwd: Path) -> bool:
     try:
         res = subprocess.run(
-            ["git", "rev-parse", "--git-dir"],
+            ["git", "-c", "protocol.allow=never", "rev-parse", "--git-dir"],
             cwd=cwd,
+            env=_offline_git_env(),
             capture_output=True,
             text=True,
             timeout=10,
@@ -2490,8 +2513,9 @@ def _git_is_repo(cwd: Path) -> bool:
 def _git_commit_exists(cwd: Path, sha: str) -> bool:
     try:
         res = subprocess.run(
-            ["git", "rev-parse", "--verify", "--quiet", f"{sha}^{{commit}}"],
+            ["git", "-c", "protocol.allow=never", "rev-parse", "--verify", "--quiet", f"{sha}^{{commit}}"],
             cwd=cwd,
+            env=_offline_git_env(),
             capture_output=True,
             text=True,
             timeout=10,
@@ -2505,7 +2529,16 @@ def _git_commit_exists(cwd: Path, sha: str) -> bool:
 def _resolve_receipt_repo_root(path: Path) -> Path | None:
     try:
         res = subprocess.run(
-            ["git", "-C", str(path.resolve().parent), "rev-parse", "--show-toplevel"],
+            [
+                "git",
+                "-c",
+                "protocol.allow=never",
+                "-C",
+                str(path.resolve().parent),
+                "rev-parse",
+                "--show-toplevel",
+            ],
+            env=_offline_git_env(),
             capture_output=True,
             text=True,
             timeout=10,
@@ -2518,13 +2551,24 @@ def _resolve_receipt_repo_root(path: Path) -> Path | None:
     return None
 
 
-def _canonical_git_diff(merge_base: str, target: str, *, cwd: Path | None = None) -> bytes:
+def _canonical_git_diff(
+    merge_base: str, target: str, *, cwd: Path | None = None, offline: bool = False
+) -> bytes:
     """Fixed presentation flags keep the review patch independent of host git config."""
     return subprocess.check_output(
         [
             "git",
             "-c",
             "core.quotePath=true",
+            "-c",
+            "diff.noprefix=false",
+            "-c",
+            "diff.mnemonicPrefix=false",
+            "-c",
+            "diff.indentHeuristic=true",
+            "-c",
+            "diff.suppressBlankEmpty=false",
+            *(["-c", "protocol.allow=never"] if offline else []),
             "diff",
             "--no-ext-diff",
             "--no-textconv",
@@ -2533,6 +2577,8 @@ def _canonical_git_diff(merge_base: str, target: str, *, cwd: Path | None = None
             "--no-relative",
             "--ignore-submodules=none",
             "--submodule=short",
+            "--unified=3",
+            "--diff-algorithm=myers",
             "--src-prefix=a/",
             "--dst-prefix=b/",
             "--binary",
@@ -2541,15 +2587,21 @@ def _canonical_git_diff(merge_base: str, target: str, *, cwd: Path | None = None
             "--",
         ],
         cwd=cwd,
+        env=_offline_git_env() if offline else None,
         stderr=subprocess.PIPE,
     )
 
 
-def _schema5_artifact_identity_problems(receipt: dict) -> list[str]:
-    """Require complete 40-hex artifact identities on schema-5 ran receipts across all gates."""
-    if receipt.get("schema") != SCHEMA_ADAPTERS:
-        return []
+def _artifact_identity_problems(receipt: dict) -> list[str]:
+    """Pin modern artifact bindings to schema 5 and require complete identities (#2137)."""
     artifact = receipt.get("reviewed_artifact")
+    has_modern_keys = isinstance(artifact, dict) and bool(set(artifact) & _MODERN_ARTIFACT_BINDING_KEYS)
+    if receipt.get("schema") != SCHEMA_ADAPTERS:
+        if has_modern_keys:
+            return [
+                f"required review: modern reviewed_artifact binding fields require schema {SCHEMA_ADAPTERS}"
+            ]
+        return []
     if not isinstance(artifact, dict):
         return ["required review: schema-5 receipt requires reviewed_artifact object"]
     for key in ("target_head", "base_sha", "merge_base"):
@@ -2561,17 +2613,13 @@ def _schema5_artifact_identity_problems(receipt: dict) -> list[str]:
     patch_sha = artifact.get("patch_sha256")
     if not (isinstance(patch_sha, str) and re.fullmatch(r"[0-9a-f]{64}", patch_sha)):
         return ["required review: reviewed_artifact requires 64-hex patch_sha256"]
-    recorded_at = receipt.get("recorded_at")
-    if (
-        receipt.get("scope") == "full"
-        and "review_delta" not in artifact
-        and isinstance(recorded_at, str)
-        and recorded_at >= REVIEW_DELTA_REQUIRED_FROM
-    ):
-        return [
-            f"required review: schema-5 full-scope receipt recorded at or after "
-            f"{REVIEW_DELTA_REQUIRED_FROM} requires boolean reviewed_artifact.review_delta"
-        ]
+    if "default_ref" in artifact:
+        dref = artifact.get("default_ref")
+        if not (
+            isinstance(dref, str)
+            and (dref.startswith("refs/remotes/origin/") or dref.startswith("refs/heads/"))
+        ):
+            return ["required review: reviewed_artifact.default_ref must name a git branch ref"]
     return []
 
 
@@ -2598,14 +2646,10 @@ def _live_delta_scope_problems(receipt: dict, *, repo_root: Path | None = None) 
     has_delta_field = "review_delta" in artifact
     cwd = repo_root if repo_root is not None else Path.cwd()
     if not has_delta_field:
-        # Pre-#2137 historical static fixtures omit review_delta and reference synthetic base SHAs;
-        # enforce live verification if base_sha/merge_base resolves in the checkout (catching
-        # backdated receipts whose review_delta was deleted).
-        if not (
-            _git_is_repo(cwd)
-            and _git_commit_exists(cwd, target_head)
-            and (_git_commit_exists(cwd, base_sha) or _git_commit_exists(cwd, merge_base))
-        ):
+        # Offline shape/policy validation of historical squashed receipts whose target_head is
+        # absent from the local repository remains compatible; any reachable target_head (including
+        # every receipt judged by evaluate_enrolment) must prove its live Git base and diff history.
+        if not (_git_is_repo(cwd) and _git_commit_exists(cwd, target_head)):
             return []
     if not _git_is_repo(cwd):
         return [
@@ -2618,8 +2662,9 @@ def _live_delta_scope_problems(receipt: dict, *, repo_root: Path | None = None) 
                 f"{label} {sha} is unavailable in git history"
             ]
     mb_res = subprocess.run(
-        ["git", "merge-base", base_sha, target_head],
+        ["git", "-c", "protocol.allow=never", "merge-base", base_sha, target_head],
         cwd=cwd,
+        env=_offline_git_env(),
         capture_output=True,
         text=True,
         timeout=10,
@@ -2637,7 +2682,7 @@ def _live_delta_scope_problems(receipt: dict, *, repo_root: Path | None = None) 
         ]
     if isinstance(patch_sha256, str) and re.fullmatch(r"[0-9a-f]{64}", patch_sha256):
         try:
-            derived_patch = _canonical_git_diff(derived_mb, target_head, cwd=cwd)
+            derived_patch = _canonical_git_diff(derived_mb, target_head, cwd=cwd, offline=True)
         except (OSError, subprocess.SubprocessError):
             return [
                 f"required review: cannot compute canonical diff({derived_mb}, {target_head})"
@@ -2646,8 +2691,11 @@ def _live_delta_scope_problems(receipt: dict, *, repo_root: Path | None = None) 
             return [
                 f"required review: recorded patch_sha256 disagrees with canonical diff({derived_mb}, {target_head})"
             ]
+    verified_default = artifact.get("default_ref") if isinstance(artifact.get("default_ref"), str) else None
     try:
-        default_mb = _default_branch_merge_base(target_head, cwd=cwd)
+        default_mb = _default_branch_merge_base(
+            target_head, cwd=cwd, verified_default_ref=verified_default, offline=True
+        )
     except EvidenceUnknown as exc:
         return [f"required review: {exc}"]
     actual_delta = derived_mb != default_mb
@@ -2677,7 +2725,7 @@ def required_review_problems(receipt: dict, *, repo_root: Path | None = None) ->
     delta_problems = _delta_scope_problems(receipt)
     if delta_problems:
         return delta_problems
-    identity_problems = _schema5_artifact_identity_problems(receipt)
+    identity_problems = _artifact_identity_problems(receipt)
     if identity_problems:
         return identity_problems
     live_delta_problems = _live_delta_scope_problems(receipt, repo_root=repo_root)
@@ -2719,15 +2767,44 @@ def required_review_problems(receipt: dict, *, repo_root: Path | None = None) ->
 def cmd_review_tree(args: argparse.Namespace) -> int:
     try:
         state = review_tree_state()
+        default_ref: str | None = getattr(args, "default_ref", None)
+        if default_ref is not None:
+            default_ref = default_ref.strip()
+            if not (
+                default_ref.startswith("refs/remotes/origin/")
+                or default_ref.startswith("refs/heads/")
+            ):
+                raise EvidenceUnknown(
+                    "--default-ref must name a branch under refs/remotes/origin/ or refs/heads/"
+                )
+            if not _git_commit_exists(
+                Path.cwd(),
+                subprocess.check_output(
+                    ["git", "rev-parse", "--verify", "--quiet", f"{default_ref}^{{commit}}"],
+                    stderr=subprocess.PIPE,
+                    text=True,
+                ).strip(),
+            ):
+                raise EvidenceUnknown(f"--default-ref {default_ref} does not resolve to a commit")
         if args.before:
             initial = json.loads(args.before.read_text(encoding="utf-8"))
+            prior_default = initial.get("default_ref")
+            if prior_default is not None and default_ref is not None and prior_default != default_ref:
+                raise EvidenceRefused(
+                    f"review-tree default_ref changed during review ({prior_default} -> {default_ref})"
+                )
+            effective_default = default_ref if default_ref is not None else prior_default
             observation = {"version": 1, "before": initial["before"], "after": state,
                            "measurements": measured_review_labels(
                                args.scope, args.network,
                                args.exec_log.read_bytes().decode("utf-8") if args.exec_log else None)}
+            if effective_default is not None:
+                observation["default_ref"] = effective_default
             problems = review_tree_problems(observation, require_clean=False)
         else:
             observation, problems = {"version": 1, "before": state}, []
+            if default_ref is not None:
+                observation["default_ref"] = default_ref
         encoded = json.dumps(observation, indent=2) + "\n"
         if args.output:
             args.output.write_text(encoded, encoding="utf-8")
@@ -2768,38 +2845,61 @@ def _resolve_local_origin_path(url: str, cwd: Path | None) -> Path | None:
         return None
 
 
-def _default_branch_merge_base(target: str, *, cwd: Path | None = None) -> str:
+def _default_branch_merge_base(
+    target: str,
+    *,
+    cwd: Path | None = None,
+    verified_default_ref: str | None = None,
+    offline: bool = False,
+) -> str:
     """Resolve merge-base(<default-branch>, target) for delta-base detection (#2137)."""
+    base_git_env = _offline_git_env() if offline else None
 
-    def _run_git(*argv: str) -> subprocess.CompletedProcess[str]:
+    def _run_git(*argv: str, allow_file_protocol: bool = False) -> subprocess.CompletedProcess[str]:
+        if allow_file_protocol:
+            cmd = ["git", "-c", "protocol.allow=never", "-c", "protocol.file.allow=always", *argv]
+            env = {**_offline_git_env(), "GIT_ALLOW_PROTOCOL": "file"}
+        elif offline:
+            cmd = ["git", "-c", "protocol.allow=never", *argv]
+            env = base_git_env
+        else:
+            cmd = ["git", *argv]
+            env = None
         return subprocess.run(
-            ["git", *argv],
+            cmd,
             cwd=cwd,
+            env=env,
             capture_output=True,
             text=True,
             timeout=10,
             check=False,
         )
 
+    default_ref: str | None = None
+    if verified_default_ref is not None:
+        vref = verified_default_ref.strip()
+        if not (vref.startswith("refs/remotes/origin/") or vref.startswith("refs/heads/")):
+            raise EvidenceUnknown(f"verified default-branch ref {vref!r} is not a branch reference")
+        vcheck = _run_git("rev-parse", "--verify", "--quiet", f"{vref}^{{commit}}")
+        if vcheck.returncode != 0:
+            raise EvidenceUnknown(f"verified default-branch ref {vref} does not resolve to a commit")
+        default_ref = vref
+
     sym = _run_git("symbolic-ref", "--quiet", "refs/remotes/origin/HEAD")
     if sym.returncode not in (0, 1):
         raise EvidenceUnknown("default-branch symbolic-ref could not be read")
     sym_ref = sym.stdout.strip() if sym.returncode == 0 and sym.stdout.strip() else None
 
-    default_ref: str | None = None
     url_res = _run_git("config", "--get", "remote.origin.url")
     local_origin = _resolve_local_origin_path(url_res.stdout, cwd) if url_res.returncode == 0 else None
-    if local_origin is not None:
+    if default_ref is None and local_origin is not None:
         try:
             ls_res = _run_git(
-                "-c",
-                "protocol.allow=never",
-                "-c",
-                "protocol.file.allow=always",
                 "ls-remote",
                 "--symref",
                 local_origin.as_uri(),
                 "HEAD",
+                allow_file_protocol=True,
             )
         except subprocess.SubprocessError as exc:
             raise EvidenceUnknown("local origin default-branch probe timed out or failed") from exc
@@ -2832,6 +2932,14 @@ def _default_branch_merge_base(target: str, *, cwd: Path | None = None) -> str:
         default_ref = adv_ref
 
     if default_ref is None:
+        remote_refs_res = _run_git("for-each-ref", "--format=%(refname)", "refs/remotes/origin")
+        if remote_refs_res.returncode != 0:
+            raise EvidenceUnknown("remote default-branch references could not be read")
+        remote_refs = [
+            r.strip()
+            for r in remote_refs_res.stdout.splitlines()
+            if r.strip() and r.strip() != "refs/remotes/origin/HEAD"
+        ]
         if sym_ref is not None:
             if not sym_ref.startswith("refs/remotes/origin/"):
                 raise EvidenceUnknown(
@@ -2844,16 +2952,27 @@ def _default_branch_merge_base(target: str, *, cwd: Path | None = None) -> str:
                     f"default-branch symbolic-ref refs/remotes/origin/HEAD -> {sym_ref} "
                     "does not resolve to a commit"
                 )
+            conv_remote = [
+                f"refs/remotes/origin/{name}"
+                for name in _CONVENTIONAL_DEFAULT_BRANCHES
+                if f"refs/remotes/origin/{name}" in remote_refs
+            ]
+            if url_res.returncode == 0 and local_origin is None and len(conv_remote) > 1:
+                sym_mb = _run_git("merge-base", sym_ref, target)
+                for other in conv_remote:
+                    if other == sym_ref:
+                        continue
+                    other_mb = _run_git("merge-base", other, target)
+                    if sym_mb.returncode != 0 or other_mb.returncode != 0 or (
+                        sym_mb.stdout.strip() != other_mb.stdout.strip()
+                    ):
+                        raise EvidenceUnknown(
+                            f"unverified refs/remotes/origin/HEAD ({sym_ref}) conflicts with "
+                            f"competing conventional branch {other}; establish --default-ref "
+                            "during review preparation"
+                        )
             default_ref = sym_ref
         else:
-            remote_refs_res = _run_git("for-each-ref", "--format=%(refname)", "refs/remotes/origin")
-            if remote_refs_res.returncode != 0:
-                raise EvidenceUnknown("remote default-branch references could not be read")
-            remote_refs = [
-                r.strip()
-                for r in remote_refs_res.stdout.splitlines()
-                if r.strip() and r.strip() != "refs/remotes/origin/HEAD"
-            ]
             allowed_remote = {f"refs/remotes/origin/{name}" for name in _UNAMBIGUOUS_FALLBACK_BRANCHES}
             if remote_refs:
                 if len(remote_refs) == 1 and remote_refs[0] in allowed_remote:
@@ -2896,7 +3015,11 @@ def _default_branch_merge_base(target: str, *, cwd: Path | None = None) -> str:
 
 
 def _git_artifact(
-    base_ref: str, target_ref: str = "HEAD", *, require_default_branch: bool = True
+    base_ref: str,
+    target_ref: str = "HEAD",
+    *,
+    require_default_branch: bool = True,
+    verified_default_ref: str | None = None,
 ) -> tuple[dict, bytes]:
     def git(*argv: str) -> bytes:
         return subprocess.check_output(["git", *argv], stderr=subprocess.PIPE)
@@ -2906,7 +3029,9 @@ def _git_artifact(
     merge_base = git("merge-base", base, target).decode().strip()
     review_delta: bool | None = None
     if require_default_branch:
-        default_merge_base = _default_branch_merge_base(target)
+        default_merge_base = _default_branch_merge_base(
+            target, verified_default_ref=verified_default_ref
+        )
         review_delta = merge_base != default_merge_base
     patch = _canonical_git_diff(merge_base, target)
     binding: dict[str, object] = {
@@ -2917,6 +3042,8 @@ def _git_artifact(
     }
     if review_delta is not None:
         binding["review_delta"] = review_delta
+    if verified_default_ref is not None:
+        binding["default_ref"] = verified_default_ref
     return binding, patch
 
 
@@ -2965,7 +3092,14 @@ def _artifact_binding(args: argparse.Namespace, evidence: dict, records: list[di
     if evidence.get("kind") == "gateway_log":
         return _gateway_artifact_binding(args, evidence, records)
     observation = _read_review_tree(args)
-    binding, patch = _git_artifact(args.review_base, args.head or "HEAD")
+    verified_default = (
+        observation.get("default_ref")
+        if isinstance(observation, dict) and isinstance(observation.get("default_ref"), str)
+        else None
+    )
+    binding, patch = _git_artifact(
+        args.review_base, args.head or "HEAD", verified_default_ref=verified_default
+    )
     target = binding["target_head"]
     moved: list[str] = []
     # Earlier heads are looked at only when the evidence does not name the
@@ -3587,6 +3721,14 @@ def validate(
     # schema would skip them, so the claim itself pins the schema.
     if gateway_claim(receipt) and receipt.get("schema") != SCHEMA_ADAPTERS:
         bad.append(f"{source}: gateway evidence requires schema {SCHEMA_ADAPTERS}")
+    if (
+        isinstance(receipt.get("reviewed_artifact"), dict)
+        and (set(receipt["reviewed_artifact"]) & _MODERN_ARTIFACT_BINDING_KEYS)
+        and receipt.get("schema") != SCHEMA_ADAPTERS
+    ):
+        bad.append(
+            f"{source}: modern reviewed_artifact binding fields require schema {SCHEMA_ADAPTERS}"
+        )
     legacy = receipt.get("schema") == SCHEMA
     adapters = receipt.get("schema") == SCHEMA_ADAPTERS
     has_extra_reason = "extra_passes_reason" in receipt
@@ -5439,6 +5581,10 @@ def main(argv: list[str] | None = None) -> int:
     observe.add_argument("--scope", choices=SCOPES, default="unverified")
     observe.add_argument("--network", choices=NETWORKS, default="unverified")
     observe.add_argument("--exec-log", type=Path)
+    observe.add_argument(
+        "--default-ref",
+        help="verified default-branch reference established during review preparation",
+    )
     observe.set_defaults(func=cmd_review_tree)
 
     patch = sub.add_parser("review-patch", help="emit the exact committed review artifact on stdout")

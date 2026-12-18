@@ -365,6 +365,7 @@ steps:
           sleep 10
         done
         [ "$main_ok" = 1 ] || { echo "counter-model-enrolment: could not fetch main reference after 3 attempts - retry the pipeline"; exit 1; }
+        git symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main
       - bash scripts/flow-finish-gate.sh --enrolment-only --branch "$CI_COMMIT_SOURCE_BRANCH"
 
   negative-controls:

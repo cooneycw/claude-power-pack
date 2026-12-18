@@ -26,17 +26,24 @@ with tempfile.TemporaryDirectory(prefix="cm-required-case-") as tmp:
     (repo / "base").write_text("base\n")
     git("add", "base")
     git("commit", "-qm", "base")
+    base_sha = git("rev-parse", "HEAD").decode().strip()
+    git("update-ref", "refs/remotes/origin/main", base_sha)
     receipts = repo / "docs/measurements/counter-model"
     receipts.mkdir(parents=True)
     path = receipts / "receipt.json"
     if case.get("malformed"):
         path.write_bytes((Path(sys.argv[1]) / "receipt.json").read_bytes())
     else:
+        import hashlib
+
         receipt = json.loads((Path(sys.argv[1]) / "receipt.json").read_text())
-        receipt.update(branch="case-review", head=git("rev-parse", "HEAD").decode().strip())
+        receipt.update(branch="case-review", head=base_sha)
         if case.get("receipt_fixture"):
             artifact = receipt["reviewed_artifact"]
             artifact["target_head"] = receipt["head"]
+            artifact["base_sha"] = base_sha
+            artifact["merge_base"] = base_sha
+            artifact["patch_sha256"] = hashlib.sha256(b"").hexdigest()
             for when in ("before", "after"):
                 artifact["tree_observation"][when]["head"] = receipt["head"]
         path.write_text(json.dumps(receipt))
