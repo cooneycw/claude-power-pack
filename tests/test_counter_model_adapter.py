@@ -289,10 +289,12 @@ def test_claude_and_codex_receipts_match_committed_pre_extraction_goldens_byte_f
     receipt, = after_dir.glob("*.json")
     after_bytes = receipt.read_bytes()
     if scenario.endswith("-ran"):
-        after_obj = json.loads(after_bytes.decode("utf-8"))
-        assert after_obj["reviewed_artifact"].pop("review_delta") is False
-        comparable_bytes = (json.dumps(after_obj, indent=2, sort_keys=True) + "\n").encode("utf-8")
-        assert comparable_bytes == expected_bytes
+        after_raw = json.loads(after_bytes.decode("utf-8"))
+        assert after_raw["reviewed_artifact"]["review_delta"] is False
+        expected_obj = json.loads(expected_bytes.decode("utf-8"))
+        expected_obj["reviewed_artifact"]["review_delta"] = False
+        expected_with_delta = (json.dumps(expected_obj, indent=2, sort_keys=True) + "\n").encode("utf-8")
+        assert after_bytes == expected_with_delta
     else:
         assert after_bytes == expected_bytes
 
