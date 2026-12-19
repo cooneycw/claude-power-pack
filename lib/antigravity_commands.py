@@ -135,17 +135,35 @@ _APPROVED_OCCURRENCE_PATTERNS: dict[tuple[str, str], tuple[re.Pattern[str], ...]
         ),
     ),
     ("native-worktree", _RETIRED_NATIVE_WORKTREE): (
-        re.compile(r"(?i)\b(?:never|do not) call `EnterWorktree`"),
-        re.compile(r"enter\s+with `cd`, never\s+`EnterWorktree`"),
-        re.compile(r"outside the repo, `cd`-entered,\s+never\s+`EnterWorktree`"),
-        re.compile(r"cannot ride Claude Code's native\s+`EnterWorktree`(?:/`ExitWorktree`)? tools?"),
-        re.compile(r"native `EnterWorktree` tool's base dir is not\s+configurable"),
+        re.compile(r"Enter with `cd`;\s+never call `EnterWorktree`\."),
         re.compile(
-            r"(?:out-of-repo )?`EnterWorktree\(path=\.\.\.\)`(?:\s+outside the repo)?\s+triggers\s+"
-            r"an\s+(?:unsuppressable )?approval prompt"
+            r"NEVER call `EnterWorktree` - every lane enters with `cd <WT_PATH>` and cleanup\s+"
+            r"uses the git path\."
         ),
-        re.compile(r"native\s+`(?:EnterWorktree` fresh|ExitWorktree`) lane is retired"),
-        re.compile(r"`ExitWorktree` is\s+never involved"),
+        re.compile(r"`cd <WT_PATH>` \(bare, literal\)\. Do NOT call `EnterWorktree`\."),
+        re.compile(r"enter\s+with `cd`, never `EnterWorktree`, git cleanup at merge;"),
+        re.compile(
+            r"Worktrees are on the git lane \(issue #627: outside the repo, `cd`-entered, never\s+"
+            r"`EnterWorktree`\), so cleanup is ALWAYS the git path below - `ExitWorktree` is\s+"
+            r"never involved\."
+        ),
+        re.compile(
+            r"Because an\s+out-of-repo worktree cannot ride Claude Code's native `EnterWorktree` tool - its\s+"
+            r"base dir is not configurable, and an out-of-repo `EnterWorktree\(path=\.\.\.\)`\s+"
+            r"triggers an unsuppressable approval prompt \(ADR 0003\)"
+        ),
+        re.compile(
+            r"Because an out-of-repo worktree cannot ride Claude Code's native\s+"
+            r"`EnterWorktree`/`ExitWorktree` tools \(ADR 0003\), cleanup is ALWAYS the git path"
+        ),
+        re.compile(
+            r"the native `EnterWorktree` tool's base dir is not\s+configurable, and "
+            r"`EnterWorktree\(path=\.\.\.\)` outside the repo triggers an\s+"
+            r"approval prompt permission rules cannot suppress"
+        ),
+        re.compile(r"the native\s+`EnterWorktree` fresh lane is retired \(#440 superseded\)\."),
+        re.compile(r"The native\s+`ExitWorktree` lane is retired \(#440 superseded\); never call it\."),
+        re.compile(r"The native `ExitWorktree` lane is retired \(#440 superseded\)(?=\n|$)"),
     ),
     ("claude-tool-name", _FLOW_AUTO_CAPABILITY_TABLE): (
         re.compile(
@@ -168,6 +186,66 @@ _AGY_FLOW_RUNTIME_NOTE = (
     "alongside `ANTIGRAVITY_CONVERSATION_ID`, prefix `--harness auto` flow helpers (`flow-start-resolve.sh`, "
     "`flow-preflight.sh`, `flow-worktree-claim.sh`, `flow-plan-record.py`) with "
     "`env -u CLAUDE_CODE_SESSION_ID -u CODEX_THREAD_ID -u CLAUDE_PID`.\n\n"
+)
+
+_CPP_VERIFY_PY = (
+    "import pathlib, sys, tomllib; "
+    "r = pathlib.Path(sys.argv[1]); "
+    'req = ("pyproject.toml", "uv.lock", "lib/cicd/flow.py", "lib/security/__init__.py", '
+    '"scripts/codex-skill-sync.py"); '
+    "ok = all((r / p).is_file() for p in req) and "
+    'tomllib.loads((r / "pyproject.toml").read_text(encoding="utf-8")).get("project", {}).get("name") '
+    '== "claude-power-pack"; '
+    "raise SystemExit(0 if ok else 1)"
+)
+
+_CPP_RUNTIME_VERIFY_LOOP = (
+    'CPP_DIR=""\n'
+    'for dir in "$HOME/Projects/claude-power-pack" /opt/claude-power-pack "$HOME/.claude-power-pack"; do\n'
+    f"  if [ -d \"$dir\" ] && python3 -I -c '{_CPP_VERIFY_PY}' \"$dir\" 2>/dev/null; then\n"
+    '    CPP_DIR="$dir"\n'
+    "    break\n"
+    "  fi\n"
+    "done"
+)
+
+_CPP_VERIFIED_RESYNC_GUARD = (
+    f"{_CPP_RUNTIME_VERIFY_LOOP}\n"
+    'ACTIVE_ROOT="$(git rev-parse --show-toplevel 2>/dev/null || true)"\n'
+    'if [ -n "$CPP_DIR" ] && [ -n "$ACTIVE_ROOT" ] && [ -x "$CPP_DIR/scripts/codex-skill-resync.sh" ]; then\n'
+    '  ACTIVE_COMMON="$(git -C "$ACTIVE_ROOT" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)"\n'
+    '  CPP_COMMON="$(git -C "$CPP_DIR" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)"\n'
+    '  if [ -n "$ACTIVE_COMMON" ] && [ "$ACTIVE_COMMON" = "$CPP_COMMON" ] '
+    '&& [ -x "$ACTIVE_ROOT/scripts/codex-skill-sync.py" ]; then\n'
+    "    RESYNC_RC=0\n"
+    '    CODEX_SKILL_SYNC="$ACTIVE_ROOT/scripts/codex-skill-sync.py" '
+    'bash "$CPP_DIR/scripts/codex-skill-resync.sh" || RESYNC_RC=$?\n'
+    '    [[ "$RESYNC_RC" -eq 0 || "$RESYNC_RC" -eq 3 ]] || exit "$RESYNC_RC"\n'
+    "  fi\n"
+    "fi"
+)
+
+_CPP_UV_ISOLATED_PREFIX = (
+    "env -u UV_PROJECT_ENVIRONMENT -u VIRTUAL_ENV -u UV_PROJECT "
+    "-u UV_WORKING_DIR -u UV_WORKING_DIRECTORY -u UV_PYTHON -u UV_CONFIG_FILE -u PYTHONHOME "
+    'PYTHONSAFEPATH=1 PYTHONPATH="$CPP_DIR" '
+    'uv run --python 3.11 --no-python-downloads --project "$CPP_DIR" python -P'
+)
+
+_CM_RECEIPT_FALLBACK_RESOLVE = (
+    'if [ ! -f "$CM_RECEIPT" ]; then\n'
+    '  for _cand in "$HOME/.claude/scripts/counter-model-receipt.py" '
+    '"${CLAUDE_PLUGIN_ROOT:+$CLAUDE_PLUGIN_ROOT/scripts/counter-model-receipt.py}"; do\n'
+    '    if [ -n "$_cand" ] && [ -f "$_cand" ]; then CM_RECEIPT="$_cand"; break; fi\n'
+    "  done\n"
+    "fi\n"
+    'if [ ! -f "$CM_RECEIPT" ]; then\n'
+    f"{_CPP_RUNTIME_VERIFY_LOOP}\n"
+    '  if [ -n "$CPP_DIR" ] && [ -f "$CPP_DIR/scripts/counter-model-receipt.py" ]; then\n'
+    '    CM_RECEIPT="$CPP_DIR/scripts/counter-model-receipt.py"\n'
+    "  fi\n"
+    "fi\n"
+    '[ -f "$CM_RECEIPT" ] || { echo "ERROR: counter-model-receipt.py not found" >&2; exit 1; }'
 )
 
 _FLOW_AUTO_AGY_REPLACEMENTS: tuple[tuple[str, str], ...] = (
@@ -251,35 +329,439 @@ _FLOW_AUTO_AGY_REPLACEMENTS: tuple[tuple[str, str], ...] = (
         "remedy: run `cpp-init` (or `cpp-update`), or on a Codex install `codex-skill-sync.py --install`.",
     ),
     (
+        "```bash\n~/.claude/scripts/flow-plan-record.py approve 42 --plan /path/outside/checkout/plan-42.md\n```",
+        "```bash\n"
+        "cd /path/to/worktree && env -u CLAUDE_CODE_SESSION_ID -u CODEX_THREAD_ID -u CLAUDE_PID "
+        "~/.claude/scripts/flow-plan-record.py approve 42 --plan /path/outside/checkout/plan-42.md\n"
+        "```",
+    ),
+    (
+        "```bash\n"
+        "~/.claude/scripts/flow-plan-record.py begin-run 42\n"
+        '~/.claude/scripts/flow-plan-record.py declare-salvage 42 <sha> --reason "<why>"\n'
+        "```",
+        "```bash\n"
+        "cd /path/to/worktree && env -u CLAUDE_CODE_SESSION_ID -u CODEX_THREAD_ID -u CLAUDE_PID "
+        "~/.claude/scripts/flow-plan-record.py begin-run 42\n"
+        "cd /path/to/worktree && env -u CLAUDE_CODE_SESSION_ID -u CODEX_THREAD_ID -u CLAUDE_PID "
+        '~/.claude/scripts/flow-plan-record.py declare-salvage 42 <sha> --reason "<why>"\n'
+        "```",
+    ),
+    (
+        "```bash\n"
+        "BRANCH=$(git branch --show-current)\n"
+        "ISSUE_NUM=$(echo \"$BRANCH\" | grep -oP 'issue-\\K[0-9]+' || echo \"\")\n"
+        "```",
+        "```bash\n"
+        'BRANCH="$(git branch --show-current)"\n'
+        '[[ -n "$BRANCH" && "$BRANCH" != "main" && "$BRANCH" != "master" ]] || '
+        '{ echo "ERROR: invalid feature branch \'$BRANCH\'" >&2; exit 1; }\n'
+        'ISSUE_NUM=""\n'
+        'if [[ "$BRANCH" =~ ^issue-([0-9]+)(-|$) ]]; then ISSUE_NUM="${BASH_REMATCH[1]}"; fi\n'
+        "printf 'BRANCH=%s\\nISSUE_NUM=%s\\n' \"$BRANCH\" \"$ISSUE_NUM\"\n"
+        "```",
+    ),
+    (
+        "if [ -x scripts/codex-skill-resync.sh ]; then\n"
+        "    bash scripts/codex-skill-resync.sh\n"
+        "fi",
+        _CPP_VERIFIED_RESYNC_GUARD,
+    ),
+    (
         "```bash\n"
         "git log origin/main..HEAD --format=%B\n"
         'gh pr view "$PR_NUMBER" --json title,body --jq \'.title, .body\' 2>/dev/null\n'
         "```",
         "```bash\n"
         'BRANCH="$(git branch --show-current)"\n'
-        'PR_NUMBER="$(gh pr list --head "$BRANCH" --json number --jq \'.[0].number // empty\')" || PR_NUMBER=""\n'
+        '[[ -n "$BRANCH" && "$BRANCH" != "main" && "$BRANCH" != "master" ]] || '
+        '{ echo "ERROR: invalid feature branch \'$BRANCH\'" >&2; exit 1; }\n'
+        'PR_NUMBER="$(BRANCH="$BRANCH" gh pr list --head "$BRANCH" --state open '
+        "--json number,headRefName,isCrossRepository "
+        "--jq '[.[] | select(.isCrossRepository == false and .headRefName == env.BRANCH)][0].number // empty')\" "
+        "|| exit $?\n"
+        "printf 'CLOSING_REVIEW_PR=%s\\n' \"${PR_NUMBER:-none}\"\n"
         "git log origin/main..HEAD --format=%B\n"
-        'if [[ -n "$PR_NUMBER" ]]; then gh pr view "$PR_NUMBER" --json title,body --jq \'.title, .body\'; fi\n'
+        'if [[ -n "$PR_NUMBER" ]]; then\n'
+        '    gh pr view "$PR_NUMBER" --json title,body --jq \'.title, .body\' || exit $?\n'
+        "fi\n"
+        "```",
+    ),
+    (
+        "```bash\n"
+        'ACCEPTANCE_COMPLETE=""     # "yes" only when every material item is demonstrated,\n'
+        'ISSUE_REF="Refs #${ISSUE_NUM}"\n'
+        'if [[ "$ACCEPTANCE_COMPLETE" == "yes" ]]; then\n'
+        '    ISSUE_REF="Closes #${ISSUE_NUM}"\n'
+        "fi\n"
+        "```",
+        "```bash\n"
+        'BRANCH="$(git branch --show-current)"\n'
+        'ISSUE_NUM=""\n'
+        'if [[ "$BRANCH" =~ ^issue-([0-9]+)(-|$) ]]; then ISSUE_NUM="${BASH_REMATCH[1]}"; fi\n'
+        'ACCEPTANCE_COMPLETE=""     # "yes" only when every material item is demonstrated\n'
+        'ISSUE_REF=""\n'
+        'if [[ -n "$ISSUE_NUM" ]]; then\n'
+        '    ISSUE_REF="Refs #${ISSUE_NUM}"\n'
+        '    if [[ "$ACCEPTANCE_COMPLETE" == "yes" ]]; then\n'
+        '        ISSUE_REF="Closes #${ISSUE_NUM}"\n'
+        "    fi\n"
+        "fi\n"
+        "printf 'ISSUE_NUM=%s\\nISSUE_REF=%s\\n' \"$ISSUE_NUM\" \"$ISSUE_REF\"\n"
         "```",
     ),
     (
         "   ```bash\n"
+        "   CM_RECEIPT=~/.claude/scripts/counter-model-receipt.py\n"
+        "   ```",
+        "   ```bash\n"
+        '   CM_RECEIPT=""\n'
+        + "\n".join(f"   {line}" for line in _CM_RECEIPT_FALLBACK_RESOLVE.splitlines())
+        + "\n   printf 'CM_RECEIPT=%s\\n' \"$CM_RECEIPT\"\n"
+        "   ```",
+    ),
+    (
+        "   ```bash\n"
         '   python3 "$CM_RECEIPT" parse /path/to/transcript.md\n'
         "   ```",
         "   ```bash\n"
-        '   CM_RECEIPT="${CM_RECEIPT:-$HOME/.claude/scripts/counter-model-receipt.py}"\n'
-        '   python3 "$CM_RECEIPT" parse /path/to/transcript.md\n'
+        '   CM_RECEIPT="<literal-CM_RECEIPT-from-1a>"\n'
+        + "\n".join(f"   {line}" for line in _CM_RECEIPT_FALLBACK_RESOLVE.splitlines())
+        + '\n   python3 "$CM_RECEIPT" parse /path/to/transcript.md\n'
         "   ```",
     ),
     (
         "   ```bash\n"
         '   m() { sed -n "s/^CODEX_REVIEW_$1: //p" /path/to/transcript.md; }',
         "   ```bash\n"
-        '   CM_RECEIPT="${CM_RECEIPT:-$HOME/.claude/scripts/counter-model-receipt.py}"\n'
-        '   BRANCH="$(git branch --show-current)"\n'
+        '   CM_RECEIPT="<literal-CM_RECEIPT-from-1a>"\n'
+        + "\n".join(f"   {line}" for line in _CM_RECEIPT_FALLBACK_RESOLVE.splitlines())
+        + '\n   BRANCH="$(git branch --show-current)"\n'
         '   if [[ "$BRANCH" =~ ^issue-([0-9]+)(-|$) ]]; then ISSUE_NUM="${BASH_REMATCH[1]}"; '
         'else echo "ERROR: cannot derive ISSUE_NUM from branch $BRANCH" >&2; exit 1; fi\n'
         '   m() { sed -n "s/^CODEX_REVIEW_$1: //p" /path/to/transcript.md; }',
+    ),
+    (
+        "   Never rewrite receipts (#1048). Render the written receipt:\n"
+        '   `python3 "$CM_RECEIPT" render --required --receipt <file>`. Retain measurement,\n'
+        "   proxy and policy qualifications.",
+        "   Never rewrite receipts (#1048). Render the written receipt with the resolved helper path:\n\n"
+        "   ```bash\n"
+        '   CM_RECEIPT="<literal-CM_RECEIPT-from-1a>"\n'
+        + "\n".join(f"   {line}" for line in _CM_RECEIPT_FALLBACK_RESOLVE.splitlines())
+        + '\n   python3 "$CM_RECEIPT" render --required --receipt "<receipt-file>"\n'
+        "   ```\n\n"
+        "   Retain measurement, proxy and policy qualifications.",
+    ),
+    (
+        "2. **Quality gates** - ONE audited helper, `scripts/flow-finish-gate.sh`,\n"
+        "   owns the runner invocation and its Makefile fallback\n"
+        "   (`make lint`/`test`/`typecheck`/`verify`). Invoke it BARE:\n\n"
+        "   ```bash\n"
+        "   ~/.claude/scripts/flow-finish-gate.sh\n"
+        "   ```",
+        "2. **Quality gates** - ONE audited helper, `scripts/flow-finish-gate.sh`,\n"
+        "   owns the runner invocation and its Makefile fallback\n"
+        "   (`make lint`/`test`/`typecheck`/`verify`). Enter the verified worktree in\n"
+        "   the same AGY `run_command` call:\n\n"
+        "   ```bash\n"
+        "   cd /path/to/worktree && ~/.claude/scripts/flow-finish-gate.sh\n"
+        "   ```",
+    ),
+    (
+        "   - Conventional commit format, using the selected reference:\n"
+        "     `type(scope): Description (${ISSUE_REF})`",
+        "   - Conventional commit format, substituting the literal `ISSUE_REF` emitted above "
+        "(omit the parenthetical when `ISSUE_REF` is empty):\n"
+        "     `type(scope): Description (<literal-ISSUE_REF>)`",
+    ),
+    (
+        "4. **Push** the branch:\n"
+        "   ```bash\n"
+        '   git push -u origin "$BRANCH"\n'
+        "   ```",
+        "4. **Push** the branch:\n"
+        "   ```bash\n"
+        '   BRANCH="$(git branch --show-current)"\n'
+        '   [[ -n "$BRANCH" && "$BRANCH" != "main" && "$BRANCH" != "master" ]] || '
+        '{ echo "ERROR: invalid feature branch \'$BRANCH\'" >&2; exit 1; }\n'
+        '   git push -u origin "$BRANCH"\n'
+        "   ```",
+    ),
+    (
+        "5. **Create PR** - if no PR exists:\n"
+        "   ```bash\n"
+        '   gh pr create --title "type(scope): Description (${ISSUE_REF})" --body "..."\n'
+        "   ```",
+        "5. **Create PR** - if no PR exists (substitute the literal `ISSUE_REF` emitted above):\n"
+        "   ```bash\n"
+        '   ISSUE_REF="<literal-ISSUE_REF>"\n'
+        '   TITLE_SUFFIX="${ISSUE_REF:+ (${ISSUE_REF})}"\n'
+        '   gh pr create --title "type(scope): Description${TITLE_SUFFIX}" '
+        '--body "## Summary\n- ...\n\n## Test plan\n- [ ] Tests pass${ISSUE_REF:+\\n\\n${ISSUE_REF}}"\n'
+        "   ```",
+    ),
+    (
+        "   ```bash\n"
+        "   ~/.claude/scripts/flow-plan-record.py finish 42\n"
+        "   ```",
+        "   ```bash\n"
+        "   cd /path/to/worktree && env -u CLAUDE_CODE_SESSION_ID -u CODEX_THREAD_ID -u CLAUDE_PID "
+        "~/.claude/scripts/flow-plan-record.py finish 42\n"
+        "   ```",
+    ),
+    (
+        "   if [ -x scripts/codex-skill-resync.sh ]; then\n"
+        "       bash scripts/codex-skill-resync.sh\n"
+        "   fi",
+        "\n".join(f"   {line}" for line in _CPP_VERIFIED_RESYNC_GUARD.splitlines()),
+    ),
+    (
+        "   **If the merge changed the branch**, re-run the FULL\n"
+        "   quality gate - the same Step-5 helper, invoked BARE as a separate call (#613;\n"
+        "   the #581 discipline - never fold it back into a compound block). Test for a\n"
+        "   changed branch, not for a merge:\n\n"
+        "   ```bash\n"
+        "   git rev-parse HEAD                     # compare against the SHA before this step\n"
+        "   ```\n\n"
+        "   ```bash\n"
+        "   ~/.claude/scripts/flow-finish-gate.sh\n"
+        "   ```",
+        "   **If the merge changed the branch**, re-run the FULL\n"
+        "   quality gate as its own separate AGY `run_command` call inside the verified\n"
+        "   worktree (#613; do not fold the gate into the merge block above, and always\n"
+        "   `cd /path/to/worktree &&` so AGY does not gate the initial main checkout). Test\n"
+        "   for a changed branch, not for a merge:\n\n"
+        "   ```bash\n"
+        "   cd /path/to/worktree && git rev-parse HEAD   # compare against the SHA before this step\n"
+        "   ```\n\n"
+        "   ```bash\n"
+        "   cd /path/to/worktree && ~/.claude/scripts/flow-finish-gate.sh\n"
+        "   ```",
+    ),
+    (
+        "   ```bash\n"
+        '   git push origin "$BRANCH"\n'
+        "   ```\n\n"
+        "2. **Merge the PR.** Look up the PR number first:\n\n"
+        "   ```bash\n"
+        "   gh pr list --head \"$BRANCH\" --json number --jq '.[0].number'\n"
+        "   ```",
+        "   ```bash\n"
+        '   BRANCH="$(git branch --show-current)"\n'
+        '   [[ -n "$BRANCH" && "$BRANCH" != "main" && "$BRANCH" != "master" ]] || '
+        '{ echo "ERROR: invalid feature branch \'$BRANCH\'" >&2; exit 1; }\n'
+        '   git push origin "$BRANCH"\n'
+        "   ```\n\n"
+        "2. **Merge the PR.** Look up and emit the PR number and verified branch first:\n\n"
+        "   ```bash\n"
+        '   BRANCH="$(git branch --show-current)"\n'
+        '   [[ -n "$BRANCH" && "$BRANCH" != "main" && "$BRANCH" != "master" ]] || '
+        '{ echo "ERROR: invalid feature branch \'$BRANCH\'" >&2; exit 1; }\n'
+        '   PR_NUMBER="$(BRANCH="$BRANCH" gh pr list --head "$BRANCH" --state all '
+        "--json number,state,headRefName,isCrossRepository "
+        "--jq '[.[] | select(.isCrossRepository == false and .headRefName == env.BRANCH)] "
+        '| ((map(select(.state == "OPEN")) + map(select(.state == "MERGED")))[0].number // empty)\')" || exit $?\n'
+        '   [[ "$PR_NUMBER" =~ ^[0-9]+$ ]] || { echo "ERROR: no PR found for branch $BRANCH" >&2; exit 1; }\n'
+        "   printf 'PR_NUMBER=%s\\nBRANCH=%s\\n' \"$PR_NUMBER\" \"$BRANCH\"\n"
+        "   ```",
+    ),
+    (
+        "   ```bash\n"
+        "   ~/.claude/scripts/gh-pr-merge.sh 78 issue-42-fix-login\n"
+        "   ```",
+        "   ```bash\n"
+        "   cd /path/to/worktree && ~/.claude/scripts/gh-pr-merge.sh 78 issue-42-fix-login\n"
+        "   ```",
+    ),
+    (
+        "   PR_NUMBER=<literal>\n"
+        "   BRANCH=<literal>\n"
+        "   PIN_SHA=<pr-head-sha>   # the SAME literal the flow-ci-status.sh wait above was given; "
+        "PIN_SHA= only for an unpinned merge\n"
+        "   GH_PR_MERGE=~/.claude/scripts/gh-pr-merge.sh\n"
+        '   [ -x "$GH_PR_MERGE" ] || GH_PR_MERGE="${CLAUDE_PLUGIN_ROOT:-/nonexistent}/scripts/gh-pr-merge.sh"\n'
+        '   if [ ! -x "$GH_PR_MERGE" ]; then\n'
+        "       for dir in ~/Projects/claude-power-pack /opt/claude-power-pack ~/.claude-power-pack; do\n"
+        '           if [ -x "$dir/scripts/gh-pr-merge.sh" ] && [ -f "$dir/CLAUDE.md" ]; then\n'
+        '               GH_PR_MERGE="$dir/scripts/gh-pr-merge.sh"\n'
+        "               break\n"
+        "           fi\n"
+        "       done\n"
+        "   fi\n"
+        '   if [ -x "$GH_PR_MERGE" ]; then\n'
+        '       "$GH_PR_MERGE" ${PIN_SHA:+--match-head-commit "$PIN_SHA"} "$PR_NUMBER" "$BRANCH"\n'
+        "       MERGE_RC=$?\n"
+        "   else\n"
+        '       echo "REFUSING: gh-pr-merge.sh is not installed; not merging PR #$PR_NUMBER '
+        'with a plain \'gh pr merge\'." >&2\n'
+        '       echo "  A raw merge skips every guard the helper runs, including the close-keyword guards '
+        '(issue #1543)." >&2\n'
+        '       echo "  Install the helper with /flow:repair, then resume Step 6." >&2\n'
+        "       MERGE_RC=12\n"
+        "   fi",
+        "   PR_NUMBER=<literal>\n"
+        "   BRANCH=<literal>\n"
+        '   CURRENT_BRANCH="$(git branch --show-current)"\n'
+        '   [[ "$PR_NUMBER" =~ ^[0-9]+$ ]] || { echo "ERROR: literal PR_NUMBER required" >&2; exit 1; }\n'
+        '   [[ -n "$BRANCH" && "$BRANCH" == "$CURRENT_BRANCH" && "$BRANCH" != "main" && "$BRANCH" != "master" ]] || '
+        '{ echo "ERROR: BRANCH \'$BRANCH\' disagrees with checkout \'$CURRENT_BRANCH\'" >&2; exit 1; }\n'
+        '   BRANCH="$BRANCH" gh pr view "$PR_NUMBER" --json number,headRefName,isCrossRepository '
+        "--jq 'if (.isCrossRepository == false and .headRefName == env.BRANCH) "
+        'then .number else error("PR head mismatch") end\' >/dev/null || exit $?\n'
+        "   PIN_SHA=<pr-head-sha>   # the SAME literal the flow-ci-status.sh wait above was given; "
+        "PIN_SHA= only for an unpinned merge\n"
+        '   GH_PR_MERGE="$HOME/.claude/scripts/gh-pr-merge.sh"\n'
+        '   [ -x "$GH_PR_MERGE" ] || GH_PR_MERGE="${CLAUDE_PLUGIN_ROOT:-/nonexistent}/scripts/gh-pr-merge.sh"\n'
+        '   if [ ! -x "$GH_PR_MERGE" ]; then\n'
+        + "\n".join(f"       {line}" for line in _CPP_RUNTIME_VERIFY_LOOP.splitlines())
+        + '\n       if [ -n "$CPP_DIR" ] && [ -x "$CPP_DIR/scripts/gh-pr-merge.sh" ]; then\n'
+        '           GH_PR_MERGE="$CPP_DIR/scripts/gh-pr-merge.sh"\n'
+        "       fi\n"
+        "   fi\n"
+        "   MERGE_RC=0\n"
+        '   if [ -x "$GH_PR_MERGE" ]; then\n'
+        '       "$GH_PR_MERGE" ${PIN_SHA:+--match-head-commit "$PIN_SHA"} "$PR_NUMBER" "$BRANCH" || MERGE_RC=$?\n'
+        "   else\n"
+        '       echo "REFUSING: gh-pr-merge.sh is not installed; not merging PR #$PR_NUMBER '
+        'with a plain \'gh pr merge\'." >&2\n'
+        '       echo "  A raw merge skips every guard the helper runs, including the close-keyword guards '
+        '(issue #1543)." >&2\n'
+        '       echo "  Refresh ~/.claude/scripts/ from a verified CPP checkout (flow-helpers-install.sh), '
+        'then resume Step 6." >&2\n'
+        "       MERGE_RC=12\n"
+        "   fi\n"
+        "   printf 'MERGE_RC=%d\\n' \"$MERGE_RC\"\n"
+        '   exit "$MERGE_RC"',
+    ),
+    (
+        "3. **Capture the worktree and main repo paths (before leaving the worktree):**\n"
+        "   ```bash\n"
+        '   if [[ -f ".git" ]]; then\n'
+        "       WORKTREE_PATH=$(pwd)\n"
+        "       MAIN_REPO=$(cat .git | sed 's/gitdir: //' | sed 's|/.git/worktrees/.*||')\n"
+        "   else\n"
+        '       WORKTREE_PATH=""   # not in a worktree - on a feature branch in the main repo\n'
+        "       MAIN_REPO=$(pwd)\n"
+        "   fi\n"
+        "   ```",
+        "3. **Capture and emit the worktree, main repo, and branch (before leaving the worktree):**\n"
+        "   ```bash\n"
+        "   cd /path/to/worktree\n"
+        '   BRANCH="$(git branch --show-current)"\n'
+        '   if [[ -f ".git" ]]; then\n'
+        "       IS_WORKTREE=true\n"
+        '       WORKTREE_PATH="$(pwd -P)"\n'
+        "       MAIN_REPO=\"$(sed -n 's/^gitdir: //p' .git | sed 's|/.git/worktrees/.*||')\"\n"
+        "   else\n"
+        "       IS_WORKTREE=false\n"
+        '       WORKTREE_PATH=""   # not in a worktree - on a feature branch in the main repo\n'
+        '       MAIN_REPO="$(pwd -P)"\n'
+        "   fi\n"
+        "   printf 'IS_WORKTREE=%s\\nWORKTREE_PATH=%s\\nMAIN_REPO=%s\\nBRANCH=%s\\n' "
+        '"$IS_WORKTREE" "$WORKTREE_PATH" "$MAIN_REPO" "$BRANCH"\n'
+        "   ```",
+    ),
+    (
+        "   ```bash\n"
+        "   ~/.claude/scripts/flow-worktree-claim.sh release /path/to/worktree\n"
+        "   ```",
+        "   ```bash\n"
+        "   env -u CLAUDE_CODE_SESSION_ID -u CODEX_THREAD_ID -u CLAUDE_PID "
+        "~/.claude/scripts/flow-worktree-claim.sh release /path/to/worktree\n"
+        "   ```",
+    ),
+    (
+        "   ```bash\n"
+        '   cd "$MAIN_REPO"\n'
+        "   pwd  # Verify you are in the main repo, NOT the worktree\n"
+        "   ```",
+        "   ```bash\n"
+        '   MAIN_REPO="/path/to/main/repo"\n'
+        '   cd "$MAIN_REPO"\n'
+        "   pwd  # Verify you are in the main repo, NOT the worktree\n"
+        "   ```",
+    ),
+    (
+        "   ```bash\n"
+        "   ~/.claude/scripts/worktree-remove.sh /path/to/worktree --force --delete-branch\n"
+        "   ```",
+        "   ```bash\n"
+        "   cd /path/to/main/repo && ~/.claude/scripts/worktree-remove.sh /path/to/worktree --force --delete-branch\n"
+        "   ```",
+    ),
+    (
+        "With no worktree (a feature branch in the main repo), just delete the branch:\n"
+        "`git branch -D <branch>`.",
+        "With no worktree (a feature branch in the main repo), delete only the verified literal merged branch "
+        "(never an ambient `$BRANCH`, `main`, or `master`):\n"
+        "`cd /path/to/main/repo && git branch -D <literal-merged-branch>`.",
+    ),
+    (
+        "5. **Update local main:**\n"
+        "   ```bash\n"
+        '   git -C "$MAIN_REPO" checkout main 2>/dev/null || true\n'
+        '   git -C "$MAIN_REPO" pull origin main\n'
+        "   ```\n\n"
+        "   **Verify working directory is valid:**\n"
+        "   ```bash\n"
+        "   pwd  # MUST show main repo path, NOT the deleted worktree\n"
+        "   git status  # MUST succeed - if this fails, your CWD was deleted\n"
+        "   ```",
+        "5. **Update local main:**\n"
+        "   ```bash\n"
+        '   MAIN_REPO="/path/to/main/repo"\n'
+        '   git -C "$MAIN_REPO" checkout main 2>/dev/null || true\n'
+        '   git -C "$MAIN_REPO" pull origin main\n'
+        "   ```\n\n"
+        "   **Verify working directory is valid:**\n"
+        "   ```bash\n"
+        '   MAIN_REPO="/path/to/main/repo"\n'
+        '   cd "$MAIN_REPO"\n'
+        "   pwd  # MUST show main repo path, NOT the deleted worktree\n"
+        "   git status  # MUST succeed - if this fails, your CWD was deleted\n"
+        "   ```",
+    ),
+    (
+        "   ```bash\n"
+        '   ACCEPTANCE_COMPLETE=""\n\n'
+        '   if [[ -n "$ISSUE_NUM" ]]; then\n'
+        "       ISSUE_STATE=$(gh issue view \"$ISSUE_NUM\" --json state --jq '.state' 2>/dev/null)\n"
+        '       if [[ "$ACCEPTANCE_COMPLETE" == "yes" ]]; then\n'
+        '           if [[ "$ISSUE_STATE" == "OPEN" ]]; then\n'
+        '               gh issue close "$ISSUE_NUM" --comment "Closed via /flow:auto - PR #${PR_NUMBER} merged."\n'
+        "           fi\n"
+        "       else\n"
+        '           echo "Acceptance not recorded complete - leaving #${ISSUE_NUM} open."\n'
+        "       fi\n"
+        "   fi\n"
+        "   ```",
+        "   ```bash\n"
+        '   ISSUE_NUM="<literal-ISSUE_NUM>"\n'
+        '   PR_NUMBER="<literal-PR_NUMBER>"\n'
+        '   ACCEPTANCE_COMPLETE=""\n\n'
+        '   if [[ -n "$ISSUE_NUM" ]]; then\n'
+        '       [[ "$ISSUE_NUM" =~ ^[0-9]+$ ]] || { echo "ERROR: invalid ISSUE_NUM \'$ISSUE_NUM\'" >&2; exit 1; }\n'
+        '       [[ "$PR_NUMBER" =~ ^[0-9]+$ ]] || { echo "ERROR: invalid PR_NUMBER \'$PR_NUMBER\'" >&2; exit 1; }\n'
+        "       ISSUE_STATE=\"$(gh issue view \"$ISSUE_NUM\" --json state --jq '.state')\" || exit $?\n"
+        '       if [[ "$ACCEPTANCE_COMPLETE" == "yes" ]]; then\n'
+        '           if [[ "$ISSUE_STATE" == "OPEN" ]]; then\n'
+        '               gh issue close "$ISSUE_NUM" --comment "Closed via /flow:auto - PR #${PR_NUMBER} merged."\n'
+        "           fi\n"
+        "       else\n"
+        '           echo "Acceptance not recorded complete - leaving #${ISSUE_NUM} open."\n'
+        "       fi\n"
+        "   fi\n"
+        "   ```",
+    ),
+    (
+        "```bash\n"
+        'cd "$MAIN_REPO"\n\n'
+        'CPP_DIR=""',
+        "```bash\n"
+        'MAIN_REPO="/path/to/main/repo"\n'
+        'cd "$MAIN_REPO"\n\n'
+        'CPP_DIR=""',
     ),
 )
 
@@ -327,39 +809,242 @@ _FLOW_START_AGY_REPLACEMENTS: tuple[tuple[str, str], ...] = (
 _FLOW_FINISH_AGY_REPLACEMENTS: tuple[tuple[str, str], ...] = (
     (
         "```bash\n"
+        "# Ensure we're on a feature branch (not main)\n"
+        "BRANCH=$(git branch --show-current)\n"
+        'if [[ "$BRANCH" == "main" || "$BRANCH" == "master" ]]; then\n'
+        '    echo "ERROR: Cannot finish from main/master. Switch to a feature branch or worktree."\n'
+        "    exit 1\n"
+        "fi\n\n"
+        "# Extract issue number from branch\n"
+        "ISSUE_NUM=$(echo \"$BRANCH\" | grep -oP 'issue-\\K[0-9]+' || echo \"\")\n"
+        "```",
+        "```bash\n"
+        "# Ensure we're on a feature branch (not main)\n"
+        'BRANCH="$(git branch --show-current)"\n'
+        'if [[ -z "$BRANCH" || "$BRANCH" == "main" || "$BRANCH" == "master" ]]; then\n'
+        '    echo "ERROR: Cannot finish from \'${BRANCH:-detached HEAD}\'. '
+        'Switch to a feature branch or worktree." >&2\n'
+        "    exit 1\n"
+        "fi\n\n"
+        "# Extract anchored leading issue number from branch\n"
+        'ISSUE_NUM=""\n'
+        'if [[ "$BRANCH" =~ ^issue-([0-9]+)(-|$) ]]; then\n'
+        '    ISSUE_NUM="${BASH_REMATCH[1]}"\n'
+        "fi\n"
+        "printf 'BRANCH=%s\\nISSUE_NUM=%s\\n' \"$BRANCH\" \"$ISSUE_NUM\"\n"
+        "```",
+    ),
+    (
+        "if [ -x scripts/codex-skill-resync.sh ]; then\n"
+        "    bash scripts/codex-skill-resync.sh\n"
+        "fi",
+        _CPP_VERIFIED_RESYNC_GUARD,
+    ),
+    (
+        "```bash\n"
         'PYTHONPATH="$CPP_DIR:$PYTHONPATH" uv run --project "$CPP_DIR" '
         "python -m lib.cicd flow-host --path /path/to/worktree\n"
         "```",
         "```bash\n"
+        f"{_CPP_RUNTIME_VERIFY_LOOP}\n"
+        '[ -n "$CPP_DIR" ] || { echo "ERROR: verified claude-power-pack checkout not found" >&2; exit 1; }\n'
+        f'(cd "$CPP_DIR" && {_CPP_UV_ISOLATED_PREFIX} -m lib.cicd flow-host --path /path/to/worktree)\n'
+        "```",
+    ),
+    (
+        "Do NOT re-implement any of it as inline bash - a leading env-var assignment\n"
+        "plus an interpolated `$CPP_DIR` can never match a permission prefix rule, so\n"
+        "the inline shape prompts on every run. Invoke it BARE (#581 discipline):\n\n"
+        "```bash\n"
+        "~/.claude/scripts/flow-finish-gate.sh\n"
+        "```",
+        "Do NOT re-implement any of it as inline bash. Enter the verified worktree in\n"
+        "the same AGY `run_command` call so the gate inspects the worktree rather than\n"
+        "the initial main checkout:\n\n"
+        "```bash\n"
+        "cd /path/to/worktree && ~/.claude/scripts/flow-finish-gate.sh\n"
+        "```",
+    ),
+    (
+        "```bash\n"
         'CPP_DIR=""\n'
         "for dir in ~/Projects/claude-power-pack /opt/claude-power-pack ~/.claude-power-pack; do\n"
-        '  if [ -d "$dir" ] && [ -f "$dir/pyproject.toml" ] '
-        '&& grep -Fq \'name = "claude-power-pack"\' "$dir/pyproject.toml"; then\n'
-        '    CPP_DIR="$dir"\n'
-        "    break\n"
-        "  fi\n"
+        '  [ -f "$dir/lib/security/__init__.py" ] && { CPP_DIR="$dir"; break; }\n'
         "done\n"
-        '[ -n "$CPP_DIR" ] || { echo "ERROR: verified claude-power-pack checkout not found" >&2; exit 1; }\n'
-        '(cd "$CPP_DIR" && PYTHONSAFEPATH=1 PYTHONPATH="$CPP_DIR" '
-        'uv run --project "$CPP_DIR" python -P -m lib.cicd flow-host --path /path/to/worktree)\n'
+        '[ -n "$CPP_DIR" ] || { echo "STOP: no scanner in ~/Projects/claude-power-pack, '
+        '/opt/claude-power-pack, ~/.claude-power-pack" >&2; exit 1; }\n'
+        'GATE_OUT=$(PYTHONPATH="$CPP_DIR:$PYTHONPATH" uv run --project "$CPP_DIR" '
+        "python -m lib.security gate flow_finish 2>&1); GATE_EXIT=$?\n"
+        "printf '%s\\n' \"$GATE_OUT\"\n"
+        '[ "$GATE_EXIT" -eq 0 ] && grep -q \'^SECURITY_GATE: flow_finish PASS\' <<<"$GATE_OUT" '
+        '|| { echo "STOP: scan did not pass (exit $GATE_EXIT)" >&2; exit 1; }\n'
         "```",
+        "```bash\n"
+        f"{_CPP_RUNTIME_VERIFY_LOOP}\n"
+        '[ -n "$CPP_DIR" ] || { echo "STOP: verified claude-power-pack scanner checkout not found" >&2; exit 1; }\n'
+        f'GATE_OUT="$(cd "$CPP_DIR" && {_CPP_UV_ISOLATED_PREFIX} '
+        '-m lib.security gate flow_finish --path /path/to/worktree 2>&1)"; GATE_EXIT=$?\n'
+        "printf '%s\\n' \"$GATE_OUT\"\n"
+        '[ "$GATE_EXIT" -eq 0 ] && grep -q \'^SECURITY_GATE: flow_finish PASS\' <<<"$GATE_OUT" '
+        '|| { echo "STOP: scan did not pass (exit $GATE_EXIT)" >&2; exit 1; }\n'
+        "```",
+    ),
+    (
+        "checks `uv`, and applies the #430 invocation contract itself; #613). Invoke\n"
+        "BARE (#581 discipline):\n\n"
+        "```bash\n"
+        "~/.claude/scripts/flow-finish-gate.sh --check-summary\n"
+        "```",
+        "checks `uv`, and applies the #430 invocation contract itself; #613). Enter\n"
+        "the verified worktree in the same AGY `run_command` call:\n\n"
+        "```bash\n"
+        "cd /path/to/worktree && ~/.claude/scripts/flow-finish-gate.sh --check-summary\n"
+        "```",
+    ),
+    (
+        "```bash\n"
+        "git log origin/main..HEAD --format=%B\n"
+        'gh pr view "$PR_NUMBER" --json title,body --jq \'.title, .body\' 2>/dev/null\n'
+        "```",
+        "```bash\n"
+        'BRANCH="$(git branch --show-current)"\n'
+        '[[ -n "$BRANCH" && "$BRANCH" != "main" && "$BRANCH" != "master" ]] || '
+        '{ echo "ERROR: invalid feature branch \'$BRANCH\'" >&2; exit 1; }\n'
+        'PR_NUMBER="$(BRANCH="$BRANCH" gh pr list --head "$BRANCH" --state open '
+        "--json number,headRefName,isCrossRepository "
+        "--jq '[.[] | select(.isCrossRepository == false and .headRefName == env.BRANCH)][0].number // empty')\" "
+        "|| exit $?\n"
+        "printf 'CLOSING_REVIEW_PR=%s\\n' \"${PR_NUMBER:-none}\"\n"
+        "git log origin/main..HEAD --format=%B\n"
+        'if [[ -n "$PR_NUMBER" ]]; then\n'
+        '    gh pr view "$PR_NUMBER" --json title,body --jq \'.title, .body\' || exit $?\n'
+        "fi\n"
+        "```",
+    ),
+    (
+        "```bash\n"
+        "# Reference selection (issue #860). Default to a NON-closing reference; a closing one\n"
+        "# is used only after your own acceptance accounting for THIS issue. Reset it here\n"
+        "# rather than inheriting a value from an earlier run.\n"
+        'ACCEPTANCE_COMPLETE=""     # "yes" only when every material item is demonstrated,\n'
+        "                           # revised with evidence, or resolved by a recorded transfer\n"
+        'ISSUE_REF="Refs #${ISSUE_NUM}"\n'
+        'if [[ "$ACCEPTANCE_COMPLETE" == "yes" ]]; then\n'
+        '    ISSUE_REF="Closes #${ISSUE_NUM}"\n'
+        "fi\n"
+        "```",
+        "```bash\n"
+        "# Reference selection (issue #860). Derive the anchored leading issue number in this\n"
+        "# shell and emit ISSUE_REF explicitly so commit and PR creation calls consume a literal.\n"
+        'BRANCH="$(git branch --show-current)"\n'
+        'ISSUE_NUM=""\n'
+        'if [[ "$BRANCH" =~ ^issue-([0-9]+)(-|$) ]]; then ISSUE_NUM="${BASH_REMATCH[1]}"; fi\n'
+        'ACCEPTANCE_COMPLETE=""     # "yes" only when every material item is demonstrated,\n'
+        "                           # revised with evidence, or resolved by a recorded transfer\n"
+        'ISSUE_REF=""\n'
+        'if [[ -n "$ISSUE_NUM" ]]; then\n'
+        '    ISSUE_REF="Refs #${ISSUE_NUM}"\n'
+        '    if [[ "$ACCEPTANCE_COMPLETE" == "yes" ]]; then\n'
+        '        ISSUE_REF="Closes #${ISSUE_NUM}"\n'
+        "    fi\n"
+        "fi\n"
+        "printf 'ISSUE_NUM=%s\\nISSUE_REF=%s\\n' \"$ISSUE_NUM\" \"$ISSUE_REF\"\n"
+        "```",
+    ),
+    (
+        "- Conventional commit format, using the selected reference:\n"
+        "  `type(scope): Description (${ISSUE_REF})`",
+        "- Conventional commit format, substituting the literal `ISSUE_REF` emitted in Step 2c "
+        "(omit the parenthetical when `ISSUE_REF` is empty):\n"
+        "  `type(scope): Description (<literal-ISSUE_REF>)`",
     ),
     (
         "```bash\n# Push with tracking\ngit push -u origin \"$BRANCH\"\n```",
         "```bash\n# Push with tracking\nBRANCH=\"$(git branch --show-current)\"\n"
+        '[[ -n "$BRANCH" && "$BRANCH" != "main" && "$BRANCH" != "master" ]] || '
+        '{ echo "ERROR: invalid feature branch \'$BRANCH\'" >&2; exit 1; }\n'
         "git push -u origin \"$BRANCH\"\n```",
     ),
     (
         "```bash\nEXISTING_PR=$(gh pr list --head \"$BRANCH\" --json number,url --jq '.[0]' 2>/dev/null)\n```",
         "```bash\n"
         'BRANCH="$(git branch --show-current)"\n'
-        "EXISTING_PR=\"$(gh pr list --head \"$BRANCH\" --json number,url --jq '.[0]')\" || exit $?\n"
+        '[[ -n "$BRANCH" && "$BRANCH" != "main" && "$BRANCH" != "master" ]] || '
+        '{ echo "ERROR: invalid feature branch \'$BRANCH\'" >&2; exit 1; }\n'
+        'EXISTING_PR="$(BRANCH="$BRANCH" gh pr list --head "$BRANCH" --state open '
+        "--json number,url,headRefName,isCrossRepository "
+        "--jq '[.[] | select(.isCrossRepository == false and .headRefName == env.BRANCH)][0]')\" || exit $?\n"
         "printf 'EXISTING_PR=%s\\n' \"${EXISTING_PR:-null}\"\n"
+        "```",
+    ),
+    (
+        "```bash\n"
+        "gh pr create \\\n"
+        '  --title "type(scope): Description (${ISSUE_REF})" \\\n'
+        '  --body "## Summary\n'
+        "- <bullet points>\n\n"
+        "## Test plan\n"
+        "- [ ] Tests pass\n"
+        "- [ ] Linting passes\n\n"
+        '${ISSUE_REF}"\n'
+        "```",
+        "```bash\n"
+        'ISSUE_REF="<literal-ISSUE_REF>"\n'
+        'TITLE_SUFFIX="${ISSUE_REF:+ (${ISSUE_REF})}"\n'
+        "gh pr create \\\n"
+        '  --title "type(scope): Description${TITLE_SUFFIX}" \\\n'
+        '  --body "## Summary\n'
+        "- <bullet points>\n\n"
+        "## Test plan\n"
+        "- [ ] Tests pass\n"
+        '- [ ] Linting passes${ISSUE_REF:+$'"'"'\\n\\n'"'"'${ISSUE_REF}}"\n'
         "```",
     ),
 )
 
 _FLOW_MERGE_AGY_REPLACEMENTS: tuple[tuple[str, str], ...] = (
+    (
+        "```bash\n~/.claude/scripts/flow-worktree-claim.sh release /path/to/worktree\n```",
+        "```bash\n"
+        "env -u CLAUDE_CODE_SESSION_ID -u CODEX_THREAD_ID -u CLAUDE_PID "
+        "~/.claude/scripts/flow-worktree-claim.sh release /path/to/worktree\n"
+        "```",
+    ),
+    (
+        "```bash\n"
+        "BRANCH=$(git branch --show-current)\n"
+        'REPO=$(basename "$(git rev-parse --show-toplevel)")\n\n'
+        "# Extract issue number\n"
+        "ISSUE_NUM=$(echo \"$BRANCH\" | grep -oP 'issue-\\K[0-9]+' || echo \"\")\n\n"
+        "# Detect if we're in a worktree\n"
+        "WORKTREE_PATH=$(pwd)\n"
+        "IS_WORKTREE=false\n"
+        'if [[ -f ".git" ]]; then\n'
+        "    IS_WORKTREE=true\n"
+        "fi\n"
+        "```",
+        "```bash\n"
+        'BRANCH="$(git branch --show-current)"\n'
+        '[[ -n "$BRANCH" && "$BRANCH" != "main" && "$BRANCH" != "master" ]] || '
+        '{ echo "ERROR: Cannot merge from \'${BRANCH:-detached HEAD}\'." >&2; exit 1; }\n'
+        'REPO="$(basename "$(git rev-parse --show-toplevel)")"\n\n'
+        'ISSUE_NUM=""\n'
+        'if [[ "$BRANCH" =~ ^issue-([0-9]+)(-|$) ]]; then\n'
+        '    ISSUE_NUM="${BASH_REMATCH[1]}"\n'
+        "fi\n\n"
+        'if [[ -f ".git" ]]; then\n'
+        "    IS_WORKTREE=true\n"
+        '    WORKTREE_PATH="$(pwd -P)"\n'
+        "    MAIN_REPO=\"$(sed -n 's/^gitdir: //p' .git | sed 's|/.git/worktrees/.*||')\"\n"
+        "else\n"
+        "    IS_WORKTREE=false\n"
+        '    WORKTREE_PATH=""\n'
+        '    MAIN_REPO="$(pwd -P)"\n'
+        "fi\n"
+        "printf 'BRANCH=%s\\nREPO=%s\\nISSUE_NUM=%s\\nIS_WORKTREE=%s\\nWORKTREE_PATH=%s\\nMAIN_REPO=%s\\n' "
+        '"$BRANCH" "$REPO" "$ISSUE_NUM" "$IS_WORKTREE" "$WORKTREE_PATH" "$MAIN_REPO"\n'
+        "```",
+    ),
     (
         "```bash\n"
         "PR_JSON=$(gh pr list --head \"$BRANCH\" --json number,state,mergeable,reviewDecision,"
@@ -367,14 +1052,44 @@ _FLOW_MERGE_AGY_REPLACEMENTS: tuple[tuple[str, str], ...] = (
         "```",
         "```bash\n"
         'BRANCH="$(git branch --show-current)"\n'
-        "PR_JSON=\"$(gh pr list --head \"$BRANCH\" --json number,state,mergeable,reviewDecision,"
-        "statusCheckRollup --jq '.[0]')\" || exit $?\n"
-        "printf 'PR_JSON=%s\\n' \"${PR_JSON:-null}\"\n"
+        '[[ -n "$BRANCH" && "$BRANCH" != "main" && "$BRANCH" != "master" ]] || '
+        '{ echo "ERROR: invalid feature branch \'$BRANCH\'" >&2; exit 1; }\n'
+        'PR_JSON="$(BRANCH="$BRANCH" gh pr list --head "$BRANCH" --state all '
+        "--json number,state,mergeable,reviewDecision,statusCheckRollup,headRefName,isCrossRepository "
+        "--jq '[.[] | select(.isCrossRepository == false and .headRefName == env.BRANCH)] "
+        '| ((map(select(.state == "OPEN")) + map(select(.state == "MERGED")))[0] // null)\')" || exit $?\n'
+        "PR_NUMBER=\"$(python3 -I -c 'import json,sys; d=json.loads(sys.argv[1]); "
+        'print("" if not isinstance(d,dict) else d.get("number",""))\' "${PR_JSON:-null}")"\n'
+        "printf 'PR_NUMBER=%s\\nPR_JSON=%s\\n' \"${PR_NUMBER:-none}\" \"${PR_JSON:-null}\"\n"
+        "```",
+    ),
+    (
+        "**If the merge above ran** (the branch was behind), re-run the FULL quality\n"
+        "gate on the MERGED tree - the same audited helper `/flow:finish` uses\n"
+        "(deterministic runner with Makefile fallback built in, issue #613), invoked\n"
+        "BARE as a separate call (#581 discipline - never fold it back into a compound\n"
+        "block):\n\n"
+        "```bash\n"
+        "~/.claude/scripts/flow-finish-gate.sh\n"
+        "```",
+        "**If the merge above ran** (the branch was behind), re-run the FULL quality\n"
+        "gate on the MERGED tree - the same audited helper `/flow:finish` uses\n"
+        "(deterministic runner with Makefile fallback built in, issue #613), as its own\n"
+        "separate AGY `run_command` call inside the verified worktree (do not fold it\n"
+        "into the `git merge` block above, and always `cd /path/to/worktree &&` so AGY\n"
+        "does not gate the initial main checkout):\n\n"
+        "```bash\n"
+        "cd /path/to/worktree && ~/.claude/scripts/flow-finish-gate.sh\n"
         "```",
     ),
     (
         "```bash\ngit push origin \"$BRANCH\"\n```",
-        "```bash\nBRANCH=\"$(git branch --show-current)\"\ngit push origin \"$BRANCH\"\n```",
+        "```bash\n"
+        'BRANCH="$(git branch --show-current)"\n'
+        '[[ -n "$BRANCH" && "$BRANCH" != "main" && "$BRANCH" != "master" ]] || '
+        '{ echo "ERROR: invalid feature branch \'$BRANCH\'" >&2; exit 1; }\n'
+        "git push origin \"$BRANCH\"\n"
+        "```",
     ),
     (
         "```bash\n"
@@ -382,18 +1097,102 @@ _FLOW_MERGE_AGY_REPLACEMENTS: tuple[tuple[str, str], ...] = (
         'gh pr view "$PR_NUMBER" --json title,body --jq \'.title, .body\'\n'
         "```",
         "```bash\n"
+        'PR_NUMBER="<literal-PR_NUMBER-from-Step-2>"\n'
         'BRANCH="$(git branch --show-current)"\n'
-        'PR_NUMBER="$(gh pr list --head "$BRANCH" --json number --jq \'.[0].number // empty\')" || exit $?\n'
-        '[[ -n "$PR_NUMBER" ]] || { echo "ERROR: no open PR found for branch $BRANCH" >&2; exit 1; }\n'
+        '[[ "$PR_NUMBER" =~ ^[0-9]+$ ]] || { echo "ERROR: literal PR_NUMBER from Step 2 required" >&2; exit 1; }\n'
+        '[[ -n "$BRANCH" && "$BRANCH" != "main" && "$BRANCH" != "master" ]] || '
+        '{ echo "ERROR: invalid feature branch \'$BRANCH\'" >&2; exit 1; }\n'
+        'PR_META="$(BRANCH="$BRANCH" gh pr view "$PR_NUMBER" '
+        "--json number,state,headRefName,isCrossRepository,title,body "
+        "--jq 'if (.isCrossRepository == false and .headRefName == env.BRANCH) "
+        'then . else error("PR head mismatch") end\')" || exit $?\n'
         "git log origin/main..HEAD --format=%B\n"
-        'gh pr view "$PR_NUMBER" --json title,body --jq \'.title, .body\'\n'
+        "python3 -I -c 'import json,sys; d=json.loads(sys.argv[1]); "
+        'print(d.get("title","")); print(d.get("body",""))\' "$PR_META"\n'
         "```",
     ),
     (
-        "PR_NUMBER=$(echo \"$PR_JSON\" | jq -r '.number')",
+        "```bash\n"
+        '~/.claude/scripts/flow-ci-status.sh <pr-head-sha> --path "$(git rev-parse --show-toplevel)" '
+        "--strict-event --wait 1800\n"
+        "```",
+        "```bash\n"
+        "~/.claude/scripts/flow-ci-status.sh <pr-head-sha> --path /path/to/worktree --strict-event --wait 1800\n"
+        "```",
+    ),
+    (
+        'PR_NUMBER=$(echo "$PR_JSON" | jq -r \'.number\')\n\n'
+        "# Squash merge (default) - keeps history clean. Run from inside a linked worktree,\n"
+        "# `gh pr merge --delete-branch` fails AFTER the remote squash succeeds: gh tries to\n"
+        "# switch this worktree off the merged branch onto the default branch, which is\n"
+        "# checked out in the primary worktree (\"fatal: 'main' is already checked out\"), and\n"
+        "# exits non-zero even though the merge landed (issue #461). The helper drops\n"
+        "# --delete-branch in a linked worktree, deletes the remote branch itself, and\n"
+        "# verifies the PR reached MERGED before reporting failure. Local worktree/branch\n"
+        "# cleanup stays in Step 5 below (git path, issue #627).\n"
+        "#\n"
+        "# There is NO raw-merge fallback (issue #1543). Resolve the helper in the usual\n"
+        "# order - stable path, plugin copy, CPP checkout - and REFUSE when none exists.\n"
+        "# The old fallback was a plain `gh pr merge --squash`, which skips every guard\n"
+        "# the helper runs: the close-keyword guards (#726, #794), the base checks\n"
+        "# (#767, #810, #1300), the review handoff (#579), local divergence (#1262) and\n"
+        "# the head pin. skillc#513 was closed by exactly that path, from a PR body that\n"
+        '# said "Refs, not Closes: #513".\n'
+        "PIN_SHA=<pr-head-sha>   # the SAME literal the flow-ci-status.sh wait above was given; "
+        "PIN_SHA= only for an unpinned merge\n"
+        "GH_PR_MERGE=~/.claude/scripts/gh-pr-merge.sh\n"
+        '[ -x "$GH_PR_MERGE" ] || GH_PR_MERGE="${CLAUDE_PLUGIN_ROOT:-/nonexistent}/scripts/gh-pr-merge.sh"\n'
+        'if [ ! -x "$GH_PR_MERGE" ]; then\n'
+        "    for dir in ~/Projects/claude-power-pack /opt/claude-power-pack ~/.claude-power-pack; do\n"
+        '        if [ -x "$dir/scripts/gh-pr-merge.sh" ] && [ -f "$dir/CLAUDE.md" ]; then\n'
+        '            GH_PR_MERGE="$dir/scripts/gh-pr-merge.sh"\n'
+        "            break\n"
+        "        fi\n"
+        "    done\n"
+        "fi\n"
+        'if [ -x "$GH_PR_MERGE" ]; then\n'
+        '    "$GH_PR_MERGE" ${PIN_SHA:+--match-head-commit "$PIN_SHA"} "$PR_NUMBER" "$BRANCH"\n'
+        "    MERGE_RC=$?\n"
+        "else\n"
+        '    echo "REFUSING: gh-pr-merge.sh is not installed; not merging PR #$PR_NUMBER '
+        'with a plain \'gh pr merge\'." >&2\n'
+        '    echo "  A raw merge skips every guard the helper runs, including the close-keyword guards '
+        '(issue #1543)." >&2\n'
+        '    echo "  Install the helper with /flow:repair, then re-run /flow:merge." >&2\n'
+        "    MERGE_RC=12\n"
+        "fi",
+        'PR_NUMBER="<literal-PR_NUMBER-from-Step-2>"\n'
         'BRANCH="$(git branch --show-current)"\n'
-        'PR_NUMBER="$(gh pr list --head "$BRANCH" --json number --jq \'.[0].number // empty\')" || exit $?\n'
-        '[[ "$PR_NUMBER" =~ ^[0-9]+$ ]] || { echo "ERROR: no PR number resolved for branch $BRANCH" >&2; exit 1; }',
+        '[[ "$PR_NUMBER" =~ ^[0-9]+$ ]] || { echo "ERROR: literal PR_NUMBER from Step 2 required" >&2; exit 1; }\n'
+        '[[ -n "$BRANCH" && "$BRANCH" != "main" && "$BRANCH" != "master" ]] || '
+        '{ echo "ERROR: invalid feature branch \'$BRANCH\'" >&2; exit 1; }\n'
+        'BRANCH="$BRANCH" gh pr view "$PR_NUMBER" --json number,headRefName,isCrossRepository '
+        "--jq 'if (.isCrossRepository == false and .headRefName == env.BRANCH) "
+        'then .number else error("PR head mismatch") end\' >/dev/null || exit $?\n'
+        "PIN_SHA=<pr-head-sha>   # the SAME literal the flow-ci-status.sh wait above was given; "
+        "PIN_SHA= only for an unpinned merge\n"
+        'GH_PR_MERGE="$HOME/.claude/scripts/gh-pr-merge.sh"\n'
+        '[ -x "$GH_PR_MERGE" ] || GH_PR_MERGE="${CLAUDE_PLUGIN_ROOT:-/nonexistent}/scripts/gh-pr-merge.sh"\n'
+        'if [ ! -x "$GH_PR_MERGE" ]; then\n'
+        + "\n".join(f"    {line}" for line in _CPP_RUNTIME_VERIFY_LOOP.splitlines())
+        + '\n    if [ -n "$CPP_DIR" ] && [ -x "$CPP_DIR/scripts/gh-pr-merge.sh" ]; then\n'
+        '        GH_PR_MERGE="$CPP_DIR/scripts/gh-pr-merge.sh"\n'
+        "    fi\n"
+        "fi\n"
+        "MERGE_RC=0\n"
+        'if [ -x "$GH_PR_MERGE" ]; then\n'
+        '    "$GH_PR_MERGE" ${PIN_SHA:+--match-head-commit "$PIN_SHA"} "$PR_NUMBER" "$BRANCH" || MERGE_RC=$?\n'
+        "else\n"
+        '    echo "REFUSING: gh-pr-merge.sh is not installed; not merging PR #$PR_NUMBER '
+        'with a plain \'gh pr merge\'." >&2\n'
+        '    echo "  A raw merge skips every guard the helper runs, including the close-keyword guards '
+        '(issue #1543)." >&2\n'
+        '    echo "  Refresh ~/.claude/scripts/ from a verified CPP checkout (flow-helpers-install.sh), '
+        'then re-run /flow:merge." >&2\n'
+        "    MERGE_RC=12\n"
+        "fi\n"
+        "printf 'MERGE_RC=%d\\n' \"$MERGE_RC\"\n"
+        'exit "$MERGE_RC"',
     ),
     (
         "```bash\n"
@@ -408,16 +1207,140 @@ _FLOW_MERGE_AGY_REPLACEMENTS: tuple[tuple[str, str], ...] = (
         "git -C \"$MAIN_REPO\" pull origin main\n"
         "```",
         "```bash\n"
+        'BRANCH="$(git branch --show-current)"\n'
         'if [[ -f ".git" ]]; then\n'
-        "    MAIN_REPO=$(cat .git | sed 's/gitdir: //' | sed 's|/.git/worktrees/.*||')\n"
+        "    IS_WORKTREE=true\n"
+        '    WORKTREE_PATH="$(pwd -P)"\n'
+        "    MAIN_REPO=\"$(sed -n 's/^gitdir: //p' .git | sed 's|/.git/worktrees/.*||')\"\n"
         "else\n"
-        "    MAIN_REPO=$(pwd)\n"
+        "    IS_WORKTREE=false\n"
+        '    WORKTREE_PATH=""\n'
+        '    MAIN_REPO="$(pwd -P)"\n'
         "fi\n"
-        "printf 'MAIN_REPO=%s\\n' \"$MAIN_REPO\"\n\n"
+        "printf 'IS_WORKTREE=%s\\nWORKTREE_PATH=%s\\nMAIN_REPO=%s\\nBRANCH=%s\\n' "
+        '"$IS_WORKTREE" "$WORKTREE_PATH" "$MAIN_REPO" "$BRANCH"\n\n'
         "# Pull latest main\n"
         "git -C \"$MAIN_REPO\" checkout main\n"
         "git -C \"$MAIN_REPO\" pull origin main\n"
         "```",
+    ),
+    (
+        "**Step 5a - Return to the main repo (separate Bash call):**\n"
+        "```bash\n"
+        'cd "$MAIN_REPO"\n'
+        "pwd  # Verify you are in the main repo, NOT the worktree\n"
+        "```",
+        "**Step 5a - Return to the main repo (separate Bash call, literal path from Step 4):**\n"
+        "```bash\n"
+        'MAIN_REPO="/path/to/main/repo"\n'
+        'cd "$MAIN_REPO"\n'
+        "pwd  # Verify you are in the main repo, NOT the worktree\n"
+        "```",
+    ),
+    (
+        'MAIN_REPO="$(git rev-parse --show-toplevel)"   # Step 5a already cd\'d here\n'
+        "# WORKTREE_PATH is this step's subject and must be set in THIS call too.",
+        'MAIN_REPO="/path/to/main/repo"         # literal MAIN_REPO printed by Step 4\n'
+        'WORKTREE_PATH="/path/to/worktree"      # literal WORKTREE_PATH printed by Step 4\n'
+        '[[ -d "$MAIN_REPO" && -n "$WORKTREE_PATH" && "$MAIN_REPO" != "$WORKTREE_PATH" ]] || {\n'
+        '    echo "ERROR: valid distinct literal MAIN_REPO and WORKTREE_PATH required" >&2\n'
+        "    exit 1\n"
+        "}\n"
+        'cd "$MAIN_REPO"\n'
+        "env -u CLAUDE_CODE_SESSION_ID -u CODEX_THREAD_ID -u CLAUDE_PID \\\n"
+        '    ~/.claude/scripts/flow-worktree-claim.sh release "$WORKTREE_PATH" >/dev/null 2>&1 || true',
+    ),
+    (
+        "```bash\n"
+        'MAIN_REPO="$(git rev-parse --show-toplevel)"\n'
+        'for m in "$MAIN_REPO"/.git/flow-cleanup-refused.d/*; do',
+        "```bash\n"
+        'MAIN_REPO="/path/to/main/repo"\n'
+        'cd "$MAIN_REPO"\n'
+        'for m in "$MAIN_REPO"/.git/flow-cleanup-refused.d/*; do',
+    ),
+    (
+        "**Step 5c - Verify working directory is valid:**\n"
+        "```bash\n"
+        "pwd  # MUST show main repo path, NOT the deleted worktree\n"
+        "git status  # MUST succeed - if this fails, your CWD was deleted\n"
+        "```\n\n"
+        "If we're in the main repo (not a worktree):\n"
+        "```bash\n"
+        "# Just delete the local branch\n"
+        'git branch -D "$BRANCH" 2>/dev/null || true\n'
+        "```",
+        "**Step 5c - Verify working directory is valid:**\n"
+        "```bash\n"
+        'MAIN_REPO="/path/to/main/repo"\n'
+        'cd "$MAIN_REPO"\n'
+        "pwd  # MUST show main repo path, NOT the deleted worktree\n"
+        "git status  # MUST succeed - if this fails, your CWD was deleted\n"
+        "```\n\n"
+        "If we're in the main repo (`IS_WORKTREE=false`, not a worktree), delete only the verified literal "
+        "merged branch from Step 4 (never an ambient `$BRANCH`, `main`, or `master`):\n"
+        "```bash\n"
+        'MAIN_REPO="/path/to/main/repo"\n'
+        'MERGED_BRANCH="<literal-BRANCH>"\n'
+        '[[ -n "$MERGED_BRANCH" && "$MERGED_BRANCH" != "main" && "$MERGED_BRANCH" != "master" ]] || {\n'
+        '    echo "ERROR: refusing to delete invalid branch \'$MERGED_BRANCH\'" >&2\n'
+        "    exit 1\n"
+        "}\n"
+        'git -C "$MAIN_REPO" branch -D "$MERGED_BRANCH"\n'
+        "```",
+    ),
+    (
+        "```bash\n"
+        "# Set this from YOUR acceptance accounting. There is no machine field in the report\n"
+        "# and nothing is read out of prose - a quoted example or a truncated fetch must never\n"
+        "# be able to authorise a close.\n"
+        "#\n"
+        '# "yes" ONLY when every material item is demonstrated, revised with evidence for the\n'
+        "# revised behaviour, or resolved by a transfer/withdrawal that recorded its authority\n"
+        '# and destination. Anything else - including "not sure" - leaves it unset, and unset\n'
+        "# cannot close.\n"
+        '# Reset for THIS issue: /flow:merge can run standalone, and an exported "yes" from\n'
+        "# earlier work in the same shell must not decide this one.\n"
+        'ACCEPTANCE_COMPLETE=""\n\n'
+        'if [[ -n "$ISSUE_NUM" ]]; then\n'
+        "    ISSUE_STATE=$(gh issue view \"$ISSUE_NUM\" --json state --jq '.state' 2>/dev/null)\n"
+        '    if [[ "$ACCEPTANCE_COMPLETE" == "yes" ]]; then\n'
+        '        if [[ "$ISSUE_STATE" == "OPEN" ]]; then\n'
+        '            gh issue close "$ISSUE_NUM" --comment "Closed via /flow:merge - PR #${PR_NUMBER} merged."\n'
+        "        fi\n"
+        "    else\n"
+        '        echo "Acceptance not recorded complete - leaving #${ISSUE_NUM} open."\n'
+        '        echo "Say what remains in a comment on the issue if it is not already clear."\n'
+        "    fi\n"
+        "fi\n"
+        "```",
+        "```bash\n"
+        'ISSUE_NUM="<literal-ISSUE_NUM>"\n'
+        'PR_NUMBER="<literal-PR_NUMBER>"\n'
+        'ACCEPTANCE_COMPLETE=""\n\n'
+        'if [[ -n "$ISSUE_NUM" ]]; then\n'
+        '    [[ "$ISSUE_NUM" =~ ^[0-9]+$ ]] || { echo "ERROR: invalid ISSUE_NUM \'$ISSUE_NUM\'" >&2; exit 1; }\n'
+        '    [[ "$PR_NUMBER" =~ ^[0-9]+$ ]] || { echo "ERROR: invalid PR_NUMBER \'$PR_NUMBER\'" >&2; exit 1; }\n'
+        "    ISSUE_STATE=\"$(gh issue view \"$ISSUE_NUM\" --json state --jq '.state')\" || exit $?\n"
+        '    if [[ "$ACCEPTANCE_COMPLETE" == "yes" ]]; then\n'
+        '        if [[ "$ISSUE_STATE" == "OPEN" ]]; then\n'
+        '            gh issue close "$ISSUE_NUM" --comment "Closed via /flow:merge - PR #${PR_NUMBER} merged."\n'
+        "        fi\n"
+        "    else\n"
+        '        echo "Acceptance not recorded complete - leaving #${ISSUE_NUM} open."\n'
+        '        echo "Say what remains in a comment on the issue if it is not already clear."\n'
+        "    fi\n"
+        "fi\n"
+        "```",
+    ),
+    (
+        "```bash\n"
+        "# Prune stale worktree references (folders deleted but git still tracking)\n"
+        'git -C "$MAIN_REPO" worktree prune',
+        "```bash\n"
+        'MAIN_REPO="/path/to/main/repo"\n'
+        "# Prune stale worktree references (folders deleted but git still tracking)\n"
+        'git -C "$MAIN_REPO" worktree prune',
     ),
 )
 
@@ -567,9 +1490,8 @@ def _bounded_acknowledgement_errors(key: str, body: str, entry: Packaged, descri
                 f"{key}: Claude-only construct '{cname}' (description) exceeds its body-only AGY acknowledgement"
             )
         scrubbed = body
-        pattern_limit = 1 if cname in ("claude-tool-name", "claude-plugin-root") else 0
         for pat in patterns:
-            scrubbed = pat.sub(lambda m: " " * len(m.group(0)), scrubbed, count=pattern_limit)
+            scrubbed = pat.sub(lambda m: " " * len(m.group(0)), scrubbed, count=1)
         residual = CONSTRUCTS[cname].search(scrubbed)
         if residual is not None:
             line = body.count("\n", 0, residual.start()) + 1
