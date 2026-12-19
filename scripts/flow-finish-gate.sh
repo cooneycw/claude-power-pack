@@ -694,12 +694,13 @@ fi
 
 # Select only CPP's outer interpreter. Do not export UV_PYTHON: the runner's
 # child gates must retain the target's pin or the caller's explicit policy.
-CPP_RUN=(env -u UV_PROJECT_ENVIRONMENT
+CPP_RUN=(env -u UV_PROJECT_ENVIRONMENT -u VIRTUAL_ENV -u PYTHONHOME
+    -u UV_PROJECT -u UV_WORKING_DIR -u UV_WORKING_DIRECTORY -u UV_PYTHON -u UV_CONFIG_FILE
     "CPP_RUNNER_TARGET_PATH=${PATH-}"
     "CPP_RUNNER_TARGET_PATH_PRESENT=${PATH+x}"
     "CPP_RUNNER_TARGET_UV_PROJECT_ENVIRONMENT=${UV_PROJECT_ENVIRONMENT-}"
     "CPP_RUNNER_TARGET_UV_PROJECT_ENVIRONMENT_PRESENT=${UV_PROJECT_ENVIRONMENT+x}"
-    uv run --python 3.11 --no-python-downloads --project "$CPP_DIR" python -m lib.cicd)
+    uv run --python 3.11 --no-python-downloads --project "$CPP_DIR" python -P -m lib.cicd)
 
 # uv otherwise replaces an incompatible environment before it starts Python.
 # Read both sources directly: asking uv would already have performed the repair.
@@ -784,7 +785,7 @@ if [[ "$MODE" == "check-summary" ]]; then
         gate_exit skipped
     fi
     cpp_environment_check
-    if PYTHONPATH="$CPP_DIR:${PYTHONPATH:-}" "${CPP_RUN[@]}" check --summary; then
+    if PYTHONPATH="$CPP_DIR" "${CPP_RUN[@]}" check --summary; then
         verdict ok
         gate_exit ok
     else
@@ -820,7 +821,7 @@ cm_enrolment_evaluate() {
         return
     fi
     [[ -n "$CM_BRANCH_OVERRIDE" ]] && _cm_args+=(--branch "$CM_BRANCH_OVERRIDE")
-    _cm_answer=$(python3 "$CM_RECEIPT_HELPER" enrolment --root "$root" --mode "$MODE" "${_cm_args[@]}")
+    _cm_answer=$(python3 -I "$CM_RECEIPT_HELPER" enrolment --root "$root" --mode "$MODE" "${_cm_args[@]}")
     _cm_code=$?
     # Fixed private codes only, never receipt fields. Zero is deliberately not
     # an answer: a missing, crashed or blind helper cannot establish enrolment.
@@ -994,7 +995,7 @@ if [[ "$RUNNER_OK" -eq 1 ]]; then
     # exported it). FLOW_GATE_RERUN=0 has to override an inherited value.
     _rerun_flag=0
     [[ "$RERUN_ENABLED" == "1" ]] && _rerun_flag=1
-    CPP_GATE_RERUN_FAILED="$_rerun_flag" PYTHONPATH="$CPP_DIR:${PYTHONPATH:-}" "${CPP_RUN[@]}" run --plan "$PLAN" \
+    CPP_GATE_RERUN_FAILED="$_rerun_flag" PYTHONPATH="$CPP_DIR" "${CPP_RUN[@]}" run --plan "$PLAN" \
         | tee /dev/fd/9
     RUNNER_EXIT=${PIPESTATUS[0]}
     QUALIFIED=0

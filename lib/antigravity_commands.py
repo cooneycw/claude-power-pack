@@ -178,14 +178,79 @@ _PREAMBLE_ANCHOR = "- Ask the user directly in the conversation wherever the tex
 
 _AGY_FLOW_RUNTIME_NOTE = (
     "> **Antigravity (`run_command`) execution rules (#2057, #2115):** Each `run_command` call runs in a "
-    "fresh Bash session — `cd` and shell variables do **not** persist across calls, and AGY has no Claude "
-    "`Bash(...)` prefix-allowlist rule. Start every worktree shell call with `cd <literal-worktree-path> &&` "
-    "(and post-merge main-checkout calls with `cd <literal-main-repo-path> &&`), use absolute file paths "
-    "rooted under the verified worktree `WT_ROOT` for file read/edit tools, and derive or print needed "
-    "values explicitly inside each shell call. If the host shell exposes inherited Claude/Codex variables "
-    "alongside `ANTIGRAVITY_CONVERSATION_ID`, prefix `--harness auto` flow helpers (`flow-start-resolve.sh`, "
-    "`flow-preflight.sh`, `flow-worktree-claim.sh`, `flow-plan-record.py`) with "
-    "`env -u CLAUDE_CODE_SESSION_ID -u CODEX_THREAD_ID -u CLAUDE_PID`.\n\n"
+    "fresh Bash session - `cd` and shell variables do **not** persist across calls, and AGY has no Claude "
+    "`Bash(...)` prefix-allowlist rule. Start every single-command worktree call with "
+    "`cd -- '/path/to/worktree' &&` and every multiline worktree or main-checkout block with a checked "
+    "`cd -- '<path>' || exit 1` (never rely on `cd ... &&` to guard later lines of a multiline block). "
+    "Pass branch names, checkout paths, and PR/issue handoff values as data through the owner-private flow "
+    "state JSON (`${FLOW_STATE_FILE:-$HOME/.cache/cpp-agy-flow/${ANTIGRAVITY_CONVERSATION_ID:-default}.json}`) "
+    "via `python3 -I` rather than inserting raw Git/path literals into executable shell syntax, and use "
+    "absolute file paths rooted under the verified worktree `WT_ROOT` for file read/edit tools. If the host "
+    "shell exposes inherited Claude/Codex variables alongside `ANTIGRAVITY_CONVERSATION_ID`, prefix "
+    "`--harness auto` flow helpers (`flow-start-resolve.sh`, `flow-preflight.sh`, `flow-worktree-claim.sh`, "
+    "`flow-plan-record.py`) with `env -u CLAUDE_CODE_SESSION_ID -u CODEX_THREAD_ID -u CLAUDE_PID`.\n\n"
+)
+
+_FLOW_STATE_SAVE_PY = (
+    "import json, os, pathlib, secrets, stat, sys; "
+    "p = pathlib.Path(sys.argv[1]); d = p.parent; "
+    "os.makedirs(d, mode=0o700, exist_ok=True); "
+    "dm = os.lstat(d); "
+    "assert stat.S_ISDIR(dm.st_mode) and dm.st_uid == os.getuid(), 'unsafe state dir'; "
+    "os.chmod(d, 0o700); "
+    "ex = os.path.lexists(p); "
+    "pm = os.lstat(p) if ex else None; "
+    "assert pm is None or (stat.S_ISREG(pm.st_mode) and pm.st_uid == os.getuid()), 'unsafe state file'; "
+    "data = json.loads(p.read_text(encoding='utf-8') or '{}') if ex else {}; "
+    "assert isinstance(data, dict); "
+    "it = iter(sys.argv[2:]); "
+    "data.update(zip(it, it, strict=True)); "
+    "tmp = d / ('.' + p.name + '.tmp-' + secrets.token_hex(8)); "
+    "fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, 'O_NOFOLLOW', 0), 0o600); "
+    "fh = os.fdopen(fd, 'w', encoding='utf-8'); json.dump(data, fh, sort_keys=True); fh.close(); "
+    "os.chmod(tmp, 0o600); os.replace(tmp, p)"
+)
+
+_FLOW_STATE_LOAD_PY = (
+    "import json, os, pathlib, stat, sys; "
+    "p = pathlib.Path(sys.argv[1]); d = p.parent; "
+    "dm = os.lstat(d); pm = os.lstat(p); "
+    "assert stat.S_ISDIR(dm.st_mode) and dm.st_uid == os.getuid(), 'unsafe state dir'; "
+    "assert stat.S_ISREG(pm.st_mode) and pm.st_uid == os.getuid(), 'unsafe state file'; "
+    "data = json.loads(p.read_text(encoding='utf-8')); "
+    "assert isinstance(data, dict); "
+    "sys.stdout.write(''.join(('' if data.get(k) is None else str(data.get(k))) + chr(0) for k in sys.argv[2:]))"
+)
+
+_FLOW_STATE_FILE_LINE = (
+    'FLOW_STATE_FILE="${FLOW_STATE_FILE:-$HOME/.cache/cpp-agy-flow/${ANTIGRAVITY_CONVERSATION_ID:-default}.json}"'
+)
+
+_FLOW_SELECT_PR_PY = (
+    "import json, sys; "
+    "prs = json.loads(sys.argv[1]); branch, base, head, allow_merged = sys.argv[2:6]; "
+    "same = [p for p in prs if isinstance(p, dict) and p.get('isCrossRepository') is False "
+    "and p.get('headRefName') == branch and p.get('baseRefName') == base]; "
+    "opens = [p for p in same if p.get('state') == 'OPEN']; "
+    "assert len(opens) <= 1, 'ERROR: ambiguous open PRs for branch and base'; "
+    "merged = [p for p in same if p.get('state') == 'MERGED' and p.get('headRefOid') == head] "
+    "if (not opens and allow_merged == '1') else []; "
+    "assert len(merged) <= 1, 'ERROR: ambiguous merged PRs for current head'; "
+    "chosen = opens[0] if opens else (merged[0] if merged else None); "
+    "print('null' if chosen is None else json.dumps(chosen))"
+)
+
+_FLOW_VERIFY_PR_PY = (
+    "import json, sys; "
+    "p = json.loads(sys.argv[1]); want_num, branch, base, head, pin = sys.argv[2:7]; "
+    "assert isinstance(p, dict) and str(p.get('number', '')) == want_num, 'PR number mismatch'; "
+    "assert p.get('isCrossRepository') is False, 'cross-repository PR refused'; "
+    "assert p.get('headRefName') == branch, 'PR head branch mismatch'; "
+    "assert p.get('baseRefName') == base, 'PR base branch mismatch'; "
+    "st = p.get('state'); oid = p.get('headRefOid', ''); "
+    "assert st in ('OPEN', 'MERGED'), f'unexpected PR state {st!r}'; "
+    "assert st != 'MERGED' or oid == head, 'historical merged PR does not match current head'; "
+    "assert not pin or oid == pin, 'PR headRefOid disagrees with pinned SHA'"
 )
 
 _CPP_VERIFY_PY = (
@@ -228,7 +293,18 @@ _CPP_VERIFIED_RESYNC_GUARD = (
 _CPP_UV_ISOLATED_PREFIX = (
     "env -u UV_PROJECT_ENVIRONMENT -u VIRTUAL_ENV -u UV_PROJECT "
     "-u UV_WORKING_DIR -u UV_WORKING_DIRECTORY -u UV_PYTHON -u UV_CONFIG_FILE -u PYTHONHOME "
-    'PYTHONSAFEPATH=1 PYTHONPATH="$CPP_DIR" '
+    'PYTHONPATH="$CPP_DIR" '
+    'uv run --python 3.11 --no-python-downloads --project "$CPP_DIR" python -P'
+)
+
+_CPP_UV_VERIFY_PREFIX = (
+    "env -u UV_PROJECT_ENVIRONMENT -u VIRTUAL_ENV -u UV_PROJECT "
+    "-u UV_WORKING_DIR -u UV_WORKING_DIRECTORY -u UV_PYTHON -u UV_CONFIG_FILE -u PYTHONHOME "
+    '"CPP_RUNNER_TARGET_UV_PROJECT_ENVIRONMENT=${UV_PROJECT_ENVIRONMENT-}" '
+    '"CPP_RUNNER_TARGET_UV_PROJECT_ENVIRONMENT_PRESENT=${UV_PROJECT_ENVIRONMENT+x}" '
+    '"CPP_RUNNER_TARGET_PATH=${PATH-}" '
+    '"CPP_RUNNER_TARGET_PATH_PRESENT=${PATH+x}" '
+    'PYTHONPATH="$CPP_DIR" '
     'uv run --python 3.11 --no-python-downloads --project "$CPP_DIR" python -P'
 )
 
@@ -302,18 +378,79 @@ _FLOW_AUTO_AGY_REPLACEMENTS: tuple[tuple[str, str], ...] = (
         "```",
     ),
     (
-        "```bash\n~/.claude/scripts/flow-start-resolve.sh --verify 42 issue-42-fix-login\n```",
         "```bash\n"
-        "cd /path/to/worktree && env -u CLAUDE_CODE_SESSION_ID -u CODEX_THREAD_ID -u CLAUDE_PID "
+        "~/.claude/scripts/flow-start-resolve.sh --verify 42 issue-42-fix-login\n"
+        "```",
+        "```bash\n"
+        "if [ -z \"${WT_PATH:-}\" ]; then WT_PATH='/path/to/worktree'; fi\n"
+        'cd -- "$WT_PATH" || exit 1\n'
+        "env -u CLAUDE_CODE_SESSION_ID -u CODEX_THREAD_ID -u CLAUDE_PID "
         "~/.claude/scripts/flow-start-resolve.sh --verify 42 issue-42-fix-login\n"
         "```",
     ),
     (
         "```bash\n~/.claude/scripts/flow-plan-record.py start 42\n```",
         "```bash\n"
-        "cd /path/to/worktree && env -u CLAUDE_CODE_SESSION_ID -u CODEX_THREAD_ID -u CLAUDE_PID "
+        "if [ -z \"${WT_PATH:-}\" ]; then WT_PATH='/path/to/worktree'; fi\n"
+        'cd -- "$WT_PATH" || exit 1\n'
+        "env -u CLAUDE_CODE_SESSION_ID -u CODEX_THREAD_ID -u CLAUDE_PID "
         "~/.claude/scripts/flow-plan-record.py start 42\n"
         "```",
+    ),
+    (
+        "   ```bash\n"
+        '   BODY_FILE="$(mktemp -t flow-auto-body-XXXXXX.md)"\n'
+        '   if ! gh issue view "$ISSUE_NUM" --json body --jq .body > "$BODY_FILE"; then\n'
+        '       echo "STOP: could not fetch issue #$ISSUE_NUM; not checking context against an empty body."\n'
+        "       exit 1\n"
+        "   fi\n"
+        '   ~/.claude/scripts/speckit-context.py check --body-file "$BODY_FILE" --root .\n'
+        "   ```",
+        "   ```bash\n"
+        "   if [ -z \"${WT_PATH:-}\" ]; then WT_PATH='/path/to/worktree'; fi\n"
+        '   cd -- "$WT_PATH" || exit 1\n'
+        '   ISSUE_NUM="<literal-ISSUE_NUM>"\n'
+        '   [[ "$ISSUE_NUM" =~ ^[0-9]+$ ]] || { echo "ERROR: literal ISSUE_NUM required" >&2; exit 1; }\n'
+        '   BODY_FILE="$(mktemp -t flow-auto-body-XXXXXX.md)" || exit 1\n'
+        '   if ! gh issue view "$ISSUE_NUM" --json body --jq .body > "$BODY_FILE"; then\n'
+        '       echo "STOP: could not fetch issue #$ISSUE_NUM; not checking context against an empty body." >&2\n'
+        "       exit 1\n"
+        "   fi\n"
+        '   ~/.claude/scripts/speckit-context.py check --body-file "$BODY_FILE" --root .\n'
+        "   ```",
+    ),
+    (
+        "   ```bash\n"
+        "   ISSUE_DATE=$(gh issue view \"$ISSUE_NUM\" --json createdAt --jq '.createdAt')\n"
+        '   git log --since="$ISSUE_DATE" --oneline -- <relevant/paths>\n'
+        '   gh pr list --state merged --search "merged:>=${ISSUE_DATE%%T*}" --json number,title,mergedAt\n'
+        '   gh issue list --state all --search "<key terms>" --json number,title,state\n'
+        "   ```",
+        "   ```bash\n"
+        "   if [ -z \"${WT_PATH:-}\" ]; then WT_PATH='/path/to/worktree'; fi\n"
+        '   cd -- "$WT_PATH" || exit 1\n'
+        '   ISSUE_NUM="<literal-ISSUE_NUM>"\n'
+        '   [[ "$ISSUE_NUM" =~ ^[0-9]+$ ]] || { echo "ERROR: literal ISSUE_NUM required" >&2; exit 1; }\n'
+        "   ISSUE_DATE=\"$(gh issue view \"$ISSUE_NUM\" --json createdAt --jq '.createdAt')\" || exit $?\n"
+        '   [[ -n "$ISSUE_DATE" ]] || { echo "ERROR: empty createdAt for issue #$ISSUE_NUM" >&2; exit 1; }\n'
+        '   git log --since="$ISSUE_DATE" --oneline -- <relevant/paths> || exit $?\n'
+        '   gh pr list --state merged --search "merged:>=${ISSUE_DATE%%T*}" --json number,title,mergedAt || exit $?\n'
+        '   gh issue list --state all --search "<key terms>" --json number,title,state || exit $?\n'
+        "   ```",
+    ),
+    (
+        "  ```bash\n"
+        '  gh issue close "$ISSUE_NUM" --comment '
+        '"Closed via /flow:auto ELI5 review - <reason; cite superseding PR/issue>."\n'
+        "  ```",
+        "  ```bash\n"
+        "  if [ -z \"${WT_PATH:-}\" ]; then WT_PATH='/path/to/worktree'; fi\n"
+        '  cd -- "$WT_PATH" || exit 1\n'
+        '  ISSUE_NUM="<literal-ISSUE_NUM>"\n'
+        '  [[ "$ISSUE_NUM" =~ ^[0-9]+$ ]] || { echo "ERROR: literal ISSUE_NUM required" >&2; exit 1; }\n'
+        '  gh issue close "$ISSUE_NUM" --comment '
+        '"Closed via /flow:auto ELI5 review - <reason; cite superseding PR/issue>."\n'
+        "  ```",
     ),
     (
         "1. the user-scope command link: `~/.claude/commands/flow/eli5.md`\n"
@@ -373,15 +510,24 @@ _FLOW_AUTO_AGY_REPLACEMENTS: tuple[tuple[str, str], ...] = (
         'gh pr view "$PR_NUMBER" --json title,body --jq \'.title, .body\' 2>/dev/null\n'
         "```",
         "```bash\n"
-        'BRANCH="$(git branch --show-current)"\n'
+        "if [ -z \"${WT_PATH:-}\" ]; then WT_PATH='/path/to/worktree'; fi\n"
+        'cd -- "$WT_PATH" || exit 1\n'
+        'BRANCH="$(git branch --show-current)" || exit $?\n'
         '[[ -n "$BRANCH" && "$BRANCH" != "main" && "$BRANCH" != "master" ]] || '
         '{ echo "ERROR: invalid feature branch \'$BRANCH\'" >&2; exit 1; }\n'
-        'PR_NUMBER="$(BRANCH="$BRANCH" gh pr list --head "$BRANCH" --state open '
-        "--json number,headRefName,isCrossRepository "
-        "--jq '[.[] | select(.isCrossRepository == false and .headRefName == env.BRANCH)][0].number // empty')\" "
-        "|| exit $?\n"
+        'BASE_REF="${DEFAULT_BRANCH:-main}"\n'
+        'HEAD_OID="$(git rev-parse HEAD)" || exit $?\n'
+        "git log origin/main..HEAD --format=%B || exit $?\n"
+        'PR_LIST_JSON="$(gh pr list --head "$BRANCH" --state open '
+        '--json number,state,headRefName,baseRefName,headRefOid,isCrossRepository)" || exit $?\n'
+        f'PR_JSON="$(python3 -I -c "{_FLOW_SELECT_PR_PY}" '
+        '"$PR_LIST_JSON" "$BRANCH" "$BASE_REF" "$HEAD_OID" 0)" || exit $?\n'
+        'PR_NUMBER="$(python3 -I -c \'import json,sys; d=json.loads(sys.argv[1]); '
+        'print("" if not isinstance(d,dict) else d.get("number",""))\' "$PR_JSON")" || exit $?\n'
+        f"{_FLOW_STATE_FILE_LINE}\n"
+        f'python3 -I -c "{_FLOW_STATE_SAVE_PY}" "$FLOW_STATE_FILE" '
+        'branch "$BRANCH" base_ref "$BASE_REF" head_oid "$HEAD_OID" pr_number "$PR_NUMBER" || exit $?\n'
         "printf 'CLOSING_REVIEW_PR=%s\\n' \"${PR_NUMBER:-none}\"\n"
-        "git log origin/main..HEAD --format=%B\n"
         'if [[ -n "$PR_NUMBER" ]]; then\n'
         '    gh pr view "$PR_NUMBER" --json title,body --jq \'.title, .body\' || exit $?\n'
         "fi\n"
@@ -459,13 +605,29 @@ _FLOW_AUTO_AGY_REPLACEMENTS: tuple[tuple[str, str], ...] = (
         "   (`make lint`/`test`/`typecheck`/`verify`). Invoke it BARE:\n\n"
         "   ```bash\n"
         "   ~/.claude/scripts/flow-finish-gate.sh\n"
-        "   ```",
+        "   ```\n\n"
+        "   If the project's gate needs the pushed head (it refuses unpushed commits),\n"
+        "   commit and `git push -u origin \"$BRANCH\"` first, then gate; same at Step 6\n"
+        "   (#1706).",
         "2. **Quality gates** - ONE audited helper, `scripts/flow-finish-gate.sh`,\n"
         "   owns the runner invocation and its Makefile fallback\n"
         "   (`make lint`/`test`/`typecheck`/`verify`). Enter the verified worktree in\n"
         "   the same AGY `run_command` call:\n\n"
         "   ```bash\n"
-        "   cd /path/to/worktree && ~/.claude/scripts/flow-finish-gate.sh\n"
+        "   if [ -z \"${WT_PATH:-}\" ]; then WT_PATH='/path/to/worktree'; fi\n"
+        '   cd -- "$WT_PATH" || exit 1\n'
+        "   ~/.claude/scripts/flow-finish-gate.sh\n"
+        "   ```\n\n"
+        "   If the project's gate needs the pushed head (it refuses unpushed commits),\n"
+        "   commit and push the verified worktree branch first, then gate; same at Step 6\n"
+        "   (#1706):\n\n"
+        "   ```bash\n"
+        "   if [ -z \"${WT_PATH:-}\" ]; then WT_PATH='/path/to/worktree'; fi\n"
+        '   cd -- "$WT_PATH" || exit 1\n'
+        '   BRANCH="$(git branch --show-current)" || exit $?\n'
+        '   [[ -n "$BRANCH" && "$BRANCH" != "main" && "$BRANCH" != "master" ]] || '
+        '{ echo "ERROR: invalid feature branch \'$BRANCH\'" >&2; exit 1; }\n'
+        '   git push -u origin -- "$BRANCH"\n'
         "   ```",
     ),
     (
@@ -482,10 +644,12 @@ _FLOW_AUTO_AGY_REPLACEMENTS: tuple[tuple[str, str], ...] = (
         "   ```",
         "4. **Push** the branch:\n"
         "   ```bash\n"
-        '   BRANCH="$(git branch --show-current)"\n'
+        "   if [ -z \"${WT_PATH:-}\" ]; then WT_PATH='/path/to/worktree'; fi\n"
+        '   cd -- "$WT_PATH" || exit 1\n'
+        '   BRANCH="$(git branch --show-current)" || exit $?\n'
         '   [[ -n "$BRANCH" && "$BRANCH" != "main" && "$BRANCH" != "master" ]] || '
         '{ echo "ERROR: invalid feature branch \'$BRANCH\'" >&2; exit 1; }\n'
-        '   git push -u origin "$BRANCH"\n'
+        '   git push -u origin -- "$BRANCH"\n'
         "   ```",
     ),
     (
@@ -493,12 +657,30 @@ _FLOW_AUTO_AGY_REPLACEMENTS: tuple[tuple[str, str], ...] = (
         "   ```bash\n"
         '   gh pr create --title "type(scope): Description (${ISSUE_REF})" --body "..."\n'
         "   ```",
-        "5. **Create PR** - if no PR exists (substitute the literal `ISSUE_REF` emitted above):\n"
+        "5. **Create PR** - if no PR exists (substitute the literal `ISSUE_REF` emitted above; "
+        "record the created/selected PR into flow state for Step 6):\n"
         "   ```bash\n"
+        "   if [ -z \"${WT_PATH:-}\" ]; then WT_PATH='/path/to/worktree'; fi\n"
+        '   cd -- "$WT_PATH" || exit 1\n'
+        '   BRANCH="$(git branch --show-current)" || exit $?\n'
+        '   [[ -n "$BRANCH" && "$BRANCH" != "main" && "$BRANCH" != "master" ]] || '
+        '{ echo "ERROR: invalid feature branch \'$BRANCH\'" >&2; exit 1; }\n'
+        '   BASE_REF="${DEFAULT_BRANCH:-main}"\n'
+        '   HEAD_OID="$(git rev-parse HEAD)" || exit $?\n'
         '   ISSUE_REF="<literal-ISSUE_REF>"\n'
         '   TITLE_SUFFIX="${ISSUE_REF:+ (${ISSUE_REF})}"\n'
-        '   gh pr create --title "type(scope): Description${TITLE_SUFFIX}" '
-        '--body "## Summary\n- ...\n\n## Test plan\n- [ ] Tests pass${ISSUE_REF:+\\n\\n${ISSUE_REF}}"\n'
+        "   PR_BODY=$'## Summary\\n- ...\\n\\n## Test plan\\n- [ ] Tests pass'\n"
+        '   if [[ -n "$ISSUE_REF" ]]; then PR_BODY+=$'"'"'\\n\\n'"'"'"$ISSUE_REF"; fi\n'
+        '   PR_OUT="$(gh pr create --base "$BASE_REF" --title "type(scope): Description${TITLE_SUFFIX}" '
+        '--body "$PR_BODY")" || exit $?\n'
+        "   printf '%s\\n' \"$PR_OUT\"\n"
+        '   CREATED_PR="$(python3 -I -c \'import re,sys; m=re.search(r"/pull/([0-9]+)\\b", sys.argv[1]); '
+        'print(m.group(1) if m else "")\' "$PR_OUT")" || exit $?\n'
+        '   if [[ -n "$CREATED_PR" ]]; then\n'
+        f"       {_FLOW_STATE_FILE_LINE}\n"
+        f'       python3 -I -c "{_FLOW_STATE_SAVE_PY}" "$FLOW_STATE_FILE" '
+        'pr_number "$CREATED_PR" branch "$BRANCH" base_ref "$BASE_REF" head_oid "$HEAD_OID" || exit $?\n'
+        "   fi\n"
         "   ```",
     ),
     (
@@ -506,7 +688,9 @@ _FLOW_AUTO_AGY_REPLACEMENTS: tuple[tuple[str, str], ...] = (
         "   ~/.claude/scripts/flow-plan-record.py finish 42\n"
         "   ```",
         "   ```bash\n"
-        "   cd /path/to/worktree && env -u CLAUDE_CODE_SESSION_ID -u CODEX_THREAD_ID -u CLAUDE_PID "
+        "   if [ -z \"${WT_PATH:-}\" ]; then WT_PATH='/path/to/worktree'; fi\n"
+        '   cd -- "$WT_PATH" || exit 1\n'
+        "   env -u CLAUDE_CODE_SESSION_ID -u CODEX_THREAD_ID -u CLAUDE_PID "
         "~/.claude/scripts/flow-plan-record.py finish 42\n"
         "   ```",
     ),
@@ -530,13 +714,17 @@ _FLOW_AUTO_AGY_REPLACEMENTS: tuple[tuple[str, str], ...] = (
         "   **If the merge changed the branch**, re-run the FULL\n"
         "   quality gate as its own separate AGY `run_command` call inside the verified\n"
         "   worktree (#613; do not fold the gate into the merge block above, and always\n"
-        "   `cd /path/to/worktree &&` so AGY does not gate the initial main checkout). Test\n"
+        "   enter with checked `cd -- \"$WT_PATH\" || exit 1` so AGY does not gate the initial main checkout). Test\n"
         "   for a changed branch, not for a merge:\n\n"
         "   ```bash\n"
-        "   cd /path/to/worktree && git rev-parse HEAD   # compare against the SHA before this step\n"
+        "   if [ -z \"${WT_PATH:-}\" ]; then WT_PATH='/path/to/worktree'; fi\n"
+        '   cd -- "$WT_PATH" || exit 1\n'
+        "   git rev-parse HEAD   # compare against the SHA before this step\n"
         "   ```\n\n"
         "   ```bash\n"
-        "   cd /path/to/worktree && ~/.claude/scripts/flow-finish-gate.sh\n"
+        "   if [ -z \"${WT_PATH:-}\" ]; then WT_PATH='/path/to/worktree'; fi\n"
+        '   cd -- "$WT_PATH" || exit 1\n'
+        "   ~/.claude/scripts/flow-finish-gate.sh\n"
         "   ```",
     ),
     (
@@ -548,22 +736,61 @@ _FLOW_AUTO_AGY_REPLACEMENTS: tuple[tuple[str, str], ...] = (
         "   gh pr list --head \"$BRANCH\" --json number --jq '.[0].number'\n"
         "   ```",
         "   ```bash\n"
-        '   BRANCH="$(git branch --show-current)"\n'
+        "   if [ -z \"${WT_PATH:-}\" ]; then WT_PATH='/path/to/worktree'; fi\n"
+        '   cd -- "$WT_PATH" || exit 1\n'
+        '   BRANCH="$(git branch --show-current)" || exit $?\n'
         '   [[ -n "$BRANCH" && "$BRANCH" != "main" && "$BRANCH" != "master" ]] || '
         '{ echo "ERROR: invalid feature branch \'$BRANCH\'" >&2; exit 1; }\n'
-        '   git push origin "$BRANCH"\n'
+        '   git push origin -- "$BRANCH"\n'
         "   ```\n\n"
-        "2. **Merge the PR.** Look up and emit the PR number and verified branch first:\n\n"
+        "2. **Merge the PR.** Carry the PR reviewed or created in Step 5 via flow state (or resolve "
+        "unambiguously against head, base, and current commit) and persist pre-merge checkout metadata:\n\n"
         "   ```bash\n"
-        '   BRANCH="$(git branch --show-current)"\n'
+        "   if [ -z \"${WT_PATH:-}\" ]; then WT_PATH='/path/to/worktree'; fi\n"
+        '   cd -- "$WT_PATH" || exit 1\n'
+        '   BRANCH="$(git branch --show-current)" || exit $?\n'
         '   [[ -n "$BRANCH" && "$BRANCH" != "main" && "$BRANCH" != "master" ]] || '
         '{ echo "ERROR: invalid feature branch \'$BRANCH\'" >&2; exit 1; }\n'
-        '   PR_NUMBER="$(BRANCH="$BRANCH" gh pr list --head "$BRANCH" --state all '
-        "--json number,state,headRefName,isCrossRepository "
-        "--jq '[.[] | select(.isCrossRepository == false and .headRefName == env.BRANCH)] "
-        '| ((map(select(.state == "OPEN")) + map(select(.state == "MERGED")))[0].number // empty)\')" || exit $?\n'
-        '   [[ "$PR_NUMBER" =~ ^[0-9]+$ ]] || { echo "ERROR: no PR found for branch $BRANCH" >&2; exit 1; }\n'
-        "   printf 'PR_NUMBER=%s\\nBRANCH=%s\\n' \"$PR_NUMBER\" \"$BRANCH\"\n"
+        '   BASE_REF="${DEFAULT_BRANCH:-main}"\n'
+        '   HEAD_OID="$(git rev-parse HEAD)" || exit $?\n'
+        f"   {_FLOW_STATE_FILE_LINE}\n"
+        '   CARRIED_PR=""\n'
+        '   CARRIED_BASE=""\n'
+        '   if [ -f "$FLOW_STATE_FILE" ] && [ ! -L "$FLOW_STATE_FILE" ]; then\n'
+        f'       {{ IFS= read -r -d \'\' CARRIED_PR && IFS= read -r -d \'\' CARRIED_BASE; }} '
+        f'< <(python3 -I -c "{_FLOW_STATE_LOAD_PY}" "$FLOW_STATE_FILE" pr_number base_ref) || exit $?\n'
+        "   fi\n"
+        '   if [[ -n "$CARRIED_BASE" ]]; then BASE_REF="$CARRIED_BASE"; fi\n'
+        '   if [[ "$CARRIED_PR" =~ ^[0-9]+$ ]]; then\n'
+        '       PR_VIEW="$(gh pr view "$CARRIED_PR" '
+        '--json number,state,headRefName,baseRefName,headRefOid,isCrossRepository)" || exit $?\n'
+        f'       python3 -I -c "{_FLOW_VERIFY_PR_PY}" '
+        '"$PR_VIEW" "$CARRIED_PR" "$BRANCH" "$BASE_REF" "$HEAD_OID" "" || exit $?\n'
+        '       PR_NUMBER="$CARRIED_PR"\n'
+        "   else\n"
+        '       PR_LIST_JSON="$(gh pr list --head "$BRANCH" --state all '
+        '--json number,state,headRefName,baseRefName,headRefOid,isCrossRepository)" || exit $?\n'
+        f'       PR_JSON="$(python3 -I -c "{_FLOW_SELECT_PR_PY}" '
+        '"$PR_LIST_JSON" "$BRANCH" "$BASE_REF" "$HEAD_OID" 1)" || exit $?\n'
+        '       PR_NUMBER="$(python3 -I -c \'import json,sys; d=json.loads(sys.argv[1]); '
+        'print("" if not isinstance(d,dict) else d.get("number",""))\' "$PR_JSON")" || exit $?\n'
+        "   fi\n"
+        '   [[ "$PR_NUMBER" =~ ^[0-9]+$ ]] || '
+        '{ echo "ERROR: no matching PR found for branch \'$BRANCH\' -> \'$BASE_REF\'" >&2; exit 1; }\n'
+        '   if [[ -f ".git" ]]; then\n'
+        "       IS_WORKTREE=true\n"
+        '       WORKTREE_PATH="$(pwd -P)"\n'
+        "       MAIN_REPO=\"$(sed -n 's/^gitdir: //p' .git | sed 's|/.git/worktrees/.*||')\"\n"
+        "   else\n"
+        "       IS_WORKTREE=false\n"
+        '       WORKTREE_PATH=""\n'
+        '       MAIN_REPO="$(pwd -P)"\n'
+        "   fi\n"
+        f'   python3 -I -c "{_FLOW_STATE_SAVE_PY}" "$FLOW_STATE_FILE" '
+        'pr_number "$PR_NUMBER" branch "$BRANCH" base_ref "$BASE_REF" head_oid "$HEAD_OID" '
+        'is_worktree "$IS_WORKTREE" worktree_path "$WORKTREE_PATH" main_repo "$MAIN_REPO" || exit $?\n'
+        "   printf 'PR_NUMBER=%s\\nBRANCH=%s\\nBASE_REF=%s\\nHEAD_OID=%s\\n' "
+        '"$PR_NUMBER" "$BRANCH" "$BASE_REF" "$HEAD_OID"\n'
         "   ```",
     ),
     (
@@ -571,7 +798,9 @@ _FLOW_AUTO_AGY_REPLACEMENTS: tuple[tuple[str, str], ...] = (
         "   ~/.claude/scripts/gh-pr-merge.sh 78 issue-42-fix-login\n"
         "   ```",
         "   ```bash\n"
-        "   cd /path/to/worktree && ~/.claude/scripts/gh-pr-merge.sh 78 issue-42-fix-login\n"
+        "   if [ -z \"${WT_PATH:-}\" ]; then WT_PATH='/path/to/worktree'; fi\n"
+        '   cd -- "$WT_PATH" || exit 1\n'
+        "   ~/.claude/scripts/gh-pr-merge.sh 78 issue-42-fix-login\n"
         "   ```",
     ),
     (
@@ -600,17 +829,45 @@ _FLOW_AUTO_AGY_REPLACEMENTS: tuple[tuple[str, str], ...] = (
         '       echo "  Install the helper with /flow:repair, then resume Step 6." >&2\n'
         "       MERGE_RC=12\n"
         "   fi",
-        "   PR_NUMBER=<literal>\n"
-        "   BRANCH=<literal>\n"
-        '   CURRENT_BRANCH="$(git branch --show-current)"\n'
-        '   [[ "$PR_NUMBER" =~ ^[0-9]+$ ]] || { echo "ERROR: literal PR_NUMBER required" >&2; exit 1; }\n'
+        "   if [ -z \"${WT_PATH:-}\" ]; then WT_PATH='/path/to/worktree'; fi\n"
+        '   cd -- "$WT_PATH" || exit 1\n'
+        f"   {_FLOW_STATE_FILE_LINE}\n"
+        '   PR_NUMBER="${PR_NUMBER:-}"\n'
+        '   BRANCH="${BRANCH:-}"\n'
+        '   BASE_REF="${DEFAULT_BRANCH:-main}"\n'
+        '   if [ -f "$FLOW_STATE_FILE" ] && [ ! -L "$FLOW_STATE_FILE" ]; then\n'
+        "       { IFS= read -r -d '' STATE_PR && IFS= read -r -d '' STATE_BRANCH "
+        "&& IFS= read -r -d '' STATE_BASE; } "
+        f'< <(python3 -I -c "{_FLOW_STATE_LOAD_PY}" "$FLOW_STATE_FILE" pr_number branch base_ref) || exit $?\n'
+        '       if [ -z "$PR_NUMBER" ]; then PR_NUMBER="$STATE_PR"; fi\n'
+        '       if [ -z "$BRANCH" ]; then BRANCH="$STATE_BRANCH"; fi\n'
+        '       if [ -n "$STATE_BASE" ]; then BASE_REF="$STATE_BASE"; fi\n'
+        "   fi\n"
+        '   CURRENT_BRANCH="$(git branch --show-current)" || exit $?\n'
+        '   HEAD_OID="$(git rev-parse HEAD)" || exit $?\n'
+        '   if [ -z "$BRANCH" ]; then BRANCH="$CURRENT_BRANCH"; fi\n'
+        '   [[ "$PR_NUMBER" =~ ^[0-9]+$ ]] || { echo "ERROR: verified PR_NUMBER required" >&2; exit 1; }\n'
         '   [[ -n "$BRANCH" && "$BRANCH" == "$CURRENT_BRANCH" && "$BRANCH" != "main" && "$BRANCH" != "master" ]] || '
         '{ echo "ERROR: BRANCH \'$BRANCH\' disagrees with checkout \'$CURRENT_BRANCH\'" >&2; exit 1; }\n'
-        '   BRANCH="$BRANCH" gh pr view "$PR_NUMBER" --json number,headRefName,isCrossRepository '
-        "--jq 'if (.isCrossRepository == false and .headRefName == env.BRANCH) "
-        'then .number else error("PR head mismatch") end\' >/dev/null || exit $?\n'
-        "   PIN_SHA=<pr-head-sha>   # the SAME literal the flow-ci-status.sh wait above was given; "
-        "PIN_SHA= only for an unpinned merge\n"
+        "   PIN_SHA='<pr-head-sha>'   # the SAME literal the flow-ci-status.sh wait above was given; "
+        "PIN_SHA='' only for an unpinned merge\n"
+        '   if [[ "$PIN_SHA" == *"<"* ]]; then PIN_SHA=""; fi\n'
+        '   PR_VIEW="$(gh pr view "$PR_NUMBER" '
+        '--json number,state,headRefName,baseRefName,headRefOid,isCrossRepository)" || exit $?\n'
+        f'   python3 -I -c "{_FLOW_VERIFY_PR_PY}" '
+        '"$PR_VIEW" "$PR_NUMBER" "$BRANCH" "$BASE_REF" "$HEAD_OID" "$PIN_SHA" || exit $?\n'
+        '   if [[ -f ".git" ]]; then\n'
+        "       IS_WORKTREE=true\n"
+        '       WORKTREE_PATH="$(pwd -P)"\n'
+        "       MAIN_REPO=\"$(sed -n 's/^gitdir: //p' .git | sed 's|/.git/worktrees/.*||')\"\n"
+        "   else\n"
+        "       IS_WORKTREE=false\n"
+        '       WORKTREE_PATH=""\n'
+        '       MAIN_REPO="$(pwd -P)"\n'
+        "   fi\n"
+        f'   python3 -I -c "{_FLOW_STATE_SAVE_PY}" "$FLOW_STATE_FILE" '
+        'pr_number "$PR_NUMBER" branch "$BRANCH" base_ref "$BASE_REF" head_oid "$HEAD_OID" '
+        'is_worktree "$IS_WORKTREE" worktree_path "$WORKTREE_PATH" main_repo "$MAIN_REPO" || exit $?\n'
         '   GH_PR_MERGE="$HOME/.claude/scripts/gh-pr-merge.sh"\n'
         '   [ -x "$GH_PR_MERGE" ] || GH_PR_MERGE="${CLAUDE_PLUGIN_ROOT:-/nonexistent}/scripts/gh-pr-merge.sh"\n'
         '   if [ ! -x "$GH_PR_MERGE" ]; then\n'
@@ -645,18 +902,35 @@ _FLOW_AUTO_AGY_REPLACEMENTS: tuple[tuple[str, str], ...] = (
         "       MAIN_REPO=$(pwd)\n"
         "   fi\n"
         "   ```",
-        "3. **Capture and emit the worktree, main repo, and branch (before leaving the worktree):**\n"
+        "3. **Read the pre-merge checkout metadata (captured before the merge helper ran, "
+        "preserving the original feature branch even if `--delete-branch` already switched to main):**\n"
         "   ```bash\n"
-        "   cd /path/to/worktree\n"
-        '   BRANCH="$(git branch --show-current)"\n'
-        '   if [[ -f ".git" ]]; then\n'
-        "       IS_WORKTREE=true\n"
-        '       WORKTREE_PATH="$(pwd -P)"\n'
-        "       MAIN_REPO=\"$(sed -n 's/^gitdir: //p' .git | sed 's|/.git/worktrees/.*||')\"\n"
-        "   else\n"
-        "       IS_WORKTREE=false\n"
-        '       WORKTREE_PATH=""   # not in a worktree - on a feature branch in the main repo\n'
-        '       MAIN_REPO="$(pwd -P)"\n'
+        "   if [ -z \"${WT_PATH:-}\" ]; then WT_PATH='/path/to/worktree'; fi\n"
+        '   cd -- "$WT_PATH" || exit 1\n'
+        f"   {_FLOW_STATE_FILE_LINE}\n"
+        '   IS_WORKTREE=""\n'
+        '   WORKTREE_PATH=""\n'
+        '   MAIN_REPO=""\n'
+        '   BRANCH=""\n'
+        '   if [ -f "$FLOW_STATE_FILE" ] && [ ! -L "$FLOW_STATE_FILE" ]; then\n'
+        "       { IFS= read -r -d '' IS_WORKTREE && IFS= read -r -d '' WORKTREE_PATH "
+        "&& IFS= read -r -d '' MAIN_REPO && IFS= read -r -d '' BRANCH; } "
+        f'< <(python3 -I -c "{_FLOW_STATE_LOAD_PY}" '
+        '"$FLOW_STATE_FILE" is_worktree worktree_path main_repo branch) || exit $?\n'
+        "   fi\n"
+        '   if [ -z "$MAIN_REPO" ]; then\n'
+        '       if [[ -f ".git" ]]; then\n'
+        "           IS_WORKTREE=true\n"
+        '           WORKTREE_PATH="$(pwd -P)"\n'
+        "           MAIN_REPO=\"$(sed -n 's/^gitdir: //p' .git | sed 's|/.git/worktrees/.*||')\"\n"
+        "       else\n"
+        "           IS_WORKTREE=false\n"
+        '           WORKTREE_PATH=""\n'
+        '           MAIN_REPO="$(pwd -P)"\n'
+        "       fi\n"
+        '       if [ -z "$BRANCH" ]; then BRANCH="$(git branch --show-current)"; fi\n'
+        f'       python3 -I -c "{_FLOW_STATE_SAVE_PY}" "$FLOW_STATE_FILE" '
+        'is_worktree "$IS_WORKTREE" worktree_path "$WORKTREE_PATH" main_repo "$MAIN_REPO" branch "$BRANCH" || exit $?\n'
         "   fi\n"
         "   printf 'IS_WORKTREE=%s\\nWORKTREE_PATH=%s\\nMAIN_REPO=%s\\nBRANCH=%s\\n' "
         '"$IS_WORKTREE" "$WORKTREE_PATH" "$MAIN_REPO" "$BRANCH"\n'
@@ -667,8 +941,14 @@ _FLOW_AUTO_AGY_REPLACEMENTS: tuple[tuple[str, str], ...] = (
         "   ~/.claude/scripts/flow-worktree-claim.sh release /path/to/worktree\n"
         "   ```",
         "   ```bash\n"
+        f"   {_FLOW_STATE_FILE_LINE}\n"
+        '   if [ -z "${WORKTREE_PATH:-}" ] && [ -f "$FLOW_STATE_FILE" ] && [ ! -L "$FLOW_STATE_FILE" ]; then\n'
+        f'       IFS= read -r -d \'\' WORKTREE_PATH '
+        f'< <(python3 -I -c "{_FLOW_STATE_LOAD_PY}" "$FLOW_STATE_FILE" worktree_path) || exit $?\n'
+        "   fi\n"
+        "   if [ -z \"${WORKTREE_PATH:-}\" ]; then WORKTREE_PATH='/path/to/worktree'; fi\n"
         "   env -u CLAUDE_CODE_SESSION_ID -u CODEX_THREAD_ID -u CLAUDE_PID "
-        "~/.claude/scripts/flow-worktree-claim.sh release /path/to/worktree\n"
+        '~/.claude/scripts/flow-worktree-claim.sh release "$WORKTREE_PATH"\n'
         "   ```",
     ),
     (
@@ -677,8 +957,13 @@ _FLOW_AUTO_AGY_REPLACEMENTS: tuple[tuple[str, str], ...] = (
         "   pwd  # Verify you are in the main repo, NOT the worktree\n"
         "   ```",
         "   ```bash\n"
-        '   MAIN_REPO="/path/to/main/repo"\n'
-        '   cd "$MAIN_REPO"\n'
+        f"   {_FLOW_STATE_FILE_LINE}\n"
+        '   if [ -z "${MAIN_REPO:-}" ] && [ -f "$FLOW_STATE_FILE" ] && [ ! -L "$FLOW_STATE_FILE" ]; then\n'
+        f'       IFS= read -r -d \'\' MAIN_REPO '
+        f'< <(python3 -I -c "{_FLOW_STATE_LOAD_PY}" "$FLOW_STATE_FILE" main_repo) || exit $?\n'
+        "   fi\n"
+        "   if [ -z \"${MAIN_REPO:-}\" ]; then MAIN_REPO='/path/to/main/repo'; fi\n"
+        '   cd -- "$MAIN_REPO" || exit 1\n'
         "   pwd  # Verify you are in the main repo, NOT the worktree\n"
         "   ```",
     ),
@@ -687,15 +972,43 @@ _FLOW_AUTO_AGY_REPLACEMENTS: tuple[tuple[str, str], ...] = (
         "   ~/.claude/scripts/worktree-remove.sh /path/to/worktree --force --delete-branch\n"
         "   ```",
         "   ```bash\n"
-        "   cd /path/to/main/repo && ~/.claude/scripts/worktree-remove.sh /path/to/worktree --force --delete-branch\n"
+        f"   {_FLOW_STATE_FILE_LINE}\n"
+        '   if [ -z "${MAIN_REPO:-}" ] && [ -f "$FLOW_STATE_FILE" ] && [ ! -L "$FLOW_STATE_FILE" ]; then\n'
+        f'       {{ IFS= read -r -d \'\' MAIN_REPO && IFS= read -r -d \'\' WORKTREE_PATH; }} '
+        f'< <(python3 -I -c "{_FLOW_STATE_LOAD_PY}" "$FLOW_STATE_FILE" main_repo worktree_path) || exit $?\n'
+        "   fi\n"
+        "   if [ -z \"${MAIN_REPO:-}\" ]; then MAIN_REPO='/path/to/main/repo'; fi\n"
+        "   if [ -z \"${WORKTREE_PATH:-}\" ]; then WORKTREE_PATH='/path/to/worktree'; fi\n"
+        '   cd -- "$MAIN_REPO" || exit 1\n'
+        '   ~/.claude/scripts/worktree-remove.sh "$WORKTREE_PATH" --force --delete-branch\n'
         "   ```",
     ),
     (
         "With no worktree (a feature branch in the main repo), just delete the branch:\n"
         "`git branch -D <branch>`.",
-        "With no worktree (a feature branch in the main repo), delete only the verified literal merged branch "
-        "(never an ambient `$BRANCH`, `main`, or `master`):\n"
-        "`cd /path/to/main/repo && git branch -D <literal-merged-branch>`.",
+        "With no worktree (`IS_WORKTREE=false`, a feature branch in the main repo), switch to `main` "
+        "successfully first, verify `main` is active, then delete the pre-merge feature branch only if "
+        "the merge helper did not already remove it:\n\n"
+        "```bash\n"
+        f"{_FLOW_STATE_FILE_LINE}\n"
+        'if [ -f "$FLOW_STATE_FILE" ] && [ ! -L "$FLOW_STATE_FILE" ]; then\n'
+        f'    {{ IFS= read -r -d \'\' STATE_MAIN && IFS= read -r -d \'\' STATE_BRANCH; }} '
+        f'< <(python3 -I -c "{_FLOW_STATE_LOAD_PY}" "$FLOW_STATE_FILE" main_repo branch) || exit $?\n'
+        '    if [ -z "${MAIN_REPO:-}" ]; then MAIN_REPO="$STATE_MAIN"; fi\n'
+        '    if [ -z "${MERGED_BRANCH:-}" ]; then MERGED_BRANCH="$STATE_BRANCH"; fi\n'
+        "fi\n"
+        "if [ -z \"${MAIN_REPO:-}\" ]; then MAIN_REPO='/path/to/main/repo'; fi\n"
+        'cd -- "$MAIN_REPO" || exit 1\n'
+        '[[ -n "${MERGED_BRANCH:-}" && "$MERGED_BRANCH" != "main" && "$MERGED_BRANCH" != "master" ]] || '
+        '{ echo "ERROR: refusing to delete invalid branch \'${MERGED_BRANCH:-}\'" >&2; exit 1; }\n'
+        'git -C "$MAIN_REPO" checkout main || '
+        '{ echo "ERROR: failed to checkout main in \'$MAIN_REPO\'" >&2; exit 1; }\n'
+        '[[ "$(git -C "$MAIN_REPO" branch --show-current)" == "main" ]] || '
+        '{ echo "ERROR: \'$MAIN_REPO\' is not on main" >&2; exit 1; }\n'
+        'if git -C "$MAIN_REPO" show-ref --verify --quiet "refs/heads/$MERGED_BRANCH"; then\n'
+        '    git -C "$MAIN_REPO" branch -D -- "$MERGED_BRANCH" || exit $?\n'
+        "fi\n"
+        "```",
     ),
     (
         "5. **Update local main:**\n"
@@ -710,14 +1023,28 @@ _FLOW_AUTO_AGY_REPLACEMENTS: tuple[tuple[str, str], ...] = (
         "   ```",
         "5. **Update local main:**\n"
         "   ```bash\n"
-        '   MAIN_REPO="/path/to/main/repo"\n'
-        '   git -C "$MAIN_REPO" checkout main 2>/dev/null || true\n'
-        '   git -C "$MAIN_REPO" pull origin main\n'
+        f"   {_FLOW_STATE_FILE_LINE}\n"
+        '   if [ -z "${MAIN_REPO:-}" ] && [ -f "$FLOW_STATE_FILE" ] && [ ! -L "$FLOW_STATE_FILE" ]; then\n'
+        f'       IFS= read -r -d \'\' MAIN_REPO '
+        f'< <(python3 -I -c "{_FLOW_STATE_LOAD_PY}" "$FLOW_STATE_FILE" main_repo) || exit $?\n'
+        "   fi\n"
+        "   if [ -z \"${MAIN_REPO:-}\" ]; then MAIN_REPO='/path/to/main/repo'; fi\n"
+        '   cd -- "$MAIN_REPO" || exit 1\n'
+        '   git -C "$MAIN_REPO" checkout main || '
+        '{ echo "ERROR: failed to checkout main in \'$MAIN_REPO\'" >&2; exit 1; }\n'
+        '   [[ "$(git -C "$MAIN_REPO" branch --show-current)" == "main" ]] || '
+        '{ echo "ERROR: \'$MAIN_REPO\' is not on main" >&2; exit 1; }\n'
+        '   git -C "$MAIN_REPO" pull origin main || exit $?\n'
         "   ```\n\n"
         "   **Verify working directory is valid:**\n"
         "   ```bash\n"
-        '   MAIN_REPO="/path/to/main/repo"\n'
-        '   cd "$MAIN_REPO"\n'
+        f"   {_FLOW_STATE_FILE_LINE}\n"
+        '   if [ -z "${MAIN_REPO:-}" ] && [ -f "$FLOW_STATE_FILE" ] && [ ! -L "$FLOW_STATE_FILE" ]; then\n'
+        f'       IFS= read -r -d \'\' MAIN_REPO '
+        f'< <(python3 -I -c "{_FLOW_STATE_LOAD_PY}" "$FLOW_STATE_FILE" main_repo) || exit $?\n'
+        "   fi\n"
+        "   if [ -z \"${MAIN_REPO:-}\" ]; then MAIN_REPO='/path/to/main/repo'; fi\n"
+        '   cd -- "$MAIN_REPO" || exit 1\n'
         "   pwd  # MUST show main repo path, NOT the deleted worktree\n"
         "   git status  # MUST succeed - if this fails, your CWD was deleted\n"
         "   ```",
@@ -757,11 +1084,43 @@ _FLOW_AUTO_AGY_REPLACEMENTS: tuple[tuple[str, str], ...] = (
     (
         "```bash\n"
         'cd "$MAIN_REPO"\n\n'
-        'CPP_DIR=""',
+        'CPP_DIR=""\n'
+        "for dir in ~/Projects/claude-power-pack /opt/claude-power-pack ~/.claude-power-pack; do\n"
+        '  if [ -d "$dir" ] && [ -f "$dir/CLAUDE.md" ]; then\n'
+        '    CPP_DIR="$dir"\n'
+        "    break\n"
+        "  fi\n"
+        "done",
         "```bash\n"
-        'MAIN_REPO="/path/to/main/repo"\n'
-        'cd "$MAIN_REPO"\n\n'
-        'CPP_DIR=""',
+        f"{_FLOW_STATE_FILE_LINE}\n"
+        'if [ -z "${MAIN_REPO:-}" ] && [ -f "$FLOW_STATE_FILE" ] && [ ! -L "$FLOW_STATE_FILE" ]; then\n'
+        f'    IFS= read -r -d \'\' MAIN_REPO '
+        f'< <(python3 -I -c "{_FLOW_STATE_LOAD_PY}" "$FLOW_STATE_FILE" main_repo) || exit $?\n'
+        "fi\n"
+        "if [ -z \"${MAIN_REPO:-}\" ]; then MAIN_REPO='/path/to/main/repo'; fi\n"
+        'cd -- "$MAIN_REPO" || exit 1\n'
+        'MAIN_REPO="$(pwd -P)"\n\n'
+        f"{_CPP_RUNTIME_VERIFY_LOOP}",
+    ),
+    (
+        '        PYTHONPATH="$CPP_DIR:$PYTHONPATH" env -u UV_PROJECT_ENVIRONMENT '
+        '"CPP_RUNNER_TARGET_UV_PROJECT_ENVIRONMENT=${UV_PROJECT_ENVIRONMENT-}" '
+        '"CPP_RUNNER_TARGET_UV_PROJECT_ENVIRONMENT_PRESENT=${UV_PROJECT_ENVIRONMENT+x}" '
+        '"CPP_RUNNER_TARGET_PATH=${PATH-}" "CPP_RUNNER_TARGET_PATH_PRESENT=${PATH+x}" '
+        'uv run --python 3.11 --no-python-downloads --project "$CPP_DIR" '
+        "python -m lib.cicd verify --baseline --summary",
+        f'        (cd -- "$CPP_DIR" && {_CPP_UV_VERIFY_PREFIX} '
+        '-m lib.cicd verify --path "$MAIN_REPO" --baseline --summary)',
+    ),
+    (
+        '        PYTHONPATH="$CPP_DIR:$PYTHONPATH" env -u UV_PROJECT_ENVIRONMENT '
+        '"CPP_RUNNER_TARGET_UV_PROJECT_ENVIRONMENT=${UV_PROJECT_ENVIRONMENT-}" '
+        '"CPP_RUNNER_TARGET_UV_PROJECT_ENVIRONMENT_PRESENT=${UV_PROJECT_ENVIRONMENT+x}" '
+        '"CPP_RUNNER_TARGET_PATH=${PATH-}" "CPP_RUNNER_TARGET_PATH_PRESENT=${PATH+x}" '
+        'uv run --python 3.11 --no-python-downloads --project "$CPP_DIR" '
+        "python -m lib.cicd verify",
+        f'        (cd -- "$CPP_DIR" && {_CPP_UV_VERIFY_PREFIX} '
+        '-m lib.cicd verify --path "$MAIN_REPO")',
     ),
 )
 
@@ -772,11 +1131,11 @@ _FLOW_START_AGY_REPLACEMENTS: tuple[tuple[str, str], ...] = (
         "`;`, never followed by `echo $?`. A compound invocation defeats the allowlist\n"
         "prefix rule; the helper prints its own status markers.",
         "**Invocation discipline (issue #581, adapted for AGY #2057):** pass literal\n"
-        "arguments — never wrap the helper in `if [ -x ... ]` or swallow its exit code\n"
+        "arguments - never wrap the helper in `if [ -x ... ]` or swallow its exit code\n"
         "with `; echo $?`. Because each AGY `run_command` starts a fresh shell in the\n"
-        "workspace root (with no Claude `Bash(...)` prefix-allowlist rule), prefix\n"
-        "worktree calls with `cd <literal-WT_PATH> &&` and `--harness auto` calls with\n"
-        "`env -u CLAUDE_CODE_SESSION_ID -u CODEX_THREAD_ID -u CLAUDE_PID`.",
+        "workspace root (with no Claude `Bash(...)` prefix-allowlist rule), enter the\n"
+        "worktree with checked `cd -- \"$WT_PATH\" || exit 1` and prefix `--harness auto`\n"
+        "calls with `env -u CLAUDE_CODE_SESSION_ID -u CODEX_THREAD_ID -u CLAUDE_PID`.",
     ),
     (
         "```bash\n~/.claude/scripts/flow-start-resolve.sh 42 --session-cwd /home/user/Projects/my-repo\n```",
@@ -788,7 +1147,9 @@ _FLOW_START_AGY_REPLACEMENTS: tuple[tuple[str, str], ...] = (
     (
         "```bash\n~/.claude/scripts/flow-start-resolve.sh --verify 42 issue-42-fix-login\n```",
         "```bash\n"
-        "cd /path/to/worktree && env -u CLAUDE_CODE_SESSION_ID -u CODEX_THREAD_ID -u CLAUDE_PID "
+        "if [ -z \"${WT_PATH:-}\" ]; then WT_PATH='/path/to/worktree'; fi\n"
+        'cd -- "$WT_PATH" || exit 1\n'
+        "env -u CLAUDE_CODE_SESSION_ID -u CODEX_THREAD_ID -u CLAUDE_PID "
         "~/.claude/scripts/flow-start-resolve.sh --verify 42 issue-42-fix-login\n"
         "```",
     ),
@@ -862,7 +1223,23 @@ _FLOW_FINISH_AGY_REPLACEMENTS: tuple[tuple[str, str], ...] = (
         "the same AGY `run_command` call so the gate inspects the worktree rather than\n"
         "the initial main checkout:\n\n"
         "```bash\n"
-        "cd /path/to/worktree && ~/.claude/scripts/flow-finish-gate.sh\n"
+        "if [ -z \"${WT_PATH:-}\" ]; then WT_PATH='/path/to/worktree'; fi\n"
+        'cd -- "$WT_PATH" || exit 1\n'
+        "~/.claude/scripts/flow-finish-gate.sh\n"
+        "```",
+    ),
+    (
+        "If the project's gate needs the pushed head (it refuses unpushed commits),\n"
+        'commit and `git push -u origin "$BRANCH"` first, then gate (#1706).',
+        "If the project's gate needs the pushed head (it refuses unpushed commits),\n"
+        "commit and push the verified worktree branch first, then gate (#1706):\n\n"
+        "```bash\n"
+        "if [ -z \"${WT_PATH:-}\" ]; then WT_PATH='/path/to/worktree'; fi\n"
+        'cd -- "$WT_PATH" || exit 1\n'
+        'BRANCH="$(git branch --show-current)" || exit $?\n'
+        '[[ -n "$BRANCH" && "$BRANCH" != "main" && "$BRANCH" != "master" ]] || '
+        '{ echo "ERROR: invalid feature branch \'$BRANCH\'" >&2; exit 1; }\n'
+        'git push -u origin -- "$BRANCH"\n'
         "```",
     ),
     (
@@ -880,10 +1257,18 @@ _FLOW_FINISH_AGY_REPLACEMENTS: tuple[tuple[str, str], ...] = (
         '|| { echo "STOP: scan did not pass (exit $GATE_EXIT)" >&2; exit 1; }\n'
         "```",
         "```bash\n"
+        "if [ -z \"${SCAN_PATH:-}\" ]; then SCAN_PATH='/path/to/worktree'; fi\n"
+        '[ -d "$SCAN_PATH" ] || { echo "STOP: scan target does not exist: $SCAN_PATH" >&2; exit 1; }\n'
+        'SCAN_TOP="$(git -C "$SCAN_PATH" rev-parse --show-toplevel 2>/dev/null)" || '
+        '{ echo "STOP: scan target is not a git checkout: $SCAN_PATH" >&2; exit 1; }\n'
+        'SCAN_REAL="$(cd -- "$SCAN_PATH" && pwd -P)" || exit 1\n'
+        'TOP_REAL="$(cd -- "$SCAN_TOP" && pwd -P)" || exit 1\n'
+        '[ "$SCAN_REAL" = "$TOP_REAL" ] || '
+        '{ echo "STOP: scan target \'$SCAN_REAL\' does not match git root \'$TOP_REAL\'" >&2; exit 1; }\n'
         f"{_CPP_RUNTIME_VERIFY_LOOP}\n"
         '[ -n "$CPP_DIR" ] || { echo "STOP: verified claude-power-pack scanner checkout not found" >&2; exit 1; }\n'
-        f'GATE_OUT="$(cd "$CPP_DIR" && {_CPP_UV_ISOLATED_PREFIX} '
-        '-m lib.security gate flow_finish --path /path/to/worktree 2>&1)"; GATE_EXIT=$?\n'
+        f'GATE_OUT="$(cd -- "$CPP_DIR" && {_CPP_UV_ISOLATED_PREFIX} '
+        '-m lib.security gate flow_finish --path "$TOP_REAL" 2>&1)"; GATE_EXIT=$?\n'
         "printf '%s\\n' \"$GATE_OUT\"\n"
         '[ "$GATE_EXIT" -eq 0 ] && grep -q \'^SECURITY_GATE: flow_finish PASS\' <<<"$GATE_OUT" '
         '|| { echo "STOP: scan did not pass (exit $GATE_EXIT)" >&2; exit 1; }\n'
@@ -898,7 +1283,9 @@ _FLOW_FINISH_AGY_REPLACEMENTS: tuple[tuple[str, str], ...] = (
         "checks `uv`, and applies the #430 invocation contract itself; #613). Enter\n"
         "the verified worktree in the same AGY `run_command` call:\n\n"
         "```bash\n"
-        "cd /path/to/worktree && ~/.claude/scripts/flow-finish-gate.sh --check-summary\n"
+        "if [ -z \"${WT_PATH:-}\" ]; then WT_PATH='/path/to/worktree'; fi\n"
+        'cd -- "$WT_PATH" || exit 1\n'
+        "~/.claude/scripts/flow-finish-gate.sh --check-summary\n"
         "```",
     ),
     (
@@ -907,15 +1294,24 @@ _FLOW_FINISH_AGY_REPLACEMENTS: tuple[tuple[str, str], ...] = (
         'gh pr view "$PR_NUMBER" --json title,body --jq \'.title, .body\' 2>/dev/null\n'
         "```",
         "```bash\n"
-        'BRANCH="$(git branch --show-current)"\n'
+        "if [ -z \"${WT_PATH:-}\" ]; then WT_PATH='/path/to/worktree'; fi\n"
+        'cd -- "$WT_PATH" || exit 1\n'
+        'BRANCH="$(git branch --show-current)" || exit $?\n'
         '[[ -n "$BRANCH" && "$BRANCH" != "main" && "$BRANCH" != "master" ]] || '
         '{ echo "ERROR: invalid feature branch \'$BRANCH\'" >&2; exit 1; }\n'
-        'PR_NUMBER="$(BRANCH="$BRANCH" gh pr list --head "$BRANCH" --state open '
-        "--json number,headRefName,isCrossRepository "
-        "--jq '[.[] | select(.isCrossRepository == false and .headRefName == env.BRANCH)][0].number // empty')\" "
-        "|| exit $?\n"
+        'BASE_REF="${DEFAULT_BRANCH:-main}"\n'
+        'HEAD_OID="$(git rev-parse HEAD)" || exit $?\n'
+        "git log origin/main..HEAD --format=%B || exit $?\n"
+        'PR_LIST_JSON="$(gh pr list --head "$BRANCH" --state open '
+        '--json number,state,headRefName,baseRefName,headRefOid,isCrossRepository)" || exit $?\n'
+        f'PR_JSON="$(python3 -I -c "{_FLOW_SELECT_PR_PY}" '
+        '"$PR_LIST_JSON" "$BRANCH" "$BASE_REF" "$HEAD_OID" 0)" || exit $?\n'
+        'PR_NUMBER="$(python3 -I -c \'import json,sys; d=json.loads(sys.argv[1]); '
+        'print("" if not isinstance(d,dict) else d.get("number",""))\' "$PR_JSON")" || exit $?\n'
+        f"{_FLOW_STATE_FILE_LINE}\n"
+        f'python3 -I -c "{_FLOW_STATE_SAVE_PY}" "$FLOW_STATE_FILE" '
+        'branch "$BRANCH" base_ref "$BASE_REF" head_oid "$HEAD_OID" pr_number "$PR_NUMBER" || exit $?\n'
         "printf 'CLOSING_REVIEW_PR=%s\\n' \"${PR_NUMBER:-none}\"\n"
-        "git log origin/main..HEAD --format=%B\n"
         'if [[ -n "$PR_NUMBER" ]]; then\n'
         '    gh pr view "$PR_NUMBER" --json title,body --jq \'.title, .body\' || exit $?\n'
         "fi\n"
@@ -960,20 +1356,28 @@ _FLOW_FINISH_AGY_REPLACEMENTS: tuple[tuple[str, str], ...] = (
     ),
     (
         "```bash\n# Push with tracking\ngit push -u origin \"$BRANCH\"\n```",
-        "```bash\n# Push with tracking\nBRANCH=\"$(git branch --show-current)\"\n"
+        "```bash\n# Push with tracking\n"
+        "if [ -z \"${WT_PATH:-}\" ]; then WT_PATH='/path/to/worktree'; fi\n"
+        'cd -- "$WT_PATH" || exit 1\n'
+        'BRANCH="$(git branch --show-current)" || exit $?\n'
         '[[ -n "$BRANCH" && "$BRANCH" != "main" && "$BRANCH" != "master" ]] || '
         '{ echo "ERROR: invalid feature branch \'$BRANCH\'" >&2; exit 1; }\n'
-        "git push -u origin \"$BRANCH\"\n```",
+        'git push -u origin -- "$BRANCH"\n```',
     ),
     (
         "```bash\nEXISTING_PR=$(gh pr list --head \"$BRANCH\" --json number,url --jq '.[0]' 2>/dev/null)\n```",
         "```bash\n"
-        'BRANCH="$(git branch --show-current)"\n'
+        "if [ -z \"${WT_PATH:-}\" ]; then WT_PATH='/path/to/worktree'; fi\n"
+        'cd -- "$WT_PATH" || exit 1\n'
+        'BRANCH="$(git branch --show-current)" || exit $?\n'
         '[[ -n "$BRANCH" && "$BRANCH" != "main" && "$BRANCH" != "master" ]] || '
         '{ echo "ERROR: invalid feature branch \'$BRANCH\'" >&2; exit 1; }\n'
-        'EXISTING_PR="$(BRANCH="$BRANCH" gh pr list --head "$BRANCH" --state open '
-        "--json number,url,headRefName,isCrossRepository "
-        "--jq '[.[] | select(.isCrossRepository == false and .headRefName == env.BRANCH)][0]')\" || exit $?\n"
+        'BASE_REF="${DEFAULT_BRANCH:-main}"\n'
+        'HEAD_OID="$(git rev-parse HEAD)" || exit $?\n'
+        'PR_LIST_JSON="$(gh pr list --head "$BRANCH" --state open '
+        '--json number,url,state,headRefName,baseRefName,headRefOid,isCrossRepository)" || exit $?\n'
+        f'EXISTING_PR="$(python3 -I -c "{_FLOW_SELECT_PR_PY}" '
+        '"$PR_LIST_JSON" "$BRANCH" "$BASE_REF" "$HEAD_OID" 0)" || exit $?\n'
         "printf 'EXISTING_PR=%s\\n' \"${EXISTING_PR:-null}\"\n"
         "```",
     ),
@@ -989,15 +1393,15 @@ _FLOW_FINISH_AGY_REPLACEMENTS: tuple[tuple[str, str], ...] = (
         '${ISSUE_REF}"\n'
         "```",
         "```bash\n"
+        "if [ -z \"${WT_PATH:-}\" ]; then WT_PATH='/path/to/worktree'; fi\n"
+        'cd -- "$WT_PATH" || exit 1\n'
         'ISSUE_REF="<literal-ISSUE_REF>"\n'
         'TITLE_SUFFIX="${ISSUE_REF:+ (${ISSUE_REF})}"\n'
+        "PR_BODY=$'## Summary\\n- <bullet points>\\n\\n## Test plan\\n- [ ] Tests pass\\n- [ ] Linting passes'\n"
+        'if [[ -n "$ISSUE_REF" ]]; then PR_BODY+=$'"'"'\\n\\n'"'"'"$ISSUE_REF"; fi\n'
         "gh pr create \\\n"
         '  --title "type(scope): Description${TITLE_SUFFIX}" \\\n'
-        '  --body "## Summary\n'
-        "- <bullet points>\n\n"
-        "## Test plan\n"
-        "- [ ] Tests pass\n"
-        '- [ ] Linting passes${ISSUE_REF:+$'"'"'\\n\\n'"'"'${ISSUE_REF}}"\n'
+        '  --body "$PR_BODY"\n'
         "```",
     ),
 )
@@ -1006,8 +1410,14 @@ _FLOW_MERGE_AGY_REPLACEMENTS: tuple[tuple[str, str], ...] = (
     (
         "```bash\n~/.claude/scripts/flow-worktree-claim.sh release /path/to/worktree\n```",
         "```bash\n"
+        f"{_FLOW_STATE_FILE_LINE}\n"
+        'if [ -z "${WORKTREE_PATH:-}" ] && [ -f "$FLOW_STATE_FILE" ] && [ ! -L "$FLOW_STATE_FILE" ]; then\n'
+        f'    IFS= read -r -d \'\' WORKTREE_PATH '
+        f'< <(python3 -I -c "{_FLOW_STATE_LOAD_PY}" "$FLOW_STATE_FILE" worktree_path) || exit $?\n'
+        "fi\n"
+        "if [ -z \"${WORKTREE_PATH:-}\" ]; then WORKTREE_PATH='/path/to/worktree'; fi\n"
         "env -u CLAUDE_CODE_SESSION_ID -u CODEX_THREAD_ID -u CLAUDE_PID "
-        "~/.claude/scripts/flow-worktree-claim.sh release /path/to/worktree\n"
+        '~/.claude/scripts/flow-worktree-claim.sh release "$WORKTREE_PATH"\n'
         "```",
     ),
     (
@@ -1024,7 +1434,9 @@ _FLOW_MERGE_AGY_REPLACEMENTS: tuple[tuple[str, str], ...] = (
         "fi\n"
         "```",
         "```bash\n"
-        'BRANCH="$(git branch --show-current)"\n'
+        "if [ -z \"${WT_PATH:-}\" ]; then WT_PATH='/path/to/worktree'; fi\n"
+        'cd -- "$WT_PATH" || exit 1\n'
+        'BRANCH="$(git branch --show-current)" || exit $?\n'
         '[[ -n "$BRANCH" && "$BRANCH" != "main" && "$BRANCH" != "master" ]] || '
         '{ echo "ERROR: Cannot merge from \'${BRANCH:-detached HEAD}\'." >&2; exit 1; }\n'
         'REPO="$(basename "$(git rev-parse --show-toplevel)")"\n\n'
@@ -1041,6 +1453,10 @@ _FLOW_MERGE_AGY_REPLACEMENTS: tuple[tuple[str, str], ...] = (
         '    WORKTREE_PATH=""\n'
         '    MAIN_REPO="$(pwd -P)"\n'
         "fi\n"
+        f"{_FLOW_STATE_FILE_LINE}\n"
+        f'python3 -I -c "{_FLOW_STATE_SAVE_PY}" "$FLOW_STATE_FILE" '
+        'branch "$BRANCH" issue_num "$ISSUE_NUM" is_worktree "$IS_WORKTREE" '
+        'worktree_path "$WORKTREE_PATH" main_repo "$MAIN_REPO" || exit $?\n'
         "printf 'BRANCH=%s\\nREPO=%s\\nISSUE_NUM=%s\\nIS_WORKTREE=%s\\nWORKTREE_PATH=%s\\nMAIN_REPO=%s\\n' "
         '"$BRANCH" "$REPO" "$ISSUE_NUM" "$IS_WORKTREE" "$WORKTREE_PATH" "$MAIN_REPO"\n'
         "```",
@@ -1051,15 +1467,23 @@ _FLOW_MERGE_AGY_REPLACEMENTS: tuple[tuple[str, str], ...] = (
         "statusCheckRollup --jq '.[0]')\n"
         "```",
         "```bash\n"
-        'BRANCH="$(git branch --show-current)"\n'
+        "if [ -z \"${WT_PATH:-}\" ]; then WT_PATH='/path/to/worktree'; fi\n"
+        'cd -- "$WT_PATH" || exit 1\n'
+        'BRANCH="$(git branch --show-current)" || exit $?\n'
         '[[ -n "$BRANCH" && "$BRANCH" != "main" && "$BRANCH" != "master" ]] || '
         '{ echo "ERROR: invalid feature branch \'$BRANCH\'" >&2; exit 1; }\n'
-        'PR_JSON="$(BRANCH="$BRANCH" gh pr list --head "$BRANCH" --state all '
-        "--json number,state,mergeable,reviewDecision,statusCheckRollup,headRefName,isCrossRepository "
-        "--jq '[.[] | select(.isCrossRepository == false and .headRefName == env.BRANCH)] "
-        '| ((map(select(.state == "OPEN")) + map(select(.state == "MERGED")))[0] // null)\')" || exit $?\n'
+        'BASE_REF="${DEFAULT_BRANCH:-main}"\n'
+        'HEAD_OID="$(git rev-parse HEAD)" || exit $?\n'
+        'PR_LIST_JSON="$(gh pr list --head "$BRANCH" --state all '
+        '--json number,state,mergeable,reviewDecision,statusCheckRollup,'
+        'headRefName,baseRefName,headRefOid,isCrossRepository)" || exit $?\n'
+        f'PR_JSON="$(python3 -I -c "{_FLOW_SELECT_PR_PY}" '
+        '"$PR_LIST_JSON" "$BRANCH" "$BASE_REF" "$HEAD_OID" 1)" || exit $?\n'
         "PR_NUMBER=\"$(python3 -I -c 'import json,sys; d=json.loads(sys.argv[1]); "
-        'print("" if not isinstance(d,dict) else d.get("number",""))\' "${PR_JSON:-null}")"\n'
+        'print("" if not isinstance(d,dict) else d.get("number",""))\' "${PR_JSON:-null}")" || exit $?\n'
+        f"{_FLOW_STATE_FILE_LINE}\n"
+        f'python3 -I -c "{_FLOW_STATE_SAVE_PY}" "$FLOW_STATE_FILE" '
+        'pr_number "$PR_NUMBER" branch "$BRANCH" base_ref "$BASE_REF" head_oid "$HEAD_OID" || exit $?\n'
         "printf 'PR_NUMBER=%s\\nPR_JSON=%s\\n' \"${PR_NUMBER:-none}\" \"${PR_JSON:-null}\"\n"
         "```",
     ),
@@ -1076,19 +1500,23 @@ _FLOW_MERGE_AGY_REPLACEMENTS: tuple[tuple[str, str], ...] = (
         "gate on the MERGED tree - the same audited helper `/flow:finish` uses\n"
         "(deterministic runner with Makefile fallback built in, issue #613), as its own\n"
         "separate AGY `run_command` call inside the verified worktree (do not fold it\n"
-        "into the `git merge` block above, and always `cd /path/to/worktree &&` so AGY\n"
-        "does not gate the initial main checkout):\n\n"
+        "into the `git merge` block above, and always enter with checked "
+        "`cd -- \"$WT_PATH\" || exit 1` so AGY does not gate the initial main checkout):\n\n"
         "```bash\n"
-        "cd /path/to/worktree && ~/.claude/scripts/flow-finish-gate.sh\n"
+        "if [ -z \"${WT_PATH:-}\" ]; then WT_PATH='/path/to/worktree'; fi\n"
+        'cd -- "$WT_PATH" || exit 1\n'
+        "~/.claude/scripts/flow-finish-gate.sh\n"
         "```",
     ),
     (
         "```bash\ngit push origin \"$BRANCH\"\n```",
         "```bash\n"
-        'BRANCH="$(git branch --show-current)"\n'
+        "if [ -z \"${WT_PATH:-}\" ]; then WT_PATH='/path/to/worktree'; fi\n"
+        'cd -- "$WT_PATH" || exit 1\n'
+        'BRANCH="$(git branch --show-current)" || exit $?\n'
         '[[ -n "$BRANCH" && "$BRANCH" != "main" && "$BRANCH" != "master" ]] || '
         '{ echo "ERROR: invalid feature branch \'$BRANCH\'" >&2; exit 1; }\n'
-        "git push origin \"$BRANCH\"\n"
+        'git push origin -- "$BRANCH"\n'
         "```",
     ),
     (
@@ -1097,16 +1525,28 @@ _FLOW_MERGE_AGY_REPLACEMENTS: tuple[tuple[str, str], ...] = (
         'gh pr view "$PR_NUMBER" --json title,body --jq \'.title, .body\'\n'
         "```",
         "```bash\n"
-        'PR_NUMBER="<literal-PR_NUMBER-from-Step-2>"\n'
-        'BRANCH="$(git branch --show-current)"\n'
+        "if [ -z \"${WT_PATH:-}\" ]; then WT_PATH='/path/to/worktree'; fi\n"
+        'cd -- "$WT_PATH" || exit 1\n'
+        'PR_NUMBER="${PR_NUMBER:-}"\n'
+        'BASE_REF="${DEFAULT_BRANCH:-main}"\n'
+        f"{_FLOW_STATE_FILE_LINE}\n"
+        'if [ -f "$FLOW_STATE_FILE" ] && [ ! -L "$FLOW_STATE_FILE" ]; then\n'
+        f'    {{ IFS= read -r -d \'\' STATE_PR && IFS= read -r -d \'\' STATE_BASE; }} '
+        f'< <(python3 -I -c "{_FLOW_STATE_LOAD_PY}" "$FLOW_STATE_FILE" pr_number base_ref) || exit $?\n'
+        '    if [ -z "$PR_NUMBER" ]; then PR_NUMBER="$STATE_PR"; fi\n'
+        '    if [ -n "$STATE_BASE" ]; then BASE_REF="$STATE_BASE"; fi\n'
+        "fi\n"
+        'if [ -z "$PR_NUMBER" ]; then PR_NUMBER="<literal-PR_NUMBER-from-Step-2>"; fi\n'
+        'BRANCH="$(git branch --show-current)" || exit $?\n'
+        'HEAD_OID="$(git rev-parse HEAD)" || exit $?\n'
         '[[ "$PR_NUMBER" =~ ^[0-9]+$ ]] || { echo "ERROR: literal PR_NUMBER from Step 2 required" >&2; exit 1; }\n'
         '[[ -n "$BRANCH" && "$BRANCH" != "main" && "$BRANCH" != "master" ]] || '
         '{ echo "ERROR: invalid feature branch \'$BRANCH\'" >&2; exit 1; }\n'
-        'PR_META="$(BRANCH="$BRANCH" gh pr view "$PR_NUMBER" '
-        "--json number,state,headRefName,isCrossRepository,title,body "
-        "--jq 'if (.isCrossRepository == false and .headRefName == env.BRANCH) "
-        'then . else error("PR head mismatch") end\')" || exit $?\n'
-        "git log origin/main..HEAD --format=%B\n"
+        'PR_META="$(gh pr view "$PR_NUMBER" '
+        '--json number,state,headRefName,baseRefName,headRefOid,isCrossRepository,title,body)" || exit $?\n'
+        f'python3 -I -c "{_FLOW_VERIFY_PR_PY}" '
+        '"$PR_META" "$PR_NUMBER" "$BRANCH" "$BASE_REF" "$HEAD_OID" "" || exit $?\n'
+        "git log origin/main..HEAD --format=%B || exit $?\n"
         "python3 -I -c 'import json,sys; d=json.loads(sys.argv[1]); "
         'print(d.get("title","")); print(d.get("body",""))\' "$PR_META"\n'
         "```",
@@ -1117,7 +1557,8 @@ _FLOW_MERGE_AGY_REPLACEMENTS: tuple[tuple[str, str], ...] = (
         "--strict-event --wait 1800\n"
         "```",
         "```bash\n"
-        "~/.claude/scripts/flow-ci-status.sh <pr-head-sha> --path /path/to/worktree --strict-event --wait 1800\n"
+        "if [ -z \"${WT_PATH:-}\" ]; then WT_PATH='/path/to/worktree'; fi\n"
+        '~/.claude/scripts/flow-ci-status.sh <pr-head-sha> --path "$WT_PATH" --strict-event --wait 1800\n'
         "```",
     ),
     (
@@ -1161,16 +1602,42 @@ _FLOW_MERGE_AGY_REPLACEMENTS: tuple[tuple[str, str], ...] = (
         '    echo "  Install the helper with /flow:repair, then re-run /flow:merge." >&2\n'
         "    MERGE_RC=12\n"
         "fi",
-        'PR_NUMBER="<literal-PR_NUMBER-from-Step-2>"\n'
-        'BRANCH="$(git branch --show-current)"\n'
+        "if [ -z \"${WT_PATH:-}\" ]; then WT_PATH='/path/to/worktree'; fi\n"
+        'cd -- "$WT_PATH" || exit 1\n'
+        'PR_NUMBER="${PR_NUMBER:-}"\n'
+        'BASE_REF="${DEFAULT_BRANCH:-main}"\n'
+        f"{_FLOW_STATE_FILE_LINE}\n"
+        'if [ -f "$FLOW_STATE_FILE" ] && [ ! -L "$FLOW_STATE_FILE" ]; then\n'
+        f'    {{ IFS= read -r -d \'\' STATE_PR && IFS= read -r -d \'\' STATE_BASE; }} '
+        f'< <(python3 -I -c "{_FLOW_STATE_LOAD_PY}" "$FLOW_STATE_FILE" pr_number base_ref) || exit $?\n'
+        '    if [ -z "$PR_NUMBER" ]; then PR_NUMBER="$STATE_PR"; fi\n'
+        '    if [ -n "$STATE_BASE" ]; then BASE_REF="$STATE_BASE"; fi\n'
+        "fi\n"
+        'if [ -z "$PR_NUMBER" ]; then PR_NUMBER="<literal-PR_NUMBER-from-Step-2>"; fi\n'
+        'BRANCH="$(git branch --show-current)" || exit $?\n'
+        'HEAD_OID="$(git rev-parse HEAD)" || exit $?\n'
         '[[ "$PR_NUMBER" =~ ^[0-9]+$ ]] || { echo "ERROR: literal PR_NUMBER from Step 2 required" >&2; exit 1; }\n'
         '[[ -n "$BRANCH" && "$BRANCH" != "main" && "$BRANCH" != "master" ]] || '
         '{ echo "ERROR: invalid feature branch \'$BRANCH\'" >&2; exit 1; }\n'
-        'BRANCH="$BRANCH" gh pr view "$PR_NUMBER" --json number,headRefName,isCrossRepository '
-        "--jq 'if (.isCrossRepository == false and .headRefName == env.BRANCH) "
-        'then .number else error("PR head mismatch") end\' >/dev/null || exit $?\n'
-        "PIN_SHA=<pr-head-sha>   # the SAME literal the flow-ci-status.sh wait above was given; "
-        "PIN_SHA= only for an unpinned merge\n"
+        "PIN_SHA='<pr-head-sha>'   # the SAME literal the flow-ci-status.sh wait above was given; "
+        "PIN_SHA='' only for an unpinned merge\n"
+        'if [[ "$PIN_SHA" == *"<"* ]]; then PIN_SHA=""; fi\n'
+        'PR_VIEW="$(gh pr view "$PR_NUMBER" '
+        '--json number,state,headRefName,baseRefName,headRefOid,isCrossRepository)" || exit $?\n'
+        f'python3 -I -c "{_FLOW_VERIFY_PR_PY}" '
+        '"$PR_VIEW" "$PR_NUMBER" "$BRANCH" "$BASE_REF" "$HEAD_OID" "$PIN_SHA" || exit $?\n'
+        'if [[ -f ".git" ]]; then\n'
+        "    IS_WORKTREE=true\n"
+        '    WORKTREE_PATH="$(pwd -P)"\n'
+        "    MAIN_REPO=\"$(sed -n 's/^gitdir: //p' .git | sed 's|/.git/worktrees/.*||')\"\n"
+        "else\n"
+        "    IS_WORKTREE=false\n"
+        '    WORKTREE_PATH=""\n'
+        '    MAIN_REPO="$(pwd -P)"\n'
+        "fi\n"
+        f'python3 -I -c "{_FLOW_STATE_SAVE_PY}" "$FLOW_STATE_FILE" '
+        'pr_number "$PR_NUMBER" branch "$BRANCH" base_ref "$BASE_REF" head_oid "$HEAD_OID" '
+        'is_worktree "$IS_WORKTREE" worktree_path "$WORKTREE_PATH" main_repo "$MAIN_REPO" || exit $?\n'
         'GH_PR_MERGE="$HOME/.claude/scripts/gh-pr-merge.sh"\n'
         '[ -x "$GH_PR_MERGE" ] || GH_PR_MERGE="${CLAUDE_PLUGIN_ROOT:-/nonexistent}/scripts/gh-pr-merge.sh"\n'
         'if [ ! -x "$GH_PR_MERGE" ]; then\n'
@@ -1207,21 +1674,41 @@ _FLOW_MERGE_AGY_REPLACEMENTS: tuple[tuple[str, str], ...] = (
         "git -C \"$MAIN_REPO\" pull origin main\n"
         "```",
         "```bash\n"
-        'BRANCH="$(git branch --show-current)"\n'
-        'if [[ -f ".git" ]]; then\n'
-        "    IS_WORKTREE=true\n"
-        '    WORKTREE_PATH="$(pwd -P)"\n'
-        "    MAIN_REPO=\"$(sed -n 's/^gitdir: //p' .git | sed 's|/.git/worktrees/.*||')\"\n"
-        "else\n"
-        "    IS_WORKTREE=false\n"
-        '    WORKTREE_PATH=""\n'
-        '    MAIN_REPO="$(pwd -P)"\n'
+        "if [ -z \"${WT_PATH:-}\" ]; then WT_PATH='/path/to/worktree'; fi\n"
+        'cd -- "$WT_PATH" || exit 1\n'
+        f"{_FLOW_STATE_FILE_LINE}\n"
+        'IS_WORKTREE=""\n'
+        'WORKTREE_PATH=""\n'
+        'MAIN_REPO=""\n'
+        'BRANCH=""\n'
+        'if [ -f "$FLOW_STATE_FILE" ] && [ ! -L "$FLOW_STATE_FILE" ]; then\n'
+        "    { IFS= read -r -d '' IS_WORKTREE && IFS= read -r -d '' WORKTREE_PATH "
+        "&& IFS= read -r -d '' MAIN_REPO && IFS= read -r -d '' BRANCH; } "
+        f'< <(python3 -I -c "{_FLOW_STATE_LOAD_PY}" '
+        '"$FLOW_STATE_FILE" is_worktree worktree_path main_repo branch) || exit $?\n'
+        "fi\n"
+        'if [ -z "$MAIN_REPO" ]; then\n'
+        '    if [[ -f ".git" ]]; then\n'
+        "        IS_WORKTREE=true\n"
+        '        WORKTREE_PATH="$(pwd -P)"\n'
+        "        MAIN_REPO=\"$(sed -n 's/^gitdir: //p' .git | sed 's|/.git/worktrees/.*||')\"\n"
+        "    else\n"
+        "        IS_WORKTREE=false\n"
+        '        WORKTREE_PATH=""\n'
+        '        MAIN_REPO="$(pwd -P)"\n'
+        "    fi\n"
+        '    if [ -z "$BRANCH" ]; then BRANCH="$(git branch --show-current)"; fi\n'
+        f'    python3 -I -c "{_FLOW_STATE_SAVE_PY}" "$FLOW_STATE_FILE" '
+        'is_worktree "$IS_WORKTREE" worktree_path "$WORKTREE_PATH" main_repo "$MAIN_REPO" branch "$BRANCH" || exit $?\n'
         "fi\n"
         "printf 'IS_WORKTREE=%s\\nWORKTREE_PATH=%s\\nMAIN_REPO=%s\\nBRANCH=%s\\n' "
         '"$IS_WORKTREE" "$WORKTREE_PATH" "$MAIN_REPO" "$BRANCH"\n\n'
-        "# Pull latest main\n"
-        "git -C \"$MAIN_REPO\" checkout main\n"
-        "git -C \"$MAIN_REPO\" pull origin main\n"
+        "# Switch to main and verify before pulling\n"
+        'git -C "$MAIN_REPO" checkout main || '
+        '{ echo "ERROR: failed to checkout main in \'$MAIN_REPO\'" >&2; exit 1; }\n'
+        '[[ "$(git -C "$MAIN_REPO" branch --show-current)" == "main" ]] || '
+        '{ echo "ERROR: \'$MAIN_REPO\' is not on main" >&2; exit 1; }\n'
+        'git -C "$MAIN_REPO" pull origin main || exit $?\n'
         "```",
     ),
     (
@@ -1230,23 +1717,35 @@ _FLOW_MERGE_AGY_REPLACEMENTS: tuple[tuple[str, str], ...] = (
         'cd "$MAIN_REPO"\n'
         "pwd  # Verify you are in the main repo, NOT the worktree\n"
         "```",
-        "**Step 5a - Return to the main repo (separate Bash call, literal path from Step 4):**\n"
+        "**Step 5a - Return to the main repo (separate Bash call, loaded from flow state):**\n"
         "```bash\n"
-        'MAIN_REPO="/path/to/main/repo"\n'
-        'cd "$MAIN_REPO"\n'
+        f"{_FLOW_STATE_FILE_LINE}\n"
+        'if [ -z "${MAIN_REPO:-}" ] && [ -f "$FLOW_STATE_FILE" ] && [ ! -L "$FLOW_STATE_FILE" ]; then\n'
+        f'    IFS= read -r -d \'\' MAIN_REPO '
+        f'< <(python3 -I -c "{_FLOW_STATE_LOAD_PY}" "$FLOW_STATE_FILE" main_repo) || exit $?\n'
+        "fi\n"
+        "if [ -z \"${MAIN_REPO:-}\" ]; then MAIN_REPO='/path/to/main/repo'; fi\n"
+        'cd -- "$MAIN_REPO" || exit 1\n'
         "pwd  # Verify you are in the main repo, NOT the worktree\n"
         "```",
     ),
     (
         'MAIN_REPO="$(git rev-parse --show-toplevel)"   # Step 5a already cd\'d here\n'
         "# WORKTREE_PATH is this step's subject and must be set in THIS call too.",
-        'MAIN_REPO="/path/to/main/repo"         # literal MAIN_REPO printed by Step 4\n'
-        'WORKTREE_PATH="/path/to/worktree"      # literal WORKTREE_PATH printed by Step 4\n'
+        f"{_FLOW_STATE_FILE_LINE}\n"
+        'if [ -f "$FLOW_STATE_FILE" ] && [ ! -L "$FLOW_STATE_FILE" ]; then\n'
+        f'    {{ IFS= read -r -d \'\' STATE_MAIN && IFS= read -r -d \'\' STATE_WT; }} '
+        f'< <(python3 -I -c "{_FLOW_STATE_LOAD_PY}" "$FLOW_STATE_FILE" main_repo worktree_path) || exit $?\n'
+        '    if [ -z "${MAIN_REPO:-}" ]; then MAIN_REPO="$STATE_MAIN"; fi\n'
+        '    if [ -z "${WORKTREE_PATH:-}" ]; then WORKTREE_PATH="$STATE_WT"; fi\n'
+        "fi\n"
+        "if [ -z \"${MAIN_REPO:-}\" ]; then MAIN_REPO='/path/to/main/repo'; fi\n"
+        "if [ -z \"${WORKTREE_PATH:-}\" ]; then WORKTREE_PATH='/path/to/worktree'; fi\n"
         '[[ -d "$MAIN_REPO" && -n "$WORKTREE_PATH" && "$MAIN_REPO" != "$WORKTREE_PATH" ]] || {\n'
-        '    echo "ERROR: valid distinct literal MAIN_REPO and WORKTREE_PATH required" >&2\n'
+        '    echo "ERROR: valid distinct MAIN_REPO and WORKTREE_PATH required" >&2\n'
         "    exit 1\n"
         "}\n"
-        'cd "$MAIN_REPO"\n'
+        'cd -- "$MAIN_REPO" || exit 1\n'
         "env -u CLAUDE_CODE_SESSION_ID -u CODEX_THREAD_ID -u CLAUDE_PID \\\n"
         '    ~/.claude/scripts/flow-worktree-claim.sh release "$WORKTREE_PATH" >/dev/null 2>&1 || true',
     ),
@@ -1255,8 +1754,13 @@ _FLOW_MERGE_AGY_REPLACEMENTS: tuple[tuple[str, str], ...] = (
         'MAIN_REPO="$(git rev-parse --show-toplevel)"\n'
         'for m in "$MAIN_REPO"/.git/flow-cleanup-refused.d/*; do',
         "```bash\n"
-        'MAIN_REPO="/path/to/main/repo"\n'
-        'cd "$MAIN_REPO"\n'
+        f"{_FLOW_STATE_FILE_LINE}\n"
+        'if [ -z "${MAIN_REPO:-}" ] && [ -f "$FLOW_STATE_FILE" ] && [ ! -L "$FLOW_STATE_FILE" ]; then\n'
+        f'    IFS= read -r -d \'\' MAIN_REPO '
+        f'< <(python3 -I -c "{_FLOW_STATE_LOAD_PY}" "$FLOW_STATE_FILE" main_repo) || exit $?\n'
+        "fi\n"
+        "if [ -z \"${MAIN_REPO:-}\" ]; then MAIN_REPO='/path/to/main/repo'; fi\n"
+        'cd -- "$MAIN_REPO" || exit 1\n'
         'for m in "$MAIN_REPO"/.git/flow-cleanup-refused.d/*; do',
     ),
     (
@@ -1272,21 +1776,42 @@ _FLOW_MERGE_AGY_REPLACEMENTS: tuple[tuple[str, str], ...] = (
         "```",
         "**Step 5c - Verify working directory is valid:**\n"
         "```bash\n"
-        'MAIN_REPO="/path/to/main/repo"\n'
-        'cd "$MAIN_REPO"\n'
+        f"{_FLOW_STATE_FILE_LINE}\n"
+        'if [ -z "${MAIN_REPO:-}" ] && [ -f "$FLOW_STATE_FILE" ] && [ ! -L "$FLOW_STATE_FILE" ]; then\n'
+        f'    IFS= read -r -d \'\' MAIN_REPO '
+        f'< <(python3 -I -c "{_FLOW_STATE_LOAD_PY}" "$FLOW_STATE_FILE" main_repo) || exit $?\n'
+        "fi\n"
+        "if [ -z \"${MAIN_REPO:-}\" ]; then MAIN_REPO='/path/to/main/repo'; fi\n"
+        'cd -- "$MAIN_REPO" || exit 1\n'
         "pwd  # MUST show main repo path, NOT the deleted worktree\n"
         "git status  # MUST succeed - if this fails, your CWD was deleted\n"
         "```\n\n"
-        "If we're in the main repo (`IS_WORKTREE=false`, not a worktree), delete only the verified literal "
-        "merged branch from Step 4 (never an ambient `$BRANCH`, `main`, or `master`):\n"
+        "If we're in the main repo (`IS_WORKTREE=false`, not a worktree), switch to `main` first and "
+        "delete the pre-merge feature branch carried in flow state if the merge helper did not already "
+        "remove it (never an ambient `$BRANCH`, `main`, or `master`):\n"
         "```bash\n"
-        'MAIN_REPO="/path/to/main/repo"\n'
-        'MERGED_BRANCH="<literal-BRANCH>"\n'
-        '[[ -n "$MERGED_BRANCH" && "$MERGED_BRANCH" != "main" && "$MERGED_BRANCH" != "master" ]] || {\n'
-        '    echo "ERROR: refusing to delete invalid branch \'$MERGED_BRANCH\'" >&2\n'
+        f"{_FLOW_STATE_FILE_LINE}\n"
+        'if [ -f "$FLOW_STATE_FILE" ] && [ ! -L "$FLOW_STATE_FILE" ]; then\n'
+        f'    {{ IFS= read -r -d \'\' STATE_MAIN && IFS= read -r -d \'\' STATE_BRANCH; }} '
+        f'< <(python3 -I -c "{_FLOW_STATE_LOAD_PY}" "$FLOW_STATE_FILE" main_repo branch) || exit $?\n'
+        '    if [ -z "${MAIN_REPO:-}" ]; then MAIN_REPO="$STATE_MAIN"; fi\n'
+        '    if [ -z "${MERGED_BRANCH:-}" ]; then MERGED_BRANCH="$STATE_BRANCH"; fi\n'
+        "fi\n"
+        "if [ -z \"${MAIN_REPO:-}\" ]; then MAIN_REPO='/path/to/main/repo'; fi\n"
+        'cd -- "$MAIN_REPO" || exit 1\n'
+        '[[ -n "${MERGED_BRANCH:-}" && "$MERGED_BRANCH" != "main" && "$MERGED_BRANCH" != "master" ]] || {\n'
+        '    echo "ERROR: refusing to delete invalid branch \'${MERGED_BRANCH:-}\'" >&2\n'
         "    exit 1\n"
         "}\n"
-        'git -C "$MAIN_REPO" branch -D "$MERGED_BRANCH"\n'
+        'git -C "$MAIN_REPO" checkout main || '
+        '{ echo "ERROR: failed to checkout main in \'$MAIN_REPO\'" >&2; exit 1; }\n'
+        '[[ "$(git -C "$MAIN_REPO" branch --show-current)" == "main" ]] || {\n'
+        '    echo "ERROR: \'$MAIN_REPO\' is not on main" >&2\n'
+        "    exit 1\n"
+        "}\n"
+        'if git -C "$MAIN_REPO" show-ref --verify --quiet "refs/heads/$MERGED_BRANCH"; then\n'
+        '    git -C "$MAIN_REPO" branch -D -- "$MERGED_BRANCH" || exit $?\n'
+        "fi\n"
         "```",
     ),
     (
@@ -1338,7 +1863,12 @@ _FLOW_MERGE_AGY_REPLACEMENTS: tuple[tuple[str, str], ...] = (
         "# Prune stale worktree references (folders deleted but git still tracking)\n"
         'git -C "$MAIN_REPO" worktree prune',
         "```bash\n"
-        'MAIN_REPO="/path/to/main/repo"\n'
+        f"{_FLOW_STATE_FILE_LINE}\n"
+        'if [ -z "${MAIN_REPO:-}" ] && [ -f "$FLOW_STATE_FILE" ] && [ ! -L "$FLOW_STATE_FILE" ]; then\n'
+        f'    IFS= read -r -d \'\' MAIN_REPO '
+        f'< <(python3 -I -c "{_FLOW_STATE_LOAD_PY}" "$FLOW_STATE_FILE" main_repo) || exit $?\n'
+        "fi\n"
+        "if [ -z \"${MAIN_REPO:-}\" ]; then MAIN_REPO='/path/to/main/repo'; fi\n"
         "# Prune stale worktree references (folders deleted but git still tracking)\n"
         'git -C "$MAIN_REPO" worktree prune',
     ),
