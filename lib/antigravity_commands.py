@@ -226,13 +226,32 @@ _FLOW_STATE_LOAD_PY = (
     "sys.stdout.write(''.join(('' if data.get(k) is None else str(data.get(k))) + chr(0) for k in sys.argv[2:]))"
 )
 
+_FLOW_STATE_LOAD_ISSUE_PY = (
+    "import json, os, pathlib, stat, sys; "
+    "p = pathlib.Path(sys.argv[1]); d = p.parent; "
+    "dm = os.lstat(d); pm = os.lstat(p); "
+    "assert stat.S_ISDIR(dm.st_mode) and dm.st_uid == os.getuid() "
+    "and (stat.S_IMODE(dm.st_mode) & 0o077) == 0, 'unsafe state dir'; "
+    "assert stat.S_ISREG(pm.st_mode) and pm.st_uid == os.getuid() "
+    "and (stat.S_IMODE(pm.st_mode) & 0o077) == 0, 'unsafe state file'; "
+    "data = json.loads(p.read_text(encoding='utf-8')); "
+    "assert isinstance(data, dict); "
+    "has_iss = '1' if 'issue_num' in data else '0'; "
+    "iss = '' if data.get('issue_num') is None else str(data.get('issue_num')); "
+    "pr = '' if data.get('pr_number') is None else str(data.get('pr_number')); "
+    "sys.stdout.write(has_iss + chr(0) + iss + chr(0) + pr + chr(0))"
+)
+
 _FLOW_START_SAVE_PY = (
     "import json, os, pathlib, secrets, stat, sys; "
-    "sf = pathlib.Path(sys.argv[1]); raw = sys.argv[2]; fallback_issue = sys.argv[3]; "
-    "kv = dict(line.split('=', 1) for line in raw.splitlines() if '=' in line and not line.startswith('FLOW_START_')); "
+    "sf = pathlib.Path(sys.argv[1]); raw = sys.argv[2]; arg_issue = sys.argv[3]; "
+    "assert arg_issue == '' or arg_issue.isdigit(), 'invalid invocation issue number'; "
+    "pairs = [ln.rstrip(chr(13)).split('=', 1) for ln in raw.split(chr(10)) "
+    "if '=' in ln and not ln.startswith('FLOW_START_')]; "
+    "assert len(pairs) == len({k for k, _ in pairs}), 'duplicate resolver key'; "
+    "kv = dict(pairs); "
     "wt = kv.get('WT_PATH', ''); mr = kv.get('TARGET_REPO', ''); br = kv.get('BRANCH', ''); "
     "db = kv.get('DEFAULT_BRANCH', '') or 'main'; "
-    "iss = kv.get('ISSUE_NUM', '') or fallback_issue; "
     "assert wt and mr and br, 'resolver output missing WT_PATH/TARGET_REPO/BRANCH'; "
     "d = sf.parent; created = not os.path.lexists(d); "
     "(os.makedirs(d, mode=0o700, exist_ok=True), os.chmod(d, 0o700)) if created else None; "
@@ -242,10 +261,8 @@ _FLOW_START_SAVE_PY = (
     "ex = os.path.lexists(sf); pm = os.lstat(sf) if ex else None; "
     "assert pm is None or (stat.S_ISREG(pm.st_mode) and pm.st_uid == os.getuid() "
     "and (stat.S_IMODE(pm.st_mode) & 0o077) == 0), 'unsafe state file'; "
-    "data = json.loads(sf.read_text(encoding='utf-8') or '{}') if ex else {}; "
-    "assert isinstance(data, dict); "
-    "data.update({'worktree_path': wt, 'main_repo': mr, 'branch': br, 'default_branch': db, "
-    "'base_ref': db, 'issue_num': iss, 'is_worktree': 'true' if wt != mr else 'false'}); "
+    "data = {'worktree_path': wt, 'main_repo': mr, 'branch': br, 'default_branch': db, "
+    "'base_ref': db, 'issue_num': arg_issue, 'is_worktree': 'true' if wt != mr else 'false'}; "
     "tmp = d / ('.' + sf.name + '.tmp-' + secrets.token_hex(8)); "
     "fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, 'O_NOFOLLOW', 0), 0o600); "
     "fh = os.fdopen(fd, 'w', encoding='utf-8'); json.dump(data, fh, sort_keys=True); fh.close(); "
@@ -349,9 +366,29 @@ def _flow_resolve_base(spaces: int = 0) -> str:
     return _indent(body, spaces)
 
 
+def _flow_git_worktree_info(spaces: int = 0) -> str:
+    body = (
+        'GIT_TOP="$(git rev-parse --show-toplevel)" || exit $?\n'
+        'GIT_COMMON="$(git rev-parse --path-format=absolute --git-common-dir)" || exit $?\n'
+        'GIT_DIR_ABS="$(git rev-parse --path-format=absolute --git-dir)" || exit $?\n'
+        'PRIMARY_WT="$(git worktree list --porcelain | '
+        'awk \'/^worktree /{sub(/^worktree /,""); print; exit}\')" || exit $?\n'
+        'if [[ "$GIT_DIR_ABS" != "$GIT_COMMON" ]]; then\n'
+        "    IS_WORKTREE=true\n"
+        '    WORKTREE_PATH="$GIT_TOP"\n'
+        '    MAIN_REPO="$PRIMARY_WT"\n'
+        "else\n"
+        "    IS_WORKTREE=false\n"
+        '    WORKTREE_PATH=""\n'
+        '    MAIN_REPO="$GIT_TOP"\n'
+        "fi"
+    )
+    return _indent(body, spaces)
+
+
 _FLOW_SELECT_PR_PY = (
     "import json, sys; "
-    "prs = json.loads(sys.argv[1]); branch, base, head, allow_merged, limit = sys.argv[2:7]; "
+    "prs = json.load(sys.stdin); branch, base, head, allow_merged, limit = sys.argv[1:6]; "
     "assert isinstance(prs, list), 'invalid PR list JSON'; "
     "assert len(prs) < int(limit), f'ERROR: PR list hit limit ({limit}); verify manually'; "
     "same = [p for p in prs if isinstance(p, dict) and p.get('isCrossRepository') is False "
@@ -367,7 +404,7 @@ _FLOW_SELECT_PR_PY = (
 
 _FLOW_VERIFY_PR_PY = (
     "import json, sys; "
-    "p = json.loads(sys.argv[1]); want_num, branch, base, head, pin = sys.argv[2:7]; "
+    "p = json.load(sys.stdin); want_num, branch, base, head, pin = sys.argv[1:6]; "
     "assert isinstance(p, dict) and str(p.get('number', '')) == want_num, 'PR number mismatch'; "
     "assert p.get('isCrossRepository') is False, 'cross-repository PR refused'; "
     "assert p.get('headRefName') == branch, 'PR head branch mismatch'; "
@@ -458,19 +495,19 @@ def _flow_select_pr_snippet(
     out_var: str = "PR_JSON",
 ) -> str:
     lines = [
-        f'PR_OPEN_JSON="$(gh pr list --head "$BRANCH" --base "$BASE_REF" --state open --limit 100 '
+        f'PR_OPEN_JSON="$(env -u GH_REPO gh pr list --head "$BRANCH" --base "$BASE_REF" --state open --limit 100 '
         f'--json {fields})" || exit $?',
-        f'{out_var}="$(python3 -I -c "{_FLOW_SELECT_PR_PY}" '
-        '"$PR_OPEN_JSON" "$BRANCH" "$BASE_REF" "$HEAD_OID" 0 100)" || exit $?',
+        f'{out_var}="$(printf \'%s\' "$PR_OPEN_JSON" | python3 -I -c "{_FLOW_SELECT_PR_PY}" '
+        '"$BRANCH" "$BASE_REF" "$HEAD_OID" 0 100)" || exit $?',
     ]
     if allow_merged:
         lines.extend(
             [
                 f'if [[ "${out_var}" == "null" ]]; then',
-                f'    PR_MERGED_JSON="$(gh pr list --head "$BRANCH" --base "$BASE_REF" --state merged --limit 100 '
-                f'--json {fields})" || exit $?',
-                f'    {out_var}="$(python3 -I -c "{_FLOW_SELECT_PR_PY}" '
-                '"$PR_MERGED_JSON" "$BRANCH" "$BASE_REF" "$HEAD_OID" 1 100)" || exit $?',
+                f'    PR_MERGED_JSON="$(env -u GH_REPO gh pr list --head "$BRANCH" --base "$BASE_REF" '
+                f'--state merged --limit 100 --json {fields})" || exit $?',
+                f'    {out_var}="$(printf \'%s\' "$PR_MERGED_JSON" | python3 -I -c "{_FLOW_SELECT_PR_PY}" '
+                '"$BRANCH" "$BASE_REF" "$HEAD_OID" 1 100)" || exit $?',
                 "fi",
             ]
         )
@@ -523,13 +560,13 @@ _FLOW_AUTO_AGY_REPLACEMENTS: tuple[tuple[str, str], ...] = (
         "```",
         "```bash\n"
         f"{_FLOW_STATE_FILE_LINE}\n"
-        'RESOLVE_OUT="$(env -u CLAUDE_CODE_SESSION_ID -u CODEX_THREAD_ID -u CLAUDE_PID '
+        'RESOLVE_OUT="$(env -u CLAUDE_CODE_SESSION_ID -u CODEX_THREAD_ID -u CLAUDE_PID -u GH_REPO '
         '~/.claude/scripts/flow-start-resolve.sh 42 --require-preflight '
         '--session-cwd /home/user/Projects/my-repo)" || exit $?\n'
         "printf '%s\\n' \"$RESOLVE_OUT\"\n"
         f'python3 -I -c "{_FLOW_START_SAVE_PY}" "$FLOW_STATE_FILE" "$RESOLVE_OUT" 42 || exit $?\n'
         "# Cross-repo form (replace my-project and session-cwd):\n"
-        '# RESOLVE_OUT="$(env -u CLAUDE_CODE_SESSION_ID -u CODEX_THREAD_ID -u CLAUDE_PID '
+        '# RESOLVE_OUT="$(env -u CLAUDE_CODE_SESSION_ID -u CODEX_THREAD_ID -u CLAUDE_PID -u GH_REPO '
         "~/.claude/scripts/flow-start-resolve.sh 42 my-project --require-preflight "
         '--session-cwd /home/user/Projects/my-repo)" || exit $?\n'
         "```",
@@ -544,7 +581,7 @@ _FLOW_AUTO_AGY_REPLACEMENTS: tuple[tuple[str, str], ...] = (
         f'< <(python3 -I -c "{_FLOW_STATE_LOAD_PY}" "$FLOW_STATE_FILE" issue_num branch) || exit $?\n'
         '[[ "$ISSUE_NUM" =~ ^[0-9]+$ && -n "$BRANCH" ]] || '
         '{ echo "ERROR: recorded issue_num and branch missing in FLOW_STATE_FILE" >&2; exit 1; }\n'
-        "env -u CLAUDE_CODE_SESSION_ID -u CODEX_THREAD_ID -u CLAUDE_PID "
+        "env -u CLAUDE_CODE_SESSION_ID -u CODEX_THREAD_ID -u CLAUDE_PID -u GH_REPO "
         '~/.claude/scripts/flow-start-resolve.sh --verify "$ISSUE_NUM" "$BRANCH"\n'
         "```",
     ),
@@ -570,7 +607,7 @@ _FLOW_AUTO_AGY_REPLACEMENTS: tuple[tuple[str, str], ...] = (
         '   ISSUE_NUM="<literal-ISSUE_NUM>"\n'
         '   [[ "$ISSUE_NUM" =~ ^[0-9]+$ ]] || { echo "ERROR: literal ISSUE_NUM required" >&2; exit 1; }\n'
         '   BODY_FILE="$(mktemp -t flow-auto-body-XXXXXX.md)" || exit 1\n'
-        '   if ! gh issue view "$ISSUE_NUM" --json body --jq .body > "$BODY_FILE"; then\n'
+        '   if ! env -u GH_REPO gh issue view "$ISSUE_NUM" --json body --jq .body > "$BODY_FILE"; then\n'
         '       echo "STOP: could not fetch issue #$ISSUE_NUM; not checking context against an empty body." >&2\n'
         "       exit 1\n"
         "   fi\n"
@@ -588,11 +625,13 @@ _FLOW_AUTO_AGY_REPLACEMENTS: tuple[tuple[str, str], ...] = (
         f"{_flow_enter_wt(3)}\n"
         '   ISSUE_NUM="<literal-ISSUE_NUM>"\n'
         '   [[ "$ISSUE_NUM" =~ ^[0-9]+$ ]] || { echo "ERROR: literal ISSUE_NUM required" >&2; exit 1; }\n'
-        "   ISSUE_DATE=\"$(gh issue view \"$ISSUE_NUM\" --json createdAt --jq '.createdAt')\" || exit $?\n"
+        '   ISSUE_DATE="$(env -u GH_REPO gh issue view "$ISSUE_NUM" '
+        "--json createdAt --jq '.createdAt')\" || exit $?\n"
         '   [[ -n "$ISSUE_DATE" ]] || { echo "ERROR: empty createdAt for issue #$ISSUE_NUM" >&2; exit 1; }\n'
         '   git log --since="$ISSUE_DATE" --oneline -- <relevant/paths> || exit $?\n'
-        '   gh pr list --state merged --search "merged:>=${ISSUE_DATE%%T*}" --json number,title,mergedAt || exit $?\n'
-        '   gh issue list --state all --search "<key terms>" --json number,title,state || exit $?\n'
+        '   env -u GH_REPO gh pr list --state merged --search "merged:>=${ISSUE_DATE%%T*}" '
+        "--json number,title,mergedAt || exit $?\n"
+        '   env -u GH_REPO gh issue list --state all --search "<key terms>" --json number,title,state || exit $?\n'
         "   ```",
     ),
     (
@@ -604,9 +643,78 @@ _FLOW_AUTO_AGY_REPLACEMENTS: tuple[tuple[str, str], ...] = (
         f"{_flow_enter_wt(2)}\n"
         '  ISSUE_NUM="<literal-ISSUE_NUM>"\n'
         '  [[ "$ISSUE_NUM" =~ ^[0-9]+$ ]] || { echo "ERROR: literal ISSUE_NUM required" >&2; exit 1; }\n'
-        '  gh issue close "$ISSUE_NUM" --comment '
+        '  env -u GH_REPO gh issue close "$ISSUE_NUM" --comment '
         '"Closed via /flow:auto ELI5 review - <reason; cite superseding PR/issue>."\n'
         "  ```",
+    ),
+    (
+        "  ```bash\n"
+        "  ~/.claude/scripts/flow-worktree-guard.sh --strict\n"
+        "  ```",
+        "  ```bash\n"
+        f"{_flow_enter_wt(2)}\n"
+        "  env -u CLAUDE_CODE_SESSION_ID -u CODEX_THREAD_ID -u CLAUDE_PID "
+        "~/.claude/scripts/flow-worktree-guard.sh --strict\n"
+        "  ```",
+    ),
+    (
+        "   ```bash\n"
+        '   BASE="origin/${DEFAULT_BRANCH:-main}"\n'
+        "   git fetch origin --quiet || true\n"
+        "   if ! command -v codex >/dev/null 2>&1; then\n"
+        "       : # record skipped / codex-absent (1d) and go to the quality gates\n"
+        "   fi\n"
+        "   ```",
+        "   ```bash\n"
+        f"{_flow_enter_wt(3)}\n"
+        f"{_flow_resolve_base(3)}\n"
+        '   BASE="origin/$BASE_REF"\n'
+        '   git fetch origin "$BASE_REF" --quiet || true\n'
+        "   if ! command -v codex >/dev/null 2>&1; then\n"
+        "       : # record skipped / codex-absent (1d) and go to the quality gates\n"
+        "   fi\n"
+        "   printf 'BASE=%s\\n' \"$BASE\"\n"
+        "   ```",
+    ),
+    (
+        "   ```bash\n"
+        '   ~/.claude/scripts/codex-review-run.sh --base origin/<default-branch> '
+        '--context "issue #42: <title>" --transcript /path/to/transcript.md\n'
+        "   ```",
+        "   ```bash\n"
+        f"{_flow_enter_wt(3)}\n"
+        f"{_flow_resolve_base(3)}\n"
+        '   ~/.claude/scripts/codex-review-run.sh --base "origin/$BASE_REF" '
+        '--context "issue #42: <title>" --transcript /path/to/transcript.md\n'
+        "   ```",
+    ),
+    (
+        "   ```bash\n"
+        '   git add "$(git rev-parse --show-toplevel)/docs/measurements/counter-model/"*.json\n'
+        "   ```",
+        "   ```bash\n"
+        f"{_flow_enter_wt(3)}\n"
+        '   git add "$(git rev-parse --show-toplevel)/docs/measurements/counter-model/"*.json\n'
+        "   ```",
+    ),
+    (
+        "   ```bash\n"
+        "   ~/.claude/scripts/check-ignored-additions.sh\n"
+        "   ```",
+        "   ```bash\n"
+        f"{_flow_enter_wt(3)}\n"
+        "   ~/.claude/scripts/check-ignored-additions.sh\n"
+        "   ```",
+    ),
+    (
+        "   ```bash\n"
+        "   ~/.claude/scripts/flow-worktree-guard.sh --strict\n"
+        "   ```",
+        "   ```bash\n"
+        f"{_flow_enter_wt(3)}\n"
+        "   env -u CLAUDE_CODE_SESSION_ID -u CODEX_THREAD_ID -u CLAUDE_PID "
+        "~/.claude/scripts/flow-worktree-guard.sh --strict\n"
+        "   ```",
     ),
     (
         "1. the user-scope command link: `~/.claude/commands/flow/eli5.md`\n"
@@ -751,7 +859,7 @@ _FLOW_AUTO_AGY_REPLACEMENTS: tuple[tuple[str, str], ...] = (
         'pr_number "$PR_NUMBER" || exit $?\n'
         "printf 'CLOSING_REVIEW_PR=%s\\n' \"${PR_NUMBER:-none}\"\n"
         'if [[ -n "$PR_NUMBER" ]]; then\n'
-        '    gh pr view "$PR_NUMBER" --json title,body --jq \'.title, .body\' || exit $?\n'
+        '    env -u GH_REPO gh pr view "$PR_NUMBER" --json title,body --jq \'.title, .body\' || exit $?\n'
         "fi\n"
         "```",
     ),
@@ -872,7 +980,10 @@ _FLOW_AUTO_AGY_REPLACEMENTS: tuple[tuple[str, str], ...] = (
         '   BRANCH="$(git branch --show-current)" || exit $?\n'
         '   [[ -n "$BRANCH" && "$BRANCH" != "main" && "$BRANCH" != "master" ]] || '
         '{ echo "ERROR: invalid feature branch \'$BRANCH\'" >&2; exit 1; }\n'
-        '   git push -u origin -- "$BRANCH"\n'
+        '   git push -u origin -- "$BRANCH" || exit $?\n'
+        '   HEAD_OID="$(git rev-parse HEAD)" || exit $?\n'
+        f'   python3 -I -c "{_FLOW_STATE_SAVE_PY}" "$FLOW_STATE_FILE" '
+        'branch "$BRANCH" head_oid "$HEAD_OID" ci_head_sha "" || exit $?\n'
         "   ```",
     ),
     (
@@ -893,15 +1004,15 @@ _FLOW_AUTO_AGY_REPLACEMENTS: tuple[tuple[str, str], ...] = (
         '   TITLE_SUFFIX="${ISSUE_REF:+ (${ISSUE_REF})}"\n'
         "   PR_BODY=$'## Summary\\n- ...\\n\\n## Test plan\\n- [ ] Tests pass'\n"
         '   if [[ -n "$ISSUE_REF" ]]; then PR_BODY+=$'"'"'\\n\\n'"'"'"$ISSUE_REF"; fi\n'
-        '   PR_OUT="$(gh pr create --base "$BASE_REF" --title "type(scope): Description${TITLE_SUFFIX}" '
-        '--body "$PR_BODY")" || exit $?\n'
+        '   PR_OUT="$(env -u GH_REPO gh pr create --base "$BASE_REF" '
+        '--title "type(scope): Description${TITLE_SUFFIX}" --body "$PR_BODY")" || exit $?\n'
         "   printf '%s\\n' \"$PR_OUT\"\n"
         '   CREATED_PR="$(python3 -I -c \'import re,sys; m=re.search(r"/pull/([0-9]+)\\b", sys.argv[1]); '
         'print(m.group(1) if m else "")\' "$PR_OUT")" || exit $?\n'
         '   if [[ -n "$CREATED_PR" ]]; then\n'
         f'       python3 -I -c "{_FLOW_STATE_SAVE_PY}" "$FLOW_STATE_FILE" '
         'pr_number "$CREATED_PR" branch "$BRANCH" default_branch "$BASE_REF" base_ref "$BASE_REF" '
-        'head_oid "$HEAD_OID" || exit $?\n'
+        'head_oid "$HEAD_OID" ci_head_sha "" || exit $?\n'
         "   fi\n"
         "   ```",
     ),
@@ -996,7 +1107,10 @@ _FLOW_AUTO_AGY_REPLACEMENTS: tuple[tuple[str, str], ...] = (
         '   BRANCH="$(git branch --show-current)" || exit $?\n'
         '   [[ -n "$BRANCH" && "$BRANCH" != "main" && "$BRANCH" != "master" ]] || '
         '{ echo "ERROR: invalid feature branch \'$BRANCH\'" >&2; exit 1; }\n'
-        '   git push origin -- "$BRANCH"\n'
+        '   git push origin -- "$BRANCH" || exit $?\n'
+        '   HEAD_OID="$(git rev-parse HEAD)" || exit $?\n'
+        f'   python3 -I -c "{_FLOW_STATE_SAVE_PY}" "$FLOW_STATE_FILE" '
+        'branch "$BRANCH" head_oid "$HEAD_OID" ci_head_sha "" || exit $?\n'
         "   ```\n\n"
         "2. **Merge the PR.** Carry the PR reviewed or created in Step 5 via flow state (or resolve "
         "unambiguously against head, base, and current commit) and persist pre-merge checkout metadata:\n\n"
@@ -1013,10 +1127,10 @@ _FLOW_AUTO_AGY_REPLACEMENTS: tuple[tuple[str, str], ...] = (
         f'< <(python3 -I -c "{_FLOW_STATE_LOAD_PY}" "$FLOW_STATE_FILE" pr_number) || exit $?\n'
         "   fi\n"
         '   if [[ "$CARRIED_PR" =~ ^[0-9]+$ ]]; then\n'
-        '       PR_VIEW="$(gh pr view "$CARRIED_PR" '
+        '       PR_VIEW="$(env -u GH_REPO gh pr view "$CARRIED_PR" '
         '--json number,state,headRefName,baseRefName,headRefOid,isCrossRepository)" || exit $?\n'
-        f'       python3 -I -c "{_FLOW_VERIFY_PR_PY}" '
-        '"$PR_VIEW" "$CARRIED_PR" "$BRANCH" "$BASE_REF" "$HEAD_OID" "" || exit $?\n'
+        f'       printf \'%s\' "$PR_VIEW" | python3 -I -c "{_FLOW_VERIFY_PR_PY}" '
+        '"$CARRIED_PR" "$BRANCH" "$BASE_REF" "$HEAD_OID" "" || exit $?\n'
         '       PR_NUMBER="$CARRIED_PR"\n'
         "   else\n"
         + _flow_select_pr_snippet(
@@ -1025,20 +1139,12 @@ _FLOW_AUTO_AGY_REPLACEMENTS: tuple[tuple[str, str], ...] = (
             allow_merged=True,
         )
         + "\n"
-        '       PR_NUMBER="$(python3 -I -c \'import json,sys; d=json.loads(sys.argv[1]); '
-        'print("" if not isinstance(d,dict) else d.get("number",""))\' "$PR_JSON")" || exit $?\n'
+        '       PR_NUMBER="$(printf \'%s\' "$PR_JSON" | python3 -I -c \'import json,sys; d=json.load(sys.stdin); '
+        'print("" if not isinstance(d,dict) else d.get("number",""))\')" || exit $?\n'
         "   fi\n"
         '   [[ "$PR_NUMBER" =~ ^[0-9]+$ ]] || '
         '{ echo "ERROR: no matching PR found for branch \'$BRANCH\' -> \'$BASE_REF\'" >&2; exit 1; }\n'
-        '   if [[ -f ".git" ]]; then\n'
-        "       IS_WORKTREE=true\n"
-        '       WORKTREE_PATH="$(pwd -P)"\n'
-        "       MAIN_REPO=\"$(sed -n 's/^gitdir: //p' .git | sed 's|/.git/worktrees/.*||')\"\n"
-        "   else\n"
-        "       IS_WORKTREE=false\n"
-        '       WORKTREE_PATH=""\n'
-        '       MAIN_REPO="$(pwd -P)"\n'
-        "   fi\n"
+        f"{_flow_git_worktree_info(3)}\n"
         f'   python3 -I -c "{_FLOW_STATE_SAVE_PY}" "$FLOW_STATE_FILE" '
         'pr_number "$PR_NUMBER" branch "$BRANCH" default_branch "$BASE_REF" base_ref "$BASE_REF" '
         'head_oid "$HEAD_OID" is_worktree "$IS_WORKTREE" worktree_path "$WORKTREE_PATH" '
@@ -1054,9 +1160,15 @@ _FLOW_AUTO_AGY_REPLACEMENTS: tuple[tuple[str, str], ...] = (
         "   ```bash\n"
         f"{_flow_enter_wt(3)}\n"
         '   CI_HEAD_SHA="$(git rev-parse HEAD)" || exit $?\n'
-        '   ~/.claude/scripts/flow-ci-status.sh "$CI_HEAD_SHA" --path "$WT_PATH" --strict-event --wait 1800 '
-        "|| exit $?\n"
-        f'   python3 -I -c "{_FLOW_STATE_SAVE_PY}" "$FLOW_STATE_FILE" ci_head_sha "$CI_HEAD_SHA" || exit $?\n'
+        f'   python3 -I -c "{_FLOW_STATE_SAVE_PY}" "$FLOW_STATE_FILE" ci_head_sha "" || exit $?\n'
+        '   CI_OUT="$(env -u GH_REPO ~/.claude/scripts/flow-ci-status.sh "$CI_HEAD_SHA" '
+        '--path "$WT_PATH" --strict-event --wait 1800 --exit-code)" || CI_RC=$?\n'
+        "   printf '%s\\n' \"$CI_OUT\"\n"
+        '   [[ "${CI_RC:-0}" -eq 0 ]] || exit "${CI_RC}"\n'
+        "   printf '%s\\n' \"$CI_OUT\" | grep -q '^FLOW_CI_STATUS: success$' || "
+        '{ echo "ERROR: CI did not report success for $CI_HEAD_SHA" >&2; exit 1; }\n'
+        f'   python3 -I -c "{_FLOW_STATE_SAVE_PY}" "$FLOW_STATE_FILE" '
+        'ci_head_sha "$CI_HEAD_SHA" head_oid "$CI_HEAD_SHA" || exit $?\n'
         "   ```",
     ),
     (
@@ -1077,7 +1189,8 @@ _FLOW_AUTO_AGY_REPLACEMENTS: tuple[tuple[str, str], ...] = (
         "   fi\n"
         '   [[ "$PR_NUMBER" =~ ^[0-9]+$ && -n "$BRANCH" ]] || '
         '{ echo "ERROR: recorded PR_NUMBER and BRANCH required" >&2; exit 1; }\n'
-        '   ~/.claude/scripts/gh-pr-merge.sh ${PIN_SHA:+--match-head-commit "$PIN_SHA"} "$PR_NUMBER" "$BRANCH"\n'
+        '   env -u GH_REPO ~/.claude/scripts/gh-pr-merge.sh '
+        '${PIN_SHA:+--match-head-commit "$PIN_SHA"} "$PR_NUMBER" "$BRANCH"\n'
         "   ```",
     ),
     (
@@ -1133,19 +1246,11 @@ _FLOW_AUTO_AGY_REPLACEMENTS: tuple[tuple[str, str], ...] = (
         '       [[ "$PIN_SHA" =~ ^[0-9a-f]{40}$ ]] || '
         '{ echo "ERROR: valid 40-char PIN_SHA required (set UNPINNED_MERGE=1 for unpinned merge)" >&2; exit 1; }\n'
         "   fi\n"
-        '   PR_VIEW="$(gh pr view "$PR_NUMBER" '
+        '   PR_VIEW="$(env -u GH_REPO gh pr view "$PR_NUMBER" '
         '--json number,state,headRefName,baseRefName,headRefOid,isCrossRepository)" || exit $?\n'
-        f'   python3 -I -c "{_FLOW_VERIFY_PR_PY}" '
-        '"$PR_VIEW" "$PR_NUMBER" "$BRANCH" "$BASE_REF" "$HEAD_OID" "$PIN_SHA" || exit $?\n'
-        '   if [[ -f ".git" ]]; then\n'
-        "       IS_WORKTREE=true\n"
-        '       WORKTREE_PATH="$(pwd -P)"\n'
-        "       MAIN_REPO=\"$(sed -n 's/^gitdir: //p' .git | sed 's|/.git/worktrees/.*||')\"\n"
-        "   else\n"
-        "       IS_WORKTREE=false\n"
-        '       WORKTREE_PATH=""\n'
-        '       MAIN_REPO="$(pwd -P)"\n'
-        "   fi\n"
+        f'   printf \'%s\' "$PR_VIEW" | python3 -I -c "{_FLOW_VERIFY_PR_PY}" '
+        '"$PR_NUMBER" "$BRANCH" "$BASE_REF" "$HEAD_OID" "$PIN_SHA" || exit $?\n'
+        f"{_flow_git_worktree_info(3)}\n"
         f'   python3 -I -c "{_FLOW_STATE_SAVE_PY}" "$FLOW_STATE_FILE" '
         'pr_number "$PR_NUMBER" branch "$BRANCH" default_branch "$BASE_REF" base_ref "$BASE_REF" '
         'head_oid "$HEAD_OID" is_worktree "$IS_WORKTREE" worktree_path "$WORKTREE_PATH" '
@@ -1160,7 +1265,8 @@ _FLOW_AUTO_AGY_REPLACEMENTS: tuple[tuple[str, str], ...] = (
         "   fi\n"
         "   MERGE_RC=0\n"
         '   if [ -x "$GH_PR_MERGE" ]; then\n'
-        '       "$GH_PR_MERGE" ${PIN_SHA:+--match-head-commit "$PIN_SHA"} "$PR_NUMBER" "$BRANCH" || MERGE_RC=$?\n'
+        '       env -u GH_REPO "$GH_PR_MERGE" '
+        '${PIN_SHA:+--match-head-commit "$PIN_SHA"} "$PR_NUMBER" "$BRANCH" || MERGE_RC=$?\n'
         "   else\n"
         '       echo "REFUSING: gh-pr-merge.sh is not installed; not merging PR #$PR_NUMBER '
         'with a plain \'gh pr merge\'." >&2\n'
@@ -1199,15 +1305,7 @@ _FLOW_AUTO_AGY_REPLACEMENTS: tuple[tuple[str, str], ...] = (
         '"$FLOW_STATE_FILE" is_worktree worktree_path main_repo branch) || exit $?\n'
         "   fi\n"
         '   if [ -z "$MAIN_REPO" ]; then\n'
-        '       if [[ -f ".git" ]]; then\n'
-        "           IS_WORKTREE=true\n"
-        '           WORKTREE_PATH="$(pwd -P)"\n'
-        "           MAIN_REPO=\"$(sed -n 's/^gitdir: //p' .git | sed 's|/.git/worktrees/.*||')\"\n"
-        "       else\n"
-        "           IS_WORKTREE=false\n"
-        '           WORKTREE_PATH=""\n'
-        '           MAIN_REPO="$(pwd -P)"\n'
-        "       fi\n"
+        f"{_flow_git_worktree_info(7)}\n"
         '       if [ -z "$BRANCH" ]; then BRANCH="$(git branch --show-current)"; fi\n'
         f'       python3 -I -c "{_FLOW_STATE_SAVE_PY}" "$FLOW_STATE_FILE" '
         'is_worktree "$IS_WORKTREE" worktree_path "$WORKTREE_PATH" main_repo "$MAIN_REPO" branch "$BRANCH" || exit $?\n'
@@ -1328,22 +1426,26 @@ _FLOW_AUTO_AGY_REPLACEMENTS: tuple[tuple[str, str], ...] = (
         "   ```bash\n"
         f"{_flow_load_main_repo(3)}\n"
         '   cd -- "$MAIN_REPO" || exit 1\n'
+        '   STATE_HAS_ISSUE=0\n'
         '   STATE_ISSUE=""\n'
         '   STATE_PR=""\n'
         '   if [ -f "$FLOW_STATE_FILE" ] && [ ! -L "$FLOW_STATE_FILE" ]; then\n'
-        "       { IFS= read -r -d '' STATE_ISSUE && IFS= read -r -d '' STATE_PR; } "
-        f'< <(python3 -I -c "{_FLOW_STATE_LOAD_PY}" "$FLOW_STATE_FILE" issue_num pr_number) || exit $?\n'
+        "       { IFS= read -r -d '' STATE_HAS_ISSUE && IFS= read -r -d '' STATE_ISSUE "
+        "&& IFS= read -r -d '' STATE_PR; } "
+        f'< <(python3 -I -c "{_FLOW_STATE_LOAD_ISSUE_PY}" "$FLOW_STATE_FILE") || exit $?\n'
         "   fi\n"
-        '   ISSUE_NUM="${STATE_ISSUE:-<literal-ISSUE_NUM>}"\n'
+        '   if [[ "$STATE_HAS_ISSUE" == "1" ]]; then ISSUE_NUM="$STATE_ISSUE"; '
+        'else ISSUE_NUM="<literal-ISSUE_NUM>"; fi\n'
         '   PR_NUMBER="${STATE_PR:-<literal-PR_NUMBER>}"\n'
         '   ACCEPTANCE_COMPLETE=""\n\n'
         '   if [[ -n "$ISSUE_NUM" ]]; then\n'
         '       [[ "$ISSUE_NUM" =~ ^[0-9]+$ ]] || { echo "ERROR: invalid ISSUE_NUM \'$ISSUE_NUM\'" >&2; exit 1; }\n'
         '       [[ "$PR_NUMBER" =~ ^[0-9]+$ ]] || { echo "ERROR: invalid PR_NUMBER \'$PR_NUMBER\'" >&2; exit 1; }\n'
-        "       ISSUE_STATE=\"$(gh issue view \"$ISSUE_NUM\" --json state --jq '.state')\" || exit $?\n"
+        "       ISSUE_STATE=\"$(env -u GH_REPO gh issue view \"$ISSUE_NUM\" --json state --jq '.state')\" || exit $?\n"
         '       if [[ "$ACCEPTANCE_COMPLETE" == "yes" ]]; then\n'
         '           if [[ "$ISSUE_STATE" == "OPEN" ]]; then\n'
-        '               gh issue close "$ISSUE_NUM" --comment "Closed via /flow:auto - PR #${PR_NUMBER} merged."\n'
+        '               env -u GH_REPO gh issue close "$ISSUE_NUM" '
+        '--comment "Closed via /flow:auto - PR #${PR_NUMBER} merged."\n'
         "           fi\n"
         "       else\n"
         '           echo "Acceptance not recorded complete - leaving #${ISSUE_NUM} open."\n'
@@ -1360,12 +1462,34 @@ _FLOW_AUTO_AGY_REPLACEMENTS: tuple[tuple[str, str], ...] = (
         '    CPP_DIR="$dir"\n'
         "    break\n"
         "  fi\n"
-        "done",
+        "done\n"
+        "VERIFY_ENABLED=0\n"
+        'if [ -n "$CPP_DIR" ] && grep -q "deploy_verification:" .claude/cicd.yml 2>/dev/null; then\n'
+        "    if command -v uv >/dev/null 2>&1; then\n"
+        "        VERIFY_ENABLED=1\n"
+        "    else\n"
+        '        echo "NOTE: deploy verification configured but \'uv\' is not installed; '
+        'skipping baseline + verdict." >&2\n'
+        "    fi\n"
+        "fi",
         "```bash\n"
         f"{_flow_load_main_repo(0)}\n"
         'cd -- "$MAIN_REPO" || exit 1\n'
         'MAIN_REPO="$(pwd -P)"\n\n'
-        f"{_CPP_RUNTIME_VERIFY_LOOP}",
+        f"{_CPP_RUNTIME_VERIFY_LOOP}\n"
+        "VERIFY_ENABLED=0\n"
+        'if [ -n "$CPP_DIR" ] && [ -f ".claude/cicd.yml" ]; then\n'
+        "    if command -v uv >/dev/null 2>&1; then\n"
+        f'        CFG_ENABLED="$({_CPP_UV_VERIFY_PREFIX} -c '
+        "'import sys; from lib.cicd.config import CICDConfig; "
+        'print("1" if CICDConfig.load(sys.argv[1]).health.deploy_verification.enabled else "0")\' '
+        '"$MAIN_REPO")" || exit $?\n'
+        '        if [ "$CFG_ENABLED" = "1" ]; then VERIFY_ENABLED=1; fi\n'
+        "    else\n"
+        '        echo "NOTE: deploy verification configured but \'uv\' is not installed; '
+        'skipping baseline + verdict." >&2\n'
+        "    fi\n"
+        "fi",
     ),
     (
         '    if [ "$VERIFY_ENABLED" -eq 1 ]; then\n'
@@ -1404,21 +1528,30 @@ _FLOW_AUTO_AGY_REPLACEMENTS: tuple[tuple[str, str], ...] = (
         '    FINAL_EXIT=0\n'
         '    if [ "$VERIFY_ENABLED" -eq 1 ]; then\n'
         '        echo "Capturing pre-deploy baseline..."\n'
+        '        BASELINE_EXIT=0\n'
         f'        BASELINE_OUT="$({_CPP_UV_VERIFY_PREFIX} '
-        '-m lib.cicd verify --path "$MAIN_REPO" --baseline --summary 2>&1)"\n'
-        "        BASELINE_EXIT=$?\n"
+        '-m lib.cicd verify --path "$MAIN_REPO" --baseline --json)" || BASELINE_EXIT=$?\n'
         "        printf '%s\\n' \"$BASELINE_OUT\"\n"
-        '        if [ "$BASELINE_EXIT" -ne 0 ] || [ -z "$BASELINE_OUT" ]; then\n'
-        '            echo "DEPLOY VERIFICATION: baseline capture failed (exit $BASELINE_EXIT); '
+        "        BASELINE_OK=0\n"
+        '        if [ "$BASELINE_EXIT" -eq 0 ] && printf \'%s\' "$BASELINE_OUT" | python3 -I -c '
+        "'import json, pathlib, sys; d = json.load(sys.stdin); "
+        'assert isinstance(d, dict) and d.get("action") == "baseline" and isinstance(d.get("snapshot"), dict); '
+        'bp = pathlib.Path(str(d.get("path", ""))); assert bp.is_file()\' 2>/dev/null; then\n'
+        "            BASELINE_OK=1\n"
+        "        fi\n"
+        '        if [ "$BASELINE_OK" -ne 1 ]; then\n'
+        '            FAIL_RC="$BASELINE_EXIT"\n'
+        '            if [ "$FAIL_RC" -eq 0 ]; then FAIL_RC=1; fi\n'
+        '            echo "DEPLOY VERIFICATION: baseline capture failed (exit $FAIL_RC); '
         'aborting deploy." >&2\n'
         '            echo "$(date -Iseconds) | deploy | $(git rev-parse --short HEAD) | main | '
-        '${BASELINE_EXIT:-1} | verify:baseline_failed" >> .claude/deploy.log\n'
-        '            exit "${BASELINE_EXIT:-1}"\n'
+        '${FAIL_RC} | verify:baseline_failed" >> .claude/deploy.log\n'
+        '            exit "$FAIL_RC"\n'
         "        fi\n"
         "    fi\n\n"
         '    echo "Running: make deploy"\n'
-        "    make deploy\n"
-        "    DEPLOY_EXIT=$?\n"
+        "    DEPLOY_EXIT=0\n"
+        "    make deploy || DEPLOY_EXIT=$?\n"
         '    if [ "$DEPLOY_EXIT" -ne 0 ]; then\n'
         '        echo "$(date -Iseconds) | deploy | $(git rev-parse --short HEAD) | main | '
         '${DEPLOY_EXIT} | verify:skipped_deploy_failed" >> .claude/deploy.log\n'
@@ -1428,26 +1561,28 @@ _FLOW_AUTO_AGY_REPLACEMENTS: tuple[tuple[str, str], ...] = (
         '    LOG_EXIT="$DEPLOY_EXIT"\n'
         '    if [ "$VERIFY_ENABLED" -eq 1 ]; then\n'
         '        echo "Running deploy verification..."\n'
+        '        VERIFY_EXIT=0\n'
         f'        VERIFY_OUT="$({_CPP_UV_VERIFY_PREFIX} '
-        '-m lib.cicd verify --path "$MAIN_REPO" 2>&1)"\n'
-        "        VERIFY_EXIT=$?\n"
+        '-m lib.cicd verify --path "$MAIN_REPO" --json)" || VERIFY_EXIT=$?\n'
         "        printf '%s\\n' \"$VERIFY_OUT\"\n"
-        '        if [ "$VERIFY_EXIT" -eq 0 ] && [ -n "$VERIFY_OUT" ] && '
-        'grep -qiE "proceed|pass|verdict|baseline" <<<"$VERIFY_OUT"; then\n'
+        '        PARSED_VERDICT="$(printf \'%s\' "$VERIFY_OUT" | python3 -I -c '
+        "'import json, sys; d = json.load(sys.stdin); "
+        'v = d.get("verdict") if isinstance(d, dict) else ""; '
+        'print(v if v in ("proceed", "review", "rollback") else "")\' 2>/dev/null || true)"\n'
+        '        if [ "$VERIFY_EXIT" -eq 0 ] && [ "$PARSED_VERDICT" = "proceed" ]; then\n'
         '            VERDICT="proceed"\n'
-        '        elif [ "$VERIFY_EXIT" -eq 1 ]; then\n'
+        '        elif [ "$VERIFY_EXIT" -eq 0 ] && [ "$PARSED_VERDICT" = "review" ]; then\n'
+        '            VERDICT="review"\n'
+        '        elif [ "$VERIFY_EXIT" -eq 1 ] && [ "$PARSED_VERDICT" = "rollback" ]; then\n'
         '            VERDICT="rollback"\n'
         "            LOG_EXIT=1\n"
         "            FINAL_EXIT=1\n"
         '            echo "DEPLOY VERIFICATION: ROLLBACK - a probe that passed pre-deploy fails now."\n'
         '            echo "Recommend rolling back (redeploy previous commit) or investigating with '
         '/cicd:health + /cicd:smoke."\n'
-        '        elif [ "$VERIFY_EXIT" -eq 2 ] && [ -n "$VERIFY_OUT" ] && '
-        'grep -qiE "review|verdict|probe" <<<"$VERIFY_OUT"; then\n'
-        '            VERDICT="review"\n'
         "        else\n"
         '            VERDICT="error"\n'
-        '            LOG_EXIT="${VERIFY_EXIT:-1}"\n'
+        '            LOG_EXIT="$VERIFY_EXIT"\n'
         '            if [ "$LOG_EXIT" -eq 0 ]; then LOG_EXIT=1; fi\n'
         '            FINAL_EXIT="$LOG_EXIT"\n'
         '            echo "DEPLOY VERIFICATION: launcher/verification error (exit $VERIFY_EXIT)." >&2\n'
@@ -1477,7 +1612,7 @@ _FLOW_START_AGY_REPLACEMENTS: tuple[tuple[str, str], ...] = (
         "```bash\n~/.claude/scripts/flow-start-resolve.sh 42 --session-cwd /home/user/Projects/my-repo\n```",
         "```bash\n"
         f"{_FLOW_STATE_FILE_LINE}\n"
-        'RESOLVE_OUT="$(env -u CLAUDE_CODE_SESSION_ID -u CODEX_THREAD_ID -u CLAUDE_PID '
+        'RESOLVE_OUT="$(env -u CLAUDE_CODE_SESSION_ID -u CODEX_THREAD_ID -u CLAUDE_PID -u GH_REPO '
         '~/.claude/scripts/flow-start-resolve.sh 42 --session-cwd /home/user/Projects/my-repo)" || exit $?\n'
         "printf '%s\\n' \"$RESOLVE_OUT\"\n"
         f'python3 -I -c "{_FLOW_START_SAVE_PY}" "$FLOW_STATE_FILE" "$RESOLVE_OUT" 42 || exit $?\n'
@@ -1491,7 +1626,7 @@ _FLOW_START_AGY_REPLACEMENTS: tuple[tuple[str, str], ...] = (
         f'< <(python3 -I -c "{_FLOW_STATE_LOAD_PY}" "$FLOW_STATE_FILE" issue_num branch) || exit $?\n'
         '[[ "$ISSUE_NUM" =~ ^[0-9]+$ && -n "$BRANCH" ]] || '
         '{ echo "ERROR: recorded issue_num and branch missing in FLOW_STATE_FILE" >&2; exit 1; }\n'
-        "env -u CLAUDE_CODE_SESSION_ID -u CODEX_THREAD_ID -u CLAUDE_PID "
+        "env -u CLAUDE_CODE_SESSION_ID -u CODEX_THREAD_ID -u CLAUDE_PID -u GH_REPO "
         '~/.claude/scripts/flow-start-resolve.sh --verify "$ISSUE_NUM" "$BRANCH"\n'
         "```",
     ),
@@ -1749,7 +1884,7 @@ _FLOW_FINISH_AGY_REPLACEMENTS: tuple[tuple[str, str], ...] = (
         'pr_number "$PR_NUMBER" || exit $?\n'
         "printf 'CLOSING_REVIEW_PR=%s\\n' \"${PR_NUMBER:-none}\"\n"
         'if [[ -n "$PR_NUMBER" ]]; then\n'
-        '    gh pr view "$PR_NUMBER" --json title,body --jq \'.title, .body\' || exit $?\n'
+        '    env -u GH_REPO gh pr view "$PR_NUMBER" --json title,body --jq \'.title, .body\' || exit $?\n'
         "fi\n"
         "```",
     ),
@@ -1792,13 +1927,23 @@ _FLOW_FINISH_AGY_REPLACEMENTS: tuple[tuple[str, str], ...] = (
         "  `type(scope): Description (<literal-ISSUE_REF>)`",
     ),
     (
+        "```bash\n~/.claude/scripts/check-ignored-additions.sh\n```",
+        "```bash\n"
+        f"{_flow_enter_wt(0)}\n"
+        "~/.claude/scripts/check-ignored-additions.sh\n"
+        "```",
+    ),
+    (
         "```bash\n# Push with tracking\ngit push -u origin \"$BRANCH\"\n```",
         "```bash\n# Push with tracking\n"
         f"{_flow_enter_wt(0)}\n"
         'BRANCH="$(git branch --show-current)" || exit $?\n'
         '[[ -n "$BRANCH" && "$BRANCH" != "main" && "$BRANCH" != "master" ]] || '
         '{ echo "ERROR: invalid feature branch \'$BRANCH\'" >&2; exit 1; }\n'
-        'git push -u origin -- "$BRANCH"\n```',
+        'git push -u origin -- "$BRANCH" || exit $?\n'
+        'HEAD_OID="$(git rev-parse HEAD)" || exit $?\n'
+        f'python3 -I -c "{_FLOW_STATE_SAVE_PY}" "$FLOW_STATE_FILE" '
+        'branch "$BRANCH" head_oid "$HEAD_OID" ci_head_sha "" || exit $?\n```',
     ),
     (
         "```bash\nEXISTING_PR=$(gh pr list --head \"$BRANCH\" --json number,url --jq '.[0]' 2>/dev/null)\n```",
@@ -1841,7 +1986,7 @@ _FLOW_FINISH_AGY_REPLACEMENTS: tuple[tuple[str, str], ...] = (
         'TITLE_SUFFIX="${ISSUE_REF:+ (${ISSUE_REF})}"\n'
         "PR_BODY=$'## Summary\\n- <bullet points>\\n\\n## Test plan\\n- [ ] Tests pass\\n- [ ] Linting passes'\n"
         'if [[ -n "$ISSUE_REF" ]]; then PR_BODY+=$'"'"'\\n\\n'"'"'"$ISSUE_REF"; fi\n'
-        'PR_OUT="$(gh pr create \\\n'
+        'PR_OUT="$(env -u GH_REPO gh pr create \\\n'
         '  --base "$BASE_REF" \\\n'
         '  --title "type(scope): Description${TITLE_SUFFIX}" \\\n'
         '  --body "$PR_BODY")" || exit $?\n'
@@ -1851,7 +1996,7 @@ _FLOW_FINISH_AGY_REPLACEMENTS: tuple[tuple[str, str], ...] = (
         'if [[ -n "$CREATED_PR" ]]; then\n'
         f'    python3 -I -c "{_FLOW_STATE_SAVE_PY}" "$FLOW_STATE_FILE" '
         'pr_number "$CREATED_PR" branch "$BRANCH" default_branch "$BASE_REF" base_ref "$BASE_REF" '
-        'head_oid "$HEAD_OID" || exit $?\n'
+        'head_oid "$HEAD_OID" ci_head_sha "" || exit $?\n'
         "fi\n"
         "```",
     ),
@@ -1890,15 +2035,7 @@ _FLOW_MERGE_AGY_REPLACEMENTS: tuple[tuple[str, str], ...] = (
         '    ISSUE_NUM="${BASH_REMATCH[1]}"\n'
         "fi\n\n"
         f"{_flow_resolve_base(0)}\n"
-        'if [[ -f ".git" ]]; then\n'
-        "    IS_WORKTREE=true\n"
-        '    WORKTREE_PATH="$(pwd -P)"\n'
-        "    MAIN_REPO=\"$(sed -n 's/^gitdir: //p' .git | sed 's|/.git/worktrees/.*||')\"\n"
-        "else\n"
-        "    IS_WORKTREE=false\n"
-        '    WORKTREE_PATH=""\n'
-        '    MAIN_REPO="$(pwd -P)"\n'
-        "fi\n"
+        f"{_flow_git_worktree_info(0)}\n"
         f'python3 -I -c "{_FLOW_STATE_SAVE_PY}" "$FLOW_STATE_FILE" '
         'branch "$BRANCH" default_branch "$BASE_REF" base_ref "$BASE_REF" issue_num "$ISSUE_NUM" '
         'is_worktree "$IS_WORKTREE" worktree_path "$WORKTREE_PATH" main_repo "$MAIN_REPO" || exit $?\n'
@@ -1927,11 +2064,18 @@ _FLOW_MERGE_AGY_REPLACEMENTS: tuple[tuple[str, str], ...] = (
             allow_merged=True,
         )
         + "\n"
-        "PR_NUMBER=\"$(python3 -I -c 'import json,sys; d=json.loads(sys.argv[1]); "
-        'print("" if not isinstance(d,dict) else d.get("number",""))\' "${PR_JSON:-null}")" || exit $?\n'
+        "PR_NUMBER=\"$(printf '%s' \"${PR_JSON:-null}\" | python3 -I -c 'import json,sys; d=json.load(sys.stdin); "
+        'print("" if not isinstance(d,dict) else d.get("number",""))\')" || exit $?\n'
+        'OLD_CI_PIN=""\n'
+        'if [ -f "$FLOW_STATE_FILE" ] && [ ! -L "$FLOW_STATE_FILE" ]; then\n'
+        "    IFS= read -r -d '' OLD_CI_PIN "
+        f'< <(python3 -I -c "{_FLOW_STATE_LOAD_PY}" "$FLOW_STATE_FILE" ci_head_sha) || exit $?\n'
+        "fi\n"
+        'KEEP_CI_PIN=""\n'
+        'if [[ -n "$OLD_CI_PIN" && "$OLD_CI_PIN" == "$HEAD_OID" ]]; then KEEP_CI_PIN="$OLD_CI_PIN"; fi\n'
         f'python3 -I -c "{_FLOW_STATE_SAVE_PY}" "$FLOW_STATE_FILE" '
         'pr_number "$PR_NUMBER" branch "$BRANCH" default_branch "$BASE_REF" base_ref "$BASE_REF" '
-        'head_oid "$HEAD_OID" || exit $?\n'
+        'head_oid "$HEAD_OID" ci_head_sha "$KEEP_CI_PIN" || exit $?\n'
         "printf 'PR_NUMBER=%s\\nPR_JSON=%s\\n' \"${PR_NUMBER:-none}\" \"${PR_JSON:-null}\"\n"
         "```",
     ),
@@ -2001,7 +2145,10 @@ _FLOW_MERGE_AGY_REPLACEMENTS: tuple[tuple[str, str], ...] = (
         'BRANCH="$(git branch --show-current)" || exit $?\n'
         '[[ -n "$BRANCH" && "$BRANCH" != "main" && "$BRANCH" != "master" ]] || '
         '{ echo "ERROR: invalid feature branch \'$BRANCH\'" >&2; exit 1; }\n'
-        'git push origin -- "$BRANCH"\n'
+        'git push origin -- "$BRANCH" || exit $?\n'
+        'HEAD_OID="$(git rev-parse HEAD)" || exit $?\n'
+        f'python3 -I -c "{_FLOW_STATE_SAVE_PY}" "$FLOW_STATE_FILE" '
+        'branch "$BRANCH" head_oid "$HEAD_OID" ci_head_sha "" || exit $?\n'
         "```",
     ),
     (
@@ -2024,13 +2171,13 @@ _FLOW_MERGE_AGY_REPLACEMENTS: tuple[tuple[str, str], ...] = (
         '[[ "$PR_NUMBER" =~ ^[0-9]+$ ]] || { echo "ERROR: literal PR_NUMBER from Step 2 required" >&2; exit 1; }\n'
         '[[ -n "$BRANCH" && "$BRANCH" != "main" && "$BRANCH" != "master" ]] || '
         '{ echo "ERROR: invalid feature branch \'$BRANCH\'" >&2; exit 1; }\n'
-        'PR_META="$(gh pr view "$PR_NUMBER" '
+        'PR_META="$(env -u GH_REPO gh pr view "$PR_NUMBER" '
         '--json number,state,headRefName,baseRefName,headRefOid,isCrossRepository,title,body)" || exit $?\n'
-        f'python3 -I -c "{_FLOW_VERIFY_PR_PY}" '
-        '"$PR_META" "$PR_NUMBER" "$BRANCH" "$BASE_REF" "$HEAD_OID" "" || exit $?\n'
+        f'printf \'%s\' "$PR_META" | python3 -I -c "{_FLOW_VERIFY_PR_PY}" '
+        '"$PR_NUMBER" "$BRANCH" "$BASE_REF" "$HEAD_OID" "" || exit $?\n'
         'git log "origin/$BASE_REF..HEAD" --format=%B || exit $?\n'
-        "python3 -I -c 'import json,sys; d=json.loads(sys.argv[1]); "
-        'print(d.get("title","")); print(d.get("body",""))\' "$PR_META"\n'
+        "printf '%s' \"$PR_META\" | python3 -I -c 'import json,sys; d=json.load(sys.stdin); "
+        'print(d.get("title","")); print(d.get("body",""))\'\n'
         "```",
     ),
     (
@@ -2041,9 +2188,15 @@ _FLOW_MERGE_AGY_REPLACEMENTS: tuple[tuple[str, str], ...] = (
         "```bash\n"
         f"{_flow_enter_wt(0)}\n"
         'CI_HEAD_SHA="$(git rev-parse HEAD)" || exit $?\n'
-        '~/.claude/scripts/flow-ci-status.sh "$CI_HEAD_SHA" --path "$WT_PATH" --strict-event --wait 1800 '
-        "|| exit $?\n"
-        f'python3 -I -c "{_FLOW_STATE_SAVE_PY}" "$FLOW_STATE_FILE" ci_head_sha "$CI_HEAD_SHA" || exit $?\n'
+        f'python3 -I -c "{_FLOW_STATE_SAVE_PY}" "$FLOW_STATE_FILE" ci_head_sha "" || exit $?\n'
+        'CI_OUT="$(env -u GH_REPO ~/.claude/scripts/flow-ci-status.sh "$CI_HEAD_SHA" '
+        '--path "$WT_PATH" --strict-event --wait 1800 --exit-code)" || CI_RC=$?\n'
+        "printf '%s\\n' \"$CI_OUT\"\n"
+        '[[ "${CI_RC:-0}" -eq 0 ]] || exit "${CI_RC}"\n'
+        "printf '%s\\n' \"$CI_OUT\" | grep -q '^FLOW_CI_STATUS: success$' || "
+        '{ echo "ERROR: CI did not report success for $CI_HEAD_SHA" >&2; exit 1; }\n'
+        f'python3 -I -c "{_FLOW_STATE_SAVE_PY}" "$FLOW_STATE_FILE" '
+        'ci_head_sha "$CI_HEAD_SHA" head_oid "$CI_HEAD_SHA" || exit $?\n'
         "```",
     ),
     (
@@ -2112,19 +2265,11 @@ _FLOW_MERGE_AGY_REPLACEMENTS: tuple[tuple[str, str], ...] = (
         '    [[ "$PIN_SHA" =~ ^[0-9a-f]{40}$ ]] || '
         '{ echo "ERROR: valid 40-char PIN_SHA required (set UNPINNED_MERGE=1 for unpinned merge)" >&2; exit 1; }\n'
         "fi\n"
-        'PR_VIEW="$(gh pr view "$PR_NUMBER" '
+        'PR_VIEW="$(env -u GH_REPO gh pr view "$PR_NUMBER" '
         '--json number,state,headRefName,baseRefName,headRefOid,isCrossRepository)" || exit $?\n'
-        f'python3 -I -c "{_FLOW_VERIFY_PR_PY}" '
-        '"$PR_VIEW" "$PR_NUMBER" "$BRANCH" "$BASE_REF" "$HEAD_OID" "$PIN_SHA" || exit $?\n'
-        'if [[ -f ".git" ]]; then\n'
-        "    IS_WORKTREE=true\n"
-        '    WORKTREE_PATH="$(pwd -P)"\n'
-        "    MAIN_REPO=\"$(sed -n 's/^gitdir: //p' .git | sed 's|/.git/worktrees/.*||')\"\n"
-        "else\n"
-        "    IS_WORKTREE=false\n"
-        '    WORKTREE_PATH=""\n'
-        '    MAIN_REPO="$(pwd -P)"\n'
-        "fi\n"
+        f'printf \'%s\' "$PR_VIEW" | python3 -I -c "{_FLOW_VERIFY_PR_PY}" '
+        '"$PR_NUMBER" "$BRANCH" "$BASE_REF" "$HEAD_OID" "$PIN_SHA" || exit $?\n'
+        f"{_flow_git_worktree_info(0)}\n"
         f'python3 -I -c "{_FLOW_STATE_SAVE_PY}" "$FLOW_STATE_FILE" '
         'pr_number "$PR_NUMBER" branch "$BRANCH" default_branch "$BASE_REF" base_ref "$BASE_REF" '
         'head_oid "$HEAD_OID" is_worktree "$IS_WORKTREE" worktree_path "$WORKTREE_PATH" '
@@ -2139,7 +2284,8 @@ _FLOW_MERGE_AGY_REPLACEMENTS: tuple[tuple[str, str], ...] = (
         "fi\n"
         "MERGE_RC=0\n"
         'if [ -x "$GH_PR_MERGE" ]; then\n'
-        '    "$GH_PR_MERGE" ${PIN_SHA:+--match-head-commit "$PIN_SHA"} "$PR_NUMBER" "$BRANCH" || MERGE_RC=$?\n'
+        '    env -u GH_REPO "$GH_PR_MERGE" '
+        '${PIN_SHA:+--match-head-commit "$PIN_SHA"} "$PR_NUMBER" "$BRANCH" || MERGE_RC=$?\n'
         "else\n"
         '    echo "REFUSING: gh-pr-merge.sh is not installed; not merging PR #$PR_NUMBER '
         'with a plain \'gh pr merge\'." >&2\n'
@@ -2178,15 +2324,7 @@ _FLOW_MERGE_AGY_REPLACEMENTS: tuple[tuple[str, str], ...] = (
         '"$FLOW_STATE_FILE" is_worktree worktree_path main_repo branch) || exit $?\n'
         "fi\n"
         'if [ -z "$MAIN_REPO" ]; then\n'
-        '    if [[ -f ".git" ]]; then\n'
-        "        IS_WORKTREE=true\n"
-        '        WORKTREE_PATH="$(pwd -P)"\n'
-        "        MAIN_REPO=\"$(sed -n 's/^gitdir: //p' .git | sed 's|/.git/worktrees/.*||')\"\n"
-        "    else\n"
-        "        IS_WORKTREE=false\n"
-        '        WORKTREE_PATH=""\n'
-        '        MAIN_REPO="$(pwd -P)"\n'
-        "    fi\n"
+        f"{_flow_git_worktree_info(4)}\n"
         '    if [ -z "$BRANCH" ]; then BRANCH="$(git branch --show-current)"; fi\n'
         f'    python3 -I -c "{_FLOW_STATE_SAVE_PY}" "$FLOW_STATE_FILE" '
         'is_worktree "$IS_WORKTREE" worktree_path "$WORKTREE_PATH" main_repo "$MAIN_REPO" '
@@ -2315,22 +2453,26 @@ _FLOW_MERGE_AGY_REPLACEMENTS: tuple[tuple[str, str], ...] = (
         "```bash\n"
         f"{_flow_load_main_repo(0)}\n"
         'cd -- "$MAIN_REPO" || exit 1\n'
+        'STATE_HAS_ISSUE=0\n'
         'STATE_ISSUE=""\n'
         'STATE_PR=""\n'
         'if [ -f "$FLOW_STATE_FILE" ] && [ ! -L "$FLOW_STATE_FILE" ]; then\n'
-        "    { IFS= read -r -d '' STATE_ISSUE && IFS= read -r -d '' STATE_PR; } "
-        f'< <(python3 -I -c "{_FLOW_STATE_LOAD_PY}" "$FLOW_STATE_FILE" issue_num pr_number) || exit $?\n'
+        "    { IFS= read -r -d '' STATE_HAS_ISSUE && IFS= read -r -d '' STATE_ISSUE "
+        "&& IFS= read -r -d '' STATE_PR; } "
+        f'< <(python3 -I -c "{_FLOW_STATE_LOAD_ISSUE_PY}" "$FLOW_STATE_FILE") || exit $?\n'
         "fi\n"
-        'ISSUE_NUM="${STATE_ISSUE:-<literal-ISSUE_NUM>}"\n'
+        'if [[ "$STATE_HAS_ISSUE" == "1" ]]; then ISSUE_NUM="$STATE_ISSUE"; '
+        'else ISSUE_NUM="<literal-ISSUE_NUM>"; fi\n'
         'PR_NUMBER="${STATE_PR:-<literal-PR_NUMBER>}"\n'
         'ACCEPTANCE_COMPLETE=""\n\n'
         'if [[ -n "$ISSUE_NUM" ]]; then\n'
         '    [[ "$ISSUE_NUM" =~ ^[0-9]+$ ]] || { echo "ERROR: invalid ISSUE_NUM \'$ISSUE_NUM\'" >&2; exit 1; }\n'
         '    [[ "$PR_NUMBER" =~ ^[0-9]+$ ]] || { echo "ERROR: invalid PR_NUMBER \'$PR_NUMBER\'" >&2; exit 1; }\n'
-        "    ISSUE_STATE=\"$(gh issue view \"$ISSUE_NUM\" --json state --jq '.state')\" || exit $?\n"
+        "    ISSUE_STATE=\"$(env -u GH_REPO gh issue view \"$ISSUE_NUM\" --json state --jq '.state')\" || exit $?\n"
         '    if [[ "$ACCEPTANCE_COMPLETE" == "yes" ]]; then\n'
         '        if [[ "$ISSUE_STATE" == "OPEN" ]]; then\n'
-        '            gh issue close "$ISSUE_NUM" --comment "Closed via /flow:merge - PR #${PR_NUMBER} merged."\n'
+        '            env -u GH_REPO gh issue close "$ISSUE_NUM" '
+        '--comment "Closed via /flow:merge - PR #${PR_NUMBER} merged."\n'
         "        fi\n"
         "    else\n"
         '        echo "Acceptance not recorded complete - leaving #${ISSUE_NUM} open."\n'

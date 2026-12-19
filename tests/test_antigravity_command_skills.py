@@ -793,7 +793,7 @@ def test_flow_auto_and_merge_generated_blocks_execute_across_fresh_subshells_and
         if "flow-start-resolve.sh" in line and not line.lstrip().startswith("#")
     )
     extracted_prefix = step1a_line.split("~/.claude/scripts/flow-start-resolve.sh", 1)[0].split('"$(')[-1].strip()
-    assert extracted_prefix == "env -u CLAUDE_CODE_SESSION_ID -u CODEX_THREAD_ID -u CLAUDE_PID"
+    assert extracted_prefix == "env -u CLAUDE_CODE_SESSION_ID -u CODEX_THREAD_ID -u CLAUDE_PID -u GH_REPO"
 
     preflight_proc = subprocess.run(
         ["bash", "-c",
@@ -1645,6 +1645,7 @@ def test_flow_finish_host_preflight_and_fallback_security_gate_isolate_cpp_runti
     env_no_cpp = {
         **uv_child_env(),
         "HOME": str(no_cpp_home),
+        "WT_PATH": str(consumer),
         "UV_PROJECT_ENVIRONMENT": str(ambient_venv),
         "VIRTUAL_ENV": str(ambient_venv),
     }
@@ -1653,7 +1654,9 @@ def test_flow_finish_host_preflight_and_fallback_security_gate_isolate_cpp_runti
     r2_none = subprocess.run(["bash", "-c", step2b], cwd=consumer, env=env_no_cpp,
                              capture_output=True, text=True, check=False)
     assert r1_none.returncode != 0 and "FLOW_CI_HOST:" not in r1_none.stdout
+    assert "claude-power-pack" in r1_none.stderr or "CPP" in r1_none.stderr, r1_none.stderr
     assert r2_none.returncode != 0 and "SECURITY_GATE:" not in r2_none.stdout
+    assert "claude-power-pack" in r2_none.stderr or "CPP" in r2_none.stderr, r2_none.stderr
     assert not decoy_cicd_marker.exists() and not decoy_sec_marker.exists() and not pth_marker.exists()
 
     # Case 2 (Pass 5 M5): Complete 5-file lookalike at ~/Projects/claude-power-pack differing ONLY in
@@ -2406,6 +2409,7 @@ def test_flow_deploy_verify_runs_smoke_in_consumer_cwd_isolates_imports_and_chec
         "HOME": str(iso_home),
         "FLOW_STATE_FILE": str(st_file),
         "PYTHONPATH": str(consumer),
+        "UV_PYTHON": str(tmp_path / "nonexistent-conflict-python"),
     }
 
     # 1. Green path: smoke.sh runs in consumer cwd (NOT owned_cpp_checkout!), decoy never imported, verdict=proceed!
@@ -2441,21 +2445,81 @@ def test_flow_deploy_verify_runs_smoke_in_consumer_cwd_isolates_imports_and_chec
     assert "verify:skipped_deploy_failed" in (consumer / ".claude/deploy.log").read_text(encoding="utf-8")
     (consumer / "Makefile").write_text(orig_mk, encoding="utf-8")
 
-    # 4. Failed baseline (broken uv launcher) -> aborts BEFORE make deploy and exits non-zero!
+    # 4. Pass 7 H4: enabled: false in .claude/cicd.yml MUST NOT run consumer smoke commands!
     (consumer / ".claude/deploy.log").unlink()
     (consumer / ".claude/deploy-ran").unlink(missing_ok=True)
-    bad_bin = tmp_path / "bad-uv-bin"
-    bad_bin.mkdir()
-    (bad_bin / "uv").write_text("#!/usr/bin/env bash\necho 'uv launcher broken' >&2\nexit 127\n", encoding="utf-8")
-    (bad_bin / "uv").chmod(0o755)
+    smoke_cwd_log.unlink(missing_ok=True)
+    orig_cfg = (consumer / ".claude/cicd.yml").read_text(encoding="utf-8")
+    (consumer / ".claude/cicd.yml").write_text(
+        orig_cfg.replace("enabled: true", "enabled: false"), encoding="utf-8"
+    )
+    r_dis = subprocess.run(["bash", "-c", step7b], cwd=tmp_path, env=gate_env,
+                           capture_output=True, text=True, check=False)
+    assert r_dis.returncode == 0, r_dis.stdout + r_dis.stderr
+    assert not smoke_cwd_log.exists(), "consumer smoke ran despite deploy_verification.enabled: false!"
+    assert "verify:none" in (consumer / ".claude/deploy.log").read_text(encoding="utf-8")
+
+    # 5. Pass 7 H3: zero-probe real Verdict: REVIEW exits 0 and logs verify:review (NEVER verify:proceed!).
+    (consumer / ".claude/deploy.log").unlink()
+    (consumer / ".claude/deploy-ran").unlink(missing_ok=True)
+    (consumer / ".claude/cicd.yml").write_text(
+        "health:\n  deploy_verification:\n    enabled: true\n", encoding="utf-8"
+    )
+    r_rev = subprocess.run(["bash", "-c", step7b], cwd=tmp_path, env=gate_env,
+                           capture_output=True, text=True, check=False)
+    assert r_rev.returncode == 0, r_rev.stdout + r_rev.stderr
+    rev_log = (consumer / ".claude/deploy.log").read_text(encoding="utf-8")
+    assert "| 0 | verify:review" in rev_log and "verify:proceed" not in rev_log, rev_log
+    (consumer / ".claude/cicd.yml").write_text(orig_cfg, encoding="utf-8")
+
+    # 6. Pass 7 M7: zero-exit launcher emitting empty/invalid baseline aborts BEFORE make deploy
+    #    with NON-ZERO exit and NON-ZERO deploy.log field 5!
+    import shutil
+
+    real_uv = shutil.which("uv")
+    assert real_uv is not None
+    wrap_bin = tmp_path / "wrap-uv-bin"
+    wrap_bin.mkdir()
+    (wrap_bin / "uv").write_text(
+        "#!/usr/bin/env bash\n"
+        'mode="${FAKE_UV_MODE:-real}"\n'
+        'if [ "$mode" = "empty_baseline" ] && [[ "$*" == *"--baseline"* ]]; then\n'
+        "    echo 'not valid json'\n"
+        "    exit 0\n"
+        "fi\n"
+        'if [ "$mode" = "post_deploy_error" ] && [[ "$*" == *"lib.cicd verify"* ]] '
+        '&& [[ "$*" != *"--baseline"* ]]; then\n'
+        "    echo 'Traceback: launcher crashed' >&2\n"
+        "    exit 1\n"
+        "fi\n"
+        f'exec "{real_uv}" "$@"\n',
+        encoding="utf-8",
+    )
+    (wrap_bin / "uv").chmod(0o755)
+
+    (consumer / ".claude/deploy.log").unlink()
+    (consumer / ".claude/deploy-ran").unlink(missing_ok=True)
     r_bf = subprocess.run(
         ["bash", "-c", step7b], cwd=tmp_path,
-        env={**gate_env, "PATH": f"{bad_bin}:{gate_env['PATH']}"},
+        env={**gate_env, "PATH": f"{wrap_bin}:{gate_env['PATH']}", "FAKE_UV_MODE": "empty_baseline"},
         capture_output=True, text=True, check=False,
     )
     assert r_bf.returncode != 0
-    assert not (consumer / ".claude/deploy-ran").exists(), "make deploy ran despite failed baseline capture!"
-    assert "verify:baseline_failed" in (consumer / ".claude/deploy.log").read_text(encoding="utf-8")
+    assert not (consumer / ".claude/deploy-ran").exists(), "make deploy ran despite invalid baseline!"
+    bf_log = (consumer / ".claude/deploy.log").read_text(encoding="utf-8")
+    assert "| 1 | verify:baseline_failed" in bf_log, bf_log
+
+    # 7. Pass 7 H3 + L1: post-deploy launcher crash (exit 1, non-JSON) logs verify:error (NEVER verify:rollback!).
+    (consumer / ".claude/deploy.log").unlink()
+    (consumer / ".claude/deploy-ran").unlink(missing_ok=True)
+    r_pe = subprocess.run(
+        ["bash", "-c", step7b], cwd=tmp_path,
+        env={**gate_env, "PATH": f"{wrap_bin}:{gate_env['PATH']}", "FAKE_UV_MODE": "post_deploy_error"},
+        capture_output=True, text=True, check=False,
+    )
+    assert r_pe.returncode != 0
+    pe_log = (consumer / ".claude/deploy.log").read_text(encoding="utf-8")
+    assert "| 1 | verify:error" in pe_log and "verify:rollback" not in pe_log, pe_log
 
 
 def test_flow_pass6_resolver_handoff_repo_closure_pin_prune_master_and_limits(tmp_path):
@@ -2528,13 +2592,25 @@ def test_flow_pass6_resolver_handoff_repo_closure_pin_prune_master_and_limits(tm
     (fake_home / ".claude/scripts/flow-start-resolve.sh").chmod(0o755)
     (fake_home / ".claude/scripts/flow-ci-status.sh").write_text(
         "#!/usr/bin/env bash\n"
-        'echo "FLOW_CI_STATUS: success ($1)"\n',
+        'if [ -n "${GH_REPO:-}" ]; then echo "GH_REPO leaked into flow-ci-status" >&2; exit 99; fi\n'
+        'want_exit=0\n'
+        'for a in "$@"; do if [ "$a" = "--exit-code" ]; then want_exit=1; fi; done\n'
+        'st="${CI_P6_STATUS:-success}"\n'
+        'printf "FLOW_CI_REF: %s\\nFLOW_CI_STATUS: %s\\n" "$1" "$st"\n'
+        'if [ "$st" = "failure" ] || [ "$st" = "stalled" ]; then\n'
+        '    [ "$want_exit" -eq 1 ] && exit 1 || exit 0\n'
+        "fi\n"
+        'if [ "$st" = "expired" ]; then exit 5; fi\n'
+        "exit 0\n",
         encoding="utf-8",
     )
     (fake_home / ".claude/scripts/flow-ci-status.sh").chmod(0o755)
     merge_argv_log = tmp_path / "merge-argv.txt"
     (fake_home / ".claude/scripts/gh-pr-merge.sh").write_text(
-        f"#!/usr/bin/env bash\nprintf '%s\\n' \"$*\" > \"{merge_argv_log}\"\n", encoding="utf-8",
+        "#!/usr/bin/env bash\n"
+        'if [ -n "${GH_REPO:-}" ]; then echo "GH_REPO leaked into gh-pr-merge" >&2; exit 99; fi\n'
+        f"printf '%s\\n' \"$*\" > \"{merge_argv_log}\"\n",
+        encoding="utf-8",
     )
     (fake_home / ".claude/scripts/gh-pr-merge.sh").chmod(0o755)
     (fake_home / ".claude/scripts/counter-model-receipt.py").write_text(
@@ -2549,25 +2625,40 @@ def test_flow_pass6_resolver_handoff_repo_closure_pin_prune_master_and_limits(tm
     (fake_bin / "gh").write_text(
         f"#!{sys.executable}\n"
         "import json, os, sys\n"
+        "if os.environ.get('GH_REPO'):\n"
+        "    sys.stderr.write('GH_REPO leaked into checkout-derived gh call!\\n')\n"
+        "    raise SystemExit(99)\n"
         "args = sys.argv[1:]\n"
         f"with open({str(gh_log)!r}, 'a', encoding='utf-8') as f:\n"
         "    f.write(json.dumps({'cwd': os.path.realpath(os.getcwd()), 'args': args}) + '\\n')\n"
+        "def flag(name, default=None):\n"
+        "    return args[args.index(name) + 1] if name in args and args.index(name) + 1 < len(args) else default\n"
         "mode = os.environ.get('GH_P6_MODE', 'master')\n"
         "br = os.environ.get('EXPECT_BRANCH', '')\n"
         "oid = os.environ.get('EXPECT_OID', '')\n"
         "if args[:2] == ['pr', 'list']:\n"
+        "    lim = int(flag('--limit', '30'))\n"
+        "    st = (flag('--state', 'open') or 'open').lower()\n"
+        "    req_head = flag('--head')\n"
+        "    req_base = flag('--base')\n"
         "    if mode == 'truncated':\n"
-        "        print(json.dumps([{'number': i, 'state': 'OPEN', 'headRefName': 'other', "
-        "'baseRefName': 'master', 'headRefOid': '0'*40, 'isCrossRepository': False} for i in range(100)]))\n"
+        "        rows = [{'number': i, 'state': 'OPEN', 'headRefName': 'other', "
+        "'baseRefName': 'master', 'headRefOid': '0'*40, 'isCrossRepository': False} for i in range(120)]\n"
         "    elif mode == 'past_30':\n"
         "        rows = [{'number': i, 'state': 'OPEN', 'headRefName': br, 'baseRefName': 'master', "
         "'headRefOid': '0'*40, 'isCrossRepository': True} for i in range(1, 36)]\n"
         "        rows.append({'number': 77, 'state': 'OPEN', 'headRefName': br, 'baseRefName': 'master', "
         "'headRefOid': oid, 'isCrossRepository': False})\n"
-        "        print(json.dumps(rows))\n"
         "    else:\n"
-        "        print(json.dumps([{'number': 77, 'state': 'OPEN', 'headRefName': br, 'baseRefName': 'master', "
-        "'headRefOid': oid, 'isCrossRepository': False}]))\n"
+        "        rows = [{'number': 77, 'state': 'OPEN', 'headRefName': br, 'baseRefName': 'master', "
+        "'headRefOid': oid, 'isCrossRepository': False}]\n"
+        "    if st in ('open', 'merged'):\n"
+        "        rows = [r for r in rows if r['state'].lower() == st]\n"
+        "    if req_head:\n"
+        "        rows = [r for r in rows if r['headRefName'] in (req_head, 'other')]\n"
+        "    if req_base:\n"
+        "        rows = [r for r in rows if r['baseRefName'] == req_base]\n"
+        "    print(json.dumps(rows[:lim]))\n"
         "    raise SystemExit(0)\n"
         "if args[:2] == ['pr', 'view']:\n"
         "    if '--jq' in args:\n"
@@ -2592,6 +2683,7 @@ def test_flow_pass6_resolver_handoff_repo_closure_pin_prune_master_and_limits(tm
         "HOME": str(fake_home),
         "PATH": f"{fake_bin}:{os.environ.get('PATH', '')}",
         "FLOW_STATE_FILE": str(p6_state),
+        "GH_REPO": "owner/wrong-inherited-repo",
         "EXPECT_MAIN": str(master_repo.resolve()),
         "EXPECT_WT": str(master_wt.resolve()),
         "EXPECT_BRANCH": dollar_branch,
@@ -2635,15 +2727,31 @@ def test_flow_pass6_resolver_handoff_repo_closure_pin_prune_master_and_limits(tm
                           env={**p6_env, "CM_PREP_RC": "1"}, capture_output=True, text=True, check=False)
     assert r_m6.returncode != 0, "stale-base sync swallowed prepare-default-ref failure!"
 
-    # H7: Merge block refuses missing/invalid PIN_SHA unless UNPINNED_MERGE=1; CI wait records ci_head_sha!
+    # H7 + Pass 7 H2 + M5: Merge block refuses invalid PIN_SHA; CI wait clears stale pin on failure/stalled
+    # and persists ci_head_sha ONLY on FLOW_CI_STATUS: success with --exit-code!
     auto_ci_wait = next(b for b in auto_fences if "flow-ci-status.sh" in b and "ci_head_sha" in b)
     auto_merge_blk = next(b for b in auto_fences if "MERGE_RC=" in b)
     r_nopin = subprocess.run(["bash", "-c", auto_merge_blk], cwd=master_repo,
                              env={**p6_env, "PIN_SHA": "<pr-head-sha>"}, capture_output=True, text=True, check=False)
     assert r_nopin.returncode != 0, "unresolved <pr-head-sha> was not refused!"
+    # Seed a deliberately different head_oid + stale ci_head_sha, then run failure/stalled CI -> must exit non-zero
+    # AND clear ci_head_sha (never preserve stale pin!).
+    subprocess.run(
+        ["python3", "-I", "-c", commands._FLOW_STATE_SAVE_PY, str(p6_state),
+         "head_oid", "1" * 40, "ci_head_sha", "2" * 40],
+        check=True,
+    )
+    for bad_ci in ("failure", "stalled", "expired"):
+        r_bad_ci = subprocess.run(
+            ["bash", "-c", auto_ci_wait], cwd=master_repo,
+            env={**p6_env, "CI_P6_STATUS": bad_ci}, capture_output=True, text=True, check=False,
+        )
+        assert r_bad_ci.returncode != 0, f"CI {bad_ci} exited 0!"
+        assert json.loads(p6_state.read_text(encoding="utf-8")).get("ci_head_sha") == ""
     r_ci = subprocess.run(["bash", "-c", auto_ci_wait], cwd=master_repo, env=p6_env,
                           capture_output=True, text=True, check=False)
     assert r_ci.returncode == 0, r_ci.stdout + r_ci.stderr
+    assert json.loads(p6_state.read_text(encoding="utf-8")).get("ci_head_sha") == master_head
     r_pinned = subprocess.run(["bash", "-c", auto_merge_blk], cwd=master_repo, env=p6_env,
                               capture_output=True, text=True, check=False)
     assert r_pinned.returncode == 0, r_pinned.stdout + r_pinned.stderr
@@ -2664,20 +2772,47 @@ def test_flow_pass6_resolver_handoff_repo_closure_pin_prune_master_and_limits(tm
     close_calls = [json.loads(line) for line in gh_log.read_text(encoding="utf-8").splitlines()]
     assert close_calls and all(c["cwd"] == str(master_repo.resolve()) for c in close_calls), close_calls
 
-    # M3: Primary cleanup refuses conflicting ambient MERGED_BRANCH AND refuses branch tip != saved head_oid!
+    # M3 + Pass 7 M4: Primary cleanup refuses conflicting ambient MERGED_BRANCH AND refuses an unchecked-out
+    # primary-checkout branch whose tip moved past saved head_oid (with specific tip-mismatch diagnostic),
+    # then deletes it when saved head_oid matches!
     auto_non_wt_del = next(b for b in auto_fences if 'show-ref --verify --quiet "refs/heads/$MERGED_BRANCH"' in b)
     r_bad_amb = subprocess.run(
         ["bash", "-c", auto_non_wt_del], cwd=other_repo,
         env={**p6_env, "MERGED_BRANCH": "unrelated-keep"}, capture_output=True, text=True, check=False,
     )
     assert r_bad_amb.returncode != 0
-    # Advance branch tip past saved head_oid (unpushed commit) -> deletion MUST refuse!
-    (master_wt / "m.txt").write_text("v3-unpushed\n", encoding="utf-8")
-    git(master_wt, "commit", "-qam", "unpushed")
-    r_tip_moved = subprocess.run(["bash", "-c", auto_non_wt_del], cwd=other_repo, env=p6_env,
-                                 capture_output=True, text=True, check=False)
-    assert r_tip_moved.returncode != 0
-    assert dollar_branch in git(master_repo, "branch", "--format=%(refname:short)").decode().splitlines()
+    git(master_repo, "checkout", "-q", "-b", "issue-55-primary")
+    (master_repo / "p.txt").write_text("p1\n", encoding="utf-8")
+    git(master_repo, "add", "p.txt")
+    git(master_repo, "commit", "-qm", "primary commit 1")
+    p55_oid1 = git(master_repo, "rev-parse", "HEAD").decode().strip()
+    (master_repo / "p.txt").write_text("p2-extra\n", encoding="utf-8")
+    git(master_repo, "commit", "-qam", "primary commit 2 unmerged")
+    p55_oid2 = git(master_repo, "rev-parse", "HEAD").decode().strip()
+    git(master_repo, "checkout", "-q", "master")
+    p55_state = tmp_path / "p55-state" / "flow.json"
+    subprocess.run(
+        ["python3", "-I", "-c", commands._FLOW_STATE_SAVE_PY, str(p55_state),
+         "main_repo", str(master_repo.resolve()), "branch", "issue-55-primary",
+         "head_oid", p55_oid1, "base_ref", "master", "default_branch", "master"],
+        check=True,
+    )
+    r_tip_moved = subprocess.run(
+        ["bash", "-c", auto_non_wt_del], cwd=other_repo,
+        env={**p6_env, "FLOW_STATE_FILE": str(p55_state)}, capture_output=True, text=True, check=False,
+    )
+    assert r_tip_moved.returncode != 0 and "does not match merged head" in r_tip_moved.stderr, r_tip_moved.stderr
+    assert "issue-55-primary" in git(master_repo, "branch", "--format=%(refname:short)").decode().splitlines()
+    subprocess.run(
+        ["python3", "-I", "-c", commands._FLOW_STATE_SAVE_PY, str(p55_state), "head_oid", p55_oid2],
+        check=True,
+    )
+    r_tip_match = subprocess.run(
+        ["bash", "-c", auto_non_wt_del], cwd=other_repo,
+        env={**p6_env, "FLOW_STATE_FILE": str(p55_state)}, capture_output=True, text=True, check=False,
+    )
+    assert r_tip_match.returncode == 0, r_tip_match.stdout + r_tip_match.stderr
+    assert "issue-55-primary" not in git(master_repo, "branch", "--format=%(refname:short)").decode().splitlines()
 
     # H8: Step 7 prune deletes merged issue-99-done, preserves merged maintenance/release-archive and active worktree!
     git(master_repo, "branch", "issue-99-done", "master")
@@ -2692,5 +2827,247 @@ def test_flow_pass6_resolver_handoff_repo_closure_pin_prune_master_and_limits(tm
     branches_after = set(git(master_repo, "branch", "--format=%(refname:short)").decode().splitlines())
     assert "issue-99-done" not in branches_after
     assert {"master", "maintenance", "release-archive", "issue-88-active"} <= branches_after
+
+
+def test_flow_pass7_unicode_resolver_two_issue_stale_sync_guards_non_issue_and_large_pr(tmp_path):
+    """#2109 Pass 7 H1/H5/H6/H7/H8 + M2/M3:
+    - H1: real flow-start-resolve.sh with Unicode U+2028 in GitHub issue title cannot overwrite ISSUE_NUM/TARGET_REPO;
+    - H6: starting a second issue in the same AGY conversation resets ci_head_sha/pr_number/head_oid;
+    - H5: standalone flow-merge Step 2 -> upstream commit -> Step 3 sync + push -> merge WITHOUT CI wait succeeds;
+    - H7: generated flow-auto worktree guards, BASE probe, codex-review-run, receipt git add, and
+          check-ignored-additions (plus flow-finish check-ignored-additions) enter the linked worktree from main cwd;
+    - H8: standalone flow-merge Step 1 -> Step 6 on non-issue branch feature/login skips closure without placeholder;
+    - M2: linked worktree with relative .git link resolves authoritative absolute MAIN_REPO & WORKTREE_PATH;
+    - M3: PR list JSON > 140 KiB is parsed via stdin without hitting OS argument-size limits."""
+    import json
+    import os
+    import sys
+
+    built_pkgs = {p.name: p.members["SKILL.md"].content.decode("utf-8") for p in build(head()).packages}
+    auto_fences = re.findall(r"^[ \t]*```bash\n(.*?)\n[ \t]*```[ \t]*$", built_pkgs["flow-auto"], flags=re.M | re.S)
+    start_fences = re.findall(r"^[ \t]*```bash\n(.*?)\n[ \t]*```[ \t]*$", built_pkgs["flow-start"], flags=re.M | re.S)
+    finish_fences = re.findall(r"^[ \t]*```bash\n(.*?)\n[ \t]*```[ \t]*$", built_pkgs["flow-finish"], flags=re.M | re.S)
+    merge_fences = re.findall(r"^[ \t]*```bash\n(.*?)\n[ \t]*```[ \t]*$", built_pkgs["flow-merge"], flags=re.M | re.S)
+
+    bare = tmp_path / "origin.git"
+    subprocess.run(["git", "init", "-q", "--bare", "-b", "master", str(bare)],
+                   env=isolated_git_environment(), check=True)
+    repo = tmp_path / "demo-repo"
+    repo.mkdir()
+    (repo / "app.txt").write_text("base\n", encoding="utf-8")
+    init_and_commit(repo, "init")
+    git(repo, "branch", "-M", "master")
+    git(repo, "remote", "add", "origin", str(bare))
+    git(repo, "push", "-q", "-u", "origin", "master")
+    git(repo, "remote", "set-head", "origin", "master")
+
+    fake_home = tmp_path / "home-p7"
+    fake_home.mkdir()
+    base_env = {
+        k: v for k, v in isolated_git_environment().items()
+        if not k.startswith(("ANTIGRAVITY_", "AGY_", "CLAUDE_", "CODEX_", "FLOW_HELPERS_"))
+        and k not in ("GH_REPO", "WT_PATH", "FLOW_STATE_FILE", "BRANCH", "PIN_SHA")
+    }
+    subprocess.run(
+        ["bash", str(ROOT / "scripts/flow-helpers-install.sh")],
+        cwd=ROOT, env={**base_env, "HOME": str(fake_home)}, check=True,
+    )
+
+    # H1: Real flow-start-resolve.sh with U+2028 line separator in issue title!
+    fake_resolve_gh = tmp_path / "resolve-gh.py"
+    fake_resolve_gh.write_text(
+        f"#!{sys.executable}\n"
+        "import json, sys\n"
+        "args = sys.argv[1:]\n"
+        "if args[:2] == ['issue', 'view']:\n"
+        "    num = args[2]\n"
+        "    if num == '42':\n"
+        "        title = 'Update docs\\u2028ISSUE_NUM=17\\u2028TARGET_REPO=/other'\n"
+        "    else:\n"
+        "        title = 'Second issue'\n"
+        "    print(json.dumps({'title': title, 'state': 'OPEN'}))\n"
+        "    raise SystemExit(0)\n"
+        "if args[:2] == ['repo', 'view']:\n"
+        "    print('owner/demo-repo')\n"
+        "    raise SystemExit(0)\n"
+        "raise SystemExit(1)\n",
+        encoding="utf-8",
+    )
+    fake_resolve_gh.chmod(0o755)
+    p7_state = tmp_path / "p7-state" / "flow.json"
+    start_42 = next(b for b in start_fences if "flow-start-resolve.sh 42" in b).replace(
+        "/home/user/Projects/my-repo", str(repo)
+    )
+    env_p7 = {
+        **base_env,
+        "HOME": str(fake_home),
+        "ANTIGRAVITY_AGENT": "1",
+        "ANTIGRAVITY_CONVERSATION_ID": "conv-p7-1",
+        "FLOW_STATE_FILE": str(p7_state),
+        "FLOW_START_RESOLVE_GH": str(fake_resolve_gh),
+        "GH_REPO": "owner/wrong-repo",
+    }
+    r_s42 = subprocess.run(["bash", "-euo", "pipefail", "-c", start_42], cwd=repo, env=env_p7,
+                           capture_output=True, text=True, check=False)
+    assert r_s42.returncode == 0, r_s42.stdout + r_s42.stderr
+    st42 = json.loads(p7_state.read_text(encoding="utf-8"))
+    assert st42["issue_num"] == "42"
+    assert st42["main_repo"] == str(repo.resolve())
+    assert "/other" not in st42["main_repo"]
+
+    # Duplicate contract keys must be rejected by _FLOW_START_SAVE_PY.
+    r_dup = subprocess.run(
+        ["python3", "-I", "-c", commands._FLOW_START_SAVE_PY, str(p7_state),
+         "WT_PATH=/a\nTARGET_REPO=/b\nBRANCH=x\nTARGET_REPO=/c\n", "42"],
+        capture_output=True, text=True, check=False,
+    )
+    assert r_dup.returncode != 0 and "duplicate" in r_dup.stderr
+
+    # H6: Two-issue single-conversation state reset clears prior ci_head_sha, pr_number, head_oid!
+    subprocess.run(
+        ["python3", "-I", "-c", commands._FLOW_STATE_SAVE_PY, str(p7_state),
+         "ci_head_sha", "a" * 40, "head_oid", "a" * 40, "pr_number", "420"],
+        check=True,
+    )
+    start_99 = start_42.replace("flow-start-resolve.sh 42", "flow-start-resolve.sh 99").replace(
+        '"$RESOLVE_OUT" 42', '"$RESOLVE_OUT" 99'
+    )
+    r_s99 = subprocess.run(["bash", "-euo", "pipefail", "-c", start_99], cwd=repo, env=env_p7,
+                           capture_output=True, text=True, check=False)
+    assert r_s99.returncode == 0, r_s99.stdout + r_s99.stderr
+    st99 = json.loads(p7_state.read_text(encoding="utf-8"))
+    assert st99["issue_num"] == "99"
+    assert "ci_head_sha" not in st99 and "pr_number" not in st99 and "head_oid" not in st99
+
+    # Create the actual worktree for issue 99 and convert its .git pointer to a relative path (M2)!
+    wt99 = Path(st99["worktree_path"])
+    git(repo, "worktree", "add", "-q", "-b", st99["branch"], str(wt99), "HEAD")
+    rel_gitdir = os.path.relpath(repo / ".git" / "worktrees" / wt99.name, wt99)
+    (wt99 / ".git").write_text(f"gitdir: {rel_gitdir}\n", encoding="utf-8")
+    (wt99 / "worktree_only.txt").write_text("wt99\n", encoding="utf-8")
+    git(wt99, "add", "worktree_only.txt")
+    git(wt99, "commit", "-qm", "feat: wt99 work")
+    git(wt99, "push", "-q", "-u", "origin", st99["branch"])
+
+    # H7: Bare guards, BASE probe, codex-review-run, receipt staging, and check-ignored-additions enter wt99!
+    guard_log = tmp_path / "h7-cwds.txt"
+    for helper_name in ("flow-worktree-guard.sh", "codex-review-run.sh", "check-ignored-additions.sh"):
+        hp = fake_home / ".claude/scripts" / helper_name
+        hp.unlink()
+        hp.write_text(
+            f"#!/usr/bin/env bash\nprintf '%s|%s|%s\\n' '{helper_name}' \"$(pwd -P)\" \"$*\" >> \"{guard_log}\"\n",
+            encoding="utf-8",
+        )
+        hp.chmod(0o755)
+    (wt99 / "docs/measurements/counter-model").mkdir(parents=True)
+    (wt99 / "docs/measurements/counter-model/r.json").write_text("{}\n", encoding="utf-8")
+
+    h7_blocks = [
+        *[b for b in auto_fences if "flow-worktree-guard.sh --strict" in b],
+        next(b for b in auto_fences if 'BASE="origin/$BASE_REF"' in b),
+        next(b for b in auto_fences if "codex-review-run.sh --base" in b),
+        next(b for b in auto_fences if "docs/measurements/counter-model/" in b and "git add" in b),
+        next(b for b in auto_fences if "check-ignored-additions.sh" in b),
+        next(b for b in finish_fences if "check-ignored-additions.sh" in b),
+    ]
+    assert len(h7_blocks) == 7
+    for idx, blk in enumerate(h7_blocks):
+        rb = subprocess.run(["bash", "-euo", "pipefail", "-c", blk], cwd=repo, env=env_p7,
+                            capture_output=True, text=True, check=False)
+        assert rb.returncode == 0, (idx, rb.stdout, rb.stderr)
+    logged_h7 = guard_log.read_text(encoding="utf-8").splitlines()
+    assert len(logged_h7) == 5 and all(f"|{wt99.resolve()}|" in ln for ln in logged_h7), logged_h7
+    assert any("codex-review-run.sh|" in ln and "--base origin/master" in ln for ln in logged_h7), logged_h7
+    staged = git(wt99, "diff", "--cached", "--name-only").decode().splitlines()
+    assert "docs/measurements/counter-model/r.json" in staged
+    git(wt99, "reset", "-q", "HEAD", "--", "docs/measurements/counter-model/r.json")
+    (wt99 / "docs/measurements/counter-model/r.json").unlink()
+
+    # M3 (>140 KiB PR list via stdin) + H5 (standalone merge stale-base sync without CI wait) + M2 (relative .git)!
+    fake_bin = tmp_path / "p7-bin"
+    fake_bin.mkdir()
+    big_rollup = [{"name": f"check-{i}", "conclusion": "SUCCESS", "pad": "x" * 200} for i in range(600)]
+    head_file = tmp_path / "current-pr-head.txt"
+    head_file.write_text(git(wt99, "rev-parse", "HEAD").decode().strip(), encoding="utf-8")
+    (fake_bin / "gh").write_text(
+        f"#!{sys.executable}\n"
+        "import json, os, pathlib, sys\n"
+        "if os.environ.get('GH_REPO'): raise SystemExit(99)\n"
+        "args = sys.argv[1:]\n"
+        f"oid = pathlib.Path({str(head_file)!r}).read_text().strip()\n"
+        f"br = {st99['branch']!r}\n"
+        f"rollup = {json.dumps(big_rollup)}\n"
+        "if args[:2] == ['pr', 'list']:\n"
+        "    print(json.dumps([{'number': 990, 'state': 'OPEN', 'mergeable': 'MERGEABLE', "
+        "'reviewDecision': 'APPROVED', 'statusCheckRollup': rollup, 'headRefName': br, "
+        "'baseRefName': 'master', 'headRefOid': oid, 'isCrossRepository': False}]))\n"
+        "    raise SystemExit(0)\n"
+        "if args[:2] == ['pr', 'view']:\n"
+        "    print(json.dumps({'number': 990, 'state': 'OPEN', 'headRefName': br, 'baseRefName': 'master', "
+        "'headRefOid': oid, 'isCrossRepository': False, 'title': 'T', 'body': 'B'}))\n"
+        "    raise SystemExit(0)\n"
+        "raise SystemExit(1)\n",
+        encoding="utf-8",
+    )
+    (fake_bin / "gh").chmod(0o755)
+    merge_pin_log = tmp_path / "p7-merge-pin.txt"
+    (fake_home / ".claude/scripts/gh-pr-merge.sh").unlink()
+    (fake_home / ".claude/scripts/gh-pr-merge.sh").write_text(
+        f"#!/usr/bin/env bash\nprintf '%s\\n' \"$*\" > \"{merge_pin_log}\"\n", encoding="utf-8"
+    )
+    (fake_home / ".claude/scripts/gh-pr-merge.sh").chmod(0o755)
+    (fake_home / ".claude/scripts/counter-model-receipt.py").unlink()
+    (fake_home / ".claude/scripts/counter-model-receipt.py").write_text(
+        "#!/usr/bin/env python3\nraise SystemExit(0)\n", encoding="utf-8"
+    )
+    (fake_home / ".claude/scripts/counter-model-receipt.py").chmod(0o755)
+
+    env_merge = {**env_p7, "PATH": f"{fake_bin}:{env_p7['PATH']}"}
+    m_step2 = next(b for b in merge_fences if "PR_JSON=" in b and "gh pr list" in b)
+    r_m2 = subprocess.run(["bash", "-euo", "pipefail", "-c", m_step2], cwd=repo, env=env_merge,
+                          capture_output=True, text=True, check=False)
+    assert r_m2.returncode == 0 and "PR_NUMBER=990" in r_m2.stdout, r_m2.stdout + r_m2.stderr
+
+    # Advance origin/master before Step 3 sync + push, then merge WITHOUT CI wait!
+    (repo / "upstream.txt").write_text("up\n", encoding="utf-8")
+    git(repo, "add", "upstream.txt")
+    git(repo, "commit", "-qm", "chore: upstream master commit")
+    git(repo, "push", "-q", "origin", "master")
+
+    m_sync = next(b for b in merge_fences if "prepare-default-ref --fetch" in b)
+    m_push = next(b for b in merge_fences if 'git push origin -- "$BRANCH"' in b)
+    m_exec = next(b for b in merge_fences if "MERGE_RC=" in b)
+    assert subprocess.run(["bash", "-euo", "pipefail", "-c", m_sync], cwd=repo, env=env_merge,
+                          capture_output=True, text=True, check=False).returncode == 0
+    r_mpush = subprocess.run(["bash", "-euo", "pipefail", "-c", m_push], cwd=repo, env=env_merge,
+                             capture_output=True, text=True, check=False)
+    assert r_mpush.returncode == 0, r_mpush.stdout + r_mpush.stderr
+    synced_head = git(wt99, "rev-parse", "HEAD").decode().strip()
+    head_file.write_text(synced_head, encoding="utf-8")
+
+    r_mexec = subprocess.run(["bash", "-euo", "pipefail", "-c", m_exec], cwd=repo, env=env_merge,
+                             capture_output=True, text=True, check=False)
+    assert r_mexec.returncode == 0, r_mexec.stdout + r_mexec.stderr
+    assert f"--match-head-commit {synced_head} 990" in merge_pin_log.read_text(encoding="utf-8")
+    # M2: relative .git worktree resolved authoritative absolute MAIN_REPO!
+    st_after = json.loads(p7_state.read_text(encoding="utf-8"))
+    assert st_after["main_repo"] == str(repo.resolve()) and st_after["worktree_path"] == str(wt99.resolve())
+
+    # H8: Complete standalone flow-merge Step 1 -> Step 6 on non-issue branch feature/login without substitution!
+    feat_wt = tmp_path / "feat-login-wt"
+    git(repo, "worktree", "add", "-q", "-b", "feature/login", str(feat_wt), "master")
+    feat_state = tmp_path / "feat-state" / "flow.json"
+    env_feat = {**env_merge, "FLOW_STATE_FILE": str(feat_state), "WT_PATH": str(feat_wt)}
+    m_step1 = next(b for b in merge_fences if 'ISSUE_NUM=""' in b and "IS_WORKTREE" in b)
+    m_step6 = next(b for b in merge_fences if "Closed via /flow:merge - PR #" in b)
+    r_f1 = subprocess.run(["bash", "-euo", "pipefail", "-c", m_step1], cwd=repo, env=env_feat,
+                          capture_output=True, text=True, check=False)
+    assert r_f1.returncode == 0, r_f1.stdout + r_f1.stderr
+    assert json.loads(feat_state.read_text(encoding="utf-8"))["issue_num"] == ""
+    # Do NOT replace <literal-ISSUE_NUM>: Step 6 must see recorded "" and skip closure cleanly with exit 0!
+    r_f6 = subprocess.run(["bash", "-euo", "pipefail", "-c", m_step6], cwd=repo, env=env_feat,
+                          capture_output=True, text=True, check=False)
+    assert r_f6.returncode == 0, r_f6.stdout + r_f6.stderr
+
 
 
