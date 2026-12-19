@@ -5311,9 +5311,19 @@ def test_pre_review_refuses_stale_default_authority_and_runs_in_worktree_runner_
     r_codex_help = subprocess.run(["bash", str(codex_gate), "--help"], capture_output=True, text=True)
     assert r_codex_help.returncode == 0 and "--pre-review" in r_codex_help.stdout
 
-    # 3) Runner lane (`_run_with_uv_stub`) executes `--pre-review` on the finish plan cleanly!
-    cpp = _fake_cpp(tmp_path / "runner-case")
-    r_runner = _run_with_uv_stub(tmp_path / "runner-case", cpp, '{"success": true}', args=["--pre-review"])
+    # 3) Runner lane (`_uv_stub_printing`) executes `--pre-review` on the finish plan cleanly!
+    runner_dir = tmp_path / "runner-case"
+    runner_dir.mkdir()
+    cpp = _fake_cpp(runner_dir)
+    runner_bin = runner_dir / "bin"
+    runner_bin.mkdir()
+    _uv_stub_printing(runner_bin, _with_gates('{"success": true}'), 0)
+    r_env = _gate_env()
+    r_env["PATH"] = f"{runner_bin}:{r_env['PATH']}"
+    r_env["FLOW_GATE_CPP_DIR"] = str(cpp)
+    r_runner = subprocess.run(
+        ["bash", str(SCRIPT), "--pre-review"], cwd=runner_dir, env=r_env, capture_output=True, text=True
+    )
     assert r_runner.returncode == 0, r_runner.stdout + r_runner.stderr
     assert "FLOW_FINISH_GATE_COUNTER_MODEL: not-applicable: --pre-review" in r_runner.stdout
     assert _verdict(r_runner) == "FLOW_FINISH_GATE: ok"
@@ -5328,15 +5338,14 @@ def test_pre_review_refuses_stale_default_authority_and_runs_in_worktree_runner_
         'shift 4\n' + _SKIP_TO_COMMAND + '"$@"\nexit $?\n'
     )
     supervisor.chmod(0o755)
-    (coord_dir / "Makefile").write_text("lint:\ntest:\ntypecheck:\nverify:\n")
-    r_coord, bindir = _run(
-        coord_dir,
-        cpp_dir="",
-        make_exit=0,
-        args=["--pre-review"],
-        extra_env={"CPP_KYLE_COORDINATION_ADMISSION": "1", "CPP_KYLE_LOCK_BIN": str(supervisor)},
+    (coord_dir / "Makefile").write_text("lint:\n\t@true\ntest:\n\t@true\ntypecheck:\n\t@true\nverify:\n\t@true\n")
+    c_env = _gate_env()
+    c_env["FLOW_GATE_CPP_DIR"] = ""
+    c_env["CPP_KYLE_COORDINATION_ADMISSION"] = "1"
+    c_env["CPP_KYLE_LOCK_BIN"] = str(supervisor)
+    r_coord = subprocess.run(
+        ["bash", str(SCRIPT), "--pre-review"], cwd=coord_dir, env=c_env, capture_output=True, text=True
     )
-    assert (bindir / "make.log").exists()
     assert r_coord.returncode == 0, r_coord.stdout + r_coord.stderr
     assert _verdict(r_coord) == "FLOW_FINISH_GATE: ok"
 
@@ -5409,7 +5418,7 @@ def test_auto_command_docs_require_pre_review_before_counter_model_review(tmp_pa
     flow_text = (ROOT / ".claude" / "commands" / "flow" / "auto.md").read_text(encoding="utf-8")
     for mutated in (
         flow_text.replace("flow-finish-gate.sh --pre-review", "flow-finish-gate.sh"),
-        flow_text.replace("re-reviews", "checks"),
+        re.sub(r"re-reviews?", "checks", flow_text),
         re.sub(r"flow-finish-gate\.sh\s*$", "true", flow_text, flags=re.MULTILINE),
     ):
         with pytest.raises(AssertionError):
@@ -5427,7 +5436,7 @@ def test_auto_command_docs_require_pre_review_before_counter_model_review(tmp_pa
         if "flow-finish-gate.sh --pre-review" in m.group(1)
     ]
     assert len(pre_blocks) == 1
-    assert "cd \"$WT_PATH\"" in pre_blocks[0]
+    assert 'cd -- "$WT_PATH"' in pre_blocks[0]
 
     # Execute extracted AGY pre-review block from main checkout targeting a linked worktree!
     main_repo = _init_pre_review_repo(tmp_path / "agy-main")
@@ -5451,14 +5460,16 @@ def test_auto_command_docs_require_pre_review_before_counter_model_review(tmp_pa
         encoding="utf-8",
     )
     stub_gate.chmod(0o755)
-    state_dir = fake_home / ".cache" / "cpp-flow-state"
+    state_dir = fake_home / ".cache" / "cpp-agy-flow"
     state_dir.mkdir(parents=True)
-    common_git = subprocess.check_output(
-        ["git", "-C", str(main_repo), "rev-parse", "--path-format=absolute", "--git-common-dir"], text=True
-    ).strip()
-    import hashlib
-    key = hashlib.sha256((os.path.realpath(common_git) + "\0" + "agy-test-conv").encode()).hexdigest()[:16]
-    (state_dir / f"{key}.json").write_text(json.dumps({"wt_path": str(linked_wt.resolve())}), encoding="utf-8")
+    os.chmod(fake_home / ".cache", 0o700)
+    os.chmod(state_dir, 0o700)
+    state_file = state_dir / "agy-test-conv.json"
+    state_file.write_text(
+        json.dumps({"worktree_path": str(linked_wt.resolve()), "main_repo": str(main_repo.resolve())}),
+        encoding="utf-8",
+    )
+    os.chmod(state_file, 0o600)
     r_agy = subprocess.run(
         ["bash", "-c", pre_blocks[0]],
         cwd=main_repo,
