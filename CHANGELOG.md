@@ -13,10 +13,12 @@ checkout) to pick up the changed helpers and packaged skills.
 - **Upgraders on hosts with `flow-helpers-install.sh` links:** see known
   limitation `#2113` below (`claude-links` reports
   `scripts/counter-model-codex-projection.json` as `unmanaged`, exit `1`).
-- **Woodpecker `counter-model-enrolment` consumer pipelines:** existing
-  immutable pins are unaffected, but wait for `#2161` before re-pinning a
-  generated Woodpecker PR enrolment job to this revision (`#2147` requires
-  `refs/remotes/origin/<default>` in detached PR checkouts).
+- **Generated `counter-model-enrolment` consumer pipelines:** existing
+  immutable pins are unaffected, but Woodpecker consumers - and GitHub Actions
+  consumers whose repositories use a non-conventional default branch or retain
+  both `origin/main` and `origin/master` - should keep their existing pin until
+  `#2161` lands (`#2147` requires established `refs/remotes/origin/<default>`
+  metadata in detached PR checkouts).
 
 ### Added
 
@@ -78,8 +80,9 @@ checkout) to pick up the changed helpers and packaged skills.
   (#2137, PR #2147). `scripts/counter-model-receipt.py` (`write`, `validate`,
   and `enrolment`) persists `reviewed_artifact.review_delta`, canonical
   `--full-index` `patch_sha256`, `base_sha`, `merge_base`, and `default_ref`,
-  and independently verifies default-branch merge-base offline via
-  `prepare-default-ref` (wired into `scripts/codex-review-run.sh`,
+  and independently verifies default-branch merge-base offline after online
+  `prepare-default-ref` preparation (`--fetch` additionally retrieves missing
+  refs and objects; wired into `scripts/codex-review-run.sh`,
   `.woodpecker.yml`, and `.claude/commands/flow/{auto,merge}.md`), backed by
   `controls/counter-model-delta-base` while keeping pre-#2137 historical
   receipts readable.
@@ -116,10 +119,11 @@ checkout) to pick up the changed helpers and packaged skills.
   `scripts/counter-model-codex-projection.json` (`100644`) as `unmanaged`
   (exit `1`) on hosts populated by `flow-helpers-install.sh`, while unlinking
   it makes `install-drift.sh` report `MISSING`.
-- #2161: generated Woodpecker `counter-model-enrolment` consumer pipelines in
+- #2161: generated `counter-model-enrolment` consumer pipelines in
   `lib/cicd/enrolment.py` do not yet invoke `prepare-default-ref --fetch` on
-  detached single-ref PR checkouts; Woodpecker enrolment consumers should keep
-  their existing pin until #2161 lands.
+  detached PR checkouts; Woodpecker consumers, and GitHub Actions consumers
+  with non-conventional or competing (`origin/main` + `origin/master`) default
+  branch refs, should keep their existing pin until #2161 lands.
 - #2116: `/cpp:init` Codex, Qwen, and Gemma execution blocks lack executable
   absent/declined CLI branches.
 - #2125: a concurrent agy write to `mcp_config.json` during a CPP merge can be

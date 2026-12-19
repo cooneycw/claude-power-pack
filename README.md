@@ -254,9 +254,10 @@ A minor release with eleven delivery PRs since `v16.0.0` (`#2118`, `#2119`,
 `#2152`; consolidates the untagged `16.0.1` checkpoint from `#2135`). No
 required migration for existing consumer pins: re-run `/cpp:update` to pick up
 the changed helpers and packaged skills (upgraders on `flow-helpers-install.sh`
-hosts should note `#2113`; Woodpecker enrolment consumers should keep their
-existing pin until `#2161` lands). See [CHANGELOG.md](CHANGELOG.md) for full
-details and known limitations.
+hosts should note `#2113`; Woodpecker enrolment consumers - and GitHub Actions
+enrolment consumers with non-conventional or competing `origin/main` +
+`origin/master` refs - should keep their existing pin until `#2161` lands). See
+[CHANGELOG.md](CHANGELOG.md) for full details and known limitations.
 
 - **Antigravity packaged command skills and session identity (`#2109`, `#2115`)**:
   `codex-code_review`, `codex-ask`, `flow-auto`, `flow-start`, `flow-finish`,
@@ -266,7 +267,8 @@ details and known limitations.
 - **Counter-model review circuit breakers and delta-base merge guard (`#2136`, `#2137`)**:
   shared `REVIEW_POLICY` rubric, canonical triage/Pass-2 stop/deferral bundling
   rules in `docs/agents/issue-contract.md`, opt-in `codex-review-run.sh --since`,
-  and offline default-branch merge-base verification refusing `--since` delta
+  and offline default-branch merge-base verification (after online
+  `prepare-default-ref [--fetch]` preparation) refusing `--since` delta
   reviews as `scope=full` merge evidence.
 - **`/cpp:init` Antigravity install path and Copilot capability (`#2111`)**:
   `scripts/cpp-harness-probe.py` checks each harness CLI; an absent `agy` or
