@@ -1,0 +1,47 @@
+{
+  "gate": "scripts/counter-model-receipt.py",
+  "invocation": [
+    "python3",
+    "controls/counter-model-delta-base/run-case.py",
+    "{case}",
+    "{gate}"
+  ],
+  "good_exit": 0,
+  "good_signal": "^CM_DELTA_BASE: GOOD$",
+  "detect_signal": "^CM_DELTA_BASE: BAD$",
+  "unavailable_signal": "^CM_DELTA_BASE: unavailable",
+  "limits": "Offline contract control for #2137 delta (--since) review-base and delta-rollout scope enforcement in scripts/counter-model-receipt.py against a two-commit feature branch off origin/main. The two GOOD cases (good-default-base-full-scope and good-delta-base-honest-skip) exercise the complete write -> validate --required -> enrolment --mode gate pipeline. Both BAD cases stop at write-time refusal with zero emitted receipts (any write that emits a receipt returns UNKNOWN, never BAD): bad-delta-base-full-scope supplies the exact same retained origin/main..C2 full-review rollout as good-default-base-full-scope and changes only --review-base to C1, proving same-review recovery when rebound to origin/main; bad-delta-input-rebound-full-scope supplies a genuine C1..C2 delta rollout with --review-base origin/main --scope full, proving a delta review cannot be rebound as full scope.",
+  "cases": [
+    {
+      "name": "good-default-base-full-scope",
+      "input": "cases/good-default-base-full-scope",
+      "expect": "GOOD"
+    },
+    {
+      "name": "good-delta-base-honest-skip",
+      "input": "cases/good-delta-base-honest-skip",
+      "expect": "GOOD"
+    },
+    {
+      "name": "bad-delta-base-full-scope",
+      "input": "cases/bad-delta-base-full-scope",
+      "expect": "BAD",
+      "expected_exit": 1
+    },
+    {
+      "name": "bad-delta-input-rebound-full-scope",
+      "input": "cases/bad-delta-input-rebound-full-scope",
+      "expect": "BAD",
+      "expected_exit": 1
+    }
+  ],
+  "anchors": [
+    {
+      "kind": "historical",
+      "sha": "8770aa8ffff741703758c88a23aee6ebfbe76f36",
+      "origin": "scripts/counter-model-receipt.py",
+      "path": "anchors/pre-2137-counter-model-receipt.py",
+      "sha256": "f43f50146ae8f9551569aacaa94a60037a8dbbcdfbbfa8063106a3f01d5c2a26"
+    }
+  ]
+}

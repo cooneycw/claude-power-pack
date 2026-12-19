@@ -1,5 +1,6 @@
 {
   "receipt_fixture": true,
   "expected": "BAD",
-  "render_contains": null
+  "render_contains": null,
+  "detect_contains": "required review has network=unverified; an explicit honest-skip reason is required"
 }

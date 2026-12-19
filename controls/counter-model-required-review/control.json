@@ -76,6 +76,13 @@
       "name": "bad-forged-probe-limitation",
       "input": "cases/bad-forged-probe-limitation",
       "expect": "BAD"
+    },
+    {
+      "name": "unknown-unavailable-base",
+      "input": "cases/unknown-unavailable-base",
+      "expect": "UNKNOWN",
+      "anchor_expect": "clean",
+      "anchor_expect_reason": "The constructed blind anchor reads JSON without consulting Git history, returning clean while the runner classifies unavailable-base history errors as UNKNOWN rather than crediting posture detection."
     }
   ],
   "anchors": [

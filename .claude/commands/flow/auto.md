@@ -941,6 +941,7 @@ Nothing to store is an ordinary outcome. Never manufacture a finding.
    ```bash
    BRANCH=$(git branch --show-current)
    git fetch origin main
+   python3 ~/.claude/scripts/counter-model-receipt.py prepare-default-ref --fetch
    if [[ "$(git rev-list --count HEAD..origin/main)" -gt 0 ]]; then
        echo "Branch is behind origin/main - merging main in before the squash."
        if ! git merge --no-edit origin/main; then

@@ -12,6 +12,7 @@
 # usable receipt the verdict is `skipped` (exit 4), which is this control's
 # good exit; a receipt the gate refuses reds it through the counter-model line.
 set -u
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR
 case_dir="$1"
 gate="$2"
 here=$(cd "$(dirname "$0")" && pwd)

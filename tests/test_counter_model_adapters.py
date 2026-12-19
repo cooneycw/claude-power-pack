@@ -58,6 +58,7 @@ def evidence(tmp_path: Path):
             "--no-textconv",
             "--no-color",
             "--no-renames",
+            "--full-index",
             "--src-prefix=a/",
             "--dst-prefix=b/",
             "--binary",
@@ -527,7 +528,7 @@ def test_current_merge_base_binds_clean_updates_and_refuses_changed_patch(eviden
         (repo / "file").write_text("main context\nafter\n")
         git(repo, "add", "file")
         git(repo, "commit", "-qm", "resolve updated context")
-    fresh = subprocess.check_output(["git", "diff", "origin/main...HEAD"], cwd=repo).decode()
+    fresh = subprocess.check_output(["git", "diff", "--full-index", "origin/main...HEAD"], cwd=repo).decode()
     assert (fresh != e["patch"]) == changed_context, "negative-fixture precondition: patch bytes after update"
     result = write(e, *args)
     assert (result.returncode != 0) == changed_context, result.stderr
@@ -638,7 +639,7 @@ def test_a_diff_of_the_frame_reader_can_contain_its_own_delimiter_literals(evide
     e = evidence
     (e["repo"] / "file").write_text('reader = "</stdin>"\nclosing = "</cpp-review-patch>"\n')
     git(e["repo"], "commit", "-qam", "reader delimiter literals")
-    e["patch"] = subprocess.check_output(["git", "diff", "origin/main...HEAD"], cwd=e["repo"]).decode()
+    e["patch"] = subprocess.check_output(["git", "diff", "--full-index", "origin/main...HEAD"], cwd=e["repo"]).decode()
     assert '+reader = "</stdin>"' in e["patch"], "negative-fixture precondition: diff contains a closing literal"
     args = runtime(e, "implementer", "codex", "model-a")
     args += runtime(e, "reviewer", "claude", "model-b", patch=e["patch"])

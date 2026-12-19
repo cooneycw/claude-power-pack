@@ -56,16 +56,16 @@ PR_JSON=$(gh pr list --head "$BRANCH" --json number,state,mergeable,reviewDecisi
 
 ### Step 3: Sync with main, re-gate, then merge
 
-**Stale-branch guard (issue #462):** a branch cut earlier can have fallen behind
-`main` while the PR was open; squash-merging it then fails at the last step on a
-content conflict. Bring the branch current and re-run the quality gate on the
-**post-merge tree** before merging, so the squash is deterministic and the gate
-reflects exactly what lands on `main`. (`/flow:auto` Step 6 runs the same guard;
-this covers the standalone/resume path.)
+**Stale-branch guard (issue #462):** a branch cut earlier can fall behind `main`
+while the PR is open, failing squash-merge on a conflict. Sync the branch and
+re-run the quality gate on the **post-merge tree** first, so the squash is
+deterministic and the gate reflects what lands on `main`. (`/flow:auto` Step 6
+runs the same guard; this covers standalone/resume.)
 
 ```bash
 BRANCH=$(git branch --show-current)
 git fetch origin main
+python3 ~/.claude/scripts/counter-model-receipt.py prepare-default-ref --fetch
 if [[ "$(git rev-list --count HEAD..origin/main)" -gt 0 ]]; then
     echo "Branch is behind origin/main - merging main in before the squash."
     if ! git merge --no-edit origin/main; then

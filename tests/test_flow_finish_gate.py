@@ -2548,22 +2548,29 @@ def test_fallback_lane_still_reports_a_failing_gate(tmp_path: Path) -> None:
 
 
 def _git(repo: Path, *args: str) -> str:
+    from lib.disposable_git import isolated_git_environment
+
     return subprocess.run(
         ["git", "-C", str(repo), *args],
-        capture_output=True, text=True, check=True,
+        capture_output=True,
+        text=True,
+        check=True,
+        env=isolated_git_environment(),
     ).stdout.strip()
 
 
 def _enrolled_repo(tmp_path: Path) -> Path:
+    from lib.disposable_git import init_disposable_repository
+
     repo = tmp_path / "repo"
-    repo.mkdir()
-    _git(repo, "init", "-q", "-b", "master", ".")
+    init_disposable_repository(repo, initial_branch="master")
     _git(repo, "config", "user.email", "t@t")
     _git(repo, "config", "user.name", "t")
     (repo / "docs" / "measurements" / "counter-model").mkdir(parents=True)
     (repo / "base.txt").write_text("base\n")
     _git(repo, "add", "-A")
     _git(repo, "commit", "-qm", "base")
+    _git(repo, "update-ref", "refs/remotes/origin/master", "HEAD")
     return repo
 
 
@@ -2583,7 +2590,7 @@ def _write_receipt(repo: Path, head: str, status: str = "ran", reason: str | Non
         r["skip_reason"] = reason
     from tests.counter_model_fixtures import modern_receipt
 
-    r = modern_receipt(r)
+    r = modern_receipt(r, repo=repo)
     (repo / "docs/measurements/counter-model/receipt.json").write_text(json.dumps(r, indent=2))
 
 
@@ -4566,7 +4573,7 @@ def _named_receipt(
         r["skip_reason"] = skip_reason
     from tests.counter_model_fixtures import modern_receipt
 
-    r = modern_receipt(r, scope_if_missing=None)
+    r = modern_receipt(r, scope_if_missing=None, repo=repo)
     (repo / "docs/measurements/counter-model" / name).write_text(json.dumps(r, indent=2))
 
 

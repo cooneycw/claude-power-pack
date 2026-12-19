@@ -2745,7 +2745,7 @@ def test_agy_auto_step5_receipt_block_succeeds_and_fails_closed_against_real_hel
     (drepo / "app.py").write_text("x = 1\n", encoding="utf-8")
     _git(drepo, "add", "app.py")
     _git(drepo, "commit", "-qm", "base")
-    _git(drepo, "branch", "origin/main")
+    _git(drepo, "update-ref", "refs/remotes/origin/main", _git(drepo, "rev-parse", "HEAD"))
     (drepo / "app.py").write_text("x = 2\n", encoding="utf-8")
     _git(drepo, "commit", "-qam", "change")
     head_sha = _git(drepo, "rev-parse", "HEAD")

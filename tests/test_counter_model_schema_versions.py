@@ -92,12 +92,18 @@ def test_unknown_schema_diagnostic_does_not_deny_the_historical_reason_contract(
 @pytest.mark.skipif(shutil.which("git") is None, reason="enrolment reads a real Git history")
 @pytest.mark.parametrize("with_ruling", [False, True])
 def test_legacy_shape_and_current_enrolment_have_independent_contracts(tmp_path: Path, with_ruling: bool) -> None:
-    def git(*args: str) -> str:
-        return subprocess.check_output(["git", *args], cwd=tmp_path, text=True).strip()
+    import os
 
-    git("init", "-q", "-b", "fixture")
-    git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
-        "commit", "-qm", "initial", "--allow-empty")
+    from lib.disposable_git import init_disposable_repository
+
+    repo_dir = tmp_path / "repo"
+    g_env = init_disposable_repository(repo_dir, initial_branch="fixture")
+
+    def git(*args: str) -> str:
+        return subprocess.check_output(["git", *args], cwd=repo_dir, env=g_env, text=True).strip()
+
+    git("commit", "-qm", "initial", "--allow-empty")
+    git("update-ref", "refs/remotes/origin/main", "HEAD")
     receipt = _receipt(next(case for case in CASES if case["name"] == "legacy-reason-9"))
     receipt.update(branch="fixture", head=git("rev-parse", "HEAD"), scope="full")
     assert "escalation" not in receipt and receipt["passes"] > 3
@@ -110,11 +116,15 @@ def test_legacy_shape_and_current_enrolment_have_independent_contracts(tmp_path:
     # branch gate gets a neutral modern carrier, preserving the ruling itself.
     from tests.counter_model_fixtures import modern_receipt
 
-    receipt = modern_receipt(receipt)
-    receipts = tmp_path / "docs/measurements/counter-model"
+    receipt = modern_receipt(receipt, repo=repo_dir)
+    receipts = repo_dir / "docs/measurements/counter-model"
     receipts.mkdir(parents=True)
     (receipts / "legacy.json").write_text(json.dumps(receipt))
-    answer = CM.evaluate_enrolment(tmp_path, "fixture", "enrolment")
+    old_git_env = {k: os.environ.pop(k) for k in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE") if k in os.environ}
+    try:
+        answer = CM.evaluate_enrolment(repo_dir, "fixture", "enrolment")
+    finally:
+        os.environ.update(old_git_env)
     if with_ruling:
         assert answer.state == "escalated"
         assert "9 passes, ruled by Fixture authority" in answer.line
