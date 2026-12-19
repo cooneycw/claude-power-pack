@@ -656,24 +656,52 @@ CM_ENROLMENT_STATE=unevaluated
 CM_ENROLMENT_LINE="unevaluated"
 
 pre_review_negative_controls_check() {
-    local root checker ctrl failed="" ran=""
+    local root checker="" cand ctrl failed="" ran="" base_note="" line
     local -a controls=()
     root=$(git rev-parse --show-toplevel 2>/dev/null) || root="$PWD"
-    checker="$root/scripts/check-negative-controls.py"
-    if [[ ! -e "$checker" && ! -L "$checker" ]]; then
-        echo "FLOW_FINISH_GATE_PRE_REVIEW_CONTROLS: not-applicable (no scripts/check-negative-controls.py)"
-        return 0
-    fi
-    if [[ -L "$checker" || ! -f "$checker" ]]; then
-        echo "flow-finish-gate: unsafe scripts/check-negative-controls.py (symlink or non-regular file)" >&2
-        echo "FLOW_FINISH_GATE_PRE_REVIEW_CONTROLS: fail (unsafe checker)"
-        echo "FLOW_FINISH_GATE: fail (pre-review negative controls: unsafe scripts/check-negative-controls.py)"
+    if [[ -L "$root/controls" ]]; then
+        echo "flow-finish-gate: unsafe controls directory symlink in target repository" >&2
+        echo "FLOW_FINISH_GATE_PRE_REVIEW_CONTROLS: fail (unsafe controls path)"
+        echo "FLOW_FINISH_GATE: fail (pre-review negative controls: unsafe controls path)"
         gate_exit fail
     fi
+    if [[ ! -d "$root/controls" ]]; then
+        echo "FLOW_FINISH_GATE_PRE_REVIEW_CONTROLS: not-applicable (repository has not adopted CPP negative controls)"
+        return 0
+    fi
+    if [[ -L "$root/controls/census.md" || -L "$root/docs/decisions/0008-instrument-negative-control-bound.md" ]]; then
+        echo "flow-finish-gate: unsafe negative-control adoption manifest symlink" >&2
+        echo "FLOW_FINISH_GATE_PRE_REVIEW_CONTROLS: fail (unsafe adoption manifest)"
+        echo "FLOW_FINISH_GATE: fail (pre-review negative controls: unsafe adoption manifest)"
+        gate_exit fail
+    fi
+    if [[ ! -f "$root/controls/census.md" && ! -f "$root/docs/decisions/0008-instrument-negative-control-bound.md" ]]; then
+        echo "FLOW_FINISH_GATE_PRE_REVIEW_CONTROLS: not-applicable (repository has not adopted CPP negative controls)"
+        return 0
+    fi
     if ! command -v python3 >/dev/null 2>&1; then
-        echo "flow-finish-gate: python3 is required to run scripts/check-negative-controls.py in --pre-review mode" >&2
+        echo "flow-finish-gate: python3 is required to run CPP negative controls in --pre-review mode" >&2
         echo "FLOW_FINISH_GATE_PRE_REVIEW_CONTROLS: fail (python3 unavailable)"
         echo "FLOW_FINISH_GATE: fail (pre-review negative controls: python3 unavailable)"
+        gate_exit fail
+    fi
+    # Resolve the checker ONLY from a trusted CPP installation (never from the
+    # consumer target repository's own scripts/ tree).
+    local _gate_real_dir=""
+    _gate_real_dir=$(python3 -I -c 'import os,sys; print(os.path.dirname(os.path.realpath(sys.argv[1])))' "${BASH_SOURCE[0]}" 2>/dev/null) || _gate_real_dir="$_gate_lib_dir"
+    for cand in \
+        "${_gate_real_dir:+$_gate_real_dir/check-negative-controls.py}" \
+        "${CLAUDE_PLUGIN_ROOT:+$CLAUDE_PLUGIN_ROOT/scripts/check-negative-controls.py}" \
+        "${CPP_DIR:+$CPP_DIR/scripts/check-negative-controls.py}"; do
+        if [[ -n "$cand" && -f "$cand" && ! -L "$cand" ]]; then
+            checker="$cand"
+            break
+        fi
+    done
+    if [[ -z "$checker" ]]; then
+        echo "flow-finish-gate: repository adopts CPP negative controls, but no trusted check-negative-controls.py is available" >&2
+        echo "FLOW_FINISH_GATE_PRE_REVIEW_CONTROLS: fail (trusted checker unavailable)"
+        echo "FLOW_FINISH_GATE: fail (pre-review negative controls: trusted checker unavailable)"
         gate_exit fail
     fi
     local discovered
@@ -695,45 +723,92 @@ def git(*args: str) -> subprocess.CompletedProcess[bytes]:
     )
 
 
+def extract_markers(text: str, label: str) -> set[str]:
+    found: set[str] = set()
+    for m in reg_re.finditer(text):
+        target_ctrl = m.group("path")
+        if not re.fullmatch(r"controls/[A-Za-z0-9._-]+", target_ctrl) or target_ctrl in ("controls/.", "controls/.."):
+            print(f"invalid NEGATIVE-CONTROL path in {label}: {target_ctrl}", file=sys.stderr)
+            raise SystemExit(1)
+        found.add(target_ctrl)
+    return found
+
+
 if git("rev-parse", "--is-inside-work-tree").returncode != 0:
     print("not a git checkout", file=sys.stderr)
     raise SystemExit(1)
 
+if git("config", "--local", "--get", "counterModel.defaultAuthorityFailed").stdout.decode("utf-8", "replace").strip():
+    print("counterModel.defaultAuthorityFailed is set", file=sys.stderr)
+    raise SystemExit(1)
+
 head_ok = git("rev-parse", "--verify", "--quiet", "HEAD^{commit}").returncode == 0
 cur_ref = git("symbolic-ref", "-q", "HEAD").stdout.decode("utf-8", "replace").strip()
+is_shallow = git("rev-parse", "--is-shallow-repository").stdout.decode("utf-8", "replace").strip() == "true"
 
 base_sha = ""
-found_default_ref = False
+base_note = "unborn-head"
 if head_ok:
-    candidates: list[str] = []
     cfg_ref = git("config", "--local", "--get", "counterModel.verifiedDefaultRef").stdout.decode("utf-8", "replace").strip()
-    if cfg_ref:
-        candidates.append(cfg_ref)
+    cfg_oid = git("config", "--local", "--get", "counterModel.verifiedDefaultOid").stdout.decode("utf-8", "replace").strip()
     sym_ref = git("symbolic-ref", "-q", "refs/remotes/origin/HEAD").stdout.decode("utf-8", "replace").strip()
-    if sym_ref:
-        candidates.append(sym_ref)
-    candidates.extend([
-        "refs/remotes/origin/main",
-        "refs/remotes/origin/master",
-        "refs/heads/main",
-        "refs/heads/master",
-    ])
-    for ref in candidates:
-        if not ref or ref == cur_ref:
-            continue
-        if git("show-ref", "--verify", "--quiet", ref).returncode != 0:
-            continue
-        mb = git("merge-base", ref, "HEAD")
-        if mb.returncode == 0:
-            mb_sha = mb.stdout.decode("utf-8", "replace").strip()
-            if mb_sha:
-                base_sha = mb_sha
+
+    if cfg_ref:
+        if git("show-ref", "--verify", "--quiet", cfg_ref).returncode != 0:
+            print(f"configured counterModel.verifiedDefaultRef does not exist: {cfg_ref}", file=sys.stderr)
+            raise SystemExit(1)
+        if sym_ref and sym_ref != cfg_ref:
+            print(f"counterModel.verifiedDefaultRef ({cfg_ref}) disagrees with origin/HEAD ({sym_ref})", file=sys.stderr)
+            raise SystemExit(1)
+        if cfg_oid:
+            actual_oid = git("rev-parse", "--verify", "--quiet", f"{cfg_ref}^{{commit}}").stdout.decode("utf-8", "replace").strip()
+            if actual_oid != cfg_oid:
+                print(
+                    f"stale counterModel.verifiedDefaultOid ({cfg_oid}) for {cfg_ref} (actual {actual_oid})",
+                    file=sys.stderr,
+                )
+                raise SystemExit(1)
+        mb = git("merge-base", cfg_ref, "HEAD")
+        if mb.returncode != 0 or not mb.stdout.strip():
+            print(f"cannot compute merge-base between {cfg_ref} and HEAD", file=sys.stderr)
+            raise SystemExit(1)
+        base_sha = mb.stdout.decode("utf-8", "replace").strip()
+        base_note = f"merge-base ({cfg_ref} {base_sha[:12]})"
+    else:
+        found_default_ref = False
+        candidates: list[str] = []
+        if sym_ref:
+            candidates.append(sym_ref)
+        candidates.extend([
+            "refs/remotes/origin/main",
+            "refs/remotes/origin/master",
+            "refs/heads/main",
+            "refs/heads/master",
+        ])
+        for ref in candidates:
+            if not ref or ref == cur_ref:
+                continue
+            if git("show-ref", "--verify", "--quiet", ref).returncode != 0:
+                continue
+            mb = git("merge-base", ref, "HEAD")
+            if mb.returncode == 0 and mb.stdout.strip():
+                base_sha = mb.stdout.decode("utf-8", "replace").strip()
+                base_note = f"merge-base ({ref} {base_sha[:12]})"
                 found_default_ref = True
                 break
-    if not found_default_ref:
-        parent = git("rev-parse", "--verify", "--quiet", "HEAD^^{commit}")
-        if parent.returncode == 0:
-            base_sha = parent.stdout.decode("utf-8", "replace").strip()
+            if is_shallow:
+                print(f"shallow history prevents computing merge-base with {ref}", file=sys.stderr)
+                raise SystemExit(1)
+        if not found_default_ref:
+            if is_shallow:
+                print("shallow repository without default-branch merge-base cannot determine affected controls", file=sys.stderr)
+                raise SystemExit(1)
+            parent = git("rev-parse", "--verify", "--quiet", "HEAD^^{commit}")
+            if parent.returncode == 0 and parent.stdout.strip():
+                base_sha = parent.stdout.decode("utf-8", "replace").strip()
+                base_note = f"head-parent ({base_sha[:12]}; no default-branch ref, earlier commits unexamined)"
+            else:
+                base_note = "root-commit (whole tracked tree)"
 
 changed: set[str] = set()
 
@@ -760,9 +835,9 @@ controls: set[str] = set()
 for rel in sorted(changed):
     parts = pathlib.PurePosixPath(rel).parts
     if len(parts) >= 3 and parts[0] == "controls":
-        ctrl_name = parts[1]
-        if (root / "controls" / ctrl_name / "control.json").is_file():
-            controls.add(f"controls/{ctrl_name}")
+        ctrl_path = f"controls/{parts[1]}"
+        if re.fullmatch(r"controls/[A-Za-z0-9._-]+", ctrl_path) and ctrl_path not in ("controls/.", "controls/.."):
+            controls.add(ctrl_path)
     in_scope = (
         rel == "Makefile"
         or (len(parts) >= 2 and parts[0] == "scripts")
@@ -771,22 +846,21 @@ for rel in sorted(changed):
     if not in_scope:
         continue
     p = root / rel
-    if not p.exists() or p.is_symlink() or not p.is_file():
-        continue
-    try:
-        text = p.read_bytes().decode("utf-8", errors="replace")
-    except OSError as exc:
-        print(f"unreadable {rel}: {exc}", file=sys.stderr)
-        raise SystemExit(1)
-    for m in reg_re.finditer(text):
-        target_ctrl = m.group("path")
-        if not re.fullmatch(r"controls/[A-Za-z0-9._-]+", target_ctrl) or target_ctrl in ("controls/.", "controls/.."):
-            print(f"invalid NEGATIVE-CONTROL path in {rel}: {target_ctrl}", file=sys.stderr)
+    if p.exists() and not p.is_symlink() and p.is_file():
+        try:
+            text = p.read_bytes().decode("utf-8", errors="replace")
+        except OSError as exc:
+            print(f"unreadable {rel}: {exc}", file=sys.stderr)
             raise SystemExit(1)
-        controls.add(target_ctrl)
+        controls.update(extract_markers(text, rel))
+    if base_sha:
+        prev = git("show", f"{base_sha}:{rel}")
+        if prev.returncode == 0:
+            controls.update(extract_markers(prev.stdout.decode("utf-8", errors="replace"), f"{base_sha[:12]}:{rel}"))
 
+print(f"BASE_NOTE:{base_note}")
 for c in sorted(controls):
-    print(c)
+    print(f"CTRL:{c}")
 PYEOF
     ); then
         echo "flow-finish-gate: failed to discover affected negative controls in --pre-review mode" >&2
@@ -794,10 +868,15 @@ PYEOF
         echo "FLOW_FINISH_GATE: fail (pre-review negative controls: discovery failed)"
         gate_exit fail
     fi
-    while IFS= read -r ctrl; do
-        [[ -n "$ctrl" ]] || continue
-        controls+=("$ctrl")
+    while IFS= read -r line; do
+        case "$line" in
+            BASE_NOTE:*) base_note="${line#BASE_NOTE:}" ;;
+            CTRL:*) controls+=("${line#CTRL:}") ;;
+        esac
     done <<< "$discovered"
+    if [[ -n "$base_note" ]]; then
+        echo "FLOW_FINISH_GATE_PRE_REVIEW_CONTROLS_BASE: $base_note"
+    fi
     if [[ "${#controls[@]}" -eq 0 ]]; then
         echo "FLOW_FINISH_GATE_PRE_REVIEW_CONTROLS: none"
         return 0

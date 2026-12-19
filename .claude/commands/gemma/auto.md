@@ -1029,14 +1029,16 @@ echo "DELEGATED_PRODUCT_CHANGE: ok - product changes exist"
 Evidence-only runs STOP; staged/untracked product files count.
 
 1. **Commit the implementation checkpoint, run pre-review gates (#2146), then bind review.**
-   Commit owned changes; before Pass 1 and code-fix re-reviews (skip
-   plan-record-only edits), require `ok`/`warn` from:
+   Commit owned changes (push first if the gate needs a pushed head, #1706).
+   Before Pass 1 and code-fix re-reviews (skip plan-record-only edits):
 
    ```bash
    ~/.claude/scripts/flow-finish-gate.sh --pre-review
    ```
 
-   In this reviewing Claude session, run as a separate Bash call BEFORE inspecting:
+   Proceed on `ok`/`warn` (warn-and-proceed on `skipped`/exit 4 if no gates);
+   on `fail` or with no `FLOW_FINISH_GATE:` verdict line, the gate did not run:
+   **STOP**. In this Claude session, run separately BEFORE inspecting:
 
    ```bash
    git rev-parse HEAD
