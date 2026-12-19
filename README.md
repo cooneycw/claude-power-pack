@@ -1,6 +1,6 @@
 # Claude Power Pack
 
-**v16.0.1** - `/cpp:init` gains an Antigravity install path (CPP integration, install guidance when `agy` is absent) and a Copilot capability with probe-checked absent harnesses, plus fixes for claude-run `rate_limit_event` frames, empty Antigravity MCP config, and source-snapshot git timeouts, for [Claude Code](https://docs.anthropic.com/en/docs/claude-code), Codex, and Antigravity.
+**v16.1.0** - Packaged Antigravity command skills for `codex` and `flow` (41 Option B packages) with Antigravity session identity in flow helpers and counter-model receipts, `/cpp:init` Antigravity install path and Copilot capability with probe-checked absent harnesses, counter-model review circuit breakers and delta-base merge guard, and fixes for `/codex:ask` stream attribution, `claude-run` `rate_limit_event` frames, empty Antigravity MCP config, and source-snapshot git timeouts, for [Claude Code](https://docs.anthropic.com/en/docs/claude-code), Codex, and Antigravity.
 
 ## What It Does
 
@@ -84,7 +84,7 @@ Depending on the selected capabilities, host setup includes:
 - **Secrets provisioning** - AWS Secrets Manager access for Woodpecker CI keys (`essent-ai`) and the `CPP_MEMORIES_DSN` common-memory DSN; fetched directly via the AWS SDK/CLI.
 - **Host CI capabilities** - The selected `cicd` capability (legacy CI/CD preset) probes each registered provider independently and writes `<projects>/.claude/cpp-host.json`. Project consumers show the recorded timestamp and readiness; missing, inaccessible and container-unavailable evidence stays unknown. Refresh the host record when current capability matters.
 - **Bootstrap prerequisites** - bash 4.4 or newer first on PATH (macOS ships 3.2: `brew install bash`), `jq`, and the optional spec-kit CLI (`specify`, the engine behind `/spec:adopt`). `/cpp:init`, `/cpp:update` and `/flow:doctor` report a bash below that floor, and `/flow:auto` refuses to start on one.
-- **Antigravity Option B setup** - Opt-in `antigravity` capability installs 31 self-contained topic/command skills under `~/.gemini/config/skills/`, global rules `~/.gemini/config/GEMINI.md` (with optional `~/.gemini/config/GEMINI.local.md` under a 23,800-byte ceiling), and optional key-scoped MCP merges into `~/.gemini/config/mcp_config.json`, without touching foreign artifacts or AGY credentials. See [`docs/ANTIGRAVITY_SETUP.md`](docs/ANTIGRAVITY_SETUP.md).
+- **Antigravity Option B setup** - Opt-in `antigravity` capability installs 41 self-contained topic/command skills under `~/.gemini/config/skills/`, global rules `~/.gemini/config/GEMINI.md` (with optional `~/.gemini/config/GEMINI.local.md` under a 23,800-byte ceiling), and optional key-scoped MCP merges into `~/.gemini/config/mcp_config.json`, without touching foreign artifacts or AGY credentials. See [`docs/ANTIGRAVITY_SETUP.md`](docs/ANTIGRAVITY_SETUP.md).
 - **Permission census hook + flow allowlist** - registers the observe-only PermissionRequest census hook and merges the read-only `/flow:*` allowlist - including the audited flow helper-script rules that make `/flow:auto` Phase 1 prompt-free (issue #581) - into `~/.claude/settings.json` (both user-confirmed).
 
 `/cpp:update` refreshes those same host artifacts. See [`docs/HOST_MANAGED_ARTIFACTS.md`](docs/HOST_MANAGED_ARTIFACTS.md) for the full inventory.
@@ -247,21 +247,35 @@ had no GitHub Release; later releases include the published
 Further release/tag decisions remain the operator checkpoint
 tracked at [#1278](https://github.com/cooneycw/claude-power-pack/issues/1278).
 
-### v16.0.1 (2026-12-16)
+### v16.1.0 (2026-12-19)
 
-A patch release with six delivery PRs (`#2118`, `#2119`, `#2121`, `#2126`,
-`#2132`, `#2134`). No required action: re-run `/cpp:update` to pick up the
-changed helpers. See [CHANGELOG.md](CHANGELOG.md) for details and known
-limitations.
+A minor release with eleven delivery PRs since `v16.0.0` (`#2118`, `#2119`,
+`#2121`, `#2126`, `#2132`, `#2134`, `#2141`, `#2142`, `#2143`, `#2147`,
+`#2152`; consolidates the untagged `16.0.1` checkpoint from `#2135`). No
+required migration for existing consumer pins: re-run `/cpp:update` to pick up
+the changed helpers and packaged skills (upgraders on `flow-helpers-install.sh`
+hosts should note `#2113`; Woodpecker enrolment consumers should keep their
+existing pin until `#2161` lands). See [CHANGELOG.md](CHANGELOG.md) for full
+details and known limitations.
 
-- **`/cpp:init` Antigravity install path and Copilot capability (`#2111`)**.
-  A new probe, `scripts/cpp-harness-probe.py`, checks each harness CLI; an
-  absent `agy` or Copilot gateway is a supported install.
-- **`codex-code_review` as an Antigravity command skill (`#2109`)**.
-- **Fixes (`#2105`, `#2108`, `#2112`, `#2107`)**: claude-run accepts
-  `rate_limit_event` frames; the source snapshot's git bound is sized from
-  measurement; an empty `mcp_config.json` means no MCP configured; a
-  flow-wave mailbox test race is removed.
+- **Antigravity packaged command skills and session identity (`#2109`, `#2115`)**:
+  `codex-code_review`, `codex-ask`, `flow-auto`, `flow-start`, `flow-finish`,
+  and `flow-merge` ship as packaged Option B skills (41 Antigravity packages),
+  and `flow-preflight.py`, `flow-worktree-claim.sh`, `flow-plan-record.py`, and
+  `counter-model-receipt.py` recognise `ANTIGRAVITY_CONVERSATION_ID`.
+- **Counter-model review circuit breakers and delta-base merge guard (`#2136`, `#2137`)**:
+  shared `REVIEW_POLICY` rubric, canonical triage/Pass-2 stop/deferral bundling
+  rules in `docs/agents/issue-contract.md`, opt-in `codex-review-run.sh --since`,
+  and offline default-branch merge-base verification refusing `--since` delta
+  reviews as `scope=full` merge evidence.
+- **`/cpp:init` Antigravity install path and Copilot capability (`#2111`)**:
+  `scripts/cpp-harness-probe.py` checks each harness CLI; an absent `agy` or
+  Copilot gateway is a supported install.
+- **Fixes (`#2117`, `#2105`, `#2108`, `#2112`, `#2107`)**: stream-attributed
+  `/codex:ask` model lookup and guarded `${CLAUDE_PLUGIN_ROOT:+...}` fallbacks;
+  `claude-run` accepts `rate_limit_event` frames; `cpp-host-update` source git
+  bound sized from measurement; an empty `mcp_config.json` means no MCP
+  configured; a `flow-wave` mailbox test race is removed.
 
 ### v16.0.0 (2026-12-13)
 
