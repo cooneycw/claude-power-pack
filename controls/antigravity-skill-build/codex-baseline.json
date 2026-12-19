@@ -1654,11 +1654,11 @@
         420
       ],
       "candidate": [
-        "9ec61eac9dbc375e613874fa7ef5eca74230b6a8bf96010a2b5353f81c757b0e",
+        "602f9cdfaf7cd93ca67739c085efdeee6871a8e12ecfb3ff0dfc1a1c990d1438",
         420
       ],
-      "source_commit": "9742341ae2ab6303d9cff5fbe2da6ec152e3590e",
-      "reason": "CPP #2146: add --pre-review mode (trusted CPP checker, adoption boundary, two-sided control discovery, default-ref authority checks) and dangling receipt symlink guard to scripts/flow-finish-gate.sh and wire flow-finish-gate.sh --pre-review into flow/auto.md."
+      "source_commit": "d9fc9029bb1d5915cf2a41407a5e252c2745549d",
+      "reason": "CPP #2146: add --pre-review mode (base-commit adoption, trusted checker + bundled instrument-census-check.py, credential scrubbing, --no-renames two-sided discovery, shared control support resolution, default-ref authority checks) to scripts/flow-finish-gate.sh and wire into flow/auto.md."
     },
     "flow-auto/docs/agents/counter-model-evidence.md": {
       "baseline": [
@@ -1753,11 +1753,11 @@
         420
       ],
       "candidate": [
-        "2e8a166d93767584f35dc9959a59d3e45cb8a55261645331ffa73786675a8eac",
+        "4194db14a9086e0f1135c70b266226606b64eb4d3caca9fedb4a20bb00ce9050",
         420
       ],
-      "source_commit": "9742341ae2ab6303d9cff5fbe2da6ec152e3590e",
-      "reason": "CPP #2146: add --pre-review mode (trusted CPP checker, adoption boundary, two-sided control discovery, default-ref authority checks) and dangling receipt symlink guard to scripts/flow-finish-gate.sh and wire flow-finish-gate.sh --pre-review into flow/auto.md."
+      "source_commit": "d9fc9029bb1d5915cf2a41407a5e252c2745549d",
+      "reason": "CPP #2146: add --pre-review mode (base-commit adoption, trusted checker + bundled instrument-census-check.py, credential scrubbing, --no-renames two-sided discovery, shared control support resolution, default-ref authority checks) to scripts/flow-finish-gate.sh and wire into flow/auto.md."
     },
     "flow-auto/scripts/SHA256SUMS": {
       "baseline": [
@@ -1765,11 +1765,11 @@
         420
       ],
       "candidate": [
-        "02a4a036ab2b786b26e1a34de55441a9469896a92413ae6e40d652707d24f006",
+        "905f6ce9b42860558e5aca5e43df89863e68ff9a8666b33389d0da7dd057d37f",
         420
       ],
-      "source_commit": "369575898cb98be1492c94b3a6853fbd704f35d8",
-      "reason": "CPP #2146: add --pre-review mode (trusted CPP checker, adoption boundary, two-sided control discovery, default-ref authority checks) and dangling receipt symlink guard to scripts/flow-finish-gate.sh and wire flow-finish-gate.sh --pre-review into flow/auto.md."
+      "source_commit": "d9fc9029bb1d5915cf2a41407a5e252c2745549d",
+      "reason": "CPP #2146: add --pre-review mode (base-commit adoption, trusted checker + bundled instrument-census-check.py, credential scrubbing, --no-renames two-sided discovery, shared control support resolution, default-ref authority checks) to scripts/flow-finish-gate.sh and wire into flow/auto.md."
     },
     "flow-auto/scripts/codex-child-env.sh": {
       "baseline": null,
@@ -1843,11 +1843,11 @@
         493
       ],
       "candidate": [
-        "9a17cab9164bb4e7dd9c03ec43c46121e3c162366ad940c5a1c73ed139007a6c",
+        "5dd7f5c2f0532391e54e194c459728da8239ec98b35c399956bbf4f110b1e3ca",
         493
       ],
-      "source_commit": "369575898cb98be1492c94b3a6853fbd704f35d8",
-      "reason": "CPP #2146: add --pre-review mode (trusted CPP checker, adoption boundary, two-sided control discovery, default-ref authority checks) and dangling receipt symlink guard to scripts/flow-finish-gate.sh and wire flow-finish-gate.sh --pre-review into flow/auto.md."
+      "source_commit": "d9fc9029bb1d5915cf2a41407a5e252c2745549d",
+      "reason": "CPP #2146: add --pre-review mode (base-commit adoption, trusted checker + bundled instrument-census-check.py, credential scrubbing, --no-renames two-sided discovery, shared control support resolution, default-ref authority checks) to scripts/flow-finish-gate.sh and wire into flow/auto.md."
     },
     "flow-auto/scripts/flow-plan-record.py": {
       "baseline": [
@@ -1921,11 +1921,11 @@
         420
       ],
       "candidate": [
-        "00f7dfd4d4862d2bb1f009c5af58b811fd5b0af818045e366cff2c64b08f1306",
+        "4328cb77f2ecfe42bb5234f950927d09b2aa720526b473aae578ea429475b660",
         420
       ],
-      "source_commit": "9742341ae2ab6303d9cff5fbe2da6ec152e3590e",
-      "reason": "CPP #2146: add --pre-review mode (trusted CPP checker, adoption boundary, two-sided control discovery, default-ref authority checks) and dangling receipt symlink guard to scripts/flow-finish-gate.sh and wire flow-finish-gate.sh --pre-review into flow/auto.md."
+      "source_commit": "d9fc9029bb1d5915cf2a41407a5e252c2745549d",
+      "reason": "CPP #2146: add --pre-review mode (base-commit adoption, trusted checker + bundled instrument-census-check.py, credential scrubbing, --no-renames two-sided discovery, shared control support resolution, default-ref authority checks) to scripts/flow-finish-gate.sh and wire into flow/auto.md."
     },
     "flow-check/SKILL.md": {
       "baseline": [
@@ -2020,11 +2020,11 @@
         420
       ],
       "candidate": [
-        "29a1fed9124d26b6a508964aa3014830b440e4a6574a1bec0e10ab25a9bccac4",
+        "e4189af13e7a824221ed02f17c61a680f05aaafa25107c79d5d162ef41556116",
         420
       ],
-      "source_commit": "369575898cb98be1492c94b3a6853fbd704f35d8",
-      "reason": "CPP #2146: add --pre-review mode (trusted CPP checker, adoption boundary, two-sided control discovery, default-ref authority checks) and dangling receipt symlink guard to scripts/flow-finish-gate.sh and wire flow-finish-gate.sh --pre-review into flow/auto.md."
+      "source_commit": "d9fc9029bb1d5915cf2a41407a5e252c2745549d",
+      "reason": "CPP #2146: add --pre-review mode (base-commit adoption, trusted checker + bundled instrument-census-check.py, credential scrubbing, --no-renames two-sided discovery, shared control support resolution, default-ref authority checks) to scripts/flow-finish-gate.sh and wire into flow/auto.md."
     },
     "flow-check/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -2053,11 +2053,11 @@
         493
       ],
       "candidate": [
-        "9a17cab9164bb4e7dd9c03ec43c46121e3c162366ad940c5a1c73ed139007a6c",
+        "5dd7f5c2f0532391e54e194c459728da8239ec98b35c399956bbf4f110b1e3ca",
         493
       ],
-      "source_commit": "369575898cb98be1492c94b3a6853fbd704f35d8",
-      "reason": "CPP #2146: add --pre-review mode (trusted CPP checker, adoption boundary, two-sided control discovery, default-ref authority checks) and dangling receipt symlink guard to scripts/flow-finish-gate.sh and wire flow-finish-gate.sh --pre-review into flow/auto.md."
+      "source_commit": "d9fc9029bb1d5915cf2a41407a5e252c2745549d",
+      "reason": "CPP #2146: add --pre-review mode (base-commit adoption, trusted checker + bundled instrument-census-check.py, credential scrubbing, --no-renames two-sided discovery, shared control support resolution, default-ref authority checks) to scripts/flow-finish-gate.sh and wire into flow/auto.md."
     },
     "flow-check/scripts/gate-tmp.sh": {
       "baseline": null,
@@ -2380,11 +2380,11 @@
         420
       ],
       "candidate": [
-        "33d374796423a4f49d81b2eecf74e074463f043a008d50497366bbf4fed70b9f",
+        "be902884796577dd719e9b895e2120e3417a85a57a3d1cb060d6f404798feeba",
         420
       ],
-      "source_commit": "9742341ae2ab6303d9cff5fbe2da6ec152e3590e",
-      "reason": "CPP #2146: add --pre-review mode (trusted CPP checker, adoption boundary, two-sided control discovery, default-ref authority checks) and dangling receipt symlink guard to scripts/flow-finish-gate.sh and wire flow-finish-gate.sh --pre-review into flow/auto.md."
+      "source_commit": "d9fc9029bb1d5915cf2a41407a5e252c2745549d",
+      "reason": "CPP #2146: add --pre-review mode (base-commit adoption, trusted checker + bundled instrument-census-check.py, credential scrubbing, --no-renames two-sided discovery, shared control support resolution, default-ref authority checks) to scripts/flow-finish-gate.sh and wire into flow/auto.md."
     },
     "flow-finish/docs/agents/counter-model-evidence.md": {
       "baseline": [
@@ -2491,11 +2491,11 @@
         420
       ],
       "candidate": [
-        "7e3343388a1fd99a8b78f42a97fd2c963e3b760bb83e2193a30ff4d801dd2f5f",
+        "81e0231666cd2125bcc80dfb70cb4b1310a617639b7180fc4aad2854617c05d1",
         420
       ],
-      "source_commit": "369575898cb98be1492c94b3a6853fbd704f35d8",
-      "reason": "CPP #2146: add --pre-review mode (trusted CPP checker, adoption boundary, two-sided control discovery, default-ref authority checks) and dangling receipt symlink guard to scripts/flow-finish-gate.sh and wire flow-finish-gate.sh --pre-review into flow/auto.md."
+      "source_commit": "d9fc9029bb1d5915cf2a41407a5e252c2745549d",
+      "reason": "CPP #2146: add --pre-review mode (base-commit adoption, trusted checker + bundled instrument-census-check.py, credential scrubbing, --no-renames two-sided discovery, shared control support resolution, default-ref authority checks) to scripts/flow-finish-gate.sh and wire into flow/auto.md."
     },
     "flow-finish/scripts/codex-skill-sync.py": {
       "baseline": [
@@ -2536,11 +2536,11 @@
         493
       ],
       "candidate": [
-        "9a17cab9164bb4e7dd9c03ec43c46121e3c162366ad940c5a1c73ed139007a6c",
+        "5dd7f5c2f0532391e54e194c459728da8239ec98b35c399956bbf4f110b1e3ca",
         493
       ],
-      "source_commit": "369575898cb98be1492c94b3a6853fbd704f35d8",
-      "reason": "CPP #2146: add --pre-review mode (trusted CPP checker, adoption boundary, two-sided control discovery, default-ref authority checks) and dangling receipt symlink guard to scripts/flow-finish-gate.sh and wire flow-finish-gate.sh --pre-review into flow/auto.md."
+      "source_commit": "d9fc9029bb1d5915cf2a41407a5e252c2745549d",
+      "reason": "CPP #2146: add --pre-review mode (base-commit adoption, trusted checker + bundled instrument-census-check.py, credential scrubbing, --no-renames two-sided discovery, shared control support resolution, default-ref authority checks) to scripts/flow-finish-gate.sh and wire into flow/auto.md."
     },
     "flow-finish/scripts/gate-tmp.sh": {
       "baseline": null,
@@ -2557,11 +2557,11 @@
         420
       ],
       "candidate": [
-        "779da5b10711da39bf68a5d644e0b667d389afc1e9c713670a47f53ee131a6b9",
+        "90a2345d8d98abac153d503bda4c36f7e91fc5e46bbd986a0c46cde0247b08c4",
         420
       ],
-      "source_commit": "9742341ae2ab6303d9cff5fbe2da6ec152e3590e",
-      "reason": "CPP #2146: add --pre-review mode (trusted CPP checker, adoption boundary, two-sided control discovery, default-ref authority checks) and dangling receipt symlink guard to scripts/flow-finish-gate.sh and wire flow-finish-gate.sh --pre-review into flow/auto.md."
+      "source_commit": "d9fc9029bb1d5915cf2a41407a5e252c2745549d",
+      "reason": "CPP #2146: add --pre-review mode (base-commit adoption, trusted checker + bundled instrument-census-check.py, credential scrubbing, --no-renames two-sided discovery, shared control support resolution, default-ref authority checks) to scripts/flow-finish-gate.sh and wire into flow/auto.md."
     },
     "flow-merge/docs/agents/issue-contract.md": {
       "baseline": [
@@ -2644,11 +2644,11 @@
         420
       ],
       "candidate": [
-        "57364ccf20287b1d22ec6d5db92669f3f7826382ea08a9ca2fa450f0da4bb337",
+        "7e06cb3ebe16da04b7d98116d275a95d7c168c61008f42cce20eafe9ed0d8399",
         420
       ],
-      "source_commit": "369575898cb98be1492c94b3a6853fbd704f35d8",
-      "reason": "CPP #2146: add --pre-review mode (trusted CPP checker, adoption boundary, two-sided control discovery, default-ref authority checks) and dangling receipt symlink guard to scripts/flow-finish-gate.sh and wire flow-finish-gate.sh --pre-review into flow/auto.md."
+      "source_commit": "d9fc9029bb1d5915cf2a41407a5e252c2745549d",
+      "reason": "CPP #2146: add --pre-review mode (base-commit adoption, trusted checker + bundled instrument-census-check.py, credential scrubbing, --no-renames two-sided discovery, shared control support resolution, default-ref authority checks) to scripts/flow-finish-gate.sh and wire into flow/auto.md."
     },
     "flow-merge/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -2677,11 +2677,11 @@
         493
       ],
       "candidate": [
-        "9a17cab9164bb4e7dd9c03ec43c46121e3c162366ad940c5a1c73ed139007a6c",
+        "5dd7f5c2f0532391e54e194c459728da8239ec98b35c399956bbf4f110b1e3ca",
         493
       ],
-      "source_commit": "369575898cb98be1492c94b3a6853fbd704f35d8",
-      "reason": "CPP #2146: add --pre-review mode (trusted CPP checker, adoption boundary, two-sided control discovery, default-ref authority checks) and dangling receipt symlink guard to scripts/flow-finish-gate.sh and wire flow-finish-gate.sh --pre-review into flow/auto.md."
+      "source_commit": "d9fc9029bb1d5915cf2a41407a5e252c2745549d",
+      "reason": "CPP #2146: add --pre-review mode (base-commit adoption, trusted checker + bundled instrument-census-check.py, credential scrubbing, --no-renames two-sided discovery, shared control support resolution, default-ref authority checks) to scripts/flow-finish-gate.sh and wire into flow/auto.md."
     },
     "flow-merge/scripts/flow-worktree-claim.sh": {
       "baseline": [
@@ -3423,6 +3423,42 @@
       ],
       "source_commit": "369575898cb98be1492c94b3a6853fbd704f35d8",
       "reason": "CPP #2146: add --pre-review mode (trusted CPP checker, adoption boundary, two-sided control discovery, default-ref authority checks) and dangling receipt symlink guard to scripts/flow-finish-gate.sh and wire flow-finish-gate.sh --pre-review into flow/auto.md."
+    },
+    "flow-auto/scripts/instrument-census-check.py": {
+      "baseline": null,
+      "candidate": [
+        "835697129869533e65f0e29511b113bcc4b8561983a097017ecb631901c8882e",
+        493
+      ],
+      "source_commit": "d9fc9029bb1d5915cf2a41407a5e252c2745549d",
+      "reason": "CPP #2146: add --pre-review mode (base-commit adoption, trusted checker + bundled instrument-census-check.py, credential scrubbing, --no-renames two-sided discovery, shared control support resolution, default-ref authority checks) to scripts/flow-finish-gate.sh and wire into flow/auto.md."
+    },
+    "flow-check/scripts/instrument-census-check.py": {
+      "baseline": null,
+      "candidate": [
+        "835697129869533e65f0e29511b113bcc4b8561983a097017ecb631901c8882e",
+        493
+      ],
+      "source_commit": "d9fc9029bb1d5915cf2a41407a5e252c2745549d",
+      "reason": "CPP #2146: add --pre-review mode (base-commit adoption, trusted checker + bundled instrument-census-check.py, credential scrubbing, --no-renames two-sided discovery, shared control support resolution, default-ref authority checks) to scripts/flow-finish-gate.sh and wire into flow/auto.md."
+    },
+    "flow-finish/scripts/instrument-census-check.py": {
+      "baseline": null,
+      "candidate": [
+        "835697129869533e65f0e29511b113bcc4b8561983a097017ecb631901c8882e",
+        493
+      ],
+      "source_commit": "d9fc9029bb1d5915cf2a41407a5e252c2745549d",
+      "reason": "CPP #2146: add --pre-review mode (base-commit adoption, trusted checker + bundled instrument-census-check.py, credential scrubbing, --no-renames two-sided discovery, shared control support resolution, default-ref authority checks) to scripts/flow-finish-gate.sh and wire into flow/auto.md."
+    },
+    "flow-merge/scripts/instrument-census-check.py": {
+      "baseline": null,
+      "candidate": [
+        "835697129869533e65f0e29511b113bcc4b8561983a097017ecb631901c8882e",
+        493
+      ],
+      "source_commit": "d9fc9029bb1d5915cf2a41407a5e252c2745549d",
+      "reason": "CPP #2146: add --pre-review mode (base-commit adoption, trusted checker + bundled instrument-census-check.py, credential scrubbing, --no-renames two-sided discovery, shared control support resolution, default-ref authority checks) to scripts/flow-finish-gate.sh and wire into flow/auto.md."
     }
   }
 }
