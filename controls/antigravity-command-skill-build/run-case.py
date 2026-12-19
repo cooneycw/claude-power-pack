@@ -1,9 +1,9 @@
-"""Real command inventory plus one injected change, through the real thin CLI (#2056).
+"""Real command inventory plus one injected change, through the real thin CLI (#2056, #2109).
 
-The source is this checkout's committed `.claude/` and `docs/` trees (the
-packaged commands' links resolve there), re-committed into a private repository
-so the gate's snapshot is clean. Each scenario asserts its precondition before
-the gate runs.
+The source is this checkout's committed `.claude/`, `docs/`, and `charters/`
+trees (the packaged commands' links resolve there), re-committed into a private
+repository so the gate's snapshot is clean. Each scenario asserts its
+precondition before the gate runs.
 """
 import json
 import os
@@ -14,7 +14,7 @@ import tarfile
 import tempfile
 from pathlib import Path
 
-PATHS = [".claude", "docs", "scripts/check-md-relative-links.py", "scripts/c4-mermaid.py"]
+PATHS = [".claude", "charters", "docs", "scripts/check-md-relative-links.py", "scripts/c4-mermaid.py"]
 
 
 def main():

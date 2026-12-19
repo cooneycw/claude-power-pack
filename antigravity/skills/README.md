@@ -19,13 +19,18 @@ Packaged:
 <!-- agy-packaged:begin -->
 - `/claude:ask` - `claude-ask`
 - `/claude:code_review` - `claude-code_review`
+- `/codex:ask` - `codex-ask`
 - `/codex:code_review` - `codex-code_review`
 - `/cpp:init` - `cpp-init`
 - `/cpp:update` - `cpp-update`
+- `/flow:auto` - `flow-auto`
 - `/flow:check` - `flow-check`
 - `/flow:cleanup` - `flow-cleanup`
 - `/flow:eli5` - `flow-eli5`
+- `/flow:finish` - `flow-finish`
 - `/flow:help` - `flow-help`
+- `/flow:merge` - `flow-merge`
+- `/flow:start` - `flow-start`
 - `/flow:status` - `flow-status`
 - `/flow:sync` - `flow-sync`
 - `/github:issue-close` - `github-issue-close`
@@ -39,9 +44,6 @@ Packaged:
 
 Not available in AGY, and why:
 
-- `/flow:auto`, `/flow:start`, `/flow:finish`, `/flow:merge` - the shared flow
-  helpers (preflight harness detection, worktree claims, plan-record run
-  identity) do not recognise an AGY session yet; #2115.
 - `/flow:register`, `/flow:wave` - wave registration and orchestration use
   SendMessage, Monitor, run_in_background and /clear. #2057 measured AGY peer
   messaging and background `run_command` wakeups, but no approved AGY mapping
@@ -50,10 +52,9 @@ Not available in AGY, and why:
   Claude-specific (hooks, native worktrees, the Claude helper install).
 - `/cpp:status` - inspects Claude hooks and settings, which an AGY session
   does not have.
-- `/codex:ask` - its procedure cannot yet attribute the answering model; #2117.
 - `/codex:auto`, `/codex:exec`, `/codex:status`, `/codex:help` - delegated
-  Codex execution commands remain Claude-side; only `/codex:code_review` is
-  packaged on AGY.
+  Codex execution commands remain Claude-side; only `/codex:ask` and
+  `/codex:code_review` are packaged on AGY.
 - Every other family - a later stage decides it; `agy`, `copilot`, `qwen` and
   `gemma` orchestrate other harnesses and are not AGY workflows.
 
