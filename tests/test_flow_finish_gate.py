@@ -5200,7 +5200,7 @@ def test_pre_review_real_checker_discovers_passes_fails_deletions_renames_and_sh
     (repo / "controls" / "delegated-plan-lanes").mkdir(parents=True)
     (repo / "controls" / "delegated-plan-lanes" / "run-case.py").write_text("# shared helper\n")
     alpha_manifest = json.loads((repo / "controls" / "alpha" / "control.json").read_text(encoding="utf-8"))
-    alpha_manifest["_shared_dep"] = "../delegated-plan-lanes/run-case.py"
+    alpha_manifest["_comment"] = ["uses ../delegated-plan-lanes/run-case.py"]
     (repo / "controls" / "alpha" / "control.json").write_text(json.dumps(alpha_manifest, indent=2) + "\n")
     (repo / "controls" / "delegated-nit-store-routing").mkdir(parents=True)
     (repo / "controls" / "delegated-nit-store-routing" / "cases.json").write_text("[]\n")
@@ -5580,7 +5580,8 @@ def test_auto_command_docs_require_pre_review_before_counter_model_review(tmp_pa
 
     fake_home = tmp_path / "agy-home"
     (fake_home / ".claude" / "scripts").mkdir(parents=True)
-    (fake_home / ".claude" / "scripts" / "flow-finish-gate.sh").symlink_to(SCRIPT)
+    for helper_name in ("flow-finish-gate.sh", "gate-lib.sh", "gate-tmp.sh", "coordination-admission.sh"):
+        (fake_home / ".claude" / "scripts" / helper_name).symlink_to(ROOT / "scripts" / helper_name)
     state_dir = fake_home / ".cache" / "cpp-agy-flow"
     state_dir.mkdir(parents=True)
     os.chmod(fake_home / ".cache", 0o700)
