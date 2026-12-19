@@ -637,19 +637,23 @@ is written voids it. Pick up a moved base with `git merge`.
    CM_RECEIPT=~/.claude/scripts/counter-model-receipt.py
    ```
 
-   **Before review, commit an implementation checkpoint (schema 5).** Stage
-   only the issue's owned changes, commit them, and review that committed
-   artifact. A fix touching only the plan record needs no re-review; the
-   writer records the move (#1862). See
-   [counter-model evidence](../../../docs/agents/counter-model-evidence.md).
-   A collector `CODEX_REVIEW: blocked` or missing artifact binding is a failed
-   precondition: correct what it names; retry. It is not a skip.
+   **Before review, commit a checkpoint (schema 5) and run pre-review gates (#2146).**
+   Stage owned changes and commit. Before Pass 1 and code-fix re-reviews
+   (skip only for plan-record-only edits, #1862), require `ok`/`warn` from:
 
-   **CPP qualification (#1958):** the Codex helper below qualifies once. Before
-   any alternate reviewer, run `~/.claude/scripts/codex-review-run.sh --qualify-only`
-   under the missing-helper rule. Non-CPP targets are no-ops. CPP BAD/UNKNOWN
-   blocks review; it never means reviewer-unavailable. `CI_SHAPE_TIER=image`
-   selects actual root/image qualification; local GOOD leaves root UNKNOWN.
+   ```bash
+   ~/.claude/scripts/flow-finish-gate.sh --pre-review
+   ```
+
+   See [counter-model evidence](../../../docs/agents/counter-model-evidence.md).
+   `CODEX_REVIEW: blocked` or missing binding is a failed precondition: fix
+   and retry, never skip.
+
+   **CPP qualification (#1958):** Codex qualifies once. Before alternate
+   reviewers, run `~/.claude/scripts/codex-review-run.sh --qualify-only`.
+   Non-CPP targets no-op; CPP BAD/UNKNOWN blocks review (never
+   reviewer-unavailable). `CI_SHAPE_TIER=image` runs root/image qualification;
+   local GOOD leaves root UNKNOWN.
 
    **Then probe the reviewer (issue #1015).** A review is skipped only when
    codex cannot run, or when the APPROVED plan is Tier 1, documentation-only,

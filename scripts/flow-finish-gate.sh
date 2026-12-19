@@ -36,6 +36,13 @@
 #   flow-finish-gate.sh --plan check --evidence flow-check
 #                                        # /flow:check: also keep a durable
 #                                        # execution record (issue #1366)
+#   flow-finish-gate.sh --pre-review     # run the 'finish' quality-gate plan
+#                                        # plus affected #: NEGATIVE-CONTROL:
+#                                        # checks BEFORE counter-model review
+#                                        # (skips receipt enrolment; mutually
+#                                        # exclusive with --enrolment-only,
+#                                        # --check-summary, --branch, and
+#                                        # non-'finish' --plan)
 #   flow-finish-gate.sh --enrolment-only [--branch NAME]
 #                                        # ONLY the counter-model enrolment check
 #                                        # (issue #1452): the CI pull_request step
@@ -296,6 +303,9 @@ gate_map ok=0 fail=1 usage=2 warn=3 skipped=4 undecidable=5
 COORDINATION_ORIGINAL_ARGS=("$@")
 PLAN="finish"
 MODE="gate"
+PRE_REVIEW=0
+CHECK_SUMMARY_GIVEN=0
+ENROLMENT_GIVEN=0
 EVIDENCE_SKILL=""
 CM_BRANCH_OVERRIDE=""
 CM_BRANCH_GIVEN=0
@@ -325,8 +335,9 @@ while [[ $# -gt 0 ]]; do
             shift 2
             ;;
         --evidence=*) EVIDENCE_SKILL="${1#--evidence=}"; shift ;;
-        --check-summary) MODE="check-summary"; shift ;;
-        --enrolment-only) MODE="enrolment"; shift ;;
+        --check-summary) MODE="check-summary"; CHECK_SUMMARY_GIVEN=1; shift ;;
+        --enrolment-only) MODE="enrolment"; ENROLMENT_GIVEN=1; shift ;;
+        --pre-review) PRE_REVIEW=1; shift ;;
         # The branch whose receipts count (issue #1452). CI checks out a detached
         # SHA, so the gate cannot read the branch from git there; Woodpecker names
         # the PR's source branch in $CI_COMMIT_SOURCE_BRANCH and the step passes it.
@@ -362,6 +373,12 @@ fi
 if [[ "$CM_BRANCH_GIVEN" -eq 1 && "$MODE" != "enrolment" ]]; then
     echo "flow-finish-gate: --branch is only meaningful with --enrolment-only" >&2
     gate_exit usage
+fi
+if [[ "$PRE_REVIEW" -eq 1 ]]; then
+    if [[ "$CHECK_SUMMARY_GIVEN" -eq 1 || "$ENROLMENT_GIVEN" -eq 1 || "$CM_BRANCH_GIVEN" -eq 1 || "$PLAN" != "finish" ]]; then
+        echo "flow-finish-gate: --pre-review cannot be combined with --enrolment-only, --check-summary, --branch, or a non-finish --plan" >&2
+        gate_exit usage
+    fi
 fi
 # Supervise one complete gate, including runner/fallback and any retries.
 # The continuation marker is scoped to this command's descendant environment;
@@ -638,12 +655,181 @@ CM_ENROLMENT_ENFORCE=0
 CM_ENROLMENT_STATE=unevaluated
 CM_ENROLMENT_LINE="unevaluated"
 
+pre_review_negative_controls_check() {
+    local root checker ctrl failed="" ran=""
+    local -a controls=()
+    root=$(git rev-parse --show-toplevel 2>/dev/null) || root="$PWD"
+    checker="$root/scripts/check-negative-controls.py"
+    if [[ ! -e "$checker" && ! -L "$checker" ]]; then
+        echo "FLOW_FINISH_GATE_PRE_REVIEW_CONTROLS: not-applicable (no scripts/check-negative-controls.py)"
+        return 0
+    fi
+    if [[ -L "$checker" || ! -f "$checker" ]]; then
+        echo "flow-finish-gate: unsafe scripts/check-negative-controls.py (symlink or non-regular file)" >&2
+        echo "FLOW_FINISH_GATE_PRE_REVIEW_CONTROLS: fail (unsafe checker)"
+        echo "FLOW_FINISH_GATE: fail (pre-review negative controls: unsafe scripts/check-negative-controls.py)"
+        gate_exit fail
+    fi
+    if ! command -v python3 >/dev/null 2>&1; then
+        echo "flow-finish-gate: python3 is required to run scripts/check-negative-controls.py in --pre-review mode" >&2
+        echo "FLOW_FINISH_GATE_PRE_REVIEW_CONTROLS: fail (python3 unavailable)"
+        echo "FLOW_FINISH_GATE: fail (pre-review negative controls: python3 unavailable)"
+        gate_exit fail
+    fi
+    local discovered
+    if ! discovered=$(python3 -I - "$root" <<'PYEOF'
+import pathlib
+import re
+import subprocess
+import sys
+
+root = pathlib.Path(sys.argv[1]).resolve()
+reg_re = re.compile(r"^#:?\s*NEGATIVE-CONTROL:\s*(?P<path>\S+)\s*$", re.MULTILINE)
+
+
+def git(*args: str) -> subprocess.CompletedProcess[bytes]:
+    return subprocess.run(
+        ["git", "-C", str(root), *args],
+        capture_output=True,
+        check=False,
+    )
+
+
+if git("rev-parse", "--is-inside-work-tree").returncode != 0:
+    print("not a git checkout", file=sys.stderr)
+    raise SystemExit(1)
+
+head_ok = git("rev-parse", "--verify", "--quiet", "HEAD^{commit}").returncode == 0
+cur_ref = git("symbolic-ref", "-q", "HEAD").stdout.decode("utf-8", "replace").strip()
+
+base_sha = ""
+found_default_ref = False
+if head_ok:
+    candidates: list[str] = []
+    cfg_ref = git("config", "--local", "--get", "counterModel.verifiedDefaultRef").stdout.decode("utf-8", "replace").strip()
+    if cfg_ref:
+        candidates.append(cfg_ref)
+    sym_ref = git("symbolic-ref", "-q", "refs/remotes/origin/HEAD").stdout.decode("utf-8", "replace").strip()
+    if sym_ref:
+        candidates.append(sym_ref)
+    candidates.extend([
+        "refs/remotes/origin/main",
+        "refs/remotes/origin/master",
+        "refs/heads/main",
+        "refs/heads/master",
+    ])
+    for ref in candidates:
+        if not ref or ref == cur_ref:
+            continue
+        if git("show-ref", "--verify", "--quiet", ref).returncode != 0:
+            continue
+        mb = git("merge-base", ref, "HEAD")
+        if mb.returncode == 0:
+            mb_sha = mb.stdout.decode("utf-8", "replace").strip()
+            if mb_sha:
+                base_sha = mb_sha
+                found_default_ref = True
+                break
+    if not found_default_ref:
+        parent = git("rev-parse", "--verify", "--quiet", "HEAD^^{commit}")
+        if parent.returncode == 0:
+            base_sha = parent.stdout.decode("utf-8", "replace").strip()
+
+changed: set[str] = set()
+
+
+def add_z(proc: subprocess.CompletedProcess[bytes]) -> None:
+    if proc.returncode != 0:
+        raise RuntimeError(proc.stderr.decode("utf-8", "replace").strip() or "git diff failed")
+    for raw in proc.stdout.split(b"\0"):
+        if raw:
+            changed.add(raw.decode("utf-8", "surrogateescape"))
+
+
+if head_ok:
+    if base_sha:
+        add_z(git("-c", "core.quotePath=false", "diff", "--name-only", "-z", base_sha, "HEAD"))
+    else:
+        add_z(git("-c", "core.quotePath=false", "ls-files", "-z"))
+    add_z(git("-c", "core.quotePath=false", "diff", "--name-only", "-z", "HEAD"))
+else:
+    add_z(git("-c", "core.quotePath=false", "diff", "--cached", "--name-only", "-z"))
+add_z(git("-c", "core.quotePath=false", "ls-files", "--others", "--exclude-standard", "-z"))
+
+controls: set[str] = set()
+for rel in sorted(changed):
+    parts = pathlib.PurePosixPath(rel).parts
+    if len(parts) >= 3 and parts[0] == "controls":
+        ctrl_name = parts[1]
+        if (root / "controls" / ctrl_name / "control.json").is_file():
+            controls.add(f"controls/{ctrl_name}")
+    in_scope = (
+        rel == "Makefile"
+        or (len(parts) >= 2 and parts[0] == "scripts")
+        or (len(parts) >= 2 and parts[0] == "lib" and rel.endswith(".py"))
+    )
+    if not in_scope:
+        continue
+    p = root / rel
+    if not p.exists() or p.is_symlink() or not p.is_file():
+        continue
+    try:
+        text = p.read_bytes().decode("utf-8", errors="replace")
+    except OSError as exc:
+        print(f"unreadable {rel}: {exc}", file=sys.stderr)
+        raise SystemExit(1)
+    for m in reg_re.finditer(text):
+        target_ctrl = m.group("path")
+        if not re.fullmatch(r"controls/[A-Za-z0-9._-]+", target_ctrl) or target_ctrl in ("controls/.", "controls/.."):
+            print(f"invalid NEGATIVE-CONTROL path in {rel}: {target_ctrl}", file=sys.stderr)
+            raise SystemExit(1)
+        controls.add(target_ctrl)
+
+for c in sorted(controls):
+    print(c)
+PYEOF
+    ); then
+        echo "flow-finish-gate: failed to discover affected negative controls in --pre-review mode" >&2
+        echo "FLOW_FINISH_GATE_PRE_REVIEW_CONTROLS: fail (discovery failed)"
+        echo "FLOW_FINISH_GATE: fail (pre-review negative controls: discovery failed)"
+        gate_exit fail
+    fi
+    while IFS= read -r ctrl; do
+        [[ -n "$ctrl" ]] || continue
+        controls+=("$ctrl")
+    done <<< "$discovered"
+    if [[ "${#controls[@]}" -eq 0 ]]; then
+        echo "FLOW_FINISH_GATE_PRE_REVIEW_CONTROLS: none"
+        return 0
+    fi
+    for ctrl in "${controls[@]}"; do
+        echo "flow-finish-gate: --pre-review running negative control '$ctrl'"
+        ran="${ran:+$ran }$ctrl"
+        if ! python3 -I "$checker" --root "$root" --strict --control "$ctrl"; then
+            failed="${failed:+$failed }$ctrl"
+        fi
+    done
+    if [[ -n "$failed" ]]; then
+        echo "FLOW_FINISH_GATE_PRE_REVIEW_CONTROLS: fail ($failed)"
+        echo "FLOW_FINISH_GATE: fail (pre-review negative controls: $failed)"
+        gate_exit fail
+    fi
+    echo "FLOW_FINISH_GATE_PRE_REVIEW_CONTROLS: ok ($ran)"
+}
+
 verdict() {
     # A PASS verdict may not be printed while enrolment is unsatisfied. `ok`,
     # every `warn (...)` and `skipped` all PROCEED to a commit and a PR, so all
     # three are pass verdicts for this purpose. `fail` is left alone: a run that
     # is already red does not need a second reason, and rewriting its verdict
     # would hide the failure the developer actually has to fix.
+    if [[ "$PRE_REVIEW" -eq 1 ]]; then
+        case "$1" in
+            ok|warn*|skipped)
+                pre_review_negative_controls_check
+                ;;
+        esac
+    fi
     if [[ "$CM_ENROLMENT_ENFORCE" -eq 1 ]]; then
         case "$1" in
             ok|warn*|skipped)
@@ -809,6 +995,11 @@ cm_enrolment_evaluate() {
     # No receipt is read here. All enrolled-repository decisions are Python's.
     root=$(git rev-parse --show-toplevel 2>/dev/null) || root="$PWD"
     receipts="$root/docs/measurements/counter-model"
+    if [[ -L "$receipts" && ! -d "$receipts" ]]; then
+        CM_ENROLMENT_STATE=unknown
+        CM_ENROLMENT_LINE="unknown: the counter-model receipts path is a dangling symlink"
+        return
+    fi
     if [[ ! -d "$receipts" ]]; then
         CM_ENROLMENT_STATE=not-enrolled
         CM_ENROLMENT_LINE="not-enrolled: this repository carries no counter-model receipts directory"
@@ -887,6 +1078,9 @@ fi
 if [[ "$PLAN" == "check" && "$MODE" != "enrolment" ]]; then
     CM_ENROLMENT_STATE=not-applicable
     CM_ENROLMENT_LINE="not-applicable: plan 'check' (/flow:check) produces no PR, so there is nothing to enrol"
+elif [[ "$PRE_REVIEW" -eq 1 ]]; then
+    CM_ENROLMENT_STATE=not-applicable
+    CM_ENROLMENT_LINE="not-applicable: --pre-review runs deterministic gates before counter-model review"
 else
     cm_enrolment_evaluate
     CM_ENROLMENT_ENFORCE=1

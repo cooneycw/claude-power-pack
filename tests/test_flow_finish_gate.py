@@ -4968,3 +4968,189 @@ def test_runner_warning_counts_ids_not_words(tmp_path: Path) -> None:
     assert proc.returncode == 3
     assert "RERUN_PASSED: tests/a.py::t[hello world] tests/a.py::t1" in proc.stdout
     assert "WARNING: 2 test(s) FAILED on the first attempt" in proc.stdout
+
+
+# --- issue #2146: deterministic --pre-review gate ---------------------------
+
+
+def _init_pre_review_repo(base: Path) -> Path:
+    repo = base / "repo"
+    repo.mkdir()
+    git_env = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t",
+               "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"}
+    subprocess.run(["git", "init", "-q", "-b", "main"], cwd=repo, env=git_env, check=True)
+    subprocess.run(["git", "config", "commit.gpgsign", "false"], cwd=repo, env=git_env, check=True)
+    (repo / "Makefile").write_text("lint:\n\t@true\ntest:\n\t@true\ntypecheck:\n\t@true\nverify:\n\t@true\n")
+    (repo / "docs" / "measurements" / "counter-model").mkdir(parents=True)
+    (repo / "docs" / "measurements" / "counter-model" / ".keep").write_text("")
+    subprocess.run(["git", "add", "-A"], cwd=repo, env=git_env, check=True)
+    subprocess.run(["git", "commit", "-qm", "base"], cwd=repo, env=git_env, check=True)
+    subprocess.run(["git", "update-ref", "refs/remotes/origin/main", "HEAD"], cwd=repo, env=git_env, check=True)
+    return repo
+
+
+@requires_bash
+@requires_git
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["--pre-review", "--enrolment-only"],
+        ["--enrolment-only", "--pre-review"],
+        ["--pre-review", "--check-summary"],
+        ["--check-summary", "--pre-review"],
+        ["--pre-review", "--plan", "check"],
+        ["--pre-review", "--plan=check"],
+        ["--pre-review", "--branch", "main"],
+    ],
+)
+def test_pre_review_refuses_incompatible_mode_combinations(tmp_path: Path, args: list[str]) -> None:
+    repo = _init_pre_review_repo(tmp_path)
+    env = _gate_env()
+    env["FLOW_GATE_CPP_DIR"] = ""
+    res = subprocess.run(["bash", str(SCRIPT), *args], cwd=repo, env=env, capture_output=True, text=True)
+    assert res.returncode == 2, res.stdout + res.stderr
+    assert "--pre-review" in res.stderr or "--branch" in res.stderr
+
+
+@requires_bash
+@requires_git
+def test_pre_review_runs_finish_plan_without_receipt_while_bare_gate_still_enforces(tmp_path: Path) -> None:
+    repo = _init_pre_review_repo(tmp_path)
+    env = _gate_env()
+    env["FLOW_GATE_CPP_DIR"] = ""
+    env["CM_RECEIPT_HELPER"] = str(ROOT / "scripts" / "counter-model-receipt.py")
+
+    pre = subprocess.run(["bash", str(SCRIPT), "--pre-review"], cwd=repo, env=env, capture_output=True, text=True)
+    assert pre.returncode == 0, pre.stdout + pre.stderr
+    assert (
+        "FLOW_FINISH_GATE_COUNTER_MODEL: not-applicable: "
+        "--pre-review runs deterministic gates before counter-model review"
+    ) in pre.stdout
+    assert "make verify" in pre.stdout
+    assert _verdict(pre) == "FLOW_FINISH_GATE: ok"
+
+    bare = subprocess.run(["bash", str(SCRIPT)], cwd=repo, env=env, capture_output=True, text=True)
+    assert bare.returncode == 1, bare.stdout + bare.stderr
+    assert _verdict(bare) == "FLOW_FINISH_GATE: fail (counter-model line missing)"
+
+
+@requires_bash
+@requires_git
+def test_pre_review_discovers_and_runs_affected_controls_and_fails_closed(tmp_path: Path) -> None:
+    repo = _init_pre_review_repo(tmp_path)
+    git_env = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t",
+               "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"}
+    invoked_log = tmp_path / "invoked-controls.txt"
+    (repo / "scripts").mkdir()
+    (repo / "controls" / "ctrl-unrelated").mkdir(parents=True)
+    (repo / "controls" / "ctrl-unrelated" / "control.json").write_text("{}\n")
+    (repo / "scripts" / "unrelated.sh").write_text("#: NEGATIVE-CONTROL: controls/ctrl-unrelated\n")
+    (repo / "scripts" / "check-negative-controls.py").write_text(
+        "#!/usr/bin/env python3\n"
+        "import os, pathlib, sys\n"
+        "idx = sys.argv.index('--control') + 1\n"
+        "ctrl = sys.argv[idx]\n"
+        "log = pathlib.Path(os.environ['TEST_CTRL_LOG'])\n"
+        "with log.open('a', encoding='utf-8') as fh:\n"
+        "    fh.write(ctrl + '\\n')\n"
+        "if os.environ.get('TEST_FAIL_CTRL') == ctrl:\n"
+        "    raise SystemExit(1)\n"
+    )
+    subprocess.run(["git", "add", "-A"], cwd=repo, env=git_env, check=True)
+    subprocess.run(["git", "commit", "-qm", "add unrelated gate and stub checker"], cwd=repo, env=git_env, check=True)
+    subprocess.run(["git", "update-ref", "refs/remotes/origin/main", "HEAD"], cwd=repo, env=git_env, check=True)
+
+    # Branch at origin/main with 0 branch commits + dirty edit: must NOT pull in HEAD^'s ctrl-unrelated!
+    subprocess.run(["git", "checkout", "-qb", "issue-2146-test"], cwd=repo, env=git_env, check=True)
+    (repo / "scripts" / "dirty.sh").write_text("#: NEGATIVE-CONTROL: controls/ctrl-dirty\n")
+    env = _gate_env()
+    env["FLOW_GATE_CPP_DIR"] = ""
+    env["TEST_CTRL_LOG"] = str(invoked_log)
+
+    r_dirty = subprocess.run(["bash", str(SCRIPT), "--pre-review"], cwd=repo, env=env, capture_output=True, text=True)
+    assert r_dirty.returncode == 0, r_dirty.stdout + r_dirty.stderr
+    assert invoked_log.read_text().splitlines() == ["controls/ctrl-dirty"]
+    assert "FLOW_FINISH_GATE_PRE_REVIEW_CONTROLS: ok (controls/ctrl-dirty)" in r_dirty.stdout
+    (repo / "scripts" / "dirty.sh").unlink()
+
+    # Committed branch edits: scripts marker + controls/<name>/ dir + out-of-scope test decoy.
+    (repo / "scripts" / "a.sh").write_text("#!/usr/bin/env bash\n#: NEGATIVE-CONTROL: controls/ctrl-alpha\n")
+    (repo / "controls" / "ctrl-beta").mkdir(parents=True)
+    (repo / "controls" / "ctrl-beta" / "control.json").write_text("{}\n")
+    (repo / "controls" / "ctrl-beta" / "case.txt").write_text("x\n")
+    (repo / "tests").mkdir()
+    (repo / "tests" / "test_decoy.py").write_text("#: NEGATIVE-CONTROL: controls/decoy-from-test\n")
+    subprocess.run(["git", "add", "-A"], cwd=repo, env=git_env, check=True)
+    subprocess.run(["git", "commit", "-qm", "feature edits"], cwd=repo, env=git_env, check=True)
+
+    invoked_log.unlink()
+    r_ok = subprocess.run(["bash", str(SCRIPT), "--pre-review"], cwd=repo, env=env, capture_output=True, text=True)
+    assert r_ok.returncode == 0, r_ok.stdout + r_ok.stderr
+    assert invoked_log.read_text().splitlines() == ["controls/ctrl-alpha", "controls/ctrl-beta"]
+    assert "FLOW_FINISH_GATE_PRE_REVIEW_CONTROLS: ok (controls/ctrl-alpha controls/ctrl-beta)" in r_ok.stdout
+    assert _verdict(r_ok) == "FLOW_FINISH_GATE: ok"
+
+    # Failing affected control MUST fail closed with exit 1!
+    invoked_log.unlink()
+    r_fail = subprocess.run(
+        ["bash", str(SCRIPT), "--pre-review"],
+        cwd=repo,
+        env={**env, "TEST_FAIL_CTRL": "controls/ctrl-alpha"},
+        capture_output=True,
+        text=True,
+    )
+    assert r_fail.returncode == 1, r_fail.stdout + r_fail.stderr
+    assert "FLOW_FINISH_GATE_PRE_REVIEW_CONTROLS: fail (controls/ctrl-alpha)" in r_fail.stdout
+    assert _verdict(r_fail) == "FLOW_FINISH_GATE: fail (pre-review negative controls: controls/ctrl-alpha)"
+
+    # Option-injection marker in scripts/ MUST fail closed during discovery!
+    (repo / "scripts" / "a.sh").write_text("#!/usr/bin/env bash\n#: NEGATIVE-CONTROL: --allow-unavailable\n")
+    r_bad_marker = subprocess.run(
+        ["bash", str(SCRIPT), "--pre-review"], cwd=repo, env=env, capture_output=True, text=True
+    )
+    assert r_bad_marker.returncode == 1, r_bad_marker.stdout + r_bad_marker.stderr
+    assert _verdict(r_bad_marker) == "FLOW_FINISH_GATE: fail (pre-review negative controls: discovery failed)"
+
+
+@requires_bash
+@requires_git
+def test_dangling_receipt_dir_symlink_fails_closed_in_bare_and_enrolment_only(tmp_path: Path) -> None:
+    repo = tmp_path / "dangling"
+    repo.mkdir()
+    git_env = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t",
+               "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"}
+    subprocess.run(["git", "init", "-q", "-b", "main"], cwd=repo, env=git_env, check=True)
+    subprocess.run(["git", "config", "commit.gpgsign", "false"], cwd=repo, env=git_env, check=True)
+    (repo / "docs" / "measurements").mkdir(parents=True)
+    (repo / "docs" / "measurements" / "counter-model").symlink_to("/nonexistent-receipt-dir")
+    subprocess.run(["git", "add", "-A"], cwd=repo, env=git_env, check=True)
+    subprocess.run(["git", "commit", "-qm", "dangling"], cwd=repo, env=git_env, check=True)
+
+    env = _gate_env()
+    env["FLOW_GATE_CPP_DIR"] = ""
+    env["CM_RECEIPT_HELPER"] = str(ROOT / "scripts" / "counter-model-receipt.py")
+    bare = subprocess.run(["bash", str(SCRIPT)], cwd=repo, env=env, capture_output=True, text=True)
+    assert bare.returncode == 1, bare.stdout + bare.stderr
+    assert _verdict(bare) == "FLOW_FINISH_GATE: fail (counter-model line unknown)"
+
+    enrol = subprocess.run(["bash", str(SCRIPT), "--enrolment-only"], cwd=repo, env=env, capture_output=True, text=True)
+    assert enrol.returncode == 1, enrol.stdout + enrol.stderr
+    assert _verdict(enrol) == "FLOW_FINISH_GATE: fail (counter-model line unknown)"
+
+
+def test_auto_command_docs_require_pre_review_before_counter_model_review() -> None:
+    for rel, review_marker in (
+        (".claude/commands/flow/auto.md", "codex-review-run.sh --base"),
+        (".claude/commands/codex/auto.md", "git rev-parse HEAD"),
+        (".claude/commands/qwen/auto.md", "git rev-parse HEAD"),
+        (".claude/commands/gemma/auto.md", "git rev-parse HEAD"),
+        (".claude/commands/copilot/auto.md", "git rev-parse HEAD"),
+        (".claude/commands/agy/auto.md", "counter-model-receipt.py review-tree"),
+        ("antigravity/skills/flow-auto/SKILL.md", "codex-review-run.sh --base"),
+    ):
+        text = (ROOT / rel).read_text(encoding="utf-8")
+        step5 = text.split("### Step 5:", 1)[1]
+        pre_idx = step5.index("flow-finish-gate.sh --pre-review")
+        rev_idx = step5.index(review_marker)
+        assert pre_idx < rev_idx, f"{rel}: --pre-review must appear before {review_marker!r}"
+

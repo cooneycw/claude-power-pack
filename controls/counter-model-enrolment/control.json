@@ -141,6 +141,24 @@
       "input": "cases/bad-delegated-old-shape-without-scope",
       "expect": "BAD",
       "why": "A legacy delegated marker cannot excuse a branch receipt without scope or review capture."
+    },
+    {
+      "name": "good-pre-review-not-enforced",
+      "input": "cases/good-pre-review-not-enforced",
+      "expect": "GOOD",
+      "why": "--pre-review runs deterministic finish gates before counter-model review, so missing receipts are not yet enforced (#2146)."
+    },
+    {
+      "name": "bad-pre-review-failing-control",
+      "input": "cases/bad-pre-review-failing-control",
+      "expect": "BAD",
+      "why": "--pre-review must fail closed when an affected #: NEGATIVE-CONTROL: fails under check-negative-controls.py (#2146)."
+    },
+    {
+      "name": "bad-dangling-receipt-dir-symlink",
+      "input": "cases/bad-dangling-receipt-dir-symlink",
+      "expect": "BAD",
+      "why": "A dangling docs/measurements/counter-model symlink must fail closed as unknown rather than short-circuiting as not-enrolled."
     }
   ],
   "anchors": [

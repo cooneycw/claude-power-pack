@@ -1028,14 +1028,15 @@ echo "DELEGATED_PRODUCT_CHANGE: ok - product changes exist"
 
 Evidence-only runs STOP; staged/untracked product files count.
 
-1. **Commit the implementation checkpoint, then bind the review artifact.**
-   Stage only this issue's owned changes and commit them before reviewing. A
-   receipt-bound review identifies a commit, so uncommitted work cannot stand
-   in for its final artifact. If review fixes change it, commit and review the
-   new checkpoint before writing the receipt.
+1. **Commit the implementation checkpoint, run pre-review gates (#2146), then bind review.**
+   Commit owned changes; before Pass 1 and code-fix re-reviews (skip
+   plan-record-only edits), require `ok`/`warn` from:
 
-   In this reviewing Claude session, execute this exact command as a separate
-   Bash tool call BEFORE inspecting the change:
+   ```bash
+   ~/.claude/scripts/flow-finish-gate.sh --pre-review
+   ```
+
+   In this reviewing Claude session, run as a separate Bash call BEFORE inspecting:
 
    ```bash
    git rev-parse HEAD

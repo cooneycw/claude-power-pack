@@ -58,10 +58,13 @@ Execute the approved plan in the worktree via the Step 1 evidence route:
 
 ### Step 5: Counter-Model Review, Receipt, Compliance, and Finish Gate
 
-Fail closed if any review-tree snapshot, receipt write, validation, or
-enrolment check fails:
+Fail closed if any gate, review-tree, receipt, validation, or enrolment check fails:
 
-1. **Snapshot review tree before independent review (run inside the worktree):**
+0. **Run deterministic pre-review gates (#2146)** before Pass 1 and code-fix re-reviews (skip plan-record-only edits), requiring `ok`/`warn`:
+   ```bash
+   ~/.claude/scripts/flow-finish-gate.sh --pre-review
+   ```
+1. **Snapshot review tree before independent review (in worktree):**
    ```bash
    GIT_DIR="$(git rev-parse --git-dir)" || exit 1
    RT_DIR="$(mktemp -d "${TMPDIR:-/tmp}/agy-review-tree-XXXXXX")" || exit 1
@@ -70,11 +73,8 @@ enrolment check fails:
    python3 ~/.claude/scripts/counter-model-receipt.py review-tree \
        --output "$RT_DIR/before.json" || exit $?
    ```
-   (If using `/codex:code_review`, retain the before/after review-tree files it emits.)
-2. **Run independent counter-model review** on the committed branch (a different
-   model family, e.g. `/codex:code_review origin/main`), retaining the reviewer's
-   session/rollout/transcript evidence and ensuring the reviewer verifies exact
-   `git rev-parse HEAD`.
+   (Retain before/after review-tree files if using `/codex:code_review`.)
+2. **Run independent counter-model review** on the committed branch (e.g. `/codex:code_review origin/main`), retaining session/rollout/transcript evidence and exact `git rev-parse HEAD` verification.
 3. **Snapshot review tree after review (fresh shell inside the worktree):**
    ```bash
    GIT_DIR="$(git rev-parse --git-dir)" || exit 1

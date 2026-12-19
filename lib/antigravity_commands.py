@@ -1019,6 +1019,15 @@ _FLOW_AUTO_AGY_REPLACEMENTS: tuple[tuple[str, str], ...] = (
         "   Retain measurement, proxy and policy qualifications.",
     ),
     (
+        "   ```bash\n"
+        "   ~/.claude/scripts/flow-finish-gate.sh --pre-review\n"
+        "   ```",
+        "   ```bash\n"
+        f"{_flow_enter_wt(3)}\n"
+        "   ~/.claude/scripts/flow-finish-gate.sh --pre-review\n"
+        "   ```",
+    ),
+    (
         "2. **Quality gates** - ONE audited helper, `scripts/flow-finish-gate.sh`,\n"
         "   owns the runner invocation and its Makefile fallback\n"
         "   (`make lint`/`test`/`typecheck`/`verify`). Invoke it BARE:\n\n"
