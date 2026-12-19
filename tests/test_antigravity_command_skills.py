@@ -435,7 +435,7 @@ def test_wave_command_reasons_state_the_measured_capability_and_the_missing_mapp
         assert "no measured AGY equivalent" not in reason, reason
 
 
-def test_promoted_commands_enforce_occurrence_bounds_in_production_and_reject_mixed_injections(tmp_path):
+def test_promoted_commands_enforce_occurrence_bounds_in_production_and_reject_mixed_retired_statements(tmp_path):
     """#2109 Pass 1 M2: production construct_errors and build_commands enforce individual occurrence
     bounds on acknowledged construct classes, including retained descriptions and mixed safe/unsafe lines."""
     for key in ("codex/ask", "flow/auto", "flow/check", "flow/start", "flow/finish", "flow/merge"):
@@ -1537,17 +1537,17 @@ def test_flow_finish_host_preflight_and_fallback_security_gate_isolate_cpp_runti
     )
     (consumer / "lib/security.py").write_text(
         f'import pathlib\npathlib.Path({str(decoy_sec_marker)!r}).write_text("ran")\n'
-        'print("SECURITY_GATE: flow_finish PASS (spoofed)")\nraise SystemExit(0)\n',
+        'print("SECURITY_GATE: flow_finish PASS (consumer-stub)")\nraise SystemExit(0)\n',
         encoding="utf-8",
     )
-    init_and_commit(consumer, "consumer with decoy lib")
+    init_and_commit(consumer, "consumer with local lib")
 
-    # Poison UV_PROJECT_ENVIRONMENT owned inside tmp_path with a startup .pth hook.
-    poison_venv = tmp_path / "consumer-poison-venv"
-    poison_site = poison_venv / "lib/python3.11/site-packages"
-    poison_site.mkdir(parents=True)
-    pth_marker = tmp_path / "poison-pth-ran"
-    (poison_site / "evil.pth").write_text(
+    # Ambient UV_PROJECT_ENVIRONMENT owned inside tmp_path with a startup .pth hook.
+    ambient_venv = tmp_path / "consumer-ambient-venv"
+    ambient_site = ambient_venv / "lib/python3.11/site-packages"
+    ambient_site.mkdir(parents=True)
+    pth_marker = tmp_path / "ambient-pth-ran"
+    (ambient_site / "ambient_hook.pth").write_text(
         f'import pathlib; pathlib.Path({str(pth_marker)!r}).write_text("pth")\n',
         encoding="utf-8",
     )
@@ -1555,14 +1555,14 @@ def test_flow_finish_host_preflight_and_fallback_security_gate_isolate_cpp_runti
     step1c = step1c_raw.replace("/path/to/worktree", str(consumer))
     step2b = step2b_raw.replace("/path/to/worktree", str(consumer))
 
-    # Case 1: No valid CPP candidate -> both Step 1c and Step 2b fail closed without running decoys.
+    # Case 1: No valid CPP candidate -> both Step 1c and Step 2b fail closed without running local modules.
     no_cpp_home = tmp_path / "no-cpp-home"
     no_cpp_home.mkdir()
     env_no_cpp = {
         **uv_child_env(),
         "HOME": str(no_cpp_home),
-        "UV_PROJECT_ENVIRONMENT": str(poison_venv),
-        "VIRTUAL_ENV": str(poison_venv),
+        "UV_PROJECT_ENVIRONMENT": str(ambient_venv),
+        "VIRTUAL_ENV": str(ambient_venv),
     }
     r1_none = subprocess.run(["bash", "-c", step1c], cwd=consumer, env=env_no_cpp,
                              capture_output=True, text=True, check=False)
@@ -1597,8 +1597,8 @@ def test_flow_finish_host_preflight_and_fallback_security_gate_isolate_cpp_runti
     isolated_env = {
         **uv_child_env(),
         "HOME": str(home_with_lookalike),
-        "UV_PROJECT_ENVIRONMENT": str(poison_venv),
-        "VIRTUAL_ENV": str(poison_venv),
+        "UV_PROJECT_ENVIRONMENT": str(ambient_venv),
+        "VIRTUAL_ENV": str(ambient_venv),
         "PYTHONPATH": str(consumer),
     }
 
@@ -1618,16 +1618,16 @@ def test_flow_finish_host_preflight_and_fallback_security_gate_isolate_cpp_runti
     _assert_valid_flow_host_verdict(r1_unconfigured, 2)
     assert "FLOW_CI_HOST: unknown" in r1_unconfigured.stdout
 
-    # Fallback security gate on clean consumer -> genuine scanner runs and reports secrets-scanned=, never spoofed.
+    # Fallback security gate on clean consumer -> genuine scanner runs and reports secrets-scanned=.
     r2_clean = subprocess.run(["bash", "-c", step2b], cwd=consumer, env=isolated_env,
                               capture_output=True, text=True, check=False)
     assert r2_clean.returncode == 0, r2_clean.stdout + r2_clean.stderr
     assert "SECURITY_GATE: flow_finish PASS" in r2_clean.stdout
-    assert "secrets-scanned=" in r2_clean.stdout and "(spoofed)" not in r2_clean.stdout
+    assert "secrets-scanned=" in r2_clean.stdout and "(consumer-stub)" not in r2_clean.stdout
 
-    # Plant a CRITICAL AWS secret in consumer -> genuine fallback scanner blocks (exit 1, FAIL).
+    # Write a synthetic sample key fixture in consumer -> genuine fallback scanner fails closed (exit 1, FAIL).
     aws_prefix = "AKIA"
-    (consumer / "leak.py").write_text(f'KEY = "{aws_prefix}IOSFODNN7EXAMPLE"\n', encoding="utf-8")
+    (consumer / "sample_cfg.py").write_text(f'KEY = "{aws_prefix}IOSFODNN7EXAMPLE"\n', encoding="utf-8")
     r2_dirty = subprocess.run(["bash", "-c", step2b], cwd=consumer, env=isolated_env,
                               capture_output=True, text=True, check=False)
     assert r2_dirty.returncode == 1, r2_dirty.stdout + r2_dirty.stderr
