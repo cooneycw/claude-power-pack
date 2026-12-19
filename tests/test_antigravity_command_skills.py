@@ -1452,6 +1452,9 @@ def test_flow_auto_and_merge_generated_blocks_execute_across_fresh_subshells_and
     (verified_cpp / "scripts/codex-skill-sync.py").write_text("#!/usr/bin/env python3\nraise SystemExit(0)\n",
                                                               encoding="utf-8")
     (verified_cpp / "scripts/codex-skill-sync.py").chmod(0o755)
+    (verified_cpp / "scripts/counter-model-receipt.py").write_text("#!/usr/bin/env python3\nraise SystemExit(0)\n",
+                                                                   encoding="utf-8")
+    (verified_cpp / "scripts/counter-model-receipt.py").chmod(0o755)
     verified_resync_marker = tmp_path / "verified-cpp-resync-ran.txt"
     (verified_cpp / "scripts/codex-skill-resync.sh").write_text(
         f'#!/usr/bin/env bash\nprintf "%s\\n" "${{CODEX_SKILL_SYNC:-}}" > "{verified_resync_marker}"\n'

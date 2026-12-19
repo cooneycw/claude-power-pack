@@ -937,6 +937,12 @@ _FLOW_AUTO_AGY_REPLACEMENTS: tuple[tuple[str, str], ...] = (
         "   ```",
     ),
     (
+        "   python3 ~/.claude/scripts/counter-model-receipt.py prepare-default-ref --fetch",
+        '   CM_RECEIPT=""\n'
+        + "\n".join(f"   {line}" for line in _CM_RECEIPT_FALLBACK_RESOLVE.splitlines())
+        + '\n   python3 -I "$CM_RECEIPT" prepare-default-ref --fetch',
+    ),
+    (
         "   ```bash\n"
         "   ~/.claude/scripts/flow-worktree-claim.sh release /path/to/worktree\n"
         "   ```",
@@ -1550,6 +1556,12 @@ _FLOW_MERGE_AGY_REPLACEMENTS: tuple[tuple[str, str], ...] = (
         "python3 -I -c 'import json,sys; d=json.loads(sys.argv[1]); "
         'print(d.get("title","")); print(d.get("body",""))\' "$PR_META"\n'
         "```",
+    ),
+    (
+        "python3 ~/.claude/scripts/counter-model-receipt.py prepare-default-ref --fetch",
+        'CM_RECEIPT=""\n'
+        + _CM_RECEIPT_FALLBACK_RESOLVE
+        + '\npython3 -I "$CM_RECEIPT" prepare-default-ref --fetch',
     ),
     (
         "```bash\n"
