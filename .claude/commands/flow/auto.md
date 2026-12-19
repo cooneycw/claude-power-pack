@@ -638,18 +638,17 @@ is written voids it. Pick up a moved base with `git merge`.
    ```
 
    **Before review, commit a checkpoint (schema 5) and run pre-review gates (#2146).**
-   Stage owned changes and commit (if the gate needs a pushed head, #1706,
-   push first). Before Pass 1 and code-fix re-reviews (skip plan-record-only
-   edits, #1862), run:
+   Commit owned changes (push first if gate needs pushed head, #1706; refresh
+   stale `prepare-default-ref --fetch` if `origin` exists). Before Pass 1 and
+   code-fix re-reviews (skip plan-record-only edits, #1862):
 
    ```bash
    ~/.claude/scripts/flow-finish-gate.sh --pre-review
    ```
 
-   Proceed on `ok`/`warn` (or warn-and-proceed on `skipped`/exit 4 if no gates
-   exist); on `fail` or with no `FLOW_FINISH_GATE:` verdict line, the gate did
-   not run: **STOP**.
-   See [counter-model evidence](../../../docs/agents/counter-model-evidence.md).
+   Proceed on `ok`/`warn` (warn-and-proceed on `skipped`/exit 4 if no gates);
+   on `fail` or with no `FLOW_FINISH_GATE:` verdict line, the gate did not run:
+   **STOP**. See [counter-model evidence](../../../docs/agents/counter-model-evidence.md).
    `CODEX_REVIEW: blocked` or missing binding: fix and retry, never skip.
 
    **CPP qualification (#1958):** Codex qualifies once. Before alternate

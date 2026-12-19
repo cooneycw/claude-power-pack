@@ -657,53 +657,18 @@ CM_ENROLMENT_STATE=unevaluated
 CM_ENROLMENT_LINE="unevaluated"
 
 pre_review_negative_controls_check() {
-    local root checker="" cand ctrl failed="" ran="" base_note="" line
+    local root checker="" cand ctrl failed="" ran="" base_note="" adopted="0" line
     local -a controls=()
     root=$(git rev-parse --show-toplevel 2>/dev/null) || root="$PWD"
-    if [[ -L "$root/controls" ]]; then
-        echo "flow-finish-gate: unsafe controls directory symlink in target repository" >&2
-        echo "FLOW_FINISH_GATE_PRE_REVIEW_CONTROLS: fail (unsafe controls path)"
-        echo "FLOW_FINISH_GATE: fail (pre-review negative controls: unsafe controls path)"
-        gate_exit fail
-    fi
-    if [[ ! -d "$root/controls" ]]; then
-        echo "FLOW_FINISH_GATE_PRE_REVIEW_CONTROLS: not-applicable (repository has not adopted CPP negative controls)"
-        return 0
-    fi
-    if [[ -L "$root/controls/census.md" || -L "$root/docs/decisions/0008-instrument-negative-control-bound.md" ]]; then
-        echo "flow-finish-gate: unsafe negative-control adoption manifest symlink" >&2
-        echo "FLOW_FINISH_GATE_PRE_REVIEW_CONTROLS: fail (unsafe adoption manifest)"
-        echo "FLOW_FINISH_GATE: fail (pre-review negative controls: unsafe adoption manifest)"
-        gate_exit fail
-    fi
-    if [[ ! -f "$root/controls/census.md" && ! -f "$root/docs/decisions/0008-instrument-negative-control-bound.md" ]]; then
-        echo "FLOW_FINISH_GATE_PRE_REVIEW_CONTROLS: not-applicable (repository has not adopted CPP negative controls)"
-        return 0
-    fi
     if ! command -v python3 >/dev/null 2>&1; then
-        echo "flow-finish-gate: python3 is required to run CPP negative controls in --pre-review mode" >&2
-        echo "FLOW_FINISH_GATE_PRE_REVIEW_CONTROLS: fail (python3 unavailable)"
-        echo "FLOW_FINISH_GATE: fail (pre-review negative controls: python3 unavailable)"
-        gate_exit fail
-    fi
-    # Resolve the checker ONLY from a trusted CPP installation (never from the
-    # consumer target repository's own scripts/ tree).
-    local _gate_real_dir=""
-    _gate_real_dir=$(python3 -I -c 'import os,sys; print(os.path.dirname(os.path.realpath(sys.argv[1])))' "${BASH_SOURCE[0]}" 2>/dev/null) || _gate_real_dir="$_gate_lib_dir"
-    for cand in \
-        "${_gate_real_dir:+$_gate_real_dir/check-negative-controls.py}" \
-        "${CLAUDE_PLUGIN_ROOT:+$CLAUDE_PLUGIN_ROOT/scripts/check-negative-controls.py}" \
-        "${CPP_DIR:+$CPP_DIR/scripts/check-negative-controls.py}"; do
-        if [[ -n "$cand" && -f "$cand" && ! -L "$cand" ]]; then
-            checker="$cand"
-            break
+        if [[ -e "$root/controls/census.md" || -e "$root/docs/decisions/0008-instrument-negative-control-bound.md" ]]; then
+            echo "flow-finish-gate: python3 is required to run CPP negative controls in --pre-review mode" >&2
+            echo "FLOW_FINISH_GATE_PRE_REVIEW_CONTROLS: fail (python3 unavailable)"
+            echo "FLOW_FINISH_GATE: fail (pre-review negative controls: python3 unavailable)"
+            gate_exit fail
         fi
-    done
-    if [[ -z "$checker" ]]; then
-        echo "flow-finish-gate: repository adopts CPP negative controls, but no trusted check-negative-controls.py is available" >&2
-        echo "FLOW_FINISH_GATE_PRE_REVIEW_CONTROLS: fail (trusted checker unavailable)"
-        echo "FLOW_FINISH_GATE: fail (pre-review negative controls: trusted checker unavailable)"
-        gate_exit fail
+        echo "FLOW_FINISH_GATE_PRE_REVIEW_CONTROLS: not-applicable (python3 unavailable and no adoption manifest)"
+        return 0
     fi
     local discovered
     if ! discovered=$(python3 -I - "$root" <<'PYEOF'
@@ -714,6 +679,7 @@ import sys
 
 root = pathlib.Path(sys.argv[1]).resolve()
 reg_re = re.compile(r"^#:?\s*NEGATIVE-CONTROL:\s*(?P<path>\S+)\s*$", re.MULTILINE)
+ctrl_re = re.compile(r"^controls/[A-Za-z0-9._-]+$")
 
 
 def git(*args: str) -> subprocess.CompletedProcess[bytes]:
@@ -724,92 +690,166 @@ def git(*args: str) -> subprocess.CompletedProcess[bytes]:
     )
 
 
+def git_offline(*args: str) -> subprocess.CompletedProcess[bytes]:
+    return subprocess.run(
+        ["git", "-c", "protocol.allow=never", "-C", str(root), *args],
+        capture_output=True,
+        check=False,
+    )
+
+
 def extract_markers(text: str, label: str) -> set[str]:
     found: set[str] = set()
     for m in reg_re.finditer(text):
         target_ctrl = m.group("path")
-        if not re.fullmatch(r"controls/[A-Za-z0-9._-]+", target_ctrl) or target_ctrl in ("controls/.", "controls/.."):
+        if not ctrl_re.fullmatch(target_ctrl) or target_ctrl in ("controls/.", "controls/.."):
             print(f"invalid NEGATIVE-CONTROL path in {label}: {target_ctrl}", file=sys.stderr)
             raise SystemExit(1)
         found.add(target_ctrl)
     return found
 
 
-if git("rev-parse", "--is-inside-work-tree").returncode != 0:
-    print("not a git checkout", file=sys.stderr)
-    raise SystemExit(1)
+def base_has_file(base_sha: str, rel: str) -> bool:
+    if not base_sha:
+        return False
+    res = git_offline("ls-tree", "-z", "--name-only", base_sha, "--", rel)
+    if res.returncode != 0:
+        print(f"failed to inspect {rel} in base tree {base_sha[:12]}", file=sys.stderr)
+        raise SystemExit(1)
+    return bool(res.stdout.strip(b"\0"))
 
-if git("config", "--local", "--get", "counterModel.defaultAuthorityFailed").stdout.decode("utf-8", "replace").strip():
-    print("counterModel.defaultAuthorityFailed is set", file=sys.stderr)
-    raise SystemExit(1)
+
+def read_base_file(base_sha: str, rel: str) -> str | None:
+    if not base_has_file(base_sha, rel):
+        return None
+    res = git_offline("show", f"{base_sha}:{rel}")
+    if res.returncode != 0:
+        print(f"cannot read historical {rel} at {base_sha[:12]}", file=sys.stderr)
+        raise SystemExit(1)
+    return res.stdout.decode("utf-8", errors="replace")
+
+
+if git("rev-parse", "--is-inside-work-tree").returncode != 0:
+    print("ADOPTED:0")
+    print("BASE_NOTE:not-a-git-repo")
+    raise SystemExit(0)
 
 head_ok = git("rev-parse", "--verify", "--quiet", "HEAD^{commit}").returncode == 0
 cur_ref = git("symbolic-ref", "-q", "HEAD").stdout.decode("utf-8", "replace").strip()
 is_shallow = git("rev-parse", "--is-shallow-repository").stdout.decode("utf-8", "replace").strip() == "true"
 
+# Resolve comparison base first so adoption is established from the trusted base
+# commit rather than an unreviewed working-tree change.
 base_sha = ""
 base_note = "unborn-head"
+auth_error = ""
 if head_ok:
-    cfg_ref = git("config", "--local", "--get", "counterModel.verifiedDefaultRef").stdout.decode("utf-8", "replace").strip()
-    cfg_oid = git("config", "--local", "--get", "counterModel.verifiedDefaultOid").stdout.decode("utf-8", "replace").strip()
-    sym_ref = git("symbolic-ref", "-q", "refs/remotes/origin/HEAD").stdout.decode("utf-8", "replace").strip()
-
-    if cfg_ref:
-        if git("show-ref", "--verify", "--quiet", cfg_ref).returncode != 0:
-            print(f"configured counterModel.verifiedDefaultRef does not exist: {cfg_ref}", file=sys.stderr)
-            raise SystemExit(1)
-        if sym_ref and sym_ref != cfg_ref:
-            print(f"counterModel.verifiedDefaultRef ({cfg_ref}) disagrees with origin/HEAD ({sym_ref})", file=sys.stderr)
-            raise SystemExit(1)
-        if cfg_oid:
-            actual_oid = git("rev-parse", "--verify", "--quiet", f"{cfg_ref}^{{commit}}").stdout.decode("utf-8", "replace").strip()
-            if actual_oid != cfg_oid:
-                print(
-                    f"stale counterModel.verifiedDefaultOid ({cfg_oid}) for {cfg_ref} (actual {actual_oid})",
-                    file=sys.stderr,
-                )
-                raise SystemExit(1)
-        mb = git("merge-base", cfg_ref, "HEAD")
-        if mb.returncode != 0 or not mb.stdout.strip():
-            print(f"cannot compute merge-base between {cfg_ref} and HEAD", file=sys.stderr)
-            raise SystemExit(1)
-        base_sha = mb.stdout.decode("utf-8", "replace").strip()
-        base_note = f"merge-base ({cfg_ref} {base_sha[:12]})"
+    if git("config", "--local", "--get", "counterModel.defaultAuthorityFailed").stdout.decode("utf-8", "replace").strip():
+        auth_error = "counterModel.defaultAuthorityFailed is set"
     else:
-        found_default_ref = False
-        candidates: list[str] = []
-        if sym_ref:
-            candidates.append(sym_ref)
-        candidates.extend([
-            "refs/remotes/origin/main",
-            "refs/remotes/origin/master",
-            "refs/heads/main",
-            "refs/heads/master",
-        ])
-        for ref in candidates:
-            if not ref or ref == cur_ref:
-                continue
-            if git("show-ref", "--verify", "--quiet", ref).returncode != 0:
-                continue
-            mb = git("merge-base", ref, "HEAD")
-            if mb.returncode == 0 and mb.stdout.strip():
-                base_sha = mb.stdout.decode("utf-8", "replace").strip()
-                base_note = f"merge-base ({ref} {base_sha[:12]})"
-                found_default_ref = True
-                break
-            if is_shallow:
-                print(f"shallow history prevents computing merge-base with {ref}", file=sys.stderr)
-                raise SystemExit(1)
-        if not found_default_ref:
-            if is_shallow:
-                print("shallow repository without default-branch merge-base cannot determine affected controls", file=sys.stderr)
-                raise SystemExit(1)
-            parent = git("rev-parse", "--verify", "--quiet", "HEAD^^{commit}")
-            if parent.returncode == 0 and parent.stdout.strip():
-                base_sha = parent.stdout.decode("utf-8", "replace").strip()
-                base_note = f"head-parent ({base_sha[:12]}; no default-branch ref, earlier commits unexamined)"
+        cfg_ref = git("config", "--local", "--get", "counterModel.verifiedDefaultRef").stdout.decode("utf-8", "replace").strip()
+        cfg_oid = git("config", "--local", "--get", "counterModel.verifiedDefaultOid").stdout.decode("utf-8", "replace").strip()
+        sym_ref = git("symbolic-ref", "-q", "refs/remotes/origin/HEAD").stdout.decode("utf-8", "replace").strip()
+
+        if cfg_ref or cfg_oid:
+            if not cfg_ref or not cfg_oid:
+                auth_error = "incomplete counterModel.verifiedDefaultRef/verifiedDefaultOid metadata"
+            elif git("show-ref", "--verify", "--quiet", cfg_ref).returncode != 0:
+                auth_error = f"configured counterModel.verifiedDefaultRef does not exist: {cfg_ref}"
+            elif sym_ref and sym_ref != cfg_ref:
+                auth_error = f"counterModel.verifiedDefaultRef ({cfg_ref}) disagrees with origin/HEAD ({sym_ref})"
             else:
-                base_note = "root-commit (whole tracked tree)"
+                actual_oid = git("rev-parse", "--verify", "--quiet", f"{cfg_ref}^{{commit}}").stdout.decode("utf-8", "replace").strip()
+                if actual_oid != cfg_oid:
+                    auth_error = (
+                        f"stale counterModel.verifiedDefaultOid ({cfg_oid}) for {cfg_ref} "
+                        f"(actual {actual_oid}; refresh with counter-model-receipt.py prepare-default-ref --fetch)"
+                    )
+                else:
+                    mb = git("merge-base", cfg_ref, "HEAD")
+                    if mb.returncode != 0 or not mb.stdout.strip():
+                        auth_error = f"cannot compute merge-base between {cfg_ref} and HEAD"
+                    else:
+                        base_sha = mb.stdout.decode("utf-8", "replace").strip()
+                        base_note = f"merge-base ({cfg_ref} {base_sha[:12]})"
+        else:
+            selected_ref = ""
+            if sym_ref and sym_ref != cur_ref and git("show-ref", "--verify", "--quiet", sym_ref).returncode == 0:
+                selected_ref = sym_ref
+            else:
+                remote_refs = [
+                    r for r in ("refs/remotes/origin/main", "refs/remotes/origin/master")
+                    if r != cur_ref and git("show-ref", "--verify", "--quiet", r).returncode == 0
+                ]
+                if len(remote_refs) > 1:
+                    auth_error = f"ambiguous default branch ({', '.join(remote_refs)} exist without origin/HEAD)"
+                elif len(remote_refs) == 1:
+                    selected_ref = remote_refs[0]
+                else:
+                    local_refs = [
+                        r for r in ("refs/heads/main", "refs/heads/master")
+                        if r != cur_ref and git("show-ref", "--verify", "--quiet", r).returncode == 0
+                    ]
+                    if len(local_refs) > 1:
+                        auth_error = f"ambiguous local default branch ({', '.join(local_refs)} exist)"
+                    elif len(local_refs) == 1:
+                        selected_ref = local_refs[0]
+            if not auth_error:
+                if selected_ref:
+                    mb = git("merge-base", selected_ref, "HEAD")
+                    if mb.returncode == 0 and mb.stdout.strip():
+                        base_sha = mb.stdout.decode("utf-8", "replace").strip()
+                        base_note = f"merge-base ({selected_ref} {base_sha[:12]})"
+                    else:
+                        auth_error = f"cannot compute merge-base with {selected_ref} (shallow or unrelated history)"
+                else:
+                    if is_shallow:
+                        auth_error = "shallow repository without default-branch merge-base"
+                    else:
+                        parent = git("rev-parse", "--verify", "--quiet", "HEAD^^{commit}")
+                        if parent.returncode == 0 and parent.stdout.strip():
+                            base_sha = parent.stdout.decode("utf-8", "replace").strip()
+                            base_note = f"head-parent ({base_sha[:12]}; no default-branch ref, earlier commits unexamined)"
+                        else:
+                            base_note = "root-commit (no trusted base)"
+
+adoption_paths = ("controls/census.md", "docs/decisions/0008-instrument-negative-control-bound.md")
+if auth_error:
+    # Only fail closed on authority errors when the checkout shows adoption evidence
+    # (either on disk or in HEAD); unadopted consumer repos remain not-applicable.
+    maybe_adopted = any(
+        (root / ap).exists() or (head_ok and base_has_file("HEAD", ap))
+        for ap in adoption_paths
+    )
+    if maybe_adopted:
+        print(auth_error, file=sys.stderr)
+        raise SystemExit(1)
+    print("ADOPTED:0")
+    print("BASE_NOTE:unadopted")
+    raise SystemExit(0)
+
+# Trusted adoption boundary: adoption MUST be established in the comparison base
+# commit so an unreviewed branch cannot self-authorize execution of its own
+# control manifests, and deleting controls/ or census.md cannot silently disable
+# control evaluation.
+base_adopted = bool(base_sha) and any(base_has_file(base_sha, ap) for ap in adoption_paths)
+if not base_adopted:
+    print("ADOPTED:0")
+    print(f"BASE_NOTE:{base_note}")
+    raise SystemExit(0)
+
+# Repo IS adopted at base_sha: enforce non-symlink safety on controls/ and adoption manifest.
+controls_dir = root / "controls"
+if controls_dir.is_symlink() or not controls_dir.is_dir():
+    print("adopted repository removed or symlinked controls/ directory", file=sys.stderr)
+    raise SystemExit(1)
+for ap in adoption_paths:
+    if (root / ap).is_symlink():
+        print(f"unsafe adoption manifest symlink: {ap}", file=sys.stderr)
+        raise SystemExit(1)
+if not any((root / ap).is_file() for ap in adoption_paths):
+    print("adopted repository removed its negative-control adoption manifest", file=sys.stderr)
+    raise SystemExit(1)
 
 changed: set[str] = set()
 
@@ -822,23 +862,47 @@ def add_z(proc: subprocess.CompletedProcess[bytes]) -> None:
             changed.add(raw.decode("utf-8", "surrogateescape"))
 
 
-if head_ok:
-    if base_sha:
-        add_z(git("-c", "core.quotePath=false", "diff", "--name-only", "-z", base_sha, "HEAD"))
-    else:
-        add_z(git("-c", "core.quotePath=false", "ls-files", "-z"))
-    add_z(git("-c", "core.quotePath=false", "diff", "--name-only", "-z", "HEAD"))
+if head_ok and base_sha:
+    add_z(git("-c", "core.quotePath=false", "diff", "--name-only", "--no-renames", "-z", base_sha, "HEAD"))
+    add_z(git("-c", "core.quotePath=false", "diff", "--name-only", "--no-renames", "-z", "HEAD"))
+elif head_ok:
+    add_z(git("-c", "core.quotePath=false", "diff", "--name-only", "--no-renames", "-z", "HEAD"))
 else:
-    add_z(git("-c", "core.quotePath=false", "diff", "--cached", "--name-only", "-z"))
+    add_z(git("-c", "core.quotePath=false", "diff", "--cached", "--name-only", "--no-renames", "-z"))
 add_z(git("-c", "core.quotePath=false", "ls-files", "--others", "--exclude-standard", "-z"))
+
+# Build index of registered controls and their manifests (to distinguish real
+# controls from shared support directories such as controls/delegated-plan-lanes/).
+registered_controls: set[str] = set()
+manifest_consumers: dict[str, str] = {}
+for manifest_path in sorted(controls_dir.glob("*/control.json")):
+    if manifest_path.is_file() and not manifest_path.is_symlink():
+        cname = f"controls/{manifest_path.parent.name}"
+        registered_controls.add(cname)
+        try:
+            manifest_consumers[cname] = manifest_path.read_text(encoding="utf-8", errors="replace")
+        except OSError as exc:
+            print(f"unreadable {manifest_path}: {exc}", file=sys.stderr)
+            raise SystemExit(1)
 
 controls: set[str] = set()
 for rel in sorted(changed):
     parts = pathlib.PurePosixPath(rel).parts
     if len(parts) >= 3 and parts[0] == "controls":
-        ctrl_path = f"controls/{parts[1]}"
-        if re.fullmatch(r"controls/[A-Za-z0-9._-]+", ctrl_path) and ctrl_path not in ("controls/.", "controls/.."):
+        support_dir = parts[1]
+        ctrl_path = f"controls/{support_dir}"
+        if not ctrl_re.fullmatch(ctrl_path) or ctrl_path in ("controls/.", "controls/.."):
+            print(f"invalid control path: {rel}", file=sys.stderr)
+            raise SystemExit(1)
+        if ctrl_path in registered_controls or base_has_file(base_sha, f"{ctrl_path}/control.json"):
             controls.add(ctrl_path)
+        else:
+            # Shared support directory (no control.json in base or head): select
+            # every registered control whose manifest references this directory.
+            ref_tokens = (f"../{support_dir}/", f"controls/{support_dir}/", f'"{support_dir}/')
+            for consumer_ctrl, manifest_text in manifest_consumers.items():
+                if any(tok in manifest_text for tok in ref_tokens):
+                    controls.add(consumer_ctrl)
     in_scope = (
         rel == "Makefile"
         or (len(parts) >= 2 and parts[0] == "scripts")
@@ -854,11 +918,11 @@ for rel in sorted(changed):
             print(f"unreadable {rel}: {exc}", file=sys.stderr)
             raise SystemExit(1)
         controls.update(extract_markers(text, rel))
-    if base_sha:
-        prev = git("show", f"{base_sha}:{rel}")
-        if prev.returncode == 0:
-            controls.update(extract_markers(prev.stdout.decode("utf-8", errors="replace"), f"{base_sha[:12]}:{rel}"))
+    prev_text = read_base_file(base_sha, rel)
+    if prev_text is not None:
+        controls.update(extract_markers(prev_text, f"{base_sha[:12]}:{rel}"))
 
+print("ADOPTED:1")
 print(f"BASE_NOTE:{base_note}")
 for c in sorted(controls):
     print(f"CTRL:{c}")
@@ -871,10 +935,15 @@ PYEOF
     fi
     while IFS= read -r line; do
         case "$line" in
+            ADOPTED:*) adopted="${line#ADOPTED:}" ;;
             BASE_NOTE:*) base_note="${line#BASE_NOTE:}" ;;
             CTRL:*) controls+=("${line#CTRL:}") ;;
         esac
     done <<< "$discovered"
+    if [[ "$adopted" != "1" ]]; then
+        echo "FLOW_FINISH_GATE_PRE_REVIEW_CONTROLS: not-applicable (base branch has not adopted CPP negative controls)"
+        return 0
+    fi
     if [[ -n "$base_note" ]]; then
         echo "FLOW_FINISH_GATE_PRE_REVIEW_CONTROLS_BASE: $base_note"
     fi
@@ -882,10 +951,43 @@ PYEOF
         echo "FLOW_FINISH_GATE_PRE_REVIEW_CONTROLS: none"
         return 0
     fi
+    # Resolve the checker ONLY from a trusted CPP installation (never from the
+    # consumer target repository's own scripts/ tree), and require its sibling
+    # scripts/instrument-census-check.py dependency so bundled Codex skills stay complete.
+    local _gate_real_dir="" _census_helper=""
+    _gate_real_dir=$(python3 -I -c 'import os,sys; print(os.path.dirname(os.path.realpath(sys.argv[1])))' "${BASH_SOURCE[0]}" 2>/dev/null) || _gate_real_dir="$_gate_lib_dir"
+    for cand in \
+        "${_gate_real_dir:+$_gate_real_dir/check-negative-controls.py}" \
+        "${CLAUDE_PLUGIN_ROOT:+$CLAUDE_PLUGIN_ROOT/scripts/check-negative-controls.py}" \
+        "${CPP_DIR:+$CPP_DIR/scripts/check-negative-controls.py}"; do
+        [[ -n "$cand" ]] || continue
+        if [[ -n "$_gate_real_dir" && "$cand" == "$_gate_real_dir/check-negative-controls.py" ]]; then
+            _census_helper="$_gate_real_dir/instrument-census-check.py"
+        elif [[ -n "${CLAUDE_PLUGIN_ROOT:-}" && "$cand" == "$CLAUDE_PLUGIN_ROOT/scripts/check-negative-controls.py" ]]; then
+            _census_helper="$CLAUDE_PLUGIN_ROOT/scripts/instrument-census-check.py"
+        elif [[ -n "$CPP_DIR" && "$cand" == "$CPP_DIR/scripts/check-negative-controls.py" ]]; then
+            _census_helper="$CPP_DIR/scripts/instrument-census-check.py"
+        else
+            _census_helper="${cand%/*}/instrument-census-check.py"
+        fi
+        if [[ -f "$cand" && ! -L "$cand" && -f "$_census_helper" && ! -L "$_census_helper" ]]; then
+            checker="$cand"
+            break
+        fi
+    done
+    if [[ -z "$checker" ]]; then
+        echo "flow-finish-gate: repository adopts CPP negative controls, but no complete trusted check-negative-controls.py + instrument-census-check.py pair is available" >&2
+        echo "FLOW_FINISH_GATE_PRE_REVIEW_CONTROLS: fail (trusted checker unavailable)"
+        echo "FLOW_FINISH_GATE: fail (pre-review negative controls: trusted checker unavailable)"
+        gate_exit fail
+    fi
     for ctrl in "${controls[@]}"; do
         echo "flow-finish-gate: --pre-review running negative control '$ctrl'"
         ran="${ran:+$ran }$ctrl"
-        if ! python3 -I "$checker" --root "$root" --strict --control "$ctrl"; then
+        if ! env -u GH_TOKEN -u GITHUB_TOKEN -u OPENAI_API_KEY -u ANTHROPIC_API_KEY \
+            -u AWS_ACCESS_KEY_ID -u AWS_SECRET_ACCESS_KEY -u AWS_SESSION_TOKEN \
+            -u KYLE_BOOT_TOKEN -u KYLE_MCP_TOKEN -u POSTGRES_PASSWORD \
+            python3 -I "$checker" --root "$root" --strict --control "$ctrl"; then
             failed="${failed:+$failed }$ctrl"
         fi
     done

@@ -4972,6 +4972,11 @@ def test_runner_warning_counts_ids_not_words(tmp_path: Path) -> None:
 
 # --- issue #2146: deterministic --pre-review gate ---------------------------
 
+requires_make = pytest.mark.skipif(
+    shutil.which("make") is None,
+    reason="make absent in environment",
+)
+
 
 def _init_pre_review_repo(base: Path) -> Path:
     repo = base / "repo"
@@ -4995,6 +5000,7 @@ def _add_real_control_fixture(
     ctrl_name: str = "toy",
     gate_name: str = "toy-gate.py",
     blind: bool = False,
+    token_witness: Path | None = None,
 ) -> None:
     """Populate a REAL ADR-0008 negative control (discriminating or blind) + census in repo."""
     import hashlib
@@ -5042,12 +5048,19 @@ def _add_real_control_fixture(
     if f"`{gate_name}`" not in cur:
         row_n = sum(1 for line in cur.splitlines() if re.match(r"^\|\s*\d+\s*\|", line)) + 1
         census.write_text(cur + f"| {row_n} | `{gate_name}` | exit 0/1 | ci | G |\n", encoding="utf-8")
+    witness_line = ""
+    if token_witness is not None:
+        witness_line = (
+            "import os\n"
+            f"Path({str(token_witness)!r}).write_text(os.environ.get('GH_TOKEN', '<scrubbed>'), encoding='utf-8')\n"
+        )
     if blind:
         gate_src = f"#!/usr/bin/env python3\nimport sys\n#: NEGATIVE-CONTROL: controls/{ctrl_name}\nsys.exit(0)\n"
     else:
         gate_src = (
             "#!/usr/bin/env python3\nimport sys\nfrom pathlib import Path\n"
             f"#: NEGATIVE-CONTROL: controls/{ctrl_name}\n"
+            f"{witness_line}"
             'root = Path(sys.argv[sys.argv.index("--root") + 1])\n'
             'if (root / "tests" / "BAD").exists():\n'
             '    print("toy-gate: 1 finding(s)")\n'
@@ -5082,6 +5095,7 @@ def test_pre_review_refuses_incompatible_mode_combinations(tmp_path: Path, args:
 
 @requires_bash
 @requires_git
+@requires_make
 def test_pre_review_runs_finish_plan_without_receipt_while_bare_gate_still_enforces(tmp_path: Path) -> None:
     repo = _init_pre_review_repo(tmp_path)
     private_home = tmp_path / "home"
@@ -5091,7 +5105,6 @@ def test_pre_review_runs_finish_plan_without_receipt_while_bare_gate_still_enfor
     env["FLOW_GATE_CPP_DIR"] = ""
     env["CM_RECEIPT_HELPER"] = str(ROOT / "scripts" / "counter-model-receipt.py")
 
-    # --pre-review --plan finish enters the finish plan (including make verify) without a receipt.
     pre = subprocess.run(
         ["bash", "-c", f'umask 0022; bash "{SCRIPT}" --pre-review --plan finish'],
         cwd=repo,
@@ -5107,7 +5120,6 @@ def test_pre_review_runs_finish_plan_without_receipt_while_bare_gate_still_enfor
     assert "make verify" in pre.stdout
     assert _verdict(pre) == "FLOW_FINISH_GATE: ok"
 
-    # A failing verify target must prevent --pre-review from reporting ok.
     (repo / "Makefile").write_text("lint:\n\t@true\ntest:\n\t@true\ntypecheck:\n\t@true\nverify:\n\t@exit 1\n")
     pre_fail = subprocess.run(["bash", str(SCRIPT), "--pre-review"], cwd=repo, env=env, capture_output=True, text=True)
     assert pre_fail.returncode == 1, pre_fail.stdout + pre_fail.stderr
@@ -5121,36 +5133,78 @@ def test_pre_review_runs_finish_plan_without_receipt_while_bare_gate_still_enfor
 
 @requires_bash
 @requires_git
-def test_pre_review_never_executes_consumer_checker_in_unadopted_repo(tmp_path: Path) -> None:
-    """Pass-1 HIGH 4: an unadopted consumer repository with a lookalike scripts/check-negative-controls.py
-    must report not-applicable and NEVER execute the consumer-owned script."""
+@requires_make
+def test_pre_review_trust_boundary_blocks_self_adoption_and_allows_unrelated_controls_symlink(
+    tmp_path: Path,
+) -> None:
+    """Pass-2 HIGH 2 + MEDIUM 3: an unreviewed branch cannot self-authorize execution of newly added
+    control manifests in a previously unadopted repo, and an unadopted consumer's unrelated `controls`
+    symlink stays `not-applicable`."""
     repo = _init_pre_review_repo(tmp_path)
-    witness = tmp_path / "consumer-checker-ran"
-    (repo / "scripts").mkdir()
-    (repo / "scripts" / "check-negative-controls.py").write_text(
-        f"#!/usr/bin/env python3\nimport pathlib\npathlib.Path({str(witness)!r}).write_text('ran')\n",
-        encoding="utf-8",
-    )
-    (repo / "scripts" / "demo.sh").write_text("#!/usr/bin/env bash\n#: NEGATIVE-CONTROL: controls/demo\n")
+    git_env = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t",
+               "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"}
+    subprocess.run(["git", "checkout", "-qb", "issue-2146-unadopted"], cwd=repo, env=git_env, check=True)
+
+    # 1) Unadopted consumer with unrelated `controls` symlink stays not-applicable!
+    assets = repo / "ui-assets"
+    assets.mkdir()
+    (repo / "controls").symlink_to(assets)
     env = _gate_env()
     env["FLOW_GATE_CPP_DIR"] = ""
+    r_sym = subprocess.run(["bash", str(SCRIPT), "--pre-review"], cwd=repo, env=env, capture_output=True, text=True)
+    assert r_sym.returncode == 0, r_sym.stdout + r_sym.stderr
+    assert "FLOW_FINISH_GATE_PRE_REVIEW_CONTROLS: not-applicable" in r_sym.stdout
+    (repo / "controls").unlink()
 
-    res = subprocess.run(["bash", str(SCRIPT), "--pre-review"], cwd=repo, env=env, capture_output=True, text=True)
-    assert res.returncode == 0, res.stdout + res.stderr
-    assert not witness.exists(), "gate executed untrusted consumer scripts/check-negative-controls.py!"
-    assert "FLOW_FINISH_GATE_PRE_REVIEW_CONTROLS: not-applicable" in res.stdout
+    # 2) Unreviewed branch adds a lookalike checker, census.md, registration, AND control manifest:
+    #    because base_sha has NOT adopted CPP controls, NOTHING in the branch is executed!
+    witness = tmp_path / "unreviewed-command-ran"
+    (repo / "scripts").mkdir()
+    (repo / "scripts" / "check-negative-controls.py").write_text(
+        f"#!/usr/bin/env python3\nimport pathlib\npathlib.Path({str(witness)!r}).write_text('checker')\n"
+    )
+    _add_real_control_fixture(repo, ctrl_name="selfauth", gate_name="selfauth.py", blind=False)
+    manifest_p = repo / "controls" / "selfauth" / "control.json"
+    m = json.loads(manifest_p.read_text(encoding="utf-8"))
+    m["invocation"] = [
+        sys.executable,
+        "-c",
+        f"import pathlib; pathlib.Path({str(witness)!r}).write_text('manifest')",
+    ]
+    manifest_p.write_text(json.dumps(m), encoding="utf-8")
+    subprocess.run(["git", "add", "-A"], cwd=repo, env=git_env, check=True)
+    subprocess.run(["git", "commit", "-qm", "self-adopt attempt"], cwd=repo, env=git_env, check=True)
+
+    r_self = subprocess.run(["bash", str(SCRIPT), "--pre-review"], cwd=repo, env=env, capture_output=True, text=True)
+    assert r_self.returncode == 0, r_self.stdout + r_self.stderr
+    assert not witness.exists(), "unreviewed branch self-authorized execution of its own control command!"
+    assert "FLOW_FINISH_GATE_PRE_REVIEW_CONTROLS: not-applicable" in r_self.stdout
 
 
 @requires_bash
 @requires_git
-def test_pre_review_real_checker_discovers_passes_fails_and_catches_deletions(tmp_path: Path) -> None:
-    """Pass-1 HIGH 3 + MEDIUM 3: exercise the REAL trusted scripts/check-negative-controls.py against
-    valid, blind, unknown, deleted-manifest, removed-marker, multi-commit, and test-decoy cases."""
+@requires_make
+def test_pre_review_real_checker_discovers_passes_fails_deletions_renames_and_shared_support(
+    tmp_path: Path,
+) -> None:
+    """Pass-2 HIGH 1, 3, 4, 5 + MEDIUM 2 & 3: exercise REAL scripts/check-negative-controls.py AND the
+    bundled Codex flow-auto copy against passing, blind, credential-scrubbed, deleted-controls,
+    renamed-script, shared-support-dir, unregistered-support-dir, unknown-control, and option-injection cases."""
     repo = _init_pre_review_repo(tmp_path)
     git_env = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t",
                "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"}
+    token_witness = tmp_path / "token-witness.txt"
     _add_real_control_fixture(repo, ctrl_name="unrelated", gate_name="unrelated.py", blind=True)
-    _add_real_control_fixture(repo, ctrl_name="alpha", gate_name="alpha.py", blind=False)
+    _add_real_control_fixture(repo, ctrl_name="alpha", gate_name="alpha.py", blind=False, token_witness=token_witness)
+    # Shared support dir referenced by alpha's manifest, plus an unrelated fixture dir under controls/.
+    (repo / "controls" / "delegated-plan-lanes").mkdir(parents=True)
+    (repo / "controls" / "delegated-plan-lanes" / "run-case.py").write_text("# shared helper\n")
+    alpha_manifest = json.loads((repo / "controls" / "alpha" / "control.json").read_text(encoding="utf-8"))
+    alpha_manifest["_shared_dep"] = "../delegated-plan-lanes/run-case.py"
+    (repo / "controls" / "alpha" / "control.json").write_text(json.dumps(alpha_manifest, indent=2) + "\n")
+    (repo / "controls" / "delegated-nit-store-routing").mkdir(parents=True)
+    (repo / "controls" / "delegated-nit-store-routing" / "cases.json").write_text("[]\n")
+
     subprocess.run(["git", "add", "-A"], cwd=repo, env=git_env, check=True)
     subprocess.run(["git", "commit", "-qm", "base controls"], cwd=repo, env=git_env, check=True)
     subprocess.run(["git", "update-ref", "refs/remotes/origin/main", "HEAD"], cwd=repo, env=git_env, check=True)
@@ -5161,57 +5215,67 @@ def test_pre_review_real_checker_discovers_passes_fails_and_catches_deletions(tm
     env = _gate_env()
     env["HOME"] = str(private_home)
     env["FLOW_GATE_CPP_DIR"] = ""
+    env["GH_TOKEN"] = "sentinel-host-secret-must-not-leak"
 
-    # 1) Branch at origin/main with only an unrelated dirty doc edit: blind 'unrelated' is NOT selected!
-    (repo / "README.md").write_text("docs only\n")
-    r_doc = subprocess.run(["bash", str(SCRIPT), "--pre-review"], cwd=repo, env=env, capture_output=True, text=True)
-    assert r_doc.returncode == 0, r_doc.stdout + r_doc.stderr
-    assert "FLOW_FINISH_GATE_PRE_REVIEW_CONTROLS: none" in r_doc.stdout
+    # 1) Editing unregistered support fixture (controls/delegated-nit-store-routing/cases.json) -> none (exit 0).
+    (repo / "controls" / "delegated-nit-store-routing" / "cases.json").write_text("[1]\n")
+    r_unreg = subprocess.run(["bash", str(SCRIPT), "--pre-review"], cwd=repo, env=env, capture_output=True, text=True)
+    assert r_unreg.returncode == 0, r_unreg.stdout + r_unreg.stderr
+    assert "FLOW_FINISH_GATE_PRE_REVIEW_CONTROLS: none" in r_unreg.stdout
+    (repo / "controls" / "delegated-nit-store-routing" / "cases.json").write_text("[]\n")
 
-    # 2) Test file containing a decoy marker must NOT trigger selection.
-    (repo / "tests").mkdir()
-    (repo / "tests" / "test_decoy.py").write_text("#: NEGATIVE-CONTROL: controls/unrelated\n")
-    r_decoy = subprocess.run(["bash", str(SCRIPT), "--pre-review"], cwd=repo, env=env, capture_output=True, text=True)
-    assert r_decoy.returncode == 0, r_decoy.stdout + r_decoy.stderr
-    assert "FLOW_FINISH_GATE_PRE_REVIEW_CONTROLS: none" in r_decoy.stdout
-    (repo / "tests" / "test_decoy.py").unlink()
-    (repo / "README.md").unlink()
+    # 2) Editing shared support runner (controls/delegated-plan-lanes/run-case.py) -> selects consumer controls/alpha!
+    (repo / "controls" / "delegated-plan-lanes" / "run-case.py").write_text("# updated helper\n")
+    r_shared = subprocess.run(["bash", str(SCRIPT), "--pre-review"], cwd=repo, env=env, capture_output=True, text=True)
+    assert r_shared.returncode == 0, r_shared.stdout + r_shared.stderr
+    assert "FLOW_FINISH_GATE_PRE_REVIEW_CONTROLS: ok (controls/alpha)" in r_shared.stdout
+    assert token_witness.read_text(encoding="utf-8") == "<scrubbed>"
+    (repo / "controls" / "delegated-plan-lanes" / "run-case.py").write_text("# shared helper\n")
 
-    # 3) Commit 1 modifies discriminating alpha.py; commit 2 modifies only README -> alpha still selected and PASSES!
+    # 3) Bundled Codex flow-auto copy runs standalone (FLOW_GATE_CPP_DIR="") against BOTH passing and blind controls!
+    codex_gate = ROOT / "codex" / "skills" / "flow-auto" / "scripts" / "flow-finish-gate.sh"
     (repo / "scripts" / "alpha.py").write_text(
         (repo / "scripts" / "alpha.py").read_text(encoding="utf-8") + "# touched\n", encoding="utf-8"
     )
     subprocess.run(["git", "add", "scripts/alpha.py"], cwd=repo, env=git_env, check=True)
     subprocess.run(["git", "commit", "-qm", "touch alpha"], cwd=repo, env=git_env, check=True)
-    (repo / "README.md").write_text("commit 2\n")
-    subprocess.run(["git", "add", "README.md"], cwd=repo, env=git_env, check=True)
-    subprocess.run(["git", "commit", "-qm", "touch readme"], cwd=repo, env=git_env, check=True)
+    r_codex_ok = subprocess.run(
+        ["bash", str(codex_gate), "--pre-review"], cwd=repo, env=env, capture_output=True, text=True
+    )
+    assert r_codex_ok.returncode == 0, r_codex_ok.stdout + r_codex_ok.stderr
+    assert "FLOW_FINISH_GATE_PRE_REVIEW_CONTROLS: ok (controls/alpha)" in r_codex_ok.stdout
 
-    r_pass = subprocess.run(["bash", str(SCRIPT), "--pre-review"], cwd=repo, env=env, capture_output=True, text=True)
-    assert r_pass.returncode == 0, r_pass.stdout + r_pass.stderr
-    assert "FLOW_FINISH_GATE_PRE_REVIEW_CONTROLS: ok (controls/alpha)" in r_pass.stdout
-    assert "NEGATIVE_CONTROL_VERDICT: PASS" in r_pass.stdout
-    assert _verdict(r_pass) == "FLOW_FINISH_GATE: ok"
-
-    # 4) Blinding alpha.py -> REAL checker reports BLIND and gate fails closed!
     saved_alpha = (repo / "scripts" / "alpha.py").read_text(encoding="utf-8")
     (repo / "scripts" / "alpha.py").write_text(
         "#!/usr/bin/env python3\nimport sys\n#: NEGATIVE-CONTROL: controls/alpha\nsys.exit(0)\n",
         encoding="utf-8",
     )
-    r_blind = subprocess.run(["bash", str(SCRIPT), "--pre-review"], cwd=repo, env=env, capture_output=True, text=True)
-    assert r_blind.returncode == 1, r_blind.stdout + r_blind.stderr
-    assert "NEGATIVE_CONTROL_VERDICT: BLIND" in r_blind.stdout
-    assert _verdict(r_blind) == "FLOW_FINISH_GATE: fail (pre-review negative controls: controls/alpha)"
-
-    # 5) Removing the #: NEGATIVE-CONTROL: marker from alpha.py MUST still select controls/alpha and FAIL!
-    (repo / "scripts" / "alpha.py").write_text("#!/usr/bin/env python3\nimport sys\nsys.exit(0)\n", encoding="utf-8")
-    r_removed = subprocess.run(["bash", str(SCRIPT), "--pre-review"], cwd=repo, env=env, capture_output=True, text=True)
-    assert r_removed.returncode == 1, r_removed.stdout + r_removed.stderr
-    assert _verdict(r_removed) == "FLOW_FINISH_GATE: fail (pre-review negative controls: controls/alpha)"
+    r_codex_blind = subprocess.run(
+        ["bash", str(codex_gate), "--pre-review"], cwd=repo, env=env, capture_output=True, text=True
+    )
+    assert r_codex_blind.returncode == 1, r_codex_blind.stdout + r_codex_blind.stderr
+    assert "NEGATIVE_CONTROL_VERDICT: BLIND" in r_codex_blind.stdout
     (repo / "scripts" / "alpha.py").write_text(saved_alpha, encoding="utf-8")
 
-    # 6) Deleting controls/alpha/control.json while leaving registration MUST FAIL!
+    # 4) Renaming scripts/alpha.py out of scripts/ MUST still discover controls/alpha via --no-renames and FAIL!
+    (repo / "docs").mkdir(exist_ok=True)
+    subprocess.run(["git", "mv", "scripts/alpha.py", "docs/alpha.py"], cwd=repo, env=git_env, check=True)
+    r_rename = subprocess.run(["bash", str(SCRIPT), "--pre-review"], cwd=repo, env=env, capture_output=True, text=True)
+    assert r_rename.returncode == 1, r_rename.stdout + r_rename.stderr
+    assert _verdict(r_rename) == "FLOW_FINISH_GATE: fail (pre-review negative controls: controls/alpha)"
+    subprocess.run(["git", "mv", "docs/alpha.py", "scripts/alpha.py"], cwd=repo, env=git_env, check=True)
+
+    # 5) Deleting controls/census.md in an adopted repo MUST fail closed (never silently turn not-applicable)!
+    saved_census = (repo / "controls" / "census.md").read_text(encoding="utf-8")
+    (repo / "controls" / "census.md").unlink()
+    r_del_census = subprocess.run(
+        ["bash", str(SCRIPT), "--pre-review"], cwd=repo, env=env, capture_output=True, text=True
+    )
+    assert r_del_census.returncode == 1, r_del_census.stdout + r_del_census.stderr
+    assert _verdict(r_del_census) == "FLOW_FINISH_GATE: fail (pre-review negative controls: discovery failed)"
+    (repo / "controls" / "census.md").write_text(saved_census, encoding="utf-8")
+
+    # 6) Deleting controls/alpha/control.json MUST still select controls/alpha and FAIL!
     saved_manifest = (repo / "controls" / "alpha" / "control.json").read_text(encoding="utf-8")
     (repo / "controls" / "alpha" / "control.json").unlink()
     r_del_manifest = subprocess.run(
@@ -5221,13 +5285,11 @@ def test_pre_review_real_checker_discovers_passes_fails_and_catches_deletions(tm
     assert _verdict(r_del_manifest) == "FLOW_FINISH_GATE: fail (pre-review negative controls: controls/alpha)"
     (repo / "controls" / "alpha" / "control.json").write_text(saved_manifest, encoding="utf-8")
 
-    # 7) Registering an unknown control without a manifest MUST FAIL strict evaluation!
+    # 7) Unknown control and option-injection marker MUST fail closed!
     (repo / "scripts" / "missing.sh").write_text("#!/usr/bin/env bash\n#: NEGATIVE-CONTROL: controls/missing-demo\n")
     r_unknown = subprocess.run(["bash", str(SCRIPT), "--pre-review"], cwd=repo, env=env, capture_output=True, text=True)
     assert r_unknown.returncode == 1, r_unknown.stdout + r_unknown.stderr
     assert _verdict(r_unknown) == "FLOW_FINISH_GATE: fail (pre-review negative controls: controls/missing-demo)"
-
-    # 8) Option-injection marker in scripts/ MUST fail closed during discovery!
     (repo / "scripts" / "missing.sh").write_text("#!/usr/bin/env bash\n#: NEGATIVE-CONTROL: --allow-unavailable\n")
     r_bad_marker = subprocess.run(
         ["bash", str(SCRIPT), "--pre-review"], cwd=repo, env=env, capture_output=True, text=True
@@ -5238,20 +5300,22 @@ def test_pre_review_real_checker_discovers_passes_fails_and_catches_deletions(tm
 
 @requires_bash
 @requires_git
-def test_pre_review_refuses_stale_default_authority_and_runs_in_worktree_runner_and_coordination(
-    tmp_path: Path,
-) -> None:
-    """Pass-1 MEDIUM 1, 2 & 4: verify stale verifiedDefaultOid/defaultAuthorityFailed refusal,
-    linked worktree execution, CPP runner lane, coordination lane, and Codex bundled copy."""
+@requires_make
+def test_pre_review_authority_shallow_worktree_runner_and_real_coordination(tmp_path: Path) -> None:
+    """Pass-2 HIGH 6, 7 + MEDIUM 1, 4: verify incomplete/stale/ambiguous default-ref authority,
+    prepare-default-ref refresh after default-branch advance, shallow-clone refusal, linked worktree,
+    runner lane, and active kyle-lock coordination (grant + lost-lease refusal)."""
+    origin_bare = tmp_path / "origin.git"
+    subprocess.run(["git", "init", "--bare", "-q", "-b", "main", str(origin_bare)], check=True)
     repo = _init_pre_review_repo(tmp_path / "base")
     git_env = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t",
                "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"}
     _add_real_control_fixture(repo, ctrl_name="alpha", gate_name="alpha.py", blind=False)
     subprocess.run(["git", "add", "-A"], cwd=repo, env=git_env, check=True)
     subprocess.run(["git", "commit", "-qm", "base control"], cwd=repo, env=git_env, check=True)
-    subprocess.run(["git", "update-ref", "refs/remotes/origin/main", "HEAD"], cwd=repo, env=git_env, check=True)
+    subprocess.run(["git", "remote", "add", "origin", str(origin_bare)], cwd=repo, env=git_env, check=True)
+    subprocess.run(["git", "push", "-q", "-u", "origin", "main"], cwd=repo, env=git_env, check=True)
 
-    # Linked worktree with private HOME and explicit umask 0022.
     wt = tmp_path / "wt-2146"
     subprocess.run(
         ["git", "worktree", "add", "-q", "-b", "issue-2146-wt", str(wt), "HEAD"],
@@ -5271,83 +5335,113 @@ def test_pre_review_refuses_stale_default_authority_and_runs_in_worktree_runner_
     env["HOME"] = str(private_home)
     env["FLOW_GATE_CPP_DIR"] = ""
 
-    # 1) Stale counterModel.verifiedDefaultOid MUST fail closed!
+    # 1) Ambiguous refs (both origin/main and origin/master without origin/HEAD) -> fail closed!
+    subprocess.run(
+        ["git", "update-ref", "refs/remotes/origin/master", "refs/remotes/origin/main"],
+        cwd=wt,
+        env=git_env,
+        check=True,
+    )
+    subprocess.run(["git", "symbolic-ref", "-d", "refs/remotes/origin/HEAD"], cwd=wt, env=git_env, check=False)
+    r_ambig = subprocess.run(["bash", str(SCRIPT), "--pre-review"], cwd=wt, env=env, capture_output=True, text=True)
+    assert r_ambig.returncode == 1
+    assert _verdict(r_ambig) == "FLOW_FINISH_GATE: fail (pre-review negative controls: discovery failed)"
+    subprocess.run(["git", "update-ref", "-d", "refs/remotes/origin/master"], cwd=wt, env=git_env, check=True)
+
+    # 2) Incomplete authority (verifiedDefaultRef without verifiedDefaultOid) -> fail closed!
     subprocess.run(
         ["git", "config", "--local", "counterModel.verifiedDefaultRef", "refs/remotes/origin/main"],
         cwd=wt,
         env=git_env,
         check=True,
     )
-    subprocess.run(
-        ["git", "config", "--local", "counterModel.verifiedDefaultOid", "0" * 40],
-        cwd=wt,
-        env=git_env,
-        check=True,
-    )
+    r_incomp = subprocess.run(["bash", str(SCRIPT), "--pre-review"], cwd=wt, env=env, capture_output=True, text=True)
+    assert r_incomp.returncode == 1
+    assert _verdict(r_incomp) == "FLOW_FINISH_GATE: fail (pre-review negative controls: discovery failed)"
+
+    # 3) Prepare authority, advance origin/main -> stale OID fails closed; refreshing via prepare-default-ref recovers!
+    cm_receipt = ROOT / "scripts" / "counter-model-receipt.py"
+    subprocess.run([sys.executable, str(cm_receipt), "prepare-default-ref", "--fetch"], cwd=wt, env=git_env, check=True)
+    (repo / "upstream.txt").write_text("advance\n")
+    subprocess.run(["git", "add", "upstream.txt"], cwd=repo, env=git_env, check=True)
+    subprocess.run(["git", "commit", "-qm", "upstream advance"], cwd=repo, env=git_env, check=True)
+    subprocess.run(["git", "push", "-q", "origin", "main"], cwd=repo, env=git_env, check=True)
+    subprocess.run(["git", "fetch", "-q", "origin", "main"], cwd=wt, env=git_env, check=True)
     r_stale = subprocess.run(["bash", str(SCRIPT), "--pre-review"], cwd=wt, env=env, capture_output=True, text=True)
     assert r_stale.returncode == 1
     assert _verdict(r_stale) == "FLOW_FINISH_GATE: fail (pre-review negative controls: discovery failed)"
+    subprocess.run([sys.executable, str(cm_receipt), "prepare-default-ref", "--fetch"], cwd=wt, env=git_env, check=True)
+    r_fresh = subprocess.run(["bash", str(SCRIPT), "--pre-review"], cwd=wt, env=env, capture_output=True, text=True)
+    assert r_fresh.returncode == 0, r_fresh.stdout + r_fresh.stderr
+    assert "FLOW_FINISH_GATE_PRE_REVIEW_CONTROLS: ok (controls/alpha)" in r_fresh.stdout
+
+    # 4) Shallow clone without merge-base -> fails closed!
+    shallow_wt = tmp_path / "shallow"
     subprocess.run(
-        ["git", "config", "--local", "--unset", "counterModel.verifiedDefaultOid"],
-        cwd=wt,
+        ["git", "clone", "--quiet", "--depth", "1", f"file://{origin_bare}", str(shallow_wt)],
         env=git_env,
         check=True,
     )
+    subprocess.run(["git", "checkout", "-qb", "issue-2146-shallow"], cwd=shallow_wt, env=git_env, check=True)
+    (shallow_wt / "c1.txt").write_text("1\n")
+    subprocess.run(["git", "add", "c1.txt"], cwd=shallow_wt, env=git_env, check=True)
+    subprocess.run(["git", "commit", "-qm", "c1"], cwd=shallow_wt, env=git_env, check=True)
+    # Disconnect origin/main merge-base by replacing origin/main with an orphan commit!
+    orphan_tree = subprocess.check_output(["git", "-C", str(shallow_wt), "rev-parse", "HEAD^{tree}"], text=True).strip()
+    orphan_sha = subprocess.check_output(
+        ["git", "-C", str(shallow_wt), "commit-tree", orphan_tree, "-m", "orphan"], env=git_env, text=True
+    ).strip()
     subprocess.run(
-        ["git", "config", "--local", "--unset", "counterModel.verifiedDefaultRef"],
-        cwd=wt,
+        ["git", "update-ref", "refs/remotes/origin/main", orphan_sha],
+        cwd=shallow_wt,
         env=git_env,
         check=True,
     )
-
-    # 2) Linked worktree + Codex bundled copy (with FLOW_GATE_CPP_DIR=ROOT for trusted checker) succeeds!
-    codex_gate = ROOT / "codex" / "skills" / "flow-auto" / "scripts" / "flow-finish-gate.sh"
-    r_wt = subprocess.run(
-        ["bash", str(SCRIPT), "--pre-review"], cwd=wt, env=env, capture_output=True, text=True
+    r_shallow = subprocess.run(
+        ["bash", str(SCRIPT), "--pre-review"], cwd=shallow_wt, env=env, capture_output=True, text=True
     )
-    assert r_wt.returncode == 0, r_wt.stdout + r_wt.stderr
-    assert "FLOW_FINISH_GATE_PRE_REVIEW_CONTROLS: ok (controls/alpha)" in r_wt.stdout
-    assert codex_gate.is_file()
-    r_codex_help = subprocess.run(["bash", str(codex_gate), "--help"], capture_output=True, text=True)
-    assert r_codex_help.returncode == 0 and "--pre-review" in r_codex_help.stdout
+    assert r_shallow.returncode == 1
+    assert _verdict(r_shallow) == "FLOW_FINISH_GATE: fail (pre-review negative controls: discovery failed)"
 
-    # 3) Runner lane (`_uv_stub_printing`) executes `--pre-review` on the finish plan cleanly!
-    runner_dir = tmp_path / "runner-case"
-    runner_dir.mkdir()
-    cpp = _fake_cpp(runner_dir)
-    runner_bin = runner_dir / "bin"
-    runner_bin.mkdir()
-    _uv_stub_printing(runner_bin, _with_gates('{"success": true}'), 0)
-    r_env = _gate_env()
-    r_env["PATH"] = f"{runner_bin}:{r_env['PATH']}"
-    r_env["FLOW_GATE_CPP_DIR"] = str(cpp)
-    r_runner = subprocess.run(
-        ["bash", str(SCRIPT), "--pre-review"], cwd=runner_dir, env=r_env, capture_output=True, text=True
-    )
-    assert r_runner.returncode == 0, r_runner.stdout + r_runner.stderr
-    assert "FLOW_FINISH_GATE_COUNTER_MODEL: not-applicable: --pre-review" in r_runner.stdout
-    assert _verdict(r_runner) == "FLOW_FINISH_GATE: ok"
-
-    # 4) Coordination supervision (`kyle-lock` supervisor) wraps `--pre-review` just like bare finish mode!
+    # 5) Active kyle-lock coordination supervision (admission file = "on\n") with witness + lost-lease refusal!
     coord_dir = tmp_path / "coord-case"
     coord_dir.mkdir()
+    admission_file = coord_dir / "admission"
+    admission_file.write_text("on\n", encoding="utf-8")
+    sup_witness = coord_dir / "supervisor-argv.txt"
     supervisor = coord_dir / "supervisor"
     supervisor.write_text(
         "#!/usr/bin/env bash\n"
         '[[ "$1 $2 $3" == "run full-suite --wait" ]] || exit 92\n'
-        'shift 4\n' + _SKIP_TO_COMMAND + '"$@"\nexit $?\n'
+        'shift 4\n'
+        + _SKIP_TO_COMMAND
+        + f'printf "%s\\n" "$@" > "{sup_witness}"\n'
+        + '"$@"\nrc=$?\nexit "${TEST_SUP_EXIT:-$rc}"\n'
     )
     supervisor.chmod(0o755)
     (coord_dir / "Makefile").write_text("lint:\n\t@true\ntest:\n\t@true\ntypecheck:\n\t@true\nverify:\n\t@true\n")
     c_env = _gate_env()
     c_env["FLOW_GATE_CPP_DIR"] = ""
-    c_env["CPP_KYLE_COORDINATION_ADMISSION"] = "1"
+    c_env["CPP_COORDINATION_ADMISSION_FILE"] = str(admission_file)
     c_env["CPP_KYLE_LOCK_BIN"] = str(supervisor)
     r_coord = subprocess.run(
         ["bash", str(SCRIPT), "--pre-review"], cwd=coord_dir, env=c_env, capture_output=True, text=True
     )
     assert r_coord.returncode == 0, r_coord.stdout + r_coord.stderr
+    assert sup_witness.exists(), "coordination supervisor was never invoked!"
+    assert "--pre-review" in sup_witness.read_text(encoding="utf-8").splitlines()
     assert _verdict(r_coord) == "FLOW_FINISH_GATE: ok"
+
+    # Lost lease (supervisor exits 12 after green child) MUST fail closed!
+    r_lost = subprocess.run(
+        ["bash", str(SCRIPT), "--pre-review"],
+        cwd=coord_dir,
+        env={**c_env, "TEST_SUP_EXIT": "12"},
+        capture_output=True,
+        text=True,
+    )
+    assert r_lost.returncode == 1
+    assert "lease lost or stop unconfirmed" in r_lost.stdout
 
 
 @requires_bash
@@ -5376,60 +5470,86 @@ def test_dangling_receipt_dir_symlink_fails_closed_in_bare_and_enrolment_only(tm
     assert _verdict(enrol) == "FLOW_FINISH_GATE: fail (counter-model line unknown)"
 
 
-def _check_driver_pre_review_contract(text: str, review_marker: str, label: str, *, require_post_bare: bool) -> None:
-    step5 = text.split("### Step 5:", 1)[1]
+def _check_driver_pre_review_contract(
+    text: str,
+    review_marker: str,
+    label: str,
+    *,
+    post_gate_section: str,
+) -> None:
+    step5_all = text.split("### Step 5:", 1)[1]
+    if "### Step 5b:" in step5_all:
+        step5 = step5_all.split("### Step 5b:", 1)[0]
+    elif "### Step 6:" in step5_all:
+        step5 = step5_all.split("### Step 6:", 1)[0]
+    else:
+        step5 = step5_all
     pre_m = re.search(r"```bash\n[^\n`]*flow-finish-gate\.sh --pre-review[^\n`]*\n[ \t]*```", step5)
     assert pre_m is not None, f"{label}: missing fenced flow-finish-gate.sh --pre-review block"
     rev_idx = step5.index(review_marker)
     assert pre_m.start() < rev_idx, f"{label}: --pre-review must appear before {review_marker!r}"
     window = step5[max(0, pre_m.start() - 320):pre_m.end() + 320]
-    assert "re-review" in window, f"{label}: missing code-fix re-review requirement beside --pre-review"
+    assert "code-fix re-review" in window, f"{label}: missing code-fix re-review requirement beside --pre-review"
     assert "pushed head" in window, f"{label}: missing pushed-head (#1706) prerequisite beside --pre-review"
     assert "skipped" in window, f"{label}: missing skipped/exit-4 no-gates disposition beside --pre-review"
     assert "no `FLOW_FINISH_GATE:` verdict line" in window and "**STOP**" in window, (
         f"{label}: missing no-verdict STOP rule beside --pre-review"
     )
-    if require_post_bare:
+    if post_gate_section == "step5":
         after_rev = step5[rev_idx:]
         assert re.search(r"flow-finish-gate\.sh\s*$", after_rev, re.MULTILINE), (
-            f"{label}: missing bare post-receipt flow-finish-gate.sh after review"
+            f"{label}: missing bare post-receipt flow-finish-gate.sh in Step 5"
+        )
+    elif post_gate_section == "step6":
+        step6 = text.split("### Step 6:", 1)[1].split("### Step 7:", 1)[0]
+        assert re.search(r"flow-finish-gate\.sh\s*$", step6, re.MULTILINE), (
+            f"{label}: missing bare post-receipt flow-finish-gate.sh in Step 6"
         )
 
 
 @requires_bash
 @requires_git
+@requires_make
 def test_auto_command_docs_require_pre_review_before_counter_model_review(tmp_path: Path) -> None:
-    """Pass-1 HIGH 2 + MEDIUM 5: check operative fenced blocks, surrounding admission rules,
-    mutations, and live execution of the generated AGY flow-auto pre-review block from main into a worktree."""
+    """Pass-2 HIGH 8 + MEDIUM 5: check operative fenced blocks, single-clause mutations, and live
+    execution of the generated AGY flow-auto pre-review block with the REAL flow-finish-gate.sh."""
     from lib.antigravity_skills import Revision, build
 
-    for rel, review_marker, post_bare in (
-        (".claude/commands/flow/auto.md", "codex-review-run.sh --base", True),
-        (".claude/commands/codex/auto.md", "git rev-parse HEAD", False),
-        (".claude/commands/qwen/auto.md", "git rev-parse HEAD", False),
-        (".claude/commands/gemma/auto.md", "git rev-parse HEAD", False),
-        (".claude/commands/copilot/auto.md", "git rev-parse HEAD", False),
-        (".claude/commands/agy/auto.md", "counter-model-receipt.py review-tree", True),
+    for rel, review_marker, post_sec in (
+        (".claude/commands/flow/auto.md", "codex-review-run.sh --base", "step5"),
+        (".claude/commands/codex/auto.md", "git rev-parse HEAD", "step6"),
+        (".claude/commands/qwen/auto.md", "git rev-parse HEAD", "step6"),
+        (".claude/commands/gemma/auto.md", "git rev-parse HEAD", "step6"),
+        (".claude/commands/copilot/auto.md", "git rev-parse HEAD", "step6"),
+        (".claude/commands/agy/auto.md", "counter-model-receipt.py review-tree", "step5"),
     ):
         text = (ROOT / rel).read_text(encoding="utf-8")
-        _check_driver_pre_review_contract(text, review_marker, rel, require_post_bare=post_bare)
+        _check_driver_pre_review_contract(text, review_marker, rel, post_gate_section=post_sec)
 
-    # Negative mutations prove the contract checker catches removed --pre-review, re-review, or bare post gate!
+    # Single-clause negative mutations on flow/auto.md (each removes ONE item, keeping everything else intact):
     flow_text = (ROOT / ".claude" / "commands" / "flow" / "auto.md").read_text(encoding="utf-8")
+    step5_bare_replaced = flow_text.replace(
+        "   ```bash\n   ~/.claude/scripts/flow-finish-gate.sh\n   ```",
+        "   ```bash\n   true\n   ```",
+        1,
+    )
     for mutated in (
-        flow_text.replace("flow-finish-gate.sh --pre-review", "flow-finish-gate.sh"),
-        re.sub(r"re-reviews?", "checks", flow_text),
-        re.sub(r"flow-finish-gate\.sh\s*$", "true", flow_text, flags=re.MULTILINE),
+        flow_text.replace("flow-finish-gate.sh --pre-review", "flow-finish-gate.sh", 1),
+        flow_text.replace("and\n   code-fix re-reviews", "", 1),
+        step5_bare_replaced,
     ):
+        assert mutated != flow_text, "mutation did not alter flow/auto.md"
         with pytest.raises(AssertionError):
-            _check_driver_pre_review_contract(mutated, "codex-review-run.sh --base", "mutated", require_post_bare=True)
+            _check_driver_pre_review_contract(
+                mutated, "codex-review-run.sh --base", "mutated", post_gate_section="step5"
+            )
 
-    # Generated AGY flow-auto: verify worktree entry AND execute the extracted --pre-review block live!
+    # Generated AGY flow-auto: execute the extracted --pre-review block with the REAL gate (passing + failing)!
     head_sha = subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
     built = build(Revision(head_sha, ROOT))
     flow_auto = next(pkg for pkg in built.packages if pkg.name == "flow-auto")
     agy_text = flow_auto.members["SKILL.md"].content.decode("utf-8")
-    agy_step5 = agy_text.split("### Step 5:", 1)[1]
+    agy_step5 = agy_text.split("### Step 5:", 1)[1].split("### Step 5b:", 1)[0]
     pre_blocks = [
         m.group(1)
         for m in re.finditer(r"```bash\n(.*?)```", agy_step5, re.DOTALL)
@@ -5438,10 +5558,13 @@ def test_auto_command_docs_require_pre_review_before_counter_model_review(tmp_pa
     assert len(pre_blocks) == 1
     assert 'cd -- "$WT_PATH"' in pre_blocks[0]
 
-    # Execute extracted AGY pre-review block from main checkout targeting a linked worktree!
     main_repo = _init_pre_review_repo(tmp_path / "agy-main")
     git_env = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t",
                "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"}
+    _add_real_control_fixture(main_repo, ctrl_name="alpha", gate_name="alpha.py", blind=False)
+    subprocess.run(["git", "add", "-A"], cwd=main_repo, env=git_env, check=True)
+    subprocess.run(["git", "commit", "-qm", "base control"], cwd=main_repo, env=git_env, check=True)
+    subprocess.run(["git", "update-ref", "refs/remotes/origin/main", "HEAD"], cwd=main_repo, env=git_env, check=True)
     linked_wt = tmp_path / "agy-wt"
     subprocess.run(
         ["git", "worktree", "add", "-q", "-b", "issue-2146-agy", str(linked_wt), "HEAD"],
@@ -5449,35 +5572,54 @@ def test_auto_command_docs_require_pre_review_before_counter_model_review(tmp_pa
         env=git_env,
         check=True,
     )
+    (linked_wt / "scripts" / "alpha.py").write_text(
+        (linked_wt / "scripts" / "alpha.py").read_text(encoding="utf-8") + "# agy edit\n", encoding="utf-8"
+    )
+    subprocess.run(["git", "add", "scripts/alpha.py"], cwd=linked_wt, env=git_env, check=True)
+    subprocess.run(["git", "commit", "-qm", "agy change"], cwd=linked_wt, env=git_env, check=True)
+
     fake_home = tmp_path / "agy-home"
     (fake_home / ".claude" / "scripts").mkdir(parents=True)
-    witness_out = tmp_path / "agy-gate-witness.txt"
-    stub_gate = fake_home / ".claude" / "scripts" / "flow-finish-gate.sh"
-    stub_gate.write_text(
-        "#!/usr/bin/env bash\n"
-        f'printf "PWD=%s\\nARGS=%s\\n" "$PWD" "$*" > "{witness_out}"\n'
-        'echo "FLOW_FINISH_GATE: ok"\n',
-        encoding="utf-8",
-    )
-    stub_gate.chmod(0o755)
+    (fake_home / ".claude" / "scripts" / "flow-finish-gate.sh").symlink_to(SCRIPT)
     state_dir = fake_home / ".cache" / "cpp-agy-flow"
     state_dir.mkdir(parents=True)
     os.chmod(fake_home / ".cache", 0o700)
     os.chmod(state_dir, 0o700)
     state_file = state_dir / "agy-test-conv.json"
+
+    agy_env = {
+        **_gate_env(),
+        **git_env,
+        "HOME": str(fake_home),
+        "FLOW_GATE_CPP_DIR": "",
+        "ANTIGRAVITY_CONVERSATION_ID": "agy-test-conv",
+    }
+    # Absent state file MUST refuse without executing the gate in main_repo!
+    r_no_state = subprocess.run(
+        ["bash", "-c", pre_blocks[0]], cwd=main_repo, env=agy_env, capture_output=True, text=True
+    )
+    assert r_no_state.returncode != 0
+    assert "FLOW_FINISH_GATE:" not in r_no_state.stdout
+
+    # Valid state file: real gate executes in linked_wt and PASSES!
     state_file.write_text(
         json.dumps({"worktree_path": str(linked_wt.resolve()), "main_repo": str(main_repo.resolve())}),
         encoding="utf-8",
     )
     os.chmod(state_file, 0o600)
-    r_agy = subprocess.run(
-        ["bash", "-c", pre_blocks[0]],
-        cwd=main_repo,
-        env={**git_env, "HOME": str(fake_home), "ANTIGRAVITY_CONVERSATION_ID": "agy-test-conv"},
-        capture_output=True,
-        text=True,
+    r_agy_ok = subprocess.run(["bash", "-c", pre_blocks[0]], cwd=main_repo, env=agy_env, capture_output=True, text=True)
+    assert r_agy_ok.returncode == 0, r_agy_ok.stdout + r_agy_ok.stderr
+    assert "FLOW_FINISH_GATE_PRE_REVIEW_CONTROLS: ok (controls/alpha)" in r_agy_ok.stdout
+    assert _verdict(r_agy_ok) == "FLOW_FINISH_GATE: ok"
+
+    # Blind alpha.py in linked_wt: real gate invoked via generated AGY block FAILS CLOSED!
+    (linked_wt / "scripts" / "alpha.py").write_text(
+        "#!/usr/bin/env python3\nimport sys\n#: NEGATIVE-CONTROL: controls/alpha\nsys.exit(0)\n",
+        encoding="utf-8",
     )
-    assert r_agy.returncode == 0, r_agy.stdout + r_agy.stderr
-    witness_lines = witness_out.read_text(encoding="utf-8").splitlines()
-    assert witness_lines == [f"PWD={linked_wt.resolve()}", "ARGS=--pre-review"]
+    r_agy_fail = subprocess.run(
+        ["bash", "-c", pre_blocks[0]], cwd=main_repo, env=agy_env, capture_output=True, text=True
+    )
+    assert r_agy_fail.returncode == 1, r_agy_fail.stdout + r_agy_fail.stderr
+    assert _verdict(r_agy_fail) == "FLOW_FINISH_GATE: fail (pre-review negative controls: controls/alpha)"
 
