@@ -2564,6 +2564,7 @@ def _enrolled_repo(tmp_path: Path) -> Path:
     (repo / "base.txt").write_text("base\n")
     _git(repo, "add", "-A")
     _git(repo, "commit", "-qm", "base")
+    _git(repo, "update-ref", "refs/remotes/origin/master", "HEAD")
     return repo
 
 
@@ -2583,7 +2584,7 @@ def _write_receipt(repo: Path, head: str, status: str = "ran", reason: str | Non
         r["skip_reason"] = reason
     from tests.counter_model_fixtures import modern_receipt
 
-    r = modern_receipt(r)
+    r = modern_receipt(r, repo=repo)
     (repo / "docs/measurements/counter-model/receipt.json").write_text(json.dumps(r, indent=2))
 
 
@@ -4566,7 +4567,7 @@ def _named_receipt(
         r["skip_reason"] = skip_reason
     from tests.counter_model_fixtures import modern_receipt
 
-    r = modern_receipt(r, scope_if_missing=None)
+    r = modern_receipt(r, scope_if_missing=None, repo=repo)
     (repo / "docs/measurements/counter-model" / name).write_text(json.dumps(r, indent=2))
 
 

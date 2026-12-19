@@ -98,6 +98,7 @@ def test_legacy_shape_and_current_enrolment_have_independent_contracts(tmp_path:
     git("init", "-q", "-b", "fixture")
     git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
         "commit", "-qm", "initial", "--allow-empty")
+    git("update-ref", "refs/remotes/origin/main", "HEAD")
     receipt = _receipt(next(case for case in CASES if case["name"] == "legacy-reason-9"))
     receipt.update(branch="fixture", head=git("rev-parse", "HEAD"), scope="full")
     assert "escalation" not in receipt and receipt["passes"] > 3
@@ -110,7 +111,7 @@ def test_legacy_shape_and_current_enrolment_have_independent_contracts(tmp_path:
     # branch gate gets a neutral modern carrier, preserving the ruling itself.
     from tests.counter_model_fixtures import modern_receipt
 
-    receipt = modern_receipt(receipt)
+    receipt = modern_receipt(receipt, repo=tmp_path)
     receipts = tmp_path / "docs/measurements/counter-model"
     receipts.mkdir(parents=True)
     (receipts / "legacy.json").write_text(json.dumps(receipt))

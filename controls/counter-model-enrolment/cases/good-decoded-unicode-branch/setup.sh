@@ -10,6 +10,7 @@ git init -q -b master .
 git config user.email c@c; git config user.name c
 git config commit.gpgsign false
 echo base > base.txt; git add -A; git commit -qm base
+git update-ref refs/remotes/origin/master "$(git rev-parse HEAD)"
 write_receipt() { # $1 head  $2 status  $3 skip_reason
   mkdir -p docs/measurements/counter-model
   python3 - "$@" <<PYEOF

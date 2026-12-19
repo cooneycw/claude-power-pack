@@ -74,6 +74,8 @@ def repo(tmp_path: Path) -> Path:
     _git(root, "add", "-A")
     _git(root, "commit", "-qm", "base")
     _git(root, "branch", "base")
+    _git(root, "update-ref", "refs/remotes/origin/main", "HEAD")
+    _git(root, "checkout", "-q", "-b", "issue-2061-claude-read-only")
     (root / "pkg" / "mod.py").write_text("def add(a, b):\n    return a - b\n")
     _git(root, "commit", "-qam", "change")
     return root
@@ -466,6 +468,10 @@ def test_code_review_schema_and_counter_model_receipt_with_claude_as_reviewer(re
     )
     out = tmp_path / f"review-{where}.json"
     cwd = repo if where == "repo" else tmp_path
+    # Exercise non-default git diff presentation settings (#2137 Pass-4 MEDIUM 4) to verify
+    # claude-run.py and counter-model-receipt.py share the identical canonical diff definition.
+    _git(repo, "config", "--local", "diff.context", "5")
+    _git(repo, "config", "--local", "diff.interHunkContext", "100")
     # 0. Capture real before/after review-tree observation around claude-run.py code-review.
     before_tree = tmp_path / f"tree-before-{where}.json"
     after_tree = tmp_path / f"tree-after-{where}.json"

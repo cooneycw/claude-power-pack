@@ -244,16 +244,43 @@ def test_existing_rollout_receipt_shape_is_unchanged():
     assert load().validate(receipt) == []
 
 
-def facts_receipt():
+def facts_receipt(tmp_dir: Path | None = None):
     # Constructed structural carrier, not server-issued or writer-produced evidence.
     receipt = json.loads((ROOT / "docs/measurements/counter-model/2026-12-01T054545Z-issue-2013.json").read_text())
     value = packet()
-    raw = json.dumps(value).encode()
     receipt.pop("implementer")
     receipt["implementers"] = ["codex/gpt-6-astra", "codex/gpt-6.1-sol"]
-    receipt["head"] = "a" * 40
+    head_sha = "a" * 40
+    if tmp_dir is not None and shutil.which("git") is not None:
+        from lib.disposable_git import init_disposable_repository
+
+        facts_repo = Path(tmp_dir) / "facts-repo"
+        if not facts_repo.exists():
+            f_env = init_disposable_repository(facts_repo, initial_branch="main")
+            (facts_repo / "f.txt").write_text("base\n")
+            subprocess.run(["git", "add", "f.txt"], cwd=facts_repo, env=f_env, check=True, capture_output=True)
+            subprocess.run(["git", "commit", "-qm", "base"], cwd=facts_repo, env=f_env, check=True, capture_output=True)
+            subprocess.run(
+                ["git", "update-ref", "refs/remotes/origin/main", "HEAD"],
+                cwd=facts_repo,
+                env=f_env,
+                check=True,
+                capture_output=True,
+            )
+        head_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=facts_repo, text=True).strip()
+        value["envelope"]["observation"]["sha"] = head_sha
+        value["envelope"]["observation"]["facts"]["sha"] = head_sha
+        value["envelope_sha256"] = hashlib.sha256(
+            json.dumps(value["envelope"], sort_keys=True, separators=(",", ":")).encode()
+        ).hexdigest()
+    raw = json.dumps(value).encode()
+    receipt["head"] = head_sha
     artifact = receipt["reviewed_artifact"]
     artifact["target_head"] = receipt["head"]
+    if tmp_dir is not None and shutil.which("git") is not None:
+        artifact["base_sha"] = head_sha
+        artifact["merge_base"] = head_sha
+        artifact["patch_sha256"] = hashlib.sha256(b"").hexdigest()
     for state in ("before", "after"):
         artifact["tree_observation"][state]["head"] = receipt["head"]
     receipt["implementer_evidence"] = {
@@ -266,7 +293,8 @@ def facts_receipt():
 
 
 def test_offline_shape_validation_and_renderer_do_not_repeat_the_writer_fetch(tmp_path, monkeypatch):
-    receipt = facts_receipt()
+    receipt = facts_receipt(tmp_path)
+    facts_repo = tmp_path / "facts-repo"
     module = load()
 
     def never_fetch(*args):
@@ -274,11 +302,11 @@ def test_offline_shape_validation_and_renderer_do_not_repeat_the_writer_fetch(tm
 
     monkeypatch.setattr(module, "verify_rollout_facts_origin", never_fetch)
     assert module.validate(receipt) == []
-    assert module.required_review_problems(receipt) == []
-    source = tmp_path / "pending.json"
+    assert module.required_review_problems(receipt, repo_root=facts_repo) == []
+    source = facts_repo / "pending.json"
     source.write_text(json.dumps(receipt))
     result = subprocess.run([sys.executable, str(SCRIPT), "render", "--required", "--receipt", str(source)],
-                            text=True, capture_output=True)
+                            cwd=facts_repo, text=True, capture_output=True)
     assert result.returncode == 0, result.stderr
     assert "write-time authenticated fetch required" in result.stdout
     assert "retained shape/digests only" in result.stdout

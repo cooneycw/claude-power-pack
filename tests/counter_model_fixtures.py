@@ -7,13 +7,60 @@ This adds no commits and changes neither receipt head/branch nor caller counts.
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 import os
 import re
+import subprocess
 import sys
+from pathlib import Path
 
 
-def modern_receipt(receipt: dict, *, scope_if_missing: str | None = "full") -> dict:
+def _canonical_patch_sha256(repo: Path, merge_base: str, target: str) -> str:
+    patch = subprocess.check_output(
+        [
+            "git",
+            "-c",
+            "core.quotePath=true",
+            "-c",
+            "diff.noprefix=false",
+            "-c",
+            "diff.mnemonicPrefix=false",
+            "-c",
+            "diff.indentHeuristic=true",
+            "-c",
+            "diff.suppressBlankEmpty=false",
+            "diff",
+            "--no-ext-diff",
+            "--no-textconv",
+            "--no-color",
+            "--no-renames",
+            "--no-relative",
+            "--ignore-submodules=none",
+            "--submodule=short",
+            "--unified=3",
+            "--inter-hunk-context=0",
+            f"-O{os.devnull}",
+            "--diff-algorithm=myers",
+            "--src-prefix=a/",
+            "--dst-prefix=b/",
+            "--binary",
+            merge_base,
+            target,
+            "--",
+        ],
+        cwd=repo,
+        stderr=subprocess.PIPE,
+    )
+    return hashlib.sha256(patch).hexdigest()
+
+
+def modern_receipt(
+    receipt: dict,
+    *,
+    scope_if_missing: str | None = "full",
+    repo: Path | None = None,
+) -> dict:
     receipt = copy.deepcopy(receipt)
     if receipt.get("status") != "ran":
         return receipt
@@ -21,8 +68,9 @@ def modern_receipt(receipt: dict, *, scope_if_missing: str | None = "full") -> d
         receipt["scope"] = scope_if_missing
     scope = receipt.get("scope")
     measured_scope = scope if scope in ("full", "diff-only", "unverified") else "full"
-    head = receipt.get("head")
-    head = head if isinstance(head, str) and re.fullmatch("[0-9a-f]{40}", head) else "1" * 40
+    raw_head = receipt.get("head")
+    valid_head = isinstance(raw_head, str) and bool(re.fullmatch("[0-9a-f]{40}", raw_head))
+    head = raw_head if valid_head else "1" * 40
     state = {"head": head, "tree": "2" * 40, "content_hash": "3" * 64, "paths": 1, "clean": True}
     receipt.setdefault("network", "unverified")
     artifact = receipt.setdefault("reviewed_artifact", {})
@@ -32,7 +80,55 @@ def modern_receipt(receipt: dict, *, scope_if_missing: str | None = "full") -> d
                          "network_source": "unverified", "exec_log_sha256": None},
     }
     if scope == "full":
+        receipt["schema"] = 5
         receipt.setdefault("review_limitations", ["network-unprobed"])
+        base_sha = head
+        merge_base = head
+        patch_sha = hashlib.sha256(b"").hexdigest()
+        git_cwd = Path(repo) if repo is not None else Path.cwd()
+        if valid_head:
+            try:
+                head_ok = subprocess.run(
+                    ["git", "cat-file", "-e", f"{head}^{{commit}}"],
+                    cwd=git_cwd,
+                    capture_output=True,
+                    check=False,
+                ).returncode == 0
+                if head_ok:
+                    for cand in (
+                        "refs/remotes/origin/main",
+                        "refs/remotes/origin/master",
+                        "refs/heads/main",
+                        "refs/heads/master",
+                    ):
+                        sr = subprocess.run(
+                            ["git", "show-ref", "--verify", "--quiet", cand],
+                            cwd=git_cwd,
+                            capture_output=True,
+                            check=False,
+                        )
+                        if sr.returncode == 0:
+                            base_sha = subprocess.check_output(
+                                ["git", "rev-parse", f"{cand}^{{commit}}"],
+                                cwd=git_cwd,
+                                stderr=subprocess.PIPE,
+                                text=True,
+                            ).strip()
+                            break
+                    merge_base = subprocess.check_output(
+                        ["git", "merge-base", base_sha, head],
+                        cwd=git_cwd,
+                        stderr=subprocess.PIPE,
+                        text=True,
+                    ).strip()
+                    patch_sha = _canonical_patch_sha256(git_cwd, merge_base, head)
+            except (OSError, subprocess.SubprocessError):
+                pass
+        artifact.setdefault("target_head", head)
+        artifact.setdefault("base_sha", base_sha)
+        artifact.setdefault("merge_base", merge_base)
+        artifact.setdefault("patch_sha256", patch_sha)
+        artifact.setdefault("method", "runtime-head")
     else:
         receipt.setdefault("required_review_skip_reason", "Fixture review intentionally covers partial scope.")
     return receipt
