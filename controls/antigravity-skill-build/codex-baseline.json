@@ -1765,10 +1765,10 @@
         420
       ],
       "candidate": [
-        "b9c85ec15cdeddab97376308fd0762bc7f898289e19e8b782fab38e3f8d7a6a0",
+        "02a4a036ab2b786b26e1a34de55441a9469896a92413ae6e40d652707d24f006",
         420
       ],
-      "source_commit": "9742341ae2ab6303d9cff5fbe2da6ec152e3590e",
+      "source_commit": "369575898cb98be1492c94b3a6853fbd704f35d8",
       "reason": "CPP #2146: add --pre-review mode (trusted CPP checker, adoption boundary, two-sided control discovery, default-ref authority checks) and dangling receipt symlink guard to scripts/flow-finish-gate.sh and wire flow-finish-gate.sh --pre-review into flow/auto.md."
     },
     "flow-auto/scripts/codex-child-env.sh": {
@@ -1843,10 +1843,10 @@
         493
       ],
       "candidate": [
-        "d748401605eb27aaf0a92878594a2c98e5c849429b4e1ddc5930626f491584e7",
+        "9a17cab9164bb4e7dd9c03ec43c46121e3c162366ad940c5a1c73ed139007a6c",
         493
       ],
-      "source_commit": "9742341ae2ab6303d9cff5fbe2da6ec152e3590e",
+      "source_commit": "369575898cb98be1492c94b3a6853fbd704f35d8",
       "reason": "CPP #2146: add --pre-review mode (trusted CPP checker, adoption boundary, two-sided control discovery, default-ref authority checks) and dangling receipt symlink guard to scripts/flow-finish-gate.sh and wire flow-finish-gate.sh --pre-review into flow/auto.md."
     },
     "flow-auto/scripts/flow-plan-record.py": {
@@ -2020,10 +2020,10 @@
         420
       ],
       "candidate": [
-        "af7b714cb9bb3cd1c82cd5d7816cb869559aedb7e1dfe16f5c15770c81a77f7f",
+        "29a1fed9124d26b6a508964aa3014830b440e4a6574a1bec0e10ab25a9bccac4",
         420
       ],
-      "source_commit": "9742341ae2ab6303d9cff5fbe2da6ec152e3590e",
+      "source_commit": "369575898cb98be1492c94b3a6853fbd704f35d8",
       "reason": "CPP #2146: add --pre-review mode (trusted CPP checker, adoption boundary, two-sided control discovery, default-ref authority checks) and dangling receipt symlink guard to scripts/flow-finish-gate.sh and wire flow-finish-gate.sh --pre-review into flow/auto.md."
     },
     "flow-check/scripts/counter-model-codex-projection.json": {
@@ -2053,10 +2053,10 @@
         493
       ],
       "candidate": [
-        "d748401605eb27aaf0a92878594a2c98e5c849429b4e1ddc5930626f491584e7",
+        "9a17cab9164bb4e7dd9c03ec43c46121e3c162366ad940c5a1c73ed139007a6c",
         493
       ],
-      "source_commit": "9742341ae2ab6303d9cff5fbe2da6ec152e3590e",
+      "source_commit": "369575898cb98be1492c94b3a6853fbd704f35d8",
       "reason": "CPP #2146: add --pre-review mode (trusted CPP checker, adoption boundary, two-sided control discovery, default-ref authority checks) and dangling receipt symlink guard to scripts/flow-finish-gate.sh and wire flow-finish-gate.sh --pre-review into flow/auto.md."
     },
     "flow-check/scripts/gate-tmp.sh": {
@@ -2491,10 +2491,10 @@
         420
       ],
       "candidate": [
-        "90326ee277025fcc23d7d419eaee19913e1254e125854c5a1d257cabe9bdcbf9",
+        "7e3343388a1fd99a8b78f42a97fd2c963e3b760bb83e2193a30ff4d801dd2f5f",
         420
       ],
-      "source_commit": "9742341ae2ab6303d9cff5fbe2da6ec152e3590e",
+      "source_commit": "369575898cb98be1492c94b3a6853fbd704f35d8",
       "reason": "CPP #2146: add --pre-review mode (trusted CPP checker, adoption boundary, two-sided control discovery, default-ref authority checks) and dangling receipt symlink guard to scripts/flow-finish-gate.sh and wire flow-finish-gate.sh --pre-review into flow/auto.md."
     },
     "flow-finish/scripts/codex-skill-sync.py": {
@@ -2536,10 +2536,10 @@
         493
       ],
       "candidate": [
-        "d748401605eb27aaf0a92878594a2c98e5c849429b4e1ddc5930626f491584e7",
+        "9a17cab9164bb4e7dd9c03ec43c46121e3c162366ad940c5a1c73ed139007a6c",
         493
       ],
-      "source_commit": "9742341ae2ab6303d9cff5fbe2da6ec152e3590e",
+      "source_commit": "369575898cb98be1492c94b3a6853fbd704f35d8",
       "reason": "CPP #2146: add --pre-review mode (trusted CPP checker, adoption boundary, two-sided control discovery, default-ref authority checks) and dangling receipt symlink guard to scripts/flow-finish-gate.sh and wire flow-finish-gate.sh --pre-review into flow/auto.md."
     },
     "flow-finish/scripts/gate-tmp.sh": {
@@ -2644,10 +2644,10 @@
         420
       ],
       "candidate": [
-        "518430f7505c65b9e2cf9d23ad922dc4753b7397d4cea3fd3dca25b0ca153bce",
+        "57364ccf20287b1d22ec6d5db92669f3f7826382ea08a9ca2fa450f0da4bb337",
         420
       ],
-      "source_commit": "9742341ae2ab6303d9cff5fbe2da6ec152e3590e",
+      "source_commit": "369575898cb98be1492c94b3a6853fbd704f35d8",
       "reason": "CPP #2146: add --pre-review mode (trusted CPP checker, adoption boundary, two-sided control discovery, default-ref authority checks) and dangling receipt symlink guard to scripts/flow-finish-gate.sh and wire flow-finish-gate.sh --pre-review into flow/auto.md."
     },
     "flow-merge/scripts/counter-model-codex-projection.json": {
@@ -2677,10 +2677,10 @@
         493
       ],
       "candidate": [
-        "d748401605eb27aaf0a92878594a2c98e5c849429b4e1ddc5930626f491584e7",
+        "9a17cab9164bb4e7dd9c03ec43c46121e3c162366ad940c5a1c73ed139007a6c",
         493
       ],
-      "source_commit": "9742341ae2ab6303d9cff5fbe2da6ec152e3590e",
+      "source_commit": "369575898cb98be1492c94b3a6853fbd704f35d8",
       "reason": "CPP #2146: add --pre-review mode (trusted CPP checker, adoption boundary, two-sided control discovery, default-ref authority checks) and dangling receipt symlink guard to scripts/flow-finish-gate.sh and wire flow-finish-gate.sh --pre-review into flow/auto.md."
     },
     "flow-merge/scripts/flow-worktree-claim.sh": {
@@ -3387,6 +3387,42 @@
       ],
       "source_commit": "9decd7f720358cc8397e242421795d9d214b7917",
       "reason": "CPP #2137: delta (--since) review-base full-scope refusal, live artifact verification, and online default-ref preparation in scripts/counter-model-receipt.py and scripts/codex-review-run.sh."
+    },
+    "flow-auto/scripts/check-negative-controls.py": {
+      "baseline": null,
+      "candidate": [
+        "6ac1f7b001948d576871bb6f1bc029adc0645293a2f9945b789f14221102928e",
+        493
+      ],
+      "source_commit": "369575898cb98be1492c94b3a6853fbd704f35d8",
+      "reason": "CPP #2146: add --pre-review mode (trusted CPP checker, adoption boundary, two-sided control discovery, default-ref authority checks) and dangling receipt symlink guard to scripts/flow-finish-gate.sh and wire flow-finish-gate.sh --pre-review into flow/auto.md."
+    },
+    "flow-check/scripts/check-negative-controls.py": {
+      "baseline": null,
+      "candidate": [
+        "6ac1f7b001948d576871bb6f1bc029adc0645293a2f9945b789f14221102928e",
+        493
+      ],
+      "source_commit": "369575898cb98be1492c94b3a6853fbd704f35d8",
+      "reason": "CPP #2146: add --pre-review mode (trusted CPP checker, adoption boundary, two-sided control discovery, default-ref authority checks) and dangling receipt symlink guard to scripts/flow-finish-gate.sh and wire flow-finish-gate.sh --pre-review into flow/auto.md."
+    },
+    "flow-finish/scripts/check-negative-controls.py": {
+      "baseline": null,
+      "candidate": [
+        "6ac1f7b001948d576871bb6f1bc029adc0645293a2f9945b789f14221102928e",
+        493
+      ],
+      "source_commit": "369575898cb98be1492c94b3a6853fbd704f35d8",
+      "reason": "CPP #2146: add --pre-review mode (trusted CPP checker, adoption boundary, two-sided control discovery, default-ref authority checks) and dangling receipt symlink guard to scripts/flow-finish-gate.sh and wire flow-finish-gate.sh --pre-review into flow/auto.md."
+    },
+    "flow-merge/scripts/check-negative-controls.py": {
+      "baseline": null,
+      "candidate": [
+        "6ac1f7b001948d576871bb6f1bc029adc0645293a2f9945b789f14221102928e",
+        493
+      ],
+      "source_commit": "369575898cb98be1492c94b3a6853fbd704f35d8",
+      "reason": "CPP #2146: add --pre-review mode (trusted CPP checker, adoption boundary, two-sided control discovery, default-ref authority checks) and dangling receipt symlink guard to scripts/flow-finish-gate.sh and wire flow-finish-gate.sh --pre-review into flow/auto.md."
     }
   }
 }
