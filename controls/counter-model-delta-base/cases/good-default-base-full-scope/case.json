@@ -1,4 +1,5 @@
 {
   "base": "default",
+  "input_base": "default",
   "scope": "full"
 }

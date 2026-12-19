@@ -2362,6 +2362,12 @@ def _read_review_tree(args: argparse.Namespace) -> dict:
     elif labels["network"] != "unverified":
         raise EvidenceRefused("review without network probe must remain network-unverified")
     # The caller's narrower scope is retained; observations can never upgrade it.
+    if "review_delta" in observation and type(observation["review_delta"]) is not bool:
+        raise EvidenceRefused("review tree observation review_delta must be a boolean")
+    if "review_delta" in labels and type(labels["review_delta"]) is not bool:
+        raise EvidenceRefused("review tree measurements review_delta must be a boolean")
+    if (observation.get("review_delta") is True or labels.get("review_delta") is True) and args.scope == "full":
+        raise EvidenceRefused("required review refuses scope=full on a delta (--since) review observation")
     rank = {"unverified": 0, "diff-only": 1, "full": 2}
     args.scope = min((args.scope, labels["scope"]), key=rank.__getitem__)
     args.network = labels["network"]
@@ -2390,11 +2396,24 @@ def _bind_review_tree(observation: dict, binding: dict) -> None:
 
 def review_label_problems(receipt: dict, observation: object) -> list[str]:
     labels = observation.get("measurements") if isinstance(observation, dict) else None
-    if not isinstance(labels, dict) or labels.get("scope") not in SCOPES or labels.get("network") not in NETWORKS:
+    if (
+        not isinstance(observation, dict)
+        or not isinstance(labels, dict)
+        or labels.get("scope") not in SCOPES
+        or labels.get("network") not in NETWORKS
+    ):
         return ["review tree observation requires measured scope/network"]
     bad = []
     ranks = {"unverified": 0, "diff-only": 1, "full": 2}
     declared_scope = receipt.get("scope")
+    if ("review_delta" in observation and type(observation["review_delta"]) is not bool) or (
+        "review_delta" in labels and type(labels["review_delta"]) is not bool
+    ):
+        bad.append("review tree observation review_delta must be a boolean")
+    elif (observation.get("review_delta") is True or labels.get("review_delta") is True) and (
+        declared_scope == "full" or labels["scope"] == "full"
+    ):
+        bad.append("delta review observation cannot satisfy full review scope")
     if (ranks.get(declared_scope, 3) if isinstance(declared_scope, str) else 3) > ranks[labels["scope"]]:
         bad.append("receipt scope exceeds measured review scope")
     if receipt.get("network") != labels["network"]:
@@ -2580,7 +2599,13 @@ def _resolve_receipt_repo_root(path: Path) -> Path | None:
 
 
 def _canonical_git_diff(
-    merge_base: str, target: str, *, cwd: Path | None = None, offline: bool = False
+    merge_base: str,
+    target: str,
+    *,
+    cwd: Path | None = None,
+    offline: bool = False,
+    full_index: bool = True,
+    reset_abbrev: bool = True,
 ) -> bytes:
     """Fixed presentation flags keep the review patch independent of host git config."""
     return subprocess.check_output(
@@ -2588,6 +2613,7 @@ def _canonical_git_diff(
             "git",
             "-c",
             "core.quotePath=true",
+            *(["-c", "core.abbrev=auto"] if not full_index and reset_abbrev else []),
             "-c",
             "diff.noprefix=false",
             "-c",
@@ -2609,7 +2635,7 @@ def _canonical_git_diff(
             "--inter-hunk-context=0",
             f"-O{os.devnull}",
             "--diff-algorithm=myers",
-            "--full-index",
+            *(["--full-index"] if full_index else []),
             "--src-prefix=a/",
             "--dst-prefix=b/",
             "--binary",
@@ -2760,9 +2786,27 @@ def _live_delta_scope_problems(receipt: dict, *, repo_root: Path | None = None) 
             f"required review: cannot compute canonical diff({derived_mb}, {target_head})"
         ]
     if hashlib.sha256(derived_patch).hexdigest() != patch_sha256:
-        return [
-            f"required review: recorded patch_sha256 disagrees with canonical diff({derived_mb}, {target_head})"
-        ]
+        legacy_match = False
+        if not has_delta_field:
+            for reset_abbrev in (True, False):
+                try:
+                    legacy_patch = _canonical_git_diff(
+                        derived_mb,
+                        target_head,
+                        cwd=cwd,
+                        offline=True,
+                        full_index=False,
+                        reset_abbrev=reset_abbrev,
+                    )
+                except (OSError, subprocess.SubprocessError):
+                    continue
+                if hashlib.sha256(legacy_patch).hexdigest() == patch_sha256:
+                    legacy_match = True
+                    break
+        if not legacy_match:
+            return [
+                f"required review: recorded patch_sha256 disagrees with canonical diff({derived_mb}, {target_head})"
+            ]
     claimed_default = artifact.get("default_ref") if "default_ref" in artifact else None
     try:
         authoritative_default, default_mb = _resolve_authoritative_default_merge_base(
@@ -2856,13 +2900,6 @@ def required_review_problems(
         facts_problems = validate(receipt)
         if facts_problems:
             return ["required facts evidence: " + problem for problem in facts_problems]
-    if not archival:
-        identity_problems = _artifact_identity_problems(receipt)
-        if identity_problems:
-            return identity_problems
-        live_delta_problems = _live_delta_scope_problems(receipt, repo_root=repo_root)
-        if live_delta_problems:
-            return live_delta_problems
     artifact = receipt.get("reviewed_artifact")
     if not isinstance(artifact, dict) or "tree_observation" not in artifact:
         return ["required review is missing before/after tree observation and measured labels"]
@@ -2870,6 +2907,13 @@ def required_review_problems(
                 + review_label_problems(receipt, artifact["tree_observation"]))
     if problems:
         return ["required review: " + problem for problem in problems]
+    if not archival:
+        identity_problems = _artifact_identity_problems(receipt)
+        if identity_problems:
+            return identity_problems
+        live_delta_problems = _live_delta_scope_problems(receipt, repo_root=repo_root)
+        if live_delta_problems:
+            return live_delta_problems
     limits = []
     if receipt.get("scope") != "full":
         limits.append("scope=" + str(receipt.get("scope", "unverified")))
@@ -2911,8 +2955,14 @@ def cmd_review_tree(args: argparse.Namespace) -> int:
                 raise EvidenceRefused(
                     f"--default-ref {default_ref} disagrees with authoritative default branch {auth_ref}"
                 )
+        review_delta = bool(getattr(args, "review_delta", False))
         if args.before:
             initial = json.loads(args.before.read_text(encoding="utf-8"))
+            if "review_delta" in initial and type(initial["review_delta"]) is not bool:
+                raise EvidenceRefused("before-review observation review_delta must be a boolean")
+            effective_delta = review_delta or (initial.get("review_delta") is True)
+            if effective_delta and args.scope == "full":
+                raise EvidenceRefused("delta (--since) review observation cannot claim scope=full")
             prior_default = initial.get("default_ref")
             if prior_default is not None:
                 if not _is_valid_branch_ref_syntax(prior_default):
@@ -2928,15 +2978,24 @@ def cmd_review_tree(args: argparse.Namespace) -> int:
                     f"review-tree default_ref changed during review ({prior_default} -> {default_ref})"
                 )
             effective_default = default_ref if default_ref is not None else prior_default
+            measurements = measured_review_labels(
+                args.scope,
+                args.network,
+                args.exec_log.read_bytes().decode("utf-8") if args.exec_log else None,
+            )
+            if effective_delta:
+                measurements["review_delta"] = True
             observation = {"version": 1, "before": initial["before"], "after": state,
-                           "measurements": measured_review_labels(
-                               args.scope, args.network,
-                               args.exec_log.read_bytes().decode("utf-8") if args.exec_log else None)}
+                           "measurements": measurements}
+            if effective_delta:
+                observation["review_delta"] = True
             if effective_default is not None:
                 observation["default_ref"] = effective_default
             problems = review_tree_problems(observation, require_clean=False)
         else:
             observation, problems = {"version": 1, "before": state}, []
+            if review_delta:
+                observation["review_delta"] = True
             if default_ref is not None:
                 observation["default_ref"] = default_ref
         encoded = json.dumps(observation, indent=2) + "\n"
@@ -2952,8 +3011,12 @@ def cmd_review_tree(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
-def _clear_verified_default_config(*, cwd: Path | None = None) -> None:
-    for key in ("counterModel.verifiedDefaultRef", "counterModel.verifiedDefaultOid"):
+def _clear_verified_default_config(*, cwd: Path | None = None, mark_failed: bool = False) -> None:
+    for key in (
+        "counterModel.verifiedDefaultRef",
+        "counterModel.verifiedDefaultOid",
+        "counterModel.defaultAuthorityFailed",
+    ):
         try:
             subprocess.run(
                 ["git", "config", "--local", "--unset-all", key],
@@ -2965,6 +3028,85 @@ def _clear_verified_default_config(*, cwd: Path | None = None) -> None:
             )
         except (OSError, subprocess.SubprocessError):
             pass
+    if mark_failed:
+        try:
+            subprocess.run(
+                ["git", "config", "--local", "counterModel.defaultAuthorityFailed", "true"],
+                cwd=cwd,
+                capture_output=True,
+                text=True,
+                timeout=10,
+                check=False,
+            )
+        except (OSError, subprocess.SubprocessError):
+            pass
+
+
+def _materialize_online_diff_objects(default_ref: str) -> None:
+    """Materialize trees/blobs required for offline canonical diff verification in partial clones (#2137)."""
+    head_res = subprocess.run(
+        ["git", "rev-parse", "--verify", "--quiet", "HEAD^{commit}"],
+        capture_output=True,
+        text=True,
+        timeout=10,
+        check=False,
+    )
+    if head_res.returncode != 0:
+        return
+    head_oid = head_res.stdout.strip()
+    if not re.fullmatch(r"[0-9a-f]{40}", head_oid):
+        return
+    pairs: set[tuple[str, str]] = set()
+    mb_head = subprocess.run(
+        ["git", "merge-base", default_ref, head_oid],
+        capture_output=True,
+        text=True,
+        timeout=10,
+        check=False,
+    )
+    if mb_head.returncode == 0 and re.fullmatch(r"[0-9a-f]{40}", mb_head.stdout.strip()):
+        pairs.add((mb_head.stdout.strip(), head_oid))
+    receipt_dir = Path(RECEIPT_DIR)
+    if receipt_dir.is_dir():
+        for rec_file in sorted(receipt_dir.glob("*.json")):
+            try:
+                rec = json.loads(rec_file.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            if not isinstance(rec, dict) or rec.get("status") != "ran" or rec.get("scope") != "full":
+                continue
+            art = rec.get("reviewed_artifact")
+            if not isinstance(art, dict):
+                continue
+            th = art.get("target_head")
+            mb = art.get("merge_base")
+            if not (isinstance(th, str) and re.fullmatch(r"[0-9a-f]{40}", th)):
+                continue
+            anc = subprocess.run(
+                ["git", "merge-base", "--is-ancestor", th, head_oid],
+                capture_output=True,
+                text=True,
+                timeout=10,
+                check=False,
+            )
+            if anc.returncode != 0:
+                continue
+            if isinstance(mb, str) and re.fullmatch(r"[0-9a-f]{40}", mb):
+                pairs.add((mb, th))
+    for mb_oid, th_oid in sorted(pairs):
+        tree_check = subprocess.run(
+            ["git", "cat-file", "-e", f"{th_oid}^{{tree}}"],
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=False,
+        )
+        if tree_check.returncode != 0:
+            raise EvidenceUnknown(f"could not materialize committed tree for {th_oid}")
+        try:
+            _canonical_git_diff(mb_oid, th_oid, offline=False)
+        except (OSError, subprocess.SubprocessError) as exc:
+            raise EvidenceUnknown(f"could not materialize diff objects for {mb_oid}..{th_oid}") from exc
 
 
 def cmd_prepare_default_ref(args: argparse.Namespace) -> int:
@@ -3028,6 +3170,8 @@ def cmd_prepare_default_ref(args: argparse.Namespace) -> int:
                 raise EvidenceUnknown(
                     f"tracking ref {default_ref} could not be synchronized to advertised tip {adv_oid}"
                 )
+        if do_fetch:
+            _materialize_online_diff_objects(default_ref)
         subprocess.run(
             ["git", "symbolic-ref", f"refs/remotes/{remote}/HEAD", default_ref],
             check=True,
@@ -3036,6 +3180,13 @@ def cmd_prepare_default_ref(args: argparse.Namespace) -> int:
             timeout=10,
         )
         if remote == "origin":
+            subprocess.run(
+                ["git", "config", "--local", "--unset-all", "counterModel.defaultAuthorityFailed"],
+                capture_output=True,
+                text=True,
+                timeout=10,
+                check=False,
+            )
             subprocess.run(
                 ["git", "config", "--local", "counterModel.verifiedDefaultRef", default_ref],
                 check=True,
@@ -3052,7 +3203,7 @@ def cmd_prepare_default_ref(args: argparse.Namespace) -> int:
             )
     except (EvidenceUnknown, OSError, subprocess.SubprocessError) as exc:
         if remote == "origin":
-            _clear_verified_default_config()
+            _clear_verified_default_config(mark_failed=True)
         _evidence_error(exc)
         return EXIT_INVALID
     print(f"COUNTER_MODEL_DEFAULT_REF: {default_ref} {adv_oid}")
@@ -3150,6 +3301,11 @@ def _resolve_authoritative_default_ref(
         raise EvidenceUnknown("default-branch symbolic-ref could not be read")
     sym_ref = sym.stdout.strip() if sym.returncode == 0 and sym.stdout.strip() else None
 
+    cfg_failed_res = _run_git("config", "--local", "--get", "counterModel.defaultAuthorityFailed")
+    if cfg_failed_res.returncode == 0 and cfg_failed_res.stdout.strip().lower() == "true":
+        raise EvidenceUnknown(
+            "online default-branch authority preparation failed; refresh origin and re-run prepare-default-ref"
+        )
     cfg_ref_res = _run_git("config", "--local", "--get", "counterModel.verifiedDefaultRef")
     cfg_ref = cfg_ref_res.stdout.strip() if cfg_ref_res.returncode == 0 and cfg_ref_res.stdout.strip() else None
     cfg_oid_res = _run_git("config", "--local", "--get", "counterModel.verifiedDefaultOid")
@@ -3473,12 +3629,9 @@ def _artifact_binding(args: argparse.Namespace, evidence: dict, records: list[di
     records = records[start_index:report_index]
     binding["report_record"] = report_index + 1
 
-    def _collect_patch_frames(allow_any_raw_codex_diff: bool) -> tuple[list[tuple[int, int, bytes]], bool]:
+    def _collect_patch_frames(allow_any_raw_codex_diff: bool) -> list[tuple[int, int, bytes]]:
         found_frames: list[tuple[int, int, bytes]] = []
-        saw_delta_prompt = False
         for message_index, text in _review_inputs(records, evidence["runtime"]):
-            if "The diff on stdin holds only the fix commits since " in text:
-                saw_delta_prompt = True
             input_frames: list[tuple[int, int, bytes]] = []
             raw = text.encode("utf-8", "surrogateescape") if evidence["runtime"] == "codex" else b""
             if raw and (
@@ -3501,7 +3654,7 @@ def _artifact_binding(args: argparse.Namespace, evidence: dict, records: list[di
             if len(input_frames) > 1:
                 raise EvidenceUnknown("competing captured patch frames within one review input")
             found_frames.extend(input_frames)
-        return found_frames, saw_delta_prompt
+        return found_frames
 
     if args.scope == "full":
         heads = [
@@ -3528,11 +3681,7 @@ def _artifact_binding(args: argparse.Namespace, evidence: dict, records: list[di
                 f"required review refuses scope=full on a delta (--since) review base "
                 f"(base_sha {binding['base_sha']} is not the default-branch merge-base)"
             )
-        full_frames, saw_delta_prompt = _collect_patch_frames(allow_any_raw_codex_diff=True)
-        if saw_delta_prompt:
-            raise EvidenceRefused(
-                "required review refuses scope=full on a delta (--since) review transcript"
-            )
+        full_frames = _collect_patch_frames(allow_any_raw_codex_diff=True)
         if full_frames:
             captured_full = max(full_frames, key=lambda frame: (frame[0], frame[1]))[2]
             if captured_full != patch:
@@ -3542,7 +3691,7 @@ def _artifact_binding(args: argparse.Namespace, evidence: dict, records: list[di
                 )
         binding["method"] = "runtime-head"
     else:
-        patches, _ = _collect_patch_frames(allow_any_raw_codex_diff=False)
+        patches = _collect_patch_frames(allow_any_raw_codex_diff=False)
         if not patches:
             raise EvidenceUnknown(
                 "missing captured reviewer patch: pass the exact canonical diff on stdin or in a "
@@ -5993,6 +6142,11 @@ def main(argv: list[str] | None = None) -> int:
     observe.add_argument(
         "--default-ref",
         help="verified default-branch reference established during review preparation",
+    )
+    observe.add_argument(
+        "--review-delta",
+        action="store_true",
+        help="mark this review observation as a delta (--since) pass (#2137)",
     )
     observe.set_defaults(func=cmd_review_tree)
 

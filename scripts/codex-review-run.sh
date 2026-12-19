@@ -97,6 +97,11 @@ if [ "$REVIEW_FETCH_RC" -eq 0 ]; then
 else
     git config --local --unset-all counterModel.verifiedDefaultRef 2>/dev/null || true
     git config --local --unset-all counterModel.verifiedDefaultOid 2>/dev/null || true
+    if git config --get remote.origin.url >/dev/null 2>&1; then
+        git config --local counterModel.defaultAuthorityFailed true 2>/dev/null || true
+    else
+        git config --local --unset-all counterModel.defaultAuthorityFailed 2>/dev/null || true
+    fi
 fi
 # --since is checked against the FETCHED default branch, resolved from origin
 # itself rather than from --base (#2136).
@@ -717,6 +722,7 @@ if [ ! -f "$CM_RECEIPT" ] \
     || ! REVIEW_TREE_STATE=$(mktemp "${TMPDIR:-/tmp}/cm-after.XXXXXX") \
     || ! "${CM_PYTHON:-python3}" "$CM_RECEIPT" review-tree \
         ${REVIEW_VERIFIED_DEFAULT_REF:+--default-ref "$REVIEW_VERIFIED_DEFAULT_REF"} \
+        ${REVIEW_DELTA:+--review-delta} \
         --output "$REVIEW_TREE_BEFORE"; then
     echo "CODEX_REVIEW: blocked (before-review tree observation unavailable)" >&2
     rm -f "${REVIEW_TREE_BEFORE:-}" "${REVIEW_TREE_STATE:-}" "$DIFF_FILE"
@@ -728,6 +734,7 @@ review_tree_after() {
 if ! "${CM_PYTHON:-python3}" "$CM_RECEIPT" review-tree \
     --before "$REVIEW_TREE_BEFORE" --output "$REVIEW_TREE_STATE" \
     ${REVIEW_VERIFIED_DEFAULT_REF:+--default-ref "$REVIEW_VERIFIED_DEFAULT_REF"} \
+    ${REVIEW_DELTA:+--review-delta} \
     --scope "$(review_effective_scope)" --network "${REVIEW_NETWORK:-unverified}" --exec-log "$STREAM"; then
     echo "CODEX_REVIEW: blocked (reviewed tree changed or observation unavailable)" >&2
     echo "CODEX_REVIEW_STREAM: $STREAM" >&2
@@ -855,17 +862,6 @@ codex_review_main() {
         GIT_ROOT=$(git rev-parse --show-toplevel) || {
             echo "CODEX_REVIEW: blocked (target checkout UNKNOWN)" >&2; return 1;
         }
-        if [ "${CM_RECEIPT+x}" != x ]; then
-            CM_REVIEW_SOURCE=$(readlink -f -- "${BASH_SOURCE[0]}") || CM_REVIEW_SOURCE=""
-            CM_RECEIPT="${CM_REVIEW_SOURCE%/*}/counter-model-receipt.py"
-            [ -f "$CM_RECEIPT" ] || CM_RECEIPT="$HOME/.claude/scripts/counter-model-receipt.py"
-        fi
-        if [ -n "${CM_RECEIPT:-}" ] && [ -f "$CM_RECEIPT" ] && git -C "$GIT_ROOT" config --get remote.origin.url >/dev/null 2>&1; then
-            ( cd "$GIT_ROOT" && "${CM_PYTHON:-python3}" "$CM_RECEIPT" prepare-default-ref >/dev/null 2>&1 ) || true
-        else
-            git -C "$GIT_ROOT" config --local --unset-all counterModel.verifiedDefaultRef 2>/dev/null || true
-            git -C "$GIT_ROOT" config --local --unset-all counterModel.verifiedDefaultOid 2>/dev/null || true
-        fi
         DIFF_FILE=""
         review_ci_shape
         return 0

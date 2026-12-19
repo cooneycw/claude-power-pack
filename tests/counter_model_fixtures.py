@@ -15,7 +15,11 @@ import subprocess
 import sys
 from pathlib import Path
 
-from lib.disposable_git import isolated_git_environment
+_REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(_REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(_REPO_ROOT))
+
+from lib.disposable_git import isolated_git_environment  # noqa: E402
 
 
 def _canonical_patch_sha256(repo: Path, merge_base: str, target: str) -> str:
@@ -133,13 +137,13 @@ def modern_receipt(
                             ).strip()
                             break
                     merge_base = subprocess.check_output(
-                        ["git", "merge-base", base_sha, head],
+                        ["git", "merge-base", str(base_sha), str(head)],
                         cwd=git_cwd,
                         env=git_env,
                         stderr=subprocess.PIPE,
                         text=True,
                     ).strip()
-                    patch_sha = _canonical_patch_sha256(git_cwd, merge_base, head)
+                    patch_sha = _canonical_patch_sha256(git_cwd, merge_base, str(head))
             except (OSError, subprocess.SubprocessError):
                 pass
         artifact.setdefault("target_head", head)

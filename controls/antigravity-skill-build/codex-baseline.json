@@ -1765,11 +1765,11 @@
         420
       ],
       "candidate": [
-        "85fd975a38f28287c428863afeed15d7c08f3a43d86094c474595438004d07c7",
+        "ccad1a8b38bb4236cf6495483b3c78a4d6378eaca30837801ec99f17e055a482",
         420
       ],
-      "source_commit": "cf0f276f372191d861921e7928c4c380b71268a6",
-      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, review input/tree binding, and default-branch authority verification."
+      "source_commit": "2bf6781861fdf28d715d08905eba9e2294805c7d",
+      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, live artifact verification, and online default-ref preparation in scripts/counter-model-receipt.py and scripts/codex-review-run.sh."
     },
     "flow-auto/scripts/codex-child-env.sh": {
       "baseline": null,
@@ -1786,11 +1786,11 @@
         493
       ],
       "candidate": [
-        "b806580d74eb77a6386eaf78870c7854ba3e711d6dc4c2237bf48736a8520fb9",
+        "9db02999c959bf74630a45e775560b4592b6679f92c87b116e9a5bc4fdc03791",
         493
       ],
-      "source_commit": "cf0f276f372191d861921e7928c4c380b71268a6",
-      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, review input/tree binding, and default-branch authority verification."
+      "source_commit": "2bf6781861fdf28d715d08905eba9e2294805c7d",
+      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, live artifact verification, and online default-ref preparation in scripts/counter-model-receipt.py and scripts/codex-review-run.sh."
     },
     "flow-auto/scripts/codex-skill-sync.py": {
       "baseline": [
@@ -1819,11 +1819,11 @@
         493
       ],
       "candidate": [
-        "ca686b6c80c63256f6d52f187e5c249ce8a078c4b2d0173ea1f87d446f665383",
+        "acdef7be8586379f7ef7d5b3e2356ced8e9b74e504a4696a604b45c311501f5f",
         493
       ],
-      "source_commit": "cf0f276f372191d861921e7928c4c380b71268a6",
-      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, review input/tree binding, and default-branch authority verification."
+      "source_commit": "2bf6781861fdf28d715d08905eba9e2294805c7d",
+      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, live artifact verification, and online default-ref preparation in scripts/counter-model-receipt.py and scripts/codex-review-run.sh."
     },
     "flow-auto/scripts/flow-driver-capability.sh": {
       "baseline": [
@@ -2020,11 +2020,11 @@
         420
       ],
       "candidate": [
-        "3911e7377a33967a0f3a00f37ba533194d654421b8763990c94db4817b8bf73a",
+        "a17506c17a8d4b6160d11dca6f8382a17789baab3b30dbb417dedf22c1051c47",
         420
       ],
-      "source_commit": "cf0f276f372191d861921e7928c4c380b71268a6",
-      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, review input/tree binding, and default-branch authority verification."
+      "source_commit": "2bf6781861fdf28d715d08905eba9e2294805c7d",
+      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, live artifact verification, and online default-ref preparation in scripts/counter-model-receipt.py and scripts/codex-review-run.sh."
     },
     "flow-check/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -2041,11 +2041,11 @@
         493
       ],
       "candidate": [
-        "ca686b6c80c63256f6d52f187e5c249ce8a078c4b2d0173ea1f87d446f665383",
+        "acdef7be8586379f7ef7d5b3e2356ced8e9b74e504a4696a604b45c311501f5f",
         493
       ],
-      "source_commit": "cf0f276f372191d861921e7928c4c380b71268a6",
-      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, review input/tree binding, and default-branch authority verification."
+      "source_commit": "2bf6781861fdf28d715d08905eba9e2294805c7d",
+      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, live artifact verification, and online default-ref preparation in scripts/counter-model-receipt.py and scripts/codex-review-run.sh."
     },
     "flow-check/scripts/flow-finish-gate.sh": {
       "baseline": [
@@ -2275,11 +2275,11 @@
         420
       ],
       "candidate": [
-        "e35a56ec7273689c8b00b82717474187c080fc559bc91139d8c43093c7268f6c",
+        "e76c6edcdafcaec5e5bd6c031763e0ff3185f0822c0383e803d565369f75cd6e",
         420
       ],
-      "source_commit": "cf0f276f372191d861921e7928c4c380b71268a6",
-      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, review input/tree binding, and default-branch authority verification."
+      "source_commit": "2bf6781861fdf28d715d08905eba9e2294805c7d",
+      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, live artifact verification, and online default-ref preparation in scripts/counter-model-receipt.py and scripts/codex-review-run.sh."
     },
     "flow-doctor/scripts/agy-run.py": {
       "baseline": null,
@@ -2311,11 +2311,11 @@
     "flow-doctor/scripts/counter-model-receipt.py": {
       "baseline": null,
       "candidate": [
-        "ca686b6c80c63256f6d52f187e5c249ce8a078c4b2d0173ea1f87d446f665383",
+        "acdef7be8586379f7ef7d5b3e2356ced8e9b74e504a4696a604b45c311501f5f",
         493
       ],
-      "source_commit": "cf0f276f372191d861921e7928c4c380b71268a6",
-      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, review input/tree binding, and default-branch authority verification."
+      "source_commit": "2bf6781861fdf28d715d08905eba9e2294805c7d",
+      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, live artifact verification, and online default-ref preparation in scripts/counter-model-receipt.py and scripts/codex-review-run.sh."
     },
     "flow-doctor/scripts/flow-helpers-install.sh": {
       "baseline": [
@@ -2491,11 +2491,11 @@
         420
       ],
       "candidate": [
-        "b4cc1b4f379a242541142ca0ae844301b0328fe821b8b70e34e489f61e3a7b09",
+        "8705ccaffa85f37d5c2203ba30fc8e32de19efb5e2f5ad1e5f43e70e031e7563",
         420
       ],
-      "source_commit": "cf0f276f372191d861921e7928c4c380b71268a6",
-      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, review input/tree binding, and default-branch authority verification."
+      "source_commit": "2bf6781861fdf28d715d08905eba9e2294805c7d",
+      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, live artifact verification, and online default-ref preparation in scripts/counter-model-receipt.py and scripts/codex-review-run.sh."
     },
     "flow-finish/scripts/codex-skill-sync.py": {
       "baseline": [
@@ -2524,11 +2524,11 @@
         493
       ],
       "candidate": [
-        "ca686b6c80c63256f6d52f187e5c249ce8a078c4b2d0173ea1f87d446f665383",
+        "acdef7be8586379f7ef7d5b3e2356ced8e9b74e504a4696a604b45c311501f5f",
         493
       ],
-      "source_commit": "cf0f276f372191d861921e7928c4c380b71268a6",
-      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, review input/tree binding, and default-branch authority verification."
+      "source_commit": "2bf6781861fdf28d715d08905eba9e2294805c7d",
+      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, live artifact verification, and online default-ref preparation in scripts/counter-model-receipt.py and scripts/codex-review-run.sh."
     },
     "flow-finish/scripts/flow-finish-gate.sh": {
       "baseline": [
@@ -2644,11 +2644,11 @@
         420
       ],
       "candidate": [
-        "0333fc4a535cfd8db456a6e5f51be78c7eed2559a69b689502a483a4f641a0aa",
+        "a20e3a5dde18f24e5a98dd90e5aedf3a1740ed912376f1a1a291c7cc7d88b107",
         420
       ],
-      "source_commit": "cf0f276f372191d861921e7928c4c380b71268a6",
-      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, review input/tree binding, and default-branch authority verification."
+      "source_commit": "2bf6781861fdf28d715d08905eba9e2294805c7d",
+      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, live artifact verification, and online default-ref preparation in scripts/counter-model-receipt.py and scripts/codex-review-run.sh."
     },
     "flow-merge/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -2665,11 +2665,11 @@
         493
       ],
       "candidate": [
-        "ca686b6c80c63256f6d52f187e5c249ce8a078c4b2d0173ea1f87d446f665383",
+        "acdef7be8586379f7ef7d5b3e2356ced8e9b74e504a4696a604b45c311501f5f",
         493
       ],
-      "source_commit": "cf0f276f372191d861921e7928c4c380b71268a6",
-      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, review input/tree binding, and default-branch authority verification."
+      "source_commit": "2bf6781861fdf28d715d08905eba9e2294805c7d",
+      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, live artifact verification, and online default-ref preparation in scripts/counter-model-receipt.py and scripts/codex-review-run.sh."
     },
     "flow-merge/scripts/flow-finish-gate.sh": {
       "baseline": [
@@ -2932,11 +2932,11 @@
         420
       ],
       "candidate": [
-        "73d9131d3a7880d5e3f112b33bc190278d65d762ca110b06a0dc2430fd372a6c",
+        "7a5de7aa1b184fa9cce984330d18e4add69fb345ec8e07cf637d570176ace72d",
         420
       ],
-      "source_commit": "cf0f276f372191d861921e7928c4c380b71268a6",
-      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, review input/tree binding, and default-branch authority verification."
+      "source_commit": "2bf6781861fdf28d715d08905eba9e2294805c7d",
+      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, live artifact verification, and online default-ref preparation in scripts/counter-model-receipt.py and scripts/codex-review-run.sh."
     },
     "flow-repair/scripts/agy-run.py": {
       "baseline": null,
@@ -2986,11 +2986,11 @@
     "flow-repair/scripts/counter-model-receipt.py": {
       "baseline": null,
       "candidate": [
-        "ca686b6c80c63256f6d52f187e5c249ce8a078c4b2d0173ea1f87d446f665383",
+        "acdef7be8586379f7ef7d5b3e2356ced8e9b74e504a4696a604b45c311501f5f",
         493
       ],
-      "source_commit": "cf0f276f372191d861921e7928c4c380b71268a6",
-      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, review input/tree binding, and default-branch authority verification."
+      "source_commit": "2bf6781861fdf28d715d08905eba9e2294805c7d",
+      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, live artifact verification, and online default-ref preparation in scripts/counter-model-receipt.py and scripts/codex-review-run.sh."
     },
     "flow-repair/scripts/flow-helpers-install.sh": {
       "baseline": [
@@ -3292,11 +3292,11 @@
         420
       ],
       "candidate": [
-        "3bdf5557c1d4781617c617be74fa589988cdeb11b8769cbf630398283bf5b478",
+        "8c630e6c8014098d5c420754c3f51691de07bbee72ba329b1ca4743b3983f906",
         420
       ],
-      "source_commit": "cf0f276f372191d861921e7928c4c380b71268a6",
-      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, review input/tree binding, and default-branch authority verification."
+      "source_commit": "2bf6781861fdf28d715d08905eba9e2294805c7d",
+      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, live artifact verification, and online default-ref preparation in scripts/counter-model-receipt.py and scripts/codex-review-run.sh."
     },
     "monthly-create/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -3310,11 +3310,11 @@
     "monthly-create/scripts/counter-model-receipt.py": {
       "baseline": null,
       "candidate": [
-        "ca686b6c80c63256f6d52f187e5c249ce8a078c4b2d0173ea1f87d446f665383",
+        "acdef7be8586379f7ef7d5b3e2356ced8e9b74e504a4696a604b45c311501f5f",
         493
       ],
-      "source_commit": "cf0f276f372191d861921e7928c4c380b71268a6",
-      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, review input/tree binding, and default-branch authority verification."
+      "source_commit": "2bf6781861fdf28d715d08905eba9e2294805c7d",
+      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, live artifact verification, and online default-ref preparation in scripts/counter-model-receipt.py and scripts/codex-review-run.sh."
     },
     "monthly-create/scripts/review-yield-report.py": {
       "baseline": [

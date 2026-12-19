@@ -102,9 +102,10 @@ def main() -> int:
             encoding="utf-8",
         )
 
+        input_base = c1 if spec.get("input_base", spec["base"]) == "delta" else "origin/main"
         review_base = c1 if spec["base"] == "delta" else "origin/main"
         patch = subprocess.check_output(
-            [sys.executable, gate, "review-patch", "--base", review_base, "--head", c2],
+            [sys.executable, gate, "review-patch", "--base", input_base, "--head", c2],
             cwd=repo,
             env=env,
             text=True,
@@ -225,12 +226,17 @@ def main() -> int:
         write_res = subprocess.run(cmd, cwd=repo, env=env, capture_output=True, text=True, check=False)
         if write_res.returncode != 0:
             emitted = list(out_dir.glob("*.json")) if out_dir.exists() else []
-            if (
-                write_res.returncode == 1
-                and not emitted
+            delta_base_refused = (
+                spec["base"] == "delta"
                 and "refuses scope=full on a delta (--since) review base" in write_res.stderr
                 and c1 in write_res.stderr
-            ):
+            )
+            delta_input_refused = (
+                spec["base"] == "default"
+                and spec.get("input_base") == "delta"
+                and "a delta review cannot be rebound as scope=full" in write_res.stderr
+            )
+            if write_res.returncode == 1 and not emitted and (delta_base_refused or delta_input_refused):
                 print("CM_DELTA_BASE: BAD")
                 return 1
             print("CM_DELTA_BASE: UNKNOWN")
