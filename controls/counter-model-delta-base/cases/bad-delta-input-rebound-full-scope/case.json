@@ -1,0 +1,5 @@
+{
+  "base": "default",
+  "input_base": "delta",
+  "scope": "full"
+}

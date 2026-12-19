@@ -1,5 +1,6 @@
 {
   "receipt_fixture": true,
   "expected": "BAD",
-  "render_contains": null
+  "render_contains": null,
+  "detect_contains": "required review limitation applies only to a completed full review with no network probe"
 }

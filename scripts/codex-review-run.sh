@@ -77,6 +77,32 @@ review_collect_diff() {
 BASE="${BASE:-origin/$(git remote show origin 2>/dev/null | grep -oP 'HEAD branch: \K\S+' || echo main)}"
 REVIEW_FETCH_RC=0
 git fetch origin --quiet || REVIEW_FETCH_RC=$?
+REVIEW_VERIFIED_DEFAULT_REF=""
+if [ "$REVIEW_FETCH_RC" -eq 0 ]; then
+    if [ "${CM_RECEIPT+x}" != x ]; then
+        CM_REVIEW_SOURCE=$(readlink -f -- "${BASH_SOURCE[0]}") || CM_REVIEW_SOURCE=""
+        CM_RECEIPT="${CM_REVIEW_SOURCE%/*}/counter-model-receipt.py"
+        [ -f "$CM_RECEIPT" ] || CM_RECEIPT="$HOME/.claude/scripts/counter-model-receipt.py"
+        [ -f "$CM_RECEIPT" ] || CM_RECEIPT="${CLAUDE_PLUGIN_ROOT:+$CLAUDE_PLUGIN_ROOT/scripts/counter-model-receipt.py}"
+    fi
+    if [ -n "$CM_RECEIPT" ] && [ -f "$CM_RECEIPT" ]; then
+        PREP_DEF_OUT=$("${CM_PYTHON:-python3}" "$CM_RECEIPT" prepare-default-ref 2>/dev/null) || PREP_DEF_OUT=""
+        case "$PREP_DEF_OUT" in
+            "COUNTER_MODEL_DEFAULT_REF: "*)
+                REVIEW_VERIFIED_DEFAULT_REF="${PREP_DEF_OUT#COUNTER_MODEL_DEFAULT_REF: }"
+                REVIEW_VERIFIED_DEFAULT_REF="${REVIEW_VERIFIED_DEFAULT_REF%% *}"
+                ;;
+        esac
+    fi
+else
+    git config --local --unset-all counterModel.verifiedDefaultRef 2>/dev/null || true
+    git config --local --unset-all counterModel.verifiedDefaultOid 2>/dev/null || true
+    if git config --get remote.origin.url >/dev/null 2>&1; then
+        git config --local counterModel.defaultAuthorityFailed true 2>/dev/null || true
+    else
+        git config --local --unset-all counterModel.defaultAuthorityFailed 2>/dev/null || true
+    fi
+fi
 # --since is checked against the FETCHED default branch, resolved from origin
 # itself rather than from --base (#2136).
 if [ -n "${REVIEW_SINCE:-}" ]; then
@@ -694,7 +720,10 @@ fi
 if [ ! -f "$CM_RECEIPT" ] \
     || ! REVIEW_TREE_BEFORE=$(mktemp "${TMPDIR:-/tmp}/cm-before.XXXXXX") \
     || ! REVIEW_TREE_STATE=$(mktemp "${TMPDIR:-/tmp}/cm-after.XXXXXX") \
-    || ! "${CM_PYTHON:-python3}" "$CM_RECEIPT" review-tree --output "$REVIEW_TREE_BEFORE"; then
+    || ! "${CM_PYTHON:-python3}" "$CM_RECEIPT" review-tree \
+        ${REVIEW_VERIFIED_DEFAULT_REF:+--default-ref "$REVIEW_VERIFIED_DEFAULT_REF"} \
+        ${REVIEW_DELTA:+--review-delta} \
+        --output "$REVIEW_TREE_BEFORE"; then
     echo "CODEX_REVIEW: blocked (before-review tree observation unavailable)" >&2
     rm -f "${REVIEW_TREE_BEFORE:-}" "${REVIEW_TREE_STATE:-}" "$DIFF_FILE"
     exit 1
@@ -704,7 +733,9 @@ fi
 review_tree_after() {
 if ! "${CM_PYTHON:-python3}" "$CM_RECEIPT" review-tree \
     --before "$REVIEW_TREE_BEFORE" --output "$REVIEW_TREE_STATE" \
-    --scope "${REVIEW_SCOPE:-unverified}" --network "${REVIEW_NETWORK:-unverified}" --exec-log "$STREAM"; then
+    ${REVIEW_VERIFIED_DEFAULT_REF:+--default-ref "$REVIEW_VERIFIED_DEFAULT_REF"} \
+    ${REVIEW_DELTA:+--review-delta} \
+    --scope "$(review_effective_scope)" --network "${REVIEW_NETWORK:-unverified}" --exec-log "$STREAM"; then
     echo "CODEX_REVIEW: blocked (reviewed tree changed or observation unavailable)" >&2
     echo "CODEX_REVIEW_STREAM: $STREAM" >&2
     rm -f "$REVIEW_TREE_BEFORE" "$REVIEW_TREE_STATE" "$DIFF_FILE" "$FINDINGS"
@@ -815,9 +846,9 @@ review_since_check() {
     REVIEW_DELTA="$sha"
 }
 
-# The scope this review may CLAIM (#2136). The sandbox measurement in the tree
-# observation stays as measured; a delta pass never claims more than
-# `unverified`, on stdout, in the transcript and in the banner alike.
+# The scope this review may CLAIM (#2136, #2137). A delta pass never claims or
+# records more than `unverified` in the tree observation, on stdout, in the
+# transcript or in the banner.
 review_effective_scope() {
     if [ -n "${REVIEW_DELTA:-}" ]; then echo unverified; else echo "${REVIEW_SCOPE:-unverified}"; fi
 }

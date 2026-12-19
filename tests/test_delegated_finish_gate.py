@@ -183,7 +183,7 @@ def test_old_review_cannot_mint_receipt_after_fix(receipt_evidence: dict, driver
     repo = evidence["repo"]
     (repo / "file").write_text("fixed after review\n")
     git(repo, "commit", "-qam", "implementation fix")
-    fresh = subprocess.check_output(["git", "diff", "origin/main...HEAD"], cwd=repo).decode()
+    fresh = subprocess.check_output(["git", "diff", "--full-index", "origin/main...HEAD"], cwd=repo).decode()
     assert fresh != evidence["patch"], "precondition: fix changes reviewed artifact"
     stale = write(evidence, *args)
     assert stale.returncode != 0

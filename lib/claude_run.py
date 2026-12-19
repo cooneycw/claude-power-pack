@@ -395,6 +395,8 @@ def validate_review_answer(answer: str) -> None:
 def _git_env() -> dict[str, str]:
     env = dict(os.environ)
     env["GIT_OPTIONAL_LOCKS"] = "0"
+    env.pop("GIT_DIFF_OPTS", None)
+    env.pop("GIT_EXTERNAL_DIFF", None)
     return env
 
 
@@ -1018,12 +1020,20 @@ def build_prompt(plan: Plan, head: str) -> tuple[str, dict[str, bytes]]:
         raise Refused("code-review requires --base")
     base_sha = _git(plan.root, "rev-parse", "--verify", f"{plan.base}^{{commit}}").strip()
     merge_base = _git(plan.root, "merge-base", base_sha, head).strip()
-    # Canonical diff flags matching counter-model-receipt.py (_git_artifact) so
-    # the persisted review session binds directly under --scope diff-only.
+    # Canonical diff flags matching counter-model-receipt.py (_canonical_git_diff) so
+    # the persisted review session binds directly under --scope diff-only regardless of host git config.
     patch = _git_bytes(
         plan.root,
         "-c",
         "core.quotePath=true",
+        "-c",
+        "diff.noprefix=false",
+        "-c",
+        "diff.mnemonicPrefix=false",
+        "-c",
+        "diff.indentHeuristic=true",
+        "-c",
+        "diff.suppressBlankEmpty=false",
         "diff",
         "--no-ext-diff",
         "--no-textconv",
@@ -1032,6 +1042,11 @@ def build_prompt(plan: Plan, head: str) -> tuple[str, dict[str, bytes]]:
         "--no-relative",
         "--ignore-submodules=none",
         "--submodule=short",
+        "--unified=3",
+        "--inter-hunk-context=0",
+        f"-O{os.devnull}",
+        "--diff-algorithm=myers",
+        "--full-index",
         "--src-prefix=a/",
         "--dst-prefix=b/",
         "--binary",

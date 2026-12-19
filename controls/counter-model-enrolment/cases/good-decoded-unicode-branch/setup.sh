@@ -2,6 +2,7 @@
 # Build the case tree. Runs INSIDE the copied temp dir, so nothing here touches
 # the repository under test.
 set -eu
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR
 # Pin the branch: `git init` without -b takes init.defaultBranch from the
 # HOST, so on a box configured for `main` these fixtures wrote receipts for
 # a branch that did not exist and the control's verdict became a property of
@@ -10,6 +11,7 @@ git init -q -b master .
 git config user.email c@c; git config user.name c
 git config commit.gpgsign false
 echo base > base.txt; git add -A; git commit -qm base
+git update-ref refs/remotes/origin/master "$(git rev-parse HEAD)"
 write_receipt() { # $1 head  $2 status  $3 skip_reason
   mkdir -p docs/measurements/counter-model
   python3 - "$@" <<PYEOF
