@@ -2609,6 +2609,7 @@ def _canonical_git_diff(
             "--inter-hunk-context=0",
             f"-O{os.devnull}",
             "--diff-algorithm=myers",
+            "--full-index",
             "--src-prefix=a/",
             "--dst-prefix=b/",
             "--binary",
@@ -2653,6 +2654,15 @@ def _artifact_identity_problems(receipt: dict) -> list[str]:
             "required review: reviewed_artifact.default_ref must name an exact git branch ref "
             "(no revision expressions)"
         ]
+    if receipt.get("scope") == "full" and isinstance(artifact.get("tree_observation"), dict):
+        obs = artifact["tree_observation"]
+        for when in ("before", "after"):
+            side = obs.get(when)
+            if not isinstance(side, dict) or side.get("head") != artifact.get("target_head"):
+                return [
+                    f"required review: full-scope tree_observation.{when}.head disagrees with "
+                    "reviewed_artifact.target_head"
+                ]
     return []
 
 
@@ -2692,6 +2702,37 @@ def _live_delta_scope_problems(receipt: dict, *, repo_root: Path | None = None) 
             return [
                 f"required review: cannot verify full-scope delta base because "
                 f"{label} {sha} is unavailable in git history"
+            ]
+    obs = artifact.get("tree_observation")
+    if not isinstance(obs, dict):
+        return ["required review is missing before/after tree observation and measured labels"]
+    for when in ("before", "after"):
+        side = obs.get(when)
+        if not isinstance(side, dict) or side.get("head") != target_head:
+            return [
+                f"required review: full-scope tree_observation.{when}.head disagrees with "
+                "reviewed_artifact.target_head"
+            ]
+    tree_res = subprocess.run(
+        ["git", "-c", "protocol.allow=never", "rev-parse", "--verify", "--quiet", f"{target_head}^{{tree}}"],
+        cwd=cwd,
+        env=_offline_git_env(),
+        capture_output=True,
+        text=True,
+        timeout=10,
+        check=False,
+    )
+    actual_tree = tree_res.stdout.strip()
+    if tree_res.returncode != 0 or not re.fullmatch(r"[0-9a-f]{40}", actual_tree):
+        return [
+            f"required review: cannot verify committed tree for target_head {target_head} in git history"
+        ]
+    for when in ("before", "after"):
+        observed_tree = obs[when].get("tree")
+        if observed_tree != actual_tree:
+            return [
+                f"required review: full-scope tree_observation.{when}.tree ({observed_tree}) "
+                f"disagrees with committed tree {actual_tree} of target_head {target_head}"
             ]
     mb_res = subprocess.run(
         ["git", "-c", "protocol.allow=never", "merge-base", base_sha, target_head],
@@ -2757,47 +2798,6 @@ def _live_delta_scope_problems(receipt: dict, *, repo_root: Path | None = None) 
     return []
 
 
-def _resolve_archival_default_ref(cwd: Path) -> str | None:
-    """Resolve the repository's default branch ref offline for archival record comparison."""
-    def _run_git(*argv: str, allow_file_protocol: bool = False) -> subprocess.CompletedProcess[str]:
-        if allow_file_protocol:
-            cmd = ["git", "-c", "protocol.allow=never", "-c", "protocol.file.allow=always", *argv]
-            env = {**_offline_git_env(), "GIT_ALLOW_PROTOCOL": "file"}
-        else:
-            cmd = ["git", "-c", "protocol.allow=never", *argv]
-            env = _offline_git_env()
-        return subprocess.run(cmd, cwd=cwd, env=env, capture_output=True, text=True, timeout=10, check=False)
-
-    def _exact_exists(ref: str) -> bool:
-        return _is_valid_branch_ref_syntax(ref) and _run_git("show-ref", "--verify", "--quiet", ref).returncode == 0
-
-    url_res = _run_git("config", "--get", "remote.origin.url")
-    local_origin = _resolve_local_origin_path(url_res.stdout, cwd) if url_res.returncode == 0 else None
-    if local_origin is not None:
-        ls_res = _run_git("ls-remote", "--symref", local_origin.as_uri(), "HEAD", allow_file_protocol=True)
-        if ls_res.returncode == 0:
-            for line in ls_res.stdout.splitlines():
-                m_ref = re.match(r"^ref:\s+refs/heads/([^\s]+)\s+HEAD$", line)
-                if m_ref:
-                    adv_ref = f"refs/remotes/origin/{m_ref.group(1)}"
-                    if _exact_exists(adv_ref):
-                        return adv_ref
-    cfg_res = _run_git("config", "--local", "--get", "counterModel.verifiedDefaultRef")
-    if cfg_res.returncode == 0:
-        cfg_ref = cfg_res.stdout.strip()
-        if cfg_ref.startswith("refs/remotes/origin/") and _exact_exists(cfg_ref):
-            return cfg_ref
-    sym_res = _run_git("symbolic-ref", "--quiet", "refs/remotes/origin/HEAD")
-    if sym_res.returncode == 0:
-        sym_ref = sym_res.stdout.strip()
-        if sym_ref.startswith("refs/remotes/origin/") and _exact_exists(sym_ref):
-            return sym_ref
-    for cand in ("refs/remotes/origin/main", "refs/remotes/origin/master", "refs/heads/main", "refs/heads/master"):
-        if _exact_exists(cand):
-            return cand
-    return None
-
-
 def _is_archival_default_branch_record(
     receipt: dict, path: Path | None, repo_root: Path | None
 ) -> bool:
@@ -2819,10 +2819,8 @@ def _is_archival_default_branch_record(
         if resolved_file.relative_to(resolved_root) != expected_rel:
             return False
         disk_bytes = resolved_file.read_bytes()
-    except (OSError, ValueError):
-        return False
-    default_ref = _resolve_archival_default_ref(resolved_root)
-    if default_ref is None:
+        default_ref = _resolve_authoritative_default_ref(cwd=resolved_root, offline=True)
+    except (OSError, ValueError, EvidenceUnknown):
         return False
     git_rel = expected_rel.as_posix()
     res = subprocess.run(
@@ -2954,9 +2952,25 @@ def cmd_review_tree(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def _clear_verified_default_config(*, cwd: Path | None = None) -> None:
+    for key in ("counterModel.verifiedDefaultRef", "counterModel.verifiedDefaultOid"):
+        try:
+            subprocess.run(
+                ["git", "config", "--local", "--unset-all", key],
+                cwd=cwd,
+                capture_output=True,
+                text=True,
+                timeout=10,
+                check=False,
+            )
+        except (OSError, subprocess.SubprocessError):
+            pass
+
+
 def cmd_prepare_default_ref(args: argparse.Namespace) -> int:
     """Establish and record origin's advertised default branch in local Git metadata (#2137)."""
     remote = (getattr(args, "remote", None) or "origin").strip()
+    do_fetch = bool(getattr(args, "fetch", False))
     if not remote or "/" in remote or remote.startswith("-"):
         _evidence_error(EvidenceUnknown(f"invalid remote name {remote!r}"))
         return EXIT_INVALID
@@ -2992,6 +3006,10 @@ def cmd_prepare_default_ref(args: argparse.Namespace) -> int:
             check=False,
         )
         if cur_oid_res.returncode != 0 or cur_oid_res.stdout.strip() != adv_oid:
+            if not do_fetch:
+                raise EvidenceUnknown(
+                    f"tracking ref {default_ref} is missing or not synchronized to advertised tip {adv_oid}"
+                )
             fetch_res = subprocess.run(
                 ["git", "fetch", "--quiet", remote, f"refs/heads/{adv_name}:{default_ref}"],
                 capture_output=True,
@@ -3033,6 +3051,8 @@ def cmd_prepare_default_ref(args: argparse.Namespace) -> int:
                 timeout=10,
             )
     except (EvidenceUnknown, OSError, subprocess.SubprocessError) as exc:
+        if remote == "origin":
+            _clear_verified_default_config()
         _evidence_error(exc)
         return EXIT_INVALID
     print(f"COUNTER_MODEL_DEFAULT_REF: {default_ref} {adv_oid}")
@@ -3066,17 +3086,26 @@ def _resolve_local_origin_path(url: str, cwd: Path | None) -> Path | None:
         return None
 
 
-def _resolve_authoritative_default_merge_base(
-    target: str,
+def _is_configured_local_origin_url(url: str) -> bool:
+    stripped = url.strip()
+    if not stripped:
+        return False
+    if stripped.startswith("file://"):
+        return True
+    return ":" not in stripped
+
+
+def _resolve_authoritative_default_ref(
     *,
     cwd: Path | None = None,
     claimed_default_ref: str | None = None,
     offline: bool = False,
-) -> tuple[str, str]:
-    """Independently resolve (authoritative_default_ref, merge_base) for delta-base detection (#2137).
+) -> str:
+    """Independently resolve the repository's authoritative default-branch ref (#2137).
 
-    Never accepts receipt or observation `claimed_default_ref` as authority; if supplied, it is
-    validated as an exact branch reference and compared against the independently resolved ref.
+    Shared between archival and live required verification so neither path trusts
+    incomplete cached metadata, unverified non-conventional symbolic refs, or a
+    fall-through after a failed local-origin probe.
     """
     base_git_env = _offline_git_env() if offline else None
 
@@ -3127,7 +3156,12 @@ def _resolve_authoritative_default_merge_base(
     cfg_oid = cfg_oid_res.stdout.strip() if cfg_oid_res.returncode == 0 and cfg_oid_res.stdout.strip() else None
 
     url_res = _run_git("config", "--get", "remote.origin.url")
-    local_origin = _resolve_local_origin_path(url_res.stdout, cwd) if url_res.returncode == 0 else None
+    raw_origin_url = url_res.stdout if url_res.returncode == 0 else ""
+    local_origin = _resolve_local_origin_path(raw_origin_url, cwd) if url_res.returncode == 0 else None
+    if url_res.returncode == 0 and local_origin is None and _is_configured_local_origin_url(raw_origin_url):
+        raise EvidenceUnknown(
+            f"configured local origin {raw_origin_url.strip()!r} is unavailable; cannot verify default branch"
+        )
 
     default_ref: str | None = None
     if local_origin is not None:
@@ -3167,14 +3201,27 @@ def _resolve_authoritative_default_merge_base(
                 f"configured counterModel.verifiedDefaultRef ({cfg_ref}) disagrees with "
                 f"origin's advertised default branch ({adv_ref})"
             )
+        if cfg_oid is not None and cfg_oid != adv_oid:
+            raise EvidenceUnknown(
+                f"configured counterModel.verifiedDefaultOid ({cfg_oid}) disagrees with "
+                f"origin's advertised tip ({adv_oid})"
+            )
         fetched_oid = _exact_commit(adv_ref)
         if fetched_oid != adv_oid:
             raise EvidenceUnknown(
                 f"default-branch tracking ref {adv_ref} is missing or behind origin's advertised tip"
             )
         default_ref = adv_ref
-    elif cfg_ref is not None:
-        if not cfg_ref.startswith("refs/remotes/origin/") or _exact_commit(cfg_ref) is None:
+    elif cfg_ref is not None or cfg_oid is not None:
+        if not cfg_ref or not cfg_oid:
+            raise EvidenceUnknown(
+                "incomplete counterModel.verifiedDefault* metadata; both verifiedDefaultRef and "
+                "verifiedDefaultOid are required"
+            )
+        if not re.fullmatch(r"[0-9a-f]{40}", cfg_oid):
+            raise EvidenceUnknown("configured counterModel.verifiedDefaultOid is not a 40-hex commit OID")
+        actual_cfg_oid = _exact_commit(cfg_ref) if cfg_ref.startswith("refs/remotes/origin/") else None
+        if actual_cfg_oid is None:
             raise EvidenceUnknown(
                 f"configured counterModel.verifiedDefaultRef {cfg_ref!r} is not an existing origin tracking branch"
             )
@@ -3183,14 +3230,11 @@ def _resolve_authoritative_default_merge_base(
                 f"refs/remotes/origin/HEAD ({sym_ref}) disagrees with "
                 f"verified default branch ({cfg_ref})"
             )
-        if cfg_oid is not None:
-            if not re.fullmatch(r"[0-9a-f]{40}", cfg_oid):
-                raise EvidenceUnknown("configured counterModel.verifiedDefaultOid is not a 40-hex commit OID")
-            anc = _run_git("merge-base", "--is-ancestor", cfg_oid, cfg_ref)
-            if anc.returncode != 0:
-                raise EvidenceUnknown(
-                    f"default-branch tracking ref {cfg_ref} does not contain verified tip {cfg_oid}"
-                )
+        if actual_cfg_oid != cfg_oid:
+            raise EvidenceUnknown(
+                f"default-branch tracking ref {cfg_ref} ({actual_cfg_oid}) moved from verified tip "
+                f"{cfg_oid}; re-run prepare-default-ref"
+            )
         default_ref = cfg_ref
     else:
         remote_refs_res = _run_git("for-each-ref", "--format=%(refname)", "refs/remotes/origin")
@@ -3201,6 +3245,8 @@ def _resolve_authoritative_default_merge_base(
             for r in remote_refs_res.stdout.splitlines()
             if r.strip() and r.strip() != "refs/remotes/origin/HEAD"
         ]
+        allowed_remote = {f"refs/remotes/origin/{name}" for name in _UNAMBIGUOUS_FALLBACK_BRANCHES}
+        present_conventional = [r for r in remote_refs if r in allowed_remote]
         if sym_ref is not None:
             if not sym_ref.startswith("refs/remotes/origin/"):
                 raise EvidenceUnknown(
@@ -3212,39 +3258,19 @@ def _resolve_authoritative_default_merge_base(
                     f"default-branch symbolic-ref refs/remotes/origin/HEAD -> {sym_ref} "
                     "does not resolve to a commit"
                 )
-            if url_res.returncode == 0 and len(remote_refs) > 1:
-                sym_mb_res = _run_git("merge-base", sym_ref, target)
-                sym_mb = sym_mb_res.stdout.strip()
-                if sym_mb_res.returncode != 0 or not re.fullmatch(r"[0-9a-f]{40}", sym_mb):
-                    raise EvidenceUnknown(
-                        f"cannot compute default-branch merge-base between {sym_ref} and {target}"
-                    )
-                for other in remote_refs:
-                    if other == sym_ref:
-                        continue
-                    other_mb_res = _run_git("merge-base", other, target)
-                    other_mb = other_mb_res.stdout.strip()
-                    if other_mb_res.returncode != 0 or not re.fullmatch(r"[0-9a-f]{40}", other_mb):
-                        raise EvidenceUnknown(
-                            f"unverified refs/remotes/origin/HEAD ({sym_ref}) cannot be compared against "
-                            f"{other}; establish verified default branch via prepare-default-ref"
-                        )
-                    if other_mb == sym_mb:
-                        continue
-                    # If sym_mb is strictly earlier (an ancestor of other_mb), `other` branched off
-                    # after `sym_ref` (e.g. the feature branch's own tracking ref) and cannot make
-                    # `sym_ref` a false-full delta base. Any earlier or incomparable `other_mb`
-                    # requires online verification of origin's advertised HEAD.
-                    anc_check = _run_git("merge-base", "--is-ancestor", sym_mb, other_mb)
-                    if anc_check.returncode != 0:
-                        raise EvidenceUnknown(
-                            f"unverified refs/remotes/origin/HEAD ({sym_ref}) conflicts with "
-                            f"{other} (different merge-base with target); establish verified default "
-                            "branch during review or CI preparation"
-                        )
+            if sym_ref not in allowed_remote:
+                raise EvidenceUnknown(
+                    f"unverified refs/remotes/origin/HEAD ({sym_ref}) names a non-conventional branch; "
+                    "establish verified default branch via prepare-default-ref"
+                )
+            if len(present_conventional) > 1:
+                raise EvidenceUnknown(
+                    "unverified refs/remotes/origin/HEAD with competing conventional default branches ("
+                    + ", ".join(present_conventional)
+                    + "); establish verified default branch via prepare-default-ref"
+                )
             default_ref = sym_ref
         else:
-            allowed_remote = {f"refs/remotes/origin/{name}" for name in _UNAMBIGUOUS_FALLBACK_BRANCHES}
             if remote_refs:
                 if len(remote_refs) == 1 and remote_refs[0] in allowed_remote:
                     default_ref = remote_refs[0]
@@ -3281,7 +3307,30 @@ def _resolve_authoritative_default_merge_base(
             f"claimed default-branch ref {claimed_default_ref.strip()!r} disagrees with "
             f"authoritative default branch {default_ref!r}"
         )
-    mb = _run_git("merge-base", default_ref, target)
+    return default_ref
+
+
+def _resolve_authoritative_default_merge_base(
+    target: str,
+    *,
+    cwd: Path | None = None,
+    claimed_default_ref: str | None = None,
+    offline: bool = False,
+) -> tuple[str, str]:
+    """Independently resolve (authoritative_default_ref, merge_base) for delta-base detection (#2137)."""
+    default_ref = _resolve_authoritative_default_ref(
+        cwd=cwd, claimed_default_ref=claimed_default_ref, offline=offline
+    )
+    cmd = ["git", *(["-c", "protocol.allow=never"] if offline else []), "merge-base", default_ref, target]
+    mb = subprocess.run(
+        cmd,
+        cwd=cwd,
+        env=_offline_git_env() if offline else None,
+        capture_output=True,
+        text=True,
+        timeout=10,
+        check=False,
+    )
     merge_base_sha = mb.stdout.strip()
     if mb.returncode != 0 or not re.fullmatch(r"[0-9a-f]{40}", merge_base_sha):
         raise EvidenceUnknown(
@@ -3423,6 +3472,37 @@ def _artifact_binding(args: argparse.Namespace, evidence: dict, records: list[di
     start_index, report_index = _review_report_window(records, evidence["runtime"])
     records = records[start_index:report_index]
     binding["report_record"] = report_index + 1
+
+    def _collect_patch_frames(allow_any_raw_codex_diff: bool) -> tuple[list[tuple[int, int, bytes]], bool]:
+        found_frames: list[tuple[int, int, bytes]] = []
+        saw_delta_prompt = False
+        for message_index, text in _review_inputs(records, evidence["runtime"]):
+            if "The diff on stdin holds only the fix commits since " in text:
+                saw_delta_prompt = True
+            input_frames: list[tuple[int, int, bytes]] = []
+            raw = text.encode("utf-8", "surrogateescape") if evidence["runtime"] == "codex" else b""
+            if raw and (
+                raw == patch
+                or (
+                    raw.startswith(b"diff --git ")
+                    and (allow_any_raw_codex_diff or any(raw == p for _, _, p in earlier_patches()))
+                )
+            ):
+                input_frames.append((message_index, 0, raw))
+            for opening, closing in (("<stdin>\n", "</stdin>"), ("<cpp-review-patch>\n", "</cpp-review-patch>")):
+                starts = list(re.finditer(r"(?m)^" + re.escape(opening), text))
+                if not starts:
+                    continue
+                ends = list(re.finditer(r"(?m)^" + re.escape(closing) + r"(?=\n|\Z)", text))
+                if len(starts) != 1 or len(ends) != 1 or ends[0].start() < starts[0].end():
+                    raise EvidenceUnknown("ambiguous captured reviewer patch framing")
+                captured_text = text[starts[0].end():ends[0].start()]
+                input_frames.append((message_index, starts[0].start(), captured_text.encode("utf-8")))
+            if len(input_frames) > 1:
+                raise EvidenceUnknown("competing captured patch frames within one review input")
+            found_frames.extend(input_frames)
+        return found_frames, saw_delta_prompt
+
     if args.scope == "full":
         heads = [
             output.strip()
@@ -3438,38 +3518,31 @@ def _artifact_binding(args: argparse.Namespace, evidence: dict, records: list[di
             match = [(commit, paths) for commit, paths in walk()[0] if commit == heads[-1]]
             if not match:
                 raise EvidenceRefused("reviewer runtime HEAD probe names a different head" + beyond())
-            binding.update(
-                _git_artifact(args.review_base, match[0][0], verified_default_ref=verified_default)[0]
+            earlier_binding, patch = _git_artifact(
+                args.review_base, match[0][0], verified_default_ref=verified_default
             )
+            binding.update(earlier_binding)
             moved = match[0][1]
+        if binding.get("review_delta") is True:
+            raise EvidenceRefused(
+                f"required review refuses scope=full on a delta (--since) review base "
+                f"(base_sha {binding['base_sha']} is not the default-branch merge-base)"
+            )
+        full_frames, saw_delta_prompt = _collect_patch_frames(allow_any_raw_codex_diff=True)
+        if saw_delta_prompt:
+            raise EvidenceRefused(
+                "required review refuses scope=full on a delta (--since) review transcript"
+            )
+        if full_frames:
+            captured_full = max(full_frames, key=lambda frame: (frame[0], frame[1]))[2]
+            if captured_full != patch:
+                raise EvidenceRefused(
+                    "captured reviewer patch differs from the full-scope review-base diff; "
+                    "a delta review cannot be rebound as scope=full"
+                )
         binding["method"] = "runtime-head"
     else:
-        patches = []
-        for message_index, text in _review_inputs(records, evidence["runtime"]):
-            input_frames = []
-            # Native Codex can persist stdin without transport framing. Only
-            # exact, nonempty canonical bytes establish that raw capture.
-            raw = text.encode("utf-8", "surrogateescape") if evidence["runtime"] == "codex" else b""
-            # Only an input that is itself a diff can be an earlier head's patch.
-            if raw and (raw == patch or (raw.startswith(b"diff --git ")
-                                         and any(raw == p for _, _, p in earlier_patches()))):
-                input_frames.append((message_index, 0, raw))
-            # Keep strict framing for the supported explicit transports.
-            for opening, closing in (("<stdin>\n", "</stdin>"), ("<cpp-review-patch>\n", "</cpp-review-patch>")):
-                starts = list(re.finditer(r"(?m)^" + re.escape(opening), text))
-                if not starts:
-                    continue
-                ends = list(re.finditer(r"(?m)^" + re.escape(closing) + r"(?=\n|\Z)", text))
-                if len(starts) != 1 or len(ends) != 1 or ends[0].start() < starts[0].end():
-                    raise EvidenceUnknown("ambiguous captured reviewer patch framing")
-                # A patch of this very reader contains the literal strings
-                # '</stdin>' and '</cpp-review-patch>'. Hunk lines have a diff
-                # prefix; only standalone transport lines delimit the frame.
-                captured = text[starts[0].end():ends[0].start()]
-                input_frames.append((message_index, starts[0].start(), captured.encode("utf-8")))
-            if len(input_frames) > 1:
-                raise EvidenceUnknown("competing captured patch frames within one review input")
-            patches.extend(input_frames)
+        patches, _ = _collect_patch_frames(allow_any_raw_codex_diff=False)
         if not patches:
             raise EvidenceUnknown(
                 "missing captured reviewer patch: pass the exact canonical diff on stdin or in a "
@@ -5184,6 +5257,7 @@ def cmd_validate(args: argparse.Namespace) -> int:
         return EXIT_INVALID
 
     problems: list[str] = []
+    archival_count = 0
     for path in paths:
         try:
             receipt = json.loads(path.read_text(encoding="utf-8"))
@@ -5196,14 +5270,25 @@ def cmd_validate(args: argparse.Namespace) -> int:
             if args.required and isinstance(receipt, dict)
             else False
         )
+        if archival:
+            archival_count += 1
         problems.extend(
             validate(receipt, str(path), required=args.required, repo_root=repo_root, archival=archival)
         )
 
     print(f"COUNTER_MODEL_EXAMINED: {len(paths)}")
+    if args.required and archival_count > 0:
+        print(f"COUNTER_MODEL_ARCHIVAL_EXAMINED: {archival_count}")
+        print(f"COUNTER_MODEL_LIVE_EXAMINED: {len(paths) - archival_count}")
     for p in problems:
         print(f"COUNTER_MODEL_PROBLEM: {p}")
-    print(f"COUNTER_MODEL_RECEIPTS: {'invalid' if problems else 'ok'}")
+    if problems:
+        verdict_label = "invalid"
+    elif args.required and archival_count > 0:
+        verdict_label = "archival-ok" if archival_count == len(paths) else "mixed-archival-ok"
+    else:
+        verdict_label = "ok"
+    print(f"COUNTER_MODEL_RECEIPTS: {verdict_label}")
     return EXIT_INVALID if problems else EXIT_OK
 
 
@@ -5916,6 +6001,11 @@ def main(argv: list[str] | None = None) -> int:
         help="verify origin's advertised default branch online and record it in local Git metadata (#2137)",
     )
     prep_def.add_argument("--remote", default="origin")
+    prep_def.add_argument(
+        "--fetch",
+        action="store_true",
+        help="explicitly fetch the advertised default branch refspec (for detached/restricted CI checkouts)",
+    )
     prep_def.set_defaults(func=cmd_prepare_default_ref)
 
     patch = sub.add_parser("review-patch", help="emit the exact committed review artifact on stdout")

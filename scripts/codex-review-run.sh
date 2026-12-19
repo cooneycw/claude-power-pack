@@ -94,6 +94,9 @@ if [ "$REVIEW_FETCH_RC" -eq 0 ]; then
                 ;;
         esac
     fi
+else
+    git config --local --unset-all counterModel.verifiedDefaultRef 2>/dev/null || true
+    git config --local --unset-all counterModel.verifiedDefaultOid 2>/dev/null || true
 fi
 # --since is checked against the FETCHED default branch, resolved from origin
 # itself rather than from --base (#2136).
@@ -725,7 +728,7 @@ review_tree_after() {
 if ! "${CM_PYTHON:-python3}" "$CM_RECEIPT" review-tree \
     --before "$REVIEW_TREE_BEFORE" --output "$REVIEW_TREE_STATE" \
     ${REVIEW_VERIFIED_DEFAULT_REF:+--default-ref "$REVIEW_VERIFIED_DEFAULT_REF"} \
-    --scope "${REVIEW_SCOPE:-unverified}" --network "${REVIEW_NETWORK:-unverified}" --exec-log "$STREAM"; then
+    --scope "$(review_effective_scope)" --network "${REVIEW_NETWORK:-unverified}" --exec-log "$STREAM"; then
     echo "CODEX_REVIEW: blocked (reviewed tree changed or observation unavailable)" >&2
     echo "CODEX_REVIEW_STREAM: $STREAM" >&2
     rm -f "$REVIEW_TREE_BEFORE" "$REVIEW_TREE_STATE" "$DIFF_FILE" "$FINDINGS"
@@ -836,9 +839,9 @@ review_since_check() {
     REVIEW_DELTA="$sha"
 }
 
-# The scope this review may CLAIM (#2136). The sandbox measurement in the tree
-# observation stays as measured; a delta pass never claims more than
-# `unverified`, on stdout, in the transcript and in the banner alike.
+# The scope this review may CLAIM (#2136, #2137). A delta pass never claims or
+# records more than `unverified` in the tree observation, on stdout, in the
+# transcript or in the banner.
 review_effective_scope() {
     if [ -n "${REVIEW_DELTA:-}" ]; then echo unverified; else echo "${REVIEW_SCOPE:-unverified}"; fi
 }
@@ -859,6 +862,9 @@ codex_review_main() {
         fi
         if [ -n "${CM_RECEIPT:-}" ] && [ -f "$CM_RECEIPT" ] && git -C "$GIT_ROOT" config --get remote.origin.url >/dev/null 2>&1; then
             ( cd "$GIT_ROOT" && "${CM_PYTHON:-python3}" "$CM_RECEIPT" prepare-default-ref >/dev/null 2>&1 ) || true
+        else
+            git -C "$GIT_ROOT" config --local --unset-all counterModel.verifiedDefaultRef 2>/dev/null || true
+            git -C "$GIT_ROOT" config --local --unset-all counterModel.verifiedDefaultOid 2>/dev/null || true
         fi
         DIFF_FILE=""
         review_ci_shape

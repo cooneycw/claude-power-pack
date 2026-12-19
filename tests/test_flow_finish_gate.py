@@ -2548,16 +2548,22 @@ def test_fallback_lane_still_reports_a_failing_gate(tmp_path: Path) -> None:
 
 
 def _git(repo: Path, *args: str) -> str:
+    from lib.disposable_git import isolated_git_environment
+
     return subprocess.run(
         ["git", "-C", str(repo), *args],
-        capture_output=True, text=True, check=True,
+        capture_output=True,
+        text=True,
+        check=True,
+        env=isolated_git_environment(),
     ).stdout.strip()
 
 
 def _enrolled_repo(tmp_path: Path) -> Path:
+    from lib.disposable_git import init_disposable_repository
+
     repo = tmp_path / "repo"
-    repo.mkdir()
-    _git(repo, "init", "-q", "-b", "master", ".")
+    init_disposable_repository(repo, initial_branch="master")
     _git(repo, "config", "user.email", "t@t")
     _git(repo, "config", "user.name", "t")
     (repo / "docs" / "measurements" / "counter-model").mkdir(parents=True)

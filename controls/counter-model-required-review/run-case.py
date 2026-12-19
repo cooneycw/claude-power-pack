@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -36,7 +37,11 @@ with tempfile.TemporaryDirectory(prefix="cm-required-case-") as tmp:
     env = init_disposable_repository(
         repo,
         initial_branch="case-review",
-        environment=isolated_git_environment({"HOME": str(home_dir), "TMPDIR": str(tmp_path)}),
+        environment=isolated_git_environment({
+            "PATH": os.environ.get("PATH", ""),
+            "HOME": str(home_dir),
+            "TMPDIR": str(tmp_path),
+        }),
     )
 
     def git(*args: str) -> bytes:
@@ -46,6 +51,7 @@ with tempfile.TemporaryDirectory(prefix="cm-required-case-") as tmp:
     git("add", "base")
     git("commit", "-qm", "base")
     base_sha = git("rev-parse", "HEAD").decode().strip()
+    base_tree = git("rev-parse", "HEAD^{tree}").decode().strip()
     git("update-ref", "refs/remotes/origin/main", base_sha)
     receipts = repo / "docs/measurements/counter-model"
     receipts.mkdir(parents=True)
@@ -64,6 +70,7 @@ with tempfile.TemporaryDirectory(prefix="cm-required-case-") as tmp:
             artifact["patch_sha256"] = hashlib.sha256(b"").hexdigest()
             for when in ("before", "after"):
                 artifact["tree_observation"][when]["head"] = receipt["head"]
+                artifact["tree_observation"][when]["tree"] = base_tree
         path.write_text(json.dumps(receipt), encoding="utf-8")
     if case.get("malformed"):
         try:

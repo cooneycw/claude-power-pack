@@ -56,16 +56,23 @@ REVIEW_FINDINGS_ANSWER = """\
 
 
 def _git(repo: Path, *args: str) -> str:
+    from lib.disposable_git import isolated_git_environment
+
     return subprocess.run(
-        ["git", "-C", str(repo), *args], check=True, text=True, capture_output=True
+        ["git", "-C", str(repo), *args],
+        check=True,
+        text=True,
+        capture_output=True,
+        env=isolated_git_environment(),
     ).stdout.strip()
 
 
 @pytest.fixture
 def repo(tmp_path: Path) -> Path:
+    from lib.disposable_git import init_disposable_repository
+
     root = tmp_path / "repo"
-    root.mkdir()
-    _git(root, "init", "-q", "-b", "main")
+    init_disposable_repository(root, initial_branch="main")
     _git(root, "config", "user.email", "t@example.invalid")
     _git(root, "config", "user.name", "t")
     (root / "a.txt").write_text("line one\n")
@@ -117,7 +124,9 @@ def plan(
 
 
 def _fake_path_env(fake: Path) -> dict[str, str]:
-    return dict(os.environ, PATH=f"{fake.parent}{os.pathsep}{os.environ['PATH']}")
+    from lib.disposable_git import isolated_git_environment
+
+    return isolated_git_environment({"PATH": f"{fake.parent}{os.pathsep}{os.environ['PATH']}"})
 
 
 def _cli(*args: str, cwd: Path, stdin: str = "question", env: dict[str, str] | None = None):
@@ -475,9 +484,10 @@ def test_code_review_schema_and_counter_model_receipt_with_claude_as_reviewer(re
     # 0. Capture real before/after review-tree observation around claude-run.py code-review.
     before_tree = tmp_path / f"tree-before-{where}.json"
     after_tree = tmp_path / f"tree-after-{where}.json"
+    iso_env = _fake_path_env(fake)
     subprocess.run(
         [sys.executable, str(RECEIPT), "review-tree", "--output", str(before_tree)],
-        cwd=repo, check=True, text=True, capture_output=True,
+        cwd=repo, env=iso_env, check=True, text=True, capture_output=True,
     )
     res = _cli(
         "code-review",
@@ -489,7 +499,7 @@ def test_code_review_schema_and_counter_model_receipt_with_claude_as_reviewer(re
         str(out),
         cwd=cwd,
         stdin="Issue #2061: verify add() behavior.",
-        env=_fake_path_env(fake),
+        env=iso_env,
     )
     assert res.returncode == 0, res.stderr
     subprocess.run(
@@ -506,7 +516,7 @@ def test_code_review_schema_and_counter_model_receipt_with_claude_as_reviewer(re
             "--network",
             "unverified",
         ],
-        cwd=repo, check=True, text=True, capture_output=True,
+        cwd=repo, env=iso_env, check=True, text=True, capture_output=True,
     )
     assert oct(out.stat().st_mode & 0o777) == "0o600"
     assert _cli("validate", "--input", str(out), cwd=tmp_path).returncode == 0
@@ -577,6 +587,7 @@ def test_code_review_schema_and_counter_model_receipt_with_claude_as_reviewer(re
             _git(repo, "rev-parse", "HEAD"),
         ],
         cwd=repo,
+        env=iso_env,
         text=True,
         capture_output=True,
         check=False,
@@ -590,6 +601,7 @@ def test_code_review_schema_and_counter_model_receipt_with_claude_as_reviewer(re
     render_res = subprocess.run(
         [sys.executable, str(RECEIPT), "render", "--receipt", str(receipt_files[0])],
         cwd=repo,
+        env=iso_env,
         text=True,
         capture_output=True,
         check=False,

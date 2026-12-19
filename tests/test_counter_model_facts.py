@@ -18,6 +18,7 @@ SCRIPT = Path(os.environ.get("CPP_FACTS_TEST_SCRIPT", ROOT / "scripts/counter-mo
 PROJECTION = SCRIPT.resolve().with_name("counter-model-codex-projection.json")
 FIXTURES = ROOT / "tests/fixtures/counter_model/facts"
 CONTROLS = json.loads((FIXTURES / "contract-cases.json").read_text())
+requires_git = pytest.mark.skipif(shutil.which("git") is None, reason="receipt artifact binding requires git")
 
 
 @pytest.fixture(autouse=True)
@@ -251,8 +252,9 @@ def facts_receipt(tmp_dir: Path | None = None):
     receipt.pop("implementer")
     receipt["implementers"] = ["codex/gpt-6-astra", "codex/gpt-6.1-sol"]
     head_sha = "a" * 40
+    head_tree: str | None = None
     if tmp_dir is not None and shutil.which("git") is not None:
-        from lib.disposable_git import init_disposable_repository
+        from lib.disposable_git import init_disposable_repository, isolated_git_environment
 
         facts_repo = Path(tmp_dir) / "facts-repo"
         if not facts_repo.exists():
@@ -267,7 +269,14 @@ def facts_receipt(tmp_dir: Path | None = None):
                 check=True,
                 capture_output=True,
             )
-        head_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=facts_repo, text=True).strip()
+        else:
+            f_env = isolated_git_environment()
+        head_sha = subprocess.check_output(
+            ["git", "rev-parse", "HEAD"], cwd=facts_repo, env=f_env, text=True
+        ).strip()
+        head_tree = subprocess.check_output(
+            ["git", "rev-parse", "HEAD^{tree}"], cwd=facts_repo, env=f_env, text=True
+        ).strip()
         value["envelope"]["observation"]["sha"] = head_sha
         value["envelope"]["observation"]["facts"]["sha"] = head_sha
         value["envelope_sha256"] = hashlib.sha256(
@@ -283,6 +292,8 @@ def facts_receipt(tmp_dir: Path | None = None):
         artifact["patch_sha256"] = hashlib.sha256(b"").hexdigest()
     for state in ("before", "after"):
         artifact["tree_observation"][state]["head"] = receipt["head"]
+        if head_tree is not None:
+            artifact["tree_observation"][state]["tree"] = head_tree
     receipt["implementer_evidence"] = {
         "kind": "rollout_facts", "runtime": "codex", "models": receipt["implementers"],
         "facts_file": "facts.json", "observation": value,
@@ -292,6 +303,7 @@ def facts_receipt(tmp_dir: Path | None = None):
     return receipt
 
 
+@requires_git
 def test_offline_shape_validation_and_renderer_do_not_repeat_the_writer_fetch(tmp_path, monkeypatch):
     receipt = facts_receipt(tmp_path)
     facts_repo = tmp_path / "facts-repo"

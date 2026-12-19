@@ -31,6 +31,7 @@ def test_five_required_limitation_verdicts(evidence, case_name, monkeypatch):
     receipt = json.loads((case / "receipt.json").read_text())
     module = adapters.load()
     head = evidence["head"]
+    head_tree = adapters.git(evidence["repo"], "rev-parse", f"{head}^{{tree}}")
     base_sha = adapters.git(evidence["repo"], "rev-parse", "origin/main")
     receipt.update(branch="feature", head=head)
     artifact = receipt["reviewed_artifact"]
@@ -42,6 +43,7 @@ def test_five_required_limitation_verdicts(evidence, case_name, monkeypatch):
     ).hexdigest()
     for when in ("before", "after"):
         artifact["tree_observation"][when]["head"] = head
+        artifact["tree_observation"][when]["tree"] = head_tree
     monkeypatch.chdir(evidence["repo"])
     directory = evidence["repo"] / "docs/measurements/counter-model"
     directory.mkdir(parents=True)

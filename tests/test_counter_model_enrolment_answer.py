@@ -28,8 +28,15 @@ pytestmark = pytest.mark.skipif(
 
 
 def _git(repo: Path, *args: str) -> str:
+    from lib.disposable_git import isolated_git_environment
+
     return subprocess.check_output(
-        ["git", *args], cwd=repo, text=True, stderr=subprocess.PIPE, timeout=20
+        ["git", *args],
+        cwd=repo,
+        env=isolated_git_environment(),
+        text=True,
+        stderr=subprocess.PIPE,
+        timeout=20,
     ).strip()
 
 
@@ -52,9 +59,11 @@ def test_enrolment_answer_contract(tmp_path: Path, case: dict, mode: str) -> Non
         "lint:\n\t@echo fixture-lint\ntest:\n\t@echo '1 passed in 0.01s'\n"
         "typecheck:\n\t@echo 'Success: no issues found in 1 source file'\nverify:\n\t@echo fixture-verify\n"
     )
+    from lib.disposable_git import init_disposable_repository, isolated_git_environment
+
     old_head = head = "a" * 40
     if population != "not-git":
-        _git(repo, "init", "-q", "-b", branch)
+        init_disposable_repository(repo, initial_branch=branch)
         _git(repo, "config", "user.email", "fixture@example.invalid")
         _git(repo, "config", "user.name", "Fixture")
         _git(repo, "add", "Makefile")
@@ -68,10 +77,12 @@ def test_enrolment_answer_contract(tmp_path: Path, case: dict, mode: str) -> Non
         assert head != old_head
     if population == "not-git":
         probe = subprocess.run(["git", "rev-parse", "--show-toplevel"], cwd=repo,
+                               env=isolated_git_environment(),
                                capture_output=True, text=True, timeout=20)
         assert probe.returncode != 0, "fixture must be outside every Git repository"
     if "head" in case:
         probe = subprocess.run(["git", "cat-file", "-e", case["head"]], cwd=repo,
+                               env=isolated_git_environment(),
                                capture_output=True, text=True, timeout=20)
         assert probe.returncode != 0, "fixture head must be absent from this full repository"
     receipts = repo / "docs/measurements/counter-model"

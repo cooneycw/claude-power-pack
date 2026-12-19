@@ -1044,6 +1044,7 @@ def build_prompt(plan: Plan, head: str) -> tuple[str, dict[str, bytes]]:
         "--inter-hunk-context=0",
         f"-O{os.devnull}",
         "--diff-algorithm=myers",
+        "--full-index",
         "--src-prefix=a/",
         "--dst-prefix=b/",
         "--binary",

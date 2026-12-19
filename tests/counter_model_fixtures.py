@@ -15,6 +15,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from lib.disposable_git import isolated_git_environment
+
 
 def _canonical_patch_sha256(repo: Path, merge_base: str, target: str) -> str:
     patch = subprocess.check_output(
@@ -42,6 +44,7 @@ def _canonical_patch_sha256(repo: Path, merge_base: str, target: str) -> str:
             "--inter-hunk-context=0",
             f"-O{os.devnull}",
             "--diff-algorithm=myers",
+            "--full-index",
             "--src-prefix=a/",
             "--dst-prefix=b/",
             "--binary",
@@ -50,6 +53,7 @@ def _canonical_patch_sha256(repo: Path, merge_base: str, target: str) -> str:
             "--",
         ],
         cwd=repo,
+        env=isolated_git_environment(),
         stderr=subprocess.PIPE,
     )
     return hashlib.sha256(patch).hexdigest()
@@ -86,15 +90,26 @@ def modern_receipt(
         merge_base = head
         patch_sha = hashlib.sha256(b"").hexdigest()
         git_cwd = Path(repo) if repo is not None else Path.cwd()
+        git_env = isolated_git_environment()
         if valid_head:
             try:
                 head_ok = subprocess.run(
                     ["git", "cat-file", "-e", f"{head}^{{commit}}"],
                     cwd=git_cwd,
+                    env=git_env,
                     capture_output=True,
                     check=False,
                 ).returncode == 0
                 if head_ok:
+                    actual_tree = subprocess.check_output(
+                        ["git", "rev-parse", f"{head}^{{tree}}"],
+                        cwd=git_cwd,
+                        env=git_env,
+                        stderr=subprocess.PIPE,
+                        text=True,
+                    ).strip()
+                    for when in ("before", "after"):
+                        artifact["tree_observation"][when]["tree"] = actual_tree
                     for cand in (
                         "refs/remotes/origin/main",
                         "refs/remotes/origin/master",
@@ -104,6 +119,7 @@ def modern_receipt(
                         sr = subprocess.run(
                             ["git", "show-ref", "--verify", "--quiet", cand],
                             cwd=git_cwd,
+                            env=git_env,
                             capture_output=True,
                             check=False,
                         )
@@ -111,6 +127,7 @@ def modern_receipt(
                             base_sha = subprocess.check_output(
                                 ["git", "rev-parse", f"{cand}^{{commit}}"],
                                 cwd=git_cwd,
+                                env=git_env,
                                 stderr=subprocess.PIPE,
                                 text=True,
                             ).strip()
@@ -118,6 +135,7 @@ def modern_receipt(
                     merge_base = subprocess.check_output(
                         ["git", "merge-base", base_sha, head],
                         cwd=git_cwd,
+                        env=git_env,
                         stderr=subprocess.PIPE,
                         text=True,
                     ).strip()

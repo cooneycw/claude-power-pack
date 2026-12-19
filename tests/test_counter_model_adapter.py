@@ -76,6 +76,7 @@ def _make_repo(tmp_path: Path) -> tuple[Path, str, str]:
             "--no-textconv",
             "--no-color",
             "--no-renames",
+            "--full-index",
             "--src-prefix=a/",
             "--dst-prefix=b/",
             "--binary",
@@ -293,6 +294,15 @@ def test_claude_and_codex_receipts_match_committed_pre_extraction_goldens_byte_f
         assert after_raw["reviewed_artifact"]["review_delta"] is False
         expected_obj = json.loads(expected_bytes.decode("utf-8"))
         expected_obj["reviewed_artifact"]["review_delta"] = False
+        # #2137 canonicalizes git diff with --full-index across core.abbrev settings.
+        expected_obj["reviewed_artifact"]["patch_sha256"] = hashlib.sha256(
+            patch.encode("utf-8")
+        ).hexdigest()
+        rev_rel = expected_obj["reviewer_evidence"]["sources"][0]["path"]
+        rev_root = codex_dir if expected_obj["reviewer_evidence"]["runtime"] == "codex" else claude_dir
+        rev_bytes = (rev_root / rev_rel).read_bytes()
+        expected_obj["reviewer_evidence"]["sources"][0]["bytes"] = len(rev_bytes)
+        expected_obj["reviewer_evidence"]["sources"][0]["sha256"] = hashlib.sha256(rev_bytes).hexdigest()
         expected_with_delta = (json.dumps(expected_obj, indent=2, sort_keys=True) + "\n").encode("utf-8")
         assert after_bytes == expected_with_delta
     else:

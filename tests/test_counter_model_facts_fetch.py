@@ -95,6 +95,7 @@ def test_existing_http_proxy_variables_do_not_receive_session_credentials(tmp_pa
         assert not context.traps
 
 
+@requires_git
 def test_enrolment_policy_checks_facts_shape_and_digest_without_fetch(tmp_path, monkeypatch):
     module = load()
 

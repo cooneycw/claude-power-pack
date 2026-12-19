@@ -920,14 +920,18 @@ def test_default_branch_resolver_handles_non_main_default_and_refuses_ambiguous_
     assert ambig.returncode == 1, ambig.stdout
     assert "ambiguous" in ambig.stderr.lower(), ambig.stderr
 
-    # 2. Setting origin/HEAD -> refs/remotes/origin/develop resolves M0 unambiguously, so C1 is refused as delta
-    # and origin/develop is accepted as full.
+    # 2. Setting verified default branch refs/remotes/origin/develop=M0 (with origin/HEAD) resolves M0
+    # unambiguously, so C1 is refused as delta and origin/develop is accepted as full.
     _git(fx.repo, fx.env, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/develop")
+    _git(fx.repo, fx.env, "config", "--local", "counterModel.verifiedDefaultRef", "refs/remotes/origin/develop")
+    _git(fx.repo, fx.env, "config", "--local", "counterModel.verifiedDefaultOid", fx.m0)
     delta_dev = run_write("out-dev-delta", fx.c1)
     assert delta_dev.returncode == 1, delta_dev.stdout
     assert "refuses scope=full on a delta" in delta_dev.stderr
     good_dev = run_write("out-dev-full", "origin/develop")
     assert good_dev.returncode == 0, good_dev.stderr
+    _git(fx.repo, fx.env, "config", "--local", "--unset-all", "counterModel.verifiedDefaultRef")
+    _git(fx.repo, fx.env, "config", "--local", "--unset-all", "counterModel.verifiedDefaultOid")
 
     # 3. With a local bare origin advertising develop=M0, a stale origin/HEAD -> origin/main=C1 is refused.
     bare_origin = tmp_path / "origin.git"
@@ -1033,23 +1037,26 @@ def test_default_branch_resolver_handles_non_main_default_and_refuses_ambiguous_
     assert "non-file transport" in rewritten.stderr.lower() or "probe failed" in rewritten.stderr.lower()
     _git(fx.repo, fx.env, "config", "--local", "--unset", "url.sentinel://blocked/.insteadOf")
 
-    # SCP-like host:repo URL with a matching local directory `./host:repo` AND stale network-origin
-    # origin/HEAD -> origin/main=C1 alongside non-conventional origin/release=M0 (Pass-4 MEDIUM 1 & LOW 3):
+    # SCP-like host:repo URL with a matching local directory `./host:repo` AND stale previously verified
+    # main=M0 after remote switched default to release=M0 and main advanced to C1 (Pass-4 LOW 3 & Pass-5 MEDIUM 2):
     mod_local = _load_receipt_module()
-    scp_dir = fx.repo / "host:repo"
+    scp_holder = tmp_path / "scp-holder"
+    scp_holder.mkdir()
+    scp_dir = scp_holder / "host:repo"
     subprocess.run(["cp", "-a", str(bare_origin), str(scp_dir)], check=True)
     assert scp_dir.is_dir()
-    assert mod_local._resolve_local_origin_path("host:repo", fx.repo) is None
+    assert mod_local._resolve_local_origin_path("host:repo", scp_holder) is None
     _git(fx.repo, fx.env, "remote", "set-url", "origin", "host:repo")
     _git(fx.repo, fx.env, "update-ref", "-d", "refs/remotes/origin/develop")
     _git(fx.repo, fx.env, "update-ref", "refs/remotes/origin/release", fx.m0)
     _git(fx.repo, fx.env, "update-ref", "refs/remotes/origin/main", fx.c1)
     _git(fx.repo, fx.env, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+    _git(fx.repo, fx.env, "config", "--local", "counterModel.verifiedDefaultRef", "refs/remotes/origin/main")
+    _git(fx.repo, fx.env, "config", "--local", "counterModel.verifiedDefaultOid", fx.m0)
     stale_network = run_write("out-stale-network", fx.c1)
     assert stale_network.returncode == 1, stale_network.stdout
-    assert "unverified refs/remotes/origin/head" in stale_network.stderr.lower(), stale_network.stderr
-    assert "refs/remotes/origin/release" in stale_network.stderr, stale_network.stderr
-    shutil.rmtree(scp_dir)
+    assert "moved from verified tip" in stale_network.stderr.lower(), stale_network.stderr
+    shutil.rmtree(scp_holder)
 
     # Trusted preparation establishing verified default branch refs/remotes/origin/release=M0 in local Git
     # metadata (with matching origin/HEAD) succeeds even when an unrelated divergent origin/develop exists!
@@ -1726,14 +1733,22 @@ def test_pre_2137_receipts_cross_diff_config_staged_install_and_ci_preparation(
     # Execute the exact Woodpecker counter-model-enrolment preparation snippet + real flow-finish-gate.sh!
     wp = (ROOT / ".woodpecker.yml").read_text(encoding="utf-8")
     cm_step = wp.split("\n  counter-model-enrolment:\n", 1)[1].split("\n  negative-controls:\n", 1)[0]
-    assert 'symbolic-ref refs/remotes/origin/HEAD "refs/remotes/origin/${def_branch}"' in cm_step
-    assert "counterModel.verifiedDefaultRef" in cm_step
+    assert "python3 scripts/counter-model-receipt.py prepare-default-ref --fetch" in cm_step
+    assert "${" not in cm_step
     wp_block = cm_step.split("      - |\n", 1)[1].split("      - bash scripts/flow-finish-gate.sh", 1)[0]
     wp_script = "\n".join(line[8:] if line.startswith("        ") else line for line in wp_block.splitlines())
     _git(ci_clone, ci_env, "config", "--replace-all", "remote.origin.fetch", "+refs/heads/pr:refs/remotes/origin/pr")
+    (ci_clone / "scripts").mkdir(parents=True, exist_ok=True)
+    shutil.copy2(SCRIPT, ci_clone / "scripts" / "counter-model-receipt.py")
+    shutil.copy2(
+        SCRIPT.with_name("counter-model-codex-projection.json"),
+        ci_clone / "scripts" / "counter-model-codex-projection.json",
+    )
+    shutil.copytree(ROOT / "lib" / "counter_model", ci_clone / "lib" / "counter_model", dirs_exist_ok=True)
     if shutil.which("bash") is not None:
         ci_prep_env = {
             **ci_env,
+            "PATH": f"{Path(sys.executable).parent}:{ci_env['PATH']}",
             "GIT_CONFIG_COUNT": "1",
             "GIT_CONFIG_KEY_0": "protocol.file.allow",
             "GIT_CONFIG_VALUE_0": "always",
@@ -1796,6 +1811,13 @@ def test_pre_2137_receipts_cross_diff_config_staged_install_and_ci_preparation(
         _git(fail_clone, fail_env, "add", "x.txt")
         _git(fail_clone, fail_env, "commit", "-qm", "init")
         _git(fail_clone, fail_env, "remote", "add", "origin", str(tmp_path / "nonexistent-origin.git"))
+        (fail_clone / "scripts").mkdir(parents=True, exist_ok=True)
+        shutil.copy2(SCRIPT, fail_clone / "scripts" / "counter-model-receipt.py")
+        shutil.copy2(
+            SCRIPT.with_name("counter-model-codex-projection.json"),
+            fail_clone / "scripts" / "counter-model-codex-projection.json",
+        )
+        shutil.copytree(ROOT / "lib" / "counter_model", fail_clone / "lib" / "counter_model", dirs_exist_ok=True)
         gate_sentinel = tmp_path / "gate-ran-despite-failed-fetch"
         wp_block = cm_step.split("      - |\n", 1)[1].split("      - bash scripts/flow-finish-gate.sh", 1)[0]
         wp_script = "\n".join(line[8:] if line.startswith("        ") else line for line in wp_block.splitlines())
@@ -1807,7 +1829,7 @@ def test_pre_2137_receipts_cross_diff_config_staged_install_and_ci_preparation(
         fail_res = subprocess.run(
             ["bash", "-c", runner_script],
             cwd=fail_clone,
-            env=fail_env,
+            env={**fail_env, "PATH": f"{Path(sys.executable).parent}:{fail_env['PATH']}"},
             capture_output=True,
             text=True,
             check=False,
@@ -1879,6 +1901,23 @@ def test_fixture_and_control_ignore_inherited_git_dir_and_index_env(
         check=False,
     )
     assert req_ctrl.returncode == 0, req_ctrl.stdout + req_ctrl.stderr
+
+    # Pass-5 MEDIUM 5: Every changed test fixture that creates/updates disposable Git refs must also
+    # isolate GIT_DIR, GIT_WORK_TREE, and GIT_INDEX_FILE so caller repositories are never modified!
+    for node_id in (
+        "tests/test_claude_run.py::test_code_review_schema_and_counter_model_receipt_with_claude_as_reviewer[repo]",
+        "tests/test_counter_model_enrolment_answer.py::test_enrolment_answer_contract[ordinary-gate]",
+        "tests/test_counter_model_schema_versions.py::test_legacy_shape_and_current_enrolment_have_independent_contracts[True]",
+        "tests/test_flow_finish_gate.py::test_a_receipt_at_an_ancestor_commit_still_satisfies",
+    ):
+        sub_res = subprocess.run(
+            [sys.executable, "-m", "pytest", "-q", node_id],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert sub_res.returncode == 0, f"{node_id} failed:\n{sub_res.stdout}\n{sub_res.stderr}"
 
     assert _git(canary, canary_env, "branch", "--show-current") == before_branch
     assert _git(canary, canary_env, "rev-parse", "HEAD") == before_head
@@ -2093,16 +2132,20 @@ def test_pass4_default_ref_authority_unavailable_target_and_archival_corpus(
     hist_c2 = _git(corpus_repo, c_env, "rev-parse", "HEAD")
     _git(corpus_repo, c_env, "checkout", "-q", "main")
 
-    # Copy every committed receipt from ROOT that passed pre-#2137 required policy, plus a reachable
-    # historical delta receipt (omitting review_delta) whose commits hist_c1/hist_c2 remain in .git/objects!
+    # Copy every pre-#2137 committed receipt from ROOT (explicitly excluding post-#2137 records carrying
+    # review_delta, which are verified against their own live history), pinned by exact population & digest!
     src_corpus = ROOT / "docs" / "measurements" / "counter-model"
     copied_names: list[str] = []
+    full_pre_count = 0
     for src_file in sorted(src_corpus.glob("*.json")):
         obj = json.loads(src_file.read_text(encoding="utf-8"))
+        art = obj.get("reviewed_artifact")
+        if isinstance(art, dict) and "review_delta" in art:
+            continue
         # Filter to the pre-#2137 REQUIRED-compatible population (schema 5 or skipped or honest skip / limitation).
         if obj.get("status") == "skipped" or (
-            isinstance(obj.get("reviewed_artifact"), dict)
-            and "tree_observation" in obj["reviewed_artifact"]
+            isinstance(art, dict)
+            and "tree_observation" in art
             and (
                 obj.get("scope") == "full"
                 and (
@@ -2115,7 +2158,16 @@ def test_pass4_default_ref_authority_unavailable_target_and_archival_corpus(
         ):
             shutil.copy2(src_file, corpus_dir / src_file.name)
             copied_names.append(src_file.name)
-    assert len(copied_names) >= 75, f"expected full modern corpus, found {len(copied_names)}"
+            if obj.get("status") == "ran" and obj.get("scope") == "full":
+                full_pre_count += 1
+    import hashlib as _hashlib
+
+    assert len(copied_names) == 91, f"expected all 91 pre-#2137 required receipts, found {len(copied_names)}"
+    assert full_pre_count == 80, f"expected all 80 pre-#2137 full-scope receipts, found {full_pre_count}"
+    assert (
+        _hashlib.sha256("\n".join(copied_names).encode("utf-8")).hexdigest()
+        == "50718f34c8c0bd57433ca0f2ab044ef1a8dab5033453fc16ae0eb652e68b6ebe"
+    )
 
     # Also add the reachable historical delta receipt on main (simulating issue-2028 / issue-2039 / issue-2111).
     reachable_hist = json.loads(json.dumps(base_forged))
@@ -2125,13 +2177,14 @@ def test_pass4_default_ref_authority_unavailable_target_and_archival_corpus(
     reachable_hist["reviewed_artifact"]["target_head"] = hist_c2
     reachable_hist["reviewed_artifact"]["base_sha"] = hist_c1
     reachable_hist["reviewed_artifact"]["merge_base"] = hist_c1
-    import hashlib as _hashlib
 
     reachable_hist["reviewed_artifact"]["patch_sha256"] = _hashlib.sha256(
         mod._canonical_git_diff(hist_c1, hist_c2, cwd=corpus_repo)
     ).hexdigest()
+    hist_c2_tree = _git(corpus_repo, c_env, "rev-parse", f"{hist_c2}^{{tree}}")
     for side in ("before", "after"):
         reachable_hist["reviewed_artifact"]["tree_observation"][side]["head"] = hist_c2
+        reachable_hist["reviewed_artifact"]["tree_observation"][side]["tree"] = hist_c2_tree
     hist_file = corpus_dir / "2026-12-08T000000Z-issue-2028-hist.json"
     hist_file.write_text(json.dumps(reachable_hist, indent=2) + "\n", encoding="utf-8")
 
@@ -2151,6 +2204,8 @@ def test_pass4_default_ref_authority_unavailable_target_and_archival_corpus(
         check=False,
     )
     assert val_corpus.returncode == 0, val_corpus.stdout + val_corpus.stderr
+    assert "COUNTER_MODEL_ARCHIVAL_EXAMINED: 92" in val_corpus.stdout
+    assert "COUNTER_MODEL_RECEIPTS: archival-ok" in val_corpus.stdout
 
     ren_archival = subprocess.run(
         [sys.executable, str(SCRIPT), "render", "--required", "--receipt", str(hist_file)],
@@ -2671,6 +2726,13 @@ def test_pass4_promisor_missing_target_inter_hunk_claude_parity_and_plan_rebindi
             check=True,
         )
         _git(wp_ci, wp_env, "checkout", "-q", "--detach", "refs/remotes/origin/pr")
+        (wp_ci / "scripts").mkdir(parents=True, exist_ok=True)
+        shutil.copy2(SCRIPT, wp_ci / "scripts" / "counter-model-receipt.py")
+        shutil.copy2(
+            SCRIPT.with_name("counter-model-codex-projection.json"),
+            wp_ci / "scripts" / "counter-model-codex-projection.json",
+        )
+        shutil.copytree(ROOT / "lib" / "counter_model", wp_ci / "lib" / "counter_model", dirs_exist_ok=True)
 
         wp_yml = (ROOT / ".woodpecker.yml").read_text(encoding="utf-8")
         cm_step = wp_yml.split("\n  counter-model-enrolment:\n", 1)[1].split("\n  negative-controls:\n", 1)[0]
@@ -2679,6 +2741,7 @@ def test_pass4_promisor_missing_target_inter_hunk_claude_parity_and_plan_rebindi
 
         prep_env = {
             **wp_env,
+            "PATH": f"{Path(sys.executable).parent}:{wp_env['PATH']}",
             "GIT_CONFIG_COUNT": "1",
             "GIT_CONFIG_KEY_0": "protocol.file.allow",
             "GIT_CONFIG_VALUE_0": "always",
@@ -2711,3 +2774,618 @@ def test_pass4_promisor_missing_target_inter_hunk_claude_parity_and_plan_rebindi
         )
         assert gate_res.returncode == 0, gate_res.stdout + gate_res.stderr
         assert "FLOW_FINISH_GATE_COUNTER_MODEL: receipt:" in gate_res.stdout
+
+
+def test_pass5_delta_transport_observation_tree_woodpecker_expansion_and_authority(
+    tmp_path: Path,
+) -> None:
+    """Pass-5 HIGH 1..5, MEDIUM 1..4, LOW 1..2 regressions:
+    - HIGH 1: Delta review transcript (C1..C2) cannot be rebound as scope=full via --review-base origin/main.
+    - HIGH 2: Full-scope required verification rejects observations naming a different head or committed tree.
+    - HIGH 3 & LOW 1: Woodpecker `${var}` pre-expansion on detached `release` origin + real prepare-default-ref.
+    - HIGH 4: Controls succeed with Git exclusively on staged PATH and return 3 when removed.
+    - MEDIUM 1..3: Shared archival/live authority rejects stale feature origin/HEAD & stale moved verified
+      default, while accepting ordinary full clones with older archive tracking branches.
+    - MEDIUM 4: Canonical `--full-index` diff parity across core.abbrev=12 vs 40 in both producers and fixture.
+    - LOW 2: Real `check-negative-controls.py --verify-provenance` execution for the registered controls.
+    """
+    import hashlib
+    import re
+
+    from lib import claude_run
+    from tests.counter_model_fixtures import _canonical_patch_sha256
+
+    fx = _setup_two_commit_branch_and_evidence(tmp_path)
+    mod = _load_receipt_module()
+
+    # 1. HIGH 1: Actual delta rollout (fx.delta_exec_log, containing C1..C2 patch + C2 HEAD probe)
+    # paired with a full-measured observation bound to fx.delta_exec_log and supplied with
+    # --review-base origin/main --scope full MUST refuse!
+    obs_delta_before = tmp_path / "obs-delta-full-before.json"
+    obs_delta_full = tmp_path / "obs-delta-full-after.json"
+    subprocess.run(
+        [sys.executable, str(SCRIPT), "review-tree", "--output", str(obs_delta_before)],
+        cwd=fx.repo,
+        env=fx.env,
+        check=True,
+        capture_output=True,
+    )
+    subprocess.run(
+        [
+            sys.executable,
+            str(SCRIPT),
+            "review-tree",
+            "--before",
+            str(obs_delta_before),
+            "--output",
+            str(obs_delta_full),
+            "--scope",
+            "full",
+            "--network",
+            "blocked",
+            "--exec-log",
+            str(fx.delta_exec_log),
+        ],
+        cwd=fx.repo,
+        env=fx.env,
+        check=True,
+        capture_output=True,
+    )
+    rebound_dir = tmp_path / "rebound-delta-as-full"
+    rebound = subprocess.run(
+        [
+            sys.executable,
+            str(SCRIPT),
+            "write",
+            "--dir",
+            str(rebound_dir),
+            "--issue",
+            "2137",
+            "--branch",
+            "issue-2137-delta",
+            "--status",
+            "ran",
+            "--implementer-agy-conversation-id",
+            fx.conv_id,
+            "--agy-brain-dir",
+            str(fx.brain),
+            "--reviewer-exec-log",
+            str(fx.delta_exec_log),
+            "--codex-sessions-dir",
+            str(fx.codex_sessions),
+            "--review-tree",
+            str(obs_delta_full),
+            "--scope",
+            "full",
+            "--review-base",
+            "origin/main",
+            "--network",
+            "blocked",
+            "--local-credentials",
+            "absent",
+            "--passes",
+            "1",
+            "--accepted",
+            "0",
+            "--rejected",
+            "0",
+            "--deferred",
+            "0",
+        ],
+        cwd=fx.repo,
+        env=fx.env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert rebound.returncode == 1, rebound.stdout + rebound.stderr
+    assert "delta" in rebound.stderr.lower() or "differs" in rebound.stderr.lower(), rebound.stderr
+    assert not rebound_dir.exists() or not list(rebound_dir.glob("*.json"))
+
+    # Also verify codex-review-run.sh review_tree_after caps measurements.scope to unverified when REVIEW_DELTA is set!
+    if shutil.which("bash") is not None:
+        obs_after_delta = subprocess.check_output(
+            [
+                "bash",
+                "-c",
+                f'source {str(ROOT / "scripts/codex-review-run.sh")!r}\n'
+                f'CM_RECEIPT={str(SCRIPT)!r}\n'
+                f'CM_PYTHON={sys.executable!r}\n'
+                f'DIFF_FILE={str(tmp_path / "d.patch")!r}; : > "$DIFF_FILE"\n'
+                f'FINDINGS={str(tmp_path / "f.md")!r}; : > "$FINDINGS"\n'
+                f'STREAM={str(fx.delta_exec_log)!r}\n'
+                'REVIEW_SCOPE="full"\n'
+                'REVIEW_NETWORK="blocked"\n'
+                f'REVIEW_DELTA={fx.c1!r}\n'
+                "review_tree_before\n"
+                "review_tree_after\n"
+                'printf "%s\\n" "$REVIEW_TREE_JSON"\n',
+            ],
+            cwd=fx.repo,
+            env=fx.env,
+            text=True,
+        ).strip()
+        parsed_obs = json.loads(obs_after_delta)
+        assert parsed_obs["measurements"]["scope"] == "unverified", parsed_obs
+
+    # Approved positive case: genuinely full review (fx.full_exec_log) initially refused on --review-base C1,
+    # then accepted on --review-base origin/main!
+    wrong_base_dir = tmp_path / "full-wrong-base"
+    wrong_base = subprocess.run(
+        [
+            sys.executable,
+            str(SCRIPT),
+            "write",
+            "--dir",
+            str(wrong_base_dir),
+            "--issue",
+            "2137",
+            "--branch",
+            "issue-2137-delta",
+            "--status",
+            "ran",
+            "--implementer-agy-conversation-id",
+            fx.conv_id,
+            "--agy-brain-dir",
+            str(fx.brain),
+            "--reviewer-exec-log",
+            str(fx.full_exec_log),
+            "--codex-sessions-dir",
+            str(fx.codex_sessions),
+            "--review-tree",
+            str(fx.obs_full),
+            "--scope",
+            "full",
+            "--review-base",
+            fx.c1,
+            "--network",
+            "blocked",
+            "--local-credentials",
+            "absent",
+            "--passes",
+            "1",
+            "--accepted",
+            "0",
+            "--rejected",
+            "0",
+            "--deferred",
+            "0",
+        ],
+        cwd=fx.repo,
+        env=fx.env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert wrong_base.returncode == 1
+    assert "refuses scope=full on a delta" in wrong_base.stderr
+
+    good_full_dir = tmp_path / "full-right-base"
+    good_full = subprocess.run(
+        [
+            sys.executable,
+            str(SCRIPT),
+            "write",
+            "--dir",
+            str(good_full_dir),
+            "--issue",
+            "2137",
+            "--branch",
+            "issue-2137-delta",
+            "--status",
+            "ran",
+            "--implementer-agy-conversation-id",
+            fx.conv_id,
+            "--agy-brain-dir",
+            str(fx.brain),
+            "--reviewer-exec-log",
+            str(fx.full_exec_log),
+            "--codex-sessions-dir",
+            str(fx.codex_sessions),
+            "--review-tree",
+            str(fx.obs_full),
+            "--scope",
+            "full",
+            "--review-base",
+            "origin/main",
+            "--network",
+            "blocked",
+            "--local-credentials",
+            "absent",
+            "--required",
+            "--passes",
+            "1",
+            "--accepted",
+            "0",
+            "--rejected",
+            "0",
+            "--deferred",
+            "0",
+        ],
+        cwd=fx.repo,
+        env=fx.env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert good_full.returncode == 0, good_full.stderr
+    [good_receipt_path] = list(good_full_dir.glob("*.json"))
+    good_receipt = json.loads(good_receipt_path.read_text(encoding="utf-8"))
+
+    # 2. HIGH 2: Observation identity — before/after observations from C1 or with C1's tree on a C2 receipt MUST fail!
+    c1_tree = _git(fx.repo, fx.env, "rev-parse", f"{fx.c1}^{{tree}}")
+    c2_tree = _git(fx.repo, fx.env, "rev-parse", f"{fx.c2}^{{tree}}")
+    assert c1_tree != c2_tree
+
+    wrong_obs_head = json.loads(json.dumps(good_receipt))
+    for side in ("before", "after"):
+        wrong_obs_head["reviewed_artifact"]["tree_observation"][side]["head"] = fx.c1
+        wrong_obs_head["reviewed_artifact"]["tree_observation"][side]["tree"] = c1_tree
+    assert mod.validate(wrong_obs_head, required=True, repo_root=fx.repo), "accepted observation from C1 on C2 receipt"
+    assert mod.required_review_problems(wrong_obs_head, repo_root=fx.repo)
+
+    wrong_obs_tree = json.loads(json.dumps(good_receipt))
+    for side in ("before", "after"):
+        wrong_obs_tree["reviewed_artifact"]["tree_observation"][side]["tree"] = c1_tree
+    assert mod.validate(wrong_obs_tree, required=True, repo_root=fx.repo), "accepted mismatched tree on C2 receipt"
+    assert mod.required_review_problems(wrong_obs_tree, repo_root=fx.repo)
+
+    # 3. HIGH 3 & LOW 1: Real prepare-default-ref CLI handoff + Woodpecker `${var}` pre-expansion on non-main `release`!
+    rel_origin = tmp_path / "rel-origin.git"
+    subprocess.run(["git", "init", "--bare", "-q", "--initial-branch=release", str(rel_origin)], env=fx.env, check=True)
+    _git(fx.repo, fx.env, "remote", "add", "origin", rel_origin.resolve().as_uri())
+    _git(fx.repo, fx.env, "push", "-q", "origin", f"{fx.m0}:refs/heads/release", f"{fx.c1}:refs/heads/main")
+    _git(fx.repo, fx.env, "update-ref", "-d", "refs/remotes/origin/main")
+    _git(fx.repo, fx.env, "update-ref", "-d", "refs/remotes/origin/release")
+    # Pre-seed stale cached authority; failed prepare-default-ref without --fetch (missing tracking ref) must clear it!
+    _git(fx.repo, fx.env, "config", "--local", "counterModel.verifiedDefaultRef", "refs/remotes/origin/main")
+    _git(fx.repo, fx.env, "config", "--local", "counterModel.verifiedDefaultOid", fx.c1)
+    file_allow_env = {
+        **fx.env,
+        "GIT_CONFIG_COUNT": "1",
+        "GIT_CONFIG_KEY_0": "protocol.file.allow",
+        "GIT_CONFIG_VALUE_0": "always",
+    }
+    prep_no_fetch = subprocess.run(
+        [
+            sys.executable,
+            str(SCRIPT),
+            "prepare-default-ref",
+        ],
+        cwd=fx.repo,
+        env=file_allow_env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert prep_no_fetch.returncode == 1
+    assert (
+        subprocess.run(
+            ["git", "-C", str(fx.repo), "config", "--local", "--get", "counterModel.verifiedDefaultRef"],
+            env=fx.env,
+            capture_output=True,
+            check=False,
+        ).returncode
+        != 0
+    ), "failed prepare-default-ref retained stale counterModel.verifiedDefaultRef"
+    assert (
+        subprocess.run(
+            ["git", "-C", str(fx.repo), "config", "--local", "--get", "counterModel.verifiedDefaultOid"],
+            env=fx.env,
+            capture_output=True,
+            check=False,
+        ).returncode
+        != 0
+    ), "failed prepare-default-ref retained stale counterModel.verifiedDefaultOid"
+
+    # Now run real `prepare-default-ref --fetch`, parse its marker, and feed it into `review-tree`!
+    prep_fetch = subprocess.run(
+        [sys.executable, str(SCRIPT), "prepare-default-ref", "--fetch"],
+        cwd=fx.repo,
+        env=file_allow_env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert prep_fetch.returncode == 0, prep_fetch.stderr
+    assert prep_fetch.stdout.strip() == f"COUNTER_MODEL_DEFAULT_REF: refs/remotes/origin/release {fx.m0}"
+    assert (
+        _git(fx.repo, fx.env, "config", "--local", "--get", "counterModel.verifiedDefaultRef")
+        == "refs/remotes/origin/release"
+    )
+    assert _git(fx.repo, fx.env, "config", "--local", "--get", "counterModel.verifiedDefaultOid") == fx.m0
+    marker_ref = prep_fetch.stdout.strip().removeprefix("COUNTER_MODEL_DEFAULT_REF: ").split()[0]
+    handoff_before = tmp_path / "handoff-before.json"
+    handoff_after = tmp_path / "handoff-after.json"
+    subprocess.run(
+        [sys.executable, str(SCRIPT), "review-tree", "--default-ref", marker_ref, "--output", str(handoff_before)],
+        cwd=fx.repo,
+        env=fx.env,
+        check=True,
+        capture_output=True,
+    )
+    subprocess.run(
+        [
+            sys.executable,
+            str(SCRIPT),
+            "review-tree",
+            "--before",
+            str(handoff_before),
+            "--default-ref",
+            marker_ref,
+            "--scope",
+            "full",
+            "--network",
+            "blocked",
+            "--exec-log",
+            str(fx.full_exec_log),
+            "--output",
+            str(handoff_after),
+        ],
+        cwd=fx.repo,
+        env=fx.env,
+        check=True,
+        capture_output=True,
+    )
+    assert json.loads(handoff_after.read_text(encoding="utf-8"))["default_ref"] == "refs/remotes/origin/release"
+
+    if shutil.which("bash") is not None:
+        # Commit valid receipt on fx.repo (configured against release), push to rel_origin, and simulate Woodpecker
+        # provider `${var}` pre-expansion before executing the extracted `.woodpecker.yml` snippet!
+        rdir = fx.repo / "docs" / "measurements" / "counter-model"
+        rdir.mkdir(parents=True, exist_ok=True)
+        rel_out = tmp_path / "rel-receipt-dir"
+        subprocess.run(
+            [
+                sys.executable,
+                str(SCRIPT),
+                "write",
+                "--dir",
+                str(rel_out),
+                "--issue",
+                "2137",
+                "--branch",
+                "issue-2137-delta",
+                "--status",
+                "ran",
+                "--implementer-agy-conversation-id",
+                fx.conv_id,
+                "--agy-brain-dir",
+                str(fx.brain),
+                "--reviewer-exec-log",
+                str(fx.full_exec_log),
+                "--codex-sessions-dir",
+                str(fx.codex_sessions),
+                "--review-tree",
+                str(handoff_after),
+                "--scope",
+                "full",
+                "--review-base",
+                "origin/release",
+                "--network",
+                "blocked",
+                "--local-credentials",
+                "absent",
+                "--required",
+                "--passes",
+                "1",
+                "--accepted",
+                "0",
+                "--rejected",
+                "0",
+                "--deferred",
+                "0",
+            ],
+            cwd=fx.repo,
+            env=fx.env,
+            check=True,
+            capture_output=True,
+        )
+        [rel_rec] = list(rel_out.glob("*.json"))
+        shutil.copy2(rel_rec, rdir / rel_rec.name)
+        _git(fx.repo, fx.env, "add", "docs/measurements/counter-model")
+        _git(fx.repo, fx.env, "commit", "-qm", "commit release receipt")
+        pr_tip = _git(fx.repo, fx.env, "rev-parse", "HEAD")
+        _git(fx.repo, fx.env, "push", "-q", "origin", f"{pr_tip}:refs/heads/pr")
+
+        wp_det = tmp_path / "wp-provider-expanded"
+        wp_det_env = init_disposable_repository(wp_det, initial_branch="init-tmp", environment=_base_env(tmp_path))
+        _git(wp_det, wp_det_env, "remote", "add", "origin", rel_origin.resolve().as_uri())
+        _git(
+            wp_det,
+            wp_det_env,
+            "config",
+            "--replace-all",
+            "remote.origin.fetch",
+            "+refs/heads/pr:refs/remotes/origin/pr",
+        )
+        subprocess.run(
+            ["git", "-c", "protocol.file.allow=always", "-C", str(wp_det), "fetch", "--quiet", "--depth=1", "origin"],
+            env=wp_det_env,
+            check=True,
+        )
+        _git(wp_det, wp_det_env, "checkout", "-q", "--detach", "refs/remotes/origin/pr")
+        # Copy the worktree's counter-model-receipt.py into wp_det so `python3 scripts/...` executes it.
+        (wp_det / "scripts").mkdir(parents=True, exist_ok=True)
+        shutil.copy2(SCRIPT, wp_det / "scripts" / "counter-model-receipt.py")
+        shutil.copy2(
+            SCRIPT.with_name("counter-model-codex-projection.json"),
+            wp_det / "scripts" / "counter-model-codex-projection.json",
+        )
+        shutil.copytree(ROOT / "lib" / "counter_model", wp_det / "lib" / "counter_model", dirs_exist_ok=True)
+
+        wp_yml = (ROOT / ".woodpecker.yml").read_text(encoding="utf-8")
+        cm_step = wp_yml.split("\n  counter-model-enrolment:\n", 1)[1].split("\n  negative-controls:\n", 1)[0]
+        wp_block = cm_step.split("      - |\n", 1)[1].split("      - bash scripts/flow-finish-gate.sh", 1)[0]
+        raw_wp_script = "\n".join(line[8:] if line.startswith("        ") else line for line in wp_block.splitlines())
+        # Simulate Woodpecker YAML substitution: `$${...}` -> `${...}`, while unescaped `${...}` -> ""!
+        provider_expanded = re.sub(r"(?<!\$)\$\{[^}]+\}", "", raw_wp_script).replace("$${", "${")
+        wp_run = subprocess.run(
+            ["bash", "-e", "-c", "sleep() { :; }\n" + provider_expanded],
+            cwd=wp_det,
+            env={
+                **wp_det_env,
+                "PATH": f"{Path(sys.executable).parent}:{wp_det_env['PATH']}",
+                "GIT_CONFIG_COUNT": "1",
+                "GIT_CONFIG_KEY_0": "protocol.file.allow",
+                "GIT_CONFIG_VALUE_0": "always",
+            },
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert wp_run.returncode == 0, wp_run.stdout + wp_run.stderr
+        assert _git(wp_det, wp_det_env, "symbolic-ref", "refs/remotes/origin/HEAD") == "refs/remotes/origin/release"
+        assert (
+            _git(wp_det, wp_det_env, "config", "--local", "--get", "counterModel.verifiedDefaultRef")
+            == "refs/remotes/origin/release"
+        )
+        assert _git(wp_det, wp_det_env, "config", "--local", "--get", "counterModel.verifiedDefaultOid") == fx.m0
+
+    # 4. HIGH 4: Staged-git-only PATH (with no system Git available) runs both controls; removing git exits 3!
+    real_git = shutil.which("git")
+    assert real_git is not None
+    staged_only_bin = tmp_path / "staged-ci-bin"
+    staged_only_bin.mkdir()
+    staged_git = staged_only_bin / "git"
+    staged_git.symlink_to(real_git)
+    req_ctrl_runner = ROOT / "controls" / "counter-model-required-review" / "run-case.py"
+    req_good_case = ROOT / "controls" / "counter-model-required-review" / "cases" / "good-full-posture"
+    delta_good_case = CONTROL_DIR / "cases" / "good-default-base-full-scope"
+    only_staged_env = isolated_git_environment({
+        "PATH": str(staged_only_bin),
+        "HOME": str(tmp_path / "staged-home"),
+        "TMPDIR": str(tmp_path / "tmp"),
+    })
+    (tmp_path / "staged-home").mkdir(exist_ok=True)
+    for runner, gcase in ((req_ctrl_runner, req_good_case), (CONTROL_RUNNER, delta_good_case)):
+        ok_staged = subprocess.run(
+            [sys.executable, str(runner), str(gcase), str(SCRIPT)],
+            cwd=ROOT,
+            env=only_staged_env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert ok_staged.returncode == 0, f"{runner} failed on staged-only git:\n{ok_staged.stdout}\n{ok_staged.stderr}"
+
+    staged_git.unlink()
+    for runner, gcase in ((req_ctrl_runner, req_good_case), (CONTROL_RUNNER, delta_good_case)):
+        no_git_res = subprocess.run(
+            [sys.executable, str(runner), str(gcase), str(SCRIPT)],
+            cwd=ROOT,
+            env=only_staged_env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert no_git_res.returncode == 3, (
+            f"{runner} did not return 3 without git:\n{no_git_res.stdout}\n{no_git_res.stderr}"
+        )
+
+    # 5. MEDIUM 1 & MEDIUM 3:
+    # - MEDIUM 3: Ordinary full clone (network URL, NO counterModel.verifiedDefault*, origin/HEAD -> origin/main=M1,
+    #   AND an older unrelated tracking branch origin/archive-old=M0) MUST succeed!
+    full_clone = tmp_path / "ordinary-full-clone"
+    fc_env = init_disposable_repository(full_clone, initial_branch="main", environment=_base_env(tmp_path))
+    (full_clone / "alpha.py").write_text("\n".join(f"line_{i} = {i}" for i in range(20)) + "\n", encoding="utf-8")
+    (full_clone / "zeta.py").write_text("Z = 0\n", encoding="utf-8")
+    _git(full_clone, fc_env, "add", "alpha.py", "zeta.py")
+    _git(full_clone, fc_env, "commit", "-qm", "M0")
+    fc_m0 = _git(full_clone, fc_env, "rev-parse", "HEAD")
+    (full_clone / "zeta.py").write_text("Z = 1\n", encoding="utf-8")
+    _git(full_clone, fc_env, "commit", "-qam", "M1 on main")
+    fc_m1 = _git(full_clone, fc_env, "rev-parse", "HEAD")
+    _git(full_clone, fc_env, "remote", "add", "origin", "https://github.example.invalid/owner/repo.git")
+    _git(full_clone, fc_env, "update-ref", "refs/remotes/origin/main", fc_m1)
+    _git(full_clone, fc_env, "update-ref", "refs/remotes/origin/archive-AA-1560", fc_m0)
+    _git(full_clone, fc_env, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+    _git(full_clone, fc_env, "checkout", "-qb", "feat-full-clone")
+    lines = [f"line_{i} = {i}" for i in range(20)]
+    lines[1] = "line_1 = 101"
+    lines[18] = "line_18 = 118"
+    (full_clone / "alpha.py").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    (full_clone / "zeta.py").write_text("Z = 2\n", encoding="utf-8")
+    _git(full_clone, fc_env, "commit", "-qam", "feature edits")
+    fc_head = _git(full_clone, fc_env, "rev-parse", "HEAD")
+
+    def_ref, def_mb = mod._resolve_authoritative_default_merge_base(fc_head, cwd=full_clone, offline=True)
+    assert def_ref == "refs/remotes/origin/main" and def_mb == fc_m1
+
+    # - MEDIUM 1: Stale origin/HEAD pointing at a non-default feature branch alongside origin/main MUST refuse
+    #   both live verification AND archival validation!
+    _git(full_clone, fc_env, "update-ref", "refs/remotes/origin/feature-stale", fc_head)
+    _git(full_clone, fc_env, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/feature-stale")
+    with pytest.raises(mod.EvidenceUnknown):
+        mod._resolve_authoritative_default_merge_base(fc_head, cwd=full_clone, offline=True)
+    stale_arch_dir = full_clone / "docs" / "measurements" / "counter-model"
+    stale_arch_dir.mkdir(parents=True)
+    stale_arch_rec = json.loads(json.dumps(good_receipt))
+    stale_arch_rec["reviewed_artifact"].pop("review_delta", None)
+    stale_arch_file = stale_arch_dir / "2026-12-01T000000Z-stale-feature.json"
+    stale_arch_file.write_text(json.dumps(stale_arch_rec, indent=2) + "\n", encoding="utf-8")
+    _git(full_clone, fc_env, "add", "docs/measurements/counter-model")
+    _git(full_clone, fc_env, "commit", "-qm", "plant feature-branch receipt")
+    _git(
+        full_clone,
+        fc_env,
+        "update-ref",
+        "refs/remotes/origin/feature-stale",
+        _git(full_clone, fc_env, "rev-parse", "HEAD"),
+    )
+    stale_arch_val = subprocess.run(
+        [sys.executable, str(SCRIPT), "validate", "--required", "--file", str(stale_arch_file)],
+        cwd=full_clone,
+        env=fc_env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert stale_arch_val.returncode == 1, stale_arch_val.stdout
+    _git(full_clone, fc_env, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+
+    # 6. MEDIUM 4: Canonical diff `--full-index` byte parity across core.abbrev=12 vs core.abbrev=40!
+    order_file = tmp_path / "reverse-order.txt"
+    order_file.write_text("zeta.py\nalpha.py\n", encoding="utf-8")
+    _git(full_clone, fc_env, "config", "--local", "core.abbrev", "12")
+    _git(full_clone, fc_env, "config", "--local", "diff.orderFile", str(order_file))
+    _git(full_clone, fc_env, "config", "--local", "diff.interHunkContext", "100")
+    _git(full_clone, fc_env, "config", "--local", "diff.context", "5")
+    patch_12 = mod._canonical_git_diff(fc_m1, fc_head, cwd=full_clone)
+    _, extra_12 = claude_run.build_prompt(
+        claude_run.Plan(
+            command="code-review",
+            root=full_clone,
+            prompt_text="check canonical diff",
+            base=fc_m1,
+            model=None,
+            network=False,
+            layers=claude_run.ALL_LAYERS,
+            timeout=60,
+        ),
+        fc_head,
+    )
+    sha_fixture_12 = _canonical_patch_sha256(full_clone, fc_m1, fc_head)
+    _git(full_clone, fc_env, "config", "--local", "core.abbrev", "40")
+    patch_40 = mod._canonical_git_diff(fc_m1, fc_head, cwd=full_clone)
+    assert patch_12 == patch_40, "core.abbrev=12 changed _canonical_git_diff bytes"
+    assert extra_12[".claude-run-input/patch.diff"] == patch_40, "claude_run.build_prompt diverged under core.abbrev=12"
+    assert sha_fixture_12 == hashlib.sha256(patch_40).hexdigest()
+
+    # 7. LOW 2: Exercise registered control through the real `check-negative-controls.py --verify-provenance` checker!
+    prov_check = subprocess.run(
+        [
+            sys.executable,
+            str(ROOT / "scripts" / "check-negative-controls.py"),
+            "--verify-provenance",
+            "--control",
+            "controls/counter-model-delta-base",
+        ],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert prov_check.returncode == 0, prov_check.stdout + prov_check.stderr
+    assert "PASS" in prov_check.stdout
+

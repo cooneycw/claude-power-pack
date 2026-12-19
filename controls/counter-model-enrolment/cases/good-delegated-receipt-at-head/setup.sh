@@ -13,7 +13,7 @@ git config user.email c@c; git config user.name c
 git config commit.gpgsign false
 echo base > base.txt; git add -A; git commit -qm base
 mkdir -p docs/measurements/counter-model
-python3 - "$(git rev-parse HEAD)" <<'PYEOF'
+python3 - "$(git rev-parse HEAD)" "$(git rev-parse 'HEAD^{tree}')" <<'PYEOF'
 import hashlib, json, sys, pathlib
 r = json.loads(pathlib.Path("modern-receipt-input.json").read_text())
 r.update(head=sys.argv[1], branch="master")
@@ -23,5 +23,6 @@ r["reviewed_artifact"]["merge_base"] = r["head"]
 r["reviewed_artifact"]["patch_sha256"] = hashlib.sha256(b"").hexdigest()
 for when in ("before", "after"):
     r["reviewed_artifact"]["tree_observation"][when]["head"] = r["head"]
+    r["reviewed_artifact"]["tree_observation"][when]["tree"] = sys.argv[2]
 pathlib.Path("docs/measurements/counter-model/receipt.json").write_text(json.dumps(r, indent=2))
 PYEOF
