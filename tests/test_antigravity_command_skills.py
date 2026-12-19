@@ -1231,7 +1231,7 @@ def test_flow_auto_and_merge_generated_blocks_execute_across_fresh_subshells_and
     }
 
     # Exercise flow-auto Step 6 PR lookup with conflicting BRANCH=main and unset BRANCH (Pass 4 H1).
-    auto_step6_lookup = next(b for b in auto_fences if "gh pr list" in b and "git log" not in b)
+    auto_step6_lookup = next(b for b in auto_fences if "gh pr list" in b and "git log" not in b and "PR_NUMBER=" in b)
     for env_case in (gh_env, {k: v for k, v in gh_env.items() if k != "BRANCH"}):
         flow_state_file.unlink(missing_ok=True)
         r_alook = subprocess.run(["bash", "-euo", "pipefail", "-c", auto_step6_lookup], cwd=target, env=env_case,
@@ -2549,13 +2549,61 @@ def test_flow_deploy_verify_runs_smoke_in_consumer_cwd_isolates_imports_and_chec
     assert "| 1 | verify:error" in nb_log and "verify:proceed" not in nb_log, nb_log
     (consumer / "Makefile").write_text(orig_mk_rm, encoding="utf-8")
 
-    # Master default branch recorded in field 4 of deploy.log (never hardcoded main!)
+    # Pass 9 H3 + M4: require_baseline: true with lost baseline returns review+has_baseline=false -> verify:error!
+    # Also quoted compose_project_name: "prod_app" in .claude/deploy.yaml must NOT carry literal quotes!
     (consumer / ".claude/deploy.log").unlink()
     (consumer / ".claude/deploy-ran").unlink(missing_ok=True)
+    (consumer / ".claude/cicd.yml").write_text(
+        "health:\n  deploy_verification:\n    enabled: true\n    require_baseline: true\n"
+        "  smoke_tests:\n    - name: consumer-smoke\n      command: ./scripts/smoke.sh\n",
+        encoding="utf-8",
+    )
+    (consumer / "Makefile").write_text(
+        orig_mk_rm.replace("echo deployed", "rm -f .claude/deploy-baseline.json && echo deployed"),
+        encoding="utf-8",
+    )
+    r_req_nb = subprocess.run(["bash", "-c", step7b], cwd=tmp_path, env=gate_env,
+                              capture_output=True, text=True, check=False)
+    assert r_req_nb.returncode != 0
+    assert "| 1 | verify:error" in (consumer / ".claude/deploy.log").read_text(encoding="utf-8")
+    (consumer / "Makefile").write_text(orig_mk_rm, encoding="utf-8")
+    (consumer / ".claude/cicd.yml").write_text(orig_cfg, encoding="utf-8")
+
+    # Quoted compose_project_name + Step 7a->7b deploy_ci_sha binding (Pass 9 H2 + M4):
+    compose_log = tmp_path / "compose-project-seen.txt"
+    (consumer / ".claude/deploy.yaml").write_text('compose_project_name: "prod_app"\n', encoding="utf-8")
+    (consumer / "Makefile").write_text(
+        orig_mk_rm.replace(
+            "echo deployed",
+            f'printf "%s\\n" "$$COMPOSE_PROJECT_NAME" > "{compose_log}" && echo deployed',
+        ),
+        encoding="utf-8",
+    )
+    (consumer / ".claude/deploy.log").unlink()
+    (consumer / ".claude/deploy-ran").unlink(missing_ok=True)
+    subprocess.run(
+        ["python3", "-I", "-c", commands._FLOW_STATE_SAVE_PY, str(st_file),
+         "main_repo", str(consumer), "base_ref", "master", "default_branch", "master",
+         "deploy_ci_sha", "0" * 40],
+        check=True,
+    )
     git(consumer, "branch", "-M", "master")
+    # Mismatched deploy_ci_sha MUST abort before make deploy!
+    r_mismatch_sha = subprocess.run(["bash", "-c", step7b], cwd=tmp_path, env=gate_env,
+                                    capture_output=True, text=True, check=False)
+    assert r_mismatch_sha.returncode != 0 and "differs from Step 7a" in r_mismatch_sha.stderr
+    assert not (consumer / ".claude/deploy-ran").exists()
+
+    # Matching deploy_ci_sha on master -> runs make deploy with unquoted COMPOSE_PROJECT_NAME=prod_app & logs master!
+    cur_sha = git(consumer, "rev-parse", "HEAD").decode().strip()
+    subprocess.run(
+        ["python3", "-I", "-c", commands._FLOW_STATE_SAVE_PY, str(st_file), "deploy_ci_sha", cur_sha],
+        check=True,
+    )
     r_mast = subprocess.run(["bash", "-c", step7b], cwd=tmp_path, env=gate_env,
                             capture_output=True, text=True, check=False)
     assert r_mast.returncode == 0, r_mast.stdout + r_mast.stderr
+    assert compose_log.read_text(encoding="utf-8").strip() == "prod_app"
     mast_log = (consumer / ".claude/deploy.log").read_text(encoding="utf-8")
     assert "| master | 0 | verify:proceed" in mast_log, mast_log
 
@@ -2787,11 +2835,17 @@ def test_flow_pass6_resolver_handoff_repo_closure_pin_prune_master_and_limits(tm
         assert r_bad_ci.returncode != 0, f"CI {bad_ci} exited 0!"
         st_bad = json.loads(p6_state.read_text(encoding="utf-8"))
         assert st_bad.get("ci_head_sha") == "" and st_bad.get("ci_status") == "failed"
-    # Pass 8 M4: failed CI wait MUST block subsequent merge despite head_oid still being present!
+    # Pass 8 M4 + Pass 9 H5 + H4: failed CI wait blocks merge even after repeating an unchanged push,
+    # AND ordinary installed-helper merge fence rejects a retargeted PR base!
     subprocess.run(
         ["python3", "-I", "-c", commands._FLOW_STATE_SAVE_PY, str(p6_state), "head_oid", master_head],
         check=True,
     )
+    auto_push_blk = next(b for b in auto_fences if 'git push origin -- "$BRANCH"' in b)
+    git(master_wt, "push", "-q", "-u", "origin", dollar_branch)
+    r_repush = subprocess.run(["bash", "-c", auto_push_blk], cwd=master_repo, env=p6_env,
+                              capture_output=True, text=True, check=False)
+    assert r_repush.returncode == 0, r_repush.stdout + r_repush.stderr
     r_blocked_merge = subprocess.run(["bash", "-c", auto_merge_blk], cwd=master_repo, env=p6_env,
                                      capture_output=True, text=True, check=False)
     assert r_blocked_merge.returncode != 0 and "CI wait failed" in r_blocked_merge.stderr
@@ -2799,6 +2853,14 @@ def test_flow_pass6_resolver_handoff_repo_closure_pin_prune_master_and_limits(tm
                           capture_output=True, text=True, check=False)
     assert r_ci.returncode == 0, r_ci.stdout + r_ci.stderr
     assert json.loads(p6_state.read_text(encoding="utf-8")).get("ci_head_sha") == master_head
+    # Ordinary installed-helper merge fence (non-MERGE_RC block) also verifies PR identity & base!
+    auto_ord_merge = next(
+        b for b in auto_fences if "~/.claude/scripts/gh-pr-merge.sh" in b and "MERGE_RC=" not in b
+    )
+    r_ord_ok = subprocess.run(["bash", "-c", auto_ord_merge], cwd=master_repo, env=p6_env,
+                              capture_output=True, text=True, check=False)
+    assert r_ord_ok.returncode == 0, r_ord_ok.stdout + r_ord_ok.stderr
+    assert f"--match-head-commit {master_head}" in merge_argv_log.read_text(encoding="utf-8")
     r_pinned = subprocess.run(["bash", "-c", auto_merge_blk], cwd=master_repo, env=p6_env,
                               capture_output=True, text=True, check=False)
     assert r_pinned.returncode == 0, r_pinned.stdout + r_pinned.stderr
@@ -3127,7 +3189,9 @@ def test_flow_pass7_unicode_resolver_two_issue_stale_sync_guards_non_issue_and_l
     synced_head = git(bare, "rev-parse", f"refs/heads/{st99['branch']}").decode().strip()
     assert synced_head != pre_sync_head, "Step 3 sync did not advance HEAD!"
     assert subprocess.run(
-        ["git", "-C", str(wt99), "merge-base", "--is-ancestor", upstream_oid, synced_head], check=False
+        ["git", "-C", str(wt99), "merge-base", "--is-ancestor", upstream_oid, synced_head],
+        env=isolated_git_environment(),
+        check=False,
     ).returncode == 0
     head_file.write_text(synced_head, encoding="utf-8")
 
@@ -3190,6 +3254,28 @@ def test_flow_pass7_unicode_resolver_two_issue_stale_sync_guards_non_issue_and_l
         capture_output=True, text=True, check=False,
     )
     assert r_nosym.returncode == 0 and "BASE=origin/master" in r_nosym.stdout, r_nosym.stdout + r_nosym.stderr
+
+    # Pass 9 H1 (flow-finish Step 3 git status enters wt99 from clean main cwd) + M2 (resolver error preserves stdout)
+    # + H6 (standalone flow-finish Step 1 switches cleanly when given new WT_PATH despite prior state)!
+    (wt99 / "dirty-only-in-wt.txt").write_text("untracked\n", encoding="utf-8")
+    finish_status_blk = next(b for b in finish_fences if "git status --porcelain" in b and "wip(flow)" not in b)
+    r_fstat = subprocess.run(["bash", "-euo", "pipefail", "-c", finish_status_blk], cwd=repo, env=env_p7,
+                             capture_output=True, text=True, check=False)
+    assert r_fstat.returncode == 0 and "dirty-only-in-wt.txt" in r_fstat.stdout, r_fstat.stdout + r_fstat.stderr
+    (wt99 / "dirty-only-in-wt.txt").unlink()
+
+    bad_start = start_42.replace(str(repo), str(tmp_path / "no-such-session-dir"))
+    r_bad_res = subprocess.run(["bash", "-euo", "pipefail", "-c", bad_start], cwd=repo, env=env_p7,
+                               capture_output=True, text=True, check=False)
+    assert r_bad_res.returncode != 0 and "FLOW_START_RESOLVE: error" in r_bad_res.stdout, r_bad_res.stdout
+
+    r_sa = subprocess.run(
+        ["bash", "-euo", "pipefail", "-c", finish_step1], cwd=repo,
+        env={**env_p7, "WT_PATH": str(feat_wt)}, capture_output=True, text=True, check=False,
+    )
+    assert r_sa.returncode == 0 and "BRANCH=feature/login" in r_sa.stdout, r_sa.stdout + r_sa.stderr
+    assert json.loads(p7_state.read_text(encoding="utf-8"))["worktree_path"] == str(feat_wt)
+
 
 
 

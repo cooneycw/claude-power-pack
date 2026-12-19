@@ -281,7 +281,36 @@ def _indent(text: str, spaces: int) -> str:
     return "\n".join(f"{prefix}{line}" if line else "" for line in text.splitlines())
 
 
-def _flow_enter_wt(spaces: int = 0) -> str:
+def _flow_enter_wt(spaces: int = 0, *, standalone_entry: bool = False) -> str:
+    if standalone_entry:
+        body = (
+            f"{_FLOW_STATE_FILE_LINE}\n"
+            'STATE_WT=""\n'
+            'STATE_MAIN=""\n'
+            'if [ -f "$FLOW_STATE_FILE" ] && [ ! -L "$FLOW_STATE_FILE" ]; then\n'
+            "    { IFS= read -r -d '' STATE_WT && IFS= read -r -d '' STATE_MAIN; } "
+            f'< <(python3 -I -c "{_FLOW_STATE_LOAD_PY}" "$FLOW_STATE_FILE" worktree_path main_repo) || exit $?\n'
+            "fi\n"
+            'TARGET_WT="${STATE_WT:-${STATE_MAIN:-}}"\n'
+            'RESET_STATE=0\n'
+            'if [ -n "${WT_PATH:-}" ]; then\n'
+            '    if [ -n "$TARGET_WT" ] && [ "$WT_PATH" != "$TARGET_WT" ]; then RESET_STATE=1; fi\n'
+            '    TARGET_WT="$WT_PATH"\n'
+            'elif [ -z "$TARGET_WT" ] || [ ! -d "$TARGET_WT" ]; then\n'
+            '    CWD_TOP="$(git rev-parse --show-toplevel 2>/dev/null || true)"\n'
+            '    if [ -n "$CWD_TOP" ]; then TARGET_WT="$CWD_TOP"; RESET_STATE=1; fi\n'
+            "fi\n"
+            '[ -n "$TARGET_WT" ] || { echo "ERROR: flow checkout path missing; run flow-start or set WT_PATH" >&2; '
+            "exit 1; }\n"
+            'WT_PATH="$TARGET_WT"\n'
+            'cd -- "$WT_PATH" || exit 1\n'
+            'if [ "$RESET_STATE" -eq 1 ] && [ -f "$FLOW_STATE_FILE" ] && [ ! -L "$FLOW_STATE_FILE" ]; then\n'
+            f'    python3 -I -c "{_FLOW_STATE_SAVE_PY}" "$FLOW_STATE_FILE" '
+            'worktree_path "$WT_PATH" pr_number "" head_oid "" ci_head_sha "" ci_status "" '
+            'ci_failed_head "" deploy_ci_sha "" || exit $?\n'
+            "fi"
+        )
+        return _indent(body, spaces)
     body = (
         f"{_FLOW_STATE_FILE_LINE}\n"
         'STATE_WT=""\n'
@@ -302,6 +331,28 @@ def _flow_enter_wt(spaces: int = 0) -> str:
         "exit 1; }\n"
         'WT_PATH="$TARGET_WT"\n'
         'cd -- "$WT_PATH" || exit 1'
+    )
+    return _indent(body, spaces)
+
+
+def _flow_save_push_state(spaces: int = 0) -> str:
+    body = (
+        'HEAD_OID="$(git rev-parse HEAD)" || exit $?\n'
+        'OLD_CI_ST=""\n'
+        'OLD_CI_FAIL=""\n'
+        'if [ -f "$FLOW_STATE_FILE" ] && [ ! -L "$FLOW_STATE_FILE" ]; then\n'
+        "    { IFS= read -r -d '' OLD_CI_ST && IFS= read -r -d '' OLD_CI_FAIL; } "
+        f'< <(python3 -I -c "{_FLOW_STATE_LOAD_PY}" "$FLOW_STATE_FILE" ci_status ci_failed_head) || exit $?\n'
+        "fi\n"
+        'NEXT_CI_ST=""\n'
+        'NEXT_CI_FAIL=""\n'
+        'if [[ "$OLD_CI_ST" == "failed" && "$OLD_CI_FAIL" == "$HEAD_OID" ]]; then\n'
+        '    NEXT_CI_ST="failed"\n'
+        '    NEXT_CI_FAIL="$OLD_CI_FAIL"\n'
+        "fi\n"
+        f'python3 -I -c "{_FLOW_STATE_SAVE_PY}" "$FLOW_STATE_FILE" '
+        'branch "$BRANCH" head_oid "$HEAD_OID" ci_head_sha "" '
+        'ci_status "$NEXT_CI_ST" ci_failed_head "$NEXT_CI_FAIL" || exit $?'
     )
     return _indent(body, spaces)
 
@@ -358,11 +409,11 @@ def _flow_resolve_base(spaces: int = 0) -> str:
         f'< <(python3 -I -c "{_FLOW_STATE_LOAD_PY}" "$FLOW_STATE_FILE" base_ref default_branch) || exit $?\n'
         '    BASE_REF="${STATE_BASE:-$STATE_DEF}"\n'
         "fi\n"
-        'if [ -z "$BASE_REF" ]; then BASE_REF="${DEFAULT_BRANCH:-}"; fi\n'
         'if [ -z "$BASE_REF" ]; then\n'
         '    ORIGIN_HEAD="$(git symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null || true)"\n'
         '    BASE_REF="${ORIGIN_HEAD#origin/}"\n'
         "fi\n"
+        'if [ -z "$BASE_REF" ]; then BASE_REF="${DEFAULT_BRANCH:-}"; fi\n'
         'if [ -z "$BASE_REF" ]; then\n'
         '    if git show-ref --verify --quiet refs/remotes/origin/main; then BASE_REF="main"\n'
         '    elif git show-ref --verify --quiet refs/remotes/origin/master; then BASE_REF="master"\n'
@@ -570,14 +621,16 @@ _FLOW_AUTO_AGY_REPLACEMENTS: tuple[tuple[str, str], ...] = (
         "```bash\n"
         f"{_FLOW_STATE_FILE_LINE}\n"
         "# Choose EITHER the same-repo form OR the cross-repo form (never both), then print and save once:\n"
+        "RESOLVE_RC=0\n"
         'RESOLVE_OUT="$(env -u CLAUDE_CODE_SESSION_ID -u CODEX_THREAD_ID -u CLAUDE_PID -u GH_REPO '
         '~/.claude/scripts/flow-start-resolve.sh 42 --require-preflight '
-        '--session-cwd /home/user/Projects/my-repo)" || exit $?\n'
+        '--session-cwd /home/user/Projects/my-repo)" || RESOLVE_RC=$?\n'
         "# Cross-repo alternative (replace the line above with this form):\n"
         '# RESOLVE_OUT="$(env -u CLAUDE_CODE_SESSION_ID -u CODEX_THREAD_ID -u CLAUDE_PID -u GH_REPO '
         "~/.claude/scripts/flow-start-resolve.sh 42 my-project --require-preflight "
-        '--session-cwd /home/user/Projects/my-repo)" || exit $?\n'
+        '--session-cwd /home/user/Projects/my-repo)" || RESOLVE_RC=$?\n'
         "printf '%s\\n' \"$RESOLVE_OUT\"\n"
+        '[ "$RESOLVE_RC" -eq 0 ] || exit "$RESOLVE_RC"\n'
         f'python3 -I -c "{_FLOW_START_SAVE_PY}" "$FLOW_STATE_FILE" "$RESOLVE_OUT" 42 || exit $?\n'
         "```",
     ),
@@ -979,10 +1032,12 @@ _FLOW_AUTO_AGY_REPLACEMENTS: tuple[tuple[str, str], ...] = (
         "   (#1706):\n\n"
         "   ```bash\n"
         f"{_flow_enter_wt(3)}\n"
+        f"{_flow_resolve_base(3)}\n"
         '   BRANCH="$(git branch --show-current)" || exit $?\n'
-        '   [[ -n "$BRANCH" && "$BRANCH" != "main" && "$BRANCH" != "master" ]] || '
+        '   [[ -n "$BRANCH" && "$BRANCH" != "main" && "$BRANCH" != "master" && "$BRANCH" != "$BASE_REF" ]] || '
         '{ echo "ERROR: invalid feature branch \'$BRANCH\'" >&2; exit 1; }\n'
-        '   git push -u origin -- "$BRANCH"\n'
+        '   git push -u origin -- "$BRANCH" || exit $?\n'
+        f"{_flow_save_push_state(3)}\n"
         "   ```",
     ),
     (
@@ -1005,9 +1060,7 @@ _FLOW_AUTO_AGY_REPLACEMENTS: tuple[tuple[str, str], ...] = (
         '   [[ -n "$BRANCH" && "$BRANCH" != "main" && "$BRANCH" != "master" && "$BRANCH" != "$BASE_REF" ]] || '
         '{ echo "ERROR: invalid feature branch \'$BRANCH\'" >&2; exit 1; }\n'
         '   git push -u origin -- "$BRANCH" || exit $?\n'
-        '   HEAD_OID="$(git rev-parse HEAD)" || exit $?\n'
-        f'   python3 -I -c "{_FLOW_STATE_SAVE_PY}" "$FLOW_STATE_FILE" '
-        'branch "$BRANCH" head_oid "$HEAD_OID" ci_head_sha "" ci_status "" ci_failed_head "" || exit $?\n'
+        f"{_flow_save_push_state(3)}\n"
         "   ```",
     ),
     (
@@ -1058,7 +1111,7 @@ _FLOW_AUTO_AGY_REPLACEMENTS: tuple[tuple[str, str], ...] = (
         '   if [ -z "$ISSUE_NUM" ] && [[ "$BRANCH" =~ ^issue-([0-9]+)(-|$) ]]; then '
         'ISSUE_NUM="${BASH_REMATCH[1]}"; fi\n'
         '   [[ "$ISSUE_NUM" =~ ^[0-9]+$ ]] || { echo "ERROR: recorded issue number required" >&2; exit 1; }\n'
-        '   FINISH_HEAD="$HEAD_OID"\n'
+        '   FINISH_HEAD=""\n'
         '   if [[ "$CARRIED_PR" =~ ^[0-9]+$ ]]; then\n'
         '       PR_VIEW="$(env -u GH_REPO gh pr view "$CARRIED_PR" '
         '--json number,state,headRefName,baseRefName,headRefOid,isCrossRepository)" || exit $?\n'
@@ -1066,7 +1119,18 @@ _FLOW_AUTO_AGY_REPLACEMENTS: tuple[tuple[str, str], ...] = (
         '"$CARRIED_PR" "$BRANCH" "$BASE_REF" "$HEAD_OID" "" || exit $?\n'
         '       FINISH_HEAD="$(printf \'%s\' "$PR_VIEW" | python3 -I -c \'import json,sys; '
         'print(json.load(sys.stdin).get("headRefOid",""))\')" || exit $?\n'
+        "   else\n"
+        + _flow_select_pr_snippet(
+            7,
+            fields="number,state,headRefName,baseRefName,headRefOid,isCrossRepository",
+            allow_merged=True,
+        )
+        + "\n"
+        '       FINISH_HEAD="$(printf \'%s\' "$PR_JSON" | python3 -I -c \'import json,sys; d=json.load(sys.stdin); '
+        'print("" if not isinstance(d,dict) else d.get("headRefOid",""))\')" || exit $?\n'
         "   fi\n"
+        '   [[ "$FINISH_HEAD" =~ ^[0-9a-f]{40}$ ]] || '
+        '{ echo "ERROR: no verified PR head found for flow-plan-record finish" >&2; exit 1; }\n'
         "   env -u CLAUDE_CODE_SESSION_ID -u CODEX_THREAD_ID -u CLAUDE_PID -u GH_REPO "
         '~/.claude/scripts/flow-plan-record.py finish "$ISSUE_NUM" --head "$FINISH_HEAD"\n'
         "   ```",
@@ -1156,22 +1220,21 @@ _FLOW_AUTO_AGY_REPLACEMENTS: tuple[tuple[str, str], ...] = (
         "   ```",
         "   ```bash\n"
         f"{_flow_enter_wt(3)}\n"
+        f"{_flow_resolve_base(3)}\n"
         '   BRANCH="$(git branch --show-current)" || exit $?\n'
-        '   [[ -n "$BRANCH" && "$BRANCH" != "main" && "$BRANCH" != "master" ]] || '
+        '   [[ -n "$BRANCH" && "$BRANCH" != "main" && "$BRANCH" != "master" && "$BRANCH" != "$BASE_REF" ]] || '
         '{ echo "ERROR: invalid feature branch \'$BRANCH\'" >&2; exit 1; }\n'
         '   git push origin -- "$BRANCH" || exit $?\n'
-        '   HEAD_OID="$(git rev-parse HEAD)" || exit $?\n'
-        f'   python3 -I -c "{_FLOW_STATE_SAVE_PY}" "$FLOW_STATE_FILE" '
-        'branch "$BRANCH" head_oid "$HEAD_OID" ci_head_sha "" || exit $?\n'
+        f"{_flow_save_push_state(3)}\n"
         "   ```\n\n"
         "2. **Merge the PR.** Carry the PR reviewed or created in Step 5 via flow state (or resolve "
         "unambiguously against head, base, and current commit) and persist pre-merge checkout metadata:\n\n"
         "   ```bash\n"
         f"{_flow_enter_wt(3)}\n"
-        '   BRANCH="$(git branch --show-current)" || exit $?\n'
-        '   [[ -n "$BRANCH" && "$BRANCH" != "main" && "$BRANCH" != "master" ]] || '
-        '{ echo "ERROR: invalid feature branch \'$BRANCH\'" >&2; exit 1; }\n'
         f"{_flow_resolve_base(3)}\n"
+        '   BRANCH="$(git branch --show-current)" || exit $?\n'
+        '   [[ -n "$BRANCH" && "$BRANCH" != "main" && "$BRANCH" != "master" && "$BRANCH" != "$BASE_REF" ]] || '
+        '{ echo "ERROR: invalid feature branch \'$BRANCH\'" >&2; exit 1; }\n'
         '   HEAD_OID="$(git rev-parse HEAD)" || exit $?\n'
         '   CARRIED_PR=""\n'
         '   if [ -f "$FLOW_STATE_FILE" ] && [ ! -L "$FLOW_STATE_FILE" ]; then\n'
@@ -1230,12 +1293,18 @@ _FLOW_AUTO_AGY_REPLACEMENTS: tuple[tuple[str, str], ...] = (
         "   ```",
         "   ```bash\n"
         f"{_flow_enter_wt(3)}\n"
+        f"{_flow_resolve_base(3)}\n"
+        '   CURRENT_BRANCH="$(git branch --show-current)" || exit $?\n'
         '   HEAD_OID="$(git rev-parse HEAD)" || exit $?\n'
         "   { IFS= read -r -d '' PR_NUMBER && IFS= read -r -d '' BRANCH "
         "&& IFS= read -r -d '' CI_PIN && IFS= read -r -d '' HEAD_PIN "
         "&& IFS= read -r -d '' CI_ST && IFS= read -r -d '' CI_FAIL_HEAD; } "
         f'< <(python3 -I -c "{_FLOW_STATE_LOAD_PY}" '
         '"$FLOW_STATE_FILE" pr_number branch ci_head_sha head_oid ci_status ci_failed_head) || exit $?\n'
+        '   if [ -z "$BRANCH" ]; then BRANCH="$CURRENT_BRANCH"; fi\n'
+        '   [[ "$PR_NUMBER" =~ ^[0-9]+$ && -n "$BRANCH" && "$BRANCH" == "$CURRENT_BRANCH" '
+        '&& "$BRANCH" != "main" && "$BRANCH" != "master" && "$BRANCH" != "$BASE_REF" ]] || '
+        '{ echo "ERROR: recorded PR_NUMBER and valid feature BRANCH required" >&2; exit 1; }\n'
         '   if [[ "$CI_ST" == "failed" && "$CI_FAIL_HEAD" == "$HEAD_OID" && "${UNPINNED_MERGE:-0}" != "1" ]]; then\n'
         '       echo "ERROR: CI wait failed for $HEAD_OID; re-run CI wait or set UNPINNED_MERGE=1" >&2; exit 1\n'
         "   fi\n"
@@ -1245,8 +1314,10 @@ _FLOW_AUTO_AGY_REPLACEMENTS: tuple[tuple[str, str], ...] = (
         '       [[ "$PIN_SHA" =~ ^[0-9a-f]{40}$ ]] || '
         '{ echo "ERROR: valid 40-char PIN_SHA required (set UNPINNED_MERGE=1 to opt out)" >&2; exit 1; }\n'
         "   fi\n"
-        '   [[ "$PR_NUMBER" =~ ^[0-9]+$ && -n "$BRANCH" ]] || '
-        '{ echo "ERROR: recorded PR_NUMBER and BRANCH required" >&2; exit 1; }\n'
+        '   PR_VIEW="$(env -u GH_REPO gh pr view "$PR_NUMBER" '
+        '--json number,state,headRefName,baseRefName,headRefOid,isCrossRepository)" || exit $?\n'
+        f'   printf \'%s\' "$PR_VIEW" | python3 -I -c "{_FLOW_VERIFY_PR_PY}" '
+        '"$PR_NUMBER" "$BRANCH" "$BASE_REF" "$HEAD_OID" "$PIN_SHA" || exit $?\n'
         '   env -u GH_REPO ~/.claude/scripts/gh-pr-merge.sh '
         '${PIN_SHA:+--match-head-commit "$PIN_SHA"} "$PR_NUMBER" "$BRANCH"\n'
         "   ```",
@@ -1524,8 +1595,21 @@ _FLOW_AUTO_AGY_REPLACEMENTS: tuple[tuple[str, str], ...] = (
         "```bash\n"
         f"{_flow_load_main_repo(0)}\n"
         'cd -- "$MAIN_REPO" || exit 1\n'
+        f"{_flow_resolve_base(0)}\n"
+        'CURRENT_MAIN_BRANCH="$(git branch --show-current)" || exit $?\n'
+        '[[ -n "$CURRENT_MAIN_BRANCH" && "$CURRENT_MAIN_BRANCH" == "$BASE_REF" ]] || '
+        '{ echo "ERROR: primary checkout is on \'${CURRENT_MAIN_BRANCH:-detached HEAD}\', expected \'$BASE_REF\'" '
+        ">&2; exit 1; }\n"
         'MERGE_SHA="$(git rev-parse HEAD)" || exit $?\n'
-        'env -u GH_REPO ~/.claude/scripts/flow-ci-status.sh "$MERGE_SHA" --path "$MAIN_REPO" --wait\n'
+        f'python3 -I -c "{_FLOW_STATE_SAVE_PY}" "$FLOW_STATE_FILE" deploy_ci_sha "" || exit $?\n'
+        "CI7_RC=0\n"
+        'CI7_OUT="$(env -u GH_REPO ~/.claude/scripts/flow-ci-status.sh "$MERGE_SHA" '
+        '--path "$MAIN_REPO" --wait --exit-code)" || CI7_RC=$?\n'
+        "printf '%s\\n' \"$CI7_OUT\"\n"
+        'if [ "$CI7_RC" -eq 0 ] && printf \'%s\\n\' "$CI7_OUT" | grep -q \'^FLOW_CI_STATUS: success$\'; then\n'
+        f'    python3 -I -c "{_FLOW_STATE_SAVE_PY}" "$FLOW_STATE_FILE" deploy_ci_sha "$MERGE_SHA" || exit $?\n'
+        "fi\n"
+        '[ "$CI7_RC" -eq 0 ] || exit "$CI7_RC"\n'
         "```",
     ),
     (
@@ -1553,8 +1637,21 @@ _FLOW_AUTO_AGY_REPLACEMENTS: tuple[tuple[str, str], ...] = (
         'cd -- "$MAIN_REPO" || exit 1\n'
         'MAIN_REPO="$(pwd -P)"\n'
         f"{_flow_resolve_base(0)}\n"
-        'DEPLOY_BRANCH="$(git branch --show-current 2>/dev/null || true)"\n'
-        'DEPLOY_BRANCH="${DEPLOY_BRANCH:-$BASE_REF}"\n\n'
+        'DEPLOY_BRANCH="$(git branch --show-current)" || exit $?\n'
+        '[[ -n "$DEPLOY_BRANCH" && "$DEPLOY_BRANCH" == "$BASE_REF" ]] || '
+        '{ echo "ERROR: refusing deploy from \'${DEPLOY_BRANCH:-detached HEAD}\' (expected \'$BASE_REF\')" >&2; '
+        "exit 1; }\n"
+        'DEPLOY_BRANCH_LOG="${DEPLOY_BRANCH//|/_}"\n'
+        'DEPLOY_CI_SHA=""\n'
+        'if [ -f "$FLOW_STATE_FILE" ] && [ ! -L "$FLOW_STATE_FILE" ]; then\n'
+        "    IFS= read -r -d '' DEPLOY_CI_SHA "
+        f'< <(python3 -I -c "{_FLOW_STATE_LOAD_PY}" "$FLOW_STATE_FILE" deploy_ci_sha) || exit $?\n'
+        "fi\n"
+        'CURRENT_FULL_SHA="$(git rev-parse HEAD)" || exit $?\n'
+        'if [ -n "$DEPLOY_CI_SHA" ] && [ "$CURRENT_FULL_SHA" != "$DEPLOY_CI_SHA" ]; then\n'
+        '    echo "ERROR: HEAD ($CURRENT_FULL_SHA) differs from Step 7a CI-verified SHA ($DEPLOY_CI_SHA)" >&2; '
+        "exit 1\n"
+        "fi\n\n"
         f"{_CPP_RUNTIME_VERIFY_LOOP}\n"
         "VERIFY_ENABLED=0\n"
         'if [ -n "$CPP_DIR" ] && [ -f ".claude/cicd.yml" ]; then\n'
@@ -1570,15 +1667,25 @@ _FLOW_AUTO_AGY_REPLACEMENTS: tuple[tuple[str, str], ...] = (
         "    fi\n"
         "fi\n\n"
         'DEPLOY_MODE=""\n'
+        'DEPLOY_YAML_PROJECT=""\n'
         'if [ -f ".claude/deploy.yaml" ]; then\n'
         '    [ -n "$CPP_DIR" ] && command -v uv >/dev/null 2>&1 || '
         '{ echo "ERROR: .claude/deploy.yaml present but YAML parser unavailable" >&2; exit 1; }\n'
-        f'    DEPLOY_MODE="$({_CPP_UV_VERIFY_PREFIX} -c '
+        "    { IFS= read -r -d '' DEPLOY_MODE && IFS= read -r -d '' DEPLOY_YAML_PROJECT; } < <("
+        f'{_CPP_UV_VERIFY_PREFIX} -c '
         "'import pathlib, sys, yaml; raw = yaml.safe_load(pathlib.Path(sys.argv[1]).read_text(encoding=\"utf-8\")); "
-        'assert raw is None or isinstance(raw, dict), "invalid deploy.yaml"; '
-        'm = (raw or {}).get("mode", ""); print("" if m is None else str(m).strip())\' '
-        '.claude/deploy.yaml)" || exit $?\n'
+        'assert raw is None or isinstance(raw, dict), "invalid deploy.yaml"; d = raw or {}; '
+        'm = d.get("mode", ""); cp = d.get("compose_project_name", ""); '
+        'assert m is None or isinstance(m, str), "invalid mode"; '
+        'assert cp is None or isinstance(cp, str), "invalid compose_project_name"; '
+        'sys.stdout.write((m or "").strip() + chr(0) + (cp or "").strip() + chr(0))\' '
+        ".claude/deploy.yaml) || exit $?\n"
         "fi",
+    ),
+    (
+        "        DEPLOY_PROJECT=$(grep -oP '^\\s*compose_project_name:\\s*\\K\\S+' "
+        ".claude/deploy.yaml 2>/dev/null | head -1)",
+        '        DEPLOY_PROJECT="$DEPLOY_YAML_PROJECT"',
     ),
     (
         '    if [ "$VERIFY_ENABLED" -eq 1 ]; then\n'
@@ -1633,7 +1740,7 @@ _FLOW_AUTO_AGY_REPLACEMENTS: tuple[tuple[str, str], ...] = (
         '            if [ "$FAIL_RC" -eq 0 ]; then FAIL_RC=1; fi\n'
         '            echo "DEPLOY VERIFICATION: baseline capture failed (exit $FAIL_RC); '
         'aborting deploy." >&2\n'
-        '            echo "$(date -Iseconds) | deploy | $(git rev-parse --short HEAD) | ${DEPLOY_BRANCH} | '
+        '            echo "$(date -Iseconds) | deploy | $(git rev-parse --short HEAD) | ${DEPLOY_BRANCH_LOG} | '
         '${FAIL_RC} | verify:baseline_failed" >> .claude/deploy.log\n'
         '            exit "$FAIL_RC"\n'
         "        fi\n"
@@ -1642,7 +1749,7 @@ _FLOW_AUTO_AGY_REPLACEMENTS: tuple[tuple[str, str], ...] = (
         "    DEPLOY_EXIT=0\n"
         "    make deploy || DEPLOY_EXIT=$?\n"
         '    if [ "$DEPLOY_EXIT" -ne 0 ]; then\n'
-        '        echo "$(date -Iseconds) | deploy | $(git rev-parse --short HEAD) | ${DEPLOY_BRANCH} | '
+        '        echo "$(date -Iseconds) | deploy | $(git rev-parse --short HEAD) | ${DEPLOY_BRANCH_LOG} | '
         '${DEPLOY_EXIT} | verify:skipped_deploy_failed" >> .claude/deploy.log\n'
         '        exit "$DEPLOY_EXIT"\n'
         "    fi\n\n"
@@ -1668,7 +1775,8 @@ _FLOW_AUTO_AGY_REPLACEMENTS: tuple[tuple[str, str], ...] = (
         '        if [ "$VERIFY_EXIT" -eq 0 ] && [ "$PARSED_VERDICT" = "proceed" ] '
         '&& [ "$PARSED_HAS_BASE" = "1" ]; then\n'
         '            VERDICT="proceed"\n'
-        '        elif [ "$VERIFY_EXIT" -eq 0 ] && [ "$PARSED_VERDICT" = "review" ]; then\n'
+        '        elif [ "$VERIFY_EXIT" -eq 0 ] && [ "$PARSED_VERDICT" = "review" ] '
+        '&& [ "$PARSED_HAS_BASE" = "1" ]; then\n'
         '            VERDICT="review"\n'
         '        elif [ "$VERIFY_EXIT" -eq 1 ] && [ "$PARSED_VERDICT" = "rollback" ]; then\n'
         '            VERDICT="rollback"\n'
@@ -1685,7 +1793,7 @@ _FLOW_AUTO_AGY_REPLACEMENTS: tuple[tuple[str, str], ...] = (
         '            echo "DEPLOY VERIFICATION: verification/baseline error (exit $VERIFY_EXIT)." >&2\n'
         "        fi\n"
         "    fi\n\n"
-        '    echo "$(date -Iseconds) | deploy | $(git rev-parse --short HEAD) | ${DEPLOY_BRANCH} | '
+        '    echo "$(date -Iseconds) | deploy | $(git rev-parse --short HEAD) | ${DEPLOY_BRANCH_LOG} | '
         '${LOG_EXIT} | verify:${VERDICT}" >> .claude/deploy.log\n'
         '    [ "$FINAL_EXIT" -eq 0 ] || exit "$FINAL_EXIT"',
     ),
@@ -1709,9 +1817,11 @@ _FLOW_START_AGY_REPLACEMENTS: tuple[tuple[str, str], ...] = (
         "```bash\n~/.claude/scripts/flow-start-resolve.sh 42 --session-cwd /home/user/Projects/my-repo\n```",
         "```bash\n"
         f"{_FLOW_STATE_FILE_LINE}\n"
+        "RESOLVE_RC=0\n"
         'RESOLVE_OUT="$(env -u CLAUDE_CODE_SESSION_ID -u CODEX_THREAD_ID -u CLAUDE_PID -u GH_REPO '
-        '~/.claude/scripts/flow-start-resolve.sh 42 --session-cwd /home/user/Projects/my-repo)" || exit $?\n'
+        '~/.claude/scripts/flow-start-resolve.sh 42 --session-cwd /home/user/Projects/my-repo)" || RESOLVE_RC=$?\n'
         "printf '%s\\n' \"$RESOLVE_OUT\"\n"
+        '[ "$RESOLVE_RC" -eq 0 ] || exit "$RESOLVE_RC"\n'
         f'python3 -I -c "{_FLOW_START_SAVE_PY}" "$FLOW_STATE_FILE" "$RESOLVE_OUT" 42 || exit $?\n'
         "```",
     ),
@@ -1754,7 +1864,7 @@ _FLOW_FINISH_AGY_REPLACEMENTS: tuple[tuple[str, str], ...] = (
         "ISSUE_NUM=$(echo \"$BRANCH\" | grep -oP 'issue-\\K[0-9]+' || echo \"\")\n"
         "```",
         "```bash\n"
-        f"{_flow_enter_wt(0)}\n"
+        f"{_flow_enter_wt(0, standalone_entry=True)}\n"
         f"{_flow_resolve_base(0)}\n"
         "# Ensure we're on a feature branch (not default branch)\n"
         'BRANCH="$(git branch --show-current)" || exit $?\n'
@@ -1899,10 +2009,12 @@ _FLOW_FINISH_AGY_REPLACEMENTS: tuple[tuple[str, str], ...] = (
         "commit and push the verified worktree branch first, then gate (#1706):\n\n"
         "```bash\n"
         f"{_flow_enter_wt(0)}\n"
+        f"{_flow_resolve_base(0)}\n"
         'BRANCH="$(git branch --show-current)" || exit $?\n'
-        '[[ -n "$BRANCH" && "$BRANCH" != "main" && "$BRANCH" != "master" ]] || '
+        '[[ -n "$BRANCH" && "$BRANCH" != "main" && "$BRANCH" != "master" && "$BRANCH" != "$BASE_REF" ]] || '
         '{ echo "ERROR: invalid feature branch \'$BRANCH\'" >&2; exit 1; }\n'
-        'git push -u origin -- "$BRANCH"\n'
+        'git push -u origin -- "$BRANCH" || exit $?\n'
+        f"{_flow_save_push_state(0)}\n"
         "```",
     ),
     (
@@ -2025,6 +2137,14 @@ _FLOW_FINISH_AGY_REPLACEMENTS: tuple[tuple[str, str], ...] = (
         "  `type(scope): Description (<literal-ISSUE_REF>)`",
     ),
     (
+        "```bash\n# Check for uncommitted changes\ngit status --porcelain\n```",
+        "```bash\n"
+        f"{_flow_enter_wt(0)}\n"
+        "# Check for uncommitted changes\n"
+        "git status --porcelain\n"
+        "```",
+    ),
+    (
         "```bash\n~/.claude/scripts/check-ignored-additions.sh\n```",
         "```bash\n"
         f"{_flow_enter_wt(0)}\n"
@@ -2040,9 +2160,7 @@ _FLOW_FINISH_AGY_REPLACEMENTS: tuple[tuple[str, str], ...] = (
         '[[ -n "$BRANCH" && "$BRANCH" != "main" && "$BRANCH" != "master" && "$BRANCH" != "$BASE_REF" ]] || '
         '{ echo "ERROR: invalid feature branch \'$BRANCH\'" >&2; exit 1; }\n'
         'git push -u origin -- "$BRANCH" || exit $?\n'
-        'HEAD_OID="$(git rev-parse HEAD)" || exit $?\n'
-        f'python3 -I -c "{_FLOW_STATE_SAVE_PY}" "$FLOW_STATE_FILE" '
-        'branch "$BRANCH" head_oid "$HEAD_OID" ci_head_sha "" ci_status "" ci_failed_head "" || exit $?\n```',
+        f"{_flow_save_push_state(0)}\n```",
     ),
     (
         "```bash\nEXISTING_PR=$(gh pr list --head \"$BRANCH\" --json number,url --jq '.[0]' 2>/dev/null)\n```",
@@ -2131,7 +2249,7 @@ _FLOW_MERGE_AGY_REPLACEMENTS: tuple[tuple[str, str], ...] = (
         "fi\n"
         "```",
         "```bash\n"
-        f"{_flow_enter_wt(0)}\n"
+        f"{_flow_enter_wt(0, standalone_entry=True)}\n"
         f"{_flow_resolve_base(0)}\n"
         'BRANCH="$(git branch --show-current)" || exit $?\n'
         '[[ -n "$BRANCH" && "$BRANCH" != "main" && "$BRANCH" != "master" && "$BRANCH" != "$BASE_REF" ]] || '
@@ -2253,9 +2371,7 @@ _FLOW_MERGE_AGY_REPLACEMENTS: tuple[tuple[str, str], ...] = (
         '[[ -n "$BRANCH" && "$BRANCH" != "main" && "$BRANCH" != "master" && "$BRANCH" != "$BASE_REF" ]] || '
         '{ echo "ERROR: invalid feature branch \'$BRANCH\'" >&2; exit 1; }\n'
         'git push origin -- "$BRANCH" || exit $?\n'
-        'HEAD_OID="$(git rev-parse HEAD)" || exit $?\n'
-        f'python3 -I -c "{_FLOW_STATE_SAVE_PY}" "$FLOW_STATE_FILE" '
-        'branch "$BRANCH" head_oid "$HEAD_OID" ci_head_sha "" ci_status "" ci_failed_head "" || exit $?\n'
+        f"{_flow_save_push_state(0)}\n"
         "```",
     ),
     (
@@ -2620,15 +2736,20 @@ _FLOW_MERGE_AGY_REPLACEMENTS: tuple[tuple[str, str], ...] = (
         "# Prune stale worktree references (folders deleted but git still tracking)\n"
         'git -C "$MAIN_REPO" worktree prune || exit $?\n\n'
         "# Delete ONLY local issue-* branches that are fully merged to the default branch\n"
-        'WORKTREE_BRANCHES="$(git -C "$MAIN_REPO" worktree list --porcelain '
-        '| sed -n \'s|^branch refs/heads/||p\')" || exit $?\n'
+        'WT_PORCELAIN="$(git -C "$MAIN_REPO" worktree list --porcelain)" || exit $?\n'
+        'WORKTREE_BRANCHES="$(printf \'%s\\n\' "$WT_PORCELAIN" | sed -n \'s|^branch refs/heads/||p\')"\n'
+        'MERGED_REFS="$(git -C "$MAIN_REPO" for-each-ref --merged="$BASE_REF" '
+        '--format="%(refname:short)" refs/heads)" || exit $?\n'
         'while IFS= read -r b; do\n'
         '    case "$b" in issue-*) ;; *) continue ;; esac\n'
         '    if grep -Fqx -- "$b" <<<"$WORKTREE_BRANCHES"; then continue; fi\n'
         '    git -C "$MAIN_REPO" branch -d -- "$b" 2>/dev/null && echo "Deleted merged branch: $b"\n'
-        'done < <(git -C "$MAIN_REPO" for-each-ref --merged="$BASE_REF" --format="%(refname:short)" refs/heads)\n\n'
+        'done <<<"$MERGED_REFS"\n\n'
         "# Prune stale remote tracking branches\n"
         'git -C "$MAIN_REPO" fetch --prune || exit $?\n'
+        'if [ -f "$FLOW_STATE_FILE" ] && [ ! -L "$FLOW_STATE_FILE" ]; then\n'
+        f'    python3 -I -c "{_FLOW_STATE_SAVE_PY}" "$FLOW_STATE_FILE" worktree_path "" || exit $?\n'
+        "fi\n"
         "```",
     ),
 )
