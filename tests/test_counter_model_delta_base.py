@@ -1510,41 +1510,10 @@ def test_pre_2137_receipts_cross_diff_config_staged_install_and_ci_preparation(
     - Woodpecker CI detached checkout with retained origin/pr + fetched origin/main + symbolic-ref
       origin/HEAD enrols genuine main-based receipts (exit 10), and 3 failed main fetches stop early.
     """
-    # HIGH 6: Only run whole-checkout ROOT archival validation when ROOT itself is a non-shallow
-    # checkout with an established authoritative default branch (owned archival repo is always tested).
-    root_is_shallow = subprocess.run(
-        ["git", "-C", str(ROOT), "rev-parse", "--is-shallow-repository"],
-        env=_base_env(tmp_path),
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    root_has_default = False
-    if root_is_shallow.returncode == 0 and root_is_shallow.stdout.strip() == "false":
-        try:
-            _load_receipt_module()._resolve_authoritative_default_ref(cwd=ROOT, offline=True)
-            root_has_default = True
-        except Exception:  # noqa: BLE001
-            root_has_default = False
-    if root_has_default:
-        for committed_name in (
-            "2026-12-17T114602Z-issue-2136.json",
-            "2026-12-17T204002Z-issue-2117.json",
-        ):
-            committed_path = ROOT / "docs" / "measurements" / "counter-model" / committed_name
-            if committed_path.is_file():
-                res = subprocess.run(
-                    [sys.executable, str(SCRIPT), "validate", "--required", "--file", str(committed_path)],
-                    cwd=ROOT,
-                    env=_base_env(tmp_path),
-                    capture_output=True,
-                    text=True,
-                    check=False,
-                )
-                assert res.returncode == 0, f"{committed_name}: {res.stdout + res.stderr}"
-
     # Build a multi-line diff fixture so diff.context=3 vs diff.context=5 produces different unified hunks
     # unless _canonical_git_diff pins --unified=3 and diff presentation config.
+    # (Archival single-file validation of committed #2136 and #2117 records runs unconditionally inside
+    # the owned archival corpus_repo in test_pass4_... so shallow/promisor host checkouts never false-red.)
     repo = tmp_path / "ctx-repo"
     env = init_disposable_repository(repo, initial_branch="main", environment=_base_env(tmp_path))
     lines_m0 = [f"line_{i} = {i}\n" for i in range(20)]
@@ -1766,6 +1735,7 @@ def test_pre_2137_receipts_cross_diff_config_staged_install_and_ci_preparation(
         ci_prep_env = {
             **ci_env,
             "PATH": f"{Path(sys.executable).parent}:{ci_env['PATH']}",
+            "CI_COMMIT_SOURCE_BRANCH": "issue-2137-ctx",
             "GIT_CONFIG_COUNT": "1",
             "GIT_CONFIG_KEY_0": "protocol.file.allow",
             "GIT_CONFIG_VALUE_0": "always",
@@ -1926,6 +1896,8 @@ def test_fixture_and_control_ignore_inherited_git_dir_and_index_env(
         "tests/test_counter_model_enrolment_answer.py::test_enrolment_answer_contract[ordinary-gate]",
         "tests/test_counter_model_schema_versions.py::test_legacy_shape_and_current_enrolment_have_independent_contracts[True]",
         "tests/test_flow_finish_gate.py::test_a_receipt_at_an_ancestor_commit_still_satisfies",
+        "tests/test_counter_model_facts.py::test_offline_shape_validation_and_renderer_do_not_repeat_the_writer_fetch",
+        "tests/test_counter_model_facts_fetch.py::test_enrolment_policy_checks_facts_shape_and_digest_without_fetch",
     ):
         sub_res = subprocess.run(
             [sys.executable, "-m", "pytest", "-q", node_id],
@@ -3361,6 +3333,7 @@ def test_pass5_delta_transport_observation_tree_woodpecker_expansion_and_authori
             env={
                 **wp_det_env,
                 "PATH": f"{Path(sys.executable).parent}:{wp_det_env['PATH']}",
+                "CI_COMMIT_SOURCE_BRANCH": "issue-2137-delta",
                 "GIT_CONFIG_COUNT": "1",
                 "GIT_CONFIG_KEY_0": "protocol.file.allow",
                 "GIT_CONFIG_VALUE_0": "always",
@@ -3403,6 +3376,7 @@ def test_pass5_delta_transport_observation_tree_woodpecker_expansion_and_authori
         "HOME": str(tmp_path / "staged-home"),
         "TMPDIR": str(tmp_path / "tmp"),
     })
+    assert shutil.which("git", path=only_staged_env["PATH"]) == str(staged_git), "fixture must resolve staged git"
     (tmp_path / "staged-home").mkdir(exist_ok=True)
     for runner, gcase in ((req_ctrl_runner, req_good_case), (CONTROL_RUNNER, delta_good_case)):
         git_witness_log.unlink(missing_ok=True)
@@ -3416,10 +3390,37 @@ def test_pass5_delta_transport_observation_tree_woodpecker_expansion_and_authori
         )
         assert ok_staged.returncode == 0, f"{runner} failed on staged-only git:\n{ok_staged.stdout}\n{ok_staged.stderr}"
         logged = git_witness_log.read_text(encoding="utf-8").splitlines() if git_witness_log.is_file() else []
-        assert any("init" in line for line in logged), f"staged git never saw init for {runner}: {logged}"
-        assert any("rev-parse" in line for line in logged), f"staged git never saw child ops for {runner}: {logged}"
+        assert any("init" in line for line in logged), f"staged git never saw setup init for {runner}: {logged}"
+        # `protocol.allow=never` is passed exclusively by SCRIPT's offline validation/enrolment path, never by setup!
+        assert any("protocol.allow=never" in line for line in logged), (
+            f"staged git never saw receipt-helper offline ops for {runner}: {logged}"
+        )
+
+    # Negative helper-PATH check: a gate wrapper that drops PATH before invoking SCRIPT cannot reach staged_git's
+    # `protocol.allow=never` offline verification calls!
+    drop_path_gate = tmp_path / "drop-path-gate.py"
+    drop_path_gate.write_text(
+        "import os, subprocess, sys\n"
+        "env = dict(os.environ)\n"
+        "env['PATH'] = '/nonexistent-helper-bin'\n"
+        f"raise SystemExit(subprocess.call([sys.executable, {str(SCRIPT)!r}, *sys.argv[1:]], env=env))\n",
+        encoding="utf-8",
+    )
+    git_witness_log.unlink(missing_ok=True)
+    dropped_res = subprocess.run(
+        [sys.executable, str(req_ctrl_runner), str(req_good_case), str(drop_path_gate)],
+        cwd=ROOT,
+        env=only_staged_env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert dropped_res.returncode != 0
+    dropped_logged = git_witness_log.read_text(encoding="utf-8").splitlines() if git_witness_log.is_file() else []
+    assert not any("protocol.allow=never" in line for line in dropped_logged)
 
     staged_git.unlink()
+    assert shutil.which("git", path=only_staged_env["PATH"]) is None, "fixture must lack git"
     for runner, gcase in ((req_ctrl_runner, req_good_case), (CONTROL_RUNNER, delta_good_case)):
         no_git_res = subprocess.run(
             [sys.executable, str(runner), str(gcase), str(SCRIPT)],
@@ -4023,6 +4024,7 @@ def test_pass6_delta_phrase_in_source_filtered_ci_legacy_diff_failed_prep_and_qu
             env={
                 **filt_env,
                 "PATH": f"{Path(sys.executable).parent}:{filt_env['PATH']}",
+                "CI_COMMIT_SOURCE_BRANCH": "issue-2137-phrase",
                 "GIT_CONFIG_COUNT": "1",
                 "GIT_CONFIG_KEY_0": "protocol.file.allow",
                 "GIT_CONFIG_VALUE_0": "always",
@@ -4369,5 +4371,406 @@ def test_pass6_delta_phrase_in_source_filtered_ci_legacy_diff_failed_prep_and_qu
         assert not sentinel_log.exists(), "non-CPP --qualify-only queried origin!"
         assert _git(cons_repo, cons_env, "show-ref") == refs_before
         assert (cons_repo / ".git" / "config").read_bytes() == cfg_before
+
+    # 7. Pass-7 HIGH 1: `--since` at the branch merge-base M0 produces identical patch bytes as M0..C2,
+    # yet MUST still be refused when paired with a separately captured full `review-tree` observation,
+    # whereas a genuine full review whose `--context`, `--prior-findings`, AND reviewed patch all contain
+    # the literal delta instruction phrase MUST still succeed!
+    fx_p7 = _setup_two_commit_branch_and_evidence(tmp_path / "pass7-since-m0")
+    m0_c2_patch = subprocess.check_output(
+        [sys.executable, str(SCRIPT), "review-patch", "--base", "origin/main", "--head", fx_p7.c2],
+        cwd=fx_p7.repo,
+        env=fx_p7.env,
+        text=True,
+    )
+    delta_ctrl_prompt = (
+        f"You are reviewing a code change as an independent reviewer. The unified diff is provided on stdin. "
+        f"Review intent/context: check phrase The diff on stdin holds only the fix commits since 000.\n\n"
+        f"Before inspecting the change, if repository execution is available, execute exactly 'git rev-parse HEAD' "
+        f"as a separate shell tool call and retain its result. Never copy a head from this prompt or from session "
+        f"startup metadata. If execution is unavailable, review only the exact stdin patch; its runtime-captured "
+        f"bytes bind the reviewed artifact.\n\n"
+        f"Review for: correctness bugs, security issues, missed edge cases, broken or missing tests, and meaningful "
+        f"simplifications. Do NOT restyle working code or comment on formatting.\n\n"
+        f"Pass 2 delta review (#2136): The diff on stdin holds only the fix commits since {fx_p7.m0}.\n\n"
+        f"Judge the change against its approved scope: test.\n"
+        f"<cpp-review-patch>\n{m0_c2_patch}</cpp-review-patch>"
+    )
+    full_ctrl_prompt_with_phrase_in_context = (
+        f"You are reviewing a code change as an independent reviewer. The unified diff is provided on stdin. "
+        f"Review intent/context: Prior finding mentioned 'The diff on stdin holds only the fix commits since abc'.\n\n"
+        f"Before inspecting the change, if repository execution is available, execute exactly 'git rev-parse HEAD' "
+        f"as a separate shell tool call and retain its result. Never copy a head from this prompt or from session "
+        f"startup metadata. If execution is unavailable, review only the exact stdin patch; its runtime-captured "
+        f"bytes bind the reviewed artifact.\n\n"
+        f"Review for: correctness bugs, security issues, missed edge cases, broken or missing tests, and meaningful "
+        f"simplifications. Do NOT restyle working code or comment on formatting.\n\n"
+        f"Judge the change against its approved scope: test.\n"
+        f"<cpp-review-patch>\n{m0_c2_patch}</cpp-review-patch>"
+    )
+    clean_rep = "## Findings\n\nNone - no defects found.\n\n## Red cases\n\nNone - no instrument changed.\n"
+    for tid, prompt_body, should_pass in (
+        ("rev-since-m0-rebound", delta_ctrl_prompt, False),
+        ("rev-full-phrase-ctx", full_ctrl_prompt_with_phrase_in_context, True),
+    ):
+        elog = tmp_path / f"{tid}.jsonl"
+        elog.write_text(
+            "\n".join([
+                json.dumps({"type": "thread.started", "thread_id": tid}),
+                json.dumps({
+                    "type": "item.completed",
+                    "item": {"id": "cmd_1", "type": "command_execution", "exit_code": 0, "status": "completed"},
+                }),
+                json.dumps({"type": "item.completed", "item": {"type": "agent_message", "text": clean_rep}}),
+                json.dumps({"type": "turn.completed"}),
+            ])
+            + "\n",
+            encoding="utf-8",
+        )
+        (fx_p7.codex_sessions / f"rollout-2026-12-19T12-00-00-{tid}.jsonl").write_text(
+            "\n".join([
+                json.dumps({"type": "session_meta", "payload": {"id": tid}}),
+                json.dumps({"type": "turn_context", "payload": {"model": "gpt-6.3-astra"}}),
+                json.dumps({"type": "response_item", "payload": {"role": "user", "content": prompt_body}}),
+                json.dumps({
+                    "type": "response_item",
+                    "payload": {
+                        "type": "function_call",
+                        "name": "exec_command",
+                        "call_id": "call-1",
+                        "arguments": json.dumps({"cmd": "git rev-parse HEAD"}),
+                    },
+                }),
+                json.dumps({
+                    "type": "response_item",
+                    "payload": {
+                        "type": "function_call_output",
+                        "call_id": "call-1",
+                        "output": json.dumps({"exit_code": 0, "output": f"{fx_p7.c2}\n"}),
+                    },
+                }),
+                json.dumps({
+                    "type": "response_item",
+                    "payload": {"role": "assistant", "content": [{"type": "output_text", "text": clean_rep}]},
+                }),
+            ])
+            + "\n",
+            encoding="utf-8",
+        )
+        ob_b = tmp_path / f"{tid}-b.json"
+        ob_a = tmp_path / f"{tid}-a.json"
+        subprocess.run(
+            [sys.executable, str(SCRIPT), "review-tree", "--output", str(ob_b)],
+            cwd=fx_p7.repo,
+            env=fx_p7.env,
+            check=True,
+            capture_output=True,
+        )
+        subprocess.run(
+            [
+                sys.executable,
+                str(SCRIPT),
+                "review-tree",
+                "--before",
+                str(ob_b),
+                "--output",
+                str(ob_a),
+                "--scope",
+                "full",
+                "--network",
+                "blocked",
+                "--exec-log",
+                str(elog),
+            ],
+            cwd=fx_p7.repo,
+            env=fx_p7.env,
+            check=True,
+            capture_output=True,
+        )
+        res_w = subprocess.run(
+            [
+                sys.executable,
+                str(SCRIPT),
+                "write",
+                "--dir",
+                str(tmp_path / f"{tid}-out"),
+                "--issue",
+                "2137",
+                "--branch",
+                "issue-2137-delta",
+                "--status",
+                "ran",
+                "--implementer-agy-conversation-id",
+                fx_p7.conv_id,
+                "--agy-brain-dir",
+                str(fx_p7.brain),
+                "--reviewer-exec-log",
+                str(elog),
+                "--codex-sessions-dir",
+                str(fx_p7.codex_sessions),
+                "--review-tree",
+                str(ob_a),
+                "--scope",
+                "full",
+                "--review-base",
+                "origin/main",
+                "--network",
+                "blocked",
+                "--local-credentials",
+                "absent",
+                "--required",
+                "--passes",
+                "1",
+            ],
+            cwd=fx_p7.repo,
+            env=fx_p7.env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if should_pass:
+            assert res_w.returncode == 0, res_w.stderr
+        else:
+            assert res_w.returncode == 1 and "delta (--since) review rollout" in res_w.stderr
+
+    # 8. Pass-7 HIGH 3: Receipt written at M0 remains valid after an unrelated main advancement to M1 when
+    # online sync refreshes `prepare-default-ref` before re-running enrolment (while offline unrefreshed move fails)!
+    adv_origin = tmp_path / "adv-origin.git"
+    subprocess.run(["git", "init", "--bare", "-q", str(adv_origin)], env=fx_p7.env, check=True)
+    _git(fx_p7.repo, fx_p7.env, "remote", "add", "origin", adv_origin.resolve().as_uri())
+    _git(fx_p7.repo, fx_p7.env, "push", "-q", "origin", f"{fx_p7.m0}:refs/heads/main")
+    _git(adv_origin, fx_p7.env, "symbolic-ref", "HEAD", "refs/heads/main")
+    p7_file_env = {
+        **fx_p7.env,
+        "GIT_CONFIG_COUNT": "1",
+        "GIT_CONFIG_KEY_0": "protocol.file.allow",
+        "GIT_CONFIG_VALUE_0": "always",
+    }
+    subprocess.run(
+        [sys.executable, str(SCRIPT), "prepare-default-ref"],
+        cwd=fx_p7.repo,
+        env=p7_file_env,
+        check=True,
+        capture_output=True,
+    )
+    [valid_p7_rec] = list((tmp_path / "rev-full-phrase-ctx-out").glob("*.json"))
+    p7_rdir = fx_p7.repo / "docs" / "measurements" / "counter-model"
+    p7_rdir.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(valid_p7_rec, p7_rdir / valid_p7_rec.name)
+    _git(fx_p7.repo, fx_p7.env, "add", f"docs/measurements/counter-model/{valid_p7_rec.name}")
+    _git(fx_p7.repo, fx_p7.env, "commit", "-qm", "record M0-based receipt")
+
+    # Advance origin/main to M1 via an unrelated commit on a side clone.
+    side_main = tmp_path / "side-main"
+    side_env = init_disposable_repository(side_main, initial_branch="main", environment=_base_env(tmp_path))
+    _git(side_main, side_env, "remote", "add", "origin", adv_origin.resolve().as_uri())
+    subprocess.run(
+        ["git", "-c", "protocol.file.allow=always", "-C", str(side_main), "pull", "-q", "origin", "main"],
+        env=side_env,
+        check=True,
+    )
+    (side_main / "unrelated.txt").write_text("M1\n", encoding="utf-8")
+    _git(side_main, side_env, "add", "unrelated.txt")
+    _git(side_main, side_env, "commit", "-qm", "advance main to M1")
+    _git(side_main, side_env, "push", "-q", "origin", "main")
+
+    # Synchronize fx_p7.repo as Step 6 does (`git fetch origin main` + `prepare-default-ref` + `git merge origin/main`):
+    subprocess.run(
+        ["git", "-c", "protocol.file.allow=always", "-C", str(fx_p7.repo), "fetch", "-q", "origin", "main"],
+        env=fx_p7.env,
+        check=True,
+    )
+    subprocess.run(
+        [sys.executable, str(SCRIPT), "prepare-default-ref"],
+        cwd=fx_p7.repo,
+        env=p7_file_env,
+        check=True,
+        capture_output=True,
+    )
+    _git(fx_p7.repo, fx_p7.env, "merge", "--no-edit", "-q", "origin/main")
+    enrol_after_sync = subprocess.run(
+        [
+            sys.executable,
+            str(SCRIPT),
+            "enrolment",
+            "--root",
+            str(fx_p7.repo),
+            "--branch",
+            "issue-2137-delta",
+            "--mode",
+            "gate",
+        ],
+        cwd=fx_p7.repo,
+        env=fx_p7.env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert enrol_after_sync.returncode == 10, enrol_after_sync.stdout + enrol_after_sync.stderr
+
+    # 9. Pass-7 HIGH 4: Unrelated branch receipt with an unavailable merge-base alongside a valid receipt
+    # for the declared PR branch MUST NOT abort `prepare-default-ref --fetch --branch` or enrolment!
+    foreign_rec = json.loads(valid_p7_rec.read_text(encoding="utf-8"))
+    foreign_rec["branch"] = "issue-9998-unrelated"
+    foreign_rec["reviewed_artifact"]["base_sha"] = "8" * 40
+    foreign_rec["reviewed_artifact"]["merge_base"] = "8" * 40
+    (p7_rdir / "2026-12-01T000000Z-issue-9998.json").write_text(
+        json.dumps(foreign_rec, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    _git(fx_p7.repo, fx_p7.env, "add", "docs/measurements/counter-model/2026-12-01T000000Z-issue-9998.json")
+    _git(fx_p7.repo, fx_p7.env, "commit", "-qm", "add unrelated branch receipt with unavailable base")
+    prep_scoped = subprocess.run(
+        [sys.executable, str(SCRIPT), "prepare-default-ref", "--fetch", "--branch", "issue-2137-delta"],
+        cwd=fx_p7.repo,
+        env=p7_file_env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert prep_scoped.returncode == 0, prep_scoped.stdout + prep_scoped.stderr
+    enrol_scoped = subprocess.run(
+        [
+            sys.executable,
+            str(SCRIPT),
+            "enrolment",
+            "--root",
+            str(fx_p7.repo),
+            "--branch",
+            "issue-2137-delta",
+            "--mode",
+            "enrolment",
+        ],
+        cwd=fx_p7.repo,
+        env=fx_p7.env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert enrol_scoped.returncode == 10, enrol_scoped.stdout + enrol_scoped.stderr
+
+    # 10. Pass-7 MEDIUM 1: `GIT_DIFF_OPTS=--unified=9` on separated hunks does not alter canonical patch digests
+    # across writer, validator, Claude patch builder, or test fixture helper!
+    opts_repo = tmp_path / "diff-opts-repo"
+    opts_env = init_disposable_repository(opts_repo, initial_branch="main", environment=_base_env(tmp_path))
+    base_lines = [f"row_{idx} = {idx}\n" for idx in range(30)]
+    (opts_repo / "sep.py").write_text("".join(base_lines), encoding="utf-8")
+    _git(opts_repo, opts_env, "add", "sep.py")
+    _git(opts_repo, opts_env, "commit", "-qm", "base")
+    o_m0 = _git(opts_repo, opts_env, "rev-parse", "HEAD")
+    _git(opts_repo, opts_env, "update-ref", "refs/remotes/origin/main", o_m0)
+    _git(opts_repo, opts_env, "checkout", "-qb", "issue-2137-opts")
+    edit_lines = list(base_lines)
+    edit_lines[2] = "row_2 = 200\n"
+    edit_lines[25] = "row_25 = 2500\n"
+    (opts_repo / "sep.py").write_text("".join(edit_lines), encoding="utf-8")
+    _git(opts_repo, opts_env, "commit", "-qam", "separated hunks")
+    o_c1 = _git(opts_repo, opts_env, "rev-parse", "HEAD")
+
+    noisy_opts_env = {**opts_env, "GIT_DIFF_OPTS": "--unified=9"}
+    patch_noisy = subprocess.check_output(
+        [sys.executable, str(SCRIPT), "review-patch", "--base", "origin/main", "--head", o_c1],
+        cwd=opts_repo,
+        env=noisy_opts_env,
+        text=True,
+    )
+    patch_clean = subprocess.check_output(
+        [sys.executable, str(SCRIPT), "review-patch", "--base", "origin/main", "--head", o_c1],
+        cwd=opts_repo,
+        env=opts_env,
+        text=True,
+    )
+    assert patch_noisy == patch_clean
+    o_exec = _write_codex_review_artifacts(
+        tmp_path=tmp_path,
+        codex_sessions=p_sessions,
+        thread_id="rev-diff-opts",
+        patch=patch_noisy,
+        head_sha=o_c1,
+        label="diff-opts",
+    )
+    o_b = tmp_path / "opts-b.json"
+    o_a = tmp_path / "opts-a.json"
+    subprocess.run(
+        [sys.executable, str(SCRIPT), "review-tree", "--output", str(o_b)],
+        cwd=opts_repo,
+        env=noisy_opts_env,
+        check=True,
+        capture_output=True,
+    )
+    subprocess.run(
+        [
+            sys.executable,
+            str(SCRIPT),
+            "review-tree",
+            "--before",
+            str(o_b),
+            "--output",
+            str(o_a),
+            "--scope",
+            "full",
+            "--network",
+            "blocked",
+            "--exec-log",
+            str(o_exec),
+        ],
+        cwd=opts_repo,
+        env=noisy_opts_env,
+        check=True,
+        capture_output=True,
+    )
+    o_out = tmp_path / "opts-out"
+    o_w = subprocess.run(
+        [
+            sys.executable,
+            str(SCRIPT),
+            "write",
+            "--dir",
+            str(o_out),
+            "--issue",
+            "2137",
+            "--branch",
+            "issue-2137-opts",
+            "--status",
+            "ran",
+            "--implementer-agy-conversation-id",
+            p_conv,
+            "--agy-brain-dir",
+            str(p_brain),
+            "--reviewer-exec-log",
+            str(o_exec),
+            "--codex-sessions-dir",
+            str(p_sessions),
+            "--review-tree",
+            str(o_a),
+            "--scope",
+            "full",
+            "--review-base",
+            "origin/main",
+            "--network",
+            "blocked",
+            "--local-credentials",
+            "absent",
+            "--required",
+            "--passes",
+            "1",
+        ],
+        cwd=opts_repo,
+        env=noisy_opts_env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert o_w.returncode == 0, o_w.stderr
+    [o_rec] = list(o_out.glob("*.json"))
+    o_v = subprocess.run(
+        [sys.executable, str(SCRIPT), "validate", "--required", "--file", str(o_rec)],
+        cwd=opts_repo,
+        env=opts_env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert o_v.returncode == 0, o_v.stdout + o_v.stderr
 
 

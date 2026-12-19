@@ -97,6 +97,8 @@ def test_existing_http_proxy_variables_do_not_receive_session_credentials(tmp_pa
 
 @requires_git
 def test_enrolment_policy_checks_facts_shape_and_digest_without_fetch(tmp_path, monkeypatch):
+    for git_var in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR"):
+        monkeypatch.delenv(git_var, raising=False)
     module = load()
 
     def no_fetch(*args):

@@ -23,6 +23,9 @@ from lib.disposable_git import isolated_git_environment  # noqa: E402
 
 
 def _canonical_patch_sha256(repo: Path, merge_base: str, target: str) -> str:
+    clean_env = isolated_git_environment()
+    clean_env.pop("GIT_DIFF_OPTS", None)
+    clean_env.pop("GIT_EXTERNAL_DIFF", None)
     patch = subprocess.check_output(
         [
             "git",
@@ -57,7 +60,7 @@ def _canonical_patch_sha256(repo: Path, merge_base: str, target: str) -> str:
             "--",
         ],
         cwd=repo,
-        env=isolated_git_environment(),
+        env=clean_env,
         stderr=subprocess.PIPE,
     )
     return hashlib.sha256(patch).hexdigest()

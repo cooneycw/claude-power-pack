@@ -2608,6 +2608,9 @@ def _canonical_git_diff(
     reset_abbrev: bool = True,
 ) -> bytes:
     """Fixed presentation flags keep the review patch independent of host git config."""
+    diff_env = _offline_git_env() if offline else dict(os.environ)
+    diff_env.pop("GIT_DIFF_OPTS", None)
+    diff_env.pop("GIT_EXTERNAL_DIFF", None)
     return subprocess.check_output(
         [
             "git",
@@ -2644,7 +2647,7 @@ def _canonical_git_diff(
             "--",
         ],
         cwd=cwd,
-        env=_offline_git_env() if offline else None,
+        env=diff_env,
         stderr=subprocess.PIPE,
     )
 
@@ -3042,10 +3045,12 @@ def _clear_verified_default_config(*, cwd: Path | None = None, mark_failed: bool
             pass
 
 
-def _materialize_online_diff_objects(default_ref: str) -> None:
+def _materialize_online_diff_objects(default_ref: str, *, declared_branch: str | None = None) -> None:
     """Materialize trees/blobs required for offline canonical diff verification in partial clones (#2137)."""
+    cwd = Path.cwd()
     head_res = subprocess.run(
-        ["git", "rev-parse", "--verify", "--quiet", "HEAD^{commit}"],
+        ["git", "-c", "protocol.allow=never", "rev-parse", "--verify", "--quiet", "HEAD^{commit}"],
+        env=_offline_git_env(),
         capture_output=True,
         text=True,
         timeout=10,
@@ -3056,9 +3061,22 @@ def _materialize_online_diff_objects(default_ref: str) -> None:
     head_oid = head_res.stdout.strip()
     if not re.fullmatch(r"[0-9a-f]{40}", head_oid):
         return
+    target_branch = (declared_branch or "").strip() or os.environ.get("CI_COMMIT_SOURCE_BRANCH", "").strip() or None
+    if target_branch is None:
+        sym_head = subprocess.run(
+            ["git", "-c", "protocol.allow=never", "symbolic-ref", "--quiet", "--short", "HEAD"],
+            env=_offline_git_env(),
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+        if sym_head.returncode == 0 and sym_head.stdout.strip():
+            target_branch = sym_head.stdout.strip()
     pairs: set[tuple[str, str]] = set()
     mb_head = subprocess.run(
-        ["git", "merge-base", default_ref, head_oid],
+        ["git", "-c", "protocol.allow=never", "merge-base", default_ref, head_oid],
+        env=_offline_git_env(),
         capture_output=True,
         text=True,
         timeout=10,
@@ -3067,23 +3085,36 @@ def _materialize_online_diff_objects(default_ref: str) -> None:
     if mb_head.returncode == 0 and re.fullmatch(r"[0-9a-f]{40}", mb_head.stdout.strip()):
         pairs.add((mb_head.stdout.strip(), head_oid))
     receipt_dir = Path(RECEIPT_DIR)
-    if receipt_dir.is_dir():
+    if target_branch is not None and receipt_dir.is_dir():
         for rec_file in sorted(receipt_dir.glob("*.json")):
             try:
                 rec = json.loads(rec_file.read_text(encoding="utf-8"))
             except (OSError, ValueError):
                 continue
-            if not isinstance(rec, dict) or rec.get("status") != "ran" or rec.get("scope") != "full":
+            if (
+                not isinstance(rec, dict)
+                or rec.get("branch") != target_branch
+                or rec.get("status") != "ran"
+                or rec.get("scope") != "full"
+            ):
                 continue
             art = rec.get("reviewed_artifact")
             if not isinstance(art, dict):
                 continue
             th = art.get("target_head")
             mb = art.get("merge_base")
-            if not (isinstance(th, str) and re.fullmatch(r"[0-9a-f]{40}", th)):
+            if not (
+                isinstance(th, str)
+                and re.fullmatch(r"[0-9a-f]{40}", th)
+                and isinstance(mb, str)
+                and re.fullmatch(r"[0-9a-f]{40}", mb)
+            ):
+                continue
+            if not (_git_commit_exists(cwd, th) and _git_commit_exists(cwd, mb)):
                 continue
             anc = subprocess.run(
-                ["git", "merge-base", "--is-ancestor", th, head_oid],
+                ["git", "-c", "protocol.allow=never", "merge-base", "--is-ancestor", th, head_oid],
+                env=_offline_git_env(),
                 capture_output=True,
                 text=True,
                 timeout=10,
@@ -3091,8 +3122,7 @@ def _materialize_online_diff_objects(default_ref: str) -> None:
             )
             if anc.returncode != 0:
                 continue
-            if isinstance(mb, str) and re.fullmatch(r"[0-9a-f]{40}", mb):
-                pairs.add((mb, th))
+            pairs.add((mb, th))
     for mb_oid, th_oid in sorted(pairs):
         tree_check = subprocess.run(
             ["git", "cat-file", "-e", f"{th_oid}^{{tree}}"],
@@ -3171,7 +3201,7 @@ def cmd_prepare_default_ref(args: argparse.Namespace) -> int:
                     f"tracking ref {default_ref} could not be synchronized to advertised tip {adv_oid}"
                 )
         if do_fetch:
-            _materialize_online_diff_objects(default_ref)
+            _materialize_online_diff_objects(default_ref, declared_branch=getattr(args, "branch", None))
         subprocess.run(
             ["git", "symbolic-ref", f"refs/remotes/{remote}/HEAD", default_ref],
             check=True,
@@ -3583,6 +3613,31 @@ def _plan_record_candidates(tip: str, issue: object) -> tuple[list[tuple[str, li
     return candidates, []
 
 
+_TRUSTED_PROMPT_START = (
+    "\n\nBefore inspecting the change, if repository execution is available, "
+    "execute exactly 'git rev-parse HEAD' as a separate shell tool call and retain its result."
+)
+_TRUSTED_PROMPT_END = "\n\nJudge the change against its approved scope:"
+
+
+def _has_trusted_delta_control_prompt(text: str) -> bool:
+    """Detect codex-review-run.sh's --since control block outside patch frames, --context, and --prior-findings."""
+    if text.startswith("diff --git "):
+        return False
+    without_frames = re.sub(
+        r"(?ms)^<(stdin|cpp-review-patch)>\n.*?^</\1>(?=\n|\Z)",
+        "",
+        text,
+    )
+    start = without_frames.rfind(_TRUSTED_PROMPT_START)
+    if start < 0:
+        return False
+    end = without_frames.find(_TRUSTED_PROMPT_END, start)
+    if end < 0:
+        return False
+    return "The diff on stdin holds only the fix commits since " in without_frames[start:end]
+
+
 def _artifact_binding(args: argparse.Namespace, evidence: dict, records: list[dict]) -> dict:
     if evidence.get("kind") == "gateway_log":
         return _gateway_artifact_binding(args, evidence, records)
@@ -3629,9 +3684,12 @@ def _artifact_binding(args: argparse.Namespace, evidence: dict, records: list[di
     records = records[start_index:report_index]
     binding["report_record"] = report_index + 1
 
-    def _collect_patch_frames(allow_any_raw_codex_diff: bool) -> list[tuple[int, int, bytes]]:
+    def _collect_patch_frames(allow_any_raw_codex_diff: bool) -> tuple[list[tuple[int, int, bytes]], bool]:
         found_frames: list[tuple[int, int, bytes]] = []
+        saw_trusted_delta_prompt = False
         for message_index, text in _review_inputs(records, evidence["runtime"]):
+            if _has_trusted_delta_control_prompt(text):
+                saw_trusted_delta_prompt = True
             input_frames: list[tuple[int, int, bytes]] = []
             raw = text.encode("utf-8", "surrogateescape") if evidence["runtime"] == "codex" else b""
             if raw and (
@@ -3654,7 +3712,7 @@ def _artifact_binding(args: argparse.Namespace, evidence: dict, records: list[di
             if len(input_frames) > 1:
                 raise EvidenceUnknown("competing captured patch frames within one review input")
             found_frames.extend(input_frames)
-        return found_frames
+        return found_frames, saw_trusted_delta_prompt
 
     if args.scope == "full":
         heads = [
@@ -3681,7 +3739,11 @@ def _artifact_binding(args: argparse.Namespace, evidence: dict, records: list[di
                 f"required review refuses scope=full on a delta (--since) review base "
                 f"(base_sha {binding['base_sha']} is not the default-branch merge-base)"
             )
-        full_frames = _collect_patch_frames(allow_any_raw_codex_diff=True)
+        full_frames, saw_trusted_delta_prompt = _collect_patch_frames(allow_any_raw_codex_diff=True)
+        if saw_trusted_delta_prompt:
+            raise EvidenceRefused(
+                "required review refuses scope=full on a delta (--since) review rollout"
+            )
         if full_frames:
             captured_full = max(full_frames, key=lambda frame: (frame[0], frame[1]))[2]
             if captured_full != patch:
@@ -3691,7 +3753,7 @@ def _artifact_binding(args: argparse.Namespace, evidence: dict, records: list[di
                 )
         binding["method"] = "runtime-head"
     else:
-        patches = _collect_patch_frames(allow_any_raw_codex_diff=False)
+        patches, _ = _collect_patch_frames(allow_any_raw_codex_diff=False)
         if not patches:
             raise EvidenceUnknown(
                 "missing captured reviewer patch: pass the exact canonical diff on stdin or in a "
@@ -6159,6 +6221,10 @@ def main(argv: list[str] | None = None) -> int:
         "--fetch",
         action="store_true",
         help="explicitly fetch the advertised default branch refspec (for detached/restricted CI checkouts)",
+    )
+    prep_def.add_argument(
+        "--branch",
+        help="target branch whose winning receipt diff objects should be materialized (#2137)",
     )
     prep_def.set_defaults(func=cmd_prepare_default_ref)
 

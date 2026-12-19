@@ -395,6 +395,8 @@ def validate_review_answer(answer: str) -> None:
 def _git_env() -> dict[str, str]:
     env = dict(os.environ)
     env["GIT_OPTIONAL_LOCKS"] = "0"
+    env.pop("GIT_DIFF_OPTS", None)
+    env.pop("GIT_EXTERNAL_DIFF", None)
     return env
 
 

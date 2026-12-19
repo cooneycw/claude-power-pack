@@ -305,6 +305,10 @@ def facts_receipt(tmp_dir: Path | None = None):
 
 @requires_git
 def test_offline_shape_validation_and_renderer_do_not_repeat_the_writer_fetch(tmp_path, monkeypatch):
+    from lib.disposable_git import isolated_git_environment
+
+    for git_var in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR"):
+        monkeypatch.delenv(git_var, raising=False)
     receipt = facts_receipt(tmp_path)
     facts_repo = tmp_path / "facts-repo"
     module = load()
@@ -318,7 +322,7 @@ def test_offline_shape_validation_and_renderer_do_not_repeat_the_writer_fetch(tm
     source = facts_repo / "pending.json"
     source.write_text(json.dumps(receipt))
     result = subprocess.run([sys.executable, str(SCRIPT), "render", "--required", "--receipt", str(source)],
-                            cwd=facts_repo, text=True, capture_output=True)
+                            cwd=facts_repo, env=isolated_git_environment(), text=True, capture_output=True)
     assert result.returncode == 0, result.stderr
     assert "write-time authenticated fetch required" in result.stdout
     assert "retained shape/digests only" in result.stdout
