@@ -1765,11 +1765,11 @@
         420
       ],
       "candidate": [
-        "26541e455d989822f8eee00294f4c67e7db525264bfd10765636b1279b8fd4c9",
+        "85fd975a38f28287c428863afeed15d7c08f3a43d86094c474595438004d07c7",
         420
       ],
-      "source_commit": "fff6f178bef8549e1cf83b8bbaff4d7efe04d4e1",
-      "reason": "Approved #2137 independent default-branch authority, archival default-branch compatibility, canonical diff inter-hunk/orderFile parity across counter-model-receipt.py and lib/claude_run.py, and offline enrolment promisor fence; checksum rows derive from the same Make build."
+      "source_commit": "cf0f276f372191d861921e7928c4c380b71268a6",
+      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, review input/tree binding, and default-branch authority verification."
     },
     "flow-auto/scripts/codex-child-env.sh": {
       "baseline": null,
@@ -1786,11 +1786,11 @@
         493
       ],
       "candidate": [
-        "d9c3cc3fc92d04c60473f14b50d861c6c6e2dca2ce6bea2242e5a62ccde25f32",
+        "b806580d74eb77a6386eaf78870c7854ba3e711d6dc4c2237bf48736a8520fb9",
         493
       ],
-      "source_commit": "fff6f178bef8549e1cf83b8bbaff4d7efe04d4e1",
-      "reason": "Approved #2137 independent default-branch authority, archival default-branch compatibility, canonical diff inter-hunk/orderFile parity across counter-model-receipt.py and lib/claude_run.py, and offline enrolment promisor fence; checksum rows derive from the same Make build."
+      "source_commit": "cf0f276f372191d861921e7928c4c380b71268a6",
+      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, review input/tree binding, and default-branch authority verification."
     },
     "flow-auto/scripts/codex-skill-sync.py": {
       "baseline": [
@@ -1819,11 +1819,11 @@
         493
       ],
       "candidate": [
-        "e6a4eaa2bf20762475134beb72dc813b34a3424c8ea88125621ee14f17b9b743",
+        "ca686b6c80c63256f6d52f187e5c249ce8a078c4b2d0173ea1f87d446f665383",
         493
       ],
-      "source_commit": "fff6f178bef8549e1cf83b8bbaff4d7efe04d4e1",
-      "reason": "Approved #2137 independent default-branch authority, archival default-branch compatibility, canonical diff inter-hunk/orderFile parity across counter-model-receipt.py and lib/claude_run.py, and offline enrolment promisor fence; checksum rows derive from the same Make build."
+      "source_commit": "cf0f276f372191d861921e7928c4c380b71268a6",
+      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, review input/tree binding, and default-branch authority verification."
     },
     "flow-auto/scripts/flow-driver-capability.sh": {
       "baseline": [
@@ -2020,11 +2020,11 @@
         420
       ],
       "candidate": [
-        "7cd6773bb1ef8b43551f037fab88202d9963c3234d9858eccce0b0478c5adaf8",
+        "3911e7377a33967a0f3a00f37ba533194d654421b8763990c94db4817b8bf73a",
         420
       ],
-      "source_commit": "fff6f178bef8549e1cf83b8bbaff4d7efe04d4e1",
-      "reason": "Approved #2137 independent default-branch authority, archival default-branch compatibility, canonical diff inter-hunk/orderFile parity across counter-model-receipt.py and lib/claude_run.py, and offline enrolment promisor fence; checksum rows derive from the same Make build."
+      "source_commit": "cf0f276f372191d861921e7928c4c380b71268a6",
+      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, review input/tree binding, and default-branch authority verification."
     },
     "flow-check/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -2041,11 +2041,11 @@
         493
       ],
       "candidate": [
-        "e6a4eaa2bf20762475134beb72dc813b34a3424c8ea88125621ee14f17b9b743",
+        "ca686b6c80c63256f6d52f187e5c249ce8a078c4b2d0173ea1f87d446f665383",
         493
       ],
-      "source_commit": "fff6f178bef8549e1cf83b8bbaff4d7efe04d4e1",
-      "reason": "Approved #2137 independent default-branch authority, archival default-branch compatibility, canonical diff inter-hunk/orderFile parity across counter-model-receipt.py and lib/claude_run.py, and offline enrolment promisor fence; checksum rows derive from the same Make build."
+      "source_commit": "cf0f276f372191d861921e7928c4c380b71268a6",
+      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, review input/tree binding, and default-branch authority verification."
     },
     "flow-check/scripts/flow-finish-gate.sh": {
       "baseline": [
@@ -2161,20 +2161,20 @@
     "flow-doctor/lib/claude_run.MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "f7f032e3aba309debda1c577b219ddd8739f9c14d35b38fed04058925882940a",
+        "f9f741cb8403ec0916b7fac027b80060a9856b2930276a8378b2e6285b8d5359",
         420
       ],
-      "source_commit": "fff6f178bef8549e1cf83b8bbaff4d7efe04d4e1",
-      "reason": "Approved #2137 independent default-branch authority, archival default-branch compatibility, canonical diff inter-hunk/orderFile parity across counter-model-receipt.py and lib/claude_run.py, and offline enrolment promisor fence; checksum rows derive from the same Make build."
+      "source_commit": "cf0f276f372191d861921e7928c4c380b71268a6",
+      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, review input/tree binding, and default-branch authority verification."
     },
     "flow-doctor/lib/claude_run.py": {
       "baseline": null,
       "candidate": [
-        "dfab06fa80b3f2c40d47ff972246376e2943afc8e73ed625dd9e20c030f48aab",
+        "8b74687d53270b6ba12869be47cb84c505ea90e5757a1535ae7b47b39fca6b7d",
         420
       ],
-      "source_commit": "fff6f178bef8549e1cf83b8bbaff4d7efe04d4e1",
-      "reason": "Approved #2137 independent default-branch authority, archival default-branch compatibility, canonical diff inter-hunk/orderFile parity across counter-model-receipt.py and lib/claude_run.py, and offline enrolment promisor fence; checksum rows derive from the same Make build."
+      "source_commit": "cf0f276f372191d861921e7928c4c380b71268a6",
+      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, review input/tree binding, and default-branch authority verification."
     },
     "flow-doctor/lib/copilot.py": {
       "baseline": null,
@@ -2275,11 +2275,11 @@
         420
       ],
       "candidate": [
-        "696c010b577b0c7fcaf567d23691fb9410f13e55c51722f71b39e48a9abbdd2c",
+        "e35a56ec7273689c8b00b82717474187c080fc559bc91139d8c43093c7268f6c",
         420
       ],
-      "source_commit": "fff6f178bef8549e1cf83b8bbaff4d7efe04d4e1",
-      "reason": "Approved #2137 independent default-branch authority, archival default-branch compatibility, canonical diff inter-hunk/orderFile parity across counter-model-receipt.py and lib/claude_run.py, and offline enrolment promisor fence; checksum rows derive from the same Make build."
+      "source_commit": "cf0f276f372191d861921e7928c4c380b71268a6",
+      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, review input/tree binding, and default-branch authority verification."
     },
     "flow-doctor/scripts/agy-run.py": {
       "baseline": null,
@@ -2311,11 +2311,11 @@
     "flow-doctor/scripts/counter-model-receipt.py": {
       "baseline": null,
       "candidate": [
-        "e6a4eaa2bf20762475134beb72dc813b34a3424c8ea88125621ee14f17b9b743",
+        "ca686b6c80c63256f6d52f187e5c249ce8a078c4b2d0173ea1f87d446f665383",
         493
       ],
-      "source_commit": "fff6f178bef8549e1cf83b8bbaff4d7efe04d4e1",
-      "reason": "Approved #2137 independent default-branch authority, archival default-branch compatibility, canonical diff inter-hunk/orderFile parity across counter-model-receipt.py and lib/claude_run.py, and offline enrolment promisor fence; checksum rows derive from the same Make build."
+      "source_commit": "cf0f276f372191d861921e7928c4c380b71268a6",
+      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, review input/tree binding, and default-branch authority verification."
     },
     "flow-doctor/scripts/flow-helpers-install.sh": {
       "baseline": [
@@ -2491,11 +2491,11 @@
         420
       ],
       "candidate": [
-        "447e21ee274dd34c901563524629e71082e344bd94cb1e7e8b362d539191f4bc",
+        "b4cc1b4f379a242541142ca0ae844301b0328fe821b8b70e34e489f61e3a7b09",
         420
       ],
-      "source_commit": "fff6f178bef8549e1cf83b8bbaff4d7efe04d4e1",
-      "reason": "Approved #2137 independent default-branch authority, archival default-branch compatibility, canonical diff inter-hunk/orderFile parity across counter-model-receipt.py and lib/claude_run.py, and offline enrolment promisor fence; checksum rows derive from the same Make build."
+      "source_commit": "cf0f276f372191d861921e7928c4c380b71268a6",
+      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, review input/tree binding, and default-branch authority verification."
     },
     "flow-finish/scripts/codex-skill-sync.py": {
       "baseline": [
@@ -2524,11 +2524,11 @@
         493
       ],
       "candidate": [
-        "e6a4eaa2bf20762475134beb72dc813b34a3424c8ea88125621ee14f17b9b743",
+        "ca686b6c80c63256f6d52f187e5c249ce8a078c4b2d0173ea1f87d446f665383",
         493
       ],
-      "source_commit": "fff6f178bef8549e1cf83b8bbaff4d7efe04d4e1",
-      "reason": "Approved #2137 independent default-branch authority, archival default-branch compatibility, canonical diff inter-hunk/orderFile parity across counter-model-receipt.py and lib/claude_run.py, and offline enrolment promisor fence; checksum rows derive from the same Make build."
+      "source_commit": "cf0f276f372191d861921e7928c4c380b71268a6",
+      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, review input/tree binding, and default-branch authority verification."
     },
     "flow-finish/scripts/flow-finish-gate.sh": {
       "baseline": [
@@ -2644,11 +2644,11 @@
         420
       ],
       "candidate": [
-        "ed2264c2942fd2a2e4ad7a3ee801ff8872566226ac61e6eafca0a7a2f27ebb65",
+        "0333fc4a535cfd8db456a6e5f51be78c7eed2559a69b689502a483a4f641a0aa",
         420
       ],
-      "source_commit": "fff6f178bef8549e1cf83b8bbaff4d7efe04d4e1",
-      "reason": "Approved #2137 independent default-branch authority, archival default-branch compatibility, canonical diff inter-hunk/orderFile parity across counter-model-receipt.py and lib/claude_run.py, and offline enrolment promisor fence; checksum rows derive from the same Make build."
+      "source_commit": "cf0f276f372191d861921e7928c4c380b71268a6",
+      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, review input/tree binding, and default-branch authority verification."
     },
     "flow-merge/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -2665,11 +2665,11 @@
         493
       ],
       "candidate": [
-        "e6a4eaa2bf20762475134beb72dc813b34a3424c8ea88125621ee14f17b9b743",
+        "ca686b6c80c63256f6d52f187e5c249ce8a078c4b2d0173ea1f87d446f665383",
         493
       ],
-      "source_commit": "fff6f178bef8549e1cf83b8bbaff4d7efe04d4e1",
-      "reason": "Approved #2137 independent default-branch authority, archival default-branch compatibility, canonical diff inter-hunk/orderFile parity across counter-model-receipt.py and lib/claude_run.py, and offline enrolment promisor fence; checksum rows derive from the same Make build."
+      "source_commit": "cf0f276f372191d861921e7928c4c380b71268a6",
+      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, review input/tree binding, and default-branch authority verification."
     },
     "flow-merge/scripts/flow-finish-gate.sh": {
       "baseline": [
@@ -2818,20 +2818,20 @@
     "flow-repair/lib/claude_run.MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "f7f032e3aba309debda1c577b219ddd8739f9c14d35b38fed04058925882940a",
+        "f9f741cb8403ec0916b7fac027b80060a9856b2930276a8378b2e6285b8d5359",
         420
       ],
-      "source_commit": "fff6f178bef8549e1cf83b8bbaff4d7efe04d4e1",
-      "reason": "Approved #2137 independent default-branch authority, archival default-branch compatibility, canonical diff inter-hunk/orderFile parity across counter-model-receipt.py and lib/claude_run.py, and offline enrolment promisor fence; checksum rows derive from the same Make build."
+      "source_commit": "cf0f276f372191d861921e7928c4c380b71268a6",
+      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, review input/tree binding, and default-branch authority verification."
     },
     "flow-repair/lib/claude_run.py": {
       "baseline": null,
       "candidate": [
-        "dfab06fa80b3f2c40d47ff972246376e2943afc8e73ed625dd9e20c030f48aab",
+        "8b74687d53270b6ba12869be47cb84c505ea90e5757a1535ae7b47b39fca6b7d",
         420
       ],
-      "source_commit": "fff6f178bef8549e1cf83b8bbaff4d7efe04d4e1",
-      "reason": "Approved #2137 independent default-branch authority, archival default-branch compatibility, canonical diff inter-hunk/orderFile parity across counter-model-receipt.py and lib/claude_run.py, and offline enrolment promisor fence; checksum rows derive from the same Make build."
+      "source_commit": "cf0f276f372191d861921e7928c4c380b71268a6",
+      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, review input/tree binding, and default-branch authority verification."
     },
     "flow-repair/lib/copilot.py": {
       "baseline": null,
@@ -2932,11 +2932,11 @@
         420
       ],
       "candidate": [
-        "fd5455cadbc55ba8e9f155d26b1cd6d4df61a07629389f4898b18e00462bb975",
+        "73d9131d3a7880d5e3f112b33bc190278d65d762ca110b06a0dc2430fd372a6c",
         420
       ],
-      "source_commit": "fff6f178bef8549e1cf83b8bbaff4d7efe04d4e1",
-      "reason": "Approved #2137 independent default-branch authority, archival default-branch compatibility, canonical diff inter-hunk/orderFile parity across counter-model-receipt.py and lib/claude_run.py, and offline enrolment promisor fence; checksum rows derive from the same Make build."
+      "source_commit": "cf0f276f372191d861921e7928c4c380b71268a6",
+      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, review input/tree binding, and default-branch authority verification."
     },
     "flow-repair/scripts/agy-run.py": {
       "baseline": null,
@@ -2986,11 +2986,11 @@
     "flow-repair/scripts/counter-model-receipt.py": {
       "baseline": null,
       "candidate": [
-        "e6a4eaa2bf20762475134beb72dc813b34a3424c8ea88125621ee14f17b9b743",
+        "ca686b6c80c63256f6d52f187e5c249ce8a078c4b2d0173ea1f87d446f665383",
         493
       ],
-      "source_commit": "fff6f178bef8549e1cf83b8bbaff4d7efe04d4e1",
-      "reason": "Approved #2137 independent default-branch authority, archival default-branch compatibility, canonical diff inter-hunk/orderFile parity across counter-model-receipt.py and lib/claude_run.py, and offline enrolment promisor fence; checksum rows derive from the same Make build."
+      "source_commit": "cf0f276f372191d861921e7928c4c380b71268a6",
+      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, review input/tree binding, and default-branch authority verification."
     },
     "flow-repair/scripts/flow-helpers-install.sh": {
       "baseline": [
@@ -3292,11 +3292,11 @@
         420
       ],
       "candidate": [
-        "e9587f1595580ed4be816408b0501af262a22f250716d0da0b099f6b7d10ce0e",
+        "3bdf5557c1d4781617c617be74fa589988cdeb11b8769cbf630398283bf5b478",
         420
       ],
-      "source_commit": "fff6f178bef8549e1cf83b8bbaff4d7efe04d4e1",
-      "reason": "Approved #2137 independent default-branch authority, archival default-branch compatibility, canonical diff inter-hunk/orderFile parity across counter-model-receipt.py and lib/claude_run.py, and offline enrolment promisor fence; checksum rows derive from the same Make build."
+      "source_commit": "cf0f276f372191d861921e7928c4c380b71268a6",
+      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, review input/tree binding, and default-branch authority verification."
     },
     "monthly-create/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -3310,11 +3310,11 @@
     "monthly-create/scripts/counter-model-receipt.py": {
       "baseline": null,
       "candidate": [
-        "e6a4eaa2bf20762475134beb72dc813b34a3424c8ea88125621ee14f17b9b743",
+        "ca686b6c80c63256f6d52f187e5c249ce8a078c4b2d0173ea1f87d446f665383",
         493
       ],
-      "source_commit": "fff6f178bef8549e1cf83b8bbaff4d7efe04d4e1",
-      "reason": "Approved #2137 independent default-branch authority, archival default-branch compatibility, canonical diff inter-hunk/orderFile parity across counter-model-receipt.py and lib/claude_run.py, and offline enrolment promisor fence; checksum rows derive from the same Make build."
+      "source_commit": "cf0f276f372191d861921e7928c4c380b71268a6",
+      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, review input/tree binding, and default-branch authority verification."
     },
     "monthly-create/scripts/review-yield-report.py": {
       "baseline": [
