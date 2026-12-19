@@ -5004,6 +5004,7 @@ def _add_real_control_fixture(
     (ctl / "cases" / "bad" / "tests").mkdir(parents=True, exist_ok=True)
     (ctl / "cases" / "good" / "tests").mkdir(parents=True, exist_ok=True)
     (ctl / "cases" / "bad" / "tests" / "BAD").write_text("x", encoding="utf-8")
+    (ctl / "cases" / "good" / "tests" / ".keep").write_text("", encoding="utf-8")
     (ctl / "anchors").mkdir(exist_ok=True)
     anchor = ctl / "anchors" / f"deadbee-{ctrl_name}.py"
     anchor.write_text(
@@ -5368,7 +5369,7 @@ def test_dangling_receipt_dir_symlink_fails_closed_in_bare_and_enrolment_only(tm
 
 def _check_driver_pre_review_contract(text: str, review_marker: str, label: str, *, require_post_bare: bool) -> None:
     step5 = text.split("### Step 5:", 1)[1]
-    pre_m = re.search(r"```bash\n[^\n`]*flow-finish-gate\.sh --pre-review[^\n`]*\n```", step5)
+    pre_m = re.search(r"```bash\n[^\n`]*flow-finish-gate\.sh --pre-review[^\n`]*\n[ \t]*```", step5)
     assert pre_m is not None, f"{label}: missing fenced flow-finish-gate.sh --pre-review block"
     rev_idx = step5.index(review_marker)
     assert pre_m.start() < rev_idx, f"{label}: --pre-review must appear before {review_marker!r}"
