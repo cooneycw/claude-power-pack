@@ -5139,6 +5139,8 @@ def test_dangling_receipt_dir_symlink_fails_closed_in_bare_and_enrolment_only(tm
 
 
 def test_auto_command_docs_require_pre_review_before_counter_model_review() -> None:
+    from lib.antigravity_skills import Revision, build
+
     for rel, review_marker in (
         (".claude/commands/flow/auto.md", "codex-review-run.sh --base"),
         (".claude/commands/codex/auto.md", "git rev-parse HEAD"),
@@ -5146,11 +5148,17 @@ def test_auto_command_docs_require_pre_review_before_counter_model_review() -> N
         (".claude/commands/gemma/auto.md", "git rev-parse HEAD"),
         (".claude/commands/copilot/auto.md", "git rev-parse HEAD"),
         (".claude/commands/agy/auto.md", "counter-model-receipt.py review-tree"),
-        ("antigravity/skills/flow-auto/SKILL.md", "codex-review-run.sh --base"),
     ):
         text = (ROOT / rel).read_text(encoding="utf-8")
         step5 = text.split("### Step 5:", 1)[1]
         pre_idx = step5.index("flow-finish-gate.sh --pre-review")
         rev_idx = step5.index(review_marker)
         assert pre_idx < rev_idx, f"{rel}: --pre-review must appear before {review_marker!r}"
+
+    head_sha = subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
+    built = build(Revision(head_sha, ROOT))
+    flow_auto = next(pkg for pkg in built.packages if pkg.name == "flow-auto")
+    agy_text = flow_auto.members["SKILL.md"].content.decode("utf-8")
+    agy_step5 = agy_text.split("### Step 5:", 1)[1]
+    assert agy_step5.index("flow-finish-gate.sh --pre-review") < agy_step5.index("codex-review-run.sh --base")
 
