@@ -2151,9 +2151,13 @@ def test_flow_pass5_issue_state_pushed_head_pr_identity_safe_data_and_cleanup_gu
     )
     (fake_bin / "gh").chmod(0o755)
     base_env = {
-        **isolated_git_environment(),
+        **{
+            k: v for k, v in isolated_git_environment().items()
+            if k not in ("FLOW_STATE_FILE", "WT_PATH", "BRANCH", "GH_REPO", "PIN_SHA", "UNPINNED_MERGE")
+        },
         "HOME": str(fake_home),
         "PATH": f"{fake_bin}:{os.environ.get('PATH', '')}",
+        "FLOW_STATE_FILE": str(tmp_path / "p5-default-state" / "flow.json"),
         "WT_PATH": str(wt_special),
         "EXPECT_BRANCH": dollar_branch,
         "EXPECT_OID": head_sha,
@@ -3108,11 +3112,12 @@ def test_flow_pass7_unicode_resolver_two_issue_stale_sync_guards_non_issue_and_l
             assert "CODEX_AVAILABLE=" in rb.stdout
     logged_h7 = guard_log.read_text(encoding="utf-8").splitlines()
     assert len(logged_h7) == 7 and all(f"|{wt99.resolve()}|" in ln for ln in logged_h7), logged_h7
-    # H3: Shell metacharacters in ISSUE_TITLE survive verbatim without shell expansion!
+    # H3: Review context uses trusted issue number only (no untrusted GitHub issue title in Codex prompt!).
     assert any(
         "codex-review-run.sh|" in ln
         and "--base origin/master" in ln
-        and "Fix $(echo NO_EXEC) `nope` $HOME" in ln
+        and "--context issue #99" in ln
+        and "NO_EXEC" not in ln
         for ln in logged_h7
     ), logged_h7
     staged = git(wt99, "diff", "--cached", "--name-only").decode().splitlines()
@@ -3274,7 +3279,21 @@ def test_flow_pass7_unicode_resolver_two_issue_stale_sync_guards_non_issue_and_l
         env={**env_p7, "WT_PATH": str(feat_wt)}, capture_output=True, text=True, check=False,
     )
     assert r_sa.returncode == 0 and "BRANCH=feature/login" in r_sa.stdout, r_sa.stdout + r_sa.stderr
-    assert json.loads(p7_state.read_text(encoding="utf-8"))["worktree_path"] == str(feat_wt)
+    assert json.loads(p7_state.read_text(encoding="utf-8"))["worktree_path"] == str(feat_wt.resolve())
+
+    # Pass 10 H1: consumer file named <literal-CM_RECEIPT-from-1a> MUST NEVER execute!
+    parse_f = next(b for b in auto_fences if 'parse /path/to/transcript.md' in b)
+    assert '<literal-CM_RECEIPT-from-1a>' not in parse_f
+
+    # Pass 10 H3: fresh standalone flow-finish Step 1 -> Step 3 status works from empty home without WT_PATH!
+    fresh_state = tmp_path / "fresh-sa-state" / "flow.json"
+    env_fresh_sa = {**base_env, "HOME": str(fake_home), "FLOW_STATE_FILE": str(fresh_state)}
+    r_fsa1 = subprocess.run(["bash", "-euo", "pipefail", "-c", finish_step1], cwd=feat_wt, env=env_fresh_sa,
+                            capture_output=True, text=True, check=False)
+    assert r_fsa1.returncode == 0 and fresh_state.is_file(), r_fsa1.stdout + r_fsa1.stderr
+    r_fsa3 = subprocess.run(["bash", "-euo", "pipefail", "-c", finish_status_blk], cwd=repo, env=env_fresh_sa,
+                            capture_output=True, text=True, check=False)
+    assert r_fsa3.returncode == 0, r_fsa3.stdout + r_fsa3.stderr
 
 
 
