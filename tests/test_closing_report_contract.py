@@ -384,11 +384,13 @@ def test_every_known_surface_orders_todo_before_plain_language(surface: Path) ->
 def routes_fix_capture(text: str) -> bool:
     """The instruction belongs at PR creation, before any existing-PR branch."""
     link = "[Fix PR capture](../../../docs/agents/closing-report-contract.md)"
-    for step in re.split(r"^### ", text, flags=re.M):
-        create = re.search(r"^(?:[ \t]*gh pr create |1\. Push .*?`gh pr create`)", step, re.M)
-        if create and link in step[:create.start()]:
-            return True
-    return False
+    # Standalone finish decides between update and create in the preceding step.
+    create = re.search(r"^(?:[ \t]*gh pr create |1\. Push .*?`gh pr create`)", text, re.M)
+    if not create:
+        return False
+    before = text[:create.start()].split("EXISTING_PR=$(gh pr list", 1)[0]
+    return link in before.rsplit("\n### ", 1)[-1]
+
 
 
 @pytest.mark.parametrize("surface", [p for p in CANDIDATES if p.name != "merge.md"], ids=str)

@@ -429,6 +429,8 @@ git push -u origin "$BRANCH"
 
 ### Step 5: Check for Existing PR
 
+Follow [Fix PR capture](../../../docs/agents/closing-report-contract.md).
+
 ```bash
 EXISTING_PR=$(gh pr list --head "$BRANCH" --json number,url --jq '.[0]' 2>/dev/null)
 ```
@@ -437,8 +439,6 @@ EXISTING_PR=$(gh pr list --head "$BRANCH" --json number,url --jq '.[0]' 2>/dev/n
 - If no PR exists, proceed to create one.
 
 ### Step 6: Create PR
-
-Follow [Fix PR capture](../../../docs/agents/closing-report-contract.md).
 
 ```bash
 gh pr create \

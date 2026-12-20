@@ -170,41 +170,46 @@ a fresh file, preserving its exact text (`gh pr view` with
 `--json body --template '{{.body}}'`). Check it against the intended
 answers before making that file `BODY`. Append `--provenance-file "$BODY"`
 to the normal `flow-plan-record.py finish` invocation.
-Only `FLOW_PROVENANCE: valid` confirms spelling. Correct invalid input and
+Check for `FLOW_PROVENANCE: valid` separately from the overall exit. Correct invalid input and
 recheck the published revision. Report missing, invalid or unknown evidence
-without blocking delivery or relaxing any other finish check. Standalone
-finish without a plan can compare both values directly with the lists above.
-Disclose that manual check. Never publish unverified answers.
+without blocking delivery or relaxing any other finish check. If the
+validator ran, proceed to publication only on its valid verdict. Standalone
+finish without a plan uses the publication check below directly.
 
-The report reads the closing issue's body and comments. After validation,
-the parent running the flow posts just the pair once, with authorization
-to comment. Set `REPO` (owner/name), `PR` and `ISSUE` (numbers) from the
-run and use the same validated `BODY`. Keep that file unchanged. Skip
+The report reads the closing issue's body and comments. When authorized
+to comment, the parent running the flow posts just the pair once. Set
+`REPO` (owner/name), `PR` and `ISSUE` (numbers) from the run. Use the
+unchanged published `BODY` and set `CONTRACT` to this file
+in the installed CPP package or checkout (the bundled
+`docs/agents/closing-report-contract.md` for Codex). Skip
 ambiguous attribution, including multiple defects. Report any read,
 conflict or write failure as unresolved.
 Recheck before retrying. Leave historical PRs and issues alone.
 
 ```bash
-python3 - "$REPO" "$PR" "$ISSUE" "$BODY" <<'PY'
+python3 - "$REPO" "$PR" "$ISSUE" "$BODY" "$CONTRACT" <<'PY'
 import json
 import pathlib
 import re
 import subprocess
 import sys
 
-repo, pr, issue, path = sys.argv[1:]
+repo, pr, issue, path, contract = sys.argv[1:]
 
 def read(*args):
     return json.loads(subprocess.check_output(["gh", *args]))
 
+def normalized(text):
+    return text.replace("\r\n", "\n").replace("\r", "\n")
+
 def fields(text):
-    text = text.replace("\r\n", "\n").replace("\r", "\n")
+    text = normalized(text)
     return [set(re.findall(rf"^{label}:[ \t]*([^\n]*)", text, re.M))
             for label in ("Origin", "Missed because")]
 
 published = read("pr", "view", pr, "--repo", repo, "--json", "body,closingIssuesReferences")
 body = pathlib.Path(path).read_text(encoding="utf-8")
-if published["body"].replace("\r\n", "\n") != body:
+if normalized(published["body"]) != body:
     sys.exit("PR changed - revalidate the published body")
 refs = published["closingIssuesReferences"]
 if len(refs) != 1:
@@ -215,12 +220,28 @@ if str(refs[0]["number"]) != issue or f'{target["owner"]["login"]}/{target["name
 pair = fields(body)
 if any(len(values) != 1 or "" in values for values in pair):
     sys.exit("Missing or conflicting fix answers")
+source = pathlib.Path(contract).read_text(encoding="utf-8")
+for values, marker in zip(pair, ("defect-origin-answers", "defect-missed-answers")):
+    start, end = f"<!-- {marker} -->", f"<!-- /{marker} -->"
+    if source.count(start) != 1 or source.count(end) != 1 or source.index(start) >= source.index(end):
+        sys.exit("Canonical contract unavailable")
+    block = source.split(start)[1].split(end)[0]
+    answers = re.findall(r"^- `([^`]+)`", block, re.M)
+    patterns = [re.escape(a).replace(re.escape("<number>"), r"[1-9][0-9]*")
+                .replace(re.escape("<what was tried>"), r"\S.*") for a in answers]
+    if not any(re.fullmatch(pattern, next(iter(values))) for pattern in patterns):
+        sys.exit("Noncanonical fix answer")
 endpoint = f"repos/{repo}/issues/{issue}"
 existing = read("api", endpoint)["body"]
 pages = read("api", "--paginate", "--slurp", endpoint + "/comments")
 if not isinstance(pages, list) or not pages or not all(isinstance(page, list) for page in pages):
     sys.exit("Issue comments unavailable")
-comments = [row["body"] for page in pages for row in page]
+comments = []
+for page in pages:
+    for row in page:
+        if not isinstance(row, dict) or not isinstance(row.get("body"), str):
+            sys.exit("Issue comments unavailable")
+        comments.append(row["body"])
 seen = fields("\n".join(["" if existing is None else existing, *comments]))
 if seen == pair:
     print("Fix answers already recorded")
