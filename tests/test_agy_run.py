@@ -2733,8 +2733,13 @@ def test_agy_auto_step5_receipt_block_succeeds_and_fails_closed_against_real_hel
     auto_doc = (ROOT / ".claude" / "commands" / "agy" / "auto.md").read_text(encoding="utf-8")
     step5 = auto_doc[auto_doc.index("### Step 5:"):auto_doc.index("### Step 6:")]
     blocks = re.findall(r"```bash\n(.*?)```", step5, re.DOTALL)
-    assert len(blocks) >= 3, "precondition: Step 5 must contain before, after, and write blocks"
-    before_block, after_block, write_block = blocks[0], blocks[1], blocks[2]
+    before_matches = [b for b in blocks if '--output "$RT_DIR/before.json"' in b]
+    after_matches = [b for b in blocks if '--output "$RT_DIR/after.json"' in b]
+    write_matches = [b for b in blocks if "counter-model-receipt.py write" in b]
+    assert len(before_matches) == 1, "Step 5 must contain one unique review-tree before block"
+    assert len(after_matches) == 1, "Step 5 must contain one unique review-tree after block"
+    assert len(write_matches) == 1, "Step 5 must contain one unique receipt write block"
+    before_block, after_block, write_block = before_matches[0], after_matches[0], write_matches[0]
 
     # Set up disposable git repo + fake HOME with symlinked counter-model-receipt.py
     drepo = tmp_path / "repo"

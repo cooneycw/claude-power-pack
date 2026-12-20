@@ -303,6 +303,7 @@ COORDINATION_ORIGINAL_ARGS=("$@")
 PLAN="finish"
 MODE="gate"
 PRE_REVIEW=0
+NON_FINISH_PLAN_GIVEN=0
 CHECK_SUMMARY_GIVEN=0
 ENROLMENT_GIVEN=0
 EVIDENCE_SKILL=""
@@ -322,9 +323,14 @@ while [[ $# -gt 0 ]]; do
         --plan)
             gate_arg_value "$1" "$#" "${2-}"
             PLAN="$GATE_VALUE"
+            [[ "$PLAN" != "finish" ]] && NON_FINISH_PLAN_GIVEN=1
             shift 2
             ;;
-        --plan=*) PLAN="${1#--plan=}"; shift ;;
+        --plan=*)
+            PLAN="${1#--plan=}"
+            [[ "$PLAN" != "finish" ]] && NON_FINISH_PLAN_GIVEN=1
+            shift
+            ;;
         # The skill whose run this is, for the durable execution record (issue
         # #1366). Exported to the runner as CPP_EXECUTION_EVIDENCE - an env var,
         # so a runner that predates #1366 ignores it rather than failing.
@@ -374,7 +380,7 @@ if [[ "$CM_BRANCH_GIVEN" -eq 1 && "$MODE" != "enrolment" ]]; then
     gate_exit usage
 fi
 if [[ "$PRE_REVIEW" -eq 1 ]]; then
-    if [[ "$CHECK_SUMMARY_GIVEN" -eq 1 || "$ENROLMENT_GIVEN" -eq 1 || "$CM_BRANCH_GIVEN" -eq 1 || "$PLAN" != "finish" ]]; then
+    if [[ "$CHECK_SUMMARY_GIVEN" -eq 1 || "$ENROLMENT_GIVEN" -eq 1 || "$CM_BRANCH_GIVEN" -eq 1 || "$NON_FINISH_PLAN_GIVEN" -eq 1 || "$PLAN" != "finish" ]]; then
         echo "flow-finish-gate: --pre-review cannot be combined with --enrolment-only, --check-summary, --branch, or a non-finish --plan" >&2
         gate_exit usage
     fi

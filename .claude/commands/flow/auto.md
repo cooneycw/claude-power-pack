@@ -637,19 +637,21 @@ is written voids it. Pick up a moved base with `git merge`.
    CM_RECEIPT=~/.claude/scripts/counter-model-receipt.py
    ```
 
-   **Before review, commit a checkpoint (schema 5) and run pre-review gates (#2146).**
-   Commit owned changes (push first if gate needs pushed head, #1706; refresh
-   stale `prepare-default-ref --fetch` if `origin` exists). Before Pass 1 and
-   code-fix re-reviews (skip plan-record-only edits, #1862):
+   **Pre-review checkpoint (schema 5) and gates (#2146).** Commit owned changes
+   (push first if gate needs pushed head, #1706; refresh
+   `prepare-default-ref --fetch` if stale). Before Pass 1 and code-fix
+   re-reviews (skip plan-record-only edits, #1862):
 
    ```bash
    ~/.claude/scripts/flow-finish-gate.sh --pre-review
    ```
 
-   Proceed on `ok`/`warn` (warn-and-proceed on `skipped`/exit 4 if no gates);
-   on `fail` or with no `FLOW_FINISH_GATE:` verdict line, the gate did not run:
-   **STOP**. See [counter-model evidence](../../../docs/agents/counter-model-evidence.md).
-   `CODEX_REVIEW: blocked` or missing binding: fix and retry, never skip.
+   Require one anchored `FLOW_FINISH_GATE:` verdict matching exit (`ok`/0,
+   `warn`/3; warn-and-proceed on `skipped`/4 if no gates). On `fail`/1, exit
+   mismatch, conflicting/interrupted output, or no `FLOW_FINISH_GATE:` verdict
+   line (gate did not run): **STOP**.
+   [Counter-model evidence](../../../docs/agents/counter-model-evidence.md);
+   `CODEX_REVIEW: blocked`: fix and retry, never skip.
 
    **CPP qualification (#1958):** Codex qualifies once. Before alternate
    reviewers, run `~/.claude/scripts/codex-review-run.sh --qualify-only`.

@@ -37,7 +37,7 @@ Present a concise plan listing:
 
 ### Step 3: Approve (Non-Skippable Stop)
 
-**STOP for explicit operator approval before writing code.** No bypass (`#784`): refuse `--yes`/`--auto-approve` as non-skippable.
+**STOP for explicit operator approval before writing code.** Approval cannot be skipped (`#784`): refuse `--yes`/`--auto-approve`.
 
 Stamp baseline before editing:
 
@@ -60,7 +60,7 @@ Fail closed if any gate, review-tree, receipt, validation, or enrolment check fa
    ```bash
    cd -- "<WORKTREE>" && ~/.claude/scripts/flow-finish-gate.sh --pre-review
    ```
-   Proceed on `ok`/`warn` (warn-and-proceed on `skipped`/exit 4 if no gates); on `fail` or with no `FLOW_FINISH_GATE:` verdict line, the gate did not run: **STOP**.
+   Require one anchored `FLOW_FINISH_GATE:` verdict line matching exit (`ok`/0, `warn`/3; warn-and-proceed on `skipped`/4 if no gates). On `fail`/1, exit mismatch, conflicting/interrupted output, or no `FLOW_FINISH_GATE:` verdict line (gate did not run): **STOP**.
 1. **Snapshot review tree before independent review (in worktree):**
    ```bash
    GIT_DIR="$(git rev-parse --git-dir)" || exit 1
