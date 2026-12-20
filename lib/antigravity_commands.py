@@ -2942,7 +2942,9 @@ from the actual working directory. Check `FLOW_WAVE_DRIVER=agy`,
 `FLOW_WAVE_AGY_CONVERSATION` and the opaque `agy:<conversation-id>` against
 this session. The registry resolves the long-lived `agy` ancestor PID.
 Unknown liveness, conflicting identity or refusal needs investigation before
-dispatch. Never claim another role or force takeover on a guess.
+dispatch. Never claim another role or force takeover on a guess. Verify
+worktree claims independently before assigning work. Sibling AGY sessions
+can share a PID, so the roster can miss an unregistered sibling's claim.
 
 Registration can occur in either order. Look up the other role. Use the
 mailbox blocks below for a hello when present and answer pending hellos on
@@ -2952,6 +2954,24 @@ only an independently observed transport address. The mailbox's writer label
 and the registry's bootstrap address are not proof of the sender's identity.
 Investigate mismatches. If identity cannot be reconciled, escalate before work.
 """
+
+
+def _wave_watch(*, worker: bool) -> str:
+    # The shared helper allows a second peek when it sees only non-Claude
+    # ancestry on a mixed host. Count watchers independently of wakeability.
+    role = '"${ROLE:?}"' if worker else "orchestrator"
+    watch = f'{_WAVE_ENV} ~/.claude/scripts/flow-wave-mailbox.sh watch --role {role} --wave "${{WAVE:?}}"'
+    return f"""```bash
+# AGY: watch
+: "${{ANTIGRAVITY_CONVERSATION_ID:?run inside the assigned AGY conversation}}"
+status="$({watch} --status)" || exit 1
+count="$(printf '%s\\n' "$status" | grep '^FLOW_MAILBOX_WATCHER_COUNT=')" || exit 1
+case "$count" in
+  FLOW_MAILBOX_WATCHER_COUNT=0) ;;
+  *) printf '%s\\n' "$count" >&2; exit 4 ;;
+esac
+exec {watch} --peek --timeout 60 --interval 1
+```"""
 
 
 def _wave_mailbox(*, worker: bool) -> str:
@@ -2967,7 +2987,12 @@ Arm this session's one-shot `watch --peek` before standing by. Use AGY
 for this 60-second watch. Keep the task attached to this session. Handle a
 synchronous result exactly like a completion notification. No trailing `&`.
 
-{_wave_block("watch", f'mailbox.sh watch --role {role} --wave "$WAVE" --peek --timeout 60 --interval 1')}
+On a `send_message` or user wake, check `manage_task` (`Action: "list"`)
+**before** launching a watch. Keep any active listener for this wave and role.
+Serialize launches. A mixed host can allow duplicate peeks when it sees no
+Claude ancestor. The block checks `watch --status` and arms only at zero.
+
+{_wave_watch(worker=worker)}
 
 On mail, read again with `read --peek`. A plain read acknowledges immediately.
 Check the wave, role, issue, assignment ID and generation against the current
@@ -2981,11 +3006,11 @@ it with another peek before acknowledging. Preserve pending work separately.
 
 {_wave_block("ack", f'mailbox.sh ack --role {role} --wave "$WAVE"{sender} --revs "$REVS"')}
 
-Require `FLOW_MAILBOX: acked`. Immediately re-arm after draining the observed
-boxes, before doing the work. On timeout, re-arm immediately without ack.
-On duplicate, inspect `watch --status` and the existing task before retrying.
-If native mail races a running watch, keep a single active listener. On failure
-or lost notification, check unread mail and restore the watch before going idle.
+Require `FLOW_MAILBOX: acked`. When the watch itself completes, immediately
+re-arm after draining the observed boxes, before doing the work. On its timeout,
+re-arm immediately without ack. On exit 4, unknown count or failure, reconcile
+the task list, watcher status and unread mail before retrying. Restore a
+confirmed listener before going idle.
 Never treat a heartbeat, `wake=agy-watch`, or a task timeout as receipt.
 
 Write each outgoing message to a private absolute `BODY_FILE`. Include assignment
@@ -3041,6 +3066,10 @@ _WORKER_REGISTER = (
     'registry.sh register "$ROLE" --wave "$WAVE" --repo "$TARGET_REPO" '
     '--driver agy --issue "$ISSUE" --files "$FILES"'
 )
+_WORKER_RESET = (
+    'registry.sh register "$ROLE" --wave "$WAVE" --repo "$TARGET_REPO" '
+    '--driver agy --issue "" --files "" --clear-pr'
+)
 _WAVE_POLICY = (
     'registry.sh policy set --wave "$WAVE" --repo "$TARGET_REPO" --driver agy '
     '--authority implement --authority-model orchestrator-only --gate "flow-auto Step 3 ELI5, no bypass" '
@@ -3067,6 +3096,23 @@ out-of-repository worktree. Preserve any active PR observation on a move
 with `--pr`, `--base` and `--diff` or explicitly clear it when authorized.
 
 {_wave_block("register", _WORKER_REGISTER)}
+
+To record or restate the observation, use this registration instead. Supply the
+PR number `PR`, base revision `BASE` and diff identity `DIFF` measured together.
+
+{_wave_block("observe PR", _WORKER_REGISTER + ' --pr "$PR" --base "$BASE" --diff "$DIFF"')}
+
+Between issues, reconcile the prior assignment, PR and terminal receipt with
+the orchestrator. Only when authorized to withdraw that work, return to the
+shared projects parent and reset to standby **without releasing the role**.
+Explicit empty values clear the issue and lane. `--clear-pr` withdraws the
+observation. Avoid blanket `--allow-work-reset`, which consents to resetting
+omitted components on a move. Stop on refusal and reconcile before retrying.
+
+{_wave_block("reset", _WORKER_RESET)}
+
+After `/compact`, reload the policy and new grant. Use the full assignment
+registration in the next worktree and verify the same conversation identity.
 
 {_wave_block("look up orchestrator", 'registry.sh get orchestrator --wave "$WAVE"')}
 
@@ -3188,6 +3234,46 @@ _WAVE_SECTIONS = {
 }
 
 
+_RESIDUAL_COMMANDS = {
+    "record": (
+        '--root-issue "${ROOT_ISSUE:?}" --source-issue "${SOURCE_ISSUE:?}" '
+        '--classification "${CLASSIFICATION:?}" --consequence "${CONSEQUENCE:?}" '
+        '--evidence "${EVIDENCE:?}" --generation "${GENERATION:?}"'
+    ),
+    "close": '--at-commit "${FINAL_SHA:?}"',
+    "promote": '--candidate-id "${CANDIDATE_ID:?}" --approved-by "${HUMAN_IDENTITY:?}"',
+    "metrics": '--seed-count "${SEED_COUNT:?}"',
+}
+
+
+def _wave_residuals(text: str) -> str:
+    # The standard host install need not include this helper. Resolve afresh
+    # per block and never trust an inherited CPP_DIR or a consumer's scripts/.
+    for verb, args in _RESIDUAL_COMMANDS.items():
+        source = rf"^```bash\nscripts/flow-wave-residuals\.py {verb} --wave <WAVE>[^`]*^```$"
+        block = f"""```bash
+helper="$HOME/.claude/scripts/flow-wave-residuals.py"
+if [ ! -f "$helper" ]; then
+{_CPP_RUNTIME_VERIFY_LOOP}
+  if [ -z "$CPP_DIR" ] || [ ! -f "$CPP_DIR/scripts/flow-wave-residuals.py" ]; then
+    echo "Missing trusted flow-wave-residuals.py" >&2
+    exit 1
+  fi
+  helper="$CPP_DIR/scripts/flow-wave-residuals.py"
+fi
+{_WAVE_ENV} python3 -I "$helper" {verb} --wave "${{WAVE:?}}" {args}
+```"""
+        if verb == "record":
+            block += ('\n\nFor duplicates append `--dedupe-of "$CANDIDATE_ID"`. '
+                      'Append `--source-link "$SOURCE_LINK"` once per additional source.')
+        text, count = re.subn(source, lambda _: block, text, flags=re.M)
+        if count != 1:
+            raise AdapterError(f"flow-wave residual {verb} anchor missing or ambiguous", exit_code=4)
+    if re.search(r"(?<![\w/])(?:\./)?scripts/flow-wave-residuals\.py", text):
+        raise AdapterError("flow-wave unadapted residual helper", exit_code=4)
+    return text
+
+
 def _adapt_wave(name: str, text: str) -> str:
     for start, end, replacement in _WAVE_SECTIONS[name]:
         if text.count(start) != 1 or text.count(end) != 1 or text.index(start) >= text.index(end):
@@ -3197,9 +3283,12 @@ def _adapt_wave(name: str, text: str) -> str:
     text = re.sub(r"(?m)^( *)(?=(?:python3 )?~/.claude/scripts/flow-)", rf"\1{_WAVE_ENV} ", text)
     if name == "flow-register":
         text = text.replace("`wave.md`", "`flow-wave`")
+    else:
+        text = _wave_residuals(text)
     remaining = detect(text.replace(_WAVE_ENV, "").replace("--subagents", ""))
-    if remaining or "--consume" in text:
-        raise AdapterError(f"{name} unsupported wave instructions after adaptation: {sorted(remaining)}",
+    bad = sorted(remaining) + (["--consume"] if "--consume" in text else [])
+    if bad:
+        raise AdapterError(f"{name} unsupported wave instructions after adaptation: {bad}",
                            exit_code=1, state=State.UNMANAGED)
     return text
 

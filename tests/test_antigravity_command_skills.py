@@ -1,4 +1,5 @@
 """Command-derived AGY skills (#2056): inventory, construct policy, rewrites, install."""
+import json
 import re
 import shutil
 import subprocess
@@ -439,6 +440,7 @@ def test_generated_wave_skills_cover_both_modes_and_remove_claude_instructions()
         for token in ("--driver agy", "ANTIGRAVITY_CONVERSATION_ID", "agy:<", "agy-passive",
                       "run_command", "WaitMsBeforeAsync", "NotificationTimeoutSeconds",
                       "send_message", 'Recipient: "<conversation-id>"', "/compact", "re-arm",
+                      "manage_task", 'Action: "list"', "watch --status", "FLOW_MAILBOX_WATCHER_COUNT=0",
                       "lane-check", "GATE: GO #N", "LANE: GRANT", "MERGE: AUTHORIZED #N", "LEDGER",
                       "flow-wave-lexicon.sh", "--merge-authority", "Step 3"):
             assert token in body, (key, token)
@@ -475,18 +477,35 @@ def test_wave_bounds_reject_extra_occurrences_descriptions_and_anchor_drift(key)
         with pytest.raises(AdapterError, match="anchor"):
             commands._adapt_agy_package(replace(pkg, members={"SKILL.md": replace(member, content=changed.encode())}))
 
+    for token, reason in (("TodoWrite", "claude-tool-name"), ("--consume", "--consume")):
+        with pytest.raises(AdapterError, match=reason) as error:
+            commands._adapt_wave(commands.skill_name(key), raw + "\n" + token)
+        assert error.value.exit_code == 1
 
-@pytest.mark.skipif(not (shutil.which("bash") and shutil.which("jq") and shutil.which("flock")),
-                    reason="wave helpers need bash, jq and flock")
-def test_generated_wave_shells_register_exchange_rule_and_release(tmp_path):
-    """Run each generated block in a fresh shell, with real helpers and disposable state."""
+
+def test_wave_residual_anchors_refuse_drift():
+    raw = (ROOT / ".claude/commands/flow/wave.md").read_text()
+    command = "scripts/flow-wave-residuals.py metrics"
+    assert raw.count(command) == 1
+    with pytest.raises(AdapterError, match="metrics anchor"):
+        commands._adapt_wave("flow-wave", raw.replace(command, command + " --new-flag"))
+    with pytest.raises(AdapterError, match="unadapted residual"):
+        commands._adapt_wave("flow-wave", raw + "\n```bash\nscripts/flow-wave-residuals.py extra\n```")
+
+
+@pytest.fixture
+def wave_consumer(tmp_path):
+    """Install the shipped host subset and run each block in a fresh consumer shell."""
     import os
-    import time
 
+    if not all(shutil.which(tool) for tool in ("bash", "jq", "flock")):
+        pytest.skip("wave helpers need bash, jq and flock")
     skills = _wave_skills()
-    scripts = tmp_path / "home/.claude/scripts"
-    scripts.parent.mkdir(parents=True)
-    scripts.symlink_to(ROOT / "scripts", target_is_directory=True)
+    home = tmp_path / "home"
+    (home / "Projects").mkdir(parents=True)
+    (home / "Projects/claude-power-pack").symlink_to(ROOT, target_is_directory=True)
+    runtime = tmp_path / "runtime"
+    runtime.mkdir(mode=0o700)
     main = tmp_path / "consumer"
     main.mkdir()
     for path in ("mine.py", "other.py"):
@@ -495,25 +514,28 @@ def test_generated_wave_shells_register_exchange_rule_and_release(tmp_path):
     git(main, "update-ref", "refs/remotes/origin/main", "HEAD")
     wt = tmp_path / "worker checkout"
     git(main, "worktree", "add", "-qb", "issue-42-worker", str(wt))
-    root = tmp_path / "wave"
-    env = {k: v for k, v in isolated_git_environment().items() if not k.startswith("FLOW_WAVE_")}
-    env.update(HOME=str(scripts.parent.parent), FLOW_WAVE_REGISTRY_DIR=str(root),
-               FLOW_WAVE_MAILBOX_DIR=str(root), FLOW_WAVE_SOCK_DIR=str(tmp_path / "no-socks"),
+    root = runtime / "cc-flow-wave"
+    env = {k: v for k, v in isolated_git_environment().items()
+           if not k.startswith(("FLOW_", "CLAUDE_", "CODEX_", "AGY_", "ANTIGRAVITY_"))}
+    env.update(HOME=str(home), XDG_RUNTIME_DIR=str(runtime))
+    subprocess.run(["bash", str(ROOT / "scripts/flow-helpers-install.sh")], cwd=main, env=env,
+                   capture_output=True, text=True, check=True, timeout=30)
+    env.update(FLOW_WAVE_REGISTRY_DIR=str(root), FLOW_WAVE_MAILBOX_DIR=str(root),
+               FLOW_WAVE_SOCK_DIR=str(runtime / "cc-socks"),
                FLOW_WAVE_AGY_ANCESTOR_PID=str(os.getpid()), CLAUDE_CODE_SESSION_ID="foreign",
                CLAUDE_PID="9999999", CODEX_THREAD_ID="foreign-thread", WAVE="demo",
                TARGET_REPO=str(main), ROLE="worker-a", FILES="mine.py", GRANTED="mine.py",
                ISSUE="42", REVS="1", BASE_REF="origin/main", MERGE_AUTHORITY="orchestrator",
                BODY_FILE=str(tmp_path / "message file"))
-    message = Path(env["BODY_FILE"])
 
-    def shell(name, *, worker=False, **values):
+    def shell(name, *, worker=False, directory=None, **values):
         skill = skills["flow-register" if worker else "flow-wave"]
         blocks = re.findall(r"^```bash\n# AGY: " + re.escape(name) + r"\n(.*?)^```", skill, re.M | re.S)
         assert len(blocks) == 1, name
         role = values.get("ROLE", env["ROLE"]) if worker else "orchestrator"
         child = dict(env, ANTIGRAVITY_CONVERSATION_ID=f"session-{role}")
         child.update(values)
-        return dict(args=["bash", "-c", blocks[0]], cwd=wt if worker else main, env=child,
+        return dict(args=["bash", "-c", blocks[0]], cwd=directory or (wt if worker else main), env=child,
                     stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
 
     def run(name, *, code=0, **values):
@@ -521,6 +543,144 @@ def test_generated_wave_shells_register_exchange_rule_and_release(tmp_path):
         assert proc.returncode == code, (name, proc.stdout, proc.stderr)
         return proc.stdout
 
+    return skills["flow-wave"], env, main, wt, shell, run
+
+
+@pytest.mark.parametrize("sockets", [False, True])
+def test_wave_watch_does_not_stack_on_native_wake(wave_consumer, sockets):
+    import time
+
+    _, env, _, _, shell, run = wave_consumer
+    env["WAVE"] = f"native-{int(sockets)}"
+    run("register")
+    if sockets:
+        Path(env["FLOW_WAVE_SOCK_DIR"]).mkdir()
+    assert "FLOW_WAVE: registered" in run("standby", worker=True)
+    with subprocess.Popen(**shell("watch", worker=True)) as listener:
+        try:
+            heartbeat = Path(env["FLOW_WAVE_MAILBOX_DIR"]) / env["WAVE"] / ".watch-worker-a"
+            until = time.monotonic() + 10
+            while not heartbeat.exists() and time.monotonic() < until:
+                time.sleep(0.05)
+            assert listener.poll() is None and heartbeat.exists()
+            again = shell("watch", worker=True)
+            again["args"][2] = again["args"][2].replace("--timeout 60", "--timeout 1")
+            duplicate = subprocess.run(**again, timeout=10)
+            assert duplicate.returncode == 4, (duplicate.stdout, duplicate.stderr)
+            assert listener.poll() is None
+        finally:
+            if listener.poll() is None:
+                listener.kill()
+
+
+def test_wave_worker_resets_without_release(wave_consumer):
+    _, env, main, _, shell, run = wave_consumer
+
+    def entry():
+        registry = Path(env["FLOW_WAVE_REGISTRY_DIR"]) / "registry.json"
+        return json.loads(registry.read_text())["demo"]["roles"]["worker-a"]
+
+    run("register", worker=True)
+    run("observe PR", worker=True, PR="73", BASE="abc", DIFF="def")
+    assert str(entry()["pr"]) == "73"
+    refused = subprocess.run(**shell("register", worker=True, ISSUE="43", FILES="other.py"), timeout=10)
+    assert refused.returncode != 0 and "--clear-pr" in refused.stderr
+    assert str(entry()["pr"]) == "73" and str(entry()["issue"]) == "42"
+    run("reset", worker=True, directory=main.parent)
+    standby = entry()
+    assert all(standby[field] == "" for field in ("issue", "files", "pr", "base", "diff", "obs_repo"))
+    second = main.parent / "second worker checkout"
+    git(main, "worktree", "add", "-qb", "issue-43-worker", str(second))
+    out = run("register", worker=True, directory=second, ISSUE="43", FILES="other.py")
+    assert "FLOW_WAVE_AGY_CONVERSATION=session-worker-a" in out
+    assert str(entry()["issue"]) == "43" and entry()["files"] == "other.py"
+
+
+def test_wave_retained_consumer_blocks(wave_consumer, tmp_path):
+    from datetime import datetime, timedelta, timezone
+
+    skill, env, main, wt, _, run = wave_consumer
+    blocks = re.findall(r"^```bash\n(.*?)^```", skill, re.M | re.S)
+
+    def execute(command):
+        result = subprocess.run(["bash", "-c", command], cwd=main, env=env, text=True,
+                                capture_output=True, timeout=30)
+        assert result.returncode == 0, (command, result.stdout, result.stderr)
+        return result.stdout
+
+    now = datetime.now(timezone.utc)
+    (tmp_path / "completion").mkdir(mode=0o700)
+    env.update(FLOW_WAVE_COMPLETION_ROOT=str(tmp_path / "completion"), ASSIGNMENT_ID="demo-42",
+               GENERATION="1", DEADLINE=(now + timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%SZ"),
+               OUTCOME="succeeded", RESULT_REFERENCE="test receipt", LIVENESS="alive",
+               LIVENESS_OBSERVED_AT=now.strftime("%Y-%m-%dT%H:%M:%SZ"), MAIN_REPO=str(main))
+    for verb in ("assign", "complete", "check"):
+        command = next(b for b in blocks if f"flow-wave-completion.py {verb}" in b)
+        result = json.loads(execute(command))
+    assert result["status"] == "complete" and result["outcome"] == "succeeded"
+    # Supply an offline gh snapshot for the planner's input.
+    Path(env["BODY_FILE"]).write_text("GATE: GO #42\n")
+    run("record verdict")
+    issues = Path(env["HOME"]) / "wave-issues.json"
+    issues.write_text('[{"number":42,"state":"OPEN","title":"Example","body":""}]')
+    plan = next(line for b in blocks for line in b.splitlines() if "flow-wave-plan.py " in line)
+    assert "42" in execute(plan.replace("/tmp/<scratch>/wave-issues.json", '"$HOME/wave-issues.json"')
+                           .replace("<N,N or ''>", "''").replace("<WAVE>", "demo"))
+    run("standby", worker=True)
+    run("release", worker=True)
+    git(main, "worktree", "remove", str(wt))
+    sweep = next(b for b in blocks if "flow-worktree-sweep.sh" in b)
+    for line in sweep.splitlines():
+        execute(line)
+    preview, close = [b for b in blocks if "flow-wave-registry.sh close" in b]
+    assert "FLOW_WAVE: dry-run" in execute(preview)
+    assert "FLOW_WAVE: closed" in execute(close)
+
+
+def test_wave_residuals_ignore_consumer_decoy(wave_consumer):
+    skill, env, main, _, _, _ = wave_consumer
+    decoy = main / "scripts/flow-wave-residuals.py"
+    decoy.parent.mkdir()
+    decoy.write_text("#!/bin/sh\ntouch ran-decoy\nexit 97\n")
+    decoy.chmod(0o755)
+    env.update(CPP_DIR=str(main), ROOT_ISSUE="42", SOURCE_ISSUE="42", CLASSIFICATION="pre-existing-oos",
+               CONSEQUENCE="lost work", EVIDENCE="fixture evidence", GENERATION="1", SEED_COUNT="1",
+               FINAL_SHA=git(main, "rev-parse", "HEAD").decode().strip(), HUMAN_IDENTITY="fixture reviewer")
+
+    def residual(verb, *, missing=False):
+        command, = [b for b in re.findall(r"^```bash\n(.*?)^```", skill, re.M | re.S)
+                    if f" {verb} --wave " in b and "flow-wave-residuals.py" in b]
+        if missing:
+            # Keep an actual system install from supplying the deliberately missing fallback.
+            command = command.replace("/opt/claude-power-pack", '"$HOME/absent"')
+        result = subprocess.run(["bash", "-c", command], cwd=main, env=env,
+                                capture_output=True, text=True, timeout=10)
+        assert not (main / "ran-decoy").exists(), (verb, result.returncode)
+        if missing:
+            assert result.returncode == 1 and "Missing trusted" in result.stderr
+            return
+        assert result.returncode == 0, result.stderr
+        return json.loads(result.stdout)
+
+    env["CANDIDATE_ID"] = residual("record")["candidate_id"]
+    assert residual("close")["revalidated"] == 1
+    assert residual("promote")["promotion"]["status"] == "promoted"
+    assert residual("metrics")["promoted"] == 1
+    checkout = Path(env["HOME"]) / "Projects/claude-power-pack"
+    checkout.unlink()
+    checkout.symlink_to(main, target_is_directory=True)
+    residual("metrics", missing=True)
+    installed = Path(env["HOME"]) / ".claude/scripts/flow-wave-residuals.py"
+    shutil.copyfile(ROOT / "scripts/flow-wave-residuals.py", installed)
+    assert residual("metrics")["promoted"] == 1
+
+
+def test_generated_wave_shells_register_exchange_rule_and_release(wave_consumer):
+    import time
+
+    _, env, _, wt, shell, run = wave_consumer
+    root = Path(env["FLOW_WAVE_MAILBOX_DIR"])
+    message = Path(env["BODY_FILE"])
     assert "FLOW_WAVE: policy_set" in run("declare policy")
     assert "FLOW_WAVE: registered" in run("standby", worker=True)
     for worker in (False, True):
