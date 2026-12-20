@@ -1765,11 +1765,11 @@
         420
       ],
       "candidate": [
-        "242591c0b3ceeb9bc0cb74a0a44a399bafe4dc14db86684d7a8a28100fec21c2",
+        "f700000e351ac4f8deddd866a66560ca27ab50e6d27af149118c5cfaf9ff5862",
         420
       ],
-      "source_commit": "cb0e055b4be296d22fdd89d626b9fc041451bd06",
-      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, live artifact verification, and online default-ref preparation in scripts/counter-model-receipt.py and scripts/codex-review-run.sh.; issue #2146: add --pre-review mode and dangling receipt-dir symlink guard in flow-finish-gate.sh and pre-review gate in flow/auto.md"
+      "source_commit": "cfebc6116ea55207565b2b67997c8610f9def5dd",
+      "reason": "Issue #2166 updates receipt diagnostics, disposition checks and AGY yield selection. Checksums follow the same Make build."
     },
     "flow-auto/scripts/codex-child-env.sh": {
       "baseline": null,
@@ -1819,11 +1819,11 @@
         493
       ],
       "candidate": [
-        "f59c2e3b47cdd65b4ba0875af4db1f17400fbe1bbfc7c2c1955a4a894ee0fa25",
+        "05a5184f46734a63ca3bf9908eac493ed6e66803f47777460e292be1a5d19839",
         493
       ],
-      "source_commit": "9decd7f720358cc8397e242421795d9d214b7917",
-      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, live artifact verification, and online default-ref preparation in scripts/counter-model-receipt.py and scripts/codex-review-run.sh."
+      "source_commit": "cfebc6116ea55207565b2b67997c8610f9def5dd",
+      "reason": "Issue #2166 updates receipt diagnostics, disposition checks and AGY yield selection. Checksums follow the same Make build."
     },
     "flow-auto/scripts/flow-driver-capability.sh": {
       "baseline": [
@@ -2020,11 +2020,11 @@
         420
       ],
       "candidate": [
-        "037560087cb1a86338c65f15be38c56bdfb97c00d1ca507fe336b99850aa54b1",
+        "52b5995ee00d08d53a580c87b2dfbb6013c154b65c3c88e06778e2eff21245cc",
         420
       ],
-      "source_commit": "cb0e055b4be296d22fdd89d626b9fc041451bd06",
-      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, live artifact verification, and online default-ref preparation in scripts/counter-model-receipt.py and scripts/codex-review-run.sh.; issue #2146: add --pre-review mode and dangling receipt-dir symlink guard in flow-finish-gate.sh and pre-review gate in flow/auto.md"
+      "source_commit": "cfebc6116ea55207565b2b67997c8610f9def5dd",
+      "reason": "Issue #2166 updates receipt diagnostics, disposition checks and AGY yield selection. Checksums follow the same Make build."
     },
     "flow-check/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -2041,11 +2041,11 @@
         493
       ],
       "candidate": [
-        "f59c2e3b47cdd65b4ba0875af4db1f17400fbe1bbfc7c2c1955a4a894ee0fa25",
+        "05a5184f46734a63ca3bf9908eac493ed6e66803f47777460e292be1a5d19839",
         493
       ],
-      "source_commit": "9decd7f720358cc8397e242421795d9d214b7917",
-      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, live artifact verification, and online default-ref preparation in scripts/counter-model-receipt.py and scripts/codex-review-run.sh."
+      "source_commit": "cfebc6116ea55207565b2b67997c8610f9def5dd",
+      "reason": "Issue #2166 updates receipt diagnostics, disposition checks and AGY yield selection. Checksums follow the same Make build."
     },
     "flow-check/scripts/flow-finish-gate.sh": {
       "baseline": [
@@ -2275,11 +2275,11 @@
         420
       ],
       "candidate": [
-        "22e472a9e3d4433066eb92f1c71c12a98159814087ae8a218bb698ed9503fafa",
+        "65179d6cb8d32dcba5f3847f642e956a3289934390bad43463b1fd056f482ac3",
         420
       ],
-      "source_commit": "9decd7f720358cc8397e242421795d9d214b7917",
-      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, live artifact verification, and online default-ref preparation in scripts/counter-model-receipt.py and scripts/codex-review-run.sh."
+      "source_commit": "cfebc6116ea55207565b2b67997c8610f9def5dd",
+      "reason": "Issue #2166 updates receipt diagnostics, disposition checks and AGY yield selection. Checksums follow the same Make build."
     },
     "flow-doctor/scripts/agy-run.py": {
       "baseline": null,
@@ -2311,11 +2311,11 @@
     "flow-doctor/scripts/counter-model-receipt.py": {
       "baseline": null,
       "candidate": [
-        "f59c2e3b47cdd65b4ba0875af4db1f17400fbe1bbfc7c2c1955a4a894ee0fa25",
+        "05a5184f46734a63ca3bf9908eac493ed6e66803f47777460e292be1a5d19839",
         493
       ],
-      "source_commit": "9decd7f720358cc8397e242421795d9d214b7917",
-      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, live artifact verification, and online default-ref preparation in scripts/counter-model-receipt.py and scripts/codex-review-run.sh."
+      "source_commit": "cfebc6116ea55207565b2b67997c8610f9def5dd",
+      "reason": "Issue #2166 updates receipt diagnostics, disposition checks and AGY yield selection. Checksums follow the same Make build."
     },
     "flow-doctor/scripts/flow-helpers-install.sh": {
       "baseline": [
@@ -2491,11 +2491,11 @@
         420
       ],
       "candidate": [
-        "638d710cb32591a307b61f835b0b922ca1884be276b39f52a0361ad35c09a8e9",
+        "1d22e2f74732833b60722049e60a9a23de90b1160b1b370429acc995bbacba4d",
         420
       ],
-      "source_commit": "cb0e055b4be296d22fdd89d626b9fc041451bd06",
-      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, live artifact verification, and online default-ref preparation in scripts/counter-model-receipt.py and scripts/codex-review-run.sh.; issue #2146: add --pre-review mode and dangling receipt-dir symlink guard in flow-finish-gate.sh and pre-review gate in flow/auto.md"
+      "source_commit": "cfebc6116ea55207565b2b67997c8610f9def5dd",
+      "reason": "Issue #2166 updates receipt diagnostics, disposition checks and AGY yield selection. Checksums follow the same Make build."
     },
     "flow-finish/scripts/codex-skill-sync.py": {
       "baseline": [
@@ -2524,11 +2524,11 @@
         493
       ],
       "candidate": [
-        "f59c2e3b47cdd65b4ba0875af4db1f17400fbe1bbfc7c2c1955a4a894ee0fa25",
+        "05a5184f46734a63ca3bf9908eac493ed6e66803f47777460e292be1a5d19839",
         493
       ],
-      "source_commit": "9decd7f720358cc8397e242421795d9d214b7917",
-      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, live artifact verification, and online default-ref preparation in scripts/counter-model-receipt.py and scripts/codex-review-run.sh."
+      "source_commit": "cfebc6116ea55207565b2b67997c8610f9def5dd",
+      "reason": "Issue #2166 updates receipt diagnostics, disposition checks and AGY yield selection. Checksums follow the same Make build."
     },
     "flow-finish/scripts/flow-finish-gate.sh": {
       "baseline": [
@@ -2638,17 +2638,29 @@
       "source_commit": "2ad81ca8b263098a33aff472dd26cd3a1315d6cb",
       "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
     },
+    "flow-merge/reference.md": {
+      "baseline": [
+        "6d8e966aa763461a31acfc554cc81346279fcb1201e00380b94171a5ee56b2cb",
+        420
+      ],
+      "candidate": [
+        "5d32546179aca185c9c986e0800b330a17f7749471e965f02f99b772ca321387",
+        420
+      ],
+      "source_commit": "9decd7f720358cc8397e242421795d9d214b7917",
+      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, live artifact verification, and online default-ref preparation in scripts/counter-model-receipt.py and scripts/codex-review-run.sh."
+    },
     "flow-merge/scripts/SHA256SUMS": {
       "baseline": [
         "7bae1536574aca4e5c63b932701bc026335fc81cb8f7cd93c76e3a6d27d44088",
         420
       ],
       "candidate": [
-        "c6e6c0aabf7bbb9157b57c830e1aaeddd10674fe7af3d7fc3fa72224a55e0a7c",
+        "6ca8717b69b4ba89eec14ee76387d4a02f552e60862294bd76628589e0980cd1",
         420
       ],
-      "source_commit": "cb0e055b4be296d22fdd89d626b9fc041451bd06",
-      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, live artifact verification, and online default-ref preparation in scripts/counter-model-receipt.py and scripts/codex-review-run.sh.; issue #2146: add --pre-review mode and dangling receipt-dir symlink guard in flow-finish-gate.sh and pre-review gate in flow/auto.md"
+      "source_commit": "cfebc6116ea55207565b2b67997c8610f9def5dd",
+      "reason": "Issue #2166 updates receipt diagnostics, disposition checks and AGY yield selection. Checksums follow the same Make build."
     },
     "flow-merge/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -2665,11 +2677,11 @@
         493
       ],
       "candidate": [
-        "f59c2e3b47cdd65b4ba0875af4db1f17400fbe1bbfc7c2c1955a4a894ee0fa25",
+        "05a5184f46734a63ca3bf9908eac493ed6e66803f47777460e292be1a5d19839",
         493
       ],
-      "source_commit": "9decd7f720358cc8397e242421795d9d214b7917",
-      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, live artifact verification, and online default-ref preparation in scripts/counter-model-receipt.py and scripts/codex-review-run.sh."
+      "source_commit": "cfebc6116ea55207565b2b67997c8610f9def5dd",
+      "reason": "Issue #2166 updates receipt diagnostics, disposition checks and AGY yield selection. Checksums follow the same Make build."
     },
     "flow-merge/scripts/flow-finish-gate.sh": {
       "baseline": [
@@ -2932,11 +2944,11 @@
         420
       ],
       "candidate": [
-        "1ba5c8d09d6c368b92c04e1c18e4950f9122a670a20278ea0c2d42f97d8d002b",
+        "c8c46f7ee1646ae8b941f1340543b0250f676ea81587c62bd715824701b7b9f7",
         420
       ],
-      "source_commit": "9decd7f720358cc8397e242421795d9d214b7917",
-      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, live artifact verification, and online default-ref preparation in scripts/counter-model-receipt.py and scripts/codex-review-run.sh."
+      "source_commit": "cfebc6116ea55207565b2b67997c8610f9def5dd",
+      "reason": "Issue #2166 updates receipt diagnostics, disposition checks and AGY yield selection. Checksums follow the same Make build."
     },
     "flow-repair/scripts/agy-run.py": {
       "baseline": null,
@@ -2986,11 +2998,11 @@
     "flow-repair/scripts/counter-model-receipt.py": {
       "baseline": null,
       "candidate": [
-        "f59c2e3b47cdd65b4ba0875af4db1f17400fbe1bbfc7c2c1955a4a894ee0fa25",
+        "05a5184f46734a63ca3bf9908eac493ed6e66803f47777460e292be1a5d19839",
         493
       ],
-      "source_commit": "9decd7f720358cc8397e242421795d9d214b7917",
-      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, live artifact verification, and online default-ref preparation in scripts/counter-model-receipt.py and scripts/codex-review-run.sh."
+      "source_commit": "cfebc6116ea55207565b2b67997c8610f9def5dd",
+      "reason": "Issue #2166 updates receipt diagnostics, disposition checks and AGY yield selection. Checksums follow the same Make build."
     },
     "flow-repair/scripts/flow-helpers-install.sh": {
       "baseline": [
@@ -3292,11 +3304,11 @@
         420
       ],
       "candidate": [
-        "71e1ba4eec61d87163b1f3c5864e44495340956b55b17050b7ca4ec1c7940ad5",
+        "80eba3146905fde7f8992be81fa69a602775360c3a752ae41be0a91e8295f19a",
         420
       ],
-      "source_commit": "9decd7f720358cc8397e242421795d9d214b7917",
-      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, live artifact verification, and online default-ref preparation in scripts/counter-model-receipt.py and scripts/codex-review-run.sh."
+      "source_commit": "cfebc6116ea55207565b2b67997c8610f9def5dd",
+      "reason": "Issue #2166 updates receipt diagnostics, disposition checks and AGY yield selection. Checksums follow the same Make build."
     },
     "monthly-create/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -3310,11 +3322,11 @@
     "monthly-create/scripts/counter-model-receipt.py": {
       "baseline": null,
       "candidate": [
-        "f59c2e3b47cdd65b4ba0875af4db1f17400fbe1bbfc7c2c1955a4a894ee0fa25",
+        "05a5184f46734a63ca3bf9908eac493ed6e66803f47777460e292be1a5d19839",
         493
       ],
-      "source_commit": "9decd7f720358cc8397e242421795d9d214b7917",
-      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, live artifact verification, and online default-ref preparation in scripts/counter-model-receipt.py and scripts/codex-review-run.sh."
+      "source_commit": "cfebc6116ea55207565b2b67997c8610f9def5dd",
+      "reason": "Issue #2166 updates receipt diagnostics, disposition checks and AGY yield selection. Checksums follow the same Make build."
     },
     "monthly-create/scripts/review-yield-report.py": {
       "baseline": [
@@ -3322,11 +3334,11 @@
         493
       ],
       "candidate": [
-        "def49a1c935441cbbfae67f8452061f4028f70cbdf1ca16d81161c35296eb389",
+        "c62d51a164fa817fe6a6ebf065b350c442e18e4670e152638522c3fa5ffcd222",
         493
       ],
-      "source_commit": "200ec30ae07210a4e55f3e1afb566a2b123e0a92",
-      "reason": "R3c #1926 adds scope-less conventional fix: and fix!: titles through one shared collection/rendering predicate. This extends R3b #1925 exact-commit receipt archive input evolution. Exact input-byte attribution only; pinned generator, parser, historical members and attribution row set remain unchanged."
+      "source_commit": "cfebc6116ea55207565b2b67997c8610f9def5dd",
+      "reason": "Issue #2166 updates receipt diagnostics, disposition checks and AGY yield selection. Checksums follow the same Make build."
     },
     "project-next/scripts/SHA256SUMS": {
       "baseline": [
@@ -3375,18 +3387,6 @@
       ],
       "source_commit": "0a67995ac169a9cc021f4dfee4c1a59b90dab8c9",
       "reason": "#1946 PR1 corrects public security/secrets capability and storage claims, including plaintext local storage and AWS-first auto selection. Claims-only input evolution; all runtime examples, historical members, pinned generator and parser are unchanged."
-    },
-    "flow-merge/reference.md": {
-      "baseline": [
-        "6d8e966aa763461a31acfc554cc81346279fcb1201e00380b94171a5ee56b2cb",
-        420
-      ],
-      "candidate": [
-        "5d32546179aca185c9c986e0800b330a17f7749471e965f02f99b772ca321387",
-        420
-      ],
-      "source_commit": "9decd7f720358cc8397e242421795d9d214b7917",
-      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, live artifact verification, and online default-ref preparation in scripts/counter-model-receipt.py and scripts/codex-review-run.sh."
     }
   }
 }
