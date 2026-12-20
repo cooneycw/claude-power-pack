@@ -769,14 +769,24 @@ def _assert_serveability_probe_uses_lane_vars(invocation: str, endpoint_var: str
     )
     assert start is not None, f"missing lane-serveability-check.sh in {invocation!r}"
     cmd_words: list[str] = []
+    skip_redir_target = False
     for w in words[start:]:
-        if w in ("&&", "||", ";", "|", ">", "2>&1") or w.startswith((">", "2>", "1>")):
+        if w in ("&&", "||", ";", "|"):
             break
+        if skip_redir_target:
+            skip_redir_target = False
+            continue
+        if w in (">", ">>", "1>", "2>", "&>", "<"):
+            skip_redir_target = True
+            continue
+        if w.startswith((">", "1>", "2>", "&>", "<")):
+            continue
         cmd_words.append(w)
 
-    # Reject non-probe modes (e.g. --check-age) and unsupported --flag=value spellings.
+    # Reject non-probe modes (e.g. --check-age, --help, -h) and unsupported --flag=value spellings.
     unquoted = [_unquote_flag_word(w) for w in cmd_words]
-    assert "--check-age" not in unquoted, f"serveability probe must not run in --check-age mode: {invocation!r}"
+    for forbidden in ("--check-age", "--help", "-h"):
+        assert forbidden not in unquoted, f"serveability probe must not pass {forbidden}: {invocation!r}"
     for uw in unquoted:
         assert not uw.startswith(("--endpoint=", "--model=")), (
             f"lane-serveability-check.sh requires separate flag/value tokens, got {uw!r}"
@@ -854,6 +864,9 @@ def test_preflight_probes_the_lane_model_and_endpoint(lane):
         f'~/.claude/scripts/lane-serveability-check.sh --endpoint "${endpoint_var}" --model="${model_var}"',
         f'~/.claude/scripts/lane-serveability-check.sh --endpoint "${endpoint_var}" '
         f'--model "${model_var}" --check-age 1234 --recorded serving',
+        f'~/.claude/scripts/lane-serveability-check.sh --endpoint "${endpoint_var}" --model "${model_var}" --help',
+        f'~/.claude/scripts/lane-serveability-check.sh --endpoint "${endpoint_var}" '
+        f'--model "${model_var}" 2>&1 --model "$OTHER_MODEL"',
         f"~/.claude/scripts/lane-serveability-check.sh --endpoint '${endpoint_var}' --model '${model_var}'",
     ):
         with pytest.raises(AssertionError):

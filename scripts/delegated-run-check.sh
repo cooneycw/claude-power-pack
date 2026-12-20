@@ -39,6 +39,7 @@
 #   delegated-run-check.sh <output-file> <exit-code> [--lane qwen|gemma|codex]
 #                          [--expect-tools] [--quiet] [--stderr <stderr-file>]
 #                          [--worktree <dir>] [--seal-state initial|retry --issue <N>]
+#                          [--expected-run-id <32-hex>]
 #
 #   <output-file>      The JSONL the run was captured to. REQUIRED.
 #   <exit-code>        The CLI's own status, captured in the SAME shell as the
@@ -62,6 +63,10 @@
 #                      and run-id (`initial` resets tally/run-id; `retry`
 #                      requires valid review history in enrolled repos).
 #   --issue            Numeric GitHub issue number for --seal-state.
+#   --expected-run-id  32-char lowercase hex run ID bound to --seal-state retry;
+#                      verified under the per-state seal lock against the active
+#                      state directory's run-id so delayed retries cannot attach
+#                      to a newer run's review history.
 #
 # Output ends with a machine-readable contract:
 #   DELEGATED_RUN_LANE:   qwen | gemma | codex | unknown
@@ -1516,12 +1521,9 @@ if seal_mode:
 
                     backup_map = dict(backups)
                     for target_path, tmp_path in staged:
-                        os.replace(tmp_path, target_path)
                         published.append((target_path, backup_map[target_path]))
+                        os.replace(tmp_path, target_path)
                     _fsync_dir(state)
-                    journal.unlink(missing_ok=True)
-                    _fsync_dir(state)
-                    journal_written = False
                 except BaseException as seal_exc:
                     retained_backups = set()
                     restore_errors = []
@@ -1542,16 +1544,24 @@ if seal_mode:
                     for _, bak_path in backups:
                         if bak_path is not None and bak_path not in retained_backups:
                             bak_path.unlink(missing_ok=True)
+                    rollback_synced = False
                     try:
                         _fsync_dir(state)
-                    except OSError:
-                        pass
+                        rollback_synced = True
+                    except OSError as sync_exc:
+                        restore_errors.append(f"state-dir fsync: {sync_exc}")
                     if restore_errors:
                         rollback_warning = "rollback incomplete for " + ", ".join(restore_errors)
                         raise OSError(f"{seal_exc}; {rollback_warning}") from seal_exc
-                    # Preserve any pre-existing interrupted marker so failed recovery
-                    # never clears protection around an already-interrupted generation.
-                    if journal_written and not had_prior_journal:
+                    # Preserve any pre-existing interrupted marker, any non-OSError
+                    # interruption (e.g. KeyboardInterrupt), or any unsynced rollback so
+                    # protection around a possibly mixed generation is never cleared.
+                    if (
+                        journal_written
+                        and not had_prior_journal
+                        and rollback_synced
+                        and isinstance(seal_exc, OSError)
+                    ):
                         try:
                             journal.unlink(missing_ok=True)
                             _fsync_dir(state)
@@ -1560,10 +1570,14 @@ if seal_mode:
                     raise
 
                 # Commit boundary: all mandatory state files (latest-exec.jsonl, review-tally, run-id)
-                # are now published and synced, and the journal marker has been cleared.
-                # Post-commit cleanup failures are reported separately as notes and
-                # never misrepresent the already-committed state as `seal-failed`.
+                # are now published and synced. Clear the journal marker and clean up post-commit
+                # backups/stale files without ever rolling back the committed generation.
                 sealed_sha256 = seal_hasher.hexdigest()
+                try:
+                    journal.unlink(missing_ok=True)
+                    _fsync_dir(state)
+                except OSError as exc:
+                    note(f"post-commit cleanup warning (.seal-in-progress): {exc}")
                 for _, bak_path in backups:
                     if bak_path is not None:
                         try:

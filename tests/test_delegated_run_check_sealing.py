@@ -1623,3 +1623,84 @@ exec(compile(src, "<wrapped>", "exec"), {{}})
     assert "DELEGATED_RUN_SEALED_SHA256:" not in r_shell_warn.stdout
     assert "delegated-run-check: WARNING - rollback incomplete for latest-exec.jsonl" in r_shell_warn.stderr
     assert ".latest-exec.jsonl.bak-" in r_shell_warn.stderr
+
+    # 7) Transaction-tail invariants: KeyboardInterrupt mid-commit and rollback fsync failure
+    #    retain .seal-in-progress, while post-commit journal-unlink fsync failure never rolls back.
+    tail_stream = tmp_path / "tail-stream.jsonl"
+    tail_bytes = _valid_stream_bytes("tail-committed")
+    tail_stream.write_bytes(tail_bytes)
+    Path(f"{tail_stream}.stderr").write_text("", encoding="utf-8")
+
+    # Reset cleanly first so state_a has no prior journal.
+    r_reset = subprocess.run(
+        [
+            "bash", str(RUN_CHECK), str(stream_w2), "0", "--lane", "codex", "--expect-tools",
+            "--stderr", f"{stream_w2}.stderr", "--worktree", str(checkout_a),
+            "--seal-state", "initial", "--issue", "2138",
+        ],
+        cwd=checkout_a, env=env, capture_output=True, text=True, check=False,
+    )
+    assert r_reset.returncode == 0, r_reset.stdout + r_reset.stderr
+    assert not (state_a / ".seal-in-progress").exists()
+
+    # 7a) KeyboardInterrupt on review-tally replacement leaves .seal-in-progress intact!
+    ki_driver = tmp_path / "ki_driver.py"
+    ki_driver.write_text(
+        f"""
+import os, pathlib, sys
+real_replace = os.replace
+def ki_on_tally(src, dst):
+    if pathlib.Path(dst).name == "review-tally" and ".tmp-" in pathlib.Path(src).name:
+        raise KeyboardInterrupt("simulated SIGINT")
+    real_replace(src, dst)
+os.replace = ki_on_tally
+sys.argv = [
+    "delegated-run-check", {str(tail_stream)!r}, "0", "1", "initial", "codex", "2138",
+    {f"{tail_stream}.stderr"!r}, {str(checkout_a)!r}, "",
+]
+try:
+    exec(compile(pathlib.Path({str(py_file)!r}).read_text(encoding="utf-8"), {str(py_file)!r}, "exec"), {{}})
+except KeyboardInterrupt:
+    sys.exit(130)
+""",
+        encoding="utf-8",
+    )
+    r_ki = subprocess.run([sys.executable, str(ki_driver)], cwd=checkout_a, env=env, check=False)
+    assert r_ki.returncode == 130
+    assert (state_a / ".seal-in-progress").is_file(), "KeyboardInterrupt mid-commit cleared .seal-in-progress!"
+
+    # 7b) Post-commit fsync failure after journal.unlink() must NOT roll back committed state!
+    late_sync_driver = tmp_path / "late_sync_driver.py"
+    late_sync_driver.write_text(
+        f"""
+import os, pathlib, sys
+real_fsync = os.fsync
+journal_unlinked = False
+real_unlink = pathlib.Path.unlink
+def tracked_unlink(self, missing_ok=False):
+    global journal_unlinked
+    if self.name == ".seal-in-progress":
+        journal_unlinked = True
+    return real_unlink(self, missing_ok=missing_ok)
+def fail_late_fsync(fd):
+    if journal_unlinked:
+        raise OSError("simulated late post-commit dir fsync error")
+    return real_fsync(fd)
+pathlib.Path.unlink = tracked_unlink
+os.fsync = fail_late_fsync
+sys.argv = [
+    "delegated-run-check", {str(tail_stream)!r}, "0", "1", "initial", "codex", "2138",
+    {f"{tail_stream}.stderr"!r}, {str(checkout_a)!r}, "",
+]
+exec(compile(pathlib.Path({str(py_file)!r}).read_text(encoding="utf-8"), {str(py_file)!r}, "exec"), {{}})
+""",
+        encoding="utf-8",
+    )
+    r_late = subprocess.run(
+        [sys.executable, str(late_sync_driver)],
+        cwd=checkout_a, env=env, capture_output=True, text=True, check=False,
+    )
+    assert r_late.returncode == 0, r_late.stdout + r_late.stderr
+    assert "SIGNALS=\n" in r_late.stdout, r_late.stdout
+    assert (state_a / "latest-exec.jsonl").read_bytes() == tail_bytes
+    assert not (state_a / ".seal-in-progress").exists()
