@@ -3731,7 +3731,7 @@ NO_VERDICT_PHRASE = "no `FLOW_FINISH_GATE:` verdict line"
 
 #: Where the gate is run, by skill: how many invocations each generated skill
 #: carries. A change to this population is a test failure, never a silent one.
-GATE_SITES = {"flow-auto": 2, "flow-finish": 2, "flow-merge": 1, "flow-check": 2}
+GATE_SITES = {"flow-auto": 3, "flow-finish": 2, "flow-merge": 1, "flow-check": 2}
 REPORT_ONLY_ARGS = ("--check-summary", "--plan check")
 
 

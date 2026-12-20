@@ -637,19 +637,27 @@ is written voids it. Pick up a moved base with `git merge`.
    CM_RECEIPT=~/.claude/scripts/counter-model-receipt.py
    ```
 
-   **Before review, commit an implementation checkpoint (schema 5).** Stage
-   only the issue's owned changes, commit them, and review that committed
-   artifact. A fix touching only the plan record needs no re-review; the
-   writer records the move (#1862). See
-   [counter-model evidence](../../../docs/agents/counter-model-evidence.md).
-   A collector `CODEX_REVIEW: blocked` or missing artifact binding is a failed
-   precondition: correct what it names; retry. It is not a skip.
+   **Pre-review checkpoint (schema 5) and gates (#2146).** Commit owned changes
+   (push first if gate needs pushed head, #1706; refresh
+   `prepare-default-ref --fetch` if stale). Before Pass 1 and code-fix
+   re-reviews (skip plan-record-only edits, #1862):
 
-   **CPP qualification (#1958):** the Codex helper below qualifies once. Before
-   any alternate reviewer, run `~/.claude/scripts/codex-review-run.sh --qualify-only`
-   under the missing-helper rule. Non-CPP targets are no-ops. CPP BAD/UNKNOWN
-   blocks review; it never means reviewer-unavailable. `CI_SHAPE_TIER=image`
-   selects actual root/image qualification; local GOOD leaves root UNKNOWN.
+   ```bash
+   ~/.claude/scripts/flow-finish-gate.sh --pre-review
+   ```
+
+   Require one anchored `FLOW_FINISH_GATE:` verdict matching exit (`ok`/0,
+   `warn`/3; warn-and-proceed on `skipped`/4 if no gates). On `fail`/1, exit
+   mismatch, conflicting/interrupted output, or no `FLOW_FINISH_GATE:` verdict
+   line (gate did not run): **STOP**.
+   [Counter-model evidence](../../../docs/agents/counter-model-evidence.md);
+   `CODEX_REVIEW: blocked`: fix and retry, never skip.
+
+   **CPP qualification (#1958):** Codex qualifies once. Before alternate
+   reviewers, run `~/.claude/scripts/codex-review-run.sh --qualify-only`.
+   Non-CPP targets no-op; CPP BAD/UNKNOWN blocks review (never
+   reviewer-unavailable). `CI_SHAPE_TIER=image` runs root qualification; local
+   GOOD leaves root UNKNOWN.
 
    **Then probe the reviewer (issue #1015).** A review is skipped only when
    codex cannot run, or when the APPROVED plan is Tier 1, documentation-only,
