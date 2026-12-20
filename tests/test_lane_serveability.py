@@ -794,7 +794,7 @@ def _assert_serveability_probe_uses_lane_vars(invocation: str, endpoint_var: str
     # Validate the complete supported probe argument grammar (no --check-age/--help/-h,
     # no --flag=value spellings, and exact arity on every supported option).
     unquoted = [_unquote_flag_word(w) for w in cmd_words]
-    value_flags = {"--endpoint", "--model", "--lane", "--timeout", "--record"}
+    value_flags = {"--endpoint", "--model", "--lane", "--timeout", "--valid-for"}
     bool_flags = {"--quiet"}
     endpoints: list[str] = []
     models: list[str] = []
@@ -882,6 +882,8 @@ def test_preflight_probes_the_lane_model_and_endpoint(lane):
         f'--model "${model_var}" --lane {lane}',
         f'~/.claude/scripts/lane-serveability-check.sh --endpoint "${endpoint_var}" '
         f'--model "${model_var}" --timeout',
+        f'~/.claude/scripts/lane-serveability-check.sh --endpoint "${endpoint_var}" '
+        f'--model "${model_var}" --record /tmp/ignored',
         f"~/.claude/scripts/lane-serveability-check.sh --endpoint '${endpoint_var}' --model '${model_var}'",
     ):
         with pytest.raises(AssertionError):

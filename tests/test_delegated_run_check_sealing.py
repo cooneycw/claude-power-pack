@@ -1868,23 +1868,40 @@ exec(compile(src, "<wrapped-clean>", "exec"), {{}})
     assert "delegated-run-check: WARNING - post-commit cleanup warning (.seal-in-progress):" in r_clean_warn.stderr
     (state_a / ".seal-in-progress").unlink(missing_ok=True)
 
-    # 11) Pass-4 MEDIUM 6: Enforce bounded memory (< 512 KiB peak) for _scan_stderr_api_errors on a
-    #     preallocated 4 MiB single-line record alongside a buffering negative control (> 4 MiB peak).
+    # 11) Pass-4 MEDIUM 6: Enforce bounded memory (< 512 KiB peak) for BOTH stderr scanners
+    #     (main PYEOF and unavailable-stdout PYERR) on a preallocated 4 MiB single-line record
+    #     alongside a buffering negative control (> 4 MiB peak).
+    import textwrap
     import tracemalloc
 
-    scanner_src = py_body[py_body.index("def _scan_stderr_api_errors"): py_body.index("def _iter_stream_lines")]
-    ns_scan: dict[str, object] = {"codecs": __import__("codecs"), "signals": set(), "note": lambda _m: None}
-    exec(compile(scanner_src, "scanner", "exec"), ns_scan, ns_scan)
-    scan_fn = ns_scan["_scan_stderr_api_errors"]
-    assert callable(scan_fn)
+    pyerr_match = re.search(r"<<'PYERR'[^\n]*\n(.*?)\nPYERR", script_text, re.DOTALL)
+    assert pyerr_match is not None
+    pyerr_body = pyerr_match.group(1)
+    scanner_sources = [
+        ("PYEOF", py_body[py_body.index("def _scan_stderr_api_errors"): py_body.index("def _iter_stream_lines")]),
+        (
+            "PYERR",
+            textwrap.dedent(
+                pyerr_body[
+                    pyerr_body.index("                def _scan_stderr_api_errors"):
+                    pyerr_body.index("                with os.fdopen(s_fd")
+                ]
+            ),
+        ),
+    ]
     prealloc = b"p" * (4 * 1024 * 1024 - 4) + b"\r[API Error: bounded-mem-test]\n"
     tracemalloc.start()
     try:
-        tracemalloc.reset_peak()
-        scan_fn(io.BytesIO(prealloc))
-        _, scan_peak = tracemalloc.get_traced_memory()
-        assert "api-error" in ns_scan["signals"]  # type: ignore[operator]
-        assert scan_peak < 512 * 1024, f"scanner exceeded 512 KiB bound: {scan_peak}"
+        for label, src_snip in scanner_sources:
+            ns_scan: dict[str, object] = {"codecs": __import__("codecs"), "signals": set(), "note": lambda _m: None}
+            exec(compile(src_snip, f"scanner-{label}", "exec"), ns_scan, ns_scan)
+            scan_fn = ns_scan["_scan_stderr_api_errors"]
+            assert callable(scan_fn)
+            tracemalloc.reset_peak()
+            scan_fn(io.BytesIO(prealloc))
+            _, scan_peak = tracemalloc.get_traced_memory()
+            assert "api-error" in ns_scan["signals"], label  # type: ignore[operator]
+            assert scan_peak < 512 * 1024, f"{label} scanner exceeded 512 KiB bound: {scan_peak}"
 
         # Negative control: naive whole-record decode exceeds 4 MiB peak!
         tracemalloc.reset_peak()
@@ -1893,3 +1910,63 @@ exec(compile(src, "<wrapped-clean>", "exec"), {{}})
         assert len(_whole) == 2 and whole_peak > 4 * 1024 * 1024
     finally:
         tracemalloc.stop()
+
+    # 12) Cross-session same-generation consumption: two separate CLAUDE_CODE_SESSION_IDs in
+    #     the same worktree racing on the exact same Codex generation -> EXACTLY ONE succeeds!
+    cross_gen = "8888888888888888"
+    cross_snap = git_dir_a / f"delegated-step4-exec-{cross_gen}.jsonl"
+    cross_err = git_dir_a / f"delegated-step4-exec-{cross_gen}.jsonl.stderr"
+    cross_bytes = _valid_stream_bytes("cross-session-gen")
+    cross_snap.write_bytes(cross_bytes)
+    cross_err.write_text("", encoding="utf-8")
+    r_x1 = tmp_path / "x1.ready"
+    r_x2 = tmp_path / "x2.ready"
+    go_x = tmp_path / "x.go"
+    cross_driver = tmp_path / "cross_session_driver.py"
+    cross_driver.write_text(
+        f"""
+import fcntl, pathlib, sys, time
+ready_marker = pathlib.Path(sys.argv[1])
+real_flock = fcntl.flock
+def barrier_flock(fd, op):
+    if op == fcntl.LOCK_EX:
+        ready_marker.write_text("ready", encoding="utf-8")
+        deadline = time.monotonic() + 10.0
+        while not pathlib.Path({str(go_x)!r}).exists() and time.monotonic() < deadline:
+            time.sleep(0.01)
+    return real_flock(fd, op)
+fcntl.flock = barrier_flock
+sys.argv = [
+    "delegated-run-check", {str(cross_snap)!r}, "0", "1", "initial", "codex", "2138",
+    {str(cross_err)!r}, {str(checkout_a)!r}, "",
+]
+exec(compile(pathlib.Path({str(py_file)!r}).read_text(encoding="utf-8"), {str(py_file)!r}, "exec"), {{}})
+""",
+        encoding="utf-8",
+    )
+    px1 = subprocess.Popen(
+        [sys.executable, str(cross_driver), str(r_x1)],
+        cwd=checkout_a,
+        env={**env, "CLAUDE_CODE_SESSION_ID": "11111111-1111-4111-8111-111111111111"},
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+    )
+    px2 = subprocess.Popen(
+        [sys.executable, str(cross_driver), str(r_x2)],
+        cwd=checkout_a,
+        env={**env, "CLAUDE_CODE_SESSION_ID": "22222222-2222-4222-8222-222222222222"},
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+    )
+    dl_x = time.monotonic() + 10.0
+    while (not r_x1.exists() or not r_x2.exists()) and time.monotonic() < dl_x:
+        time.sleep(0.02)
+    assert r_x1.exists() and r_x2.exists()
+    go_x.write_text("go", encoding="utf-8")
+    ox1, ex1 = px1.communicate(timeout=15)
+    ox2, ex2 = px2.communicate(timeout=15)
+    assert px1.returncode == 0 and px2.returncode == 0, ex1 + ex2
+    expected_cross_sha = hashlib.sha256(cross_bytes).hexdigest()
+    x_winners = [o for o in (ox1, ox2) if f"SEALED_SHA256={expected_cross_sha}\n" in o]
+    x_losers = [o for o in (ox1, ox2) if "SIGNALS=seal-failed\n" in o]
+    assert len(x_winners) == 1 and len(x_losers) == 1, f"ox1={ox1!r} ox2={ox2!r}"
+    assert "already consumed or replaced" in x_losers[0], x_losers[0]
+    assert not cross_snap.exists() and not cross_err.exists()

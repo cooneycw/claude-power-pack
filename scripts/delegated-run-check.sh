@@ -1442,253 +1442,292 @@ if seal_mode:
             journal = state / ".seal-in-progress"
             lock_path = state / ".seal.lock"
 
-            lock_st = _lstat_or_none(lock_path)
-            if lock_st is not None and not stat.S_ISREG(lock_st.st_mode):
-                raise OSError(f"refusing unsafe state lock {lock_path}")
+            # When consuming a worktree-scoped Codex snapshot generation, acquire an
+            # outer worktree lock under `root` BEFORE the per-state `.seal.lock` so
+            # two concurrent sessions/issues in the same worktree cannot both consume
+            # the same generation pair (lock order: snap_lock -> state_lock).
+            snap_lock_fd = None
+            if lane_name == "codex" and codex_snap_gen:
+                snap_key = hashlib.sha256(git_dir.encode()).hexdigest()[:16]
+                snap_lock_path = root / f".codex-snap-{snap_key}.lock"
+                snap_lock_st = _lstat_or_none(snap_lock_path)
+                if snap_lock_st is not None and not stat.S_ISREG(snap_lock_st.st_mode):
+                    raise OSError(f"refusing unsafe snapshot lock {snap_lock_path}")
+                snap_lock_fd = os.open(
+                    snap_lock_path, os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0), 0o600
+                )
+                try:
+                    sl_st = os.fstat(snap_lock_fd)
+                    if not stat.S_ISREG(sl_st.st_mode) or sl_st.st_uid != os.getuid():
+                        raise OSError(f"refusing unsafe snapshot lock {snap_lock_path}")
+                    os.fchmod(snap_lock_fd, 0o600)
+                    fcntl.flock(snap_lock_fd, fcntl.LOCK_EX)
+                except BaseException:
+                    try:
+                        os.close(snap_lock_fd)
+                    except OSError:
+                        pass
+                    snap_lock_fd = None
+                    raise
 
-            lock_fd = os.open(lock_path, os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0), 0o600)
             try:
-                l_st = os.fstat(lock_fd)
-                if not stat.S_ISREG(l_st.st_mode) or l_st.st_uid != os.getuid():
+                lock_st = _lstat_or_none(lock_path)
+                if lock_st is not None and not stat.S_ISREG(lock_st.st_mode):
                     raise OSError(f"refusing unsafe state lock {lock_path}")
-                os.fchmod(lock_fd, 0o600)
-                fcntl.flock(lock_fd, fcntl.LOCK_EX)
 
-                # Validate mutable state files ONLY under the exclusive lock so cooperating
-                # writers never race on journal or state-file transitions.
-                for guard_path in (dst, tf, rf, journal):
-                    g_st = _lstat_or_none(guard_path)
-                    if g_st is not None and (not stat.S_ISREG(g_st.st_mode) or g_st.st_uid != os.getuid()):
-                        raise OSError(f"refusing unsafe state file {guard_path}")
+                lock_fd = os.open(lock_path, os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0), 0o600)
+                try:
+                    l_st = os.fstat(lock_fd)
+                    if not stat.S_ISREG(l_st.st_mode) or l_st.st_uid != os.getuid():
+                        raise OSError(f"refusing unsafe state lock {lock_path}")
+                    os.fchmod(lock_fd, 0o600)
+                    fcntl.flock(lock_fd, fcntl.LOCK_EX)
 
-                # Revalidate opened Codex generation snapshot identities under the lock before
-                # publishing so two concurrent checkers parsing the same generation cannot both
-                # consume and seal it (Pass-4 HIGH 1).
-                codex_snap_pair = None
-                if lane_name == "codex" and codex_snap_gen:
-                    src_p = pathlib.Path(path)
-                    err_p = pathlib.Path(stderr_arg)
-                    cur_src_st = _lstat_or_none(src_p)
-                    cur_err_st = _lstat_or_none(err_p)
-                    if (
-                        cur_src_st is None
-                        or cur_err_st is None
-                        or not stat.S_ISREG(cur_src_st.st_mode)
-                        or not stat.S_ISREG(cur_err_st.st_mode)
-                        or cur_src_st.st_uid != os.getuid()
-                        or cur_err_st.st_uid != os.getuid()
-                        or (cur_src_st.st_dev, cur_src_st.st_ino) != src_identity
-                        or (cur_err_st.st_dev, cur_err_st.st_ino) != stderr_identity
-                    ):
-                        raise OSError(
-                            f"codex capture generation {codex_snap_gen} was already consumed or replaced"
-                        )
-                    codex_snap_pair = (src_p, err_p)
+                    # Validate mutable state files ONLY under the exclusive lock so cooperating
+                    # writers never race on journal or state-file transitions.
+                    for guard_path in (dst, tf, rf, journal):
+                        g_st = _lstat_or_none(guard_path)
+                        if g_st is not None and (not stat.S_ISREG(g_st.st_mode) or g_st.st_uid != os.getuid()):
+                            raise OSError(f"refusing unsafe state file {guard_path}")
 
-                had_prior_journal = _lstat_or_none(journal) is not None
-                if seal_mode == "retry" and had_prior_journal:
-                    raise OSError("previous seal was interrupted mid-commit; rerun from Step 4")
-                planned_writes = [(dst, seal_chunks)]
-                if seal_mode == "retry":
-                    enrolled = _lstat_or_none(pathlib.Path(wt) / "docs" / "measurements" / "counter-model") is not None
-                    tf_st = _lstat_or_none(tf)
-                    rf_st = _lstat_or_none(rf)
-                    ps = tf.read_text(encoding="utf-8").split() if tf_st is not None else []
-                    rid = rf.read_text(encoding="utf-8").strip() if rf_st is not None else ""
-                    ok = (
-                        len(ps) == 5
-                        and all(x.isdigit() for x in ps)
-                        and int(ps[0]) >= 1
-                        and int(ps[1]) == int(ps[0])
-                        and len(rid) == 32
-                    )
-                    if enrolled and not ok:
-                        raise OSError(
-                            "missing review history for enrolled retry; rerun from Step 4 or restore review-tally"
-                        )
-                    if enrolled:
-                        if not expected_run_id or expected_run_id != rid:
+                    # Revalidate opened Codex generation snapshot identities under both locks before
+                    # publishing so concurrent checkers (same or different sessions) parsing the
+                    # same generation cannot both consume and seal it.
+                    codex_snap_pair = None
+                    if lane_name == "codex" and codex_snap_gen:
+                        src_p = pathlib.Path(path)
+                        err_p = pathlib.Path(stderr_arg)
+                        cur_src_st = _lstat_or_none(src_p)
+                        cur_err_st = _lstat_or_none(err_p)
+                        if (
+                            cur_src_st is None
+                            or cur_err_st is None
+                            or not stat.S_ISREG(cur_src_st.st_mode)
+                            or not stat.S_ISREG(cur_err_st.st_mode)
+                            or cur_src_st.st_uid != os.getuid()
+                            or cur_err_st.st_uid != os.getuid()
+                            or (cur_src_st.st_dev, cur_src_st.st_ino) != src_identity
+                            or (cur_err_st.st_dev, cur_err_st.st_ino) != stderr_identity
+                        ):
                             raise OSError(
-                                "retry run-id does not match current run history; rerun from Step 4"
+                                f"codex capture generation {codex_snap_gen} was already consumed or replaced"
                             )
-                    else:
-                        if rf_st is not None:
-                            if not rid or not expected_run_id or expected_run_id != rid:
+                        codex_snap_pair = (src_p, err_p)
+
+                    had_prior_journal = _lstat_or_none(journal) is not None
+                    if seal_mode == "retry" and had_prior_journal:
+                        raise OSError("previous seal was interrupted mid-commit; rerun from Step 4")
+                    planned_writes = [(dst, seal_chunks)]
+                    if seal_mode == "retry":
+                        enrolled = _lstat_or_none(pathlib.Path(wt) / "docs" / "measurements" / "counter-model") is not None
+                        tf_st = _lstat_or_none(tf)
+                        rf_st = _lstat_or_none(rf)
+                        ps = tf.read_text(encoding="utf-8").split() if tf_st is not None else []
+                        rid = rf.read_text(encoding="utf-8").strip() if rf_st is not None else ""
+                        ok = (
+                            len(ps) == 5
+                            and all(x.isdigit() for x in ps)
+                            and int(ps[0]) >= 1
+                            and int(ps[1]) == int(ps[0])
+                            and len(rid) == 32
+                        )
+                        if enrolled and not ok:
+                            raise OSError(
+                                "missing review history for enrolled retry; rerun from Step 4 or restore review-tally"
+                            )
+                        if enrolled:
+                            if not expected_run_id or expected_run_id != rid:
                                 raise OSError(
                                     "retry run-id does not match current run history; rerun from Step 4"
                                 )
                         else:
-                            if expected_run_id:
-                                raise OSError(
-                                    "retry expected run-id does not exist in state directory"
-                                )
-                            if tf_st is None:
-                                planned_writes.append((tf, [b"0 0 0 0 0\n"]))
-                            planned_writes.append((rf, [(secrets.token_hex(16) + "\n").encode("utf-8")]))
-                else:
-                    planned_writes.append((tf, [b"0 0 0 0 0\n"]))
-                    planned_writes.append((rf, [(secrets.token_hex(16) + "\n").encode("utf-8")]))
+                            if rf_st is not None:
+                                if not rid or not expected_run_id or expected_run_id != rid:
+                                    raise OSError(
+                                        "retry run-id does not match current run history; rerun from Step 4"
+                                    )
+                            else:
+                                if expected_run_id:
+                                    raise OSError(
+                                        "retry expected run-id does not exist in state directory"
+                                    )
+                                if tf_st is None:
+                                    planned_writes.append((tf, [b"0 0 0 0 0\n"]))
+                                planned_writes.append((rf, [(secrets.token_hex(16) + "\n").encode("utf-8")]))
+                    else:
+                        planned_writes.append((tf, [b"0 0 0 0 0\n"]))
+                        planned_writes.append((rf, [(secrets.token_hex(16) + "\n").encode("utf-8")]))
 
-                def _fsync_dir(dir_path):
-                    d_fd = os.open(dir_path, os.O_RDONLY)
-                    try:
-                        os.fsync(d_fd)
-                    finally:
-                        os.close(d_fd)
-
-                # Stage every new file, fsync it, snapshot every existing target,
-                # and record an in-progress journal marker before replacing so an
-                # exception rolls back cleanly and a hard termination mid-commit
-                # refuses subsequent retries until a fresh initial seal commits.
-                staged = []
-                backups = []
-                published = []
-                journal_written = False
-                try:
-                    for target_path, content_chunks in planned_writes:
-                        tmp_path = state / (f".{target_path.name}.tmp-" + secrets.token_hex(8))
-                        t_fd = os.open(tmp_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
+                    def _fsync_dir(dir_path):
+                        d_fd = os.open(dir_path, os.O_RDONLY)
                         try:
-                            os.fchmod(t_fd, 0o600)
-                            with os.fdopen(t_fd, "wb") as tfh:
-                                for c in content_chunks:
-                                    tfh.write(c)
-                                tfh.flush()
-                                os.fsync(tfh.fileno())
-                        except BaseException:
-                            tmp_path.unlink(missing_ok=True)
-                            raise
-                        staged.append((target_path, tmp_path))
-                        if _lstat_or_none(target_path) is not None:
-                            b_fd = os.open(target_path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
-                            bak_path = state / (f".{target_path.name}.bak-" + secrets.token_hex(8))
-                            bak_fd = os.open(bak_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
+                            os.fsync(d_fd)
+                        finally:
+                            os.close(d_fd)
+
+                    # Stage every new file, fsync it, snapshot every existing target,
+                    # and record an in-progress journal marker before replacing so an
+                    # exception rolls back cleanly and a hard termination mid-commit
+                    # refuses subsequent retries until a fresh initial seal commits.
+                    staged = []
+                    backups = []
+                    published = []
+                    journal_written = False
+                    try:
+                        for target_path, content_chunks in planned_writes:
+                            tmp_path = state / (f".{target_path.name}.tmp-" + secrets.token_hex(8))
+                            t_fd = os.open(tmp_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
                             try:
-                                os.fchmod(bak_fd, 0o600)
-                                with os.fdopen(b_fd, "rb") as bfh, os.fdopen(bak_fd, "wb") as bakfh:
-                                    while True:
-                                        b_chunk = bfh.read(65536)
-                                        if not b_chunk:
-                                            break
-                                        bakfh.write(b_chunk)
-                                    bakfh.flush()
-                                    os.fsync(bakfh.fileno())
+                                os.fchmod(t_fd, 0o600)
+                                with os.fdopen(t_fd, "wb") as tfh:
+                                    for c in content_chunks:
+                                        tfh.write(c)
+                                    tfh.flush()
+                                    os.fsync(tfh.fileno())
                             except BaseException:
-                                bak_path.unlink(missing_ok=True)
+                                tmp_path.unlink(missing_ok=True)
                                 raise
-                            backups.append((target_path, bak_path))
-                        else:
-                            backups.append((target_path, None))
+                            staged.append((target_path, tmp_path))
+                            if _lstat_or_none(target_path) is not None:
+                                b_fd = os.open(target_path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+                                bak_path = state / (f".{target_path.name}.bak-" + secrets.token_hex(8))
+                                bak_fd = os.open(bak_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
+                                try:
+                                    os.fchmod(bak_fd, 0o600)
+                                    with os.fdopen(b_fd, "rb") as bfh, os.fdopen(bak_fd, "wb") as bakfh:
+                                        while True:
+                                            b_chunk = bfh.read(65536)
+                                            if not b_chunk:
+                                                break
+                                            bakfh.write(b_chunk)
+                                        bakfh.flush()
+                                        os.fsync(bakfh.fileno())
+                                except BaseException:
+                                    bak_path.unlink(missing_ok=True)
+                                    raise
+                                backups.append((target_path, bak_path))
+                            else:
+                                backups.append((target_path, None))
 
-                    j_tmp = state / (".seal-in-progress.tmp-" + secrets.token_hex(8))
-                    j_fd = os.open(j_tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
-                    try:
-                        os.fchmod(j_fd, 0o600)
-                        with os.fdopen(j_fd, "wb") as jfh:
-                            jfh.write(f"seal_mode={seal_mode}\n".encode("utf-8"))
-                            jfh.flush()
-                            os.fsync(jfh.fileno())
-                    except BaseException:
-                        j_tmp.unlink(missing_ok=True)
-                        raise
-                    os.replace(j_tmp, journal)
-                    _fsync_dir(state)
-                    journal_written = True
-
-                    backup_map = dict(backups)
-                    for target_path, tmp_path in staged:
-                        published.append((target_path, backup_map[target_path]))
-                        os.replace(tmp_path, target_path)
-                    _fsync_dir(state)
-                except BaseException as seal_exc:
-                    retained_backups = set()
-                    restore_errors = []
-                    for target_path, bak_path in reversed(published):
+                        j_tmp = state / (".seal-in-progress.tmp-" + secrets.token_hex(8))
+                        j_fd = os.open(j_tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
                         try:
-                            if bak_path is not None and _lstat_or_none(bak_path) is not None:
-                                os.replace(bak_path, target_path)
-                            else:
-                                target_path.unlink(missing_ok=True)
-                        except OSError as restore_exc:
-                            try:
-                                bak_present = bak_path is not None and _lstat_or_none(bak_path) is not None
-                            except OSError:
-                                bak_present = True
-                            if bak_path is not None and bak_present:
-                                retained_backups.add(bak_path)
-                                restore_errors.append(f"{target_path.name} (backup retained at {bak_path}): {restore_exc}")
-                            else:
-                                restore_errors.append(f"{target_path.name}: {restore_exc}")
-                    for _, tmp_path in staged:
-                        tmp_path.unlink(missing_ok=True)
-                    for _, bak_path in backups:
-                        if bak_path is not None and bak_path not in retained_backups:
-                            bak_path.unlink(missing_ok=True)
-                    rollback_synced = False
-                    try:
+                            os.fchmod(j_fd, 0o600)
+                            with os.fdopen(j_fd, "wb") as jfh:
+                                jfh.write(f"seal_mode={seal_mode}\n".encode("utf-8"))
+                                jfh.flush()
+                                os.fsync(jfh.fileno())
+                        except BaseException:
+                            j_tmp.unlink(missing_ok=True)
+                            raise
+                        os.replace(j_tmp, journal)
                         _fsync_dir(state)
-                        rollback_synced = True
-                    except OSError as sync_exc:
-                        restore_errors.append(f"state-dir fsync: {sync_exc}")
-                    if restore_errors:
-                        rollback_warning = "rollback incomplete for " + ", ".join(restore_errors)
-                        raise OSError(f"{seal_exc}; {rollback_warning}") from seal_exc
-                    # Preserve any pre-existing interrupted marker, any non-OSError
-                    # interruption (e.g. KeyboardInterrupt), or any unsynced rollback so
-                    # protection around a possibly mixed generation is never cleared.
-                    if (
-                        journal_written
-                        and not had_prior_journal
-                        and rollback_synced
-                        and isinstance(seal_exc, OSError)
-                    ):
+                        journal_written = True
+
+                        backup_map = dict(backups)
+                        for target_path, tmp_path in staged:
+                            published.append((target_path, backup_map[target_path]))
+                            os.replace(tmp_path, target_path)
+                        _fsync_dir(state)
+                    except BaseException as seal_exc:
+                        retained_backups = set()
+                        restore_errors = []
+                        for target_path, bak_path in reversed(published):
+                            try:
+                                if bak_path is not None and _lstat_or_none(bak_path) is not None:
+                                    os.replace(bak_path, target_path)
+                                else:
+                                    target_path.unlink(missing_ok=True)
+                            except OSError as restore_exc:
+                                try:
+                                    bak_present = bak_path is not None and _lstat_or_none(bak_path) is not None
+                                except OSError:
+                                    bak_present = True
+                                if bak_path is not None and bak_present:
+                                    retained_backups.add(bak_path)
+                                    restore_errors.append(f"{target_path.name} (backup retained at {bak_path}): {restore_exc}")
+                                else:
+                                    restore_errors.append(f"{target_path.name}: {restore_exc}")
+                        for _, tmp_path in staged:
+                            tmp_path.unlink(missing_ok=True)
+                        for _, bak_path in backups:
+                            if bak_path is not None and bak_path not in retained_backups:
+                                bak_path.unlink(missing_ok=True)
+                        rollback_synced = False
                         try:
-                            journal.unlink(missing_ok=True)
                             _fsync_dir(state)
-                        except OSError:
-                            pass
-                    raise
+                            rollback_synced = True
+                        except OSError as sync_exc:
+                            restore_errors.append(f"state-dir fsync: {sync_exc}")
+                        if restore_errors:
+                            rollback_warning = "rollback incomplete for " + ", ".join(restore_errors)
+                            raise OSError(f"{seal_exc}; {rollback_warning}") from seal_exc
+                        # Preserve any pre-existing interrupted marker, any non-OSError
+                        # interruption (e.g. KeyboardInterrupt), or any unsynced rollback so
+                        # protection around a possibly mixed generation is never cleared.
+                        if (
+                            journal_written
+                            and not had_prior_journal
+                            and rollback_synced
+                            and isinstance(seal_exc, OSError)
+                        ):
+                            try:
+                                journal.unlink(missing_ok=True)
+                                _fsync_dir(state)
+                            except OSError:
+                                pass
+                        raise
 
-                # Commit boundary: all mandatory state files (latest-exec.jsonl, review-tally, run-id)
-                # are now published and synced. Clear the journal marker, consume the Codex snapshot
-                # pair BEFORE releasing .seal.lock, and emit any post-commit cleanup warnings on a
-                # dedicated warning channel that payload notices cannot mask.
-                sealed_sha256 = seal_hasher.hexdigest()
-                try:
-                    journal.unlink(missing_ok=True)
-                    _fsync_dir(state)
-                except OSError as exc:
-                    cleanup_warnings.append(f"post-commit cleanup warning (.seal-in-progress): {exc}")
-                for _, bak_path in backups:
-                    if bak_path is not None:
-                        try:
-                            bak_path.unlink(missing_ok=True)
-                        except OSError as exc:
-                            cleanup_warnings.append(f"post-commit cleanup warning ({bak_path.name}): {exc}")
+                    # Commit boundary: all mandatory state files (latest-exec.jsonl, review-tally, run-id)
+                    # are now published and synced. Clear the journal marker, consume the Codex snapshot
+                    # pair BEFORE releasing locks, and emit any post-commit cleanup warnings on a
+                    # dedicated warning channel that payload notices cannot mask.
+                    sealed_sha256 = seal_hasher.hexdigest()
+                    try:
+                        journal.unlink(missing_ok=True)
+                        _fsync_dir(state)
+                    except OSError as exc:
+                        cleanup_warnings.append(f"post-commit cleanup warning (.seal-in-progress): {exc}")
+                    for _, bak_path in backups:
+                        if bak_path is not None:
+                            try:
+                                bak_path.unlink(missing_ok=True)
+                            except OSError as exc:
+                                cleanup_warnings.append(f"post-commit cleanup warning ({bak_path.name}): {exc}")
 
-                if seal_mode == "initial":
-                    for stale in ("review-before.json", "review-tree.json", "write-receipt.out"):
-                        try:
-                            (state / stale).unlink(missing_ok=True)
-                        except OSError as exc:
-                            cleanup_warnings.append(f"post-commit cleanup warning ({stale}): {exc}")
+                    if seal_mode == "initial":
+                        for stale in ("review-before.json", "review-tree.json", "write-receipt.out"):
+                            try:
+                                (state / stale).unlink(missing_ok=True)
+                            except OSError as exc:
+                                cleanup_warnings.append(f"post-commit cleanup warning ({stale}): {exc}")
 
-                if codex_snap_pair is not None:
-                    src_p, err_p = codex_snap_pair
-                    for snap_f in (src_p, err_p):
-                        try:
-                            snap_f.unlink(missing_ok=True)
-                        except OSError as exc:
-                            cleanup_warnings.append(f"post-commit cleanup warning ({snap_f.name}): {exc}")
+                    if codex_snap_pair is not None:
+                        src_p, err_p = codex_snap_pair
+                        for snap_f in (src_p, err_p):
+                            try:
+                                snap_f.unlink(missing_ok=True)
+                            except OSError as exc:
+                                cleanup_warnings.append(f"post-commit cleanup warning ({snap_f.name}): {exc}")
+                finally:
+                    try:
+                        fcntl.flock(lock_fd, fcntl.LOCK_UN)
+                    except OSError:
+                        pass
+                    try:
+                        os.close(lock_fd)
+                    except OSError:
+                        pass
             finally:
-                try:
-                    fcntl.flock(lock_fd, fcntl.LOCK_UN)
-                except OSError:
-                    pass
-                try:
-                    os.close(lock_fd)
-                except OSError:
-                    pass
+                if snap_lock_fd is not None:
+                    try:
+                        fcntl.flock(snap_lock_fd, fcntl.LOCK_UN)
+                    except OSError:
+                        pass
+                    try:
+                        os.close(snap_lock_fd)
+                    except OSError:
+                        pass
         except (OSError, subprocess.SubprocessError) as exc:
             signals.add("seal-failed")
             note(f"could not seal verified stream: {exc}")
