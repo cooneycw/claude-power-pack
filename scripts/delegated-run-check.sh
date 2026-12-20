@@ -242,6 +242,12 @@ usage() {
 EXPECT_OPT=""
 for arg in "$@"; do
     if [[ -n "$EXPECT_OPT" ]]; then
+        case "$arg" in
+            --lane|--lane=*|--expect-tools|--quiet|--stderr|--stderr=*|--worktree|--worktree=*|--seal-state|--seal-state=*|--issue|--issue=*|--help|-h)
+                echo "delegated-run-check: missing value for --$EXPECT_OPT (got option '$arg'; use --$EXPECT_OPT=<value> for a literal path)" >&2
+                exit 2
+                ;;
+        esac
         case "$EXPECT_OPT" in
             lane)       LANE="$arg"; HAS_LANE=1 ;;
             stderr)     STDERR_FILE="$arg"; HAS_STDERR=1 ;;
@@ -403,10 +409,12 @@ else
     # very file, so the check is anchored to known payload FIELDS and to the
     # START of the string, which is where the harness puts its error banner.
     PY_OUT=$(python3 -I - "$OUTPUT_FILE" "$EXIT_CODE" "$EXPECT_TOOLS" "$SEAL_STATE" "$LANE" "$ISSUE_NUM" "$STDERR_FILE" "$WORKTREE_DIR" <<'PYEOF' 2>/dev/null
+import codecs
 import hashlib
 import json
 import os
 import pathlib
+import re
 import secrets
 import stat
 import subprocess
@@ -468,6 +476,7 @@ TEXT_FIELDS = ("result", "text", "message", "error", "detail", "content")
 
 signals = set()
 detail = ""
+rollback_warning = ""
 turns = None
 tool_errors = 0
 tool_attempts = 0
@@ -934,110 +943,6 @@ def item_error_message(node):
 
 
 saw_item_error = False
-
-if seal_mode:
-    open_flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
-    fd = os.open(path, open_flags)
-    try:
-        st = os.fstat(fd)
-        if not stat.S_ISREG(st.st_mode) or st.st_uid != os.getuid():
-            raise OSError("unsafe delegated capture file")
-        with os.fdopen(fd, "rb") as handle:
-            raw_bytes = handle.read()
-    except BaseException:
-        try:
-            os.close(fd)
-        except OSError:
-            pass
-        raise
-else:
-    with open(path, "rb") as handle:
-        raw_bytes = handle.read()
-
-for raw_line in raw_bytes.decode("utf-8", errors="replace").replace("\r\n", "\n").replace("\r", "\n").split("\n"):
-    line = raw_line.strip()
-    if not line:
-        continue
-    try:
-        obj = json.loads(line)
-    except RecursionError:
-        # A line nested past json.loads' own recursion limit. It may well BE
-        # JSON - an event this helper cannot read, which could have been a
-        # failure - so unlike a banner it is not harmless: `line-too-deep`
-        # fails the run, while the rest of the stream is still read and the
-        # line is counted (counter-model review, #1265).
-        unparsed += 1
-        signals.add("line-too-deep")
-        continue
-    except (ValueError, TypeError):
-        # Not JSON: a harness banner or a stderr line that landed in the
-        # stream. That banner is sometimes exactly where the error surfaces.
-        # Counted (issue #1265): a line this helper could not read is part
-        # of the payload, and must not vanish from the denominator.
-        unparsed += 1
-        if line.lstrip().startswith("[API Error"):
-            signals.add("api-error")
-            note(line)
-        continue
-    parsed += 1
-    if not isinstance(obj, dict):
-        continue
-
-    kind = type_of(obj)
-    if kind:
-        recognized += 1
-
-    if any(value in TOOL_TYPES for value in tool_types_in(obj)):
-        saw_tool = True
-        # Only within a tool event: see errored_tool_calls' ownership note.
-        # Three recognizers because there are three harnesses and each
-        # writes a failed call down differently (issue #1054). They are
-        # disjoint on every stream on disk - a codex item carries no
-        # `state`, a gemma part no `item`, a qwen tool_result neither -
-        # so one call cannot be counted twice by two of them.
-        tool_errors += errored_tool_calls(obj)
-        tool_errors += errored_codex_item(obj)
-        tool_errors += errored_tool_results(obj)
-        # Same three-recognizer split, counting every attempt rather than
-        # only the failed ones (issue #1365) - needed to tell "some calls
-        # succeeded" from "every attempted call failed".
-        tool_attempts += attempted_tool_calls(obj)
-        tool_attempts += attempted_codex_item(obj)
-        tool_attempts += attempted_tool_results(obj)
-
-    terminal = kind in TERMINAL_TYPES
-    if terminal:
-        saw_terminal = True
-        if isinstance(obj.get("num_turns"), int):
-            turns = obj["num_turns"] if turns is None else max(turns, obj["num_turns"])
-
-    item_error = is_fatal_item(obj)
-    if item_error:
-        # Always surfaced, never fatal by itself: see is_fatal_item. The
-        # message is the point - without it the only signal is
-        # `no-tool-use`, which this helper documents as benign.
-        signals.add("error-item")
-        saw_item_error = True
-        note(item_error_message(obj))
-
-    fatal = is_fatal(obj)
-    if fatal:
-        signals.add("error-payload")
-        if isinstance(obj.get("error"), str):
-            note(obj["error"])
-
-    # The Qwen false-success signature lives in the TERMINAL payload; an
-    # explicit error event is the other place a harness announces it.
-    if terminal or fatal:
-        for text in texts_of(obj):
-            if text.lstrip().startswith("[API Error"):
-                signals.add("api-error")
-                note(text)
-
-# Resolve sealing context and verify capture/stderr pair identity BEFORE reading
-# declared stderr (#2138). For driver-managed captures in sealing mode, crossed
-# stderr from another worktree/state, mismatched lanes, or wrong initial/retry
-# snapshots fail closed as seal-failed without attributing another run's stderr.
 stderr_arg = sys.argv[7] if len(sys.argv) > 7 else ""
 seal_ctx = None
 seal_binding_error = ""
@@ -1050,6 +955,15 @@ _GIT_ROUTING_VARS = frozenset({
     "GIT_ALTERNATE_OBJECT_DIRECTORIES",
     "GIT_SUPER_PREFIX",
 })
+_CODEX_SNAP_RE = re.compile(r"^delegated-(step4|retry)-exec-([0-9a-f]{16,32})\.jsonl$")
+_CODEX_SNAP_ERR_RE = re.compile(r"^delegated-(step4|retry)-exec-([0-9a-f]{16,32})\.jsonl\.stderr$")
+_CODEX_BARE_SNAP_NAMES = frozenset({"delegated-step4-exec.jsonl", "delegated-retry-exec.jsonl"})
+_CODEX_BARE_SNAP_ERR_NAMES = frozenset({"delegated-step4-exec.jsonl.stderr", "delegated-retry-exec.jsonl.stderr"})
+
+# Resolve sealing context and verify capture/stderr pair identity BEFORE reading
+# or parsing either stream (#2138). A rejected cross-worktree, wrong-lane,
+# legacy fixed-name, or mismatched initial/retry capture fails closed as
+# seal-failed without attributing another execution's signals or counters.
 if seal_mode:
     try:
         home = os.environ.get("HOME", "")
@@ -1074,15 +988,22 @@ if seal_mode:
         git_dir_path = pathlib.Path(git_dir)
         root_resolved = root.resolve()
         state_resolved = state.resolve()
-        expected_codex_snap = "delegated-step4-exec.jsonl" if seal_mode == "initial" else "delegated-retry-exec.jsonl"
+        expected_phase = "step4" if seal_mode == "initial" else "retry"
         driver_managed_src = False
-        if src_resolved.name in ("delegated-step4-exec.jsonl", "delegated-retry-exec.jsonl"):
+        codex_snap_gen = ""
+        if src_resolved.name in _CODEX_BARE_SNAP_NAMES:
+            raise OSError(
+                f"codex capture snapshot {src_resolved.name} lacks an execution generation suffix"
+            )
+        src_codex_match = _CODEX_SNAP_RE.match(src_resolved.name)
+        if src_codex_match:
             driver_managed_src = True
+            snap_phase, codex_snap_gen = src_codex_match.group(1), src_codex_match.group(2)
             if lane_name != "codex":
                 raise OSError(f"codex capture snapshot {src_resolved.name} cannot be sealed under lane {lane_name}")
             if src_resolved.parent != git_dir_path:
                 raise OSError("capture snapshot belongs to a different worktree")
-            if src_resolved.name != expected_codex_snap:
+            if snap_phase != expected_phase:
                 raise OSError(f"capture snapshot {src_resolved.name} does not match --seal-state {seal_mode}")
         if src_resolved.parent.parent == root_resolved:
             driver_managed_src = True
@@ -1093,19 +1014,22 @@ if seal_mode:
             raise OSError("driver-managed capture sealing requires its paired --stderr sibling")
         if stderr_arg:
             stderr_resolved = pathlib.Path(stderr_arg).resolve()
+            if stderr_resolved.name in _CODEX_BARE_SNAP_ERR_NAMES:
+                raise OSError(
+                    f"codex stderr snapshot {stderr_resolved.name} lacks an execution generation suffix"
+                )
             if driver_managed_src:
                 if stderr_resolved != expected_stderr:
                     raise OSError("declared stderr capture does not match the selected execution capture")
             else:
-                if stderr_resolved.name in (
-                    "delegated-step4-exec.jsonl.stderr",
-                    "delegated-retry-exec.jsonl.stderr",
-                ):
+                err_codex_match = _CODEX_SNAP_ERR_RE.match(stderr_resolved.name)
+                if err_codex_match:
+                    err_phase = err_codex_match.group(1)
                     if lane_name != "codex":
                         raise OSError(f"codex stderr snapshot {stderr_resolved.name} cannot be sealed under lane {lane_name}")
                     if stderr_resolved.parent != git_dir_path:
                         raise OSError("declared stderr snapshot belongs to a different worktree")
-                    if stderr_resolved.name != expected_codex_snap + ".stderr":
+                    if err_phase != expected_phase:
                         raise OSError(f"declared stderr snapshot {stderr_resolved.name} does not match --seal-state {seal_mode}")
                     if stderr_resolved != expected_stderr:
                         raise OSError("declared stderr snapshot does not match the selected stdout capture")
@@ -1114,11 +1038,163 @@ if seal_mode:
                         raise OSError("declared stderr capture belongs to a different worktree or issue state directory")
                     if stderr_resolved != expected_stderr:
                         raise OSError("declared stderr capture does not match the selected stdout capture")
-        seal_ctx = (wt, git_dir, cache_parent, root, state)
+        seal_ctx = (wt, git_dir, cache_parent, root, state, codex_snap_gen)
     except (OSError, subprocess.SubprocessError) as exc:
         seal_binding_error = str(exc)
         signals.add("seal-failed")
         note(f"could not seal verified stream: {exc}")
+
+
+def _iter_stream_lines(handle, chunk_sink=None, hasher=None):
+    """Yield lines split on CR/LF/CRLF without splitting U+2028/U+2029 or buffering whole files."""
+    decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
+    buf = ""
+    pending_cr = False
+    while True:
+        chunk = handle.read(65536)
+        if not chunk:
+            break
+        if chunk_sink is not None:
+            chunk_sink.append(chunk)
+        if hasher is not None:
+            hasher.update(chunk)
+        text = decoder.decode(chunk, False)
+        if pending_cr:
+            if text.startswith("\n"):
+                text = text[1:]
+            pending_cr = False
+        if text.endswith("\r"):
+            pending_cr = True
+            text = text[:-1]
+        if "\r" in text:
+            text = text.replace("\r\n", "\n").replace("\r", "\n")
+        buf += text
+        if "\n" in buf:
+            parts = buf.split("\n")
+            buf = parts.pop()
+            for part in parts:
+                yield part
+        if pending_cr:
+            yield buf
+            buf = ""
+    tail = decoder.decode(b"", True)
+    if pending_cr and tail.startswith("\n"):
+        tail = tail[1:]
+    if "\r" in tail:
+        tail = tail.replace("\r\n", "\n").replace("\r", "\n")
+    buf += tail
+    if buf:
+        for part in buf.split("\n"):
+            yield part
+
+
+seal_chunks = [] if seal_mode else None
+seal_hasher = hashlib.sha256() if seal_mode else None
+
+
+def _process_stdout_lines(handle):
+    global parsed, unparsed, recognized, saw_tool, saw_terminal, turns
+    global tool_errors, tool_attempts, saw_item_error
+    for raw_line in _iter_stream_lines(handle, chunk_sink=seal_chunks, hasher=seal_hasher):
+        line = raw_line.strip()
+        if not line:
+            continue
+        try:
+            obj = json.loads(line)
+        except RecursionError:
+            # A line nested past json.loads' own recursion limit. It may well BE
+            # JSON - an event this helper cannot read, which could have been a
+            # failure - so unlike a banner it is not harmless: `line-too-deep`
+            # fails the run, while the rest of the stream is still read and the
+            # line is counted (counter-model review, #1265).
+            unparsed += 1
+            signals.add("line-too-deep")
+            continue
+        except (ValueError, TypeError):
+            # Not JSON: a harness banner or a stderr line that landed in the
+            # stream. That banner is sometimes exactly where the error surfaces.
+            # Counted (issue #1265): a line this helper could not read is part
+            # of the payload, and must not vanish from the denominator.
+            unparsed += 1
+            if line.lstrip().startswith("[API Error"):
+                signals.add("api-error")
+                note(line)
+            continue
+        parsed += 1
+        if not isinstance(obj, dict):
+            continue
+
+        kind = type_of(obj)
+        if kind:
+            recognized += 1
+
+        if any(value in TOOL_TYPES for value in tool_types_in(obj)):
+            saw_tool = True
+            # Only within a tool event: see errored_tool_calls' ownership note.
+            # Three recognizers because there are three harnesses and each
+            # writes a failed call down differently (issue #1054). They are
+            # disjoint on every stream on disk - a codex item carries no
+            # `state`, a gemma part no `item`, a qwen tool_result neither -
+            # so one call cannot be counted twice by two of them.
+            tool_errors += errored_tool_calls(obj)
+            tool_errors += errored_codex_item(obj)
+            tool_errors += errored_tool_results(obj)
+            # Same three-recognizer split, counting every attempt rather than
+            # only the failed ones (issue #1365) - needed to tell "some calls
+            # succeeded" from "every attempted call failed".
+            tool_attempts += attempted_tool_calls(obj)
+            tool_attempts += attempted_codex_item(obj)
+            tool_attempts += attempted_tool_results(obj)
+
+        terminal = kind in TERMINAL_TYPES
+        if terminal:
+            saw_terminal = True
+            if isinstance(obj.get("num_turns"), int):
+                turns = obj["num_turns"] if turns is None else max(turns, obj["num_turns"])
+
+        item_error = is_fatal_item(obj)
+        if item_error:
+            # Always surfaced, never fatal by itself: see is_fatal_item. The
+            # message is the point - without it the only signal is
+            # `no-tool-use`, which this helper documents as benign.
+            signals.add("error-item")
+            saw_item_error = True
+            note(item_error_message(obj))
+
+        fatal = is_fatal(obj)
+        if fatal:
+            signals.add("error-payload")
+            if isinstance(obj.get("error"), str):
+                note(obj["error"])
+
+        # The Qwen false-success signature lives in the TERMINAL payload; an
+        # explicit error event is the other place a harness announces it.
+        if terminal or fatal:
+            for text in texts_of(obj):
+                if text.lstrip().startswith("[API Error"):
+                    signals.add("api-error")
+                    note(text)
+
+
+if not seal_binding_error:
+    if seal_mode:
+        open_flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+        fd = os.open(path, open_flags)
+        try:
+            st = os.fstat(fd)
+            if not stat.S_ISREG(st.st_mode) or st.st_uid != os.getuid():
+                raise OSError("unsafe delegated capture file")
+            with os.fdopen(fd, "rb") as handle:
+                _process_stdout_lines(handle)
+        except BaseException:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+            raise
+    else:
+        with open(path, "rb") as handle:
+            _process_stdout_lines(handle)
 
 # Inspect declared paired stderr capture ONLY when --stderr was explicitly
 # provided (#2138). Legacy JSONL-only callers stay unaffected; missing,
@@ -1140,12 +1216,11 @@ if stderr_arg and not seal_binding_error:
                 note("declared stderr capture is not an owned regular file")
             else:
                 with os.fdopen(s_fd, "rb") as sfh:
-                    s_bytes = sfh.read()
-                for s_raw in s_bytes.decode("utf-8", errors="replace").replace("\r\n", "\n").replace("\r", "\n").split("\n"):
-                    stripped = s_raw.strip()
-                    if stripped.startswith("[API Error"):
-                        signals.add("api-error")
-                        note(stripped)
+                    for s_raw in _iter_stream_lines(sfh):
+                        stripped = s_raw.strip()
+                        if stripped.startswith("[API Error"):
+                            signals.add("api-error")
+                            note(stripped)
         except OSError as exc:
             try:
                 os.close(s_fd)
@@ -1154,44 +1229,45 @@ if stderr_arg and not seal_binding_error:
             signals.add("stderr-unreadable")
             note(f"declared stderr capture unreadable: {exc}")
 
-if parsed == 0 or recognized == 0:
-    # Parsed nothing, or parsed only objects with no recognizable event shape
-    # (`{}` repeated is the degenerate case). Neither is a run.
-    signals.add("output-unrecognized")
-else:
-    if not saw_tool:
-        signals.add("no-tool-use")
-        if saw_item_error:
-            # The harness announced an error AND nothing ever ran. Neither half
-            # is a failure alone: an error item can be a deprecation notice,
-            # and a no-tool run can be a question legitimately answered without
-            # touching a file. Together they are a run that COULD NOT act.
-            signals.add("error-payload")
-    if not saw_terminal:
-        signals.add("no-terminal-event")
-    if turns is not None and turns <= 1:
-        signals.add("no-turns")
-    # issue #1365, extended to N=1 by issue #1379: at least one tool call was
-    # attempted and EVERY one of them failed. #1365 originally required > 1
-    # attempts so this could not re-flag #836/#892/#1054's pinned
-    # single-attempt cases (a denied `git commit`, tried once, the model
-    # moves on - the fence working as designed). #1379's owner ruling settled
-    # that the `> 1` floor was test-compatibility scoping, not a principled
-    # claim that N=1 differs from N>1: none of the four pinned fixtures has
-    # #836's "denied among successful others" shape, each is one attempt in
-    # total, and #836's own `is_fatal` (process health) is untouched either
-    # way - this signal answers the SEPARATE "did the work happen" question
-    # #836 explicitly left open, and "every tool it tried came back failed"
-    # is never a legitimate outcome whatever N is. Always fails the run - not
-    # gated behind --expect-tools, unlike the three signals above, because
-    # unlike "the model asked no tools", "every tool it tried came back
-    # failed" is never a legitimate outcome. DELEGATED_RUN_TOOL_ATTEMPTS is
-    # emitted alongside DELEGATED_RUN_TOOL_ERRORS so a caller never sees a
-    # bare STATUS: failure - it can always tell a 1-of-1 denial from a
-    # multi-attempt wipeout from the counts, without this helper ever parsing
-    # deny-rule text to do it for them.
-    if tool_errors > 0 and tool_errors == tool_attempts:
-        signals.add("all-tools-failed")
+if not seal_binding_error:
+    if parsed == 0 or recognized == 0:
+        # Parsed nothing, or parsed only objects with no recognizable event shape
+        # (`{}` repeated is the degenerate case). Neither is a run.
+        signals.add("output-unrecognized")
+    else:
+        if not saw_tool:
+            signals.add("no-tool-use")
+            if saw_item_error:
+                # The harness announced an error AND nothing ever ran. Neither half
+                # is a failure alone: an error item can be a deprecation notice,
+                # and a no-tool run can be a question legitimately answered without
+                # touching a file. Together they are a run that COULD NOT act.
+                signals.add("error-payload")
+        if not saw_terminal:
+            signals.add("no-terminal-event")
+        if turns is not None and turns <= 1:
+            signals.add("no-turns")
+        # issue #1365, extended to N=1 by issue #1379: at least one tool call was
+        # attempted and EVERY one of them failed. #1365 originally required > 1
+        # attempts so this could not re-flag #836/#892/#1054's pinned
+        # single-attempt cases (a denied `git commit`, tried once, the model
+        # moves on - the fence working as designed). #1379's owner ruling settled
+        # that the `> 1` floor was test-compatibility scoping, not a principled
+        # claim that N=1 differs from N>1: none of the four pinned fixtures has
+        # #836's "denied among successful others" shape, each is one attempt in
+        # total, and #836's own `is_fatal` (process health) is untouched either
+        # way - this signal answers the SEPARATE "did the work happen" question
+        # #836 explicitly left open, and "every tool it tried came back failed"
+        # is never a legitimate outcome whatever N is. Always fails the run - not
+        # gated behind --expect-tools, unlike the three signals above, because
+        # unlike "the model asked no tools", "every tool it tried came back
+        # failed" is never a legitimate outcome. DELEGATED_RUN_TOOL_ATTEMPTS is
+        # emitted alongside DELEGATED_RUN_TOOL_ERRORS so a caller never sees a
+        # bare STATUS: failure - it can always tell a 1-of-1 denial from a
+        # multi-attempt wipeout from the counts, without this helper ever parsing
+        # deny-rule text to do it for them.
+        if tool_errors > 0 and tool_errors == tool_attempts:
+            signals.add("all-tools-failed")
 
 sealed_sha256 = ""
 if seal_mode:
@@ -1204,7 +1280,7 @@ if seal_mode:
             will_fail = True
     if not will_fail and seal_ctx is not None:
         try:
-            wt, git_dir, cache_parent, root, state = seal_ctx
+            wt, git_dir, cache_parent, root, state, codex_snap_gen = seal_ctx
             old_umask = os.umask(0o077)
             try:
                 if not os.path.lexists(cache_parent):
@@ -1224,10 +1300,13 @@ if seal_mode:
             dst = state / "latest-exec.jsonl"
             tf = state / "review-tally"
             rf = state / "run-id"
-            for guard_path in (dst, tf, rf):
+            journal = state / ".seal-in-progress"
+            for guard_path in (dst, tf, rf, journal):
                 if guard_path.is_symlink() or (os.path.lexists(guard_path) and not guard_path.is_file()):
                     raise OSError(f"refusing unsafe state file {guard_path}")
-            planned_writes = [(dst, raw_bytes)]
+            if seal_mode == "retry" and os.path.lexists(journal):
+                raise OSError("previous seal was interrupted mid-commit; rerun from Step 4")
+            planned_writes = [(dst, seal_chunks)]
             if seal_mode == "retry":
                 enrolled = os.path.lexists(pathlib.Path(wt) / "docs" / "measurements" / "counter-model")
                 ps = tf.read_text(encoding="utf-8").split() if tf.is_file() else []
@@ -1245,40 +1324,55 @@ if seal_mode:
                     )
                 if not enrolled:
                     if not tf.exists():
-                        planned_writes.append((tf, b"0 0 0 0 0\n"))
+                        planned_writes.append((tf, [b"0 0 0 0 0\n"]))
                     if not rf.exists():
-                        planned_writes.append((rf, (secrets.token_hex(16) + "\n").encode("utf-8")))
+                        planned_writes.append((rf, [(secrets.token_hex(16) + "\n").encode("utf-8")]))
             else:
-                planned_writes.append((tf, b"0 0 0 0 0\n"))
-                planned_writes.append((rf, (secrets.token_hex(16) + "\n").encode("utf-8")))
+                planned_writes.append((tf, [b"0 0 0 0 0\n"]))
+                planned_writes.append((rf, [(secrets.token_hex(16) + "\n").encode("utf-8")]))
 
-            # Stage every new file AND snapshot every existing target before publishing,
-            # so any failure mid-seal rolls back to the previously committed run state.
+            def _fsync_dir(dir_path):
+                d_fd = os.open(dir_path, os.O_RDONLY)
+                try:
+                    os.fsync(d_fd)
+                finally:
+                    os.close(d_fd)
+
+            # Stage every new file, fsync it, snapshot every existing target,
+            # and record an in-progress journal marker before replacing so an
+            # exception rolls back cleanly and a hard termination mid-commit
+            # refuses subsequent retries until a fresh initial seal commits.
             staged = []
             backups = []
             published = []
+            journal_written = False
             try:
-                for target_path, content_bytes in planned_writes:
+                for target_path, content_chunks in planned_writes:
                     tmp_path = state / (f".{target_path.name}.tmp-" + secrets.token_hex(8))
                     t_fd = os.open(tmp_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
                     try:
                         os.fchmod(t_fd, 0o600)
                         with os.fdopen(t_fd, "wb") as tfh:
-                            tfh.write(content_bytes)
+                            for c in content_chunks:
+                                tfh.write(c)
+                            tfh.flush()
+                            os.fsync(tfh.fileno())
                     except BaseException:
                         tmp_path.unlink(missing_ok=True)
                         raise
                     staged.append((target_path, tmp_path))
                     if os.path.lexists(target_path):
                         b_fd = os.open(target_path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
-                        with os.fdopen(b_fd, "rb") as bfh:
-                            prev_bytes = bfh.read()
                         bak_path = state / (f".{target_path.name}.bak-" + secrets.token_hex(8))
                         bak_fd = os.open(bak_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
                         try:
                             os.fchmod(bak_fd, 0o600)
-                            with os.fdopen(bak_fd, "wb") as bakfh:
-                                bakfh.write(prev_bytes)
+                            with os.fdopen(b_fd, "rb") as bfh, os.fdopen(bak_fd, "wb") as bakfh:
+                                while True:
+                                    b_chunk = bfh.read(65536)
+                                    if not b_chunk:
+                                        break
+                                    bakfh.write(b_chunk)
                                 bakfh.flush()
                                 os.fsync(bakfh.fileno())
                         except BaseException:
@@ -1288,10 +1382,29 @@ if seal_mode:
                     else:
                         backups.append((target_path, None))
 
+                j_tmp = state / (".seal-in-progress.tmp-" + secrets.token_hex(8))
+                j_fd = os.open(j_tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
+                try:
+                    os.fchmod(j_fd, 0o600)
+                    with os.fdopen(j_fd, "wb") as jfh:
+                        jfh.write(f"seal_mode={seal_mode}\n".encode("utf-8"))
+                        jfh.flush()
+                        os.fsync(jfh.fileno())
+                except BaseException:
+                    j_tmp.unlink(missing_ok=True)
+                    raise
+                os.replace(j_tmp, journal)
+                _fsync_dir(state)
+                journal_written = True
+
                 backup_map = dict(backups)
                 for target_path, tmp_path in staged:
                     os.replace(tmp_path, target_path)
                     published.append((target_path, backup_map[target_path]))
+                _fsync_dir(state)
+                journal.unlink(missing_ok=True)
+                _fsync_dir(state)
+                journal_written = False
             except BaseException as seal_exc:
                 retained_backups = set()
                 restore_errors = []
@@ -1313,13 +1426,21 @@ if seal_mode:
                     if bak_path is not None and bak_path not in retained_backups:
                         bak_path.unlink(missing_ok=True)
                 if restore_errors:
-                    raise OSError(f"{seal_exc}; rollback incomplete for {', '.join(restore_errors)}") from seal_exc
+                    rollback_warning = "rollback incomplete for " + ", ".join(restore_errors)
+                    raise OSError(f"{seal_exc}; {rollback_warning}") from seal_exc
+                if journal_written:
+                    try:
+                        journal.unlink(missing_ok=True)
+                        _fsync_dir(state)
+                    except OSError:
+                        pass
                 raise
 
             # Commit boundary: all mandatory state files (latest-exec.jsonl, review-tally, run-id)
-            # are now durably published. Post-commit cleanup failures are reported separately as
-            # notes and never misrepresent the already-committed state as `seal-failed`.
-            sealed_sha256 = hashlib.sha256(raw_bytes).hexdigest()
+            # are now published and synced, and the journal marker has been cleared.
+            # Post-commit cleanup failures are reported separately as notes and
+            # never misrepresent the already-committed state as `seal-failed`.
+            sealed_sha256 = seal_hasher.hexdigest()
             for _, bak_path in backups:
                 if bak_path is not None:
                     try:
@@ -1333,11 +1454,9 @@ if seal_mode:
                         (state / stale).unlink(missing_ok=True)
                     except OSError as exc:
                         note(f"post-commit cleanup warning ({stale}): {exc}")
-            if lane_name == "codex":
+            if lane_name == "codex" and codex_snap_gen:
                 src_p = pathlib.Path(path)
-                if src_p.parent.resolve() == pathlib.Path(git_dir) and src_p.name in (
-                    "delegated-step4-exec.jsonl", "delegated-retry-exec.jsonl"
-                ):
+                if src_p.parent.resolve() == pathlib.Path(git_dir) and _CODEX_SNAP_RE.match(src_p.name):
                     try:
                         src_p.unlink(missing_ok=True)
                     except OSError as exc:
@@ -1355,6 +1474,7 @@ if seal_mode:
 
 print("SIGNALS=" + ",".join(sorted(signals)))
 print("DETAIL=" + detail)
+print("ROLLBACK_WARNING=" + rollback_warning)
 print("TOOL_ERRORS=%d" % tool_errors)
 print("TOOL_ATTEMPTS=%d" % tool_attempts)
 print("EVENTS=%d" % parsed)
@@ -1383,6 +1503,7 @@ PYEOF
         py_field() { printf '%s\n' "$PY_OUT" | sed -n "s/^$1=//p" | head -n 1; }
         PY_SIGNALS="$(py_field SIGNALS)"
         PY_DETAIL="$(py_field DETAIL)"
+        PY_ROLLBACK_WARNING="$(py_field ROLLBACK_WARNING)"
         PY_TOOL_ERRORS="$(py_field TOOL_ERRORS)"
         PY_TOOL_ATTEMPTS="$(py_field TOOL_ATTEMPTS)"
         PY_EVENTS="$(py_field EVENTS)"
@@ -1401,6 +1522,9 @@ PYEOF
             done
         fi
         [[ -z "$DETAIL" && -n "$PY_DETAIL" ]] && DETAIL="$PY_DETAIL"
+        if [[ -n "$PY_ROLLBACK_WARNING" ]]; then
+            echo "delegated-run-check: WARNING - $PY_ROLLBACK_WARNING" >&2
+        fi
     fi
 fi
 
@@ -1411,6 +1535,7 @@ if [[ "$HAS_STDERR" -eq 1 && "$STDOUT_UNAVAILABLE" -eq 1 ]]; then
 import hashlib
 import os
 import pathlib
+import re
 import stat
 import subprocess
 import sys
@@ -1439,6 +1564,8 @@ _GIT_ROUTING_VARS = frozenset({
     "GIT_ALTERNATE_OBJECT_DIRECTORIES",
     "GIT_SUPER_PREFIX",
 })
+_CODEX_SNAP_RE = re.compile(r"^delegated-(step4|retry)-exec(?:-([0-9a-f]{16,32}))?\.jsonl$")
+_CODEX_SNAP_ERR_RE = re.compile(r"^delegated-(step4|retry)-exec(?:-([0-9a-f]{16,32}))?\.jsonl\.stderr$")
 pair_refused = False
 if seal_mode:
     try:
@@ -1463,16 +1590,22 @@ if seal_mode:
         git_dir_path = pathlib.Path(git_dir)
         root_resolved = root.resolve()
         state_resolved = state.resolve()
-        expected_codex_snap = "delegated-step4-exec.jsonl" if seal_mode == "initial" else "delegated-retry-exec.jsonl"
+        expected_phase = "step4" if seal_mode == "initial" else "retry"
         expected_stderr = src_resolved.with_name(src_resolved.name + ".stderr")
         driver_managed_src = False
-        if src_resolved.name in ("delegated-step4-exec.jsonl", "delegated-retry-exec.jsonl"):
+        m_src = _CODEX_SNAP_RE.match(src_resolved.name)
+        if m_src:
             driver_managed_src = True
+            snap_phase, snap_gen = m_src.group(1), m_src.group(2) or ""
             if lane_name != "codex":
                 raise OSError(f"codex capture snapshot {src_resolved.name} cannot be sealed under lane {lane_name}")
+            if not snap_gen:
+                raise OSError(
+                    f"capture snapshot {src_resolved.name} lacks an execution generation identifier"
+                )
             if src_resolved.parent != git_dir_path:
                 raise OSError("capture snapshot belongs to a different worktree")
-            if src_resolved.name != expected_codex_snap:
+            if snap_phase != expected_phase:
                 raise OSError(f"capture snapshot {src_resolved.name} does not match --seal-state {seal_mode}")
         if src_resolved.parent.parent == root_resolved:
             driver_managed_src = True
@@ -1482,15 +1615,18 @@ if seal_mode:
             if stderr_resolved != expected_stderr:
                 raise OSError("declared stderr capture does not match the selected execution capture")
         else:
-            if stderr_resolved.name in (
-                "delegated-step4-exec.jsonl.stderr",
-                "delegated-retry-exec.jsonl.stderr",
-            ):
+            m_err = _CODEX_SNAP_ERR_RE.match(stderr_resolved.name)
+            if m_err:
+                err_phase, err_gen = m_err.group(1), m_err.group(2) or ""
                 if lane_name != "codex":
                     raise OSError(f"codex stderr snapshot {stderr_resolved.name} cannot be sealed under lane {lane_name}")
+                if not err_gen:
+                    raise OSError(
+                        f"declared stderr snapshot {stderr_resolved.name} lacks an execution generation identifier"
+                    )
                 if stderr_resolved.parent != git_dir_path:
                     raise OSError("declared stderr snapshot belongs to a different worktree")
-                if stderr_resolved.name != expected_codex_snap + ".stderr":
+                if err_phase != expected_phase:
                     raise OSError(f"declared stderr snapshot {stderr_resolved.name} does not match --seal-state {seal_mode}")
                 if stderr_resolved != expected_stderr:
                     raise OSError("declared stderr snapshot does not match the selected stdout capture")
@@ -1519,12 +1655,24 @@ if not pair_refused:
                 note("declared stderr capture is not an owned regular file")
             else:
                 with os.fdopen(s_fd, "rb") as sfh:
-                    s_bytes = sfh.read()
-                for s_raw in s_bytes.decode("utf-8", errors="replace").replace("\r\n", "\n").replace("\r", "\n").split("\n"):
-                    stripped = s_raw.strip()
-                    if stripped.startswith("[API Error"):
-                        signals.add("api-error")
-                        note(stripped)
+                    buf = b""
+                    while True:
+                        chunk = sfh.read(65536)
+                        if not chunk:
+                            break
+                        buf += chunk.replace(b"\r\n", b"\n").replace(b"\r", b"\n")
+                        parts = buf.split(b"\n")
+                        buf = parts.pop()
+                        for part in parts:
+                            stripped = part.decode("utf-8", errors="replace").strip()
+                            if stripped.startswith("[API Error"):
+                                signals.add("api-error")
+                                note(stripped)
+                    if buf:
+                        stripped = buf.decode("utf-8", errors="replace").strip()
+                        if stripped.startswith("[API Error"):
+                            signals.add("api-error")
+                            note(stripped)
         except OSError as exc:
             try:
                 os.close(s_fd)

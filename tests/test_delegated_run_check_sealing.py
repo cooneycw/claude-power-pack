@@ -1,6 +1,6 @@
 """Focused regression and negative-control tests for PR A of #2138:
-delegated-run-check.sh sealing/stderr binding, codex-auto-run.sh snapshot publication,
-and review-yield-report.py run-id / cumulative retry aggregation."""
+delegated-run-check.sh sealing, generation-scoped Codex snapshot binding,
+streaming stderr/stdout verification, and transactional rollback."""
 
 from __future__ import annotations
 
@@ -84,11 +84,13 @@ def test_sealing_crossed_stderr_refused_in_both_directions_and_phase_mismatch(tm
     checkout_a, git_dir_a, env = _make_checkout(tmp_path / "a", home=home, session_id=session_id)
     checkout_b, git_dir_b, _env_b = _make_checkout(tmp_path / "b", home=home, session_id=session_id)
 
-    # --- 1) Codex <git_dir> snapshots ---
-    snap_a = git_dir_a / "delegated-step4-exec.jsonl"
-    snap_a_err = git_dir_a / "delegated-step4-exec.jsonl.stderr"
-    snap_b = git_dir_b / "delegated-step4-exec.jsonl"
-    snap_b_err = git_dir_b / "delegated-step4-exec.jsonl.stderr"
+    # --- 1) Codex <git_dir> generation-stamped snapshots ---
+    gen_a = "1111111111111111"
+    gen_b = "2222222222222222"
+    snap_a = git_dir_a / f"delegated-step4-exec-{gen_a}.jsonl"
+    snap_a_err = git_dir_a / f"delegated-step4-exec-{gen_a}.jsonl.stderr"
+    snap_b = git_dir_b / f"delegated-step4-exec-{gen_b}.jsonl"
+    snap_b_err = git_dir_b / f"delegated-step4-exec-{gen_b}.jsonl.stderr"
     snap_a.write_bytes(_valid_stream_bytes("codex-a"))
     snap_a_err.write_text("[API Error: real-failure-in-A]\n", encoding="utf-8")
     snap_b.write_bytes(_valid_stream_bytes("codex-b"))
@@ -203,9 +205,9 @@ def test_sealing_crossed_stderr_refused_in_both_directions_and_phase_mismatch(tm
     assert "DELEGATED_RUN_SIGNAL: seal-failed" in r_missing_err.stdout
 
     # Direction 5: empty stdout in A + fatal stderr in B -> seal-failed, NOT api-error from B!
-    empty_a = git_dir_a / "delegated-retry-exec.jsonl"
+    empty_a = git_dir_a / f"delegated-retry-exec-{gen_a}.jsonl"
     empty_a.write_bytes(b"")
-    snap_b_retry_err = git_dir_b / "delegated-retry-exec.jsonl.stderr"
+    snap_b_retry_err = git_dir_b / f"delegated-retry-exec-{gen_b}.jsonl.stderr"
     snap_b_retry_err.write_text("[API Error: belongs-to-B]\n", encoding="utf-8")
     r_empty_cross = subprocess.run(
         [
@@ -546,7 +548,8 @@ def test_codex_snapshot_rejected_under_wrong_lane_and_fifo_never_blocks(tmp_path
     checkout_b, _git_dir_b, _env_b = _make_checkout(tmp_path / "b", home=home, session_id=session_id)
 
     # 1) Crossed-lane: Codex snapshot from A passed with --lane qwen --worktree B (no --stderr).
-    snap_a = git_dir_a / "delegated-step4-exec.jsonl"
+    gen_lane = "3333333333333333"
+    snap_a = git_dir_a / f"delegated-step4-exec-{gen_lane}.jsonl"
     snap_a.write_bytes(_valid_stream_bytes("from-codex-a"))
     r_lane = subprocess.run(
         [
@@ -576,9 +579,9 @@ def test_codex_snapshot_rejected_under_wrong_lane_and_fifo_never_blocks(tmp_path
     assert "cannot be sealed under lane qwen" in r_lane.stdout
 
     # Same crossed-lane refusal on empty stdout path with paired Codex stderr.
-    empty_snap = git_dir_a / "delegated-retry-exec.jsonl"
+    empty_snap = git_dir_a / f"delegated-retry-exec-{gen_lane}.jsonl"
     empty_snap.write_bytes(b"")
-    empty_err = git_dir_a / "delegated-retry-exec.jsonl.stderr"
+    empty_err = git_dir_a / f"delegated-retry-exec-{gen_lane}.jsonl.stderr"
     empty_err.write_text("[API Error: should-not-attribute]\n", encoding="utf-8")
     r_lane_empty = subprocess.run(
         [
@@ -658,8 +661,9 @@ def test_retry_history_validation_linked_worktree_git_dir_isolation_and_failed_r
 
     # 1) Inherited GIT_DIR pointing at linked_wt while passing --worktree main_repo must bind to main_repo
     #    and REJECT linked_wt's snapshot!
-    linked_snap = linked_git_dir / "delegated-step4-exec.jsonl"
-    linked_err = linked_git_dir / "delegated-step4-exec.jsonl.stderr"
+    linked_gen_init = "4444444444444444"
+    linked_snap = linked_git_dir / f"delegated-step4-exec-{linked_gen_init}.jsonl"
+    linked_err = linked_git_dir / f"delegated-step4-exec-{linked_gen_init}.jsonl.stderr"
     linked_snap.write_bytes(_valid_stream_bytes("linked-initial"))
     linked_err.write_text("", encoding="utf-8")
     r_git_dir_leak = subprocess.run(
@@ -720,8 +724,9 @@ def test_retry_history_validation_linked_worktree_git_dir_isolation_and_failed_r
     orig_run_id = (linked_state / "run-id").read_text(encoding="utf-8")
 
     # 3) Enrolled retry with zero tally (0 0 0 0 0) MUST refuse and preserve prior state!
-    retry_snap = linked_git_dir / "delegated-retry-exec.jsonl"
-    retry_err = linked_git_dir / "delegated-retry-exec.jsonl.stderr"
+    linked_gen_retry = "5555555555555555"
+    retry_snap = linked_git_dir / f"delegated-retry-exec-{linked_gen_retry}.jsonl"
+    retry_err = linked_git_dir / f"delegated-retry-exec-{linked_gen_retry}.jsonl.stderr"
     retry_bytes = _valid_stream_bytes("linked-retry")
     retry_snap.write_bytes(retry_bytes)
     retry_err.write_text("", encoding="utf-8")
@@ -879,3 +884,388 @@ def test_retry_history_validation_linked_worktree_git_dir_isolation_and_failed_r
     assert retained_bak.is_file(), "backup copy was deleted despite failed restore!"
     assert retained_bak.read_bytes() == retry_bytes
     assert "backup retained at" in buf.getvalue()
+    assert "ROLLBACK_WARNING=rollback incomplete for latest-exec.jsonl" in buf.getvalue()
+
+
+def test_pass2_generations_rejected_stdout_isolation_missing_flag_values_fatal_stderr_and_journal(
+    tmp_path: Path,
+) -> None:
+    """Pass-2 HIGH 1, HIGH 2, MEDIUM 1, MEDIUM 2, MEDIUM 4 & MEDIUM 5 regressions."""
+    home = tmp_path / "home"
+    home.mkdir(mode=0o700)
+    session_id = "66666666-7777-4888-8999-aaaaaaaaaaaa"
+    checkout, git_dir, env = _make_checkout(tmp_path / "wt", home=home, enrolled=True, session_id=session_id)
+    state = _state_dir(home, git_dir, "codex", "2138", session_id)
+
+    # 1) HIGH 1: Bare legacy Codex snapshot names without a generation suffix MUST fail closed.
+    bare_snap = git_dir / "delegated-step4-exec.jsonl"
+    bare_err = git_dir / "delegated-step4-exec.jsonl.stderr"
+    bare_snap.write_bytes(_valid_stream_bytes("bare-legacy"))
+    bare_err.write_text("", encoding="utf-8")
+    r_bare = subprocess.run(
+        [
+            "bash",
+            str(RUN_CHECK),
+            str(bare_snap),
+            "0",
+            "--lane",
+            "codex",
+            "--expect-tools",
+            "--stderr",
+            str(bare_err),
+            "--seal-state",
+            "initial",
+            "--issue",
+            "2138",
+        ],
+        cwd=checkout,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert r_bare.returncode == 1
+    assert "DELEGATED_RUN_SIGNAL: seal-failed" in r_bare.stdout
+    assert "lacks an execution generation" in r_bare.stdout
+    assert bare_snap.is_file() and bare_err.is_file()
+    bare_snap.unlink()
+    bare_err.unlink()
+
+    # 2) HIGH 1: Two completed Codex generations in one worktree checked in reverse order each
+    #    seal their own marker and consume ONLY their own generation's snapshot files.
+    gen1 = "aaaaaaaaaaaaaaaa"
+    gen2 = "bbbbbbbbbbbbbbbb"
+    snap1 = git_dir / f"delegated-step4-exec-{gen1}.jsonl"
+    err1 = git_dir / f"delegated-step4-exec-{gen1}.jsonl.stderr"
+    snap2 = git_dir / f"delegated-step4-exec-{gen2}.jsonl"
+    err2 = git_dir / f"delegated-step4-exec-{gen2}.jsonl.stderr"
+    bytes1 = _valid_stream_bytes("gen-one-marker")
+    bytes2 = _valid_stream_bytes("gen-two-marker")
+    snap1.write_bytes(bytes1)
+    err1.write_text("", encoding="utf-8")
+    snap2.write_bytes(bytes2)
+    err2.write_text("", encoding="utf-8")
+
+    # Crossed generation stderr (snap1 + err2) MUST be refused.
+    r_cross_gen = subprocess.run(
+        [
+            "bash",
+            str(RUN_CHECK),
+            str(snap1),
+            "0",
+            "--lane",
+            "codex",
+            "--expect-tools",
+            "--stderr",
+            str(err2),
+            "--seal-state",
+            "initial",
+            "--issue",
+            "2138",
+        ],
+        cwd=checkout,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert r_cross_gen.returncode == 1
+    assert "DELEGATED_RUN_SIGNAL: seal-failed" in r_cross_gen.stdout
+
+    # Check gen2 FIRST: seals gen2, removes ONLY gen2, leaves gen1 untouched.
+    r_gen2 = subprocess.run(
+        [
+            "bash",
+            str(RUN_CHECK),
+            str(snap2),
+            "0",
+            "--lane",
+            "codex",
+            "--expect-tools",
+            "--stderr",
+            str(err2),
+            "--seal-state",
+            "initial",
+            "--issue",
+            "2138",
+        ],
+        cwd=checkout,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert r_gen2.returncode == 0, r_gen2.stdout + r_gen2.stderr
+    assert (state / "latest-exec.jsonl").read_bytes() == bytes2
+    assert not snap2.exists() and not err2.exists()
+    assert snap1.is_file() and err1.is_file()
+
+    # Now check gen1 SECOND: seals gen1 cleanly and removes gen1.
+    r_gen1 = subprocess.run(
+        [
+            "bash",
+            str(RUN_CHECK),
+            str(snap1),
+            "0",
+            "--lane",
+            "codex",
+            "--expect-tools",
+            "--stderr",
+            str(err1),
+            "--seal-state",
+            "initial",
+            "--issue",
+            "2138",
+        ],
+        cwd=checkout,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert r_gen1.returncode == 0, r_gen1.stdout + r_gen1.stderr
+    assert (state / "latest-exec.jsonl").read_bytes() == bytes1
+    assert not snap1.exists() and not err1.exists()
+
+    # 3) HIGH 2: Rejected fatal stdout (wrong worktree/lane) contributes ZERO execution signals or counters,
+    #    and binding diagnostic surfaces as DELEGATED_RUN_DETAIL.
+    qwen_api_err_fixture = ROOT / "tests" / "fixtures" / "delegated_runs" / "qwen-api-error.jsonl"
+    subdir = checkout / "sub"
+    subdir.mkdir()
+    r_rej = subprocess.run(
+        [
+            "bash",
+            str(RUN_CHECK),
+            str(qwen_api_err_fixture),
+            "0",
+            "--lane",
+            "codex",
+            "--expect-tools",
+            "--worktree",
+            str(subdir),
+            "--seal-state",
+            "initial",
+            "--issue",
+            "2138",
+        ],
+        cwd=checkout,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert r_rej.returncode == 1
+    assert "DELEGATED_RUN_SIGNAL: seal-failed" in r_rej.stdout
+    for forbidden_sig in ("api-error", "no-tool-use", "no-turns", "output-unrecognized"):
+        assert f"DELEGATED_RUN_SIGNAL: {forbidden_sig}" not in r_rej.stdout, r_rej.stdout
+    assert "DELEGATED_RUN_EVENTS: 0" in r_rej.stdout
+    assert "DELEGATED_RUN_UNPARSED: 0" in r_rej.stdout
+    assert "is not the root of checkout" in r_rej.stdout
+
+    # 4) MEDIUM 1: Missing option value followed by another recognized flag exits 2 (never disables sealing).
+    for bad_argv in (
+        ["--lane", "codex", "--worktree", "--seal-state=initial", "--issue", "2138", "--expect-tools"],
+        ["--lane", "codex", "--stderr", "--seal-state=initial", "--issue", "2138"],
+        ["--lane", "--expect-tools"],
+    ):
+        r_missing_val = subprocess.run(
+            ["bash", str(RUN_CHECK), str(CODEX_STREAM_FIXTURE), "0", *bad_argv],
+            cwd=checkout,
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert r_missing_val.returncode == 2, f"{bad_argv}: {r_missing_val.stdout + r_missing_val.stderr}"
+
+    # 5) MEDIUM 4: Matching managed pair with complete stdout, exit 0, and fatal stderr MUST fail
+    #    with api-error, NO digest, and unchanged state; empty stdout + CR stderr reports both signals.
+    prior_exec = (state / "latest-exec.jsonl").read_bytes()
+    gen_fatal = "cccccccccccccccc"
+    fatal_snap = git_dir / f"delegated-step4-exec-{gen_fatal}.jsonl"
+    fatal_err = git_dir / f"delegated-step4-exec-{gen_fatal}.jsonl.stderr"
+    fatal_snap.write_bytes(_valid_stream_bytes("should-not-seal"))
+    fatal_err.write_text("[API Error: 503 Service Unavailable]\n", encoding="utf-8")
+    r_fatal_stderr = subprocess.run(
+        [
+            "bash",
+            str(RUN_CHECK),
+            str(fatal_snap),
+            "0",
+            "--lane",
+            "codex",
+            "--expect-tools",
+            "--stderr",
+            str(fatal_err),
+            "--seal-state",
+            "initial",
+            "--issue",
+            "2138",
+        ],
+        cwd=checkout,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert r_fatal_stderr.returncode == 1
+    assert "DELEGATED_RUN_SIGNAL: api-error" in r_fatal_stderr.stdout
+    assert "DELEGATED_RUN_SEALED_SHA256:" not in r_fatal_stderr.stdout
+    assert (state / "latest-exec.jsonl").read_bytes() == prior_exec
+    assert fatal_snap.is_file() and fatal_err.is_file()
+
+    # Matching empty stdout + CR progress before [API Error: timeout] on stderr reports BOTH signals.
+    gen_empty = "dddddddddddddddd"
+    empty_snap = git_dir / f"delegated-step4-exec-{gen_empty}.jsonl"
+    empty_err = git_dir / f"delegated-step4-exec-{gen_empty}.jsonl.stderr"
+    empty_snap.write_bytes(b"")
+    empty_err.write_bytes(b"progress 90%\r[API Error: timeout]\n")
+    r_empty_cr = subprocess.run(
+        [
+            "bash",
+            str(RUN_CHECK),
+            str(empty_snap),
+            "0",
+            "--lane",
+            "codex",
+            "--expect-tools",
+            "--stderr",
+            str(empty_err),
+            "--seal-state",
+            "initial",
+            "--issue",
+            "2138",
+        ],
+        cwd=checkout,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert r_empty_cr.returncode == 1
+    assert "DELEGATED_RUN_SIGNAL: output-empty" in r_empty_cr.stdout
+    assert "DELEGATED_RUN_SIGNAL: api-error" in r_empty_cr.stdout
+    assert "DELEGATED_RUN_SEALED_SHA256:" not in r_empty_cr.stdout
+
+    # 6) MEDIUM 2: Simulated interrupted seal (.seal-in-progress present) causes subsequent retry to fail
+    #    closed, and a fresh initial seal recovers cleanly and clears the journal marker.
+    (state / "review-tally").write_text("1 1 1 0 0\n", encoding="utf-8")
+    (state / ".seal-in-progress").write_text("seal_mode=initial\n", encoding="utf-8")
+    gen_retry = "eeeeeeeeeeeeeeee"
+    retry_snap = git_dir / f"delegated-retry-exec-{gen_retry}.jsonl"
+    retry_err = git_dir / f"delegated-retry-exec-{gen_retry}.jsonl.stderr"
+    retry_snap.write_bytes(_valid_stream_bytes("retry-after-crash"))
+    retry_err.write_text("", encoding="utf-8")
+    r_interrupted = subprocess.run(
+        [
+            "bash",
+            str(RUN_CHECK),
+            str(retry_snap),
+            "0",
+            "--lane",
+            "codex",
+            "--expect-tools",
+            "--stderr",
+            str(retry_err),
+            "--seal-state",
+            "retry",
+            "--issue",
+            "2138",
+        ],
+        cwd=checkout,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert r_interrupted.returncode == 1
+    assert "DELEGATED_RUN_SIGNAL: seal-failed" in r_interrupted.stdout
+    assert "interrupted mid-commit" in r_interrupted.stdout
+    assert (state / "latest-exec.jsonl").read_bytes() == prior_exec
+
+    # Fresh initial seal recovers cleanly and clears .seal-in-progress.
+    fatal_err.write_text("", encoding="utf-8")
+    r_recover = subprocess.run(
+        [
+            "bash",
+            str(RUN_CHECK),
+            str(fatal_snap),
+            "0",
+            "--lane",
+            "codex",
+            "--expect-tools",
+            "--stderr",
+            str(fatal_err),
+            "--seal-state",
+            "initial",
+            "--issue",
+            "2138",
+        ],
+        cwd=checkout,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert r_recover.returncode == 0, r_recover.stdout + r_recover.stderr
+    assert not (state / ".seal-in-progress").exists()
+
+    # 7) MEDIUM 5: A benign Codex error-item notice in the payload MUST NOT hide rollback recovery warning.
+    notice_stream = tmp_path / "notice-stream.jsonl"
+    notice_event = json.dumps({"type": "item.completed", "item": {"type": "error", "message": "DeprecationNotice: ok"}})
+    notice_stream.write_bytes((notice_event + "\n").encode("utf-8") + _valid_stream_bytes("with-notice"))
+    Path(f"{notice_stream}.stderr").write_text("", encoding="utf-8")
+    script_text = RUN_CHECK.read_text(encoding="utf-8")
+    py_match = re.search(r"<<'PYEOF'[^\n]*\n(.*?)\nPYEOF", script_text, re.DOTALL)
+    assert py_match is not None
+    py_body = py_match.group(1)
+
+    real_replace = os.replace
+    restore_failed: list[str] = []
+
+    def fail_with_notice(src: str | os.PathLike[str], dst: str | os.PathLike[str]) -> None:
+        if Path(dst).name == "review-tally" and ".tmp-" in Path(src).name:
+            raise OSError("simulated publish fault with prior notice")
+        if Path(dst).name == "latest-exec.jsonl" and ".bak-" in Path(src).name:
+            restore_failed.append(Path(src).name)
+            raise OSError("simulated restore fault with prior notice")
+        real_replace(src, dst)
+
+    old_argv = sys.argv
+    old_env = os.environ.copy()
+    buf = io.StringIO()
+    try:
+        sys.argv = [
+            "delegated-run-check",
+            str(notice_stream),
+            "0",
+            "1",
+            "initial",
+            "codex",
+            "2138",
+            f"{notice_stream}.stderr",
+            str(checkout),
+        ]
+        os.environ.update(env)
+        orig_cwd = os.getcwd()
+        os.chdir(checkout)
+        ns: dict[str, object] = {}
+        old_replace = os.replace
+        os.replace = fail_with_notice  # type: ignore[assignment]
+        try:
+            with contextlib.redirect_stdout(buf):
+                exec(compile(py_body, str(RUN_CHECK), "exec"), ns, ns)
+        finally:
+            os.replace = old_replace
+            os.chdir(orig_cwd)
+    finally:
+        sys.argv = old_argv
+        os.environ.clear()
+        os.environ.update(old_env)
+
+    out_text = buf.getvalue()
+    assert len(restore_failed) == 1
+    assert "DETAIL=DeprecationNotice: ok\n" in out_text, out_text
+    assert "ROLLBACK_WARNING=rollback incomplete for latest-exec.jsonl" in out_text, out_text
+    assert restore_failed[0] in out_text, out_text
+    assert (state / restore_failed[0]).is_file()

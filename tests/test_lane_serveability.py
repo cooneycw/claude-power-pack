@@ -716,19 +716,51 @@ def _assert_serveability_probe_uses_lane_vars(invocation: str, endpoint_var: str
     import shlex
 
     active = invocation.split("#", 1)[0].strip()
-    tokens = shlex.split(active)
-    assert "--endpoint" in tokens, f"missing --endpoint flag in {active!r}"
-    assert "--model" in tokens, f"missing --model flag in {active!r}"
-    ep_idx = tokens.index("--endpoint")
-    mod_idx = tokens.index("--model")
-    assert ep_idx + 1 < len(tokens), f"missing --endpoint argument in {active!r}"
-    assert mod_idx + 1 < len(tokens), f"missing --model argument in {active!r}"
-    ep_val = tokens[ep_idx + 1]
-    mod_val = tokens[mod_idx + 1]
-    ep_pat = re.compile(rf"(?<!\w)(?:\${endpoint_var}(?![A-Za-z0-9_])|\$\{{{endpoint_var}(?:[:-][^}}]*|\}}))")
-    mod_pat = re.compile(rf"(?<!\w)(?:\${model_var}(?![A-Za-z0-9_])|\$\{{{model_var}(?:[:-][^}}]*|\}}))")
-    assert ep_pat.search(ep_val), f"--endpoint value {ep_val!r} must reference ${endpoint_var}"
-    assert mod_pat.search(mod_val), f"--model value {mod_val!r} must reference ${model_var}"
+    # Preserve single/double quotes when tokenizing so single-quoted literal
+    # variable names like '$QWEN_MODEL' fail rather than masquerading as expansions.
+    lexer = shlex.shlex(active, posix=False)
+    lexer.whitespace_split = True
+    tokens = list(lexer)
+
+    def _extract_single_flag_value(flag: str) -> str:
+        values: list[str] = []
+        i = 0
+        while i < len(tokens):
+            tok = tokens[i]
+            if tok == flag:
+                assert i + 1 < len(tokens), f"missing {flag} argument in {active!r}"
+                values.append(tokens[i + 1])
+                i += 2
+                continue
+            if tok.startswith(f"{flag}="):
+                values.append(tok.split("=", 1)[1])
+            i += 1
+        assert len(values) == 1, f"expected exactly one {flag} flag in {active!r}, got {len(values)}"
+        return values[0]
+
+    ep_raw = _extract_single_flag_value("--endpoint")
+    mod_raw = _extract_single_flag_value("--model")
+
+    def _is_exact_var_expansion(raw_token: str, var_name: str) -> bool:
+        if raw_token.startswith("'") and raw_token.endswith("'"):
+            return False
+        if len(raw_token) >= 2 and raw_token[0] == '"' and raw_token[-1] == '"':
+            unwrapped = raw_token[1:-1]
+        else:
+            unwrapped = raw_token
+        return bool(
+            re.fullmatch(
+                rf"\${var_name}|\$\{{{var_name}(?:(?::-|-|:=|=)[^}}]+)?\}}",
+                unwrapped,
+            )
+        )
+
+    assert _is_exact_var_expansion(ep_raw, endpoint_var), (
+        f"--endpoint value {ep_raw!r} must expand ${endpoint_var} directly"
+    )
+    assert _is_exact_var_expansion(mod_raw, model_var), (
+        f"--model value {mod_raw!r} must expand ${model_var} directly"
+    )
 
 
 @pytest.mark.parametrize("lane", sorted(LANES))
@@ -744,12 +776,18 @@ def test_preflight_probes_the_lane_model_and_endpoint(lane):
     assert invocations, f"missing lane-serveability-check.sh --endpoint invocation in {doc}"
     for invocation in invocations:
         _assert_serveability_probe_uses_lane_vars(invocation, endpoint_var, model_var)
-    # Negative controls (#2138 Pass-1 LOW 2): trailing comment and prefix-extended variable must fail.
+    # Negative controls (#2138 Pass-1 LOW 2 & Pass-2 LOW 1): trailing comment,
+    # prefix-extended variable, duplicate overriding flag, suffixed expansion,
+    # and single-quoted literal variable name must all fail.
     for decoy in (
         f'~/.claude/scripts/lane-serveability-check.sh --endpoint "http://127.0.0.1:11434" '
         f'--model "fixed" # ${endpoint_var} ${model_var}',
         f'~/.claude/scripts/lane-serveability-check.sh --endpoint "${endpoint_var}_BACKUP" --model "${model_var}"',
         f'~/.claude/scripts/lane-serveability-check.sh --endpoint "${endpoint_var}" --model "${model_var}_ALT"',
+        f'~/.claude/scripts/lane-serveability-check.sh --endpoint "${endpoint_var}" '
+        f'--model "${model_var}" --model "$OTHER_MODEL"',
+        f'~/.claude/scripts/lane-serveability-check.sh --endpoint "${endpoint_var}" --model "${{{model_var}}}-alt"',
+        f"~/.claude/scripts/lane-serveability-check.sh --endpoint '${endpoint_var}' --model '${model_var}'",
     ):
         with pytest.raises(AssertionError):
             _assert_serveability_probe_uses_lane_vars(decoy, endpoint_var, model_var)
