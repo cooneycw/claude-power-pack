@@ -2033,26 +2033,198 @@ exec(compile(pathlib.Path({str(py_file)!r}).read_text(encoding="utf-8"), {str(py
     assert r_uf.returncode == 0
     assert f"SEALED_SHA256={hashlib.sha256(replay_bytes).hexdigest()}\n" in r_uf.stdout
     assert not replay_snap.exists() and not replay_err.exists(), "original snapshot still present for replay!"
-    for leftover in git_dir_a.glob(f".delegated-step4-exec-{replay_gen}.*.claimed-*"):
-        leftover.unlink(missing_ok=True)
+    claimed_leftovers = list(git_dir_a.glob(f".delegated-step4-exec-{replay_gen}.*.claimed-*"))
+    assert len(claimed_leftovers) == 1
+    # Pass-6 HIGH 1: Attempting to seal the retained .claimed- snapshot from another private home MUST fail!
+    r_replay_claim = subprocess.run(
+        [
+            "bash", str(RUN_CHECK), str(claimed_leftovers[0]), "0", "--lane", "codex", "--expect-tools",
+            "--worktree", str(checkout_a), "--seal-state", "initial", "--issue", "2138",
+        ],
+        cwd=checkout_a,
+        env={**env, "HOME": str(home_x2)},
+        capture_output=True, text=True, check=False,
+    )
+    assert r_replay_claim.returncode == 1
+    assert "DELEGATED_RUN_SIGNAL: seal-failed" in r_replay_claim.stdout
+    assert "internal claimed codex snapshot" in r_replay_claim.stdout
+    claimed_leftovers[0].unlink(missing_ok=True)
 
-    # 14) Pass-5 MEDIUM 2: Unreadable nonempty stdout (chmod 0000) STILL inspects paired fatal stderr!
+    # 14) Pass-5 MEDIUM 2 + Pass-6 HIGH 3: Root-safe injected EACCES opening nonempty stdout STILL
+    #     inspects paired fatal stderr (with fault witness + fault-disabled positive control)!
     unreadable_out = tmp_path / "unreadable-nonempty.jsonl"
     unreadable_out.write_bytes(_valid_stream_bytes("cannot-read-me"))
     unreadable_err = tmp_path / "unreadable-nonempty.jsonl.stderr"
     unreadable_err.write_text("[API Error: endpoint-down-while-stdout-unreadable]\n", encoding="utf-8")
-    unreadable_out.chmod(0o000)
-    try:
-        r_unr = subprocess.run(
-            [
-                "bash", str(RUN_CHECK), str(unreadable_out), "0", "--lane", "qwen", "--expect-tools",
-                "--stderr", str(unreadable_err),
-            ],
-            cwd=checkout_a, env=env, capture_output=True, text=True, check=False,
-        )
-        assert r_unr.returncode == 1
-        assert "DELEGATED_RUN_SIGNAL: output-unreadable" in r_unr.stdout
-        assert "DELEGATED_RUN_SIGNAL: api-error" in r_unr.stdout
-        assert "endpoint-down-while-stdout-unreadable" in r_unr.stdout
-    finally:
-        unreadable_out.chmod(0o600)
+    eacces_witness = tmp_path / "eacces.witness"
+    wrap_eacces_bin = tmp_path / "wrap-eacces-bin"
+    wrap_eacces_bin.mkdir()
+    py_eacces_wrap = wrap_eacces_bin / "python3"
+    py_eacces_wrap.write_text(
+        f"""#!{sys.executable}
+import builtins, errno, pathlib, sys
+src = sys.stdin.read()
+args = sys.argv[1:]
+if args and args[0] == "-I":
+    args = args[1:]
+if args and args[0] == "-":
+    args = args[1:]
+real_open = builtins.open
+def fault_open(file, *a, **kw):
+    if pathlib.Path(file).name == {unreadable_out.name!r}:
+        pathlib.Path({str(eacces_witness)!r}).write_text("hit", encoding="utf-8")
+        raise PermissionError(errno.EACCES, "injected EACCES opening stdout")
+    return real_open(file, *a, **kw)
+builtins.open = fault_open
+sys.argv = ["-"] + args
+exec(compile(src, "<wrapped-eacces>", "exec"), {{}})
+""",
+        encoding="utf-8",
+    )
+    py_eacces_wrap.chmod(0o755)
+    r_unr = subprocess.run(
+        [
+            "bash", str(RUN_CHECK), str(unreadable_out), "0", "--lane", "qwen", "--expect-tools",
+            "--stderr", str(unreadable_err),
+        ],
+        cwd=checkout_a,
+        env={**env, "PATH": f"{wrap_eacces_bin}{os.pathsep}{env['PATH']}"},
+        capture_output=True, text=True, check=False,
+    )
+    assert eacces_witness.is_file(), "EACCES fault was not reached"
+    assert r_unr.returncode == 1
+    assert "DELEGATED_RUN_SIGNAL: output-unreadable" in r_unr.stdout
+    assert "DELEGATED_RUN_SIGNAL: api-error" in r_unr.stdout
+    assert "endpoint-down-while-stdout-unreadable" in r_unr.stdout
+    # Positive control without fault: only api-error (no output-unreadable).
+    r_unr_ctrl = subprocess.run(
+        [
+            "bash", str(RUN_CHECK), str(unreadable_out), "0", "--lane", "qwen", "--expect-tools",
+            "--stderr", str(unreadable_err),
+        ],
+        cwd=checkout_a, env=env, capture_output=True, text=True, check=False,
+    )
+    assert r_unr_ctrl.returncode == 1
+    assert "DELEGATED_RUN_SIGNAL: api-error" in r_unr_ctrl.stdout
+    assert "DELEGATED_RUN_SIGNAL: output-unreadable" not in r_unr_ctrl.stdout
+    if os.geteuid() != 0:
+        unreadable_out.chmod(0o000)
+        try:
+            r_unr_perm = subprocess.run(
+                [
+                    "bash", str(RUN_CHECK), str(unreadable_out), "0", "--lane", "qwen", "--expect-tools",
+                    "--stderr", str(unreadable_err),
+                ],
+                cwd=checkout_a, env=env, capture_output=True, text=True, check=False,
+            )
+            assert r_unr_perm.returncode == 1
+            assert "DELEGATED_RUN_SIGNAL: output-unreadable" in r_unr_perm.stdout
+            assert "DELEGATED_RUN_SIGNAL: api-error" in r_unr_perm.stdout
+        finally:
+            unreadable_out.chmod(0o600)
+
+    # 15) Pass-6 HIGH 2: Managed state capture from home_x1 submitted under home_x2 MUST fail closed!
+    g_other_state = _state_dir(home_x1, git_dir_a, "gemma", "2138", session_id)
+    g_other_state.mkdir(parents=True, mode=0o700, exist_ok=True)
+    g_other_out = g_other_state / "active-exec.jsonl"
+    g_other_err = g_other_state / "active-exec.jsonl.stderr"
+    g_other_out.write_bytes(_valid_stream_bytes("other-home-gemma"))
+    g_other_err.write_text("[API Error: fatal-in-home-x1]\n", encoding="utf-8")
+    r_cross_home = subprocess.run(
+        [
+            "bash", str(RUN_CHECK), str(g_other_out), "0", "--lane", "gemma", "--expect-tools",
+            "--worktree", str(checkout_b), "--seal-state", "initial", "--issue", "2138",
+        ],
+        cwd=checkout_b,
+        env={**env, "HOME": str(home_x2)},
+        capture_output=True, text=True, check=False,
+    )
+    assert r_cross_home.returncode == 1
+    assert "DELEGATED_RUN_SIGNAL: seal-failed" in r_cross_home.stdout
+    assert "DELEGATED_RUN_EVENTS: 0" in r_cross_home.stdout
+    # And empty stdout + home_x1 fatal stderr submitted under home_x2 MUST refuse without attributing api-error!
+    g_other_empty = tmp_path / "empty-for-home2.jsonl"
+    g_other_empty.write_bytes(b"")
+    r_cross_home_err = subprocess.run(
+        [
+            "bash", str(RUN_CHECK), str(g_other_empty), "0", "--lane", "gemma", "--expect-tools",
+            "--stderr", str(g_other_err), "--worktree", str(checkout_b),
+            "--seal-state", "initial", "--issue", "2138",
+        ],
+        cwd=checkout_b,
+        env={**env, "HOME": str(home_x2)},
+        capture_output=True, text=True, check=False,
+    )
+    assert r_cross_home_err.returncode == 1
+    assert "DELEGATED_RUN_SIGNAL: seal-failed" in r_cross_home_err.stdout
+    assert "DELEGATED_RUN_SIGNAL: api-error" not in r_cross_home_err.stdout
+
+    # 16) Pass-6 MEDIUM 1: State-fs unlink failure during rollback STILL restores the claimed Codex snapshot!
+    rb_gen = "6666666666666666"
+    rb_snap = git_dir_a / f"delegated-step4-exec-{rb_gen}.jsonl"
+    rb_err = git_dir_a / f"delegated-step4-exec-{rb_gen}.jsonl.stderr"
+    rb_snap.write_bytes(_valid_stream_bytes("restore-me-on-ro-state"))
+    rb_err.write_text("", encoding="utf-8")
+    rb_driver = tmp_path / "rb_ro_state.py"
+    rb_driver.write_text(
+        f"""
+import os, pathlib, sys
+real_replace = os.replace
+real_unlink = pathlib.Path.unlink
+def fail_tally_pub(src, dst):
+    if pathlib.Path(dst).name == "review-tally" and ".tmp-" in pathlib.Path(src).name:
+        raise OSError("simulated EROFS publishing review-tally")
+    return real_replace(src, dst)
+def fail_state_unlink(self, missing_ok=False):
+    if ".tmp-" in self.name or ".bak-" in self.name:
+        raise OSError("simulated EROFS unlinking state staging file")
+    return real_unlink(self, missing_ok=missing_ok)
+os.replace = fail_tally_pub
+pathlib.Path.unlink = fail_state_unlink
+sys.argv = [
+    "delegated-run-check", {str(rb_snap)!r}, "0", "1", "initial", "codex", "2138",
+    {str(rb_err)!r}, {str(checkout_a)!r}, "",
+]
+exec(compile(pathlib.Path({str(py_file)!r}).read_text(encoding="utf-8"), {str(py_file)!r}, "exec"), {{}})
+""",
+        encoding="utf-8",
+    )
+    r_rb = subprocess.run(
+        [sys.executable, str(rb_driver)],
+        cwd=checkout_a, env=env, capture_output=True, text=True, check=False,
+    )
+    assert r_rb.returncode == 0
+    assert "SIGNALS=seal-failed\n" in r_rb.stdout
+    assert rb_snap.is_file() and rb_err.is_file(), "claimed snapshot was NOT restored after state-fs unlink fault!"
+    assert "ROLLBACK_WARNING=rollback incomplete" in r_rb.stdout
+    rb_snap.unlink(missing_ok=True)
+    rb_err.unlink(missing_ok=True)
+    (state_a / ".seal-in-progress").unlink(missing_ok=True)
+
+    # 17) Pass-6 MEDIUM 3: Enrolled checkout whose directory name ends in a space preserves trailing
+    #     whitespace and enforces enrolled retry history (does not treat it as unenrolled)!
+    sp_base = tmp_path / "space-root"
+    sp_checkout = sp_base / "repo "
+    sp_checkout.mkdir(parents=True)
+    sp_env = isolated_git_environment()
+    sp_env["HOME"] = str(home)
+    sp_env["CLAUDE_CODE_SESSION_ID"] = session_id
+    init_disposable_repository(sp_checkout, environment=sp_env)
+    (sp_checkout / "docs" / "measurements" / "counter-model").mkdir(parents=True)
+    (sp_checkout / "docs" / "measurements" / "counter-model" / ".keep").write_text("", encoding="utf-8")
+    _git(sp_checkout, sp_env, "add", "-A")
+    _git(sp_checkout, sp_env, "commit", "-m", "enrolled space dir")
+    sp_stream = tmp_path / "space-retry.jsonl"
+    sp_stream.write_bytes(_valid_stream_bytes("space-retry"))
+    Path(f"{sp_stream}.stderr").write_text("", encoding="utf-8")
+    r_sp = subprocess.run(
+        [
+            "bash", str(RUN_CHECK), str(sp_stream), "0", "--lane", "qwen", "--expect-tools",
+            "--stderr", f"{sp_stream}.stderr", "--worktree", str(sp_checkout),
+            "--seal-state", "retry", "--issue", "2138",
+        ],
+        cwd=sp_checkout, env=sp_env, capture_output=True, text=True, check=False,
+    )
+    assert r_sp.returncode == 1
+    assert "DELEGATED_RUN_SIGNAL: seal-failed" in r_sp.stdout
+    assert "missing review history for enrolled retry" in r_sp.stdout

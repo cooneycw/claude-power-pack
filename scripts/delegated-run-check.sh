@@ -979,17 +979,25 @@ _GIT_ROUTING_VARS = frozenset({
     "GIT_ALTERNATE_OBJECT_DIRECTORIES",
     "GIT_SUPER_PREFIX",
 })
-_CODEX_SNAP_PREFIXES = ("delegated-step4-exec", "delegated-retry-exec")
+_CODEX_SNAP_PREFIXES = ("delegated-step4-exec", "delegated-retry-exec", ".delegated-step4-exec", ".delegated-retry-exec")
 _CODEX_SNAP_RE = re.compile(r"^delegated-(step4|retry)-exec-([0-9a-f]{16,32})\.jsonl$")
 _CODEX_SNAP_ERR_RE = re.compile(r"^delegated-(step4|retry)-exec-([0-9a-f]{16,32})\.jsonl\.stderr$")
+_MANAGED_STATE_DIR_RE = re.compile(r"^(?:codex|qwen|gemma)-issue-[0-9]+-[0-9a-f]{16}$")
+
+
+def _is_managed_state_path(p):
+    """True when p sits inside a cpp-delegated-auto/<lane>-issue-<N>-<key> directory (any HOME)."""
+    parent = p.parent
+    return parent.parent.name == "cpp-delegated-auto" and bool(_MANAGED_STATE_DIR_RE.fullmatch(parent.name))
 
 
 def _classify_codex_snap(name, *, expect_stderr):
-    """Classify reserved Codex snapshot names before validating exact grammar and stream role.
-    Returns None if not in the reserved namespace, or (phase, gen) if valid for the role.
-    Raises OSError if the name is in the reserved namespace with invalid grammar or wrong role."""
+    """Classify reserved Codex snapshot names (including internal .claimed- files) before
+    validating exact grammar and stream role. Returns None if outside the reserved namespace."""
     if not name.startswith(_CODEX_SNAP_PREFIXES):
         return None
+    if name.startswith(".") or ".claimed-" in name:
+        raise OSError(f"internal claimed codex snapshot {name} cannot be sealed")
     if expect_stderr:
         m = _CODEX_SNAP_ERR_RE.match(name)
         if not m:
@@ -1018,12 +1026,12 @@ if seal_mode:
         git_base = ["git", "-C", wt_arg] if wt_arg else ["git"]
         git_env = {k: v for k, v in os.environ.items() if k not in _GIT_ROUTING_VARS}
         wt = os.path.realpath(
-            subprocess.check_output([*git_base, "rev-parse", "--show-toplevel"], env=git_env, text=True).strip()
+            subprocess.check_output([*git_base, "rev-parse", "--show-toplevel"], env=git_env, text=True).rstrip("\r\n")
         )
         if wt_arg and os.path.realpath(wt_arg) != wt:
             raise OSError(f"--worktree {wt_arg!r} is not the root of checkout {wt!r}")
         git_dir = os.path.realpath(
-            subprocess.check_output([*git_base, "rev-parse", "--absolute-git-dir"], env=git_env, text=True).strip()
+            subprocess.check_output([*git_base, "rev-parse", "--absolute-git-dir"], env=git_env, text=True).rstrip("\r\n")
         )
         key = hashlib.sha256((git_dir + "\0" + os.environ.get("CLAUDE_CODE_SESSION_ID", "")).encode()).hexdigest()[:16]
         cache_parent = pathlib.Path(home) / ".cache"
@@ -1046,7 +1054,7 @@ if seal_mode:
                 raise OSError("capture snapshot belongs to a different worktree")
             if snap_phase != expected_phase:
                 raise OSError(f"capture snapshot {src_resolved.name} does not match --seal-state {seal_mode}")
-        if src_resolved.parent.parent == root_resolved:
+        if src_resolved.parent.parent == root_resolved or _is_managed_state_path(src_resolved):
             driver_managed_src = True
             if src_resolved.parent != state_resolved:
                 raise OSError("capture stream belongs to a different worktree or issue state directory")
@@ -1070,7 +1078,7 @@ if seal_mode:
                         raise OSError(f"declared stderr snapshot {stderr_resolved.name} does not match --seal-state {seal_mode}")
                     if stderr_resolved != expected_stderr:
                         raise OSError("declared stderr snapshot does not match the selected stdout capture")
-                if stderr_resolved.parent.parent == root_resolved:
+                if stderr_resolved.parent.parent == root_resolved or _is_managed_state_path(stderr_resolved):
                     if stderr_resolved.parent != state_resolved:
                         raise OSError("declared stderr capture belongs to a different worktree or issue state directory")
                     if stderr_resolved != expected_stderr:
@@ -1592,16 +1600,17 @@ if seal_mode:
                     claimed_snaps = []
                     journal_written = False
                     try:
-                        # Atomically claim the Codex snapshot pair via same-dir rename BEFORE
-                        # publishing state: proves git_dir is writable and removes the original
-                        # generation names before commit so failed post-commit unlink can never
-                        # allow replay. On rollback, claimed files are renamed back.
+                        # Atomically claim the Codex snapshot generation with ONE single same-dir
+                        # rename of the primary stdout snapshot BEFORE publishing state: eliminates
+                        # any two-rename split window, proves git_dir is writable before commit,
+                        # and removes the original generation name so failed post-commit unlink
+                        # cannot allow replay. On rollback, the single rename is reversed cleanly.
                         if codex_snap_pair is not None:
+                            orig_src, orig_err = codex_snap_pair
                             claim_tok = secrets.token_hex(8)
-                            for orig_p in codex_snap_pair:
-                                claimed_p = orig_p.with_name(f".{orig_p.name}.claimed-{claim_tok}")
-                                os.rename(orig_p, claimed_p)
-                                claimed_snaps.append((orig_p, claimed_p))
+                            claimed_src = orig_src.with_name(f".{orig_src.name}.claimed-{claim_tok}")
+                            os.rename(orig_src, claimed_src)
+                            claimed_snaps.append((orig_src, claimed_src))
                             _fsync_dir(pathlib.Path(git_dir))
 
                         for target_path, content_chunks in planned_writes:
@@ -1679,10 +1688,16 @@ if seal_mode:
                                 else:
                                     restore_errors.append(f"{target_path.name}: {restore_exc}")
                         for _, tmp_path in staged:
-                            tmp_path.unlink(missing_ok=True)
+                            try:
+                                tmp_path.unlink(missing_ok=True)
+                            except OSError as tmp_exc:
+                                restore_errors.append(f"{tmp_path.name}: {tmp_exc}")
                         for _, bak_path in backups:
                             if bak_path is not None and bak_path not in retained_backups:
-                                bak_path.unlink(missing_ok=True)
+                                try:
+                                    bak_path.unlink(missing_ok=True)
+                                except OSError as bak_exc:
+                                    restore_errors.append(f"{bak_path.name}: {bak_exc}")
                         for orig_p, claimed_p in reversed(claimed_snaps):
                             try:
                                 if _lstat_or_none(claimed_p) is not None:
@@ -1692,8 +1707,8 @@ if seal_mode:
                         if claimed_snaps:
                             try:
                                 _fsync_dir(pathlib.Path(git_dir))
-                            except OSError:
-                                pass
+                            except OSError as snap_sync_exc:
+                                restore_errors.append(f"git_dir fsync: {snap_sync_exc}")
                         rollback_synced = False
                         try:
                             _fsync_dir(state)
@@ -1749,6 +1764,12 @@ if seal_mode:
                                 claimed_p.unlink(missing_ok=True)
                             except OSError as exc:
                                 cleanup_warnings.append(f"post-commit cleanup warning ({claimed_p.name}): {exc}")
+                        if codex_snap_pair is not None:
+                            _orig_src, orig_err = codex_snap_pair
+                            try:
+                                orig_err.unlink(missing_ok=True)
+                            except OSError as exc:
+                                cleanup_warnings.append(f"post-commit cleanup warning ({orig_err.name}): {exc}")
                         try:
                             _fsync_dir(pathlib.Path(git_dir))
                         except OSError as exc:
@@ -1874,14 +1895,22 @@ _GIT_ROUTING_VARS = frozenset({
     "GIT_ALTERNATE_OBJECT_DIRECTORIES",
     "GIT_SUPER_PREFIX",
 })
-_CODEX_SNAP_PREFIXES = ("delegated-step4-exec", "delegated-retry-exec")
+_CODEX_SNAP_PREFIXES = ("delegated-step4-exec", "delegated-retry-exec", ".delegated-step4-exec", ".delegated-retry-exec")
 _CODEX_SNAP_RE = re.compile(r"^delegated-(step4|retry)-exec-([0-9a-f]{16,32})\.jsonl$")
 _CODEX_SNAP_ERR_RE = re.compile(r"^delegated-(step4|retry)-exec-([0-9a-f]{16,32})\.jsonl\.stderr$")
+_MANAGED_STATE_DIR_RE = re.compile(r"^(?:codex|qwen|gemma)-issue-[0-9]+-[0-9a-f]{16}$")
+
+
+def _is_managed_state_path(p):
+    parent = p.parent
+    return parent.parent.name == "cpp-delegated-auto" and bool(_MANAGED_STATE_DIR_RE.fullmatch(parent.name))
 
 
 def _classify_codex_snap(name, *, expect_stderr):
     if not name.startswith(_CODEX_SNAP_PREFIXES):
         return None
+    if name.startswith(".") or ".claimed-" in name:
+        raise OSError(f"internal claimed codex snapshot {name} cannot be sealed")
     if expect_stderr:
         m = _CODEX_SNAP_ERR_RE.match(name)
         if not m:
@@ -1906,12 +1935,12 @@ if seal_mode:
         git_base = ["git", "-C", wt_arg] if wt_arg else ["git"]
         git_env = {k: v for k, v in os.environ.items() if k not in _GIT_ROUTING_VARS}
         wt = os.path.realpath(
-            subprocess.check_output([*git_base, "rev-parse", "--show-toplevel"], env=git_env, text=True).strip()
+            subprocess.check_output([*git_base, "rev-parse", "--show-toplevel"], env=git_env, text=True).rstrip("\r\n")
         )
         if wt_arg and os.path.realpath(wt_arg) != wt:
             raise OSError(f"--worktree {wt_arg!r} is not the root of checkout {wt!r}")
         git_dir = os.path.realpath(
-            subprocess.check_output([*git_base, "rev-parse", "--absolute-git-dir"], env=git_env, text=True).strip()
+            subprocess.check_output([*git_base, "rev-parse", "--absolute-git-dir"], env=git_env, text=True).rstrip("\r\n")
         )
         key = hashlib.sha256((git_dir + "\0" + os.environ.get("CLAUDE_CODE_SESSION_ID", "")).encode()).hexdigest()[:16]
         root = pathlib.Path(home) / ".cache" / "cpp-delegated-auto"
@@ -1934,7 +1963,7 @@ if seal_mode:
                 raise OSError("capture snapshot belongs to a different worktree")
             if snap_phase != expected_phase:
                 raise OSError(f"capture snapshot {src_resolved.name} does not match --seal-state {seal_mode}")
-        if src_resolved.parent.parent == root_resolved:
+        if src_resolved.parent.parent == root_resolved or _is_managed_state_path(src_resolved):
             driver_managed_src = True
             if src_resolved.parent != state_resolved:
                 raise OSError("capture stream belongs to a different worktree or issue state directory")
@@ -1953,7 +1982,7 @@ if seal_mode:
                     raise OSError(f"declared stderr snapshot {stderr_resolved.name} does not match --seal-state {seal_mode}")
                 if stderr_resolved != expected_stderr:
                     raise OSError("declared stderr snapshot does not match the selected stdout capture")
-            if stderr_resolved.parent.parent == root_resolved:
+            if stderr_resolved.parent.parent == root_resolved or _is_managed_state_path(stderr_resolved):
                 if stderr_resolved.parent != state_resolved:
                     raise OSError("declared stderr capture belongs to a different worktree or issue state directory")
                 if stderr_resolved != expected_stderr:
