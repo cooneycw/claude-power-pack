@@ -179,4 +179,4 @@ arguments, or logs.
 
 ## Version
 
-Current version: 16.0.1
+Current version: 16.1.0
