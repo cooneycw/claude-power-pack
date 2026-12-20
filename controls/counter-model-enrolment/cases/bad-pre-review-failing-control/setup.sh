@@ -45,6 +45,7 @@ cat > controls/failing-demo/control.json <<JSONEOF
 JSONEOF
 git add -A
 git commit -qm "base"
+git update-ref refs/remotes/origin/main HEAD
 
 # Commit a BLIND gate under scripts/ registering controls/failing-demo.
 # The trusted CPP check-negative-controls.py (NOT any consumer script) must
