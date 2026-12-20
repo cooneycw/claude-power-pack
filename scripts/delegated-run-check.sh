@@ -226,11 +226,13 @@ STDERR_FILE=""
 WORKTREE_DIR=""
 SEAL_STATE=""
 ISSUE_NUM=""
+EXPECTED_RUN_ID=""
 HAS_LANE=0
 HAS_STDERR=0
 HAS_WORKTREE=0
 HAS_SEAL_STATE=0
 HAS_ISSUE=0
+HAS_EXPECTED_RUN_ID=0
 
 usage() {
     # The WHOLE header, to the first non-comment line - never a fixed line range,
@@ -243,35 +245,38 @@ EXPECT_OPT=""
 for arg in "$@"; do
     if [[ -n "$EXPECT_OPT" ]]; then
         case "$arg" in
-            --lane|--lane=*|--expect-tools|--quiet|--stderr|--stderr=*|--worktree|--worktree=*|--seal-state|--seal-state=*|--issue|--issue=*|--help|-h)
+            --lane|--lane=*|--expect-tools|--quiet|--stderr|--stderr=*|--worktree|--worktree=*|--seal-state|--seal-state=*|--issue|--issue=*|--expected-run-id|--expected-run-id=*|--help|-h)
                 echo "delegated-run-check: missing value for --$EXPECT_OPT (got option '$arg'; use --$EXPECT_OPT=<value> for a literal path)" >&2
                 exit 2
                 ;;
         esac
         case "$EXPECT_OPT" in
-            lane)       LANE="$arg"; HAS_LANE=1 ;;
-            stderr)     STDERR_FILE="$arg"; HAS_STDERR=1 ;;
-            worktree)   WORKTREE_DIR="$arg"; HAS_WORKTREE=1 ;;
-            seal-state) SEAL_STATE="$arg"; HAS_SEAL_STATE=1 ;;
-            issue)      ISSUE_NUM="$arg"; HAS_ISSUE=1 ;;
+            lane)            LANE="$arg"; HAS_LANE=1 ;;
+            stderr)          STDERR_FILE="$arg"; HAS_STDERR=1 ;;
+            worktree)        WORKTREE_DIR="$arg"; HAS_WORKTREE=1 ;;
+            seal-state)      SEAL_STATE="$arg"; HAS_SEAL_STATE=1 ;;
+            issue)           ISSUE_NUM="$arg"; HAS_ISSUE=1 ;;
+            expected-run-id) EXPECTED_RUN_ID="$arg"; HAS_EXPECTED_RUN_ID=1 ;;
         esac
         EXPECT_OPT=""
         continue
     fi
     case "$arg" in
-        --lane)            EXPECT_OPT="lane" ;;
-        --lane=*)          LANE="${arg#--lane=}"; HAS_LANE=1 ;;
-        --expect-tools)    EXPECT_TOOLS=1 ;;
-        --quiet)           QUIET=1 ;;
-        --stderr)          EXPECT_OPT="stderr" ;;
-        --stderr=*)        STDERR_FILE="${arg#--stderr=}"; HAS_STDERR=1 ;;
-        --worktree)        EXPECT_OPT="worktree" ;;
-        --worktree=*)      WORKTREE_DIR="${arg#--worktree=}"; HAS_WORKTREE=1 ;;
-        --seal-state)      EXPECT_OPT="seal-state" ;;
-        --seal-state=*)    SEAL_STATE="${arg#--seal-state=}"; HAS_SEAL_STATE=1 ;;
-        --issue)           EXPECT_OPT="issue" ;;
-        --issue=*)         ISSUE_NUM="${arg#--issue=}"; HAS_ISSUE=1 ;;
-        --help|-h)         usage; exit 0 ;;
+        --lane)              EXPECT_OPT="lane" ;;
+        --lane=*)            LANE="${arg#--lane=}"; HAS_LANE=1 ;;
+        --expect-tools)      EXPECT_TOOLS=1 ;;
+        --quiet)             QUIET=1 ;;
+        --stderr)            EXPECT_OPT="stderr" ;;
+        --stderr=*)          STDERR_FILE="${arg#--stderr=}"; HAS_STDERR=1 ;;
+        --worktree)          EXPECT_OPT="worktree" ;;
+        --worktree=*)        WORKTREE_DIR="${arg#--worktree=}"; HAS_WORKTREE=1 ;;
+        --seal-state)        EXPECT_OPT="seal-state" ;;
+        --seal-state=*)      SEAL_STATE="${arg#--seal-state=}"; HAS_SEAL_STATE=1 ;;
+        --issue)             EXPECT_OPT="issue" ;;
+        --issue=*)           ISSUE_NUM="${arg#--issue=}"; HAS_ISSUE=1 ;;
+        --expected-run-id)   EXPECT_OPT="expected-run-id" ;;
+        --expected-run-id=*) EXPECTED_RUN_ID="${arg#--expected-run-id=}"; HAS_EXPECTED_RUN_ID=1 ;;
+        --help|-h)           usage; exit 0 ;;
         -*)
             echo "delegated-run-check: unknown option: $arg" >&2
             exit 2
@@ -323,6 +328,16 @@ fi
 if [[ "$HAS_ISSUE" -eq 1 && -z "$ISSUE_NUM" ]]; then
     echo "delegated-run-check: --issue value must not be empty" >&2
     exit 2
+fi
+if [[ "$HAS_EXPECTED_RUN_ID" -eq 1 ]]; then
+    if ! [[ "$EXPECTED_RUN_ID" =~ ^[0-9a-f]{32}$ ]]; then
+        echo "delegated-run-check: --expected-run-id must be a 32-char lowercase hex ID" >&2
+        exit 2
+    fi
+    if [[ "$SEAL_STATE" != "retry" ]]; then
+        echo "delegated-run-check: --expected-run-id is only valid with --seal-state retry" >&2
+        exit 2
+    fi
 fi
 
 case "$LANE" in
@@ -408,8 +423,9 @@ else
     # `[API Error` matches the model's own prose and any diff that quotes this
     # very file, so the check is anchored to known payload FIELDS and to the
     # START of the string, which is where the harness puts its error banner.
-    PY_OUT=$(python3 -I - "$OUTPUT_FILE" "$EXIT_CODE" "$EXPECT_TOOLS" "$SEAL_STATE" "$LANE" "$ISSUE_NUM" "$STDERR_FILE" "$WORKTREE_DIR" <<'PYEOF' 2>/dev/null
+    PY_OUT=$(python3 -I - "$OUTPUT_FILE" "$EXIT_CODE" "$EXPECT_TOOLS" "$SEAL_STATE" "$LANE" "$ISSUE_NUM" "$STDERR_FILE" "$WORKTREE_DIR" "$EXPECTED_RUN_ID" <<'PYEOF' 2>/dev/null
 import codecs
+import fcntl
 import hashlib
 import json
 import os
@@ -944,6 +960,7 @@ def item_error_message(node):
 
 saw_item_error = False
 stderr_arg = sys.argv[7] if len(sys.argv) > 7 else ""
+expected_run_id = sys.argv[9] if len(sys.argv) > 9 else ""
 seal_ctx = None
 seal_binding_error = ""
 _GIT_ROUTING_VARS = frozenset({
@@ -955,15 +972,36 @@ _GIT_ROUTING_VARS = frozenset({
     "GIT_ALTERNATE_OBJECT_DIRECTORIES",
     "GIT_SUPER_PREFIX",
 })
+_CODEX_SNAP_PREFIXES = ("delegated-step4-exec", "delegated-retry-exec")
 _CODEX_SNAP_RE = re.compile(r"^delegated-(step4|retry)-exec-([0-9a-f]{16,32})\.jsonl$")
 _CODEX_SNAP_ERR_RE = re.compile(r"^delegated-(step4|retry)-exec-([0-9a-f]{16,32})\.jsonl\.stderr$")
-_CODEX_BARE_SNAP_NAMES = frozenset({"delegated-step4-exec.jsonl", "delegated-retry-exec.jsonl"})
-_CODEX_BARE_SNAP_ERR_NAMES = frozenset({"delegated-step4-exec.jsonl.stderr", "delegated-retry-exec.jsonl.stderr"})
+
+
+def _classify_codex_snap(name, *, expect_stderr):
+    """Classify reserved Codex snapshot names before validating exact grammar and stream role.
+    Returns None if not in the reserved namespace, or (phase, gen) if valid for the role.
+    Raises OSError if the name is in the reserved namespace with invalid grammar or wrong role."""
+    if not name.startswith(_CODEX_SNAP_PREFIXES):
+        return None
+    if expect_stderr:
+        m = _CODEX_SNAP_ERR_RE.match(name)
+        if not m:
+            if _CODEX_SNAP_RE.match(name):
+                raise OSError(f"codex stdout snapshot {name} cannot be supplied as --stderr")
+            raise OSError(f"codex stderr snapshot {name} has an invalid execution generation suffix")
+        return m.group(1), m.group(2)
+    m = _CODEX_SNAP_RE.match(name)
+    if not m:
+        if _CODEX_SNAP_ERR_RE.match(name):
+            raise OSError(f"codex stderr snapshot {name} cannot be supplied as stdout")
+        raise OSError(f"codex capture snapshot {name} lacks a valid execution generation suffix")
+    return m.group(1), m.group(2)
+
 
 # Resolve sealing context and verify capture/stderr pair identity BEFORE reading
 # or parsing either stream (#2138). A rejected cross-worktree, wrong-lane,
-# legacy fixed-name, or mismatched initial/retry capture fails closed as
-# seal-failed without attributing another execution's signals or counters.
+# invalid-generation, reversed-role, or mismatched initial/retry capture fails
+# closed as seal-failed without attributing another execution's signals or counters.
 if seal_mode:
     try:
         home = os.environ.get("HOME", "")
@@ -991,14 +1029,10 @@ if seal_mode:
         expected_phase = "step4" if seal_mode == "initial" else "retry"
         driver_managed_src = False
         codex_snap_gen = ""
-        if src_resolved.name in _CODEX_BARE_SNAP_NAMES:
-            raise OSError(
-                f"codex capture snapshot {src_resolved.name} lacks an execution generation suffix"
-            )
-        src_codex_match = _CODEX_SNAP_RE.match(src_resolved.name)
-        if src_codex_match:
+        src_codex = _classify_codex_snap(src_resolved.name, expect_stderr=False)
+        if src_codex is not None:
             driver_managed_src = True
-            snap_phase, codex_snap_gen = src_codex_match.group(1), src_codex_match.group(2)
+            snap_phase, codex_snap_gen = src_codex
             if lane_name != "codex":
                 raise OSError(f"codex capture snapshot {src_resolved.name} cannot be sealed under lane {lane_name}")
             if src_resolved.parent != git_dir_path:
@@ -1014,17 +1048,13 @@ if seal_mode:
             raise OSError("driver-managed capture sealing requires its paired --stderr sibling")
         if stderr_arg:
             stderr_resolved = pathlib.Path(stderr_arg).resolve()
-            if stderr_resolved.name in _CODEX_BARE_SNAP_ERR_NAMES:
-                raise OSError(
-                    f"codex stderr snapshot {stderr_resolved.name} lacks an execution generation suffix"
-                )
+            err_codex = _classify_codex_snap(stderr_resolved.name, expect_stderr=True)
             if driver_managed_src:
                 if stderr_resolved != expected_stderr:
                     raise OSError("declared stderr capture does not match the selected execution capture")
             else:
-                err_codex_match = _CODEX_SNAP_ERR_RE.match(stderr_resolved.name)
-                if err_codex_match:
-                    err_phase = err_codex_match.group(1)
+                if err_codex is not None:
+                    err_phase, _err_gen = err_codex
                     if lane_name != "codex":
                         raise OSError(f"codex stderr snapshot {stderr_resolved.name} cannot be sealed under lane {lane_name}")
                     if stderr_resolved.parent != git_dir_path:
@@ -1043,6 +1073,72 @@ if seal_mode:
         seal_binding_error = str(exc)
         signals.add("seal-failed")
         note(f"could not seal verified stream: {exc}")
+
+
+def _scan_stderr_api_errors(handle):
+    """Bounded O(1)-memory incremental recognizer for `[API Error` banners on CR/LF lines.
+    Retains at most 320 characters per line so multi-megabyte single-line diagnostics never
+    inflate memory or repeatedly re-scan earlier bytes."""
+    decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
+    prefix = ""
+    at_start = True
+    discarding = False
+    banner = "[API Error"
+    max_keep = 320
+
+    def _finish_line():
+        nonlocal prefix, at_start, discarding
+        if not discarding and prefix.startswith(banner):
+            signals.add("api-error")
+            note(prefix.strip())
+        prefix = ""
+        at_start = True
+        discarding = False
+
+    def _feed_segment(seg):
+        nonlocal prefix, at_start, discarding
+        if discarding or not seg:
+            return
+        if at_start:
+            seg = seg.lstrip()
+            if not seg:
+                return
+            at_start = False
+        if len(prefix) < max_keep:
+            prefix += seg[: max_keep - len(prefix)]
+        if len(prefix) >= len(banner) and not prefix.startswith(banner):
+            discarding = True
+            prefix = ""
+        elif len(prefix) < len(banner) and not banner.startswith(prefix):
+            discarding = True
+            prefix = ""
+
+    def _feed_text(text):
+        pos = 0
+        n = len(text)
+        while pos < n:
+            idx_n = text.find("\n", pos)
+            idx_r = text.find("\r", pos)
+            if idx_n == -1 and idx_r == -1:
+                _feed_segment(text[pos:])
+                break
+            if idx_n == -1:
+                cut = idx_r
+            elif idx_r == -1:
+                cut = idx_n
+            else:
+                cut = idx_n if idx_n < idx_r else idx_r
+            _feed_segment(text[pos:cut])
+            _finish_line()
+            pos = cut + 1
+
+    while True:
+        chunk = handle.read(65536)
+        if not chunk:
+            break
+        _feed_text(decoder.decode(chunk, False))
+    _feed_text(decoder.decode(b"", True))
+    _finish_line()
 
 
 def _iter_stream_lines(handle, chunk_sink=None, hasher=None):
@@ -1216,11 +1312,7 @@ if stderr_arg and not seal_binding_error:
                 note("declared stderr capture is not an owned regular file")
             else:
                 with os.fdopen(s_fd, "rb") as sfh:
-                    for s_raw in _iter_stream_lines(sfh):
-                        stripped = s_raw.strip()
-                        if stripped.startswith("[API Error"):
-                            signals.add("api-error")
-                            note(stripped)
+                    _scan_stderr_api_errors(sfh)
         except OSError as exc:
             try:
                 os.close(s_fd)
@@ -1301,159 +1393,199 @@ if seal_mode:
             tf = state / "review-tally"
             rf = state / "run-id"
             journal = state / ".seal-in-progress"
-            for guard_path in (dst, tf, rf, journal):
+            lock_path = state / ".seal.lock"
+            for guard_path in (dst, tf, rf, journal, lock_path):
                 if guard_path.is_symlink() or (os.path.lexists(guard_path) and not guard_path.is_file()):
                     raise OSError(f"refusing unsafe state file {guard_path}")
-            if seal_mode == "retry" and os.path.lexists(journal):
-                raise OSError("previous seal was interrupted mid-commit; rerun from Step 4")
-            planned_writes = [(dst, seal_chunks)]
-            if seal_mode == "retry":
-                enrolled = os.path.lexists(pathlib.Path(wt) / "docs" / "measurements" / "counter-model")
-                ps = tf.read_text(encoding="utf-8").split() if tf.is_file() else []
-                rid = rf.read_text(encoding="utf-8").strip() if rf.is_file() else ""
-                ok = (
-                    len(ps) == 5
-                    and all(x.isdigit() for x in ps)
-                    and int(ps[0]) >= 1
-                    and int(ps[1]) == int(ps[0])
-                    and len(rid) == 32
-                )
-                if enrolled and not ok:
-                    raise OSError(
-                        "missing review history for enrolled retry; rerun from Step 4 or restore review-tally"
-                    )
-                if not enrolled:
-                    if not tf.exists():
-                        planned_writes.append((tf, [b"0 0 0 0 0\n"]))
-                    if not rf.exists():
-                        planned_writes.append((rf, [(secrets.token_hex(16) + "\n").encode("utf-8")]))
-            else:
-                planned_writes.append((tf, [b"0 0 0 0 0\n"]))
-                planned_writes.append((rf, [(secrets.token_hex(16) + "\n").encode("utf-8")]))
 
-            def _fsync_dir(dir_path):
-                d_fd = os.open(dir_path, os.O_RDONLY)
-                try:
-                    os.fsync(d_fd)
-                finally:
-                    os.close(d_fd)
-
-            # Stage every new file, fsync it, snapshot every existing target,
-            # and record an in-progress journal marker before replacing so an
-            # exception rolls back cleanly and a hard termination mid-commit
-            # refuses subsequent retries until a fresh initial seal commits.
-            staged = []
-            backups = []
-            published = []
-            journal_written = False
+            lock_fd = os.open(lock_path, os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0), 0o600)
             try:
-                for target_path, content_chunks in planned_writes:
-                    tmp_path = state / (f".{target_path.name}.tmp-" + secrets.token_hex(8))
-                    t_fd = os.open(tmp_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
-                    try:
-                        os.fchmod(t_fd, 0o600)
-                        with os.fdopen(t_fd, "wb") as tfh:
-                            for c in content_chunks:
-                                tfh.write(c)
-                            tfh.flush()
-                            os.fsync(tfh.fileno())
-                    except BaseException:
-                        tmp_path.unlink(missing_ok=True)
-                        raise
-                    staged.append((target_path, tmp_path))
-                    if os.path.lexists(target_path):
-                        b_fd = os.open(target_path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
-                        bak_path = state / (f".{target_path.name}.bak-" + secrets.token_hex(8))
-                        bak_fd = os.open(bak_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
-                        try:
-                            os.fchmod(bak_fd, 0o600)
-                            with os.fdopen(b_fd, "rb") as bfh, os.fdopen(bak_fd, "wb") as bakfh:
-                                while True:
-                                    b_chunk = bfh.read(65536)
-                                    if not b_chunk:
-                                        break
-                                    bakfh.write(b_chunk)
-                                bakfh.flush()
-                                os.fsync(bakfh.fileno())
-                        except BaseException:
-                            bak_path.unlink(missing_ok=True)
-                            raise
-                        backups.append((target_path, bak_path))
+                l_st = os.fstat(lock_fd)
+                if not stat.S_ISREG(l_st.st_mode) or l_st.st_uid != os.getuid():
+                    raise OSError(f"refusing unsafe state lock {lock_path}")
+                os.fchmod(lock_fd, 0o600)
+                fcntl.flock(lock_fd, fcntl.LOCK_EX)
+
+                had_prior_journal = os.path.lexists(journal)
+                if seal_mode == "retry" and had_prior_journal:
+                    raise OSError("previous seal was interrupted mid-commit; rerun from Step 4")
+                planned_writes = [(dst, seal_chunks)]
+                if seal_mode == "retry":
+                    enrolled = os.path.lexists(pathlib.Path(wt) / "docs" / "measurements" / "counter-model")
+                    ps = tf.read_text(encoding="utf-8").split() if tf.is_file() else []
+                    rid = rf.read_text(encoding="utf-8").strip() if rf.is_file() else ""
+                    ok = (
+                        len(ps) == 5
+                        and all(x.isdigit() for x in ps)
+                        and int(ps[0]) >= 1
+                        and int(ps[1]) == int(ps[0])
+                        and len(rid) == 32
+                    )
+                    if enrolled and not ok:
+                        raise OSError(
+                            "missing review history for enrolled retry; rerun from Step 4 or restore review-tally"
+                        )
+                    if enrolled:
+                        if not expected_run_id or expected_run_id != rid:
+                            raise OSError(
+                                "retry run-id does not match current run history; rerun from Step 4"
+                            )
                     else:
-                        backups.append((target_path, None))
+                        if rf.exists():
+                            if not rid or not expected_run_id or expected_run_id != rid:
+                                raise OSError(
+                                    "retry run-id does not match current run history; rerun from Step 4"
+                                )
+                        else:
+                            if expected_run_id:
+                                raise OSError(
+                                    "retry expected run-id does not exist in state directory"
+                                )
+                            if not tf.exists():
+                                planned_writes.append((tf, [b"0 0 0 0 0\n"]))
+                            planned_writes.append((rf, [(secrets.token_hex(16) + "\n").encode("utf-8")]))
+                else:
+                    planned_writes.append((tf, [b"0 0 0 0 0\n"]))
+                    planned_writes.append((rf, [(secrets.token_hex(16) + "\n").encode("utf-8")]))
 
-                j_tmp = state / (".seal-in-progress.tmp-" + secrets.token_hex(8))
-                j_fd = os.open(j_tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
-                try:
-                    os.fchmod(j_fd, 0o600)
-                    with os.fdopen(j_fd, "wb") as jfh:
-                        jfh.write(f"seal_mode={seal_mode}\n".encode("utf-8"))
-                        jfh.flush()
-                        os.fsync(jfh.fileno())
-                except BaseException:
-                    j_tmp.unlink(missing_ok=True)
-                    raise
-                os.replace(j_tmp, journal)
-                _fsync_dir(state)
-                journal_written = True
+                def _fsync_dir(dir_path):
+                    d_fd = os.open(dir_path, os.O_RDONLY)
+                    try:
+                        os.fsync(d_fd)
+                    finally:
+                        os.close(d_fd)
 
-                backup_map = dict(backups)
-                for target_path, tmp_path in staged:
-                    os.replace(tmp_path, target_path)
-                    published.append((target_path, backup_map[target_path]))
-                _fsync_dir(state)
-                journal.unlink(missing_ok=True)
-                _fsync_dir(state)
+                # Stage every new file, fsync it, snapshot every existing target,
+                # and record an in-progress journal marker before replacing so an
+                # exception rolls back cleanly and a hard termination mid-commit
+                # refuses subsequent retries until a fresh initial seal commits.
+                staged = []
+                backups = []
+                published = []
                 journal_written = False
-            except BaseException as seal_exc:
-                retained_backups = set()
-                restore_errors = []
-                for target_path, bak_path in reversed(published):
-                    try:
-                        if bak_path is not None and bak_path.exists():
-                            os.replace(bak_path, target_path)
+                try:
+                    for target_path, content_chunks in planned_writes:
+                        tmp_path = state / (f".{target_path.name}.tmp-" + secrets.token_hex(8))
+                        t_fd = os.open(tmp_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
+                        try:
+                            os.fchmod(t_fd, 0o600)
+                            with os.fdopen(t_fd, "wb") as tfh:
+                                for c in content_chunks:
+                                    tfh.write(c)
+                                tfh.flush()
+                                os.fsync(tfh.fileno())
+                        except BaseException:
+                            tmp_path.unlink(missing_ok=True)
+                            raise
+                        staged.append((target_path, tmp_path))
+                        if os.path.lexists(target_path):
+                            b_fd = os.open(target_path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+                            bak_path = state / (f".{target_path.name}.bak-" + secrets.token_hex(8))
+                            bak_fd = os.open(bak_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
+                            try:
+                                os.fchmod(bak_fd, 0o600)
+                                with os.fdopen(b_fd, "rb") as bfh, os.fdopen(bak_fd, "wb") as bakfh:
+                                    while True:
+                                        b_chunk = bfh.read(65536)
+                                        if not b_chunk:
+                                            break
+                                        bakfh.write(b_chunk)
+                                    bakfh.flush()
+                                    os.fsync(bakfh.fileno())
+                            except BaseException:
+                                bak_path.unlink(missing_ok=True)
+                                raise
+                            backups.append((target_path, bak_path))
                         else:
-                            target_path.unlink(missing_ok=True)
-                    except OSError as restore_exc:
-                        if bak_path is not None and bak_path.exists():
-                            retained_backups.add(bak_path)
-                            restore_errors.append(f"{target_path.name} (backup retained at {bak_path}): {restore_exc}")
-                        else:
-                            restore_errors.append(f"{target_path.name}: {restore_exc}")
-                for _, tmp_path in staged:
-                    tmp_path.unlink(missing_ok=True)
-                for _, bak_path in backups:
-                    if bak_path is not None and bak_path not in retained_backups:
-                        bak_path.unlink(missing_ok=True)
-                if restore_errors:
-                    rollback_warning = "rollback incomplete for " + ", ".join(restore_errors)
-                    raise OSError(f"{seal_exc}; {rollback_warning}") from seal_exc
-                if journal_written:
+                            backups.append((target_path, None))
+
+                    j_tmp = state / (".seal-in-progress.tmp-" + secrets.token_hex(8))
+                    j_fd = os.open(j_tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
                     try:
-                        journal.unlink(missing_ok=True)
+                        os.fchmod(j_fd, 0o600)
+                        with os.fdopen(j_fd, "wb") as jfh:
+                            jfh.write(f"seal_mode={seal_mode}\n".encode("utf-8"))
+                            jfh.flush()
+                            os.fsync(jfh.fileno())
+                    except BaseException:
+                        j_tmp.unlink(missing_ok=True)
+                        raise
+                    os.replace(j_tmp, journal)
+                    _fsync_dir(state)
+                    journal_written = True
+
+                    backup_map = dict(backups)
+                    for target_path, tmp_path in staged:
+                        os.replace(tmp_path, target_path)
+                        published.append((target_path, backup_map[target_path]))
+                    _fsync_dir(state)
+                    journal.unlink(missing_ok=True)
+                    _fsync_dir(state)
+                    journal_written = False
+                except BaseException as seal_exc:
+                    retained_backups = set()
+                    restore_errors = []
+                    for target_path, bak_path in reversed(published):
+                        try:
+                            if bak_path is not None and bak_path.exists():
+                                os.replace(bak_path, target_path)
+                            else:
+                                target_path.unlink(missing_ok=True)
+                        except OSError as restore_exc:
+                            if bak_path is not None and bak_path.exists():
+                                retained_backups.add(bak_path)
+                                restore_errors.append(f"{target_path.name} (backup retained at {bak_path}): {restore_exc}")
+                            else:
+                                restore_errors.append(f"{target_path.name}: {restore_exc}")
+                    for _, tmp_path in staged:
+                        tmp_path.unlink(missing_ok=True)
+                    for _, bak_path in backups:
+                        if bak_path is not None and bak_path not in retained_backups:
+                            bak_path.unlink(missing_ok=True)
+                    try:
                         _fsync_dir(state)
                     except OSError:
                         pass
-                raise
+                    if restore_errors:
+                        rollback_warning = "rollback incomplete for " + ", ".join(restore_errors)
+                        raise OSError(f"{seal_exc}; {rollback_warning}") from seal_exc
+                    # Preserve any pre-existing interrupted marker so failed recovery
+                    # never clears protection around an already-interrupted generation.
+                    if journal_written and not had_prior_journal:
+                        try:
+                            journal.unlink(missing_ok=True)
+                            _fsync_dir(state)
+                        except OSError:
+                            pass
+                    raise
 
-            # Commit boundary: all mandatory state files (latest-exec.jsonl, review-tally, run-id)
-            # are now published and synced, and the journal marker has been cleared.
-            # Post-commit cleanup failures are reported separately as notes and
-            # never misrepresent the already-committed state as `seal-failed`.
-            sealed_sha256 = seal_hasher.hexdigest()
-            for _, bak_path in backups:
-                if bak_path is not None:
-                    try:
-                        bak_path.unlink(missing_ok=True)
-                    except OSError as exc:
-                        note(f"post-commit cleanup warning ({bak_path.name}): {exc}")
+                # Commit boundary: all mandatory state files (latest-exec.jsonl, review-tally, run-id)
+                # are now published and synced, and the journal marker has been cleared.
+                # Post-commit cleanup failures are reported separately as notes and
+                # never misrepresent the already-committed state as `seal-failed`.
+                sealed_sha256 = seal_hasher.hexdigest()
+                for _, bak_path in backups:
+                    if bak_path is not None:
+                        try:
+                            bak_path.unlink(missing_ok=True)
+                        except OSError as exc:
+                            note(f"post-commit cleanup warning ({bak_path.name}): {exc}")
 
-            if seal_mode == "initial":
-                for stale in ("review-before.json", "review-tree.json", "write-receipt.out"):
-                    try:
-                        (state / stale).unlink(missing_ok=True)
-                    except OSError as exc:
-                        note(f"post-commit cleanup warning ({stale}): {exc}")
+                if seal_mode == "initial":
+                    for stale in ("review-before.json", "review-tree.json", "write-receipt.out"):
+                        try:
+                            (state / stale).unlink(missing_ok=True)
+                        except OSError as exc:
+                            note(f"post-commit cleanup warning ({stale}): {exc}")
+            finally:
+                try:
+                    fcntl.flock(lock_fd, fcntl.LOCK_UN)
+                except OSError:
+                    pass
+                try:
+                    os.close(lock_fd)
+                except OSError:
+                    pass
             if lane_name == "codex" and codex_snap_gen:
                 src_p = pathlib.Path(path)
                 if src_p.parent.resolve() == pathlib.Path(git_dir) and _CODEX_SNAP_RE.match(src_p.name):
@@ -1532,6 +1664,7 @@ fi
 # so stderr-only endpoint failures and missing declared stderr paths remain visible.
 if [[ "$HAS_STDERR" -eq 1 && "$STDOUT_UNAVAILABLE" -eq 1 ]]; then
     STDERR_OUT=$(python3 -I - "$STDERR_FILE" "$SEAL_STATE" "$OUTPUT_FILE" "$LANE" "$ISSUE_NUM" "$WORKTREE_DIR" <<'PYERR' 2>/dev/null
+import codecs
 import hashlib
 import os
 import pathlib
@@ -1564,8 +1697,29 @@ _GIT_ROUTING_VARS = frozenset({
     "GIT_ALTERNATE_OBJECT_DIRECTORIES",
     "GIT_SUPER_PREFIX",
 })
-_CODEX_SNAP_RE = re.compile(r"^delegated-(step4|retry)-exec(?:-([0-9a-f]{16,32}))?\.jsonl$")
-_CODEX_SNAP_ERR_RE = re.compile(r"^delegated-(step4|retry)-exec(?:-([0-9a-f]{16,32}))?\.jsonl\.stderr$")
+_CODEX_SNAP_PREFIXES = ("delegated-step4-exec", "delegated-retry-exec")
+_CODEX_SNAP_RE = re.compile(r"^delegated-(step4|retry)-exec-([0-9a-f]{16,32})\.jsonl$")
+_CODEX_SNAP_ERR_RE = re.compile(r"^delegated-(step4|retry)-exec-([0-9a-f]{16,32})\.jsonl\.stderr$")
+
+
+def _classify_codex_snap(name, *, expect_stderr):
+    if not name.startswith(_CODEX_SNAP_PREFIXES):
+        return None
+    if expect_stderr:
+        m = _CODEX_SNAP_ERR_RE.match(name)
+        if not m:
+            if _CODEX_SNAP_RE.match(name):
+                raise OSError(f"codex stdout snapshot {name} cannot be supplied as --stderr")
+            raise OSError(f"codex stderr snapshot {name} has an invalid execution generation suffix")
+        return m.group(1), m.group(2)
+    m = _CODEX_SNAP_RE.match(name)
+    if not m:
+        if _CODEX_SNAP_ERR_RE.match(name):
+            raise OSError(f"codex stderr snapshot {name} cannot be supplied as stdout")
+        raise OSError(f"codex capture snapshot {name} lacks a valid execution generation suffix")
+    return m.group(1), m.group(2)
+
+
 pair_refused = False
 if seal_mode:
     try:
@@ -1593,16 +1747,12 @@ if seal_mode:
         expected_phase = "step4" if seal_mode == "initial" else "retry"
         expected_stderr = src_resolved.with_name(src_resolved.name + ".stderr")
         driver_managed_src = False
-        m_src = _CODEX_SNAP_RE.match(src_resolved.name)
-        if m_src:
+        src_codex = _classify_codex_snap(src_resolved.name, expect_stderr=False)
+        if src_codex is not None:
             driver_managed_src = True
-            snap_phase, snap_gen = m_src.group(1), m_src.group(2) or ""
+            snap_phase, _snap_gen = src_codex
             if lane_name != "codex":
                 raise OSError(f"codex capture snapshot {src_resolved.name} cannot be sealed under lane {lane_name}")
-            if not snap_gen:
-                raise OSError(
-                    f"capture snapshot {src_resolved.name} lacks an execution generation identifier"
-                )
             if src_resolved.parent != git_dir_path:
                 raise OSError("capture snapshot belongs to a different worktree")
             if snap_phase != expected_phase:
@@ -1611,19 +1761,15 @@ if seal_mode:
             driver_managed_src = True
             if src_resolved.parent != state_resolved:
                 raise OSError("capture stream belongs to a different worktree or issue state directory")
+        err_codex = _classify_codex_snap(stderr_resolved.name, expect_stderr=True)
         if driver_managed_src:
             if stderr_resolved != expected_stderr:
                 raise OSError("declared stderr capture does not match the selected execution capture")
         else:
-            m_err = _CODEX_SNAP_ERR_RE.match(stderr_resolved.name)
-            if m_err:
-                err_phase, err_gen = m_err.group(1), m_err.group(2) or ""
+            if err_codex is not None:
+                err_phase, _err_gen = err_codex
                 if lane_name != "codex":
                     raise OSError(f"codex stderr snapshot {stderr_resolved.name} cannot be sealed under lane {lane_name}")
-                if not err_gen:
-                    raise OSError(
-                        f"declared stderr snapshot {stderr_resolved.name} lacks an execution generation identifier"
-                    )
                 if stderr_resolved.parent != git_dir_path:
                     raise OSError("declared stderr snapshot belongs to a different worktree")
                 if err_phase != expected_phase:
@@ -1654,25 +1800,70 @@ if not pair_refused:
                 signals.add("stderr-unreadable")
                 note("declared stderr capture is not an owned regular file")
             else:
-                with os.fdopen(s_fd, "rb") as sfh:
-                    buf = b""
+                def _scan_stderr_api_errors(handle):
+                    decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
+                    prefix = ""
+                    at_start = True
+                    discarding = False
+                    banner = "[API Error"
+                    max_keep = 320
+
+                    def _finish_line():
+                        nonlocal prefix, at_start, discarding
+                        if not discarding and prefix.startswith(banner):
+                            signals.add("api-error")
+                            note(prefix.strip())
+                        prefix = ""
+                        at_start = True
+                        discarding = False
+
+                    def _feed_segment(seg):
+                        nonlocal prefix, at_start, discarding
+                        if discarding or not seg:
+                            return
+                        if at_start:
+                            seg = seg.lstrip()
+                            if not seg:
+                                return
+                            at_start = False
+                        if len(prefix) < max_keep:
+                            prefix += seg[: max_keep - len(prefix)]
+                        if len(prefix) >= len(banner) and not prefix.startswith(banner):
+                            discarding = True
+                            prefix = ""
+                        elif len(prefix) < len(banner) and not banner.startswith(prefix):
+                            discarding = True
+                            prefix = ""
+
+                    def _feed_text(text):
+                        pos = 0
+                        n = len(text)
+                        while pos < n:
+                            idx_n = text.find("\n", pos)
+                            idx_r = text.find("\r", pos)
+                            if idx_n == -1 and idx_r == -1:
+                                _feed_segment(text[pos:])
+                                break
+                            if idx_n == -1:
+                                cut = idx_r
+                            elif idx_r == -1:
+                                cut = idx_n
+                            else:
+                                cut = idx_n if idx_n < idx_r else idx_r
+                            _feed_segment(text[pos:cut])
+                            _finish_line()
+                            pos = cut + 1
+
                     while True:
-                        chunk = sfh.read(65536)
+                        chunk = handle.read(65536)
                         if not chunk:
                             break
-                        buf += chunk.replace(b"\r\n", b"\n").replace(b"\r", b"\n")
-                        parts = buf.split(b"\n")
-                        buf = parts.pop()
-                        for part in parts:
-                            stripped = part.decode("utf-8", errors="replace").strip()
-                            if stripped.startswith("[API Error"):
-                                signals.add("api-error")
-                                note(stripped)
-                    if buf:
-                        stripped = buf.decode("utf-8", errors="replace").strip()
-                        if stripped.startswith("[API Error"):
-                            signals.add("api-error")
-                            note(stripped)
+                        _feed_text(decoder.decode(chunk, False))
+                    _feed_text(decoder.decode(b"", True))
+                    _finish_line()
+
+                with os.fdopen(s_fd, "rb") as sfh:
+                    _scan_stderr_api_errors(sfh)
         except OSError as exc:
             try:
                 os.close(s_fd)

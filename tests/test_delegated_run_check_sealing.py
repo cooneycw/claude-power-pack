@@ -760,7 +760,8 @@ def test_retry_history_validation_linked_worktree_git_dir_isolation_and_failed_r
     assert (linked_state / "latest-exec.jsonl").read_bytes() == orig_exec
     assert (linked_state / "run-id").read_text(encoding="utf-8") == orig_run_id
 
-    # 4) Enrolled retry with valid completed pass history (1 1 2 0 0) SUCCEEDS and preserves tally + run_id!
+    # 4) Enrolled retry with valid completed pass history (1 1 2 0 0) and matching --expected-run-id
+    #    SUCCEEDS and preserves tally + run_id!
     (linked_state / "review-tally").write_text("1 1 2 0 0\n", encoding="utf-8")
     r_retry_ok = subprocess.run(
         [
@@ -777,6 +778,8 @@ def test_retry_history_validation_linked_worktree_git_dir_isolation_and_failed_r
             str(linked_wt),
             "--seal-state",
             "retry",
+            "--expected-run-id",
+            orig_run_id.strip(),
             "--issue",
             "2138",
         ],
@@ -926,7 +929,7 @@ def test_pass2_generations_rejected_stdout_isolation_missing_flag_values_fatal_s
     )
     assert r_bare.returncode == 1
     assert "DELEGATED_RUN_SIGNAL: seal-failed" in r_bare.stdout
-    assert "lacks an execution generation" in r_bare.stdout
+    assert "lacks a valid execution generation" in r_bare.stdout
     assert bare_snap.is_file() and bare_err.is_file()
     bare_snap.unlink()
     bare_err.unlink()
@@ -1269,3 +1272,354 @@ def test_pass2_generations_rejected_stdout_isolation_missing_flag_values_fatal_s
     assert "ROLLBACK_WARNING=rollback incomplete for latest-exec.jsonl" in out_text, out_text
     assert restore_failed[0] in out_text, out_text
     assert (state / restore_failed[0]).is_file()
+
+
+def test_pass3_lock_serialization_delayed_retry_failed_recovery_reserved_namespace_and_shell_warning(
+    tmp_path: Path,
+) -> None:
+    """Pass-3 HIGH 1, HIGH 2, MEDIUM 1, MEDIUM 2, MEDIUM 3, MEDIUM 4 & LOW 2 regressions."""
+    home = tmp_path / "home"
+    home.mkdir(mode=0o700)
+    session_id = "77777777-8888-4999-8aaa-bbbbbbbbbbbb"
+    checkout_a, git_dir_a, env = _make_checkout(tmp_path / "a", home=home, enrolled=True, session_id=session_id)
+    checkout_b, git_dir_b, _env_b = _make_checkout(tmp_path / "b", home=home, enrolled=True, session_id=session_id)
+    state_a = _state_dir(home, git_dir_a, "codex", "2138", session_id)
+
+    script_text = RUN_CHECK.read_text(encoding="utf-8")
+    py_match = re.search(r"<<'PYEOF'[^\n]*\n(.*?)\nPYEOF", script_text, re.DOTALL)
+    assert py_match is not None
+    py_body = py_match.group(1)
+
+    # 1) HIGH 2: Delayed retry bound to run A's run-id MUST be refused after fresh initial run B
+    #    commits a new run-id and completes review; invalid --expected-run-id usage exits 2.
+    gen_a1 = "1010101010101010"
+    snap_a1 = git_dir_a / f"delegated-step4-exec-{gen_a1}.jsonl"
+    err_a1 = git_dir_a / f"delegated-step4-exec-{gen_a1}.jsonl.stderr"
+    snap_a1.write_bytes(_valid_stream_bytes("run-A-initial"))
+    err_a1.write_text("", encoding="utf-8")
+    r_a1 = subprocess.run(
+        [
+            "bash", str(RUN_CHECK), str(snap_a1), "0", "--lane", "codex", "--expect-tools",
+            "--stderr", str(err_a1), "--seal-state", "initial", "--issue", "2138",
+        ],
+        cwd=checkout_a, env=env, capture_output=True, text=True, check=False,
+    )
+    assert r_a1.returncode == 0, r_a1.stdout + r_a1.stderr
+    run_id_a = (state_a / "run-id").read_text(encoding="utf-8").strip()
+    (state_a / "review-tally").write_text("1 1 1 0 0\n", encoding="utf-8")
+
+    # Fresh initial run B overwrites run-id and completes its own review.
+    gen_b1 = "2020202020202020"
+    snap_b1 = git_dir_a / f"delegated-step4-exec-{gen_b1}.jsonl"
+    err_b1 = git_dir_a / f"delegated-step4-exec-{gen_b1}.jsonl.stderr"
+    bytes_b1 = _valid_stream_bytes("run-B-initial")
+    snap_b1.write_bytes(bytes_b1)
+    err_b1.write_text("", encoding="utf-8")
+    r_b1 = subprocess.run(
+        [
+            "bash", str(RUN_CHECK), str(snap_b1), "0", "--lane", "codex", "--expect-tools",
+            "--stderr", str(err_b1), "--seal-state", "initial", "--issue", "2138",
+        ],
+        cwd=checkout_a, env=env, capture_output=True, text=True, check=False,
+    )
+    assert r_b1.returncode == 0, r_b1.stdout + r_b1.stderr
+    run_id_b = (state_a / "run-id").read_text(encoding="utf-8").strip()
+    assert run_id_b != run_id_a
+    (state_a / "review-tally").write_text("1 1 3 0 0\n", encoding="utf-8")
+
+    # Delayed retry from run A (with run_id_a) MUST fail closed and preserve run B's state!
+    gen_delayed = "3030303030303030"
+    snap_delayed = git_dir_a / f"delegated-retry-exec-{gen_delayed}.jsonl"
+    err_delayed = git_dir_a / f"delegated-retry-exec-{gen_delayed}.jsonl.stderr"
+    snap_delayed.write_bytes(_valid_stream_bytes("delayed-retry-from-A"))
+    err_delayed.write_text("", encoding="utf-8")
+    r_delayed = subprocess.run(
+        [
+            "bash", str(RUN_CHECK), str(snap_delayed), "0", "--lane", "codex", "--expect-tools",
+            "--stderr", str(err_delayed), "--seal-state", "retry", "--expected-run-id", run_id_a, "--issue", "2138",
+        ],
+        cwd=checkout_a, env=env, capture_output=True, text=True, check=False,
+    )
+    assert r_delayed.returncode == 1
+    assert "DELEGATED_RUN_SIGNAL: seal-failed" in r_delayed.stdout
+    assert "does not match current run history" in r_delayed.stdout
+    assert (state_a / "latest-exec.jsonl").read_bytes() == bytes_b1
+    assert (state_a / "run-id").read_text(encoding="utf-8").strip() == run_id_b
+
+    # Missing --expected-run-id on enrolled retry also fails closed; invalid syntax exits 2.
+    r_no_rid = subprocess.run(
+        [
+            "bash", str(RUN_CHECK), str(snap_delayed), "0", "--lane", "codex", "--expect-tools",
+            "--stderr", str(err_delayed), "--seal-state", "retry", "--issue", "2138",
+        ],
+        cwd=checkout_a, env=env, capture_output=True, text=True, check=False,
+    )
+    assert r_no_rid.returncode == 1
+    assert "DELEGATED_RUN_SIGNAL: seal-failed" in r_no_rid.stdout
+
+    for bad_rid_args in (
+        ["--seal-state", "retry", "--expected-run-id", "not-hex", "--lane", "codex", "--issue", "2138"],
+        ["--seal-state", "initial", "--expected-run-id", run_id_b, "--lane", "codex", "--issue", "2138"],
+    ):
+        r_bad_rid = subprocess.run(
+            ["bash", str(RUN_CHECK), str(snap_delayed), "0", *bad_rid_args],
+            cwd=checkout_a, env=env, capture_output=True, text=True, check=False,
+        )
+        assert r_bad_rid.returncode == 2, f"{bad_rid_args}: {r_bad_rid.stdout + r_bad_rid.stderr}"
+
+    # 2) MEDIUM 2: Reserved Codex namespace rejects short 8-hex generations AND reversed stream roles
+    #    (e.g. a Codex stdout .jsonl passed as --stderr for an ordinary Qwen stream) in both stdout paths!
+    short_gen = git_dir_a / "delegated-step4-exec-aaaabbbb.jsonl"
+    short_gen.write_bytes(_valid_stream_bytes("short-gen"))
+    r_short = subprocess.run(
+        [
+            "bash", str(RUN_CHECK), str(short_gen), "0", "--lane", "codex", "--expect-tools",
+            "--seal-state", "initial", "--issue", "2138",
+        ],
+        cwd=checkout_a, env=env, capture_output=True, text=True, check=False,
+    )
+    assert r_short.returncode == 1
+    assert "DELEGATED_RUN_SIGNAL: seal-failed" in r_short.stdout
+    assert "DELEGATED_RUN_EVENTS: 0" in r_short.stdout
+
+    other_stdout_snap = git_dir_b / "delegated-step4-exec-aaaaaaaabbbbbbbb.jsonl"
+    other_stdout_snap.write_bytes(_valid_stream_bytes("other-checkout-stdout"))
+    qwen_out = tmp_path / "qwen-plain.jsonl"
+    qwen_out.write_bytes(_valid_stream_bytes("qwen-plain"))
+    qwen_empty = tmp_path / "qwen-empty.jsonl"
+    qwen_empty.write_bytes(b"")
+    for target_qwen in (qwen_out, qwen_empty):
+        r_reversed = subprocess.run(
+            [
+                "bash", str(RUN_CHECK), str(target_qwen), "0", "--lane", "qwen", "--expect-tools",
+                "--stderr", str(other_stdout_snap), "--seal-state", "initial", "--issue", "2138",
+            ],
+            cwd=checkout_a, env=env, capture_output=True, text=True, check=False,
+        )
+        assert r_reversed.returncode == 1
+        assert "DELEGATED_RUN_SIGNAL: seal-failed" in r_reversed.stdout
+        assert "cannot be supplied as --stderr" in r_reversed.stdout
+
+    # 3) MEDIUM 3: Bounded streaming stderr scanner catches [API Error across 64 KiB boundary and after
+    #    a multi-megabyte unterminated progress record in BOTH normal-stdout and empty-stdout paths.
+    big_stderr = tmp_path / "big.stderr"
+    # 2 MiB line + \r + [API Error split right across a 65536-byte chunk boundary!
+    pad_len = (2 * 1024 * 1024) - 4
+    big_stderr.write_bytes(b"p" * pad_len + b"\r[API Error: chunk-boundary-503]\n")
+    for target_stream, expect_empty in ((qwen_out, False), (qwen_empty, True)):
+        r_big = subprocess.run(
+            [
+                "bash", str(RUN_CHECK), str(target_stream), "0", "--lane", "qwen", "--expect-tools",
+                "--stderr", str(big_stderr),
+            ],
+            cwd=checkout_a, env=env, capture_output=True, text=True, check=False,
+        )
+        assert r_big.returncode == 1
+        assert "DELEGATED_RUN_SIGNAL: api-error" in r_big.stdout
+        assert "chunk-boundary-503" in r_big.stdout
+        if expect_empty:
+            assert "DELEGATED_RUN_SIGNAL: output-empty" in r_big.stdout
+
+    # 4) MEDIUM 4 + MEDIUM 1: Real subprocess hard termination (`os._exit(99)`) immediately after replacing
+    #    `latest-exec.jsonl` leaves `.seal-in-progress` written by the real transaction; failed recovery
+    #    retains `.seal-in-progress` so retries stay refused until a complete initial seal commits.
+    crash_stream = tmp_path / "crash-initial.jsonl"
+    crash_bytes = _valid_stream_bytes("crashed-mid-commit")
+    crash_stream.write_bytes(crash_bytes)
+    Path(f"{crash_stream}.stderr").write_text("", encoding="utf-8")
+    py_file = tmp_path / "embedded_tx.py"
+    py_file.write_text(py_body, encoding="utf-8")
+    crash_driver = tmp_path / "crash_driver.py"
+    crash_driver.write_text(
+        f"""
+import os, pathlib, sys
+real_replace = os.replace
+def crash_after_exec(src, dst):
+    real_replace(src, dst)
+    if pathlib.Path(dst).name == "latest-exec.jsonl" and ".tmp-" in pathlib.Path(src).name:
+        os._exit(99)
+os.replace = crash_after_exec
+sys.argv = [
+    "delegated-run-check", {str(crash_stream)!r}, "0", "1", "initial", "codex", "2138",
+    {f"{crash_stream}.stderr"!r}, {str(checkout_a)!r}, "",
+]
+exec(compile(pathlib.Path({str(py_file)!r}).read_text(encoding="utf-8"), {str(py_file)!r}, "exec"), {{}})
+""",
+        encoding="utf-8",
+    )
+    r_crash = subprocess.run([sys.executable, str(crash_driver)], cwd=checkout_a, env=env, check=False)
+    assert r_crash.returncode == 99
+    assert (state_a / ".seal-in-progress").is_file(), (
+        "real transaction failed to write .seal-in-progress before replace"
+    )
+    assert (state_a / "latest-exec.jsonl").read_bytes() == crash_bytes
+
+    # Retry after real mid-commit crash MUST be refused!
+    r_retry_after_crash = subprocess.run(
+        [
+            "bash", str(RUN_CHECK), str(snap_delayed), "0", "--lane", "codex", "--expect-tools",
+            "--stderr", str(err_delayed), "--seal-state", "retry", "--expected-run-id", run_id_b, "--issue", "2138",
+        ],
+        cwd=checkout_a, env=env, capture_output=True, text=True, check=False,
+    )
+    assert r_retry_after_crash.returncode == 1
+    assert "DELEGATED_RUN_SIGNAL: seal-failed" in r_retry_after_crash.stdout
+    assert "interrupted mid-commit" in r_retry_after_crash.stdout
+
+    # MEDIUM 1: Failed recovery initial seal (fault at review-tally) MUST preserve .seal-in-progress!
+    fail_recovery_driver = tmp_path / "fail_recovery.py"
+    fail_recovery_driver.write_text(
+        f"""
+import os, pathlib, sys
+real_replace = os.replace
+def fail_tally(src, dst):
+    if pathlib.Path(dst).name == "review-tally" and ".tmp-" in pathlib.Path(src).name:
+        raise OSError("simulated recovery fault at review-tally")
+    real_replace(src, dst)
+os.replace = fail_tally
+sys.argv = [
+    "delegated-run-check", {str(crash_stream)!r}, "0", "1", "initial", "codex", "2138",
+    {f"{crash_stream}.stderr"!r}, {str(checkout_a)!r}, "",
+]
+exec(compile(pathlib.Path({str(py_file)!r}).read_text(encoding="utf-8"), {str(py_file)!r}, "exec"), {{}})
+""",
+        encoding="utf-8",
+    )
+    r_fail_rec = subprocess.run(
+        [sys.executable, str(fail_recovery_driver)],
+        cwd=checkout_a, env=env, capture_output=True, text=True, check=False,
+    )
+    assert r_fail_rec.returncode == 0
+    assert "seal-failed" in r_fail_rec.stdout
+    assert (state_a / ".seal-in-progress").is_file(), "failed recovery removed pre-existing .seal-in-progress!"
+
+    # Subsequent retry MUST STILL refuse because .seal-in-progress was preserved!
+    r_retry_still_refused = subprocess.run(
+        [
+            "bash", str(RUN_CHECK), str(snap_delayed), "0", "--lane", "codex", "--expect-tools",
+            "--stderr", str(err_delayed), "--seal-state", "retry", "--expected-run-id", run_id_b, "--issue", "2138",
+        ],
+        cwd=checkout_a, env=env, capture_output=True, text=True, check=False,
+    )
+    assert r_retry_still_refused.returncode == 1
+    assert "interrupted mid-commit" in r_retry_still_refused.stdout
+
+    # 5) HIGH 1: Deterministic concurrent-writer regression — Writer A pauses after replacing
+    #    latest-exec.jsonl while Writer B starts and waits on .seal.lock; once A resumes, final
+    #    latest-exec.jsonl and run-id MUST belong to ONE transaction (never mixed A+B!).
+    stream_w1 = tmp_path / "writer1.jsonl"
+    stream_w2 = tmp_path / "writer2.jsonl"
+    bytes_w1 = _valid_stream_bytes("writer-ONE")
+    bytes_w2 = _valid_stream_bytes("writer-TWO")
+    stream_w1.write_bytes(bytes_w1)
+    Path(f"{stream_w1}.stderr").write_text("", encoding="utf-8")
+    stream_w2.write_bytes(bytes_w2)
+    Path(f"{stream_w2}.stderr").write_text("", encoding="utf-8")
+    w1_paused = tmp_path / "w1.paused"
+    w1_go = tmp_path / "w1.go"
+    w1_rid_file = tmp_path / "w1.rid"
+    w2_rid_file = tmp_path / "w2.rid"
+    conc_driver = tmp_path / "conc_driver.py"
+    conc_driver.write_text(
+        f"""
+import os, pathlib, secrets, sys, time
+role = sys.argv[1]
+stream = sys.argv[2]
+rid_out = pathlib.Path(sys.argv[3])
+fixed_rid = ("1" * 32) if role == "w1" else ("2" * 32)
+secrets.token_hex = lambda n=16: fixed_rid if n == 16 else ("a" * (2 * n))
+real_replace = os.replace
+def tracked_replace(src, dst):
+    real_replace(src, dst)
+    if role == "w1" and pathlib.Path(dst).name == "latest-exec.jsonl" and ".tmp-" in pathlib.Path(src).name:
+        pathlib.Path({str(w1_paused)!r}).write_text("paused", encoding="utf-8")
+        deadline = time.monotonic() + 10.0
+        while not pathlib.Path({str(w1_go)!r}).exists() and time.monotonic() < deadline:
+            time.sleep(0.02)
+os.replace = tracked_replace
+sys.argv = [
+    "delegated-run-check", stream, "0", "1", "initial", "codex", "2138",
+    stream + ".stderr", {str(checkout_a)!r}, "",
+]
+exec(compile(pathlib.Path({str(py_file)!r}).read_text(encoding="utf-8"), {str(py_file)!r}, "exec"), {{}})
+rid_out.write_text(fixed_rid, encoding="utf-8")
+""",
+        encoding="utf-8",
+    )
+    import time
+
+    p1 = subprocess.Popen(
+        [sys.executable, str(conc_driver), "w1", str(stream_w1), str(w1_rid_file)],
+        cwd=checkout_a, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+    )
+    deadline = time.monotonic() + 10.0
+    while not w1_paused.exists() and time.monotonic() < deadline:
+        time.sleep(0.02)
+    assert w1_paused.exists(), "writer 1 did not reach post-latest-exec pause point"
+    p2 = subprocess.Popen(
+        [sys.executable, str(conc_driver), "w2", str(stream_w2), str(w2_rid_file)],
+        cwd=checkout_a, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+    )
+    time.sleep(0.15)
+    assert p2.poll() is None, "writer 2 bypassed .seal.lock while writer 1 was mid-commit!"
+    w1_go.write_text("go", encoding="utf-8")
+    out1, err1_s = p1.communicate(timeout=15)
+    out2, err2_s = p2.communicate(timeout=15)
+    assert p1.returncode == 0, out1 + err1_s
+    assert p2.returncode == 0, out2 + err2_s
+    final_exec = (state_a / "latest-exec.jsonl").read_bytes()
+    final_rid = (state_a / "run-id").read_text(encoding="utf-8").strip()
+    assert not (state_a / ".seal-in-progress").exists()
+    assert (final_exec, final_rid) in ((bytes_w1, "1" * 32), (bytes_w2, "2" * 32)), (
+        f"mixed transaction state: rid={final_rid!r}"
+    )
+
+    # 6) LOW 2: Shell-entrypoint rollback warning test with benign Codex error-item notice.
+    notice_stream = tmp_path / "shell-notice.jsonl"
+    notice_event = json.dumps({"type": "item.completed", "item": {"type": "error", "message": "DeprecationNotice: ok"}})
+    notice_stream.write_bytes((notice_event + "\n").encode("utf-8") + _valid_stream_bytes("shell-notice"))
+    Path(f"{notice_stream}.stderr").write_text("", encoding="utf-8")
+    wrap_bin = tmp_path / "wrap-bin"
+    wrap_bin.mkdir()
+    py_wrap = wrap_bin / "python3"
+    py_wrap.write_text(
+        f"""#!{sys.executable}
+import os, pathlib, sys
+src = sys.stdin.read()
+args = sys.argv[1:]
+if args and args[0] == "-I":
+    args = args[1:]
+if args and args[0] == "-":
+    args = args[1:]
+real_replace = os.replace
+def fault_replace(s, d):
+    if pathlib.Path(d).name == "review-tally" and ".tmp-" in pathlib.Path(s).name:
+        raise OSError("injected shell publish fault")
+    if pathlib.Path(d).name == "latest-exec.jsonl" and ".bak-" in pathlib.Path(s).name:
+        raise OSError("injected shell restore fault")
+    real_replace(s, d)
+os.replace = fault_replace
+sys.argv = ["-"] + args
+exec(compile(src, "<wrapped>", "exec"), {{}})
+""",
+        encoding="utf-8",
+    )
+    py_wrap.chmod(0o755)
+    r_shell_warn = subprocess.run(
+        [
+            "bash", str(RUN_CHECK), str(notice_stream), "0", "--lane", "codex", "--expect-tools",
+            "--stderr", f"{notice_stream}.stderr", "--worktree", str(checkout_a),
+            "--seal-state", "initial", "--issue", "2138",
+        ],
+        cwd=checkout_a,
+        env={**env, "PATH": f"{wrap_bin}{os.pathsep}{env['PATH']}"},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert r_shell_warn.returncode == 1
+    assert "DELEGATED_RUN_SIGNAL: seal-failed" in r_shell_warn.stdout
+    assert "DELEGATED_RUN_DETAIL: DeprecationNotice: ok" in r_shell_warn.stdout
+    assert "DELEGATED_RUN_SEALED_SHA256:" not in r_shell_warn.stdout
+    assert "delegated-run-check: WARNING - rollback incomplete for latest-exec.jsonl" in r_shell_warn.stderr
+    assert ".latest-exec.jsonl.bak-" in r_shell_warn.stderr
