@@ -1684,18 +1684,6 @@
       "source_commit": "ce32e6c1988e14a3d671efe6bdd2470cf450d251",
       "reason": "#2136 Codex Pass 2 fixes: review-MEDIUM routing, delegated receipt ordering and --passes, unfragmented triage links, --since freshness and exit-status checks"
     },
-    "flow-auto/docs/decisions/0007-counter-model-review.md": {
-      "baseline": [
-        "6bc70f821fef5fe3703f87fcd6e10653ba9b785af4c71eb0f03806c486ec8232",
-        420
-      ],
-      "candidate": [
-        "6f8b07ec7e0d24c16fb43c9089dccbf7ca56389940d022cb58ddcb2ed40d2714",
-        420
-      ],
-      "source_commit": "fdaf1cee5c4333ed86fef574feb35a44d84b0434",
-      "reason": "issue #2138 (PR A): atomic capture sealing, stderr pair binding, and yield run-id dedup in delegated helpers."
-    },
     "flow-auto/lib/copilot.py": {
       "baseline": null,
       "candidate": [
@@ -1777,20 +1765,20 @@
         420
       ],
       "candidate": [
-        "469fd01754b19a0cf2f065229d17972cbc0e52dc1b941d921d10c1c72818d0cb",
+        "242591c0b3ceeb9bc0cb74a0a44a399bafe4dc14db86684d7a8a28100fec21c2",
         420
       ],
-      "source_commit": "fdaf1cee5c4333ed86fef574feb35a44d84b0434",
-      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, live artifact verification, and online default-ref preparation in scripts/counter-model-receipt.py and scripts/codex-review-run.sh.; issue #2146: add --pre-review mode and dangling receipt-dir symlink guard in flow-finish-gate.sh and pre-review gate in flow/auto.md; issue #2138 (PR A): atomic capture sealing, stderr pair binding, and yield run-id dedup in delegated helpers."
+      "source_commit": "cb0e055b4be296d22fdd89d626b9fc041451bd06",
+      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, live artifact verification, and online default-ref preparation in scripts/counter-model-receipt.py and scripts/codex-review-run.sh.; issue #2146: add --pre-review mode and dangling receipt-dir symlink guard in flow-finish-gate.sh and pre-review gate in flow/auto.md"
     },
     "flow-auto/scripts/codex-child-env.sh": {
       "baseline": null,
       "candidate": [
-        "0380af6801556c2f8ac93d41fee3869e0000993c2b6d2e4a07652f32118692a8",
+        "4a134990d03d1d623acdce4e79bc6d3f1745e6a4bc2dbdc691814e33b97b74d7",
         493
       ],
-      "source_commit": "fdaf1cee5c4333ed86fef574feb35a44d84b0434",
-      "reason": "CPP #2029 strict follow-up: The flow-auto bundle includes the review runner's shared config admission and scoped Git resets. Earlier attribution commit: e0e8f38c413f2c735bbc0cc2ad93f7507bf0a072. CPP #2029 managed child home: The flow-auto copy prepares a filtered private Codex home with an access-only login. Earlier attribution commit: a687b94f6cda8eb66830bf968cf0281a9b3d9979. CPP #2029 final placement and cleanup: The review helper chooses a stable private parent, uses a credential-free probe configuration and sweeps stale private homes. Earlier attribution commit: 649c4f6a4e9e61332425dba9e74de5e0c8e1fd2f. CPP #2029 preflight base integrity and bounded reap: The shared helper escalates a stuck process group from TERM to KILL after a bounded wait. Earlier attribution commit: a1741af63df65373a771676ef02efb4253290649. CPP #2029 capture admission: The shared helper also carries the implementation capture and base transaction. Earlier attribution commit: 0f0c7646935c7d221505eecbefbb70b2df49e930. CPP #2029 launch exclusion and cleanup: The bundled shared helper coordinates launch transactions and removes interrupted staging. Earlier attribution commit: 39df0f2e52da92c081888aa9bba2753dac26f2fd. CPP #2029 child lock lifetime: The bundled helper preserves launch locks when the launcher exits before a child. Earlier attribution commit: 66b8ea353937bb1bf5c6689aeca750f6a5b0bd88. CPP #2029 verified lock descriptors: The bundled launcher verifies empty, singly linked owner-private lock files before inheriting their descriptors. Earlier attribution commit: 67bf9d2e7a55f27efeef9d79c509a1afdb528142. CPP #2029 strict environment follow-up: The shared helper verifies external configuration keys and places private homes outside the caller home. Earlier attribution commit: e9e2083dde8d602cd3808f385bb28aca5b7fe99b. CPP #2029 early Python admission: The bundled helper names a missing interpreter before staging private homes or implementation captures. Earlier attribution commit: 5bfa571f00d63b05d589092a6c872594d00fb499. CPP #2029: close inherited nonstandard file descriptors in Codex review invocations. Earlier attribution commit: d3d8349f35e43b33eb3dfa33d3857341ef6bbefb. CPP #2029: refuse to launch Codex review when file-descriptor enumeration is incomplete.; issue #2138 (PR A): atomic capture sealing, stderr pair binding, and yield run-id dedup in delegated helpers."
+      "source_commit": "20eeed41edf8408fca2cf80dac607c7e8bede297",
+      "reason": "CPP #2029 strict follow-up: The flow-auto bundle includes the review runner's shared config admission and scoped Git resets. Earlier attribution commit: e0e8f38c413f2c735bbc0cc2ad93f7507bf0a072. CPP #2029 managed child home: The flow-auto copy prepares a filtered private Codex home with an access-only login. Earlier attribution commit: a687b94f6cda8eb66830bf968cf0281a9b3d9979. CPP #2029 final placement and cleanup: The review helper chooses a stable private parent, uses a credential-free probe configuration and sweeps stale private homes. Earlier attribution commit: 649c4f6a4e9e61332425dba9e74de5e0c8e1fd2f. CPP #2029 preflight base integrity and bounded reap: The shared helper escalates a stuck process group from TERM to KILL after a bounded wait. Earlier attribution commit: a1741af63df65373a771676ef02efb4253290649. CPP #2029 capture admission: The shared helper also carries the implementation capture and base transaction. Earlier attribution commit: 0f0c7646935c7d221505eecbefbb70b2df49e930. CPP #2029 launch exclusion and cleanup: The bundled shared helper coordinates launch transactions and removes interrupted staging. Earlier attribution commit: 39df0f2e52da92c081888aa9bba2753dac26f2fd. CPP #2029 child lock lifetime: The bundled helper preserves launch locks when the launcher exits before a child. Earlier attribution commit: 66b8ea353937bb1bf5c6689aeca750f6a5b0bd88. CPP #2029 verified lock descriptors: The bundled launcher verifies empty, singly linked owner-private lock files before inheriting their descriptors. Earlier attribution commit: 67bf9d2e7a55f27efeef9d79c509a1afdb528142. CPP #2029 strict environment follow-up: The shared helper verifies external configuration keys and places private homes outside the caller home. Earlier attribution commit: e9e2083dde8d602cd3808f385bb28aca5b7fe99b. CPP #2029 early Python admission: The bundled helper names a missing interpreter before staging private homes or implementation captures. Earlier attribution commit: 5bfa571f00d63b05d589092a6c872594d00fb499. CPP #2029: close inherited nonstandard file descriptors in Codex review invocations. Earlier attribution commit: d3d8349f35e43b33eb3dfa33d3857341ef6bbefb. CPP #2029: refuse to launch Codex review when file-descriptor enumeration is incomplete."
     },
     "flow-auto/scripts/codex-review-run.sh": {
       "baseline": [
@@ -2650,18 +2638,6 @@
       "source_commit": "2ad81ca8b263098a33aff472dd26cd3a1315d6cb",
       "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
     },
-    "flow-merge/reference.md": {
-      "baseline": [
-        "6d8e966aa763461a31acfc554cc81346279fcb1201e00380b94171a5ee56b2cb",
-        420
-      ],
-      "candidate": [
-        "5d32546179aca185c9c986e0800b330a17f7749471e965f02f99b772ca321387",
-        420
-      ],
-      "source_commit": "9decd7f720358cc8397e242421795d9d214b7917",
-      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, live artifact verification, and online default-ref preparation in scripts/counter-model-receipt.py and scripts/codex-review-run.sh."
-    },
     "flow-merge/scripts/SHA256SUMS": {
       "baseline": [
         "7bae1536574aca4e5c63b932701bc026335fc81cb8f7cd93c76e3a6d27d44088",
@@ -2956,11 +2932,11 @@
         420
       ],
       "candidate": [
-        "881759af4d1099127d1edea113fbafa1347568ca3d1b9bb8f443364359c771f6",
+        "1ba5c8d09d6c368b92c04e1c18e4950f9122a670a20278ea0c2d42f97d8d002b",
         420
       ],
-      "source_commit": "fdaf1cee5c4333ed86fef574feb35a44d84b0434",
-      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, live artifact verification, and online default-ref preparation in scripts/counter-model-receipt.py and scripts/codex-review-run.sh.; issue #2138 (PR A): atomic capture sealing, stderr pair binding, and yield run-id dedup in delegated helpers."
+      "source_commit": "9decd7f720358cc8397e242421795d9d214b7917",
+      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, live artifact verification, and online default-ref preparation in scripts/counter-model-receipt.py and scripts/codex-review-run.sh."
     },
     "flow-repair/scripts/agy-run.py": {
       "baseline": null,
@@ -2983,20 +2959,20 @@
     "flow-repair/scripts/codex-auto-run.sh": {
       "baseline": null,
       "candidate": [
-        "883a580f9aa96e3910767a9e970a9afaa8279f00c6c5108b3b32958e10c20a35",
+        "c2df92ca15ce52867763548d0a125ef5809be26beb0f9c4044e4c6c4fce683c1",
         493
       ],
-      "source_commit": "fdaf1cee5c4333ed86fef574feb35a44d84b0434",
-      "reason": "Earlier branch attribution commit: 7fc1bd1cf78feef34cee0197590891a0120c1d5b. CPP #2024/#2025 changed the bundled review environment and added codex-auto-run.sh with its paired guard to the flow-repair package. CPP #2024/#2025: The flow-repair bundle copies scripts/codex-auto-run.sh, now named in .claude/commands/flow/repair.md. Earlier attribution commit: d736b667eaf6d710b79ac7fa90aba055b94dbc99. CPP #2026: The bundled implementation runner validates its login and Git URLs and admits only the explicit child environment. Earlier attribution commit: cccadecd13ccf6dfa60e747cee72c8a0718a8be1. CPP #2026: The implementation runner neutralizes named-remote proxy settings and preserves explicitly selected Git identities. Earlier attribution commit: 98e77e3e56aea59b5f439d8c9133043d14aa5b8f. CPP #2026: The implementation runner refuses user information in any Git key selected for export, regardless of scheme. Earlier attribution commit: b5cc1bc87e449ac6639ff47cf91cdfcd4d026caf. CPP #2029 strict follow-up: The bundled implementation runner checks Codex config before launch, reuses the resolved uv cache, and terminates child output before its exit status. Earlier attribution commit: e0e8f38c413f2c735bbc0cc2ad93f7507bf0a072. CPP #2029 managed child home: The implementation runner uses the filtered private home in both execution lanes. Earlier attribution commit: a687b94f6cda8eb66830bf968cf0281a9b3d9979. CPP #2029 final placement and cleanup: Both implementation lanes use the stable allocator, prepare their credential just before launch and stop their child process group on interrupt. Earlier attribution commit: 649c4f6a4e9e61332425dba9e74de5e0c8e1fd2f. CPP #2029 preflight base integrity and bounded reap: The implementation runner proceeds to atomic base replacement only after preflight admission. Earlier attribution commit: a1741af63df65373a771676ef02efb4253290649. CPP #2029 capture admission: Both implementation lanes admit their captures before publishing the comparison base. Earlier attribution commit: 0f0c7646935c7d221505eecbefbb70b2df49e930. CPP #2029 launch exclusion and cleanup: The implementation runner supplies the worktree lock scope and cleans its recorded staging paths. Earlier attribution commit: 39df0f2e52da92c081888aa9bba2753dac26f2fd. CPP #2029 strict environment follow-up: The implementation launcher removes its private credential copy without terminal confirmation.; issue #2138 (PR A): atomic capture sealing, stderr pair binding, and yield run-id dedup in delegated helpers."
+      "source_commit": "e9e2083dde8d602cd3808f385bb28aca5b7fe99b",
+      "reason": "Earlier branch attribution commit: 7fc1bd1cf78feef34cee0197590891a0120c1d5b. CPP #2024/#2025 changed the bundled review environment and added codex-auto-run.sh with its paired guard to the flow-repair package. CPP #2024/#2025: The flow-repair bundle copies scripts/codex-auto-run.sh, now named in .claude/commands/flow/repair.md. Earlier attribution commit: d736b667eaf6d710b79ac7fa90aba055b94dbc99. CPP #2026: The bundled implementation runner validates its login and Git URLs and admits only the explicit child environment. Earlier attribution commit: cccadecd13ccf6dfa60e747cee72c8a0718a8be1. CPP #2026: The implementation runner neutralizes named-remote proxy settings and preserves explicitly selected Git identities. Earlier attribution commit: 98e77e3e56aea59b5f439d8c9133043d14aa5b8f. CPP #2026: The implementation runner refuses user information in any Git key selected for export, regardless of scheme. Earlier attribution commit: b5cc1bc87e449ac6639ff47cf91cdfcd4d026caf. CPP #2029 strict follow-up: The bundled implementation runner checks Codex config before launch, reuses the resolved uv cache, and terminates child output before its exit status. Earlier attribution commit: e0e8f38c413f2c735bbc0cc2ad93f7507bf0a072. CPP #2029 managed child home: The implementation runner uses the filtered private home in both execution lanes. Earlier attribution commit: a687b94f6cda8eb66830bf968cf0281a9b3d9979. CPP #2029 final placement and cleanup: Both implementation lanes use the stable allocator, prepare their credential just before launch and stop their child process group on interrupt. Earlier attribution commit: 649c4f6a4e9e61332425dba9e74de5e0c8e1fd2f. CPP #2029 preflight base integrity and bounded reap: The implementation runner proceeds to atomic base replacement only after preflight admission. Earlier attribution commit: a1741af63df65373a771676ef02efb4253290649. CPP #2029 capture admission: Both implementation lanes admit their captures before publishing the comparison base. Earlier attribution commit: 0f0c7646935c7d221505eecbefbb70b2df49e930. CPP #2029 launch exclusion and cleanup: The implementation runner supplies the worktree lock scope and cleans its recorded staging paths. Earlier attribution commit: 39df0f2e52da92c081888aa9bba2753dac26f2fd. CPP #2029 strict environment follow-up: The implementation launcher removes its private credential copy without terminal confirmation."
     },
     "flow-repair/scripts/codex-child-env.sh": {
       "baseline": null,
       "candidate": [
-        "0380af6801556c2f8ac93d41fee3869e0000993c2b6d2e4a07652f32118692a8",
+        "4a134990d03d1d623acdce4e79bc6d3f1745e6a4bc2dbdc691814e33b97b74d7",
         493
       ],
-      "source_commit": "fdaf1cee5c4333ed86fef574feb35a44d84b0434",
-      "reason": "CPP #2029 strict follow-up: The flow-repair bundle includes the implementation runner's shared config admission and scoped Git resets. Earlier attribution commit: e0e8f38c413f2c735bbc0cc2ad93f7507bf0a072. CPP #2029 managed child home: The flow-repair copy prepares a filtered private Codex home with an access-only login. Earlier attribution commit: a687b94f6cda8eb66830bf968cf0281a9b3d9979. CPP #2029 final placement and cleanup: The implementation helper chooses a stable private parent, gives jobs their own process group and sweeps stale private homes. Earlier attribution commit: 649c4f6a4e9e61332425dba9e74de5e0c8e1fd2f. CPP #2029 preflight base integrity and bounded reap: The shared helper escalates a stuck process group from TERM to KILL after a bounded wait. Earlier attribution commit: a1741af63df65373a771676ef02efb4253290649. CPP #2029 capture admission: The shared helper stages captures and base, and restores prior evidence on launch failure. Earlier attribution commit: 0f0c7646935c7d221505eecbefbb70b2df49e930. CPP #2029 launch exclusion and cleanup: The shared helper locks the worktree and capture, guards rollback by file identity, and sweeps stale staging. Earlier attribution commit: 39df0f2e52da92c081888aa9bba2753dac26f2fd. CPP #2029 child lock lifetime: The launched implementation child inherits the lock descriptors until its process exits. Earlier attribution commit: 66b8ea353937bb1bf5c6689aeca750f6a5b0bd88. CPP #2029 verified lock descriptors: The bundled launcher verifies empty, singly linked owner-private lock files before inheriting their descriptors. Earlier attribution commit: 67bf9d2e7a55f27efeef9d79c509a1afdb528142. CPP #2029 strict environment follow-up: The shared helper verifies external configuration keys and places private homes outside the caller home. Earlier attribution commit: e9e2083dde8d602cd3808f385bb28aca5b7fe99b. CPP #2029 early Python admission: The bundled helper names a missing interpreter before staging private homes or implementation captures. Earlier attribution commit: 5bfa571f00d63b05d589092a6c872594d00fb499. CPP #2029: close inherited nonstandard file descriptors in Codex review invocations. Earlier attribution commit: d3d8349f35e43b33eb3dfa33d3857341ef6bbefb. CPP #2029: refuse to launch Codex review when file-descriptor enumeration is incomplete.; issue #2138 (PR A): atomic capture sealing, stderr pair binding, and yield run-id dedup in delegated helpers."
+      "source_commit": "20eeed41edf8408fca2cf80dac607c7e8bede297",
+      "reason": "CPP #2029 strict follow-up: The flow-repair bundle includes the implementation runner's shared config admission and scoped Git resets. Earlier attribution commit: e0e8f38c413f2c735bbc0cc2ad93f7507bf0a072. CPP #2029 managed child home: The flow-repair copy prepares a filtered private Codex home with an access-only login. Earlier attribution commit: a687b94f6cda8eb66830bf968cf0281a9b3d9979. CPP #2029 final placement and cleanup: The implementation helper chooses a stable private parent, gives jobs their own process group and sweeps stale private homes. Earlier attribution commit: 649c4f6a4e9e61332425dba9e74de5e0c8e1fd2f. CPP #2029 preflight base integrity and bounded reap: The shared helper escalates a stuck process group from TERM to KILL after a bounded wait. Earlier attribution commit: a1741af63df65373a771676ef02efb4253290649. CPP #2029 capture admission: The shared helper stages captures and base, and restores prior evidence on launch failure. Earlier attribution commit: 0f0c7646935c7d221505eecbefbb70b2df49e930. CPP #2029 launch exclusion and cleanup: The shared helper locks the worktree and capture, guards rollback by file identity, and sweeps stale staging. Earlier attribution commit: 39df0f2e52da92c081888aa9bba2753dac26f2fd. CPP #2029 child lock lifetime: The launched implementation child inherits the lock descriptors until its process exits. Earlier attribution commit: 66b8ea353937bb1bf5c6689aeca750f6a5b0bd88. CPP #2029 verified lock descriptors: The bundled launcher verifies empty, singly linked owner-private lock files before inheriting their descriptors. Earlier attribution commit: 67bf9d2e7a55f27efeef9d79c509a1afdb528142. CPP #2029 strict environment follow-up: The shared helper verifies external configuration keys and places private homes outside the caller home. Earlier attribution commit: e9e2083dde8d602cd3808f385bb28aca5b7fe99b. CPP #2029 early Python admission: The bundled helper names a missing interpreter before staging private homes or implementation captures. Earlier attribution commit: 5bfa571f00d63b05d589092a6c872594d00fb499. CPP #2029: close inherited nonstandard file descriptors in Codex review invocations. Earlier attribution commit: d3d8349f35e43b33eb3dfa33d3857341ef6bbefb. CPP #2029: refuse to launch Codex review when file-descriptor enumeration is incomplete."
     },
     "flow-repair/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -3316,11 +3292,11 @@
         420
       ],
       "candidate": [
-        "28147771a8c980d5fcff3888e3b2c786f02dde355e7d58d9e3d599d18ca1d82a",
+        "71e1ba4eec61d87163b1f3c5864e44495340956b55b17050b7ca4ec1c7940ad5",
         420
       ],
-      "source_commit": "fdaf1cee5c4333ed86fef574feb35a44d84b0434",
-      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, live artifact verification, and online default-ref preparation in scripts/counter-model-receipt.py and scripts/codex-review-run.sh.; issue #2138 (PR A): atomic capture sealing, stderr pair binding, and yield run-id dedup in delegated helpers."
+      "source_commit": "9decd7f720358cc8397e242421795d9d214b7917",
+      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, live artifact verification, and online default-ref preparation in scripts/counter-model-receipt.py and scripts/codex-review-run.sh."
     },
     "monthly-create/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -3346,11 +3322,11 @@
         493
       ],
       "candidate": [
-        "2c1d4040d10677fb5d1dbbab2051a192c37aa1764f077ebd61c04f0cf4771bf1",
+        "def49a1c935441cbbfae67f8452061f4028f70cbdf1ca16d81161c35296eb389",
         493
       ],
-      "source_commit": "fdaf1cee5c4333ed86fef574feb35a44d84b0434",
-      "reason": "R3c #1926 adds scope-less conventional fix: and fix!: titles through one shared collection/rendering predicate. This extends R3b #1925 exact-commit receipt archive input evolution. Exact input-byte attribution only; pinned generator, parser, historical members and attribution row set remain unchanged.; issue #2138 (PR A): atomic capture sealing, stderr pair binding, and yield run-id dedup in delegated helpers."
+      "source_commit": "200ec30ae07210a4e55f3e1afb566a2b123e0a92",
+      "reason": "R3c #1926 adds scope-less conventional fix: and fix!: titles through one shared collection/rendering predicate. This extends R3b #1925 exact-commit receipt archive input evolution. Exact input-byte attribution only; pinned generator, parser, historical members and attribution row set remain unchanged."
     },
     "project-next/scripts/SHA256SUMS": {
       "baseline": [
@@ -3399,6 +3375,18 @@
       ],
       "source_commit": "0a67995ac169a9cc021f4dfee4c1a59b90dab8c9",
       "reason": "#1946 PR1 corrects public security/secrets capability and storage claims, including plaintext local storage and AWS-first auto selection. Claims-only input evolution; all runtime examples, historical members, pinned generator and parser are unchanged."
+    },
+    "flow-merge/reference.md": {
+      "baseline": [
+        "6d8e966aa763461a31acfc554cc81346279fcb1201e00380b94171a5ee56b2cb",
+        420
+      ],
+      "candidate": [
+        "5d32546179aca185c9c986e0800b330a17f7749471e965f02f99b772ca321387",
+        420
+      ],
+      "source_commit": "9decd7f720358cc8397e242421795d9d214b7917",
+      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, live artifact verification, and online default-ref preparation in scripts/counter-model-receipt.py and scripts/codex-review-run.sh."
     }
   }
 }

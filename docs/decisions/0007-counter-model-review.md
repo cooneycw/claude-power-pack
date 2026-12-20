@@ -128,29 +128,23 @@ indistinguishable from a stage that was never wired in - the exact condition
 this issue was opened about, in which nothing anywhere recorded that the stage
 had not run.
 
-Query across runs (deduplicating cumulative snapshots that share `(issue, branch, run_id)` to the latest `(recorded_at, passes)`):
+Query across runs:
 
 ```bash
-jq -s '
-  def dedup_ran:
-    ([.[] | select(.status=="ran" and (.run_id | type == "string" and length > 0))]
-      | group_by([(.issue | tostring), (.branch // ""), .run_id])
-      | map(max_by([.recorded_at, (.passes // 0)])))
-    + [.[] | select(.status=="ran" and (.run_id | type != "string" or length == 0))];
-  (dedup_ran) as $ran |
-  {runs: (($ran | length) + ([.[] | select(.status!="ran")] | length)),
-   ran: ($ran | length),
-   accepted: ($ran | map(.counts.accepted) | add // 0),
-   rejected: ($ran | map(.counts.rejected) | add // 0),
-   proposed: ($ran | map(.red_cases.proposed) | add // 0),
-   covered:  ($ran | map(.red_cases.already_covered) | add // 0)}' \
+jq -s '{runs: length,
+        ran: [.[] | select(.status=="ran")] | length,
+        accepted: [.[] | select(.status=="ran") | .counts.accepted] | add,
+        rejected: [.[] | select(.status=="ran") | .counts.rejected] | add,
+        proposed: [.[] | select(.status=="ran") | .red_cases.proposed] | add,
+        covered:  [.[] | select(.status=="ran") | .red_cases.already_covered] | add}' \
   docs/measurements/counter-model/*.json
 ```
 
-**One run, one receipt per committed head; cumulative retries share `run_id` (#1269, #2138).** A run writes a
-single receipt per `(branch, head)` carrying its cumulative totals - a re-review at the same commit is `--passes 2`, not a
+**One run, one receipt; every identity re-derivable (#1269).** A run writes a
+single receipt carrying its final totals - a re-review is `--passes 2`, not a
 second file - and the writer refuses a second `ran` receipt for the same branch
-at the same `head`. When a delegated fix loop commits a retry at a new `head` within the same orchestration run, it carries the same `run_id` and cumulative totals; corpus readers (`review-yield-report.py` and the `jq` query above) collapse snapshots sharing `(issue, branch, run_id)` to the latest `(recorded_at, passes)` so cumulative retries are never double-counted. Receipts without `run_id` fall back to `(branch, runtime, session_id/thread_id)` in `review-yield-report.py`, and a new `head` with no shared `run_id` remains an independent run. A `ran` receipt also
+at the same `head`, so `runs: length` above counts runs rather than passes. A
+re-review of new commits has a new `head` and is a new run. A `ran` receipt also
 records `reviewer_evidence` (`thread_id`, and the `rollout` path relative to the
 Codex sessions directory), so the reviewer it names can be re-derived on the
 host that ran it. Receipts written before #1269 carry neither and stay valid.

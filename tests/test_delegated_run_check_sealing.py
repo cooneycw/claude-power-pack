@@ -534,3 +534,348 @@ def test_stdout_cr_progress_unicode_separators_umask_and_empty_flags(tmp_path: P
     assert r_umask.returncode == 0, r_umask.stdout + r_umask.stderr
     cache_mode = stat.S_IMODE(os.lstat(home / ".cache").st_mode)
     assert cache_mode == 0o700, oct(cache_mode)
+
+
+def test_codex_snapshot_rejected_under_wrong_lane_and_fifo_never_blocks(tmp_path: Path) -> None:
+    """Pass-1 HIGH 3 & HIGH 4: reserved Codex snapshot names fail closed regardless of --lane
+    (both normal and empty stdout), and a FIFO supplied as --stderr fails without blocking."""
+    home = tmp_path / "home"
+    home.mkdir(mode=0o700)
+    session_id = "44444444-5555-4666-8777-888888888888"
+    checkout_a, git_dir_a, env = _make_checkout(tmp_path / "a", home=home, session_id=session_id)
+    checkout_b, _git_dir_b, _env_b = _make_checkout(tmp_path / "b", home=home, session_id=session_id)
+
+    # 1) Crossed-lane: Codex snapshot from A passed with --lane qwen --worktree B (no --stderr).
+    snap_a = git_dir_a / "delegated-step4-exec.jsonl"
+    snap_a.write_bytes(_valid_stream_bytes("from-codex-a"))
+    r_lane = subprocess.run(
+        [
+            "bash",
+            str(RUN_CHECK),
+            str(snap_a),
+            "0",
+            "--lane",
+            "qwen",
+            "--expect-tools",
+            "--worktree",
+            str(checkout_b),
+            "--seal-state",
+            "initial",
+            "--issue",
+            "2138",
+        ],
+        cwd=checkout_b,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=10,
+    )
+    assert r_lane.returncode == 1
+    assert "DELEGATED_RUN_SIGNAL: seal-failed" in r_lane.stdout
+    assert "cannot be sealed under lane qwen" in r_lane.stdout
+
+    # Same crossed-lane refusal on empty stdout path with paired Codex stderr.
+    empty_snap = git_dir_a / "delegated-retry-exec.jsonl"
+    empty_snap.write_bytes(b"")
+    empty_err = git_dir_a / "delegated-retry-exec.jsonl.stderr"
+    empty_err.write_text("[API Error: should-not-attribute]\n", encoding="utf-8")
+    r_lane_empty = subprocess.run(
+        [
+            "bash",
+            str(RUN_CHECK),
+            str(empty_snap),
+            "0",
+            "--lane",
+            "qwen",
+            "--expect-tools",
+            "--stderr",
+            str(empty_err),
+            "--worktree",
+            str(checkout_b),
+            "--seal-state",
+            "retry",
+            "--issue",
+            "2138",
+        ],
+        cwd=checkout_b,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=10,
+    )
+    assert r_lane_empty.returncode == 1
+    assert "DELEGATED_RUN_SIGNAL: seal-failed" in r_lane_empty.stdout
+    assert "DELEGATED_RUN_SIGNAL: api-error" not in r_lane_empty.stdout
+
+    # 2) FIFO supplied as --stderr in BOTH normal-stdout and empty-stdout paths exits promptly without hanging.
+    fifo_err = tmp_path / "named.stderr"
+    os.mkfifo(fifo_err, 0o600)
+    normal_out = tmp_path / "normal.jsonl"
+    normal_out.write_bytes(_valid_stream_bytes("fifo-normal"))
+    empty_out = tmp_path / "empty.jsonl"
+    empty_out.write_bytes(b"")
+
+    for target_out in (normal_out, empty_out):
+        r_fifo = subprocess.run(
+            [
+                "bash",
+                str(RUN_CHECK),
+                str(target_out),
+                "0",
+                "--lane",
+                "qwen",
+                "--expect-tools",
+                "--stderr",
+                str(fifo_err),
+            ],
+            cwd=checkout_a,
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=5,
+        )
+        assert r_fifo.returncode == 1
+        assert "DELEGATED_RUN_SIGNAL: stderr-unreadable" in r_fifo.stdout
+
+
+def test_retry_history_validation_linked_worktree_git_dir_isolation_and_failed_restore_backup(
+    tmp_path: Path,
+) -> None:
+    """Pass-1 MEDIUM 3, MEDIUM 4 & MEDIUM 6: exercise --seal-state retry on valid enrolled history,
+    missing enrolled history, unenrolled repo, real linked worktree with inherited GIT_DIR pointing
+    at another checkout, and retained backup when rollback restore fails."""
+    home = tmp_path / "home"
+    home.mkdir(mode=0o700)
+    session_id = "55555555-6666-4777-8888-999999999999"
+    main_repo, main_git_dir, env = _make_checkout(tmp_path / "main", home=home, enrolled=True, session_id=session_id)
+    linked_wt = tmp_path / "linked-wt"
+    _git(main_repo, env, "worktree", "add", "-b", "issue-2138-linked", str(linked_wt))
+    linked_git_dir = Path(os.path.realpath(_git(linked_wt, env, "rev-parse", "--absolute-git-dir")))
+    assert linked_git_dir != main_git_dir
+
+    # 1) Inherited GIT_DIR pointing at linked_wt while passing --worktree main_repo must bind to main_repo
+    #    and REJECT linked_wt's snapshot!
+    linked_snap = linked_git_dir / "delegated-step4-exec.jsonl"
+    linked_err = linked_git_dir / "delegated-step4-exec.jsonl.stderr"
+    linked_snap.write_bytes(_valid_stream_bytes("linked-initial"))
+    linked_err.write_text("", encoding="utf-8")
+    r_git_dir_leak = subprocess.run(
+        [
+            "bash",
+            str(RUN_CHECK),
+            str(linked_snap),
+            "0",
+            "--lane",
+            "codex",
+            "--expect-tools",
+            "--stderr",
+            str(linked_err),
+            "--worktree",
+            str(main_repo),
+            "--seal-state",
+            "initial",
+            "--issue",
+            "2138",
+        ],
+        cwd=main_repo,
+        env={**env, "GIT_DIR": str(linked_git_dir)},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert r_git_dir_leak.returncode == 1
+    assert "DELEGATED_RUN_SIGNAL: seal-failed" in r_git_dir_leak.stdout
+
+    # 2) Initial seal inside real linked worktree succeeds.
+    r_init = subprocess.run(
+        [
+            "bash",
+            str(RUN_CHECK),
+            str(linked_snap),
+            "0",
+            "--lane",
+            "codex",
+            "--expect-tools",
+            "--stderr",
+            str(linked_err),
+            "--worktree",
+            str(linked_wt),
+            "--seal-state",
+            "initial",
+            "--issue",
+            "2138",
+        ],
+        cwd=linked_wt,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert r_init.returncode == 0, r_init.stdout + r_init.stderr
+    linked_state = _state_dir(home, linked_git_dir, "codex", "2138", session_id)
+    orig_exec = (linked_state / "latest-exec.jsonl").read_bytes()
+    orig_run_id = (linked_state / "run-id").read_text(encoding="utf-8")
+
+    # 3) Enrolled retry with zero tally (0 0 0 0 0) MUST refuse and preserve prior state!
+    retry_snap = linked_git_dir / "delegated-retry-exec.jsonl"
+    retry_err = linked_git_dir / "delegated-retry-exec.jsonl.stderr"
+    retry_bytes = _valid_stream_bytes("linked-retry")
+    retry_snap.write_bytes(retry_bytes)
+    retry_err.write_text("", encoding="utf-8")
+    r_retry_bad = subprocess.run(
+        [
+            "bash",
+            str(RUN_CHECK),
+            str(retry_snap),
+            "0",
+            "--lane",
+            "codex",
+            "--expect-tools",
+            "--stderr",
+            str(retry_err),
+            "--worktree",
+            str(linked_wt),
+            "--seal-state",
+            "retry",
+            "--issue",
+            "2138",
+        ],
+        cwd=linked_wt,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert r_retry_bad.returncode == 1
+    assert "DELEGATED_RUN_SIGNAL: seal-failed" in r_retry_bad.stdout
+    assert "missing review history for enrolled retry" in r_retry_bad.stdout
+    assert (linked_state / "latest-exec.jsonl").read_bytes() == orig_exec
+    assert (linked_state / "run-id").read_text(encoding="utf-8") == orig_run_id
+
+    # 4) Enrolled retry with valid completed pass history (1 1 2 0 0) SUCCEEDS and preserves tally + run_id!
+    (linked_state / "review-tally").write_text("1 1 2 0 0\n", encoding="utf-8")
+    r_retry_ok = subprocess.run(
+        [
+            "bash",
+            str(RUN_CHECK),
+            str(retry_snap),
+            "0",
+            "--lane",
+            "codex",
+            "--expect-tools",
+            "--stderr",
+            str(retry_err),
+            "--worktree",
+            str(linked_wt),
+            "--seal-state",
+            "retry",
+            "--issue",
+            "2138",
+        ],
+        cwd=linked_wt,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert r_retry_ok.returncode == 0, r_retry_ok.stdout + r_retry_ok.stderr
+    expected_digest = hashlib.sha256(retry_bytes).hexdigest()
+    assert f"DELEGATED_RUN_SEALED_SHA256: {expected_digest}" in r_retry_ok.stdout
+    assert (linked_state / "latest-exec.jsonl").read_bytes() == retry_bytes
+    assert (linked_state / "review-tally").read_text(encoding="utf-8") == "1 1 2 0 0\n"
+    assert (linked_state / "run-id").read_text(encoding="utf-8") == orig_run_id
+
+    # 5) Unenrolled checkout retry initializes tally & run-id cleanly.
+    unenrolled, unenrolled_git_dir, env_u = _make_checkout(
+        tmp_path / "unenrolled", home=home, enrolled=False, session_id=session_id
+    )
+    u_stream = tmp_path / "u-retry.jsonl"
+    u_stream.write_bytes(_valid_stream_bytes("unenrolled-retry"))
+    Path(f"{u_stream}.stderr").write_text("", encoding="utf-8")
+    r_u = subprocess.run(
+        [
+            "bash",
+            str(RUN_CHECK),
+            str(u_stream),
+            "0",
+            "--lane",
+            "qwen",
+            "--expect-tools",
+            "--stderr",
+            f"{u_stream}.stderr",
+            "--seal-state",
+            "retry",
+            "--issue",
+            "2138",
+        ],
+        cwd=unenrolled,
+        env=env_u,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert r_u.returncode == 0, r_u.stdout + r_u.stderr
+    u_state = _state_dir(home, unenrolled_git_dir, "qwen", "2138", session_id)
+    assert (u_state / "review-tally").read_text(encoding="utf-8") == "0 0 0 0 0\n"
+    assert len((u_state / "run-id").read_text(encoding="utf-8").strip()) == 32
+
+    # 6) Failed rollback restore retains its .bak- recovery copy instead of deleting it!
+    script_text = RUN_CHECK.read_text(encoding="utf-8")
+    py_match = re.search(r"<<'PYEOF'[^\n]*\n(.*?)\nPYEOF", script_text, re.DOTALL)
+    assert py_match is not None
+    py_body = py_match.group(1)
+
+    third_stream = tmp_path / "third.jsonl"
+    third_stream.write_bytes(_valid_stream_bytes("third"))
+    Path(f"{third_stream}.stderr").write_text("", encoding="utf-8")
+    real_replace = os.replace
+    restore_failed_targets: list[str] = []
+
+    def fail_publish_and_restore(src: str | os.PathLike[str], dst: str | os.PathLike[str]) -> None:
+        if Path(dst).name == "review-tally" and ".tmp-" in Path(src).name:
+            raise OSError("simulated publish fault on review-tally")
+        if Path(dst).name == "latest-exec.jsonl" and ".bak-" in Path(src).name:
+            restore_failed_targets.append(Path(src).name)
+            raise OSError("simulated restore fault on latest-exec.jsonl")
+        real_replace(src, dst)
+
+    old_argv = sys.argv
+    old_env = os.environ.copy()
+    buf = io.StringIO()
+    try:
+        sys.argv = [
+            "delegated-run-check",
+            str(third_stream),
+            "0",
+            "1",
+            "initial",
+            "codex",
+            "2138",
+            f"{third_stream}.stderr",
+            str(linked_wt),
+        ]
+        os.environ.update(env)
+        orig_cwd = os.getcwd()
+        os.chdir(linked_wt)
+        ns: dict[str, object] = {}
+        old_replace = os.replace
+        os.replace = fail_publish_and_restore  # type: ignore[assignment]
+        try:
+            with contextlib.redirect_stdout(buf):
+                exec(compile(py_body, str(RUN_CHECK), "exec"), ns, ns)
+        finally:
+            os.replace = old_replace
+            os.chdir(orig_cwd)
+    finally:
+        sys.argv = old_argv
+        os.environ.clear()
+        os.environ.update(old_env)
+
+    assert len(restore_failed_targets) == 1
+    retained_bak = linked_state / restore_failed_targets[0]
+    assert retained_bak.is_file(), "backup copy was deleted despite failed restore!"
+    assert retained_bak.read_bytes() == retry_bytes
+    assert "backup retained at" in buf.getvalue()

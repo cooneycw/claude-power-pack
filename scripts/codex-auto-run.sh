@@ -132,14 +132,10 @@ if [[ $# -eq 3 ]]; then
     fi
     base_path="$git_dir/delegated-pre-exec-head"
     output="/tmp/codex-output-$3.jsonl"
-    stderr_output="$output.stderr"
-    snap_output="$git_dir/delegated-step4-exec.jsonl"
-    snap_stderr="$snap_output.stderr"
+    stderr_output="$output"
 else
     output="/tmp/codex-fix-$3-$4.jsonl"
     stderr_output="$output.stderr"
-    snap_output="$git_dir/delegated-retry-exec.jsonl"
-    snap_stderr="$snap_output.stderr"
 fi
 auto_capture_parent="${output%/*}"
 
@@ -165,9 +161,9 @@ esac
 if [[ $# -eq 3 && $child_exit -ne 0 ]]; then
     echo "ERROR: Codex execution failed (exit code: $child_exit)"
     echo "Last 20 lines of output:"
-    tail -20 "$snap_output"
+    tail -20 "$output"
 fi
-tail -40 "$snap_output" || exit 1
+tail -40 "$output" || exit 1
 # Emit the actual status after the child-controlled tail. The caller hands
-# these private snapshot paths to delegated-run-check.sh --stderr.
-printf '\ncodex exited %s; output: %s; stderr: %s\n' "$child_exit" "$snap_output" "$snap_stderr"
+# these values to delegated-run-check.sh, which also checks the JSONL.
+printf '\ncodex exited %s; output: %s\n' "$child_exit" "$output"

@@ -936,7 +936,7 @@ def item_error_message(node):
 saw_item_error = False
 
 if seal_mode:
-    open_flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+    open_flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
     fd = os.open(path, open_flags)
     try:
         st = os.fstat(fd)
@@ -1036,11 +1036,20 @@ for raw_line in raw_bytes.decode("utf-8", errors="replace").replace("\r\n", "\n"
 
 # Resolve sealing context and verify capture/stderr pair identity BEFORE reading
 # declared stderr (#2138). For driver-managed captures in sealing mode, crossed
-# stderr from another worktree/state or mismatched initial/retry snapshots fail
-# closed as seal-failed without falsely attributing another run's stderr errors.
+# stderr from another worktree/state, mismatched lanes, or wrong initial/retry
+# snapshots fail closed as seal-failed without attributing another run's stderr.
 stderr_arg = sys.argv[7] if len(sys.argv) > 7 else ""
 seal_ctx = None
 seal_binding_error = ""
+_GIT_ROUTING_VARS = frozenset({
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_COMMON_DIR",
+    "GIT_INDEX_FILE",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "GIT_SUPER_PREFIX",
+})
 if seal_mode:
     try:
         home = os.environ.get("HOME", "")
@@ -1048,10 +1057,15 @@ if seal_mode:
             raise OSError("HOME is unset")
         wt_arg = sys.argv[8] if len(sys.argv) > 8 else ""
         git_base = ["git", "-C", wt_arg] if wt_arg else ["git"]
-        wt = os.path.realpath(subprocess.check_output([*git_base, "rev-parse", "--show-toplevel"], text=True).strip())
+        git_env = {k: v for k, v in os.environ.items() if k not in _GIT_ROUTING_VARS}
+        wt = os.path.realpath(
+            subprocess.check_output([*git_base, "rev-parse", "--show-toplevel"], env=git_env, text=True).strip()
+        )
         if wt_arg and os.path.realpath(wt_arg) != wt:
             raise OSError(f"--worktree {wt_arg!r} is not the root of checkout {wt!r}")
-        git_dir = os.path.realpath(subprocess.check_output([*git_base, "rev-parse", "--absolute-git-dir"], text=True).strip())
+        git_dir = os.path.realpath(
+            subprocess.check_output([*git_base, "rev-parse", "--absolute-git-dir"], env=git_env, text=True).strip()
+        )
         key = hashlib.sha256((git_dir + "\0" + os.environ.get("CLAUDE_CODE_SESSION_ID", "")).encode()).hexdigest()[:16]
         cache_parent = pathlib.Path(home) / ".cache"
         root = cache_parent / "cpp-delegated-auto"
@@ -1062,8 +1076,10 @@ if seal_mode:
         state_resolved = state.resolve()
         expected_codex_snap = "delegated-step4-exec.jsonl" if seal_mode == "initial" else "delegated-retry-exec.jsonl"
         driver_managed_src = False
-        if lane_name == "codex" and src_resolved.name in ("delegated-step4-exec.jsonl", "delegated-retry-exec.jsonl"):
+        if src_resolved.name in ("delegated-step4-exec.jsonl", "delegated-retry-exec.jsonl"):
             driver_managed_src = True
+            if lane_name != "codex":
+                raise OSError(f"codex capture snapshot {src_resolved.name} cannot be sealed under lane {lane_name}")
             if src_resolved.parent != git_dir_path:
                 raise OSError("capture snapshot belongs to a different worktree")
             if src_resolved.name != expected_codex_snap:
@@ -1081,10 +1097,12 @@ if seal_mode:
                 if stderr_resolved != expected_stderr:
                     raise OSError("declared stderr capture does not match the selected execution capture")
             else:
-                if lane_name == "codex" and stderr_resolved.name in (
+                if stderr_resolved.name in (
                     "delegated-step4-exec.jsonl.stderr",
                     "delegated-retry-exec.jsonl.stderr",
                 ):
+                    if lane_name != "codex":
+                        raise OSError(f"codex stderr snapshot {stderr_resolved.name} cannot be sealed under lane {lane_name}")
                     if stderr_resolved.parent != git_dir_path:
                         raise OSError("declared stderr snapshot belongs to a different worktree")
                     if stderr_resolved.name != expected_codex_snap + ".stderr":
@@ -1104,12 +1122,12 @@ if seal_mode:
 
 # Inspect declared paired stderr capture ONLY when --stderr was explicitly
 # provided (#2138). Legacy JSONL-only callers stay unaffected; missing,
-# symlinked, non-regular, wrong-owner (under --seal-state) or unreadable
-# declared stderr files fail visibly.
+# symlinked, non-regular (including FIFOs), wrong-owner (under --seal-state)
+# or unreadable declared stderr files fail visibly without blocking.
 if stderr_arg and not seal_binding_error:
     stderr_path = pathlib.Path(stderr_arg)
     try:
-        s_fd = os.open(stderr_path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+        s_fd = os.open(stderr_path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0))
     except OSError as exc:
         signals.add("stderr-unreadable")
         note(f"declared stderr capture unreadable: {exc}")
@@ -1261,6 +1279,8 @@ if seal_mode:
                             os.fchmod(bak_fd, 0o600)
                             with os.fdopen(bak_fd, "wb") as bakfh:
                                 bakfh.write(prev_bytes)
+                                bakfh.flush()
+                                os.fsync(bakfh.fileno())
                         except BaseException:
                             bak_path.unlink(missing_ok=True)
                             raise
@@ -1272,20 +1292,28 @@ if seal_mode:
                 for target_path, tmp_path in staged:
                     os.replace(tmp_path, target_path)
                     published.append((target_path, backup_map[target_path]))
-            except BaseException:
+            except BaseException as seal_exc:
+                retained_backups = set()
+                restore_errors = []
                 for target_path, bak_path in reversed(published):
                     try:
                         if bak_path is not None and bak_path.exists():
                             os.replace(bak_path, target_path)
                         else:
                             target_path.unlink(missing_ok=True)
-                    except OSError:
-                        pass
+                    except OSError as restore_exc:
+                        if bak_path is not None and bak_path.exists():
+                            retained_backups.add(bak_path)
+                            restore_errors.append(f"{target_path.name} (backup retained at {bak_path}): {restore_exc}")
+                        else:
+                            restore_errors.append(f"{target_path.name}: {restore_exc}")
                 for _, tmp_path in staged:
                     tmp_path.unlink(missing_ok=True)
                 for _, bak_path in backups:
-                    if bak_path is not None:
+                    if bak_path is not None and bak_path not in retained_backups:
                         bak_path.unlink(missing_ok=True)
+                if restore_errors:
+                    raise OSError(f"{seal_exc}; rollback incomplete for {', '.join(restore_errors)}") from seal_exc
                 raise
 
             # Commit boundary: all mandatory state files (latest-exec.jsonl, review-tally, run-id)
@@ -1402,6 +1430,15 @@ def note(msg):
         clean = " ".join(str(msg).split())
         detail = clean[:200] + ("..." if len(clean) > 200 else "")
 
+_GIT_ROUTING_VARS = frozenset({
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_COMMON_DIR",
+    "GIT_INDEX_FILE",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "GIT_SUPER_PREFIX",
+})
 pair_refused = False
 if seal_mode:
     try:
@@ -1409,10 +1446,15 @@ if seal_mode:
         if not home:
             raise OSError("HOME is unset")
         git_base = ["git", "-C", wt_arg] if wt_arg else ["git"]
-        wt = os.path.realpath(subprocess.check_output([*git_base, "rev-parse", "--show-toplevel"], text=True).strip())
+        git_env = {k: v for k, v in os.environ.items() if k not in _GIT_ROUTING_VARS}
+        wt = os.path.realpath(
+            subprocess.check_output([*git_base, "rev-parse", "--show-toplevel"], env=git_env, text=True).strip()
+        )
         if wt_arg and os.path.realpath(wt_arg) != wt:
             raise OSError(f"--worktree {wt_arg!r} is not the root of checkout {wt!r}")
-        git_dir = os.path.realpath(subprocess.check_output([*git_base, "rev-parse", "--absolute-git-dir"], text=True).strip())
+        git_dir = os.path.realpath(
+            subprocess.check_output([*git_base, "rev-parse", "--absolute-git-dir"], env=git_env, text=True).strip()
+        )
         key = hashlib.sha256((git_dir + "\0" + os.environ.get("CLAUDE_CODE_SESSION_ID", "")).encode()).hexdigest()[:16]
         root = pathlib.Path(home) / ".cache" / "cpp-delegated-auto"
         state = root / f"{lane_name}-issue-{issue_num}-{key}"
@@ -1424,8 +1466,10 @@ if seal_mode:
         expected_codex_snap = "delegated-step4-exec.jsonl" if seal_mode == "initial" else "delegated-retry-exec.jsonl"
         expected_stderr = src_resolved.with_name(src_resolved.name + ".stderr")
         driver_managed_src = False
-        if lane_name == "codex" and src_resolved.name in ("delegated-step4-exec.jsonl", "delegated-retry-exec.jsonl"):
+        if src_resolved.name in ("delegated-step4-exec.jsonl", "delegated-retry-exec.jsonl"):
             driver_managed_src = True
+            if lane_name != "codex":
+                raise OSError(f"codex capture snapshot {src_resolved.name} cannot be sealed under lane {lane_name}")
             if src_resolved.parent != git_dir_path:
                 raise OSError("capture snapshot belongs to a different worktree")
             if src_resolved.name != expected_codex_snap:
@@ -1438,10 +1482,12 @@ if seal_mode:
             if stderr_resolved != expected_stderr:
                 raise OSError("declared stderr capture does not match the selected execution capture")
         else:
-            if lane_name == "codex" and stderr_resolved.name in (
+            if stderr_resolved.name in (
                 "delegated-step4-exec.jsonl.stderr",
                 "delegated-retry-exec.jsonl.stderr",
             ):
+                if lane_name != "codex":
+                    raise OSError(f"codex stderr snapshot {stderr_resolved.name} cannot be sealed under lane {lane_name}")
                 if stderr_resolved.parent != git_dir_path:
                     raise OSError("declared stderr snapshot belongs to a different worktree")
                 if stderr_resolved.name != expected_codex_snap + ".stderr":
@@ -1460,7 +1506,7 @@ if seal_mode:
 
 if not pair_refused:
     try:
-        s_fd = os.open(stderr_path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+        s_fd = os.open(stderr_path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0))
     except OSError as exc:
         signals.add("stderr-unreadable")
         note(f"declared stderr capture unreadable: {exc}")

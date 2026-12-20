@@ -712,10 +712,30 @@ def test_helper_has_an_allowlist_rule():
     assert "Bash(~/.claude/scripts/lane-serveability-check.sh:*)" in rules
 
 
+def _assert_serveability_probe_uses_lane_vars(invocation: str, endpoint_var: str, model_var: str) -> None:
+    import shlex
+
+    active = invocation.split("#", 1)[0].strip()
+    tokens = shlex.split(active)
+    assert "--endpoint" in tokens, f"missing --endpoint flag in {active!r}"
+    assert "--model" in tokens, f"missing --model flag in {active!r}"
+    ep_idx = tokens.index("--endpoint")
+    mod_idx = tokens.index("--model")
+    assert ep_idx + 1 < len(tokens), f"missing --endpoint argument in {active!r}"
+    assert mod_idx + 1 < len(tokens), f"missing --model argument in {active!r}"
+    ep_val = tokens[ep_idx + 1]
+    mod_val = tokens[mod_idx + 1]
+    ep_pat = re.compile(rf"(?<!\w)(?:\${endpoint_var}(?![A-Za-z0-9_])|\$\{{{endpoint_var}(?:[:-][^}}]*|\}}))")
+    mod_pat = re.compile(rf"(?<!\w)(?:\${model_var}(?![A-Za-z0-9_])|\$\{{{model_var}(?:[:-][^}}]*|\}}))")
+    assert ep_pat.search(ep_val), f"--endpoint value {ep_val!r} must reference ${endpoint_var}"
+    assert mod_pat.search(mod_val), f"--model value {mod_val!r} must reference ${model_var}"
+
+
 @pytest.mark.parametrize("lane", sorted(LANES))
 def test_preflight_probes_the_lane_model_and_endpoint(lane):
     """Probing some other model would prove nothing about this lane."""
     doc, endpoint_var, _ = LANES[lane]
+    model_var = f"{lane.upper()}_MODEL"
     text = doc.read_text()
     invocations = [
         line for line in text.splitlines()
@@ -723,12 +743,16 @@ def test_preflight_probes_the_lane_model_and_endpoint(lane):
     ]
     assert invocations, f"missing lane-serveability-check.sh --endpoint invocation in {doc}"
     for invocation in invocations:
-        assert (
-            f"${endpoint_var}" in invocation or f"${{{endpoint_var}:" in invocation
-        ), f"must probe ${endpoint_var} (with optional default fallback)"
-        assert "--model" in invocation and f"{lane.upper()}_MODEL" in invocation, (
-            "must probe the lane's own configured model, not a hardcoded name"
-        )
+        _assert_serveability_probe_uses_lane_vars(invocation, endpoint_var, model_var)
+    # Negative controls (#2138 Pass-1 LOW 2): trailing comment and prefix-extended variable must fail.
+    for decoy in (
+        f'~/.claude/scripts/lane-serveability-check.sh --endpoint "http://127.0.0.1:11434" '
+        f'--model "fixed" # ${endpoint_var} ${model_var}',
+        f'~/.claude/scripts/lane-serveability-check.sh --endpoint "${endpoint_var}_BACKUP" --model "${model_var}"',
+        f'~/.claude/scripts/lane-serveability-check.sh --endpoint "${endpoint_var}" --model "${model_var}_ALT"',
+    ):
+        with pytest.raises(AssertionError):
+            _assert_serveability_probe_uses_lane_vars(decoy, endpoint_var, model_var)
 
 
 # --------------------------------------------------------------------------

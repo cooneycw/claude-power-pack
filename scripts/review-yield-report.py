@@ -256,39 +256,14 @@ def provenance(issue, lists):
     return state, values
 
 
-def _load_run_id_validator():
-    try:
-        fn = runpy.run_path(str(Path(__file__).with_name("counter-model-receipt.py")))["is_valid_run_id"]
-        if callable(fn):
-            return fn
-    except (OSError, ImportError, KeyError):
-        pass
-    pattern = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{7,127}")
-    return lambda value: isinstance(value, str) and not isinstance(value, bool) and bool(pattern.fullmatch(value))
-
-
 def select_runs(receipts):
-    """Identify cumulative updates per branch by run_id (or legacy runtime session evidence)."""
-    valid_run_id = _load_run_id_validator()
+    """Only branch plus runtime session evidence can identify cumulative updates."""
     by_issue = defaultdict(list)
     for receipt in receipts:
         by_issue[str(receipt["issue"])].append(receipt)
     selected, omitted, ambiguous = [], 0, []
     for issue, rows in by_issue.items():
         if len(rows) == 1:
-            row = rows[0]
-            if "run_id" in row and not valid_run_id(row.get("run_id")):
-                branch = row.get("branch") if isinstance(row.get("branch"), str) and row.get("branch") else None
-                if branch:
-                    ambiguous.append(
-                        f"UNKNOWN: ambiguous run identity (invalid run_id) for issue #{issue}, "
-                        f"branch {branch} (1 receipt(s))"
-                    )
-                else:
-                    ambiguous.append(
-                        f"UNKNOWN: ambiguous run identity (invalid run_id) for issue #{issue} (1 receipt(s))"
-                    )
-                continue
             selected.extend(rows)
             continue
         if any(not isinstance(row.get("branch"), str) or not row["branch"] for row in rows):
@@ -298,20 +273,11 @@ def select_runs(receipts):
         for row in rows:
             branches[row["branch"]].append(row)
         for branch, snapshots in branches.items():
-            if any("run_id" in row and not valid_run_id(row.get("run_id")) for row in snapshots):
-                ambiguous.append(
-                    f"UNKNOWN: ambiguous run identity (invalid run_id) for issue #{issue}, "
-                    f"branch {branch} ({len(snapshots)} receipt(s))"
-                )
-                continue
             if len(snapshots) == 1:
                 selected.extend(snapshots)
                 continue
             runs = defaultdict(list)
             for row in snapshots:
-                if "run_id" in row:
-                    runs[("run_id", row["run_id"])].append(row)
-                    continue
                 evidence = row.get("implementer_evidence", {})
                 identity = None
                 if isinstance(evidence, dict) and isinstance(evidence.get("runtime"), str):
@@ -321,11 +287,8 @@ def select_runs(receipts):
                 runs[(evidence.get("runtime"), identity)].append(row)
             else:
                 for updates in runs.values():
-                    selected.append(max(updates, key=lambda row: (
-                        datetime.fromisoformat(row["recorded_at"].replace("Z", "+00:00")),
-                        row["passes"] if isinstance(row.get("passes"), int)
-                        and not isinstance(row.get("passes"), bool) else 0,
-                    )))
+                    selected.append(max(updates, key=lambda row: datetime.fromisoformat(
+                        row["recorded_at"].replace("Z", "+00:00"))))
                     omitted += len(updates) - 1
                 continue
             ambiguous.append(f"UNKNOWN: ambiguous run identity for issue #{issue}, branch {branch} "
@@ -362,7 +325,7 @@ def render(data, since, until, contract):
     lines = [f"# Review yield and fix provenance: {since}..{until}", "",
              "Observation only; missing provenance is not proof of an escaped defect.",
              "Independent runs are summed; cumulative updates require matching branch "
-             "and run ID (or legacy implementer session evidence).", ""]
+             "and implementer session evidence.", ""]
     try:
         lists = answer_lists(contract)
     except ReadError as exc:
