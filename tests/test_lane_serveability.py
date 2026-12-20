@@ -792,7 +792,7 @@ def _assert_serveability_probe_uses_lane_vars(invocation: str, endpoint_var: str
         cmd_words.append(w)
 
     # Validate the complete supported probe argument grammar (no --check-age/--help/-h,
-    # no --flag=value spellings, and exact arity on every supported option).
+    # no --flag=value spellings, exact arity, and valid values on every supported option).
     unquoted = [_unquote_flag_word(w) for w in cmd_words]
     value_flags = {"--endpoint", "--model", "--lane", "--timeout", "--valid-for"}
     bool_flags = {"--quiet"}
@@ -803,10 +803,18 @@ def _assert_serveability_probe_uses_lane_vars(invocation: str, endpoint_var: str
         uw = unquoted[i]
         if uw in value_flags:
             assert i + 1 < len(cmd_words), f"missing value for {uw} in {invocation!r}"
+            val_raw = cmd_words[i + 1]
+            val_unq = unquoted[i + 1]
             if uw == "--endpoint":
-                endpoints.append(cmd_words[i + 1])
+                endpoints.append(val_raw)
             elif uw == "--model":
-                models.append(cmd_words[i + 1])
+                models.append(val_raw)
+            elif uw == "--lane":
+                assert val_unq in ("qwen", "gemma"), f"invalid --lane value {val_raw!r} in {invocation!r}"
+            elif uw in ("--timeout", "--valid-for"):
+                assert re.fullmatch(r"[1-9][0-9]{0,5}", val_unq), (
+                    f"invalid {uw} value {val_raw!r} in {invocation!r}"
+                )
             i += 2
             continue
         if uw in bool_flags:
@@ -844,23 +852,45 @@ def _assert_serveability_probe_uses_lane_vars(invocation: str, endpoint_var: str
     )
 
 
+def _extract_non_age_serveability_invocations(doc_text: str) -> list[str]:
+    """Return every lane-serveability-check.sh command line in fenced bash blocks
+    except legitimate --check-age freshness queries (so replacing a probe with --help
+    is caught rather than silently skipped by an --endpoint substring filter)."""
+    invocations: list[str] = []
+    in_bash = False
+    for line in doc_text.splitlines():
+        stripped = line.strip()
+        if stripped.startswith("```"):
+            in_bash = (not in_bash) and stripped.startswith("```bash")
+            continue
+        if not in_bash or not stripped or stripped.startswith("#"):
+            continue
+        if "lane-serveability-check.sh" in stripped and "--check-age" not in stripped:
+            invocations.append(stripped)
+    return invocations
+
+
 @pytest.mark.parametrize("lane", sorted(LANES))
 def test_preflight_probes_the_lane_model_and_endpoint(lane):
     """Probing some other model would prove nothing about this lane."""
     doc, endpoint_var, _ = LANES[lane]
     model_var = f"{lane.upper()}_MODEL"
     text = doc.read_text()
-    invocations = [
-        line for line in text.splitlines()
-        if "lane-serveability-check.sh" in line and "--endpoint" in line
-    ]
-    assert invocations, f"missing lane-serveability-check.sh --endpoint invocation in {doc}"
+    invocations = _extract_non_age_serveability_invocations(text)
+    assert len(invocations) >= 2, (
+        f"expected Step 4 and Step 6 lane-serveability-check.sh probes in {doc}, got {invocations!r}"
+    )
     for invocation in invocations:
         _assert_serveability_probe_uses_lane_vars(invocation, endpoint_var, model_var)
-    # Negative controls (#2138 Pass-1 LOW 2, Pass-2 LOW 1, Pass-3 LOW 1, Pass-4 LOW 1):
-    # trailing comment, prefix-extended variable, duplicate overriding flag (unquoted/quoted),
-    # suffixed expansion, single-quoted literal, unsupported --flag=value, --check-age/--help,
-    # echo prefix, and trailing value-less --timeout must all fail.
+    # Negative controls (#2138 Pass-1..Pass-5): trailing comment, prefix-extended variable,
+    # duplicate overriding flag, suffixed expansion, single-quoted literal, --flag=value,
+    # --check-age/--help, echo prefix, value-less --timeout, invalid option values,
+    # and replacing Step 4 probe with --help must all fail.
+    broken_doc = text.replace(invocations[0], "~/.claude/scripts/lane-serveability-check.sh --help", 1)
+    broken_invocations = _extract_non_age_serveability_invocations(broken_doc)
+    with pytest.raises(AssertionError):
+        for inv in broken_invocations:
+            _assert_serveability_probe_uses_lane_vars(inv, endpoint_var, model_var)
     for decoy in (
         f'~/.claude/scripts/lane-serveability-check.sh --endpoint "http://127.0.0.1:11434" '
         f'--model "fixed" # ${endpoint_var} ${model_var}',
@@ -882,6 +912,12 @@ def test_preflight_probes_the_lane_model_and_endpoint(lane):
         f'--model "${model_var}" --lane {lane}',
         f'~/.claude/scripts/lane-serveability-check.sh --endpoint "${endpoint_var}" '
         f'--model "${model_var}" --timeout',
+        f'~/.claude/scripts/lane-serveability-check.sh --endpoint "${endpoint_var}" '
+        f'--model "${model_var}" --timeout --quiet',
+        f'~/.claude/scripts/lane-serveability-check.sh --endpoint "${endpoint_var}" '
+        f'--model "${model_var}" --valid-for 0',
+        f'~/.claude/scripts/lane-serveability-check.sh --endpoint "${endpoint_var}" '
+        f'--model "${model_var}" --lane bogus',
         f'~/.claude/scripts/lane-serveability-check.sh --endpoint "${endpoint_var}" '
         f'--model "${model_var}" --record /tmp/ignored',
         f"~/.claude/scripts/lane-serveability-check.sh --endpoint '${endpoint_var}' --model '${model_var}'",

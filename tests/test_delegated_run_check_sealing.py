@@ -1792,12 +1792,14 @@ exec(compile(pathlib.Path({str(py_file)!r}).read_text(encoding="utf-8"), {str(py
     winner_rid = ("a" * 32) if winners[0] is o1 else ("b" * 32)
     assert (state_a / "run-id").read_text(encoding="utf-8").strip() == winner_rid
 
-    # 9) Pass-4 MEDIUM 1: EIO on locked journal lookup & EACCES on enrollment lookup MUST fail closed!
-    (state_a / "review-tally").write_text("0 0 0 0 0\n", encoding="utf-8")
+    # 9) Pass-4 MEDIUM 1 + Pass-5 MEDIUM 3: EIO on locked journal lookup & EACCES on enrollment lookup
+    #    MUST fail closed even with valid completed review history, with fault witness + positive control!
+    (state_a / "review-tally").write_text("1 1 2 0 0\n", encoding="utf-8")
     retry_fault_stream = tmp_path / "retry-fault.jsonl"
     retry_fault_stream.write_bytes(_valid_stream_bytes("retry-fault"))
     Path(f"{retry_fault_stream}.stderr").write_text("", encoding="utf-8")
     for target_name, err_code in ((".seal-in-progress", "errno.EIO"), ("counter-model", "errno.EACCES")):
+        witness_f = tmp_path / f"witness_{target_name.strip('.')}"
         lstat_driver = tmp_path / f"lstat_{target_name.strip('.')}.py"
         lstat_driver.write_text(
             f"""
@@ -1805,6 +1807,7 @@ import errno, os, pathlib, sys
 real_lstat = os.lstat
 def fault_lstat(p, *a, **kw):
     if pathlib.Path(p).name == {target_name!r}:
+        pathlib.Path({str(witness_f)!r}).write_text("hit", encoding="utf-8")
         raise OSError({err_code}, "injected lstat fault")
     return real_lstat(p, *a, **kw)
 os.lstat = fault_lstat
@@ -1821,8 +1824,22 @@ exec(compile(pathlib.Path({str(py_file)!r}).read_text(encoding="utf-8"), {str(py
             cwd=checkout_a, env=env, capture_output=True, text=True, check=False,
         )
         assert r_ls.returncode == 0
+        assert witness_f.is_file(), f"fault never reached {target_name}"
         assert "SIGNALS=seal-failed\n" in r_ls.stdout, r_ls.stdout
+        assert "injected lstat fault" in r_ls.stdout, r_ls.stdout
         assert "SEALED_SHA256=\n" in r_ls.stdout, r_ls.stdout
+
+    # Matching positive control with fault disabled succeeds with the exact same state!
+    r_ls_ok = subprocess.run(
+        [
+            "bash", str(RUN_CHECK), str(retry_fault_stream), "0", "--lane", "codex", "--expect-tools",
+            "--stderr", f"{retry_fault_stream}.stderr", "--worktree", str(checkout_a),
+            "--seal-state", "retry", "--expected-run-id", winner_rid, "--issue", "2138",
+        ],
+        cwd=checkout_a, env=env, capture_output=True, text=True, check=False,
+    )
+    assert r_ls_ok.returncode == 0, r_ls_ok.stdout + r_ls_ok.stderr
+    assert "DELEGATED_RUN_SEALED_SHA256: " in r_ls_ok.stdout
 
     # 10) Pass-4 MEDIUM 3: Benign Codex error-item + journal unlink failure through shell entrypoint
     #     succeeds with digest, preserves benign detail, AND prints cleanup warning on stderr!
@@ -1890,33 +1907,44 @@ exec(compile(src, "<wrapped-clean>", "exec"), {{}})
         ),
     ]
     prealloc = b"p" * (4 * 1024 * 1024 - 4) + b"\r[API Error: bounded-mem-test]\n"
-    tracemalloc.start()
+    was_tracing = tracemalloc.is_tracing()
+    if not was_tracing:
+        tracemalloc.start()
     try:
         for label, src_snip in scanner_sources:
             ns_scan: dict[str, object] = {"codecs": __import__("codecs"), "signals": set(), "note": lambda _m: None}
             exec(compile(src_snip, f"scanner-{label}", "exec"), ns_scan, ns_scan)
             scan_fn = ns_scan["_scan_stderr_api_errors"]
             assert callable(scan_fn)
+            base_cur, _ = tracemalloc.get_traced_memory()
             tracemalloc.reset_peak()
             scan_fn(io.BytesIO(prealloc))
             _, scan_peak = tracemalloc.get_traced_memory()
             assert "api-error" in ns_scan["signals"], label  # type: ignore[operator]
-            assert scan_peak < 512 * 1024, f"{label} scanner exceeded 512 KiB bound: {scan_peak}"
+            assert (scan_peak - base_cur) < 512 * 1024, (
+                f"{label} scanner delta exceeded 512 KiB: {scan_peak - base_cur}"
+            )
 
-        # Negative control: naive whole-record decode exceeds 4 MiB peak!
+        # Negative control: naive whole-record decode exceeds 4 MiB incremental peak!
+        base_whole, _ = tracemalloc.get_traced_memory()
         tracemalloc.reset_peak()
         _whole = prealloc.decode("utf-8", errors="replace").split("\r")
         _, whole_peak = tracemalloc.get_traced_memory()
-        assert len(_whole) == 2 and whole_peak > 4 * 1024 * 1024
+        assert len(_whole) == 2 and (whole_peak - base_whole) > 4 * 1024 * 1024
     finally:
-        tracemalloc.stop()
+        if not was_tracing:
+            tracemalloc.stop()
 
-    # 12) Cross-session same-generation consumption: two separate CLAUDE_CODE_SESSION_IDs in
-    #     the same worktree racing on the exact same Codex generation -> EXACTLY ONE succeeds!
+    # 12) Pass-5 HIGH 1: Two checkers with DISTINCT private $HOME dirs and DISTINCT session IDs
+    #     racing on the exact same Codex generation in one worktree -> EXACTLY ONE succeeds!
+    home_x1 = tmp_path / "home-x1"
+    home_x2 = tmp_path / "home-x2"
+    home_x1.mkdir(mode=0o700)
+    home_x2.mkdir(mode=0o700)
     cross_gen = "8888888888888888"
     cross_snap = git_dir_a / f"delegated-step4-exec-{cross_gen}.jsonl"
     cross_err = git_dir_a / f"delegated-step4-exec-{cross_gen}.jsonl.stderr"
-    cross_bytes = _valid_stream_bytes("cross-session-gen")
+    cross_bytes = _valid_stream_bytes("cross-home-gen")
     cross_snap.write_bytes(cross_bytes)
     cross_err.write_text("", encoding="utf-8")
     r_x1 = tmp_path / "x1.ready"
@@ -1928,8 +1956,10 @@ exec(compile(src, "<wrapped-clean>", "exec"), {{}})
 import fcntl, pathlib, sys, time
 ready_marker = pathlib.Path(sys.argv[1])
 real_flock = fcntl.flock
+seen_first = [False]
 def barrier_flock(fd, op):
-    if op == fcntl.LOCK_EX:
+    if op == fcntl.LOCK_EX and not seen_first[0]:
+        seen_first[0] = True
         ready_marker.write_text("ready", encoding="utf-8")
         deadline = time.monotonic() + 10.0
         while not pathlib.Path({str(go_x)!r}).exists() and time.monotonic() < deadline:
@@ -1947,13 +1977,13 @@ exec(compile(pathlib.Path({str(py_file)!r}).read_text(encoding="utf-8"), {str(py
     px1 = subprocess.Popen(
         [sys.executable, str(cross_driver), str(r_x1)],
         cwd=checkout_a,
-        env={**env, "CLAUDE_CODE_SESSION_ID": "11111111-1111-4111-8111-111111111111"},
+        env={**env, "HOME": str(home_x1), "CLAUDE_CODE_SESSION_ID": "11111111-1111-4111-8111-111111111111"},
         stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
     )
     px2 = subprocess.Popen(
         [sys.executable, str(cross_driver), str(r_x2)],
         cwd=checkout_a,
-        env={**env, "CLAUDE_CODE_SESSION_ID": "22222222-2222-4222-8222-222222222222"},
+        env={**env, "HOME": str(home_x2), "CLAUDE_CODE_SESSION_ID": "22222222-2222-4222-8222-222222222222"},
         stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
     )
     dl_x = time.monotonic() + 10.0
@@ -1970,3 +2000,59 @@ exec(compile(pathlib.Path({str(py_file)!r}).read_text(encoding="utf-8"), {str(py
     assert len(x_winners) == 1 and len(x_losers) == 1, f"ox1={ox1!r} ox2={ox2!r}"
     assert "already consumed or replaced" in x_losers[0], x_losers[0]
     assert not cross_snap.exists() and not cross_err.exists()
+
+    # 13) Pass-5 MEDIUM 1: Failed post-commit unlink of claimed snapshot still prevents replay!
+    replay_gen = "7777777777777777"
+    replay_snap = git_dir_a / f"delegated-step4-exec-{replay_gen}.jsonl"
+    replay_err = git_dir_a / f"delegated-step4-exec-{replay_gen}.jsonl.stderr"
+    replay_bytes = _valid_stream_bytes("no-replay-after-unlink-fail")
+    replay_snap.write_bytes(replay_bytes)
+    replay_err.write_text("", encoding="utf-8")
+    unlink_fail_driver = tmp_path / "unlink_fail_driver.py"
+    unlink_fail_driver.write_text(
+        f"""
+import pathlib, sys
+real_unlink = pathlib.Path.unlink
+def fail_claimed_unlink(self, missing_ok=False):
+    if ".claimed-" in self.name:
+        raise OSError("simulated read-only post-commit unlink failure")
+    return real_unlink(self, missing_ok=missing_ok)
+pathlib.Path.unlink = fail_claimed_unlink
+sys.argv = [
+    "delegated-run-check", {str(replay_snap)!r}, "0", "1", "initial", "codex", "2138",
+    {str(replay_err)!r}, {str(checkout_a)!r}, "",
+]
+exec(compile(pathlib.Path({str(py_file)!r}).read_text(encoding="utf-8"), {str(py_file)!r}, "exec"), {{}})
+""",
+        encoding="utf-8",
+    )
+    r_uf = subprocess.run(
+        [sys.executable, str(unlink_fail_driver)],
+        cwd=checkout_a, env=env, capture_output=True, text=True, check=False,
+    )
+    assert r_uf.returncode == 0
+    assert f"SEALED_SHA256={hashlib.sha256(replay_bytes).hexdigest()}\n" in r_uf.stdout
+    assert not replay_snap.exists() and not replay_err.exists(), "original snapshot still present for replay!"
+    for leftover in git_dir_a.glob(f".delegated-step4-exec-{replay_gen}.*.claimed-*"):
+        leftover.unlink(missing_ok=True)
+
+    # 14) Pass-5 MEDIUM 2: Unreadable nonempty stdout (chmod 0000) STILL inspects paired fatal stderr!
+    unreadable_out = tmp_path / "unreadable-nonempty.jsonl"
+    unreadable_out.write_bytes(_valid_stream_bytes("cannot-read-me"))
+    unreadable_err = tmp_path / "unreadable-nonempty.jsonl.stderr"
+    unreadable_err.write_text("[API Error: endpoint-down-while-stdout-unreadable]\n", encoding="utf-8")
+    unreadable_out.chmod(0o000)
+    try:
+        r_unr = subprocess.run(
+            [
+                "bash", str(RUN_CHECK), str(unreadable_out), "0", "--lane", "qwen", "--expect-tools",
+                "--stderr", str(unreadable_err),
+            ],
+            cwd=checkout_a, env=env, capture_output=True, text=True, check=False,
+        )
+        assert r_unr.returncode == 1
+        assert "DELEGATED_RUN_SIGNAL: output-unreadable" in r_unr.stdout
+        assert "DELEGATED_RUN_SIGNAL: api-error" in r_unr.stdout
+        assert "endpoint-down-while-stdout-unreadable" in r_unr.stdout
+    finally:
+        unreadable_out.chmod(0o600)

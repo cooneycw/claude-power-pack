@@ -1082,7 +1082,7 @@ if seal_mode:
         note(f"could not seal verified stream: {exc}")
 
 
-def _scan_stderr_api_errors(handle):
+def _scan_stderr_api_errors(handle, *, replace_detail=False):
     """Bounded O(1)-memory incremental recognizer for `[API Error` banners on CR/LF lines.
     Retains at most 320 characters per line so multi-megabyte single-line diagnostics never
     inflate memory or repeatedly re-scan earlier bytes."""
@@ -1095,9 +1095,13 @@ def _scan_stderr_api_errors(handle):
 
     def _finish_line():
         nonlocal prefix, at_start, discarding
+        global detail
         if not discarding and prefix.startswith(banner):
             signals.add("api-error")
-            note(prefix.strip())
+            if replace_detail:
+                detail = " ".join(prefix.strip().split())[:300]
+            else:
+                note(prefix.strip())
         prefix = ""
         at_start = True
         discarding = False
@@ -1301,26 +1305,38 @@ def _process_stdout_lines(handle):
                     note(text)
 
 
+stdout_io_error = False
 if not seal_binding_error:
     if seal_mode:
         open_flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
-        fd = os.open(path, open_flags)
+        fd = None
         try:
+            fd = os.open(path, open_flags)
             st = os.fstat(fd)
             if not stat.S_ISREG(st.st_mode) or st.st_uid != os.getuid():
                 raise OSError("unsafe delegated capture file")
             src_identity = (st.st_dev, st.st_ino)
-            with os.fdopen(fd, "rb") as handle:
+            handle = os.fdopen(fd, "rb")
+            fd = None
+            with handle:
                 _process_stdout_lines(handle)
-        except BaseException:
-            try:
-                os.close(fd)
-            except OSError:
-                pass
-            raise
+        except OSError as exc:
+            if fd is not None:
+                try:
+                    os.close(fd)
+                except OSError:
+                    pass
+            stdout_io_error = True
+            signals.add("output-unreadable")
+            note(f"could not read {path}: {exc}")
     else:
-        with open(path, "rb") as handle:
-            _process_stdout_lines(handle)
+        try:
+            with open(path, "rb") as handle:
+                _process_stdout_lines(handle)
+        except OSError as exc:
+            stdout_io_error = True
+            signals.add("output-unreadable")
+            note(f"could not read {path}: {exc}")
 
 # Inspect declared paired stderr capture ONLY when --stderr was explicitly
 # provided (#2138). Legacy JSONL-only callers stay unaffected; missing,
@@ -1343,7 +1359,7 @@ if stderr_arg and not seal_binding_error:
             else:
                 stderr_identity = (s_st.st_dev, s_st.st_ino)
                 with os.fdopen(s_fd, "rb") as sfh:
-                    _scan_stderr_api_errors(sfh)
+                    _scan_stderr_api_errors(sfh, replace_detail=stdout_io_error)
         except OSError as exc:
             try:
                 os.close(s_fd)
@@ -1352,7 +1368,7 @@ if stderr_arg and not seal_binding_error:
             signals.add("stderr-unreadable")
             note(f"declared stderr capture unreadable: {exc}")
 
-if not seal_binding_error:
+if not seal_binding_error and not stdout_io_error:
     if parsed == 0 or recognized == 0:
         # Parsed nothing, or parsed only objects with no recognizable event shape
         # (`{}` repeated is the degenerate case). Neither is a run.
@@ -1443,13 +1459,14 @@ if seal_mode:
             lock_path = state / ".seal.lock"
 
             # When consuming a worktree-scoped Codex snapshot generation, acquire an
-            # outer worktree lock under `root` BEFORE the per-state `.seal.lock` so
-            # two concurrent sessions/issues in the same worktree cannot both consume
-            # the same generation pair (lock order: snap_lock -> state_lock).
+            # outer lock INSIDE git_dir (shared across all $HOME directories for the
+            # same physical worktree) BEFORE the per-state `.seal.lock`, and atomically
+            # claim the snapshot pair via rename before publishing state so concurrent
+            # checkers (even with distinct private $HOME dirs) or failed post-commit
+            # unlinks can never consume or replay the same generation twice.
             snap_lock_fd = None
             if lane_name == "codex" and codex_snap_gen:
-                snap_key = hashlib.sha256(git_dir.encode()).hexdigest()[:16]
-                snap_lock_path = root / f".codex-snap-{snap_key}.lock"
+                snap_lock_path = pathlib.Path(git_dir) / ".delegated-codex-snap.lock"
                 snap_lock_st = _lstat_or_none(snap_lock_path)
                 if snap_lock_st is not None and not stat.S_ISREG(snap_lock_st.st_mode):
                     raise OSError(f"refusing unsafe snapshot lock {snap_lock_path}")
@@ -1572,8 +1589,21 @@ if seal_mode:
                     staged = []
                     backups = []
                     published = []
+                    claimed_snaps = []
                     journal_written = False
                     try:
+                        # Atomically claim the Codex snapshot pair via same-dir rename BEFORE
+                        # publishing state: proves git_dir is writable and removes the original
+                        # generation names before commit so failed post-commit unlink can never
+                        # allow replay. On rollback, claimed files are renamed back.
+                        if codex_snap_pair is not None:
+                            claim_tok = secrets.token_hex(8)
+                            for orig_p in codex_snap_pair:
+                                claimed_p = orig_p.with_name(f".{orig_p.name}.claimed-{claim_tok}")
+                                os.rename(orig_p, claimed_p)
+                                claimed_snaps.append((orig_p, claimed_p))
+                            _fsync_dir(pathlib.Path(git_dir))
+
                         for target_path, content_chunks in planned_writes:
                             tmp_path = state / (f".{target_path.name}.tmp-" + secrets.token_hex(8))
                             t_fd = os.open(tmp_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
@@ -1653,6 +1683,17 @@ if seal_mode:
                         for _, bak_path in backups:
                             if bak_path is not None and bak_path not in retained_backups:
                                 bak_path.unlink(missing_ok=True)
+                        for orig_p, claimed_p in reversed(claimed_snaps):
+                            try:
+                                if _lstat_or_none(claimed_p) is not None:
+                                    os.rename(claimed_p, orig_p)
+                            except OSError as snap_restore_exc:
+                                restore_errors.append(f"{orig_p.name}: {snap_restore_exc}")
+                        if claimed_snaps:
+                            try:
+                                _fsync_dir(pathlib.Path(git_dir))
+                            except OSError:
+                                pass
                         rollback_synced = False
                         try:
                             _fsync_dir(state)
@@ -1702,13 +1743,16 @@ if seal_mode:
                             except OSError as exc:
                                 cleanup_warnings.append(f"post-commit cleanup warning ({stale}): {exc}")
 
-                    if codex_snap_pair is not None:
-                        src_p, err_p = codex_snap_pair
-                        for snap_f in (src_p, err_p):
+                    if claimed_snaps:
+                        for _orig_p, claimed_p in claimed_snaps:
                             try:
-                                snap_f.unlink(missing_ok=True)
+                                claimed_p.unlink(missing_ok=True)
                             except OSError as exc:
-                                cleanup_warnings.append(f"post-commit cleanup warning ({snap_f.name}): {exc}")
+                                cleanup_warnings.append(f"post-commit cleanup warning ({claimed_p.name}): {exc}")
+                        try:
+                            _fsync_dir(pathlib.Path(git_dir))
+                        except OSError as exc:
+                            cleanup_warnings.append(f"post-commit cleanup warning (git_dir fsync): {exc}")
                 finally:
                     try:
                         fcntl.flock(lock_fd, fcntl.LOCK_UN)
