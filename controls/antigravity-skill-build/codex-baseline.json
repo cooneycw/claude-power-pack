@@ -1753,11 +1753,11 @@
         420
       ],
       "candidate": [
-        "a30b3705052df3e753aaaf1ee0324b4dd3c5a1ad7b4a6d47669631bd3c57ce17",
+        "e19eb3690847490ee2e6c8e3def9e6678861253eda25d315d37ffe639cae0424",
         420
       ],
-      "source_commit": "9decd7f720358cc8397e242421795d9d214b7917",
-      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, live artifact verification, and online default-ref preparation in scripts/counter-model-receipt.py and scripts/codex-review-run.sh."
+      "source_commit": "cb0e055b4be296d22fdd89d626b9fc041451bd06",
+      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, live artifact verification, and online default-ref preparation in scripts/counter-model-receipt.py and scripts/codex-review-run.sh.; issue #2146: add --pre-review mode and dangling receipt-dir symlink guard in flow-finish-gate.sh and pre-review gate in flow/auto.md"
     },
     "flow-auto/scripts/SHA256SUMS": {
       "baseline": [
@@ -1765,11 +1765,11 @@
         420
       ],
       "candidate": [
-        "05b24525fb00a0771ad72e68fcdb5f2cd3634959d8e35e931927df2f097eb63a",
+        "242591c0b3ceeb9bc0cb74a0a44a399bafe4dc14db86684d7a8a28100fec21c2",
         420
       ],
-      "source_commit": "9decd7f720358cc8397e242421795d9d214b7917",
-      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, live artifact verification, and online default-ref preparation in scripts/counter-model-receipt.py and scripts/codex-review-run.sh."
+      "source_commit": "cb0e055b4be296d22fdd89d626b9fc041451bd06",
+      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, live artifact verification, and online default-ref preparation in scripts/counter-model-receipt.py and scripts/codex-review-run.sh.; issue #2146: add --pre-review mode and dangling receipt-dir symlink guard in flow-finish-gate.sh and pre-review gate in flow/auto.md"
     },
     "flow-auto/scripts/codex-child-env.sh": {
       "baseline": null,
@@ -1843,11 +1843,11 @@
         493
       ],
       "candidate": [
-        "437d3b89f27263e19714c4ebf0e6f0b7ffd6890632cae9a470f5160545f24d99",
+        "062ad1d4a8ae155059b52ac093eee4c26f48793889a26a1690c1f56a6d9b2299",
         493
       ],
-      "source_commit": "e66b8eea4cbdc968b99caadcf8c181640b283f7d",
-      "reason": "CPP #2117: /codex:ask stream attribution, codex-ask-relay subcommand in counter-model-receipt.py, and CLAUDE_PLUGIN_ROOT:+ fallback guards."
+      "source_commit": "cb0e055b4be296d22fdd89d626b9fc041451bd06",
+      "reason": "CPP #2117: /codex:ask stream attribution, codex-ask-relay subcommand in counter-model-receipt.py, and CLAUDE_PLUGIN_ROOT:+ fallback guards.; issue #2146: add --pre-review mode and dangling receipt-dir symlink guard in flow-finish-gate.sh and pre-review gate in flow/auto.md"
     },
     "flow-auto/scripts/flow-plan-record.py": {
       "baseline": [
@@ -2020,11 +2020,11 @@
         420
       ],
       "candidate": [
-        "0005a32999c666245847bce165b543450dac9938cd271e937db0cbb532c00cbb",
+        "037560087cb1a86338c65f15be38c56bdfb97c00d1ca507fe336b99850aa54b1",
         420
       ],
-      "source_commit": "9decd7f720358cc8397e242421795d9d214b7917",
-      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, live artifact verification, and online default-ref preparation in scripts/counter-model-receipt.py and scripts/codex-review-run.sh."
+      "source_commit": "cb0e055b4be296d22fdd89d626b9fc041451bd06",
+      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, live artifact verification, and online default-ref preparation in scripts/counter-model-receipt.py and scripts/codex-review-run.sh.; issue #2146: add --pre-review mode and dangling receipt-dir symlink guard in flow-finish-gate.sh and pre-review gate in flow/auto.md"
     },
     "flow-check/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -2053,11 +2053,11 @@
         493
       ],
       "candidate": [
-        "437d3b89f27263e19714c4ebf0e6f0b7ffd6890632cae9a470f5160545f24d99",
+        "062ad1d4a8ae155059b52ac093eee4c26f48793889a26a1690c1f56a6d9b2299",
         493
       ],
-      "source_commit": "e66b8eea4cbdc968b99caadcf8c181640b283f7d",
-      "reason": "CPP #2117: /codex:ask stream attribution, codex-ask-relay subcommand in counter-model-receipt.py, and CLAUDE_PLUGIN_ROOT:+ fallback guards."
+      "source_commit": "cb0e055b4be296d22fdd89d626b9fc041451bd06",
+      "reason": "CPP #2117: /codex:ask stream attribution, codex-ask-relay subcommand in counter-model-receipt.py, and CLAUDE_PLUGIN_ROOT:+ fallback guards.; issue #2146: add --pre-review mode and dangling receipt-dir symlink guard in flow-finish-gate.sh and pre-review gate in flow/auto.md"
     },
     "flow-check/scripts/gate-tmp.sh": {
       "baseline": null,
@@ -2491,11 +2491,11 @@
         420
       ],
       "candidate": [
-        "c90d1ad07eddfd2c84566e974359d266cf40ff0dc2fd2354fdd462665dd457c9",
+        "638d710cb32591a307b61f835b0b922ca1884be276b39f52a0361ad35c09a8e9",
         420
       ],
-      "source_commit": "9decd7f720358cc8397e242421795d9d214b7917",
-      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, live artifact verification, and online default-ref preparation in scripts/counter-model-receipt.py and scripts/codex-review-run.sh."
+      "source_commit": "cb0e055b4be296d22fdd89d626b9fc041451bd06",
+      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, live artifact verification, and online default-ref preparation in scripts/counter-model-receipt.py and scripts/codex-review-run.sh.; issue #2146: add --pre-review mode and dangling receipt-dir symlink guard in flow-finish-gate.sh and pre-review gate in flow/auto.md"
     },
     "flow-finish/scripts/codex-skill-sync.py": {
       "baseline": [
@@ -2536,11 +2536,11 @@
         493
       ],
       "candidate": [
-        "437d3b89f27263e19714c4ebf0e6f0b7ffd6890632cae9a470f5160545f24d99",
+        "062ad1d4a8ae155059b52ac093eee4c26f48793889a26a1690c1f56a6d9b2299",
         493
       ],
-      "source_commit": "e66b8eea4cbdc968b99caadcf8c181640b283f7d",
-      "reason": "CPP #2117: /codex:ask stream attribution, codex-ask-relay subcommand in counter-model-receipt.py, and CLAUDE_PLUGIN_ROOT:+ fallback guards."
+      "source_commit": "cb0e055b4be296d22fdd89d626b9fc041451bd06",
+      "reason": "CPP #2117: /codex:ask stream attribution, codex-ask-relay subcommand in counter-model-receipt.py, and CLAUDE_PLUGIN_ROOT:+ fallback guards.; issue #2146: add --pre-review mode and dangling receipt-dir symlink guard in flow-finish-gate.sh and pre-review gate in flow/auto.md"
     },
     "flow-finish/scripts/gate-tmp.sh": {
       "baseline": null,
@@ -2644,11 +2644,11 @@
         420
       ],
       "candidate": [
-        "4b98be33bfd403f6cfd750c46b01fd623780c733b2281d328c6b6ba5f6b1be75",
+        "c6e6c0aabf7bbb9157b57c830e1aaeddd10674fe7af3d7fc3fa72224a55e0a7c",
         420
       ],
-      "source_commit": "9decd7f720358cc8397e242421795d9d214b7917",
-      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, live artifact verification, and online default-ref preparation in scripts/counter-model-receipt.py and scripts/codex-review-run.sh."
+      "source_commit": "cb0e055b4be296d22fdd89d626b9fc041451bd06",
+      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, live artifact verification, and online default-ref preparation in scripts/counter-model-receipt.py and scripts/codex-review-run.sh.; issue #2146: add --pre-review mode and dangling receipt-dir symlink guard in flow-finish-gate.sh and pre-review gate in flow/auto.md"
     },
     "flow-merge/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -2677,11 +2677,11 @@
         493
       ],
       "candidate": [
-        "437d3b89f27263e19714c4ebf0e6f0b7ffd6890632cae9a470f5160545f24d99",
+        "062ad1d4a8ae155059b52ac093eee4c26f48793889a26a1690c1f56a6d9b2299",
         493
       ],
-      "source_commit": "e66b8eea4cbdc968b99caadcf8c181640b283f7d",
-      "reason": "CPP #2117: /codex:ask stream attribution, codex-ask-relay subcommand in counter-model-receipt.py, and CLAUDE_PLUGIN_ROOT:+ fallback guards."
+      "source_commit": "cb0e055b4be296d22fdd89d626b9fc041451bd06",
+      "reason": "CPP #2117: /codex:ask stream attribution, codex-ask-relay subcommand in counter-model-receipt.py, and CLAUDE_PLUGIN_ROOT:+ fallback guards.; issue #2146: add --pre-review mode and dangling receipt-dir symlink guard in flow-finish-gate.sh and pre-review gate in flow/auto.md"
     },
     "flow-merge/scripts/flow-worktree-claim.sh": {
       "baseline": [

@@ -36,6 +36,12 @@
 #   flow-finish-gate.sh --plan check --evidence flow-check
 #                                        # /flow:check: also keep a durable
 #                                        # execution record (issue #1366)
+#   flow-finish-gate.sh --pre-review     # run the 'finish' quality-gate plan
+#                                        # (including make verify / negative-controls)
+#                                        # BEFORE counter-model review (skips receipt
+#                                        # enrolment; mutually exclusive with
+#                                        # --enrolment-only, --check-summary,
+#                                        # --branch, and non-'finish' --plan)
 #   flow-finish-gate.sh --enrolment-only [--branch NAME]
 #                                        # ONLY the counter-model enrolment check
 #                                        # (issue #1452): the CI pull_request step
@@ -296,6 +302,10 @@ gate_map ok=0 fail=1 usage=2 warn=3 skipped=4 undecidable=5
 COORDINATION_ORIGINAL_ARGS=("$@")
 PLAN="finish"
 MODE="gate"
+PRE_REVIEW=0
+NON_FINISH_PLAN_GIVEN=0
+CHECK_SUMMARY_GIVEN=0
+ENROLMENT_GIVEN=0
 EVIDENCE_SKILL=""
 CM_BRANCH_OVERRIDE=""
 CM_BRANCH_GIVEN=0
@@ -313,9 +323,14 @@ while [[ $# -gt 0 ]]; do
         --plan)
             gate_arg_value "$1" "$#" "${2-}"
             PLAN="$GATE_VALUE"
+            [[ "$PLAN" != "finish" ]] && NON_FINISH_PLAN_GIVEN=1
             shift 2
             ;;
-        --plan=*) PLAN="${1#--plan=}"; shift ;;
+        --plan=*)
+            PLAN="${1#--plan=}"
+            [[ "$PLAN" != "finish" ]] && NON_FINISH_PLAN_GIVEN=1
+            shift
+            ;;
         # The skill whose run this is, for the durable execution record (issue
         # #1366). Exported to the runner as CPP_EXECUTION_EVIDENCE - an env var,
         # so a runner that predates #1366 ignores it rather than failing.
@@ -325,8 +340,9 @@ while [[ $# -gt 0 ]]; do
             shift 2
             ;;
         --evidence=*) EVIDENCE_SKILL="${1#--evidence=}"; shift ;;
-        --check-summary) MODE="check-summary"; shift ;;
-        --enrolment-only) MODE="enrolment"; shift ;;
+        --check-summary) MODE="check-summary"; CHECK_SUMMARY_GIVEN=1; shift ;;
+        --enrolment-only) MODE="enrolment"; ENROLMENT_GIVEN=1; shift ;;
+        --pre-review) PRE_REVIEW=1; shift ;;
         # The branch whose receipts count (issue #1452). CI checks out a detached
         # SHA, so the gate cannot read the branch from git there; Woodpecker names
         # the PR's source branch in $CI_COMMIT_SOURCE_BRANCH and the step passes it.
@@ -362,6 +378,12 @@ fi
 if [[ "$CM_BRANCH_GIVEN" -eq 1 && "$MODE" != "enrolment" ]]; then
     echo "flow-finish-gate: --branch is only meaningful with --enrolment-only" >&2
     gate_exit usage
+fi
+if [[ "$PRE_REVIEW" -eq 1 ]]; then
+    if [[ "$CHECK_SUMMARY_GIVEN" -eq 1 || "$ENROLMENT_GIVEN" -eq 1 || "$CM_BRANCH_GIVEN" -eq 1 || "$NON_FINISH_PLAN_GIVEN" -eq 1 || "$PLAN" != "finish" ]]; then
+        echo "flow-finish-gate: --pre-review cannot be combined with --enrolment-only, --check-summary, --branch, or a non-finish --plan" >&2
+        gate_exit usage
+    fi
 fi
 # Supervise one complete gate, including runner/fallback and any retries.
 # The continuation marker is scoped to this command's descendant environment;
@@ -809,6 +831,11 @@ cm_enrolment_evaluate() {
     # No receipt is read here. All enrolled-repository decisions are Python's.
     root=$(git rev-parse --show-toplevel 2>/dev/null) || root="$PWD"
     receipts="$root/docs/measurements/counter-model"
+    if [[ -L "$receipts" && ! -d "$receipts" ]]; then
+        CM_ENROLMENT_STATE=unknown
+        CM_ENROLMENT_LINE="unknown: the counter-model receipts path is a dangling symlink"
+        return
+    fi
     if [[ ! -d "$receipts" ]]; then
         CM_ENROLMENT_STATE=not-enrolled
         CM_ENROLMENT_LINE="not-enrolled: this repository carries no counter-model receipts directory"
@@ -887,6 +914,9 @@ fi
 if [[ "$PLAN" == "check" && "$MODE" != "enrolment" ]]; then
     CM_ENROLMENT_STATE=not-applicable
     CM_ENROLMENT_LINE="not-applicable: plan 'check' (/flow:check) produces no PR, so there is nothing to enrol"
+elif [[ "$PRE_REVIEW" -eq 1 ]]; then
+    CM_ENROLMENT_STATE=not-applicable
+    CM_ENROLMENT_LINE="not-applicable: --pre-review runs deterministic gates before counter-model review"
 else
     cm_enrolment_evaluate
     CM_ENROLMENT_ENFORCE=1
