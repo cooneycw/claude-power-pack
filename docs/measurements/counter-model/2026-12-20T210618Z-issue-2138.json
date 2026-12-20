@@ -1,0 +1,118 @@
+{
+  "branch": "issue-2138-a-delegated-helpers-sealing",
+  "counts": {
+    "accepted": 35,
+    "deferred": 5,
+    "rejected": 0
+  },
+  "counts_by_kind": {
+    "kinds": {
+      "correctness": 2,
+      "edge-case": 0,
+      "plan-bookkeeping": 0,
+      "security": 0,
+      "simplification": 0,
+      "test-adequacy": 3,
+      "unstated": 0
+    },
+    "report_record": 156,
+    "scope": "selected_report"
+  },
+  "escalation": {
+    "raised_cap": 10,
+    "reference": "agy:1c5f7992-a5cf-4c87-9df7-b8522de5e371",
+    "ruled_by": "cooneycw"
+  },
+  "extra_passes_reason": "Iterative hardening of delegated-run-check.sh sealing/transaction boundaries and removal of out-of-scope test_lane_serveability edits until 0 CRITICAL / 0 HIGH.",
+  "head": "d4951c4c58ee8fa77738aaf7046167c9cfe82047",
+  "implementer_evidence": {
+    "agy_conversation_id": "1c5f7992-a5cf-4c87-9df7-b8522de5e371",
+    "kind": "agy_conversation_id",
+    "models": [
+      "agy/gemini-4-carbon-high",
+      "agy/gemini-4-neon-high"
+    ],
+    "runtime": "agy",
+    "sources": [
+      {
+        "bytes": 32587136,
+        "path": "1c5f7992-a5cf-4c87-9df7-b8522de5e371/.system_generated/logs/transcript_full.jsonl",
+        "sha256": "6ef8f61c2ea1d3b8879ec542069c100ae847140901f37e319b9fe75093294a20"
+      }
+    ],
+    "transcript": "1c5f7992-a5cf-4c87-9df7-b8522de5e371/.system_generated/logs/transcript_full.jsonl"
+  },
+  "implementers": [
+    "agy/gemini-4-carbon-high",
+    "agy/gemini-4-neon-high"
+  ],
+  "issue": "2138",
+  "local_credentials": "unknown",
+  "network": "blocked",
+  "passes": 10,
+  "recorded_at": "2026-12-20T21:06:18Z",
+  "red_cases": {
+    "already_covered": 0,
+    "proposed": 0
+  },
+  "reviewed_artifact": {
+    "base_sha": "df8e075c1b7741847092985923e847e3f5c12f7d",
+    "default_ref": "refs/remotes/origin/main",
+    "merge_base": "df8e075c1b7741847092985923e847e3f5c12f7d",
+    "method": "runtime-head",
+    "patch_sha256": "4aa4a6466dbd694c13158bf7fa96449a66b1609cb2ff3253023fdea3757e6aaf",
+    "report_record": 156,
+    "review_delta": false,
+    "target_head": "d4951c4c58ee8fa77738aaf7046167c9cfe82047",
+    "tree_observation": {
+      "after": {
+        "clean": true,
+        "content_hash": "9e71f7e3437ce79403cd59caa47d84228f52288deeab8908e814e567c149d23f",
+        "head": "d4951c4c58ee8fa77738aaf7046167c9cfe82047",
+        "paths": 6547,
+        "tree": "999b27fd86235fd27e43b5223650b62c953f5684"
+      },
+      "before": {
+        "clean": true,
+        "content_hash": "9e71f7e3437ce79403cd59caa47d84228f52288deeab8908e814e567c149d23f",
+        "head": "d4951c4c58ee8fa77738aaf7046167c9cfe82047",
+        "paths": 6547,
+        "tree": "999b27fd86235fd27e43b5223650b62c953f5684"
+      },
+      "default_ref": "refs/remotes/origin/main",
+      "measurements": {
+        "exec_log_sha256": "0a5b4e943fbe69d8b3b2c04cc31c7e2e0b6697325f6f0f855a636bc43a05e9cd",
+        "network": "blocked",
+        "network_source": "sandbox-probe-proxy",
+        "scope": "full"
+      },
+      "version": 1
+    }
+  },
+  "reviewer": "codex/gpt-6.3-astra",
+  "reviewer_evidence": {
+    "exec_log": "codex-review-stream.qNXNEW",
+    "kind": "exec_log",
+    "models": [
+      "codex/gpt-6.3-astra"
+    ],
+    "rollout": "2026/12/20/rollout-2026-12-20T16-02-07-01a29543-06b8-7ef1-b911-a79765e9b9aa.jsonl",
+    "runtime": "codex",
+    "sources": [
+      {
+        "bytes": 244764,
+        "path": "codex-review-stream.qNXNEW",
+        "sha256": "0a5b4e943fbe69d8b3b2c04cc31c7e2e0b6697325f6f0f855a636bc43a05e9cd"
+      },
+      {
+        "bytes": 1119467,
+        "path": "2026/12/20/rollout-2026-12-20T16-02-07-01a29543-06b8-7ef1-b911-a79765e9b9aa.jsonl",
+        "sha256": "9129a6c5a1812a693c381cbcd65cd6ce4d5e876a214f7748ee91ee313ec75afa"
+      }
+    ],
+    "thread_id": "01a29543-06b8-7ef1-b911-a79765e9b9aa"
+  },
+  "schema": 5,
+  "scope": "full",
+  "status": "ran"
+}
