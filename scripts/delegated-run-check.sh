@@ -988,15 +988,20 @@ _MANAGED_STATE_DIR_RE = re.compile(r"^(?:codex|qwen|gemma)-issue-[0-9]+-[0-9a-f]
 def _is_managed_state_path(p):
     """True when p sits inside a cpp-delegated-auto/<lane>-issue-<N>-<key> directory (any HOME)."""
     parent = p.parent
-    return parent.parent.name == "cpp-delegated-auto" and bool(_MANAGED_STATE_DIR_RE.fullmatch(parent.name))
+    return (
+        parent.parent.name.lower() == "cpp-delegated-auto"
+        and bool(_MANAGED_STATE_DIR_RE.fullmatch(parent.name.lower()))
+    )
 
 
 def _classify_codex_snap(name, *, expect_stderr):
-    """Classify reserved Codex snapshot names (including internal .claimed- files) before
-    validating exact grammar and stream role. Returns None if outside the reserved namespace."""
-    if not name.startswith(_CODEX_SNAP_PREFIXES):
+    """Classify reserved Codex snapshot names (including internal .claimed- files and
+    case-folded spellings on case-insensitive filesystems) before validating exact
+    canonical grammar and stream role. Returns None if outside the reserved namespace."""
+    lower = name.lower()
+    if not lower.startswith(_CODEX_SNAP_PREFIXES):
         return None
-    if name.startswith(".") or ".claimed-" in name:
+    if lower.startswith(".") or ".claimed-" in lower:
         raise OSError(f"internal claimed codex snapshot {name} cannot be sealed")
     if expect_stderr:
         m = _CODEX_SNAP_ERR_RE.match(name)
@@ -1026,12 +1031,12 @@ if seal_mode:
         git_base = ["git", "-C", wt_arg] if wt_arg else ["git"]
         git_env = {k: v for k, v in os.environ.items() if k not in _GIT_ROUTING_VARS}
         wt = os.path.realpath(
-            subprocess.check_output([*git_base, "rev-parse", "--show-toplevel"], env=git_env, text=True).rstrip("\r\n")
+            os.fsdecode(subprocess.check_output([*git_base, "rev-parse", "--show-toplevel"], env=git_env).removesuffix(b"\n"))
         )
         if wt_arg and os.path.realpath(wt_arg) != wt:
             raise OSError(f"--worktree {wt_arg!r} is not the root of checkout {wt!r}")
         git_dir = os.path.realpath(
-            subprocess.check_output([*git_base, "rev-parse", "--absolute-git-dir"], env=git_env, text=True).rstrip("\r\n")
+            os.fsdecode(subprocess.check_output([*git_base, "rev-parse", "--absolute-git-dir"], env=git_env).removesuffix(b"\n"))
         )
         key = hashlib.sha256((git_dir + "\0" + os.environ.get("CLAUDE_CODE_SESSION_ID", "")).encode()).hexdigest()[:16]
         cache_parent = pathlib.Path(home) / ".cache"
@@ -1100,14 +1105,16 @@ def _scan_stderr_api_errors(handle, *, replace_detail=False):
     discarding = False
     banner = "[API Error"
     max_keep = 320
+    replaced_detail = False
 
     def _finish_line():
-        nonlocal prefix, at_start, discarding
+        nonlocal prefix, at_start, discarding, replaced_detail
         global detail
         if not discarding and prefix.startswith(banner):
             signals.add("api-error")
-            if replace_detail:
+            if replace_detail and not replaced_detail:
                 detail = " ".join(prefix.strip().split())[:300]
+                replaced_detail = True
             else:
                 note(prefix.strip())
         prefix = ""
@@ -1609,8 +1616,10 @@ if seal_mode:
                             orig_src, orig_err = codex_snap_pair
                             claim_tok = secrets.token_hex(8)
                             claimed_src = orig_src.with_name(f".{orig_src.name}.claimed-{claim_tok}")
+                            orig_st = os.lstat(orig_src)
+                            orig_ident = (orig_st.st_dev, orig_st.st_ino)
+                            claimed_snaps.append((orig_src, claimed_src, orig_ident))
                             os.rename(orig_src, claimed_src)
-                            claimed_snaps.append((orig_src, claimed_src))
                             _fsync_dir(pathlib.Path(git_dir))
 
                         for target_path, content_chunks in planned_writes:
@@ -1698,9 +1707,10 @@ if seal_mode:
                                     bak_path.unlink(missing_ok=True)
                                 except OSError as bak_exc:
                                     restore_errors.append(f"{bak_path.name}: {bak_exc}")
-                        for orig_p, claimed_p in reversed(claimed_snaps):
+                        for orig_p, claimed_p, expected_ident in reversed(claimed_snaps):
                             try:
-                                if _lstat_or_none(claimed_p) is not None:
+                                claimed_st = _lstat_or_none(claimed_p)
+                                if claimed_st is not None and (claimed_st.st_dev, claimed_st.st_ino) == expected_ident:
                                     os.rename(claimed_p, orig_p)
                             except OSError as snap_restore_exc:
                                 restore_errors.append(f"{orig_p.name}: {snap_restore_exc}")
@@ -1759,7 +1769,7 @@ if seal_mode:
                                 cleanup_warnings.append(f"post-commit cleanup warning ({stale}): {exc}")
 
                     if claimed_snaps:
-                        for _orig_p, claimed_p in claimed_snaps:
+                        for _orig_p, claimed_p, _expected_ident in claimed_snaps:
                             try:
                                 claimed_p.unlink(missing_ok=True)
                             except OSError as exc:
@@ -1903,13 +1913,17 @@ _MANAGED_STATE_DIR_RE = re.compile(r"^(?:codex|qwen|gemma)-issue-[0-9]+-[0-9a-f]
 
 def _is_managed_state_path(p):
     parent = p.parent
-    return parent.parent.name == "cpp-delegated-auto" and bool(_MANAGED_STATE_DIR_RE.fullmatch(parent.name))
+    return (
+        parent.parent.name.lower() == "cpp-delegated-auto"
+        and bool(_MANAGED_STATE_DIR_RE.fullmatch(parent.name.lower()))
+    )
 
 
 def _classify_codex_snap(name, *, expect_stderr):
-    if not name.startswith(_CODEX_SNAP_PREFIXES):
+    lower = name.lower()
+    if not lower.startswith(_CODEX_SNAP_PREFIXES):
         return None
-    if name.startswith(".") or ".claimed-" in name:
+    if lower.startswith(".") or ".claimed-" in lower:
         raise OSError(f"internal claimed codex snapshot {name} cannot be sealed")
     if expect_stderr:
         m = _CODEX_SNAP_ERR_RE.match(name)
@@ -1935,12 +1949,12 @@ if seal_mode:
         git_base = ["git", "-C", wt_arg] if wt_arg else ["git"]
         git_env = {k: v for k, v in os.environ.items() if k not in _GIT_ROUTING_VARS}
         wt = os.path.realpath(
-            subprocess.check_output([*git_base, "rev-parse", "--show-toplevel"], env=git_env, text=True).rstrip("\r\n")
+            os.fsdecode(subprocess.check_output([*git_base, "rev-parse", "--show-toplevel"], env=git_env).removesuffix(b"\n"))
         )
         if wt_arg and os.path.realpath(wt_arg) != wt:
             raise OSError(f"--worktree {wt_arg!r} is not the root of checkout {wt!r}")
         git_dir = os.path.realpath(
-            subprocess.check_output([*git_base, "rev-parse", "--absolute-git-dir"], env=git_env, text=True).rstrip("\r\n")
+            os.fsdecode(subprocess.check_output([*git_base, "rev-parse", "--absolute-git-dir"], env=git_env).removesuffix(b"\n"))
         )
         key = hashlib.sha256((git_dir + "\0" + os.environ.get("CLAUDE_CODE_SESSION_ID", "")).encode()).hexdigest()[:16]
         root = pathlib.Path(home) / ".cache" / "cpp-delegated-auto"

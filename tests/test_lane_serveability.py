@@ -833,7 +833,12 @@ def _assert_serveability_probe_uses_lane_vars(
 
     assert len(endpoints) == 1, f"expected exactly one --endpoint flag in {invocation!r}, got {len(endpoints)}"
     assert len(models) == 1, f"expected exactly one --model flag in {invocation!r}, got {len(models)}"
-    assert len(lanes_seen) <= 1, f"duplicate --lane flag in {invocation!r}"
+    if expected_lane is not None:
+        assert lanes_seen == [expected_lane], (
+            f"expected exactly one --lane {expected_lane!r} in {invocation!r}, got {lanes_seen!r}"
+        )
+    else:
+        assert len(lanes_seen) <= 1, f"duplicate --lane flag in {invocation!r}"
     ep_raw = endpoints[0]
     mod_raw = models[0]
 
@@ -862,52 +867,182 @@ def _assert_serveability_probe_uses_lane_vars(
     )
 
 
-def _extract_non_age_serveability_invocations(doc_text: str) -> list[str]:
-    """Assemble logical (backslash-continued) shell lines in fenced bash blocks and return
-    every lane-serveability-check.sh command line except legitimate --check-age queries."""
-    invocations: list[str] = []
+def _ends_with_bash_continuation(logical_so_far: str) -> bool:
+    """True when `logical_so_far` ends with an unescaped backslash outside single quotes.
+
+    In Bash, outside single quotes, `\\<newline>` is removed completely with no
+    inserted whitespace, preserving horizontal whitespace and quote context.
+    """
+    quote: str | None = None
+    i = 0
+    n = len(logical_so_far)
+    while i < n:
+        ch = logical_so_far[i]
+        if quote is None:
+            if ch in ("'", '"'):
+                quote = ch
+            elif ch == "\\":
+                if i + 1 == n:
+                    return True
+                i += 2
+                continue
+        elif quote == "'":
+            if ch == "'":
+                quote = None
+        else:
+            if ch == '"':
+                quote = None
+            elif ch == "\\":
+                if i + 1 == n:
+                    return True
+                i += 2
+                continue
+        i += 1
+    return False
+
+
+def _is_pure_age_query(invocation: str) -> bool:
+    """Classify `--check-age` invocations by parsed arguments, never substring matching."""
+    try:
+        words = _split_shell_words_preserving_quotes(invocation.strip())
+    except AssertionError:
+        return False
+    idx = 0
+    while idx < len(words) and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*=.*", words[idx]):
+        idx += 1
+    if idx < len(words) and _unquote_flag_word(words[idx]) in ("bash", "sh"):
+        idx += 1
+    if idx >= len(words):
+        return False
+    cmd_tok = _unquote_flag_word(words[idx])
+    if cmd_tok != "lane-serveability-check.sh" and not cmd_tok.endswith("/lane-serveability-check.sh"):
+        return False
+    cmd_words: list[str] = []
+    skip_redir_target = False
+    for w in words[idx:]:
+        if w in ("&&", "||", ";", "|"):
+            break
+        if skip_redir_target:
+            skip_redir_target = False
+            continue
+        if w in (">", ">>", "1>", "2>", "&>", "<"):
+            skip_redir_target = True
+            continue
+        if w.startswith((">", "1>", "2>", "&>", "<")):
+            continue
+        cmd_words.append(_unquote_flag_word(w))
+    age_value_flags = {"--check-age", "--recorded", "--lane", "--valid-for"}
+    age_bool_flags = {"--quiet"}
+    saw_check_age = False
+    i = 1
+    while i < len(cmd_words):
+        uw = cmd_words[i]
+        if uw in age_value_flags:
+            if i + 1 >= len(cmd_words):
+                return False
+            if uw == "--check-age":
+                saw_check_age = True
+            i += 2
+            continue
+        if uw in age_bool_flags:
+            i += 1
+            continue
+        return False
+    return saw_check_age
+
+
+def _extract_serveability_invocations_with_spans(doc_text: str) -> list[tuple[int, int, str]]:
+    """Assemble logical (Bash backslash-continued) shell lines in fenced bash blocks and
+    return `(start_offset, end_offset, logical_cmd)` for every lane-serveability-check.sh
+    command line, preserving exact horizontal whitespace and quote context."""
+    invocations: list[tuple[int, int, str]] = []
     in_bash = False
     pending = ""
-    for raw_line in doc_text.splitlines():
-        stripped = raw_line.strip()
+    cmd_start = 0
+    offset = 0
+    for raw_line in doc_text.splitlines(keepends=True):
+        line_no_nl = raw_line.rstrip("\r\n")
+        stripped = line_no_nl.strip()
         if stripped.startswith("```"):
             if pending:
-                if "lane-serveability-check.sh" in pending and "--check-age" not in pending:
-                    invocations.append(pending)
+                logical = pending.strip()
+                if "lane-serveability-check.sh" in logical:
+                    invocations.append((cmd_start, offset, logical))
                 pending = ""
             in_bash = (not in_bash) and stripped.startswith("```bash")
+            offset += len(raw_line)
             continue
         if not in_bash:
+            offset += len(raw_line)
             continue
-        if not pending and (not stripped or stripped.startswith("#")):
+        if not pending:
+            if not stripped or stripped.startswith("#"):
+                offset += len(raw_line)
+                continue
+            cmd_start = offset
+            candidate = line_no_nl
+        else:
+            candidate = pending + line_no_nl
+        if _ends_with_bash_continuation(candidate):
+            pending = candidate[:-1]
+            offset += len(raw_line)
             continue
-        if raw_line.rstrip().endswith("\\") and not raw_line.rstrip().endswith("\\\\"):
-            piece = raw_line.rstrip()[:-1]
-            pending = (pending + " " + piece.lstrip()).strip() if pending else piece.strip()
-            continue
-        logical = (pending + " " + stripped).strip() if pending else stripped
+        logical = candidate.strip()
+        cmd_end = offset + len(line_no_nl)
         pending = ""
-        if "lane-serveability-check.sh" in logical and "--check-age" not in logical:
-            invocations.append(logical)
-    if pending and "lane-serveability-check.sh" in pending and "--check-age" not in pending:
-        invocations.append(pending)
+        if "lane-serveability-check.sh" in logical:
+            invocations.append((cmd_start, cmd_end, logical))
+        offset += len(raw_line)
+    if pending:
+        logical = pending.strip()
+        if "lane-serveability-check.sh" in logical:
+            invocations.append((cmd_start, offset, logical))
     return invocations
+
+
+def _section_with_offset(text: str, start: str, end: str) -> tuple[int, str]:
+    start_idx = text.index(start)
+    end_idx = text.index(end, start_idx)
+    return start_idx, text[start_idx:end_idx]
+
+
+def _validate_lane_doc_probes(
+    doc_text: str, heading: str, endpoint_var: str, model_var: str, lane: str
+) -> dict[str, list[tuple[int, int, str]]]:
+    """Validate probe-mode invocations separately inside Step 4 and Step 6."""
+    sections = {
+        "step4": _section_with_offset(doc_text, heading, "### Step 5:"),
+        "step6": _section_with_offset(doc_text, "### Step 6: Quality Gates", "### Step 7:"),
+    }
+    probes_by_step: dict[str, list[tuple[int, int, str]]] = {}
+    for step_name, (base_offset, sec_text) in sections.items():
+        all_invs = _extract_serveability_invocations_with_spans(sec_text)
+        probes = [
+            (base_offset + s, base_offset + e, cmd)
+            for s, e, cmd in all_invs
+            if not _is_pure_age_query(cmd)
+        ]
+        assert len(probes) == 1, (
+            f"expected exactly one live lane-serveability-check.sh probe in {step_name} for {lane}, "
+            f"got {probes!r}"
+        )
+        for _s, _e, cmd in probes:
+            _assert_serveability_probe_uses_lane_vars(cmd, endpoint_var, model_var, expected_lane=lane)
+        probes_by_step[step_name] = probes
+    return probes_by_step
 
 
 @pytest.mark.parametrize("lane", sorted(LANES))
 def test_preflight_probes_the_lane_model_and_endpoint(lane):
     """Probing some other model would prove nothing about this lane."""
-    doc, endpoint_var, _ = LANES[lane]
+    doc, endpoint_var, heading = LANES[lane]
     model_var = f"{lane.upper()}_MODEL"
     other_lane = "gemma" if lane == "qwen" else "qwen"
     text = doc.read_text()
-    invocations = _extract_non_age_serveability_invocations(text)
-    assert len(invocations) >= 2, (
-        f"expected Step 4 and Step 6 lane-serveability-check.sh probes in {doc}, got {invocations!r}"
-    )
-    for invocation in invocations:
-        _assert_serveability_probe_uses_lane_vars(invocation, endpoint_var, model_var, expected_lane=lane)
-    # Positive controls for zero-padded and 7..9 digit decimal --timeout / --valid-for values.
+    probes_by_step = _validate_lane_doc_probes(text, heading, endpoint_var, model_var, lane)
+
+    # Positive controls: zero-padded and 7..9 digit decimal --timeout / --valid-for values,
+    # and wrapping BOTH Step 4 and Step 6 probes across two physical lines (between arguments).
     _assert_serveability_probe_uses_lane_vars(
         f'~/.claude/scripts/lane-serveability-check.sh --endpoint "${endpoint_var}" '
         f'--model "${model_var}" --lane {lane} --timeout 0120 --valid-for 1000000',
@@ -915,48 +1050,100 @@ def test_preflight_probes_the_lane_model_and_endpoint(lane):
         model_var,
         expected_lane=lane,
     )
-    # Negative controls (#2138 Pass-1..Pass-6): replacing Step 4 with --help, backslash-continued
-    # overriding --model on BOTH Step 4 and Step 6, wrong/duplicate --lane, invalid numeric values, etc.
-    for target_inv in invocations[:2]:
-        cont_doc = text.replace(
-            target_inv,
-            f'{target_inv} 2>/dev/null\\\n  --model "$OTHER_MODEL"',
-            1,
-        )
-        cont_invs = _extract_non_age_serveability_invocations(cont_doc)
+    multiline_doc = text
+    for step_name in ("step6", "step4"):
+        s, e, _cmd = probes_by_step[step_name][0]
+        raw_span = multiline_doc[s:e]
+        wrapped = raw_span.replace(" --model ", " \\\n  --model ", 1)
+        assert wrapped != raw_span
+        multiline_doc = multiline_doc[:s] + wrapped + multiline_doc[e:]
+    assert multiline_doc != text
+    _validate_lane_doc_probes(multiline_doc, heading, endpoint_var, model_var, lane)
+
+    # Negative controls (#2138 Pass-1..Pass-7):
+    # 1. Independent Step 4 and Step 6 backslash-continued overriding --model mutations
+    #    using exact source spans (asserting the targeted section changed and the other did not).
+    for step_name in ("step4", "step6"):
+        s, e, _cmd = probes_by_step[step_name][0]
+        raw_span = text[s:e]
+        mutated = text[:s] + f'{raw_span} 2>/dev/null \\\n  --model "$OTHER_MODEL"' + text[e:]
+        assert mutated != text
+        other_step = "step6" if step_name == "step4" else "step4"
+        os_, oe_, _ = probes_by_step[other_step][0]
+        if step_name == "step4":
+            delta = len(mutated) - len(text)
+            assert mutated[os_ + delta : oe_ + delta] == text[os_:oe_]
+        else:
+            assert mutated[os_:oe_] == text[os_:oe_]
         with pytest.raises(AssertionError):
-            for inv in cont_invs:
-                _assert_serveability_probe_uses_lane_vars(inv, endpoint_var, model_var, expected_lane=lane)
-    broken_doc = text.replace(invocations[0], "~/.claude/scripts/lane-serveability-check.sh --help", 1)
-    broken_invocations = _extract_non_age_serveability_invocations(broken_doc)
+            _validate_lane_doc_probes(mutated, heading, endpoint_var, model_var, lane)
+
+    # 2. Inside-word backslash continuation: Bash joins `"$MODEL"\` + `--quiet` into
+    #    `"$MODEL"--quiet` (no inserted space), so the validator must reject it.
+    s4, e4, _ = probes_by_step["step4"][0]
+    inside_word_doc = (
+        text[:s4]
+        + f'~/.claude/scripts/lane-serveability-check.sh --endpoint "${endpoint_var}" --model "${model_var}"\\\n'
+        + f"--quiet --lane {lane}"
+        + text[e4:]
+    )
     with pytest.raises(AssertionError):
-        for inv in broken_invocations:
-            _assert_serveability_probe_uses_lane_vars(inv, endpoint_var, model_var, expected_lane=lane)
+        _validate_lane_doc_probes(inside_word_doc, heading, endpoint_var, model_var, lane)
+
+    # 3. Replacing Step 4's live probe with an age query while appending a valid example
+    #    probe after the document must still fail Step 4's population requirement.
+    age_swap_doc = (
+        text[:s4]
+        + f"~/.claude/scripts/lane-serveability-check.sh --check-age 1789000000 --recorded serving --lane {lane}"
+        + text[e4:]
+        + "\n```bash\n"
+        + f'~/.claude/scripts/lane-serveability-check.sh --endpoint "${endpoint_var}" '
+        + f'--model "${model_var}" --lane {lane}\n'
+        + "```\n"
+    )
+    with pytest.raises(AssertionError):
+        _validate_lane_doc_probes(age_swap_doc, heading, endpoint_var, model_var, lane)
+
+    # 4. Replacing Step 4 with --help must fail.
+    broken_doc = text[:s4] + "~/.claude/scripts/lane-serveability-check.sh --help" + text[e4:]
+    with pytest.raises(AssertionError):
+        _validate_lane_doc_probes(broken_doc, heading, endpoint_var, model_var, lane)
+
+    # 5. Grammar and option decoys (including omitted --lane).
     for decoy in (
+        f'~/.claude/scripts/lane-serveability-check.sh --endpoint "${endpoint_var}" --model "${model_var}"',
         f'~/.claude/scripts/lane-serveability-check.sh --endpoint "http://127.0.0.1:11434" '
-        f'--model "fixed" # ${endpoint_var} ${model_var}',
-        f'~/.claude/scripts/lane-serveability-check.sh --endpoint "${endpoint_var}_BACKUP" --model "${model_var}"',
-        f'~/.claude/scripts/lane-serveability-check.sh --endpoint "${endpoint_var}" --model "${model_var}_ALT"',
+        f'--model "fixed" --lane {lane} # ${endpoint_var} ${model_var}',
+        f'~/.claude/scripts/lane-serveability-check.sh --endpoint "${endpoint_var}_BACKUP" '
+        f'--model "${model_var}" --lane {lane}',
         f'~/.claude/scripts/lane-serveability-check.sh --endpoint "${endpoint_var}" '
-        f'--model "${model_var}" --model "$OTHER_MODEL"',
+        f'--model "${model_var}_ALT" --lane {lane}',
         f'~/.claude/scripts/lane-serveability-check.sh --endpoint "${endpoint_var}" '
-        f'--model "${model_var}" "--model" "$OTHER_MODEL"',
-        f'~/.claude/scripts/lane-serveability-check.sh --endpoint "${endpoint_var}" --model "${{{model_var}}}-alt"',
-        f'~/.claude/scripts/lane-serveability-check.sh --endpoint "${endpoint_var}" --model "${model_var}"-alt',
-        f'~/.claude/scripts/lane-serveability-check.sh --endpoint "${endpoint_var}" --model="${model_var}"',
+        f'--model "${model_var}" --lane {lane} --model "$OTHER_MODEL"',
         f'~/.claude/scripts/lane-serveability-check.sh --endpoint "${endpoint_var}" '
-        f'--model "${model_var}" --check-age 1234 --recorded serving',
-        f'~/.claude/scripts/lane-serveability-check.sh --endpoint "${endpoint_var}" --model "${model_var}" --help',
+        f'--model "${model_var}" --lane {lane} "--model" "$OTHER_MODEL"',
         f'~/.claude/scripts/lane-serveability-check.sh --endpoint "${endpoint_var}" '
-        f'--model "${model_var}" 2>&1 --model "$OTHER_MODEL"',
+        f'--model "${{{model_var}}}-alt" --lane {lane}',
+        f'~/.claude/scripts/lane-serveability-check.sh --endpoint "${endpoint_var}" '
+        f'--model "${model_var}"-alt --lane {lane}',
+        f'~/.claude/scripts/lane-serveability-check.sh --endpoint "${endpoint_var}" '
+        f'--model="${model_var}" --lane {lane}',
+        f'~/.claude/scripts/lane-serveability-check.sh --endpoint "${endpoint_var}" '
+        f'--model "${model_var}" --lane {lane} --check-age 1234 --recorded serving',
+        f'~/.claude/scripts/lane-serveability-check.sh --endpoint "${endpoint_var}" '
+        f'--model "${model_var}" --lane {lane} --help',
+        f'~/.claude/scripts/lane-serveability-check.sh --endpoint "${endpoint_var}" '
+        f'--model "${model_var}" --lane {lane} 2>&1 --model "$OTHER_MODEL"',
         f'echo ~/.claude/scripts/lane-serveability-check.sh --endpoint "${endpoint_var}" '
         f'--model "${model_var}" --lane {lane}',
         f'~/.claude/scripts/lane-serveability-check.sh --endpoint "${endpoint_var}" '
-        f'--model "${model_var}" --timeout',
+        f'--model "${model_var}" --lane {lane} --timeout',
         f'~/.claude/scripts/lane-serveability-check.sh --endpoint "${endpoint_var}" '
-        f'--model "${model_var}" --timeout --quiet',
+        f'--model "${model_var}" --lane {lane} --timeout --quiet',
         f'~/.claude/scripts/lane-serveability-check.sh --endpoint "${endpoint_var}" '
-        f'--model "${model_var}" --valid-for 0',
+        f'--model "${model_var}" --lane {lane} --valid-for 0',
+        f'~/.claude/scripts/lane-serveability-check.sh --endpoint "${endpoint_var}" '
+        f'--model "${model_var}" --lane {lane} --valid-for 1000000000',
         f'~/.claude/scripts/lane-serveability-check.sh --endpoint "${endpoint_var}" '
         f'--model "${model_var}" --lane bogus',
         f'~/.claude/scripts/lane-serveability-check.sh --endpoint "${endpoint_var}" '
@@ -964,8 +1151,9 @@ def test_preflight_probes_the_lane_model_and_endpoint(lane):
         f'~/.claude/scripts/lane-serveability-check.sh --endpoint "${endpoint_var}" '
         f'--model "${model_var}" --lane {lane} --lane {lane}',
         f'~/.claude/scripts/lane-serveability-check.sh --endpoint "${endpoint_var}" '
-        f'--model "${model_var}" --record /tmp/ignored',
-        f"~/.claude/scripts/lane-serveability-check.sh --endpoint '${endpoint_var}' --model '${model_var}'",
+        f'--model "${model_var}" --lane {lane} --record /tmp/ignored',
+        f"~/.claude/scripts/lane-serveability-check.sh --endpoint '${endpoint_var}' "
+        f"--model '${model_var}' --lane {lane}",
     ):
         with pytest.raises(AssertionError):
             _assert_serveability_probe_uses_lane_vars(decoy, endpoint_var, model_var, expected_lane=lane)

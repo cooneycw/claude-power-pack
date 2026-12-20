@@ -2055,7 +2055,11 @@ exec(compile(pathlib.Path({str(py_file)!r}).read_text(encoding="utf-8"), {str(py
     unreadable_out = tmp_path / "unreadable-nonempty.jsonl"
     unreadable_out.write_bytes(_valid_stream_bytes("cannot-read-me"))
     unreadable_err = tmp_path / "unreadable-nonempty.jsonl.stderr"
-    unreadable_err.write_text("[API Error: endpoint-down-while-stdout-unreadable]\n", encoding="utf-8")
+    unreadable_err.write_text(
+        "[API Error: endpoint-down-while-stdout-unreadable]\n"
+        "[API Error: later-retry-error-must-not-overwrite-first]\n",
+        encoding="utf-8",
+    )
     eacces_witness = tmp_path / "eacces.witness"
     wrap_eacces_bin = tmp_path / "wrap-eacces-bin"
     wrap_eacces_bin.mkdir()
@@ -2096,6 +2100,7 @@ exec(compile(src, "<wrapped-eacces>", "exec"), {{}})
     assert "DELEGATED_RUN_SIGNAL: output-unreadable" in r_unr.stdout
     assert "DELEGATED_RUN_SIGNAL: api-error" in r_unr.stdout
     assert "endpoint-down-while-stdout-unreadable" in r_unr.stdout
+    assert "later-retry-error-must-not-overwrite-first" not in r_unr.stdout
     # Positive control without fault: only api-error (no output-unreadable).
     r_unr_ctrl = subprocess.run(
         [
@@ -2201,30 +2206,153 @@ exec(compile(pathlib.Path({str(py_file)!r}).read_text(encoding="utf-8"), {str(py
     rb_err.unlink(missing_ok=True)
     (state_a / ".seal-in-progress").unlink(missing_ok=True)
 
-    # 17) Pass-6 MEDIUM 3: Enrolled checkout whose directory name ends in a space preserves trailing
-    #     whitespace and enforces enrolled retry history (does not treat it as unenrolled)!
-    sp_base = tmp_path / "space-root"
-    sp_checkout = sp_base / "repo "
-    sp_checkout.mkdir(parents=True)
-    sp_env = isolated_git_environment()
-    sp_env["HOME"] = str(home)
-    sp_env["CLAUDE_CODE_SESSION_ID"] = session_id
-    init_disposable_repository(sp_checkout, environment=sp_env)
-    (sp_checkout / "docs" / "measurements" / "counter-model").mkdir(parents=True)
-    (sp_checkout / "docs" / "measurements" / "counter-model" / ".keep").write_text("", encoding="utf-8")
-    _git(sp_checkout, sp_env, "add", "-A")
-    _git(sp_checkout, sp_env, "commit", "-m", "enrolled space dir")
-    sp_stream = tmp_path / "space-retry.jsonl"
-    sp_stream.write_bytes(_valid_stream_bytes("space-retry"))
-    Path(f"{sp_stream}.stderr").write_text("", encoding="utf-8")
-    r_sp = subprocess.run(
+    # 17) Pass-6 MEDIUM 3 + Pass-7 MEDIUM 1: Enrolled checkouts whose directory names end in
+    #     space, CR, or LF preserve exact pathname bytes (both explicit --worktree and implicit cwd)
+    #     and enforce enrolled retry history (never stripping trailing CR/LF into a different path)!
+    sp_base = tmp_path / "tricky-name-roots"
+    for idx_name, suffix in enumerate((" ", "\r", "\n")):
+        sp_checkout = sp_base / f"case{idx_name}" / f"repo{suffix}"
+        sp_checkout.mkdir(parents=True)
+        sp_env = isolated_git_environment()
+        sp_env["HOME"] = str(home)
+        sp_env["CLAUDE_CODE_SESSION_ID"] = session_id
+        init_disposable_repository(sp_checkout, environment=sp_env)
+        (sp_checkout / "docs" / "measurements" / "counter-model").mkdir(parents=True)
+        (sp_checkout / "docs" / "measurements" / "counter-model" / ".keep").write_text("", encoding="utf-8")
+        _git(sp_checkout, sp_env, "add", "-A")
+        _git(sp_checkout, sp_env, "commit", "-m", f"enrolled tricky dir {idx_name}")
+        sp_stream = tmp_path / f"tricky-retry-{idx_name}.jsonl"
+        sp_stream.write_bytes(_valid_stream_bytes(f"tricky-retry-{idx_name}"))
+        Path(f"{sp_stream}.stderr").write_text("", encoding="utf-8")
+        for extra_wt in (["--worktree", str(sp_checkout)], []):
+            r_sp = subprocess.run(
+                [
+                    "bash", str(RUN_CHECK), str(sp_stream), "0", "--lane", "qwen", "--expect-tools",
+                    "--stderr", f"{sp_stream}.stderr", *extra_wt,
+                    "--seal-state", "retry", "--issue", "2138",
+                ],
+                cwd=sp_checkout, env=sp_env, capture_output=True, text=True, check=False,
+            )
+            assert r_sp.returncode == 1
+            assert "DELEGATED_RUN_SIGNAL: seal-failed" in r_sp.stdout
+            assert "missing review history for enrolled retry" in r_sp.stdout
+
+    # 18) Pass-7 MEDIUM 2: Case-folded spellings of reserved Codex snapshots, internal .claimed-
+    #     files, and managed state directories are rejected before parsing (and on case-insensitive
+    #     filesystems an alternate-case alias pointing to a real lowercase .claimed- file is refused).
+    case_gen = "5555555555555555"
+    for alt_name in (
+        f".Delegated-step4-exec-{case_gen}.jsonl.claimed-bbbbbbbbbbbbbbbb",
+        f"Delegated-step4-exec-{case_gen}.jsonl",
+        f"delegated-step4-exec-{case_gen}.JSONL",
+    ):
+        alt_snap = git_dir_a / alt_name
+        alt_err = git_dir_a / f"{alt_name}.stderr"
+        alt_snap.write_bytes(_valid_stream_bytes("case-folded-snap"))
+        alt_err.write_text("", encoding="utf-8")
+        try:
+            r_alt = subprocess.run(
+                [
+                    "bash", str(RUN_CHECK), str(alt_snap), "0", "--lane", "codex", "--expect-tools",
+                    "--stderr", str(alt_err), "--worktree", str(checkout_a),
+                    "--seal-state", "initial", "--issue", "2138",
+                ],
+                cwd=checkout_a, env=env, capture_output=True, text=True, check=False,
+            )
+            assert r_alt.returncode == 1
+            assert "DELEGATED_RUN_SIGNAL: seal-failed" in r_alt.stdout
+            assert "DELEGATED_RUN_EVENTS: 0" in r_alt.stdout
+        finally:
+            alt_snap.unlink(missing_ok=True)
+            alt_err.unlink(missing_ok=True)
+    # Case-folded managed state directory from another home:
+    alt_state = home_x1 / ".cache" / "CPP-DELEGATED-AUTO" / "Gemma-Issue-2138-0123456789abcdef"
+    alt_state.mkdir(parents=True, exist_ok=True)
+    alt_state_out = alt_state / "active-exec.jsonl"
+    alt_state_err = alt_state / "active-exec.jsonl.stderr"
+    alt_state_out.write_bytes(_valid_stream_bytes("case-folded-state"))
+    alt_state_err.write_text("[API Error: folded-state-err]\n", encoding="utf-8")
+    r_alt_state = subprocess.run(
         [
-            "bash", str(RUN_CHECK), str(sp_stream), "0", "--lane", "qwen", "--expect-tools",
-            "--stderr", f"{sp_stream}.stderr", "--worktree", str(sp_checkout),
-            "--seal-state", "retry", "--issue", "2138",
+            "bash", str(RUN_CHECK), str(alt_state_out), "0", "--lane", "gemma", "--expect-tools",
+            "--worktree", str(checkout_b), "--seal-state", "initial", "--issue", "2138",
         ],
-        cwd=sp_checkout, env=sp_env, capture_output=True, text=True, check=False,
+        cwd=checkout_b,
+        env={**env, "HOME": str(home_x2)},
+        capture_output=True, text=True, check=False,
     )
-    assert r_sp.returncode == 1
-    assert "DELEGATED_RUN_SIGNAL: seal-failed" in r_sp.stdout
-    assert "missing review history for enrolled retry" in r_sp.stdout
+    assert r_alt_state.returncode == 1
+    assert "DELEGATED_RUN_SIGNAL: seal-failed" in r_alt_state.stdout
+    assert "DELEGATED_RUN_EVENTS: 0" in r_alt_state.stdout
+    # Capability-gated check for case-insensitive filesystems (e.g. macOS APFS):
+    ci_probe = tmp_path / "case_probe_lower"
+    ci_probe.write_text("x", encoding="utf-8")
+    if (tmp_path / "CASE_PROBE_LOWER").exists():
+        real_claimed = git_dir_a / f".delegated-step4-exec-{case_gen}.jsonl.claimed-cccccccccccccccc"
+        real_claimed.write_bytes(_valid_stream_bytes("real-claimed-ci"))
+        try:
+            alias_claimed = git_dir_a / f".Delegated-step4-exec-{case_gen}.jsonl.claimed-cccccccccccccccc"
+            r_ci_alias = subprocess.run(
+                [
+                    "bash", str(RUN_CHECK), str(alias_claimed), "0", "--lane", "codex", "--expect-tools",
+                    "--worktree", str(checkout_a), "--seal-state", "initial", "--issue", "2138",
+                ],
+                cwd=checkout_a,
+                env={**env, "HOME": str(home_x2)},
+                capture_output=True, text=True, check=False,
+            )
+            assert r_ci_alias.returncode == 1
+            assert "DELEGATED_RUN_SIGNAL: seal-failed" in r_ci_alias.stdout
+        finally:
+            real_claimed.unlink(missing_ok=True)
+
+    # 19) Pass-7 MEDIUM 3: KeyboardInterrupt immediately after os.rename(orig_src, claimed_src)
+    #     restores the claimed snapshot cleanly so it is never stranded uncommitted!
+    ki_gen = "4444444444444444"
+    ki_snap = git_dir_a / f"delegated-step4-exec-{ki_gen}.jsonl"
+    ki_err = git_dir_a / f"delegated-step4-exec-{ki_gen}.jsonl.stderr"
+    ki_bytes = _valid_stream_bytes("interrupt-right-after-rename")
+    ki_snap.write_bytes(ki_bytes)
+    ki_err.write_text("", encoding="utf-8")
+    ki_rename_witness = tmp_path / "ki_rename.witness"
+    ki_rename_driver = tmp_path / "ki_rename_driver.py"
+    ki_rename_driver.write_text(
+        f"""
+import os, pathlib, sys
+real_rename = os.rename
+hit = [False]
+def interrupt_after_claim_rename(src, dst):
+    real_rename(src, dst)
+    if not hit[0] and ".claimed-" in pathlib.Path(dst).name:
+        hit[0] = True
+        pathlib.Path({str(ki_rename_witness)!r}).write_text("renamed", encoding="utf-8")
+        raise KeyboardInterrupt("simulated SIGINT immediately after claim rename")
+os.rename = interrupt_after_claim_rename
+sys.argv = [
+    "delegated-run-check", {str(ki_snap)!r}, "0", "1", "initial", "codex", "2138",
+    {str(ki_err)!r}, {str(checkout_a)!r}, "",
+]
+try:
+    exec(compile(pathlib.Path({str(py_file)!r}).read_text(encoding="utf-8"), {str(py_file)!r}, "exec"), {{}})
+except KeyboardInterrupt:
+    sys.exit(130)
+""",
+        encoding="utf-8",
+    )
+    r_ki_ren = subprocess.run([sys.executable, str(ki_rename_driver)], cwd=checkout_a, env=env, check=False)
+    assert r_ki_ren.returncode == 130
+    assert ki_rename_witness.is_file(), "claim rename fault was not reached"
+    assert ki_snap.is_file(), "KeyboardInterrupt right after claim rename stranded the snapshot!"
+    assert not list(git_dir_a.glob(f".delegated-step4-exec-{ki_gen}.*.claimed-*"))
+    # Resubmitting the restored snapshot now succeeds cleanly!
+    r_ki_resubmit = subprocess.run(
+        [
+            "bash", str(RUN_CHECK), str(ki_snap), "0", "--lane", "codex", "--expect-tools",
+            "--stderr", str(ki_err), "--worktree", str(checkout_a),
+            "--seal-state", "initial", "--issue", "2138",
+        ],
+        cwd=checkout_a, env=env, capture_output=True, text=True, check=False,
+    )
+    assert r_ki_resubmit.returncode == 0, r_ki_resubmit.stdout + r_ki_resubmit.stderr
+    assert f"DELEGATED_RUN_SEALED_SHA256: {hashlib.sha256(ki_bytes).hexdigest()}" in r_ki_resubmit.stdout
+    assert not ki_snap.exists() and not ki_err.exists()
