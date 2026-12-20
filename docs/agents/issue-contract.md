@@ -232,7 +232,7 @@ report trace at least two production regressions in one month to
 - **LOW** findings mint no GitHub artifact.
 - An **out-of-scope MEDIUM** goes to the repository's Nit Store, never to
   `gh issue create` during review. Apply proportional prevention at
-  [monthly rollover](nit-store-rollover.md).
+  monthly rollover per `docs/agents/nit-store-rollover.md` in the CPP checkout.
 - A **HIGH**, or an explicit PR narrowing, that needs a follow-up issue gets
   at most ONE issue per file or subsystem, bundling every item that touches
   it.
