@@ -1636,38 +1636,17 @@
       "source_commit": "b33b466c74a95649a22c866f70a0e56d81173175",
       "reason": "issue #2111 pass 2: cpp/help.md lists Antigravity with the scripts prerequisite"
     },
-    "evaluate-issue/PROVENANCE.md": {
-      "baseline": [
-        "f69e74d74a87e78e87b3e3abd41dfd328fbadcdd78ad3324afc835d528724d4b",
-        420
-      ],
-      "candidate": [
-        "60bc5f63c4306273c144ee7c552d1f96be45291f26b026604f2464c3e77f101a",
-        420
-      ],
-      "source_commit": "158fde094c51896210fc652aa2b7823a213c70f8",
-      "reason": "#2167 - bundle the updated review contract and its linked monthly rollover procedure."
-    },
     "evaluate-issue/docs/agents/issue-contract.md": {
       "baseline": [
         "f9d7c9136869adfcd66a07c8a53518556f8f7d70be218ce6cfb1b9193cd30b58",
         420
       ],
       "candidate": [
-        "b44b5a23d6fc6bcd79f19f9506176a017bfb22a7c6eb131827b2e741591644ee",
+        "600c0d62f92d61622596f63ae3a10dc8dbcdc98918a9d3e102fc27564e96b0f9",
         420
       ],
-      "source_commit": "158fde094c51896210fc652aa2b7823a213c70f8",
-      "reason": "#2136 Codex Pass 2 fixes: review-MEDIUM routing, delegated receipt ordering and --passes, unfragmented triage links, --since freshness and exit-status checks #2167 - bundle the updated review contract and its linked monthly rollover procedure."
-    },
-    "evaluate-issue/docs/agents/nit-store-rollover.md": {
-      "baseline": null,
-      "candidate": [
-        "4cdee1fad797c35a766d3c86b948a52a6f41ee5ad43131e10972c2268e3955cb",
-        420
-      ],
-      "source_commit": "158fde094c51896210fc652aa2b7823a213c70f8",
-      "reason": "#2167 - bundle the updated review contract and its linked monthly rollover procedure."
+      "source_commit": "42cb31fa2497bbbdb8025e5a26683550b41fe254",
+      "reason": "#2136 Codex Pass 2 fixes: review-MEDIUM routing, delegated receipt ordering and --passes, unfragmented triage links, --since freshness and exit-status checks #2167 - bundle the updated severity, referee and deferral rules."
     },
     "flow-auto/PROVENANCE.md": {
       "baseline": [
@@ -1675,11 +1654,11 @@
         420
       ],
       "candidate": [
-        "255968ba9905af56f56e213c1c2f46ba3458d8484006a09f2eba320c245585d1",
+        "292402e685e0ecd1f1f9e39f5fc766aab63fd34e32b2ac020152afc11337fe90",
         420
       ],
-      "source_commit": "158fde094c51896210fc652aa2b7823a213c70f8",
-      "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256 #2167 - bundle the updated review contract and its linked monthly rollover procedure."
+      "source_commit": "d2fbe78821c6e3ad48117668ae7c02d9de68d576",
+      "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
     },
     "flow-auto/docs/agents/counter-model-evidence.md": {
       "baseline": [
@@ -1699,20 +1678,11 @@
         420
       ],
       "candidate": [
-        "bd9763192947fd431d0c8fdda8ead2669acfbb949e0997b9df422dd1f661e8d2",
+        "30767f88d55ff9cf42c60562b2103764fe1c2f74c789166e876078f88cef731f",
         420
       ],
-      "source_commit": "158fde094c51896210fc652aa2b7823a213c70f8",
-      "reason": "#2136 Codex Pass 2 fixes: review-MEDIUM routing, delegated receipt ordering and --passes, unfragmented triage links, --since freshness and exit-status checks #2167 - bundle the updated review contract and its linked monthly rollover procedure."
-    },
-    "flow-auto/docs/agents/nit-store-rollover.md": {
-      "baseline": null,
-      "candidate": [
-        "4cdee1fad797c35a766d3c86b948a52a6f41ee5ad43131e10972c2268e3955cb",
-        420
-      ],
-      "source_commit": "158fde094c51896210fc652aa2b7823a213c70f8",
-      "reason": "#2167 - bundle the updated review contract and its linked monthly rollover procedure."
+      "source_commit": "42cb31fa2497bbbdb8025e5a26683550b41fe254",
+      "reason": "#2136 Codex Pass 2 fixes: review-MEDIUM routing, delegated receipt ordering and --passes, unfragmented triage links, --since freshness and exit-status checks #2167 - bundle the updated severity, referee and deferral rules."
     },
     "flow-auto/lib/copilot.py": {
       "baseline": null,
@@ -1786,7 +1756,7 @@
         "867e5d76d956c71bae41fe0fe402121f1257c38f2682c925ad5ec928445a2a2c",
         420
       ],
-      "source_commit": "158fde094c51896210fc652aa2b7823a213c70f8",
+      "source_commit": "42cb31fa2497bbbdb8025e5a26683550b41fe254",
       "reason": "CPP #2137: delta (--since) review-base full-scope refusal, live artifact verification, and online default-ref preparation in scripts/counter-model-receipt.py and scripts/codex-review-run.sh.; issue #2146: add --pre-review mode and dangling receipt-dir symlink guard in flow-finish-gate.sh and pre-review gate in flow/auto.md #2167 - require the read-only referee before disputed late-pass fixes."
     },
     "flow-auto/scripts/SHA256SUMS": {
@@ -1798,7 +1768,7 @@
         "19ea840a79e3061b90b64027fb74280e4415526a6827d582517234b5c04c6355",
         420
       ],
-      "source_commit": "158fde094c51896210fc652aa2b7823a213c70f8",
+      "source_commit": "42cb31fa2497bbbdb8025e5a26683550b41fe254",
       "reason": "CPP #2137: delta (--since) review-base full-scope refusal, live artifact verification, and online default-ref preparation in scripts/counter-model-receipt.py and scripts/codex-review-run.sh.; issue #2146: add --pre-review mode and dangling receipt-dir symlink guard in flow-finish-gate.sh and pre-review gate in flow/auto.md #2167 - synchronize the non-defect ceiling in bundled review prompts and digests."
     },
     "flow-auto/scripts/codex-child-env.sh": {
@@ -1819,7 +1789,7 @@
         "00039e972619c80ae161fd19f841cab5949ad7ecb8ed752663c85aab3f738a36",
         493
       ],
-      "source_commit": "158fde094c51896210fc652aa2b7823a213c70f8",
+      "source_commit": "42cb31fa2497bbbdb8025e5a26683550b41fe254",
       "reason": "CPP #2137: delta (--since) review-base full-scope refusal, live artifact verification, and online default-ref preparation in scripts/counter-model-receipt.py and scripts/codex-review-run.sh. #2167 - synchronize the non-defect ceiling in bundled review prompts and digests."
     },
     "flow-auto/scripts/codex-skill-sync.py": {
@@ -2176,7 +2146,7 @@
         "0b9219f1f14b9643dd05021fd13eab335a6c3e60975b13308ffebd5f07071a95",
         420
       ],
-      "source_commit": "158fde094c51896210fc652aa2b7823a213c70f8",
+      "source_commit": "42cb31fa2497bbbdb8025e5a26683550b41fe254",
       "reason": "Issue #2136 Codex Pass 1 fixes: delta relay/admission/filter in codex-review-run.sh, agy_run CRITICAL shape (manifest refreshed), canonical deferral routing and receipt accounting in issue-contract.md and the flow drivers #2167 - synchronize the non-defect ceiling in bundled review prompts and digests."
     },
     "flow-doctor/lib/agy_run.py": {
@@ -2185,7 +2155,7 @@
         "f2bdaf7eb7d4e3b7a6891fce99eabdaf7fd738a6c64c061d36260680815d95a8",
         420
       ],
-      "source_commit": "158fde094c51896210fc652aa2b7823a213c70f8",
+      "source_commit": "42cb31fa2497bbbdb8025e5a26683550b41fe254",
       "reason": "Issue #2136 Codex Pass 1 fixes: delta relay/admission/filter in codex-review-run.sh, agy_run CRITICAL shape (manifest refreshed), canonical deferral routing and receipt accounting in issue-contract.md and the flow drivers #2167 - synchronize the non-defect ceiling in bundled review prompts and digests."
     },
     "flow-doctor/lib/claude_run.MANIFEST.sha256": {
@@ -2194,7 +2164,7 @@
         "4282938d41ffd343e2058ff367a71085374413ce87fef6d31c574d971047b34c",
         420
       ],
-      "source_commit": "158fde094c51896210fc652aa2b7823a213c70f8",
+      "source_commit": "42cb31fa2497bbbdb8025e5a26683550b41fe254",
       "reason": "CPP #2137: delta (--since) review-base full-scope refusal, live artifact verification, and online default-ref preparation in scripts/counter-model-receipt.py and scripts/codex-review-run.sh. #2167 - synchronize the non-defect ceiling in bundled review prompts and digests."
     },
     "flow-doctor/lib/claude_run.py": {
@@ -2203,7 +2173,7 @@
         "dd55751374e814d002af891b54c056654bdd0d51c3c69f0795d1f30410e34eb4",
         420
       ],
-      "source_commit": "158fde094c51896210fc652aa2b7823a213c70f8",
+      "source_commit": "42cb31fa2497bbbdb8025e5a26683550b41fe254",
       "reason": "CPP #2137: delta (--since) review-base full-scope refusal, live artifact verification, and online default-ref preparation in scripts/counter-model-receipt.py and scripts/codex-review-run.sh. #2167 - synchronize the non-defect ceiling in bundled review prompts and digests."
     },
     "flow-doctor/lib/copilot.py": {
@@ -2275,7 +2245,7 @@
         "328ef2db4b9176f4aabaf4c6a9c9fbef5c7bf829a216dd50919f43f8491c42aa",
         420
       ],
-      "source_commit": "158fde094c51896210fc652aa2b7823a213c70f8",
+      "source_commit": "42cb31fa2497bbbdb8025e5a26683550b41fe254",
       "reason": "Issue #2136 (2b): REVIEW_POLICY sentence naming a defect's security consequence, in codex-review-run.sh and the review runners (manifests refreshed) #2167 - synchronize the non-defect ceiling in bundled review prompts and digests."
     },
     "flow-doctor/lib/qwen_run.py": {
@@ -2284,7 +2254,7 @@
         "479a52a638a058716e03b769d55f7f3874f6342e4b71e6ea8c798cc216fbe0c2",
         420
       ],
-      "source_commit": "158fde094c51896210fc652aa2b7823a213c70f8",
+      "source_commit": "42cb31fa2497bbbdb8025e5a26683550b41fe254",
       "reason": "Issue #2136 (2b): REVIEW_POLICY sentence naming a defect's security consequence, in codex-review-run.sh and the review runners (manifests refreshed) #2167 - synchronize the non-defect ceiling in bundled review prompts and digests."
     },
     "flow-doctor/reference.md": {
@@ -2392,38 +2362,17 @@
       "source_commit": "aa410a4f97ebdbcbf3769dab834f39b46c60124d",
       "reason": "Pass 6 unconditional sys.path.insert(0) in qwen-run.py (#2079)"
     },
-    "flow-eli5/PROVENANCE.md": {
-      "baseline": [
-        "153e95290d85508a40a2e0f1ebc1d85e152a4524ef4e11f58f957665e5605f01",
-        420
-      ],
-      "candidate": [
-        "ccfe256b0aa9688483106bc13a205d2fe343038e69370eeef9fb4ce7bd387cfd",
-        420
-      ],
-      "source_commit": "158fde094c51896210fc652aa2b7823a213c70f8",
-      "reason": "#2167 - bundle the updated review contract and its linked monthly rollover procedure."
-    },
     "flow-eli5/docs/agents/issue-contract.md": {
       "baseline": [
         "b05cf3e2942d766df1eea844ac560f7c5549eb2530f4ac641649d1f05175dd1f",
         420
       ],
       "candidate": [
-        "bd9763192947fd431d0c8fdda8ead2669acfbb949e0997b9df422dd1f661e8d2",
+        "30767f88d55ff9cf42c60562b2103764fe1c2f74c789166e876078f88cef731f",
         420
       ],
-      "source_commit": "158fde094c51896210fc652aa2b7823a213c70f8",
-      "reason": "#2136 Codex Pass 2 fixes: review-MEDIUM routing, delegated receipt ordering and --passes, unfragmented triage links, --since freshness and exit-status checks #2167 - bundle the updated review contract and its linked monthly rollover procedure."
-    },
-    "flow-eli5/docs/agents/nit-store-rollover.md": {
-      "baseline": null,
-      "candidate": [
-        "4cdee1fad797c35a766d3c86b948a52a6f41ee5ad43131e10972c2268e3955cb",
-        420
-      ],
-      "source_commit": "158fde094c51896210fc652aa2b7823a213c70f8",
-      "reason": "#2167 - bundle the updated review contract and its linked monthly rollover procedure."
+      "source_commit": "42cb31fa2497bbbdb8025e5a26683550b41fe254",
+      "reason": "#2136 Codex Pass 2 fixes: review-MEDIUM routing, delegated receipt ordering and --passes, unfragmented triage links, --since freshness and exit-status checks #2167 - bundle the updated severity, referee and deferral rules."
     },
     "flow-finish/PROVENANCE.md": {
       "baseline": [
@@ -2431,11 +2380,11 @@
         420
       ],
       "candidate": [
-        "69136360405bb890e21e84976290c43afaa5a918ec2fc9e5f5de282e49a7e127",
+        "2b2a11b9c65b999a482ce1f502f5baf3efbccc96adddc35eb76ba57bc71bba6f",
         420
       ],
-      "source_commit": "158fde094c51896210fc652aa2b7823a213c70f8",
-      "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256 #2167 - bundle the updated review contract and its linked monthly rollover procedure."
+      "source_commit": "d2fbe78821c6e3ad48117668ae7c02d9de68d576",
+      "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
     },
     "flow-finish/docs/agents/counter-model-evidence.md": {
       "baseline": [
@@ -2455,20 +2404,11 @@
         420
       ],
       "candidate": [
-        "bd9763192947fd431d0c8fdda8ead2669acfbb949e0997b9df422dd1f661e8d2",
+        "30767f88d55ff9cf42c60562b2103764fe1c2f74c789166e876078f88cef731f",
         420
       ],
-      "source_commit": "158fde094c51896210fc652aa2b7823a213c70f8",
-      "reason": "#2136 Codex Pass 2 fixes: review-MEDIUM routing, delegated receipt ordering and --passes, unfragmented triage links, --since freshness and exit-status checks #2167 - bundle the updated review contract and its linked monthly rollover procedure."
-    },
-    "flow-finish/docs/agents/nit-store-rollover.md": {
-      "baseline": null,
-      "candidate": [
-        "4cdee1fad797c35a766d3c86b948a52a6f41ee5ad43131e10972c2268e3955cb",
-        420
-      ],
-      "source_commit": "158fde094c51896210fc652aa2b7823a213c70f8",
-      "reason": "#2167 - bundle the updated review contract and its linked monthly rollover procedure."
+      "source_commit": "42cb31fa2497bbbdb8025e5a26683550b41fe254",
+      "reason": "#2136 Codex Pass 2 fixes: review-MEDIUM routing, delegated receipt ordering and --passes, unfragmented triage links, --since freshness and exit-status checks #2167 - bundle the updated severity, referee and deferral rules."
     },
     "flow-finish/lib/copilot.py": {
       "baseline": null,
@@ -2617,11 +2557,11 @@
         420
       ],
       "candidate": [
-        "b3788af5873cdfb9ee1fc6e13c8b787d1f98bfefa316e976dac59edd6c06e227",
+        "5d02b8a81878ceb1e65acdfe0ebadad23c0463289d60727d0b547a2b7ec398c1",
         420
       ],
-      "source_commit": "158fde094c51896210fc652aa2b7823a213c70f8",
-      "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256 #2167 - bundle the updated review contract and its linked monthly rollover procedure."
+      "source_commit": "d2fbe78821c6e3ad48117668ae7c02d9de68d576",
+      "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
     },
     "flow-merge/docs/agents/issue-contract.md": {
       "baseline": [
@@ -2629,20 +2569,11 @@
         420
       ],
       "candidate": [
-        "bd9763192947fd431d0c8fdda8ead2669acfbb949e0997b9df422dd1f661e8d2",
+        "30767f88d55ff9cf42c60562b2103764fe1c2f74c789166e876078f88cef731f",
         420
       ],
-      "source_commit": "158fde094c51896210fc652aa2b7823a213c70f8",
-      "reason": "#2136 Codex Pass 2 fixes: review-MEDIUM routing, delegated receipt ordering and --passes, unfragmented triage links, --since freshness and exit-status checks #2167 - bundle the updated review contract and its linked monthly rollover procedure."
-    },
-    "flow-merge/docs/agents/nit-store-rollover.md": {
-      "baseline": null,
-      "candidate": [
-        "4cdee1fad797c35a766d3c86b948a52a6f41ee5ad43131e10972c2268e3955cb",
-        420
-      ],
-      "source_commit": "158fde094c51896210fc652aa2b7823a213c70f8",
-      "reason": "#2167 - bundle the updated review contract and its linked monthly rollover procedure."
+      "source_commit": "42cb31fa2497bbbdb8025e5a26683550b41fe254",
+      "reason": "#2136 Codex Pass 2 fixes: review-MEDIUM routing, delegated receipt ordering and --passes, unfragmented triage links, --since freshness and exit-status checks #2167 - bundle the updated severity, referee and deferral rules."
     },
     "flow-merge/lib/copilot.py": {
       "baseline": null,
@@ -2884,7 +2815,7 @@
         "0b9219f1f14b9643dd05021fd13eab335a6c3e60975b13308ffebd5f07071a95",
         420
       ],
-      "source_commit": "158fde094c51896210fc652aa2b7823a213c70f8",
+      "source_commit": "42cb31fa2497bbbdb8025e5a26683550b41fe254",
       "reason": "Issue #2136 Codex Pass 1 fixes: delta relay/admission/filter in codex-review-run.sh, agy_run CRITICAL shape (manifest refreshed), canonical deferral routing and receipt accounting in issue-contract.md and the flow drivers #2167 - synchronize the non-defect ceiling in bundled review prompts and digests."
     },
     "flow-repair/lib/agy_run.py": {
@@ -2893,7 +2824,7 @@
         "f2bdaf7eb7d4e3b7a6891fce99eabdaf7fd738a6c64c061d36260680815d95a8",
         420
       ],
-      "source_commit": "158fde094c51896210fc652aa2b7823a213c70f8",
+      "source_commit": "42cb31fa2497bbbdb8025e5a26683550b41fe254",
       "reason": "Issue #2136 Codex Pass 1 fixes: delta relay/admission/filter in codex-review-run.sh, agy_run CRITICAL shape (manifest refreshed), canonical deferral routing and receipt accounting in issue-contract.md and the flow drivers #2167 - synchronize the non-defect ceiling in bundled review prompts and digests."
     },
     "flow-repair/lib/claude_run.MANIFEST.sha256": {
@@ -2902,7 +2833,7 @@
         "4282938d41ffd343e2058ff367a71085374413ce87fef6d31c574d971047b34c",
         420
       ],
-      "source_commit": "158fde094c51896210fc652aa2b7823a213c70f8",
+      "source_commit": "42cb31fa2497bbbdb8025e5a26683550b41fe254",
       "reason": "CPP #2137: delta (--since) review-base full-scope refusal, live artifact verification, and online default-ref preparation in scripts/counter-model-receipt.py and scripts/codex-review-run.sh. #2167 - synchronize the non-defect ceiling in bundled review prompts and digests."
     },
     "flow-repair/lib/claude_run.py": {
@@ -2911,7 +2842,7 @@
         "dd55751374e814d002af891b54c056654bdd0d51c3c69f0795d1f30410e34eb4",
         420
       ],
-      "source_commit": "158fde094c51896210fc652aa2b7823a213c70f8",
+      "source_commit": "42cb31fa2497bbbdb8025e5a26683550b41fe254",
       "reason": "CPP #2137: delta (--since) review-base full-scope refusal, live artifact verification, and online default-ref preparation in scripts/counter-model-receipt.py and scripts/codex-review-run.sh. #2167 - synchronize the non-defect ceiling in bundled review prompts and digests."
     },
     "flow-repair/lib/copilot.py": {
@@ -2983,7 +2914,7 @@
         "328ef2db4b9176f4aabaf4c6a9c9fbef5c7bf829a216dd50919f43f8491c42aa",
         420
       ],
-      "source_commit": "158fde094c51896210fc652aa2b7823a213c70f8",
+      "source_commit": "42cb31fa2497bbbdb8025e5a26683550b41fe254",
       "reason": "Issue #2136 (2b): REVIEW_POLICY sentence naming a defect's security consequence, in codex-review-run.sh and the review runners (manifests refreshed) #2167 - synchronize the non-defect ceiling in bundled review prompts and digests."
     },
     "flow-repair/lib/qwen_run.py": {
@@ -2992,7 +2923,7 @@
         "479a52a638a058716e03b769d55f7f3874f6342e4b71e6ea8c798cc216fbe0c2",
         420
       ],
-      "source_commit": "158fde094c51896210fc652aa2b7823a213c70f8",
+      "source_commit": "42cb31fa2497bbbdb8025e5a26683550b41fe254",
       "reason": "Issue #2136 (2b): REVIEW_POLICY sentence naming a defect's security consequence, in codex-review-run.sh and the review runners (manifests refreshed) #2167 - synchronize the non-defect ceiling in bundled review prompts and digests."
     },
     "flow-repair/reference.md": {
@@ -3232,50 +3163,17 @@
       "source_commit": "0efb88285510d0c381ff08f94f0a4f29d7a9aebd",
       "reason": "CPP #2115 Pass-1 fixes: active-harness selector in flow/auto.md Step 5.1d and PID-1/ps ancestor walk + empty-AGY-var isolation in flow-worktree-claim.sh."
     },
-    "github-issue-create/PROVENANCE.md": {
-      "baseline": [
-        "27509ff928b48aea3fc89f2511c0d5445015f870336a5effc3ae82fab9a7065f",
-        420
-      ],
-      "candidate": [
-        "081859817c2c41651a252cfed2bef5903c128b1bcf0d4133111b8e9d3eba7842",
-        420
-      ],
-      "source_commit": "158fde094c51896210fc652aa2b7823a213c70f8",
-      "reason": "#2167 - bundle the updated review contract and its linked monthly rollover procedure."
-    },
     "github-issue-create/docs/agents/issue-contract.md": {
       "baseline": [
         "f9d7c9136869adfcd66a07c8a53518556f8f7d70be218ce6cfb1b9193cd30b58",
         420
       ],
       "candidate": [
-        "b44b5a23d6fc6bcd79f19f9506176a017bfb22a7c6eb131827b2e741591644ee",
+        "600c0d62f92d61622596f63ae3a10dc8dbcdc98918a9d3e102fc27564e96b0f9",
         420
       ],
-      "source_commit": "158fde094c51896210fc652aa2b7823a213c70f8",
-      "reason": "#2136 Codex Pass 2 fixes: review-MEDIUM routing, delegated receipt ordering and --passes, unfragmented triage links, --since freshness and exit-status checks #2167 - bundle the updated review contract and its linked monthly rollover procedure."
-    },
-    "github-issue-create/docs/agents/nit-store-rollover.md": {
-      "baseline": null,
-      "candidate": [
-        "4cdee1fad797c35a766d3c86b948a52a6f41ee5ad43131e10972c2268e3955cb",
-        420
-      ],
-      "source_commit": "158fde094c51896210fc652aa2b7823a213c70f8",
-      "reason": "#2167 - bundle the updated review contract and its linked monthly rollover procedure."
-    },
-    "lane-create/PROVENANCE.md": {
-      "baseline": [
-        "5069c822c00a03fc88a5f98dd73f6b57efd8f949e3236fa37e8662c79ed58336",
-        420
-      ],
-      "candidate": [
-        "e5f0d0b4c7c46de163a41fec4ced97b07d2db8e8a2775fce92ce48dfba4085e5",
-        420
-      ],
-      "source_commit": "158fde094c51896210fc652aa2b7823a213c70f8",
-      "reason": "#2167 - bundle the updated review contract and its linked monthly rollover procedure."
+      "source_commit": "42cb31fa2497bbbdb8025e5a26683550b41fe254",
+      "reason": "#2136 Codex Pass 2 fixes: review-MEDIUM routing, delegated receipt ordering and --passes, unfragmented triage links, --since freshness and exit-status checks #2167 - bundle the updated severity, referee and deferral rules."
     },
     "lane-create/docs/agents/issue-contract.md": {
       "baseline": [
@@ -3283,32 +3181,11 @@
         420
       ],
       "candidate": [
-        "b44b5a23d6fc6bcd79f19f9506176a017bfb22a7c6eb131827b2e741591644ee",
+        "600c0d62f92d61622596f63ae3a10dc8dbcdc98918a9d3e102fc27564e96b0f9",
         420
       ],
-      "source_commit": "158fde094c51896210fc652aa2b7823a213c70f8",
-      "reason": "#2136 Codex Pass 2 fixes: review-MEDIUM routing, delegated receipt ordering and --passes, unfragmented triage links, --since freshness and exit-status checks #2167 - bundle the updated review contract and its linked monthly rollover procedure."
-    },
-    "lane-create/docs/agents/nit-store-rollover.md": {
-      "baseline": null,
-      "candidate": [
-        "4cdee1fad797c35a766d3c86b948a52a6f41ee5ad43131e10972c2268e3955cb",
-        420
-      ],
-      "source_commit": "158fde094c51896210fc652aa2b7823a213c70f8",
-      "reason": "#2167 - bundle the updated review contract and its linked monthly rollover procedure."
-    },
-    "lane-update/PROVENANCE.md": {
-      "baseline": [
-        "5069c822c00a03fc88a5f98dd73f6b57efd8f949e3236fa37e8662c79ed58336",
-        420
-      ],
-      "candidate": [
-        "e5f0d0b4c7c46de163a41fec4ced97b07d2db8e8a2775fce92ce48dfba4085e5",
-        420
-      ],
-      "source_commit": "158fde094c51896210fc652aa2b7823a213c70f8",
-      "reason": "#2167 - bundle the updated review contract and its linked monthly rollover procedure."
+      "source_commit": "42cb31fa2497bbbdb8025e5a26683550b41fe254",
+      "reason": "#2136 Codex Pass 2 fixes: review-MEDIUM routing, delegated receipt ordering and --passes, unfragmented triage links, --since freshness and exit-status checks #2167 - bundle the updated severity, referee and deferral rules."
     },
     "lane-update/docs/agents/issue-contract.md": {
       "baseline": [
@@ -3316,20 +3193,11 @@
         420
       ],
       "candidate": [
-        "b44b5a23d6fc6bcd79f19f9506176a017bfb22a7c6eb131827b2e741591644ee",
+        "600c0d62f92d61622596f63ae3a10dc8dbcdc98918a9d3e102fc27564e96b0f9",
         420
       ],
-      "source_commit": "158fde094c51896210fc652aa2b7823a213c70f8",
-      "reason": "#2136 Codex Pass 2 fixes: review-MEDIUM routing, delegated receipt ordering and --passes, unfragmented triage links, --since freshness and exit-status checks #2167 - bundle the updated review contract and its linked monthly rollover procedure."
-    },
-    "lane-update/docs/agents/nit-store-rollover.md": {
-      "baseline": null,
-      "candidate": [
-        "4cdee1fad797c35a766d3c86b948a52a6f41ee5ad43131e10972c2268e3955cb",
-        420
-      ],
-      "source_commit": "158fde094c51896210fc652aa2b7823a213c70f8",
-      "reason": "#2167 - bundle the updated review contract and its linked monthly rollover procedure."
+      "source_commit": "42cb31fa2497bbbdb8025e5a26683550b41fe254",
+      "reason": "#2136 Codex Pass 2 fixes: review-MEDIUM routing, delegated receipt ordering and --passes, unfragmented triage links, --since freshness and exit-status checks #2167 - bundle the updated severity, referee and deferral rules."
     },
     "monthly-create/PROVENANCE.md": {
       "baseline": [
@@ -3337,11 +3205,11 @@
         420
       ],
       "candidate": [
-        "b1af3f8d376a0c4b72626e40d5c78af6d2b81e7279dbd0f3c94e035cbf740192",
+        "6c7e4f389b32fb032c500681e40b87f10537086dc1c5c81b6fc393f07c471dd4",
         420
       ],
-      "source_commit": "158fde094c51896210fc652aa2b7823a213c70f8",
-      "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256 #2167 - bundle the updated review contract and its linked monthly rollover procedure."
+      "source_commit": "d2fbe78821c6e3ad48117668ae7c02d9de68d576",
+      "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
     },
     "monthly-create/SKILL.md": {
       "baseline": [
@@ -3361,20 +3229,11 @@
         420
       ],
       "candidate": [
-        "bd9763192947fd431d0c8fdda8ead2669acfbb949e0997b9df422dd1f661e8d2",
+        "30767f88d55ff9cf42c60562b2103764fe1c2f74c789166e876078f88cef731f",
         420
       ],
-      "source_commit": "158fde094c51896210fc652aa2b7823a213c70f8",
-      "reason": "#2136 Codex Pass 2 fixes: review-MEDIUM routing, delegated receipt ordering and --passes, unfragmented triage links, --since freshness and exit-status checks #2167 - bundle the updated review contract and its linked monthly rollover procedure."
-    },
-    "monthly-create/docs/agents/nit-store-rollover.md": {
-      "baseline": null,
-      "candidate": [
-        "4cdee1fad797c35a766d3c86b948a52a6f41ee5ad43131e10972c2268e3955cb",
-        420
-      ],
-      "source_commit": "158fde094c51896210fc652aa2b7823a213c70f8",
-      "reason": "#2167 - bundle the updated review contract and its linked monthly rollover procedure."
+      "source_commit": "42cb31fa2497bbbdb8025e5a26683550b41fe254",
+      "reason": "#2136 Codex Pass 2 fixes: review-MEDIUM routing, delegated receipt ordering and --passes, unfragmented triage links, --since freshness and exit-status checks #2167 - bundle the updated severity, referee and deferral rules."
     },
     "monthly-create/lib/copilot.py": {
       "baseline": null,
