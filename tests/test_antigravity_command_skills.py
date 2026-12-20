@@ -24,7 +24,7 @@ RULED = {
     "codex/ask", "codex/code_review",
     "cpp/init", "cpp/update",
     "flow/auto", "flow/check", "flow/cleanup", "flow/eli5", "flow/finish", "flow/help",
-    "flow/merge", "flow/start", "flow/status", "flow/sync",
+    "flow/merge", "flow/register", "flow/start", "flow/status", "flow/sync", "flow/wave",
     "github/issue-close", "github/issue-create", "github/issue-list", "github/issue-update",
     "github/issue-view", "project/next", "security/quick",
 }
@@ -80,12 +80,11 @@ def test_real_inventory_packages_exactly_the_ruled_set_and_declares_every_other_
     assert set(unavailable) == keys - RULED
     assert all(reason.strip() for reason in unavailable.values())
     # The commands that remain unavailable are each answered, not silently absent.
-    for key in ("flow/register", "flow/wave", "flow/deploy", "flow/doctor", "flow/repair",
+    for key in ("flow/deploy", "flow/doctor", "flow/repair",
                 "cpp/status", "codex/exec", "codex/auto", "codex/status", "codex/help"):
         assert key in unavailable, key
     for key in ("codex/exec", "codex/auto", "codex/status", "codex/help"):
         assert "codex/ask and codex/code_review" in unavailable[key], key
-    assert "#2057" in unavailable["flow/register"]
     assert commands.MAPPINGS == {}  # nothing has been measured yet
 
 
@@ -138,7 +137,7 @@ def test_every_generated_preamble_lists_exactly_the_ruled_skills():
     codex-ask and flow-{auto,start,finish,merge}, while still refusing excluded skills such as codex-exec."""
     expected = {commands.skill_name(k) for k in RULED}
     assert {"codex-ask", "flow-auto", "flow-start", "flow-finish", "flow-merge"} <= expected
-    assert "codex-exec" not in expected and "flow-register" not in expected
+    assert "codex-exec" not in expected and {"flow-register", "flow-wave"} <= expected
     packages = [p for p in build(head()).packages if p.canonical_source.startswith(commands.SOURCE_PREFIX)]
     assert packages
     for package in packages:
@@ -294,8 +293,6 @@ def test_shared_updater_installs_command_skills_and_preserves_a_user_skill(tmp_p
     installed = home / ".gemini/config/skills"
     for key in RULED:
         assert (installed / commands.skill_name(key) / "SKILL.md").is_file(), key
-    assert not (installed / "flow-register").exists()
-    assert not (installed / "flow-wave").exists()
     assert not (installed / "codex-auto").exists()
     assert not (installed / "codex-exec").exists()
     assert neighbour.read_bytes() == b"---\nname: my-own-skill\ndescription: mine\n---\nmine\n"
@@ -404,6 +401,8 @@ def test_retained_description_is_scanned_but_discarded_frontmatter_is_not(tmp_pa
     "flow-start",
     "flow-finish",
     "flow-merge",
+    "flow-register",
+    "flow-wave",
 ])
 def test_the_manifest_digest_covers_the_packaged_command_skill(package_name):
     """#2109 final-head LOW: both installer sides share build_manifest_sha256, so it must itself
@@ -424,15 +423,189 @@ def test_the_manifest_digest_covers_the_packaged_command_skill(package_name):
     assert build_manifest_sha256(built.revision, [*without, edited]) != built.manifest_sha256
 
 
-def test_wave_command_reasons_state_the_measured_capability_and_the_missing_mapping():
-    """#2109 final-head LOW: the unavailable-table reader gets both wave reasons with the #2057
-    measurement and the remaining limitation, not the obsolete 'no measured AGY equivalent'."""
-    table = dict(commands.unavailable_table(commands.command_keys(Snapshot(head()).files)))
-    for key in ("flow/register", "flow/wave"):
-        reason = table[key]
-        assert "#2057 measured AGY messaging and background run_command" in reason, reason
-        assert "no approved AGY mapping" in reason, reason
-        assert "no measured AGY equivalent" not in reason, reason
+def _wave_skills():
+    return {p.name: p.members["SKILL.md"].content.decode() for p in build(head()).packages
+            if p.name in {"flow-register", "flow-wave", "flow-auto"}}
+
+
+def test_generated_wave_skills_cover_both_modes_and_remove_claude_instructions():
+    skills = _wave_skills()
+    assert set(skills) == {"flow-auto", "flow-register", "flow-wave"}
+    auto = skills["flow-auto"].split(_PREAMBLE_LAST_LINE)[1]
+    assert "`flow-wave`" in auto and "`flow-register`" in auto and "--driver agy" in auto
+    assert "`/flow:wave` (not available on AGY)" not in auto
+    for key in ("flow-wave", "flow-register"):
+        body = skills[key].split(_PREAMBLE_LAST_LINE)[1]
+        for token in ("--driver agy", "ANTIGRAVITY_CONVERSATION_ID", "agy:<", "agy-passive",
+                      "run_command", "WaitMsBeforeAsync", "NotificationTimeoutSeconds",
+                      "send_message", 'Recipient: "<conversation-id>"', "/compact", "re-arm",
+                      "lane-check", "GATE: GO #N", "LANE: GRANT", "MERGE: AUTHORIZED #N", "LEDGER",
+                      "flow-wave-lexicon.sh", "--merge-authority", "Step 3"):
+            assert token in body, (key, token)
+        for forbidden in ("run_in_background", "SendMessage", "--consume", "/clear", "ListAgents",
+                          "CLAUDE_PLUGIN_ROOT", "Monitor"):
+            assert forbidden not in body, (key, forbidden)
+    for token in ("flow-wave --subagents", "invoke_subagent", 'TypeName: "self"', 'Workspace: "inherit"',
+                  "flow-start-resolve.sh", "flow-wave-completion.py check", "flow-wave-plan.py"):
+        assert token in skills["flow-wave"]
+
+
+@pytest.mark.parametrize("key", ["flow/register", "flow/wave"])
+def test_wave_bounds_reject_extra_occurrences_descriptions_and_anchor_drift(key):
+    raw = (ROOT / f".claude/commands/{key}.md").read_text()
+    entry = commands.PACKAGED[key]
+    assert not commands.construct_errors(key, raw, entry)
+    hits = commands.detect(raw)
+    assert "background-bash" in hits and "send-message" in hits
+    for kind, line in hits.items():
+        extra = raw.splitlines()[line - 1]
+        assert kind in commands.detect(extra)
+        for body, desc in ((raw + "\n" + extra, ""), (raw.replace(extra, extra + " " + extra, 1), ""),
+                           (raw, extra)):
+            errors = commands.construct_errors(key, body, entry, desc)
+            assert any(f"'{kind}'" in error and "exceeds" in error for error in errors), errors
+
+    from dataclasses import replace
+
+    anchor = "## Arguments"
+    pkg = next(p for p in build(head()).packages if p.name == commands.skill_name(key))
+    member = pkg.members["SKILL.md"]
+    assert raw.count(anchor) == 1
+    for changed in (raw.replace(anchor, "## Parameters"), raw + "\n" + anchor):
+        with pytest.raises(AdapterError, match="anchor"):
+            commands._adapt_agy_package(replace(pkg, members={"SKILL.md": replace(member, content=changed.encode())}))
+
+
+@pytest.mark.skipif(not (shutil.which("bash") and shutil.which("jq") and shutil.which("flock")),
+                    reason="wave helpers need bash, jq and flock")
+def test_generated_wave_shells_register_exchange_rule_and_release(tmp_path):
+    """Run each generated block in a fresh shell, with real helpers and disposable state."""
+    import os
+    import time
+
+    skills = _wave_skills()
+    scripts = tmp_path / "home/.claude/scripts"
+    scripts.parent.mkdir(parents=True)
+    scripts.symlink_to(ROOT / "scripts", target_is_directory=True)
+    main = tmp_path / "consumer"
+    main.mkdir()
+    for path in ("mine.py", "other.py"):
+        (main / path).write_text("initial\n")
+    init_and_commit(main)
+    git(main, "update-ref", "refs/remotes/origin/main", "HEAD")
+    wt = tmp_path / "worker checkout"
+    git(main, "worktree", "add", "-qb", "issue-42-worker", str(wt))
+    root = tmp_path / "wave"
+    env = {k: v for k, v in isolated_git_environment().items() if not k.startswith("FLOW_WAVE_")}
+    env.update(HOME=str(scripts.parent.parent), FLOW_WAVE_REGISTRY_DIR=str(root),
+               FLOW_WAVE_MAILBOX_DIR=str(root), FLOW_WAVE_SOCK_DIR=str(tmp_path / "no-socks"),
+               FLOW_WAVE_AGY_ANCESTOR_PID=str(os.getpid()), CLAUDE_CODE_SESSION_ID="foreign",
+               CLAUDE_PID="9999999", CODEX_THREAD_ID="foreign-thread", WAVE="demo",
+               TARGET_REPO=str(main), ROLE="worker-a", FILES="mine.py", GRANTED="mine.py",
+               ISSUE="42", REVS="1", BASE_REF="origin/main", MERGE_AUTHORITY="orchestrator",
+               BODY_FILE=str(tmp_path / "message file"))
+    message = Path(env["BODY_FILE"])
+
+    def shell(name, *, worker=False, **values):
+        skill = skills["flow-register" if worker else "flow-wave"]
+        blocks = re.findall(r"^```bash\n# AGY: " + re.escape(name) + r"\n(.*?)^```", skill, re.M | re.S)
+        assert len(blocks) == 1, name
+        role = values.get("ROLE", env["ROLE"]) if worker else "orchestrator"
+        child = dict(env, ANTIGRAVITY_CONVERSATION_ID=f"session-{role}")
+        child.update(values)
+        return dict(args=["bash", "-c", blocks[0]], cwd=wt if worker else main, env=child,
+                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+
+    def run(name, *, code=0, **values):
+        proc = subprocess.run(**shell(name, **values), timeout=30)
+        assert proc.returncode == code, (name, proc.stdout, proc.stderr)
+        return proc.stdout
+
+    assert "FLOW_WAVE: policy_set" in run("declare policy")
+    assert "FLOW_WAVE: registered" in run("standby", worker=True)
+    for worker in (False, True):
+        role = "worker-a" if worker else "orchestrator"
+        out = run("register", worker=worker)
+        assert f"FLOW_WAVE_SOCKET=agy:session-{role}\n" in out
+        assert "FLOW_WAVE_DRIVER=agy\n" in out
+        assert f"FLOW_WAVE_AGY_CONVERSATION=session-{role}\n" in out
+        assert "FLOW_WAVE_POLICY_MERGE_AUTHORITY=orchestrator" in out
+    assert "FLOW_WAVE: updated" in run("register", worker=True)
+    assert "FLOW_WAVE_SOCKET=agy:session-orchestrator" in run("look up orchestrator", worker=True)
+    assert "worker-a -> agy:session-worker-a" in run("list")
+    # An empty --files is an explicit reset. Refuse before handing it to the registry.
+    empty_lane = shell("register", worker=True, FILES="")
+    assert empty_lane["env"]["FILES"] == ""
+    refused = subprocess.run(**empty_lane, timeout=10)
+    assert refused.returncode != 0 and "FILES" in refused.stderr and not refused.stdout
+    assert "FLOW_WAVE: refused" in run("register", worker=True, ANTIGRAVITY_CONVERSATION_ID="other", code=1)
+    assert "FLOW_WAVE: verified" in run("verify peer", OBSERVED_ADDRESS="agy:session-worker-a")
+    (wt / "mine.py").write_text("changed\n")
+    assert "FLOW_WAVE_LANE_CHECK=ok" in run("check lane", worker=True)
+    assert "FLOW_WAVE_LANE_CHECK=ungranted" in run("check lane", worker=True, GRANTED="other.py", code=1)
+    (wt / "other.py").write_text("outside lane\n")
+    assert b"other.py" in git(wt, "diff", "--name-only")
+    assert "FLOW_WAVE_LANE_CHECK=extra" in run("check lane", worker=True, code=1)
+
+    # First wake with an assignment, then re-arm and wake with the reviewed gate.
+    for rev, body in enumerate(("LANE: GRANT worker-a mine.py", "GATE: GO #42",
+                                "MERGE: AUTHORIZED #42 when ci/woodpecker/pr/woodpecker reports success"), 1):
+        if rev == 2:
+            message.write_text("Step 3 ELI5 request #42: change mine.py\n")
+            assert "FLOW_MAILBOX: sent" in run("send", worker=True)
+            assert "Step 3 ELI5 request" in run("watch")
+            assert "Step 3 ELI5 request" in run("read")
+            assert "FLOW_MAILBOX: acked" in run("ack")
+        message.write_text(body + "\n")
+        assert "FLOW_LEXICON_TRANSITIONS=1" in run("validate")
+        if rev == 2:
+            assert "FLOW_LEXICON: recorded" in run("record verdict")
+        watch = shell("watch", worker=True)
+        assert "--peek" in watch["args"][2]
+        bad = [*watch["args"][:2], watch["args"][2].replace("--peek", "--consume")]
+        refused = subprocess.run(**{**watch, "args": bad}, timeout=10)
+        assert refused.returncode == 11 and "FLOW_MAILBOX: refused" in refused.stdout
+        heartbeat = root / "demo/.watch-worker-a"
+        heartbeat.unlink(missing_ok=True)
+        with subprocess.Popen(**watch) as listener:
+            try:
+                until = time.monotonic() + 10
+                while not heartbeat.exists() and time.monotonic() < until:
+                    time.sleep(0.05)
+                assert listener.poll() is None and heartbeat.exists()
+                assert "FLOW_MAILBOX_NOTIFY=agy-passive" in run("send")
+                out, err = listener.communicate(timeout=15)
+                assert listener.returncode == 0 and body in out, (out, err)
+                assert "FLOW_MAILBOX_ACKED=-" in out
+            finally:
+                if listener.poll() is None:
+                    listener.kill()
+        for _ in range(2):
+            assert body in run("read", worker=True)
+        assert "FLOW_MAILBOX: acked" in run("ack", worker=True, REVS=str(rev))
+        assert body not in run("read", worker=True)
+
+    message.write_text("MERGE: AUTHORIZED #42 when green\n")
+    assert "FLOW_LEXICON: invalid" in run("validate", code=1)
+    message.write_text("LEDGER\ndelivered: mine.py\nin-scope: tests\nresidual: none\n")
+    assert "FLOW_LEXICON_TRANSITIONS=1" in run("validate", worker=True)
+    assert "FLOW_WAVE_DRIVER=agy" in run("register", worker=True, ROLE="worker-b", FILES="other.py")
+    # Put the same revision number in both inboxes. Confirming worker-a's
+    # report must leave worker-b's report at that exact revision unread.
+    assert "FLOW_MAILBOX: sent" in run("send", worker=True, ROLE="worker-b")
+    for role in ("worker-a", "worker-b"):
+        assert "FLOW_MAILBOX: sent" in run("send", worker=True, ROLE=role)
+    assert "LEDGER" in run("watch")
+    assert "LEDGER" in run("read")
+    assert "FLOW_MAILBOX: acked" in run("ack", REVS="2")
+    assert "LEDGER" not in run("read")
+    assert "LEDGER" in run("read", ROLE="worker-b")
+    assert "FLOW_MAILBOX: acked" in run("ack", ROLE="worker-b")
+    assert "LEDGER" in run("read", ROLE="worker-b")
+    assert "FLOW_MAILBOX: acked" in run("ack", ROLE="worker-b", REVS="2")
+    assert "FLOW_MAILBOX: empty" in run("read", ROLE="worker-b")
+    assert "FLOW_WAVE: released" in run("release", worker=True)
+    assert "FLOW_WAVE_FILES=other.py\n" in run("register", worker=True, FILES="other.py")
 
 
 def test_promoted_commands_enforce_occurrence_bounds_in_production_and_reject_mixed_retired_statements(tmp_path):
@@ -1778,7 +1951,7 @@ def test_flow_finish_host_preflight_and_fallback_security_gate_isolate_cpp_runti
 def test_setup_doc_package_and_member_counts_match_real_build_and_deferred_mcp_upgrade_semantics(tmp_path):
     """#2109 Pass 1 M3/L4 + Pass 2 M5: docs/ANTIGRAVITY_SETUP.md matches real build counts and a
     genuine 36-package prior-revision installation (with 18-command preambles) preserves all installed
-    bytes and ownership.json while reporting examined_members=50 against expected_members=55 on deferred MCP."""
+    bytes and ownership.json while reporting examined_members=50 against expected_members=57 on deferred MCP."""
     import hashlib
     import json
     import sys
@@ -1801,7 +1974,7 @@ def test_setup_doc_package_and_member_counts_match_real_build_and_deferred_mcp_u
     assert "prior installed member count" in setup_text and f"expected_members={total_members}" in setup_text
 
     # Build a clean disposable repository at prior_rev first, install the genuine 36-package pre-#2109
-    # inventory at prior_rev into home2, then advance clean to cur_rev (41 packages, 55 members).
+    # inventory at prior_rev into home2, then advance clean to cur_rev (43 packages, 57 members).
     clean = tmp_path / "source"
     clean.mkdir()
     archive = subprocess.run(
@@ -1811,11 +1984,12 @@ def test_setup_doc_package_and_member_counts_match_real_build_and_deferred_mcp_u
     init_and_commit(clean, "prior")
     prior_rev = Revision(git(clean, "rev-parse", "HEAD").decode().strip(), clean)
 
-    promoted_5 = {"codex/ask", "flow/auto", "flow/finish", "flow/merge", "flow/start"}
-    prior_packaged = {k: v for k, v in commands.PACKAGED.items() if k not in promoted_5}
+    later_commands = {"codex/ask", "flow/auto", "flow/finish", "flow/merge", "flow/start",
+                      "flow/register", "flow/wave"}
+    prior_packaged = {k: v for k, v in commands.PACKAGED.items() if k not in later_commands}
     prior_unavailable = {
         **commands.UNAVAILABLE,
-        **{k: Unavailable("pre-#2109 fixture") for k in promoted_5},
+        **{k: Unavailable("pre-#2109 fixture") for k in later_commands},
     }
 
     class PriorAntigravityAdapter(AntigravityAdapter):
@@ -1851,7 +2025,7 @@ def test_setup_doc_package_and_member_counts_match_real_build_and_deferred_mcp_u
         "CPP_DEFER_SURFACES": "~/.gemini/config/mcp_config.json",
     }
 
-    # 1. Verify current 41-package install with MCP deferred examines 55/55.
+    # 1. Verify current 43-package install with MCP deferred examines 57/57.
     cur_adapter = AntigravityAdapter(home, selected=True)
     assert cur_adapter.mcp_merge().exit_code == 0
     assert refresh(cur_adapter, Request(cur_rev, selected=True)).exit_code == 0
@@ -1866,10 +2040,10 @@ def test_setup_doc_package_and_member_counts_match_real_build_and_deferred_mcp_u
     assert cur_proc.returncode == 1, cur_proc.stdout + cur_proc.stderr
     cur_row = next(r for r in json.loads(cur_proc.stdout)["results"] if r["harness"] == "antigravity")
     assert cur_row["action"] == "refused"
-    assert cur_row["after"]["expected_members"] == total_members == 55
-    assert cur_row["after"]["examined_members"] == 55
+    assert cur_row["after"]["expected_members"] == total_members == 57
+    assert cur_row["after"]["examined_members"] == 57
 
-    # 2. Verify deferred-MCP upgrade on home2 examines 50/55 and preserves prior installed bytes + ledger.
+    # 2. Verify deferred-MCP upgrade on home2 examines 50/57 and preserves prior installed bytes + ledger.
     skills2 = home2 / ".gemini/config/skills"
     assert "`codex-ask`" not in (skills2 / "flow-status/SKILL.md").read_text(encoding="utf-8")
 
@@ -1892,7 +2066,7 @@ def test_setup_doc_package_and_member_counts_match_real_build_and_deferred_mcp_u
     assert upg_proc.returncode == 1, upg_proc.stdout + upg_proc.stderr
     upg_row = next(r for r in json.loads(upg_proc.stdout)["results"] if r["harness"] == "antigravity")
     assert upg_row["action"] == "refused"
-    assert upg_row["after"]["expected_members"] == total_members == 55
+    assert upg_row["after"]["expected_members"] == total_members == 57
     assert upg_row["after"]["examined_members"] == 50
     assert snapshot_tree(skills2) == before_tree, "deferred MCP refusal must preserve prior installed bytes and ledger"
 
