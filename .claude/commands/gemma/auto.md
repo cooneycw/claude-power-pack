@@ -1089,15 +1089,11 @@ Step 5/8: Review Complete
 
 Gemma Diff Review:
   Files changed: 3
-  Correctness: PASS - all acceptance criteria addressed
-  Conventions: PASS - matches existing code style
-  Security: PASS - no vulnerabilities detected
-  Completeness: PASS - tests included
-
-Issues found: 0
-
-Proceeding to quality gates...
+  Correctness, conventions, security, completeness: PASS
 ```
+
+From Pass 2, get one read-only referee opinion on contested CRITICAL/HIGH
+before editing or re-prompting.
 
 If review finds CRITICAL issues that a re-prompt cannot fix (fundamentally
 wrong approach), STOP and report. Offer to re-prompt Gemma, escalate to

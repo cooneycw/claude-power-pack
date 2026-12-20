@@ -5,7 +5,7 @@ allowed-tools: Bash(python3 ~/.claude/scripts/agy-run.py:*), Bash(python3 ~/.cla
 
 # Antigravity Auto: Full Issue Lifecycle
 
-Drive `/flow:auto` with Antigravity (`agy`): worktree, plan record, non-skippable approval gate, implementation, counter-model `schema: 5` receipt, quality gates, PR, and closeout. Precondition: git repo + open GitHub `ISSUE` (use `/agy:exec` otherwise).
+Drive `/flow:auto` with Antigravity in a git repo with an open GitHub `ISSUE` (use `/agy:exec` otherwise).
 
 ## Capability Contract
 
@@ -84,6 +84,9 @@ enrolment check fails:
        --before "$RT_DIR/before.json" --scope full --network unverified \
        --output "$RT_DIR/after.json" || exit $?
    ```
+   Apply [Review triage and deferral](../../../docs/agents/issue-contract.md).
+   From Pass 2, get one read-only referee opinion on contested CRITICAL/HIGH
+   before editing or re-prompting.
 4. **Write, validate, check enrolment, and commit ONLY the newly generated `schema: 5` receipt (fresh shell):**
    ```bash
    GIT_DIR="$(git rev-parse --git-dir)" || exit 1

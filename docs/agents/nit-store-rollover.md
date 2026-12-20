@@ -17,9 +17,20 @@ so a rollover needs no code change and no document edit.
    - `fixed by #N` - a merged change already resolved it. Cite the change.
    - `obsolete` - the thing it describes no longer exists. Say what removed it.
    - `declined` - true, and not worth doing. Say why in one line.
-   A finding of medium severity or higher, or any live correctness, security or
-   data-loss problem, is always `filed`.
-2. **Have the owner read the disposition list** before anything is closed.
+
+   Always file CRITICAL/HIGH findings and any live correctness, security or
+   data-loss defect (`filed` regardless of severity).
+
+   For any other deferred out-of-scope MEDIUM with one abnormal precondition,
+   apply
+   [proportional prevention](issue-contract.md#supported-scope-and-proportional-prevention).
+   Mark a non-recurring, low-value finding `declined` with a one-line reason.
+   Otherwise check for duplicates and bundle related findings into at most
+   one issue per file or subsystem. Record the same `filed #N` for each.
+2. **Have the owner read every disposition** before anything is closed,
+   including each declined MEDIUM and its rationale. If the owner identifies
+   recurrence or material harm, reverse the decline and include the finding
+   in the bundle before closing (ADR 0009).
 3. **Close the old store**, with a comment linking the disposition list.
 4. **Open the successor immediately after**, titled exactly `Nit Store`, with
    the `evergreen` label and a body linking its predecessor.

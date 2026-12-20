@@ -662,8 +662,7 @@ is written voids it. Pick up a moved base with `git merge`.
    **Then probe the reviewer (issue #1015).** A review is skipped only when
    codex cannot run, or when the APPROVED plan is Tier 1, documentation-only,
    and says "review skipped" (owner ruling, #1850): record `skipped` with
-   reason `tier-1-docs-only` (1d). The tier claim is the approver's, through
-   that plan; nothing else checks it:
+   reason `tier-1-docs-only` (1d). The approver determines tier.
 
    ```bash
    BASE="origin/${DEFAULT_BRANCH:-main}"
@@ -696,7 +695,7 @@ is written voids it. Pick up a moved base with `git merge`.
    ~/.claude/scripts/codex-review-run.sh --base origin/<default-branch> --context "issue #42: <title>" --transcript /path/to/transcript.md
    ```
 
-   **1c. Read the transcript's verdict before believing it.** Any verdict:
+   **1c. Parse the verdict.** Any verdict:
    an injection, traversal or cross-principal-write change also needs a second
    reviewer (agy or pr-steward):
 
@@ -707,8 +706,9 @@ is written voids it. Pick up a moved base with `git merge`.
    - `COUNTER_MODEL_REVIEW: findings` - weigh frequency and severity in
      supported use ([proportionality](../../../docs/agents/issue-contract.md)),
      then triage under
-     [Review triage and deferral](../../../docs/agents/issue-contract.md)
-     (accepted fixes follow Step 4).
+     [Review triage and deferral](../../../docs/agents/issue-contract.md).
+     From Pass 2, get one read-only referee opinion on contested CRITICAL/HIGH
+     before editing (accepted fixes follow Step 4).
      Stop after Pass 2 when zero CRITICAL/HIGH remain. Merge evidence is the
      receipt-binding final pass; never receipt unreviewed commits or false counts.
    - `COUNTER_MODEL_REVIEW: clean` - record `ran`, keeping earlier passes' counts,
