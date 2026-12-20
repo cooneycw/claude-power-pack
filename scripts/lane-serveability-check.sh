@@ -527,7 +527,7 @@ fi
 # server; it does not reconfigure it. Omitting the field inherits whatever the
 # operator configured, which is the only correct answer here.
 REQUEST=$(printf '{"model":%s,"prompt":"hi","stream":false,"think":false,"options":{"num_predict":1}}' \
-    "$(printf '%s' "$MODEL" | python3 -c 'import json,sys; print(json.dumps(sys.stdin.read()))' 2>/dev/null || printf '"%s"' "$MODEL")")
+    "$(printf '%s' "$MODEL" | python3 -I -c 'import json,sys; print(json.dumps(sys.stdin.read()))' 2>/dev/null || printf '"%s"' "$MODEL")")
 
 BODY_FILE=$(mktemp -t lane-serve-XXXXXX.json)
 # CHAINED, NOT REPLACED (issue #1031): a bare `trap ... EXIT` here would
@@ -557,7 +557,7 @@ ELAPSED="${METRICS##* }"
 # the hosts least likely to have one.
 extract_error() {
     if command -v python3 >/dev/null 2>&1; then
-        python3 -c '
+        python3 -I -c '
 import json, sys
 try:
     with open(sys.argv[1]) as fh:
@@ -581,7 +581,7 @@ served() {
     # in some paths, and an empty body is not a generated token either. Require
     # the positive artifact - a `response` field - and the absence of an error.
     if command -v python3 >/dev/null 2>&1; then
-        python3 -c '
+        python3 -I -c '
 import json, sys
 try:
     with open(sys.argv[1]) as fh:

@@ -47,11 +47,14 @@ archive failures and blob mismatches produce UNKNOWN with exit 1. Unrelated
 repository symlinks are never followed. Malformed JSON retains the existing
 partial-observation accounting. No receipt filename-date filter is applied.
 
-It uses `recorded_at` dates, preserving independent branches and
-implementer sessions. Cumulative snapshots are reduced to the latest only
-when branch and runtime session identity match. Repeated receipts without
-enough identity evidence are excluded from the known totals and explicitly
-reported as ambiguous/UNKNOWN. The committed real #1691 receipt pair proves
+It uses `recorded_at` dates, preserving independent branches and runs.
+Cumulative snapshots are reduced to the latest on a branch when `run_id`
+matches (combining retries across implementer sessions for one orchestration
+run), or for legacy receipts without `run_id` when branch and runtime session
+identity match. Malformed `run_id` values or repeated receipts without enough
+identity evidence are excluded per branch from the known totals and explicitly
+reported as ambiguous/UNKNOWN, while independently valid sibling branches of
+the same issue remain included. The committed real #1691 receipt pair proves
 that different branches contribute five accepted findings and three passes,
 rather than discarding the earlier run.
 

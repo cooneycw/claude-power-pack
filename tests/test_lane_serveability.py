@@ -717,14 +717,18 @@ def test_preflight_probes_the_lane_model_and_endpoint(lane):
     """Probing some other model would prove nothing about this lane."""
     doc, endpoint_var, _ = LANES[lane]
     text = doc.read_text()
-    invocation = next(
+    invocations = [
         line for line in text.splitlines()
         if "lane-serveability-check.sh" in line and "--endpoint" in line
-    )
-    assert f"${endpoint_var}" in invocation, f"must probe ${endpoint_var}"
-    assert "--model" in invocation and "_MODEL" in invocation, (
-        "must probe the lane's own configured model, not a hardcoded name"
-    )
+    ]
+    assert invocations, f"missing lane-serveability-check.sh --endpoint invocation in {doc}"
+    for invocation in invocations:
+        assert (
+            f"${endpoint_var}" in invocation or f"${{{endpoint_var}:" in invocation
+        ), f"must probe ${endpoint_var} (with optional default fallback)"
+        assert "--model" in invocation and f"{lane.upper()}_MODEL" in invocation, (
+            "must probe the lane's own configured model, not a hardcoded name"
+        )
 
 
 # --------------------------------------------------------------------------

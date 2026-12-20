@@ -494,10 +494,9 @@ def stage(target, *, stream):
 
 
 def capture(path, resources):
-    pending, mode = stage(Path(path), stream=True)
-    file = resources.enter_context(pending.open("xb"))
-    if mode is not None:
-        os.fchmod(file.fileno(), stat.S_IMODE(mode))
+    pending, _mode = stage(Path(path), stream=True)
+    file = resources.enter_context(pending.open("x+b"))
+    os.fchmod(file.fileno(), 0o600)
     return file
 
 
@@ -567,6 +566,34 @@ with ExitStack() as resources:
         mask_active = False
         signal.pthread_sigmask(signal.SIG_SETMASK, previous_mask)
         status = child.wait()
+        operation = "snapshot the implementation output stream into the git directory"
+        snap_dir = Path(worktree_lock).parent.resolve()
+        snap_target = snap_dir / ("delegated-step4-exec.jsonl" if base_path else "delegated-retry-exec.jsonl")
+        snap_stderr_target = snap_dir / f"{snap_target.name}.stderr"
+
+        def write_private_snapshot(target_path, source_stream):
+            try:
+                st = target_path.lstat()
+            except FileNotFoundError:
+                st = None
+            if st is not None and not stat.S_ISREG(st.st_mode):
+                raise OSError(f"unsafe delegated snapshot target: {target_path}")
+            tmp_path = snap_dir / (f".{target_path.name}.tmp-" + secrets.token_hex(8))
+            tmp_fd = os.open(tmp_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
+            try:
+                os.fchmod(tmp_fd, 0o600)
+                with os.fdopen(tmp_fd, "wb") as snap_fh:
+                    if source_stream is not None:
+                        source_stream.flush()
+                        source_stream.seek(0)
+                        shutil.copyfileobj(source_stream, snap_fh)
+                os.replace(tmp_path, target_path)
+            except BaseException:
+                tmp_path.unlink(missing_ok=True)
+                raise
+
+        write_private_snapshot(snap_target, standard_output)
+        write_private_snapshot(snap_stderr_target, standard_error if standard_error is not standard_output else None)
         Path(result).write_text(f"{status if status >= 0 else 128 - status}\n", encoding="utf-8")
     except (OSError, subprocess.SubprocessError):
         sys.exit(f"STOP: could not {operation}")

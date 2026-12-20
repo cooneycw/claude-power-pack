@@ -240,7 +240,9 @@ def auto_run(tmp_path: Path):
         '-c "import cpp_offline_fixture; print(cpp_offline_fixture.MARKER)" > uv-out 2> uv-err\n'
         '  echo "$?" > uv-rc\n'
         'fi\n'
-        'if [ -n "$STUB_JSONL" ]; then cat "$STUB_JSONL"; else echo jsonl-output; echo error-output >&2; fi\n'
+        'if [ -n "$STUB_JSONL" ]; then cat "$STUB_JSONL"; else echo jsonl-output; fi\n'
+        'if [ -n "$STUB_STDERR" ]; then cat "$STUB_STDERR" >&2; '
+        'elif [ -z "$STUB_JSONL" ]; then echo error-output >&2; fi\n'
         'if [ "$STUB_BLOCK" = 1 ]; then\n'
         '  echo "$$" > ../fixture-child-pid\n'
         '  mv ../child-home-observed.json ../child-home-ready\n'
@@ -264,11 +266,12 @@ def auto_run(tmp_path: Path):
     retry = Path(f"/tmp/codex-fix-{issue}-1.jsonl")
 
     def invoke(*extra: str, mode: str | None = None, guard_rc: int = 0, child_rc: int = 0,
-               jsonl: str = "", overrides: dict[str, str] | None = None, exercise_transport: bool = False,
-               exercise_offline_uv: bool = False, observe_private_home: bool = False, block: bool = False,
-               stdin: int | None = None):
+               jsonl: str = "", stderr_file: str = "", overrides: dict[str, str] | None = None,
+               exercise_transport: bool = False, exercise_offline_uv: bool = False,
+               observe_private_home: bool = False, block: bool = False, stdin: int | None = None):
         (bin_dir / "auto-stub-config").write_text(
             f"STUB_CHILD_RC={child_rc}\nSTUB_JSONL={shlex.quote(jsonl)}\n"
+            f"STUB_STDERR={shlex.quote(stderr_file)}\n"
             f"STUB_TRANSPORT={int(exercise_transport)}\nSTUB_OFFLINE_UV={int(exercise_offline_uv)}\n"
             f"STUB_OBSERVE_PRIVATE_HOME={int(observe_private_home)}\nSTUB_BLOCK={int(block)}\n",
             encoding="utf-8",
@@ -285,7 +288,7 @@ def auto_run(tmp_path: Path):
                               capture_output=True, text=True, timeout=10)
 
     yield checkout, head, initial, retry, invoke
-    for path in (initial, retry, retry.with_suffix(".jsonl.stderr")):
+    for path in (initial, initial.with_suffix(".jsonl.stderr"), retry, retry.with_suffix(".jsonl.stderr")):
         path.unlink(missing_ok=True)
     for path in (initial, retry):
         path.with_name(f".{path.name}.launch.lock").unlink(missing_ok=True)
@@ -613,7 +616,7 @@ def test_output_refusal_preserves_the_old_base_and_capture(auto_run, retry: bool
                     "commit", "--allow-empty", "-qm", "candidate"], cwd=checkout, check=True)
     (checkout / "trace").unlink()
     selected = retry_log if retry else initial
-    stderr = retry_log.with_suffix(".jsonl.stderr") if retry else selected
+    stderr = selected.with_suffix(".jsonl.stderr")
     if obstacle == "read-only-parent":
         parent = checkout.parent / "captures"
         parent.mkdir()
@@ -1012,7 +1015,8 @@ def test_implementation_starts_with_a_filtered_child_codex_home(auto_run, config
     proc = invoke(*(("1",) if retry else ()), child_rc=child_rc, observe_private_home=True)
     assert proc.returncode == 0, proc.stdout + proc.stderr
     log = retry_log if retry else initial
-    assert proc.stdout.splitlines()[-1] == f"codex exited {child_rc}; output: {log}"
+    snap = checkout / ".git" / ("delegated-retry-exec.jsonl" if retry else "delegated-step4-exec.jsonl")
+    assert proc.stdout.splitlines()[-1] == f"codex exited {child_rc}; output: {snap}; stderr: {snap}.stderr"
     expected = {"model": "gpt-5.2", "model_reasoning_effort": "medium"}
     assert_private_codex_home(checkout, source, expected if config == PLANTED_CODEX_CONFIG else {})
     assert REFRESH_CANARY not in proc.stdout + proc.stderr + log.read_text(encoding="utf-8")
@@ -1232,16 +1236,21 @@ def test_accepted_values_apply_to_initial_and_retry(auto_run, value: str | None,
     checkout, head, initial, retry, invoke = auto_run
     snapshot = checkout / ".git/delegated-pre-exec-head"
     assert not snapshot.exists()
-    for args, log in [((), initial), (("1",), retry)]:
+    for args, log, snap_name in [
+        ((), initial, "delegated-step4-exec.jsonl"),
+        (("1",), retry, "delegated-retry-exec.jsonl"),
+    ]:
         proc = invoke(*args, mode=value, child_rc=37)
         assert proc.returncode == 0, proc.stdout + proc.stderr
         _check_child_argv(checkout, expected)
         assert (checkout / "trace").read_text(encoding="utf-8").splitlines() == ["child", "guard"]
-        assert proc.stdout.splitlines()[-1] == f"codex exited 37; output: {log}"
+        snap = checkout / ".git" / snap_name
+        assert proc.stdout.splitlines()[-1] == f"codex exited 37; output: {snap}; stderr: {snap}.stderr"
         assert proc.stderr.splitlines()[-1] == "CODEX_AUTO_EXIT=0"
         assert snapshot.read_text(encoding="utf-8").strip() == head
         assert "jsonl-output" in log.read_text(encoding="utf-8")
-    assert initial.read_text(encoding="utf-8") == "jsonl-output\nerror-output\n"
+    assert initial.read_text(encoding="utf-8") == "jsonl-output\n"
+    assert initial.with_suffix(".jsonl.stderr").read_text(encoding="utf-8") == "error-output\n"
     assert retry.read_text(encoding="utf-8") == "jsonl-output\n"
     assert retry.with_suffix(".jsonl.stderr").read_text(encoding="utf-8") == "error-output\n"
 
@@ -1256,11 +1265,13 @@ def test_runner_reports_the_exit_on_its_own_line_after_unterminated_child_output
     child_output.write_bytes(b'{"message":"fixture"}')
     proc = invoke(*(("1",) if retry else ()), jsonl=str(child_output), child_rc=37)
     selected = retry_log if retry else initial
+    snap = checkout / ".git" / ("delegated-retry-exec.jsonl" if retry else "delegated-step4-exec.jsonl")
     assert proc.returncode == 0, proc.stdout + proc.stderr
     child_tail, status = proc.stdout.splitlines()[-2:]
     assert child_tail.endswith('{"message":"fixture"}')
-    assert status == f"codex exited 37; output: {selected}"
+    assert status == f"codex exited 37; output: {snap}; stderr: {snap}.stderr"
     assert selected.read_bytes() == child_output.read_bytes()
+    assert snap.read_bytes() == child_output.read_bytes()
 
 
 @requires_git
@@ -1352,22 +1363,46 @@ def test_guard_verdict_controls_status_and_tail(auto_run, status: int, expected:
 
 @requires_git
 @pytest.mark.skipif(shutil.which("python3") is None, reason="the payload checker uses python3")
-@pytest.mark.parametrize(("child_exit", "expected"), [(0, "success"), (37, "failure")])
-def test_real_payload_checker_consumes_the_runner_report(auto_run, child_exit: int, expected: str) -> None:
-    _, _, initial, _, invoke = auto_run
+@pytest.mark.parametrize(
+    ("child_exit", "stderr_text", "expected"),
+    [
+        (0, "error-output\n", "success"),
+        (37, "error-output\n", "failure"),
+        (0, "[API Error: 503 Service Unavailable]\n", "failure"),
+    ],
+)
+def test_real_payload_checker_consumes_the_runner_report(
+    auto_run, child_exit: int, stderr_text: str, expected: str
+) -> None:
+    checkout, _, initial, _, invoke = auto_run
     fixture = ROOT / "tests/fixtures/delegated_runs/codex-complete.jsonl"
-    proc = invoke(child_rc=child_exit, jsonl=str(fixture))
+    stderr_fixture = checkout.parent / "child-stderr.txt"
+    stderr_fixture.write_text(stderr_text, encoding="utf-8")
+    proc = invoke(child_rc=child_exit, jsonl=str(fixture), stderr_file=str(stderr_fixture))
     assert proc.returncode == 0, proc.stdout + proc.stderr
     assert initial.read_bytes() == fixture.read_bytes()
-    match = re.fullmatch(r"codex exited (\d+); output: (.+)", proc.stdout.splitlines()[-1])
+    match = re.fullmatch(r"codex exited (\d+); output: (.+); stderr: (.+)", proc.stdout.splitlines()[-1])
     assert match is not None
-    rc, reported_path = match.groups()
+    rc, reported_path, reported_stderr = match.groups()
+    assert Path(reported_path).parent == (checkout / ".git").resolve()
+    assert Path(reported_stderr) == Path(f"{reported_path}.stderr")
     checked = subprocess.run(
-        [str(ROOT / "scripts/delegated-run-check.sh"), reported_path, rc, "--lane", "codex", "--expect-tools"],
+        [
+            str(ROOT / "scripts/delegated-run-check.sh"),
+            reported_path,
+            rc,
+            "--lane",
+            "codex",
+            "--expect-tools",
+            "--stderr",
+            reported_stderr,
+        ],
         capture_output=True, text=True, timeout=10,
     )
     assert checked.returncode == (0 if expected == "success" else 1), checked.stdout + checked.stderr
     assert f"DELEGATED_RUN_STATUS: {expected}" in checked.stdout
+    if "[API Error" in stderr_text:
+        assert "DELEGATED_RUN_SIGNAL: api-error" in checked.stdout
 
 
 def test_codex_repair_bundle_carries_the_runner_and_its_guard(tmp_path: Path) -> None:

@@ -1,7 +1,7 @@
 # Review yield and fix provenance: 2026-11-11..2026-11-20
 
 Observation only; missing provenance is not proof of an escaped defect.
-Independent runs are summed; cumulative updates require matching branch and implementer session evidence.
+Independent runs are summed; cumulative updates require matching branch and run ID (or legacy implementer session evidence).
 
 ## cooneycw/example
 
