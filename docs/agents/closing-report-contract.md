@@ -12,6 +12,8 @@ Every command that ENDS a run emits a closing report against this contract:
 | `.claude/commands/codex/auto.md` | a lifecycle delegated to Codex |
 | `.claude/commands/qwen/auto.md` | a lifecycle delegated to local Qwen |
 | `.claude/commands/gemma/auto.md` | a lifecycle delegated to local Gemma |
+| `.claude/commands/copilot/auto.md` | a lifecycle delegated to Copilot |
+| `.claude/commands/agy/auto.md` | a lifecycle driven by Antigravity |
 | `.claude/commands/flow/finish.md` | a run that ends at the PR |
 | `.claude/commands/flow/merge.md` | a run that ends at the merge |
 
@@ -151,6 +153,85 @@ fine; a fix that says nothing about its origin is unresolved on this point.
 
 **One defect, one origin.** A second report of the same underlying defect
 points at the first and carries no origin line of its own.
+
+### Fix PR capture
+
+Before creating or updating a PR, check for a conventional fix title
+(`fix:`, `fix!:`, or scoped forms such as `fix(ui):` and `fix(ui)!:`) or a closing
+issue labelled `bug` or `defect`. Confirm the work fixes a defect. Correct a misclassified
+title where authorized, flag a wrong label, and never invent answers.
+The monthly report selects conventional fix titles only.
+
+For a fix, write the two lines above in the PR body and Evidence. Preserve
+existing PR content. Use a private temporary file outside the checkout for
+the complete body (`BODY`) and pass `--body-file "$BODY"` in place of the
+inline body. For new and existing PRs, read the published body back into
+a fresh file, preserving its exact text (`gh pr view` with
+`--json body --template '{{.body}}'`). Check it against the intended
+answers before making that file `BODY`. Append `--provenance-file "$BODY"`
+to the normal `flow-plan-record.py finish` invocation.
+Only `FLOW_PROVENANCE: valid` confirms spelling. Correct invalid input and
+recheck the published revision. Report missing, invalid or unknown evidence
+without blocking delivery or relaxing any other finish check. Standalone
+finish without a plan can compare both values directly with the lists above.
+Disclose that manual check. Never publish unverified answers.
+
+The report reads the closing issue's body and comments. After validation,
+the parent running the flow posts just the pair once, with authorization
+to comment. Set `REPO` (owner/name), `PR` and `ISSUE` (numbers) from the
+run and use the same validated `BODY`. Keep that file unchanged. Skip
+ambiguous attribution, including multiple defects. Report any read,
+conflict or write failure as unresolved.
+Recheck before retrying. Leave historical PRs and issues alone.
+
+```bash
+python3 - "$REPO" "$PR" "$ISSUE" "$BODY" <<'PY'
+import json
+import pathlib
+import re
+import subprocess
+import sys
+
+repo, pr, issue, path = sys.argv[1:]
+
+def read(*args):
+    return json.loads(subprocess.check_output(["gh", *args]))
+
+def fields(text):
+    text = text.replace("\r\n", "\n").replace("\r", "\n")
+    return [set(re.findall(rf"^{label}:[ \t]*([^\n]*)", text, re.M))
+            for label in ("Origin", "Missed because")]
+
+published = read("pr", "view", pr, "--repo", repo, "--json", "body,closingIssuesReferences")
+body = pathlib.Path(path).read_text(encoding="utf-8")
+if published["body"].replace("\r\n", "\n") != body:
+    sys.exit("PR changed - revalidate the published body")
+refs = published["closingIssuesReferences"]
+if len(refs) != 1:
+    sys.exit("Need exactly one closing issue")
+target = refs[0]["repository"]
+if str(refs[0]["number"]) != issue or f'{target["owner"]["login"]}/{target["name"]}' != repo:
+    sys.exit("Closing issue differs from this run")
+pair = fields(body)
+if any(len(values) != 1 or "" in values for values in pair):
+    sys.exit("Missing or conflicting fix answers")
+endpoint = f"repos/{repo}/issues/{issue}"
+existing = read("api", endpoint)["body"]
+pages = read("api", "--paginate", "--slurp", endpoint + "/comments")
+if not isinstance(pages, list) or not pages or not all(isinstance(page, list) for page in pages):
+    sys.exit("Issue comments unavailable")
+comments = [row["body"] for page in pages for row in page]
+seen = fields("\n".join(["" if existing is None else existing, *comments]))
+if seen == pair:
+    print("Fix answers already recorded")
+elif any(old - new for old, new in zip(seen, pair)):
+    sys.exit("Conflicting issue evidence - leave it intact")
+else:
+    origin, missed = (next(iter(values)) for values in pair)
+    subprocess.run(["gh", "issue", "comment", issue, "--repo", repo, "--body-file", "-"],
+                   input=f"Origin: {origin}\nMissed because: {missed}\n", text=True, check=True)
+PY
+```
 
 ### Reading them back
 

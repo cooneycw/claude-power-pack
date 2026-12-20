@@ -996,13 +996,15 @@ diffs.
    git push -u origin "$BRANCH"
    ```
 
+Follow [Fix PR capture](../../../docs/agents/closing-report-contract.md).
+
 3. **Create PR** if no PR exists:
    ```bash
    gh pr create --title "type(scope): Description (${ISSUE_REF})" --body "..."
    ```
    - PR body includes:
      - Summary of changes
-     - Note that implementation was delegated via `copilot-run.py exec`
+     - Implementation delegated via `copilot-run.py exec`
      - Claude Code review findings
      - Test plan
      - `${ISSUE_REF}` - the selected reference, non-closing unless the

@@ -438,7 +438,7 @@ EXISTING_PR=$(gh pr list --head "$BRANCH" --json number,url --jq '.[0]' 2>/dev/n
 
 ### Step 6: Create PR
 
-Use standard PR creation:
+Follow [Fix PR capture](../../../docs/agents/closing-report-contract.md).
 
 ```bash
 gh pr create \

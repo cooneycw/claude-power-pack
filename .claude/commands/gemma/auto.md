@@ -1453,6 +1453,8 @@ diffs.
    git push -u origin "$BRANCH"
    ```
 
+Follow [Fix PR capture](../../../docs/agents/closing-report-contract.md).
+
 3. **Create PR** if no PR exists:
    ```bash
    gh pr create --title "type(scope): Description (${ISSUE_REF})" --body "..."

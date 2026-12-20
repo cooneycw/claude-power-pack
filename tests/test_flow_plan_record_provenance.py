@@ -188,3 +188,82 @@ def test_generated_flow_auto_package_runs_optional_finish(ready, tmp_path, monke
     invalid = finish(ready, '--provenance-file', str(FIXTURES / 'invalid.md'))
     assert valid.returncode == 0 and 'FLOW_PROVENANCE: valid' in valid.stdout
     assert invalid.returncode == 1 and 'FLOW_PROVENANCE: invalid' in invalid.stdout
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="requires bash")
+def test_fix_capture_posts_only_validated_pair_to_one_issue(ready, tmp_path):
+    """Exercise the contract's publication block against a local GitHub double."""
+    import json
+    import subprocess
+
+    from tests import test_review_yield_report as report
+
+    contract = (ROOT / 'docs/agents/closing-report-contract.md').read_text()
+    assert '### Fix PR capture' in contract
+    assert '--provenance-file "$BODY"' in contract and 'FLOW_PROVENANCE: valid' in contract
+    command = contract.split('### Fix PR capture', 1)[1].split('```bash\n', 1)[1].split('\n```', 1)[0]
+    repo, bindir, _ = ready
+    state = tmp_path / 'github.json'
+    comment = tmp_path / 'posted'
+    gh = bindir / 'gh'
+    # Use the fixture gh only after the real finish call has read its issue.
+    body = tmp_path / 'body.md'
+    text = 'Summary\n\n' + (FIXTURES / 'valid.md').read_text()
+    body.write_text(text)
+    done = finish(ready, '--provenance-file', str(body))
+    assert done.returncode == 0 and 'FLOW_PROVENANCE: valid' in done.stdout
+    gh.write_text("""#!/usr/bin/env python3
+import json, sys
+from pathlib import Path
+root = Path(__file__).resolve().parents[1]
+data = json.loads((root / "github.json").read_text())
+args = sys.argv[1:]
+if args == ["pr", "view", "101", "--repo", "cooneycw/example", "--json", "body,closingIssuesReferences"]:
+    print(json.dumps(data["pr"]))
+elif args == ["api", "repos/cooneycw/example/issues/1"]:
+    print(json.dumps({"body": data["issue"]}))
+elif args == ["api", "--paginate", "--slurp", "repos/cooneycw/example/issues/1/comments"]:
+    print(json.dumps(data["pages"]))
+elif args == ["issue", "comment", "1", "--repo", "cooneycw/example", "--body-file", "-"]:
+    (root / "posted").write_text(sys.stdin.read())
+else:
+    raise SystemExit(str(args))
+""")
+    ref = {'number': 1, 'repository': {'owner': {'login': 'cooneycw'}, 'name': 'example'}}
+    pr = {'body': text, 'closingIssuesReferences': [ref]}
+    data = {'pr': pr, 'issue': '', 'pages': [[]]}
+    env = dict(os.environ, PATH=f'{bindir}{os.pathsep}{os.environ["PATH"]}',
+               REPO='cooneycw/example', PR='101', ISSUE='1', BODY=str(body))
+
+    def capture():
+        state.write_text(json.dumps(data))
+        return subprocess.run(['bash', '-c', command], cwd=repo, env=env, text=True, capture_output=True)
+
+    sample = report.data()
+    issue = sample['repos']['cooneycw/example']['prs'][0]['issues'][0]
+    assert not issue['comments'] and '#101: MISSING Origin, Missed because' in report.report(sample)
+    result = capture()
+    assert result.returncode == 0, result.stderr
+    pair = comment.read_text()
+    assert pair == 'Origin: #123\nMissed because: no test covered it\n'
+    issue['comments'].append(pair)
+    assert '#101: recorded' in report.report(sample)
+    comment.unlink()
+    data['pages'] = [[], [{'body': pair}]]
+    assert 'already recorded' in capture().stdout and not comment.exists()
+    data['pages'] = []
+    assert 'comments unavailable' in capture().stderr and not comment.exists()
+    data['pages'] = [[]]
+    data['issue'] = 'Origin: #999'
+    assert 'Conflicting issue evidence' in capture().stderr and not comment.exists()
+    data['issue'] = ''
+    for refs in ([], [ref, ref], [dict(ref, number=2)], [dict(ref, repository=dict(ref['repository'], name='other'))]):
+        pr['closingIssuesReferences'] = refs
+        assert capture().returncode != 0 and not comment.exists()
+    pr['closingIssuesReferences'] = [ref]
+    pr['body'] = 'changed after validation'
+    assert 'PR changed' in capture().stderr and not comment.exists()
+    for name in ('missing', 'conflicting'):
+        pr['body'] = (FIXTURES / f'{name}.md').read_text()
+        body.write_text(pr['body'])
+        assert 'Missing or conflicting' in capture().stderr and not comment.exists()

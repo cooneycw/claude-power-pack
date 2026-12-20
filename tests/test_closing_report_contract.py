@@ -53,6 +53,7 @@ a fact this module asserts, so the admission cannot quietly go missing.
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import pytest
@@ -378,3 +379,23 @@ def test_every_known_surface_orders_todo_before_plain_language(surface: Path) ->
     todo, plain = text.find("## TO-DO (owner)"), text.find("## In plain language")
     assert todo != -1 and plain != -1, f"{surface} does not name both sections"
     assert todo < plain, f"{surface} puts the plain-language layer before the owner TO-DO"
+
+
+def routes_fix_capture(text: str) -> bool:
+    """The instruction belongs at PR creation, before any existing-PR branch."""
+    link = "[Fix PR capture](../../../docs/agents/closing-report-contract.md)"
+    for step in re.split(r"^### ", text, flags=re.M):
+        create = re.search(r"^(?:[ \t]*gh pr create |1\. Push .*?`gh pr create`)", step, re.M)
+        if create and link in step[:create.start()]:
+            return True
+    return False
+
+
+@pytest.mark.parametrize("surface", [p for p in CANDIDATES if p.name != "merge.md"], ids=str)
+def test_fix_capture_at_pr_creation(surface: Path) -> None:
+    text = (REPO / surface).read_text()
+    assert routes_fix_capture(text), surface
+    # Keeping the closing pointer alone must never satisfy the earlier step.
+    without = text.replace("[Fix PR capture]", "[unrelated]")
+    assert CONTRACT_LINK in closing_block(without)
+    assert not routes_fix_capture(without)
