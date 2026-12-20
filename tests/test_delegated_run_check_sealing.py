@@ -1504,9 +1504,10 @@ exec(compile(pathlib.Path({str(py_file)!r}).read_text(encoding="utf-8"), {str(py
     assert r_retry_still_refused.returncode == 1
     assert "interrupted mid-commit" in r_retry_still_refused.stdout
 
-    # 5) HIGH 1: Deterministic concurrent-writer regression — Writer A pauses after replacing
-    #    latest-exec.jsonl while Writer B starts and waits on .seal.lock; once A resumes, final
-    #    latest-exec.jsonl and run-id MUST belong to ONE transaction (never mixed A+B!).
+    # 5) HIGH 1 (Pass 3) + MEDIUM 4 (Pass 4): Deterministic concurrent-writer regression —
+    #    Writer A pauses after replacing latest-exec.jsonl while Writer B reaches fcntl.flock;
+    #    both use distinct staging names, both report SIGNALS= + valid 64-hex digest, and after
+    #    the controlled A->B ordering final state MUST hold Writer B's execution and run-id!
     stream_w1 = tmp_path / "writer1.jsonl"
     stream_w2 = tmp_path / "writer2.jsonl"
     bytes_w1 = _valid_stream_bytes("writer-ONE")
@@ -1516,18 +1517,31 @@ exec(compile(pathlib.Path({str(py_file)!r}).read_text(encoding="utf-8"), {str(py
     stream_w2.write_bytes(bytes_w2)
     Path(f"{stream_w2}.stderr").write_text("", encoding="utf-8")
     w1_paused = tmp_path / "w1.paused"
+    w2_at_lock = tmp_path / "w2.at_lock"
     w1_go = tmp_path / "w1.go"
     w1_rid_file = tmp_path / "w1.rid"
     w2_rid_file = tmp_path / "w2.rid"
     conc_driver = tmp_path / "conc_driver.py"
     conc_driver.write_text(
         f"""
-import os, pathlib, secrets, sys, time
+import fcntl, os, pathlib, secrets, sys, time
 role = sys.argv[1]
 stream = sys.argv[2]
 rid_out = pathlib.Path(sys.argv[3])
 fixed_rid = ("1" * 32) if role == "w1" else ("2" * 32)
-secrets.token_hex = lambda n=16: fixed_rid if n == 16 else ("a" * (2 * n))
+counter = [0]
+def _token_hex(n=16):
+    if n == 16:
+        return fixed_rid
+    counter[0] += 1
+    return (f"{{role}}{{counter[0]:014x}}")[: 2 * n]
+secrets.token_hex = _token_hex
+real_flock = fcntl.flock
+def tracked_flock(fd, op):
+    if role == "w2" and op == fcntl.LOCK_EX:
+        pathlib.Path({str(w2_at_lock)!r}).write_text("waiting", encoding="utf-8")
+    return real_flock(fd, op)
+fcntl.flock = tracked_flock
 real_replace = os.replace
 def tracked_replace(src, dst):
     real_replace(src, dst)
@@ -1560,19 +1574,24 @@ rid_out.write_text(fixed_rid, encoding="utf-8")
         [sys.executable, str(conc_driver), "w2", str(stream_w2), str(w2_rid_file)],
         cwd=checkout_a, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
     )
-    time.sleep(0.15)
+    deadline2 = time.monotonic() + 10.0
+    while not w2_at_lock.exists() and time.monotonic() < deadline2:
+        time.sleep(0.02)
+    assert w2_at_lock.exists(), "writer 2 did not reach flock acquisition"
+    time.sleep(0.1)
     assert p2.poll() is None, "writer 2 bypassed .seal.lock while writer 1 was mid-commit!"
     w1_go.write_text("go", encoding="utf-8")
     out1, err1_s = p1.communicate(timeout=15)
     out2, err2_s = p2.communicate(timeout=15)
     assert p1.returncode == 0, out1 + err1_s
     assert p2.returncode == 0, out2 + err2_s
-    final_exec = (state_a / "latest-exec.jsonl").read_bytes()
-    final_rid = (state_a / "run-id").read_text(encoding="utf-8").strip()
+    assert "SIGNALS=\n" in out1, out1
+    assert "SIGNALS=\n" in out2, out2
+    assert f"SEALED_SHA256={hashlib.sha256(bytes_w1).hexdigest()}\n" in out1, out1
+    assert f"SEALED_SHA256={hashlib.sha256(bytes_w2).hexdigest()}\n" in out2, out2
     assert not (state_a / ".seal-in-progress").exists()
-    assert (final_exec, final_rid) in ((bytes_w1, "1" * 32), (bytes_w2, "2" * 32)), (
-        f"mixed transaction state: rid={final_rid!r}"
-    )
+    assert (state_a / "latest-exec.jsonl").read_bytes() == bytes_w2
+    assert (state_a / "run-id").read_text(encoding="utf-8").strip() == "2" * 32
 
     # 6) LOW 2: Shell-entrypoint rollback warning test with benign Codex error-item notice.
     notice_stream = tmp_path / "shell-notice.jsonl"
@@ -1704,3 +1723,173 @@ exec(compile(pathlib.Path({str(py_file)!r}).read_text(encoding="utf-8"), {str(py
     assert "SIGNALS=\n" in r_late.stdout, r_late.stdout
     assert (state_a / "latest-exec.jsonl").read_bytes() == tail_bytes
     assert not (state_a / ".seal-in-progress").exists()
+
+    # 8) Pass-4 HIGH 1: Two concurrent checkers finishing parsing of the SAME Codex generation
+    #    before either acquires .seal.lock -> EXACTLY ONE consumes and seals it; the second
+    #    refuses with seal-failed ("already consumed or replaced") and preserves the winner's run-id!
+    same_gen = "9999999999999999"
+    same_snap = git_dir_a / f"delegated-step4-exec-{same_gen}.jsonl"
+    same_err = git_dir_a / f"delegated-step4-exec-{same_gen}.jsonl.stderr"
+    same_bytes = _valid_stream_bytes("single-consume-gen")
+    same_snap.write_bytes(same_bytes)
+    same_err.write_text("", encoding="utf-8")
+    ready_c1 = tmp_path / "c1.ready"
+    ready_c2 = tmp_path / "c2.ready"
+    release_both = tmp_path / "both.go"
+    same_driver = tmp_path / "same_gen_driver.py"
+    same_driver.write_text(
+        f"""
+import fcntl, pathlib, secrets, sys, time
+role = sys.argv[1]
+ready_marker = pathlib.Path(sys.argv[2])
+fixed_rid = ("a" * 32) if role == "c1" else ("b" * 32)
+counter = [0]
+def _token_hex(n=16):
+    if n == 16:
+        return fixed_rid
+    counter[0] += 1
+    return (f"{{role}}{{counter[0]:014x}}")[: 2 * n]
+secrets.token_hex = _token_hex
+real_flock = fcntl.flock
+def barrier_flock(fd, op):
+    if op == fcntl.LOCK_EX:
+        ready_marker.write_text("ready", encoding="utf-8")
+        deadline = time.monotonic() + 10.0
+        while not pathlib.Path({str(release_both)!r}).exists() and time.monotonic() < deadline:
+            time.sleep(0.01)
+    return real_flock(fd, op)
+fcntl.flock = barrier_flock
+sys.argv = [
+    "delegated-run-check", {str(same_snap)!r}, "0", "1", "initial", "codex", "2138",
+    {str(same_err)!r}, {str(checkout_a)!r}, "",
+]
+exec(compile(pathlib.Path({str(py_file)!r}).read_text(encoding="utf-8"), {str(py_file)!r}, "exec"), {{}})
+""",
+        encoding="utf-8",
+    )
+    pc1 = subprocess.Popen(
+        [sys.executable, str(same_driver), "c1", str(ready_c1)],
+        cwd=checkout_a, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+    )
+    pc2 = subprocess.Popen(
+        [sys.executable, str(same_driver), "c2", str(ready_c2)],
+        cwd=checkout_a, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+    )
+    dl = time.monotonic() + 10.0
+    while (not ready_c1.exists() or not ready_c2.exists()) and time.monotonic() < dl:
+        time.sleep(0.02)
+    assert ready_c1.exists() and ready_c2.exists(), "both checkers did not parse before lock"
+    release_both.write_text("go", encoding="utf-8")
+    o1, e1 = pc1.communicate(timeout=15)
+    o2, e2 = pc2.communicate(timeout=15)
+    assert pc1.returncode == 0 and pc2.returncode == 0, e1 + e2
+    expected_same_sha = hashlib.sha256(same_bytes).hexdigest()
+    winners = [o for o in (o1, o2) if f"SEALED_SHA256={expected_same_sha}\n" in o]
+    losers = [o for o in (o1, o2) if "SIGNALS=seal-failed\n" in o]
+    assert len(winners) == 1 and len(losers) == 1, f"o1={o1!r} o2={o2!r}"
+    assert "already consumed or replaced" in losers[0], losers[0]
+    assert not same_snap.exists() and not same_err.exists()
+    winner_rid = ("a" * 32) if winners[0] is o1 else ("b" * 32)
+    assert (state_a / "run-id").read_text(encoding="utf-8").strip() == winner_rid
+
+    # 9) Pass-4 MEDIUM 1: EIO on locked journal lookup & EACCES on enrollment lookup MUST fail closed!
+    (state_a / "review-tally").write_text("0 0 0 0 0\n", encoding="utf-8")
+    retry_fault_stream = tmp_path / "retry-fault.jsonl"
+    retry_fault_stream.write_bytes(_valid_stream_bytes("retry-fault"))
+    Path(f"{retry_fault_stream}.stderr").write_text("", encoding="utf-8")
+    for target_name, err_code in ((".seal-in-progress", "errno.EIO"), ("counter-model", "errno.EACCES")):
+        lstat_driver = tmp_path / f"lstat_{target_name.strip('.')}.py"
+        lstat_driver.write_text(
+            f"""
+import errno, os, pathlib, sys
+real_lstat = os.lstat
+def fault_lstat(p, *a, **kw):
+    if pathlib.Path(p).name == {target_name!r}:
+        raise OSError({err_code}, "injected lstat fault")
+    return real_lstat(p, *a, **kw)
+os.lstat = fault_lstat
+sys.argv = [
+    "delegated-run-check", {str(retry_fault_stream)!r}, "0", "1", "retry", "codex", "2138",
+    {f"{retry_fault_stream}.stderr"!r}, {str(checkout_a)!r}, {winner_rid!r},
+]
+exec(compile(pathlib.Path({str(py_file)!r}).read_text(encoding="utf-8"), {str(py_file)!r}, "exec"), {{}})
+""",
+            encoding="utf-8",
+        )
+        r_ls = subprocess.run(
+            [sys.executable, str(lstat_driver)],
+            cwd=checkout_a, env=env, capture_output=True, text=True, check=False,
+        )
+        assert r_ls.returncode == 0
+        assert "SIGNALS=seal-failed\n" in r_ls.stdout, r_ls.stdout
+        assert "SEALED_SHA256=\n" in r_ls.stdout, r_ls.stdout
+
+    # 10) Pass-4 MEDIUM 3: Benign Codex error-item + journal unlink failure through shell entrypoint
+    #     succeeds with digest, preserves benign detail, AND prints cleanup warning on stderr!
+    wrap_clean_bin = tmp_path / "wrap-clean-bin"
+    wrap_clean_bin.mkdir()
+    py_clean_wrap = wrap_clean_bin / "python3"
+    py_clean_wrap.write_text(
+        f"""#!{sys.executable}
+import pathlib, sys
+src = sys.stdin.read()
+args = sys.argv[1:]
+if args and args[0] == "-I":
+    args = args[1:]
+if args and args[0] == "-":
+    args = args[1:]
+real_unlink = pathlib.Path.unlink
+def fail_journal_unlink(self, missing_ok=False):
+    if self.name == ".seal-in-progress":
+        raise OSError("injected journal unlink EPERM")
+    return real_unlink(self, missing_ok=missing_ok)
+pathlib.Path.unlink = fail_journal_unlink
+sys.argv = ["-"] + args
+exec(compile(src, "<wrapped-clean>", "exec"), {{}})
+""",
+        encoding="utf-8",
+    )
+    py_clean_wrap.chmod(0o755)
+    r_clean_warn = subprocess.run(
+        [
+            "bash", str(RUN_CHECK), str(notice_stream), "0", "--lane", "codex", "--expect-tools",
+            "--stderr", f"{notice_stream}.stderr", "--worktree", str(checkout_a),
+            "--seal-state", "initial", "--issue", "2138",
+        ],
+        cwd=checkout_a,
+        env={**env, "PATH": f"{wrap_clean_bin}{os.pathsep}{env['PATH']}"},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert r_clean_warn.returncode == 0, r_clean_warn.stdout + r_clean_warn.stderr
+    assert "DELEGATED_RUN_SEALED_SHA256: " in r_clean_warn.stdout
+    assert "DELEGATED_RUN_DETAIL: DeprecationNotice: ok" in r_clean_warn.stdout
+    assert "delegated-run-check: WARNING - post-commit cleanup warning (.seal-in-progress):" in r_clean_warn.stderr
+    (state_a / ".seal-in-progress").unlink(missing_ok=True)
+
+    # 11) Pass-4 MEDIUM 6: Enforce bounded memory (< 512 KiB peak) for _scan_stderr_api_errors on a
+    #     preallocated 4 MiB single-line record alongside a buffering negative control (> 4 MiB peak).
+    import tracemalloc
+
+    scanner_src = py_body[py_body.index("def _scan_stderr_api_errors"): py_body.index("def _iter_stream_lines")]
+    ns_scan: dict[str, object] = {"codecs": __import__("codecs"), "signals": set(), "note": lambda _m: None}
+    exec(compile(scanner_src, "scanner", "exec"), ns_scan, ns_scan)
+    scan_fn = ns_scan["_scan_stderr_api_errors"]
+    assert callable(scan_fn)
+    prealloc = b"p" * (4 * 1024 * 1024 - 4) + b"\r[API Error: bounded-mem-test]\n"
+    tracemalloc.start()
+    try:
+        tracemalloc.reset_peak()
+        scan_fn(io.BytesIO(prealloc))
+        _, scan_peak = tracemalloc.get_traced_memory()
+        assert "api-error" in ns_scan["signals"]  # type: ignore[operator]
+        assert scan_peak < 512 * 1024, f"scanner exceeded 512 KiB bound: {scan_peak}"
+
+        # Negative control: naive whole-record decode exceeds 4 MiB peak!
+        tracemalloc.reset_peak()
+        _whole = prealloc.decode("utf-8", errors="replace").split("\r")
+        _, whole_peak = tracemalloc.get_traced_memory()
+        assert len(_whole) == 2 and whole_peak > 4 * 1024 * 1024
+    finally:
+        tracemalloc.stop()

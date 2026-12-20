@@ -430,6 +430,7 @@ else
     # START of the string, which is where the harness puts its error banner.
     PY_OUT=$(python3 -I - "$OUTPUT_FILE" "$EXIT_CODE" "$EXPECT_TOOLS" "$SEAL_STATE" "$LANE" "$ISSUE_NUM" "$STDERR_FILE" "$WORKTREE_DIR" "$EXPECTED_RUN_ID" <<'PYEOF' 2>/dev/null
 import codecs
+import errno
 import fcntl
 import hashlib
 import json
@@ -498,6 +499,7 @@ TEXT_FIELDS = ("result", "text", "message", "error", "detail", "content")
 signals = set()
 detail = ""
 rollback_warning = ""
+cleanup_warnings = []
 turns = None
 tool_errors = 0
 tool_attempts = 0
@@ -1147,9 +1149,9 @@ def _scan_stderr_api_errors(handle):
 
 
 def _iter_stream_lines(handle, chunk_sink=None, hasher=None):
-    """Yield lines split on CR/LF/CRLF without splitting U+2028/U+2029 or buffering whole files."""
+    """Yield lines split on CR/LF/CRLF in O(N) time without splitting U+2028/U+2029."""
     decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
-    buf = ""
+    parts_buf = []
     pending_cr = False
     while True:
         chunk = handle.read(65536)
@@ -1169,28 +1171,50 @@ def _iter_stream_lines(handle, chunk_sink=None, hasher=None):
             text = text[:-1]
         if "\r" in text:
             text = text.replace("\r\n", "\n").replace("\r", "\n")
-        buf += text
-        if "\n" in buf:
-            parts = buf.split("\n")
-            buf = parts.pop()
-            for part in parts:
-                yield part
+        if "\n" in text:
+            seg = text.split("\n")
+            if parts_buf:
+                parts_buf.append(seg[0])
+                yield "".join(parts_buf)
+                parts_buf.clear()
+            else:
+                yield seg[0]
+            for mid in seg[1:-1]:
+                yield mid
+            if seg[-1]:
+                parts_buf.append(seg[-1])
+        elif text:
+            parts_buf.append(text)
         if pending_cr:
-            yield buf
-            buf = ""
+            yield "".join(parts_buf)
+            parts_buf.clear()
     tail = decoder.decode(b"", True)
     if pending_cr and tail.startswith("\n"):
         tail = tail[1:]
     if "\r" in tail:
         tail = tail.replace("\r\n", "\n").replace("\r", "\n")
-    buf += tail
-    if buf:
-        for part in buf.split("\n"):
-            yield part
+    if "\n" in tail:
+        seg = tail.split("\n")
+        if parts_buf:
+            parts_buf.append(seg[0])
+            yield "".join(parts_buf)
+            parts_buf.clear()
+        else:
+            yield seg[0]
+        for mid in seg[1:-1]:
+            yield mid
+        if seg[-1]:
+            yield seg[-1]
+    elif tail or parts_buf:
+        if tail:
+            parts_buf.append(tail)
+        yield "".join(parts_buf)
 
 
 seal_chunks = [] if seal_mode else None
 seal_hasher = hashlib.sha256() if seal_mode else None
+src_identity = None
+stderr_identity = None
 
 
 def _process_stdout_lines(handle):
@@ -1285,6 +1309,7 @@ if not seal_binding_error:
             st = os.fstat(fd)
             if not stat.S_ISREG(st.st_mode) or st.st_uid != os.getuid():
                 raise OSError("unsafe delegated capture file")
+            src_identity = (st.st_dev, st.st_ino)
             with os.fdopen(fd, "rb") as handle:
                 _process_stdout_lines(handle)
         except BaseException:
@@ -1316,6 +1341,7 @@ if stderr_arg and not seal_binding_error:
                 signals.add("stderr-unreadable")
                 note("declared stderr capture is not an owned regular file")
             else:
+                stderr_identity = (s_st.st_dev, s_st.st_ino)
                 with os.fdopen(s_fd, "rb") as sfh:
                     _scan_stderr_api_errors(sfh)
         except OSError as exc:
@@ -1378,16 +1404,32 @@ if seal_mode:
     if not will_fail and seal_ctx is not None:
         try:
             wt, git_dir, cache_parent, root, state, codex_snap_gen = seal_ctx
+
+            def _lstat_or_none(target):
+                """Return lstat result, or None ONLY on genuine absence (ENOENT/ENOTDIR).
+                Filesystem errors like EIO or EACCES propagate so unavailable state
+                is never misclassified as absent."""
+                try:
+                    return os.lstat(target)
+                except OSError as exc:
+                    if exc.errno in (errno.ENOENT, errno.ENOTDIR):
+                        return None
+                    raise
+
             old_umask = os.umask(0o077)
             try:
-                if not os.path.lexists(cache_parent):
-                    cache_parent.mkdir(mode=0o700)
+                try:
+                    cache_parent.mkdir(mode=0o700, exist_ok=True)
+                except FileExistsError:
+                    pass
                 c_st = os.lstat(cache_parent)
                 if not stat.S_ISDIR(c_st.st_mode) or c_st.st_uid != os.getuid() or (c_st.st_mode & 0o022) != 0:
                     raise OSError(f"unsafe cache parent directory {cache_parent}")
                 for directory in (root, state):
-                    if not os.path.lexists(directory):
-                        directory.mkdir(mode=0o700)
+                    try:
+                        directory.mkdir(mode=0o700, exist_ok=True)
+                    except FileExistsError:
+                        pass
                     st = os.lstat(directory)
                     if not stat.S_ISDIR(st.st_mode) or st.st_uid != os.getuid():
                         raise OSError(f"unsafe state directory {directory}")
@@ -1399,9 +1441,10 @@ if seal_mode:
             rf = state / "run-id"
             journal = state / ".seal-in-progress"
             lock_path = state / ".seal.lock"
-            for guard_path in (dst, tf, rf, journal, lock_path):
-                if guard_path.is_symlink() or (os.path.lexists(guard_path) and not guard_path.is_file()):
-                    raise OSError(f"refusing unsafe state file {guard_path}")
+
+            lock_st = _lstat_or_none(lock_path)
+            if lock_st is not None and not stat.S_ISREG(lock_st.st_mode):
+                raise OSError(f"refusing unsafe state lock {lock_path}")
 
             lock_fd = os.open(lock_path, os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0), 0o600)
             try:
@@ -1411,14 +1454,47 @@ if seal_mode:
                 os.fchmod(lock_fd, 0o600)
                 fcntl.flock(lock_fd, fcntl.LOCK_EX)
 
-                had_prior_journal = os.path.lexists(journal)
+                # Validate mutable state files ONLY under the exclusive lock so cooperating
+                # writers never race on journal or state-file transitions.
+                for guard_path in (dst, tf, rf, journal):
+                    g_st = _lstat_or_none(guard_path)
+                    if g_st is not None and (not stat.S_ISREG(g_st.st_mode) or g_st.st_uid != os.getuid()):
+                        raise OSError(f"refusing unsafe state file {guard_path}")
+
+                # Revalidate opened Codex generation snapshot identities under the lock before
+                # publishing so two concurrent checkers parsing the same generation cannot both
+                # consume and seal it (Pass-4 HIGH 1).
+                codex_snap_pair = None
+                if lane_name == "codex" and codex_snap_gen:
+                    src_p = pathlib.Path(path)
+                    err_p = pathlib.Path(stderr_arg)
+                    cur_src_st = _lstat_or_none(src_p)
+                    cur_err_st = _lstat_or_none(err_p)
+                    if (
+                        cur_src_st is None
+                        or cur_err_st is None
+                        or not stat.S_ISREG(cur_src_st.st_mode)
+                        or not stat.S_ISREG(cur_err_st.st_mode)
+                        or cur_src_st.st_uid != os.getuid()
+                        or cur_err_st.st_uid != os.getuid()
+                        or (cur_src_st.st_dev, cur_src_st.st_ino) != src_identity
+                        or (cur_err_st.st_dev, cur_err_st.st_ino) != stderr_identity
+                    ):
+                        raise OSError(
+                            f"codex capture generation {codex_snap_gen} was already consumed or replaced"
+                        )
+                    codex_snap_pair = (src_p, err_p)
+
+                had_prior_journal = _lstat_or_none(journal) is not None
                 if seal_mode == "retry" and had_prior_journal:
                     raise OSError("previous seal was interrupted mid-commit; rerun from Step 4")
                 planned_writes = [(dst, seal_chunks)]
                 if seal_mode == "retry":
-                    enrolled = os.path.lexists(pathlib.Path(wt) / "docs" / "measurements" / "counter-model")
-                    ps = tf.read_text(encoding="utf-8").split() if tf.is_file() else []
-                    rid = rf.read_text(encoding="utf-8").strip() if rf.is_file() else ""
+                    enrolled = _lstat_or_none(pathlib.Path(wt) / "docs" / "measurements" / "counter-model") is not None
+                    tf_st = _lstat_or_none(tf)
+                    rf_st = _lstat_or_none(rf)
+                    ps = tf.read_text(encoding="utf-8").split() if tf_st is not None else []
+                    rid = rf.read_text(encoding="utf-8").strip() if rf_st is not None else ""
                     ok = (
                         len(ps) == 5
                         and all(x.isdigit() for x in ps)
@@ -1436,7 +1512,7 @@ if seal_mode:
                                 "retry run-id does not match current run history; rerun from Step 4"
                             )
                     else:
-                        if rf.exists():
+                        if rf_st is not None:
                             if not rid or not expected_run_id or expected_run_id != rid:
                                 raise OSError(
                                     "retry run-id does not match current run history; rerun from Step 4"
@@ -1446,7 +1522,7 @@ if seal_mode:
                                 raise OSError(
                                     "retry expected run-id does not exist in state directory"
                                 )
-                            if not tf.exists():
+                            if tf_st is None:
                                 planned_writes.append((tf, [b"0 0 0 0 0\n"]))
                             planned_writes.append((rf, [(secrets.token_hex(16) + "\n").encode("utf-8")]))
                 else:
@@ -1483,7 +1559,7 @@ if seal_mode:
                             tmp_path.unlink(missing_ok=True)
                             raise
                         staged.append((target_path, tmp_path))
-                        if os.path.lexists(target_path):
+                        if _lstat_or_none(target_path) is not None:
                             b_fd = os.open(target_path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
                             bak_path = state / (f".{target_path.name}.bak-" + secrets.token_hex(8))
                             bak_fd = os.open(bak_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
@@ -1529,12 +1605,16 @@ if seal_mode:
                     restore_errors = []
                     for target_path, bak_path in reversed(published):
                         try:
-                            if bak_path is not None and bak_path.exists():
+                            if bak_path is not None and _lstat_or_none(bak_path) is not None:
                                 os.replace(bak_path, target_path)
                             else:
                                 target_path.unlink(missing_ok=True)
                         except OSError as restore_exc:
-                            if bak_path is not None and bak_path.exists():
+                            try:
+                                bak_present = bak_path is not None and _lstat_or_none(bak_path) is not None
+                            except OSError:
+                                bak_present = True
+                            if bak_path is not None and bak_present:
                                 retained_backups.add(bak_path)
                                 restore_errors.append(f"{target_path.name} (backup retained at {bak_path}): {restore_exc}")
                             else:
@@ -1570,27 +1650,36 @@ if seal_mode:
                     raise
 
                 # Commit boundary: all mandatory state files (latest-exec.jsonl, review-tally, run-id)
-                # are now published and synced. Clear the journal marker and clean up post-commit
-                # backups/stale files without ever rolling back the committed generation.
+                # are now published and synced. Clear the journal marker, consume the Codex snapshot
+                # pair BEFORE releasing .seal.lock, and emit any post-commit cleanup warnings on a
+                # dedicated warning channel that payload notices cannot mask.
                 sealed_sha256 = seal_hasher.hexdigest()
                 try:
                     journal.unlink(missing_ok=True)
                     _fsync_dir(state)
                 except OSError as exc:
-                    note(f"post-commit cleanup warning (.seal-in-progress): {exc}")
+                    cleanup_warnings.append(f"post-commit cleanup warning (.seal-in-progress): {exc}")
                 for _, bak_path in backups:
                     if bak_path is not None:
                         try:
                             bak_path.unlink(missing_ok=True)
                         except OSError as exc:
-                            note(f"post-commit cleanup warning ({bak_path.name}): {exc}")
+                            cleanup_warnings.append(f"post-commit cleanup warning ({bak_path.name}): {exc}")
 
                 if seal_mode == "initial":
                     for stale in ("review-before.json", "review-tree.json", "write-receipt.out"):
                         try:
                             (state / stale).unlink(missing_ok=True)
                         except OSError as exc:
-                            note(f"post-commit cleanup warning ({stale}): {exc}")
+                            cleanup_warnings.append(f"post-commit cleanup warning ({stale}): {exc}")
+
+                if codex_snap_pair is not None:
+                    src_p, err_p = codex_snap_pair
+                    for snap_f in (src_p, err_p):
+                        try:
+                            snap_f.unlink(missing_ok=True)
+                        except OSError as exc:
+                            cleanup_warnings.append(f"post-commit cleanup warning ({snap_f.name}): {exc}")
             finally:
                 try:
                     fcntl.flock(lock_fd, fcntl.LOCK_UN)
@@ -1600,20 +1689,6 @@ if seal_mode:
                     os.close(lock_fd)
                 except OSError:
                     pass
-            if lane_name == "codex" and codex_snap_gen:
-                src_p = pathlib.Path(path)
-                if src_p.parent.resolve() == pathlib.Path(git_dir) and _CODEX_SNAP_RE.match(src_p.name):
-                    try:
-                        src_p.unlink(missing_ok=True)
-                    except OSError as exc:
-                        note(f"post-commit cleanup warning ({src_p.name}): {exc}")
-                    if stderr_arg:
-                        err_p = pathlib.Path(stderr_arg)
-                        if err_p.parent.resolve() == pathlib.Path(git_dir) and err_p.name == f"{src_p.name}.stderr":
-                            try:
-                                err_p.unlink(missing_ok=True)
-                            except OSError as exc:
-                                note(f"post-commit cleanup warning ({err_p.name}): {exc}")
         except (OSError, subprocess.SubprocessError) as exc:
             signals.add("seal-failed")
             note(f"could not seal verified stream: {exc}")
@@ -1621,6 +1696,7 @@ if seal_mode:
 print("SIGNALS=" + ",".join(sorted(signals)))
 print("DETAIL=" + detail)
 print("ROLLBACK_WARNING=" + rollback_warning)
+print("CLEANUP_WARNING=" + "; ".join(" ".join(str(w).split()) for w in cleanup_warnings))
 print("TOOL_ERRORS=%d" % tool_errors)
 print("TOOL_ATTEMPTS=%d" % tool_attempts)
 print("EVENTS=%d" % parsed)
@@ -1650,6 +1726,7 @@ PYEOF
         PY_SIGNALS="$(py_field SIGNALS)"
         PY_DETAIL="$(py_field DETAIL)"
         PY_ROLLBACK_WARNING="$(py_field ROLLBACK_WARNING)"
+        PY_CLEANUP_WARNING="$(py_field CLEANUP_WARNING)"
         PY_TOOL_ERRORS="$(py_field TOOL_ERRORS)"
         PY_TOOL_ATTEMPTS="$(py_field TOOL_ATTEMPTS)"
         PY_EVENTS="$(py_field EVENTS)"
@@ -1670,6 +1747,9 @@ PYEOF
         [[ -z "$DETAIL" && -n "$PY_DETAIL" ]] && DETAIL="$PY_DETAIL"
         if [[ -n "$PY_ROLLBACK_WARNING" ]]; then
             echo "delegated-run-check: WARNING - $PY_ROLLBACK_WARNING" >&2
+        fi
+        if [[ -n "$PY_CLEANUP_WARNING" ]]; then
+            echo "delegated-run-check: WARNING - $PY_CLEANUP_WARNING" >&2
         fi
     fi
 fi

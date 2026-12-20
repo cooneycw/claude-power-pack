@@ -762,15 +762,23 @@ def _unquote_flag_word(word: str) -> str:
 
 def _assert_serveability_probe_uses_lane_vars(invocation: str, endpoint_var: str, model_var: str) -> None:
     words = _split_shell_words_preserving_quotes(invocation.strip())
-    # Keep only the command slice starting at lane-serveability-check.sh and stopping at shell operators.
-    start = next(
-        (idx for idx, w in enumerate(words) if "lane-serveability-check.sh" in w),
-        None,
+    assert words, f"empty invocation {invocation!r}"
+    # Require lane-serveability-check.sh in command position (after optional leading
+    # shell env assignments KEY=VAL, optional bash/sh wrapper, or command assignment VAR=$(...)).
+    idx = 0
+    while idx < len(words) and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*=.*", words[idx]):
+        idx += 1
+    if idx < len(words) and _unquote_flag_word(words[idx]) in ("bash", "sh"):
+        idx += 1
+    assert idx < len(words), f"missing command in {invocation!r}"
+    cmd_tok = _unquote_flag_word(words[idx])
+    assert cmd_tok == "lane-serveability-check.sh" or cmd_tok.endswith("/lane-serveability-check.sh"), (
+        f"lane-serveability-check.sh must be in command position, got {words[idx]!r} in {invocation!r}"
     )
-    assert start is not None, f"missing lane-serveability-check.sh in {invocation!r}"
+
     cmd_words: list[str] = []
     skip_redir_target = False
-    for w in words[start:]:
+    for w in words[idx:]:
         if w in ("&&", "||", ";", "|"):
             break
         if skip_redir_target:
@@ -783,30 +791,33 @@ def _assert_serveability_probe_uses_lane_vars(invocation: str, endpoint_var: str
             continue
         cmd_words.append(w)
 
-    # Reject non-probe modes (e.g. --check-age, --help, -h) and unsupported --flag=value spellings.
+    # Validate the complete supported probe argument grammar (no --check-age/--help/-h,
+    # no --flag=value spellings, and exact arity on every supported option).
     unquoted = [_unquote_flag_word(w) for w in cmd_words]
-    for forbidden in ("--check-age", "--help", "-h"):
-        assert forbidden not in unquoted, f"serveability probe must not pass {forbidden}: {invocation!r}"
-    for uw in unquoted:
-        assert not uw.startswith(("--endpoint=", "--model=")), (
-            f"lane-serveability-check.sh requires separate flag/value tokens, got {uw!r}"
-        )
-
-    def _extract_single_flag_value(flag: str) -> str:
-        values: list[str] = []
-        i = 0
-        while i < len(cmd_words):
-            if unquoted[i] == flag:
-                assert i + 1 < len(cmd_words), f"missing {flag} argument in {invocation!r}"
-                values.append(cmd_words[i + 1])
-                i += 2
-                continue
+    value_flags = {"--endpoint", "--model", "--lane", "--timeout", "--record"}
+    bool_flags = {"--quiet"}
+    endpoints: list[str] = []
+    models: list[str] = []
+    i = 1
+    while i < len(cmd_words):
+        uw = unquoted[i]
+        if uw in value_flags:
+            assert i + 1 < len(cmd_words), f"missing value for {uw} in {invocation!r}"
+            if uw == "--endpoint":
+                endpoints.append(cmd_words[i + 1])
+            elif uw == "--model":
+                models.append(cmd_words[i + 1])
+            i += 2
+            continue
+        if uw in bool_flags:
             i += 1
-        assert len(values) == 1, f"expected exactly one {flag} flag in {invocation!r}, got {len(values)}"
-        return values[0]
+            continue
+        raise AssertionError(f"unsupported or non-probe option/argument {uw!r} in {invocation!r}")
 
-    ep_raw = _extract_single_flag_value("--endpoint")
-    mod_raw = _extract_single_flag_value("--model")
+    assert len(endpoints) == 1, f"expected exactly one --endpoint flag in {invocation!r}, got {len(endpoints)}"
+    assert len(models) == 1, f"expected exactly one --model flag in {invocation!r}, got {len(models)}"
+    ep_raw = endpoints[0]
+    mod_raw = models[0]
 
     def _is_exact_var_expansion(raw_token: str, var_name: str) -> bool:
         # Reject single-quoted literals or adjacent suffixes like "$QWEN_MODEL"-alt.
@@ -846,10 +857,10 @@ def test_preflight_probes_the_lane_model_and_endpoint(lane):
     assert invocations, f"missing lane-serveability-check.sh --endpoint invocation in {doc}"
     for invocation in invocations:
         _assert_serveability_probe_uses_lane_vars(invocation, endpoint_var, model_var)
-    # Negative controls (#2138 Pass-1 LOW 2, Pass-2 LOW 1, Pass-3 LOW 1): trailing comment,
-    # prefix-extended variable, duplicate overriding flag (unquoted or quoted), suffixed
-    # expansion (inside or outside quotes), single-quoted literal, unsupported --flag=value,
-    # and --check-age non-probe mode must all fail.
+    # Negative controls (#2138 Pass-1 LOW 2, Pass-2 LOW 1, Pass-3 LOW 1, Pass-4 LOW 1):
+    # trailing comment, prefix-extended variable, duplicate overriding flag (unquoted/quoted),
+    # suffixed expansion, single-quoted literal, unsupported --flag=value, --check-age/--help,
+    # echo prefix, and trailing value-less --timeout must all fail.
     for decoy in (
         f'~/.claude/scripts/lane-serveability-check.sh --endpoint "http://127.0.0.1:11434" '
         f'--model "fixed" # ${endpoint_var} ${model_var}',
@@ -867,6 +878,10 @@ def test_preflight_probes_the_lane_model_and_endpoint(lane):
         f'~/.claude/scripts/lane-serveability-check.sh --endpoint "${endpoint_var}" --model "${model_var}" --help',
         f'~/.claude/scripts/lane-serveability-check.sh --endpoint "${endpoint_var}" '
         f'--model "${model_var}" 2>&1 --model "$OTHER_MODEL"',
+        f'echo ~/.claude/scripts/lane-serveability-check.sh --endpoint "${endpoint_var}" '
+        f'--model "${model_var}" --lane {lane}',
+        f'~/.claude/scripts/lane-serveability-check.sh --endpoint "${endpoint_var}" '
+        f'--model "${model_var}" --timeout',
         f"~/.claude/scripts/lane-serveability-check.sh --endpoint '${endpoint_var}' --model '${model_var}'",
     ):
         with pytest.raises(AssertionError):
