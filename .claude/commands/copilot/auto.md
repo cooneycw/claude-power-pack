@@ -991,7 +991,7 @@ diffs.
      model changes and was already wrong in 8 places at once (issue #1037)
    - Note Copilot gateway model (`identity`) as implementer in the commit body
 
-2. **Push** the branch:
+2. **Push**:
    ```bash
    git push -u origin "$BRANCH"
    ```
@@ -1004,7 +1004,7 @@ Follow [Fix PR capture](../../../docs/agents/closing-report-contract.md).
    ```
    - PR body includes:
      - Summary of changes
-     - Implementation delegated via `copilot-run.py exec`
+     - Note that implementation was delegated via `copilot-run.py exec`
      - Claude Code review findings
      - Test plan
      - `${ISSUE_REF}` - the selected reference, non-closing unless the

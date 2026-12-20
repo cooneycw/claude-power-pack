@@ -1448,7 +1448,7 @@ diffs.
    - Note the Gemma model tag as implementer in the commit body
      (e.g., `Implemented-By: gemma4-code:latest via OpenCode (headless)`)
 
-2. **Push** the branch:
+2. **Push**:
    ```bash
    git push -u origin "$BRANCH"
    ```

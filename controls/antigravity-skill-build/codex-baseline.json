@@ -1753,11 +1753,11 @@
         420
       ],
       "candidate": [
-        "e19eb3690847490ee2e6c8e3def9e6678861253eda25d315d37ffe639cae0424",
+        "46eed795a8dc9854f8624156dd4fd58a96a105041e41187762ba66f8ca837bb2",
         420
       ],
-      "source_commit": "cb0e055b4be296d22fdd89d626b9fc041451bd06",
-      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, live artifact verification, and online default-ref preparation in scripts/counter-model-receipt.py and scripts/codex-review-run.sh.; issue #2146: add --pre-review mode and dangling receipt-dir symlink guard in flow-finish-gate.sh and pre-review gate in flow/auto.md"
+      "source_commit": "ac237ef8a12e09658a737001b17c1abd62b8002a",
+      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, live artifact verification, and online default-ref preparation in scripts/counter-model-receipt.py and scripts/codex-review-run.sh.; issue #2146: add --pre-review mode and dangling receipt-dir symlink guard in flow-finish-gate.sh and pre-review gate in flow/auto.md Issue #1877: route PR creation through fix capture"
     },
     "flow-auto/scripts/SHA256SUMS": {
       "baseline": [
@@ -2479,11 +2479,11 @@
         420
       ],
       "candidate": [
-        "3527743d24999752c7789d63e9da1da85cd29f5d16104f71326fa9b667cb8263",
+        "8fb13f3d5f9238883044dd1112810ec55c7628392471844a651b080d227f62c4",
         420
       ],
-      "source_commit": "e66b8eea4cbdc968b99caadcf8c181640b283f7d",
-      "reason": "CPP #2117: /codex:ask stream attribution, codex-ask-relay subcommand in counter-model-receipt.py, and CLAUDE_PLUGIN_ROOT:+ fallback guards."
+      "source_commit": "ac237ef8a12e09658a737001b17c1abd62b8002a",
+      "reason": "CPP #2117: /codex:ask stream attribution, codex-ask-relay subcommand in counter-model-receipt.py, and CLAUDE_PLUGIN_ROOT:+ fallback guards. Issue #1877: route PR creation through fix capture"
     },
     "flow-finish/scripts/SHA256SUMS": {
       "baseline": [
@@ -3387,6 +3387,66 @@
       ],
       "source_commit": "9decd7f720358cc8397e242421795d9d214b7917",
       "reason": "CPP #2137: delta (--since) review-base full-scope refusal, live artifact verification, and online default-ref preparation in scripts/counter-model-receipt.py and scripts/codex-review-run.sh."
+    },
+    "flow-auto/docs/agents/closing-report-contract.md": {
+      "baseline": [
+        "7455eec24314561935d90455a266f8eccb6a9bb6e5516461081ab3b2586edf3f",
+        420
+      ],
+      "candidate": [
+        "c71836f838c4e8451201a813455278352b77b742e69e7f9ffd5a511f88a64639",
+        420
+      ],
+      "source_commit": "ac237ef8a12e09658a737001b17c1abd62b8002a",
+      "reason": "Issue #1877: bundle the shared fix PR capture procedure"
+    },
+    "flow-eli5/docs/agents/closing-report-contract.md": {
+      "baseline": [
+        "7455eec24314561935d90455a266f8eccb6a9bb6e5516461081ab3b2586edf3f",
+        420
+      ],
+      "candidate": [
+        "c71836f838c4e8451201a813455278352b77b742e69e7f9ffd5a511f88a64639",
+        420
+      ],
+      "source_commit": "ac237ef8a12e09658a737001b17c1abd62b8002a",
+      "reason": "Issue #1877: bundle the shared fix PR capture procedure"
+    },
+    "flow-finish/docs/agents/closing-report-contract.md": {
+      "baseline": [
+        "7455eec24314561935d90455a266f8eccb6a9bb6e5516461081ab3b2586edf3f",
+        420
+      ],
+      "candidate": [
+        "c71836f838c4e8451201a813455278352b77b742e69e7f9ffd5a511f88a64639",
+        420
+      ],
+      "source_commit": "ac237ef8a12e09658a737001b17c1abd62b8002a",
+      "reason": "Issue #1877: bundle the shared fix PR capture procedure"
+    },
+    "flow-merge/docs/agents/closing-report-contract.md": {
+      "baseline": [
+        "7455eec24314561935d90455a266f8eccb6a9bb6e5516461081ab3b2586edf3f",
+        420
+      ],
+      "candidate": [
+        "c71836f838c4e8451201a813455278352b77b742e69e7f9ffd5a511f88a64639",
+        420
+      ],
+      "source_commit": "ac237ef8a12e09658a737001b17c1abd62b8002a",
+      "reason": "Issue #1877: bundle the shared fix PR capture procedure"
+    },
+    "monthly-create/docs/agents/closing-report-contract.md": {
+      "baseline": [
+        "7455eec24314561935d90455a266f8eccb6a9bb6e5516461081ab3b2586edf3f",
+        420
+      ],
+      "candidate": [
+        "c71836f838c4e8451201a813455278352b77b742e69e7f9ffd5a511f88a64639",
+        420
+      ],
+      "source_commit": "ac237ef8a12e09658a737001b17c1abd62b8002a",
+      "reason": "Issue #1877: bundle the shared fix PR capture procedure"
     }
   }
 }

@@ -1395,7 +1395,7 @@ diffs.
    - Note the Qwen model tag as implementer in the commit body
      (e.g., `Implemented-By: qwen4-code:latest via Qwen Code CLI (headless)`)
 
-2. **Push** the branch:
+2. **Push**:
    ```bash
    git push -u origin "$BRANCH"
    ```
