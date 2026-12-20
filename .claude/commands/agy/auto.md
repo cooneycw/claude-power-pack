@@ -23,8 +23,8 @@ Measured `agy 1.5.30` (`#2057`): `scope=general`, `web=yes`, `container=yes`, `m
 2. **Confirm receipt-evidence route BEFORE coding:**
    - **Native AGY session (receipt-grade `#1886` `AgyAdapter`):** confirm `ANTIGRAVITY_CONVERSATION_ID` resolves to `<brain>/<conversation-id>/.system_generated/logs/transcript_full.jsonl` (or `transcript.jsonl`).
    - **Headless `agy-run.py exec` (advisory only):** headless `agy -p` carries `provenance: unattested` and **cannot** feed `counter-model-receipt.py write --required` unless a receipt-grade session supplies evidence or a skip policy applies.
-3. Read issue (`gh issue view <ISSUE>`), create/claim worktree off `origin/main` (`~/.claude/scripts/flow-worktree-claim.sh` or `git worktree add`).
-4. Start append-only plan record: `python3 ~/.claude/scripts/flow-plan-record.py start <ISSUE>`.
+3. Read issue (`gh issue view <ISSUE>`), create/claim worktree off `origin/main` (`~/.claude/scripts/flow-worktree-claim.sh` or `git worktree add`), and `cd -- "<WORKTREE>"`.
+4. Inside the claimed worktree, start the append-only plan record: `python3 ~/.claude/scripts/flow-plan-record.py start <ISSUE>`.
 
 ### Step 2: Plan Report
 
@@ -56,9 +56,9 @@ Never edit `docs/flow-runs/issue-<ISSUE>.md` after approval (`PLAN_RECORD_STABIL
 
 Fail closed if any gate, review-tree, receipt, validation, or enrolment check fails:
 
-0. **Run pre-review gates (#2146)** before Pass 1 and code-fix re-reviews (skip plan-record-only edits; push first if gate needs pushed head, #1706):
+0. **Run pre-review gates (#2146) inside the claimed worktree** before Pass 1 and code-fix re-reviews (skip plan-record-only edits; push first if gate needs pushed head, #1706):
    ```bash
-   ~/.claude/scripts/flow-finish-gate.sh --pre-review
+   cd -- "<WORKTREE>" && ~/.claude/scripts/flow-finish-gate.sh --pre-review
    ```
    Proceed on `ok`/`warn` (warn-and-proceed on `skipped`/exit 4 if no gates); on `fail` or with no `FLOW_FINISH_GATE:` verdict line, the gate did not run: **STOP**.
 1. **Snapshot review tree before independent review (in worktree):**

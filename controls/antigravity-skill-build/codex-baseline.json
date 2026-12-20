@@ -1654,11 +1654,11 @@
         420
       ],
       "candidate": [
-        "602f9cdfaf7cd93ca67739c085efdeee6871a8e12ecfb3ff0dfc1a1c990d1438",
+        "292402e685e0ecd1f1f9e39f5fc766aab63fd34e32b2ac020152afc11337fe90",
         420
       ],
-      "source_commit": "d9fc9029bb1d5915cf2a41407a5e252c2745549d",
-      "reason": "CPP #2146: add --pre-review mode (base-commit adoption, trusted checker + bundled instrument-census-check.py, credential scrubbing, --no-renames two-sided discovery, shared control support resolution, default-ref authority checks) to scripts/flow-finish-gate.sh and wire into flow/auto.md."
+      "source_commit": "d2fbe78821c6e3ad48117668ae7c02d9de68d576",
+      "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
     },
     "flow-auto/docs/agents/counter-model-evidence.md": {
       "baseline": [
@@ -1756,8 +1756,8 @@
         "4194db14a9086e0f1135c70b266226606b64eb4d3caca9fedb4a20bb00ce9050",
         420
       ],
-      "source_commit": "d9fc9029bb1d5915cf2a41407a5e252c2745549d",
-      "reason": "CPP #2146: add --pre-review mode (base-commit adoption, trusted checker + bundled instrument-census-check.py, credential scrubbing, --no-renames two-sided discovery, shared control support resolution, default-ref authority checks) to scripts/flow-finish-gate.sh and wire into flow/auto.md."
+      "source_commit": "9decd7f720358cc8397e242421795d9d214b7917",
+      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, live artifact verification, and online default-ref preparation in scripts/counter-model-receipt.py and scripts/codex-review-run.sh."
     },
     "flow-auto/scripts/SHA256SUMS": {
       "baseline": [
@@ -1765,11 +1765,11 @@
         420
       ],
       "candidate": [
-        "ff5eb5aac923340a3277e6b5d14135ac9604013446ccdc3699017a4b9881525f",
+        "dc7d36dae6f1f5e7fe957e4ba85300d1d03ff4b033f4ebc3749cbd266390dfbd",
         420
       ],
-      "source_commit": "d9fc9029bb1d5915cf2a41407a5e252c2745549d",
-      "reason": "CPP #2146: add --pre-review mode (base-commit adoption, trusted checker + bundled instrument-census-check.py, credential scrubbing, --no-renames two-sided discovery, shared control support resolution, default-ref authority checks) to scripts/flow-finish-gate.sh and wire into flow/auto.md."
+      "source_commit": "9decd7f720358cc8397e242421795d9d214b7917",
+      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, live artifact verification, and online default-ref preparation in scripts/counter-model-receipt.py and scripts/codex-review-run.sh."
     },
     "flow-auto/scripts/codex-child-env.sh": {
       "baseline": null,
@@ -1843,11 +1843,11 @@
         493
       ],
       "candidate": [
-        "ec841b893e8dadbab747331fa29238bb35946f0857b01717a12d3f288aa4bc62",
+        "41917b4a6853d3dbe1b62c39c1dff7c0558fe5107df9d5fcae1790f4b32016ec",
         493
       ],
-      "source_commit": "d9fc9029bb1d5915cf2a41407a5e252c2745549d",
-      "reason": "CPP #2146: add --pre-review mode (base-commit adoption, trusted checker + bundled instrument-census-check.py, credential scrubbing, --no-renames two-sided discovery, shared control support resolution, default-ref authority checks) to scripts/flow-finish-gate.sh and wire into flow/auto.md."
+      "source_commit": "e66b8eea4cbdc968b99caadcf8c181640b283f7d",
+      "reason": "CPP #2117: /codex:ask stream attribution, codex-ask-relay subcommand in counter-model-receipt.py, and CLAUDE_PLUGIN_ROOT:+ fallback guards."
     },
     "flow-auto/scripts/flow-plan-record.py": {
       "baseline": [
@@ -1921,11 +1921,11 @@
         420
       ],
       "candidate": [
-        "4328cb77f2ecfe42bb5234f950927d09b2aa720526b473aae578ea429475b660",
+        "095f0ef3bed64324b0c114b61c23c8f40b9f99c82b42d8968da4107133bc6a21",
         420
       ],
-      "source_commit": "d9fc9029bb1d5915cf2a41407a5e252c2745549d",
-      "reason": "CPP #2146: add --pre-review mode (base-commit adoption, trusted checker + bundled instrument-census-check.py, credential scrubbing, --no-renames two-sided discovery, shared control support resolution, default-ref authority checks) to scripts/flow-finish-gate.sh and wire into flow/auto.md."
+      "source_commit": "d2fbe78821c6e3ad48117668ae7c02d9de68d576",
+      "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
     },
     "flow-check/SKILL.md": {
       "baseline": [
@@ -2020,11 +2020,11 @@
         420
       ],
       "candidate": [
-        "c9ca9bec4c63db7ae84d1d2d0bf93bbd5f85e2ce7451bb66a2ef39ed8cca2646",
+        "2cb06d4a66e7eaf87403830b10d3aa3d48bdfed68046e2b9a826dd16ffcc435a",
         420
       ],
-      "source_commit": "d9fc9029bb1d5915cf2a41407a5e252c2745549d",
-      "reason": "CPP #2146: add --pre-review mode (base-commit adoption, trusted checker + bundled instrument-census-check.py, credential scrubbing, --no-renames two-sided discovery, shared control support resolution, default-ref authority checks) to scripts/flow-finish-gate.sh and wire into flow/auto.md."
+      "source_commit": "9decd7f720358cc8397e242421795d9d214b7917",
+      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, live artifact verification, and online default-ref preparation in scripts/counter-model-receipt.py and scripts/codex-review-run.sh."
     },
     "flow-check/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -2053,11 +2053,11 @@
         493
       ],
       "candidate": [
-        "ec841b893e8dadbab747331fa29238bb35946f0857b01717a12d3f288aa4bc62",
+        "41917b4a6853d3dbe1b62c39c1dff7c0558fe5107df9d5fcae1790f4b32016ec",
         493
       ],
-      "source_commit": "d9fc9029bb1d5915cf2a41407a5e252c2745549d",
-      "reason": "CPP #2146: add --pre-review mode (base-commit adoption, trusted checker + bundled instrument-census-check.py, credential scrubbing, --no-renames two-sided discovery, shared control support resolution, default-ref authority checks) to scripts/flow-finish-gate.sh and wire into flow/auto.md."
+      "source_commit": "e66b8eea4cbdc968b99caadcf8c181640b283f7d",
+      "reason": "CPP #2117: /codex:ask stream attribution, codex-ask-relay subcommand in counter-model-receipt.py, and CLAUDE_PLUGIN_ROOT:+ fallback guards."
     },
     "flow-check/scripts/gate-tmp.sh": {
       "baseline": null,
@@ -2380,11 +2380,11 @@
         420
       ],
       "candidate": [
-        "be902884796577dd719e9b895e2120e3417a85a57a3d1cb060d6f404798feeba",
+        "2b2a11b9c65b999a482ce1f502f5baf3efbccc96adddc35eb76ba57bc71bba6f",
         420
       ],
-      "source_commit": "d9fc9029bb1d5915cf2a41407a5e252c2745549d",
-      "reason": "CPP #2146: add --pre-review mode (base-commit adoption, trusted checker + bundled instrument-census-check.py, credential scrubbing, --no-renames two-sided discovery, shared control support resolution, default-ref authority checks) to scripts/flow-finish-gate.sh and wire into flow/auto.md."
+      "source_commit": "d2fbe78821c6e3ad48117668ae7c02d9de68d576",
+      "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
     },
     "flow-finish/docs/agents/counter-model-evidence.md": {
       "baseline": [
@@ -2491,11 +2491,11 @@
         420
       ],
       "candidate": [
-        "b9590a036c11f47c758813ab23d0d188416dd92f902a4d84f415c72fe0bfa1d3",
+        "18b202644f5a2dfb3134ed9d7ff6029b69d9f199bf4158cfea6a9390fb901965",
         420
       ],
-      "source_commit": "d9fc9029bb1d5915cf2a41407a5e252c2745549d",
-      "reason": "CPP #2146: add --pre-review mode (base-commit adoption, trusted checker + bundled instrument-census-check.py, credential scrubbing, --no-renames two-sided discovery, shared control support resolution, default-ref authority checks) to scripts/flow-finish-gate.sh and wire into flow/auto.md."
+      "source_commit": "9decd7f720358cc8397e242421795d9d214b7917",
+      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, live artifact verification, and online default-ref preparation in scripts/counter-model-receipt.py and scripts/codex-review-run.sh."
     },
     "flow-finish/scripts/codex-skill-sync.py": {
       "baseline": [
@@ -2536,11 +2536,11 @@
         493
       ],
       "candidate": [
-        "ec841b893e8dadbab747331fa29238bb35946f0857b01717a12d3f288aa4bc62",
+        "41917b4a6853d3dbe1b62c39c1dff7c0558fe5107df9d5fcae1790f4b32016ec",
         493
       ],
-      "source_commit": "d9fc9029bb1d5915cf2a41407a5e252c2745549d",
-      "reason": "CPP #2146: add --pre-review mode (base-commit adoption, trusted checker + bundled instrument-census-check.py, credential scrubbing, --no-renames two-sided discovery, shared control support resolution, default-ref authority checks) to scripts/flow-finish-gate.sh and wire into flow/auto.md."
+      "source_commit": "e66b8eea4cbdc968b99caadcf8c181640b283f7d",
+      "reason": "CPP #2117: /codex:ask stream attribution, codex-ask-relay subcommand in counter-model-receipt.py, and CLAUDE_PLUGIN_ROOT:+ fallback guards."
     },
     "flow-finish/scripts/gate-tmp.sh": {
       "baseline": null,
@@ -2557,11 +2557,11 @@
         420
       ],
       "candidate": [
-        "90a2345d8d98abac153d503bda4c36f7e91fc5e46bbd986a0c46cde0247b08c4",
+        "5d02b8a81878ceb1e65acdfe0ebadad23c0463289d60727d0b547a2b7ec398c1",
         420
       ],
-      "source_commit": "d9fc9029bb1d5915cf2a41407a5e252c2745549d",
-      "reason": "CPP #2146: add --pre-review mode (base-commit adoption, trusted checker + bundled instrument-census-check.py, credential scrubbing, --no-renames two-sided discovery, shared control support resolution, default-ref authority checks) to scripts/flow-finish-gate.sh and wire into flow/auto.md."
+      "source_commit": "d2fbe78821c6e3ad48117668ae7c02d9de68d576",
+      "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
     },
     "flow-merge/docs/agents/issue-contract.md": {
       "baseline": [
@@ -2644,11 +2644,11 @@
         420
       ],
       "candidate": [
-        "98c5471a4750b10bd782f3e4851e2202f09487adc7816b2a0ce2686cb0b7226f",
+        "9ae7d05eea935dbfefb2a0bb34b3b69aa4bffab1d290216b7baf84ae9aa2d48d",
         420
       ],
-      "source_commit": "d9fc9029bb1d5915cf2a41407a5e252c2745549d",
-      "reason": "CPP #2146: add --pre-review mode (base-commit adoption, trusted checker + bundled instrument-census-check.py, credential scrubbing, --no-renames two-sided discovery, shared control support resolution, default-ref authority checks) to scripts/flow-finish-gate.sh and wire into flow/auto.md."
+      "source_commit": "9decd7f720358cc8397e242421795d9d214b7917",
+      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, live artifact verification, and online default-ref preparation in scripts/counter-model-receipt.py and scripts/codex-review-run.sh."
     },
     "flow-merge/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -2677,11 +2677,11 @@
         493
       ],
       "candidate": [
-        "ec841b893e8dadbab747331fa29238bb35946f0857b01717a12d3f288aa4bc62",
+        "41917b4a6853d3dbe1b62c39c1dff7c0558fe5107df9d5fcae1790f4b32016ec",
         493
       ],
-      "source_commit": "d9fc9029bb1d5915cf2a41407a5e252c2745549d",
-      "reason": "CPP #2146: add --pre-review mode (base-commit adoption, trusted checker + bundled instrument-census-check.py, credential scrubbing, --no-renames two-sided discovery, shared control support resolution, default-ref authority checks) to scripts/flow-finish-gate.sh and wire into flow/auto.md."
+      "source_commit": "e66b8eea4cbdc968b99caadcf8c181640b283f7d",
+      "reason": "CPP #2117: /codex:ask stream attribution, codex-ask-relay subcommand in counter-model-receipt.py, and CLAUDE_PLUGIN_ROOT:+ fallback guards."
     },
     "flow-merge/scripts/flow-worktree-claim.sh": {
       "baseline": [
@@ -3387,78 +3387,6 @@
       ],
       "source_commit": "9decd7f720358cc8397e242421795d9d214b7917",
       "reason": "CPP #2137: delta (--since) review-base full-scope refusal, live artifact verification, and online default-ref preparation in scripts/counter-model-receipt.py and scripts/codex-review-run.sh."
-    },
-    "flow-auto/scripts/check-negative-controls.py": {
-      "baseline": null,
-      "candidate": [
-        "6ac1f7b001948d576871bb6f1bc029adc0645293a2f9945b789f14221102928e",
-        493
-      ],
-      "source_commit": "369575898cb98be1492c94b3a6853fbd704f35d8",
-      "reason": "CPP #2146: add --pre-review mode (trusted CPP checker, adoption boundary, two-sided control discovery, default-ref authority checks) and dangling receipt symlink guard to scripts/flow-finish-gate.sh and wire flow-finish-gate.sh --pre-review into flow/auto.md."
-    },
-    "flow-check/scripts/check-negative-controls.py": {
-      "baseline": null,
-      "candidate": [
-        "6ac1f7b001948d576871bb6f1bc029adc0645293a2f9945b789f14221102928e",
-        493
-      ],
-      "source_commit": "369575898cb98be1492c94b3a6853fbd704f35d8",
-      "reason": "CPP #2146: add --pre-review mode (trusted CPP checker, adoption boundary, two-sided control discovery, default-ref authority checks) and dangling receipt symlink guard to scripts/flow-finish-gate.sh and wire flow-finish-gate.sh --pre-review into flow/auto.md."
-    },
-    "flow-finish/scripts/check-negative-controls.py": {
-      "baseline": null,
-      "candidate": [
-        "6ac1f7b001948d576871bb6f1bc029adc0645293a2f9945b789f14221102928e",
-        493
-      ],
-      "source_commit": "369575898cb98be1492c94b3a6853fbd704f35d8",
-      "reason": "CPP #2146: add --pre-review mode (trusted CPP checker, adoption boundary, two-sided control discovery, default-ref authority checks) and dangling receipt symlink guard to scripts/flow-finish-gate.sh and wire flow-finish-gate.sh --pre-review into flow/auto.md."
-    },
-    "flow-merge/scripts/check-negative-controls.py": {
-      "baseline": null,
-      "candidate": [
-        "6ac1f7b001948d576871bb6f1bc029adc0645293a2f9945b789f14221102928e",
-        493
-      ],
-      "source_commit": "369575898cb98be1492c94b3a6853fbd704f35d8",
-      "reason": "CPP #2146: add --pre-review mode (trusted CPP checker, adoption boundary, two-sided control discovery, default-ref authority checks) and dangling receipt symlink guard to scripts/flow-finish-gate.sh and wire flow-finish-gate.sh --pre-review into flow/auto.md."
-    },
-    "flow-auto/scripts/instrument-census-check.py": {
-      "baseline": null,
-      "candidate": [
-        "835697129869533e65f0e29511b113bcc4b8561983a097017ecb631901c8882e",
-        493
-      ],
-      "source_commit": "d9fc9029bb1d5915cf2a41407a5e252c2745549d",
-      "reason": "CPP #2146: add --pre-review mode (base-commit adoption, trusted checker + bundled instrument-census-check.py, credential scrubbing, --no-renames two-sided discovery, shared control support resolution, default-ref authority checks) to scripts/flow-finish-gate.sh and wire into flow/auto.md."
-    },
-    "flow-check/scripts/instrument-census-check.py": {
-      "baseline": null,
-      "candidate": [
-        "835697129869533e65f0e29511b113bcc4b8561983a097017ecb631901c8882e",
-        493
-      ],
-      "source_commit": "d9fc9029bb1d5915cf2a41407a5e252c2745549d",
-      "reason": "CPP #2146: add --pre-review mode (base-commit adoption, trusted checker + bundled instrument-census-check.py, credential scrubbing, --no-renames two-sided discovery, shared control support resolution, default-ref authority checks) to scripts/flow-finish-gate.sh and wire into flow/auto.md."
-    },
-    "flow-finish/scripts/instrument-census-check.py": {
-      "baseline": null,
-      "candidate": [
-        "835697129869533e65f0e29511b113bcc4b8561983a097017ecb631901c8882e",
-        493
-      ],
-      "source_commit": "d9fc9029bb1d5915cf2a41407a5e252c2745549d",
-      "reason": "CPP #2146: add --pre-review mode (base-commit adoption, trusted checker + bundled instrument-census-check.py, credential scrubbing, --no-renames two-sided discovery, shared control support resolution, default-ref authority checks) to scripts/flow-finish-gate.sh and wire into flow/auto.md."
-    },
-    "flow-merge/scripts/instrument-census-check.py": {
-      "baseline": null,
-      "candidate": [
-        "835697129869533e65f0e29511b113bcc4b8561983a097017ecb631901c8882e",
-        493
-      ],
-      "source_commit": "d9fc9029bb1d5915cf2a41407a5e252c2745549d",
-      "reason": "CPP #2146: add --pre-review mode (base-commit adoption, trusted checker + bundled instrument-census-check.py, credential scrubbing, --no-renames two-sided discovery, shared control support resolution, default-ref authority checks) to scripts/flow-finish-gate.sh and wire into flow/auto.md."
     }
   }
 }

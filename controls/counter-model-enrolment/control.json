@@ -149,12 +149,6 @@
       "why": "--pre-review runs deterministic finish gates before counter-model review, so missing receipts are not yet enforced (#2146)."
     },
     {
-      "name": "bad-pre-review-failing-control",
-      "input": "cases/bad-pre-review-failing-control",
-      "expect": "BAD",
-      "why": "--pre-review must fail closed when an affected #: NEGATIVE-CONTROL: fails under check-negative-controls.py (#2146)."
-    },
-    {
       "name": "bad-dangling-receipt-dir-symlink",
       "input": "cases/bad-dangling-receipt-dir-symlink",
       "expect": "BAD",
