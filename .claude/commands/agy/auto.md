@@ -5,41 +5,43 @@ allowed-tools: Bash(python3 ~/.claude/scripts/agy-run.py:*), Bash(python3 ~/.cla
 
 # Antigravity Auto: Full Issue Lifecycle
 
-Drive `/flow:auto` with Antigravity (`agy`): worktree, plan record, non-skippable approval, implementation, `schema: 5` receipt, quality gates, PR, closeout. Precondition: git repo + open GitHub `ISSUE` (else `/agy:exec`).
+Drive `/flow:auto` with Antigravity (`agy`): worktree, plan record, non-skippable approval gate, implementation, counter-model `schema: 5` receipt, quality gates, PR, and closeout. Precondition: git repo + open GitHub `ISSUE` (use `/agy:exec` otherwise).
 
 ## Capability Contract
+
+Check the canonical capability declaration first:
 
 ```bash
 ~/.claude/scripts/flow-driver-capability.sh show agy
 ```
 
-Measured `agy 1.5.30` (`#2057`): `scope=general`, `web=yes`, `container=yes`, `meta=yes`, `cannot=-` (no execution fence on research, web, containers, or docs).
+Measured `agy 1.5.30` (`#2057`): `scope=general`, `web=yes`, `container=yes`, `meta=yes`, `cannot=-` (no execution fence on research, web, containers, or orchestration docs).
 
 ## Lifecycle
 
-### Step 1: Preflight, Evidence Route, Worktree, and Plan Start
+### Step 1: Preflight, Evidence Route, Issue Read, Worktree, and Plan Start
 
-1. Run `python3 ~/.claude/scripts/agy-run.py status --json`; exit `3` (`not_ready`) stops and reports the CLI, login, or `#1886` adapter failure.
-2. **Confirm receipt-evidence route BEFORE coding:**
-   - **Native AGY session (receipt-grade `#1886` `AgyAdapter`):** confirm `ANTIGRAVITY_CONVERSATION_ID` resolves to `<brain>/<conversation-id>/.system_generated/logs/transcript_full.jsonl` (or `transcript.jsonl`).
-   - **Headless `agy-run.py exec` (advisory only):** headless `agy -p` carries `provenance: unattested` and **cannot** feed `counter-model-receipt.py write --required` unless a receipt-grade session supplies evidence or a skip policy applies.
-3. Read issue (`gh issue view <ISSUE>`), create/claim worktree off `origin/main` (`~/.claude/scripts/flow-worktree-claim.sh` or `git worktree add`), and `cd -- "<WORKTREE>"`.
-4. Inside the claimed worktree, start the append-only plan record: `python3 ~/.claude/scripts/flow-plan-record.py start <ISSUE>`.
+1. Run `python3 ~/.claude/scripts/agy-run.py status --json`. On exit `3` (`not_ready`), stop and report the CLI, login, or `#1886` adapter failure.
+2. **Confirm the receipt-evidence route BEFORE coding:**
+   - **Native AGY session (receipt-grade `#1886` `AgyAdapter`):** run inside a native AGY session and confirm `ANTIGRAVITY_CONVERSATION_ID` resolves to `<brain>/<conversation-id>/.system_generated/logs/transcript_full.jsonl` (or `transcript.jsonl`).
+   - **Headless `agy-run.py exec` (advisory only):** headless `agy -p` carries `provenance: unattested` (no served model) and **cannot** feed `counter-model-receipt.py write --required`; do not use it for receipt-requiring runs unless a receipt-grade session supplies evidence or an explicit skip policy applies.
+3. Read the issue (`gh issue view <ISSUE>`) and create/claim an isolated worktree off `origin/main` (`~/.claude/scripts/flow-worktree-claim.sh` or `git worktree add`).
+4. Start the append-only plan record inside the worktree: `python3 ~/.claude/scripts/flow-plan-record.py start <ISSUE>`.
 
 ### Step 2: Plan Report
 
-Present a concise plan listing:
+Inspect the relevant files and present a concise plan listing:
 
-- Necessity verdict (ELI5), Section B evidence, receipt-evidence route
-- Section C files to create/modify
+- Necessity verdict (ELI5 check), Section B evidence, and receipt-evidence route
+- Exact files to create or modify (Section C)
 - Every `.claude/lanes.md` row
 - Verification commands and negative controls
 
 ### Step 3: Approve (Non-Skippable Stop)
 
-**STOP for explicit operator approval before writing code.** Approval cannot be skipped (`#784`): refuse `--yes`/`--auto-approve`.
+**STOP and wait for explicit operator approval before AGY writes code.** No bypass (`#784`): if `--yes` or `--auto-approve` is passed, recognize it only to state that the approval gate cannot be skipped.
 
-Stamp baseline before editing:
+After approval, stamp the baseline before editing:
 
 ```bash
 python3 ~/.claude/scripts/flow-plan-record.py approve <ISSUE> --plan <PLAN_FILE>
@@ -49,19 +51,17 @@ Never edit `docs/flow-runs/issue-<ISSUE>.md` after approval (`PLAN_RECORD_STABIL
 
 ### Step 4: Implement via Antigravity
 
-- **Native AGY session (receipt-grade):** implement and commit, preserving `ANTIGRAVITY_CONVERSATION_ID` for Step 5.
-- **Advisory headless lane:** run `python3 ~/.claude/scripts/agy-run.py exec --cwd <WORKTREE> --output <PACKET> --stream-output <STREAM>`, check exit `0`, inspect `tool_errors` and `git status --short` / `git diff --stat`, max 2 retries.
+Execute the approved plan in the worktree via the Step 1 evidence route:
+
+- **Native AGY session (receipt-grade):** implement and commit in the native session, preserving `ANTIGRAVITY_CONVERSATION_ID` for Step 5.
+- **Advisory headless lane:** run `python3 ~/.claude/scripts/agy-run.py exec --cwd <WORKTREE> --output <PACKET> --stream-output <STREAM>`, check exit `0`, inspect `tool_errors` and `git status --short` / `git diff --stat`, and retry at most twice on gate failure.
 
 ### Step 5: Counter-Model Review, Receipt, Compliance, and Finish Gate
 
-Fail closed if any gate, review-tree, receipt, validation, or enrolment check fails:
+Fail closed if any review-tree snapshot, receipt write, validation, or
+enrolment check fails:
 
-0. **Run pre-review gates (#2146) inside the claimed worktree** before Pass 1 and code-fix re-reviews (skip plan-record-only edits; push first if gate needs pushed head, #1706):
-   ```bash
-   cd -- "<WORKTREE>" && ~/.claude/scripts/flow-finish-gate.sh --pre-review
-   ```
-   Require one anchored `FLOW_FINISH_GATE:` verdict line matching exit (`ok`/0, `warn`/3; warn-and-proceed on `skipped`/4 if no gates). On `fail`/1, exit mismatch, conflicting/interrupted output, or no `FLOW_FINISH_GATE:` verdict line (gate did not run): **STOP**.
-1. **Snapshot review tree before independent review (in worktree):**
+1. **Snapshot review tree before independent review (run inside the worktree):**
    ```bash
    GIT_DIR="$(git rev-parse --git-dir)" || exit 1
    RT_DIR="$(mktemp -d "${TMPDIR:-/tmp}/agy-review-tree-XXXXXX")" || exit 1
@@ -70,8 +70,11 @@ Fail closed if any gate, review-tree, receipt, validation, or enrolment check fa
    python3 ~/.claude/scripts/counter-model-receipt.py review-tree \
        --output "$RT_DIR/before.json" || exit $?
    ```
-   (Retain before/after review-tree files if using `/codex:code_review`.)
-2. **Run independent counter-model review** on the committed branch (e.g. `/codex:code_review origin/main`), retaining session/rollout/transcript evidence and exact `git rev-parse HEAD` verification.
+   (If using `/codex:code_review`, retain the before/after review-tree files it emits.)
+2. **Run independent counter-model review** on the committed branch (a different
+   model family, e.g. `/codex:code_review origin/main`), retaining the reviewer's
+   session/rollout/transcript evidence and ensuring the reviewer verifies exact
+   `git rev-parse HEAD`.
 3. **Snapshot review tree after review (fresh shell inside the worktree):**
    ```bash
    GIT_DIR="$(git rev-parse --git-dir)" || exit 1
