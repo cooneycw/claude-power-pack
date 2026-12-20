@@ -2479,10 +2479,10 @@
         420
       ],
       "candidate": [
-        "8fb13f3d5f9238883044dd1112810ec55c7628392471844a651b080d227f62c4",
+        "4e44a7049f178cfdde0bd6e5229ae06958fdc531a0cfda962e974931f768dca8",
         420
       ],
-      "source_commit": "ac237ef8a12e09658a737001b17c1abd62b8002a",
+      "source_commit": "3a1718751573ca2ad4654a6c1e818f4398361f72",
       "reason": "CPP #2117: /codex:ask stream attribution, codex-ask-relay subcommand in counter-model-receipt.py, and CLAUDE_PLUGIN_ROOT:+ fallback guards. Issue #1877: route PR creation through fix capture"
     },
     "flow-finish/scripts/SHA256SUMS": {
@@ -3394,10 +3394,10 @@
         420
       ],
       "candidate": [
-        "c71836f838c4e8451201a813455278352b77b742e69e7f9ffd5a511f88a64639",
+        "e37fb93954bf2130a0b9760b95a35fabf37579c00a7b89fabf3c4dca32032d8b",
         420
       ],
-      "source_commit": "ac237ef8a12e09658a737001b17c1abd62b8002a",
+      "source_commit": "3a1718751573ca2ad4654a6c1e818f4398361f72",
       "reason": "Issue #1877: bundle the shared fix PR capture procedure"
     },
     "flow-eli5/docs/agents/closing-report-contract.md": {
@@ -3406,10 +3406,10 @@
         420
       ],
       "candidate": [
-        "c71836f838c4e8451201a813455278352b77b742e69e7f9ffd5a511f88a64639",
+        "e37fb93954bf2130a0b9760b95a35fabf37579c00a7b89fabf3c4dca32032d8b",
         420
       ],
-      "source_commit": "ac237ef8a12e09658a737001b17c1abd62b8002a",
+      "source_commit": "3a1718751573ca2ad4654a6c1e818f4398361f72",
       "reason": "Issue #1877: bundle the shared fix PR capture procedure"
     },
     "flow-finish/docs/agents/closing-report-contract.md": {
@@ -3418,10 +3418,10 @@
         420
       ],
       "candidate": [
-        "c71836f838c4e8451201a813455278352b77b742e69e7f9ffd5a511f88a64639",
+        "e37fb93954bf2130a0b9760b95a35fabf37579c00a7b89fabf3c4dca32032d8b",
         420
       ],
-      "source_commit": "ac237ef8a12e09658a737001b17c1abd62b8002a",
+      "source_commit": "3a1718751573ca2ad4654a6c1e818f4398361f72",
       "reason": "Issue #1877: bundle the shared fix PR capture procedure"
     },
     "flow-merge/docs/agents/closing-report-contract.md": {
@@ -3430,10 +3430,10 @@
         420
       ],
       "candidate": [
-        "c71836f838c4e8451201a813455278352b77b742e69e7f9ffd5a511f88a64639",
+        "e37fb93954bf2130a0b9760b95a35fabf37579c00a7b89fabf3c4dca32032d8b",
         420
       ],
-      "source_commit": "ac237ef8a12e09658a737001b17c1abd62b8002a",
+      "source_commit": "3a1718751573ca2ad4654a6c1e818f4398361f72",
       "reason": "Issue #1877: bundle the shared fix PR capture procedure"
     },
     "monthly-create/docs/agents/closing-report-contract.md": {
@@ -3442,10 +3442,10 @@
         420
       ],
       "candidate": [
-        "c71836f838c4e8451201a813455278352b77b742e69e7f9ffd5a511f88a64639",
+        "e37fb93954bf2130a0b9760b95a35fabf37579c00a7b89fabf3c4dca32032d8b",
         420
       ],
-      "source_commit": "ac237ef8a12e09658a737001b17c1abd62b8002a",
+      "source_commit": "3a1718751573ca2ad4654a6c1e818f4398361f72",
       "reason": "Issue #1877: bundle the shared fix PR capture procedure"
     }
   }
