@@ -1756,7 +1756,7 @@
         "e19eb3690847490ee2e6c8e3def9e6678861253eda25d315d37ffe639cae0424",
         420
       ],
-      "source_commit": "9decd7f720358cc8397e242421795d9d214b7917",
+      "source_commit": "a4054db18a6a531d5a32d687945826a753dd96ec",
       "reason": "CPP #2137: delta (--since) review-base full-scope refusal, live artifact verification, and online default-ref preparation in scripts/counter-model-receipt.py and scripts/codex-review-run.sh."
     },
     "flow-auto/scripts/SHA256SUMS": {
@@ -1768,7 +1768,7 @@
         "242591c0b3ceeb9bc0cb74a0a44a399bafe4dc14db86684d7a8a28100fec21c2",
         420
       ],
-      "source_commit": "9decd7f720358cc8397e242421795d9d214b7917",
+      "source_commit": "a4054db18a6a531d5a32d687945826a753dd96ec",
       "reason": "CPP #2137: delta (--since) review-base full-scope refusal, live artifact verification, and online default-ref preparation in scripts/counter-model-receipt.py and scripts/codex-review-run.sh."
     },
     "flow-auto/scripts/codex-child-env.sh": {
@@ -1846,7 +1846,7 @@
         "062ad1d4a8ae155059b52ac093eee4c26f48793889a26a1690c1f56a6d9b2299",
         493
       ],
-      "source_commit": "e66b8eea4cbdc968b99caadcf8c181640b283f7d",
+      "source_commit": "a4054db18a6a531d5a32d687945826a753dd96ec",
       "reason": "CPP #2117: /codex:ask stream attribution, codex-ask-relay subcommand in counter-model-receipt.py, and CLAUDE_PLUGIN_ROOT:+ fallback guards."
     },
     "flow-auto/scripts/flow-plan-record.py": {
@@ -2023,7 +2023,7 @@
         "037560087cb1a86338c65f15be38c56bdfb97c00d1ca507fe336b99850aa54b1",
         420
       ],
-      "source_commit": "9decd7f720358cc8397e242421795d9d214b7917",
+      "source_commit": "a4054db18a6a531d5a32d687945826a753dd96ec",
       "reason": "CPP #2137: delta (--since) review-base full-scope refusal, live artifact verification, and online default-ref preparation in scripts/counter-model-receipt.py and scripts/codex-review-run.sh."
     },
     "flow-check/scripts/counter-model-codex-projection.json": {
@@ -2056,7 +2056,7 @@
         "062ad1d4a8ae155059b52ac093eee4c26f48793889a26a1690c1f56a6d9b2299",
         493
       ],
-      "source_commit": "e66b8eea4cbdc968b99caadcf8c181640b283f7d",
+      "source_commit": "a4054db18a6a531d5a32d687945826a753dd96ec",
       "reason": "CPP #2117: /codex:ask stream attribution, codex-ask-relay subcommand in counter-model-receipt.py, and CLAUDE_PLUGIN_ROOT:+ fallback guards."
     },
     "flow-check/scripts/gate-tmp.sh": {
@@ -2494,7 +2494,7 @@
         "638d710cb32591a307b61f835b0b922ca1884be276b39f52a0361ad35c09a8e9",
         420
       ],
-      "source_commit": "9decd7f720358cc8397e242421795d9d214b7917",
+      "source_commit": "a4054db18a6a531d5a32d687945826a753dd96ec",
       "reason": "CPP #2137: delta (--since) review-base full-scope refusal, live artifact verification, and online default-ref preparation in scripts/counter-model-receipt.py and scripts/codex-review-run.sh."
     },
     "flow-finish/scripts/codex-skill-sync.py": {
@@ -2539,7 +2539,7 @@
         "062ad1d4a8ae155059b52ac093eee4c26f48793889a26a1690c1f56a6d9b2299",
         493
       ],
-      "source_commit": "e66b8eea4cbdc968b99caadcf8c181640b283f7d",
+      "source_commit": "a4054db18a6a531d5a32d687945826a753dd96ec",
       "reason": "CPP #2117: /codex:ask stream attribution, codex-ask-relay subcommand in counter-model-receipt.py, and CLAUDE_PLUGIN_ROOT:+ fallback guards."
     },
     "flow-finish/scripts/gate-tmp.sh": {
@@ -2647,7 +2647,7 @@
         "c6e6c0aabf7bbb9157b57c830e1aaeddd10674fe7af3d7fc3fa72224a55e0a7c",
         420
       ],
-      "source_commit": "9decd7f720358cc8397e242421795d9d214b7917",
+      "source_commit": "a4054db18a6a531d5a32d687945826a753dd96ec",
       "reason": "CPP #2137: delta (--since) review-base full-scope refusal, live artifact verification, and online default-ref preparation in scripts/counter-model-receipt.py and scripts/codex-review-run.sh."
     },
     "flow-merge/scripts/counter-model-codex-projection.json": {
@@ -2680,7 +2680,7 @@
         "062ad1d4a8ae155059b52ac093eee4c26f48793889a26a1690c1f56a6d9b2299",
         493
       ],
-      "source_commit": "e66b8eea4cbdc968b99caadcf8c181640b283f7d",
+      "source_commit": "a4054db18a6a531d5a32d687945826a753dd96ec",
       "reason": "CPP #2117: /codex:ask stream attribution, codex-ask-relay subcommand in counter-model-receipt.py, and CLAUDE_PLUGIN_ROOT:+ fallback guards."
     },
     "flow-merge/scripts/flow-worktree-claim.sh": {
