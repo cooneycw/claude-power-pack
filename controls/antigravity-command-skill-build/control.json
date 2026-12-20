@@ -31,6 +31,11 @@
       "expect": "BAD"
     },
     {
+      "name": "bad-unmapped-wave",
+      "input": "cases/bad-unmapped-wave",
+      "expect": "BAD"
+    },
+    {
       "name": "unknown-undeclared-command",
       "input": "cases/unknown-undeclared-command",
       "expect": "UNKNOWN",
@@ -44,7 +49,7 @@
       "origin": "scripts/antigravity-skill-sync.py",
       "path": "anchors/constructed-always-current.py",
       "sha256": "99c1c43108e047b09915cc109ef49a25fc570424348f462b47f09513b123c517",
-      "why": "A builder that packages commands without reading their text or the inventory reports current on every input. It misses both BAD cases and agrees on GOOD; the UNKNOWN case declares its blind clean answer."
+      "why": "A builder that packages commands without reading their text or the inventory reports current on every input. It misses all BAD cases and agrees on GOOD; the UNKNOWN case declares its blind clean answer."
     }
   ]
 }
