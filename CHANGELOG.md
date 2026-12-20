@@ -2,15 +2,57 @@
 
 ## [Unreleased]
 
-## [16.0.1] - 2026-12-16
+## [16.1.0] - 2026-12-19
 
-Six delivery PRs since v16.0.0 (`#2118`, `#2119`, `#2121`, `#2126`, `#2132`,
-`#2134`). No required action for existing installs: re-run `/cpp:update`
-(or `make host-update-refresh` from an updated checkout) to pick up the changed
-helpers.
+Eleven delivery PRs since v16.0.0 (`#2118`, `#2119`, `#2121`, `#2126`, `#2132`,
+`#2134`, `#2141`, `#2142`, `#2143`, `#2147`, `#2152`; consolidates the untagged
+`16.0.1` checkpoint from `#2135`). No required migration for existing consumer
+pins: re-run `/cpp:update` (or `make host-update-refresh` from an updated
+checkout) to pick up the changed helpers and packaged skills.
+
+- **Upgraders on hosts with `flow-helpers-install.sh` links:** see known
+  limitation `#2113` below (`claude-links` reports
+  `scripts/counter-model-codex-projection.json` as `unmanaged`, exit `1`).
+- **Generated `counter-model-enrolment` consumer pipelines:** existing
+  immutable pins are unaffected, but Woodpecker consumers - and GitHub Actions
+  consumers whose repositories use a non-conventional default branch or retain
+  both `origin/main` and `origin/master` - should keep their existing pin until
+  `#2161` lands (`#2147` requires established `refs/remotes/origin/<default>`
+  metadata in detached PR checkouts).
 
 ### Added
 
+- **Antigravity packaged command skills for `codex` and `flow`** (#2109,
+  PRs #2121 and #2152). Promotes `codex-code_review` (#2121) and `codex-ask`,
+  `flow-auto`, `flow-start`, `flow-finish`, and `flow-merge` (#2152) to
+  `PACKAGED` in `lib/antigravity_commands.py` (41 Option B Antigravity
+  packages: 18 topic + 23 command, 55 members), with fresh-shell
+  `$FLOW_STATE_FILE` handoffs, mixed-harness identity normalization, and
+  non-`main` default-branch support. `flow-wave` and `flow-register` remain
+  tracked separately (#2145).
+- **Antigravity session identity in flow helpers and counter-model receipts**
+  (#2115, PR #2142). `scripts/flow-preflight.py` (`--harness auto` and
+  `--harness agy`), `scripts/flow-worktree-claim.sh` (`agy` ancestor process
+  walk), `scripts/flow-plan-record.py` (`("agy", agy_conv)` run ownership), and
+  `.claude/commands/flow/{auto,finish}.md` (`--implementer-agy-conversation-id`)
+  recognise `ANTIGRAVITY_CONVERSATION_ID`.
+- **Counter-model review and triage circuit breakers** (#2136, PR #2141).
+  - **Shared policy and rubric:** `REVIEW_POLICY` across
+    `scripts/codex-review-run.sh` and `lib/{claude,qwen,agy}_run.py` scopes
+    standing exclusions strictly to the same trusted principal while keeping
+    cross-principal paths mandatory to report, and calibrates
+    `CRITICAL`/`HIGH`, `MEDIUM` (1 realistic abnormal precondition), and `LOW`
+    (`>=2` abnormal preconditions).
+  - **Triage, Pass-2 stop, and deferral bundling:** canonical rules in
+    `docs/agents/issue-contract.md` define self-service rejections, mandatory
+    second-reviewer routing for injection/traversal/cross-principal-write
+    guards, stopping after Pass 2 when zero `CRITICAL`/`HIGH` remain, and
+    deferral anti-explosion routing (no GitHub artifacts for `LOW`/rejected,
+    out-of-scope review `MEDIUM`s to the Nit Store, at most one issue per file
+    or subsystem for follow-up `HIGH`s).
+  - **Opt-in delta Pass 2:** `scripts/codex-review-run.sh --since <sha>
+    [--prior-findings <file>]` reviews fix commits against an ancestral base on
+    a clean, up-to-date branch and caps `CODEX_REVIEW_SCOPE` at `unverified`.
 - **`/cpp:init` gains an Antigravity install path and a Copilot capability**
   (#2111, PR #2134). It installs CPP's Antigravity integration; it never runs a
   vendor installer, and when `agy` is absent it shows install guidance.
@@ -26,16 +68,33 @@ helpers.
     `absent` claim.
   - **No gateway contact:** `/cpp:init` never contacts a Copilot gateway. It
     records `copilot-status` skipped and points to `/copilot:status`.
-  - **Known limitations,** tracked separately: #2128 (probe-grammar
-    hardening), #2129 (test isolation), #2130 (an invalid existing
+  - **Known limitations,** tracked separately: #2116 (Codex/Qwen/Gemma
+    absent/declined branches), #2120 / #2128 (probe-grammar and skills-only
+    ordering hardening), #2129 (test isolation), #2130 (an invalid existing
     `settings.local.json` is accepted) and #2131 (Step 7's offered status
     steps).
-- **`codex-code_review` packaged as an Antigravity command skill** (#2109,
-  PR #2121). `/codex:ask` and the `/flow:{auto,start,finish,merge}` family stay
-  unavailable on AGY, with their reasons named (#2117, #2115).
 
 ### Fixed
 
+- **Refuse delta (`--since`) review base as `scope=full` merge evidence**
+  (#2137, PR #2147). `scripts/counter-model-receipt.py` (`write`, `validate`,
+  and `enrolment`) persists `reviewed_artifact.review_delta`, canonical
+  `--full-index` `patch_sha256`, `base_sha`, `merge_base`, and `default_ref`,
+  and independently verifies default-branch merge-base offline after online
+  `prepare-default-ref` preparation (`--fetch` additionally retrieves missing
+  refs and objects; wired into `scripts/codex-review-run.sh`,
+  `.woodpecker.yml`, and `.claude/commands/flow/{auto,merge}.md`), backed by
+  `controls/counter-model-delta-base` while keeping pre-#2137 historical
+  receipts readable.
+- **Stream-attributed `/codex:ask` model lookup and guarded
+  `CLAUDE_PLUGIN_ROOT:+` fallbacks** (#2117, PR #2143). `/codex:ask` uses an
+  owned `0700` capture directory under `$HOME/.cache/cpp-codex-ask` and
+  `counter-model-receipt.py codex-ask-relay` to resolve the answering model from
+  the invocation's `thread.started` rollout (failing closed to
+  `model unverified` on reroute contradictions). Inline
+  `${CLAUDE_PLUGIN_ROOT:+...}` helper fallbacks are guarded across command
+  documents, templates, and scripts, and `scripts/check-driver-parity.py`
+  recognises closed conditional fallbacks (`controls/driver-parity`).
 - **claude-run accepts `rate_limit_event` frames** (#2105, PR #2118). The
   stream-json parser accepts the frame claude 2.1.322 emits between the
   assistant and result frames, under a strict shape allowlist. Any other text
@@ -56,11 +115,23 @@ helpers.
 
 ### Known limitations
 
+- #2113: `cpp-host-update.py refresh` (`claude-links`) reports
+  `scripts/counter-model-codex-projection.json` (`100644`) as `unmanaged`
+  (exit `1`) on hosts populated by `flow-helpers-install.sh`, while unlinking
+  it makes `install-drift.sh` report `MISSING`.
+- #2161: generated `counter-model-enrolment` consumer pipelines in
+  `lib/cicd/enrolment.py` do not yet invoke `prepare-default-ref --fetch` on
+  detached PR checkouts; Woodpecker consumers, and GitHub Actions consumers
+  with non-conventional or competing (`origin/main` + `origin/master`) default
+  branch refs, should keep their existing pin until #2161 lands.
+- #2116: `/cpp:init` Codex, Qwen, and Gemma execution blocks lack executable
+  absent/declined CLI branches.
 - #2125: a concurrent agy write to `mcp_config.json` during a CPP merge can be
   overwritten (the CPP lock serialises cooperating writers only).
-- #2128: the probe verdict grammar does not count a marker line written
+- #2128 / #2120: the probe verdict grammar does not count a marker line written
   without its space, Bash command substitution drops NUL bytes before
-  `classify`, and a name-only Copilot detection reads "configured".
+  `classify`, name-only Copilot detection reads "configured", and skills-only
+  ordering before Step 3c is pending.
 - #2129: some harness-probe tests cannot fail for the reason they name.
 - #2130: `/cpp:init`'s permission-profile step accepts an existing invalid
   `settings.local.json`.
@@ -75,6 +146,9 @@ helpers.
 - #2133: the `gh-pr-merge-coordination` negative control's `good-held` case
   depends on undeclared host state (reads BAD on a host with a configured
   kyle-lock client).
+- #2145: packaging `flow-wave` and `flow-register` for Antigravity.
+- #2148, #2149, #2150, #2151: pre-existing follow-ups and edge-case hardenings
+  split out during #2109 review.
 
 ## [16.0.0] - 2026-12-15
 

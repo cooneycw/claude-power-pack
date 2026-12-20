@@ -142,3 +142,32 @@ Risks: missed version site, incomplete changelog or unrelated dependency resolut
 Lanes: none - release metadata and notes only; no product behavior or listed lane changes
 
 Reader: package consumers read pyproject/lock, Claude/Codex users read README/CLAUDE version and migration notes, release owner reads changelog and complete PR enumeration, next release reads #1278 checkpoint. Existing version-consistency check consumes real edited sites; lock diff must be root-version-only. No new instrument.
+
+<!-- flow-run n=6 id=df4a49c389184e17a519a1d23086100d -->
+## Run 6
+
+- Run-id:            df4a49c389184e17a519a1d23086100d
+- Run-start:         b91bd70a3e574621d361c7542427170b34d23bdd
+- Issue:             #1278
+- Base SHA:          b91bd70a3e574621d361c7542427170b34d23bdd
+- Necessity verdict: Still needed
+- Approval:          granted
+- Approver:          owner (interactive session reply "approve", 2026-12-19)
+- Recorded at:       2026-12-19T19:03:00Z
+
+### Section B evidence
+Commits in 2079b9eb (v16.0.0)..b91bd70a: aadba1bc (#2118, patch), 5d2182fc (#2119, patch), 80df0a96 (#2121, minor), 49eb9f22 (#2126, patch), ad8d76ed (#2132, patch), ac3d8685 (#2134, minor), b3efbc08 (#2135, untagged 16.0.1 release-notes bump), 8770aa8f (#2141, minor), 6221a709 (#2142, minor), ed311600 (#2143, patch), eb3809ea (#2147, patch), b91bd70a (#2152, minor). Total: 0 major for existing consumer pins, 5 minor, 6 patch -> v16.1.0. Duplicate/superseding issues: #1278 evergreen open; #1699, #2011, #2139 closed; open related #2113, #2116, #2120, #2124, #2125, #2127, #2128-#2131, #2133, #2145, and #2161. Host worktrees: 18 worktrees checked, zero unpushed commits touching the 5 release files.
+
+### Section C - the approved plan
+1. `CHANGELOG.md` - Replace the untagged `## [16.0.1] - 2026-12-16` section with `## [16.1.0] - 2026-12-19` covering all 11 delivery PRs since `v16.0.0` (`#2118`, `#2119`, `#2121`, `#2126`, `#2132`, `#2134`, `#2141`, `#2142`, `#2143`, `#2147`, `#2152`), update the AGY packaged skills entry for `#2152`, disclose known limitations (`#2113`, `#2161`, `#2116`, `#2120`, `#2124`, `#2125`, `#2127`, `#2128`-`#2131`, `#2133`), and leave `## [Unreleased]` empty.
+2. `pyproject.toml` - Update `[project].version` from `"16.0.1"` to `"16.1.0"`.
+3. `uv.lock` - Run `uv lock` so CPP's own local `[[package]]` entry updates to `"16.1.0"` with no unrelated dependency drift.
+4. `README.md` - Update the line-3 bold banner to `**v16.1.0**` and replace the untagged `### v16.0.1 (2026-12-16)` section with `### v16.1.0 (2026-12-19)` covering all 11 PRs and consumer advisories.
+5. `CLAUDE.md` - Update `Current version:` from `16.0.1` to `16.1.0`.
+
+Scope: 5 files, ~95 changed/added lines (plus append-only plan record and counter-model receipt; Refs #1278 only, never Closes; no tag or GitHub Release without separate exact-head owner tag go).
+Risks: accidental evergreen closure (use Refs #1278 only), unrelated uv.lock drift (assert root-version-only diff), and consumers hitting #2113 or #2161 (disclosed in CHANGELOG.md and README.md). No material concern found.
+
+Lanes: none - documentation only
+
+Reader: `scripts/check-version-consistency.py` reads the real edited `pyproject.toml`, `uv.lock`, `README.md`, `CHANGELOG.md`, and `CLAUDE.md` sites (exercised on partial-bump RED and full-bump GREEN); operators and downstream consumers read `CHANGELOG.md` and `README.md`.
