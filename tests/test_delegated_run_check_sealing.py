@@ -2206,11 +2206,20 @@ exec(compile(pathlib.Path({str(py_file)!r}).read_text(encoding="utf-8"), {str(py
     rb_err.unlink(missing_ok=True)
     (state_a / ".seal-in-progress").unlink(missing_ok=True)
 
-    # 17) Pass-6 MEDIUM 3 + Pass-7 MEDIUM 1: Enrolled checkouts whose directory names end in
-    #     space, CR, or LF preserve exact pathname bytes (both explicit --worktree and implicit cwd)
-    #     and enforce enrolled retry history (never stripping trailing CR/LF into a different path)!
+    # 17) Pass-6 MEDIUM 3 + Pass-7 MEDIUM 1 + Pass-8 MEDIUM 1: Enrolled checkouts whose directory
+    #     names end in space, CR, LF, or raw non-UTF-8 POSIX bytes preserve exact pathname bytes
+    #     (both explicit --worktree and implicit cwd) and enforce enrolled retry history!
     sp_base = tmp_path / "tricky-name-roots"
-    for idx_name, suffix in enumerate((" ", "\r", "\n")):
+    suffixes: list[str] = [" ", "\r", "\n"]
+    raw_probe_dir = sp_base / os.fsdecode(b"probe-\xff")
+    try:
+        raw_probe_dir.mkdir(parents=True)
+    except OSError:
+        pass
+    else:
+        raw_probe_dir.rmdir()
+        suffixes.append(os.fsdecode(b"\xff"))
+    for idx_name, suffix in enumerate(suffixes):
         sp_checkout = sp_base / f"case{idx_name}" / f"repo{suffix}"
         sp_checkout.mkdir(parents=True)
         sp_env = isolated_git_environment()
@@ -2243,6 +2252,7 @@ exec(compile(pathlib.Path({str(py_file)!r}).read_text(encoding="utf-8"), {str(py
     case_gen = "5555555555555555"
     for alt_name in (
         f".Delegated-step4-exec-{case_gen}.jsonl.claimed-bbbbbbbbbbbbbbbb",
+        f".delegated-\u017ftep4-exec-{case_gen}.jsonl.claimed-bbbbbbbbbbbbbbbb",
         f"Delegated-step4-exec-{case_gen}.jsonl",
         f"delegated-step4-exec-{case_gen}.JSONL",
     ):
@@ -2265,25 +2275,29 @@ exec(compile(pathlib.Path({str(py_file)!r}).read_text(encoding="utf-8"), {str(py
         finally:
             alt_snap.unlink(missing_ok=True)
             alt_err.unlink(missing_ok=True)
-    # Case-folded managed state directory from another home:
-    alt_state = home_x1 / ".cache" / "CPP-DELEGATED-AUTO" / "Gemma-Issue-2138-0123456789abcdef"
-    alt_state.mkdir(parents=True, exist_ok=True)
-    alt_state_out = alt_state / "active-exec.jsonl"
-    alt_state_err = alt_state / "active-exec.jsonl.stderr"
-    alt_state_out.write_bytes(_valid_stream_bytes("case-folded-state"))
-    alt_state_err.write_text("[API Error: folded-state-err]\n", encoding="utf-8")
-    r_alt_state = subprocess.run(
-        [
-            "bash", str(RUN_CHECK), str(alt_state_out), "0", "--lane", "gemma", "--expect-tools",
-            "--worktree", str(checkout_b), "--seal-state", "initial", "--issue", "2138",
-        ],
-        cwd=checkout_b,
-        env={**env, "HOME": str(home_x2)},
-        capture_output=True, text=True, check=False,
-    )
-    assert r_alt_state.returncode == 1
-    assert "DELEGATED_RUN_SIGNAL: seal-failed" in r_alt_state.stdout
-    assert "DELEGATED_RUN_EVENTS: 0" in r_alt_state.stdout
+    # Case-folded managed state directories from another home (ASCII + Unicode U+017F long s):
+    for alt_parent, alt_leaf in (
+        ("CPP-DELEGATED-AUTO", "Gemma-Issue-2138-0123456789abcdef"),
+        ("cpp-delegated-auto", "gemma-i\u017f\u017fue-2138-0123456789abcdef"),
+    ):
+        alt_state = home_x1 / ".cache" / alt_parent / alt_leaf
+        alt_state.mkdir(parents=True, exist_ok=True)
+        alt_state_out = alt_state / "active-exec.jsonl"
+        alt_state_err = alt_state / "active-exec.jsonl.stderr"
+        alt_state_out.write_bytes(_valid_stream_bytes("case-folded-state"))
+        alt_state_err.write_text("[API Error: folded-state-err]\n", encoding="utf-8")
+        r_alt_state = subprocess.run(
+            [
+                "bash", str(RUN_CHECK), str(alt_state_out), "0", "--lane", "gemma", "--expect-tools",
+                "--worktree", str(checkout_b), "--seal-state", "initial", "--issue", "2138",
+            ],
+            cwd=checkout_b,
+            env={**env, "HOME": str(home_x2)},
+            capture_output=True, text=True, check=False,
+        )
+        assert r_alt_state.returncode == 1
+        assert "DELEGATED_RUN_SIGNAL: seal-failed" in r_alt_state.stdout
+        assert "DELEGATED_RUN_EVENTS: 0" in r_alt_state.stdout
     # Capability-gated check for case-insensitive filesystems (e.g. macOS APFS):
     ci_probe = tmp_path / "case_probe_lower"
     ci_probe.write_text("x", encoding="utf-8")
@@ -2356,3 +2370,60 @@ except KeyboardInterrupt:
     assert r_ki_resubmit.returncode == 0, r_ki_resubmit.stdout + r_ki_resubmit.stderr
     assert f"DELEGATED_RUN_SEALED_SHA256: {hashlib.sha256(ki_bytes).hexdigest()}" in r_ki_resubmit.stdout
     assert not ki_snap.exists() and not ki_err.exists()
+
+
+def test_lane_serveability_isolated_python_ignores_cwd_json_py(tmp_path: Path) -> None:
+    """scripts/lane-serveability-check.sh invokes `python3 -I` so a checkout-local
+    `json.py` cannot interfere with request encoding or response parsing (#2138)."""
+    import http.server
+    import threading
+
+    serve_script = ROOT / "scripts" / "lane-serveability-check.sh"
+    work = tmp_path / "shadow-cwd"
+    work.mkdir()
+    (work / "json.py").write_text("raise RuntimeError('cwd json.py shadowed stdlib')\n", encoding="utf-8")
+
+    # Negative control: non-isolated python3 in `work` crashes on the shadowing json.py.
+    r_ctrl = subprocess.run(
+        [sys.executable, "-c", "import json; print(json.dumps('ok'))"],
+        cwd=work, capture_output=True, text=True, check=False,
+    )
+    assert r_ctrl.returncode != 0
+    assert "shadowed stdlib" in r_ctrl.stderr
+
+    class _StubHandler(http.server.BaseHTTPRequestHandler):
+        def do_POST(self) -> None:
+            length = int(self.headers.get("Content-Length", "0"))
+            body = self.rfile.read(length)
+            payload = json.loads(body.decode("utf-8"))
+            resp = json.dumps({"response": f"ok:{payload.get('model', '')}"}).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(resp)))
+            self.end_headers()
+            self.wfile.write(resp)
+
+        def log_message(self, format: str, *args: object) -> None:
+            pass
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _StubHandler)
+    port = server.server_address[1]
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        r_serve = subprocess.run(
+            [
+                "bash", str(serve_script),
+                "--endpoint", f"http://127.0.0.1:{port}",
+                "--model", 'stub-"quoted"-model',
+                "--lane", "qwen",
+                "--timeout", "10",
+            ],
+            cwd=work, capture_output=True, text=True, check=False,
+        )
+    finally:
+        server.shutdown()
+        server.server_close()
+
+    assert r_serve.returncode == 0, r_serve.stdout + r_serve.stderr
+    assert "LANE_SERVE_STATUS: serving" in r_serve.stdout

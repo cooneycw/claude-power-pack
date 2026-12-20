@@ -989,19 +989,19 @@ def _is_managed_state_path(p):
     """True when p sits inside a cpp-delegated-auto/<lane>-issue-<N>-<key> directory (any HOME)."""
     parent = p.parent
     return (
-        parent.parent.name.lower() == "cpp-delegated-auto"
-        and bool(_MANAGED_STATE_DIR_RE.fullmatch(parent.name.lower()))
+        parent.parent.name.casefold() == "cpp-delegated-auto"
+        and bool(_MANAGED_STATE_DIR_RE.fullmatch(parent.name.casefold()))
     )
 
 
 def _classify_codex_snap(name, *, expect_stderr):
     """Classify reserved Codex snapshot names (including internal .claimed- files and
-    case-folded spellings on case-insensitive filesystems) before validating exact
+    Unicode case-folded spellings on case-insensitive filesystems) before validating exact
     canonical grammar and stream role. Returns None if outside the reserved namespace."""
-    lower = name.lower()
-    if not lower.startswith(_CODEX_SNAP_PREFIXES):
+    folded = name.casefold()
+    if not folded.startswith(_CODEX_SNAP_PREFIXES):
         return None
-    if lower.startswith(".") or ".claimed-" in lower:
+    if folded.startswith(".") or ".claimed-" in folded:
         raise OSError(f"internal claimed codex snapshot {name} cannot be sealed")
     if expect_stderr:
         m = _CODEX_SNAP_ERR_RE.match(name)
@@ -1038,7 +1038,9 @@ if seal_mode:
         git_dir = os.path.realpath(
             os.fsdecode(subprocess.check_output([*git_base, "rev-parse", "--absolute-git-dir"], env=git_env).removesuffix(b"\n"))
         )
-        key = hashlib.sha256((git_dir + "\0" + os.environ.get("CLAUDE_CODE_SESSION_ID", "")).encode()).hexdigest()[:16]
+        key = hashlib.sha256(
+            os.fsencode(git_dir) + b"\0" + os.fsencode(os.environ.get("CLAUDE_CODE_SESSION_ID", ""))
+        ).hexdigest()[:16]
         cache_parent = pathlib.Path(home) / ".cache"
         root = cache_parent / "cpp-delegated-auto"
         state = root / f"{lane_name}-issue-{issue_num}-{key}"
@@ -1914,16 +1916,16 @@ _MANAGED_STATE_DIR_RE = re.compile(r"^(?:codex|qwen|gemma)-issue-[0-9]+-[0-9a-f]
 def _is_managed_state_path(p):
     parent = p.parent
     return (
-        parent.parent.name.lower() == "cpp-delegated-auto"
-        and bool(_MANAGED_STATE_DIR_RE.fullmatch(parent.name.lower()))
+        parent.parent.name.casefold() == "cpp-delegated-auto"
+        and bool(_MANAGED_STATE_DIR_RE.fullmatch(parent.name.casefold()))
     )
 
 
 def _classify_codex_snap(name, *, expect_stderr):
-    lower = name.lower()
-    if not lower.startswith(_CODEX_SNAP_PREFIXES):
+    folded = name.casefold()
+    if not folded.startswith(_CODEX_SNAP_PREFIXES):
         return None
-    if lower.startswith(".") or ".claimed-" in lower:
+    if folded.startswith(".") or ".claimed-" in folded:
         raise OSError(f"internal claimed codex snapshot {name} cannot be sealed")
     if expect_stderr:
         m = _CODEX_SNAP_ERR_RE.match(name)
@@ -1956,7 +1958,9 @@ if seal_mode:
         git_dir = os.path.realpath(
             os.fsdecode(subprocess.check_output([*git_base, "rev-parse", "--absolute-git-dir"], env=git_env).removesuffix(b"\n"))
         )
-        key = hashlib.sha256((git_dir + "\0" + os.environ.get("CLAUDE_CODE_SESSION_ID", "")).encode()).hexdigest()[:16]
+        key = hashlib.sha256(
+            os.fsencode(git_dir) + b"\0" + os.fsencode(os.environ.get("CLAUDE_CODE_SESSION_ID", ""))
+        ).hexdigest()[:16]
         root = pathlib.Path(home) / ".cache" / "cpp-delegated-auto"
         state = root / f"{lane_name}-issue-{issue_num}-{key}"
         src_resolved = pathlib.Path(stdout_arg).resolve()
