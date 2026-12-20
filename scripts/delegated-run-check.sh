@@ -442,6 +442,8 @@ import stat
 import subprocess
 import sys
 
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8", errors="backslashreplace")
 path = sys.argv[1]
 exit_code = int(sys.argv[2])
 expect_tools = sys.argv[3] == "1"
@@ -1553,7 +1555,8 @@ if seal_mode:
                         raise OSError("previous seal was interrupted mid-commit; rerun from Step 4")
                     planned_writes = [(dst, seal_chunks)]
                     if seal_mode == "retry":
-                        enrolled = _lstat_or_none(pathlib.Path(wt) / "docs" / "measurements" / "counter-model") is not None
+                        enrolled_st = _lstat_or_none(pathlib.Path(wt) / "docs" / "measurements" / "counter-model")
+                        enrolled = enrolled_st is not None and stat.S_ISDIR(enrolled_st.st_mode)
                         tf_st = _lstat_or_none(tf)
                         rf_st = _lstat_or_none(rf)
                         ps = tf.read_text(encoding="utf-8").split() if tf_st is not None else []
@@ -1883,6 +1886,8 @@ import stat
 import subprocess
 import sys
 
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8", errors="backslashreplace")
 stderr_path = pathlib.Path(sys.argv[1])
 seal_mode = sys.argv[2]
 stdout_arg = sys.argv[3]

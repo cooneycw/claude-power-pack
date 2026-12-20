@@ -1688,7 +1688,9 @@ except KeyboardInterrupt:
     assert r_ki.returncode == 130
     assert (state_a / ".seal-in-progress").is_file(), "KeyboardInterrupt mid-commit cleared .seal-in-progress!"
 
-    # 7b) Post-commit fsync failure after journal.unlink() must NOT roll back committed state!
+    # 7b) Post-commit fsync failure after journal.unlink() must NOT roll back committed state,
+    #     and MUST fire its witness and emit a cleanup warning!
+    late_sync_witness = tmp_path / "late_sync.witness"
     late_sync_driver = tmp_path / "late_sync_driver.py"
     late_sync_driver.write_text(
         f"""
@@ -1703,6 +1705,7 @@ def tracked_unlink(self, missing_ok=False):
     return real_unlink(self, missing_ok=missing_ok)
 def fail_late_fsync(fd):
     if journal_unlinked:
+        pathlib.Path({str(late_sync_witness)!r}).write_text("hit", encoding="utf-8")
         raise OSError("simulated late post-commit dir fsync error")
     return real_fsync(fd)
 pathlib.Path.unlink = tracked_unlink
@@ -1719,10 +1722,66 @@ exec(compile(pathlib.Path({str(py_file)!r}).read_text(encoding="utf-8"), {str(py
         [sys.executable, str(late_sync_driver)],
         cwd=checkout_a, env=env, capture_output=True, text=True, check=False,
     )
+    assert late_sync_witness.is_file(), "late post-commit fsync fault was not reached"
     assert r_late.returncode == 0, r_late.stdout + r_late.stderr
     assert "SIGNALS=\n" in r_late.stdout, r_late.stdout
+    assert (
+        "CLEANUP_WARNING=post-commit cleanup warning (.seal-in-progress): "
+        "simulated late post-commit dir fsync error"
+    ) in r_late.stdout
     assert (state_a / "latest-exec.jsonl").read_bytes() == tail_bytes
     assert not (state_a / ".seal-in-progress").exists()
+
+    # 7c) Witnessed rollback directory-fsync failure after a publication error MUST retain
+    #     .seal-in-progress and cause subsequent retries to refuse!
+    rb_sync_witness = tmp_path / "rb_sync.witness"
+    rb_sync_driver = tmp_path / "rb_sync_driver.py"
+    rb_sync_driver.write_text(
+        f"""
+import os, pathlib, sys
+real_replace = os.replace
+real_fsync = os.fsync
+pub_failed = [False]
+def fail_pub_tally(src, dst):
+    if pathlib.Path(dst).name == "review-tally" and ".tmp-" in pathlib.Path(src).name:
+        pub_failed[0] = True
+        raise OSError("simulated publish fault before rollback fsync")
+    return real_replace(src, dst)
+def fail_rollback_fsync(fd):
+    if pub_failed[0]:
+        pathlib.Path({str(rb_sync_witness)!r}).write_text("hit", encoding="utf-8")
+        raise OSError("simulated rollback state-dir fsync error")
+    return real_fsync(fd)
+os.replace = fail_pub_tally
+os.fsync = fail_rollback_fsync
+sys.argv = [
+    "delegated-run-check", {str(tail_stream)!r}, "0", "1", "initial", "codex", "2138",
+    {f"{tail_stream}.stderr"!r}, {str(checkout_a)!r}, "",
+]
+exec(compile(pathlib.Path({str(py_file)!r}).read_text(encoding="utf-8"), {str(py_file)!r}, "exec"), {{}})
+""",
+        encoding="utf-8",
+    )
+    r_rb_sync = subprocess.run(
+        [sys.executable, str(rb_sync_driver)],
+        cwd=checkout_a, env=env, capture_output=True, text=True, check=False,
+    )
+    assert rb_sync_witness.is_file(), "rollback dir-fsync fault was not reached"
+    assert r_rb_sync.returncode == 0
+    assert "SIGNALS=seal-failed\n" in r_rb_sync.stdout
+    assert "ROLLBACK_WARNING=rollback incomplete" in r_rb_sync.stdout
+    assert (state_a / ".seal-in-progress").is_file(), "unsynced rollback cleared .seal-in-progress!"
+    r_retry_after_rb_sync = subprocess.run(
+        [
+            "bash", str(RUN_CHECK), str(tail_stream), "0", "--lane", "codex", "--expect-tools",
+            "--stderr", f"{tail_stream}.stderr", "--worktree", str(checkout_a),
+            "--seal-state", "retry", "--expected-run-id", run_id_b, "--issue", "2138",
+        ],
+        cwd=checkout_a, env=env, capture_output=True, text=True, check=False,
+    )
+    assert r_retry_after_rb_sync.returncode == 1
+    assert "interrupted mid-commit" in r_retry_after_rb_sync.stdout
+    (state_a / ".seal-in-progress").unlink(missing_ok=True)
 
     # 8) Pass-4 HIGH 1: Two concurrent checkers finishing parsing of the SAME Codex generation
     #    before either acquires .seal.lock -> EXACTLY ONE consumes and seals it; the second
@@ -2245,6 +2304,23 @@ exec(compile(pathlib.Path({str(py_file)!r}).read_text(encoding="utf-8"), {str(py
             assert r_sp.returncode == 1
             assert "DELEGATED_RUN_SIGNAL: seal-failed" in r_sp.stdout
             assert "missing review history for enrolled retry" in r_sp.stdout
+        # Also exercise PYERR (empty stdout + declared fatal stderr) for tricky/non-UTF-8 paths!
+        sp_empty = tmp_path / f"tricky-empty-{idx_name}.jsonl"
+        sp_empty.write_bytes(b"")
+        sp_empty_err = Path(f"{sp_empty}.stderr")
+        sp_empty_err.write_text(f"[API Error: tricky-pyerr-fatal-{idx_name}]\n", encoding="utf-8")
+        r_sp_err = subprocess.run(
+            [
+                "bash", str(RUN_CHECK), str(sp_empty), "0", "--lane", "qwen", "--expect-tools",
+                "--stderr", str(sp_empty_err), "--worktree", str(sp_checkout),
+                "--seal-state", "initial", "--issue", "2138",
+            ],
+            cwd=sp_checkout, env=sp_env, capture_output=True, text=True, check=False,
+        )
+        assert r_sp_err.returncode == 1
+        assert "DELEGATED_RUN_SIGNAL: api-error" in r_sp_err.stdout
+        assert f"tricky-pyerr-fatal-{idx_name}" in r_sp_err.stdout
+        assert "DELEGATED_RUN_SIGNAL: seal-failed" not in r_sp_err.stdout
 
     # 18) Pass-7 MEDIUM 2: Case-folded spellings of reserved Codex snapshots, internal .claimed-
     #     files, and managed state directories are rejected before parsing (and on case-insensitive
@@ -2298,6 +2374,22 @@ exec(compile(pathlib.Path({str(py_file)!r}).read_text(encoding="utf-8"), {str(py
         assert r_alt_state.returncode == 1
         assert "DELEGATED_RUN_SIGNAL: seal-failed" in r_alt_state.stdout
         assert "DELEGATED_RUN_EVENTS: 0" in r_alt_state.stdout
+        # Also exercise PYERR (empty stdout + foreign case-folded managed stderr) -> seal-failed without api-error!
+        alt_empty = tmp_path / f"alt-empty-{alt_leaf}.jsonl"
+        alt_empty.write_bytes(b"")
+        r_alt_pyerr = subprocess.run(
+            [
+                "bash", str(RUN_CHECK), str(alt_empty), "0", "--lane", "gemma", "--expect-tools",
+                "--stderr", str(alt_state_err), "--worktree", str(checkout_b),
+                "--seal-state", "initial", "--issue", "2138",
+            ],
+            cwd=checkout_b,
+            env={**env, "HOME": str(home_x2)},
+            capture_output=True, text=True, check=False,
+        )
+        assert r_alt_pyerr.returncode == 1
+        assert "DELEGATED_RUN_SIGNAL: seal-failed" in r_alt_pyerr.stdout
+        assert "DELEGATED_RUN_SIGNAL: api-error" not in r_alt_pyerr.stdout
     # Capability-gated check for case-insensitive filesystems (e.g. macOS APFS):
     ci_probe = tmp_path / "case_probe_lower"
     ci_probe.write_text("x", encoding="utf-8")
@@ -2371,10 +2463,62 @@ except KeyboardInterrupt:
     assert f"DELEGATED_RUN_SEALED_SHA256: {hashlib.sha256(ki_bytes).hexdigest()}" in r_ki_resubmit.stdout
     assert not ki_snap.exists() and not ki_err.exists()
 
+    # 20) Pass-9 MEDIUM 1: Benign error-item notice containing non-ASCII + unpaired surrogate (\ud800)
+    #     under a C locale MUST NOT raise UnicodeEncodeError after sealing/committing!
+    enc_gen = "3333333333333333"
+    enc_snap = git_dir_a / f"delegated-step4-exec-{enc_gen}.jsonl"
+    enc_err = git_dir_a / f"delegated-step4-exec-{enc_gen}.jsonl.stderr"
+    surrogate_line = '{"type":"item.completed","item":{"type":"error","message":"notice \\ud800 \\u2713"}}\n'
+    enc_bytes = surrogate_line.encode("utf-8") + _valid_stream_bytes("unencodable-notice-seal")
+    enc_snap.write_bytes(enc_bytes)
+    enc_err.write_text("", encoding="utf-8")
+    r_enc = subprocess.run(
+        [
+            "bash", str(RUN_CHECK), str(enc_snap), "0", "--lane", "codex", "--expect-tools",
+            "--stderr", str(enc_err), "--worktree", str(checkout_a),
+            "--seal-state", "initial", "--issue", "2138",
+        ],
+        cwd=checkout_a,
+        env={**env, "LC_ALL": "C", "LANG": "C"},
+        capture_output=True, text=True, check=False,
+    )
+    assert r_enc.returncode == 0, r_enc.stdout + r_enc.stderr
+    assert f"DELEGATED_RUN_SEALED_SHA256: {hashlib.sha256(enc_bytes).hexdigest()}" in r_enc.stdout
+    assert (state_a / "latest-exec.jsonl").read_bytes() == enc_bytes
+    assert not enc_snap.exists() and not enc_err.exists()
 
+    # 21) Pass-9 MEDIUM 2: A consumer repo with a REGULAR FILE (not directory) at
+    #     docs/measurements/counter-model is NOT treated as enrolled on retry!
+    reg_wt = tmp_path / "reg-file-enrol-repo"
+    reg_wt.mkdir()
+    reg_env = isolated_git_environment()
+    reg_env["HOME"] = str(home)
+    reg_env["CLAUDE_CODE_SESSION_ID"] = session_id
+    init_disposable_repository(reg_wt, environment=reg_env)
+    (reg_wt / "docs" / "measurements").mkdir(parents=True)
+    (reg_wt / "docs" / "measurements" / "counter-model").write_text("regular file\n", encoding="utf-8")
+    _git(reg_wt, reg_env, "add", "-A")
+    _git(reg_wt, reg_env, "commit", "-m", "regular file at enrolment path")
+    reg_stream = tmp_path / "reg-retry.jsonl"
+    reg_bytes = _valid_stream_bytes("unenrolled-regular-file-retry")
+    reg_stream.write_bytes(reg_bytes)
+    Path(f"{reg_stream}.stderr").write_text("", encoding="utf-8")
+    r_reg = subprocess.run(
+        [
+            "bash", str(RUN_CHECK), str(reg_stream), "0", "--lane", "qwen", "--expect-tools",
+            "--stderr", f"{reg_stream}.stderr", "--worktree", str(reg_wt),
+            "--seal-state", "retry", "--issue", "2138",
+        ],
+        cwd=reg_wt, env=reg_env, capture_output=True, text=True, check=False,
+    )
+    assert r_reg.returncode == 0, r_reg.stdout + r_reg.stderr
+    assert f"DELEGATED_RUN_SEALED_SHA256: {hashlib.sha256(reg_bytes).hexdigest()}" in r_reg.stdout
+
+
+@pytest.mark.skipif(shutil.which("curl") is None, reason="curl is not installed in this container")
 def test_lane_serveability_isolated_python_ignores_cwd_json_py(tmp_path: Path) -> None:
-    """scripts/lane-serveability-check.sh invokes `python3 -I` so a checkout-local
-    `json.py` cannot interfere with request encoding or response parsing (#2138)."""
+    """scripts/lane-serveability-check.sh invokes `python3 -I` at REQUEST, extract_error(),
+    and served() so a checkout-local `json.py` cannot interfere with any of the three sites (#2138)."""
     import http.server
     import threading
 
@@ -2396,8 +2540,13 @@ def test_lane_serveability_isolated_python_ignores_cwd_json_py(tmp_path: Path) -
             length = int(self.headers.get("Content-Length", "0"))
             body = self.rfile.read(length)
             payload = json.loads(body.decode("utf-8"))
-            resp = json.dumps({"response": f"ok:{payload.get('model', '')}"}).encode("utf-8")
-            self.send_response(200)
+            model = payload.get("model", "")
+            if model == "trigger-error":
+                resp = json.dumps({"error": {"message": "stub-extract-error-429"}}).encode("utf-8")
+                self.send_response(500)
+            else:
+                resp = json.dumps({"response": f"ok:{model}"}).encode("utf-8")
+                self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(resp)))
             self.end_headers()
@@ -2411,11 +2560,23 @@ def test_lane_serveability_isolated_python_ignores_cwd_json_py(tmp_path: Path) -
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:
+        # 1) Covers REQUEST encoding and served() JSON parsing with a quoted model name.
         r_serve = subprocess.run(
             [
                 "bash", str(serve_script),
                 "--endpoint", f"http://127.0.0.1:{port}",
                 "--model", 'stub-"quoted"-model',
+                "--lane", "qwen",
+                "--timeout", "10",
+            ],
+            cwd=work, capture_output=True, text=True, check=False,
+        )
+        # 2) Covers extract_error() JSON parsing on a failing HTTP 500 error body.
+        r_err = subprocess.run(
+            [
+                "bash", str(serve_script),
+                "--endpoint", f"http://127.0.0.1:{port}",
+                "--model", "trigger-error",
                 "--lane", "qwen",
                 "--timeout", "10",
             ],
@@ -2427,3 +2588,6 @@ def test_lane_serveability_isolated_python_ignores_cwd_json_py(tmp_path: Path) -
 
     assert r_serve.returncode == 0, r_serve.stdout + r_serve.stderr
     assert "LANE_SERVE_STATUS: serving" in r_serve.stdout
+    assert r_err.returncode == 1, r_err.stdout + r_err.stderr
+    assert "LANE_SERVE_STATUS: dead" in r_err.stdout
+    assert "LANE_SERVE_DETAIL: stub-extract-error-429" in r_err.stdout
