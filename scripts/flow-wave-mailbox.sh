@@ -974,20 +974,14 @@ resolve_caller_agy_pid() {
   fi
   local pid="$PPID" hops=0 comm=""
   while [ -n "$pid" ] && [ "$pid" -gt 1 ] 2>/dev/null && [ "$hops" -lt 10 ]; do
-    if [ -r "/proc/$pid/comm" ]; then
-      comm="$(cat "/proc/$pid/comm" 2>/dev/null)"
-    else
-      comm="$(ps -o comm= -p "$pid" 2>/dev/null | tr -d ' ')"
-    fi
+    [ -r "/proc/$pid/comm" ] || break
+    comm="$(cat "/proc/$pid/comm" 2>/dev/null)"
     if [ "$comm" = "agy" ]; then
       printf '%s' "$pid"
       return 0
     fi
-    if [ -r "/proc/$pid/status" ]; then
-      pid="$(awk '/^PPid:/{print $2}' "/proc/$pid/status" 2>/dev/null)"
-    else
-      pid="$(ps -o ppid= -p "$pid" 2>/dev/null | tr -d ' ')"
-    fi
+    [ -r "/proc/$pid/status" ] || break
+    pid="$(awk '/^PPid:/{print $2}' "/proc/$pid/status" 2>/dev/null)"
     hops=$((hops + 1))
   done
   printf '%s' "-"
