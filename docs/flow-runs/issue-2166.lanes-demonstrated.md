@@ -39,3 +39,22 @@ main. All 404 historical members and other pinned metadata stayed unchanged.
 The existing two-finding example in tests/test_claude_run.py now supplies
 one accepted and one deferred decision and checks both values. Previously
 both caller locations failed with zero dispositions for two findings.
+
+## Third review cycle
+
+The owner approved "Approve the fix and third AGY review" on 2026-12-21
+after pass 2 found an in-checkout Bash cd refusal that the first fix dropped.
+Native AGY conversation 47e927ab-9d2b-4b8f-bb7b-861b2f8744f6 reviewed d2dfa9da
+and confirmed the earlier HIGH resolved. Both the writer and review-tree
+reproduced the new MEDIUM. The additional cycle is explicitly authorized.
+
+On 92f8c7f4 the expanded regression selection failed six cases and passed
+15. With the correction, all 38 diagnostic checks passed locally and with
+CI=true. Four real Bash cases verify absolute and relative paths inside
+and outside the checkout, with mode 000 checked before observing exit-zero
+compound commands. The writer and measurement agree in all four cases.
+Offline validation accepted all 629 historical receipts. The main merge
+preserved all seven upstream attribution changes and all 15 branch changes.
+Generation then refreshed 14 helper/checksum entries from dd6dde42.
+Full verification and local qualification at the third-review head follow
+this checkpoint. CI provider evidence remains pending until push.

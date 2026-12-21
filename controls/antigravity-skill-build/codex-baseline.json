@@ -1660,6 +1660,18 @@
       "source_commit": "d2fbe78821c6e3ad48117668ae7c02d9de68d576",
       "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
     },
+    "flow-auto/docs/agents/closing-report-contract.md": {
+      "baseline": [
+        "7455eec24314561935d90455a266f8eccb6a9bb6e5516461081ab3b2586edf3f",
+        420
+      ],
+      "candidate": [
+        "e37fb93954bf2130a0b9760b95a35fabf37579c00a7b89fabf3c4dca32032d8b",
+        420
+      ],
+      "source_commit": "3a1718751573ca2ad4654a6c1e818f4398361f72",
+      "reason": "Issue #1877: bundle the shared fix PR capture procedure"
+    },
     "flow-auto/docs/agents/counter-model-evidence.md": {
       "baseline": [
         "2c881266ceaa037db0e2529f663f0340d3bfe326760a7f2b21c9c094394b2886",
@@ -1765,11 +1777,11 @@
         420
       ],
       "candidate": [
-        "a235e727628b9b06e9728449a9fc3cbce2c97363177976a40fa0c676ca97ea07",
+        "c03e7d27015a277a71e248c887decfcad4ea83cb3bfd5a444efd89e665834c03",
         420
       ],
-      "source_commit": "9614788dfeae9dee359513c18ec1a1f8bc0abc7d",
-      "reason": "Issue #2166 adds Git and utility read diagnostics after independent review. Checksums follow the same Make build."
+      "source_commit": "dd6dde42fcc51417c0c25f02c1b803f466fb1eee",
+      "reason": "Issue #2166: attribute shell cd and unfamiliar utility refusal operands to the checkout; paired real Bash and diagnostic boundary controls."
     },
     "flow-auto/scripts/codex-child-env.sh": {
       "baseline": null,
@@ -1819,11 +1831,11 @@
         493
       ],
       "candidate": [
-        "0aeedae031f1112673d9a1249b2d23f20618bd19934a3c9424e8cfcc2e21ae84",
+        "2801c29acae8f36af89657231dc21202112e36f5574776ac93f51758d23f500d",
         493
       ],
-      "source_commit": "9614788dfeae9dee359513c18ec1a1f8bc0abc7d",
-      "reason": "Issue #2166 adds Git and utility read diagnostics after independent review. Checksums follow the same Make build."
+      "source_commit": "dd6dde42fcc51417c0c25f02c1b803f466fb1eee",
+      "reason": "Issue #2166: attribute shell cd and unfamiliar utility refusal operands to the checkout; paired real Bash and diagnostic boundary controls."
     },
     "flow-auto/scripts/flow-driver-capability.sh": {
       "baseline": [
@@ -2020,11 +2032,11 @@
         420
       ],
       "candidate": [
-        "19468d64deb5647e71ecee5b218017025e07d72bda865caffb90cae0e03b64ed",
+        "e8e76794068367b64f874d210fde72c9d82b91dfc0deecc0f1bc87f2f8f433ca",
         420
       ],
-      "source_commit": "9614788dfeae9dee359513c18ec1a1f8bc0abc7d",
-      "reason": "Issue #2166 adds Git and utility read diagnostics after independent review. Checksums follow the same Make build."
+      "source_commit": "dd6dde42fcc51417c0c25f02c1b803f466fb1eee",
+      "reason": "Issue #2166: attribute shell cd and unfamiliar utility refusal operands to the checkout; paired real Bash and diagnostic boundary controls."
     },
     "flow-check/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -2041,11 +2053,11 @@
         493
       ],
       "candidate": [
-        "0aeedae031f1112673d9a1249b2d23f20618bd19934a3c9424e8cfcc2e21ae84",
+        "2801c29acae8f36af89657231dc21202112e36f5574776ac93f51758d23f500d",
         493
       ],
-      "source_commit": "9614788dfeae9dee359513c18ec1a1f8bc0abc7d",
-      "reason": "Issue #2166 adds Git and utility read diagnostics after independent review. Checksums follow the same Make build."
+      "source_commit": "dd6dde42fcc51417c0c25f02c1b803f466fb1eee",
+      "reason": "Issue #2166: attribute shell cd and unfamiliar utility refusal operands to the checkout; paired real Bash and diagnostic boundary controls."
     },
     "flow-check/scripts/flow-finish-gate.sh": {
       "baseline": [
@@ -2275,11 +2287,11 @@
         420
       ],
       "candidate": [
-        "82d8f13050c56ab14f4f7b55bc2ed6773019fd7432e797eb291f2a8745202454",
+        "da34f67cd819252e0ada2c7e4ab02914e0c589fa141f7567a19a58d3b1c3cfb7",
         420
       ],
-      "source_commit": "9614788dfeae9dee359513c18ec1a1f8bc0abc7d",
-      "reason": "Issue #2166 adds Git and utility read diagnostics after independent review. Checksums follow the same Make build."
+      "source_commit": "dd6dde42fcc51417c0c25f02c1b803f466fb1eee",
+      "reason": "Issue #2166: attribute shell cd and unfamiliar utility refusal operands to the checkout; paired real Bash and diagnostic boundary controls."
     },
     "flow-doctor/scripts/agy-run.py": {
       "baseline": null,
@@ -2311,11 +2323,11 @@
     "flow-doctor/scripts/counter-model-receipt.py": {
       "baseline": null,
       "candidate": [
-        "0aeedae031f1112673d9a1249b2d23f20618bd19934a3c9424e8cfcc2e21ae84",
+        "2801c29acae8f36af89657231dc21202112e36f5574776ac93f51758d23f500d",
         493
       ],
-      "source_commit": "9614788dfeae9dee359513c18ec1a1f8bc0abc7d",
-      "reason": "Issue #2166 adds Git and utility read diagnostics after independent review. Checksums follow the same Make build."
+      "source_commit": "dd6dde42fcc51417c0c25f02c1b803f466fb1eee",
+      "reason": "Issue #2166: attribute shell cd and unfamiliar utility refusal operands to the checkout; paired real Bash and diagnostic boundary controls."
     },
     "flow-doctor/scripts/flow-helpers-install.sh": {
       "baseline": [
@@ -2362,6 +2374,18 @@
       "source_commit": "aa410a4f97ebdbcbf3769dab834f39b46c60124d",
       "reason": "Pass 6 unconditional sys.path.insert(0) in qwen-run.py (#2079)"
     },
+    "flow-eli5/docs/agents/closing-report-contract.md": {
+      "baseline": [
+        "7455eec24314561935d90455a266f8eccb6a9bb6e5516461081ab3b2586edf3f",
+        420
+      ],
+      "candidate": [
+        "e37fb93954bf2130a0b9760b95a35fabf37579c00a7b89fabf3c4dca32032d8b",
+        420
+      ],
+      "source_commit": "3a1718751573ca2ad4654a6c1e818f4398361f72",
+      "reason": "Issue #1877: bundle the shared fix PR capture procedure"
+    },
     "flow-eli5/docs/agents/issue-contract.md": {
       "baseline": [
         "b05cf3e2942d766df1eea844ac560f7c5549eb2530f4ac641649d1f05175dd1f",
@@ -2385,6 +2409,18 @@
       ],
       "source_commit": "d2fbe78821c6e3ad48117668ae7c02d9de68d576",
       "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
+    },
+    "flow-finish/docs/agents/closing-report-contract.md": {
+      "baseline": [
+        "7455eec24314561935d90455a266f8eccb6a9bb6e5516461081ab3b2586edf3f",
+        420
+      ],
+      "candidate": [
+        "e37fb93954bf2130a0b9760b95a35fabf37579c00a7b89fabf3c4dca32032d8b",
+        420
+      ],
+      "source_commit": "3a1718751573ca2ad4654a6c1e818f4398361f72",
+      "reason": "Issue #1877: bundle the shared fix PR capture procedure"
     },
     "flow-finish/docs/agents/counter-model-evidence.md": {
       "baseline": [
@@ -2491,11 +2527,11 @@
         420
       ],
       "candidate": [
-        "a8695afec27472f2c5fc72d4457d51418c2486769d0147b9c9fee633b1551d93",
+        "36afcde1e575812f350fb4c4c4b87ef5f5d511363adcb8b6a54acf269204f927",
         420
       ],
-      "source_commit": "9614788dfeae9dee359513c18ec1a1f8bc0abc7d",
-      "reason": "Issue #2166 adds Git and utility read diagnostics after independent review. Checksums follow the same Make build."
+      "source_commit": "dd6dde42fcc51417c0c25f02c1b803f466fb1eee",
+      "reason": "Issue #2166: attribute shell cd and unfamiliar utility refusal operands to the checkout; paired real Bash and diagnostic boundary controls."
     },
     "flow-finish/scripts/codex-skill-sync.py": {
       "baseline": [
@@ -2524,11 +2560,11 @@
         493
       ],
       "candidate": [
-        "0aeedae031f1112673d9a1249b2d23f20618bd19934a3c9424e8cfcc2e21ae84",
+        "2801c29acae8f36af89657231dc21202112e36f5574776ac93f51758d23f500d",
         493
       ],
-      "source_commit": "9614788dfeae9dee359513c18ec1a1f8bc0abc7d",
-      "reason": "Issue #2166 adds Git and utility read diagnostics after independent review. Checksums follow the same Make build."
+      "source_commit": "dd6dde42fcc51417c0c25f02c1b803f466fb1eee",
+      "reason": "Issue #2166: attribute shell cd and unfamiliar utility refusal operands to the checkout; paired real Bash and diagnostic boundary controls."
     },
     "flow-finish/scripts/flow-finish-gate.sh": {
       "baseline": [
@@ -2562,6 +2598,18 @@
       ],
       "source_commit": "d2fbe78821c6e3ad48117668ae7c02d9de68d576",
       "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
+    },
+    "flow-merge/docs/agents/closing-report-contract.md": {
+      "baseline": [
+        "7455eec24314561935d90455a266f8eccb6a9bb6e5516461081ab3b2586edf3f",
+        420
+      ],
+      "candidate": [
+        "e37fb93954bf2130a0b9760b95a35fabf37579c00a7b89fabf3c4dca32032d8b",
+        420
+      ],
+      "source_commit": "3a1718751573ca2ad4654a6c1e818f4398361f72",
+      "reason": "Issue #1877: bundle the shared fix PR capture procedure"
     },
     "flow-merge/docs/agents/issue-contract.md": {
       "baseline": [
@@ -2638,17 +2686,29 @@
       "source_commit": "2ad81ca8b263098a33aff472dd26cd3a1315d6cb",
       "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
     },
+    "flow-merge/reference.md": {
+      "baseline": [
+        "6d8e966aa763461a31acfc554cc81346279fcb1201e00380b94171a5ee56b2cb",
+        420
+      ],
+      "candidate": [
+        "5d32546179aca185c9c986e0800b330a17f7749471e965f02f99b772ca321387",
+        420
+      ],
+      "source_commit": "9decd7f720358cc8397e242421795d9d214b7917",
+      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, live artifact verification, and online default-ref preparation in scripts/counter-model-receipt.py and scripts/codex-review-run.sh."
+    },
     "flow-merge/scripts/SHA256SUMS": {
       "baseline": [
         "7bae1536574aca4e5c63b932701bc026335fc81cb8f7cd93c76e3a6d27d44088",
         420
       ],
       "candidate": [
-        "0939306f436996dae7d94c9d541c326a6b89bb08312a603ca2be0b5f1c84851a",
+        "4b4d32411467daac2d950865796c4a1642ec513676faf51a86abeccf1f695af8",
         420
       ],
-      "source_commit": "9614788dfeae9dee359513c18ec1a1f8bc0abc7d",
-      "reason": "Issue #2166 adds Git and utility read diagnostics after independent review. Checksums follow the same Make build."
+      "source_commit": "dd6dde42fcc51417c0c25f02c1b803f466fb1eee",
+      "reason": "Issue #2166: attribute shell cd and unfamiliar utility refusal operands to the checkout; paired real Bash and diagnostic boundary controls."
     },
     "flow-merge/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -2665,11 +2725,11 @@
         493
       ],
       "candidate": [
-        "0aeedae031f1112673d9a1249b2d23f20618bd19934a3c9424e8cfcc2e21ae84",
+        "2801c29acae8f36af89657231dc21202112e36f5574776ac93f51758d23f500d",
         493
       ],
-      "source_commit": "9614788dfeae9dee359513c18ec1a1f8bc0abc7d",
-      "reason": "Issue #2166 adds Git and utility read diagnostics after independent review. Checksums follow the same Make build."
+      "source_commit": "dd6dde42fcc51417c0c25f02c1b803f466fb1eee",
+      "reason": "Issue #2166: attribute shell cd and unfamiliar utility refusal operands to the checkout; paired real Bash and diagnostic boundary controls."
     },
     "flow-merge/scripts/flow-finish-gate.sh": {
       "baseline": [
@@ -2932,11 +2992,11 @@
         420
       ],
       "candidate": [
-        "6126513a6f9c9b9fa927e0d15054fd769ee6b6f5ecbe16133a4b553baf9e4e95",
+        "2f2cfb48fbede1d160142471eeb74bbc73b0202d3343f83b02f20ddda2fe73a6",
         420
       ],
-      "source_commit": "9614788dfeae9dee359513c18ec1a1f8bc0abc7d",
-      "reason": "Issue #2166 adds Git and utility read diagnostics after independent review. Checksums follow the same Make build."
+      "source_commit": "dd6dde42fcc51417c0c25f02c1b803f466fb1eee",
+      "reason": "Issue #2166: attribute shell cd and unfamiliar utility refusal operands to the checkout; paired real Bash and diagnostic boundary controls."
     },
     "flow-repair/scripts/agy-run.py": {
       "baseline": null,
@@ -2986,11 +3046,11 @@
     "flow-repair/scripts/counter-model-receipt.py": {
       "baseline": null,
       "candidate": [
-        "0aeedae031f1112673d9a1249b2d23f20618bd19934a3c9424e8cfcc2e21ae84",
+        "2801c29acae8f36af89657231dc21202112e36f5574776ac93f51758d23f500d",
         493
       ],
-      "source_commit": "9614788dfeae9dee359513c18ec1a1f8bc0abc7d",
-      "reason": "Issue #2166 adds Git and utility read diagnostics after independent review. Checksums follow the same Make build."
+      "source_commit": "dd6dde42fcc51417c0c25f02c1b803f466fb1eee",
+      "reason": "Issue #2166: attribute shell cd and unfamiliar utility refusal operands to the checkout; paired real Bash and diagnostic boundary controls."
     },
     "flow-repair/scripts/flow-helpers-install.sh": {
       "baseline": [
@@ -3211,6 +3271,18 @@
       "source_commit": "14eaf192bd8036dc111203582aa81351a11763ac",
       "reason": "Compact the literal monthly kind-reader dependency note to stay within the existing command word budget; helper payload and scope remain unchanged."
     },
+    "monthly-create/docs/agents/closing-report-contract.md": {
+      "baseline": [
+        "7455eec24314561935d90455a266f8eccb6a9bb6e5516461081ab3b2586edf3f",
+        420
+      ],
+      "candidate": [
+        "e37fb93954bf2130a0b9760b95a35fabf37579c00a7b89fabf3c4dca32032d8b",
+        420
+      ],
+      "source_commit": "3a1718751573ca2ad4654a6c1e818f4398361f72",
+      "reason": "Issue #1877: bundle the shared fix PR capture procedure"
+    },
     "monthly-create/docs/agents/issue-contract.md": {
       "baseline": [
         "b05cf3e2942d766df1eea844ac560f7c5549eb2530f4ac641649d1f05175dd1f",
@@ -3292,11 +3364,11 @@
         420
       ],
       "candidate": [
-        "b13cd7209daa84e2ec45e4bc36de943f30f14374ba7802a6574ce92c0c6cbc76",
+        "b89d5b3d1cdcf8337d9c5d314123df9e59ec3fb3ee6d135db032ddf768f59cb8",
         420
       ],
-      "source_commit": "9614788dfeae9dee359513c18ec1a1f8bc0abc7d",
-      "reason": "Issue #2166 adds Git and utility read diagnostics after independent review. Checksums follow the same Make build."
+      "source_commit": "dd6dde42fcc51417c0c25f02c1b803f466fb1eee",
+      "reason": "Issue #2166: attribute shell cd and unfamiliar utility refusal operands to the checkout; paired real Bash and diagnostic boundary controls."
     },
     "monthly-create/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -3310,11 +3382,11 @@
     "monthly-create/scripts/counter-model-receipt.py": {
       "baseline": null,
       "candidate": [
-        "0aeedae031f1112673d9a1249b2d23f20618bd19934a3c9424e8cfcc2e21ae84",
+        "2801c29acae8f36af89657231dc21202112e36f5574776ac93f51758d23f500d",
         493
       ],
-      "source_commit": "9614788dfeae9dee359513c18ec1a1f8bc0abc7d",
-      "reason": "Issue #2166 adds Git and utility read diagnostics after independent review. Checksums follow the same Make build."
+      "source_commit": "dd6dde42fcc51417c0c25f02c1b803f466fb1eee",
+      "reason": "Issue #2166: attribute shell cd and unfamiliar utility refusal operands to the checkout; paired real Bash and diagnostic boundary controls."
     },
     "monthly-create/scripts/review-yield-report.py": {
       "baseline": [
@@ -3375,78 +3447,6 @@
       ],
       "source_commit": "0a67995ac169a9cc021f4dfee4c1a59b90dab8c9",
       "reason": "#1946 PR1 corrects public security/secrets capability and storage claims, including plaintext local storage and AWS-first auto selection. Claims-only input evolution; all runtime examples, historical members, pinned generator and parser are unchanged."
-    },
-    "flow-merge/reference.md": {
-      "baseline": [
-        "6d8e966aa763461a31acfc554cc81346279fcb1201e00380b94171a5ee56b2cb",
-        420
-      ],
-      "candidate": [
-        "5d32546179aca185c9c986e0800b330a17f7749471e965f02f99b772ca321387",
-        420
-      ],
-      "source_commit": "9decd7f720358cc8397e242421795d9d214b7917",
-      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, live artifact verification, and online default-ref preparation in scripts/counter-model-receipt.py and scripts/codex-review-run.sh."
-    },
-    "flow-auto/docs/agents/closing-report-contract.md": {
-      "baseline": [
-        "7455eec24314561935d90455a266f8eccb6a9bb6e5516461081ab3b2586edf3f",
-        420
-      ],
-      "candidate": [
-        "e37fb93954bf2130a0b9760b95a35fabf37579c00a7b89fabf3c4dca32032d8b",
-        420
-      ],
-      "source_commit": "3a1718751573ca2ad4654a6c1e818f4398361f72",
-      "reason": "Issue #1877: bundle the shared fix PR capture procedure"
-    },
-    "flow-eli5/docs/agents/closing-report-contract.md": {
-      "baseline": [
-        "7455eec24314561935d90455a266f8eccb6a9bb6e5516461081ab3b2586edf3f",
-        420
-      ],
-      "candidate": [
-        "e37fb93954bf2130a0b9760b95a35fabf37579c00a7b89fabf3c4dca32032d8b",
-        420
-      ],
-      "source_commit": "3a1718751573ca2ad4654a6c1e818f4398361f72",
-      "reason": "Issue #1877: bundle the shared fix PR capture procedure"
-    },
-    "flow-finish/docs/agents/closing-report-contract.md": {
-      "baseline": [
-        "7455eec24314561935d90455a266f8eccb6a9bb6e5516461081ab3b2586edf3f",
-        420
-      ],
-      "candidate": [
-        "e37fb93954bf2130a0b9760b95a35fabf37579c00a7b89fabf3c4dca32032d8b",
-        420
-      ],
-      "source_commit": "3a1718751573ca2ad4654a6c1e818f4398361f72",
-      "reason": "Issue #1877: bundle the shared fix PR capture procedure"
-    },
-    "flow-merge/docs/agents/closing-report-contract.md": {
-      "baseline": [
-        "7455eec24314561935d90455a266f8eccb6a9bb6e5516461081ab3b2586edf3f",
-        420
-      ],
-      "candidate": [
-        "e37fb93954bf2130a0b9760b95a35fabf37579c00a7b89fabf3c4dca32032d8b",
-        420
-      ],
-      "source_commit": "3a1718751573ca2ad4654a6c1e818f4398361f72",
-      "reason": "Issue #1877: bundle the shared fix PR capture procedure"
-    },
-    "monthly-create/docs/agents/closing-report-contract.md": {
-      "baseline": [
-        "7455eec24314561935d90455a266f8eccb6a9bb6e5516461081ab3b2586edf3f",
-        420
-      ],
-      "candidate": [
-        "e37fb93954bf2130a0b9760b95a35fabf37579c00a7b89fabf3c4dca32032d8b",
-        420
-      ],
-      "source_commit": "3a1718751573ca2ad4654a6c1e818f4398361f72",
-      "reason": "Issue #1877: bundle the shared fix PR capture procedure"
     }
   }
 }
