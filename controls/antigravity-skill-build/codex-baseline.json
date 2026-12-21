@@ -2086,11 +2086,11 @@
         420
       ],
       "candidate": [
-        "1c35c741e007bf612a74561002e06c0ee339dc0dbc493aaa1d846f28d8b206b1",
+        "a43504bfd5bfee23ddc2db4b9b45bed9c4d0d83e247c1fc15dbef6c982524eb4",
         420
       ],
-      "source_commit": "0e17f53900123e662ded7442155e64d5535eefed",
-      "reason": "Issue #2176: forbid cross-process AGY send_message in multi-terminal mode and gate runtime hints on same-PID agy ancestry"
+      "source_commit": "b64b946a18192e44c90fdc79bc4dc230b69c43fe",
+      "reason": "Issue #2176: fail closed without ps fallback in scripts/flow-wave-mailbox.sh resolve_caller_agy_pid"
     },
     "flow-cleanup/scripts/flow-driver-capability.sh": {
       "baseline": [
@@ -2110,11 +2110,11 @@
         493
       ],
       "candidate": [
-        "188d3f21e7928fbb206be107a801428c22b2f56e87bd8fa8230052a43fea5139",
+        "f929fe4b24e905f4707420caf49961b6cbc99aa14df4bd0e00f6533da8838676",
         493
       ],
-      "source_commit": "0e17f53900123e662ded7442155e64d5535eefed",
-      "reason": "Issue #2176: forbid cross-process AGY send_message in multi-terminal mode and gate runtime hints on same-PID agy ancestry"
+      "source_commit": "b64b946a18192e44c90fdc79bc4dc230b69c43fe",
+      "reason": "Issue #2176: fail closed without ps fallback in scripts/flow-wave-mailbox.sh resolve_caller_agy_pid"
     },
     "flow-cleanup/scripts/flow-wave-registry.sh": {
       "baseline": [
@@ -2803,11 +2803,11 @@
         420
       ],
       "candidate": [
-        "782a16a7c74da1af0424c0fc5159b7ffe5e82c22359b19defd74a9f591c13273",
+        "0b5d075d991b4ed03c61817551a4ff63e38fcd7237d8701056230d285e881a0d",
         420
       ],
-      "source_commit": "0e17f53900123e662ded7442155e64d5535eefed",
-      "reason": "Issue #2176: forbid cross-process AGY send_message in multi-terminal mode and gate runtime hints on same-PID agy ancestry"
+      "source_commit": "b64b946a18192e44c90fdc79bc4dc230b69c43fe",
+      "reason": "Issue #2176: fail closed without ps fallback in scripts/flow-wave-mailbox.sh resolve_caller_agy_pid"
     },
     "flow-register/scripts/flow-driver-capability.sh": {
       "baseline": [
@@ -2827,11 +2827,11 @@
         493
       ],
       "candidate": [
-        "188d3f21e7928fbb206be107a801428c22b2f56e87bd8fa8230052a43fea5139",
+        "f929fe4b24e905f4707420caf49961b6cbc99aa14df4bd0e00f6533da8838676",
         493
       ],
-      "source_commit": "0e17f53900123e662ded7442155e64d5535eefed",
-      "reason": "Issue #2176: forbid cross-process AGY send_message in multi-terminal mode and gate runtime hints on same-PID agy ancestry"
+      "source_commit": "b64b946a18192e44c90fdc79bc4dc230b69c43fe",
+      "reason": "Issue #2176: fail closed without ps fallback in scripts/flow-wave-mailbox.sh resolve_caller_agy_pid"
     },
     "flow-register/scripts/flow-wave-registry.sh": {
       "baseline": [
@@ -3157,11 +3157,11 @@
         420
       ],
       "candidate": [
-        "7a21899e4f5f77f21e536ab50dc3217959be74435d7093140a3a610335c2d84a",
+        "7f841314355a2b7164fc870dceaf63674a4410cbd7d3e737c111e9dfe19d9a04",
         420
       ],
-      "source_commit": "0e17f53900123e662ded7442155e64d5535eefed",
-      "reason": "Issue #2176: forbid cross-process AGY send_message in multi-terminal mode and gate runtime hints on same-PID agy ancestry"
+      "source_commit": "b64b946a18192e44c90fdc79bc4dc230b69c43fe",
+      "reason": "Issue #2176: fail closed without ps fallback in scripts/flow-wave-mailbox.sh resolve_caller_agy_pid"
     },
     "flow-wave/scripts/flow-driver-capability.sh": {
       "baseline": [
@@ -3181,11 +3181,11 @@
         493
       ],
       "candidate": [
-        "188d3f21e7928fbb206be107a801428c22b2f56e87bd8fa8230052a43fea5139",
+        "f929fe4b24e905f4707420caf49961b6cbc99aa14df4bd0e00f6533da8838676",
         493
       ],
-      "source_commit": "0e17f53900123e662ded7442155e64d5535eefed",
-      "reason": "Issue #2176: forbid cross-process AGY send_message in multi-terminal mode and gate runtime hints on same-PID agy ancestry"
+      "source_commit": "b64b946a18192e44c90fdc79bc4dc230b69c43fe",
+      "reason": "Issue #2176: fail closed without ps fallback in scripts/flow-wave-mailbox.sh resolve_caller_agy_pid"
     },
     "flow-wave/scripts/flow-wave-registry.sh": {
       "baseline": [
