@@ -52,7 +52,7 @@ command (after any fix commit, keep `REVIEW_ENROLLED`, remove the superseded
 `REVIEW_STATE_DIR`, and repeat both before- and after-review observations):
 
 ```bash
-set -euo pipefail
+set -eu
 CM_RECEIPT=~/.claude/scripts/counter-model-receipt.py
 [ -f "$CM_RECEIPT" ] || CM_RECEIPT="${CLAUDE_PLUGIN_ROOT:+$CLAUDE_PLUGIN_ROOT/scripts/counter-model-receipt.py}"
 for _cm_comp in docs docs/measurements docs/measurements/counter-model; do
@@ -121,7 +121,7 @@ wrong approach), STOP and report. Offer to re-prompt Qwen, escalate to
    `REVIEW_STATE_DIR` (from the pre-review capture above):
 
    ```bash
-   set -euo pipefail
+   set -eu
    CM_RECEIPT=~/.claude/scripts/counter-model-receipt.py
    [ -f "$CM_RECEIPT" ] || CM_RECEIPT="${CLAUDE_PLUGIN_ROOT:+$CLAUDE_PLUGIN_ROOT/scripts/counter-model-receipt.py}"
    for _cm_comp in docs docs/measurements docs/measurements/counter-model; do
