@@ -5,8 +5,9 @@
 The local pre-review gate at `e125666b` passed 17,229 tests with 12 skips
 on rerun. An earlier private Git checkout failure passed in isolation first.
 Local CI qualification ran 330 tests and skipped six in each clone.
-The table records evidence available before opening the PR. Woodpecker
-results belong to the PR head and can be checked on the linked build.
+[Woodpecker build 4400](https://woodpecker.essent-ai.com/repos/1/pipeline/4400)
+passed for the first head of PR #2171, `0234f27a`. The provider results below
+refer to that commit. The merge checks run separately on the final head.
 
 | Lane | Result | Evidence |
 |---|---|---|
@@ -14,13 +15,13 @@ results belong to the PR head and can be checked on the linked build.
 | Harness | passed | `make codex-skills delegated-core-check` checked the Claude sources and generated Codex packages. AGY compared all five bundled contract copies. No live install. |
 | Driver | passed | `test_fix_capture_at_pr_creation` exercised all seven command documents. Removing the pointer from each breaks routing. No live delegation. |
 | Coordination | passed | `test_fix_capture_posts_only_validated_pair_to_one_issue` ran locally without Kyle using an offline gh fixture. |
-| CI provider | not run | Woodpecker receives the pull request after publication. |
+| CI provider | passed | The strict pull_request lookup for `0234f27a` returned Woodpecker success on build 4400. |
 | Project state | passed | The publication fixture exercised missing evidence, an existing paginated pair, conflicting evidence and an ambiguous issue link. Only the first permits a new comment. |
-| Toolchain version | not run | Local uv 0.12.5 and Python 3.11.16 passed. The pinned CI toolchain is pending. |
+| Toolchain version | passed | Local uv 0.12.5 and Python 3.11.16 passed. Build 4400 ran validate in the digest-pinned uv Python 3.11 image with the frozen lockfile. |
 | Clone shape | passed | The worktree has full history. `codex-review-run.sh --qualify-only` also passed depth-1 and filtered local clones. |
 | Run location | passed | The gate ran from CPP. `test_generated_flow_auto_package_runs_optional_finish` exercised a temporary consumer. Both qualification clones verified external cwd. |
 | Gate target | passed | The pre-review gate tested CPP. The packaged helper fixture ran finish against a consumer with its own PATH. |
-| CI shape identity | not run | Local classification was GOOD at uid 1000. The uid 0 image remains UNKNOWN pending CI. |
+| CI shape identity | passed | Local qualification was GOOD at uid 1000. Build 4400 ran `ci-shape-ci`, which requires actual uid and euid 0 and verifies the image receipt against the commit. |
 | Source permissions | passed | Gate under umask 022 and qualification checkouts under 000 with source modes verified. |
 | Home and temporary paths | passed | Local qualification verified private HOME and symlink temporary directories in both clones. |
 | Tool discovery | passed | The gate used host PATH. Both local qualification runs verified staged Git and Make. |
