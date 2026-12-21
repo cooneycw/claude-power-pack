@@ -86,10 +86,18 @@ if [ -d docs/measurements/counter-model ]; then
     python3 "$CM_RECEIPT" review-tree --output "${REVIEW_STATE_DIR}/review-before.json"
     printf 'REVIEW_ENROLLED=1\n'
     printf 'REVIEW_STATE_DIR=%s\n' "$REVIEW_STATE_DIR"
-elif [ "${REVIEW_ENROLLED:-0}" = "1" ]; then
-    echo "ERROR: docs/measurements/counter-model disappeared after earlier enrolment" >&2
-    exit 1
 else
+    if [ "${REVIEW_ENROLLED:-0}" = "1" ]; then
+        echo "ERROR: docs/measurements/counter-model disappeared after earlier enrolment" >&2
+        exit 1
+    fi
+    _cm_git_dir="$(git rev-parse --absolute-git-dir)"
+    for _cm_prior_ref in "$(git merge-base origin/main HEAD 2>/dev/null || true)" "$(cat "$_cm_git_dir/delegated-pre-exec-head" 2>/dev/null || true)"; do
+        if [ -n "$_cm_prior_ref" ] && [ -n "$(git ls-tree -d --name-only "$_cm_prior_ref" -- docs/measurements/counter-model 2>/dev/null)" ]; then
+            echo "ERROR: docs/measurements/counter-model disappeared after earlier enrolment" >&2
+            exit 1
+        fi
+    done
     printf 'REVIEW_ENROLLED=0\n'
 fi
 ```
@@ -157,6 +165,9 @@ wrong approach), STOP and report. Offer to re-prompt Qwen, escalate to
                exit 1
                ;;
        esac
+       set +f
+       shopt -u failglob 2>/dev/null || true
+       unset GLOBIGNORE
        for _cm_entry in docs/measurements/counter-model/*.json docs/measurements/counter-model/.*.json docs/measurements/counter-model/.json; do
            [ -e "$_cm_entry" ] || [ -L "$_cm_entry" ] || continue
            if [ -L "$_cm_entry" ] || [ ! -f "$_cm_entry" ]; then
@@ -202,11 +213,22 @@ wrong approach), STOP and report. Offer to re-prompt Qwen, escalate to
            echo "ERROR: receipt writer did not emit a valid receipt file" >&2
            exit 1
        fi
+       _cm_cleanup_receipt=1
+       trap '[ "$_cm_cleanup_receipt" -eq 1 ] && [ -n "${NEW_RECEIPT:-}" ] && [ ! -L "$NEW_RECEIPT" ] && rm -f -- "$NEW_RECEIPT"' EXIT
        python3 "$CM_RECEIPT" validate --file "$NEW_RECEIPT" --required
        python3 "$CM_RECEIPT" validate --dir docs/measurements/counter-model
        git add -- "$NEW_RECEIPT"
+       _cm_cleanup_receipt=0
        rm -f -- "$REVIEW_TREE_BEFORE" "$REVIEW_TREE_OBS" "$WRITE_OUT"
        rmdir -- "$REVIEW_STATE_DIR" 2>/dev/null || true
+   else
+       _cm_git_dir="$(git rev-parse --absolute-git-dir)"
+       for _cm_prior_ref in "$(git merge-base origin/main HEAD 2>/dev/null || true)" "$(cat "$_cm_git_dir/delegated-pre-exec-head" 2>/dev/null || true)"; do
+           if [ -n "$_cm_prior_ref" ] && [ -n "$(git ls-tree -d --name-only "$_cm_prior_ref" -- docs/measurements/counter-model 2>/dev/null)" ]; then
+               echo "ERROR: docs/measurements/counter-model disappeared after earlier enrolment" >&2
+               exit 1
+           fi
+       done
    fi
    ```
 <!-- slot: FIX_REEXEC -->

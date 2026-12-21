@@ -391,6 +391,10 @@ def test_rendered_step5_directory_validation_rejects_invalid_historical_receipt(
     assert r_post.returncode != 0, r_post.stdout + r_post.stderr
     assert "COUNTER_MODEL_RECEIPTS: invalid" in (r_post.stdout + r_post.stderr)
     assert _git(repo, shell_env, "diff", "--cached", "--name-only") == ""
+    # Newly written receipt must be cleaned up on validation failure so a retry sees a clean tree.
+    rdir = repo / "docs" / "measurements" / "counter-model"
+    assert [p for p in rdir.glob("*.json") if "issue-2138" in p.name] == []
+    assert _git(repo, shell_env, "status", "--porcelain") == ""
 
 
 @requires_git_and_bash
@@ -548,6 +552,31 @@ def test_rendered_step5_refuses_disappearing_enrolment(
     assert r_post_repeat.returncode != 0, r_post_repeat.stdout + r_post_repeat.stderr
     assert "disappeared after pre-review capture" in r_post_repeat.stderr
 
+    # Initial-checkpoint disappearance: delegated implementation deletes receipt dir BEFORE first capture.
+    repo3, _tmp3, env3, _br3, rdir3 = _setup_enrolled_repo(tmp_path / "disappear-initial", lane, output_var)
+    pre_exec_head = _git(repo3, env3, "rev-parse", "origin/main")
+    git_dir3 = Path(_git(repo3, env3, "rev-parse", "--absolute-git-dir"))
+    (git_dir3 / "delegated-pre-exec-head").write_text(pre_exec_head + "\n", encoding="utf-8")
+    shutil.rmtree(rdir3)
+    _git(repo3, env3, "add", "-A")
+    _git(repo3, env3, "commit", "-qm", "initial implementation deleting receipt dir")
+
+    r_pre_init, state_init = _run_step5_pre(doc_text, lane, repo3, env3)
+    assert r_pre_init.returncode != 0, r_pre_init.stdout + r_pre_init.stderr
+    assert "disappeared after earlier enrolment" in r_pre_init.stderr
+    assert state_init == ""
+
+    r_post_init = subprocess.run(
+        ["bash", "-c", post_script],
+        cwd=repo3,
+        env={**env3, "PASSES": "1"},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert r_post_init.returncode != 0, r_post_init.stdout + r_post_init.stderr
+    assert "disappeared after earlier enrolment" in r_post_init.stderr
+
 
 @requires_git_and_bash
 @pytest.mark.parametrize(("lane", "output_var", "_expected_impl"), LANES)
@@ -674,17 +703,34 @@ def test_rendered_step5_refuses_cross_principal_symlinks_isolated(
 
         r_pre1, state1 = _run_step5_pre(doc_text, lane, repo1, env1)
         assert r_pre1.returncode == 0, r_pre1.stdout + r_pre1.stderr
-        r_post1 = subprocess.run(
-            ["bash", "-c", post_script],
-            cwd=repo1,
-            env={**env1, "REVIEW_ENROLLED": "1", "REVIEW_STATE_DIR": state1, "PASSES": "1"},
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        assert r_post1.returncode != 0, f"{sym_name}: {r_post1.stdout}{r_post1.stderr}"
-        assert "unsafe receipt entry" in r_post1.stderr, f"{sym_name}: {r_post1.stderr}"
-        assert [p for p in rdir1.glob("*.json") if "issue-2138" in p.name] == []
+        # Exercise BOTH ordinary shell and inherited `noglob` (`bash -f`) to prove glob settings cannot bypass guard.
+        for bash_flags in ([], ["-f"]):
+            r_post1 = subprocess.run(
+                ["bash", *bash_flags, "-c", post_script],
+                cwd=repo1,
+                env={**env1, "REVIEW_ENROLLED": "1", "REVIEW_STATE_DIR": state1, "PASSES": "1"},
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            assert r_post1.returncode != 0, f"{sym_name} {bash_flags}: {r_post1.stdout}{r_post1.stderr}"
+            assert "unsafe receipt entry" in r_post1.stderr, f"{sym_name} {bash_flags}: {r_post1.stderr}"
+            assert [p for p in rdir1.glob("*.json") if "issue-2138" in p.name] == []
+
+    # Verify inherited `failglob` (`bash -O failglob`) does NOT break an ordinary enrolled run with no hidden receipts.
+    repo_fg, _tmp_fg, env_fg, _br_fg, rdir_fg = _setup_enrolled_repo(tmp_path / "s1-failglob", lane, output_var)
+    r_pre_fg, state_fg = _run_step5_pre(doc_text, lane, repo_fg, env_fg)
+    assert r_pre_fg.returncode == 0, r_pre_fg.stdout + r_pre_fg.stderr
+    r_post_fg = subprocess.run(
+        ["bash", "-O", "failglob", "-c", post_script],
+        cwd=repo_fg,
+        env={**env_fg, "REVIEW_ENROLLED": "1", "REVIEW_STATE_DIR": state_fg, "PASSES": "1"},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert r_post_fg.returncode == 0, r_post_fg.stdout + r_post_fg.stderr
+    assert len([p for p in rdir_fg.glob("*.json") if "issue-2138" in p.name]) == 1
 
     # Scenario 2: symlinked write-receipt.out inside REVIEW_STATE_DIR.
     repo2, tmp2, env2, _br2, _rdir2 = _setup_enrolled_repo(tmp_path / "s2-out", lane, output_var)
