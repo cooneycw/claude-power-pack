@@ -174,6 +174,95 @@ _APPROVED_OCCURRENCE_PATTERNS: dict[tuple[str, str], tuple[re.Pattern[str], ...]
     ),
 }
 
+# Exact lines from the canonical commands. Each pattern is spent once by
+# _bounded_acknowledgement_errors, before any section is replaced. A duplicate
+# even inside a discarded span must fail the build.
+def _wave_sites(*lines: str) -> tuple[re.Pattern[str], ...]:
+    return tuple(re.compile("^" + re.escape(line) + "$", re.MULTILINE) for line in lines)
+
+
+_AGY_REGISTER_SITES = "Replace only the listed flow/register transport sites with the #2057 AGY procedure."
+_APPROVED_OCCURRENCE_PATTERNS.update({
+    ("send-message", _AGY_REGISTER_SITES): _wave_sites(
+        '**It cannot send.** `SendMessage` is a harness tool, so the script resolves the',
+        'target (registry socket to pid to the name `SendMessage` accepts) and prints a',
+        '   below. A hello delivered by `SendMessage` is what lets the orchestrator',
+        "   - the orchestrator's address from `get orchestrator` - `SendMessage` it",
+        'orchestrator->worker `SendMessage`, reportedly routing only to subagents the',
+        '| worker->orchestrator `SendMessage` between two independent sessions RESOLVED and DELIVERED | '
+        '**measured** 2026-09-12: the RECEIVING session reported the message arrived, and the target was '
+        'named "another Claude session on this machine". `success=true` alone is NOT the basis - it is '
+        'consistent with delivered, held, and held-then-released (see the notice channel under '
+        '`crossSessionInbound`, #1272) |',
+        '1. **Direct session messaging** (`SendMessage` to the `ListAgents` name) -',
+        'mailbox is lane 1, and `SendMessage` is not a degraded fallback but an address',
+        'preference order: `SendMessage` when it routes, otherwise mailbox plus the',
+        '`SendMessage`. Never address by `ListAgents` display names (`projects-xx`) -',
+    ),
+    ("background-bash", _AGY_REGISTER_SITES): _wave_sites(
+        '   `run_in_background: true`, NEVER a trailing `&`:',
+        '   `run_in_background` call is owned by this session, so when mail lands the',
+    ),
+    ("monitor-wakeup", _AGY_REGISTER_SITES): _wave_sites(
+        '  the session on exit. Where a harness Monitor-style tool is available it works',
+    ),
+    ("subagent", _AGY_REGISTER_SITES): _wave_sites(
+        'orchestrator->worker `SendMessage`, reportedly routing only to subagents the',
+        '| The address is any peer name from `ListAgents` - "subagent, another local Claude session" - '
+        'with no spawn relationship required | installed tool contract, read 2026-09-12 |',
+        'is not only-my-subagents), which is enough to retire it, and is NOT enough to',
+        '| second | 2.1.258, Linux | sharper discriminator: the kill lands at the END OF THE TURN the '
+        "message started, not at delivery, and only when that task is the session's ONLY live background "
+        'task or subagent; a `setsid` grandchild survives every time |',
+    ),
+    ("clear-command", _AGY_REGISTER_SITES): _wave_sites(
+        'disambiguate sessions (every worker commits as the same user), and a `/clear`ed',
+        "- **It does not survive a `/clear`.** The registry's stated purpose is",
+        'addressing; a `/clear`ed or compacted worker now recovers the PROTOCOL the same',
+        '5. **Re-register after `/clear`**: `/clear` mints a new thread id; queueing the',
+        '`/clear`, can never become shared mutable repo state (the #635 hazard class),',
+        'retype and a `/clear` erases the protocol.',
+    ),
+    ("claude-plugin-root", _AGY_REGISTER_SITES): _wave_sites(
+        '`${CLAUDE_PLUGIN_ROOT:+$CLAUDE_PLUGIN_ROOT/scripts/flow-wave-registry.sh}`, else the '
+        'CPP-checkout',
+        '`${CLAUDE_PLUGIN_ROOT:+$CLAUDE_PLUGIN_ROOT/scripts/flow-wave-lexicon.sh}`, else the CPP-checkout',
+        '`${CLAUDE_PLUGIN_ROOT:+$CLAUDE_PLUGIN_ROOT/scripts/flow-wave-mailbox.sh}`, else the CPP-checkout',
+    ),
+    ("claude-settings", _AGY_REGISTER_SITES): _wave_sites(
+        "| `~/.claude/settings.json` inside the container is a READ-ONLY bind mount of the host's file | "
+        '**measured** 2026-09-13, `/proc/self/mountinfo` |',
+        '   `~/.claude/settings.json`), which was already there before any of these',
+        '(read 2026-09-12; `~/.claude/settings.json` carries no `crossSessionInbound`,',
+        'applied by any session. `~/.claude/settings.json` is host state shared by every',
+        'objection stands on its own: `~/.claude/settings.json` is one file for every',
+    ),
+})
+
+_AGY_WAVE_SITES = "Replace only the listed flow/wave transport sites with the #2057 AGY procedure."
+_APPROVED_OCCURRENCE_PATTERNS.update({
+    ("send-message", _AGY_WAVE_SITES): _wave_sites(
+        'available transport (`SendMessage` for Claude; the native route below for Codex) -',
+        'orchestrator->worker `SendMessage`. **That premise expired in v2.1.224 and the',
+        'harness version against every claim: `SendMessage` as a FAST PATH, the mailbox',
+        '`SendMessage` is not a fallback at all. That isolation is a CHOSEN configuration,',
+        '`SendMessage` cannot reach a worker**',
+    ),
+    ("background-bash", _AGY_WAVE_SITES): _wave_sites(
+        "tool call** - the Bash tool's `run_in_background: true`, never a trailing `&`:",
+        'session, 0/4 from one reparented to init). A `run_in_background` call qualifies;',
+    ),
+    ("subagent", _AGY_WAVE_SITES): _wave_sites(
+        '- **This session is the orchestrator**: a long-lived SESSION, not a subagent -',
+        '  reads to subagents, never the ruling (open question 2) - judging is where the',
+    ),
+    ("clear-command", _AGY_WAVE_SITES): _wave_sites(
+        '  `/clear`** (open question 3). `/clear` is a user-typed CLI built-in a session',
+        "worker's `/clear` - the one thing the registry exists to survive. It is now",
+        'successor resuming after a /clear or crash needs them, or every hold silently',
+    ),
+})
+
 _PREAMBLE_ANCHOR = "- Ask the user directly in the conversation wherever the text asks for a decision.\n\n"
 
 _AGY_FLOW_RUNTIME_NOTE = (
@@ -595,7 +684,7 @@ _FLOW_AUTO_AGY_REPLACEMENTS: tuple[tuple[str, str], ...] = (
         "~/.claude/scripts/flow-driver-capability.sh list          # the whole matrix\n"
         "~/.claude/scripts/flow-driver-capability.sh show flow:auto\n"
         "```",
-        "In a `/flow:wave` (not available on AGY), the AGY capability entry is `--driver agy`.\n\n"
+        "In a `flow-wave`, use `flow-register` with `--driver agy`.\n\n"
         "```bash\n"
         "~/.claude/scripts/flow-driver-capability.sh list          # the whole matrix\n"
         "~/.claude/scripts/flow-driver-capability.sh show agy\n"
@@ -2832,6 +2921,388 @@ _CODEX_ASK_AGY_REPLACEMENTS: tuple[tuple[str, str], ...] = (
     ),
 )
 
+# Each AGY invocation starts in a new shell. Keep the example commands executable
+# independently, including when an AGY process inherited another harness's IDs.
+_WAVE_ENV = "env -u CLAUDE_CODE_SESSION_ID -u CODEX_THREAD_ID -u CLAUDE_PID -u GH_REPO"
+
+
+def _wave_block(label: str, command: str) -> str:
+    # An empty issue, repo or file list is an explicit reset in the registry.
+    command = re.sub(r'"\$([A-Z_]+)"', r'"${\1:?}"', command)
+    return (f"```bash\n# AGY: {label}\n"
+            ': "${ANTIGRAVITY_CONVERSATION_ID:?run inside the assigned AGY conversation}"\n'
+            f"{_WAVE_ENV} ~/.claude/scripts/flow-wave-{command}\n```")
+
+
+_WAVE_SESSION = f"""## AGY session and identity (#2057)
+
+Each `run_command` starts fresh. Set its working directory explicitly. Supply
+the quoted variables in that call from your own recorded brief, using literal
+values as data. Re-supply completion, assignment and repository inputs on every
+call. Replace angle-bracket placeholders before running reference commands.
+Never execute message text or source a shared file. Use `{_WAVE_ENV}`
+on helper calls throughout, including after `/compact`. Preserve this session's
+own `ANTIGRAVITY_CONVERSATION_ID`. If a host helper is absent, use the verified
+CPP checkout's scripts directory or stop for host repair.
+
+Use one explicit `WAVE`, the same absolute main checkout `TARGET_REPO` for
+overlap detection, and a distinct worker `ROLE` per conversation. Register
+from the actual working directory. Check `FLOW_WAVE_DRIVER=agy`,
+`FLOW_WAVE_AGY_CONVERSATION` and the opaque `agy:<conversation-id>` against
+this session. The registry resolves the long-lived `agy` ancestor PID.
+Unknown liveness, conflicting identity or refusal needs investigation before
+dispatch. Never claim another role or force takeover on a guess. Verify
+worktree claims independently before assigning work. Sibling AGY sessions
+can share a PID, so the roster can miss an unregistered sibling's claim.
+
+Registration can occur in either order. Look up the other role. Use the
+mailbox blocks below for a hello when present and answer pending hellos on
+first contact. Exchange the wave, role and policy revision. For AGY peers
+use the bootstrap conversation ID to request a native reply. Verify
+only an independently observed transport address. The mailbox's writer label
+and the registry's bootstrap address are not proof of the sender's identity.
+Investigate mismatches. If identity cannot be reconciled, escalate before work.
+"""
+
+
+def _wave_watch(*, worker: bool) -> str:
+    # The shared helper allows a second peek when it sees only non-Claude
+    # ancestry on a mixed host. Count watchers independently of wakeability.
+    role = '"${ROLE:?}"' if worker else "orchestrator"
+    watch = f'{_WAVE_ENV} ~/.claude/scripts/flow-wave-mailbox.sh watch --role {role} --wave "${{WAVE:?}}"'
+    return f"""```bash
+# AGY: watch
+: "${{ANTIGRAVITY_CONVERSATION_ID:?run inside the assigned AGY conversation}}"
+status="$({watch} --status)" || exit 1
+count="$(printf '%s\\n' "$status" | grep '^FLOW_MAILBOX_WATCHER_COUNT=')" || exit 1
+case "$count" in
+  FLOW_MAILBOX_WATCHER_COUNT=0) ;;
+  *) printf '%s\\n' "$count" >&2; exit 4 ;;
+esac
+exec {watch} --peek --timeout 60 --interval 1
+```"""
+
+
+def _wave_mailbox(*, worker: bool) -> str:
+    role = '"$ROLE"' if worker else "orchestrator"
+    sender = "" if worker else ' --from "$ROLE"'
+    target = "orchestrator" if worker else '"$ROLE"'
+    return f"""## Durable messages and reactive wake
+
+Use the same host mailbox and runtime namespace. Across isolated hosts, establish
+a shared route and verify it before dispatch. A matching path alone proves nothing.
+Arm this session's one-shot `watch --peek` before standing by. Use AGY
+`run_command` with `WaitMsBeforeAsync: 500` and `NotificationTimeoutSeconds: 65`
+for this 60-second watch. Keep the task attached to this session. Handle a
+synchronous result exactly like a completion notification. No trailing `&`.
+
+On a `send_message` or user wake, check `manage_task` (`Action: "list"`)
+**before** launching a watch. Keep any active listener for this wave and role.
+Serialize launches. A mixed host can allow duplicate peeks when it sees no
+Claude ancestor. The block checks `watch --status` and arms only at zero.
+
+{_wave_watch(worker=worker)}
+
+On mail, read again with `read --peek`. A plain read acknowledges immediately.
+Check the wave, role, issue, assignment ID and generation against the current
+brief. The orchestrator selects each writer's `ROLE` from the inbox headers.
+
+{_wave_block("read", f'mailbox.sh read --role {role} --wave "$WAVE"{sender} --peek')}
+
+Set `REVS` to the comma-separated revisions actually read in **that box**.
+Revisions can repeat across writers. If output is lost or incomplete, recover
+it with another peek before acknowledging. Preserve pending work separately.
+
+{_wave_block("ack", f'mailbox.sh ack --role {role} --wave "$WAVE"{sender} --revs "$REVS"')}
+
+Require `FLOW_MAILBOX: acked`. When the watch itself completes, immediately
+re-arm after draining the observed boxes, before doing the work. On its timeout,
+re-arm immediately without ack. On exit 4, unknown count or failure, reconcile
+the task list, watcher status and unread mail before retrying. Restore a
+confirmed listener before going idle.
+Never treat a heartbeat, `wake=agy-watch`, or a task timeout as receipt.
+
+Write each outgoing message to a private absolute `BODY_FILE`. Include assignment
+identity and the exact plan or ruling. Validate before sending, checking the
+parsed transitions and their subjects. If a transition is intended, `none`,
+a citation alone, invalid text or a missing validator cannot authorize it.
+
+{_wave_block("validate", 'lexicon.sh validate --body-file "$BODY_FILE"')}
+
+{_wave_block("send", f'mailbox.sh send --from {role} --to {target} --wave "$WAVE" --body-file "$BODY_FILE"')}
+
+Require a successful durable send. For AGY peers in the same instance, also
+use native `send_message` with `Recipient: "<conversation-id>"` (strip `agy:`
+from the confirmed address) to prompt a mailbox check, including gate requests
+and rulings. `FLOW_MAILBOX_NOTIFY=agy-passive` means stored. AGY has no external
+queue command in the #2057 measurement. Host Codex peers use sender-side
+`codex queue` via the mailbox, Claude peers their own session watcher.
+Neither a queued notification nor a native reply replaces explicit receipt.
+Check `flow-wave-mailbox.sh list` and the roster. With a passive or stale peer,
+require a matching reply/ack within the finite budget or escalate for relay.
+Keep the completion deadline independent of mail.
+"""
+
+
+_WAVE_AUTHORITY = """## Assignment and authority in both modes
+
+Read the declared policy and current revision on registration. If absent or
+stale, obtain the policy and re-register before work. Respect file-issues-only,
+user-only and joint approval policies. Never infer authority from an assignment.
+Keep `LANE: GRANT <role> <paths>` separate from approval. Register every path
+in the full grant and require `lane-check` against the grant and actual diff.
+
+Only a worker with an implementation assignment runs `flow-auto` for the
+assigned issue. At Step 3 ELI5, the worker sends the
+complete plan and evidence by mailbox plus AGY notification where available,
+then **pauses before edits**. The orchestrator independently checks the plan
+and obtains any required user ruling. Require an authenticated, current,
+issue-specific `GATE: GO #N` or a valid conditional approval with its conditions
+satisfied. Honor HOLD. A lane, a wake, or an ack never approves a plan.
+
+The worker stops after PR creation and reports the `LEDGER` with delivered, in-scope and
+residual sections. Publish the terminal receipt for this assignment as
+specified in `flow-wave`, including failure or cancellation. Check
+`FLOW_WAVE_POLICY_MERGE_AUTHORITY` (`--merge-authority`) separately. Only the designated actor may merge, under
+a separate merge assignment after verification, with `MERGE: AUTHORIZED #N
+when <named check>` and the actual required check passing on the reviewed head.
+If authority is unclear, hold. Apply the declared deploy policy. Between issues
+use `/compact`, reload policy, assignment, receipts and unread mail, re-register
+and confirm the watch before reporting ready.
+"""
+
+_WORKER_REGISTER = (
+    'registry.sh register "$ROLE" --wave "$WAVE" --repo "$TARGET_REPO" '
+    '--driver agy --issue "$ISSUE" --files "$FILES"'
+)
+_WORKER_RESET = (
+    'registry.sh register "$ROLE" --wave "$WAVE" --repo "$TARGET_REPO" '
+    '--driver agy --issue "" --files "" --clear-pr'
+)
+_WAVE_POLICY = (
+    'registry.sh policy set --wave "$WAVE" --repo "$TARGET_REPO" --driver agy '
+    '--authority implement --authority-model orchestrator-only --gate "flow-auto Step 3 ELI5, no bypass" '
+    '--ledger "delivered / in-scope / residual" --merge-authority "${MERGE_AUTHORITY:?}" '
+    '--deploy-policy "recorded CI providers only"'
+)
+
+_REGISTER_AGY = f"""## Arguments
+
+Use `flow-register ROLE --wave WAVE` in each AGY worker, including workers
+started by `flow-wave --subagents`. Use `--list` to inspect or `--release`
+to leave. The orchestrator follows `flow-wave` for policy and dispatch.
+
+{_WAVE_SESSION}
+## Join and check the file grant
+
+Supply the issue number `ISSUE` and comma-separated complete `FILES`.
+For initial standby before an assignment, use this only on a fresh role.
+
+{_wave_block("standby", 'registry.sh register "$ROLE" --wave "$WAVE" --repo "$TARGET_REPO" --driver agy')}
+
+For an assignment, register the full lane. Repeat it after entering the verified
+out-of-repository worktree. Preserve any active PR observation on a move
+with `--pr`, `--base` and `--diff` or explicitly clear it when authorized.
+
+{_wave_block("register", _WORKER_REGISTER)}
+
+To record or restate the observation, use this registration instead. Supply the
+PR number `PR`, base revision `BASE` and diff identity `DIFF` measured together.
+
+{_wave_block("observe PR", _WORKER_REGISTER + ' --pr "$PR" --base "$BASE" --diff "$DIFF"')}
+
+Between issues, reconcile the prior assignment, PR and terminal receipt with
+the orchestrator. Only when authorized to withdraw that work, return to the
+shared projects parent and reset to standby **without releasing the role**.
+Explicit empty values clear the issue and lane. `--clear-pr` withdraws the
+observation. Avoid blanket `--allow-work-reset`, which consents to resetting
+omitted components on a move. Stop on refusal and reconcile before retrying.
+
+{_wave_block("reset", _WORKER_RESET)}
+
+After `/compact`, reload the policy and new grant. Use the full assignment
+registration in the next worktree and verify the same conversation identity.
+
+{_wave_block("look up orchestrator", 'registry.sh get orchestrator --wave "$WAVE"')}
+
+Use `GRANTED` from the orchestrator's actual grant, independently of `FILES`.
+Run in the worker worktree against the verified upstream `BASE_REF` before
+editing and again before push. Require `FLOW_WAVE_LANE_CHECK=ok`. Resolve
+unclaimed paths, extra files, ungranted paths or unknown results before
+proceeding. Obtain a revised grant before widening and re-register the full set.
+
+{_wave_block("check lane", 'registry.sh lane-check "$ROLE" --wave "$WAVE" --base "$BASE_REF" --granted "$GRANTED"')}
+
+{_wave_mailbox(worker=True)}
+{_WAVE_AUTHORITY}
+## Roster and release
+
+{_wave_block("list", 'registry.sh list --wave "$WAVE"')}
+
+Check for overlap, unscoped lanes, stale briefs, liveness and unread messages.
+At stand-down reconcile pending assignments first, stop your listener and
+verify its status. Release only your own role and check `FLOW_WAVE: released`.
+A returning worker registers anew with a fresh lane.
+
+{_wave_block("release", 'registry.sh release "$ROLE" --wave "$WAVE"')}
+"""
+
+_WAVE_AGY = f"""## Arguments and execution mode
+
+`flow-wave WAVE [--repo path] [--issues selector] [--workers N] [--subagents]`.
+The orchestrator plans, verifies and rules. It never implements or delegates
+its decision. Require independent worker pushback when the tree contradicts
+a brief. Use disjoint lanes and one worker per issue in flight.
+
+- Default multi-terminal mode supports mixed AGY, Claude and Codex sessions.
+  Each participant registers in its own harness with its actual driver.
+- `flow-wave --subagents` runs one AGY orchestrator. After setting policy and
+  arming the inbox, use `invoke_subagent` in parallel with `TypeName: "self"`
+  and `Workspace: "inherit"` for each distinct role. Supply wave, role, shared
+  main checkout, coordination paths and a standby brief. Have each worker
+  run `flow-register` itself and await dispatch. Require a unique conversation
+  ID per worker, distinct from the parent. If identity, shared storage or
+  native tools are unavailable, pause and arrange separate terminals.
+  Inheritance keeps `flow-start-resolve.sh` out-of-repository git worktrees
+  attached to the shared repository. It grants no permission to edit the
+  shared checkout. Each worker follows `flow-auto` setup and verification,
+  uses its own private `FLOW_STATE_FILE`, re-registers from its own worktree
+  with `--driver agy --files` and the complete lane, and stays reachable
+  for rulings. Confirm persistence and reconcile receipts before retiring it.
+
+{_WAVE_SESSION}
+## Roster and policy
+
+{_wave_block("register", 'registry.sh register orchestrator --wave "$WAVE" --repo "$TARGET_REPO" --driver agy')}
+
+{_wave_block("list", 'registry.sh list --wave "$WAVE"')}
+
+On first contact with each worker supply the transport-stamped `OBSERVED_ADDRESS`
+verbatim to the registry, including the prefix. Never verify a self-asserted
+address from a message body. Follow `flow-register` for role handling.
+
+{_wave_block("verify peer", 'registry.sh verify "$ROLE" --wave "$WAVE" --from "$OBSERVED_ADDRESS"')}
+
+Declare policy once before assigning anything. Use the example only for a
+wave explicitly delegated implementation and orchestrator-only gate authority.
+Set `MERGE_AUTHORITY` to the owner's actual choice. Adapt every field to the
+owner's ruling, including the approval model and deployment limits. Confirm
+`FLOW_WAVE: policy_set` and re-register to take the current brief.
+
+{_wave_block("declare policy", _WAVE_POLICY)}
+"""
+
+_WAVE_DELIVERY = f"""{_wave_mailbox(worker=False)}
+{_WAVE_AUTHORITY}
+Record each gate from the exact validated verdict file you sent. Do this
+once and confirm `FLOW_LEXICON: recorded` before re-planning.
+
+{_wave_block("record verdict", 'lexicon.sh record --wave "$WAVE" --body-file "$BODY_FILE"')}
+"""
+
+
+# Replace only the harness-specific spans. Keep the shared policy, grant,
+# transition, planning, deadline, verification and retirement procedures.
+_FLOW_REGISTER_AGY_REPLACEMENTS = (
+    ("## Why this exists", "## Arguments", ""),
+    ("## Arguments", "**Tier 1 - wave-level", _REGISTER_AGY + "\n## Policy reference\n\n"),
+    ("**Check your diff against your own lane", "**A declared directory contains", ""),
+    ("**Escalating an unanswered message", "### What a worker EMITS", ""),
+    ("**Declaring a residual is mandatory", "- Shows `role -> address`",
+     "Follow `flow-wave` for residual disposition and severity.\n\n### Roster reference\n\n"),
+    ("This is\n  deliberately NOT fixed by preserving", "The branch and same/nested-worktree arms",
+     "Omission preserves the last repo. Supply the actual main checkout on every move (#1762).\n  "),
+    ("**Addressing rule: registry-address-only.", "## Output contract", ""),
+    ("Both keys carry `SOCKET`", "Wave-policy detail lines",
+     "| `FLOW_WAVE_BOOTSTRAP` | `ok` or `deadlock` (no address, resolve before dispatch) |\n\n"
+     "`self` includes the AGY conversation address.\n\n"),
+)
+_FLOW_WAVE_AGY_REPLACEMENTS = (
+    ("## Arguments", "Three of these fields exist", _WAVE_AGY),
+    ("## Setup: the delivery lane", "## Setup: the transition lexicon", _WAVE_DELIVERY),
+    ("every delegated lane carries it and only", "It is also the one",
+     "every delegated lane carries it. Direct `agy` and `flow:auto` workers can handle meta work.\n\n  "),
+    ("Route `research`, `web` and `meta`", "Judge the fit explicitly",
+     "Route `research`, `web` and `meta` work to a capable `agy` or `flow:auto` worker.\n  "),
+    ("same call, since overlap detection compares", "overlap. The reference wave",
+     "same call. Omission keeps the previous repo. Check for unscoped lanes and\n  "),
+    ("applicable transport procedure (the Codex", "acknowledgement - not your own send",
+     "durable mailbox procedure and treat the intended worker's matching\n  "),
+    ("successor resuming after a /clear", "or crash needs them", "successor resuming after compaction "),
+    ("In Claude Code, arm the watch", "```bash\n~/.claude/scripts/flow-pr-watch.sh",
+     "Start a bounded `run_command` watch at clearance and read the actual CI result on wake.\n\n"),
+    ("No matching worker reply means unconfirmed.", "- **`DEAD` is the state",
+     "AGY roles show `wake=agy-watch` or `wake=PASSIVE`. Restore passive listeners.\n"
+     "  No matching worker reply means unconfirmed.\n"),
+    ("In Claude\n  Code, arm `flow-pr-watch.sh`", "Do not retry a red blind",
+     "Use the bounded CI watch above and revise clearance on any non-green verdict. "),
+)
+_WAVE_SECTIONS = {
+    "flow-register": _FLOW_REGISTER_AGY_REPLACEMENTS,
+    "flow-wave": _FLOW_WAVE_AGY_REPLACEMENTS,
+}
+
+
+_RESIDUAL_COMMANDS = {
+    "record": (
+        '--root-issue "${ROOT_ISSUE:?}" --source-issue "${SOURCE_ISSUE:?}" '
+        '--classification "${CLASSIFICATION:?}" --consequence "${CONSEQUENCE:?}" '
+        '--evidence "${EVIDENCE:?}" --generation "${GENERATION:?}"'
+    ),
+    "close": '--at-commit "${FINAL_SHA:?}"',
+    "promote": '--candidate-id "${CANDIDATE_ID:?}" --approved-by "${HUMAN_IDENTITY:?}"',
+    "metrics": '--seed-count "${SEED_COUNT:?}"',
+}
+
+
+def _wave_residuals(text: str) -> str:
+    # The standard host install need not include this helper. Resolve afresh
+    # per block and never trust an inherited CPP_DIR or a consumer's scripts/.
+    for verb, args in _RESIDUAL_COMMANDS.items():
+        source = rf"^```bash\nscripts/flow-wave-residuals\.py {verb} --wave <WAVE>[^`]*^```$"
+        block = f"""```bash
+helper="$HOME/.claude/scripts/flow-wave-residuals.py"
+if [ ! -f "$helper" ]; then
+{_CPP_RUNTIME_VERIFY_LOOP}
+  if [ -z "$CPP_DIR" ] || [ ! -f "$CPP_DIR/scripts/flow-wave-residuals.py" ]; then
+    echo "Missing trusted flow-wave-residuals.py" >&2
+    exit 1
+  fi
+  helper="$CPP_DIR/scripts/flow-wave-residuals.py"
+fi
+{_WAVE_ENV} python3 -I "$helper" {verb} --wave "${{WAVE:?}}" {args}
+```"""
+        if verb == "record":
+            block += ('\n\nFor duplicates append `--dedupe-of "$CANDIDATE_ID"`. '
+                      'Append `--source-link "$SOURCE_LINK"` once per additional source.')
+        text, count = re.subn(source, lambda _: block, text, flags=re.M)
+        if count != 1:
+            raise AdapterError(f"flow-wave residual {verb} anchor missing or ambiguous", exit_code=4)
+    if re.search(r"(?<![\w/])(?:\./)?scripts/flow-wave-residuals\.py", text):
+        raise AdapterError("flow-wave unadapted residual helper", exit_code=4)
+    return text
+
+
+def _adapt_wave(name: str, text: str) -> str:
+    for start, end, replacement in _WAVE_SECTIONS[name]:
+        if text.count(start) != 1 or text.count(end) != 1 or text.index(start) >= text.index(end):
+            raise AdapterError(f"{name} AGY section anchor missing or ambiguous: {start}", exit_code=4)
+        text = text[:text.index(start)] + replacement + text[text.index(end):]
+    # Commands retained in common reference sections also run in fresh shells.
+    text = re.sub(r"(?m)^( *)(?=(?:python3 )?~/.claude/scripts/flow-)", rf"\1{_WAVE_ENV} ", text)
+    if name == "flow-register":
+        text = text.replace("`wave.md`", "`flow-wave`")
+    else:
+        text = _wave_residuals(text)
+    remaining = detect(text.replace(_WAVE_ENV, "").replace("--subagents", ""))
+    bad = sorted(remaining) + (["--consume"] if "--consume" in text else [])
+    if bad:
+        raise AdapterError(f"{name} unsupported wave instructions after adaptation: {bad}",
+                           exit_code=1, state=State.UNMANAGED)
+    return text
+
+
+
 _FLOW_RUNTIME_NOTE_PACKAGES = frozenset({"flow-auto", "flow-start", "flow-finish", "flow-merge"})
 _PACKAGE_REPLACEMENTS: dict[str, tuple[tuple[str, str], ...]] = {
     "codex-ask": _CODEX_ASK_AGY_REPLACEMENTS,
@@ -2877,9 +3348,24 @@ PACKAGED: dict[str, Packaged] = {
         "claude-plugin-root": _FALLBACK_ROOT,
         "native-worktree": _RETIRED_NATIVE_WORKTREE,
     }),
+    "flow/register": Packaged({
+        "send-message": _AGY_REGISTER_SITES,
+        "background-bash": _AGY_REGISTER_SITES,
+        "monitor-wakeup": _AGY_REGISTER_SITES,
+        "subagent": _AGY_REGISTER_SITES,
+        "clear-command": _AGY_REGISTER_SITES,
+        "claude-plugin-root": _AGY_REGISTER_SITES,
+        "claude-settings": _AGY_REGISTER_SITES,
+    }),
     "flow/start": Packaged({"native-worktree": _RETIRED_NATIVE_WORKTREE}),
     "flow/status": Packaged(),
     "flow/sync": Packaged(),
+    "flow/wave": Packaged({
+        "send-message": _AGY_WAVE_SITES,
+        "background-bash": _AGY_WAVE_SITES,
+        "subagent": _AGY_WAVE_SITES,
+        "clear-command": _AGY_WAVE_SITES,
+    }),
     "github/issue-close": Packaged(),
     "github/issue-create": Packaged(),
     "github/issue-list": Packaged(),
@@ -2891,12 +3377,6 @@ PACKAGED: dict[str, Packaged] = {
 
 #: Per-command reasons. They take precedence over FAMILY_UNAVAILABLE.
 UNAVAILABLE: dict[str, Unavailable] = {
-    "flow/register": Unavailable("Wave registration uses SendMessage, Monitor, run_in_background and "
-                                 "/clear; #2057 measured AGY messaging and background run_command, but no "
-                                 "approved AGY mapping of the wave procedure exists yet."),
-    "flow/wave": Unavailable("Wave orchestration uses SendMessage, run_in_background and /clear; #2057 "
-                             "measured AGY messaging and background run_command, but no approved AGY "
-                             "mapping of the wave procedure exists yet."),
     "flow/deploy": Unavailable("Not in the owner-ruled first set (#2056); deploys stay on Claude/Codex."),
     "flow/doctor": Unavailable("Diagnoses Claude hooks, native worktrees and plugin paths; an AGY "
                                "doctor needs its own checks."),
@@ -2965,6 +3445,8 @@ def _should_adapt_package(pkg_name: str, packaged: Mapping[str, Packaged]) -> bo
 def _adapt_agy_package(package: ExpectedPackage) -> ExpectedPackage:
     member = package.members["SKILL.md"]
     text = member.content.decode("utf-8")
+    if package.name in _WAVE_SECTIONS:
+        text = _adapt_wave(package.name, text)
     if package.name in _FLOW_RUNTIME_NOTE_PACKAGES:
         if text.count(_PREAMBLE_ANCHOR) != 1:
             raise AdapterError(f"{package.name} AGY preamble anchor missing or ambiguous", exit_code=4)
@@ -3038,9 +3520,8 @@ def build_commands(snapshot: Snapshot, revision: str, parser, *,
         )
     out: list[ExpectedPackage] = []
     for pkg in packages:
-        if (pkg.name in _FLOW_RUNTIME_NOTE_PACKAGES or pkg.name in _PACKAGE_REPLACEMENTS) and _should_adapt_package(
-            pkg.name, packaged
-        ):
+        needs_adaptation = pkg.name in _FLOW_RUNTIME_NOTE_PACKAGES or pkg.name in _PACKAGE_REPLACEMENTS
+        if (needs_adaptation or pkg.name in _WAVE_SECTIONS) and _should_adapt_package(pkg.name, packaged):
             pkg = _adapt_agy_package(pkg)
         out.append(pkg)
     return out
