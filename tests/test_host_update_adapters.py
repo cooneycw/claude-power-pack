@@ -483,3 +483,71 @@ def test_deferred_surface_matches_symlink_shortcut_parent_collapse(source, tmp_p
     assert process.returncode == 1, report
     qwen_row = next(r for r in report["results"] if r["harness"] == "qwen")
     assert qwen_row["action"] == "refused" and "deferred" in qwen_row["reason"].lower()
+
+
+def test_codex_flow_auto_recovers_after_runtime_pycache_and_preserves_unmanaged(source, tmp_path, install_home):
+    """End-to-end #2173 regression: running installed flow-auto Python helper creates
+    lib/counter_model/__pycache__/*.pyc; verify/refresh succeed while real user files stay UNMANAGED."""
+    home = install_home
+    home.mkdir()
+    init_proc, init_report = cli(source, home, "refresh", "--select", "codex")
+    assert init_proc.returncode == 0, init_report
+    flow_auto = home / ".codex/skills/flow-auto"
+    helper = flow_auto / "scripts/counter-model-receipt.py"
+    pycache = flow_auto / "lib/counter_model/__pycache__"
+    assert helper.is_file() and not pycache.exists()
+
+    # Execute the real installed helper WITHOUT -B / PYTHONDONTWRITEBYTECODE / PYTHONPYCACHEPREFIX
+    # so Python creates real lib/counter_model/__pycache__/*.pyc files inside the managed skill.
+    run_env = {k: v for k, v in os.environ.items()
+               if k not in ("PYTHONDONTWRITEBYTECODE", "PYTHONPYCACHEPREFIX")}
+    ran = subprocess.run([sys.executable, str(helper), "--help"], capture_output=True, text=True,
+                         timeout=30, env=run_env)
+    assert ran.returncode == 0, ran.stderr
+    pycs = sorted(pycache.glob("*.pyc"))
+    assert len(pycs) >= 5, f"expected real bytecode caches under {pycache}, got {pycs}"
+
+    verify_proc, verify_report = cli(source, home, "verify", "--select", "codex")
+    assert verify_proc.returncode == 0, verify_report
+    codex_verify = next(r for r in verify_report["results"] if r["harness"] == "codex")
+    assert codex_verify["after"]["state"] == "current"
+
+    # Modify flow-auto source and refresh: must update cleanly and atomically remove __pycache__.
+    auto_doc = source / ".claude/commands/flow/auto.md"
+    auto_doc.write_text(auto_doc.read_text() + "\n<!-- issue-2173 refresh marker -->\n")
+    git(source, "commit", "-am", "update flow-auto for #2173 refresh")
+    refresh_proc, refresh_report = cli(source, home, "refresh", "--select", "codex")
+    assert refresh_proc.returncode == 0, refresh_report
+    codex_refresh = next(r for r in refresh_report["results"] if r["harness"] == "codex")
+    assert codex_refresh["action"] == "refreshed" and codex_refresh["after"]["state"] == "current"
+    assert "issue-2173 refresh marker" in (flow_auto / "reference.md").read_text()
+    assert not pycache.exists()
+
+    # Negative control 1: real user file inside __pycache__/ beside valid .pyc stays UNMANAGED.
+    ran_again = subprocess.run([sys.executable, str(helper), "--help"], capture_output=True, text=True,
+                               timeout=30, env=run_env)
+    assert ran_again.returncode == 0, ran_again.stderr
+    assert sorted(pycache.glob("*.pyc"))
+    notes_in_cache = pycache / "notes.txt"
+    notes_in_cache.write_bytes(b"user note inside pycache\n")
+    assert notes_in_cache.is_file()
+    auto_doc.write_text(auto_doc.read_text() + "\n<!-- issue-2173 negative control 1 -->\n")
+    git(source, "commit", "-am", "update flow-auto for negative control 1")
+    neg1_proc, neg1_report = cli(source, home, "refresh", "--select", "codex")
+    assert neg1_proc.returncode == 1, neg1_report
+    codex_neg1 = next(r for r in neg1_report["results"] if r["harness"] == "codex")
+    assert codex_neg1["after"]["state"] == "unmanaged"
+    assert "flow-auto" in {c["package"] for c in codex_neg1["after"]["conflicts"]}
+    assert notes_in_cache.read_bytes() == b"user note inside pycache\n"
+
+    # Negative control 2: real user file alongside lib/counter_model/ stays UNMANAGED.
+    notes_in_cache.unlink()
+    notes_beside = flow_auto / "lib/counter_model/notes.txt"
+    notes_beside.write_bytes(b"user note beside module\n")
+    assert notes_beside.is_file() and not notes_in_cache.exists()
+    neg2_proc, neg2_report = cli(source, home, "refresh", "--select", "codex")
+    assert neg2_proc.returncode == 1, neg2_report
+    codex_neg2 = next(r for r in neg2_report["results"] if r["harness"] == "codex")
+    assert codex_neg2["after"]["state"] == "unmanaged"
+    assert "flow-auto" in {c["package"] for c in codex_neg2["after"]["conflicts"]}
+    assert notes_beside.read_bytes() == b"user note beside module\n"

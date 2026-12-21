@@ -7,6 +7,9 @@ Health and smoke runners are mocked so no real curl/subprocess/network runs.
 
 from __future__ import annotations
 
+import json
+import os
+import stat
 import subprocess
 from unittest.mock import MagicMock, patch
 
@@ -271,6 +274,230 @@ class TestBaselinePersistence:
         path = save_baseline(snap, config=config, project_root=str(tmp_path))
         assert path.name == "custom-baseline.json"
 
+    def test_rejects_escaping_absolute_baseline_file(self, tmp_path) -> None:
+        project_root = tmp_path / "repo"
+        project_root.mkdir()
+        external = tmp_path / "external-sentinel.json"
+        sentinel = json.dumps(VerificationSnapshot(commit="external").to_dict()).encode("utf-8")
+        external.write_bytes(sentinel)
+        assert external.read_bytes() == sentinel
+        assert not external.resolve().is_relative_to(project_root.resolve())
+
+        config = CICDConfig()
+        config.health.deploy_verification.baseline_file = str(external)
+        snap = VerificationSnapshot(probes=[_probe("API", "health", True)], commit="new")
+
+        with pytest.raises(ValueError, match="relative path"):
+            save_baseline(snap, config=config, project_root=str(project_root))
+        with pytest.raises(ValueError, match="relative path"):
+            load_baseline(config=config, project_root=str(project_root))
+
+        assert external.read_bytes() == sentinel
+        assert not list(tmp_path.glob("*.tmp-*"))
+        assert not list(project_root.rglob("*.tmp-*"))
+
+    @pytest.mark.parametrize(
+        "rel_escape",
+        ["../external-sentinel.json", ".claude/../../external-sentinel.json"],
+    )
+    def test_rejects_parent_traversal_baseline_file(self, tmp_path, rel_escape: str) -> None:
+        project_root = tmp_path / "repo"
+        (project_root / ".claude").mkdir(parents=True)
+        external = tmp_path / "external-sentinel.json"
+        sentinel = json.dumps(VerificationSnapshot(commit="external").to_dict()).encode("utf-8")
+        external.write_bytes(sentinel)
+        assert external.read_bytes() == sentinel
+        assert (project_root / rel_escape).resolve() == external.resolve()
+        assert not external.resolve().is_relative_to(project_root.resolve())
+
+        config = CICDConfig()
+        config.health.deploy_verification.baseline_file = rel_escape
+        snap = VerificationSnapshot(probes=[_probe("API", "health", True)], commit="new")
+
+        with pytest.raises(ValueError, match="traverse parent"):
+            save_baseline(snap, config=config, project_root=str(project_root))
+        with pytest.raises(ValueError, match="traverse parent"):
+            load_baseline(config=config, project_root=str(project_root))
+
+        assert external.read_bytes() == sentinel
+        assert not list(tmp_path.rglob("*.tmp-*"))
+
+    def test_rejects_leaf_symlink_to_external_file(self, tmp_path) -> None:
+        project_root = tmp_path / "repo"
+        claude_dir = project_root / ".claude"
+        claude_dir.mkdir(parents=True)
+        external = tmp_path / "outside-secret.json"
+        sentinel = json.dumps(VerificationSnapshot(commit="outside").to_dict()).encode("utf-8")
+        external.write_bytes(sentinel)
+        link = claude_dir / "deploy-baseline.json"
+        link.symlink_to(external)
+
+        assert external.read_bytes() == sentinel
+        assert link.is_symlink()
+        assert link.resolve() == external.resolve()
+        assert not external.resolve().is_relative_to(project_root.resolve())
+
+        config = CICDConfig()
+        snap = VerificationSnapshot(probes=[_probe("API", "health", True)], commit="evil")
+
+        with pytest.raises(ValueError, match="symlink"):
+            save_baseline(snap, config=config, project_root=str(project_root))
+        with pytest.raises(ValueError, match="symlink"):
+            load_baseline(config=config, project_root=str(project_root))
+        with patch("lib.cicd.verify.capture_snapshot", return_value=snap):
+            with pytest.raises(ValueError, match="symlink"):
+                verify_deployment(config=config, project_root=str(project_root))
+
+        assert external.read_bytes() == sentinel
+        assert link.is_symlink()
+        assert [p.name for p in claude_dir.iterdir()] == ["deploy-baseline.json"]
+
+    def test_rejects_dangling_leaf_symlink(self, tmp_path) -> None:
+        project_root = tmp_path / "repo"
+        claude_dir = project_root / ".claude"
+        claude_dir.mkdir(parents=True)
+        external_missing = tmp_path / "does-not-exist-yet.json"
+        link = claude_dir / "deploy-baseline.json"
+        link.symlink_to(external_missing)
+
+        assert link.is_symlink()
+        assert not external_missing.exists()
+        assert not external_missing.resolve().is_relative_to(project_root.resolve())
+
+        config = CICDConfig()
+        snap = VerificationSnapshot(probes=[_probe("API", "health", True)])
+
+        with pytest.raises(ValueError, match="symlink"):
+            save_baseline(snap, config=config, project_root=str(project_root))
+        with pytest.raises(ValueError, match="symlink"):
+            load_baseline(config=config, project_root=str(project_root))
+
+        assert not external_missing.exists()
+        assert link.is_symlink()
+        assert [p.name for p in claude_dir.iterdir()] == ["deploy-baseline.json"]
+
+    def test_rejects_symlinked_parent_directory(self, tmp_path) -> None:
+        project_root = tmp_path / "repo"
+        project_root.mkdir()
+        external_dir = tmp_path / "outside-dir"
+        external_dir.mkdir()
+        external_target = external_dir / "deploy-baseline.json"
+        sentinel = json.dumps(VerificationSnapshot(commit="outside").to_dict()).encode("utf-8")
+        external_target.write_bytes(sentinel)
+        claude_link = project_root / ".claude"
+        claude_link.symlink_to(external_dir)
+
+        assert external_target.read_bytes() == sentinel
+        assert claude_link.is_symlink()
+        assert claude_link.resolve() == external_dir.resolve()
+        assert not external_dir.resolve().is_relative_to(project_root.resolve())
+
+        config = CICDConfig()
+        snap = VerificationSnapshot(probes=[_probe("API", "health", True)], commit="evil")
+
+        with pytest.raises(ValueError, match="symlink or not a directory"):
+            save_baseline(snap, config=config, project_root=str(project_root))
+        with pytest.raises(ValueError, match="symlink or not a directory"):
+            load_baseline(config=config, project_root=str(project_root))
+
+        assert external_target.read_bytes() == sentinel
+        assert [p.name for p in external_dir.iterdir()] == ["deploy-baseline.json"]
+
+    def test_rejects_fifo_non_regular_baseline_file(self, tmp_path) -> None:
+        project_root = tmp_path / "repo"
+        claude_dir = project_root / ".claude"
+        claude_dir.mkdir(parents=True)
+        fifo = claude_dir / "deploy-baseline.json"
+        os.mkfifo(fifo)
+
+        assert stat.S_ISFIFO(fifo.lstat().st_mode)
+
+        config = CICDConfig()
+        snap = VerificationSnapshot(probes=[_probe("API", "health", True)])
+
+        with pytest.raises(ValueError, match="not a regular file"):
+            save_baseline(snap, config=config, project_root=str(project_root))
+        with pytest.raises(ValueError, match="not a regular file"):
+            load_baseline(config=config, project_root=str(project_root))
+
+        assert stat.S_ISFIFO(fifo.lstat().st_mode)
+        assert [p.name for p in claude_dir.iterdir()] == ["deploy-baseline.json"]
+
+    @pytest.mark.parametrize(
+        "bad_path",
+        ["", "   ", ".", "./", ".claude/", "bad\x00name.json", "sub\\file.json"],
+    )
+    def test_rejects_invalid_baseline_paths(self, tmp_path, bad_path: str) -> None:
+        config = CICDConfig()
+        config.health.deploy_verification.baseline_file = bad_path
+        snap = VerificationSnapshot(probes=[_probe("API", "health", True)])
+        with pytest.raises(ValueError):
+            save_baseline(snap, config=config, project_root=str(tmp_path))
+        with pytest.raises(ValueError):
+            load_baseline(config=config, project_root=str(tmp_path))
+
+    def test_atomic_overwrite_leaves_no_temp_files(self, tmp_path) -> None:
+        config = CICDConfig()
+        first = VerificationSnapshot(probes=[_probe("API", "health", True)], commit="first1")
+        second = VerificationSnapshot(probes=[_probe("API", "health", True)], commit="second2")
+
+        save_baseline(first, config=config, project_root=str(tmp_path))
+        path = save_baseline(second, config=config, project_root=str(tmp_path))
+
+        loaded = load_baseline(config=config, project_root=str(tmp_path))
+        assert loaded is not None
+        assert loaded.commit == "second2"
+        assert [p.name for p in path.parent.iterdir()] == ["deploy-baseline.json"]
+
+    def test_save_baseline_mode_0600_under_umask_000(self, tmp_path) -> None:
+        config = CICDConfig()
+        snap = VerificationSnapshot(probes=[_probe("API", "health", True)], commit="mode00")
+        old_umask = os.umask(0)
+        try:
+            path = save_baseline(snap, config=config, project_root=str(tmp_path))
+        finally:
+            os.umask(old_umask)
+        assert stat.S_IMODE(path.lstat().st_mode) == 0o600
+
+    def test_symlinked_project_root_tmpdir_compatibility(self, tmp_path) -> None:
+        real_root = tmp_path / "real_root"
+        real_root.mkdir()
+        link_root = tmp_path / "symlink_tmpdir_root"
+        link_root.symlink_to(real_root)
+        assert link_root.is_symlink()
+        assert link_root.resolve() == real_root.resolve()
+
+        config = CICDConfig()
+        snap = VerificationSnapshot(probes=[_probe("API", "health", True)], commit="symtmp")
+        saved = save_baseline(snap, config=config, project_root=str(link_root))
+        assert saved == real_root.resolve() / ".claude" / "deploy-baseline.json"
+        loaded = load_baseline(config=config, project_root=str(link_root))
+        assert loaded is not None
+        assert loaded.commit == "symtmp"
+
+        # A symlink inside the symlinked-TMPDIR project_root is still rejected.
+        outside = tmp_path / "outside.json"
+        sentinel = b'{"commit": "outside"}'
+        outside.write_bytes(sentinel)
+        inside_link = real_root / ".claude" / "escape.json"
+        inside_link.symlink_to(outside)
+        assert inside_link.is_symlink()
+        assert outside.read_bytes() == sentinel
+        config.health.deploy_verification.baseline_file = ".claude/escape.json"
+        with pytest.raises(ValueError, match="symlink"):
+            save_baseline(snap, config=config, project_root=str(link_root))
+        assert outside.read_bytes() == sentinel
+
+    def test_default_cwd_project_root_none(self, tmp_path, monkeypatch) -> None:
+        monkeypatch.chdir(tmp_path)
+        config = CICDConfig()
+        snap = VerificationSnapshot(probes=[_probe("API", "health", True)], commit="cwd123")
+        path = save_baseline(snap, config=config, project_root=None)
+        assert path.exists()
+        loaded = load_baseline(config=config, project_root=None)
+        assert loaded is not None
+        assert loaded.commit == "cwd123"
+
 
 class TestCaptureSnapshot:
     def test_undecodable_git_commit(self):
@@ -460,6 +687,79 @@ class TestVerifyCLI:
         output = capsys.readouterr().out
         assert "--release R2 given, but no release_probe is configured in .claude/cicd.yml" in output
         assert "no --release given" not in output
+
+    def test_verify_cli_rejects_escaping_baseline_file(self, tmp_path, capsys) -> None:
+        from lib.cicd.cli import main
+
+        project_root = tmp_path / "repo"
+        claude_dir = project_root / ".claude"
+        claude_dir.mkdir(parents=True)
+        external = tmp_path / "outside-cli.json"
+        sentinel = b'{"probes": [], "commit": "outside"}'
+        external.write_bytes(sentinel)
+        (claude_dir / "cicd.yml").write_text(
+            "health:\n"
+            "  deploy_verification:\n"
+            "    baseline_file: ../outside-cli.json\n"
+            "  smoke_tests:\n"
+            "    - name: ok\n"
+            '      command: "true"\n'
+            "      expected_exit: 0\n"
+        )
+
+        assert external.read_bytes() == sentinel
+        assert not external.resolve().is_relative_to(project_root.resolve())
+
+        rc_save = main(["verify", "--baseline", "--path", str(project_root)])
+        err_save = capsys.readouterr().err
+        assert rc_save == 2
+        assert "cicd:" in err_save
+
+        rc_verify = main(["verify", "--path", str(project_root)])
+        err_verify = capsys.readouterr().err
+        assert rc_verify == 2
+        assert "cicd:" in err_verify
+
+        assert external.read_bytes() == sentinel
+        assert not list(tmp_path.rglob("*.tmp-*"))
+
+    def test_verify_cli_rejects_symlink_baseline_file(self, tmp_path, capsys) -> None:
+        from lib.cicd.cli import main
+
+        project_root = tmp_path / "repo"
+        claude_dir = project_root / ".claude"
+        claude_dir.mkdir(parents=True)
+        external = tmp_path / "outside-symlink.json"
+        sentinel = b'{"probes": [], "commit": "outside"}'
+        external.write_bytes(sentinel)
+        link = claude_dir / "deploy-baseline.json"
+        link.symlink_to(external)
+        (claude_dir / "cicd.yml").write_text(
+            "health:\n"
+            "  smoke_tests:\n"
+            "    - name: ok\n"
+            '      command: "true"\n'
+            "      expected_exit: 0\n"
+        )
+
+        assert external.read_bytes() == sentinel
+        assert link.is_symlink()
+        assert link.resolve() == external.resolve()
+        assert not external.resolve().is_relative_to(project_root.resolve())
+
+        rc_save = main(["verify", "--baseline", "--path", str(project_root)])
+        err_save = capsys.readouterr().err
+        assert rc_save == 2
+        assert "cicd:" in err_save
+
+        rc_verify = main(["verify", "--path", str(project_root)])
+        err_verify = capsys.readouterr().err
+        assert rc_verify == 2
+        assert "cicd:" in err_verify
+
+        assert external.read_bytes() == sentinel
+        assert link.is_symlink()
+        assert not list(claude_dir.glob("*.tmp-*"))
 
 
 class TestFetchServedRelease:

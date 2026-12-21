@@ -1244,7 +1244,7 @@ def main(argv: list[str] | None = None) -> int:
 
     handler = commands.get(args.command)
     if handler:
-        if args.command in ("pipeline", "provider", "infra-pipeline", "checks"):
+        if args.command in ("pipeline", "provider", "infra-pipeline", "checks", "verify"):
             try:
                 return handler(args)
             except (ValueError, OSError) as exc:

@@ -1,0 +1,115 @@
+{
+  "branch": "issue-2173-cpp-host-update-codex-freezes-flow-auto-refresh-af",
+  "counts": {
+    "accepted": 5,
+    "deferred": 0,
+    "rejected": 5
+  },
+  "counts_by_kind": {
+    "kinds": {
+      "correctness": 1,
+      "edge-case": 0,
+      "plan-bookkeeping": 1,
+      "security": 0,
+      "simplification": 0,
+      "test-adequacy": 0,
+      "unstated": 0
+    },
+    "report_record": 17,
+    "scope": "selected_report"
+  },
+  "escalation": {
+    "raised_cap": 4,
+    "reference": "wave:claude-finish/outbox-agy-worker-03.md#rev9",
+    "ruled_by": "orchestrator"
+  },
+  "extra_passes_reason": "Pass 3 flagged PyPy _PYC_SUFFIX wildcard suffix acceptance (adapter.pypy3-backup.pyc); Pass 4 verifies tightened regex and negative controls cleanly.",
+  "head": "447c391eb39251e7699ab11cdd10292790eee6d0",
+  "implementer": "agy/gemini-4-neon-high",
+  "implementer_evidence": {
+    "agy_conversation_id": "1b5b2f64-5535-41c5-849d-b2ffec28c26e",
+    "kind": "agy_conversation_id",
+    "models": [
+      "agy/gemini-4-neon-high"
+    ],
+    "runtime": "agy",
+    "sources": [
+      {
+        "bytes": 1237414,
+        "path": "1b5b2f64-5535-41c5-849d-b2ffec28c26e/.system_generated/logs/transcript_full.jsonl",
+        "sha256": "39d7c089dbddd97ea82cbd9191bc363040c87623e404ab072dde10ed00457964"
+      }
+    ],
+    "transcript": "1b5b2f64-5535-41c5-849d-b2ffec28c26e/.system_generated/logs/transcript_full.jsonl"
+  },
+  "issue": "2173",
+  "local_credentials": "absent",
+  "network": "unverified",
+  "passes": 4,
+  "recorded_at": "2026-12-21T17:25:02Z",
+  "red_cases": {
+    "already_covered": 14,
+    "proposed": 19
+  },
+  "required_review_skip_reason": "Host bubblewrap sandbox fails with 'bwrap: loopback: Failed RTM_NEWADDR: Operation not permitted', restricting codex-review-run.sh to diff-only scope and network=unverified on this AGY host.",
+  "reviewed_artifact": {
+    "base_sha": "eeafeb5309e924f79c0546e0b52261fc131c6f6d",
+    "default_ref": "refs/remotes/origin/main",
+    "merge_base": "eeafeb5309e924f79c0546e0b52261fc131c6f6d",
+    "method": "captured-patch",
+    "patch_sha256": "94e62dc5671f4808a6861eebebfcb7973b4ff93162e26ef5b23d6ca82c4ce6b9",
+    "report_record": 17,
+    "review_delta": false,
+    "target_head": "447c391eb39251e7699ab11cdd10292790eee6d0",
+    "tree_observation": {
+      "after": {
+        "clean": true,
+        "content_hash": "de67c65dfb4b4128d94770f83664659bf1b6d92ef9fdba6ae57b2f1e13d14120",
+        "head": "447c391eb39251e7699ab11cdd10292790eee6d0",
+        "paths": 6562,
+        "tree": "7d2be0e45bb08931340097a1ef3f6f256c68edf6"
+      },
+      "before": {
+        "clean": true,
+        "content_hash": "de67c65dfb4b4128d94770f83664659bf1b6d92ef9fdba6ae57b2f1e13d14120",
+        "head": "447c391eb39251e7699ab11cdd10292790eee6d0",
+        "paths": 6562,
+        "tree": "7d2be0e45bb08931340097a1ef3f6f256c68edf6"
+      },
+      "default_ref": "refs/remotes/origin/main",
+      "measurements": {
+        "exec_log_sha256": "780cc0531828ff153cb6c7ac0cdf8c7cb9c6d3e112e8e82ee058c4a6d3fe170d",
+        "network": "unverified",
+        "network_source": "sandbox-probe-proxy",
+        "scope": "diff-only"
+      },
+      "version": 1
+    }
+  },
+  "reviewer": "codex/gpt-6.3-astra",
+  "reviewer_evidence": {
+    "exec_log": "codex-review-stream.jScqEn",
+    "kind": "exec_log",
+    "models": [
+      "codex/gpt-6.3-astra"
+    ],
+    "rollout": "2026/12/21/rollout-2026-12-21T17-23-10-01a299a0-ecd1-7b93-8ef7-7509a0ae23fe.jsonl",
+    "runtime": "codex",
+    "sources": [
+      {
+        "bytes": 2721,
+        "path": "codex-review-stream.jScqEn",
+        "sha256": "780cc0531828ff153cb6c7ac0cdf8c7cb9c6d3e112e8e82ee058c4a6d3fe170d"
+      },
+      {
+        "bytes": 203297,
+        "path": "2026/12/21/rollout-2026-12-21T17-23-10-01a299a0-ecd1-7b93-8ef7-7509a0ae23fe.jsonl",
+        "sha256": "1923af62e1520d9e13b16ffcda5a4b1a6335a7958012274c64ab4fc3969ef125"
+      }
+    ],
+    "thread_id": "01a299a0-ecd1-7b93-8ef7-7509a0ae23fe"
+  },
+  "schema": 5,
+  "scope": "diff-only",
+  "status": "ran"
+}
