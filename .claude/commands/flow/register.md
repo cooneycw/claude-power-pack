@@ -385,9 +385,19 @@ CLI exists, so non-AGY senders cannot push a CLI wake (`send` emits
 2. Arm a session-owned background `watch --peek` (never `--consume`, refused
    exit 11): AGY reactively wakes on task exit (< 1 s measured), then run
    explicit `ack` once read and re-arm.
-3. AGY peers may also fast-path notify via native `send_message` to `<id>`;
-   roster renders `wake=agy-watch` or `wake=PASSIVE(agy, no watch armed)`.
-   Unread mail stays unconfirmed until explicit `ack`; otherwise relay by hand.
+3. **Same-process AGY only (#2176):** native `send_message` to `<id>` is
+   permitted ONLY when sender and recipient share the identical live `agy`
+   ancestor PID on the same host (single-process parent/child mode). In
+   multi-terminal AGY mode (distinct `agy` PIDs), cross-process `send_message`
+   is **forbidden** because the sender's server loads the target conversation
+   from disk and causes conversation split-brain: use mailbox-only
+   `watch --peek` + explicit `ack`, do NOT elicit a `verify` observation via
+   `send_message` or verify self-asserted mailbox/bootstrap addresses, leave
+   multi-terminal AGY peers honestly `unverified` unless human-relayed out of
+   band, and confirm delivery via `wake=agy-watch`, matching `ack`/reply, and
+   receipts. Roster renders `wake=agy-watch` or
+   `wake=PASSIVE(agy, no watch armed)`. Unread mail stays unconfirmed until
+   explicit `ack`; otherwise relay by hand.
 
 **Claude Code sessions:** use the session-owned shell watcher below; preserve its
 ancestry, detached/orphan, and unknown-state guards. Native replies never relabel

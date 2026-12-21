@@ -1322,3 +1322,197 @@ def test_dash_prefixed_role_works_across_escalate_and_supervise_release(tmp_path
     finally:
         if pid_alive(sup_pid):
             kill_supervise_daemon(sup_pid)
+
+
+def _run_orphan_cmd(tmp_path: Path, name: str, cmd: list[str], env: dict[str, str]) -> tuple[int, str, str]:
+    """Run cmd reparented to PID 1 so no live `agy` process is in its ancestry."""
+    out_file = tmp_path / f"{name}.json"
+    script = (
+        "import json, os, subprocess\n"
+        "if os.fork() > 0: os._exit(0)\n"
+        "os.setsid()\n"
+        "if os.fork() > 0: os._exit(0)\n"
+        f"p = subprocess.run({cmd!r}, capture_output=True, text=True)\n"
+        f"tmp = {str(out_file) + '.tmp'!r}\n"
+        "open(tmp, 'w').write(json.dumps({'rc': p.returncode, 'stdout': p.stdout, 'stderr': p.stderr}))\n"
+        f"os.replace(tmp, {str(out_file)!r})\n"
+        "os._exit(0)\n"
+    )
+    subprocess.run([sys.executable, "-c", script], env=env, check=True, timeout=10)
+    deadline = time.monotonic() + 5.0
+    while not out_file.exists() and time.monotonic() < deadline:
+        time.sleep(0.05)
+    assert out_file.exists(), f"orphan helper {name} did not finish"
+    data = json.loads(out_file.read_text(encoding="utf-8"))
+    return int(data["rc"]), str(data["stdout"]), str(data["stderr"])
+
+
+@requires_wave_tools
+def test_agy_cross_process_and_non_agy_callers_never_get_send_message_hint(tmp_path: Path) -> None:
+    """#2176 negative control: cross-PID, non-AGY, self, unresolved, and other-host omit send_message."""
+    wave = "w2176cross"
+    worker_env = _base_env(
+        tmp_path,
+        ANTIGRAVITY_CONVERSATION_ID="conv-worker-cross-1111",
+        FLOW_WAVE_AGY_ANCESTOR_PID="71001",
+        FLOW_WAVE_LIVE_PIDS="71000:71001:71099",
+    )
+    other_agy_env = _base_env(
+        tmp_path,
+        ANTIGRAVITY_CONVERSATION_ID="conv-orch-cross-0000",
+        FLOW_WAVE_AGY_ANCESTOR_PID="71000",
+        FLOW_WAVE_LIVE_PIDS="71000:71001:71099",
+    )
+    claude_env = _base_env(
+        tmp_path,
+        CLAUDE_PID="71099",
+        FLOW_WAVE_LIVE_PIDS="71000:71001:71099",
+    )
+    assert _run(REG, "register", "worker-cross", "--wave", wave, "--driver", "agy", env=worker_env).returncode == 0
+
+    # Pre-mailbox list from different-PID AGY caller and from Claude caller must omit send_message.
+    for label, env in (("diff-pid-agy", other_agy_env), ("claude", claude_env), ("self-same-conv", worker_env)):
+        lst = _run(REG, "list", "--wave", wave, env=env)
+        assert lst.returncode == 0, (label, lst.stderr)
+        assert "wake=PASSIVE(agy, no watch armed)" in lst.stdout, label
+        assert "send_message" not in (lst.stdout + lst.stderr), (label, lst.stdout, lst.stderr)
+        assert _kv(lst.stdout, "FLOW_WAVE_")["FLOW_WAVE_WATCH_UNARMED"] == "1", label
+
+    # Unresolved AGY caller (reparented to PID 1, no agy ancestor) fails closed: no send_message.
+    unres_caller_env = _base_env(
+        tmp_path,
+        ANTIGRAVITY_CONVERSATION_ID="conv-unres-caller-9999",
+        FLOW_WAVE_LIVE_PIDS="71000:71001:71099",
+    )
+    rc_lst, out_lst, err_lst = _run_orphan_cmd(
+        tmp_path, "unres-list", ["bash", str(REG), "list", "--wave", wave], unres_caller_env
+    )
+    assert rc_lst == 0, err_lst
+    assert "send_message" not in (out_lst + err_lst), (out_lst, err_lst)
+
+    # Mailbox send from different-PID AGY caller, Claude caller, self, and unresolved caller.
+    for label, env in (("diff-pid-agy", other_agy_env), ("claude", claude_env), ("self-same-conv", worker_env)):
+        sent = _run(
+            MBOX, "send", "--to", "worker-cross", "--from", "orchestrator", "--wave", wave,
+            "--body", f"Cross-process test ({label})", env=env,
+        )
+        assert sent.returncode == 0, (label, sent.stderr)
+        assert _kv(sent.stdout, "FLOW_MAILBOX_")["FLOW_MAILBOX_NOTIFY"] == "agy-passive", label
+        assert "send_message" not in (sent.stdout + sent.stderr), (label, sent.stdout, sent.stderr)
+
+    rc_snd, out_snd, err_snd = _run_orphan_cmd(
+        tmp_path,
+        "unres-send",
+        ["bash", str(MBOX), "send", "--to", "worker-cross", "--from", "orchestrator", "--wave", wave, "--body", "hi"],
+        unres_caller_env,
+    )
+    assert rc_snd == 0, err_snd
+    assert _kv(out_snd, "FLOW_MAILBOX_")["FLOW_MAILBOX_NOTIFY"] == "agy-passive"
+    assert "send_message" not in (out_snd + err_snd), (out_snd, err_snd)
+
+    # In-use mailbox list from different-PID AGY caller and Claude caller still omits send_message.
+    for label, env in (("diff-pid-agy-inuse", other_agy_env), ("claude-inuse", claude_env)):
+        lst = _run(REG, "list", "--wave", wave, env=env)
+        assert lst.returncode == 0, (label, lst.stderr)
+        assert "wake=PASSIVE(agy, no watch armed)" in lst.stdout, label
+        assert "send_message" not in (lst.stdout + lst.stderr), (label, lst.stdout, lst.stderr)
+
+    # Tampered/unresolved recipient ancestry or other-host recipient with identical PID fails closed.
+    reg_file = tmp_path / "reg" / "registry.json"
+    reg_data = json.loads(reg_file.read_text(encoding="utf-8"))
+    base_entry = dict(reg_data[wave]["roles"]["worker-cross"])
+    reg_data[wave]["roles"]["worker-unres-anc"] = {
+        **base_entry, "pid": 71000, "agy_ancestry": "unresolved", "agy_conversation": "conv-unres-anc-3333",
+        "socket": "agy:conv-unres-anc-3333",
+    }
+    reg_data[wave]["roles"]["worker-other-host"] = {
+        **base_entry, "pid": 71000, "host": "other-host.invalid", "agy_ancestry": "resolved",
+        "agy_conversation": "conv-other-host-4444", "socket": "agy:conv-other-host-4444",
+    }
+    reg_file.write_text(json.dumps(reg_data), encoding="utf-8")
+
+    for target in ("worker-unres-anc", "worker-other-host"):
+        sent = _run(
+            MBOX, "send", "--to", target, "--from", "orchestrator", "--wave", wave,
+            "--body", f"Fail-closed check {target}", env=other_agy_env,
+        )
+        assert sent.returncode == 0, (target, sent.stderr)
+        assert "send_message" not in (sent.stdout + sent.stderr), (target, sent.stdout, sent.stderr)
+    lst_fc = _run(REG, "list", "--wave", wave, env=other_agy_env)
+    assert lst_fc.returncode == 0, lst_fc.stderr
+    assert "send_message" not in (lst_fc.stdout + lst_fc.stderr), (lst_fc.stdout, lst_fc.stderr)
+
+
+@requires_wave_tools
+def test_agy_same_pid_subagents_and_mixed_wave_hints(tmp_path: Path) -> None:
+    """#2176: same-PID --subagents gets same-instance send_message; mixed wave distinguishes per role."""
+    wave_same = "w2176same"
+    wave_mixed = "w2176mixed"
+    orch_env = _base_env(
+        tmp_path,
+        ANTIGRAVITY_CONVERSATION_ID="conv-orch-72000",
+        FLOW_WAVE_AGY_ANCESTOR_PID="72000",
+        FLOW_WAVE_LIVE_PIDS="72000:72001",
+    )
+    sub_env = _base_env(
+        tmp_path,
+        ANTIGRAVITY_CONVERSATION_ID="conv-sub-72000",
+        FLOW_WAVE_AGY_ANCESTOR_PID="72000",
+        FLOW_WAVE_LIVE_PIDS="72000:72001",
+    )
+    term_env = _base_env(
+        tmp_path,
+        ANTIGRAVITY_CONVERSATION_ID="conv-term-72001",
+        FLOW_WAVE_AGY_ANCESTOR_PID="72001",
+        FLOW_WAVE_LIVE_PIDS="72000:72001",
+    )
+
+    # 1. Same-PID-only wave (single-process --subagents): send + list allow same-instance send_message.
+    assert _run(REG, "register", "worker-sub", "--wave", wave_same, "--driver", "agy", env=sub_env).returncode == 0
+    lst_same_pre = _run(REG, "list", "--wave", wave_same, env=orch_env)
+    assert lst_same_pre.returncode == 0, lst_same_pre.stderr
+    same_hint = "worker-sub(agy PASSIVE - no watch --peek armed; use watch --peek or same-instance AGY send_message)"
+    cross_hint = "worker-term(agy PASSIVE - no watch --peek armed; arm watch --peek + ack, or human relay)"
+    assert same_hint in lst_same_pre.stdout
+    assert "same-PID --subagents" in lst_same_pre.stdout
+    assert "cross-process AGY is mailbox-only" in lst_same_pre.stdout
+
+    sent_same = _run(
+        MBOX, "send", "--to", "worker-sub", "--from", "orchestrator", "--wave", wave_same,
+        "--body", "Same-PID subagent task", env=orch_env,
+    )
+    assert sent_same.returncode == 0, sent_same.stderr
+    assert _kv(sent_same.stdout, "FLOW_MAILBOX_")["FLOW_MAILBOX_NOTIFY"] == "agy-passive"
+    assert "same-instance" in sent_same.stderr and "send_message to conv-sub-72000" in sent_same.stderr
+
+    # 2. Mixed wave (same-PID subagent + different-PID multi-terminal peer):
+    #    per-role WATCH_DEAF tags only worker-sub with send_message; NOTE explicitly scopes & warns.
+    assert _run(REG, "register", "worker-sub", "--wave", wave_mixed, "--driver", "agy", env=sub_env).returncode == 0
+    assert _run(REG, "register", "worker-term", "--wave", wave_mixed, "--driver", "agy", env=term_env).returncode == 0
+    for phase in ("pre-mailbox", "in-use"):
+        lst_mix = _run(REG, "list", "--wave", wave_mixed, env=orch_env)
+        assert lst_mix.returncode == 0, (phase, lst_mix.stderr)
+        assert same_hint in lst_mix.stdout, (phase, lst_mix.stdout)
+        assert cross_hint in lst_mix.stdout, (phase, lst_mix.stdout)
+        assert "same-PID --subagents" in lst_mix.stdout, (phase, lst_mix.stdout)
+        assert "cross-process AGY is mailbox-only" in lst_mix.stdout, (phase, lst_mix.stdout)
+        if phase == "pre-mailbox":
+            s_term = _run(
+                MBOX, "send", "--to", "worker-term", "--from", "orchestrator", "--wave", wave_mixed,
+                "--body", "Cross-PID task", env=orch_env,
+            )
+            assert s_term.returncode == 0 and "send_message" not in (s_term.stdout + s_term.stderr)
+            s_sub = _run(
+                MBOX, "send", "--to", "worker-sub", "--from", "orchestrator", "--wave", wave_mixed,
+                "--body", "Same-PID task", env=orch_env,
+            )
+            assert s_sub.returncode == 0
+            assert "same-instance" in s_sub.stderr and "send_message to conv-sub-72000" in s_sub.stderr
+
+
+def test_agy_command_docs_forbid_cross_process_send_message() -> None:
+    reg_doc = (ROOT / ".claude/commands/flow/register.md").read_text(encoding="utf-8")
+    wave_doc = (ROOT / ".claude/commands/flow/wave.md").read_text(encoding="utf-8")
+    for name, doc in (("register.md", reg_doc), ("wave.md", wave_doc)):
+        assert "#2176" in doc and "split-brain" in doc, name
+        assert "same-process" in doc.lower() or "identical" in doc.lower(), name

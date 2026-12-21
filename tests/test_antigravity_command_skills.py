@@ -452,6 +452,21 @@ def test_generated_wave_skills_cover_both_modes_and_remove_claude_instructions()
         assert token in skills["flow-wave"]
 
 
+def test_generated_wave_skills_forbid_cross_process_send_message_and_scope_to_same_pid_subagents():
+    """#2176: multi-terminal AGY sessions (distinct agy PIDs) must never call send_message."""
+    skills = _wave_skills()
+    for key in ("flow-wave", "flow-register"):
+        body = skills[key].split(_PREAMBLE_LAST_LINE)[1]
+        assert "For AGY peers use the bootstrap conversation ID to request a native reply." not in body, key
+        assert "split-brain" in body and "#2176" in body, key
+        assert "FLOW_WAVE_PID" in body, key
+        assert "--subagents" in body, key
+        assert "mailbox-only" in body.lower() or "mailbox only" in body.lower(), key
+        assert "unverified" in body.lower(), key
+    readme = (ROOT / "antigravity/skills/README.md").read_text(encoding="utf-8")
+    assert "#2176" in readme and "split-brain" in readme and "--subagents" in readme
+
+
 @pytest.mark.parametrize("key", ["flow/register", "flow/wave"])
 def test_wave_bounds_reject_extra_occurrences_descriptions_and_anchor_drift(key):
     raw = (ROOT / f".claude/commands/{key}.md").read_text()

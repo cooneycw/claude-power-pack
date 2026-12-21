@@ -50,7 +50,10 @@ session, `flow-wave --subagents` starts native workers with inherited workspace
 access and separate git worktrees. Both modes require explicit registration,
 file grants, Step 3 review and separate merge authority. The durable mailbox
 uses `watch --peek`, `read --peek`, explicit `ack` and immediate re-arm.
-Native `send_message` prompts peers to check mail (#2057, #2145).
+Native `send_message` is restricted strictly to same-process `--subagents`
+peers sharing the identical `agy` ancestor PID; multi-terminal AGY peers use
+mailbox-only `watch --peek` + explicit `ack` because cross-process
+`send_message` causes conversation split-brain (#2057, #2145, #2176).
 
 Not available in AGY, and why:
 

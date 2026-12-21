@@ -352,8 +352,13 @@ longer evidence about the watch at all. Read the two columns instead:
 Codex roles (#2072) have no shell watch: read `wake=codex-queue`/`wake=PASSIVE`
 and `FLOW_MAILBOX_NOTIFY=`. AGY roles (#2057, `agy 1.5.30`, `--driver agy`)
 have no external queue CLI: `send` reports `agy-passive` (not delivered);
-confirm via explicit `ack` after AGY's background `watch --peek` or AGY-peer
-`send_message` (`wake=agy-watch`/`wake=PASSIVE`). Failed/unavailable notify or
+confirm via explicit `ack` after AGY's background `watch --peek`
+(`wake=agy-watch`/`wake=PASSIVE`). Native AGY `send_message` is restricted
+strictly to same-process peers sharing the identical live `agy` ancestor PID on
+the same host; in multi-terminal AGY mode (distinct `agy` PIDs), cross-process
+`send_message` is **forbidden** (causes conversation split-brain, #2176) - use
+mailbox-only delivery and leave multi-terminal AGY peers honestly `unverified`
+unless human-relayed out of band. Failed/unavailable notify or
 missing/stale/wrong-worker reply means unconfirmed; relay by hand (supervisor
 ack is insufficient).
 

@@ -875,6 +875,35 @@ agy_conversation_of() {
   printf '%s' "$1" | jq -r '.agy_conversation // ""'
 }
 
+#: agy_same_instance_as_caller ENTRY -> returns 0 iff caller and ENTRY are
+#: proven same-instance AGY peers (#2176): both have proven agy ancestry
+#: (never unresolved/unknown/none), identical positive-integer PID on
+#: SELF_HOST, ENTRY is live, and both carry distinct valid
+#: ANTIGRAVITY_CONVERSATION_IDs. Fails closed on every missing/ambiguous field.
+agy_same_instance_as_caller() {
+  local e="$1" caller_conv caller_pid rec_conv rec_pid rec_host rec_anc
+  caller_conv="$SELF_AGY_CONV"
+  [ -n "$caller_conv" ] || return 1
+  caller_pid="$(resolve_agy_pid)"
+  case "$caller_pid" in
+    ''|0*|*[!0-9]*) return 1 ;;
+  esac
+  [ "$(liveness_of "$e")" = "live" ] || return 1
+  rec_host="$(printf '%s' "$e" | jq -r '.host // ""')"
+  [ "$rec_host" = "$SELF_HOST" ] || return 1
+  rec_anc="$(printf '%s' "$e" | jq -r '.agy_ancestry // ""')"
+  [ "$rec_anc" = "resolved" ] || return 1
+  rec_pid="$(printf '%s' "$e" | jq -r '.pid // "-" | tostring')"
+  case "$rec_pid" in
+    ''|0*|*[!0-9]*) return 1 ;;
+  esac
+  [ "$rec_pid" = "$caller_pid" ] || return 1
+  rec_conv="$(agy_conversation_of "$e")"
+  valid_agy_conversation_id "$rec_conv" || return 1
+  [ "$rec_conv" != "$caller_conv" ] || return 1
+  return 0
+}
+
 #: agy_wake_of ENTRY ROLE WATCH_STATE MAILBOX_IN_USE -> none | watch | passive | unknown (#2057).
 #: Measured on agy 1.5.30 (2026-12-14): no external `agy queue` CLI exists, but
 #: an AGY-owned background `watch --peek` wakes the idle AGY session on task exit.
@@ -4589,6 +4618,8 @@ case "$VERB" in
     # on - the #674 rule, which this repo has already paid for once.
     WATCH_UNARMED=0
     WATCH_DEAF=""
+    AGY_PASSIVE_SAME_INSTANCE=0
+    AGY_PASSIVE_CROSS_PROCESS=0
     NEVER_READ=""
     UNREAD_TOTAL=0
     # A Codex role with no route (#2072) is unreachable whether or not the wave
@@ -4604,7 +4635,13 @@ case "$VERB" in
           WATCH_DEAF="$WATCH_DEAF $r(codex PASSIVE - no codex CLI on this host to queue a wake with)"
         elif [ "$(codex_wake_of "$e")" = none ] && [ "$(agy_wake_of "$e" "$r" absent 0)" = passive ]; then
           WATCH_UNARMED=$((WATCH_UNARMED + 1))
-          WATCH_DEAF="$WATCH_DEAF $r(agy PASSIVE - no watch --peek armed; use watch --peek or AGY send_message)"
+          if agy_same_instance_as_caller "$e"; then
+            AGY_PASSIVE_SAME_INSTANCE=1
+            WATCH_DEAF="$WATCH_DEAF $r(agy PASSIVE - no watch --peek armed; use watch --peek or same-instance AGY send_message)"
+          else
+            AGY_PASSIVE_CROSS_PROCESS=1
+            WATCH_DEAF="$WATCH_DEAF $r(agy PASSIVE - no watch --peek armed; arm watch --peek + ack, or human relay)"
+          fi
         fi
       done
     fi
@@ -4636,7 +4673,13 @@ case "$VERB" in
           case "$aw" in
             passive)
               WATCH_UNARMED=$((WATCH_UNARMED + 1))
-              WATCH_DEAF="$WATCH_DEAF $r(agy PASSIVE - no watch --peek armed; use watch --peek or AGY send_message)"
+              if agy_same_instance_as_caller "$e"; then
+                AGY_PASSIVE_SAME_INSTANCE=1
+                WATCH_DEAF="$WATCH_DEAF $r(agy PASSIVE - no watch --peek armed; use watch --peek or same-instance AGY send_message)"
+              else
+                AGY_PASSIVE_CROSS_PROCESS=1
+                WATCH_DEAF="$WATCH_DEAF $r(agy PASSIVE - no watch --peek armed; arm watch --peek + ack, or human relay)"
+              fi
               ;;
             unknown)
               WATCH_UNARMED=$((WATCH_UNARMED + 1))
@@ -5292,7 +5335,13 @@ EOF
       esac
       case "$WATCH_DEAF" in
         *"agy PASSIVE"*)
-          echo "  NOTE for an 'agy PASSIVE' role (#2057): agy 1.5.30 has no external queue CLI. Arm a session-owned background 'flow-wave-mailbox.sh watch --role <role> --wave $WAVE --peek' (followed by explicit 'ack'), notify from an AGY peer via native send_message, or relay by hand."
+          if [ "$AGY_PASSIVE_SAME_INSTANCE" -eq 1 ] && [ "$AGY_PASSIVE_CROSS_PROCESS" -eq 0 ]; then
+            echo "  NOTE for an 'agy PASSIVE' role (#2057, #2176): agy 1.5.30+ has no external queue CLI. Arm a session-owned background 'flow-wave-mailbox.sh watch --role <role> --wave $WAVE --peek' (followed by explicit 'ack'), notify a same-PID --subagents AGY peer via native send_message, or relay by hand (cross-process AGY is mailbox-only)."
+          elif [ "$AGY_PASSIVE_SAME_INSTANCE" -eq 1 ]; then
+            echo "  NOTE for an 'agy PASSIVE' role (#2057, #2176): agy 1.5.30+ has no external queue CLI. Arm a session-owned background 'flow-wave-mailbox.sh watch --role <role> --wave $WAVE --peek' (followed by explicit 'ack') or relay by hand; native send_message is restricted strictly to same-PID --subagents AGY peers (cross-process AGY is mailbox-only)."
+          else
+            echo "  NOTE for an 'agy PASSIVE' role (#2057, #2176): agy 1.5.30+ has no external queue CLI. Arm a session-owned background 'flow-wave-mailbox.sh watch --role <role> --wave $WAVE --peek' (followed by explicit 'ack') or relay by hand (cross-process AGY is mailbox-only)."
+          fi
           ;;
       esac
     fi
