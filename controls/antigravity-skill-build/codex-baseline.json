@@ -2791,11 +2791,11 @@
         420
       ],
       "candidate": [
-        "571ae617043255fd84ad27fdbe19f5e976215c7255d9bdd03d29897690bc8c1e",
+        "3e8620b758abf99b93d1548d71efedf2907e0a0a6557bd7b45d34a5460c74069",
         420
       ],
-      "source_commit": "0e17f53900123e662ded7442155e64d5535eefed",
-      "reason": "Issue #2176: forbid cross-process AGY send_message in multi-terminal mode and gate runtime hints on same-PID agy ancestry"
+      "source_commit": "73c5023ca33a8dbbbe92f1b6427328b122a9a78e",
+      "reason": "Issue #2176: tighten flow/register.md and flow/wave.md within command-docs word budgets"
     },
     "flow-register/scripts/SHA256SUMS": {
       "baseline": [
@@ -3145,11 +3145,11 @@
         420
       ],
       "candidate": [
-        "d7fc7de863167b6e821abb18204eae5a5a0312235aa8692c789a8ad09f2a9fa9",
+        "9bab24b0bcad40d7dccdb66054d266b772ad57cf9661461f071b9ee6bf305e21",
         420
       ],
-      "source_commit": "0e17f53900123e662ded7442155e64d5535eefed",
-      "reason": "Issue #2176: forbid cross-process AGY send_message in multi-terminal mode and gate runtime hints on same-PID agy ancestry"
+      "source_commit": "73c5023ca33a8dbbbe92f1b6427328b122a9a78e",
+      "reason": "Issue #2176: tighten flow/register.md and flow/wave.md within command-docs word budgets"
     },
     "flow-wave/scripts/SHA256SUMS": {
       "baseline": [
