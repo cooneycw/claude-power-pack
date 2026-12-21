@@ -1765,11 +1765,11 @@
         420
       ],
       "candidate": [
-        "f700000e351ac4f8deddd866a66560ca27ab50e6d27af149118c5cfaf9ff5862",
+        "a235e727628b9b06e9728449a9fc3cbce2c97363177976a40fa0c676ca97ea07",
         420
       ],
-      "source_commit": "cfebc6116ea55207565b2b67997c8610f9def5dd",
-      "reason": "Issue #2166 updates receipt diagnostics, disposition checks and AGY yield selection. Checksums follow the same Make build."
+      "source_commit": "9614788dfeae9dee359513c18ec1a1f8bc0abc7d",
+      "reason": "Issue #2166 adds Git and utility read diagnostics after independent review. Checksums follow the same Make build."
     },
     "flow-auto/scripts/codex-child-env.sh": {
       "baseline": null,
@@ -1819,11 +1819,11 @@
         493
       ],
       "candidate": [
-        "05a5184f46734a63ca3bf9908eac493ed6e66803f47777460e292be1a5d19839",
+        "0aeedae031f1112673d9a1249b2d23f20618bd19934a3c9424e8cfcc2e21ae84",
         493
       ],
-      "source_commit": "cfebc6116ea55207565b2b67997c8610f9def5dd",
-      "reason": "Issue #2166 updates receipt diagnostics, disposition checks and AGY yield selection. Checksums follow the same Make build."
+      "source_commit": "9614788dfeae9dee359513c18ec1a1f8bc0abc7d",
+      "reason": "Issue #2166 adds Git and utility read diagnostics after independent review. Checksums follow the same Make build."
     },
     "flow-auto/scripts/flow-driver-capability.sh": {
       "baseline": [
@@ -2020,11 +2020,11 @@
         420
       ],
       "candidate": [
-        "52b5995ee00d08d53a580c87b2dfbb6013c154b65c3c88e06778e2eff21245cc",
+        "19468d64deb5647e71ecee5b218017025e07d72bda865caffb90cae0e03b64ed",
         420
       ],
-      "source_commit": "cfebc6116ea55207565b2b67997c8610f9def5dd",
-      "reason": "Issue #2166 updates receipt diagnostics, disposition checks and AGY yield selection. Checksums follow the same Make build."
+      "source_commit": "9614788dfeae9dee359513c18ec1a1f8bc0abc7d",
+      "reason": "Issue #2166 adds Git and utility read diagnostics after independent review. Checksums follow the same Make build."
     },
     "flow-check/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -2041,11 +2041,11 @@
         493
       ],
       "candidate": [
-        "05a5184f46734a63ca3bf9908eac493ed6e66803f47777460e292be1a5d19839",
+        "0aeedae031f1112673d9a1249b2d23f20618bd19934a3c9424e8cfcc2e21ae84",
         493
       ],
-      "source_commit": "cfebc6116ea55207565b2b67997c8610f9def5dd",
-      "reason": "Issue #2166 updates receipt diagnostics, disposition checks and AGY yield selection. Checksums follow the same Make build."
+      "source_commit": "9614788dfeae9dee359513c18ec1a1f8bc0abc7d",
+      "reason": "Issue #2166 adds Git and utility read diagnostics after independent review. Checksums follow the same Make build."
     },
     "flow-check/scripts/flow-finish-gate.sh": {
       "baseline": [
@@ -2275,11 +2275,11 @@
         420
       ],
       "candidate": [
-        "65179d6cb8d32dcba5f3847f642e956a3289934390bad43463b1fd056f482ac3",
+        "82d8f13050c56ab14f4f7b55bc2ed6773019fd7432e797eb291f2a8745202454",
         420
       ],
-      "source_commit": "cfebc6116ea55207565b2b67997c8610f9def5dd",
-      "reason": "Issue #2166 updates receipt diagnostics, disposition checks and AGY yield selection. Checksums follow the same Make build."
+      "source_commit": "9614788dfeae9dee359513c18ec1a1f8bc0abc7d",
+      "reason": "Issue #2166 adds Git and utility read diagnostics after independent review. Checksums follow the same Make build."
     },
     "flow-doctor/scripts/agy-run.py": {
       "baseline": null,
@@ -2311,11 +2311,11 @@
     "flow-doctor/scripts/counter-model-receipt.py": {
       "baseline": null,
       "candidate": [
-        "05a5184f46734a63ca3bf9908eac493ed6e66803f47777460e292be1a5d19839",
+        "0aeedae031f1112673d9a1249b2d23f20618bd19934a3c9424e8cfcc2e21ae84",
         493
       ],
-      "source_commit": "cfebc6116ea55207565b2b67997c8610f9def5dd",
-      "reason": "Issue #2166 updates receipt diagnostics, disposition checks and AGY yield selection. Checksums follow the same Make build."
+      "source_commit": "9614788dfeae9dee359513c18ec1a1f8bc0abc7d",
+      "reason": "Issue #2166 adds Git and utility read diagnostics after independent review. Checksums follow the same Make build."
     },
     "flow-doctor/scripts/flow-helpers-install.sh": {
       "baseline": [
@@ -2491,11 +2491,11 @@
         420
       ],
       "candidate": [
-        "1d22e2f74732833b60722049e60a9a23de90b1160b1b370429acc995bbacba4d",
+        "a8695afec27472f2c5fc72d4457d51418c2486769d0147b9c9fee633b1551d93",
         420
       ],
-      "source_commit": "cfebc6116ea55207565b2b67997c8610f9def5dd",
-      "reason": "Issue #2166 updates receipt diagnostics, disposition checks and AGY yield selection. Checksums follow the same Make build."
+      "source_commit": "9614788dfeae9dee359513c18ec1a1f8bc0abc7d",
+      "reason": "Issue #2166 adds Git and utility read diagnostics after independent review. Checksums follow the same Make build."
     },
     "flow-finish/scripts/codex-skill-sync.py": {
       "baseline": [
@@ -2524,11 +2524,11 @@
         493
       ],
       "candidate": [
-        "05a5184f46734a63ca3bf9908eac493ed6e66803f47777460e292be1a5d19839",
+        "0aeedae031f1112673d9a1249b2d23f20618bd19934a3c9424e8cfcc2e21ae84",
         493
       ],
-      "source_commit": "cfebc6116ea55207565b2b67997c8610f9def5dd",
-      "reason": "Issue #2166 updates receipt diagnostics, disposition checks and AGY yield selection. Checksums follow the same Make build."
+      "source_commit": "9614788dfeae9dee359513c18ec1a1f8bc0abc7d",
+      "reason": "Issue #2166 adds Git and utility read diagnostics after independent review. Checksums follow the same Make build."
     },
     "flow-finish/scripts/flow-finish-gate.sh": {
       "baseline": [
@@ -2656,11 +2656,11 @@
         420
       ],
       "candidate": [
-        "6ca8717b69b4ba89eec14ee76387d4a02f552e60862294bd76628589e0980cd1",
+        "0939306f436996dae7d94c9d541c326a6b89bb08312a603ca2be0b5f1c84851a",
         420
       ],
-      "source_commit": "cfebc6116ea55207565b2b67997c8610f9def5dd",
-      "reason": "Issue #2166 updates receipt diagnostics, disposition checks and AGY yield selection. Checksums follow the same Make build."
+      "source_commit": "9614788dfeae9dee359513c18ec1a1f8bc0abc7d",
+      "reason": "Issue #2166 adds Git and utility read diagnostics after independent review. Checksums follow the same Make build."
     },
     "flow-merge/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -2677,11 +2677,11 @@
         493
       ],
       "candidate": [
-        "05a5184f46734a63ca3bf9908eac493ed6e66803f47777460e292be1a5d19839",
+        "0aeedae031f1112673d9a1249b2d23f20618bd19934a3c9424e8cfcc2e21ae84",
         493
       ],
-      "source_commit": "cfebc6116ea55207565b2b67997c8610f9def5dd",
-      "reason": "Issue #2166 updates receipt diagnostics, disposition checks and AGY yield selection. Checksums follow the same Make build."
+      "source_commit": "9614788dfeae9dee359513c18ec1a1f8bc0abc7d",
+      "reason": "Issue #2166 adds Git and utility read diagnostics after independent review. Checksums follow the same Make build."
     },
     "flow-merge/scripts/flow-finish-gate.sh": {
       "baseline": [
@@ -2944,11 +2944,11 @@
         420
       ],
       "candidate": [
-        "c8c46f7ee1646ae8b941f1340543b0250f676ea81587c62bd715824701b7b9f7",
+        "6126513a6f9c9b9fa927e0d15054fd769ee6b6f5ecbe16133a4b553baf9e4e95",
         420
       ],
-      "source_commit": "cfebc6116ea55207565b2b67997c8610f9def5dd",
-      "reason": "Issue #2166 updates receipt diagnostics, disposition checks and AGY yield selection. Checksums follow the same Make build."
+      "source_commit": "9614788dfeae9dee359513c18ec1a1f8bc0abc7d",
+      "reason": "Issue #2166 adds Git and utility read diagnostics after independent review. Checksums follow the same Make build."
     },
     "flow-repair/scripts/agy-run.py": {
       "baseline": null,
@@ -2998,11 +2998,11 @@
     "flow-repair/scripts/counter-model-receipt.py": {
       "baseline": null,
       "candidate": [
-        "05a5184f46734a63ca3bf9908eac493ed6e66803f47777460e292be1a5d19839",
+        "0aeedae031f1112673d9a1249b2d23f20618bd19934a3c9424e8cfcc2e21ae84",
         493
       ],
-      "source_commit": "cfebc6116ea55207565b2b67997c8610f9def5dd",
-      "reason": "Issue #2166 updates receipt diagnostics, disposition checks and AGY yield selection. Checksums follow the same Make build."
+      "source_commit": "9614788dfeae9dee359513c18ec1a1f8bc0abc7d",
+      "reason": "Issue #2166 adds Git and utility read diagnostics after independent review. Checksums follow the same Make build."
     },
     "flow-repair/scripts/flow-helpers-install.sh": {
       "baseline": [
@@ -3304,11 +3304,11 @@
         420
       ],
       "candidate": [
-        "80eba3146905fde7f8992be81fa69a602775360c3a752ae41be0a91e8295f19a",
+        "b13cd7209daa84e2ec45e4bc36de943f30f14374ba7802a6574ce92c0c6cbc76",
         420
       ],
-      "source_commit": "cfebc6116ea55207565b2b67997c8610f9def5dd",
-      "reason": "Issue #2166 updates receipt diagnostics, disposition checks and AGY yield selection. Checksums follow the same Make build."
+      "source_commit": "9614788dfeae9dee359513c18ec1a1f8bc0abc7d",
+      "reason": "Issue #2166 adds Git and utility read diagnostics after independent review. Checksums follow the same Make build."
     },
     "monthly-create/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -3322,11 +3322,11 @@
     "monthly-create/scripts/counter-model-receipt.py": {
       "baseline": null,
       "candidate": [
-        "05a5184f46734a63ca3bf9908eac493ed6e66803f47777460e292be1a5d19839",
+        "0aeedae031f1112673d9a1249b2d23f20618bd19934a3c9424e8cfcc2e21ae84",
         493
       ],
-      "source_commit": "cfebc6116ea55207565b2b67997c8610f9def5dd",
-      "reason": "Issue #2166 updates receipt diagnostics, disposition checks and AGY yield selection. Checksums follow the same Make build."
+      "source_commit": "9614788dfeae9dee359513c18ec1a1f8bc0abc7d",
+      "reason": "Issue #2166 adds Git and utility read diagnostics after independent review. Checksums follow the same Make build."
     },
     "monthly-create/scripts/review-yield-report.py": {
       "baseline": [
