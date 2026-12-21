@@ -427,7 +427,9 @@ def test_deferred_review_medium_is_reconsidered_at_rollover() -> None:
     rules = " ".join(aggregate.split())
     assert "medium severity or higher" not in rules.lower()
     assert "Always file CRITICAL/HIGH findings and any live correctness, security or data-loss defect" in rules
-    assert "out-of-scope MEDIUM with one abnormal precondition" in rules
+    assert "For every other deferred MEDIUM, apply" in rules
+    assert "capped non-defect findings with no abnormal preconditions" in rules
+    assert "out-of-scope findings with one abnormal precondition" in rules
     assert "`declined` with a one-line reason" in rules
     assert "at most one issue per file or subsystem" in rules
     assert "issue-contract.md" in rules

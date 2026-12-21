@@ -21,9 +21,10 @@ so a rollover needs no code change and no document edit.
    Always file CRITICAL/HIGH findings and any live correctness, security or
    data-loss defect (`filed` regardless of severity).
 
-   For any other deferred out-of-scope MEDIUM with one abnormal precondition,
-   apply
+   For every other deferred MEDIUM, apply
    [proportional prevention](issue-contract.md#supported-scope-and-proportional-prevention).
+   This includes capped non-defect findings with no abnormal preconditions
+   and out-of-scope findings with one abnormal precondition.
    Mark a non-recurring, low-value finding `declined` with a one-line reason.
    Otherwise check for duplicates and bundle related findings into at most
    one issue per file or subsystem. Record the same `filed #N` for each.
