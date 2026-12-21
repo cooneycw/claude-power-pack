@@ -19,6 +19,19 @@ ROOT = Path(__file__).resolve().parents[1]
 CLI = ROOT / "scripts/pi-skill-sync.py"
 pytestmark = pytest.mark.skipif(shutil.which("git") is None, reason="requires git for source binding")
 
+# A hang guard for fixture Git calls, not a tight performance budget
+# (issue #2165). `test_real_producers_gc_policy[forced-joined-pi-case]` stages
+# and commits the full archived repository with synchronous forced GC
+# (`gc.auto=1`, `gc.autoDetach=false`). Measured 2026-12-21 at base f962c04f on
+# an 8-CPU host at 2x CPU oversubscription (16 parallel runs): `git add .` max
+# 7.49 s, forced-GC `git commit` p50 9.36 s / p95 10.38 s / max 10.72 s (2/16
+# over 10 s); Woodpecker CI pipelines 4384 and 4386 timed out `git add .` and
+# `git commit` at the former fixed 10 s bound. 60 s is ~5.6x the measured max,
+# matches `lib/disposable_git.py` and `scripts/mutation-probe.py`, and stays
+# strictly below pytest's 120 s per-test timeout so a genuinely hung Git child
+# surfaces `subprocess.TimeoutExpired` directly.
+FIXTURE_GIT_TIMEOUT_SECONDS: float = 60
+
 
 @pytest.mark.skipif(os.geteuid() != 0, reason="requires real root for unreadable-fixture privilege regression")
 def test_root_unreadable_control_executes_real_cli_as_unprivileged_child():
@@ -88,7 +101,8 @@ class Case:
     def git(self, *args):
         env = isolated_git_environment()
         return subprocess.run(["git", "-C", str(self.source), *args], env=env,
-                              capture_output=True, text=True, check=True, timeout=10).stdout.strip()
+                              capture_output=True, text=True, check=True,
+                              timeout=FIXTURE_GIT_TIMEOUT_SECONDS).stdout.strip()
 
     def commit(self):
         self.git("add", ".")
