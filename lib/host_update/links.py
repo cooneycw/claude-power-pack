@@ -46,6 +46,9 @@ KINDS = (LinkKind("commands", ".claude/commands", True), LinkKind("scripts", "sc
 # helpers in ~/.claude/scripts/ by scripts/flow-helpers-install.sh (#2028, #2113).
 # Arbitrary 100644 files under scripts/ are never blanket-linked (#1919).
 SCRIPT_DATA_FILES = frozenset({"counter-model-codex-projection.json"})
+# Formerly managed companion data files retired from SCRIPT_DATA_FILES whose
+# historical 100644 Git blobs remain proven for retired() cleanup (#2113).
+RETIRED_SCRIPT_DATA_FILES: frozenset[str] = frozenset()
 
 
 def authority(root: Path) -> Scope:
@@ -192,6 +195,7 @@ class ClaudeLinks:
                                          "--", f":(literal){relative}"])
         if commits.returncode:
             return False
+        known_data_files = SCRIPT_DATA_FILES | RETIRED_SCRIPT_DATA_FILES
         for commit in commits.stdout.decode().splitlines():
             tree = _source_git(revision, ["ls-tree", "-z", commit, "--", f":(literal){relative}"])
             if tree.returncode:
@@ -207,8 +211,8 @@ class ClaudeLinks:
                         not kind.directory
                         and typ == b"blob"
                         and (
-                            (kind.name == "scripts" and name in SCRIPT_DATA_FILES and mode == b"100644")
-                            or (name not in SCRIPT_DATA_FILES and mode == b"100755")
+                            (kind.name == "scripts" and name in known_data_files and mode == b"100644")
+                            or ((kind.name != "scripts" or name not in known_data_files) and mode == b"100755")
                         )
                     )
                 ):
