@@ -180,3 +180,118 @@ def test_sandbox_without_git_remains_an_advisory_success(tmp_path, monkeypatch):
     ok, detail = _probe().build_sandbox(source, dest)
     assert ok and "NOT git-initialised" in detail
     assert (dest / "input.txt").read_text() == "preserved without Git\n"
+
+
+# Former fixed Case.git bound before issue #2165 and measured worst Case.git
+# call (forced-GC commit on full repo under 2x CPU oversubscription at f962c04f).
+FORMER_FIXTURE_GIT_TIMEOUT_SECONDS = 10
+SLOW_COMMIT_DELAY_SECONDS = 11
+MEASURED_MAX_FIXTURE_GIT_SECONDS = 10.72
+
+
+def test_case_git_survives_commit_slower_than_ten_seconds(tmp_path, monkeypatch):
+    real_git = shutil.which("git")
+    assert real_git is not None, "precondition: real git is on PATH (module skips otherwise)"
+    case = Case(tmp_path / "case")
+    before_revision = case.revision
+    case.guide.write_text("Fixture guide v2\n")
+
+    tools = tmp_path / "slow-tools"
+    tools.mkdir()
+    marker = tmp_path / "slow-commit-delay"
+    shim = tools / "git"
+    shim.write_text(
+        f"#!{sys.executable}\n"
+        "import os, sys, time\n"
+        "if 'commit' in sys.argv[1:]:\n"
+        "    start = time.monotonic()\n"
+        "    time.sleep(float(os.environ['SLOW_COMMIT_SECONDS']))\n"
+        "    with open(os.environ['SLOW_COMMIT_MARKER'], 'w') as stream:\n"
+        "        stream.write(repr(time.monotonic() - start))\n"
+        "real = os.environ['SLOW_COMMIT_REAL_GIT']\n"
+        "os.execv(real, [real, *sys.argv[1:]])\n"
+    )
+    shim.chmod(0o755)
+    monkeypatch.setenv("PATH", str(tools) + os.pathsep + os.environ["PATH"])
+    monkeypatch.setenv("SLOW_COMMIT_SECONDS", str(SLOW_COMMIT_DELAY_SECONDS))
+    monkeypatch.setenv("SLOW_COMMIT_MARKER", str(marker))
+    monkeypatch.setenv("SLOW_COMMIT_REAL_GIT", real_git)
+
+    assert shutil.which("git") == str(shim), "precondition: slow shim must be the git on PATH"
+    assert not marker.exists(), "precondition: slow-commit marker must not exist before commit"
+
+    case.commit()
+
+    assert marker.exists(), "precondition: commit must have executed through the slow git shim"
+    delayed = float(marker.read_text())
+    assert delayed > FORMER_FIXTURE_GIT_TIMEOUT_SECONDS, (
+        f"precondition: commit delay must exceed former {FORMER_FIXTURE_GIT_TIMEOUT_SECONDS} s bound ({delayed:.2f}s)"
+    )
+    assert case.revision != before_revision and len(case.revision) == 40
+
+
+def test_case_git_keeps_finite_measured_hang_guard(tmp_path, monkeypatch):
+    import tests.test_pi_skill_install as pi_skill_install
+
+    case = Case(tmp_path / "case")
+    calls: list[tuple[list[str], object]] = []
+    real_run = subprocess.run
+
+    def recording_run(argv, *args, **kwargs):
+        calls.append((list(argv), kwargs.get("timeout")))
+        return real_run(argv, *args, **kwargs)
+
+    monkeypatch.setattr(pi_skill_install.subprocess, "run", recording_run)
+    head = case.git("rev-parse", "HEAD")
+
+    assert head == case.revision
+    assert len(calls) == 1, f"precondition: Case.git must invoke subprocess.run once ({calls!r})"
+    timeout = calls[0][1]
+    assert isinstance(timeout, (int, float)) and not isinstance(timeout, bool), (
+        f"Case.git must keep a finite numeric hang guard ({timeout!r})"
+    )
+    assert 5 * MEASURED_MAX_FIXTURE_GIT_SECONDS <= timeout <= 60, (
+        f"Case.git hang guard must be >= 5x measured max ({5 * MEASURED_MAX_FIXTURE_GIT_SECONDS:.2f}s) "
+        f"and <= 60s (strictly below pytest's 120s per-test timeout): got {timeout!r}"
+    )
+
+
+def test_case_git_times_out_on_hung_git_child(tmp_path, monkeypatch):
+    import tests.test_pi_skill_install as pi_skill_install
+
+    case = Case(tmp_path / "case")
+    tools = tmp_path / "hung-tools"
+    tools.mkdir()
+    started = tmp_path / "hung-git.pid"
+    shim = tools / "git"
+    # Sleep directly in Python with no spawned sub-child so reaping the shim
+    # PID leaves zero lingering processes (#2122 class).
+    shim.write_text(
+        f"#!{sys.executable}\n"
+        "import os, pathlib, time\n"
+        "target = pathlib.Path(os.environ['HUNG_GIT_MARKER'])\n"
+        "stage = target.with_suffix('.tmp')\n"
+        "stage.write_text(str(os.getpid()))\n"
+        "os.replace(stage, target)\n"
+        "time.sleep(30)\n"
+    )
+    shim.chmod(0o755)
+    monkeypatch.setenv("PATH", str(tools) + os.pathsep + os.environ["PATH"])
+    monkeypatch.setenv("HUNG_GIT_MARKER", str(started))
+    monkeypatch.setattr(pi_skill_install, "FIXTURE_GIT_TIMEOUT_SECONDS", 2.0)
+
+    assert shutil.which("git") == str(shim), "precondition: hung shim must be the git on PATH"
+    assert not started.exists(), "precondition: hung-git marker must not exist before Case.git"
+
+    start = time.monotonic()
+    with pytest.raises(subprocess.TimeoutExpired) as exc_info:
+        case.git("status")
+    elapsed = time.monotonic() - start
+
+    assert exc_info.value.timeout == pytest.approx(2.0)
+    assert elapsed < 10.0, f"hung git child was not stopped promptly ({elapsed:.2f}s)"
+    assert started.exists(), "precondition: Case.git must have executed the hung git shim"
+    child_pid = int(started.read_text().strip())
+    assert child_pid != os.getpid()
+    with pytest.raises(ProcessLookupError):
+        os.kill(child_pid, 0)
