@@ -125,6 +125,8 @@ enrolment check fails:
 
 Once `FLOW_FINISH_GATE: ok` succeeds:
 
+Follow [Fix PR capture](../../../docs/agents/closing-report-contract.md).
+
 1. Push (`git push -u origin <branch>`) and open the PR (`gh pr create`, `Closes #<ISSUE>`). Never auto-merge without explicit authorization.
 2. Close the plan record AFTER the PR exists (for `head-check`):
    ```bash
