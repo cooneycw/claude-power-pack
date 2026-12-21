@@ -138,8 +138,8 @@
 # guards, initial/repeat enrolment-loss checks, deterministic globbing, and
 # failed-validation cleanup in codex/qwen/gemma auto drivers (owner-approved
 # Option 3 narrowing: #2138#issuecomment-7898995840). Exact rendered counts:
-# codex 9789 -> 10154, gemma 11743 -> 12524, qwen 11049 -> 11830. No other cap changes.
-10154	codex/auto.md
+# codex 9789 -> 10156, gemma 11743 -> 12526, qwen 11049 -> 11832 (includes +2 from #2171). No other cap changes.
+10156	codex/auto.md
 2629	codex/code_review.md
 1134	codex/exec.md
 640	codex/help.md
@@ -175,7 +175,7 @@
 450	flow/status.md
 386	flow/sync.md
 11837	flow/wave.md
-12524	gemma/auto.md
+12526	gemma/auto.md
 1779	gemma/exec.md
 1859	gemma/help.md
 1831	gemma/status.md
@@ -197,7 +197,7 @@
 2443	project/next.md
 499	qa/help.md
 1279	qa/test.md
-11830	qwen/auto.md
+11832	qwen/auto.md
 300	qwen/ask.md
 320	qwen/code_review.md
 1554	qwen/exec.md
