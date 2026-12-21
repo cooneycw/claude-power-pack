@@ -5,9 +5,11 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import py_compile
 import shutil
 import stat
 import subprocess
+import sys
 from dataclasses import replace
 from pathlib import Path
 
@@ -15,7 +17,7 @@ import pytest
 
 from lib.host_update.driver import inspect, refresh, run
 from lib.host_update.fixture import FIXTURE_MARKER, FixtureAdapter
-from lib.host_update.models import AdapterError, Request, Revision, State
+from lib.host_update.models import Action, AdapterError, Request, Revision, State
 from lib.host_update.scope import Scope
 
 pytestmark = pytest.mark.skipif(shutil.which("git") is None, reason="requires git for real source binding")
@@ -465,3 +467,190 @@ def test_genuinely_unwritable_destination_does_not_stop_other_adapter(tmp_path):
         assert result.results[0].exit_code == 1 and result.results[1].exit_code == 0
     finally:
         parent.chmod(0o700)
+
+
+def _python_package_case(root: Path, *, second_package: bool = False) -> Case:
+    case = Case(root, second_package=second_package)
+    (case.source / "topic/top.py").write_text("VALUE = 1\n")
+    (case.source / "topic/lib").mkdir()
+    (case.source / "topic/lib/helper.py").write_text("HELPER = 1\n")
+    (case.source / "topic/lib/counter_model").mkdir()
+    (case.source / "topic/lib/counter_model/__init__.py").write_text("from .adapter import NAME\n")
+    (case.source / "topic/lib/counter_model/adapter.py").write_text("NAME = 'v1'\n")
+    topic_members = case.rows[0]["members"]
+    assert isinstance(topic_members, dict)
+    topic_members.update({
+        "top.py": {"source": "topic/top.py"},
+        "lib/helper.py": {"source": "topic/lib/helper.py"},
+        "lib/counter_model/__init__.py": {"source": "topic/lib/counter_model/__init__.py"},
+        "lib/counter_model/adapter.py": {"source": "topic/lib/counter_model/adapter.py"},
+    })
+    if second_package:
+        (case.source / "old/lib").mkdir()
+        (case.source / "old/lib/mod.py").write_text("ORPHAN = True\n")
+        orphan_members = case.rows[1]["members"]
+        assert isinstance(orphan_members, dict)
+        orphan_members["lib/mod.py"] = {"source": "old/lib/mod.py"}
+    case.commit()
+    return case
+
+
+def _compile_local_pyc(src: Path, *, optimize: int = 0) -> Path:
+    tag = sys.implementation.cache_tag
+    suffix = f".opt-{optimize}.pyc" if optimize else ".pyc"
+    cfile = src.parent / "__pycache__" / f"{src.stem}.{tag}{suffix}"
+    return Path(py_compile.compile(str(src), cfile=str(cfile), optimize=optimize, doraise=True))
+
+
+def test_pure_pycache_for_owned_python_modules_tolerated_and_cleaned_on_refresh(tmp_path, monkeypatch):
+    case = _python_package_case(tmp_path / "fixture", second_package=True)
+    assert refresh(case.adapter(), case.request()).exit_code == 0
+    pkg = case.root / "a/skills/topic"
+    compiled = [
+        _compile_local_pyc(pkg / "top.py"),
+        _compile_local_pyc(pkg / "lib/counter_model/__init__.py"),
+        _compile_local_pyc(pkg / "lib/counter_model/adapter.py"),
+        _compile_local_pyc(pkg / "lib/counter_model/adapter.py", optimize=1),
+    ]
+    empty_cache = pkg / "lib/__pycache__"
+    empty_cache.mkdir()
+    assert all(p.is_file() and p.parent.name == "__pycache__" for p in compiled)
+    assert empty_cache.is_dir() and not list(empty_cache.iterdir())
+
+    reader = Scope.read
+
+    def no_pycache_reads(self, path):
+        assert "__pycache__" not in path.parts, f"bytecode cache must not be opened for reading: {path}"
+        return reader(self, path)
+
+    monkeypatch.setattr(Scope, "read", no_pycache_reads)
+    observed = inspect(case.adapter(), case.request())
+    assert observed.exit_code == 0 and observed.after.state == State.CURRENT
+    assert observed.after.conflicts == ()
+
+    same_rev = refresh(case.adapter(), case.request())
+    assert same_rev.exit_code == 0 and same_rev.action == Action.UNCHANGED
+    assert same_rev.after.state == State.CURRENT
+
+    # Revision-only bump (same member bytes): record_only must stay False while
+    # __pycache__ exists so publish() atomically swaps in a clean tree.
+    (case.source / "unrelated.txt").write_text("bump revision\n")
+    case.commit()
+    bumped = refresh(case.adapter(), case.request())
+    assert bumped.exit_code == 0 and bumped.action == Action.REFRESHED
+    assert not bumped.metadata_refreshed and bumped.after.state == State.CURRENT
+    assert not (pkg / "__pycache__").exists()
+    assert not (pkg / "lib/__pycache__").exists()
+    assert not (pkg / "lib/counter_model/__pycache__").exists()
+
+    # Content update with freshly generated __pycache__ also refreshes cleanly.
+    pyc_again = _compile_local_pyc(pkg / "lib/counter_model/adapter.py")
+    assert pyc_again.is_file()
+    (case.source / "topic/lib/counter_model/adapter.py").write_text("NAME = 'v2'\n")
+    case.commit()
+    updated = refresh(case.adapter(), case.request())
+    assert updated.exit_code == 0 and updated.after.state == State.CURRENT
+    assert (pkg / "lib/counter_model/adapter.py").read_text() == "NAME = 'v2'\n"
+    assert not (pkg / "lib/counter_model/__pycache__").exists()
+
+    # Unchanged owned orphan with pure __pycache__/*.pyc prunes cleanly.
+    orphan = case.root / "a/skills/old"
+    orphan_pyc = _compile_local_pyc(orphan / "lib/mod.py")
+    assert orphan_pyc.is_file()
+    shutil.rmtree(case.source / "old")
+    case.rows = case.rows[:1]
+    case.commit()
+    pruned = refresh(case.adapter(), case.request())
+    assert pruned.exit_code == 0 and not orphan.exists()
+
+
+@pytest.mark.parametrize("kind", [
+    "sibling-file",
+    "extra-file-in-pycache",
+    "unowned-module-pyc",
+    "pyc-outside-pycache",
+    "subdir-in-pycache",
+    "pycache-without-owned-py",
+    "empty-pycache-without-owned-py",
+    "symlink-pyc-in-pycache",
+    "symlink-pycache-dir",
+])
+def test_impure_or_unowned_pycache_triggers_unmanaged_and_preserves_tree(tmp_path, monkeypatch, kind):
+    case = _python_package_case(tmp_path / "fixture")
+    assert refresh(case.adapter(), case.request()).exit_code == 0
+    pkg = case.root / "a/skills/topic"
+    protected = case.root / "protected-sentinel"
+    protected.mkdir()
+    sentinel = protected / "secret.txt"
+    sentinel.write_bytes(b"must stay untouched\n")
+
+    forbidden_paths: set[Path] = {sentinel}
+    if kind == "sibling-file":
+        target = pkg / "lib/counter_model/notes.txt"
+        target.write_bytes(b"user note beside module\n")
+        assert target.is_file()
+        forbidden_paths.add(target)
+    elif kind == "extra-file-in-pycache":
+        pyc = _compile_local_pyc(pkg / "lib/counter_model/adapter.py")
+        target = pyc.parent / "notes.txt"
+        target.write_bytes(b"user note inside pycache\n")
+        assert pyc.is_file() and target.is_file()
+        forbidden_paths.update({pyc, target})
+    elif kind == "unowned-module-pyc":
+        pyc = _compile_local_pyc(pkg / "lib/counter_model/adapter.py")
+        target = pyc.parent / "foreign.cpython-312.pyc"
+        target.write_bytes(b"unowned pyc bytes")
+        assert pyc.is_file() and target.is_file()
+        forbidden_paths.update({pyc, target})
+    elif kind == "pyc-outside-pycache":
+        target = pkg / "lib/counter_model/adapter.pyc"
+        target.write_bytes(b"stray pyc outside pycache")
+        assert target.is_file()
+        forbidden_paths.add(target)
+    elif kind == "subdir-in-pycache":
+        pyc = _compile_local_pyc(pkg / "lib/counter_model/adapter.py")
+        nested = pyc.parent / "sub"
+        nested.mkdir()
+        target = nested / "adapter.cpython-312.pyc"
+        target.write_bytes(b"nested pyc")
+        assert pyc.is_file() and nested.is_dir() and target.is_file()
+        forbidden_paths.update({pyc, target})
+    elif kind == "pycache-without-owned-py":
+        cache = pkg / "references/__pycache__"
+        cache.mkdir()
+        target = cache / "guide.cpython-312.pyc"
+        target.write_bytes(b"pyc beside markdown only")
+        assert target.is_file()
+        forbidden_paths.add(target)
+    elif kind == "empty-pycache-without-owned-py":
+        cache = pkg / "references/__pycache__"
+        cache.mkdir()
+        assert cache.is_dir() and not list(cache.iterdir())
+    elif kind == "symlink-pyc-in-pycache":
+        cache = pkg / "lib/counter_model/__pycache__"
+        cache.mkdir()
+        link = cache / "adapter.cpython-312.pyc"
+        link.symlink_to(sentinel)
+        assert link.is_symlink()
+        forbidden_paths.add(link)
+    elif kind == "symlink-pycache-dir":
+        link = pkg / "lib/counter_model/__pycache__"
+        link.symlink_to(protected, target_is_directory=True)
+        assert link.is_symlink()
+
+    reader = Scope.read
+
+    def no_unowned_reads(self, path):
+        assert path not in forbidden_paths, f"unowned path must not be read: {path}"
+        return reader(self, path)
+
+    monkeypatch.setattr(Scope, "read", no_unowned_reads)
+    before_tree = tree_snapshot(case.root / "a")
+    before_protected = tree_snapshot(protected)
+
+    observed = inspect(case.adapter(), case.request())
+    assert observed.exit_code == 1 and observed.after.state == State.UNMANAGED
+    result = refresh(case.adapter(), case.request())
+    assert result.exit_code == 1 and result.after.state == State.UNMANAGED
+    assert tree_snapshot(case.root / "a") == before_tree
+    assert tree_snapshot(protected) == before_protected

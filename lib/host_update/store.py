@@ -32,6 +32,7 @@ from .scope import Scope, parts, slug
 
 _SHA = re.compile(r"[0-9a-f]{64}\Z")
 _COMMIT = re.compile(r"[0-9a-f]{40}\Z")
+_PYC_SUFFIX = re.compile(r"\.[A-Za-z0-9_-]+(?:\.opt-[0-9]+)?\.pyc\Z")
 _ORDER = {State.UNKNOWN: 0, State.UNMANAGED: 1, State.HAND_EDITED: 2,
           State.ABSENT: 3, State.STALE: 4, State.CURRENT: 5}
 
@@ -121,6 +122,61 @@ def _directories(members: Mapping[str, object]) -> set[str]:
     return result
 
 
+def _pure_bytecode_caches(
+    files: Mapping[str, object],
+    dirs: set[str],
+    owned_members: Mapping[str, object],
+    owned_dirs: set[str],
+) -> tuple[set[str], set[str]]:
+    """Identify pure Python __pycache__/ trees matching owned .py modules.
+
+    A directory qualifies only when it is not itself owned, its parent directory
+    owns at least one `.py` module in `owned_members`, it has no subdirectories,
+    and every file beneath it is an immediate regular-file child matching PEP
+    3147/488 `<stem>.<tag>[.opt-<n>].pyc` for an owned `<stem>.py` in that
+    parent directory. Symlinks and special files are already refused by
+    `Scope.inventory()` (`O_NOFOLLOW`/`follow_symlinks=False`). Any impure entry
+    disqualifies the entire `__pycache__` directory.
+    """
+    owned_py_by_parent: dict[str, set[str]] = {}
+    for member in owned_members:
+        if member.endswith(".py"):
+            parent, _, filename = member.rpartition("/")
+            stem = filename[:-3]
+            if stem:
+                owned_py_by_parent.setdefault(parent, set()).add(stem)
+    if not owned_py_by_parent:
+        return set(), set()
+
+    pure_files: set[str] = set()
+    pure_dirs: set[str] = set()
+    for cache_dir in dirs:
+        if cache_dir in owned_dirs:
+            continue
+        parent, _, leaf = cache_dir.rpartition("/")
+        if leaf != "__pycache__":
+            continue
+        stems = owned_py_by_parent.get(parent)
+        if not stems:
+            continue
+        prefix = f"{cache_dir}/"
+        if any(d.startswith(prefix) for d in dirs):
+            continue
+        children = [path for path in files if path.startswith(prefix)]
+        if all(
+            "/" not in path[len(prefix):]
+            and any(
+                path[len(prefix):].startswith(stem)
+                and _PYC_SUFFIX.fullmatch(path[len(prefix) + len(stem):])
+                for stem in stems
+            )
+            for path in children
+        ):
+            pure_dirs.add(cache_dir)
+            pure_files.update(children)
+    return pure_files, pure_dirs
+
+
 @dataclass
 class Snapshot:
     inspection: Inspection
@@ -179,7 +235,11 @@ def snapshot(scope: Scope, build: ExpectedBuild, *, ignore_pending: bool = False
             continue
         if package and record.canonical_source != package.canonical_source:
             conflict(name, "", State.UNMANAGED, "canonical source ownership collision")
+        owned_dirs = _directories(wanted) | _directories(previous)
+        cache_files, cache_dirs = _pure_bytecode_caches(files, dirs, previous, owned_dirs)
         for path, member in files.items():
+            if path in cache_files:
+                continue
             if path not in previous:
                 conflict(name, path, State.UNMANAGED, "unexpected unowned member preserved")
             elif member != previous[path]:
@@ -190,7 +250,7 @@ def snapshot(scope: Scope, build: ExpectedBuild, *, ignore_pending: bool = False
             conflict(name, path, State.ABSENT, "expected member missing")
         for path in previous.keys() - files.keys() - wanted.keys():
             conflict(name, path, State.STALE, "record retains a missing retired member")
-        for path in dirs - (_directories(wanted) | _directories(previous)):
+        for path in dirs - owned_dirs - cache_dirs:
             conflict(name, path, State.UNMANAGED, "unexpected directory preserved")
         if package and record.revision != build.revision:
             conflict(name, "", State.STALE, "ownership revision differs from fresh build")
