@@ -20,7 +20,7 @@ section; nothing earlier is edited, and every check reads only its own run.
 
 ### Section B evidence
 - Commits since 2026-12-15T23:03:50Z: none touching `lib/host_update/links.py`, `scripts/flow-helpers-install.sh`, `scripts/install-drift.sh`, or `tests/test_host_update_links.py`.
-- Merged PRs inspected: #2179 (#2173), #2178 (#2165), #2174 (#2167), #2172 (#2166), #2171 (#1877), #2169, #2168, #2164, #2162, #2152, #2147, #2143, #2142, #2141, #2121, #2119 (#2108), #2118 (#2105) — none address `ClaudeLinks` admitting `counter-model-codex-projection.json`.
+- Merged PRs inspected: #2179 (#2173), #2178 (#2165), #2174 (#2167), #2172 (#2166), #2171 (#1877), #2169, #2168, #2164, #2162, #2152, #2147, #2143, #2142, #2141, #2121, #2119 (#2108), #2118 (#2105) - none address `ClaudeLinks` admitting `counter-model-codex-projection.json`.
 - Duplicate/superseding issues: none (inspected #2113, #2097, #1889, #2154, #2155, #2173, #1619, #1934).
 - Sibling worktrees: none (checked all worktrees from `git worktree list --porcelain` for unpushed commits touching those 4 paths; all readable, 0 matches).
 
