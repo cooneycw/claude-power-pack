@@ -32,7 +32,9 @@ from .scope import Scope, parts, slug
 
 _SHA = re.compile(r"[0-9a-f]{64}\Z")
 _COMMIT = re.compile(r"[0-9a-f]{40}\Z")
-_PYC_SUFFIX = re.compile(r"\.[A-Za-z0-9_-]+(?:\.opt-[0-9]+)?\.pyc\Z")
+_PYC_SUFFIX = re.compile(
+    r"\.(?:cpython-[0-9]{2,4}[a-z]?|pypy[0-9]+(?:-[A-Za-z0-9]+)?)(?:\.opt-[0-9]+)?\.pyc\Z"
+)
 _ORDER = {State.UNKNOWN: 0, State.UNMANAGED: 1, State.HAND_EDITED: 2,
           State.ABSENT: 3, State.STALE: 4, State.CURRENT: 5}
 
@@ -132,11 +134,13 @@ def _pure_bytecode_caches(
 
     A directory qualifies only when it is not itself owned, its parent directory
     owns at least one `.py` module in `owned_members`, it has no subdirectories,
-    and every file beneath it is an immediate regular-file child matching PEP
-    3147/488 `<stem>.<tag>[.opt-<n>].pyc` for an owned `<stem>.py` in that
-    parent directory. Symlinks and special files are already refused by
-    `Scope.inventory()` (`O_NOFOLLOW`/`follow_symlinks=False`). Any impure entry
-    disqualifies the entire `__pycache__` directory.
+    and every file beneath it is an immediate regular-file child matching a
+    recognized CPython/PyPy PEP 3147/488 bytecode cache name
+    `<stem>.<tag>[.opt-<n>].pyc` for an owned `<stem>.py` in that parent
+    directory (arbitrary tags such as `adapter.backup.pyc` are rejected).
+    Symlinks and special files are already refused by `Scope.inventory()`
+    (`O_NOFOLLOW`/`follow_symlinks=False`). Any impure entry disqualifies the
+    entire `__pycache__` directory.
     """
     owned_py_by_parent: dict[str, set[str]] = {}
     for member in owned_members:

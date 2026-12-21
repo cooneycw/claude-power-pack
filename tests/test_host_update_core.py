@@ -568,6 +568,7 @@ def test_pure_pycache_for_owned_python_modules_tolerated_and_cleaned_on_refresh(
     "sibling-file",
     "extra-file-in-pycache",
     "unowned-module-pyc",
+    "arbitrary-tag-pyc-in-pycache",
     "bare-pyc-in-pycache",
     "invalid-opt-pyc-in-pycache",
     "pyc-bak-in-pycache",
@@ -606,6 +607,12 @@ def test_impure_or_unowned_pycache_triggers_unmanaged_and_preserves_tree(tmp_pat
         pyc = _compile_local_pyc(pkg / "lib/counter_model/adapter.py")
         target = pyc.parent / "foreign.cpython-312.pyc"
         target.write_bytes(b"unowned pyc bytes")
+        assert pyc.is_file() and target.is_file()
+        forbidden_paths.update({pyc, target})
+    elif kind == "arbitrary-tag-pyc-in-pycache":
+        pyc = _compile_local_pyc(pkg / "lib/counter_model/adapter.py")
+        target = pyc.parent / "adapter.backup.pyc"
+        target.write_bytes(b"user backup text with pyc suffix\n")
         assert pyc.is_file() and target.is_file()
         forbidden_paths.update({pyc, target})
     elif kind == "bare-pyc-in-pycache":
@@ -694,7 +701,30 @@ def test_impure_or_unowned_pycache_triggers_unmanaged_and_preserves_tree(tmp_pat
 
     observed = inspect(case.adapter(), case.request())
     assert observed.exit_code == 1 and observed.after.state == State.UNMANAGED
+
+    # Commit a newer owned-member revision so refresh() exercises publication
+    # refusal over an actively stale package, not only a same-revision check.
+    (case.source / "topic/lib/counter_model/adapter.py").write_text("NAME = 'v2'\n")
+    case.commit()
     result = refresh(case.adapter(), case.request())
     assert result.exit_code == 1 and result.after.state == State.UNMANAGED
     assert tree_snapshot(case.root / "a") == before_tree
     assert tree_snapshot(symlink_target) == before_protected
+
+
+def test_orphan_with_arbitrary_tag_pyc_is_preserved_unmanaged(tmp_path):
+    case = _python_package_case(tmp_path / "fixture", second_package=True)
+    assert refresh(case.adapter(), case.request()).exit_code == 0
+    orphan = case.root / "a/skills/old"
+    valid_pyc = _compile_local_pyc(orphan / "lib/mod.py")
+    backup = valid_pyc.parent / "mod.backup.pyc"
+    backup.write_bytes(b"user backup file\n")
+    assert valid_pyc.is_file() and backup.is_file()
+    before_orphan = tree_snapshot(orphan)
+
+    shutil.rmtree(case.source / "old")
+    case.rows = case.rows[:1]
+    case.commit()
+    result = refresh(case.adapter(), case.request())
+    assert result.exit_code == 1 and result.after.state == State.UNMANAGED
+    assert tree_snapshot(orphan) == before_orphan
