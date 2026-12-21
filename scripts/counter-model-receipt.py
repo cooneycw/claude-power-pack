@@ -220,10 +220,11 @@ _READ_DIAGNOSTIC = re.compile(
     r"(?:"
     rf'{_GIT_DIAGNOSTIC}open\("(?P<git_path>.+)"\)'
     r"|(?:(?:cat|ls|grep|rg|sed|awk|head|tail|nl|wc|find|stat|sort|cut|less): "
-    r"(?:(?:(?:fatal: )?cannot open file|cannot (?:open directory|access|open|statx?|read:)"
+    r"(?:(?:(?:fatal: )?cannot open file|cannot (?:open directory|access|open|statx?|read symbolic link|read:)"
     r"|can't read|failed to open) )?"
-    r"|(?:/[^: ]*/)?(?:ba|da|z)?sh: (?:(?:line )?\d+: )?(?:cannot open )?"
-    rf"|{_GIT_DIAGNOSTIC}(?:(?:failed|unable) to (?:read|access|open|stat)|could not open directory|cannot open|open) )"
+    r"|(?:/[^: ]*/)?(?:ba|da|z)?sh: (?:(?:line )?\d+: )?(?:cannot open |cd: )?"
+    rf"|{_GIT_DIAGNOSTIC}(?:(?:failed|unable) to (?:read|access|open|stat)"
+    r"|could not open directory|cannot open(?: or read)?|open) )"
     r"(?P<path>.+?)(?: for reading)?"
     rf"): {_DENIED}(?: \(os error \d+\))?"
     rf"|PermissionError: \[Errno (?:1|13)\] {_DENIED}: (?P<python_path>.+)",
@@ -1424,12 +1425,20 @@ def _checkout_read_denial(line: str, root: Path) -> bool:
     if not match:
         return False
     target = match["git_path"] or match["path"] or match["python_path"]
+    # Unknown utility wording can precede an absolute operand. Attribute the
+    # operand itself, including its closing quote, before testing ownership.
+    operand = re.search(r"""\s(['"`]?)(/.*)""", target)
+    if not target.startswith(("/", "'", '"', "`")):
+        if operand:
+            target = operand[1] + operand[2]
+        elif ": " in target:
+            # Recognize explicit relative operands after an unknown prefix.
+            # Do not anchor diagnostic wording itself in the checkout.
+            candidate = target.rsplit(": ", 1)[1]
+            if candidate.startswith(("./", "../", "'", '"', "`")):
+                target = candidate
     if (target[0], target[-1]) in (("'", "'"), ('"', '"'), ("`", "'")):
         target = target[1:-1]
-    elif not target.startswith("/") and re.search(r"""\s['"`]?/""", target):
-        # An unfamiliar tool prefix before an absolute operand is not a
-        # relative filename. Do not silently anchor that prose in the repo.
-        return False
     # Lexical ownership: the named entry may be unreadable or a symlink.
     # Do not probe the filesystem using paths printed by the reviewer.
     return bool(target) and Path(os.path.abspath(target)).is_relative_to(root)

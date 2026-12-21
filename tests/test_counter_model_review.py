@@ -3203,6 +3203,7 @@ def test_a_denial_inside_a_command_that_exits_zero_still_downgrades(  # binary-g
     ("cat /outside/secret; echo done", "cat: /outside/secret: Permission denied\ndone\n"),
     ("sort /outside/secret; echo done", "sort: unknown read error: '/outside/secret': Permission denied\ndone\n"),
     ("cat ../secret; echo done", "cat: ../secret: Permission denied\ndone\n"),
+    ("sort ../secret; echo done", "sort: unknown read error: ../secret: Permission denied\ndone\n"),
 ])
 def test_content_and_external_probes_keep_full(  # binary-guard: allow unscoped
     tmp_path: Path, command: str, output: str,
@@ -3222,6 +3223,10 @@ def test_content_and_external_probes_keep_full(  # binary-guard: allow unscoped
     "awk: fatal: cannot open file `{path}' for reading: Permission denied",
     "stat: cannot statx '{path}': Permission denied",
     "sort: cannot read: {path}: Permission denied",
+    "bash: line 1: cd: {path}: Permission denied",
+    "ls: cannot read symbolic link '{path}': Permission denied",
+    "error: cannot open or read '{path}': Permission denied",
+    "sort: unknown read error: '{path}': Permission denied",
     "cat: {path}: Permission denied",
     "bash: line 1: {path}: Operation not permitted",
     "sed: can't read {path}: Permission denied",
@@ -3236,6 +3241,38 @@ def test_denied_read_checks_checkout_boundary(tmp_path: Path, monkeypatch, diagn
     for directory, expected in [(root, "unverified"), (tmp_path / "checkout-other", "full")]:
         item = _cmd(0, diagnostic.format(path=directory / "a file") + "\ndone\n")
         assert CM.measured_review_labels("full", "blocked", json.dumps(item))["scope"] == expected
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash")
+@pytest.mark.parametrize("operand,expected", [
+    ("absolute-inside", "unverified"), ("relative-inside", "unverified"),
+    ("absolute-outside", "full"), ("relative-outside", "full"),
+])
+def test_real_bash_cd_refusal(tmp_path: Path, monkeypatch, operand: str, expected: str) -> None:
+    root = tmp_path / "checkout"
+    root.mkdir()
+    monkeypatch.chdir(root)
+    inside = operand.endswith("-inside")
+    target = (root if inside else tmp_path) / "no access"
+    target.mkdir(mode=0)
+    path = str(target) if operand.startswith("absolute") else os.path.relpath(target, root)
+    try:
+        if os.access(target, os.X_OK):
+            pytest.skip("this user can traverse mode 000")
+        assert not os.access(target, os.X_OK)
+        result = subprocess.run(
+            ["bash", "-c", 'cd "$1"; echo done', "bash", path],
+            env={**os.environ, "LC_ALL": "C"}, text=True,
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+        )
+    finally:
+        target.chmod(0o700)
+    assert result.returncode == 0 and "Permission denied" in result.stdout and "done" in result.stdout
+    item = _cmd(result.returncode, result.stdout)
+    item["item"].update(command='bash -c \'cd "$1"; echo done\' bash', status="completed")
+    proc, receipt = _scoped_write(tmp_path, [item])
+    assert proc.returncode == CM.EXIT_OK, proc.stderr
+    assert receipt["scope"] == CM.measured_review_labels("full", "blocked", json.dumps(item))["scope"] == expected
 
 
 @requires_git
