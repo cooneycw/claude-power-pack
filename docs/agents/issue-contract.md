@@ -148,7 +148,38 @@ skips the documented lock is not (c).
 A reproducible correctness, security or data-loss defect under normal supported
 inputs is always reported and never excluded.
 
+**Kind ceiling (#2167).** `plan-bookkeeping`, `simplification` and
+`test-adequacy` are at most MEDIUM. Judge the evidence first. If a finding
+shows a reproducible production defect with 0 abnormal preconditions in
+supported use, grade that defect even if reported as a missing test. The
+ceiling never applies to correctness, security or data-loss defects.
+From Pass 2 onward, defer capped findings without another fix-and-review
+cycle. A demonstrated regression goes through the defect rubric above.
+
+**Reversal (ADR 0009).** If post-merge `Origin:` records or the review yield
+report trace at least two production regressions in one month to
+`test-adequacy` findings downgraded under this rule, remove only
+`test-adequacy` from the ceiling.
+
 ### Triage
+
+- **Contested CRITICAL/HIGH from Pass 2 onward.** If a reviewer-rated
+  CRITICAL/HIGH appears to involve 2 or more abnormal preconditions, a
+  standing exclusion or the kind ceiling, get one read-only second
+  counter-model opinion before any edit or fix request. Batch disputed
+  findings from that pass in one independent `/claude:ask`, `/codex:ask` or
+  `/agy:ask`. Choose a model independent of the implementer and original
+  reviewer. Give it the reviewed commit, findings, supported inputs and
+  evidence. Ask whether to uphold, downgrade or reject each
+  rating under this rubric. If unavailable or inconclusive, ask the approver
+  before editing.
+  - Record the original rating, opinion, disposition and reason in the PR.
+    An upheld CRITICAL/HIGH still blocks. For downgrades, apply the stop
+    and deferral rules at the revised severity. Leave the reviewed HEAD
+    intact for rejected or deferred findings.
+  - The referee decides the dispute only. This consultation is outside
+    the review pass count and cannot bind a receipt. After a fix, review
+    the new final head at full scope.
 
 - **Rejected (self-service).** A finding is rejected when it falls under a
   standing exclusion or needs 2 or more abnormal preconditions. It gets a
@@ -200,7 +231,8 @@ inputs is always reported and never excluded.
 
 - **LOW** findings mint no GitHub artifact.
 - An **out-of-scope MEDIUM** goes to the repository's Nit Store, never to
-  `gh issue create`.
+  `gh issue create` during review. Apply proportional prevention at
+  monthly rollover per `docs/agents/nit-store-rollover.md` in the CPP checkout.
 - A **HIGH**, or an explicit PR narrowing, that needs a follow-up issue gets
   at most ONE issue per file or subsystem, bundling every item that touches
   it.

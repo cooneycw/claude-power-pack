@@ -911,6 +911,10 @@ def test_generated_flow_auto_renders_agy_capabilities_scope_and_eli5_lookup_and_
     search_web and docker version probe, show agy, reconciled charter scope, and flow-eli5 Option B lookup."""
     built_pkgs = {p.name: p.members["SKILL.md"].content.decode("utf-8") for p in build(head()).packages}
     auto_skill = built_pkgs["flow-auto"]
+    triage = auto_skill.split("COUNTER_MODEL_REVIEW: findings", 1)[1].split("accepted fixes follow Step 4", 1)[0]
+    assert "From Pass 2, get one read-only referee opinion on contested CRITICAL/HIGH before editing" in (
+        " ".join(triage.split())
+    )
     assert "Antigravity (AGY) session (#2109 extends Option B runtime support" in auto_skill
     assert "WebFetch / WebSearch are available for live sources" not in auto_skill
     assert "AGY native `search_web` is available for live sources (measured in `agy 1.5.30`, #2057)" in auto_skill
