@@ -1,0 +1,15 @@
+{
+  "branch": "issue-1877-fix-prs-record-origin-missed-because-at-a-capture",
+  "head": "e125666b23af01b9ceaa455bf213202b4b79e295",
+  "implementer": "codex/gpt-6.3-astra",
+  "implementer_evidence": {
+    "rollout": "2026/12/20/rollout-2026-12-20T11-50-16-01a2945c-7489-7a50-865e-34133904383f.jsonl",
+    "thread_id": "01a2945c-7489-7a50-865e-34133904383f"
+  },
+  "issue": "1877",
+  "recorded_at": "2026-12-21T01:54:27Z",
+  "reviewer": null,
+  "schema": 1,
+  "skip_reason": "reviewer-unavailable",
+  "status": "skipped"
+}
