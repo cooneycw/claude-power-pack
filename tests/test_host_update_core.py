@@ -568,12 +568,17 @@ def test_pure_pycache_for_owned_python_modules_tolerated_and_cleaned_on_refresh(
     "sibling-file",
     "extra-file-in-pycache",
     "unowned-module-pyc",
+    "bare-pyc-in-pycache",
+    "invalid-opt-pyc-in-pycache",
+    "pyc-bak-in-pycache",
     "pyc-outside-pycache",
     "subdir-in-pycache",
+    "empty-subdir-in-pycache",
     "pycache-without-owned-py",
     "empty-pycache-without-owned-py",
     "symlink-pyc-in-pycache",
     "symlink-pycache-dir",
+    "symlink-pycache-dir-valid-pyc",
 ])
 def test_impure_or_unowned_pycache_triggers_unmanaged_and_preserves_tree(tmp_path, monkeypatch, kind):
     case = _python_package_case(tmp_path / "fixture")
@@ -583,6 +588,7 @@ def test_impure_or_unowned_pycache_triggers_unmanaged_and_preserves_tree(tmp_pat
     protected.mkdir()
     sentinel = protected / "secret.txt"
     sentinel.write_bytes(b"must stay untouched\n")
+    symlink_target = protected
 
     forbidden_paths: set[Path] = {sentinel}
     if kind == "sibling-file":
@@ -602,6 +608,24 @@ def test_impure_or_unowned_pycache_triggers_unmanaged_and_preserves_tree(tmp_pat
         target.write_bytes(b"unowned pyc bytes")
         assert pyc.is_file() and target.is_file()
         forbidden_paths.update({pyc, target})
+    elif kind == "bare-pyc-in-pycache":
+        pyc = _compile_local_pyc(pkg / "lib/counter_model/adapter.py")
+        target = pyc.parent / "adapter.pyc"
+        target.write_bytes(b"untagged pyc bytes")
+        assert pyc.is_file() and target.is_file()
+        forbidden_paths.update({pyc, target})
+    elif kind == "invalid-opt-pyc-in-pycache":
+        pyc = _compile_local_pyc(pkg / "lib/counter_model/adapter.py")
+        target = pyc.parent / "adapter.cpython-312.opt-x.pyc"
+        target.write_bytes(b"malformed opt pyc bytes")
+        assert pyc.is_file() and target.is_file()
+        forbidden_paths.update({pyc, target})
+    elif kind == "pyc-bak-in-pycache":
+        pyc = _compile_local_pyc(pkg / "lib/counter_model/adapter.py")
+        target = pyc.parent / "adapter.cpython-312.pyc.bak"
+        target.write_bytes(b"backup pyc bytes")
+        assert pyc.is_file() and target.is_file()
+        forbidden_paths.update({pyc, target})
     elif kind == "pyc-outside-pycache":
         target = pkg / "lib/counter_model/adapter.pyc"
         target.write_bytes(b"stray pyc outside pycache")
@@ -615,6 +639,12 @@ def test_impure_or_unowned_pycache_triggers_unmanaged_and_preserves_tree(tmp_pat
         target.write_bytes(b"nested pyc")
         assert pyc.is_file() and nested.is_dir() and target.is_file()
         forbidden_paths.update({pyc, target})
+    elif kind == "empty-subdir-in-pycache":
+        pyc = _compile_local_pyc(pkg / "lib/counter_model/adapter.py")
+        nested = pyc.parent / "sub"
+        nested.mkdir()
+        assert pyc.is_file() and nested.is_dir() and not list(nested.iterdir())
+        forbidden_paths.add(pyc)
     elif kind == "pycache-without-owned-py":
         cache = pkg / "references/__pycache__"
         cache.mkdir()
@@ -634,9 +664,23 @@ def test_impure_or_unowned_pycache_triggers_unmanaged_and_preserves_tree(tmp_pat
         assert link.is_symlink()
         forbidden_paths.add(link)
     elif kind == "symlink-pycache-dir":
+        # Empty target dir isolates symlink refusal from impure-filename rejection.
+        symlink_target = case.root / "protected-empty-cache"
+        symlink_target.mkdir()
         link = pkg / "lib/counter_model/__pycache__"
-        link.symlink_to(protected, target_is_directory=True)
-        assert link.is_symlink()
+        link.symlink_to(symlink_target, target_is_directory=True)
+        assert link.is_symlink() and not list(symlink_target.iterdir())
+    elif kind == "symlink-pycache-dir-valid-pyc":
+        # Target holding only a matching .pyc isolates symlink refusal from purity checks.
+        symlink_target = case.root / "protected-valid-cache"
+        symlink_target.mkdir()
+        tag = sys.implementation.cache_tag
+        valid_pyc = symlink_target / f"adapter.{tag}.pyc"
+        py_compile.compile(str(pkg / "lib/counter_model/adapter.py"), cfile=str(valid_pyc), doraise=True)
+        link = pkg / "lib/counter_model/__pycache__"
+        link.symlink_to(symlink_target, target_is_directory=True)
+        assert link.is_symlink() and valid_pyc.is_file()
+        forbidden_paths.add(valid_pyc)
 
     reader = Scope.read
 
@@ -646,11 +690,11 @@ def test_impure_or_unowned_pycache_triggers_unmanaged_and_preserves_tree(tmp_pat
 
     monkeypatch.setattr(Scope, "read", no_unowned_reads)
     before_tree = tree_snapshot(case.root / "a")
-    before_protected = tree_snapshot(protected)
+    before_protected = tree_snapshot(symlink_target)
 
     observed = inspect(case.adapter(), case.request())
     assert observed.exit_code == 1 and observed.after.state == State.UNMANAGED
     result = refresh(case.adapter(), case.request())
     assert result.exit_code == 1 and result.after.state == State.UNMANAGED
     assert tree_snapshot(case.root / "a") == before_tree
-    assert tree_snapshot(protected) == before_protected
+    assert tree_snapshot(symlink_target) == before_protected
