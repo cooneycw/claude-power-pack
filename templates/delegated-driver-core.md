@@ -843,10 +843,12 @@ diffs.
      model changes and was already wrong in 8 places at once (issue #1037)
 {{IMPLEMENTER_TRAILER}}
 
-2. **Push** the branch:
+2. **Push**:
    ```bash
    git push -u origin "$BRANCH"
    ```
+
+Follow [Fix PR capture](../../../docs/agents/closing-report-contract.md).
 
 3. **Create PR** if no PR exists:
    ```bash

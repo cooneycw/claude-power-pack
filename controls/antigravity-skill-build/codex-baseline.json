@@ -1753,11 +1753,11 @@
         420
       ],
       "candidate": [
-        "867e5d76d956c71bae41fe0fe402121f1257c38f2682c925ad5ec928445a2a2c",
+        "46eed795a8dc9854f8624156dd4fd58a96a105041e41187762ba66f8ca837bb2",
         420
       ],
-      "source_commit": "42cb31fa2497bbbdb8025e5a26683550b41fe254",
-      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, live artifact verification, and online default-ref preparation in scripts/counter-model-receipt.py and scripts/codex-review-run.sh.; issue #2146: add --pre-review mode and dangling receipt-dir symlink guard in flow-finish-gate.sh and pre-review gate in flow/auto.md #2167 - require the read-only referee before disputed late-pass fixes."
+      "source_commit": "ac237ef8a12e09658a737001b17c1abd62b8002a",
+      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, live artifact verification, and online default-ref preparation in scripts/counter-model-receipt.py and scripts/codex-review-run.sh.; issue #2146: add --pre-review mode and dangling receipt-dir symlink guard in flow-finish-gate.sh and pre-review gate in flow/auto.md Issue #1877: route PR creation through fix capture"
     },
     "flow-auto/scripts/SHA256SUMS": {
       "baseline": [
@@ -2479,11 +2479,11 @@
         420
       ],
       "candidate": [
-        "3527743d24999752c7789d63e9da1da85cd29f5d16104f71326fa9b667cb8263",
+        "4e44a7049f178cfdde0bd6e5229ae06958fdc531a0cfda962e974931f768dca8",
         420
       ],
-      "source_commit": "e66b8eea4cbdc968b99caadcf8c181640b283f7d",
-      "reason": "CPP #2117: /codex:ask stream attribution, codex-ask-relay subcommand in counter-model-receipt.py, and CLAUDE_PLUGIN_ROOT:+ fallback guards."
+      "source_commit": "3a1718751573ca2ad4654a6c1e818f4398361f72",
+      "reason": "CPP #2117: /codex:ask stream attribution, codex-ask-relay subcommand in counter-model-receipt.py, and CLAUDE_PLUGIN_ROOT:+ fallback guards. Issue #1877: route PR creation through fix capture"
     },
     "flow-finish/scripts/SHA256SUMS": {
       "baseline": [
@@ -2637,18 +2637,6 @@
       ],
       "source_commit": "2ad81ca8b263098a33aff472dd26cd3a1315d6cb",
       "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
-    },
-    "flow-merge/reference.md": {
-      "baseline": [
-        "6d8e966aa763461a31acfc554cc81346279fcb1201e00380b94171a5ee56b2cb",
-        420
-      ],
-      "candidate": [
-        "5d32546179aca185c9c986e0800b330a17f7749471e965f02f99b772ca321387",
-        420
-      ],
-      "source_commit": "9decd7f720358cc8397e242421795d9d214b7917",
-      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, live artifact verification, and online default-ref preparation in scripts/counter-model-receipt.py and scripts/codex-review-run.sh."
     },
     "flow-merge/scripts/SHA256SUMS": {
       "baseline": [
@@ -3387,6 +3375,78 @@
       ],
       "source_commit": "0a67995ac169a9cc021f4dfee4c1a59b90dab8c9",
       "reason": "#1946 PR1 corrects public security/secrets capability and storage claims, including plaintext local storage and AWS-first auto selection. Claims-only input evolution; all runtime examples, historical members, pinned generator and parser are unchanged."
+    },
+    "flow-merge/reference.md": {
+      "baseline": [
+        "6d8e966aa763461a31acfc554cc81346279fcb1201e00380b94171a5ee56b2cb",
+        420
+      ],
+      "candidate": [
+        "5d32546179aca185c9c986e0800b330a17f7749471e965f02f99b772ca321387",
+        420
+      ],
+      "source_commit": "9decd7f720358cc8397e242421795d9d214b7917",
+      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, live artifact verification, and online default-ref preparation in scripts/counter-model-receipt.py and scripts/codex-review-run.sh."
+    },
+    "flow-auto/docs/agents/closing-report-contract.md": {
+      "baseline": [
+        "7455eec24314561935d90455a266f8eccb6a9bb6e5516461081ab3b2586edf3f",
+        420
+      ],
+      "candidate": [
+        "e37fb93954bf2130a0b9760b95a35fabf37579c00a7b89fabf3c4dca32032d8b",
+        420
+      ],
+      "source_commit": "3a1718751573ca2ad4654a6c1e818f4398361f72",
+      "reason": "Issue #1877: bundle the shared fix PR capture procedure"
+    },
+    "flow-eli5/docs/agents/closing-report-contract.md": {
+      "baseline": [
+        "7455eec24314561935d90455a266f8eccb6a9bb6e5516461081ab3b2586edf3f",
+        420
+      ],
+      "candidate": [
+        "e37fb93954bf2130a0b9760b95a35fabf37579c00a7b89fabf3c4dca32032d8b",
+        420
+      ],
+      "source_commit": "3a1718751573ca2ad4654a6c1e818f4398361f72",
+      "reason": "Issue #1877: bundle the shared fix PR capture procedure"
+    },
+    "flow-finish/docs/agents/closing-report-contract.md": {
+      "baseline": [
+        "7455eec24314561935d90455a266f8eccb6a9bb6e5516461081ab3b2586edf3f",
+        420
+      ],
+      "candidate": [
+        "e37fb93954bf2130a0b9760b95a35fabf37579c00a7b89fabf3c4dca32032d8b",
+        420
+      ],
+      "source_commit": "3a1718751573ca2ad4654a6c1e818f4398361f72",
+      "reason": "Issue #1877: bundle the shared fix PR capture procedure"
+    },
+    "flow-merge/docs/agents/closing-report-contract.md": {
+      "baseline": [
+        "7455eec24314561935d90455a266f8eccb6a9bb6e5516461081ab3b2586edf3f",
+        420
+      ],
+      "candidate": [
+        "e37fb93954bf2130a0b9760b95a35fabf37579c00a7b89fabf3c4dca32032d8b",
+        420
+      ],
+      "source_commit": "3a1718751573ca2ad4654a6c1e818f4398361f72",
+      "reason": "Issue #1877: bundle the shared fix PR capture procedure"
+    },
+    "monthly-create/docs/agents/closing-report-contract.md": {
+      "baseline": [
+        "7455eec24314561935d90455a266f8eccb6a9bb6e5516461081ab3b2586edf3f",
+        420
+      ],
+      "candidate": [
+        "e37fb93954bf2130a0b9760b95a35fabf37579c00a7b89fabf3c4dca32032d8b",
+        420
+      ],
+      "source_commit": "3a1718751573ca2ad4654a6c1e818f4398361f72",
+      "reason": "Issue #1877: bundle the shared fix PR capture procedure"
     }
   }
 }
