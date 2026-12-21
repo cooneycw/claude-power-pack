@@ -1005,16 +1005,20 @@ Review the diff line by line, not just structurally.
 Step 5.1 implementation checkpoint and **BEFORE** running the standalone
 `git rev-parse HEAD` probe, inspecting the diff, or writing `## Findings`,
 capture the before-review tree observation outside the checkout in its own
-command (repeat both before- and after-review observations after any fix
-commit):
+command (after any fix commit, remove the superseded `REVIEW_STATE_DIR` and
+repeat both before- and after-review observations):
 
 ```bash
 set -euo pipefail
 CM_RECEIPT=~/.claude/scripts/counter-model-receipt.py
 [ -f "$CM_RECEIPT" ] || CM_RECEIPT="${CLAUDE_PLUGIN_ROOT:+$CLAUDE_PLUGIN_ROOT/scripts/counter-model-receipt.py}"
 for _cm_comp in docs docs/measurements docs/measurements/counter-model; do
-    if [ -L "$_cm_comp" ] || { [ -e "$_cm_comp" ] && [ ! -d "$_cm_comp" ]; } || { [ -d "$_cm_comp" ] && [ ! -x "$_cm_comp" ]; }; then
-        echo "ERROR: unsafe receipt directory component: $_cm_comp" >&2
+    if [ -L "$_cm_comp" ]; then
+        echo "ERROR: unsafe symlink at receipt directory component: $_cm_comp" >&2
+        exit 1
+    fi
+    if [ -d "$_cm_comp" ] && [ ! -x "$_cm_comp" ]; then
+        echo "ERROR: unsearchable receipt directory component: $_cm_comp" >&2
         exit 1
     fi
 done
@@ -1023,7 +1027,19 @@ if [ -d docs/measurements/counter-model ]; then
         echo "ERROR: counter-model-receipt.py missing in enrolled repo" >&2
         exit 1
     fi
-    REVIEW_STATE_DIR="$(mktemp -d "${TMPDIR:-/tmp}/gemma-review-XXXXXX")"
+    _cm_repo_real="$(cd "$(git rev-parse --show-toplevel)" && pwd -P)"
+    _cm_tmp_parent="${TMPDIR:-/tmp}"
+    _cm_tmp_real="$(cd "$_cm_tmp_parent" 2>/dev/null && pwd -P)" || {
+        echo "ERROR: TMPDIR does not resolve to an existing directory" >&2
+        exit 1
+    }
+    case "$_cm_tmp_real/" in
+        "$_cm_repo_real/"*)
+            echo "ERROR: TMPDIR resolves inside the checkout; set TMPDIR outside the repository" >&2
+            exit 1
+            ;;
+    esac
+    REVIEW_STATE_DIR="$(mktemp -d "${_cm_tmp_real%/}/gemma-review-XXXXXX")"
     python3 "$CM_RECEIPT" review-tree --output "${REVIEW_STATE_DIR}/review-before.json"
     printf 'REVIEW_STATE_DIR=%s\n' "$REVIEW_STATE_DIR"
 fi
@@ -1149,27 +1165,61 @@ after triage and the receipt-binding final pass (full scope, final head):
    from this session's transcript. It refuses rather than guesses on mismatched
    stream, record, or schema. Never record as a skip or `/codex:code_review` run.
    Only in an enrolled repository. Carry forward `ISSUE_NUM`, `GEMMA_OUTPUT`,
-   and `REVIEW_STATE_DIR` (from the pre-review capture above):
+   `PASSES` (explicit cumulative review pass count), and `REVIEW_STATE_DIR`
+   (from the pre-review capture above):
 
    ```bash
    set -euo pipefail
    CM_RECEIPT=~/.claude/scripts/counter-model-receipt.py
    [ -f "$CM_RECEIPT" ] || CM_RECEIPT="${CLAUDE_PLUGIN_ROOT:+$CLAUDE_PLUGIN_ROOT/scripts/counter-model-receipt.py}"
    for _cm_comp in docs docs/measurements docs/measurements/counter-model; do
-       if [ -L "$_cm_comp" ] || { [ -e "$_cm_comp" ] && [ ! -d "$_cm_comp" ]; } || { [ -d "$_cm_comp" ] && [ ! -x "$_cm_comp" ]; }; then
-           echo "ERROR: unsafe receipt directory component: $_cm_comp" >&2
+       if [ -L "$_cm_comp" ]; then
+           echo "ERROR: unsafe symlink at receipt directory component: $_cm_comp" >&2
+           exit 1
+       fi
+       if [ -d "$_cm_comp" ] && [ ! -x "$_cm_comp" ]; then
+           echo "ERROR: unsearchable receipt directory component: $_cm_comp" >&2
            exit 1
        fi
    done
-   if [ -d docs/measurements/counter-model ]; then
+   if [ -d docs/measurements/counter-model ] || [ -n "${REVIEW_STATE_DIR:-}" ]; then
+       if [ ! -d docs/measurements/counter-model ]; then
+           echo "ERROR: docs/measurements/counter-model disappeared after pre-review capture" >&2
+           exit 1
+       fi
        if [ -z "$CM_RECEIPT" ] || [ ! -f "$CM_RECEIPT" ]; then
            echo "ERROR: counter-model-receipt.py missing in enrolled repo" >&2
            exit 1
        fi
+       : "${PASSES:?set PASSES to the cumulative review pass count}"
+       case "$PASSES" in
+           ''|*[!0-9]*|0)
+               echo "ERROR: PASSES must be a positive integer" >&2
+               exit 1
+               ;;
+       esac
        if [ -z "${REVIEW_STATE_DIR:-}" ] || [ -L "$REVIEW_STATE_DIR" ] || [ ! -d "$REVIEW_STATE_DIR" ] || [ ! -O "$REVIEW_STATE_DIR" ]; then
            echo "ERROR: missing or unsafe REVIEW_STATE_DIR from pre-review capture" >&2
            exit 1
        fi
+       _cm_repo_real="$(cd "$(git rev-parse --show-toplevel)" && pwd -P)"
+       _cm_state_real="$(cd "$REVIEW_STATE_DIR" 2>/dev/null && pwd -P)" || {
+           echo "ERROR: REVIEW_STATE_DIR cannot be resolved" >&2
+           exit 1
+       }
+       case "$_cm_state_real/" in
+           "$_cm_repo_real/"*)
+               echo "ERROR: REVIEW_STATE_DIR resolves inside the checkout" >&2
+               exit 1
+               ;;
+       esac
+       for _cm_entry in docs/measurements/counter-model/*.json docs/measurements/counter-model/.*.json; do
+           [ -e "$_cm_entry" ] || [ -L "$_cm_entry" ] || continue
+           if [ -L "$_cm_entry" ] || [ ! -f "$_cm_entry" ]; then
+               echo "ERROR: unsafe receipt entry: $_cm_entry" >&2
+               exit 1
+           fi
+       done
        REVIEW_TREE_BEFORE="${REVIEW_STATE_DIR}/review-before.json"
        REVIEW_TREE_OBS="${REVIEW_STATE_DIR}/review-tree.json"
        WRITE_OUT="${REVIEW_STATE_DIR}/write-receipt.out"
@@ -1211,6 +1261,8 @@ after triage and the receipt-binding final pass (full scope, final head):
        python3 "$CM_RECEIPT" validate --file "$NEW_RECEIPT" --required
        python3 "$CM_RECEIPT" validate --dir docs/measurements/counter-model
        git add -- "$NEW_RECEIPT"
+       rm -f -- "$REVIEW_TREE_BEFORE" "$REVIEW_TREE_OBS" "$WRITE_OUT"
+       rmdir -- "$REVIEW_STATE_DIR" 2>/dev/null || true
    fi
    ```
 
