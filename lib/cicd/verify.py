@@ -16,13 +16,17 @@ subprocess, matching health.py). Baseline snapshots persist to
 
 from __future__ import annotations
 
+import errno
 import json
+import os
 import shutil
+import stat
 import subprocess
 import time
+import uuid
 from dataclasses import dataclass, field
 from enum import Enum
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any, Optional
 
 from .config import CICDConfig, DeployVerificationConfig, ReleaseProbeConfig
@@ -276,10 +280,126 @@ def capture_snapshot(
     )
 
 
-def _baseline_path(config: Optional[CICDConfig], project_root: Optional[str]) -> Path:
-    root = Path(project_root) if project_root else Path(".")
+def _resolve_baseline_location(
+    config: Optional[CICDConfig],
+    project_root: Optional[str],
+) -> tuple[Path, tuple[str, ...], str]:
+    """Validate and split baseline_file into (canonical_root, parent_parts, leaf_name).
+
+    Enforces lexical and canonical containment within project_root: rejects
+    empty, NUL-bearing, backslash, trailing-slash, absolute, parent-traversing
+    ('..'), and root-targeting baseline_file values.
+    """
+    root = (Path(project_root) if project_root else Path(".")).resolve()
     vconf = config.health.deploy_verification if config else DeployVerificationConfig()
-    return root / vconf.baseline_file
+    raw = vconf.baseline_file
+
+    if not isinstance(raw, str) or not raw.strip():
+        raise ValueError("baseline_file must be a non-empty relative path inside project_root")
+    if "\0" in raw or "\\" in raw:
+        raise ValueError(f"baseline_file contains disallowed path characters (got {raw!r})")
+    if raw.endswith("/"):
+        raise ValueError(f"baseline_file must name a file, not a directory (got {raw!r})")
+    if raw.startswith("/") or os.path.isabs(raw) or Path(raw).is_absolute():
+        raise ValueError(f"baseline_file must be a relative path inside project_root (got {raw!r})")
+
+    rel = PurePosixPath(raw)
+    if ".." in rel.parts:
+        raise ValueError(f"baseline_file must not traverse parent directories (got {raw!r})")
+
+    parts = [part for part in rel.parts if part not in ("", ".")]
+    if not parts:
+        raise ValueError(f"baseline_file must name a file inside project_root (got {raw!r})")
+
+    candidate = root.joinpath(*parts)
+    if not candidate.is_relative_to(root) or candidate == root:
+        raise ValueError(f"baseline_file escapes project_root (got {raw!r})")
+
+    return root, tuple(parts[:-1]), parts[-1]
+
+
+def _open_parent_dir(
+    root: Path,
+    parent_parts: tuple[str, ...],
+    *,
+    create: bool,
+) -> Optional[int]:
+    """Open baseline parent directory relative to canonical root without following symlinks."""
+    dir_flags = os.O_RDONLY | os.O_DIRECTORY
+    nofollow_dir_flags = dir_flags | getattr(os, "O_NOFOLLOW", 0)
+
+    try:
+        cur_fd: Optional[int] = os.open(root, dir_flags)
+    except FileNotFoundError:
+        if not create:
+            return None
+        raise ValueError(f"project_root does not exist: {root}") from None
+    except OSError as exc:
+        if not create and exc.errno == errno.ENOTDIR:
+            return None
+        raise ValueError(
+            f"cannot open project_root {root}: {exc.strerror or type(exc).__name__}"
+        ) from exc
+
+    try:
+        for part in parent_parts:
+            assert cur_fd is not None
+            try:
+                next_fd = os.open(part, nofollow_dir_flags, dir_fd=cur_fd)
+            except FileNotFoundError:
+                if not create:
+                    os.close(cur_fd)
+                    cur_fd = None
+                    return None
+                try:
+                    os.mkdir(part, 0o777, dir_fd=cur_fd)
+                except FileExistsError:
+                    pass
+                try:
+                    next_fd = os.open(part, nofollow_dir_flags, dir_fd=cur_fd)
+                except OSError as exc:
+                    if exc.errno in (errno.ELOOP, errno.ENOTDIR, errno.EMLINK):
+                        raise ValueError(
+                            f"baseline_file parent component {part!r} is a symlink or not a directory; "
+                            "refusing to traverse"
+                        ) from exc
+                    raise
+            except OSError as exc:
+                if exc.errno in (errno.ELOOP, errno.ENOTDIR, errno.EMLINK):
+                    raise ValueError(
+                        f"baseline_file parent component {part!r} is a symlink or not a directory; "
+                        "refusing to traverse"
+                    ) from exc
+                raise
+            prev_fd = cur_fd
+            cur_fd = next_fd
+            os.close(prev_fd)
+        return cur_fd
+    except BaseException:
+        if cur_fd is not None:
+            os.close(cur_fd)
+        raise
+
+
+def _reject_unsafe_leaf(dir_fd: int, leaf_name: str) -> None:
+    """Refuse existing symlinks or non-regular files at the baseline target."""
+    try:
+        info = os.stat(leaf_name, dir_fd=dir_fd, follow_symlinks=False)
+    except FileNotFoundError:
+        return
+    if stat.S_ISLNK(info.st_mode):
+        raise ValueError(
+            f"baseline_file target {leaf_name!r} is a symlink; refusing to follow or replace it"
+        )
+    if not stat.S_ISREG(info.st_mode):
+        raise ValueError(
+            f"baseline_file target {leaf_name!r} is not a regular file; refusing to use it"
+        )
+
+
+def _baseline_path(config: Optional[CICDConfig], project_root: Optional[str]) -> Path:
+    root, parent_parts, leaf_name = _resolve_baseline_location(config, project_root)
+    return root.joinpath(*parent_parts, leaf_name)
 
 
 def save_baseline(
@@ -287,24 +407,104 @@ def save_baseline(
     config: Optional[CICDConfig] = None,
     project_root: Optional[str] = None,
 ) -> Path:
-    """Persist a snapshot as the pre-deploy baseline."""
-    path = _baseline_path(config, project_root)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(snapshot.to_dict(), indent=2))
-    return path
+    """Persist a snapshot as the pre-deploy baseline inside project_root."""
+    root, parent_parts, leaf_name = _resolve_baseline_location(config, project_root)
+    dir_fd = _open_parent_dir(root, parent_parts, create=True)
+    assert dir_fd is not None
+    tmp_name: Optional[str] = None
+    try:
+        _reject_unsafe_leaf(dir_fd, leaf_name)
+        payload = json.dumps(snapshot.to_dict(), indent=2).encode("utf-8")
+        tmp_name = f".{leaf_name}.tmp-{uuid.uuid4().hex}"
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+        fd = os.open(tmp_name, flags, 0o600, dir_fd=dir_fd)
+        try:
+            view = memoryview(payload)
+            written = 0
+            while written < len(view):
+                written += os.write(fd, view[written:])
+            os.fchmod(fd, 0o600)
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+        _reject_unsafe_leaf(dir_fd, leaf_name)
+        os.replace(tmp_name, leaf_name, src_dir_fd=dir_fd, dst_dir_fd=dir_fd)
+        tmp_name = None
+        try:
+            os.fsync(dir_fd)
+        except OSError:
+            pass
+    except BaseException:
+        if tmp_name is not None:
+            try:
+                os.unlink(tmp_name, dir_fd=dir_fd)
+            except OSError:
+                pass
+        raise
+    finally:
+        os.close(dir_fd)
+    return root.joinpath(*parent_parts, leaf_name)
 
 
 def load_baseline(
     config: Optional[CICDConfig] = None,
     project_root: Optional[str] = None,
 ) -> Optional[VerificationSnapshot]:
-    """Load the pre-deploy baseline, or None if absent/unreadable (fail-open)."""
-    path = _baseline_path(config, project_root)
-    if not path.exists():
+    """Load the pre-deploy baseline from inside project_root.
+
+    Raises ValueError when baseline_file escapes project_root, traverses a
+    symlink, or targets a symlink or non-regular file. Returns None when a
+    valid in-repo baseline file is absent or contains corrupt JSON (fail-open).
+    """
+    # Security validation runs strictly outside the fail-open parse block so
+    # containment, symlink, and non-regular refusals always raise ValueError.
+    root, parent_parts, leaf_name = _resolve_baseline_location(config, project_root)
+    dir_fd = _open_parent_dir(root, parent_parts, create=False)
+    if dir_fd is None:
         return None
+    read_flags = (
+        os.O_RDONLY
+        | getattr(os, "O_NOFOLLOW", 0)
+        | getattr(os, "O_NONBLOCK", 0)
+    )
     try:
-        return VerificationSnapshot.from_dict(json.loads(path.read_text()))
-    except (json.JSONDecodeError, KeyError, TypeError, ValueError, OSError):
+        try:
+            fd = os.open(leaf_name, read_flags, dir_fd=dir_fd)
+        except FileNotFoundError:
+            return None
+        except OSError as exc:
+            if exc.errno in (errno.ELOOP, errno.EMLINK):
+                raise ValueError(
+                    f"baseline_file target {leaf_name!r} is a symlink; refusing to follow it"
+                ) from exc
+            if exc.errno in (errno.EISDIR, errno.ENXIO):
+                raise ValueError(
+                    f"baseline_file target {leaf_name!r} is not a regular file; refusing to read it"
+                ) from exc
+            return None
+        try:
+            info = os.fstat(fd)
+            if not stat.S_ISREG(info.st_mode):
+                raise ValueError(
+                    f"baseline_file target {leaf_name!r} is not a regular file; refusing to read it"
+                )
+            chunks: list[bytes] = []
+            while True:
+                chunk = os.read(fd, 65536)
+                if not chunk:
+                    break
+                chunks.append(chunk)
+            raw_bytes = b"".join(chunks)
+        except OSError:
+            return None
+        finally:
+            os.close(fd)
+    finally:
+        os.close(dir_fd)
+
+    try:
+        return VerificationSnapshot.from_dict(json.loads(raw_bytes.decode("utf-8")))
+    except (UnicodeDecodeError, json.JSONDecodeError, KeyError, TypeError, ValueError):
         return None
 
 
