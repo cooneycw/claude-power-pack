@@ -49,7 +49,11 @@ partial-observation accounting. No receipt filename-date filter is applied.
 
 It uses `recorded_at` dates, preserving independent branches and
 implementer sessions. Cumulative snapshots are reduced to the latest only
-when branch and runtime session identity match. Repeated receipts without
+when branch and runtime session identity match. For Antigravity (`agy`),
+this identity is the implementer's nonblank `agy_conversation_id`. Different
+conversations on one branch still count independently. For example, the two
+#2136 snapshots share one conversation, so only the later snapshot contributes
+16 accepted, 26 rejected and 7 deferred findings. Repeated receipts without
 enough identity evidence are excluded from the known totals and explicitly
 reported as ambiguous/UNKNOWN. The committed real #1691 receipt pair proves
 that different branches contribute five accepted findings and three passes,
