@@ -33,7 +33,7 @@ from .scope import Scope, parts, slug
 _SHA = re.compile(r"[0-9a-f]{64}\Z")
 _COMMIT = re.compile(r"[0-9a-f]{40}\Z")
 _PYC_SUFFIX = re.compile(
-    r"\.(?:cpython-[0-9]{2,4}[a-z]?|pypy[0-9]+(?:-[A-Za-z0-9]+)?)(?:\.opt-[0-9]+)?\.pyc\Z"
+    r"\.(?:cpython-[0-9]{2,4}[a-z]?|pypy-[0-9]{2,3}|pypy[0-9]{2,3}-pp[0-9]{2,3})(?:\.opt-[0-9]+)?\.pyc\Z"
 )
 _ORDER = {State.UNKNOWN: 0, State.UNMANAGED: 1, State.HAND_EDITED: 2,
           State.ABSENT: 3, State.STALE: 4, State.CURRENT: 5}

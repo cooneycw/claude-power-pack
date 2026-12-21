@@ -569,6 +569,7 @@ def test_pure_pycache_for_owned_python_modules_tolerated_and_cleaned_on_refresh(
     "extra-file-in-pycache",
     "unowned-module-pyc",
     "arbitrary-tag-pyc-in-pycache",
+    "pypy-arbitrary-suffix-in-pycache",
     "bare-pyc-in-pycache",
     "invalid-opt-pyc-in-pycache",
     "pyc-bak-in-pycache",
@@ -613,6 +614,12 @@ def test_impure_or_unowned_pycache_triggers_unmanaged_and_preserves_tree(tmp_pat
         pyc = _compile_local_pyc(pkg / "lib/counter_model/adapter.py")
         target = pyc.parent / "adapter.backup.pyc"
         target.write_bytes(b"user backup text with pyc suffix\n")
+        assert pyc.is_file() and target.is_file()
+        forbidden_paths.update({pyc, target})
+    elif kind == "pypy-arbitrary-suffix-in-pycache":
+        pyc = _compile_local_pyc(pkg / "lib/counter_model/adapter.py")
+        target = pyc.parent / "adapter.pypy3-backup.pyc"
+        target.write_bytes(b"user backup text with pypy-like suffix\n")
         assert pyc.is_file() and target.is_file()
         forbidden_paths.update({pyc, target})
     elif kind == "bare-pyc-in-pycache":
@@ -712,12 +719,13 @@ def test_impure_or_unowned_pycache_triggers_unmanaged_and_preserves_tree(tmp_pat
     assert tree_snapshot(symlink_target) == before_protected
 
 
-def test_orphan_with_arbitrary_tag_pyc_is_preserved_unmanaged(tmp_path):
+@pytest.mark.parametrize("filename", ["mod.backup.pyc", "mod.pypy3-backup.pyc"])
+def test_orphan_with_arbitrary_tag_pyc_is_preserved_unmanaged(tmp_path, filename):
     case = _python_package_case(tmp_path / "fixture", second_package=True)
     assert refresh(case.adapter(), case.request()).exit_code == 0
     orphan = case.root / "a/skills/old"
     valid_pyc = _compile_local_pyc(orphan / "lib/mod.py")
-    backup = valid_pyc.parent / "mod.backup.pyc"
+    backup = valid_pyc.parent / filename
     backup.write_bytes(b"user backup file\n")
     assert valid_pyc.is_file() and backup.is_file()
     before_orphan = tree_snapshot(orphan)
