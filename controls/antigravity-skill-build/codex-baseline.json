@@ -1660,6 +1660,18 @@
       "source_commit": "d2fbe78821c6e3ad48117668ae7c02d9de68d576",
       "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
     },
+    "flow-auto/docs/agents/closing-report-contract.md": {
+      "baseline": [
+        "7455eec24314561935d90455a266f8eccb6a9bb6e5516461081ab3b2586edf3f",
+        420
+      ],
+      "candidate": [
+        "e37fb93954bf2130a0b9760b95a35fabf37579c00a7b89fabf3c4dca32032d8b",
+        420
+      ],
+      "source_commit": "3a1718751573ca2ad4654a6c1e818f4398361f72",
+      "reason": "Issue #1877: bundle the shared fix PR capture procedure"
+    },
     "flow-auto/docs/agents/counter-model-evidence.md": {
       "baseline": [
         "2c881266ceaa037db0e2529f663f0340d3bfe326760a7f2b21c9c094394b2886",
@@ -1819,11 +1831,11 @@
         493
       ],
       "candidate": [
-        "f59c2e3b47cdd65b4ba0875af4db1f17400fbe1bbfc7c2c1955a4a894ee0fa25",
+        "2801c29acae8f36af89657231dc21202112e36f5574776ac93f51758d23f500d",
         493
       ],
-      "source_commit": "9decd7f720358cc8397e242421795d9d214b7917",
-      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, live artifact verification, and online default-ref preparation in scripts/counter-model-receipt.py and scripts/codex-review-run.sh."
+      "source_commit": "dd6dde42fcc51417c0c25f02c1b803f466fb1eee",
+      "reason": "Issue #2166: attribute shell cd and unfamiliar utility refusal operands to the checkout; paired real Bash and diagnostic boundary controls."
     },
     "flow-auto/scripts/flow-driver-capability.sh": {
       "baseline": [
@@ -2020,11 +2032,11 @@
         420
       ],
       "candidate": [
-        "037560087cb1a86338c65f15be38c56bdfb97c00d1ca507fe336b99850aa54b1",
+        "e8e76794068367b64f874d210fde72c9d82b91dfc0deecc0f1bc87f2f8f433ca",
         420
       ],
-      "source_commit": "cb0e055b4be296d22fdd89d626b9fc041451bd06",
-      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, live artifact verification, and online default-ref preparation in scripts/counter-model-receipt.py and scripts/codex-review-run.sh.; issue #2146: add --pre-review mode and dangling receipt-dir symlink guard in flow-finish-gate.sh and pre-review gate in flow/auto.md"
+      "source_commit": "dd6dde42fcc51417c0c25f02c1b803f466fb1eee",
+      "reason": "Issue #2166: attribute shell cd and unfamiliar utility refusal operands to the checkout; paired real Bash and diagnostic boundary controls."
     },
     "flow-check/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -2041,11 +2053,11 @@
         493
       ],
       "candidate": [
-        "f59c2e3b47cdd65b4ba0875af4db1f17400fbe1bbfc7c2c1955a4a894ee0fa25",
+        "2801c29acae8f36af89657231dc21202112e36f5574776ac93f51758d23f500d",
         493
       ],
-      "source_commit": "9decd7f720358cc8397e242421795d9d214b7917",
-      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, live artifact verification, and online default-ref preparation in scripts/counter-model-receipt.py and scripts/codex-review-run.sh."
+      "source_commit": "dd6dde42fcc51417c0c25f02c1b803f466fb1eee",
+      "reason": "Issue #2166: attribute shell cd and unfamiliar utility refusal operands to the checkout; paired real Bash and diagnostic boundary controls."
     },
     "flow-check/scripts/flow-finish-gate.sh": {
       "baseline": [
@@ -2275,11 +2287,11 @@
         420
       ],
       "candidate": [
-        "22e472a9e3d4433066eb92f1c71c12a98159814087ae8a218bb698ed9503fafa",
+        "da34f67cd819252e0ada2c7e4ab02914e0c589fa141f7567a19a58d3b1c3cfb7",
         420
       ],
-      "source_commit": "9decd7f720358cc8397e242421795d9d214b7917",
-      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, live artifact verification, and online default-ref preparation in scripts/counter-model-receipt.py and scripts/codex-review-run.sh."
+      "source_commit": "dd6dde42fcc51417c0c25f02c1b803f466fb1eee",
+      "reason": "Issue #2166: attribute shell cd and unfamiliar utility refusal operands to the checkout; paired real Bash and diagnostic boundary controls."
     },
     "flow-doctor/scripts/agy-run.py": {
       "baseline": null,
@@ -2311,11 +2323,11 @@
     "flow-doctor/scripts/counter-model-receipt.py": {
       "baseline": null,
       "candidate": [
-        "f59c2e3b47cdd65b4ba0875af4db1f17400fbe1bbfc7c2c1955a4a894ee0fa25",
+        "2801c29acae8f36af89657231dc21202112e36f5574776ac93f51758d23f500d",
         493
       ],
-      "source_commit": "9decd7f720358cc8397e242421795d9d214b7917",
-      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, live artifact verification, and online default-ref preparation in scripts/counter-model-receipt.py and scripts/codex-review-run.sh."
+      "source_commit": "dd6dde42fcc51417c0c25f02c1b803f466fb1eee",
+      "reason": "Issue #2166: attribute shell cd and unfamiliar utility refusal operands to the checkout; paired real Bash and diagnostic boundary controls."
     },
     "flow-doctor/scripts/flow-helpers-install.sh": {
       "baseline": [
@@ -2362,6 +2374,18 @@
       "source_commit": "aa410a4f97ebdbcbf3769dab834f39b46c60124d",
       "reason": "Pass 6 unconditional sys.path.insert(0) in qwen-run.py (#2079)"
     },
+    "flow-eli5/docs/agents/closing-report-contract.md": {
+      "baseline": [
+        "7455eec24314561935d90455a266f8eccb6a9bb6e5516461081ab3b2586edf3f",
+        420
+      ],
+      "candidate": [
+        "e37fb93954bf2130a0b9760b95a35fabf37579c00a7b89fabf3c4dca32032d8b",
+        420
+      ],
+      "source_commit": "3a1718751573ca2ad4654a6c1e818f4398361f72",
+      "reason": "Issue #1877: bundle the shared fix PR capture procedure"
+    },
     "flow-eli5/docs/agents/issue-contract.md": {
       "baseline": [
         "b05cf3e2942d766df1eea844ac560f7c5549eb2530f4ac641649d1f05175dd1f",
@@ -2385,6 +2409,18 @@
       ],
       "source_commit": "d2fbe78821c6e3ad48117668ae7c02d9de68d576",
       "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
+    },
+    "flow-finish/docs/agents/closing-report-contract.md": {
+      "baseline": [
+        "7455eec24314561935d90455a266f8eccb6a9bb6e5516461081ab3b2586edf3f",
+        420
+      ],
+      "candidate": [
+        "e37fb93954bf2130a0b9760b95a35fabf37579c00a7b89fabf3c4dca32032d8b",
+        420
+      ],
+      "source_commit": "3a1718751573ca2ad4654a6c1e818f4398361f72",
+      "reason": "Issue #1877: bundle the shared fix PR capture procedure"
     },
     "flow-finish/docs/agents/counter-model-evidence.md": {
       "baseline": [
@@ -2491,11 +2527,11 @@
         420
       ],
       "candidate": [
-        "638d710cb32591a307b61f835b0b922ca1884be276b39f52a0361ad35c09a8e9",
+        "36afcde1e575812f350fb4c4c4b87ef5f5d511363adcb8b6a54acf269204f927",
         420
       ],
-      "source_commit": "cb0e055b4be296d22fdd89d626b9fc041451bd06",
-      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, live artifact verification, and online default-ref preparation in scripts/counter-model-receipt.py and scripts/codex-review-run.sh.; issue #2146: add --pre-review mode and dangling receipt-dir symlink guard in flow-finish-gate.sh and pre-review gate in flow/auto.md"
+      "source_commit": "dd6dde42fcc51417c0c25f02c1b803f466fb1eee",
+      "reason": "Issue #2166: attribute shell cd and unfamiliar utility refusal operands to the checkout; paired real Bash and diagnostic boundary controls."
     },
     "flow-finish/scripts/codex-skill-sync.py": {
       "baseline": [
@@ -2524,11 +2560,11 @@
         493
       ],
       "candidate": [
-        "f59c2e3b47cdd65b4ba0875af4db1f17400fbe1bbfc7c2c1955a4a894ee0fa25",
+        "2801c29acae8f36af89657231dc21202112e36f5574776ac93f51758d23f500d",
         493
       ],
-      "source_commit": "9decd7f720358cc8397e242421795d9d214b7917",
-      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, live artifact verification, and online default-ref preparation in scripts/counter-model-receipt.py and scripts/codex-review-run.sh."
+      "source_commit": "dd6dde42fcc51417c0c25f02c1b803f466fb1eee",
+      "reason": "Issue #2166: attribute shell cd and unfamiliar utility refusal operands to the checkout; paired real Bash and diagnostic boundary controls."
     },
     "flow-finish/scripts/flow-finish-gate.sh": {
       "baseline": [
@@ -2562,6 +2598,18 @@
       ],
       "source_commit": "d2fbe78821c6e3ad48117668ae7c02d9de68d576",
       "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
+    },
+    "flow-merge/docs/agents/closing-report-contract.md": {
+      "baseline": [
+        "7455eec24314561935d90455a266f8eccb6a9bb6e5516461081ab3b2586edf3f",
+        420
+      ],
+      "candidate": [
+        "e37fb93954bf2130a0b9760b95a35fabf37579c00a7b89fabf3c4dca32032d8b",
+        420
+      ],
+      "source_commit": "3a1718751573ca2ad4654a6c1e818f4398361f72",
+      "reason": "Issue #1877: bundle the shared fix PR capture procedure"
     },
     "flow-merge/docs/agents/issue-contract.md": {
       "baseline": [
@@ -2638,17 +2686,29 @@
       "source_commit": "2ad81ca8b263098a33aff472dd26cd3a1315d6cb",
       "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
     },
+    "flow-merge/reference.md": {
+      "baseline": [
+        "6d8e966aa763461a31acfc554cc81346279fcb1201e00380b94171a5ee56b2cb",
+        420
+      ],
+      "candidate": [
+        "5d32546179aca185c9c986e0800b330a17f7749471e965f02f99b772ca321387",
+        420
+      ],
+      "source_commit": "9decd7f720358cc8397e242421795d9d214b7917",
+      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, live artifact verification, and online default-ref preparation in scripts/counter-model-receipt.py and scripts/codex-review-run.sh."
+    },
     "flow-merge/scripts/SHA256SUMS": {
       "baseline": [
         "7bae1536574aca4e5c63b932701bc026335fc81cb8f7cd93c76e3a6d27d44088",
         420
       ],
       "candidate": [
-        "c6e6c0aabf7bbb9157b57c830e1aaeddd10674fe7af3d7fc3fa72224a55e0a7c",
+        "4b4d32411467daac2d950865796c4a1642ec513676faf51a86abeccf1f695af8",
         420
       ],
-      "source_commit": "cb0e055b4be296d22fdd89d626b9fc041451bd06",
-      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, live artifact verification, and online default-ref preparation in scripts/counter-model-receipt.py and scripts/codex-review-run.sh.; issue #2146: add --pre-review mode and dangling receipt-dir symlink guard in flow-finish-gate.sh and pre-review gate in flow/auto.md"
+      "source_commit": "dd6dde42fcc51417c0c25f02c1b803f466fb1eee",
+      "reason": "Issue #2166: attribute shell cd and unfamiliar utility refusal operands to the checkout; paired real Bash and diagnostic boundary controls."
     },
     "flow-merge/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -2665,11 +2725,11 @@
         493
       ],
       "candidate": [
-        "f59c2e3b47cdd65b4ba0875af4db1f17400fbe1bbfc7c2c1955a4a894ee0fa25",
+        "2801c29acae8f36af89657231dc21202112e36f5574776ac93f51758d23f500d",
         493
       ],
-      "source_commit": "9decd7f720358cc8397e242421795d9d214b7917",
-      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, live artifact verification, and online default-ref preparation in scripts/counter-model-receipt.py and scripts/codex-review-run.sh."
+      "source_commit": "dd6dde42fcc51417c0c25f02c1b803f466fb1eee",
+      "reason": "Issue #2166: attribute shell cd and unfamiliar utility refusal operands to the checkout; paired real Bash and diagnostic boundary controls."
     },
     "flow-merge/scripts/flow-finish-gate.sh": {
       "baseline": [
@@ -2932,11 +2992,11 @@
         420
       ],
       "candidate": [
-        "1ba5c8d09d6c368b92c04e1c18e4950f9122a670a20278ea0c2d42f97d8d002b",
+        "2f2cfb48fbede1d160142471eeb74bbc73b0202d3343f83b02f20ddda2fe73a6",
         420
       ],
-      "source_commit": "9decd7f720358cc8397e242421795d9d214b7917",
-      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, live artifact verification, and online default-ref preparation in scripts/counter-model-receipt.py and scripts/codex-review-run.sh."
+      "source_commit": "dd6dde42fcc51417c0c25f02c1b803f466fb1eee",
+      "reason": "Issue #2166: attribute shell cd and unfamiliar utility refusal operands to the checkout; paired real Bash and diagnostic boundary controls."
     },
     "flow-repair/scripts/agy-run.py": {
       "baseline": null,
@@ -2986,11 +3046,11 @@
     "flow-repair/scripts/counter-model-receipt.py": {
       "baseline": null,
       "candidate": [
-        "f59c2e3b47cdd65b4ba0875af4db1f17400fbe1bbfc7c2c1955a4a894ee0fa25",
+        "2801c29acae8f36af89657231dc21202112e36f5574776ac93f51758d23f500d",
         493
       ],
-      "source_commit": "9decd7f720358cc8397e242421795d9d214b7917",
-      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, live artifact verification, and online default-ref preparation in scripts/counter-model-receipt.py and scripts/codex-review-run.sh."
+      "source_commit": "dd6dde42fcc51417c0c25f02c1b803f466fb1eee",
+      "reason": "Issue #2166: attribute shell cd and unfamiliar utility refusal operands to the checkout; paired real Bash and diagnostic boundary controls."
     },
     "flow-repair/scripts/flow-helpers-install.sh": {
       "baseline": [
@@ -3211,6 +3271,18 @@
       "source_commit": "14eaf192bd8036dc111203582aa81351a11763ac",
       "reason": "Compact the literal monthly kind-reader dependency note to stay within the existing command word budget; helper payload and scope remain unchanged."
     },
+    "monthly-create/docs/agents/closing-report-contract.md": {
+      "baseline": [
+        "7455eec24314561935d90455a266f8eccb6a9bb6e5516461081ab3b2586edf3f",
+        420
+      ],
+      "candidate": [
+        "e37fb93954bf2130a0b9760b95a35fabf37579c00a7b89fabf3c4dca32032d8b",
+        420
+      ],
+      "source_commit": "3a1718751573ca2ad4654a6c1e818f4398361f72",
+      "reason": "Issue #1877: bundle the shared fix PR capture procedure"
+    },
     "monthly-create/docs/agents/issue-contract.md": {
       "baseline": [
         "b05cf3e2942d766df1eea844ac560f7c5549eb2530f4ac641649d1f05175dd1f",
@@ -3292,11 +3364,11 @@
         420
       ],
       "candidate": [
-        "71e1ba4eec61d87163b1f3c5864e44495340956b55b17050b7ca4ec1c7940ad5",
+        "b89d5b3d1cdcf8337d9c5d314123df9e59ec3fb3ee6d135db032ddf768f59cb8",
         420
       ],
-      "source_commit": "9decd7f720358cc8397e242421795d9d214b7917",
-      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, live artifact verification, and online default-ref preparation in scripts/counter-model-receipt.py and scripts/codex-review-run.sh."
+      "source_commit": "dd6dde42fcc51417c0c25f02c1b803f466fb1eee",
+      "reason": "Issue #2166: attribute shell cd and unfamiliar utility refusal operands to the checkout; paired real Bash and diagnostic boundary controls."
     },
     "monthly-create/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -3310,11 +3382,11 @@
     "monthly-create/scripts/counter-model-receipt.py": {
       "baseline": null,
       "candidate": [
-        "f59c2e3b47cdd65b4ba0875af4db1f17400fbe1bbfc7c2c1955a4a894ee0fa25",
+        "2801c29acae8f36af89657231dc21202112e36f5574776ac93f51758d23f500d",
         493
       ],
-      "source_commit": "9decd7f720358cc8397e242421795d9d214b7917",
-      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, live artifact verification, and online default-ref preparation in scripts/counter-model-receipt.py and scripts/codex-review-run.sh."
+      "source_commit": "dd6dde42fcc51417c0c25f02c1b803f466fb1eee",
+      "reason": "Issue #2166: attribute shell cd and unfamiliar utility refusal operands to the checkout; paired real Bash and diagnostic boundary controls."
     },
     "monthly-create/scripts/review-yield-report.py": {
       "baseline": [
@@ -3322,11 +3394,11 @@
         493
       ],
       "candidate": [
-        "def49a1c935441cbbfae67f8452061f4028f70cbdf1ca16d81161c35296eb389",
+        "c62d51a164fa817fe6a6ebf065b350c442e18e4670e152638522c3fa5ffcd222",
         493
       ],
-      "source_commit": "200ec30ae07210a4e55f3e1afb566a2b123e0a92",
-      "reason": "R3c #1926 adds scope-less conventional fix: and fix!: titles through one shared collection/rendering predicate. This extends R3b #1925 exact-commit receipt archive input evolution. Exact input-byte attribution only; pinned generator, parser, historical members and attribution row set remain unchanged."
+      "source_commit": "cfebc6116ea55207565b2b67997c8610f9def5dd",
+      "reason": "Issue #2166 updates receipt diagnostics, disposition checks and AGY yield selection. Checksums follow the same Make build."
     },
     "project-next/scripts/SHA256SUMS": {
       "baseline": [
@@ -3375,78 +3447,6 @@
       ],
       "source_commit": "0a67995ac169a9cc021f4dfee4c1a59b90dab8c9",
       "reason": "#1946 PR1 corrects public security/secrets capability and storage claims, including plaintext local storage and AWS-first auto selection. Claims-only input evolution; all runtime examples, historical members, pinned generator and parser are unchanged."
-    },
-    "flow-merge/reference.md": {
-      "baseline": [
-        "6d8e966aa763461a31acfc554cc81346279fcb1201e00380b94171a5ee56b2cb",
-        420
-      ],
-      "candidate": [
-        "5d32546179aca185c9c986e0800b330a17f7749471e965f02f99b772ca321387",
-        420
-      ],
-      "source_commit": "9decd7f720358cc8397e242421795d9d214b7917",
-      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, live artifact verification, and online default-ref preparation in scripts/counter-model-receipt.py and scripts/codex-review-run.sh."
-    },
-    "flow-auto/docs/agents/closing-report-contract.md": {
-      "baseline": [
-        "7455eec24314561935d90455a266f8eccb6a9bb6e5516461081ab3b2586edf3f",
-        420
-      ],
-      "candidate": [
-        "e37fb93954bf2130a0b9760b95a35fabf37579c00a7b89fabf3c4dca32032d8b",
-        420
-      ],
-      "source_commit": "3a1718751573ca2ad4654a6c1e818f4398361f72",
-      "reason": "Issue #1877: bundle the shared fix PR capture procedure"
-    },
-    "flow-eli5/docs/agents/closing-report-contract.md": {
-      "baseline": [
-        "7455eec24314561935d90455a266f8eccb6a9bb6e5516461081ab3b2586edf3f",
-        420
-      ],
-      "candidate": [
-        "e37fb93954bf2130a0b9760b95a35fabf37579c00a7b89fabf3c4dca32032d8b",
-        420
-      ],
-      "source_commit": "3a1718751573ca2ad4654a6c1e818f4398361f72",
-      "reason": "Issue #1877: bundle the shared fix PR capture procedure"
-    },
-    "flow-finish/docs/agents/closing-report-contract.md": {
-      "baseline": [
-        "7455eec24314561935d90455a266f8eccb6a9bb6e5516461081ab3b2586edf3f",
-        420
-      ],
-      "candidate": [
-        "e37fb93954bf2130a0b9760b95a35fabf37579c00a7b89fabf3c4dca32032d8b",
-        420
-      ],
-      "source_commit": "3a1718751573ca2ad4654a6c1e818f4398361f72",
-      "reason": "Issue #1877: bundle the shared fix PR capture procedure"
-    },
-    "flow-merge/docs/agents/closing-report-contract.md": {
-      "baseline": [
-        "7455eec24314561935d90455a266f8eccb6a9bb6e5516461081ab3b2586edf3f",
-        420
-      ],
-      "candidate": [
-        "e37fb93954bf2130a0b9760b95a35fabf37579c00a7b89fabf3c4dca32032d8b",
-        420
-      ],
-      "source_commit": "3a1718751573ca2ad4654a6c1e818f4398361f72",
-      "reason": "Issue #1877: bundle the shared fix PR capture procedure"
-    },
-    "monthly-create/docs/agents/closing-report-contract.md": {
-      "baseline": [
-        "7455eec24314561935d90455a266f8eccb6a9bb6e5516461081ab3b2586edf3f",
-        420
-      ],
-      "candidate": [
-        "e37fb93954bf2130a0b9760b95a35fabf37579c00a7b89fabf3c4dca32032d8b",
-        420
-      ],
-      "source_commit": "3a1718751573ca2ad4654a6c1e818f4398361f72",
-      "reason": "Issue #1877: bundle the shared fix PR capture procedure"
     }
   }
 }
