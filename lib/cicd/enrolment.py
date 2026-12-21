@@ -6,6 +6,7 @@ Infra generators remain path-scoped and are deliberately not enrolled here.
 # NEGATIVE-CONTROL: controls/pinned-enrolment-fork-evidence
 # NEGATIVE-CONTROL: controls/pinned-enrolment-exit-class
 # NEGATIVE-CONTROL: controls/pinned-enrolment-main-provenance
+# NEGATIVE-CONTROL: controls/pinned-enrolment-default-ref
 from __future__ import annotations
 
 import json
@@ -62,7 +63,7 @@ case "$event" in
     *) unknown 'PR event metadata unavailable' ;;
 esac
 [[ "$CPP_SHA" =~ ^[0-9a-f]{40}$ ]] || unknown 'immutable full CPP SHA unavailable'
-for tool in git mktemp sed head grep timeout; do
+for tool in git mktemp sed head grep timeout sleep; do
     command -v "$tool" >/dev/null || unknown "required tool $tool unavailable"
 done
 consumer_head=$(git rev-parse HEAD) || unknown 'consumer checkout unreadable'
@@ -138,6 +139,24 @@ resolved=$(git -C "$cpp_tmp" rev-parse HEAD) || unknown 'CPP checkout revision u
 [[ "$(git rev-parse HEAD)" == "$consumer_head" ]] || unknown 'consumer head changed during bootstrap'
 [[ -r "$cpp_tmp/scripts/flow-finish-gate.sh" && -r "$cpp_tmp/scripts/counter-model-receipt.py" ]] ||
     unknown 'CPP enrolment bootstrap incomplete'
+if [[ "$provider" == woodpecker ]]; then
+    if prep_help=$(PYTHONPATH='' PYTHONNOUSERSITE=1 \
+        python3 -I "$cpp_tmp/scripts/counter-model-receipt.py" prepare-default-ref --help </dev/null 2>/dev/null) &&
+        grep -Fq 'prepare-default-ref' <<<"$prep_help"; then
+        prep_ok=0
+        for prep_try in 1 2 3; do
+            if PYTHONPATH='' PYTHONNOUSERSITE=1 timeout 120s \
+                python3 -I "$cpp_tmp/scripts/counter-model-receipt.py" \
+                prepare-default-ref --fetch --branch "$branch" </dev/null >/dev/null 2>&1; then
+                prep_ok=1
+                break
+            fi
+            [[ "$prep_try" == 3 ]] || sleep 2
+        done
+        [[ "$prep_ok" == 1 ]] || unknown 'consumer default branch fetch failed'
+        [[ "$(git rev-parse HEAD)" == "$consumer_head" ]] || unknown 'consumer head changed during bootstrap'
+    fi
+fi
 if output=$(PYTHONPATH='' PYTHONNOUSERSITE=1 \
     CM_RECEIPT_HELPER="$cpp_tmp/scripts/counter-model-receipt.py" FLOW_GATE_CPP_DIR="$cpp_tmp" \
     bash "$cpp_tmp/scripts/flow-finish-gate.sh" --enrolment-only --branch "$branch" </dev/null 2>&1); then

@@ -1,0 +1,9 @@
+{
+  "name": "good-detached-woodpecker-post-2147",
+  "cpp_era": "post-2147",
+  "default_branch": "main",
+  "receipt_mode": "full-default",
+  "consumer_origin_main": "present-m0",
+  "break_origin": false,
+  "expect": "ready"
+}

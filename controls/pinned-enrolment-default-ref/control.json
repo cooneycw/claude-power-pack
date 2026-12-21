@@ -1,0 +1,49 @@
+{
+  "gate": "lib/cicd/enrolment.py",
+  "invocation": [
+    "python3",
+    "controls/pinned-enrolment-default-ref/run-case.py",
+    "{gate}",
+    "{case}"
+  ],
+  "good_exit": 0,
+  "good_signal": "^PINNED_DEFAULT_REF_CONTROL: (ready|missed boundary)$",
+  "detect_signal": "^PINNED_DEFAULT_REF_CONTROL: refused$",
+  "unknown_signal": "^PINNED_DEFAULT_REF_CONTROL: unknown$",
+  "unavailable_signal": "^PINNED_DEFAULT_REF_CONTROL: unavailable - ",
+  "limits": "Executes the actual emitted Woodpecker enrolment command (with $$ dollar expansion) against real owned Git repositories and real counter-model-receipt.py / flow-finish-gate.sh helpers. Only the fixed official CPP URL and GitHub PR metadata curl call are redirected locally; no live network, Woodpecker runner, or package installation is claimed. Covers detached Woodpecker PR checkouts (depth 0 on refs/pull/12/head) for pre-#2147 pins without refs/remotes/origin/main, post-#2147 pins with an up-to-date local default ref (keeping known-GOOD anchor sanity aligned with the historical pre-#2161 anchor), stale local refs/remotes/origin/main hiding a delta-rebound scope=full receipt (BAD, missed by the pre-#2161 historical anchor), and failed origin default-branch synchronization when an unrefreshed local ref exists (UNKNOWN exit 5 on the current gate; answered clean by the pre-#2161 anchor). The absent-refs/remotes/origin/<default> red-on-anchor / green-on-fixed regression for detached single-ref Woodpecker checkouts (main and non-main release) is independently pinned against the same historical anchor in tests/test_template_enrolment.py.",
+  "cases": [
+    {
+      "name": "good-detached-woodpecker-pre-2147",
+      "input": "cases/good-detached-woodpecker-pre-2147",
+      "expect": "GOOD"
+    },
+    {
+      "name": "good-detached-woodpecker-post-2147",
+      "input": "cases/good-detached-woodpecker-post-2147",
+      "expect": "GOOD"
+    },
+    {
+      "name": "bad-stale-default-ref-delta-rebound",
+      "input": "cases/bad-stale-default-ref-delta-rebound",
+      "expect": "BAD"
+    },
+    {
+      "name": "unknown-origin-default-fetch-failed",
+      "input": "cases/unknown-origin-default-fetch-failed",
+      "expect": "UNKNOWN",
+      "anchor_expect": "clean",
+      "anchor_expect_reason": "Pre-#2161 lib/cicd/enrolment.py never refreshes refs/remotes/origin/<default> from origin, so it trusts an unrefreshed local default ref and proceeds cleanly even when origin is unreachable."
+    }
+  ],
+  "anchors": [
+    {
+      "kind": "historical",
+      "sha": "76bd364399002aea6a1d7e381106b531f9c1f236",
+      "origin": "lib/cicd/enrolment.py",
+      "path": "anchors/pre-2161-enrolment.py",
+      "sha256": "583c0e1805f45ba5e2b28fa9230565b208b0babebf12687b4393d89cdbf534c6",
+      "why": "Pre-#2161 lib/cicd/enrolment.py never calls prepare-default-ref --fetch on Woodpecker PR checkouts, so it passes pre-#2147 pins (anchor sanity) while remaining blind to a stale local refs/remotes/origin/main that masks a delta-rebound scope=full receipt."
+    }
+  ]
+}
