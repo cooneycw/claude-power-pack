@@ -1,0 +1,110 @@
+{
+  "branch": "issue-2166-fix-counter-model-eliminate-false-read-denial-down",
+  "counts": {
+    "accepted": 4,
+    "deferred": 0,
+    "rejected": 0
+  },
+  "counts_by_kind": {
+    "kinds": {
+      "correctness": 0,
+      "edge-case": 0,
+      "plan-bookkeeping": 0,
+      "security": 0,
+      "simplification": 0,
+      "test-adequacy": 0,
+      "unstated": 0
+    },
+    "report_record": 122,
+    "scope": "selected_report"
+  },
+  "extra_passes_reason": "cooneycw explicitly approved the fix and third AGY review after pass 2 found a MEDIUM regression; ruling recorded in docs/flow-runs/issue-2166.lanes-demonstrated.md",
+  "head": "ceff8267798cdc4d5151e7bbbe6a89dea81b8172",
+  "implementer_evidence": {
+    "kind": "thread_id",
+    "models": [
+      "codex/gpt-6.3-astra",
+      "codex/gpt-6.1-sol"
+    ],
+    "rollout": "2026/12/20/rollout-2026-12-20T11-51-05-01a2945d-30b3-7cc2-b9dc-8e7943e8d9e5.jsonl",
+    "runtime": "codex",
+    "sources": [
+      {
+        "bytes": 6249731,
+        "path": "2026/12/20/rollout-2026-12-20T11-51-05-01a2945d-30b3-7cc2-b9dc-8e7943e8d9e5.jsonl",
+        "sha256": "9b8459f3666ea748cbaa62d7edafb70440eca7cd8916c781bbb414396bfbd7d7"
+      }
+    ],
+    "thread_id": "01a2945d-30b3-7cc2-b9dc-8e7943e8d9e5"
+  },
+  "implementers": [
+    "codex/gpt-6.3-astra",
+    "codex/gpt-6.1-sol"
+  ],
+  "issue": "2166",
+  "local_credentials": "unknown",
+  "network": "unverified",
+  "passes": 3,
+  "recorded_at": "2026-12-21T12:07:04Z",
+  "red_cases": {
+    "already_covered": 1,
+    "proposed": 4
+  },
+  "review_limitations": [
+    "network-unprobed"
+  ],
+  "reviewed_artifact": {
+    "base_sha": "f962c04f04c960a2e69ef44ad8487bc4cc35c1f2",
+    "default_ref": "refs/remotes/origin/main",
+    "merge_base": "f962c04f04c960a2e69ef44ad8487bc4cc35c1f2",
+    "method": "runtime-head",
+    "patch_sha256": "b5b10e3f1036b9038835f218faf397000fdb11b76bd0cca0be0c8f5642905752",
+    "report_record": 122,
+    "review_delta": false,
+    "target_head": "ceff8267798cdc4d5151e7bbbe6a89dea81b8172",
+    "tree_observation": {
+      "after": {
+        "clean": true,
+        "content_hash": "f352360302f52aeeeb832bb09efe10cc8e5c755a299f6d593ef738f45d75928f",
+        "head": "ceff8267798cdc4d5151e7bbbe6a89dea81b8172",
+        "paths": 6555,
+        "tree": "b4091d05ccd581d0ab034f6bf7d2f3486455b8c1"
+      },
+      "before": {
+        "clean": true,
+        "content_hash": "f352360302f52aeeeb832bb09efe10cc8e5c755a299f6d593ef738f45d75928f",
+        "head": "ceff8267798cdc4d5151e7bbbe6a89dea81b8172",
+        "paths": 6555,
+        "tree": "b4091d05ccd581d0ab034f6bf7d2f3486455b8c1"
+      },
+      "default_ref": "refs/remotes/origin/main",
+      "measurements": {
+        "exec_log_sha256": null,
+        "network": "unverified",
+        "network_source": "unverified",
+        "scope": "full"
+      },
+      "version": 1
+    }
+  },
+  "reviewer": "agy/gemini-4-neon-high",
+  "reviewer_evidence": {
+    "agy_conversation_id": "c9a52621-cc35-4baf-919d-f1d64de1da68",
+    "kind": "agy_conversation_id",
+    "models": [
+      "agy/gemini-4-neon-high"
+    ],
+    "runtime": "agy",
+    "sources": [
+      {
+        "bytes": 387815,
+        "path": "c9a52621-cc35-4baf-919d-f1d64de1da68/.system_generated/logs/transcript_full.jsonl",
+        "sha256": "3f4a893c1ed6bbdfc8987d5ff8a06fbd7eb77b2a90fbe87bdb14b76f1c079f59"
+      }
+    ],
+    "transcript": "c9a52621-cc35-4baf-919d-f1d64de1da68/.system_generated/logs/transcript_full.jsonl"
+  },
+  "schema": 5,
+  "scope": "full",
+  "status": "ran"
+}

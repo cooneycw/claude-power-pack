@@ -210,12 +210,26 @@ SCOPES = ("full", "diff-only", "unverified")
 #: the CLI requires --scope on every write regardless of date and only
 #: `validate()` - reading historical files - consults this cutoff.
 SCOPE_REQUIRED_FROM = "2026-10-17T00:00:00Z"
-#: Output fragments that mean a command RAN and was DENIED a read (issue #1461).
-#: An ordinary non-zero exit is NOT a denial - a `grep` with no match also exits
-#: 1 and streams exactly like a refused `cat` (measured, codex-cli 0.162.1) - so
-#: only the text separates them. The reviewer runs under LC_ALL=C, so coreutils
-#: and the shell print these in this form.
-READ_DENIAL_MARKERS = ("permission denied", "operation not permitted")
+# Offline compatibility only. New writes enforce the floor even with --at.
+DISPOSITIONS_REQUIRED_FROM = datetime(2026, 12, 20, 16, 48, 28, tzinfo=timezone.utc)
+# LC_ALL=C diagnostics. Match a whole line so a source literal, diff marker,
+# indented log message or policy verdict does not become a refused read.
+_DENIED = r"(?:Permission denied|Operation not permitted)"
+_GIT_DIAGNOSTIC = r"(?:fatal|error|warning): "
+_READ_DIAGNOSTIC = re.compile(
+    r"(?:"
+    rf'{_GIT_DIAGNOSTIC}open\("(?P<git_path>.+)"\)'
+    r"|(?:(?:cat|ls|grep|rg|sed|awk|head|tail|nl|wc|find|stat|sort|cut|less): "
+    r"(?:(?:(?:fatal: )?cannot open file|cannot (?:open directory|access|open|statx?|read symbolic link|read:)"
+    r"|can't read|failed to open) )?"
+    r"|(?:/[^: ]*/)?(?:ba|da|z)?sh: (?:(?:line )?\d+: )?(?:cannot open |cd: )?"
+    rf"|{_GIT_DIAGNOSTIC}(?:(?:failed|unable) to (?:read|access|open|stat)"
+    r"|could not open directory|cannot open(?: or read)?|open) )"
+    r"(?P<path>.+?)(?: for reading)?"
+    rf"): {_DENIED}(?: \(os error \d+\))?"
+    rf"|PermissionError: \[Errno (?:1|13)\] {_DENIED}: (?P<python_path>.+)",
+    re.IGNORECASE,
+)
 # /codex:code_review's pre-run CODEX_REVIEW_NETWORK verdict (issue #1450).
 NETWORKS = ("blocked", "open", "unverified")
 # /codex:code_review's CODEX_REVIEW_LOCAL_CREDENTIALS verdict (issue #1459).
@@ -1385,17 +1399,59 @@ def _mid_run_sandbox_failures(exec_text: str) -> tuple[int, int]:
     return failures, examined
 
 
-def _mid_run_read_denials(exec_text: str) -> int:
-    """Commands that RAN and were denied a read, by their own output (issue #1461).
+def _plain_content_read(item: dict, line: str) -> bool:
+    """Recognize simple successful displays that can print whole diagnostics.
 
-    `_mid_run_sandbox_failures` sees only a sandbox that could not launch. A
-    claim of `full` is also false when the reviewer's read of some path was
-    REFUSED partway through - a different path, a policy that changed - and that
-    command launched fine and exited 1. Such a denial is counted; an ordinary
-    non-zero exit is not, because it is indistinguishable by exit code from a
-    `grep` that found nothing. A file whose CONTENT says "Permission denied" is a
-    false denial; it downgrades `full`, which errs safe.
+    Stay narrow: a pipeline, expansion or second command can mask a real
+    read failure. Never infer success for those from the final exit code.
     """
+    command = item.get("command")
+    if item.get("exit_code") != 0 or not isinstance(command, str):
+        return False
+    try:
+        argv = shlex.split(command)
+        if len(argv) == 3 and Path(argv[0]).name in ("bash", "sh") and argv[1] in ("-lc", "-c"):
+            command = argv[2]
+    except ValueError:
+        return False
+    if re.fullmatch(r"git log(?: [\w./%=,:@ -]+)?", command):
+        # Git itself can print a warning while still returning success.
+        return not line.startswith(("warning:", "error:", "fatal:"))
+    return bool(re.fullmatch(r"(?:cat|sed -n [0-9,]+p) [\w./ -]+", command))
+
+
+def _checkout_read_denial(line: str, root: Path) -> bool:
+    match = _READ_DIAGNOSTIC.fullmatch(line)
+    if not match:
+        return False
+    target = match["git_path"] or match["path"] or match["python_path"]
+    # Unknown utility wording can precede an absolute operand. Attribute the
+    # operand itself, including its closing quote, before testing ownership.
+    operand = re.search(r"""\s(['"`]?)(/.*)""", target)
+    if not target.startswith(("/", "'", '"', "`")):
+        if operand:
+            target = operand[1] + operand[2]
+        elif ": " in target:
+            # Recognize explicit relative operands after an unknown prefix.
+            # Do not anchor diagnostic wording itself in the checkout.
+            candidate = target.rsplit(": ", 1)[1]
+            if candidate.startswith(("./", "../", "'", '"', "`")):
+                target = candidate
+    if (target[0], target[-1]) in (("'", "'"), ('"', '"'), ("`", "'")):
+        target = target[1:-1]
+    # Lexical ownership: the named entry may be unreadable or a symlink.
+    # Do not probe the filesystem using paths printed by the reviewer.
+    return bool(target) and Path(os.path.abspath(target)).is_relative_to(root)
+
+
+def _mid_run_read_denials(exec_text: str) -> int:
+    """Count commands with a read diagnostic naming a path in this checkout.
+
+    Codex combines stdout and stderr. Outside simple displays, treat an
+    entire diagnostic conservatively even if it might be printed content.
+    """
+    cwd = Path.cwd()
+    root = next((p for p in (cwd, *cwd.parents) if (p / ".git").exists()), cwd)
     denials = 0
     for line in exec_text.split("\n"):
         if not line.strip():
@@ -1416,7 +1472,10 @@ def _mid_run_read_denials(exec_text: str) -> int:
         if item.get("exit_code") in (-1, None):
             continue
         output = item.get("aggregated_output")
-        if isinstance(output, str) and any(m in output.lower() for m in READ_DENIAL_MARKERS):
+        if isinstance(output, str) and any(
+            _checkout_read_denial(line, root) and not _plain_content_read(item, line)
+            for line in output.splitlines()
+        ):
             denials += 1
     return denials
 
@@ -4266,6 +4325,17 @@ def selected_report_kind_counts(receipt: dict) -> dict[str, int] | None:
     return dict(kinds) if isinstance(kinds, dict) else None
 
 
+def _historical_dispositions(stamp: object) -> bool:
+    """Only a known timestamp before #2166 qualifies for compatibility."""
+    if not isinstance(stamp, str):
+        return False
+    try:
+        recorded = datetime.fromisoformat(stamp)
+    except ValueError:
+        return False
+    return recorded.tzinfo is not None and recorded < DISPOSITIONS_REQUIRED_FROM
+
+
 def validate(
     receipt: dict,
     source: str = "<receipt>",
@@ -4273,6 +4343,7 @@ def validate(
     required: bool = False,
     repo_root: Path | None = None,
     archival: bool = False,
+    new_write: bool = False,
 ) -> list[str]:
     """SHAPE only. Returns a list of problems; empty means well-formed."""
     bad: list[str] = []
@@ -4685,6 +4756,17 @@ def validate(
             v = counts.get(key)
             if not isinstance(v, int) or isinstance(v, bool) or v < 0:
                 bad.append(f"{source}: counts.{key} is {v!r}, expected a non-negative int")
+
+        # Dispositions span all passes. The selected report sets a lower
+        # bound only when it was parsed and all three counts are valid.
+        kinds = selected_report_kind_counts(receipt)
+        if (kinds is not None and (new_write or not _historical_dispositions(receipt.get("recorded_at")))
+                and all(type(counts.get(key)) is int for key in COUNTS)):
+            total = sum(counts[key] for key in COUNTS)
+            findings = sum(kinds.values())
+            if total < findings:
+                bad.append(f"{source}: {total} dispositions for {findings} selected report findings "
+                           "(counts_by_kind) - account for every finding")
 
     red = receipt.get("red_cases")
     if not isinstance(red, dict):
@@ -5128,11 +5210,8 @@ def cmd_write(args: argparse.Namespace) -> int:
                 print(
                     f"counter-model-receipt: NOTE - downgrading scope 'full' to "
                     f"'unverified': {denials} command(s) in {args.reviewer_exec_log} "
-                    "printed a read-denial marker ('Permission denied' / 'Operation "
-                    "not permitted'), so read access could not be verified for the "
-                    "whole review (issue #1461). The marker may be a refused read or "
-                    "file CONTENT that contains the phrase; this cannot tell them "
-                    "apart, and downgrades either way",
+                    "printed a read diagnostic naming a checkout path, so read access could not be verified "
+                    "for the whole review (issue #1461)",
                     file=sys.stderr,
                 )
                 args.scope = "unverified"
@@ -5224,7 +5303,7 @@ def cmd_write(args: argparse.Namespace) -> int:
         )
 
     receipt = build(args)
-    problems = validate(receipt, "new receipt", required=getattr(args, "required", False))
+    problems = validate(receipt, "new receipt", required=getattr(args, "required", False), new_write=True)
     if problems:
         for p in problems:
             print(f"counter-model-receipt: {p}", file=sys.stderr)
