@@ -565,6 +565,10 @@ def test_code_review_schema_and_counter_model_receipt_with_claude_as_reviewer(re
             "issue-2061-claude-read-only",
             "--status",
             "ran",
+            "--accepted",
+            "1",
+            "--deferred",
+            "1",
             "--implementer-thread-id",
             tid,
             "--codex-sessions-dir",
@@ -597,6 +601,7 @@ def test_code_review_schema_and_counter_model_receipt_with_claude_as_reviewer(re
     assert len(receipt_files) == 1
     receipt_data = json.loads(receipt_files[0].read_text())
     assert receipt_data["implementer"] == "codex/gpt-5.4"
+    assert receipt_data["counts"] == {"accepted": 1, "rejected": 0, "deferred": 1}
     assert receipt_data["reviewer"] == "claude/claude-sonnet-4-6"
     render_res = subprocess.run(
         [sys.executable, str(RECEIPT), "render", "--receipt", str(receipt_files[0])],

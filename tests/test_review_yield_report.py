@@ -790,3 +790,36 @@ else:
     else:
         assert result.returncode == 0, result.stderr
         assert result.stdout == (PINNED / 'expected.md').read_bytes()
+
+
+def test_agy_latest_real_snapshot_contributes_once():
+    folder = ROOT / "docs/measurements/counter-model"
+    rows = [json.loads((folder / f"2026-12-17T{stamp}Z-issue-2136.json").read_text())
+            for stamp in ("123217", "114602")]
+    ids = [r["implementer_evidence"]["agy_conversation_id"] for r in rows]
+    assert ids[0] and ids[0] == ids[1] and rows[0]["recorded_at"] > rows[1]["recorded_at"]
+    assert helper().select_runs(rows) == ([rows[0]], 1, [])
+    value = {"repos": {"fixture/repo": {"prs": [], "receipts": rows, "errors": []}}}
+    out = helper().render(value, "2026-12-17", "2026-12-17", CONTRACT.read_text())
+    assert "Review yield: accepted: 16; rejected: 26; deferred: 7" in out
+    assert "1 older snapshot(s) omitted" in out
+    assert "ambiguous run identity" not in out
+
+
+@pytest.mark.parametrize("second", ["different", "", "  ", None])
+def test_agy_independent_and_ambiguous_runs(second):
+    value = data()
+    rows = value["repos"]["cooneycw/example"]["receipts"]
+    for row, ident in zip(rows, ["first", second]):
+        evidence = {"runtime": "agy"}
+        if ident is not None:
+            evidence["agy_conversation_id"] = ident
+        row["implementer_evidence"] = evidence
+    assert rows[1]["implementer_evidence"].get("agy_conversation_id") == second
+    out = report(value)
+    if second == "different":
+        assert "Review yield: accepted: 5; rejected: 2; deferred: 1" in out
+        assert "Issue #1: 3 passes" in out
+    else:
+        assert "UNKNOWN: ambiguous run identity for issue #1, branch fixture-issue-1" in out
+        assert "Issue #1:" not in out

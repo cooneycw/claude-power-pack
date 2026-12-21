@@ -3129,7 +3129,7 @@ def _scoped_write(tmp_path: Path, items: list[dict]) -> tuple[subprocess.Complet
 
 
 @pytest.mark.parametrize("output", ["cat: other/path: Permission denied\n",
-                                    "ls: cannot open directory '/x': Operation not permitted\n"])
+                                    "ls: cannot open directory 'private folder': Operation not permitted\n"])
 def test_a_read_denied_mid_review_downgrades_full(tmp_path: Path, output: str) -> None:  # binary-guard: allow unscoped
     """RED before #1461: only a sandbox that failed to LAUNCH counted, so a
     refused read left the receipt saying the reviewer saw everything."""
@@ -3190,17 +3190,141 @@ def test_a_denial_inside_a_command_that_exits_zero_still_downgrades(  # binary-g
     assert receipt["scope"] == "unverified"
 
 
-def test_file_content_that_says_permission_denied_downgrades_but_says_why(  # binary-guard: allow unscoped
-    tmp_path: Path,
+@pytest.mark.parametrize("command,output", [
+    ("cat scripts/counter-model-receipt.py", 'READ_DENIAL_MARKERS = ("permission denied",)\n'),
+    ("sed -n 316p scripts/codex-review-run.sh", "# by its message (Permission denied)\n"),
+    ("rg -n permitted", "scripts/example:12:Operation not permitted\n"),
+    ("git log --format=%B", "cat: README.md: Permission denied\n"),
+    ("/bin/bash -lc 'cat examples.txt'", "cat: README.md: Permission denied\n"),
+    ("sed -n 3p docs/errors.md", "cat: README.md: Permission denied\n"),
+    ("git log", "    cat: README.md: Permission denied\n"),
+    ("git diff", "+cat: README.md: Operation not permitted\n"),
+    ("python3 -B probe.py", "policy refused: [Errno 13] Permission denied: '/root/../etc/hosts'\n"),
+    ("cat /outside/secret; echo done", "cat: /outside/secret: Permission denied\ndone\n"),
+    ("sort /outside/secret; echo done", "sort: unknown read error: '/outside/secret': Permission denied\ndone\n"),
+    ("cat ../secret; echo done", "cat: ../secret: Permission denied\ndone\n"),
+    ("sort ../secret; echo done", "sort: unknown read error: ../secret: Permission denied\ndone\n"),
+])
+def test_content_and_external_probes_keep_full(  # binary-guard: allow unscoped
+    tmp_path: Path, command: str, output: str,
 ) -> None:
-    """Counter-model review pass 2 (LOW): a successful `cat` of code containing
-    the phrase is indistinguishable from a refusal. It downgrades - the safe
-    direction - and the note says read access could not be VERIFIED, not that
-    a read was denied."""
-    proc, receipt = _scoped_write(tmp_path, [_cmd(0, 'READ_DENIAL_MARKERS = ("permission denied",)\n')])
-    assert receipt["scope"] == "unverified"
-    assert "may be a refused read or file CONTENT" in proc.stderr
-    assert "were DENIED" not in proc.stderr
+    item = _cmd(0, output)
+    item["item"].update(command=command, status="completed")
+    proc, receipt = _scoped_write(tmp_path, [item])
+    assert proc.returncode == CM.EXIT_OK, proc.stderr
+    assert receipt["scope"] == CM.measured_review_labels("full", "blocked", json.dumps(item))["scope"] == "full"
+
+
+@pytest.mark.parametrize("diagnostic", [
+    'error: open("{path}"): Permission denied',
+    "warning: could not open directory '{path}/': Permission denied",
+    "error: failed to stat '{path}': Permission denied",
+    "fatal: unable to stat '{path}': Operation not permitted",
+    "awk: fatal: cannot open file `{path}' for reading: Permission denied",
+    "stat: cannot statx '{path}': Permission denied",
+    "sort: cannot read: {path}: Permission denied",
+    "bash: line 1: cd: {path}: Permission denied",
+    "ls: cannot read symbolic link '{path}': Permission denied",
+    "error: cannot open or read '{path}': Permission denied",
+    "sort: unknown read error: '{path}': Permission denied",
+    "cat: {path}: Permission denied",
+    "bash: line 1: {path}: Operation not permitted",
+    "sed: can't read {path}: Permission denied",
+    "head: cannot open '{path}' for reading: Permission denied",
+    "rg: {path}: Permission denied (os error 13)",
+    "PermissionError: [Errno 13] Permission denied: '{path}'",
+])
+def test_denied_read_checks_checkout_boundary(tmp_path: Path, monkeypatch, diagnostic: str) -> None:
+    root = tmp_path / "checkout"
+    root.mkdir()
+    monkeypatch.chdir(root)
+    for directory, expected in [(root, "unverified"), (tmp_path / "checkout-other", "full")]:
+        item = _cmd(0, diagnostic.format(path=directory / "a file") + "\ndone\n")
+        assert CM.measured_review_labels("full", "blocked", json.dumps(item))["scope"] == expected
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash")
+@pytest.mark.parametrize("operand,expected", [
+    ("absolute-inside", "unverified"), ("relative-inside", "unverified"),
+    ("absolute-outside", "full"), ("relative-outside", "full"),
+])
+def test_real_bash_cd_refusal(tmp_path: Path, monkeypatch, operand: str, expected: str) -> None:
+    root = tmp_path / "checkout"
+    root.mkdir()
+    monkeypatch.chdir(root)
+    inside = operand.endswith("-inside")
+    target = (root if inside else tmp_path) / "no access"
+    target.mkdir(mode=0)
+    path = str(target) if operand.startswith("absolute") else os.path.relpath(target, root)
+    try:
+        if os.access(target, os.X_OK):
+            pytest.skip("this user can traverse mode 000")
+        assert not os.access(target, os.X_OK)
+        result = subprocess.run(
+            ["bash", "-c", 'cd "$1"; echo done', "bash", path],
+            env={**os.environ, "LC_ALL": "C"}, text=True,
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+        )
+    finally:
+        target.chmod(0o700)
+    assert result.returncode == 0 and "Permission denied" in result.stdout and "done" in result.stdout
+    item = _cmd(result.returncode, result.stdout)
+    item["item"].update(command='bash -c \'cd "$1"; echo done\' bash', status="completed")
+    proc, receipt = _scoped_write(tmp_path, [item])
+    assert proc.returncode == CM.EXIT_OK, proc.stderr
+    assert receipt["scope"] == CM.measured_review_labels("full", "blocked", json.dumps(item))["scope"] == expected
+
+
+@requires_git
+@pytest.mark.parametrize("args", [("diff",), ("status", "--short"), ("grep", "x")])
+def test_real_git_read_refusal(tmp_path: Path, monkeypatch, args: tuple[str, ...]) -> None:
+    from lib.disposable_git import init_disposable_repository
+
+    root = tmp_path / "checkout"
+    env = init_disposable_repository(root, environment={**os.environ, "LC_ALL": "C"})
+    monkeypatch.chdir(root)
+    target = root / "secret"
+    target.write_text("x")
+    subprocess.run(["git", "add", "secret"], env=env, check=True)
+    subprocess.run(["git", "commit", "-qm", "tracked input"], env=env, check=True)
+    # Force diff to read the working copy even on coarse timestamp filesystems.
+    target.write_text("changed")
+    if args[0] == "status":
+        target = root / "untracked"
+        target.mkdir()
+        (target / "child").touch()
+    target.chmod(0)
+    try:
+        if os.access(target, os.R_OK):
+            pytest.skip("this user can read mode 000")
+        assert not os.access(target, os.R_OK)
+        result = subprocess.run(["git", *args], env=env, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    finally:
+        target.chmod(0o700 if target.is_dir() else 0o600)
+    assert "Permission denied" in result.stdout and target.name in result.stdout
+    item = _cmd(result.returncode, result.stdout)
+    item["item"].update(command="git " + " ".join(args), status="completed" if result.returncode == 0 else "failed")
+    proc, receipt = _scoped_write(tmp_path, [item])
+    assert proc.returncode == CM.EXIT_OK, proc.stderr
+    labels = CM.measured_review_labels("full", "blocked", json.dumps(item))
+    assert receipt["scope"] == labels["scope"] == "unverified"
+
+
+@pytest.mark.skipif(shutil.which("cat") is None or shutil.which("sh") is None, reason="needs cat and sh")
+def test_real_compound_read_refusal(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    path = tmp_path / "private"
+    path.write_text("private source")
+    path.chmod(0)
+    if os.access(path, os.R_OK):
+        pytest.skip("this user can read mode 000")
+    assert not os.access(path, os.R_OK)
+    result = subprocess.run(["sh", "-c", "cat private; echo done"], env={**os.environ, "LC_ALL": "C"},
+                            text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    assert result.returncode == 0 and "Permission denied" in result.stdout and "done" in result.stdout
+    item = _cmd(result.returncode, result.stdout)
+    item["item"].update(command="cat private; echo done", status="completed")
+    assert CM.measured_review_labels("full", "blocked", json.dumps(item))["scope"] == "unverified"
 
 
 # --------------------------------------------------------------------------- #
