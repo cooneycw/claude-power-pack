@@ -30,9 +30,11 @@ Packaged:
 - `/flow:finish` - `flow-finish`
 - `/flow:help` - `flow-help`
 - `/flow:merge` - `flow-merge`
+- `/flow:register` - `flow-register`
 - `/flow:start` - `flow-start`
 - `/flow:status` - `flow-status`
 - `/flow:sync` - `flow-sync`
+- `/flow:wave` - `flow-wave`
 - `/github:issue-close` - `github-issue-close`
 - `/github:issue-create` - `github-issue-create`
 - `/github:issue-list` - `github-issue-list`
@@ -42,12 +44,16 @@ Packaged:
 - `/security:quick` - `security-quick`
 <!-- agy-packaged:end -->
 
+Use `flow-register` in each AGY worker and `flow-wave` in the orchestrator
+for a multi-terminal wave, including Claude and Codex peers. For one AGY
+session, `flow-wave --subagents` starts native workers with inherited workspace
+access and separate git worktrees. Both modes require explicit registration,
+file grants, Step 3 review and separate merge authority. The durable mailbox
+uses `watch --peek`, `read --peek`, explicit `ack` and immediate re-arm.
+Native `send_message` prompts peers to check mail (#2057, #2145).
+
 Not available in AGY, and why:
 
-- `/flow:register`, `/flow:wave` - wave registration and orchestration use
-  SendMessage, Monitor, run_in_background and /clear. #2057 measured AGY peer
-  messaging and background `run_command` wakeups, but no approved AGY mapping
-  of the complete wave procedures exists yet.
 - `/flow:deploy`, `/flow:doctor`, `/flow:repair` - outside the packaged set, or
   Claude-specific (hooks, native worktrees, the Claude helper install).
 - `/cpp:status` - inspects Claude hooks and settings, which an AGY session
@@ -60,5 +66,5 @@ Not available in AGY, and why:
 
 The authoritative list, with each reason, is the inventory in
 `lib/antigravity_commands.py`; a test keeps this page's packaged list equal
-to it. No Claude-only tool has a measured AGY mapping yet, so a command that
-assumes one is not packaged. Drift reporting for installed copies is #1892.
+to it. The wave adaptations apply only at reviewed source locations.
+There is no blanket approval of Claude-specific tools. Drift reporting for installed copies is #1892.
