@@ -1,0 +1,109 @@
+{
+  "branch": "issue-2167-feat-review-cap-non-defect-review-kinds-at-medium",
+  "counts": {
+    "accepted": 2,
+    "deferred": 1,
+    "rejected": 0
+  },
+  "counts_by_kind": {
+    "kinds": {
+      "correctness": 0,
+      "edge-case": 0,
+      "plan-bookkeeping": 0,
+      "security": 0,
+      "simplification": 0,
+      "test-adequacy": 0,
+      "unstated": 0
+    },
+    "report_record": 152,
+    "scope": "selected_report"
+  },
+  "escalation": {
+    "raised_cap": 4,
+    "reference": "Codex thread 01a2945d-63dc-7a90-9854-de5a8f17568b, owner response to the four-pass request supplying AGY review bd3dfe63-2a80-4029-8492-e451e7e18fea for #2167",
+    "ruled_by": "cooneycw"
+  },
+  "extra_passes_reason": "Main changed the reviewed procedure via #2171. The third review lacked a standalone HEAD probe. The owner ran and supplied a fourth full review on the integrated commit.",
+  "head": "79d6844b20b08c37cae5f1b923437241e7fe6c44",
+  "implementer": "codex/gpt-6.3-astra",
+  "implementer_evidence": {
+    "kind": "thread_id",
+    "models": [
+      "codex/gpt-6.3-astra"
+    ],
+    "rollout": "2026/12/20/rollout-2026-12-20T11-51-18-01a2945d-63dc-7a90-9854-de5a8f17568b.jsonl",
+    "runtime": "codex",
+    "sources": [
+      {
+        "bytes": 4655035,
+        "path": "2026/12/20/rollout-2026-12-20T11-51-18-01a2945d-63dc-7a90-9854-de5a8f17568b.jsonl",
+        "sha256": "7e343e27d93a63e22776b3a4426b5a0d12d225a231bdbba5e06f3ca54615fae2"
+      }
+    ],
+    "thread_id": "01a2945d-63dc-7a90-9854-de5a8f17568b"
+  },
+  "issue": "2167",
+  "local_credentials": "unknown",
+  "network": "unverified",
+  "passes": 4,
+  "recorded_at": "2026-12-21T12:07:28Z",
+  "red_cases": {
+    "already_covered": 31,
+    "proposed": 32
+  },
+  "review_limitations": [
+    "network-unprobed"
+  ],
+  "reviewed_artifact": {
+    "base_sha": "f962c04f04c960a2e69ef44ad8487bc4cc35c1f2",
+    "merge_base": "f962c04f04c960a2e69ef44ad8487bc4cc35c1f2",
+    "method": "runtime-head",
+    "patch_sha256": "78ef588b661b2cc6876cee55a22002d37adad55d01349c0b9af5cefd77c8cfa4",
+    "report_record": 152,
+    "review_delta": false,
+    "target_head": "79d6844b20b08c37cae5f1b923437241e7fe6c44",
+    "tree_observation": {
+      "after": {
+        "clean": true,
+        "content_hash": "3aaaad69f568ec73fef91d83db7de86f9ec92800dfa4bcd5a6f19f96bafc810e",
+        "head": "79d6844b20b08c37cae5f1b923437241e7fe6c44",
+        "paths": 6555,
+        "tree": "99fcbdb0294af170bc8055cbed303b3736639848"
+      },
+      "before": {
+        "clean": true,
+        "content_hash": "3aaaad69f568ec73fef91d83db7de86f9ec92800dfa4bcd5a6f19f96bafc810e",
+        "head": "79d6844b20b08c37cae5f1b923437241e7fe6c44",
+        "paths": 6555,
+        "tree": "99fcbdb0294af170bc8055cbed303b3736639848"
+      },
+      "measurements": {
+        "exec_log_sha256": null,
+        "network": "unverified",
+        "network_source": "unverified",
+        "scope": "full"
+      },
+      "version": 1
+    }
+  },
+  "reviewer": "agy/gemini-4-neon-high",
+  "reviewer_evidence": {
+    "agy_conversation_id": "bd3dfe63-2a80-4029-8492-e451e7e18fea",
+    "kind": "agy_conversation_id",
+    "models": [
+      "agy/gemini-4-neon-high"
+    ],
+    "runtime": "agy",
+    "sources": [
+      {
+        "bytes": 626139,
+        "path": "bd3dfe63-2a80-4029-8492-e451e7e18fea/.system_generated/logs/transcript_full.jsonl",
+        "sha256": "2a027fbbcb6ff8c5e30a7e1f9e23b2bb8ebaecadf27ded44bff68f6079fa465a"
+      }
+    ],
+    "transcript": "bd3dfe63-2a80-4029-8492-e451e7e18fea/.system_generated/logs/transcript_full.jsonl"
+  },
+  "schema": 5,
+  "scope": "full",
+  "status": "ran"
+}
