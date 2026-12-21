@@ -51,6 +51,15 @@ def main():
             assert "run_in_background" not in target.read_text()  # packaged and clean before
             with target.open("a") as stream:
                 stream.write("\nWait for the scan with `run_in_background: true`.\n")
+        elif scenario == "unmapped-wave":
+            # A duplicate of an approved line inside a replaced section must
+            # be caught before rendering removes the entire section.
+            target = commands / "flow/wave.md"
+            original = target.read_text()
+            line = "tool call** - the Bash tool's `run_in_background: true`, never a trailing `&`:"
+            assert original.count(line) == 1
+            target.write_text(original.replace(line, line + "\n" + line))
+            assert target.read_text().count(line) == 2
         elif scenario == "unmapped-ask-user":
             target = commands / "github/issue-view.md"
             assert "AskUserQuestion" not in target.read_text()
