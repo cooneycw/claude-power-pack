@@ -3201,6 +3201,7 @@ def test_a_denial_inside_a_command_that_exits_zero_still_downgrades(  # binary-g
     ("git diff", "+cat: README.md: Operation not permitted\n"),
     ("python3 -B probe.py", "policy refused: [Errno 13] Permission denied: '/root/../etc/hosts'\n"),
     ("cat /outside/secret; echo done", "cat: /outside/secret: Permission denied\ndone\n"),
+    ("sort /outside/secret; echo done", "sort: unknown read error: '/outside/secret': Permission denied\ndone\n"),
     ("cat ../secret; echo done", "cat: ../secret: Permission denied\ndone\n"),
 ])
 def test_content_and_external_probes_keep_full(  # binary-guard: allow unscoped
@@ -3214,6 +3215,13 @@ def test_content_and_external_probes_keep_full(  # binary-guard: allow unscoped
 
 
 @pytest.mark.parametrize("diagnostic", [
+    'error: open("{path}"): Permission denied',
+    "warning: could not open directory '{path}/': Permission denied",
+    "error: failed to stat '{path}': Permission denied",
+    "fatal: unable to stat '{path}': Operation not permitted",
+    "awk: fatal: cannot open file `{path}' for reading: Permission denied",
+    "stat: cannot statx '{path}': Permission denied",
+    "sort: cannot read: {path}: Permission denied",
     "cat: {path}: Permission denied",
     "bash: line 1: {path}: Operation not permitted",
     "sed: can't read {path}: Permission denied",
@@ -3228,6 +3236,41 @@ def test_denied_read_checks_checkout_boundary(tmp_path: Path, monkeypatch, diagn
     for directory, expected in [(root, "unverified"), (tmp_path / "checkout-other", "full")]:
         item = _cmd(0, diagnostic.format(path=directory / "a file") + "\ndone\n")
         assert CM.measured_review_labels("full", "blocked", json.dumps(item))["scope"] == expected
+
+
+@requires_git
+@pytest.mark.parametrize("args", [("diff",), ("status", "--short"), ("grep", "x")])
+def test_real_git_read_refusal(tmp_path: Path, monkeypatch, args: tuple[str, ...]) -> None:
+    from lib.disposable_git import init_disposable_repository
+
+    root = tmp_path / "checkout"
+    env = init_disposable_repository(root, environment={**os.environ, "LC_ALL": "C"})
+    monkeypatch.chdir(root)
+    target = root / "secret"
+    target.write_text("x")
+    subprocess.run(["git", "add", "secret"], env=env, check=True)
+    subprocess.run(["git", "commit", "-qm", "tracked input"], env=env, check=True)
+    # Force diff to read the working copy even on coarse timestamp filesystems.
+    target.write_text("changed")
+    if args[0] == "status":
+        target = root / "untracked"
+        target.mkdir()
+        (target / "child").touch()
+    target.chmod(0)
+    try:
+        if os.access(target, os.R_OK):
+            pytest.skip("this user can read mode 000")
+        assert not os.access(target, os.R_OK)
+        result = subprocess.run(["git", *args], env=env, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    finally:
+        target.chmod(0o700 if target.is_dir() else 0o600)
+    assert "Permission denied" in result.stdout and target.name in result.stdout
+    item = _cmd(result.returncode, result.stdout)
+    item["item"].update(command="git " + " ".join(args), status="completed" if result.returncode == 0 else "failed")
+    proc, receipt = _scoped_write(tmp_path, [item])
+    assert proc.returncode == CM.EXIT_OK, proc.stderr
+    labels = CM.measured_review_labels("full", "blocked", json.dumps(item))
+    assert receipt["scope"] == labels["scope"] == "unverified"
 
 
 @pytest.mark.skipif(shutil.which("cat") is None or shutil.which("sh") is None, reason="needs cat and sh")

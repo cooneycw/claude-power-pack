@@ -215,12 +215,17 @@ DISPOSITIONS_REQUIRED_FROM = datetime(2026, 12, 20, 16, 48, 28, tzinfo=timezone.
 # LC_ALL=C diagnostics. Match a whole line so a source literal, diff marker,
 # indented log message or policy verdict does not become a refused read.
 _DENIED = r"(?:Permission denied|Operation not permitted)"
+_GIT_DIAGNOSTIC = r"(?:fatal|error|warning): "
 _READ_DIAGNOSTIC = re.compile(
-    r"(?:(?:cat|ls|grep|rg|sed|awk|head|tail|nl|wc|find|stat|sort|cut|less): "
-    r"(?:(?:cannot (?:open directory|access|open|stat)|can't read|failed to open) )?"
+    r"(?:"
+    rf'{_GIT_DIAGNOSTIC}open\("(?P<git_path>.+)"\)'
+    r"|(?:(?:cat|ls|grep|rg|sed|awk|head|tail|nl|wc|find|stat|sort|cut|less): "
+    r"(?:(?:(?:fatal: )?cannot open file|cannot (?:open directory|access|open|statx?|read:)"
+    r"|can't read|failed to open) )?"
     r"|(?:/[^: ]*/)?(?:ba|da|z)?sh: (?:(?:line )?\d+: )?(?:cannot open )?"
-    r"|(?:fatal|error|warning): (?:unable to (?:read|access|open)|cannot open|open) )"
-    rf"(?P<path>.+?)(?: for reading)?: {_DENIED}(?: \(os error \d+\))?"
+    rf"|{_GIT_DIAGNOSTIC}(?:(?:failed|unable) to (?:read|access|open|stat)|could not open directory|cannot open|open) )"
+    r"(?P<path>.+?)(?: for reading)?"
+    rf"): {_DENIED}(?: \(os error \d+\))?"
     rf"|PermissionError: \[Errno (?:1|13)\] {_DENIED}: (?P<python_path>.+)",
     re.IGNORECASE,
 )
@@ -1418,9 +1423,13 @@ def _checkout_read_denial(line: str, root: Path) -> bool:
     match = _READ_DIAGNOSTIC.fullmatch(line)
     if not match:
         return False
-    target = match["path"] or match["python_path"]
-    if target[0] in ("'", '"') and target.endswith(target[0]):
+    target = match["git_path"] or match["path"] or match["python_path"]
+    if (target[0], target[-1]) in (("'", "'"), ('"', '"'), ("`", "'")):
         target = target[1:-1]
+    elif not target.startswith("/") and re.search(r"""\s['"`]?/""", target):
+        # An unfamiliar tool prefix before an absolute operand is not a
+        # relative filename. Do not silently anchor that prose in the repo.
+        return False
     # Lexical ownership: the named entry may be unreadable or a symlink.
     # Do not probe the filesystem using paths printed by the reviewer.
     return bool(target) and Path(os.path.abspath(target)).is_relative_to(root)
