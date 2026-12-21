@@ -30,8 +30,12 @@ REVIEW_POLICY = """\
 Severity and threat model. CRITICAL/HIGH = reachable with 0 abnormal
 preconditions in supported use. MEDIUM = needs realistic host or environment
 variance. LOW = needs 2 or more abnormal preconditions, or proposes a scope
-expansion (still report it, labelled as a scope expansion). Do not report a
-concern that needs only: (a) malformed or corrupted bytes (for example
+expansion (still report it, labelled as a scope expansion).
+Cap plan-bookkeeping, simplification and test-adequacy at MEDIUM unless they
+demonstrate a reproducible production defect with 0 abnormal preconditions
+in supported use. Never cap correctness or security by kind. See the review
+rubric in docs/agents/issue-contract.md.
+Do not report a concern that needs only: (a) malformed or corrupted bytes (for example
 embedded NULs) from this project's own trusted local helpers, with no
 untrusted external input on the path; (b) filesystem self-sabotage in paths
 the same trust principal owns (a FIFO, device node or directory planted at its

@@ -50,7 +50,15 @@ PYTHON_COPIES = {
 
 #: Clauses the shared block must carry. The first two are the preserve-clause:
 #: if either goes, an exclusion could hide a real defect.
+CEILING = (
+    "Cap plan-bookkeeping, simplification and test-adequacy at MEDIUM unless they demonstrate "
+    "a reproducible production defect with 0 abnormal preconditions in supported use."
+)
+REFEREE = "From Pass 2, get one read-only referee opinion on contested CRITICAL/HIGH before editing"
+
 REQUIRED_POLICY_CLAUSES = (
+    CEILING,
+    "Never cap correctness or security by kind",
     "Always report a reproducible correctness, security or data-loss defect under normal supported inputs",
     "every trust-boundary crossing, whatever its wording resembles",
     "(b) and (c) apply only when the planting or racing actor and the harmed code are the same trust principal",
@@ -73,6 +81,13 @@ DOCS_THAT_RUN_REVIEWS = (
 
 REQUIRED_CONTRACT_CLAUSES = (
     "A trust-boundary crossing is never excluded",
+    "`plan-bookkeeping`, `simplification` and `test-adequacy` are at most MEDIUM",
+    "a reproducible production defect with 0 abnormal preconditions",
+    "remove only `test-adequacy` from the ceiling",
+    "at least two production regressions in one month",
+    "one read-only second counter-model opinion before any edit",
+    "2 or more abnormal preconditions, a standing exclusion or the kind ceiling",
+    "If unavailable or inconclusive, ask the approver before editing",
     "(b) and (c) apply only when the planting or racing actor and the harmed code\nare the same trust principal",
     "may not self-reject a finding the reviewer rated CRITICAL or HIGH",
     "Record every\n  rejection",
@@ -153,6 +168,14 @@ def test_the_parity_check_reds_on_a_drifted_or_trimmed_copy(mutation: str) -> No
         assert trimmed != " ".join(reference.split()), "precondition: the sentence was present"
         copies = {name: trimmed for name in copies}
     assert policy_mismatches(copies), mutation
+
+
+def test_matching_prompts_without_the_ceiling_are_still_wrong() -> None:
+    copies = policy_copies()
+    assert copies and all(CEILING in " ".join((v or "").split()) for v in copies.values())
+    stripped = {k: " ".join((v or "").split()).replace(CEILING, "") for k, v in copies.items()}
+    assert all(CEILING not in v for v in stripped.values())
+    assert policy_mismatches(stripped) == [f"missing clause: {CEILING!r}"]
 
 
 def test_the_policy_has_no_format_braces() -> None:
@@ -508,6 +531,21 @@ def test_delegated_triage_keeps_the_second_opinion_rejection_route(doc: str) -> 
     assert "only the approver accepts a limitation" in step5, doc
 
 
+@pytest.mark.parametrize("doc", (*DELEGATED_DRIVERS, ".claude/commands/agy/auto.md", ".claude/commands/flow/auto.md"))
+def test_referee_precedes_fix_and_receipt(doc: str) -> None:
+    text = (REPO / doc).read_text(encoding="utf-8")
+    step = " ".join(text[text.index("### Step 5:"):text.index("### Step 6")].split())
+    # Each procedure has a different first actionable fix or receipt instruction.
+    if doc in DELEGATED_DRIVERS:
+        boundary = "If review finds CRITICAL"
+    elif "/flow/" in doc:
+        boundary = "accepted fixes follow Step 4"
+    else:
+        boundary = "counter-model-receipt.py write --required"
+    before = step[:step.index(boundary)]
+    assert REFEREE in before and ANCHOR in step, doc
+
+
 def test_flow_auto_applies_the_reviewer_limit_before_branching_on_the_verdict() -> None:
     """Codex final pass H3: the B2 second-reviewer rule sat only on the findings
     branch, so a clean review of an injection change skipped it."""
@@ -557,6 +595,9 @@ def test_the_generated_codex_skill_keeps_the_triage_link_bundled(doc: str) -> No
     family = source.parent.name
     out = sync.generate_skill(source, family, sync.generated_names([family]))
     generated = "".join(v for k, v in out.items() if k.endswith(".md") and not k.startswith("docs/"))
+    if family == "flow":
+        assert REFEREE in " ".join(generated.split())
+        assert "one read-only second counter-model opinion" in " ".join(out["docs/agents/issue-contract.md"].split())
     assert "[Review triage and deferral](docs/agents/issue-contract.md)" in generated, doc
     # The older #supported-scope... fragment link predates #2136 (Nit Store #1957).
     assert not re.search(r"\[Review triage and deferral\]\(https?:", generated), doc
