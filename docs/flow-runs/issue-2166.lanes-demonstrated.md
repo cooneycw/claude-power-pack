@@ -16,7 +16,7 @@ CI=true. The wider focused selection passed 54 cases.
 | Checkout | passed | The linked worktree ran the suite. test_real_git_read_refusal uses a disposable main checkout with a tracked file and an untracked directory. |
 | Harness | passed | make codex-skills regenerated the bundled helpers. cmp matched flow-auto and monthly-create helpers to the sources used by Claude. No live install was changed. |
 | Driver | passed | test_content_and_external_probes_keep_full and test_disposition_floor_on_write_and_validate exercise command records and receipt writing. No live delegated implementation ran. |
-| CI provider | not run | Woodpecker requires a pushed branch. Its results belong in the PR and closing report. |
+| CI provider | passed | Woodpecker PR pipeline 4405 passed at 3278186e, including provider validation and image qualification. https://woodpecker.essent-ai.com/repos/1/pipeline/4405 |
 | Project state | passed | test_pre_kind_schema5_receipt_still_validates and test_agy_independent_and_ambiguous_runs cover absent and present fields. The validator accepted 628 historical receipts after syncing main. |
 | Toolchain version | passed | Host uv 0.12.5 and Python 3.11.16 ran the focused tests. The pinned provider image remains untested here. |
 | Clone shape | passed | git rev-parse --is-shallow-repository returned false. Local qualification at 24e54d9b also passed the depth-1 and filtered clone checks. |
@@ -58,3 +58,11 @@ preserved all seven upstream attribution changes and all 15 branch changes.
 Generation then refreshed 14 helper/checksum entries from dd6dde42.
 Full verification and local qualification at the third-review head follow
 this checkpoint. CI provider evidence remains pending until push.
+
+## Final verification
+
+The final finish gate reported FLOW_FINISH_GATE: ok with 17,295 tests
+passed and 12 skips, type checking across 673 files, and all negative
+controls available. The clean pass-3 receipt is committed at 3278186e.
+Local qualification passed both clone lanes at ceff8267. Provider pipeline
+4405 passed at 3278186e. This final edit records evidence only.
