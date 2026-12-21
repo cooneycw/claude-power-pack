@@ -1,13 +1,17 @@
 """Actual links and owned source histories; no target reads via installed links."""
 import fcntl
+import json
 import os
+import re
 import shutil
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 
 from lib.host_update.links import ClaudeLinks
-from tests.test_host_update_adapters import cli, git, request
+from tests.test_host_update_adapters import ROOT, cli, git, request
 from tests.test_host_update_adapters import source as source_fixture
 from tests.test_host_update_adapters import source_template as template_fixture
 
@@ -469,3 +473,223 @@ def test_pinned_snapshot_under_symlinked_tmpdir(source, tmp_path, monkeypatch):
                    for kind in ("commands", "scripts")
                    for link in (home / ".claude" / kind).iterdir())
         assert list(real.iterdir()) == []
+
+
+@pytest.mark.skipif(not shutil.which("bash"), reason="requires bash for flow-helpers-install.sh and install-drift.sh")
+def test_flow_helpers_install_and_claude_links_agree_on_projection_json(source, tmp_path):
+    """End-to-end #2113 regression: flow-helpers-install.sh, cpp-host-update claude-links,
+    install-drift.sh, and installed counter-model-receipt.py all agree on the 100644 projection file."""
+    projection_src = source / "scripts/counter-model-codex-projection.json"
+    assert projection_src.is_file() and not (projection_src.stat().st_mode & 0o111)
+    assert git(source, "ls-tree", "HEAD", "scripts/counter-model-codex-projection.json").startswith("100644")
+
+    home = tmp_path / "home"
+    home.mkdir()
+    helper_env = dict(os.environ, FLOW_HELPERS_HOME=str(home), FLOW_HELPERS_SOURCE=str(source / "scripts"))
+    installed = subprocess.run(["bash", str(source / "scripts/flow-helpers-install.sh")],
+                               capture_output=True, text=True, env=helper_env, timeout=30)
+    assert installed.returncode == 0, installed.stdout + installed.stderr
+    proj_link = home / ".claude/scripts/counter-model-codex-projection.json"
+    assert proj_link.is_symlink() and proj_link.readlink() == projection_src
+
+    refreshed, refresh_report = cli(source, home, "refresh", "--select", "claude-links")
+    assert refreshed.returncode == 0, refresh_report
+    row = next(r for r in refresh_report["results"] if r["harness"] == "claude-links")
+    assert row["after"]["state"] == "current" and row["after"]["conflicts"] == []
+
+    verified, verify_report = cli(source, home, "verify", "--select", "claude-links")
+    assert verified.returncode == 0, verify_report
+    verify_row = next(r for r in verify_report["results"] if r["harness"] == "claude-links")
+    assert verify_row["after"]["state"] == "current"
+
+    checked = subprocess.run(["bash", str(source / "scripts/flow-helpers-install.sh"), "--check"],
+                             capture_output=True, text=True, env=helper_env, timeout=30)
+    assert checked.returncode == 0, checked.stdout + checked.stderr
+    assert "OK counter-model-codex-projection.json" in checked.stdout
+    assert "MISSING " not in checked.stdout
+
+    drift_env = dict(os.environ, CPP_INSTALL_DRIFT_HOME=str(home),
+                     CPP_INSTALL_DRIFT_CHECKOUT=str(source), CPP_INSTALL_DRIFT_AGY_SELECTED="no")
+    drift = subprocess.run(["bash", str(source / "scripts/install-drift.sh"), "--json"],
+                           capture_output=True, text=True, env=drift_env, timeout=30)
+    assert drift.returncode == 0, drift.stdout + drift.stderr
+    drift_payload = json.loads(drift.stdout)
+    assert drift_payload["helpers_missing_checked"] is True
+    assert drift_payload["helpers_missing"] == 0
+    assert drift_payload["helpers_unlinked"] == 0
+    assert drift_payload["helpers_orphaned"] == 0
+
+    # Confirm counter-model-receipt.py loaded via the installed ~/.claude/scripts/ symlink
+    # still resolves and validates its sealed counter-model-codex-projection.json companion.
+    receipt_link = home / ".claude/scripts/counter-model-receipt.py"
+    assert receipt_link.is_symlink()
+    probe = subprocess.run(
+        [
+            sys.executable,
+            "-B",
+            "-c",
+            (
+                "import importlib.util, sys; "
+                "spec = importlib.util.spec_from_file_location('cmr', sys.argv[1]); "
+                "mod = importlib.util.module_from_spec(spec); "
+                "spec.loader.exec_module(mod); "
+                "proj = mod._codex_model_projection(); "
+                "assert proj and all(isinstance(v, frozenset) for v in proj.values())"
+            ),
+            str(receipt_link),
+        ],
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert probe.returncode == 0, probe.stdout + probe.stderr
+
+
+@pytest.mark.skipif(not shutil.which("bash"), reason="requires bash for flow-helpers-install.sh and install-drift.sh")
+def test_claude_links_creates_missing_companion_data_link_and_satisfies_drift(source, tmp_path):
+    """A host initialized with executable links only (no flow-helpers-install.sh) gets
+    counter-model-codex-projection.json linked by cpp-host-update refresh and passes drift checks."""
+    home = tmp_path / "home"
+    seed(home, source, ("scripts",))
+    proj_link = home / ".claude/scripts/counter-model-codex-projection.json"
+    assert not proj_link.exists() and not proj_link.is_symlink()
+
+    refreshed, report = cli(source, home, "refresh", "--select", "claude-links")
+    assert refreshed.returncode == 0, report
+    row = next(r for r in report["results"] if r["harness"] == "claude-links")
+    assert row["after"]["state"] == "current"
+    assert proj_link.is_symlink() and proj_link.readlink() == source / "scripts/counter-model-codex-projection.json"
+
+    helper_env = dict(os.environ, FLOW_HELPERS_HOME=str(home), FLOW_HELPERS_SOURCE=str(source / "scripts"))
+    checked = subprocess.run(["bash", str(source / "scripts/flow-helpers-install.sh"), "--check"],
+                             capture_output=True, text=True, env=helper_env, timeout=30)
+    assert checked.returncode == 0, checked.stdout + checked.stderr
+    assert "OK counter-model-codex-projection.json" in checked.stdout
+    assert "MISSING " not in checked.stdout
+
+    drift_env = dict(os.environ, CPP_INSTALL_DRIFT_HOME=str(home),
+                     CPP_INSTALL_DRIFT_CHECKOUT=str(source), CPP_INSTALL_DRIFT_AGY_SELECTED="no")
+    drift = subprocess.run(["bash", str(source / "scripts/install-drift.sh"), "--json"],
+                           capture_output=True, text=True, env=drift_env, timeout=30)
+    assert drift.returncode == 0, drift.stdout + drift.stderr
+    drift_payload = json.loads(drift.stdout)
+    assert drift_payload["helpers_missing"] == 0 and drift_payload["helpers_unlinked"] == 0
+
+
+def test_unlisted_nonexecutable_script_symlink_remains_unmanaged(source, tmp_path):
+    """ADR 0008 negative control: unlisted 100644 files under scripts/ are never linked and
+    any symlink to them in ~/.claude/scripts/ still reports State.UNMANAGED (exit 1) and stays preserved."""
+    plain = source / "scripts/fixture-plain.py"
+    plain.write_text("# non-executable unlisted helper\n")
+    plain.chmod(0o644)
+    git(source, "add", "scripts/fixture-plain.py")
+    git(source, "commit", "-qm", "add unlisted 100644 script fixture")
+    existing_nonexec = source / "scripts/cpp-host-update.py"
+    assert existing_nonexec.is_file() and not (existing_nonexec.stat().st_mode & 0o111)
+    assert git(source, "ls-tree", "HEAD", "scripts/cpp-host-update.py").startswith("100644")
+    assert git(source, "ls-tree", "HEAD", "scripts/fixture-plain.py").startswith("100644")
+
+    home = tmp_path / "home"
+    seed(home, source, ("scripts",))
+    clean, clean_report = cli(source, home, "refresh", "--select", "claude-links")
+    assert clean.returncode == 0, clean_report
+    assert (home / ".claude/scripts/counter-model-codex-projection.json").is_symlink()
+    assert not (home / ".claude/scripts/cpp-host-update.py").exists()
+    assert not (home / ".claude/scripts/fixture-plain.py").exists()
+
+    unlisted_a = home / ".claude/scripts/cpp-host-update.py"
+    unlisted_b = home / ".claude/scripts/fixture-plain.py"
+    unlisted_a.symlink_to(existing_nonexec)
+    unlisted_b.symlink_to(plain)
+    assert unlisted_a.is_symlink() and unlisted_b.is_symlink()
+
+    before = tree(home)
+    for op in ("verify", "refresh"):
+        proc, report = cli(source, home, op, "--select", "claude-links")
+        assert proc.returncode == 1, report
+        row = next(r for r in report["results"] if r["harness"] == "claude-links")
+        assert row["after"]["state"] == "unmanaged"
+        conflicts = {c["package"]: c for c in row["after"]["conflicts"]}
+        assert "scripts/cpp-host-update.py" in conflicts
+        assert "scripts/fixture-plain.py" in conflicts
+        assert "orphan ownership unproven" in conflicts["scripts/cpp-host-update.py"]["reason"]
+        assert "orphan ownership unproven" in conflicts["scripts/fixture-plain.py"]["reason"]
+        assert tree(home) == before
+
+
+@pytest.mark.parametrize("tracked", [False, True], ids=["on-disk-chmod", "tracked-100755"])
+def test_companion_data_file_marked_executable_is_refused(source, tmp_path, tracked):
+    """Managed companion JSON data must remain 100644; executable mode is refused (exit 4)."""
+    home = tmp_path / "home"
+    adapter = seed(home, source, ("scripts",))
+    assert adapter.operate(request(source), verify_only=False).exit_code == 0
+
+    projection = source / "scripts/counter-model-codex-projection.json"
+    projection.chmod(0o755)
+    assert projection.stat().st_mode & 0o111
+    if tracked:
+        git(source, "add", "scripts/counter-model-codex-projection.json")
+        git(source, "commit", "-qm", "mistakenly mark projection json executable")
+        assert git(source, "ls-tree", "HEAD", "scripts/counter-model-codex-projection.json").startswith("100755")
+
+    before = tree(home)
+    row = adapter.operate(request(source), verify_only=False)
+    assert row.exit_code == 4 and row.after.state == "unknown"
+    if tracked:
+        assert "100644" in row.reason
+    assert tree(home) == before
+
+
+def test_retired_allowlisted_companion_data_pruned_unlisted_nonexec_preserved(source, tmp_path):
+    """Retiring an allowlisted 100644 companion data file prunes its dangling link;
+    retiring an unlisted 100644 file leaves its dangling link preserved as UNMANAGED."""
+    unlisted = source / "scripts/unlisted-data.py"
+    unlisted.write_text("# unlisted 100644 helper\n")
+    unlisted.chmod(0o644)
+    git(source, "add", "scripts/unlisted-data.py")
+    git(source, "commit", "-qm", "add unlisted 100644 file")
+
+    home = tmp_path / "home"
+    adapter = seed(home, source, ("scripts",))
+    proj_link = home / ".claude/scripts/counter-model-codex-projection.json"
+    unlisted_link = home / ".claude/scripts/unlisted-data.py"
+    proj_link.symlink_to(source / "scripts/counter-model-codex-projection.json")
+    unlisted_link.symlink_to(unlisted)
+
+    (source / "scripts/counter-model-codex-projection.json").unlink()
+    unlisted.unlink()
+    git(source, "commit", "-am", "retire both 100644 files")
+    assert proj_link.is_symlink() and not proj_link.exists()
+    assert unlisted_link.is_symlink() and not unlisted_link.exists()
+
+    row = adapter.operate(request(source), verify_only=False)
+    assert row.exit_code == 1 and row.action == "refreshed"
+    assert not proj_link.is_symlink()
+    assert unlisted_link.is_symlink()
+    assert any(
+        c.package == "scripts/unlisted-data.py" and "orphan ownership unproven" in c.reason
+        for c in row.after.conflicts
+    )
+
+
+def test_script_data_files_matches_flow_helpers_install_nonexec_helpers():
+    """Pin SCRIPT_DATA_FILES against the non-100755 entries in flow-helpers-install.sh HELPERS."""
+    from lib.host_update.links import SCRIPT_DATA_FILES
+
+    installer = (ROOT / "scripts/flow-helpers-install.sh").read_text()
+    match = re.search(r"^HELPERS=\((.*?)\n\)", installer, re.S | re.M)
+    assert match is not None
+    helpers = [
+        line.strip()
+        for line in match.group(1).splitlines()
+        if line.strip() and not line.strip().startswith("#")
+    ]
+    assert helpers
+    modes = {}
+    for line in git(ROOT, "ls-tree", "HEAD", "scripts/").splitlines():
+        mode, _, rest = line.partition(" ")
+        _, _, path = rest.partition("\t")
+        modes[path.split("/", 1)[1]] = mode
+    nonexec_helpers = {name for name in helpers if modes.get(name) != "100755"}
+    assert nonexec_helpers == set(SCRIPT_DATA_FILES)
+    assert all(modes.get(name) == "100644" for name in SCRIPT_DATA_FILES)

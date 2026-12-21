@@ -42,6 +42,11 @@ class LinkKind:
 
 KINDS = (LinkKind("commands", ".claude/commands", True), LinkKind("scripts", "scripts", False))
 
+# Managed non-executable companion data files installed alongside executable
+# helpers in ~/.claude/scripts/ by scripts/flow-helpers-install.sh (#2028, #2113).
+# Arbitrary 100644 files under scripts/ are never blanket-linked (#1919).
+SCRIPT_DATA_FILES = frozenset({"counter-model-codex-projection.json"})
+
 
 def authority(root: Path) -> Scope:
     return Scope(Policy(root, root / ".unused-ledger", root / ".unused-lock", root / ".unused-work"))
@@ -144,8 +149,16 @@ class ClaudeLinks:
             group = None
             if len(path) >= 4 and path[:2] == (".claude", "commands"):
                 group, name, member = "commands", path[2], "/".join(path[3:])
-            elif len(path) == 2 and path[0] == "scripts" and mode == b"100755":
-                group, name, member = "scripts", path[1], path[1]
+            elif len(path) == 2 and path[0] == "scripts":
+                if path[1] in SCRIPT_DATA_FILES:
+                    if mode == b"100644":
+                        group, name, member = "scripts", path[1], path[1]
+                    else:
+                        raise AdapterError(
+                            "managed script companion data file must have mode 100644", exit_code=4
+                        )
+                elif mode == b"100755":
+                    group, name, member = "scripts", path[1], path[1]
             # The existing shell installers use immediate non-hidden globs.
             if group is None or name.startswith("."):
                 continue
@@ -188,8 +201,17 @@ class ClaudeLinks:
                     continue
                 header, path = row.split(b"\t", 1)
                 mode, typ, _ = header.split()
-                if path.decode() == relative and ((kind.directory and mode == b"040000" and typ == b"tree")
-                                                  or (not kind.directory and mode == b"100755" and typ == b"blob")):
+                if path.decode() == relative and (
+                    (kind.directory and mode == b"040000" and typ == b"tree")
+                    or (
+                        not kind.directory
+                        and typ == b"blob"
+                        and (
+                            (kind.name == "scripts" and name in SCRIPT_DATA_FILES and mode == b"100644")
+                            or (name not in SCRIPT_DATA_FILES and mode == b"100755")
+                        )
+                    )
+                ):
                     return True
         return False
 
