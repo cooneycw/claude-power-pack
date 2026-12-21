@@ -1642,11 +1642,11 @@
         420
       ],
       "candidate": [
-        "26979430f994fa3783d84123e6cb1948b1f11293517a4e20c5a6ee640d03fd5d",
+        "600c0d62f92d61622596f63ae3a10dc8dbcdc98918a9d3e102fc27564e96b0f9",
         420
       ],
-      "source_commit": "ce32e6c1988e14a3d671efe6bdd2470cf450d251",
-      "reason": "#2136 Codex Pass 2 fixes: review-MEDIUM routing, delegated receipt ordering and --passes, unfragmented triage links, --since freshness and exit-status checks"
+      "source_commit": "42cb31fa2497bbbdb8025e5a26683550b41fe254",
+      "reason": "#2136 Codex Pass 2 fixes: review-MEDIUM routing, delegated receipt ordering and --passes, unfragmented triage links, --since freshness and exit-status checks #2167 - bundle the updated severity, referee and deferral rules."
     },
     "flow-auto/PROVENANCE.md": {
       "baseline": [
@@ -1690,11 +1690,11 @@
         420
       ],
       "candidate": [
-        "98ea1131941cef739e11547ea6c6f2187801189a36ae55019dc7265f14e6ca79",
+        "30767f88d55ff9cf42c60562b2103764fe1c2f74c789166e876078f88cef731f",
         420
       ],
-      "source_commit": "ce32e6c1988e14a3d671efe6bdd2470cf450d251",
-      "reason": "#2136 Codex Pass 2 fixes: review-MEDIUM routing, delegated receipt ordering and --passes, unfragmented triage links, --since freshness and exit-status checks"
+      "source_commit": "42cb31fa2497bbbdb8025e5a26683550b41fe254",
+      "reason": "#2136 Codex Pass 2 fixes: review-MEDIUM routing, delegated receipt ordering and --passes, unfragmented triage links, --since freshness and exit-status checks #2167 - bundle the updated severity, referee and deferral rules."
     },
     "flow-auto/lib/copilot.py": {
       "baseline": null,
@@ -1765,11 +1765,11 @@
         420
       ],
       "candidate": [
-        "46eed795a8dc9854f8624156dd4fd58a96a105041e41187762ba66f8ca837bb2",
+        "46e495dfda0efba0effb20cfd6ac320bb15f786d3c45d1898d1a55bd36f62cd8",
         420
       ],
-      "source_commit": "ac237ef8a12e09658a737001b17c1abd62b8002a",
-      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, live artifact verification, and online default-ref preparation in scripts/counter-model-receipt.py and scripts/codex-review-run.sh.; issue #2146: add --pre-review mode and dangling receipt-dir symlink guard in flow-finish-gate.sh and pre-review gate in flow/auto.md Issue #1877: route PR creation through fix capture"
+      "source_commit": "53b9ef18176baac4a5f22ae71ee052cbf909358e",
+      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, live artifact verification, and online default-ref preparation in scripts/counter-model-receipt.py and scripts/codex-review-run.sh.; issue #2146: add --pre-review mode and dangling receipt-dir symlink guard in flow-finish-gate.sh and pre-review gate in flow/auto.md Issue #1877: route PR creation through fix capture #2167 - include the read-only referee before editing while retaining #1877 fix provenance capture."
     },
     "flow-auto/scripts/SHA256SUMS": {
       "baseline": [
@@ -1777,11 +1777,11 @@
         420
       ],
       "candidate": [
-        "c03e7d27015a277a71e248c887decfcad4ea83cb3bfd5a444efd89e665834c03",
+        "f9eef16b720bacb71f1d0eb538c968eaf006c1a988f90dacf54075b3da225846",
         420
       ],
-      "source_commit": "dd6dde42fcc51417c0c25f02c1b803f466fb1eee",
-      "reason": "Issue #2166: attribute shell cd and unfamiliar utility refusal operands to the checkout; paired real Bash and diagnostic boundary controls."
+      "source_commit": "1961867341d1ba6ca352a21d0f506a475643c062",
+      "reason": "Combined #2167 review policy and #2166 receipt helper in the flow-auto script checksums."
     },
     "flow-auto/scripts/codex-child-env.sh": {
       "baseline": null,
@@ -1798,11 +1798,11 @@
         493
       ],
       "candidate": [
-        "9db02999c959bf74630a45e775560b4592b6679f92c87b116e9a5bc4fdc03791",
+        "00039e972619c80ae161fd19f841cab5949ad7ecb8ed752663c85aab3f738a36",
         493
       ],
-      "source_commit": "9decd7f720358cc8397e242421795d9d214b7917",
-      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, live artifact verification, and online default-ref preparation in scripts/counter-model-receipt.py and scripts/codex-review-run.sh."
+      "source_commit": "42cb31fa2497bbbdb8025e5a26683550b41fe254",
+      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, live artifact verification, and online default-ref preparation in scripts/counter-model-receipt.py and scripts/codex-review-run.sh. #2167 - synchronize the non-defect ceiling in bundled review prompts and digests."
     },
     "flow-auto/scripts/codex-skill-sync.py": {
       "baseline": [
@@ -2155,38 +2155,38 @@
     "flow-doctor/lib/agy_run.MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "796ab45a81a2d66264e4557039ebc513379217dd980dcf52b9e4e171a56f50a3",
+        "0b9219f1f14b9643dd05021fd13eab335a6c3e60975b13308ffebd5f07071a95",
         420
       ],
-      "source_commit": "c6f9f83435554ba617d64fad85e19f3ea71cf0b7",
-      "reason": "Issue #2136 Codex Pass 1 fixes: delta relay/admission/filter in codex-review-run.sh, agy_run CRITICAL shape (manifest refreshed), canonical deferral routing and receipt accounting in issue-contract.md and the flow drivers"
+      "source_commit": "42cb31fa2497bbbdb8025e5a26683550b41fe254",
+      "reason": "Issue #2136 Codex Pass 1 fixes: delta relay/admission/filter in codex-review-run.sh, agy_run CRITICAL shape (manifest refreshed), canonical deferral routing and receipt accounting in issue-contract.md and the flow drivers #2167 - synchronize the non-defect ceiling in bundled review prompts and digests."
     },
     "flow-doctor/lib/agy_run.py": {
       "baseline": null,
       "candidate": [
-        "43f4694193d7edb808e5067eb31fc6c5c61ba5bfad5af0d05494d905acaf10f9",
+        "f2bdaf7eb7d4e3b7a6891fce99eabdaf7fd738a6c64c061d36260680815d95a8",
         420
       ],
-      "source_commit": "c6f9f83435554ba617d64fad85e19f3ea71cf0b7",
-      "reason": "Issue #2136 Codex Pass 1 fixes: delta relay/admission/filter in codex-review-run.sh, agy_run CRITICAL shape (manifest refreshed), canonical deferral routing and receipt accounting in issue-contract.md and the flow drivers"
+      "source_commit": "42cb31fa2497bbbdb8025e5a26683550b41fe254",
+      "reason": "Issue #2136 Codex Pass 1 fixes: delta relay/admission/filter in codex-review-run.sh, agy_run CRITICAL shape (manifest refreshed), canonical deferral routing and receipt accounting in issue-contract.md and the flow drivers #2167 - synchronize the non-defect ceiling in bundled review prompts and digests."
     },
     "flow-doctor/lib/claude_run.MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "bbdb76492b4c20c199c63564317c1212d51f0a8f4cf65de63b16289f4ffbea79",
+        "4282938d41ffd343e2058ff367a71085374413ce87fef6d31c574d971047b34c",
         420
       ],
-      "source_commit": "9decd7f720358cc8397e242421795d9d214b7917",
-      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, live artifact verification, and online default-ref preparation in scripts/counter-model-receipt.py and scripts/codex-review-run.sh."
+      "source_commit": "42cb31fa2497bbbdb8025e5a26683550b41fe254",
+      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, live artifact verification, and online default-ref preparation in scripts/counter-model-receipt.py and scripts/codex-review-run.sh. #2167 - synchronize the non-defect ceiling in bundled review prompts and digests."
     },
     "flow-doctor/lib/claude_run.py": {
       "baseline": null,
       "candidate": [
-        "f90bf26cbddce2923b6992b74840937a5000f286f76857d568b994415ad730fc",
+        "dd55751374e814d002af891b54c056654bdd0d51c3c69f0795d1f30410e34eb4",
         420
       ],
-      "source_commit": "9decd7f720358cc8397e242421795d9d214b7917",
-      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, live artifact verification, and online default-ref preparation in scripts/counter-model-receipt.py and scripts/codex-review-run.sh."
+      "source_commit": "42cb31fa2497bbbdb8025e5a26683550b41fe254",
+      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, live artifact verification, and online default-ref preparation in scripts/counter-model-receipt.py and scripts/codex-review-run.sh. #2167 - synchronize the non-defect ceiling in bundled review prompts and digests."
     },
     "flow-doctor/lib/copilot.py": {
       "baseline": null,
@@ -2254,20 +2254,20 @@
     "flow-doctor/lib/qwen_run.MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "fd5cc52b5c7016b0ae198125b6a2c70d41c94b2a0c2f48392d681c29d32f6c9b",
+        "328ef2db4b9176f4aabaf4c6a9c9fbef5c7bf829a216dd50919f43f8491c42aa",
         420
       ],
-      "source_commit": "62a144c46cb0eee673c788041d7895af80e6a346",
-      "reason": "Issue #2136 (2b): REVIEW_POLICY sentence naming a defect's security consequence, in codex-review-run.sh and the review runners (manifests refreshed)"
+      "source_commit": "42cb31fa2497bbbdb8025e5a26683550b41fe254",
+      "reason": "Issue #2136 (2b): REVIEW_POLICY sentence naming a defect's security consequence, in codex-review-run.sh and the review runners (manifests refreshed) #2167 - synchronize the non-defect ceiling in bundled review prompts and digests."
     },
     "flow-doctor/lib/qwen_run.py": {
       "baseline": null,
       "candidate": [
-        "1487478f1000c7b7154c24cbeb3f534efabba498777427105fdb70a841b0d4fc",
+        "479a52a638a058716e03b769d55f7f3874f6342e4b71e6ea8c798cc216fbe0c2",
         420
       ],
-      "source_commit": "62a144c46cb0eee673c788041d7895af80e6a346",
-      "reason": "Issue #2136 (2b): REVIEW_POLICY sentence naming a defect's security consequence, in codex-review-run.sh and the review runners (manifests refreshed)"
+      "source_commit": "42cb31fa2497bbbdb8025e5a26683550b41fe254",
+      "reason": "Issue #2136 (2b): REVIEW_POLICY sentence naming a defect's security consequence, in codex-review-run.sh and the review runners (manifests refreshed) #2167 - synchronize the non-defect ceiling in bundled review prompts and digests."
     },
     "flow-doctor/reference.md": {
       "baseline": [
@@ -2392,11 +2392,11 @@
         420
       ],
       "candidate": [
-        "98ea1131941cef739e11547ea6c6f2187801189a36ae55019dc7265f14e6ca79",
+        "30767f88d55ff9cf42c60562b2103764fe1c2f74c789166e876078f88cef731f",
         420
       ],
-      "source_commit": "ce32e6c1988e14a3d671efe6bdd2470cf450d251",
-      "reason": "#2136 Codex Pass 2 fixes: review-MEDIUM routing, delegated receipt ordering and --passes, unfragmented triage links, --since freshness and exit-status checks"
+      "source_commit": "42cb31fa2497bbbdb8025e5a26683550b41fe254",
+      "reason": "#2136 Codex Pass 2 fixes: review-MEDIUM routing, delegated receipt ordering and --passes, unfragmented triage links, --since freshness and exit-status checks #2167 - bundle the updated severity, referee and deferral rules."
     },
     "flow-finish/PROVENANCE.md": {
       "baseline": [
@@ -2440,11 +2440,11 @@
         420
       ],
       "candidate": [
-        "98ea1131941cef739e11547ea6c6f2187801189a36ae55019dc7265f14e6ca79",
+        "30767f88d55ff9cf42c60562b2103764fe1c2f74c789166e876078f88cef731f",
         420
       ],
-      "source_commit": "ce32e6c1988e14a3d671efe6bdd2470cf450d251",
-      "reason": "#2136 Codex Pass 2 fixes: review-MEDIUM routing, delegated receipt ordering and --passes, unfragmented triage links, --since freshness and exit-status checks"
+      "source_commit": "42cb31fa2497bbbdb8025e5a26683550b41fe254",
+      "reason": "#2136 Codex Pass 2 fixes: review-MEDIUM routing, delegated receipt ordering and --passes, unfragmented triage links, --since freshness and exit-status checks #2167 - bundle the updated severity, referee and deferral rules."
     },
     "flow-finish/lib/copilot.py": {
       "baseline": null,
@@ -2617,11 +2617,11 @@
         420
       ],
       "candidate": [
-        "98ea1131941cef739e11547ea6c6f2187801189a36ae55019dc7265f14e6ca79",
+        "30767f88d55ff9cf42c60562b2103764fe1c2f74c789166e876078f88cef731f",
         420
       ],
-      "source_commit": "ce32e6c1988e14a3d671efe6bdd2470cf450d251",
-      "reason": "#2136 Codex Pass 2 fixes: review-MEDIUM routing, delegated receipt ordering and --passes, unfragmented triage links, --since freshness and exit-status checks"
+      "source_commit": "42cb31fa2497bbbdb8025e5a26683550b41fe254",
+      "reason": "#2136 Codex Pass 2 fixes: review-MEDIUM routing, delegated receipt ordering and --passes, unfragmented triage links, --since freshness and exit-status checks #2167 - bundle the updated severity, referee and deferral rules."
     },
     "flow-merge/lib/copilot.py": {
       "baseline": null,
@@ -2860,38 +2860,38 @@
     "flow-repair/lib/agy_run.MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "796ab45a81a2d66264e4557039ebc513379217dd980dcf52b9e4e171a56f50a3",
+        "0b9219f1f14b9643dd05021fd13eab335a6c3e60975b13308ffebd5f07071a95",
         420
       ],
-      "source_commit": "c6f9f83435554ba617d64fad85e19f3ea71cf0b7",
-      "reason": "Issue #2136 Codex Pass 1 fixes: delta relay/admission/filter in codex-review-run.sh, agy_run CRITICAL shape (manifest refreshed), canonical deferral routing and receipt accounting in issue-contract.md and the flow drivers"
+      "source_commit": "42cb31fa2497bbbdb8025e5a26683550b41fe254",
+      "reason": "Issue #2136 Codex Pass 1 fixes: delta relay/admission/filter in codex-review-run.sh, agy_run CRITICAL shape (manifest refreshed), canonical deferral routing and receipt accounting in issue-contract.md and the flow drivers #2167 - synchronize the non-defect ceiling in bundled review prompts and digests."
     },
     "flow-repair/lib/agy_run.py": {
       "baseline": null,
       "candidate": [
-        "43f4694193d7edb808e5067eb31fc6c5c61ba5bfad5af0d05494d905acaf10f9",
+        "f2bdaf7eb7d4e3b7a6891fce99eabdaf7fd738a6c64c061d36260680815d95a8",
         420
       ],
-      "source_commit": "c6f9f83435554ba617d64fad85e19f3ea71cf0b7",
-      "reason": "Issue #2136 Codex Pass 1 fixes: delta relay/admission/filter in codex-review-run.sh, agy_run CRITICAL shape (manifest refreshed), canonical deferral routing and receipt accounting in issue-contract.md and the flow drivers"
+      "source_commit": "42cb31fa2497bbbdb8025e5a26683550b41fe254",
+      "reason": "Issue #2136 Codex Pass 1 fixes: delta relay/admission/filter in codex-review-run.sh, agy_run CRITICAL shape (manifest refreshed), canonical deferral routing and receipt accounting in issue-contract.md and the flow drivers #2167 - synchronize the non-defect ceiling in bundled review prompts and digests."
     },
     "flow-repair/lib/claude_run.MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "bbdb76492b4c20c199c63564317c1212d51f0a8f4cf65de63b16289f4ffbea79",
+        "4282938d41ffd343e2058ff367a71085374413ce87fef6d31c574d971047b34c",
         420
       ],
-      "source_commit": "9decd7f720358cc8397e242421795d9d214b7917",
-      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, live artifact verification, and online default-ref preparation in scripts/counter-model-receipt.py and scripts/codex-review-run.sh."
+      "source_commit": "42cb31fa2497bbbdb8025e5a26683550b41fe254",
+      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, live artifact verification, and online default-ref preparation in scripts/counter-model-receipt.py and scripts/codex-review-run.sh. #2167 - synchronize the non-defect ceiling in bundled review prompts and digests."
     },
     "flow-repair/lib/claude_run.py": {
       "baseline": null,
       "candidate": [
-        "f90bf26cbddce2923b6992b74840937a5000f286f76857d568b994415ad730fc",
+        "dd55751374e814d002af891b54c056654bdd0d51c3c69f0795d1f30410e34eb4",
         420
       ],
-      "source_commit": "9decd7f720358cc8397e242421795d9d214b7917",
-      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, live artifact verification, and online default-ref preparation in scripts/counter-model-receipt.py and scripts/codex-review-run.sh."
+      "source_commit": "42cb31fa2497bbbdb8025e5a26683550b41fe254",
+      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, live artifact verification, and online default-ref preparation in scripts/counter-model-receipt.py and scripts/codex-review-run.sh. #2167 - synchronize the non-defect ceiling in bundled review prompts and digests."
     },
     "flow-repair/lib/copilot.py": {
       "baseline": null,
@@ -2959,20 +2959,20 @@
     "flow-repair/lib/qwen_run.MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "fd5cc52b5c7016b0ae198125b6a2c70d41c94b2a0c2f48392d681c29d32f6c9b",
+        "328ef2db4b9176f4aabaf4c6a9c9fbef5c7bf829a216dd50919f43f8491c42aa",
         420
       ],
-      "source_commit": "62a144c46cb0eee673c788041d7895af80e6a346",
-      "reason": "Issue #2136 (2b): REVIEW_POLICY sentence naming a defect's security consequence, in codex-review-run.sh and the review runners (manifests refreshed)"
+      "source_commit": "42cb31fa2497bbbdb8025e5a26683550b41fe254",
+      "reason": "Issue #2136 (2b): REVIEW_POLICY sentence naming a defect's security consequence, in codex-review-run.sh and the review runners (manifests refreshed) #2167 - synchronize the non-defect ceiling in bundled review prompts and digests."
     },
     "flow-repair/lib/qwen_run.py": {
       "baseline": null,
       "candidate": [
-        "1487478f1000c7b7154c24cbeb3f534efabba498777427105fdb70a841b0d4fc",
+        "479a52a638a058716e03b769d55f7f3874f6342e4b71e6ea8c798cc216fbe0c2",
         420
       ],
-      "source_commit": "62a144c46cb0eee673c788041d7895af80e6a346",
-      "reason": "Issue #2136 (2b): REVIEW_POLICY sentence naming a defect's security consequence, in codex-review-run.sh and the review runners (manifests refreshed)"
+      "source_commit": "42cb31fa2497bbbdb8025e5a26683550b41fe254",
+      "reason": "Issue #2136 (2b): REVIEW_POLICY sentence naming a defect's security consequence, in codex-review-run.sh and the review runners (manifests refreshed) #2167 - synchronize the non-defect ceiling in bundled review prompts and digests."
     },
     "flow-repair/reference.md": {
       "baseline": [
@@ -3217,11 +3217,11 @@
         420
       ],
       "candidate": [
-        "26979430f994fa3783d84123e6cb1948b1f11293517a4e20c5a6ee640d03fd5d",
+        "600c0d62f92d61622596f63ae3a10dc8dbcdc98918a9d3e102fc27564e96b0f9",
         420
       ],
-      "source_commit": "ce32e6c1988e14a3d671efe6bdd2470cf450d251",
-      "reason": "#2136 Codex Pass 2 fixes: review-MEDIUM routing, delegated receipt ordering and --passes, unfragmented triage links, --since freshness and exit-status checks"
+      "source_commit": "42cb31fa2497bbbdb8025e5a26683550b41fe254",
+      "reason": "#2136 Codex Pass 2 fixes: review-MEDIUM routing, delegated receipt ordering and --passes, unfragmented triage links, --since freshness and exit-status checks #2167 - bundle the updated severity, referee and deferral rules."
     },
     "lane-create/docs/agents/issue-contract.md": {
       "baseline": [
@@ -3229,11 +3229,11 @@
         420
       ],
       "candidate": [
-        "26979430f994fa3783d84123e6cb1948b1f11293517a4e20c5a6ee640d03fd5d",
+        "600c0d62f92d61622596f63ae3a10dc8dbcdc98918a9d3e102fc27564e96b0f9",
         420
       ],
-      "source_commit": "ce32e6c1988e14a3d671efe6bdd2470cf450d251",
-      "reason": "#2136 Codex Pass 2 fixes: review-MEDIUM routing, delegated receipt ordering and --passes, unfragmented triage links, --since freshness and exit-status checks"
+      "source_commit": "42cb31fa2497bbbdb8025e5a26683550b41fe254",
+      "reason": "#2136 Codex Pass 2 fixes: review-MEDIUM routing, delegated receipt ordering and --passes, unfragmented triage links, --since freshness and exit-status checks #2167 - bundle the updated severity, referee and deferral rules."
     },
     "lane-update/docs/agents/issue-contract.md": {
       "baseline": [
@@ -3241,11 +3241,11 @@
         420
       ],
       "candidate": [
-        "26979430f994fa3783d84123e6cb1948b1f11293517a4e20c5a6ee640d03fd5d",
+        "600c0d62f92d61622596f63ae3a10dc8dbcdc98918a9d3e102fc27564e96b0f9",
         420
       ],
-      "source_commit": "ce32e6c1988e14a3d671efe6bdd2470cf450d251",
-      "reason": "#2136 Codex Pass 2 fixes: review-MEDIUM routing, delegated receipt ordering and --passes, unfragmented triage links, --since freshness and exit-status checks"
+      "source_commit": "42cb31fa2497bbbdb8025e5a26683550b41fe254",
+      "reason": "#2136 Codex Pass 2 fixes: review-MEDIUM routing, delegated receipt ordering and --passes, unfragmented triage links, --since freshness and exit-status checks #2167 - bundle the updated severity, referee and deferral rules."
     },
     "monthly-create/PROVENANCE.md": {
       "baseline": [
@@ -3289,11 +3289,11 @@
         420
       ],
       "candidate": [
-        "98ea1131941cef739e11547ea6c6f2187801189a36ae55019dc7265f14e6ca79",
+        "30767f88d55ff9cf42c60562b2103764fe1c2f74c789166e876078f88cef731f",
         420
       ],
-      "source_commit": "ce32e6c1988e14a3d671efe6bdd2470cf450d251",
-      "reason": "#2136 Codex Pass 2 fixes: review-MEDIUM routing, delegated receipt ordering and --passes, unfragmented triage links, --since freshness and exit-status checks"
+      "source_commit": "42cb31fa2497bbbdb8025e5a26683550b41fe254",
+      "reason": "#2136 Codex Pass 2 fixes: review-MEDIUM routing, delegated receipt ordering and --passes, unfragmented triage links, --since freshness and exit-status checks #2167 - bundle the updated severity, referee and deferral rules."
     },
     "monthly-create/lib/copilot.py": {
       "baseline": null,
