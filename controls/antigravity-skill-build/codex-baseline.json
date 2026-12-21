@@ -1753,11 +1753,11 @@
         420
       ],
       "candidate": [
-        "46eed795a8dc9854f8624156dd4fd58a96a105041e41187762ba66f8ca837bb2",
+        "46e495dfda0efba0effb20cfd6ac320bb15f786d3c45d1898d1a55bd36f62cd8",
         420
       ],
-      "source_commit": "ac237ef8a12e09658a737001b17c1abd62b8002a",
-      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, live artifact verification, and online default-ref preparation in scripts/counter-model-receipt.py and scripts/codex-review-run.sh.; issue #2146: add --pre-review mode and dangling receipt-dir symlink guard in flow-finish-gate.sh and pre-review gate in flow/auto.md Issue #1877: route PR creation through fix capture"
+      "source_commit": "53b9ef18176baac4a5f22ae71ee052cbf909358e",
+      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, live artifact verification, and online default-ref preparation in scripts/counter-model-receipt.py and scripts/codex-review-run.sh.; issue #2146: add --pre-review mode and dangling receipt-dir symlink guard in flow-finish-gate.sh and pre-review gate in flow/auto.md Issue #1877: route PR creation through fix capture #2167 - include the read-only referee before editing while retaining #1877 fix provenance capture."
     },
     "flow-auto/scripts/SHA256SUMS": {
       "baseline": [
