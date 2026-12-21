@@ -43,6 +43,30 @@ Per-script history, indexed from [the scripts inventory](../scripts.md).
   usage, refusal, exception, merged-stream ordering and failed-flush outcomes.
 
 
+## Read diagnostics and dispositions (#2166)
+
+Both `review-tree` and `write` check completed Codex command output for
+whole-line read errors from common utilities, shells, Git and Python. A
+diagnostic naming an entry in the checkout changes `full` to `unverified`,
+even for `cat private; echo done`. Paths are normalized lexically from the
+working directory, including quoted paths and parent components. This does
+not follow symlinks or reconstruct a shell's internal directory changes.
+Outside paths, incidental phrases and diff or log prefixes do not count.
+
+The stream combines standard output and error. A simple successful `cat`,
+numeric `sed -n ...p` or `git log` can print an entire example diagnostic.
+For those narrow forms the detector treats it as content, retaining Git's
+own warnings. For compound commands it treats a matching diagnostic as
+evidence of a possible denial. Other diagnostic formats and localized
+messages are outside this check.
+
+For each new `ran` receipt with measured kinds, the sum of accepted,
+rejected and deferred findings must cover the selected report, including
+`unstated`. A larger total is valid across passes. Missing or unknown kinds
+provide no lower bound. Offline validation preserves records from before
+2026-12-20T16:48:28Z, when #2166 was filed. The writer enforces the rule
+even with a backdated `--at`.
+
 ## Review artifact and REQUIRED context (#2013)
 
 `review-tree --output BEFORE` captures HEAD, tree and a working-content hash.

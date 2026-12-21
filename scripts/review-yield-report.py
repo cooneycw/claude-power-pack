@@ -281,7 +281,10 @@ def select_runs(receipts):
                 evidence = row.get("implementer_evidence", {})
                 identity = None
                 if isinstance(evidence, dict) and isinstance(evidence.get("runtime"), str):
-                    identity = evidence.get("session_id") or evidence.get("thread_id")
+                    if evidence["runtime"] == "agy":
+                        identity = evidence.get("agy_conversation_id")
+                    else:
+                        identity = evidence.get("session_id") or evidence.get("thread_id")
                 if not isinstance(identity, str) or not identity.strip():
                     break
                 runs[(evidence.get("runtime"), identity)].append(row)
