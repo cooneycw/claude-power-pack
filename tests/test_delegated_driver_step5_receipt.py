@@ -50,6 +50,7 @@ def _isolate_ambient_env(monkeypatch: pytest.MonkeyPatch) -> None:
             "CLAUDE_PLUGIN_ROOT",
             "XDG_DATA_HOME",
             "PASSES",
+            "REVIEW_ENROLLED",
             "REVIEW_STATE_DIR",
         ):
             monkeypatch.delenv(key, raising=False)
@@ -197,6 +198,7 @@ def _setup_enrolled_repo(
             "CLAUDE_PLUGIN_ROOT",
             "XDG_DATA_HOME",
             "PASSES",
+            "REVIEW_ENROLLED",
             "REVIEW_STATE_DIR",
         )
     }
@@ -496,27 +498,55 @@ def test_rendered_step5_post_fix_repeat_and_explicit_passes(
 def test_rendered_step5_refuses_disappearing_enrolment(
     tmp_path: Path, lane: str, output_var: str, _expected_impl: str
 ) -> None:
-    """Removing docs/measurements/counter-model after pre-review capture must fail closed."""
+    """Removing docs/measurements/counter-model fails closed both same-pass and across fix-commit repeats."""
     doc_text = (ROOT / ".claude" / "commands" / lane / "auto.md").read_text(encoding="utf-8")
-    repo, _tmp_dir, shell_env, _branch, receipt_dir = _setup_enrolled_repo(
-        tmp_path / "disappear", lane, output_var
-    )
-
-    r_pre, state_dir_str = _run_step5_pre(doc_text, lane, repo, shell_env)
-    assert r_pre.returncode == 0, r_pre.stdout + r_pre.stderr
-
-    shutil.rmtree(receipt_dir)
     post_script = _prepare_step5_post_script(doc_text)
-    r_post = subprocess.run(
+
+    # Same-pass disappearance between pre-review and post-review commands.
+    repo1, _tmp1, env1, _br1, rdir1 = _setup_enrolled_repo(tmp_path / "disappear-same", lane, output_var)
+    r_pre1, state1 = _run_step5_pre(doc_text, lane, repo1, env1)
+    assert r_pre1.returncode == 0, r_pre1.stdout + r_pre1.stderr
+    assert "REVIEW_ENROLLED=1" in r_pre1.stdout
+
+    shutil.rmtree(rdir1)
+    r_post1 = subprocess.run(
         ["bash", "-c", post_script],
-        cwd=repo,
-        env={**shell_env, "REVIEW_STATE_DIR": state_dir_str, "PASSES": "1"},
+        cwd=repo1,
+        env={**env1, "REVIEW_ENROLLED": "1", "REVIEW_STATE_DIR": state1, "PASSES": "1"},
         capture_output=True,
         text=True,
         check=False,
     )
-    assert r_post.returncode != 0, r_post.stdout + r_post.stderr
-    assert "disappeared after pre-review capture" in r_post.stderr
+    assert r_post1.returncode != 0, r_post1.stdout + r_post1.stderr
+    assert "disappeared after pre-review capture" in r_post1.stderr
+
+    # Cross-pass disappearance: fix commit deletes receipt dir, superseded state is discarded,
+    # and fresh pre-review runs with preserved REVIEW_ENROLLED=1 (and no REVIEW_STATE_DIR).
+    repo2, _tmp2, env2, _br2, rdir2 = _setup_enrolled_repo(tmp_path / "disappear-fix", lane, output_var)
+    r_pre2, state2 = _run_step5_pre(doc_text, lane, repo2, env2)
+    assert r_pre2.returncode == 0, r_pre2.stdout + r_pre2.stderr
+    assert "REVIEW_ENROLLED=1" in r_pre2.stdout
+    shutil.rmtree(Path(state2))
+
+    shutil.rmtree(rdir2)
+    _git(repo2, env2, "add", "-A")
+    _git(repo2, env2, "commit", "-qm", "fix commit deleting receipt dir")
+
+    r_pre_repeat, state_repeat = _run_step5_pre(doc_text, lane, repo2, {**env2, "REVIEW_ENROLLED": "1"})
+    assert r_pre_repeat.returncode != 0, r_pre_repeat.stdout + r_pre_repeat.stderr
+    assert "disappeared after earlier enrolment" in r_pre_repeat.stderr
+    assert state_repeat == ""
+
+    r_post_repeat = subprocess.run(
+        ["bash", "-c", post_script],
+        cwd=repo2,
+        env={**env2, "REVIEW_ENROLLED": "1", "PASSES": "2"},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert r_post_repeat.returncode != 0, r_post_repeat.stdout + r_post_repeat.stderr
+    assert "disappeared after pre-review capture" in r_post_repeat.stderr
 
 
 @requires_git_and_bash
@@ -564,12 +594,12 @@ def test_rendered_step5_allows_unenrolled_repo_with_regular_file_at_receipt_path
 
 @requires_git_and_bash
 @pytest.mark.parametrize(("lane", "output_var", "_expected_impl"), LANES)
-def test_rendered_step5_refuses_checkout_local_tmpdir(
+def test_rendered_step5_refuses_checkout_local_tmpdir_and_post_review_state(
     tmp_path: Path, lane: str, output_var: str, _expected_impl: str
 ) -> None:
-    """Pre-review refuses both direct and symlinked TMPDIR values resolving inside the checkout."""
+    """Pre-review refuses checkout-local TMPDIR; post-review refuses ignored checkout-local REVIEW_STATE_DIR."""
     doc_text = (ROOT / ".claude" / "commands" / lane / "auto.md").read_text(encoding="utf-8")
-    repo, tmp_dir, shell_env, _branch, _receipt_dir = _setup_enrolled_repo(
+    repo, tmp_dir, shell_env, _branch, receipt_dir = _setup_enrolled_repo(
         tmp_path / "local-tmp", lane, output_var
     )
 
@@ -587,6 +617,37 @@ def test_rendered_step5_refuses_checkout_local_tmpdir(
     assert "TMPDIR resolves inside the checkout" in r_sym.stderr
     assert list(in_repo_tmp.iterdir()) == []
 
+    # Post-review containment guard: copy a genuine before observation into an owned, gitignored
+    # checkout-local directory so Git stays clean, and confirm post-review refuses containment.
+    shutil.rmtree(in_repo_tmp)
+    (repo / ".gitignore").write_text(".ignored-review-state/\n", encoding="utf-8")
+    _git(repo, shell_env, "add", ".gitignore")
+    _git(repo, shell_env, "commit", "-qm", "ignore local review state dir")
+    head = _git(repo, shell_env, "rev-parse", "HEAD")
+    _write_claude_reviewer_transcript(Path(shell_env["HOME"]), shell_env["CLAUDE_CODE_SESSION_ID"], head)
+
+    r_pre_ok, real_state = _run_step5_pre(doc_text, lane, repo, shell_env)
+    assert r_pre_ok.returncode == 0, r_pre_ok.stdout + r_pre_ok.stderr
+    ignored_state = repo / ".ignored-review-state"
+    ignored_state.mkdir(mode=0o700)
+    shutil.copy2(Path(real_state) / "review-before.json", ignored_state / "review-before.json")
+
+    post_script = _prepare_step5_post_script(doc_text)
+    r_post_in = subprocess.run(
+        ["bash", "-c", post_script],
+        cwd=repo,
+        env={**shell_env, "REVIEW_ENROLLED": "1", "REVIEW_STATE_DIR": str(ignored_state), "PASSES": "1"},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert r_post_in.returncode != 0, r_post_in.stdout + r_post_in.stderr
+    assert "REVIEW_STATE_DIR resolves inside the checkout" in r_post_in.stderr
+    assert not (ignored_state / "review-tree.json").exists()
+    assert not (ignored_state / "write-receipt.out").exists()
+    assert [p for p in receipt_dir.glob("*.json") if "issue-2138" in p.name] == []
+    assert _git(repo, shell_env, "diff", "--cached", "--name-only") == ""
+
 
 @requires_git_and_bash
 @pytest.mark.parametrize(("lane", "output_var", "_expected_impl"), LANES)
@@ -597,29 +658,33 @@ def test_rendered_step5_refuses_cross_principal_symlinks_isolated(
     doc_text = (ROOT / ".claude" / "commands" / lane / "auto.md").read_text(encoding="utf-8")
     post_script = _prepare_step5_post_script(doc_text)
 
-    # Scenario 1: existing committed receipt symlink pointing to an external fixture file.
-    repo1, tmp1, env1, _br1, rdir1 = _setup_enrolled_repo(tmp_path / "s1-entry", lane, output_var)
-    external_secret = tmp1 / "external-target.json"
-    external_secret.write_text('{"schema": 1}\n', encoding="utf-8")
-    (rdir1 / "2026-01-02T000000Z-issue-2.json").symlink_to(external_secret)
-    _git(repo1, env1, "add", "docs/measurements/counter-model/2026-01-02T000000Z-issue-2.json")
-    _git(repo1, env1, "commit", "-qm", "commit symlinked receipt entry")
-    head1 = _git(repo1, env1, "rev-parse", "HEAD")
-    _write_claude_reviewer_transcript(Path(env1["HOME"]), env1["CLAUDE_CODE_SESSION_ID"], head1)
+    # Scenario 1: existing committed receipt symlink (both ordinary and literal `.json` basename)
+    # pointing to an external fixture file must be refused before invoking the writer.
+    for idx, sym_name in enumerate(("2026-01-02T000000Z-issue-2.json", ".json")):
+        repo1, tmp1, env1, _br1, rdir1 = _setup_enrolled_repo(
+            tmp_path / f"s1-entry-{idx}", lane, output_var
+        )
+        external_secret = tmp1 / "external-target.json"
+        external_secret.write_text('{"schema": 1}\n', encoding="utf-8")
+        (rdir1 / sym_name).symlink_to(external_secret)
+        _git(repo1, env1, "add", f"docs/measurements/counter-model/{sym_name}")
+        _git(repo1, env1, "commit", "-qm", f"commit symlinked receipt entry {sym_name}")
+        head1 = _git(repo1, env1, "rev-parse", "HEAD")
+        _write_claude_reviewer_transcript(Path(env1["HOME"]), env1["CLAUDE_CODE_SESSION_ID"], head1)
 
-    r_pre1, state1 = _run_step5_pre(doc_text, lane, repo1, env1)
-    assert r_pre1.returncode == 0, r_pre1.stdout + r_pre1.stderr
-    r_post1 = subprocess.run(
-        ["bash", "-c", post_script],
-        cwd=repo1,
-        env={**env1, "REVIEW_STATE_DIR": state1, "PASSES": "1"},
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert r_post1.returncode != 0
-    assert "unsafe receipt entry" in r_post1.stderr
-    assert [p for p in rdir1.glob("*.json") if "issue-2138" in p.name] == []
+        r_pre1, state1 = _run_step5_pre(doc_text, lane, repo1, env1)
+        assert r_pre1.returncode == 0, r_pre1.stdout + r_pre1.stderr
+        r_post1 = subprocess.run(
+            ["bash", "-c", post_script],
+            cwd=repo1,
+            env={**env1, "REVIEW_ENROLLED": "1", "REVIEW_STATE_DIR": state1, "PASSES": "1"},
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert r_post1.returncode != 0, f"{sym_name}: {r_post1.stdout}{r_post1.stderr}"
+        assert "unsafe receipt entry" in r_post1.stderr, f"{sym_name}: {r_post1.stderr}"
+        assert [p for p in rdir1.glob("*.json") if "issue-2138" in p.name] == []
 
     # Scenario 2: symlinked write-receipt.out inside REVIEW_STATE_DIR.
     repo2, tmp2, env2, _br2, _rdir2 = _setup_enrolled_repo(tmp_path / "s2-out", lane, output_var)

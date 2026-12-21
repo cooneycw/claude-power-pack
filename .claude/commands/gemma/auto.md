@@ -1005,8 +1005,8 @@ Review the diff line by line, not just structurally.
 Step 5.1 implementation checkpoint and **BEFORE** running the standalone
 `git rev-parse HEAD` probe, inspecting the diff, or writing `## Findings`,
 capture the before-review tree observation outside the checkout in its own
-command (after any fix commit, remove the superseded `REVIEW_STATE_DIR` and
-repeat both before- and after-review observations):
+command (after any fix commit, keep `REVIEW_ENROLLED`, remove the superseded
+`REVIEW_STATE_DIR`, and repeat both before- and after-review observations):
 
 ```bash
 set -euo pipefail
@@ -1041,7 +1041,13 @@ if [ -d docs/measurements/counter-model ]; then
     esac
     REVIEW_STATE_DIR="$(mktemp -d "${_cm_tmp_real%/}/gemma-review-XXXXXX")"
     python3 "$CM_RECEIPT" review-tree --output "${REVIEW_STATE_DIR}/review-before.json"
+    printf 'REVIEW_ENROLLED=1\n'
     printf 'REVIEW_STATE_DIR=%s\n' "$REVIEW_STATE_DIR"
+elif [ "${REVIEW_ENROLLED:-0}" = "1" ]; then
+    echo "ERROR: docs/measurements/counter-model disappeared after earlier enrolment" >&2
+    exit 1
+else
+    printf 'REVIEW_ENROLLED=0\n'
 fi
 ```
 
@@ -1165,8 +1171,8 @@ after triage and the receipt-binding final pass (full scope, final head):
    from this session's transcript. It refuses rather than guesses on mismatched
    stream, record, or schema. Never record as a skip or `/codex:code_review` run.
    Only in an enrolled repository. Carry forward `ISSUE_NUM`, `GEMMA_OUTPUT`,
-   `PASSES` (explicit cumulative review pass count), and `REVIEW_STATE_DIR`
-   (from the pre-review capture above):
+   `PASSES` (explicit cumulative review pass count), `REVIEW_ENROLLED`, and
+   `REVIEW_STATE_DIR` (from the pre-review capture above):
 
    ```bash
    set -euo pipefail
@@ -1182,7 +1188,7 @@ after triage and the receipt-binding final pass (full scope, final head):
            exit 1
        fi
    done
-   if [ -d docs/measurements/counter-model ] || [ -n "${REVIEW_STATE_DIR:-}" ]; then
+   if [ -d docs/measurements/counter-model ] || [ -n "${REVIEW_STATE_DIR:-}" ] || [ "${REVIEW_ENROLLED:-0}" = "1" ]; then
        if [ ! -d docs/measurements/counter-model ]; then
            echo "ERROR: docs/measurements/counter-model disappeared after pre-review capture" >&2
            exit 1
@@ -1213,7 +1219,7 @@ after triage and the receipt-binding final pass (full scope, final head):
                exit 1
                ;;
        esac
-       for _cm_entry in docs/measurements/counter-model/*.json docs/measurements/counter-model/.*.json; do
+       for _cm_entry in docs/measurements/counter-model/*.json docs/measurements/counter-model/.*.json docs/measurements/counter-model/.json; do
            [ -e "$_cm_entry" ] || [ -L "$_cm_entry" ] || continue
            if [ -L "$_cm_entry" ] || [ ! -f "$_cm_entry" ]; then
                echo "ERROR: unsafe receipt entry: $_cm_entry" >&2
