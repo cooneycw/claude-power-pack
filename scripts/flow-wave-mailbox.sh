@@ -952,26 +952,10 @@ valid_agy_conversation_id() {
   return 0
 }
 
-#: Resolve the caller's long-lived `agy` ancestor PID, or return '-' (#2057/#2176).
-#: Honors FLOW_WAVE_AGY_ANCESTOR_PID / FLOW_WAVE_AGY_PID strictly as positive
-#: integers (for deterministic tests), otherwise walks `/proc` for comm == `agy`.
-resolve_caller_agy_pid() {
-  local override=""
-  if [ -n "${FLOW_WAVE_AGY_ANCESTOR_PID+x}" ] && [ -n "$FLOW_WAVE_AGY_ANCESTOR_PID" ]; then
-    override="$FLOW_WAVE_AGY_ANCESTOR_PID"
-  elif [ -n "${FLOW_WAVE_AGY_PID+x}" ] && [ -n "$FLOW_WAVE_AGY_PID" ]; then
-    override="$FLOW_WAVE_AGY_PID"
-  fi
-  if [ -n "$override" ]; then
-    case "$override" in
-      ''|0*|*[!0-9]*)
-        printf '%s' "-"
-        return 0
-        ;;
-    esac
-    printf '%s' "$override"
-    return 0
-  fi
+#: Walk `/proc` to measure the caller's live `agy` ancestor PID, or return '-'
+#: (#2057, #2176). Never honors FLOW_WAVE_AGY_ANCESTOR_PID / FLOW_WAVE_AGY_PID
+#: so a separate process cannot spoof the caller PID for same-instance hints.
+resolve_caller_agy_pid_measured() {
   local pid="$PPID" hops=0 comm=""
   while [ -n "$pid" ] && [ "$pid" -gt 1 ] 2>/dev/null && [ "$hops" -lt 10 ]; do
     [ -r "/proc/$pid/comm" ] || break
@@ -988,22 +972,31 @@ resolve_caller_agy_pid() {
 }
 
 #: Fail-closed same-instance check for an AGY recipient (#2176).
-#: Returns 0 ONLY when caller and recipient both have proven `agy` ancestry
-#: (never unresolved/unknown/none), identical positive-integer PID on the same
-#: host, live status, and distinct valid ANTIGRAVITY_CONVERSATION_IDs.
+#: Returns 0 ONLY when caller and recipient both have MEASURED `agy` ancestry
+#: from the real process tree (never declared overrides, unresolved, unknown,
+#: or none), affirmative same-host identity and local liveness basis, identical
+#: positive-integer PID, live status, and distinct valid
+#: ANTIGRAVITY_CONVERSATION_IDs.
 agy_same_instance_target() {
   local target_conv="$1" target_pid="$2" target_live="$3" target_basis="$4" target_anc="$5"
   local caller_conv="${ANTIGRAVITY_CONVERSATION_ID:-}" caller_pid=""
+  local self_host="${FLOW_WAVE_HOST:-${HOSTNAME:-$(hostname 2>/dev/null || echo unknown)}}"
+  case "$self_host" in
+    ''|-|unknown) return 1 ;;
+  esac
   valid_agy_conversation_id "$caller_conv" || return 1
   valid_agy_conversation_id "$target_conv" || return 1
   [ "$target_conv" != "$caller_conv" ] || return 1
   [ "$target_live" = "live" ] || return 1
-  [ "$target_basis" != "other-host" ] || return 1
+  case "$target_basis" in
+    pid-present|pid-present-witness-absent|pid-present-witness-undeterminable) ;;
+    *) return 1 ;;
+  esac
   [ "$target_anc" = "resolved" ] || return 1
   case "$target_pid" in
     ''|0*|*[!0-9]*) return 1 ;;
   esac
-  caller_pid="$(resolve_caller_agy_pid)"
+  caller_pid="$(resolve_caller_agy_pid_measured)"
   case "$caller_pid" in
     ''|0*|*[!0-9]*) return 1 ;;
   esac
